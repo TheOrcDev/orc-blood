@@ -7,7 +7,7 @@ Read this when the game can be won and lost, before you make its models. It come
 2. Bare balls, boxes, cylinders and cones, or things put together from them.
 3. A clean floor, and things that stand on it without a trace of dirt, grass or rubble.
 4. The same piece many times, without a difference.
-5. Bright lines and flat rings as signs, and a dark panel over half the picture.
+5. Bright lines and flat rings as signs everywhere, and a dark panel over half the picture. One ring where a heavy blow is about to land is right.
 6. Haze that turns everything into one pale colour.
 
 ## 1. Few things, but well made
@@ -73,7 +73,7 @@ Write each material once, as a function of `p` and `n`, in one file beside your 
 
 2. **Model the whole figure in one `art/NAME.mjs`, in its own metres,** and give each shape to a part. When a part is saved, its shapes give their places less its turning point, and `look` still gets the place in the whole figure, so that cracks, rain and dust run on from part to part.
 3. **Each joint has something inside** that looks right from every side: glowing slag, a ball of old metal, cables. Without it one sees a gap as soon as the joint bends.
-4. **A large shoulder stone is a part of its own** and turns only a third as far as the arm. On the arm it hangs upside down as soon as the arm goes up.
+4. **A large shoulder stone is a part of its own** and tips only a little, 20 degrees while the arm goes up by 145. On the arm it hangs upside down as soon as the arm goes up.
 5. **Feet that stand, stand still.** Metres walked move the legs, never the time. While a foot stands, its leg swings evenly, as the ground goes by, and only the way back is soft; with a sine both ways it slides. The hips are as high as the leg that reaches down furthest. Turn thigh, shin and foot against the ground, and the foot stays flat:
 
 ```blood
@@ -106,7 +106,7 @@ fn legs(mut p: kit.Picture, at: kit.Vec3, yaw: f32, walked: f32) -> Joint {
         let (s, (thigh, shin)) = (if n == 0 { 1.0f32 } else { -1.0 }, bends[n.to_u64()])
         let up = Joint { turn: kit.turn_about(kit.RIGHT, thigh).then(facing), ..hips.next(kit.vec3(s * 0.72, -0.10, 0.0)) }
         let low = Joint { turn: kit.turn_about(kit.RIGHT, shin).then(facing), ..up.next(kit.vec3(s * 0.14, -0.88, 0.0)) }
-        let foot = Joint { turn: facing, ..low.next(kit.vec3(s * 0.06, -0.72, 0.02)) }
+        let foot = Joint { turn: facing, ..low.next(kit.vec3(s * 0.06, -0.72, 0.0)) }
         up.draw(mut p, 1 + n * 3)
         low.draw(mut p, 2 + n * 3)
         foot.draw(mut p, 3 + n * 3)
@@ -115,8 +115,8 @@ fn legs(mut p: kit.Picture, at: kit.Vec3, yaw: f32, walked: f32) -> Joint {
 }
 ```
 
-6. **Heavy is slow, and then sudden:** 0.8 seconds for the arms to go up, a seventh of a second for the blow, 0.7 seconds on the ground, half a second to straighten up. The whole back bends into the blow, hips and chest; arms alone don't reach the ground. Dust under every foot that comes down, smoke, light and a small shake of the camera where the fists land.
-7. **Say where it lands.** While the arms go up, a sharp red ring on the floor, `p.ring(..)`, is as wide as the blow reaches, and a second one runs out to it. A soft glow alone was overlooked on a sunny floor. From the middle of the raise on it no longer turns after the player.
+6. **Heavy is slow, and then sudden:** 0.8 seconds for the arms to go up, a seventh of a second for the blow, 0.6 seconds on the ground, half a second to straighten up. The whole back bends into the blow, hips and chest; arms alone don't reach the ground. Dust under every foot that comes down, smoke, light and a small shake of the camera where the fists land.
+7. **Say where it lands.** While the arms go up, a sharp red ring on the floor, `p.ring(..)`, is as wide as the blow reaches, and a second one runs out to it. A soft glow alone was overlooked on a sunny floor. That ring is a sign for what is coming; once it has landed, it is gone, and dust and light take over (section 5). From the middle of the raise on it no longer turns after the player.
 8. The rules know only where it is, where it looks, and what it does since how many steps. Angles are only for the picture.
 
 Look at it as a strip from the side, walking and striking: `orc see PLAY --strip 12 --at 3s --for 2s --from 6,1.9,1.2 --to 0,1.4,0.9`.
@@ -154,7 +154,7 @@ Take the column that is nearest, look, and change one number at a time.
 - Nothing large is pure white or full strength.
 
 ## 5. Signs and words belong to the scene
-- Danger shows in the ground: a crack that glows, dust, a shadow that grows. The way shows as lights on the floor or an open gate. No drawn lines, no flat rings: a blow throws up dust that rolls outwards, a little grit, and light for a moment.
+- Danger shows in the ground: a crack that glows, dust, a shadow that grows. The way shows as lights on the floor or an open gate. No drawn lines, and no flat rings but one: where a heavy blow is about to land (section 2). When it lands it throws up dust that rolls outwards, a little grit, and light for a moment.
 - What shines has little `glow` (0.45) and one or two soft `.Dust` sprites of its colour round it. A strong `glow` alone turns it into a white lamp, and on bright ground a glow hardly shows at all.
 - Words are few and large. Turn the camera so that one half of the picture is quiet, and put them there. They stand free only where that half is dark or a deep even colour. Over anything bright or busy, such as clouds, pale stone, snow or leaves, put a dark, half see-through box behind them (`kit.rgb(0x101418).faded(0.7)`, for example), only a little larger than the words: one at least 5 high is drawn as soft glass. No box covers the middle of the picture in play, or the place one runs or jumps to.
 - The title shows the best the game has, from near: the opponent or the place, in the game's own light.
