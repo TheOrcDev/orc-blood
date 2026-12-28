@@ -53,7 +53,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch with more than one finger, a finger that turns the view.
 
 ## Figures
-Models with a skeleton that move: a person, a fox. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
+Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
 ```blood
 // in `impl kit.Game for Play`; the files lie in assets/
 fn figures() -> Vec<str> { ["fox.glb"] }
