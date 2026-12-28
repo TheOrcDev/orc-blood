@@ -35,6 +35,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `AGENTS.md` of a game says how a failed unit test shows its values, and what to tell a person about a game that looks with the mouse: click the picture first, and Escape gives the mouse back.
 - `docs/looks.md` says when words need a dark box behind them: over anything bright or busy. Before, it told games to use none at all, and white words on clouds could hardly be read.
 - `engine/art/sculpt.mjs` names the bounds of a model as they are in the file. Before, they missed the rounded corners by a few hundredths of a millimetre, and a material's name with letters such as ö put the data off the step of four bytes that glTF asks for. Shapes and pictures stay the same.
+- `kit/README.md` says how many own shapes a game may have (hundreds), and that an empty one does no harm.
 
 ## 0.1.1 (2026-12-28)
 
