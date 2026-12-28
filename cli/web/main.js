@@ -43,6 +43,7 @@ async function open() {
   const game = new Game(module, { seed, level });
   document.title = game.about.name;
   const host = new Host(device, canvas, note);
+  game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
   return { game, host, module, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
 }
@@ -210,7 +211,7 @@ function live({ game, host, module, letters, words }, cover) {
     const w = worker('worker');
     w.postMessage({ module });
     w.busy = 0;
-    w.onmessage = ({ data }) => { w.busy -= 1; coming.news = performance.now(); if (data.error) wrong(Error(data.error)); else if (running) game.jobDone(data.result); };
+    w.onmessage = ({ data }) => { w.busy -= 1; coming.news = performance.now(); if (data.error) wrong(Error(data.error)); else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); } };
     w.onerror = (e) => wrong(Error(e.message || 'a background worker failed'));
     return w;
   });
@@ -331,7 +332,7 @@ function driven({ game, host, words, module, letters }) {
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { this.player = new Player(game, play); },
     /** The same from the beginning, in a new game. */
-    again(play) { game.free(); game = new Game(module, play); this.player = new Player(game, play); },
+    again(play) { const { flush } = game; game.free(); host.clear(); game = new Game(module, play); game.flush = flush; this.player = new Player(game, play); },
     look(...a) { game.look(...a); },
     async go(n) {
       let gone = 0, over = false;

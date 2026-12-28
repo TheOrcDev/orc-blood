@@ -42,6 +42,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
   try {
     [one, two] = [newGame(module, play), newGame(module, play)];
     two.forgets = true;
+    one.drops = two.drops = true;      // nobody looks at their pictures
     player = new Player(one, play);
     const began = one.memory();
     if (auto && !one.auto()) throw stopped('this game has no player of its own', 'Export orc_auto (cli/CONTRACT.md), or write a play.');
