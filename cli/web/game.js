@@ -215,7 +215,7 @@ export class Game {
   draw(width, height, between = 1) {
     this.i.call('orc_draw', this.h, width, height, between);
     const stream = this.i.receive('orc_commands', this.h).slice();
-    this.i.call('orc_clear', this.h);
+    this.clear();
     return stream;
   }
   numbersText() { return this.i.text('orc_numbers', this.h); }
@@ -265,16 +265,16 @@ export class Game {
     const b = this.i.receive('orc_job', this.h);
     return b.length ? b.slice() : null;
   }
+  clear() { this.i.call('orc_clear', this.h); this.waiting = 0; }
   jobDone(result) {
     this.i.send('orc_job_done', result, this.h);
     // Decoded pictures wait among the commands for the next picture. Many large ones would outgrow the memory a game can have,
-    // so whoever has a card (`flush`) takes them on the way.
+    // so whoever has a card (`flush`) takes them on the way, and whoever has none and looks at no picture lets them go (`drops`).
     this.waiting = (this.waiting ?? 0) + result.length;
-    if (!this.flush || this.waiting < WAITING) return;
-    this.waiting = 0;
-    const stream = this.i.receive('orc_commands', this.h).slice();
-    this.i.call('orc_clear', this.h);
-    this.flush(stream);
+    if (!(this.flush || this.drops) || this.waiting < WAITING) return;
+    const stream = this.drops ? null : this.i.receive('orc_commands', this.h).slice();
+    this.clear();
+    if (stream) this.flush(stream);
   }
   /** The tools' way with files and jobs: everything that is wanted is there before the next step. `read(path)` gives
    *  bytes or null, at once or as a promise. True when there was anything to do. */
