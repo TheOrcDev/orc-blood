@@ -56,6 +56,25 @@ test "a foot that stands stays where it is, on four legs and on two, slow and fa
     }
 }
 
+test "what a track says is held stays in the world at all its moments" {
+    for (lines, gait, speed) in [(beast(), Gait.Walk, 0.6f32), (beast(), Gait.Trot, 1.6), (person(), Gait.Walk, 1.4), (person(), Gait.Trot, 3.6)] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        let t = tracked(r, "Go", gait, speed)?
+        assert t.held.len() >= 4 || r.pairs == 1
+        for h in t.held {
+            let (round, first): (f32, Option<V3>) = ((t.moments - 1).to_f32(), .None)
+            for k in 0..(t.moments - 1) * 2 {
+                let share = k.to_f32() / round
+                if share < h.from + 0.0001 || share > h.to - 0.0001 { continue }
+                let p = put_together(r, t, k % (t.moments - 1))[h.joint].p
+                let there = at3(p.x, p.y, p.z + t.speed * k.to_f32() / 30.0)
+                if first is .Some(f) { assert f.distance(there) < 0.0015 * r.tall } else { first = .Some(there) }
+            }
+            assert first is .Some(_)
+        }
+    }
+}
+
 test "a round closes, and no bone gets longer or shorter" {
     for (lines, gait, speed) in [(beast(), Gait.Trot, 1.6f32), (person(), Gait.Walk, 1.4)] {
         let r = rig(Figure { lines: lines.clone(), moves: [] })?

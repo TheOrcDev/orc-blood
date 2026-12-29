@@ -39,7 +39,8 @@ function filled(art, has, size) {
 /** Numbers rounded to a fraction of 2, with noughts at their end: as exact as anybody sees, and small for whoever packs the file. */
 const rounded = (b, from, count, step, parts) => { for (let i = 0; i < count; i++) for (let j = 0; j < parts; j++) { const o = i * step + from + j * 4; b.writeFloatLE(Math.round(b.readFloatLE(o) * (from ? 512 : 16384)) / (from ? 512 : 16384), o); } };
 
-/** What stands behind a figure's corners, from `at` on: { joints, clips }. A clip: { name, seconds, moves: [{ node, way, keys: [[x, y, z], ..] }] }, way 'turn' in degrees, 'by' in metres or 'quat', four numbers. `speed`: the metres a second that it is made for, or 0. */
+/** What stands behind a figure's corners, from `at` on: { joints, clips }. A clip: { name, seconds, moves: [{ node, way, keys: [[x, y, z], ..] }] }, way 'turn' in degrees, 'by' in metres or 'quat', four numbers. `speed`: the metres a second that it is made for, or 0.
+ *  `held`: [{ node, from, to }], the joints that stay at their place in the world, from which share of the clip to which; `to` is above 1 where that goes over the seam. */
 function figureOf(b, at, bones) {
   const next = () => { at += 4; return b.readUInt32LE(at - 4); }, number = () => { at += 4; return b.readFloatLE(at - 4); };
   const text = () => { const n = next(), from = at; if (from + n > b.length) throw Error('its numbers are not whole'); at += n; return b.toString('utf8', from, at); };
@@ -55,6 +56,13 @@ function figureOf(b, at, bones) {
     if (!plain(name)) throw Error(`one of its clips is called ${JSON.stringify(name)}: a name has 1 to 64 plain letters`);
     if (!(seconds > 0 && seconds <= 600)) throw Error(`the clip ${name} takes ${seconds} seconds: more than 0 and at most 600`);
     if (!(speed >= 0 && speed < 1000) || moments < 2 || moments > 1000) throw Error(`the clip ${name} has numbers that can't be`);
+    const count = next(), held = [];
+    if (count > 1000) throw Error(`the clip ${name} holds more than 1000 joints`);
+    for (let i = 0; i < count; i++) {
+      const h = { node: next(), from: number(), to: number() };
+      if (!(h.node < bones && h.from >= 0 && h.from <= 1 && h.to > h.from && h.to <= h.from + 1)) throw Error(`the clip ${name} holds a joint that can't be`);
+      held.push(h);
+    }
     for (let node = 0; node < bones; node++) {
       const kinds = next();
       for (const [bit, way, one] of [[1, 'turn', three], [2, 'by', three], [4, 'quat', () => [...three(), number()]]]) if (kinds & bit) {
@@ -70,7 +78,7 @@ function figureOf(b, at, bones) {
       }
     }
     if (!moves.length) throw Error(`the clip ${name} moves nothing: pose has to know the names of clips and joints just as clips and names write them`);
-    clips.push({ name, seconds, speed, moves });
+    clips.push({ name, seconds, speed, held, moves });
   }
   if (twice(clips.map((c) => c.name))) throw Error(`two of its clips are called ${twice(clips.map((c) => c.name))}`);
   return { joints: all.map((j, i) => ({ name: names[i], ...j })), clips };
