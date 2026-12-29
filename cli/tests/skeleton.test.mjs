@@ -202,9 +202,9 @@ test('broken .glb framing, chunk lengths, external URIs, strides and alignment a
 test('node cycles, dual parents, deep chains without recursion, matrices, bad scales/quats and prototype names', () => {
   const { doc, bin } = minimalSkinned();
 
-  // Matrix rejected
+  // A matrix beside the three that it stands for
   const mat = structuredClone(doc); mat.nodes[0].matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  assert.throws(() => readSkeleton(makeGlb(mat, bin)), /uses a matrix/);
+  assert.throws(() => readSkeleton(makeGlb(mat, bin)), /has a matrix that is more than a place, a turn and a size/);
 
   // Self-cycle and 2-node cycle
   const selfCyc = structuredClone(doc); selfCyc.nodes[0].children = [0];
@@ -393,11 +393,64 @@ test('a skeleton that is stretched unevenly is refused with the name of the node
   assert.equal(readSkeleton(rig([1, 1, 1], [1, 1, 1], [1, 1.3, 1])).joints.length, 2);
 });
 
+test('a node placed with a matrix is moved like one with place, turn and size, and a slanted one is refused', () => {
+  const s45 = Math.SQRT1_2, three = [
+    { name: 'Armature', scale: [-0.01, 0.01, 0.01], rotation: [s45, 0, 0, s45], children: [1] },
+    { name: 'hips', translation: [3, 5, -100], rotation: [0.5, 0.5, -0.5, 0.5], children: [2] },
+    { name: 'chest', translation: [0, 0, -40], rotation: [0, 0, 0.6, 0.8] },
+  ];
+  const matrix = ({ translation: t = [0, 0, 0], rotation: [x, y, z, w], scale: s = [1, 1, 1] }) => [
+    (1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0,
+    2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0,
+    2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0, ...t, 1].map(Math.fround);
+  const read = (nodes) => readSkeleton(minimalSkinned({ nodes, joints: [1, 2] }).bytes), near = (a, b, why) => a.flat().forEach((x, i) => assert.ok(Math.abs(x - b.flat()[i]) < 1e-4, `${why} ${i}: ${x} for ${b.flat()[i]}`));
+  const plain = read(three), other = read(three.map(({ name, children, ...n }) => ({ name, matrix: matrix(n), ...(children && { children }) })));
+  near(other.joints.map((j) => j.at), plain.joints.map((j) => j.at), 'at rest');
+  const [hips, chest] = plain.joints.map((j) => j.at), turned = [0, s45, 0, s45], d = chest.map((x, i) => x - hips[i]), there = [hips[0] + d[2], hips[1] + d[1], hips[2] - d[0]];
+  const moves = makeMovesBin([{ name: 'Turn', seconds: 1, round: 2, moments: 2, tracks: [{ joint: 0, pos: [hips, hips], quat: [[0, 0, 0, 1], turned] }, { joint: 1, pos: [chest, there], quat: [[0, 0, 0, 1], turned] }] }]);
+  const [a, b] = [plain, other].map((sk) => applyMoves(sk, moves).bytes);
+  assert.ok(!readGlb(b).json.nodes.some((n) => n.matrix), 'the engine reads none');
+  for (const k of [0, 1]) near(evalGlbAt(b, 0, k), evalGlbAt(a, 0, k), `moment ${k}`);
+  near([evalGlbAt(b, 0, 1)[2].slice(12, 15)], [there], 'the chest');
+  const slant = [1, 0, 0, 0, 0.3, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  for (const bad of [slant, slant.with(4, 0).with(3, 0.1), slant.with(4, 0).with(0, 0), slant.slice(1), 'm', slant.with(4, null)]) assert.throws(() => read([{ ...three[0], scale: undefined, rotation: undefined, matrix: bad }, three[1], three[2]].map((n) => JSON.parse(JSON.stringify(n)))), (e) => e.name === 'Stopped' && /node 0 \(Armature\) has a matrix that is more/.test(e.message), String(bad));
+});
+
+test('a clip that is replaced takes its numbers along, and what others use stays as it was', () => {
+  const { doc, bin } = minimalSkinned(), floats = (...x) => Buffer.from(Float32Array.from(x).buffer), parts = [bin, Buffer.alloc(-bin.length & 3)];
+  let at = bin.length + (-bin.length & 3);
+  const put = (type, count, ...x) => { const b = floats(...x); parts.push(b); doc.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: b.length }); at += b.length; return doc.accessors.push({ bufferView: doc.bufferViews.length - 1, componentType: 5126, count, type }) - 1; };
+  // the time is shared by both clips, the long turn is the old Walk's alone, and what Keep uses lies behind it
+  const time = put('SCALAR', 2, 0, 1), long = put('VEC4', 500, ...Array(500).fill([0, 0, 0, 1]).flat()), kept = put('VEC3', 2, 1, 2, 3, 4, 5, 6);
+  const clip = (name, output, where) => ({ name, samplers: [{ input: time, output }], channels: [{ sampler: 0, target: { node: 0, path: where } }] });
+  doc.animations = [clip('Walk', long, 'rotation'), clip('Keep', kept, 'translation'), clip('Walk', long, 'rotation')];
+  doc.buffers[0].byteLength = at;
+  doc.images = [{ bufferView: 0, mimeType: 'image/png' }];
+  const file = (change = () => {}) => { const d = structuredClone(doc); change(d); return makeGlb(d, Buffer.concat(parts)); };
+  const read = (bytes, i) => { const { json, bin: b } = readGlb(bytes), a = json.accessors[i], v = json.bufferViews[a.bufferView]; return b.subarray(v.byteOffset, v.byteOffset + v.byteLength).toString('hex'); };
+  const walk = makeMovesBin([{ name: 'Walk', seconds: 1, round: 1, moments: 2, tracks: [{ joint: 0, pos: [[0, 1, 0], [0, 1.2, 0]] }] }]);
+  const from = file(), out = applyMoves(readSkeleton(from), walk), { json } = readGlb(out.bytes);
+  assert.deepEqual([json.animations.map((a) => a.name), out.replaced], [['Walk', 'Keep'], ['Walk']]);
+  assert.ok(out.bytes.length < from.length - 7000, `${out.bytes.length} of ${from.length}`);
+  const uses = ({ meshes: [{ primitives: [p] }], skins: [s], animations }) => [...Object.values(p.attributes), p.indices, s.inverseBindMatrices, ...Object.values(animations.find((a) => a.name === 'Keep').samplers[0])];
+  assert.deepEqual(uses(json).map((i) => read(out.bytes, i)), uses(doc).map((i) => read(from, i)));
+  assert.equal(json.images[0].bufferView, 0);
+  readSkeleton(out.bytes);
+  // over and over it stays as long as it is
+  const again = applyMoves(readSkeleton(out.bytes), walk);
+  assert.equal(again.bytes.length, out.bytes.length);
+  // what orc can't see through stays whole
+  const odd = applyMoves(readSkeleton(file((d) => { d.nodes[0].extensions = { VENDOR_numbers: { accessor: long } }; })), walk);
+  assert.equal(readGlb(odd.bytes).json.accessors[long].count, 500);
+  assert.equal(read(odd.bytes, long), read(from, long));
+  for (const primitives of [7, [null], [{ attributes: 3, targets: 'x' }]]) applyMoves(readSkeleton(file((d) => { d.meshes[0].primitives = primitives; })), walk);
+});
+
 test('a node whose name is no text is told like any other fault', () => {
   const odd = { toString: 1 }, rig = (up, joint) => minimalSkinned({ nodes: [{ name: odd, ...up, children: [1] }, { name: 'hips', translation: [0, 1, 0], ...joint }], joints: [1] }).bytes;
   for (const [bytes, says] of [
     [rig({ scale: [1, 2, 1] }), /stretched unevenly: node 0 \(unnamed\)/],
-    [rig({ matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }), /node 0 \(unnamed\) uses a matrix/],
+    [rig({ matrix: [1, 0, 0, 0, 0.5, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }), /node 0 \(unnamed\) has a matrix that is more/],
     [rig({}, { name: odd }), /joint node 1 has an invalid name \(unnamed\)/],
   ]) assert.throws(() => readSkeleton(bytes), (e) => e.name === 'Stopped' && says.test(e.message));
 });

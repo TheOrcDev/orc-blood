@@ -10,7 +10,7 @@ import { move, removeFile } from './move.mjs';
 import { filesIn, findGame, fromBlood } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { MAX_GLB_BYTES, MOVE_GENERATOR, applyMoves, encodeRest, readSkeleton } from './skeleton.mjs';
-import { BLOOD, installs, runBlood, systemClang } from './tools.mjs';
+import { BLOOD, clangHints, installs, runBlood, systemClang } from './tools.mjs';
 
 export const help = `orc move NAME --onto FILE.glb [--json]
   Puts the movements from models/NAME.blood onto FILE.glb (a model that already has a skeleton) and writes assets/NAME.glb.
@@ -189,7 +189,7 @@ export async function moveOnto(argv) {
       fs.writeFileSync(fresh, glb.bytes);
       move(fresh, target);
       tell(`moved onto assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-      return { file: target, moved: glb.moved, speeds: glb.speeds, replaced: glb.replaced, clipMeta: glb.clipMeta, clips: glb.clips, lines: [...glb.told] };
+      return { file: target, moved: glb.moved, speeds: glb.speeds, replaced: glb.replaced, clipMeta: glb.clipMeta, clips: glb.clips, hints: clangHints(`${r.err}\n${r.out}`), lines: [...glb.told] };
     } finally {
       removeFile(restFile);
       removeFile(outFile);
@@ -211,6 +211,7 @@ export async function moveOnto(argv) {
   }
   return {
     ...answer,
+    hints: [...made.hints, ...(answer.hints ?? [])],
     file: `assets/${name}.glb`,
     ...(Object.keys(made.moved).length && { moves: made.moved }),
     ...(Object.keys(made.speeds).length && { speeds: made.speeds }),

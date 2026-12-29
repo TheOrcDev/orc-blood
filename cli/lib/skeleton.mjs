@@ -33,6 +33,9 @@ const isWhole = (x) => typeof x === 'number' && Number.isSafeInteger(x) && x >= 
 const called = (n) => (typeof n.name === 'string' && plainly(n.name)) || 'unnamed';
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
+/** The extensions that name no numbers of the file: how a surface looks, and lights. */
+const LOOKS_ONLY = /^(KHR_materials_|KHR_texture_|KHR_lights_punctual$|KHR_mesh_quantization$|EXT_texture_)/;
+
 function elemBytes(type, compSize) {
   switch (type) {
     case 'SCALAR': return compSize;
@@ -141,6 +144,19 @@ function mat3ToQuat(m) {
   }
   const l = Math.hypot(x, y, z, w) || 1;
   return [x / l, y / l, z / l, w / l];
+}
+
+/** A node's matrix as the place, turn and size that make it up, or null for one that is more than that, such as a slant. The engine
+ *  reads only the three, and only they can be moved. */
+function threeOf(m) {
+  if (!Array.isArray(m) || m.length !== 16 || !m.every((x) => typeof x === 'number' && Math.abs(x) <= MAX_COORD)) return null;
+  if (Math.hypot(m[3], m[7], m[11], m[15] - 1) > 1e-5) return null;
+  const cols = [0, 4, 8].map((at) => m.slice(at, at + 3)), scale = cols.map((c) => Math.hypot(...c));
+  if (scale.some((x) => x < 1e-6)) return null;
+  const [a, b, c] = cols;
+  if (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]) < 0) scale[0] = -scale[0];
+  const translation = m.slice(12, 15), rotation = mat3ToQuat(cols.flatMap((v, i) => v.map((x) => x / scale[i]))), again = trsToMat4(translation, rotation, scale);
+  return m.slice(0, 12).some((x, i) => Math.abs(x - again[i]) > 1e-4 * Math.max(...scale.map(Math.abs))) ? null : { translation, rotation, scale };
 }
 
 function quatMul(a, b) {
@@ -344,7 +360,7 @@ export function readSkeleton(rawBytes) {
     }
   }
 
-  // Nodes: no matrices, valid TRS, iterative topological walk (no recursion, no cycles, no dual parents)
+  // Nodes: a matrix becomes the three it is made of, valid TRS, iterative topological walk (no recursion, no cycles, no dual parents)
   const nodes = json.nodes ?? [];
   if (nodes.length === 0) throw broken('it has no nodes', 'Export the model with its skeleton.');
   if (nodes.length > MAX_NODES) throw broken(`it has ${nodes.length} nodes: at most ${MAX_NODES}`);
@@ -356,7 +372,12 @@ export function readSkeleton(rawBytes) {
 
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
-    if (has(n, 'matrix')) throw broken(`node ${i} (${called(n)}) uses a matrix, which orc move does not read`, 'Export node transforms as translation, rotation and scale (no matrices).');
+    if (has(n, 'matrix')) {
+      const three = ['translation', 'rotation', 'scale'].some((k) => has(n, k)) ? null : threeOf(n.matrix);
+      if (!three) throw broken(`node ${i} (${called(n)}) has a matrix that is more than a place, a turn and a size`, 'Export node transforms as translation, rotation and scale (no matrices).');
+      delete n.matrix;
+      Object.assign(n, three);
+    }
     if (has(n, 'translation')) {
       if (!Array.isArray(n.translation) || n.translation.length !== 3 || !n.translation.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= MAX_COORD)) {
         throw broken(`node ${i} has a broken translation`);
@@ -602,6 +623,50 @@ export function decodeMoves(rawBytes, jointCount) {
 }
 
 /** Converts world-space clip tracks into glTF local channels on the original skeleton and writes a new .glb. */
+/** Takes the clips `gone` out of `doc`, and with them the numbers that nothing else in the file uses. Gives back what is left of `bin`. */
+function without(doc, bin, gone) {
+  const usedBy = (clips) => new Set(clips.flatMap((a) => a.samplers.flatMap((s) => [s.input, s.output])));
+  const theirs = usedBy([...gone]), others = usedBy((doc.animations ?? []).filter((a) => !gone.has(a)));
+  for (const a of gone) { a.samplers = []; a.channels = []; }
+  // an extension that orc doesn't know may name numbers in its own way: then they all stay
+  let strange = false;
+  JSON.stringify(doc, (k, v) => { if (k === 'extensions' && isPlain(v) && !Object.keys(v).every((e) => LOOKS_ONLY.test(e))) strange = true; return v; });
+  if (strange || !theirs.size) return bin;
+  const list = (x) => (Array.isArray(x) ? x.filter(isPlain) : []), pieces = (doc.meshes ?? []).flatMap((m) => list(m.primitives)), lists = pieces.flatMap((p) => [p.attributes, ...list(p.targets)]).filter(isPlain);
+  for (const l of lists) for (const i of Object.values(l)) others.add(i);
+  for (const p of pieces) others.add(p.indices);
+  for (const s of doc.skins ?? []) others.add(s.inverseBindMatrices);
+  const dead = new Set([...theirs].filter((i) => !others.has(i)));
+  const viewsOf = (a) => [a, a.sparse?.indices, a.sparse?.values].filter((x) => x?.bufferView !== undefined), images = doc.images ?? [];
+  const living = new Set([...doc.accessors.filter((_, i) => !dead.has(i)).flatMap(viewsOf), ...images].map((x) => x.bufferView));
+  const deadViews = new Set(doc.accessors.filter((_, i) => dead.has(i)).flatMap(viewsOf).map((x) => x.bufferView).filter((i) => !living.has(i)));
+
+  // what stays moves together, and keeps its place within four bytes
+  const parts = [], runs = [];
+  let at = 0;
+  for (const v of doc.bufferViews.filter((_, i) => !deadViews.has(i)).sort((a, b) => (a.byteOffset ?? 0) - (b.byteOffset ?? 0))) {
+    const from = v.byteOffset ?? 0, to = from + v.byteLength;
+    if (!runs.length || from - from % 4 > runs.at(-1).to) runs.push({ from: from - from % 4, to, views: [] });
+    runs.at(-1).to = Math.max(runs.at(-1).to, to);
+    runs.at(-1).views.push(v);
+  }
+  for (const { from, to, views } of runs) {
+    for (const v of views) v.byteOffset = (v.byteOffset ?? 0) - from + at;
+    parts.push(bin.subarray(from, to), Buffer.alloc(-(to - from) & 3));
+    at += to - from + (-(to - from) & 3);
+  }
+  const renumbered = (list, out) => { let n = 0; return list.map((_, i) => (out.has(i) ? -1 : n++)); };
+  const accessor = renumbered(doc.accessors, dead), view = renumbered(doc.bufferViews, deadViews);
+  doc.accessors = doc.accessors.filter((_, i) => !dead.has(i));
+  doc.bufferViews = doc.bufferViews.filter((_, i) => !deadViews.has(i));
+  for (const x of [...doc.accessors.flatMap(viewsOf), ...images]) if (x.bufferView !== undefined) x.bufferView = view[x.bufferView];
+  for (const l of lists) for (const k of Object.keys(l)) l[k] = accessor[l[k]];
+  for (const p of pieces) if (p.indices !== undefined) p.indices = accessor[p.indices];
+  for (const s of doc.skins ?? []) if (s.inverseBindMatrices !== undefined) s.inverseBindMatrices = accessor[s.inverseBindMatrices];
+  for (const a of doc.animations) for (const s of a.samplers) { s.input = accessor[s.input]; s.output = accessor[s.output]; }
+  return Buffer.concat(parts);
+}
+
 export function applyMoves(skeleton, movesBytes) {
   const clips = decodeMoves(movesBytes, skeleton.joints.length);
   const { parent, order, restTrans, restRot, restPos, invA, orthoA, joints } = skeleton;
@@ -620,7 +685,8 @@ export function applyMoves(skeleton, movesBytes) {
   doc.accessors = doc.accessors ? [...doc.accessors] : [];
 
   // Pad existing BIN to 4-byte alignment before appending animation data
-  const baseBin = skeleton.bin.subarray(0, skeleton.bufLen);
+  const names = new Set(clips.map((c) => c.name)), gone = new Set((doc.animations ?? []).filter((a) => typeof a.name === 'string' && names.has(a.name)));
+  const baseBin = without(doc, skeleton.bin.subarray(0, skeleton.bufLen), gone);
   const basePad = Buffer.alloc(-baseBin.length & 3);
   const binParts = [baseBin, basePad];
   let binAt = baseBin.length + basePad.length;

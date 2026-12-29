@@ -9,7 +9,7 @@ import { move, remove, removeFile } from './move.mjs';
 import { GENERATOR, packed } from './pack.mjs';
 import { filesIn, findGame, fromBlood } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
-import { BLOOD, installs, runBlood, systemClang } from './tools.mjs';
+import { BLOOD, clangHints, installs, runBlood, systemClang } from './tools.mjs';
 import { REPO } from './version.mjs';
 
 const CARVE = path.join(REPO, 'carve'), MOST = 15 * 60;      // seconds that a shape's program may take: the largest pictures on a slow computer take some minutes
@@ -149,11 +149,11 @@ export async function make(argv) {
       fs.writeFileSync(fresh, glb.bytes);
       move(fresh, target);
       tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-      return { file: target, moved: glb.moved, speeds: glb.speeds, strides: glb.strides, clips: glb.clips, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
+      return { file: target, moved: glb.moved, speeds: glb.speeds, strides: glb.strides, clips: glb.clips, hints: clangHints(`${r.err}\n${r.out}`), lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
     } finally { removeFile(part); }
   });
   if (made.problems) return { verdict: 'fail', problems: made.problems, lines: [] };
   // its own turn in the line: it draws with the viewer
   const answer = await model([made.file], { clips: made.clips });
-  return { ...answer, file: `assets/${name}.glb`, ...(Object.keys(made.moved).length && { moves: made.moved }), ...(Object.keys(made.speeds).length && { speeds: made.speeds, strides: made.strides }), lines: [...made.lines, ...(answer.lines ?? [])] };
+  return { ...answer, hints: [...made.hints, ...(answer.hints ?? [])], file: `assets/${name}.glb`, ...(Object.keys(made.moved).length && { moves: made.moved }), ...(Object.keys(made.speeds).length && { speeds: made.speeds, strides: made.strides }), lines: [...made.lines, ...(answer.lines ?? [])] };
 }
