@@ -197,7 +197,7 @@ function live({ game, host, module, letters, words }, cover) {
   // Inside somebody else's page the mouse often can't be taken. Then moving it over the picture turns the view, as far as the
   // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
   let had = false, loose = false, near = false;
-  const refused = () => { loose = !had; };
+  const refused = () => { loose = !had; }, begins = (button) => actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
   document.addEventListener('pointerlockerror', refused);
   document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
@@ -207,8 +207,9 @@ function live({ game, host, module, letters, words }, cover) {
     if (another(e)) return;
     released(e);
     if (touch) { finger = e; aim(e); }      // a finger has no way to where it comes down, so nothing told of the place before
-    // The first click only takes the mouse.
-    if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose) return; }
+    // A click that takes the mouse is no more than that. Only the very first one also begins a game that has this button on `begin`:
+    // its title says so. Whoever comes back after Escape is in the middle of it, and there it would be a shot.
+    if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose && (had || !begins(e.button))) return; }
     press(e);
   });
   addEventListener('mousemove', (e) => {
