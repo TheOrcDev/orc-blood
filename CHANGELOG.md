@@ -8,6 +8,30 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.3.0 (2026-12-29)
+
+### Breaks
+
+- **Blood 0.0.26 instead of 0.0.23.** Run `orc doctor --install` once, then `orc upgrade --yes` in the game's folder: it changes `workspace.blood` and `package.lock` by itself. Most games need nothing else. In `game/`, change only what is there of these:
+  - `std.bytes.Writer` is gone. Use a `Vec<u8>`: `Vec.new<u8>()` instead of `std.bytes.Writer.new()`, `.push(v)` instead of `.push_u8(v)`, and leave `.into_vec()` out.
+  - `{ FULL }` in a pattern was compared with a `const FULL` of that name. Now it is a new name that takes any value, and with `is` nothing tells you. Write `{ FULL: FULL }`. Patterns such as `.Some(FULL)` and `{ left: FULL }` compare as before.
+  - `impl<T> Trait for Thing` where `Thing` has no `T` is refused. Leave the `<T>` out.
+  - `.sin()` and `.cos()` of an `f32` are more exact: about one value in six is another one in its last digit. If a play in `plays/` ends differently for it, play it again with `orc play` and write down what is true now.
+
+### New
+
+- `orc make`: a shape with `fn figure` says where the lines through its body run (`.Back`, `.Neck`, `.Leg`, `.Arm`, `.Follow`, `.Swim`, `.Stiff`) and gets a skeleton, skin weights, and movements with feet that stay on their prints — walk and trot (run on two legs, and on six or more) on two, four, six, or eight legs, gallop on four legs, and `.Swim` waves for snakes, fish, and beating wings, with the `stride` line told also for figures without feet. `docs/models.md`, "A figure that walks" and "More legs, a gallop, and none at all".
+- `orc make`: `.Act` (at most 30 seconds) for blows, leaps, coils, falls, and machines as poses in time (`.Turn`, `.Curl` on `.Follow`, `.Swim`, or `.Stiff` lines, `.Put`, `.Hold`, `.Free`, `.Elbow`, `.Late`, `.Body`, `.Crouch`, `.Sit`, `.Leap`, `.Lean`, `.Stand`, with `comes: .Soft`, `.Hard`, `.Over`, `.Even`, `.Through`, and shoulders that follow a held hand), `.Rest` for standing and breathing, `.GoWith` and `.RestWith` for carried weapons or folded parts (`.Swing` lets them heave in step), and `.Follow` for tails, ears, chains, and ropes that swing after. `docs/models.md`, "Blows, leaps, and things that open".
+- `orc move NAME --onto FILE.glb`: puts movements written with `impl carve.Moves` (`figure` with `joints: [..]` in place of `points`, optional `blade` for four-legged shoulder blades, `.Swim` lines of two or more non-upright joints, plus `clips` and `pose`) onto an existing `.glb` with a skeleton, writes a new `assets/NAME.glb` without touching `FILE.glb`, keeps existing clips (replacing any of the same name and saying so), keeps `asset` copyright, author and licence fields (`copyright`, `extras`, `extensions`), refuses skeletons stretched unevenly above their joints, tells the `stride` line also for figures with no feet, and checks the result with `orc model`. `docs/models.md`, "A file with a skeleton of its own: orc move".
+- `orc make` and `orc model` say in words what is wrong with how a figure moves, with the clip, the joint, the second, and how much: a foot or hand that slides or slips, a foot that hangs or goes into the ground, skin that is stretched, squeezed, folded, or too coarse, a jump or jolt where a round begins anew, or a clip whose speed is not the one its feet go. Each is a `LOOK` hint and changes no verdict. `orc model` reads the feet that `orc make` names instead of guessing, and says nothing of feet for a snake or machine.
+- `kit.Actor`: `actor.stride(clip, rate, round, lands)` keeps steps matched to the ground covered, stays in step while fading between clips (such as Walk and Run), and keeps low soles on their prints through turns (`orc make` and `orc move` print the exact call; for any other figure `orc model` tells its three numbers). `actor.point(joint, tip, place)` and `actor.stop_point(joint)` point a limb at a place in the world and let go.
+- `orc sound` and `orc check` emit a `LOOK` hint when a game preloads more than 8 cues or more than 10 MB of sound files behind the loading page.
+- One expression can hold some 500 calls in a chain, as in `kit.about(..).model(..).model(..)`. Before, Blood refused it from about 190 on.
+
+### Mended
+
+- A game made for another Blood than this orc's: `orc check`, `orc see` and the others say so and name `orc upgrade`. Before, they spoke of the network. And an `orc upgrade` that goes back because the game doesn't pass with the new Blood says what is wrong and what to change.
+
 ## 0.2.2 (2026-12-29)
 
 ### New

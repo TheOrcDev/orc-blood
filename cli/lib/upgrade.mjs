@@ -7,7 +7,7 @@ import { faults, fits, judge } from './check.mjs';
 import { inLine } from './line.mjs';
 import { move, remove } from './move.mjs';
 import { ENTRY, record, textsFor } from './new.mjs';
-import { findGame, sum } from './project.mjs';
+import { bloodOf, findGame, sum } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { BLOOD, PARTS, wrong } from './tools.mjs';
 import { VERSION, changesSince, compare, engine as thisEngine, named, newer, numbers } from './version.mjs';
@@ -155,12 +155,15 @@ async function doIt(game, it, { keep }, onStop) {
   }
   goBack(game);
   onStop(null);
+  const back = { ...more, verdict: 'fail', upgraded: false, problems: answer.problems }, went = [...answer.lines, ...read, `With ${to} the game doesn't pass, so it went back to the engine it had, ${from}.`], how = 'To change the game for the new engine: orc upgrade --yes --keep leaves it there. orc upgrade --back goes back.';
+  // This orc has only its own Blood, and that can't build a game of another one.
+  const old = bloodOf(game);
+  if (old !== BLOOD) { tell('that failed, so the game went back'); return { ...back, unchecked: [`whether the game passed before: that needs Blood ${old}, and this orc works with ${BLOOD}`, ...back.unchecked ?? []], lines: [...went, how] }; }
   // Also to see that it is as it was, and whether the upgrade is to blame at all.
   tell('that failed, so the game went back. Now the same check with the engine it had');
-  const before = await judge(game, false), had = new Set(before.answer.problems.map(key)), old = answer.problems.filter((p) => had.has(key(p))).length;
-  return { ...more, verdict: 'fail', upgraded: false, problems: answer.problems, before: before.answer.problems, lines: [...answer.lines, ...read, `With ${to} the game doesn't pass, so it went back to the engine it had, ${from}.`,
-    had.size ? `With that it doesn't pass either: ${had.size} ${had.size === 1 ? 'problem' : 'problems'}, ${old} of them the same. See: orc check` : 'With that it passes, as before.',
-    'To change the game for the new engine: orc upgrade --yes --keep leaves it there. orc upgrade --back goes back.'] };
+  const before = await judge(game, false), had = new Set(before.answer.problems.map(key)), same = answer.problems.filter((p) => had.has(key(p))).length;
+  return { ...back, before: before.answer.problems, lines: [...went,
+    had.size ? `With that it doesn't pass either: ${had.size} ${had.size === 1 ? 'problem' : 'problems'}, ${same} of them the same. See: orc check` : 'With that it passes, as before.', how] };
 }
 
 export async function upgrade(argv) {

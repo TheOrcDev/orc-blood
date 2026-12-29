@@ -186,3 +186,37 @@ test "a ramp without a length is a step" {
     assert ramp(0.5, 0.5, 0.5) == 1.0
     assert ramp(0.5, 0.5, 0.6) == 1.0
 }
+
+/// A quite straight leg, with a knee in its middle.
+@derive(Copy)
+struct Straight {}
+impl Shape for Straight {
+    fn room(f: Self) -> (V3, V3) { (at3(-0.1, -0.1, -0.1), at3(0.1, 0.9, 0.1)) }
+    fn body(f: Self, p: V3) -> f32 { sdf_capsule(p, at3(0.0, 0.0, 0.0), at3(0.0, 0.8, 0.0), 0.05) }
+    fn paint(f: Self, at: Place) -> Paint { Paint { color: at3(0.5, 0.5, 0.5) } }
+}
+/// The longest edge that comes near the knee.
+priv fn longest_at(m: Mesh3D, knee: V3, reach: f32) -> f32 {
+    let (k, most): (u64, f32) = (0, 0.0)
+    while k + 2 < m.indices.len() {
+        for (i, j) in [(0u64, 1u64), (1, 2), (2, 0)] {
+            let (a, b) = (m.positions[m.indices[k + i].to_u64()], m.positions[m.indices[k + j].to_u64()])
+            let t = held(knee.sub(a).dot(b.sub(a)) / high(a.distance_sq(b), 1.0e-12), 0.0, 1.0)
+            if a.lerp(b, t).distance(knee) < reach { most = high(most, a.distance(b)) }
+        }
+        k += 3
+    }
+    most
+}
+test "a straight leg keeps corners around its knee, and is thin everywhere else" {
+    provide { std.tasks.PoolTasks } {
+        let (lo, hi) = Straight {}.room()
+        let made = sdf_mesh_field_par(Straight {}, SdfGrid { min: lo, max: hi, nx: 40, ny: 200, nz: 40, lipschitz: 2.0 }, 0)?
+        let knee = at3(0.0, 0.4, 0.0)
+        let (spec, bend) = (DecimateSpec { target_tris: 500, crease_deg: 180.0 }, Bend { at: knee, reach: 0.075, most: 0.045 })
+        let (plain, kept) = (made.mesh.decimated(spec), made.mesh.decimated(spec, [], [bend]))
+        assert longest_at(plain, knee, 0.075) > 0.15
+        assert longest_at(kept, knee, 0.075) <= 0.0451
+        assert kept.indices.len() / 3 <= 500
+    }
+}

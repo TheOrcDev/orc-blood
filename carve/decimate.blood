@@ -33,6 +33,11 @@ priv const DECIMATE_MOST_AT_A_CORNER: u64 = 20
 /// And of two collapses that cost nothing the shorter one goes first, by so much for each square metre: 1 cm counts like 0.01 mm of error.
 priv const DECIMATE_SHORT_FIRST: f64 = 1.0e-6
 
+/// Ours too: where the skin will bend. No edge that comes nearer to `at` than `reach` gets longer than `most` there: a straight leg costs nothing to flatten,
+/// and without corners around its knee it would fold up like paper.
+@derive(Copy)
+pub struct Bend { pub at: V3, pub reach: f32, pub most: f32 }
+
 /// Controls for `Mesh3D.decimated`.
 @derive(Copy)
 pub struct DecimateSpec {
@@ -208,7 +213,7 @@ priv struct Decimator {
     priv cos_crease: f64, priv border_weight: f64, priv preserve_border: bool,
     priv heap: DecimateHeap, priv rejected: Set<u64>, priv has_rejected: Vec<bool>,
     priv shared: Vec<u32>, priv only0: Vec<u32>, priv only1: Vec<u32>,
-    priv nb0: Vec<u32>, priv nb1: Vec<u32>, priv wake: Vec<u64>,
+    priv nb0: Vec<u32>, priv nb1: Vec<u32>, priv wake: Vec<u64>, priv bends: Vec<Bend>,
 }
 
 priv fn Decimator.push_unique(mut list: Vec<u32>, v: u32) {
@@ -277,7 +282,7 @@ priv fn Decimator.build(m: Mesh3D, cos_crease: f64, border_weight: f64, preserve
         v_tris, tris, tri_n, part_ids: { let p = Vec.with_capacity<u32>(src_parts.len()); for i in 0..src_parts.len() { p.push(src_parts[i]) }; p }, live_tris: live, cos_crease, border_weight, preserve_border,
         heap: DecimateHeap { items: Vec.with_capacity<DecimateEntry>(live * 2 + 8) },
         rejected: Set.new(), has_rejected: Vec.filled<bool>(nv, false),
-        shared: [], only0: [], only1: [], nb0: [], nb1: [], wake: [],
+        shared: [], only0: [], only1: [], nb0: [], nb1: [], wake: [], bends: [],
     }
     d.classify_and_seed(m)
     d
@@ -435,6 +440,20 @@ priv fn Decimator.push_edge(mut d: Decimator, a: u32, b: u32) {
     d.heap.push(DecimateEntry { cost, v0, v1, ver0: d.ver[v0.to_u64()], ver1: d.ver[v1.to_u64()] })
 }
 
+/// Whether an edge from `a` to `b` leaves enough corners where the skin bends.
+priv fn Decimator.bends_well(d: Decimator, a: DPoint, b: DPoint) -> bool {
+    let e = b.sub(a)
+    let long2 = e.len2()
+    for x in d.bends {
+        let (most, reach) = (x.most.to_f64(), x.reach.to_f64())
+        if long2 <= most * most { continue }
+        let c = DPoint.from_v3(x.at)
+        let t = std.num.clamp<f64>(c.sub(a).dot(e) / long2, 0.0, 1.0)
+        if c.dist2(DPoint { x: a.x + e.x * t, y: a.y + e.y * t, z: a.z + e.z * t }) < reach * reach { return false }
+    }
+    true
+}
+
 priv fn Decimator.tri_stays_valid(d: Decimator, tid: u32, replaced: u32, target: DPoint) -> bool {
     let (a, b) = d.tris[tid.to_u64()].other_two(replaced)
     let pa = d.pos[a.to_u64()]; let pb = d.pos[b.to_u64()]
@@ -445,7 +464,7 @@ priv fn Decimator.tri_stays_valid(d: Decimator, tid: u32, replaced: u32, target:
     if area2 < DECIMATE_SLIVER_RATIO * max_e2 { return false }
     let old_n = d.tri_n[tid.to_u64()]
     if old_n.len2() > 0.5 && !(cr.dot(old_n) / area2 >= DECIMATE_MIN_FLIP_DOT) { return false }
-    true
+    d.bends.is_empty() || d.bends_well(target, pa) && d.bends_well(target, pb)
 }
 
 priv fn Decimator.can_collapse(mut d: Decimator, v0: u32, v1: u32, target: DPoint) -> bool {
@@ -635,7 +654,7 @@ priv fn Decimator.inputs_finite(m: Mesh3D) -> bool {
 /// triangles with different IDs are guarded as feature seams so collapses stay
 /// on part boundaries and pin multi-part junctions. A mismatched non-empty
 /// `part_ids` length returns a clone.
-pub fn Mesh3D.decimated(m: Mesh3D, spec: DecimateSpec, part_ids: Vec<u32> = []) -> Mesh3D {
+pub fn Mesh3D.decimated(m: Mesh3D, spec: DecimateSpec, part_ids: Vec<u32> = [], bends: Vec<Bend> = []) -> Mesh3D {
     if !mesh_has_valid_layout(m) || !Decimator.inputs_finite(m) { return mops_clone(m) }
     let nt = m.indices.len() / 3
     if !part_ids.is_empty() && part_ids.len() != nt { return mops_clone(m) }
@@ -653,6 +672,7 @@ pub fn Mesh3D.decimated(m: Mesh3D, spec: DecimateSpec, part_ids: Vec<u32> = []) 
     let bw = if std.f32.is_finite(spec.border_weight) && spec.border_weight > 0.0 { spec.border_weight.to_f64() } else { 0.0 }
     let d = Decimator.build(m, cos_crease, bw, spec.preserve_border, part_ids.view_of())
     if d.live_tris == 0 { return Mesh3D {} }
+    d.bends = bends.clone()
     d.run(target, max_err)
     d.finish(crease)
 }

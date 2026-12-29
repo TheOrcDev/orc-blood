@@ -1,0 +1,305 @@
+namespace carve
+
+priv fn line(name: str, does: Does, points: [(f32, f32, f32)], thick: f32, both: bool) -> Line { Line { name: name.clone(), does, points: [p for p in points], thick, both } }
+priv fn beast() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.24, -0.13), (0.0, 0.25, -0.05), (0.0, 0.246, 0.03), (0.0, 0.24, 0.105)], 0.05, false),
+    line("neck", .Neck, [(0.0, 0.265, 0.15), (0.0, 0.318, 0.21), (0.0, 0.305, 0.285)], 0.035, false),
+    line("tail", .Follow, [(0.0, 0.245, -0.18), (0.0, 0.24, -0.24), (0.0, 0.22, -0.30), (0.0, 0.21, -0.36)], 0.012, false),
+    line("front", .Leg, [(0.035, 0.211, 0.135), (0.035, 0.136, 0.088), (0.035, 0.051, 0.126), (0.035, 0.012, 0.134)], 0.017, true),
+    line("hind", .Leg, [(0.039, 0.238, -0.135), (0.039, 0.155, -0.077), (0.039, 0.083, -0.156), (0.039, 0.012, -0.128)], 0.02, true),
+] }
+priv fn person() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.98, 0.0), (0.0, 1.10, 0.01), (0.0, 1.24, 0.0), (0.0, 1.38, -0.01)], 0.14, false),
+    line("neck", .Neck, [(0.0, 1.50, 0.0), (0.0, 1.60, 0.02), (0.0, 1.80, 0.02)], 0.08, false),
+    line("arm", .Arm, [(0.19, 1.44, -0.01), (0.21, 1.15, -0.02), (0.22, 0.90, 0.02), (0.22, 0.74, 0.03)], 0.045, true),
+    line("leg", .Leg, [(0.10, 0.94, 0.0), (0.10, 0.50, 0.015), (0.10, 0.08, -0.03), (0.10, 0.025, 0.11)], 0.07, true),
+] }
+/// Where every joint is at one moment of a track, put together again as whoever shows the file does it.
+priv fn put_together(r: Rig, t: Track, k: u64) -> Vec<Stand> {
+    let (all, n): (Vec<Stand>, u64) = ([], r.bones.len())
+    for j in 0..n {
+        let (b, i) = (r.bones[j], k * n + j)
+        if b.up < 0 { all.push(Stand { p: v(b.at).add(t.by[i]), q: t.turns[i] }) } else {
+            let on = all[b.up.to_u64()]
+            all.push(Stand { p: on.p.add(on.q.of(v(b.at).sub(v(r.bones[b.up.to_u64()].at)).add(t.by[i]))), q: on.q.after(t.turns[i]) })
+        }
+    }
+    all
+}
+/// The furthest that a foot goes from its place in the world while it lies on the ground, for how many moments the feet lie there, and how deep one goes in.
+priv fn slid(r: Rig, t: Track) -> (f32, u64, f32) {
+    let (worst, on, deep): (f32, u64, f32) = (0.0, 0, 0.0)
+    for j in 0..r.bones.len() {
+        if !std.text.ends_with(r.names[j], ".foot") { continue }
+        let (since, floor): (Option<V3>, f32) = (.None, r.bones[j].at.1)
+        // twice round, for a foot may stand over the seam
+        for k in 0..(t.moments - 1) * 2 {
+            let p = put_together(r, t, k % (t.moments - 1))[j].p
+            let there = at3(p.x, p.y, p.z + t.speed * k.to_f32() / 30.0)
+            deep = high(deep, floor - p.y)
+            if p.y > floor + 0.0001 * r.tall { since = .None ; continue }
+            on += 1
+            if since is .Some(first) { worst = high(worst, first.distance(there)) } else { since = .Some(there) }
+        }
+    }
+    (worst, on, deep)
+}
+
+test "a foot that stands stays where it is, on four legs and on two, slow and fast" {
+    for (lines, gait, speed) in [(beast(), Gait.Walk, 0.3f32), (beast(), Gait.Walk, 0.6), (beast(), Gait.Trot, 1.6), (person(), Gait.Walk, 0.8), (person(), Gait.Walk, 1.4), (person(), Gait.Trot, 3.6)] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        let t = tracked(r, "Go", gait, speed)?
+        let (worst, on, deep) = slid(r, t)
+        assert worst < 0.0005 * r.tall
+        assert deep < 0.0005 * r.tall
+        assert on > t.moments / 2
+    }
+}
+
+test "what a track says is held stays in the world at all its moments" {
+    for (lines, gait, speed) in [(beast(), Gait.Walk, 0.6f32), (beast(), Gait.Trot, 1.6), (person(), Gait.Walk, 1.4), (person(), Gait.Trot, 3.6)] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        let t = tracked(r, "Go", gait, speed)?
+        assert t.held.len() >= 4 || r.pairs == 1
+        for h in t.held {
+            let (round, first): (f32, Option<V3>) = ((t.moments - 1).to_f32(), .None)
+            for k in 0..(t.moments - 1) * 2 {
+                let share = k.to_f32() / round
+                if share < h.from + 0.0001 || share > h.to - 0.0001 { continue }
+                let p = put_together(r, t, k % (t.moments - 1))[h.joint].p
+                let there = at3(p.x, p.y, p.z + t.speed * k.to_f32() / 30.0)
+                if first is .Some(f) { assert f.distance(there) < 0.0015 * r.tall } else { first = .Some(there) }
+            }
+            assert first is .Some(_)
+        }
+    }
+}
+
+test "a round closes, and no bone gets longer or shorter" {
+    for (lines, gait, speed) in [(beast(), Gait.Trot, 1.6f32), (person(), Gait.Walk, 1.4)] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        let t = tracked(r, "Go", gait, speed)?
+        let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+        for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.00001 }
+        for k in 0..t.moments {
+            let all = put_together(r, t, k)
+            for j in 1..all.len() {
+                let up = r.bones[j].up.to_u64()
+                // only a shoulder blade glides, and the skin over it
+                if std.text.contains(r.names[j], ".blade") || std.text.contains(r.names[up], ".blade") { continue }
+                assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001 * r.tall
+            }
+        }
+    }
+}
+
+test "both sides of a figure do the same, half a round apart" {
+    let r = rig(Figure { lines: person(), moves: [] })?
+    let t = tracked(r, "Go", .Walk, 1.4)?
+    let round = t.moments - 1
+    assert round % 2 == 0
+    for l in 0..r.names.len() {
+        for m in 0..r.names.len() {
+            if r.names[l] != "leg.L.foot" && r.names[l] != "arm.L.hand" || r.names[m] != std.text.replace(r.names[l], ".L.", ".R.") { continue }
+            for k in 0..round {
+                let (a, b) = (put_together(r, t, k)[l].p, put_together(r, t, (k + round / 2) % round)[m].p)
+                assert at3(-a.x, a.y, a.z).distance(b) < 0.002
+            }
+        }
+    }
+}
+
+priv fn why(lines: Vec<Line>, speed: f32) -> str {
+    try { let r = rig(Figure { lines: lines.clone(), moves: [] })? ; let _ = tracked(r, "Go", .Walk, speed)? ; "" } catch { Error { detail, .. } => detail }
+}
+test "lines that can't be are said, by their name" {
+    let bad = beast()
+    bad[0].points = [(0.0, 0.24, 0.13), (0.0, 0.24, -0.13)]
+    assert std.text.contains(why(bad, 0.6), "looks to +z")
+    bad = beast()
+    bad[3].points = [(0.035, 0.0, 0.1), (0.035, 0.1, 0.1), (0.035, 0.2, 0.1)]
+    assert std.text.contains(why(bad, 0.6), "line front")
+    bad = beast()
+    bad[2].on = "nose"
+    assert std.text.contains(why(bad, 0.6), "hangs on nose")
+    bad = beast()
+    bad[1].points[1] = (std.f32.NAN, 0.3, 0.2)
+    assert std.text.contains(why(bad, 0.6), "line neck")
+    assert std.text.contains(why([beast()[0].clone()], 0.6), "needs legs")
+    assert std.text.contains(why(beast(), 60.0), "too fast")
+    assert std.text.contains(why(beast(), 0.0001), "too slow")
+    assert std.text.contains(why(beast(), std.f32.NAN), "above 0")
+    assert std.text.contains(why([], 0.6), "0 lines")
+}
+test "a name that is far too long is refused before anything is written with it" {
+    let long = "a"
+    for _ in 0..12u64 { long = "$long$long" }
+    let bad = beast()
+    bad[3].name = long.clone()
+    let said = why(bad, 0.6)
+    assert std.text.contains(said, "1 to 48 letters") && said.len() < 200
+    bad = beast()
+    bad[3].on = long.clone()
+    assert why(bad, 0.6).len() < 200
+    bad = beast()
+    bad[3].name = ""
+    assert std.text.contains(why(bad, 0.6), "1 to 48 letters")
+    let r = rig(Figure { lines: beast(), moves: [] })?
+    let told = try { let _ = tracked(r, long, .Walk, 0.6)? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(told, "1 to 64") && told.len() < 200
+}
+test "points that fall together when both sides are made are said" {
+    let bad = beast()
+    bad[3].points = [(0.035, 0.211, 0.135), (-0.035, 0.211, 0.135), (0.035, 0.051, 0.126), (0.035, 0.012, 0.134)]
+    assert std.text.contains(why(bad, 0.6), "in the same place")
+}
+
+/// How much of the skin at `p` goes with a joint whose name ends so.
+priv fn goes_with(r: Rig, p: V3, zone: u32, name: str) -> f32 {
+    let (ids, much) = worn_by(r.bones.view_of(), p, zone)
+    let sum: f32 = 0.0
+    for i in 0..4u64 { if std.text.ends_with(r.names[ids[i].to_u64()], name) { sum += much[i] } }
+    sum
+}
+test "the tip of a foot goes with the foot, and the heel with the sole" {
+    let r = rig(Figure { lines: person(), moves: [] })?
+    for i in 0..r.names.len() {
+        if !std.text.ends_with(r.names[i], ".foot") { continue }
+        let (ball, heel) = (v(r.bones[i].at), v(r.bones[i - 1].at))
+        assert goes_with(r, ball.add(at3(0.0, -0.02, 0.06)), 0, ".foot") > 0.9
+        assert goes_with(r, heel, 0, ".foot") < 0.05
+        assert goes_with(r, heel.add(at3(0.0, -0.05, -0.02)), 0, ".heel") > 0.9
+    }
+}
+test "a part in a zone of its own is rigid, however near the next one is" {
+    let lines: Vec<Line> = [line("base", .Stiff, [(0.0, 0.0, 0.0), (0.0, 0.5, 0.0)], 0.2, false), Line { zone: 3, ..line("boom", .Stiff, [(0.0, 0.5, 0.0), (0.0, 0.5, 2.0)], 0.1, false) }]
+    let r = rig(Figure { lines, moves: [] })?
+    let near = at3(0.05, 0.5, 0.1)
+    assert goes_with(r, near, 3, "boom") == 1.0
+    assert goes_with(r, near, 0, "base") == 1.0
+    // a zone that no line has is only for the picture, and the skin goes with what is near
+    let any = goes_with(r, near, 7, "boom")
+    assert any > 0.05 && any < 0.95
+}
+test "the breastbone goes with the chest and not with the elbows beside it, and each limb with itself" {
+    let r = rig(Figure { lines: beast(), moves: [] })?
+    for i in 0..r.names.len() {
+        if r.names[i] != "front.L.lower" { continue }
+        let elbow = v(r.bones[i].at)
+        // right between both elbows, far below the line of the back
+        let between_them = at3(0.0, elbow.y, elbow.z)
+        assert goes_with(r, between_them, 0, ".upper") + goes_with(r, between_them, 0, ".lower") + goes_with(r, between_them, 0, ".blade") < 0.02
+        assert goes_with(r, elbow, 0, "front.L.upper") + goes_with(r, elbow, 0, "front.L.lower") > 0.9
+        // and no jump on the way from one to the other
+        let was = goes_with(r, between_them, 0, "chest")
+        for k in 1..41u64 { let now = goes_with(r, between_them.lerp(elbow, k.to_f32() / 40.0), 0, "chest") ; assert (now - was).abs() < 0.15 ; was = now }
+    }
+}
+test "the inner side of a leg goes with the leg, however near the middle it stands" {
+    // the second is the guide's, the third has thighs that nearly touch
+    for (x, thick) in [(0.10f32, 0.07f32), (0.10, 0.06), (0.075, 0.07)] {
+        let lines = [l.clone() for l in person() if l.does != .Leg]
+        lines.push(line("leg", .Leg, [(x, 0.88, 0.0), (x, 0.47, 0.02), (x, 0.08, -0.03), (x, 0.03, 0.10)], thick, true))
+        let r = whole_rig(lines)?
+        let (top, knee, heel) = (at3(x, 0.88, 0.0), at3(x, 0.47, 0.02), at3(x, 0.08, -0.03))
+        for k in 0..21u64 {
+            let u = k.to_f32() / 20.0
+            let p = if u < 0.5 { top.lerp(knee, 0.5 + u) } else { knee.lerp(heel, 2.0 * u - 1.0) }
+            for much in [0.7f32, 1.0] {
+                let q = at3(p.x - much * thick, p.y, p.z)
+                if q.x < 0.004 { continue }
+                assert goes_with(r, q, 0, ".upper") + goes_with(r, q, 0, ".lower") + goes_with(r, q, 0, ".heel") + goes_with(r, q, 0, ".foot") > 0.9
+            }
+        }
+    }
+}
+test "and so does the inner side of a beast's leg, under its breast" {
+    let r = whole_rig(beast())?
+    for i in 0..r.rows.len() {
+        let row = r.rows[i]
+        if row.does != .Leg || row.side < 0.0 { continue }
+        for k in 0..21u64 {
+            let p = row.line[1].lerp(row.line[2], k.to_f32() / 20.0)
+            let q = at3(p.x - r.bones[row.first].r, p.y, p.z)
+            assert goes_with(r, q, 0, ".blade") + goes_with(r, q, 0, ".upper") + goes_with(r, q, 0, ".lower") + goes_with(r, q, 0, ".heel") + goes_with(r, q, 0, ".foot") > 0.85
+        }
+    }
+}
+priv fn whole_rig(lines: Vec<Line>) -> Rig fails { Error } { rig(Figure { lines: lines.clone(), moves: [] })? }
+
+test "a heel rolls over the ground and doesn't skid, however high its joint lies" {
+    for high_up in [0.05f32, 0.08, 0.11] {
+        let lines = [l.clone() for l in person() if l.does != .Leg]
+        lines.push(line("leg", .Leg, [(0.10, 0.94, 0.0), (0.10, 0.50, 0.015), (0.10, high_up, -0.03), (0.10, 0.025, 0.11)], 0.07, true))
+        let r = whole_rig(lines)?
+        let t = tracked(r, "Walk", .Walk, 1.3)?
+        let heel: u64 = 0
+        for j in 0..r.names.len() { if r.names[j] == "leg.L.heel" { heel = j } }
+        assert t.lands == 0.0
+        // while the toes come down, the lowest point of the heel goes back as fast as the ground
+        let was: Option<V3> = .None
+        for k in 0..t.moments {
+            let share = k.to_f32() / (t.moments - 1).to_f32()
+            if share > 0.3 { break }
+            let now = put_together(r, t, k)[heel]
+            let sole = now.q.of(at3(0.0, 0.025 - high_up, 0.14)).unit()
+            // the skin under the heel, as a wheel of that size has it
+            let under = at3(now.p.x, 0.0, now.p.z + t.speed * k.to_f32() / 30.0 + high_up * std.f32.atan2(sole.y, sole.z))
+            if was is .Some(p) { assert under.distance(at3(p.x, 0.0, p.z)) < 0.004 } ; was = .Some(under)
+        }
+    }
+}
+
+test "a turn about three ways is the one that orc make packs: z first, then y, then x" {
+    let p = at3(0.3, 0.5, 0.7)
+    let q = turn(0.4, 0.0, 0.0).of(turn(0.0, -0.8, 0.0).of(turn(0.0, 0.0, 1.1).of(p)))
+    assert turn(0.4, -0.8, 1.1).of(p).distance(q) < 0.00001
+}
+test "a neck begins at the end of what it hangs on, and a leg that was carved straight keeps its length" {
+    let r = whole_rig([line("base", .Stiff, [(0.0, 0.0, 0.0), (0.0, 0.0, 0.1)], 0.1, false), line("mast", .Stiff, [(0.0, 0.1, 0.0), (0.0, 0.5, 0.0), (0.0, 0.9, 0.0), (0.0, 1.3, 0.0)], 0.05, false), Line { on: "mast", ..line("neck", .Neck, [(0.0, 1.3, 0.0), (0.0, 1.5, 0.1), (0.0, 1.5, 0.3)], 0.05, false) }])?
+    let neck: u64 = 0
+    for l in r.rows { if l.does == .Neck { neck = l.on } }
+    assert r.names[neck] == "mast.3"
+    let rest: Vec<V3> = [at3(0.0, 0.9, 0.0), at3(0.0, 0.5, 0.0), at3(0.0, 0.1, 0.0)]
+    let (top, end) = (at3(0.0, 0.9, 0.0), at3(0.0, 0.25, 0.35))
+    let (knee, _, _) = bent(rest.view_of(), top, end, 0.0, false)
+    assert (knee.distance(top) - 0.4).abs() < 0.0001 && (knee.distance(end) - 0.4).abs() < 0.0001
+    let (_, _, short) = bent(rest.view_of(), top, top, 0.0, false)
+    assert short > 0.1
+}
+test "left and right as two lines go like one that says both" {
+    let lines = [l.clone() for l in person() if l.does != .Leg && l.does != .Arm]
+    for (n, x) in [("l", 1.0f32), ("r", -1.0)] {
+        lines.push(line("leg_$n", .Leg, [(0.10 * x, 0.94, 0.0), (0.10 * x, 0.50, 0.015), (0.10 * x, 0.08, -0.03), (0.10 * x, 0.025, 0.11)], 0.07, false))
+        lines.push(line("arm_$n", .Arm, [(0.19 * x, 1.44, -0.01), (0.21 * x, 1.15, -0.02), (0.22 * x, 0.90, 0.02), (0.22 * x, 0.74, 0.03)], 0.045, false))
+    }
+    let (r, both) = (whole_rig(lines)?, whole_rig(person())?)
+    assert r.pairs == 1
+    let (one, two) = (tracked(r, "Walk", .Walk, 1.4)?, tracked(both, "Walk", .Walk, 1.4)?)
+    for k in [0u64, 7, 15, 22] {
+        let (a, b) = (put_together(r, one, k), put_together(both, two, k))
+        for (x, y) in [("leg_l.foot", "leg.L.foot"), ("leg_r.foot", "leg.R.foot"), ("arm_l.hand", "arm.L.hand"), ("arm_r.hand", "arm.R.hand")] {
+            assert a[at_name(r, x)].p.distance(b[at_name(both, y)].p) < 0.0001
+        }
+    }
+}
+priv fn at_name(r: Rig, name: str) -> u64 { for j in 0..r.names.len() { if r.names[j] == name { return j } } ; 0 }
+
+test "who runs gives in the knee and doesn't sit, and a knee never snaps straight as the foot leaves" {
+    let r = whole_rig(person())?
+    for (gait, speed, least, most) in [(Gait.Walk, 1.3f32, 0.0f32, 30.0f32), (Gait.Trot, 2.4, 25.0, 50.0), (Gait.Trot, 3.6, 25.0, 52.0)] {
+        let t = tracked(r, "Go", gait, speed)?
+        assert t.sink < 0.075 * r.tall
+        let duty: f32 = if gait is .Walk { 0.61 } else { 0.34 }
+        assert knee(r, t, duty * 0.45) > least && knee(r, t, duty * 0.45) < most
+        assert knee(r, t, duty) > 12.0
+    }
+}
+/// By how many degrees the left knee is bent at a share of the round.
+priv fn knee(r: Rig, t: Track, share: f32) -> f32 {
+    let now = put_together(r, t, (share * (t.moments - 1).to_f32()).round().to_u64())
+    let first: u64 = 0
+    for l in r.rows { if l.does == .Leg && l.side > 0.0 { first = l.first } }
+    let (a, b, c) = (now[first].p, now[first + 1].p, now[first + 2].p)
+    std.f32.acos(held(b.sub(a).unit().dot(c.sub(b).unit()), -1.0, 1.0)) * 57.29578
+}

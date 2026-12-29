@@ -18,6 +18,9 @@
 // a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
 // is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
 // and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture or film that isn't built as it has to be is read whole, and such a .glb is refused.
+// A picture written into a text file as `data:image/webp;base64,...` (or png, or jpeg) is opened and searched like any other. In its letters, which are
+// only its bytes written another way, four of them write a short word by chance: so there, and only there, a private word met with four characters or
+// fewer is passed over. Only when they are a whole picture of the kind they name, with nothing behind its end. Everything else counts there, too.
 // A grant is for a page of ours that has to say one of those words, and never for what goes into a repo. It stands in a private file of its own,
 // ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json (chmod 600, or it is refused), and nothing uses it that doesn't name it:
 //   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
@@ -28,7 +31,7 @@
 //   { "repo": { "first": "the full hash of this repo's first commit", "README.md": ["the whole line, letter for letter"] } }
 // One of these lines, once in each version of README.md: more than one only because older versions stay in the history. A second
 // time, in another file, as a part of a longer line, in a message or a name, it is refused as everywhere.
-// It can't see what is drawn in a picture, spoken in a sound, encrypted, or written in base64. A person or an agent looks.
+// It can't see what is drawn in a picture, spoken in a sound, encrypted, or written in base64 (but for such a picture). A person or an agent looks.
 // Exit code: 0 clean, 1 something found, 2 it couldn't look.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -133,9 +136,9 @@ function alone(text, s) {
 const placesOf = (grant) => (text) => Object.entries(grant).flatMap(([g, times]) => alone(text, g).slice(0, times)).sort((a, b) => a[0] - b[0]);
 const oneLineOf = (lines) => (text) => { let at = 0; for (const l of text.split('\n')) { if (lines.includes(l)) return [[at, at + l.length]]; at += l.length + 1; } return []; };
 let granted = 0;
-function look(where, given, isText = true, allowed = [], list = words, places = () => []) {
+function look(where, given, isText = true, allowed = [], list = words, places = () => [], inText = []) {
   const text = same(given), free = places(text);
-  granted += lookOnce(where, text, isText, allowed, list, free);
+  granted += lookOnce(where, text, isText, allowed, list, free, inText);
   // All of it once more. What was told already is told once; leaving anything out here would leave a way through.
   // Granted is only what stands in the file letter for letter: those places are carried over, and what looks like them only now is a find.
   let out = '', at = 0;
@@ -143,15 +146,16 @@ function look(where, given, isText = true, allowed = [], list = words, places = 
   for (const [from, to] of free) if (from >= at) { out += asShown(text.slice(at, from)); still.push([out.length, out.length + to - from]); out += text.slice(from, to); at = to; }
   out += asShown(text.slice(at));
   const shown = same(out);
-  if (shown !== text) lookOnce(where, shown, isText, allowed, list, shown === out ? still.filter(([from, to]) => alone(out, out.slice(from, to)).some(([f]) => f === from)) : []);
+  if (shown !== text) lookOnce(where, shown, isText, allowed, list, shown === out ? still.filter(([from, to]) => alone(out, out.slice(from, to)).some(([f]) => f === from)) : [], inText);
 }
-/** `free`: the places where a private word may stand. Gives how many did. */
-function lookOnce(where, given, isText, allowed, list, free) {
+/** `free`: the places where a private word may stand. Gives how many did. `inText`: the pictures that stand in this text, see `picturesInText`. */
+function lookOnce(where, given, isText, allowed, list, free, inText = []) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
   for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
   // A find is fine only when all of it lies inside a granted text: what is longer than that is another word.
   let fine = 0;
-  for (const [n, re] of list) for (const m of text.matchAll(re)) { if (free.some(([from, to]) => m.index >= from && m.index + m[0].length <= to)) { fine += 1; continue; } say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
+  const letters = inText.length ? [...text.matchAll(DATA_PICTURE)].filter((m) => inText.some((p) => p.address === m[0])).map((m) => [m.index + m[0].length - m[2].length, m.index + m[0].length]) : [];
+  for (const [n, re] of list) for (const m of text.matchAll(re)) { if (free.some(([from, to]) => m.index >= from && m.index + m[0].length <= to)) { fine += 1; continue; } if (m[0].length <= 4 && letters.some(([from, to]) => m.index >= from && m.index + m[0].length <= to)) continue; say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
   return fine;
 }
 // Readable pieces only: between them random bytes would look like short words.
@@ -163,8 +167,8 @@ function lookAmong(where, s) {
   const lines = same((s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} \t\n\r]{4,}/gu) ?? []).join('\0')), whole = same(s);
   for (const [n, re, alone] of everywhere) if (lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
 }
-function lookText(where, bytes, allowed, places) {
-  look(where, bytes.toString('utf8'), true, allowed, words, places);
+function lookText(where, bytes, allowed, places, inText) {
+  look(where, bytes.toString('utf8'), true, allowed, words, places, inText);
   if (bytes.toString('utf8').includes('\ufffd')) look(where, bytes.toString('latin1'));
 }
 /** Where the packed points of a picture lie: [from, to] each. None when anything about it is odd: then all of it is read. */
@@ -282,6 +286,44 @@ function pointsOfPng(b) {
   }
   return [];
 }
+const DATA_PICTURE = /data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/]+={0,2})/g;
+/** The pictures written into a text: `address`, all of it as it stands there, and their `bytes`. Only whole ones of the kind they name. */
+function picturesInText(text) {
+  return [...text.matchAll(DATA_PICTURE)].flatMap(([address, kind, letters]) => {
+    const bytes = Buffer.from(letters, 'base64');
+    return bytes.toString('base64') === letters && { webp: wholeWebp, png: wholePng, jpeg: wholeJpeg }[kind](bytes) ? [{ address, bytes }] : [];
+  });
+}
+/** One still picture and what belongs to its points, each part as long as it says, to the last byte. No camera data, notes or colour profile. */
+function wholeWebp(b) {
+  if (b.length < 20 || b.toString('latin1', 0, 4) !== 'RIFF' || b.toString('latin1', 8, 12) !== 'WEBP' || b.readUInt32LE(4) + 8 !== b.length) return false;
+  const had = [];
+  let at = 12;
+  while (at + 8 <= b.length) {
+    const kind = b.toString('latin1', at, at + 4), long = b.readUInt32LE(at + 4), from = at + 8, next = from + long + (long & 1);
+    if (next > b.length || (long & 1 && b[next - 1])) return false;
+    if (kind === 'VP8 ') { if (long < 10 || b[from] & 1 || b.readUIntLE(from + 3, 3) !== 0x2a019d || !(b.readUInt16LE(from + 6) & 0x3fff) || !(b.readUInt16LE(from + 8) & 0x3fff) || (b.readUIntLE(from, 3) >> 5) > long - 10) return false; }
+    else if (kind === 'VP8L') { if (long < 5 || b[from] !== 0x2f || b[from + 4] >> 5) return false; }
+    else if (kind === 'VP8X') { if (long !== 10) return false; }
+    else if (kind !== 'ALPH' || !long) return false;
+    had.push(kind.trim());
+    at = next;
+  }
+  return at === b.length && /^(VP8|VP8L|VP8X (ALPH )?VP8|VP8X VP8L)$/.test(had.join(' '));
+}
+function wholePng(b) {
+  if (b.toString('latin1', 0, 8) !== '\x89PNG\r\n\x1a\n' || !pointsOfPng(b).length) return false;
+  let at = 8;
+  while (b.toString('latin1', at + 4, at + 8) !== 'IEND') at += 12 + b.readUInt32BE(at);
+  return at + 12 === b.length;
+}
+function wholeJpeg(b) {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return false;
+  let at = pointsOfJpeg(b).at(-1)?.[1];
+  if (at === undefined) return false;
+  while (b[at + 1] !== 0xd9) at += b[at + 1] === 0xff ? 1 : 2 + b.readUInt16BE(at + 2);
+  return at + 2 === b.length;
+}
 /** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners and triangles of its shapes that can be nothing
  *  else: [from, to] each. All other numbers are read like everything else. Null when the file isn't built as it has to be. */
 function modelOf(b) {
@@ -358,7 +400,9 @@ function lookAtNoise(where, bytes) {
 function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, places = undefined) {
   const asItCame = bytes;
   if (isText) {
-    lookText(where, bytes, allowed, places);
+    const inText = picturesInText(bytes.toString('utf8'));
+    lookText(where, bytes, allowed, places, inText);
+    for (const p of inText) lookIn(`${where} (a picture in it)`, p.bytes, false, deep + 1, [], '');
   } else {
     const whole = bytes, model = whole.toString('latin1', 0, 4) === 'glTF' ? modelOf(whole) : { pictures: [], numbers: [] };
     if (!model) say(where, 'a model that isn\'t built as a .glb has to be', 'Make it again');

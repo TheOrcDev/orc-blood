@@ -13,6 +13,7 @@ import { BLOOD, installs, runBlood, systemClang } from './tools.mjs';
 import { REPO } from './version.mjs';
 
 const CARVE = path.join(REPO, 'carve'), MOST = 15 * 60;      // seconds that a shape's program may take: the largest pictures on a slow computer take some minutes
+export { CARVE, MOST };
 export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [--json]
   Makes assets/NAME.glb out of models/NAME.blood: a shape written as formulas, without any other program. Then it judges the
   file as orc model does, with eight pictures on a sheet. Look at the sheet, change the shape, make it again.
@@ -22,6 +23,7 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
       impl carve.Shape for Urn { fn room(..) .. fn body(..) .. fn paint(..) .. }
   It runs what lies in models/ as a program on this computer: not in a game that you don't trust.
   engine/docs/models.md has a whole one and everything it can use. A figure's joints and movements stand in the same file.
+  Of a figure it says in words what is wrong with how it moves, joint and second: a foot that slides while it stands, skin that tears, a jump at the seam.
   --draft        pictures of 512 and a third of the triangles: some seconds instead of half a minute, for finding the shape
   --size         points along one side of its pictures, 256 to 2048. A game shows 512 on low, 1024 on medium and 2048 on high
   --triangles    at most so many: 1000 for a small thing, 9000 for a pillar that one stands before, 25000 for a figure`;
@@ -53,8 +55,26 @@ export function beyond(text) {
   return /^\s*namespace\s+models\b/m.test(text) ? null : ['it has no line that begins with: namespace models', 'Write it above everything but comments.'];
 }
 const kindOf = (f) => fs.lstatSync(f, { throwIfNoEntry: false });
-/** Whether a model is one that orc make wrote. */
-export const isOurs = (file) => { try { return readGlb(fs.readFileSync(file)).json.asset.generator === GENERATOR; } catch { return false; } };
+/** Whether a model is one that `generator` wrote (default: orc make). */
+export const isOurs = (file, generator = GENERATOR) => {
+  try {
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || st.size > 128 * 1024 * 1024) return false;
+    return readGlb(fs.readFileSync(file)).json.asset.generator === generator;
+  } catch { return false; }
+};
+/** Refuses symlinks on orc's own paths and refuses to overwrite a target .glb not made by this command. */
+export function ownTarget(game, name, { workDir = '.orc/make', generator = GENERATOR, command = 'orc make' } = {}) {
+  const target = path.join(game, 'assets', `${name}.glb`);
+  for (const f of ['.orc', '.orc/line', workDir, '.orc/see', `.orc/see/model-${name}.png`, `.orc/see/model-${name}-clips.png`, 'assets', `assets/${name}.glb`, 'models', `models/${name}.blood`]) {
+    if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'Put the folder or the file itself there.', f);
+  }
+  const old = kindOf(target);
+  if (old && !(old.isFile() && isOurs(target, generator))) {
+    throw stopped(`assets/${name}.glb is there already, and ${command} didn't make it`, 'It writes only over its own models. Give the shape another name, or move that file elsewhere.', `assets/${name}.glb`);
+  }
+  return target;
+}
 /** Brings a folder of orc's own to just these files. Only what changed is written, so that Blood builds only that anew; what was left by another
  *  orc or by a shape that is gone goes away. Never through a link. */
 export function lay(at, files) {
@@ -86,11 +106,7 @@ export async function make(argv) {
   if (systemClang() < 16) throw stopped('making a model needs clang 16 or newer, and this computer has none', `Install it: ${installs('clang')}`, 'clang');
 
   // refused before anything is built: what orc would have to follow, or write over
-  const target = path.join(game, 'assets', `${name}.glb`), own = () => {
-    for (const f of ['.orc', '.orc/line', '.orc/make', '.orc/see', `.orc/see/model-${name}.png`, `.orc/see/model-${name}-clips.png`, 'assets', `assets/${name}.glb`, 'models']) if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'Put the folder or the file itself there.', f);
-    const old = kindOf(target);
-    if (old && !(old.isFile() && isOurs(target))) throw stopped(`assets/${name}.glb is there already, and orc make didn't make it`, 'It writes only over its own models. Give the shape another name, or move that file elsewhere.', `assets/${name}.glb`);
-  };
+  const target = path.join(game, 'assets', `${name}.glb`), own = () => ownTarget(game, name);
 
   own();
   const made = await inLine(game, 'orc make', async () => {
@@ -101,7 +117,7 @@ export async function make(argv) {
     for (const [where, text] of shapes) { const wrong = beyond(text); if (wrong) return { problems: [{ where, what: wrong[0], fix: wrong[1] }] }; }
     lay(at, {
       'workspace.blood': `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["carve", "models", "made"]\n}\n`,
-      ...Object.fromEntries(filesIn(CARVE).filter((f) => !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
+      ...Object.fromEntries(filesIn(CARVE).filter((f) => /^\w+\.blood$/.test(f) && !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
       // the shapes may reckon, and nothing else: Blood refuses to build one that takes itself more than this
       'models/package.blood': 'Package {\n    name: "models"\n    caps: [.Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }]\n}\n',
       ...Object.fromEntries(shapes),
@@ -133,11 +149,11 @@ export async function make(argv) {
       fs.writeFileSync(fresh, glb.bytes);
       move(fresh, target);
       tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-      return { file: target, moved: glb.moved, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
+      return { file: target, moved: glb.moved, speeds: glb.speeds, strides: glb.strides, clips: glb.clips, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
     } finally { removeFile(part); }
   });
   if (made.problems) return { verdict: 'fail', problems: made.problems, lines: [] };
   // its own turn in the line: it draws with the viewer
-  const answer = await model([made.file]);
-  return { ...answer, file: `assets/${name}.glb`, ...(Object.keys(made.moved).length && { moves: made.moved }), lines: [...made.lines, ...(answer.lines ?? [])] };
+  const answer = await model([made.file], { clips: made.clips });
+  return { ...answer, file: `assets/${name}.glb`, ...(Object.keys(made.moved).length && { moves: made.moved }), ...(Object.keys(made.speeds).length && { speeds: made.speeds, strides: made.strides }), lines: [...made.lines, ...(answer.lines ?? [])] };
 }

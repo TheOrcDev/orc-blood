@@ -1,0 +1,372 @@
+namespace carve
+
+test "a figure without legs gets a finite height and rests safely" {
+    let door: Vec<Line> = [
+        line("frame", .Stiff, [(0.0, 0.0, 0.0), (0.0, 2.0, 0.0)], 0.05, false),
+        line("leaf", .Stiff, [(0.0, 1.0, 0.0), (0.9, 1.0, 0.0)], 0.04, false),
+    ]
+    let r = rig(Figure { lines: door, moves: [] })?
+    assert r.tall > 0.5 && r.tall < 2.0
+    let idle = rested(r, "Idle")?
+    for k in 0..idle.moments {
+        let all = put_together(r, idle, k)
+        for j in 0..all.len() { assert all[j].p.length() < 10.0 }
+    }
+}
+
+priv fn snake(head_first: bool, points: u64 = 12) -> Vec<Line> {
+    let pts: Vec<(f32, f32, f32)> = []
+    let step = 1.40 / (points - 1).to_f32()
+    for i in 0..points {
+        let z = if head_first { 0.70 - i.to_f32() * step } else { -0.70 + i.to_f32() * step }
+        pts.push((0.0, 0.035, z))
+    }
+    [Line { name: "body", does: .Swim, points: pts, thick: 0.035 }]
+}
+priv fn fish() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.25, -0.04), (0.0, 0.25, 0.10), (0.0, 0.25, 0.24)], 0.07, false),
+    line("tail", .Swim, [(0.0, 0.25, -0.04), (0.0, 0.25, -0.16), (0.0, 0.25, -0.28), (0.0, 0.25, -0.42), (0.0, 0.25, -0.56)], 0.03, false),
+] }
+priv fn bird() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.60, -0.18), (0.0, 0.62, 0.0), (0.0, 0.64, 0.18)], 0.08, false),
+    line("neck", .Neck, [(0.0, 0.66, 0.22), (0.0, 0.70, 0.32), (0.0, 0.70, 0.42)], 0.04, false),
+    line("wing", .Swim, [(0.08, 0.63, 0.04), (0.36, 0.65, 0.02), (0.68, 0.64, -0.03), (1.02, 0.62, -0.08)], 0.03, true),
+] }
+
+/// Measures belly sideways sliding of a `.Swim` snake in world space at every belly segment's midpoint against its own bone tangent:
+/// returns (mean lateral slip / speed, peak lateral slip / speed, peak lateral sweep, worst ground sink).
+priv fn belly_slip(r: Rig, t: Track) -> (f32, f32, f32, f32) {
+    let round = t.moments - 1
+    let dt = t.seconds / round.to_f32()
+    let (sum_slip, peak_slip, count, lo_x, hi_x, deep): (f32, f32, u64, f32, f32, f32) = (0.0, 0.0, 0, 1.0e9, -1.0e9, 0.0)
+    for k in 0..round {
+        let (a, b) = (put_together(r, t, k), put_together(r, t, (k + 1) % round))
+        for j in 0..r.bones.len() {
+            let rest_seg = v(r.bones[j].b).sub(v(r.bones[j].at))
+            let (ta, tb) = (a[j].q.of(rest_seg), b[j].q.of(rest_seg))
+            let (ma, mb) = (a[j].p.add(ta.mul(0.5)), b[j].p.add(tb.mul(0.5)))
+            let floor = 0.5 * (r.bones[j].at.1 + r.bones[j].b.1)
+            deep = high(deep, floor - ma.y)
+            lo_x = low(lo_x, ma.x)
+            hi_x = high(hi_x, ma.x)
+            let vx = (mb.x - ma.x) / dt
+            let vz = (mb.z - ma.z) / dt + t.speed
+            let (tx, tz) = (ta.x + tb.x, ta.z + tb.z)
+            let tlen = std.f32.sqrt(tx * tx + tz * tz)
+            if tlen < 0.0001 { continue }
+            let slip = (vx * tz - vz * tx).abs() / tlen
+            sum_slip += slip
+            peak_slip = high(peak_slip, slip)
+            count += 1
+        }
+    }
+    (sum_slip / high(count.to_f32(), 1.0) / t.speed, peak_slip / t.speed, hi_x - lo_x, deep)
+}
+
+test "a snake's .Swim wave carries its body without sideways belly sliding" {
+    for (head_first, pts, gait, speed, limit) in [(true, 12u64, Gait.Walk, 0.8f32, 0.03f32), (false, 12u64, Gait.Walk, 0.8, 0.03), (true, 12u64, Gait.Trot, 1.5, 0.04), (true, 20u64, Gait.Walk, 1.0, 0.015)] {
+        let r = rig(Figure { lines: snake(head_first, pts), moves: [] })?
+        let t = tracked(r, "Slither", gait, speed)?
+        let (mean_ratio, peak_ratio, sweep, deep) = belly_slip(r, t)
+        assert sweep > 0.16
+        assert mean_ratio < limit
+        assert peak_ratio < limit * 2.5
+        assert deep < 0.0005
+        let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+        for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.0001 }
+        for k in 0..t.moments {
+            let all = put_together(r, t, k)
+            for j in 1..all.len() {
+                let up = r.bones[j].up.to_u64()
+                assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001
+            }
+        }
+    }
+    let short_bad = try { let _ = rig(Figure { lines: [line("short", .Swim, [(0.0, 0.03, 0.0), (0.0, 0.03, -0.5)], 0.03, false)], moves: [] })? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(short_bad, "line short")
+    let tall_bad = try { let _ = rig(Figure { lines: [line("rope", .Swim, [(0.0, 1.0, 0.0), (0.0, 0.5, 0.0), (0.0, 0.0, 0.0)], 0.03, false)], moves: [] })? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(tall_bad, ".Follow")
+}
+
+test "a snake written tail first hangs its neck on the front joint and not the tail" {
+    let lines = snake(false, 12)
+    lines.push(line("neck", .Neck, [(0.0, 0.04, 0.70), (0.0, 0.05, 0.78), (0.0, 0.05, 0.86)], 0.03, false))
+    let r = rig(Figure { lines, moves: [] })?
+    let neck_idx = 0u64
+    for j in 0..r.names.len() { if r.names[j] == "neck.1" { neck_idx = j } }
+    assert neck_idx > 0
+    // body has 11 joints (0..10); neck hangs on the last joint (10, at z +0.57), not body.1 (0, at z -0.70)
+    assert r.bones[neck_idx].up == 10
+    let t = tracked(r, "Walk", .Walk, 0.8)?
+    for k in 0..t.moments {
+        let all = put_together(r, t, k)
+        assert all[neck_idx].p.distance(v(r.bones[neck_idx].at)) < 0.30
+    }
+}
+
+test "a fish swims with a traveling wave down its tail and closes its round" {
+    let r = rig(Figure { lines: fish(), moves: [] })?
+    let t = tracked(r, "Swim", .Walk, 1.2)?
+    let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+    for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.0001 }
+    let (root_x, tip_x): (f32, f32) = (0.0, 0.0)
+    for k in 0..t.moments {
+        let all = put_together(r, t, k)
+        root_x = high(root_x, all[3].p.x.abs())
+        tip_x = high(tip_x, all[all.len() - 1].p.x.abs())
+        for j in 1..all.len() {
+            let up = r.bones[j].up.to_u64()
+            assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001
+        }
+    }
+    assert tip_x > root_x * 2.0
+    assert tip_x > 0.08
+}
+
+test "wings along x beat up and down symmetrically with a wave from shoulder to tip" {
+    let r = rig(Figure { lines: bird(), moves: [] })?
+    let t = tracked(r, "Fly", .Walk, 3.0)?
+    let round = t.moments - 1
+    let (first, last) = (put_together(r, t, 0), put_together(r, t, round))
+    for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.0001 }
+    let (l1, l3, r1, r3): (u64, u64, u64, u64) = (0, 0, 0, 0)
+    for j in 0..r.names.len() {
+        if r.names[j] == "wing.L.1" { l1 = j }
+        if r.names[j] == "wing.L.3" { l3 = j }
+        if r.names[j] == "wing.R.1" { r1 = j }
+        if r.names[j] == "wing.R.3" { r3 = j }
+    }
+    let (lo_y, hi_y, peak_mid, peak_tip, best_mid, best_tip): (f32, f32, u64, u64, f32, f32) = (1.0e9, -1.0e9, 0, 0, -1.0e9, -1.0e9)
+    for k in 0..round {
+        let all = put_together(r, t, k)
+        assert at3(-all[l1].p.x, all[l1].p.y, all[l1].p.z).distance(all[r1].p) < 0.002
+        assert at3(-all[l3].p.x, all[l3].p.y, all[l3].p.z).distance(all[r3].p) < 0.002
+        let mid_y = all[l1 + 1].p.y
+        let tip_y = all[l3].p.y + all[l3].q.of(v(r.bones[l3].b).sub(v(r.bones[l3].at))).y
+        lo_y = low(lo_y, tip_y) ; hi_y = high(hi_y, tip_y)
+        if mid_y > best_mid { best_mid = mid_y ; peak_mid = k }
+        if tip_y > best_tip { best_tip = tip_y ; peak_tip = k }
+        for j in 1..all.len() {
+            let up = r.bones[j].up.to_u64()
+            assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001
+        }
+    }
+    assert hi_y - lo_y > 0.50
+    let lag = (peak_tip + round - peak_mid) % round
+    assert lag > 0 && lag < round / 2
+}
+
+test "a legless snake and bird rest without sinking and sway their .Swim lines" {
+    for lines in [snake(true), bird()] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        let idle = rested(r, "Idle")?
+        assert idle.round
+        let (first, last, moved_far): (Vec<Stand>, Vec<Stand>, f32) = (put_together(r, idle, 0), put_together(r, idle, idle.moments - 1), 0.0)
+        for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.0001 }
+        for k in 0..idle.moments {
+            let all = put_together(r, idle, k)
+            for j in 0..all.len() {
+                if !swim_wing(r.rows[0]) && r.rows.len() == 1 { assert all[j].p.y >= r.bones[j].at.1 - 0.0005 }
+                moved_far = high(moved_far, all[j].p.distance(first[j].p))
+            }
+        }
+        assert moved_far > 0.005
+    }
+    let r = rig(Figure { lines: snake(true), moves: [] })?
+    let strike = acted(r, "Strike", 0.8, [
+        Key { at: 0.3, does: [.Curl("body", 0.0, 120.0, 0.0), .Turn("body.1", 0.0, -35.0, 0.0)] },
+        Key { at: 0.45, does: [.Curl("body", 0.0, 15.0, 0.0), .Turn("body.1", 0.0, 0.0, 0.0), .Body(0.0, 0.0, 0.25)], comes: .Hard },
+    ])?
+    assert put_together(r, strike, 14)[0].p.z > r.bones[0].at.2 + 0.20
+}
+
+priv fn insect() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.14, -0.14), (0.0, 0.15, 0.0), (0.0, 0.15, 0.12)], 0.045, false),
+    line("neck", .Neck, [(0.0, 0.15, 0.15), (0.0, 0.15, 0.22), (0.0, 0.14, 0.28)], 0.03, false),
+    line("hind", .Leg, [(0.04, 0.13, -0.08), (0.14, 0.19, -0.11), (0.20, 0.01, -0.14)], 0.012, true),
+    line("mid", .Leg, [(0.045, 0.13, 0.0), (0.15, 0.19, 0.0), (0.21, 0.01, 0.0)], 0.012, true),
+    line("front", .Leg, [(0.04, 0.13, 0.08), (0.14, 0.19, 0.11), (0.20, 0.01, 0.14)], 0.012, true),
+] }
+priv fn spider() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.14, -0.14), (0.0, 0.14, -0.02), (0.0, 0.14, 0.08)], 0.05, false),
+    line("leg1", .Leg, [(0.04, 0.13, -0.01), (0.16, 0.24, -0.09), (0.25, 0.01, -0.18)], 0.011, true),
+    line("leg2", .Leg, [(0.04, 0.13, -0.01), (0.17, 0.24, -0.03), (0.27, 0.01, -0.06)], 0.011, true),
+    line("leg3", .Leg, [(0.04, 0.13, 0.01), (0.17, 0.24, 0.04), (0.27, 0.01, 0.07)], 0.011, true),
+    line("leg4", .Leg, [(0.04, 0.13, 0.01), (0.16, 0.24, 0.10), (0.25, 0.01, 0.19)], 0.011, true),
+] }
+
+/// The spider with a sole under each leg, so that it rolls over its heels.
+priv fn flat_footed() -> Vec<Line> {
+    let all: Vec<Line> = []
+    for l in spider() {
+        if l.does != .Leg { all.push(l.clone()) ; continue }
+        let (x, z) = (l.points[2].0, l.points[2].2)
+        all.push(line(l.name.clone(), .Leg, [l.points[0], l.points[1], (x, 0.03, z), (x, 0.01, z + 0.05)], 0.011, true))
+    }
+    all
+}
+test "eight feet with soles come down one after the other, and none later than the round is long" {
+    let r = rig(Figure { lines: flat_footed(), moves: [] })?
+    assert r.pairs == 4
+    for gait in [Gait.Walk, Gait.Trot] {
+        let t = tracked(r, "Go", gait, 0.40)?
+        assert t.held.len() == 16
+        for h in t.held { assert h.from >= 0.0 && h.from <= 1.0 && h.to > h.from && h.to <= h.from + 1.0 }
+        let (worst, _, _) = slid(r, t)
+        assert worst < 0.001 * r.tall
+    }
+}
+
+/// Fewest and most feet simultaneously on the ground over one round.
+priv fn planted_range(r: Rig, t: Track) -> (u64, u64) {
+    let (least_on, most_on): (u64, u64) = (99, 0)
+    for k in 0..t.moments - 1 {
+        let (all, down): (Vec<Stand>, u64) = (put_together(r, t, k), 0)
+        for j in 0..r.names.len() {
+            if !std.text.ends_with(r.names[j], ".foot") { continue }
+            if all[j].p.y <= r.bones[j].at.1 + 0.002 * r.tall { down += 1 }
+        }
+        if down < least_on { least_on = down }
+        if down > most_on { most_on = down }
+    }
+    (least_on, most_on)
+}
+
+test "six and eight legs walk in a metachronal wave and trot three and three or four and four" {
+    for (lines, gait, speed, min_down) in [(insect(), Gait.Walk, 0.35f32, 4u64), (insect(), Gait.Trot, 0.75, 3u64), (spider(), Gait.Walk, 0.40, 5u64), (spider(), Gait.Trot, 0.85, 4u64)] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        for name in r.names { assert !std.text.contains(name, ".blade") }
+        let t = tracked(r, "Go", gait, speed)?
+        let (worst, on, deep) = slid(r, t)
+        assert worst < 0.0005 * r.tall
+        assert deep < 0.0005 * r.tall
+        assert on > t.moments
+        let (least_on, _) = planted_range(r, t)
+        assert least_on >= min_down
+        let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+        for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.0001 }
+        for k in 0..t.moments {
+            let all = put_together(r, t, k)
+            for j in 1..all.len() {
+                let up = r.bones[j].up.to_u64()
+                assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001 * r.tall
+            }
+        }
+    }
+    let ri = rig(Figure { lines: insect(), moves: [] })?
+    let ti = tracked(ri, "Scuttle", .Trot, 0.75)?
+    for h in ti.held {
+        let n = ri.names[h.joint]
+        if n == "hind.L.foot" || n == "mid.R.foot" || n == "front.L.foot" { assert h.from < 0.001 }
+        if n == "hind.R.foot" || n == "mid.L.foot" || n == "front.R.foot" { assert (h.from - 0.5).abs() < 0.001 }
+    }
+    let rs = rig(Figure { lines: spider(), moves: [] })?
+    let ts = tracked(rs, "Scuttle", .Trot, 0.85)?
+    for h in ts.held {
+        let n = rs.names[h.joint]
+        if n == "leg1.L.foot" || n == "leg2.R.foot" || n == "leg3.L.foot" || n == "leg4.R.foot" { assert h.from < 0.001 }
+        if n == "leg1.R.foot" || n == "leg2.L.foot" || n == "leg3.R.foot" || n == "leg4.L.foot" { assert (h.from - 0.5).abs() < 0.001 }
+    }
+}
+
+test "a four-legged beast gallops with held feet and airborne suspension, and other counts refuse .Gallop" {
+    let r = rig(Figure { lines: beast(), moves: [] })?
+    let t = tracked(r, "Gallop", .Gallop, 2.6)?
+    let (worst, on, deep) = slid(r, t)
+    assert worst < 0.0005 * r.tall
+    assert deep < 0.0005 * r.tall
+    assert on > t.moments / 2
+    let (least_on, most_on) = planted_range(r, t)
+    assert least_on == 0
+    assert most_on >= 2
+    for h in t.held {
+        let n = r.names[h.joint]
+        if n == "hind.L.foot" { assert h.from < 0.001 }
+        if n == "hind.R.foot" { assert (h.from - 0.12).abs() < 0.01 }
+        if n == "front.L.foot" { assert (h.from - 0.36).abs() < 0.01 }
+        if n == "front.R.foot" { assert (h.from - 0.48).abs() < 0.01 }
+    }
+    let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+    for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.0001 }
+    for k in 0..t.moments {
+        let all = put_together(r, t, k)
+        for j in 1..all.len() {
+            let up = r.bones[j].up.to_u64()
+            if std.text.contains(r.names[j], ".blade") || std.text.contains(r.names[up], ".blade") { continue }
+            assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001 * r.tall
+        }
+    }
+    for (lines, speed) in [(person(), 3.0f32), (insect(), 0.75), (spider(), 0.85)] {
+        let bad = try { let rx = rig(Figure { lines: lines.clone(), moves: [] })? ; let _ = tracked(rx, "Gallop", .Gallop, speed)? ; "" } catch { Error { detail, .. } => detail }
+        assert std.text.contains(bad, ".Gallop")
+        assert std.text.contains(bad, ".Trot")
+    }
+}
+
+test "two single legs land half a round apart, and four single legs keep shoulder blades" {
+    let two_single: Vec<Line> = [
+        line("back", .Back, [(0.0, 0.98, 0.0), (0.0, 1.18, 0.0), (0.0, 1.38, -0.01)], 0.14, false),
+        line("leg_l", .Leg, [(0.10, 0.94, 0.0), (0.10, 0.50, 0.015), (0.10, 0.08, -0.03), (0.10, 0.025, 0.11)], 0.07, false),
+        line("leg_r", .Leg, [(-0.10, 0.94, 0.0), (-0.10, 0.50, 0.015), (-0.10, 0.08, -0.03), (-0.10, 0.025, 0.11)], 0.07, false),
+    ]
+    let r2 = rig(Figure { lines: two_single, moves: [] })?
+    let t2 = tracked(r2, "Walk", .Walk, 1.4)?
+    let (w2, _, d2) = slid(r2, t2)
+    assert w2 < 0.0005 * r2.tall
+    assert d2 < 0.0005 * r2.tall
+    // a heel rolls first and lies still a little later, on both sides alike
+    let (left, right): (f32, f32) = (-1.0, -1.0)
+    for h in t2.held {
+        if r2.names[h.joint] == "leg_l.heel" { left = h.from }
+        if r2.names[h.joint] == "leg_r.heel" { right = h.from }
+    }
+    assert t2.lands < 0.001 && left >= 0.0 && left < 0.2
+    assert (right - left - 0.5).abs() < 0.001
+    let bad2 = try { let _ = tracked(r2, "Gallop", .Gallop, 3.0)? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(bad2, ".Trot")
+
+    let four_single: Vec<Line> = [
+        line("back", .Back, [(0.0, 0.24, -0.13), (0.0, 0.25, -0.05), (0.0, 0.246, 0.03), (0.0, 0.24, 0.105)], 0.05, false),
+        line("front_l", .Leg, [(0.035, 0.211, 0.135), (0.035, 0.136, 0.088), (0.035, 0.051, 0.126), (0.035, 0.012, 0.134)], 0.017, false),
+        line("front_r", .Leg, [(-0.035, 0.211, 0.135), (-0.035, 0.136, 0.088), (-0.035, 0.051, 0.126), (-0.035, 0.012, 0.134)], 0.017, false),
+        line("hind_l", .Leg, [(0.039, 0.238, -0.135), (0.039, 0.155, -0.077), (0.039, 0.083, -0.156), (0.039, 0.012, -0.128)], 0.02, false),
+        line("hind_r", .Leg, [(-0.039, 0.238, -0.135), (-0.039, 0.155, -0.077), (-0.039, 0.083, -0.156), (-0.039, 0.012, -0.128)], 0.02, false),
+    ]
+    let r4 = rig(Figure { lines: four_single, moves: [] })?
+    let blades: u64 = 0
+    for name in r4.names { if std.text.contains(name, ".blade") { blades += 1 } }
+    assert blades == 2
+    let t4 = tracked(r4, "Gallop", .Gallop, 2.6)?
+    let (w4, _, d4) = slid(r4, t4)
+    assert w4 < 0.0005 * r4.tall
+    assert d4 < 0.0005 * r4.tall
+}
+
+test "one who stands with one foot ahead still has one pair of legs, and four single legs in mid-step two" {
+    let person_: Vec<Line> = [
+        line("back", .Back, [(0.0, 0.98, 0.0), (0.0, 1.18, 0.0), (0.0, 1.38, -0.01)], 0.14, false),
+        line("leg_l", .Leg, [(0.10, 0.94, 0.0), (0.10, 0.50, 0.055), (0.10, 0.08, 0.05), (0.10, 0.025, 0.19)], 0.07, false),
+        line("leg_r", .Leg, [(-0.10, 0.94, 0.0), (-0.10, 0.50, 0.015), (-0.10, 0.08, -0.11), (-0.10, 0.025, 0.03)], 0.07, false),
+    ]
+    let r = rig(Figure { lines: person_, moves: [] })?
+    assert r.pairs == 1
+    let beast_: Vec<Line> = [
+        line("back", .Back, [(0.0, 0.24, -0.13), (0.0, 0.25, -0.05), (0.0, 0.246, 0.03), (0.0, 0.24, 0.105)], 0.05, false),
+        line("fl", .Leg, [(0.035, 0.211, 0.135), (0.035, 0.136, 0.098), (0.035, 0.012, 0.164)], 0.017, false),
+        line("fr", .Leg, [(-0.035, 0.211, 0.135), (-0.035, 0.136, 0.088), (-0.035, 0.012, 0.104)], 0.017, false),
+        line("hl", .Leg, [(0.039, 0.238, -0.135), (0.039, 0.155, -0.077), (0.039, 0.012, -0.158)], 0.02, false),
+        line("hr", .Leg, [(-0.039, 0.238, -0.135), (-0.039, 0.155, -0.077), (-0.039, 0.012, -0.098)], 0.02, false),
+    ]
+    let b = rig(Figure { lines: beast_, moves: [] })?
+    assert b.pairs == 2
+    for row in b.rows { if row.does == .Leg { assert row.pair == (if row.line[0].z > 0.0 { 1u64 } else { 0u64 }) } }
+}
+test "a neck on a snake hangs on the joint beside it, whichever end is told first" {
+    for head_first in [true, false] {
+        let lines = snake(head_first)
+        lines.push(Line { on: "body", ..line("neck", .Neck, [(0.0, 0.05, 0.71), (0.0, 0.10, 0.80), (0.0, 0.11, 0.90)], 0.03, false) })
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        let neck = index(r, "neck.1")
+        assert v(r.bones[r.bones[neck].up.to_u64()].at).distance(v(r.bones[neck].at)) < 0.2
+    }
+}

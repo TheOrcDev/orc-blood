@@ -32,8 +32,10 @@ export function readGlb(bytes) {
   return { json, bin };
 }
 
-function numbers({ json, bin }, index, what) {
-  const a = json.accessors?.[index], v = json.bufferViews?.[a?.bufferView], kind = KINDS[a?.componentType], wide = WIDTH[a?.type];
+export function numbers({ json, bin }, index, what) {
+  // a word may stand where a number belongs, and `constructor` is to be found in every list
+  const own = (all, k) => (['number', 'string'].includes(typeof k) && Object.hasOwn(all ?? {}, k) ? all[k] : undefined), a = Number.isInteger(index) ? own(json.accessors, index) : undefined, v = Number.isInteger(a?.bufferView) ? own(json.bufferViews, a.bufferView) : undefined, kind = own(KINDS, a?.componentType), wide = own(WIDTH, a?.type);
+  if ([a?.byteOffset, v?.byteOffset, v?.byteStride].some((x) => x !== undefined && !Number.isInteger(x))) throw broken(`${what} have impossible sizes`);
   if (!a || !kind || !wide) throw broken(`${what} point at data that isn't there`);
   const [Type, full] = kind, size = Type.BYTES_PER_ELEMENT, stride = v?.byteStride || size * wide, from = (v?.byteOffset ?? 0) + (a.byteOffset ?? 0);
   if (![a.count, from, stride].every((x) => Number.isInteger(x) && x >= 0) || stride < size * wide) throw broken(`${what} have impossible sizes`);

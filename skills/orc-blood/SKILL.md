@@ -1,12 +1,12 @@
 ---
 name: orc-blood
-description: Build, change, check, see, play and publish 3D games with ORC BLOOD, a game engine in Blood 0.0.23 worked from files with one command, orc (pure Blood core, ships with a WebGPU browser runner and headless software rendering). Use when somebody wants a new 3D game made with ORC BLOOD, or when a folder has workspace.blood, game/game.blood, engine/kit or plays/*.play. Not for other engines, 2D pages or games for several players.
+description: Build, change, check, see, play and publish 3D games with ORC BLOOD, a game engine in Blood 0.0.26 worked from files with one command, orc (pure Blood core, ships with a WebGPU browser runner and headless software rendering). Use when somebody wants a new 3D game made with ORC BLOOD, or when a folder has workspace.blood, game/game.blood, engine/kit or plays/*.play. Not for other engines, 2D pages or games for several players.
 license: MIT OR Apache-2.0
 ---
 
 # ORC BLOOD
 
-You write the game in pure **Blood 0.0.23** (`caps: []`, portable drawing command stream and WGSL shaders), look at pictures of it, play it and check it, all from files and with one command, `orc`. Today `orc` ships with a built-in WebGPU browser runner (`orc open`, `orc publish`) and headless software rendering (`orc see`), so a person plays in their browser and says what should be different. The engine core and game code are not tied to the browser (no native desktop runner ships yet).
+You write the game in pure **Blood 0.0.26** (`caps: []`, portable drawing command stream and WGSL shaders), look at pictures of it, play it and check it, all from files and with one command, `orc`. Today `orc` ships with a built-in WebGPU browser runner (`orc open`, `orc publish`) and headless software rendering (`orc see`), so a person plays in their browser and says what should be different. The engine core and game code are not tied to the browser (no native desktop runner ships yet).
 
 **Inside a game, its own `AGENTS.md` comes first.** It matches the engine vendored into that game. This skill gets you from nothing to a finished game and carries offline references for first-time work.
 
@@ -47,7 +47,7 @@ Full language traps: [references/blood-traps.md](references/blood-traps.md).
 ## Begin a game
 ```sh
 git clone https://github.com/TheOrcDev/orc-blood
-node orc-blood/cli/orc.mjs doctor --install            # once: fetches 470 MB into one folder (1 GB on disk; Windows: 940 MB, 1.2 GB), tries everything
+node orc-blood/cli/orc.mjs doctor --install            # once: fetches 480 MB into one folder (1 GB on disk; Windows: 950 MB, 1.2 GB), tries everything
 node orc-blood/cli/orc.mjs new my-game --from space    # or: --from arena
 cd my-game
 ```
@@ -67,9 +67,10 @@ cd my-game
 | `see` | Pictures, a strip of pictures or a film, without a window or GPU (`--at`, `--from`, `--to`, `--strip`, `--film`) |
 | `play` | Plays written input from `plays/`, twice to prove determinism, and checks `expect` lines (`--auto --write` records a play) |
 | `speed` | Measures pictures a second and the processor's share on this computer's real graphics card. Loads the card fully: ask the person first, and never run it on a stranger's game |
-| `sound` | Makes the game's sounds and measures them (plus `.png` and `.wav` for named sounds) |
-| `make` | Makes a model or figure with baked pictures out of a shape written as formulas in `models/`. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
-| `model` | Measures a `.glb` model or figure, finds faults, shows eight sides and animation clips |
+| `sound` | Makes the game's sounds and measures them (plus `.png` and `.wav` for named sounds); warns when `.preload(..)` exceeds 8 cues or 10 MB |
+| `make` | Makes a model, machine, or animated figure (`fn figure`) with baked pictures out of formulas in `models/`. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
+| `move` | Puts movements (`impl carve.Moves`) from `models/` onto an existing rigged `.glb` without overwriting it. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
+| `model` | Measures a `.glb` model or figure, checks how its clips move (sliding/slipping feet or hands, hanging/sunk feet, stretched/squeezed/folded/coarse skin, loop jumps/jolts), shows eight sides and animation clips |
 | `open` | For a person: plays the game in their own browser and rebuilds on save |
 | `upgrade` | Brings a newer engine into the game. Shows first what would change; `--yes` applies, checks, and rolls back on failure |
 | `publish` | Builds the finished game as a plain folder (`publish/`) or one double-clickable `publish.html` (`--one-file`). Puts nothing online |
@@ -83,7 +84,7 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code `0` is pass, `1
 3. **Look:** `orc see` draws the game into `.orc/see/`; open the picture and judge it as a player would. What is unclear, empty, too dark or ugly? Batch moments in one run (`orc see win --at 3s --at 16s --size 1440x810`; free cameras in [references/workflow-and-cli.md](references/workflow-and-cli.md)). A green check says nothing about looks.
 4. **Play:** write `plays/win.play` and `plays/lose.play` with `expect` lines (or record with `orc play --auto --write plays/win.play`), and run `orc play`. `orc check` re-runs every kept play.
 5. **Finish the mechanics and audio:** goal, danger, win, loss, restart action, and sounds verified with `orc sound`.
-6. **Raise the looks** by [references/looks.md](references/looks.md) (`engine/docs/looks.md`), giving looks as much time as rules: sculpt and bake the 3 to 5 focal objects. If `orc doctor` finds clang 16, use `orc make` for all of them (`engine/docs/models.md`); if not, `engine/art/sculpt.mjs` (Node only, in seconds). [Bloodshot](https://github.com/anomalyco/bloodshot) is a larger, separate Blood tool, for when your person asks for it (`starters/art/README.md` in the engine repo). Then detail the ground and seams, tune light and signs. Check each `.glb` alone with `orc model` before placing it; for people or animals use a rigged `.glb` figure or keep them covered (helmet, hood, cape, armour) and say so. Fix every beginner tell.
+6. **Raise the looks and movement** by [references/looks.md](references/looks.md) (`engine/docs/looks.md`), giving looks as much time as rules: sculpt and bake the 3 to 5 focal objects. If `orc doctor` finds clang 16, use `orc make` for all of them (`engine/docs/models.md`), including animated figures (armoured guards, machines, animals without fur such as a viper) via `fn figure`, or `orc move NAME --onto FILE.glb` to animate an existing rigged `.glb`; if clang is absent, use `engine/art/sculpt.mjs` (Node only, in seconds). [Bloodshot](https://github.com/anomalyco/bloodshot) is a larger, separate Blood tool, for when your person asks for it (`starters/art/README.md` in the engine repo). Match foot speed in code with `actor.stride(...)` using the line `orc make`/`orc move` prints, and use `actor.point(...)` to aim limbs at targets. Check each `.glb` alone with `orc model` and fix movement `LOOK` hints before placing it; for people or animals with bare faces, skin, or fur use an external rigged `.glb` (animated with `orc move` if needed) or keep them covered (helmet, hood, cape, armour) and say so. Fix every beginner tell.
 7. **Run full `orc check`** before finishing.
 
 ## Core rules
@@ -104,9 +105,9 @@ No native desktop runner ships yet (today `orc` runs games in its WebGPU browser
 ## Where to read next
 | Need | Read |
 |---|---|
-| Blood 0.0.23 syntax, traps and fixes | [references/blood-traps.md](references/blood-traps.md) (in-game: `engine/docs/blood.md`, `orc blood guide list`) |
+| Blood 0.0.26 syntax, traps and fixes | [references/blood-traps.md](references/blood-traps.md) (in-game: `engine/docs/blood.md`, `orc blood guide list`) |
 | Coordinates, determinism, `kit` API, figures, sound | [references/kit-and-conventions.md](references/kit-and-conventions.md) (in-game: `engine/docs/first-page.md`, `engine/kit/README.md`) |
 | All `orc` flags, `.play` syntax, `CREDITS.md`, starter cleanup | [references/workflow-and-cli.md](references/workflow-and-cli.md) (in-game: `AGENTS.md`, `orc help COMMAND`) |
-| Visual quality bar, `orc make` or `sculpt.mjs`, lighting presets | [references/looks.md](references/looks.md) (in-game: `engine/docs/looks.md`, and `engine/docs/models.md` for `orc make`) |
+| Visual quality bar, `orc make`, `orc move`, `sculpt.mjs`, lighting presets | [references/looks.md](references/looks.md) (in-game: `engine/docs/looks.md`, and `engine/docs/models.md` for `orc make` and `orc move`) |
 | Whole minimal `kit.Game` example | [examples/minimal-game.blood](examples/minimal-game.blood) (in-game: `engine/kit/example/game/game.blood`) |
 | Example `.play` script | [examples/win.play](examples/win.play) (`orc help play`) |

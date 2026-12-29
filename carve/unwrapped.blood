@@ -198,13 +198,32 @@ priv fn laid_out(mut pieces: Vec<Piece>, m: Mesh3D, scale: f32, size: u64) -> bo
 }
 
 /// Which four joints a corner goes with, and how much with each.
-pub fn worn_by(bones: [Bone], p: V3) -> ([u8; 4], [f32; 4]) {
+pub fn worn_by(bones: [Bone], p: V3, zone: u32 = 0) -> ([u8; 4], [f32; 4]) {
     let (ids, much): ([u8; 4], [f32; 4]) = ([0, 0, 0, 0], [0.0, 0.0, 0.0, 0.0])
+    let own = false
+    for b in bones { if b.zone == zone { own = true } }
+    // how far it is to each stick; the nearest of all, and the nearest that is no limb of a pair
     let far = Vec.with_capacity<f32>(bones.len())
-    let near: f32 = 1.0e30
-    for b in bones { let d = high(sdf_capsule(p, v(b.a), v(b.b), b.r), -0.030) ; far.push(d) ; near = low(near, d) }
+    let (near, body): (f32, f32) = (1.0e30, 1.0e30)
+    for b in bones {
+        let d = if own && b.zone != zone { 1.0e30f32 } else { high(sdf_capsule(p, v(b.a), v(b.b), b.r), if b.soft > 0.0 { -b.soft } else { -0.030 }) }
+        far.push(d)
+        near = low(near, d)
+        if b.side == 0.0 { body = low(body, d) }
+    }
+    // what a limb lets go of towards the middle, the body takes
+    let (lost, all): (f32, f32) = (0.0, 0.0)
+    let shares = Vec.with_capacity<f32>(bones.len())
     for i in 0..bones.len() {
-        let w = std.f32.exp((near - far[i]) / 0.011)
+        let b = bones[i]
+        let w = if far[i] > 1.0e29 { 0.0 } else { share(b, near, far[i]) }
+        let keeps = if b.side == 0.0 || body > 1.0e29 { 1.0f32 } else { ramp(0.0, 1.0, p.x / b.side) }
+        shares.push(w * keeps)
+        lost += w * (1.0 - keeps)
+        if b.side == 0.0 && far[i] < 1.0e29 { all += share(b, body, far[i]) }
+    }
+    for i in 0..bones.len() {
+        let w = shares[i] + (if lost > 0.0 && bones[i].side == 0.0 && far[i] < 1.0e29 { lost * share(bones[i], body, far[i]) / all } else { 0.0 })
         if w < 0.02 { continue }
         // into the four strongest
         let (j, id, x) = (0u64, i.to_u8(), w)
@@ -217,9 +236,10 @@ pub fn worn_by(bones: [Bone], p: V3) -> ([u8; 4], [f32; 4]) {
     for j in 0..4u64 { much[j] = much[j] / sum }
     (ids, much)
 }
+priv fn share(b: Bone, near: f32, far: f32) -> f32 { std.f32.exp((near - far) / (if b.soft > 0.0 { b.soft } else { 0.011 })) }
 
 /// A part with its skeleton, for pack.mjs: as `in_bytes`, then who wears each corner, then the joints, their names and the clips.
-pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], names: str, clips: std.bytes.Bytes) -> std.bytes.Bytes {
+pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], zones: [u32], names: str, clips: std.bytes.Bytes) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(16 + m.positions.len() * 52 + m.indices.len() * 4 + art.len())
     for x in [m.positions.len().to_u32(), m.indices.len().to_u32(), size.to_u32(), bones.len().to_u32()] { b.push_u32_le(x) }
     for i in 0..m.positions.len() {
@@ -228,8 +248,8 @@ pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], names: s
     }
     for i in m.indices { b.push_u32_le(i) }
     b.push_bytes(art.view_of())
-    for p in m.positions {
-        let (ids, much) = worn_by(bones, p)
+    for i in 0..m.positions.len() {
+        let (ids, much) = worn_by(bones, m.positions[i], zones[i])
         b.push_u32_le(ids[0].to_u32() + ids[1].to_u32() * 256 + ids[2].to_u32() * 65536 + ids[3].to_u32() * 16777216)
         for w in much { b.push_u32_le(w.to_bits()) }
     }

@@ -7,7 +7,7 @@ import { wholeGame } from './aside.mjs';
 import { inLine } from './line.mjs';
 import { move, removeFile } from './move.mjs';
 import { stopped, tell } from './say.mjs';
-import { HOME, NO_GIT, bringsGit, folderOf, runBlood, systemGit } from './tools.mjs';
+import { BLOOD, HOME, NO_GIT, bringsGit, folderOf, runBlood, systemGit } from './tools.mjs';
 
 /** The game that the current folder belongs to, or the one in `from`. Not one whose upgrade was killed halfway, unless
  *  `halfway` says that this is what one came for. */
@@ -67,7 +67,7 @@ function causesFirst(problems) {
   return [...form, ...rest].map(({ after, ...p }) => (after ? { ...p, fix: `${p.fix.replace(/[.]$/, '')}. Then check again before you mend anything below: ${after === 1 ? 'a name that is' : `${after} names that are`} said to be missing there may only follow from this` } : p));
 }
 
-const DEPTH_FIX = 'Split long fluent chains (such as kit.about(..).model(..)) every ~50-80 calls: `let a = kit.about(..).model(..)` then `a = a.model(..)`. Positional .Model(n) and .Own(n) indices stay the same.';
+const DEPTH_FIX = 'Split long fluent chains (such as kit.about(..).model(..)) every ~200 calls: `let a = kit.about(..).model(..)` then `a = a.model(..)`. Positional .Model(n) and .Own(n) indices stay the same.';
 
 /** Blood's messages in our form. They come as text: `[stage] rejected code: what (file) at file:line:column`, then the
  *  line of the program and sometimes help. */
@@ -91,11 +91,17 @@ export function fromBlood(game, r) {
   return causesFirst(problems);
 }
 
+/** The Blood that a game asks for in its workspace.blood, or undefined. */
+export const bloodOf = (game) => /toolchain:\s*"([^"]*)"/.exec(fs.readFileSync(path.join(game, 'workspace.blood'), 'utf8').replace(/\/\/.*$/gm, ''))?.[1];
+
 /** Some of the engine's packages use one of Blood's own, which is fetched once for all games of a computer. package.lock
  *  names it with its sum. After that no network is needed. */
 export async function bringPackages(game) {
   if (!fs.existsSync(path.join(game, 'package.lock'))) return;
   if ((await runBlood(['pkg', 'fetch', '--offline'], { cwd: game })).code === 0) return;
+  // package.lock names packages of the Blood that the game was made with, and another Blood takes none of them: no network helps there.
+  const asks = bloodOf(game);
+  if (asks && asks !== BLOOD) throw stopped(`the game is made for Blood ${asks}, and this orc works with ${BLOOD}`, 'Run: orc upgrade. It shows what it would change, and orc upgrade --yes brings the game here. Or use the orc that the game was made with.', 'workspace.blood');
   // All games share the place it goes to, so two of them don't fetch at once.
   const r = await inLine(HOME, 'fetching packages', async () => {
     const there = await runBlood(['pkg', 'fetch', '--offline'], { cwd: game });
