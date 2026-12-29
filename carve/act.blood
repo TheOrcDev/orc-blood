@@ -8,12 +8,14 @@ namespace carve
 pub enum Comes { Soft, Hard, Over, Even }
 /// `at`: seconds from the begin of the act.
 pub struct Key { pub at: f32, pub does: Vec<Do>, pub comes: Comes = .Soft }
-/// `.Turn(joint, x, y, z)`: degrees from how it hangs or stands: x tips it ahead, y turns it to its left, z tips it to its right. `.Body(x, y, z)`: the hips, metres from
+/// `.Turn(joint, x, y, z)`: degrees from how it hangs or stands: x tips it ahead, y turns it to its left, z tips it to its right.
+/// `.Curl(line, x, y, z)`: the same for a whole line, shared out over its joints, so that its end is turned by so much: a tail that rolls up, a snake that coils. `.Body(x, y, z)`: the hips, metres from
 /// their place. `.Put(limb, place)`: a wrist or the ball of a foot at this place, measured as in `lines`. `.Hold(limb, joint, place)`: a wrist at a place beside a joint,
 /// and it goes along with that. `.Free(limb)`: neither any more. `.Crouch(much)`: 0 to 1. `.Sit`. `.Leap(height)`: here it is highest, and at the next key it is down
 /// again. `.Stand`: all as at the begin.
 pub enum Do {
     Turn(str, f32, f32, f32)
+    Curl(str, f32, f32, f32)
     Body(f32, f32, f32)
     Put(str, (f32, f32, f32))
     Hold(str, str, (f32, f32, f32))
@@ -57,6 +59,18 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                     for l in r.rows { if l.does == .Leg && j >= l.first && j + 1 < l.first + l.line.len() { fail beyond("$name turns $joint, but the joints of a leg go where its foot needs them: .Put the leg, or turn ${r.names[l.first + l.line.len() - 1]}") } }
                     for l in r.rows { if plumb(l) && j >= l.first && j < l.first + joints_of(l) { fail beyond("$name turns $joint, but that hangs straight down and swings by its weight: turn what it hangs on") } }
                     now.turns[j] = number(name, key.at, at3(x, y, z), 36000.0)?
+                }
+                .Curl(name_of, x, y, z) => {
+                    let found: Option<u64> = .None
+                    for i in 0..r.rows.len() { if r.names[r.rows[i].first] == "$name_of.1" { found = .Some(i) } }
+                    let .Some(i) = found else {
+                        let all = ""
+                        for l in r.rows { if std.text.ends_with(r.names[l.first], ".1") && l.does != .Neck { let own = std.text.replace(r.names[l.first], ".1", "") ; all = if all == "" { own } else { "$all, $own" } } }
+                        fail beyond("$name curls $name_of, and it has no line of that name with more than one joint. It has: ${if all == "" { "none" } else { all }}")
+                    }
+                    if plumb(r.rows[i]) { fail beyond("$name curls $name_of, but that hangs straight down and swings by its weight: carve it at a slant") }
+                    let each = number(name, key.at, at3(x, y, z), 36000.0)?.mul(1.0 / joints_of(r.rows[i]).to_f32())
+                    for k in 0..joints_of(r.rows[i]) { now.turns[r.rows[i].first + k] = each }
                 }
                 .Body(x, y, z) => { now.body = number(name, key.at, at3(x, y, z), 1000.0)? }
                 .Put(limb, place) => { now.aims[limb_of(r, name, limb)?] = .At(number(name, key.at, v(place), 1000.0)?) }

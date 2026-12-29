@@ -158,7 +158,7 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
             ])]
 ```
 
-- `.Turn(joint, x, y, z)`: degrees from how it stands or hangs: x tips it ahead, y turns it to its left, z tips it to its right. All around is 360.
+- `.Turn(joint, x, y, z)`: degrees from how it stands or hangs: x tips it ahead, y turns it to its left, z tips it to its right. All around is 360. `.Curl(line, x, y, z)` shares it out over a whole line, for a tail or a snake that rolls up.
 - `.Put(limb, place)`: a wrist or the ball of a foot at a place, measured as in `lines`. `.Hold(limb, joint, place)`: a wrist beside a joint, and it goes along with it, such as the second hand on a haft: `.Hold("arm.L", "arm.R.hand", (0.0, 0.0, 0.2))`. `.Free(limb)`: neither any more.
 - `.Body(x, y, z)` moves the hips, `.Crouch(0.6)` and `.Sit` lower them, `.Leap(0.5)` is the highest moment of a leap and the next key its landing. `.Stand`: all as at the begin.
 - `comes` says how a key is reached: `.Soft`, `.Hard` for a blow, `.Over` a little too far and back, `.Even` for a wheel.

@@ -151,3 +151,12 @@ test "a load on a rope swings on after its crane has stopped, as slowly as its l
         assert (mean - half).abs() < 0.12 * half
     }
 }
+
+test "a line that curls is turned at its end by as much as was said, a little in every joint" {
+    let r = whole([line("base", .Stiff, [(0.0, 0.0, 0.0), (0.0, 0.0, 0.1)], 0.1, false), line("arm", .Stiff, [(0.0, 0.1, 0.0), (0.0, 0.1, 0.2), (0.0, 0.1, 0.4), (0.0, 0.1, 0.6), (0.0, 0.1, 0.8)], 0.05, false)])?
+    let t = acted(r, "Curl", 1.0, [Key { at: 1.0, does: [.Curl("arm", 0.0, 180.0, 0.0)], comes: .Even }])?
+    let end = put_together(r, t, 30)
+    assert end[index(r, "arm.4")].q.of(at3(0.0, 0.0, 1.0)).distance(at3(0.0, 0.0, -1.0)) < 0.001
+    for k in 1..5u64 { assert (end[index(r, "arm.$k")].q.of(at3(0.0, 0.0, 1.0)).z - (0.7853982 * k.to_f32()).cos()).abs() < 0.001 }
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Curl("tail", 0.0, 90.0, 0.0)] }]), "It has: none")
+}
