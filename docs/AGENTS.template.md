@@ -88,3 +88,4 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 5. **Diagnose black frames first.** Run `orc see --json` for shader/GPU errors, missing files, camera pose, and draw count.
 6. **Check conventions before placing meshes or lights.** Read `engine/docs/first-page.md` (+Y up, -Z ahead, metres, CCW, camera-relative, reverse-Z, linear light, `kit.camera` lens in degrees).
 7. **Software rendering is for looks only.** Never use headless software WebGPU for frame-time benchmarks.
+8. **Avoid browser-owned modifier keys.** `ShiftLeft`/`ShiftRight` work directly, whereas `Control*`, `Alt*` and `Meta*` are ignored by default in the browser host (prefer `ShiftLeft`, `KeyC`, `KeyQ`, `KeyE`). Even with `.modifiers()`, never pair `Control*` with `KeyW`, `KeyT` or `KeyN` because `Ctrl+W` closes browser tabs.

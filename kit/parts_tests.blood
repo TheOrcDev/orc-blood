@@ -94,6 +94,7 @@ test "what a game asks for beside them comes last, and only when it asks" {
     assert about("A").mouse(.Point).json() == r#"{"name":"A","mouse":"point","actions":[]}"#
     assert about("A").mouse(.Point).even().json() == r#"{"name":"A","mouse":"point","actions":[],"even":true}"#
     assert about("A").touch().even().json() == r#"{"name":"A","mouse":"none","actions":[],"even":true,"touch":true}"#
+    assert about("A").modifiers().json() == r#"{"name":"A","mouse":"none","actions":[],"modifiers":true}"#
     assert about("A").font("a/b.ttf").touch().json() == r#"{"name":"A","mouse":"none","actions":[],"touch":true,"font":"a/b.ttf"}"#
     assert about("A").own_font().is_none() && about("A").font("b.ttf").own_font() == .Some("b.ttf")
 }

@@ -592,3 +592,109 @@ test('without JavaScript the page says so, in the middle, and otherwise nobody s
     assert.doesNotMatch(await on.locator('body').innerText(), /JavaScript/);
   } finally { await browser.close(); }
 });
+
+test('modifier keys: default mode keeps browser shortcuts and warns; opt-in captures bound Control/Alt cleanly', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood',
+      'pub const ABOUT: str = r#"{"name": "Test square", "mouse": "none", "actions": [{"name": "right", "keys": ["ArrowRight", "KeyD"]}, {"name": "left", "keys": ["ArrowLeft", "KeyA"]}, {"name": "restart", "keys": ["KeyR"]}, {"name": "crash", "keys": []}, {"name": "ask", "keys": []}, {"name": "smudge", "keys": []}, {"name": "peek", "keys": []}]}"#',
+      'pub const ABOUT: str = r#"{"name": "Test square", "mouse": "point", "actions": [{"name": "crouch", "keys": ["ControlLeft"]}, {"name": "left", "keys": ["KeyA"]}, {"name": "alt", "keys": ["AltLeft"]}, {"name": "forward", "keys": ["KeyW"]}, {"name": "sprint", "keys": ["ShiftLeft"]}]}"#');
+    swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub held: u32 = 0\n    pub px: f32 = 0.0\n');
+    swap('game/web.blood', '_point_x: f32, _point_y: f32', 'point_x: f32, point_y: f32');
+    swap('game/web.blood', 'g.step(held)', 'g.step(0)\n    g.held = held\n    g.px = point_x');
+    swap('game/web.blood', 'place ${g.x}', 'held ${g.held} aim ${g.px}');
+  }), browser = await launch(), o = await start(g);
+  const CROUCH = 1, LEFT = 2, ALT = 4, FORWARD = 8, SPRINT = 16;
+  try {
+    // orc open --json reports LOOK hints for ControlLeft, AltLeft, and ControlLeft + KeyW.
+    assert.ok(o.first.hints?.some((h) => /crouch/.test(h.what) && /ControlLeft/.test(h.what) && /ShiftLeft/.test(h.fix)), JSON.stringify(o.first.hints));
+    assert.ok(o.first.hints?.some((h) => /alt/.test(h.what) && /AltLeft/.test(h.what)), JSON.stringify(o.first.hints));
+    assert.ok(o.first.hints?.some((h) => /Ctrl\+W/.test(h.what)), JSON.stringify(o.first.hints));
+
+    const openPage = async (optIn) => {
+      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      if (optIn) await page.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); assert.equal(text.split('return a;').length, 2); await r.fulfill({ response: a, body: text.replace('return a;', 'a.modifiers = true; return a;') }); });
+      await page.goto(o.url);
+      const told = async () => { const m = /held (\d+) aim (\S+)/.exec(await page.locator('#words').innerText().catch(() => '')); return m && { held: Number(m[1]), aim: Number(m[2]) }; };
+      const holds = async (want, what) => assert.ok(await until(async () => (await told())?.held === want, 5000), `${what}: want ${want}, got ${JSON.stringify(await told())}`);
+      const still = () => new Promise((done) => { setTimeout(done, 250); });
+      await holds(0, 'at start');
+      return { page, told, holds, still };
+    };
+
+    // Default mode: ControlLeft and AltLeft (and bound keys while held) are ignored; ShiftLeft+KeyW and aiming work.
+    const def = await openPage(false);
+    await def.page.keyboard.down('KeyA');
+    await def.holds(LEFT, 'default KeyA alone');
+    await def.page.keyboard.up('KeyA');
+    await def.holds(0, 'default KeyA up');
+    await def.page.keyboard.down('ControlLeft');
+    await def.page.keyboard.down('KeyA');
+    await def.still();
+    assert.equal((await def.told()).held, 0, 'default ControlLeft + KeyA ignored');
+    await def.page.keyboard.up('KeyA');
+    await def.page.keyboard.up('ControlLeft');
+    await def.page.keyboard.down('ShiftLeft');
+    await def.page.keyboard.down('KeyW');
+    await def.page.mouse.move(480, 180);
+    await def.holds(SPRINT | FORWARD, 'default ShiftLeft + KeyW');
+    assert.ok(await until(async () => Math.abs((await def.told()).aim - 0.5) < 0.01, 5000), 'aiming works with Shift+W');
+    await def.page.keyboard.up('KeyW');
+    await def.page.keyboard.up('ShiftLeft');
+    await def.holds(0, 'default Shift+W up');
+    await def.page.close();
+
+    // Opt-in mode: ControlLeft/AltLeft + KeyA in both press and release orders, blur/visibilitychange, unbound Ctrl+R and Meta stay browser-owned.
+    const opt = await openPage(true);
+    await opt.page.keyboard.down('ControlLeft');
+    await opt.holds(CROUCH, 'opt-in ControlLeft down');
+    await opt.page.keyboard.down('KeyA');
+    await opt.holds(CROUCH | LEFT, 'opt-in ControlLeft then KeyA');
+    await opt.page.keyboard.up('ControlLeft');
+    await opt.holds(LEFT, 'opt-in release ControlLeft first');
+    await opt.page.keyboard.up('KeyA');
+    await opt.holds(0, 'opt-in release KeyA second');
+
+    await opt.page.keyboard.down('KeyA');
+    await opt.holds(LEFT, 'opt-in KeyA first');
+    await opt.page.keyboard.down('ControlLeft');
+    await opt.holds(CROUCH | LEFT, 'opt-in KeyA then ControlLeft');
+    await opt.page.keyboard.up('KeyA');
+    await opt.holds(CROUCH, 'opt-in release KeyA first');
+    await opt.page.keyboard.up('ControlLeft');
+    await opt.holds(0, 'opt-in release ControlLeft second');
+
+    await opt.page.keyboard.down('AltLeft');
+    await opt.page.keyboard.down('KeyA');
+    await opt.holds(ALT | LEFT, 'opt-in AltLeft + KeyA');
+    await opt.page.evaluate(() => dispatchEvent(new Event('blur')));
+    await opt.holds(0, 'opt-in blur clears held modifiers');
+    await opt.page.keyboard.up('KeyA');
+    await opt.page.keyboard.up('AltLeft');
+
+    await opt.page.keyboard.down('AltLeft');
+    await opt.page.keyboard.down('KeyA');
+    await opt.holds(ALT | LEFT, 'opt-in AltLeft + KeyA before hide');
+    await opt.page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; });
+    await opt.holds(0, 'opt-in visibilitychange clears held modifiers');
+    await opt.page.keyboard.up('KeyA');
+    await opt.page.keyboard.up('AltLeft');
+
+    await opt.page.keyboard.down('ShiftLeft');
+    await opt.page.keyboard.down('KeyW');
+    await opt.page.mouse.move(480, 180);
+    await opt.holds(SPRINT | FORWARD, 'opt-in ShiftLeft + KeyW');
+    assert.ok(await until(async () => Math.abs((await opt.told()).aim - 0.5) < 0.01, 5000), 'opt-in aiming with Shift+W');
+    await opt.page.keyboard.up('KeyW');
+    await opt.page.keyboard.up('ShiftLeft');
+    await opt.holds(0, 'opt-in Shift+W up');
+
+    const keptBrowser = await opt.page.evaluate(() => [
+      dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR', ctrlKey: true, cancelable: true })),
+      dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', metaKey: true, cancelable: true })),
+    ]);
+    assert.deepEqual(keptBrowser, [true, true], 'unbound Ctrl+R and Meta+KeyA are not preventDefaulted');
+    await opt.still();
+    assert.equal((await opt.told()).held, 0, 'unbound Ctrl+R and Meta+KeyA do not trigger actions');
+    await opt.page.close();
+  } finally { await browser.close(); await o.end(); g.end(); }
+});

@@ -117,3 +117,20 @@ test('files, unit tests and an empty picture', async () => {
   if (tested) assert.ok(says(unit.json, /^game\/game_tests\.blood:\d+$/, /"the square wins on the right" failed: assert failed.*1 != 2/), JSON.stringify(unit.json.problems)); else assert.ok(unit.json.unchecked.some((u) => /no clang/.test(u)));
   assert.ok(says(empty.json, /^the first picture$/, /the game drew nothing/), JSON.stringify(empty.json.problems));
 });
+
+test('modifier key bindings emit specific LOOK hints in orc check', async () => {
+  const warned = await broken(({ swap }) => {
+    swap('game/game.blood', '{"name": "right", "keys": ["ArrowRight", "KeyD"]}', '{"name": "crouch", "keys": ["ControlLeft"]}, {"name": "forward", "keys": ["KeyW"]}');
+  });
+  assert.equal(warned.code, 0, JSON.stringify(warned.json.problems));
+  const hints = warned.json.hints ?? [];
+  assert.ok(hints.some((h) => /crouch/.test(h.what) && /ControlLeft/.test(h.what) && /ShiftLeft|KeyC|KeyQ|KeyE/.test(h.fix)), JSON.stringify(hints));
+  assert.ok(hints.some((h) => /ControlLeft/.test(h.what) && /KeyW/.test(h.what) && /Ctrl\+W/.test(h.what)), JSON.stringify(hints));
+
+  const optIn = await broken(({ swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "none", "modifiers": true');
+    swap('game/game.blood', '"ArrowRight", "KeyD"', '"ControlLeft"');
+  });
+  assert.equal(optIn.code, 0, JSON.stringify(optIn.json.problems));
+  assert.equal((optIn.json.hints ?? []).filter((h) => /ControlLeft/.test(h.what)).length, 0, JSON.stringify(optIn.json.hints));
+});
