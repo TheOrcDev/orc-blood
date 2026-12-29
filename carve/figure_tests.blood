@@ -131,3 +131,30 @@ test "lines that can't be are said, by their name" {
     assert std.text.contains(why(beast(), std.f32.NAN), "above 0")
     assert std.text.contains(why([], 0.6), "0 lines")
 }
+
+/// How much of the skin at `p` goes with a joint whose name ends so.
+priv fn goes_with(r: Rig, p: V3, zone: u32, name: str) -> f32 {
+    let (ids, much) = worn_by(r.bones.view_of(), p, zone)
+    let sum: f32 = 0.0
+    for i in 0..4u64 { if std.text.ends_with(r.names[ids[i].to_u64()], name) { sum += much[i] } }
+    sum
+}
+test "the tip of a foot goes with the foot, and the heel with the sole" {
+    let r = rig(Figure { lines: person(), moves: [] })?
+    for i in 0..r.names.len() {
+        if !std.text.ends_with(r.names[i], ".foot") { continue }
+        let (ball, heel) = (v(r.bones[i].at), v(r.bones[i - 1].at))
+        assert goes_with(r, ball.add(at3(0.0, -0.02, 0.06)), 0, ".foot") > 0.9
+        assert goes_with(r, heel, 0, ".foot") < 0.05
+    }
+}
+test "a part in a zone of its own is rigid, however near the next one is" {
+    let lines: Vec<Line> = [line("base", .Stiff, [(0.0, 0.0, 0.0), (0.0, 0.5, 0.0)], 0.2, false), Line { zone: 3, ..line("boom", .Stiff, [(0.0, 0.5, 0.0), (0.0, 0.5, 2.0)], 0.1, false) }]
+    let r = rig(Figure { lines, moves: [] })?
+    let near = at3(0.05, 0.5, 0.1)
+    assert goes_with(r, near, 3, "boom") == 1.0
+    assert goes_with(r, near, 0, "base") == 1.0
+    // a zone that no line has is only for the picture, and the skin goes with what is near
+    let any = goes_with(r, near, 7, "boom")
+    assert any > 0.05 && any < 0.95
+}
