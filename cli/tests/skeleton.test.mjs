@@ -1,0 +1,362 @@
+// Adversarial and round-trip tests for cli/lib/skeleton.mjs: broken .glb files, non-plain rests/scales, copyright, alignment.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readGlb } from '../lib/glb.mjs';
+import { MOVE_GENERATOR, applyMoves, decodeMoves, encodeRest, readSkeleton } from '../lib/skeleton.mjs';
+
+/** Packs a JSON object and optional BIN buffer into a valid 4-byte-aligned .glb. */
+export function makeGlb(json, bin = Buffer.alloc(0)) {
+  const jRaw = Buffer.from(JSON.stringify(json), 'utf8');
+  const jsonChunk = Buffer.concat([jRaw, Buffer.alloc(-jRaw.length & 3, 0x20)]);
+  const binChunk = Buffer.concat([bin, Buffer.alloc(-bin.length & 3)]);
+  const hasBin = bin.length > 0 || (json.buffers?.length ?? 0) > 0;
+  const total = 12 + 8 + jsonChunk.length + (hasBin ? 8 + binChunk.length : 0);
+  const head = Buffer.alloc(20);
+  head.write('glTF', 0, 'latin1');
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(total, 8);
+  head.writeUInt32LE(jsonChunk.length, 12);
+  head.write('JSON', 16, 'latin1');
+  if (!hasBin) return Buffer.concat([head, jsonChunk]);
+  const binHead = Buffer.alloc(8);
+  binHead.writeUInt32LE(binChunk.length, 0);
+  binHead.write('BIN\0', 4, 'latin1');
+  return Buffer.concat([head, jsonChunk, binHead, binChunk]);
+}
+
+/** Minimal valid skinned .glb with configurable nodes, skin, copyright, animations, and raw bin length. */
+function minimalSkinned({ nodes, joints, copyright, animations, extraBin = 0, ibms } = {}) {
+  // 3 vertices: positions (36 B) + normals (36 B) + joints u8x4 (12 B) + weights f32x4 (48 B) + indices u16x3 (6 B) + pad
+  const pos = Buffer.from(new Float32Array([0, 0, 0, 0.2, 0, 0, 0, 1, 0]).buffer);
+  const nrm = Buffer.from(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]).buffer);
+  const j0 = Buffer.from(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]).buffer);
+  const w0 = Buffer.from(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]).buffer);
+  const idx = Buffer.from(new Uint16Array([0, 1, 2]).buffer); // 6 bytes
+  const pad2 = Buffer.alloc(2);
+  const jointList = joints ?? [0, 1];
+  const ibmBuf = ibms ?? Buffer.from(new Float32Array(jointList.flatMap(() => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])).buffer);
+  const tail = Buffer.alloc(extraBin);
+  const bin = Buffer.concat([pos, nrm, j0, w0, idx, pad2, ibmBuf, tail]);
+  const ibmOff = pos.length + nrm.length + j0.length + w0.length + idx.length + pad2.length;
+  const doc = {
+    asset: { version: '2.0', generator: 'Other Tool', ...(copyright !== undefined ? { copyright } : {}) },
+    scene: 0,
+    scenes: [{ nodes: [0, (nodes?.length ?? 2)] }],
+    nodes: [
+      ...(nodes ?? [{ name: 'hips', translation: [0, 1, 0], children: [1] }, { name: 'chest', translation: [0, 0.4, 0] }]),
+      { name: 'body', mesh: 0, skin: 0 },
+    ],
+    skins: [{ joints: jointList, inverseBindMatrices: 5 }],
+    meshes: [{
+      name: 'body',
+      primitives: [{ attributes: { POSITION: 0, NORMAL: 1, JOINTS_0: 2, WEIGHTS_0: 3 }, indices: 4 }],
+    }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [0.2, 1, 0] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 2, componentType: 5121, count: 3, type: 'VEC4' },
+      { bufferView: 3, componentType: 5126, count: 3, type: 'VEC4' },
+      { bufferView: 4, componentType: 5123, count: 3, type: 'SCALAR' },
+      { bufferView: 5, componentType: 5126, count: jointList.length, type: 'MAT4' },
+    ],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 36 },
+      { buffer: 0, byteOffset: 36, byteLength: 36 },
+      { buffer: 0, byteOffset: 72, byteLength: 12 },
+      { buffer: 0, byteOffset: 84, byteLength: 48 },
+      { buffer: 0, byteOffset: 132, byteLength: 6 },
+      { buffer: 0, byteOffset: ibmOff, byteLength: ibmBuf.length },
+    ],
+    buffers: [{ byteLength: bin.length }],
+    ...(animations ? { animations } : {}),
+  };
+  return { doc, bin, bytes: makeGlb(doc, bin) };
+}
+
+/** Encodes a binary moves.bin payload for applyMoves tests. */
+function makeMovesBin(clips) {
+  const parts = [];
+  const u32 = (...xs) => { const b = Buffer.alloc(xs.length * 4); xs.forEach((x, i) => b.writeUInt32LE(x >>> 0, i * 4)); return b; };
+  const f32 = (...xs) => { const b = Buffer.alloc(xs.length * 4); xs.forEach((x, i) => b.writeFloatLE(x, i * 4)); return b; };
+  const text = (s) => { const b = Buffer.from(s, 'utf8'); return [u32(b.length), b]; };
+  parts.push(u32(clips.length));
+  for (const c of clips) {
+    parts.push(...text(c.name), f32(c.seconds, c.speed ?? 0), u32(c.round ?? 1, c.moments, (c.held ?? []).length));
+    for (const [j, from, to] of c.held ?? []) parts.push(u32(j), f32(from, to));
+    parts.push(u32(c.tracks.length));
+    for (const tr of c.tracks) {
+      const flags = (tr.pos ? 1 : 0) | (tr.quat ? 2 : 0);
+      parts.push(u32(tr.joint, flags));
+      if (tr.pos) parts.push(f32(...tr.pos.flat()));
+      if (tr.quat) parts.push(f32(...tr.quat.flat()));
+    }
+  }
+  return Buffer.concat(parts);
+}
+
+/** Evaluates glTF node world transforms at keyframe k directly from an output .glb (independent forward-kinematics check). */
+function evalGlbAt(glbBytes, clipIdx, keyIdx) {
+  const { json, bin } = readGlb(glbBytes);
+  const dv = new DataView(bin.buffer, bin.byteOffset, bin.length);
+  const readAcc = (idx) => {
+    const a = json.accessors[idx], v = json.bufferViews[a.bufferView];
+    const w = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type], base = (v.byteOffset ?? 0) + (a.byteOffset ?? 0), stride = v.byteStride ?? w * 4;
+    return Array.from({ length: a.count }, (_, i) => Array.from({ length: w }, (__, k) => dv.getFloat32(base + i * stride + k * 4, true)));
+  };
+  const anim = json.animations[clipIdx];
+  const trs = json.nodes.map((n) => ({
+    t: n.translation ? [...n.translation] : [0, 0, 0],
+    r: n.rotation ? [...n.rotation] : [0, 0, 0, 1],
+    s: n.scale ? [...n.scale] : [1, 1, 1],
+  }));
+  for (const ch of anim.channels) {
+    const vals = readAcc(anim.samplers[ch.sampler].output);
+    if (ch.target.path === 'translation') trs[ch.target.node].t = vals[keyIdx];
+    if (ch.target.path === 'rotation') trs[ch.target.node].r = vals[keyIdx];
+  }
+  const parent = new Int32Array(json.nodes.length).fill(-1);
+  json.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => { parent[c] = i; }));
+  const order = [];
+  json.nodes.forEach((_, i) => { if (parent[i] === -1) order.push(i); });
+  for (let h = 0; h < order.length; h++) for (const c of json.nodes[order[h]].children ?? []) order.push(c);
+  const mul4 = (a, b) => {
+    const o = new Array(16).fill(0);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+    return o;
+  };
+  const toM = ({ t, r: [x, y, z, w], s }) => [
+    (1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0,
+    2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0,
+    2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0,
+    t[0], t[1], t[2], 1,
+  ];
+  const world = new Array(json.nodes.length);
+  for (const u of order) world[u] = parent[u] >= 0 ? mul4(world[parent[u]], toM(trs[u])) : toM(trs[u]);
+  return world;
+}
+
+test('broken .glb framing, chunk lengths, external URIs, strides and alignment are refused', () => {
+  const { doc, bin, bytes } = minimalSkinned();
+  assert.doesNotThrow(() => readSkeleton(bytes));
+
+  // Bad magic, bad version, truncated, trailing garbage, unaligned chunk length, unknown chunk
+  assert.throws(() => readSkeleton(Buffer.from('not a glb at all here')), /no \.glb/);
+  const badVer = Buffer.from(bytes); badVer.writeUInt32LE(1, 4);
+  assert.throws(() => readSkeleton(badVer), /glTF 1/);
+  assert.throws(() => readSkeleton(bytes.subarray(0, bytes.length - 4)), /header length/);
+  assert.throws(() => readSkeleton(Buffer.concat([bytes, Buffer.alloc(4)])), /extra bytes/);
+  const badChunkAlign = Buffer.from(bytes); badChunkAlign.writeUInt32LE(badChunkAlign.readUInt32LE(12) - 1, 12);
+  assert.throws(() => readSkeleton(badChunkAlign), /multiple of 4/);
+  const badChunkType = Buffer.from(bytes); badChunkType.writeUInt32LE(0x12345678, 16);
+  assert.throws(() => readSkeleton(badChunkType), /first chunk is not JSON/);
+
+  // Deep JSON nesting DoS
+  const deep = Buffer.from('['.repeat(100) + ']'.repeat(100));
+  const deepPad = Buffer.concat([deep, Buffer.alloc(-deep.length & 3, 0x20)]);
+  const deepHead = Buffer.alloc(20);
+  deepHead.write('glTF'); deepHead.writeUInt32LE(2, 4); deepHead.writeUInt32LE(20 + deepPad.length, 8); deepHead.writeUInt32LE(deepPad.length, 12); deepHead.write('JSON', 16);
+  assert.throws(() => readSkeleton(Buffer.concat([deepHead, deepPad])), /deeper than 64/);
+
+  // Prototype pollution key in JSON
+  const protoRaw = Buffer.from('{"asset":{"version":"2.0"},"__proto__":{"polluted":1}}');
+  const protoPad = Buffer.concat([protoRaw, Buffer.alloc(-protoRaw.length & 3, 0x20)]);
+  const protoHead = Buffer.alloc(20);
+  protoHead.write('glTF'); protoHead.writeUInt32LE(2, 4); protoHead.writeUInt32LE(20 + protoPad.length, 8); protoHead.writeUInt32LE(protoPad.length, 12); protoHead.write('JSON', 16);
+  assert.throws(() => readSkeleton(Buffer.concat([protoHead, protoPad])), /__proto__/);
+
+  // External buffer.uri and image.uri
+  const extBuf = structuredClone(doc); extBuf.buffers[0].uri = 'secret.bin';
+  assert.throws(() => readSkeleton(makeGlb(extBuf, bin)), /points outside the file/);
+  const extImg = structuredClone(doc); extImg.images = [{ uri: 'file:///etc/passwd' }];
+  assert.throws(() => readSkeleton(makeGlb(extImg, bin)), /image points outside the file/);
+
+  // BufferView out of bounds and invalid byteStride
+  const badView = structuredClone(doc); badView.bufferViews[0].byteLength = 999999;
+  assert.throws(() => readSkeleton(makeGlb(badView, bin)), /runs past the buffer/);
+  const badStride = structuredClone(doc); badStride.bufferViews[0].byteStride = 6;
+  assert.throws(() => readSkeleton(makeGlb(badStride, bin)), /invalid byteStride/);
+  const narrowStride = structuredClone(doc); narrowStride.bufferViews[0].byteStride = 8; // < VEC3 f32 (12 B)
+  assert.throws(() => readSkeleton(makeGlb(narrowStride, bin)), /wider than byteStride/);
+
+  // Accessor misalignment and overrun
+  const unaligned = structuredClone(doc); unaligned.accessors[0].byteOffset = 2;
+  assert.throws(() => readSkeleton(makeGlb(unaligned, bin)), /not aligned/);
+  const unalignedView = structuredClone(doc); unalignedView.bufferViews[0].byteOffset = 2; unalignedView.bufferViews[0].byteLength = 36;
+  assert.throws(() => readSkeleton(makeGlb(unalignedView, bin)), /not aligned/);
+  const overrun = structuredClone(doc); overrun.accessors[0].count = 10;
+  assert.throws(() => readSkeleton(makeGlb(overrun, bin)), /reads past its bufferView/);
+
+  // Huge uint32 chunk length overflow attempt, unknown required extension, bad sparse accessor, NaN IBM
+  const hugeChunk = Buffer.from(bytes); hugeChunk.writeUInt32LE(0xfffffffc, 12);
+  assert.throws(() => readSkeleton(hugeChunk), /runs past the end/);
+  const draco = structuredClone(doc); draco.extensionsRequired = ['KHR_draco_mesh_compression'];
+  assert.throws(() => readSkeleton(makeGlb(draco, bin)), /requires extension/);
+  const badSparse = structuredClone(doc); badSparse.accessors[0].sparse = { count: 99, indices: { bufferView: 4, componentType: 5123 }, values: { bufferView: 0 } };
+  assert.throws(() => readSkeleton(makeGlb(badSparse, bin)), /sparse count/);
+  const nanIbm = Buffer.from(new Float32Array(32).fill(NaN).buffer);
+  assert.throws(() => readSkeleton(minimalSkinned({ ibms: nanIbm }).bytes), /inverseBindMatrices has a non-finite/);
+});
+
+test('node cycles, dual parents, deep chains without recursion, matrices, bad scales/quats and prototype names', () => {
+  const { doc, bin } = minimalSkinned();
+
+  // Matrix rejected
+  const mat = structuredClone(doc); mat.nodes[0].matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  assert.throws(() => readSkeleton(makeGlb(mat, bin)), /uses a matrix/);
+
+  // Self-cycle and 2-node cycle
+  const selfCyc = structuredClone(doc); selfCyc.nodes[0].children = [0];
+  assert.throws(() => readSkeleton(makeGlb(selfCyc, bin)), /own child/);
+  const cyc = structuredClone(doc); cyc.nodes[1].children = [0];
+  assert.throws(() => readSkeleton(makeGlb(cyc, bin)), /cycle/);
+
+  // Dual parent
+  const dual = structuredClone(doc); dual.nodes[2].children = [1];
+  assert.throws(() => readSkeleton(makeGlb(dual, bin)), /two parents/);
+
+  // Zero scale, cascaded tiny scale (singular world matrix), non-unit rotation, NaN/huge translation
+  const zeroScale = structuredClone(doc); zeroScale.nodes[0].scale = [1, 0, 1];
+  assert.throws(() => readSkeleton(makeGlb(zeroScale, bin)), /zero, infinite, or extreme scale/);
+  const tinyScale = structuredClone(doc); tinyScale.nodes[0].scale = [1e-5, 1e-5, 1e-5]; tinyScale.nodes[1].scale = [1e-6, 1e-6, 1e-6];
+  assert.throws(() => readSkeleton(makeGlb(tinyScale, bin)), /squeezed flat or singular/);
+  const badQuat = structuredClone(doc); badQuat.nodes[0].rotation = [0, 0, 0, 0];
+  assert.throws(() => readSkeleton(makeGlb(badQuat, bin)), /not a unit quaternion/);
+  const bigTrans = structuredClone(doc); bigTrans.nodes[0].translation = [1e9, 0, 0];
+  assert.throws(() => readSkeleton(makeGlb(bigTrans, bin)), /broken translation/);
+
+  // Too many joints (> 256)
+  const manyNodes = Array.from({ length: 257 }, (_, i) => ({ name: `j${i}`, ...(i === 0 ? { children: Array.from({ length: 256 }, (__, k) => k + 1) } : {}) }));
+  const manyJoints = Array.from({ length: 257 }, (_, i) => i);
+  assert.throws(() => readSkeleton(minimalSkinned({ nodes: manyNodes, joints: manyJoints }).bytes), /at most 256/);
+
+  // Disconnected 3-node cycle
+  const cyc3 = structuredClone(doc);
+  cyc3.nodes.push({ name: 'a', children: [4] }, { name: 'b', children: [5] }, { name: 'c', children: [3] });
+  assert.throws(() => readSkeleton(makeGlb(cyc3, bin)), /cycle/);
+
+  // Duplicate and invalid joint names (control characters / empty)
+  const dupName = structuredClone(doc); dupName.nodes[1].name = 'hips';
+  assert.throws(() => readSkeleton(makeGlb(dupName, bin)), /two joints are called hips/);
+  const badName = structuredClone(doc); badName.nodes[1].name = 'chest\x1b[31m';
+  assert.throws(() => readSkeleton(makeGlb(badName, bin)), /invalid name/);
+
+  // Spaces and Object.prototype names like "__proto__" and "constructor" as joint names are safe via Map
+  const protoJoint = structuredClone(doc); protoJoint.nodes[0].name = '__proto__'; protoJoint.nodes[1].name = 'Upper lidL';
+  const skProto = readSkeleton(makeGlb(protoJoint, bin));
+  assert.deepEqual(skProto.joints.map((j) => j.name), ['__proto__', 'Upper lidL']);
+  assert.equal(({}).polluted, undefined);
+
+  // Deep chain (20,000 nodes) walks iteratively without blowing the JS stack
+  const depth = 20000;
+  const deepNodes = Array.from({ length: depth }, (_, i) => ({
+    name: i === 0 ? 'root' : i === depth - 1 ? 'tip' : `n${i}`,
+    translation: [0, 0.0001, 0],
+    ...(i + 1 < depth ? { children: [i + 1] } : {}),
+  }));
+  const deepGlb = minimalSkinned({ nodes: deepNodes, joints: [depth - 1, 0] }); // also scrambled joint order!
+  const skDeep = readSkeleton(deepGlb.bytes);
+  assert.deepEqual(skDeep.joints.map((j) => [j.name, j.up]), [['root', -1], ['tip', 0]]);
+  assert.ok(Math.abs(skDeep.joints[1].at[1] - 2.0) < 1e-4, String(skDeep.joints[1].at[1]));
+});
+
+test('non-plain rests, cm armature scale, negative mirror, intermediate nodes, copyright, alignment and animation replacement', () => {
+  const s45 = Math.SQRT1_2;
+  // Armature: scale 0.01 (cm -> m) and 90° X rotation (Z-up -> Y-up); intermediate empty node between hips and chest;
+  // hips has non-identity rest rotation (90° Y); skin.joints listed child-before-parent; old animations present; copyright set; unaligned bin.
+  const nodes = [
+    { name: 'Armature', scale: [0.01, 0.01, 0.01], rotation: [s45, 0, 0, s45], children: [1] },
+    { name: 'hips', translation: [0, 0, -100], rotation: [0, s45, 0, s45], children: [2] }, // in world: y = +1.0 m! Wait: Rx(+90) maps (0,0,-100)->(0,+100,0) * 0.01 = (0, 1, 0)
+    { name: 'helper_empty', translation: [0, 0, 0], rotation: [0, 0, s45, s45], children: [3] },
+    { name: 'chest', translation: [0, 0, -40], rotation: [s45, 0, 0, s45] }, // offset along world +y? We check exact round-trip!
+  ];
+  const { bytes } = minimalSkinned({
+    nodes,
+    joints: [3, 1], // scrambled: chest before hips!
+    copyright: 'CC-BY-4.0 Example Author',
+    animations: [{ name: 'secret_old_clip', samplers: [], channels: [] }],
+    extraBin: 3, // makes bin.length not a multiple of 4 (tested for 4-byte padding before append)
+  });
+  const sk = readSkeleton(bytes);
+  assert.deepEqual(sk.joints.map((j) => [j.name, j.up]), [['hips', -1], ['chest', 0]]);
+  // Verify rest.bin encodes both joints cleanly
+  const restBin = encodeRest(sk);
+  assert.equal(restBin.readUInt32LE(0), 2);
+  assert.ok(Math.abs(sk.joints[0].at[1] - 1.0) < 1e-5, `hips y=${sk.joints[0].at[1]}`);
+
+  // Apply a 2-moment clip: moment 0 = rest, moment 1 = hips shifted by (0, -0.2, 0.3) and turned 90° around world Y; chest turned 45° around world X
+  const hipsRest = sk.joints[0].at;
+  const chestRest = sk.joints[1].at;
+  const qHips = [0, s45, 0, s45]; // +90° about world Y
+  const hipsPos1 = [hipsRest[0], hipsRest[1] - 0.2, hipsRest[2] + 0.3];
+  // Rigidly rotate (chestRest - hipsRest) by qHips to get chestPos1
+  const d = [chestRest[0] - hipsRest[0], chestRest[1] - hipsRest[1], chestRest[2] - hipsRest[2]];
+  const chestPos1 = [hipsPos1[0] + d[2], hipsPos1[1] + d[1], hipsPos1[2] - d[0]]; // Ry(+90): (x,y,z) -> (z,y,-x)
+  const a22 = Math.PI / 8, qChest = [Math.sin(a22), 0, 0, Math.cos(a22)]; // +45° about world X
+
+  const moves = makeMovesBin([{
+    name: 'Walk',
+    seconds: 1.0,
+    speed: 1.4,
+    round: 1,
+    moments: 2,
+    held: [[1, 0.0, 0.5]],
+    tracks: [
+      { joint: 0, pos: [hipsRest, hipsPos1], quat: [[0, 0, 0, 1], qHips] },
+      { joint: 1, pos: [chestRest, chestPos1], quat: [[0, 0, 0, 1], qChest] },
+    ],
+  }]);
+
+  const out = applyMoves(sk, moves);
+  const { json: outJson } = readGlb(out.bytes);
+  // Copyright preserved, generator updated, old animation replaced
+  assert.equal(outJson.asset.copyright, 'CC-BY-4.0 Example Author');
+  assert.equal(outJson.asset.generator, MOVE_GENERATOR);
+  assert.deepEqual(outJson.animations.map((a) => a.name), ['Walk']);
+  assert.ok(!out.bytes.includes('secret_old_clip'));
+  // Every new animation bufferView is 4-byte aligned
+  for (const bv of outJson.bufferViews) {
+    assert.equal((bv.byteOffset ?? 0) % 4, 0, `unaligned bufferView at ${bv.byteOffset}`);
+  }
+  // Independent FK check at moment 0 (exact rest!) and moment 1 (exact target world positions!)
+  const w0 = evalGlbAt(out.bytes, 0, 0);
+  const w1 = evalGlbAt(out.bytes, 0, 1);
+  for (let k = 0; k < 3; k++) {
+    assert.ok(Math.abs(w0[1][12 + k] - hipsRest[k]) < 1e-4, `rest hips[${k}]`);
+    assert.ok(Math.abs(w0[3][12 + k] - chestRest[k]) < 1e-4, `rest chest[${k}]`);
+    assert.ok(Math.abs(w1[1][12 + k] - hipsPos1[k]) < 1e-4, `posed hips[${k}]: ${w1[1][12 + k]} vs ${hipsPos1[k]}`);
+    assert.ok(Math.abs(w1[3][12 + k] - chestPos1[k]) < 1e-4, `posed chest[${k}]: ${w1[3][12 + k]} vs ${chestPos1[k]}`);
+  }
+  // Also verify mirrored scale [-1, 1, 1] round-trips world positions accurately
+  const mirNodes = [
+    { name: 'MirrorRoot', scale: [-1, 1, 1], children: [1] },
+    { name: 'hips', translation: [0, 1, 0], children: [2] },
+    { name: 'chest', translation: [0.1, 0.5, 0] },
+  ];
+  const skMir = readSkeleton(minimalSkinned({ nodes: mirNodes, joints: [1, 2] }).bytes);
+  const mirHips0 = skMir.joints[0].at, mirChest0 = skMir.joints[1].at;
+  const dm = [mirChest0[0] - mirHips0[0], mirChest0[1] - mirHips0[1], mirChest0[2] - mirHips0[2]];
+  const mirChest1 = [mirHips0[0] + dm[2], mirHips0[1] + dm[1], mirHips0[2] - dm[0]];
+  const mirOut = applyMoves(skMir, makeMovesBin([{
+    name: 'Turn',
+    seconds: 0.5,
+    round: 2,
+    moments: 2,
+    tracks: [
+      { joint: 0, pos: [mirHips0, mirHips0], quat: [[0, 0, 0, 1], qHips] },
+      { joint: 1, pos: [mirChest0, mirChest1], quat: [[0, 0, 0, 1], qHips] },
+    ],
+  }]));
+  const mw1 = evalGlbAt(mirOut.bytes, 0, 1);
+  for (let k = 0; k < 3; k++) {
+    assert.ok(Math.abs(mw1[2][12 + k] - mirChest1[k]) < 1e-4, `mirrored chest[${k}]: ${mw1[2][12 + k]} vs ${mirChest1[k]}`);
+  }
+});
+
+test('decodeMoves rejects truncated, non-finite, duplicate, or out-of-range movement binaries', () => {
+  assert.throws(() => decodeMoves(Buffer.alloc(2), 2), /cut off/);
+  assert.throws(() => decodeMoves(makeMovesBin([]), 2), /no movements/);
+  const good = { name: 'Walk', seconds: 1, moments: 2, tracks: [{ joint: 0, quat: [[0, 0, 0, 1], [0, 0, 0, 1]] }] };
+  assert.throws(() => decodeMoves(makeMovesBin([good, good]), 2), /two of its clips/);
+  assert.throws(() => decodeMoves(makeMovesBin([{ ...good, tracks: [{ joint: 9, quat: [[0, 0, 0, 1], [0, 0, 0, 1]] }] }]), 2), /broken joint track/);
+  assert.throws(() => decodeMoves(makeMovesBin([{ ...good, tracks: [{ joint: 0, quat: [[0, 0, 0, 0], [0, 0, 0, 1]] }] }]), 2), /turn that is none/);
+});
