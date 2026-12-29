@@ -25,9 +25,15 @@ struct Frame {
   sea_at: vec4f,
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
+  // one for each lamp: its first shadow map, or below 0 for none; how depth in it goes with distance, twice; looks into it
+  lamp_shades: array<vec4f, 16>,
+  // a wet floor: its height above the camera, how wet, 0 for none, 1 with a mirror, 2 while the mirror is painted; the mirror's sizes
+  wet: vec4f,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,
+  // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks (beams.wgsl)
+  beams: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

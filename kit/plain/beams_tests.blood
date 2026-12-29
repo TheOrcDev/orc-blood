@@ -1,0 +1,60 @@
+namespace plain
+
+priv const OP_PASS_IS: u32 = 12
+priv fn lit_room() -> kit.Picture {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 9.0), kit.Vec3 {}, 50.0)
+    q.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+    q
+}
+test "beams are three steps more, and only with light from the sun and dust in the air" {
+    for level in [0u32, 1, 2] {
+        let p = Painter.new(level)
+        p.prepare([])
+        let q = lit_room()
+        let clear = of(painted(mut p, q, 640, 360), OP_PASS_IS).len()
+        assert p.beam_room.wide == 0
+        q.beams = .Some(kit.Beams { much: 0.2 })
+        assert of(painted(mut p, q, 640, 360), OP_PASS_IS).len() == clear + 3
+        q.beams = .Some(kit.Beams { much: 0.0 })
+        assert of(painted(mut p, q, 640, 360), OP_PASS_IS).len() == clear
+        q.beams = .Some(kit.Beams { much: 0.2 })
+        q.sun_color = kit.rgb(0x000000)
+        assert !has_beams(q)
+        assert p.wrong.is_empty()
+    }
+}
+test "the room for beams is made once for each size, and given back with its groups first" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = lit_room()
+    q.beams = .Some(kit.Beams {})
+    let made = Set.new<u32>()
+    for (w, h) in [(640u32, 360u32), (640, 360), (300, 900), (9, 7)] {
+        p.paint(q, w, h)
+        for c in read(p.out.bytes()) {
+            if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+            if c.code == 2 { assert made.remove(c.words[0]) }
+            if c.code == 14 { assert made.contains(c.words[1]) }
+        }
+        p.out.clear()
+    }
+    assert p.wrong.is_empty()
+}
+test "the frame is as long as the shaders have it" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = lit_room()
+    q.beams = .Some(kit.Beams { much: 0.25, reach: 12.0 })
+    let found = false
+    for c in painted(mut p, q, 640, 360) {
+        // buffer, from where, how many bytes, and then these
+        if c.code == 3 && c.words[0] == FRAME {
+            found = true
+            let last = c.words.len()
+            assert std.f32.from_bits(c.words[last - 4]) == 0.25 && std.f32.from_bits(c.words[last - 3]) == 12.0 && std.f32.from_bits(c.words[last - 2]) == 20.0
+            assert (last - 3) * 4 == FRAME_BYTES || (last - 2) * 4 == FRAME_BYTES || (last - 4) * 4 == FRAME_BYTES
+        }
+    }
+    assert found
+}

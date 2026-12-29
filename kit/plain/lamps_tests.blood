@@ -1,0 +1,145 @@
+namespace plain
+
+priv const OP_PASS_: u32 = 12
+priv const OP_DRAW_: u32 = 18
+
+/// A lamp at the middle, a box to its right and one ahead of it, and one that is too far away.
+priv fn a_lamp(casts: bool) -> kit.Picture {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 9.0), kit.Vec3 {}, 50.0)
+    for at in [kit.vec3(2.0, 0.0, 0.0), kit.vec3(0.0, 0.0, -2.0), kit.vec3(0.0, 0.0, -30.0)] { q.box(at, kit.vec3(0.5, 0.5, 0.5), kit.rgb(0xFFFFFF)) }
+    q.lamps.push(kit.Lamp { at: kit.Vec3 {}, color: kit.rgb(0xFFA040), reach: 6.0, casts })
+    q
+}
+/// The layers of the lamps' maps that are drawn, and how many things in all of them.
+priv fn sides(all: [Command]) -> (Vec<u32>, u32) {
+    let (layers, things, inside): (Vec<u32>, u32, bool) = ([], 0, false)
+    for c in all {
+        if c.code == OP_PASS_ {
+            // no colours, the timer, then the depth: which texture and which layer
+            inside = c.words[0] == 0 && c.words[3] == LAMP_MAPS
+            if inside { layers.push(c.words[4]) }
+        }
+        if inside && c.code == OP_DRAW_ { things += c.words[1] }
+    }
+    (layers, things)
+}
+test "a lamp without shadows is painted as ever, and nothing is made for it" {
+    let p = ready([])
+    let first = painted(mut p, a_lamp(false), 640, 360)
+    assert sides(first).0.is_empty() && !p.lamp_maps.has_room
+}
+test "a lamp with shadows draws each side once, and then only where something is new" {
+    let p = ready([])
+    let q = a_lamp(true)
+    let (layers, things) = sides(painted(mut p, q, 640, 360))
+    assert layers == [0, 1, 2, 3, 4, 5]
+    // each of the two that are near stands on one side
+    assert things == 2
+    // from another place nothing in the maps is another
+    q.camera.at.x = 1.0
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+    // the box to the right goes up a little
+    q.things[0].at.y = 0.2
+    let (layers, things) = sides(painted(mut p, q, 640, 360))
+    assert layers == [0] && things == 1
+    // and away: the side is drawn empty
+    q.things[0].casts = false
+    let (layers, things) = sides(painted(mut p, q, 640, 360))
+    assert layers == [0] && things == 0
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+}
+test "a lamp that moves gets all of its sides anew, and one that stands keeps its maps" {
+    let p = ready([])
+    let q = a_lamp(true)
+    q.lamps.push(kit.Lamp { at: kit.vec3(1.0, 0.0, 1.0), color: kit.rgb(0xFFA040), reach: 5.0, casts: true })
+    assert sides(painted(mut p, q, 640, 360)).0.len() == 12
+    q.lamps[1].at.x = 1.1
+    assert sides(painted(mut p, q, 640, 360)).0.len() == 6
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+}
+test "more lamps than there are maps light without shadows, and the frame says which" {
+    let p = ready([])
+    let q = a_lamp(true)
+    for i in 1..4u64 { q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 0.0, i.to_f32()), color: kit.rgb(0xFFA040), reach: 6.0, casts: true }) }
+    let lamps = lights_of(q, [], [], 4)
+    let slots = p.lamp_slots(lamps)
+    assert slots == [.Some(0), .Some(1), .None, .None]
+    let floats = p.lamp_floats(lamps, slots)
+    assert floats.len() == 64 && floats[0] == 0.0 && floats[4] == 6.0 && floats[8] == -1.0
+}
+test "depth is 0 where a lamp's shadows begin and 1 where its light ends" {
+    let l = Light { at: kit.Vec3 {}, reach: 6.0, light: kit.UP, size: 0.0, casts: true, clear: 0.2 }
+    let (a, b) = lamp_depth(l)
+    assert (a + b / 0.2).abs() < 0.0001
+    assert (a + b / 6.0 - 1.0).abs() < 0.0001
+}
+priv fn sides_of(t: kit.Thing) -> Vec<u64> { let c = caster_of(t, 0, 0, (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))) ; [s for s in 0..6u64 if c.is_on(s, kit.Vec3 {}, 8.0)] }
+test "a thing is on every side that it reaches over, however it is turned, and on no other" {
+    let long = kit.Thing { shape: .Box, at: kit.vec3(2.0, 0.0, 0.0), size: kit.vec3(0.2, 0.2, 9.0) }
+    assert sides_of(long) == [0, 4, 5]
+    long.turn = kit.turn_about(kit.UP, std.f32.HALF_PI)
+    long.at = kit.vec3(0.0, 0.0, 2.0)
+    assert sides_of(long) == [0, 1, 4]
+}
+test "the picture has every object that a lamp's shadows need, on each level" {
+    for level in [0u32, 1, 2] {
+        let p = Painter.new(level)
+        p.prepare([])
+        let made = Set.new<u32>()
+        for (w, h) in [(640u32, 360u32), (300, 900)] {
+            p.paint(a_lamp(true), w, h)
+            for c in read(p.out.bytes()) {
+                if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+                if c.code == 2 { assert made.remove(c.words[0]) }
+                if one_of(c.code, [3u32, 13, 16]) { assert made.contains(c.words[0]) }
+                if c.code == 14 { assert made.contains(c.words[1]) }
+            }
+            p.out.clear()
+        }
+        assert p.wrong.is_empty()
+    }
+}
+
+test "a wet floor is one more look at everything, from below, and only from above" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_lamp(false)
+    let dry = of(painted(mut p, q, 640, 360), OP_PASS_).len()
+    q.wet = .Some(kit.Wet { level: -0.5, much: 0.5 })
+    // the picture in the floor, and four smaller ones
+    assert of(painted(mut p, q, 640, 360), OP_PASS_).len() == dry + 5
+    q.camera.at.y = -2.0
+    assert of(painted(mut p, q, 640, 360), OP_PASS_).len() == dry
+    let low = ready([])
+    q.camera.at.y = 1.0
+    let _ = painted(mut low, q, 640, 360)
+    assert low.mirror.wide == 0
+    assert p.wrong.is_empty()
+}
+test "the floor shows a point where the eye would see it below" {
+    let c = kit.camera(kit.vec3(0.0, 2.0, 5.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
+    let floor: f32 = -2.0
+    let (m, n) = (c.matrix(1.5), mirrored(c.matrix(1.5), floor))
+    // from the camera: a point half a metre above the floor, and the same as far below it
+    let (above, below) = (kit.vec3(1.0, floor + 0.5, -5.0), kit.vec3(1.0, floor - 0.5, -5.0))
+    let on = [m[i] * below.x + m[4 + i] * below.y + m[8 + i] * below.z + m[12 + i] for i in 0..4u64]
+    let seen = [n[i] * above.x + n[4 + i] * above.y + n[8 + i] * above.z + n[12 + i] for i in 0..4u64]
+    assert (on[0] + seen[0]).abs() < 0.0001 && (on[1] - seen[1]).abs() < 0.0001 && (on[3] - seen[3]).abs() < 0.0001
+}
+/// The steps that draw nothing but depth into the sun's own maps.
+priv fn sun_steps(all: [Command]) -> u32 {
+    let many: u32 = 0
+    for c in all { if c.code == OP_PASS_ && c.words[0] == 0 && c.words[3] >= SUN && c.words[3] < LENS { many += 1 } }
+    many
+}
+test "a sun without light draws no shadows, and they are back with its light" {
+    let p = ready([])
+    let q = a_lamp(false)
+    let before = sun_steps(painted(mut p, q, 640, 360))
+    assert before >= 1
+    q.sun_color = kit.rgb(0x000000)
+    assert sun_steps(painted(mut p, q, 640, 360)) == 0
+    q.sun_color = kit.rgb(0xFFFFFF)
+    assert sun_steps(painted(mut p, q, 640, 360)) == before
+}

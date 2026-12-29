@@ -11,6 +11,13 @@
 @group(3) @binding(1) var soft_: sampler;
 // what a mirror sees, blurred more in each smaller size (around.wgsl)
 @group(3) @binding(2) var around: texture_2d<f32>;
+// six for each lamp that throws shadows (lamps.blood)
+@group(3) @binding(6) var lamp_maps: texture_depth_2d_array;
+@group(3) @binding(7) var lamp_look: sampler_comparison;
+// what a wet floor mirrors, right and left changed, blurred more in each smaller size (mirror.blood)
+@group(3) @binding(8) var in_floor: texture_2d<f32>;
+// What this pixel sees in the floor instead of the sky, and how much of it.
+var<private> mirrored: vec4f = vec4f(0.0);
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -103,7 +110,7 @@ fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
   let r = reflect(-view, s.normal);
   var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
   if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
-  let there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb;
+  let there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb * (1.0 - mirrored.a) + mirrored.rgb * mirrored.a;
   let known = select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0);
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
@@ -113,9 +120,44 @@ fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
   return max(ambient_light(s, view) * cool + better * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
+// A side of a lamp's maps is this much narrower than a quarter of the way round, so that a look past its edge still finds something.
+const LAMP_NARROW = 0.97;
+// How much of a lamp's light comes to a place. `n`: the way out of the triangle itself. The same sides as in lamps.blood.
+fn lamp_shadow(i: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
+  let how = frame.lamp_shades[i];
+  if (how.x < 0.0 || turn < 0.0) { return 1.0; }
+  let raw = place - frame.lamps[i * 2u].xyz;
+  let far = max(abs(raw.x), max(abs(raw.y), abs(raw.z)));
+  let texel = 1.0 / f32(textureDimensions(lamp_maps).x);
+  // look a little above the surface, more where the light grazes it, so that it doesn't shade itself
+  let grazed = 1.0 - saturate(dot(n, -raw) / max(length(raw), 0.001));
+  let p = raw + n * far * texel * (2.0 + 5.0 * grazed);
+  let a = abs(p);
+  var q: vec3f;
+  var side = 0.0;
+  if (a.x >= a.y && a.x >= a.z) { q = vec3f(p.z, p.y, a.x); side = select(0.0, 1.0, p.x < 0.0); }
+  else if (a.y >= a.z) { q = vec3f(p.x, p.z, a.y); side = select(2.0, 3.0, p.y < 0.0); }
+  else { q = vec3f(p.x, p.y, a.z); side = select(4.0, 5.0, p.z < 0.0); }
+  let uv = q.xy / q.z * LAMP_NARROW * vec2f(0.5, -0.5) + 0.5;
+  // a hair nearer to the lamp, in metres, whatever the distance
+  let near = max(q.z - q.z * texel * 2.0 - 0.002, 0.001);
+  let deep = how.y + how.z / near;
+  var open = 0.0;
+  var way = vec2f(cos(turn), sin(turn));
+  // from the outermost look inwards. If the first three agree there is no edge of a shadow here, and that is most of a picture
+  for (var k = i32(how.w) - 1; k >= 0; k--) {
+    let r = sqrt((f32(k) + 0.5) / how.w) * 2.6 * texel;
+    open += textureSampleCompareLevel(lamp_maps, lamp_look, uv + way * r, i32(how.x + side), deep);
+    if (k == i32(how.w) - 3 && (open <= 0.0 || open >= 3.0)) { return open / 3.0; }
+    way = vec2f(way.x * -0.73736888 - way.y * 0.67549030, way.x * 0.67549030 + way.y * -0.73736888);
+  }
+  return open / how.w;
+}
+
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
 // and how steep a lamp has to stand for all of the relief to show.
-fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f {
+// `flat_`: the way out of the triangle itself; `turn`: another one for each pixel, below 0 where no shadow falls.
+fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: vec3f, turn: f32) -> vec3f {
   // what a lamp gives to paint and what it mirrors in it are kept apart
   var given = vec3f(0.0);
   var glint = vec3f(0.0);
@@ -129,9 +171,11 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
     let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
     let light = frame.lamps[i * 2u + 1u];
     // a big one is never nearer than its own size
-    if (left > 0.0) {
-      let to_lamp = way / max(far, 0.001);
-      let come = light.rgb * left * left / (far * far + light.w * light.w + 0.15);
+    let to_lamp = way / max(far, 0.001);
+    // a lamp behind both the even face and the relief gives nothing, so its shadow needn't be looked up
+    let faces = max(dot(even.xyz, to_lamp), dot(s.normal, to_lamp)) + s.soft;
+    if (left > 0.0 && faces > 0.0) {
+      let come = light.rgb * (left * left / (far * far + light.w * light.w + 0.15) * lamp_shadow(i, place, flat_, turn));
       // near a lamp a face is fully lit at the least tilt. Where the light only grazes it the relief would be nothing but bright
       // and black blotches, so there the even face decides
       let along = dot(even.xyz, to_lamp);
@@ -149,6 +193,9 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
 }
 
 @fragment fn fs(p: Point) -> @location(0) vec4f {
+  // under the floor nothing shows in the mirror
+  let in_mirror = frame.wet.z > 1.5;
+  if (in_mirror && p.place.y < frame.wet.x + 0.004) { discard; }
   let across = dpdx(p.place); let down = dpdy(p.place);
   // what is finer than a pixel would only flicker
   let within_right = dpdx(p.within); let within_down = dpdy(p.within);
@@ -229,25 +276,44 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
   // dirt gathers where little sky comes in
   if (kind == OLD_STONE) { s.albedo *= mix(vec3f(0.42, 0.37, 0.28), vec3f(1.0), smoothstep(0.30, 0.92, seen)); }
 
-  let view = normalize(-p.place);
+  // the mirror's eye is as far below the floor as the camera is above it
+  let view = normalize(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, in_mirror), 0.0) - p.place);
+  if (frame.wet.z > 0.5 && !in_mirror && abs(p.place.y - frame.wet.x) < 0.03 && normalize(p.normal).y > 0.95) {
+    // water stands where the floor is lowest, and in soft spots a few steps wide
+    let ground = (p.place + sun.eye.xyz) * vec3f(1.0, 0.0, 1.0);
+    let deep = 0.62 * cloudy(ground * 0.8 + 31.0) + 0.38 * cloudy(ground * 2.3 + 7.0) + 0.30 * (1.0 - s.occlusion);
+    let much = frame.wet.y;
+    let water = smoothstep(1.0 - much, 1.12 - much, deep);
+    let damp = saturate(much * 1.6 + 0.4 * water) * smoothstep(0.0, 0.05, much);
+    s.albedo *= mix(1.0, 0.55, damp);
+    s.roughness = mix(mix(s.roughness, min(s.roughness, 0.34), damp), 0.045, water);
+    s.normal = normalize(mix(s.normal, vec3f(0.0, 1.0, 0.0), water * 0.97));
+    // a tilted normal looks to the side
+    let there = vec2f(1.0 - p.at.x * frame.size.z, p.at.y * frame.size.w) + vec2f(-s.normal.x, s.normal.z) * 0.10;
+    mirrored = vec4f(textureSampleLevel(in_floor, soft_, there, sqrt(s.roughness - 0.045) * (frame.wet.w + 1.5)).rgb, 1.0);
+  }
   let shine_of_its_own = p.glow * shine.rgb;
   // the way out of the triangle itself, or the bent edges would shade themselves
-  let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w));
+  let flat_ = normalize(p.normal);
+  // without a sun, as in a closed hall by night, nothing has to be looked up
+  var shade = f32(p.kind.w);
+  if (p.kind.w == 0u && any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, flat_, p.at.xy); }
+  let turn = select(dither(p.at.xy) * 6.2831853, -1.0, p.kind.w == 1u);
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
     let tint = clamp(-p.surface.y * paint.a, 0.0, 1.0);
     s.metallic = 0.0;
     s.occlusion = 1.0;
-    let painted = lit(s, even, view, p.place, shade);
+    let painted = lit(s, even, view, p.place, shade, flat_, turn);
     s.albedo = vec3f(0.0);
-    let bare = lit(s, even, view, p.place, shade);
+    let bare = lit(s, even, view, p.place, shade, flat_, turn);
     let flat_on = 0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
     let cover = tint + (1.0 - tint) * flat_on;
     return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
   // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
-  var c = lit(s, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
+  var c = lit(s, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35), flat_, turn);
   if (kind == LEAF) {
     // the sun shines through a leaf, warm and yellow green, most where one looks towards it
     let through = 0.55 * saturate(-dot(n, sun.to_sun.xyz)) + 0.75 * pow(saturate(-dot(view, sun.to_sun.xyz)), 5.0);

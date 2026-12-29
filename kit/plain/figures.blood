@@ -9,12 +9,14 @@ priv const CREW: u32 = 500
 priv const FIGURE_LAYOUT: u32 = 630
 priv const FIGURE_GROUP: u32 = 631
 priv const LOOKS: u32 = 632
-/// Shaders and pipelines: light, form, shadow.
+/// Shaders and pipelines: light, form, shadow, shadow of a lamp.
 priv const FIGURE_SHADERS: u32 = 633
-priv const FIGURE_PIPELINES: u32 = 636
+priv const FIGURE_PIPELINES: u32 = 640
 /// The first of the five numbers that a corner on joints has beside a thing's.
 priv const SKIN_AT: u32 = 10
 priv const LOOK_BYTES: u32 = 16
+/// The same as FIGURE_GROUP for the mirror of a wet floor.
+priv const FIGURE_MIRROR_GROUP: u32 = 646
 
 /// One of the game's files. `guest` has it once it has come, and nothing before.
 struct Role { file: str, guest: Vec<Guest> }
@@ -56,13 +58,16 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     p.out.shader(FIGURE_SHADERS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL")
     p.out.shader(FIGURE_SHADERS + 1, "$FRAME_WGSL${lens.NORMAL_WGSL}${other(FORM_WGSL)}${figure.POSED_WGSL}$FIGURE_FORM_WGSL")
     p.out.shader(FIGURE_SHADERS + 2, "${sun.CAST_WGSL}${figure.POSED_WGSL}$FIGURE_SHADE_WGSL")
+    p.out.shader(FIGURE_SHADERS + 3, "$LAMP_CAST_WGSL${figure.POSED_WGSL}$FIGURE_SHADE_WGSL")
     let slots: Vec<render.VertexSlot> = [render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }]
     for s in c.crew.skin_slots(SKIN_AT) { slots.push(s.clone()) }
     let before = p.seen.is_some()
     // both sides: a mirrored limb has its triangles the other way round
     p.out.pipeline(FIGURE_PIPELINES, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
     if before { p.out.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 }) }
-    p.out.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots, depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
+    p.out.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots: slots.clone(), depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
+    p.out.pipeline(FIGURE_PIPELINES + 4, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
+    p.out.pipeline(FIGURE_PIPELINES + 3, render.Pipeline { shader: FIGURE_SHADERS + 3, layouts: [FIGURE_LAYOUT, FRAME_LAYOUT], slots, depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     c
 }
 priv fn Cast.widen(mut c: Cast, room: u32, mut p: Painter) {
@@ -70,7 +75,9 @@ priv fn Cast.widen(mut c: Cast, room: u32, mut p: Painter) {
     c.room = room
     p.out.buffer(LOOKS, (room * LOOK_BYTES).to_u64(), render.STORAGE)
 }
-priv fn Cast.group(c: Cast, mut p: Painter) { p.out.group(FIGURE_GROUP, FIGURE_LAYOUT, [(.Uniform, FRAME), (.Storage, c.crew.joints()), (.Storage, LOOKS)]) }
+priv fn Cast.group(c: Cast, mut p: Painter) {
+    for (id, frame) in [(FIGURE_GROUP, FRAME), (FIGURE_MIRROR_GROUP, MIRROR_FRAME)] { p.out.group(id, FIGURE_LAYOUT, [(.Uniform, frame), (.Storage, c.crew.joints()), (.Storage, LOOKS)]) }
+}
 
 /// The file with this number has come, or won't. `asker`: under which number the painter asks for its pictures.
 fn Cast.comes(mut c: Cast, n: u64, ok: bool, bytes: [u8], asker: u64, mut p: Painter) {
@@ -245,7 +252,7 @@ impl Others for Cast {
         let many = (o.looks.len() / 4).to_u32()
         let anew = o.crew.grows() || many > o.room
         // a group before what is in it
-        if anew { p.out.free(FIGURE_GROUP) }
+        if anew { p.out.free(FIGURE_GROUP) ; p.out.free(FIGURE_MIRROR_GROUP) }
         let _ = o.crew.send(mut p.out)
         if many > o.room { o.widen(many * 2, mut p) }
         if anew { o.group(mut p) }
@@ -255,13 +262,15 @@ impl Others for Cast {
         p.out.write_buffer(LOOKS, 0, b.view_of())
     }
     fn shade(o: Self, mut p: Painter) { o.draw(2, true, mut p) }
+    fn shade_lamp(o: Self, mut p: Painter) { o.draw(3, true, mut p) }
     fn form(o: Self, mut p: Painter) { o.draw(1, false, mut p) }
     fn light(o: Self, mut p: Painter) { o.draw(0, false, mut p) }
+    fn mirror(o: Self, mut p: Painter) { o.draw(4, false, mut p) }
 }
 priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
     if c.crew.parts().is_empty() { return }
     p.out.use_pipeline(FIGURE_PIPELINES + pipeline)
-    p.out.use_group(0, FIGURE_GROUP)
+    p.out.use_group(0, if pipeline == 4 { FIGURE_MIRROR_GROUP } else { FIGURE_GROUP })
     if pipeline == 0 { p.out.use_group(3, if p.ease.corners { SEEN_GROUP } else { OPEN_GROUP }) }
     for part in c.crew.parts() {
         for r in c.roles {
@@ -269,7 +278,7 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
             let g = r.guest[0]
             let many = if shadow { g.casting } else { part.many }
             if many == 0 { continue }
-            if pipeline == 0 {
+            if pipeline == 0 || pipeline == 4 {
                 let set: Option<u64> = if part.material is .Some(i) { g.sets[i] } else { .None }
                 p.out.use_group(2, if set is .Some(s) { p.sets[s].group } else { NO_PICTURES })
             }
@@ -281,5 +290,5 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
         }
     }
     // the things behind them have the frame alone
-    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(0, if pipeline == 4 { MIRROR_FRAME_GROUP } else { FRAME_GROUP })
 }
