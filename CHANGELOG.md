@@ -23,8 +23,11 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.words.width(5.0, "text")` tells how wide a text comes out, so that a box can be made to fit it: `p.words.width(5.0, says) ?? 60.0`. Before, games could only guess, and words ran out of their boxes.
 - `shaded: false` on a `kit.Thing`: the shadows of others don't fall on it. For a sea of clouds below the game, which looked like snow with the sharp shadows of what floats above it. Without it everything is as before.
 - `docs/looks.md` shows how an opponent of stone or metal is made that moves, a golem, a statue or a robot: stiff parts that hang on each other, sculpted with Node alone. `AGENTS.md` of a game, `orc model --help` and the kit's README lead there. It says plainly that people and animals can't be made this way.
+- `.preload("NAME")` in `about`: loads and decodes named sounds behind the loading page before the game begins, so critical cues play on the step requested instead of dropping when decoded late. Without `.preload(..)` everything is as before.
 
 ### Mended
+
+- Sounds dropped as late, unavailable, overwritten while loading or cleared when the tab hides are now counted on `window.orcSound.stats()` instead of disappearing in silence, and a hidden tab clears pending late cues so stale speech never plays after returning.
 
 - `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.

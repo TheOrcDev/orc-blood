@@ -161,6 +161,7 @@ export async function heardOf(game, module, only = [], each = () => {}) {
   const problems = list.odd.filter((s) => !only.length || only.includes(s.name)).map(({ name, wrong }) => ({ where: name, ...(wrong === 'own'
     ? { what: '`about` retunes a sound of the game\'s own, and that does nothing', fix: of(name)?.file ? 'It is a file: change the file, or its loudness and pitch in `kit.How`.' : 'Write the numbers into its `.sound(..)`.' }
     : wrong === 'like' ? { what: 'its `like` is one of the game\'s own sounds, and it is made from a click instead', fix: 'Take one of the kit\'s own as `like`: .Pass, .Hit, .Engine, ...' }
+    : wrong === 'preload' ? { what: '`about` asks to preload it, and there is no such sound', fix: 'Name one of the kit\'s sounds (hit, pass, ...) or one added with `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`.' }
     : { what: '`about` retunes it with a `like` that ' + (of(name)?.loops ? 'sounds once, and this one is a loop' : 'is a loop, and this one sounds once') + ': it stays as the kit made it', fix: 'Take a `like` of the same kind, or add a sound of your own with `.sound(..)`.' }) }));
   const from = reader(game), there = {}, key = (s) => `${s.loops ? 'loop' : 'once'} ${s.file}`;
   let files = {};
