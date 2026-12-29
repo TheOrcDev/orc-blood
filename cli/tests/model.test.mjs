@@ -212,7 +212,7 @@ test('a figure that names its feet itself: by those it goes, and of one without 
   const joints = guessed.figure.joints.length, none = feet('feetless.glb', []);
   assert.deepEqual([walk(none).goes, walk(none).lands, walk(none).stands, walk(none).between, none.figure.faces], ['', [], '', [], '']);
   assert.match(none.unchecked.join(' '), /It has no feet that would show which way it faces/);
-  assert.ok(!none.hints.some((h) => /slide|ground/.test(h.what)), JSON.stringify(none.hints));
+  assert.ok(!(none.hints ?? []).some((h) => /slide|ground/.test(h.what)), JSON.stringify(none.hints));
   // anything may stand there in a file from elsewhere: what can't be feet is passed over
   for (const [i, odd] of [[-1], [joints + 999], [0.5], ['1'], 'all', { 0: 1 }, Array(257).fill(1)].entries()) assert.deepEqual(walk(feet(`odd${i}.glb`, odd)), walk(guessed), JSON.stringify(odd).slice(0, 40));
 });
