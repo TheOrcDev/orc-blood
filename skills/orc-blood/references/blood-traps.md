@@ -1,6 +1,6 @@
-# Blood 0.0.23 traps for ORC BLOOD
+# Blood 0.0.26 traps for ORC BLOOD
 
-ORC BLOOD pins **Blood 0.0.23**. Statements go one per line (`;` is optional, or separates statements on one line), comments are `//` and `///` only (no `/* */`), and there are no imports.
+ORC BLOOD pins **Blood 0.0.26**. Statements go one per line (`;` is optional, or separates statements on one line), comments are `//` and `///` only (no `/* */`), and there are no imports.
 
 Inside a game folder, ask the compiler before guessing:
 
@@ -11,7 +11,7 @@ orc blood map --sig 'kit.*'           # list signatures in kit or std (e.g. 'std
 orc blood show --docs std.Vec.retain  # docs, signature (--sig), or callers (--callers)
 ```
 
-In-game canonical source (every snippet verified against Blood 0.0.23): `engine/docs/blood.md`.
+In-game canonical source (every snippet verified against Blood 0.0.26): `engine/docs/blood.md`.
 
 ## Rules that catch first-time agents
 
@@ -33,6 +33,8 @@ In-game canonical source (every snippet verified against Blood 0.0.23): `engine/
 | 14 | `xs.retain { c => !c.hit }`; `if (xs.any { x => x > 0 })` | `\|x\|`, unparenthesized header closures, capturing `let` closures | Closures use `{ x => body }` and `A -> B`. Parenthesize brace closures and struct literals inside `if`, `while`, `for`, `match` headers. Stored `let f: fn(A) -> B = ...` cannot capture; write a small `priv fn` helper beside the function instead (especially in mesh builders). |
 | 15 | `enum`, `<T: Trait>`, `a.plus(b)` | `dyn Trait`, `+` on structs | No trait objects and no arithmetic operator overloading on structs. |
 | 16 | `loop (i: u64 = 0) { if i >= n { break i }; continue(i + 1) }` | `recur(...)` | Stateful loops use `continue(...)`; every loop needs a `break` or `return` path, and every branch ends in `continue(...)`, `break`, or `return`. |
+| 17 | `let a = kit.about(..).model(..)`, then `a = a.model(..)` every ~200 calls | one chain of more than some 500 calls | Blood stops at `nesting exceeds maximum resolve depth`. |
+| 18 | `a is .Left { FULL: FULL }` | `a is .Left { FULL }` | A bare name in a pattern's braces is always a new name, also when a `const` has it: the test is then always true, and nothing tells you. |
 
 ## Quick patterns for ORC BLOOD games
 
