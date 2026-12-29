@@ -31,10 +31,10 @@ pub fn Turn.of(a: Turn, p: V3) -> V3 {
     let t = u.cross(p).mul(2.0)
     p.add(t.mul(a.w)).add(u.cross(t))
 }
-/// About its own z, then x, then y: just as `Pose.turn` means it.
+/// About its own z, then y, then x: just as `Pose.turn` means it, and as orc make packs it.
 pub fn turn(x: f32, y: f32, z: f32) -> Turn {
     let (a, b, c) = (Turn { x: (x * 0.5).sin(), w: (x * 0.5).cos() }, Turn { y: (y * 0.5).sin(), w: (y * 0.5).cos() }, Turn { z: (z * 0.5).sin(), w: (z * 0.5).cos() })
-    b.after(a).after(c)
+    a.after(b).after(c)
 }
 /// The shortest turn from the one way to the other.
 priv fn aimed(from: V3, to: V3) -> Turn {
@@ -87,6 +87,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
     for i in 0..c.lines.len() { if c.lines[i].does != .Back { order.push(i) } }
     for l in c.lines {
         let n = l.points.len()
+        if l.both && (l.does == .Back || l.does == .Neck) { fail beyond("its line ${l.name} says both: a figure has one back, and a neck stands in the middle") }
         if n < least(l.does) || n > most(l.does) { fail beyond("its line ${l.name} has $n points: it needs ${least(l.does)} to ${most(l.does)}") }
         if !(l.thick > 0.0 && l.thick < 100.0) { fail beyond("thick of its line ${l.name} has to be above 0") }
         for i in 0..n {
@@ -124,7 +125,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
                 for h in homes { if h.0 == l.on || h.0 == "${l.on}${if side > 0.0 { ".L" } else if side < 0.0 { ".R" } else { "" }}" { home = .Some(h.1) } }
                 if home is .Some(h) {
                     on = rows[h].first
-                    let last = if l.does == .Neck { rows[h].line.len() - 1 } else { 0 }
+                    let last = if l.does == .Neck { joints_of(rows[h]) - 1 } else { 0 }
                     for i in 0..joints_of(rows[h]) { if i >= last && (i == last || line[0].distance(v(bones[rows[h].first + i].at)) < line[0].distance(v(bones[on].at))) { on = rows[h].first + i } }
                 } else { fail beyond("its line ${l.name} hangs on ${l.on}, and there is no such line before it") }
             }
@@ -141,9 +142,11 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
             // The legs of who stands upright begin where the trunk ends: between them is nothing that could take the skin
             let inner: f32 = 1.0e30
             for p in line { inner = low(inner, p.x.abs()) }
-            let aside = if l.does == .Leg && !upright || l.does == .Arm { high(0.7 * (inner - 1.1 * l.thick), 0.15 * inner) * side } else { 0.0 }
+            // a leg or an arm that was written for one side alone is one of a pair all the same
+            let half: f32 = if side != 0.0 || l.does != .Leg && l.does != .Arm || line[0].x == 0.0 { side } else if line[0].x < 0.0 { -1.0 } else { 1.0 }
+            let aside = if l.does == .Leg && !upright || l.does == .Arm { high(0.7 * (inner - 1.1 * l.thick), 0.15 * inner) * half } else { 0.0 }
             if blade.is_some() { bones[bones.len() - 1].side = aside }
-            let row = Row { does: l.does, first: bones.len(), on, blade, side, pair: 0, line: line.clone() }
+            let row = Row { does: l.does, first: bones.len(), on, blade, side: half, pair: 0, line: line.clone() }
             for i in 0..joints_of(row) {
                 let foot = l.does == .Leg && i + 1 == n
                 // the stick before the foot ends short of it, or the tip of the foot would go half with the sole; and so does the shin before a heel that rolls
@@ -155,11 +158,12 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
             homes.push((name.clone(), rows.len()))
             rows.push(row)
         }
-        if l.does == .Leg { tops.push(l.points[0].2) }
+        // left and right of a pair may be two lines
+        if l.does == .Leg && !(tops.any { z => (z - l.points[0].2).abs() < 0.1 * tall }) { tops.push(l.points[0].2) }
     }
     if bones.len() > 256 { fail beyond("its lines make ${bones.len()} joints: at most 256") }
     // pairs are counted from behind
-    for i in 0..rows.len() { if rows[i].does == .Leg { for z in tops { if z < rows[i].line[0].z { rows[i].pair += 1 } } } }
+    for i in 0..rows.len() { if rows[i].does == .Leg { for z in tops { if z < rows[i].line[0].z - 0.1 * tall { rows[i].pair += 1 } } } }
     Rig { names, bones, rows, pairs: tops.len(), tall, upright }
 }
 /// A back, a leg and an arm that ends at its wrist have a joint in every point; in the other lines the last one is only the end.
@@ -230,6 +234,8 @@ priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f3
     let (n, off): (u64, f32) = (rest.len(), 0.0)
     let (a, b) = (rest[1].distance(rest[0]), rest[2].distance(rest[1]))
     let heel = end
+    // where a leg's top and its foot fall together there is no way between them
+    if !(end.distance(top) > 0.000001) { return (top, end, a + b) }
     if n == 4 {
         // the last piece leans on by itself, as far as the two above it can follow
         let (c, d) = (rest[3].distance(rest[2]), end.sub(top))
@@ -243,11 +249,14 @@ priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f3
     }
     let d = heel.sub(top)
     let far = d.length()
+    if !(far > 0.000001) { return (top, heel, a + b) }
     let along = d.unit()
     // it bends to the side that it is bent to at rest
     let out = rest[1].sub(rest[0].lerp(rest[2], 0.5))
     let aside = out.sub(along.mul(out.dot(along)))
-    let side = if aside.length() > 0.00001 { aside.unit() } else { at3(0.0, 0.0, 1.0) }
+    // one that was carved straight bends ahead
+    let ahead = at3(0.0, 0.0, 1.0).sub(along.mul(along.z))
+    let side = if aside.length() > 0.00001 { aside.unit() } else { ahead.unit() }
     let x = (a * a - b * b + far * far) / (2.0 * far)
     let knee = top.add(along.mul(x)).add(side.mul(std.f32.sqrt(high(a * a - x * x, 0.0))))
     (knee, heel, high(off, high(far - (a + b), (a - b).abs() - far)))

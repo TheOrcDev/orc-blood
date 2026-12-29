@@ -28,7 +28,7 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     }
     if bones.len() > 256 { fail wrong("it has ${bones.len()} joints: at most 256") }
     if names.len() > 20000 { fail wrong("its names are longer than 256 joints need") }
-    if f.clips().len() > 100 { fail wrong("it has ${f.clips().len()} clips: at most 100") }
+    if f.clips().len() + tracks.len() > 100 { fail wrong("it has ${f.clips().len() + tracks.len()} clips: at most 100") }
     for c in f.clips() { if c.name.len() > 64 { fail wrong("the name of one of its clips has more than 64 letters") } }
     if bones.len() > 0 && std.text.split(names, " ").len() != bones.len() { fail wrong("it has ${bones.len()} bones and ${std.text.split(names, " ").len()} names: names needs one for each, with one space between") }
     for i in 0..bones.len() {

@@ -226,3 +226,38 @@ test "and so does the inner side of a beast's leg, under its breast" {
     }
 }
 priv fn whole_rig(lines: Vec<Line>) -> Rig fails { Error } { rig(Figure { lines: lines.clone(), moves: [] })? }
+
+test "a turn about three ways is the one that orc make packs: z first, then y, then x" {
+    let p = at3(0.3, 0.5, 0.7)
+    let q = turn(0.4, 0.0, 0.0).of(turn(0.0, -0.8, 0.0).of(turn(0.0, 0.0, 1.1).of(p)))
+    assert turn(0.4, -0.8, 1.1).of(p).distance(q) < 0.00001
+}
+test "a neck begins at the end of what it hangs on, and a leg that was carved straight keeps its length" {
+    let r = whole_rig([line("base", .Stiff, [(0.0, 0.0, 0.0), (0.0, 0.0, 0.1)], 0.1, false), line("mast", .Stiff, [(0.0, 0.1, 0.0), (0.0, 0.5, 0.0), (0.0, 0.9, 0.0), (0.0, 1.3, 0.0)], 0.05, false), Line { on: "mast", ..line("neck", .Neck, [(0.0, 1.3, 0.0), (0.0, 1.5, 0.1), (0.0, 1.5, 0.3)], 0.05, false) }])?
+    let neck: u64 = 0
+    for l in r.rows { if l.does == .Neck { neck = l.on } }
+    assert r.names[neck] == "mast.3"
+    let rest: Vec<V3> = [at3(0.0, 0.9, 0.0), at3(0.0, 0.5, 0.0), at3(0.0, 0.1, 0.0)]
+    let (top, end) = (at3(0.0, 0.9, 0.0), at3(0.0, 0.25, 0.35))
+    let (knee, _, _) = bent(rest.view_of(), top, end, 0.0, false)
+    assert (knee.distance(top) - 0.4).abs() < 0.0001 && (knee.distance(end) - 0.4).abs() < 0.0001
+    let (_, _, short) = bent(rest.view_of(), top, top, 0.0, false)
+    assert short > 0.1
+}
+test "left and right as two lines go like one that says both" {
+    let lines = [l.clone() for l in person() if l.does != .Leg && l.does != .Arm]
+    for (n, x) in [("l", 1.0f32), ("r", -1.0)] {
+        lines.push(line("leg_$n", .Leg, [(0.10 * x, 0.94, 0.0), (0.10 * x, 0.50, 0.015), (0.10 * x, 0.08, -0.03), (0.10 * x, 0.025, 0.11)], 0.07, false))
+        lines.push(line("arm_$n", .Arm, [(0.19 * x, 1.44, -0.01), (0.21 * x, 1.15, -0.02), (0.22 * x, 0.90, 0.02), (0.22 * x, 0.74, 0.03)], 0.045, false))
+    }
+    let (r, both) = (whole_rig(lines)?, whole_rig(person())?)
+    assert r.pairs == 1
+    let (one, two) = (tracked(r, "Walk", .Walk, 1.4)?, tracked(both, "Walk", .Walk, 1.4)?)
+    for k in [0u64, 7, 15, 22] {
+        let (a, b) = (put_together(r, one, k), put_together(both, two, k))
+        for (x, y) in [("leg_l.foot", "leg.L.foot"), ("leg_r.foot", "leg.R.foot"), ("arm_l.hand", "arm.L.hand"), ("arm_r.hand", "arm.R.hand")] {
+            assert a[at_name(r, x)].p.distance(b[at_name(both, y)].p) < 0.0001
+        }
+    }
+}
+priv fn at_name(r: Rig, name: str) -> u64 { for j in 0..r.names.len() { if r.names[j] == name { return j } } ; 0 }

@@ -135,6 +135,7 @@ test('names, joints and movements that don\'t fit are told in words', async () =
   // the file says which joints are feet, and that a snake has none; of one whose movements are written by hand nobody knows
   const feet = async (...clips) => readGlb((await packed(part('hips chest', clips))).bytes).json.skins[0].extras?.feet;
   assert.deepEqual(await feet(['Walk', 1, good[2], [[1, 0, 0.6]], 1, 1], ['Strike', 1, good[2], [[0, 0, 0.5], [1, 0, 1]], 0, 2]), [1]);
+  assert.deepEqual(await feet(['Walk', 1, good[2], [[1, 0, 0.6]], 1, 1], good), [1], 'a clip by hand beside a gait takes nothing away');
   assert.deepEqual(await feet(['Coil', 1, good[2], [], 0, 2]), []);
   assert.equal(await feet(good), undefined);
   for (const [names, clips, what] of [
