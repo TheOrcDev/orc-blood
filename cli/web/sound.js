@@ -5,7 +5,8 @@ export const RATE = 48000;
 /** At once, at most. The faintest one goes first. */
 export const MOST = 24;
 /** Seconds a change of loudness takes. A jump would be a click. */
-const SOFT = 0.02, FADE = 0.09;
+export const SOFT = 0.02, FADE = 0.09;
+export const COMPRESSOR = { threshold: -9, knee: 6, ratio: 12, attack: 0.003, release: 0.18 };
 /** Seconds a sound may come too late. */
 const LATE = 0.25;
 
@@ -131,7 +132,7 @@ export class Sounds {
         const ctx = new this.Context({ latencyHint: 'interactive' }), end = ctx.createDynamicsCompressor(), out = ctx.createGain();
         out.gain.value = this.off ? 0 : 0.9;
         // Quiet things stay as they are, and many loud ones together don't clip.
-        for (const [k, v] of Object.entries({ threshold: -9, knee: 6, ratio: 12, attack: 0.003, release: 0.18 })) end[k].value = v;
+        for (const [k, v] of Object.entries(COMPRESSOR)) end[k].value = v;
         out.connect(end);
         end.connect(ctx.destination);
         Object.assign(this, { ctx, out });
@@ -269,4 +270,210 @@ export class Sounds {
   }
   /** The game is over for good. */
   close() { this.late.clear(); this.waitingHeld.clear(); this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); }); }
+}
+
+/** Deterministic step-by-step sound event log for offline film mixing (`orc see --film --sound`). */
+export class SoundLog {
+  constructor(list, stepRate = 60) {
+    this.list = list;
+    this.byName = new Map(list.map((s) => [s.name, s]));
+    this.stepRate = stepRate;
+    this.events = [];
+    this.held = new Map();
+  }
+  record(text, step, cameraFn) {
+    const asked = text ? readHeard(text) : [];
+    const camera = asked.some((a) => a.at) ? cameraFn?.() ?? null : null;
+    const from = (one) => (one.at && camera ? placed(camera, one.at, one.reach) : { loud: 1, side: 0, open: 20000 });
+    const still = new Set(), once = new Map(), time = step / this.stepRate;
+    for (const a of asked) {
+      if (!this.byName.has(a.name)) continue;
+      const p = from(a);
+      const gain = Math.max(0, Math.min(1, a.loud)) * p.loud || 0;
+      const pitch = Math.max(0.1, Math.min(4, a.pitch));
+      if (a.hold) {
+        still.add(a.key);
+        const prev = this.held.get(a.key);
+        const state = { name: a.name, gain, pitch, side: p.side, open: p.open };
+        if (!prev) {
+          this.held.set(a.key, state);
+          this.events.push({ kind: 'hold_start', key: a.key, step, time, name: a.name, loud: a.loud, gain, pitch, side: p.side, open: p.open, ...(a.at && { at: a.at, reach: a.reach }) });
+        } else if (Math.abs(prev.gain - gain) > 1e-6 || Math.abs(prev.pitch - pitch) > 1e-6 || Math.abs(prev.side - p.side) > 1e-6 || Math.abs(prev.open - p.open) > 1e-3) {
+          this.held.set(a.key, state);
+          this.events.push({ kind: 'hold_update', key: a.key, step, time, name: a.name, loud: a.loud, gain, pitch, side: p.side, open: p.open, ...(a.at && { at: a.at, reach: a.reach }) });
+        }
+        continue;
+      }
+      const other = once.get(a.name);
+      if (!other || other.gain < gain) once.set(a.name, { a, p, gain });
+    }
+    let n = 0;
+    for (const { a, p, gain } of once.values()) {
+      const vary = this.byName.get(a.name)?.vary ?? 0.03;
+      const pitch = Math.max(0.1, Math.min(4, a.pitch * varied(step * 64 + n++, vary)));
+      this.events.push({ kind: 'play', step, time, name: a.name, loud: a.loud, gain, pitch, side: p.side, open: p.open, ...(a.at && { at: a.at, reach: a.reach }) });
+    }
+    for (const [key, prev] of this.held) {
+      if (!still.has(key)) {
+        this.held.delete(key);
+        this.events.push({ kind: 'hold_stop', key, step, time, name: prev.name });
+      }
+    }
+  }
+}
+
+/** Clips recorded sound events from steps `0..end` to the film window `[begin, begin + duration * stepRate]`.
+ *  Loops active before `begin` enter at clip `t = 0` with their elapsed loop phase; earlier one-shots are dropped. */
+export function clipSoundEvents(events, { begin = 0, duration, stepRate = 60 }) {
+  const plays = [], active = new Map(), lifecycles = [];
+  for (const e of events) {
+    if (e.kind === 'play') {
+      const clipTime = (e.step - begin) / stepRate;
+      if (e.step >= begin && clipTime < duration) plays.push({ ...e, clipTime });
+    } else if (e.kind === 'hold_start') {
+      const cycle = { key: e.key, name: e.name, startStep: e.step, stopStep: null, changes: [e] };
+      active.set(e.key, cycle);
+      lifecycles.push(cycle);
+    } else if (e.kind === 'hold_update') {
+      const cycle = active.get(e.key);
+      if (cycle) cycle.changes.push(e);
+    } else if (e.kind === 'hold_stop') {
+      const cycle = active.get(e.key);
+      if (cycle) { cycle.stopStep = e.step; active.delete(e.key); }
+    }
+  }
+  const holds = [];
+  for (const c of lifecycles) {
+    if (c.stopStep !== null && c.stopStep <= begin) continue;
+    if ((c.startStep - begin) / stepRate >= duration) continue;
+    if (c.startStep < begin) {
+      let elapsed = 0, prevStep = c.startStep, cur = c.changes[0];
+      const updates = [];
+      for (const ch of c.changes.slice(1)) {
+        if (ch.step <= begin) {
+          elapsed += (ch.step - prevStep) / stepRate * cur.pitch;
+          prevStep = ch.step;
+          cur = ch;
+        } else {
+          const clipTime = (ch.step - begin) / stepRate;
+          if (clipTime < duration) updates.push({ clipTime, gain: ch.gain, pitch: ch.pitch, side: ch.side, open: ch.open });
+        }
+      }
+      elapsed += (begin - prevStep) / stepRate * cur.pitch;
+      holds.push({
+        key: c.key, name: c.name, enteredMidLoop: true, clipStart: 0, elapsed,
+        init: { gain: cur.gain, pitch: cur.pitch, side: cur.side, open: cur.open },
+        updates,
+        clipStop: c.stopStep !== null ? (c.stopStep - begin) / stepRate : null,
+      });
+    } else {
+      const first = c.changes[0], clipStart = (c.startStep - begin) / stepRate;
+      const updates = c.changes.slice(1).map((ch) => ({ clipTime: (ch.step - begin) / stepRate, gain: ch.gain, pitch: ch.pitch, side: ch.side, open: ch.open })).filter((u) => u.clipTime < duration);
+      holds.push({
+        key: c.key, name: c.name, enteredMidLoop: false, clipStart, elapsed: 0,
+        init: { gain: first.gain, pitch: first.pitch, side: first.side, open: first.open },
+        updates,
+        clipStop: c.stopStep !== null ? (c.stopStep - begin) / stepRate : null,
+      });
+    }
+  }
+  return { plays, holds };
+}
+
+/** Mixes a clipped sound schedule offline at 48 kHz stereo using the same graph, fades and 24-voice cap as `Sounds`. */
+export async function mixOffline(clipped, { list, buffers, duration, rate = RATE }) {
+  const frames = Math.max(1, Math.round(duration * rate));
+  const ctx = new OfflineAudioContext(2, frames, rate);
+  const end = ctx.createDynamicsCompressor(), out = ctx.createGain();
+  out.gain.value = 0.9;
+  for (const [k, v] of Object.entries(COMPRESSOR)) end[k].value = v;
+  out.connect(end);
+  end.connect(ctx.destination);
+
+  const byName = new Map(list.map((s) => [s.name, s]));
+  const audioBuffers = new Map();
+  const bufferOf = (name) => {
+    if (audioBuffers.has(name)) return audioBuffers.get(name);
+    const raw = buffers.get(name);
+    if (!raw) return null;
+    if (raw instanceof AudioBuffer || raw.getChannelData) { audioBuffers.set(name, raw); return raw; }
+    const b = ctx.createBuffer(1, raw.length, rate);
+    b.getChannelData(0).set(raw);
+    audioBuffers.set(name, b);
+    return b;
+  };
+
+  const makeVoice = (buf) => {
+    const source = ctx.createBufferSource(), gain = ctx.createGain(), dull = ctx.createBiquadFilter(), side = ctx.createStereoPanner();
+    source.buffer = buf;
+    dull.type = 'lowpass';
+    gain.gain.value = 0;
+    source.connect(dull); dull.connect(gain); gain.connect(side); side.connect(out);
+    return { source, gain, dull, side };
+  };
+
+  const active = [];
+  for (const e of clipped.plays) {
+    const buf = bufferOf(e.name);
+    if (!buf) continue;
+    const t = Math.max(0, e.clipTime);
+    for (let i = active.length - 1; i >= 0; i--) if (active[i].endTime <= t) active.splice(i, 1);
+    const v = makeVoice(buf);
+    v.source.loop = false;
+    v.source.playbackRate.value = e.pitch;
+    v.dull.frequency.value = e.open;
+    v.side.pan.value = e.side;
+    v.gain.gain.setValueAtTime(e.gain, t);
+    v.source.start(t);
+    const voice = { ...v, level: e.gain, endTime: t + buf.duration / e.pitch };
+    active.push(voice);
+    if (active.length > MOST) {
+      let leastIdx = 0;
+      for (let i = 1; i < active.length; i++) if (active[i].level < active[leastIdx].level) leastIdx = i;
+      const [least] = active.splice(leastIdx, 1);
+      least.gain.gain.setTargetAtTime(0, t, 0.01);
+      least.source.stop(t + 0.07);
+    }
+  }
+
+  for (const h of clipped.holds) {
+    const buf = bufferOf(h.name);
+    if (!buf) continue;
+    const def = byName.get(h.name);
+    const part = def && def.from !== undefined && def.long !== undefined && def.from + def.long <= buf.duration ? def : null;
+    const loopStart = part ? part.from : 0, loopLen = part ? part.long : buf.duration;
+    const v = makeVoice(buf);
+    v.source.loop = true;
+    if (part) { v.source.loopStart = part.from; v.source.loopEnd = part.from + part.long; }
+    const t0 = Math.max(0, h.clipStart);
+    v.source.playbackRate.value = h.init.pitch;
+    v.dull.frequency.value = h.init.open;
+    v.side.pan.value = h.init.side;
+    v.source.playbackRate.setValueAtTime(h.init.pitch, t0);
+    v.dull.frequency.setValueAtTime(h.init.open, t0);
+    v.side.pan.setValueAtTime(h.init.side, t0);
+    if (h.enteredMidLoop) {
+      v.gain.gain.setValueAtTime(h.init.gain, 0);
+      const offset = loopStart + (loopLen > 0 ? h.elapsed % loopLen : 0);
+      v.source.start(0, offset);
+    } else {
+      v.gain.gain.setValueAtTime(0, t0);
+      v.gain.gain.setTargetAtTime(h.init.gain, t0, FADE);
+      v.source.start(t0, loopStart);
+    }
+    for (const u of h.updates) {
+      const ut = Math.max(t0, u.clipTime);
+      v.gain.gain.setTargetAtTime(u.gain, ut, SOFT);
+      v.source.playbackRate.setTargetAtTime(u.pitch, ut, 0.04);
+      v.dull.frequency.setTargetAtTime(u.open, ut, 0.05);
+      v.side.pan.setTargetAtTime(u.side, ut, 0.05);
+    }
+    if (h.clipStop !== null && h.clipStop < duration) {
+      const st = Math.max(t0, h.clipStop);
+      v.gain.gain.setTargetAtTime(0, st, FADE);
+      v.source.stop(st + FADE * 7);
+    }
+  }
+
+  return ctx.startRendering();
 }

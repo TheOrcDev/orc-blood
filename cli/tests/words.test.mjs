@@ -1,9 +1,10 @@
 // The readers of written things: plays, numbers, words, and the film file. Needs no tools.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { webm } from '../lib/webm.mjs';
+import { opusHead, webm } from '../lib/webm.mjs';
 import { Game, pointed, readAbout, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
+import { SoundLog, clipSoundEvents } from '../web/sound.js';
 import { readWords } from '../web/words.js';
 
 /** A game in JavaScript: x goes right while `right` is held, and it has won at 5. */
@@ -106,4 +107,50 @@ test('a film: the parts of the file are as long as they say', () => {
   assert.deepEqual(top.map((t) => t[0]), ['1a45dfa3', '18538067']);
   assert.doesNotThrow(() => webm([{ at: 0, key: true, data: Buffer.from('a') }, { at: 90000, key: false, data: Buffer.from('b') }], { width: 64, height: 48, long: 90033 }), 'a long time without a key picture');
   assert.deepEqual(read(top[1][1], top[1][1] + top[1][2]).map((t) => t[0]), ['1549a966', '1654ae6b', '1f43b675', '1f43b675']);
+});
+
+test('a film with sound: two tracks (V_VP8 + A_OPUS with OpusHead) and interleaved SimpleBlocks', () => {
+  const b = webm(
+    [{ at: 0, key: true, data: Buffer.from('v0') }, { at: 33, key: false, data: Buffer.from('v1') }, { at: 67, key: false, data: Buffer.from('v2') }],
+    { width: 64, height: 48, long: 100, audio: { packets: [{ at: 0, data: Buffer.from('a0') }, { at: 20, data: Buffer.from('a1') }, { at: 40, data: Buffer.from('a2') }, { at: 60, data: Buffer.from('a3') }], rate: 48000, channels: 2 } },
+  );
+  const read = (at, end) => { const out = []; while (at < end) { let n = 1; while (!(b[at] & (0x80 >> (n - 1)))) n += 1; const id = b.toString('hex', at, at + n), size = Number(b.readBigUInt64BE(at + n) & 0xffffffffffffffn); out.push([id, at + n + 8, size]); at += n + 8 + size; } assert.equal(at, end); return out; };
+  const top = read(0, b.length), seg = read(top[1][1], top[1][1] + top[1][2]);
+  const tracks = read(seg[1][1], seg[1][1] + seg[1][2]);
+  assert.deepEqual(tracks.map((t) => t[0]), ['ae', 'ae'], 'two tracks');
+  const audioTrack = read(tracks[1][1], tracks[1][1] + tracks[1][2]);
+  const byId = Object.fromEntries(audioTrack.map(([id, at, sz]) => [id, b.subarray(at, at + sz)]));
+  assert.equal(byId['86'].toString(), 'A_OPUS');
+  assert.equal(byId['63a2'].length, 19);
+  assert.deepEqual(byId['63a2'], opusHead(2, 48000, 312));
+  const cluster = read(seg[2][1], seg[2][1] + seg[2][2]);
+  const blocks = cluster.filter(([id]) => id === 'a3').map(([, at, sz]) => ({ track: b[at] & 0x7f, dt: b.readInt16BE(at + 1), data: b.subarray(at + 4, at + sz).toString() }));
+  assert.deepEqual(blocks, [
+    { track: 1, dt: 0, data: 'v0' },
+    { track: 2, dt: 0, data: 'a0' },
+    { track: 2, dt: 20, data: 'a1' },
+    { track: 1, dt: 33, data: 'v1' },
+    { track: 2, dt: 40, data: 'a2' },
+    { track: 2, dt: 60, data: 'a3' },
+    { track: 1, dt: 67, data: 'v2' },
+  ]);
+});
+
+test('SoundLog and clipSoundEvents: deduplicates plays, tracks loop phase, drops pre-begin one-shots', () => {
+  const log = new SoundLog([{ name: 'click', loops: false, vary: 0 }, { name: 'hum', loops: true, vary: 0 }], 60);
+  // Step 30 (0.5s): duplicate clicks (louder wins) and loop starts.
+  log.record('play click 0.3 1\nplay click 0.9 1\nhold hum 0.6 1\n', 30);
+  // Steps 31..180: loop stays held; pitch changes at step 60.
+  for (let s = 31; s <= 180; s++) log.record(s < 60 ? 'hold hum 0.6 1\n' : 'hold hum 0.6 1.5\n', s);
+  // Step 181: loop released.
+  log.record('', 181);
+  // Clip starting at 1.5s (step 90) for 2s: pre-begin click is excluded, loop enters mid-loop with exact elapsed phase.
+  const clipped = clipSoundEvents(log.events, { begin: 90, duration: 2, stepRate: 60 });
+  assert.equal(clipped.plays.length, 0, 'click at 0.5s excluded from clip starting at 1.5s');
+  assert.equal(clipped.holds.length, 1);
+  assert.equal(clipped.holds[0].enteredMidLoop, true);
+  assert.equal(clipped.holds[0].clipStart, 0);
+  // 0.5s at pitch 1.0 + 0.5s at pitch 1.5 = 1.25s elapsed loop phase
+  assert.ok(Math.abs(clipped.holds[0].elapsed - 1.25) < 1e-9, String(clipped.holds[0].elapsed));
+  assert.ok(Math.abs(clipped.holds[0].clipStop - (181 - 90) / 60) < 1e-9, String(clipped.holds[0].clipStop));
 });
