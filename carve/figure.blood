@@ -242,8 +242,9 @@ priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f3
     let d = heel.sub(top)
     let far = d.length()
     let along = d.unit()
-    // it bends to the side that it is bent to at rest
-    let knee = between(top, along, far, a, b, rest[1].sub(rest[0].lerp(rest[2], 0.5)), at3(0.0, 0.0, 1.0))
+    // it bends to the side that it is bent to at rest; that side turns with the leg, or the knees of one who lies on the back would go into the ground
+    let lies = aimed(rest[2].sub(rest[0]), along)
+    let knee = between(top, along, far, a, b, lies.of(rest[1].sub(rest[0].lerp(rest[2], 0.5))), lies.of(at3(0.0, 0.0, 1.0)))
     (knee, heel, high(off, high(far - (a + b), (a - b).abs() - far)))
 }
 

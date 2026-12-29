@@ -81,3 +81,12 @@ test "what an act can't do is said with its names" {
     // two hands that hold each other would never come to an end
     assert why_not([Key { at: 0.5, does: [.Hold("arm.L", "arm.R.hand", (0.1, 0.0, 0.0)), .Hold("arm.R", "arm.L.hand", (-0.1, 0.0, 0.0))] }]) != ""
 }
+
+test "who lies on the back has the knees above the ground" {
+    let r = whole(person())?
+    let t = acted(r, "Fall", 1.0, [
+        Key { at: 0.4, does: [.Turn("hips", -40.0, 0.0, 0.0), .Body(0.0, -0.45, -0.35)] },
+        Key { at: 0.7, does: [.Turn("hips", -88.0, 0.0, 0.0), .Body(0.0, -0.78, -0.50), .Put("leg.L", (0.14, 0.05, 0.38)), .Put("leg.R", (-0.12, 0.05, 0.30))], comes: .Hard },
+    ])?
+    for k in 0..t.moments { for name in ["leg.L.lower", "leg.R.lower"] { assert put_together(r, t, k)[index(r, name)].p.y > 0.05 } }
+}
