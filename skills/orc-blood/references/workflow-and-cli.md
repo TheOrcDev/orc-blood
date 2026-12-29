@@ -16,10 +16,10 @@ Every command prints concise text by default or JSON with `--json`. Exit codes: 
 ## Command reference
 
 ### `orc doctor [--install [--again]] [--clean] [--json]`
-Checks prerequisites and installs pinned Blood 0.0.26, LLVM, Playwright, and headless Chrome into one folder (480 MB download, ~1 GB unpacked; Windows: 950 MB / 1.2 GB) and smoke-tests them. `--clean` prunes build caches from deleted projects. System `clang` 16+ is only needed for `orc make` and for `game/*_tests.blood` native unit tests.
+Checks prerequisites and installs pinned Blood 0.0.26, LLVM, Playwright, and headless Chrome into one folder (480 MB download, ~1 GB unpacked; Windows: 950 MB / 1.2 GB) and smoke-tests them. `--clean` prunes build caches from deleted projects. System `clang` 16+ is only needed for `orc make`, `orc move`, and `game/*_tests.blood` native unit tests.
 
 ### `orc new NAME --from space|arena [--json]`
-Creates a game folder outside the `orc-blood` repo (`NAME` must be empty except dotfiles like `.git` or `.claude`). Copies `engine/` (kit, docs, `engine/art/sculpt.mjs`), starter `game/`, `assets/`, `plays/`, `CREDITS.md`, and `AGENTS.md`.
+Creates a game folder outside the `orc-blood` repo (`NAME` must be empty except dotfiles like `.git` or `.claude`, and what `npx skills add` places there). Copies `engine/` (kit, docs, `engine/art/sculpt.mjs`), starter `game/`, `assets/`, `plays/`, `CREDITS.md`, and `AGENTS.md`.
 
 ### `orc check [--quick | --tests] [--json]`
 Checks types, folder rules, missing files, shaders, figure clip/joint string literals, sounds, unit tests, and every kept play in `plays/kept.json`.
@@ -28,13 +28,13 @@ Checks types, folder rules, missing files, shaders, figure clip/joint string lit
 - Always ends by listing what it did **not** check — report that honestly to the user.
 
 ### `orc see [PLAY] [options]`
-Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (software WebGPU: for looks and errors, never for FPS benchmarks).
+Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (software WebGPU: for looks and errors, never for FPS benchmarks). Reports light counts (`drawn.lights` with `--json`) for games exporting `orc_draw_stats`.
 - **Batch moments and cameras in one run** (one browser startup):
   ```sh
   orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6 --size 1440x810
   ```
 - `--strip 12 --at 7.6s --for 1s`: 12-frame contact sheet (great for footsteps, swings, impacts).
-- `--film --at 0s --for 5s --level low`: 30 fps `.webm` film (partial file stays playable if stopped early).
+- `--film --at 0s --for 5s --level low`: 30 fps `.webm` film (`--sound` mixes synchronized game audio; partial file stays playable if stopped early).
 - `--no-words`: hide HUD overlay. `--level low|medium|high`. `--seed N` (when no play is given). `--out FILE`.
 
 ### `orc play FILE... [--watch NAMES] [--every TIME] [--json]`
@@ -60,14 +60,16 @@ expect sound.pass >= 3                  # how many times sound "pass" started
 ```
 
 ### `orc sound [NAME...] [--json]`
-Synthesizes and measures every game sound (duration, peak, loudness, low/mid/high balance, laptop speaker clarity, clipping/silence/ticks). Passing sound names also writes `.png` waveform/spectrum plots and `.wav` files into `.orc/sound/`.
+Synthesizes and measures every game sound (duration, peak, loudness, low/mid/high balance, laptop speaker clarity, clipping/silence/ticks). Emits a `LOOK` hint when a game preloads more than 8 cues or more than 10 MB of sound files behind the loading page. Passing sound names also writes `.png` waveform/spectrum plots and `.wav` files into `.orc/sound/`.
 
 ### `orc make NAME [--draft] [--size 1024] [--triangles 9000] [--json]`
+Makes `assets/NAME.glb` out of the shape in `models/NAME.blood` (including animated figures and machines via `fn figure`) and judges it as `orc model` does, including movement checks and the exact `actor.stride(...)` line. Needs `clang` 16+. Guide: `engine/docs/models.md`. It builds what lies in `models/` into a program and runs it: never in a stranger's game. It writes only over models it made itself.
 
-Makes `assets/NAME.glb` out of the shape in `models/NAME.blood` and judges it as `orc model` does. Needs `clang` 16+. Guide: `engine/docs/models.md`. It builds what lies in `models/` into a program and runs it: never in a stranger's game. It writes only over models it made itself.
+### `orc move NAME --onto FILE.glb [--json]`
+Applies movements written with `impl carve.Moves` in `models/NAME.blood` (`joints: [...]` in place of `points`, including `.Swim` lines of 2+ non-upright joints, optional `blade`, `clips`, `pose`) onto an existing rigged `FILE.glb` (facing `+z`, in metres) and writes a new `assets/NAME.glb` without touching `FILE.glb`. Keeps existing clips (replacing same-name clips and reporting it), keeps `asset` copyright/author/licence fields (`copyright`, `extras`, `extensions`), refuses skeletons stretched unevenly above their joints, prints the `stride` line also for legless figures, and runs `orc model` with movement checks on the output. Needs `clang` 16+. Never run in a stranger's game.
 
 ### `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png] [--json]`
-Measures a `.glb` model or skeleton figure (metres, facing, triangles, holes, normals, textures) and renders an 8-view + 4-silhouette sheet into `.orc/see/`. For figures, also prints clip names, joints, foot speed (`pace`), `stay` / `stay_between` timestamps, footstep times, and a 12-frame clip sheet.
+Measures a `.glb` model or skeleton figure (metres, facing, triangles, holes, normals, textures) and renders an 8-view + 4-silhouette sheet into `.orc/see/`. For figures, also prints clip names, joints, foot speed (`pace`), `stride` call, `stay` / `stay_between` timestamps, footstep times, a 12-frame clip sheet, and movement `LOOK` hints (foot or hand that slides or slips, foot that hangs or goes into the ground, skin stretched, squeezed, folded or too coarse, jump or jolt where a round begins anew).
 - `orc model --measure FILE1.glb FILE2.glb --json`: fast geometry-only check (no render, no skeleton files).
 
 ### `orc open [--no-browser]`

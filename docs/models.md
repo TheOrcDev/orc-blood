@@ -1,6 +1,6 @@
 # Models out of formulas: orc make
 
-A model is one small Blood file, `models/NAME.blood`. It says two things: how far any place is from the thing's skin, and what colour the skin has there. `orc make NAME` makes the triangles, unwraps them, bakes the fine shape into pictures, writes `assets/NAME.glb` and draws a sheet of it from all sides. It needs clang 16 or newer; `orc doctor` tells whether it is there. Without it `engine/art/sculpt.mjs` makes models with Node only: [looks.md](looks.md), part 2.
+A model is one Blood file, `models/NAME.blood`. It says two things: how far any place is from the thing's skin, and what colour the skin has there. `orc make NAME` makes the triangles, unwraps them, bakes the fine shape into pictures, writes `assets/NAME.glb` and draws a sheet of it from all sides. It needs clang 16 or newer; `orc doctor` tells whether it is there. Without it `engine/art/sculpt.mjs` makes models with Node only: [looks.md](looks.md), part 2.
 
 The file is a program of its own for this computer. It is no part of the game, never uses `kit`, and the game never uses it.
 
@@ -107,7 +107,7 @@ Messages and what they mean:
 
 ## A figure
 
-A shape with joints becomes a figure that the kit poses: one skin over a skeleton, all in one file. That is for guards in armour and beings of stone or metal; a bare face, skin and fur come out as a doll's, as [looks.md](looks.md) says in part 2.
+A shape with joints becomes a figure that the kit poses: one skin over a skeleton, all in one file. That is for guards in armour, beings of stone or metal, animals without fur (such as a viper), and machines; a bare face, skin and fur come out as a doll's, as [looks.md](looks.md) says in part 2.
 
 ```blood part
     fn names(f: Self) -> str { "hips chest arm.L" }
@@ -122,7 +122,7 @@ A shape with joints becomes a figure that the kit poses: one skin over a skeleto
 
 ### A figure that walks
 
-Whatever walks needs neither bones nor names: say where the lines through its body run and how fast it goes, and orc makes the skeleton and the steps. A foot that stands on the ground stays there, the body goes over it, and arms, neck and tail follow.
+Whatever walks needs neither bones nor names: say where the lines through its body run and how fast it goes, and `orc` makes the skeleton and the steps. A foot that stands on the ground stays there, the body goes over it, and arms, neck and tail follow. `orc make` and `orc model` check how the finished clips move (a foot or hand that slides or slips, a foot that hangs or goes into the ground, skin stretched, squeezed, folded or too coarse, a jump or jolt where a round begins anew) and name each fault as a `LOOK` hint with clip, joint, second and amount.
 
 ```blood figure
     fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {
@@ -136,23 +136,23 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
     }) }
 ```
 
-- **A line goes from joint to joint** through the middle of the body as you carved it, `thick` is the body's radius there, and `both` makes the same on the other side. Put its points where the joints are: a knee bends to the side to which it is already bent a little.
+- **A line goes from joint to joint** through the middle of the body as you carved it, `thick` is the body's radius there, and `both` makes the same on the other side. Put its points where the joints are: a knee, elbow or wrist bends to the side to which it is already bent a little. Carve elbows and wrists slightly bent at rest, or forelegs stay stiff.
 - **Carve the soles down to the ground,** heel and ball: a foot comes down on its heel, and one that is carved higher hangs in the air there.
-- **Carve it with its limbs apart:** the arms a hand's breadth away from the body, tail and legs free of each other. Orc puts the arms down at its side for you. Where a hand touches the hip in the shape, they are one piece of skin, and the hand pulls the hip along as soon as it moves. The same with a beast's elbows under its chest: leave room between them, and look from below at the longest step.
-- `.Back` from the hips to the chest, lying for a beast and standing for what goes upright. `.Neck` from the chest over the joint of the head to the end of the head. `.Arm` shoulder, elbow, wrist, and the end of the hand if it has one. `.Leg` hip, knee, heel, ball of the foot; for a paw hip, knee, heel and paw; for a hoof or a peg three points are enough. `.Follow` a tail, from its root to its tip. `.Stiff` goes along with what it hangs on.
-- **Parts of a machine are rigid:** give the parts numbers in the shape's own `zone`, and each line the number of the part that it moves, `zone: 3`. Then the boom takes no skin of the cab along. Carve them a little into each other, so that no gap shows where one turns.
-- A line hangs on the nearest joint of the back. If it is another one, name that: `on: "neck"` for an ear.
-- `.Go(name, gait, speed)`: `.Walk` or `.Trot`, on two legs a run, and how many metres a second. orc make tells the line for the game, such as `g.strider.stride("Walk", 0.79, 1.07, 0.0)`: with it the steps keep up with the ground that the actor covers, `kit/README.md`, "Figures". Far from the speed it was made for it looks like slow motion, so write another `.Go` for that; one that its legs can't do is refused with a word on what they can.
+- **Carve it with its limbs apart:** the arms a hand's breadth away from the body, tail and legs free of each other. `orc` puts the arms down at its side for you. Where a hand touches the hip in the shape, they are one piece of skin, and the hand pulls the hip along as soon as it moves. The same with a beast's elbows under its chest: leave room between them, and look from below at the longest step.
+- `.Back` from the hips to the chest, lying for a beast and standing for what goes upright (in a gait the back bows by itself and cannot be turned, for the legs hang on it — turn it only in an `.Act`). `.Neck` from the chest over the joint of the head to the end of the head. `.Arm` shoulder, elbow, wrist, and the end of the hand if it has one. `.Leg` hip, knee, heel, ball of the foot; for a paw hip, knee, heel and paw; for a hoof or a peg three points are enough. `.Follow` a tail or chain, from its root to its tip (many joints in a tail follow alike). `.Stiff` goes along with what it hangs on, and **its first point is the pivot it turns about**.
+- **Rigid parts that touch need zones of their own:** give each rigid part a number of its own in `zone(f, p)` and the same `zone` on its `Line` (such as `zone: 3`). Otherwise a moving part takes skin of its neighbour along (a jib pulling the cab, or a fang pulling the jaw). Carve them a little into each other, so that no gap shows where one turns.
+- A line hangs on the nearest joint of the back. If it is another one, name that: `on: "neck"` for an ear, `on: "jib"` for a chain.
+- `.Go(name, gait, speed)`: `.Walk` or `.Trot`, on two legs a run, and how many metres a second. `orc make` tells the line for the game, such as `g.strider.stride("Walk", 0.79, 1.07, 0.0)`: with it the steps keep up with the ground that the actor covers, `kit/README.md`, "Figures". Far from the speed it was made for it looks like slow motion, so write another `.Go` for that; one that its legs can't do is refused with a word on what they can.
 - The joints are called `hips`, `back.1`, `chest`, `neck.1`, `head`, and for limbs `leg.L.upper`, `.lower`, `.heel`, `.foot` and `arm.L.upper`, `.lower`, `.hand`. `pose`, below, adds to what they do, such as a head that turns.
 
 ### More legs, a gallop, and none at all
 
-- **Six and eight legs:** one `.Leg` line with `both: true` for each pair, in any order: orc sees by their place which is the front one. `.Walk` moves them one after the other, `.Trot` three and three, or four and four.
+- **Six and eight legs:** one `.Leg` line with `both: true` for each pair, in any order: `orc` sees by their place which is the front one. `.Walk` moves them one after the other, `.Trot` three and three, or four and four.
 - **`.Gallop`** is for four legs: the hind pair, then the front pair, and a leap between, as in `.Go("Gallop", .Gallop, 4.0)`. Two legs, and six or more, run with `.Trot`.
 - **`.Swim`: a wave runs through the line**, which has 3 to 24 points. Along z it goes sideways, for a snake or a fish: `carve.Line { name: "body", does: .Swim, points: [..], thick: 0.05 }`, with ten points or more for a long body. Along x it beats up and down: a wing is a line from the shoulder to its tip with `both: true`, and hangs on the back. A line that stands or hangs upright is no `.Swim` but a `.Follow`.
 - A figure without legs goes by its waves: `.Go("Slither", .Walk, 0.9)` takes a snake along its own track, and its belly doesn't slide sideways. `.Trot` makes its waves steeper, and wings beat faster. `.Rest` keeps it where it lies.
 - It gets the line for the game as well, `g.snake.stride("Slither", ..)`. That counts only the ground covered: a bird that hovers or climbs straight up stands still for it, and so do its wings. There use `g.bird.play("Fly")`.
-- orc make can't see whether something without feet sinks into the ground: look at its sheet.
+- `orc make` can't see whether something without feet sinks into the ground: look at its sheet.
 
 ### Blows, leaps, and things that open
 
@@ -167,18 +167,33 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
             ])]
 ```
 
-- `.Turn(joint, x, y, z)`: degrees from how it stands or hangs: x tips it ahead, y turns it to its left, z tips it to its right. All around is 360. `.Curl(line, x, y, z)` shares it out over a whole line, for a tail or a snake that rolls up.
+- `.Turn(joint, x, y, z)`: degrees from how it stands or hangs: x tips it ahead, y turns it to its left, z tips it to its right. All around is 360.
+- `.Curl(line, x, y, z)` shares its angle out over **all** joints of a `.Follow`, `.Swim`, or `.Stiff` line with more than one joint, for a tail or a snake that rolls up (not `.Back`, `.Neck`, `.Leg`, or `.Arm`, and not a line that hangs straight down). A `.Turn` after `.Curl` in the same key takes the place of one joint's share. To curl only part of a line, set `.Turn` in a loop instead.
+- **Keeping the base of a coiling neck still:** `.Turn` counts from the joint before it, so curling the grounded part of a snake shifts where the front rises. Sum the shift of those joints in one loop and move `.Body` against that sum in each key:
+
+```blood coil
+// Joints 1..14 curl flat on the ground by `arc` degrees each (spacing 0.13 m); .Body cancels the shift so joint 14 stays put.
+let (x, z) = (0.0f32, 0.0f32)
+for i in 1..14u64 {
+    let angle = (i.to_f32() - 14.18) * arc * 0.017453293
+    x -= 0.13 * angle.sin()
+    z += 0.13 * (1.0 - angle.cos())
+    turns.push(.Turn("spine.$i", 0.0, if i == 1 { -13.18 * arc } else { arc }, 0.0))
+}
+turns.push(.Body(x, 0.0, z))
+```
+
 - `.Put(limb, place)`: a wrist or the ball of a foot at a place, measured as in `lines`. `.Hold(limb, joint, place)`: a wrist beside a joint, and it goes along with it, such as the second hand on a haft: `.Hold("arm.L", "arm.R.hand", (0.0, 0.0, 0.2))`. `.Free(limb)`: neither any more.
-- `.Body(x, y, z)` moves the hips, `.Crouch(0.6)` and `.Sit` lower them, `.Leap(0.5)` is the highest moment of a leap and the next key its landing. It draws the feet up by itself; one that the same key `.Put`s goes exactly there and up with the leap, so a pounce can stretch. `.Lean("front.R", -40.0)` folds the last piece of a leg back over the paw, and `.Turn("front.R.foot", x, ..)` pitches the paw. `.Stand`: all as at the begin.
+- `.Body(x, y, z)` moves the hips, `.Crouch(0.6)` and `.Sit` lower them, `.Leap(0.5)` is the highest moment of a leap and the next key its landing. It draws the feet up by itself; one that the same key `.Put`s goes exactly there and up with the leap, so a pounce can stretch (put the paws one after the other at three keys of a leap). `.Lean("front.R", -40.0)` folds the last piece of a leg back over the paw, and `.Turn("front.R.foot", x, ..)` pitches the paw. `.Stand`: all as at the begin.
 - `comes` says how a key is reached: `.Soft`, `.Hard` for a blow, `.Over` a little too far and back, `.Even` for a wheel, `.Through` for a key that is passed without a stop. After any other one it stands still for a moment, and a blow of such keys looks like poses.
 - **A blow with two hands:** the weapon is a line that does `.Stiff` and hangs on the back, both hands `.Hold` it, and only the weapon and the body are moved: `.Turn("haft", ..)` swings it, and `.Hold("haft", "chest", (0.0, 0.36, 0.16))` lifts it over the head, the next key brings it down before the knees. A hand slides along the shaft when the next key holds the same joint at another place: near the head for the lift, beside the lower hand for the hit. The shoulders go along with the hands by themselves; `.Elbow("arm.R", (-0.8, -0.5, 0.0))` says to where an elbow points, as seen from the chest, and stays until `.Free`. `.Late("chest", 0.05)` lets that joint's turns come so much later all through the act: so hips, chest and weapon start one after the other from the same keys, and the last key has to leave that time. The lift is slow and `.Through`, the hit `.Hard`, and after it one key in which arms and body give way under the weight. Arms are long only at the hit: before it the hands stay nearer than nine tenths of the arm.
-- **Who carries something carries it always:** `.GoWith("Walk", .Walk, 1.2, [..])` and `.RestWith("Idle", [..])` take `.Turn`, `.Hold` and `.Elbow` that stay so all the while: first `.Hold("arm.R", "chest", ..)`, then the other hand on it. A heavy weapon is livelier the other way round: a line of its own before the chest, `.Swing("axe", (3.0, 0.0, 6.0), 2, 0.1)` lets it heave twice in a round, by so many degrees and a tenth of a swing late, and both hands `.Hold` it.
+- **Who carries something carries it always:** `.GoWith("Walk", .Walk, 1.2, [..])` and `.RestWith("Idle", [..])` take `.Turn`, `.Hold` and `.Elbow` that stay so all the while: first `.Hold("arm.R", "chest", ..)`, then the other hand on it. For a snake with folding fangs, `.GoWith("Creep", .Walk, 1.06, [.Turn("fangs", 76.0, 0.0, 0.0)])` keeps the fangs folded back while creeping, and the game moves the body at that speed. A heavy weapon is livelier the other way round: a line of its own before the chest, `.Swing("axe", (3.0, 0.0, 6.0), 2, 0.1)` lets it heave twice in a round, by so many degrees and a tenth of a swing late, and both hands `.Hold` it.
 - **What is held can be let go:** a line that does `.Stiff` is held and put like a hand, by its first point: `.Hold("axe", "arm.R.hand", (0.0, 0.0, 0.0))`, and in a later key `.Put("axe", (0.6, 0.02, 0.3))` for the ground, where it stays.
-- A thing without legs is lines that do `.Stiff`, and an `.Act` with `.Turn`: a door, a crane, a wheel.
-- `.Follow` comes after by itself. What hangs straight down is a chain or a rope and swings by its weight, a metre of it back and forth in two seconds: give the act enough time to come to rest. Anything else is held as you carved it, like a tail.
+- A thing without legs is lines that do `.Stiff` (with separate `zone` numbers), and an `.Act` with `.Turn`: a door, a crane, a wheel.
+- `.Follow` comes after by itself. What hangs straight down is a chain or a rope and swings by its weight, a metre of it back and forth in two seconds: after braking a crane or boom, leave enough time in the act for it to swing out and come to rest. Anything else is held as you carved it, like a tail.
 - A fall is an act whose last key lies on the ground.
-- A beast sits when `.Body` lowers the hips, `.Turn` tips the back up and the head back down; the feet keep their prints by themselves. For a pounce it sinks first, reaches ahead with `.Put` at the top of the leap, and gives at the knees as it lands. In the game it goes ahead only from takeoff to landing.
-- Short fur: the same short streaks in `paint` and in `dist`, one for the colour and one for the light. Leave the eyes smooth.
+- A four-legged figure sits when `.Body` lowers the hips, `.Turn` tips the back up and the head back down; the feet keep their prints by themselves. For a pounce it sinks first, reaches ahead with `.Put` at the top of the leap, and gives at the knees as it lands. In the game it goes ahead only from takeoff to landing.
+- Painted eyes and short fur: paint eyes smoothly rather than carving eyelids inside the head; for short fur carve tufts into `body` where the outline shows them and paint short streaks in `paint` and `dist` (no shells, no hair).
 
 ### A file with a skeleton of its own: orc move
 
@@ -204,7 +219,8 @@ impl carve.Moves for Hero {
 ```
 
 - List the left and right sides as two lines with their real joint names from the file (not `both: true`). `.Turn`, `.Hold` and `pose` use those joint names too; `.Put`, `.Hold` and `.Free` name the limb by its line's `name` (`"arm.R"`, `"leg.L"`). For a four-legged figure whose skeleton has shoulder blade joints, name one on each front `.Leg` line with `blade: "FLBlade"`.
-- `orc move` reads `FILE.glb` once itself, checks its bounds and tree, writes only `assets/NAME.glb` (never over `FILE.glb`), keeps the file's own animations (replacing any of the same name and saying so), keeps what `asset` says of copyright, author and licence (`copyright`, `extras`, `extensions`), and runs `orc model` with the movement checks on the new file.
+- `.Swim` lines work in `orc move` too, with at least two joints (2 to 23 joints; `orc move` adds the tip beyond the last joint). As in `orc make`, a `.Swim` line runs along `z` or along `x`: one that stands upright is refused (use `.Follow` for what hangs down).
+- `orc move` reads `FILE.glb` once itself, checks its bounds and tree, writes only `assets/NAME.glb` (never over `FILE.glb`), keeps the file's own animations (replacing any of the same name and saying so), keeps what `asset` says of copyright, author and licence (`copyright`, `extras`, `extensions`), tells the `stride` line for the game also for figures with no feet, and runs `orc model` with the movement checks on the new file.
 - The file has to be in metres and to look to +z, as it stands in the scene: an armature scaled by 0.01 is all right. One that is stretched unevenly above its joints, 1.15, 1, 1.15 for example, is refused, for its feet would slide: apply the scale in the program that made it.
 - It runs `models/` with the same limits as `orc make`: no files, programs or network, and no names from `FILE.glb` ever enter program text. Still, don't call it in a game you don't trust.
 
