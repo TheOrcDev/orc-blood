@@ -9,6 +9,7 @@ import { HEIGHT, LENS, MOST_CLIPS, WIDTH, hold, strips } from './clips.mjs';
 import { atRest, moments, numbered } from './figure.mjs';
 import { inLine } from './line.mjs';
 import { move, remove } from './move.mjs';
+import { feetSaid, movesCheck, paces } from './moves-check.mjs';
 import { assemble } from './new.mjs';
 import { png } from './png.mjs';
 import { Instance } from '../web/game.js';
@@ -33,6 +34,8 @@ orc model --measure FILE.glb [FILE.glb ...] [--json]      only the measures, of 
   ground, speed in metres a second, tall in metres, rough for a run. When a foot comes down, for the sound of a step. At
   which second it stands with all feet down, for stay, or which two to stand halfway between, for stay_between. And the
   uppermost joints that it moves, for play_on: what hangs on them moves along.
+  LOOK at a clip says what one sees when it plays: feet that seem to slide or go into the ground, skin that is torn or folded, a round that jumps where
+  it begins anew. That is reckoned from the file, at 60 moments a second; whether it moves well nobody has judged then.
   A second sheet shows each of its clips at 12 moments from beginning to end, seen from its right, the second under each
   picture: for stay, and to see its feet. --clip NAME shows only that one, larger; --quick leaves this sheet out, for each
   picture takes a while.
@@ -83,9 +86,11 @@ const outline = (flat, eye, half) => {
  *  scale, tall, feet }, the same measured at rest and how an actor stands there, and `moments(first, many)` of its clips. Or { no }, why
  *  it takes the file for none. */
 function asFigure(module, file, whole) {
+  const known = feetSaid(whole);
   const ask = (name, read) => { const i = new Instance(module), at = i.alloc(file.length); i.bytes(at, file.length).set(file); return read(i, name, at, file.length); };
   try {
-    const card = JSON.parse(ask('orc_card', (i, ...a) => i.text(...a)));
+    const card = JSON.parse(ask('orc_card', (i, name, ...a) => { const list = new Uint8Array(Uint32Array.from(known ?? []).buffer), at = i.alloc(Math.max(4, list.length)); i.bytes(at, list.length).set(list); return i.text(name, known ? 1 : 0, at, list.length / 4, ...a); }));
+    if (known && !known.length) card.feetless = true;
     if (card.what) return { no: { where: 'the figure', what: card.what, fix: card.fix } };
     const rest = atRest(ask('orc_at_rest', (i, ...a) => Uint8Array.from(i.receive(...a))), card.faces);
     if (!rest) return { card, no: { where: 'the figure', what: 'at rest nothing of it has any size', fix: 'Look for a joint whose size is 0, and for a mesh without triangles.' } };
@@ -168,7 +173,8 @@ function onlyMeasure(files) {
   return { verdict: problems.length ? 'fail' : bones.length === files.length ? 'void' : 'pass', models, problems, hints, unchecked, lines };
 }
 
-export async function model(argv) {
+/** `clips`: what orc make knows of the movements that it has just written. */
+export async function model(argv, { clips: own = null } = {}) {
   const { named, plain } = options(argv, { out: true, clip: true, quick: false, measure: false }), alone = named.clip !== undefined;
   if (named.measure) for (const k of ['clip', 'quick', 'out']) if (named[k]) throw stopped(`--measure and --${k} don't go together`, '--measure draws nothing, so there is no sheet.');
   if (alone && named.quick) throw stopped('--clip and --quick don\'t go together', 'Use one of them.');
@@ -243,14 +249,14 @@ export async function model(argv) {
     lines.push(card ? `${plain[0]}: at rest ${x} wide, ${y} high and ${z} deep, in the file's own units` : first, second);
     lines.push(`parts: ${facts.parts.slice(0, 12).map((p) => `${p.name} (${p.triangles})`).join(', ')}${facts.parts.length > 12 ? `, and ${facts.parts.length - 12} more` : ''}`);
     if (sheet) lines.push(`sheet: ${sheet}`);
-    unchecked.push(card ? `whether the front on the sheet is its front, and whether it is what you wanted: look at it${card.faces ? '' : '. Its feet don\'t show which way it faces, so +z is assumed, as in the kit. If the sheet shows another side as its front, say so on its actor, for example: fox.front = kit.vec3(0.0, 0.0, -1.0)'}` : 'whether the front looks to -z and whether it is what you wanted: look at the sheet');
+    unchecked.push(card ? `whether the front on the sheet is its front, and whether it is what you wanted: look at it${card.faces ? '' : `. ${card.feetless ? 'It has no feet that would show which way it faces' : 'Its feet don\'t show which way it faces'}, so +z is assumed, as in the kit. If the sheet shows another side as its front, say so on its actor, for example: fox.front = kit.vec3(0.0, 0.0, -1.0)`}` : 'whether the front looks to -z and whether it is what you wanted: look at the sheet');
   }
   // An actor takes +z for the front, whatever the feet say: without a word it would walk backwards, or to the side.
   const front = { '-z': '0.0, 0.0, -1.0', '+x': '1.0, 0.0, 0.0', '-x': '-1.0, 0.0, 0.0' }[card?.faces];
   if (front) hints.push({ where: 'front', what: `it seems to face ${card.faces}, and an actor takes +z for its front: without a word it goes ${card.faces === '-z' ? 'backwards' : 'sideways'}. Where the game makes the actor, write for example: fox.front = kit.vec3(${front})`, fix: 'If its front is +z after all, leave it out.' });
   if (card) {
     const some = (all, most) => `${all.slice(0, most).join(', ') || 'none'}${all.length > most ? `, and ${all.length - most} more` : ''}`;
-    lines.push(`a figure, ${card.tall} tall, its lowest place at ${card.lowest}. ${card.faces ? `It seems to face ${card.faces}, so that is the front on the sheet` : 'Which way it faces can\'t be read from its feet: +z is assumed, and is the front on the sheet'}. The kit gives it its size and turns it`);
+    lines.push(`a figure, ${card.tall} tall, its lowest place at ${card.lowest}. ${card.faces ? `It seems to face ${card.faces}, so that is the front on the sheet` : `${card.feetless ? 'It has no feet' : 'Which way it faces can\'t be read from its feet'}: +z is assumed, and is the front on the sheet`}. The kit gives it its size and turns it`);
     lines.push(...(card.clips.length ? ['clips:', ...card.clips.slice(0, 24).map((c) => `  ${clipLine(c)}`)] : ['clips: none']));
     if (card.clips.length > 24) lines.push(`  and ${card.clips.length - 24} more, all in --json`);
     if (card.clips.some((c) => c.lands?.length) && !card.resting && !card.clips.some((c) => c.stands || c.between?.length)) lines.push('  No moment with all feet down: to stand it needs a clip for standing.');
@@ -261,6 +267,12 @@ export async function model(argv) {
       lines.push(`its clips: ${clipSheet}: ${seen.moved.map((m) => m.name).join(', ')}, from beginning to end, the second under each picture, seen from its right${alone ? '' : `. ${left > 0 ? `${left} more, or one of them larger` : 'One of them larger'}: --clip NAME`}`);
     }
     if (card.clips.length) unchecked.push(clipSheet ? 'how its clips look: look at their sheet. What lies between two of its moments is not on it' : 'how its clips look: the sheet shows it at rest');
+  }
+  if (whole) {
+    const moves = movesCheck(bytes, { clips: own });
+    problems.push(...moves.problems);
+    hints.push(...moves.hints, ...paces(own, card));
+    unchecked.push(...moves.unchecked);
   }
   // With a fault of its own the model fails; else a broken engine can't say anything about it.
   const verdict = problems.length ? 'fail' : broken ? 'void' : 'pass';
