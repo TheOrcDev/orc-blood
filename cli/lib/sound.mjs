@@ -154,6 +154,29 @@ export function partOf(channels, { from, long }) {
   return { channels: channels.map((x) => x.subarray(at, at + n)), hints };
 }
 
+/** Gentle LOOK limits for `.preload(..)` cues held behind the loading page. */
+export const PRELOAD_CUES = 8;
+export const PRELOAD_BYTES = 10e6;
+/** LOOK hint when a game preloads more than 8 cues or more than 10 MB of sound files behind the loading page. */
+export function preloadHints(list, fileBytes = new Map()) {
+  const preloaded = list.filter((s) => s.preload), seen = new Set();
+  let bytes = 0;
+  for (const s of preloaded) {
+    if (!s.file || seen.has(s.file)) continue;
+    seen.add(s.file);
+    bytes += fileBytes.get(s.file) ?? 0;
+  }
+  const reasons = [];
+  if (preloaded.length > PRELOAD_CUES) reasons.push(`${preloaded.length} cues`);
+  if (bytes > PRELOAD_BYTES) reasons.push(`${(bytes / 1e6).toFixed(1)} MB of sound files`);
+  if (!reasons.length) return [];
+  return [{
+    where: 'the sounds',
+    what: `the game preloads ${reasons.join(' and ')} behind the loading page, which slows down startup`,
+    fix: `Keep \`.preload(..)\` for critical cues (at most ${PRELOAD_CUES} cues and ${PRELOAD_BYTES / 1e6} MB); let the rest load in the background.`,
+  }];
+}
+
 /** All of a game's sounds, made or read, and measured: { list, problems, hints, unchecked }, and `each(sound, samples, measured)` on the way. */
 export async function heardOf(game, module, only = [], each = () => {}) {
   let instance = new Instance(module);
@@ -163,10 +186,11 @@ export async function heardOf(game, module, only = [], each = () => {}) {
     : wrong === 'like' ? { what: 'its `like` is one of the game\'s own sounds, and it is made from a click instead', fix: 'Take one of the kit\'s own as `like`: .Pass, .Hit, .Engine, ...' }
     : wrong === 'preload' ? { what: '`about` asks to preload it, and there is no such sound', fix: 'Name one of the kit\'s sounds (hit, pass, ...) or one added with `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`.' }
     : { what: '`about` retunes it with a `like` that ' + (of(name)?.loops ? 'sounds once, and this one is a loop' : 'is a loop, and this one sounds once') + ': it stays as the kit made it', fix: 'Take a `like` of the same kind, or add a sound of your own with `.sound(..)`.' }) }));
-  const from = reader(game), there = {}, key = (s) => `${s.loops ? 'loop' : 'once'} ${s.file}`;
+  const from = reader(game), there = {}, key = (s) => `${s.loops ? 'loop' : 'once'} ${s.file}`, fileBytes = new Map();
   let files = {};
-  for (const s of asked) if (s.file) { const bytes = from.read(s.file); if (bytes) there[key(s)] = { bytes, once: !s.loops }; }
+  for (const s of asked) if (s.file) { const bytes = from.read(s.file); if (bytes) { there[key(s)] = { bytes, once: !s.loops }; fileBytes.set(s.file, bytes.length); } }
   problems.push(...from.problems());
+  if (!only.length) hints.push(...preloadHints(list, fileBytes));
   // Without the browser everything else can still be told.
   if (Object.keys(there).length) try { files = await unpack(there); } catch (e) { if (e.name !== 'Stopped') throw e; unchecked.push(`the sound files ${[...new Set(asked.filter((s) => there[key(s)]).map((s) => `assets/${s.file}`))].join(', ')}: ${e.message}. ${e.fix}`); }
   for (const f of new Set(asked.filter((s) => there[key(s)] && !files[key(s)]?.wrong && !isWavOrMp3(there[key(s)].bytes)).map((s) => s.file))) hints.push({ where: `assets/${f}`, what: 'inside it is neither a .wav nor an .mp3, whatever its name says, and not every browser may read it', fix: 'Save it again as one of the two. Another ending doesn\'t make another file of it.' });

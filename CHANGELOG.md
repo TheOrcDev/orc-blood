@@ -20,6 +20,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `orc make` and `orc model` say in words what is wrong with how a figure moves, with the clip, the joint, the second and how much: a foot that slides while it stands, a paw or a tail in the ground, skin that is torn, squeezed or folded over, a round that jumps where it begins anew, a clip whose speed isn't the one its feet go. Each is a LOOK and makes nothing fail. For a file from elsewhere it goes by what can be seen in it.
 - `orc model` takes the feet that a file of `orc make` names, instead of guessing them, and says nothing of feet for a snake or a door.
+- `orc sound` and `orc check` emit a `LOOK` hint when a game preloads more than 8 cues or more than 10 MB of sound files behind the loading page.
 - `orc make`: a shape with `fn figure` says where the lines through its body run and how fast it goes, and gets a skeleton that walks and trots, on two legs or four, with feet that stay where they stand. `docs/models.md`, "A figure that walks".
 - One expression can hold some 500 calls in a chain, as in `kit.about(..).model(..).model(..)`. Before, Blood refused it from about 190 on.
 
