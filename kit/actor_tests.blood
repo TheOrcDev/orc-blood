@@ -300,3 +300,35 @@ test "it stands halfway between two seconds, with half of each, and fades like a
     a.step(HOME, AHEAD)
     assert a.seen(1.0).clips.len() == 3
 }
+
+test "stride follows the ground covered, even sideways, and ignores a jump" {
+    let a = actor("fox.glb", 2.0, HOME)
+    a.stride("Walk", 0.5, 0.8, 0.0)
+    a.step(HOME.plus(RIGHT.times(0.1)), AHEAD)
+    assert (a.seen(1.0).clips[0].at - 0.1).abs() < 0.00001
+    a.stride("Walk", 0.5, 0.8, 0.0)
+    a.step(HOME.plus(vec3(0.1, 2.0, -0.02)), RIGHT)
+    assert (a.seen(0.5).clips[0].at - 0.11).abs() < 0.00001
+    assert a.passes("Walk", 0.8, [0.115])
+    a.jump_to(HOME)
+    a.stride("Walk", 0.5, 0.8, 0.0)
+    a.step(HOME, RIGHT)
+    assert (a.seen(1.0).clips[0].at - 0.12).abs() < 0.00001
+    a.pace = 0.25
+    a.play("Walk")
+    a.step(HOME.plus(RIGHT), RIGHT)
+    assert (a.seen(1.0).clips[0].at - 0.12 - 0.25 / 60.0).abs() < 0.00001
+}
+
+test "stride uses metres at file size, and a bad speed leaves pace in charge" {
+    let a = actor("fox.glb", 0.0, HOME)
+    a.pace = 0.0
+    a.stride("Walk", 2.0, 0.8, 0.0)
+    a.step(HOME.plus(RIGHT), RIGHT)
+    assert a.seen(1.0).clips[0].at == 0.5
+    for bad in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        a.stride("Walk", bad, 0.8, 0.0)
+        a.step(HOME, RIGHT)
+        assert a.seen(1.0).clips[0].at == 0.5
+    }
+}
