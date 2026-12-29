@@ -55,8 +55,16 @@ fn Sight.sees(s: Sight, b: Block) -> bool {
     true
 }
 
-/// The things among `blocks` that a look sees, each by its place there.
-fn seen_among(s: Sight, blocks: [Block]) -> Vec<bool> { [s.sees(b) for b in blocks] }
+/// Each pass looks from a different place. Lamps keep their own test.
+enum View { Camera(Sight), Map(sun.Cascade, kit.Vec3), Lamp }
+fn View.sees(v: View, b: Block) -> bool {
+    match v {
+        .Camera(s) => s.sees(b)
+        .Map(k, eye) => may_shade(k, b, eye)
+        .Lamp => true
+    }
+}
+fn seen_among(v: View, blocks: [Block]) -> Vec<bool> { [v.sees(b) for b in blocks] }
 
 /// Whether some of it may throw a shadow into one of the sun's maps. What stands towards the sun always may, however far: also behind the
 /// camera. `eye`: the camera, from which the map counts.
