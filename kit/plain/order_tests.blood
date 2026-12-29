@@ -17,3 +17,24 @@ test "glass goes from far to near across meshes and reverses with the camera" {
     let some = glass_in_order(draws, [false, true, true, false, false], blocks, whose, front)
     assert some.len() == 1 && some[0].first == 1 && some[0].count == 2
 }
+
+test "the back of a sheet is drawn in the light, the depth and the mirror, also on glass" {
+    let m = a_model()
+    m.materials[1].double_sided = true
+    let parts = pieces(m)
+    assert parts.len() == 2 && !parts[0].both && parts[1].both
+    for glass in [false, true] {
+        let p = Painter.new(1)
+        p.prepare([])
+        if glass { m.materials[1].alpha = .Blend }
+        p.model(0, m)
+        let q = kit.Picture.new()
+        q.camera = kit.camera(kit.vec3(0.0, 1.0, 20.0), kit.Vec3 {}, 50.0)
+        q.wet = .Some(kit.Wet { level: 0.0, much: 1.0 })
+        q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+        let uses = [c.words[0] for c in painted(mut p, q, 640, 360) if c.code == 13]
+        assert uses.contains(PIPELINES + THING)
+        assert uses.contains(BOTH + GLASS) == glass
+        for pass in [FORM, THING, THING_ALONE] { assert uses.contains(BOTH + pass) != glass }
+    }
+}

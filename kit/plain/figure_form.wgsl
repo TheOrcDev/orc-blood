@@ -11,6 +11,7 @@
   let c = figure_corner(shape, vertex, corner, normal);
   let place = figure_place(r, c.place);
   var out: Point;
+  out.face = 2u;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.normal = figure_normal(r, c.normal);
   return out;

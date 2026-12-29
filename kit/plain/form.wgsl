@@ -2,6 +2,8 @@
 // node kit/plain/make-shader.mjs
 
 struct Point {
+  // 0 for ordinary winding, 1 for a mirrored limb, 2 to keep the figure's own normal on either side
+  @location(12) @interpolate(flat) face: u32,
   // the same to the bit as in thing.wgsl, which draws only where its depth is the one from here
   @invariant @builtin(position) at: vec4f,
   @location(0) normal: vec3f,
@@ -19,4 +21,8 @@ struct Point {
   return out;
 }
 
-@fragment fn fs(p: Point) -> @location(0) vec4f { return vec4f(0.0, 0.0, pack_normal(normalize(p.normal))); }
+@fragment fn fs(side: Point, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  var p = side;
+  if (p.face < 2u && front == (p.face == 1u)) { p.normal = -p.normal; }
+  return vec4f(0.0, 0.0, pack_normal(normalize(p.normal)));
+}

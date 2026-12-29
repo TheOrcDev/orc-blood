@@ -2,7 +2,7 @@
 namespace plain
 
 /// A part of a model that is one draw: corners as thing.wgsl reads them, 64 bytes each, and the indices.
-struct Piece { material: Option<u64>, glass: bool, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32 }
+struct Piece { material: Option<u64>, glass: bool, both: bool, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32 }
 
 /// So many corners a buffer holds that every card takes: 256 MiB.
 const MOST_CORNERS: u64 = 4194304
@@ -38,8 +38,9 @@ fn pieces(m: model.Model) -> Vec<Piece> {
         for part in mesh.primitives {
             let shows: Option<u64> = if part.material is .Some(i) && has_pictures(m, i) { .Some(i) } else { .None }
             let glass = if part.material is .Some(i) { m.materials[i].alpha == .Blend } else { false }
-            let k = out.view_of().find_index { p => p.material == shows && p.glass == glass } ?? out.len()
-            if k == out.len() { out.push(Piece { material: shows, glass, corners: std.bytes.Bytes.new(), indices: [], count: 0 }) }
+            let both = if part.material is .Some(i) { m.materials[i].double_sided } else { false }
+            let k = out.view_of().find_index { p => p.material == shows && p.glass == glass && p.both == both } ?? out.len()
+            if k == out.len() { out.push(Piece { material: shows, glass, both, corners: std.bytes.Bytes.new(), indices: [], count: 0 }) }
             let s = surface(m, part.material)
             for v in part.first_vertex..part.first_vertex + part.vertex_count { corner(mut out[k].corners, mesh, v, place, s, shows.is_some()) }
             for t in 0..part.index_count / 3 {

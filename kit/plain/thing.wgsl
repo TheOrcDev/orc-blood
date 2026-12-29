@@ -26,6 +26,8 @@ const BOX = 1u;
 const CYLINDER = 2u;
 
 struct Point {
+  // 0 for ordinary winding, 1 for a mirrored limb, 2 to keep the figure's own normal on either side
+  @location(12) @interpolate(flat) face: u32,
   // the same to the bit as in form.wgsl
   @invariant @builtin(position) at: vec4f,
   @location(0) place: vec3f,
@@ -197,7 +199,9 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
 }
 
-@fragment fn fs(p: Point) -> @location(0) vec4f {
+@fragment fn fs(side: Point, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  var p = side;
+  if (p.face < 2u && front == (p.face == 1u)) { p.normal = -p.normal; }
   // under the floor nothing shows in the mirror
   let in_mirror = frame.wet.z > 1.5;
   if (in_mirror && p.place.y < frame.wet.x + 0.004) { discard; }

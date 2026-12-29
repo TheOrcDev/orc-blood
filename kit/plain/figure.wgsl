@@ -19,6 +19,7 @@
   let d = vec3f(r.a.z, r.b.z, r.c.z);
   let long = max(vec3f(length(a), length(b), length(d)), vec3f(1e-9));
   var out: Point;
+  out.face = 2u;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.place = place;
   out.normal = figure_normal(r, c.normal);
