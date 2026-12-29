@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.shots()`: camera shot queue over the game's camera with cut or glide transitions (`shot_cut`, `shot_glide`, `shot_path`, `shot_home`), a smooth path through all keys, `skip`, `hold`, and anchor-tracked hand-back without a jump. Games that do not use it stay as before.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks
