@@ -1,6 +1,6 @@
 # A hammer in both hands
 
-Copy [the shape](models/warrior.blood) to `models/warrior.blood` in a game and run `orc make warrior --triangles 34000 --size 1280`.
+Copy [the shape](models/warrior.blood) to `models/warrior.blood` in a game and run `orc make warrior --triangles 34000 --size 1280`. See [the actor](game/warrior.blood) for the seven clips in order.
 
 Read `figure` first. Give the hammer one zone so it stays stiff. Turn `swing` at the chest to carry it. The shaft runs along the x axis of `haft`, so both hands hold it by x alone.
 

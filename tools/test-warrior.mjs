@@ -15,13 +15,18 @@ try {
   assemble(path.join(REPO, 'cli/viewer/figure'), trial, 'Warrior');
   fs.copyFileSync(path.join(REPO, ENTRY), path.join(trial, 'game/web.blood'));
   fs.mkdirSync(path.join(trial, 'models'), { recursive: true });
-  fs.copyFileSync(path.join(REPO, 'carve/example/models/warrior.blood'), path.join(trial, 'models/warrior.blood'));
+  for (const file of ['models/warrior.blood', 'game/warrior.blood', 'game/court.blood']) {
+    fs.copyFileSync(path.join(REPO, 'carve/example', file), path.join(trial, file));
+  }
+  fs.copyFileSync(path.join(import.meta.dirname, 'warrior_tests.blood'), path.join(trial, 'game/warrior_tests.blood'));
   const made = orc('make', 'warrior', '--triangles', '34000', '--size', '1280');
   assert.deepEqual(made.speeds, { Walk: 1.25, Run: 3.2 });
   assert.deepEqual((made.hints ?? []).filter((hint) => hint.where === 'the clip Strike'), []);
   const file = readGlb(fs.readFileSync(path.join(trial, 'assets/warrior.glb')));
   assert.equal(measure(file).facts.openEdges, 0);
   check(file);
+  fs.copyFileSync(path.join(trial, 'assets/warrior.glb'), path.join(trial, 'assets/figure.glb'));
+  orc('check', '--tests');
 } finally {
   throwAway(trial);
 }
