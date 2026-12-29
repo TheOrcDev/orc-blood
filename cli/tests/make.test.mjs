@@ -119,7 +119,7 @@ const part = (names, clips = [], ups = [-1, 0]) => {
   for (let i = 0; i < 3; i++) b.push(u(0), n(1, 0, 0, 0));
   for (const up of ups) b.push(u(up + 1), n(0, 1, 0));
   b.push(...text(names), u(clips.length));
-  for (const [name, seconds, rows, held = [], speed = 0] of clips) { b.push(...text(name), n(seconds, speed), u(0, 2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
+  for (const [name, seconds, rows, held = [], speed = 0, round = 0] of clips) { b.push(...text(name), n(seconds, speed), u(round, 2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
   const file = g.file(`${parts++}.part`);
   fs.writeFileSync(file, Buffer.concat(b));
   return [['thing', file]];
@@ -134,6 +134,11 @@ test('names, joints and movements that don\'t fit are told in words', async () =
   const walk = await packed(part('hips chest', [['Walk', 0.8, good[2], [[1, 0.375, 0.9]], 1.54]]));
   assert.deepEqual({ ...walk.strides }, { Walk: 'g.thing.stride("Walk", 1.54, 0.8, 0.3)' });
   assert.deepEqual({ ...walk.speeds }, { Walk: 1.54 });
+  // the file says which joints are feet, and that a snake has none; of one whose movements are written by hand nobody knows
+  const feet = async (...clips) => readGlb((await packed(part('hips chest', clips))).bytes).json.skins[0].extras?.feet;
+  assert.deepEqual(await feet(['Walk', 1, good[2], [[1, 0, 0.6]], 1, 1], ['Strike', 1, good[2], [[1, 0, 1]], 0, 2]), [1]);
+  assert.deepEqual(await feet(['Coil', 1, good[2], [], 0, 2]), []);
+  assert.equal(await feet(good), undefined);
   for (const [names, clips, what] of [
     ['hips', [], /2 bones and 1 names/], ['hips chest arm', [], /2 bones and 3 names/], ['hips hips', [], /two of its joints are called hips/], ['hips ', [], /one of its names is ""/],
     ['hips chest', [['Idle', 1, [[0], [0]]]], /the clip Idle moves nothing/], ['hips chest', [['Idle', 0, [[0], [0]]]], /takes 0 seconds/], ['hips chest', [['Idle', NaN, [[0], [0]]]], /takes NaN seconds/],
