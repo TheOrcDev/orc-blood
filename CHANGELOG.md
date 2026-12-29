@@ -8,6 +8,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- Hits that are felt: `kit.Impact` stops everything for 2 to 8 steps when a blow lands and shakes the camera, and what is pressed meanwhile counts afterwards. `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` and `p.camera = g.hit.seen(eye, mut p)`.
+- `actor.act("Slam", g.since)`: a clip that is played once and follows the game's own count of steps, with `pace`. `orc check` knows the clip's name.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

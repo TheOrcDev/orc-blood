@@ -395,3 +395,54 @@ test "placement and the first step after a jump leave no prints along the gap" {
         a.jump_to(HOME)
     }
 }
+
+test "an act goes by the game's own count: 0 and a smaller one begin anew, the same one holds" {
+    let (a, b) = (actor("man.glb", 1.8, HOME), actor("man.glb", 1.8, HOME))
+    for k in 0..40u32 {
+        a.act("Slam", k)
+        a.step(HOME, AHEAD)
+        let s = a.seen(1.0)
+        assert s.clips.len() == 1 && s.clips[0].once && (s.clips[0].at - k.to_f64() / 60.0).abs() < 0.0001
+        // what `again` and `play_once` show, one step later
+        if k > 0 { if k == 1 { b.again("Slam") } else { b.play_once("Slam") } ; b.step(HOME, AHEAD) ; assert (b.seen(0.5).clips[0].at - a.seen(0.5).clips[0].at).abs() < 0.0001 }
+    }
+    // all stands still: the same count again and again, and nothing between two steps
+    for _ in 0..5 { a.act("Slam", 39) ; a.step(HOME, AHEAD) ; assert (a.seen(0.3).clips[0].at - 39.0 / 60.0).abs() < 0.0001 }
+    a.act("Slam", 40)
+    a.step(HOME, AHEAD)
+    assert (a.seen(1.0).clips[0].at - 40.0 / 60.0).abs() < 0.0001
+    // once more in the middle of itself: the old one fades away and goes on by itself, the new one is at its count
+    for k in 0..3u32 { a.act("Slam", k) ; a.step(HOME, AHEAD) }
+    let s = a.seen(1.0)
+    assert s.clips.len() == 2 && s.clips[0].at > 0.69 && (s.clips[1].at - 2.0 / 60.0).abs() < 0.0001 && (shares(s) - 1.0).abs() < 0.0001
+    // an act may begin in the middle, and a smaller count is a new one
+    a.act("Slam", 20) ; a.step(HOME, AHEAD) ; a.act("Slam", 8) ; a.step(HOME, AHEAD)
+    let n = a.seen(1.0)
+    assert (n.clips[n.clips.len() - 1].at - 8.0 / 60.0).abs() < 0.0001
+}
+
+test "an act goes as fast as `pace`, and a new pace makes no jump" {
+    let a = actor("man.glb", 1.8, HOME)
+    a.pace = 0.5
+    for k in 0..31u32 { a.act("Slam", k) ; a.step(HOME, AHEAD) }
+    assert (a.seen(1.0).clips[0].at - 0.25).abs() < 0.0001
+    a.pace = 1.0
+    a.act("Slam", 31) ; a.step(HOME, AHEAD)
+    assert (a.seen(1.0).clips[0].at - 0.25 - 1.0 / 60.0).abs() < 0.0001
+    a.pace = std.f32.NAN
+    a.act("Slam", 32) ; a.step(HOME, AHEAD)
+    assert a.seen(1.0).clips[0].at.is_finite()
+}
+
+test "an act tells its moments once, and `play_once` after it is a clip of its own" {
+    let a = actor("man.glb", 1.8, HOME)
+    let heard: u32 = 0
+    for k in 0..40u32 { a.act("Slam", k) ; a.step(HOME, AHEAD) ; if a.passes("Slam", 1.0, [0.5]) { heard += 1 ; assert k == 30 } }
+    assert heard == 1
+    a.play_once("Slam") ; a.step(HOME, AHEAD)
+    let s = a.seen(1.0)
+    assert s.clips.len() == 2 && s.clips[1].at < 0.02
+    a.act("Slam", 12) ; a.step(HOME, AHEAD)
+    let n = a.seen(1.0)
+    assert (n.clips[n.clips.len() - 1].at - 0.2).abs() < 0.0001
+}

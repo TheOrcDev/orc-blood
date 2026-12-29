@@ -11,6 +11,7 @@ const names = (text, own) => asked(text, own).map((a) => `${a.kind} ${a.name} ${
 
 test('a plain name in a call is found', () => {
   assert.deepEqual(names('a.play("Walk")\ng.man.play_once("Wave")\nif x { g.men[i].stay("Walk", 0.7) } else { a.stay_between("Run", 0.6, 1.7) }'), ['clip Walk 1', 'clip Wave 2', 'clip Walk 3', 'clip Run 3']);
+  assert.deepEqual(names('g.man.act("Slam", g.since)\na.act("Slam")'), ['clip Slam 1']);
   assert.deepEqual(names('a.play_on("shoulder.R", "Carry") ; a.stop_on("tail")\na.look("head", kit.vec3(0.0, 1.0, 0.0))'), ['joint shoulder.R 1', 'clip Carry 1', 'joint tail 1', 'joint head 2']);
   assert.deepEqual(names('p.held(g.man, "hand.R", kit.Thing { shape: .Box })\nif a.passes("Walk", 0.8, [0.3, 0.7]) { s.play(.Step, kit.How {}) }'), ['joint hand.R 1', 'clip Walk 2']);
   assert.deepEqual(names('p.sprite_on(g.man, "hand.R", flash) ; p.line_on(g.man, "gun", kit.Vec3 {}, g.hit, 0.02, red, 4.0)\np.lamp_held(g.man, "hand.L", lamp)\np.tether(kit.at_joint(g.man, "belt", kit.Vec3 {}), kit.End { at: g.pod }, 0.03, blue, 2.0)'),

@@ -35,11 +35,12 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `solid.blood` | Collisions and rays | `kit.block`, `kit.ball`, `kit.cylinder`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.first_ball(...)`, `kit.walls(...)`, `kit.room(...)` |
 | `zone.blood` | Trigger volumes | `kit.zone(solid)`, `z.look(id, body) == .Entered` |
 | `walk.blood` | Character controller | `kit.walker(feet)`, `hero.step(wish, pressed_jump, holds_jump, level)` (0.4 m radius, 0.2 m steps, 45 deg slopes, coyote/jump buffer) |
+| `impact.blood` | Hit stop and camera shake | `kit.Impact {}`, `let .Some(i) = g.hit.step(i) else { return }`, `g.hit.lands(1.0)`, `p.camera = g.hit.seen(eye, mut p)` |
 | `camera.blood` | Static, offset, follow cameras | `kit.camera(from, to, 50.0)`, `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(feet, level)`, `eye.step(...)`, `eye.jump_to(...)` |
 | `mesh.blood` | Custom triangle meshes | `m.quad(a, b, c, d)`, `m.corner`, `m.painted`, `kit.ball_mesh(10)` |
 | `leaves.blood` | Real leaf foliage | `kit.leaves_on(body, leaf, seed)`, `kit.ivy_along(...)`, `kit.tuft(...)` |
 | `picture.blood` | Scene output | `p.add(kit.Thing { ... })`, `p.solid(...)`, `p.actor(...)`, `p.lamp(...)`, `p.sign(...)`, `p.reflect`, `p.sea`, `p.wet`, `p.beams`, `p.sun`, `p.sky`, `p.haze`, `p.mist`, `p.vivid` |
-| `actor.blood` | Skeleton figures (`.glb`) | `kit.actor("fox.glb", tall, place)`, `.play`, `.stride`, `.play_once`, `.stay`, `.stay_between`, `.play_on`, `.look`, `.point`, `.stop_point`, `.step`, `.passes`, `.jump_to` |
+| `actor.blood` | Skeleton figures (`.glb`) | `kit.actor("fox.glb", tall, place)`, `.play`, `.stride`, `.play_once`, `.act`, `.stay`, `.stay_between`, `.play_on`, `.look`, `.point`, `.stop_point`, `.step`, `.passes`, `.jump_to` |
 | `words.blood` | Resolution-independent HUD | `p.words.text`, `.box`, `.bar`, `.width(size, text)` |
 | `sound.blood`, `tone.blood` | Procedural + file audio | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { ... })`, `.retune`, `.sound`, `.sound_file`, `.loop_file`, `.loop_part`, `.preload` |
 | `effects.blood` | Deterministic VFX | `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, `p.debris` |
