@@ -431,6 +431,9 @@ test('letters of the game\'s own are there with its first words, and without the
     go();
     const narrower = await own.wide();
     fs.writeFileSync(g.file('assets/own.ttf'), 'no font');
+    // orc open sees the change a moment later and lets every open page begin anew. The next page is opened after that, or it is
+    // sent away while it is being read.
+    assert.ok(await until(() => o.said().includes('the page begins anew')), o.said());
     const broken = await first(), ours = await broken.wide();
     assert.ok(narrower < ours * 0.6, `${narrower} and ${ours}`);
     assert.ok(broken.said.some((s) => s.includes("assets/own.ttf can't be read as a font")), broken.said.join('\n'));
