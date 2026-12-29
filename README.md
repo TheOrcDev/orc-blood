@@ -39,9 +39,9 @@ Work in this empty folder with Blood, ORC BLOOD, and Bloodshot. Set up first; wh
 1. Get the official skill with `npx skills add TheOrcDev/orc-blood`, or read `../orc-blood/skills/orc-blood/SKILL.md` after cloning.
 2. Clone the engine beside this folder (`git clone https://github.com/TheOrcDev/orc-blood ../orc-blood` if it is missing) and run `node ../orc-blood/cli/orc.mjs doctor --install`. Ask first if your sandbox blocks network access or writing outside this folder.
 
-- Blood is the language we write in. Never guess its syntax; read `engine/docs/blood.md` and ask `orc blood`.
-- ORC BLOOD is the 3D engine, worked from files through one command, `orc`. Read the skill first, and inside a project read `AGENTS.md` and `engine/kit/README.md`.
-- Bloodshot (https://github.com/anomalyco/bloodshot) is the separate Blood tool for making detailed 3D models from code. Read `engine/docs/looks.md` and `../orc-blood/starters/art/README.md` for models and figures.
+- Blood is the language we write in. Never guess its syntax; read `../orc-blood/docs/blood.md` and ask `orc blood`.
+- ORC BLOOD is the 3D engine, worked from files through one command, `orc` (here: `node ../orc-blood/cli/orc.mjs`). Read the skill first, and inside a project read `AGENTS.md` and `engine/kit/README.md`.
+- Bloodshot (https://github.com/anomalyco/bloodshot) is the separate Blood tool for making detailed 3D models from code. Read `../orc-blood/docs/looks.md` and `../orc-blood/starters/art/README.md` for models and figures.
 
 Before you say something is finished, look at your own pictures of the models and the scene and fix what still looks rough.
 
