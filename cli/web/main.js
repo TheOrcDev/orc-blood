@@ -169,11 +169,23 @@ function live({ game, host, module, letters, words }, cover) {
   });
   addEventListener('keyup', (e) => up(e.code));
   addEventListener('blur', none);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) none(); });
   const aim = (e) => { [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even); };
   // In a game that can be played with one finger only the first one counts, and until it goes up nothing else, not even a mouse.
   let finger = null;
   const another = (e) => touch && (finger ? e.pointerId !== finger.pointerId : !e.isPrimary);
-  addEventListener('pointerup', (e) => { if (another(e)) return; finger = null; up(`Mouse${e.button}`); });
+  // While one button of the mouse is down, a browser tells of the others only as a move. `buttons` has all that are down at
+  // that moment, the right one before the middle one, and is right again even after one went up unseen.
+  const clicked = new Set(), bit = (b) => [1, 4, 2][b] ?? 1 << b;
+  const released = (e) => { if (e.pointerType === 'mouse') for (const b of clicked) if (!(e.buttons & bit(b))) { clicked.delete(b); up(`Mouse${b}`); } };
+  const press = (e) => { if (e.pointerType === 'mouse') clicked.add(e.button); down(`Mouse${e.button}`); };
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || another(e)) return;
+    released(e);
+    const fresh = e.button >= 0 && e.buttons & bit(e.button);
+    if (fresh && e.target === canvas && (mouse !== 'look' || loose || document.pointerLockElement === canvas)) press(e);
+  });
+  addEventListener('pointerup', (e) => { if (another(e)) return; finger = null; up(`Mouse${e.button}`); released(e); });
   if (touch) {
     addEventListener('pointermove', (e) => { if (!another(e)) aim(e); });
     // The system took the finger away, for a call or a gesture of its own: then it was no tap either.
@@ -186,17 +198,18 @@ function live({ game, host, module, letters, words }, cover) {
   // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
   let had = false, loose = false, near = false;
   const refused = () => { loose = !had; };
-  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } });
+  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
   document.addEventListener('pointerlockerror', refused);
   document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     if (e.isPrimary && e.pointerType === finger?.pointerType) finger = null;      // nobody told that the one before went up
     if (another(e)) return;
+    released(e);
     if (touch) { finger = e; aim(e); }      // a finger has no way to where it comes down, so nothing told of the place before
     // The first click only takes the mouse.
     if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose) return; }
-    down(`Mouse${e.button}`);
+    press(e);
   });
   addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
