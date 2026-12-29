@@ -7,6 +7,9 @@ struct Grip {
     was_much: f32 = 0.0, much: f32 = 0.0, goes: bool = false
 }
 pub struct SeenReach { pub root: str, pub tip: str, pub on: Option<str>, pub pole: Option<Vec3>, pub to: Vec3, pub much: f32 }
+@derive(Copy)
+pub struct Slope { pub place: Vec3, pub up: Vec3 }
+
 priv fn Actor.grip(mut a: Actor, root: str) -> u64 {
     note(mut a.joints, root)
     let k = a.grips.view_of().find_index { r => r.root == root } ?? a.grips.len()
@@ -39,6 +42,7 @@ pub fn Actor.stop_reach(mut a: Actor, root: str) {
 fn Actor.step_grips(mut a: Actor, put: bool) {
     for i in 0..a.grips.len() {
         let r = a.grips[i].clone()
+        if r.tip.is_empty() { continue }
         r.was = if put || r.much == 0.0 { r.to } else { r.now }
         r.now = r.to
         r.was_much = r.much
@@ -47,4 +51,32 @@ fn Actor.step_grips(mut a: Actor, put: bool) {
         a.grips[i] = move r
     }
     a.grips.retain { r => !(r.goes && r.much == 0.0 && r.was_much == 0.0) }
+}
+
+/// The nearest 32 solids by their bounds. Replaces the last ground, including any slopes.
+pub fn Actor.ground(mut a: Actor, solids: [Solid]) {
+    a.floors.clear()
+    a.slopes.clear()
+    a.bad_ground = false
+    let distances: Vec<f32> = []
+    let last = 0u64
+    for s in solids {
+        let (lo, hi) = s.bounds()
+        if !(lo.is_finite() && hi.is_finite() && s.yaw.is_finite()) { a.bad_ground = true ; continue }
+        let d = a.at.far_from(vec3(a.at.x.clamp(lo.x, hi.x), a.at.y.clamp(lo.y, hi.y), a.at.z.clamp(lo.z, hi.z)))
+        if distances.len() < 32 {
+            if !distances.is_empty() && d > distances[last] { last = distances.len() }
+            distances.push(d)
+            a.floors.push(s)
+        } else if d < distances[last] {
+            distances[last] = d
+            a.floors[last] = s
+            for i in 0..distances.len() { if distances[i] > distances[last] { last = i } }
+        }
+    }
+}
+/// Add a plane through place with this upward normal. Start each set with ground.
+pub fn Actor.slope(mut a: Actor, place: Vec3, up: Vec3) {
+    if !place.is_finite() || !up.is_finite() || !(up.y > 0.0001) || a.slopes.len() >= 4 { a.bad_ground = true ; return }
+    a.slopes.push(Slope { place, up })
 }

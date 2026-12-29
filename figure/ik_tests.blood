@@ -102,3 +102,45 @@ test "a reach follows the mixed pose, respects world size and leaves a hand hold
     f.act(b, a)
     assert spot(f.place(j(3))).minus(r.to).length() < 0.001
 }
+
+test "a shin that carries its shoe bends towards the step without an ankle joint" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let feet = Feet { mark: b.mark, low: 0.0, tall: 2.0, legs: [
+        Leg { hip: 1, knee: .None, ankle: 2, joints: [1, 2, 3, 4], sole: [(2, 1.0, v3(0.0, -0.5, 0.0))] },
+    ] }
+    f.places[1] = model.Trs { move_by: v3(0.0, 1.0, 0.0) }.to_affine()
+    f.places[2] = model.Trs { move_by: v3(0.0, 0.5, 0.0) }.to_affine()
+    f.on_ground(b, feet, [.Plane { place: v3(0.0, 0.25, 0.0), up: v3(0.0, 1.0, 0.0) }])
+    assert close(feet.legs[0].at(f.places), v3(0.0, 0.25, 0.0))
+}
+
+test "empty floors and reaches leave the print and look unchanged" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let a = Act { cues: [Cue { clip: "lift", at: 0.3 }], gazes: [Gaze { joint: "lamp", to: v3(1.0, 0.0, 0.0) }] }
+    f.act(b, a)
+    let was = f.places.clone()
+    f.planted(b, a, b.feet())
+    for i in 0..was.len() { assert was[i].m == f.places[i].m }
+}
+
+test "a swinging foot clears a riser without a jump at the edge" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let feet = Feet { mark: b.mark, low: 0.0, tall: 1.8, legs: [
+        Leg { hip: 1, knee: .Some(2), ankle: 3, joints: [1, 2, 3], sole: [(3, 1.0, model.Vec3 {})] },
+    ] }
+    let previous = 0.10f32
+    for i in 0..41u32 {
+        let z = (i.to_f32() - 30.0) * 0.02
+        f.places[1] = model.Trs { move_by: v3(0.0, 1.0, z) }.to_affine()
+        f.places[2] = model.Trs { move_by: v3(0.0, 0.55, z + 0.10) }.to_affine()
+        f.places[3] = model.Trs { move_by: v3(0.0, 0.10, z) }.to_affine()
+        f.on_ground(b, feet, [.Box { middle: v3(0.0, 0.125, 0.5), half: v3(0.5, 0.125, 0.5), yaw: 0.0 }])
+        let height = feet.legs[0].at(f.places).y
+        assert (height - previous).abs() < 0.02
+        if z >= 0.0 { assert height > 0.34 }
+        previous = height
+    }
+}

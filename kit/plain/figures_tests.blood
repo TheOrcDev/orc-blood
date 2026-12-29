@@ -439,6 +439,43 @@ test "the standing foot stays on its print in a turn, even if the first picture 
     }
 }
 
+test "three and four joint legs stand on two steps and a slope without moving the actor" {
+    for hock in [false, true] {
+        let m = a_guest()
+        for side in [-10.0f32, 10.0] {
+            let j = m.nodes.len()
+            m.nodes.push(a_node(if side < 0.0 { "left" } else { "right" }, .Some(0), v3(side, 90.0, 0.0)))
+            m.nodes.push(a_node(if side < 0.0 { "knee.L" } else { "knee.R" }, .Some(j), v3(0.0, -50.0, 0.0)))
+            if hock { m.nodes.push(a_node(if side < 0.0 { "hock.L" } else { "hock.R" }, .Some(j + 1), v3(0.0, -25.0, 0.0))) }
+            let ankle = m.nodes.len()
+            m.nodes.push(a_node(if side < 0.0 { "heel" } else { "toe" }, .Some(ankle - 1), v3(0.0, if hock { -25.0 } else { -50.0 }, 0.0)))
+            m.skins[0].joints.push(ankle)
+            m.skins[0].inverse_bind.push(model.Trs { move_by: v3(-side, 10.0, 0.0) }.to_affine())
+            m.skins[0].reach.push(model.Box3 {})
+        }
+        m.meshes[0].skin[0] = 3
+        m.meshes[0].skin[12] = 4
+        let p = Painter.new(0)
+        p.prepare([])
+        let cast = cast_of(["post.glb"], mut p)
+        cast.enters(0, figure.of(move m)?, 0, mut p)
+        let s = Set2 { p, cast }
+        let a = post(2.0, kit.Vec3 {})
+        a.ground([kit.block(kit.vec3(0.5, 0.05, 0.0), kit.vec3(1.0, 0.2, 1.0)), kit.block(kit.vec3(-0.5, -0.2, 0.0), kit.vec3(1.0, 0.2, 1.0))])
+        a.step(kit.Vec3 {}, kit.AHEAD)
+        let _ = s.cast.stand_up(a, 1.0)
+        assert close_to(s.spot(0, "heel", model.Vec3 {}), kit.vec3(0.1, 0.15, 0.0))
+        assert close_to(s.spot(0, "toe", model.Vec3 {}), kit.vec3(-0.1, -0.1, 0.0))
+        assert close_to(s.spot(0, "root", model.Vec3 {}), kit.Vec3 {})
+        assert a.seen(1.0).at == kit.Vec3 {}
+        a.ground([])
+        a.slope(kit.Vec3 {}, kit.vec3(-0.466308, 1.0, 0.0))
+        let _ = s.cast.stand_up(a, 1.0)
+        assert close_to(s.spot(0, "heel", model.Vec3 {}), kit.vec3(0.1, 0.0466308, 0.0))
+        assert close_to(s.spot(0, "toe", model.Vec3 {}), kit.vec3(-0.1, -0.0466308, 0.0))
+    }
+}
+
 test "a hand follows an offset in held axes through a moving clip" {
     let m = a_guest()
     m.nodes.push(a_node("tip", .Some(2), v3(-40.0, 0.0, 0.0)))

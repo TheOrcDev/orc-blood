@@ -14,12 +14,13 @@ pub struct Over { pub from: str, pub cues: Vec<Cue>, pub shows: f32 = 1.0, pub f
 pub struct Gaze { pub joint: str, pub tip: Option<str> = .None, pub to: model.Vec3, pub much: f32 = 1.0, pub most: f32 = 1.2 }
 
 /// What a figure does in one picture. The shares of `cues` add up to 1.
-pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [], pub reaches: Vec<Reach> = [] }
+pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [], pub reaches: Vec<Reach> = [], pub floors: Vec<Floor> = [] }
 
 /// Poses it. `at`, `turn` and `size` are the figure's, as ever. What isn't in the file is left out: `Body.lacks` says what.
 pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
     if f.mark != b.mark { return }
     f.clips_of(b, a)
+    if !a.floors.is_empty() { f.grounded(b, a, b.feet()) }
     f.reaching(b, a.reaches)
 }
 fn Figure.clips_of(mut f: Figure, b: Body, a: Act) {
@@ -39,6 +40,7 @@ fn Figure.clips_of(mut f: Figure, b: Body, a: Act) {
     f.mix.apply(b.model, .Sum, mut f.pose)
     for (at, much) in f.shapes { f.pose.morphs[at] = much }
     f.aims.clear()
+    if !a.floors.is_empty() { f.lay_out(b, true) ; return }
     for g in a.gazes {
         let .Some(joint) = b.model.find_node(g.joint) else { continue }
         let much = part(g.much)
