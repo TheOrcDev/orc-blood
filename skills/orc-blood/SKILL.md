@@ -1,6 +1,6 @@
 ---
 name: orc-blood
-description: Build, change, check, see, play and publish small 3D games with ORC BLOOD, a game engine in Blood 0.0.23 worked from files with one command, orc (pure Blood core, ships with a WebGPU browser runner and headless software rendering). Use when somebody wants a new 3D game made with ORC BLOOD, or when a folder has workspace.blood, game/game.blood, engine/kit or plays/*.play. Not for other engines, 2D pages or games for several players.
+description: Build, change, check, see, play and publish 3D games with ORC BLOOD, a game engine in Blood 0.0.23 worked from files with one command, orc (pure Blood core, ships with a WebGPU browser runner and headless software rendering). Use when somebody wants a new 3D game made with ORC BLOOD, or when a folder has workspace.blood, game/game.blood, engine/kit or plays/*.play. Not for other engines, 2D pages or games for several players.
 license: MIT OR Apache-2.0
 ---
 

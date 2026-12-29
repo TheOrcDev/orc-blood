@@ -1,4 +1,4 @@
-# kit: what small games are made of
+# kit: what games are made of
 
 **What can't be guessed:**
 - **Metres**, seconds, radians. `kit.degrees(30.0)` turns degrees into radians. Only two things take degrees: the lens of `kit.camera(from, to, 50.0)` and `Follow.lens`. The field `Camera.lens` itself is in radians.
