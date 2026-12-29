@@ -28,7 +28,7 @@ Write a list of what fills the picture most and longest: what the player steers,
 | A thing beside the way | 1,000 to 3,000 | 512, or 1024 if one stands close to it |
 | What stands there a hundred times | 300 | 512 |
 
-Nearly all the weight of a model is its pictures: with 1024 about 0.4 to 0.9 MB from `orc make`, and about 1.3 MB from other tools. Stay below 20 MB for the whole game, for people wait while it loads. That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
+Nearly all the weight of a model is its pictures: with 1024 about 0.4 to 0.9 MB from `orc make`, and about 1.3 MB from other tools. Stay below 20 MB for the whole game, for people wait while it loads. On the graphics card every picture is unpacked with all its smaller sizes: a 1024 x 1024 picture takes about 5.6 MB and a 2048 x 2048 picture takes about 22.4 MB regardless of how small the file is on disk, and a material usually has three of them (colour, relief and roughness/metal). That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
 
 ## 2. Sculpt and bake
 Shapes from code (`kit.Mesh`) can't carry pictures. What one looks at most becomes a file with baked ones, and `orc doctor` decides how:

@@ -22,13 +22,13 @@ Checks prerequisites and installs pinned Blood 0.0.26, LLVM, Playwright, and hea
 Creates a game folder outside the `orc-blood` repo (`NAME` must be empty except dotfiles like `.git` or `.claude`, and what `npx skills add` places there). Copies `engine/` (kit, docs, `engine/art/sculpt.mjs`), starter `game/`, `assets/`, `plays/`, `CREDITS.md`, and `AGENTS.md`.
 
 ### `orc check [--quick | --tests] [--json]`
-Checks types, folder rules, missing files, shaders, figure clip/joint string literals, sounds, unit tests, and every kept play in `plays/kept.json`.
+Checks types, folder rules, missing files, shaders, figure clip/joint string literals, sounds, unit tests, and every kept play in `plays/kept.json`. Emits a `LOOK` hint (without failing) when loaded `.glb` models exceed safe decoded GPU memory limits on any quality level.
 - `--quick`: types, folder rules, and clip/joint names in seconds (inner loop).
 - `--tests`: `--quick` plus native unit tests (for tuning numbers).
 - Always ends by listing what it did **not** check — report that honestly to the user.
 
 ### `orc see [PLAY] [options]`
-Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (software WebGPU: for looks and errors, never for FPS benchmarks). Reports light counts (`drawn.lights` with `--json`) for games exporting `orc_draw_stats`.
+Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (software WebGPU: for looks and errors, never for FPS benchmarks). Reports light counts (`drawn.lights` with `--json`) for games exporting `orc_draw_stats`, and memory weight (`drawn.memory` with `textureBytes` for sampled pictures, `screenBytes` for render targets/shadows/reflections, `bufferBytes`, `wasmBytes`, `peakWaitingBytes` as the largest command-stream hand-over, and `heaviestModels` for loaded `.glb` files).
 - **Batch moments and cameras in one run** (one browser startup):
   ```sh
   orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6 --size 1440x810
