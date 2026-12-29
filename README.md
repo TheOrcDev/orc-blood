@@ -98,6 +98,7 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 | `open` | The game in your own browser, built again when a file changes |
 | `speed` | Pictures a second on this computer's own graphics card, and how much of the processor the game takes. On a Mac, leaves out what other programs disturbed |
 | `make` | A model out of a shape written as formulas: triangles, baked pictures, joints and clips. Needs clang 16 or newer |
+| `move` | Movements written in `models/`, put onto a `.glb` that has a skeleton already. Needs clang 16 or newer |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences, the game and its models packed. Asks whose each model, picture, sound and font is. You put it online yourself |

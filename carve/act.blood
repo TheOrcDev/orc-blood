@@ -68,11 +68,11 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                 }
                 .Curl(name_of, x, y, z) => {
                     let found: Option<u64> = .None
-                    for i in 0..r.rows.len() { if r.rows[i].name == name_of && joints_of(r.rows[i]) > 1 && r.rows[i].does != .Neck { found = .Some(i) } }
+                    for i in 0..r.rows.len() { if r.rows[i].name == name_of && curls(r.rows[i]) { found = .Some(i) } }
                     let .Some(i) = found else {
                         let all = ""
-                        for l in r.rows { if joints_of(l) > 1 && l.does != .Neck && l.does != .Back && l.does != .Leg && l.does != .Arm { all = if all == "" { l.name.clone() } else { "$all, ${l.name}" } } }
-                        fail beyond("$name curls $name_of, and it has no line of that name with more than one joint. It has: ${if all == "" { "none" } else { all }}")
+                        for l in r.rows { if curls(l) { all = if all == "" { l.name.clone() } else { "$all, ${l.name}" } } }
+                        fail beyond("$name curls $name_of, and it has no .Follow or .Stiff line of that name with more than one joint. It has: ${if all == "" { "none" } else { all }}")
                     }
                     if plumb(r.rows[i]) { fail beyond("$name curls $name_of, but that hangs straight down and swings by its weight: carve it at a slant") }
                     let each = number(name, key.at, at3(x, y, z), 36000.0)?.mul(1.0 / joints_of(r.rows[i]).to_f32())
@@ -116,6 +116,8 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
     }
     all
 }
+/// Which lines `.Curl` takes: the joints of a back, a neck, a leg and an arm go where the gait, the head and the feet need them.
+priv fn curls(l: Row) -> bool { joints_of(l) > 1 && l.does != .Neck && l.does != .Back && l.does != .Leg && l.does != .Arm }
 /// Leans an upright figure ahead from the hips, and its head back up again.
 priv fn bow(r: Rig, mut p: Pose3, by: f32) {
     p.turns[0] = at3(by, 0.0, 0.0)

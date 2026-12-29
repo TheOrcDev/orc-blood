@@ -1,5 +1,5 @@
 // Reads a .glb with a skeleton once, safely and capped, and writes a new .glb with animations added.
-// Keeps every mesh, material, skin and asset.copyright untouched; replaces animations cleanly with 4-byte aligned data.
+// Keeps every mesh, material, skin and what asset says of copyright, author and licence untouched; replaces animations cleanly with 4-byte aligned data.
 import { plainly } from './apart.mjs';
 import { stopped } from './say.mjs';
 
@@ -17,6 +17,8 @@ export const MAX_ACCESSORS = 65536;
 export const MAX_CLIPS = 100;
 export const MAX_MOMENTS = 2000;
 export const MAX_HELD = 1000;
+/** What asset.extras and asset.extensions may hold together, as text: author, licence and source, and no more. */
+export const MAX_CREDITS = 64 * 1024;
 const MAX_COORD = 1e6;
 const MAX_WORLD = 1e9;
 const MAX_COUNT = 5_000_000;
@@ -161,6 +163,17 @@ const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
+/** How far a world matrix is from a turn with one scale for all three directions (mirrored or not): 0 for such a one, and
+ *  about twice the stretch for the others, 0.02 for 1.01 beside 1. */
+function unevenness(w) {
+  const c = [[w[0], w[1], w[2]], [w[4], w[5], w[6]], [w[8], w[9], w[10]]];
+  const mean = (dot3(c[0], c[0]) + dot3(c[1], c[1]) + dot3(c[2], c[2])) / 3;
+  let most = 0;
+  for (let a = 0; a < 3; a++) for (let b = a; b < 3; b++) most = Math.max(most, Math.abs(dot3(c[a], c[b]) / mean - (a === b ? 1 : 0)));
+  return most;
+}
+const EVEN = 0.002;      // a thousandth of stretch: on a leg of a metre less than a millimetre
+
 /** Checks non-singularity of the 3x3 linear part of a world matrix and returns { inv, ortho }. */
 function linearOf(w) {
   const a00 = w[0], a10 = w[1], a20 = w[2];
@@ -246,6 +259,9 @@ export function readSkeleton(rawBytes) {
   }
   if (has(json.asset, 'copyright') && (typeof json.asset.copyright !== 'string' || json.asset.copyright.length > 4096)) {
     throw broken('its asset.copyright is broken');
+  }
+  if (Buffer.byteLength(JSON.stringify([json.asset.extras, json.asset.extensions])) > MAX_CREDITS) {
+    throw broken(`what its asset says in extras and extensions is over ${MAX_CREDITS / 1024} KB`, 'Leave only author, licence and source there.');
   }
 
   for (const k of ['accessors', 'animations', 'buffers', 'bufferViews', 'cameras', 'images', 'materials', 'meshes', 'nodes', 'samplers', 'scenes', 'skins', 'textures']) {
@@ -470,6 +486,14 @@ export function readSkeleton(rawBytes) {
       p = parent[p];
     }
     joints.push({ index: i, node: nodeIdx, up: upJoint, name: rawName, at: restPos[nodeIdx] });
+    // Under a node that is stretched unevenly a turn is none any more: no rotation in the file could say where the joint has to go.
+    // The joint's own stretch does no harm as long as nothing hangs on it.
+    let by = parent[nodeIdx];
+    if (by !== -1 && unevenness(worldMat[by]) > EVEN) {
+      while (parent[by] !== -1 && unevenness(worldMat[parent[by]]) > EVEN) by = parent[by];
+      const s = restScale[by].map((x) => +x.toPrecision(4));
+      throw broken(`its skeleton is stretched unevenly: node ${by} (${plainly(nodes[by].name ?? '') || 'unnamed'}) has the scale ${s.join(', ')}, and its joints hang on it`, 'Apply the scale in the program that made it, or give all three directions the same one.');
+    }
   }
 
   // Existing animations are kept (same-named ones replaced), so validate their structure and cap their count.
@@ -587,7 +611,8 @@ export function applyMoves(skeleton, movesBytes) {
   doc.asset = {
     version: '2.0',
     generator: MOVE_GENERATOR,
-    ...(has(skeleton.json.asset, 'copyright') ? { copyright: skeleton.json.asset.copyright } : {}),
+    // who made it and under which licence stays with the model: programs write it into any of the three
+    ...Object.fromEntries(['copyright', 'extras', 'extensions'].filter((k) => has(skeleton.json.asset, k)).map((k) => [k, skeleton.json.asset[k]])),
   };
   doc.bufferViews = doc.bufferViews ? [...doc.bufferViews] : [];
   doc.accessors = doc.accessors ? [...doc.accessors] : [];

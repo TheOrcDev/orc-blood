@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readGlb } from '../lib/glb.mjs';
-import { MOVE_GENERATOR, applyMoves, decodeMoves, encodeRest, readSkeleton } from '../lib/skeleton.mjs';
+import { MAX_CREDITS, MOVE_GENERATOR, applyMoves, decodeMoves, encodeRest, readSkeleton } from '../lib/skeleton.mjs';
 
 /** Packs a JSON object and optional BIN buffer into a valid 4-byte-aligned .glb. */
 export function makeGlb(json, bin = Buffer.alloc(0)) {
@@ -25,7 +25,7 @@ export function makeGlb(json, bin = Buffer.alloc(0)) {
 }
 
 /** Minimal valid skinned .glb with configurable nodes, skin, copyright, animations, and raw bin length. */
-function minimalSkinned({ nodes, joints, copyright, animations, extraBin = 0, ibms } = {}) {
+function minimalSkinned({ nodes, joints, copyright, asset, animations, extraBin = 0, ibms } = {}) {
   // 3 vertices: positions (36 B) + normals (36 B) + joints u8x4 (12 B) + weights f32x4 (48 B) + indices u16x3 (6 B) + pad
   const pos = Buffer.from(new Float32Array([0, 0, 0, 0.2, 0, 0, 0, 1, 0]).buffer);
   const nrm = Buffer.from(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]).buffer);
@@ -39,7 +39,7 @@ function minimalSkinned({ nodes, joints, copyright, animations, extraBin = 0, ib
   const bin = Buffer.concat([pos, nrm, j0, w0, idx, pad2, ibmBuf, tail]);
   const ibmOff = pos.length + nrm.length + j0.length + w0.length + idx.length + pad2.length;
   const doc = {
-    asset: { version: '2.0', generator: 'Other Tool', ...(copyright !== undefined ? { copyright } : {}) },
+    asset: { version: '2.0', generator: 'Other Tool', ...(copyright !== undefined ? { copyright } : {}), ...asset },
     scene: 0,
     scenes: [{ nodes: [0, (nodes?.length ?? 2)] }],
     nodes: [
@@ -355,6 +355,42 @@ test('non-plain rests, cm armature scale, negative mirror, intermediate nodes, c
   for (let k = 0; k < 3; k++) {
     assert.ok(Math.abs(mw1[2][12 + k] - mirChest1[k]) < 1e-4, `mirrored chest[${k}]: ${mw1[2][12 + k]} vs ${mirChest1[k]}`);
   }
+});
+
+test('who made a file and under which licence stays in it, wherever its program wrote that down', () => {
+  const asset = {
+    copyright: '(c) Somebody',
+    extras: { author: 'Somebody', license: 'CC-BY-4.0', source: 'https://example.com/figure', title: 'Figure' },
+    extensions: { KHR_xmp_json_ld: { packet: 0 } },
+  };
+  const turn = makeMovesBin([{ name: 'Nod', seconds: 1, round: 2, moments: 2, tracks: [{ joint: 1, quat: [[0, 0, 0, 1], [0.1, 0, 0, Math.sqrt(0.99)]] }] }]);
+  const through = (a) => readGlb(applyMoves(readSkeleton(minimalSkinned({ asset: a }).bytes), turn).bytes).json.asset;
+  assert.deepEqual(through(asset), { version: '2.0', generator: MOVE_GENERATOR, ...asset });
+  assert.deepEqual(through({}), { version: '2.0', generator: MOVE_GENERATOR });
+  // nothing in there takes the place of orc's own two lines
+  assert.equal(through({ extras: { generator: 'x', version: '9' } }).generator, MOVE_GENERATOR);
+  // too much of it is refused and never left out without a word
+  assert.throws(() => readSkeleton(minimalSkinned({ asset: { extras: { text: 'x'.repeat(MAX_CREDITS) } } }).bytes), /extras and extensions is over 64 KB/);
+});
+
+test('a skeleton that is stretched unevenly is refused with the name of the node, and an even or a mirrored one is not', () => {
+  const rig = (armature, hips = [1, 1, 1], chest = [1, 1, 1]) => minimalSkinned({
+    nodes: [
+      { name: 'Scene root', children: [1] },
+      { name: 'Armature', scale: armature, children: [2] },
+      { name: 'hips', translation: [0, 1, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: hips, children: [3] },
+      { name: 'chest', translation: [0, 0.4, 0], scale: chest },
+    ],
+    joints: [2, 3],
+  }).bytes;
+  for (const s of [[1.15, 1, 1.15], [1, 1.5, 1], [-1, 1, 1.02], [0.01, 0.0101, 0.01]]) {
+    assert.throws(() => readSkeleton(rig(s)), (e) => /stretched unevenly: node 1 \(Armature\) has the scale /.test(e.message) && /Apply the scale/.test(e.fix), String(s));
+  }
+  // in the skeleton itself it is the joint that is named, for the one below hangs on it
+  assert.throws(() => readSkeleton(rig([1, 1, 1], [1, 1.2, 1])), /node 2 \(hips\) has the scale 1, 1\.2, 1/);
+  for (const s of [[1, 1, 1], [0.01, 0.01, 0.01], [-1, 1, 1], [-2, -2, -2], [1, 1.0000001, 0.9999999]]) assert.equal(readSkeleton(rig(s)).joints.length, 2, String(s));
+  // nothing hangs on the last joint, so its own stretch turns along with it and does no harm
+  assert.equal(readSkeleton(rig([1, 1, 1], [1, 1, 1], [1, 1.3, 1])).joints.length, 2);
 });
 
 test('decodeMoves rejects truncated, non-finite, duplicate, or out-of-range movement binaries', () => {

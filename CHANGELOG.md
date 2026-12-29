@@ -14,7 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc model` takes the feet that a file of `orc make` names, instead of guessing them, and says nothing of feet for a snake or a door.
 - `orc make`: a shape with `fn figure` says where the lines through its body run and how fast it goes, and gets a skeleton that walks and trots, on two legs or four, with feet that stay where they stand. `docs/models.md`, "A figure that walks".
 - `orc make`: `.Act` for blows, leaps, falls and machines as poses in time, `.Rest` for one who stands and breathes, `.GoWith` and `.RestWith` for one who carries something. `docs/models.md`, "Blows, leaps, and things that open".
-- `orc move NAME --onto FILE.glb`: puts movements written with `impl carve.Moves` (`figure` with `joints: [..]` in place of `points`, plus `clips` and `pose`) onto an existing `.glb` with a skeleton, writes a new `assets/NAME.glb` without touching `FILE.glb`, keeps `asset.copyright`, and checks the result with `orc model`. `docs/models.md`, "A file with a skeleton of its own: orc move".
+- `orc move NAME --onto FILE.glb`: puts movements written with `impl carve.Moves` (`figure` with `joints: [..]` in place of `points`, plus `clips` and `pose`) onto an existing `.glb` with a skeleton, writes a new `assets/NAME.glb` without touching `FILE.glb`, keeps what `asset` says of copyright, author and licence, and checks the result with `orc model`. `docs/models.md`, "A file with a skeleton of its own: orc move".
 
 ## 0.2.1 (2026-12-29)
 

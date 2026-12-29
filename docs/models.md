@@ -172,7 +172,7 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 
 ### A file with a skeleton of its own: orc move
 
-A `.glb` that already has a skeleton (such as a person made elsewhere) gets its movements from the same `figure` function, in `impl carve.Moves` instead of `Shape`, with `joints` from the file in place of `points`. Run `orc model FILE.glb` first to see its joint names, then write `models/hero.blood` and run `orc move hero --onto raw/hero.glb`:
+A `.glb` that already has a skeleton (such as a person made elsewhere) gets its movements from the same `figure` function, in `impl carve.Moves` instead of `Shape`, with `joints` from the file in place of `points`. Run `orc model FILE.glb` first to see its joint names, then write `models/NAME.blood` and run `orc move NAME --onto FILE.glb`. With `hero` for NAME:
 
 ```blood move
 namespace models
@@ -194,7 +194,8 @@ impl carve.Moves for Hero {
 ```
 
 - List the left and right sides as two lines with their real joint names from the file (not `both: true`). `.Turn`, `.Hold` and `pose` use those joint names too; `.Put`, `.Hold` and `.Free` name the limb by its line's `name` (`"arm.R"`, `"leg.L"`). For a four-legged figure whose skeleton has shoulder blade joints, name one on each front `.Leg` line with `blade: "FLBlade"`.
-- `orc move` reads `FILE.glb` once itself, checks its bounds and tree, writes only `assets/NAME.glb` (never over `FILE.glb`), keeps the file's own animations (replacing any of the same name and saying so), keeps `asset.copyright`, and runs `orc model` with the movement checks on the new file.
+- `orc move` reads `FILE.glb` once itself, checks its bounds and tree, writes only `assets/NAME.glb` (never over `FILE.glb`), keeps the file's own animations (replacing any of the same name and saying so), keeps what `asset` says of copyright, author and licence (`copyright`, `extras`, `extensions`), and runs `orc model` with the movement checks on the new file.
+- The file has to be in metres and to look to +z, as it stands in the scene: an armature scaled by 0.01 is all right. One that is stretched unevenly above its joints, 1.15, 1, 1.15 for example, is refused, for its feet would slide: apply the scale in the program that made it.
 - It runs `models/` with the same limits as `orc make`: no files, programs or network, and no names from `FILE.glb` ever enter program text. Still, don't call it in a game you don't trust.
 
 ### Movements by hand
