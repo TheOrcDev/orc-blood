@@ -10,7 +10,8 @@ pub struct Cue { pub clip: str, pub at: f64, pub share: f32 = 1.0, pub once: boo
 /// and if that is short, it also comes faster than its share, so that it is seen in full.
 pub struct Over { pub from: str, pub cues: Vec<Cue>, pub shows: f32 = 1.0, pub fade: f64 = 0.2 }
 /// A joint whose front goes towards a place in the world, `most` radians at most away from the clip, and only so `much` of the way, 0 to 1.
-pub struct Gaze { pub joint: str, pub to: model.Vec3, pub much: f32 = 1.0, pub most: f32 = 1.2 }
+/// With a tip, turns the limb so that this joint further out points that way.
+pub struct Gaze { pub joint: str, pub tip: Option<str> = .None, pub to: model.Vec3, pub much: f32 = 1.0, pub most: f32 = 1.2 }
 
 /// What a figure does in one picture. The shares of `cues` add up to 1.
 pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [] }
@@ -38,7 +39,9 @@ pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
         let .Some(joint) = b.model.find_node(g.joint) else { continue }
         let much = part(g.much)
         if much <= 0.0 { continue }
-        f.aim(Aim { joint, next: .None, to: .Some(g.to), most: g.most, much })
+        let next: Option<u64> = if g.tip is .Some(name) { b.model.find_node(name) } else { .None }
+        if g.tip.is_some() && next.is_none() { continue }
+        f.aim(Aim { joint, next, to: .Some(g.to), most: g.most, much })
     }
     // parents first: a neck starts from where its chest really is, however much of its way that goes
     f.lay_out(b, true)
@@ -81,7 +84,7 @@ pub fn Body.lacks(b: Body, a: Act, file: str) -> Option<Trouble> {
     let clips: Vec<str> = [q.clip.clone() for q in a.cues]
     let joints: Vec<str> = []
     for o in a.over { joints.push(o.from.clone()) ; for q in o.cues { clips.push(q.clip.clone()) } }
-    for g in a.gazes { joints.push(g.joint.clone()) }
+    for g in a.gazes { joints.push(g.joint.clone()) ; if g.tip is .Some(name) { joints.push(name.clone()) } }
     b.lacks_names(clips, joints, file)
 }
 /// The same for names alone: all that a game ever asked for, for example.
