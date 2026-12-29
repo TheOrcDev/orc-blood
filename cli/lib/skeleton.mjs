@@ -512,11 +512,11 @@ export function decodeMoves(rawBytes, jointCount) {
     if (heldCount > MAX_HELD) throw Error(`the clip ${plainly(name)} holds more than ${MAX_HELD} joints`);
     const held = [];
     for (let h = 0; h < heldCount; h++) {
-      const joint = u32(), from = f32(), to = f32();
-      if (!(joint < jointCount && from >= 0 && from <= 1 && to > from && to <= from + 1)) {
+      const joint = u32(), from = f32(), to = f32(), onRaw = u32(), on = onRaw === 0 ? -1 : onRaw - 1;
+      if (!(joint < jointCount && on < jointCount && on !== joint && from >= 0 && from <= 1 && to > from && to <= from + 1)) {
         throw Error(`the clip ${plainly(name)} holds a joint that can't be`);
       }
-      held.push({ joint, from, to });
+      held.push({ joint, from, to, ...(on >= 0 ? { on } : {}) });
     }
     const movedCount = u32();
     if (movedCount > jointCount) throw Error(`the clip ${plainly(name)} moves more joints than the skeleton has`);
@@ -599,6 +599,7 @@ export function applyMoves(skeleton, movesBytes) {
   const speeds = Object.create(null);
   const told = [];
   const clipMeta = [];
+  const checkClips = [];
 
   for (const clip of clips) {
     const { name, seconds, speed, moments, held, tracks } = clip;
@@ -681,7 +682,18 @@ export function applyMoves(skeleton, movesBytes) {
     moved[name] = movedNames;
     if (speed) speeds[name] = +speed.toFixed(3);
     told.push(`${name}: ${+seconds.toFixed(2)} s${speed ? `, made for ${+speed.toFixed(3)} metres a second` : ''}, moves ${movedNames.join(', ')}`);
-    clipMeta.push({ name, seconds, speed, held });
+    const nodeHeld = held.map((h) => ({ node: joints[h.joint].node, from: h.from, to: h.to, ...(h.on !== undefined ? { on: joints[h.on].node } : {}) }));
+    clipMeta.push({ name, seconds, speed, round: clip.round, held: nodeHeld });
+    checkClips.push({ name, seconds, speed, round: clip.round, held: nodeHeld });
+  }
+
+  // Record which skin joints are feet so orc model and moves-check know without guessing.
+  // Include both heel and toe when both are held: external rigs often bind boot geometry to the ankle/foot bone.
+  if (doc.skins?.length && checkClips.length && checkClips.every((c) => c.round !== undefined)) {
+    const skin0 = doc.skins[0];
+    const footNodes = [...new Set(checkClips.flatMap((c) => c.held.filter((h) => h.on === undefined).map((h) => h.node)))];
+    const feet = footNodes.map((n) => skin0.joints.indexOf(n)).filter((i) => i >= 0).sort((a, b) => a - b);
+    skin0.extras = { ...(isPlain(skin0.extras) ? skin0.extras : {}), feet };
   }
 
   doc.animations = animations;
@@ -699,5 +711,5 @@ export function applyMoves(skeleton, movesBytes) {
   const binHead = Buffer.alloc(8);
   binHead.writeUInt32LE(binChunk.length, 0);
   binHead.write('BIN\0', 4, 'latin1');
-  return { bytes: Buffer.concat([head, jsonChunk, binHead, binChunk]), told, moved, speeds, clipMeta };
+  return { bytes: Buffer.concat([head, jsonChunk, binHead, binChunk]), told, moved, speeds, clipMeta, clips: checkClips };
 }

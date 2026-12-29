@@ -82,7 +82,7 @@ function makeMovesBin(clips) {
   parts.push(u32(clips.length));
   for (const c of clips) {
     parts.push(...text(c.name), f32(c.seconds, c.speed ?? 0), u32(c.round ?? 1, c.moments, (c.held ?? []).length));
-    for (const [j, from, to] of c.held ?? []) parts.push(u32(j), f32(from, to));
+    for (const [j, from, to, on = -1] of c.held ?? []) parts.push(u32(j), f32(from, to), u32(on >= 0 ? on + 1 : 0));
     parts.push(u32(c.tracks.length));
     for (const tr of c.tracks) {
       const flags = (tr.pos ? 1 : 0) | (tr.quat ? 2 : 0);

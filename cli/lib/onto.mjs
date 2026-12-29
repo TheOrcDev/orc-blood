@@ -152,7 +152,7 @@ export async function moveOnto(argv) {
     }
     lay(at, {
       'workspace.blood': `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["carve", "models", "made"]\n}\n`,
-      ...Object.fromEntries(filesIn(CARVE).filter((f) => !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
+      ...Object.fromEntries(filesIn(CARVE).filter((f) => /^\w+\.blood$/.test(f) && !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
       'models/package.blood': 'Package {\n    name: "models"\n    caps: [.Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }]\n}\n',
       ...Object.fromEntries(sources),
       'made/package.blood': 'Package {\n    name: "made"\n    caps: [.Fs, .Stdio, .Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }, Dep { name: "models", caps: [.Clock, .Scheduler] }]\n}\n',
@@ -184,21 +184,21 @@ export async function moveOnto(argv) {
       fs.writeFileSync(fresh, glb.bytes);
       move(fresh, target);
       tell(`moved onto assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-      return { file: target, moved: glb.moved, speeds: glb.speeds, clipMeta: glb.clipMeta, lines: [...glb.told] };
+      return { file: target, moved: glb.moved, speeds: glb.speeds, clipMeta: glb.clipMeta, clips: glb.clips, lines: [...glb.told] };
     } finally {
       removeFile(restFile);
       removeFile(outFile);
     }
   });
   if (made.problems) return { verdict: 'fail', problems: made.problems, lines: [] };
-  const answer = await model([made.file]);
+  const answer = await model([made.file], { clips: made.clips });
   const tall = answer.figure?.tall ?? 0;
   const strides = Object.create(null);
   const short = (x) => String(+x.toFixed(3)).replace(/^\d+$/, '$&.0');
   const strideLines = [];
   if (tall > 0) {
     for (const c of made.clipMeta) {
-      if (c.speed && c.held.length && /^[\w .-]+$/.test(c.name)) {
+      if (c.speed && c.held.length && c.held[0].on === undefined && /^[\w .-]+$/.test(c.name)) {
         strides[c.name] = `g.${name}.stride("${c.name}", ${[c.speed / tall, c.seconds, (c.held[0].from % 1) * c.seconds].map(short).join(', ')})`;
         strideLines.push(`  in every step, so that its feet keep up with the ground: ${strides[c.name]}`);
       }

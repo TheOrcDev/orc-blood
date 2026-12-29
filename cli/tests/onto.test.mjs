@@ -31,11 +31,11 @@ export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName =
     { name: 'RightHand', up: 10, p: [-0.23, 0.86, 0.02] },
     { name: 'LeftUpLeg', up: 0, p: [0.10, 0.92, 0] },
     { name: 'LeftLeg', up: 12, p: [0.10, 0.48, 0.015] },
-    { name: 'LeftFoot', up: 13, p: [0.10, 0.08, -0.03] },
+    { name: 'LeftFoot', up: 13, p: [0.10, 0.05, -0.03] },
     { name: 'LeftToeBase', up: 14, p: [0.10, 0.02, 0.10] },
     { name: 'RightUpLeg', up: 0, p: [-0.10, 0.92, 0] },
     { name: 'RightLeg', up: 16, p: [-0.10, 0.48, 0.015] },
-    { name: 'RightFoot', up: 17, p: [-0.10, 0.08, -0.03] },
+    { name: 'RightFoot', up: 17, p: [-0.10, 0.05, -0.03] },
     { name: 'RightToeBase', up: 18, p: [-0.10, 0.02, 0.10] },
   ];
   // Node 0: Armature (scale 0.01 cm -> m, +90° X rotation); Node 1..20: joints; Node 21: Clavicle.L non-joint helper; Node 22: mesh
@@ -142,7 +142,8 @@ export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName =
   for (const [u, l, f, t] of [[12, 13, 14, 15], [16, 17, 18, 19]]) {
     addBox(specs[u].p, specs[l].p, 0.065, u);
     addBox(specs[l].p, specs[f].p, 0.05, l);
-    addBox([specs[f].p[0], 0.04, specs[f].p[2]], [specs[t].p[0], 0.04, specs[t].p[2] + 0.04], 0.04, f);
+    addBox([specs[f].p[0], 0.025, specs[f].p[2] - 0.02], [specs[f].p[0], 0.025, specs[f].p[2] + 0.05], 0.025, f);
+    addBox([specs[t].p[0], 0.02, specs[t].p[2] - 0.05], [specs[t].p[0], 0.02, specs[t].p[2] + 0.05], 0.02, t);
   }
 
   // Inverse bind matrices: inverse of each joint's world matrix W_j = T(p_j) * R(boneWorldQ[j]) * S(armScale)
@@ -288,6 +289,7 @@ impl carve.Moves for Walker {
 
 const g = game(({ write }) => {
   write('models/walker.blood', WALKER_BLOOD);
+  write('models/interp.blood', `namespace models\n@derive(Copy)\npub struct Interp {}\nimpl carve.Moves for Interp { fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure { lines: [carve.Line { name: "back", does: .Back, joints: ["Hips", "Spine", "Chest"] }], moves: [.Rest("Idle")] }) } }\n`);
   write('raw/walker_raw.glb', buildTwoLegGlb());
   write('raw/broken.glb', Buffer.from('not a glb at all'));
   // A .glb whose joint name looks like Blood string interpolation — must never enter generated Blood source!
@@ -382,10 +384,12 @@ test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps co
   assert.ok(fs.existsSync(g.file('.orc/see/model-walker-clips.png')));
   assert.equal(json.speeds.Walk, 1.3);
   assert.match(json.strides.Walk, /^g\.walker\.stride\("Walk", \d+\.\d+, \d+\.\d+, 0\.0\)$/);
-  // Engine's own orc model analysis sees real walking velocity & landings
+  // Engine's own orc model analysis sees real walking velocity & landings, and moves-check finds no sliding/slipping/loop-jumps
   const walkCard = json.figure.clips.find((c) => c.name === 'Walk');
-  assert.ok(walkCard && walkCard.goes > 0.2, JSON.stringify(walkCard));
+  assert.ok(walkCard && Number(walkCard.goes) > 0.2, JSON.stringify(walkCard));
   assert.ok(walkCard.lands.length >= 2, JSON.stringify(walkCard));
+  const moveHints = (json.hints ?? []).filter((h) => /slides|slips|jumps|jolts/.test(h.what));
+  assert.deepEqual(moveHints, [], JSON.stringify(moveHints));
 
   // Numerical FK verification directly on the output .glb!
   // 1. Walk: loop closes, left foot stays pinned in stance and lifts in swing
@@ -407,18 +411,21 @@ test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps co
   assert.ok(maxLift > 0.03, `expected foot lift > 3cm, got ${maxLift}`);
   assert.ok(maxSlide < 0.003, `expected foot slide < 3mm, got ${maxSlide}`);
 
-  // 2. Strike: right foot stays planted and left hand moves cleanly with strike
+  // 2. Strike: right foot stays planted, left hand stays locked at grip distance from right hand across every frame
   const s0 = evalClipAt(outBytes, 'Strike', 0);
   const rFoot0 = s0.byName.get('RightToeBase').p;
-  let maxRFootDrift = 0, maxHandTravel = 0;
+  const gripLen = Math.hypot(0.10, -0.02, 0.02);
+  let maxRFootDrift = 0, maxHandTravel = 0, maxGripErr = 0;
   const rHand0 = s0.byName.get('RightHand').p;
   for (let k = 0; k < s0.times.length; k++) {
     const sk = evalClipAt(outBytes, 'Strike', k);
     maxRFootDrift = Math.max(maxRFootDrift, dist(sk.byName.get('RightToeBase').p, rFoot0));
     maxHandTravel = Math.max(maxHandTravel, dist(sk.byName.get('RightHand').p, rHand0));
+    maxGripErr = Math.max(maxGripErr, Math.abs(dist(sk.byName.get('LeftHand').p, sk.byName.get('RightHand').p) - gripLen));
   }
   assert.ok(maxRFootDrift < 0.002, `right foot drifted ${maxRFootDrift}`);
   assert.ok(maxHandTravel > 0.25, `right hand barely moved: ${maxHandTravel}`);
+  assert.ok(maxGripErr < 0.002, `left hand drifted off grip by ${maxGripErr}`);
 
   // 3. Re-running orc move overwrites its own assets/walker.glb, and refuses --onto assets/walker.glb
   const rerun = await g.orc('move', 'walker', '--onto', 'raw/walker_raw.glb', '--json');
@@ -428,7 +435,7 @@ test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps co
   assert.match(JSON.stringify(selfClobber.json), /not write over the file it read/);
 
   // 4. Joint names from the .glb never appear in generated made/main.blood (no interpolation injection!)
-  const interp = await g.orc('move', 'walker', '--onto', 'raw/interp.glb', '--json');
+  const interp = await g.orc('move', 'interp', '--onto', 'raw/interp.glb', '--json');
   assert.equal(interp.code, 0, JSON.stringify(interp.json));
   const mainBlood = fs.readFileSync(g.file('.orc/move/made/main.blood'), 'utf8');
   assert.ok(!mainBlood.includes('Hips') && !mainBlood.includes('boom'), mainBlood);
