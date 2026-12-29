@@ -92,8 +92,7 @@ test('the guide\'s joints and clips become a figure', { skip }, async () => {
 test('the guide\'s lines become a figure that walks and runs', { skip }, async () => {
   const { code, json } = await g.orc('make', 'strider', '--draft', '--json'), told = JSON.stringify(json);
   assert.equal(code, 0, told);
-  assert.match(told, /Walk: [\d.]+ s, made for 1\.2 metres a second/);
-  assert.match(told, /Run: [\d.]+ s, made for 3 metres a second/);
+  assert.deepEqual(json.speeds, { Walk: 1.2, Run: 3 }, told);
   for (const joint of ['hips', 'chest', 'head', 'arm.L.upper', 'leg.L.upper', 'leg.R.foot']) assert.ok(json.moves.Walk.includes(joint), `${joint}: ${told}`);
   const { json: doc } = readGlb(fs.readFileSync(g.file('assets/strider.glb')));
   assert.deepEqual(doc.animations.map((a) => a.name), ['Walk', 'Run']);

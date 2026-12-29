@@ -84,9 +84,9 @@ function figureOf(b, at, bones) {
   return { joints: all.map((j, i) => ({ name: names[i], ...j })), clips };
 }
 
-/** `parts`: [[name, file]]. Gives the bytes, what to say, and the joints that each clip moves. */
+/** `parts`: [[name, file]]. Gives the bytes, what to say, the joints that each clip moves, and the metres a second that those are made for which go somewhere. */
 export async function packed(parts) {
-  const told = [], moved = Object.create(null);
+  const told = [], moved = Object.create(null), speeds = Object.create(null);
   const pack = (rgb, size, kind) => new Promise((yes, no) => { const w = new Worker(new URL(import.meta.url), { workerData: { packs: true, rgb, size, kind } }); w.once('message', (b) => yes(Buffer.from(b))); w.once('error', no); w.once('exit', (c) => no(Error(`a picture wasn't packed: its thread ended with ${c}`))); });
   const doc = { asset: { version: '2.0', generator: GENERATOR }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [], images: [], textures: [], samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 33071 }] };
   const data = []; let at = 0;
@@ -160,6 +160,7 @@ export async function packed(parts) {
           if (way !== 'by') put(node, floats(way === 'turn' ? keys.flatMap(quat) : keys.flat(), 'VEC4'), 'rotation'); else put(node, floats(keys.flatMap((v) => v.map((x, a) => x + j.at[a] - from[a])), 'VEC3'), 'translation');
         }
         moved[name] = [...new Set(moves.map((m) => joints[m.node].name))];
+        if (speed) speeds[name] = +speed.toFixed(3);
         told.push(`${name}: ${+seconds.toFixed(2)} s${speed ? `, made for ${+speed.toFixed(3)} metres a second` : ''}, moves ${moved[name].join(', ')}`);
         return { name, samplers, channels };
       });
@@ -169,5 +170,5 @@ export async function packed(parts) {
   const j = Buffer.from(JSON.stringify(doc)), json = Buffer.concat([j, Buffer.alloc(-j.length & 3, 32)]), bin = Buffer.concat(data);
   const head = Buffer.alloc(20); head.write('glTF'); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + bin.length, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16);
   const mid = Buffer.alloc(8); mid.writeUInt32LE(bin.length, 0); mid.write('BIN\0', 4);
-  return { bytes: Buffer.concat([head, json, mid, bin]), told, moved };
+  return { bytes: Buffer.concat([head, json, mid, bin]), told, moved, speeds };
 }
