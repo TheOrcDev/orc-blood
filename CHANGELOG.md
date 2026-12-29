@@ -14,6 +14,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- Glass panes on models are painted from far to near as the camera turns, even when the nearer one came first in the picture.
+
 - A thing with a `size` below 0 and a mesh that doesn't stand round its middle could lose the shadow that a lamp with `casts: true` throws of it.
 
 ## 0.3.0 (2026-12-29)

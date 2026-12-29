@@ -592,7 +592,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let seen = seen_among(camera, blocks)
     p.thing_count = count_things(seen, whose, picture.things.len())
     let shown = only_seen(draws, seen, bytes.view_of(), first, mut more)
-    let shown_panes = only_seen(panes, seen, bytes.view_of(), first, mut more)
+    let shown_panes = glass_in_order(panes, seen, blocks, whose, picture.camera)
     let floor = if mirrors { View.Camera(mirror_sight(picture, aspect)) } else { View.Lamp }
     let in_floor: Vec<Draw> = if mirrors { only_seen(draws, seen_among(floor, blocks), bytes.view_of(), first, mut more) } else { [] }
     let casting = casting_of(draws)
