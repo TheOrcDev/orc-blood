@@ -12,6 +12,13 @@ For those who change the engine: whoever changes something that a game notices w
 
 - [A hammer in both hands](carve/example/warrior.md) shows how one hand slides down the shaft as a figure strikes and both let go as it falls.
 
+### Mended
+
+- `orc make` and `orc move`: in an `.Act`, the shoulder blade of a front leg goes up with a paw that is lifted, as it does in a walk. Before, it only slid ahead and back. A model that is made already stays as it is.
+- `docs/models.md` says what ends a `.Leap`: the first key without it. And in which order a `.Turn` with more than one number goes: about z, then y, then x.
+- Guides (`kit/README.md`, `cli/CONTRACT.md`, `skills/orc-blood/`): document built-in half-res SSAO, dynamic internal resolution scaling (capped at up to `432p`–`1760p` on live `medium` pages), swept-sphere continuous collision detection (CCD), `Actor.passes` animation-event moments, lamp shadows/priority and joint attachments, `orc speed`, `orc check --save-shots` / `.play` `see` checkpoints, `orc publish --one-file` per-asset breakdown, `window.orcSound.stats()`, and `window.orcTook`.
+- A game whose models have very heavy shapes could still end with a trap while it loaded: only decoded pictures were counted, and the shapes waited in its memory for the first picture. Now everything that waits counts, and it goes to the graphics card from 24 MB on instead of 96. With many large pictures a game needs about half as much memory while it loads. A game has it once this `orc` publishes it again.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks
