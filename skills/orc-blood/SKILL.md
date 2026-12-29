@@ -48,7 +48,7 @@ A starter is a whole game with its models and its plays. For another game, let g
 | `play` | Plays written input from `plays/`, the same every time, and says whether what you expect came true |
 | `speed` | Measures pictures a second and the processor's share on this computer's real graphics card. Loads the card fully: ask the person first, and never run it on a stranger's game |
 | `sound` | Makes the game's sounds and measures them |
-| `make` | makes a model out of a shape written as formulas in `models/`, with baked pictures; needs clang 16 |
+| `make` | makes a model out of a shape written as formulas in `models/`, with baked pictures; needs clang 16. Runs them as a program: never in a stranger's game |
 | `model` | Measures a `.glb` and shows it from eight sides |
 | `open` | For a person: the game in their own browser |
 | `upgrade` | Brings a newer engine into the game. Shows first what would change |

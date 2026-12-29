@@ -19,6 +19,8 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     if high(n.x, high(n.y, n.z)) > 1000.0 { fail wrong("its grain is too fine for its room: at most 1000 looks along the longest side, so at least ${longest / 1000.0} m") }
     let bones = f.bones()
     if bones.len() > 256 { fail wrong("it has ${bones.len()} joints: at most 256") }
+    if f.names().len() > 20000 { fail wrong("its names are longer than 256 joints need") }
+    if f.clips().len() > 100 { fail wrong("it has ${f.clips().len()} clips: at most 100") }
     for i in 0..bones.len() {
         let up = bones[i].up
         if i == 0 && up != -1 || i > 0 && (up < 0 || up.to_u64() >= i) { fail wrong("joint $i of its bones hangs on number $up: the first has -1, every other one hangs on one before it") }
@@ -35,7 +37,7 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     let part = unwrapped(f, light, size)?
     let art = painted(f, part, size)
     Made {
-        part: if bones.len() == 0 { in_bytes(part, size, art) } else { in_bytes_worn(part, size, art, bones, f.names()) }
+        part: if bones.len() == 0 { in_bytes(part, size, art) } else { in_bytes_worn(part, size, art, bones, f.names(), moves_in_bytes(f)) }
         said: "${made.mesh.indices.len() / 3} triangles made into ${part.indices.len() / 3}, a look every $cell m"
     }
 }

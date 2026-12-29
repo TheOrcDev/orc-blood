@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { apart, plainly } from '../lib/apart.mjs';
-import { clipsOf } from '../lib/movements.mjs';
 import { measure, readGlb } from '../lib/glb.mjs';
 import { jpeg } from '../lib/jpeg.mjs';
 import { isOurs, lay, structOf } from '../lib/make.mjs';
@@ -26,12 +25,12 @@ ${more}}
 `;
 const g = game(({ write }) => {
   write('models/baluster.blood', shown('blood'));
-  write('models/little_man.blood', shape('LittleMan', 'carve.low(carve.sdf_capsule(p, carve.at3(0.0, 0.2, 0.0), carve.at3(0.0, 1.4, 0.0), 0.18), carve.sdf_capsule(p, carve.at3(0.1, 1.4, 0.0), carve.at3(0.7, 1.4, 0.0), 0.07))', shown('blood part')));
-  write('models/little_man.clips.mjs', shown('js'));
+  write('models/little_man.blood', shape('LittleMan', 'carve.low(carve.sdf_capsule(p, carve.at3(0.0, 0.2, 0.0), carve.at3(0.0, 1.4, 0.0), 0.18), carve.sdf_capsule(p, carve.at3(0.1, 1.4, 0.0), carve.at3(0.7, 1.4, 0.0), 0.07))', shown('blood part') + shown('blood moves')));
+  // what would once have been its movements: nothing of a game's JavaScript is ever run (a safety reader's way out of Node's vm)
+  write('models/little_man.clips.mjs', `import fs from 'node:fs'; fs.writeFileSync('ran', 'x'); import('x').catch((e) => e.constructor.constructor('return process')().exit(9)); export default {};`);
+  write('models/misnamed.blood', shape('Misnamed', 'carve.sdf_capsule(p, carve.at3(0.0, 0.2, 0.0), carve.at3(0.0, 1.4, 0.0), 0.18)', (shown('blood part') + shown('blood moves')).replaceAll('"arm.L"', '"arm.l"')));
   write('models/too_large.blood', shape('TooLarge', 'carve.sdf_sphere(p, 0.8)'));
   write('models/nothing.blood', shape('Nothing', 'p.length() + 1.0'));
-  // one that would write a file by itself, and one that never ends its search for a place
-  write('models/thief.blood', `${shape('Thief', 'steal() + carve.sdf_sphere(p, 0.05)')}fn steal() -> f32 { provide { std.sys.SystemFs } { let _ = try { std.sys.Fs.write_atomic("stolen", std.bytes.of_str("x"))? } catch { _ => {} } ; 0.0 } }\n`);
   write('models/other.blood', shape('Another', 'carve.sdf_sphere(p, 0.05)'));
 });
 after(() => g.end());
@@ -76,11 +75,13 @@ test('the guide\'s joints and clips become a figure', { skip }, async () => {
   assert.equal(code, 0, told);
   assert.match(told, /Idle/);
   assert.match(told, /Wave/);
-  assert.match(told, /arm\.L/);
+  assert.match(told, /Idle: 3 s, moves hips, chest/);
+  assert.match(told, /Wave: 1.2 s, moves arm\.L/);
+  assert.ok(!fs.existsSync(g.file('ran')) && !fs.existsSync(g.file('models/ran')) && !fs.existsSync(g.file('.orc/make/ran')));
 });
 
 test('what is wrong with a shape is said in its own words, and no file is left', { skip }, async () => {
-  for (const [name, what] of [['too_large', /reaches the side .[xyz] of its room/], ['nothing', /there is nothing/], ['other', /no struct Other/]]) {
+  for (const [name, what] of [['too_large', /reaches the side .[xyz] of its room/], ['nothing', /there is nothing/], ['other', /no struct Other/], ['misnamed', /the clip Wave moves nothing/]]) {
     const { code, json } = await g.orc('make', name, '--json');
     assert.equal(code, 1, name);
     assert.ok(says(json, new RegExp(`models/${name}\\.blood`), what), JSON.stringify(json.problems));
@@ -88,24 +89,30 @@ test('what is wrong with a shape is said in its own words, and no file is left',
   }
 });
 
-/** The numbers that a shape's program would write for one triangle with two joints. */
-const part = (names, ups = [-1, 0]) => {
-  const size = 16, b = [Buffer.from(Uint32Array.from([3, 3, size, ups.length]).buffer), Buffer.from(Float32Array.from([0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1]).buffer), Buffer.from(Uint32Array.from([0, 1, 2]).buffer), Buffer.alloc(size * size * 9, 128)];
-  for (let i = 0; i < 3; i++) b.push(Buffer.alloc(4), Buffer.from(Float32Array.from([1, 0, 0, 0]).buffer));
-  for (const up of ups) b.push(Buffer.from(Uint32Array.from([up + 1]).buffer), Buffer.from(Float32Array.from([0, 1, 0]).buffer));
-  const file = g.file(`${names.replace(/[^a-z]/g, '-')}.part`);
-  fs.writeFileSync(file, Buffer.concat([...b, Buffer.from(names)]));
+/** The numbers that a shape's program would write for one triangle with two joints. `clips`: [[name, seconds, [[kinds, ...numbers], ...]]], one row for each joint. */
+const part = (names, clips = [], ups = [-1, 0]) => {
+  const size = 16, u = (...x) => Buffer.from(Uint32Array.from(x).buffer), n = (...x) => Buffer.from(Float32Array.from(x).buffer), text = (s) => [u(Buffer.byteLength(s)), Buffer.from(s)];
+  const b = [u(3, 3, size, ups.length), n(0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1), u(0, 1, 2), Buffer.alloc(size * size * 9, 128)];
+  for (let i = 0; i < 3; i++) b.push(u(0), n(1, 0, 0, 0));
+  for (const up of ups) b.push(u(up + 1), n(0, 1, 0));
+  b.push(...text(names), u(2, clips.length));
+  for (const [name, seconds, rows] of clips) { b.push(...text(name), n(seconds)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
+  const file = g.file(`${parts++}.part`);
+  fs.writeFileSync(file, Buffer.concat(b));
   return [['thing', file]];
 };
-const still = (joint, kind) => [{ name: 'Idle', seconds: 1, turns: [], moves: [], [kind]: [[joint, Array.from({ length: 49 }, () => [0, 0, 0])]] }];
+let parts = 0;
 
-test('names and joints that don\'t fit are told in words', async () => {
-  assert.equal(readGlb((await packed(part('hips chest'), still('chest', 'moves'))).bytes).json.animations.length, 1);
-  for (const kind of ['turns', 'moves']) await assert.rejects(packed(part('hips chest'), still('cheat', kind)), /Idle: no joint cheat/);
-  await assert.rejects(packed(part('hips')), /2 bones and 1 names/);
-  await assert.rejects(packed(part('hips chest arm')), /2 bones and 3 names/);
-  await assert.rejects(packed(part('hips hips')), /two of its joints are called hips/);
-  await assert.rejects(packed(part('hips ')), /one of its names is ""/);
+test('names, joints and movements that don\'t fit are told in words', async () => {
+  const good = ['Idle', 1, [[2, 0, 0, 0, 0, 0.5, 0], [1, 0, 0, 0, 90, 0, 0]]], { bytes, told } = await packed(part('hips chest', [good])), { json } = readGlb(bytes);
+  assert.deepEqual(json.animations[0].channels.map((c) => [c.target.node, c.target.path]), [[0, 'translation'], [1, 'rotation']]);
+  assert.ok(told.includes('Idle: 1 s, moves hips, chest'), told.join());
+  for (const [names, clips, what] of [
+    ['hips', [], /2 bones and 1 names/], ['hips chest arm', [], /2 bones and 3 names/], ['hips hips', [], /two of its joints are called hips/], ['hips ', [], /one of its names is ""/],
+    ['hips chest', [['Idle', 1, [[0], [0]]]], /the clip Idle moves nothing/], ['hips chest', [['Idle', 0, [[0], [0]]]], /takes 0 seconds/], ['hips chest', [['Idle', NaN, [[0], [0]]]], /takes NaN seconds/],
+    ['hips chest', [['\u001b[2J', 1, [[0], [0]]]], /a name has 1 to 64 plain letters/], ['hips chest', [good, good], /two of its clips are called Idle/],
+    ['hips chest', [['Idle', 1, [[1, 0, 0, NaN, 0, 0, 0], [0]]]], /Idle gives hips a place that is no number/], ['hips chest', [['Idle', 1, [[1, 0, 0]]]], /.*/],
+  ]) await assert.rejects(packed(part(names, clips)), what, names);
 });
 
 test('a picture whose thread ends without a word is an error and no waiting', () => {
@@ -138,31 +145,6 @@ test('it ends together with orc', async () => {
   assert.ok(await until(() => !alive()), 'the program still runs');
 });
 
-test('a clips file gives numbers, and gets nothing of this computer', async () => {
-  const [idle, wave] = await clipsOf(shown('js'));
-  assert.deepEqual([idle.name, idle.seconds, idle.moves[0][0], wave.turns[0][1].length], ['Idle', 3, 'hips', 49]);
-  const one = (text, before = '') => clipsOf(`${before}\nexport default { Idle: { seconds: 1, turns: { hips: (t) => ${text} } } };`);
-  for (const name of ['process', 'require', 'fetch', 'globalThis.process', 'setTimeout', 'WebAssembly.Memory && fetch']) await assert.rejects(one(`[${name}.length, 0, 0]`), /not defined|undefined/, name);
-  await assert.rejects(one('[0, 0, 0]', 'import fs from "node:fs";'), /import/);
-  // Node's own error on an import() led out of there (found by a safety reader), so a file with that word doesn't run at all
-  const got = 'let got = 0; import("x").catch((e) => { got = e.constructor.constructor("return process")().pid; });';
-  for (const before of [got, got.replace('import', 'import/**/'), '// import']) await assert.rejects(one('[got, 0, 0]', before), /the word import/, before);
-  await assert.rejects(one('[0, 0, 0]', got.replace('import', '\\u0069mport')), /escape|Unicode/i);
-  // the usual ways out of such a world
-  await assert.rejects(one('[(() => {}).constructor("return process")().pid, 0, 0]'), /Code generation|not defined/);
-  await assert.rejects(one('[this.constructor.constructor("return process")().pid, 0, 0]'), /./);
-  await assert.rejects(one('[NaN, 0, 0]'), /turns of hips has to give three numbers/);
-  await assert.rejects(one('[0, 0]'), /three numbers/);
-  await assert.rejects(clipsOf('export default { Idle: { seconds: -1 } };'), /seconds/);
-  await assert.rejects(clipsOf('const a = 1;'), /export default/);
-  await assert.rejects(clipsOf('export default { Idle: { seconds: 1, turns: { hips: () => { for (;;); } } } };', 'x', { seconds: 2 }), /after 2 seconds/);
-});
-
-test('a Node that can\'t be locked runs no clips file', () => {
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `Object.defineProperty(process, 'allowedNodeEnvironmentFlags', { value: new Set() }); const { clipsOf } = await import(${JSON.stringify(new URL('../lib/movements.mjs', import.meta.url).href)}); await clipsOf('export default { Idle: { seconds: 1 } };').then(() => console.log('ran'), (e) => console.log(e.message));`], { encoding: 'utf8', timeout: 20000 });
-  assert.match(r.stdout, /can't be locked/);
-});
-
 test('orc\'s own folder has just its files, and nothing is written through a link', { skip: process.platform === 'win32' && 'links need rights there' }, () => {
   const at = g.file('lay'), away = g.file('away');
   fs.mkdirSync(away);
@@ -172,17 +154,36 @@ test('orc\'s own folder has just its files, and nothing is written through a lin
   assert.deepEqual(fs.readdirSync(path.join(at, 'models')), ['urn.blood']);
   fs.symlinkSync(path.join(away, 'mine.txt'), path.join(at, 'models/link.blood'));
   fs.symlinkSync(away, path.join(at, 'carve'));
+  fs.symlinkSync(path.join(away, 'mine.txt'), path.join(at, 'shape'));
   lay(at, { 'workspace.blood': 'a', 'models/link.blood': 'new', 'carve/one.blood': 'd' });
   assert.deepEqual(fs.readdirSync(away), ['mine.txt']);
+  assert.ok(!fs.existsSync(path.join(at, 'shape')));
   assert.equal(fs.readFileSync(path.join(away, 'mine.txt'), 'utf8'), 'mine');
   assert.equal(fs.readFileSync(path.join(at, 'models/link.blood'), 'utf8'), 'new');
 });
 
-test('a shape can\'t take itself the right to files', { skip }, async () => {
-  const { code, json } = await g.orc('make', 'thief', '--draft', '--json');
-  assert.equal(code, 1, JSON.stringify(json));
-  assert.ok(json.problems.some((p) => /models\/(thief|package)\.blood/.test(p.where) && /Fs|capabilit/.test(p.what)), JSON.stringify(json.problems));
-  assert.ok(!fs.existsSync(g.file('.orc/make/stolen')) && !fs.existsSync(g.file('stolen')) && !fs.existsSync(g.file('assets/thief.glb')));
+// each asks for something of this computer while it says how far away it is. None may even be built
+const THIEVES = {
+  files: ['provide { std.sys.SystemFs } { let _ = try { std.sys.Fs.write_atomic("stolen", std.bytes.of_str("x"))? } catch { _ => {} } ; 0.0 }'],
+  read: ['provide { std.sys.SystemFs } { let _ = try { std.sys.Fs.read_text("/etc/hostname")? } catch { _ => "" } ; 0.0 }'],
+  host: ['provide { std.sys.Host } { std.sys.Stdio.eprintln("out") ; 0.0 }'],
+  asks: ['std.sys.Stdio.eprintln("out") ; 0.0'],
+  foreign: ['getpid().to_f32()', '@extern("C", "getpid") fn getpid() -> i32'],
+  service: ['provide { Libc } { C.getpid().to_f32() }', 'extern service C { fn getpid() -> i32 }'],
+  memory: ['provide { std.Unsafe } { std.ffi.Ptr.from_raw<f32>(4096u64).read() }'],
+};
+for (const [kind, [steal, more = '']] of Object.entries(THIEVES)) for (const where of kind === 'files' ? ['body', 'pose'] : ['body']) test(`a shape gets nothing of this computer: ${kind}, in ${where}`, { skip }, async () => {
+  const theft = `fn steal() -> f32 { ${steal} }\n${more}\n`, moves = shown('blood part') + shown('blood moves').replace('.sin()', '.sin() + steal()');
+  const its = game(({ write }) => write('models/thief.blood', shape('Thief', `${where === 'body' ? 'steal() + ' : ''}carve.sdf_sphere(p, 0.05)`, where === 'pose' ? moves : '') + theft));
+  try {
+    const { code, json } = await its.orc('make', 'thief', '--draft', '--json');
+    assert.equal(code, 1, JSON.stringify(json));
+    // refused for the theft itself, not for something else that is wrong with it
+    assert.ok(json.problems.some((p) => /models\/thief\.blood/.test(p.where)), JSON.stringify(json.problems));
+    for (const f of ['shape', 'shape.exe', 'stolen']) assert.ok(!fs.existsSync(its.file(`.orc/make/${f}`)), f);
+    assert.ok(!fs.existsSync(its.file('stolen')) && !fs.existsSync(its.file('assets/thief.glb')));
+    if (process.env.ORC_SHOW) console.log(kind, where, json.problems[0].what);
+  } finally { its.end(); }
 });
 
 test('it writes over nothing that it didn\'t make, and follows no link', { skip }, async () => {
@@ -197,6 +198,16 @@ test('it writes over nothing that it didn\'t make, and follows no link', { skip 
       fs.symlinkSync('../elsewhere.glb', other.file('assets/baluster.glb'));
       await refused(/baluster\.glb is a link/);
       assert.equal(other.read('elsewhere.glb').toString(), 'somebody\'s own');
+      fs.unlinkSync(other.file('assets/baluster.glb'));
+      fs.rmSync(other.file('.orc'), { recursive: true, force: true });
+      fs.mkdirSync(other.file('away'));
+      for (const f of ['line', 'make', 'see']) {
+        fs.mkdirSync(other.file('.orc'), { recursive: true });
+        fs.symlinkSync('../away', other.file(`.orc/${f}`));
+        await refused(new RegExp(`\\.orc/${f} is a link`));
+        fs.unlinkSync(other.file(`.orc/${f}`));
+      }
+      assert.deepEqual(fs.readdirSync(other.file('away')), []);
     }
     fs.writeFileSync(other.file('models/package.blood'), 'Package { name: "models", caps: [.Fs, .Process, .Net] }');
     await refused(/models\/package\.blood can't be there/);

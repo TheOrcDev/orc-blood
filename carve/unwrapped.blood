@@ -218,8 +218,8 @@ pub fn worn_by(bones: [Bone], p: V3) -> ([u8; 4], [f32; 4]) {
     (ids, much)
 }
 
-/// A part with its skeleton, for pack.mjs: as `in_bytes`, then who wears each corner, then the joints.
-pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], names: str) -> std.bytes.Bytes {
+/// A part with its skeleton, for pack.mjs: as `in_bytes`, then who wears each corner, then the joints, their names and the clips.
+pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], names: str, clips: std.bytes.Bytes) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(16 + m.positions.len() * 52 + m.indices.len() * 4 + art.len())
     for x in [m.positions.len().to_u32(), m.indices.len().to_u32(), size.to_u32(), bones.len().to_u32()] { b.push_u32_le(x) }
     for i in 0..m.positions.len() {
@@ -237,6 +237,7 @@ pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], names: s
         b.push_u32_le((x.up + 1).to_u32())
         for c in [x.at.0, x.at.1, x.at.2] { b.push_u32_le(c.to_bits()) }
     }
-    b.push_bytes(std.bytes.of_str(names))
+    push_text(mut b, names)
+    b.push_bytes(clips.view_of())
     b
 }

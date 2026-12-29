@@ -28,7 +28,15 @@ pub trait Shape {
     /// For a figure: its skeleton, joint after joint, each after the one it hangs on. And their names with a space between.
     fn bones(f: Self) -> Vec<Bone> { [] }
     fn names(f: Self) -> str { "" }
+    /// And how it moves: its clips, and where a joint is at the time `t` of one, from 0 at its begin to 1 at its end. What it says nothing of stays as it was carved.
+    fn clips(f: Self) -> Vec<Clip> { [] }
+    fn pose(f: Self, clip: str, joint: str, t: f32) -> Pose { Pose {} }
 }
+
+pub struct Clip { pub name: str, pub seconds: f32 }
+/// `turn`: degrees from how it was carved, about the joint's own x, y and z. `by`: metres from its place.
+@derive(Copy)
+pub struct Pose { pub turn: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }, pub by: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 } }
 
 /// One joint of a skeleton: `up` is the number of the joint it hangs on, -1 for the first; its place; and the piece of the body that goes with it, as a
 /// round stick from `a` to `b` of radius `r`. A corner goes with the sticks that it is nearest to.

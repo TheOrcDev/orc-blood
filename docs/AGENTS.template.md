@@ -70,7 +70,7 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 - `workspace.blood` — pinned Blood version and workspace members.
 - `game/` — your game code (`package.blood`, `game.blood`, and `web.blood` — leave `web.blood` as generated). All `.blood` files in it begin with `namespace game` and see each other without any import.
 - `engine/` — vendored engine packages (`engine/kit/README.md`) and `engine/docs/` copied by `orc new`, and `engine/art/`, which makes models. **Do not edit `engine/`.**
-- `models/` — with clang: one `NAME.blood` for each model of `orc make`, and `NAME.clips.mjs` for how a figure moves. No part of the game.
+- `models/` — with clang: one `NAME.blood` for each model of `orc make`, a figure's movements in it. No part of the game. `orc make` runs them as a program: not in a game that you don't trust.
 - `art/` — without clang: one `NAME.mjs` for each model, which writes `assets/NAME.glb` with `engine/art/sculpt.mjs`.
 - `assets/` — files loaded by the game.
 - `plays/` — deterministic `.play` scripts, and `kept.json`, orc's list of those that passed.

@@ -2,7 +2,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { apart, plainly } from './apart.mjs';
-import { clipsOf } from './movements.mjs';
 import { readGlb } from './glb.mjs';
 import { inLine } from './line.mjs';
 import { model } from './model.mjs';
@@ -22,7 +21,7 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
       pub struct Urn {}
       impl carve.Shape for Urn { fn room(..) .. fn body(..) .. fn paint(..) .. }
   It runs what lies in models/ as a program on this computer: not in a game that you don't trust.
-  engine/docs/models.md has a whole one and everything it can use. models/NAME.clips.mjs beside it gives a figure its movements.
+  engine/docs/models.md has a whole one and everything it can use. A figure's joints and movements stand in the same file.
   --draft        pictures of 512 and a third of the triangles: some seconds instead of half a minute, for finding the shape
   --size         points along one side of its pictures, 256 to 2048. A game shows 512 on low, 1024 on medium and 2048 on high
   --triangles    at most so many: 1000 for a small thing, 9000 for a pillar that one stands before, 25000 for a figure`;
@@ -33,14 +32,12 @@ export const structOf = (name) => name.split('_').map((w) => w[0].toUpperCase() 
 const MAIN = (struct, part, size, triangles) => `/// Written by orc make: makes one shape, and writes one file, beside itself. All it needs to know stands in here, so it asks for no arguments and no environment.
 namespace made
 pub fn main() -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemStdio, std.tasks.PoolTasks } {
-        try {
-            let it = carve.made(models.${struct} {}, ${size}, ${triangles}u32)?
-            std.sys.Fs.write_atomic("${part}", it.part.view_of())?
-            std.sys.Stdio.eprintln(it.said)
-            0u8
-        } catch {
-            carve.Error { detail, .. } => { std.sys.Stdio.eprintln(detail) ; 1u8 }
+    // the game's shape is asked here, and only the cores of this computer are at hand
+    let it = try { provide { std.tasks.PoolTasks } { carve.made(models.${struct} {}, ${size}, ${triangles}u32)? } } catch {
+        carve.Error { detail, .. } => { provide { std.sys.SystemStdio } { std.sys.Stdio.eprintln(detail) } ; return 1u8 }
+    }
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
+        try { std.sys.Fs.write_atomic("${part}", it.part.view_of())? ; std.sys.Stdio.eprintln(it.said) ; 0u8 } catch {
             std.sys.IoError { .. } => { std.sys.Stdio.eprintln("its numbers can't be written: is there room on the disk?") ; 1u8 }
         }
     }
@@ -59,6 +56,8 @@ export function lay(at, files) {
     fs.mkdirSync(folder, { recursive: true });
     for (const f of fs.readdirSync(folder)) if (!(`${d}/${f}` in files)) remove(path.join(folder, f));
   }
+  // whatever else lies there, Blood and the shape's program must not follow it to somewhere else
+  for (const f of fs.readdirSync(at)) if (kindOf(path.join(at, f)).isSymbolicLink()) remove(path.join(at, f));
   for (const [f, text] of Object.entries(files)) {
     const to = path.join(at, f), kind = kindOf(to);
     if (kind && !kind.isFile()) remove(to); else if (kind && fs.readFileSync(to).equals(Buffer.from(text))) continue;
@@ -79,13 +78,14 @@ export async function make(argv) {
 
   // refused before anything is built: what orc would have to follow, or write over
   const target = path.join(game, 'assets', `${name}.glb`), own = () => {
-    for (const f of ['.orc', '.orc/make', 'assets', `assets/${name}.glb`, 'models', `models/${name}.clips.mjs`]) if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'Put the folder or the file itself there.', f);
+    for (const f of ['.orc', '.orc/line', '.orc/make', '.orc/see', `.orc/see/model-${name}.png`, `.orc/see/model-${name}-clips.png`, 'assets', `assets/${name}.glb`, 'models']) if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'Put the folder or the file itself there.', f);
     const old = kindOf(target);
     if (old && !(old.isFile() && isOurs(target))) throw stopped(`assets/${name}.glb is there already, and orc make didn't make it`, 'It writes only over its own models. Give the shape another name, or move that file elsewhere.', `assets/${name}.glb`);
   };
 
+  own();
   const made = await inLine(game, 'orc make', async () => {
-    own();
+    own();      // it may have waited long for its turn
     const at = path.join(game, '.orc/make'), program = path.join(at, process.platform === 'win32' ? 'shape.exe' : 'shape'), part = path.join(at, `${name}.part`);
     lay(at, {
       'workspace.blood': `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["carve", "models", "made"]\n}\n`,
@@ -107,12 +107,10 @@ export async function make(argv) {
     const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
     if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the shape. Or make its grain coarser, or try --draft.' }] };
     if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the shape's program ended with ${ran.code ?? ran.signal}`, fix: 'Mend the shape. engine/docs/models.md says what room, body and grain have to be.' }] };
-    const movements = `models/${name}.clips.mjs`;
-    let clips = null, glb;
-    if (kindOf(path.join(game, movements))) try { clips = await clipsOf(fs.readFileSync(path.join(game, movements), 'utf8'), movements); } catch (e) { return { problems: [{ where: movements, what: plainly(e.message.split('\n')[0]), fix: 'Mend that file. engine/docs/models.md shows one.' }] }; }
-    try { glb = await packed([[name, part]], clips); } catch (e) {
-      const joint = clips && /: no joint /.test(e.message);
-      return { problems: [{ where: joint ? movements : `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: joint ? 'Every joint that a clip names has to be among the shape\'s names.' : 'Mend its bones and names. engine/docs/models.md shows both.' }] };
+    let glb;
+    try { glb = await packed([[name, part]]); } catch (e) {
+      removeFile(part);
+      return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its bones, names, clips or pose. engine/docs/models.md shows all four.' }] };
     }
     // once more, for building took a while; and whole or not at all
     own();

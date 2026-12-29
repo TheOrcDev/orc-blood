@@ -1,8 +1,7 @@
 // The numbers that carve (carve/make.blood) wrote for one model, as a .glb with its pictures: colour, relief, and light with roughness and metal in one.
-// A model with joints becomes a figure, and `clips` gives its movements.
+// A model with joints becomes a figure, with its movements.
 import fs from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { KEYS } from './movements.mjs';
 import { jpeg } from './jpeg.mjs';
 
 /** Stands in every model that orc make wrote. */
@@ -40,8 +39,38 @@ function filled(art, has, size) {
 /** Numbers rounded to a fraction of 2, with noughts at their end: as exact as anybody sees, and small for whoever packs the file. */
 const rounded = (b, from, count, step, parts) => { for (let i = 0; i < count; i++) for (let j = 0; j < parts; j++) { const o = i * step + from + j * 4; b.writeFloatLE(Math.round(b.readFloatLE(o) * (from ? 512 : 16384)) / (from ? 512 : 16384), o); } };
 
-/** `parts`: [[name, file]], `clips`: what clipsOf gives. Gives the bytes and what to say. */
-export async function packed(parts, clips = null) {
+/** What stands behind a figure's corners, from `at` on: { joints, clips }. A clip: { name, seconds, moves: [{ node, way, keys: [[x, y, z], ..] }] }, way 'turn' in degrees or 'by' in metres. */
+function figureOf(b, at, bones) {
+  const next = () => { at += 4; return b.readUInt32LE(at - 4); }, number = () => { at += 4; return b.readFloatLE(at - 4); };
+  const text = () => { const n = next(), from = at; if (from + n > b.length) throw Error('its numbers are not whole'); at += n; return b.toString('utf8', from, at); };
+  const three = () => [number(), number(), number()], plain = (s) => /^[\x20-\x7e]{1,64}$/.test(s);
+  const all = Array.from({ length: bones }, () => ({ up: next() - 1, at: three() })), names = text().split(' ');
+  const twice = (list) => list.find((n, i) => list.indexOf(n) !== i), odd = names.find((n) => !plain(n));
+  if (names.length !== bones) throw Error(`it has ${bones} bones and ${names.length} names: names needs one for each, with one space between`);
+  if (odd !== undefined) throw Error(`one of its names is ${JSON.stringify(odd)}: each has 1 to 64 plain letters, with one space between`);
+  if (twice(names)) throw Error(`two of its joints are called ${twice(names)}`);
+  const moments = next(), clips = [];
+  for (let left = next(); left > 0; left--) {
+    const name = text(), seconds = number(), moves = [];
+    if (!plain(name)) throw Error(`one of its clips is called ${JSON.stringify(name)}: a name has 1 to 64 plain letters`);
+    if (!(seconds > 0 && seconds <= 600)) throw Error(`the clip ${name} takes ${seconds} seconds: more than 0 and at most 600`);
+    for (let node = 0; node < bones; node++) {
+      const kinds = next();
+      for (const [bit, way] of [[1, 'turn'], [2, 'by']]) if (kinds & bit) {
+        const keys = Array.from({ length: moments }, three);
+        if (!keys.flat().every((x) => Number.isFinite(x) && Math.abs(x) < 1e6)) throw Error(`the clip ${name} gives ${names[node]} a place that is no number`);
+        moves.push({ node, way, keys });
+      }
+    }
+    if (!moves.length) throw Error(`the clip ${name} moves nothing: pose has to know the names of clips and joints just as clips and names write them`);
+    clips.push({ name, seconds, moves });
+  }
+  if (twice(clips.map((c) => c.name))) throw Error(`two of its clips are called ${twice(clips.map((c) => c.name))}`);
+  return { joints: all.map((j, i) => ({ name: names[i], ...j })), clips };
+}
+
+/** `parts`: [[name, file]]. Gives the bytes and what to say. */
+export async function packed(parts) {
   const told = [];
   const pack = (rgb, size, kind) => new Promise((yes, no) => { const w = new Worker(new URL(import.meta.url), { workerData: { packs: true, rgb, size, kind } }); w.once('message', (b) => yes(Buffer.from(b))); w.once('error', no); w.once('exit', (c) => no(Error(`a picture wasn't packed: its thread ended with ${c}`))); });
   const doc = { asset: { version: '2.0', generator: GENERATOR }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [], images: [], textures: [], samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 33071 }] };
@@ -53,21 +82,15 @@ export async function packed(parts, clips = null) {
     const corners = b.subarray(16, 16 + n * 32), order = b.subarray(16 + n * 32, 16 + n * 32 + k * 4), end = 16 + n * 32 + k * 4 + size * size * 9, art = b.subarray(16 + n * 32 + k * 4, end);
     if (art.length !== size * size * 9) throw Error(`${file} is not whole`);
     const worn = bones ? b.subarray(end, end + n * 20) : null, rest = end + n * 20;
-    const joints = bones ? b.subarray(rest + bones * 16).toString().split(' ').map((name, i) => (i < bones ? { name, up: b.readUInt32LE(rest + i * 16) - 1, at: [4, 8, 12].map((o) => b.readFloatLE(rest + i * 16 + o)) } : { name })) : null;
-    if (joints) {
-      const names = joints.map((j) => j.name), twice = names.find((n, i) => names.indexOf(n) !== i), odd = names.find((n) => !/^[!-~]{1,64}$/.test(n));
-      if (names.length !== bones) throw Error(`it has ${bones} bones and ${names.length} names: names needs one for each, with one space between`);
-      if (odd !== undefined) throw Error(`one of its names is ${JSON.stringify(odd)}: each has 1 to 64 plain letters, with one space between`);
-      if (twice) throw Error(`two of its joints are called ${twice}`);
-    }
+    const { joints, clips } = bones ? figureOf(b, rest, bones) : { joints: null, clips: [] };
     // points that no triangle covers take what is beside them
     let bare = 0; const px = size * size, has = new Uint8Array(px);
     for (let i = 0; i < px; i++) if (art[i * 9 + 5]) has[i] = 1; else bare++;
     const whole = filled(art, has, size), layer = (o) => { const r = Buffer.alloc(px * 3); for (let i = 0; i < px * 3; i++) r[i] = Math.round(whole[((i / 3) | 0) * 9 + o + i % 3]); return r; };
     const pictures = await Promise.all([pack(layer(0), size, 'color'), pack(layer(3), size, 'relief'), pack(layer(6), size, 'surface')]);
-    return { name, n, k, size, corners, order, pictures, bare, worn, joints };
+    return { name, n, k, size, corners, order, pictures, bare, worn, joints, clips };
   }));
-  const joints = loaded[0].joints, prims = [];
+  const { joints, clips } = loaded[0], prims = [];
   for (const m of loaded) {
     // places and normals as they are, places in the picture in two bytes, and numbers of corners in two where that is enough
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], own = Buffer.from(m.corners), few = m.n < 65536;
@@ -111,15 +134,17 @@ export async function packed(parts, clips = null) {
     doc.skins = [{ joints: joints.map((_, i) => i), inverseBindMatrices }];
     doc.nodes.push({ name: loaded[0].name, mesh: doc.meshes.push({ name: loaded[0].name, primitives: prims }) - 1, skin: 0 });
     doc.scenes[0].nodes.push(0, doc.nodes.length - 1);
-    if (clips) {
+    if (clips.length) {
       const rad = Math.PI / 360;
       const quat = ([x, y, z]) => { const [a, b, c] = [x, y, z].map((d) => [Math.sin(d * rad), Math.cos(d * rad)]); return [a[0] * b[1] * c[1] + a[1] * b[0] * c[0], a[1] * b[0] * c[1] - a[0] * b[1] * c[0], a[1] * b[1] * c[0] + a[0] * b[0] * c[1], a[1] * b[1] * c[1] - a[0] * b[0] * c[0]]; };
-      doc.animations = clips.map(({ name, seconds, turns, moves }) => {
-        const at = Array.from({ length: KEYS }, (_, k) => k / (KEYS - 1)), input = floats(at.map((t) => t * seconds), 'SCALAR', { min: [0], max: [Math.fround(seconds)] }), samplers = [], channels = [];
-        const nodeOf = (joint) => { const node = joints.findIndex((j) => j.name === joint); if (node < 0) throw Error(`${name}: no joint ${joint}`); return node; };
+      doc.animations = clips.map(({ name, seconds, moves }) => {
+        const at = moves[0].keys.map((_, k, all) => k / (all.length - 1)), input = floats(at.map((t) => t * seconds), 'SCALAR', { min: [0], max: [Math.fround(seconds)] }), samplers = [], channels = [];
         const put = (node, output, way) => { channels.push({ sampler: samplers.push({ input, output, interpolation: 'LINEAR' }) - 1, target: { node, path: way } }); };
-        for (const [joint, keys] of turns) put(nodeOf(joint), floats(keys.flatMap(quat), 'VEC4'), 'rotation');
-        for (const [joint, keys] of moves) { const node = nodeOf(joint), j = joints[node], from = j.up < 0 ? [0, 0, 0] : joints[j.up].at; put(node, floats(keys.flatMap((v) => v.map((x, a) => x + j.at[a] - from[a])), 'VEC3'), 'translation'); }
+        for (const { node, way, keys } of moves) {
+          const j = joints[node], from = j.up < 0 ? [0, 0, 0] : joints[j.up].at;
+          if (way === 'turn') put(node, floats(keys.flatMap(quat), 'VEC4'), 'rotation'); else put(node, floats(keys.flatMap((v) => v.map((x, a) => x + j.at[a] - from[a])), 'VEC3'), 'translation');
+        }
+        told.push(`${name}: ${+seconds.toFixed(2)} s, moves ${[...new Set(moves.map((m) => joints[m.node].name))].join(', ')}`);
         return { name, samplers, channels };
       });
     }

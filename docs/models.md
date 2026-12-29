@@ -4,7 +4,7 @@ A model is one small Blood file, `models/NAME.blood`. It says two things: how fa
 
 The file is a program of its own for this computer. It is no part of the game, never uses `kit`, and the game never uses it.
 
-**`orc make` runs what lies in `models/` as programs on this computer.** Blood gives a shape no rights to files, programs or the network, and a `.clips.mjs` runs in a Node of its own that is locked the same way as far as Node can. That guards against mistakes, not against somebody who means harm. So don't call it in a game whose files you haven't read and don't trust.
+**`orc make` builds what lies in `models/` into a program and runs it on this computer.** Blood gives a shape no rights to files, programs or the network, and refuses to build one that takes them; the program sees nothing of the person's environment and has 15 minutes at most. Still, don't call it in a game whose files you haven't read and don't trust.
 
 ## A whole one
 
@@ -120,14 +120,21 @@ A shape with joints becomes a figure that the kit poses: one skin over a skeleto
 
 `up` is the number of the joint it hangs on, `at` its turning point, and the stick from `a` to `b` with the radius `r` is the part of the body that goes with it. **A figure looks to +z**, as files of figures do, and so its left is at +x. Carve it standing as it stands most of the time, with the arms a little away from the body, and give arms and legs a `zone` of their own.
 
-How it moves stands beside it in `models/NAME.clips.mjs`, plain JavaScript that imports nothing: all it needs stands in that one file, and one with the word `import` in it, even in a comment, isn't run. Every joint gets a function of `t` from 0 to 1 that gives degrees from how it was carved, about its own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `moves` are metres, mostly only for the hips.
+How it moves stands in the same file. `clips` names the movements and says how long each takes, and `pose` says where a joint is at a moment of one, with `t` from 0 at its begin to 1 at its end. `turn` is degrees from how it was carved, about the joint's own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `by` is metres from its place, mostly only for the hips. What `pose` says nothing of stays as it was carved.
 
-```js
-const wave = (t) => Math.sin(t * 2 * Math.PI);
-export default {
-  Idle: { seconds: 3, turns: { chest: (t) => [1.5 * wave(t), 0, 0] }, moves: { hips: (t) => [0, 0.004 * wave(t), 0] } },
-  Wave: { seconds: 1.2, turns: { 'arm.L': (t) => [0, 0, 60 + 20 * wave(t)] } },
-};
+```blood moves
+    fn clips(f: Self) -> Vec<carve.Clip> { [carve.Clip { name: "Idle", seconds: 3.0 }, carve.Clip { name: "Wave", seconds: 1.2 }] }
+    fn pose(f: Self, clip: str, joint: str, t: f32) -> carve.Pose {
+        let wave = (t * 6.2831855).sin()
+        if clip == "Idle" {
+            if joint == "chest" { return carve.Pose { turn: carve.at3(1.5 * wave, 0.0, 0.0) } }
+            if joint == "hips" { return carve.Pose { by: carve.at3(0.0, 0.004 * wave, 0.0) } }
+        }
+        if clip == "Wave" && joint == "arm.L" { return carve.Pose { turn: carve.at3(0.0, 0.0, 60.0 + 20.0 * wave) } }
+        carve.Pose {}
+    }
 ```
+
+`orc make` tells for each clip which joints it moves. If one is missing there, its name is written differently in `pose` than in `names`.
 
 A clip that goes round and round has to end as it began. `orc make` draws a second sheet with every clip at 12 moments: look at the feet. In the game it is an actor, see `kit/README.md`, "Figures".

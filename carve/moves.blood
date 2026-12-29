@@ -1,0 +1,27 @@
+/// How a figure moves, as numbers for pack.mjs.
+namespace carve
+
+/// So many moments of each clip are kept, from its begin to its end.
+priv const MOMENTS: u64 = 49
+priv fn push_text(mut b: std.bytes.Bytes, text: str) { let c = std.bytes.of_str(text) ; b.push_u32_le(c.len().to_u32()) ; b.push_bytes(c.view_of()) }
+priv fn some(p: V3) -> bool { p.x != 0.0 || p.y != 0.0 || p.z != 0.0 }
+
+/// How many moments and how many clips; then for each its name, its seconds, and for each joint 1 if it turns plus 2 if it goes elsewhere, and those numbers.
+pub fn moves_in_bytes<F: Shape + std.Copy>(f: F) -> std.bytes.Bytes {
+    let (b, clips) = (std.bytes.Bytes.with_capacity(4096), f.clips())
+    b.push_u32_le(MOMENTS.to_u32())
+    b.push_u32_le(clips.len().to_u32())
+    for c in clips {
+        push_text(mut b, c.name)
+        b.push_u32_le(c.seconds.to_bits())
+        for joint in std.text.split(f.names(), " ") {
+            let all: Vec<Pose> = [f.pose(c.name, joint, k.to_f32() / (MOMENTS - 1).to_f32()) for k in 0..MOMENTS]
+            let (turns, goes) = (false, false)
+            for p in all { turns = turns || some(p.turn) ; goes = goes || some(p.by) }
+            b.push_u32_le((if turns { 1u32 } else { 0u32 }) + (if goes { 2u32 } else { 0u32 }))
+            if turns { for p in all { for x in [p.turn.x, p.turn.y, p.turn.z] { b.push_u32_le(x.to_bits()) } } }
+            if goes { for p in all { for x in [p.by.x, p.by.y, p.by.z] { b.push_u32_le(x.to_bits()) } } }
+        }
+    }
+    b
+}
