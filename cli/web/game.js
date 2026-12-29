@@ -4,7 +4,7 @@
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
 const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
@@ -235,6 +235,22 @@ export class Game {
   }
   problem() { return this.i.text('orc_problem', this.h); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
+  /** Optional JSON stats from the last draw (for `orc see`), or null when absent or empty. */
+  drawStats() {
+    if (!this.i.has('orc_draw_stats')) return null;
+    const text = this.i.text('orc_draw_stats', this.h);
+    if (!text) return null;
+    let v;
+    try { v = JSON.parse(text); } catch (e) { throw new GameError(`orc_draw_stats is not JSON: ${e.message}`, 'See CONTRACT.md for orc_draw_stats.'); }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new GameError('orc_draw_stats does not have the form of the contract', 'It has to be a JSON object.');
+    if (v.lights !== undefined) {
+      const l = v.lights, fields = ['selected', 'total', 'rejected', 'prioritySelected', 'priorityRejected', 'cap'];
+      if (!l || typeof l !== 'object' || Array.isArray(l) || !fields.every((k) => Number.isInteger(l[k]) && l[k] >= 0)) {
+        throw new GameError('orc_draw_stats.lights does not have the form of the contract', `It needs non-negative integers: ${fields.join(', ')}.`);
+      }
+    }
+    return v;
+  }
   camera() {
     const v = this.i.floats('orc_camera', 11, this.h);
     if (v.length !== 11) throw new GameError(`orc_camera gave ${v.length} numbers`, 'It has to give 11: eye, ahead, up, lens, near.');
