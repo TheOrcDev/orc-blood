@@ -21,6 +21,16 @@ pub enum Form {
     Capsule { radius: f32, half: f32 }
 }
 
+/// What a solid is made of. The walker reads grip. The game decides what a tag and a bounce do.
+@derive(Copy, Eq, Show)
+pub struct Surface {
+    pub tag: u32 = 0
+    pub grip: f32 = 1.0
+    pub bounce: f32 = 0.0
+}
+
+pub fn Solid.of(s: Solid, surface: Surface) -> Solid { Solid { surface, ..s } }
+
 @derive(Copy, Eq, Show)
 pub struct Solid {
     pub form: Form
@@ -29,6 +39,7 @@ pub struct Solid {
     pub yaw: f32 = 0.0
     /// Tilted: any turn at all, made before the yaw. Its length doesn't matter.
     pub turn: Turn = Turn {}
+    pub surface: Surface = Surface {}
 }
 
 /// Lengths below 0 count as 0. One that is no number stays none: such a solid touches nothing, and the picture tells of
@@ -264,6 +275,7 @@ pub struct Hit {
     pub normal: Vec3
     /// Which one of the list, for `Ray.first`.
     pub which: u64 = 0
+    pub surface: Surface = Surface {}
 }
 
 /// `way` may have any length but none at all: such a ray hits nothing, and neither does one with something that is no
@@ -283,9 +295,9 @@ pub fn Ray.hits(r: Ray, s: Solid) -> Option<Hit> {
     if r.way == (Vec3 {}) || !r.way.is_finite() || !r.from.is_finite() { return .None }
     let (n, on) = (s.nearest(r.from), skin(r.from, s))
     if !n.far.is_finite() { return .None }
-    if n.far < -on { return .Some(Hit { far: 0.0, at: r.from, normal: r.way.times(-1.0) }) }
+    if n.far < -on { return .Some(Hit { surface: s.surface, far: 0.0, at: r.from, normal: r.way.times(-1.0) }) }
     if n.far <= on && r.way.dot(n.normal) >= 0.0 { return .None }
-    if n.far <= 0.0 { return .Some(Hit { far: 0.0, at: r.from, normal: n.normal }) }
+    if n.far <= 0.0 { return .Some(Hit { surface: s.surface, far: 0.0, at: r.from, normal: n.normal }) }
     let (p, w) = (sees(s, r.from.minus(s.middle)), sees(s, r.way))
     let met = match s.form {
         .Ball { radius } => ray_ball(p, w, radius)
@@ -296,7 +308,7 @@ pub fn Ray.hits(r: Ray, s: Solid) -> Option<Hit> {
     let .Some(m) = met else { return .None }
     let far = m.0.to_f32()
     if !far.is_finite() { return .None }
-    .Some(Hit { far, at: r.point(far), normal: shows(s, m.1) })
+    .Some(Hit { surface: s.surface, far, at: r.point(far), normal: shows(s, m.1) })
 }
 
 // How far, and the normal there; everything as the solid sees it. In f64: no square of an f32 is too big for it, and a
@@ -442,7 +454,7 @@ priv fn meets(s: Solid, from: Vec3, radius: f32, way: Vec3, most: f32) -> Option
     }
     // Very far out places are so coarse that the last bit of the gap never closes. It is still a touch: nothing goes on
     // through what it is about to meet.
-    .Some(Hit { far, at: n.at, normal: n.normal })
+    .Some(Hit { surface: s.surface, far, at: n.at, normal: n.normal })
 }
 
 /// Where the ray meets a triangle. Only its front side counts: the one where a, b, c run against the clock.

@@ -53,6 +53,25 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
 
+## Ground and cover
+
+Give ice a tenth of the usual grip with `floor.of(kit.Surface { tag: 1, grip: 0.1 })`. The walker takes ten times as long to get up to speed and to stop. Grip defaults to 1. Negative or non-finite grip counts as 0. In the air only `hero.steer.air_grip` counts.
+
+The game decides what `tag` and `bounce` mean. Both start at zero. For low rocks that stop feet but let arrows through, give those rocks tag 2 and build a second list once when laying out the level.
+
+```blood
+let cover: Vec<kit.Solid> = []
+for s in level { if s.surface.tag != 2 { cover.push(s) } }
+// Each step, walk among all the rocks and shoot only against cover.
+hero.step(want, pressed, held, level)
+if shot.first_ball(0.05, cover, far) is .Some(hit) {
+    // hit.which counts in cover. A bounce of 1 keeps the speed.
+    velocity = velocity.minus(hit.normal.times(2.0 * velocity.dot(hit.normal))).times(hit.surface.bounce)
+}
+```
+
+For a spring pad with tag 3, after stepping check `if hero.stands_on is .Some(i) && level[i].surface.tag == 3`. Set `hero.steer.velocity.y = 12.0` and `hero.stands_on = .None` to launch the walker.
+
 ## Not in it
 Things that fall and stack, ground made of triangles, gamepad, touch with more than one finger, a finger that turns the view.
 

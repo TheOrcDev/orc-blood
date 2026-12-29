@@ -312,3 +312,37 @@ test "nobody jumps without a press, and odd settings don't break the speed" {
         for i in 0..10u64 { w.step(Vec3 {}, i == 2, true, [floor()]) ; assert w.at.is_finite() && w.steer.velocity.is_finite() }
     }
 }
+
+test "rays and flying balls tell what they hit, even from inside" {
+    let ice = Surface { tag: 7, grip: 0.1, bounce: 0.8 }
+    let level = [ball(RIGHT.times(10.0), 0.5), capsule(Vec3 {}, 1.0, 3.0).of(ice)]
+    for start in [0.0f32, 1.0, 3.0] {
+        let r = ray(AHEAD.times(-start), AHEAD)
+        let .Some(h) = r.first(level, 10.0) else { assert false ; return }
+        assert h.which == 1 && h.surface == ice
+    }
+    let .Some(hit) = ray(AHEAD.times(-5.0), AHEAD).first_ball(0.4, level, 10.0) else { assert false ; return }
+    assert hit.which == 1 && hit.surface == ice
+}
+
+test "ice changes only this step's grip" {
+    let ice = [flat().of(Surface { grip: 0.1 })]
+    let w = stood(Vec3 {}, ice)
+    w.steer.grip = 60.0
+    for i in 1..=60u64 {
+        w.step(RIGHT, false, false, ice)
+        assert near(w.steer.velocity.x, i.to_f32() * 0.1) && w.steer.grip == 60.0
+    }
+    for i in 1..=60u64 {
+        w.step(Vec3 {}, false, false, ice)
+        assert near(w.steer.velocity.x, 6.0 - i.to_f32() * 0.1)
+    }
+    for bad in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        w.step(RIGHT, false, false, [flat().of(Surface { grip: bad })])
+        assert near(w.steer.velocity.x, 0.0)
+    }
+    w.step(RIGHT, false, false, [flat()])
+    assert near(w.steer.velocity.x, 1.0)
+    w.step(RIGHT, false, false, [])
+    assert !w.on_ground() && w.steer.grip == 60.0
+}

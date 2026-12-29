@@ -14,6 +14,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `solid.of(kit.Surface { tag: 1, grip: 0.1 })` changes the grip under a walker. Rays and swept balls report `hit.surface` with the tag, grip and bounce for game rules.
+
 - `kit.capsule(at, radius, height)` gives a solid with round ends that can face any way.
 
 - Walkers follow the wall in a corridor that climbs and leans, and can walk along a low ceiling on a rising floor.
