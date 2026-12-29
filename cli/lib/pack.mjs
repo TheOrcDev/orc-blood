@@ -167,10 +167,10 @@ export async function packed(parts) {
         }
         moved[name] = [...new Set(moves.map((m) => joints[m.node].name))];
         if (speed) speeds[name] = +speed.toFixed(3);
-        // the first that is held is the same foot in every clip, and it comes down there
-        if (speed && held.length && held[0].on === undefined && tall > 0 && /^[\w .-]+$/.test(name)) strides[name] = `g.${loaded[0].name}.stride("${name}", ${[speed / tall, seconds, lands * seconds].map(short).join(', ')})`;
+        // at `lands` the same foot comes down in every clip; without feet, as in a snake or a bird, the same wave begins there
+        if (speed && tall > 0 && /^[\w .-]+$/.test(name)) strides[name] = `g.${loaded[0].name}.stride("${name}", ${[speed / tall, seconds, lands * seconds].map(short).join(', ')})`;
         told.push(`${name}: ${+seconds.toFixed(2)} s${speed ? `, made for ${+speed.toFixed(3)} metres a second` : ''}, moves ${moved[name].join(', ')}`);
-        if (strides[name]) told.push(`  in every step, so that its feet keep up with the ground: ${strides[name]}`);
+        if (strides[name]) told.push(`  in every step, so that ${held.some((h) => h.on === undefined) ? 'its feet keep up with the ground' : 'it moves as fast as it goes'}: ${strides[name]}`);
         return { name, samplers, channels };
       });
     }
