@@ -284,12 +284,11 @@ test "an act is no longer than a file takes, and a name that is far too long is 
     assert std.text.contains(said, "0.1 to 30")
     let long = "a"
     for _ in 0..12u64 { long = "$long$long" }
-    let all: Vec<Do> = [.Turn(long, 1.0, 0.0, 0.0), .Curl(long, 1.0, 0.0, 0.0), .Put(long, (0.0, 0.0, 0.0)), .Hold("arm.L", long, (0.0, 0.0, 0.0)), .Hold(long, "chest", (0.0, 0.0, 0.0)), .Free(long), .Lean(long, 1.0)]
-    for d in all {
-        let told = why_not([Key { at: 0.5, does: [d] }])
+    for n in 0..7u64 {
+        let told = why_not([Key { at: 0.5, does: [asks(n, move long.clone())] }])
         assert std.text.contains(told, "none has more than 64") && told.len() < 200
     }
-    assert why_not_with(.Turn(long, 1.0, 0.0, 0.0)).len() < 200
+    assert why_not_with(.Turn(long.clone(), 1.0, 0.0, 0.0)).len() < 200
 }
 
 /// A person whose chest carries a shaft, as a hammer is carried.
@@ -361,4 +360,9 @@ test "a hand that holds something in a gait is on it, with its elbow where it is
         assert now[elbow].p.x < now[top].p.x && now[elbow].p.x < now[wrist].p.x
         assert (now[elbow].p.distance(now[wrist].p) - v(a).distance(v(b))).abs() < 0.0005
     }
+}
+/// Each thing that speaks of a joint or a limb.
+priv fn asks(n: u64, move of: str) -> Do {
+    let at = (0.0f32, 0.0f32, 0.0f32)
+    match n { 0 => .Turn(of, 1.0, 0.0, 0.0), 1 => .Curl(of, 1.0, 0.0, 0.0), 2 => .Put(of, at), 3 => .Hold("arm.L", of, at), 4 => .Hold(of, "chest", at), 5 => .Free(of), _ => .Lean(of, 1.0) }
 }
