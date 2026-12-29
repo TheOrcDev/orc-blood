@@ -1,26 +1,58 @@
 /// How a figure moves, as numbers for pack.mjs.
 namespace carve
 
-/// So many moments of each clip are kept, from its begin to its end.
+/// So many moments are kept of a clip that `pose` alone tells, from its begin to its end.
 priv const MOMENTS: u64 = 49
 priv fn push_text(mut b: std.bytes.Bytes, text: str) { let c = std.bytes.of_str(text) ; b.push_u32_le(c.len().to_u32()) ; b.push_bytes(c.view_of()) }
 priv fn some(p: V3) -> bool { p.x != 0.0 || p.y != 0.0 || p.z != 0.0 }
+priv fn push3(mut b: std.bytes.Bytes, p: V3) { for x in [p.x, p.y, p.z] { b.push_u32_le(x.to_bits()) } }
 
-/// How many moments and how many clips; then for each its name, its seconds, and for each joint 1 if it turns plus 2 if it goes elsewhere, and those numbers.
-pub fn moves_in_bytes<F: Shape + std.Copy>(f: F) -> std.bytes.Bytes {
+/// How many clips; then for each its name, its seconds, the metres a second that it is made for or 0, 1 if it goes round and round, 2 if it
+/// plays once and 0 if nobody said, how many moments, how many joints are held and
+/// for each of those its number, from which share of the clip and to which; and then for each joint 1 if it turns by
+/// degrees plus 2 if it goes elsewhere plus 4 if it turns by four numbers, and those numbers.
+pub fn moves_in_bytes<F: Shape + std.Copy>(f: F, names: str, tracks: [Track]) -> std.bytes.Bytes {
     let (b, clips) = (std.bytes.Bytes.with_capacity(4096), f.clips())
-    b.push_u32_le(MOMENTS.to_u32())
-    b.push_u32_le(clips.len().to_u32())
+    b.push_u32_le((clips.len() + tracks.len()).to_u32())
+    let joints = std.text.split(names, " ")
+    for t in tracks {
+        push_text(mut b, t.name)
+        for x in [t.seconds, t.speed] { b.push_u32_le(x.to_bits()) }
+        b.push_u32_le(if t.round { 1u32 } else { 2u32 })
+        b.push_u32_le(t.moments.to_u32())
+        b.push_u32_le(t.held.len().to_u32())
+        for h in t.held { b.push_u32_le(h.joint.to_u32()) ; b.push_u32_le(h.from.to_bits()) ; b.push_u32_le(h.to.to_bits()) }
+        for j in 0..joints.len() {
+            let (turns, by): (Vec<Turn>, Vec<V3>) = ([], [])
+            let (turned, goes) = (false, false)
+            for k in 0..t.moments {
+                let (more, i) = (f.pose(t.name, joints[j], k.to_f32() / (t.moments - 1).to_f32()), k * joints.len() + j)
+                let rad: f32 = 0.017453292
+                let (q, p) = (if some(more.turn) { t.turns[i].after(turn(more.turn.x * rad, more.turn.y * rad, more.turn.z * rad)) } else { t.turns[i] }, t.by[i].add(more.by))
+                // less than a hundredth of a millimetre is only the reckoning; what is no number goes on, so that it is said
+                turned = turned || !(at3(q.x, q.y, q.z).length() <= 0.00001)
+                goes = goes || !(p.length() <= 0.00001)
+                turns.push(q)
+                by.push(p)
+            }
+            b.push_u32_le((if turned { 4u32 } else { 0u32 }) + (if goes { 2u32 } else { 0u32 }))
+            if goes { for p in by { push3(mut b, p) } }
+            if turned { for q in turns { for x in [q.x, q.y, q.z, q.w] { b.push_u32_le(x.to_bits()) } } }
+        }
+    }
     for c in clips {
         push_text(mut b, c.name)
-        b.push_u32_le(c.seconds.to_bits())
-        for joint in std.text.split(f.names(), " ") {
+        for x in [c.seconds, 0.0f32] { b.push_u32_le(x.to_bits()) }
+        b.push_u32_le(0u32)
+        b.push_u32_le(MOMENTS.to_u32())
+        b.push_u32_le(0u32)
+        for joint in joints {
             let all: Vec<Pose> = [f.pose(c.name, joint, k.to_f32() / (MOMENTS - 1).to_f32()) for k in 0..MOMENTS]
             let (turns, goes) = (false, false)
             for p in all { turns = turns || some(p.turn) ; goes = goes || some(p.by) }
             b.push_u32_le((if turns { 1u32 } else { 0u32 }) + (if goes { 2u32 } else { 0u32 }))
-            if turns { for p in all { for x in [p.turn.x, p.turn.y, p.turn.z] { b.push_u32_le(x.to_bits()) } } }
-            if goes { for p in all { for x in [p.by.x, p.by.y, p.by.z] { b.push_u32_le(x.to_bits()) } } }
+            if turns { for p in all { push3(mut b, p.turn) } }
+            if goes { for p in all { push3(mut b, p.by) } }
         }
     }
     b
