@@ -8,9 +8,15 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
-**New**
+### New
 
 - `orc make`: a shape with `fn figure` says where the lines through its body run and how fast it goes, and gets a skeleton that walks and trots, on two legs or four, with feet that stay where they stand. `docs/models.md`, "A figure that walks".
+
+## 0.2.1 (2026-12-29)
+
+### Mended
+
+- `orc new` now allows a folder that holds only what `npx skills add` puts there (`skills-lock.json` and the agent's skill folder), while still refusing folders with any other files.
 
 ## 0.2.0 (2026-12-29)
 

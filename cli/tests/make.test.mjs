@@ -92,8 +92,8 @@ test('the guide\'s joints and clips become a figure', { skip }, async () => {
 test('the guide\'s lines become a figure that walks and runs', { skip }, async () => {
   const { code, json } = await g.orc('make', 'strider', '--draft', '--json'), told = JSON.stringify(json);
   assert.equal(code, 0, told);
-  assert.match(told, /Walk: [\d.]+ s, made for 1\.2 metres a second/);
-  assert.match(told, /Run: [\d.]+ s, made for 3 metres a second/);
+  assert.deepEqual(json.speeds, { Walk: 1.2, Run: 3 }, told);
+  assert.match(json.strides.Walk, /^g\.strider\.stride\("Walk", \d+\.\d+, \d+\.\d+, 0\.0\)$/, told);
   for (const joint of ['hips', 'chest', 'head', 'arm.L.upper', 'leg.L.upper', 'leg.R.foot']) assert.ok(json.moves.Walk.includes(joint), `${joint}: ${told}`);
   const { json: doc } = readGlb(fs.readFileSync(g.file('assets/strider.glb')));
   assert.deepEqual(doc.animations.map((a) => a.name), ['Walk', 'Run']);
@@ -110,14 +110,14 @@ test('what is wrong with a shape is said in its own words, and no file is left',
   }
 });
 
-/** The numbers that a shape's program would write for one triangle with two joints. `clips`: [[name, seconds, [[kinds, ...numbers], ...], held]], one row for each joint; `held`: [joint, from, to]. */
+/** The numbers that a shape's program would write for one triangle with two joints. `clips`: [[name, seconds, [[kinds, ...numbers], ...], held]], one row for each joint; `held`: [joint, from, to], and the metres a second. */
 const part = (names, clips = [], ups = [-1, 0]) => {
   const size = 16, u = (...x) => Buffer.from(Uint32Array.from(x).buffer), n = (...x) => Buffer.from(Float32Array.from(x).buffer), text = (s) => [u(Buffer.byteLength(s)), Buffer.from(s)];
   const b = [u(3, 3, size, ups.length), n(0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1), u(0, 1, 2), Buffer.alloc(size * size * 9, 128)];
   for (let i = 0; i < 3; i++) b.push(u(0), n(1, 0, 0, 0));
   for (const up of ups) b.push(u(up + 1), n(0, 1, 0));
   b.push(...text(names), u(clips.length));
-  for (const [name, seconds, rows, held = []] of clips) { b.push(...text(name), n(seconds, 0), u(0, 2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
+  for (const [name, seconds, rows, held = [], speed = 0] of clips) { b.push(...text(name), n(seconds, speed), u(0, 2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
   const file = g.file(`${parts++}.part`);
   fs.writeFileSync(file, Buffer.concat(b));
   return [['thing', file]];
@@ -128,6 +128,10 @@ test('names, joints and movements that don\'t fit are told in words', async () =
   const good = ['Idle', 1, [[2, 0, 0, 0, 0, 0.5, 0], [1, 0, 0, 0, 90, 0, 0]]], { bytes, told } = await packed(part('hips chest', [good])), { json } = readGlb(bytes);
   assert.deepEqual(json.animations[0].channels.map((c) => [c.target.node, c.target.path]), [[0, 'translation'], [1, 'rotation']]);
   assert.ok(told.includes('Idle: 1 s, moves hips, chest'), told.join());
+  // the line for the game: heights a second, seconds in a round, the second at which that foot lands; the triangle is 1 high
+  const walk = await packed(part('hips chest', [['Walk', 0.8, good[2], [[1, 0.375, 0.9]], 1.54]]));
+  assert.deepEqual({ ...walk.strides }, { Walk: 'g.thing.stride("Walk", 1.54, 0.8, 0.3)' });
+  assert.deepEqual({ ...walk.speeds }, { Walk: 1.54 });
   for (const [names, clips, what] of [
     ['hips', [], /2 bones and 1 names/], ['hips chest arm', [], /2 bones and 3 names/], ['hips hips', [], /two of its joints are called hips/], ['hips ', [], /one of its names is ""/],
     ['hips chest', [['Idle', 1, [[0], [0]]]], /the clip Idle moves nothing/], ['hips chest', [['Idle', 0, [[0], [0]]]], /takes 0 seconds/], ['hips chest', [['Idle', NaN, [[0], [0]]]], /takes NaN seconds/],

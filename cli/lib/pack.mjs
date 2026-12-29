@@ -84,9 +84,9 @@ function figureOf(b, at, bones) {
   return { joints: all.map((j, i) => ({ name: names[i], ...j })), clips };
 }
 
-/** `parts`: [[name, file]]. Gives the bytes, what to say, and the joints that each clip moves. */
+/** `parts`: [[name, file]]. Gives the bytes, what to say, the joints that each clip moves, and of those that go somewhere the metres a second that they are made for and the line for the game. */
 export async function packed(parts) {
-  const told = [], moved = Object.create(null);
+  const told = [], moved = Object.create(null), speeds = Object.create(null), strides = Object.create(null);
   const pack = (rgb, size, kind) => new Promise((yes, no) => { const w = new Worker(new URL(import.meta.url), { workerData: { packs: true, rgb, size, kind } }); w.once('message', (b) => yes(Buffer.from(b))); w.once('error', no); w.once('exit', (c) => no(Error(`a picture wasn't packed: its thread ended with ${c}`))); });
   const doc = { asset: { version: '2.0', generator: GENERATOR }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [], images: [], textures: [], samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 33071 }] };
   const data = []; let at = 0;
@@ -152,7 +152,9 @@ export async function packed(parts) {
     if (clips.length) {
       const rad = Math.PI / 360;
       const quat = ([x, y, z]) => { const [a, b, c] = [x, y, z].map((d) => [Math.sin(d * rad), Math.cos(d * rad)]); return [a[0] * b[1] * c[1] + a[1] * b[0] * c[0], a[1] * b[0] * c[1] - a[0] * b[1] * c[0], a[1] * b[1] * c[0] + a[0] * b[0] * c[1], a[1] * b[1] * c[1] - a[0] * b[0] * c[0]]; };
-      doc.animations = clips.map(({ name, seconds, speed, moves }) => {
+      // as high as the kit takes it to be, from its feet to its top at rest
+      const ends = prims.map((p) => doc.accessors[p.attributes.POSITION]), tall = Math.max(...ends.map((a) => a.max[1])) - Math.min(...ends.map((a) => a.min[1])), short = (x) => String(+x.toFixed(3)).replace(/^\d+$/, '$&.0'); // Blood takes no 1 where it wants 1.0
+      doc.animations = clips.map(({ name, seconds, speed, held, moves }) => {
         const at = moves[0].keys.map((_, k, all) => k / (all.length - 1)), input = floats(at.map((t) => t * seconds), 'SCALAR', { min: [0], max: [Math.fround(seconds)] }), samplers = [], channels = [];
         const put = (node, output, way) => { channels.push({ sampler: samplers.push({ input, output, interpolation: 'LINEAR' }) - 1, target: { node, path: way } }); };
         for (const { node, way, keys } of moves) {
@@ -160,7 +162,11 @@ export async function packed(parts) {
           if (way !== 'by') put(node, floats(way === 'turn' ? keys.flatMap(quat) : keys.flat(), 'VEC4'), 'rotation'); else put(node, floats(keys.flatMap((v) => v.map((x, a) => x + j.at[a] - from[a])), 'VEC3'), 'translation');
         }
         moved[name] = [...new Set(moves.map((m) => joints[m.node].name))];
+        if (speed) speeds[name] = +speed.toFixed(3);
+        // the first that is held is the same foot in every clip, and it comes down there
+        if (speed && held.length && tall > 0 && /^[\w .-]+$/.test(name)) strides[name] = `g.${loaded[0].name}.stride("${name}", ${[speed / tall, seconds, held[0].from % 1 * seconds].map(short).join(', ')})`;
         told.push(`${name}: ${+seconds.toFixed(2)} s${speed ? `, made for ${+speed.toFixed(3)} metres a second` : ''}, moves ${moved[name].join(', ')}`);
+        if (strides[name]) told.push(`  in every step, so that its feet keep up with the ground: ${strides[name]}`);
         return { name, samplers, channels };
       });
     }
@@ -169,5 +175,5 @@ export async function packed(parts) {
   const j = Buffer.from(JSON.stringify(doc)), json = Buffer.concat([j, Buffer.alloc(-j.length & 3, 32)]), bin = Buffer.concat(data);
   const head = Buffer.alloc(20); head.write('glTF'); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + bin.length, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16);
   const mid = Buffer.alloc(8); mid.writeUInt32LE(bin.length, 0); mid.write('BIN\0', 4);
-  return { bytes: Buffer.concat([head, json, mid, bin]), told, moved };
+  return { bytes: Buffer.concat([head, json, mid, bin]), told, moved, speeds, strides };
 }

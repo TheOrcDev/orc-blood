@@ -39,7 +39,9 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     if touches(f, lo, hi, cell) is .Some(side) { fail wrong("its body reaches the side $side of its room: make the room larger there, or the shape smaller") }
     let made = sdf_mesh_field_par(f, SdfGrid { min: lo, max: hi, nx: high(n.x, 8.0).to_u32(), ny: high(n.y, 8.0).to_u32(), nz: high(n.z, 8.0).to_u32(), lipschitz: 2.0 }, 0)?
     if made.mesh.indices.len() == 0 { fail wrong("there is nothing: body is nowhere below 0 in its room, or thinner than its grain of $cell m") }
-    let light = made.mesh.decimated(DecimateSpec { target_tris: many, crease_deg: 180.0 })
+    // seven or so around a limb, in three rings or more at every joint; never finer than it was looked at
+    let bends: Vec<Bend> = [Bend { at: v(b.at), reach: 1.5 * b.r, most: high(0.9 * b.r, 2.0 * cell) } for b in bones if b.up >= 0]
+    let light = made.mesh.decimated(DecimateSpec { target_tris: many, crease_deg: 180.0 }, [], bends)
     if light.indices.len() / 3 > 400000 { fail wrong("its surface can't be thinned below ${light.indices.len() / 3} triangles: bring what is fine in it from body into dist, or take a coarser grain") }
     even_normals(mut light)
     leaned(mut light)
