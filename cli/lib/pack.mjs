@@ -84,7 +84,7 @@ function figureOf(b, at, bones) {
   return { joints: all.map((j, i) => ({ name: names[i], ...j })), clips };
 }
 
-/** `parts`: [[name, file]]. Gives the bytes, what to say, the joints that each clip moves, and of those that go somewhere the metres a second that they are made for and the line for the game. */
+/** `parts`: [[name, file]]. Gives the bytes, what to say, the joints that each clip moves, and of those that go somewhere the metres a second that they are made for and the line for the game. `clips`: what moves-check.mjs has to know of each. */
 export async function packed(parts) {
   const told = [], moved = Object.create(null), speeds = Object.create(null), strides = Object.create(null);
   const pack = (rgb, size, kind) => new Promise((yes, no) => { const w = new Worker(new URL(import.meta.url), { workerData: { packs: true, rgb, size, kind } }); w.once('message', (b) => yes(Buffer.from(b))); w.once('error', no); w.once('exit', (c) => no(Error(`a picture wasn't packed: its thread ended with ${c}`))); });
@@ -177,5 +177,5 @@ export async function packed(parts) {
   const j = Buffer.from(JSON.stringify(doc)), json = Buffer.concat([j, Buffer.alloc(-j.length & 3, 32)]), bin = Buffer.concat(data);
   const head = Buffer.alloc(20); head.write('glTF'); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + bin.length, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16);
   const mid = Buffer.alloc(8); mid.writeUInt32LE(bin.length, 0); mid.write('BIN\0', 4);
-  return { bytes: Buffer.concat([head, json, mid, bin]), told, moved, speeds, strides };
+  return { bytes: Buffer.concat([head, json, mid, bin]), told, moved, speeds, strides, clips: clips.map(({ name, seconds, speed, round, held }) => ({ name, seconds, speed, round, held })) };
 }

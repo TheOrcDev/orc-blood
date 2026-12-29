@@ -32,7 +32,7 @@ export function readGlb(bytes) {
   return { json, bin };
 }
 
-function numbers({ json, bin }, index, what) {
+export function numbers({ json, bin }, index, what) {
   const a = json.accessors?.[index], v = json.bufferViews?.[a?.bufferView], kind = KINDS[a?.componentType], wide = WIDTH[a?.type];
   if (!a || !kind || !wide) throw broken(`${what} point at data that isn't there`);
   const [Type, full] = kind, size = Type.BYTES_PER_ELEMENT, stride = v?.byteStride || size * wide, from = (v?.byteOffset ?? 0) + (a.byteOffset ?? 0);
