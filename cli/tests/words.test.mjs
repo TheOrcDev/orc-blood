@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { opusHead, webm } from '../lib/webm.mjs';
-import { Game, pointed, readAbout, readNumbers } from '../web/game.js';
+import { Game, keyHints, pointed, readAbout, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
 import { SoundLog, clipSoundEvents } from '../web/sound.js';
 import { readWords } from '../web/words.js';
@@ -70,8 +70,24 @@ test('the arrow: from edge to edge, or with even in halves of the height', () =>
     assert.deepEqual([[0, 0], [w, h], [w / 2, h / 2]].map(([x, y]) => pointed(x, y, w, h)), [[-1, 1], [1, -1], [0, 0]]);
     assert.deepEqual([[0, 0], [w, h], [w / 2, h / 2]].map(([x, y]) => pointed(x, y, w, h, true)), [[-w / h, 1], [w / h, -1], [0, 0]]);
   }
-  assert.deepEqual([about({}).even, about({ even: true }).even], [undefined, true]);
-  for (const bad of [{ even: 'yes' }, { touch: 1 }]) assert.throws(() => about(bad), /form of the contract/);
+  assert.deepEqual([about({}).even, about({ even: true }).even, about({}).modifiers, about({ modifiers: true }).modifiers], [undefined, true, undefined, true]);
+  for (const bad of [{ even: 'yes' }, { touch: 1 }, { modifiers: 'yes' }]) assert.throws(() => about(bad), /form of the contract/);
+});
+
+test('keyHints: warns on browser-owned modifiers and Ctrl+W tab-close hazard', () => {
+  assert.deepEqual(keyHints({ actions: [{ name: 'sprint', keys: ['ShiftLeft'] }, { name: 'forward', keys: ['KeyW'] }] }), []);
+  const plain = keyHints({ actions: [{ name: 'crouch', keys: ['ControlLeft'] }, { name: 'forward', keys: ['KeyW'] }, { name: 'look', keys: ['AltLeft'] }, { name: 'os', keys: ['MetaLeft'] }] });
+  assert.equal(plain.length, 4, JSON.stringify(plain));
+  assert.ok(plain.some((h) => h.where === 'action crouch' && /ControlLeft/.test(h.what) && /ShiftLeft/.test(h.fix)));
+  assert.ok(plain.some((h) => h.where === 'action look' && /AltLeft/.test(h.what) && /KeyC/.test(h.fix)));
+  assert.ok(plain.some((h) => h.where === 'action os' && /MetaLeft/.test(h.what)));
+  assert.ok(plain.some((h) => /ControlLeft/.test(h.what) && /KeyW/.test(h.what) && /Ctrl\+W/.test(h.what)));
+  const optIn = keyHints({ modifiers: true, actions: [{ name: 'crouch', keys: ['ControlLeft'] }, { name: 'left', keys: ['KeyA'] }, { name: 'alt', keys: ['AltLeft'] }] });
+  assert.deepEqual(optIn, [], 'opt-in without tab-close or Meta bindings is clean');
+  const optInRisk = keyHints({ modifiers: true, actions: [{ name: 'crouch', keys: ['ControlLeft'] }, { name: 'forward', keys: ['KeyW'] }, { name: 'os', keys: ['MetaRight'] }] });
+  assert.equal(optInRisk.length, 2, JSON.stringify(optInRisk));
+  assert.ok(optInRisk.some((h) => /MetaRight/.test(h.what)));
+  assert.ok(optInRisk.some((h) => /Ctrl\+W/.test(h.what)));
 });
 
 test('a font: a .ttf in assets/, and nothing else', () => {

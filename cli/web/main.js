@@ -182,13 +182,15 @@ const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; th
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, letters, words }, cover) {
-  const keys = new Set(), taps = new Set(), { actions, mouse, even, touch } = game.about;
+  const keys = new Set(), taps = new Set(), { actions, mouse, even, touch, modifiers } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
+  const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
+  const ownAlt = modifiers === true && (known.has('AltLeft') || known.has('AltRight'));
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
   const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); };
   addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || !known.has(e.code)) return;
+    if (e.metaKey || (e.ctrlKey && !ownCtrl) || (e.altKey && !ownAlt) || !known.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) down(e.code);
   });

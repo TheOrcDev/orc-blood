@@ -2,7 +2,7 @@
 // It ends with what it did not look at, because "ok" without that would be a lie.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Instance, STEPS, readAbout } from '../web/game.js';
+import { Instance, STEPS, keyHints, readAbout } from '../web/game.js';
 import { asideState, setAside, unjudged } from './aside.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
@@ -178,7 +178,7 @@ export async function judge(game, quick, onlyTests = false) {
   problems.push(...made.problems);
   add('build', made.problems, 'the browser\'s module and what it exports');
   if (!made.module) return answer(rest('the game doesn\'t build yet'));
-  try { readAbout(new Instance(made.module)); } catch (e) {
+  try { hints.push(...keyHints(readAbout(new Instance(made.module)))); } catch (e) {
     if (!isGameError(e)) throw e;
     problems.push({ where: 'orc_about', what: e.message, fix: e.fix });
     add('about', problems.slice(-1), 'its name, mouse and actions');
