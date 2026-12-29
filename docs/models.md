@@ -167,6 +167,33 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 - `.Follow` comes after by itself. What hangs straight down is a chain or a rope and swings by its weight, a metre of it back and forth in two seconds: give the act enough time to come to rest. Anything else is held as you carved it, like a tail.
 - A fall is an act whose last key lies on the ground.
 
+### A file with a skeleton of its own: orc move
+
+A `.glb` that already has a skeleton (such as a person made elsewhere) gets its movements from the same `figure` function, in `impl carve.Moves` instead of `Shape`, with `joints` from the file in place of `points`. Run `orc model FILE.glb` first to see its joint names, then write `models/hero.blood` and run `orc move hero --onto raw/hero.glb`:
+
+```blood move
+namespace models
+@derive(Copy)
+pub struct Hero {}
+impl carve.Moves for Hero {
+    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {
+        lines: [
+            carve.Line { name: "back", does: .Back, joints: ["Hips", "Spine", "Chest"] },
+            carve.Line { name: "neck", does: .Neck, joints: ["Neck", "Head"] },
+            carve.Line { name: "arm.L", does: .Arm, joints: ["LeftArm", "LeftForeArm", "LeftHand"] },
+            carve.Line { name: "arm.R", does: .Arm, joints: ["RightArm", "RightForeArm", "RightHand"] },
+            carve.Line { name: "leg.L", does: .Leg, joints: ["LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase"] },
+            carve.Line { name: "leg.R", does: .Leg, joints: ["RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"] },
+        ],
+        moves: [.Rest("Idle"), .Go("Walk", .Walk, 1.3)],
+    }) }
+}
+```
+
+- List the left and right sides as two lines with their real joint names from the file (not `both: true`). `.Turn`, `.Hold` and `pose` use those joint names too; `.Put`, `.Hold` and `.Free` name the limb by its line's `name` (`"arm.R"`, `"leg.L"`).
+- `orc move` reads `FILE.glb` once itself, checks its bounds and tree, writes only `assets/NAME.glb` (never over `FILE.glb`), replaces old animations cleanly, keeps `asset.copyright`, and runs `orc model` with the movement checks on the new file.
+- It runs `models/` with the same limits as `orc make`: no files, programs or network, and no names from `FILE.glb` ever enter program text. Still, don't call it in a game you don't trust.
+
 ### Movements by hand
 
 How anything else moves stands in the same file. `clips` names the movements and says how long each takes, and `pose` says where a joint is at a moment of one, with `t` from 0 at its begin to 1 at its end. `turn` is degrees from how it was carved, about the joint's own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `by` is metres from its place, mostly only for the hips. What `pose` says nothing of stays as it was carved.
