@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `p.words.image(corner, x, y, w, h, file, dim)` and `p.words.icon(corner, x, y, size, color, path)` draw asset images (`.webp`, `.jpg`, `.png` below `assets/`, including inside `--one-file` builds, with `dim` 1.0 full to 0.0 darkened) and safe 100x100 SVG paths in the display. The page reuses DOM elements across frames instead of rebuilding `#words` on every text change, and `orc see` waits for images to decode and reports icons or images that run past the picture's edge. Without these calls old games behave as before.
+- `p.label(at, size, color, text)` places world-space labels on fitted dark grounds, nearest first (stable across small camera moves), stacked without overlap, at most ten, dropping behind-camera and off-screen points. `kit.over(i.now, x, y, w, h)` and `kit.over_at(i.now, corner, x, y, w, h)` test deterministically in `step` whether the pointer is over a `.Middle`, `.Top`, or `.Bottom` box (needs `.mouse(.Point).even()`, landscape `width >= height`). Without these calls old games behave as before.
 
 ## 0.3.0 (2026-12-29)
 

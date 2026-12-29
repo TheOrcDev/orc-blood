@@ -36,6 +36,35 @@ pub fn placed(corner: Corner, x: f32, y: f32, w: f32, h: f32, width: f32, height
     [width * sx + (dx - w * sx) * unit, height * sy + (dy - h * sy) * unit, w * unit, h * unit]
 }
 
+/// Whether the pointer is on a box anchored to `.Middle`, `.Top` or `.Bottom` (`x, y, w, h` in the same hundredths as `p.words`).
+/// Needs `.mouse(.Point).even()` in `about()`, and matches `placed` in landscape windows (`width >= height`), where the shorter side is the height.
+/// Returns `false` for left/right corners (which depend on window width), non-finite inputs, or non-positive sizes.
+pub fn over_at(now: Moves, corner: Corner, x: f32, y: f32, w: f32, h: f32) -> bool {
+    if !(now.point_x.is_finite() && now.point_y.is_finite() && x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite()) { return false }
+    if w <= 0.0 || h <= 0.0 { return false }
+    let mx = now.point_x * 50.0
+    if mx < x - w * 0.5 || mx > x + w * 0.5 { return false }
+    match corner {
+        .Middle => {
+            let my = -now.point_y * 50.0
+            my >= y - h * 0.5 && my <= y + h * 0.5
+        }
+        .Top => {
+            let my = (1.0 - now.point_y) * 50.0
+            my >= y && my <= y + h
+        }
+        .Bottom => {
+            let my = (1.0 + now.point_y) * 50.0
+            my >= y && my <= y + h
+        }
+        _ => false
+    }
+}
+
+/// Whether the pointer is on a box anchored to `.Middle` (`x, y, w, h` in hundredths, as in `p.words.box(.Middle, ..)`).
+/// Needs `.mouse(.Point).even()` in `about()`, and matches `placed` in landscape windows (`width >= height`).
+pub fn over(now: Moves, x: f32, y: f32, w: f32, h: f32) -> bool { over_at(now, .Middle, x, y, w, h) }
+
 /// What is to be written, as the host reads it: one thing a line (cli/CONTRACT.md, "Text and boxes").
 pub struct Words {
     priv lines: str
@@ -229,4 +258,67 @@ test "Words.image writes rectangular asset paths with optional dim and drops bad
         bw.image(.TopLeft, 1.0, 1.0, 5.0, 5.0, bad, 1.0)
         assert bw.has_bad_image() && bw.lines().is_empty()
     }
+}
+
+test "over and over_at handle Y inversion, exact edges, .Middle/.Top/.Bottom, unsupported corners, and invalid inputs" {
+    // Y inversion: positive point_y is UP (negative y in .Middle, near 0 in .Top, near 100 in .Bottom)
+    let up = Moves { point_x: 0.2, point_y: 0.4 }     // mx = +10, my_middle = -20, from_top = 30, from_bottom = 70
+    assert over(up, 10.0, -20.0, 10.0, 10.0)
+    assert !over(up, 10.0, 20.0, 10.0, 10.0)
+    assert over_at(up, .Top, 10.0, 25.0, 10.0, 10.0)
+    assert !over_at(up, .Top, 10.0, 35.0, 10.0, 10.0)
+    assert over_at(up, .Bottom, 10.0, 65.0, 10.0, 10.0)
+    assert !over_at(up, .Bottom, 10.0, 75.0, 10.0, 10.0)
+
+    // Exact edges inclusive (dyadic floats avoid 0.3f32 rounding); just outside is false
+    // Middle box x=12.5, y=-12.5, w=12.5, h=12.5 -> mx in [6.25, 18.75], my in [-18.75, -6.25] -> point_x, point_y in [0.125, 0.375]
+    assert over(Moves { point_x: 0.125, point_y: 0.375 }, 12.5, -12.5, 12.5, 12.5)
+    assert over(Moves { point_x: 0.375, point_y: 0.125 }, 12.5, -12.5, 12.5, 12.5)
+    assert !over(Moves { point_x: 0.124, point_y: 0.25 }, 12.5, -12.5, 12.5, 12.5)
+    assert !over(Moves { point_x: 0.376, point_y: 0.25 }, 12.5, -12.5, 12.5, 12.5)
+    assert !over(Moves { point_x: 0.25, point_y: 0.376 }, 12.5, -12.5, 12.5, 12.5)
+    assert !over(Moves { point_x: 0.25, point_y: 0.124 }, 12.5, -12.5, 12.5, 12.5)
+
+    // Top and Bottom exact edges: y=6.25, h=12.5 -> [6.25, 18.75] -> point_y in [0.625, 0.875] / [-0.875, -0.625]
+    assert over_at(Moves { point_x: 0.0, point_y: 0.875 }, .Top, 0.0, 6.25, 25.0, 12.5)
+    assert over_at(Moves { point_x: 0.0, point_y: 0.625 }, .Top, 0.0, 6.25, 25.0, 12.5)
+    assert !over_at(Moves { point_x: 0.0, point_y: 0.876 }, .Top, 0.0, 6.25, 25.0, 12.5)
+    assert !over_at(Moves { point_x: 0.0, point_y: 0.624 }, .Top, 0.0, 6.25, 25.0, 12.5)
+    assert over_at(Moves { point_x: 0.0, point_y: -0.875 }, .Bottom, 0.0, 6.25, 25.0, 12.5)
+    assert over_at(Moves { point_x: 0.0, point_y: -0.625 }, .Bottom, 0.0, 6.25, 25.0, 12.5)
+    assert !over_at(Moves { point_x: 0.0, point_y: -0.876 }, .Bottom, 0.0, 6.25, 25.0, 12.5)
+    assert !over_at(Moves { point_x: 0.0, point_y: -0.624 }, .Bottom, 0.0, 6.25, 25.0, 12.5)
+
+    // Matches placed() across landscape window sizes
+    for (width, height) in [(1280.0f32, 720.0f32), (1920.0, 1080.0), (2560.0, 1080.0), (1000.0, 1000.0)] {
+        for (corner, bx, by, bw, bh) in [(Corner.Middle, -12.0f32, 8.0f32, 11.4f32, 11.4f32), (Corner.Top, 15.0, 4.0, 18.0, 7.0), (Corner.Bottom, -20.0, 6.0, 14.0, 9.0)] {
+            let r = placed(corner, bx, by, bw, bh, width, height)
+            for (px, py, want) in [
+                (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5, true),
+                (r[0] + 0.5, r[1] + 0.5, true),
+                (r[0] + r[2] - 0.5, r[1] + r[3] - 0.5, true),
+                (r[0] - 0.5, r[1] + r[3] * 0.5, false),
+                (r[0] + r[2] + 0.5, r[1] + r[3] * 0.5, false),
+                (r[0] + r[2] * 0.5, r[1] - 0.5, false),
+                (r[0] + r[2] * 0.5, r[1] + r[3] + 0.5, false),
+            ] {
+                let m = Moves { point_x: (px * 2.0 - width) / height, point_y: 1.0 - 2.0 * py / height }
+                assert over_at(m, corner, bx, by, bw, bh) == want
+            }
+        }
+    }
+
+    // Left/right corners depend on window width and return false
+    for c in [Corner.TopLeft, .TopRight, .Left, .Right, .BottomLeft, .BottomRight] {
+        assert !over_at(Moves { point_x: 0.0, point_y: 0.0 }, c, 0.0, 0.0, 100.0, 100.0)
+    }
+    // Non-positive sizes and non-finite numbers return false
+    let nan = std.f32.NAN
+    let inf = std.f32.INFINITY
+    assert !over(Moves {}, 0.0, 0.0, 0.0, 10.0)
+    assert !over(Moves {}, 0.0, 0.0, 10.0, -2.0)
+    assert !over(Moves { point_x: nan, point_y: 0.0 }, 0.0, 0.0, 10.0, 10.0)
+    assert !over(Moves { point_x: 0.0, point_y: inf }, 0.0, 0.0, 10.0, 10.0)
+    assert !over(Moves {}, nan, 0.0, 10.0, 10.0)
+    assert !over(Moves {}, 0.0, 0.0, inf, 10.0)
 }

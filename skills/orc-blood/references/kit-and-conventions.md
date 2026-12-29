@@ -38,9 +38,9 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `camera.blood` | Static, offset, follow cameras | `kit.camera(from, to, 50.0)`, `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(feet, level)`, `eye.step(...)`, `eye.jump_to(...)` |
 | `mesh.blood` | Custom triangle meshes | `m.quad(a, b, c, d)`, `m.corner`, `m.painted`, `kit.ball_mesh(10)` |
 | `leaves.blood` | Real leaf foliage | `kit.leaves_on(body, leaf, seed)`, `kit.ivy_along(...)`, `kit.tuft(...)` |
-| `picture.blood` | Scene output | `p.add(kit.Thing { ... })`, `p.solid(...)`, `p.actor(...)`, `p.lamp(...)`, `p.sign(...)`, `p.reflect`, `p.sea`, `p.wet`, `p.beams`, `p.sun`, `p.sky`, `p.haze`, `p.mist`, `p.vivid` |
+| `picture.blood` | Scene output | `p.add(kit.Thing { ... })`, `p.solid(...)`, `p.actor(...)`, `p.lamp(...)`, `p.sign(...)`, `p.label(...)`, `p.reflect`, `p.sea`, `p.wet`, `p.beams`, `p.sun`, `p.sky`, `p.haze`, `p.mist`, `p.vivid` |
 | `actor.blood` | Skeleton figures (`.glb`) | `kit.actor("fox.glb", tall, place)`, `.play`, `.stride`, `.play_once`, `.stay`, `.stay_between`, `.play_on`, `.look`, `.point`, `.stop_point`, `.step`, `.passes`, `.jump_to` |
-| `words.blood` | Resolution-independent HUD | `p.words.text`, `.box`, `.bar`, `.icon`, `.image`, `.width(size, text)` |
+| `words.blood` | Resolution-independent HUD | `p.words.text`, `.box`, `.bar`, `.icon`, `.image`, `.width(size, text)`, `kit.over`, `kit.over_at` (needs `.mouse(.Point).even()`, landscape `width >= height`, `.Middle`/`.Top`/`.Bottom`) |
 | `sound.blood`, `tone.blood` | Procedural + file audio | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { ... })`, `.retune`, `.sound`, `.sound_file`, `.loop_file`, `.loop_part`, `.preload` |
 | `effects.blood` | Deterministic VFX | `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, `p.debris` |
 | `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto` |
