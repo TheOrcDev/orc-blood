@@ -14,8 +14,9 @@ pub struct Line { pub name: str, pub does: Does, pub points: Vec<(f32, f32, f32)
 /// In what order the feet come down. `.Walk`: one after the other. `.Trot`: two and two, crosswise; on two legs that is running.
 @derive(Copy, Eq)
 pub enum Gait { Walk, Trot }
-/// What it can do. `.Go(name, gait, speed)`: a movement that goes round and round on the spot, for that many metres a second.
-pub enum Move { Go(str, Gait, f32) }
+/// What it can do. `.Go(name, gait, speed)`: a movement that goes round and round on the spot, for that many metres a second. `.Rest(name)`: it stands and
+/// breathes. `.Act(name, seconds, keys)`: poses in time, once through; see act.blood.
+pub enum Move { Go(str, Gait, f32), Rest(str), Act(str, f32, Vec<Key>) }
 pub struct Figure { pub lines: Vec<Line>, pub moves: Vec<Move> }
 
 /// A turn as four numbers, as the file has it.
@@ -212,6 +213,14 @@ priv fn stays_of(w: Way, row: Row, pairs: u64) -> Vec<Held> {
     } else { [Held { joint: ball, from: down, to: down + w.duty }] }
 }
 
+/// The joint between two bones of the lengths `a` and `b`, from `top` on `far` metres `along`; it stands out to the side `out`, or to `or` where that tells nothing.
+priv fn between(top: V3, along: V3, far: f32, a: f32, b: f32, out: V3, or: V3) -> V3 {
+    let (one, other) = (out.sub(along.mul(out.dot(along))), or.sub(along.mul(or.dot(along))))
+    let side = if one.length() > 0.00001 { one.unit() } else { other.unit() }
+    let x = if far > 0.000001 { (a * a - b * b + far * far) / (2.0 * far) } else { 0.0 }
+    top.add(along.mul(x)).add(side.mul(std.f32.sqrt(high(a * a - x * x, 0.0))))
+}
+
 /// Knee and heel for a leg from `top` to `end`, and how much too short it is.
 priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f32) {
     let (n, off): (u64, f32) = (rest.len(), 0.0)
@@ -232,11 +241,7 @@ priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f3
     let far = d.length()
     let along = d.unit()
     // it bends to the side that it is bent to at rest
-    let out = rest[1].sub(rest[0].lerp(rest[2], 0.5))
-    let aside = out.sub(along.mul(out.dot(along)))
-    let side = if aside.length() > 0.00001 { aside.unit() } else { at3(0.0, 0.0, 1.0) }
-    let x = (a * a - b * b + far * far) / (2.0 * far)
-    let knee = top.add(along.mul(x)).add(side.mul(std.f32.sqrt(high(a * a - x * x, 0.0))))
+    let knee = between(top, along, far, a, b, rest[1].sub(rest[0].lerp(rest[2], 0.5)), at3(0.0, 0.0, 1.0))
     (knee, heel, high(off, high(far - (a + b), (a - b).abs() - far)))
 }
 
@@ -356,10 +361,16 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32) -> Track fails { Error
     if worst > 0.0002 * h { fail beyond("in $name a leg is $worst m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
     let stays: Vec<Held> = []
     for l in r.rows { if l.does == .Leg { for s in stays_of(w, l, r.pairs) { stays.push(s) } } }
+    // the last moment is the first again
+    let all: Vec<Vec<Stand>> = []
+    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink) ; all.push(now) }
+    let (turns, by) = told(r, all)
+    Track { name: name.clone(), round: true, seconds: steps / EACH, speed, moments: moments + 1, sink, held: stays, turns, by }
+}
+/// Moments in the world as a file has them: each joint against the one it hangs on.
+priv fn told(r: Rig, moments: Vec<Vec<Stand>>) -> (Vec<Turn>, Vec<V3>) {
     let (turns, by): (Vec<Turn>, Vec<V3>) = ([], [])
-    for k in 0..moments + 1 {
-        // the last moment is the first again
-        let all = stands(r, w, (k % moments).to_f32() / steps, goes, sink).0
+    for all in moments {
         for j in 0..all.len() {
             let (up, at) = (r.bones[j].up, v(r.bones[j].at))
             if up < 0 { turns.push(all[j].q) ; by.push(all[j].p.sub(at)) } else {
@@ -369,5 +380,5 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32) -> Track fails { Error
             }
         }
     }
-    Track { name: name.clone(), round: true, seconds: steps / EACH, speed, moments: moments + 1, sink, held: stays, turns, by }
+    (turns, by)
 }
