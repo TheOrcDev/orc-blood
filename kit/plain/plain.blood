@@ -108,6 +108,7 @@ struct Painter {
     lamp_maps: LampMaps = LampMaps {}
     /// The lights of the last picture: how many there were, and how many it had room for.
     lamp_count: LampCount = LampCount {}
+    reflections: Reflections = Reflections {}
     mirror: Mirror = Mirror {}
     beam_room: BeamRoom = BeamRoom {}
     /// For each mesh the materials' pictures, by their place in `sets`.
@@ -173,6 +174,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture, .TextureArray, .TextureArray, .Sampler, .DepthArray, .CompareSampler, .Texture])
     p.prepare_lamps()
     p.prepare_mirror()
+    p.prepare_reflections()
     p.laid_textures(1, 2, 1)
     p.out.texture(AROUND, around_size(level), around_size(level), 1, around_sizes(level), .Rgba16Float, render.SAMPLED | render.TARGET)
     for n in 0..around_sizes(level) {
@@ -194,7 +196,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + SKY, render.Pipeline { shader: SHADERS + SKY, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0 })
     p.out.pipeline(PIPELINES + SHADE, render.Pipeline { shader: SHADERS + SHADE, layouts: [FRAME_LAYOUT, p.light.cast_layout()], slots: [corner.clone(), thing.clone()], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + LAMP_SHADE, render.Pipeline { shader: SHADERS + LAMP_SHADE, layouts: [FRAME_LAYOUT, FRAME_LAYOUT], slots: [corner, thing], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
-    p.out.pipeline(PIPELINES + MIRROR, render.Pipeline { shader: SHADERS + MIRROR, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], cull: 0 })
+    p.out.pipeline(PIPELINES + MIRROR, render.Pipeline { shader: SHADERS + MIRROR, layouts: [FRAME_LAYOUT, p.light.layout(), REFLECT_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.layout(DEPTH_LAYOUT, [.DepthTexture])
     p.out.pipeline(PIPELINES + SEA, render.Pipeline { shader: SHADERS + SEA, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT, SEEN_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 1 })
     for (n, blend) in [(SMOKE, 1u32), (SPARK, 2u32)] {
@@ -440,6 +442,7 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
     if head.ticket.to_u64() >= p.tickets.len() { return false }
     let whole = is_whole(head, result)
     if p.surface_picture(head, result, whole) { return true }
+    if p.reflection_picture(head, result, whole) { return true }
     if !whole { return false }
     let waiting = std.mem.replace(mut p.tickets[head.ticket.to_u64()], [])
     if waiting.is_empty() { return true }
@@ -606,11 +609,13 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         let looks = lens.View { right: r3(c.right().times(edge * width.to_f32() / height.to_f32())), up: r3(c.up.times(edge)), ahead: r3(c.ahead), near: c.near }
         if p.ease.corners { o.draw(looks, mut p.out) }
     }
-    // the sky as a mirror sees it, and blurred for what is rough
+    // the sky as a mirror sees it, or the game's picture of all round, and blurred for what is rough
+    let around = p.reflection_group(picture)
     p.out.pass(2, [render.ColorTarget { texture: AROUND, clear: black }], .None)
     p.out.use_pipeline(PIPELINES + MIRROR)
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
+    p.out.use_group(2, around)
     p.out.draw(3, 1, 0, 0)
     p.out.end_pass()
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
