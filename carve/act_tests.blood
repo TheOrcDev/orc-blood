@@ -109,8 +109,14 @@ test "a weapon stays in both hands while it walks, runs and rests, and the feet 
             for j in 0..r.names.len() { if std.text.ends_with(r.names[j], ".foot") { assert now[j].p.distance(free[j].p) < 0.0005 } }
         }
     }
+    // a file says of each hand what it holds, for the check
+    let idle = rested(r, "Idle", with.clone())?
+    assert idle.held.len() == 4
+    assert idle.held[3].joint == left && idle.held[3].on == .Some(right) && idle.held[2].on == .Some(chest) && idle.held[0].on == .None
     // the same in an act, where the one that is held is itself held
     let act = acted(r, "Lift", 0.6, [Key { at: 0.0, does: [.Hold("arm.L", "arm.R.hand", grip), .Hold("arm.R", "chest", (-0.10, -0.30, 0.28))] }, Key { at: 0.6, does: [.Hold("arm.R", "chest", (-0.10, 0.10, 0.30))] }])?
+    // the first hand moves from one place to another at the chest, the second holds it through the whole act
+    for h in act.held { if h.joint == left { assert h.from == 0.0 && h.to == 1.0 && h.on == .Some(right) } ; assert h.joint != right }
     for k in 0..act.moments { let now = put_together(r, act, k) ; assert now[left].p.distance(now[right].p.add(now[right].q.of(v(grip)))) < 0.002 }
 }
 priv fn why_not_with(move d: Do) -> str { try { let _ = tracked(whole(person())?, "Walk", .Walk, 1.2, [d])? ; "" } catch { Error { detail, .. } => detail } }

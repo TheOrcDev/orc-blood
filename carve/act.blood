@@ -304,6 +304,19 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
         }
         if since is .Some(f) { if f < 0.999 { stays.push(Held { joint: l.first + l.line.len() - 1, from: f, to: 1.0 }) } }
     }
+    // and a hand from key to key, as long as it holds the same at the same place
+    for i in 0..r.rows.len() {
+        let since: Option<(f32, u64, V3)> = .None
+        for k in 0..all.len() {
+            let now: Option<(u64, V3)> = match all[k].aims[i] { .By(j, p) => .Some((j, p)), _ => .None }
+            if since is .Some(s) {
+                let same = now is .Some(n) && n.0 == s.1 && n.1.distance(s.2) < 0.0001 * r.tall
+                if !same { if all[k - 1].at / seconds > s.0 + 0.001 { stays.push(Held { joint: r.rows[i].first + 2, from: s.0, to: all[k - 1].at / seconds, on: .Some(s.1) }) } ; since = .None }
+            }
+            if since is .None { if now is .Some(n) { since = .Some((all[k].at / seconds, n.0, n.1)) } }
+        }
+        if since is .Some(s) { if s.0 < 0.999 { stays.push(Held { joint: r.rows[i].first + 2, from: s.0, to: 1.0, on: .Some(s.1) }) } }
+    }
     let count = moments.len()
     let (turns, by) = told(r, moments)
     Track { name: name.clone(), round: false, seconds: steps / EACH, speed: 0.0, moments: count, sink: 0.0, held: stays, turns, by }
@@ -359,6 +372,16 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do]) -> Vec<Stand> fa
     }
     now
 }
+/// What stays in the world, and the hands that hold something all the while.
+priv fn with_hands(r: Rig, stays: Vec<Held>, with: [Do]) -> Vec<Held> {
+    let all = stays.clone()
+    for d in with { if d is .Hold(limb, joint, _) {
+        let (hand, on): (Option<u64>, Option<u64>) = (.None, .None)
+        for j in 0..r.names.len() { if r.names[j] == "$limb.upper" { hand = .Some(j + 2) } ; if r.names[j] == joint { on = .Some(j) } }
+        if hand is .Some(h) { all.push(Held { joint: h, from: 0.0, to: 1.0, on }) }
+    } }
+    all
+}
 /// Whether the joint `j` is `on`, or hangs on it over any others.
 priv fn hangs(r: Rig, j: u64, on: u64) -> bool {
     let at = j
@@ -391,7 +414,7 @@ pub fn rested(r: Rig, name: str, with: Vec<Do> = []) -> Track fails { Error } {
     for l in r.rows { if l.does == .Leg { stays.push(Held { joint: l.first + l.line.len() - 1, from: 0.0, to: 1.0 }) } }
     let n = moments.len()
     let (turns, by) = told(r, moments)
-    Track { name: name.clone(), round: true, seconds: 4.0, speed: 0.0, moments: n, sink: 0.0, held: stays, turns, by }
+    Track { name: name.clone(), round: true, seconds: 4.0, speed: 0.0, moments: n, sink: 0.0, held: with_hands(r, stays, with.view_of()), turns, by }
 }
 /// One of the things it can do.
 pub fn moved(r: Rig, m: Move) -> Track fails { Error } {

@@ -112,14 +112,14 @@ test('what is wrong with a shape is said in its own words, and no file is left',
   }
 });
 
-/** The numbers that a shape's program would write for one triangle with two joints. `clips`: [[name, seconds, [[kinds, ...numbers], ...], held]], one row for each joint; `held`: [joint, from, to], and the metres a second. */
+/** The numbers that a shape's program would write for one triangle with two joints. `clips`: [[name, seconds, [[kinds, ...numbers], ...], held]], one row for each joint; `held`: [joint, from, to, 1 + the joint that it holds], and the metres a second. */
 const part = (names, clips = [], ups = [-1, 0]) => {
   const size = 16, u = (...x) => Buffer.from(Uint32Array.from(x).buffer), n = (...x) => Buffer.from(Float32Array.from(x).buffer), text = (s) => [u(Buffer.byteLength(s)), Buffer.from(s)];
   const b = [u(3, 3, size, ups.length), n(0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1), u(0, 1, 2), Buffer.alloc(size * size * 9, 128)];
   for (let i = 0; i < 3; i++) b.push(u(0), n(1, 0, 0, 0));
   for (const up of ups) b.push(u(up + 1), n(0, 1, 0));
   b.push(...text(names), u(clips.length));
-  for (const [name, seconds, rows, held = [], speed = 0, round = 0] of clips) { b.push(...text(name), n(seconds, speed), u(round, 2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
+  for (const [name, seconds, rows, held = [], speed = 0, round = 0] of clips) { b.push(...text(name), n(seconds, speed), u(round, 2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x.slice(0, 2)), u(x[2] ?? 0)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
   const file = g.file(`${parts++}.part`);
   fs.writeFileSync(file, Buffer.concat(b));
   return [['thing', file]];
@@ -137,6 +137,7 @@ test('names, joints and movements that don\'t fit are told in words', async () =
   // the file says which joints are feet, and that a snake has none; of one whose movements are written by hand nobody knows
   const feet = async (...clips) => readGlb((await packed(part('hips chest', clips))).bytes).json.skins[0].extras?.feet;
   assert.deepEqual(await feet(['Walk', 1, good[2], [[1, 0, 0.6]], 1, 1], ['Strike', 1, good[2], [[0, 0, 0.5], [1, 0, 1]], 0, 2]), [1]);
+  assert.deepEqual(await feet(['Walk', 1, good[2], [[1, 0, 0.6], [0, 0, 1, 2]], 1, 1]), [1], 'a hand that holds something is no foot');
   assert.deepEqual(await feet(['Coil', 1, good[2], [], 0, 2]), []);
   assert.equal(await feet(good), undefined);
   for (const [names, clips, what] of [
@@ -145,7 +146,7 @@ test('names, joints and movements that don\'t fit are told in words', async () =
     ['hips chest', [['\u001b[2J', 1, [[0], [0]]]], /a name has 1 to 64 plain letters/], ['hips chest', [good, good], /two of its clips are called Idle/],
     ['hips chest', [['Idle', 1, [[1, 0, 0, NaN, 0, 0, 0], [0]]]], /Idle gives hips a place that is no number/], ['hips chest', [['Idle', 1, [[1, 0, 0]]]], /.*/],
     ['hips chest', [['Idle', 1, [[4, 0, 0, 0, 0, 0, 0, 0, 1], [0]]]], /Idle gives hips a turn that is none/],
-    ['hips chest', [['Idle', 1, good[2], [[2, 0, 1]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0.5, 0.5]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, NaN, 1]]]], /holds a joint that can't be/],
+    ['hips chest', [['Idle', 1, good[2], [[2, 0, 1]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0.5, 0.5]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0, 1, 3]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0, 1, 2]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, NaN, 1]]]], /holds a joint that can't be/],
   ]) await assert.rejects(packed(part(names, clips)), what, names);
 });
 

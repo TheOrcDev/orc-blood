@@ -54,9 +54,9 @@ priv struct Stand { p: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }, q: Turn = Turn {} }
 priv struct Row { does: Does, first: u64, on: u64, blade: Option<u64>, side: f32, pair: u64, line: Vec<V3> }
 /// A skeleton with what the movements have to know of it. `tall`: how high its hips are over its feet. `upright`: its back stands.
 pub struct Rig { pub names: Vec<str>, pub bones: Vec<Bone>, rows: Vec<Row>, pairs: u64, pub tall: f32, upright: bool }
-/// A joint that stays at its place in the world from one share of a clip to another; `to` lies above 1 where that goes over the seam of a round.
+/// A joint that stays at its place in the world, or beside the joint `on`, from one share of a clip to another; `to` lies above 1 where that goes over the seam of a round.
 @derive(Copy)
-pub struct Held { pub joint: u64, pub from: f32, pub to: f32 }
+pub struct Held { pub joint: u64, pub from: f32, pub to: f32, pub on: Option<u64> = .None }
 /// One movement; `round`: it goes on from its end to its begin. Joint after joint within each moment: how it is turned against the one it hangs on, and how far it is from its place there.
 pub struct Track { pub name: str, pub round: bool, pub seconds: f32, pub speed: f32, pub moments: u64, pub sink: f32, pub held: Vec<Held>, pub turns: Vec<Turn>, pub by: Vec<V3> }
 
@@ -374,7 +374,7 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     let all: Vec<Vec<Stand>> = []
     for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink) ; all.push(carried(r, name, now, with.view_of())?) }
     let (turns, by) = told(r, all)
-    Track { name: name.clone(), round: true, seconds: steps / EACH, speed, moments: moments + 1, sink, held: stays, turns, by }
+    Track { name: name.clone(), round: true, seconds: steps / EACH, speed, moments: moments + 1, sink, held: with_hands(r, stays, with.view_of()), turns, by }
 }
 /// Moments in the world as a file has them: each joint against the one it hangs on.
 priv fn told(r: Rig, moments: Vec<Vec<Stand>>) -> (Vec<Turn>, Vec<V3>) {
