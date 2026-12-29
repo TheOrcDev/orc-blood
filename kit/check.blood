@@ -84,6 +84,14 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         else if !by.is_empty() { complain(mut why, "The lamp at \"${b.joint}\" is carried by a figure that $by. $WHY") }
     }
     p.borne.retain { b => !odd_lamp(b.lamp) && odd_actor(b.by).is_empty() }
+    for s in p.sweeps {
+        if !whole3(s.base) || !whole3(s.tip) || !whole(s.bright) {
+            complain(mut why, "The sweep at \"${s.joint}\" runs from ${say(s.base)} to ${say(s.tip)} and is ${s.bright} bright. $WHY")
+        } else if !odd_actor(s.by).is_empty() {
+            complain(mut why, "The sweep at \"${s.joint}\" goes with a figure that ${odd_actor(s.by)}. $WHY")
+        }
+    }
+    p.sweeps.retain { s => whole3(s.base) && whole3(s.tip) && whole(s.bright) && odd_actor(s.by).is_empty() }
     for s in p.sprites_on {
         let by = odd_actor(s.by)
         if odd_sprite(s.sprite) { complain(mut why, "The ${s.sprite.look} at \"${s.joint}\" of a figure is at ${say(s.sprite.at)} from it, comes from ${say(s.sprite.tail)}, is ${s.sprite.size} big and ${s.sprite.bright} bright. $WHY") }

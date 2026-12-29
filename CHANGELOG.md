@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `p.sweep(actor, joint, base, tip, color, bright)` draws light along a swinging blade from the clip itself. `orc check` checks the joint.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

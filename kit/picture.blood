@@ -261,6 +261,7 @@ pub struct Picture {
     pub borne: Vec<Borne>
     /// Sprites and lines that go with figures' joints. Only the picture knows where a joint is.
     pub sprites_on: Vec<SpriteOn> = []
+    pub sweeps: Vec<Sweep> = []
     pub lines: Vec<Line> = []
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
