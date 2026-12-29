@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+**New**
+
+- `orc make`: a shape with `fn figure` says where the lines through its body run and how fast it goes, and gets a skeleton that walks and trots, on two legs or four, with feet that stay where they stand. `docs/models.md`, "A figure that walks".
+
 ## 0.2.0 (2026-12-29)
 
 With contributions from dnh33 ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and BriyanPatel ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).

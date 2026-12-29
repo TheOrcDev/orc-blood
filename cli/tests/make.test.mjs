@@ -26,6 +26,9 @@ ${more}}
 const g = game(({ write }) => {
   write('models/baluster.blood', shown('blood'));
   write('models/little_man.blood', shape('LittleMan', 'carve.low(carve.sdf_capsule(p, carve.at3(0.0, 0.2, 0.0), carve.at3(0.0, 1.4, 0.0), 0.18), carve.sdf_capsule(p, carve.at3(0.1, 1.4, 0.0), carve.at3(0.7, 1.4, 0.0), 0.07))', shown('blood part') + shown('blood moves')));
+  write('models/strider.blood', shape('Strider', `{ let q = carve.at3(p.x.abs(), p.y, p.z)
+        carve.low(carve.sdf_capsule(p, carve.at3(0.0, 0.86, 0.0), carve.at3(0.0, 1.5, 0.0), 0.12), carve.low(carve.sdf_capsule(q, carve.at3(0.10, 0.82, 0.0), carve.at3(0.10, 0.09, 0.0), 0.05), carve.sdf_capsule(q, carve.at3(0.10, 0.04, -0.03), carve.at3(0.10, 0.04, 0.12), 0.035))) }`, shown('blood figure')));
+  write('models/two_ways.blood', shape('TwoWays', 'carve.sdf_sphere(p, 0.05)', shown('blood figure') + shown('blood part')));
   // what would once have been its movements: nothing of a game's JavaScript is ever run (a safety reader's way out of Node's vm)
   write('models/little_man.clips.mjs', `import fs from 'node:fs'; fs.writeFileSync('ran', 'x'); import('x').catch((e) => e.constructor.constructor('return process')().exit(9)); export default {};`);
   write('models/misnamed.blood', shape('Misnamed', 'carve.sdf_capsule(p, carve.at3(0.0, 0.2, 0.0), carve.at3(0.0, 1.4, 0.0), 0.18)', (shown('blood part') + shown('blood moves')).replaceAll('"arm.L"', '"arm.l"')));
@@ -86,8 +89,19 @@ test('the guide\'s joints and clips become a figure', { skip }, async () => {
   assert.ok(!fs.existsSync(g.file('ran')) && !fs.existsSync(g.file('models/ran')) && !fs.existsSync(g.file('.orc/make/ran')));
 });
 
+test('the guide\'s lines become a figure that walks and runs', { skip }, async () => {
+  const { code, json } = await g.orc('make', 'strider', '--draft', '--json'), told = JSON.stringify(json);
+  assert.equal(code, 0, told);
+  assert.match(told, /Walk: [\d.]+ s, made for 1\.2 metres a second/);
+  assert.match(told, /Run: [\d.]+ s, made for 3 metres a second/);
+  for (const joint of ['hips', 'chest', 'head', 'arm.L.upper', 'leg.L.upper', 'leg.R.foot']) assert.ok(json.moves.Walk.includes(joint), `${joint}: ${told}`);
+  const { json: doc } = readGlb(fs.readFileSync(g.file('assets/strider.glb')));
+  assert.deepEqual(doc.animations.map((a) => a.name), ['Walk', 'Run']);
+  assert.equal(doc.skins[0].joints.length, 19);
+});
+
 test('what is wrong with a shape is said in its own words, and no file is left', { skip }, async () => {
-  for (const [name, what] of [['too_large', /reaches the side .[xyz] of its room/], ['nothing', /there is nothing/], ['other', /no struct Other/], ['misnamed', /the clip Wave moves nothing/]]) {
+  for (const [name, what] of [['too_large', /reaches the side .[xyz] of its room/], ['nothing', /there is nothing/], ['other', /no struct Other/], ['misnamed', /the clip Wave moves nothing/], ['two_ways', /a figure and bones or names as well/]]) {
     const { code, json } = await g.orc('make', name, '--json');
     assert.equal(code, 1, name);
     assert.ok(says(json, new RegExp(`models/${name}\\.blood`), what), JSON.stringify(json.problems));
@@ -96,14 +110,14 @@ test('what is wrong with a shape is said in its own words, and no file is left',
   }
 });
 
-/** The numbers that a shape's program would write for one triangle with two joints. `clips`: [[name, seconds, [[kinds, ...numbers], ...]]], one row for each joint. */
+/** The numbers that a shape's program would write for one triangle with two joints. `clips`: [[name, seconds, [[kinds, ...numbers], ...], held]], one row for each joint; `held`: [joint, from, to]. */
 const part = (names, clips = [], ups = [-1, 0]) => {
   const size = 16, u = (...x) => Buffer.from(Uint32Array.from(x).buffer), n = (...x) => Buffer.from(Float32Array.from(x).buffer), text = (s) => [u(Buffer.byteLength(s)), Buffer.from(s)];
   const b = [u(3, 3, size, ups.length), n(0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1), u(0, 1, 2), Buffer.alloc(size * size * 9, 128)];
   for (let i = 0; i < 3; i++) b.push(u(0), n(1, 0, 0, 0));
   for (const up of ups) b.push(u(up + 1), n(0, 1, 0));
-  b.push(...text(names), u(2, clips.length));
-  for (const [name, seconds, rows] of clips) { b.push(...text(name), n(seconds)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
+  b.push(...text(names), u(clips.length));
+  for (const [name, seconds, rows, held = []] of clips) { b.push(...text(name), n(seconds, 0), u(2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
   const file = g.file(`${parts++}.part`);
   fs.writeFileSync(file, Buffer.concat(b));
   return [['thing', file]];
@@ -119,6 +133,8 @@ test('names, joints and movements that don\'t fit are told in words', async () =
     ['hips chest', [['Idle', 1, [[0], [0]]]], /the clip Idle moves nothing/], ['hips chest', [['Idle', 0, [[0], [0]]]], /takes 0 seconds/], ['hips chest', [['Idle', NaN, [[0], [0]]]], /takes NaN seconds/],
     ['hips chest', [['\u001b[2J', 1, [[0], [0]]]], /a name has 1 to 64 plain letters/], ['hips chest', [good, good], /two of its clips are called Idle/],
     ['hips chest', [['Idle', 1, [[1, 0, 0, NaN, 0, 0, 0], [0]]]], /Idle gives hips a place that is no number/], ['hips chest', [['Idle', 1, [[1, 0, 0]]]], /.*/],
+    ['hips chest', [['Idle', 1, [[4, 0, 0, 0, 0, 0, 0, 0, 1], [0]]]], /Idle gives hips a turn that is none/],
+    ['hips chest', [['Idle', 1, good[2], [[2, 0, 1]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0.5, 0.5]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, NaN, 1]]]], /holds a joint that can't be/],
   ]) await assert.rejects(packed(part(names, clips)), what, names);
 });
 
