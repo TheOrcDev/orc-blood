@@ -50,7 +50,13 @@ Once setup is ready, ask me what I want to build.
 
 The prompt teaches your agent the stack first and waits for your idea. Want a hundred ready-made game ideas to pick from? Visit [orcblood.dev](https://www.orcblood.dev).
 
-If you make games more often, give your agent the skill for good, from the folder in which you cloned the repo:
+If you make games more often, install the official skill once (it lives in `skills/orc-blood/` with bundled references and examples):
+
+```sh
+npx skills add TheOrcDev/orc-blood                   # Claude Code, Codex, Cursor, Gemini CLI, OpenCode
+```
+
+Or copy it from a local clone of this repo:
 
 ```sh
 mkdir -p ~/.claude/skills ~/.agents/skills
@@ -106,6 +112,7 @@ Games have models, figures that move by the clips in their file, light and shado
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on
+- [skills/orc-blood/SKILL.md](skills/orc-blood/SKILL.md): the official skill for coding agents, with bundled references and examples
 - [docs/first-page.md](docs/first-page.md): what can't be guessed, such as which way is up and ahead
 - [docs/blood.md](docs/blood.md): the language, for those who know Rust or TypeScript
 - [kit/README.md](kit/README.md): what games are made of, with a whole small game as an example
