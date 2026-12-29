@@ -108,6 +108,31 @@ test('a hand that holds on to something is no foot, and a file may say what its 
   for (const odd of [[99], [-1], ['0'], 'feet', { length: 3 }, [LEFT, null], Array(1e5).fill(0)]) assert.match(says(odd), /leg\.L\.foot seems to slide/, String(odd).slice(0, 20));
 });
 
+test('a hand that holds something goes with it, and is told of when it slips', () => {
+  const joints = [['hips', -1, [0, 1, 0]], ['arm', 0, [0.3, 1.4, 0]], ['hand', 1, [0.3, 1, 0.3]], ['sword', 0, [0, 1.2, 0.4]]].map(([name, up, at]) => ({ name, up, at })), skin = [], triangles = [];
+  pipe([0, 0, 0], [0, 1.8, 0], 0.2, 8, () => [[0, 1]], skin, triangles);
+  pipe([0.3, 1.4, 0], [0.3, 1, 0], 0.05, 4, () => [[2, 1]], skin, triangles);
+  // the sword turns about its own place, and the hand goes round with it: beside it stands still, in the world it doesn't
+  const from = [0.3, -0.2, -0.1], with_ = (slip) => (t) => { const a = Math.PI / 2 * t, [x, y, z] = [from[0] + slip * t, from[1], from[2]]; return [0 + x * Math.cos(a) - y * Math.sin(a) - 0.3, 1.2 + x * Math.sin(a) + y * Math.cos(a) - 1, 0.4 + z - 0.3]; };
+  const swing = (slip) => figure({ joints, skin, triangles, clips: [{ name: 'Swing', seconds: 1, by: { hand: with_(slip) }, turn: { sword: (t) => about(0, 0, 1, 90 * t) } }] }), clips = [{ name: 'Swing', speed: 0, round: false, held: [{ node: 2, from: 0, to: 1, on: 3 }] }];
+  assert.deepEqual(told(swing(0), clips), []);
+  assert.deepEqual(told(swing(0.05), clips), ['the clip Swing: hand slips 50 mm at 1 s on sword, which it holds']);
+  assert.match(told(swing(0), [{ ...clips[0], held: [{ node: 2, from: 0, to: 1 }] }]).join(), /hand slips .* from where it holds on/, 'and without `on` it has to stand in the world');
+  // it takes hold and lets go between two moments: halfway to a hand that is still elsewhere nothing is held
+  const held = with_(0), grabs = (t) => held(t).map((x, i) => x + (i === 0 && (t < 0.35 || t > 0.65) ? 0.3 : 0));
+  const late = figure({ joints, skin, triangles, clips: [{ name: 'Swing', seconds: 1, by: { hand: grabs }, turn: { sword: (t) => about(0, 0, 1, 90 * t) } }] });
+  assert.deepEqual(told(late, [{ ...clips[0], held: [{ node: 2, from: 0.35, to: 0.65, on: 3 }] }]).filter((x) => x.includes('slips')), []);
+});
+
+test('of what goes over the ground without feet it says that it can\'t see whether that slips or sinks', () => {
+  const wave = { by: { tail: (t) => [0.05 * Math.sin(2 * Math.PI * t), 0, 0] } }, snake = (...names) => figure({ joints: JOINTS, skin: SKIN, triangles: TRIANGLES, clips: names.map((name) => ({ name, seconds: 1, ...wave })) }), clip = (name, speed) => ({ name, speed, round: true, held: [] });
+  assert.deepEqual(movesCheck(snake('Creep', 'Rest'), { clips: [clip('Creep', 0.9), clip('Rest', 0)] }), { hints: [], problems: [], unchecked: ['how it moves: whether Creep slips or sinks into the ground: it has no feet'] });
+  assert.deepEqual(movesCheck(snake('A', 'B', 'C', 'D', 'E', 'F'), { clips: ['A', 'B', 'C', 'D', 'E', 'F'].map((n) => clip(n, 1)) }).unchecked, ['how it moves: whether A, B, C, D and 2 more slip or sink into the ground: it has no feet']);
+  // what stays where it is, and what has feet, gives no such word
+  assert.deepEqual(movesCheck(snake('Rest'), { clips: [clip('Rest', 0)] }).unchecked, []);
+  assert.deepEqual(movesCheck(walk(), { clips: [WALK] }).unchecked, []);
+});
+
 test('a round that jumps at its seam, in place or in speed; what plays once may end where it likes', () => {
   assert.match(told(walk({ hips: (t) => [0, 0, 0.1 * t] })).join('\n'), /the clip Walk: it jumps 10 cm at \S+ where it begins anew/);
   const bob = { by: { tail: (t) => [0, 0.12 * Math.sin(Math.PI * t), 0] } };

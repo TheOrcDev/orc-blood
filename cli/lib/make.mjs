@@ -13,6 +13,7 @@ import { BLOOD, installs, runBlood, systemClang } from './tools.mjs';
 import { REPO } from './version.mjs';
 
 const CARVE = path.join(REPO, 'carve'), MOST = 15 * 60;      // seconds that a shape's program may take: the largest pictures on a slow computer take some minutes
+export { CARVE, MOST };
 export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [--json]
   Makes assets/NAME.glb out of models/NAME.blood: a shape written as formulas, without any other program. Then it judges the
   file as orc model does, with eight pictures on a sheet. Look at the sheet, change the shape, make it again.
@@ -54,8 +55,26 @@ export function beyond(text) {
   return /^\s*namespace\s+models\b/m.test(text) ? null : ['it has no line that begins with: namespace models', 'Write it above everything but comments.'];
 }
 const kindOf = (f) => fs.lstatSync(f, { throwIfNoEntry: false });
-/** Whether a model is one that orc make wrote. */
-export const isOurs = (file) => { try { return readGlb(fs.readFileSync(file)).json.asset.generator === GENERATOR; } catch { return false; } };
+/** Whether a model is one that `generator` wrote (default: orc make). */
+export const isOurs = (file, generator = GENERATOR) => {
+  try {
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || st.size > 128 * 1024 * 1024) return false;
+    return readGlb(fs.readFileSync(file)).json.asset.generator === generator;
+  } catch { return false; }
+};
+/** Refuses symlinks on orc's own paths and refuses to overwrite a target .glb not made by this command. */
+export function ownTarget(game, name, { workDir = '.orc/make', generator = GENERATOR, command = 'orc make' } = {}) {
+  const target = path.join(game, 'assets', `${name}.glb`);
+  for (const f of ['.orc', '.orc/line', workDir, '.orc/see', `.orc/see/model-${name}.png`, `.orc/see/model-${name}-clips.png`, 'assets', `assets/${name}.glb`, 'models', `models/${name}.blood`]) {
+    if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'Put the folder or the file itself there.', f);
+  }
+  const old = kindOf(target);
+  if (old && !(old.isFile() && isOurs(target, generator))) {
+    throw stopped(`assets/${name}.glb is there already, and ${command} didn't make it`, 'It writes only over its own models. Give the shape another name, or move that file elsewhere.', `assets/${name}.glb`);
+  }
+  return target;
+}
 /** Brings a folder of orc's own to just these files. Only what changed is written, so that Blood builds only that anew; what was left by another
  *  orc or by a shape that is gone goes away. Never through a link. */
 export function lay(at, files) {
@@ -87,11 +106,7 @@ export async function make(argv) {
   if (systemClang() < 16) throw stopped('making a model needs clang 16 or newer, and this computer has none', `Install it: ${installs('clang')}`, 'clang');
 
   // refused before anything is built: what orc would have to follow, or write over
-  const target = path.join(game, 'assets', `${name}.glb`), own = () => {
-    for (const f of ['.orc', '.orc/line', '.orc/make', '.orc/see', `.orc/see/model-${name}.png`, `.orc/see/model-${name}-clips.png`, 'assets', `assets/${name}.glb`, 'models']) if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'Put the folder or the file itself there.', f);
-    const old = kindOf(target);
-    if (old && !(old.isFile() && isOurs(target))) throw stopped(`assets/${name}.glb is there already, and orc make didn't make it`, 'It writes only over its own models. Give the shape another name, or move that file elsewhere.', `assets/${name}.glb`);
-  };
+  const target = path.join(game, 'assets', `${name}.glb`), own = () => ownTarget(game, name);
 
   own();
   const made = await inLine(game, 'orc make', async () => {

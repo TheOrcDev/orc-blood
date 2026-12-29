@@ -40,7 +40,8 @@ function filled(art, has, size) {
 const rounded = (b, from, count, step, parts) => { for (let i = 0; i < count; i++) for (let j = 0; j < parts; j++) { const o = i * step + from + j * 4; b.writeFloatLE(Math.round(b.readFloatLE(o) * (from ? 512 : 16384)) / (from ? 512 : 16384), o); } };
 
 /** What stands behind a figure's corners, from `at` on: { joints, clips }. A clip: { name, seconds, moves: [{ node, way, keys: [[x, y, z], ..] }] }, way 'turn' in degrees, 'by' in metres or 'quat', four numbers. `speed`: the metres a second that it is made for, or 0. `round`: true if it goes round and round, false if it plays once, undefined if nobody said.
- *  `held`: [{ node, from, to }], the joints that stay at their place in the world, from which share of the clip to which; `to` is above 1 where that goes over the seam. */
+ *  `held`: [{ node, from, to }], the joints that stay at their place in the world, from which share of the clip to which; `to` is above 1 where that goes over the seam;
+ *  with `on`, the joint beside which it stays, it is a hand that holds something. */
 function figureOf(b, at, bones) {
   const next = () => { at += 4; return b.readUInt32LE(at - 4); }, number = () => { at += 4; return b.readFloatLE(at - 4); };
   const text = () => { const n = next(), from = at; if (from + n > b.length) throw Error('its numbers are not whole'); at += n; return b.toString('utf8', from, at); };
@@ -52,15 +53,16 @@ function figureOf(b, at, bones) {
   if (twice(names)) throw Error(`two of its joints are called ${twice(names)}`);
   const clips = [];
   for (let left = next(); left > 0; left--) {
-    const name = text(), seconds = number(), speed = number(), round = [undefined, true, false][next()], moments = next(), moves = [];
+    const name = text(), seconds = number(), speed = number(), lands = number(), round = [undefined, true, false][next()], moments = next(), moves = [];
     if (!plain(name)) throw Error(`one of its clips is called ${JSON.stringify(name)}: a name has 1 to 64 plain letters`);
     if (!(seconds > 0 && seconds <= 600)) throw Error(`the clip ${name} takes ${seconds} seconds: more than 0 and at most 600`);
-    if (!(speed >= 0 && speed < 1000) || moments < 2 || moments > 1000) throw Error(`the clip ${name} has numbers that can't be`);
+    if (!(speed >= 0 && speed < 1000 && lands >= 0 && lands < 1) || moments < 2 || moments > 1000) throw Error(`the clip ${name} has numbers that can't be`);
     const count = next(), held = [];
     if (count > 1000) throw Error(`the clip ${name} holds more than 1000 joints`);
     for (let i = 0; i < count; i++) {
-      const h = { node: next(), from: number(), to: number() };
-      if (!(h.node < bones && h.from >= 0 && h.from <= 1 && h.to > h.from && h.to <= h.from + 1)) throw Error(`the clip ${name} holds a joint that can't be`);
+      const h = { node: next(), from: number(), to: number() }, on = next() - 1;
+      if (on >= 0) h.on = on;
+      if (!(h.node < bones && on < bones && on !== h.node && h.from >= 0 && h.from <= 1 && h.to > h.from && h.to <= h.from + 1)) throw Error(`the clip ${name} holds a joint that can't be`);
       held.push(h);
     }
     for (let node = 0; node < bones; node++) {
@@ -78,7 +80,7 @@ function figureOf(b, at, bones) {
       }
     }
     if (!moves.length) throw Error(`the clip ${name} moves nothing: pose has to know the names of clips and joints just as clips and names write them`);
-    clips.push({ name, seconds, speed, round, held, moves });
+    clips.push({ name, seconds, speed, lands, round, held, moves });
   }
   if (twice(clips.map((c) => c.name))) throw Error(`two of its clips are called ${twice(clips.map((c) => c.name))}`);
   return { joints: all.map((j, i) => ({ name: names[i], ...j })), clips };
@@ -147,7 +149,7 @@ export async function packed(parts) {
     joints.forEach((j, i) => { const from = j.up < 0 ? [0, 0, 0] : joints[j.up].at, children = joints.flatMap((c, k) => (c.up === i ? [k] : [])); doc.nodes.push({ name: j.name, translation: j.at.map((x, a) => x - from[a]), ...(children.length && { children }) }); });
     const inverseBindMatrices = floats(joints.flatMap(({ at: [x, y, z] }) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1]), 'MAT4');
     // which joints are its feet, none for a snake or a door: only a shape's `figure` knows it, and its clips all say whether they go round
-    const feet = clips.some((c) => c.round !== undefined) ? [...new Set(clips.flatMap((c) => c.held.map((h) => h.node)))].filter((j, _, all) => !all.some((k) => joints[k].up === j)).sort((a, b) => a - b) : null; // of heel and ball the ball
+    const feet = clips.some((c) => c.round !== undefined) ? [...new Set(clips.flatMap((c) => c.held.filter((h) => h.on === undefined).map((h) => h.node)))].filter((j, _, all) => !all.some((k) => joints[k].up === j)).sort((a, b) => a - b) : null; // of heel and ball the ball
     doc.skins = [{ joints: joints.map((_, i) => i), inverseBindMatrices, ...(feet && { extras: { feet } }) }];
     doc.nodes.push({ name: loaded[0].name, mesh: doc.meshes.push({ name: loaded[0].name, primitives: prims }) - 1, skin: 0 });
     doc.scenes[0].nodes.push(0, doc.nodes.length - 1);
@@ -156,7 +158,7 @@ export async function packed(parts) {
       const quat = ([x, y, z]) => { const [a, b, c] = [x, y, z].map((d) => [Math.sin(d * rad), Math.cos(d * rad)]); return [a[0] * b[1] * c[1] + a[1] * b[0] * c[0], a[1] * b[0] * c[1] - a[0] * b[1] * c[0], a[1] * b[1] * c[0] + a[0] * b[0] * c[1], a[1] * b[1] * c[1] - a[0] * b[0] * c[0]]; };
       // as high as the kit takes it to be, from its feet to its top at rest
       const ends = prims.map((p) => doc.accessors[p.attributes.POSITION]), tall = Math.max(...ends.map((a) => a.max[1])) - Math.min(...ends.map((a) => a.min[1])), short = (x) => String(+x.toFixed(3)).replace(/^\d+$/, '$&.0'); // Blood takes no 1 where it wants 1.0
-      doc.animations = clips.map(({ name, seconds, speed, held, moves }) => {
+      doc.animations = clips.map(({ name, seconds, speed, lands, held, moves }) => {
         const at = moves[0].keys.map((_, k, all) => k / (all.length - 1)), input = floats(at.map((t) => t * seconds), 'SCALAR', { min: [0], max: [Math.fround(seconds)] }), samplers = [], channels = [];
         const put = (node, output, way) => { channels.push({ sampler: samplers.push({ input, output, interpolation: 'LINEAR' }) - 1, target: { node, path: way } }); };
         for (const { node, way, keys } of moves) {
@@ -165,10 +167,10 @@ export async function packed(parts) {
         }
         moved[name] = [...new Set(moves.map((m) => joints[m.node].name))];
         if (speed) speeds[name] = +speed.toFixed(3);
-        // the first that is held is the same foot in every clip, and it comes down there
-        if (speed && held.length && tall > 0 && /^[\w .-]+$/.test(name)) strides[name] = `g.${loaded[0].name}.stride("${name}", ${[speed / tall, seconds, held[0].from % 1 * seconds].map(short).join(', ')})`;
+        // at `lands` the same foot comes down in every clip; without feet, as in a snake or a bird, the same wave begins there
+        if (speed && tall > 0 && /^[\w .-]+$/.test(name)) strides[name] = `g.${loaded[0].name}.stride("${name}", ${[speed / tall, seconds, lands * seconds].map(short).join(', ')})`;
         told.push(`${name}: ${+seconds.toFixed(2)} s${speed ? `, made for ${+speed.toFixed(3)} metres a second` : ''}, moves ${moved[name].join(', ')}`);
-        if (strides[name]) told.push(`  in every step, so that its feet keep up with the ground: ${strides[name]}`);
+        if (strides[name]) told.push(`  in every step, so that ${held.some((h) => h.on === undefined) ? 'its feet keep up with the ground' : 'it moves as fast as it goes'}: ${strides[name]}`);
         return { name, samplers, channels };
       });
     }

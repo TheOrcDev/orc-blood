@@ -1,0 +1,476 @@
+// End-to-end tests for orc move NAME --onto FILE.glb: broken files, symlinks, clobbering, no-injection, and a 2-leg walk+strike figure.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { readGlb } from '../lib/glb.mjs';
+import { MOVE_GENERATOR } from '../lib/skeleton.mjs';
+import { systemClang } from '../lib/tools.mjs';
+import { game, says } from './kit.mjs';
+import { makeGlb } from './skeleton.test.mjs';
+
+const skip = systemClang() < 16 && 'no clang 16 here';
+
+/** Builds a real, closed, properly skinned 2-legged figure .glb with cm armature scale, non-identity bone rest rotations,
+ *  an intermediate clavicle node, a copyright string, and an old animation that orc move must replace. */
+export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName = 'Upper lidL', withAnims = true } = {}) {
+  const s45 = Math.SQRT1_2;
+  // Skeleton joints in metres (world space, +y up, +z front, +x left)
+  const specs = [
+    { name: 'Hips', up: -1, p: [0, 0.96, 0] },
+    { name: 'Spine', up: 0, p: [0, 1.14, 0.01] },
+    { name: 'Chest', up: 1, p: [0, 1.36, -0.01] },
+    { name: 'Neck', up: 2, p: [0, 1.48, 0] },
+    { name: 'Head', up: 3, p: [0, 1.58, 0.02] },
+    { name: extraJointName, up: 4, p: [0.04, 1.64, 0.08] },
+    { name: 'LeftArm', up: 2, p: [0.19, 1.40, -0.01] },
+    { name: 'LeftForeArm', up: 6, p: [0.22, 1.12, -0.02] },
+    { name: 'LeftHand', up: 7, p: [0.23, 0.86, 0.02] },
+    { name: 'RightArm', up: 2, p: [-0.19, 1.40, -0.01] },
+    { name: 'RightForeArm', up: 9, p: [-0.22, 1.12, -0.02] },
+    { name: 'RightHand', up: 10, p: [-0.23, 0.86, 0.02] },
+    { name: 'LeftUpLeg', up: 0, p: [0.10, 0.92, 0] },
+    { name: 'LeftLeg', up: 12, p: [0.10, 0.48, 0.015] },
+    { name: 'LeftFoot', up: 13, p: [0.10, 0.05, -0.03] },
+    { name: 'LeftToeBase', up: 14, p: [0.10, 0.02, 0.10] },
+    { name: 'RightUpLeg', up: 0, p: [-0.10, 0.92, 0] },
+    { name: 'RightLeg', up: 16, p: [-0.10, 0.48, 0.015] },
+    { name: 'RightFoot', up: 17, p: [-0.10, 0.05, -0.03] },
+    { name: 'RightToeBase', up: 18, p: [-0.10, 0.02, 0.10] },
+  ];
+  // Node 0: Armature (scale 0.01 cm -> m, +90° X rotation); Node 1..20: joints; Node 21: Clavicle.L non-joint helper; Node 22: mesh
+  // Compute each joint's local TRS so that its world position equals specs[i].p exactly despite Armature scale 0.01 & non-identity rotations!
+  const qMul = (a, b) => [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] + a[1] * b[3] + a[2] * b[0] - a[0] * b[2],
+    a[3] * b[2] + a[2] * b[3] + a[0] * b[1] - a[1] * b[0],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ];
+  const qConj = ([x, y, z, w]) => [-x, -y, -z, w];
+  const qRot = ([qx, qy, qz, qw], [px, py, pz]) => {
+    const tx = 2 * (qy * pz - qz * py), ty = 2 * (qz * px - qx * pz), tz = 2 * (qx * py - qy * px);
+    return [px + qw * tx + (qy * tz - qz * ty), py + qw * ty + (qz * tx - qx * tz), pz + qw * tz + (qx * ty - qy * tx)];
+  };
+  const qToM = ([x, y, z, w]) => [
+    1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w),
+    2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w),
+    2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y),
+  ];
+
+  const armQ = [s45, 0, 0, s45], armScale = 0.01;
+  // Give bones distinct non-identity world rotations so non-plain rest rotations are exercised on every joint
+  const boneWorldQ = specs.map((_, i) => {
+    const a = (i % 4) * 0.25 + 0.15;
+    return [Math.sin(a * 0.5) * 0.6, Math.sin(a * 0.5) * 0.8, 0, Math.cos(a * 0.5)];
+  });
+  // Normalize boneWorldQ
+  boneWorldQ.forEach((q, i) => { const l = Math.hypot(...q); boneWorldQ[i] = q.map((v) => v / l); });
+
+  const nodes = [{ name: 'Armature', scale: [armScale, armScale, armScale], rotation: armQ, children: [1] }];
+  const childrenOf = Array.from({ length: specs.length }, () => []);
+  // Insert a non-joint helper node (index 21) between Chest (spec 2, node 3) and LeftArm (spec 6, node 7)
+  const helperIdx = specs.length + 1;
+  const helperP = [0.09, 1.40, 0], helperQ = [0, 0, s45, s45];
+  specs.forEach((sp, i) => {
+    if (i === 6) childrenOf[2].push(helperIdx);
+    else if (sp.up >= 0) childrenOf[sp.up].push(i + 1);
+  });
+
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i];
+    const pPos = i === 6 ? helperP : sp.up < 0 ? [0, 0, 0] : specs[sp.up].p;
+    const pQ = i === 6 ? helperQ : sp.up < 0 ? armQ : boneWorldQ[sp.up];
+    const dWorld = [sp.p[0] - pPos[0], sp.p[1] - pPos[1], sp.p[2] - pPos[2]];
+    const tLocal = qRot(qConj(pQ), dWorld).map((v) => v / armScale);
+    const rLocal = qMul(qConj(pQ), boneWorldQ[i]);
+    nodes.push({ name: sp.name, translation: tLocal, rotation: rLocal, ...(childrenOf[i].length ? { children: childrenOf[i] } : {}) });
+  }
+  // Helper node (index 21): child of Chest (spec 2), parent of LeftArm (node 7)
+  const hD = [helperP[0] - specs[2].p[0], helperP[1] - specs[2].p[1], helperP[2] - specs[2].p[2]];
+  nodes.push({
+    name: 'ClavicleHelper',
+    translation: qRot(qConj(boneWorldQ[2]), hD).map((v) => v / armScale),
+    rotation: qMul(qConj(boneWorldQ[2]), helperQ),
+    children: [7],
+  });
+
+  // Closed rigid boxes skinned to each major body segment (so the engine draws a full solid human figure!)
+  const pos = [], nrm = [], uv = [], jts = [], wts = [], idx = [];
+  const addBox = (a, b, r, jointIdx) => {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d) || 0.05;
+    const dir = d.map((v) => v / len);
+    const ref = Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const c1 = [dir[1] * ref[2] - dir[2] * ref[1], dir[2] * ref[0] - dir[0] * ref[2], dir[0] * ref[1] - dir[1] * ref[0]];
+    const l1 = Math.hypot(...c1), u = c1.map((v) => v / l1);
+    const v = [dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2], dir[0] * u[1] - dir[1] * u[0]];
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    const pt = (su, sv, sd) => [0, 1, 2].map((k) => mid[k] + u[k] * su * r + v[k] * sv * r + dir[k] * sd * (len / 2));
+    // 6 faces, CCW outward
+    const faces = [
+      [[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1], u],
+      [[-1, 1, -1], [-1, -1, -1], [-1, -1, 1], [-1, 1, 1], u.map((x) => -x)],
+      [[1, 1, -1], [-1, 1, -1], [-1, 1, 1], [1, 1, 1], v],
+      [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], v.map((x) => -x)],
+      [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], dir],
+      [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1], dir.map((x) => -x)],
+    ];
+    for (const [c0, c1p, c2, c3, n] of faces) {
+      const base = pos.length / 3;
+      // Ensure outward winding matches normal
+      const p0 = pt(...c0), p1 = pt(...c1p), p2 = pt(...c2), p3 = pt(...c3);
+      const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+      const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      const flip = cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] < 0;
+      for (const [p, tc] of [[p0, [0, 0]], [p1, [1, 0]], [p2, [1, 1]], [p3, [0, 1]]]) {
+        pos.push(...p); nrm.push(...n); uv.push(...tc); jts.push(jointIdx, 0, 0, 0); wts.push(1, 0, 0, 0);
+      }
+      if (flip) idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+      else idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  };
+  // Torso, head, arms, legs, feet
+  addBox([0, 0.90, 0], [0, 1.14, 0], 0.14, 0);
+  addBox([0, 1.12, 0], [0, 1.38, 0], 0.15, 1);
+  addBox([0, 1.34, 0], [0, 1.48, 0], 0.14, 2);
+  addBox([0, 1.48, 0], [0, 1.56, 0.01], 0.06, 3);
+  addBox([0, 1.56, 0.02], [0, 1.78, 0.02], 0.10, 4);
+  for (const [u, l, h, s] of [[6, 7, 8, 1], [9, 10, 11, -1]]) {
+    addBox(specs[u].p, specs[l].p, 0.045, u);
+    addBox(specs[l].p, specs[h].p, 0.038, l);
+    addBox(specs[h].p, [specs[h].p[0], specs[h].p[1] - 0.12, specs[h].p[2] + 0.02 * s], 0.035, h);
+  }
+  for (const [u, l, f, t] of [[12, 13, 14, 15], [16, 17, 18, 19]]) {
+    addBox(specs[u].p, specs[l].p, 0.065, u);
+    addBox(specs[l].p, specs[f].p, 0.05, l);
+    addBox([specs[f].p[0], 0.025, specs[f].p[2] - 0.02], [specs[f].p[0], 0.025, specs[f].p[2] + 0.05], 0.025, f);
+    addBox([specs[t].p[0], 0.02, specs[t].p[2] - 0.05], [specs[t].p[0], 0.02, specs[t].p[2] + 0.05], 0.02, t);
+  }
+
+  // Inverse bind matrices: inverse of each joint's world matrix W_j = T(p_j) * R(boneWorldQ[j]) * S(armScale)
+  const ibms = [];
+  for (let i = 0; i < specs.length; i++) {
+    const rm = qToM(qConj(boneWorldQ[i])), invS = 1 / armScale, p = specs[i].p;
+    const t = [
+      -(rm[0] * p[0] + rm[3] * p[1] + rm[6] * p[2]) * invS,
+      -(rm[1] * p[0] + rm[4] * p[1] + rm[7] * p[2]) * invS,
+      -(rm[2] * p[0] + rm[5] * p[1] + rm[8] * p[2]) * invS,
+    ];
+    ibms.push(
+      rm[0] * invS, rm[1] * invS, rm[2] * invS, 0,
+      rm[3] * invS, rm[4] * invS, rm[5] * invS, 0,
+      rm[6] * invS, rm[7] * invS, rm[8] * invS, 0,
+      t[0], t[1], t[2], 1,
+    );
+  }
+
+  const meshNodeIdx = nodes.length;
+  nodes.push({ name: 'HeroMesh', mesh: 0, skin: 0 });
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < pos.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pos[i + k]); hi[k] = Math.max(hi[k], pos[i + k]); }
+
+  const bufs = [
+    Buffer.from(new Float32Array(pos).buffer),
+    Buffer.from(new Float32Array(nrm).buffer),
+    Buffer.from(new Float32Array(uv).buffer),
+    Buffer.from(new Uint8Array(jts).buffer),
+    Buffer.from(new Float32Array(wts).buffer),
+    Buffer.from(new Uint16Array(idx).buffer),
+    Buffer.from(new Float32Array(ibms).buffer),
+    Buffer.from(new Float32Array([0, 1]).buffer), // old animation time
+    Buffer.from(new Float32Array([...nodes[1].rotation, ...nodes[1].rotation]).buffer), // old animation rot (valid rest)
+  ];
+  const views = [], parts = [];
+  let off = 0;
+  for (const buf of bufs) {
+    views.push({ buffer: 0, byteOffset: off, byteLength: buf.length });
+    const pad = Buffer.alloc(-buf.length & 3);
+    parts.push(buf, pad);
+    off += buf.length + pad.length;
+  }
+  const vCount = pos.length / 3;
+  const doc = {
+    asset: { version: '2.0', generator: 'Third-Party Rig', copyright },
+    scene: 0,
+    scenes: [{ nodes: [0, meshNodeIdx] }],
+    nodes,
+    skins: [{ joints: specs.map((_, i) => i + 1), inverseBindMatrices: 6 }],
+    materials: [{ name: 'cloth', pbrMetallicRoughness: { baseColorFactor: [0.45, 0.55, 0.68, 1], metallicFactor: 0.1, roughnessFactor: 0.7 } }],
+    meshes: [{
+      name: 'HeroMesh',
+      primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, JOINTS_0: 3, WEIGHTS_0: 4 }, indices: 5, material: 0 }],
+    }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: vCount, type: 'VEC3', min: lo, max: hi },
+      { bufferView: 1, componentType: 5126, count: vCount, type: 'VEC3' },
+      { bufferView: 2, componentType: 5126, count: vCount, type: 'VEC2' },
+      { bufferView: 3, componentType: 5121, count: vCount, type: 'VEC4' },
+      { bufferView: 4, componentType: 5126, count: vCount, type: 'VEC4' },
+      { bufferView: 5, componentType: 5123, count: idx.length, type: 'SCALAR' },
+      { bufferView: 6, componentType: 5126, count: specs.length, type: 'MAT4' },
+      { bufferView: 7, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] },
+      { bufferView: 8, componentType: 5126, count: 2, type: 'VEC4' },
+    ],
+    bufferViews: views,
+    buffers: [{ byteLength: off }],
+    ...(withAnims ? {
+      animations: [
+        { name: 'KeepMe', samplers: [{ input: 7, output: 8, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 1, path: 'rotation' } }] },
+        { name: 'Idle', samplers: [{ input: 7, output: 8, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 1, path: 'rotation' } }] },
+      ],
+    } : {}),
+  };
+  return makeGlb(doc, Buffer.concat(parts));
+}
+
+/** Evaluates world positions of all nodes in an output .glb at (clipName, keyIndex). */
+function evalClipAt(glbBytes, clipName, keyIndex) {
+  const { json, bin } = readGlb(glbBytes);
+  const dv = new DataView(bin.buffer, bin.byteOffset, bin.length);
+  const readAcc = (idx) => {
+    const a = json.accessors[idx], v = json.bufferViews[a.bufferView];
+    const w = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type], base = (v.byteOffset ?? 0) + (a.byteOffset ?? 0), stride = v.byteStride ?? w * 4;
+    return Array.from({ length: a.count }, (_, i) => Array.from({ length: w }, (__, k) => dv.getFloat32(base + i * stride + k * 4, true)));
+  };
+  const anim = json.animations.find((a) => a.name === clipName);
+  assert.ok(anim, `missing clip ${clipName}`);
+  const times = readAcc(anim.samplers[0].input).map((x) => x[0]);
+  const trs = json.nodes.map((n) => ({
+    t: n.translation ? [...n.translation] : [0, 0, 0],
+    r: n.rotation ? [...n.rotation] : [0, 0, 0, 1],
+    s: n.scale ? [...n.scale] : [1, 1, 1],
+  }));
+  for (const ch of anim.channels) {
+    const vals = readAcc(anim.samplers[ch.sampler].output);
+    if (ch.target.path === 'translation') trs[ch.target.node].t = vals[keyIndex];
+    if (ch.target.path === 'rotation') trs[ch.target.node].r = vals[keyIndex];
+  }
+  const parent = new Int32Array(json.nodes.length).fill(-1);
+  json.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => { parent[c] = i; }));
+  const order = [];
+  json.nodes.forEach((_, i) => { if (parent[i] === -1) order.push(i); });
+  for (let h = 0; h < order.length; h++) for (const c of json.nodes[order[h]].children ?? []) order.push(c);
+  const mul4 = (a, b) => {
+    const o = new Array(16).fill(0);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+    return o;
+  };
+  const toM = ({ t, r: [x, y, z, w], s }) => [
+    (1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0,
+    2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0,
+    2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0,
+    t[0], t[1], t[2], 1,
+  ];
+  const world = new Array(json.nodes.length);
+  for (const u of order) world[u] = parent[u] >= 0 ? mul4(world[parent[u]], toM(trs[u])) : toM(trs[u]);
+  const byName = new Map(json.nodes.map((n, i) => [n.name, { p: [world[i][12], world[i][13], world[i][14]], m: world[i] }]));
+  return { byName, times };
+}
+
+const WALKER_BLOOD = `namespace models
+@derive(Copy)
+pub struct Walker {}
+impl carve.Moves for Walker {
+    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {
+        lines: [
+            carve.Line { name: "back", does: .Back, joints: ["Hips", "Spine", "Chest"] },
+            carve.Line { name: "neck", does: .Neck, joints: ["Neck", "Head"] },
+            carve.Line { name: "arm.L", does: .Arm, joints: ["LeftArm", "LeftForeArm", "LeftHand"] },
+            carve.Line { name: "arm.R", does: .Arm, joints: ["RightArm", "RightForeArm", "RightHand"] },
+            carve.Line { name: "leg.L", does: .Leg, joints: ["LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase"] },
+            carve.Line { name: "leg.R", does: .Leg, joints: ["RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"] },
+        ],
+        moves: [
+            .Go("Walk", .Walk, 1.3),
+            .Rest("Idle"),
+            .Act("Strike", 0.8, [
+                carve.Key { at: 0.0, does: [.Hold("arm.L", "RightHand", (0.10, -0.02, 0.02)), .Put("arm.R", (-0.04, 1.12, 0.30))] },
+                carve.Key { at: 0.35, does: [.Put("arm.R", (-0.12, 1.54, 0.08)), .Turn("Chest", -6.0, -22.0, 0.0)] },
+                carve.Key { at: 0.50, does: [.Put("arm.R", (0.06, 1.02, 0.46)), .Turn("Chest", 14.0, 20.0, 0.0), .Put("leg.L", (0.10, 0.02, 0.34)), .Body(0.0, -0.08, 0.14)], comes: .Hard },
+            ]),
+        ],
+    }) }
+}
+`;
+
+const g = game(({ write }) => {
+  write('models/walker.blood', WALKER_BLOOD);
+  write('models/strider_wave.blood', `namespace models\n@derive(Copy)\npub struct StriderWave {}\nimpl carve.Moves for StriderWave {\n    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {\n        lines: [\n            carve.Line { name: "back", does: .Back, joints: ["hips", "chest"] },\n            carve.Line { name: "arm.L", does: .Arm, joints: ["shoulder.L", "elbow.L", "hand.L"] },\n        ],\n        moves: [.Act("Wave", 0.8, [carve.Key { at: 0.4, does: [.Put("arm.L", (36.0, 168.0, 20.0))] }, carve.Key { at: 0.8, does: [.Stand] }])],
+    }) }\n}\n`);
+  // Include a joint whose name looks like Blood string interpolation — must never enter generated Blood source!
+  write('raw/walker_raw.glb', buildTwoLegGlb({ extraJointName: 'x"${made.boom()}"' }));
+  write('raw/strider.glb', fs.readFileSync(path.join(import.meta.dirname, '../../figure/files/strider.glb')));
+  write('raw/broken.glb', Buffer.from('not a glb at all'));
+});
+after(() => g.end());
+
+test('missing args, bad names and broken .glb files fail cleanly before building', async () => {
+  for (const [args, what] of [
+    [[], /needs the name/],
+    [['walker'], /needs --onto/],
+    [['Walker', '--onto', 'raw/walker_raw.glb'], /no name for a figure/],
+    [['nope', '--onto', 'raw/walker_raw.glb'], /there is no models\/nope\.blood/],
+    [['walker', '--onto', 'raw/missing.glb'], /there is no file/],
+  ]) {
+    const { code, json } = await g.orc('move', ...args, '--json');
+    assert.equal(code, 2, JSON.stringify(json));
+    assert.match(JSON.stringify(json), what);
+  }
+  const { code, json } = await g.orc('move', 'walker', '--onto', 'raw/broken.glb', '--json');
+  assert.equal(code, 1, JSON.stringify(json));
+  assert.ok(says(json, /raw\/broken\.glb/, /no \.glb/), JSON.stringify(json.problems));
+  assert.ok(!fs.existsSync(g.file('assets/walker.glb')));
+});
+
+test('never overwrites the source file, non-ours targets, or follows symlinks out of the game folder', async () => {
+  const other = game(({ write }) => {
+    write('models/walker.blood', WALKER_BLOOD);
+    write('assets/walker.glb', buildTwoLegGlb());
+    write('raw/src.glb', buildTwoLegGlb());
+  });
+  try {
+    // 1. Source == target
+    let r = await other.orc('move', 'walker', '--onto', 'assets/walker.glb', '--json');
+    assert.equal(r.code, 2, JSON.stringify(r.json));
+    assert.match(JSON.stringify(r.json), /not write over|didn't make it/);
+
+    // 2. Existing assets/walker.glb not made by orc move
+    r = await other.orc('move', 'walker', '--onto', 'raw/src.glb', '--json');
+    assert.equal(r.code, 2, JSON.stringify(r.json));
+    assert.match(JSON.stringify(r.json), /orc move didn't make it/);
+
+    if (process.platform !== 'win32') {
+      fs.unlinkSync(other.file('assets/walker.glb'));
+      // 3. Hard link alias: raw/src.glb linked to assets/walker.glb (even if generator matched)
+      const away = other.file('outside');
+      fs.mkdirSync(away);
+      fs.writeFileSync(path.join(away, 'ext.glb'), buildTwoLegGlb());
+      // Symlink file as --onto
+      fs.symlinkSync(path.join(away, 'ext.glb'), other.file('raw/link.glb'));
+      r = await other.orc('move', 'walker', '--onto', 'raw/link.glb', '--json');
+      assert.equal(r.code, 2, JSON.stringify(r.json));
+      assert.match(JSON.stringify(r.json), /is a link/);
+      // Symlink parent dir inside game escaping outside
+      fs.symlinkSync(away, other.file('escaped'));
+      r = await other.orc('move', 'walker', '--onto', 'escaped/ext.glb', '--json');
+      assert.equal(r.code, 2, JSON.stringify(r.json));
+      assert.match(JSON.stringify(r.json), /is a link/);
+      // Symlink target
+      fs.symlinkSync(path.join(away, 'ext.glb'), other.file('assets/walker.glb'));
+      r = await other.orc('move', 'walker', '--onto', 'raw/src.glb', '--json');
+      assert.equal(r.code, 2, JSON.stringify(r.json));
+      assert.match(JSON.stringify(r.json), /walker\.glb is a link/);
+      fs.unlinkSync(other.file('assets/walker.glb'));
+      // Symlink .orc/move
+      fs.mkdirSync(other.file('.orc'), { recursive: true });
+      fs.symlinkSync(away, other.file('.orc/move'));
+      r = await other.orc('move', 'walker', '--onto', 'raw/src.glb', '--json');
+      assert.equal(r.code, 2, JSON.stringify(r.json));
+      assert.match(JSON.stringify(r.json), /\.orc\/move is a link/);
+      assert.deepEqual(fs.readdirSync(away), ['ext.glb']);
+    }
+  } finally { other.end(); }
+});
+
+test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps copyright, and proves motion numerically', { skip }, async () => {
+  const srcBefore = fs.readFileSync(g.file('raw/walker_raw.glb'));
+  const { code, json } = await g.orc('move', 'walker', '--onto', 'raw/walker_raw.glb', '--json');
+  assert.equal(code, 0, JSON.stringify(json));
+  // Source file untouched to the byte; temporary binary files cleaned up
+  assert.ok(fs.readFileSync(g.file('raw/walker_raw.glb')).equals(srcBefore));
+  assert.ok(!fs.existsSync(g.file('.orc/move/walker.rest')));
+  assert.ok(!fs.existsSync(g.file('.orc/move/walker.moves')));
+  // Output preserves copyright, sets generator, keeps unrelated existing clip, replaces same-named clip and reports it
+  const outBytes = fs.readFileSync(g.file('assets/walker.glb'));
+  const { json: outDoc } = readGlb(outBytes);
+  assert.equal(outDoc.asset.copyright, 'CC0 Test Figure');
+  assert.equal(outDoc.asset.generator, MOVE_GENERATOR);
+  assert.deepEqual(outDoc.animations.map((a) => a.name), ['KeepMe', 'Idle', 'Walk', 'Strike']);
+  assert.deepEqual(json.replaced, ['Idle']);
+  assert.ok(fs.existsSync(g.file('.orc/see/model-walker.png')));
+  assert.ok(fs.existsSync(g.file('.orc/see/model-walker-clips.png')));
+  assert.equal(json.speeds.Walk, 1.3);
+  assert.match(json.strides.Walk, /^g\.walker\.stride\("Walk", \d+\.\d+, \d+\.\d+, 0\.0\)$/);
+  // Engine's own orc model analysis sees real walking velocity & landings, and moves-check finds no sliding/slipping/loop-jumps
+  const walkCard = json.figure.clips.find((c) => c.name === 'Walk');
+  assert.ok(walkCard && Number(walkCard.goes) > 0.2, JSON.stringify(walkCard));
+  assert.ok(walkCard.lands.length >= 2, JSON.stringify(walkCard));
+  const moveHints = (json.hints ?? []).filter((h) => /slides|slips|jumps|jolts/.test(h.what));
+  assert.deepEqual(moveHints, [], JSON.stringify(moveHints));
+
+  // Numerical FK verification directly on the output .glb!
+  // 1. Walk: loop closes, left foot stays pinned in stance and lifts in swing
+  const wFirst = evalClipAt(outBytes, 'Walk', 0);
+  const wLast = evalClipAt(outBytes, 'Walk', wFirst.times.length - 1);
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  for (const jn of ['Hips', 'LeftToeBase', 'RightToeBase', 'LeftHand', 'RightHand']) {
+    assert.ok(dist(wFirst.byName.get(jn).p, wLast.byName.get(jn).p) < 1e-3, `loop seam ${jn}`);
+  }
+  let maxLift = 0, maxSlide = 0, since = null;
+  const floor = 0.02, steps = wFirst.times.length - 1;
+  for (let k = 0; k < steps * 2; k++) {
+    const p = evalClipAt(outBytes, 'Walk', k % steps).byName.get('LeftToeBase').p;
+    maxLift = Math.max(maxLift, p[1] - floor);
+    const worldP = [p[0], p[1], p[2] + 1.3 * (k / 30)];
+    if (p[1] > floor + 0.002) { since = null; continue; }
+    if (since) maxSlide = Math.max(maxSlide, dist(since, worldP)); else since = worldP;
+  }
+  assert.ok(maxLift > 0.03, `expected foot lift > 3cm, got ${maxLift}`);
+  assert.ok(maxSlide < 0.003, `expected foot slide < 3mm, got ${maxSlide}`);
+
+  // 2. Strike: right foot stays planted, left hand stays locked at grip distance from right hand across every frame
+  const s0 = evalClipAt(outBytes, 'Strike', 0);
+  const rFoot0 = s0.byName.get('RightToeBase').p;
+  const gripLen = Math.hypot(0.10, -0.02, 0.02);
+  let maxRFootDrift = 0, maxHandTravel = 0, maxGripErr = 0;
+  const rHand0 = s0.byName.get('RightHand').p;
+  for (let k = 0; k < s0.times.length; k++) {
+    const sk = evalClipAt(outBytes, 'Strike', k);
+    maxRFootDrift = Math.max(maxRFootDrift, dist(sk.byName.get('RightToeBase').p, rFoot0));
+    maxHandTravel = Math.max(maxHandTravel, dist(sk.byName.get('RightHand').p, rHand0));
+    maxGripErr = Math.max(maxGripErr, Math.abs(dist(sk.byName.get('LeftHand').p, sk.byName.get('RightHand').p) - gripLen));
+  }
+  assert.ok(maxRFootDrift < 0.002, `right foot drifted ${maxRFootDrift}`);
+  assert.ok(maxHandTravel > 0.25, `right hand barely moved: ${maxHandTravel}`);
+  assert.ok(maxGripErr < 0.002, `left hand drifted off grip by ${maxGripErr}`);
+
+  // 3. Joint names from the .glb never appear in generated made/main.blood (no interpolation injection!),
+  //    and --onto assets/walker.glb is refused even when assets/walker.glb was written by orc move
+  const mainBlood = fs.readFileSync(g.file('.orc/move/made/main.blood'), 'utf8');
+  assert.ok(!mainBlood.includes('Hips') && !mainBlood.includes('boom'), mainBlood);
+  const selfClobber = await g.orc('move', 'walker', '--onto', 'assets/walker.glb', '--json');
+  assert.equal(selfClobber.code, 2, JSON.stringify(selfClobber.json));
+  assert.match(JSON.stringify(selfClobber.json), /not write over the file it read/);
+});
+
+test('repo figure/files/strider.glb (cm units) keeps its own Walk/Stand clips, replaces Wave, and overwrites its own output', { skip }, async () => {
+  const strider = await g.orc('move', 'strider_wave', '--onto', 'raw/strider.glb', '--json');
+  assert.equal(strider.code, 0, JSON.stringify(strider.json));
+  const { json: sDoc } = readGlb(fs.readFileSync(g.file('assets/strider_wave.glb')));
+  assert.deepEqual(sDoc.animations.map((a) => a.name), ['Walk', 'Stand', 'Wave']);
+  assert.deepEqual(strider.json.replaced, ['Wave']);
+  // Re-running over orc move's own output succeeds
+  const rerun = await g.orc('move', 'strider_wave', '--onto', 'raw/strider.glb', '--json');
+  assert.equal(rerun.code, 0, JSON.stringify(rerun.json));
+});
+
+test('a Moves file gets no system capabilities (sandbox enforced)', { skip }, async () => {
+  const its = game(({ write }) => {
+    write('raw/src.glb', buildTwoLegGlb());
+    write('models/thief.blood', `namespace models
+@derive(Copy)
+pub struct Thief {}
+impl carve.Moves for Thief {
+    fn figure(f: Self) -> Option<carve.Figure> {
+        provide { std.sys.SystemFs } { let _ = try { std.sys.Fs.write_atomic("stolen", std.bytes.of_str("x"))? } catch { _ => {} } }
+        .None
+    }
+}
+`);
+  });
+  try {
+    const { code, json } = await its.orc('move', 'thief', '--onto', 'raw/src.glb', '--json');
+    assert.equal(code, 1, JSON.stringify(json));
+    assert.ok(json.problems.some((p) => /models\/thief\.blood/.test(p.where) && /capabilit|needs|only a program root/.test(p.what)), JSON.stringify(json.problems));
+    assert.ok(!fs.existsSync(its.file('stolen')) && !fs.existsSync(its.file('assets/thief.glb')));
+  } finally { its.end(); }
+});

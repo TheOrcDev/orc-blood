@@ -1,0 +1,421 @@
+namespace carve
+
+priv fn index(r: Rig, name: str) -> u64 { for j in 0..r.names.len() { if r.names[j] == name { return j } } ; r.names.len() }
+priv fn whole(lines: Vec<Line>) -> Rig fails { Error } { rig(Figure { lines: lines.clone(), moves: [] })? }
+
+test "a second hand stays on the grip through a whole blow, and the first is where it was put" {
+    let r = whole(person())?
+    let grip = (0.10f32, -0.02f32, 0.02f32)
+    let t = acted(r, "Strike", 1.0, [
+        Key { at: 0.0, does: [.Hold("arm.L", "arm.R.hand", grip), .Put("arm.R", (-0.04, 1.12, 0.32))] },
+        Key { at: 0.4, does: [.Put("arm.R", (-0.12, 1.62, 0.10)), .Turn("chest", -6.0, -28.0, 0.0), .Turn("arm.R.hand", 0.0, 0.0, 30.0)] },
+        Key { at: 0.5, does: [.Put("arm.R", (0.06, 1.05, 0.52)), .Turn("chest", 16.0, 26.0, 0.0), .Put("leg.L", (0.10, 0.025, 0.40)), .Body(0.0, -0.10, 0.18)], comes: .Hard },
+    ])?
+    let (left, right) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"))
+    for k in 0..t.moments {
+        let all = put_together(r, t, k)
+        assert all[left].p.distance(all[right].p.add(all[right].q.of(v(grip)))) < 0.002
+        // the foot that nobody named has not moved
+        assert all[index(r, "leg.R.foot")].p.distance(v(r.bones[index(r, "leg.R.foot")].at)) < 0.0002
+    }
+    assert put_together(r, t, 12)[right].p.distance(at3(-0.12, 1.62, 0.10)) < 0.001
+    assert put_together(r, t, 15)[index(r, "leg.L.foot")].p.distance(at3(0.10, 0.025, 0.40)) < 0.001
+    // between its two prints the foot is in the air, and it is held only before that
+    assert put_together(r, t, 14)[index(r, "leg.L.foot")].p.y > 0.03
+    for h in t.held { if h.joint == index(r, "leg.L.foot") { assert (h.from == 0.0 && (h.to - 0.4).abs() < 0.001) || (h.from - 0.5).abs() < 0.001 } }
+}
+
+test "a wheel goes all the way round, and a chain hangs down after the door has opened" {
+    let r = whole([line("frame", .Stiff, [(0.0, 0.0, 0.0), (0.0, 2.0, 0.0)], 0.05, false), line("wheel", .Stiff, [(0.0, 1.0, 0.1), (0.3, 1.0, 0.1)], 0.02, false), line("chain", .Follow, [(0.3, 1.0, 0.1), (0.3, 0.8, 0.1), (0.3, 0.6, 0.1)], 0.01, false)])?
+    let t = acted(r, "Turn", 2.0, [Key { at: 2.0, does: [.Turn("wheel", 0.0, 0.0, 360.0)], comes: .Even }])?
+    let w = index(r, "wheel")
+    assert put_together(r, t, 15)[w].q.of(at3(1.0, 0.0, 0.0)).distance(at3(0.0, 1.0, 0.0)) < 0.001
+    assert put_together(r, t, 30)[w].q.of(at3(1.0, 0.0, 0.0)).distance(at3(-1.0, 0.0, 0.0)) < 0.001
+    assert put_together(r, t, 60)[w].q.of(at3(1.0, 0.0, 0.0)).distance(at3(1.0, 0.0, 0.0)) < 0.001
+    let still = acted(r, "Wait", 9.0, [Key { at: 0.8, does: [.Turn("frame", 0.0, 0.0, 40.0)] }])?
+    let c = index(r, "chain.1")
+    assert put_together(r, still, still.moments - 1)[c].q.of(at3(0.0, -1.0, 0.0)).y < -0.97
+}
+
+test "in a leap everything leaves the ground, highest at its key, and is down at the next" {
+    for lines in [person(), beast()] {
+        let r = whole(lines)?
+        let t = acted(r, "Jump", 1.0, [Key { at: 0.2, does: [.Crouch(0.6)] }, Key { at: 0.3, does: [.Stand] }, Key { at: 0.5, does: [.Leap(0.4 * r.tall)] }, Key { at: 0.7, does: [.Crouch(0.3)] }, Key { at: 1.0, does: [.Stand] }])?
+        for j in 0..r.names.len() {
+            if !std.text.ends_with(r.names[j], ".foot") { continue }
+            let floor = r.bones[j].at.1
+            assert put_together(r, t, 15)[j].p.y > floor + 0.4 * r.tall
+            for k in [0u64, 6, 9, 21, 30] { assert (put_together(r, t, k)[j].p.y - floor).abs() < 0.001 * r.tall }
+            for h in t.held { if h.joint == j { assert h.to < 0.301 || h.from > 0.699 } }
+        }
+        assert put_together(r, t, 6)[0].p.y < r.bones[0].at.1 - 0.2 * r.tall
+    }
+}
+
+test "who rests stands on all feet, moves a little, and closes the round" {
+    for lines in [person(), beast()] {
+        let r = whole(lines)?
+        let t = rested(r, "Idle")?
+        assert t.round
+        let (first, last, half) = (put_together(r, t, 0), put_together(r, t, t.moments - 1), put_together(r, t, 40))
+        for j in 0..first.len() {
+            assert first[j].p.distance(last[j].p) < 0.00001
+            if std.text.ends_with(r.names[j], ".foot") { assert first[j].p.distance(half[j].p) < 0.0001 }
+        }
+        assert first[index(r, "head")].p.distance(half[index(r, "head")].p) > 0.001 * r.tall
+    }
+}
+
+priv fn why_not(keys: Vec<Key>) -> str { try { let _ = acted(whole(person())?, "Wave", 1.0, keys.view_of())? ; "" } catch { Error { detail, .. } => detail } }
+test "what an act can't do is said with its names" {
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Turn("arm.L", 0.0, 0.0, 9.0)] }]), "a joint arm.L")
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Turn("arm.L", 0.0, 0.0, 9.0)] }]), "arm.L.upper")
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Put("hand", (0.0, 1.0, 0.0))] }]), "arm.L, arm.R, leg.L, leg.R")
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Put("arm.L", (0.0, 5.0, 0.0))] }]), "too short")
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Turn("leg.L.upper", 9.0, 0.0, 0.0)] }]), ".Put the leg")
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Hold("arm.L", "arm.L.hand", (0.0, 0.0, 0.0))] }]), "holds itself")
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Crouch(0.5)] }, Key { at: 0.4, does: [.Stand] }]), "come after")
+    assert std.text.contains(why_not([Key { at: 1.5, does: [.Stand] }]), "none after the end")
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Body(std.f32.NAN, 0.0, 0.0)] }]), "that is none")
+    assert std.text.contains(why_not([]), "0 keys")
+    // two hands that hold each other would never come to an end
+    assert why_not([Key { at: 0.5, does: [.Hold("arm.L", "arm.R.hand", (0.1, 0.0, 0.0)), .Hold("arm.R", "arm.L.hand", (-0.1, 0.0, 0.0))] }]) != ""
+}
+
+test "who lies on the back has the knees above the ground" {
+    let r = whole(person())?
+    let t = acted(r, "Fall", 1.0, [
+        Key { at: 0.4, does: [.Turn("hips", -40.0, 0.0, 0.0), .Body(0.0, -0.45, -0.35)] },
+        Key { at: 0.7, does: [.Turn("hips", -88.0, 0.0, 0.0), .Body(0.0, -0.78, -0.50), .Put("leg.L", (0.14, 0.05, 0.38)), .Put("leg.R", (-0.12, 0.05, 0.30))], comes: .Hard },
+    ])?
+    for k in 0..t.moments { for name in ["leg.L.lower", "leg.R.lower"] { assert put_together(r, t, k)[index(r, name)].p.y > 0.05 } }
+}
+
+test "a weapon stays in both hands while it walks, runs and rests, and the feet stay where they are" {
+    let lines = person()
+    lines.push(line("haft", .Stiff, [(-0.22, 0.74, 0.03), (-0.22, 0.74, 0.9)], 0.02, false))
+    lines[lines.len() - 1].on = "arm.R"
+    let r = whole(lines)?
+    let grip = (0.16f32, 0.02f32, 0.10f32)
+    let with: Vec<Do> = [.Hold("arm.R", "chest", (-0.10, -0.30, 0.28)), .Turn("arm.R.hand", 0.0, 20.0, 0.0), .Hold("arm.L", "arm.R.hand", grip)]
+    let (left, right, chest, haft) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"), index(r, "chest"), index(r, "haft"))
+    for (t, bare) in [(tracked(r, "Walk", .Walk, 1.3, with.clone())?, tracked(r, "Walk", .Walk, 1.3)?), (tracked(r, "Run", .Trot, 3.4, with.clone())?, tracked(r, "Run", .Trot, 3.4)?), (rested(r, "Idle", with.clone())?, rested(r, "Idle")?)] {
+        let held_so = put_together(r, t, 0)[right].q.back().of(put_together(r, t, 0)[haft].p.sub(put_together(r, t, 0)[right].p))
+        for k in 0..t.moments {
+            let (now, free) = (put_together(r, t, k), put_together(r, bare, k))
+            assert now[left].p.distance(now[right].p.add(now[right].q.of(v(grip)))) < 0.002
+            assert now[right].p.distance(now[chest].p.add(now[chest].q.of(at3(-0.10, -0.30, 0.28)))) < 0.002
+            assert now[right].q.back().of(now[haft].p.sub(now[right].p)).distance(held_so) < 0.001
+            for j in 0..r.names.len() { if std.text.ends_with(r.names[j], ".foot") { assert now[j].p.distance(free[j].p) < 0.0005 } }
+        }
+    }
+    // a file says of each hand what it holds, for the check
+    let idle = rested(r, "Idle", with.clone())?
+    assert idle.held.len() == 4
+    assert idle.held[3].joint == left && idle.held[3].on == .Some(right) && idle.held[2].on == .Some(chest) && idle.held[0].on == .None
+    // the same in an act, where the one that is held is itself held
+    let act = acted(r, "Lift", 0.6, [Key { at: 0.0, does: [.Hold("arm.L", "arm.R.hand", grip), .Hold("arm.R", "chest", (-0.10, -0.30, 0.28))] }, Key { at: 0.6, does: [.Hold("arm.R", "chest", (-0.10, 0.10, 0.30))] }])?
+    // the first hand moves from one place to another at the chest, the second holds it through the whole act
+    for h in act.held { if h.joint == left { assert h.from == 0.0 && h.to == 1.0 && h.on == .Some(right) } ; assert h.joint != right }
+    for k in 0..act.moments { let now = put_together(r, act, k) ; assert now[left].p.distance(now[right].p.add(now[right].q.of(v(grip)))) < 0.002 }
+}
+priv fn why_not_with(move d: Do) -> str { try { let _ = tracked(whole(person())?, "Walk", .Walk, 1.2, [d])? ; "" } catch { Error { detail, .. } => detail } }
+test "what can't go along with a gait is said" {
+    assert std.text.contains(why_not_with(.Turn("hips", 9.0, 0.0, 0.0)), "hangs on it")
+    assert std.text.contains(why_not_with(.Hold("leg.L", "chest", (0.0, 0.0, 0.0))), "only an arm")
+    assert std.text.contains(why_not_with(.Hold("arm.L", "arm.L.lower", (0.0, 0.0, 0.0))), "holds itself")
+    assert std.text.contains(why_not_with(.Hold("arm.L", "chest", (0.0, 0.0, 3.0))), "too short")
+    assert std.text.contains(why_not_with(.Crouch(0.5)), "belongs into an .Act")
+    assert why_not_with(.Turn("head", 0.0, 20.0, 0.0)) == ""
+}
+
+test "a load on a rope swings on after its crane has stopped, as slowly as its length wants, and comes to rest" {
+    for (long, half) in [(1.0f32, 1.0f32), (0.25, 0.5)] {
+        let points = [(0.0f32, 2.0f32, 0.0f32), (0.0, 2.0 - long, 0.0)]
+        let r = whole([line("trolley", .Stiff, [(0.0, 2.0, 0.0), (0.0, 2.0, 0.3)], 0.05, false), line("rope", .Follow, points, 0.02, false)])?
+        let t = acted(r, "Drive", 12.0, [Key { at: 0.75, does: [.Body(0.0, 0.0, 1.0)], comes: .Even }])?
+        let (last, top) = (r.names.len() - 1, index(r, "trolley"))
+        let (crossed, most, late, was): (Vec<f32>, f32, f32, f32) = ([], 0.0, 0.0, 0.0)
+        for k in 31..t.moments {
+            let now = put_together(r, t, k)
+            let off = now[last].p.add(now[last].q.of(v(r.bones[last].b).sub(v(r.bones[last].at)))).z - now[top].p.z
+            if was != 0.0 && (off > 0.0) != (was > 0.0) && k < 180 { crossed.push(k.to_f32() / EACH) }
+            if k < 90 { most = high(most, off.abs()) }
+            if k > t.moments - 60 { late = high(late, off.abs()) }
+            was = off
+        }
+        assert most > 0.08
+        assert late < 0.12 * most
+        assert crossed.len() > 3
+        let mean = (crossed[crossed.len() - 1] - crossed[0]) / (crossed.len() - 1).to_f32()
+        assert (mean - half).abs() < 0.12 * half
+    }
+}
+
+test "a line that curls is turned at its end by as much as was said, a little in every joint" {
+    let r = whole([line("base", .Stiff, [(0.0, 0.0, 0.0), (0.0, 0.0, 0.1)], 0.1, false), line("arm", .Stiff, [(0.0, 0.1, 0.0), (0.0, 0.1, 0.2), (0.0, 0.1, 0.4), (0.0, 0.1, 0.6), (0.0, 0.1, 0.8)], 0.05, false)])?
+    let t = acted(r, "Curl", 1.0, [Key { at: 1.0, does: [.Curl("arm", 0.0, 180.0, 0.0)], comes: .Even }])?
+    let end = put_together(r, t, 30)
+    assert end[index(r, "arm.4")].q.of(at3(0.0, 0.0, 1.0)).distance(at3(0.0, 0.0, -1.0)) < 0.001
+    for k in 1..5u64 { assert (end[index(r, "arm.$k")].q.of(at3(0.0, 0.0, 1.0)).z - (0.7853982 * k.to_f32()).cos()).abs() < 0.001 }
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Curl("tail", 0.0, 90.0, 0.0)] }]), "It has: none")
+}
+test "a back, a neck, a leg and an arm don't curl: their joints go where the feet, the head and the hands need them" {
+    for name in ["back", "neck", "leg.L", "leg.R", "arm.L", "arm.R"] {
+        let said = why_not([Key { at: 0.5, does: [.Curl(name.clone(), 0.0, 90.0, 0.0)] }])
+        assert std.text.contains(said, "curls $name,")
+        assert std.text.contains(said, "It has: none")
+    }
+}
+
+test "a weapon heaves in step with the gait, both hands stay on it, and the round closes" {
+    let lines = person()
+    lines.push(line("haft", .Stiff, [(-0.05, 1.10, 0.32), (0.45, 1.25, 0.32)], 0.02, false))
+    let r = whole(lines)?
+    let with: Vec<Do> = [.Swing("haft", (0.0, 0.0, 8.0), 2, 0.25), .Hold("arm.R", "haft", (-0.05, 0.0, 0.0)), .Hold("arm.L", "haft", (0.20, 0.06, 0.0))]
+    let t = tracked(r, "Walk", .Walk, 1.3, with.clone())?
+    let haft = index(r, "haft")
+    let on = r.bones[haft].up.to_u64()
+    let (least_z, most_z): (f32, f32) = (9.0, -9.0)
+    for k in 0..t.moments {
+        let now = put_together(r, t, k)
+        assert now[index(r, "arm.R.hand")].p.distance(now[haft].p.add(now[haft].q.of(at3(-0.05, 0.0, 0.0)))) < 0.002
+        assert now[index(r, "arm.L.hand")].p.distance(now[haft].p.add(now[haft].q.of(at3(0.20, 0.06, 0.0)))) < 0.002
+        let own = now[on].q.back().after(now[haft].q).of(at3(1.0, 0.0, 0.0))
+        least_z = low(least_z, own.y) ; most_z = high(most_z, own.y)
+    }
+    assert (most_z - 0.139).abs() < 0.01 && (least_z + 0.139).abs() < 0.01
+    let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+    for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.00001 }
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Swing("chest", (1.0, 0.0, 0.0), 1, 0.0)] }]), "an act says it with keys")
+    assert std.text.contains(why_not_with(.Swing("chest", (1.0, 0.0, 0.0), 0, 0.0)), "1 to 8")
+}
+test "a weapon goes with the hand until it is let go, and then lies where it was put" {
+    let lines = person()
+    lines.push(line("haft", .Stiff, [(-0.22, 0.90, 0.02), (-0.22, 0.90, 0.9)], 0.02, false))
+    let r = whole(lines)?
+    let (haft, hand) = (index(r, "haft"), index(r, "arm.R.hand"))
+    let t = acted(r, "Drop", 2.0, [
+        Key { at: 0.0, does: [.Hold("haft", "arm.R.hand", (0.0, 0.0, 0.0))] },
+        Key { at: 0.8, does: [.Put("arm.R", (-0.35, 1.20, 0.30))] },
+        Key { at: 1.2, does: [.Free("arm.R"), .Put("haft", (-0.60, 0.02, 0.30)), .Turn("haft", 0.0, 60.0, 0.0)], comes: .Hard },
+        Key { at: 2.0, does: [.Body(0.0, -0.10, -0.10)] },
+    ])?
+    for k in 0..25u64 { let now = put_together(r, t, k) ; assert now[haft].p.distance(now[hand].p) < 0.002 }
+    let down = put_together(r, t, 36)[haft]
+    assert down.p.distance(at3(-0.60, 0.02, 0.30)) < 0.002
+    assert down.q.of(at3(0.0, 0.0, 1.0)).y.abs() < 0.001
+    for k in 36..t.moments { assert put_together(r, t, k)[haft].p.distance(down.p) < 0.002 }
+    let grips: u64 = 0
+    for h in t.held { if h.joint == haft { grips += 1 ; assert h.on == .Some(hand) && (h.to - 0.4).abs() < 0.001 } }
+    assert grips == 1
+}
+
+test "in a leap a foot goes where its key puts it, and only the others are drawn up" {
+    let r = whole(beast())?
+    let h = r.tall
+    let top = 0.3 * h
+    let t = acted(r, "Pounce", 1.0, [Key { at: 0.3, does: [.Crouch(0.3)] }, Key { at: 0.6, does: [.Leap(top), .Put("front.R", (-0.035, 0.05, 0.22))] }, Key { at: 1.0, does: [.Free("front.R"), .Stand] }])?
+    let now = put_together(r, t, 18)
+    assert now[index(r, "front.R.foot")].p.distance(at3(-0.035, 0.05 + top, 0.22)) < 0.001 * h
+    let other = index(r, "front.L.foot")
+    assert now[other].p.y > r.bones[other].at.1 + top + 0.1 * h
+    // as it takes off with its chest up, a paw comes along; but a place that no leg reaches is said
+    let up = acted(r, "Pounce", 1.0, [Key { at: 0.28, does: [.Crouch(0.6)] }, Key { at: 0.42, does: [.Stand, .Turn("hips", -10.0, 0.0, 0.0)], comes: .Hard }, Key { at: 0.6, does: [.Leap(top), .Turn("hips", 2.0, 0.0, 0.0), .Put("front.R", (-0.035, 0.10, 0.23))] }, Key { at: 1.0, does: [.Free("front.R"), .Stand] }])?
+    // no bone gets longer for it
+    for k in 0..up.moments {
+        let now = put_together(r, up, k)
+        for part in ["upper", "lower", "heel"] {
+            let j = index(r, "front.R.$part")
+            assert (now[j].p.distance(now[j + 1].p) - v(r.bones[j].at).distance(v(r.bones[j + 1].at))).abs() < 0.001 * h
+        }
+    }
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Leap(0.3), .Put("leg.R", (-0.1, 0.1, 3.0))] }]), "too short")
+}
+
+test "a foot that is put into the air goes straight there, turned and folded as the key says" {
+    let r = whole(beast())?
+    let (h, foot, heel) = (r.tall, index(r, "front.R.foot"), index(r, "front.R.heel"))
+    let place = at3(-0.035, 0.07, 0.19)
+    let t = acted(r, "Paw", 0.6, paw(-45.0))?
+    let rest = v(r.bones[foot].at)
+    for k in 0..16u64 {
+        let p = put_together(r, t, k)[foot].p
+        assert p.y <= place.y + 0.0001 && p.y >= rest.y - 0.0001
+    }
+    let now = put_together(r, t, 15)
+    assert now[foot].p.distance(place) < 0.001 * h
+    assert now[foot].q.of(at3(0.0, 0.0, 1.0)).distance(at3(0.0, -0.6427876, 0.7660444)) < 0.001
+    let plain = put_together(r, acted(r, "Paw", 0.6, paw(0.0))?, 15)
+    assert now[heel].p.z > plain[heel].p.z + 0.01
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Lean("arm.R", 10.0)] }]), "four points")
+}
+priv fn paw(lean: f32) -> Vec<Key> { [Key { at: 0.5, does: [.Put("front.R", (-0.035, 0.07, 0.19)), .Lean("front.R", lean), .Turn("front.R.foot", 40.0, 0.0, 0.0)] }] }
+
+test "a tail follows alike, however finely it is divided" {
+    let six: Vec<V3> = [at3(0.0, 0.245, -0.18), at3(0.0, 0.24, -0.24), at3(0.0, 0.22, -0.30), at3(0.0, 0.21, -0.36), at3(0.0, 0.215, -0.42), at3(0.0, 0.23, -0.48)]
+    let rigs: Vec<Rig> = []
+    for parts in [1u64, 3] {
+        let points: Vec<(f32, f32, f32)> = []
+        for i in 0..5u64 { for k in 0..parts { let p = six[i].lerp(six[i + 1], k.to_f32() / parts.to_f32()) ; points.push((p.x, p.y, p.z)) } }
+        points.push((0.0, 0.23, -0.48))
+        let lines = [l.clone() for l in beast() if l.does != .Follow]
+        lines.push(line("tail", .Follow, points, 0.012, false))
+        rigs.push(whole(lines)?)
+    }
+    let keys: Vec<Key> = [Key { at: 0.30, does: [.Crouch(0.6)] }, Key { at: 0.55, does: [.Leap(0.19)] }, Key { at: 0.80, does: [.Crouch(0.7)] }, Key { at: 1.10, does: [.Stand] }]
+    let (few, many) = (acted(rigs[0], "Leap", 1.2, keys)?, acted(rigs[1], "Leap", 1.2, keys)?)
+    let (idle, other) = (rested(rigs[0], "Idle")?, rested(rigs[1], "Idle")?)
+    for (a, b, most) in [(few, many, 0.12f32), (idle, other, 0.05)] {
+        let worst: f32 = 0.0
+        for k in 0..a.moments {
+            let (one, two) = (put_together(rigs[0], a, k), put_together(rigs[1], b, k))
+            for i in 1..5u64 { worst = high(worst, one[index(rigs[0], "tail.${i + 1}")].p.distance(two[index(rigs[1], "tail.${i * 3 + 1}")].p)) }
+        }
+        // against the length of the tail
+        assert worst < most * 0.31
+    }
+}
+
+test "what has no legs stays where it is while it rests" {
+    let r = whole([line("base", .Stiff, [(0.0, 0.0, 0.0), (0.0, 0.0, 0.4)], 0.05, false), line("neck", .Neck, [(0.0, 0.02, 0.4), (0.0, 0.10, 0.5), (0.0, 0.12, 0.6)], 0.04, false)])?
+    let t = rested(r, "Idle")?
+    for k in 0..t.moments { assert put_together(r, t, k)[0].p.distance(v(r.bones[0].at)) < 0.00001 }
+}
+
+test "an act is no longer than a file takes, and a name that is far too long is not said again" {
+    let r = whole(person())?
+    let keys: Vec<Key> = [Key { at: 0.5, does: [.Crouch(0.5)] }]
+    assert acted(r, "Long", 30.0, keys)?.moments <= 1000
+    let said = try { let _ = acted(r, "Long", 30.5, keys)? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "0.1 to 30")
+    let long = "a"
+    for _ in 0..12u64 { long = "$long$long" }
+    for n in 0..7u64 {
+        let told = why_not([Key { at: 0.5, does: [asks(n, move long.clone())] }])
+        assert std.text.contains(told, "none has more than 64") && told.len() < 200
+    }
+    assert why_not_with(.Turn(long.clone(), 1.0, 0.0, 0.0)).len() < 200
+}
+
+/// A person whose chest carries a shaft, as a hammer is carried.
+priv fn with_shaft() -> Vec<Line> {
+    let lines = person()
+    lines.push(Line { on: "back", ..line("haft", .Stiff, [(0.0, 1.10, 0.22), (0.0, 1.10, 0.96)], 0.02, false) })
+    lines
+}
+test "a hand slides along a shaft that swings, and is on it at every moment" {
+    let r = whole(with_shaft())?
+    let (wrist, haft) = (index(r, "arm.R.hand"), index(r, "haft"))
+    let t = acted(r, "Blow", 1.0, [
+        Key { at: 0.2, does: [.Hold("arm.R", "haft", (0.0, 0.0, 0.10)), .Hold("arm.L", "haft", (0.0, 0.0, -0.10))] },
+        Key { at: 0.6, does: [.Hold("arm.R", "haft", (0.0, 0.0, -0.02)), .Turn("haft", -40.0, 0.0, 0.0)], comes: .Through },
+        Key { at: 0.9, does: [.Turn("haft", 20.0, 0.0, 0.0)], comes: .Hard },
+    ])?
+    for k in 6..t.moments {
+        let now = put_together(r, t, k)
+        let on = now[haft].q.back().of(now[wrist].p.sub(now[haft].p))
+        assert at3(on.x, on.y, 0.0).length() < 0.001 && on.z < 0.101 && on.z > -0.021
+    }
+}
+test "a key that is passed doesn't stop, and doesn't go further than the keys" {
+    let r = whole(person())?
+    let chest = index(r, "chest")
+    for comes in [Comes.Through, .Soft] {
+        let t = acted(r, "Bow", 1.0, [Key { at: 0.3, does: [.Turn("chest", 20.0, 0.0, 0.0)], comes }, Key { at: 0.7, does: [.Turn("chest", 45.0, 0.0, 0.0)] }])?
+        let tip: Vec<f32> = [2.0 * std.f32.asin(put_together(r, t, k)[chest].q.x) * 57.29578 for k in 0..t.moments]
+        for k in 1..tip.len() { assert tip[k] >= tip[k - 1] - 0.01 && tip[k] < 45.01 }
+        assert (tip[9] - 20.0).abs() < 0.05 && (tip[21] - 45.0).abs() < 0.05
+        if comes == .Through { assert tip[10] - tip[8] > 3.0 } else { assert tip[10] - tip[8] < 1.5 }
+    }
+}
+test "what comes later does the same, only later, and has the time for it" {
+    let r = whole(person())?
+    let chest = index(r, "chest")
+    let (keys, last): (Vec<Do>, Vec<Do>) = ([.Turn("chest", 30.0, 0.0, 0.0)], [.Late("chest", 0.2), .Turn("chest", 30.0, 0.0, 0.0)])
+    let (now, later) = (acted(r, "Bow", 1.0, [Key { at: 0.5, does: keys }])?, acted(r, "Bow", 1.0, [Key { at: 0.5, does: last }])?)
+    for k in 6..now.moments { assert (put_together(r, later, k)[chest].q.x - put_together(r, now, k - 6)[chest].q.x).abs() < 0.0001 }
+    assert std.text.contains(why_not([Key { at: 0.9, does: [.Late("chest", 0.2)] }]), "breaks off")
+    assert std.text.contains(why_not([Key { at: 0.1, does: [.Late("chest", 2.0)] }]), "0 to 1")
+}
+test "an elbow points where it is told, and a shoulder goes along with its hand" {
+    let r = whole(person())?
+    let (top, elbow, wrist) = (index(r, "arm.L.upper"), index(r, "arm.L.lower"), index(r, "arm.L.hand"))
+    let rest = put_together(r, acted(r, "None", 1.0, [Key { at: 0.5, does: [.Stand] }])?, 30)[top].p
+    for (place, up, ahead) in [((0.15f32, 1.80f32, 0.15f32), true, false), ((0.15, 1.40, 0.45), false, true)] {
+        for way in [(1.0f32, 0.0f32, 0.0f32), (0.0, -1.0, 0.0)] {
+            let now = put_together(r, acted(r, "Hold", 1.0, [Key { at: 0.5, does: [.Put("arm.L", place), .Elbow("arm.L", way)] }])?, 30)
+            assert now[wrist].p.distance(v(place)) < 0.001
+            assert !up || now[top].p.y - rest.y > 0.03
+            assert !ahead || now[top].p.z - rest.z > 0.02
+            let along = now[wrist].p.sub(now[top].p).unit()
+            let (is, told) = (now[elbow].p.sub(now[top].p), v(way))
+            assert is.sub(along.mul(is.dot(along))).unit().dot(told.sub(along.mul(told.dot(along))).unit()) > 0.999
+        }
+    }
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Elbow("leg.L", (1.0, 0.0, 0.0))] }]), ".Arm")
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Elbow("arm.L", (0.0, 0.0, 0.0))] }]), "nowhere")
+}
+test "a hand that holds something in a gait is on it, with its elbow where it is told" {
+    let r = whole(with_shaft())?
+    let (top, elbow, wrist, haft) = (index(r, "arm.R.upper"), index(r, "arm.R.lower"), index(r, "arm.R.hand"), index(r, "haft"))
+    let t = tracked(r, "Walk", .Walk, 1.2, [.Hold("arm.R", "haft", (0.0, 0.0, 0.08)), .Elbow("arm.R", (-1.0, 0.0, 0.0))])?
+    let (a, b) = (r.bones[elbow].at, r.bones[wrist].at)
+    for k in 0..t.moments {
+        let now = put_together(r, t, k)
+        assert now[wrist].p.distance(now[haft].p.add(now[haft].q.of(at3(0.0, 0.0, 0.08)))) < 0.001
+        assert now[elbow].p.x < now[top].p.x && now[elbow].p.x < now[wrist].p.x
+        assert (now[elbow].p.distance(now[wrist].p) - v(a).distance(v(b))).abs() < 0.0005
+    }
+}
+/// Each thing that speaks of a joint or a limb.
+priv fn asks(n: u64, move of: str) -> Do {
+    let at = (0.0f32, 0.0f32, 0.0f32)
+    match n { 0 => .Turn(of, 1.0, 0.0, 0.0), 1 => .Curl(of, 1.0, 0.0, 0.0), 2 => .Put(of, at), 3 => .Hold("arm.L", of, at), 4 => .Hold(of, "chest", at), 5 => .Free(of), _ => .Lean(of, 1.0) }
+}
+test "all movements together have an end" {
+    assert within_all(990000, 100, 100)? == 1000000
+    let said = try { let _ = within_all(990000, 101, 100)? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "too long")
+}
+test "an elbow told to point along its own arm finds another way, and stays a number" {
+    let r = whole(person())?
+    let (top, elbow, wrist) = (index(r, "arm.L.upper"), index(r, "arm.L.lower"), index(r, "arm.L.hand"))
+    let t = acted(r, "Down", 1.0, [Key { at: 0.5, does: [.Elbow("arm.L", (0.0, -1.0, 0.0)), .Put("arm.L", (0.19, 1.00, -0.01))] }])?
+    for k in 0..t.moments { let now = put_together(r, t, k) ; assert now[elbow].p.length() < 3.0 && now[wrist].p.length() < 3.0 }
+    for along in [at3(0.0, -1.0, 0.0), at3(0.0, 1.0, 0.0)] { let p = between(at3(0.0, 1.0, 0.0), along, 0.4, 0.3, 0.3, along, at3(0.0, -1.0, 0.0)) ; assert (p.distance(at3(0.0, 1.0, 0.0)) - 0.3).abs() < 0.0001 }
+    let p = between(at3(0.0, 0.0, 0.0), at3(0.0, 0.0, 1.0), 0.4, 0.3, 0.3, at3(0.0, 0.0, 1.0), at3(0.0, 0.0, 1.0))
+    assert (p.length() - 0.3).abs() < 0.0001
+}
+test "a leg that is let go stands as at rest again" {
+    let r = whole(beast())?
+    let paw = index(r, "front.L.heel")
+    let end = put_together(r, acted(r, "Paw", 1.0, [Key { at: 0.4, does: [.Lean("front.L", -40.0)] }, Key { at: 0.8, does: [.Free("front.L")] }])?, 30)
+    let rest = put_together(r, acted(r, "None", 1.0, [Key { at: 0.8, does: [.Stand] }])?, 30)
+    assert end[paw].p.distance(rest[paw].p) < 0.0005
+}
+/// The most that a joint turns from one moment to the next, against what it hangs on, in degrees.
+priv fn most_turned(r: Rig, t: Track, j: u64) -> f32 {
+    let most: f32 = 0.0
+    let up = r.bones[j].up.to_u64()
+    for k in 1..t.moments {
+        let (a, b) = (put_together(r, t, k - 1), put_together(r, t, k))
+        let (p, q) = (a[up].q.back().after(a[j].q), b[up].q.back().after(b[j].q))
+        most = high(most, 2.0 * std.f32.acos(low((p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w).abs(), 1.0)) * 57.29578)
+    }
+    most
+}
+test "no arm tips over on its way over the head and down again" {
+    let r = whole(person())?
+    let said = ""
+    for x in [0.0f32, 0.12, 0.25] { for ahead in [0.0f32, 0.12, 0.25] {
+        let t = acted(r, "Over", 3.0, [
+            Key { at: 0.6, does: [.Put("arm.L", (x, 1.10, 0.35)), .Put("arm.R", (-x, 1.10, 0.35))] },
+            Key { at: 1.6, does: [.Put("arm.L", (x, 1.82, ahead)), .Put("arm.R", (-x, 1.82, ahead))], comes: .Even },
+            Key { at: 2.6, does: [.Put("arm.L", (x, 1.08, 0.33)), .Put("arm.R", (-x, 1.08, 0.33))], comes: .Even },
+            Key { at: 3.0, does: [.Free("arm.L"), .Free("arm.R")] },
+        ])?
+        for name in ["arm.L.upper", "arm.L.lower", "arm.R.upper", "arm.R.lower"] { let m = most_turned(r, t, index(r, name)) ; if m > 20.0 { said = "$said$name $m at $x $ahead; " } }
+    } }
+    assert said == ""
+}

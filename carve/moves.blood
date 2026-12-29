@@ -7,7 +7,7 @@ priv fn push_text(mut b: std.bytes.Bytes, text: str) { let c = std.bytes.of_str(
 priv fn some(p: V3) -> bool { p.x != 0.0 || p.y != 0.0 || p.z != 0.0 }
 priv fn push3(mut b: std.bytes.Bytes, p: V3) { for x in [p.x, p.y, p.z] { b.push_u32_le(x.to_bits()) } }
 
-/// How many clips; then for each its name, its seconds, the metres a second that it is made for or 0, 1 if it goes round and round, 2 if it
+/// How many clips; then for each its name, its seconds, the metres a second that it is made for or 0, at which share of it its first foot comes down, 1 if it goes round and round, 2 if it
 /// plays once and 0 if nobody said, how many moments, how many joints are held and
 /// for each of those its number, from which share of the clip and to which; and then for each joint 1 if it turns by
 /// degrees plus 2 if it goes elsewhere plus 4 if it turns by four numbers, and those numbers.
@@ -17,11 +17,11 @@ pub fn moves_in_bytes<F: Shape + std.Copy>(f: F, names: str, tracks: [Track]) ->
     let joints = std.text.split(names, " ")
     for t in tracks {
         push_text(mut b, t.name)
-        for x in [t.seconds, t.speed] { b.push_u32_le(x.to_bits()) }
+        for x in [t.seconds, t.speed, t.lands] { b.push_u32_le(x.to_bits()) }
         b.push_u32_le(if t.round { 1u32 } else { 2u32 })
         b.push_u32_le(t.moments.to_u32())
         b.push_u32_le(t.held.len().to_u32())
-        for h in t.held { b.push_u32_le(h.joint.to_u32()) ; b.push_u32_le(h.from.to_bits()) ; b.push_u32_le(h.to.to_bits()) }
+        for h in t.held { b.push_u32_le(h.joint.to_u32()) ; b.push_u32_le(h.from.to_bits()) ; b.push_u32_le(h.to.to_bits()) ; b.push_u32_le(if h.on is .Some(j) { j.to_u32() + 1 } else { 0 }) }
         for j in 0..joints.len() {
             let (turns, by): (Vec<Turn>, Vec<V3>) = ([], [])
             let (turned, goes) = (false, false)
@@ -42,7 +42,7 @@ pub fn moves_in_bytes<F: Shape + std.Copy>(f: F, names: str, tracks: [Track]) ->
     }
     for c in clips {
         push_text(mut b, c.name)
-        for x in [c.seconds, 0.0f32] { b.push_u32_le(x.to_bits()) }
+        for x in [c.seconds, 0.0f32, 0.0] { b.push_u32_le(x.to_bits()) }
         b.push_u32_le(0u32)
         b.push_u32_le(MOMENTS.to_u32())
         b.push_u32_le(0u32)

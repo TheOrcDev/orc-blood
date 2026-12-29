@@ -1,0 +1,346 @@
+/// Movements onto a .glb that already has a skeleton of its own (`orc move NAME --onto FILE.glb`).
+/// orc reads the .glb once and writes only its resting joint numbers and names into rest.bin; nothing of the .glb ever stands in program text.
+namespace carve
+
+/// How a model from outside moves: the same `figure` function as `Shape`, with `joints: [..]` in place of `points`.
+/// `clips` and `pose` work just as in `Shape`, using the joint names of the file.
+pub trait Moves {
+    fn figure(f: Self) -> Option<Figure> { .None }
+    fn clips(f: Self) -> Vec<Clip> { [] }
+    fn pose(f: Self, clip: str, joint: str, t: f32) -> Pose { Pose {} }
+}
+
+priv struct Skeleton { up: Vec<i32>, at: Vec<V3>, names: Vec<str> }
+
+priv fn read_u32(raw: [u8], mut at: u64) -> u32 fails { Error } {
+    if at + 4 > raw.len() { fail beyond("the skeleton file is cut off") }
+    let v = std.bytes.load_u32_le(raw, at)
+    at += 4
+    v
+}
+priv fn read_f32(raw: [u8], mut at: u64) -> f32 fails { Error } {
+    let v = std.f32.from_bits(read_u32(raw, mut at)?)
+    if !(v.abs() <= 10000.0) { fail beyond("the skeleton file has a number that is none or too large") }
+    v
+}
+priv fn read_rest(raw: [u8]) -> Skeleton fails { Error } {
+    let at: u64 = 0
+    let count = read_u32(raw, mut at)?.to_u64()
+    if count == 0 || count > 256 { fail beyond("the skeleton has $count joints: 1 to 256") }
+    let (up, at_pos, names): (Vec<i32>, Vec<V3>, Vec<str>) = ([], [], [])
+    for i in 0..count {
+        let parent = read_u32(raw, mut at)?.to_i32() - 1
+        if parent < -1 || parent.to_i64() >= i.to_i64() { fail beyond("joint $i of the skeleton hangs on $parent") }
+        let (x, y, z) = (read_f32(raw, mut at)?, read_f32(raw, mut at)?, read_f32(raw, mut at)?)
+        let nlen = read_u32(raw, mut at)?.to_u64()
+        if nlen == 0 || nlen > 64 || at + nlen > raw.len() { fail beyond("joint $i of the skeleton has a broken name") }
+        let slice = raw[at..at + nlen]
+        at += nlen
+        let name = if (try std.text.from_utf8_slice(slice)) is .Ok(s) { s.clone() } else { fail beyond("joint $i of the skeleton has broken UTF-8") }
+        up.push(parent)
+        at_pos.push(at3(x, y, z))
+        names.push(name)
+    }
+    if at != raw.len() { fail beyond("the skeleton file has extra bytes") }
+    Skeleton { up, at: at_pos, names }
+}
+
+priv fn min_joints(d: Does) -> u64 { match d { .Back => 2, .Leg => 3, .Arm => 3, .Swim => 2, _ => 1 } }
+priv fn max_joints(d: Does) -> u64 { match d { .Back => 8, .Leg => 4, .Arm => 4, .Neck => 5, _ => 23 } }
+priv fn needs_tip(d: Does) -> bool { match d { .Neck | .Follow | .Stiff | .Swim => true, _ => false } }
+
+priv fn join_names(names: [str]) -> str {
+    let out = ""
+    let show = if names.len() > 24 { 24u64 } else { names.len() }
+    for i in 0..show { out = if i == 0 { names[i].clone() } else { "$out, ${names[i]}" } }
+    if names.len() > 24 { "$out, and ${names.len() - 24} more" } else { out }
+}
+
+/// Maps a `Figure` with `joints: [..]` onto an external skeleton, returning `(Rig, rig_to_sk)`.
+priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
+    if c.lines.len() == 0 || c.lines.len() > 40 { fail beyond("it has ${c.lines.len()} lines: 1 to 40") }
+    if c.moves.len() > 100 { fail beyond("it has ${c.moves.len()} moves: at most 100") }
+    let (order, backs): (Vec<u64>, u64) = ([], 0)
+    for i in 0..c.lines.len() { if c.lines[i].does == .Back { order.push(i) ; backs += 1 } }
+    if backs > 1 { fail beyond("it has $backs lines that do .Back: at most one") }
+    for i in 0..c.lines.len() { if c.lines[i].does != .Back { order.push(i) } }
+
+    let (tall, used): (f32, Vec<bool>) = (1.0e30, Vec.filled(sk.names.len(), false))
+    let (line_sk, line_blade): (Vec<Vec<u64>>, Vec<Option<u64>>) = ([], [])
+    for l in c.lines {
+        if l.name.len() == 0 || l.name.len() > 64 { fail beyond("the name of one of its lines has ${l.name.len()} letters: 1 to 64") }
+        if l.points.len() > 0 { fail beyond("its line ${l.name} gives points, and carve.Moves uses joints from the file") }
+        if l.both { fail beyond("its line ${l.name} sets both with joints: list the left and right sides as two lines with their joint names from the file") }
+        let b_idx: Option<u64> = .None
+        if l.blade != "" {
+            if l.does != .Leg { fail beyond("its line ${l.name} names a blade, and only a .Leg line can have a shoulder blade") }
+            let found_b: Option<u64> = .None
+            for si in 0..sk.names.len() { if sk.names[si] == l.blade { found_b = .Some(si) ; break } }
+            let .Some(bi) = found_b else { fail beyond("its line ${l.name} names blade ${l.blade}, which is not in the file. It has: ${join_names(sk.names.view_of())}") }
+            if used[bi] { fail beyond("joint ${l.blade} is used in more than one place") }
+            used[bi] = true
+            b_idx = .Some(bi)
+        }
+        let n = l.joints.len()
+        if n < min_joints(l.does) || n > max_joints(l.does) { fail beyond("its line ${l.name} has $n joints: it needs ${min_joints(l.does)} to ${max_joints(l.does)}") }
+        let mapped: Vec<u64> = []
+        for jn in l.joints {
+            let found: Option<u64> = .None
+            for si in 0..sk.names.len() { if sk.names[si] == jn { found = .Some(si) ; break } }
+            let .Some(si) = found else { fail beyond("its line ${l.name} names joint $jn, which is not in the file. It has: ${join_names(sk.names.view_of())}") }
+            if used[si] { fail beyond("joint $jn is used in more than one place") }
+            used[si] = true
+            if mapped.len() > 0 && sk.at[si].distance(sk.at[mapped[mapped.len() - 1]]) < 0.0001 {
+                fail beyond("two joints of its line ${l.name} lie in the same place")
+            }
+            mapped.push(si)
+        }
+        if l.does == .Leg {
+            let up = sk.at[mapped[0]].y - sk.at[mapped[n - 1]].y
+            if up <= 0.0 { fail beyond("its line ${l.name} is a leg and begins at the top: here its foot is higher") }
+            tall = low(tall, up)
+        }
+        line_sk.push(mapped)
+        line_blade.push(b_idx)
+    }
+    if tall > 1.0e20 { tall = 1.0 }
+
+    let (names, bones, rows, rig_to_sk): (Vec<str>, Vec<Bone>, Vec<Row>, Vec<u64>) = ([], [], [], [])
+    let sk_to_rig: Vec<Option<u64>> = Vec.filled(sk.names.len(), .None)
+    let (upright, homes): (bool, Vec<(str, u64)>) = (false, [])
+    let (left_z, right_z): (Vec<f32>, Vec<f32>) = ([], [])
+
+    for o in order {
+        let l = c.lines[o].clone()
+        let mapped = line_sk[o].clone()
+        let n = mapped.len()
+        let pts: Vec<V3> = [sk.at[si] for si in mapped]
+        if l.does == .Back {
+            let way = pts[n - 1].sub(pts[0])
+            upright = way.y > way.z.abs()
+            if !upright && way.z <= 0.0 { fail beyond("its back goes from the hips to the chest, and a figure looks to +z: so its last joint has to have a higher z than its first, or stand above it") }
+        }
+        // lines whose solver expects a non-joint tip at the end get one beyond their last real joint
+        if needs_tip(l.does) {
+            let last = pts[n - 1]
+            let tip = if n >= 2 {
+                let d = last.sub(pts[n - 2])
+                last.add(d.unit().mul(high(d.length(), 0.05)))
+            } else if l.does == .Neck {
+                last.add(at3(0.0, 0.15, 0.0))
+            } else if l.does == .Follow {
+                last.add(at3(0.0, -0.15, 0.0))
+            } else {
+                last.add(at3(0.0, 0.10, 0.0))
+            }
+            pts.push(tip)
+        }
+
+        let on: u64 = 0
+        if rows.len() > 0 {
+            if l.on != "" {
+                let home: Option<u64> = .None
+                for h in homes { if h.0 == l.on { home = .Some(h.1) } }
+                let .Some(h) = home else { fail beyond("its line ${l.name} hangs on ${l.on}, and there is no such line before it") }
+                on = rows[h].first
+                let start = if l.does == .Neck && rows[h].does != .Swim { joints_of(rows[h]) - 1 } else { 0 }
+                for i in 0..joints_of(rows[h]) {
+                    if i >= start && (i == start || pts[0].distance(v(bones[rows[h].first + i].at)) < pts[0].distance(v(bones[on].at))) { on = rows[h].first + i }
+                }
+            } else {
+                // follow the file's real parent chain first so limbs attach to the exact ancestor joint
+                let found: Option<u64> = .None
+                let p = sk.up[mapped[0]]
+                while p >= 0 {
+                    if sk_to_rig[p.to_u64()] is .Some(rj) { found = .Some(rj) ; break }
+                    p = sk.up[p.to_u64()]
+                }
+                if found is .Some(rj) {
+                    on = rj
+                } else {
+                    on = rows[0].first
+                    let start = if l.does == .Neck && rows[0].does != .Swim { joints_of(rows[0]) - 1 } else { 0 }
+                    for i in 0..joints_of(rows[0]) {
+                        if i >= start && (i == start || pts[0].distance(v(bones[rows[0].first + i].at)) < pts[0].distance(v(bones[on].at))) { on = rows[0].first + i }
+                    }
+                }
+            }
+        }
+        let up_root = if rows.len() == 0 { -1i32 } else { on.to_i32() }
+        let blade: Option<u64> = .None
+        if line_blade[o] is .Some(bi) {
+            let b_rig = bones.len()
+            blade = .Some(b_rig)
+            names.push(sk.names[bi].clone())
+            bones.push(stick(up_root, sk.at[bi], pts[0], 0.05, 0.35))
+            rig_to_sk.push(bi)
+            sk_to_rig[bi] = .Some(b_rig)
+        }
+        let side: f32 = if l.does == .Leg || l.does == .Arm {
+            if pts[0].x > 0.0001 { 1.0 } else if pts[0].x < -0.0001 { -1.0 } else { 0.0 }
+        } else { 0.0 }
+        let row = Row { name: l.name.clone(), does: l.does, first: bones.len(), on, blade, side, pair: 0, line: pts.clone() }
+        let jcount = joints_of(row)
+        for i in 0..jcount {
+            let si = mapped[i]
+            let at_p = pts[i]
+            let end_p = if i + 1 < pts.len() { pts[i + 1] } else { at_p.add(at3(0.0, 0.0, 0.05)) }
+            let rig_j = bones.len()
+            names.push(sk.names[si].clone())
+            bones.push(stick(if i > 0 { rig_j.to_i32() - 1 } else if blade is .Some(b_rig) { b_rig.to_i32() } else { up_root }, at_p, end_p, 0.05, 0.35))
+            rig_to_sk.push(si)
+            sk_to_rig[si] = .Some(rig_j)
+        }
+        if l.does == .Leg {
+            if side < 0.0 { right_z.push(pts[0].z) } else { left_z.push(pts[0].z) }
+        }
+        homes.push((l.name.clone(), rows.len()))
+        rows.push(row)
+    }
+    if bones.len() > 256 { fail beyond("its lines use ${bones.len()} joints: at most 256") }
+    // count pairs from behind on each side separately so tiny left/right z asymmetry never splits a pair
+    for i in 0..rows.len() {
+        if rows[i].does != .Leg { continue }
+        let zs = if rows[i].side < 0.0 { right_z.view_of() } else { left_z.view_of() }
+        for z in zs { if z < rows[i].line[0].z { rows[i].pair += 1 } }
+    }
+    let pairs = if left_z.len() > right_z.len() { left_z.len() } else { right_z.len() }
+    (Rig { names, bones, rows, pairs, tall, upright }, rig_to_sk)
+}
+
+priv fn push_quat(mut b: std.bytes.Bytes, q: Turn) {
+    for x in [q.x, q.y, q.z, q.w] { b.push_u32_le(x.to_bits()) }
+}
+
+/// Evaluates `f` against the external skeleton in `rest_bytes` and returns world-space clip tracks for skeleton.mjs.
+pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Bytes fails { Error } {
+    let sk = read_rest(rest_bytes)?
+    let clips = f.clips()
+    if clips.len() > 100 { fail beyond("it has ${clips.len()} clips: at most 100") }
+    for c in clips { named(c.name)? }
+
+    let (tracks, sk_map, rig_opt): (Vec<Track>, Vec<u64>, Option<Rig>) = ([], [], .None)
+    if f.figure() is .Some(fig) {
+        let (r, m) = rig_onto(fig, sk)?
+        let told: u64 = 0
+        for mv in fig.moves {
+            let t = moved(r, mv)?
+            named(t.name)?
+            told = within_all(told, t.moments, r.bones.len())?
+            tracks.push(t)
+        }
+        rig_opt = .Some(r)
+        sk_map = m
+    }
+    if tracks.len() + clips.len() == 0 { fail beyond("it has no moves and no clips: add moves in figure() or clips()") }
+    if tracks.len() + clips.len() > 100 { fail beyond("it has ${tracks.len() + clips.len()} movements in all: at most 100") }
+
+    let b = std.bytes.Bytes.with_capacity(4096)
+    b.push_u32_le((tracks.len() + clips.len()).to_u32())
+    let rad: f32 = 0.017453292
+    let sk_n = sk.names.len()
+
+    // Map sk joint -> rig bone index (if any)
+    let sk_to_rig: Vec<Option<u64>> = Vec.filled(sk_n, .None)
+    for rj in 0..sk_map.len() { sk_to_rig[sk_map[rj]] = .Some(rj) }
+
+    if rig_opt is .Some(r) {
+        let rn = r.bones.len()
+        for t in tracks {
+            push_text(mut b, t.name)
+            b.push_u32_le(t.seconds.to_bits())
+            b.push_u32_le(t.speed.to_bits())
+            b.push_u32_le(t.lands.to_bits())
+            b.push_u32_le(if t.round { 1u32 } else { 2u32 })
+            b.push_u32_le(t.moments.to_u32())
+            b.push_u32_le(t.held.len().to_u32())
+            for h in t.held {
+                b.push_u32_le(sk_map[h.joint].to_u32())
+                b.push_u32_le(h.from.to_bits())
+                b.push_u32_le(h.to.to_bits())
+                b.push_u32_le(if h.on is .Some(j) { sk_map[j].to_u32() + 1 } else { 0u32 })
+            }
+            // Reconstruct world Stand per moment for every rig joint + any pose() overlay on any skeleton joint
+            let active: Vec<bool> = [sk_to_rig[s].is_some() for s in 0..sk_n]
+            let all_world: Vec<Vec<Stand>> = []
+            for k in 0..t.moments {
+                let u = k.to_f32() / (t.moments - 1).to_f32()
+                let rw: Vec<Stand> = []
+                for j in 0..rn {
+                    let (more, idx) = (f.pose(t.name, r.names[j], u), k * rn + j)
+                    let q_loc = if some(more.turn) { t.turns[idx].after(turn(more.turn.x * rad, more.turn.y * rad, more.turn.z * rad)) } else { t.turns[idx] }
+                    let by_loc = t.by[idx].add(more.by)
+                    if r.bones[j].up < 0 {
+                        rw.push(Stand { p: v(r.bones[j].at).add(by_loc), q: q_loc })
+                    } else {
+                        let up = r.bones[j].up.to_u64()
+                        let on = rw[up]
+                        let rest = v(r.bones[j].at).sub(v(r.bones[up].at))
+                        rw.push(Stand { p: on.p.add(on.q.of(rest.add(by_loc))), q: on.q.after(q_loc) })
+                    }
+                }
+                let sw: Vec<Stand> = []
+                for s in 0..sk_n {
+                    if sk_to_rig[s] is .Some(rj) {
+                        sw.push(rw[rj])
+                    } else {
+                        let more = f.pose(t.name, sk.names[s], u)
+                        let extra = some(more.turn) || some(more.by)
+                        if extra { active[s] = true }
+                        let on = if sk.up[s] < 0 { Stand {} } else { sw[sk.up[s].to_u64()] }
+                        let rest = if sk.up[s] < 0 { sk.at[s] } else { sk.at[s].sub(sk.at[sk.up[s].to_u64()]) }
+                        let q = if some(more.turn) { on.q.after(turn(more.turn.x * rad, more.turn.y * rad, more.turn.z * rad)) } else { on.q }
+                        sw.push(Stand { p: on.p.add(on.q.of(rest.add(more.by))), q })
+                    }
+                }
+                all_world.push(sw)
+            }
+            let moved_count: u64 = 0
+            for s in 0..sk_n { if active[s] { moved_count += 1 } }
+            b.push_u32_le(moved_count.to_u32())
+            for s in 0..sk_n {
+                if !active[s] { continue }
+                b.push_u32_le(s.to_u32())
+                b.push_u32_le(3u32) // both world position and world delta rotation
+                for k in 0..t.moments { push3(mut b, all_world[k][s].p) }
+                for k in 0..t.moments { push_quat(mut b, all_world[k][s].q) }
+            }
+        }
+    }
+
+    for c in clips {
+        push_text(mut b, c.name)
+        b.push_u32_le(c.seconds.to_bits())
+        b.push_u32_le(0.0f32.to_bits())
+        b.push_u32_le(0.0f32.to_bits())
+        b.push_u32_le(0u32)
+        b.push_u32_le(MOMENTS.to_u32())
+        b.push_u32_le(0u32)
+        let active: Vec<bool> = Vec.filled(sk_n, false)
+        let all_world: Vec<Vec<Stand>> = []
+        for k in 0..MOMENTS {
+            let u = k.to_f32() / (MOMENTS - 1).to_f32()
+            let sw: Vec<Stand> = []
+            for s in 0..sk_n {
+                let more = f.pose(c.name, sk.names[s], u)
+                if some(more.turn) || some(more.by) { active[s] = true }
+                let on = if sk.up[s] < 0 { Stand {} } else { sw[sk.up[s].to_u64()] }
+                let rest = if sk.up[s] < 0 { sk.at[s] } else { sk.at[s].sub(sk.at[sk.up[s].to_u64()]) }
+                let q = if some(more.turn) { on.q.after(turn(more.turn.x * rad, more.turn.y * rad, more.turn.z * rad)) } else { on.q }
+                sw.push(Stand { p: on.p.add(on.q.of(rest.add(more.by))), q })
+            }
+            all_world.push(sw)
+        }
+        let moved_count: u64 = 0
+        for s in 0..sk_n { if active[s] { moved_count += 1 } }
+        b.push_u32_le(moved_count.to_u32())
+        for s in 0..sk_n {
+            if !active[s] { continue }
+            b.push_u32_le(s.to_u32())
+            b.push_u32_le(3u32)
+            for k in 0..MOMENTS { push3(mut b, all_world[k][s].p) }
+            for k in 0..MOMENTS { push_quat(mut b, all_world[k][s].q) }
+        }
+    }
+    b
+}
