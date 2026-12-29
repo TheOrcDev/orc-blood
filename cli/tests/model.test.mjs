@@ -205,6 +205,18 @@ test('a figure with bones: the engine\'s own card, and none of the rules for sti
   assert.equal(make('plain.glb', '--plain').json.figure, undefined, 'without bones it is a thing like others');
 });
 
+test('a figure that names its feet itself: by those it goes, and of one without any nothing is said of feet', () => {
+  const feet = (name, list) => { const { code, json } = changed(name, (j) => { j.skins[0].extras = { feet: list }; }); assert.equal(code, 0, JSON.stringify(json.problems)); return json; };
+  const guessed = changed('guessed.glb', () => {}).json, walk = ({ figure }) => figure.clips.find((c) => c.name === 'Walk');
+  assert.ok(walk(guessed).lands.length > 1);
+  const joints = guessed.figure.joints.length, none = feet('feetless.glb', []);
+  assert.deepEqual([walk(none).goes, walk(none).lands, walk(none).stands, walk(none).between, none.figure.faces], ['', [], '', [], '']);
+  assert.match(none.unchecked.join(' '), /It has no feet that would show which way it faces/);
+  assert.ok(!none.hints.some((h) => /slide|ground/.test(h.what)), JSON.stringify(none.hints));
+  // anything may stand there in a file from elsewhere: what can't be feet is passed over
+  for (const [i, odd] of [[-1], [joints + 999], [0.5], ['1'], 'all', { 0: 1 }, Array(257).fill(1)].entries()) assert.deepEqual(walk(feet(`odd${i}.glb`, odd)), walk(guessed), JSON.stringify(odd).slice(0, 40));
+});
+
 test('a figure from anywhere: whatever the engine takes is no fault, and it is drawn as it stands at rest', () => {
   // All at once: a camera, an extension that is only used, a matrix, a second scene, lines beside the body, and no normals.
   const loose = changed('loose.glb', (j) => {

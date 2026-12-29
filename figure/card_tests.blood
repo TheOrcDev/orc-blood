@@ -50,6 +50,21 @@ test "a card says how fast a clip's feet go, in heights a second" {
     assert (b.goes("sway") - 0.8).abs() < 0.01 && b.goes("bow") == 0.0
 }
 
+test "a card goes by the feet that a file names, and says nothing of them when it has none" {
+    let m = heron(STRAIGHT)
+    let (times, values) = (m.clips[0].times.len(), m.clips[0].values.len())
+    for t in [0.0f32, 0.5, 0.75, 1.0] { m.clips[0].times.push(t) }
+    for x in [0.0f32, 0.1, 0.5, 0.0, 0.1, -0.5, 0.0, 0.6, 0.0, 0.0, 0.1, 0.5] { m.clips[0].values.push(x) }
+    m.clips[0].tracks.push(model.Track { node: 0, path: .Move, step: false, first_key: times, keys: 4, first_value: values })
+    let b = of(move m)?
+    let all: Vec<u32> = [k.to_u32() for k in 0..b.model.skins[0].joints.len()]
+    assert b.card_by(true, all) == b.card() && b.card_by(false, []) == b.card() && b.card().contains("\"goes\":\"0.8")
+    let none = b.card_by(true, [])
+    assert !none.contains("\"goes\":\"0") && !none.contains("\"stands\":\"0") && none.contains("\"faces\":\"\"")
+    // a number that is no joint names nothing
+    assert b.card_by(true, [4000000000]) == b.card_by(true, [4000000001])
+}
+
 test "a card says when a foot comes down" {
     let m = heron(STRAIGHT)
     // the foot is up at 0.2 s, rises a little at 0.6 s while it stands, and is up again when the clip begins anew: down at 0.4 s and, over the end, at 0.1 s
