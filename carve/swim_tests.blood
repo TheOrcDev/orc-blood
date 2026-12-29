@@ -156,7 +156,22 @@ test "wings along x beat up and down symmetrically with a wave from shoulder to 
     assert lag > 0 && lag < round / 2
 }
 
-test "a legless snake can act with .Curl and .Turn to coil and strike" {
+test "a legless snake and bird rest without sinking and sway their .Swim lines" {
+    for lines in [snake(true), bird()] {
+        let r = rig(Figure { lines, moves: [] })?
+        let idle = rested(r, "Idle")?
+        assert idle.round
+        let (first, last, moved_far): (Vec<Stand>, Vec<Stand>, f32) = (put_together(r, idle, 0), put_together(r, idle, idle.moments - 1), 0.0)
+        for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.0001 }
+        for k in 0..idle.moments {
+            let all = put_together(r, idle, k)
+            for j in 0..all.len() {
+                if !swim_wing(r.rows[0]) && r.rows.len() == 1 { assert all[j].p.y >= r.bones[j].at.1 - 0.0005 }
+                moved_far = high(moved_far, all[j].p.distance(first[j].p))
+            }
+        }
+        assert moved_far > 0.005
+    }
     let r = rig(Figure { lines: snake(true), moves: [] })?
     let strike = acted(r, "Strike", 0.8, [
         Key { at: 0.3, does: [.Curl("body", 0.0, 120.0, 0.0), .Turn("body.1", 0.0, -35.0, 0.0)] },

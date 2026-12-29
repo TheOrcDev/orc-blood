@@ -481,6 +481,15 @@ pub fn rested(r: Rig, name: str, with: Vec<Do> = []) -> Track fails { Error } {
         for l in r.rows {
             if l.does == .Arm { p.turns[l.first] = at3(0.8 * (2.0 * a - 0.6).sin(), 0.0, 0.0) ; p.turns[l.first + 1] = at3(-6.0 - 1.2 * (2.0 * a - 0.9).sin(), 0.0, 0.0) }
             if l.does == .Follow { for i in 0..l.line.len() - 1 { let (u, much) = ((i + 1).to_f32() / l.line.len().to_f32(), 1.0 / finer(l)) ; p.turns[l.first + i] = at3(2.0 * much * u * (2.0 * a - 2.0 * u).sin(), 6.0 * much * u * (a - 2.4 * u).sin(), 0.0) } }
+            if l.does == .Swim {
+                let (m, much) = (l.line.len() - 1, 1.0 / finer(l))
+                if swim_wing(l) {
+                    let side = if l.line[m].x >= l.line[0].x { 1.0f32 } else { -1.0f32 }
+                    for i in 0..m { let u = (i + 1).to_f32() / m.to_f32() ; p.turns[l.first + i] = at3(0.0, 0.0, side * 5.0 * much * u * (a - 0.8 * u).sin()) }
+                } else {
+                    for i in 0..m { let u = (i + 1).to_f32() / m.to_f32() ; p.turns[l.first + i] = at3(0.0, 4.0 * much * u * (a - 2.2 * u).sin(), 0.0) }
+                }
+            }
         }
         // its tail is told here, so nothing has to follow after and the round closes
         trail.fresh = true
