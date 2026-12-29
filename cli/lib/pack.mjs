@@ -146,7 +146,9 @@ export async function packed(parts) {
     const floats = (list, type, more = {}) => { const b = Buffer.alloc(list.length * 4); list.forEach((x, i) => b.writeFloatLE(x, i * 4)); return doc.accessors.push({ bufferView: view(b), componentType: 5126, count: list.length / { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 }[type], type, ...more }) - 1; };
     joints.forEach((j, i) => { const from = j.up < 0 ? [0, 0, 0] : joints[j.up].at, children = joints.flatMap((c, k) => (c.up === i ? [k] : [])); doc.nodes.push({ name: j.name, translation: j.at.map((x, a) => x - from[a]), ...(children.length && { children }) }); });
     const inverseBindMatrices = floats(joints.flatMap(({ at: [x, y, z] }) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1]), 'MAT4');
-    doc.skins = [{ joints: joints.map((_, i) => i), inverseBindMatrices }];
+    // which joints are its feet, none for a snake or a door: only a shape's `figure` knows it, and its clips all say whether they go round
+    const feet = clips.length && clips.every((c) => c.round !== undefined) ? [...new Set(clips.flatMap((c) => c.held.map((h) => h.node)))].sort((a, b) => a - b) : null;
+    doc.skins = [{ joints: joints.map((_, i) => i), inverseBindMatrices, ...(feet && { extras: { feet } }) }];
     doc.nodes.push({ name: loaded[0].name, mesh: doc.meshes.push({ name: loaded[0].name, primitives: prims }) - 1, skin: 0 });
     doc.scenes[0].nodes.push(0, doc.nodes.length - 1);
     if (clips.length) {
