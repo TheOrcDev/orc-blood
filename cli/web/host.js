@@ -24,6 +24,7 @@ export class Host {
     this.objects = new Map();
     this.results = new Map();      // finished jobs that the game copies pictures from, by their number
     this.looking = [];             // answers of the shader compiler that are still to come
+    this.runId = 0;
     device.addEventListener('uncapturederror', ({ error }) => onProblem({ kind: 'card', text: error.message }));
   }
   keep(ticket, bytes) { this.results.set(ticket, bytes); }
@@ -46,8 +47,10 @@ export class Host {
   }
   /** Frees all that a game made. The next one gives the same numbers again. */
   clear() {
-    for (const id of this.objects.keys()) this.free(id);
+    this.runId += 1;
+    for (const id of [...this.objects.keys()]) this.free(id);
     this.results.clear();
+    this.looking.length = 0;
   }
   format(code) { return code === 0 ? this.screenFormat : FORMATS[code] ?? bad(`there is no texture format ${code}`); }
   layer(id, layer, mip = 0) {
@@ -56,9 +59,10 @@ export class Host {
     return o.texture.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: mip, mipLevelCount: 1 });
   }
   shader(id, code) {
-    const module = this.device.createShaderModule({ code });
+    const module = this.device.createShaderModule({ code }), gen = this.runId;
     this.put(id, { kind: 'shader', module, code });
     this.looking.push(module.getCompilationInfo().then(({ messages }) => {
+      if (gen !== this.runId) return;
       for (const m of messages) if (m.type === 'error') this.onProblem({ kind: 'shader', text: m.message, line: m.lineNum, near: code.split('\n')[m.lineNum - 1]?.trim() ?? '' });
     }));
   }
