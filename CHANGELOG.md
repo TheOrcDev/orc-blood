@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `About.add_models(["a.glb", "b.glb"])` adds several models in one call in order, without deep fluent chaining.
 - `orc model --measure FILE.glb FILE.glb` only measures, many models at once and in a moment, without the engine and without a browser. It says that nobody has seen them.
 - `orc see` names words that run out of the box they begin in, or out of the picture, and by how much. It measures them where they are drawn, with the real letters.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
@@ -22,6 +23,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc check` now gives a targeted split-chain hint when a long `kit.about(..).model(..)` chain hits Blood's `nesting exceeds maximum resolve depth` limit, and `docs/blood.md` and `kit/README.md` document the split-chain pattern.
 - `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
 - Without JavaScript a game's page says what is missing. Before, it stayed black.
