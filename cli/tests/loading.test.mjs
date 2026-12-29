@@ -110,3 +110,69 @@ test('the workers end when there is nothing to do, and begin again', async () =>
   assert.ok(await go(() => gone === begun), 'and that one ends as well');
   await page.close();
 });
+
+/** The test game with a second file that it wants from its 60th step on. As long as it isn't here, its picture lacks it. */
+const late = folder(({ swap, write }) => {
+  write('assets/late.txt', 'late');
+  swap('game/game.blood', '"actions": [', '"later": true, "actions": [');
+  swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub lacks: u32 = 0\n');
+  swap('game/game.blood', '    if g.peeks { g.x += 0.25 }\n', '    g.lacks = if g.steps >= 60 && g.got < 2 { 1 } else { 0 }\n    if g.lacks > 0 { return }\n    if g.peeks { g.x += 0.25 }\n');
+  swap('game/web.blood', 'let path = if', 'if g.steps >= 60 && g.wants.len() == 1 { g.wants.push("late.txt") }\n    let path = if');
+  swap('game/web.blood', 'let text = "box', 'let text = "text tl 5 9 5 ffffffff files ${g.got} steps ${g.steps}\\nbox');
+  swap('game/web.blood', '@export("orc_words")', `@export("orc_waits")
+pub fn c_waits(h: u64) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let n = g.lacks
+    std.hot.box_put(h, move g)
+    n
+}
+@export("orc_words")`);
+});
+after(() => late.end());
+
+test('a game stands still for a later file, keeps its picture and goes on; one that never comes ends it with a sentence', async () => {
+  const o = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'open', '--json'], { cwd: late.at, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ORC_NO_BROWSER: '1' } }), over = new Promise((done) => { o.on('close', done); });
+  try {
+    const at = await new Promise((done, fail) => { let t = ''; o.stdout.on('data', (d) => { t += d; try { done(JSON.parse(t).url); } catch { /* not all of it yet */ } }); over.then(() => fail(Error(t))); });
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    let held = null;
+    await page.route('**/assets/late.txt', (r) => { held = r; });
+    await page.clock.install();
+    await page.goto(at);
+    const go = (what, ms = 100) => until(async () => { await page.clock.runFor(ms); return what(); }), steps = async () => Number(/steps (\d+)/.exec(await said(page))?.[1]), sign = page.locator('#coming');
+    assert.ok(await go(() => held), 'it is asked for once it is needed');
+    assert.ok(await go(() => sign.isVisible()), 'after a moment the page says why');
+    const stood = await steps(), size = () => page.evaluate(() => [document.querySelector('canvas').width, document.querySelector('canvas').height]);
+    assert.ok(stood >= 60 && stood <= 66, `it stands at step ${stood}`);
+    // A window that changes its size meanwhile must not empty the picture.
+    await page.setViewportSize({ width: 400, height: 200 });
+    await page.clock.runFor(3000);
+    assert.deepEqual([await steps(), await size()], [stood, [320, 180]]);
+    await held.continue();
+    assert.ok(await go(async () => await steps() > stood), 'it goes on');
+    assert.ok(await steps() < stood + 30, 'from where it stood');
+    assert.deepEqual([await sign.isVisible(), await size()], [false, [400, 200]]);
+    await page.close();
+
+    const other = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await other.route('**/assets/late.txt', () => {});
+    await other.clock.install();
+    await other.goto(at);
+    assert.ok(await until(async () => { await other.clock.runFor(500); return other.locator('#stop').isVisible(); }));
+    assert.match(await other.locator('#stop').innerText(), /The game stopped[\s\S]*A file that is needed here doesn’t come/);
+    await other.close();
+  } finally { o.kill(); await over; }
+});
+
+test('the tools have every file before the next step, and a game without orc_waits is told which line it lacks', async () => {
+  const { code, json } = await late.orc('see', '--at', '2s', '--size', '160x90', '--json');
+  assert.equal(code, 0, JSON.stringify(json.problems));
+  assert.deepEqual([json.numbers.files, json.drawn.draws], [2, 1]);
+  const g = folder(({ swap }) => swap('game/game.blood', '"actions": [', '"later": true, "actions": ['));
+  try {
+    const { code: no, json: why } = await g.orc('check', '--quick', '--json');
+    const all = no === 0 ? await g.orc('see', '--json') : { code: no, json: why };
+    assert.notEqual(all.code, 0);
+    assert.match(JSON.stringify(all.json.problems), /orc_waits[\s\S]*plain\.waits/);
+  } finally { g.end(); }
+});

@@ -193,6 +193,7 @@ function curtain(name) {
   stopped.before(page);      // whatever stops the game has to be seen over it
   return { name: (text) => { title.textContent = text; }, show: (part) => { line.style.width = `${Math.round(part * 100)}%`; }, end: () => page.remove() };
 }
+const SOON = 400;       // milliseconds that a game stands still for a file before it says so
 const REST = 10000;      // milliseconds without a job after which the workers end
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
@@ -323,12 +324,44 @@ function live({ game, host, module, letters, words }, cover) {
     if (between > 0 && between < PAUSE && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
     if (!document.hidden) paused = false;
   };
+  // The size is only set with a picture that is really drawn: setting it empties the canvas, and one that lacks something keeps the picture before.
   const fit = () => {
     const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(innerWidth * scale)), height = Math.max(1, Math.round(innerHeight * scale));
-    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     return [width, height];
   };
-  const paint = (between) => { host.run(game.draw(...fit(), between)); words.show(game.words(), innerWidth, innerHeight); };
+  const paint = (between) => {
+    const [width, height] = fit(), stream = game.draw(width, height, between);
+    if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
+    host.run(stream);
+    words.show(game.words(), innerWidth, innerHeight);
+  };
+  // Since when a picture lacks a file that may come later, and the sign for it.
+  let lacking = null;
+  const sign = document.createElement('div');
+  sign.id = 'coming';
+  sign.setAttribute('role', 'status');
+  sign.textContent = 'Loading';
+  sign.style.cssText = 'position:fixed;left:50%;bottom:12%;transform:translateX(-50%);padding:6px 14px;border-radius:4px;background:#07080ccc;color:#c9ced8;font-size:16px;letter-spacing:.06em;pointer-events:none';
+  sign.hidden = true;
+  stopped.before(sign);
+  /** Whether the game has to stand still for a file, and whether it does so for too long. */
+  const stands = (now, between) => {
+    if (!game.lacks()) { lacking = null; sign.hidden = true; return false; }
+    lacking ??= now;
+    sign.hidden = now - lacking < SOON;
+    // A page that was hidden, or a computer that slept, heard nothing in that time.
+    if (between >= PAUSE) coming.news = performance.now();
+    if (performance.now() - Math.max(lacking, coming.news) > PATIENCE) throw Error('A file that is needed here doesn’t come. Look at your connection.');
+    // What was pressed meanwhile was meant for a game that stood still, and this time says nothing about the computer.
+    owed = 0;
+    taps.clear();
+    look.fill(0);
+    wheel = 0;
+    paused = true;
+    pauses += 1;
+    work = 0;
+    return true;
+  };
   const frame = (now) => {
     if (!running) return;
     try {
@@ -336,7 +369,8 @@ function live({ game, host, module, letters, words }, cover) {
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
-      while (owed >= 1) {
+      const still = stands(now, between);
+      while (!still && owed >= 1) {
         let held = 0;
         actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
         const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
