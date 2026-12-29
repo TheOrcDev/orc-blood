@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- **Controls on the live page.** Use a standard gamepad, change the keys and buttons, enlarge the words, give them a dark backing or reduce page motion. The browser remembers these choices for each game. Written plays still use action names.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

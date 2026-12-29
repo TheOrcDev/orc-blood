@@ -738,3 +738,85 @@ test('modifier keys: default mode keeps browser shortcuts and warns; opt-in capt
     await opt.page.close();
   } finally { await browser.close(); await o.end(); g.end(); }
 });
+
+test('live controls: pad, look, rebinding, display, reset and tool isolation', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "look"');
+    swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    if _look_x > 0.01 && _look_y > 0.01 { g.x = 2.5 }');
+  });
+  const o = await start(g), browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1650, height: 962 } });
+    await page.addInitScript(() => {
+      window.pad = { mapping: 'standard', connected: true, axes: [0, 0, 0.1, 0], buttons: [] };
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [window.pad] });
+    });
+    const place = async () => Number(/place ([-.\d]+)/.exec(await wordsOf(page))?.[1]);
+    const ready = async () => { await page.locator('#controls').waitFor(); assert.ok(await until(async () => await place() === 0)); };
+    const wait = () => page.evaluate(async () => { for (let i = 0; i < 8; i++) await new Promise((go) => requestAnimationFrame(go)); });
+    const dialog = page.locator('#settings'), open = () => page.locator('#controls').click(), escape = () => page.keyboard.press('Escape');
+    await page.goto(o.url);
+    await ready();
+    await page.evaluate(() => { window.pad.buttons[15] = { pressed: true }; });
+    assert.ok(await until(async () => await place() > 0));
+    await page.evaluate(() => { window.pad.connected = false; dispatchEvent(new Event('gamepaddisconnected')); });
+    await wait();
+    const after = await place();
+    await wait();
+    assert.equal(await place(), after);
+    await page.evaluate(() => { Object.assign(window.pad, { connected: true, buttons: [], axes: [0, 0, 1, -1] }); });
+    assert.ok(await until(async () => await place() === 2.5));
+    await page.reload();
+    await ready();
+    const pressPad = async (n) => {
+      await page.evaluate((b) => { window.pad.buttons[b] = { pressed: true }; }, n);
+      await wait();
+      await page.evaluate(() => { window.pad.buttons = []; });
+      await wait();
+    };
+    await pressPad(8);
+    assert.ok(await dialog.isVisible());
+    await pressPad(15);
+    await pressPad(0);
+    await pressPad(2);
+    assert.equal(await dialog.getByRole('button', { name: /^right pad/ }).innerText(), 'West');
+    await pressPad(1);
+    await pressPad(2);
+    assert.ok(await place() > 0);
+    await page.reload();
+    await ready();
+    const style = () => page.locator('#words .text').first().evaluate((el) => [parseFloat(el.style.fontSize), el.style.backgroundColor]);
+    const normal = await style();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    await dialog.getByRole('button', { name: /^right keys/ }).click();
+    await escape();
+    assert.ok(await dialog.isVisible());
+    await dialog.getByRole('button', { name: /^right keys/ }).click();
+    await page.keyboard.press('KeyI');
+    await dialog.getByText('High contrast').click();
+    await dialog.getByText(/^Text size/).click();
+    await escape();
+    await wait();
+    const [size, backing] = await style();
+    assert.ok(Math.abs(size / normal[0] - 1.25) < 0.001 && backing);
+    await page.reload();
+    await ready();
+    await page.keyboard.press('ArrowRight');
+    await wait();
+    assert.equal(await place(), 0);
+    await page.keyboard.press('KeyI');
+    assert.ok(await until(async () => await place() > 0));
+    await open();
+    await dialog.getByText('Reset defaults').click();
+    await escape();
+    await page.reload();
+    await ready();
+    assert.deepEqual(await style(), normal);
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await until(async () => await place() > 0));
+    await page.goto(o.url + '?tool');
+    assert.ok(await page.evaluate(async () => (await window.orc).ok && !document.querySelector('#controls')));
+  } finally { await browser.close(); await o.end(); g.end(); }
+});

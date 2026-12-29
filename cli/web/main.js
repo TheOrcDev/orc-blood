@@ -1,6 +1,7 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
 import { Game, Instance, STEPS, makeSound, pointed } from './game.js';
+import { controls } from './controls.js';
 import { Host } from './host.js';
 import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
@@ -18,6 +19,8 @@ function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === 
 function stop(title, text) {
   if (!running) return;
   running = false;
+  document.querySelector('#settings')?.close();
+  document.querySelector('#controls')?.remove();
   document.querySelector('#loading')?.remove();
   for (const w of workers) w.terminate();
   maker?.terminate();
@@ -106,7 +109,7 @@ async function keyboard({ actions, touch }) {
 
 /** The game's sounds, made in a worker of their own that holds nothing up, once the game asks for the first. A click or a key
  *  of any kind lets them begin. A game without any is left alone: no worker, no M. */
-function sounds({ game, module }) {
+function sounds({ game, module, settings }) {
   if (!game.sounds.length) return null;
   const made = new Map(), order = [], toneIndices = game.sounds.map((s, i) => (s.file ? -1 : i)).filter((i) => i >= 0);
   const preloadedTones = new Set(toneIndices.filter((i) => game.sounds[i].preload));
@@ -151,7 +154,7 @@ function sounds({ game, module }) {
       if (order.length === toneIndices.length) startTones(order);      // all of them are asked for at once, in the order in which they are wanted
     });
   };
-  const own = game.about.actions.some((a) => a.keys.includes('KeyM')), sign = document.querySelector('#sound');
+  const sign = document.querySelector('#sound');
   let gone = 0;
   const show = () => { sign.textContent = s.off ? 'Sound off (M)' : 'Sound on (M)'; sign.hidden = false; clearTimeout(gone); gone = setTimeout(() => { sign.hidden = true; }, 1500); };
   // If it was turned off another day, nobody should look for the reason.
@@ -160,7 +163,7 @@ function sounds({ game, module }) {
   s.fetch = () => lazyFiles.forEach(fetched);
   for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
-  if (!own) addEventListener('keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
+  addEventListener('keydown', (e) => { if (!settings.open && !settings.actions.some((a) => a.keys.includes('KeyM')) && s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
   window.orcSound = { stats: () => s.report() };
   return s;
 }
@@ -182,14 +185,15 @@ const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; th
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, letters, words }, cover) {
-  const keys = new Set(), taps = new Set(), { actions, mouse, even, touch, modifiers } = game.about;
-  const known = new Set(actions.flatMap((a) => a.keys));
-  const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
-  const ownAlt = modifiers === true && (known.has('AltLeft') || known.has('AltRight'));
+  const keys = new Set(), taps = new Set(), { mouse, even, touch, modifiers } = game.about;
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
   const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); };
   addEventListener('keydown', (e) => {
+    if (settings.open || (e.target.id === 'controls' && ['Enter', 'Space'].includes(e.code))) return;
+    const known = new Set(settings.actions.flatMap((a) => a.keys));
+    const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
+    const ownAlt = modifiers === true && (known.has('AltLeft') || known.has('AltRight'));
     if (e.metaKey || (e.ctrlKey && !ownCtrl) || (e.altKey && !ownAlt) || !known.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) down(e.code);
@@ -207,14 +211,14 @@ function live({ game, host, module, letters, words }, cover) {
   const released = (e) => { if (e.pointerType === 'mouse') for (const b of clicked) if (!(e.buttons & bit(b))) { clicked.delete(b); up(`Mouse${b}`); } };
   const press = (e) => { if (e.pointerType === 'mouse') clicked.add(e.button); down(`Mouse${e.button}`); };
   addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse' || another(e)) return;
+    if (settings.open || e.pointerType !== 'mouse' || another(e)) return;
     released(e);
     const fresh = e.button >= 0 && e.buttons & bit(e.button);
     if (fresh && e.target === canvas && (mouse !== 'look' || loose || document.pointerLockElement === canvas)) press(e);
   });
   addEventListener('pointerup', (e) => { if (another(e)) return; finger = null; up(`Mouse${e.button}`); released(e); });
   if (touch) {
-    addEventListener('pointermove', (e) => { if (!another(e)) aim(e); });
+    addEventListener('pointermove', (e) => { if (!settings.open && !another(e)) aim(e); });
     // The system took the finger away, for a call or a gesture of its own: then it was no tap either.
     addEventListener('pointercancel', (e) => { if (another(e)) return; finger = null; up('Mouse0'); taps.delete('Mouse0'); });
     addEventListener('blur', () => { finger = null; });
@@ -224,7 +228,7 @@ function live({ game, host, module, letters, words }, cover) {
   // Inside somebody else's page the mouse often can't be taken. Then moving it over the picture turns the view, as far as the
   // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
   let had = false, loose = false, near = false;
-  const refused = () => { loose = !had; }, begins = (button) => actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
+  const refused = () => { loose = !had; }, begins = (button) => settings.actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
   document.addEventListener('pointerlockerror', refused);
   document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
@@ -240,13 +244,26 @@ function live({ game, host, module, letters, words }, cover) {
     press(e);
   });
   addEventListener('mousemove', (e) => {
+    if (settings.open) return;
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
     near = true;
     if (!touch) aim(e);      // after a tap a phone sends this late, maybe when the next finger is down already
   });
-  addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
+  addEventListener('wheel', (e) => { if (!settings.open) wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
-  sound = sounds({ game, module });
+  const settings = controls(game.about, words, taps, () => {
+    none();
+    clicked.clear();
+    finger = null;
+    look.fill(0);
+    wheel = 0;
+    last = null;
+    owed = 0;
+    paused = true;
+    pauses += 1;
+    work = 0;
+  });
+  sound = sounds({ game, module, settings });
   const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   if (game.i.has('orc_job')) workers = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
     const w = worker('worker');
@@ -304,14 +321,16 @@ function live({ game, host, module, letters, words }, cover) {
   const frame = (now) => {
     if (!running) return;
     try {
+      settings.poll();
+      if (settings.open) { requestAnimationFrame(frame); return; }
       // After a pause the game goes on where it was, it doesn't run after the clock.
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
       while (owed >= 1) {
-        let held = 0;
-        actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
-        const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
+        let held = settings.step();
+        settings.actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
+        const bound = mouse === 'look' ? { look: [look[0] + settings.look[0], look[1] + settings.look[1]], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
         game.step({ held, ...bound, wheel });
         sound?.hear(game.heard, game.steps, () => game.camera());
         taps.clear();
@@ -359,6 +378,7 @@ function live({ game, host, module, letters, words }, cover) {
     }
     if (!running) return;
     cover.end();
+    settings.show();
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
     none();

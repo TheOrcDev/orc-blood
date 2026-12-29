@@ -264,3 +264,26 @@ test('oneFileWithReport counts raw inputBytes and gzip compression for pre-packe
     assert.equal(entries.reduce((n, e) => n + e.embeddedBytes, 0) + overheadBytes, Buffer.byteLength(html));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+import { bindings, sample } from '../web/controls.js';
+
+test('a standard pad has a dead zone and a turn limit per step', () => {
+  const pad = (axes) => sample({ axes, buttons: [{ pressed: true }, { value: 0.1 }] });
+  assert.deepEqual(sample().look, [0, 0]);
+  assert.deepEqual(pad([0, 0, 0.19, 0]).look, [0, 0]);
+  const diagonal = pad([-0.5, 0.9, 1, -1]);
+  assert.deepEqual([...diagonal.held], [0, 13, 14]);
+  assert.ok(Math.abs(Math.hypot(...diagonal.look) - 0.05) < 1e-8 && diagonal.look[1] > 0);
+});
+
+test('settings from the store cannot bind shortcuts or name actions the game lacks', () => {
+  const actions = [{ name: 'go' }], defaults = bindings(actions);
+  for (const text of ['none', 'null', '[]', ' '.repeat(16384) + '{"scale":1.5}', '{"scale":2,"contrast":1,"pads":{"go":8}}'])
+    assert.deepEqual(bindings(actions, text), defaults);
+  for (const go of ['MetaLeft', 'F5', 'Escape', 'ControlLeft', 'Tab', 'F12', 6, ''])
+    assert.deepEqual(bindings(actions, JSON.stringify({ keys: { go } })), defaults);
+  const own = bindings(actions, '{"keys":{"go":"KeyI","other":"KeyJ"},"pads":{"go":0},"scale":1.25,"contrast":true}');
+  assert.deepEqual([...own.keys], [['go', 'KeyI']]);
+  assert.deepEqual([...own.pads], [['go', 0]]);
+  assert.ok(own.contrast && own.scale === 1.25);
+});
