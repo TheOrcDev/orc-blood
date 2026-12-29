@@ -58,6 +58,19 @@ fn Sight.sees(s: Sight, b: Block) -> bool {
 /// The things among `blocks` that a look sees, each by its place there.
 fn seen_among(s: Sight, blocks: [Block]) -> Vec<bool> { [s.sees(b) for b in blocks] }
 
+/// Whether some of it may throw a shadow into one of the sun's maps. What stands towards the sun always may, however far: also behind the
+/// camera. `eye`: the camera, from which the map counts.
+fn may_shade(k: sun.Cascade, b: Block, eye: kit.Vec3) -> bool {
+    let from = b.middle.minus(eye)
+    // the ball round it, which stands in a cube of that half size
+    let round = (b.halves[0].dot(b.halves[0]) + b.halves[1].dot(b.halves[1]) + b.halves[2].dot(b.halves[2])).sqrt()
+    let wide = round + 0.001 + 0.0001 * (from.length() + round)
+    // `covers` takes a number that is none for a place outside
+    !wide.is_finite() || k.covers(r3(from), wide)
+}
+/// Those of the draws that throw a shadow: they stand first in each.
+fn casting_of(draws: [Draw]) -> Vec<Draw> { [Draw { count: d.casting, ..d } for d in draws if d.casting > 0] }
+
 /// The same draws with only what is seen, in the same order: glass is mixed in it, and of two faces at the same depth the later one wins.
 /// Those that stand side by side in `all` are drawn from there. Others are written once more, one after the other, to `more`, which comes
 /// to lie behind the `many` things of `all`. So a mesh is one draw at most, whatever is seen of it.

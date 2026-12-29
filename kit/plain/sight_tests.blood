@@ -212,3 +212,78 @@ test "a wide floor leaves the mirror but a lip reaching the cut stays" {
     t.at.y += 0.004
     assert s.sees(block_of(t, UNIT))
 }
+
+/// Where the card puts a place in a map: right, up and depth, by the 64 bytes that the map gets.
+priv fn on_map(b: [u8], p: kit.Vec3) -> [f32; 3] {
+    let out: [f32; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3u64 { out[i] = float(b, i * 4) * p.x + float(b, i * 4 + 1) * p.y + float(b, i * 4 + 2) * p.z + float(b, i * 4 + 3) }
+    out
+}
+test "what a map of the sun leaves out lies wholly beyond one side of it, and never towards the sun" {
+    let r = kit.dice(36, "sun")
+    let (gone, inside) = (0u32, 0u32)
+    for n in 0..60u32 {
+        let eye = kit.vec3(r.range_f32(-900.0, 900.0), r.range_f32(-20.0, 90.0), r.range_f32(-900.0, 900.0))
+        // every third one stands straight above, where the map's ways are the world's
+        let to_sun = if n % 3 == 0 { kit.UP } else { kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(0.05, 1.0), r.range_f32(-1.0, 1.0)).unit() }
+        let middle = eye.plus(kit.vec3(r.range_f32(-6.0, 6.0), 0.0, r.range_f32(-6.0, 6.0)))
+        let k = sun.Cascade.aim(r3(to_sun), r3(middle), r.range_f32(4.0, 24.0), 1024, r3(eye))
+        let b = std.bytes.Bytes.new()
+        k.put(r3(eye), 0, mut b)
+        for _ in 0..60u32 {
+            let (t, room) = (some_thing(mut r, eye), some_room(mut r))
+            let (beyond_one, within): ([bool; 5], bool) = ([true, true, true, true, true], false)
+            for p in corners(t, room, eye) {
+                let q = on_map(b.view_of(), p)
+                let out = [q[0] < -1.0, q[0] > 1.0, q[1] < -1.0, q[1] > 1.0, q[2] > 1.0]
+                let any = false
+                for s in 0..5u64 { if out[s] { any = true } else { beyond_one[s] = false } }
+                if !any { within = true }
+            }
+            let drawn = may_shade(k, block_of(t, room), eye)
+            if !drawn { gone += 1 ; assert beyond_one[0] || beyond_one[1] || beyond_one[2] || beyond_one[3] || beyond_one[4] }
+            if within { inside += 1 ; assert drawn }
+        }
+    }
+    assert gone > 200 && inside > 200
+    // no number at all: it is drawn
+    let k = sun.Cascade.aim(r3(kit.UP), r3(kit.Vec3 {}), 8.0, 1024, r3(kit.Vec3 {}))
+    assert may_shade(k, Block { middle: kit.vec3(std.f32.NAN, 0.0, 0.0), halves: [kit.UP, kit.UP, kit.UP] }, kit.Vec3 {})
+}
+/// How many things each of the sun's maps draws, near to far.
+priv fn in_maps(all: [Command]) -> Vec<u32> {
+    let (inside, out): (bool, Vec<u32>) = (false, [])
+    for c in all {
+        if c.code == OP_PASS_S { inside = c.words[0] == 0 && c.words[3] >= SUN && c.words[3] < LENS ; if inside { out.push(0) } }
+        if inside && c.code == OP_DRAW_S { out[out.len() - 1] += c.words[1] }
+    }
+    out
+}
+test "the sun's maps have a pillar behind the camera, and not one far beyond their reach" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 0.0), kit.vec3(0.0, 1.0, -8.0), 50.0)
+    // low behind the camera, so that shadows fall into the picture
+    q.sun = kit.vec3(0.0, 0.5, 1.0)
+    q.box(kit.vec3(0.0, 2.0, 6.0), kit.vec3(1.0, 4.0, 1.0), kit.rgb(0xFFFFFF))
+    let all = painted(mut p, q, 640, 360)
+    // two maps, the pillar in both of them and not in the picture
+    assert in_maps(all) == [1, 1] && lit_draws(all).is_empty()
+    q.box(kit.vec3(600.0, 2.0, -6.0), kit.vec3(1.0, 4.0, 1.0), kit.rgb(0xFFFFFF))
+    assert in_maps(painted(mut p, q, 640, 360)) == [1, 1]
+    // near enough for the far map alone
+    q.things[1].at.x = 40.0
+    assert in_maps(painted(mut p, q, 640, 360)) == [1, 2]
+}
+test "what throws no shadow and stands between others isn't in the maps" {
+    let p = ready([])
+    let q = sight_row([true, true, true, true])
+    q.things[1].casts = false
+    q.things[2].at.x = 900.0
+    // the three with a shadow stand first in the list: 0, 2, 3. The second of them is far away
+    let all = painted(mut p, q, 640, 360)
+    assert in_maps(all) == [2]
+    let sent = things_sent(all)
+    assert sent.len() == 1
+}

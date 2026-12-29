@@ -574,21 +574,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         }
         first += count
     }
-    // each look draws only what it can see. Shadows, and all that was asked of the picture before, go by the full list
-    let more = std.bytes.Bytes.new()
-    let seen = seen_among(sight_of(picture.camera.matrix(aspect), picture.camera.at), blocks)
-    p.thing_count = count_things(seen, whose, picture.things.len())
-    let shown = only_seen(draws, seen, bytes.view_of(), first, mut more)
-    let shown_panes = only_seen(panes, seen, bytes.view_of(), first, mut more)
-    let in_floor: Vec<Draw> = if mirrors { only_seen(draws, seen_among(mirror_sight(picture, aspect), blocks), bytes.view_of(), first, mut more) } else { [] }
-    bytes.push_bytes(more.view_of())
-    first += (more.len() / THING_BYTES.to_u64()).to_u32()
-    if first > p.room {
-        if p.room > 0 { p.out.free(THINGS) }
-        p.room = std.num.max(first + first / 2, 64)
-        p.out.buffer(THINGS, (p.room * THING_BYTES).to_u64(), render.VERTEX)
-    }
-    if first > 0 { p.out.write_buffer(THINGS, 0, bytes.view_of()) }
     p.out.write_buffer(FRAME, 0, frame.view_of())
 
     let (smoke, sparks) = p.sprites(picture)
@@ -601,13 +586,30 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let throws = p.light.step(day(picture), r3(picture.camera.at), r3(picture.camera.ahead), picture.time, 0, 0, mut p.out)
     // a sun without light throws no shadow, and the shaders don't look for one then
     let dark = { let l = picture.sun_color.light() ; l.x <= 0.0 && l.y <= 0.0 && l.z <= 0.0 }
-    for t in throws {
-        if dark { break }
-        p.light.begin(t, mut p.out)
+    // each look draws only what it can see. The lamps' shadows, and all that was asked of the picture before, go by the full list
+    let more = std.bytes.Bytes.new()
+    let seen = seen_among(sight_of(picture.camera.matrix(aspect), picture.camera.at), blocks)
+    p.thing_count = count_things(seen, whose, picture.things.len())
+    let shown = only_seen(draws, seen, bytes.view_of(), first, mut more)
+    let shown_panes = only_seen(panes, seen, bytes.view_of(), first, mut more)
+    let in_floor: Vec<Draw> = if mirrors { only_seen(draws, seen_among(mirror_sight(picture, aspect), blocks), bytes.view_of(), first, mut more) } else { [] }
+    let casting = casting_of(draws)
+    let shades: Vec<Vec<Draw>> = []
+    if !dark { for t in throws { shades.push(only_seen(casting, [may_shade(t.from, b, picture.camera.at) for b in blocks], bytes.view_of(), first, mut more)) } }
+    bytes.push_bytes(more.view_of())
+    first += (more.len() / THING_BYTES.to_u64()).to_u32()
+    if first > p.room {
+        if p.room > 0 { p.out.free(THINGS) }
+        p.room = std.num.max(first + first / 2, 64)
+        p.out.buffer(THINGS, (p.room * THING_BYTES).to_u64(), render.VERTEX)
+    }
+    if first > 0 { p.out.write_buffer(THINGS, 0, bytes.view_of()) }
+    for i in 0..shades.len() {
+        p.light.begin(throws[i], mut p.out)
         p.out.use_group(0, FRAME_GROUP)
         p.out.use_pipeline(PIPELINES + SHADE)
-        if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
-        for d in draws { if d.casting > 0 { p.mesh_draw(d.mesh, d.casting, d.first) } }
+        if !shades[i].is_empty() { p.out.vertices(1, THINGS, 0) }
+        for d in shades[i] { p.mesh_draw(d.mesh, d.count, d.first) }
         others.shade(mut p)
         p.out.end_pass()
     }
