@@ -137,6 +137,7 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 ```
 
 - **A line goes from joint to joint** through the middle of the body as you carved it, `thick` is the body's radius there, and `both` makes the same on the other side. Put its points where the joints are: a knee bends to the side to which it is already bent a little.
+- **Carve it with its limbs apart:** the arms a hand's breadth away from the body, tail and legs free of each other. Orc puts the arms down at its side for you. Where a hand touches the hip in the shape, they are one piece of skin, and the hand pulls the hip along as soon as it moves.
 - `.Back` from the hips to the chest, lying for a beast and standing for what goes upright. `.Neck` from the chest over the joint of the head to the end of the head. `.Arm` shoulder, elbow, wrist, and the end of the hand if it has one. `.Leg` hip, knee, heel, ball of the foot; for a paw hip, knee, heel and paw; for a hoof or a peg three points are enough. `.Follow` a tail, from its root to its tip. `.Stiff` goes along with what it hangs on.
 - A line hangs on the nearest joint of the back. If it is another one, name that: `on: "neck"` for an ear.
 - `.Go(name, gait, speed)`: `.Walk` or `.Trot`, on two legs a run, and how many metres a second. In the game the actor has to go just as fast, or its feet slide: `kit/README.md`, "Figures". For another speed write another `.Go`; one that its legs can't do is refused with a word on what they can.
