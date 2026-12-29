@@ -1,0 +1,83 @@
+# Visual quality bar (Looks)
+
+Build gameplay with plain shapes first until the game can be won, lost, and restarted. Then spend as much time on looks as on rules before showing the game to a user.
+
+In-game canonical guide: `engine/docs/looks.md`.
+
+## Six beginner tells to eliminate
+
+1. **Smooth, even surfaces:** stone, metal, and cloth all looking like identical plastic.
+2. **Bare primitives:** raw spheres, boxes, cylinders, and cones (or things obviously glued from them).
+3. **Clean floor seams:** walls, rocks, and props sitting on a flat floor with no dirt, grass, rubble, or dark rim.
+4. **Identical repeats:** the same prop placed over and over with the same angle, size, and tint.
+5. **Cluttered overlays:** bright drawn lines, flat rings everywhere, or a dark panel covering half the screen (one telegraph ring where a heavy blow is about to land is right).
+6. **Monotone haze:** heavy fog turning the whole background into one pale wash.
+
+## 1. Focus on 3 to 5 hero things
+
+List what fills the screen most: what the player steers, the main opponent/hazard, the ground, and 2 or 3 large landmarks. Put almost all art effort into those. Five strong assets beat twenty rushed ones.
+
+- **One sample first:** bring one asset all the way to full quality and inspect it with `orc model` before building the rest.
+- **Readable size:** the player piece should cover ~1/6 to 1/4 of screen height; a boss/major opponent ~1/2. Move the camera closer if details disappear.
+- **Three scales of shape:** strong silhouette (checked by `orc model`'s black outlines), clear medium forms, and fine detail in selected spots. Break perfect straight edges.
+- **Budgets (keep total game assets under 20 MB):**
+
+| Asset | Triangles | Texture |
+|---|---|---|
+| Player piece (all parts) | up to 15,000 | 1024 main, 512 small |
+| Major opponent (all parts) | up to 50,000 | 1024 |
+| Ground or large landmark | 6,000 - 8,000 | 1024 |
+| Distant landmark (separate file) | 1,000 | 512 |
+| Midground prop | 1,000 - 3,000 | 512 (1024 if close) |
+| Repeated prop (100x) | 300 | 512 |
+
+## 2. Sculpt and bake (`engine/art/sculpt.mjs`)
+
+Procedural code meshes (`kit.Mesh`) cannot carry baked textures. `engine/art/sculpt.mjs` runs in Node only (seconds) and bakes colour, height/normal relief, roughness, metallic, and occlusion into one `.glb`. Try `node engine/art/milestone.mjs` then `orc model assets/milestone.glb` as a reference (delete `assets/milestone.glb` if unused).
+
+1. Write `art/NAME.mjs` importing from `'../engine/art/sculpt.mjs'`. Metres, `+Y` up, `-Z` forward.
+2. Build surfaces with `loft`, `lathe`, `ball`, or parametric `(u, v)` functions (`lathe` and custom shapes need `shape.middle = () => [x, y, z]` so normals face outward).
+3. Pack parts onto a skin (`m.skin('NAME', 1024)`, `s.sheet(shape, [across, along], [texels, texels], look)`) and write `assets/NAME.glb` with `m.save(process.cwd())`. Add `.model("NAME.glb")` in `about()` and a line in `CREDITS.md`.
+4. **Five surface layers in `look(u, v, p, n)`:**
+   - Broad light/dark patches (~0.5 m wide) so no two sides match.
+   - Dark crevices/joints/cracks and slightly rubbed pale edges.
+   - Weathering: streaks under ledges, dust/moss on upward normals (`n[1]`), dirt near the base.
+   - Fine millimetre grain in relief (`h`) and roughness (`r`).
+   - Varying roughness: worn spots shine, dirt stays matte.
+5. Share 3 or 4 material functions across all `art/*.mjs` files so the world feels cohesive.
+6. **Articulated opponents:** stone golems, statues, and robots work well as separate sculpted `.glb` parts parented at joint pivots (fill joints with glowing core/metal so bends show no gaps; drive legs by metres walked, not elapsed time). People and animals need a rigged skeleton `.glb` (`fn figures()`) or full armour/helmets.
+
+## 3. Ground, seams, and foliage
+
+- Build the main floor as one layout model (uneven joints, cracks, recessed earth) rather than loose floating slabs.
+- Dress every seam where walls, posts, or rocks touch ground (tufts, chips, dark earth rim).
+- Vary repeated props by deterministic place-based turn, scale (`0.85..1.15`), and slight tint — never by time.
+- Build hedges, bushes, and grass with real leaves (`kit.leaves_on`, `kit.ivy_along`, `kit.tuft` using `.Leaves` + `thin: true` + `casts: false` over a dark `.Leaves` core), never bare green boxes.
+- Frame the horizon with tall uneven silhouettes (trees, cliffs, walls).
+
+## 4. Light and air presets
+
+Pick the closest preset and tune one number at a time:
+
+| Field | Garden, low sun | Coast, noon | Night on ground | Space |
+|---|---|---|---|---|
+| `sun` | `0.74, 0.50, 0.46` | `-0.62, 0.70, 0.44` | `0.46, 0.66, 0.40` | `0.96, 0.53, -0.16` |
+| `sun_color` | `0xFFDCA8` | `0xFFE9C6` | `0x6C8AD2` | `0xFFE7CB` |
+| `sky` | `0x3E669C` | `0x306CBC` | `0x070E26` | `0x03051B` |
+| `horizon` | `0xD9C4AC` | `0xB8D2E2` | `0x1C2F58` | `0x111436` |
+| `shade` | `0.45` | `0.37` | `0.34` | `0.23` |
+| `vivid` | `1.0` | `0` | `0` | `0` |
+| `haze` | `210` | `250` | `250` | `0` |
+| `mist` | `0.55` | `0` | `0` | `0` |
+| `clouds` | `0.38` | `0.36` | `0.36` | |
+| `exposure` | `1.26` | `1.32` | `1.12` | `1.0` |
+| `stars` | | | `0.8` | `1.0` |
+
+- Put a low sun behind and to the side of the player's shoulder so both the player's back and facing enemies catch light and cast readable shadows.
+- Keep `haze` subtle (`>= 210` m); use low `mist` (`mist_level` below the play floor) for depth without washing out foreground colours. Set `shaded: false` and `casts: false` on cloud/mist shapes.
+- Keep the world palette quiet and reserve one strong accent colour for gameplay cues (goal, danger, active route).
+
+## 5. Signs, HUD, and self-critique loop
+
+- Keep HUD sparse and legible (`size >= 4`, `5` for main counts). Place text on the quiet half of the frame (`kit.camera_beside` for title/end screens); back it with a tight dark glass box (`kit.rgb(0x101418).faded(0.7)`) whenever it sits over bright or busy scenery.
+- Capture and inspect **five large pictures** (`--size 1440x810`): title, active gameplay, win, loss, and a close-up of the hero/opponent. Name the three worst beginner tells in each pass, fix them, and re-inspect until none remain.

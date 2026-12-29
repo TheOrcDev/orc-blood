@@ -1,0 +1,12 @@
+# Example play script for `orc play` (deterministic, checked twice).
+# Record real winning plays with: orc play --auto --write plays/win.play
+seed 1
+wait 1s
+until state = won within 60s hold ahead
+expect state = won
+expect coins >= 3
+expect sound.win >= 1
+tap again
+wait 1s
+expect state = playing
+expect coins = 0
