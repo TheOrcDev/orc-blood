@@ -29,9 +29,9 @@ pub fn moves_in_bytes<F: Shape + std.Copy>(f: F, names: str, tracks: [Track]) ->
                 let (more, i) = (f.pose(t.name, joints[j], k.to_f32() / (t.moments - 1).to_f32()), k * joints.len() + j)
                 let rad: f32 = 0.017453292
                 let (q, p) = (if some(more.turn) { t.turns[i].after(turn(more.turn.x * rad, more.turn.y * rad, more.turn.z * rad)) } else { t.turns[i] }, t.by[i].add(more.by))
-                turned = turned || at3(q.x, q.y, q.z).length() > 0.00001
-                // less than a hundredth of a millimetre is only the reckoning
-                goes = goes || p.length() > 0.00001
+                // less than a hundredth of a millimetre is only the reckoning; what is no number goes on, so that it is said
+                turned = turned || !(at3(q.x, q.y, q.z).length() <= 0.00001)
+                goes = goes || !(p.length() <= 0.00001)
                 turns.push(q)
                 by.push(p)
             }
