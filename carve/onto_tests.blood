@@ -225,3 +225,11 @@ test "every joint of a snake in a file moves with its wave, the last one too" {
     for k in 0..t.moments { let x = put_together(r, t, k)[11].p.x ; low_x = low(low_x, x) ; high_x = high(high_x, x) }
     assert high_x - low_x > 0.05
 }
+test "a neck on a snake in a file hangs on the joint beside it" {
+    let joints: Vec<(i32, (f32, f32, f32), str)> = [(i - 1, (0.0, 0.05, -0.1 + 0.1 * i.to_f32()), "bone$i") for i in 0..12i32]
+    joints.push((11, (0.0, 0.10, 1.05), "nape"))
+    joints.push((12, (0.0, 0.12, 1.15), "skull"))
+    let sk = read_rest(rest_bytes_of(joints.view_of()))?
+    let (r, _) = rig_onto(Figure { lines: [Line { name: "body", does: .Swim, joints: ["bone$i" for i in 0..12i32] }, Line { name: "neck", does: .Neck, joints: ["nape", "skull"], on: "body" }], moves: [] }, sk)?
+    assert r.names[r.bones[index(r, "nape")].up.to_u64()] == "bone11"
+}

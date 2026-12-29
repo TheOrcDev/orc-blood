@@ -177,6 +177,10 @@ priv fn pointed(r: Rig, name: str, i: u64, limb: str, way: (f32, f32, f32)) -> V
     if d.length() < 0.001 { fail beyond("$name points the elbow of $limb nowhere: a way such as (0.6, -0.8, 0.0)") }
     d.unit()
 }
+/// To where the elbow of the arm `i` points in a key.
+priv fn elbow_of(p: Pose3, i: u64, on: Turn, as_it_hangs: V3, by_itself: V3) -> V3 {
+    if p.aims[i] is .Free { as_it_hangs } else if p.elbows[i].length() > 0.5 { on.of(p.elbows[i]) } else { by_itself }
+}
 /// How far a shoulder goes along with its hand: up where that is lifted, ahead where it reaches out, and in where it reaches over to the other side. `to`: from the
 /// shoulder to the hand, seen from the chest, against the length of the arm.
 priv fn shrugs(to: V3, side: f32) -> V3 {
@@ -298,16 +302,19 @@ priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, turns: [V3], place: V3, mu
                 let lacks = way.length() - (a + b)
                 if lacks > short { short = lacks ; which = i }
                 let end = hung.p.add(way.unit().mul(far))
-                // the elbow goes on standing where it stood, or down and back
-                let out = elbow.sub(hung.p.lerp(wrist, 0.5))
-                let by_itself = out.add(hung.q.of(at3(side * 0.10, -0.12, -0.20)).mul(a))
-                let (p1, p2) = (one.elbows[i], two.elbows[i])
-                let points = if p1.length() < 0.5 && p2.length() < 0.5 { by_itself } else {
-                    (if p1.length() < 0.5 { by_itself.unit() } else { hung.q.of(p1) }).lerp(if p2.length() < 0.5 { by_itself.unit() } else { hung.q.of(p2) }, e)
-                }
-                let knee = between(hung.p, way.unit(), far, a, b, points, at3(0.0, -1.0, 0.0))
-                let u = aimed(elbow.sub(hung.p), knee.sub(hung.p)).after(upper)
-                let l = aimed(wrist.sub(elbow), end.sub(knee)).after(lower)
+                // where it points: by itself, or as told, and as it hangs where the hand is free
+                let hangs_to = wrist.sub(hung.p).unit()
+                let bent_to = elbow.sub(hung.p)
+                let hanging = bent_to.sub(hangs_to.mul(bent_to.dot(hangs_to)))
+                let on_it = hung.q.of(elbow_way(hung.q.back().of(hangs_to), side))
+                let as_it_hangs = if hanging.length() > 0.01 * a { hanging.unit() } else { on_it }
+                let by_itself = hung.q.of(elbow_way(hung.q.back().of(way.unit()), side))
+                let points = elbow_of(one, i, hung.q, as_it_hangs, by_itself).lerp(elbow_of(two, i, hung.q, as_it_hangs, by_itself), held(e, 0.0, 1.0))
+                let knee = between(hung.p, way.unit(), far, a, b, points, by_itself)
+                let (axis, hinge) = (hangs_to.cross(as_it_hangs), way.unit().cross(knee.sub(hung.p)))
+                if hinge.length() < 0.001 * a { hinge = way.unit().cross(points) }
+                let u = hinged(bent_to, axis, knee.sub(hung.p), hinge).after(upper)
+                let l = hinged(wrist.sub(elbow), axis, end.sub(knee), hinge).after(lower)
                 all[first] = Stand { p: hung.p, q: if free { upper } else { u } }
                 all[first + 1] = Stand { p: if free { elbow } else { knee }, q: if free { lower } else { l } }
                 all[first + 2] = Stand { p: if free { wrist } else { end }, q: (if free { lower } else { l }).after(own(turns, first + 2)) }
@@ -521,12 +528,18 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do], t: f32) -> Vec<S
                 if way.length() > 1.02 * (a + b) { fail beyond("in $name $limb is ${way.length() - a - b} m too short for where it holds $joint, for it reaches ${a + b} m: a nearer place") }
                 let far = held(way.length(), (a - b).abs() + 0.02 * (a + b), 0.9995 * (a + b))
                 let side = if row.line[0].x < 0.0 { -1.0f32 } else { 1.0f32 }
-                // the elbow points down, out and a little back, whatever the arm did in its swing, or where it is told to
-                let points = at3(side * 0.5, -1.0, -0.4)
+                // the elbow points where it does by itself, whatever the arm did in its swing, or where it is told to
+                let points = elbow_way(on.q.back().of(way.unit()), side)
+                let by_itself = on.q.of(points)
                 for o in with { if o is .Elbow(whose, to) { if whose == limb { points = pointed(r, name, i, limb, to)? } } }
-                let knee = between(top.p, way.unit(), far, a, b, on.q.of(points), at3(side, 0.0, 0.0))
-                let upper = aimed(bone, knee.sub(top.p)).after(top.q)
-                let lower = aimed(wrist.p.sub(elbow.p), top.p.add(way.unit().mul(far)).sub(knee)).after(elbow.q)
+                let knee = between(top.p, way.unit(), far, a, b, on.q.of(points), by_itself)
+                let hangs_to = wrist.p.sub(elbow.p).add(bone)
+                let axis = hangs_to.cross(bone)
+                if axis.length() < 0.01 * a * a { axis = hangs_to.cross(on.q.of(elbow_way(on.q.back().of(hangs_to.unit()), side))) }
+                let hinge = way.cross(knee.sub(top.p))
+                if hinge.length() < 0.001 * a * a { hinge = way.cross(on.q.of(points)) }
+                let upper = hinged(bone, axis, knee.sub(top.p), hinge).after(top.q)
+                let lower = hinged(wrist.p.sub(elbow.p), axis, top.p.add(way.unit().mul(far)).sub(knee), hinge).after(elbow.q)
                 own[row.first].q = on.q.back().after(upper)
                 own[row.first + 1].q = upper.back().after(lower)
             }

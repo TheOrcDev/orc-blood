@@ -141,7 +141,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
                 for h in homes { if h.0 == l.on || h.0 == "${l.on}${if side > 0.0 { ".L" } else if side < 0.0 { ".R" } else { "" }}" { home = .Some(h.1) } }
                 if home is .Some(h) {
                     on = rows[h].first
-                    let last = if l.does == .Neck { joints_of(rows[h]) - 1 } else { 0 }
+                    let last = if l.does == .Neck && rows[h].does != .Swim { joints_of(rows[h]) - 1 } else { 0 }
                     for i in 0..joints_of(rows[h]) { if i >= last && (i == last || line[0].distance(v(bones[rows[h].first + i].at)) < line[0].distance(v(bones[on].at))) { on = rows[h].first + i } }
                 } else { fail beyond("its line ${l.name} hangs on ${l.on}, and there is no such line before it") }
             }
@@ -176,7 +176,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
             row_meta.push((o, l.both))
         }
         // left and right of a pair may be two lines; `both: true` lines stay distinct pairs even when hips sit close
-        if l.does == .Leg && (l.both || !(tops.any { t => !t.3 && (t.0 - l.points[0].2).abs() < 0.1 * tall && (t.1 - l.points[n - 1].2).abs() < 0.1 * tall })) { tops.push((l.points[0].2, l.points[n - 1].2, o, l.both)) }
+        if l.does == .Leg && (l.both || !(tops.any { t => !t.3 && (t.0 - l.points[0].2).abs() < 0.1 * tall && (leg_lines <= 4 || (t.1 - l.points[n - 1].2).abs() < 0.1 * tall) })) { tops.push((l.points[0].2, l.points[n - 1].2, o, l.both)) }
     }
     if bones.len() > 256 { fail beyond("its lines make ${bones.len()} joints: at most 256") }
     // pairs are counted from behind
@@ -184,7 +184,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
         if rows[i].does != .Leg { continue }
         let (hz, fz, idx, is_both) = (rows[i].line[0].z, rows[i].line[rows[i].line.len() - 1].z, row_meta[i].0, row_meta[i].1)
         for t in tops {
-            if t.2 == idx || (!is_both && !t.3 && (t.0 - hz).abs() < 0.1 * tall && (t.1 - fz).abs() < 0.1 * tall) { continue }
+            if t.2 == idx || (!is_both && !t.3 && (t.0 - hz).abs() < 0.1 * tall && (leg_lines <= 4 || (t.1 - fz).abs() < 0.1 * tall)) { continue }
             if t.0 < hz || t.0 == hz && (t.1 < fz || t.1 == fz && t.2 < idx) { rows[i].pair += 1 }
         }
     }
@@ -276,6 +276,18 @@ priv fn between(top: V3, along: V3, far: f32, a: f32, b: f32, out: V3, or: V3) -
     top.add(along.mul(x)).add(side.mul(std.f32.sqrt(high(a * a - x * x, 0.0))))
 }
 
+/// To where an elbow points by itself, across `along`, the way from the shoulder to the hand; both seen from the chest. A hand ahead has it down and a little out, one
+/// over the head has it ahead, one at the side has it back: it turns along with the hand, and only straight behind the back nothing tells where to.
+priv fn elbow_way(along: V3, side: f32) -> V3 { aimed(at3(0.3 * side, 0.0, 1.0), along).of(at3(0.33 * side, -1.0, -0.099)) }
+/// How a limb of two bones is turned: `bone` goes along `now`, and the axis of its hinge lies along `hinge`. `from` and `axis`: the same two before.
+priv fn hinged(from: V3, axis: V3, now: V3, hinge: V3) -> Turn {
+    let (a, n) = (from.unit(), now.unit())
+    let q = aimed(a, n)
+    let (was, is) = (q.of(axis.sub(a.mul(axis.dot(a)))), hinge.sub(n.mul(hinge.dot(n))))
+    if was.length() < 0.00001 || is.length() < 0.00001 { return q }
+    let half = 0.5 * std.f32.atan2(was.cross(is).dot(n), was.dot(is))
+    Turn { x: n.x * half.sin(), y: n.y * half.sin(), z: n.z * half.sin(), w: half.cos() }.after(q)
+}
 /// Knee and heel for a leg from `top` to `end`, and how much too short it is.
 priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f32) {
     let (n, off): (u64, f32) = (rest.len(), 0.0)

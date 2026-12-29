@@ -143,7 +143,7 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
                 for h in homes { if h.0 == l.on { home = .Some(h.1) } }
                 let .Some(h) = home else { fail beyond("its line ${l.name} hangs on ${l.on}, and there is no such line before it") }
                 on = rows[h].first
-                let start = if l.does == .Neck { rows[h].line.len() - 1 } else { 0 }
+                let start = if l.does == .Neck && rows[h].does != .Swim { joints_of(rows[h]) - 1 } else { 0 }
                 for i in 0..joints_of(rows[h]) {
                     if i >= start && (i == start || pts[0].distance(v(bones[rows[h].first + i].at)) < pts[0].distance(v(bones[on].at))) { on = rows[h].first + i }
                 }
@@ -159,7 +159,7 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
                     on = rj
                 } else {
                     on = rows[0].first
-                    let start = if l.does == .Neck { rows[0].line.len() - 1 } else { 0 }
+                    let start = if l.does == .Neck && rows[0].does != .Swim { joints_of(rows[0]) - 1 } else { 0 }
                     for i in 0..joints_of(rows[0]) {
                         if i >= start && (i == start || pts[0].distance(v(bones[rows[0].first + i].at)) < pts[0].distance(v(bones[on].at))) { on = rows[0].first + i }
                     }

@@ -394,3 +394,28 @@ test "a leg that is let go stands as at rest again" {
     let rest = put_together(r, acted(r, "None", 1.0, [Key { at: 0.8, does: [.Stand] }])?, 30)
     assert end[paw].p.distance(rest[paw].p) < 0.0005
 }
+/// The most that a joint turns from one moment to the next, against what it hangs on, in degrees.
+priv fn most_turned(r: Rig, t: Track, j: u64) -> f32 {
+    let most: f32 = 0.0
+    let up = r.bones[j].up.to_u64()
+    for k in 1..t.moments {
+        let (a, b) = (put_together(r, t, k - 1), put_together(r, t, k))
+        let (p, q) = (a[up].q.back().after(a[j].q), b[up].q.back().after(b[j].q))
+        most = high(most, 2.0 * std.f32.acos(low((p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w).abs(), 1.0)) * 57.29578)
+    }
+    most
+}
+test "no arm tips over on its way over the head and down again" {
+    let r = whole(person())?
+    let said = ""
+    for x in [0.0f32, 0.12, 0.25] { for ahead in [0.0f32, 0.12, 0.25] {
+        let t = acted(r, "Over", 3.0, [
+            Key { at: 0.6, does: [.Put("arm.L", (x, 1.10, 0.35)), .Put("arm.R", (-x, 1.10, 0.35))] },
+            Key { at: 1.6, does: [.Put("arm.L", (x, 1.82, ahead)), .Put("arm.R", (-x, 1.82, ahead))], comes: .Even },
+            Key { at: 2.6, does: [.Put("arm.L", (x, 1.08, 0.33)), .Put("arm.R", (-x, 1.08, 0.33))], comes: .Even },
+            Key { at: 3.0, does: [.Free("arm.L"), .Free("arm.R")] },
+        ])?
+        for name in ["arm.L.upper", "arm.L.lower", "arm.R.upper", "arm.R.lower"] { let m = most_turned(r, t, index(r, name)) ; if m > 20.0 { said = "$said$name $m at $x $ahead; " } }
+    } }
+    assert said == ""
+}

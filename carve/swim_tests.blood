@@ -319,3 +319,32 @@ test "two single legs land half a round apart, and four single legs keep shoulde
     assert w4 < 0.0005 * r4.tall
     assert d4 < 0.0005 * r4.tall
 }
+
+test "one who stands with one foot ahead still has one pair of legs, and four single legs in mid-step two" {
+    let person_: Vec<Line> = [
+        line("back", .Back, [(0.0, 0.98, 0.0), (0.0, 1.18, 0.0), (0.0, 1.38, -0.01)], 0.14, false),
+        line("leg_l", .Leg, [(0.10, 0.94, 0.0), (0.10, 0.50, 0.055), (0.10, 0.08, 0.05), (0.10, 0.025, 0.19)], 0.07, false),
+        line("leg_r", .Leg, [(-0.10, 0.94, 0.0), (-0.10, 0.50, 0.015), (-0.10, 0.08, -0.11), (-0.10, 0.025, 0.03)], 0.07, false),
+    ]
+    let r = rig(Figure { lines: person_, moves: [] })?
+    assert r.pairs == 1
+    let beast_: Vec<Line> = [
+        line("back", .Back, [(0.0, 0.24, -0.13), (0.0, 0.25, -0.05), (0.0, 0.246, 0.03), (0.0, 0.24, 0.105)], 0.05, false),
+        line("fl", .Leg, [(0.035, 0.211, 0.135), (0.035, 0.136, 0.098), (0.035, 0.012, 0.164)], 0.017, false),
+        line("fr", .Leg, [(-0.035, 0.211, 0.135), (-0.035, 0.136, 0.088), (-0.035, 0.012, 0.104)], 0.017, false),
+        line("hl", .Leg, [(0.039, 0.238, -0.135), (0.039, 0.155, -0.077), (0.039, 0.012, -0.158)], 0.02, false),
+        line("hr", .Leg, [(-0.039, 0.238, -0.135), (-0.039, 0.155, -0.077), (-0.039, 0.012, -0.098)], 0.02, false),
+    ]
+    let b = rig(Figure { lines: beast_, moves: [] })?
+    assert b.pairs == 2
+    for row in b.rows { if row.does == .Leg { assert row.pair == (if row.line[0].z > 0.0 { 1u64 } else { 0u64 }) } }
+}
+test "a neck on a snake hangs on the joint beside it, whichever end is told first" {
+    for head_first in [true, false] {
+        let lines = snake(head_first)
+        lines.push(Line { on: "body", ..line("neck", .Neck, [(0.0, 0.05, 0.71), (0.0, 0.10, 0.80), (0.0, 0.11, 0.90)], 0.03, false) })
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        let neck = index(r, "neck.1")
+        assert v(r.bones[r.bones[neck].up.to_u64()].at).distance(v(r.bones[neck].at)) < 0.2
+    }
+}
