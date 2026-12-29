@@ -11,11 +11,14 @@ const TEXT = '"([^"\\\\$]+)"\\s*';
 /** The calls of kit/actor.blood and kit/picture.blood that take names, with as many arguments as they have, and which names. */
 const CALLS = [
   [['clip'], `\\.(play|play_once|again)\\(${TEXT}\\)`],
-  [['clip'], `\\.(stay|stay_between|passes)\\(${TEXT},`],
+  [['clip'], `\\.(stay|stay_between|passes|done_once)\\(${TEXT},`],
   [['joint', 'clip'], `\\.(play_on|play_on_once)\\(${TEXT},\\s*${TEXT}\\)`],
+  [['joint', 'clip'], `\\.(passes_on|done_on_once)\\(${TEXT},\\s*${TEXT},`],
   [['joint'], `\\.(stop_on|look_away)\\(${TEXT}\\)`],
   [['joint'], `\\.(look)\\(${TEXT},`],
   [['joint'], `\\.(held|hangs|lamp_on|lamp_held|sprite_on|line_on|at_joint)\\([\\w.]+,\\s*${TEXT},`],
+  [['shape'], `\\.(shape)\\(${TEXT},`],
+  [['shape'], `\\.(clear_shape)\\(${TEXT}\\)`],
 ];
 /** What may stand before a call in its line: no remark, no sign in ' ', and only whole plain texts. So the call itself is in none of them. */
 const BEFORE = /^(?:[^"'/]|\/(?!\/)|"[^"\\$]*")*$/;
@@ -29,16 +32,26 @@ export function asked(source, own = new Set()) {
     .flatMap((m) => kinds.map((kind, k) => ({ kind, name: m[2 + k], line: i + 1 })))));
 }
 
-/** The clips and joints of a figure's file, under the names that the engine gives them (packages/model/load.blood). */
+/** The clips, joints and shapes of a figure's file, under the names that the engine gives them (packages/model/load.blood). */
 export function namesIn(bytes) {
-  const { json } = readGlb(bytes), clips = [];
+  const { json } = readGlb(bytes), clips = [], shapes = [];
   (json.animations ?? []).forEach((a, i) => {
     const name = a.name || `clip ${i + 1}`;
     let own = name;
     for (let k = 2; clips.includes(own); k++) own = `${name} ${k}`;
     clips.push(own);
   });
-  return { clips, joints: (json.nodes ?? []).map((n, i) => n.name || `node ${i}`) };
+  for (const m of Array.isArray(json.meshes) ? json.meshes : []) {
+    const prims = Array.isArray(m?.primitives) ? m.primitives : [];
+    const head = prims.find((p) => (typeof p?.mode === 'number' ? p.mode : 4) >= 4) ?? prims[0];
+    const count = Array.isArray(head?.targets) ? head.targets.length : 0;
+    const names = Array.isArray(m?.extras?.targetNames) ? m.extras.targetNames : [];
+    for (let i = 0; i < count; i++) {
+      const s = typeof names[i] === 'string' ? names[i] : `morph_${i}`;
+      if (!shapes.includes(s)) shapes.push(s);
+    }
+  }
+  return { clips, joints: (json.nodes ?? []).map((n, i) => n.name || `node ${i}`), shapes };
 }
 
 /** { files, names, hints }: the figures' files, how many names were held against them, and those that none of them has. */
@@ -47,9 +60,9 @@ export function strangers(game) {
   const lists = [...all.matchAll(/^\s*(?:pub |priv )?fn figures\(\)[^{\n]*\{\s*\[([^\]]*)\]\s*\}/gm)], files = [...(lists[0]?.[1] ?? '').matchAll(/"([^"\\$]+)"/g)].map((m) => m[1]);
   // One list of plain names, or it isn't known which figures there are.
   if (lists.length !== 1 || !files.length || !/^(\s*"[^"\\$]+"\s*(,|$))+\s*$/.test(lists[0][1])) return none;
-  const assets = new Set(filesIn(path.join(game, 'assets'))), have = { clip: [], joint: [] };
+  const assets = new Set(filesIn(path.join(game, 'assets'))), have = { clip: [], joint: [], shape: [] };
   if (!files.every((f) => assets.has(f))) return none;
-  try { for (const f of files) { const n = namesIn(fs.readFileSync(path.join(game, 'assets', f))); have.clip.push(...n.clips); have.joint.push(...n.joints); } } catch { return none; }      // what is wrong with a file the picture says better
+  try { for (const f of files) { const n = namesIn(fs.readFileSync(path.join(game, 'assets', f))); have.clip.push(...n.clips); have.joint.push(...n.joints); have.shape.push(...n.shapes); } } catch { return none; }      // what is wrong with a file the picture says better
   // Methods of its own types and interfaces, and functions that take a text: those of another namespace are called with a point, too.
   const own = new Set([...all.matchAll(/\bfn\s+(?:\w[\w<>, ]*\.(\w+)|(\w+)\s*\([^)]*(?:\bSelf\b|:\s*str\b))/g)].map((m) => m[1] ?? m[2])), hints = [], seen = new Set(), who = files.length === 1 ? `assets/${files[0]} has no` : `none of the game's figures (${files.join(', ')}) has a`;
   for (const { file, text } of texts) if (!file.endsWith('_tests.blood')) for (const { kind, name, line } of asked(text, own)) {
