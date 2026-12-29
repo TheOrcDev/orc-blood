@@ -39,7 +39,7 @@ function filled(art, has, size) {
 /** Numbers rounded to a fraction of 2, with noughts at their end: as exact as anybody sees, and small for whoever packs the file. */
 const rounded = (b, from, count, step, parts) => { for (let i = 0; i < count; i++) for (let j = 0; j < parts; j++) { const o = i * step + from + j * 4; b.writeFloatLE(Math.round(b.readFloatLE(o) * (from ? 512 : 16384)) / (from ? 512 : 16384), o); } };
 
-/** What stands behind a figure's corners, from `at` on: { joints, clips }. A clip: { name, seconds, moves: [{ node, way, keys: [[x, y, z], ..] }] }, way 'turn' in degrees, 'by' in metres or 'quat', four numbers. `speed`: the metres a second that it is made for, or 0.
+/** What stands behind a figure's corners, from `at` on: { joints, clips }. A clip: { name, seconds, moves: [{ node, way, keys: [[x, y, z], ..] }] }, way 'turn' in degrees, 'by' in metres or 'quat', four numbers. `speed`: the metres a second that it is made for, or 0. `round`: true if it goes round and round, false if it plays once, undefined if nobody said.
  *  `held`: [{ node, from, to }], the joints that stay at their place in the world, from which share of the clip to which; `to` is above 1 where that goes over the seam. */
 function figureOf(b, at, bones) {
   const next = () => { at += 4; return b.readUInt32LE(at - 4); }, number = () => { at += 4; return b.readFloatLE(at - 4); };
@@ -52,7 +52,7 @@ function figureOf(b, at, bones) {
   if (twice(names)) throw Error(`two of its joints are called ${twice(names)}`);
   const clips = [];
   for (let left = next(); left > 0; left--) {
-    const name = text(), seconds = number(), speed = number(), moments = next(), moves = [];
+    const name = text(), seconds = number(), speed = number(), round = [undefined, true, false][next()], moments = next(), moves = [];
     if (!plain(name)) throw Error(`one of its clips is called ${JSON.stringify(name)}: a name has 1 to 64 plain letters`);
     if (!(seconds > 0 && seconds <= 600)) throw Error(`the clip ${name} takes ${seconds} seconds: more than 0 and at most 600`);
     if (!(speed >= 0 && speed < 1000) || moments < 2 || moments > 1000) throw Error(`the clip ${name} has numbers that can't be`);
@@ -78,7 +78,7 @@ function figureOf(b, at, bones) {
       }
     }
     if (!moves.length) throw Error(`the clip ${name} moves nothing: pose has to know the names of clips and joints just as clips and names write them`);
-    clips.push({ name, seconds, speed, held, moves });
+    clips.push({ name, seconds, speed, round, held, moves });
   }
   if (twice(clips.map((c) => c.name))) throw Error(`two of its clips are called ${twice(clips.map((c) => c.name))}`);
   return { joints: all.map((j, i) => ({ name: names[i], ...j })), clips };

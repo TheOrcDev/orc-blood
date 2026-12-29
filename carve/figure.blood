@@ -55,8 +55,8 @@ pub struct Rig { pub names: Vec<str>, pub bones: Vec<Bone>, rows: Vec<Row>, pair
 /// A joint that stays at its place in the world from one share of a clip to another; `to` lies above 1 where that goes over the seam of a round.
 @derive(Copy)
 pub struct Held { pub joint: u64, pub from: f32, pub to: f32 }
-/// One movement, joint after joint within each moment: how it is turned against the one it hangs on, and how far it is from its place there.
-pub struct Track { pub name: str, pub seconds: f32, pub speed: f32, pub moments: u64, pub sink: f32, pub held: Vec<Held>, pub turns: Vec<Turn>, pub by: Vec<V3> }
+/// One movement; `round`: it goes on from its end to its begin. Joint after joint within each moment: how it is turned against the one it hangs on, and how far it is from its place there.
+pub struct Track { pub name: str, pub round: bool, pub seconds: f32, pub speed: f32, pub moments: u64, pub sink: f32, pub held: Vec<Held>, pub turns: Vec<Turn>, pub by: Vec<V3> }
 
 priv fn beyond(detail: str) -> Error { err(ErrorKind.InvalidInput, detail) }
 priv fn stick(up: i32, at: V3, b: V3, r: f32, soft: f32) -> Bone { Bone { up, at: (at.x, at.y, at.z), a: (at.x, at.y, at.z), b: (b.x, b.y, b.z), r, soft: soft * r } }
@@ -369,5 +369,5 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32) -> Track fails { Error
             }
         }
     }
-    Track { name: name.clone(), seconds: steps / EACH, speed, moments: moments + 1, sink, held: stays, turns, by }
+    Track { name: name.clone(), round: true, seconds: steps / EACH, speed, moments: moments + 1, sink, held: stays, turns, by }
 }
