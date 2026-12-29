@@ -269,3 +269,9 @@ test "a tail follows alike, however finely it is divided" {
         assert worst < most * 0.31
     }
 }
+
+test "what has no legs stays where it is while it rests" {
+    let r = whole([line("base", .Stiff, [(0.0, 0.0, 0.0), (0.0, 0.0, 0.4)], 0.05, false), line("neck", .Neck, [(0.0, 0.02, 0.4), (0.0, 0.10, 0.5), (0.0, 0.12, 0.6)], 0.04, false)])?
+    let t = rested(r, "Idle")?
+    for k in 0..t.moments { assert put_together(r, t, k)[0].p.distance(v(r.bones[0].at)) < 0.00001 }
+}

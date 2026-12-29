@@ -472,7 +472,8 @@ pub fn rested(r: Rig, name: str, with: Vec<Do> = []) -> Track fails { Error } {
     for k in 0..count + 1 {
         let a = TAU * (k % count).to_f32() / count.to_f32()
         let (breath, slow) = ((2.0 * a).sin(), a.sin())
-        let p = Pose3 { at: 0.0, comes: .Even, turns: [at3(0.0, 0.0, 0.0) for _ in 0..r.bones.len()], body: at3(0.006 * r.tall * slow, 0.003 * r.tall * (breath - 1.0), 0.0), air: 0.0, aims: [Aim.Free for _ in 0..r.rows.len()], drawn: [true for _ in 0..r.rows.len()], leans: [0.0 for _ in 0..r.rows.len()] }
+        // over its legs a body sways and sinks a little; what lies or stands without legs would slide, or go into the ground
+        let p = Pose3 { at: 0.0, comes: .Even, turns: [at3(0.0, 0.0, 0.0) for _ in 0..r.bones.len()], body: if r.pairs == 0 { at3(0.0, 0.0, 0.0) } else { at3(0.006 * r.tall * slow, 0.003 * r.tall * (breath - 1.0), 0.0) }, air: 0.0, aims: [Aim.Free for _ in 0..r.rows.len()], drawn: [true for _ in 0..r.rows.len()], leans: [0.0 for _ in 0..r.rows.len()] }
         for j in 0..r.names.len() {
             if r.names[j] == "chest" { p.turns[j] = at3(-0.9 * breath, 0.6 * slow, 0.0) }
             if r.names[j] == "head" { p.turns[j] = at3(0.7 * breath + 0.8 * slow, 4.0 * (a - 0.5).sin(), 0.0) }
