@@ -146,6 +146,17 @@ test "while pictures come too late the floor stays wet, but nothing is painted a
     let floats = wet_floats(wet, 0.0)
     assert floats[1] == 0.5 && floats[2] == 0.0
 }
+test "a wet floor whose numbers are infinite or none paints no mirror" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_lamp(false)
+    q.wet = .Some(kit.Wet { level: -0.5, much: 0.5 })
+    assert p.has_mirror(q)
+    for w in [kit.Wet { level: -0.5, much: std.f32.INFINITY }, kit.Wet { level: -std.f32.INFINITY, much: 0.5 }, kit.Wet { level: std.f32.NAN, much: 0.5 }] {
+        q.wet = .Some(w)
+        assert !p.has_mirror(q)
+    }
+}
 test "the floor's shader goes by the camera's own right, and divides by nothing" {
     // what no test here can see is what the card makes of it: these three were mistakes
     assert THING_WGSL.contains("vec2f(dot(s.normal, right), dot(s.normal, front))")
