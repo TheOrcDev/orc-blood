@@ -1,0 +1,49 @@
+namespace kit
+
+test "eyes see ahead, as far and as wide as they say, and whoever is close" {
+    let e = Eyes {}
+    assert e.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, -11.0)), []) && !e.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, -13.0)), [])
+    for side in [-1.0f32, 1.0] {
+        assert e.sees(Vec3 {}, 0.0, prey(way_of(degrees(50.0 * side), 0.0).times(8.0)), [])
+        assert !e.sees(Vec3 {}, 0.0, prey(way_of(degrees(60.0 * side), 0.0).times(8.0)), [])
+    }
+    assert e.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, 1.2)), []) && !e.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, 2.0)), [])
+    assert e.sees(Vec3 {}, std.f32.PI, prey(vec3(0.0, 0.0, 2.0)), [])
+    assert Eyes { wide: 7.0 }.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, 5.0)), [])
+    assert !e.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, std.f32.NAN)), [])
+}
+test "walls hide, and low ones only who is lower" {
+    let e = Eyes {}
+    let who = prey(vec3(0.0, 0.0, -8.0))
+    assert !e.sees(Vec3 {}, 0.0, who, [block(vec3(0.0, 1.25, -4.0), vec3(9.0, 2.5, 0.2))])
+    let low = [block(vec3(0.0, 0.6, -4.0), vec3(9.0, 1.2, 0.2))]
+    assert e.sees(Vec3 {}, 0.0, who, low) && !e.sees(Vec3 {}, 0.0, Prey { high: 0.6, ..who }, low)
+}
+test "a noise goes half as far through a wall" {
+    let n = Noise { at: vec3(0.0, 0.0, -6.0), loud: 9.0 }
+    let wall = [block(vec3(0.0, 1.0, -3.0), vec3(9.0, 6.0, 0.2))]
+    assert n.reaches(Vec3 {}, []) && !n.reaches(Vec3 {}, wall) && n.reaches(vec3(0.0, 0.0, -2.5), wall)
+    assert !n.reaches(vec3(0.0, 0.0, 4.0), [])
+}
+test "it gets sure by seeing, stays so a while, and forgets" {
+    let m = Memory {}
+    let there = vec3(1.0, 0.0, 2.0)
+    let steps = 0u64
+    let alert = 0u64
+    while m.level() != .Aware && steps < 26 { m.step(.Some(there)) ; steps += 1 ; if m.level() == .Alert { alert += 1 } }
+    // 0.4 s, a good part of it alert
+    assert steps >= 23 && steps <= 25 && alert > 12
+    let left = 0u64
+    while m.last.is_some() && left < 123 { assert m.last == .Some(there) ; m.step(.None) ; left += 1 }
+    assert left >= 119 && left <= 122 && m.level() == .Unaware && m.by.is_none()
+    m.told(there, .Sound)
+    // still so after the step in which it was told, whichever comes first
+    m.step(.None)
+    assert m.level() == .Aware && m.by == .Some(.Sound)
+    m.step(.None)
+    assert m.level() == .Alert
+    // somebody seen for a moment is no more than a doubt
+    let m = Memory {}
+    for _ in 0..12u64 { m.step(.Some(there)) }
+    assert m.level() == .Alert
+}
