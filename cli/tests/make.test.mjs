@@ -130,7 +130,7 @@ const part = (names, clips = [], ups = [-1, 0]) => {
   for (let i = 0; i < 3; i++) b.push(u(0), n(1, 0, 0, 0));
   for (const up of ups) b.push(u(up + 1), n(0, 1, 0));
   b.push(...text(names), u(clips.length));
-  for (const [name, seconds, rows, held = [], speed = 0, round = 0] of clips) { b.push(...text(name), n(seconds, speed), u(round, 2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x.slice(0, 2)), u(x[2] ?? 0)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
+  for (const [name, seconds, rows, held = [], speed = 0, round = 0, lands = held[0]?.[1] % 1 || 0] of clips) { b.push(...text(name), n(seconds, speed, lands), u(round, 2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x.slice(0, 2)), u(x[2] ?? 0)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
   const file = g.file(`${parts++}.part`);
   fs.writeFileSync(file, Buffer.concat(b));
   return [['thing', file]];

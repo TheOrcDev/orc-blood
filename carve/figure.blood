@@ -58,7 +58,7 @@ pub struct Rig { pub names: Vec<str>, pub bones: Vec<Bone>, rows: Vec<Row>, pair
 @derive(Copy)
 pub struct Held { pub joint: u64, pub from: f32, pub to: f32, pub on: Option<u64> = .None }
 /// One movement; `round`: it goes on from its end to its begin. Joint after joint within each moment: how it is turned against the one it hangs on, and how far it is from its place there.
-pub struct Track { pub name: str, pub round: bool, pub seconds: f32, pub speed: f32, pub moments: u64, pub sink: f32, pub held: Vec<Held>, pub turns: Vec<Turn>, pub by: Vec<V3> }
+pub struct Track { pub name: str, pub round: bool, pub seconds: f32, pub speed: f32, pub lands: f32 = 0.0, pub moments: u64, pub sink: f32, pub held: Vec<Held>, pub turns: Vec<Turn>, pub by: Vec<V3> }
 
 priv fn beyond(detail: str) -> Error { err(ErrorKind.InvalidInput, detail) }
 priv fn stick(up: i32, at: V3, b: V3, r: f32, soft: f32) -> Bone { Bone { up, at: (at.x, at.y, at.z), a: (at.x, at.y, at.z), b: (b.x, b.y, b.z), r, soft: soft * r } }
@@ -187,6 +187,8 @@ priv fn part(x: f32) -> f32 { x - x.floor() }
 /// `lifted`: how high in its swing it is, 0 to 1. `flat`: its heel has to lie just so.
 @derive(Copy)
 priv struct Step { off: V3, more: f32, toes: f32, lifted: f32 = 0.0, flat: bool = false }
+/// A heel rolls over the ground like a wheel: as long as the toes are still up, it is so far behind.
+priv fn rolled(high_up: f32, up: f32) -> V3 { at3(0.0, 0.0, -high(high_up, 0.0) * up) }
 /// How far the ball of a foot goes when its toes are lifted about the heel by the angle `up`.
 priv fn tipped(sole: V3, up: f32) -> V3 { turn(-up, 0.0, 0.0).of(sole).sub(sole) }
 /// While it stands it goes back just as fast as the ground, never eased.
@@ -202,7 +204,7 @@ priv fn step(w: Way, line: [V3], down: f32, t: f32, stride: f32, tall: f32) -> S
         let (back, s) = (at3(0.0, 0.0, mid - stride * a), a / w.duty)
         if !rolls { return Step { off: back, more: 0.40 * held(back.z / (0.58 * tall), -1.0, 1.0), toes: 0.0 } }
         let up = w.tiptoe * (1.0 - ramp(0.0, 0.2, s))
-        return Step { off: back.add(tipped(sole, up)), more: up - 0.55 * ramp(0.5, 1.0, s), toes: -up, flat: s < 0.5 }
+        return Step { off: back.add(tipped(sole, up)).add(rolled(line[2].y, up)), more: up - 0.55 * ramp(0.5, 1.0, s), toes: -up, flat: s < 0.5 }
     }
     let u = (a - w.duty) / (1.0 - w.duty)
     let up = (u * TAU * 0.5).sin()
@@ -210,15 +212,15 @@ priv fn step(w: Way, line: [V3], down: f32, t: f32, stride: f32, tall: f32) -> S
     let off = at3(0.0, w.lift * tall * lifted * (1.17 - 0.34 * u), mid + stride * (ramp(0.0, 1.0, u) - a))
     if !rolls { return Step { off, more: 0.40 * held(off.z / (0.58 * tall), -1.0, 1.0) - 0.45 * lifted, toes: 0.62 * lifted * (1.2 - 1.6 * u), lifted } }
     let (lean, land) = (mix(-0.55, w.tiptoe, ramp(0.0, 0.85, u)) - 0.25 * lifted * (1.0 - u), ramp(0.4, 1.0, u))
-    Step { off: off.add(tipped(sole, w.tiptoe * land)), more: lean, toes: -lean * ramp(0.0, 0.35, u), lifted }
+    Step { off: off.add(tipped(sole, w.tiptoe * land)).add(rolled(line[2].y, w.tiptoe * land)), more: lean, toes: -lean * ramp(0.0, 0.35, u), lifted }
 }
 
-/// Which joints of a leg are held, and when: the ball, and the heel as well where the foot rolls over it.
+/// Which joints of a leg are held, and when: the ball, and the heel as well where the foot rolls over it, both from when the sole is down.
 priv fn stays_of(w: Way, row: Row, pairs: u64) -> Vec<Held> {
     let (n, down) = (row.line.len(), lands(w.gait, row.pair, pairs, row.side))
     let ball = row.first + n - 1
     if n == 4 && row.line[3].z - row.line[2].z > (row.line[3].y - row.line[2].y).abs() {
-        [Held { joint: ball - 1, from: down, to: down + w.duty * 0.5 }, Held { joint: ball, from: down + w.duty * 0.2, to: down + w.duty }]
+        [Held { joint: ball - 1, from: down + w.duty * 0.2, to: down + w.duty * 0.5 }, Held { joint: ball, from: down + w.duty * 0.2, to: down + w.duty }]
     } else { [Held { joint: ball, from: down, to: down + w.duty }] }
 }
 
@@ -373,12 +375,16 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     }
     if worst > 0.0002 * h { fail beyond("in $name a leg is $worst m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
     let stays: Vec<Held> = []
-    for l in r.rows { if l.does == .Leg { for s in stays_of(w, l, r.pairs) { stays.push(s) } } }
+    let first: f32 = -1.0
+    for l in r.rows { if l.does == .Leg {
+        if first < 0.0 { first = part(lands(w.gait, l.pair, r.pairs, l.side)) }
+        for s in stays_of(w, l, r.pairs) { stays.push(s) }
+    } }
     // the last moment is the first again
     let all: Vec<Vec<Stand>> = []
     for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps)?) }
     let (turns, by) = told(r, all)
-    Track { name: name.clone(), round: true, seconds: steps / EACH, speed, moments: moments + 1, sink, held: with_hands(r, stays, with.view_of()), turns, by }
+    Track { name: name.clone(), round: true, seconds: steps / EACH, speed, lands: first, moments: moments + 1, sink, held: with_hands(r, stays, with.view_of()), turns, by }
 }
 /// Moments in the world as a file has them: each joint against the one it hangs on.
 priv fn told(r: Rig, moments: Vec<Vec<Stand>>) -> (Vec<Turn>, Vec<V3>) {

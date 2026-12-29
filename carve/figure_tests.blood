@@ -204,3 +204,26 @@ test "and so does the inner side of a beast's leg, under its breast" {
     }
 }
 priv fn whole_rig(lines: Vec<Line>) -> Rig fails { Error } { rig(Figure { lines: lines.clone(), moves: [] })? }
+
+test "a heel rolls over the ground and doesn't skid, however high its joint lies" {
+    for high_up in [0.05f32, 0.08, 0.11] {
+        let lines = [l.clone() for l in person() if l.does != .Leg]
+        lines.push(line("leg", .Leg, [(0.10, 0.94, 0.0), (0.10, 0.50, 0.015), (0.10, high_up, -0.03), (0.10, 0.025, 0.11)], 0.07, true))
+        let r = whole_rig(lines)?
+        let t = tracked(r, "Walk", .Walk, 1.3)?
+        let heel: u64 = 0
+        for j in 0..r.names.len() { if r.names[j] == "leg.L.heel" { heel = j } }
+        assert t.lands == 0.0
+        // while the toes come down, the lowest point of the heel goes back as fast as the ground
+        let was: Option<V3> = .None
+        for k in 0..t.moments {
+            let share = k.to_f32() / (t.moments - 1).to_f32()
+            if share > 0.3 { break }
+            let now = put_together(r, t, k)[heel]
+            let sole = now.q.of(at3(0.0, 0.025 - high_up, 0.14)).unit()
+            // the skin under the heel, as a wheel of that size has it
+            let under = at3(now.p.x, 0.0, now.p.z + t.speed * k.to_f32() / 30.0 + high_up * std.f32.atan2(sole.y, sole.z))
+            if was is .Some(p) { assert under.distance(at3(p.x, 0.0, p.z)) < 0.004 } ; was = .Some(under)
+        }
+    }
+}
