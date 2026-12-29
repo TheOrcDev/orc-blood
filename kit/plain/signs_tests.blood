@@ -139,7 +139,7 @@ test "a sign stands in front of open water after the sea is drawn" {
     assert sign > 0 && sea > 0 && sign > sea && p.wrong.is_empty()
 }
 
-test "signs beyond the quad limit are told of, and degree works while unsupported letters are told of" {
+test "signs beyond the quad limit stop the game, and degree works while unsupported letters become ?" {
     // exactly 16,000 quads (1600 * 10): fine
     let ok = Painter.new(1)
     ok.prepare([])
@@ -148,13 +148,13 @@ test "signs beyond the quad limit are told of, and degree works while unsupporte
     let _ = painted(mut ok, q_ok, 640, 360)
     assert ok.wrong.is_empty()
 
-    // over 16,000 quads: told via p.wrong
+    // over 16,000 quads: stops the game via p.wrong
     let over = Painter.new(1)
     over.prepare([])
     let q_over = a_picture()
     for _ in 0..1700u32 { q_over.sign(kit.Sign { at: kit.Vec3 {}, text: "0123456789" }) }
     let _ = painted(mut over, q_over, 640, 360)
-    assert over.wrong.contains("16000")
+    assert over.wrong.contains("16000") && over.wrong.contains("stops")
 
     // degree glyph ° renders cleanly without error
     let deg = Painter.new(1)
@@ -164,11 +164,15 @@ test "signs beyond the quad limit are told of, and degree works while unsupporte
     let cmds = painted(mut deg, q_deg, 640, 360)
     assert deg.wrong.is_empty() && of(cmds, OP_DRAW_SIGN_).any { w => w[0] == 6 && w[1] == 4 }
 
-    // unsupported non-ASCII character is drawn as '?' and reported
-    let bad = Painter.new(1)
-    bad.prepare([])
-    let q_bad = a_picture()
-    q_bad.sign(kit.Sign { at: kit.Vec3 {}, text: "21℃" })
-    let _ = painted(mut bad, q_bad, 640, 360)
-    assert bad.wrong.contains("Sign number 0") && bad.wrong.contains("ASCII")
+    // unsupported non-ASCII character renders as '?' and does NOT stop the game
+    let other = Painter.new(1)
+    other.prepare([])
+    let q_other = a_picture()
+    q_other.sign(kit.Sign { at: kit.Vec3 {}, text: "café" })
+    let _ = painted(mut other, q_other, 640, 360)
+    assert other.wrong.is_empty()
+    let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    assert sign_quads(mut a, kit.Sign { at: kit.Vec3 {}, text: "café" }, kit.Vec3 {}, 10) == 4
+    assert sign_quads(mut b, kit.Sign { at: kit.Vec3 {}, text: "caf?" }, kit.Vec3 {}, 10) == 4
+    assert same(a.view_of(), b.view_of())
 }

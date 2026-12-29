@@ -203,7 +203,7 @@ pub struct Sign {
     pub back: Option<Color> = .None
     /// Light of its own: 1 is as bright as white in the sun, from 3 on it spills over.
     pub glow: f32 = 1.2
-    /// Printable ASCII (32..126), newlines (`\n`) and `°` (degree); any other character draws as `?` and is reported.
+    /// Printable ASCII (32..126), newlines (`\n`) and `°` (degree); any other character shows as `?`.
     pub text: str = ""
 }
 
