@@ -77,6 +77,8 @@ priv fn called(l: Line, i: u64, n: u64) -> str {
 pub fn rig(c: Figure) -> Rig fails { Error } {
     if c.lines.len() == 0 || c.lines.len() > 40 { fail beyond("it has ${c.lines.len()} lines: 1 to 40") }
     if c.moves.len() > 100 { fail beyond("it has ${c.moves.len()} moves: at most 100") }
+    // before anything is made of them: names are written once for each joint
+    for i in 0..c.lines.len() { if c.lines[i].name.len() == 0 || c.lines[i].name.len() > 48 || c.lines[i].on.len() > 64 { fail beyond("line $i of its figure: a name has 1 to 48 letters, and what it hangs on at most 64") } }
     let tall: f32 = 1.0e30
     // the back first, for nearly everything hangs on it
     let (order, backs): (Vec<u64>, u64) = ([], 0)
@@ -90,7 +92,10 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
         for i in 0..n {
             let p = v(l.points[i])
             if !(p.x.abs() <= 1000.0 && p.y.abs() <= 1000.0 && p.z.abs() <= 1000.0) { fail beyond("point $i of its line ${l.name} is no number, or further than 1000 m away") }
-            if i > 0 && p.distance(v(l.points[i - 1])) < 0.0001 { fail beyond("two points of its line ${l.name} lie in the same place") }
+            // a line that does both sides lies on one of them, wherever its points were given
+            let was = v(l.points[if i > 0 { i - 1 } else { 0 }])
+            let (here, there) = if l.both { (at3(p.x.abs(), p.y, p.z), at3(was.x.abs(), was.y, was.z)) } else { (p, was) }
+            if i > 0 && !(here.distance(there) >= 0.0001) { fail beyond("two points of its line ${l.name} lie in the same place") }
         }
         if l.does == .Leg {
             let up = l.points[0].1 - l.points[n - 1].1
@@ -334,6 +339,7 @@ priv fn over_feet(w: Way, h: f32, round: f32, sink: f32) -> V3 { at3(w.sway * h 
 priv const EACH: f32 = 30.0
 /// One movement of a figure as its file has it, 30 moments a second, as the engine reads them.
 pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32) -> Track fails { Error } {
+    if name.len() == 0 || name.len() > 64 { fail beyond("the name of one of its moves has ${name.len()} letters: 1 to 64") }
     if r.pairs == 0 { fail beyond("$name needs legs: a line that does .Leg") }
     let (w, h) = (way_of(gait, r.pairs == 1), r.tall)
     if !(speed > 0.0 && speed < 1000.0) { fail beyond("$name goes $speed metres a second: that has to be above 0") }
@@ -361,7 +367,7 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32) -> Track fails { Error
         for k in 0..moments { worst = high(worst, stands(r, w, k.to_f32() / steps, goes, sink).1) }
         if worst <= 0.0002 * h { break }
     }
-    if worst > 0.0002 * h { fail beyond("in $name a leg is $worst m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
+    if !(worst <= 0.0002 * h) { fail beyond("in $name a leg is $worst m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
     let stays: Vec<Held> = []
     for l in r.rows { if l.does == .Leg { for s in stays_of(w, l, r.pairs) { stays.push(s) } } }
     let (turns, by): (Vec<Turn>, Vec<V3>) = ([], [])
