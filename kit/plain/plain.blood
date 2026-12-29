@@ -494,7 +494,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
     for i in 0..picture.lamps.len() {
         let l = picture.lamps[i]
-        if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite()) { p.says("Lamp number $i of the picture has a place, reach or brightness that is infinite or none at all (NaN). Something was divided by 0.") }
+        if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.clear.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or `clear` that is infinite or none at all (NaN). Something was divided by 0.") }
     }
     let lit_by = lights_of(picture, p.shines, others.lights(), p.ease.lamps)
     let lamps = floats_of(lit_by, picture.camera.at)

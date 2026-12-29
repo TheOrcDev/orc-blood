@@ -91,7 +91,9 @@ priv fn Painter.make_lamp_room(mut p: Painter) {
 
 /// How depth in a map goes with the distance ahead: `a + b / far`, 0 at `clear` and 1 at the lamp's reach.
 fn lamp_depth(l: Light) -> (f32, f32) {
-    let near = l.clear.clamp(0.02, l.reach * 0.5)
+    // never past the middle of its reach, also for a lamp that reaches only a few centimetres
+    let most = l.reach * 0.5
+    let near = l.clear.clamp(most.min(0.02), most)
     let a = l.reach / (l.reach - near)
     (a, -a * near)
 }

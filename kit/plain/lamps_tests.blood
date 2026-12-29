@@ -74,6 +74,20 @@ test "depth is 0 where a lamp's shadows begin and 1 where its light ends" {
     assert (a + b / 0.2).abs() < 0.0001
     assert (a + b / 6.0 - 1.0).abs() < 0.0001
 }
+test "a lamp that reaches a few centimetres has a depth as well" {
+    for reach in [0.04f32, 0.03, 0.001, 0.000001] { for clear in [0.15f32, 0.0, -1.0] {
+        let (a, b) = lamp_depth(Light { at: kit.Vec3 {}, reach, light: kit.UP, size: 0.0, casts: true, clear })
+        assert a.is_finite() && b.is_finite() && a > 1.0 && b < 0.0 && (a + b / reach - 1.0).abs() < 0.0001
+    } }
+    let q = a_lamp(true)
+    q.lamps[0].reach = 0.03
+    let p = ready([])
+    let _ = painted(mut p, q, 640, 360)
+    assert p.wrong.is_empty()
+    q.lamps[0].clear = std.f32.NAN
+    let _ = painted(mut p, q, 640, 360)
+    assert p.wrong.contains("`clear`")
+}
 priv fn sides_of(t: kit.Thing) -> Vec<u64> { let c = caster_of(t, 0, 0, (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))) ; [s for s in 0..6u64 if c.is_on(s, kit.Vec3 {}, 8.0)] }
 test "a thing is on every side that it reaches over, however it is turned, and on no other" {
     let long = kit.Thing { shape: .Box, at: kit.vec3(2.0, 0.0, 0.0), size: kit.vec3(0.2, 0.2, 9.0) }
@@ -116,6 +130,28 @@ test "a wet floor is one more look at everything, from below, and only from abov
     let _ = painted(mut low, q, 640, 360)
     assert low.mirror.wide == 0
     assert p.wrong.is_empty()
+}
+test "while pictures come too late the floor stays wet, but nothing is painted a second time for it" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let (dry, wet) = (a_lamp(false), a_lamp(false))
+    wet.wet = .Some(kit.Wet { level: -0.5, much: 0.5 })
+    // the cheapest step of the pace, and one that has room for what is fine
+    for (step, more) in [(0u64, 0u64), (2, 5), (0, 0)] {
+        p.ease = STEPS[step]
+        let without = of(painted(mut p, dry, 640, 360), OP_PASS_).len()
+        assert (step, of(painted(mut p, wet, 640, 360), OP_PASS_).len()) == (step, without + more)
+    }
+    // how wet it is comes to the card all the same, and that there is no mirror
+    let floats = wet_floats(wet, 0.0)
+    assert floats[1] == 0.5 && floats[2] == 0.0
+}
+test "the floor's shader goes by the camera's own right, and divides by nothing" {
+    // what no test here can see is what the card makes of it: these three were mistakes
+    assert THING_WGSL.contains("vec2f(dot(s.normal, right), dot(s.normal, front))")
+    assert THING_WGSL.contains("sqrt(max(s.roughness - 0.045, 0.0))")
+    assert THING_WGSL.contains("q.xy / max(q.z, 0.0001)")
+    assert THING_WGSL.contains("frame.wet.y > 0.0 && !in_mirror")
 }
 test "the floor shows a point where the eye would see it below" {
     let c = kit.camera(kit.vec3(0.0, 2.0, 5.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
