@@ -28,6 +28,8 @@ const g = game(({ write }) => {
   write('models/little_man.blood', shape('LittleMan', 'carve.low(carve.sdf_capsule(p, carve.at3(0.0, 0.2, 0.0), carve.at3(0.0, 1.4, 0.0), 0.18), carve.sdf_capsule(p, carve.at3(0.1, 1.4, 0.0), carve.at3(0.7, 1.4, 0.0), 0.07))', shown('blood part') + shown('blood moves')));
   write('models/strider.blood', shape('Strider', `{ let q = carve.at3(p.x.abs(), p.y, p.z)
         carve.low(carve.sdf_capsule(p, carve.at3(0.0, 0.86, 0.0), carve.at3(0.0, 1.5, 0.0), 0.12), carve.low(carve.sdf_capsule(q, carve.at3(0.10, 0.82, 0.0), carve.at3(0.10, 0.09, 0.0), 0.05), carve.sdf_capsule(q, carve.at3(0.10, 0.04, -0.03), carve.at3(0.10, 0.04, 0.12), 0.035))) }`, shown('blood figure')));
+  // the same one with the guide's acts in place of its gaits
+  write('models/striker.blood', fs.readFileSync(file('models/strider.blood'), 'utf8').replace('Strider', 'Striker').replace('for Strider', 'for Striker').replace(/^ {8}moves: \[.*\]\n/m, () => shown('blood acts')));
   write('models/two_ways.blood', shape('TwoWays', 'carve.sdf_sphere(p, 0.05)', shown('blood figure') + shown('blood part')));
   // what would once have been its movements: nothing of a game's JavaScript is ever run (a safety reader's way out of Node's vm)
   write('models/little_man.clips.mjs', `import fs from 'node:fs'; fs.writeFileSync('ran', 'x'); import('x').catch((e) => e.constructor.constructor('return process')().exit(9)); export default {};`);

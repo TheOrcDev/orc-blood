@@ -55,6 +55,7 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                 .Turn(joint, x, y, z) => {
                     let j = joint_of(r, name, joint)?
                     for l in r.rows { if l.does == .Leg && j >= l.first && j + 1 < l.first + l.line.len() { fail beyond("$name turns $joint, but the joints of a leg go where its foot needs them: .Put the leg, or turn ${r.names[l.first + l.line.len() - 1]}") } }
+                    for l in r.rows { if plumb(l) && j >= l.first && j < l.first + joints_of(l) { fail beyond("$name turns $joint, but that hangs straight down and swings by its weight: turn what it hangs on") } }
                     now.turns[j] = number(name, key.at, at3(x, y, z), 36000.0)?
                 }
                 .Body(x, y, z) => { now.body = number(name, key.at, at3(x, y, z), 1000.0)? }
@@ -118,6 +119,38 @@ priv struct Trail { from: Vec<V3>, ends: Vec<V3>, goes: Vec<V3>, fresh: bool }
 
 /// How a joint is turned between two poses: in degrees and not as turns, so that a wheel may go round.
 priv fn own(one: Pose3, two: Pose3, e: f32, j: u64) -> Turn { let d = one.turns[j].lerp(two.turns[j], e).mul(0.017453292) ; turn(d.x, d.y, d.z) }
+
+/// Whether a line that follows hangs straight down at rest: then it swings by its own weight, like a chain. Any other is held as it was carved, like a tail.
+priv fn plumb(row: Row) -> bool { let d = row.line[row.line.len() - 1].sub(row.line[0]) ; row.does == .Follow && d.y < -0.9 * d.length() }
+/// A chain on its way through a thirtieth of a second: what it hangs on goes from where it was to `top`. A metre of it swings back and forth in two seconds.
+priv fn swing(row: Row, top: V3, mut trail: Trail) {
+    let (first, count, small): (u64, u64, u64) = (row.first, row.line.len() - 1, 8)
+    let long: Vec<f32> = [row.line[k + 1].distance(row.line[k]) for k in 0..count]
+    if trail.fresh {
+        let at = top
+        for k in 0..count { at.y -= long[k] ; trail.ends[first + k] = at ; trail.goes[first + k] = at3(0.0, 0.0, 0.0) }
+    } else {
+        let dt = 1.0 / (EACH * small.to_f32())
+        for s in 0..small {
+            let from = trail.from[first].lerp(top, (s + 1).to_f32() / small.to_f32())
+            let was: Vec<V3> = [trail.ends[first + k] for k in 0..count]
+            for k in 0..count { trail.ends[first + k] = was[k].add(trail.goes[first + k].mul(dt)).add(at3(0.0, -9.81 * dt * dt, 0.0)) }
+            // every link back to its length, until all of them are
+            for _ in 0..12u64 { for k in 0..count {
+                let on = if k == 0 { from } else { trail.ends[first + k - 1] }
+                let d = trail.ends[first + k].sub(on)
+                let more = d.unit().mul(long[k] - d.length())
+                if k == 0 { trail.ends[first] = trail.ends[first].add(more) } else {
+                    trail.ends[first + k] = trail.ends[first + k].add(more.mul(0.5))
+                    trail.ends[first + k - 1] = trail.ends[first + k - 1].sub(more.mul(0.5))
+                }
+            } }
+            // the air takes a little of it
+            for k in 0..count { trail.goes[first + k] = trail.ends[first + k].sub(was[k]).mul((1.0 - 0.6 * dt) / dt) }
+        }
+    }
+    trail.from[first] = top
+}
 
 /// Every joint in the world between two poses, `s` of the way; and how much too short a limb is, and which.
 priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, mut trail: Trail) -> (Vec<Stand>, f32, u64) {
@@ -185,13 +218,24 @@ priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, mut trail: Trail) -> (Vec<
             }
             .Follow => {
                 let (at, on) = (hung.p, hung.q)
+                if plumb(row) {
+                    swing(row, at, mut trail)
+                    for k in 0..n - 1 {
+                        let j = first + k
+                        let lies = trail.ends[j].sub(if k == 0 { hung.p } else { trail.ends[j - 1] })
+                        let bone = row.line[k + 1].sub(row.line[k])
+                        on = aimed(on.of(bone), lies).after(on)
+                        all[j] = Stand { p: at, q: on }
+                        at = at.add(on.of(bone))
+                    }
+                    continue
+                }
                 for k in 0..n - 1 {
                     let j = first + k
                     let bone = row.line[k + 1].sub(row.line[k])
                     let long = bone.length()
                     on = on.after(own(one, two, e, j))
-                    // what hangs down at rest hangs by its weight, anything else is held as it was carved
-                    let goal = at.add(if bone.y < -0.8 * long { at3(0.0, -long, 0.0) } else { on.of(bone) })
+                    let goal = at.add(on.of(bone))
                     if trail.fresh { trail.ends[j] = goal ; trail.goes[j] = at3(0.0, 0.0, 0.0) } else {
                         // most of the way it is carried along, or a leap would throw it over the back
                         trail.ends[j] = trail.ends[j].add(at.sub(trail.from[j]).mul(0.75))

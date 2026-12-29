@@ -163,7 +163,8 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 - `.Body(x, y, z)` moves the hips, `.Crouch(0.6)` and `.Sit` lower them, `.Leap(0.5)` is the highest moment of a leap and the next key its landing. `.Stand`: all as at the begin.
 - `comes` says how a key is reached: `.Soft`, `.Hard` for a blow, `.Over` a little too far and back, `.Even` for a wheel.
 - **Who carries something carries it always:** `.GoWith("Walk", .Walk, 1.2, [..])` and `.RestWith("Idle", [..])` take `.Turn` and `.Hold` that stay so all the while: first `.Hold("arm.R", "chest", ..)`, then the other hand on it.
-- A thing without legs is lines that do `.Stiff`, and an `.Act` with `.Turn`: a door, a crane, a wheel. A chain or a tail does `.Follow` and swings after by itself.
+- A thing without legs is lines that do `.Stiff`, and an `.Act` with `.Turn`: a door, a crane, a wheel.
+- `.Follow` comes after by itself. What hangs straight down is a chain or a rope and swings by its weight, a metre of it back and forth in two seconds: give the act enough time to come to rest. Anything else is held as you carved it, like a tail.
 - A fall is an act whose last key lies on the ground.
 
 ### Movements by hand

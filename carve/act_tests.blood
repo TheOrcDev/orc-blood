@@ -32,7 +32,7 @@ test "a wheel goes all the way round, and a chain hangs down after the door has 
     assert put_together(r, t, 15)[w].q.of(at3(1.0, 0.0, 0.0)).distance(at3(0.0, 1.0, 0.0)) < 0.001
     assert put_together(r, t, 30)[w].q.of(at3(1.0, 0.0, 0.0)).distance(at3(-1.0, 0.0, 0.0)) < 0.001
     assert put_together(r, t, 60)[w].q.of(at3(1.0, 0.0, 0.0)).distance(at3(1.0, 0.0, 0.0)) < 0.001
-    let still = acted(r, "Wait", 1.0, [Key { at: 0.1, does: [.Turn("frame", 0.0, 0.0, 40.0)] }])?
+    let still = acted(r, "Wait", 9.0, [Key { at: 0.8, does: [.Turn("frame", 0.0, 0.0, 40.0)] }])?
     let c = index(r, "chain.1")
     assert put_together(r, still, still.moments - 1)[c].q.of(at3(0.0, -1.0, 0.0)).y < -0.97
 }
@@ -121,4 +121,27 @@ test "what can't go along with a gait is said" {
     assert std.text.contains(why_not_with(.Hold("arm.L", "chest", (0.0, 0.0, 3.0))), "too short")
     assert std.text.contains(why_not_with(.Crouch(0.5)), "belongs into an .Act")
     assert why_not_with(.Turn("head", 0.0, 20.0, 0.0)) == ""
+}
+
+test "a load on a rope swings on after its crane has stopped, as slowly as its length wants, and comes to rest" {
+    for (long, half) in [(1.0f32, 1.0f32), (0.25, 0.5)] {
+        let points = [(0.0f32, 2.0f32, 0.0f32), (0.0, 2.0 - long, 0.0)]
+        let r = whole([line("trolley", .Stiff, [(0.0, 2.0, 0.0), (0.0, 2.0, 0.3)], 0.05, false), line("rope", .Follow, points, 0.02, false)])?
+        let t = acted(r, "Drive", 12.0, [Key { at: 0.75, does: [.Body(0.0, 0.0, 1.0)], comes: .Even }])?
+        let (last, top) = (r.names.len() - 1, index(r, "trolley"))
+        let (crossed, most, late, was): (Vec<f32>, f32, f32, f32) = ([], 0.0, 0.0, 0.0)
+        for k in 31..t.moments {
+            let now = put_together(r, t, k)
+            let off = now[last].p.add(now[last].q.of(v(r.bones[last].b).sub(v(r.bones[last].at)))).z - now[top].p.z
+            if was != 0.0 && (off > 0.0) != (was > 0.0) && k < 180 { crossed.push(k.to_f32() / EACH) }
+            if k < 90 { most = high(most, off.abs()) }
+            if k > t.moments - 60 { late = high(late, off.abs()) }
+            was = off
+        }
+        assert most > 0.08
+        assert late < 0.12 * most
+        assert crossed.len() > 3
+        let mean = (crossed[crossed.len() - 1] - crossed[0]) / (crossed.len() - 1).to_f32()
+        assert (mean - half).abs() < 0.12 * half
+    }
 }
