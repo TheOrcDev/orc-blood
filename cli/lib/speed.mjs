@@ -18,6 +18,7 @@ export const help = `orc speed [PLAY] [--at TIME]... [--level low|medium|high] [
   Each moment is measured until three times count, and the middle one is told. A browser that somebody plays in never shows more than its
   screen can; what is over 60 here is what is left for a slower computer, or for more in the picture.
   --least 60     fails when a moment has fewer pictures a second. Without it nothing is too slow
+  Uses this computer's real graphics card fully: ask the person first, and never run it on a stranger's game.
   Close other games, films and builds first. Where orc can ask (on a Mac) it waits until the card is idle, and what was
   measured beside other work doesn't count: it is tried again, nine times at most.`;
 
@@ -33,7 +34,7 @@ export const middle = (all) => [...all].sort((a, b) => a.perSecond - b.perSecond
 function busy() {
   if (process.platform !== 'darwin') return null;
   try {
-    const all = [...execFileSync('ioreg', ['-r', '-d', '1', '-c', 'IOAccelerator'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).matchAll(/"Device Utilization %"=(\d+)/g)].map((m) => Number(m[1]));
+    const all = [...execFileSync('ioreg', ['-r', '-d', '1', '-c', 'IOAccelerator'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).matchAll(/"Device Utilization %"=(\d+)/g)].map((m) => Number(m[1]));
     return all.length ? Math.max(...all) : null;
   } catch { return null; }
 }
@@ -68,13 +69,13 @@ export async function speed(argv) {
   });
 }
 
-async function measure(stage, { play, asked, least, seed, level, size }) {
+export async function measure(stage, { play, asked, least, seed, level, size, quiet = idle, pause = wait }) {
   const failed = async () => ({ verdict: 'fail', problems: await stage.problems(), lines: [] });
   if (!stage.stands) return failed();
   const card = await stage.do('card');
   if (!card) return failed();
   if (card.fallback || /swiftshader|llvmpipe/i.test(card.name)) throw stopped('the browser got no real graphics card here, only one worked out in software', 'Run it on a computer with a graphics card, outside of a sandbox or a virtual machine.', 'the graphics card');
-  const begin = () => (play ? stage.do('again', { seed: String(play.seed), level: play.level, orders: play.orders }) : true);
+  const begin = () => stage.do('again', play ? { seed: String(play.seed), level: play.level, orders: play.orders } : { seed: String(seed), level: LEVELS[level] });
   let moments = [...new Set(asked)].sort((a, b) => a - b), here = 0;
   const go = async (n) => { for (let left = n; left > 0;) { const r = await stage.do('go', Math.min(600, left)); if (!r) return false; here += r.gone; left -= r.gone; if (r.over) break; } return true; };
   if (play) {
@@ -89,23 +90,25 @@ async function measure(stage, { play, asked, least, seed, level, size }) {
   let told = true;
   for (const moment of moments) {
     // from the beginning each time: measuring plays on, and a fast computer would come further than a slow one
-    if (play) { here = 0; if (!await begin()) return failed(); }
+    if (play || here) { here = 0; if (!await begin()) return failed(); }
     if (!await go(moment - here)) return failed();
     // all shaders are made for the first picture, which says nothing about the others
     if (!await stage.do('draw')) return failed();
     tell(`measuring at ${(moment / STEPS).toFixed(1)}s, about ${Math.ceil(TIMES * (LONG + 1.5) + 4)}s`);
-    if (!await stage.do('pace', 0.5, 0)) return failed();
+    const warm = await stage.do('pace', 0.5, 0);
+    if (!warm) return failed();
+    here += warm.steps;
     const all = [];
     for (let k = 0; k < MOST && all.filter((r) => r.counts).length < TIMES; k++) {
-      const before = await idle(10), r = await stage.do('pace', LONG, 0);
+      const before = await quiet(10), r = await stage.do('pace', LONG, 0);
       if (!r) return failed();
-      await wait(500);
-      const after = await idle(2);
+      await pause(500);
+      const after = await quiet(2);
       told &&= before !== null;
       here += r.steps;
       all.push({ ...summary(r), counts: (before ?? 0) < IDLE && (after ?? 0) < IDLE });
     }
-    await idle(10);
+    await quiet(10);
     const cpu = await used(), slow = await stage.do('pace', 2, STEPS);
     if (!slow) return failed();
     const share = (await used() - cpu) / slow.seconds * 100;
