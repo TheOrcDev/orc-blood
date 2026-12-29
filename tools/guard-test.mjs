@@ -434,6 +434,37 @@ try {
       ['corners that are no numbers', { corner: Buffer.alloc(CORNERS * 12, 255) }], ['more colours than corners', more('COLOR_0', { componentType: 5121, type: 'VEC4', count: 19 })], ['triangles with room between them', { change: (j) => { j.bufferViews[1].byteStride = 4; j.accessors[0].count = 99; } }], ['corners at an odd place', { change: (j) => { j.accessors[1].byteOffset = 1; j.accessors[1].count -= 1; } }], ['corners that call themselves triangles', { change: (j) => { j.bufferViews[2].target = 34963; } }],
       ['a picture of another kind than it says', { change: (j) => { j.images[0].mimeType = 'image/png'; } }], ['a picture that is none', { picture: Buffer.concat([Buffer.from('text'), text]) }], ['shapes that are no list', { change: (j) => { j.meshes = { length: 1 }; } }], ['its bytes elsewhere', { change: (j) => { j.buffers[0].uri = 'a.bin'; } }]]) found(`a model with ${what} is refused`, 'a.glb', glb(how), odd);
   }
+  // One merge commit on main excepted by exact full hash, author line only.
+  {
+    const KEPT = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', src = fs.readFileSync(guard, 'utf8'), badMail = at('zorgblatt', 'home.example-company.com');
+    const mk = (files, { author = badMail, committer = ME, message = 'merge' } = {}) => {
+      const dir = fs.mkdtempSync(path.join(base, 'a')), env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_COMMITTER_NAME: 'GitHub', GIT_AUTHOR_EMAIL: author, GIT_COMMITTER_EMAIL: committer, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS };
+      for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
+      const git = (...a) => execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' }).toString().trim();
+      git('init', '-q', '-b', 'main');
+      for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(dir, n), c);
+      git('add', '-A'); git('commit', '-q', '-m', message);
+      return { dir, env, git, id: git('rev-parse', 'HEAD') };
+    };
+    const withKept = (q, id) => {
+      const copy = path.join(fs.mkdtempSync(path.join(base, 'g')), 'guard.mjs');
+      const patched = src.replace(KEPT, id);
+      if (patched === src) throw Error('expected hash not found in guard.mjs');
+      fs.writeFileSync(copy, patched);
+      return spawnSync('node', [copy, '--need-words'], { cwd: q.dir, env: q.env, encoding: 'utf8' });
+    };
+    const ok = mk({ 'a.md': 'fine' });
+    want('an unexcepted commit with that author line is caught', spawnSync('node', [guard, '--need-words'], { cwd: ok.dir, env: ok.env, encoding: 'utf8' }), 1, 'hidden one');
+    want('the excepted commit passes when only its author line carries the address', withKept(ok, ok.id), 0);
+    fs.writeFileSync(path.join(ok.dir, 'b.md'), 'fine'); ok.git('add', 'b.md'); ok.git('commit', '-q', '-m', 'second');
+    want('the same author address in any other commit is still caught', withKept(ok, ok.id), 1, 'hidden one');
+    const badMsg = mk({ 'a.md': 'fine' }, { message: 'mentions zorgblatt' });
+    want('a finding in the excepted commit\'s message is still caught', withKept(badMsg, badMsg.id), 1, 'line 2 of the list');
+    const badFile = mk({ 'a.md': 'zorgblatt' });
+    want('a finding in the excepted commit\'s files is still caught', withKept(badFile, badFile.id), 1, 'line 2 of the list');
+    const badComm = mk({ 'a.md': 'fine' }, { committer: badMail });
+    want('a bad committer address in the excepted commit is still caught', withKept(badComm, badComm.id), 1, 'hidden one');
+  }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);
 process.exit(bad ? 1 : 0);
