@@ -74,6 +74,19 @@ test('the cat has a coat, four moving paws and a tail', { skip: systemClang() < 
   assert.ok(Math.abs(chest[4 * 76] - chest[4 * 60]) > 0.008, 'still breathing after the glance');
   const paw = (joint, frame, point) => place('Pounce', joint, frame, point);
   for (const side of ['L', 'R']) {
+    // At rest the elbow points back and the wrist comes forward.
+    const lean = (end) => {
+      const [, y, z] = doc.nodes.find((n) => n.name === `front.${side}.${end}`).translation;
+      return Math.atan2(z, -y) * 180 / Math.PI;
+    };
+    const elbow = lean('heel') - lean('lower');
+    assert.ok(elbow >= 25 && elbow <= 35, 'elbow bend ' + elbow);
+    assert.ok(lean('heel') - lean('foot') > 5, 'wrist bend');
+    const print = (i) => place('Sit', `front.${side}.foot`, i);
+    const start = print(0);
+    for (const i of [21, 36, 47, 66]) {
+      assert.ok(Math.hypot(...print(i).map((x, j) => x - start[j])) < 0.001, 'front paw held in Sit');
+    }
     const front = (frame) => paw(`front.${side}.foot`, frame);
     const hind = (frame) => paw(`hind.${side}.foot`, frame);
     // The front paws rise first and meet the ground first. Stay long through the arc.
