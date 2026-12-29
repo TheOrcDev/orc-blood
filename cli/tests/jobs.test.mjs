@@ -1,0 +1,113 @@
+// What finished jobs leave in a game: large pictures have to reach the graphics card before they fill the game's memory.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { launch } from '../lib/browser.mjs';
+import { Game, WAITING } from '../web/game.js';
+import { game as folder } from './kit.mjs';
+
+/** A game whose module only keeps what it is given, until `orc_clear`. */
+function game() {
+  const g = Object.create(Game.prototype), held = [];
+  g.i = {
+    send: (name, bytes) => { assert.equal(name, 'orc_job_done'); held.push(bytes.length); },
+    receive: (name) => { assert.equal(name, 'orc_commands'); return new Uint8Array([held.length]); },
+    call: (name) => { assert.equal(name, 'orc_clear'); held.length = 0; },
+  };
+  return { g, waits: () => held.reduce((n, b) => n + b, 0) };
+}
+const picture = { length: WAITING / 4 };
+
+test('many large pictures go to the card while the game still loads', () => {
+  const { g, waits } = game(), flushed = [];
+  g.flush = (stream) => flushed.push(stream[0]);
+  for (let i = 0; i < 10; i++) { g.jobDone(picture); assert.ok(waits() < WAITING, `${waits()} bytes wait`); }
+  assert.deepEqual(flushed, [4, 4]);
+  assert.equal(waits(), 2 * picture.length, 'the rest waits for the first picture');
+});
+
+test('what a picture took with it no longer counts', () => {
+  const { g } = game(), flushed = [], { call } = g.i;
+  g.i.call = (name) => { if (name !== 'orc_draw') call(name); };
+  g.flush = (stream) => flushed.push(stream[0]);
+  for (let i = 0; i < 3; i++) { g.jobDone(picture); g.jobDone(picture); g.draw(1, 1); }
+  assert.deepEqual(flushed, []);
+});
+
+test('who has no card and looks at no picture lets them go', () => {
+  const { g, waits } = game();
+  g.i.receive = () => assert.fail('nobody needs a copy');
+  g.drops = true;
+  for (let i = 0; i < 10; i++) { g.jobDone(picture); assert.ok(waits() < WAITING, `${waits()} bytes wait`); }
+});
+
+test('without a card they stay where they are', () => {
+  const { g, waits } = game();
+  for (let i = 0; i < 5; i++) g.jobDone(picture);
+  assert.equal(waits(), 5 * picture.length);
+});
+
+/** The test game with four jobs whose results are 100 MB together, so that they reach the card while it loads. The first one
+ *  makes a buffer with the number `made`. */
+const heavy = (made) => folder(({ swap }) => {
+  swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub asked: u32 = 0\n    pub jobs: u32 = 0\n');
+  swap('game/web.blood', '@export("orc_words")', `@export("orc_job")
+pub fn c_job(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let n = 0u32
+    if g.asked < 4 { n = copy_out(mut out, "work"); g.asked += 1 }
+    std.hot.box_put(h, move g)
+    n
+}
+@export("orc_run_job")
+pub fn c_run_job(_job: [u8], mut _out: [u8]) -> u32 { 25000000 }
+@export("orc_job_done")
+pub fn c_job_done(h: u64, _result: [u8]) {
+    let g = std.hot.box_take<Game>(h)
+    if g.jobs == 0 { for word in [1u32, 3, ${made}, 16, 0x40] { g.out.push_u32_le(word) } }
+    g.jobs += 1
+    std.hot.box_put(h, move g)
+}
+@export("orc_words")`);
+});
+
+test('a strip of a play begins anew on an empty card', async () => {
+  const g = heavy(50);
+  try {
+    const { code, json } = await g.orc('see', 'win', '--strip', '2', '--size', '160x90', '--json');
+    assert.equal(code, 0, JSON.stringify(json.problems));
+    assert.equal(json.pictures, 2);
+  } finally { g.end(); }
+});
+
+test('commands that make no sense stop the page while it loads, too', async () => {
+  const g = heavy(0), browser = await launch(), o = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'open', '--json'], { cwd: g.at, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ORC_NO_BROWSER: '1' } });
+  const over = new Promise((done) => { o.on('close', done); });
+  try {
+    let said = '';
+    const url = await new Promise((done, fail) => { o.stdout.on('data', (d) => { said += d; try { done(JSON.parse(said).url); } catch { /* not all of it yet */ } }); over.then(() => fail(Error(`it ended: ${said}`))); });
+    const page = await browser.newPage();
+    await page.goto(url);
+    await page.locator('#stop').waitFor({ timeout: 20000 });
+    assert.match(await page.locator('#stop').innerText(), /The game stopped[\s\S]*the object number 0 is out of range/);
+  } finally { await browser.close(); o.kill(); await over; g.end(); }
+});
+
+test('orc play has no card, and large pictures don\'t fill the memory there either', async () => {
+  // Eight jobs of 25 MB each. The game stops when more than 110 MB of them wait, as a real one does at its limit.
+  const g = heavy(50);
+  const file = g.file('game/web.blood'), text = fs.readFileSync(file, 'utf8');
+  const swap = (t, a, b) => { assert.ok(t.includes(a), a); return t.replace(a, b); };
+  let t = swap(text, 'if g.asked < 4 ', 'if g.asked < 8 ');
+  t = swap(t, '    g.jobs += 1\n', '    g.jobs += 1\n    g.waits += 25\n    assert g.waits <= 110\n');
+  t = swap(t, '    g.out.clear()\n', '    g.out.clear()\n    g.waits = 0\n');
+  fs.writeFileSync(file, t);
+  const own = g.file('game/game.blood');
+  fs.writeFileSync(own, swap(fs.readFileSync(own, 'utf8'), '    pub jobs: u32 = 0\n', '    pub jobs: u32 = 0\n    pub waits: u32 = 0\n'));
+  try {
+    const { code, json } = await g.orc('play', 'win', '--json');
+    assert.equal(code, 0, JSON.stringify(json.problems ?? json));
+  } finally { g.end(); }
+});
