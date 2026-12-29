@@ -4,10 +4,16 @@
 export const FORMATS = [null, 'rgba8unorm', 'rgba8unorm-srgb', 'rgba16float', 'depth32float', 'r8unorm', 'rg16float', 'r16float'];
 const FORMAT_BYTES = { rgba8unorm: 4, 'rgba8unorm-srgb': 4, bgra8unorm: 4, rgba16float: 8, depth32float: 4, r8unorm: 1, rg16float: 4, r16float: 2 };
 function mipBytes(width, height, layers, mips, format) {
-  const bpp = FORMAT_BYTES[format] ?? 0;
+  const bpp = Object.hasOwn(FORMAT_BYTES, format) ? FORMAT_BYTES[format] : 0;
   if (!bpp) return 0;
   let pixels = 0, w = width, h = height;
-  for (let i = 0; i < mips; i++) { pixels += w * h; w = Math.max(1, w >>> 1); h = Math.max(1, h >>> 1); }
+  const cap = Math.min(mips, 32);
+  for (let i = 0; i < cap; i++) {
+    pixels += w * h;
+    if (w === 1 && h === 1) break;
+    w = Math.max(1, w >>> 1);
+    h = Math.max(1, h >>> 1);
+  }
   return pixels * layers * bpp;
 }
 export const COMPARE = ['always', 'less', 'greater', 'greater-equal', 'equal'];
@@ -130,6 +136,8 @@ export class Host {
           case 4: {
             const [, width, height, layers, mips, format, usage] = w.subarray(a, a + 7);
             if (!width || !height || !layers || !mips) bad(`texture ${id} is ${width} x ${height} with ${layers} layers and ${mips} sizes`, 'None of them may be 0.');
+            const maxMips = Math.floor(Math.log2(Math.max(width, height))) + 1;
+            if (mips > maxMips) bad(`texture ${id} asks for ${mips} sizes, and ${width} x ${height} can have at most ${maxMips}`, 'A texture has at most floor(log2(max(width, height))) + 1 mip levels.');
             const fmt = this.format(format);
             const texture = device.createTexture({ size: [width, height, layers], mipLevelCount: mips, format: fmt, usage: usage | GPUTextureUsage.COPY_DST });
             // Textures drawn into (GPUTextureUsage.RENDER_ATTACHMENT = 0x10: depth, shadows, glow, reflections) count in screenBytes.

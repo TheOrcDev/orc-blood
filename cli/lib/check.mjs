@@ -284,7 +284,6 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   ]);
   if (seen.stop) notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
   else {
-    for (const f of seen.files ?? []) asked.add(f);
     problems.push(...seen.problems);
     add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`);
     if (seen.checkpoints > 0 || seen.checkpointProblems.length > 0) {
@@ -303,7 +302,9 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
     for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
   });
-  if (asked.size) hints.push(...weightHints(weighModels(game, [...asked])));
+  // Keep `asked` strictly for kept plays (publish.mjs distinguishes startup vs replay usage); union with first-picture files only for weightHints.
+  const weighed = new Set([...asked, ...(seen.files ?? [])]);
+  if (weighed.size) hints.push(...weightHints(weighModels(game, [...weighed])));
   const later = !seen.stop && seen.checkpoints > 0
     ? `shaders and errors outside the first second and the ${seen.checkpoints} checked replay ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'}`
     : 'shaders and errors that show only later in the game than the first second';

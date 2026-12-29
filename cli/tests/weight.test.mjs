@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { HEAVY, decodedPictureBytes, formatMemoryLine, heaviestModels, weighGlb, weighModels, weightHints } from '../lib/weight.mjs';
-import { Host } from '../web/host.js';
+import { FORMATS, Host } from '../web/host.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -103,10 +103,12 @@ test('decodedPictureBytes computes exact RGBA8+mip bytes and halves without enla
   assert.equal(decodedPictureBytes([3000, 1500], 1024), decodedPictureBytes([750, 375], 1024));
   assert.equal(decodedPictureBytes([3000, 1500], 512), decodedPictureBytes([375, 187], 512));
 
-  // Invalid dimensions safely return 0.
+  // Invalid dimensions and non-positive maxSide safely return 0 without hanging.
   assert.equal(decodedPictureBytes([0, 100], 1024), 0);
   assert.equal(decodedPictureBytes([-1, 100], 1024), 0);
   assert.equal(decodedPictureBytes([100000, 100], 1024), 0);
+  assert.equal(decodedPictureBytes([64, 64], 0), 0);
+  assert.equal(decodedPictureBytes([64, 64], -8), 0);
   assert.equal(decodedPictureBytes(null, 1024), 0);
 });
 
@@ -136,7 +138,7 @@ test('weighGlb deduplicates by (image, way), counts nodes, and distinguishes sta
   // Two nodes * ((100+50)*64 + (300+150)*4) = 2 * (9600 + 1800) = 22800
   assert.equal(sw.geometryBytes, 22800);
 
-  // Figure: every material with pictures counts (even unreferenced material #2) + 12 extra bytes per corner.
+  // Figure: every material with pictures counts (even unreferenced material #1) + 108 B/corner (64 corners + 32 crew verts + 12 skin).
   const figGlb = syntheticGlb({
     images: [[1024, 1024], [2048, 2048]],
     materials: [
@@ -151,7 +153,25 @@ test('weighGlb deduplicates by (image, way), counts nodes, and distinguishes sta
   assert.equal(fw.figure, true);
   assert.equal(fw.pictures, 2);
   assert.equal(fw.textureBytes.high, one1024 + decodedPictureBytes([2048, 2048], 2048));
-  assert.equal(fw.geometryBytes, 100 * 76 + 300 * 4);
+  assert.equal(fw.geometryBytes, 100 * 108 + 300 * 4);
+  assert.equal(fw.geometryBytes, 12000);
+
+  // Static model: materials on an orphan mesh (not referenced by any node) are ignored, matching models.blood.
+  const orphanGlb = makeGlb({
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: 33 }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 33 }],
+    images: [{ bufferView: 0, mimeType: 'image/png' }],
+    textures: [{ source: 0 }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    accessors: [{ componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    nodes: [],
+  }, [fakePng(2048, 2048)]);
+  const ow = weighGlb(orphanGlb);
+  assert.equal(ow.pictures, 0);
+  assert.equal(ow.textureBytes.high, 0);
+  assert.equal(ow.geometryBytes, 0);
 });
 
 test('weighModels matches starter arena and space weights and stays quiet on both', () => {
@@ -207,6 +227,15 @@ test('weighModels skips broken .glb safely, ranks top 5, and emits one hint acro
     assert.equal(top[0].path, 'assets/m0.glb');
     assert.equal(top[1].path, 'assets/m1.glb');
     assert.equal(top[4].path, 'assets/m4.glb');
+
+    // Relative paths like 'assets/sub.glb' resolve to assets/assets/sub.glb and do not alias assets/sub.glb.
+    fs.mkdirSync(path.join(assets, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(assets, 'sub.glb'), syntheticGlb({ images: [[512, 512]], materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }], primitives: [{ material: 0, verts: 10, indices: 30 }] }));
+    fs.writeFileSync(path.join(assets, 'assets', 'sub.glb'), syntheticGlb({ images: [[1024, 1024]], materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }], primitives: [{ material: 0, verts: 10, indices: 30 }] }));
+    const nested = weighModels(tmp, ['assets/sub.glb']);
+    assert.equal(nested.models.length, 1);
+    assert.equal(nested.models[0].path, 'assets/assets/sub.glb');
+    assert.equal(nested.models[0].textureBytes.high, decodedPictureBytes([1024, 1024], 2048));
 
     // Exceeds high (> 750 MB) and medium if we add a second big model: still only ONE hint naming the worst level and others.
     fs.writeFileSync(path.join(assets, 'm6.glb'), syntheticGlb({
@@ -277,13 +306,35 @@ test('Host.memory counts buffers, sampled textures, render-attachment screenByte
       peakWaitingBytes: bigStream.byteLength,
     });
 
-    // 3) Unknown format must never produce NaN.
+    // 3) Every non-null entry in FORMATS plus code 0 (bgra8unorm) counts exact expected nonzero bytes.
+    const expectedBpp = { rgba8unorm: 4, 'rgba8unorm-srgb': 4, bgra8unorm: 4, rgba16float: 8, depth32float: 4, r8unorm: 1, rg16float: 4, r16float: 2 };
+    let runningTex = expectedTex;
+    for (let code = 0; code < FORMATS.length; code++) {
+      const fmt = code === 0 ? 'bgra8unorm' : FORMATS[code];
+      if (!fmt) continue;
+      assert.ok(Object.hasOwn(expectedBpp, fmt), `test expectedBpp missing ${fmt}`);
+      host.run(streamOf([4, 7, 100 + code, 4, 4, 1, 1, code, 0x04]));
+      runningTex += 4 * 4 * expectedBpp[fmt];
+      assert.equal(host.memory().textureBytes, runningTex, `format ${fmt} (code ${code})`);
+    }
+
+    // Unknown screen format must never produce NaN.
     host.screenFormat = 'unknown-format-xyz';
     host.run(streamOf([4, 7, 5, 16, 16, 1, 1, 0, 0x04]));
     assert.equal(Number.isNaN(host.memory().textureBytes), false);
-    assert.equal(host.memory().textureBytes, expectedTex);
+    assert.equal(host.memory().textureBytes, runningTex);
 
-    // 4) clear() zeroes every counter including peakWaitingBytes.
+    // 4) Impossible mipLevelCount (e.g. 0xffffffff or > floor(log2(max(w,h)))+1) is rejected before createTexture.
+    let createdOnBadMips = false;
+    const origCreateTex = device.createTexture;
+    device.createTexture = (d) => { createdOnBadMips = true; return origCreateTex(d); };
+    const t0 = performance.now();
+    assert.throws(() => host.run(streamOf([4, 7, 999, 16, 16, 1, 0xffffffff, 1, 0x04])), /can have at most 5/);
+    assert.equal(createdOnBadMips, false);
+    assert.ok(performance.now() - t0 < 500, 'huge mipLevelCount must reject immediately');
+    device.createTexture = origCreateTex;
+
+    // 5) clear() zeroes every counter including peakWaitingBytes.
     host.clear();
     assert.deepEqual(host.memory(), {
       textureBytes: 0,
@@ -299,4 +350,53 @@ test('Host.memory counts buffers, sampled textures, render-attachment screenByte
     if (prevBufUsage === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = prevBufUsage;
     if (prevTexUsage === undefined) delete globalThis.GPUTextureUsage; else globalThis.GPUTextureUsage = prevTexUsage;
   }
+});
+
+test('weighGlb resists crafted DoS inputs (many nodes*primitives, repeated bad JPEG, 1e308 counts)', () => {
+  // 1) 1e308 accessor count must never poison totals with Infinity or NaN.
+  const hugeCount = makeGlb({
+    asset: { version: '2.0' },
+    accessors: [{ componentType: 5126, count: 1e308, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    nodes: [{ mesh: 0 }],
+  });
+  const hc = weighGlb(hugeCount);
+  assert.equal(Number.isFinite(hc.geometryBytes), true);
+  assert.equal(hc.geometryBytes, 0);
+
+  // 2) Many nodes sharing a mesh with many primitives stays linear and fast.
+  const manyPrims = Array.from({ length: 1000 }, () => ({ attributes: { POSITION: 0 } }));
+  const manyNodes = Array.from({ length: 5000 }, () => ({ mesh: 0 }));
+  const quadMesh = makeGlb({
+    asset: { version: '2.0' },
+    accessors: [{ componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: manyPrims }],
+    nodes: manyNodes,
+  });
+  const t0 = performance.now();
+  const qm = weighGlb(quadMesh);
+  assert.ok(performance.now() - t0 < 500, 'nodes * primitives must stay linear');
+  assert.equal(qm.geometryBytes, 5000 * 1000 * (3 * 64 + 3 * 4));
+
+  // 3) Figure with thousands of materials referencing one bad JPEG scans it at most once.
+  const badJpeg = Buffer.alloc(65536);
+  badJpeg[0] = 0xff; badJpeg[1] = 0xd8;
+  for (let i = 2; i < badJpeg.length; i += 2) { badJpeg[i] = 0xff; badJpeg[i + 1] = 0x01; }
+  const manyMats = Array.from({ length: 2000 }, () => ({ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }));
+  const badFig = makeGlb({
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: badJpeg.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: badJpeg.length }],
+    images: [{ bufferView: 0, mimeType: 'image/jpeg' }],
+    textures: [{ source: 0 }],
+    materials: manyMats,
+    accessors: [{ componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    nodes: [{ mesh: 0 }],
+    skins: [{ joints: [0] }],
+  }, [badJpeg]);
+  const t1 = performance.now();
+  const bf = weighGlb(badFig);
+  assert.ok(performance.now() - t1 < 500, 'repeated bad JPEG must be memoized');
+  assert.equal(bf.pictures, 0);
 });

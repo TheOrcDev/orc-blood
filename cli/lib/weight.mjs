@@ -1,7 +1,6 @@
-// What a game's models and figures weigh on the graphics card, worked out from their .glb files without running WebGPU.
-// Uses MB = 1,000,000 bytes everywhere to match engine limits and measurements.
+// Estimated GPU weight of a game's .glb models and figures, worked out from file headers without running WebGPU.
+// Estimates use skins.length > 0 as a figure heuristic and exclude morph-target storage buffers; MB = 1,000,000 bytes everywhere.
 import fs from 'node:fs';
-import path from 'node:path';
 import { pictureSize, readGlb } from './glb.mjs';
 import { assetsOf } from './project.mjs';
 
@@ -11,12 +10,14 @@ export const LEVEL_SIDES = { low: 512, medium: 1024, high: 2048 };
 export const HEAVY = { low: 250e6, medium: 450e6, high: 750e6 };
 
 const MAX_DIM = 65536;
+const MAX_COUNT = 1e8;
+const MAX_GLB_BYTES = 128 * 1024 * 1024;
 const mb = (n) => Math.round(n / 1e6);
 const mb1 = (n) => (n / 1e6).toFixed(1);
 
 /** Decoded RGBA8 + full mip-chain GPU bytes for a picture of [width, height] capped at `maxSide`. Never enlarges. */
 export function decodedPictureBytes(size, maxSide) {
-  if (!Array.isArray(size)) return 0;
+  if (!Array.isArray(size) || !(Number.isInteger(maxSide) && maxSide > 0)) return 0;
   let [w, h] = size;
   if (!(Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && w <= MAX_DIM && h <= MAX_DIM)) return 0;
   while (w > maxSide || h > maxSide) { w = Math.max(1, w >>> 1); h = Math.max(1, h >>> 1); }
@@ -37,12 +38,20 @@ export function weighGlb(bytes) {
   const meshes = json.meshes ?? [], materials = json.materials ?? [], textures = json.textures ?? [];
   const images = json.images ?? [], views = json.bufferViews ?? [], accessors = json.accessors ?? [];
 
-  // Static models decode only materials shown by a mesh; figures decode every material with pictures (figures.blood).
+  // Static models decode only materials reached through scene nodes (kit/plain/models.blood); figures decode every material with pictures (figures.blood).
   const matIndices = new Set();
   if (figure) {
     for (let i = 0; i < materials.length; i++) matIndices.add(i);
   } else {
-    for (const m of meshes) for (const p of m.primitives ?? []) if (Number.isInteger(p.material) && p.material >= 0 && p.material < materials.length) matIndices.add(p.material);
+    const seenMeshes = new Set();
+    for (const node of json.nodes ?? []) {
+      const meshIdx = node?.mesh;
+      if (!Number.isInteger(meshIdx) || meshIdx < 0 || meshIdx >= meshes.length || seenMeshes.has(meshIdx)) continue;
+      seenMeshes.add(meshIdx);
+      for (const p of meshes[meshIdx].primitives ?? []) {
+        if (Number.isInteger(p.material) && p.material >= 0 && p.material < materials.length) matIndices.add(p.material);
+      }
+    }
   }
 
   const sourceOf = (ref) => {
@@ -54,7 +63,21 @@ export function weighGlb(bytes) {
   };
 
   // Deduplicate by (imageIndex, way) as Painter.set_for does: baseColor & emissive = colour, normal = normal, metallicRoughness = data.
-  const seenPics = new Map();
+  // Memoize pictureSize per image index (including null) so repeated materials never rescan a bad bufferView.
+  const seenPics = new Map(), imgSizes = new Map();
+  const sizeOfImage = (imgIdx) => {
+    if (imgSizes.has(imgIdx)) return imgSizes.get(imgIdx);
+    let size = null;
+    const bvIdx = images[imgIdx]?.bufferView;
+    if (Number.isInteger(bvIdx) && bvIdx >= 0 && bvIdx < views.length) {
+      const v = views[bvIdx], off = v.byteOffset ?? 0, len = v.byteLength ?? 0;
+      if (Number.isSafeInteger(off) && Number.isSafeInteger(len) && off >= 0 && len > 0 && off + len <= bin.length) {
+        size = pictureSize(bin.subarray(off, off + len));
+      }
+    }
+    imgSizes.set(imgIdx, size);
+    return size;
+  };
   for (const k of matIndices) {
     const mat = materials[k], pbr = mat?.pbrMetallicRoughness ?? {};
     const uses = [
@@ -68,11 +91,7 @@ export function weighGlb(bytes) {
       if (imgIdx === null) continue;
       const key = `${imgIdx}:${way}`;
       if (seenPics.has(key)) continue;
-      const bvIdx = images[imgIdx]?.bufferView;
-      if (!Number.isInteger(bvIdx) || bvIdx < 0 || bvIdx >= views.length) continue;
-      const v = views[bvIdx], off = v.byteOffset ?? 0, len = v.byteLength ?? 0;
-      if (!Number.isInteger(off) || !Number.isInteger(len) || off < 0 || len <= 0 || off + len > bin.length) continue;
-      const size = pictureSize(bin.subarray(off, off + len));
+      const size = sizeOfImage(imgIdx);
       if (size) seenPics.set(key, size);
     }
   }
@@ -84,32 +103,39 @@ export function weighGlb(bytes) {
     for (const [lv, cap] of Object.entries(LEVEL_SIDES)) textureBytes[lv] += decodedPictureBytes(size, cap);
   }
 
-  // Corners are 64 bytes on the card (plus 12 bytes for joints and weights on figures), indices 4 bytes.
-  const cornerBytes = figure ? 76 : 64;
-  let geometryBytes = 0;
-  for (const node of json.nodes ?? []) {
-    const meshIdx = node?.mesh;
-    if (!Number.isInteger(meshIdx) || meshIdx < 0 || meshIdx >= meshes.length) continue;
-    for (const p of meshes[meshIdx].primitives ?? []) {
+  // Static corners are 64 bytes on the card (Painter.mesh); figures upload 64 B corners + 32 B Crew verts (VERT_FLOATS=8) + 12 B skin = 108 B (excludes morph-target storage). Indices are 4 bytes.
+  // Precompute per-mesh bytes once in O(primitives) so many nodes sharing one mesh stay O(nodes).
+  const cornerBytes = figure ? 108 : 64;
+  const safeAdd = (a, b) => Math.min(Number.MAX_SAFE_INTEGER, a + b);
+  const meshBytes = meshes.map((m) => {
+    let bytes = 0;
+    for (const p of m.primitives ?? []) {
       const posIdx = p.attributes?.POSITION;
       if (!Number.isInteger(posIdx) || posIdx < 0 || posIdx >= accessors.length) continue;
       const verts = accessors[posIdx]?.count;
-      if (!Number.isInteger(verts) || verts < 0) continue;
+      if (!Number.isSafeInteger(verts) || verts < 0 || verts > MAX_COUNT) continue;
       let inds = verts;
       if (p.indices !== undefined) {
         if (!Number.isInteger(p.indices) || p.indices < 0 || p.indices >= accessors.length) continue;
         const c = accessors[p.indices]?.count;
-        if (!Number.isInteger(c) || c < 0) continue;
+        if (!Number.isSafeInteger(c) || c < 0 || c > MAX_COUNT) continue;
         inds = c;
       }
-      geometryBytes += verts * cornerBytes + inds * 4;
+      bytes = safeAdd(bytes, verts * cornerBytes + inds * 4);
     }
+    return bytes;
+  });
+  let geometryBytes = 0;
+  for (const node of json.nodes ?? []) {
+    const meshIdx = node?.mesh;
+    if (!Number.isInteger(meshIdx) || meshIdx < 0 || meshIdx >= meshBytes.length) continue;
+    geometryBytes = safeAdd(geometryBytes, meshBytes[meshIdx]);
   }
 
   const totalBytes = {
-    low: textureBytes.low + geometryBytes,
-    medium: textureBytes.medium + geometryBytes,
-    high: textureBytes.high + geometryBytes,
+    low: safeAdd(textureBytes.low, geometryBytes),
+    medium: safeAdd(textureBytes.medium, geometryBytes),
+    high: safeAdd(textureBytes.high, geometryBytes),
   };
   return { figure, pictures: seenPics.size, maxSide, textureBytes, geometryBytes, totalBytes };
 }
@@ -123,15 +149,17 @@ export function weighModels(gameDir, askedFiles) {
     medium: { textureBytes: 0, geometryBytes: 0, totalBytes: 0 },
     high: { textureBytes: 0, geometryBytes: 0, totalBytes: 0 },
   };
-  for (const raw of askedFiles ?? []) {
-    if (typeof raw !== 'string') continue;
-    const rel = raw.startsWith('assets/') ? raw.slice(7) : raw;
-    if (!rel.toLowerCase().endsWith('.glb') || seen.has(rel)) continue;
+  for (const rel of askedFiles ?? []) {
+    if (typeof rel !== 'string' || !rel.toLowerCase().endsWith('.glb') || seen.has(rel)) continue;
     seen.add(rel);
     const full = assets.get(rel);
     if (!full) continue;
     let w;
-    try { w = weighGlb(fs.readFileSync(full)); } catch { continue; }
+    try {
+      const st = fs.lstatSync(full);
+      if (!st.isFile() || st.size > MAX_GLB_BYTES) continue;
+      w = weighGlb(fs.readFileSync(full));
+    } catch { continue; }
     models.push({ path: `assets/${rel}`, ...w });
     for (const lv of ['low', 'medium', 'high']) {
       totals[lv].textureBytes += w.textureBytes[lv];

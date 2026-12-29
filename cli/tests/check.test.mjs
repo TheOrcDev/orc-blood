@@ -282,4 +282,12 @@ test('orc check warns with one LOOK hint for heavy loaded .glb models, ignores u
     const res = await bad.orc('check', '--json');
     assert.equal(res.code, 0, JSON.stringify(res.json));
   } finally { bad.end(); }
+
+  // 4. First-picture requests do not pollute judge().asked when there are no kept plays (publish keeps startup vs replay usage distinct).
+  const noPlay = game();
+  try {
+    const { asked, answer } = await judge(noPlay.at, false, false);
+    assert.equal(answer.verdict, 'pass', JSON.stringify(answer.problems));
+    assert.deepEqual([...asked], []);
+  } finally { noPlay.end(); }
 });
