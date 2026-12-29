@@ -660,8 +660,8 @@ function without(doc, bin, gone) {
   doc.accessors = doc.accessors.filter((_, i) => !dead.has(i));
   doc.bufferViews = doc.bufferViews.filter((_, i) => !deadViews.has(i));
   for (const x of [...doc.accessors.flatMap(viewsOf), ...images]) if (x.bufferView !== undefined) x.bufferView = view[x.bufferView];
-  for (const l of lists) for (const k of Object.keys(l)) l[k] = accessor[l[k]];
-  for (const p of pieces) if (p.indices !== undefined) p.indices = accessor[p.indices];
+  for (const l of lists) for (const k of Object.keys(l)) if (isWhole(l[k]) && l[k] < accessor.length) l[k] = accessor[l[k]];
+  for (const p of pieces) if (isWhole(p.indices) && p.indices < accessor.length) p.indices = accessor[p.indices];
   for (const s of doc.skins ?? []) if (s.inverseBindMatrices !== undefined) s.inverseBindMatrices = accessor[s.inverseBindMatrices];
   for (const a of doc.animations) for (const s of a.samplers) { s.input = accessor[s.input]; s.output = accessor[s.output]; }
   return Buffer.concat(parts);

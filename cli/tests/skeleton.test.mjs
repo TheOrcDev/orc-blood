@@ -443,6 +443,9 @@ test('a clip that is replaced takes its numbers along, and what others use stays
   const odd = applyMoves(readSkeleton(file((d) => { d.nodes[0].extensions = { VENDOR_numbers: { accessor: long } }; })), walk);
   assert.equal(readGlb(odd.bytes).json.accessors[long].count, 500);
   assert.equal(read(odd.bytes, long), read(from, long));
+  const malformed = { attributes: { POSITION: { toString: 1 }, NORMAL: 'length' }, indices: { toString: 1 }, targets: [{ POSITION: { toString: 1 }, NORMAL: '0' }] };
+  const moved = applyMoves(readSkeleton(file((d) => { d.meshes[0].primitives = [malformed]; })), walk);
+  assert.deepEqual(readGlb(moved.bytes).json.meshes[0].primitives, [malformed]);
   for (const primitives of [7, [null], [{ attributes: 3, targets: 'x' }]]) applyMoves(readSkeleton(file((d) => { d.meshes[0].primitives = primitives; })), walk);
 });
 
