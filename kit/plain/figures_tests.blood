@@ -271,6 +271,18 @@ test "the corners lie in the crew's order with their materials, and what glows i
     w.actor(dark)
     s.cast.pose(mut w, mut s.p)
     assert s.cast.lights().is_empty()
+    // with `lights: false` it lights nothing, and still glows as much
+    let still = post(20.0, kit.Vec3 {})
+    still.lights = false
+    let v = kit.Picture.new()
+    v.actor(still)
+    s.cast.pose(mut v, mut s.p)
+    assert s.cast.lights().is_empty() && s.cast.looks.len() == 4 && s.cast.looks[3] == 0.0
+    // a lamp carried on a joint keeps its priority
+    let borne = kit.Picture.new()
+    borne.lamp_on(post(2.0, kit.Vec3 {}), "hand", kit.Lamp { at: kit.Vec3 {}, color: kit.rgb(0xFF0000), priority: true })
+    s.cast.pose(mut borne, mut s.p)
+    assert borne.lamps.len() == 1 && borne.lamps[0].priority
 }
 /// How often a text stands in what goes to the page.
 fn times(all: [u8], text: str) -> u64 {

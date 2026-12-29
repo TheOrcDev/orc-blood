@@ -75,6 +75,9 @@ pub struct Thing {
     pub casts: bool = true
     /// Whether the shadows of others fall on it. Not for clouds, mist or smoke made as shapes: sharp shadows make snow of them.
     pub shaded: bool = true
+    /// Whether its glow lights what is near it. false: it still glows and spills over, and takes none of the lamps that a picture
+    /// has, so a wall of glowing panels leaves them to the lamps that matter.
+    pub lights: bool = true
 }
 
 /// A coloured light that reaches so many metres.
@@ -89,6 +92,9 @@ pub struct Lamp {
     pub casts: bool = false
     /// What is nearer to it than this, in metres, throws no shadow from it: its own flame, glass and handle.
     pub clear: f32 = 0.15
+    /// It is never left out for what only glows: a warning light, a beacon, the lamp over the goal. Of more such lamps than a level
+    /// has room for, those that count most for what the camera sees are kept.
+    pub priority: bool = false
 }
 
 /// A floor with water on it: what lies at this height and looks up mirrors all that stands on it, sharply in puddles and softly on damp
@@ -194,7 +200,8 @@ pub struct Picture {
 }
 
 pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new() } }
-/// The sixteen that count most for what the camera sees are used, twelve on the medium level and four on low.
+/// The sixteen that count most for what the camera sees are used, twelve on the medium level and four on low. One that may never be
+/// left out: `p.lamps.push(kit.Lamp { at, color, reach, bright, priority: true })`.
 pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 
 pub fn Picture.add(mut p: Picture, thing: Thing) { p.things.push(thing) }

@@ -106,6 +106,8 @@ struct Painter {
     /// The corners of a box round each mesh.
     boxes: Vec<(kit.Vec3, kit.Vec3)>
     lamp_maps: LampMaps = LampMaps {}
+    /// The lights of the last picture: how many there were, and how many it had room for.
+    lamp_count: LampCount = LampCount {}
     mirror: Mirror = Mirror {}
     beam_room: BeamRoom = BeamRoom {}
     /// For each mesh the materials' pictures, by their place in `sets`.
@@ -496,7 +498,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.clear.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or `clear` that is infinite or none at all (NaN). Something was divided by 0.") }
     }
-    let lit_by = lights_of(picture, p.shines, others.lights(), p.ease.lamps)
+    let (lit_by, lamp_count) = counted_lights(picture, p.shines, others.lights(), p.ease.lamps)
+    p.lamp_count = lamp_count
     let lamps = floats_of(lit_by, picture.camera.at)
     let inner = p.ease.size(width, height)
     if p.pace.is_none() {
@@ -806,8 +809,14 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: u32, 
         water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if p.sea.is_some() { 1.0 } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), 0.0,
     ]) && put(mut b, lamps) && put(mut b, Vec.filled(LAMPS * 8 - lamps.len(), 0.0f32))
 }
-/// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is.
-struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32, casts: bool = false, clear: f32 = 0.15 }
+/// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is. `priority`: never
+/// left out for one without it.
+struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32, casts: bool = false, clear: f32 = 0.15, priority: bool = false }
+/// How many lights a picture had, and how many of them the level had room for. Only for looking: nothing of the game reads it.
+@derive(Copy, Eq, Show)
+struct LampCount { cap: u64 = 0, total: u64 = 0, kept: u64 = 0, priority: u64 = 0, priority_kept: u64 = 0 }
+fn LampCount.left_out(c: LampCount) -> u64 { c.total - c.kept }
+fn LampCount.priority_left_out(c: LampCount) -> u64 { c.priority - c.priority_kept }
 /// The lamps that count most for what the camera sees, eight numbers each: place and reach, light and size. What glows is a
 /// lamp too, whether the game says so or not.
 fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> { lamps_of(p, shines, [], most) }
@@ -821,27 +830,38 @@ priv fn floats_of(lamps: [Light], eye: kit.Vec3) -> Vec<f32> {
     }
     out
 }
-fn lights_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<Light> {
+fn lights_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<Light> { counted_lights(p, shines, more, most).0 }
+/// The same, and how many there were.
+fn counted_lights(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> (Vec<Light>, LampCount) {
     let all: Vec<Light> = []
-    for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts: l.casts && l.clear.is_finite(), clear: l.clear }) } }
+    for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 {
+        let casts = l.casts && l.clear.is_finite()
+        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts, clear: l.clear, priority: l.priority })
+    } }
     for t in p.things { glowing(t, shines, mut all) }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size }) }
-    let weighed: Vec<(f32, u64)> = []
+    let weighed: Vec<(bool, f32, u64)> = []
     for i in 0..all.len() {
         let l = all[i]
         // one behind the camera counts too, as far as its light comes round
         let away = l.at.minus(p.camera.at)
         let far = (away.length() - l.reach).max(0.0) + (-away.dot(p.camera.ahead) - l.reach).max(0.0) * 10.0
-        weighed.push((l.light.length() * l.reach / (1.0 + far * far) / (4.0 + away.length()), i))
+        weighed.push((l.priority, l.light.length() * l.reach / (1.0 + far * far) / (4.0 + away.length()), i))
     }
-    // the strongest first, and of equal ones the first
-    weighed.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
-    [all[weighed[k].1].clone() for k in 0..std.num.min(weighed.len(), most)]
+    // those with priority first, then the strongest, and of equal ones the first
+    weighed.sort_by { (a: (bool, f32, u64), b: (bool, f32, u64)) -> std.Ordering =>
+        if a.0 != b.0 { if a.0 { .Less } else { .Greater } } else if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { a.2.cmp(b.2) } }
+    let kept = std.num.min(weighed.len(), most)
+    let count = LampCount { cap: most, total: all.len(), kept }
+    for k in 0..weighed.len() { if weighed[k].0 { count.priority += 1 ; if k < kept { count.priority_kept += 1 } } }
+    ([all[weighed[k].2].clone() for k in 0..kept], count)
 }
 /// Adds the lights that a glowing thing throws on what is near it.
 priv fn glowing(t: kit.Thing, shines: [Vec<Shine>], mut all: Vec<Light>) {
     // it is told of where the things are written
     if !(t.at.is_finite() && t.size.is_finite() && t.glow.is_finite() && t.turn.apply(t.size).is_finite()) { return }
+    // it glows all the same: thing_bytes keeps its glow
+    if !t.lights { return }
     if t.shape is .Model(n) {
         if n.to_u64() >= shines.len() { return }
         let big = (t.size.x.abs() + t.size.y.abs() + t.size.z.abs()) / 3.0
