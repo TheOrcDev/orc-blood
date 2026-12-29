@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.eyes(hero, level)` makes a `kit.FirstPerson` camera for a walker. It reports footfalls and landings. `eye.ray()` keeps the same aim with head bob on or off.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks
