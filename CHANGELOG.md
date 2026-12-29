@@ -8,6 +8,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `orc make` and `orc move`: in an `.Act`, the shoulder blade of a front leg goes up with a paw that is lifted, as it does in a walk. Before, it only slid ahead and back. A model that is made already stays as it is.
+- `docs/models.md` says what ends a `.Leap`: the first key without it. And in which order a `.Turn` with more than one number goes: about z, then y, then x.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks
