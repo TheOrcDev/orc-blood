@@ -127,6 +127,15 @@ test('the cat has a coat, four moving paws and a tail', { skip: systemClang() < 
 
   // Sample the carving itself. The draft picture loses detail at this scale.
   fs.appendFileSync(g.file('.orc/make/models/cat.blood'), `
+test "tufts follow the cheek and ear on both sides" {
+    let cat = Cat {}
+    for sign in [-1.0f32, 1.0f32] {
+        assert cat.body(carve.at3(0.070 * sign, 0.307, 0.218)) < 0.0
+        assert cat.body(carve.at3(0.067 * sign, 0.390, 0.211)) < 0.0
+        assert cat.body(carve.at3(0.079 * sign, 0.307, 0.218)) > 0.0
+    }
+}
+
 test "the belly rises from the ribs towards the hind legs" {
     let cat = Cat {}
     assert cat.body(carve.at3(0.0, 0.173, 0.069)) < 0.0

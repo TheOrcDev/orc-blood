@@ -108,7 +108,26 @@ impl carve.Shape for Cat {
             let calf = oval(q, 43.0, 151.0, -109.0, 27.0, 42.0, 46.0)
             d = join(d, carve.low(front, join(hind, calf, 15.0)), 18.0)
         }
-        // Longer tufts at the ruff and along the back.
+        // Only a few locks break the outline. The paint carries the finer hair.
+        if q.z > 170.0 && q.y > 188.0 {
+            if q.y > 343.0 {
+                d = locks(d, q, carve.at3(58.0, 377.0, 219.0), carve.at3(-1.0, 9.0, -2.0), carve.at3(9.0, 13.0, -8.0))
+            } else if q.y > 276.0 {
+                d = locks(d, q, carve.at3(58.0, 315.0, 231.0), carve.at3(0.0, 11.0, -3.0), carve.at3(12.0, -8.0, -13.0))
+            } else {
+                d = locks(d, q, carve.at3(9.0, 239.0, 200.0), carve.at3(4.0, 12.0, 9.0), carve.at3(2.0, -18.0, 7.0))
+            }
+        } else if q.z < -490.0 {
+            d = locks(d, q, carve.at3(8.0, 275.0, -530.0), carve.at3(-2.0, 6.0, 5.0), carve.at3(3.0, 13.0, -14.0))
+        } else if q.y > 75.0 && q.y < 225.0 {
+            if q.z > 45.0 {
+                d = locks(d, q, carve.at3(46.0, 129.0, 99.0), carve.at3(3.0, 12.0, -4.0), carve.at3(2.0, -16.0, -9.0))
+            } else if q.z < -104.0 {
+                d = locks(d, q, carve.at3(46.0, 173.0, -158.0), carve.at3(4.0, 12.0, -5.0), carve.at3(3.0, -16.0, -11.0))
+            } else {
+                d = locks(d, q, carve.at3(23.0, 189.0, -11.0), carve.at3(2.0, 3.0, -13.0), carve.at3(4.0, -12.0, -14.0))
+            }
+        }
         if d.abs() < 5.0 && q.y > 165.0 && q.z < 237.0 {
             d -= carve.Noise { seed: 39 }.perlin3(q.x * 0.21, q.y * 0.19 - q.z * 0.08, q.z * 0.08).value * 1.55 * carve.ramp(165.0, 195.0, q.y) * carve.ramp(237.0, 201.0, q.z)
         }
@@ -137,6 +156,21 @@ priv fn fly(at: f32, high: f32, pitch: f32, fore: f32, hind: f32) -> carve.Key {
 priv fn join(a: f32, b: f32, width: f32) -> f32 { carve.sdf_smin_cubic(a, b, width) }
 priv fn oval(p: carve.V3, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32) -> f32 {
     carve.sdf_ellipsoid(p.sub(carve.at3(x, y, z)), carve.at3(w, h, d))
+}
+
+// Three tapered locks. The longest lies between two shorter ones.
+priv fn locks(skin: f32, p: carve.V3, root: carve.V3, gap: carve.V3, way: carve.V3) -> f32 {
+    let from = p.sub(root)
+    if from.dot(from) > 2500.0 { return skin }
+    let d = skin
+    for i in 0..3u32 {
+        let side = i.to_f32() - 1.0
+        let q = from.sub(gap.mul(side))
+        let hair = way.mul(1.0 - 0.21 * side.abs() + 0.06 * side)
+        let t = carve.held(q.dot(hair) / hair.dot(hair), 0.0, 1.0)
+        d = join(d, q.sub(hair.mul(t)).length() - carve.mix(6.6, 1.6, t), 4.0)
+    }
+    d
 }
 
 priv fn limb(p: carve.V3, knee: carve.V3, heel: carve.V3, z: f32, wide: f32) -> f32 {
