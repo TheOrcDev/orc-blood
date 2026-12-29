@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- When there are more than eight clips, `orc move` shows new and replaced clips first. The order in the file stays the same.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

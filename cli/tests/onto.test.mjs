@@ -443,6 +443,27 @@ test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps co
   assert.match(JSON.stringify(selfClobber.json), /not write over the file it read/);
 });
 
+test('the sheet makes room for replaced and appended clips without reordering the file', { skip }, async () => {
+  const { json: doc, bin } = readGlb(buildTwoLegGlb());
+  const old = Array.from({ length: 8 }, (_, i) => `Old${i}`);
+  doc.animations = [...old, 'Idle'].map((name) => ({ ...doc.animations[0], name }));
+  const many = game(({ write }) => {
+    write('models/walker.blood', WALKER_BLOOD);
+    write('raw/many.glb', makeGlb(doc, bin));
+  });
+  try {
+    const { code, json } = await many.orc('move', 'walker', '--onto', 'raw/many.glb', '--json');
+    assert.equal(code, 0, JSON.stringify(json.problems));
+    const made = ['Idle', 'Walk', 'Strike'];
+    assert.deepEqual(json.figure.clips.map((c) => c.name), [...old, ...made]);
+    assert.deepEqual(json.clipsShown.map((c) => c.name), [...made, ...old.slice(0, 5)]);
+    for (const row of json.clipsShown) {
+      const clip = json.figure.clips.find((c) => c.name === row.name);
+      assert.ok(Math.abs(row.seconds.at(-1) - Number(clip.seconds)) < 0.001, row.name);
+    }
+  } finally { many.end(); }
+});
+
 test('repo figure/files/strider.glb (cm units) keeps its own Walk/Stand clips, replaces Wave, and overwrites its own output', { skip }, async () => {
   const strider = await g.orc('move', 'strider_wave', '--onto', 'raw/strider.glb', '--json');
   assert.equal(strider.code, 0, JSON.stringify(strider.json));
