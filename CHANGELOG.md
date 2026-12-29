@@ -8,18 +8,31 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.2.0 (2026-12-29)
+
+With contributions from dnh33 ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and BriyanPatel ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
+
 ### New
 
 - `About.add_models(["a.glb", "b.glb"])` adds several models in one call in order, without deep fluent chaining.
+- `orc publish --one-file` now reports per-asset raw, compressed, and embedded sizes, compression (`gzip` or `none`), and observed usage (`startup`, `replay`, `both`, or `unknown`) in both `--json` (`assets` and `summary`) and text output, while keeping unrequested user assets embedded for safety.
 - `orc model --measure FILE.glb FILE.glb` only measures, many models at once and in a moment, without the engine and without a browser. It says that nobody has seen them.
 - `orc see` names words that run out of the box they begin in, or out of the picture, and by how much. It measures them where they are drawn, with the real letters.
-- Lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Without it a lamp lights as before.
+- Lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. A lamp with `casts: true` has priority by itself so decorative glow can't push it out. Without it a lamp lights as before.
 - A wet floor that mirrors what stands on it, with puddles: `p.wet = .Some(kit.Wet { level: 0.0, much: 0.4 })`. On the low level it mirrors only the sky.
 - Beams of sunlight or moonlight in dusty air: `p.beams = .Some(kit.Beams { much: 0.15, reach: 18.0 })`.
+- `orc make NAME` makes a model out of a shape written as formulas, `models/NAME.blood`: triangles, baked pictures, joints and movements. It needs clang 16 or newer, and no other program. `docs/models.md` is its guide; `docs/looks.md` says when to take it and when `sculpt.mjs`. It runs what lies in `models/` as programs, without rights to files, programs or the network: still not in a game that you don't trust. It writes only over its own models.
+- Models of `orc make` weigh about half of what the same pictures weigh as plain JPEGs: they are written in passes from coarse to fine, with codes made for each, and the shape in fewer bytes.
+- `docs/looks.md` has the numbers of a closed hall by night.
 - `orc publish` packs the game and its models, and the page unpacks them: a smaller download from any host, without settings. What is packed and can't be opened again, or is over 512 MB then, keeps a game from being published: nobody could say whether something private is in it.
 - `orc speed` measures how many pictures a second this computer's own graphics card draws and how much of the processor the game takes (on a Mac, leaving out what other programs disturbed). Loads the real card fully: ask the person first, and never run it on a stranger's game.
 - `orc see --film --sound` mixes synchronized game audio offline at 48 kHz stereo (Opus track) directly on the deterministic replay clock, with optional `--sound-events FILE` JSON output. Without `--sound`, `--film` stays single-track and silent.
+- `priority: true` on a `kit.Lamp`: things that glow can't push it out of the lights that a level has room for, four on low. `lights: false` on a `kit.Thing` or a `kit.Actor`: it glows and blooms and lights nothing, so it takes no lamp's place. Without them every picture is as before.
+- Sparks, flashes and lines of light that stay at a figure's joint while it walks, turns and swings its arm: `p.sprite_on(g.man, "hand.R", sprite)` for a muzzle flash, `p.line_on(g.man, "hand.R", barrel, to, width, color, bright)` for a tracer or a laser, `p.tether(from, to, ..)` between two ends with `kit.at_joint(..)`, and `p.lamp_held(..)` for a light that turns with the hand. `orc check` knows their joint names.
+- Baked interior reflection maps for smooth metal and glass: `.reflection("hall.jpg")` in `about` (2:1 PNG or JPEG below `assets/`) and `p.reflect = .Some(kit.Reflect { map: 0, mix: 1.0, bright: 1.0, yaw: 0.0 })` in `draw`. Without `p.reflect`, mirrors show the sky as before.
+- Depth-tested in-world text surfaces for cockpit readouts and control panels: `p.sign(kit.Sign { at, turn, wide, high, size, color, back, glow, text })`, using a deterministic built-in monospaced SDF font with tabular digit widths. Games without `p.sign` are unchanged.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
+- Kept `.play` scripts may add `see [LABEL]` or `see at TIME [LABEL]` render checkpoints: `orc check` renders those moments in the same headless WebGPU browser, checks shader/GPU/blank-frame errors with an exact `orc see` repro command, and with `--save-shots` saves PNGs under `.orc/check/`. Plays without `see` behave identically.
 - `.mouse(.Point).even()`: `point_x` has the same measure as `point_y`, and `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)` goes exactly through the arrow in a window of any shape. Without `.even()` everything is as before.
 - `.touch()`: a game that can be played with one finger says so. A phone then begins it without the notice about a keyboard, and a tap with `.mouse(.Point)` counts where it lands. More fingers than one are passed over. Tried in a browser that plays a phone, and on no real phone yet. Without `.touch()` everything is as before.
 - `.modifiers()`: opts a game into receiving bound `Control*` or `Alt*` keys (and bound keys held with them) in the browser while keeping unbound shortcuts and `Meta*` browser-owned. Without `.modifiers()` everything is as before, and `orc check` and `orc open` now emit `LOOK` hints when a game binds `Control*`, `Alt*` or `Meta*` or pairs `Control*` with `KeyW`/`KeyT`/`KeyN`.

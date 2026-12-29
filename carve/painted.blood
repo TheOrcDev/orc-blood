@@ -1,0 +1,160 @@
+/// From a net of triangles to its pictures: colour, relief, and light, roughness and metal, all worked out from the shape itself.
+namespace carve
+
+/// The way out of the solid.
+fn way_out<F: Shape>(f: F, p: V3, e: f32, fine: bool) -> V3 {
+    let (a, b, c, d) = (at3(1.0, -1.0, -1.0), at3(-1.0, -1.0, 1.0), at3(-1.0, 1.0, -1.0), at3(1.0, 1.0, 1.0))
+    let g = at3(0.0, 0.0, 0.0)
+    for w in [a, b, c, d] { let q = p.add(w.mul(e)) ; g = g.add(w.mul(if fine { f.dist(q) } else { f.body(q) })) }
+    g.unit()
+}
+
+/// Follows a line from `out` metres before `p` against `n` until it meets the solid. If it doesn't within `deep` behind p, it stays at p.
+fn meet<F: Shape>(f: F, p: V3, n: V3, out: f32, deep: f32, fine: bool) -> V3 {
+    let start = out
+    // in a corner the line may begin inside a neighbour
+    if f.body(p) < -0.003 {
+        // a thinned triangle cuts through an edge here: out of the stone first, or it would be painted as black as its inside
+        for _ in 0..6u64 { if f.body(p.add(n.mul(start))) > 0.0 { break } ; start += 0.012 }
+    } else { for _ in 0..6u64 { if f.body(p.add(n.mul(start))) > 0.0 { break } ; start = start * 0.5 } }
+    let t: f32 = 0.0
+    for _ in 0..90u64 {
+        let q = p.add(n.mul(start - t))
+        let d = if fine { f.dist(q) } else { f.body(q) }
+        if d < 0.00004 { return q }
+        t += high(d * 0.55, 0.00012)
+        if t > start + deep { return p }
+    }
+    p.add(n.mul(start - t))
+}
+
+
+fn key(p: V3) -> (u32, u32, u32) { ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits(), (p.z + 0.0).to_bits()) }
+/// Normals that are the same for all corners in one place, large faces first, so that no seam shows.
+pub fn even_normals(mut m: Mesh3D) {
+    let sums = Map.new<(u32, u32, u32), V3>()
+    let k: u64 = 0
+    while k + 2 < m.indices.len() {
+        let (a, b, c) = (m.positions[m.indices[k].to_u64()], m.positions[m.indices[k + 1].to_u64()], m.positions[m.indices[k + 2].to_u64()])
+        let n = b.sub(a).cross(c.sub(a))
+        for p in [a, b, c] {
+            let id = key(p)
+            let old = sums.get(id) ?? at3(0.0, 0.0, 0.0)
+            sums.insert(id, old.add(n))
+        }
+        k += 3
+    }
+    for i in 0..m.positions.len() { m.normals[i] = (sums.get(key(m.positions[i])) ?? at3(0.0, 1.0, 0.0)).unit() }
+}
+
+/// Leans the normals of a triangle that looks away from them towards it. After the thinning a few in narrow grooves do.
+pub fn leaned(mut m: Mesh3D) {
+    for _ in 0..12u64 {
+        let more = Map.new<(u32, u32, u32), V3>()
+        let k: u64 = 0
+        while k + 2 < m.indices.len() {
+            let (i, j, l) = (m.indices[k].to_u64(), m.indices[k + 1].to_u64(), m.indices[k + 2].to_u64())
+            let n = m.positions[j].sub(m.positions[i]).cross(m.positions[l].sub(m.positions[i])).unit()
+            let along = n.dot(m.normals[i].add(m.normals[j]).add(m.normals[l]))
+            if along < 0.05 { for v in [i, j, l] { let id = key(m.positions[v]) ; let old = more.get(id) ?? at3(0.0, 0.0, 0.0) ; more.insert(id, old.add(n.mul(0.35))) } }
+            k += 3
+        }
+        for i in 0..m.positions.len() { m.normals[i] = m.normals[i].add(more.get(key(m.positions[i])) ?? at3(0.0, 0.0, 0.0)).unit() }
+    }
+}
+
+/// How much light from around comes to a place, felt with thin cones into the half that it looks at.
+fn openness<F: Shape>(f: F, p: V3, n: V3) -> f32 {
+    let side = if n.y.abs() < 0.9 { at3(0.0, 1.0, 0.0) } else { at3(1.0, 0.0, 0.0) }
+    let a = side.cross(n).unit()
+    let b = n.cross(a)
+    let sum: f32 = 0.0
+    for i in 0..12u64 {
+        // spread as light counts: more of them straight out than flat along
+        let r = std.f32.sqrt((i.to_f32() + 0.5) / 12.0) * 0.96
+        let turn = i.to_f32() * 2.399963
+        let way = a.mul(r * turn.cos()).add(b.mul(r * turn.sin())).add(n.mul(std.f32.sqrt(1.0 - r * r)))
+        let free: f32 = 1.0
+        for t in [0.007f32, 0.017, 0.042, 0.10, 0.23] {
+            free = low(free, held(f.body(p.add(n.mul(0.0015)).add(way.mul(t))) / (t * 0.55), 0.0, 1.0))
+        }
+        sum += free
+    }
+    sum / 12.0
+}
+
+fn byte(x: f32) -> u8 { (held(x, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
+fn shown(x: f32) -> u8 { byte(if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f32.pow(x, 1.0 / 2.4) - 0.055 }) }
+
+/// Nine bytes for each point of the picture: colour, relief, and light with roughness and metal. A point that no triangle covers stays 0.
+pub fn painted<F: Shape + std.Copy>(f: F, m: Mesh3D, size: u64) -> Vec<u8> needs { std.tasks.Tasks } {
+    let out = Vec.filled<u8>(size * size * 9, 0u8)
+    let rows: u64 = 16
+    let bins: Vec<Vec<u32>> = [[] for _ in 0..(size + rows - 1) / rows]
+    let s = size.to_f32()
+    let k: u64 = 0
+    while k + 2 < m.indices.len() {
+        let (v0, v1, v2) = (m.uvs[m.indices[k].to_u64()].v * s, m.uvs[m.indices[k + 1].to_u64()].v * s, m.uvs[m.indices[k + 2].to_u64()].v * s)
+        let (a, b) = (high(low(v0, low(v1, v2)) - 1.0, 0.0).to_u64() / rows, high(high(v0, high(v1, v2)) + 1.0, 0.0).to_u64() / rows)
+        for r in a..std.num.min<u64>(b, bins.len() - 1) + 1 { bins[r].push(k.to_u32()) }
+        k += 3
+    }
+    std.tasks.par_for_chunks_mut(mut out.slice_mut(0, size * size * 9), size * rows * 9) { ci, mut chunk =>
+        for first in bins[ci] {
+            let t = first.to_u64()
+            let (i0, i1, i2) = (m.indices[t].to_u64(), m.indices[t + 1].to_u64(), m.indices[t + 2].to_u64())
+            let (u0, u1, u2) = (m.uvs[i0], m.uvs[i1], m.uvs[i2])
+            let (ax, ay, bx, by, cx, cy) = (u0.u * s, u0.v * s, u1.u * s, u1.v * s, u2.u * s, u2.v * s)
+            let area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+            if area.abs() < 1.0e-6 { continue }
+            let (p0, p1, p2) = (m.positions[i0], m.positions[i1], m.positions[i2])
+            // where right and up in the picture point to on this triangle
+            let (e1, e2) = (p1.sub(p0), p2.sub(p0))
+            let right = e1.mul((cy - ay) / area).sub(e2.mul((by - ay) / area))
+            let down = e2.mul((bx - ax) / area).sub(e1.mul((cx - ax) / area))
+            let y0 = high(low(ay, low(by, cy)).floor(), (ci * rows).to_f32()).to_u64()
+            let y1 = std.num.min<u64>(high(high(ay, high(by, cy)).ceil(), 0.0).to_u64() + 1, ci * rows + chunk.len / (size * 9))
+            let x0 = high(low(ax, low(bx, cx)).floor(), 0.0).to_u64()
+            let x1 = std.num.min<u64>(high(high(ax, high(bx, cx)).ceil(), 0.0).to_u64() + 1, size)
+            for y in y0..y1 { for x in x0..x1 {
+                let (px, py) = (x.to_f32() + 0.5, y.to_f32() + 0.5)
+                let w1 = ((px - ax) * (cy - ay) - (py - ay) * (cx - ax)) / area
+                let w2 = ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / area
+                let w0 = 1.0 - w1 - w2
+                if w0 < -0.0005 || w1 < -0.0005 || w2 < -0.0005 { continue }
+                let p = p0.mul(w0).add(p1.mul(w1)).add(p2.mul(w2))
+                let n = m.normals[i0].mul(w0).add(m.normals[i1].mul(w1)).add(m.normals[i2].mul(w2)).unit()
+                let q = meet(f, p, n, 0.014, 0.022, true)
+                let fine = way_out(f, q, 0.0005, true)
+                let even = way_out(f, q, 0.0030, false)
+                let e: f32 = 0.005
+                let edge = held((e - f.body(q.add(even.mul(e)))) / e, -1.0, 1.0) - held((e + f.body(q.sub(even.mul(e)))) / e, -1.0, 1.0)
+                let open = openness(f, q, even)
+                let c = f.paint(Place { p: q, n: fine, open, edge: -edge })
+                // the relief in the axes that the engine's shader makes for itself
+                let tangent = right.sub(n.mul(n.dot(right))).unit()
+                let top = n.cross(tangent)
+                if top.dot(down) > 0.0 { top = top.mul(-1.0) }
+                let told = at3(fine.dot(tangent), fine.dot(top), high(fine.dot(n), 0.12)).unit()
+                let o = ((y - ci * rows) * size + x) * 9
+                chunk[o] = shown(c.color.x) ; chunk[o + 1] = shown(c.color.y) ; chunk[o + 2] = shown(c.color.z)
+                chunk[o + 3] = byte(told.x * 0.5 + 0.5) ; chunk[o + 4] = byte(told.y * 0.5 + 0.5) ; chunk[o + 5] = byte(told.z * 0.5 + 0.5)
+                chunk[o + 6] = byte(open) ; chunk[o + 7] = byte(c.rough) ; chunk[o + 8] = byte(c.metal)
+            } }
+        }
+    }
+    out
+}
+
+/// One part as numbers, for pack.mjs: corners, triangles, and the pictures.
+pub fn in_bytes(m: Mesh3D, size: u64, art: Vec<u8>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(16 + m.positions.len() * 32 + m.indices.len() * 4 + art.len())
+    for x in [m.positions.len().to_u32(), m.indices.len().to_u32(), size.to_u32(), 0u32] { b.push_u32_le(x) }
+    for i in 0..m.positions.len() {
+        let (p, n, u) = (m.positions[i], m.normals[i], m.uvs[i])
+        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u.u, u.v] { b.push_u32_le(x.to_bits()) }
+    }
+    for i in m.indices { b.push_u32_le(i) }
+    b.push_bytes(art.view_of())
+    b
+}

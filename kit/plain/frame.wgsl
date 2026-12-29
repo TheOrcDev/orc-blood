@@ -4,7 +4,8 @@
 struct Frame {
   matrix: mat4x4f,
   // to the picture's right and upper edge and to its middle, one metre ahead; right.w: the level, 0 low to 2 high;
-  // up.w: how much of the vivid tone curve (tone.wgsl); ahead.w: how thick the low mist is at its level, sun.w: that level above the camera, sun_color.w: 1 / how high it is
+  // up.w: how much of the vivid tone curve (tone.wgsl); ahead.w: how thick the low mist is at its level, sun.w: that level above the camera, sun_color.w: 1 / how high it is;
+  // sky.w: share of the game's baked reflection picture (0 for the sky alone)
   right: vec4f,
   up: vec4f,
   ahead: vec4f,

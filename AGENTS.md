@@ -19,11 +19,12 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `kit/` | What games are made of: walking, solids, cameras, words, pictures as plain data. Start with [kit/README.md](kit/README.md) |
 | `kit/plain/` | Paints a kit picture: writes the drawing commands and holds the shaders |
 | `figure/` | Figures with a skeleton |
+| `carve/` | What `orc make` builds models with. It runs on the computer and never goes into a game. Parts are from Bloodshot: `THIRD-PARTY-NOTICES.md` |
 | `packages/` | Deeper parts: places and exact maths, textures, models, the command stream, sun, lens. **Copies**, see below |
 | `cli/` | The command `orc` in Node, without packages from outside. `cli/web/` is the built-in WebGPU browser runner |
 | `cli/CONTRACT.md` | What a game exports. The browser runner, tools, kit and any other host keep to it |
 | `starters/` | Whole small games that `orc new` copies. `starters/art/` makes their models; its `sculpt.mjs` goes into every new game as `engine/art/` |
-| `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. [looks.md](docs/looks.md): how a game comes to look finished. `AGENTS.template.md`: the rules each new game gets |
+| `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. [looks.md](docs/looks.md): how a game comes to look finished. [models.md](docs/models.md): models out of formulas. `AGENTS.template.md`: the rules each new game gets |
 | `tools/` | The guard, what brings and checks the copies, and what makes a version |
 | `CHANGELOG.md` | What changed in each version, and what a game has to change for it |
 | `skills/orc-blood/`, `llms.txt` | How an agent from outside finds its way to a game. `CLAUDE.md` and `GEMINI.md` only lead here |
@@ -39,7 +40,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 
 | You changed | Run |
 |---|---|
-| `kit/`, `kit/plain/`, `figure/` | `node tools/test-packages.mjs kit plain figure`, or only the one. Needs clang 16 or newer |
+| `kit/`, `kit/plain/`, `figure/`, `carve/` | `node tools/test-packages.mjs kit plain figure carve`, or only the one. Needs clang 16 or newer |
 | Shaders of the kit | `node kit/plain/make-shader.mjs`, then the same with `--check` |
 | `cli/` | `node --test cli/tests/*.test.mjs` (two minutes) |
 | A starter, or what games build on | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |
@@ -90,7 +91,8 @@ One number for all of it, in `cli/package.json`; everything else reads it there.
 - **What a game notices goes into `CHANGELOG.md` under "Unreleased", in the same commit.** Under "Breaks" stands what it was, what it is now, and exactly what to change in `game/`, so that an agent can do it without looking anything up.
 - **Breaking is:** a function, type or name of the kit or the packages that a game can call is gone or means something else; a command of `orc`, an option, an exit code or a field of its `--json` is gone or different; plays, `workspace.blood` or `engine/sums.json` are read differently; the number `ABI` in `cli/web/game.js` changes; a new version of Blood; the same game looks clearly different, or its plays end differently.
 - Below 1.0.0 a break raises the middle number (0.1.3, 0.2.0), all else the last one. From 1.0.0 on it is plain Semantic Versioning. When that is steady enough to be, the owner of the repo says.
-- To make one: `node tools/release.mjs prepare X.Y.Z`, look, commit, bring it to main. Then `node tools/release.mjs tag`: it runs every test and the guard, sets the tag, and names the command that pushes it. A tag that is out is never moved or deleted.
+- To make one: `node tools/release.mjs prepare X.Y.Z`, look, commit, and bring it to `main` through a pull request. Then `node tools/release.mjs tag`: it runs every test and the guard, sets the tag, and names the command that pushes it. A tag that is out is never moved or deleted.
 
-## Commits
-Small, one thing each, with explicit paths (`git add FILE`, not everything), and only with green tests. The message says what is different now. Never push with force.
+## Commits and pull requests
+- Small commits, one thing each, with explicit paths (`git add FILE`, not everything), and only with green tests. The message says what is different now.
+- `main` takes pull requests only: never push directly to `main`, never force push, and never move or delete a `v*` tag. We run the full tests and the guard over its history on every pull request, and merge after a review.

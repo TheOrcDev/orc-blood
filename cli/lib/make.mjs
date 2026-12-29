@@ -1,0 +1,143 @@
+// orc make: a model out of a shape in the game's folder models/. The shape is a small Blood program for this computer (carve/), and never part of the game.
+import fs from 'node:fs';
+import path from 'node:path';
+import { apart, plainly } from './apart.mjs';
+import { readGlb } from './glb.mjs';
+import { inLine } from './line.mjs';
+import { model } from './model.mjs';
+import { move, remove, removeFile } from './move.mjs';
+import { GENERATOR, packed } from './pack.mjs';
+import { filesIn, findGame, fromBlood } from './project.mjs';
+import { options, stopped, tell } from './say.mjs';
+import { BLOOD, installs, runBlood, systemClang } from './tools.mjs';
+import { REPO } from './version.mjs';
+
+const CARVE = path.join(REPO, 'carve'), MOST = 15 * 60;      // seconds that a shape's program may take: the largest pictures on a slow computer take some minutes
+export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [--json]
+  Makes assets/NAME.glb out of models/NAME.blood: a shape written as formulas, without any other program. Then it judges the
+  file as orc model does, with eight pictures on a sheet. Look at the sheet, change the shape, make it again.
+  The file has a struct with the file's name, Urn for urn.blood and RoofBeam for roof_beam.blood:
+      @derive(Copy)
+      pub struct Urn {}
+      impl carve.Shape for Urn { fn room(..) .. fn body(..) .. fn paint(..) .. }
+  It runs what lies in models/ as a program on this computer: not in a game that you don't trust.
+  engine/docs/models.md has a whole one and everything it can use. A figure's joints and movements stand in the same file.
+  --draft        pictures of 512 and a third of the triangles: some seconds instead of half a minute, for finding the shape
+  --size         points along one side of its pictures, 256 to 2048. A game shows 512 on low, 1024 on medium and 2048 on high
+  --triangles    at most so many: 1000 for a small thing, 9000 for a pillar that one stands before, 25000 for a figure`;
+
+/** The struct that a file has to have: roof_beam.blood gives RoofBeam. */
+export const structOf = (name) => name.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
+
+const MAIN = (struct, part, size, triangles) => `/// Written by orc make: makes one shape, and writes one file, beside itself. All it needs to know stands in here, so it asks for no arguments and no environment.
+namespace made
+pub fn main() -> u8 {
+    // the game's shape is asked here, and only the cores of this computer are at hand
+    let it = try { provide { std.tasks.PoolTasks } { carve.made(models.${struct} {}, ${size}, ${triangles}u32)? } } catch {
+        carve.Error { detail, .. } => { provide { std.sys.SystemStdio } { std.sys.Stdio.eprintln(detail) } ; return 1u8 }
+    }
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
+        try { std.sys.Fs.write_atomic("${part}", it.part.view_of())? ; std.sys.Stdio.eprintln(it.said) ; 0u8 } catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("its numbers can't be written: is there room on the disk?") ; 1u8 }
+        }
+    }
+}
+`;
+/** What is in a shape's file that may not be there, whatever Blood says of its rights, or null. Every way to foreign code and to the names of C begins with
+ *  an @ of its own, and a shape needs only two of them. And a file that gave itself the namespace of orc's own program would stand among its functions.
+ *  Comments count too: so nobody has to know where one ends. */
+export function beyond(text) {
+  const at = /@(?!(?:derive|inline)\b).{0,20}/.exec(text), space = /\bnamespace\b(?!\s+models(?![\w.])).{0,20}/.exec(text);
+  if (at) return [`it has ${plainly(at[0])} in it, and of the words with an @ a shape may use only @derive and @inline`, 'Leave it out, in comments too. A shape only reckons: engine/docs/models.md.'];
+  if (space) return [`it has ${plainly(space[0])} in it, and every file in models/ is of the namespace models`, 'Begin the file with: namespace models. And use that word nowhere else, not in a comment either.'];
+  return /^\s*namespace\s+models\b/m.test(text) ? null : ['it has no line that begins with: namespace models', 'Write it above everything but comments.'];
+}
+const kindOf = (f) => fs.lstatSync(f, { throwIfNoEntry: false });
+/** Whether a model is one that orc make wrote. */
+export const isOurs = (file) => { try { return readGlb(fs.readFileSync(file)).json.asset.generator === GENERATOR; } catch { return false; } };
+/** Brings a folder of orc's own to just these files. Only what changed is written, so that Blood builds only that anew; what was left by another
+ *  orc or by a shape that is gone goes away. Never through a link. */
+export function lay(at, files) {
+  const folders = new Set(Object.keys(files).filter((f) => f.includes('/')).map((f) => f.split('/')[0]));
+  for (const d of folders) {
+    const folder = path.join(at, d);
+    if (kindOf(folder) && !kindOf(folder).isDirectory()) removeFile(folder);
+    fs.mkdirSync(folder, { recursive: true });
+    for (const f of fs.readdirSync(folder)) if (!(`${d}/${f}` in files)) remove(path.join(folder, f));
+  }
+  // whatever else lies there, Blood and the shape's program must not follow it to somewhere else
+  for (const f of fs.readdirSync(at)) if (kindOf(path.join(at, f)).isSymbolicLink()) remove(path.join(at, f));
+  for (const [f, text] of Object.entries(files)) {
+    const to = path.join(at, f), kind = kindOf(to);
+    if (kind && !kind.isFile()) remove(to); else if (kind && fs.readFileSync(to).equals(Buffer.from(text))) continue;
+    fs.writeFileSync(to, text);
+  }
+}
+
+export async function make(argv) {
+  const { named, plain } = options(argv, { draft: false, size: true, triangles: true }), game = findGame(), [name] = plain;
+  const there = filesIn(path.join(game, 'models')).filter((f) => /^[a-z][a-z0-9_]*\.blood$/.test(f)).map((f) => f.slice(0, -6));
+  if (plain.length !== 1) throw stopped('it needs the name of one shape', there.length ? `models/ has: ${there.join(', ')}. For example: orc make ${there[0]}` : 'Write one first: models/urn.blood. engine/docs/models.md shows how.');
+  if (!/^[a-z][a-z0-9_]*$/.test(name) || /__|_$/.test(name)) throw stopped(`${name} is no name for a shape`, 'Small letters, digits and _, as in roof_beam. Without .blood.');
+  if (there.includes('package')) throw stopped('models/package.blood can\'t be there', 'orc make writes that file itself. A shape needs another name.', 'models/package.blood');
+  if (!there.includes(name)) throw stopped(`there is no models/${name}.blood`, there.length ? `models/ has: ${there.join(', ')}.` : 'Write it first. engine/docs/models.md shows how.');
+  const whole = (k, from, to, other) => { const n = named[k] === undefined ? other : Number(named[k]); if (!Number.isInteger(n) || n < from || n > to) throw stopped(`--${k} is a whole number from ${from} to ${to}`, `For example: --${k} ${other}`); return n; };
+  const many = whole('triangles', 100, 200000, 9000), size = whole('size', 256, 2048, named.draft ? 512 : 1024), triangles = named.draft ? Math.max(100, Math.round(many / 3)) : many;
+  if (systemClang() < 16) throw stopped('making a model needs clang 16 or newer, and this computer has none', `Install it: ${installs('clang')}`, 'clang');
+
+  // refused before anything is built: what orc would have to follow, or write over
+  const target = path.join(game, 'assets', `${name}.glb`), own = () => {
+    for (const f of ['.orc', '.orc/line', '.orc/make', '.orc/see', `.orc/see/model-${name}.png`, `.orc/see/model-${name}-clips.png`, 'assets', `assets/${name}.glb`, 'models']) if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'Put the folder or the file itself there.', f);
+    const old = kindOf(target);
+    if (old && !(old.isFile() && isOurs(target))) throw stopped(`assets/${name}.glb is there already, and orc make didn't make it`, 'It writes only over its own models. Give the shape another name, or move that file elsewhere.', `assets/${name}.glb`);
+  };
+
+  own();
+  const made = await inLine(game, 'orc make', async () => {
+    own();      // it may have waited long for its turn
+    const at = path.join(game, '.orc/make'), program = path.join(at, process.platform === 'win32' ? 'shape.exe' : 'shape'), part = path.join(at, `${name}.part`);
+    // read once: what is looked through is what is built. All of them, for all are built together
+    const shapes = there.map((n) => [`models/${n}.blood`, fs.readFileSync(path.join(game, 'models', `${n}.blood`), 'utf8')]);
+    for (const [where, text] of shapes) { const wrong = beyond(text); if (wrong) return { problems: [{ where, what: wrong[0], fix: wrong[1] }] }; }
+    lay(at, {
+      'workspace.blood': `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["carve", "models", "made"]\n}\n`,
+      ...Object.fromEntries(filesIn(CARVE).filter((f) => !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
+      // the shapes may reckon, and nothing else: Blood refuses to build one that takes itself more than this
+      'models/package.blood': 'Package {\n    name: "models"\n    caps: [.Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }]\n}\n',
+      ...Object.fromEntries(shapes),
+      // this one is orc's, and the only one that may write a file
+      'made/package.blood': 'Package {\n    name: "made"\n    caps: [.Fs, .Stdio, .Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }, Dep { name: "models", caps: [.Clock, .Scheduler] }]\n}\n',
+      'made/main.blood': MAIN(structOf(name), `${name}.part`, size, triangles),
+    });
+    for (const f of [program, part]) removeFile(f);
+    const r = await runBlood(['--json', 'build', 'made.main', '--release', '-o', program], { cwd: at });
+    if (r.code !== 0 || !fs.existsSync(program)) {
+      const said = fromBlood(at, r);
+      if (!new RegExp(`struct ${structOf(name)}\\b`).test(fs.readFileSync(path.join(game, 'models', `${name}.blood`), 'utf8'))) return { problems: [{ where: `models/${name}.blood`, what: `it has no struct ${structOf(name)}`, fix: `Write: @derive(Copy) pub struct ${structOf(name)} {} and impl carve.Shape for ${structOf(name)}. See engine/docs/models.md.` }] };
+      return { problems: said };
+    }
+    // its numbers can be large: they never stay, whatever happens
+    try {
+      const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
+      if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the shape. Or make its grain coarser, or try --draft.' }] };
+      if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the shape's program ended with ${ran.code ?? ran.signal}`, fix: 'Mend the shape. engine/docs/models.md says what room, body and grain have to be.' }] };
+      let glb;
+      try { glb = await packed([[name, part]]); } catch (e) {
+        return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its bones, names, clips or pose. engine/docs/models.md shows all four.' }] };
+      }
+      // once more, for building took a while; and whole or not at all
+      own();
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const fresh = path.join(at, `${name}.glb`);
+      removeFile(fresh);
+      fs.writeFileSync(fresh, glb.bytes);
+      move(fresh, target);
+      tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
+      return { file: target, moved: glb.moved, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
+    } finally { removeFile(part); }
+  });
+  if (made.problems) return { verdict: 'fail', problems: made.problems, lines: [] };
+  // its own turn in the line: it draws with the viewer
+  const answer = await model([made.file]);
+  return { ...answer, file: `assets/${name}.glb`, ...(Object.keys(made.moved).length && { moves: made.moved }), lines: [...made.lines, ...(answer.lines ?? [])] };
+}

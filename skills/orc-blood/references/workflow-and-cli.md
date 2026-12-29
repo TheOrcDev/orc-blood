@@ -16,7 +16,7 @@ Every command prints concise text by default or JSON with `--json`. Exit codes: 
 ## Command reference
 
 ### `orc doctor [--install [--again]] [--clean] [--json]`
-Checks prerequisites and installs pinned Blood 0.0.23, LLVM, Playwright, and headless Chrome into one folder (470 MB download, ~1 GB unpacked; Windows: 940 MB / 1.2 GB) and smoke-tests them. `--clean` prunes build caches from deleted projects. System `clang` 16+ is only needed for `game/*_tests.blood` native unit tests.
+Checks prerequisites and installs pinned Blood 0.0.23, LLVM, Playwright, and headless Chrome into one folder (470 MB download, ~1 GB unpacked; Windows: 940 MB / 1.2 GB) and smoke-tests them. `--clean` prunes build caches from deleted projects. System `clang` 16+ is only needed for `orc make` and for `game/*_tests.blood` native unit tests.
 
 ### `orc new NAME --from space|arena [--json]`
 Creates a game folder outside the `orc-blood` repo (`NAME` must be empty except dotfiles like `.git` or `.claude`). Copies `engine/` (kit, docs, `engine/art/sculpt.mjs`), starter `game/`, `assets/`, `plays/`, `CREDITS.md`, and `AGENTS.md`.
@@ -61,6 +61,10 @@ expect sound.pass >= 3                  # how many times sound "pass" started
 
 ### `orc sound [NAME...] [--json]`
 Synthesizes and measures every game sound (duration, peak, loudness, low/mid/high balance, laptop speaker clarity, clipping/silence/ticks). Passing sound names also writes `.png` waveform/spectrum plots and `.wav` files into `.orc/sound/`.
+
+### `orc make NAME [--draft] [--size 1024] [--triangles 9000] [--json]`
+
+Makes `assets/NAME.glb` out of the shape in `models/NAME.blood` and judges it as `orc model` does. Needs `clang` 16+. Guide: `engine/docs/models.md`. It builds what lies in `models/` into a program and runs it: never in a stranger's game. It writes only over models it made itself.
 
 ### `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png] [--json]`
 Measures a `.glb` model or skeleton figure (metres, facing, triangles, holes, normals, textures) and renders an 8-view + 4-silhouette sheet into `.orc/see/`. For figures, also prints clip names, joints, foot speed (`pace`), `stay` / `stay_between` timestamps, footstep times, and a 12-frame clip sheet.

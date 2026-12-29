@@ -113,6 +113,6 @@ export async function doctor(argv) {
     add('cache', true, `Blood keeps ${size(now.bytes)}${most} for ${now.stores.length} folders${goes.length ? `. orc doctor --clean would remove ${size(off)} of ${goes.length} folders, ${goes.filter((s) => s.gone).length} of them deleted ones` : ''}${now.others ? `. ${now.others} more without a note that orc made them are not counted and never touched` : ''}${linked() ? '. The way to it leads through a link, so orc leaves it alone' : ''}${shares() ? `. ${LESS}` : ''}`);
   } catch (e) { add('cache', false, e.message, e.fix ?? `Look whether ${HOME} may be written to.`); }
   const clang = systemClang();
-  add('clang', clang >= 16, clang >= 16 ? `clang ${clang} of this computer, only for a game's own unit tests` : `${clang ? `clang ${clang} of this computer is older than 16` : 'this computer has none'}. Only a game's own unit tests need it: ${installs('clang')}`, '', false);
+  add('clang', clang >= 16, clang >= 16 ? `clang ${clang} of this computer, for orc make and a game's own unit tests` : `${clang ? `clang ${clang} of this computer is older than 16` : 'this computer has none'}. Only orc make and a game's own unit tests need it: ${installs('clang')}`, '', false);
   return answer();
 }

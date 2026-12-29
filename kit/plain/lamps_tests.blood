@@ -190,3 +190,63 @@ test "a sun without light draws no shadows, and they are back with its light" {
     q.sun_color = kit.rgb(0xFFFFFF)
     assert sun_steps(painted(mut p, q, 640, 360)) == before
 }
+test "a lamp that throws shadows keeps its place ahead of what only glows" {
+    let q = a_warning(60)
+    q.lamps[0].casts = true
+    let (lights, count) = counted_lights(q, [], [], 4)
+    assert has_red(lights) && lights[0].casts && count == LampCount { cap: 4, total: 5, kept: 4, priority: 1, priority_kept: 1 }
+    let p = ready([])
+    let slots = p.lamp_slots(lights)
+    assert slots[0] == .Some(0) && p.lamp_floats(lights, slots)[0] == 0.0
+}
+test "a lamp that is turned off, reaches nowhere or is taken away draws no shadow passes" {
+    // sealed room: no sunlight at all, one overhead lamp casting shadows onto a moving box
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = kit.Picture.new()
+    q.sun_color = kit.rgb(0x000000)
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 7.0), kit.vec3(0.0, 0.5, 0.0), 50.0)
+    q.box(kit.vec3(0.0, -0.5, 0.0), kit.vec3(12.0, 1.0, 12.0), kit.rgb(0x808080))
+    q.box(kit.vec3(0.0, 0.5, 0.0), kit.vec3(0.8, 1.0, 0.8), kit.rgb(0xCCCCCC))
+    q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 4.0, 0.0), color: kit.rgb(0xFFF0D8), reach: 12.0, bright: 2.0, casts: true })
+    let first = painted(mut p, q, 640, 360)
+    assert sun_steps(first) == 0 && sides(first).0 == [0, 1, 2, 3, 4, 5]
+    // moving the box across the floor updates the downward face (side 3)
+    q.things[1].at.x = 1.2
+    let moved = painted(mut p, q, 640, 360)
+    assert sun_steps(moved) == 0 && sides(moved).0.contains(3)
+    // turned off: zero lamp-shadow passes and no active shadow slot
+    q.lamps[0].bright = 0.0
+    let off = painted(mut p, q, 640, 360)
+    assert sides(off).0.is_empty() && p.lamp_floats(lights_of(q, [], [], 12), p.lamp_slots(lights_of(q, [], [], 12)))[0] == -1.0
+    // zero reach: also zero lamp-shadow passes
+    q.lamps[0].bright = 2.0
+    q.lamps[0].reach = 0.0
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+    // removed: zero lamp-shadow passes
+    q.lamps.clear()
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+    // back on after the box moved while it was off: the affected side is redrawn
+    q.things[1].at.x = -1.2
+    q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 4.0, 0.0), color: kit.rgb(0xFFF0D8), reach: 12.0, bright: 2.0, casts: true })
+    assert sides(painted(mut p, q, 640, 360)).0.contains(3) && p.wrong.is_empty()
+}
+test "lamps wholly behind the camera leave their priority places to what is seen" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 0.0), kit.vec3(0.0, 1.0, -10.0), 50.0)
+    // four torches in another hall, 60 m behind the camera, 5 m of reach: nothing in the picture gets their light
+    for i in 0..4u64 { q.lamps.push(kit.Lamp { at: kit.vec3(i.to_f32() * 3.0, 2.0, 60.0), color: kit.rgb(0xFFA048), reach: 5.0, bright: 1.5, casts: true }) }
+    q.lamp(kit.vec3(0.0, 2.0, -4.0), kit.rgb(0xFF0000), 6.0, 1.0)
+    let (lights, count) = counted_lights(q, [], [], 4)
+    assert lights.any { l => l.at.z < 0.0 } && count.priority == 0
+    // the same for explicit priority lamps wholly behind the camera
+    for i in 0..4u64 { q.lamps[i].casts = false ; q.lamps[i].priority = true }
+    let (lights2, count2) = counted_lights(q, [], [], 4)
+    assert lights2.any { l => l.at.z < 0.0 } && count2.priority == 0
+    // a casting torch just behind the camera whose reach enters the view still keeps priority
+    let near = a_warning(60)
+    near.lamps.clear()
+    near.lamps.push(kit.Lamp { at: kit.vec3(0.0, 1.5, 11.0), color: kit.rgb(0xFF8800), reach: 5.0, bright: 1.5, casts: true })
+    let (lights3, count3) = counted_lights(near, [], [], 4)
+    assert lights3[0].casts && count3.priority == 1 && count3.priority_kept == 1
+}

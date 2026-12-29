@@ -14,13 +14,14 @@ Read [skills/orc-blood/SKILL.md](skills/orc-blood/SKILL.md) before writing a gam
 
 - `npx skills add TheOrcDev/orc-blood` (pulls `skills/orc-blood/` from GitHub; ORC BLOOD itself is not on npm)
 
-The commands are doctor, new, check, see, play, sound, speed, open, model, upgrade, publish and blood. Each takes `--json`; exit code 0 is pass, 1 is fail, 2 means that nothing was judged. To play with the built-in browser runner, one needs a browser with WebGPU (no native desktop runner ships yet). There is no gamepad, no touch, no saved games, no open landscape and nothing that falls and stacks.
+The commands are doctor, new, check, see, play, sound, speed, open, make, model, upgrade, publish and blood. Each takes `--json`; exit code 0 is pass, 1 is fail, 2 means that nothing was judged. To play with the built-in browser runner, one needs a browser with WebGPU (no native desktop runner ships yet). There is no gamepad, no touch, no saved games, no open landscape and nothing that falls and stacks.
 
 ## Make a game
 - [Skill](skills/orc-blood/SKILL.md): the way from nothing to a finished game, for an agent (with bundled `references/` and `examples/`)
 - [Rules of a new game](docs/AGENTS.template.md): what every game brings along as its AGENTS.md
 - [Kit](kit/README.md): what games are made of, with a whole small game as an example
 - [First page](docs/first-page.md): what can't be guessed, such as which way is up and ahead
+- [Models](docs/models.md): shapes written as formulas become models with baked surfaces, and figures with joints and clips
 - [Looks](docs/looks.md): from a game that plays to one that looks finished: baked models, ground, light, and how to judge pictures
 - [Blood](docs/blood.md): the language, for those who know Rust or TypeScript
 

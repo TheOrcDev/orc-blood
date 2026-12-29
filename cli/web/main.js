@@ -379,7 +379,18 @@ function driven({ game, host, words, module, letters, card }) {
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { this.player = new Player(game, play); },
     /** The same from the beginning, in a new game. */
-    again(play) { const { flush } = game; game.free(); host.clear(); game = new Game(module, play); game.flush = flush; this.player = play.orders ? new Player(game, play) : null; if (soundLog) soundLog = new SoundLog(game.sounds, STEPS); },
+    async again(play) {
+      await host.done();
+      const { flush } = game;
+      game.free();
+      host.clear();
+      words.clear();
+      if (play.fresh) problems.length = 0;
+      game = new Game(module, play);
+      game.flush = flush;
+      this.player = play.orders ? new Player(game, play) : null;
+      if (soundLog) soundLog = new SoundLog(game.sounds, STEPS);
+    },
     look(...a) { game.look(...a); },
     card: () => card,
     /** For orc speed: plays on for so many seconds, one step and one picture at a time. `rate` 0 goes as fast as the card and the computer can,

@@ -1,0 +1,114 @@
+/// One model as formulas: `impl Shape`. Every measure is in metres, up is +y, the front looks to -z (a figure's to +z), and its origin is where it stands or hangs.
+/// `body` and `dist` say how far a place is outside of it, below 0 inside; the functions `sdf_..` here and in sdf3d_ops.blood give that for
+/// simple bodies and join and cut them. orc make turns it into triangles and pictures. See models.md.
+namespace carve
+
+@derive(Copy)
+pub struct Paint { pub color: V3, pub rough: f32 = 0.7, pub metal: f32 = 0.0 }
+
+/// What is known about a place when it is painted: where, which way its surface looks, `open` 1 where all light comes in to 0 deep in a corner,
+/// `edge` above 0 on what stands out and below 0 in a groove. So dirt is `1.0 - at.open`, and wear is `at.edge`.
+@derive(Copy)
+pub struct Place { pub p: V3, pub n: V3, pub open: f32, pub edge: f32 }
+
+pub trait Shape {
+    /// The box that all of it lies in, a little larger than it: its lowest and its highest corner.
+    fn room(f: Self) -> (V3, V3)
+    /// Its shape as far as triangles shall show it. Never say more than the true distance times 2, or pieces go missing.
+    fn body(f: Self, p: V3) -> f32
+    /// The same with the finest grain, such as cracks, chisel marks and weave: that goes into the pictures and costs no triangles.
+    fn dist(f: Self, p: V3) -> f32 { f.body(p) }
+    fn paint(f: Self, at: Place) -> Paint
+    /// Metres between two looks at `body`: about half of the thinnest part. 0: the longest side by 260.
+    fn grain(f: Self) -> f32 { 0.0 }
+    /// How much finer than the rest a place is painted: 2 has twice as many points each way. For a face.
+    fn finer(f: Self, p: V3) -> f32 { 1.0 }
+    /// Pieces of the picture never reach from one zone into another: number what lies close to something else, such as an arm beside a body.
+    fn zone(f: Self, p: V3) -> u32 { 0 }
+    /// For a figure: its skeleton, joint after joint, each after the one it hangs on. And their names with a space between.
+    fn bones(f: Self) -> Vec<Bone> { [] }
+    fn names(f: Self) -> str { "" }
+    /// And how it moves: its clips, and where a joint is at the time `t` of one, from 0 at its begin to 1 at its end. What it says nothing of stays as it was carved.
+    fn clips(f: Self) -> Vec<Clip> { [] }
+    fn pose(f: Self, clip: str, joint: str, t: f32) -> Pose { Pose {} }
+}
+
+pub struct Clip { pub name: str, pub seconds: f32 }
+/// `turn`: degrees from how it was carved, about the joint's own x, y and z. `by`: metres from its place.
+@derive(Copy)
+pub struct Pose { pub turn: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }, pub by: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 } }
+
+/// One joint of a skeleton: `up` is the number of the joint it hangs on, -1 for the first; its place; and the piece of the body that goes with it, as a
+/// round stick from `a` to `b` of radius `r`. A corner goes with the sticks that it is nearest to.
+@derive(Copy)
+pub struct Bone { pub up: i32, pub at: (f32, f32, f32), pub a: (f32, f32, f32), pub b: (f32, f32, f32), pub r: f32 }
+
+pub fn low(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+pub fn high(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+pub fn held(x: f32, a: f32, b: f32) -> f32 { low(high(x, a), b) }
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+pub fn ramp(a: f32, b: f32, x: f32) -> f32 { if a == b { return if x < a { 0.0 } else { 1.0 } } ; let t = held((x - a) / (b - a), 0.0, 1.0) ; t * t * (3.0 - 2.0 * t) }
+pub fn at3(x: f32, y: f32, z: f32) -> V3 { v3(x, y, z) }
+pub fn blend(a: V3, b: V3, t: f32) -> V3 { a.add(b.sub(a).mul(t)) }
+/// An egg with its middle at 0 and these half lengths; roughly true away from it.
+pub fn sdf_ellipsoid(p: V3, half: V3) -> f32 {
+    let (q, r) = (at3(p.x / half.x, p.y / half.y, p.z / half.z), at3(p.x / (half.x * half.x), p.y / (half.y * half.y), p.z / (half.z * half.z)))
+    let (a, b) = (q.length(), r.length())
+    if b < 0.000001 { -low(half.x, low(half.y, half.z)) } else { a * (a - 1.0) / b }
+}
+/// `p` seen from a thing that is turned by `angle` radians about the upright axis through 0: `sdf_round_box(turned(p, 0.4), ..)`.
+pub fn turned(p: V3, angle: f32) -> V3 { let (s, c) = (angle.sin(), angle.cos()) ; at3(p.x * c - p.z * s, p.y, p.x * s + p.z * c) }
+/// A thing from the lathe, round about the upright axis through 0: `side` is half of its outline as (radius, height), from the foot up, beginning and
+/// ending at radius 0. An exact distance, whatever its outline.
+pub fn sdf_lathe(p: V3, side: [(f32, f32)]) -> f32 {
+    let (r, near, inside): (f32, f32, bool) = (std.f32.sqrt(p.x * p.x + p.z * p.z), 1.0e30, false)
+    let n = side.len()
+    for i in 0..n {
+        let (a, b) = (side[i], side[(i + 1) % n])
+        let (ex, ey, wx, wy) = (b.0 - a.0, b.1 - a.1, r - a.0, p.y - a.1)
+        // the axis itself is no surface
+        if i + 1 != n || a.0 > 0.0 || b.0 > 0.0 {
+            let long = ex * ex + ey * ey
+            let t = if long > 0.0 { held((wx * ex + wy * ey) / long, 0.0, 1.0) } else { 0.0 }
+            let (dx, dy) = (wx - ex * t, wy - ey * t)
+            near = low(near, dx * dx + dy * dy)
+        }
+        if (a.1 > p.y) != (b.1 > p.y) && r < ex * (p.y - a.1) / ey + a.0 { inside = !inside }
+    }
+    let d = std.f32.sqrt(near)
+    if inside { -d } else { d }
+}
+/// `many` of the same in a ring about the upright axis through 0: make one of them on the side of +x, and give it `ring(p, 12.0)` instead of `p`.
+/// Each has to stay within its own piece of the cake.
+pub fn ring(p: V3, many: f32) -> V3 {
+    let one = 6.2831855 / many
+    let angle = std.f32.atan2(p.z, p.x)
+    turned(p, -one * std.f32.floor(angle / one + 0.5))
+}
+/// Noise in layers, each half as large and half as strong as the one before: clouds, stains, worn stone. From about -0.6 to 0.6.
+/// `p.mul(4.0)` makes its largest patches about 25 cm wide; `many` layers, 2 to 5.
+pub fn layers(p: V3, seed: u32, many: u32) -> f32 {
+    let (sum, much, all, q): (f32, f32, f32, V3) = (0.0, 1.0, 0.0, p)
+    for i in 0..many {
+        sum += much * Noise { seed: seed + i * 101 }.perlin3(q.x, q.y, q.z).value
+        all += much
+        much *= 0.5
+        // moved a little, so that the places where every layer is 0 don't lie on each other
+        q = at3(q.x * 2.03 + 11.3, q.y * 2.03 + 5.7, q.z * 2.03 + 3.1)
+    }
+    if all > 0.0 { sum / all } else { 0.0 }
+}
+/// How far it is to the nearest of many points strewn about, one in each unit: 0 at a point, about 0.5 between them. Pits, pebbles, rivets, scales:
+/// `ramp(0.3, 0.1, cells(p.mul(48.0), 3u32))` is 1 in round spots about 2 cm apart.
+pub fn cells(p: V3, seed: u32) -> f32 {
+    let n = Noise { seed }
+    let (x, y, z) = (p.x.floor().to_i32(), p.y.floor().to_i32(), p.z.floor().to_i32())
+    let near: f32 = 9.0
+    for i in -1..2i32 { for j in -1..2i32 { for k in -1..2i32 {
+        let (a, b, c) = (x + i, y + j, z + k)
+        let at = at3(a.to_f32() + 0.5 + 0.5 * n.signed(a, b, c, 1), b.to_f32() + 0.5 + 0.5 * n.signed(a, b, c, 2), c.to_f32() + 0.5 + 0.5 * n.signed(a, b, c, 3))
+        let d = p.sub(at)
+        near = low(near, d.dot(d))
+    } } }
+    std.f32.sqrt(near)
+}

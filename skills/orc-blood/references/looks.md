@@ -31,9 +31,14 @@ List what fills the screen most: what the player steers, the main opponent/hazar
 | Midground prop | 1,000 - 3,000 | 512 (1024 if close) |
 | Repeated prop (100x) | 300 | 512 |
 
-## 2. Sculpt and bake (`engine/art/sculpt.mjs`)
+## 2. Sculpt and bake
 
-Procedural code meshes (`kit.Mesh`) cannot carry baked textures. `engine/art/sculpt.mjs` runs in Node only (seconds) and bakes colour, height/normal relief, roughness, metallic, and occlusion into one `.glb`. Try `node engine/art/milestone.mjs` then `orc model assets/milestone.glb` as a reference (delete `assets/milestone.glb` if unused).
+Procedural code meshes (`kit.Mesh`) cannot carry baked textures. `orc doctor` decides which tool makes the models, one for the whole game:
+
+- **It finds clang 16 or newer: `orc make NAME`,** from a shape in `models/NAME.blood`. Its guide is `engine/docs/models.md`.
+- **It finds none: `engine/art/sculpt.mjs`,** by the steps below. Don't install clang without asking your person.
+
+`engine/art/sculpt.mjs` runs in Node only (seconds) and bakes colour, height/normal relief, roughness, metallic, and occlusion into one `.glb`. Try `node engine/art/milestone.mjs` then `orc model assets/milestone.glb` as a reference (delete `assets/milestone.glb` if unused).
 
 1. Write `art/NAME.mjs` importing from `'../engine/art/sculpt.mjs'`. Metres, `+Y` up, `-Z` forward.
 2. Build surfaces with `loft`, `lathe`, `ball`, or parametric `(u, v)` functions (`lathe` and custom shapes need `shape.middle = () => [x, y, z]` so normals face outward).

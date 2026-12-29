@@ -1,0 +1,58 @@
+// Out of Bloodshot (MIT, Copyright (c) 2026 Anomaly; see THIRD-PARTY-NOTICES.md), as far as carve needs it.
+/// A net of triangles, and the small helpers of the thinner. Cut out of Bloodshot's mesh3d, mesh3d_ops, mesh3d_hardsurface and time.
+namespace carve
+
+@derive(Copy)
+pub struct UV3D { pub u: f32, pub v: f32 }
+pub struct Mesh3D {
+    pub positions: Vec<V3> = []
+    pub normals: Vec<V3> = []
+    pub uvs: Vec<UV3D> = []
+    pub indices: Vec<u32> = []
+}
+pub fn Mesh3D.vertex(mut m: Mesh3D, p: V3, n: V3, u: f32, v: f32) {
+    m.positions.push(p)
+    m.normals.push(n)
+    m.uvs.push(UV3D { u, v })
+}
+pub fn Mesh3D.triangle(mut m: Mesh3D, a: u64, b: u64, c: u64) {
+    m.indices.push(a.to_u32())
+    m.indices.push(b.to_u32())
+    m.indices.push(c.to_u32())
+}
+priv fn mops_unit_or(v: V3, fallback: V3) -> V3 {
+    let d = v.length()
+    if d > 1.0e-12f32 && std.f32.is_finite(d) { v.mul(1.0f32 / d) } else { fallback }
+}
+priv fn mops_clone(m: Mesh3D) -> Mesh3D {
+    Mesh3D {
+        positions: m.positions.clone()
+        normals: m.normals.clone()
+        uvs: m.uvs.clone()
+        indices: m.indices.clone()
+    }
+}
+priv fn mops_edge_key(a: u32, b: u32) -> u64 {
+    let lo = if a < b { a.to_u64() } else { b.to_u64() }
+    let hi = if a < b { b.to_u64() } else { a.to_u64() }
+    (lo << 32u64) | hi
+}
+priv fn mesh_has_valid_layout(m: Mesh3D) -> bool {
+    let nv = m.positions.len()
+    let ni = m.indices.len()
+    if nv == 0 || ni < 3 || ni % 3 != 0 { return false }
+    if m.normals.len() != nv || m.uvs.len() != nv { return false }
+    for i in 0..ni {
+        if m.indices[i].to_u64() >= nv { return false }
+    }
+    true
+}
+@inline
+priv fn is_finite_v3(p: V3) -> bool {
+    std.f32.is_finite(p.x) && std.f32.is_finite(p.y) && std.f32.is_finite(p.z)
+}
+
+pub struct Error { pub kind: ErrorKind, pub detail: str }
+@derive(Copy, Eq, Show)
+pub enum ErrorKind { Verify, InvalidInput, BudgetExceeded, Io }
+priv fn err(kind: ErrorKind, detail: str) -> Error { Error { kind, detail: detail.clone() } }

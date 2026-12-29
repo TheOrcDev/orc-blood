@@ -1,0 +1,243 @@
+/// Bloodshot's mesher makes the net, and here its surface is cut into
+/// pieces that lie flat side by side in one picture. The pieces follow the broad shape and not the ornament, so there are few of them.
+namespace carve
+
+priv fn v(t: (f32, f32, f32)) -> V3 { at3(t.0, t.1, t.2) }
+priv fn side_of(k: u32) -> V3 {
+    if k == 0 { at3(0.0, 0.0, 1.0) } else if k == 1 { at3(0.0, 0.0, -1.0) } else if k == 2 { at3(1.0, 0.0, 0.0) } else if k == 3 { at3(-1.0, 0.0, 0.0) } else if k == 4 { at3(0.0, 1.0, 0.0) } else { at3(0.0, -1.0, 0.0) }
+}
+/// Right and up in the picture for a piece that is seen from side `k`, and how near to the eye.
+priv fn flat(k: u32, p: V3) -> V3 {
+    if k == 0 { at3(p.x, p.y, p.z) } else if k == 1 { at3(-p.x, p.y, -p.z) } else if k == 2 { at3(-p.z, p.y, p.x) } else if k == 3 { at3(p.z, p.y, -p.x) } else if k == 4 { at3(p.x, -p.z, p.y) } else { at3(p.x, p.z, -p.y) }
+}
+
+/// The triangles of `m` that `keep` names, with only their own corners.
+pub fn only(m: Mesh3D, keep: [u64]) -> Mesh3D {
+    let out = Mesh3D {}
+    let ids = Map.new<u32, u32>()
+    for t in keep {
+        let c: [u32; 3] = [0, 0, 0]
+        for i in 0..3u64 {
+            let old = m.indices[t * 3 + i]
+            let new = ids.get(old) ?? out.positions.len().to_u32()
+            if new.to_u64() == out.positions.len() { ids.insert(old, new) ; out.vertex(m.positions[old.to_u64()], m.normals[old.to_u64()], 0.0, 0.0) }
+            c[i] = new
+        }
+        out.triangle(c[0].to_u64(), c[1].to_u64(), c[2].to_u64())
+    }
+    out
+}
+
+priv struct Piece { side: u32, faces: Vec<u64>, low: (f32, f32), size: (f32, f32), more: f32, at: (f32, f32) }
+
+/// Lays the surface flat. `size`: points of the picture each way.
+pub fn unwrapped<F: Shape + std.Copy>(f: F, m: Mesh3D, size: u64) -> Mesh3D needs { std.tasks.Tasks } fails { Error } {
+    let many = m.indices.len() / 3
+    let faces: Vec<u64> = [i for i in 0..many]
+    // the broad way that each triangle looks, felt 2 cm round it, so that a bead or a fold says nothing
+    let broad = std.tasks.par_map(faces.view_of()) { t => way_out(f, middle_of(m, t), 0.020, false) }
+    let own = std.tasks.par_map(faces.view_of()) { t => face_way(m, t) }
+    let zones = std.tasks.par_map(faces.view_of()) { t => f.zone(middle_of(m, t)) }
+    let beside: Vec<[u32; 3]> = [[NONE, NONE, NONE] for _ in 0..many]
+    let edges = Map.new<(u32, u32), u32>()
+    for t in 0..many { for i in 0..3u64 {
+        let (a, b) = (m.indices[t * 3 + i], m.indices[t * 3 + (i + 1) % 3])
+        let id = if a < b { (a, b) } else { (b, a) }
+        let was = edges.get(id) ?? NONE
+        if was == NONE { edges.insert(id, (t * 3 + i).to_u32()) } else {
+            beside[t][i] = was / 3
+            beside[was.to_u64() / 3][was.to_u64() % 3] = t.to_u32()
+        }
+    } }
+    let side: Vec<u32> = []
+    for t in 0..many {
+        let w = broad[t].mul(0.65).add(own[t].mul(0.35))
+        let (best, k) = (-9.0f32, 0u32)
+        for j in 0..6u32 {
+            // seen from above or below only what really lies: long pieces up and down are worth more
+            let d = w.dot(side_of(j)) - (if j > 3 { 0.18f32 } else { 0.0 })
+            if d > best { best = d ; k = j }
+        }
+        side.push(k)
+    }
+    // a triangle goes with its neighbours if it can
+    for _ in 0..10u64 {
+        let old = side.clone()
+        for t in 0..many {
+            for i in 0..3u64 {
+                let (a, b) = (beside[t][i], beside[t][(i + 1) % 3])
+                if a == NONE || b == NONE { continue }
+                let k = old[a.to_u64()]
+                if k == old[b.to_u64()] && k != old[t] && own[t].dot(side_of(k)) > 0.12 { side[t] = k }
+            }
+        }
+    }
+    let of: Vec<u32> = Vec.filled<u32>(many, NONE)
+    let pieces: Vec<Piece> = []
+    for first in 0..many {
+        if of[first] != NONE { continue }
+        let (id, k) = (pieces.len().to_u32(), side[first])
+        let (list, todo): (Vec<u64>, Vec<u64>) = ([], [first])
+        // how near the piece is in each square of 8 mm: where it would lie over itself another one begins
+        let near = Map.new<(i32, i32), f32>()
+        of[first] = id
+        while !todo.is_empty() {
+            let t = todo.pop() ?? first
+            let q = flat(k, middle_of(m, t))
+            let cell = ((q.x * 125.0).floor().to_i32(), (q.y * 125.0).floor().to_i32())
+            let was = near.get(cell) ?? q.z
+            if (was - q.z).abs() > 0.045 { of[t] = NONE ; continue }
+            near.insert(cell, q.z)
+            list.push(t)
+            for n in beside[t] { if n != NONE { let j = n.to_u64() ; if of[j] == NONE && side[j] == k && zones[j] == zones[first] { of[j] = id ; todo.push(j) } } }
+        }
+        if list.is_empty() { list.push(first) ; of[first] = id }
+        pieces.push(Piece { side: k, faces: move list, low: (0.0, 0.0), size: (0.0, 0.0), more: 1.0, at: (0.0, 0.0) })
+    }
+    // very small ones go to the neighbour with which they share the longest edge
+    for _ in 0..3u64 { for i in 0..pieces.len() {
+        if pieces[i].faces.is_empty() || pieces[i].faces.len() > 14 { continue }
+        let share: Vec<(u32, f32)> = []
+        for t in pieces[i].faces { for e in 0..3u64 {
+            let n = beside[t][e]
+            if n == NONE { continue }
+            let o = of[n.to_u64()]
+            if o == i.to_u32() || zones[n.to_u64()] != zones[t] || own[t].dot(side_of(pieces[o.to_u64()].side)) < 0.06 { continue }
+            let long = m.positions[m.indices[t * 3 + e].to_u64()].sub(m.positions[m.indices[t * 3 + (e + 1) % 3].to_u64()]).length()
+            let j = share.view_of().find_index { x => x.0 == o } ?? share.len()
+            if j == share.len() { share.push((o, long)) } else { share[j] = (o, share[j].1 + long) }
+        } }
+        let (best, to) = (0.0f32, NONE)
+        for (o, long) in share { if long > best || long == best && o < to { best = long ; to = o } }
+        if to == NONE { continue }
+        let moved = pieces[i].faces.clone()
+        for t in moved { of[t] = to ; pieces[to.to_u64()].faces.push(t) }
+        pieces[i].faces = []
+    } }
+    pieces.retain { p => !p.faces.is_empty() }
+    for i in 0..pieces.len() {
+        let (lx, ly, hx, hy, more) = (1.0e30f32, 1.0e30f32, -1.0e30f32, -1.0e30f32, 0.0f32)
+        for t in pieces[i].faces {
+            more += held(f.finer(middle_of(m, t)), 0.01, 100.0)
+            for c in 0..3u64 { let q = flat(pieces[i].side, m.positions[m.indices[t * 3 + c].to_u64()]) ; lx = low(lx, q.x) ; ly = low(ly, q.y) ; hx = high(hx, q.x) ; hy = high(hy, q.y) }
+        }
+        pieces[i].more = more / pieces[i].faces.len().to_f32()
+        pieces[i].low = (lx, ly)
+        pieces[i].size = (hx - lx, hy - ly)
+    }
+    pieces.sort_by { (a: Piece, b: Piece) -> std.Ordering => { let (x, y) = (a.size.1 * a.more, b.size.1 * b.more) ; if x > y { .Less } else if x < y { .Greater } else { .Equal } } }
+    // as large as they fit
+    let scale: f32 = size.to_f32() * 1.6
+    let largest: f32 = 0.0
+    for p in pieces { largest = high(largest, high(p.size.0, p.size.1) * p.more) }
+    while !laid_out(mut pieces, m, scale, size) {
+        // every piece takes a few points however small it is: if they are all smaller than one point, less won't help
+        if !(scale * largest > 1.0) { fail err(ErrorKind.BudgetExceeded, "its surface falls into ${pieces.len()} pieces, more than a picture of $size has room for: make it simpler, or its grain coarser, or --size larger") }
+        scale = scale * 0.965
+    }
+    let out = Mesh3D {}
+    let s = size.to_f32()
+    for p in pieces {
+        let ids = Map.new<u32, u32>()
+        for t in p.faces {
+            let c: [u32; 3] = [0, 0, 0]
+            for i in 0..3u64 {
+                let old = m.indices[t * 3 + i]
+                let new = ids.get(old) ?? out.positions.len().to_u32()
+                if new.to_u64() == out.positions.len() {
+                    ids.insert(old, new)
+                    let q = flat(p.side, m.positions[old.to_u64()])
+                    out.vertex(m.positions[old.to_u64()], m.normals[old.to_u64()], (p.at.0 + (q.x - p.low.0) * scale * p.more) / s, 1.0 - (p.at.1 + (q.y - p.low.1) * scale * p.more) / s)
+                }
+                c[i] = new
+            }
+            out.triangle(c[0].to_u64(), c[1].to_u64(), c[2].to_u64())
+        }
+    }
+    out
+}
+priv const NONE: u32 = 4294967295
+priv fn middle_of(m: Mesh3D, t: u64) -> V3 {
+    m.positions[m.indices[t * 3].to_u64()].add(m.positions[m.indices[t * 3 + 1].to_u64()]).add(m.positions[m.indices[t * 3 + 2].to_u64()]).mul(1.0 / 3.0)
+}
+priv fn face_way(m: Mesh3D, t: u64) -> V3 {
+    let (a, b, c) = (m.positions[m.indices[t * 3].to_u64()], m.positions[m.indices[t * 3 + 1].to_u64()], m.positions[m.indices[t * 3 + 2].to_u64()])
+    b.sub(a).cross(c.sub(a)).unit()
+}
+/// Drops the pieces one after the other, each where it comes to lie lowest, by its true lower outline. `false`: they don't fit.
+priv fn laid_out(mut pieces: Vec<Piece>, m: Mesh3D, scale: f32, size: u64) -> bool {
+    let room = size - 4
+    let sky = Vec.filled<f32>(room, 2.0)
+    for i in 0..pieces.len() {
+        let k = scale * pieces[i].more
+        let wide = (pieces[i].size.0 * k).ceil().to_u64() + 5
+        if wide >= room { return false }
+        let (under, over) = (Vec.filled<f32>(wide, 1.0e9), Vec.filled<f32>(wide, -1.0e9))
+        for t in pieces[i].faces {
+            let (x0, x1, y0, y1) = (1.0e9f32, -1.0e9f32, 1.0e9f32, -1.0e9f32)
+            for c in 0..3u64 {
+                let q = flat(pieces[i].side, m.positions[m.indices[t * 3 + c].to_u64()])
+                let (x, y) = ((q.x - pieces[i].low.0) * k, (q.y - pieces[i].low.1) * k)
+                x0 = low(x0, x) ; x1 = high(x1, x) ; y0 = low(y0, y) ; y1 = high(y1, y)
+            }
+            for x in x0.floor().to_u64()..std.num.min<u64>(x1.ceil().to_u64() + 4, wide) { under[x] = low(under[x], y0 - 2.0) ; over[x] = high(over[x], y1 + 2.0) }
+        }
+        let (best, at) = (1.0e9f32, 0u64)
+        let x: u64 = 0
+        while x + wide <= room {
+            let y: f32 = 0.0
+            for c in 0..wide { if under[c] < 1.0e8 { y = high(y, sky[x + c] - under[c]) } }
+            if y < best { best = y ; at = x }
+            x += 2
+        }
+        if best + pieces[i].size.1 * k + 4.0 > size.to_f32() { return false }
+        for c in 0..wide { if over[c] > -1.0e8 { sky[at + c] = high(sky[at + c], best + over[c]) } }
+        pieces[i].at = (at.to_f32() + 2.0, best)
+    }
+    true
+}
+
+/// Which four joints a corner goes with, and how much with each.
+pub fn worn_by(bones: [Bone], p: V3) -> ([u8; 4], [f32; 4]) {
+    let (ids, much): ([u8; 4], [f32; 4]) = ([0, 0, 0, 0], [0.0, 0.0, 0.0, 0.0])
+    let far = Vec.with_capacity<f32>(bones.len())
+    let near: f32 = 1.0e30
+    for b in bones { let d = high(sdf_capsule(p, v(b.a), v(b.b), b.r), -0.030) ; far.push(d) ; near = low(near, d) }
+    for i in 0..bones.len() {
+        let w = std.f32.exp((near - far[i]) / 0.011)
+        if w < 0.02 { continue }
+        // into the four strongest
+        let (j, id, x) = (0u64, i.to_u8(), w)
+        while j < 4 {
+            if x > much[j] { let (oi, ox) = (ids[j], much[j]) ; ids[j] = id ; much[j] = x ; id = oi ; x = ox }
+            j += 1
+        }
+    }
+    let sum = much[0] + much[1] + much[2] + much[3]
+    for j in 0..4u64 { much[j] = much[j] / sum }
+    (ids, much)
+}
+
+/// A part with its skeleton, for pack.mjs: as `in_bytes`, then who wears each corner, then the joints, their names and the clips.
+pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], names: str, clips: std.bytes.Bytes) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(16 + m.positions.len() * 52 + m.indices.len() * 4 + art.len())
+    for x in [m.positions.len().to_u32(), m.indices.len().to_u32(), size.to_u32(), bones.len().to_u32()] { b.push_u32_le(x) }
+    for i in 0..m.positions.len() {
+        let (p, n, u) = (m.positions[i], m.normals[i], m.uvs[i])
+        for x in [p.x, p.y, p.z, n.x, n.y, n.z, u.u, u.v] { b.push_u32_le(x.to_bits()) }
+    }
+    for i in m.indices { b.push_u32_le(i) }
+    b.push_bytes(art.view_of())
+    for p in m.positions {
+        let (ids, much) = worn_by(bones, p)
+        b.push_u32_le(ids[0].to_u32() + ids[1].to_u32() * 256 + ids[2].to_u32() * 65536 + ids[3].to_u32() * 16777216)
+        for w in much { b.push_u32_le(w.to_bits()) }
+    }
+    for x in bones {
+        b.push_u32_le((x.up + 1).to_u32())
+        for c in [x.at.0, x.at.1, x.at.2] { b.push_u32_le(c.to_bits()) }
+    }
+    push_text(mut b, names)
+    b.push_bytes(clips.view_of())
+    b
+}

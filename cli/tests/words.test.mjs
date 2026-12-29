@@ -1,7 +1,13 @@
 // The readers of written things: plays, numbers, words, and the film file. Needs no tools.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import zlib from 'node:zlib';
+import { oneFileWithReport } from '../lib/onefile.mjs';
 import { fromBlood } from '../lib/project.mjs';
+import { summarizeOneFile } from '../lib/publish.mjs';
 import { opusHead, webm } from '../lib/webm.mjs';
 import { Game, keyHints, pointed, readAbout, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
@@ -34,6 +40,26 @@ test('a play: an until that never comes true fails and ends it', () => {
   const { g, p } = run('until state = won within 4\nexpect x = 99\n');
   assert.equal(g.steps, 4);
   assert.deepEqual(p.judged.map((j) => [j.ok, j.got]), [[false, 'playing']]);
+});
+
+test('a play: see checkpoints take zero steps and record exact reached steps', () => {
+  const text = 'see start\nhold right 2\nsee mid\nuntil state = won within 20 hold right\nsee won\nsee at 0s zero\nsee at 3\nexpect state = won\n';
+  const play = readPlay(text);
+  assert.deepEqual(play.wrong, []);
+  assert.equal(longest(play), 22, 'see directives add 0 steps to longest()');
+  const { g, p } = run(text);
+  assert.equal(g.steps, 5);
+  assert.deepEqual(p.sees, [
+    { line: 1, step: 0, label: 'start' },
+    { line: 3, step: 2, label: 'mid' },
+    { line: 5, step: 5, label: 'won' },
+    { line: 6, step: 0, label: 'zero', at: true },
+    { line: 7, step: 3, at: true },
+  ]);
+  const failed = run('until state = won within 2\nsee never\n');
+  assert.deepEqual(failed.p.sees, [], 'see after a failed until is not reached');
+  const bad = readPlay('see at\nsee at nope\nsee two words\nsee at 10 two words\nsee bad/label\n');
+  assert.deepEqual(bad.wrong.map((w) => w.line), [1, 2, 3, 4, 5]);
 });
 
 test('a play: each line that can\'t be read says its number and what to write', () => {
@@ -186,4 +212,55 @@ test('fromBlood attaches a split-chain hint for resolve-depth errors', () => {
   assert.match(p.fix, /a = a\.model/);
   assert.match(p.fix, /\.Model\(n\)/);
   assert.doesNotMatch(p.fix, /Fix the form at the caret/);
+});
+
+test('summarizeOneFile tags usage, sorts descending, groups extensions, and reconciles bytes', () => {
+  const html = 'x'.repeat(1000);
+  const entries = [
+    { file: 'assets/small.wav', inputBytes: 80, compression: 'none', compressedBytes: 80, embeddedBytes: 108 },
+    { file: 'assets/unused.glb', inputBytes: 900, compression: 'gzip', compressedBytes: 300, embeddedBytes: 400 },
+    { file: 'game.wasm', inputBytes: 500, compression: 'gzip', compressedBytes: 150, embeddedBytes: 200 },
+    { file: 'assets/late.glb', inputBytes: 400, compression: 'gzip', compressedBytes: 90, embeddedBytes: 120 },
+  ];
+  const { assets, summary } = summarizeOneFile({ html, entries, overheadBytes: 172 }, new Set(['game.wasm', 'assets/small.wav']), new Set(['assets/small.wav', 'assets/late.glb']));
+  assert.deepEqual(assets.map((a) => [a.file, a.requested]), [
+    ['assets/unused.glb', 'unknown'],
+    ['game.wasm', 'startup'],
+    ['assets/late.glb', 'replay'],
+    ['assets/small.wav', 'both'],
+  ]);
+  assert.equal(summary.payloadBytes, 828);
+  assert.equal(summary.overheadBytes, 172);
+  assert.equal(summary.payloadBytes + summary.overheadBytes, summary.totalBytes);
+  assert.equal(summary.unknownCount, 1);
+  assert.equal(summary.unknownEmbeddedBytes, 400);
+  assert.deepEqual(summary.byExtension['.glb'], { count: 2, inputBytes: 1300, compressedBytes: 390, embeddedBytes: 520 });
+});
+
+test('oneFileWithReport counts raw inputBytes and gzip compression for pre-packed .glb/.wasm files', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-onefile-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><link rel="license" href="licences.html"><style>@font-face{src:url(letters.ttf)}</style><script type="module" src="main.js"></script>');
+    fs.writeFileSync(path.join(dir, 'licences.html'), '<!doctype html><h1>Licences</h1><a href="./">Back</a></html>');
+    fs.writeFileSync(path.join(dir, 'letters.ttf'), Buffer.from('font'));
+    fs.writeFileSync(path.join(dir, 'main.js'), 'console.log(1);');
+    fs.writeFileSync(path.join(dir, 'worker.js'), '');
+    fs.writeFileSync(path.join(dir, 'sound-worker.js'), '');
+    const rawGlb = Buffer.concat([Buffer.from('glTF'), Buffer.alloc(4000, 0x41)]);
+    const gzGlb = zlib.gzipSync(rawGlb, { level: 9 });
+    const rawWasm = Buffer.concat([Buffer.from('\0asm'), Buffer.alloc(2000, 0x42)]);
+    const gzWasm = zlib.gzipSync(rawWasm, { level: 9 });
+    fs.writeFileSync(path.join(dir, 'game.wasm'), gzWasm);
+    fs.writeFileSync(path.join(dir, 'assets/prepacked.glb'), gzGlb);
+    const { html, entries, overheadBytes } = oneFileWithReport(dir);
+    const glb = entries.find((e) => e.file === 'assets/prepacked.glb');
+    const wasm = entries.find((e) => e.file === 'game.wasm');
+    assert.deepEqual([glb.inputBytes, glb.compression, glb.compressedBytes], [rawGlb.length, 'gzip', gzGlb.length]);
+    assert.deepEqual([wasm.inputBytes, wasm.compression, wasm.compressedBytes], [rawWasm.length, 'gzip', gzWasm.length]);
+    assert.match(html, /data-file="assets\/prepacked\.glb" data-packed>/);
+    const embedded = /data-file="assets\/prepacked\.glb" data-packed>([^<]+)</.exec(html)[1];
+    assert.ok(zlib.gunzipSync(Buffer.from(embedded, 'base64')).equals(rawGlb));
+    assert.equal(entries.reduce((n, e) => n + e.embeddedBytes, 0) + overheadBytes, Buffer.byteLength(html));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

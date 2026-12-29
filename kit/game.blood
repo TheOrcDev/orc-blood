@@ -49,7 +49,7 @@ pub enum Made {
 }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str> }
+pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str> }
 
 pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
@@ -79,6 +79,11 @@ pub fn About.add_models(move a: About, files: [str]) -> About {
     a
 }
 pub fn About.models(a: About) -> Vec<str> { a.models.clone() }
+/// A picture of all that is round a place, for what is smooth to mirror instead of the sky: inside a hall, a ship or a cave.
+/// `.reflection("hall.jpg")`: a PNG or a JPEG below `assets/`, twice as wide as it is high, as a camera that sees all round
+/// makes it, ahead in its middle and straight up along its top. `p.reflect` chooses one by its number, in the order of these calls.
+pub fn About.reflection(move a: About, file: str) -> About { a.reflections.push(file.clone()) ; a }
+pub fn About.reflections(a: About) -> Vec<str> { a.reflections.clone() }
 /// A sound of the game's own, made from one of the kit's: `.sound("gate", kit.Tone { like: .Pass, pitch: 1.2 })`. The first is
 /// `.Own(0)`. Its name is for plays and tools: small letters, digits, _ and -, beginning with a letter.
 pub fn About.sound(move a: About, name: str, tone: Tone) -> About { a.sounds.push((name.clone(), Made.Tone(tone))) ; a }
@@ -315,11 +320,13 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     r.game.draw(mut p)
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
-    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() > 0 {
+    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.lines.len() > 0 {
         r.note("The picture has a figure, and the game's `figures` names none. Name its file there: fn figures() -> Vec<str> { [\"fox.glb\"] }.")
         p.actors.clear()
         p.held.clear()
         p.borne.clear()
+        p.sprites_on.clear()
+        p.lines.clear()
     }
     r.camera = p.camera
     r.seen = r.steps + 1
