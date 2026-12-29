@@ -173,6 +173,17 @@ test('a broken or a wicked file is not looked at, says so, and takes no time', (
   none((j) => { j.animations[0].channels[0].target.node = -1; }, /the clip Walk, for/);
   // what orc has made itself and can't be read is a fault, and not only unseen
   assert.match(movesCheck(walk({}, (j) => { j.animations[0].channels[0].target.node = 88; }), { clips: [WALK] }).problems[0].what, /isn't there/);
+  // and whatever stands in whichever place of its description, the check comes to an end with an answer
+  const places = [], look = (x, way) => { if (x && typeof x === 'object') for (const k of Object.keys(x)) { places.push([...way, k]); look(x[k], [...way, k]); } };
+  walk({}, (j) => { delete j.asset; j.skins[0].extras = { feet: [LEFT] }; look(j, []); });
+  assert.ok(places.length > 150);
+  for (const [i, way] of places.entries()) for (const odd of ['toString', { toString: 1 }, -1, null].filter((_, k) => k === i % 4 || k === (i + 1) % 4)) {
+    const bytes = walk({}, (j) => { j.skins[0].extras = { feet: [LEFT] }; let at = j; for (const k of way.slice(0, -1)) at = at[k]; at[way.at(-1)] = odd; });
+    assert.doesNotThrow(() => movesCheck(bytes, { clips: i % 3 ? null : [WALK] }), `${way.join('.')} = ${JSON.stringify(odd)}`);
+  }
+  // a skin that nobody wears names a joint far away for a foot
+  const { problems, hints } = movesCheck(walk({}, (j) => { j.skins.unshift({ joints: [999999], extras: { feet: [0] } }); for (const n of j.nodes) if (n.skin !== undefined) n.skin = 1; }));
+  assert.deepEqual([problems, hints], [[], []]);
   // many that point at the same large numbers are read once, and a chain may be long
   none((j) => { j.accessors.push({ componentType: 5126, count: 4.9e6, type: 'VEC4' }, { componentType: 5126, count: 4.9e6, type: 'VEC4', byteOffset: 0 }); j.animations[0].samplers[0].output = j.accessors.length - 1; j.animations[0].samplers[1].output = j.accessors.length - 2; }, /the clip Walk, for/);
   const chain = walk({}, (j) => { const n = j.nodes.length; for (let i = 0; i < 4000; i++) j.nodes.push(i < 3999 ? { children: [n + i + 1] } : {}); j.scenes[0].nodes.push(n); });

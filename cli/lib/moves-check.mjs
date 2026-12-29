@@ -15,6 +15,10 @@ const LIMIT = { slides: 0.017, seems: 0.04, sinks: 0.03, hangs: 0.03, stretched:
 class Refused extends Error {}
 const refuse = (what) => { throw new Refused(what); };
 const index = (i, n) => Number.isInteger(i) && i >= 0 && i < n;
+/** What stands at a place of a list, if the place is one: in a strange file it may be a word such as `constructor`, and every list has something by that name. */
+const nth = (list, i) => (Array.isArray(list) && index(i, list.length) ? list[i] : undefined);
+const named = (name) => (typeof name === 'string' ? plainly(name, 64) : '');
+const WAYS = new Map([['translation', 0], ['rotation', 3], ['scale', 7]]);
 
 // --- the file ---
 
@@ -35,7 +39,7 @@ function skeleton(json) {
     rest.set([...(node.translation ?? [0, 0, 0]), ...(node.rotation ?? [0, 0, 0, 1]), ...(node.scale ?? [1, 1, 1])], i * 10);
   });
   if (!rest.every(Number.isFinite)) refuse('a joint stands at a place that is no number');
-  return { n, up, order, rest, names: nodes.map((node, i) => plainly(node.name ?? '', 64) || `joint ${i}`) };
+  return { n, up, order, rest, names: nodes.map((node, i) => named(node.name) || `joint ${i}`) };
 }
 
 /** The skin: corners with their joints, and the triangles between them. A `slot` is one joint of one skin, with what brings a corner to it. */
@@ -44,13 +48,13 @@ function skinned(glb, bones, read) {
   let corners = 0, many = 0, slots = 0;
   for (const node of json.nodes) {
     if (node.skin === undefined || node.mesh === undefined) continue;
-    const skin = json.skins?.[node.skin], mesh = json.meshes?.[node.mesh];
+    const skin = nth(json.skins, node.skin), mesh = nth(json.meshes, node.mesh);
     if (!skin || !mesh) refuse('a part asks for a skin that isn\'t there');
     if (skin.joints.some((j) => !index(j, bones.n))) refuse('its skin names a joint that isn\'t there');
     slots += skin.joints.length;
     for (const p of mesh.primitives) {
       if ((p.mode ?? 4) !== 4 || p.attributes.JOINTS_0 === undefined) continue;
-      const count = json.accessors?.[p.attributes.POSITION]?.count, all = p.indices === undefined ? count : json.accessors?.[p.indices]?.count;
+      const count = nth(json.accessors, p.attributes.POSITION)?.count, all = p.indices === undefined ? count : nth(json.accessors, p.indices)?.count;
       if (!Number.isInteger(count) || !Number.isInteger(all) || count < 0 || all < 0) refuse('its skin has impossible sizes');
       corners += count;
       many += all;
@@ -96,7 +100,7 @@ function clipOf(json, a, bones, read) {
   if (!Array.isArray(channels) || !Array.isArray(samplers) || channels.length > bones.n * 4) refuse('its order is broken');
   let end = 0;
   for (const c of channels) {
-    const node = c?.target?.node, way = { translation: 0, rotation: 3, scale: 7 }[c?.target?.path], s = samplers[c?.sampler];
+    const node = c?.target?.node, way = WAYS.get(c?.target?.path), s = nth(samplers, c?.sampler);
     if (way === undefined || node === undefined) continue;      // faces, and what an extension moves
     if (!index(node, bones.n) || !s || seen.has(node * 10 + way)) refuse('it moves a joint that isn\'t there, or one twice');
     seen.add(node * 10 + way);
@@ -424,8 +428,8 @@ export function movesCheck(bytes, { clips = null } = {}) {
     // many may point at the same numbers: each is read once, and all together have an end
     const had = new Map(), read = (i, wide, what) => {
       if (had.has(i)) { const v = had.get(i); if (v.wide !== wide) refuse(`${what} can't be read`); return v.out; }
-      const count = json.accessors?.[i]?.count;
-      if (!index(i, json.accessors?.length ?? 0) || !Number.isInteger(count) || count < 0 || json.accessors[i].sparse) refuse(`${what} can't be read`);
+      const count = nth(json.accessors, i)?.count;
+      if (!Number.isInteger(count) || count < 0 || json.accessors[i].sparse) refuse(`${what} can't be read`);
       room -= count * wide;
       if (room < 0) refuse(`it has more than ${MOST.numbers / 1e6} million numbers`);
       const v = numbers(glb, i, what);
@@ -433,10 +437,10 @@ export function movesCheck(bytes, { clips = null } = {}) {
       had.set(i, v);
       return v.out;
     };
-    const bones = skeleton(json), skin = skinned(glb, bones, read), it = atRest(bones, skin, clips, feetSaid(json)?.map((i) => json.skins[0].joints[i]).slice(0, MOST.feet));
+    const bones = skeleton(json), skin = skinned(glb, bones, read), it = atRest(bones, skin, clips, feetSaid(json)?.map((i) => json.skins[0].joints[i]).filter((j) => index(j, bones.n)).slice(0, MOST.feet));
     const known = new Map((clips ?? []).map((c) => [c.name, c]));
     for (const [i, a] of all.slice(0, MOST.clips).entries()) {
-      const name = plainly(a.name ?? '', 64) || `clip ${i}`, own = known.get(a.name) ?? null;
+      const name = named(a.name) || `clip ${i}`, own = known.get(a.name) ?? null;
       try {
         const clip = clipOf(json, a, bones, read), { found, notes } = judged({ ...it, name }, clip, own && { ...own, held: own.held.filter((h) => index(h.node, bones.n)), speed: own.speed ?? 0 });
         for (const f of found.sort((x, y) => y.over - x.over).filter((x, k, list) => list.findIndex((y) => y.kind === x.kind) === k).slice(0, 3)) { const [what, fix] = WORDS[f.kind](f); hints.push({ where: `the clip ${name}`, what, fix: own ? fix : 'Look at the clip, and mend it in the program that made it.' }); }
