@@ -160,6 +160,13 @@ test "a line that curls is turned at its end by as much as was said, a little in
     for k in 1..5u64 { assert (end[index(r, "arm.$k")].q.of(at3(0.0, 0.0, 1.0)).z - (0.7853982 * k.to_f32()).cos()).abs() < 0.001 }
     assert std.text.contains(why_not([Key { at: 0.5, does: [.Curl("tail", 0.0, 90.0, 0.0)] }]), "It has: none")
 }
+test "a back, a neck, a leg and an arm don't curl: their joints go where the feet, the head and the hands need them" {
+    for name in ["back", "neck", "leg.L", "leg.R", "arm.L", "arm.R"] {
+        let said = why_not([Key { at: 0.5, does: [.Curl(name, 0.0, 90.0, 0.0)] }])
+        assert std.text.contains(said, "curls $name,")
+        assert std.text.contains(said, "It has: none")
+    }
+}
 
 test "a weapon heaves in step with the gait, both hands stay on it, and the round closes" {
     let lines = person()

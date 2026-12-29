@@ -114,11 +114,11 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                 .Curl(name_of, x, y, z) => {
                     asked(name, name_of)?
                     let found: Option<u64> = .None
-                    for i in 0..r.rows.len() { if r.names[r.rows[i].first] == "$name_of.1" { found = .Some(i) } }
+                    for i in 0..r.rows.len() { if r.rows[i].name == name_of && curls(r.rows[i]) { found = .Some(i) } }
                     let .Some(i) = found else {
                         let all = ""
-                        for l in r.rows { if std.text.ends_with(r.names[l.first], ".1") && l.does != .Neck { let own = std.text.replace(r.names[l.first], ".1", "") ; all = if all == "" { own } else { "$all, $own" } } }
-                        fail beyond("$name curls $name_of, and it has no line of that name with more than one joint. It has: ${if all == "" { "none" } else { all }}")
+                        for l in r.rows { if curls(l) { all = if all == "" { l.name.clone() } else { "$all, ${l.name}" } } }
+                        fail beyond("$name curls $name_of, and it has no .Follow or .Stiff line of that name with more than one joint. It has: ${if all == "" { "none" } else { all }}")
                     }
                     if plumb(r.rows[i]) { fail beyond("$name curls $name_of, but that hangs straight down and swings by its weight: carve it at a slant") }
                     let each = number(name, key.at, at3(x, y, z), 36000.0)?.mul(1.0 / joints_of(r.rows[i]).to_f32())
@@ -182,10 +182,12 @@ priv fn pointed(r: Rig, name: str, i: u64, limb: str, way: (f32, f32, f32)) -> V
 priv fn shrugs(to: V3, side: f32) -> V3 {
     at3(-0.05 * side * ramp(0.1, 0.8, -side * to.x), 0.11 * ramp(-0.3, 0.9, to.y), 0.10 * ramp(0.1, 1.0, to.z) - 0.05 * ramp(0.1, 0.9, -to.z))
 }
+/// Which lines `.Curl` takes: the joints of a back, a neck, a leg and an arm go where the gait, the head and the feet need them.
+priv fn curls(l: Row) -> bool { joints_of(l) > 1 && l.does != .Neck && l.does != .Back && l.does != .Leg && l.does != .Arm }
 /// Leans an upright figure ahead from the hips, and its head back up again.
 priv fn bow(r: Rig, mut p: Pose3, by: f32) {
     p.turns[0] = at3(by, 0.0, 0.0)
-    for j in 0..r.names.len() { if r.names[j] == "head" { p.turns[j] = at3(-0.8 * by, 0.0, 0.0) } }
+    for l in r.rows { if l.does == .Neck { p.turns[l.first + joints_of(l) - 1] = at3(-0.8 * by, 0.0, 0.0) } }
 }
 priv fn number(name: str, at: f32, p: V3, most: f32) -> V3 fails { Error } {
     if !(p.x.abs() <= most && p.y.abs() <= most && p.z.abs() <= most) { fail beyond("$name has a number in its key at $at s that is none, or far too large") }
@@ -207,9 +209,8 @@ priv fn limb_of(r: Rig, name: str, limb: str) -> u64 fails { Error } {
     for i in 0..r.rows.len() {
         let l = r.rows[i]
         if l.does != .Arm && l.does != .Leg && l.does != .Stiff { continue }
-        let own = if l.does != .Stiff { std.text.replace(r.names[l.first], ".upper", "") } else if std.text.ends_with(r.names[l.first], ".1") { std.text.replace(r.names[l.first], ".1", "") } else { r.names[l.first].clone() }
-        if own == limb { return i }
-        all = if all == "" { own } else { "$all, $own" }
+        if l.name == limb { return i }
+        all = if all == "" { l.name.clone() } else { "$all, ${l.name}" }
     }
     fail beyond("$name speaks of a limb $limb, and it has none of that name. Its arms, legs and stiff lines are: ${if all == "" { "none" } else { all }}")
 }
@@ -434,7 +435,7 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
         let (one, two, s) = keys_at(all.view_of(), t)
         let turns: Vec<V3> = [along(all.view_of(), t - lates[j], j) for j in 0..r.bones.len()]
         let (now, short, which) = posed(r, all[one], all[two], s, turns.view_of(), along(all.view_of(), t, r.bones.len()), mut trail)
-        if short > 0.02 * r.reach(which) { fail beyond("in $name at $t s ${std.text.replace(r.names[r.rows[which].first], ".upper", "")} is $short m too short for where it has to be, for it reaches ${r.reach(which)} m: a nearer place, or the body nearer to it with .Body") }
+        if short > 0.02 * r.reach(which) { fail beyond("in $name at $t s ${r.rows[which].name} is $short m too short for where it has to be, for it reaches ${r.reach(which)} m: a nearer place, or the body nearer to it with .Body") }
         moments.push(now)
     }
     // a foot is held as long as its print stays and nothing flies
@@ -489,7 +490,7 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do], t: f32) -> Vec<S
         match d {
             .Turn(joint, _, _, _) | .Swing(joint, _, _, _) => {
                 let j = joint_of(r, name, joint)?
-                for l in r.rows { if l.does == .Leg && hangs(r, l.first, j) { fail beyond("$name turns $joint, and the leg ${std.text.replace(r.names[l.first], ".upper", "")} hangs on it: only what carries no leg can be turned in a gait or at rest") } }
+                for l in r.rows { if l.does == .Leg && hangs(r, l.first, j) { fail beyond("$name turns $joint, and the leg ${l.name} hangs on it: only what carries no leg can be turned in a gait or at rest") } }
                 let wide = match d {
                     .Turn(_, x, y, z) => at3(x, y, z)
                     .Swing(_, by, times, phase) => {
@@ -544,7 +545,8 @@ priv fn with_hands(r: Rig, stays: Vec<Held>, with: [Do]) -> Vec<Held> {
     let all = stays.clone()
     for d in with { if d is .Hold(limb, joint, _) {
         let (hand, on): (Option<u64>, Option<u64>) = (.None, .None)
-        for j in 0..r.names.len() { if r.names[j] == "$limb.upper" { hand = .Some(j + 2) } ; if r.names[j] == joint { on = .Some(j) } }
+        for l in r.rows { if l.does == .Arm && l.name == limb { hand = .Some(l.first + 2) } }
+        for j in 0..r.names.len() { if r.names[j] == joint { on = .Some(j) } }
         if hand is .Some(h) { all.push(Held { joint: h, from: 0.0, to: 1.0, on }) }
     } }
     all
@@ -566,11 +568,9 @@ pub fn rested(r: Rig, name: str, with: Vec<Do> = []) -> Track fails { Error } {
         let (breath, slow) = ((2.0 * a).sin(), a.sin())
         // over its legs a body sways and sinks a little; what lies or stands without legs would slide, or go into the ground
         let p = Pose3 { at: 0.0, comes: .Even, turns: [at3(0.0, 0.0, 0.0) for _ in 0..r.bones.len()], body: if r.pairs == 0 { at3(0.0, 0.0, 0.0) } else { at3(0.006 * r.tall * slow, 0.003 * r.tall * (breath - 1.0), 0.0) }, air: 0.0, aims: [Aim.Free for _ in 0..r.rows.len()], drawn: [true for _ in 0..r.rows.len()], leans: [0.0 for _ in 0..r.rows.len()], elbows: [at3(0.0, 0.0, 0.0) for _ in 0..r.rows.len()], lates: [0.0 for _ in 0..r.bones.len()] }
-        for j in 0..r.names.len() {
-            if r.names[j] == "chest" { p.turns[j] = at3(-0.9 * breath, 0.6 * slow, 0.0) }
-            if r.names[j] == "head" { p.turns[j] = at3(0.7 * breath + 0.8 * slow, 4.0 * (a - 0.5).sin(), 0.0) }
-        }
         for l in r.rows {
+            if l.does == .Back { p.turns[l.first + joints_of(l) - 1] = at3(-0.9 * breath, 0.6 * slow, 0.0) }
+            if l.does == .Neck { p.turns[l.first + joints_of(l) - 1] = at3(0.7 * breath + 0.8 * slow, 4.0 * (a - 0.5).sin(), 0.0) }
             if l.does == .Arm { p.turns[l.first] = at3(0.8 * (2.0 * a - 0.6).sin(), 0.0, 0.0) ; p.turns[l.first + 1] = at3(-6.0 - 1.2 * (2.0 * a - 0.9).sin(), 0.0, 0.0) }
             if l.does == .Follow { for i in 0..l.line.len() - 1 { let (u, much) = ((i + 1).to_f32() / l.line.len().to_f32(), 1.0 / finer(l)) ; p.turns[l.first + i] = at3(2.0 * much * u * (2.0 * a - 2.0 * u).sin(), 6.0 * much * u * (a - 2.4 * u).sin(), 0.0) } }
         }

@@ -33,6 +33,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `orc see` says how many lights a picture had, how many the level had room for, and whether any with `priority: true` were left out; with `--json` it is `drawn.lights`. A game made before gets it with `orc upgrade`. Did you change `game/web.blood` yourself, then add the export `orc_draw_stats` from `.orc/upgrade/game/web.blood`.
+- `orc move NAME --onto FILE.glb`: puts movements written with `impl carve.Moves` (`figure` with `joints: [..]` in place of `points`, plus `clips` and `pose`) onto an existing `.glb` with a skeleton, writes a new `assets/NAME.glb` without touching `FILE.glb`, keeps what `asset` says of copyright, author and licence, and checks the result with `orc model`. `docs/models.md`, "A file with a skeleton of its own: orc move".
 
 ## 0.2.1 (2026-12-29)
 

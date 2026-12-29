@@ -20,6 +20,7 @@ orc see win --film --for 5s --level low  # a film; says how long it takes, and w
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
 orc make NAME [--draft]                  # models/NAME.blood, a shape as formulas -> assets/NAME.glb, and orc model on it; never on a stranger's game; engine/docs/models.md
+orc move NAME --onto FILE.glb            # models/NAME.blood onto an existing rigged FILE.glb -> assets/NAME.glb, never overwrites FILE.glb; never on a stranger's game
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
 orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/

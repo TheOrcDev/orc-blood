@@ -69,6 +69,7 @@ cd my-game
 | `speed` | Measures pictures a second and the processor's share on this computer's real graphics card. Loads the card fully: ask the person first, and never run it on a stranger's game |
 | `sound` | Makes the game's sounds and measures them (plus `.png` and `.wav` for named sounds) |
 | `make` | Makes a model or figure with baked pictures out of a shape written as formulas in `models/`. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
+| `move` | Puts movements from `models/NAME.blood` onto an existing `.glb` with a skeleton (`--onto FILE.glb`) into `assets/NAME.glb`. Needs clang 16. Never in a stranger's game |
 | `model` | Measures a `.glb` model or figure, finds faults, shows eight sides and animation clips |
 | `open` | For a person: plays the game in their own browser and rebuilds on save |
 | `upgrade` | Brings a newer engine into the game. Shows first what would change; `--yes` applies, checks, and rolls back on failure |
