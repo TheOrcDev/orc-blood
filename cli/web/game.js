@@ -109,8 +109,8 @@ export function readNumbers(text) {
 }
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
-/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long }], `file` only for one that comes from a file, `from` and `long`,
- *  in seconds, only for a loop that is a part of one. Empty for a game without any. `odd` beside them: what its
+/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload }], `file` only for one that comes from a file, `from` and `long`,
+ *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page. Empty for a game without any. `odd` beside them: what its
  *  `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
 export function readSounds(instance) {
   if (!instance.has('orc_sounds')) return Object.assign([], { odd: [] });
@@ -119,13 +119,14 @@ export function readSounds(instance) {
   if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
   const odd = list.filter((s) => s.wrong), seen = new Set();
   list = list.filter((s) => !s.wrong);
-  for (const { name, loops, file, from, long } of list) {
+  for (const { name, loops, file, from, long, preload } of list) {
     if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
     if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the game\'s own, in `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`, another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
     if (typeof loops !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} loops`, 'Give it `loops`: true or false.');
     if (file !== undefined && (typeof file !== 'string' || !inside(file) || !/\.(wav|mp3)$/i.test(file))) throw new GameError(`the sound ${name} comes from the file ${JSON.stringify(file)}`, 'It has to be a .wav or an .mp3, which every browser reads, named from the folder assets/, with / between folders and without `..`.');
     if ((from !== undefined || long !== undefined) && !(file && loops && Number.isFinite(from) && from >= 0 && Number.isFinite(long) && long >= 0.2)) throw new GameError(`the part of ${name} that goes round begins at ${from} s and is ${long} s long`, 'Both are seconds in a file: .loop_part("music", "music.mp3", 0.12, 55.38) goes round from 0.12 to 55.5. It is for long loops, 0.2 s at least: a shorter one is a .wav with .loop_file.');
+    if (preload !== undefined && typeof preload !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} is preloaded`, 'Give it `preload`: true or false, or leave it out.');
     seen.add(name);
   }
   return Object.assign(list, { odd });

@@ -21,7 +21,7 @@ What a play can say:
   wait 2s                                 hold thrust 60 look 90 0        (degrees right and up, over that time)
   tap restart                             until state = won within 60s hold thrust
   expect score >= 3                       # a remark
-  expect sound.pass >= 3                  how often a sound was begun so far; --watch sound.pass shows it, too`;
+  expect sound.pass >= 3                  how often the game asked for a sound so far; --watch sound.pass shows it, too`;
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
 

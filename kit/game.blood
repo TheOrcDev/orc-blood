@@ -49,9 +49,9 @@ pub enum Made {
 }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)> }
+pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str> }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// For a game that aims: `.mouse(.Point).even()`. Then `point_x` has the same measure as `point_y`, halves of the picture's
 /// height, and `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)` goes through the arrow in a window of any shape.
@@ -82,6 +82,14 @@ pub fn About.loop_file(move a: About, name: str, file: str) -> About { a.sounds.
 pub fn About.loop_part(move a: About, name: str, file: str, from: f32, long: f32) -> About { a.sounds.push((name.clone(), Made.Part(file.clone(), from, long))) ; a }
 /// One of the kit's own, made differently: `.retune(.Hit, kit.Tone { like: .Hit, body: 0.9 })`.
 pub fn About.retune(move a: About, what: Like, tone: Tone) -> About { a.tones.push((what, tone)) ; a }
+/// Loads and reads a sound behind the loading page before the game begins, so a critical cue isn't dropped if it decodes
+/// late: `.preload("radio")` for a file or own sound, or `.preload("hit")` for one of the kit's. Keep the list small so first load stays fast.
+pub fn About.preload(move a: About, name: str) -> About { a.preloads.push(name.clone()) ; a }
+/// Whether `about` asked to preload this sound.
+pub fn About.preloaded(a: About, name: str) -> bool {
+    for p in a.preloads { if p == name { return true } }
+    false
+}
 /// All that can be asked for: the kit's own, then the game's.
 pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     let out: Vec<(str, Made)> = []
@@ -94,9 +102,9 @@ pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     for (name, made) in a.sounds { out.push((name.clone(), made.clone())) }
     out
 }
-/// What a `retune` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
-/// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`) or `like` (its `like` is an
-/// `.Own`, and only the kit's can be built on).
+/// What a `retune` or `preload` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
+/// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`), `like` (its `like` is an
+/// `.Own`, and only the kit's can be built on) or `preload` (no sound of that name).
 pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for (what, tone) in a.tones {
@@ -105,6 +113,12 @@ pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
         else if what.goes_on() != tone.like.goes_on() { out.push((what.name(), "loop")) }
     }
     for (name, made) in a.sounds { if made is .Tone(tone) { if tone.like is .Own(_) { out.push((name.clone(), "like")) } } }
+    let all = a.all_sounds()
+    for name in a.preloads {
+        let found = false
+        for (known, _) in all { if known == name { found = true } }
+        if !found { out.push((name.clone(), "preload")) }
+    }
     out
 }
 fn About.own_sounds(a: About) -> Vec<(str, bool)> { [(s.0.clone(), s.1.goes_on()) for s in a.sounds] }
