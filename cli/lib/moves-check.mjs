@@ -6,7 +6,7 @@ import { numbers, readGlb } from './glb.mjs';
 
 /** What it takes on at most. More isn't wrong, only not looked at, and then that is said. `work`: corners and joints times moments, in all clips together: some seconds. */
 export const MOST = { corners: 400e3, indices: 2.4e6, nodes: 4096, slots: 4096, clips: 100, numbers: 20e6, seconds: 20, held: 1000, feet: 32, watched: 60e3, faces: 40e3, some: 10e3, work: 500e6 };
-const RATE = 30, NEAR = 1e-4, SOLE = 48, SEAMS = 1200;
+const RATE = 30, NEAR = 1e-4, SOLE = 48, SEAMS = 1200, FAR = 5;
 /** From where on something is said, as shares: of a leg's height, of the figure's height; `stretched`: how often its own area skin has become, `squeezed`: which part of its
  *  length is left. Then how much skin has to be so: `patch` of all of it, or `most` of what hangs on that joint, unless that is less than `least` of the whole. Set by
  *  figures that people have judged: what they saw is named, what they passed is not. `coarse`: a triangle this long, as a share of the figure's longest side, can't bend. */
@@ -289,7 +289,7 @@ function judged(it, clip, own) {
     if (seam && i % 2 === 0) placed(skin, m, ways.subarray(i / 2 * looked.length * 3, (i / 2 + 1) * looked.length * 3), looked);
     placed(skin, m, p, which);
     const sinks = worst.sinks;
-    for (let v = 0; v < watched; v++) { const y = p[v * 3 + 1], leg = legAt[v]; if (leg >= 0 && y < lowest[leg][i]) lowest[leg][i] = y; if (y < deepest) { const j = holder[corner(v)]; if (ground - y > sinks.much[j]) { sinks.much[j] = ground - y; sinks.at[j] = when(i); } } else if (!(Math.abs(y) < 1e9)) refuse('it brings its skin to a place that is no number'); }
+    for (let v = 0; v < watched; v++) { const y = p[v * 3 + 1], leg = legAt[v]; if (!(Math.abs(y) < 1e9)) refuse('it brings its skin to a place that is no number'); if (leg >= 0 && y < lowest[leg][i]) lowest[leg][i] = y; if (y < deepest) { const j = holder[corner(v)]; if (ground - y > sinks.much[j]) { sinks.much[j] = ground - y; sinks.at[j] = when(i); } } }
     if (i % 2) return;      // skin tears where a joint is turned furthest, and that is at a key
     for (const x of Object.values(sums)) { x.part.fill(0); x.sum.fill(0); }
     const add = (kind, j, part, x) => { sums[kind].part[j] += part; sums[kind].sum[j] += part * x; };
@@ -344,10 +344,11 @@ function judged(it, clip, own) {
       for (let i = 0; i < 3; i++) for (let k = corner(faces[o + i]) * 4, end = k + 4; k < end; k++) { const q = skin.node[skin.slotOf[k]]; if (q !== j && skin.share[k] > 0) by.set(q, (by.get(q) ?? 0) + skin.share[k] * area[f]); }
     }
     // skin runs on from joint to joint, also from a leg to the belly: only one that is far away along the skeleton has no business there
-    const list = [...by].sort((x, y) => y[1] - x[1]), chain = [];
-    for (let u = j; u >= 0; u = bones.up[u]) chain.push(u);
-    const steps = (q) => { let n = 0; for (let u = q; u >= 0; u = bones.up[u], n++) { const at = chain.indexOf(u); if (at >= 0) return n + at; } return Infinity; };
-    return { other: (list.find(([q, x]) => steps(q) >= 5 && x > list[0][1] * 0.25) ?? [-1])[0], coarse: long > all / 2 };
+    // (five steps up from each of the two are enough to know that, however long a chain is)
+    const list = [...by].sort((x, y) => y[1] - x[1]), near = new Map();
+    for (let u = j, n = 0; u >= 0 && n < FAR; u = bones.up[u], n++) near.set(u, n);
+    const beside = (q) => { for (let u = q, n = 0; u >= 0 && n < FAR; u = bones.up[u], n++) if (near.has(u) && n + near.get(u) < FAR) return true; return false; };
+    return { other: (list.find(([q, x]) => x > list[0][1] * 0.25 && !beside(q)) ?? [-1])[0], coarse: long > all / 2 };
   };
   for (const kind of ['stretched', 'squeezed', 'folded']) {
     // 1 where it begins to be seen
