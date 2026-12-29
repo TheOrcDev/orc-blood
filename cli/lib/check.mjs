@@ -226,7 +226,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   if (fit) add('engine', [], fit.what);
   const names = strangers(game), { hints } = names, odd = hints.length;
   if (fit?.hint) hints.unshift(fit.hint);
-  if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
+  if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips, joints and shapes, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
   let made = null;
   const asked = new Set();      // the files that a play or the first pictures wanted
   const answer = (unchecked, more = {}) => ({ made, asked, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], ...more, lines } });

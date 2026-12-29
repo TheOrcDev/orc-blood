@@ -478,6 +478,25 @@ test "actor shapes drive morph targets in the painter, clear cleanly, and report
     qb.actor(bad)
     s.cast.names(qb, mut s.p)
     assert s.p.wrong.contains("\"Smiel\"") && s.p.wrong.contains("Smile")
+    // 65th distinct active shape after clear/reuse is still validated by Cast.names
+    let m64 = a_guest()
+    for k in 0..64u64 {
+        m64.meshes[0].morphs.push(model.Morph { name: "m$k", weight: 0.0, positions: Vec.filled(18, 0.0f32), normals: Vec.filled(18, 0.0f32) })
+    }
+    m64.morph_count = 64
+    let p64 = Painter.new(0)
+    p64.prepare([])
+    let cast64 = cast_of(["many.glb"], mut p64)
+    cast64.enters(0, figure.of(move m64)?, 0, mut p64)
+    let a64 = kit.actor("many.glb", 2.0, kit.Vec3 {})
+    for k in 0..64u64 { a64.shape("m$k", 0.2) }
+    a64.clear_shape("m0")
+    a64.shape("Typo65", 0.5)
+    assert a64.odd() == ""
+    let q64 = kit.Picture.new()
+    q64.actor(a64)
+    cast64.names(q64, mut p64)
+    assert p64.wrong.contains("\"Typo65\"") && p64.wrong.contains("m0")
     // figure without any shapes at all reports clearly
     let plain_s = a_stage(0)
     let no_morph = post(1.0, kit.Vec3 {})

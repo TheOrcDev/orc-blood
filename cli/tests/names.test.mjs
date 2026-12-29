@@ -93,6 +93,9 @@ test('a name that no figure has is told with its line, and one that can\'t be ju
     fs.writeFileSync(g.file('game/music.blood'), 'namespace game\n');
     const faceHints = of('["face.glb"]', '    a.shape("smile", 1.0)\n    a.clear_shape("Frown")\n    if a.passes_on("arm", "Relod", 1.0, [0.5]) || a.done_on_once("hand", "Reload", 1.0) {}').hints;
     assert.deepEqual(faceHints.map((h) => h.where), ['game/moves.blood:4', 'game/moves.blood:5', 'game/moves.blood:6', 'game/moves.blood:6'], JSON.stringify(faceHints));
+    assert.ok(faceHints[0].what.includes('would stop there') && faceHints[1].what.includes('would stop there'), JSON.stringify(faceHints));
+    assert.ok(faceHints[2].what.includes('always be false') && !faceHints[2].what.includes('would stop there'), JSON.stringify(faceHints[2]));
+    assert.ok(faceHints[3].what.includes('always be false') && !faceHints[3].what.includes('would stop there'), JSON.stringify(faceHints[3]));
     assert.match(faceHints[0].fix, /Write "Smile"/);
     assert.ok(/no shape called "Frown"/.test(faceHints[1].what) && /Smile, morph_1/.test(faceHints[1].fix), JSON.stringify(faceHints[1]));
     assert.deepEqual(of('["face.glb"]', '    a.shape("Smile", 1.0)\n    a.clear_shape("morph_1")\n    if a.passes_on("arm", "Reload", 1.0, [0.5]) && a.done_once("Reload", 1.0) {}').hints, []);

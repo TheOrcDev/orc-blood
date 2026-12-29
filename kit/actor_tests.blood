@@ -433,12 +433,24 @@ test "shapes start at full weight, interpolate between steps, stay across jumps,
     assert a.odd().contains("Smile")
     a.clear_shape("Smile")
     assert a.odd() == ""
-    // more than 64 shapes at once is never dropped in silence
+    // more than 64 shapes at once is never dropped in silence, while clearing one allows reuse and keeps its name visible
     let crowd = actor("fox.glb", 0.7, HOME)
     for k in 0..64u32 { crowd.shape("s$k", 0.5) }
     assert crowd.odd() == ""
-    crowd.shape("s64", 0.5)
+    crowd.clear_shape("s0")
+    crowd.shape("Smiel", 0.5)
+    assert crowd.odd() == "" && crowd.morph_names().contains("Smiel")
+    crowd.shape("s65", 0.5)
     assert crowd.odd().contains("64")
+    // finite weights clamp to [-4, 4] before interpolation so 8 -> 0 hits 2 halfway and huge opposite values stay finite
+    let clamp = actor("fox.glb", 0.7, HOME)
+    clamp.shape("Smile", 8.0) ; clamp.step(HOME, AHEAD)
+    assert clamp.seen(1.0).morphs[0].weight == 4.0
+    clamp.shape("Smile", 0.0) ; clamp.step(HOME, AHEAD)
+    assert (clamp.seen(0.0).morphs[0].weight - 4.0).abs() < 0.0001 && (clamp.seen(0.5).morphs[0].weight - 2.0).abs() < 0.0001 && clamp.seen(1.0).morphs[0].weight == 0.0
+    clamp.shape("Smile", -3.0e38) ; clamp.step(HOME, AHEAD)
+    clamp.shape("Smile", 3.0e38) ; clamp.step(HOME, AHEAD)
+    assert clamp.odd() == "" && (clamp.seen(0.0).morphs[0].weight + 4.0).abs() < 0.0001 && clamp.seen(0.5).morphs[0].weight.abs() < 0.0001 && (clamp.seen(1.0).morphs[0].weight - 4.0).abs() < 0.0001
 }
 
 test "passes_on, done_once and done_on_once fire on exact steps, never double-fire, and respect overrides" {

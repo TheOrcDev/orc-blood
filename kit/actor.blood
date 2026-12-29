@@ -138,18 +138,19 @@ priv fn Voices.done_once(v: Voices, clip: str, long: f32) -> bool {
     let o = v.all[n - 1]
     o.clip == clip && o.once && o.still.is_none() && o.at >= long.to_f64()
 }
-/// Sets a morph target's weight by its name in the file: a smile, closed eyes. 0 is rest, 1 is full; stays until changed or
-/// `clear_shape`. When set for the first time it starts at full weight from that step on; later changes glide smoothly between steps.
-/// Of several calls for the same name in one step the last one counts.
+/// Sets a morph target's weight by its name in the file: a smile, closed eyes. 0 is rest, 1 is full (clamped to -4..4);
+/// stays until changed or `clear_shape`. When set for the first time it starts at full weight from that step on; later
+/// changes glide smoothly between steps. Of several calls for the same name in one step the last one counts.
 pub fn Actor.shape(mut a: Actor, name: str, weight: f32) {
     note(mut a.shapes, name)
+    let w = if weight.is_finite() { weight.clamp(-4.0, 4.0) } else { weight }
     if a.morphs.view_of().find_index({ m => m.name == name }) is .Some(k) {
-        a.morphs[k].to = weight
-        if a.morphs[k].fresh { a.morphs[k].was = weight ; a.morphs[k].now = weight }
+        a.morphs[k].to = w
+        if a.morphs[k].fresh { a.morphs[k].was = w ; a.morphs[k].now = w }
         return
     }
     if a.morphs.len() >= MOST_NAMES { a.too_many_morphs = true ; return }
-    a.morphs.push(Morph { name: name.clone(), was: weight, now: weight, to: weight })
+    a.morphs.push(Morph { name: name.clone(), was: w, now: w, to: w })
 }
 /// Releases a morph target back to the clips or rest pose, from the next step on.
 pub fn Actor.clear_shape(mut a: Actor, name: str) {
@@ -398,7 +399,11 @@ pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub 
 /// All the names it was asked for so far: `figure.Body.lacks_names` and `lacks_morphs` tell of the first that the file doesn't have.
 pub fn Actor.clip_names(a: Actor) -> [str] from { a } { a.clips.view_of() }
 pub fn Actor.joint_names(a: Actor) -> [str] from { a } { a.joints.view_of() }
-pub fn Actor.morph_names(a: Actor) -> [str] from { a } { a.shapes.view_of() }
+pub fn Actor.morph_names(a: Actor) -> Vec<str> {
+    let out: Vec<str> = [n.clone() for n in a.shapes]
+    for m in a.morphs { if !out.contains(m.name) { out.push(m.name.clone()) } }
+    out
+}
 
 pub fn Actor.seen(a: Actor, between: f32) -> Seen {
     let k = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
