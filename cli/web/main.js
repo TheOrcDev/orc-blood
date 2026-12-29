@@ -4,6 +4,7 @@ import { Game, Instance, STEPS, makeSound, pointed } from './game.js';
 import { Host } from './host.js';
 import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
+import { Keeper } from './saves.js';
 import { Words } from './words.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
@@ -40,12 +41,16 @@ async function open() {
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
   const module = await WebAssembly.compile(code);
   const level = LEVELS[params.get('level')] ?? 1, seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
-  const game = new Game(module, { seed, level });
+  const anew = () => new Game(module, { seed, level });
+  let game = anew();
+  // Whoever names a seed wants that game from its beginning, and the tools want it every time.
+  const keeper = game.about.saves && !tool && !params.has('seed') ? new Keeper(game.about.saves, { say: (text) => note({ kind: 'save', text }) }) : null;
+  if (keeper) game = keeper.begin(game, anew);
   document.title = game.about.name;
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -181,7 +186,7 @@ function curtain(name) {
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, letters, words }, cover) {
+function live({ game, host, module, letters, words, keeper }, cover) {
   const keys = new Set(), taps = new Set(), { actions, mouse, even, touch, modifiers } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
@@ -247,7 +252,17 @@ function live({ game, host, module, letters, words }, cover) {
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
   sound = sounds({ game, module });
-  const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
+  const wrong = (e) => {
+    // Don't blame a save for a missing file or a graphics card failure.
+    const outside = e.kind === 'card' || problems.some((p) => p.kind === 'file' || p.kind === 'card');
+    if (running) keeper?.stopped(outside ? Infinity : game.steps);
+    console.error(e);
+    note({ kind: 'game', text: e.message });
+    stop('The game stopped', `${e.message} Reload the page to start again.`);
+  };
+  const keepNow = () => { if (running) try { keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } };
+  addEventListener('pagehide', keepNow);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keepNow(); });
   if (game.i.has('orc_job')) workers = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
     const w = worker('worker');
     w.postMessage({ module });
@@ -308,6 +323,7 @@ function live({ game, host, module, letters, words }, cover) {
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
+      if (!game.steps && owed >= 1) keeper?.enter();      // the first step and its picture
       while (owed >= 1) {
         let held = 0;
         actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
@@ -323,6 +339,8 @@ function live({ game, host, module, letters, words }, cover) {
       const why = game.problem();
       if (why) throw Error(why);
       paint(owed);
+      keeper?.keep(game, now);
+      keeper?.leave();
       sound?.look(() => game.camera());
       measure(between);
     } catch (e) { return wrong(e); }
@@ -349,7 +367,9 @@ function live({ game, host, module, letters, words }, cover) {
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
     // Whoever has waited in vain once doesn't wait a second time.
     for (let i = 0; running && i < 8; i++) {
+      keeper?.enter();
       paint(0);
+      keeper?.leave();
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
       if (!running) return;
       const more = background(), why = game.problem();

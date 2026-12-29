@@ -54,3 +54,7 @@ pub fn orc_sounds(mut out: [u8]) -> u32 { plain.sounds<Play>(mut out) }
 pub fn orc_sound(i: u32, mut out: [f32]) -> u32 { plain.sound<Play>(i, mut out) }
 @export("orc_heard")
 pub fn orc_heard(h: u64, mut out: [u8]) -> u32 { plain.heard<Play>(h, mut out) }
+@export("orc_save")
+pub fn orc_save(h: u64, mut out: [u8]) -> u32 { plain.save<Play>(h, mut out) }
+@export("orc_load")
+pub fn orc_load(h: u64, bytes: [u8]) -> u32 { plain.load<Play>(h, bytes) }

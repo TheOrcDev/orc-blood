@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- **A game can save and go on.** `.saves("three-moons", 1)` in `about`, and `fn save(g: Self, mut s: kit.Save)` and `fn load(mut g: Self, s: kit.Saved) -> bool` in `impl kit.Game for Play`: values with names, `s.count("level", 3)`, read back with their limits, `s.count("level", 1, 9) ?? 1`. The page keeps them in the player's browser. A save that is broken, too new or stops the game is put aside, and the game begins. Plays and all of `orc` begin without one. A game without them is as before. `engine/kit/README.md`, "Saves". `orc upgrade` brings the two new exports; did you change `game/web.blood` yourself, then add `orc_save` and `orc_load` from `.orc/upgrade/game/web.blood`.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks
