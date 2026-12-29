@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `orc make`: a shape with `fn figure` says where the lines through its body run and how fast it goes, and gets a skeleton that walks and trots, on two legs or four, with feet that stay where they stand. `docs/models.md`, "A figure that walks".
+- `orc make`: `.Act` for blows, leaps, falls and machines as poses in time, `.Rest` for one who stands and breathes, `.GoWith` and `.RestWith` for one who carries something. `docs/models.md`, "Blows, leaps, and things that open".
 
 ## 0.2.1 (2026-12-29)
 

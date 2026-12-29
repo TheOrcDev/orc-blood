@@ -145,6 +145,27 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 - `.Go(name, gait, speed)`: `.Walk` or `.Trot`, on two legs a run, and how many metres a second. orc make tells the line for the game, such as `g.strider.stride("Walk", 0.79, 1.07, 0.0)`: with it the steps keep up with the ground that the actor covers, `kit/README.md`, "Figures". Far from the speed it was made for it looks like slow motion, so write another `.Go` for that; one that its legs can't do is refused with a word on what they can.
 - The joints are called `hips`, `back.1`, `chest`, `neck.1`, `head`, and for limbs `leg.L.upper`, `.lower`, `.heel`, `.foot` and `arm.L.upper`, `.lower`, `.hand`. `pose`, below, adds to what they do, such as a head that turns.
 
+### Blows, leaps, and things that open
+
+`.Rest("Idle")` stands and breathes. `.Act(name, seconds, keys)` goes from pose to pose, once. A key says at which second it is reached and what is different then; what it doesn't name stays as it was, and a foot stays on its print.
+
+```blood acts
+        moves: [.Rest("Idle"), .Go("Walk", .Walk, 1.2),
+            .Act("Strike", 0.9, [
+                carve.Key { at: 0.35, does: [.Put("arm.R", (-0.10, 1.45, 0.05)), .Turn("chest", -6.0, -25.0, 0.0), .Body(0.0, -0.05, -0.06)] },
+                carve.Key { at: 0.48, does: [.Put("arm.R", (0.04, 0.95, 0.40)), .Turn("chest", 14.0, 22.0, 0.0), .Put("leg.L", (0.10, 0.03, 0.40)), .Body(0.0, -0.10, 0.16)], comes: .Hard },
+                carve.Key { at: 0.90, does: [.Stand] },
+            ])]
+```
+
+- `.Turn(joint, x, y, z)`: degrees from how it stands or hangs: x tips it ahead, y turns it to its left, z tips it to its right. All around is 360.
+- `.Put(limb, place)`: a wrist or the ball of a foot at a place, measured as in `lines`. `.Hold(limb, joint, place)`: a wrist beside a joint, and it goes along with it, such as the second hand on a haft: `.Hold("arm.L", "arm.R.hand", (0.0, 0.0, 0.2))`. `.Free(limb)`: neither any more.
+- `.Body(x, y, z)` moves the hips, `.Crouch(0.6)` and `.Sit` lower them, `.Leap(0.5)` is the highest moment of a leap and the next key its landing. `.Stand`: all as at the begin.
+- `comes` says how a key is reached: `.Soft`, `.Hard` for a blow, `.Over` a little too far and back, `.Even` for a wheel.
+- **Who carries something carries it always:** `.GoWith("Walk", .Walk, 1.2, [..])` and `.RestWith("Idle", [..])` take `.Turn` and `.Hold` that stay so all the while: first `.Hold("arm.R", "chest", ..)`, then the other hand on it.
+- A thing without legs is lines that do `.Stiff`, and an `.Act` with `.Turn`: a door, a crane, a wheel. A chain or a tail does `.Follow` and swings after by itself.
+- A fall is an act whose last key lies on the ground.
+
 ### Movements by hand
 
 How anything else moves stands in the same file. `clips` names the movements and says how long each takes, and `pose` says where a joint is at a moment of one, with `t` from 0 at its begin to 1 at its end. `turn` is degrees from how it was carved, about the joint's own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `by` is metres from its place, mostly only for the hips. What `pose` says nothing of stays as it was carved.
