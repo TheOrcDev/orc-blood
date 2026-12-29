@@ -1,0 +1,63 @@
+namespace game
+
+fn keep(mut p: kit.Picture, x: f32, y: f32, z: f32, a: f32, b: f32, c: f32) {
+    p.add(kit.Thing { shape: .Box, at: kit.vec3(x, y, z), size: kit.vec3(a, b, c), color: kit.rgb(0x636270), stuff: .Limestone, old: true })
+}
+
+fn tower(mut p: kit.Picture, x: f32, z: f32, h: f32) {
+    for (y, width, tall) in [(h * 0.5, 3.9f32, h), (h - 3.0, 4.06, 0.19), (h - 0.8, 4.2, 0.23), (h, 4.6, 0.57)] {
+        p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(x, y, z), size: kit.vec3(width, tall, width), color: kit.rgb(0x384156), stuff: .Brick })
+    }
+    for i in 0..12u64 {
+        let a = i.to_f32() * 0.5236
+        let (u, v) = (x + 1.94 * a.sin(), z + 1.94 * a.cos())
+        keep(mut p, u, h + 0.55, v, 0.52, 0.69, 0.52)
+        if i % 2 == 0 {
+            keep(mut p, u, h - 2.60, v, 0.45, 0.15, 0.45)
+            keep(mut p, u, h - 1.37, v, 0.40, 0.18, 0.40)
+            p.add(kit.Thing { shape: .Box, at: kit.vec3(u, h - 2.0, v), size: kit.vec3(0.12, 1.05, 0.12), color: kit.rgb(0xFFA851), glow: 1.25 })
+        } else { keep(mut p, u, h - 2.1, v, 0.35, 3.5, 0.35) }
+    }
+}
+
+fn court(mut p: kit.Picture) {
+    p.sky = kit.rgb(0x394E71)
+    p.horizon = kit.rgb(0x8192A6)
+    p.sun = kit.vec3(-0.74, 0.53, 0.24)
+    p.sun_color = kit.rgb(0xFFE5BC)
+    p.vivid = 0.65
+    p.shade = 0.61
+    p.haze = 40.0
+    p.mist = 0.045
+    p.mist_high = 0.9
+    p.add(kit.Thing { shape: .Plane, at: kit.Vec3 {}, size: kit.vec3(18.0, 1.0, 50.0), color: kit.rgb(0x787272), stuff: .Tile })
+    for x in [-1.5f32, 1.5] {
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(x, -0.02, 6.0), size: kit.vec3(0.034, 0.043, 38.0), color: kit.rgb(0xD4A45E), stuff: .Rust })
+    }
+    keep(mut p, 6.0, 0.44, 5.0, 0.58, 0.86, 45.0)
+    keep(mut p, 6.0, 0.90, 5.0, 0.77, 0.12, 45.0)
+    keep(mut p, 0.0, 0.51, -5.0, 14.0, 1.02, 0.65)
+    for k in 0..10u64 {
+        let z = k.to_f32() * 3.8 - 13.0
+        keep(mut p, 5.9, 0.6, z, 1.18, 1.2, 1.21)
+        keep(mut p, 5.9, 1.24, z, 1.30, 0.15, 1.32)
+        keep(mut p, 5.9, 3.43, z, 0.88, 4.26, 0.90)
+        keep(mut p, 5.9, 5.36, z, 1.14, 0.24, 1.16)
+        keep(mut p, 5.9, 5.64, z, 1.37, 0.24, 1.39)
+        if k % 2 == 0 {
+            p.add(kit.Thing { shape: .Box, at: kit.vec3(5.41, 3.83, z), size: kit.vec3(0.041, 3.75, 0.66), color: kit.rgb(0x7F1723), stuff: .Cloth })
+            keep(mut p, 5.0, 0.64, z, 0.4, 1.28, 0.43)
+            p.cylinder(kit.vec3(5.0, 1.36, z), 0.34, 0.20, kit.rgb(0x372927))
+            let fire = kit.vec3(5.0, 1.51, z)
+            p.stream(k, "embers", fire, kit.Burst { count: 8, size: 0.024, speed: 1.9, life: 0.95, falls: -1.2, spread: 0.48 })
+            p.stream(k, "flame", fire, kit.Burst { look: .Dust, color: kit.rgb(0xFF4A0C), bright: 2.0, count: 19, size: 0.48, speed: 1.75, life: 0.57, falls: -1.9, spread: 0.33 })
+            p.stream(k, "core", fire, kit.Burst { look: .Dust, color: kit.rgb(0xFFE783), bright: 5.0, count: 11, size: 0.27, speed: 1.1, life: 0.44, falls: -1.1, spread: 0.28 })
+            p.lamp(kit.vec3(4.95, 1.75, z), kit.rgb(0xFF9235), 4.0, 4.0 + (p.time * 17.0 + z).sin())
+        }
+        if k % 3 == 1 {
+            let h = 6.5 + (z * 1.37).sin() * 2.0
+            tower(mut p, 16.0, z, h)
+            tower(mut p, z, -16.0, h + 1.0)
+        }
+    }
+}
