@@ -173,3 +173,34 @@ test "the breastbone goes with the chest and not with the elbows beside it, and 
         for k in 1..41u64 { let now = goes_with(r, between_them.lerp(elbow, k.to_f32() / 40.0), 0, "chest") ; assert (now - was).abs() < 0.15 ; was = now }
     }
 }
+test "the inner side of a leg goes with the leg, however near the middle it stands" {
+    // the second is the guide's, the third has thighs that nearly touch
+    for (x, thick) in [(0.10f32, 0.07f32), (0.10, 0.06), (0.075, 0.07)] {
+        let lines = [l.clone() for l in person() if l.does != .Leg]
+        lines.push(line("leg", .Leg, [(x, 0.88, 0.0), (x, 0.47, 0.02), (x, 0.08, -0.03), (x, 0.03, 0.10)], thick, true))
+        let r = whole_rig(lines)?
+        let (top, knee, heel) = (at3(x, 0.88, 0.0), at3(x, 0.47, 0.02), at3(x, 0.08, -0.03))
+        for k in 0..21u64 {
+            let u = k.to_f32() / 20.0
+            let p = if u < 0.5 { top.lerp(knee, 0.5 + u) } else { knee.lerp(heel, 2.0 * u - 1.0) }
+            for much in [0.7f32, 1.0] {
+                let q = at3(p.x - much * thick, p.y, p.z)
+                if q.x < 0.004 { continue }
+                assert goes_with(r, q, 0, ".upper") + goes_with(r, q, 0, ".lower") + goes_with(r, q, 0, ".heel") + goes_with(r, q, 0, ".foot") > 0.9
+            }
+        }
+    }
+}
+test "and so does the inner side of a beast's leg, under its breast" {
+    let r = whole_rig(beast())?
+    for i in 0..r.rows.len() {
+        let row = r.rows[i]
+        if row.does != .Leg || row.side < 0.0 { continue }
+        for k in 0..21u64 {
+            let p = row.line[1].lerp(row.line[2], k.to_f32() / 20.0)
+            let q = at3(p.x - r.bones[row.first].r, p.y, p.z)
+            assert goes_with(r, q, 0, ".blade") + goes_with(r, q, 0, ".upper") + goes_with(r, q, 0, ".lower") + goes_with(r, q, 0, ".heel") + goes_with(r, q, 0, ".foot") > 0.85
+        }
+    }
+}
+priv fn whole_rig(lines: Vec<Line>) -> Rig fails { Error } { rig(Figure { lines: lines.clone(), moves: [] })? }

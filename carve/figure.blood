@@ -132,10 +132,11 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
                 names.push("$name.blade")
                 bones.push(Bone { zone: l.zone, ..stick(up, top, line[0], l.thick * 1.4, 0.6) })
             }
-            // how near its line comes to the middle of the body
+            // how near its line comes to the middle of the body; it lets go only before its own inner side, or that would stay behind like a flap.
+            // The legs of who stands upright begin where the trunk ends: between them is nothing that could take the skin
             let inner: f32 = 1.0e30
             for p in line { inner = low(inner, p.x.abs()) }
-            let aside = if l.does == .Leg || l.does == .Arm { inner * side } else { 0.0 }
+            let aside = if l.does == .Leg && !upright || l.does == .Arm { high(0.7 * (inner - 1.1 * l.thick), 0.15 * inner) * side } else { 0.0 }
             if blade.is_some() { bones[bones.len() - 1].side = aside }
             let row = Row { does: l.does, first: bones.len(), on, blade, side, pair: 0, line: line.clone() }
             for i in 0..joints_of(row) {
