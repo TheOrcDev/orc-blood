@@ -72,6 +72,12 @@ priv fn grid_range(origin: f32, cell: f32, count: u64, p: f32, w: f32, q: Ground
     (cell_of(low, count), cell_of(high, count) + 1)
 }
 impl Ground for Heightfield {
+    fn material(g: Self, i: u64) -> Surface { g.surface }
+    fn face_up(g: Self, i: u64) -> f32 {
+        let k = i / 2
+        let (a, b) = grid_cell(g, k % (g.cols - 1), k / (g.cols - 1))
+        face_normal(if i % 2 == 0 { a } else { b }).y
+    }
     fn trace(g: Self, mut q: GroundQuery) {
         let (p, w) = (q.r.from, q.r.way)
         let (left, right) = grid_range(g.origin.x, g.cell, g.cols, p.x, w.x, q)

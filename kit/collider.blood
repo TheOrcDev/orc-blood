@@ -99,10 +99,16 @@ pub struct GroundQuery {
     priv limit: f32
     priv reach: f32 = std.f32.INFINITY
     priv best: Option<Hit> = .None
+    priv overlap: bool = false
+    priv settling: bool = false
+    priv wall: f32 = std.f32.INFINITY
+    priv skip: Option<u64> = .None
     priv tried: u64 = 0
 }
 pub trait Ground {
     fn trace(g: Self, mut q: GroundQuery)
+    fn material(g: Self, i: u64) -> Surface
+    fn face_up(g: Self, i: u64) -> f32
 }
 priv fn face_hit(t: Face, q: GroundQuery) -> Option<Hit> {
     if q.radius == 0.0 { return q.r.hits_triangle(t.a, t.b, t.c) }
@@ -131,9 +137,26 @@ priv fn face_hit(t: Face, q: GroundQuery) -> Option<Hit> {
     .None
 }
 priv fn try_face(mut q: GroundQuery, t: Face, index: u64) {
+    if q.skip == .Some(index) { return }
     q.tried += 1
+    if q.overlap {
+        let n = face_normal(t)
+        let at = foot(t, q.r.from, n)
+        let away = q.r.from.minus(at)
+        let depth = q.radius - away.length()
+        if !(depth > ROUNDING) { return }
+        if q.best is .Some(old) {
+            if -depth > old.far || (-depth == old.far && index >= old.which) { return }
+        }
+        q.best = .Some(Hit { at, far: -depth, normal: away.unit_or(n), which: index, surface: t.surface })
+        return
+    }
     let .Some(h) = face_hit(t, q) else { return }
     if !(h.far <= q.limit) { return }
+    if q.settling && !walkable_face(h.normal, face_normal(t).y) {
+        q.wall = q.wall.min(h.far)
+        return
+    }
     if q.best is .Some(old) { if h.far == old.far && index >= old.which { return } }
     q.limit = h.far
     q.best = .Some(Hit { which: index, surface: t.surface, ..h })
@@ -155,7 +178,12 @@ priv fn crosses(q: GroundQuery, b: Branch) -> bool {
     }
     true
 }
+priv fn face_normal(t: Face) -> Vec3 { t.b.minus(t.a).cross(t.c.minus(t.a)).unit() }
+priv fn walkable_face(n: Vec3, y: f32) -> bool { n.y > GROUND_NORMAL || (n.y >= EDGE_NORMAL && y > GROUND_NORMAL) }
+
 impl Ground for MeshCollider {
+    fn material(g: Self, i: u64) -> Surface { g.faces[i].surface }
+    fn face_up(g: Self, i: u64) -> f32 { face_normal(g.faces[i]).y }
     fn trace(g: Self, mut q: GroundQuery) {
         let i = 0u64
         while i < g.tree.len() {

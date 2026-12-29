@@ -14,6 +14,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `hero.step_on` and `kit.slide_on` move among solids and over static triangles or a heightfield together.
+
 - `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
 
 - `kit.mesh_collider(mesh, surface)` searches a tree of boxes for the first triangle a ray or a flying ball hits.
