@@ -1,0 +1,223 @@
+/// A tabby. The lines are in metres, the carving below in millimetres.
+namespace models
+
+@derive(Copy)
+pub struct Cat {}
+
+impl carve.Shape for Cat {
+    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {
+        lines: [
+            carve.Line { name: "back", does: .Back, thick: 0.046, points: [(0.0, 0.248, -0.135), (0.0, 0.256, -0.05), (0.0, 0.251, 0.044), (0.0, 0.242, 0.121)] },
+            carve.Line { name: "neck", does: .Neck, thick: 0.036, points: [(0.0, 0.26, 0.159), (0.0, 0.314, 0.212), (0.0, 0.31, 0.297)] },
+            carve.Line { name: "ear", on: "neck", does: .Stiff, both: true, thick: 0.013, points: [(0.04, 0.353, 0.228), (0.057, 0.402, 0.213)] },
+            carve.Line { name: "brow", on: "neck", does: .Stiff, both: true, thick: 0.016, points: [(0.025, 0.34, 0.251), (0.025, 0.342, 0.28)] },
+            carve.Line { name: "hind", does: .Leg, both: true, thick: 0.026, points: [(0.043, 0.244, -0.135), (0.043, 0.16, -0.08), (0.043, 0.085, -0.163), (0.043, 0.012, -0.133)] },
+            carve.Line { name: "front", does: .Leg, both: true, thick: 0.020, points: [(0.045, 0.232, 0.142), (0.045, 0.142, 0.1), (0.045, 0.057, 0.134), (0.045, 0.012, 0.142)] },
+            carve.Line { name: "tail", does: .Follow, thick: 0.016, points: [(0.0, 0.26, -0.185), (0.0, 0.26, -0.229), (0.0, 0.254, -0.265), (0.0, 0.241, -0.305), (0.0, 0.227, -0.345), (0.0, 0.216, -0.385), (0.0, 0.213, -0.425), (0.0, 0.219, -0.461), (0.0, 0.234, -0.49), (0.0, 0.273, -0.528)] },
+        ]
+        moves: [
+            .Act("Idle", 3.2, [
+                carve.Key { at: 0.42, does: [.Turn("ear.R", -22.0, -39.0, 7.0), .Curl("tail", 32.0, 36.0, 0.0), .Turn("chest", -2.0, 0.0, 0.0)] },
+                carve.Key { at: 0.92, does: [.Turn("head", -4.0, -23.0, 7.0), .Turn("ear.R", 0.0, 0.0, 0.0), .Turn("tail.1", 19.0, -20.0, 0.0)] },
+                carve.Key { at: 1.52, does: [.Turn("head", 4.0, 0.0, 0.0), .Turn("chest", 1.0, 0.0, 0.0), .Curl("tail", -32.0, 12.0, 0.0), .Turn("tail.1", 37.0, 0.0, 0.0)] },
+                carve.Key { at: 2.0, does: [.Stand] },
+            ]),
+            .GoWith("Walk", .Walk, 0.53, [.Turn("tail.1", 29.0, 0.0, 0.0), .Turn("tail.7", -19.0, -13.0, 0.0), .Swing("tail.2", (8.0, 11.0, 0.0), 1, 0.1), .Turn("head", 4.0, 0.0, 0.0)]),
+            .GoWith("Trot", .Trot, 1.16, [.Turn("tail.1", -6.0, 8.0, 0.0), .Turn("tail.5", 19.0, 0.0, 0.0), .Swing("tail.2", (14.0, 19.0, 0.0), 1, 0.08), .Swing("tail.6", (13.0, 23.0, 0.0), 1, 0.32), .Turn("neck.1", 10.0, 0.0, 0.0), .Turn("head", -5.0, 0.0, 0.0), .Turn("ear.L", -14.0, 18.0, 0.0)]),
+            .Act("Sit", 3.2, [
+                carve.Key { at: 0.7, does: [.Body(0.0, -0.118, 0.023), .Turn("hips", -29.0, 0.0, 0.0), .Turn("head", 31.0, 0.0, 0.0), .Turn("tail.1", 19.0, 43.0, 0.0)] },
+                carve.Key { at: 1.2, does: [.Body(-0.009, -0.118, 0.023), .Turn("tail.5", 23.0, 42.0, 0.0), .Turn("head", 24.0, -28.0, 5.0), .Turn("ear.R", 0.0, -33.0, 14.0)] },
+                carve.Key { at: 1.57, does: [.Body(-0.003, -0.122, 0.02), .Turn("brow.R", 24.0, 0.0, 0.0), .Turn("brow.L", 24.0, 0.0, 0.0), .Turn("head", 31.0, -33.0, -5.0), .Turn("ear.L", -6.0, 27.0, 0.0)] },
+                carve.Key { at: 1.86, does: [.Body(0.007, -0.118, 0.023), .Turn("brow.R", 0.0, 0.0, 0.0), .Turn("brow.L", 0.0, 0.0, 0.0), .Turn("head", 34.0, -30.0, -4.0), .Turn("ear.L", 0.0, 0.0, 0.0)] },
+                carve.Key { at: 2.2, does: [.Turn("tail.5", -4.0, -28.0, 0.0), .Turn("head", 38.0, 6.0, 0.0), .Turn("ear.R", 0.0, 0.0, 0.0)] },
+                carve.Key { at: 3.0, does: [.Stand] },
+            ]),
+            .Act("Crouch", 1.8, [
+                carve.Key { at: 0.63, does: [.Crouch(0.86), .Turn("chest", 14.0, 0.0, 0.0), .Turn("head", -8.0, 0.0, 0.0), .Turn("tail.1", -8.0, -21.0, 0.0)] },
+                carve.Key { at: 1.0, does: [.Turn("ear.L", -17.0, 29.0, -18.0), .Turn("tail.5", 9.0, 35.0, 0.0)] },
+                rock(1.2, 1.0), rock(1.4, -1.0), rock(1.6, 0.7), rock(1.8, 0.0),
+            ]),
+            .Act("Pounce", 1.6, [
+                carve.Key { at: 0.0, does: [.Body(0.0, -0.073, -0.018), .Turn("chest", 14.0, 0.0, 0.0), .Turn("head", -8.0, 0.0, 0.0)] },
+                carve.Key { at: 0.5, does: [.Body(0.0, -0.082, -0.026), .Curl("tail", 32.0, -23.0, 0.0)] },
+                carve.Key { at: 0.566667, does: [.Body(0.0, -0.078, -0.02), .Put("front.R", (-0.045, 0.046, 0.184))] },
+                carve.Key { at: 0.6, does: [.Body(0.0, -0.06, -0.005), .Turn("hips", -6.0, 0.0, 0.0), .Put("front.R", (-0.045, 0.082, 0.229)), .Put("front.L", (0.045, 0.054, 0.19))] },
+                carve.Key { at: 0.666667, comes: .Even, does: [
+                    .Stand, .Body(0.0, -0.004, 0.05), .Turn("hips", -14.0, 0.0, 0.0), .Turn("head", 13.0, 0.0, 0.0), .Turn("tail.1", 27.0, 9.0, 0.0),
+                    .Lean("hind.R", -46.0), .Lean("hind.L", -36.0), .Turn("hind.R.foot", 32.0, 0.0, 0.0), .Turn("hind.L.foot", 23.0, 0.0, 0.0),
+                    .Put("hind.R", (-0.043, 0.024, -0.124)), .Put("hind.L", (0.043, 0.02, -0.127)),
+                    .Lean("front.R", 40.0), .Lean("front.L", 29.0), .Put("front.R", (-0.045, 0.179, 0.325)), .Put("front.L", (0.045, 0.158, 0.298)),
+                ] },
+                fly(0.766667, 0.125, -6.0, 0.168, 0.112),
+                fly(0.866667, 0.19, 1.0, 0.127, 0.123),
+                fly(0.966667, 0.143, 8.0, 0.101, 0.14),
+                carve.Key { at: 1.066667, does: [
+                    .Stand, .Body(0.0, 0.029, -0.01), .Turn("hips", 13.0, 0.0, 0.0), .Turn("head", -9.0, 0.0, 0.0),
+                    .Put("front.R", (-0.045, 0.012, 0.173)), .Put("front.L", (0.045, 0.04, 0.177)),
+                    .Lean("hind.R", -32.0), .Lean("hind.L", -43.0), .Put("hind.R", (-0.043, 0.091, -0.25)), .Put("hind.L", (0.043, 0.118, -0.278)),
+                ] },
+                carve.Key { at: 1.1, does: [.Body(0.0, -0.012, 0.0), .Free("front.L"), .Turn("hips", 10.0, 0.0, 0.0)] },
+                carve.Key { at: 1.2, does: [.Body(0.0, -0.063, 0.021), .Turn("hips", 3.0, 0.0, 0.0), .Free("hind.L"), .Free("hind.R"), .Lean("hind.R", 9.0), .Lean("hind.L", 9.0), .Curl("tail", 25.0, -24.0, 0.0)] },
+                carve.Key { at: 1.43, does: [.Crouch(0.25), .Free("front.R"), .Curl("tail", -29.0, 12.0, 0.0)] },
+                carve.Key { at: 1.6, does: [.Stand] },
+            ]),
+        ]
+    }) }
+
+    fn room(f: Self) -> (carve.V3, carve.V3) { (carve.at3(-0.104, -0.012, -0.56), carve.at3(0.104, 0.424, 0.33)) }
+    fn grain(f: Self) -> f32 { 0.00145 }
+    fn finer(f: Self, p: carve.V3) -> f32 { 1.0 + 1.15 * carve.ramp(0.2, 0.26, p.z) }
+
+    fn body(f: Self, p: carve.V3) -> f32 {
+        let q = carve.at3(p.x.abs(), p.y, p.z).mul(1000.0)
+        let ribs = oval(q, 0.0, 243.0, 69.0, 69.0, 65.0, 116.0)
+        let waist = oval(q, 0.0, 242.0, -43.0, 57.0, 64.0, 119.0)
+        let rump = oval(q, 0.0, 242.0, -133.0, 67.0, 68.0, 80.0)
+        let d = join(join(ribs, waist, 46.0), rump, 38.0)
+        if q.z < -145.0 {
+            let a = carve.sdf_capsule(q, carve.at3(0.0, 260.0, -185.0), carve.at3(0.0, 254.0, -265.0), 19.0)
+            let b = carve.sdf_capsule(q, carve.at3(0.0, 254.0, -265.0), carve.at3(0.0, 227.0, -345.0), 18.0)
+            let c = carve.sdf_capsule(q, carve.at3(0.0, 227.0, -345.0), carve.at3(0.0, 213.0, -425.0), 17.0)
+            let e = carve.sdf_capsule(q, carve.at3(0.0, 213.0, -425.0), carve.at3(0.0, 234.0, -490.0), 16.0)
+            let tip = carve.sdf_capsule(q, carve.at3(0.0, 234.0, -490.0), carve.at3(0.0, 273.0, -528.0), 14.0)
+            d = join(d, join(join(a, b, 5.0), join(c, join(e, tip, 6.0), 5.0), 5.0), 17.0)
+        }
+        if q.z > 65.0 && q.y > 163.0 {
+            let neck = carve.sdf_capsule(q, carve.at3(0.0, 237.0, 129.0), carve.at3(0.0, 307.0, 210.0), 56.0)
+            d = join(join(d, neck, 41.0), face(q), 25.0)
+        }
+        if q.z.abs() < 238.0 && q.y < 322.0 {
+            let thigh = carve.sdf_capsule(q, carve.at3(43.0, 233.0, -134.0), carve.at3(43.0, 168.0, -85.0), carve.mix(33.0, 39.0, carve.ramp(160.0, 242.0, q.y)))
+            let haunch = oval(q, 43.0, 205.0, -113.0, 38.0, 77.0, 58.0)
+            let shoulder = carve.sdf_capsule(q, carve.at3(45.0, 232.0, 142.0), carve.at3(45.0, 142.0, 100.0), carve.mix(23.0, 31.0, carve.ramp(140.0, 240.0, q.y)))
+            d = join(d, carve.low(join(thigh, haunch, 16.0), shoulder), 14.0)
+            let front = limb(q, carve.at3(45.0, 142.0, 100.0), carve.at3(45.0, 57.0, 134.0), 142.0, 25.0)
+            let hind = limb(q, carve.at3(43.0, 160.0, -80.0), carve.at3(43.0, 85.0, -163.0), -133.0, 29.0)
+            let calf = oval(q, 43.0, 151.0, -109.0, 27.0, 42.0, 46.0)
+            d = join(d, carve.low(front, join(hind, calf, 15.0)), 18.0)
+        }
+        // Longer tufts at the ruff and along the back.
+        if d.abs() < 5.0 && q.y > 165.0 && q.z < 237.0 {
+            d -= carve.Noise { seed: 39 }.perlin3(q.x * 0.21, q.y * 0.19 - q.z * 0.08, q.z * 0.08).value * 1.55 * carve.ramp(165.0, 195.0, q.y) * carve.ramp(237.0, 201.0, q.z)
+        }
+        d * 0.00073
+    }
+    fn dist(f: Self, p: carve.V3) -> f32 { f.body(p) - 0.00038 * fur(p.mul(1000.0)) }
+    fn paint(f: Self, at: carve.Place) -> carve.Paint { coat(at.p.mul(1000.0)) }
+}
+
+// The hips sway just before the spring. Turn the body back to keep the gaze steady.
+priv fn rock(at: f32, side: f32) -> carve.Key {
+    carve.Key { at, does: [.Body(0.019 * side, -0.073, -0.018), .Turn("hips", 0.0, -4.0 * side, 0.0), .Turn("head", -8.0, 4.0 * side, 0.0)] }
+}
+priv fn fly(at: f32, high: f32, pitch: f32, fore: f32, hind: f32) -> carve.Key {
+    carve.Key { at, comes: .Even, does: [
+        .Leap(high), .Body(0.0, 0.0, 0.0), .Turn("hips", pitch - 9.0, 0.0, 0.0), .Turn("back.1", 15.0, 0.0, 0.0), .Turn("head", -2.0 - pitch, 0.0, 0.0),
+        .Lean("front.L", 49.0), .Lean("front.R", 45.0), .Lean("hind.L", -82.0), .Lean("hind.R", -84.0),
+        .Turn("front.L.foot", -6.0, 0.0, 0.0), .Turn("front.R.foot", 5.0, 0.0, 0.0),
+        .Turn("hind.L.foot", 133.0, 0.0, 0.0), .Turn("hind.R.foot", 137.0, 0.0, 0.0),
+        .Put("hind.L", (0.043, hind, -0.382)), .Put("hind.R", (-0.043, hind + 0.012, -0.388)),
+        .Put("front.L", (0.045, fore, 0.371)), .Put("front.R", (-0.045, fore - 0.006, 0.366)),
+        .Turn("tail.1", 27.0 - pitch * 1.6, -6.0, 0.0), .Turn("tail.7", -24.0, 0.0, 0.0),
+    ] }
+}
+
+priv fn join(a: f32, b: f32, width: f32) -> f32 { carve.sdf_smin_cubic(a, b, width) }
+priv fn oval(p: carve.V3, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32) -> f32 {
+    carve.sdf_ellipsoid(p.sub(carve.at3(x, y, z)), carve.at3(w, h, d))
+}
+
+priv fn limb(p: carve.V3, knee: carve.V3, heel: carve.V3, z: f32, wide: f32) -> f32 {
+    let bone = carve.sdf_capsule(p, knee, heel, carve.mix(17.0, wide, carve.ramp(heel.y, knee.y, p.y)))
+    let ankle = carve.sdf_capsule(p, heel, carve.at3(heel.x, 17.0, z), 15.2)
+    let foot = oval(p, heel.x, 14.0, z + 6.0, 21.0, 14.0, 24.0)
+    let toe = oval(carve.at3((p.x - heel.x).abs(), p.y, p.z), 8.0, 11.0, z + 21.0, 8.0, 10.0, 12.0)
+    join(join(bone, ankle, 19.0), join(foot, toe, 3.0), 9.0)
+}
+
+priv fn face(p: carve.V3) -> f32 {
+    let skull = oval(p, 0.0, 320.0, 230.0, 64.0, 58.0, 59.0)
+    let bridge = carve.sdf_capsule(p, carve.at3(0.0, 330.0, 278.0), carve.at3(0.0, 308.0, 296.0), 10.0)
+    let jaw = oval(p, 0.0, 291.0, 265.0, 31.0, 25.0, 34.0)
+    let muzzle = oval(p, 12.0, 300.0, 289.0, 17.0, 14.0, 16.0)
+    let nose = oval(p, 0.0, 310.0, 301.0, 9.0, 6.0, 6.0)
+    let eye = oval(p, 25.0, 329.0, 269.0, 14.0, 11.0, 11.0)
+    let height = carve.held((p.y - 346.0) / 59.0, 0.0, 1.0)
+    let ear = oval(p, 36.0 + height * 21.0, 365.0, 227.0 - height * 14.0, 31.0 - 27.0 * height, 40.0, 19.0 - 13.0 * height)
+    let hollow = oval(p, 44.0, 375.0, 236.0, 15.0, 26.0, 12.0)
+    let cheeks = oval(p, 31.0, 308.0, 253.0, 30.0, 28.0, 25.0)
+    let head = join(join(skull, cheeks, 14.0), carve.sdf_smax_cubic(ear, -hollow, 4.0), 10.0)
+    let arch = oval(p, 26.0, 340.0, 264.0, 21.0, 10.0, 13.0)
+    let face = join(join(join(join(head, arch, 9.0), join(jaw, bridge, 9.0), 16.0), join(muzzle, nose, 3.0), 7.0), eye, 2.0)
+    if p.z < 255.0 || p.y > 320.0 || p.y < 263.0 { return face }
+    let width = carve.mix(1.47, 1.21, carve.ramp(24.0, 86.0, p.x))
+    let arc = p.sub(carve.at3(0.0, 3.5 * (carve.ramp(14.0, 95.0, p.x) * 3.14).sin(), 0.0))
+    let a = carve.sdf_capsule(arc, carve.at3(15.0, 303.0, 300.0), carve.at3(92.0, 307.0, 277.0), width)
+    let b = carve.sdf_capsule(arc, carve.at3(17.0, 299.0, 299.0), carve.at3(89.0, 289.0, 274.0), width)
+    let c = carve.sdf_capsule(arc, carve.at3(17.0, 295.0, 298.0), carve.at3(79.0, 271.0, 269.0), width)
+    carve.low(face, carve.low(a, carve.low(b, c)))
+}
+
+priv fn fur(p: carve.V3) -> f32 {
+    if p.z > 257.0 && oval(carve.at3(p.x.abs(), p.y, 0.0), 25.0, 329.0, 0.0, 16.0, 12.0, 1.0) < 0.0 { return 0.0 }
+    let down = carve.ramp(210.0, 120.0, p.y) * carve.ramp(-260.0, -180.0, p.z)
+    let fine = carve.ramp(226.0, 286.0, p.z)
+    (1.0 - 0.49 * fine) * carve.Noise { seed: 8 }.perlin3(p.x * 0.53, p.y * (0.47 - 0.4 * down) - p.z * 0.15, p.z * (0.08 + 0.44 * down)).value
+}
+priv fn coat(p: carve.V3) -> carve.Paint {
+    let (x, y, z) = (p.x.abs(), p.y, p.z)
+    let hair = fur(p)
+    let ink = carve.V3.srgb(57u8, 37u8, 27u8)
+    let milk = carve.V3.srgb(255u8, 232u8, 198u8)
+    let russet = carve.V3.srgb(164u8, 100u8, 62u8)
+    let fleck = carve.Noise { seed: 2 }.perlin3(p.x * 0.044, y * 0.047, z * 0.059).value
+    let tuft = carve.Noise { seed: 11 }.perlin3(p.x * 0.19, y * 0.21 - z * 0.063, z * 0.04).value
+    let tint = carve.held((y - 187.0) * 0.009 + 0.86 * fleck + 0.55 * tuft, 0.0, 1.0)
+    let gold = carve.blend(carve.V3.srgb(231u8, 179u8, 121u8), russet, tint)
+    // The bands break into spots down the flanks, rings on the tail and legs.
+    let band = z * 0.14 + 0.045 * y + 0.92 * (y * 0.052 + z * 0.04).sin()
+    let ring = if z < -205.0 { (z - 0.27 * y) * 0.128 } else { y * 0.169 + z * 0.031 }
+    let leg = carve.high(carve.ramp(182.0, 126.0, y), carve.ramp(-194.0, -220.0, z))
+    let stripe = (band + 0.7 * fleck).sin() + 0.86 * fleck + 0.9 * hair + 0.59 * tuft + 0.22 * (band * 2.6).cos()
+    let rings = (ring + 0.8 * fleck).sin() + 0.8 * hair + 0.3 * tuft
+    let bars = carve.ramp(0.16, 1.35, carve.mix(stripe, rings, leg))
+    let color = carve.blend(gold, ink, bars * 0.83)
+    let white = carve.high(45.0 - y, -509.0 - z)
+    if z > -175.0 && y > 153.0 {
+        white = carve.high(white, carve.low(194.0 - y, 23.0 - x))
+        let bib = 31.0 - x + 6.0 * (0.075 * y).sin() - carve.high(y - 273.0, 0.0)
+        white = carve.high(white, carve.low(bib, carve.low(z - 153.0, y - 184.0)))
+    }
+    if z > 184.0 && y > 259.0 {
+        if z > 266.0 && x > 24.0 && y < 314.0 && z + x * 0.44 > 300.0 { return carve.Paint { color: milk.mul(0.76) } }
+        let brow = (x * 0.33 + y * 0.067 + 0.45 * fleck).cos()
+        let cheek = (y * 0.35 - z * 0.14 - x * 0.22).sin()
+        let mark = carve.mix(cheek * carve.ramp(20.0, 45.0, x), brow, carve.ramp(326.0, 350.0, y))
+        let mask = carve.blend(gold, ink, 0.84 * carve.ramp(0.15, 1.05, mark + hair + 0.51 * tuft))
+        color = carve.blend(color, mask, carve.ramp(184.0, 218.0, z) * carve.ramp(259.0, 284.0, y))
+        white = carve.high(white, carve.low(z - 227.0, 316.0 - y - 0.33 * x))
+        if y > 351.0 && z > 222.0 && z < 245.0 {
+            let inside = oval(carve.at3(x, y, z), 44.0, 375.0, 236.0, 16.0, 27.0, 14.0)
+            color = carve.blend(color, carve.V3.srgb(195u8, 116u8, 93u8), carve.ramp(4.0, -1.0, inside))
+        }
+        if z > 258.0 {
+            let dx = (x - 25.0) / 11.0
+            let dy = (y - 329.0 - 0.13 * (x - 25.0)) / 7.5
+            let lid = carve.at3(dx, dy, 0.0).length() + 0.22 * (dx * dy).abs()
+            color = carve.blend(color, milk, 0.49 * carve.ramp(1.84, 0.91, lid + tuft * 0.31))
+            if lid < 1.09 {
+                let iris = carve.blend(carve.V3.srgb(207u8, 176u8, 90u8), carve.V3.srgb(75u8, 68u8, 41u8), carve.ramp(322.0, 334.0, y))
+                let pupil = (x - 23.5).abs() + 0.059 * (y - 329.0) * (y - 329.0)
+                let rays = (std.f32.atan2(dy, dx) * 31.0).sin()
+                color = carve.blend(ink.mul(0.08), iris.mul(0.86 + 0.26 * rays), carve.ramp(4.5, 5.2, pupil) * carve.ramp(1.09, 0.74, lid))
+                if carve.at3(x - 25.0 + 3.0 * (if p.x < 0.0 { -1.0 } else { 1.0 }), y - 332.0, 0.0).length() < 0.91 { color = milk }
+                return carve.Paint { color, rough: 0.22 }
+            }
+        }
+        if z > 296.0 && x > 9.0 && y > 294.0 && y < 304.0 && (x * 1.14).cos() + (y * 1.34 + 0.28 * x).sin() > 1.28 { return carve.Paint { color: russet } }
+        if z > 300.0 && y > 305.0 + x * 0.52 && x < 10.0 { return carve.Paint { color: carve.V3.srgb(135u8, 72u8, 60u8), rough: 0.4 } }
+        if z > 291.0 && x < 20.0 && (x < 0.6 && y > 292.0 && y < 309.0 || (y - 292.0 + 1.9 * (x * 0.17).sin()).abs() < 0.78) { return carve.Paint { color: ink } }
+    }
+    color = carve.blend(color, milk, carve.ramp(-5.0, 5.0, white + 14.0 * fleck + 5.0 * hair))
+    carve.Paint { color: color.mul(1.0 + hair * 0.88 + tuft * 0.51), rough: 0.83 }
+}
