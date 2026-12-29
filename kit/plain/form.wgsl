@@ -27,9 +27,9 @@ struct Point {
   return out;
 }
 
-@fragment fn fs(side: Point, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-  var p = side;
-  if (p.face < 2u && front == (p.face == 1u)) { p.normal = -p.normal; }
+@fragment fn fs(incoming: Point, @builtin(front_facing) front_face: bool) -> @location(0) vec4f {
+  var p = incoming;
+  if (p.face < 2u && front_face == (p.face == 1u)) { p.normal = -p.normal; }
   // mask test
   return vec4f(0.0, 0.0, pack_normal(normalize(p.normal)));
 }
