@@ -30,6 +30,7 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     let made = sdf_mesh_field_par(f, SdfGrid { min: lo, max: hi, nx: high(n.x, 8.0).to_u32(), ny: high(n.y, 8.0).to_u32(), nz: high(n.z, 8.0).to_u32(), lipschitz: 2.0 }, 0)?
     if made.mesh.indices.len() == 0 { fail wrong("there is nothing: body is nowhere below 0 in its room, or thinner than its grain of $cell m") }
     let light = made.mesh.decimated(DecimateSpec { target_tris: many, crease_deg: 180.0 })
+    if light.indices.len() / 3 > 400000 { fail wrong("its surface can't be thinned below ${light.indices.len() / 3} triangles: bring what is fine in it from body into dist, or take a coarser grain") }
     even_normals(mut light)
     leaned(mut light)
     // a triangle without area gives its corners no way out

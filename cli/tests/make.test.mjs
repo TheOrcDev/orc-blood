@@ -86,6 +86,7 @@ test('what is wrong with a shape is said in its own words, and no file is left',
     assert.equal(code, 1, name);
     assert.ok(says(json, new RegExp(`models/${name}\\.blood`), what), JSON.stringify(json.problems));
     assert.ok(!fs.existsSync(g.file(`assets/${name}.glb`)));
+    assert.ok(!fs.existsSync(g.file(`.orc/make/${name}.part`)));
   }
 });
 

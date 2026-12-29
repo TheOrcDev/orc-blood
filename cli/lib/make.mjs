@@ -104,24 +104,25 @@ export async function make(argv) {
       if (!new RegExp(`struct ${structOf(name)}\\b`).test(fs.readFileSync(path.join(game, 'models', `${name}.blood`), 'utf8'))) return { problems: [{ where: `models/${name}.blood`, what: `it has no struct ${structOf(name)}`, fix: `Write: @derive(Copy) pub struct ${structOf(name)} {} and impl carve.Shape for ${structOf(name)}. See engine/docs/models.md.` }] };
       return { problems: said };
     }
-    const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
-    if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the shape. Or make its grain coarser, or try --draft.' }] };
-    if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the shape's program ended with ${ran.code ?? ran.signal}`, fix: 'Mend the shape. engine/docs/models.md says what room, body and grain have to be.' }] };
-    let glb;
-    try { glb = await packed([[name, part]]); } catch (e) {
-      removeFile(part);
-      return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its bones, names, clips or pose. engine/docs/models.md shows all four.' }] };
-    }
-    // once more, for building took a while; and whole or not at all
-    own();
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    const fresh = path.join(at, `${name}.glb`);
-    removeFile(fresh);
-    fs.writeFileSync(fresh, glb.bytes);
-    move(fresh, target);
-    removeFile(part);
-    tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-    return { file: target, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
+    // its numbers can be large: they never stay, whatever happens
+    try {
+      const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
+      if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the shape. Or make its grain coarser, or try --draft.' }] };
+      if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the shape's program ended with ${ran.code ?? ran.signal}`, fix: 'Mend the shape. engine/docs/models.md says what room, body and grain have to be.' }] };
+      let glb;
+      try { glb = await packed([[name, part]]); } catch (e) {
+        return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its bones, names, clips or pose. engine/docs/models.md shows all four.' }] };
+      }
+      // once more, for building took a while; and whole or not at all
+      own();
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const fresh = path.join(at, `${name}.glb`);
+      removeFile(fresh);
+      fs.writeFileSync(fresh, glb.bytes);
+      move(fresh, target);
+      tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
+      return { file: target, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
+    } finally { removeFile(part); }
   });
   if (made.problems) return { verdict: 'fail', problems: made.problems, lines: [] };
   // its own turn in the line: it draws with the viewer
