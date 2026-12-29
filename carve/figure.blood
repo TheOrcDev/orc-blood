@@ -173,14 +173,15 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
 priv fn joints_of(r: Row) -> u64 { if r.does == .Back || r.does == .Leg || r.does == .Arm && r.line.len() == 3 { r.line.len() } else { r.line.len() - 1 } }
 
 /// How a gait goes: which part of a round a foot stands, how high it is lifted against `tall`, how the body answers, and how far the arms swing and bend.
+/// `steps`: how long they are. `push`: how far the heel is up when the foot leaves. `behind`: how much further behind the body than ahead of it a foot stands.
 @derive(Copy)
-priv struct Way { gait: Gait, duty: f32, lift: f32, sway: f32, bob: f32, arch: f32, lean: f32 = 0.0, swing: f32 = 0.0, crook: f32 = 0.0, tiptoe: f32 = 0.0 }
+priv struct Way { gait: Gait, duty: f32, lift: f32, sway: f32, bob: f32, arch: f32, lean: f32 = 0.0, swing: f32 = 0.0, crook: f32 = 0.0, tiptoe: f32 = 0.0, steps: f32 = 3.2, push: f32 = 0.55, behind: f32 = 0.0 }
 priv fn way_of(g: Gait, two: bool) -> Way {
     match g {
         // walking, the body goes over the leg that stands, as over a stilt: highest in the middle
-        .Walk => if two { Way { gait: g, duty: 0.61, lift: 0.055, sway: 0.030, bob: 0.022, arch: 0.0, lean: 0.03, swing: 0.36, crook: 0.18, tiptoe: 0.28 } } else { Way { gait: g, duty: 0.62, lift: 0.14, sway: 0.042, bob: 0.034, arch: 0.050 } }
+        .Walk => if two { Way { gait: g, duty: 0.61, lift: 0.055, sway: 0.030, bob: 0.022, arch: 0.0, lean: 0.03, swing: 0.36, crook: 0.18, tiptoe: 0.28, steps: 2.5, push: 0.80 } } else { Way { gait: g, duty: 0.62, lift: 0.14, sway: 0.042, bob: 0.034, arch: 0.050 } }
         // running, the legs give and throw it up again: lowest in the middle
-        .Trot => if two { Way { gait: g, duty: 0.36, lift: 0.20, sway: 0.012, bob: -0.040, arch: 0.0, lean: 0.15, swing: 0.62, crook: 1.35, tiptoe: 0.10 } } else { Way { gait: g, duty: 0.44, lift: 0.22, sway: 0.020, bob: -0.050, arch: 0.085 } }
+        .Trot => if two { Way { gait: g, duty: 0.34, lift: 0.20, sway: 0.012, bob: -0.028, arch: 0.0, lean: 0.13, swing: 0.62, crook: 1.35, tiptoe: 0.10, steps: 2.3, push: 1.10, behind: 0.06 } } else { Way { gait: g, duty: 0.44, lift: 0.22, sway: 0.020, bob: -0.050, arch: 0.085 } }
     }
 }
 /// When in a round this leg comes down.
@@ -209,20 +210,20 @@ priv fn step(w: Way, line: [V3], down: f32, t: f32, stride: f32, tall: f32) -> S
     let sole = if line.len() == 4 { last.sub(line[2]) } else { at3(0.0, -1.0, 0.0) }
     let rolls = sole.z > sole.y.abs()
     // it comes down on the heel and leaves from the ball: so the middle of its way is the middle of the sole
-    let mid = if rolls { stride * w.duty * 0.5 - sole.z * 0.5 } else { stride * w.duty * 0.5 }
+    let mid = stride * w.duty * 0.5 - w.behind * tall - (if rolls { sole.z * 0.5 } else { 0.0 })
     if a <= w.duty {
         let (back, s) = (at3(0.0, 0.0, mid - stride * a), a / w.duty)
         // a paw leaves over its toes: the leg above it tips ahead before it lifts
         if !rolls { return Step { off: back, more: 0.40 * held(back.z / (0.58 * tall), -1.0, 1.0) - 0.40 * ramp(0.55, 1.0, s), toes: 0.0 } }
         let up = w.tiptoe * (1.0 - ramp(0.0, 0.2, s))
-        return Step { off: back.add(tipped(sole, up)).add(rolled(line[2].y, up)), more: up - 0.55 * ramp(0.5, 1.0, s), toes: -up, flat: s < 0.5 }
+        return Step { off: back.add(tipped(sole, up)).add(rolled(line[2].y, up)), more: up - w.push * ramp(0.5, 1.0, s), toes: -up, flat: s < 0.5 }
     }
     let u = (a - w.duty) / (1.0 - w.duty)
     let up = (u * TAU * 0.5).sin()
     let lifted = if up <= 0.0 { 0.0 } else { std.f32.pow(up, 1.2) }
     let off = at3(0.0, w.lift * tall * lifted * (1.17 - 0.34 * u), mid + stride * (ramp(0.0, 1.0, u) - a))
     if !rolls { return Step { off, more: 0.40 * held(off.z / (0.58 * tall), -1.0, 1.0) - 0.40 * (1.0 - ramp(0.0, 0.5, u)) - 0.80 * lifted * (1.25 - 0.8 * u), toes: 0.85 * ramp(0.0, 0.3, u) * (1.0 - ramp(0.3, 0.95, u)), lifted } }
-    let (lean, land) = (mix(-0.55, w.tiptoe, ramp(0.0, 0.85, u)) - 0.25 * lifted * (1.0 - u), ramp(0.4, 1.0, u))
+    let (lean, land) = (mix(-w.push, w.tiptoe, ramp(0.0, 0.85, u)) - 0.25 * lifted * (1.0 - u), ramp(0.4, 1.0, u))
     Step { off: off.add(tipped(sole, w.tiptoe * land)).add(rolled(line[2].y, w.tiptoe * land)), more: lean, toes: -lean * ramp(0.0, 0.35, u), lifted }
 }
 
@@ -375,7 +376,7 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
         far = low(far, std.f32.sqrt(high(0.92 * long * long - up * up, 0.01 * h * h)))
     }
     // animals take longer steps the faster they go, large and small ones alike when seen by the length of their legs
-    let stride = low((if r.pairs == 1 { 2.6 } else { 3.2 }) * h * std.f32.pow(speed * speed / (9.81 * h), 0.3), 2.0 * far / w.duty)
+    let stride = low(w.steps * h * std.f32.pow(speed * speed / (9.81 * h), 0.3), 2.0 * far / w.duty)
     // an even number, so that left and right have the same moments
     let steps = (stride / speed * EACH * 0.5).round() * 2.0
     if steps < 8.0 { fail beyond("$name is too fast at $speed metres a second for legs of $h m: at most ${stride * EACH / 8.0}") }
