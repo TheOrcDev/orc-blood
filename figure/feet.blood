@@ -47,9 +47,13 @@ priv fn Leg.at(l: Leg, places: [model.Affine]) -> model.Vec3 {
 pub fn Figure.stride(mut f: Figure, b: Body, a: Act, feet: Feet, then: Act, at: model.Vec3, turn: model.Quat, much: f32) {
     let size = f.sized()
     if feet.mark != b.mark || f.mark != b.mark || feet.legs.is_empty() || !(size > 0.000001 && much > 0.0) { f.act(b, a) ; return }
-    f.act(b, then)
+    f.clips_of(b, then)
     let prints = [leg.at(f.places) for leg in feet.legs]
-    f.act(b, a)
+    f.clips_of(b, a)
+    f.keep_prints(feet, prints, at, turn, much, size)
+    f.reaching(b, a.reaches)
+}
+priv fn Figure.keep_prints(mut f: Figure, feet: Feet, prints: [model.Vec3], at: model.Vec3, turn: model.Quat, much: f32, size: f32) {
     let back = f.turned().inverse()
     let travel = f.stood().minus(at).over(size)
     for i in 0..feet.legs.len() {

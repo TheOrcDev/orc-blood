@@ -88,6 +88,8 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - Somewhere else at once, after a fall or at the start of a round: `g.fox.jump_to(place)`. If the very next `step` has a way, it looks there at once, too; else it turns round as ever when it goes.
 - **How long a jump or a blow lasts is the game's own rule,** a number of steps, never the file's: the game doesn't know the file, and goes the same way before it has come. Nor does it know where a hand is. Let shots start from places of its own, and touch things with a `Walker` or a solid of its own, which the figure only follows.
 - `g.fox.point("shoulder.R", "hand.R", ball)` turns the arm so the hand points at the ball. It keeps the bend of the elbow. Call again when the ball moves, and `g.fox.stop_point("shoulder.R")` to let go.
+- To put a hand at a place, use `g.fox.reach("upperarm.L", "hand.L", place)`. Give the joint where the limb starts and the joint at its end. It bends near the middle and stretches softly when the place is too far. With `g.fox.bend("upperarm.L", way)` choose which way the elbow points in the actor's axes (ahead is -z). Zero lets the clip decide.
+- To hold a tool in two hands, attach it with `p.held` and use `g.fox.reach_on("upperarm.L", "hand.L", "hand.R", kit.vec3(0.0, 0.0, -0.3))` in the step. The offset is in metres along the same axes as the thing in the right hand. The other hand follows after clips, looks and reaches in the world. The joint it follows must be outside its own arm. The reach stays until `g.fox.stop_reach("upperarm.L")`. Use the joint names from your file.
 - Not in it: faces that change (morph targets).
 
 ## Sound

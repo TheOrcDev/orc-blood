@@ -14,11 +14,15 @@ pub struct Over { pub from: str, pub cues: Vec<Cue>, pub shows: f32 = 1.0, pub f
 pub struct Gaze { pub joint: str, pub tip: Option<str> = .None, pub to: model.Vec3, pub much: f32 = 1.0, pub most: f32 = 1.2 }
 
 /// What a figure does in one picture. The shares of `cues` add up to 1.
-pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [] }
+pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [], pub reaches: Vec<Reach> = [] }
 
 /// Poses it. `at`, `turn` and `size` are the figure's, as ever. What isn't in the file is left out: `Body.lacks` says what.
 pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
     if f.mark != b.mark { return }
+    f.clips_of(b, a)
+    f.reaching(b, a.reaches)
+}
+fn Figure.clips_of(mut f: Figure, b: Body, a: Act) {
     f.mix.clear(b.model)
     for q in a.cues { f.cue(b, q, part(q.share)) }
     // what hangs further out is laid on later
@@ -85,6 +89,7 @@ pub fn Body.lacks(b: Body, a: Act, file: str) -> Option<Trouble> {
     let joints: Vec<str> = []
     for o in a.over { joints.push(o.from.clone()) ; for q in o.cues { clips.push(q.clip.clone()) } }
     for g in a.gazes { joints.push(g.joint.clone()) ; if g.tip is .Some(name) { joints.push(name.clone()) } }
+    for r in a.reaches { joints.push(r.root.clone()) ; joints.push(r.tip.clone()) ; if r.on is .Some(n) { joints.push(n.clone()) } }
     b.lacks_names(clips, joints, file)
 }
 /// The same for names alone: all that a game ever asked for, for example.

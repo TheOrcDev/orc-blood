@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.Actor` has two ways to place a hand. `reach` and `reach_on` bring a hand to a place or a tool, `bend` guides the elbow and `stop_reach` lets go.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

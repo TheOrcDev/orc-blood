@@ -395,3 +395,21 @@ test "placement and the first step after a jump leave no prints along the gap" {
         a.jump_to(HOME)
     }
 }
+
+test "a fresh hand starts there, follows a moving handle and fades away" {
+    let a = actor("fox.glb", 1.0, HOME)
+    a.bend("arm", UP)
+    a.reach_on("arm", "hand", "haft", HOME)
+    a.step(HOME, AHEAD)
+    assert a.seen(0.0).reaches[0].much == 1.0
+    a.reach_on("arm", "hand", "haft", HOME.plus(UP))
+    a.step(HOME, AHEAD)
+    assert a.seen(0.5).reaches[0].to == HOME.plus(UP.times(0.5))
+    a.stop_reach("arm")
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).reaches[0].much < 1.0
+    for _ in 0..16 { a.step(HOME, AHEAD) }
+    assert a.seen(1.0).reaches.is_empty() && a.joint_names().len() == 3
+    a.reach("arm", "hand", vec3(std.f32.NAN, 1.0, 0.0))
+    assert !a.odd().is_empty()
+}

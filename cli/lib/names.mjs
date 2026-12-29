@@ -13,8 +13,10 @@ const CALLS = [
   [['clip'], `\\.(play|play_once|again)\\(${TEXT}\\)`],
   [['clip'], `\\.(stay|stay_between|passes)\\(${TEXT},`],
   [['joint', 'clip'], `\\.(play_on|play_on_once)\\(${TEXT},\\s*${TEXT}\\)`],
-  [['joint'], `\\.(stop_on|look_away)\\(${TEXT}\\)`],
-  [['joint'], `\\.(look)\\(${TEXT},`],
+  [['joint'], `\\.(stop_on|look_away|stop_reach)\\(${TEXT}\\)`],
+  [['joint'], `\\.(look|bend)\\(${TEXT},`],
+  [['joint', 'joint'], `\\.(reach)\\(${TEXT},\\s*${TEXT},`],
+  [['joint', 'joint', 'joint'], `\\.(reach_on)\\(${TEXT},\\s*${TEXT},\\s*${TEXT},`],
   [['joint'], `\\.(held|hangs|lamp_on|lamp_held|sprite_on|line_on|at_joint)\\([\\w.]+,\\s*${TEXT},`],
 ];
 /** What may stand before a call in its line: no remark, no sign in ' ', and only whole plain texts. So the call itself is in none of them. */

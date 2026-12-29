@@ -198,7 +198,7 @@ priv fn Cast.end(mut c: Cast, e: kit.End, between: f32) -> Option<kit.Vec3> {
     .Some(place.plus(turn.apply(e.at)))
 }
 /// Where a joint is, and how what is there is turned. None while the figure's file isn't there.
-priv fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -> Option<(kit.Vec3, kit.Turn)> {
+fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -> Option<(kit.Vec3, kit.Turn)> {
     let .Some(r) = c.stand_up(by, between) else { return .None }
     let g = c.roles[r].guest[0]
     let joint = g.body.joint(name)
@@ -218,7 +218,13 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     let size: f32 = if s.tall > 0.0 && tall > 0.000001 { s.tall / tall } else { 1.0 }
     let feet: f32 = if s.tall > 0.0 && tall > 0.000001 { low * size } else { 0.0 }
     let way = kit.way_of(s.yaw, 0.0)
+    let axes = file_way(a.front)
     let act = figure.Act {
+        reaches: [figure.Reach {
+            root: r.root.clone(), tip: r.tip.clone(), on: r.on.clone(), much: r.much
+            to: m3(if r.on.is_some() { axes.apply(r.to) } else { r.to })
+            pole: if r.pole is .Some(d) { .Some(m3(axes.apply(d))) } else { .None }
+        } for r in s.reaches]
         cues: cues_of(s.clips)
         over: [figure.Over { from: l.joint.clone(), cues: cues_of(l.clips), shows: l.shows, fade: s.fade.to_f64() } for l in s.limbs]
         gazes: [figure.Gaze { joint: l.joint.clone(), tip: l.tip.clone(), most: if l.tip.is_some() { std.f32.PI } else { 1.2 }, to: m3(l.to), much: l.much } for l in s.looks]

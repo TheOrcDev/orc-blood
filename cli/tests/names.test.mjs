@@ -70,3 +70,8 @@ test('a name that no figure has is told with its line, and one that can\'t be ju
     assert.deepEqual(of('["strider.glb", "odd.glb"]', '    a.play("walk")').hints, []);
   } finally { g.end(); }
 });
+
+test('both ends of a reach and the joint holding a tool are checked', () => {
+  assert.deepEqual(names('a.reach("arm", "hand", p)\na.reach_on("arm", "hand", "haft", v)\na.bend("arm", v)\na.stop_reach("arm")'),
+    ['joint arm 1', 'joint hand 1', 'joint arm 2', 'joint hand 2', 'joint haft 2', 'joint arm 3', 'joint arm 4']);
+});

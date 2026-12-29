@@ -57,6 +57,7 @@ pub struct Actor {
     priv joints: Vec<str> = []
     priv limbs: Vec<Limb> = []
     priv looks: Vec<Glance> = []
+    priv grips: Vec<Grip> = []
 }
 
 /// `file`: one of those in the game's `figures`. `tall`: metres from its feet to its top at rest, whatever the file's units are; 0 leaves it as large, and
@@ -117,7 +118,7 @@ pub fn Actor.stop_on(mut a: Actor, joint: str) { note(mut a.joints, joint) ; for
 
 /// Names are few; who makes new ones without end isn't followed for ever.
 priv const MOST_NAMES: u64 = 64
-priv fn note(mut names: Vec<str>, name: str) { if names.len() < MOST_NAMES && !names.contains(name) { names.push(name.clone()) } }
+fn note(mut names: Vec<str>, name: str) { if names.len() < MOST_NAMES && !names.contains(name) { names.push(name.clone()) } }
 priv fn Actor.lay_on(mut a: Actor, joint: str, clip: str, once: bool) {
     note(mut a.joints, joint)
     note(mut a.clips, clip)
@@ -186,6 +187,7 @@ pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
         if a.fresh { a.was_yaw = a.yaw }
     }
     let put = a.fresh
+    a.step_grips(put)
     a.fresh = false
     let share: f32 = if a.fade > 0.0 { dt / a.fade } else { 1.0 }
     a.body.step(share, if a.pace >= 0.0 && a.pace < 1000.0 { a.pace } else if a.pace < 0.0 { 0.0 } else { 1.0 }, 1.0, if ground.is_finite() { ground.to_f64() } else { 0.0 })
@@ -224,7 +226,7 @@ pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
     a.looks.retain { l => !(l.goes && l.much <= 0.0 && l.was_much <= 0.0) }
 }
 /// A look comes and goes in a quarter of a second. Further round than 130 degrees nobody looks: the cosine.
-priv const LOOKS: f32 = 0.0666667
+const LOOKS: f32 = 0.0666667
 priv const BEHIND: f32 = -0.6428
 
 priv const MOST_VOICES: u64 = 6
@@ -341,7 +343,7 @@ pub struct SeenClip { pub clip: str, pub at: f64, pub share: f32, pub once: bool
 pub struct SeenLimb { pub joint: str, pub clips: Vec<SeenClip>, pub shows: f32 }
 pub struct SeenLook { pub joint: str, pub tip: Option<str> = .None, pub to: Vec3, pub much: f32 }
 /// What an actor does at one moment between two steps.
-pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub fade: f32 }
+pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub reaches: Vec<SeenReach> = [], pub fade: f32 }
 /// All the names it was asked for so far: `figure.Body.lacks_names` tells of the first that the file doesn't have.
 pub fn Actor.clip_names(a: Actor) -> [str] from { a } { a.clips.view_of() }
 pub fn Actor.joint_names(a: Actor) -> [str] from { a } { a.joints.view_of() }
@@ -352,6 +354,7 @@ pub fn Actor.seen(a: Actor, between: f32) -> Seen {
         file: a.file.clone(), tall: a.tall, at: a.was_at.mix(a.at, k), yaw: a.was_yaw + turn_between(a.was_yaw, a.yaw) * k, clips: a.body.seen(k, 1.0), fade: a.fade
         limbs: [SeenLimb { joint: l.joint.clone(), clips: l.voices.seen(k, 0.0), shows: mid(l.was_shows, l.shows, k) } for l in a.limbs]
         looks: [SeenLook { joint: l.joint.clone(), tip: l.tip.clone(), to: l.was.mix(l.now, k), much: mid(l.was_much, l.much, k) } for l in a.looks]
+        reaches: [SeenReach { root: r.root.clone(), tip: r.tip.clone(), on: r.on.clone(), pole: r.pole, to: r.was.mix(r.now, k), much: mid(r.was_much, r.much, k) } for r in a.grips if !r.tip.is_empty()]
     }
 }
 priv fn mid(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
@@ -368,6 +371,10 @@ priv fn tell(mut out: Vec<SeenClip>, clip: str, at: f64, other: Option<f64>, sha
 }
 /// What can't be drawn in it, in the words of `check.blood`, or nothing.
 pub fn Actor.odd(a: Actor) -> str {
+    for r in a.grips {
+        if !r.to.is_finite() || !r.now.is_finite() || !r.was.is_finite() { return "reaches for a place that is infinite or no number" }
+        if r.pole is .Some(p) { if !p.is_finite() { return "bends towards a direction that is infinite or no number" } }
+    }
     if !(a.at.is_finite() && a.was_at.is_finite()) { return "stands at a place that is infinite or no number" }
     if !a.glow.is_finite() { return "has a `glow` that is infinite or no number" }
     if !a.front.is_finite() || a.front.level().length() < 0.001 { return "has a `front` that points nowhere on the ground" }
