@@ -120,7 +120,34 @@ A shape with joints becomes a figure that the kit poses: one skin over a skeleto
 
 `up` is the number of the joint it hangs on, `at` its turning point, and the stick from `a` to `b` with the radius `r` is the part of the body that goes with it. **A figure looks to +z**, as files of figures do, and so its left is at +x. Carve it standing as it stands most of the time, with the arms a little away from the body, and give arms and legs a `zone` of their own.
 
-How it moves stands in the same file. `clips` names the movements and says how long each takes, and `pose` says where a joint is at a moment of one, with `t` from 0 at its begin to 1 at its end. `turn` is degrees from how it was carved, about the joint's own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `by` is metres from its place, mostly only for the hips. What `pose` says nothing of stays as it was carved.
+### A figure that walks
+
+Whatever walks needs neither bones nor names: say where the lines through its body run and how fast it goes, and orc makes the skeleton and the steps. A foot that stands on the ground stays there, the body goes over it, and arms, neck and tail follow.
+
+```blood figure
+    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {
+        lines: [
+            carve.Line { name: "back", does: .Back, points: [(0.0, 0.86, 0.0), (0.0, 1.02, 0.0), (0.0, 1.20, 0.0)], thick: 0.13 },
+            carve.Line { name: "neck", does: .Neck, points: [(0.0, 1.30, 0.0), (0.0, 1.38, 0.0), (0.0, 1.55, 0.0)], thick: 0.08 },
+            carve.Line { name: "arm", does: .Arm, points: [(0.20, 1.24, 0.0), (0.22, 0.98, -0.02), (0.23, 0.76, 0.02)], thick: 0.05, both: true },
+            carve.Line { name: "leg", does: .Leg, points: [(0.10, 0.82, 0.0), (0.10, 0.44, 0.02), (0.10, 0.08, -0.03), (0.10, 0.03, 0.10)], thick: 0.06, both: true },
+        ]
+        moves: [.Go("Walk", .Walk, 1.2), .Go("Run", .Trot, 3.0)]
+    }) }
+```
+
+- **A line goes from joint to joint** through the middle of the body as you carved it, `thick` is the body's radius there, and `both` makes the same on the other side. Put its points where the joints are: a knee bends to the side to which it is already bent a little.
+- **Carve the soles down to the ground,** heel and ball: a foot comes down on its heel, and one that is carved higher hangs in the air there.
+- **Carve it with its limbs apart:** the arms a hand's breadth away from the body, tail and legs free of each other. Orc puts the arms down at its side for you. Where a hand touches the hip in the shape, they are one piece of skin, and the hand pulls the hip along as soon as it moves.
+- `.Back` from the hips to the chest, lying for a beast and standing for what goes upright. `.Neck` from the chest over the joint of the head to the end of the head. `.Arm` shoulder, elbow, wrist, and the end of the hand if it has one. `.Leg` hip, knee, heel, ball of the foot; for a paw hip, knee, heel and paw; for a hoof or a peg three points are enough. `.Follow` a tail, from its root to its tip. `.Stiff` goes along with what it hangs on.
+- **Parts of a machine are rigid:** give the parts numbers in the shape's own `zone`, and each line the number of the part that it moves, `zone: 3`. Then the boom takes no skin of the cab along. Carve them a little into each other, so that no gap shows where one turns.
+- A line hangs on the nearest joint of the back. If it is another one, name that: `on: "neck"` for an ear.
+- `.Go(name, gait, speed)`: `.Walk` or `.Trot`, on two legs a run, and how many metres a second. orc make tells the line for the game, such as `g.strider.stride("Walk", 0.79, 1.07, 0.0)`: with it the steps keep up with the ground that the actor covers, `kit/README.md`, "Figures". Far from the speed it was made for it looks like slow motion, so write another `.Go` for that; one that its legs can't do is refused with a word on what they can.
+- The joints are called `hips`, `back.1`, `chest`, `neck.1`, `head`, and for limbs `leg.L.upper`, `.lower`, `.heel`, `.foot` and `arm.L.upper`, `.lower`, `.hand`. `pose`, below, adds to what they do, such as a head that turns.
+
+### Movements by hand
+
+How anything else moves stands in the same file. `clips` names the movements and says how long each takes, and `pose` says where a joint is at a moment of one, with `t` from 0 at its begin to 1 at its end. `turn` is degrees from how it was carved, about the joint's own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `by` is metres from its place, mostly only for the hips. What `pose` says nothing of stays as it was carved.
 
 ```blood moves
     fn clips(f: Self) -> Vec<carve.Clip> { [carve.Clip { name: "Idle", seconds: 3.0 }, carve.Clip { name: "Wave", seconds: 1.2 }] }

@@ -101,7 +101,7 @@ export async function make(argv) {
     for (const [where, text] of shapes) { const wrong = beyond(text); if (wrong) return { problems: [{ where, what: wrong[0], fix: wrong[1] }] }; }
     lay(at, {
       'workspace.blood': `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["carve", "models", "made"]\n}\n`,
-      ...Object.fromEntries(filesIn(CARVE).filter((f) => !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
+      ...Object.fromEntries(filesIn(CARVE).filter((f) => /^\w+\.blood$/.test(f) && !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
       // the shapes may reckon, and nothing else: Blood refuses to build one that takes itself more than this
       'models/package.blood': 'Package {\n    name: "models"\n    caps: [.Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }]\n}\n',
       ...Object.fromEntries(shapes),
@@ -133,11 +133,11 @@ export async function make(argv) {
       fs.writeFileSync(fresh, glb.bytes);
       move(fresh, target);
       tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-      return { file: target, moved: glb.moved, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
+      return { file: target, moved: glb.moved, speeds: glb.speeds, strides: glb.strides, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
     } finally { removeFile(part); }
   });
   if (made.problems) return { verdict: 'fail', problems: made.problems, lines: [] };
   // its own turn in the line: it draws with the viewer
   const answer = await model([made.file]);
-  return { ...answer, file: `assets/${name}.glb`, ...(Object.keys(made.moved).length && { moves: made.moved }), lines: [...made.lines, ...(answer.lines ?? [])] };
+  return { ...answer, file: `assets/${name}.glb`, ...(Object.keys(made.moved).length && { moves: made.moved }), ...(Object.keys(made.speeds).length && { speeds: made.speeds, strides: made.strides }), lines: [...made.lines, ...(answer.lines ?? [])] };
 }
