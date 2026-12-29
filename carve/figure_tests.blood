@@ -131,6 +131,28 @@ test "lines that can't be are said, by their name" {
     assert std.text.contains(why(beast(), std.f32.NAN), "above 0")
     assert std.text.contains(why([], 0.6), "0 lines")
 }
+test "a name that is far too long is refused before anything is written with it" {
+    let long = "a"
+    for _ in 0..12u64 { long = "$long$long" }
+    let bad = beast()
+    bad[3].name = long.clone()
+    let said = why(bad, 0.6)
+    assert std.text.contains(said, "1 to 48 letters") && said.len() < 200
+    bad = beast()
+    bad[3].on = long.clone()
+    assert why(bad, 0.6).len() < 200
+    bad = beast()
+    bad[3].name = ""
+    assert std.text.contains(why(bad, 0.6), "1 to 48 letters")
+    let r = rig(Figure { lines: beast(), moves: [] })?
+    let told = try { let _ = tracked(r, long, .Walk, 0.6)? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(told, "1 to 64") && told.len() < 200
+}
+test "points that fall together when both sides are made are said" {
+    let bad = beast()
+    bad[3].points = [(0.035, 0.211, 0.135), (-0.035, 0.211, 0.135), (0.035, 0.051, 0.126), (0.035, 0.012, 0.134)]
+    assert std.text.contains(why(bad, 0.6), "in the same place")
+}
 
 /// How much of the skin at `p` goes with a joint whose name ends so.
 priv fn goes_with(r: Rig, p: V3, zone: u32, name: str) -> f32 {

@@ -324,6 +324,7 @@ priv fn trail_of(r: Rig) -> Trail { Trail { from: [at3(0.0, 0.0, 0.0) for _ in 0
 
 /// An act as its file has it, 30 moments a second.
 pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Error } {
+    named(name)?
     let all = poses(r, name, seconds, keys)?
     let steps = high((seconds * EACH).round(), 3.0)
     let (trail, moments): (Trail, Vec<Vec<Stand>>) = (trail_of(r), [])
@@ -450,6 +451,7 @@ priv fn high_of(up: i32) -> u64 { if up < 0 { 0 } else { up.to_u64() } }
 
 /// It stands and breathes, four seconds round.
 pub fn rested(r: Rig, name: str, with: Vec<Do> = []) -> Track fails { Error } {
+    named(name)?
     let (count, trail, moments): (u64, Trail, Vec<Vec<Stand>>) = (120, trail_of(r), [])
     for k in 0..count + 1 {
         let a = TAU * (k % count).to_f32() / count.to_f32()
