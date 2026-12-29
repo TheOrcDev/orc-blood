@@ -237,3 +237,43 @@ test "a million steps in one cell keep the map and follow the moving goal" {
     assert w.spots.len() == 64 && w.counted.len() == 64
     assert w.from(vec3(0.2, 0.0, 0.25)).x < -0.99
 }
+
+test "the shortcut between two neighbouring cells cannot cross a thin wall" {
+    let level = [floor_of(16.0), block(vec3(0.0, 1.0, 0.0), vec3(8.0, 2.0, 0.16))]
+    let (here, goal) = (vec3(0.25, 0.0, -0.49), vec3(0.25, 0.0, 0.49))
+    let w = ways(level, 0.4)
+    w.lead_to(goal)
+    assert w.from(here).x.abs() > 0.7
+    assert walks(mut w, here, goal, level, 500).is_some()
+}
+
+test "a narrow door between clear centres still blocks the route" {
+    let level = [floor_of(16.0), block(vec3(-5.55, 1.0, 0.0), vec3(10.9, 2.0, 0.1)), block(vec3(5.8, 1.0, 0.0), vec3(10.4, 2.0, 0.1))]
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(0.25, 0.0, 2.0))
+    assert w.far(vec3(0.25, 0.0, -2.0)).is_none()
+}
+
+test "a post cannot push a spot onto the next cell's edge" {
+    let level = [floor_of(16.0), block(vec3(0.049, 1.0, 0.0), vec3(0.098, 2.0, 4.0))]
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(0.49, 0.0, 0.25))
+    for f in w.fields {
+        if !f.laid { continue }
+        for k in 0..256u64 {
+            for n in f.first[k]..f.first[k + 1] {
+                let p = w.spots[n.to_u64()].at
+                let x = ((p.x - w.from_x) / w.cell).floor().to_u64()
+                let z = ((p.z - w.from_z) / w.cell).floor().to_u64()
+                assert x % 16 == k % 16 && z % 16 == k / 16
+            }
+        }
+    }
+}
+
+test "a narrow walker also needs room for its middle" {
+    let level = [floor_of(8.0), block(vec3(0.0, 0.8, 0.0), vec3(8.0, 0.08, 1.0))]
+    let w = ways(level, 0.2)
+    w.lead_to(vec3(0.0, 0.0, 2.0))
+    assert w.far(vec3(0.0, 0.0, -2.0)).is_none()
+}

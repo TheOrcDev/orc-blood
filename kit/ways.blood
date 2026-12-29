@@ -17,8 +17,6 @@ priv struct Spot {
     at: Vec3
     /// Free all round, so that every line through its cell is free, too.
     open: bool
-    /// It isn't in the middle of its cell, because something stands there.
-    pushed: bool
     /// Tenths of a cell to the goal, and the next spot on the way there.
     far: u32
     next: u32
@@ -99,7 +97,11 @@ priv fn field_at(metres: f32, wide: f32) -> u32 { (metres / wide).floor().clamp(
 priv fn Ways.room(w: Ways, feet: Vec3, near: [u32]) -> (f32, Vec3) {
     let (least, way) = (1.0e9f32, UP)
     let low = w.radius * 1.5
-    for high in [low, low.max(TALL - w.radius)] {
+    // Keep the probes overlapping, also for a narrow walker under a beam.
+    let rise = (TALL - w.radius - low).max(0.0)
+    let steps = std.num.max((rise / low - 0.00001).ceil().to_u32(), 1)
+    for i in 0..=steps {
+        let high = low + rise * i.to_f32() / steps.to_f32()
         let middle = feet.plus(UP.times(high))
         for k in near {
             let n = w.solids[k.to_u64()].nearest(middle)
@@ -140,7 +142,7 @@ priv fn Ways.stands(w: Ways, middle: Vec3, near: [u32]) -> Option<Spot> {
     for _ in 0..6u32 {
         let (room, way) = w.room(at, near)
         if room >= w.radius - 0.01 {
-            return .Some(Spot { at, open: !pushed && room > w.radius + w.cell * 0.71, pushed, far: NO_SPOT, next: NO_SPOT, to: [UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN] })
+            return .Some(Spot { at, open: !pushed && room > w.radius + w.cell * 0.71, far: NO_SPOT, next: NO_SPOT, to: [UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN, UNSEEN] })
         }
         let flat = way.level()
         if flat.length() < 0.3 { return .None }
@@ -161,7 +163,8 @@ priv fn Ways.stands(w: Ways, middle: Vec3, near: [u32]) -> Option<Spot> {
         }
         let by = flat.unit().times((w.radius - room) / flat.length() + 0.002)
         let (x, z) = (at.x + by.x, at.z + by.z)
-        if (x - middle.x).abs() > w.cell * 0.5 || (z - middle.z).abs() > w.cell * 0.5 { return .None }
+        // Even a point right on the far edge belongs to the next cell.
+        if (x - middle.x).abs() >= w.cell * 0.49 || (z - middle.z).abs() >= w.cell * 0.49 { return .None }
         let .Some(y) = w.ground_by(x, z, at.y, near) else { return .None }
         at = vec3(x, y, z)
         pushed = true
@@ -235,8 +238,9 @@ priv fn Ways.under(w: Ways, p: Vec3, only_counted: bool) -> Option<u32> {
 /// Whether one can walk straight from one spot to the one beside it: no step too high, nothing in between.
 priv fn Ways.joined(w: Ways, a: Spot, b: Spot, near: [u32]) -> bool {
     let far = b.at.minus(a.at).level().length()
-    if !a.pushed && !b.pushed && (a.at.y - b.at.y).abs() <= w.step_high() && far < w.radius * 1.9 { return true }
-    let parts = std.num.max((far / (w.radius * 0.5).min(0.12)).ceil().to_u32(), 1)
+    if a.open && b.open && (a.at.y - b.at.y).abs() <= w.step_high() && far < w.radius * 1.9 { return true }
+    // Two free centres need not have room between them. Always include the midpoint.
+    let parts = 2 * std.num.max((far / (w.radius.min(0.24))).ceil().to_u32(), 1)
     let y = a.at.y
     for k in 1..parts {
         let p = a.at.mix(b.at, k.to_f32() / parts.to_f32())
@@ -348,9 +352,10 @@ pub fn Ways.from(w: Ways, at: Vec3) -> Vec3 {
     }
     goes.at.minus(at).level().unit_or(to.level().unit())
 }
-/// Whether every cell between the two is free all round and on one floor. The two cells they stand in may be narrow.
+/// Only take a shortcut where both ends and all cells between are clear. In a narrow cell follow the checked link instead.
 priv fn Ways.straight(w: Ways, from: Vec3, to: Vec3, n: u32) -> bool {
     let (.Some((x, z)), .Some((ex, ez))) = (w.cell_of(from), w.cell_of(to)) else { return false }
+    if !w.spots[n.to_u64()].open || w.open_at(ex, ez, to.y).is_none() { return false }
     let y = w.spots[n.to_u64()].at.y
     let go = to.minus(from).level()
     if (to.y - y).abs() > 4.0 { return false }
