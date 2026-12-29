@@ -50,7 +50,7 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     let part = unwrapped(f, light, size)?
     let art = painted(f, part, size)
     Made {
-        part: if bones.len() == 0 { in_bytes(part, size, art) } else { in_bytes_worn(part, size, art, bones, names, moves_in_bytes(f, names, tracks)) }
+        part: if bones.len() == 0 { in_bytes(part, size, art) } else { in_bytes_worn(part, size, art, bones, [f.zone(p) for p in part.positions], names, moves_in_bytes(f, names, tracks)) }
         said: "${made.mesh.indices.len() / 3} triangles made into ${part.indices.len() / 3}, a look every $cell m"
     }
 }
