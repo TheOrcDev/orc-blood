@@ -81,8 +81,8 @@ impl carve.Shape for Cat {
 
     fn body(f: Self, p: carve.V3) -> f32 {
         let q = carve.at3(p.x.abs(), p.y, p.z).mul(1000.0)
-        let ribs = oval(q, 0.0, 243.0, 69.0, 69.0, 65.0, 116.0)
-        let waist = oval(q, 0.0, 242.0, -43.0, 57.0, 64.0, 119.0)
+        let ribs = oval(q, 0.0, 240.0, 69.0, 69.0, 70.0, 116.0)
+        let waist = oval(q, 0.0, 246.0, -43.0, 57.0, 58.0, 119.0)
         let rump = oval(q, 0.0, 242.0, -133.0, 67.0, 68.0, 80.0)
         let d = join(join(ribs, waist, 46.0), rump, 38.0)
         if q.z < -145.0 {
