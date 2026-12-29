@@ -1,0 +1,49 @@
+/// Space for the next figure, R to see the same one again.
+namespace game
+
+pub struct Play {
+    which: u64
+    actor: kit.Actor
+    eye: kit.Camera
+    steps: u64 = 0
+}
+
+fn show(which: u64) -> Play {
+    let a = kit.actor(Play.figures()[which], 0.0, kit.Vec3 {})
+    let eye = watch(which, mut a, 0.0)
+    Play { which, actor: a, eye }
+}
+
+fn watch(which: u64, mut a: kit.Actor, t: f32) -> kit.Camera {
+    if which == 0 { crane(mut a, t) } else { snake(mut a, t) }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("In motion").action("next", ["Space"]).action("again", ["KeyR"]) }
+    fn figures() -> Vec<str> { ["crane.glb", "snake.glb"] }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { show(0) }
+
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        if i.pressed(0) { g = show((g.which + 1) % Play.figures().len()) }
+        else if i.pressed(1) { g = show(g.which) }
+        else {
+            g.steps += 1
+            g.eye = watch(g.which, mut g.actor, g.steps.to_f32() * kit.STEP)
+        }
+    }
+
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = g.eye
+        p.sun = kit.vec3(-0.4, 0.75, 0.55)
+        p.haze = 57.0
+        p.vivid = 0.45
+        p.time = g.steps.to_f32() * kit.STEP
+        if g.which == 0 { dock(mut p) } else { sand(mut p) }
+        p.actor(g.actor)
+    }
+
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("figure", g.which.to_i64()) ; n.number("seconds", g.steps.to_f32() * kit.STEP) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
