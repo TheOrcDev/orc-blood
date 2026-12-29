@@ -119,6 +119,7 @@ struct Painter {
     /// And whether one looks through it.
     glassy: Vec<bool>
     both: Vec<bool> = []
+    cuts: Vec<Option<u32>> = []
     sets: Vec<PictureSet>
     /// The next number of a picture or its group.
     next: u32 = PICTURES
@@ -193,6 +194,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4)] }
     // where a pass before it has made the depth, only what is really seen is lit
     let before = p.seen.is_some()
+    p.cut_pipelines(corner, thing)
     p.side_pipelines(THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
     p.side_pipelines(THING_ALONE, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
     p.side_pipelines(GLASS, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
@@ -249,6 +251,7 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.sets_of.push(.None)
     p.glassy.push(false)
     p.both.push(false)
+    p.cuts.push(.None)
     if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; return n }
     let b = std.bytes.Bytes.with_capacity(indices.len() * 4)
     for i in indices { b.push_u32_le(i) }
@@ -403,6 +406,8 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         p.models[n].push(mesh)
         p.glassy[mesh.to_u64()] = piece.glass
         p.both[mesh.to_u64()] = piece.both
+        let cuts = p.cut_buffer(piece.cuts.view_of())
+        p.cuts[mesh.to_u64()] = cuts
         let .Some(material) = piece.material else { continue }
         p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets))
     }
@@ -458,6 +463,10 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
     for i in 0..head.levels.len() {
         let (from, w, h) = (head.levels[i].offset, head.levels[i].width, head.levels[i].height)
         p.out.write_texture(id, i.to_u32(), 0, w, h, w * 4, result[from..from + w.to_u64() * h.to_u64() * 4])
+    }
+    // A cutout may have thrown a solid shadow while its colour picture was still on the way.
+    if (waiting.any { w => w.1 == 0 }) {
+        for i in 0..p.lamp_maps.slots.len() { p.lamp_maps.slots[i].drawn = [0; 6] }
     }
     for (set, place) in waiting {
         p.sets[set].pictures[place] = id
@@ -612,9 +621,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     for i in 0..shades.len() {
         p.light.begin(throws[i], mut p.out)
         p.out.use_group(0, FRAME_GROUP)
-        p.out.use_pipeline(PIPELINES + SHADE)
         if !shades[i].is_empty() { p.out.vertices(1, THINGS, 0) }
-        for d in shades[i] { p.mesh_draw(d.mesh, d.count, d.first) }
+        p.draw_things(shades[i], SHADE)
         others.shade(View.Map(throws[i].from, picture.camera.at), mut p)
         p.out.end_pass()
     }
@@ -720,15 +728,23 @@ priv fn Painter.side_pipelines(mut p: Painter, pass: u32, move spec: render.Pipe
 fn Painter.draw_things(mut p: Painter, draws: [Draw], pass: u32) {
     let last = 0u32
     for d in draws {
-        let pipeline = (if p.both[d.mesh.to_u64()] { BOTH } else { PIPELINES }) + pass
-        if pipeline != last { p.out.use_pipeline(pipeline) ; last = pipeline }
-        if pass == FORM { p.mesh_draw(d.mesh, d.count, d.first) } else { p.surface_draw(d) }
+        last = p.draw_thing(d, pass, last)
     }
 }
-/// With its pictures, in the light.
-fn Painter.surface_draw(mut p: Painter, d: Draw) {
-    p.out.use_group(2, if p.sets_of[d.mesh.to_u64()] is .Some(set) { p.sets[set].group } else { NO_PICTURES })
+/// Keep consecutive draws on the same pipeline when they can share it.
+fn Painter.draw_thing(mut p: Painter, d: Draw, pass: u32, last: u32) -> u32 {
+    let m = d.mesh.to_u64()
+    let shadow = pass == SHADE || pass == LAMP_SHADE
+    let both = !shadow && p.both[m]
+    let base = if p.cuts[m].is_some() { if both { CUT_BOTH } else { CUT } } else if both { BOTH } else { PIPELINES }
+    let pipeline = base + pass
+    if pipeline != last { p.out.use_pipeline(pipeline) }
+    if p.cuts[m] is .Some(id) { p.out.vertices(2, id, 0) }
+    if p.cuts[m].is_some() || (!shadow && pass != FORM) {
+        p.out.use_group(if pass == FORM { 1 } else { 2 }, if p.sets_of[m] is .Some(set) { p.sets[set].group } else { NO_PICTURES })
+    }
     p.mesh_draw(d.mesh, d.count, d.first)
+    pipeline
 }
 fn Painter.mesh_draw(mut p: Painter, mesh: u32, count: u32, first: u32) {
     p.out.vertices(0, MESHES + mesh * 2, 0)

@@ -14,6 +14,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- On models, `MASK` cuts holes in the surface and its shadow at the file’s alpha cutoff.
+
 - A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.
 
 - Glass panes on models are painted from far to near as the camera turns, even when the nearer one came first in the picture.
@@ -42,8 +44,6 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.
-
 - A game made for another Blood than this orc's: `orc check`, `orc see` and the others say so and name `orc upgrade`. Before, they spoke of the network. And an `orc upgrade` that goes back because the game doesn't pass with the new Blood says what is wrong and what to change.
 
 ## 0.2.2 (2026-12-29)
@@ -55,8 +55,6 @@ For those who change the engine: whoever changes something that a game notices w
 ## 0.2.1 (2026-12-29)
 
 ### Mended
-
-- A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.
 
 - `orc new` now allows a folder that holds only what `npx skills add` puts there (`skills-lock.json` and the agent's skill folder), while still refusing folders with any other files.
 
@@ -95,8 +93,6 @@ With contributions from dnh33 ([#2](https://github.com/TheOrcDev/orc-blood/pull/
 - `.preload("NAME")` in `about`: loads and decodes named sounds behind the loading page before the game begins, so critical cues play on the step requested instead of dropping when decoded late. Without `.preload(..)` everything is as before.
 
 ### Mended
-
-- A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.
 
 - Sounds dropped as late, unavailable, overwritten while loading or cleared when the tab hides are now counted on `window.orcSound.stats()` instead of disappearing in silence, and a hidden tab clears pending late cues so stale speech never plays after returning.
 
@@ -145,8 +141,6 @@ What we have not tried is the same as for 0.1.0 below, with two differences: the
 - What Blood keeps of its builds stays below 5 GB, or what `ORC_CACHE_GB` or `~/.config/orc-blood/cache-gb` says: after a build, `orc` removes what belongs to deleted folders and then what was not used for longest. `orc doctor` says how much it is, and `orc doctor --clean` clears it. What 0.1.0 has left there counts only from the next build of its game on, and what belongs to games you have deleted since stays. To be rid of that, delete the folder `cache` in `~/.local/share/orc-blood` once, while no `orc` runs: the next build of each game makes its part anew and takes longer. On Windows this is untried.
 
 ### Mended
-
-- A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.
 - `orc doctor` notices when a computer has no Git, and says how to get it. Until now it passed, and the first build then blamed the network.
 - `AGENTS.md` of a game says how a win is recorded with `auto()`, and what to tell a person who has never used a terminal. The agent also tells them what `orc check` did not check, above all when the unit tests could not run.
 - `orc doctor --install` names no percentage when the server doesn't say how much is coming, and says how much room the tools take on the disk.

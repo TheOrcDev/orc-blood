@@ -89,3 +89,4 @@ Pick the closest preset and tune one number at a time:
 
 For overlapping glass, put each pane in its own thing. The camera orders whole panes from far to near by the middle of each mesh.
 For a sheet seen from either side, set `doubleSided: true` on its material.
+For a grate or a leaf, use `MASK` with `alphaCutoff` (default 0.5). The holes let light through.

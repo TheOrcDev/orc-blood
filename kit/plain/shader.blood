@@ -245,6 +245,26 @@ fn part(uv: vec2f) -> vec4f {
 }
 "#
 
+pub const CUT_SHADOW_WGSL: str = r#"// A cutout's shadow, behind the sun's or a lamp's shadow_place.
+@group(2) @binding(0) var color_picture: texture_2d<f32>;
+@group(2) @binding(4) var pictures: sampler;
+
+struct CutPoint {
+  @builtin(position) at: vec4f,
+  @location(0) mask: vec4f,
+}
+
+@vertex fn vs(@location(0) corner: vec3f, @location(2) uv: vec2f, @location(15) cut: vec2f,
+              @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f) -> CutPoint {
+  let c = vec4f(corner, 1.0);
+  return CutPoint(shadow_place(vec3f(dot(x, c), dot(y, c), dot(z, c))), vec4f(uv, cut));
+}
+
+@fragment fn fs(p: CutPoint) {
+  if (textureSample(color_picture, pictures, p.mask.xy).a * p.mask.z < p.mask.w) { discard; }
+}
+"#
+
 pub const EDGES_WGSL: str = r#"// Smooth edges, worked out from the finished picture: where neighbours differ in brightness, find how far the step in the
 // edge runs both ways, and take the colour from a little across it. The idea is known as FXAA; the code is our own.
 // After a change: node kit/plain/make-shader.mjs
@@ -449,6 +469,7 @@ pub const FORM_WGSL: str = r#"// Before the light: only depth and normals, for p
 // node kit/plain/make-shader.mjs
 
 struct Point {
+  // mask varying
   // 0 for ordinary winding, 1 for a mirrored limb, 2 to keep the figure's own normal on either side
   @location(12) @interpolate(flat) face: u32,
   // the same to the bit as in thing.wgsl, which draws only where its depth is the one from here
@@ -456,21 +477,27 @@ struct Point {
   @location(0) normal: vec3f,
 }
 
-@vertex fn vs(@location(0) corner: vec3f, @location(1) normal: vec3f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f) -> Point {
+@vertex fn vs(
+  // mask input
+  @location(0) corner: vec3f, @location(1) normal: vec3f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f) -> Point {
   let c = vec4f(corner, 1.0);
   let place = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let a = vec3f(x.x, y.x, z.x);
   let b = vec3f(x.y, y.y, z.y);
   let d = vec3f(x.z, y.z, z.z);
   var out: Point;
+  // thing_bytes takes absolute sizes. pieces already reversed any mirrored node.
+  out.face = 0u;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  // mask corner
   return out;
 }
 
 @fragment fn fs(side: Point, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   var p = side;
   if (p.face < 2u && front == (p.face == 1u)) { p.normal = -p.normal; }
+  // mask test
   return vec4f(0.0, 0.0, pack_normal(normalize(p.normal)));
 }
 "#
@@ -1535,6 +1562,7 @@ const BOX = 1u;
 const CYLINDER = 2u;
 
 struct Point {
+  // mask varying
   // 0 for ordinary winding, 1 for a mirrored limb, 2 to keep the figure's own normal on either side
   @location(12) @interpolate(flat) face: u32,
   // the same to the bit as in form.wgsl
@@ -1558,6 +1586,7 @@ struct Point {
 }
 
 @vertex fn vs(
+  // mask input
   // a corner: place, normal, place in its pictures; its own colour and roughness; its own light and metal. A roughness
   // below 0 says that the shape has no surface of its own and takes the thing's.
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
@@ -1573,6 +1602,8 @@ struct Point {
   let long = vec3f(length(a), length(b), length(d));
   let plain = paint.a < 0.0;
   var out: Point;
+  // thing_bytes takes absolute sizes. pieces already reversed any mirrored node.
+  out.face = 0u;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.place = place;
   out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
@@ -1589,6 +1620,7 @@ struct Point {
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
+  // mask corner
   return out;
 }
 
@@ -1720,6 +1752,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   let size_of_pixel = abs(within_right) + abs(within_down);
   let uv_across = dpdx(p.uv); let uv_down = dpdy(p.uv);
   let paint = textureSample(color_picture, pictures, p.uv);
+  // mask test
   let bump = textureSample(normal_picture, pictures, p.uv).xyz * 2.0 - 1.0;
   let more = textureSample(surface_picture, pictures, p.uv);
   let shine = textureSample(glow_picture, pictures, p.uv);

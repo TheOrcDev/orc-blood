@@ -38,3 +38,13 @@ test "the back of a sheet is drawn in the light, the depth and the mirror, also 
         for pass in [FORM, THING, THING_ALONE] { assert uses.contains(BOTH + pass) != glass }
     }
 }
+test "negative thing sizes keep the front and mirrored nodes reverse their indices" {
+    let m = a_model()
+    m.materials[1].double_sided = true
+    m.nodes[0].rest.scale.x = -2.0
+    assert pieces(m)[1].indices == [2, 1, 0]
+    let t = kit.Thing { shape: .Model(0), at: kit.Vec3 {}, size: kit.vec3(-2.0, 3.0, 4.0) }
+    let b = std.bytes.Bytes.new()
+    assert thing_bytes(mut b, t, kit.Vec3 {})
+    assert float(b.view_of(), 0) == 2.0 && float(b.view_of(), 5) == 3.0 && float(b.view_of(), 10) == 4.0
+}

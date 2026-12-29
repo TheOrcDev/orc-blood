@@ -26,6 +26,7 @@ const BOX = 1u;
 const CYLINDER = 2u;
 
 struct Point {
+  // mask varying
   // 0 for ordinary winding, 1 for a mirrored limb, 2 to keep the figure's own normal on either side
   @location(12) @interpolate(flat) face: u32,
   // the same to the bit as in form.wgsl
@@ -49,6 +50,7 @@ struct Point {
 }
 
 @vertex fn vs(
+  // mask input
   // a corner: place, normal, place in its pictures; its own colour and roughness; its own light and metal. A roughness
   // below 0 says that the shape has no surface of its own and takes the thing's.
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
@@ -64,6 +66,8 @@ struct Point {
   let long = vec3f(length(a), length(b), length(d));
   let plain = paint.a < 0.0;
   var out: Point;
+  // thing_bytes takes absolute sizes. pieces already reversed any mirrored node.
+  out.face = 0u;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.place = place;
   out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
@@ -80,6 +84,7 @@ struct Point {
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
+  // mask corner
   return out;
 }
 
@@ -211,6 +216,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   let size_of_pixel = abs(within_right) + abs(within_down);
   let uv_across = dpdx(p.uv); let uv_down = dpdy(p.uv);
   let paint = textureSample(color_picture, pictures, p.uv);
+  // mask test
   let bump = textureSample(normal_picture, pictures, p.uv).xyz * 2.0 - 1.0;
   let more = textureSample(surface_picture, pictures, p.uv);
   let shine = textureSample(glow_picture, pictures, p.uv);
