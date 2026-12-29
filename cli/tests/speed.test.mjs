@@ -1,7 +1,9 @@
-// orc speed: its arithmetic and its refusals. Speed itself is not tested, for that would only say how busy this computer is.
+// orc speed: its arithmetic, refusals and moment resets. Real card speed itself is not tested here.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { middle, summary } from '../lib/speed.mjs';
+import { build } from '../lib/project.mjs';
+import { measure, middle, summary } from '../lib/speed.mjs';
+import { Stage } from '../lib/stage.mjs';
 import { game } from './kit.mjs';
 
 const g = game();
@@ -24,4 +26,42 @@ test('wrong options are told before anything is built', async () => {
     assert.equal(code, 2);
     assert.match(JSON.stringify(json), what);
   }
+});
+test('software cards are refused before measuring begins', async () => {
+  for (const card of [{ fallback: true, name: 'fake' }, { fallback: false, name: 'Google SwiftShader' }, { fallback: false, name: 'Mesa llvmpipe' }]) {
+    const stage = { stands: true, do: async (k) => (k === 'card' ? card : null), problems: async () => [] };
+    await assert.rejects(() => measure(stage, { play: null, asked: [60], least: null, seed: 1n, level: 'medium', size: '320x200' }), /no real graphics card/);
+  }
+});
+test('multiple --at moments without a play reset to the start before each moment', async () => {
+  const calls = [];
+  const stage = {
+    stands: true,
+    browser: { newBrowserCDPSession: async () => ({ send: async () => ({ processInfo: [{ cpuTime: 0 }] }) }) },
+    problems: async () => [],
+    do: async (k, ...a) => {
+      if (k === 'card') return { fallback: false, name: 'Test GPU' };
+      calls.push([k, ...a]);
+      if (k === 'again') return true;
+      if (k === 'go') return { gone: a[0], over: false };
+      if (k === 'draw') return true;
+      if (k === 'pace') return { pictures: 120, seconds: 1, between: [8], own: [1], steps: 400, over: false };
+      return null;
+    },
+  };
+  const out = await measure(stage, { play: null, asked: [60, 180], least: null, seed: 7n, level: 'medium', size: '320x200', quiet: async () => null, pause: async () => {} });
+  assert.equal(out.verdict, 'pass');
+  assert.deepEqual(calls.filter(([k]) => k === 'again' || k === 'go'), [['go', 60], ['again', { seed: '7', level: 1 }], ['go', 180]]);
+});
+test('a software page reports fallback, resets without a play, and is refused by measure', async () => {
+  const made = await build(g.at);
+  assert.ok(made.module, JSON.stringify(made.problems));
+  const stage = await Stage.open(g.at, made.bytes, { width: 320, height: 200, seed: 1n, level: 'medium', card: false });
+  try {
+    const card = await stage.do('card');
+    assert.equal(card.fallback, true);
+    assert.notEqual(await stage.do('again', { seed: '1', level: 1 }), null);
+    assert.notEqual(await stage.do('draw'), null);
+    await assert.rejects(() => measure(stage, { play: null, asked: [60], least: null, seed: 1n, level: 'medium', size: '320x200' }), /no real graphics card/);
+  } finally { await stage.close(); }
 });

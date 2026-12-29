@@ -138,7 +138,7 @@ fn lamp_shadow(i: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
   if (a.x >= a.y && a.x >= a.z) { q = vec3f(p.z, p.y, a.x); side = select(0.0, 1.0, p.x < 0.0); }
   else if (a.y >= a.z) { q = vec3f(p.x, p.z, a.y); side = select(2.0, 3.0, p.y < 0.0); }
   else { q = vec3f(p.x, p.y, a.z); side = select(4.0, 5.0, p.z < 0.0); }
-  let uv = q.xy / q.z * LAMP_NARROW * vec2f(0.5, -0.5) + 0.5;
+  let uv = q.xy / max(q.z, 0.0001) * LAMP_NARROW * vec2f(0.5, -0.5) + 0.5;
   // a hair nearer to the lamp, in metres, whatever the distance
   let near = max(q.z - q.z * texel * 2.0 - 0.002, 0.001);
   let deep = how.y + how.z / near;
@@ -255,7 +255,8 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   let by_x = clamp(dpdx(made.high), -most, most) * much;
   let by_y = clamp(dpdy(made.high), -most, most) * much;
   // every blade of grass would throw its own dark edge in the low light of a lantern
-  let even = vec4f(n, select(0.3, 1.4, kind == GRASS));
+  // `n` leans already where a picture has said how
+  let even = vec4f(select(n, normalize(p.normal), painted_on), select(0.3, 1.4, kind == GRASS));
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
   else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
@@ -277,7 +278,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
 
   // the mirror's eye is as far below the floor as the camera is above it
   let view = normalize(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, in_mirror), 0.0) - p.place);
-  if (frame.wet.z > 0.5 && !in_mirror && abs(p.place.y - frame.wet.x) < 0.03 && normalize(p.normal).y > 0.95) {
+  if (frame.wet.y > 0.0 && !in_mirror && abs(p.place.y - frame.wet.x) < 0.03 && normalize(p.normal).y > 0.95) {
     // water stands where the floor is lowest, and in soft spots a few steps wide
     let ground = (p.place + sun.eye.xyz) * vec3f(1.0, 0.0, 1.0);
     let deep = 0.62 * cloudy(ground * 0.8 + 31.0) + 0.38 * cloudy(ground * 2.3 + 7.0) + 0.30 * (1.0 - s.occlusion);
@@ -287,9 +288,14 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
     s.albedo *= mix(1.0, 0.55, damp);
     s.roughness = mix(mix(s.roughness, min(s.roughness, 0.34), damp), 0.045, water);
     s.normal = normalize(mix(s.normal, vec3f(0.0, 1.0, 0.0), water * 0.97));
-    // a tilted normal looks to the side
-    let there = vec2f(1.0 - p.at.x * frame.size.z, p.at.y * frame.size.w) + vec2f(-s.normal.x, s.normal.z) * 0.10;
-    mirrored = vec4f(textureSampleLevel(in_floor, soft_, there, sqrt(s.roughness - 0.045) * (frame.wet.w + 1.5)).rgb, 1.0);
+    // without a mirror, on the low level or while pictures come too late, it is as wet and shows the sky
+    if (frame.wet.z > 0.5) {
+      // a tilted normal looks to the side, as the camera sees it, whichever way that looks
+      let right = normalize(frame.right.xyz);
+      let front = cross(vec3f(0.0, 1.0, 0.0), right);
+      let there = vec2f(1.0 - p.at.x * frame.size.z, p.at.y * frame.size.w) - vec2f(dot(s.normal, right), dot(s.normal, front)) * 0.10;
+      mirrored = vec4f(textureSampleLevel(in_floor, soft_, there, sqrt(max(s.roughness - 0.045, 0.0)) * (frame.wet.w + 1.5)).rgb, 1.0);
+    }
   }
   let shine_of_its_own = p.glow * shine.rgb;
   // the way out of the triangle itself, or the bent edges would shade themselves

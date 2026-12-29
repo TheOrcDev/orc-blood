@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { launch } from '../lib/browser.mjs';
 import { NOBODY } from '../lib/new.mjs';
+import { privacy } from '../lib/publish.mjs';
 import { folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
 import { game, narrow, says } from './kit.mjs';
@@ -131,6 +132,47 @@ test('the game and its models go packed, and what is private in them is found al
     assert.equal(b.code, 1);
     assert.deepEqual(b.json.problems.map((p) => p.where), ['assets/thing.glb']);
   } finally { fine.end(); told.end(); }
+});
+
+test('what is packed and can\'t be opened, or not all of it, is never passed over', () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-packed-')), told = path.posix.join('/', 'home', 'alice', 'model.blend'), pack = (b, times = 1) => (times ? pack(zlib.gzipSync(b), times - 1) : b);
+  const said = (b, most) => { fs.writeFileSync(path.join(at, 'thing.glb'), b); return privacy(at, most).problems.map((p) => p.what); };
+  try {
+    assert.deepEqual(said(pack('fine'.repeat(500))), []);
+    assert.match(said(pack(told)).join(), /the name of a folder/);
+    assert.match(said(pack(told, 3)).join(), /the name of a folder/);
+    assert.match(said(pack(told.padEnd(3000)), 2000).join(), /can't look into all of it/, 'more than fits');
+    assert.match(said(pack(told).subarray(0, -9)).join(), /can't look into all of it/, 'broken off');
+    assert.match(said(pack(told, 9)).join(), /can't look into all of it/, 'packed again and again');
+    assert.deepEqual(said(Buffer.from([0x1f, 0x8b, 0, 1, 2])), [], 'it only begins like something packed');
+  } finally { fs.rmSync(at, { recursive: true }); }
+});
+
+test('the page unpacks a model, also in a browser that hands an answer over in one go, and in one file', async () => {
+  const big = Buffer.alloc(4000, 'the same again ');
+  const g = game(({ write, swap, remove }) => {
+    remove('assets/colours.txt'); write('assets/colours.glb', big); write('CREDITS.md', '- assets/colours.glb: Jo Doe, CC0\n');
+    swap('game/game.blood', '"colours.txt"', '"colours.glb"'); swap('game/web.blood', '{ g.got += 1 }', '{ g.got = bytes.len().to_u32() }'); swap('game/web.blood', 'place ${g.x}', 'got ${g.got}');
+  });
+  let server = null, browser = null;
+  try {
+    const both = [await g.orc('publish', '--json'), await g.orc('publish', '--one-file', '--json')];
+    assert.deepEqual(both.map((r) => r.code), [0, 0], JSON.stringify(both.map((r) => r.json.problems)));
+    assert.ok(g.read('publish/assets/colours.glb').length < 400);
+    // In one file each thing is packed once, and the page is told so.
+    assert.deepEqual([...g.read('publish.html').toString().matchAll(/data-file="([^"]+)" data-packed>/g)].map((m) => m[1]).sort(), ['assets/colours.glb', 'game.wasm']);
+    server = http.createServer((ask, answer) => { const f = new URL(ask.url, 'http://x').pathname.slice(1); answer.writeHead(200, { 'content-type': /js$/.test(f) ? 'text/javascript' : /html$/.test(f) ? 'text/html' : 'application/octet-stream' }); answer.end(g.read(f)); });
+    await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
+    browser = await launch();
+    for (const [where, whole] of [['publish/index.html', false], ['publish/index.html', true], ['publish.html', false]]) {
+      const view = await browser.newPage({ viewport: { width: 400, height: 260 } });
+      if (whole) await view.addInitScript(() => { Object.defineProperty(Response.prototype, 'body', { get: () => null }); });
+      await view.goto(`http://127.0.0.1:${server.address().port}/${where}`);
+      await view.waitForFunction(() => /got \d{2}/.test(document.querySelector('#words').textContent) || !document.querySelector('#stop').hidden, null, { timeout: 60000 });
+      assert.deepEqual(await view.evaluate(() => [document.querySelector('#stop').hidden ? '' : document.querySelector('#stop').innerText, /got \d+/.exec(document.querySelector('#words').textContent)?.[0]]), ['', `got ${big.length}`], `${where}${whole ? ', in one go' : ''}`);
+      await view.close();
+    }
+  } finally { await browser?.close(); server?.close(); server?.closeAllConnections(); g.end(); }
 });
 
 test('a shader that breaks only while somebody plays keeps a game from being published', async () => {

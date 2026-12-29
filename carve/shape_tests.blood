@@ -110,11 +110,11 @@ test "a steep step in a formula leaves no hole, wherever it falls in the grid" {
 struct Odd { kind: u32 }
 impl Shape for Odd {
     fn room(f: Self) -> (V3, V3) {
-        if f.kind == 1 { (at3(0.0, 0.0, 0.0), at3(std.f32.INFINITY, 1.0, 1.0)) } else if f.kind == 5 { (at3(0.0, 0.0, 0.0), at3(1.0, 1.0, 1.0)) } else { (at3(11.5, -0.5, -0.5), at3(12.5, 0.5, 0.5)) }
+        if f.kind == 1 { (at3(0.0, 0.0, 0.0), at3(std.f32.INFINITY, 1.0, 1.0)) } else if f.kind == 5 { (at3(0.0, 0.0, 0.0), at3(1.0, 1.0, 1.0)) } else if f.kind == 6 { (at3(-0.5, -0.5, -0.5), at3(0.5, 0.5, 0.5)) } else { (at3(11.5, -0.5, -0.5), at3(12.5, 0.5, 0.5)) }
     }
     fn body(f: Self, p: V3) -> f32 {
-        // a grain of sand in the farthest corner of its room, and else a ball that stands 12 m from the middle
-        if f.kind == 5 { sdf_sphere(p.sub(at3(1.0, 1.0, 1.0)), 0.006) } else { sdf_sphere(p.sub(at3(12.0, 0.0, 0.0)), 0.4) }
+        // a grain of sand in the farthest corner of its room, a ball in the middle, and else the same ball 12 m away
+        if f.kind == 5 { sdf_sphere(p.sub(at3(1.0, 1.0, 1.0)), 0.006) } else if f.kind == 6 { sdf_sphere(p, 0.4) } else { sdf_sphere(p.sub(at3(12.0, 0.0, 0.0)), 0.4) }
     }
     fn paint(f: Self, at: Place) -> Paint { Paint { color: at3(0.5, 0.5, 0.5) } }
     fn grain(f: Self) -> f32 { if f.kind == 2 { std.f32.INFINITY } else if f.kind == 5 { 0.008 } else { 0.05 } }
@@ -135,20 +135,25 @@ test "what can't be made is said, and nothing runs without an end" {
         assert wrong_with(5).contains("reaches the side")
     }
 }
-test "a thing far from the middle lies whole in its picture, and goes with its joints" {
+/// How much of its picture the ball fills with its pieces, or -1 if it is not whole in it.
+priv fn fills(kind: u32) -> f32 needs { std.tasks.Tasks } {
+    let ball = Odd { kind }
+    let (lo, hi) = ball.room()
+    let net = sdf_mesh_field_par(ball, SdfGrid { min: lo, max: hi, nx: 20, ny: 20, nz: 20, lipschitz: 2.0 }, 0) catch { _ => return -1.0 }
+    let flat_one = unwrapped(ball, net.mesh, 64) catch { _ => return -1.0 }
+    let sum: f32 = 0.0
+    for u in flat_one.uvs { if !(u.u >= 0.0 && u.u <= 1.0 && u.v >= 0.0 && u.v <= 1.0) { return -1.0 } }
+    for t in 0..flat_one.indices.len() / 3 {
+        let (a, b, c) = (flat_one.uvs[flat_one.indices[t * 3].to_u64()], flat_one.uvs[flat_one.indices[t * 3 + 1].to_u64()], flat_one.uvs[flat_one.indices[t * 3 + 2].to_u64()])
+        sum += ((b.u - a.u) * (c.v - a.v) - (b.v - a.v) * (c.u - a.u)).abs() * 0.5
+    }
+    sum
+}
+test "a thing far from the middle fills its picture as well as one in the middle, and goes with its joints" {
     provide { std.tasks.PoolTasks } {
-        let ball = Odd { kind: 0 }
-        let (lo, hi) = ball.room()
-        let net = sdf_mesh_field_par(ball, SdfGrid { min: lo, max: hi, nx: 20, ny: 20, nz: 20, lipschitz: 2.0 }, 0) catch { _ => { assert false ; return } }
-        let flat_one = unwrapped(ball, net.mesh, 64) catch { _ => { assert false ; return } }
-        let (least, most): (f32, f32) = (9.0, -9.0)
-        for u in flat_one.uvs {
-            assert u.u >= 0.0 && u.u <= 1.0 && u.v >= 0.0 && u.v <= 1.0
-            least = low(least, u.u)
-            most = high(most, u.u)
-        }
-        // and it uses the picture's width
-        assert most - least > 0.6
+        let (here, far) = (fills(6), fills(0))
+        assert here > 0.1
+        assert far > here * 0.8
     }
     let (_, much) = worn_by([Bone { up: -1, at: (0.0, 0.0, 0.0), a: (0.0, 0.0, 0.0), b: (0.0, 1.0, 0.0), r: 0.1 }], at3(40.0, 0.0, 0.0))
     assert near(much[0] + much[1] + much[2] + much[3], 1.0)

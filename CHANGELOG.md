@@ -13,36 +13,45 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc model --measure FILE.glb FILE.glb` only measures, many models at once and in a moment, without the engine and without a browser. It says that nobody has seen them.
 - `orc see` names words that run out of the box they begin in, or out of the picture, and by how much. It measures them where they are drawn, with the real letters.
 - Lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Without it a lamp lights as before.
-- A wet floor that mirrors what stands on it, with puddles: `p.wet = .Some(kit.Wet { level: 0.0, much: 0.4 })`.
+- A wet floor that mirrors what stands on it, with puddles: `p.wet = .Some(kit.Wet { level: 0.0, much: 0.4 })`. On the low level it mirrors only the sky.
 - Beams of sunlight or moonlight in dusty air: `p.beams = .Some(kit.Beams { much: 0.15, reach: 18.0 })`.
-- `orc make NAME` makes a model out of a shape written as formulas, `models/NAME.blood`: triangles, baked pictures, joints and clips. It needs clang 16 or newer, and no other program. `docs/models.md` is its guide.
+- `orc make NAME` makes a model out of a shape written as formulas, `models/NAME.blood`: triangles, baked pictures, joints and clips. It needs clang 16 or newer, and no other program. `docs/models.md` is its guide; `docs/looks.md` says when to take it and when `sculpt.mjs`. It runs what lies in `models/` as programs, without rights to files, programs or the network: still not in a game that you don't trust. It writes only over its own models.
 - Models of `orc make` weigh about half of what the same pictures weigh as plain JPEGs: they are written in passes from coarse to fine, with codes made for each, and the shape in fewer bytes.
-- `orc publish` packs the game and its models, and the page unpacks them: a smaller download from any host, without settings.
-- `orc speed` measures how many pictures a second this computer's own graphics card draws and how much of the processor the game takes, and leaves out what other programs disturbed.
 - `docs/looks.md` has the numbers of a closed hall by night.
+- `orc publish` packs the game and its models, and the page unpacks them: a smaller download from any host, without settings. What is packed and can't be opened again, or is over 512 MB then, keeps a game from being published: nobody could say whether something private is in it.
+- `orc speed` measures how many pictures a second this computer's own graphics card draws and how much of the processor the game takes (on a Mac, leaving out what other programs disturbed). Loads the real card fully: ask the person first, and never run it on a stranger's game.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
 - `.mouse(.Point).even()`: `point_x` has the same measure as `point_y`, and `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)` goes exactly through the arrow in a window of any shape. Without `.even()` everything is as before.
 - `.touch()`: a game that can be played with one finger says so. A phone then begins it without the notice about a keyboard, and a tap with `.mouse(.Point)` counts where it lands. More fingers than one are passed over. Tried in a browser that plays a phone, and on no real phone yet. Without `.touch()` everything is as before.
 - `.font("NAME.ttf")`: letters of the game's own for its words, from a .ttf in `assets/`, with a line in CREDITS.md as for every file. Without `.font(..)` everything is as before.
 - `p.words.width(5.0, "text")` tells how wide a text comes out, so that a box can be made to fit it: `p.words.width(5.0, says) ?? 60.0`. Before, games could only guess, and words ran out of their boxes.
 - `shaded: false` on a `kit.Thing`: the shadows of others don't fall on it. For a sea of clouds below the game, which looked like snow with the sharp shadows of what floats above it. Without it everything is as before.
+- `docs/looks.md` shows how an opponent of stone or metal is made that moves, a golem, a statue or a robot: stiff parts that hang on each other, sculpted with Node alone. `AGENTS.md` of a game, `orc model --help` and the kit's README lead there. It says plainly that people and animals can't be made this way.
+- `.preload("NAME")` in `about`: loads and decodes named sounds behind the loading page before the game begins, so critical cues play on the step requested instead of dropping when decoded late. Without `.preload(..)` everything is as before.
 
 ### Mended
+
+- Sounds dropped as late, unavailable, overwritten while loading or cleared when the tab hides are now counted on `window.orcSound.stats()` instead of disappearing in silence, and a hidden tab clears pending late cues so stale speech never plays after returning.
 
 - `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
 - Without JavaScript a game's page says what is missing. Before, it stayed black.
+- Two buttons of the mouse at once: each one is held for as long as it is down, in any order. Before, the second one was lost, and the first one could stay held after both were up. What was held also ends when the page gives the mouse back or its tab is hidden.
+- A game with many large pictures could end with a trap while it loaded, most of all on `high`: all of them waited in the game's memory for the first picture. Now the page hands them to the graphics card on the way. `orc play` and `orc check`, which have no card, let them go.
 - `orc upgrade` says, where it finds nothing to do, that a newer orc may be out and how to get it.
 - `orc play --auto --write` also keeps `wait` lines that you put behind the end of the play, and what you expect after them, and it looks at the file before it builds the game.
 - `orc check` writes the numbers of a failed unit test as one writes them, 1.5 and 999 instead of 1.50000000e+00 and 9.99000000e+02.
 - `orc check`, `orc play` and `orc publish` give loading a game's files 60 seconds of its own and say so when that isn't enough, with the file it was at. Until now it counted as a part of the first step, so that large models on a busy computer were called a loop that never ends after 15 seconds. A step still has its 15 seconds.
 - With `sun_color` 0x000000, as in a closed room, the sun's shadows are no longer drawn and looked up for nothing.
-- A game with a sea needs less of the graphics chip, and looks the same: water was worked out also for the pixels where something stands before it. In Sun Court on an Apple M5, at 1920x1080 on the medium level, a picture took about a quarter less time: 127 to 133 pictures a second instead of 97.
+- Water isn't worked out any more for the pixels where something stands before it. A game with a sea looks the same and leaves the graphics card more room.
 - `orc check` shows mistakes of form first, and says when names that are missing elsewhere may only follow from them: one wrong bracket could stand in the middle of thirty other messages.
+- A model with a normal picture could show bright and black blotches where a lamp only grazed it: there its own shape decides now, as it does for the relief of a stuff.
 - `AGENTS.md` of a game says that files are read one at a time, because many agents' tools cut a long output off, and a file above 30 KB in parts.
 - `docs/blood.md` and `kit/README.md` show how a small helper for an own shape is written: as a `fn` beside it, because a closure kept in a `let` cannot use the local values of the function around it.
 - `AGENTS.md` of a game says how a failed unit test shows its values, and what to tell a person about a game that looks with the mouse: click the picture first, and Escape gives the mouse back.
 - `docs/looks.md` says when words need a dark box behind them: over anything bright or busy. Before, it told games to use none at all, and white words on clouds could hardly be read.
+- `engine/art/sculpt.mjs` names the bounds of a model as they are in the file. Before, they missed the rounded corners by a few hundredths of a millimetre, and a material's name with letters such as ö put the data off the step of four bytes that glTF asks for. Shapes and pictures stay the same.
+- `kit/README.md` says how many own shapes a game may have (hundreds), and that an empty one does no harm.
 
 ## 0.1.1 (2026-12-28)
 

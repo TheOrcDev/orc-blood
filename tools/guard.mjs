@@ -14,7 +14,7 @@
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
-// The packed points of a JPEG, a PNG or an .mp4 film (H.264), and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
+// The packed points of a JPEG, a PNG or an .mp4 film (H.264), the packed bytes of a gzip file that is opened and read here, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
 // a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
 // is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
 // and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture or film that isn't built as it has to be is read whole, and such a .glb is refused.
@@ -220,6 +220,12 @@ function pointsOfFilm(b) {
     return READABLE.test(Buffer.concat(out.map(([from, to]) => b.subarray(from, to))).toString('latin1')) ? [] : out;
   } catch { return []; }
 }
+/** The packed bytes of a gzip file, when it is one single piece without a name or a remark in its head and with nothing behind its end. What they
+ *  unpack to is read as everywhere, and what stands in it as it is stands there, too. */
+function packedOf(b) {
+  if (b.length < 19 || b[0] !== 0x1f || b[1] !== 0x8b || b[2] !== 8 || b[3] !== 0) return [];
+  try { const { engine } = zlib.inflateRawSync(b.subarray(10, -8), { maxOutputLength: UNPACKED, info: true }); return engine.bytesWritten === b.length - 18 ? [[10, b.length - 8]] : []; } catch { return []; }
+}
 function pointsOfJpeg(b) {
   const out = [], had = new Set();
   for (let i = 2, colours = 0; i + 2 <= b.length;) {
@@ -347,6 +353,7 @@ function lookAtNoise(where, bytes) {
 }
 // `name`: what the file is called without the endings of what was unpacked already.
 function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, places = undefined) {
+  const asItCame = bytes;
   if (isText) {
     lookText(where, bytes, allowed, places);
   } else {
@@ -355,7 +362,7 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
     const { pictures, numbers } = model ?? { pictures: [], numbers: [] };
     // Each picture as a file of its own, so that packed words in it are opened, too.
     for (const [from, to] of pictures) lookIn(where, whole.subarray(from, to), false, deep, [], '');
-    const noise = [...pointsOf(whole), ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
+    const noise = [...pointsOf(whole), ...packedOf(whole), ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
     // The whole file and not each piece: a word may lie across two of them.
     if (noise.length) { lookAtNoise(where, whole); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
     const s = bytes.toString('utf8');
@@ -378,7 +385,7 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
     if (asText) lookText(`${where} (unpacked)`, inside);
   };
   const most = { maxOutputLength: UNPACKED };
-  if (starts(0x1f, 0x8b)) open('something packed with gzip', () => zlib.gunzipSync(bytes, most));
+  if (starts(0x1f, 0x8b)) open('something packed with gzip', () => zlib.gunzipSync(asItCame, most));
   if (/\.(br|brotli)$/i.test(name)) open('something packed with Brotli', () => zlib.brotliDecompressSync(bytes, most));
   if (starts(0x50, 0x4b, 3, 4) || starts(0x37, 0x7a, 0xbc, 0xaf) || starts(0x28, 0xb5, 0x2f, 0xfd) || starts(0xfd, 0x37, 0x7a, 0x58, 0x5a) || starts(0x42, 0x5a, 0x68)) say(where, 'an archive the guard can\'t open', 'Bring what is in it');
   if (starts(0x77, 0x4f, 0x46, 0x32) || starts(0x77, 0x4f, 0x46, 0x46)) say(where, 'a packed font the guard can\'t open', 'Bring it as .ttf or .otf');

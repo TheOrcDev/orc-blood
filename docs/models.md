@@ -107,7 +107,7 @@ Messages and what they mean:
 
 ## A figure
 
-A shape with joints becomes a figure that the kit poses: one skin over a skeleton, all in one file.
+A shape with joints becomes a figure that the kit poses: one skin over a skeleton, all in one file. That is for guards in armour and beings of stone or metal; a bare face, skin and fur come out as a doll's, as [looks.md](looks.md) says in part 2.
 
 ```blood part
     fn names(f: Self) -> str { "hips chest arm.L" }

@@ -15,7 +15,7 @@ struct BeamRoom { wide: u32 = 0, high: u32 = 0 }
 /// Whether this picture has any: without light from the sun there is nothing to scatter.
 fn has_beams(p: kit.Picture) -> bool {
     let l = p.sun_color.light()
-    if p.beams is .Some(b) { b.much > 0.0 && b.reach > 0.0 && l.x + l.y + l.z > 0.0 } else { false }
+    if p.beams is .Some(b) { b.much.is_finite() && b.reach.is_finite() && b.much > 0.0 && b.reach > 0.0 && l.x + l.y + l.z > 0.0 } else { false }
 }
 /// Four numbers for frame.wgsl: how much of the light a metre of air scatters, how far one looks, in how many looks.
 fn beam_floats(p: kit.Picture, level: u32) -> [f32; 4] {

@@ -77,7 +77,7 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 | `play` | Plays written input, the same every time, and says whether what you expect came true |
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
-| `speed` | Pictures a second on this computer's own graphics card, and how much of the processor the game takes. Leaves out what other programs disturbed |
+| `speed` | Pictures a second on this computer's own graphics card, and how much of the processor the game takes. On a Mac, leaves out what other programs disturbed |
 | `make` | A model out of a shape written as formulas: triangles, baked pictures, joints and clips. Needs clang 16 or newer |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
@@ -89,8 +89,8 @@ Games have models, figures that move by the clips in their file, light and shado
 
 ## What doesn't, yet
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
-- **Speed is measured on two chips only.** Our tests draw in software and say nothing about it. An Apple M4 drew both games and our figures, and 203 light figures at once at 60 pictures a second. On an Apple M5 `orc speed` measured Slipstream at 112 to 141 pictures a second and Sun Court at 127 to 133, at 1920x1080 on the medium level. Weaker chips, other makers' chips and Safari are not measured; `orc speed` tells you about yours.
-- **We have tried it on two Macs only**, one with an M4 and one with an M5, **and on one Windows computer only**, with Windows 11: there `orc doctor`, the tests and both games run in software, and Slipstream has been played in Brave on a real graphics card, where it ran smoothly. Its speed is not measured.
+- **Speed is hardly measured.** Our tests draw in software and say nothing about it. The only real graphics chip we have tried is in an Apple M4. It drew both games and our figures, and 203 light figures at once at 60 pictures a second. Dense models, weaker chips and Safari are not measured; `orc speed` tells you about yours.
+- **We have tried it on one Mac only**, that one, with macOS 26, **and on one Windows computer only**, with Windows 11: there `orc doctor`, the tests and both games run in software, and Slipstream has been played in Brave on a real graphics card, where it ran smoothly. Its speed is not measured.
 - **A program can measure sounds, but whether they are beautiful takes ears.**
 - There is no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.

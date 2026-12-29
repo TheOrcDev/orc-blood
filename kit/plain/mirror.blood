@@ -46,9 +46,9 @@ fn Painter.fit_mirror(mut p: Painter, wanted: bool) {
     }
     p.seen_groups()
 }
-/// Whether this picture has a floor that mirrors, for this eye.
+/// Whether this picture has a floor that mirrors, for this eye. Not where the pace leaves out all that is fine: it paints much a second time.
 fn Painter.has_mirror(p: Painter, picture: kit.Picture) -> bool {
-    p.level > 0 && if picture.wet is .Some(w) { w.much > 0.0 && w.level < picture.camera.at.y } else { false }
+    p.ease.detail > 0.0 && if picture.wet is .Some(w) { w.much.is_finite() && w.level.is_finite() && w.much > 0.0 && w.level < picture.camera.at.y } else { false }
 }
 /// Four numbers for frame.wgsl: how high the floor is above the eye, how wet, 1 with a mirror and 2 inside of it, the mirror's sizes.
 fn wet_floats(picture: kit.Picture, kind: f32) -> [f32; 4] {

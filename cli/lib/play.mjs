@@ -23,7 +23,7 @@ What a play can say:
   tap restart                             until state = won within 60s hold thrust
   expect score >= 3                       # a remark
   expect open = true                      a flag is true or false, and never 1 or 0
-  expect sound.pass >= 3                  how often a sound was begun so far; --watch sound.pass shows it, too`;
+  expect sound.pass >= 3                  how often the game asked for a sound so far; --watch sound.pass shows it, too`;
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
 

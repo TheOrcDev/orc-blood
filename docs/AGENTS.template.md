@@ -21,7 +21,7 @@ orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, wa
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
 orc make NAME [--draft]                  # models/NAME.blood, a shape as formulas -> assets/NAME.glb, and orc model on it; engine/docs/models.md
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
-orc speed win --at 5s --at 40s           # how many pictures a second this computer's own graphics card draws, and the processor's share
+orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
 orc open [--no-browser]                  # for a person: play it in one's own browser, Ctrl+C ends it
 orc publish [--one-file]                 # the finished game: publish/ for a web host, or all of it in one publish.html that opens by a double click
@@ -60,7 +60,8 @@ The folder began as a whole game: code, models, plays that passed. If yours is a
 
 Plain shapes are for finding out whether the game plays well. Before anybody else sees it, read `engine/docs/looks.md` and work by it:
 
-1. The three to five things one looks at most become models with baked surfaces. With clang on this computer (`orc doctor` tells) `orc make` makes the best ones, out of formulas: read `engine/docs/models.md`. Without it `engine/art/sculpt.mjs` makes simpler ones with Node only; `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb` shows one.
+1. The three to five things one looks at most become models with baked surfaces. If `orc doctor` finds clang, `orc make` makes all of them: read `engine/docs/models.md`. If not, `engine/art/sculpt.mjs` does, with Node only: `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb` shows one.
+   An opponent of stone or metal, such as a golem, a statue or a robot, you can make yourself, in parts that move: the guide says how. People and animals you can't: take a file with a skeleton, or keep them covered, and say so.
 2. Then the ground and where things meet it, light and air, signs and words.
 3. Look at large pictures (`orc see win --at 2s --at 9s --size 1440x810`), name the three things that look most like a beginner's work, mend them, and look again until there are none.
 
@@ -69,8 +70,8 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 - `workspace.blood` — pinned Blood version and workspace members.
 - `game/` — your game code (`package.blood`, `game.blood`, and `web.blood` — leave `web.blood` as generated). All `.blood` files in it begin with `namespace game` and see each other without any import.
 - `engine/` — vendored engine packages (`engine/kit/README.md`) and `engine/docs/` copied by `orc new`, and `engine/art/`, which makes models. **Do not edit `engine/`.**
-- `models/` — if you make models with `orc make`: one `NAME.blood` for each, and `NAME.clips.mjs` for how a figure moves. No part of the game.
-- `art/` — if you make models with `sculpt.mjs`: one `NAME.mjs` for each, which writes `assets/NAME.glb`.
+- `models/` — with clang: one `NAME.blood` for each model of `orc make`, and `NAME.clips.mjs` for how a figure moves. No part of the game.
+- `art/` — without clang: one `NAME.mjs` for each model, which writes `assets/NAME.glb` with `engine/art/sculpt.mjs`.
 - `assets/` — files loaded by the game.
 - `plays/` — deterministic `.play` scripts, and `kept.json`, orc's list of those that passed.
 - `CREDITS.md` — who made the game, and whose each file in `assets/` is; `orc publish` asks for it.
@@ -89,4 +90,4 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 4. **Never position HUD in pixels.** Use `p.words.text(.TopLeft, ...)` / `.box` / `.bar` (hundredths of `min(width, height)`).
 5. **Diagnose black frames first.** Run `orc see --json` for shader/GPU errors, missing files, camera pose, and draw count.
 6. **Check conventions before placing meshes or lights.** Read `engine/docs/first-page.md` (+Y up, -Z ahead, metres, CCW, camera-relative, reverse-Z, linear light, `kit.camera` lens in degrees).
-7. **Software rendering is for looks only.** Never take a time from `orc see`. `orc speed` measures on the real graphics card, and leaves out what it measured beside other programs' work.
+7. **Software rendering is for looks only.** Never take a time from `orc see`. `orc speed` loads this computer's real graphics card fully: ask the person before running it, and never run it on a stranger's game. On a Mac, it leaves out what was measured beside other programs' work.

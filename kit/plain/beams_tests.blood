@@ -21,6 +21,8 @@ test "beams are three steps more, and only with light from the sun and dust in t
         q.beams = .Some(kit.Beams { much: 0.2 })
         q.sun_color = kit.rgb(0x000000)
         assert !has_beams(q)
+        q.sun_color = kit.rgb(0xFFFFFF)
+        for b in [kit.Beams { reach: std.f32.INFINITY }, kit.Beams { much: std.f32.INFINITY }, kit.Beams { much: std.f32.NAN }] { q.beams = .Some(b) ; assert !has_beams(q) }
         assert p.wrong.is_empty()
     }
 }
