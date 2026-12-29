@@ -13,7 +13,7 @@ orc blood show --docs std.Vec.retain  # docs, signature (--sig), or callers (--c
 
 In-game canonical source (every snippet verified against Blood 0.0.23): `engine/docs/blood.md`.
 
-## Sixteen rules that catch first-time agents
+## Rules that catch first-time agents
 
 | # | Write | Not | Why |
 |---|---|---|---|

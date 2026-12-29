@@ -1,10 +1,36 @@
-# Example play script for `orc play` (deterministic, checked twice).
-# Record real winning plays with: orc play --auto --write plays/win.play
+# Deterministic winning play for `examples/minimal-game.blood` (Three Coins),
+# recorded with `orc play --auto --write plays/win.play` plus expect and restart checks.
 seed 1
-wait 1s
-until state = won within 60s hold ahead
+hold left+ahead 57
+hold ahead 5
+hold right+ahead 7
+hold right 125
+hold right+ahead 4
+hold right 3
+hold right+ahead 2
+hold right 2
+hold right+ahead 28
+hold left+back 27
+hold left 13
+hold left+ahead 4
+hold left 3
+hold left+ahead 3
+hold left 2
+hold left+ahead 93
+hold left 15
+wait 26
+hold ahead 12
+hold ahead+jump 20
+hold ahead 15
+wait 6
+hold back 9
+wait 160
+hold ahead 12
+hold ahead+jump 20
+hold ahead 13
 expect state = won
-expect coins >= 3
+expect coins = 3
+expect sound.pass >= 3
 expect sound.win >= 1
 tap again
 wait 1s

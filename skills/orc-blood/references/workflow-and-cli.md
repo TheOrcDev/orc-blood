@@ -47,11 +47,12 @@ Runs `.play` scripts twice to verify determinism and checks every `expect` line.
 ```text
 # comments start with #
 seed 7
+level medium                            # low, medium (default) or high
 wait 2s                                 # 60 steps = 1s (60 and 1s are equal)
-tap restart                             # press an action for 1 step
+tap restart                             # press an action for 1 step, release for 1
 hold ahead+right 60                     # hold one or more actions
 hold ahead 60 look 90 0                 # turn view: degrees right and up over the hold
-point 0.5 -0.2                          # move pointer (for .mouse(.Point))
+wait 30 point 0.5 -0.2                  # move pointer during wait or hold (for .mouse(.Point))
 until state = won within 60s hold ahead # hold until condition holds or timeout
 expect state = won
 expect score >= 3
