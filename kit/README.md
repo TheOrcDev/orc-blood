@@ -16,6 +16,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `solid.blood` | Ball, block and cylinder; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
+| `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart(k, radius, places)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
@@ -49,6 +50,24 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **Letters of your own**: `.font("NAME.ttf")` in `about`, one .ttf below `assets/`, for all of `p.words`. The kit's stand in for signs that it hasn't. `p.words.width` gives `.None` then, so give your boxes a width by hand. It needs its line in CREDITS.md, and many licences of fonts, the Open Font License too, want their whole text to go along: put it into CREDITS.md, which every published game shows. If its figures aren't equally wide, numbers that count jump. A file that is missing or broken is told by `orc see` and `orc check`, and the words are then in the kit's letters.
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
+
+## Finding a way
+
+Give a crowd one `kit.Ways`. In `start`, make it with `kit.ways(level, 0.4)` from the fixed solids and the walkers' radius in metres. Make it anew if a door opens. In each step, take all the places before moving anybody, so the first and the last see the same crowd.
+
+```blood
+g.ways.lead_to(g.hero.at)
+let places = [w.at for w in g.pack]
+for k in 0..g.pack.len() {
+    let way = g.ways.from(places[k])
+    let room = kit.apart(k, 0.4, places)
+    g.pack[k].step(way.plus(room).at_most(1.0), false, false, g.level)
+}
+```
+
+`from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
+
+The map samples the ground every half metre (down to a quarter for narrow walkers). A place needs 1.6 m of headroom. It keeps up to four floors per cell, the lowest first. A gap or a ledge finer than a cell can escape it. Keep using the walker's collisions. It looks at up to 4096 cells each way round the middle of the level, in patches of 16 by 16 as they come into reach.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch with more than one finger, a finger that turns the view.

@@ -35,6 +35,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `solid.blood` | Collisions and rays | `kit.block`, `kit.ball`, `kit.cylinder`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.first_ball(...)`, `kit.walls(...)`, `kit.room(...)` |
 | `zone.blood` | Trigger volumes | `kit.zone(solid)`, `z.look(id, body) == .Entered` |
 | `walk.blood` | Character controller | `kit.walker(feet)`, `hero.step(wish, pressed_jump, holds_jump, level)` (0.4 m radius, 0.2 m steps, 45 deg slopes, coyote/jump buffer) |
+| `ways.blood` | One map for a crowd | `g.ways = kit.ways(level, 0.4)` on a change of ground. Each step call `g.ways.lead_to(goal)` once, then `g.ways.from(at)` for each walker. Add `kit.apart(k, 0.4, places)` to spread them out. `g.ways.far(at)` is `.None` beyond `reach` or without a route. |
 | `camera.blood` | Static, offset, follow cameras | `kit.camera(from, to, 50.0)`, `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(feet, level)`, `eye.step(...)`, `eye.jump_to(...)` |
 | `mesh.blood` | Custom triangle meshes | `m.quad(a, b, c, d)`, `m.corner`, `m.painted`, `kit.ball_mesh(10)` |
 | `leaves.blood` | Real leaf foliage | `kit.leaves_on(body, leaf, seed)`, `kit.ivy_along(...)`, `kit.tuft(...)` |

@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.ways(level, 0.4)` finds a way to one goal for a crowd of walkers. `lead_to` counts once for everybody, `from` gives a direction and `far` a distance on foot. `kit.apart` keeps the walkers apart.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks
