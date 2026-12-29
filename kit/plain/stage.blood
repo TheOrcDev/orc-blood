@@ -53,7 +53,7 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
 }
 /// What a picture shows of the files that may come later.
 priv fn Stage.looks_for<G: kit.Game>(mut s: Stage<G>, p: kit.Picture) {
-    if !s.order.open.any { o => o } { return }
+    if !s.order.open.contains(true) { return }
     let places: Vec<u64> = []
     for t in p.things { if t.shape is .Model(m) { places.push(m.to_u64()) } }
     for h in p.held { if h.thing.shape is .Model(m) { places.push(m.to_u64()) } }
