@@ -8,6 +8,14 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- What the camera can't see is no longer painted, neither in the picture nor in the mirror of a wet floor. Things behind the camera still light and throw shadows, and pictures look as before. Nothing to change in `game/`. `orc see` says how many things were in sight; with `--json` it is `drawn.things`.
+
+### Mended
+
+- A thing with a `size` below 0 and a mesh that doesn't stand round its middle could lose the shadow that a lamp with `casts: true` throws of it.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

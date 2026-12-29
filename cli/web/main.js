@@ -504,7 +504,7 @@ function driven({ game, host, words, module, letters, card }) {
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
       const stats = game.drawStats();
-      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), words: words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
+      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), words: words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
     },
   };
 }

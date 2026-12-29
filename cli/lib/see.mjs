@@ -45,6 +45,7 @@ export function emptiness(seen, look) {
   if (d.draws && look.colours > 1) return null;
   const base = `${d.words ? 'without the words on top ' : ''}the whole picture is one colour, ${look.most}`;
   if (!d.draws) return { what: 'the game drew nothing, only the background', fix: 'orc_draw wrote no draw command. Look whether it waits for something, such as a file, or whether its list of things is empty.' };
+  if (d.things?.total && !d.things.seen) return { what: `${base}: ${d.things.total === 1 ? 'the one thing' : `all ${d.things.total} things`} of the game ${d.things.total === 1 ? 'stands' : 'stand'} outside of it`, fix: `The camera is at ${triple(c.eye)} and looks along ${triple(c.ahead)}. A free camera helps: orc see --from 0,20,30 --to 0,0,0` };
   return { what: `${base}, though ${d.triangles} triangles were drawn`, fix: `They are not where the camera looks: it is at ${triple(c.eye)} and looks along ${triple(c.ahead)}. Or they are behind the near distance (${round(c.near)}), seen from the back (front faces are counter-clockwise), have the same colour as the background, or the depth is the wrong way round (it is reversed: clear to 0, compare Greater). A free camera helps: orc see --from 0,20,30 --to 0,0,0` };
 }
 
@@ -129,7 +130,8 @@ async function look(stage, { game, play, eyes, width, height, count, film, sound
     lines.push(`${short(game, file)}: ${what}after ${step} steps (${(step / STEPS).toFixed(2)}s)`);
     lines.push(`camera at ${triple(camera.eye)}, looks along ${triple(camera.ahead)}, lens ${round(camera.lens)} degrees`);
     const lights = drawn.lights ? `, ${drawn.lights.selected}/${drawn.lights.total} lights (cap ${drawn.lights.cap}${drawn.lights.rejected ? `, ${drawn.lights.rejected} left out` : ''}${drawn.lights.priorityRejected ? `, ${drawn.lights.priorityRejected} priority left out` : ''})` : '';
-    lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes, ${drawn.words} words and boxes${lights}; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
+    const things = drawn.things ? `, ${drawn.things.seen}/${drawn.things.total} things in sight` : '';
+    lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes${things}, ${drawn.words} words and boxes${lights}; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
     if (numbers) lines.push(`numbers: ${Object.entries(last.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   };
   const missing = () => { const missed = judged.filter((j) => !j.ok); if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`); };

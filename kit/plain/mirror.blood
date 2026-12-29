@@ -67,6 +67,13 @@ fn mirrored(m: [f32; 16], floor: f32) -> [f32; 16] {
     for k in 0..4u64 { out[k * 4] = -out[k * 4] }
     out
 }
+/// What shows in the floor. What lies below it is thrown away by thing.wgsl, up to 4 mm above.
+fn mirror_sight(picture: kit.Picture, aspect: f32) -> Sight {
+    let floor = wet_floats(picture, 2.0)[0]
+    let s = sight_of(mirrored(picture.camera.matrix(aspect), floor), picture.camera.at)
+    s.floor = .Some(floor)
+    s
+}
 /// Paints it. `frame`: the bytes of the picture's own frame, which it takes over but for the way it looks.
 fn Painter.paint_mirror<O: Others>(mut p: Painter, others: O, picture: kit.Picture, frame: [u8], draws: [Draw], aspect: f32) {
     let c = picture.camera
