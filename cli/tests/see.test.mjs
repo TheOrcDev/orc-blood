@@ -449,3 +449,23 @@ pub fn c_heard(h: u64, mut out: [u8]) -> u32 {
     assert.ok(says(corrupt.json, null, /assets\/boom\.wav can't be read as a sound/), JSON.stringify(corrupt.json.problems));
   } finally { badFile.end(); }
 });
+
+test('orc_draw_stats reports light counts in orc see json and text output', async () => {
+  const stats = '@export("orc_draw_stats")\npub fn c_draw_stats(_h: u64, mut out: [u8]) -> u32 {\n    copy_out(mut out, std.bytes.of_str("{\\"lights\\":{\\"selected\\":4,\\"total\\":6,\\"rejected\\":2,\\"prioritySelected\\":4,\\"priorityRejected\\":1,\\"cap\\":4}}"))\n}\n@export("orc_words")';
+  const h = game(({ swap }) => swap('game/web.blood', '@export("orc_words")', stats));
+  try {
+    const r = await h.orc('see', '--size', '320x180', '--json');
+    assert.equal(r.code, 0, JSON.stringify(r.json));
+    assert.deepEqual(r.json.drawn.lights, { selected: 4, total: 6, rejected: 2, prioritySelected: 4, priorityRejected: 1, cap: 4 });
+    const plain = await h.orc('see', '--size', '320x180');
+    assert.equal(plain.code, 0, plain.text);
+    assert.match(plain.text, /4\/6 lights \(cap 4, 2 left out, 1 priority left out\)/);
+  } finally { h.end(); }
+  const bad = '@export("orc_draw_stats")\npub fn c_draw_stats(_h: u64, mut out: [u8]) -> u32 {\n    copy_out(mut out, std.bytes.of_str("{\\"lights\\":{\\"selected\\":-1}}"))\n}\n@export("orc_words")';
+  const hb = game(({ swap }) => swap('game/web.blood', '@export("orc_words")', bad));
+  try {
+    const r = await hb.orc('see', '--size', '320x180', '--json');
+    assert.equal(r.code, 1, JSON.stringify(r.json));
+    assert.ok(says(r.json, null, /orc_draw_stats\.lights/), JSON.stringify(r.json));
+  } finally { hb.end(); }
+});
