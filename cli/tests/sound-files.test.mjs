@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { isWavOrMp3, judged, measure, measureAll, partOf, wav } from '../lib/sound.mjs';
+import { PRELOAD_BYTES, PRELOAD_CUES, isWavOrMp3, judged, measure, measureAll, partOf, preloadHints, wav } from '../lib/sound.mjs';
 import { nameless } from '../lib/credits.mjs';
 import { readSounds } from '../web/game.js';
 import { RATE, Sounds, softened } from '../web/sound.js';
@@ -141,4 +141,49 @@ test('a preloaded sound file is read once before begins, and unknown preload nam
   s.begins(new Set(['radio']));
   await new Promise((d) => setTimeout(d));
   assert.deepEqual(seen, ['radio', 'rain'], 'preloaded file is not fetched or decoded a second time');
+});
+test('preloadHints warns only above 8 cues or 10 MB of unique preloaded files', () => {
+  const cue = (i, preload = true, file) => ({ name: `s${i}`, loops: false, preload, ...(file && { file }) });
+  assert.deepEqual(preloadHints(Array.from({ length: PRELOAD_CUES }, (_, i) => cue(i)), new Map()), []);
+  assert.deepEqual(preloadHints([...Array.from({ length: PRELOAD_CUES }, (_, i) => cue(i)), cue(99, false)], new Map()), []);
+  // 9 preloaded cues -> LOOK hint
+  const many = preloadHints(Array.from({ length: PRELOAD_CUES + 1 }, (_, i) => cue(i)), new Map());
+  assert.equal(many.length, 1);
+  assert.equal(many[0].where, 'the sounds');
+  assert.match(many[0].what, /9 cues/);
+  assert.match(many[0].fix, /\.preload/);
+  // Exact 10 MB is fine; shared file counted once; > 10 MB warns
+  const shared = [cue(0, true, 'a.wav'), cue(1, true, 'a.wav')];
+  assert.deepEqual(preloadHints(shared, new Map([['a.wav', PRELOAD_BYTES]])), []);
+  const big = preloadHints([cue(0, true, 'a.wav'), cue(1, true, 'b.wav'), cue(2, false, 'c.wav')], new Map([['a.wav', 6e6], ['b.wav', 4_500_000], ['c.wav', 20e6]]));
+  assert.equal(big.length, 1);
+  assert.match(big[0].what, /10\.5 MB of sound files/);
+  // Both limits exceeded together
+  const both = preloadHints(Array.from({ length: PRELOAD_CUES + 1 }, (_, i) => cue(i, true, `f${i}.wav`)), new Map(Array.from({ length: PRELOAD_CUES + 1 }, (_, i) => [`f${i}.wav`, 1_500_000])));
+  assert.equal(both.length, 1);
+  assert.match(both[0].what, /9 cues and 13\.5 MB of sound files/);
+});
+test('orc sound and orc check emit a LOOK hint when more than 8 cues are preloaded', async () => {
+  const nine = Array.from({ length: 9 }, (_, i) => ({ name: `cue_${i}`, loops: false, vary: 0, file: 'ping.wav', preload: true }));
+  const exportsNine = `namespace game\n@export("orc_sounds")\npub fn c_sounds(mut out: [u8]) -> u32 { copy_out(mut out, std.bytes.of_str("${JSON.stringify(nine).replaceAll('"', '\\"')}")) }\n@export("orc_sound")\npub fn c_sound(_i: u32, mut _out: [f32]) -> u32 { 0 }\n@export("orc_heard")\npub fn c_heard(_h: u64, mut _out: [u8]) -> u32 { 0 }\n`;
+  const g = game(({ write, swap }) => {
+    write('game/sounds.blood', exportsNine);
+    swap('game/web.blood', 'priv fn copy_out', 'fn copy_out');
+    write('assets/ping.wav', wav(tone(0.1)));
+    write('CREDITS.md', '# Credits\n- assets/ping.wav: by numbers, CC0\n');
+  });
+  try {
+    const s = await g.orc('sound', '--json');
+    assert.deepEqual([s.code, s.json.verdict], [0, 'pass'], JSON.stringify(s.json));
+    assert.ok(s.json.hints?.some((h) => h.where === 'the sounds' && /9 cues/.test(h.what)), JSON.stringify(s.json.hints));
+    const txt = await g.orc('sound');
+    assert.equal(txt.code, 0, txt.text);
+    assert.match(txt.text, /LOOK {3}the sounds: .*9 cues/);
+    const one = await g.orc('sound', 'cue_0', '--json');
+    assert.equal(one.code, 0, JSON.stringify(one.json));
+    assert.ok(!(one.json.hints ?? []).some((h) => /9 cues/.test(h.what)), 'single-sound query omits whole-game preload hint');
+    const c = await g.orc('check', '--json');
+    assert.deepEqual([c.code, c.json.verdict], [0, 'pass'], JSON.stringify(c.json));
+    assert.ok(c.json.hints?.some((h) => h.where === 'the sounds' && /9 cues/.test(h.what)), JSON.stringify(c.json.hints));
+  } finally { g.end(); }
 });

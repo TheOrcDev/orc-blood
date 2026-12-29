@@ -2,10 +2,10 @@
 /// hands on the one, and measures the other.
 namespace game
 
-/// The card as JSON, or `{"what": .., "fix": ..}` when the engine doesn't take the file as a figure.
+/// The card as JSON, or `{"what": .., "fix": ..}` when the engine doesn't take the file as a figure. `known` 1: the file names its `feet` itself.
 @export("orc_card")
-pub fn orc_card(file: [u8], mut out: [u8]) -> u32 {
-    let text = try { figure.load(file)?.card() } catch { figure.Trouble { what, fix } => trouble(what, fix) }
+pub fn orc_card(known: u32, feet: [u32], file: [u8], mut out: [u8]) -> u32 {
+    let text = try { figure.load(file)?.card_by(known == 1, feet) } catch { figure.Trouble { what, fix } => trouble(what, fix) }
     if text.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, text) }
     text.len().to_u32()
 }

@@ -270,7 +270,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   problems.push(...heard.problems);
   if (heard.list.length) add('sounds', heard.problems, 'each made or read once and measured: not empty, not clipped, no tick at an end');
   notes.push(...heard.unchecked, ...uncredited(game).map((u) => `whose a file is: in ${u.where} ${u.what}, and orc publish asks for it. ${u.fix}`));
-  hints.push(...heard.hints.map((h) => ({ ...h, where: h.where.startsWith('assets/') ? h.where : `the sound ${h.where}` })));
+  hints.push(...heard.hints.map((h) => ({ ...h, where: h.where.startsWith('assets/') || h.where === 'the sounds' ? h.where : `the sound ${h.where}` })));
 
   // These three don't touch each other's files, so they go side by side.
   const ranPromise = some(p.good, 4, (one) => runPlay(game, made.module, one, { name: one.name }));

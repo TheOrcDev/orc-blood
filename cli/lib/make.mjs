@@ -22,6 +22,7 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
       impl carve.Shape for Urn { fn room(..) .. fn body(..) .. fn paint(..) .. }
   It runs what lies in models/ as a program on this computer: not in a game that you don't trust.
   engine/docs/models.md has a whole one and everything it can use. A figure's joints and movements stand in the same file.
+  Of a figure it says in words what is wrong with how it moves, joint and second: a foot that slides while it stands, skin that tears, a jump at the seam.
   --draft        pictures of 512 and a third of the triangles: some seconds instead of half a minute, for finding the shape
   --size         points along one side of its pictures, 256 to 2048. A game shows 512 on low, 1024 on medium and 2048 on high
   --triangles    at most so many: 1000 for a small thing, 9000 for a pillar that one stands before, 25000 for a figure`;
@@ -133,11 +134,11 @@ export async function make(argv) {
       fs.writeFileSync(fresh, glb.bytes);
       move(fresh, target);
       tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-      return { file: target, moved: glb.moved, speeds: glb.speeds, strides: glb.strides, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
+      return { file: target, moved: glb.moved, speeds: glb.speeds, strides: glb.strides, clips: glb.clips, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
     } finally { removeFile(part); }
   });
   if (made.problems) return { verdict: 'fail', problems: made.problems, lines: [] };
   // its own turn in the line: it draws with the viewer
-  const answer = await model([made.file]);
+  const answer = await model([made.file], { clips: made.clips });
   return { ...answer, file: `assets/${name}.glb`, ...(Object.keys(made.moved).length && { moves: made.moved }), ...(Object.keys(made.speeds).length && { speeds: made.speeds, strides: made.strides }), lines: [...made.lines, ...(answer.lines ?? [])] };
 }
