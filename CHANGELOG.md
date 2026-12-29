@@ -18,11 +18,18 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc make`: a shape with `fn figure` says where the lines through its body run and how fast it goes, and gets a skeleton that walks and trots, on two legs or four, with feet that stay where they stand. `docs/models.md`, "A figure that walks".
 - One expression can hold some 500 calls in a chain, as in `kit.about(..).model(..).model(..)`. Before, Blood refused it from about 190 on.
 
 ### Mended
 
 - A game made for another Blood than this orc's: `orc check`, `orc see` and the others say so and name `orc upgrade`. Before, they spoke of the network. And an `orc upgrade` that goes back because the game doesn't pass with the new Blood says what is wrong and what to change.
+
+## 0.2.2 (2026-12-29)
+
+### New
+
+- `orc see` says how many lights a picture had, how many the level had room for, and whether any with `priority: true` were left out; with `--json` it is `drawn.lights`. A game made before gets it with `orc upgrade`. Did you change `game/web.blood` yourself, then add the export `orc_draw_stats` from `.orc/upgrade/game/web.blood`.
 
 ## 0.2.1 (2026-12-29)
 

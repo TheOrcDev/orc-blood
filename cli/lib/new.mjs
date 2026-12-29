@@ -1,4 +1,4 @@
-// orc new: a small game that runs, copied from a starter, with a copy of the engine's packages it needs beside it.
+// orc new: a game that runs, copied from a starter, with a copy of the engine's packages it needs beside it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { WINDOWS, move, remove } from './move.mjs';
@@ -8,7 +8,7 @@ import { BLOOD } from './tools.mjs';
 import { REPO, engine as thisEngine } from './version.mjs';
 
 export const help = `orc new NAME --from STARTER [--json]
-  Makes the folder NAME with a small game that runs, wins, loses and starts again, and AGENTS.md beside it.
+  Makes the folder NAME with a game that runs, wins, loses and starts again, and AGENTS.md beside it.
   NAME may be a path, as for git clone. Nothing outside that folder is touched, and one that isn't empty is refused.
   Hidden things such as .git or .claude, and what \`npx skills add\` puts there (skills-lock.json), may be in it.
   Without --from it names the starters there are.`;
