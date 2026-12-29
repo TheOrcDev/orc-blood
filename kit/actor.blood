@@ -264,13 +264,32 @@ priv fn Voices.step(mut v: Voices, more: f32, pace: f32, first: f32, ground: f64
     n = v.all.len()
     let was = v.all[n - 1].share
     let now: f32 = if was + more > 0.9999 { 1.0 } else { was + more }
+    let (metres, weight) = (0.0f64, 0.0f64)
+    for i in 0..n {
+        v.all[i].was_share = v.all[i].share
+        v.all[i].share = if i == n - 1 { now } else if was < 1.0 { v.all[i].share * (1.0 - now) / (1.0 - was) } else { 0.0 }
+        if v.all[i].stride is .Some(s) {
+            // The length of a round changes through a fade. Take its mean over this step.
+            let w = (v.all[i].was_share + v.all[i].share).to_f64()
+            metres += w * s.long * s.speed
+            weight += w
+        }
+    }
+    let rounds = if metres > 0.0 { ground * weight / metres } else { 0.0 }
+    let phase: Option<f64> = .None
     for i in 0..n {
         v.all[i].was_at = v.all[i].at
-        v.all[i].was_share = v.all[i].share
         if v.all[i].stride is .Some(s) {
-            v.all[i].at += ground / s.speed
+            // Count from the same footfall, even if the two files start on opposite feet.
+            if phase is .Some(p) {
+                let t = p + s.land / s.long
+                let turns = (v.all[i].at / s.long - t).round()
+                v.all[i].was_at = (if t + turns < 0.0 { t - t.floor() } else { t + turns }) * s.long
+            } else {
+                phase = .Some((v.all[i].at - s.land) / s.long)
+            }
+            v.all[i].at = v.all[i].was_at + rounds * s.long
         } else if v.all[i].still is .None { v.all[i].at += STEP.to_f64() * (if v.all[i].once { 1.0 } else { pace.to_f64() }) }
-        v.all[i].share = if i == n - 1 { now } else if was < 1.0 { v.all[i].share * (1.0 - now) / (1.0 - was) } else { 0.0 }
     }
 }
 
