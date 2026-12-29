@@ -126,4 +126,4 @@ Games have models, figures that move by the clips in their file, light and shado
 ## Licence
 Our code is under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). One picture on this page is under neither licence: the orc in the snow, at the top, belongs to OrcDev. Who made the logo and the pictures here: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
 
-What you contribute is under both licences too, unless you say otherwise.
+What you contribute is under both licences too, unless you say otherwise. Changes reach `main` through pull requests only; we run the full tests and review each one before merging.
