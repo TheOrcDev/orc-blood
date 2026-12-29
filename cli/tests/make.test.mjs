@@ -23,13 +23,14 @@ impl carve.Shape for ${name} {
     fn paint(f: Self, at: carve.Place) -> carve.Paint { carve.Paint { color: carve.V3.srgb(150u8, 100u8, 60u8) } }
 ${more}}
 `;
+const strider = (name, more) => shape(name, `{ let q = carve.at3(p.x.abs(), p.y, p.z)
+        carve.low(carve.sdf_capsule(p, carve.at3(0.0, 0.86, 0.0), carve.at3(0.0, 1.5, 0.0), 0.12), carve.low(carve.sdf_capsule(q, carve.at3(0.10, 0.82, 0.0), carve.at3(0.10, 0.09, 0.0), 0.05), carve.sdf_capsule(q, carve.at3(0.10, 0.04, -0.03), carve.at3(0.10, 0.04, 0.12), 0.035))) }`, more);
 const g = game(({ write }) => {
   write('models/baluster.blood', shown('blood'));
   write('models/little_man.blood', shape('LittleMan', 'carve.low(carve.sdf_capsule(p, carve.at3(0.0, 0.2, 0.0), carve.at3(0.0, 1.4, 0.0), 0.18), carve.sdf_capsule(p, carve.at3(0.1, 1.4, 0.0), carve.at3(0.7, 1.4, 0.0), 0.07))', shown('blood part') + shown('blood moves')));
-  write('models/strider.blood', shape('Strider', `{ let q = carve.at3(p.x.abs(), p.y, p.z)
-        carve.low(carve.sdf_capsule(p, carve.at3(0.0, 0.86, 0.0), carve.at3(0.0, 1.5, 0.0), 0.12), carve.low(carve.sdf_capsule(q, carve.at3(0.10, 0.82, 0.0), carve.at3(0.10, 0.09, 0.0), 0.05), carve.sdf_capsule(q, carve.at3(0.10, 0.04, -0.03), carve.at3(0.10, 0.04, 0.12), 0.035))) }`, shown('blood figure')));
+  write('models/strider.blood', strider('Strider', shown('blood figure')));
   // the same one with the guide's acts in place of its gaits
-  write('models/striker.blood', fs.readFileSync(file('models/strider.blood'), 'utf8').replace('Strider', 'Striker').replace('for Strider', 'for Striker').replace(/^ {8}moves: \[.*\]\n/m, () => shown('blood acts')));
+  write('models/striker.blood', strider('Striker', shown('blood figure').replace(/^ {8}moves: \[.*\]\n/m, () => shown('blood acts'))));
   write('models/two_ways.blood', shape('TwoWays', 'carve.sdf_sphere(p, 0.05)', shown('blood figure') + shown('blood part')));
   // what would once have been its movements: nothing of a game's JavaScript is ever run (a safety reader's way out of Node's vm)
   write('models/little_man.clips.mjs', `import fs from 'node:fs'; fs.writeFileSync('ran', 'x'); import('x').catch((e) => e.constructor.constructor('return process')().exit(9)); export default {};`);
@@ -100,6 +101,16 @@ test('the guide\'s lines become a figure that walks and runs', { skip }, async (
   const { json: doc } = readGlb(fs.readFileSync(g.file('assets/strider.glb')));
   assert.deepEqual(doc.animations.map((a) => a.name), ['Walk', 'Run']);
   assert.equal(doc.skins[0].joints.length, 19);
+});
+
+test('the guide\'s blow becomes a clip that is played once, and its feet are known', { skip }, async () => {
+  const { code, json } = await g.orc('make', 'striker', '--draft', '--json'), told = JSON.stringify(json);
+  assert.equal(code, 0, told);
+  assert.deepEqual(json.speeds, { Walk: 1.2 }, told);
+  assert.ok(json.moves.Strike.includes('arm.R.upper'), told);
+  const { json: doc } = readGlb(fs.readFileSync(g.file('assets/striker.glb')));
+  assert.deepEqual(doc.animations.map((a) => a.name), ['Idle', 'Walk', 'Strike']);
+  assert.deepEqual(doc.skins[0].extras.feet.map((j) => doc.nodes[j].name), ['leg.L.foot', 'leg.R.foot']);
 });
 
 test('what is wrong with a shape is said in its own words, and no file is left', { skip }, async () => {
