@@ -42,21 +42,37 @@ test('the cat has a coat, four moving paws and a tail', { skip: systemClang() < 
   assert.ok(Math.min(...leap.slice(0, top)) < low[0] - 0.05);
   assert.ok(Math.min(...leap.slice(top)) < low[0] - 0.05);
 
-  // Follow a paw up the chain through the turn and shift of the hips.
-  function paw(joint, frame, point = [0, 0, 0]) {
+  // Follow a point up the chain through the turn and shift of the hips.
+  function place(clip, joint, frame, point = [0, 0, 0]) {
     let j = doc.nodes.findIndex((n) => n.name === joint);
     while (j >= 0) {
       const { name, translation } = doc.nodes[j];
-      const [x, y, z, w] = track('Pounce', name, 'rotation')?.slice(4 * frame) ?? [0, 0, 0, 1];
+      const [x, y, z, w] = track(clip, name, 'rotation')?.slice(4 * frame) ?? [0, 0, 0, 1];
       const [a, b, c] = point;
       const u = 2 * (y * c - z * b), v = 2 * (z * a - x * c), r = 2 * (x * b - y * a);
-      const offset = track('Pounce', name, 'translation')?.slice(3 * frame) ?? translation;
+      const offset = track(clip, name, 'translation')?.slice(3 * frame) ?? translation;
       point = [a + w * u + y * r - z * v, b + w * v + z * u - x * r, c + w * r + x * v - y * u].map((n, k) => n + offset[k]);
       if (name === 'hips') return point;
       j = doc.nodes.findIndex((n) => n.children?.includes(j));
     }
     assert.fail(joint);
   }
+  // Beside the right hind paw the tail lies low and curls forward.
+  for (const frame of [36, 47, 60]) {
+    const [x, y, z] = place('Sit', 'tail.9', frame);
+    const foot = place('Sit', 'hind.R.foot', frame);
+    assert.ok(x < foot[0] - 0.035 && z > foot[2], 'tail beside the paw');
+    assert.ok(y >= 0.016 && y < 0.055, 'room for the fur under the tail at frame ' + frame);
+  }
+  for (const clip of ['Idle', 'Sit']) {
+    const breath = track(clip, 'chest', 'rotation').filter((_, i) => i % 4 === 0);
+    assert.ok(Math.max(...breath) - Math.min(...breath) > 0.01, clip + ' breath');
+  }
+  const flick = track('Sit', 'tail.9', 'rotation');
+  assert.ok(Math.abs(flick[4 * 56 + 1] - flick[4 * 45 + 1]) > 0.06, 'tip flick while seated');
+  const chest = track('Idle', 'chest', 'rotation');
+  assert.ok(Math.abs(chest[4 * 76] - chest[4 * 60]) > 0.008, 'still breathing after the glance');
+  const paw = (joint, frame, point) => place('Pounce', joint, frame, point);
   for (const side of ['L', 'R']) {
     const front = (frame) => paw(`front.${side}.foot`, frame);
     const hind = (frame) => paw(`hind.${side}.foot`, frame);

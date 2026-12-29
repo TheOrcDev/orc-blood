@@ -21,15 +21,24 @@ impl carve.Shape for Cat {
                 carve.Key { at: 0.92, does: [.Turn("head", -4.0, -23.0, 7.0), .Turn("ear.R", 0.0, 0.0, 0.0), .Turn("tail.1", 19.0, -20.0, 0.0)] },
                 carve.Key { at: 1.52, does: [.Turn("head", 4.0, 0.0, 0.0), .Turn("chest", 1.0, 0.0, 0.0), .Curl("tail", -32.0, 12.0, 0.0), .Turn("tail.1", 37.0, 0.0, 0.0)] },
                 carve.Key { at: 2.0, does: [.Stand] },
+                carve.Key { at: 2.55, does: [.Turn("chest", -1.3, 0.0, 0.0), .Turn("tail.8", 5.0, -13.0, 0.0)] },
+                carve.Key { at: 3.1, does: [.Stand] },
             ]),
             .GoWith("Walk", .Walk, 0.53, [.Turn("tail.1", 29.0, 0.0, 0.0), .Turn("tail.7", -19.0, -13.0, 0.0), .Swing("tail.2", (8.0, 11.0, 0.0), 1, 0.1), .Turn("head", 4.0, 0.0, 0.0)]),
             .GoWith("Trot", .Trot, 1.16, [.Turn("tail.1", -6.0, 8.0, 0.0), .Turn("tail.5", 19.0, 0.0, 0.0), .Swing("tail.2", (14.0, 19.0, 0.0), 1, 0.08), .Swing("tail.6", (13.0, 23.0, 0.0), 1, 0.32), .Turn("neck.1", 10.0, 0.0, 0.0), .Turn("head", -5.0, 0.0, 0.0), .Turn("ear.L", -14.0, 18.0, 0.0)]),
             .Act("Sit", 3.2, [
-                carve.Key { at: 0.7, does: [.Body(0.0, -0.118, 0.023), .Turn("hips", -29.0, 0.0, 0.0), .Turn("head", 31.0, 0.0, 0.0), .Turn("tail.1", 19.0, 43.0, 0.0)] },
-                carve.Key { at: 1.2, does: [.Body(-0.009, -0.118, 0.023), .Turn("tail.5", 23.0, 42.0, 0.0), .Turn("head", 24.0, -28.0, 5.0), .Turn("ear.R", 0.0, -33.0, 14.0)] },
+                carve.Key { at: 0.7, does: [
+                    .Body(0.0, -0.118, 0.023), .Turn("hips", -29.0, 0.0, 0.0), .Turn("head", 31.0, 0.0, 0.0),
+                    // Wrap the tail round the haunch. Lower its root and flatten the upturned tip.
+                    .Curl("tail", 81.0, 279.0, 0.0),
+                    .Turn("tail.1", -10.0, 14.0, 8.0), .Turn("tail.2", 11.0, 20.0, 11.0), .Turn("tail.3", 13.0, 28.0, 7.0),
+                    .Turn("tail.6", -4.0, 28.0, -1.0), .Turn("tail.7", -12.0, 21.0, 4.0),
+                    .Turn("tail.8", -16.0, 10.0, 5.0), .Turn("tail.9", -14.0, 6.0, 5.0),
+                ] },
+                carve.Key { at: 1.2, does: [.Body(-0.009, -0.118, 0.023), .Turn("chest", -1.3, 0.0, 0.0), .Turn("head", 24.0, -28.0, 5.0), .Turn("ear.R", 0.0, -33.0, 14.0)] },
                 carve.Key { at: 1.57, does: [.Body(-0.003, -0.122, 0.02), .Turn("brow.R", 24.0, 0.0, 0.0), .Turn("brow.L", 24.0, 0.0, 0.0), .Turn("head", 31.0, -33.0, -5.0), .Turn("ear.L", -6.0, 27.0, 0.0)] },
-                carve.Key { at: 1.86, does: [.Body(0.007, -0.118, 0.023), .Turn("brow.R", 0.0, 0.0, 0.0), .Turn("brow.L", 0.0, 0.0, 0.0), .Turn("head", 34.0, -30.0, -4.0), .Turn("ear.L", 0.0, 0.0, 0.0)] },
-                carve.Key { at: 2.2, does: [.Turn("tail.5", -4.0, -28.0, 0.0), .Turn("head", 38.0, 6.0, 0.0), .Turn("ear.R", 0.0, 0.0, 0.0)] },
+                carve.Key { at: 1.86, does: [.Body(0.007, -0.118, 0.023), .Turn("chest", 0.6, 0.0, 0.0), .Turn("brow.R", 0.0, 0.0, 0.0), .Turn("brow.L", 0.0, 0.0, 0.0), .Turn("head", 34.0, -30.0, -4.0), .Turn("ear.L", 0.0, 0.0, 0.0), .Turn("tail.9", 1.0, 23.0, 5.0)] },
+                carve.Key { at: 2.2, does: [.Turn("tail.9", -14.0, 6.0, 5.0), .Turn("head", 38.0, 6.0, 0.0), .Turn("ear.R", 0.0, 0.0, 0.0)] },
                 carve.Key { at: 3.0, does: [.Stand] },
             ]),
             .Act("Crouch", 1.8, [
