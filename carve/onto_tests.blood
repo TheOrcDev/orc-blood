@@ -1,0 +1,245 @@
+namespace carve
+
+priv fn rest_bytes_of(joints: [(i32, (f32, f32, f32), str)]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(512)
+    b.push_u32_le(joints.len().to_u32())
+    for (up, at, name) in joints {
+        b.push_u32_le((up + 1).to_u32())
+        for x in [at.0, at.1, at.2] { b.push_u32_le(x.to_bits()) }
+        push_text(mut b, name)
+    }
+    b
+}
+
+/// A humanoid external skeleton with non-canonical joint names, a clavicle between chest and arm, and a joint with a space in its name.
+priv fn external_human() -> std.bytes.Bytes {
+    rest_bytes_of([
+        (-1, (0.0, 0.96, 0.0), "Hips"),
+        (0, (0.0, 1.12, 0.01), "Spine"),
+        (1, (0.0, 1.34, -0.01), "Chest"),
+        (2, (0.0, 1.48, 0.0), "Neck"),
+        (3, (0.0, 1.58, 0.02), "Head"),
+        (4, (0.04, 1.64, 0.08), "Upper lidL"),
+        (2, (0.08, 1.40, 0.0), "Clavicle.L"),
+        (6, (0.19, 1.40, -0.01), "LeftArm"),
+        (7, (0.22, 1.12, -0.02), "LeftForeArm"),
+        (8, (0.23, 0.86, 0.02), "LeftHand"),
+        (2, (-0.08, 1.40, 0.0), "Clavicle.R"),
+        (10, (-0.19, 1.40, -0.01), "RightArm"),
+        (11, (-0.22, 1.12, -0.02), "RightForeArm"),
+        (12, (-0.23, 0.86, 0.02), "RightHand"),
+        (0, (0.10, 0.92, 0.0), "LeftUpLeg"),
+        (14, (0.10, 0.48, 0.015), "LeftLeg"),
+        (15, (0.10, 0.08, -0.03), "LeftFoot"),
+        (16, (0.10, 0.02, 0.10), "LeftToeBase"),
+        (0, (-0.10, 0.92, 0.0), "RightUpLeg"),
+        (18, (-0.10, 0.48, 0.015), "RightLeg"),
+        (19, (-0.10, 0.08, -0.03), "RightFoot"),
+        (20, (-0.10, 0.02, 0.10), "RightToeBase"),
+    ])
+}
+
+@derive(Copy)
+priv struct HeroMoves {}
+impl Moves for HeroMoves {
+    fn figure(f: Self) -> Option<Figure> {
+        .Some(Figure {
+            lines: [
+                Line { name: "back", does: .Back, joints: ["Hips", "Spine", "Chest"] },
+                Line { name: "neck", does: .Neck, joints: ["Neck", "Head"] },
+                Line { name: "arm.L", does: .Arm, joints: ["LeftArm", "LeftForeArm", "LeftHand"] },
+                Line { name: "arm.R", does: .Arm, joints: ["RightArm", "RightForeArm", "RightHand"] },
+                Line { name: "leg.L", does: .Leg, joints: ["LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase"] },
+                Line { name: "leg.R", does: .Leg, joints: ["RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"] },
+            ],
+            moves: [
+                .Go("Walk", .Walk, 1.3),
+                .Rest("Idle"),
+                .Act("Strike", 0.8, [
+                    Key { at: 0.0, does: [.Hold("arm.L", "RightHand", (0.10, -0.02, 0.02)), .Put("arm.R", (-0.04, 1.12, 0.30))] },
+                    Key { at: 0.35, does: [.Put("arm.R", (-0.12, 1.56, 0.08)), .Turn("Chest", -6.0, -24.0, 0.0)] },
+                    Key { at: 0.50, does: [.Put("arm.R", (0.06, 1.02, 0.48)), .Turn("Chest", 14.0, 22.0, 0.0), .Put("leg.L", (0.10, 0.02, 0.36)), .Body(0.0, -0.08, 0.14)], comes: .Hard },
+                ]),
+            ],
+        })
+    }
+    fn pose(f: Self, clip: str, joint: str, t: f32) -> Pose {
+        if clip == "Idle" && joint == "Upper lidL" { return Pose { turn: at3(10.0 * (t * 6.2831855).sin(), 0.0, 0.0) } }
+        Pose {}
+    }
+}
+
+@derive(Copy)
+priv struct ClipsOnly {}
+impl Moves for ClipsOnly {
+    fn clips(f: Self) -> Vec<Clip> { [Clip { name: "Nod", seconds: 1.0 }] }
+    fn pose(f: Self, clip: str, joint: str, t: f32) -> Pose {
+        if clip == "Nod" && joint == "Head" { Pose { turn: at3(20.0 * (t * 6.2831855).sin(), 0.0, 0.0) } } else { Pose {} }
+    }
+}
+
+@derive(Copy)
+priv struct MissingJoint {}
+impl Moves for MissingJoint {
+    fn figure(f: Self) -> Option<Figure> {
+        .Some(Figure { lines: [Line { name: "back", does: .Back, joints: ["Hips", "NoSuchJoint"] }], moves: [.Rest("Idle")] })
+    }
+}
+
+@derive(Copy)
+priv struct BothWithJoints {}
+impl Moves for BothWithJoints {
+    fn figure(f: Self) -> Option<Figure> {
+        .Some(Figure { lines: [Line { name: "leg", does: .Leg, joints: ["LeftUpLeg", "LeftLeg", "LeftFoot"], both: true }], moves: [.Rest("Idle")] })
+    }
+}
+
+@derive(Copy)
+priv struct PointsInMoves {}
+impl Moves for PointsInMoves {
+    fn figure(f: Self) -> Option<Figure> {
+        .Some(Figure { lines: [Line { name: "back", does: .Back, points: [(0.0, 0.9, 0.0), (0.0, 1.3, 0.0)], thick: 0.1 }], moves: [.Rest("Idle")] })
+    }
+}
+
+@derive(Copy)
+priv struct LongLineName {}
+impl Moves for LongLineName {
+    fn figure(f: Self) -> Option<Figure> {
+        .Some(Figure { lines: [Line { name: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", does: .Back, joints: ["Hips", "Chest"] }], moves: [.Rest("Idle")] })
+    }
+}
+
+@derive(Copy)
+priv struct CatWithBlades {}
+impl Moves for CatWithBlades {
+    fn figure(f: Self) -> Option<Figure> {
+        .Some(Figure {
+            lines: [
+                Line { name: "back", does: .Back, joints: ["Spine0", "Spine5"] },
+                Line { name: "front.L", does: .Leg, joints: ["FLUpper", "FLLower", "FLHeel", "FLPaw"], blade: "FLBlade" },
+                Line { name: "front.R", does: .Leg, joints: ["FRUpper", "FRLower", "FRHeel", "FRPaw"], blade: "FRBlade" },
+                Line { name: "hind.L", does: .Leg, joints: ["HLUpper", "HLLower", "HLHeel", "HLPaw"] },
+                Line { name: "hind.R", does: .Leg, joints: ["HRUpper", "HRLower", "HRHeel", "HRPaw"] },
+            ],
+            moves: [.Go("Walk", .Walk, 0.55)],
+        })
+    }
+}
+
+test "quadruped front legs drive explicit shoulder blade joints" {
+    let raw = rest_bytes_of([
+        (-1, (0.0, 0.24, -0.13), "Spine0"),
+        (0, (0.0, 0.24, 0.11), "Spine5"),
+        (1, (0.035, 0.27, 0.105), "FLBlade"),
+        (2, (0.035, 0.21, 0.135), "FLUpper"),
+        (3, (0.035, 0.136, 0.088), "FLLower"),
+        (4, (0.035, 0.051, 0.126), "FLHeel"),
+        (5, (0.035, 0.015, 0.134), "FLPaw"),
+        (1, (-0.035, 0.27, 0.105), "FRBlade"),
+        (7, (-0.035, 0.21, 0.135), "FRUpper"),
+        (8, (-0.035, 0.136, 0.088), "FRLower"),
+        (9, (-0.035, 0.051, 0.126), "FRHeel"),
+        (10, (-0.035, 0.015, 0.134), "FRPaw"),
+        (0, (0.039, 0.238, -0.135), "HLUpper"),
+        (12, (0.039, 0.155, -0.077), "HLLower"),
+        (13, (0.039, 0.083, -0.156), "HLHeel"),
+        (14, (0.039, 0.015, -0.128), "HLPaw"),
+        (0, (-0.039, 0.238, -0.135), "HRUpper"),
+        (16, (-0.039, 0.155, -0.077), "HRLower"),
+        (17, (-0.039, 0.083, -0.156), "HRHeel"),
+        (18, (-0.039, 0.015, -0.128), "HRPaw"),
+    ])
+    let sk = read_rest(raw.view_of())?
+    if (CatWithBlades {}).figure() is .Some(c) {
+        let (r, _) = rig_onto(c, sk)?
+        assert r.bones.len() == 20
+        let walk = tracked(r, "Walk", .Walk, 0.55)?
+        let moved_blade = false
+        for k in 0..walk.moments {
+            let p = put_together(r, walk, k)[2].p
+            if p.distance(v(r.bones[2].at)) > 0.005 { moved_blade = true }
+        }
+        assert moved_blade
+    }
+    let out = moved_onto(CatWithBlades {}, raw.view_of())?
+    assert std.bytes.load_u32_le(out.view_of(), 0) == 1u32
+}
+
+test "external human walks, rests with breathing and blinks, and strikes with both hands" {
+    let raw = external_human()
+    let sk = read_rest(raw.view_of())?
+    let fig = (HeroMoves {}).figure()
+    assert fig is .Some(_)
+    if fig is .Some(c) {
+        let (r, sk_map) = rig_onto(c, sk)?
+        // LeftArm attaches to Chest through Clavicle.L; legs pair into 1 pair (L +1, R -1)
+        assert r.pairs == 1
+        assert r.bones.len() == 19
+        assert sk_map[0] == 0
+        let walk = tracked(r, "Walk", .Walk, 1.3)?
+        // Both feet stay pinned when walking (using their real external names)
+        for foot_name in ["LeftToeBase", "RightToeBase"] {
+            let j: u64 = 0
+            for i in 0..r.names.len() { if r.names[i] == foot_name { j = i } }
+            let (worst, floor, since): (f32, f32, Option<V3>) = (0.0, r.bones[j].at.1, .None)
+            for k in 0..(walk.moments - 1) * 2 {
+                let p = put_together(r, walk, k % (walk.moments - 1))[j].p
+                let there = at3(p.x, p.y, p.z + walk.speed * k.to_f32() / 30.0)
+                if p.y > floor + 0.0001 * r.tall { since = .None ; continue }
+                if since is .Some(first) { worst = high(worst, first.distance(there)) } else { since = .Some(there) }
+            }
+            assert worst < 0.0005 * r.tall
+        }
+    }
+    let out = moved_onto(HeroMoves {}, raw.view_of())?
+    assert std.bytes.load_u32_le(out.view_of(), 0) == 3u32
+    let only = moved_onto(ClipsOnly {}, raw.view_of())?
+    assert std.bytes.load_u32_le(only.view_of(), 0) == 1u32
+}
+
+priv fn why_onto<F: Moves + std.Copy>(f: F, raw: [u8]) -> str {
+    try { let _ = moved_onto(f, raw)? ; "" } catch { Error { detail, .. } => detail }
+}
+
+test "bad external lines, shapes with joints, and corrupt rest files are refused clearly" {
+    let raw = external_human()
+    assert std.text.contains(why_onto(MissingJoint {}, raw.view_of()), "NoSuchJoint")
+    assert std.text.contains(why_onto(BothWithJoints {}, raw.view_of()), "sets both with joints")
+    assert std.text.contains(why_onto(PointsInMoves {}, raw.view_of()), "uses joints from the file")
+    assert std.text.contains(why_onto(LongLineName {}, raw.view_of()), "1 to 64")
+    assert std.text.contains(why_onto(HeroMoves {}, [1u8, 2u8]), "cut off")
+    let bad_shape = try {
+        let _ = rig(Figure { lines: [Line { name: "back", does: .Back, joints: ["Hips", "Chest"], thick: 0.1 }], moves: [] })?
+        ""
+    } catch { Error { detail, .. } => detail }
+    assert std.text.contains(bad_shape, "Shape uses points")
+}
+test "every joint of a snake in a file moves with its wave, the last one too" {
+    let joints: Vec<(i32, (f32, f32, f32), str)> = [(i - 1, (0.0, 0.05, 1.0 - 0.1 * i.to_f32()), "bone$i") for i in 0..12i32]
+    let sk = read_rest(rest_bytes_of(joints.view_of()))?
+    let (r, sk_map) = rig_onto(Figure { lines: [Line { name: "body", does: .Swim, joints: ["bone$i" for i in 0..12i32] }], moves: [] }, sk)?
+    assert r.bones.len() == 12 && sk_map.len() == 12 && r.names[11] == "bone11"
+    let t = moved(r, .Go("Creep", .Walk, 0.6))?
+    let (low_x, high_x): (f32, f32) = (1.0, -1.0)
+    for k in 0..t.moments { let x = put_together(r, t, k)[11].p.x ; low_x = low(low_x, x) ; high_x = high(high_x, x) }
+    assert high_x - low_x > 0.05
+}
+test "a neck on a snake in a file hangs on the joint beside it" {
+    let joints: Vec<(i32, (f32, f32, f32), str)> = [(i - 1, (0.0, 0.05, -0.1 + 0.1 * i.to_f32()), "bone$i") for i in 0..12i32]
+    joints.push((11, (0.0, 0.10, 1.05), "nape"))
+    joints.push((12, (0.0, 0.12, 1.15), "skull"))
+    let sk = read_rest(rest_bytes_of(joints.view_of()))?
+    let (r, _) = rig_onto(Figure { lines: [Line { name: "body", does: .Swim, joints: ["bone$i" for i in 0..12i32] }, Line { name: "neck", does: .Neck, joints: ["nape", "skull"], on: "body" }], moves: [] }, sk)?
+    assert r.names[r.bones[index(r, "nape")].up.to_u64()] == "bone11"
+}
+
+@derive(Copy)
+priv struct RopeMoves {}
+impl Moves for RopeMoves {
+    fn figure(f: Self) -> Option<Figure> { .Some(Figure { lines: [Line { name: "rope", does: .Swim, joints: ["LeftUpLeg", "LeftLeg"] }], moves: [.Rest("Hang")] }) }
+}
+test "a .Swim line that stands upright is refused onto a skeleton, too" {
+    let human = external_human()
+    assert std.text.contains(why_onto(RopeMoves {}, human.view_of()), "stands upright")
+}

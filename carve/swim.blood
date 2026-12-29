@@ -1,0 +1,213 @@
+/// Waves that carry a figure without legs (snakes, fish, beating wings) and `.Swim` lines on legged figures.
+/// A line along z carries a sideways wave: a root snake rides a world-fixed sinusoidal track at exact chord lengths so its belly doesn't slide sideways.
+/// A line along x (such as wings with `both: true`) beats symmetrically up and down with a wave from root to tip.
+namespace carve
+
+/// Total arc length of a line of points.
+priv fn line_length(line: [V3]) -> f32 {
+    let total: f32 = 0.0
+    for i in 1..line.len() { total += line[i].distance(line[i - 1]) }
+    total
+}
+/// Whether a `.Swim` line lies along x (a wing that beats up and down) rather than along z (a snake or fish).
+priv fn swim_wing(r: Row) -> bool {
+    let (sx, sz): (f32, f32) = (0.0, 0.0)
+    for i in 1..r.line.len() {
+        let d = r.line[i].sub(r.line[i - 1])
+        sx += d.x.abs()
+        sz += d.z.abs()
+    }
+    sx > sz
+}
+priv fn has_swim(r: Rig) -> bool { for row in r.rows { if row.does == .Swim { return true } } ; false }
+priv fn swim_along_z(r: Rig) -> bool { for row in r.rows { if row.does == .Swim && !swim_wing(row) { return true } } ; false }
+
+/// Arc length along x = (slope / k) * sin(k * z) from phase 0 to `phi`, in phase units.
+priv fn wave_arc(slope: f32, phi: f32) -> f32 {
+    let steps: u64 = 24
+    let h = phi / steps.to_f32()
+    let sum: f32 = 0.0
+    for i in 0..steps {
+        let c = ((i.to_f32() + 0.5) * h).cos()
+        sum += std.f32.sqrt(1.0 + slope * slope * c * c)
+    }
+    sum * h
+}
+/// Phase in [0, TAU] whose arc length along the wave is `part(u)` of one full wavelength.
+priv fn wave_phase_at(slope: f32, u: f32) -> f32 {
+    let target = part(u) * wave_arc(slope, TAU)
+    let (lo, hi): (f32, f32) = (0.0, TAU)
+    for _ in 0..18u64 {
+        let mid = 0.5 * (lo + hi)
+        if wave_arc(slope, mid) < target { lo = mid } else { hi = mid }
+    }
+    0.5 * (lo + hi)
+}
+/// Max slope of a z-wave for this gait.
+priv fn swim_slope(g: Gait) -> f32 { match g { .Walk => 0.72, _ => 0.90 } }
+/// Yaw-first orientation aligning `rest_dir` to `now_dir` without introducing spine roll.
+priv fn level_aimed(rest_dir: V3, now_dir: V3) -> Turn {
+    let dyaw = std.f32.atan2(now_dir.x, now_dir.z) - std.f32.atan2(rest_dir.x, rest_dir.z)
+    let yq = turn(0.0, dyaw, 0.0)
+    aimed(yq.of(rest_dir), now_dir).after(yq)
+}
+
+/// Poses one `.Swim` line: wings along x beat up and down from root to tip; lines along z carry a sideways wave.
+priv fn swim_row(row: Row, hung: Stand, g: Gait, t: f32, lambda: f32, legged: bool, mut all: Vec<Stand>) {
+    let (n, first) = (row.line.len(), row.first)
+    let m = n - 1
+    if swim_wing(row) {
+        let wing_side = if row.line[m].x >= row.line[0].x { 1.0f32 } else { -1.0f32 }
+        let scale = if legged { 0.35f32 } else if g == .Walk { 1.0f32 } else { 1.22f32 }
+        let at = hung.p
+        for i in 0..m {
+            let u = if m > 1 { i.to_f32() / (m - 1).to_f32() } else { 0.0 }
+            let ph = TAU * t - 0.55 * u
+            let wave = ph.sin() + 0.08 * (2.0 * ph - 0.5).sin()
+            let flap = wing_side * scale * (0.48 + 0.18 * u) * wave
+            let pitch = scale * (0.12 + 0.06 * u) * (ph + 1.0).sin()
+            let q = hung.q.after(turn(pitch, 0.0, flap))
+            all[first + i] = Stand { p: at, q }
+            at = at.add(q.of(row.line[i + 1].sub(row.line[i])))
+        }
+        return
+    }
+    let slope = swim_slope(g)
+    if !legged && first == 0 && row.on == 0 {
+        // root snake/eel: every joint rides one world-fixed sinusoidal track at exact chord lengths so the belly doesn't slip sideways
+        let dir = if row.line[m].z >= row.line[0].z { 1.0f32 } else { -1.0f32 }
+        let long = line_length(row.line.view_of())
+        let ratio = wave_arc(slope, TAU) / TAU
+        let amp = slope * lambda / TAU
+        let k = TAU / lambda
+        let z_shift = 0.5 * (row.line[0].z + row.line[m].z) - dir * 0.5 * long / ratio
+        let z_prev = wave_phase_at(slope, t) / k
+        let x_prev = amp * (k * z_prev).sin()
+        let pts: Vec<V3> = [at3(row.line[0].x + x_prev, row.line[0].y, z_prev - t * lambda + z_shift)]
+        for i in 1..n {
+            let seg = row.line[i].sub(row.line[i - 1])
+            let horiz = std.f32.sqrt(high(seg.dot(seg) - seg.y * seg.y, 0.0))
+            let (lo, hi): (f32, f32) = (0.0, horiz)
+            for _ in 0..18u64 {
+                let mid = 0.5 * (lo + hi)
+                let z_try = z_prev + dir * mid
+                let dx = amp * (k * z_try).sin() - x_prev
+                if dx * dx + mid * mid < horiz * horiz { lo = mid } else { hi = mid }
+            }
+            let dz = 0.5 * (lo + hi)
+            z_prev = z_prev + dir * dz
+            x_prev = amp * (k * z_prev).sin()
+            pts.push(at3(row.line[0].x + x_prev, row.line[i].y, z_prev - t * lambda + z_shift))
+        }
+        for i in 0..m {
+            let q = level_aimed(row.line[i + 1].sub(row.line[i]), pts[i + 1].sub(pts[i]))
+            all[first + i] = Stand { p: pts[i], q }
+        }
+        return
+    }
+    // child `.Swim` along z (such as a fish's tail on `.Back`): traveling wave carrying thrust backwards
+    let at = hung.p
+    let up_tilt = aimed(at3(0.0, 1.0, 0.0), hung.q.of(at3(0.0, 1.0, 0.0)))
+    let safe_lambda = high(lambda, 0.05)
+    for i in 0..m {
+        let u = (i + 1).to_f32() / m.to_f32()
+        let ph = TAU * (t + (row.line[i].z - row.line[0].z) / safe_lambda)
+        let yaw = (0.25 + 0.68 * u) * slope * ph.cos()
+        let q = turn(0.0, yaw, 0.0).after(up_tilt)
+        all[first + i] = Stand { p: at, q }
+        at = at.add(q.of(row.line[i + 1].sub(row.line[i])))
+    }
+}
+
+/// Every joint in the world at moment `t` of a legless `.Swim` round.
+priv fn swim_stands(r: Rig, g: Gait, t: f32, lambda: f32, wing_span: f32) -> Vec<Stand> {
+    let all: Vec<Stand> = [Stand {} for _ in 0..r.bones.len()]
+    let along_z = swim_along_z(r)
+    let slope = swim_slope(g)
+    // wings push down and lift the body in answer
+    let bob = if !along_z && wing_span > 0.0 { -0.055 * wing_span * (TAU * t - 0.35).sin() } else { 0.0 }
+    let pitch = if !along_z && wing_span > 0.0 { 0.05 * (TAU * t - 0.6).cos() } else { 0.0 }
+    for row in r.rows {
+        let (n, first) = (row.line.len(), row.first)
+        let hung = if first == 0 && row.on == 0 { Stand { p: row.line[0].add(at3(0.0, bob, 0.0)), q: turn(pitch, 0.0, 0.0) } }
+            else { let on = all[row.on] ; Stand { p: on.p.add(on.q.of(row.line[0].sub(v(r.bones[row.on].at)))), q: on.q } }
+        match row.does {
+            .Swim => { swim_row(row, hung, g, t, lambda, false, mut all) }
+            .Back => {
+                if along_z {
+                    // fish or beast with a `.Swim` tail: gentle carangiform counter-sway and yaw on the body
+                    let z0 = row.line[0].z
+                    let safe_lambda = high(lambda, 0.05)
+                    let at = row.line[0].add(at3(0.05 * safe_lambda * slope * (TAU * t).sin(), 0.0, 0.0))
+                    for i in 0..n {
+                        let u = if n > 1 { i.to_f32() / (n - 1).to_f32() } else { 0.0 }
+                        let ph = TAU * (t + (row.line[i].z - z0) / safe_lambda)
+                        let q = turn(0.0, (0.20 - 0.10 * u) * slope * ph.cos(), 0.0)
+                        all[first + i] = Stand { p: at, q }
+                        if i + 1 < n { at = at.add(q.of(row.line[i + 1].sub(row.line[i]))) }
+                    }
+                } else {
+                    for i in 0..n { all[first + i] = Stand { p: hung.p.add(hung.q.of(row.line[i].sub(row.line[0]))), q: hung.q } }
+                }
+            }
+            .Neck => {
+                // a snake's or bird's head steadies its gaze while riding its body
+                let at = hung.p
+                let lead = if along_z {
+                    let fwd = hung.q.of(at3(0.0, 0.0, 1.0))
+                    turn(0.0, 0.45 * std.f32.atan2(fwd.x, fwd.z), 0.0)
+                } else { turn(pitch * 0.4, 0.0, 0.0) }
+                for i in 0..n - 1 {
+                    all[first + i] = Stand { p: at, q: lead }
+                    at = at.add(lead.of(row.line[i + 1].sub(row.line[i])))
+                }
+            }
+            .Follow => {
+                let at = hung.p
+                for i in 0..n - 1 {
+                    let u = (i + 1).to_f32() / n.to_f32()
+                    let q = hung.q.after(turn(0.0, 0.20 * u * (TAU * t - 2.2 * u).sin(), 0.0))
+                    all[first + i] = Stand { p: at, q }
+                    at = at.add(q.of(row.line[i + 1].sub(row.line[i])))
+                }
+            }
+            _ => {
+                for i in 0..joints_of(row) { all[first + i] = Stand { p: hung.p.add(hung.q.of(row.line[i].sub(row.line[0]))), q: hung.q } }
+            }
+        }
+    }
+    all
+}
+
+/// One legless `.Swim` movement as its file has it, 30 moments a second.
+priv fn tracked_swim(r: Rig, name: str, gait: Gait, speed: f32, with: [Do]) -> Track fails { Error } {
+    if !(speed > 0.0 && speed < 1000.0) { fail beyond("$name goes $speed metres a second: that has to be above 0") }
+    let (along_z, has_back, body_long, segs, wing_span): (bool, bool, f32, u64, f32) = (swim_along_z(r), false, 0.0, 0, 0.0)
+    for row in r.rows {
+        let len = line_length(row.line.view_of())
+        if row.does == .Swim {
+            if swim_wing(row) { wing_span = high(wing_span, len) }
+            else { body_long += len ; segs += row.line.len() - 1 }
+        } else if along_z && row.does == .Back { has_back = true ; body_long += len }
+    }
+    let steps: f32 = if along_z {
+        let base_waves = if has_back { if gait == .Walk { 0.85f32 } else { 1.0f32 } } else if gait == .Walk { 1.15f32 } else { 1.35f32 }
+        let waves = low(base_waves, high(segs.to_f32() * 0.25, 0.5))
+        let ratio = wave_arc(swim_slope(gait), TAU) / TAU
+        let lambda = (high(body_long, 0.1) / waves) / ratio
+        (lambda / speed * EACH * 0.5).round() * 2.0
+    } else {
+        let hz = (if gait == .Walk { 0.34f32 } else { 0.48f32 }) * speed / high(wing_span, 0.1)
+        (EACH / hz * 0.5).round() * 2.0
+    }
+    if steps < 8.0 { fail beyond("$name is too fast at $speed metres a second for its body of ${if along_z { body_long } else { wing_span }} m") }
+    if steps > 300.0 { fail beyond("$name is too slow at $speed metres a second for its body of ${if along_z { body_long } else { wing_span }} m") }
+    let (moments, goes) = (steps.to_u64(), speed * steps / EACH)
+    let all: Vec<Vec<Stand>> = []
+    for k in 0..moments + 1 {
+        let share = (k % moments).to_f32() / steps
+        all.push(carried(r, name, swim_stands(r, gait, share, goes, wing_span), with, share)?)
+    }
+    let (turns, by) = told(r, all)
+    Track { name: name.clone(), round: true, seconds: steps / EACH, speed, lands: 0.0, moments: moments + 1, sink: 0.0, held: with_hands(r, [], with), turns, by }
+}

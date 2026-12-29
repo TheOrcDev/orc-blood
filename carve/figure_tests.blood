@@ -227,6 +227,29 @@ test "and so does the inner side of a beast's leg, under its breast" {
 }
 priv fn whole_rig(lines: Vec<Line>) -> Rig fails { Error } { rig(Figure { lines: lines.clone(), moves: [] })? }
 
+test "a heel rolls over the ground and doesn't skid, however high its joint lies" {
+    for high_up in [0.05f32, 0.08, 0.11] {
+        let lines = [l.clone() for l in person() if l.does != .Leg]
+        lines.push(line("leg", .Leg, [(0.10, 0.94, 0.0), (0.10, 0.50, 0.015), (0.10, high_up, -0.03), (0.10, 0.025, 0.11)], 0.07, true))
+        let r = whole_rig(lines)?
+        let t = tracked(r, "Walk", .Walk, 1.3)?
+        let heel: u64 = 0
+        for j in 0..r.names.len() { if r.names[j] == "leg.L.heel" { heel = j } }
+        assert t.lands == 0.0
+        // while the toes come down, the lowest point of the heel goes back as fast as the ground
+        let was: Option<V3> = .None
+        for k in 0..t.moments {
+            let share = k.to_f32() / (t.moments - 1).to_f32()
+            if share > 0.3 { break }
+            let now = put_together(r, t, k)[heel]
+            let sole = now.q.of(at3(0.0, 0.025 - high_up, 0.14)).unit()
+            // the skin under the heel, as a wheel of that size has it
+            let under = at3(now.p.x, 0.0, now.p.z + t.speed * k.to_f32() / 30.0 + high_up * std.f32.atan2(sole.y, sole.z))
+            if was is .Some(p) { assert under.distance(at3(p.x, 0.0, p.z)) < 0.004 } ; was = .Some(under)
+        }
+    }
+}
+
 test "a turn about three ways is the one that orc make packs: z first, then y, then x" {
     let p = at3(0.3, 0.5, 0.7)
     let q = turn(0.4, 0.0, 0.0).of(turn(0.0, -0.8, 0.0).of(turn(0.0, 0.0, 1.1).of(p)))
@@ -261,3 +284,22 @@ test "left and right as two lines go like one that says both" {
     }
 }
 priv fn at_name(r: Rig, name: str) -> u64 { for j in 0..r.names.len() { if r.names[j] == name { return j } } ; 0 }
+
+test "who runs gives in the knee and doesn't sit, and a knee never snaps straight as the foot leaves" {
+    let r = whole_rig(person())?
+    for (gait, speed, least, most) in [(Gait.Walk, 1.3f32, 0.0f32, 30.0f32), (Gait.Trot, 2.4, 25.0, 50.0), (Gait.Trot, 3.6, 25.0, 52.0)] {
+        let t = tracked(r, "Go", gait, speed)?
+        assert t.sink < 0.075 * r.tall
+        let duty: f32 = if gait is .Walk { 0.61 } else { 0.34 }
+        assert knee(r, t, duty * 0.45) > least && knee(r, t, duty * 0.45) < most
+        assert knee(r, t, duty) > 12.0
+    }
+}
+/// By how many degrees the left knee is bent at a share of the round.
+priv fn knee(r: Rig, t: Track, share: f32) -> f32 {
+    let now = put_together(r, t, (share * (t.moments - 1).to_f32()).round().to_u64())
+    let first: u64 = 0
+    for l in r.rows { if l.does == .Leg && l.side > 0.0 { first = l.first } }
+    let (a, b, c) = (now[first].p, now[first + 1].p, now[first + 2].p)
+    std.f32.acos(held(b.sub(a).unit().dot(c.sub(b).unit()), -1.0, 1.0)) * 57.29578
+}

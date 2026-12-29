@@ -8,7 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const guard = path.join(import.meta.dirname, 'guard.mjs'), hooks = path.join(import.meta.dirname, '../.githooks'), base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-test-'));
-const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox\nonly in texts: q8y\nOnly in text:quillfeather';
+const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox\nonly in texts: q8y\nOnly in text:quillfeather\nwq-4k';
 let bad = 0, many = 0;
 // Windows links folders for everybody and files only with a special right. The mode of a file says nothing there, and so
 // the guard uses no private file with grants.
@@ -31,7 +31,7 @@ function repo(files, { mail = ME, name = 'a', message = 'one', then } = {}) {
 }
 function want(name, r, code, text) {
   many += 1;
-  const said = r.stdout + r.stderr, ok = r.status === code && (!text || said.includes(text)) && !/castle|zorgblatt|z\u00f6rgbl|Q7x|q8y|quillfeather/i.test(said.normalize('NFC'));      // it never says the word
+  const said = r.stdout + r.stderr, ok = r.status === code && (!text || said.includes(text)) && !/castle|zorgblatt|z\u00f6rgbl|Q7x|q8y|quillfeather|wq-?4k/i.test(said.normalize('NFC'));      // it never says the word
   if (!ok) { bad += 1; console.log(`FAIL ${name}: exit ${r.status}, wanted ${code}${text ? ` with "${text}"` : ''}\n${said}`); } else console.log(`ok   ${name}`);
 }
 const both = (name, files, code, text, o) => { const r = repo(files, o); want(`${name}, before the commit`, r.staged, code, text); want(`${name}, in the history`, r.all, code, text); };
@@ -387,6 +387,26 @@ try {
     // Films: two pictures in two places, each of a note and two slices, and a track of sound beside them (28 December 2026, a page's film).
     const u32 = (...n) => { const b = Buffer.alloc(n.length * 4); n.forEach((x, i) => b.writeUInt32BE(x, i * 4)); return b; }, box = (kind, ...inside) => { const d = Buffer.concat(inside); return Buffer.concat([u32(d.length + 8), Buffer.from(kind, 'latin1'), d]); };
     const piece = (kind, data) => Buffer.concat([u32(data.length + 1), Buffer.from([kind]), data]);
+    // A picture written into a text: its letters are only its bytes written another way, and four of them write a short word by chance.
+    {
+      const riff = (body, { more = 0, after = Buffer.alloc(0) } = {}) => { const h = Buffer.from('RIFF\0\0\0\0WEBPVP8 \0\0\0\0', 'latin1'), pad = Buffer.alloc(body.length & 1); h.writeUInt32LE(body.length, 16); h.writeUInt32LE(12 + body.length + pad.length + more, 4); return Buffer.concat([h, body, pad, after]); };
+      // 30 bytes of heads, 40 letters: so the letters of `body` stand in the text as they are given.
+      const webp = (body, o) => riff(Buffer.concat([Buffer.from([0x10, 0, 0, 0x9d, 1, 0x2a, 8, 0, 8, 0]), body]), o), letters = (x) => Buffer.from(x, 'base64');
+      const data = (bytes, kind = 'image/webp') => `data:${kind};base64,${bytes.toString('base64')}`, css = (address) => ({ 'a.css': `.a{background:url(${address})}\n` }), by = 'AAA/Q7x/AAAA', joined = 'AAAAWq4KAAAA', four = 'line 4 of the list', eight = 'line 8 of the list';
+      const good = data(webp(letters(by))), lies = (kind, make) => { for (let k = 0; k < 3; k++) { const p = data(make(Buffer.concat([Buffer.alloc(k), letters(joined)])), kind); if (p.includes('Wq4K')) return p; } throw Error('no place for the word'); };
+      if (!good.includes('/Q7x/')) throw Error('the word is not in the letters');
+      const asPng = (x) => png({ more: [chunk('tIME', x)] }), asJpeg = (x) => jpeg({ head: [part(0xfe, x)], points: seven(20) });
+      both('chance letters in a picture in a text', css(good), 0); built('a word of two parts there', css(data(webp(letters(joined)))), 0); built('in a PNG', css(lies('image/png', asPng)), 0); built('in a JPEG', css(lies('image/jpeg', asJpeg)), 0);
+      built('two pictures on a page with other signs', { 'index.html': `<p>a &amp; b</p><img src="${good}"><img src="${data(webp(letters(joined)))}">` }, 0);
+      both('the same word right behind the picture', css(`${good})Q7x(`), 1, four); built('right before it', css(`Q7x ${good}`), 1, four); built('a word of two parts behind it', css(`${good}/wq4k`), 1, eight); built('and in another line', { 'a.css': `${css(good)['a.css']}/* Q7x */` }, 1, four);
+      built('a longer word in the letters', css(data(webp(letters('AAAzorgblatt')))), 1, 'line 2 of the list'); built('one of six letters', css(data(webp(letters('AAAAAAredfox')))), 1, 'line 5 of the list');
+      for (const [what, bytes, says] of [['a short word', short, four], ['a long word', long, 'line 2 of the list'], ['an address', real, 'a mail address']]) { built(`${what} in the picture itself`, css(data(webp(Buffer.concat([seven(5), bytes, seven(5)])))), 1, says); built(`${what} in the notes of a PNG in a text`, css(data(png({ more: [chunk('zTXt', Buffer.concat([Buffer.from('k\0\0'), zlib.deflateSync(bytes)]))] }), 'image/png')), 1, says); }
+      const w = webp(letters(by));
+      for (const [what, address] of [['no picture', data(letters(`AAAA${by}`))], ['bytes behind its end', data(Buffer.concat([w, seven(3)]))], ['bytes behind it that it counts as its own', data(webp(letters(by), { more: 3, after: seven(3) }))], ['a picture cut short', data(w.subarray(0, -3))], ['a picture of another kind than it says', data(w, 'image/png')], ['a GIF', data(w, 'image/gif')], ['a font', data(w, 'font/woff2')], ['a picture without a frame', data(riff(Buffer.concat([seven(10), letters(by)])))],
+        ['letters that aren\'t written as they have to be', `${good}=`.replace(/=*$/, '') + (good.endsWith('=') ? '' : 'A')], ['an address that only a browser reads as one', good.replace(':', '&colon;')]]) built(`the word in the letters: ${what}`, css(address), 1, four);
+      built('a PNG with bytes behind its end', css(lies('image/png', (x) => Buffer.concat([asPng(x), seven(3)]))), 1, eight); built('a JPEG with bytes behind its end', css(lies('image/jpeg', (x) => Buffer.concat([asJpeg(x), seven(3)]))), 1, eight);
+      { const q = repo({ 'a.md': 'a' }); fs.writeFileSync(path.join(q.dir, 'm'), `one ${good}`); want('the letters in a message', q.run('--message', 'm'), 0); }
+    }
     const film = ({ slice = chance, note = seven(9), sound = seven(40), title = 'fine', gap = seven(5), after = Buffer.alloc(0), coded = 'avc1', kind = 'vide', lengths = 0xff, looks = seven(3), grow = 0, move = 0, count = 2, twice = false, more = [], long64 = false, avcC = 5, stsd = 8 } = {}) => {
       const picture = (first) => Buffer.concat([piece(6, note), piece(first, seven(30)), ...[slice].flat().map((x) => piece(1, x))]), pictures = [picture(0x65), picture(0x41)], head = box('ftyp', Buffer.from('isom\0\0\x02\0isomavc1', 'latin1'));
       const data = Buffer.concat([pictures[0], gap, pictures[1], sound]), at1 = head.length + 8, at2 = twice ? at1 : at1 + pictures[0].length + gap.length;

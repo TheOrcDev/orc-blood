@@ -22,7 +22,12 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     if f.figure() is .Some(c) {
         if bones.len() > 0 || names.len() > 0 { fail wrong("it has a figure and bones or names as well: orc makes those out of the figure's lines, so leave them out") }
         let r = rig(c)?
-        for m in c.moves { match m { .Go(name, gait, speed) => { tracks.push(tracked(r, name, gait, speed)?) } } }
+        let told: u64 = 0
+        for m in c.moves {
+            let t = moved(r, m)?
+            told = within_all(told, t.moments, r.bones.len())?
+            tracks.push(t)
+        }
         bones = r.bones.clone()
         for i in 0..r.names.len() { names = if i == 0 { r.names[i].clone() } else { "$names ${r.names[i]}" } }
     }
