@@ -22,7 +22,7 @@ orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
     orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
   --sound        with --film: mix synchronized game audio offline (Opus track) on the replay clock (mixed at the end; a film ended early has no sound)
-  --sound-events with --film: write the timestamped sound-event log as JSON to FILE (written at the end)
+  --sound-events with --film: write the timestamped sound-event log (plays, loops, and channel mix changes) as JSON to FILE (written at the end)
   --from, --to   a free camera there that looks there; without them the player's own eyes. It moves only the camera: what draw()
                  leaves out because the player can't see it is missing here, and the player's own hand hangs in the air
   --no-words     leaves out what the game writes over its picture

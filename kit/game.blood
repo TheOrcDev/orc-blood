@@ -49,9 +49,9 @@ pub enum Made {
 }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str> }
+pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [] }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [], channels: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// For a game that aims: `.mouse(.Point).even()`. Then `point_x` has the same measure as `point_y`, halves of the picture's
 /// height, and `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)` goes through the arrow in a window of any shape.
@@ -106,6 +106,15 @@ pub fn About.preloaded(a: About, name: str) -> bool {
     for p in a.preloads { if p == name { return true } }
     false
 }
+/// Puts a sound on a mixer channel: `.channel("music", .Music)`, `.channel("radio", .Dialogue)`, `.channel("rain", .Ambient)`.
+/// Default is `.Sfx`. Dialogue is never cut off by other channels and ducks music and ambient while it can be heard.
+pub fn About.channel(move a: About, name: str, channel: Channel) -> About { a.channels.push((name.clone(), channel)) ; a }
+/// The mixer channel `about` gave this sound, or `.Sfx` when none was named.
+pub fn About.sound_channel(a: About, name: str) -> Channel {
+    let ch = Channel.Sfx
+    for (n, c) in a.channels { if n == name { ch = c } }
+    ch
+}
 /// All that can be asked for: the kit's own, then the game's.
 pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     let out: Vec<(str, Made)> = []
@@ -118,9 +127,9 @@ pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     for (name, made) in a.sounds { out.push((name.clone(), made.clone())) }
     out
 }
-/// What a `retune` or `preload` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
+/// What a `retune`, `preload` or `channel` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
 /// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`), `like` (its `like` is an
-/// `.Own`, and only the kit's can be built on) or `preload` (no sound of that name).
+/// `.Own`, and only the kit's can be built on), `preload` (no sound of that name) or `channel` (no sound of that name).
 pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for (what, tone) in a.tones {
@@ -134,6 +143,11 @@ pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
         let found = false
         for (known, _) in all { if known == name { found = true } }
         if !found { out.push((name.clone(), "preload")) }
+    }
+    for (name, _) in a.channels {
+        let found = false
+        for (known, _) in all { if known == name { found = true } }
+        if !found { out.push((name.clone(), "channel")) }
     }
     out
 }

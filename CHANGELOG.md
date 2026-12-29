@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- Audio mixer channels (`.channel("name", .Music | .Dialogue | .Ambient)` in `about()`, default `.Sfx`), per-step channel loudness (`s.mix(channel, loud)`, `0.0..1.0`, defaulting to `1.0` when omitted), dialogue eviction protection at the 24-voice cap, and automatic ducking of `music` and `ambient` while audible dialogue plays — mirrored identically in live playback and `orc see --film --sound`. Games without channels sound as before.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

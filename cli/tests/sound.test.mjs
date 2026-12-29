@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { judged, measure, picture, wav } from '../lib/sound.mjs';
 import { Game, makeSound, readSounds } from '../web/game.js';
-import { MOST, RATE, Sounds, placed, readHeard, varied } from '../web/sound.js';
+import { CHANNELS, DUCK, MOST, RATE, SoundLog, Sounds, clipSoundEvents, placed, readHeard, varied } from '../web/sound.js';
 
 const tone = (hz, seconds, loud = 0.5, ends = 0.01) => Float32Array.from({ length: RATE * seconds }, (_, i) => Math.sin(2 * Math.PI * hz * i / RATE) * loud * Math.min(1, i / RATE / ends, (seconds - (i + 1) / RATE) / ends));
 const faults = (x, loops) => judged('it', measure(x, loops), loops);
@@ -258,4 +258,168 @@ test('a one-time throw in a late strike does not silence later calls, and a lock
   assert.deepEqual(gone.report().byName.music, { requested: 1, started: 0, droppedLate: 0, unavailable: 0 });
   gone.hear('', 2, () => cam);
   assert.deepEqual(gone.report().byName.music, { requested: 1, started: 0, droppedLate: 0, unavailable: 1 });
+});
+
+test('readSounds and Game.listen validate mixer channels and mix lines without affecting sound.NAME counts', () => {
+  for (const ch of CHANNELS) assert.equal(readSounds(module_([{ name: 'a', loops: false, channel: ch }]))[0].channel, ch);
+  assert.equal(readSounds(module_([{ name: 'a', loops: false }]))[0].channel, undefined);
+  for (const ch of ['voice', '', 1, null]) assert.throws(() => readSounds(module_([{ name: 'a', loops: false, channel: ch }])), /on channel/);
+  const withOdd = readSounds(module_([{ name: 'a', loops: false }, { name: 'missing', wrong: 'channel' }]));
+  assert.deepEqual(withOdd.odd, [{ name: 'missing', wrong: 'channel' }]);
+
+  const r = readHeard('mix music 0.6\nmix music 0.3\nmix ambient 2\nmix bad 0.5\nplay hit 1 1\n');
+  assert.equal(r.length, 1);
+  assert.deepEqual(r.mixes, [{ channel: 'music', loud: 0.3 }, { channel: 'ambient', loud: 1 }]);
+
+  let says = '';
+  const g = Object.assign(Object.create(Game.prototype), { sounds: [{ name: 'hit', loops: false }], begun: { hit: 0 }, heard: '', unheard: new Map(), steps: 1, i: { text: () => says } });
+  const step = (text) => { says = text; g.listen(); };
+  step('mix music 0.4\nmix dialogue 0\n');
+  assert.deepEqual([g.begun.hit, g.unheard.size], [0, 0]);
+  for (const [line, why] of [['mix music', 'form'], ['mix music 0.4 extra', 'form'], ['mix bass 0.4', 'channel'], ['mix music NaN', 'number'], ['mix music -0.1', 'number'], ['mix music 1.5', 'number'], [`mix music ${'9'.repeat(400)}`, 'number'], ['wrong mix.music number', 'number']]) {
+    g.unheard.clear(); step(`${line}\n`); assert.equal([...g.unheard.values()][0]?.why, why, line);
+  }
+});
+
+test('channel mix is per-step, holds before first key, does not wake sound alone, and resets on restart', async () => {
+  const mixList = [{ name: 'music', loops: true, channel: 'music' }, { name: 'hit', loops: false }];
+  const told = [], asked = [];
+  const s = new Sounds(mixList, async (i) => { asked.push(mixList[i].name); return { samples: new Float32Array(100) }; }, { Context: Fake, page: { hidden: false }, store: null, used: () => told.push(1) });
+  // mix alone never starts sound loading or sets `used` (so M does not enable), and resets on an empty step.
+  s.hear('mix music 0.3\n', 1, () => cam);
+  await new Promise((d) => setTimeout(d));
+  assert.deepEqual([s.used, told.length, asked.length, s.mixLevels.music], [false, 0, 0, 0.3]);
+  s.hear('', 2, () => cam);
+  assert.equal(s.mixLevels.music, 1);
+  // Loudness set before the first key holds when sound wakes.
+  s.hear('mix music 0.25\n', 3, () => cam);
+  s.wake();
+  assert.equal(s.buses.music.gain.value, 0.25);
+  assert.equal(s.buses.sfx.gain.value, 1);
+  // Playing on a channel routes through its bus; omitting mix next step (as on restart) returns to full music.
+  s.hear('hold music 1 1\nmix music 0.25\n', 4, () => cam);
+  await new Promise((d) => setTimeout(d));
+  s.hear('hold music 1 1\nmix music 0.25\n', 5, () => cam);
+  assert.equal(s.held.size, 1);
+  s.hear('hold music 1 1\n', 6, () => cam);
+  assert.equal(s.mixLevels.music, 1);
+  assert.equal(s.buses.music.gain.to, 1);
+  // Visible interrupted/suspended context: mix change while suspended syncs on wake() even if next step keeps the same mix.
+  s.ctx.state = 'interrupted';
+  s.hear('hold music 1 1\nmix music 0.2\n', 7, () => cam);
+  assert.equal(s.mixLevels.music, 0.2);
+  assert.equal(s.buses.music.gain.to, 1, 'gain not written while interrupted');
+  s.wake();
+  assert.equal(s.ctx.state, 'running');
+  assert.equal(s.buses.music.gain.to, 0.2, 'wake() syncs pending mix change onto resumed bus');
+  s.hear('hold music 1 1\nmix music 0.2\n', 8, () => cam);
+  assert.equal(s.buses.music.gain.to, 0.2);
+});
+
+test('dialogue priority protects speech at the 24-voice cap and counts rejected sounds as capped', async () => {
+  const capList = [{ name: 'hit', loops: false }, { name: 'radio', loops: false, channel: 'dialogue' }];
+  const mk = async () => {
+    const s = new Sounds(capList, async () => ({ samples: new Float32Array(100) }), { Context: Fake, page: { hidden: false }, store: null });
+    s.begins(new Set()); await new Promise((d) => setTimeout(d)); s.wake(); return s;
+  };
+  // 1. Quiet dialogue survives 30 loud SFX.
+  const a = await mk();
+  a.hear('play radio 0.2 1\n', 1, () => cam);
+  const [speech] = [...a.voices];
+  for (let i = 2; i < 32; i++) a.hear('play hit 1 1\n', i, () => cam);
+  assert.equal(a.voices.size, MOST);
+  assert.ok(a.voices.has(speech), 'dialogue must not be evicted by 30 loud SFX');
+  assert.equal(speech.source.stops, undefined);
+
+  // 2. Quiet dialogue evicts a louder SFX when all 24 slots hold SFX.
+  const b = await mk();
+  for (let i = 1; i <= MOST; i++) b.hear('play hit 1 1\n', i, () => cam);
+  b.hear('play radio 0.15 1\n', 30, () => cam);
+  assert.equal(b.voices.size, MOST);
+  assert.ok([...b.voices].some((v) => v.channel === 'dialogue'), 'dialogue evicts non-dialogue even when fainter');
+
+  // 3. When all 24 slots hold dialogue, incoming SFX is not started and counts as dropped with reason `capped`.
+  const c = await mk();
+  for (let i = 1; i <= MOST; i++) c.hear('play radio 0.2 1\n', i, () => cam);
+  const madeBefore = c.ctx.made.length;
+  c.hear('play hit 1 1\n', 30, () => cam);
+  assert.equal(c.ctx.made.length, madeBefore, 'rejected SFX must not start a BufferSource');
+  assert.equal(c.report().byName.hit.started, 0);
+  assert.equal(c.report().byName.hit.unavailable, 1);
+  assert.equal(c.report().recentDrops.at(-1)?.reason, 'capped');
+  // Among 24 dialogue voices, a louder dialogue evicts the faintest dialogue; a fainter one is capped.
+  c.hear('play radio 0.8 1\n', 31, () => cam);
+  assert.equal(c.ctx.made.length, madeBefore + 1);
+  assert.equal(c.voices.size, MOST);
+  for (let i = 32; i < 32 + MOST; i++) c.hear('play radio 0.9 1\n', i, () => cam);
+  const beforeQuiet = c.ctx.made.length;
+  c.hear('play radio 0.1 1\n', 70, () => cam);
+  assert.equal(c.ctx.made.length, beforeQuiet);
+  assert.equal(c.report().recentDrops.at(-1)?.reason, 'capped');
+});
+
+test('ducking tracks audible dialogue, ignores far or muted speech, stays independent of mix, and recovers after hidden page', async () => {
+  const duckList = [
+    { name: 'music', loops: true, channel: 'music' },
+    { name: 'rain', loops: true, channel: 'ambient' },
+    { name: 'radio', loops: false, channel: 'dialogue' },
+    { name: 'comm', loops: true, channel: 'dialogue' },
+  ];
+  const s = new Sounds(duckList, async () => ({ samples: new Float32Array(100) }), { Context: Fake, page: { hidden: false }, store: null });
+  s.begins(new Set()); await new Promise((d) => setTimeout(d)); s.wake();
+
+  // Far dialogue (beyond 2x reach -> level 0) must not duck music.
+  s.hear('hold music 1 1\nplay radio 1 1 0 0 -60 25\n', 1, () => cam);
+  assert.equal(s.ducked, false);
+  assert.equal(s.ducks.music.gain.to, undefined);
+  for (const v of [...s.voices]) v.source.onended();
+
+  // Dialogue with mix dialogue 0 must not duck music.
+  s.hear('hold music 1 1\nplay radio 1 1\nmix dialogue 0\n', 2, () => cam);
+  assert.equal(s.ducked, false);
+  // Turning dialogue mix back up while that voice is still playing ducks immediately.
+  s.hear('hold music 1 1\nmix music 0.5\n', 3, () => cam);
+  assert.equal(s.ducked, true);
+  assert.equal(s.ducks.music.gain.to, DUCK.music);
+  assert.equal(s.ducks.ambient.gain.to, DUCK.ambient);
+  assert.equal(s.buses.music.gain.to, 0.5, 'channel mix stays independent of duck node');
+
+  // Overlapping second dialogue keeps ducking when the first ends; releases only when all end.
+  const [first] = [...s.voices];
+  s.hear('hold music 1 1\nplay radio 1 1\nmix music 0.5\n', 4, () => cam);
+  const second = [...s.voices].find((v) => v !== first);
+  first.source.onended();
+  assert.equal(s.ducked, true);
+  // Hidden page while speech goes on, then back, then speech ends -> music comes back up.
+  s.sleep(true);
+  assert.equal(s.ctx.state, 'suspended');
+  s.sleep(false);
+  assert.equal(s.ctx.state, 'running');
+  second.source.onended();
+  assert.equal(s.ducked, false);
+  assert.equal(s.ducks.music.gain.to, 1);
+  assert.equal(s.ducks.ambient.gain.to, 1);
+  assert.equal(s.buses.music.gain.to, 0.5);
+
+  // Held dialogue moving into and out of hearing range ducks and releases cleanly.
+  s.hear('hold music 1 1\nhold comm 1 1 0 0 -60 25\n', 5, () => cam);
+  assert.equal(s.ducked, false);
+  s.hear('hold music 1 1\nhold comm 1 1 0 0 -2 25\n', 6, () => cam);
+  assert.equal(s.ducked, true);
+  s.hear('hold music 1 1\nhold comm 1 1 0 0 -60 25\n', 7, () => cam);
+  assert.equal(s.ducked, false);
+  assert.equal(s.ducks.music.gain.to, 1);
+});
+
+test('SoundLog and clipSoundEvents record per-step mix transitions and fold initial mix into mid-clip starts', () => {
+  const log = new SoundLog([{ name: 'music', loops: true, channel: 'music' }], 60);
+  log.record('hold music 1 1\nmix music 0.4\n', 1);
+  log.record('hold music 1 1\nmix music 0.4\n', 2);
+  log.record('hold music 1 1\nmix music 0.4\n', 60);
+  log.record('hold music 1 1\n', 90);
+  const mixEvents = log.events.filter((e) => e.kind === 'mix');
+  assert.deepEqual(mixEvents.map((e) => [e.step, e.channel, e.loud]), [[1, 'music', 0.4], [90, 'music', 1]]);
+  const mid = clipSoundEvents(log.events, { begin: 60, duration: 2, stepRate: 60 });
+  assert.equal(mid.initMix.music, 0.4);
+  assert.deepEqual(mid.mixes, [{ clipTime: 0.5, channel: 'music', loud: 1 }]);
 });

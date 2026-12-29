@@ -820,9 +820,16 @@ test "a colour in a corner that is no number never gets to the card, and somebod
 }
 test "orc_sounds writes preload only when asked, and reports an unknown preload" {
     let plain_one = sounds_json(kit.about("t").sound_file("radio", "radio.mp3"))
-    assert !plain_one.contains("\"preload\"")
+    assert !plain_one.contains("\"preload\"") && !plain_one.contains("\"channel\"")
     let pre = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").preload("radio").preload("missing"))
     assert pre.contains("\"file\":\"radio.mp3\",\"preload\":true") && pre.contains("{\"name\":\"missing\",\"wrong\":\"preload\"}")
+}
+test "orc_sounds writes channel only when non-sfx, and reports an unknown channel" {
+    let j = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").channel("radio", .Dialogue).channel("wind", .Ambient).channel("hit", .Sfx).channel("missing", .Music))
+    assert j.contains("\"file\":\"radio.mp3\",\"channel\":\"dialogue\"")
+    assert j.contains("\"name\":\"wind\"") && j.contains(",\"channel\":\"ambient\"}")
+    assert !j.contains("\"channel\":\"sfx\"")
+    assert j.contains("{\"name\":\"missing\",\"wrong\":\"channel\"}")
 }
 
 struct LampStatsGame {}
