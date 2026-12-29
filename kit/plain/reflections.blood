@@ -54,7 +54,8 @@ fn Painter.reflection_picture(mut p: Painter, head: texture.Info, result: [u8], 
     let .Some(k) = mine else { return false }
     let name = p.reflections.files[k].clone()
     if !whole { p.says("The picture assets/$name, named with `.reflection(..)`, can't be used. It has to be a PNG or a JPEG of at most 8192 by 8192.") ; return true }
-    if head.width != head.height * 2 { p.says("The picture assets/$name, named with `.reflection(..)`, is ${head.width} by ${head.height} pixels. It has to be twice as wide as it is high, as a camera that sees all round makes it.") ; return true }
+    // texture.job halves odd heights down (e.g. 2500x1250 -> 1250x625 -> 625x312), so allow the one lost row
+    if head.height == 0 || head.width / 2 != head.height { p.says("The picture assets/$name, named with `.reflection(..)`, is ${head.width} by ${head.height} pixels. It has to be twice as wide as it is high, as a camera that sees all round makes it.") ; return true }
     let id = p.next
     p.next += 1
     let levels = head.levels.len().to_u32()
@@ -67,12 +68,16 @@ fn Painter.reflection_picture(mut p: Painter, head: texture.Info, result: [u8], 
     p.reflections.pictures[k] = .Some((id, head.width, head.height, levels))
     true
 }
-/// The group for the pass of what a mirror sees, with its numbers written. Only the picture decides, never what was before.
-fn Painter.reflection_group(mut p: Painter, picture: kit.Picture) -> u32 {
-    let (group, floats) = p.reflection_of(picture)
+/// Writes the eight reflection numbers into the uniform buffer.
+fn Painter.write_reflection(mut p: Painter, floats: [f32; 8]) {
     let b = std.bytes.Bytes.with_capacity(32)
     let _ = put(mut b, floats)
     p.out.write_buffer(REFLECT, 0, b.view_of())
+}
+/// The group for the pass of what a mirror sees, with its numbers written. Only the picture decides, never what was before.
+fn Painter.reflection_group(mut p: Painter, picture: kit.Picture) -> u32 {
+    let (group, floats) = p.reflection_of(picture)
+    p.write_reflection(floats)
     group
 }
 /// The same without writing: the group and the eight numbers.

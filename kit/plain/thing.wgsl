@@ -116,7 +116,12 @@ fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
   // the package mixes its mirror with the light around by the roughness; ours stays sharper for longer
   let rough = s.roughness;
-  let better = there * (1.0 - rough * rough) - known * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough);
+  var better = there * (1.0 - rough * rough) - known * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough);
+  if (frame.sky.w > 0.0) {
+    // when mirrors show the game's reflection picture, take away the cooled sky that ambient_light added
+    let take = mix(vec3f(1.0), cool, frame.sky.w);
+    better = there * (1.0 - rough * rough) - known * take * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough * take);
+  }
   return max(ambient_light(s, view) * cool + better * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
