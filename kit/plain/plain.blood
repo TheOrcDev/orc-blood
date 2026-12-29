@@ -640,8 +640,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.draw(3, 1, 0, 0)
     p.out.end_pass()
 
-    if sign_quads > 0 { p.paint_signs(sign_quads) }
-
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
@@ -652,6 +650,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.draw(3, 1, 0, 0)
         p.out.end_pass()
     }
+    if sign_quads > 0 { p.paint_signs(sign_quads) }
     if beams { p.paint_beams() }
     if !panes.is_empty() {
         // glass after all that is solid and after the water, for one sees them through it

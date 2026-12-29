@@ -199,10 +199,11 @@ pub struct Sign {
     /// Height of one line of letters, metres. 0 fits the text inside `wide` and `high`.
     pub size: f32 = 0.0
     pub color: Color = Color { r: 230, g: 245, b: 255 }
-    /// Optional solid panel behind the letters.
+    /// Optional solid panel behind the letters. It isn't lit by the room's light, so a pale one shines in a dark hall.
     pub back: Option<Color> = .None
     /// Light of its own: 1 is as bright as white in the sun, from 3 on it spills over.
     pub glow: f32 = 1.2
+    /// Printable ASCII (32..126), newlines (`\n`) and `°` (degree); any other character draws as `?` and is reported.
     pub text: str = ""
 }
 

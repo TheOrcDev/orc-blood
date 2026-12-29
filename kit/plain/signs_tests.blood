@@ -26,6 +26,16 @@ test "every printable ASCII glyph has an SDF inside its cell and clean margins s
         }
         assert peak >= 150
     }
+    // degree glyph ° (U+00B0, cell 95) also has clean margins and full SDF peak
+    assert !glyph_segments(176).is_empty()
+    let (ox, oy, peak) = ((95u32 % ATLAS_COLS) * CELL_W, (95u32 / ATLAS_COLS) * CELL_H, 0u8)
+    for py in 0..CELL_H {
+        let row = (oy + py).to_u64() * ATLAS_W.to_u64() + ox.to_u64()
+        assert atlas[row] < 64 && atlas[row + (CELL_W - 1).to_u64()] < 64
+        if py == 0 || py == CELL_H - 1 { for px in 0..CELL_W { assert atlas[row + px.to_u64()] < 64 } }
+        for px in 0..CELL_W { if atlas[row + px.to_u64()] > peak { peak = atlas[row + px.to_u64()] } }
+    }
+    assert peak >= 150
 }
 
 test "live numeric readouts stay pixel-locked in place and follow position and rotation" {
@@ -111,4 +121,54 @@ test "sign shader samples the SDF atlas in uniform control flow with fwidth and 
     assert SIGN_WGSL.contains("textureSample(sign_atlas, sign_look, p.uv)")
     assert SIGN_WGSL.contains("fwidth(d)")
     assert SIGN_WGSL.contains("in_haze(p.light, p.place)")
+}
+
+test "a sign stands in front of open water after the sea is drawn" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.sea = .Some(kit.Sea { level: -1.0 })
+    q.sign(kit.Sign { at: kit.vec3(0.0, 1.0, 0.0), text: "OK", back: .Some(kit.rgb(0x0B1520)) })
+    p.paint(q, 640, 360)
+    let (sign, sea, n) = (0u64, 0u64, 0u64)
+    for c in read(p.out.bytes()) {
+        n += 1
+        if c.code == 13 && c.words[0] == SIGN_PIPELINE { sign = n }
+        if c.code == 13 && c.words[0] == PIPELINES + SEA { sea = n }
+    }
+    assert sign > 0 && sea > 0 && sign > sea && p.wrong.is_empty()
+}
+
+test "signs beyond the quad limit are told of, and degree works while unsupported letters are told of" {
+    // exactly 16,000 quads (1600 * 10): fine
+    let ok = Painter.new(1)
+    ok.prepare([])
+    let q_ok = a_picture()
+    for _ in 0..1600u32 { q_ok.sign(kit.Sign { at: kit.Vec3 {}, text: "0123456789" }) }
+    let _ = painted(mut ok, q_ok, 640, 360)
+    assert ok.wrong.is_empty()
+
+    // over 16,000 quads: told via p.wrong
+    let over = Painter.new(1)
+    over.prepare([])
+    let q_over = a_picture()
+    for _ in 0..1700u32 { q_over.sign(kit.Sign { at: kit.Vec3 {}, text: "0123456789" }) }
+    let _ = painted(mut over, q_over, 640, 360)
+    assert over.wrong.contains("16000")
+
+    // degree glyph ° renders cleanly without error
+    let deg = Painter.new(1)
+    deg.prepare([])
+    let q_deg = a_picture()
+    q_deg.sign(kit.Sign { at: kit.Vec3 {}, text: "21°C" })
+    let cmds = painted(mut deg, q_deg, 640, 360)
+    assert deg.wrong.is_empty() && of(cmds, OP_DRAW_SIGN_).any { w => w[0] == 6 && w[1] == 4 }
+
+    // unsupported non-ASCII character is drawn as '?' and reported
+    let bad = Painter.new(1)
+    bad.prepare([])
+    let q_bad = a_picture()
+    q_bad.sign(kit.Sign { at: kit.Vec3 {}, text: "21℃" })
+    let _ = painted(mut bad, q_bad, 640, 360)
+    assert bad.wrong.contains("Sign number 0") && bad.wrong.contains("ASCII")
 }

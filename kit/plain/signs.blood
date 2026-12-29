@@ -35,17 +35,22 @@ priv fn Painter.make_sign_room(mut p: Painter) {
     p.out.pipeline(SIGN_PIPELINE, render.Pipeline { shader: SIGN_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SIGN_LAYOUT], slots: [quad], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, cull: 1, blend: 1 })
 }
 
-/// Splits a sign's text into lines of ASCII codes (32..=126; unknown scalars become '?').
-priv fn sign_lines(text: str) -> Vec<Vec<u32>> {
+/// Splits a sign's text into lines of atlas cell indices (0 space, 1..94 ASCII 33..126, 95 `°`; unknown scalars become `?`, cell 31).
+/// Also reports whether any unsupported character was replaced.
+priv fn sign_lines(text: str) -> (Vec<Vec<u32>>, bool) {
     let lines: Vec<Vec<u32>> = [[]]
+    let unknown = false
     for c in text.chars() {
         if c == 13 { continue }
         if c == 10 { lines.push([]) ; continue }
-        let code: u32 = if c >= 32 && c <= 126 { c } else { 63 }
+        let idx: u32 = match glyph_index(c) {
+            .Some(i) => i,
+            .None => { unknown = true ; 31 }
+        }
         let last = lines.len() - 1
-        lines[last].push(code)
+        lines[last].push(idx)
     }
-    lines
+    (lines, unknown)
 }
 
 /// Appends one quad (panel or glyph) as 20 floats (80 bytes) into `b`.
@@ -61,26 +66,34 @@ priv fn push_sign_quad(mut b: std.bytes.Bytes, origin: kit.Vec3, kind: f32, righ
 
 /// Appends all quads of one sign into `b`, returning how many were written (at most `limit`).
 fn sign_quads(mut b: std.bytes.Bytes, s: kit.Sign, eye: kit.Vec3, limit: u32) -> u32 {
-    if !(s.at.is_finite() && s.turn.x.is_finite() && s.turn.y.is_finite() && s.turn.z.is_finite() && s.turn.w.is_finite() && s.wide.is_finite() && s.high.is_finite() && s.size.is_finite() && s.glow.is_finite()) { return 0 }
-    if !(s.wide > 0.0 && s.high > 0.0 && limit > 0) { return 0 }
+    sign_quads_checked(mut b, s, eye, limit).0
+}
+/// Same, also reporting whether any panel or glyph had to be left out for `limit`, and whether any unsupported character became `?`.
+priv fn sign_quads_checked(mut b: std.bytes.Bytes, s: kit.Sign, eye: kit.Vec3, limit: u32) -> (u32, bool, bool) {
+    if !(s.at.is_finite() && s.turn.x.is_finite() && s.turn.y.is_finite() && s.turn.z.is_finite() && s.turn.w.is_finite() && s.wide.is_finite() && s.high.is_finite() && s.size.is_finite() && s.glow.is_finite()) { return (0, false, false) }
+    if !(s.wide > 0.0 && s.high > 0.0) { return (0, false, false) }
     let turn = s.turn.tidy()
     let right = turn.apply(kit.RIGHT)
     let up = turn.apply(kit.UP)
     let center = s.at.minus(eye)
     let count: u32 = 0
 
+    let (lines, unknown) = sign_lines(s.text)
+
     if s.back is .Some(bg) {
-        let origin = center.minus(right.times(s.wide * 0.5)).plus(up.times(s.high * 0.5))
         let alpha = bg.a.to_f32() / 255.0
-        if alpha > 0.0 && push_sign_quad(mut b, origin, 0.0, right.times(s.wide), 0.0, up.times(-s.high), 0.0, 0.0, 0.0, alpha, bg.light()) {
-            count += 1
+        if alpha > 0.0 {
+            if count >= limit { return (count, true, unknown) }
+            let origin = center.minus(right.times(s.wide * 0.5)).plus(up.times(s.high * 0.5))
+            if push_sign_quad(mut b, origin, 0.0, right.times(s.wide), 0.0, up.times(-s.high), 0.0, 0.0, 0.0, alpha, bg.light()) {
+                count += 1
+            }
         }
     }
 
-    let lines = sign_lines(s.text)
     let max_cols: u64 = 0
     for line in lines { if line.len() > max_cols { max_cols = line.len() } }
-    if max_cols == 0 || count >= limit { return count }
+    if max_cols == 0 { return (count, false, unknown) }
 
     let rows = lines.len().to_f32()
     let line_h = if s.size > 0.0 { s.size } else {
@@ -88,14 +101,14 @@ fn sign_quads(mut b: std.bytes.Bytes, s: kit.Sign, eye: kit.Vec3, limit: u32) ->
         let h_h = (s.wide * 0.92) / (max_cols.to_f32() * SIGN_ADVANCE)
         h_v.min(h_h)
     }
-    if !(line_h > 0.0) { return count }
+    if !(line_h > 0.0) { return (count, false, unknown) }
     let glyph_w = line_h * SIGN_ADVANCE
     let step_y = line_h * SIGN_LEAD
     let block_h = line_h + (rows - 1.0) * step_y
     let top_y = block_h * 0.5
     let text_light = s.color.light().times(s.glow.clamp(0.0, 1000.0))
     let text_alpha = s.color.a.to_f32() / 255.0
-    if !(text_alpha > 0.0) { return count }
+    if !(text_alpha > 0.0) { return (count, false, unknown) }
 
     let cell_u = CELL_W.to_f32() / ATLAS_W.to_f32()
     let cell_v = CELL_H.to_f32() / ATLAS_H.to_f32()
@@ -111,10 +124,9 @@ fn sign_quads(mut b: std.bytes.Bytes, s: kit.Sign, eye: kit.Vec3, limit: u32) ->
         let left_x = -(line.len().to_f32() * glyph_w) * 0.5
         let y_top = top_y - row.to_f32() * step_y
         for col in 0..line.len() {
-            if count >= limit { return count }
-            let code = line[col]
-            if code == 32 { continue }
-            let idx = code - 32
+            let idx = line[col]
+            if idx == 0 { continue }
+            if count >= limit { return (count, true, unknown) }
             let u0 = (idx % ATLAS_COLS).to_f32() * cell_u + half_u
             let v0 = (idx / ATLAS_COLS).to_f32() * cell_v + half_v
             let x_left = left_x + col.to_f32() * glyph_w
@@ -124,7 +136,7 @@ fn sign_quads(mut b: std.bytes.Bytes, s: kit.Sign, eye: kit.Vec3, limit: u32) ->
             }
         }
     }
-    count
+    (count, false, unknown)
 }
 
 /// Uploads the picture's signs to the card, creating the atlas and pipeline on first use. Returns how many quads to draw.
@@ -138,8 +150,15 @@ fn Painter.build_signs(mut p: Painter, picture: kit.Picture) -> u32 {
             p.says("Sign number $i of the picture has a place, turn, size or glow that is infinite or none at all (NaN). Something was divided by 0.")
             continue
         }
-        if quads >= MOST_SIGN_QUADS { break }
-        quads += sign_quads(mut b, s, picture.camera.at, MOST_SIGN_QUADS - quads)
+        let (written, overflowed, unknown) = sign_quads_checked(mut b, s, picture.camera.at, MOST_SIGN_QUADS - quads)
+        quads += written
+        if unknown {
+            p.says("Sign number $i of the picture has a character outside printable ASCII and `°`; only ASCII 32..126, newlines and `°` are drawn (others show as `?`).")
+        }
+        if overflowed {
+            p.says("The picture has more than $MOST_SIGN_QUADS letters and panels in `signs`; the rest are left out. Keep signs short or leave out those that are far away.")
+            break
+        }
     }
     if quads == 0 { return 0 }
     if !p.sign_room.has_room { p.make_sign_room() }

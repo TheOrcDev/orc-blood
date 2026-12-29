@@ -1,4 +1,4 @@
-/// Original monospaced stroke-based SDF glyph atlas for ASCII 32..126 (`kit.Sign`).
+/// Original monospaced stroke-based SDF glyph atlas for printable ASCII (32..126) and `°` (U+00B0) (`kit.Sign`).
 /// Built purely from numbers in Blood so every browser and OS draws the exact same pixels without external font files.
 namespace plain
 
@@ -40,7 +40,13 @@ priv fn dist_seg(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     (dx * dx + dy * dy).sqrt()
 }
 
-/// Stroke segments for ASCII code `c` (32..=126), four floats per segment: ax, ay, bx, by.
+/// Cell index in the 16x6 atlas (0..95) for a Unicode scalar, or `.None` if unsupported.
+/// Printable ASCII 32..=126 fills cells 0..94; `°` (U+00B0, 176) fills cell 95.
+fn glyph_index(c: u32) -> Option<u32> {
+    if c >= 32 && c <= 126 { .Some(c - 32) } else if c == 176 { .Some(95) } else { .None }
+}
+
+/// Stroke segments for scalar `c` (ASCII 32..=126 and `°` 176), four floats per segment: ax, ay, bx, by.
 /// Grid: x in 0..10 (left 1, center 5, right 9), y in 0..14 (top 2, x-height 5, mid 6..7, baseline 11, descender 14).
 fn glyph_segments(c: u32) -> Vec<f32> {
     let s: Vec<f32> = []
@@ -162,38 +168,43 @@ fn glyph_segments(c: u32) -> Vec<f32> {
         124 => { seg(mut s, 5, 1, 5, 12) }
         125 => { poly(mut s, [(3, 1), (5, 2), (5, 6), (7, 7), (5, 8), (5, 11), (3, 12)]) }
         126 => { poly(mut s, [(1, 7), (3, 5), (7, 8), (9, 6)]) }
+        // ° (U+00B0, cell 95)
+        176 => { poly(mut s, [(4, 2), (6, 2), (7, 3), (7, 5), (6, 6), (4, 6), (3, 5), (3, 3), (4, 2)]) }
         _ => {}
     }
     s
 }
 
-/// Builds the full `ATLAS_W x ATLAS_H` single-channel R8 SDF atlas covering ASCII 32..126.
-fn build_sign_atlas() -> Vec<u8> {
-    let out: Vec<u8> = Vec.filled((ATLAS_W * ATLAS_H).to_u64(), 0u8)
+/// Rasterizes one glyph's SDF into atlas cell `idx`.
+priv fn paint_glyph(mut out: Vec<u8>, code: u32, idx: u32) {
+    let segs = glyph_segments(code)
+    if segs.is_empty() { return }
     let inv_w = 2.0 / CELL_W.to_f32()
     let inv_h = 3.0 / CELL_H.to_f32()
-    for code in 33..=126u32 {
-        let segs = glyph_segments(code)
-        if segs.is_empty() { continue }
-        let idx = code - 32
-        let ox = (idx % ATLAS_COLS) * CELL_W
-        let oy = (idx / ATLAS_COLS) * CELL_H
-        for py in 0..CELL_H {
-            let y = (py.to_f32() + 0.5) * inv_h
-            let row = (oy + py).to_u64() * ATLAS_W.to_u64() + ox.to_u64()
-            for px in 0..CELL_W {
-                let x = (px.to_f32() + 0.5) * inv_w
-                let best: f32 = 10.0
-                let k: u64 = 0
-                while k < segs.len() {
-                    let d = dist_seg(x, y, segs[k], segs[k + 1], segs[k + 2], segs[k + 3])
-                    if d < best { best = d }
-                    k += 4
-                }
-                let norm = (0.5 + (STROKE_R - best) / (2.0 * SDF_SPREAD)).clamp(0.0, 1.0)
-                if norm > 0.0 { out[row + px.to_u64()] = (norm * 255.0 + 0.5).to_u8() }
+    let ox = (idx % ATLAS_COLS) * CELL_W
+    let oy = (idx / ATLAS_COLS) * CELL_H
+    for py in 0..CELL_H {
+        let y = (py.to_f32() + 0.5) * inv_h
+        let row = (oy + py).to_u64() * ATLAS_W.to_u64() + ox.to_u64()
+        for px in 0..CELL_W {
+            let x = (px.to_f32() + 0.5) * inv_w
+            let best: f32 = 10.0
+            let k: u64 = 0
+            while k < segs.len() {
+                let d = dist_seg(x, y, segs[k], segs[k + 1], segs[k + 2], segs[k + 3])
+                if d < best { best = d }
+                k += 4
             }
+            let norm = (0.5 + (STROKE_R - best) / (2.0 * SDF_SPREAD)).clamp(0.0, 1.0)
+            if norm > 0.0 { out[row + px.to_u64()] = (norm * 255.0 + 0.5).to_u8() }
         }
     }
+}
+
+/// Builds the full `ATLAS_W x ATLAS_H` single-channel R8 SDF atlas covering ASCII 32..126 and `°`.
+fn build_sign_atlas() -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled((ATLAS_W * ATLAS_H).to_u64(), 0u8)
+    for code in 33..=126u32 { paint_glyph(mut out, code, code - 32) }
+    paint_glyph(mut out, 176, 95)
     out
 }
