@@ -82,7 +82,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
     if c.moves.len() > 100 { fail beyond("it has ${c.moves.len()} moves: at most 100") }
     // before anything is made of them: names are written once for each joint
     for i in 0..c.lines.len() { if c.lines[i].name.len() == 0 || c.lines[i].name.len() > 48 || c.lines[i].on.len() > 64 { fail beyond("line $i of its figure: a name has 1 to 48 letters, and what it hangs on at most 64") } }
-    let tall: f32 = 1.0e30
+    let (tall, longest): (f32, f32) = (1.0e30, 0.0)
     // the back first, for nearly everything hangs on it
     let (order, backs): (Vec<u64>, u64) = ([], 0)
     for i in 0..c.lines.len() { if c.lines[i].does == .Back { order.push(i) ; backs += 1 } }
@@ -93,20 +93,27 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
         if l.both && (l.does == .Back || l.does == .Neck) { fail beyond("its line ${l.name} says both: a figure has one back, and a neck stands in the middle") }
         if n < least(l.does) || n > most(l.does) { fail beyond("its line ${l.name} has $n points: it needs ${least(l.does)} to ${most(l.does)}") }
         if !(l.thick > 0.0 && l.thick < 100.0) { fail beyond("thick of its line ${l.name} has to be above 0") }
+        let span: f32 = 0.0
         for i in 0..n {
             let p = v(l.points[i])
             if !(p.x.abs() <= 1000.0 && p.y.abs() <= 1000.0 && p.z.abs() <= 1000.0) { fail beyond("point $i of its line ${l.name} is no number, or further than 1000 m away") }
             // a line that does both sides lies on one of them, wherever its points were given
             let was = v(l.points[if i > 0 { i - 1 } else { 0 }])
             let (here, there) = if l.both { (at3(p.x.abs(), p.y, p.z), at3(was.x.abs(), was.y, was.z)) } else { (p, was) }
-            if i > 0 && !(here.distance(there) >= 0.0001) { fail beyond("two points of its line ${l.name} lie in the same place") }
+            if i > 0 {
+                let d = here.distance(there)
+                if !(d >= 0.0001) { fail beyond("two points of its line ${l.name} lie in the same place") }
+                span += d
+            }
         }
+        longest = high(longest, span)
         if l.does == .Leg {
             let up = l.points[0].1 - l.points[n - 1].1
             if up <= 0.0 { fail beyond("its line ${l.name} is a leg and begins at the top: here its foot is higher") }
             tall = low(tall, up)
         }
     }
+    if tall > 1.0e20 { tall = high(longest * 0.5, 0.1) }
     let (names, bones, rows, tops): (Vec<str>, Vec<Bone>, Vec<Row>, Vec<f32>) = ([], [], [], [])
     let (upright, homes): (bool, Vec<(str, u64)>) = (false, [])
     for o in order {

@@ -1,0 +1,15 @@
+namespace carve
+
+test "a figure without legs gets a finite height and rests safely" {
+    let door: Vec<Line> = [
+        line("frame", .Stiff, [(0.0, 0.0, 0.0), (0.0, 2.0, 0.0)], 0.05, false),
+        line("leaf", .Stiff, [(0.0, 1.0, 0.0), (0.9, 1.0, 0.0)], 0.04, false),
+    ]
+    let r = rig(Figure { lines: door, moves: [] })?
+    assert r.tall > 0.5 && r.tall < 2.0
+    let idle = rested(r, "Idle")?
+    for k in 0..idle.moments {
+        let all = put_together(r, idle, k)
+        for j in 0..all.len() { assert all[j].p.length() < 10.0 }
+    }
+}
