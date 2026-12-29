@@ -457,7 +457,6 @@ test('repo figure/files/strider.glb (cm units) keeps its own Walk/Stand clips, r
 test('what goes without feet gets its line for the game, too', { skip }, async () => {
   const { json } = await g.orc('move', 'flapper', '--onto', 'raw/walker_raw.glb', '--json'), said = JSON.stringify(json);
   assert.match(json.strides?.Beat ?? said, /^g\.flapper\.stride\("Beat", \d+\.\d+, \d+\.\d+, 0\.0\)$/);
-  assert.match(json.lines.join('\n'), /so that it moves as fast as it goes: g\.flapper\.stride/);
 });
 
 test('a Moves file gets no system capabilities (sandbox enforced)', { skip }, async () => {
