@@ -29,6 +29,8 @@ const SPARSE_INDEX_SIZE = new Map([[5121, 1], [5123, 2], [5125, 4]]);
 const broken = (what, fix = 'Export the file again as glTF 2.0 binary (.glb).') => stopped(what, fix);
 const isPlain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isWhole = (x) => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0;
+/** A node's name for a sentence. In a file from elsewhere it can be anything, also what no text can be made of. */
+const called = (n) => (typeof n.name === 'string' && plainly(n.name)) || 'unnamed';
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 function elemBytes(type, compSize) {
@@ -354,7 +356,7 @@ export function readSkeleton(rawBytes) {
 
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
-    if (has(n, 'matrix')) throw broken(`node ${i} (${plainly(n.name ?? '') || 'unnamed'}) uses a matrix, which orc move does not read`, 'Export node transforms as translation, rotation and scale (no matrices).');
+    if (has(n, 'matrix')) throw broken(`node ${i} (${called(n)}) uses a matrix, which orc move does not read`, 'Export node transforms as translation, rotation and scale (no matrices).');
     if (has(n, 'translation')) {
       if (!Array.isArray(n.translation) || n.translation.length !== 3 || !n.translation.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= MAX_COORD)) {
         throw broken(`node ${i} has a broken translation`);
@@ -474,7 +476,7 @@ export function readSkeleton(rawBytes) {
   for (let i = 0; i < jointNodes.length; i++) {
     const nodeIdx = jointNodes[i], rawName = nodes[nodeIdx].name;
     if (typeof rawName !== 'string' || !JOINT_NAME.test(rawName)) {
-      throw broken(`joint node ${nodeIdx} has an invalid name (${JSON.stringify(plainly(rawName ?? ''))}): each joint needs 1 to 64 plain ASCII characters`);
+      throw broken(`joint node ${nodeIdx} has an invalid name (${called(nodes[nodeIdx])}): each joint needs 1 to 64 plain ASCII characters`);
     }
     if (jointByName.has(rawName)) throw broken(`two joints are called ${plainly(rawName)}`, 'Give every joint in the skeleton a unique name.');
     jointIndexByNode.set(nodeIdx, i);
@@ -492,7 +494,7 @@ export function readSkeleton(rawBytes) {
     if (by !== -1 && unevenness(worldMat[by]) > EVEN) {
       while (parent[by] !== -1 && unevenness(worldMat[parent[by]]) > EVEN) by = parent[by];
       const s = restScale[by].map((x) => +x.toPrecision(4));
-      throw broken(`its skeleton is stretched unevenly: node ${by} (${plainly(nodes[by].name ?? '') || 'unnamed'}) has the scale ${s.join(', ')}, and its joints hang on it`, 'Apply the scale in the program that made it, or give all three directions the same one.');
+      throw broken(`its skeleton is stretched unevenly: node ${by} (${called(nodes[by])}) has the scale ${s.join(', ')}, and its joints hang on it`, 'Apply the scale in the program that made it, or give all three directions the same one.');
     }
   }
 

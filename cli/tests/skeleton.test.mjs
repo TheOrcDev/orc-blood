@@ -393,6 +393,15 @@ test('a skeleton that is stretched unevenly is refused with the name of the node
   assert.equal(readSkeleton(rig([1, 1, 1], [1, 1, 1], [1, 1.3, 1])).joints.length, 2);
 });
 
+test('a node whose name is no text is told like any other fault', () => {
+  const odd = { toString: 1 }, rig = (up, joint) => minimalSkinned({ nodes: [{ name: odd, ...up, children: [1] }, { name: 'hips', translation: [0, 1, 0], ...joint }], joints: [1] }).bytes;
+  for (const [bytes, says] of [
+    [rig({ scale: [1, 2, 1] }), /stretched unevenly: node 0 \(unnamed\)/],
+    [rig({ matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }), /node 0 \(unnamed\) uses a matrix/],
+    [rig({}, { name: odd }), /joint node 1 has an invalid name \(unnamed\)/],
+  ]) assert.throws(() => readSkeleton(bytes), (e) => e.name === 'Stopped' && says.test(e.message));
+});
+
 test('decodeMoves rejects truncated, non-finite, duplicate, or out-of-range movement binaries', () => {
   assert.throws(() => decodeMoves(Buffer.alloc(2), 2), /cut off/);
   assert.throws(() => decodeMoves(makeMovesBin([]), 2), /no movements/);
