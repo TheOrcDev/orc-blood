@@ -73,7 +73,7 @@ You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-6
 git clone https://github.com/TheOrcDev/orc-blood
 cd orc-blood
 npm install -g ./cli             # makes the command `orc`; keep this folder
-orc doctor --install             # fetches 470 MB into one folder of yours, 1 GB unpacked (Windows: 940 MB, 1.2 GB)
+orc doctor --install             # fetches 480 MB into one folder of yours, 1 GB unpacked (Windows: 950 MB, 1.2 GB)
 cd ..
 orc new my-game --from space     # or: --from arena
 orc open my-game                 # play it in your browser, Ctrl+C ends it
