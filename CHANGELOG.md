@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- For stretched or squeezed skin, `orc move` now suggests turning the joint less or adjusting the source model's skin weights.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks
