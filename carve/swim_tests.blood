@@ -179,3 +179,139 @@ test "a legless snake and bird rest without sinking and sway their .Swim lines" 
     ])?
     assert put_together(r, strike, 14)[0].p.z > r.bones[0].at.2 + 0.20
 }
+
+priv fn insect() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.14, -0.14), (0.0, 0.15, 0.0), (0.0, 0.15, 0.12)], 0.045, false),
+    line("neck", .Neck, [(0.0, 0.15, 0.15), (0.0, 0.15, 0.22), (0.0, 0.14, 0.28)], 0.03, false),
+    line("hind", .Leg, [(0.04, 0.13, -0.08), (0.14, 0.19, -0.11), (0.20, 0.01, -0.14)], 0.012, true),
+    line("mid", .Leg, [(0.045, 0.13, 0.0), (0.15, 0.19, 0.0), (0.21, 0.01, 0.0)], 0.012, true),
+    line("front", .Leg, [(0.04, 0.13, 0.08), (0.14, 0.19, 0.11), (0.20, 0.01, 0.14)], 0.012, true),
+] }
+priv fn spider() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.14, -0.14), (0.0, 0.14, -0.02), (0.0, 0.14, 0.08)], 0.05, false),
+    line("leg1", .Leg, [(0.04, 0.13, -0.01), (0.16, 0.24, -0.09), (0.25, 0.01, -0.18)], 0.011, true),
+    line("leg2", .Leg, [(0.04, 0.13, -0.01), (0.17, 0.24, -0.03), (0.27, 0.01, -0.06)], 0.011, true),
+    line("leg3", .Leg, [(0.04, 0.13, 0.01), (0.17, 0.24, 0.04), (0.27, 0.01, 0.07)], 0.011, true),
+    line("leg4", .Leg, [(0.04, 0.13, 0.01), (0.16, 0.24, 0.10), (0.25, 0.01, 0.19)], 0.011, true),
+] }
+
+/// Fewest and most feet simultaneously on the ground over one round.
+priv fn planted_range(r: Rig, t: Track) -> (u64, u64) {
+    let (least_on, most_on): (u64, u64) = (99, 0)
+    for k in 0..t.moments - 1 {
+        let (all, down): (Vec<Stand>, u64) = (put_together(r, t, k), 0)
+        for j in 0..r.names.len() {
+            if !std.text.ends_with(r.names[j], ".foot") { continue }
+            if all[j].p.y <= r.bones[j].at.1 + 0.002 * r.tall { down += 1 }
+        }
+        if down < least_on { least_on = down }
+        if down > most_on { most_on = down }
+    }
+    (least_on, most_on)
+}
+
+test "six and eight legs walk in a metachronal wave and trot three and three or four and four" {
+    for (lines, gait, speed, min_down) in [(insect(), Gait.Walk, 0.35f32, 4u64), (insect(), Gait.Trot, 0.75, 3u64), (spider(), Gait.Walk, 0.40, 5u64), (spider(), Gait.Trot, 0.85, 4u64)] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        for name in r.names { assert !std.text.contains(name, ".blade") }
+        let t = tracked(r, "Go", gait, speed)?
+        let (worst, on, deep) = slid(r, t)
+        assert worst < 0.0005 * r.tall
+        assert deep < 0.0005 * r.tall
+        assert on > t.moments
+        let (least_on, _) = planted_range(r, t)
+        assert least_on >= min_down
+        let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+        for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.0001 }
+        for k in 0..t.moments {
+            let all = put_together(r, t, k)
+            for j in 1..all.len() {
+                let up = r.bones[j].up.to_u64()
+                assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001 * r.tall
+            }
+        }
+    }
+    let ri = rig(Figure { lines: insect(), moves: [] })?
+    let ti = tracked(ri, "Scuttle", .Trot, 0.75)?
+    for h in ti.held {
+        let n = ri.names[h.joint]
+        if n == "hind.L.foot" || n == "mid.R.foot" || n == "front.L.foot" { assert h.from < 0.001 }
+        if n == "hind.R.foot" || n == "mid.L.foot" || n == "front.R.foot" { assert (h.from - 0.5).abs() < 0.001 }
+    }
+    let rs = rig(Figure { lines: spider(), moves: [] })?
+    let ts = tracked(rs, "Scuttle", .Trot, 0.85)?
+    for h in ts.held {
+        let n = rs.names[h.joint]
+        if n == "leg1.L.foot" || n == "leg2.R.foot" || n == "leg3.L.foot" || n == "leg4.R.foot" { assert h.from < 0.001 }
+        if n == "leg1.R.foot" || n == "leg2.L.foot" || n == "leg3.R.foot" || n == "leg4.L.foot" { assert (h.from - 0.5).abs() < 0.001 }
+    }
+}
+
+test "a four-legged beast gallops with held feet and airborne suspension, and other counts refuse .Gallop" {
+    let r = rig(Figure { lines: beast(), moves: [] })?
+    let t = tracked(r, "Gallop", .Gallop, 2.6)?
+    let (worst, on, deep) = slid(r, t)
+    assert worst < 0.0005 * r.tall
+    assert deep < 0.0005 * r.tall
+    assert on > t.moments / 2
+    let (least_on, most_on) = planted_range(r, t)
+    assert least_on == 0
+    assert most_on >= 2
+    for h in t.held {
+        let n = r.names[h.joint]
+        if n == "hind.L.foot" { assert h.from < 0.001 }
+        if n == "hind.R.foot" { assert (h.from - 0.12).abs() < 0.01 }
+        if n == "front.L.foot" { assert (h.from - 0.36).abs() < 0.01 }
+        if n == "front.R.foot" { assert (h.from - 0.48).abs() < 0.01 }
+    }
+    let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+    for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.0001 }
+    for k in 0..t.moments {
+        let all = put_together(r, t, k)
+        for j in 1..all.len() {
+            let up = r.bones[j].up.to_u64()
+            if std.text.contains(r.names[j], ".blade") || std.text.contains(r.names[up], ".blade") { continue }
+            assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001 * r.tall
+        }
+    }
+    for (lines, speed) in [(person(), 3.0f32), (insect(), 0.75), (spider(), 0.85)] {
+        let bad = try { let rx = rig(Figure { lines: lines.clone(), moves: [] })? ; let _ = tracked(rx, "Gallop", .Gallop, speed)? ; "" } catch { Error { detail, .. } => detail }
+        assert std.text.contains(bad, ".Gallop")
+        assert std.text.contains(bad, ".Trot")
+    }
+}
+
+test "two single legs land half a round apart, and four single legs keep shoulder blades" {
+    let two_single: Vec<Line> = [
+        line("back", .Back, [(0.0, 0.98, 0.0), (0.0, 1.18, 0.0), (0.0, 1.38, -0.01)], 0.14, false),
+        line("leg_l", .Leg, [(0.10, 0.94, 0.0), (0.10, 0.50, 0.015), (0.10, 0.08, -0.03), (0.10, 0.025, 0.11)], 0.07, false),
+        line("leg_r", .Leg, [(-0.10, 0.94, 0.0), (-0.10, 0.50, 0.015), (-0.10, 0.08, -0.03), (-0.10, 0.025, 0.11)], 0.07, false),
+    ]
+    let r2 = rig(Figure { lines: two_single, moves: [] })?
+    let t2 = tracked(r2, "Walk", .Walk, 1.4)?
+    let (w2, _, d2) = slid(r2, t2)
+    assert w2 < 0.0005 * r2.tall
+    assert d2 < 0.0005 * r2.tall
+    for h in t2.held {
+        if r2.names[h.joint] == "leg_l.heel" { assert h.from < 0.001 }
+        if r2.names[h.joint] == "leg_r.heel" { assert (h.from - 0.5).abs() < 0.001 }
+    }
+    let bad2 = try { let _ = tracked(r2, "Gallop", .Gallop, 3.0)? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(bad2, ".Trot")
+
+    let four_single: Vec<Line> = [
+        line("back", .Back, [(0.0, 0.24, -0.13), (0.0, 0.25, -0.05), (0.0, 0.246, 0.03), (0.0, 0.24, 0.105)], 0.05, false),
+        line("front_l", .Leg, [(0.035, 0.211, 0.135), (0.035, 0.136, 0.088), (0.035, 0.051, 0.126), (0.035, 0.012, 0.134)], 0.017, false),
+        line("front_r", .Leg, [(-0.035, 0.211, 0.135), (-0.035, 0.136, 0.088), (-0.035, 0.051, 0.126), (-0.035, 0.012, 0.134)], 0.017, false),
+        line("hind_l", .Leg, [(0.039, 0.238, -0.135), (0.039, 0.155, -0.077), (0.039, 0.083, -0.156), (0.039, 0.012, -0.128)], 0.02, false),
+        line("hind_r", .Leg, [(-0.039, 0.238, -0.135), (-0.039, 0.155, -0.077), (-0.039, 0.083, -0.156), (-0.039, 0.012, -0.128)], 0.02, false),
+    ]
+    let r4 = rig(Figure { lines: four_single, moves: [] })?
+    let blades: u64 = 0
+    for name in r4.names { if std.text.contains(name, ".blade") { blades += 1 } }
+    assert blades == 2
+    let t4 = tracked(r4, "Gallop", .Gallop, 2.6)?
+    let (w4, _, d4) = slid(r4, t4)
+    assert w4 < 0.0005 * r4.tall
+    assert d4 < 0.0005 * r4.tall
+}
