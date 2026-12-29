@@ -93,7 +93,7 @@ pub struct Lamp {
     /// What is nearer to it than this, in metres, throws no shadow from it: its own flame, glass and handle.
     pub clear: f32 = 0.15
     /// It is never left out for what only glows: a warning light, a beacon, the lamp over the goal. Of more such lamps than a level
-    /// has room for, those that count most for what the camera sees are kept.
+    /// has room for, those that count most for what the camera sees are kept. A lamp that `casts` is one of them too.
     pub priority: bool = false
 }
 
