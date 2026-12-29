@@ -43,9 +43,10 @@ pub struct Pose { pub turn: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }, pub by: V3 = V3 
 /// One joint of a skeleton: `up` is the number of the joint it hangs on, -1 for the first; its place; and the piece of the body that goes with it, as a
 /// round stick from `a` to `b` of radius `r`. A corner goes with the sticks that it is nearest to; `soft`: how many metres wide it goes over from one to the
 /// next, 0 leaves that to orc. `zone`: it moves only the skin for which the shape's `zone` says the same number, so parts that slide past each other stay
-/// rigid; skin in a zone that no stick has goes with the nearest, whichever it is.
+/// rigid; skin in a zone that no stick has goes with the nearest, whichever it is. `side`: one of a pair of limbs, at so
+/// many metres from the middle of the body, below 0 on the right: towards the middle it lets go of the skin, so that a breastbone doesn't go with both elbows.
 @derive(Copy)
-pub struct Bone { pub up: i32, pub at: (f32, f32, f32), pub a: (f32, f32, f32), pub b: (f32, f32, f32), pub r: f32, pub soft: f32 = 0.0, pub zone: u32 = 0 }
+pub struct Bone { pub up: i32, pub at: (f32, f32, f32), pub a: (f32, f32, f32), pub b: (f32, f32, f32), pub r: f32, pub soft: f32 = 0.0, pub zone: u32 = 0, pub side: f32 = 0.0 }
 
 pub fn low(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
 pub fn high(a: f32, b: f32) -> f32 { if a > b { a } else { b } }

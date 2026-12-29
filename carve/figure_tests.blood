@@ -158,3 +158,17 @@ test "a part in a zone of its own is rigid, however near the next one is" {
     let any = goes_with(r, near, 7, "boom")
     assert any > 0.05 && any < 0.95
 }
+test "the breastbone goes with the chest and not with the elbows beside it, and each limb with itself" {
+    let r = rig(Figure { lines: beast(), moves: [] })?
+    for i in 0..r.names.len() {
+        if r.names[i] != "front.L.lower" { continue }
+        let elbow = v(r.bones[i].at)
+        // right between both elbows, far below the line of the back
+        let between_them = at3(0.0, elbow.y, elbow.z)
+        assert goes_with(r, between_them, 0, ".upper") + goes_with(r, between_them, 0, ".lower") + goes_with(r, between_them, 0, ".blade") < 0.02
+        assert goes_with(r, elbow, 0, "front.L.upper") + goes_with(r, elbow, 0, "front.L.lower") > 0.9
+        // and no jump on the way from one to the other
+        let was = goes_with(r, between_them, 0, "chest")
+        for k in 1..41u64 { let now = goes_with(r, between_them.lerp(elbow, k.to_f32() / 40.0), 0, "chest") ; assert (now - was).abs() < 0.15 ; was = now }
+    }
+}

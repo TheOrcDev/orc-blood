@@ -132,6 +132,11 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
                 names.push("$name.blade")
                 bones.push(Bone { zone: l.zone, ..stick(up, top, line[0], l.thick * 1.4, 0.6) })
             }
+            // how near its line comes to the middle of the body
+            let inner: f32 = 1.0e30
+            for p in line { inner = low(inner, p.x.abs()) }
+            let aside = if l.does == .Leg || l.does == .Arm { inner * side } else { 0.0 }
+            if blade.is_some() { bones[bones.len() - 1].side = aside }
             let row = Row { does: l.does, first: bones.len(), on, blade, side, pair: 0, line: line.clone() }
             for i in 0..joints_of(row) {
                 let foot = l.does == .Leg && i + 1 == n
@@ -139,7 +144,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
                 let sole = l.does == .Leg && i + 2 == n
                 let end = if sole { let d = line[i + 1].distance(line[i]) ; line[i].lerp(line[i + 1], 1.0 - low(0.9 * l.thick / d, 0.5)) } else if i + 1 < n { line[i + 1] } else if foot { line[i].add(at3(0.0, 0.0, l.thick * 1.4)) } else if n > 1 { line[i].add(line[i].sub(line[i - 1]).unit().mul(l.thick)) } else { line[i] }
                 names.push(if l.does == .Back || l.does == .Neck { called(l, i, n) } else if joints_of(row) == 1 { name.clone() } else { "$name.${called(l, i, n)}" })
-                bones.push(Bone { zone: l.zone, ..stick(if i > 0 { bones.len().to_i32() - 1 } else if blade is .Some(b) { b.to_i32() } else { up }, line[i], end, l.thick, if l.does == .Back || l.does == .Neck { 0.5 } else { 0.35 }) })
+                bones.push(Bone { zone: l.zone, side: aside, ..stick(if i > 0 { bones.len().to_i32() - 1 } else if blade is .Some(b) { b.to_i32() } else { up }, line[i], end, l.thick, if l.does == .Back || l.does == .Neck { 0.5 } else { 0.35 }) })
             }
             homes.push((name.clone(), rows.len()))
             rows.push(row)
