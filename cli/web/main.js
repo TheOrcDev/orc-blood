@@ -154,16 +154,21 @@ function sounds({ game, module, settings }) {
       if (order.length === toneIndices.length) startTones(order);      // all of them are asked for at once, in the order in which they are wanted
     });
   };
+  const ownsM = () => settings.actions.some((a) => a.keys.includes('KeyM'));
   const sign = document.querySelector('#sound');
   let gone = 0;
   const show = () => { sign.textContent = s.off ? 'Sound off (M)' : 'Sound on (M)'; sign.hidden = false; clearTimeout(gone); gone = setTimeout(() => { sign.hidden = true; }, 1500); };
   // If it was turned off another day, nobody should look for the reason.
-  const s = new Sounds(game.sounds, make, { keep: !own, used: () => { if (s.off) show(); } });
+  const s = new Sounds(game.sounds, make, { keep: !ownsM(), used: () => { if (s.off) show(); } });
+  settings.onBindingsChanged = () => {
+    s.rememberMute(!ownsM());
+    if (ownsM()) sign.hidden = true;
+  };
   s.preloadFiles = [...preloadFiles];
   s.fetch = () => lazyFiles.forEach(fetched);
   for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
-  addEventListener('keydown', (e) => { if (!settings.open && !settings.actions.some((a) => a.keys.includes('KeyM')) && s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
+  addEventListener('keydown', (e) => { if (!settings.open && !ownsM() && s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
   window.orcSound = { stats: () => s.report() };
   return s;
 }

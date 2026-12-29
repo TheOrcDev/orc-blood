@@ -820,3 +820,46 @@ test('live controls: pad, look, rebinding, display, reset and tool isolation', a
     assert.ok(await page.evaluate(async () => (await window.orc).ok && !document.querySelector('#controls')));
   } finally { await browser.close(); await o.end(); g.end(); }
 });
+
+test('live controls: mute is remembered until M belongs to an action', async () => {
+  const g = game(({ swap, write }) => {
+    swap('game/web.blood', 'priv fn copy_out', 'fn copy_out');
+    write('game/sounds.blood', String.raw`namespace game
+@export("orc_sounds")
+pub fn c_sounds(mut out: [u8]) -> u32 { copy_out(mut out, r#"[{"name":"hit","loops":false,"vary":0}]"#) }
+@export("orc_sound")
+pub fn c_sound(_i: u32, mut out: [f32]) -> u32 {
+    if out.len() > 0 { out[0] = 0.0 }
+    1
+}
+@export("orc_heard")
+pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\n") }
+`);
+  });
+  const o = await start(g), browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1650, height: 962 } });
+    const ready = () => page.waitForFunction(() => window.orcSound?.stats().requested > 0);
+    const mute = () => page.evaluate(() => localStorage.getItem('orc sound'));
+    await page.goto(o.url);
+    await ready();
+    await page.keyboard.press('KeyM');
+    assert.equal(await mute(), 'off');
+    await page.reload();
+    await ready();
+    await page.locator('#sound').waitFor();
+    assert.match(await page.locator('#sound').innerText(), /Sound off/);
+    await page.locator('#controls').click();
+    await page.getByRole('button', { name: /^right keys/ }).click();
+    await page.keyboard.press('KeyM');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('KeyM');
+    assert.ok(await until(async () => /place 0\.[1-9]|place 0\.0[1-9]/.test(await wordsOf(page))));
+    assert.equal(await mute(), 'off', 'using M to play leaves the mute preference alone');
+    await page.locator('#controls').click();
+    await page.getByText('Reset defaults').click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('KeyM');
+    assert.equal(await mute(), 'on');
+  } finally { await browser.close(); await o.end(); g.end(); }
+});

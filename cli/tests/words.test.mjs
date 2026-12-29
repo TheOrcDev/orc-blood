@@ -270,6 +270,8 @@ import { bindings, sample } from '../web/controls.js';
 test('a standard pad has a dead zone and a turn limit per step', () => {
   const pad = (axes) => sample({ axes, buttons: [{ pressed: true }, { value: 0.1 }] });
   assert.deepEqual(sample().look, [0, 0]);
+  assert.deepEqual(sample({ buttons: [null] }), sample({}));
+  for (const pads of ['abc', [0, 1, 2]]) assert.equal(bindings([{ name: 'length' }], JSON.stringify({ pads })).pads.size, 0);
   assert.deepEqual(pad([0, 0, 0.19, 0]).look, [0, 0]);
   const diagonal = pad([-0.5, 0.9, 1, -1]);
   assert.deepEqual([...diagonal.held], [0, 13, 14]);

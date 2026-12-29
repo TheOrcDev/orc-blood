@@ -23,8 +23,9 @@ export function bindings(actions, text = '') {
   let saved;
   try { if (typeof text === 'string' && text.length <= 16384) saved = JSON.parse(text); } catch { /* use defaults */ }
   const keys = new Map(), pads = new Map();
+  const read = (map, name) => map && typeof map === 'object' && !Array.isArray(map) && Object.hasOwn(map, name) ? map[name] : undefined;
   for (const { name } of actions) {
-    const key = saved?.keys?.[name], pad = saved?.pads?.[name];
+    const key = read(saved?.keys, name), pad = read(saved?.pads, name);
     if (keyCode(key)) keys.set(name, key);
     if (button(pad)) pads.set(name, pad);
   }
@@ -34,7 +35,7 @@ export function bindings(actions, text = '') {
 /** Poll once per picture. Direction buttons and the left stick mean the same thing. */
 export function sample(pad) {
   const held = new Set(), axes = pad?.axes ?? [];
-  pad?.buttons.forEach((b, n) => { if (b.pressed || b.value >= 0.5) held.add(n); });
+  pad?.buttons?.forEach((b, n) => { if (b?.pressed || b?.value >= 0.5) held.add(n); });
   [ -axes[1], axes[1], -axes[0], axes[0] ].forEach((value, i) => { if (value >= 0.5) held.add(12 + i); });
   const x = axes[2] || 0, y = axes[3] || 0, r = Math.hypot(x, y);
   const speed = r > 0.2 ? 0.05 * (Math.min(1, r) - 0.2) / (0.8 * r) : 0;
@@ -99,7 +100,9 @@ export function controls(about, words, taps, pause) {
   apply();
   const change = () => {
     const index = [...list.children].indexOf(document.activeElement);
+    const hadM = actions.some((a) => a.keys.includes('KeyM'));
     apply();
+    if (hadM !== actions.some((a) => a.keys.includes('KeyM'))) api.onBindingsChanged?.();
     if (index >= 0) list.children[index].focus();
     try { localStorage.setItem(key, JSON.stringify({ ...prefs, keys: Object.fromEntries(prefs.keys), pads: Object.fromEntries(prefs.pads) })); }
     catch { note.textContent = 'This browser could not keep the settings for your next visit.'; }
@@ -116,9 +119,15 @@ export function controls(about, words, taps, pause) {
     taps.clear();
     panel.showModal();
   };
-  done.onclick = () => panel.close();
-  panel.onclose = () => { cancel(); pause(); taps.clear(); document.querySelector('canvas').focus(); };
-  panel.oncancel = (e) => { if (capture) { e.preventDefault(); cancel(); } };
+  // A dialog's close event runs later and could erase the first tap back in the game.
+  const close = () => {
+    cancel();
+    pause();
+    panel.close();
+    document.querySelector('canvas').focus();
+  };
+  done.onclick = close;
+  panel.oncancel = (e) => { e.preventDefault(); if (capture) cancel(); else close(); };
   panel.onkeydown = (e) => {
     e.stopPropagation();
     if (!capture) return;
@@ -140,11 +149,11 @@ export function controls(about, words, taps, pause) {
     pad = sample(device);
     const pressed = [...pad.held].filter((b) => !previous.has(b));
     previous = pad.held;
-    if (pressed.includes(8)) { if (panel.open) panel.close(); else open.click(); return; }
+    if (pressed.includes(8)) { if (panel.open) close(); else open.click(); return; }
     if (!panel.open) { for (const b of pressed) taps.add(b); return; }
     const b = pressed[0];
     if (capture?.kind === 'pads' && button(b)) { prefs.pads.set(capture.name, b); change(); }
-    else if (b === 1) { if (capture) cancel(); else panel.close(); }
+    else if (b === 1) { if (capture) cancel(); else close(); }
     else if (!capture && b === 0) document.activeElement?.click();
     else if (!capture && b >= 12 && b <= 15) move(b === 12 || b === 14 ? -1 : 1);
   };
@@ -152,7 +161,7 @@ export function controls(about, words, taps, pause) {
   addEventListener('blur', () => { active = false; clear(); });
   addEventListener('focus', () => { active = true; });
   document.addEventListener('visibilitychange', clear);
-  return {
+  const api = {
     show() { open.hidden = false; }, poll,
     get open() { return panel.open; }, get actions() { return actions; },
     get look() { return pad.look; },
@@ -162,4 +171,5 @@ export function controls(about, words, taps, pause) {
       return bits;
     },
   };
+  return api;
 }
