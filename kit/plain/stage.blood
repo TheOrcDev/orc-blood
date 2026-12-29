@@ -51,16 +51,43 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
         s.painter.paint_with(mut s.cast[0], p, width, height)
     }
 }
+/// File numbers used by a picture, including figures that only lend a joint to something else.
+fn places_in(p: kit.Picture, models: u64, figures: [str]) -> Vec<u64> {
+    let places: Vec<u64> = []
+    for t in p.things { if t.shape is .Model(m) && m.to_u64() < models { places.push(m.to_u64()) } }
+    for h in p.held { if h.thing.shape is .Model(m) && m.to_u64() < models { places.push(m.to_u64()) } }
+    if figures.is_empty() { return places }
+    let used: Vec<str> = []
+    for a in p.actors { used.push(a.seen(1.0).file.clone()) }
+    for h in p.held { used.push(h.by.seen(1.0).file.clone()) }
+    for b in p.borne { used.push(b.by.seen(1.0).file.clone()) }
+    for s in p.sprites_on { used.push(s.by.seen(1.0).file.clone()) }
+    for l in p.lines {
+        for e in [l.from.clone(), l.to.clone()] { if e.by is .Some(a) { used.push(a.seen(1.0).file.clone()) } }
+    }
+    for k in 0..figures.len() { if used.contains(figures[k]) { places.push(models + k) } }
+    places
+}
+/// Models and figures that the current picture can do without. A name in use under any number is in use under all of them.
+pub fn spare<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let w = std.json.Writer.new()
+    w.begin_array()
+    let figures = kit.Game.figures<G>()
+    let places = places_in(s.run.preview(1.0), s.files.len(), figures)
+    let used = [s.file_name(n) for n in places]
+    for n in 0..s.files.len() + figures.len() {
+        let f = s.file_name(n)
+        if !used.contains(f) && !s.painter.reflections.files.contains(f) { w.str(f) }
+    }
+    w.end_array()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(w.finish()))
+}
 /// What a picture shows of the files that may come later.
 priv fn Stage.looks_for<G: kit.Game>(mut s: Stage<G>, p: kit.Picture) {
     if !s.order.open.contains(true) { return }
-    let places: Vec<u64> = []
-    for t in p.things { if t.shape is .Model(m) { places.push(m.to_u64()) } }
-    for h in p.held { if h.thing.shape is .Model(m) { places.push(m.to_u64()) } }
-    // a number that no model has isn't a figure's
-    places = [n for n in places if n < s.files.len()]
-    let figures = G.figures()
-    for a in p.actors { let file = a.seen(1.0).file ; for k in 0..figures.len() { if figures[k] == file { places.push(s.files.len() + k) } } }
+    let places = places_in(p, s.files.len(), G.figures())
     s.order.shows(places)
 }
 /// Whether a later file is here with all its pictures, now that something came.

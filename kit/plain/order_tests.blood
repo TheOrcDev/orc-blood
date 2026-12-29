@@ -157,3 +157,15 @@ test "a picture that lacks a later file isn't drawn, and the game waits until th
     assert (try std.text.from_utf8_slice(said[0..n])) is .Ok(t) && t.contains("nowhere.glb") && !t.contains("second.glb")
     free<TwoRooms>(h)
 }
+
+test "the list of spare files follows the picture" {
+    let h = new_game<TwoRooms>(1, 1)
+    let out = Vec.filled(256, 0u8)
+    let n = spare<TwoRooms>(h, mut out).to_u64()
+    assert (try std.text.from_utf8_slice(out[0..n])) is .Ok(t) && t.contains("second.glb") && t.contains("third.glb") && !t.contains("first.glb")
+    step<TwoRooms>(h, kit.Moves {})
+    step<TwoRooms>(h, kit.Moves {})
+    let k = spare<TwoRooms>(h, mut out).to_u64()
+    assert (try std.text.from_utf8_slice(out[0..k])) is .Ok(t) && !t.contains("second.glb") && t.contains("third.glb")
+    free<TwoRooms>(h)
+}

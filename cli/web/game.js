@@ -4,7 +4,7 @@
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
 const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
@@ -328,6 +328,15 @@ export class Game {
     const v = this.i.floats('orc_auto', 6, this.h);
     if (v.length !== 6) return null;
     return { held: v[0] >>> 0, look: [v[1], v[2]], point: [v[3], v[4]], wheel: v[5] };
+  }
+  /** Which models and figures the current picture can do without. */
+  spare() {
+    if (!this.i.has('orc_spare') || this.about.later) return [];
+    const text = this.i.text('orc_spare', this.h);
+    let list;
+    try { list = JSON.parse(text); } catch { list = null; }
+    if (!Array.isArray(list) || list.some((f) => typeof f !== 'string' || !f || !inside(f))) throw new GameError('orc_spare needs a JSON list of file names below assets/', 'Use the same names as orc_want, without .. or a leading slash.');
+    return [...new Set(list.filter((f) => !f.startsWith('engine/')))];
   }
   /** Files the game has asked for since the last call: [{ i, path }]. */
   wants() {

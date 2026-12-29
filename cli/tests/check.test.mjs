@@ -1,7 +1,7 @@
 // orc check with the test game, whole and broken in each way it knows. Needs the tools and the browser.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { judge, plainNumbers } from '../lib/check.mjs';
+import { judge, laterHint, plainNumbers } from '../lib/check.mjs';
 import { Stage } from '../lib/stage.mjs';
 import { game, says } from './kit.mjs';
 import { link } from './windows.mjs';
@@ -214,4 +214,20 @@ test('replay render checkpoints catch late render failures and reuse one browser
     assert.ok(answer.checks.some((c) => c.name === 'checkpoints' && !c.ok), JSON.stringify(answer.checks));
     assert.ok(answer.problems.some((p) => /plays\/one\.play/.test(p.where ?? '') && /simulated reset failure/.test(p.what)), JSON.stringify(answer.problems));
   } finally { resetFail.end(); }
+});
+
+test('a later list counts only available files, with the soonest needed in any kept play first', () => {
+  const g = game(({ write }) => {
+    write('assets/first.glb', Buffer.alloc(6e6));
+    write('assets/second.glb', Buffer.alloc(4e6));
+    write('assets/other.glb', 'x');
+  });
+  try {
+    assert.equal(laterHint(g.at, ['first.glb', 'missing.glb'], []), null);
+    const spare = ['other.glb', 'first.glb', 'second.glb'];
+    const hint = laterHint(g.at, spare, [{ needed: [['first.glb', 40], ['second.glb', 90]] }, { needed: [['second.glb', 3]] }]);
+    assert.match(hint.what, /10.0 MB/);
+    assert.ok(hint.fix.includes('.later(["second.glb","first.glb","other.glb"])'));
+    assert.match(laterHint(g.at, spare, []).fix, /declaration order/);
+  } finally { g.end(); }
 });

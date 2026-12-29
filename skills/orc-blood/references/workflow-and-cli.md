@@ -76,7 +76,7 @@ Measures a `.glb` model or skeleton figure (metres, facing, triangles, holes, no
 Serves the game in the built-in WebGPU browser runner and rebuilds live on file save (`Ctrl+C` stops it). Do not run `orc open` yourself and leave it hanging — give the exact `orc open /full/path/to/game` line as the last line of your answer to the user.
 
 ### `orc publish [--out FOLDER] [--one-file [--out FILE.html]] [--json]`
-Runs full `orc check`, bundles the game + built-in WebGPU browser runner + `licences.html` into `publish/` (or a single double-clickable `publish.html` with `--one-file`), and smoke-opens it once. Puts nothing online.
+Runs full `orc check`, bundles the game + built-in WebGPU browser runner + `licences.html` into `publish/` (or a single double-clickable `publish.html` with `--one-file`), and smoke-opens it once. Puts nothing online. The folder report shows the packed size before the first picture (`startup.bytes`) and the whole folder (`bytes`). A single page downloads in full.
 - Requires a `CREDITS.md` line for every file (or folder) under `assets/`:
   ```text
   - assets/ship.glb: Author Name, Source URL or "made here", MIT

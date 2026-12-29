@@ -420,6 +420,8 @@ function live({ game, host, module, letters, words }, cover) {
       all = await settled();
     }
     if (!running) return;
+    // A visitor can be several steps into the game when the tools see the canvas. Record the boundary here.
+    performance.mark('orc-first-picture', { detail: coming.wanted });
     cover.end();
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
@@ -566,7 +568,7 @@ function driven({ game, host, words, module, letters, card }) {
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
       const stats = game.drawStats();
-      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), words: words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
+      return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), words: words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
     },
   };
 }

@@ -320,13 +320,18 @@ pub fn Run.eye<G: Game>(mut r: Run<G>) -> Camera {
     if r.seen != r.steps + 1 { r.picture(1.0) }
     r.free ?? r.camera
 }
-/// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
-pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
+/// The picture as the game gave it, for tools that must leave the camera and problems alone.
+pub fn Run.preview<G: Game>(r: Run<G>, between: f32) -> Picture {
     let p = Picture.new()
     p.words.own_letters = r.own_letters
     p.between = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
     p.time = ((r.steps.to_f64() - 1.0 + p.between.to_f64()).max(0.0) * STEP.to_f64()).to_f32()
     r.game.draw(mut p)
+    p
+}
+/// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
+pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
+    let p = r.preview(between)
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
     if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.lines.len() > 0 {
