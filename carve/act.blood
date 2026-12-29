@@ -89,7 +89,7 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
 /// Leans an upright figure ahead from the hips, and its head back up again.
 priv fn bow(r: Rig, mut p: Pose3, by: f32) {
     p.turns[0] = at3(by, 0.0, 0.0)
-    for j in 0..r.names.len() { if r.names[j] == "head" { p.turns[j] = at3(-0.8 * by, 0.0, 0.0) } }
+    for l in r.rows { if l.does == .Neck { p.turns[l.first + joints_of(l) - 1] = at3(-0.8 * by, 0.0, 0.0) } }
 }
 priv fn number(name: str, at: f32, p: V3, most: f32) -> V3 fails { Error } {
     if !(p.x.abs() <= most && p.y.abs() <= most && p.z.abs() <= most) { fail beyond("$name has a number in its key at $at s that is none, or far too large") }
@@ -107,9 +107,8 @@ priv fn limb_of(r: Rig, name: str, limb: str) -> u64 fails { Error } {
     for i in 0..r.rows.len() {
         let l = r.rows[i]
         if l.does != .Arm && l.does != .Leg { continue }
-        let own = std.text.replace(r.names[l.first], ".upper", "")
-        if own == limb { return i }
-        all = if all == "" { own } else { "$all, $own" }
+        if l.name == limb { return i }
+        all = if all == "" { l.name.clone() } else { "$all, ${l.name}" }
     }
     fail beyond("$name speaks of a limb $limb, and it has none of that name. Its arms and legs are: ${if all == "" { "none" } else { all }}")
 }
@@ -286,7 +285,7 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
         let (one, two) = if next < all.len() { (next - 1, next) } else { (all.len() - 1, all.len() - 1) }
         let s = if one == two || all[two].at <= all[one].at { 1.0f32 } else { held((t - all[one].at) / (all[two].at - all[one].at), 0.0, 1.0) }
         let (now, short, which) = posed(r, all[one], all[two], s, mut trail)
-        if short > 0.02 * r.reach(which) { fail beyond("in $name at $t s ${std.text.replace(r.names[r.rows[which].first], ".upper", "")} is $short m too short for where it has to be, for it reaches ${r.reach(which)} m: a nearer place, or the body nearer to it with .Body") }
+        if short > 0.02 * r.reach(which) { fail beyond("in $name at $t s ${r.rows[which].name} is $short m too short for where it has to be, for it reaches ${r.reach(which)} m: a nearer place, or the body nearer to it with .Body") }
         moments.push(now)
     }
     // a foot is held as long as its print stays and nothing flies
@@ -397,11 +396,9 @@ pub fn rested(r: Rig, name: str, with: Vec<Do> = []) -> Track fails { Error } {
         let a = TAU * (k % count).to_f32() / count.to_f32()
         let (breath, slow) = ((2.0 * a).sin(), a.sin())
         let p = Pose3 { at: 0.0, comes: .Even, turns: [at3(0.0, 0.0, 0.0) for _ in 0..r.bones.len()], body: at3(0.006 * r.tall * slow, 0.003 * r.tall * (breath - 1.0), 0.0), air: 0.0, aims: [Aim.Free for _ in 0..r.rows.len()] }
-        for j in 0..r.names.len() {
-            if r.names[j] == "chest" { p.turns[j] = at3(-0.9 * breath, 0.6 * slow, 0.0) }
-            if r.names[j] == "head" { p.turns[j] = at3(0.7 * breath + 0.8 * slow, 4.0 * (a - 0.5).sin(), 0.0) }
-        }
         for l in r.rows {
+            if l.does == .Back { p.turns[l.first + joints_of(l) - 1] = at3(-0.9 * breath, 0.6 * slow, 0.0) }
+            if l.does == .Neck { p.turns[l.first + joints_of(l) - 1] = at3(0.7 * breath + 0.8 * slow, 4.0 * (a - 0.5).sin(), 0.0) }
             if l.does == .Arm { p.turns[l.first] = at3(0.8 * (2.0 * a - 0.6).sin(), 0.0, 0.0) ; p.turns[l.first + 1] = at3(-6.0 - 1.2 * (2.0 * a - 0.9).sin(), 0.0, 0.0) }
             if l.does == .Follow { for i in 0..l.line.len() - 1 { let u = (i + 1).to_f32() / l.line.len().to_f32() ; p.turns[l.first + i] = at3(2.0 * u * (2.0 * a - 2.0 * u).sin(), 6.0 * u * (a - 2.4 * u).sin(), 0.0) } }
         }

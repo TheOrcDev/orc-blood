@@ -8,9 +8,9 @@ namespace carve
 /// tail or a chain, from where it hangs to its end. `.Stiff`: goes along with what it hangs on.
 @derive(Copy, Eq)
 pub enum Does { Back, Neck, Leg, Arm, Follow, Stiff }
-/// `points`: joint after joint. `thick`: the radius of the body around them. `both`: the same once more on the other side. `on`: the name of the line that it hangs on, at
+/// `points`: joint after joint (for `Shape`). `joints`: joint names from an existing .glb (for `Moves`). `thick`: the radius of the body around them (for `Shape`). `both`: the same once more on the other side. `on`: the name of the line that it hangs on, at
 /// the joint that is nearest; left out, it is the back, or the first line where there is none. `zone`: it moves only what the shape's own `zone` gives this number.
-pub struct Line { pub name: str, pub does: Does, pub points: Vec<(f32, f32, f32)>, pub thick: f32, pub both: bool = false, pub on: str = "", pub zone: u32 = 0 }
+pub struct Line { pub name: str, pub does: Does, pub points: Vec<(f32, f32, f32)> = [], pub joints: Vec<str> = [], pub thick: f32 = 0.0, pub both: bool = false, pub on: str = "", pub zone: u32 = 0 }
 /// In what order the feet come down. `.Walk`: one after the other. `.Trot`: two and two, crosswise; on two legs that is running.
 @derive(Copy, Eq)
 pub enum Gait { Walk, Trot }
@@ -50,8 +50,8 @@ priv fn aimed(from: V3, to: V3) -> Turn {
 /// Where a joint is, in the world.
 @derive(Copy)
 priv struct Stand { p: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }, q: Turn = Turn {} }
-/// A line as it is worked with: `first` of its joints, the joint that it hangs on, which side, which pair of legs from behind.
-priv struct Row { does: Does, first: u64, on: u64, blade: Option<u64>, side: f32, pair: u64, line: Vec<V3> }
+/// A line as it is worked with: `name`, `first` of its joints, the joint that it hangs on, which side, which pair of legs from behind.
+priv struct Row { name: str, does: Does, first: u64, on: u64, blade: Option<u64>, side: f32, pair: u64, line: Vec<V3> }
 /// A skeleton with what the movements have to know of it. `tall`: how high its hips are over its feet. `upright`: its back stands.
 pub struct Rig { pub names: Vec<str>, pub bones: Vec<Bone>, rows: Vec<Row>, pairs: u64, pub tall: f32, upright: bool }
 /// A joint that stays at its place in the world, or beside the joint `on`, from one share of a clip to another; `to` lies above 1 where that goes over the seam of a round.
@@ -86,6 +86,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
     if backs > 1 { fail beyond("it has $backs lines that do .Back: at most one") }
     for i in 0..c.lines.len() { if c.lines[i].does != .Back { order.push(i) } }
     for l in c.lines {
+        if l.joints.len() > 0 { fail beyond("its line ${l.name} gives joints, and a Shape uses points: use impl carve.Moves with orc move for an existing skeleton") }
         let n = l.points.len()
         if n < least(l.does) || n > most(l.does) { fail beyond("its line ${l.name} has $n points: it needs ${least(l.does)} to ${most(l.does)}") }
         if !(l.thick > 0.0 && l.thick < 100.0) { fail beyond("thick of its line ${l.name} has to be above 0") }
@@ -139,7 +140,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
             for p in line { inner = low(inner, p.x.abs()) }
             let aside = if l.does == .Leg || l.does == .Arm { inner * side } else { 0.0 }
             if blade.is_some() { bones[bones.len() - 1].side = aside }
-            let row = Row { does: l.does, first: bones.len(), on, blade, side, pair: 0, line: line.clone() }
+            let row = Row { name: name.clone(), does: l.does, first: bones.len(), on, blade, side, pair: 0, line: line.clone() }
             for i in 0..joints_of(row) {
                 let foot = l.does == .Leg && i + 1 == n
                 // the stick before the foot ends short of it, or the tip of the foot would go half with the sole; and so does the shin before a heel that rolls
