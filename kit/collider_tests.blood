@@ -1,0 +1,46 @@
+namespace kit
+
+fn ground_vertex(i: u64, j: u64) -> Vec3 {
+    let (x, z) = (i.to_f32(), j.to_f32())
+    vec3(x, (x * 0.4).sin() + (z * 0.45).cos(), z)
+}
+fn arena_of(cols: u64, rows: u64) -> Mesh {
+    let m = Mesh.new()
+    for j in 0..(rows - 1) {
+        for i in 0..(cols - 1) {
+            m.quad(ground_vertex(i, j), ground_vertex(i, j + 1), ground_vertex(i + 1, j + 1), ground_vertex(i + 1, j))
+        }
+    }
+    m
+}
+test "a tree of two thousand faces gives the same answer as every triangle in order" {
+    let .Some(g) = mesh_collider(arena_of(41, 26), Surface { tag: 4 }) else { assert false ; return }
+    let rng = std.rand.seeded(143)
+    let tried = 0u64
+    for _ in 0..500u64 {
+        let r = ray(vec3(rng.range_f32(-2.0, 40.0), 6.0, rng.range_f32(-2.0, 25.0)), vec3(rng.range_f32(-1.0, 1.0), -1.0, rng.range_f32(-1.0, 1.0)))
+        for radius in [0.0f32, 0.4] {
+            let q = GroundQuery { r, radius, limit: 30.0, reach: 30.0 }
+            let slow = GroundQuery { r, radius, limit: 30.0, reach: 30.0 }
+            g.trace(mut q)
+            for i in 0..g.faces.len() { try_face(mut slow, g.faces[i], i) }
+            assert slow.best == q.best
+            tried += q.tried
+        }
+    }
+    assert tried < 100000
+}
+test "the first triangle wins ties and a ball hits even a bare edge" {
+    let m = Mesh.new()
+    m.join(0, 0, 0)
+    for _ in 0..16u64 { m.triangle(Vec3 {}, RIGHT, AHEAD) }
+    let .Some(g) = mesh_collider(m, Surface {}) else { assert false ; return }
+    assert g.set_surface(1, Surface { tag: 8 })
+    let .Some(h) = g.ray(ray(vec3(0.25, 2.0, -0.5), DOWN), 2.0) else { assert false ; return }
+    assert h.which == 1 && h.surface.tag == 8 && h.normal == UP
+    let .Some(edge) = g.first_ball(ray(vec3(0.5, 2.0, 0.3), DOWN), 0.5, 100000.0) else { assert false ; return }
+    assert near(edge.far, 1.6) && near3(edge.at, vec3(0.5, 0.0, 0.0))
+    assert g.first_ball(ray(edge.at, UP), 0.2, 1.0).is_some()
+    m.indices[0] = 100000
+    assert mesh_collider(m, Surface {}).is_none()
+}

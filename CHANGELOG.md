@@ -14,6 +14,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.mesh_collider(mesh, surface)` searches a tree of boxes for the first triangle a ray or a flying ball hits.
+
 - `solid.of(kit.Surface { tag: 1, grip: 0.1 })` changes the grip under a walker. Rays and swept balls report `hit.surface` with the tag, grip and bounce for game rules.
 
 - `kit.capsule(at, radius, height)` gives a solid with round ends that can face any way.
