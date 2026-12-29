@@ -1,19 +1,19 @@
 ---
 name: orc-blood
-description: Build, change, check and publish small 3D browser games with ORC BLOOD, a game engine in the language Blood that is worked from files with one command, orc. Use when somebody wants a new 3D game for the browser made with ORC BLOOD, or when a folder has workspace.blood, game/game.blood and engine/kit in it. Not for other engines, 2D pages or games for several players.
+description: Build, change, check and publish small 3D games with ORC BLOOD, a game engine in the language Blood that is worked from files with one command, orc (ships with a WebGPU browser runner and headless software rendering). Use when somebody wants a new 3D game made with ORC BLOOD, or when a folder has workspace.blood, game/game.blood and engine/kit in it. Not for other engines, 2D pages or games for several players.
 license: MIT OR Apache-2.0
 ---
 
 # ORC BLOOD
 
-You write the game, look at pictures of it, play it and check it, all from files and with the command `orc`. A person plays it in their browser and says what should be different.
+You write the game in pure Blood (`caps: []`, portable drawing command stream and WGSL shaders), look at pictures of it, play it and check it, all from files and with the command `orc`. Today `orc` ships with a built-in WebGPU browser runner (`orc open`, `orc publish`) and headless software rendering (`orc see`), so a person plays it in their browser and says what should be different. The engine core and game code are not tied to the browser (no native desktop runner ships yet).
 
 **Inside a game, its own `AGENTS.md` comes first.** It was written for the engine that lies in that game. This page only brings you there.
 
 ## What it needs
 - Linux on x86-64, a Mac with Apple silicon, or Windows on x86-64.
 - Node 22 or newer, and Git.
-- To play: a browser with WebGPU, such as a current Chrome or Edge.
+- To play with the built-in browser runner: a browser with WebGPU, such as a current Chrome or Edge.
 
 ## Begin a game
 ```sh
@@ -77,4 +77,4 @@ Only when somebody wants it, and with the game's state in Git. `git -C orc-blood
 - Your answer ends with how to play, as its last line: `orc open` and the game folder's full path, with `orc` called the way you call it yourself. Say above it to open a terminal, paste the line and press Enter. For somebody who doesn't want one, `orc publish --one-file` makes `publish.html`, a page that opens by a double click in Chrome.
 
 ## What it can't do
-No gamepad, no touch, no saved games, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
+No native desktop runner ships yet (today `orc` runs games in its WebGPU browser runner and headless software renderer), no gamepad, no touch, no saved games, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.

@@ -21,9 +21,9 @@ Start every game by implementing `impl kit.Game for Play` in `game/game.blood`, 
 
 - **`render` (`Camera`, `Commands`, `Pipeline`):** same axes (`+Y` up, `-Z` ahead, positive `yaw` left), metres (`NEAR_M = 0.1`), camera-relative `view_proj()` / `shifted_proj()` / `sees()`, infinite reverse-Z (`1.0` near to `0.0` far), default `cull: 1` and `clockwise: false` (terrain sets `clockwise: true`). `render` carries no shaders; WGSL shaders use entry points `vs` and `fs`.
 - **`texture` and `model`:** `texture.Use.Color` filters mips in linear light and emits `RGBA8_SRGB`; `Use.Normal` and `Use.Data` stay linear `RGBA8`. `model.Mesh.indices` is a CCW triangle list, `Mesh.colors` is linear RGBA, base/emissive images are sRGB, and normal/roughness/metallic/occlusion images are linear.
-- **Host contract (`cli/CONTRACT.md`):** `game/web.blood` forwards the `@export`s to `plain` and `kit.Run<Play>`; games using `kit` do not edit it.
+- **Host contract (`cli/CONTRACT.md`):** `game/web.blood` forwards the `@export`s to `plain` and `kit.Run<Play>`; games using `kit` do not edit it. The engine core and game code are pure Blood (`caps: []`) emitting a portable drawing command stream and WGSL shaders; `orc` ships with a WebGPU browser runner and headless software rendering (`orc see`), and another host (such as a native desktop runner, not shipped in `orc` yet) is meant to read the same contract without changing game code.
 
 ## Next to read
 
-- To play a game in your own browser: `orc open` in its folder (`orc help open`)
+- To play a game with the built-in browser runner: `orc open` in its folder (`orc help open`)
 - Language traps (verified against Blood 0.0.23): [blood.md](blood.md)
