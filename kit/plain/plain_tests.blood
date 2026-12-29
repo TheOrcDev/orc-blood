@@ -522,6 +522,14 @@ test "the sea is one step over the picture, and only from above" {
     assert p.wrong.contains("NaN")
 }
 
+// `discard` only throws the result away, and the graphics chip still works out the rest of the shader for that pixel. On an
+// Apple M5 that was a third of the whole picture's time in Sun Court
+test "a pixel that shows no water stops there" {
+    let parts = SEA_WGSL.split("discard;")
+    assert parts.len() > 1
+    for i in 1..parts.len() { assert parts[i].starts_with(" return ") }
+}
+
 test "a light game gets the whole sharpness of a sharp screen, a heavy one keeps its pace" {
     // a card that needs so many milliseconds for a million pixels of light, on a screen of 3024 by 1722
     for (ms, least, most) in [(1.1f32, 1700u32, 1722u32), (3.0, 800, 1300), (9.0, 432, 680)] {

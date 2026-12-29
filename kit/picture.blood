@@ -77,9 +77,39 @@ pub struct Thing {
     pub shaded: bool = true
 }
 
-/// A coloured light that reaches so many metres. It throws no shadow.
+/// A coloured light that reaches so many metres.
 @derive(Copy, Eq, Show)
-pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0 }
+pub struct Lamp {
+    pub at: Vec3
+    pub color: Color
+    pub reach: f32 = 6.0
+    pub bright: f32 = 1.0
+    /// Whether things stand in its light and throw shadows. Two such lamps at most on the low level, eight on the medium one, twelve on
+    /// high; more of them light without shadows. One that stands still among things that stand still costs little.
+    pub casts: bool = false
+    /// What is nearer to it than this, in metres, throws no shadow from it: its own flame, glass and handle.
+    pub clear: f32 = 0.15
+}
+
+/// A floor with water on it: what lies at this height and looks up mirrors all that stands on it, sharply in puddles and softly on damp
+/// stone. One flat floor in a picture. It paints what is on it a second time at half the size, so it isn't free.
+@derive(Copy, Eq, Show)
+pub struct Wet {
+    /// How high the floor lies, metres.
+    pub level: f32 = 0.0
+    /// 0 dry, 0.3 damp with a few puddles, 1 all under water.
+    pub much: f32 = 0.4
+}
+
+/// Dust in the air that shows where the sun's or the moon's light goes: a beam below a hole in the roof, stripes between columns. Things
+/// that throw a shadow cut it. Lamps don't show in it.
+@derive(Copy, Eq, Show)
+pub struct Beams {
+    /// How dusty: 0 clear, 0.1 a clean hall, 0.4 thick.
+    pub much: f32 = 0.15
+    /// So far from the eye they are looked for, metres. As short as it may be, for the looks are spread over it.
+    pub reach: f32 = 30.0
+}
 
 /// Water without an end, up to the horizon. What stands in it gets a shore.
 @derive(Copy, Eq, Show)
@@ -124,6 +154,10 @@ pub struct Picture {
     pub stars: f32 = 0.0
     /// Water all round: `p.sea = .Some(kit.Sea { level: -1.0 })`.
     pub sea: Option<Sea> = .None
+    /// A wet floor that mirrors: `p.wet = .Some(kit.Wet { level: 0.0, much: 0.4 })`.
+    pub wet: Option<Wet> = .None
+    /// Beams of sunlight or moonlight in the air: `p.beams = .Some(kit.Beams { much: 0.15 })`.
+    pub beams: Option<Beams> = .None
     /// How much of the sky clouds cover, 0 to 1. Where there are stars there are none.
     pub clouds: f32 = 0.35
     /// Coloured fog between the stars, 0 to 1.

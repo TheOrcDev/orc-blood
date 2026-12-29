@@ -83,7 +83,7 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 | `doctor` | What is missing on this computer, and brings it. How much disk the builds take, and clears it |
 | `blood` | The guide to the language, for your agent |
 
-Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
+Games have models, figures that move by the clips in their file, light and shadows, also from lamps, wet floors that mirror, beams of light in dusty air, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
 
 ## What doesn't, yet
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**

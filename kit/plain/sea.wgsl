@@ -67,7 +67,9 @@ fn stands(pixel: vec2f, to_water: f32) -> f32 {
   // the middle of the picture is one metre ahead, so this counts metres ahead and not along the ray
   let to_water = frame.sea_at.x / min(s.way.y, -0.00001);
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(s.at.xy), 0), 0.0000001);
-  if (s.way.y >= -0.00001 || to_water <= 0.0 || to_water >= there) { discard; }
+  // discard alone only throws the result away: the chip still works out all of the water below for a pixel that shows none.
+  // With the return it stops here
+  if (s.way.y >= -0.00001 || to_water <= 0.0 || to_water >= there) { discard; return vec4f(0.0); }
   let place = s.way * to_water;
   let far = length(place);
   let world = place.xz + sun.eye.xz;
