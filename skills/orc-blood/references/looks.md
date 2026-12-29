@@ -91,3 +91,4 @@ For overlapping glass, put each pane in its own thing. The camera orders whole p
 For a sheet seen from either side, set `doubleSided: true` on its material.
 For a grate or a leaf, use `MASK` with `alphaCutoff` (default 0.5). The holes let light through.
 Use `BLEND` for a visor on a figure. Its place among other panes goes by the middle of the pose.
+For a fringe on a figure, use `MASK` and `doubleSided`.

@@ -6,6 +6,7 @@
 @group(0) @binding(2) var<storage, read> figure_looks: array<vec4f>;
 
 @vertex fn vs(
+  // mask input
   @builtin(vertex_index) vertex: u32,
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
   @location(10) joints: vec4u, @location(11) weights: vec4f, @location(12) figure: u32, @location(13) number: u32, @location(14) shape: u32,
@@ -34,5 +35,6 @@
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
+  // mask corner
   return out;
 }
