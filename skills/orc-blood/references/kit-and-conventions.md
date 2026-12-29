@@ -32,7 +32,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | File | Purpose | Key calls |
 |---|---|---|
 | `vec.blood` | Vectors and rotations | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)` |
-| `solid.blood` | Collisions and rays | `kit.block`, `kit.ball`, `kit.cylinder`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.first_ball(...)`, `kit.walls(...)`, `kit.room(...)` |
+| `solid.blood` | Collisions and rays | `kit.block`, `kit.ball`, `kit.cylinder`, `kit.ramp(from, to, wide, thick)`, `.turned(turn)`, `.facing(yaw)`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.first_ball(...)`, `kit.walls(...)`, `kit.room(...)` |
 | `zone.blood` | Trigger volumes | `kit.zone(solid)`, `z.look(id, body) == .Entered` |
 | `walk.blood` | Character controller | `kit.walker(feet)`, `hero.step(wish, pressed_jump, holds_jump, level)` (0.4 m radius, 0.2 m steps, 45 deg slopes, coyote/jump buffer) |
 | `camera.blood` | Static, offset, follow cameras | `kit.camera(from, to, 50.0)`, `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(feet, level)`, `eye.step(...)`, `eye.jump_to(...)` |

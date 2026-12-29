@@ -81,7 +81,10 @@ priv fn later(steps: u32) -> u32 { if steps < LONG_AGO { steps + 1 } else { LONG
 
 /// Where a point goes that is carried along by a solid which moves and turns from `old` to `new`.
 pub fn carried(point: Vec3, old: Solid, new: Solid) -> Vec3 {
-    point.minus(old.middle).turned(new.yaw - old.yaw).plus(new.middle)
+    if upright(old) && upright(new) { return point.minus(old.middle).turned(new.yaw - old.yaw).plus(new.middle) }
+    // there and back again would be a step by rounding, for somebody who only stands there
+    if old.turn == new.turn && old.yaw == new.yaw { return point.plus(new.middle.minus(old.middle)) }
+    shows(new, sees(old, point.minus(old.middle))).plus(new.middle)
 }
 
 /// Somebody who walks about in a list of solids. For collisions a ball that stands on `at`: it slips round corners, and

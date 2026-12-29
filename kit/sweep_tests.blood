@@ -25,6 +25,21 @@ test "no wall is too thin and no speed too high" {
     let s = slide(Vec3 {}, 0.05, vec3(0.0, 0.0, -4.0), Vec3 {}, [block(vec3(0.0, 0.0, -2.0), vec3(9.0, 9.0, 0.01))])
     assert s.middle.z > -1.96
 }
+test "no leaning wall is too thin either" {
+    for lean in [0.2f32, -0.5, 1.2] {
+        for thick in [0.0f32, 0.001, 0.05] {
+            for go in [3.0f32, 30.0, 400.0, 100000.0] {
+                let wall = block(vec3(0.0, 0.0, -2.0), vec3(900000.0, 900000.0, thick)).turned(turn_about(RIGHT, lean))
+                let .Some(h) = ray(Vec3 {}, AHEAD).first_ball(0.4, [wall], go) else { assert false ; continue }
+                // its middle stops where the wall's side is a radius away
+                let gap = 0.4 + thick * 0.5
+                assert (h.far - (2.0 - gap / lean.cos())).abs() < 0.002
+                let s = slide(Vec3 {}, 0.4, AHEAD.times(go), AHEAD.times(go * 60.0), [wall])
+                assert s.bumped && wall.nearest(s.middle).normal.dot(wall.nearest(Vec3 {}).normal) > 0.9
+            }
+        }
+    }
+}
 test "a wall very far away stops as well, where places are coarse" {
     for k in 0..300u64 {
         // up to 100 km, where the next place an f32 knows is 8 mm further
@@ -49,7 +64,7 @@ test "a post in the way stops as well as a wall does, wherever it stands" {
     for _ in 0..400u64 {
         let way = way_of(r.range_f32(-3.1, 3.1), r.range_f32(-1.0, 1.0))
         let there = way.times(r.range_f32(2.0, 40.0))
-        for post in [cylinder(there, 0.02, 0.5), ball(there, 0.03), block(there, vec3(0.04, 0.5, 0.04)).facing(1.0)] {
+        for post in [cylinder(there, 0.02, 0.5), ball(there, 0.03), block(there, vec3(0.04, 0.5, 0.04)).facing(1.0), block(there, vec3(0.04, 0.5, 0.04)).turned(turn_about(RIGHT, 1.1)).facing(1.0), cylinder(there, 0.02, 0.5).turned(turn_about(AHEAD, 0.8))] {
             let h = ray(Vec3 {}, way).first_ball(0.4, [post], 100.0)
             let .Some(hit) = h else { assert false ; continue }
             // it touches there, and nowhere before
@@ -62,7 +77,8 @@ test "a post in the way stops as well as a wall does, wherever it stands" {
 test "a thick ray meets what a slow walk along it meets" {
     let r = std.rand.seeded(12)
     let (hits, misses) = (0u64, 0u64)
-    let solids = [ball(vec3(1.0, 2.0, -3.0), 1.5), block(vec3(-2.0, 1.0, 4.0), vec3(2.0, 1.0, 6.0)).facing(0.7), cylinder(vec3(0.0, -1.0, 2.0), 2.0, 0.6)]
+    let solids = [ball(vec3(1.0, 2.0, -3.0), 1.5), block(vec3(-2.0, 1.0, 4.0), vec3(2.0, 1.0, 6.0)).facing(0.7), cylinder(vec3(0.0, -1.0, 2.0), 2.0, 0.6),
+        block(vec3(3.0, 1.0, -2.0), vec3(1.0, 3.0, 2.0)).turned(turn_about(vec3(0.6, 0.0, 0.8), 2.1)).facing(0.9), cylinder(vec3(-3.0, 2.0, -2.0), 1.2, 2.5).turned(turn_about(vec3(0.0, 0.6, 0.8), 1.2))]
     for _ in 0..300u64 {
         let (from, to) = (vec3(r.range_f32(-8.0, 8.0), r.range_f32(-5.0, 7.0), r.range_f32(-8.0, 8.0)), vec3(r.range_f32(-8.0, 8.0), r.range_f32(-5.0, 7.0), r.range_f32(-8.0, 8.0)))
         for s in solids {
