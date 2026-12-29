@@ -185,6 +185,17 @@ test('a broken or a wicked file is not looked at, says so, and takes no time', (
   none((j) => { j.animations[0].channels[0].target.node = -1; }, /the clip Walk, for/);
   // what orc has made itself and can't be read is a fault, and not only unseen
   assert.match(movesCheck(walk({}, (j) => { j.animations[0].channels[0].target.node = 88; }), { clips: [WALK] }).problems[0].what, /isn't there/);
+  // and whatever stands in whichever place of its description, the check comes to an end with an answer
+  const places = [], look = (x, way) => { if (x && typeof x === 'object') for (const k of Object.keys(x)) { places.push([...way, k]); look(x[k], [...way, k]); } };
+  walk({}, (j) => { delete j.asset; j.skins[0].extras = { feet: [LEFT] }; look(j, []); });
+  assert.ok(places.length > 150);
+  for (const [i, way] of places.entries()) for (const odd of ['toString', { toString: 1 }, -1, null].filter((_, k) => k === i % 4 || k === (i + 1) % 4)) {
+    const bytes = walk({}, (j) => { j.skins[0].extras = { feet: [LEFT] }; let at = j; for (const k of way.slice(0, -1)) at = at[k]; at[way.at(-1)] = odd; });
+    assert.doesNotThrow(() => movesCheck(bytes, { clips: i % 3 ? null : [WALK] }), `${way.join('.')} = ${JSON.stringify(odd)}`);
+  }
+  // a skin that nobody wears names a joint far away for a foot
+  const { problems, hints } = movesCheck(walk({}, (j) => { j.skins.unshift({ joints: [999999], extras: { feet: [0] } }); for (const n of j.nodes) if (n.skin !== undefined) n.skin = 1; }));
+  assert.deepEqual([problems, hints], [[], []]);
   // many that point at the same large numbers are read once, and a chain may be long
   none((j) => { j.accessors.push({ componentType: 5126, count: 4.9e6, type: 'VEC4' }, { componentType: 5126, count: 4.9e6, type: 'VEC4', byteOffset: 0 }); j.animations[0].samplers[0].output = j.accessors.length - 1; j.animations[0].samplers[1].output = j.accessors.length - 2; }, /the clip Walk, for/);
   const chain = walk({}, (j) => { const n = j.nodes.length; for (let i = 0; i < 4000; i++) j.nodes.push(i < 3999 ? { children: [n + i + 1] } : {}); j.scenes[0].nodes.push(n); });
@@ -201,6 +212,13 @@ test('a broken or a wicked file is not looked at, says so, and takes no time', (
   const before = performance.now();
   movesCheck(figure({ joints: deep, ...wide, clips: [{ name: 'Walk', seconds: 0.5, by: { j1: (t) => [0, 0, t] } }] }));
   assert.ok(performance.now() - before < 6e3, `${performance.now() - before} ms`);
+  // skin that hangs mostly on the next joint, and a little on each of thousands in another chain: none of them is worth a walk along both
+  const pull = { joints: [{ name: 'root', up: -1, at: [0, 1, 0] }, ...Array.from({ length: 4000 }, (_, i) => ({ name: `c${i}`, up: i % 2000 ? i : 0, at: [0, 1, 0] }))], skin: [], triangles: [] };
+  for (let i = 0; i < 4000; i++) for (let k = 0; k < 3; k++) pull.skin.push({ at: [k === 1 ? 0.1 : 0, 1 + (k === 2 ? 0.1 : 0), i / 4000], on: k ? [[1999, 0.7], ...[0, 1, 2].map((q) => [2001 + (i * 6 + k * 3 + q) % 2000, 0.1])] : [[2000, 1]] });
+  for (let i = 0; i < 4000; i++) pull.triangles.push([i * 3, i * 3 + 1, i * 3 + 2]);
+  const start = performance.now(), { hints: [torn] } = movesCheck(figure({ ...pull, clips: ['A', 'B', 'C'].map((name) => ({ name, seconds: 0.2, by: { c1999: (t) => [5 * t, 0, 0] } })) }));
+  assert.match(torn.what, /the skin at c1999 crumples/);
+  assert.ok(performance.now() - start < 4e3, `${performance.now() - start} ms`);
   // a hundred clips of twenty seconds have an end, too
   const from = performance.now(), many = figure({ joints: Array.from({ length: 1000 }, (_, i) => ({ name: `j${i}`, up: i - 1, at: [0, 1 + i / 1000, 0] })), skin: SKIN.map(({ at }) => ({ at, on: [[0, 1]] })), triangles: TRIANGLES, clips: Array.from({ length: 100 }, (_, i) => ({ name: `Nod ${i}`, seconds: 20, by: { j1: (t) => [0, 0, 0.01 * Math.sin(6.28 * t)] } })) });
   assert.match(movesCheck(many).unchecked.join('\n'), /the clip Nod \d+: it would take too long, after all the others/);

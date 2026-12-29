@@ -284,3 +284,22 @@ test "left and right as two lines go like one that says both" {
     }
 }
 priv fn at_name(r: Rig, name: str) -> u64 { for j in 0..r.names.len() { if r.names[j] == name { return j } } ; 0 }
+
+test "who runs gives in the knee and doesn't sit, and a knee never snaps straight as the foot leaves" {
+    let r = whole_rig(person())?
+    for (gait, speed, least, most) in [(Gait.Walk, 1.3f32, 0.0f32, 30.0f32), (Gait.Trot, 2.4, 25.0, 50.0), (Gait.Trot, 3.6, 25.0, 52.0)] {
+        let t = tracked(r, "Go", gait, speed)?
+        assert t.sink < 0.075 * r.tall
+        let duty: f32 = if gait is .Walk { 0.61 } else { 0.34 }
+        assert knee(r, t, duty * 0.45) > least && knee(r, t, duty * 0.45) < most
+        assert knee(r, t, duty) > 12.0
+    }
+}
+/// By how many degrees the left knee is bent at a share of the round.
+priv fn knee(r: Rig, t: Track, share: f32) -> f32 {
+    let now = put_together(r, t, (share * (t.moments - 1).to_f32()).round().to_u64())
+    let first: u64 = 0
+    for l in r.rows { if l.does == .Leg && l.side > 0.0 { first = l.first } }
+    let (a, b, c) = (now[first].p, now[first + 1].p, now[first + 2].p)
+    std.f32.acos(held(b.sub(a).unit().dot(c.sub(b).unit()), -1.0, 1.0)) * 57.29578
+}
