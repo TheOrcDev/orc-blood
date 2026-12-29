@@ -7,6 +7,14 @@ for await (const d of process.stdin) parts.push(d);
 const { text, keys, file } = JSON.parse(Buffer.concat(parts).toString());
 const world = vm.createContext(Object.create(null), { codeGeneration: { strings: false, wasm: false } });
 const run = (code, filename) => vm.runInContext(code, world, { filename, timeout: 10000 });
+const wrong = (e) => {
+  let what = 'it can\'t be read';
+  try { what = `${e?.message ?? e}`; } catch { /* its own error that refuses to be told */ }
+  process.stderr.write(what.split('\n')[0]);
+  process.exitCode = 1;
+};
+// an import() in there is refused later than everything else
+process.on('unhandledRejection', wrong);
 try {
   if (!/^export default\b/m.test(text)) throw Error('it has no line that begins with: export default');
   run(`'use strict'; var clips;${text.replace(/^export default\b/m, 'clips =')}`, file);
@@ -20,9 +28,4 @@ try {
     return '' + JSON.stringify(out);
   })()`, 'orc');
   process.stdout.write(typeof told === 'string' ? told : 'null');
-} catch (e) {
-  let what = 'it can\'t be read';
-  try { what = `${e?.message ?? e}`; } catch { /* its own error that refuses to be told */ }
-  process.stderr.write(what.split('\n')[0]);
-  process.exitCode = 1;
-}
+} catch (e) { wrong(e); }

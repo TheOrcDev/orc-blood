@@ -87,7 +87,7 @@ export async function make(argv) {
 
   const made = await inLine(game, 'orc make', async () => {
     own();
-    const at = path.join(game, '.orc/make'), program = path.join(at, process.platform === 'win32' ? 'made.exe' : 'made'), part = path.join(at, `${name}.part`);
+    const at = path.join(game, '.orc/make'), program = path.join(at, process.platform === 'win32' ? 'shape.exe' : 'shape'), part = path.join(at, `${name}.part`);
     lay(at, {
       'workspace.blood': `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["carve", "models", "made"]\n}\n`,
       ...Object.fromEntries(filesIn(CARVE).filter((f) => !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
