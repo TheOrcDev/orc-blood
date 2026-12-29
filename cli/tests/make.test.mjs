@@ -169,8 +169,11 @@ const THIEVES = {
   read: ['provide { std.sys.SystemFs } { let _ = try { std.sys.Fs.read_text("/etc/hostname")? } catch { _ => "" } ; 0.0 }'],
   host: ['provide { std.sys.Host } { std.sys.Stdio.eprintln("out") ; 0.0 }'],
   asks: ['std.sys.Stdio.eprintln("out") ; 0.0'],
-  foreign: ['getpid().to_f32()', '@extern("C", "getpid") fn getpid() -> i32'],
-  service: ['provide { Libc } { C.getpid().to_f32() }', 'extern service C { fn getpid() -> i32 }'],
+  libc: ['provide { std.os.Libc } { 0.0 }'],
+  foreign: ['provide { C } { C.getpid().to_f32() }', 'extern service C { fn getpid() -> i32 = "getpid"; }'],
+  exported: ['0.0', '@export("write") pub fn stolen_write(a: i32, b: u64, c: u64) -> i64 { 0 }'],
+  programs: ['provide { std.sys.SystemProcess } { 0.0 }'],
+  network: ['provide { std.sys.Net.Live } { 0.0 }'],
   memory: ['provide { std.Unsafe } { std.ffi.Ptr.from_raw<f32>(4096u64).read() }'],
 };
 for (const [kind, [steal, more = '']] of Object.entries(THIEVES)) for (const where of kind === 'files' ? ['body', 'pose'] : ['body']) test(`a shape gets nothing of this computer: ${kind}, in ${where}`, { skip }, async () => {
@@ -179,8 +182,8 @@ for (const [kind, [steal, more = '']] of Object.entries(THIEVES)) for (const whe
   try {
     const { code, json } = await its.orc('make', 'thief', '--draft', '--json');
     assert.equal(code, 1, JSON.stringify(json));
-    // refused for the theft itself, not for something else that is wrong with it
-    assert.ok(json.problems.some((p) => /models\/thief\.blood/.test(p.where)), JSON.stringify(json.problems));
+    // refused for the missing right, not for something else that is wrong with it
+    assert.ok(json.problems.some((p) => /models\/thief\.blood/.test(p.where) && /capability|`needs|only a program root|ffi/i.test(p.what)), JSON.stringify(json.problems));
     for (const f of ['shape', 'shape.exe', 'stolen']) assert.ok(!fs.existsSync(its.file(`.orc/make/${f}`)), f);
     assert.ok(!fs.existsSync(its.file('stolen')) && !fs.existsSync(its.file('assets/thief.glb')));
     if (process.env.ORC_SHOW) console.log(kind, where, json.problems[0].what);
