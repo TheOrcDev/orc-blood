@@ -30,14 +30,14 @@ ORC BLOOD is a game engine for coding agents, written in [Blood](https://blood-l
 
 Two small games come with the engine, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took their pictures.
 
-## One line to give your agent
-In an empty folder, start your coding agent and say:
+## First prompt to give your agent
+In an empty folder, start your coding agent and paste this to teach it Blood, ORC BLOOD, and Bloodshot before you say what to build:
 
-> Clone https://github.com/TheOrcDev/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D game: YOUR IDEA
+> Set up ORC BLOOD in this empty folder and learn the tools and rules below before writing code. Install the official skill (`npx skills add TheOrcDev/orc-blood`) or clone https://github.com/TheOrcDev/orc-blood beside this folder and read `skills/orc-blood/SKILL.md`, then run `orc doctor --install`. Write pure Blood 0.0.23 (`caps: []`, fixed `1/60` s steps, seeded randomness with `kit.dice`, pure `draw`); never guess syntax from Rust, Zig, or TypeScript — read `engine/docs/blood.md` and ask `orc blood guide list`, `orc blood map --sig 'kit.*'`, and `orc blood show NAME`. Inside a project, read `AGENTS.md` first and work through `orc` (`new`, `check`, `see`, `play`, `sound`, `model`, `open`, `publish`; today `orc` ships with a built-in WebGPU browser runner and headless software rendering while the core stays portable Blood). For 3D models and figures, follow `engine/docs/looks.md` — sculpt and bake `.glb` assets with `engine/art/sculpt.mjs` or Bloodshot (https://github.com/anomalyco/bloodshot, separate Blood 3D tool), use rigged `.glb` figures or clean covered silhouettes for people and creatures, list sources in `CREDITS.md`, and verify every asset with `orc model` and `orc see`. Once setup is ready, ask me what I want to build.
 
-The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play.
+The prompt teaches your agent the stack first and waits for your idea (or paste your idea right at the end).
 
-No idea yet, or do you want to say more about how it should look? [orcblood.dev](https://www.orcblood.dev) has a longer prompt that you can change line by line, and a hundred examples.
+For the full copy-paste setup prompt and 100 ready-made game prompts to pick from, visit [orcblood.dev](https://www.orcblood.dev).
 
 If you make games more often, give your agent the skill for good, from the folder in which you cloned the repo:
 
