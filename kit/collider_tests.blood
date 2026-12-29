@@ -44,3 +44,30 @@ test "the first triangle wins ties and a ball hits even a bare edge" {
     m.indices[0] = 100000
     assert mesh_collider(m, Surface {}).is_none()
 }
+
+fn heights_of(cols: u64, rows: u64) -> Vec<f32> {
+    let values: Vec<f32> = []
+    for j in 0..rows { for i in 0..cols { values.push(ground_vertex(i, j).y) } }
+    values
+}
+test "height samples and triangle hits agree across cells" {
+    let .Some(grid) = heightfield(Vec3 {}, 1.0, 41, 26, heights_of(41, 26), Surface {}) else { assert false ; return }
+    let .Some(g) = mesh_collider(arena_of(41, 26), Surface {}) else { assert false ; return }
+    let rng = std.rand.seeded(44)
+    for _ in 0..500u64 {
+        let (x, z) = (rng.range_f32(0.0, 40.0), rng.range_f32(0.0, 25.0))
+        let r = ray(vec3(x, 6.0, z), DOWN)
+        let .Some(sample) = grid.sample(x, z) else { assert false ; return }
+        let .Some(h) = grid.ray(r, 10.0) else { assert false ; return }
+        assert near3(h.at, sample.at) && h.normal == sample.normal && h.which == sample.which
+        assert g.ray(r, 10.0) == .Some(h)
+        let across = ray(r.from, vec3(0.6, -1.0, -0.5))
+        assert grid.first_ball(across, 0.4, 20.0) == g.first_ball(across, 0.4, 20.0)
+    }
+    let .Some(on_edge) = grid.sample(3.0, 5.0) else { assert false ; return }
+    assert on_edge.which == 324
+    assert grid.sample(40.0, 25.0).is_some() && grid.sample(-0.1, 0.0).is_none()
+    assert heightfield(UP, 1.0, std.u64.MAX, 3, [], Surface {}).is_none()
+    assert heightfield(UP, 0.0, 2, 2, [0.0, 0.0, 0.0, 0.0], Surface {}).is_none()
+    assert heightfield(UP, 1.0, 2, 2, [0.0, 0.0, 0.0, std.f32.NAN], Surface {}).is_none()
+}

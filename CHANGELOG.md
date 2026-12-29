@@ -14,6 +14,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
+
 - `kit.mesh_collider(mesh, surface)` searches a tree of boxes for the first triangle a ray or a flying ball hits.
 
 - `solid.of(kit.Surface { tag: 1, grip: 0.1 })` changes the grip under a walker. Rays and swept balls report `hit.surface` with the tag, grip and bounce for game rules.
