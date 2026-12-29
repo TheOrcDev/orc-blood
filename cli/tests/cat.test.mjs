@@ -57,6 +57,11 @@ test('the cat has a coat, four moving paws and a tail', { skip: systemClang() < 
     }
     assert.fail(joint);
   }
+  // The tail tip comes down last. Leave room for the fur as the hips settle.
+  for (let frame = 20; frame <= 66; frame++) {
+    const tip = place('Sit', 'tail.9', frame, [-0.012, 0.031, -0.050]);
+    assert.ok(tip[1] > -0.001, 'tail below the floor at ' + frame);
+  }
   // Beside the right hind paw the tail lies low and curls forward.
   for (const frame of [36, 47, 60]) {
     const [x, y, z] = place('Sit', 'tail.9', frame);
