@@ -2,7 +2,7 @@
   <img src="docs/readme/header.webp" width="838" alt="ORC BLOOD: the head of an orc beside the name, on black, with blood dripping from the lower edge">
 </p>
 
-<h3 align="center">You say one sentence.<br>Your coding agent builds a small 3D game.</h3>
+<h3 align="center">You say one sentence.<br>Your coding agent builds 3D games.</h3>
 
 <p align="center">
   <a href="https://blood-lang.org/"><img alt="Made with Blood" src="https://shieldcn.dev/badge/made_with-Blood-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Droplet&amp;logoColor=ff6b63"></a>
@@ -30,7 +30,7 @@ The engine core and your game are pure Blood (`caps: []`): they write a portable
   <a href="docs/readme/sun-court.webp"><img src="docs/readme/sun-court.webp" width="400" alt="Sun Court: a fox in a blue coat runs over a tiled court by the sea, between two red beams"></a>
 </p>
 
-Two small games come with the engine, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took their pictures.
+Two games come with the engine, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took their pictures.
 
 ## First prompt to give your agent
 In an empty folder, start your coding agent and paste this to set up Blood, ORC BLOOD, and Bloodshot before you say what to build:
@@ -73,7 +73,7 @@ You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-6
 git clone https://github.com/TheOrcDev/orc-blood
 cd orc-blood
 npm install -g ./cli             # makes the command `orc`; keep this folder
-orc doctor --install             # fetches 470 MB into one folder of yours, 1 GB unpacked (Windows: 940 MB, 1.2 GB)
+orc doctor --install             # fetches 480 MB into one folder of yours, 1 GB unpacked (Windows: 950 MB, 1.2 GB)
 cd ..
 orc new my-game --from space     # or: --from arena
 orc open my-game                 # play it in your browser, Ctrl+C ends it
@@ -120,7 +120,7 @@ Games have models, figures that move by the clips in their file, light and shado
 - [docs/first-page.md](docs/first-page.md): what can't be guessed, such as which way is up and ahead
 - [docs/blood.md](docs/blood.md): the language, for those who know Rust or TypeScript
 - [docs/models.md](docs/models.md): how a shape written as formulas becomes a model or a figure
-- [kit/README.md](kit/README.md): what games are made of, with a whole small game as an example
+- [kit/README.md](kit/README.md): what games are made of, with a whole game as an example
 - [docs/AGENTS.template.md](docs/AGENTS.template.md): the rules that every new game brings along for its agent
 - [cli/README.md](cli/README.md): the command itself
 - [AGENTS.md](AGENTS.md): for those who want to change the engine

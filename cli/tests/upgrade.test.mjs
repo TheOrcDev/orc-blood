@@ -186,6 +186,30 @@ test('a break: it goes back by itself and says what to change; --keep stays, and
   } finally { e.end(); }
 });
 
+test('a game of another Blood: check says so and names orc upgrade, and an upgrade that fails says what to change', tools, async () => {
+  const e = engine();
+  try {
+    // only a game with one of Blood's own packages has a package.lock
+    e.release({ version: '0.1.0', more: { 'kit/package.blood': 'Package { name: "kit", caps: [], deps: [Dep { name: "image", source: .Blood, caps: [] }] }\n', 'package.lock': fs.readFileSync(path.join(import.meta.dirname, '../../package.lock'), 'utf8') } });
+    await e.game('g');
+    // as an older orc made it: that Blood, and its packages
+    const lock = e.read('g', 'package.lock').replace(/refs\/tags\/v[\d.]+/, 'refs/tags/v0.0.1'), sums = JSON.parse(e.read('g', 'engine/sums.json'));
+    fs.writeFileSync(e.in('g', 'package.lock'), lock);
+    fs.writeFileSync(e.in('g', 'workspace.blood'), e.read('g', 'workspace.blood').replace(/toolchain: "[^"]*"/, 'toolchain: "0.0.1"'));
+    fs.writeFileSync(e.in('g', 'engine/sums.json'), JSON.stringify({ ...sums, made: { ...sums.made, 'package.lock': sum(lock) } }));
+    const before = e.all('g'), check = await e.orc('g', ['check']);
+    assert.equal(check.code, 2, check.said);
+    assert.match(says(check.json, /workspace\.blood/, /made for Blood 0\.0\.1,/)?.fix ?? check.said, /^Run: orc upgrade\./);
+    e.release({ version: '0.2.0', kit: KIT.replace('pace()', 'speed()'), log: '### Breaks\n- `kit.pace()` is `kit.speed()`.\n' });
+    const back = await e.orc('g', ['upgrade', '--yes']);
+    assert.equal(back.code, 1, back.said);
+    assert.ok(says(back.json, /game\.blood:\d+/, /pace/), back.said);
+    assert.match(back.json.unchecked[0], /^whether the game passed before: that needs Blood 0\.0\.1,/);
+    assert.deepEqual([back.json.upgraded, 'before' in back.json], [false, false]);
+    assert.deepEqual(e.all('g'), before);
+  } finally { e.end(); }
+});
+
 test('killed before any step of its work: the old engine or the new one, never a mixture, and a way back', tools, async () => {
   const e = engine();
   try {

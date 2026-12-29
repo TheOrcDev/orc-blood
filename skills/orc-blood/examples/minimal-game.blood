@@ -1,5 +1,5 @@
 /// Three Coins: get all three before the time is up, and don't fall off.
-/// Complete minimal `impl kit.Game for Play` example (Blood 0.0.23, pure `caps: []`).
+/// Complete minimal `impl kit.Game for Play` example (Blood 0.0.26, pure `caps: []`).
 /// In a new game, place this in `game/game.blood` and leave `game/web.blood` untouched.
 namespace game
 

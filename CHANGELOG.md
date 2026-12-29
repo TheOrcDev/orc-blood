@@ -8,12 +8,31 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- **Blood 0.0.26 instead of 0.0.23.** Run `orc doctor --install` once, then `orc upgrade --yes` in the game's folder: it changes `workspace.blood` and `package.lock` by itself. Most games need nothing else. In `game/`, change only what is there of these:
+  - `std.bytes.Writer` is gone. Use a `Vec<u8>`: `Vec.new<u8>()` instead of `std.bytes.Writer.new()`, `.push(v)` instead of `.push_u8(v)`, and leave `.into_vec()` out.
+  - `{ FULL }` in a pattern was compared with a `const FULL` of that name. Now it is a new name that takes any value, and with `is` nothing tells you. Write `{ FULL: FULL }`. Patterns such as `.Some(FULL)` and `{ left: FULL }` compare as before.
+  - `impl<T> Trait for Thing` where `Thing` has no `T` is refused. Leave the `<T>` out.
+  - `.sin()` and `.cos()` of an `f32` are more exact: about one value in six is another one in its last digit. If a play in `plays/` ends differently for it, play it again with `orc play` and write down what is true now.
+
 ### New
 
 - `orc make` and `orc model` say in words what is wrong with how a figure moves, with the clip, the joint, the second and how much: a foot that slides while it stands, a paw or a tail in the ground, skin that is torn, squeezed or folded over, a round that jumps where it begins anew, a clip whose speed isn't the one its feet go. Each is a LOOK and makes nothing fail. For a file from elsewhere it goes by what can be seen in it.
 - `orc model` takes the feet that a file of `orc make` names, instead of guessing them, and says nothing of feet for a snake or a door.
 - `orc make`: a shape with `fn figure` says where the lines through its body run and how fast it goes, and gets a skeleton that walks and trots, on two legs or four, with feet that stay where they stand. `docs/models.md`, "A figure that walks".
 - `orc make`: `.Act` for blows, leaps, falls and machines as poses in time, `.Rest` for one who stands and breathes, `.GoWith` and `.RestWith` for one who carries something. `docs/models.md`, "Blows, leaps, and things that open".
+- One expression can hold some 500 calls in a chain, as in `kit.about(..).model(..).model(..)`. Before, Blood refused it from about 190 on.
+
+### Mended
+
+- A game made for another Blood than this orc's: `orc check`, `orc see` and the others say so and name `orc upgrade`. Before, they spoke of the network. And an `orc upgrade` that goes back because the game doesn't pass with the new Blood says what is wrong and what to change.
+
+## 0.2.2 (2026-12-29)
+
+### New
+
+- `orc see` says how many lights a picture had, how many the level had room for, and whether any with `priority: true` were left out; with `--json` it is `drawn.lights`. A game made before gets it with `orc upgrade`. Did you change `game/web.blood` yourself, then add the export `orc_draw_stats` from `.orc/upgrade/game/web.blood`.
 
 ## 0.2.1 (2026-12-29)
 

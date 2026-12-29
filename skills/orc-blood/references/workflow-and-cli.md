@@ -1,6 +1,6 @@
 # ORC BLOOD workflow, CLI reference, and `.play` scripts
 
-Run everything through `orc` — never invoke `blood` directly. `orc` pins Blood 0.0.23, LLVM (`clang`/`wasm-ld`), Playwright, and headless Chrome in one folder (`~/.local/share/orc-blood`, `%LOCALAPPDATA%\orc-blood`, or `ORC_HOME`), handles wasm32 workarounds, and serializes parallel builds.
+Run everything through `orc` — never invoke `blood` directly. `orc` pins Blood 0.0.26, LLVM (`clang`/`wasm-ld`), Playwright, and headless Chrome in one folder (`~/.local/share/orc-blood`, `%LOCALAPPDATA%\orc-blood`, or `ORC_HOME`), handles wasm32 workarounds, and serializes parallel builds.
 
 Every command prints concise text by default or JSON with `--json`. Exit codes: `0` pass, `1` fail, `2` not judged (bad flags, missing tool, or play without `expect`).
 
@@ -16,7 +16,7 @@ Every command prints concise text by default or JSON with `--json`. Exit codes: 
 ## Command reference
 
 ### `orc doctor [--install [--again]] [--clean] [--json]`
-Checks prerequisites and installs pinned Blood 0.0.23, LLVM, Playwright, and headless Chrome into one folder (470 MB download, ~1 GB unpacked; Windows: 940 MB / 1.2 GB) and smoke-tests them. `--clean` prunes build caches from deleted projects. System `clang` 16+ is only needed for `orc make` and for `game/*_tests.blood` native unit tests.
+Checks prerequisites and installs pinned Blood 0.0.26, LLVM, Playwright, and headless Chrome into one folder (480 MB download, ~1 GB unpacked; Windows: 950 MB / 1.2 GB) and smoke-tests them. `--clean` prunes build caches from deleted projects. System `clang` 16+ is only needed for `orc make` and for `game/*_tests.blood` native unit tests.
 
 ### `orc new NAME --from space|arena [--json]`
 Creates a game folder outside the `orc-blood` repo (`NAME` must be empty except dotfiles like `.git` or `.claude`). Copies `engine/` (kit, docs, `engine/art/sculpt.mjs`), starter `game/`, `assets/`, `plays/`, `CREDITS.md`, and `AGENTS.md`.

@@ -3,7 +3,7 @@
 The one command of ORC BLOOD. It is written in Node, without packages. It brings what it works with itself: Blood, clang and the linker, and Playwright with Chrome's build without a window, which draws in software.
 
 ```sh
-node cli/orc.mjs doctor --install    # once: 470 MB to fetch, about 1 GB on the disk after the first game (Windows: 940 MB and 1.2 GB)
+node cli/orc.mjs doctor --install    # once: 480 MB to fetch, about 1 GB on the disk after the first game (Windows: 950 MB and 1.2 GB)
 npm install -g ./cli                # once, if you like: then it is just `orc`; keep this folder
 orc help
 ```
@@ -16,7 +16,7 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `lib/version.mjs`, `lib/upgrade.mjs` | Which engine this is, and how a game gets to it |
 | `lib/cache.mjs` | Keeps what Blood keeps below a limit, also while others build |
 | `lib/open.mjs` | Serves a game for a person's own browser, and builds again when a file changes |
-| `viewer/` | The two small games that show a model or a figure for `orc model` |
+| `viewer/` | The two games that show a model or a figure for `orc model` |
 | `CONTRACT.md` | What a game exports so that this command, the browser runner, or any other host can run it |
 | `orc.mjs`, `lib/` | The commands |
 | `web/` | The built-in WebGPU browser runner, which plays the drawing command stream. `game.js` and `play.js` run in Node too |

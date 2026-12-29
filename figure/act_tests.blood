@@ -168,3 +168,17 @@ test "clips over a joint take over from each other without a gap, and nothing sh
     assert parts == [0.0, 1.0]
 }
 priv fn share(q: Cue, share: f32) -> Cue { Cue { clip: q.clip.clone(), at: q.at, share, once: q.once } }
+
+test "a gaze with a tip points the limb and names a missing tip" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let to = v3(2.0, 3.0, -1.0)
+    let act = Act { cues: [], gazes: [Gaze { joint: "boom", tip: .Some("claw"), to, most: 3.1 }] }
+    f.act(b, act)
+    let arm = spot(f.place(j(2)))
+    assert close(spot(f.place(j(3))).minus(arm), to.minus(arm).normalized())
+    act.gazes[0].tip = .Some("gone")
+    assert b.lacks(act, "bird.glb").is_some()
+    f.act(b, act)
+    assert close(spot(f.place(j(3))), v3(0.0, 2.0, 1.0))
+}
