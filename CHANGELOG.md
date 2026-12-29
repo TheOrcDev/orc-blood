@@ -12,6 +12,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `orc model --measure FILE.glb FILE.glb` only measures, many models at once and in a moment, without the engine and without a browser. It says that nobody has seen them.
 - `orc see` names words that run out of the box they begin in, or out of the picture, and by how much. It measures them where they are drawn, with the real letters.
+- `orc see --film --sound` mixes synchronized game audio offline at 48 kHz stereo (Opus track) directly on the deterministic replay clock, with optional `--sound-events FILE` JSON output. Without `--sound`, `--film` stays single-track and silent.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
 - `.mouse(.Point).even()`: `point_x` has the same measure as `point_y`, and `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)` goes exactly through the arrow in a window of any shape. Without `.even()` everything is as before.
 - `.touch()`: a game that can be played with one finger says so. A phone then begins it without the notice about a keyboard, and a tap with `.mouse(.Point)` counts where it lands. More fingers than one are passed over. Tried in a browser that plays a phone, and on no real phone yet. Without `.touch()` everything is as before.

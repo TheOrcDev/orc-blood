@@ -258,3 +258,194 @@ test('a game that never comes back holds nobody: orc see and orc check say so on
     } finally { h.end(); }
   }));
 });
+
+/** Decodes the audio track of a WebM file in Chromium and returns { sampleRate, duration, peak, rms(from, to), peakAtMs }. */
+async function decodeWebmAudio(webmBytes) {
+  const browser = await launch(), page = await browser.newPage();
+  try {
+    return await page.evaluate(async (b64) => {
+      const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const ctx = new OfflineAudioContext(2, 1, 48000);
+      const buf = await ctx.decodeAudioData(bin.buffer);
+      const ch0 = buf.getChannelData(0), ch1 = buf.getChannelData(1);
+      let peak = 0, peakIdx = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const a = Math.max(Math.abs(ch0[i]), Math.abs(ch1[i]));
+        if (a > peak) { peak = a; peakIdx = i; }
+      }
+      // Compute windowed RMS per 50 ms slice so tests can inspect energy across time.
+      const sliceLen = Math.round(buf.sampleRate * 0.05), rms = [];
+      for (let s = 0; s < buf.length; s += sliceLen) {
+        const end = Math.min(buf.length, s + sliceLen);
+        let sum = 0;
+        for (let i = s; i < end; i++) sum += ch0[i] * ch0[i] + ch1[i] * ch1[i];
+        rms.push(Math.sqrt(sum / ((end - s) * 2)));
+      }
+      return { sampleRate: buf.sampleRate, duration: buf.duration, peak, peakAtMs: peakIdx * 1000 / buf.sampleRate, rms };
+    }, webmBytes.toString('base64'));
+  } finally { await browser.close(); }
+}
+
+/** Finds the timestamp (ms) of the first bright white video frame in a WebM file. */
+async function whiteFlashAtMs(webmBytes) {
+  const browser = await launch(), page = await browser.newPage();
+  try {
+    return await page.evaluate(async (b64) => {
+      const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const v = document.createElement('video');
+      v.muted = true;
+      v.src = URL.createObjectURL(new Blob([bin], { type: 'video/webm' }));
+      await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(Error(v.error?.message || 'video error')); });
+      const c = new OffscreenCanvas(v.videoWidth, v.videoHeight).getContext('2d');
+      const total = Math.ceil(v.duration * 30);
+      for (let f = 0; f <= total; f++) {
+        const ms = Math.round(f * 1000 / 30);
+        v.currentTime = Math.min(v.duration, (f + 0.25) / 30);
+        await new Promise((ok) => { v.onseeked = ok; });
+        c.drawImage(v, 0, 0);
+        const [r, g, b] = c.getImageData(Math.floor(v.videoWidth * 0.9), Math.floor(v.videoHeight * 0.2), 1, 1).data;
+        if (r > 230 && g > 230 && b > 230) return ms;
+      }
+      return null;
+    }, webmBytes.toString('base64'));
+  } finally { await browser.close(); }
+}
+
+const SOUND_EXPORTS = `
+@export("orc_sounds")
+pub fn c_sounds(mut out: [u8]) -> u32 {
+    copy_out(mut out, r#"[{"name":"click","loops":false,"vary":0},{"name":"hum","loops":true,"vary":0}]"#)
+}
+@export("orc_sound")
+pub fn c_sound(i: u32, mut out: [f32]) -> u32 {
+    let n = if i == 0 { 4800u64 } else { 48000u64 }
+    if out.len() >= n {
+        for k in 0..n {
+            let t = k.to_f32() / 48000.0
+            let env = if i == 0 { if k < 2400 { 1.0 - k.to_f32() / 2400.0 } else { 0.0 } } else { 0.6 }
+            let hz = if i == 0 { 1000.0f32 } else { 440.0f32 }
+            out[k] = (t * std.f32.TAU * hz).sin() * env
+        }
+    }
+    n.to_u32()
+}
+@export("orc_heard")
+pub fn c_heard(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let text = ""
+    if g.steps == 30 { text.push("play click 1 1\\n") }
+    if g.steps >= 1 && g.steps <= 180 && g.x > 0.0 { text.push("hold hum 0.8 1\\n") }
+    std.hot.box_put(h, move g)
+    copy_out(mut out, text)
+}
+@export("orc_words")`;
+
+test('orc see --film --sound: audio/video sync, mid-loop entry and fade-out, post-click exclusion, backwards compatibility, and missing sound files', async () => {
+  // Rejects --sound and --sound-events without --film, and rejects a folder for --sound-events before filming.
+  assert.equal((await g.orc('see', '--sound', '--json')).code, 2);
+  assert.equal((await g.orc('see', '--sound-events', 'e.json', '--json')).code, 2);
+  const badDir = await g.orc('see', '--film', '--sound-events', 'plays', '--json');
+  assert.equal(badDir.code, 2, JSON.stringify(badDir.json));
+  assert.match(badDir.json.problems[0].what, /is a folder/);
+
+  // Silent game with --sound says in plain text that the game has no sounds.
+  const noSounds = await g.orc('see', '--film', '--sound', '--for', '6', '--size', '160x90', '--out', 'nosounds.webm');
+  assert.equal(noSounds.code, 0, noSounds.text + noSounds.said);
+  assert.match(noSounds.text, /sound: the game has no sounds \(48 kHz stereo silent track\)/);
+
+  // Film ended early with --sound and --sound-events says plainly (text and JSON) that sound was not mixed and no events file was written.
+  const [cutSound, cutJson] = await Promise.all([
+    ended(['--film', '--sound', '--sound-events', 'cut-events.json', '--for', '300s', '--size', '160x90', '--level', 'low', '--out', 'cut-sound.webm'], 'SIGTERM', (err) => /pictures in/.test(err)),
+    ended(['--film', '--sound', '--sound-events', 'cut-events2.json', '--for', '300s', '--size', '160x90', '--level', 'low', '--out', 'cut-sound2.webm', '--json'], 'SIGTERM', (err) => /pictures in/.test(err)),
+  ]);
+  assert.equal(cutSound.code, 2, cutSound.out + cutSound.err);
+  assert.match(cutSound.out, /without sound \(sound is mixed at the end\)/);
+  assert.match(cutSound.out, /no --sound-events file was written/);
+  assert.ok(!fs.existsSync(g.file('cut-events.json')), 'cut-events.json not written on early stop');
+  assert.ok(!g.read('cut-sound.webm').includes(Buffer.from('A_OPUS')), 'early-ended film has no audio track');
+  const cutParsed = JSON.parse(cutJson.out);
+  assert.deepEqual([cutJson.code, cutParsed.verdict, cutParsed.cut, cutParsed.sound, cutParsed.soundEventsWritten], [2, 'void', true, false, false], cutJson.out);
+  assert.match(cutParsed.soundOmitted, /ended early/);
+  assert.ok(!fs.existsSync(g.file('cut-events2.json')), 'cut-events2.json not written on early stop');
+
+  // Fixture: flashes bright white on step 30 (0.5s) alongside Click; holds loop steps 1..180 (0s..3s) when x > 0.
+  const s = game(({ swap, write }) => {
+    swap('game/web.blood', '@export("orc_words")', SOUND_EXPORTS);
+    swap('game/game.blood',
+      'let (r, b, a) = (0.05f32, 0.2f32, 1.0f32)\n    g.put(12, [1, 0, 0, 0, 0, 1, r.to_bits(), r.to_bits(), b.to_bits(), a.to_bits(), 0])',
+      'let flash = g.steps == 30\n    let (r, gr, b, a) = if flash { (1.0f32, 1.0f32, 1.0f32, 1.0f32) } else { (0.05f32, 0.05f32, 0.2f32, 1.0f32) }\n    g.put(12, [1, 0, 0, 0, 0, 1, r.to_bits(), gr.to_bits(), b.to_bits(), a.to_bits(), 0])');
+    write('plays/loop.play', 'hold right 1\nwait 250\nexpect state = playing\n');
+    write('plays/clickonly.play', 'wait 160\nexpect state = playing\n');
+  });
+  try {
+    // 1. Backwards compatibility: --film without --sound has no A_OPUS track.
+    const silent = await s.orc('see', 'clickonly', '--film', '--for', '1s', '--size', '160x90', '--out', 'silent.webm', '--json');
+    assert.equal(silent.code, 0, JSON.stringify(silent.json));
+    assert.equal(silent.json.sound, undefined);
+    assert.ok(!s.read('silent.webm').includes(Buffer.from('A_OPUS')), 'silent film stays single-track');
+
+    // 2. Sync test: Click and bright white screen flash on step 30 (500 ms) land within 1 video frame (<= 33.3 ms),
+    //    and plain-text output reports sound summary and --sound-events path.
+    const syncText = await s.orc('see', 'clickonly', '--film', '--sound', '--sound-events', 'events-text.json', '--for', '1s', '--size', '160x90', '--out', 'sync-text.webm');
+    assert.equal(syncText.code, 0, syncText.text + syncText.said);
+    assert.match(syncText.text, /sound: 1 event in clip \(1 total\), 48 kHz stereo/);
+    assert.match(syncText.text, /sound events: events-text\.json/);
+    const sync = await s.orc('see', 'clickonly', '--film', '--sound', '--sound-events', 'events.json', '--for', '1s', '--size', '160x90', '--out', 'sync.webm', '--json');
+    assert.equal(sync.code, 0, JSON.stringify(sync.json));
+    assert.ok(sync.json.sound?.packets > 0, JSON.stringify(sync.json.sound));
+    const eventsJson = JSON.parse(s.read('events.json').toString());
+    assert.ok(eventsJson.events.some((e) => e.kind === 'play' && e.name === 'click' && e.step === 30), JSON.stringify(eventsJson.events));
+    const syncBytes = s.read('sync.webm');
+    assert.ok(syncBytes.includes(Buffer.from('A_OPUS')), '2-track WebM has A_OPUS');
+    const [audioSync, videoFlashMs] = await Promise.all([decodeWebmAudio(syncBytes), whiteFlashAtMs(syncBytes)]);
+    assert.ok(audioSync.peak > 0.1, `expected loud click, got peak ${audioSync.peak}`);
+    assert.ok(videoFlashMs !== null, 'expected bright white flash frame');
+    assert.ok(Math.abs(audioSync.peakAtMs - videoFlashMs) <= 33.3, `audio click at ${audioSync.peakAtMs}ms vs white flash at ${videoFlashMs}ms`);
+
+    // 3. Post-click exclusion test: --at 1.5s after click at 0.5s stays silent and says so in text output.
+    const postText = await s.orc('see', 'clickonly', '--film', '--sound', '--at', '1.5s', '--for', '1s', '--size', '160x90', '--out', 'post.webm');
+    assert.equal(postText.code, 0, postText.text + postText.said);
+    assert.match(postText.text, /sound: nothing was heard in this part \(48 kHz stereo silent track\)/);
+    const postAudio = await decodeWebmAudio(s.read('post.webm'));
+    assert.ok(postAudio.peak < 0.002, `expected silence after earlier click, got peak ${postAudio.peak}`);
+
+    // 4. Mid-loop test: --at 1s --for 3s on a 0s..3s loop is active at t=0 and fades out after 3s (t=2s in clip).
+    const mid = await s.orc('see', 'loop', '--film', '--sound', '--at', '1s', '--for', '3s', '--size', '160x90', '--out', 'mid.webm', '--json');
+    assert.equal(mid.code, 0, JSON.stringify(mid.json));
+    const midAudio = await decodeWebmAudio(s.read('mid.webm'));
+    // Slices are 50 ms each: slice 1..6 = 50ms..350ms (active at t=0), slice 30..36 = 1.5s..1.8s (still active), slice 54..58 = 2.7s..2.9s (faded out after 2.0s release).
+    const avg = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+    assert.ok(avg(midAudio.rms.slice(1, 6)) > 0.05, `loop should be active at t=0: ${midAudio.rms.slice(0, 8)}`);
+    assert.ok(avg(midAudio.rms.slice(30, 36)) > 0.05, `loop should still be active before 3s: ${midAudio.rms.slice(28, 38)}`);
+    assert.ok(avg(midAudio.rms.slice(54, 58)) < 0.005, `loop should fade out after 3s: ${midAudio.rms.slice(40, 59)}`);
+  } finally { s.end(); }
+
+  // 5. Missing and unreadable sound files are reported explicitly during --film --sound.
+  const badFile = game(({ swap, write }) => {
+    swap('game/web.blood', '@export("orc_words")', `
+@export("orc_sounds")
+pub fn c_sounds(mut out: [u8]) -> u32 {
+    copy_out(mut out, r#"[{"name":"boom","loops":false,"vary":0,"file":"boom.wav"}]"#)
+}
+@export("orc_sound")
+pub fn c_sound(_i: u32, mut _out: [f32]) -> u32 { 0 }
+@export("orc_heard")
+pub fn c_heard(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let text = if g.steps == 10 { "play boom 1 1\\n" } else { "" }
+    std.hot.box_put(h, move g)
+    copy_out(mut out, text)
+}
+@export("orc_words")`);
+    write('plays/one.play', 'wait 20\nexpect state = playing\n');
+  });
+  try {
+    const missing = await badFile.orc('see', 'one', '--film', '--sound', '--size', '160x90', '--out', 'm.webm', '--json');
+    assert.equal(missing.code, 1, JSON.stringify(missing.json));
+    assert.ok(says(missing.json, /^assets\/boom\.wav$/, /not there/), JSON.stringify(missing.json.problems));
+    fs.writeFileSync(badFile.file('assets/boom.wav'), 'not a valid wav');
+    const corrupt = await badFile.orc('see', 'one', '--film', '--sound', '--size', '160x90', '--out', 'c.webm', '--json');
+    assert.equal(corrupt.code, 1, JSON.stringify(corrupt.json));
+    assert.ok(says(corrupt.json, null, /assets\/boom\.wav can't be read as a sound/), JSON.stringify(corrupt.json.problems));
+  } finally { badFile.end(); }
+});

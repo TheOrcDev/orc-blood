@@ -1,9 +1,9 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, STEPS, pointed } from './game.js';
+import { Game, Instance, STEPS, makeSound, pointed } from './game.js';
 import { Host } from './host.js';
 import { LEVELS, Player } from './play.js';
-import { Sounds, decoded } from './sound.js';
+import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
 import { Words } from './words.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
@@ -326,17 +326,88 @@ function live({ game, host, module, letters, words }, cover) {
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */
 function driven({ game, host, words, module, letters }) {
   const settle = async () => { await letters; return game.settle(file); };
+  let soundLog = null;
+  const toB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
   return {
     about: game.about,
     problems,
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { this.player = new Player(game, play); },
     /** The same from the beginning, in a new game. */
-    again(play) { const { flush } = game; game.free(); host.clear(); game = new Game(module, play); game.flush = flush; this.player = new Player(game, play); },
+    again(play) { const { flush } = game; game.free(); host.clear(); game = new Game(module, play); game.flush = flush; this.player = play.orders ? new Player(game, play) : null; if (soundLog) soundLog = new SoundLog(game.sounds, STEPS); },
     look(...a) { game.look(...a); },
+    listen(on) { soundLog = on ? new SoundLog(game.sounds, STEPS) : null; },
+    soundEvents() { return { stepRate: STEPS, events: soundLog?.events ?? [] }; },
+    async mixAudio({ begin, duration }) {
+      const events = soundLog?.events ?? [];
+      const clipped = clipSoundEvents(events, { begin, duration, stepRate: STEPS });
+      const used = new Set([...clipped.plays.map((p) => p.name), ...clipped.holds.map((h) => h.name)]);
+      const buffers = new Map(), rawFiles = new Map(), audioHints = [];
+      let synth = null;
+      for (const [i, s] of game.sounds.entries()) {
+        if (s.file) {
+          let raw = rawFiles.get(s.file);
+          if (raw === undefined) {
+            const answer = await get(address(s.file)).catch(() => null);
+            raw = answer?.ok ? await answer.arrayBuffer().catch(() => null) : null;
+            rawFiles.set(s.file, raw);
+            if (!raw) note({ kind: 'file', text: `assets/${s.file} didn't come` });
+          }
+          if (!raw) continue;
+          try { buffers.set(s.name, await decoded(new Uint8Array(raw.slice(0)), !s.loops)); } catch { note({ kind: 'file', text: `assets/${s.file} can't be read as a sound` }); }
+        } else if (used.has(s.name)) {
+          synth ??= new Instance(module);
+          const samples = makeSound(synth, i);
+          if (samples.length) buffers.set(s.name, samples);
+          else audioHints.push({ where: `the sound ${s.name}`, what: 'orc_sound returned 0 samples, so it was skipped in the film', fix: 'Return non-empty samples from orc_sound, or run: orc check' });
+        }
+      }
+      for (const [whose, { step: badStep, why }] of game.unheard) {
+        audioHints.push({ where: why === 'form' ? 'orc_heard' : `the sound ${whose}`, what: `skipped in film audio at step ${badStep} (${why})`, fix: 'Run: orc check to see all sound faults.' });
+      }
+      const rendered = await mixOffline(clipped, { list: game.sounds, buffers, duration, rate: RATE });
+      const config = { codec: 'opus', sampleRate: RATE, numberOfChannels: 2, bitrate: 128000 };
+      if (!globalThis.AudioEncoder || !(await AudioEncoder.isConfigSupported(config)).supported) throw Object.assign(new Error('this browser can\'t encode Opus sound for films'), { kind: 'card', fix: 'Run: orc doctor --install, or leave --sound away.' });
+      const packets = [];
+      let codecPrivate = null, encodeError = null;
+      const coder = new AudioEncoder({
+        output: (chunk, metadata) => {
+          if (!codecPrivate && metadata?.decoderConfig?.description) {
+            const desc = metadata.decoderConfig.description;
+            codecPrivate = toB64(desc instanceof ArrayBuffer ? new Uint8Array(desc) : new Uint8Array(desc.buffer, desc.byteOffset, desc.byteLength));
+          }
+          const b = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(b);
+          packets.push({ at: Math.round(chunk.timestamp / 1000), data: toB64(b) });
+        },
+        error: (e) => { encodeError = e.message; },
+      });
+      coder.configure(config);
+      const ch0 = rendered.getChannelData(0), ch1 = rendered.getChannelData(1), frameSize = 960;
+      for (let offset = 0; offset < rendered.length; offset += frameSize) {
+        const count = Math.min(frameSize, rendered.length - offset);
+        const planar = new Float32Array(count * 2);
+        planar.set(ch0.subarray(offset, offset + count), 0);
+        planar.set(ch1.subarray(offset, offset + count), count);
+        const data = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: count, numberOfChannels: 2, timestamp: Math.round(offset * 1e6 / RATE), data: planar });
+        coder.encode(data);
+        data.close();
+      }
+      await coder.flush().catch((e) => { encodeError ??= e.message; });
+      coder.close();
+      if (encodeError) throw Object.assign(new Error(`the film's sound could not be coded: ${encodeError}`), { kind: 'card', fix: 'Leave --sound away.' });
+      return { rate: RATE, channels: 2, codecPrivate, packets, events, clipped, hasSounds: game.sounds.length > 0, clipEvents: clipped.plays.length + clipped.holds.length, hints: audioHints };
+    },
     async go(n) {
       let gone = 0, over = false;
-      for (await settle(); gone < n; gone++, await settle()) if (!this.player?.next()) { if (this.player) { over = true; break; } game.step(); }
+      for (await settle(); gone < n; gone++, await settle()) {
+        if (this.player) {
+          if (!this.player.next()) { over = true; break; }
+        } else {
+          game.step();
+        }
+        if (soundLog) soundLog.record(game.heard, game.steps, () => game.camera());
+      }
       return { gone, over, judged: this.player?.judged ?? [] };
     },
     async draw() {
@@ -356,7 +427,7 @@ const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : '
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else {
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) cover.show(coming.part()); else clearInterval(moves); }, 50);

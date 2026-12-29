@@ -218,6 +218,16 @@ export class Stage {
       },
     };
   }
+  /** Renders and encodes the recorded film sound window offline as Opus packets for webm.mjs. */
+  async mixAudio({ begin, duration }) {
+    const r = await this.do('mixAudio', { begin, duration });
+    if (!r) return null;
+    return {
+      ...r,
+      codecPrivate: r.codecPrivate ? Buffer.from(r.codecPrivate, 'base64') : null,
+      packets: r.packets.map((p) => ({ at: p.at, data: Buffer.from(p.data, 'base64') })),
+    };
+  }
   async close() {
     this.server?.close();
     this.server?.closeAllConnections();
