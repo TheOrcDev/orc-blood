@@ -472,6 +472,9 @@ export function movesCheck(bytes, { clips = null } = {}) {
       }
     }
     if (it.sheet.thinned > 1) not(`only every ${Math.ceil(it.sheet.thinned)}th place of its skin is looked at, for it is very fine`);
+    // a snake on the ground and a fish in the water look alike from here: without feet nothing tells where the ground is
+    const goes = it.feet.length ? [] : (clips ?? []).filter((c) => c.speed > 0 && all.some((a) => a.name === c.name)).map((c) => named(c.name));
+    if (goes.length) not(`whether ${goes.slice(0, 4).join(', ')}${goes.length > 4 ? ` and ${goes.length - 4} more` : ''} ${goes.length > 1 ? 'slip or sink' : 'slips or sinks'} into the ground: it has no feet`);
     if (all.length > MOST.clips) not(`${all.length - MOST.clips} of its ${all.length} clips`);
   } catch (e) {
     if (!(e instanceof Refused) && e.name !== 'Stopped') throw e;
