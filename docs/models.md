@@ -1,8 +1,10 @@
 # Models out of formulas: orc make
 
-A model is one small Blood file, `models/NAME.blood`. It says two things: how far any place is from the thing's skin, and what colour the skin has there. `orc make NAME` makes the triangles, unwraps them, bakes the fine shape into pictures, writes `assets/NAME.glb` and draws a sheet of it from all sides. It needs clang 16 or newer; `orc doctor` tells whether it is there.
+A model is one small Blood file, `models/NAME.blood`. It says two things: how far any place is from the thing's skin, and what colour the skin has there. `orc make NAME` makes the triangles, unwraps them, bakes the fine shape into pictures, writes `assets/NAME.glb` and draws a sheet of it from all sides. It needs clang 16 or newer; `orc doctor` tells whether it is there. Without it `engine/art/sculpt.mjs` makes models with Node only: [looks.md](looks.md), part 2.
 
 The file is a program of its own for this computer. It is no part of the game, never uses `kit`, and the game never uses it.
+
+**`orc make` runs what lies in `models/` as programs on this computer.** Blood gives a shape no rights to files, programs or the network, and a `.clips.mjs` runs in a Node of its own that is locked the same way as far as Node can. That guards against mistakes, not against somebody who means harm. So don't call it in a game whose files you haven't read and don't trust.
 
 ## A whole one
 
@@ -95,6 +97,8 @@ How many triangles: 1,000 for a thing in the hand, 3,000 for a lamp or an urn, 9
 Messages and what they mean:
 - *its body reaches the side +x of its room*: make the room larger there.
 - *there is nothing*: `body` is nowhere below 0, or thinner than its grain.
+- *its surface falls into .. pieces*: too many crumbs, holes or loose bits for its picture. Bring them from `body` into `dist`, or take a larger `--size`.
+- *orc make didn't make it*: `assets/NAME.glb` is from elsewhere, and `orc make` writes only over its own. Give the shape another name.
 - *open edges*: `body` says far more than the true distance; multiply it by 0.6.
 
 **A relief on a flat wall** is the shortest way to a carved panel: a function `out(x, y)` that says how many metres the stone stands out there, and `carve.high((p.z - out(p.x, p.y)) * 0.6, -0.1 - p.z)` with the sides cut off by `high`. Nobody sees its back: `finer` 0.06 there leaves the picture to its front.
@@ -116,7 +120,7 @@ A shape with joints becomes a figure that the kit poses: one skin over a skeleto
 
 `up` is the number of the joint it hangs on, `at` its turning point, and the stick from `a` to `b` with the radius `r` is the part of the body that goes with it. **A figure looks to +z**, as files of figures do, and so its left is at +x. Carve it standing as it stands most of the time, with the arms a little away from the body, and give arms and legs a `zone` of their own.
 
-How it moves stands beside it in `models/NAME.clips.mjs`, plain JavaScript. Every joint gets a function of `t` from 0 to 1 that gives degrees from how it was carved, about its own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `moves` are metres, mostly only for the hips.
+How it moves stands beside it in `models/NAME.clips.mjs`, plain JavaScript with nothing to import: all it needs stands in that one file. Every joint gets a function of `t` from 0 to 1 that gives degrees from how it was carved, about its own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `moves` are metres, mostly only for the hips.
 
 ```js
 const wave = (t) => Math.sin(t * 2 * Math.PI);

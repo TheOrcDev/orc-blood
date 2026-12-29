@@ -153,14 +153,14 @@ test "a thing far from the middle lies whole in its picture, and goes with its j
     let (_, much) = worn_by([Bone { up: -1, at: (0.0, 0.0, 0.0), a: (0.0, 0.0, 0.0), b: (0.0, 1.0, 0.0), r: 0.1 }], at3(40.0, 0.0, 0.0))
     assert near(much[0] + much[1] + much[2] + much[3], 1.0)
 }
+priv fn to_next(x: f32) -> f32 { x - held((x * 6.0 + 0.5).floor(), 0.0, 6.0) / 6.0 }
 /// Balls in rows, each a thing of its own.
 @derive(Copy)
 struct Many {}
 impl Shape for Many {
     fn room(f: Self) -> (V3, V3) { (at3(-0.1, -0.1, -0.1), at3(1.1, 1.1, 1.1)) }
     fn body(f: Self, p: V3) -> f32 {
-        let next = |x: f32| -> f32 { x - held((x * 6.0 + 0.5).floor(), 0.0, 6.0) / 6.0 }
-        sdf_sphere(at3(next(p.x), next(p.y), next(p.z)), 0.05)
+        sdf_sphere(at3(to_next(p.x), to_next(p.y), to_next(p.z)), 0.05)
     }
     fn paint(f: Self, at: Place) -> Paint { Paint { color: at3(0.5, 0.5, 0.5) } }
 }
