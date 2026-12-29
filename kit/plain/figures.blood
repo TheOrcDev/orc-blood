@@ -220,7 +220,7 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     let act = figure.Act {
         cues: cues_of(s.clips)
         over: [figure.Over { from: l.joint.clone(), cues: cues_of(l.clips), shows: l.shows, fade: s.fade.to_f64() } for l in s.limbs]
-        gazes: [figure.Gaze { joint: l.joint.clone(), to: m3(l.to), much: l.much } for l in s.looks]
+        gazes: [figure.Gaze { joint: l.joint.clone(), tip: l.tip.clone(), most: if l.tip.is_some() { std.f32.PI } else { 1.2 }, to: m3(l.to), much: l.much } for l in s.looks]
     }
     c.roles[r].guest[0].figure.size = size
     c.roles[r].guest[0].figure.at = model.Vec3 { x: s.at.x, y: s.at.y - feet, z: s.at.z }

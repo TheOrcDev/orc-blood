@@ -18,7 +18,7 @@ priv struct Wish { clip: str, once: bool, still: Option<f64> = .None, other: Opt
 priv struct Voices { all: Vec<Voice> = [], wish: Option<Wish> = .None, paused: bool = true }
 priv struct Limb { joint: str, voices: Voices, shows: f32 = 1.0, was_shows: f32 = 1.0, goes: bool = false }
 /// Where a joint looks, seen from the actor's eyes: round, up, and how far.
-priv struct Glance { joint: str, yaw: f32, tilt: f32, far: f32, was: Vec3, now: Vec3, to: Vec3, much: f32 = 0.0, was_much: f32 = 0.0, goes: bool = false }
+priv struct Glance { joint: str, tip: Option<str> = .None, yaw: f32, tilt: f32, far: f32, was: Vec3, now: Vec3, to: Vec3, much: f32 = 0.0, was_much: f32 = 0.0, goes: bool = false }
 
 pub struct Actor {
     /// So long a clip takes to fade into the next, seconds.
@@ -115,6 +115,16 @@ priv fn Actor.lay_on(mut a: Actor, joint: str, clip: str, once: bool) {
 /// Turns a joint's front towards a place: a neck, a head. It comes softly, lets go when the place is behind its back, and stays on it until
 /// `look_away`. Call it again when the place moves.
 pub fn Actor.look(mut a: Actor, joint: str, place: Vec3) {
+    a.aim(joint, .None, place)
+}
+/// Turns a limb towards a place in the world. The hand points that way, as far out as the clip has it.
+/// Call again when the place moves, or `stop_point("shoulder.R")` to let go.
+pub fn Actor.point(mut a: Actor, joint: str, tip: str, place: Vec3) {
+    note(mut a.joints, tip)
+    a.aim(joint, .Some(tip.clone()), place)
+}
+pub fn Actor.stop_point(mut a: Actor, joint: str) { a.look_away(joint) }
+priv fn Actor.aim(mut a: Actor, joint: str, tip: Option<str>, place: Vec3) {
     note(mut a.joints, joint)
     if !place.is_finite() { return }
     let k = a.looks.view_of().find_index { l => l.joint == joint } ?? a.looks.len()
@@ -122,6 +132,7 @@ pub fn Actor.look(mut a: Actor, joint: str, place: Vec3) {
         let (yaw, tilt, far) = around(place.minus(a.eyes()))
         a.looks.push(Glance { joint: joint.clone(), yaw, tilt, far, was: place, now: place, to: place })
     }
+    a.looks[k].tip = tip.clone()
     a.looks[k].to = place
     a.looks[k].goes = false
 }
@@ -172,11 +183,11 @@ pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
         if !eyes.is_finite() { break }
         let l = a.looks[i].clone()
         let way = l.to.minus(eyes)
-        let behind = ahead.dot(way.unit()) < BEHIND
+        let behind = l.tip.is_none() && ahead.dot(way.unit()) < BEHIND
         // while nothing of it is seen it is there at once, and so after a jump; else it goes a part of the way that is left. Behind the back it follows
         // no more, or it would go through the head from one shoulder to the other
         let k: f32 = if l.much <= 0.0 || put { 1.0 } else if behind { 0.0 } else { 0.16 }
-        if k > 0.0 {
+        if l.tip.is_none() && k > 0.0 {
             let (yaw, tilt, far) = around(way)
             // all of the way is said as it is, without a sum that rounds
             if k >= 1.0 { l.yaw = yaw ; l.tilt = tilt ; l.far = far } else {
@@ -185,7 +196,7 @@ pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
                 l.far += (far - l.far) * k
             }
         }
-        l.now = eyes.plus(way_of(l.yaw, l.tilt).times(l.far))
+        l.now = if l.tip.is_some() { l.to } else { eyes.plus(way_of(l.yaw, l.tilt).times(l.far)) }
         l.was = if l.much <= 0.0 || put { l.now } else { a.looks[i].now }
         l.was_much = l.much
         l.much = (l.much + (if l.goes || behind { -LOOKS } else { LOOKS })).clamp(0.0, 1.0)
@@ -251,7 +262,7 @@ priv fn Voices.step(mut v: Voices, more: f32, pace: f32, first: f32) {
 
 pub struct SeenClip { pub clip: str, pub at: f64, pub share: f32, pub once: bool }
 pub struct SeenLimb { pub joint: str, pub clips: Vec<SeenClip>, pub shows: f32 }
-pub struct SeenLook { pub joint: str, pub to: Vec3, pub much: f32 }
+pub struct SeenLook { pub joint: str, pub tip: Option<str> = .None, pub to: Vec3, pub much: f32 }
 /// What an actor does at one moment between two steps.
 pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub fade: f32 }
 /// All the names it was asked for so far: `figure.Body.lacks_names` tells of the first that the file doesn't have.
@@ -263,7 +274,7 @@ pub fn Actor.seen(a: Actor, between: f32) -> Seen {
     Seen {
         file: a.file.clone(), tall: a.tall, at: a.was_at.mix(a.at, k), yaw: a.was_yaw + turn_between(a.was_yaw, a.yaw) * k, clips: a.body.seen(k, 1.0), fade: a.fade
         limbs: [SeenLimb { joint: l.joint.clone(), clips: l.voices.seen(k, 0.0), shows: mid(l.was_shows, l.shows, k) } for l in a.limbs]
-        looks: [SeenLook { joint: l.joint.clone(), to: l.was.mix(l.now, k), much: mid(l.was_much, l.much, k) } for l in a.looks]
+        looks: [SeenLook { joint: l.joint.clone(), tip: l.tip.clone(), to: l.was.mix(l.now, k), much: mid(l.was_much, l.much, k) } for l in a.looks]
     }
 }
 priv fn mid(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }

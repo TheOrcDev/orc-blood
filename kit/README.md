@@ -85,7 +85,8 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - **What is held** is any thing; `.Model(0)` is the first `.model(..)` of `about`, for figures have a list of their own. It has its place in metres from the joint, by the figure's axes: ahead is -z, its right +x, up +y. With `p.held` these turn with the joint from how it is at rest, so in a figure that rests with its arms out they lean when the arms hang down. With `p.hangs` they turn only as the figure does.
 - Somewhere else at once, after a fall or at the start of a round: `g.fox.jump_to(place)`. If the very next `step` has a way, it looks there at once, too; else it turns round as ever when it goes.
 - **How long a jump or a blow lasts is the game's own rule,** a number of steps, never the file's: the game doesn't know the file, and goes the same way before it has come. Nor does it know where a hand is. Let shots start from places of its own, and touch things with a `Walker` or a solid of its own, which the figure only follows.
-- Not in it: faces that change (morph targets), an arm that points.
+- `g.fox.point("shoulder.R", "hand.R", ball)` turns the arm so the hand points at the ball. It keeps the bend of the elbow. Call again when the ball moves, and `g.fox.stop_point("shoulder.R")` to let go.
+- Not in it: faces that change (morph targets).
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:

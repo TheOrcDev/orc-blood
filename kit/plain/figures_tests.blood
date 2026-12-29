@@ -376,3 +376,26 @@ test "a figure's material without a picture brings its surface along, as a model
     match try figure.of(m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(t) => p.says("${t.what} ${t.fix}") }
     assert p.wrong.is_empty() && p.surface_file(0) == "engine/surfaces/limestone.glb" && p.surface_file(1) == ""
 }
+
+test "point turns the arm towards a place in the world and lets it go again" {
+    let s = a_stage(0)
+    let at = kit.vec3(5.0, 0.0, -3.0)
+    let a = post(2.0, at)
+    let to = at.plus(kit.vec3(1.0, 2.0, 1.0))
+    a.point("arm", "hand", to)
+    for _ in 0..16 { a.step(at, kit.RIGHT) }
+    let .Some(r) = s.cast.stand_up(a, 1.0) else { assert false ; return }
+    let arm = s.spot(r, "arm", model.Vec3 {})
+    let hand = s.spot(r, "hand", model.Vec3 {})
+    assert close_to(hand.minus(arm).unit(), to.minus(arm).unit())
+    assert (hand.far_from(arm) - 0.5).abs() < 0.0001
+    a.stop_point("arm")
+    for _ in 0..18 { a.step(at, kit.RIGHT) }
+    let _ = s.cast.stand_up(a, 1.0)
+    assert close_to(s.spot(r, "hand", model.Vec3 {}), arm.plus(kit.vec3(0.0, 0.0, 0.5)))
+    a.point("arm", "missing", to)
+    let q = kit.Picture.new()
+    q.actor(a)
+    s.cast.names(q, mut s.p)
+    assert s.p.wrong.contains("missing")
+}
