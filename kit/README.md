@@ -51,7 +51,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
 
-- **Hits that are felt:** when a blow lands, all stands still for some hundredths of a second and the camera shakes. `hit: kit.Impact = kit.Impact {}` in the struct, and then
+- **Hits that are felt:** when a blow lands, all stands still for some hundredths of a second and the camera shakes. `hit: kit.Impact = kit.Impact.new()` in the struct, and then
   ```blood
   let .Some(i) = g.hit.step(i) else { return }   // the first line of `step`: `.None` while all stands still
   if struck { g.hit.lands(1.0) }                 // 0.3 a light blow, 3 steps; 1 a heavy one, 6 steps
@@ -59,7 +59,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
   ```
   If a menu can also stop the action, save the game clock before the step and set `g.hit.stood = g.clock == before` afterwards, even when the rules return early. Call `g.hit.step(i)` each step so a menu can still read its keys. While `stood` is true, `seen` holds `p.between` at 1.
 
-  What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. `shakes: 0.0` is for people who feel sick from a camera that shakes.
+  What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. `g.hit.shakes = 0.0` is for people who feel sick from a camera that shakes.
 
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch with more than one finger, a finger that turns the view.

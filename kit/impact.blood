@@ -1,6 +1,6 @@
 /// Makes a hit felt: for a moment everything stands still, and the camera shakes. What is pressed meanwhile isn't lost.
 ///
-///     hit: kit.Impact = kit.Impact {}                  // in the struct `Play`
+///     hit: kit.Impact = kit.Impact.new()                  // in the struct `Play`
 ///
 ///     let .Some(i) = g.hit.step(i) else { return }     // first in every `step`: `.None` while all stands still
 ///     if struck { g.hit.lands(1.0) }                   // where a blow lands: 0.3 a light one, 1 a heavy one
@@ -31,6 +31,9 @@ pub struct Impact {
     priv look_y: f32 = 0.0
     priv wheel: f32 = 0.0
 }
+
+/// A fresh game starts without a stop, a shake or any keys kept.
+pub fn Impact.new() -> Impact { Impact {} }
 
 /// No hit stops the game for longer than this, steps.
 priv const MOST_STILL: u32 = 8
