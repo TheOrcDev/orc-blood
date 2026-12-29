@@ -111,6 +111,7 @@ struct Painter {
     reflections: Reflections = Reflections {}
     mirror: Mirror = Mirror {}
     beam_room: BeamRoom = BeamRoom {}
+    sign_room: SignRoom = SignRoom {}
     /// For each mesh the materials' pictures, by their place in `sets`.
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
@@ -574,6 +575,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.write_buffer(FRAME, 0, frame.view_of())
 
     let (smoke, sparks) = p.sprites(picture)
+    let sign_quads = p.build_signs(picture)
     others.send(mut p)
 
     // where the sun doesn't come
@@ -636,6 +638,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.use_pipeline(PIPELINES + SKY)
     p.out.draw(3, 1, 0, 0)
     p.out.end_pass()
+
+    if sign_quads > 0 { p.paint_signs(sign_quads) }
 
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)

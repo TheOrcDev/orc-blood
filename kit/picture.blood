@@ -187,6 +187,25 @@ pub struct Line {
     pub fade: f32 = 1.0
 }
 
+/// Depth-tested text in 3D space: a cockpit readout, a wall gauge or a door label.
+/// At rest (`Turn {}`) it stands upright facing `+z` (towards a camera looking ahead along `-z`), with right along `+x` and up along `+y`.
+pub struct Sign {
+    /// Its middle in the world, metres.
+    pub at: Vec3
+    pub turn: Turn = Turn {}
+    /// Whole width and height of the surface, metres.
+    pub wide: f32 = 0.6
+    pub high: f32 = 0.2
+    /// Height of one line of letters, metres. 0 fits the text inside `wide` and `high`.
+    pub size: f32 = 0.0
+    pub color: Color = Color { r: 230, g: 245, b: 255 }
+    /// Optional solid panel behind the letters.
+    pub back: Option<Color> = .None
+    /// Light of its own: 1 is as bright as white in the sun, from 3 on it spills over.
+    pub glow: f32 = 1.2
+    pub text: str = ""
+}
+
 pub struct Picture {
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.
@@ -244,6 +263,8 @@ pub struct Picture {
     pub lines: Vec<Line> = []
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
+    /// Depth-tested 3D text panels in the world.
+    pub signs: Vec<Sign> = []
     pub words: Words
 }
 
@@ -280,6 +301,8 @@ pub fn Picture.line_on(mut p: Picture, by: Actor, joint: str, at: Vec3, to: Vec3
 pub fn Picture.tether(mut p: Picture, from: End, to: End, width: f32, color: Color, bright: f32) { p.lines.push(Line { from: from.clone(), to: to.clone(), width, color, bright }) }
 /// The line as a spark drawn out between its two ends, once they are places in the world.
 pub fn Line.sprite(l: Line, from: Vec3, to: Vec3) -> Sprite { Sprite { look: .Spark, at: to, tail: from, size: l.width, color: l.color, bright: l.bright, fade: l.fade } }
+/// A depth-tested text surface in 3D space: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
+pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
 /// What the last thing is made of: `p.solid(wall, kit.rgb(0x9A8F80)) ; p.of(.Stone)`. Metal is shiny too.
 pub fn Picture.of(mut p: Picture, stuff: Stuff) {
     if p.things.is_empty() { return }
