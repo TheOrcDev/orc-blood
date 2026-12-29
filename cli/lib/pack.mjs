@@ -39,7 +39,7 @@ function filled(art, has, size) {
 /** Numbers rounded to a fraction of 2, with noughts at their end: as exact as anybody sees, and small for whoever packs the file. */
 const rounded = (b, from, count, step, parts) => { for (let i = 0; i < count; i++) for (let j = 0; j < parts; j++) { const o = i * step + from + j * 4; b.writeFloatLE(Math.round(b.readFloatLE(o) * (from ? 512 : 16384)) / (from ? 512 : 16384), o); } };
 
-/** What stands behind a figure's corners, from `at` on: { joints, clips }. A clip: { name, seconds, moves: [{ node, way, keys: [[x, y, z], ..] }] }, way 'turn' in degrees or 'by' in metres. */
+/** What stands behind a figure's corners, from `at` on: { joints, clips }. A clip: { name, seconds, moves: [{ node, way, keys: [[x, y, z], ..] }] }, way 'turn' in degrees, 'by' in metres or 'quat', four numbers. `speed`: the metres a second that it is made for, or 0. */
 function figureOf(b, at, bones) {
   const next = () => { at += 4; return b.readUInt32LE(at - 4); }, number = () => { at += 4; return b.readFloatLE(at - 4); };
   const text = () => { const n = next(), from = at; if (from + n > b.length) throw Error('its numbers are not whole'); at += n; return b.toString('utf8', from, at); };
@@ -49,21 +49,28 @@ function figureOf(b, at, bones) {
   if (names.length !== bones) throw Error(`it has ${bones} bones and ${names.length} names: names needs one for each, with one space between`);
   if (odd !== undefined) throw Error(`one of its names is ${JSON.stringify(odd)}: each has 1 to 64 plain letters, with one space between`);
   if (twice(names)) throw Error(`two of its joints are called ${twice(names)}`);
-  const moments = next(), clips = [];
+  const clips = [];
   for (let left = next(); left > 0; left--) {
-    const name = text(), seconds = number(), moves = [];
+    const name = text(), seconds = number(), speed = number(), moments = next(), moves = [];
     if (!plain(name)) throw Error(`one of its clips is called ${JSON.stringify(name)}: a name has 1 to 64 plain letters`);
     if (!(seconds > 0 && seconds <= 600)) throw Error(`the clip ${name} takes ${seconds} seconds: more than 0 and at most 600`);
+    if (!(speed >= 0 && speed < 1000) || moments < 2 || moments > 1000) throw Error(`the clip ${name} has numbers that can't be`);
     for (let node = 0; node < bones; node++) {
       const kinds = next();
-      for (const [bit, way] of [[1, 'turn'], [2, 'by']]) if (kinds & bit) {
-        const keys = Array.from({ length: moments }, three);
+      for (const [bit, way, one] of [[1, 'turn', three], [2, 'by', three], [4, 'quat', () => [...three(), number()]]]) if (kinds & bit) {
+        const keys = Array.from({ length: moments }, one);
         if (!keys.flat().every((x) => Number.isFinite(x) && Math.abs(x) < 1e6)) throw Error(`the clip ${name} gives ${names[node]} a place that is no number`);
+        if (way === 'quat') for (const [i, q] of keys.entries()) {
+          const long = Math.hypot(...q), turned = i && q.reduce((s, x, a) => s + x * keys[i - 1][a], 0) < 0 ? -1 : 1;
+          if (!(long > 0.5)) throw Error(`the clip ${name} gives ${names[node]} a turn that is none`);
+          // of the two ways to write one turn the one that is nearer to the moment before
+          keys[i] = q.map((x) => x / long * turned);
+        }
         moves.push({ node, way, keys });
       }
     }
     if (!moves.length) throw Error(`the clip ${name} moves nothing: pose has to know the names of clips and joints just as clips and names write them`);
-    clips.push({ name, seconds, moves });
+    clips.push({ name, seconds, speed, moves });
   }
   if (twice(clips.map((c) => c.name))) throw Error(`two of its clips are called ${twice(clips.map((c) => c.name))}`);
   return { joints: all.map((j, i) => ({ name: names[i], ...j })), clips };
@@ -137,15 +144,15 @@ export async function packed(parts) {
     if (clips.length) {
       const rad = Math.PI / 360;
       const quat = ([x, y, z]) => { const [a, b, c] = [x, y, z].map((d) => [Math.sin(d * rad), Math.cos(d * rad)]); return [a[0] * b[1] * c[1] + a[1] * b[0] * c[0], a[1] * b[0] * c[1] - a[0] * b[1] * c[0], a[1] * b[1] * c[0] + a[0] * b[0] * c[1], a[1] * b[1] * c[1] - a[0] * b[0] * c[0]]; };
-      doc.animations = clips.map(({ name, seconds, moves }) => {
+      doc.animations = clips.map(({ name, seconds, speed, moves }) => {
         const at = moves[0].keys.map((_, k, all) => k / (all.length - 1)), input = floats(at.map((t) => t * seconds), 'SCALAR', { min: [0], max: [Math.fround(seconds)] }), samplers = [], channels = [];
         const put = (node, output, way) => { channels.push({ sampler: samplers.push({ input, output, interpolation: 'LINEAR' }) - 1, target: { node, path: way } }); };
         for (const { node, way, keys } of moves) {
           const j = joints[node], from = j.up < 0 ? [0, 0, 0] : joints[j.up].at;
-          if (way === 'turn') put(node, floats(keys.flatMap(quat), 'VEC4'), 'rotation'); else put(node, floats(keys.flatMap((v) => v.map((x, a) => x + j.at[a] - from[a])), 'VEC3'), 'translation');
+          if (way !== 'by') put(node, floats(way === 'turn' ? keys.flatMap(quat) : keys.flat(), 'VEC4'), 'rotation'); else put(node, floats(keys.flatMap((v) => v.map((x, a) => x + j.at[a] - from[a])), 'VEC3'), 'translation');
         }
         moved[name] = [...new Set(moves.map((m) => joints[m.node].name))];
-        told.push(`${name}: ${+seconds.toFixed(2)} s, moves ${moved[name].join(', ')}`);
+        told.push(`${name}: ${+seconds.toFixed(2)} s${speed ? `, made for ${+speed.toFixed(3)} metres a second` : ''}, moves ${moved[name].join(', ')}`);
         return { name, samplers, channels };
       });
     }

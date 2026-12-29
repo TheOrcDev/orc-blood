@@ -202,9 +202,9 @@ pub fn worn_by(bones: [Bone], p: V3) -> ([u8; 4], [f32; 4]) {
     let (ids, much): ([u8; 4], [f32; 4]) = ([0, 0, 0, 0], [0.0, 0.0, 0.0, 0.0])
     let far = Vec.with_capacity<f32>(bones.len())
     let near: f32 = 1.0e30
-    for b in bones { let d = high(sdf_capsule(p, v(b.a), v(b.b), b.r), -0.030) ; far.push(d) ; near = low(near, d) }
+    for b in bones { let d = high(sdf_capsule(p, v(b.a), v(b.b), b.r), if b.soft > 0.0 { -b.soft } else { -0.030 }) ; far.push(d) ; near = low(near, d) }
     for i in 0..bones.len() {
-        let w = std.f32.exp((near - far[i]) / 0.011)
+        let w = std.f32.exp((near - far[i]) / (if bones[i].soft > 0.0 { bones[i].soft } else { 0.011 }))
         if w < 0.02 { continue }
         // into the four strongest
         let (j, id, x) = (0u64, i.to_u8(), w)

@@ -1,0 +1,114 @@
+namespace carve
+
+priv fn line(name: str, does: Does, points: [(f32, f32, f32)], thick: f32, both: bool) -> Line { Line { name: name.clone(), does, points: [p for p in points], thick, both } }
+priv fn beast() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.24, -0.13), (0.0, 0.25, -0.05), (0.0, 0.246, 0.03), (0.0, 0.24, 0.105)], 0.05, false),
+    line("neck", .Neck, [(0.0, 0.265, 0.15), (0.0, 0.318, 0.21), (0.0, 0.305, 0.285)], 0.035, false),
+    line("tail", .Follow, [(0.0, 0.245, -0.18), (0.0, 0.24, -0.24), (0.0, 0.22, -0.30), (0.0, 0.21, -0.36)], 0.012, false),
+    line("front", .Leg, [(0.035, 0.211, 0.135), (0.035, 0.136, 0.088), (0.035, 0.051, 0.126), (0.035, 0.012, 0.134)], 0.017, true),
+    line("hind", .Leg, [(0.039, 0.238, -0.135), (0.039, 0.155, -0.077), (0.039, 0.083, -0.156), (0.039, 0.012, -0.128)], 0.02, true),
+] }
+priv fn person() -> Vec<Line> { [
+    line("back", .Back, [(0.0, 0.98, 0.0), (0.0, 1.10, 0.01), (0.0, 1.24, 0.0), (0.0, 1.38, -0.01)], 0.14, false),
+    line("neck", .Neck, [(0.0, 1.50, 0.0), (0.0, 1.60, 0.02), (0.0, 1.80, 0.02)], 0.08, false),
+    line("arm", .Arm, [(0.19, 1.44, -0.01), (0.21, 1.15, -0.02), (0.22, 0.90, 0.02), (0.22, 0.74, 0.03)], 0.045, true),
+    line("leg", .Leg, [(0.10, 0.94, 0.0), (0.10, 0.50, 0.015), (0.10, 0.08, -0.03), (0.10, 0.025, 0.11)], 0.07, true),
+] }
+/// Where every joint is at one moment of a track, put together again as whoever shows the file does it.
+priv fn put_together(r: Rig, t: Track, k: u64) -> Vec<Stand> {
+    let (all, n): (Vec<Stand>, u64) = ([], r.bones.len())
+    for j in 0..n {
+        let (b, i) = (r.bones[j], k * n + j)
+        if b.up < 0 { all.push(Stand { p: v(b.at).add(t.by[i]), q: t.turns[i] }) } else {
+            let on = all[b.up.to_u64()]
+            all.push(Stand { p: on.p.add(on.q.of(v(b.at).sub(v(r.bones[b.up.to_u64()].at)).add(t.by[i]))), q: on.q.after(t.turns[i]) })
+        }
+    }
+    all
+}
+/// The furthest that a foot goes from its place in the world while it lies on the ground, for how many moments the feet lie there, and how deep one goes in.
+priv fn slid(r: Rig, t: Track) -> (f32, u64, f32) {
+    let (worst, on, deep): (f32, u64, f32) = (0.0, 0, 0.0)
+    for j in 0..r.bones.len() {
+        if !std.text.ends_with(r.names[j], ".foot") { continue }
+        let (since, floor): (Option<V3>, f32) = (.None, r.bones[j].at.1)
+        // twice round, for a foot may stand over the seam
+        for k in 0..(t.moments - 1) * 2 {
+            let p = put_together(r, t, k % (t.moments - 1))[j].p
+            let there = at3(p.x, p.y, p.z + t.speed * k.to_f32() / 30.0)
+            deep = high(deep, floor - p.y)
+            if p.y > floor + 0.0001 * r.tall { since = .None ; continue }
+            on += 1
+            if since is .Some(first) { worst = high(worst, first.distance(there)) } else { since = .Some(there) }
+        }
+    }
+    (worst, on, deep)
+}
+
+test "a foot that stands stays where it is, on four legs and on two, slow and fast" {
+    for (lines, gait, speed) in [(beast(), Gait.Walk, 0.3f32), (beast(), Gait.Walk, 0.6), (beast(), Gait.Trot, 1.6), (person(), Gait.Walk, 0.8), (person(), Gait.Walk, 1.4), (person(), Gait.Trot, 3.6)] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        let t = tracked(r, "Go", gait, speed)?
+        let (worst, on, deep) = slid(r, t)
+        assert worst < 0.0005 * r.tall
+        assert deep < 0.0005 * r.tall
+        assert on > t.moments / 2
+    }
+}
+
+test "a round closes, and no bone gets longer or shorter" {
+    for (lines, gait, speed) in [(beast(), Gait.Trot, 1.6f32), (person(), Gait.Walk, 1.4)] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        let t = tracked(r, "Go", gait, speed)?
+        let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+        for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.00001 }
+        for k in 0..t.moments {
+            let all = put_together(r, t, k)
+            for j in 1..all.len() {
+                let up = r.bones[j].up.to_u64()
+                // only a shoulder blade glides, and the skin over it
+                if std.text.contains(r.names[j], ".blade") || std.text.contains(r.names[up], ".blade") { continue }
+                assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001 * r.tall
+            }
+        }
+    }
+}
+
+test "both sides of a figure do the same, half a round apart" {
+    let r = rig(Figure { lines: person(), moves: [] })?
+    let t = tracked(r, "Go", .Walk, 1.4)?
+    let round = t.moments - 1
+    assert round % 2 == 0
+    for l in 0..r.names.len() {
+        for m in 0..r.names.len() {
+            if r.names[l] != "leg.L.foot" && r.names[l] != "arm.L.hand" || r.names[m] != std.text.replace(r.names[l], ".L.", ".R.") { continue }
+            for k in 0..round {
+                let (a, b) = (put_together(r, t, k)[l].p, put_together(r, t, (k + round / 2) % round)[m].p)
+                assert at3(-a.x, a.y, a.z).distance(b) < 0.002
+            }
+        }
+    }
+}
+
+priv fn why(lines: Vec<Line>, speed: f32) -> str {
+    try { let r = rig(Figure { lines: lines.clone(), moves: [] })? ; let _ = tracked(r, "Go", .Walk, speed)? ; "" } catch { Error { detail, .. } => detail }
+}
+test "lines that can't be are said, by their name" {
+    let bad = beast()
+    bad[0].points = [(0.0, 0.24, 0.13), (0.0, 0.24, -0.13)]
+    assert std.text.contains(why(bad, 0.6), "looks to +z")
+    bad = beast()
+    bad[3].points = [(0.035, 0.0, 0.1), (0.035, 0.1, 0.1), (0.035, 0.2, 0.1)]
+    assert std.text.contains(why(bad, 0.6), "line front")
+    bad = beast()
+    bad[2].on = "nose"
+    assert std.text.contains(why(bad, 0.6), "hangs on nose")
+    bad = beast()
+    bad[1].points[1] = (std.f32.NAN, 0.3, 0.2)
+    assert std.text.contains(why(bad, 0.6), "line neck")
+    assert std.text.contains(why([beast()[0].clone()], 0.6), "needs legs")
+    assert std.text.contains(why(beast(), 60.0), "too fast")
+    assert std.text.contains(why(beast(), 0.0001), "too slow")
+    assert std.text.contains(why(beast(), std.f32.NAN), "above 0")
+    assert std.text.contains(why([], 0.6), "0 lines")
+}
