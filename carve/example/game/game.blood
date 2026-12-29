@@ -15,12 +15,16 @@ fn show(which: u64) -> Play {
 }
 
 fn watch(which: u64, mut a: kit.Actor, t: f32) -> kit.Camera {
-    if which == 0 { crane(mut a, t) } else { snake(mut a, t) }
+    match which {
+        0 => crane(mut a, t)
+        1 => snake(mut a, t)
+        _ => warrior(mut a, t)
+    }
 }
 
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("In motion").action("next", ["Space"]).action("again", ["KeyR"]) }
-    fn figures() -> Vec<str> { ["crane.glb", "snake.glb"] }
+    fn figures() -> Vec<str> { ["crane.glb", "snake.glb", "warrior.glb"] }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(_seed: u64, _level: u32) -> Self { show(0) }
 
@@ -39,7 +43,11 @@ impl kit.Game for Play {
         p.haze = 57.0
         p.vivid = 0.45
         p.time = g.steps.to_f32() * kit.STEP
-        if g.which == 0 { dock(mut p) } else { sand(mut p) }
+        match g.which {
+            0 => dock(mut p)
+            1 => sand(mut p)
+            _ => court(mut p)
+        }
         p.actor(g.actor)
     }
 

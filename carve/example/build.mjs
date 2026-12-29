@@ -7,6 +7,7 @@ const game = 'build/motion';
 const models = [
   ['crane', 1536, 26000],
   ['snake', 1024, 19000],
+  ['warrior', 1280, 34000],
 ];
 assemble('carve/example', game, 'In motion');
 fs.copyFileSync(ENTRY, game + '/game/web.blood');
