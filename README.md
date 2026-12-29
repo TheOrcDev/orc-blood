@@ -31,13 +31,24 @@ ORC BLOOD is a game engine for coding agents, written in [Blood](https://blood-l
 Two small games come with the engine, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took their pictures.
 
 ## First prompt to give your agent
-In an empty folder, start your coding agent and paste this to teach it Blood, ORC BLOOD, and Bloodshot before you say what to build:
+In an empty folder, start your coding agent and paste this to set up Blood, ORC BLOOD, and Bloodshot before you say what to build:
 
-> Set up ORC BLOOD in this empty folder and learn the tools and rules below before writing code. Install the official skill (`npx skills add TheOrcDev/orc-blood`) or clone https://github.com/TheOrcDev/orc-blood beside this folder and read `skills/orc-blood/SKILL.md`, then run `orc doctor --install`. Write pure Blood 0.0.23 (`caps: []`, fixed `1/60` s steps, seeded randomness with `kit.dice`, pure `draw`); never guess syntax from Rust, Zig, or TypeScript — read `engine/docs/blood.md` and ask `orc blood guide list`, `orc blood map --sig 'kit.*'`, and `orc blood show NAME`. Inside a project, read `AGENTS.md` first and work through `orc` (`new`, `check`, `see`, `play`, `sound`, `model`, `open`, `publish`; today `orc` ships with a built-in WebGPU browser runner and headless software rendering while the core stays portable Blood). For 3D models and figures, follow `engine/docs/looks.md` — sculpt and bake `.glb` assets with `engine/art/sculpt.mjs` or Bloodshot (https://github.com/anomalyco/bloodshot, separate Blood 3D tool), use rigged `.glb` figures or clean covered silhouettes for people and creatures, list sources in `CREDITS.md`, and verify every asset with `orc model` and `orc see`. Once setup is ready, ask me what I want to build.
+```text
+Work in this empty folder with Blood, ORC BLOOD, and Bloodshot. Set up first; what we build is up to me.
 
-The prompt teaches your agent the stack first and waits for your idea (or paste your idea right at the end).
+1. Get the official skill with `npx skills add TheOrcDev/orc-blood`, or read `../orc-blood/skills/orc-blood/SKILL.md` after cloning.
+2. Clone the engine beside this folder (`git clone https://github.com/TheOrcDev/orc-blood ../orc-blood` if it is missing) and run `node ../orc-blood/cli/orc.mjs doctor --install`. Ask first if your sandbox blocks network access or writing outside this folder.
 
-For the full copy-paste setup prompt and 100 ready-made game prompts to pick from, visit [orcblood.dev](https://www.orcblood.dev).
+- Blood is the language we write in. Never guess its syntax; read `engine/docs/blood.md` and ask `orc blood`.
+- ORC BLOOD is the 3D engine, worked from files through one command, `orc`. Read the skill first, and inside a project read `AGENTS.md` and `engine/kit/README.md`.
+- Bloodshot (https://github.com/anomalyco/bloodshot) is the separate Blood tool for making detailed 3D models from code. Read `engine/docs/looks.md` and `../orc-blood/starters/art/README.md` for models and figures.
+
+Before you say something is finished, look at your own pictures of the models and the scene and fix what still looks rough.
+
+Once setup is ready, ask me what I want to build.
+```
+
+The prompt teaches your agent the stack first and waits for your idea. Want a hundred ready-made game ideas to pick from? Visit [orcblood.dev](https://www.orcblood.dev).
 
 If you make games more often, give your agent the skill for good, from the folder in which you cloned the repo:
 
