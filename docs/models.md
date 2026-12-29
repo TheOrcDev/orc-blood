@@ -120,7 +120,7 @@ A shape with joints becomes a figure that the kit poses: one skin over a skeleto
 
 `up` is the number of the joint it hangs on, `at` its turning point, and the stick from `a` to `b` with the radius `r` is the part of the body that goes with it. **A figure looks to +z**, as files of figures do, and so its left is at +x. Carve it standing as it stands most of the time, with the arms a little away from the body, and give arms and legs a `zone` of their own.
 
-How it moves stands beside it in `models/NAME.clips.mjs`, plain JavaScript with nothing to import: all it needs stands in that one file. Every joint gets a function of `t` from 0 to 1 that gives degrees from how it was carved, about its own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `moves` are metres, mostly only for the hips.
+How it moves stands beside it in `models/NAME.clips.mjs`, plain JavaScript that imports nothing: all it needs stands in that one file, and one with the word `import` in it, even in a comment, isn't run. Every joint gets a function of `t` from 0 to 1 that gives degrees from how it was carved, about its own x, y and z: x leans it ahead, y turns it to its left, z tips it to its right. `moves` are metres, mostly only for the hips.
 
 ```js
 const wave = (t) => Math.sin(t * 2 * Math.PI);

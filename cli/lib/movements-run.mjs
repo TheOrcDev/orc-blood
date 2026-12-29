@@ -13,9 +13,12 @@ const wrong = (e) => {
   process.stderr.write(what.split('\n')[0]);
   process.exitCode = 1;
 };
-// an import() in there is refused later than everything else
+// what a promise in there refuses comes later than everything else
 process.on('unhandledRejection', wrong);
 try {
+  // Node answers an import() with an error of its own, and through that a file could get out of its world. The language allows no other way to
+  // write this word, and nothing in there can make code out of a text: so a file without the word has no import
+  if (/import/.test(text)) throw Error('it has the word import in it: a clips file can import nothing, and may not even say so in a comment');
   if (!/^export default\b/m.test(text)) throw Error('it has no line that begins with: export default');
   run(`'use strict'; var clips;${text.replace(/^export default\b/m, 'clips =')}`, file);
   // reckoned in there too: nothing of the file's ever comes out here but this one text

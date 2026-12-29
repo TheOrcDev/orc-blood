@@ -11,7 +11,8 @@ const LOCK = ['--permission', '--experimental-permission'].find((f) => process.a
 /** `text`: what the file has in it. Gives [{ name, seconds, turns: [[joint, [[x, y, z] in degrees, ...]]], moves: [[joint, [[x, y, z] in metres, ...]]] }] or throws an Error
  *  that says what is wrong with the file. */
 export async function clipsOf(text, file = 'clips.mjs', { seconds = 30 } = {}) {
-  const r = await apart(process.execPath, [...(LOCK ? [LOCK, `--allow-fs-read=${RUN}`] : []), '--no-warnings', '--max-old-space-size=512', RUN], { input: JSON.stringify({ text, file, keys: KEYS }), seconds });
+  if (!LOCK) throw Error('this Node can\'t be locked, so orc doesn\'t run it: Node 22 or newer can');
+  const r = await apart(process.execPath, [LOCK, `--allow-fs-read=${RUN}`, '--disallow-code-generation-from-strings', '--no-warnings', '--max-old-space-size=512', RUN], { input: JSON.stringify({ text, file, keys: KEYS }), seconds });
   if (r.late) throw Error(`it wasn't through after ${seconds} seconds`);
   if (r.much) throw Error('it has more movements than orc can hold');
   if (r.code !== 0) throw Error(plainly(r.err.split('\n')[0]) || `it ended with ${r.code ?? r.signal}`);

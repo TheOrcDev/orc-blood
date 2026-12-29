@@ -144,7 +144,10 @@ test('a clips file gives numbers, and gets nothing of this computer', async () =
   const one = (text, before = '') => clipsOf(`${before}\nexport default { Idle: { seconds: 1, turns: { hips: (t) => ${text} } } };`);
   for (const name of ['process', 'require', 'fetch', 'globalThis.process', 'setTimeout', 'WebAssembly.Memory && fetch']) await assert.rejects(one(`[${name}.length, 0, 0]`), /not defined|undefined/, name);
   await assert.rejects(one('[0, 0, 0]', 'import fs from "node:fs";'), /import/);
-  await assert.rejects(one('[import("node:fs").then((f) => f.writeFileSync("stolen", "x")) && 0, 0]'), /three numbers|import/);
+  // Node's own error on an import() led out of there (found by a safety reader), so a file with that word doesn't run at all
+  const got = 'let got = 0; import("x").catch((e) => { got = e.constructor.constructor("return process")().pid; });';
+  for (const before of [got, got.replace('import', 'import/**/'), '// import']) await assert.rejects(one('[got, 0, 0]', before), /the word import/, before);
+  await assert.rejects(one('[0, 0, 0]', got.replace('import', '\\u0069mport')), /escape|Unicode/i);
   // the usual ways out of such a world
   await assert.rejects(one('[(() => {}).constructor("return process")().pid, 0, 0]'), /Code generation|not defined/);
   await assert.rejects(one('[this.constructor.constructor("return process")().pid, 0, 0]'), /./);
@@ -153,6 +156,11 @@ test('a clips file gives numbers, and gets nothing of this computer', async () =
   await assert.rejects(clipsOf('export default { Idle: { seconds: -1 } };'), /seconds/);
   await assert.rejects(clipsOf('const a = 1;'), /export default/);
   await assert.rejects(clipsOf('export default { Idle: { seconds: 1, turns: { hips: () => { for (;;); } } } };', 'x', { seconds: 2 }), /after 2 seconds/);
+});
+
+test('a Node that can\'t be locked runs no clips file', () => {
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `Object.defineProperty(process, 'allowedNodeEnvironmentFlags', { value: new Set() }); const { clipsOf } = await import(${JSON.stringify(new URL('../lib/movements.mjs', import.meta.url).href)}); await clipsOf('export default { Idle: { seconds: 1 } };').then(() => console.log('ran'), (e) => console.log(e.message));`], { encoding: 'utf8', timeout: 20000 });
+  assert.match(r.stdout, /can't be locked/);
 });
 
 test('orc\'s own folder has just its files, and nothing is written through a link', { skip: process.platform === 'win32' && 'links need rights there' }, () => {
