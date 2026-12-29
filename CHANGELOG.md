@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- When a gait is too fast or too slow, `orc move` now suggests checking the source model's units before changing the speed.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks
