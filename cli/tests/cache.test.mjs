@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { afterBuild, chosen, isOurs, limitOf, look, storesIn, throwAway, tidy, working } from '../lib/cache.mjs';
-import { WINDOWS, importable, link } from './windows.mjs';
+import { WINDOWS, below, importable, link } from './windows.mjs';
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'orc-cache-')));
 after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -34,7 +34,7 @@ function foreign(...folders) {
   return { cache, ws };
 }
 const folder = (name) => { const at = path.join(base, name); fs.mkdirSync(at, { recursive: true }); return at; };
-const left = (cache) => storesIn(cache).map((s) => path.relative(base, s.folder)).sort();
+const left = (cache) => storesIn(cache).map((s) => below(base, s.folder)).sort();
 
 test('a folder goes with its stores and those of the folders in it; its neighbours stay', () => {
   const at = folder('game'), { cache } = made(at, path.join(at, 'one/two'), folder('game-2'), base, path.join(base, 'long gone'));
