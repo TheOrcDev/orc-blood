@@ -30,14 +30,13 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
 /** The struct that a file has to have: roof_beam.blood gives RoofBeam. */
 export const structOf = (name) => name.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
 
-const MAIN = (struct) => `/// Written by orc make: makes one shape, and writes the one file it is told to.
+const MAIN = (struct, part, size, triangles) => `/// Written by orc make: makes one shape, and writes one file, beside itself. All it needs to know stands in here, so it asks for no arguments and no environment.
 namespace made
 pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemStdio, std.tasks.PoolTasks } {
-        let a = std.os.args()
         try {
-            let it = carve.made(models.${struct} {}, std.text.parse_u64(a[1]) ?? 512, (std.text.parse_u64(a[2]) ?? 3000).to_u32())?
-            std.sys.Fs.write_atomic(a[0], it.part.view_of())?
+            let it = carve.made(models.${struct} {}, ${size}, ${triangles}u32)?
+            std.sys.Fs.write_atomic("${part}", it.part.view_of())?
             std.sys.Stdio.eprintln(it.said)
             0u8
         } catch {
@@ -96,7 +95,7 @@ export async function make(argv) {
       ...Object.fromEntries(there.map((n) => [`models/${n}.blood`, fs.readFileSync(path.join(game, 'models', `${n}.blood`))])),
       // this one is orc's, and the only one that may write a file
       'made/package.blood': 'Package {\n    name: "made"\n    caps: [.Fs, .Stdio, .Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }, Dep { name: "models", caps: [.Clock, .Scheduler] }]\n}\n',
-      'made/main.blood': MAIN(structOf(name)),
+      'made/main.blood': MAIN(structOf(name), `${name}.part`, size, triangles),
     });
     for (const f of [program, part]) removeFile(f);
     const r = await runBlood(['--json', 'build', 'made.main', '--release', '-o', program], { cwd: at });
@@ -105,7 +104,7 @@ export async function make(argv) {
       if (!new RegExp(`struct ${structOf(name)}\\b`).test(fs.readFileSync(path.join(game, 'models', `${name}.blood`), 'utf8'))) return { problems: [{ where: `models/${name}.blood`, what: `it has no struct ${structOf(name)}`, fix: `Write: @derive(Copy) pub struct ${structOf(name)} {} and impl carve.Shape for ${structOf(name)}. See engine/docs/models.md.` }] };
       return { problems: said };
     }
-    const from = performance.now(), ran = await apart(program, [part, String(size), String(triangles)], { cwd: at, seconds: MOST });
+    const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
     if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the shape. Or make its grain coarser, or try --draft.' }] };
     if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the shape's program ended with ${ran.code ?? ran.signal}`, fix: 'Mend the shape. engine/docs/models.md says what room, body and grain have to be.' }] };
     const movements = `models/${name}.clips.mjs`;

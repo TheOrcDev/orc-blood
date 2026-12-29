@@ -173,7 +173,7 @@ test('orc\'s own folder has just its files, and nothing is written through a lin
 test('a shape can\'t take itself the right to files', { skip }, async () => {
   const { code, json } = await g.orc('make', 'thief', '--draft', '--json');
   assert.equal(code, 1, JSON.stringify(json));
-  assert.match(JSON.stringify(json.problems), /Fs|capabilit/);
+  assert.ok(json.problems.some((p) => /models\/(thief|package)\.blood/.test(p.where) && /Fs|capabilit/.test(p.what)), JSON.stringify(json.problems));
   assert.ok(!fs.existsSync(g.file('.orc/make/stolen')) && !fs.existsSync(g.file('stolen')) && !fs.existsSync(g.file('assets/thief.glb')));
 });
 
