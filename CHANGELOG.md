@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- The sea, and what a wet floor mirrors, threw their pixels away before they were done. Some versions of Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; in shaders of your own, too, `discard` belongs behind the last loop.
 - `orc make` and `orc move`: in an `.Act`, the shoulder blade of a front leg goes up with a paw that is lifted, as it does in a walk. Before, it only slid ahead and back. A model that is made already stays as it is.
 - `docs/models.md` says what ends a `.Leap`: the first key without it. And in which order a `.Turn` with more than one number goes: about z, then y, then x.
 - Guides (`kit/README.md`, `cli/CONTRACT.md`, `skills/orc-blood/`): document built-in half-res SSAO, dynamic internal resolution scaling (capped at up to `432p`–`1760p` on live `medium` pages), swept-sphere continuous collision detection (CCD), `Actor.passes` animation-event moments, lamp shadows/priority and joint attachments, `orc speed`, `orc check --save-shots` / `.play` `see` checkpoints, `orc publish --one-file` per-asset breakdown, `window.orcSound.stats()`, and `window.orcTook`.
