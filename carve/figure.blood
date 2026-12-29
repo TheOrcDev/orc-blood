@@ -373,7 +373,7 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     for l in r.rows { if l.does == .Leg { for s in stays_of(w, l, r.pairs) { stays.push(s) } } }
     // the last moment is the first again
     let all: Vec<Vec<Stand>> = []
-    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink) ; all.push(carried(r, name, now, with.view_of())?) }
+    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps)?) }
     let (turns, by) = told(r, all)
     Track { name: name.clone(), round: true, seconds: steps / EACH, speed, moments: moments + 1, sink, held: with_hands(r, stays, with.view_of()), turns, by }
 }

@@ -13,9 +13,13 @@ pub struct Key { pub at: f32, pub does: Vec<Do>, pub comes: Comes = .Soft }
 /// their place. `.Put(limb, place)`: a wrist or the ball of a foot at this place, measured as in `lines`. `.Hold(limb, joint, place)`: a wrist at a place beside a joint,
 /// and it goes along with that. `.Free(limb)`: neither any more. `.Crouch(much)`: 0 to 1. `.Sit`. `.Leap(height)`: here it is highest, and at the next key it is down
 /// again. `.Stand`: all as at the begin.
+/// `.Swing(joint, degrees, times, phase)`: only in `.GoWith` and `.RestWith`: to and fro by so many degrees about x, y and z, so many times in a round. With `phase` 0
+/// it is in its middle when the first left foot comes down, 0.25 is a quarter of a swing later. A line that does `.Stiff` can be `.Put` and held like a hand, by its
+/// first point: a weapon that falls, a lid that is taken off.
 pub enum Do {
     Turn(str, f32, f32, f32)
     Curl(str, f32, f32, f32)
+    Swing(str, (f32, f32, f32), u32, f32)
     Body(f32, f32, f32)
     Put(str, (f32, f32, f32))
     Hold(str, str, (f32, f32, f32))
@@ -72,6 +76,7 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                     let each = number(name, key.at, at3(x, y, z), 36000.0)?.mul(1.0 / joints_of(r.rows[i]).to_f32())
                     for k in 0..joints_of(r.rows[i]) { now.turns[r.rows[i].first + k] = each }
                 }
+                .Swing(_, _, _, _) => { fail beyond("$name swings something: .Swing belongs into .GoWith and .RestWith, an act says it with keys") }
                 .Body(x, y, z) => { now.body = number(name, key.at, at3(x, y, z), 1000.0)? }
                 .Put(limb, place) => { now.aims[limb_of(r, name, limb)?] = .At(number(name, key.at, v(place), 1000.0)?) }
                 .Hold(limb, joint, place) => {
@@ -120,12 +125,12 @@ priv fn limb_of(r: Rig, name: str, limb: str) -> u64 fails { Error } {
     let all = ""
     for i in 0..r.rows.len() {
         let l = r.rows[i]
-        if l.does != .Arm && l.does != .Leg { continue }
-        let own = std.text.replace(r.names[l.first], ".upper", "")
+        if l.does != .Arm && l.does != .Leg && l.does != .Stiff { continue }
+        let own = if l.does != .Stiff { std.text.replace(r.names[l.first], ".upper", "") } else if std.text.ends_with(r.names[l.first], ".1") { std.text.replace(r.names[l.first], ".1", "") } else { r.names[l.first].clone() }
         if own == limb { return i }
         all = if all == "" { own } else { "$all, $own" }
     }
-    fail beyond("$name speaks of a limb $limb, and it has none of that name. Its arms and legs are: ${if all == "" { "none" } else { all }}")
+    fail beyond("$name speaks of a limb $limb, and it has none of that name. Its arms, legs and stiff lines are: ${if all == "" { "none" } else { all }}")
 }
 
 /// What follows after, from moment to moment: where each joint of a tail begins and ends, and how fast the end goes.
@@ -270,7 +275,13 @@ priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, mut trail: Trail) -> (Vec<
                 }
             }
             _ => {
+                // a thing that is held or lies somewhere: from what it hangs on, over the way between two keys, to its place
                 let (at, q) = (hung.p, hung.q)
+                let bound = !(one.aims[i] is .Free && two.aims[i] is .Free)
+                if bound {
+                    at = aim_at(r, all.view_of(), one.aims[i], hung.p).lerp(aim_at(r, all.view_of(), two.aims[i], hung.p), e)
+                    q = between_turns(turned_by(all.view_of(), one.aims[i], hung.q), turned_by(all.view_of(), two.aims[i], hung.q), e)
+                }
                 for k in 0..joints_of(row) {
                     if k > 0 { at = at.add(q.of(row.line[k].sub(row.line[k - 1]))) }
                     q = q.after(own(one, two, e, first + k))
@@ -281,6 +292,16 @@ priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, mut trail: Trail) -> (Vec<
     } }
     trail.fresh = false
     (all, short, which)
+}
+/// How a stiff line is turned by what it is bound to; on the ground as it was carved.
+priv fn turned_by(all: [Stand], a: Aim, free: Turn) -> Turn { match a { .Free => free, .At(_) => Turn {}, .By(j, _) => all[j].q } }
+/// From one turn to another by the shorter way.
+priv fn between_turns(a: Turn, b: Turn, s: f32) -> Turn {
+    let k = if a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0 { 0.0 - s } else { s }
+    let q = Turn { x: a.x * (1.0 - s) + b.x * k, y: a.y * (1.0 - s) + b.y * k, z: a.z * (1.0 - s) + b.z * k, w: a.w * (1.0 - s) + b.w * k }
+    let long = std.f32.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+    if long < 0.0001 { return b }
+    Turn { x: q.x / long, y: q.y / long, z: q.z / long, w: q.w / long }
 }
 priv fn waits(a: Aim, there: [bool]) -> bool { match a { .By(j, _) => !there[j], _ => false } }
 priv fn aim_at(r: Rig, all: [Stand], a: Aim, free: V3) -> V3 {
@@ -325,22 +346,23 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
             let now: Option<(u64, V3)> = match all[k].aims[i] { .By(j, p) => .Some((j, p)), _ => .None }
             if since is .Some(s) {
                 let same = now is .Some(n) && n.0 == s.1 && n.1.distance(s.2) < 0.0001 * r.tall
-                if !same { if all[k - 1].at / seconds > s.0 + 0.001 { stays.push(Held { joint: r.rows[i].first + 2, from: s.0, to: all[k - 1].at / seconds, on: .Some(s.1) }) } ; since = .None }
+                if !same { if all[k - 1].at / seconds > s.0 + 0.001 { stays.push(Held { joint: wrist_of(r.rows[i]), from: s.0, to: all[k - 1].at / seconds, on: .Some(s.1) }) } ; since = .None }
             }
             if since is .None { if now is .Some(n) { since = .Some((all[k].at / seconds, n.0, n.1)) } }
         }
-        if since is .Some(s) { if s.0 < 0.999 { stays.push(Held { joint: r.rows[i].first + 2, from: s.0, to: 1.0, on: .Some(s.1) }) } }
+        if since is .Some(s) { if s.0 < 0.999 { stays.push(Held { joint: wrist_of(r.rows[i]), from: s.0, to: 1.0, on: .Some(s.1) }) } }
     }
     let count = moments.len()
     let (turns, by) = told(r, moments)
     Track { name: name.clone(), round: false, seconds: steps / EACH, speed: 0.0, moments: count, sink: 0.0, held: stays, turns, by }
 }
+priv fn wrist_of(l: Row) -> u64 { if l.does == .Arm { l.first + 2 } else { l.first } }
 priv fn print(a: Aim, rest: V3) -> V3 { match a { .At(p) => p, .Free => rest, .By(_, _) => rest.add(at3(0.0, 1.0e6, 0.0)) } }
 /// How far the limb of a line reaches from its top; an arm to its wrist.
 priv fn Rig.reach(r: Rig, i: u64) -> f32 { let l = r.rows[i].line ; let d: f32 = 0.0 ; for k in 1..(if r.rows[i].does == .Arm { 3 } else { l.len() }) { d += l[k].distance(l[k - 1]) } ; d }
 
 /// A moment with what stays so all the while: joints turned further, and wrists held beside a joint. What hangs on them goes along; the feet stay as they are.
-priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do]) -> Vec<Stand> fails { Error } {
+priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do], t: f32) -> Vec<Stand> fails { Error } {
     if with.len() == 0 { return all.clone() }
     if with.len() > 100 { fail beyond("$name has more than 100 things with it") }
     // each joint against the one it hangs on
@@ -352,10 +374,19 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do]) -> Vec<Stand> fa
     let now = all.clone()
     for d in with {
         match d {
-            .Turn(joint, x, y, z) => {
+            .Turn(joint, _, _, _) | .Swing(joint, _, _, _) => {
                 let j = joint_of(r, name, joint)?
                 for l in r.rows { if l.does == .Leg && hangs(r, l.first, j) { fail beyond("$name turns $joint, and the leg ${std.text.replace(r.names[l.first], ".upper", "")} hangs on it: only what carries no leg can be turned in a gait or at rest") } }
-                let by = number(name, 0.0, at3(x, y, z), 36000.0)?.mul(0.017453292)
+                let wide = match d {
+                    .Turn(_, x, y, z) => at3(x, y, z)
+                    .Swing(_, by, times, phase) => {
+                        if times < 1 || times > 8 { fail beyond("$name swings $joint $times times in a round: 1 to 8") }
+                        let _ = number(name, 0.0, at3(phase, 0.0, 0.0), 1000.0)?
+                        v(by).mul((TAU * (times.to_f32() * t - phase)).sin())
+                    }
+                    _ => at3(0.0, 0.0, 0.0)
+                }
+                let by = number(name, 0.0, wide, 36000.0)?.mul(0.017453292)
                 own[j].q = own[j].q.after(turn(by.x, by.y, by.z))
             }
             .Hold(limb, joint, place) => {
@@ -377,7 +408,7 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do]) -> Vec<Stand> fa
                 own[row.first].q = on.q.back().after(upper)
                 own[row.first + 1].q = upper.back().after(lower)
             }
-            _ => { fail beyond("$name can have only .Turn and .Hold with it: anything else belongs into an .Act") }
+            _ => { fail beyond("$name can have only .Turn, .Swing and .Hold with it: anything else belongs into an .Act") }
         }
         for j in 0..now.len() {
             let up = r.bones[j].up
@@ -422,7 +453,7 @@ pub fn rested(r: Rig, name: str, with: Vec<Do> = []) -> Track fails { Error } {
         // its tail is told here, so nothing has to follow after and the round closes
         trail.fresh = true
         let (now, _, _) = posed(r, p, p, 1.0, mut trail)
-        moments.push(carried(r, name, now, with.view_of())?)
+        moments.push(carried(r, name, now, with.view_of(), (k % count).to_f32() / count.to_f32())?)
     }
     let stays: Vec<Held> = []
     for l in r.rows { if l.does == .Leg { stays.push(Held { joint: l.first + l.line.len() - 1, from: 0.0, to: 1.0 }) } }

@@ -160,3 +160,46 @@ test "a line that curls is turned at its end by as much as was said, a little in
     for k in 1..5u64 { assert (end[index(r, "arm.$k")].q.of(at3(0.0, 0.0, 1.0)).z - (0.7853982 * k.to_f32()).cos()).abs() < 0.001 }
     assert std.text.contains(why_not([Key { at: 0.5, does: [.Curl("tail", 0.0, 90.0, 0.0)] }]), "It has: none")
 }
+
+test "a weapon heaves in step with the gait, both hands stay on it, and the round closes" {
+    let lines = person()
+    lines.push(line("haft", .Stiff, [(-0.05, 1.10, 0.32), (0.45, 1.25, 0.32)], 0.02, false))
+    let r = whole(lines)?
+    let with: Vec<Do> = [.Swing("haft", (0.0, 0.0, 8.0), 2, 0.25), .Hold("arm.R", "haft", (-0.05, 0.0, 0.0)), .Hold("arm.L", "haft", (0.20, 0.06, 0.0))]
+    let t = tracked(r, "Walk", .Walk, 1.3, with.clone())?
+    let haft = index(r, "haft")
+    let on = r.bones[haft].up.to_u64()
+    let (least_z, most_z): (f32, f32) = (9.0, -9.0)
+    for k in 0..t.moments {
+        let now = put_together(r, t, k)
+        assert now[index(r, "arm.R.hand")].p.distance(now[haft].p.add(now[haft].q.of(at3(-0.05, 0.0, 0.0)))) < 0.002
+        assert now[index(r, "arm.L.hand")].p.distance(now[haft].p.add(now[haft].q.of(at3(0.20, 0.06, 0.0)))) < 0.002
+        let own = now[on].q.back().after(now[haft].q).of(at3(1.0, 0.0, 0.0))
+        least_z = low(least_z, own.y) ; most_z = high(most_z, own.y)
+    }
+    assert (most_z - 0.139).abs() < 0.01 && (least_z + 0.139).abs() < 0.01
+    let (first, last) = (put_together(r, t, 0), put_together(r, t, t.moments - 1))
+    for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.00001 }
+    assert std.text.contains(why_not([Key { at: 0.5, does: [.Swing("chest", (1.0, 0.0, 0.0), 1, 0.0)] }]), "an act says it with keys")
+    assert std.text.contains(why_not_with(.Swing("chest", (1.0, 0.0, 0.0), 0, 0.0)), "1 to 8")
+}
+test "a weapon goes with the hand until it is let go, and then lies where it was put" {
+    let lines = person()
+    lines.push(line("haft", .Stiff, [(-0.22, 0.90, 0.02), (-0.22, 0.90, 0.9)], 0.02, false))
+    let r = whole(lines)?
+    let (haft, hand) = (index(r, "haft"), index(r, "arm.R.hand"))
+    let t = acted(r, "Drop", 2.0, [
+        Key { at: 0.0, does: [.Hold("haft", "arm.R.hand", (0.0, 0.0, 0.0))] },
+        Key { at: 0.8, does: [.Put("arm.R", (-0.35, 1.20, 0.30))] },
+        Key { at: 1.2, does: [.Free("arm.R"), .Put("haft", (-0.60, 0.02, 0.30)), .Turn("haft", 0.0, 60.0, 0.0)], comes: .Hard },
+        Key { at: 2.0, does: [.Body(0.0, -0.10, -0.10)] },
+    ])?
+    for k in 0..25u64 { let now = put_together(r, t, k) ; assert now[haft].p.distance(now[hand].p) < 0.002 }
+    let down = put_together(r, t, 36)[haft]
+    assert down.p.distance(at3(-0.60, 0.02, 0.30)) < 0.002
+    assert down.q.of(at3(0.0, 0.0, 1.0)).y.abs() < 0.001
+    for k in 36..t.moments { assert put_together(r, t, k)[haft].p.distance(down.p) < 0.002 }
+    let grips: u64 = 0
+    for h in t.held { if h.joint == haft { grips += 1 ; assert h.on == .Some(hand) && (h.to - 0.4).abs() < 0.001 } }
+    assert grips == 1
+}
