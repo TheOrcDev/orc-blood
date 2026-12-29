@@ -221,7 +221,7 @@ priv fn step(w: Way, line: [V3], down: f32, t: f32, stride: f32, tall: f32) -> S
     let up = (u * TAU * 0.5).sin()
     let lifted = if up <= 0.0 { 0.0 } else { std.f32.pow(up, 1.2) }
     let off = at3(0.0, w.lift * tall * lifted * (1.17 - 0.34 * u), mid + stride * (ramp(0.0, 1.0, u) - a))
-    if !rolls { return Step { off, more: 0.40 * held(off.z / (0.58 * tall), -1.0, 1.0) - 0.40 * (1.0 - ramp(0.0, 0.5, u)) - 0.80 * lifted * (1.25 - 0.8 * u), toes: 0.95 * lifted * (1.2 - 1.6 * u), lifted } }
+    if !rolls { return Step { off, more: 0.40 * held(off.z / (0.58 * tall), -1.0, 1.0) - 0.40 * (1.0 - ramp(0.0, 0.5, u)) - 0.80 * lifted * (1.25 - 0.8 * u), toes: 0.85 * ramp(0.0, 0.3, u) * (1.0 - ramp(0.3, 0.95, u)), lifted } }
     let (lean, land) = (mix(-0.55, w.tiptoe, ramp(0.0, 0.85, u)) - 0.25 * lifted * (1.0 - u), ramp(0.4, 1.0, u))
     Step { off: off.add(tipped(sole, w.tiptoe * land)).add(rolled(line[2].y, w.tiptoe * land)), more: lean, toes: -lean * ramp(0.0, 0.35, u), lifted }
 }
@@ -341,7 +341,7 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32) -> (Vec<Stand>, f
                     let (on, rest, reach) = (all[row.on], v(r.bones[b].at), held(s.off.z / (0.58 * h), -1.0, 1.0))
                     // the blade stands out over the leg that carries, and goes up and ahead with the one that is lifted
                     let bears = (TAU * (t - lands(w.gait, row.pair, r.pairs, row.side) - w.duty * 0.5)).cos()
-                    let glide = Stand { p: on.p.add(on.q.of(rest.sub(v(r.bones[row.on].at)))).add(at3(0.0, s.lifted * 0.09 * h + 0.03 * h * bears, reach * 0.11 * h)), q: on.q.after(turn(-0.40 * reach, 0.0, 0.0)) }
+                    let glide = Stand { p: on.p.add(on.q.of(rest.sub(v(r.bones[row.on].at)))).add(at3(0.0, s.lifted * 0.09 * h + 0.045 * h * bears, reach * 0.11 * h)), q: on.q.after(turn(-0.40 * reach, 0.0, 0.0)) }
                     all[b] = glide
                     top = glide.p.add(glide.q.of(row.line[0].sub(rest)))
                 }
