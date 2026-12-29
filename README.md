@@ -30,16 +30,33 @@ ORC BLOOD is a game engine for coding agents, written in [Blood](https://blood-l
 
 Two small games come with the engine, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took their pictures.
 
-## One line to give your agent
-In an empty folder, start your coding agent and say:
+## First prompt to give your agent
+In an empty folder, start your coding agent and paste this to set up Blood, ORC BLOOD, and Bloodshot before you say what to build:
 
-> Clone https://github.com/TheOrcDev/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D game: YOUR IDEA
+```text
+Work in this empty folder with Blood, ORC BLOOD, and Bloodshot. Set up first; what we build is up to me.
 
-The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play.
+1. Get the official skill with `npx skills add TheOrcDev/orc-blood`, or read `../orc-blood/skills/orc-blood/SKILL.md` after cloning.
+2. Clone the engine beside this folder (`git clone https://github.com/TheOrcDev/orc-blood ../orc-blood` if it is missing) and run `node ../orc-blood/cli/orc.mjs doctor --install`. Ask first if your sandbox blocks network access or writing outside this folder.
 
-No idea yet, or do you want to say more about how it should look? [orcblood.dev](https://www.orcblood.dev) has a longer prompt that you can change line by line, and a hundred examples.
+- Blood is the language we write in. Never guess its syntax; read `../orc-blood/docs/blood.md` and ask `orc blood`.
+- ORC BLOOD is the 3D engine, worked from files through one command, `orc` (here: `node ../orc-blood/cli/orc.mjs`). Read the skill first, and inside a project read `AGENTS.md` and `engine/kit/README.md`.
+- Bloodshot (https://github.com/anomalyco/bloodshot) is the separate Blood tool for making detailed 3D models from code. Read `../orc-blood/docs/looks.md` and `../orc-blood/starters/art/README.md` for models and figures.
 
-If you make games more often, give your agent the skill for good, from the folder in which you cloned the repo:
+Before you say something is finished, look at your own pictures of the models and the scene and fix what still looks rough.
+
+Once setup is ready, ask me what I want to build.
+```
+
+The prompt teaches your agent the stack first and waits for your idea. Want a hundred ready-made game ideas to pick from? Visit [orcblood.dev](https://www.orcblood.dev).
+
+If you make games more often, install the official skill once (it lives in `skills/orc-blood/` with bundled references and examples):
+
+```sh
+npx skills add TheOrcDev/orc-blood                   # Claude Code, Codex, Cursor, Gemini CLI, OpenCode
+```
+
+Or copy it from a local clone of this repo:
 
 ```sh
 mkdir -p ~/.claude/skills ~/.agents/skills
@@ -96,6 +113,7 @@ Games have models, figures that move by the clips in their file, light and shado
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on
+- [skills/orc-blood/SKILL.md](skills/orc-blood/SKILL.md): the official skill for coding agents, with bundled references and examples
 - [docs/first-page.md](docs/first-page.md): what can't be guessed, such as which way is up and ahead
 - [docs/blood.md](docs/blood.md): the language, for those who know Rust or TypeScript
 - [docs/models.md](docs/models.md): how a shape written as formulas becomes a model or a figure

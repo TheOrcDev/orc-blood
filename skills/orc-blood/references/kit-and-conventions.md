@@ -1,0 +1,54 @@
+# Kit API, coordinates, and engine conventions
+
+Game code in ORC BLOOD is pure Blood (`caps: []`) implementing `impl kit.Game for Play` in `game/game.blood`. `kit/plain` turns a `kit.Picture` into a portable drawing command stream and WGSL shaders; neither `kit` nor `kit/plain` is tied to the browser. Leave `game/web.blood` untouched.
+
+In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
+
+## Coordinates, units, and rendering rules
+
+| Rule | Exact convention |
+|---|---|
+| **Axes** | Right-handed: **`+Y` is up (`kit.UP`)**, **`-Z` is ahead (`kit.AHEAD`)**, **`+X` is right (`kit.RIGHT`)**. Yaw `0` looks ahead (`-Z`), positive `yaw` turns **left**, positive `tilt`/`pitch` looks **up**. |
+| **Units & angles** | **Metres, seconds, radians.** `kit.degrees(30.0)` converts degrees to radians. `kit.block(middle, size)` takes whole sizes; only a radius is a half. **Exception:** `kit.camera(from, to, lens)` and `Follow.lens` take **`lens` in degrees** (`Camera.lens` itself is in radians). |
+| **Winding & culling** | **Counter-clockwise (CCW)** front faces; back faces are culled (`cull: 1`, `clockwise: false`). |
+| **Depth & camera** | Positions are shifted camera-relative before GPU upload. **Infinite reverse-Z:** `1.0` at `near` (`0.1` m), `0.0` at infinity. |
+| **Colour & light** | `kit.rgb(0xRRGGBB)` stores sRGB bytes; `kit.Color.light()` converts to linear light (`0..1`). Shading is linear; `kit/plain` encodes sRGB on output. Avoid pure `0xFFFFFF` on large surfaces (`0xE9E4D8` looks better). |
+| **Input signs** | `i.now.look_x` / `look_y` (rad/step) and `point_x` / `point_y` (`-1..1`) are positive **right** and **up**. With `.even()` in `about()`, `point_x` exceeds `1` in wide windows so `camera.ray_through(point_x, point_y, 1.0)` matches any aspect ratio. |
+| **HUD (`p.words`)** | Anchor to corners/edges (`.TopLeft` .. `.BottomRight`, `.Middle`) in **hundredths of `min(width, height)`** — never pixels. Keep `size >= 4.0` (`5.0` for main numbers). Boxes `<= 3` high are bars/marks; dark boxes `>= 5` high are soft glass panels. |
+
+## Determinism and contract rules
+
+1. **Fixed `1/60` s step (`kit.STEP`).** Never read a clock.
+2. **Seeded randomness only:** `kit.dice(seed, "name")`. `orc play` runs every script twice and fails on any mismatch.
+3. **Pure `draw`:** `draw(g: Self, mut p: kit.Picture)` starts from an empty `kit.Picture` every frame and must never mutate game state.
+4. **Clean `state`, `numbers`, and restart:**
+   - `fn state(g: Self) -> kit.State` returns `.Menu`, `.Playing`, `.Won`, or `.Lost`.
+   - `fn numbers(g: Self, mut n: kit.Numbers)` emits the same keys in the same order every step (`n.number`, `n.count`, `n.flag`, `n.word`, `n.place`). Non-finite numbers (`NaN`/infinity) become a problem report.
+   - Include a restart action in `about()` so plays can test win, loss, and restart.
+5. **Step order:** move level solids first (keep the same list order every step so `Walker` rides platforms), then `hero.step(...)`, then `eye.step(...)`, then actors (`actor.step(...)`), then rules/win/loss.
+
+## `kit` modules at a glance
+
+| File | Purpose | Key calls |
+|---|---|---|
+| `vec.blood` | Vectors and rotations | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)` |
+| `solid.blood` | Collisions and rays | `kit.block`, `kit.ball`, `kit.cylinder`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.first_ball(...)`, `kit.walls(...)`, `kit.room(...)` |
+| `zone.blood` | Trigger volumes | `kit.zone(solid)`, `z.look(id, body) == .Entered` |
+| `walk.blood` | Character controller | `kit.walker(feet)`, `hero.step(wish, pressed_jump, holds_jump, level)` (0.4 m radius, 0.2 m steps, 45 deg slopes, coyote/jump buffer) |
+| `camera.blood` | Static, offset, follow cameras | `kit.camera(from, to, 50.0)`, `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(feet, level)`, `eye.step(...)`, `eye.jump_to(...)` |
+| `mesh.blood` | Custom triangle meshes | `m.quad(a, b, c, d)`, `m.corner`, `m.painted`, `kit.ball_mesh(10)` |
+| `leaves.blood` | Real leaf foliage | `kit.leaves_on(body, leaf, seed)`, `kit.ivy_along(...)`, `kit.tuft(...)` |
+| `picture.blood` | Scene output | `p.add(kit.Thing { ... })`, `p.solid(...)`, `p.actor(...)`, `p.lamp(...)`, `p.sea = .Some(...)`, `p.sun`, `p.sky`, `p.haze`, `p.mist`, `p.vivid` |
+| `actor.blood` | Skeleton figures (`.glb`) | `kit.actor("fox.glb", tall, place)`, `.play`, `.play_once`, `.stay`, `.stay_between`, `.play_on`, `.look`, `.step`, `.passes`, `.jump_to` |
+| `words.blood` | Resolution-independent HUD | `p.words.text`, `.box`, `.bar`, `.width(size, text)` |
+| `sound.blood`, `tone.blood` | Procedural + file audio | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { ... })`, `.retune`, `.sound`, `.sound_file`, `.loop_file`, `.loop_part` |
+| `effects.blood` | Deterministic VFX | `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, `p.debris` |
+| `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto` |
+
+## Models, figures, and sound pitfalls
+
+- **Static models (`.glb`):** declare in `about()` with `.model("name.glb")`, draw with `shape: .Model(index)`. Metres, `+Y` up, **`-Z` forward**, origin at pivot. Any moving sub-part (wheel, door, golem arm) is its own `.glb` with pivot at origin.
+- **Skeleton figures (`.glb`):** declare in `fn figures() -> Vec<str>`. glTF front is `+Z` (run `orc model assets/FILE.glb` first; set `actor.front` if it walks backwards). Always call `play` and `step` once in `start` and in every `step` (including win/loss), or the figure freezes in T-pose. Match foot speed with `pace = speed / (rate * tall)` using `orc model`'s reported rate.
+- **Procedural materials (`stuff`):** `.Stone`, `.Brick`, `.Tile`, `.Wood`, `.Metal`, `.Rust`, `.Sand`, `.Earth`, `.Grass`, `.Snow`, `.Cloth`, `.Limestone` (real texture; add `old: true` for weathered stone and `seed: n` to vary copies), `.Leaves` (real texture; use `thin: true`, `casts: false` on leaf meshes).
+- **Sounds:** gate `s.play(...)` behind a 1-step condition (`jumped`, edge transition) or it fires 60 times/sec. Call `s.hold(...)` every step while a loop plays. Built-in oneshots: `Boost`, `Pass`, `Near`, `Hit`, `Break`, `Win`, `Lose`, `Step`, `Jump`, `Land`, `Click`; loops: `Engine`, `Wind`, `Sea`. Custom `.sound`/`.sound_file`/`.loop_file`/`.loop_part` entries are `.Own(0)`, `.Own(1)`, ... in declaration order.
+- **Diagnosing black frames:** run `orc see --json` first to inspect shader/GPU errors, missing files, camera pose, and draw count.

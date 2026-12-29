@@ -144,7 +144,7 @@ test('stores that orc did not make are never touched, however far over the limit
   const mine = path.join(base, 's/orc deleted'), theirs = [path.join(base, 's/theirs deleted'), folder('s/theirs')], { cache, ws } = foreign(mine, ...theirs);
   for (const i of [0, 1, 2]) aged(ws, i, 300, 900);
   const left = () => fs.readdirSync(ws).length;
-  for (const how of [{ limit: 1e-9 }, { limit: 1e-9, all: true }, { limit: Infinity, all: true }]) assert.deepEqual(tidy({ cache, rests: 0, ...how }).removed, []);
+  for (const how of [{ limit: 1e-9 }, { limit: 1e-9, all: true }, { limit: Infinity, all: true }]) assert.deepEqual(tidy({ cache, rests: -1, ...how }).removed, []);
   assert.equal(left(), 3);
   assert.deepEqual([look({ cache }).stores, look({ cache }).others], [[], 3]);
   // Now orc runs Blood in one of the folders. Only that one is orc's, not the other two and not what lies above it.
@@ -152,7 +152,7 @@ test('stores that orc did not make are never touched, however far over the limit
   (await working(mine, cache)).ends();
   assert.deepEqual([mine, ...theirs, path.dirname(mine)].map((f) => isOurs(f, cache)), [true, false, false, false]);
   fs.rmSync(mine, { recursive: true });
-  assert.deepEqual(tidy({ cache, limit: 1e-9, all: true, rests: 0 }).removed.map((s) => s.folder), [mine]);
+  assert.deepEqual(tidy({ cache, limit: 1e-9, all: true, rests: -1 }).removed.map((s) => s.folder), [mine]);
   assert.equal(left(), 2);
   assert.ok(!isOurs(mine, cache));      // and if somebody else works there one day, it is theirs
 });
@@ -162,9 +162,9 @@ test('a cache that is a link to another one is left alone', () => {
   aged(ws, 0, 100, 50);
   link(cache, way);
   fs.cpSync(`${cache}.orc`, `${way}.orc`, { recursive: true });      // even with orc's notes beside it
-  assert.deepEqual(tidy({ cache: way, limit: 1e-9, all: true, rests: 0 }).removed, []);
+  assert.deepEqual(tidy({ cache: way, limit: 1e-9, all: true, rests: -1 }).removed, []);
   link(path.dirname(cache), far);
-  assert.deepEqual(tidy({ cache: path.join(far, path.basename(cache)), limit: 1e-9, all: true, rests: 0 }).removed, []);
+  assert.deepEqual(tidy({ cache: path.join(far, path.basename(cache)), limit: 1e-9, all: true, rests: -1 }).removed, []);
   // Also not for a folder to be thrown away, and nothing is written there.
   const at = folder('l/thrown'), other = made(at), bent = path.join(house, 'blood-1');
   link(other.cache, bent);
@@ -172,7 +172,7 @@ test('a cache that is a link to another one is left alone', () => {
   throwAway(at, bent);
   assert.ok(!fs.existsSync(at) && !fs.existsSync(`${bent}.orc`));
   assert.equal(fs.readdirSync(other.ws).length, 1);
-  assert.equal(tidy({ cache, limit: 1e-9, all: true, rests: 0 }).removed.length, 1);
+  assert.equal(tidy({ cache, limit: 1e-9, all: true, rests: -1 }).removed.length, 1);
 });
 
 test('--clean takes everything of deleted folders, also below the limit, and only looking takes nothing', () => {
@@ -201,7 +201,7 @@ test('sizes are kept from the last look, and use counts, also when Blood wrote n
   assert.equal(look({ cache }).bytes, first);
   assert.ok(look({ cache, anew: path.join(base, 'v/b') }).bytes > first + 250e3);
   aged(ws, 1, 300, 20);      // now b is the older one by its files, and was used just now
-  assert.deepEqual(tidy({ cache, limit: HALF, rests: 0 }).removed.map((s) => path.basename(s.folder))[0], 'a');
+  assert.deepEqual(tidy({ cache, limit: HALF, rests: -1 }).removed.map((s) => path.basename(s.folder))[0], 'a');
 });
 
 test('without time to look, the size from before stays', () => {
@@ -280,7 +280,7 @@ test('three that build and one that tidies, all the time: nobody ever loses a st
 test('a tidying that is killed leaves only whole stores, and the next one takes away the rest', async () => {
   const names = Array.from({ length: 150 }, (_, i) => path.join(base, 'z', String(i))), { cache, ws } = made(...names);
   names.forEach((_, i) => { const at = path.join(ws, String(i).padStart(32, '0')); for (let k = 0; k < 40; k++) fs.writeFileSync(path.join(at, 'f36', `o${k}`), 'x'); aged(ws, i, 20, 50); });
-  const c = spawn(process.execPath, ['--input-type=module', '-e', `(await import(${importable(LIB)})).tidy({ cache: ${JSON.stringify(cache)}, limit: Infinity, all: true, rests: 0 })`]);
+  const c = spawn(process.execPath, ['--input-type=module', '-e', `(await import(${importable(LIB)})).tidy({ cache: ${JSON.stringify(cache)}, limit: Infinity, all: true, rests: -1 })`]);
   const over = new Promise((r) => c.once('close', (code, signal) => r(signal)));
   while (fs.readdirSync(ws).length > 145) await new Promise((r) => setTimeout(r, 0));
   c.kill('SIGKILL');
@@ -288,7 +288,7 @@ test('a tidying that is killed leaves only whole stores, and the next one takes 
   const rest = fs.readdirSync(ws);
   assert.ok(rest.length > 0 && rest.length < 150);
   for (const key of rest) assert.equal(fs.readdirSync(path.join(ws, key, 'f36')).length, 41, key);
-  tidy({ cache, limit: Infinity, all: true, rests: 0 });
+  tidy({ cache, limit: Infinity, all: true, rests: -1 });
   for (const there of [ws, `${cache}.orc/gone`, `${cache}.orc/going`]) assert.deepEqual(fs.readdirSync(there), [], there);
 });
 
@@ -299,8 +299,8 @@ test('tidying follows no link, and a cache behind one is left alone', () => {
   aged(ws, 0, 100, 50);
   fs.mkdirSync(path.join(bent, 'v1'), { recursive: true });
   link(ws, path.join(bent, 'v1/ws'));
-  assert.deepEqual(tidy({ cache: bent, limit: 1e-6, all: true, rests: 0 }).removed, []);
-  assert.equal(tidy({ cache, limit: 1e-6, all: true, rests: 0 }).removed.length, 1);
+  assert.deepEqual(tidy({ cache: bent, limit: 1e-6, all: true, rests: -1 }).removed, []);
+  assert.equal(tidy({ cache, limit: 1e-6, all: true, rests: -1 }).removed.length, 1);
   assert.ok(fs.existsSync(path.join(outside, 'precious')));
 });
 

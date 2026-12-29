@@ -1,0 +1,87 @@
+# ORC BLOOD workflow, CLI reference, and `.play` scripts
+
+Run everything through `orc` — never invoke `blood` directly. `orc` pins Blood 0.0.23, LLVM (`clang`/`wasm-ld`), Playwright, and headless Chrome in one folder (`~/.local/share/orc-blood`, `%LOCALAPPDATA%\orc-blood`, or `ORC_HOME`), handles wasm32 workarounds, and serializes parallel builds.
+
+Every command prints concise text by default or JSON with `--json`. Exit codes: `0` pass, `1` fail, `2` not judged (bad flags, missing tool, or play without `expect`).
+
+## Making a starter your own
+
+`orc new my-game --from space` (or `--from arena`) copies a complete working game with models and passing plays. Before changing its rules into another game:
+
+1. Forget and remove starter plays: `orc play --forget plays/*.play`, then delete those `.play` files. Never edit `plays/kept.json` by hand — a deleted play still listed there fails `orc check`.
+2. Keep `game/web.blood` and `game/package.blood`. Replace the other `game/*.blood` files a bit at a time while keeping `orc check --quick` green.
+3. Delete unused starter files from `assets/` and remove their lines under "What it began from" in `CREDITS.md` (keep lines for any asset you keep).
+4. Write `auto()` in `game/game.blood` and record `plays/win.play` with `orc play --auto --write plays/win.play`, then append `expect` lines (plus `wait 3s` if the end screen settles later). Also write `plays/lose.play` and a restart check.
+
+## Command reference
+
+### `orc doctor [--install [--again]] [--clean] [--json]`
+Checks prerequisites and installs pinned Blood 0.0.23, LLVM, Playwright, and headless Chrome into one folder (470 MB download, ~1 GB unpacked; Windows: 940 MB / 1.2 GB) and smoke-tests them. `--clean` prunes build caches from deleted projects. System `clang` 16+ is only needed for `orc make` and for `game/*_tests.blood` native unit tests.
+
+### `orc new NAME --from space|arena [--json]`
+Creates a game folder outside the `orc-blood` repo (`NAME` must be empty except dotfiles like `.git` or `.claude`). Copies `engine/` (kit, docs, `engine/art/sculpt.mjs`), starter `game/`, `assets/`, `plays/`, `CREDITS.md`, and `AGENTS.md`.
+
+### `orc check [--quick | --tests] [--json]`
+Checks types, folder rules, missing files, shaders, figure clip/joint string literals, sounds, unit tests, and every kept play in `plays/kept.json`.
+- `--quick`: types, folder rules, and clip/joint names in seconds (inner loop).
+- `--tests`: `--quick` plus native unit tests (for tuning numbers).
+- Always ends by listing what it did **not** check — report that honestly to the user.
+
+### `orc see [PLAY] [options]`
+Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (software WebGPU: for looks and errors, never for FPS benchmarks).
+- **Batch moments and cameras in one run** (one browser startup):
+  ```sh
+  orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6 --size 1440x810
+  ```
+- `--strip 12 --at 7.6s --for 1s`: 12-frame contact sheet (great for footsteps, swings, impacts).
+- `--film --at 0s --for 5s --level low`: 30 fps `.webm` film (partial file stays playable if stopped early).
+- `--no-words`: hide HUD overlay. `--level low|medium|high`. `--seed N` (when no play is given). `--out FILE`.
+
+### `orc play FILE... [--watch NAMES] [--every TIME] [--json]`
+Runs `.play` scripts twice to verify determinism and checks every `expect` line. Passing plays are added to `plays/kept.json` and re-run by `orc check`.
+- `orc play --auto [--for TIME] [--seed N] [--level ...] [--write FILE]`: drives the game via `auto()` and optionally writes a `.play` file (preserving trailing `expect` and `wait` lines on re-record).
+- `orc play --forget FILE...`: removes plays from `plays/kept.json`.
+- `--watch score,hero.x,sound.pass`: prints tracked `numbers` and sound start counts every second (or `--every`).
+
+#### `.play` syntax
+```text
+# comments start with #
+seed 7
+level medium                            # low, medium (default) or high
+wait 2s                                 # 60 steps = 1s (60 and 1s are equal)
+tap restart                             # press an action for 1 step, release for 1
+hold ahead+right 60                     # hold one or more actions
+hold ahead 60 look 90 0                 # turn view: degrees right and up over the hold
+wait 30 point 0.5 -0.2                  # move pointer during wait or hold (for .mouse(.Point))
+until state = won within 60s hold ahead # hold until condition holds or timeout
+expect state = won
+expect score >= 3
+expect sound.pass >= 3                  # how many times sound "pass" started
+```
+
+### `orc sound [NAME...] [--json]`
+Synthesizes and measures every game sound (duration, peak, loudness, low/mid/high balance, laptop speaker clarity, clipping/silence/ticks). Passing sound names also writes `.png` waveform/spectrum plots and `.wav` files into `.orc/sound/`.
+
+### `orc make NAME [--draft] [--size 1024] [--triangles 9000] [--json]`
+
+Makes `assets/NAME.glb` out of the shape in `models/NAME.blood` and judges it as `orc model` does. Needs `clang` 16+. Guide: `engine/docs/models.md`. It builds what lies in `models/` into a program and runs it: never in a stranger's game. It writes only over models it made itself.
+
+### `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png] [--json]`
+Measures a `.glb` model or skeleton figure (metres, facing, triangles, holes, normals, textures) and renders an 8-view + 4-silhouette sheet into `.orc/see/`. For figures, also prints clip names, joints, foot speed (`pace`), `stay` / `stay_between` timestamps, footstep times, and a 12-frame clip sheet.
+- `orc model --measure FILE1.glb FILE2.glb --json`: fast geometry-only check (no render, no skeleton files).
+
+### `orc open [--no-browser]`
+Serves the game in the built-in WebGPU browser runner and rebuilds live on file save (`Ctrl+C` stops it). Do not run `orc open` yourself and leave it hanging — give the exact `orc open /full/path/to/game` line as the last line of your answer to the user.
+
+### `orc publish [--out FOLDER] [--one-file [--out FILE.html]] [--json]`
+Runs full `orc check`, bundles the game + built-in WebGPU browser runner + `licences.html` into `publish/` (or a single double-clickable `publish.html` with `--one-file`), and smoke-opens it once. Puts nothing online.
+- Requires a `CREDITS.md` line for every file (or folder) under `assets/`:
+  ```text
+  - assets/ship.glb: Author Name, Source URL or "made here", MIT
+  ```
+
+### `orc upgrade [--yes [--keep]] [--anyway] [--back] [--json]`
+Updates a game's vendored `engine/`, pinned Blood version, and `AGENTS.md` from the local `orc-blood` checkout (run `git -C orc-blood pull` first). Without `--yes`, previews changes and breaking notes from `CHANGELOG.md`. With `--yes`, upgrades, runs `orc check`, and automatically rolls back on failure (use `--keep` to fix breaking changes in `game/`).
+
+### `orc blood guide|show|map ...`
+Read-only access to Blood's built-in docs and live symbol tables inside a game folder (`orc blood guide list`, `orc blood guide std`, `orc blood map --sig 'kit.*'`, `orc blood show NAME`).
