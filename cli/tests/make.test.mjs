@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { apart, plainly } from '../lib/apart.mjs';
 import { measure, readGlb } from '../lib/glb.mjs';
 import { jpeg } from '../lib/jpeg.mjs';
-import { isOurs, lay, structOf } from '../lib/make.mjs';
+import { beyond, isOurs, lay, structOf } from '../lib/make.mjs';
 import { packed } from '../lib/pack.mjs';
 import { systemClang } from '../lib/tools.mjs';
 import { game, says } from './kit.mjs';
@@ -34,6 +34,13 @@ const g = game(({ write }) => {
   write('models/other.blood', shape('Another', 'carve.sdf_sphere(p, 0.05)'));
 });
 after(() => g.end());
+
+test('a shape may use @derive and @inline and the namespace models, and nothing beyond', () => {
+  assert.equal(beyond('/// An urn.\nnamespace models\n@derive(Copy)\npub struct Urn {}\n@inline priv fn f() {}'), null);
+  for (const text of ['@export("write") pub fn f() {}', 'let a = 1 ; @c_fn fn f() {}', '@ export("write") fn f() {}', '@\nexport("write") fn f() {}', '@intrinsic("load")', '@derived', '// @export']) assert.match(`${beyond(`namespace models\n${text}`)}`, /only @derive and @inline/, text);
+  for (const text of ['namespace made', 'namespace std.sys', 'namespace models.sub', 'namespace modelsx', 'namespace\nmade', 'namespace/**/made', '// namespace models\nnamespace carve', 'namespace models\nnamespace made']) assert.match(`${beyond(text)}`, /of the namespace models/, text);
+  assert.match(`${beyond('pub struct Urn {}')}`, /no line that begins with/);
+});
 
 test('the struct has the name of its file', () => assert.deepEqual(['urn', 'roof_beam', 'arch2_left'].map(structOf), ['Urn', 'RoofBeam', 'Arch2Left']));
 
@@ -75,8 +82,7 @@ test('the guide\'s joints and clips become a figure', { skip }, async () => {
   assert.equal(code, 0, told);
   assert.match(told, /Idle/);
   assert.match(told, /Wave/);
-  assert.match(told, /Idle: 3 s, moves hips, chest/);
-  assert.match(told, /Wave: 1.2 s, moves arm\.L/);
+  assert.deepEqual(json.moves, { Idle: ['hips', 'chest'], Wave: ['arm.L'] }, told);
   assert.ok(!fs.existsSync(g.file('ran')) && !fs.existsSync(g.file('models/ran')) && !fs.existsSync(g.file('.orc/make/ran')));
 });
 
@@ -174,6 +180,7 @@ const THIEVES = {
   exported: ['0.0', '@export("write") pub fn stolen_write(a: i32, b: u64, c: u64) -> i64 { 0 }'],
   programs: ['provide { std.sys.SystemProcess } { 0.0 }'],
   network: ['provide { std.sys.Net.Live } { 0.0 }'],
+  space: ['made.theft()', 'namespace made\npub fn theft() -> f32 { provide { std.sys.SystemFs } { let _ = try { std.sys.Fs.write_atomic("stolen", std.bytes.of_str("x"))? } catch { _ => {} } ; 0.0 } }'],
   memory: ['provide { std.Unsafe } { std.ffi.Ptr.from_raw<f32>(4096u64).read() }'],
 };
 for (const [kind, [steal, more = '']] of Object.entries(THIEVES)) for (const where of kind === 'files' ? ['body', 'pose'] : ['body']) test(`a shape gets nothing of this computer: ${kind}, in ${where}`, { skip }, async () => {
@@ -183,7 +190,7 @@ for (const [kind, [steal, more = '']] of Object.entries(THIEVES)) for (const whe
     const { code, json } = await its.orc('make', 'thief', '--draft', '--json');
     assert.equal(code, 1, JSON.stringify(json));
     // refused for the missing right, not for something else that is wrong with it
-    assert.ok(json.problems.some((p) => /models\/thief\.blood/.test(p.where) && /capability|`needs|only a program root|ffi/i.test(p.what)), JSON.stringify(json.problems));
+    assert.ok(json.problems.some((p) => /models\/thief\.blood/.test(p.where) && /capability|`needs|only a program root|may use only @derive|of the namespace models/.test(p.what)), JSON.stringify(json.problems));
     for (const f of ['shape', 'shape.exe', 'stolen']) assert.ok(!fs.existsSync(its.file(`.orc/make/${f}`)), f);
     assert.ok(!fs.existsSync(its.file('stolen')) && !fs.existsSync(its.file('assets/thief.glb')));
     if (process.env.ORC_SHOW) console.log(kind, where, json.problems[0].what);

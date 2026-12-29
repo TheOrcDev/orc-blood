@@ -82,7 +82,7 @@ All with `carve.` before them. `a`, `b` are places, `r` a radius, `k` how many m
 | `sdf_flakes(p.mul(8.0), 4u32, 0.3, 0.0)` | Broken stone: flat pieces at angles, about -0.5 to 0.5 in height; times 0.02 it breaks 1 cm deep |
 | `ramp(from, to, x)`, `held(x, low, high)`, `mix(a, b, t)`, `blend(colour, colour, t)` | 0 to 1, softly; kept within; between two numbers; between two colours |
 
-A lathe's outline is straight between two points: a bow that is seen from near wants six or more. Helpers of your own are `priv fn` beside it, constants `priv const NAME: TYPE = ..`. Every file in `models/` sees the others, so a stone that is painted once can be used by all of them. So each name can be there only once.
+A lathe's outline is straight between two points: a bow that is seen from near wants six or more. Helpers of your own are `priv fn` beside it, constants `priv const NAME: TYPE = ..`. Every file in `models/` sees the others, so a stone that is painted once can be used by all of them. So each name can be there only once. Of the words with an `@` only `@derive` and `@inline` are allowed there, and `namespace` stands only in each file's first line, `namespace models`; both also go for comments.
 
 ## How to work
 

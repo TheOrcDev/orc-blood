@@ -43,6 +43,15 @@ pub fn main() -> u8 {
     }
 }
 `;
+/** What is in a shape's file that may not be there, whatever Blood says of its rights, or null. Every way to foreign code and to the names of C begins with
+ *  an @ of its own, and a shape needs only two of them. And a file that gave itself the namespace of orc's own program would stand among its functions.
+ *  Comments count too: so nobody has to know where one ends. */
+export function beyond(text) {
+  const at = /@(?!(?:derive|inline)\b).{0,20}/.exec(text), space = /\bnamespace\b(?!\s+models(?![\w.])).{0,20}/.exec(text);
+  if (at) return [`it has ${plainly(at[0])} in it, and of the words with an @ a shape may use only @derive and @inline`, 'Leave it out, in comments too. A shape only reckons: engine/docs/models.md.'];
+  if (space) return [`it has ${plainly(space[0])} in it, and every file in models/ is of the namespace models`, 'Begin the file with: namespace models. And use that word nowhere else, not in a comment either.'];
+  return /^\s*namespace\s+models\b/m.test(text) ? null : ['it has no line that begins with: namespace models', 'Write it above everything but comments.'];
+}
 const kindOf = (f) => fs.lstatSync(f, { throwIfNoEntry: false });
 /** Whether a model is one that orc make wrote. */
 export const isOurs = (file) => { try { return readGlb(fs.readFileSync(file)).json.asset.generator === GENERATOR; } catch { return false; } };
@@ -87,12 +96,15 @@ export async function make(argv) {
   const made = await inLine(game, 'orc make', async () => {
     own();      // it may have waited long for its turn
     const at = path.join(game, '.orc/make'), program = path.join(at, process.platform === 'win32' ? 'shape.exe' : 'shape'), part = path.join(at, `${name}.part`);
+    // read once: what is looked through is what is built. All of them, for all are built together
+    const shapes = there.map((n) => [`models/${n}.blood`, fs.readFileSync(path.join(game, 'models', `${n}.blood`), 'utf8')]);
+    for (const [where, text] of shapes) { const wrong = beyond(text); if (wrong) return { problems: [{ where, what: wrong[0], fix: wrong[1] }] }; }
     lay(at, {
       'workspace.blood': `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["carve", "models", "made"]\n}\n`,
       ...Object.fromEntries(filesIn(CARVE).filter((f) => !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
       // the shapes may reckon, and nothing else: Blood refuses to build one that takes itself more than this
       'models/package.blood': 'Package {\n    name: "models"\n    caps: [.Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }]\n}\n',
-      ...Object.fromEntries(there.map((n) => [`models/${n}.blood`, fs.readFileSync(path.join(game, 'models', `${n}.blood`))])),
+      ...Object.fromEntries(shapes),
       // this one is orc's, and the only one that may write a file
       'made/package.blood': 'Package {\n    name: "made"\n    caps: [.Fs, .Stdio, .Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }, Dep { name: "models", caps: [.Clock, .Scheduler] }]\n}\n',
       'made/main.blood': MAIN(structOf(name), `${name}.part`, size, triangles),
@@ -121,11 +133,11 @@ export async function make(argv) {
       fs.writeFileSync(fresh, glb.bytes);
       move(fresh, target);
       tell(`made assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-      return { file: target, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
+      return { file: target, moved: glb.moved, lines: [...ran.err.split('\n').filter((l) => /made into/.test(l)).map((l) => plainly(l)), ...glb.told] };
     } finally { removeFile(part); }
   });
   if (made.problems) return { verdict: 'fail', problems: made.problems, lines: [] };
   // its own turn in the line: it draws with the viewer
   const answer = await model([made.file]);
-  return { ...answer, file: `assets/${name}.glb`, lines: [...made.lines, ...(answer.lines ?? [])] };
+  return { ...answer, file: `assets/${name}.glb`, ...(Object.keys(made.moved).length && { moves: made.moved }), lines: [...made.lines, ...(answer.lines ?? [])] };
 }

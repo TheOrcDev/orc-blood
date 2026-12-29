@@ -119,7 +119,9 @@ impl Shape for Odd {
     fn paint(f: Self, at: Place) -> Paint { Paint { color: at3(0.5, 0.5, 0.5) } }
     fn grain(f: Self) -> f32 { if f.kind == 2 { std.f32.INFINITY } else if f.kind == 5 { 0.008 } else { 0.05 } }
     fn finer(f: Self, p: V3) -> f32 { if f.kind == 3 { std.f32.INFINITY } else { 1.0 } }
-    fn bones(f: Self) -> Vec<Bone> { if f.kind == 4 { [Bone { up: 0, at: (12.0, 0.0, 0.0), a: (12.0, 0.0, 0.0), b: (12.0, 0.1, 0.0), r: 0.1 }] } else { [] } }
+    fn names(f: Self) -> str { if f.kind == 7 { "one two" } else { "one" } }
+    fn clips(f: Self) -> Vec<Clip> { if f.kind == 8 { [Clip { name: "a name that goes on for longer than anybody will ever want to read it, on and on", seconds: 1.0 }] } else { [] } }
+    fn bones(f: Self) -> Vec<Bone> { if f.kind == 4 || f.kind == 7 { [Bone { up: if f.kind == 4 { 0 } else { -1 }, at: (12.0, 0.0, 0.0), a: (12.0, 0.0, 0.0), b: (12.0, 0.1, 0.0), r: 0.1 }] } else { [] } }
 }
 /// What `made` says is wrong with it, or nothing.
 priv fn wrong_with(kind: u32) -> str needs { std.tasks.Tasks } {
@@ -133,6 +135,8 @@ test "what can't be made is said, and nothing runs without an end" {
         assert wrong_with(3) == ""
         assert wrong_with(4).contains("joint 0")
         assert wrong_with(5).contains("reaches the side")
+        assert wrong_with(7).contains("1 bones and 2 names")
+        assert wrong_with(8).contains("more than 64 letters")
     }
 }
 /// How much of its picture the ball fills with its pieces, or -1 if it is not whole in it.
