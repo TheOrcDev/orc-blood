@@ -173,9 +173,8 @@ pub fn Actor.jump_to(mut a: Actor, place: Vec3) {
 /// turned as it is.
 pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
     let dt = STEP
-    let from = a.at
-    let ground = place.minus(from).level().length()
     a.was_at = if a.fresh { place } else { a.at }
+    let ground = place.minus(a.was_at).level().length()
     a.at = place
     a.was_yaw = a.yaw
     let flat = way.level()
@@ -190,7 +189,7 @@ pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
     a.fresh = false
     let share: f32 = if a.fade > 0.0 { dt / a.fade } else { 1.0 }
     a.body.step(share, if a.pace >= 0.0 && a.pace < 1000.0 { a.pace } else if a.pace < 0.0 { 0.0 } else { 1.0 }, 1.0, if ground.is_finite() { ground.to_f64() } else { 0.0 })
-    a.land(from)
+    a.land()
     for i in 0..a.limbs.len() {
         a.limbs[i].voices.step(share, 1.0, 0.0, 0.0)
         a.limbs[i].was_shows = a.limbs[i].shows
@@ -305,7 +304,7 @@ priv fn Voices.step(mut v: Voices, more: f32, pace: f32, first: f32, ground: f64
 /// The moment a foot came down, kept by the actor so even the first picture after a turn has its print.
 pub struct Print { pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub much: f32 = 1.0 }
 
-priv fn Actor.land(mut a: Actor, from: Vec3) {
+priv fn Actor.land(mut a: Actor) {
     a.last_print = .None
     for v in a.body.all {
         let .Some(s) = v.stride else { continue }
@@ -316,7 +315,7 @@ priv fn Actor.land(mut a: Actor, from: Vec3) {
             let k: f32 = if now.floor() > was.floor() { ((now.floor() - was) / (now - was)).to_f32() } else { 0.0 }
             a.landed = k
             a.last_print = move std.mem.replace(mut a.print, .None)
-            a.print = .Some(Print { at: from.mix(a.at, k), yaw: a.was_yaw + turn_between(a.was_yaw, a.yaw) * k, clips: a.body.seen(k, 1.0) })
+            a.print = .Some(Print { at: a.was_at.mix(a.at, k), yaw: a.was_yaw + turn_between(a.was_yaw, a.yaw) * k, clips: a.body.seen(k, 1.0) })
         }
         return
     }

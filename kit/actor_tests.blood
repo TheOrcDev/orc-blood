@@ -303,6 +303,7 @@ test "it stands halfway between two seconds, with half of each, and fades like a
 
 test "stride follows the ground covered, even sideways, and ignores a jump" {
     let a = actor("fox.glb", 2.0, HOME)
+    a.step(HOME, AHEAD)
     a.stride("Walk", 0.5, 0.8, 0.0)
     a.step(HOME.plus(RIGHT.times(0.1)), AHEAD)
     assert (a.seen(1.0).clips[0].at - 0.1).abs() < 0.00001
@@ -322,6 +323,7 @@ test "stride follows the ground covered, even sideways, and ignores a jump" {
 
 test "stride uses metres at file size, and a bad speed leaves pace in charge" {
     let a = actor("fox.glb", 0.0, HOME)
+    a.step(HOME, RIGHT)
     a.pace = 0.0
     a.stride("Walk", 2.0, 0.8, 0.0)
     a.step(HOME.plus(RIGHT), RIGHT)
@@ -378,4 +380,18 @@ test "the print changes when a foot lands between pictures, and goes with a jump
     assert (after.clips[0].at - 0.5).abs() < 0.00001
     a.jump_to(HOME)
     assert a.footprint(1.0).is_none()
+}
+
+test "placement and the first step after a jump leave no prints along the gap" {
+    let a = actor("fox.glb", 1.0, HOME)
+    for way in [AHEAD, RIGHT] {
+        let there = HOME.plus(way.times(20.3))
+        a.stride("Walk", 1.0, 1.0, 0.0)
+        a.step(there, way)
+        assert !a.passes("Walk", 1.0, [0.1, 0.6])
+        assert a.seen(1.0).clips[0].at == 0.0
+        let .Some(p) = a.footprint(0.0) else { assert false ; return }
+        assert p.at == there
+        a.jump_to(HOME)
+    }
 }
