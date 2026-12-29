@@ -205,8 +205,8 @@ export function measure(glb, whole = null) {
   const alike = [0, 1, 2].map((k) => { let yes = 0; for (const p of points) { const q = at(p); q[k] = -q[k]; for (const d of [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) if (filled.has(q.map((v, i) => v + d[i]).join())) { yes += 1; break; } } return round(yes / points.length); });
   if (!figure && alike[0] < 0.75 && alike[2] > 0.95) hint('front', 'front and back are alike and left and right are not, so it seems to look to the side', 'The front has to look to -z and up is +y. Turn it a quarter round y in the model.');
 
-  if (triangles.length > 300000) bad('triangles', `${triangles.length} triangles`, 'Make it simpler: a big thing in a small game has 1000 to 20000.');
-  else if (triangles.length > 30000) hint('triangles', `${triangles.length} triangles are many for one thing`, 'A big thing in a small game has 1000 to 20000, a small one that is there many times under 1000.');
+  if (triangles.length > 300000) bad('triangles', `${triangles.length} triangles`, 'Make it simpler: a big thing in a game has 1000 to 20000.');
+  else if (triangles.length > 30000) hint('triangles', `${triangles.length} triangles are many for one thing`, 'A big thing in a game has 1000 to 20000, a small one that is there many times under 1000.');
   let flatOnes = 0, needles = 0, turned = 0, judged = 0;
   const edges = new Map(), weld = new Map(), step = long * 1e-5;
   const same = points.map((p) => { const key = p.map((x) => Math.round(x / step)).join(); if (!weld.has(key)) weld.set(key, weld.size); return weld.get(key); });
@@ -235,7 +235,7 @@ export function measure(glb, whole = null) {
   for (const p of pictures) {
     if (!p.width) bad(`picture ${p.name}`, 'it is neither PNG nor JPEG, or it is broken', 'Export it as PNG or JPEG.');
     else if (Math.max(p.width, p.height) > 4096) bad(`picture ${p.name}`, `${p.width} x ${p.height}`, 'Many graphics cards take 4096 at most. 1024 is enough for one thing.');
-    else if (Math.max(p.width, p.height) > 2048) hint(`picture ${p.name}`, `${p.width} x ${p.height} take ${Math.round(p.width * p.height * 4 * 4 / 3 / 1e6)} MB on the graphics card`, '1024 is enough for one thing in a small game.');
+    else if (Math.max(p.width, p.height) > 2048) hint(`picture ${p.name}`, `${p.width} x ${p.height} take ${Math.round(p.width * p.height * 4 * 4 / 3 / 1e6)} MB on the graphics card`, '1024 is enough for one thing in a game.');
   }
   const without = pictures.length ? unplaced(file) : null;
   if (without) bad('pictures', `a part has a picture and no places on it (${without})`, 'Unwrap the part and export its UVs.');
