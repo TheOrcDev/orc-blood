@@ -854,8 +854,10 @@ fn counted_lights(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64
         let l = all[i]
         // one behind the camera counts too, as far as its light comes round
         let away = l.at.minus(p.camera.at)
-        let far = (away.length() - l.reach).max(0.0) + (-away.dot(p.camera.ahead) - l.reach).max(0.0) * 10.0
-        weighed.push((l.priority, l.light.length() * l.reach / (1.0 + far * far) / (4.0 + away.length()), i))
+        let behind = -away.dot(p.camera.ahead)
+        let far = (away.length() - l.reach).max(0.0) + (behind - l.reach).max(0.0) * 10.0
+        // a light whose reach is wholly behind the camera lights nothing in the picture, so it keeps no priority place
+        weighed.push((l.priority && behind <= l.reach, l.light.length() * l.reach / (1.0 + far * far) / (4.0 + away.length()), i))
     }
     // those with priority first, then the strongest, and of equal ones the first
     weighed.sort_by { (a: (bool, f32, u64), b: (bool, f32, u64)) -> std.Ordering =>
