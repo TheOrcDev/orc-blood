@@ -1,5 +1,7 @@
 // orc check with the test game, whole and broken in each way it knows. Needs the tools and the browser.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { test } from 'node:test';
 import { judge, plainNumbers } from '../lib/check.mjs';
 import { Stage } from '../lib/stage.mjs';
@@ -126,6 +128,20 @@ test('a 25th action fails orc check right after build naming action #25', async 
   const p = says(json, /^orc_about$/, /25 actions.*24.*#25.*"aux18"/);
   assert.ok(p && /24/.test(p.fix), JSON.stringify(json.problems));
   assert.doesNotMatch(JSON.stringify(json.problems), /assert was not true/);
+});
+
+test('orc check stops a game that never finishes orc_about', () => {
+  const g = game(({ swap }) => swap('game/web.blood', 'copy_out(mut out, ABOUT)', 'let k = 1u32 ; while k > 0 { k = k ^ 2 } ; copy_out(mut out, ABOUT)'));
+  try {
+    // A broken time limit must not hang the test itself.
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'check', '--json'], { cwd: g.at, encoding: 'utf8', timeout: 40000 });
+    assert.ifError(r.error);
+    assert.equal(r.status, 1, r.stderr);
+    const json = JSON.parse(r.stdout);
+    assert.equal(json.problems.length, 1);
+    assert.ok(says(json, /^orc_about$/, /orc_about did not end within 15 seconds/), r.stdout);
+    assert.match(json.problems[0].fix, /loop/);
+  } finally { g.end(); }
 });
 
 test('modifier key bindings emit specific LOOK hints in orc check', async () => {

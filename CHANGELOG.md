@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `orc check` stops a game that takes longer than 15 seconds to return from `orc_about` and names the call that took too long.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

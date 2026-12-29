@@ -2,7 +2,7 @@
 // It ends with what it did not look at, because "ok" without that would be a lie.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Instance, STEPS, keyHints, readAbout } from '../web/game.js';
+import { STEPS, keyHints } from '../web/game.js';
 import { LEVELS } from '../web/play.js';
 import { asideState, setAside, unjudged } from './aside.mjs';
 import { uncredited } from './credits.mjs';
@@ -11,7 +11,7 @@ import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
 import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
 import { strangers } from './names.mjs';
-import { runPlay } from './run.mjs';
+import { runAbout, runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
 import { heardOf } from './sound.mjs';
@@ -252,12 +252,13 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   problems.push(...made.problems);
   add('build', made.problems, 'the browser\'s module and what it exports');
   if (!made.module) return answer(rest('the game doesn\'t build yet'));
-  try { hints.push(...keyHints(readAbout(new Instance(made.module)))); } catch (e) {
-    if (!isGameError(e)) throw e;
-    problems.push({ where: 'orc_about', what: e.message, fix: e.fix });
-    add('about', problems.slice(-1), 'its name, mouse and actions');
+  const { about, problem } = await runAbout(made.module);
+  if (problem) {
+    problems.push(problem);
+    add('about', [problem], 'its name, mouse and actions');
     return answer(rest('the game doesn\'t start with this about'));
   }
+  hints.push(...keyHints(about));
 
   let heard;
   try { heard = await heardOf(game, made.module); } catch (e) {
