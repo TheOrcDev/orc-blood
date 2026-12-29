@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.Actor`: `actor.shape(name, weight)` and `actor.clear_shape(name)` drive `.glb` morph targets deterministically from `step` (interpolated between steps, up to 64 active targets, 8 strongest drawn per mesh, finite weights checked in `Actor.odd()`, unknown names reported with what the file has). `actor.passes_on(joint, clip, long, seconds)` checks timestamp crossings on limb layers (`play_on` / `play_on_once`), and `actor.done_once(clip, long)` / `actor.done_on_once(joint, clip, long)` check whether a one-shot clip has reached `long` seconds.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

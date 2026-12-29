@@ -438,3 +438,52 @@ test "the standing foot stays on its print in a turn, even if the first picture 
         assert close_to(s.spot(0, "root", v3(0.0, -10.0, 0.0)), a.seen(k).at)
     }
 }
+
+test "actor shapes drive morph targets in the painter, clear cleanly, and report missing names" {
+    let m = a_guest()
+    let positions: Vec<f32> = Vec.filled(18, 0.0f32)
+    positions[7] = 20.0
+    m.meshes[0].morphs.push(model.Morph { name: "Smile", weight: 0.0, positions, normals: Vec.filled(18, 0.0f32) })
+    m.morph_count = 1
+    let p = Painter.new(0)
+    p.prepare([])
+    let cast = cast_of(["face.glb"], mut p)
+    cast.enters(0, figure.of(move m)?, 0, mut p)
+    let s = Set2 { p, cast }
+    let a = kit.actor("face.glb", 2.0, kit.Vec3 {})
+    a.shape("Smile", 0.2) ; a.step(kit.Vec3 {}, kit.AHEAD)
+    a.shape("Smile", 0.8) ; a.step(kit.Vec3 {}, kit.AHEAD)
+    // first frame sends static targets once; after that, morphed writes a 36-float shape block (144 bytes) and cleared matches rest byte-for-byte
+    let a_rest = kit.actor("face.glb", 2.0, kit.Vec3 {})
+    a_rest.step(kit.Vec3 {}, kit.AHEAD)
+    let qw = kit.Picture.new() ; qw.actor(a_rest)
+    let _ = s.shows(move qw)
+    let q0 = kit.Picture.new() ; q0.actor(a_rest)
+    let _ = s.shows(move q0)
+    let rest_bytes: Vec<u8> = [b for b in s.p.out.bytes()]
+    let q1 = kit.Picture.new() ; q1.between = 0.5 ; q1.actor(a)
+    let _ = s.shows(move q1)
+    let smile_bytes: Vec<u8> = [b for b in s.p.out.bytes()]
+    assert s.p.wrong.is_empty() && smile_bytes.len() == rest_bytes.len() + 144
+    a.clear_shape("Smile")
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    let q2 = kit.Picture.new() ; q2.actor(a)
+    let _ = s.shows(move q2)
+    let cleared_bytes: Vec<u8> = [b for b in s.p.out.bytes()]
+    assert s.p.wrong.is_empty() && cleared_bytes == rest_bytes
+    // missing shape name is reported with what is there
+    let bad = kit.actor("face.glb", 2.0, kit.Vec3 {})
+    bad.shape("Smiel", 1.0)
+    let qb = kit.Picture.new()
+    qb.actor(bad)
+    s.cast.names(qb, mut s.p)
+    assert s.p.wrong.contains("\"Smiel\"") && s.p.wrong.contains("Smile")
+    // figure without any shapes at all reports clearly
+    let plain_s = a_stage(0)
+    let no_morph = post(1.0, kit.Vec3 {})
+    no_morph.shape("Smile", 1.0)
+    let qn = kit.Picture.new()
+    qn.actor(no_morph)
+    plain_s.cast.names(qn, mut plain_s.p)
+    assert plain_s.p.wrong.contains("\"Smile\"") && plain_s.p.wrong.contains("no shapes at all")
+}
