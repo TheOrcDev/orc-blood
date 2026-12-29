@@ -105,3 +105,75 @@ test "a steep step in a formula leaves no hole, wherever it falls in the grid" {
         assert open == 0
     }
 }
+/// One shape for all that can be wrong with one: `kind` says what.
+@derive(Copy)
+struct Odd { kind: u32 }
+impl Shape for Odd {
+    fn room(f: Self) -> (V3, V3) {
+        if f.kind == 1 { (at3(0.0, 0.0, 0.0), at3(std.f32.INFINITY, 1.0, 1.0)) } else if f.kind == 5 { (at3(0.0, 0.0, 0.0), at3(1.0, 1.0, 1.0)) } else { (at3(11.5, -0.5, -0.5), at3(12.5, 0.5, 0.5)) }
+    }
+    fn body(f: Self, p: V3) -> f32 {
+        // a grain of sand in the farthest corner of its room, and else a ball that stands 12 m from the middle
+        if f.kind == 5 { sdf_sphere(p.sub(at3(1.0, 1.0, 1.0)), 0.006) } else { sdf_sphere(p.sub(at3(12.0, 0.0, 0.0)), 0.4) }
+    }
+    fn paint(f: Self, at: Place) -> Paint { Paint { color: at3(0.5, 0.5, 0.5) } }
+    fn grain(f: Self) -> f32 { if f.kind == 2 { std.f32.INFINITY } else if f.kind == 5 { 0.008 } else { 0.05 } }
+    fn finer(f: Self, p: V3) -> f32 { if f.kind == 3 { std.f32.INFINITY } else { 1.0 } }
+    fn bones(f: Self) -> Vec<Bone> { if f.kind == 4 { [Bone { up: 0, at: (12.0, 0.0, 0.0), a: (12.0, 0.0, 0.0), b: (12.0, 0.1, 0.0), r: 0.1 }] } else { [] } }
+}
+/// What `made` says is wrong with it, or nothing.
+priv fn wrong_with(kind: u32) -> str needs { std.tasks.Tasks } {
+    try { let _ = made(Odd { kind }, 64, 200u32)? ; "" } catch { Error { detail, .. } => detail }
+}
+test "what can't be made is said, and nothing runs without an end" {
+    provide { std.tasks.PoolTasks } {
+        assert wrong_with(0) == ""
+        assert wrong_with(1).contains("no number")
+        assert wrong_with(2).contains("its grain")
+        assert wrong_with(3) == ""
+        assert wrong_with(4).contains("joint 0")
+        assert wrong_with(5).contains("reaches the side")
+    }
+}
+test "a thing far from the middle lies whole in its picture, and goes with its joints" {
+    provide { std.tasks.PoolTasks } {
+        let ball = Odd { kind: 0 }
+        let (lo, hi) = ball.room()
+        let net = sdf_mesh_field_par(ball, SdfGrid { min: lo, max: hi, nx: 20, ny: 20, nz: 20, lipschitz: 2.0 }, 0) catch { _ => { assert false ; return } }
+        let flat_one = unwrapped(ball, net.mesh, 64) catch { _ => { assert false ; return } }
+        let (least, most): (f32, f32) = (9.0, -9.0)
+        for u in flat_one.uvs {
+            assert u.u >= 0.0 && u.u <= 1.0 && u.v >= 0.0 && u.v <= 1.0
+            least = low(least, u.u)
+            most = high(most, u.u)
+        }
+        // and it uses the picture's width
+        assert most - least > 0.6
+    }
+    let (_, much) = worn_by([Bone { up: -1, at: (0.0, 0.0, 0.0), a: (0.0, 0.0, 0.0), b: (0.0, 1.0, 0.0), r: 0.1 }], at3(40.0, 0.0, 0.0))
+    assert near(much[0] + much[1] + much[2] + much[3], 1.0)
+}
+/// Balls in rows, each a thing of its own.
+@derive(Copy)
+struct Many {}
+impl Shape for Many {
+    fn room(f: Self) -> (V3, V3) { (at3(-0.1, -0.1, -0.1), at3(1.1, 1.1, 1.1)) }
+    fn body(f: Self, p: V3) -> f32 {
+        let next = |x: f32| -> f32 { x - held((x * 6.0 + 0.5).floor(), 0.0, 6.0) / 6.0 }
+        sdf_sphere(at3(next(p.x), next(p.y), next(p.z)), 0.05)
+    }
+    fn paint(f: Self, at: Place) -> Paint { Paint { color: at3(0.5, 0.5, 0.5) } }
+}
+test "more pieces than a picture has room for are an answer and no endless search" {
+    provide { std.tasks.PoolTasks } {
+        let (lo, hi) = Many {}.room()
+        let net = sdf_mesh_field_par(Many {}, SdfGrid { min: lo, max: hi, nx: 60, ny: 60, nz: 60, lipschitz: 2.0 }, 0) catch { _ => { assert false ; return } }
+        let said = try { let _ = unwrapped(Many {}, net.mesh, 32)? ; "" } catch { Error { detail, .. } => detail }
+        assert said.contains("pieces, more than a picture")
+    }
+}
+test "a ramp without a length is a step" {
+    assert ramp(0.5, 0.5, 0.4) == 0.0
+    assert ramp(0.5, 0.5, 0.5) == 1.0
+    assert ramp(0.5, 0.5, 0.6) == 1.0
+}

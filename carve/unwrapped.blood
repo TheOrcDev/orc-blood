@@ -31,7 +31,7 @@ pub fn only(m: Mesh3D, keep: [u64]) -> Mesh3D {
 priv struct Piece { side: u32, faces: Vec<u64>, low: (f32, f32), size: (f32, f32), more: f32, at: (f32, f32) }
 
 /// Lays the surface flat. `size`: points of the picture each way.
-pub fn unwrapped<F: Shape + std.Copy>(f: F, m: Mesh3D, size: u64) -> Mesh3D needs { std.tasks.Tasks, std.sys.Stdio } {
+pub fn unwrapped<F: Shape + std.Copy>(f: F, m: Mesh3D, size: u64) -> Mesh3D needs { std.tasks.Tasks } fails { Error } {
     let many = m.indices.len() / 3
     let faces: Vec<u64> = [i for i in 0..many]
     // the broad way that each triangle looks, felt 2 cm round it, so that a bead or a fold says nothing
@@ -116,9 +116,9 @@ pub fn unwrapped<F: Shape + std.Copy>(f: F, m: Mesh3D, size: u64) -> Mesh3D need
     } }
     pieces.retain { p => !p.faces.is_empty() }
     for i in 0..pieces.len() {
-        let (lx, ly, hx, hy, more) = (9.0f32, 9.0f32, -9.0f32, -9.0f32, 0.0f32)
+        let (lx, ly, hx, hy, more) = (1.0e30f32, 1.0e30f32, -1.0e30f32, -1.0e30f32, 0.0f32)
         for t in pieces[i].faces {
-            more += f.finer(middle_of(m, t))
+            more += held(f.finer(middle_of(m, t)), 0.01, 100.0)
             for c in 0..3u64 { let q = flat(pieces[i].side, m.positions[m.indices[t * 3 + c].to_u64()]) ; lx = low(lx, q.x) ; ly = low(ly, q.y) ; hx = high(hx, q.x) ; hy = high(hy, q.y) }
         }
         pieces[i].more = more / pieces[i].faces.len().to_f32()
@@ -128,7 +128,13 @@ pub fn unwrapped<F: Shape + std.Copy>(f: F, m: Mesh3D, size: u64) -> Mesh3D need
     pieces.sort_by { (a: Piece, b: Piece) -> std.Ordering => { let (x, y) = (a.size.1 * a.more, b.size.1 * b.more) ; if x > y { .Less } else if x < y { .Greater } else { .Equal } } }
     // as large as they fit
     let scale: f32 = size.to_f32() * 1.6
-    while !laid_out(mut pieces, m, scale, size) { scale = scale * 0.965 }
+    let largest: f32 = 0.0
+    for p in pieces { largest = high(largest, high(p.size.0, p.size.1) * p.more) }
+    while !laid_out(mut pieces, m, scale, size) {
+        // every piece takes a few points however small it is: if they are all smaller than one point, less won't help
+        if !(scale * largest > 1.0) { fail err(ErrorKind.BudgetExceeded, "its surface falls into ${pieces.len()} pieces, more than a picture of $size has room for: make it simpler, or its grain coarser, or --size larger") }
+        scale = scale * 0.965
+    }
     let out = Mesh3D {}
     let s = size.to_f32()
     for p in pieces {
@@ -148,7 +154,6 @@ pub fn unwrapped<F: Shape + std.Copy>(f: F, m: Mesh3D, size: u64) -> Mesh3D need
             out.triangle(c[0].to_u64(), c[1].to_u64(), c[2].to_u64())
         }
     }
-    std.sys.Stdio.eprintln("unwrapped: ${pieces.len()} pieces, ${(1000.0 / scale * 100.0).round() / 100.0} mm a point")
     out
 }
 priv const NONE: u32 = 4294967295
@@ -196,7 +201,7 @@ priv fn laid_out(mut pieces: Vec<Piece>, m: Mesh3D, scale: f32, size: u64) -> bo
 pub fn worn_by(bones: [Bone], p: V3) -> ([u8; 4], [f32; 4]) {
     let (ids, much): ([u8; 4], [f32; 4]) = ([0, 0, 0, 0], [0.0, 0.0, 0.0, 0.0])
     let far = Vec.with_capacity<f32>(bones.len())
-    let near: f32 = 9.0
+    let near: f32 = 1.0e30
     for b in bones { let d = high(sdf_capsule(p, v(b.a), v(b.b), b.r), -0.030) ; far.push(d) ; near = low(near, d) }
     for i in 0..bones.len() {
         let w = std.f32.exp((near - far[i]) / 0.011)
@@ -213,8 +218,8 @@ pub fn worn_by(bones: [Bone], p: V3) -> ([u8; 4], [f32; 4]) {
     (ids, much)
 }
 
-/// A part with its skeleton, for pack.mjs: as `keep`, then who wears each corner, then the joints.
-pub fn keep_worn(path: str, m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], names: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+/// A part with its skeleton, for pack.mjs: as `in_bytes`, then who wears each corner, then the joints.
+pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], names: str) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(16 + m.positions.len() * 52 + m.indices.len() * 4 + art.len())
     for x in [m.positions.len().to_u32(), m.indices.len().to_u32(), size.to_u32(), bones.len().to_u32()] { b.push_u32_le(x) }
     for i in 0..m.positions.len() {
@@ -233,5 +238,5 @@ pub fn keep_worn(path: str, m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], n
         for c in [x.at.0, x.at.1, x.at.2] { b.push_u32_le(c.to_bits()) }
     }
     b.push_bytes(std.bytes.of_str(names))
-    std.sys.Fs.write_atomic(path, b.view_of())?
+    b
 }

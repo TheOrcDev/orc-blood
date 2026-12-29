@@ -1,3 +1,4 @@
+// Out of Bloodshot (MIT, Copyright (c) 2026 Anomaly; see THIRD-PARTY-NOTICES.md), as far as carve needs it.
 /// A net of triangles, and the small helpers of the thinner. Cut out of Bloodshot's mesh3d, mesh3d_ops, mesh3d_hardsurface and time.
 namespace carve
 

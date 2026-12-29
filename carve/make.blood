@@ -1,36 +1,43 @@
-/// The whole way from a shape to a file for pack.mjs. orc make writes a small program that calls `run` with one of the game's shapes.
+/// The whole way from a shape to the numbers for pack.mjs. orc make writes a small program that calls `made` with one of the game's shapes and
+/// puts them into a file: only that program may write one.
 namespace carve
 
+pub struct Made { pub part: std.bytes.Bytes, pub said: str }
+priv fn wrong(detail: str) -> Error { err(ErrorKind.InvalidInput, detail) }
+priv fn within(p: V3) -> bool { p.x.abs() <= 10000.0 && p.y.abs() <= 10000.0 && p.z.abs() <= 10000.0 }
+
 /// `size`: points along one side of its pictures. `many`: triangles.
-pub fn run<F: Shape + std.Copy>(f: F, path: str, size: u64, many: u32) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
-    try { make(f, path, size, many)? } catch {
-        Error { detail, .. } => { std.sys.Stdio.eprintln("the mesher says: $detail") ; 1u8 }
-        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("could not write $path") ; 1u8 }
-    }
-}
-priv fn make<F: Shape + std.Copy>(f: F, path: str, size: u64, many: u32) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Error } {
+pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std.tasks.Tasks } fails { Error } {
     let (lo, hi) = f.room()
+    if !(within(lo) && within(hi)) { fail wrong("its room has a corner that is no number, or further than 10000 m away") }
     let all = hi.sub(lo)
-    if !(all.x > 0.0 && all.y > 0.0 && all.z > 0.0) { std.sys.Stdio.eprintln("its room is empty: the first corner has to be the lowest in x, y and z, the second the highest") ; return 1u8 }
-    let cell = if f.grain() > 0.0 { f.grain() } else { high(all.x, high(all.y, all.z)) / 260.0 }
+    if !(all.x > 0.0 && all.y > 0.0 && all.z > 0.0) { fail wrong("its room is empty: the first corner has to be the lowest in x, y and z, the second the highest") }
+    let longest = high(all.x, high(all.y, all.z))
+    let cell = if f.grain() == 0.0 { longest / 260.0 } else { f.grain() }
+    if !(cell > 0.0 && cell <= longest) { fail wrong("its grain has to be above 0 and smaller than its room, in metres; 0 leaves it to orc") }
     let n = all.mul(1.0 / cell)
-    if high(n.x, high(n.y, n.z)) > 1000.0 { std.sys.Stdio.eprintln("its grain is too fine for its room: at most 1000 looks along the longest side, so at least ${high(all.x, high(all.y, all.z)) / 1000.0} m") ; return 1u8 }
+    if high(n.x, high(n.y, n.z)) > 1000.0 { fail wrong("its grain is too fine for its room: at most 1000 looks along the longest side, so at least ${longest / 1000.0} m") }
+    let bones = f.bones()
+    if bones.len() > 256 { fail wrong("it has ${bones.len()} joints: at most 256") }
+    for i in 0..bones.len() {
+        let up = bones[i].up
+        if i == 0 && up != -1 || i > 0 && (up < 0 || up.to_u64() >= i) { fail wrong("joint $i of its bones hangs on number $up: the first has -1, every other one hangs on one before it") }
+    }
     // a shape that reaches its room is cut off there, and open
-    let out = touches(f, lo, hi, cell)
-    if out is .Some(side) { std.sys.Stdio.eprintln("its body reaches the side $side of its room: make the room larger there, or the shape smaller") ; return 1u8 }
+    if touches(f, lo, hi, cell) is .Some(side) { fail wrong("its body reaches the side $side of its room: make the room larger there, or the shape smaller") }
     let made = sdf_mesh_field_par(f, SdfGrid { min: lo, max: hi, nx: high(n.x, 8.0).to_u32(), ny: high(n.y, 8.0).to_u32(), nz: high(n.z, 8.0).to_u32(), lipschitz: 2.0 }, 0)?
-    if made.mesh.indices.len() == 0 { std.sys.Stdio.eprintln("there is nothing: body is nowhere below 0 in its room, or thinner than its grain of $cell m") ; return 1u8 }
+    if made.mesh.indices.len() == 0 { fail wrong("there is nothing: body is nowhere below 0 in its room, or thinner than its grain of $cell m") }
     let light = made.mesh.decimated(DecimateSpec { target_tris: many, crease_deg: 180.0 })
     even_normals(mut light)
     leaned(mut light)
     // a triangle without area gives its corners no way out
     for i in 0..light.normals.len() { if !(light.normals[i].length() > 0.5) { light.normals[i] = at3(0.0, 1.0, 0.0) } }
-    let part = unwrapped(f, light, size)
+    let part = unwrapped(f, light, size)?
     let art = painted(f, part, size)
-    let bones = f.bones()
-    if bones.len() == 0 { keep(path, part, size, art)? } else { keep_worn(path, part, size, art, bones, f.names())? }
-    std.sys.Stdio.eprintln("${made.mesh.indices.len() / 3} triangles made into ${part.indices.len() / 3}, a look every $cell m")
-    0u8
+    Made {
+        part: if bones.len() == 0 { in_bytes(part, size, art) } else { in_bytes_worn(part, size, art, bones, f.names()) }
+        said: "${made.mesh.indices.len() / 3} triangles made into ${part.indices.len() / 3}, a look every $cell m"
+    }
 }
 /// Which side of its room the shape reaches, if any.
 priv fn touches<F: Shape>(f: F, lo: V3, hi: V3, cell: f32) -> Option<str> {
@@ -38,8 +45,10 @@ priv fn touches<F: Shape>(f: F, lo: V3, hi: V3, cell: f32) -> Option<str> {
     let step = high(cell * 2.0, high(all.x, high(all.y, all.z)) / 160.0)
     for k in 0..3u32 {
         let (wide, tall) = (if k == 0 { all.z } else { all.x }, if k == 1 { all.z } else { all.y })
-        for i in 0..(wide / step).to_u64() + 1 { for j in 0..(tall / step).to_u64() + 1 {
-            let (a, b) = (i.to_f32() * step, j.to_f32() * step)
+        // from edge to edge, both with them
+        let (across, along) = ((wide / step).ceil().to_u64(), (tall / step).ceil().to_u64())
+        for i in 0..across + 1 { for j in 0..along + 1 {
+            let (a, b) = (wide * i.to_f32() / across.to_f32(), tall * j.to_f32() / along.to_f32())
             for up in [false, true] {
                 let p = if k == 0 { at3(if up { hi.x } else { lo.x }, lo.y + b, lo.z + a) } else if k == 1 { at3(lo.x + a, if up { hi.y } else { lo.y }, lo.z + b) } else { at3(lo.x + a, lo.y + b, if up { hi.z } else { lo.z }) }
                 if f.body(p) < 0.0 { return .Some("${if up { "+" } else { "-" }}${if k == 0 { "x" } else if k == 1 { "y" } else { "z" }}") }

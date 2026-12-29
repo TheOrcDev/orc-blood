@@ -1,3 +1,4 @@
+// Out of Bloodshot (MIT, Copyright (c) 2026 Anomaly; see THIRD-PARTY-NOTICES.md), as far as carve needs it.
 /// Small helpers out of several files of Bloodshot, as they are there.
 namespace carve
 

@@ -39,7 +39,7 @@ pub fn low(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
 pub fn high(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 pub fn held(x: f32, a: f32, b: f32) -> f32 { low(high(x, a), b) }
 pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
-pub fn ramp(a: f32, b: f32, x: f32) -> f32 { let t = held((x - a) / (b - a), 0.0, 1.0) ; t * t * (3.0 - 2.0 * t) }
+pub fn ramp(a: f32, b: f32, x: f32) -> f32 { if a == b { return if x < a { 0.0 } else { 1.0 } } ; let t = held((x - a) / (b - a), 0.0, 1.0) ; t * t * (3.0 - 2.0 * t) }
 pub fn at3(x: f32, y: f32, z: f32) -> V3 { v3(x, y, z) }
 pub fn blend(a: V3, b: V3, t: f32) -> V3 { a.add(b.sub(a).mul(t)) }
 /// An egg with its middle at 0 and these half lengths; roughly true away from it.

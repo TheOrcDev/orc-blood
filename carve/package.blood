@@ -1,6 +1,7 @@
 /// From formulas to a model: a shape says how far a place is from it and how it is painted, and this makes the triangles and the pictures.
+/// It only reckons, on all cores: no files, no programs, no network. So a shape that uses it needs no more rights either.
 /// For `orc make`, on this computer and never in a game. The mesher, the thinner, the noise and the distances are Bloodshot's (THIRD-PARTY-NOTICES.md).
 Package {
     name: "carve"
-    caps: [.Fs, .Stdio, .Clock, .Scheduler]
+    caps: [.Clock, .Scheduler]
 }
