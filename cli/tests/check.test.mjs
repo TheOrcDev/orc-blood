@@ -1,7 +1,8 @@
 // orc check with the test game, whole and broken in each way it knows. Needs the tools and the browser.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { plainNumbers } from '../lib/check.mjs';
+import { judge, plainNumbers } from '../lib/check.mjs';
+import { Stage } from '../lib/stage.mjs';
 import { game, says } from './kit.mjs';
 import { link } from './windows.mjs';
 
@@ -116,4 +117,101 @@ test('files, unit tests and an empty picture', async () => {
   const tested = unit.json.checks.find((c) => c.name === 'unit tests');
   if (tested) assert.ok(says(unit.json, /^game\/game_tests\.blood:\d+$/, /"the square wins on the right" failed: assert failed.*1 != 2/), JSON.stringify(unit.json.problems)); else assert.ok(unit.json.unchecked.some((u) => /no clang/.test(u)));
   assert.ok(says(empty.json, /^the first picture$/, /the game drew nothing/), JSON.stringify(empty.json.problems));
+});
+
+test('a 25th action fails orc check right after build naming action #25', async () => {
+  const extra = [...Array.from({ length: 17 }, (_, i) => `{"name": "aux${i}", "keys": []}`), '{"name": "aux18", "keys": []}'].join(', ');
+  const { code, json } = await broken(({ swap }) => swap('game/game.blood', '{"name": "peek", "keys": []}]}', `{"name": "peek", "keys": []}, ${extra}]}`));
+  assert.equal(code, 1);
+  const p = says(json, /^orc_about$/, /25 actions.*24.*#25.*"aux18"/);
+  assert.ok(p && /24/.test(p.fix), JSON.stringify(json.problems));
+  assert.doesNotMatch(JSON.stringify(json.problems), /assert was not true/);
+});
+
+test('modifier key bindings emit specific LOOK hints in orc check', async () => {
+  const warned = await broken(({ swap }) => {
+    swap('game/game.blood', '{"name": "right", "keys": ["ArrowRight", "KeyD"]}', '{"name": "crouch", "keys": ["ControlLeft"]}, {"name": "forward", "keys": ["KeyW"]}');
+  });
+  assert.equal(warned.code, 0, JSON.stringify(warned.json.problems));
+  const hints = warned.json.hints ?? [];
+  assert.ok(hints.some((h) => /crouch/.test(h.what) && /ControlLeft/.test(h.what) && /ShiftLeft|KeyC|KeyQ|KeyE/.test(h.fix)), JSON.stringify(hints));
+  assert.ok(hints.some((h) => /ControlLeft/.test(h.what) && /KeyW/.test(h.what) && /Ctrl\+W/.test(h.what)), JSON.stringify(hints));
+
+  const optIn = await broken(({ swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "none", "modifiers": true');
+    swap('game/game.blood', '"ArrowRight", "KeyD"', '"ControlLeft"');
+  });
+  assert.equal(optIn.code, 0, JSON.stringify(optIn.json.problems));
+  assert.equal((optIn.json.hints ?? []).filter((h) => /ControlLeft/.test(h.what)).length, 0, JSON.stringify(optIn.json.hints));
+});
+
+test('long fluent .model() chain hits resolve depth with split-chain hint, and splitting passes', async () => {
+  const calls = (from, to) => Array.from({ length: to - from }, (_, i) => `.model("extra${from + i}.glb")`).join('');
+  const head = 'namespace game\npub struct Chain { pub models: Vec<str> }\npub fn Chain.model(move c: Chain, f: str) -> Chain { c.models.push(f.clone()); c }\n';
+  const deep = `${head}pub fn many() -> Chain {\n    Chain { models: [] }${calls(0, 195)}\n}\n`;
+  const split = `${head}pub fn many() -> Chain {\n    let a = Chain { models: [] }${calls(0, 90)}\n    a = a${calls(90, 180)}\n    a = a${calls(180, 195)}\n    a\n}\n`;
+  const bad = await broken(({ write }) => write('game/chain.blood', deep), '--quick');
+  assert.equal(bad.code, 1);
+  const p = says(bad.json, /^game\/chain\.blood:\d+$/, /nesting exceeds maximum resolve depth/i);
+  assert.ok(p && /let a = kit\.about/.test(p.fix) && /\.Model\(n\)/.test(p.fix), JSON.stringify(bad.json.problems));
+  const good = await broken(({ write }) => write('game/chain.blood', split), '--quick');
+  assert.equal(good.code, 0, JSON.stringify(good.json.problems));
+});
+
+test('replay render checkpoints catch late render failures and reuse one browser across multiple plays', async () => {
+  const fs = await import('node:fs');
+  // Fixture draws normally for steps 0..149, and draws nothing (blank frame) from step 150 on.
+  const g = game(({ swap, write }) => {
+    swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', 'if g.steps < 150 { g.put(17, [6, 1, 0, 0]) }');
+    write('plays/late.play', 'level medium\nwait 150\nsee late-blank\nexpect state = playing\n');
+  });
+  try {
+    assert.equal((await g.orc('play', 'late')).code, 0);
+    // --quick and --tests still launch no browser even with opted-in checkpoints.
+    assert.equal((await g.orc('check', '--quick')).code, 0);
+    const bad = await g.orc('check', '--json');
+    assert.equal(bad.code, 1, JSON.stringify(bad.json));
+    const p = bad.json.problems.find((x) => /plays\/late\.play/.test(x.where ?? ''));
+    assert.ok(p, JSON.stringify(bad.json.problems));
+    assert.match(p.where, /step 150/);
+    assert.match(p.where, /level medium/);
+    assert.match(p.what, /drew nothing/);
+    assert.match(p.fix, /orc see plays\/late\.play --at 150 --level medium/);
+  } finally { g.end(); }
+
+  // Two kept plays both with render checkpoints pass cleanly in one reused browser instance, and --save-shots writes PNGs.
+  const two = game(({ write }) => {
+    write('plays/first.play', 'level low\nhold right 20\nsee first-mid\nhold right 30\nexpect state = won\n');
+    write('plays/second.play', 'level medium\nwait 10\nsee at 10 second-early\nhold left 48\nsee second-end\nexpect state = lost\n');
+  });
+  try {
+    assert.equal((await two.orc('play', 'first')).code, 0);
+    assert.equal((await two.orc('play', 'second')).code, 0);
+    const res = await two.orc('check', '--save-shots', '--json');
+    assert.equal(res.code, 0, JSON.stringify(res.json.problems));
+    assert.ok(res.json.checks.some((c) => c.name === 'checkpoints' && c.ok && /3 render checkpoints across 2 plays/.test(c.what)), JSON.stringify(res.json.checks));
+    assert.ok(res.json.unchecked.some((u) => /3 checked replay checkpoints/.test(u)), JSON.stringify(res.json.unchecked));
+    assert.equal(res.json.shots?.length, 3, JSON.stringify(res.json.shots));
+    for (const shot of res.json.shots) assert.ok(fs.existsSync(two.file(shot)), shot);
+    // --quick and --tests reject --save-shots and stay browser-free.
+    assert.equal((await two.orc('check', '--quick', '--save-shots', '--json')).code, 2);
+  } finally { two.end(); }
+
+  // If stage.reset() fails on the first play with checkpoints (cpCount === 0), judge() still fails and reports it.
+  const resetFail = game(({ write }) => {
+    write('plays/one.play', 'hold right 48\nsee end\nexpect state = won\n');
+  });
+  try {
+    assert.equal((await resetFail.orc('play', 'one')).code, 0);
+    const { answer } = await judge(resetFail.at, false, false, {
+      openStage: async (...args) => {
+        const s = await Stage.open(...args);
+        s.reset = async () => { s.found.push({ kind: 'card', text: 'simulated reset failure' }); return null; };
+        return s;
+      },
+    });
+    assert.equal(answer.verdict, 'fail', JSON.stringify(answer));
+    assert.ok(answer.checks.some((c) => c.name === 'checkpoints' && !c.ok), JSON.stringify(answer.checks));
+    assert.ok(answer.problems.some((p) => /plays\/one\.play/.test(p.where ?? '') && /simulated reset failure/.test(p.what)), JSON.stringify(answer.problems));
+  } finally { resetFail.end(); }
 });

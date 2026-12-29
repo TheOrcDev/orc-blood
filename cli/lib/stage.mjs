@@ -92,6 +92,12 @@ export class Stage {
       return null;
     }
   }
+  /** Begins a fresh play in this same page, clearing GPU objects, words and previous problems. */
+  async reset(play) {
+    this.found.length = 0;
+    this.stands = true;
+    return this.do('again', { ...play, fresh: true });
+  }
   async problems() {
     const own = this.stands === undefined ? [] : await this.ask(() => window.orc.then((x) => x.problems)).catch(() => []);
     // A shader with a mistake makes everything that uses it invalid: the mistake alone is what to mend.
@@ -216,6 +222,16 @@ export class Stage {
         if (r.wrong) throw stopped(`the film could not be written: ${r.wrong}`, 'Use --strip.');
         return ready(r.out);
       },
+    };
+  }
+  /** Renders and encodes the recorded film sound window offline as Opus packets for webm.mjs. */
+  async mixAudio({ begin, duration }) {
+    const r = await this.do('mixAudio', { begin, duration });
+    if (!r) return null;
+    return {
+      ...r,
+      codecPrivate: r.codecPrivate ? Buffer.from(r.codecPrivate, 'base64') : null,
+      packets: r.packets.map((p) => ({ at: p.at, data: Buffer.from(p.data, 'base64') })),
     };
   }
   async close() {

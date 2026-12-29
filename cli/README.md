@@ -17,9 +17,9 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `lib/cache.mjs` | Keeps what Blood keeps below a limit, also while others build |
 | `lib/open.mjs` | Serves a game for a person's own browser, and builds again when a file changes |
 | `viewer/` | The two small games that show a model or a figure for `orc model` |
-| `CONTRACT.md` | What a game exports so that this command and the page can run it |
+| `CONTRACT.md` | What a game exports so that this command, the browser runner, or any other host can run it |
 | `orc.mjs`, `lib/` | The commands |
-| `web/` | The page of every game, and what plays its drawing commands. `game.js` and `play.js` run in Node too |
+| `web/` | The built-in WebGPU browser runner, which plays the drawing command stream. `game.js` and `play.js` run in Node too |
 | `tests/` | `npm test --prefix cli`; `tests/fresh.sh` tries everything on a bare Linux |
 
 Everything it brings, and everything it keeps, lies in one folder: `~/.local/share/orc-blood`, on Windows `%LOCALAPPDATA%\orc-blood`, or what `ORC_HOME` names. Each part is one file from its maker, pinned by SHA-256 in `lib/tools.mjs`. To be rid of it, delete that folder.

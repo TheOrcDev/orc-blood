@@ -1,9 +1,17 @@
 // The readers of written things: plays, numbers, words, and the film file. Needs no tools.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { webm } from '../lib/webm.mjs';
-import { Game, pointed, readNumbers } from '../web/game.js';
+import zlib from 'node:zlib';
+import { oneFileWithReport } from '../lib/onefile.mjs';
+import { fromBlood } from '../lib/project.mjs';
+import { summarizeOneFile } from '../lib/publish.mjs';
+import { opusHead, webm } from '../lib/webm.mjs';
+import { Game, keyHints, pointed, readAbout, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
+import { SoundLog, clipSoundEvents } from '../web/sound.js';
 import { readWords } from '../web/words.js';
 
 /** A game in JavaScript: x goes right while `right` is held, and it has won at 5. */
@@ -32,6 +40,26 @@ test('a play: an until that never comes true fails and ends it', () => {
   const { g, p } = run('until state = won within 4\nexpect x = 99\n');
   assert.equal(g.steps, 4);
   assert.deepEqual(p.judged.map((j) => [j.ok, j.got]), [[false, 'playing']]);
+});
+
+test('a play: see checkpoints take zero steps and record exact reached steps', () => {
+  const text = 'see start\nhold right 2\nsee mid\nuntil state = won within 20 hold right\nsee won\nsee at 0s zero\nsee at 3\nexpect state = won\n';
+  const play = readPlay(text);
+  assert.deepEqual(play.wrong, []);
+  assert.equal(longest(play), 22, 'see directives add 0 steps to longest()');
+  const { g, p } = run(text);
+  assert.equal(g.steps, 5);
+  assert.deepEqual(p.sees, [
+    { line: 1, step: 0, label: 'start' },
+    { line: 3, step: 2, label: 'mid' },
+    { line: 5, step: 5, label: 'won' },
+    { line: 6, step: 0, label: 'zero', at: true },
+    { line: 7, step: 3, at: true },
+  ]);
+  const failed = run('until state = won within 2\nsee never\n');
+  assert.deepEqual(failed.p.sees, [], 'see after a failed until is not reached');
+  const bad = readPlay('see at\nsee at nope\nsee two words\nsee at 10 two words\nsee bad/label\n');
+  assert.deepEqual(bad.wrong.map((w) => w.line), [1, 2, 3, 4, 5]);
 });
 
 test('a play: each line that can\'t be read says its number and what to write', () => {
@@ -69,13 +97,44 @@ test('the arrow: from edge to edge, or with even in halves of the height', () =>
     assert.deepEqual([[0, 0], [w, h], [w / 2, h / 2]].map(([x, y]) => pointed(x, y, w, h)), [[-1, 1], [1, -1], [0, 0]]);
     assert.deepEqual([[0, 0], [w, h], [w / 2, h / 2]].map(([x, y]) => pointed(x, y, w, h, true)), [[-w / h, 1], [w / h, -1], [0, 0]]);
   }
-  assert.deepEqual([about({}).even, about({ even: true }).even], [undefined, true]);
-  for (const bad of [{ even: 'yes' }, { touch: 1 }]) assert.throws(() => about(bad), /form of the contract/);
+  assert.deepEqual([about({}).even, about({ even: true }).even, about({}).modifiers, about({ modifiers: true }).modifiers], [undefined, true, undefined, true]);
+  for (const bad of [{ even: 'yes' }, { touch: 1 }, { modifiers: 'yes' }]) assert.throws(() => about(bad), /form of the contract/);
+});
+
+test('keyHints: warns on browser-owned modifiers and Ctrl+W tab-close hazard', () => {
+  assert.deepEqual(keyHints({ actions: [{ name: 'sprint', keys: ['ShiftLeft'] }, { name: 'forward', keys: ['KeyW'] }] }), []);
+  const plain = keyHints({ actions: [{ name: 'crouch', keys: ['ControlLeft'] }, { name: 'forward', keys: ['KeyW'] }, { name: 'look', keys: ['AltLeft'] }, { name: 'os', keys: ['MetaLeft'] }] });
+  assert.equal(plain.length, 4, JSON.stringify(plain));
+  assert.ok(plain.some((h) => h.where === 'action crouch' && /ControlLeft/.test(h.what) && /ShiftLeft/.test(h.fix)));
+  assert.ok(plain.some((h) => h.where === 'action look' && /AltLeft/.test(h.what) && /KeyC/.test(h.fix)));
+  assert.ok(plain.some((h) => h.where === 'action os' && /MetaLeft/.test(h.what)));
+  assert.ok(plain.some((h) => /ControlLeft/.test(h.what) && /KeyW/.test(h.what) && /Ctrl\+W/.test(h.what)));
+  const optIn = keyHints({ modifiers: true, actions: [{ name: 'crouch', keys: ['ControlLeft'] }, { name: 'left', keys: ['KeyA'] }, { name: 'alt', keys: ['AltLeft'] }] });
+  assert.deepEqual(optIn, [], 'opt-in without tab-close or Meta bindings is clean');
+  const optInRisk = keyHints({ modifiers: true, actions: [{ name: 'crouch', keys: ['ControlLeft'] }, { name: 'forward', keys: ['KeyW'] }, { name: 'os', keys: ['MetaRight'] }] });
+  assert.equal(optInRisk.length, 2, JSON.stringify(optInRisk));
+  assert.ok(optInRisk.some((h) => /MetaRight/.test(h.what)));
+  assert.ok(optInRisk.some((h) => /Ctrl\+W/.test(h.what)));
 });
 
 test('a font: a .ttf in assets/, and nothing else', () => {
   assert.deepEqual([about({}).font, about({ font: 'a/own.ttf' }).font], [undefined, 'a/own.ttf']);
   for (const font of ['../own.ttf', '/own.ttf', 'a\\own.ttf', 'own.woff2', 'own', '', 3, null]) assert.throws(() => about({ font }), (e) => e.name === 'GameError' && /has to be a \.ttf/.test(e.fix), String(font));
+});
+
+test('actions: 24 pass, 25+ name action #25 and the limit, duplicates and bad names say which', () => {
+  const mk = (names) => ({ text: () => JSON.stringify({ name: 'A', mouse: 'none', actions: names.map((name) => ({ name, keys: [] })) }) });
+  const twentyFour = Array.from({ length: 24 }, (_, i) => `a${i}`);
+  assert.equal(readAbout(mk(twentyFour)).actions.length, 24);
+  assert.throws(() => readAbout(mk([...twentyFour, 'aux18'])), (e) => e.name === 'GameError'
+    && /25 actions/.test(e.message) && /24/.test(e.message) && /#25/.test(e.message) && /"aux18"/.test(e.message)
+    && !/more/.test(e.message) && /24/.test(e.fix));
+  assert.throws(() => readAbout(mk([...twentyFour, 'aux18', 'aux19', 'aux20'])), (e) => e.name === 'GameError'
+    && /27 actions/.test(e.message) && /24/.test(e.message) && /"aux18"/.test(e.message) && /2 more/.test(e.message));
+  assert.throws(() => readAbout(mk(['jump', 'fire', 'jump'])), (e) => e.name === 'GameError'
+    && /two actions are called "jump"/.test(e.message) && e.fix.length > 10);
+  assert.throws(() => readAbout(mk(['Jump'])), (e) => e.name === 'GameError'
+    && /"Jump"/.test(e.message) && /small letter/.test(e.fix));
 });
 
 test('words: boxes and texts, and nothing else', () => {
@@ -91,4 +150,117 @@ test('a film: the parts of the file are as long as they say', () => {
   assert.deepEqual(top.map((t) => t[0]), ['1a45dfa3', '18538067']);
   assert.doesNotThrow(() => webm([{ at: 0, key: true, data: Buffer.from('a') }, { at: 90000, key: false, data: Buffer.from('b') }], { width: 64, height: 48, long: 90033 }), 'a long time without a key picture');
   assert.deepEqual(read(top[1][1], top[1][1] + top[1][2]).map((t) => t[0]), ['1549a966', '1654ae6b', '1f43b675', '1f43b675']);
+});
+
+test('a film with sound: two tracks (V_VP8 + A_OPUS with OpusHead) and interleaved SimpleBlocks', () => {
+  const b = webm(
+    [{ at: 0, key: true, data: Buffer.from('v0') }, { at: 33, key: false, data: Buffer.from('v1') }, { at: 67, key: false, data: Buffer.from('v2') }],
+    { width: 64, height: 48, long: 100, audio: { packets: [{ at: 0, data: Buffer.from('a0') }, { at: 20, data: Buffer.from('a1') }, { at: 40, data: Buffer.from('a2') }, { at: 60, data: Buffer.from('a3') }], rate: 48000, channels: 2 } },
+  );
+  const read = (at, end) => { const out = []; while (at < end) { let n = 1; while (!(b[at] & (0x80 >> (n - 1)))) n += 1; const id = b.toString('hex', at, at + n), size = Number(b.readBigUInt64BE(at + n) & 0xffffffffffffffn); out.push([id, at + n + 8, size]); at += n + 8 + size; } assert.equal(at, end); return out; };
+  const top = read(0, b.length), seg = read(top[1][1], top[1][1] + top[1][2]);
+  const tracks = read(seg[1][1], seg[1][1] + seg[1][2]);
+  assert.deepEqual(tracks.map((t) => t[0]), ['ae', 'ae'], 'two tracks');
+  const audioTrack = read(tracks[1][1], tracks[1][1] + tracks[1][2]);
+  const byId = Object.fromEntries(audioTrack.map(([id, at, sz]) => [id, b.subarray(at, at + sz)]));
+  assert.equal(byId['86'].toString(), 'A_OPUS');
+  assert.equal(byId['63a2'].length, 19);
+  assert.deepEqual(byId['63a2'], opusHead(2, 48000, 312));
+  const cluster = read(seg[2][1], seg[2][1] + seg[2][2]);
+  const blocks = cluster.filter(([id]) => id === 'a3').map(([, at, sz]) => ({ track: b[at] & 0x7f, dt: b.readInt16BE(at + 1), data: b.subarray(at + 4, at + sz).toString() }));
+  assert.deepEqual(blocks, [
+    { track: 1, dt: 0, data: 'v0' },
+    { track: 2, dt: 0, data: 'a0' },
+    { track: 2, dt: 20, data: 'a1' },
+    { track: 1, dt: 33, data: 'v1' },
+    { track: 2, dt: 40, data: 'a2' },
+    { track: 2, dt: 60, data: 'a3' },
+    { track: 1, dt: 67, data: 'v2' },
+  ]);
+});
+
+test('SoundLog and clipSoundEvents: deduplicates plays, tracks loop phase, drops pre-begin one-shots', () => {
+  const log = new SoundLog([{ name: 'click', loops: false, vary: 0 }, { name: 'hum', loops: true, vary: 0 }], 60);
+  // Step 30 (0.5s): duplicate clicks (louder wins) and loop starts.
+  log.record('play click 0.3 1\nplay click 0.9 1\nhold hum 0.6 1\n', 30);
+  // Steps 31..180: loop stays held; pitch changes at step 60.
+  for (let s = 31; s <= 180; s++) log.record(s < 60 ? 'hold hum 0.6 1\n' : 'hold hum 0.6 1.5\n', s);
+  // Step 181: loop released.
+  log.record('', 181);
+  // Clip starting at 1.5s (step 90) for 2s: pre-begin click is excluded, loop enters mid-loop with exact elapsed phase.
+  const clipped = clipSoundEvents(log.events, { begin: 90, duration: 2, stepRate: 60 });
+  assert.equal(clipped.plays.length, 0, 'click at 0.5s excluded from clip starting at 1.5s');
+  assert.equal(clipped.holds.length, 1);
+  assert.equal(clipped.holds[0].enteredMidLoop, true);
+  assert.equal(clipped.holds[0].clipStart, 0);
+  // 0.5s at pitch 1.0 + 0.5s at pitch 1.5 = 1.25s elapsed loop phase
+  assert.ok(Math.abs(clipped.holds[0].elapsed - 1.25) < 1e-9, String(clipped.holds[0].elapsed));
+  assert.ok(Math.abs(clipped.holds[0].clipStop - (181 - 90) / 60) < 1e-9, String(clipped.holds[0].clipStop));
+});
+
+test('fromBlood attaches a split-chain hint for resolve-depth errors', () => {
+  const out = JSON.stringify({
+    ok: false,
+    diagnostics: [
+      '[resolve] rejected syntax_error: nesting exceeds maximum resolve depth at game/game.blood:12:9\n  12 | kit.about("Big")',
+    ],
+  });
+  const [p] = fromBlood(process.cwd(), { code: 1, out, err: '' });
+  assert.equal(p.where, 'game/game.blood:12');
+  assert.match(p.what, /nesting exceeds maximum resolve depth/);
+  assert.match(p.fix, /let a = kit\.about/);
+  assert.match(p.fix, /a = a\.model/);
+  assert.match(p.fix, /\.Model\(n\)/);
+  assert.doesNotMatch(p.fix, /Fix the form at the caret/);
+});
+
+test('summarizeOneFile tags usage, sorts descending, groups extensions, and reconciles bytes', () => {
+  const html = 'x'.repeat(1000);
+  const entries = [
+    { file: 'assets/small.wav', inputBytes: 80, compression: 'none', compressedBytes: 80, embeddedBytes: 108 },
+    { file: 'assets/unused.glb', inputBytes: 900, compression: 'gzip', compressedBytes: 300, embeddedBytes: 400 },
+    { file: 'game.wasm', inputBytes: 500, compression: 'gzip', compressedBytes: 150, embeddedBytes: 200 },
+    { file: 'assets/late.glb', inputBytes: 400, compression: 'gzip', compressedBytes: 90, embeddedBytes: 120 },
+  ];
+  const { assets, summary } = summarizeOneFile({ html, entries, overheadBytes: 172 }, new Set(['game.wasm', 'assets/small.wav']), new Set(['assets/small.wav', 'assets/late.glb']));
+  assert.deepEqual(assets.map((a) => [a.file, a.requested]), [
+    ['assets/unused.glb', 'unknown'],
+    ['game.wasm', 'startup'],
+    ['assets/late.glb', 'replay'],
+    ['assets/small.wav', 'both'],
+  ]);
+  assert.equal(summary.payloadBytes, 828);
+  assert.equal(summary.overheadBytes, 172);
+  assert.equal(summary.payloadBytes + summary.overheadBytes, summary.totalBytes);
+  assert.equal(summary.unknownCount, 1);
+  assert.equal(summary.unknownEmbeddedBytes, 400);
+  assert.deepEqual(summary.byExtension['.glb'], { count: 2, inputBytes: 1300, compressedBytes: 390, embeddedBytes: 520 });
+});
+
+test('oneFileWithReport counts raw inputBytes and gzip compression for pre-packed .glb/.wasm files', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-onefile-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><link rel="license" href="licences.html"><style>@font-face{src:url(letters.ttf)}</style><script type="module" src="main.js"></script>');
+    fs.writeFileSync(path.join(dir, 'licences.html'), '<!doctype html><h1>Licences</h1><a href="./">Back</a></html>');
+    fs.writeFileSync(path.join(dir, 'letters.ttf'), Buffer.from('font'));
+    fs.writeFileSync(path.join(dir, 'main.js'), 'console.log(1);');
+    fs.writeFileSync(path.join(dir, 'worker.js'), '');
+    fs.writeFileSync(path.join(dir, 'sound-worker.js'), '');
+    const rawGlb = Buffer.concat([Buffer.from('glTF'), Buffer.alloc(4000, 0x41)]);
+    const gzGlb = zlib.gzipSync(rawGlb, { level: 9 });
+    const rawWasm = Buffer.concat([Buffer.from('\0asm'), Buffer.alloc(2000, 0x42)]);
+    const gzWasm = zlib.gzipSync(rawWasm, { level: 9 });
+    fs.writeFileSync(path.join(dir, 'game.wasm'), gzWasm);
+    fs.writeFileSync(path.join(dir, 'assets/prepacked.glb'), gzGlb);
+    const { html, entries, overheadBytes } = oneFileWithReport(dir);
+    const glb = entries.find((e) => e.file === 'assets/prepacked.glb');
+    const wasm = entries.find((e) => e.file === 'game.wasm');
+    assert.deepEqual([glb.inputBytes, glb.compression, glb.compressedBytes], [rawGlb.length, 'gzip', gzGlb.length]);
+    assert.deepEqual([wasm.inputBytes, wasm.compression, wasm.compressedBytes], [rawWasm.length, 'gzip', gzWasm.length]);
+    assert.match(html, /data-file="assets\/prepacked\.glb" data-packed>/);
+    const embedded = /data-file="assets\/prepacked\.glb" data-packed>([^<]+)</.exec(html)[1];
+    assert.ok(zlib.gunzipSync(Buffer.from(embedded, 'base64')).equals(rawGlb));
+    assert.equal(entries.reduce((n, e) => n + e.embeddedBytes, 0) + overheadBytes, Buffer.byteLength(html));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

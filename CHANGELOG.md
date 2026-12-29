@@ -10,6 +10,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `About.add_models(["a.glb", "b.glb"])` adds several models in one call in order, without deep fluent chaining.
+- `orc publish --one-file` now reports per-asset raw, compressed, and embedded sizes, compression (`gzip` or `none`), and observed usage (`startup`, `replay`, `both`, or `unknown`) in both `--json` (`assets` and `summary`) and text output, while keeping unrequested user assets embedded for safety.
 - `orc model --measure FILE.glb FILE.glb` only measures, many models at once and in a moment, without the engine and without a browser. It says that nobody has seen them.
 - `orc see` names words that run out of the box they begin in, or out of the picture, and by how much. It measures them where they are drawn, with the real letters.
 - Lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Without it a lamp lights as before.
@@ -20,9 +22,12 @@ For those who change the engine: whoever changes something that a game notices w
 - `docs/looks.md` has the numbers of a closed hall by night.
 - `orc publish` packs the game and its models, and the page unpacks them: a smaller download from any host, without settings. What is packed and can't be opened again, or is over 512 MB then, keeps a game from being published: nobody could say whether something private is in it.
 - `orc speed` measures how many pictures a second this computer's own graphics card draws and how much of the processor the game takes (on a Mac, leaving out what other programs disturbed). Loads the real card fully: ask the person first, and never run it on a stranger's game.
+- `orc see --film --sound` mixes synchronized game audio offline at 48 kHz stereo (Opus track) directly on the deterministic replay clock, with optional `--sound-events FILE` JSON output. Without `--sound`, `--film` stays single-track and silent.
 - `orc check --tests` looks only at types, rules and the game's own unit tests, without a picture and without the plays: for tuning a game's numbers.
+- Kept `.play` scripts may add `see [LABEL]` or `see at TIME [LABEL]` render checkpoints: `orc check` renders those moments in the same headless WebGPU browser, checks shader/GPU/blank-frame errors with an exact `orc see` repro command, and with `--save-shots` saves PNGs under `.orc/check/`. Plays without `see` behave identically.
 - `.mouse(.Point).even()`: `point_x` has the same measure as `point_y`, and `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)` goes exactly through the arrow in a window of any shape. Without `.even()` everything is as before.
 - `.touch()`: a game that can be played with one finger says so. A phone then begins it without the notice about a keyboard, and a tap with `.mouse(.Point)` counts where it lands. More fingers than one are passed over. Tried in a browser that plays a phone, and on no real phone yet. Without `.touch()` everything is as before.
+- `.modifiers()`: opts a game into receiving bound `Control*` or `Alt*` keys (and bound keys held with them) in the browser while keeping unbound shortcuts and `Meta*` browser-owned. Without `.modifiers()` everything is as before, and `orc check` and `orc open` now emit `LOOK` hints when a game binds `Control*`, `Alt*` or `Meta*` or pairs `Control*` with `KeyW`/`KeyT`/`KeyN`.
 - `.font("NAME.ttf")`: letters of the game's own for its words, from a .ttf in `assets/`, with a line in CREDITS.md as for every file. Without `.font(..)` everything is as before.
 - `p.words.width(5.0, "text")` tells how wide a text comes out, so that a box can be made to fit it: `p.words.width(5.0, says) ?? 60.0`. Before, games could only guess, and words ran out of their boxes.
 - `shaded: false` on a `kit.Thing`: the shadows of others don't fall on it. For a sea of clouds below the game, which looked like snow with the sharp shadows of what floats above it. Without it everything is as before.
@@ -33,6 +38,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 - Sounds dropped as late, unavailable, overwritten while loading or cleared when the tab hides are now counted on `window.orcSound.stats()` instead of disappearing in silence, and a hidden tab clears pending late cues so stale speech never plays after returning.
 
+- Declaring more than 24 actions in `about()` now reports the count, the 24-action limit, and action #25 by name in `orc check` and `orc play` (and names duplicate or invalid action names), instead of trapping inside `orc_about` with a generic assert failure.
+- `orc check` now gives a targeted split-chain hint when a long `kit.about(..).model(..)` chain hits Blood's `nesting exceeds maximum resolve depth` limit, and `docs/blood.md` and `kit/README.md` document the split-chain pattern.
 - `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
 - Without JavaScript a game's page says what is missing. Before, it stayed black.

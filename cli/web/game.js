@@ -109,6 +109,32 @@ export function readNumbers(text) {
 }
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
+
+/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font? }. */
+export function readAbout(instance) {
+  const text = instance.text('orc_about');
+  let a;
+  try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
+  const shape = a && typeof a === 'object' && typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse)
+    && Array.isArray(a.actions) && a.actions.every((x) => x && typeof x.name === 'string' && Array.isArray(x.keys))
+    && [a.even, a.touch, a.modifiers].every((x) => [undefined, true, false].includes(x));
+  if (!shape) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, `touch` and `modifiers`, if they are there, are true or false.');
+  if (a.actions.length > 24) {
+    const more = a.actions.length - 25;
+    throw new GameError(
+      `the game has ${a.actions.length} actions, and at most 24 are allowed; action #25 is ${JSON.stringify(a.actions[24].name)}${more ? ` (and ${more} more)` : ''}`,
+      'Keep at most 24 actions in about(): share one action between keys, or remove the extra ones.'
+    );
+  }
+  const seen = new Set();
+  for (const { name } of a.actions) {
+    if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`an action is called ${JSON.stringify(name)}`, 'An action name begins with a small letter and has only small letters, digits, _ and -.');
+    if (seen.has(name)) throw new GameError(`two actions are called ${JSON.stringify(name)}`, 'Give each action in about() a name of its own.');
+    seen.add(name);
+  }
+  if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
+  return a;
+}
 /** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload }], `file` only for one that comes from a file, `from` and `long`,
  *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page. Empty for a game without any. `odd` beside them: what its
  *  `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
@@ -144,6 +170,49 @@ export function makeSound(instance, i) {
   }
 }
 
+const CTRL_KEYS = new Set(['ControlLeft', 'ControlRight']);
+const ALT_KEYS = new Set(['AltLeft', 'AltRight']);
+const META_KEYS = new Set(['MetaLeft', 'MetaRight']);
+const TAB_KEYS = new Map([['KeyW', 'Ctrl+W'], ['KeyT', 'Ctrl+T'], ['KeyN', 'Ctrl+N']]);
+
+/** Hints for browser-owned modifier bindings and tab-close hazards in `orc_about`: [{ where, what, fix }]. */
+export function keyHints(about) {
+  const hints = [], seen = new Set(), actions = about?.actions ?? [], optIn = about?.modifiers === true;
+  const ctrls = [], tabs = [];
+  for (const a of actions) {
+    for (const k of a.keys ?? []) {
+      if (CTRL_KEYS.has(k)) ctrls.push({ action: a.name, key: k });
+      if (TAB_KEYS.has(k)) tabs.push({ action: a.name, key: k, combo: TAB_KEYS.get(k) });
+      const id = `${a.name}:${k}`;
+      if (seen.has(id)) continue;
+      if (META_KEYS.has(k)) {
+        seen.add(id);
+        hints.push({
+          where: `action ${a.name}`,
+          what: `action "${a.name}" binds ${k}, which the browser and system keep for themselves, so the page drops it and any key pressed while it is held`,
+          fix: 'Use a key the browser leaves to the game, such as ShiftLeft, KeyC, KeyQ or KeyE.',
+        });
+      } else if (!optIn && (CTRL_KEYS.has(k) || ALT_KEYS.has(k))) {
+        seen.add(id);
+        hints.push({
+          where: `action ${a.name}`,
+          what: `action "${a.name}" binds ${k}, which the browser host ignores by default along with any other bound key pressed while it is held`,
+          fix: 'Use a safe alternative such as ShiftLeft, KeyC, KeyQ or KeyE. If you explicitly want the page to capture bound Control or Alt keys, add .modifiers() to about().',
+        });
+      }
+    }
+  }
+  if (ctrls.length && tabs.length) {
+    const ctrlNames = [...new Set(ctrls.map((c) => c.key))], tabNames = [...new Set(tabs.map((t) => t.key))], combos = [...new Set(tabs.map((t) => t.combo))];
+    hints.push({
+      where: `action ${ctrls[0].action}`,
+      what: `binding ${ctrlNames.join('/')} alongside ${tabNames.join('/')} risks ${combos.join(', ')}, which closes or opens browser tabs on Linux and Windows even when the page captures keys`,
+      fix: 'Move the Control action to ShiftLeft, KeyC, KeyQ or KeyE so holding it with movement keys cannot close the tab.',
+    });
+  }
+  return hints;
+}
+
 /** Where the arrow is, as orc_step takes it: right and up, -1 to 1. `even`: both in halves of the height. */
 export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / height : x / width * 2 - 1, 1 - y / height * 2];
 
@@ -173,18 +242,7 @@ export class Game {
     /** What was asked for and can't be heard: the first step of each name, and why. */
     this.unheard = new Map();
   }
-  readAbout() {
-    const text = this.i.text('orc_about');
-    let a;
-    try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
-    const names = Array.isArray(a.actions) ? a.actions.map((x) => x?.name) : [];
-    const good = typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse) && Array.isArray(a.actions) && a.actions.length <= 24
-      && a.actions.every((x) => /^[a-z][a-z0-9_-]*$/.test(x?.name ?? '') && Array.isArray(x.keys)) && new Set(names).size === names.length
-      && [a.even, a.touch].every((x) => [undefined, true, false].includes(x));
-    if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even` and `touch`, if they are there, are true or false.');
-    if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
-    return a;
-  }
+  readAbout() { return readAbout(this.i); }
   /** The bits for some action names. Throws with the names there are. */
   held(names) {
     let bits = 0;

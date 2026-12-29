@@ -8,7 +8,7 @@
 - Sizes are whole sizes: `kit.block(middle, size)`. Only a radius is a half.
 - Blood has no `+` for structs: `a.plus(b)`, `a.minus(b)`, `a.times(2.0)`.
 
-Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`). `kit/plain` paints; games don't call it.
+Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`). `kit/plain` turns a `kit.Picture` into the portable drawing command stream and WGSL shaders; games don't call it, and neither `kit` nor `kit/plain` is tied to the browser.
 
 | File | What | In short |
 |---|---|---|
@@ -31,7 +31,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 Each file begins with a short example.
 
 ## A game
-A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `step`, `draw`, `state`, `numbers`, `auto`. A whole one, with a lift, a turning wheel and a player of its own that wins: [`example/game/game.blood`](example/game/game.blood). `web.blood` beside it holds the exports for the page and the tools ([cli/CONTRACT.md](../cli/CONTRACT.md)); copy it as it is.
+A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `step`, `draw`, `state`, `numbers`, `auto`. A whole one, with a lift, a turning wheel and a player of its own that wins: [`example/game/game.blood`](example/game/game.blood). `web.blood` beside it holds the host exports ([cli/CONTRACT.md](../cli/CONTRACT.md)) used by the built-in browser runner, `orc`, or any other host; copy it as it is.
 
 - **Move the solids first, then the walker, then the camera.** Keep the order of the list from step to step: the walker remembers by number what it stands on, and goes along with it.
 - **`draw` begins with an empty picture every time** and can't change the game.
@@ -40,6 +40,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **The camera needs the solids at once**: `kit.follow(feet, level)`, and `eye.jump_to(feet, level)` after somebody was put elsewhere. So not even the first picture is behind a wall.
 - **Aiming with the arrow**: `.mouse(.Point).even()` in `about`, and in `step` `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)`, with the camera that `draw` uses, goes through the arrow in a window of any shape. Without `.even()` `point_x` is -1 to 1 from edge to edge, and a step doesn't know how wide the window is. In a written play `point 1.2 0` is then a place, too. It isn't exact for a camera with an `aside`, as `kit.camera_beside` makes.
 - **A finger**: `.touch()` in `about` says that everything that matters can be done with one. Then a phone doesn't read "This game needs a keyboard", the first finger is `Mouse0`, and with `.mouse(.Point)` a tap is already at its place in the first step in which it is held. After it the place stays where the finger left. There is no second button, no wheel and no arrow that floats over something, so give a pause and a restart a place on the screen too. We tried it in a browser that plays a phone, and on no real one.
+- **Modifier keys**: `ShiftLeft` and `ShiftRight` work directly alongside movement keys. By default the browser host ignores `Control*`, `Alt*` and `Meta*` (and any key pressed while one is held) so browser shortcuts keep working; prefer `ShiftLeft`, `KeyC`, `KeyQ` or `KeyE`. Add `.modifiers()` to `about` only when the game explicitly wants bound `Control*` or `Alt*` keys delivered in the browser, and avoid pairing `Control*` with `KeyW`, `KeyT` or `KeyN` (`Ctrl+W` closes the browser tab on Linux and Windows).
 - **A number that is infinite or none** (0 / 0) never gets to the graphics card. What had it is left out of the picture, and `orc_problem` says what it was and in which step. A solid or a ray with such a number touches nothing.
 - Jump forgiveness: a press counts up to 6 steps after an edge and 7 before landing (`hero.steer.late_steps`, `early_steps`). Letting go early makes a small hop.
 - `kit.walls(13.0, 13.0, 2.4, 0.3)` is four walls round a room of that size inside; `kit.room` has the floor too, first in the list.
@@ -100,14 +101,14 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 - Hand it on as `mut s` where a part of the game asks by itself. It never changes a play.
 - `about` changes one, `.retune(.Hit, kit.Tone { like: .Hit, pitch: 0.8, body: 0.9 })`, or adds one, `.sound("gate", kit.Tone { like: .Pass, bright: 0.8 })`, which is then `.Own(0)`. `like` has to be said each time, and a loop stays a loop. A `Tone` has `pitch`, `long`, `bright`, `body`, `rough`, `room` and `seed`.
 - **Files of your own**, .wav or .mp3 below `assets/`: `.sound_file("gate", "gate.wav")`, and for a loop `.loop_file("rain", "rain.wav")`. They are `.Own(k)` too, counted together with `.sound(..)` in the order in which they stand. Take a .wav for loops: many an .mp3 begins with a short silence. A long loop such as music is too big for that, so give an .mp3 a tenth of a second more before (its end) and behind (its beginning), and say which part goes round: `.loop_part("music", "music.mp3", 0.12, 55.38)`, from 0.12 s on, 55.38 s long. ffmpeg makes such a file from a loop of 55.38 s: `ffmpeg -stream_loop 2 -i loop.wav -ss 55.26 -t 55.62 -c:a libmp3lame -q:a 2 music.mp3`. Hold music in every step, on the title and after the end too, with a small `loud`. One piece is enough: a minute in stereo takes 23 MB of memory, and two parts of one file take it twice. A file sounds the same each time, so give steps from one a `pitch` of their own. **Each needs its line in CREDITS.md** before `orc publish` takes the game: `- assets/rain.wav: WHO MADE IT, WHERE FROM, LICENCE`. If you don't know, don't guess: ask whoever brought the file, or take it out.
-- The page sees to the rest: sound begins with the first key or click, a hidden page is silent, M mutes once the game has asked for a sound, unless it uses M itself. For a critical cue that must not be dropped if it decodes late (such as spoken dialogue from a file), add `.preload("radio")` in `about`: the page loads and reads it behind the loading page. Keep preloaded sounds few so first load stays fast. On a live page, `window.orcSound.stats()` counts requested, started, late-dropped and unavailable cues.
+- The host sees to the rest: in the built-in browser runner, sound begins with the first key or click, a hidden page is silent, and M mutes once the game has asked for a sound, unless it uses M itself. For a critical cue that must not be dropped if it decodes late (such as spoken dialogue from a file), add `.preload("radio")` in `about`: the host loads and reads it behind the loading page. Keep preloaded sounds few so first load stays fast. On a live page, `window.orcSound.stats()` counts requested, started, late-dropped and unavailable cues.
 - **You can't hear it, so measure it:** `orc sound` lists every sound with its length, loudness and tones and finds faults, `orc sound hit` also draws it, and `orc check` makes them all once. In a play: `expect sound.hit >= 1`.
 
 ## Checks
 ```sh
 node tools/test-packages.mjs kit plain # with the pinned compiler
 node kit/plain/make-shader.mjs --check
-kit/example/build.sh                   # puts the example together as a game's folder and builds it for the browser
+kit/example/build.sh                   # puts the example together as a game's folder and builds it for the browser runner
 node kit/example/play.mjs              # after it: plays it without a screen, and reads every drawing command;
                                        # with --write FILE.play it puts down what its own player pressed
 ```
@@ -116,6 +117,7 @@ node kit/example/play.mjs              # after it: plays it without a screen, an
 A game fills `kit.Picture` and never paints. What it gets without asking: sunlight with soft shadows (`packages/sun`), the sky mirrored in what is smooth, light that may be brighter than white with a tone curve that brings it to the screen, glow around whatever is bright, clouds, worn edges on boxes and cylinders, a little unevenness in every plain colour, smooth edges. So leave out painted shadows and stand-in lights, and don't fill large surfaces with full-strength or pure white colours: `0xE9E4D8` looks better than `0xFFFFFF`.
 
 **Models.** Name them in `about`: `kit.about("Moon Race").model("ship.glb").model("ring.glb")`, files below `assets/`, and draw them with `p.add(kit.Thing { shape: .Model(0), at, turn })`. `color` tints a model, `size` stretches it. A file that is missing or broken stops the game with its name. `orc publish` takes the game only with a line in CREDITS.md for each file, and `orc check` prints the line to write: `- assets/ship.glb: WHO MADE IT, WHERE FROM, LICENCE`.
+- With many models or sounds (around 100 or more), split the fluent chain every ~50-80 calls (`let a = kit.about("Game").model(..)` then `a = a.model(..)`) or use `.add_models(["a.glb", "b.glb"])`, so Blood does not hit its expression nesting ceiling. Positional `.Model(n)` and `.Own(n)` indices stay the same.
 - Metres, +y up, **front to -z**, the origin where the game puts it: the foot of a tree, the middle of a ship. glTF 2.0 in one `.glb`, triangles with indices and normals.
 - One file is one stiff thing, except a figure. What moves by itself, such as a wheel, is a file of its own with its pivot in the origin.
 - Materials with colour, metal, roughness and emission; colours in the corners multiply the material's. Emission 1 in the file is 4 here, so it glows.
@@ -151,7 +153,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground. It is only a picture: whoever falls in is the game's business.
 
-**Speed:** played in the page, a game begins with a careful picture, and the kit makes it richer while the graphics card has room to spare, and cheaper when pictures come too late (`pace.blood`). It changes only the picture, never the game. Whoever puts `?level=low`, `medium` or `high` into the address gets that and nothing else, and so do the tools.
+**Speed:** played in a live host (such as the built-in browser runner), a game begins with a careful picture, and the kit makes it richer while the graphics card has room to spare, and cheaper when pictures come too late (`pace.blood`). It changes only the picture, never the game. Whoever puts `?level=low`, `medium` or `high` into the address gets that and nothing else, and so do the tools.
 
 **Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things; only a wet floor does, see below.
 

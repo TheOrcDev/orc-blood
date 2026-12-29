@@ -70,6 +70,15 @@ test('--auto wins, and what it writes down wins again', async () => {
   fs.writeFileSync(at, later);
   const waited = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
   assert.deepEqual([waited.code, g.read('plays/auto.play').toString()], [0, later], JSON.stringify(waited.json));
+  // A `see` line directly before or after the final expect stays; one between steps stops so it is never lost silently.
+  fs.writeFileSync(at, first.replace('expect state = won\n', 'see goal\nexpect state = won\n'));
+  const keptSee = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  assert.deepEqual([keptSee.code, g.read('plays/auto.play').toString()], [0, `${first}see goal\n`], JSON.stringify(keptSee.json));
+  const midSee = first.replace('hold right 48', 'hold right 20\nsee mid\nhold right 28');
+  fs.writeFileSync(at, midSee);
+  const stopMidSee = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  assert.deepEqual([stopMidSee.code, g.read('plays/auto.play').toString()], [2, midSee], JSON.stringify(stopMidSee.json));
+  assert.match(JSON.stringify(stopMidSee.json), /lines of yours between its steps/);
   fs.writeFileSync(at, `${first}expect x < -5\n`);
   const wrong = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
   assert.ok(wrong.code === 1 && /x < -5/.test(JSON.stringify(wrong.json.problems)) && !/decimals/.test(JSON.stringify(wrong.json.problems)), JSON.stringify(wrong.json.problems));
@@ -164,4 +173,16 @@ test('what is wrong with the picture of one single step is found, also when that
     assert.ok(a.code === 1 && says(a.json, /long\.play/, /after 101 steps: fox\.glb has no clip Wlak/), JSON.stringify(a.json.problems));
     assert.ok(b.code === 1 && says(b.json, /long\.play/, /orc_words wrote a line that can't be read/), JSON.stringify(b.json.problems));
   } finally { told.end(); unreadable.end(); first.end(); }
+});
+
+test('a 25th action fails orc play naming action #25 instead of a generic assert', async () => {
+  const extra = [...Array.from({ length: 17 }, (_, i) => `{"name": "aux${i}", "keys": []}`), '{"name": "aux18", "keys": []}'].join(', ');
+  const h = game(({ swap }) => swap('game/game.blood', '{"name": "peek", "keys": []}]}', `{"name": "peek", "keys": []}, ${extra}]}`));
+  try {
+    const { code, json } = await h.orc('play', 'win', '--json');
+    assert.equal(code, 1);
+    const p = says(json, /win\.play/, /25 actions.*24.*#25.*"aux18"/);
+    assert.ok(p && /24/.test(p.fix), JSON.stringify(json.problems));
+    assert.doesNotMatch(JSON.stringify(json.problems), /assert was not true/);
+  } finally { h.end(); }
 });

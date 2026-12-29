@@ -38,12 +38,30 @@ globalThis.orcInside = {
 };
 `;
 
-/** `folder`: what orc publish wrote. Gives the whole page as text. */
-export function oneFile(folder) {
+const isGzip = (b) => b.length >= 3 && b[0] === 0x1f && b[1] === 0x8b && b[2] === 8;
+
+/** `folder`: what orc publish wrote. Gives { html, entries, overheadBytes } with exact byte accounting. */
+export function oneFileWithReport(folder) {
   const bytes = (f) => fs.readFileSync(path.join(folder, f)), read = (f) => bytes(f).toString('utf8'), attribute = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-  const held = filesIn(folder).filter((f) => f === 'game.wasm' || f.startsWith('assets/')).map((f) => {
-    const whole = bytes(f), small = zlib.gzipSync(whole, { level: 9 }), packed = small.length < whole.length * 0.95;
-    return `<script type="text/plain" data-file="${attribute(f)}"${packed ? ' data-packed' : ''}>${(packed ? small : whole).toString('base64')}</script>`;
+  const entries = [], held = filesIn(folder).filter((f) => f === 'game.wasm' || f.startsWith('assets/')).map((f) => {
+    const whole = bytes(f);
+    let raw = whole, payload = whole, packed = false;
+    if (/\.(wasm|glb)$/i.test(f) && isGzip(whole)) {
+      try {
+        // Folder publishing may already gzip .wasm and .glb files before oneFile runs.
+        raw = zlib.gunzipSync(whole);
+        payload = whole;
+        packed = true;
+      } catch { /* not valid gzip; fall through to normal packing */ }
+    }
+    if (!packed) {
+      const small = zlib.gzipSync(whole, { level: 9 });
+      packed = small.length < whole.length * 0.95;
+      payload = packed ? small : whole;
+    }
+    const encoded = payload.toString('base64');
+    entries.push({ file: f, inputBytes: raw.length, compression: packed ? 'gzip' : 'none', compressedBytes: payload.length, embeddedBytes: Buffer.byteLength(encoded) });
+    return `<script type="text/plain" data-file="${attribute(f)}"${packed ? ' data-packed' : ''}>${encoded}</script>`;
   });
   const workers = Object.fromEntries(['worker', 'sound-worker'].map((n) => [n, START + joined(`${n}.js`, read)]));
   const licences = /<h1>[\s\S]*(?=<\/html>)/.exec(read('licences.html'))?.[0] ?? fault('the page of licences has no beginning');
@@ -57,5 +75,10 @@ export function oneFile(folder) {
   #licences pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 </style>`);
   const back = replaced(licences, '<a href="./">', '<a href="#">');
-  return replaced(page, '<script type="module" src="main.js"></script>', `<section id="licences">\n${back.trim()}\n</section>\n${held.join('\n')}\n<script type="module">\n${quiet(START + inside(workers) + joined('main.js', read))}</script>`);
+  const html = replaced(page, '<script type="module" src="main.js"></script>', `<section id="licences">\n${back.trim()}\n</section>\n${held.join('\n')}\n<script type="module">\n${quiet(START + inside(workers) + joined('main.js', read))}</script>`);
+  const totalBytes = Buffer.byteLength(html), payloadBytes = entries.reduce((n, e) => n + e.embeddedBytes, 0);
+  return { html, entries, overheadBytes: totalBytes - payloadBytes };
 }
+
+/** `folder`: what orc publish wrote. Gives the whole page as text. */
+export const oneFile = (folder) => oneFileWithReport(folder).html;

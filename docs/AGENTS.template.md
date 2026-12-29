@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This is an **ORC BLOOD** game written in **Blood 0.0.23** (browser WebGPU, single-player 3D).
+This is an **ORC BLOOD** game written in pure **Blood 0.0.23** (`caps: []`, single-player 3D). Game code emits a portable drawing command stream and WGSL shaders and is not tied to the browser; today `orc` ships with a built-in WebGPU browser runner (`orc open`, `orc publish`) and headless software rendering (`orc see`), while a native desktop or other host is meant to read the same `engine/cli/CONTRACT.md` stream without changing game code (no native runner ships in `orc` yet).
 
 Start in `game/game.blood` with `impl kit.Game for Play`, read `engine/kit/README.md`, and leave `game/web.blood` untouched.
 
@@ -45,6 +45,7 @@ orc blood show NAME                      # inspect a symbol's docs, signature, o
 wait 1s
 until state = won within 60s hold thrust
 expect score >= 3
+see won                                  # optional render checkpoint during orc check (also: see at 10s mid)
 ```
 
 ## Make the starter your own
@@ -91,3 +92,4 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 5. **Diagnose black frames first.** Run `orc see --json` for shader/GPU errors, missing files, camera pose, and draw count.
 6. **Check conventions before placing meshes or lights.** Read `engine/docs/first-page.md` (+Y up, -Z ahead, metres, CCW, camera-relative, reverse-Z, linear light, `kit.camera` lens in degrees).
 7. **Software rendering is for looks only.** Never take a time from `orc see`. `orc speed` loads this computer's real graphics card fully: ask the person before running it, and never run it on a stranger's game. On a Mac, it leaves out what was measured beside other programs' work.
+8. **Avoid browser-owned modifier keys.** `ShiftLeft`/`ShiftRight` work directly, whereas `Control*`, `Alt*` and `Meta*` are ignored by default in the browser host (prefer `ShiftLeft`, `KeyC`, `KeyQ`, `KeyE`). Even with `.modifiers()`, never pair `Control*` with `KeyW`, `KeyT` or `KeyN` because `Ctrl+W` closes browser tabs.

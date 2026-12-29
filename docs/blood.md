@@ -226,7 +226,7 @@ pub fn check_pos(n: i64) fails { Bad } -> u64 {
 }
 ```
 
-### 11. No `std.io.println` — and no `std.sys.Stdio` inside browser game exports
+### 11. No `std.io.println` — and no `std.sys.Stdio` inside game exports
 
 Exported game functions may only need `extern service`, so `std.sys.Stdio` is refused in games. To inspect game state, report values in `numbers` and run `orc play --watch`. Use `dbg(expr)` only inside `blood test` (it prints nothing on Wasm or `--release`, and must be bound with `let _ = dbg(x)` if it is the last line of a test).
 
@@ -385,5 +385,20 @@ pub fn drain_ticks(steps: u64, fuel: u64) -> u64 {
         if i >= steps || left == 0 { break left }
         recur(i + 1, left - 1)
     }
+}
+```
+
+### 17. Split long fluent chains (expression nesting depth)
+
+Chaining 150-200+ builder calls in one expression (such as `.model(...)` and `.sound_file(...)` on `kit.about(...)`) hits Blood 0.0.23's expression nesting ceiling (`nesting exceeds maximum resolve depth`). Split the chain every ~50-80 calls by binding and reassigning a `let` variable (or pass a slice to `.add_models([...])`). Positional `.Model(n)` and `.Own(n)` indices stay the same.
+
+Write:
+```blood ok
+pub struct Bag { items: Vec<str> }
+pub fn Bag.add(move b: Bag, item: str) -> Bag { b.items.push(item.clone()); b }
+pub fn build_bag() -> Bag {
+    let b = Bag { items: [] }.add("a.glb").add("b.glb")
+    b = b.add("c.glb").add("d.glb")
+    b
 }
 ```
