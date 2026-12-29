@@ -22,6 +22,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- Declaring more than 24 actions in `about()` now reports the count, the 24-action limit, and action #25 by name in `orc check` and `orc play` (and names duplicate or invalid action names), instead of trapping inside `orc_about` with a generic assert failure.
 - `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
 - Without JavaScript a game's page says what is missing. Before, it stayed black.

@@ -117,3 +117,12 @@ test('files, unit tests and an empty picture', async () => {
   if (tested) assert.ok(says(unit.json, /^game\/game_tests\.blood:\d+$/, /"the square wins on the right" failed: assert failed.*1 != 2/), JSON.stringify(unit.json.problems)); else assert.ok(unit.json.unchecked.some((u) => /no clang/.test(u)));
   assert.ok(says(empty.json, /^the first picture$/, /the game drew nothing/), JSON.stringify(empty.json.problems));
 });
+
+test('a 25th action fails orc check right after build naming action #25', async () => {
+  const extra = [...Array.from({ length: 17 }, (_, i) => `{"name": "aux${i}", "keys": []}`), '{"name": "aux18", "keys": []}'].join(', ');
+  const { code, json } = await broken(({ swap }) => swap('game/game.blood', '{"name": "peek", "keys": []}]}', `{"name": "peek", "keys": []}, ${extra}]}`));
+  assert.equal(code, 1);
+  const p = says(json, /^orc_about$/, /25 actions.*24.*#25.*"aux18"/);
+  assert.ok(p && /24/.test(p.fix), JSON.stringify(json.problems));
+  assert.doesNotMatch(JSON.stringify(json.problems), /assert was not true/);
+});
