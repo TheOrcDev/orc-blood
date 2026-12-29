@@ -10,7 +10,7 @@ import { judge } from './check.mjs';
 import { inLine } from './line.mjs';
 import { remove, removeFile } from './move.mjs';
 import { NOBODY } from './new.mjs';
-import { oneFile, SIGN } from './onefile.mjs';
+import { oneFileWithReport, SIGN } from './onefile.mjs';
 import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
@@ -33,6 +33,39 @@ orc publish --one-file [--out FILE.html]     the whole game as one page: publish
 
 const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const MB = (n) => `${(n / 1e6).toFixed(n < 1e6 ? 2 : 1)} MB`;
+
+/** Tags each embedded file with observed usage, sorts heaviest first, and builds the byte summary. */
+export function summarizeOneFile({ html: pageHtml, entries, overheadBytes }, startup, replay) {
+  const assets = entries.map((e) => {
+    const atStart = e.file === 'game.wasm' || startup.has(e.file), inReplay = replay.has(e.file);
+    const requested = atStart && inReplay ? 'both' : atStart ? 'startup' : inReplay ? 'replay' : 'unknown';
+    return { ...e, requested };
+  }).sort((a, b) => b.embeddedBytes - a.embeddedBytes || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  const totalBytes = Buffer.byteLength(pageHtml), payloadBytes = assets.reduce((n, a) => n + a.embeddedBytes, 0);
+  const extMap = new Map();
+  for (const a of assets) {
+    const ext = path.extname(a.file).toLowerCase() || '(none)';
+    const cur = extMap.get(ext) ?? { count: 0, inputBytes: 0, compressedBytes: 0, embeddedBytes: 0 };
+    cur.count += 1;
+    cur.inputBytes += a.inputBytes;
+    cur.compressedBytes += a.compressedBytes;
+    cur.embeddedBytes += a.embeddedBytes;
+    extMap.set(ext, cur);
+  }
+  const byExtension = Object.fromEntries([...extMap.entries()].sort((a, b) => b[1].embeddedBytes - a[1].embeddedBytes || (a[0] < b[0] ? -1 : 1)));
+  const unknown = assets.filter((a) => a.requested === 'unknown');
+  return {
+    assets,
+    summary: {
+      totalBytes,
+      payloadBytes,
+      overheadBytes,
+      byExtension,
+      unknownCount: unknown.length,
+      unknownEmbeddedBytes: unknown.reduce((n, a) => n + a.embeddedBytes, 0),
+    },
+  };
+}
 
 /** The page of licences. `parts`: [title, text]. The notices stay word for word, with the addresses in them: tools/files.json
  *  names each one that may stand here. */
@@ -148,26 +181,35 @@ export async function publish(argv) {
     const own = privacy(stage), { problems } = own;
     hints.push(...own.hints);
     const keys = about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8), more = files.some((f) => /^assets\/(?!engine\/)/.test(f.file) && WHOSE.test(f.file)) ? ['whether what CREDITS.md says of the files in assets/ is true, and whether their licences allow this game'] : [];
+    const soundFiles = sounds.filter((s) => s.file).map((s) => `assets/${s.file}`);
     if (one) {
       // What is private is looked for above, in the folder: packed into the page nobody could read it any more.
       const alone = path.join(game, '.orc/one-file'), page = path.join(alone, 'index.html'), lines = [...answer.lines];
-      let bytes = 0;
+      let bytes = 0, report = null;
       const shown = named.out ?? short(game, to);
       try {
         if (!problems.length) {
           fs.mkdirSync(alone, { recursive: true });
-          // Here everybody loads everything. So of the engine's surfaces only those come along that the game is known to want.
-          const surfaces = files.map((f) => f.file.replace(/^assets\//, '')).filter((f) => f.startsWith('engine/'));
-          if (surfaces.some((f) => !asked.has(f))) for (const f of (await visit(stage, keys)).asked) asked.add(f.replace(/^assets\//, ''));
-          const none = surfaces.filter((f) => !asked.has(f));
-          for (const f of none) removeFile(path.join(stage, 'assets', f));
-          // Told only where the game may want one: its code names it, or puts names together, or a model of its own is made of something with such a name.
-          const code = filesIn(game).filter((f) => f.endsWith('.blood') && !f.startsWith('engine/')).map((f) => fs.readFileSync(path.join(game, f), 'utf8')).join('\n');
-          const maybe = files.some((f) => /\.(glb|gltf)$/i.test(f.file) && !f.file.startsWith('assets/engine/')) || /surfaces\/|from_name|materials/.test(code), known = (f) => path.basename(f, path.extname(f));
-          const missed = none.filter((f) => maybe || new RegExp(`\\b${known(f)}\\b`, 'i').test(code));
-          if (missed.length) hints.push({ where: shown, what: `${missed.length} of the engine's surfaces are left out, because neither the first visit nor a kept play wanted them: ${missed.map(known).join(', ')}`, fix: 'If a later level uses one, keep a play that gets there: orc check plays it, and then it comes along. Without it the plain pattern is shown.' });
-          fs.writeFileSync(page, oneFile(stage));
-          problems.push(...(await visit(alone, keys, [], 'index.html')).problems);
+          const replay = new Set([...asked].map((f) => `assets/${f}`));
+          const first = await visit(stage, keys, soundFiles);
+          problems.push(...first.problems);
+          if (!problems.length) {
+            const startup = new Set(first.asked);
+            // Here everybody loads everything. So of the engine's surfaces only those come along that the game is known to want.
+            const surfaces = files.map((f) => f.file.replace(/^assets\//, '')).filter((f) => f.startsWith('engine/'));
+            for (const f of startup) if (f.startsWith('assets/')) asked.add(f.slice(7));
+            const none = surfaces.filter((f) => !asked.has(f));
+            for (const f of none) removeFile(path.join(stage, 'assets', f));
+            // Told only where the game may want one: its code names it, or puts names together, or a model of its own is made of something with such a name.
+            const code = filesIn(game).filter((f) => f.endsWith('.blood') && !f.startsWith('engine/')).map((f) => fs.readFileSync(path.join(game, f), 'utf8')).join('\n');
+            const maybe = files.some((f) => /\.(glb|gltf)$/i.test(f.file) && !f.file.startsWith('assets/engine/')) || /surfaces\/|from_name|materials/.test(code), known = (f) => path.basename(f, path.extname(f));
+            const missed = none.filter((f) => maybe || new RegExp(`\\b${known(f)}\\b`, 'i').test(code));
+            if (missed.length) hints.push({ where: shown, what: `${missed.length} of the engine's surfaces are left out, because neither the first visit nor a kept play wanted them: ${missed.map(known).join(', ')}`, fix: 'If a later level uses one, keep a play that gets there: orc check plays it, and then it comes along. Without it the plain pattern is shown.' });
+            const packed = oneFileWithReport(stage);
+            fs.writeFileSync(page, packed.html);
+            problems.push(...(await visit(alone, keys, [], 'index.html')).problems);
+            report = summarizeOneFile(packed, startup, replay);
+          }
         }
         if (problems.length) return { verdict: 'fail', checks: answer.checks, problems, hints, lines: [...lines, 'Nothing was published.'] };
         bytes = fs.statSync(page).size;
@@ -175,8 +217,15 @@ export async function publish(argv) {
         fs.copyFileSync(page, to);
       } finally { for (const f of [stage, alone]) remove(f); }
       if (bytes > 16e6) hints.push({ where: shown, what: `it is ${MB(bytes)}, and all of it has to come before the game begins`, fix: 'Smaller pictures and models help most. Or use the folder: orc publish' });
-      lines.push(`${shown}: the whole game in one file, ${MB(bytes)}; opened by itself, without a web host, it showed its first picture`, 'A double click opens it. Whose work is in it stands in it, too: put #licences behind its address.', 'Nothing is online yet.');
-      return { verdict: 'pass', file: shown, name: about.name, bytes, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'the page or host that will show it: some allow no scripts inside a page'], lines };
+      const { assets, summary } = report;
+      lines.push(`${shown}: the whole game in one file, ${MB(bytes)}; opened by itself, without a web host, it showed its first picture`);
+      if (assets.length) {
+        lines.push(`  largest embedded files (${MB(summary.payloadBytes)} payload, ${MB(summary.overheadBytes)} page overhead):`);
+        for (const a of assets.slice(0, 5)) lines.push(`    ${a.file}: ${MB(a.inputBytes)} -> ${MB(a.embeddedBytes)} (${a.compression}, ${a.requested})`);
+        if (summary.unknownCount) lines.push(`  kept for safety (not seen at startup or in kept plays): ${summary.unknownCount} ${summary.unknownCount === 1 ? 'file' : 'files'}, ${MB(summary.unknownEmbeddedBytes)}`);
+      }
+      lines.push('A double click opens it. Whose work is in it stands in it, too: put #licences behind its address.', 'Nothing is online yet.');
+      return { verdict: 'pass', file: shown, name: about.name, bytes, assets, summary, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'the page or host that will show it: some allow no scripts inside a page'], lines };
     }
     for (const f of files) if (f.bytes > 25e6) hints.push({ where: f.file, what: `it is ${MB(f.bytes)}`, fix: 'Some hosts take no file over 25 MB. Make it smaller, or ask your host.' });
     if (total > 30e6) hints.push({ where: 'the folder', what: `it is ${MB(total)}`, fix: 'Whoever plays has to wait for it. Smaller pictures and models help most.' });

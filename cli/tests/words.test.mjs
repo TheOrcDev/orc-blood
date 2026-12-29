@@ -1,6 +1,12 @@
 // The readers of written things: plays, numbers, words, and the film file. Needs no tools.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import zlib from 'node:zlib';
+import { oneFileWithReport } from '../lib/onefile.mjs';
+import { summarizeOneFile } from '../lib/publish.mjs';
 import { webm } from '../lib/webm.mjs';
 import { Game, pointed, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
@@ -91,4 +97,55 @@ test('a film: the parts of the file are as long as they say', () => {
   assert.deepEqual(top.map((t) => t[0]), ['1a45dfa3', '18538067']);
   assert.doesNotThrow(() => webm([{ at: 0, key: true, data: Buffer.from('a') }, { at: 90000, key: false, data: Buffer.from('b') }], { width: 64, height: 48, long: 90033 }), 'a long time without a key picture');
   assert.deepEqual(read(top[1][1], top[1][1] + top[1][2]).map((t) => t[0]), ['1549a966', '1654ae6b', '1f43b675', '1f43b675']);
+});
+
+test('summarizeOneFile tags usage, sorts descending, groups extensions, and reconciles bytes', () => {
+  const html = 'x'.repeat(1000);
+  const entries = [
+    { file: 'assets/small.wav', inputBytes: 80, compression: 'none', compressedBytes: 80, embeddedBytes: 108 },
+    { file: 'assets/unused.glb', inputBytes: 900, compression: 'gzip', compressedBytes: 300, embeddedBytes: 400 },
+    { file: 'game.wasm', inputBytes: 500, compression: 'gzip', compressedBytes: 150, embeddedBytes: 200 },
+    { file: 'assets/late.glb', inputBytes: 400, compression: 'gzip', compressedBytes: 90, embeddedBytes: 120 },
+  ];
+  const { assets, summary } = summarizeOneFile({ html, entries, overheadBytes: 172 }, new Set(['game.wasm', 'assets/small.wav']), new Set(['assets/small.wav', 'assets/late.glb']));
+  assert.deepEqual(assets.map((a) => [a.file, a.requested]), [
+    ['assets/unused.glb', 'unknown'],
+    ['game.wasm', 'startup'],
+    ['assets/late.glb', 'replay'],
+    ['assets/small.wav', 'both'],
+  ]);
+  assert.equal(summary.payloadBytes, 828);
+  assert.equal(summary.overheadBytes, 172);
+  assert.equal(summary.payloadBytes + summary.overheadBytes, summary.totalBytes);
+  assert.equal(summary.unknownCount, 1);
+  assert.equal(summary.unknownEmbeddedBytes, 400);
+  assert.deepEqual(summary.byExtension['.glb'], { count: 2, inputBytes: 1300, compressedBytes: 390, embeddedBytes: 520 });
+});
+
+test('oneFileWithReport counts raw inputBytes and gzip compression for pre-packed .glb/.wasm files', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-onefile-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><link rel="license" href="licences.html"><style>@font-face{src:url(letters.ttf)}</style><script type="module" src="main.js"></script>');
+    fs.writeFileSync(path.join(dir, 'licences.html'), '<!doctype html><h1>Licences</h1><a href="./">Back</a></html>');
+    fs.writeFileSync(path.join(dir, 'letters.ttf'), Buffer.from('font'));
+    fs.writeFileSync(path.join(dir, 'main.js'), 'console.log(1);');
+    fs.writeFileSync(path.join(dir, 'worker.js'), '');
+    fs.writeFileSync(path.join(dir, 'sound-worker.js'), '');
+    const rawGlb = Buffer.concat([Buffer.from('glTF'), Buffer.alloc(4000, 0x41)]);
+    const gzGlb = zlib.gzipSync(rawGlb, { level: 9 });
+    const rawWasm = Buffer.concat([Buffer.from('\0asm'), Buffer.alloc(2000, 0x42)]);
+    const gzWasm = zlib.gzipSync(rawWasm, { level: 9 });
+    fs.writeFileSync(path.join(dir, 'game.wasm'), gzWasm);
+    fs.writeFileSync(path.join(dir, 'assets/prepacked.glb'), gzGlb);
+    const { html, entries, overheadBytes } = oneFileWithReport(dir);
+    const glb = entries.find((e) => e.file === 'assets/prepacked.glb');
+    const wasm = entries.find((e) => e.file === 'game.wasm');
+    assert.deepEqual([glb.inputBytes, glb.compression, glb.compressedBytes], [rawGlb.length, 'gzip', gzGlb.length]);
+    assert.deepEqual([wasm.inputBytes, wasm.compression, wasm.compressedBytes], [rawWasm.length, 'gzip', gzWasm.length]);
+    assert.match(html, /data-file="assets\/prepacked\.glb" data-packed>/);
+    const embedded = /data-file="assets\/prepacked\.glb" data-packed>([^<]+)</.exec(html)[1];
+    assert.ok(zlib.gunzipSync(Buffer.from(embedded, 'base64')).equals(rawGlb));
+    assert.equal(entries.reduce((n, e) => n + e.embeddedBytes, 0) + overheadBytes, Buffer.byteLength(html));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

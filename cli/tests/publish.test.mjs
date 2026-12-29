@@ -8,8 +8,10 @@ import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { launch } from '../lib/browser.mjs';
 import { NOBODY } from '../lib/new.mjs';
+import { wav } from '../lib/sound.mjs';
 import { folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
+import { RATE } from '../web/sound.js';
 import { game, narrow, says } from './kit.mjs';
 import { WINDOWS, below, link } from './windows.mjs';
 
@@ -190,4 +192,65 @@ test('--one-file: the whole game in one page, by a double click and inside someb
     assert.deepEqual(await after(part), [part, 'block']); assert.deepEqual(await after('#'), ['', 'none']);
     assert.ok(!fs.existsSync(g.file('.orc/one-file')) && !fs.existsSync(g.file('.orc/publish')));
   } finally { await browser?.close(); server?.close(); server?.closeAllConnections(); g.end(); }
+});
+
+test('--one-file: per-asset sizes, compression, observed usage, exact reconciliation, and unrequested user assets stay embedded', async () => {
+  const tone = Float32Array.from({ length: Math.round(RATE * 0.25) }, (_, i) => Math.sin(2 * Math.PI * 440 * i / RATE) * 0.5 * Math.min(1, i / 480, (Math.round(RATE * 0.25) - i) / 480));
+  const soundCode = `namespace game
+@export("orc_sounds")
+pub fn c_sounds(mut out: [u8]) -> u32 { copy_out(mut out, std.bytes.of_str("[{\\"name\\":\\"ping\\",\\"loops\\":false,\\"vary\\":0,\\"file\\":\\"ping.wav\\"}]")) }
+@export("orc_sound")
+pub fn c_sound(_i: u32, mut _out: [f32]) -> u32 { 0 }
+@export("orc_heard")
+pub fn c_heard(_h: u64, mut _out: [u8]) -> u32 { 0 }
+`;
+  const varied = (n, seed) => {
+    const half = Buffer.alloc(n >> 1);
+    for (let i = 0, x = seed; i < half.length; i++) { x = (x * 1664525 + 1013904223) >>> 0; half[i] = x >>> 24; }
+    return Buffer.concat([half, half]);
+  };
+  const g = game(({ write, swap }) => {
+    swap('game/game.blood', 'wants: ["colours.txt"]', 'wants: ["colours.txt", "ship.glb"]');
+    swap('game/game.blood', 'if g.x >= 3.0 {', 'if g.x >= 2.0 && g.wants.len() == 2 { g.wants.push("late.glb") }\n    if g.x >= 3.0 {');
+    swap('game/web.blood', 'priv fn copy_out', 'fn copy_out');
+    write('game/sounds.blood', soundCode);
+    write('assets/ship.glb', varied(12000, 1));
+    write('assets/late.glb', varied(6000, 2));
+    write('assets/unused.glb', varied(24000, 7));
+    write('assets/ping.wav', wav(tone));
+    write('CREDITS.md', 'Made by Test.\n- assets/ship.glb: Test, CC0\n- assets/late.glb: Test, CC0\n- assets/unused.glb: Test, CC0\n- assets/ping.wav: Test, CC0\n');
+  });
+  try {
+    assert.equal((await g.orc('play', 'win')).code, 0);
+    const { code, json } = await g.orc('publish', '--one-file', '--json');
+    assert.equal(code, 0, JSON.stringify(json.problems));
+    assert.equal(json.file, 'publish.html');
+    assert.equal(json.name, 'Test square');
+    const page = g.read('publish.html').toString();
+    assert.equal(json.bytes, Buffer.byteLength(page));
+    assert.ok(Array.isArray(json.assets) && json.assets.length >= 5, JSON.stringify(json.assets));
+    for (let i = 1; i < json.assets.length; i++) assert.ok(json.assets[i - 1].embeddedBytes >= json.assets[i].embeddedBytes, 'sorted descending by embeddedBytes');
+    const byFile = Object.fromEntries(json.assets.map((a) => [a.file, a]));
+    assert.equal(byFile['game.wasm'].requested, 'startup');
+    assert.equal(byFile['assets/ship.glb'].requested, 'both');
+    assert.equal(byFile['assets/late.glb'].requested, 'replay');
+    assert.equal(byFile['assets/ping.wav'].requested, 'startup');
+    assert.equal(byFile['assets/unused.glb'].requested, 'unknown');
+    assert.equal(byFile['assets/unused.glb'].compression, 'gzip');
+    assert.ok(page.includes('data-file="assets/unused.glb"'), 'unrequested user .glb stays embedded for safety');
+    const payload = json.assets.reduce((n, a) => n + a.embeddedBytes, 0);
+    assert.equal(json.summary.totalBytes, json.bytes);
+    assert.equal(json.summary.payloadBytes, payload);
+    assert.equal(json.summary.payloadBytes + json.summary.overheadBytes, json.bytes);
+    assert.equal(json.summary.unknownCount, 1);
+    assert.equal(json.summary.unknownEmbeddedBytes, byFile['assets/unused.glb'].embeddedBytes);
+    assert.equal(json.summary.byExtension['.glb'].count, 3);
+    assert.equal(json.summary.byExtension['.wav'].count, 1);
+    assert.equal(json.summary.byExtension['.wasm'].count, 1);
+    const plain = await g.orc('publish', '--one-file');
+    assert.equal(plain.code, 0);
+    assert.match(plain.text, /largest embedded files/);
+    assert.match(plain.text, /assets\/unused\.glb: .* -> .* \(gzip, unknown\)/);
+    assert.match(plain.text, /kept for safety.*1 file/);
+  } finally { g.end(); }
 });
