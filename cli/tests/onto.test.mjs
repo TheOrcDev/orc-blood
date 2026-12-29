@@ -454,6 +454,27 @@ test('repo figure/files/strider.glb (cm units) keeps its own Walk/Stand clips, r
   assert.equal(rerun.code, 0, JSON.stringify(rerun.json));
 });
 
+test('a figure facing -z gets source advice when moved, and actor advice when viewed', { skip }, async () => {
+  const { json: doc, bin } = readGlb(buildTwoLegGlb());
+  const scene = doc.scenes[0], parent = doc.nodes.length;
+  doc.nodes.push({ rotation: [0, 1, 0, 0], children: scene.nodes });
+  scene.nodes = [parent];
+  const back = game(({ write }) => {
+    write('models/walker.blood', WALKER_BLOOD);
+    write('raw/back.glb', makeGlb(doc, bin));
+  });
+  try {
+    const seen = await back.orc('model', 'raw/back.glb', '--quick', '--json');
+    assert.match(seen.json.hints.find((h) => h.where === 'front').what, /front = kit.vec3/);
+    const { code, json } = await back.orc('move', 'walker', '--onto', 'raw/back.glb', '--json');
+    assert.equal(code, 0, JSON.stringify(json.problems));
+    const front = json.hints.filter((h) => h.where === 'front');
+    assert.equal(front.length, 1);
+    assert.match(front[0].what, /face -z.*orc move.*[+]z/);
+    assert.match(front[0].fix, /source.*export/);
+  } finally { back.end(); }
+});
+
 test('what goes without feet gets its line for the game, too', { skip }, async () => {
   const { json } = await g.orc('move', 'flapper', '--onto', 'raw/walker_raw.glb', '--json'), said = JSON.stringify(json);
   assert.match(json.strides?.Beat ?? said, /^g\.flapper\.stride\("Beat", \d+\.\d+, \d+\.\d+, 0\.0\)$/);
