@@ -14,6 +14,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- Figures now show glass (`BLEND`) in the same pass as panes on models.
+
 - On models, `MASK` cuts holes in the surface and its shadow at the file’s alpha cutoff.
 
 - A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.

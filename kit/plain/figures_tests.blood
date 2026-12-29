@@ -495,3 +495,28 @@ test "a figure with a morph target is always drawn even when no shape was asked 
     let all = s.shows(move q)
     assert post_draws(all, 0).len() == 3 && post_draws(all, 2).len() == 6
 }
+
+test "glass on a figure is drawn between panes, stays out of the depth and casts no shadow" {
+    let m = a_guest()
+    m.materials[1].alpha = .Blend
+    m.materials[1].base_color[3] = 0.4
+    let bytes = corners_of(m)
+    assert float(bytes.view_of(), 15) == -0.4
+    let p = Painter.new(1)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    match try figure.of(move m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(_) => { assert false } }
+    let s = Set2 { p, cast }
+    let panes = a_model()
+    for i in 0..2u64 { panes.materials[i].alpha = .Blend }
+    s.p.model(0, panes)
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.actor(post(2.0, kit.Vec3 {}))
+    for z in [3.0f32, -3.0] { q.add(kit.Thing { shape: .Model(0), at: kit.vec3(0.0, 0.0, z) }) }
+    let all = s.shows(move q)
+    assert post_draws(all, 1).len() == 2 && post_draws(all, 2).len() == 4
+    let uses = [c.words[0] for c in all if c.code == 13 && (c.words[0] == PIPELINES + GLASS || c.words[0] == FIGURE_PIPELINES + 5)]
+    assert uses == [PIPELINES + GLASS, FIGURE_PIPELINES + 5, PIPELINES + GLASS]
+    assert post_draws(all, 5) == [(1, 0)]
+}

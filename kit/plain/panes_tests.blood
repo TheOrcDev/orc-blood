@@ -11,10 +11,10 @@ test "glass goes from far to near across meshes and reverses with the camera" {
     let back = kit.camera(kit.vec3(0.0, 0.0, -10.0), kit.Vec3 {}, 70.0)
     let seen = [true, true, true, true, true]
     // 4 and 2 have equal depth. In the picture 4 came first.
-    assert [d.first for d in glass_in_order(draws, seen, blocks, whose, front)] == [1, 4, 2, 3, 0]
+    assert [d.first for d in glass_in_order(draws, seen, blocks, whose, front, [])] == [1, 4, 2, 3, 0]
     // Looking back, 3 and 4 share a draw.
-    assert [d.first for d in glass_in_order(draws, seen, blocks, whose, back)] == [0, 3, 2, 1]
-    let some = glass_in_order(draws, [false, true, true, false, false], blocks, whose, front)
+    assert [d.first for d in glass_in_order(draws, seen, blocks, whose, back, [])] == [0, 3, 2, 1]
+    let some = glass_in_order(draws, [false, true, true, false, false], blocks, whose, front, [])
     assert some.len() == 1 && some[0].first == 1 && some[0].count == 2
 }
 

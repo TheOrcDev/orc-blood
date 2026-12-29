@@ -492,6 +492,8 @@ trait Others {
     fn light(o: Self, view: View, mut p: Painter)
     /// In the mirror of a wet floor.
     fn mirror(o: Self, view: View, mut p: Painter)
+    fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane>
+    fn glass(o: Self, role: u64, d: Draw, mut p: Painter)
 }
 struct Nobody {}
 impl Others for Nobody {
@@ -503,6 +505,8 @@ impl Others for Nobody {
     fn form(o: Self, view: View, mut p: Painter) {}
     fn light(o: Self, view: View, mut p: Painter) {}
     fn mirror(o: Self, view: View, mut p: Painter) {}
+    fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane> { [] }
+    fn glass(o: Self, role: u64, d: Draw, mut p: Painter) {}
 }
 
 /// Commands for one picture. It adds to what wasn't cleared yet.
@@ -604,7 +608,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let seen = seen_among(camera, blocks)
     p.thing_count = count_things(seen, whose, picture.things.len())
     let shown = only_seen(draws, seen, bytes.view_of(), first, mut more)
-    let shown_panes = glass_in_order(panes, seen, blocks, whose, picture.camera)
+    let shown_panes = glass_in_order(panes, seen, blocks, whose, picture.camera, others.panes(camera, picture.camera, picture.things.len()))
     let floor = if mirrors { View.Camera(mirror_sight(picture, aspect)) } else { View.Lamp }
     let in_floor: Vec<Draw> = if mirrors { only_seen(draws, seen_among(floor, blocks), bytes.view_of(), first, mut more) } else { [] }
     let casting = casting_of(draws)
@@ -684,11 +688,18 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     if !shown_panes.is_empty() {
         // glass after all that is solid and after the water, for one sees them through it
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH }))
-        p.out.use_group(0, FRAME_GROUP)
         p.out.use_group(1, p.light.group())
-        p.out.vertices(1, THINGS, 0)
         p.out.use_group(3, OPEN_GROUP)
-        p.draw_things(shown_panes, GLASS)
+        let last = 0u32
+        for d in shown_panes {
+            if d.role is .Some(r) {
+                others.glass(r, d, mut p)
+                last = 0
+            } else {
+                if last == 0 { p.out.use_group(0, FRAME_GROUP) ; p.out.vertices(1, THINGS, 0) }
+                last = p.draw_thing(d, GLASS, last)
+            }
+        }
         p.out.end_pass()
     }
     if smoke + sparks > 0 {
@@ -717,7 +728,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.over(EDGES, 0, 0, COLORS_GROUP, black)
 }
 @derive(Copy)
-struct Draw { mesh: u32, count: u32, casting: u32, first: u32 }
+/// For a figure, mesh names a part of the crew and first counts from the start of that part.
+struct Draw { mesh: u32, count: u32, casting: u32, first: u32, role: Option<u64> = .None }
 /// A sheet can show both sides in each view. Shadows already take both sides.
 priv const BOTH: u32 = 300
 priv fn Painter.side_pipelines(mut p: Painter, pass: u32, move spec: render.Pipeline) {

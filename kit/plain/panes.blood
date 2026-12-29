@@ -3,10 +3,9 @@
 namespace plain
 
 @derive(Copy)
-struct Pane { depth: f32, thing: u64, mesh: u32, first: u32 }
+struct Pane { depth: f32, thing: u64, mesh: u32, first: u32, role: Option<u64> = .None }
 
-fn glass_in_order(draws: [Draw], seen: [bool], blocks: [Block], whose: [u64], camera: kit.Camera) -> Vec<Draw> {
-    let panes: Vec<Pane> = []
+fn glass_in_order(draws: [Draw], seen: [bool], blocks: [Block], whose: [u64], camera: kit.Camera, move panes: Vec<Pane>) -> Vec<Draw> {
     for d in draws {
         for i in d.first..d.first + d.count {
             let k = i.to_u64()
@@ -17,15 +16,15 @@ fn glass_in_order(draws: [Draw], seen: [bool], blocks: [Block], whose: [u64], ca
     }
     panes.sort_by { (a: Pane, b: Pane) -> std.Ordering =>
         if a.depth > b.depth { .Less } else if a.depth < b.depth { .Greater }
-        else if a.thing != b.thing { a.thing.cmp(b.thing) } else { a.first.cmp(b.first) } }
+        else if a.thing != b.thing { a.thing.cmp(b.thing) } else if a.first != b.first { a.first.cmp(b.first) } else { a.mesh.cmp(b.mesh) } }
     // Neighbours in the original list can still share a draw.
     let out: Vec<Draw> = []
     for pane in panes {
         let n = out.len()
-        if n > 0 && out[n - 1].mesh == pane.mesh && out[n - 1].first + out[n - 1].count == pane.first {
+        if n > 0 && out[n - 1].role == pane.role && out[n - 1].mesh == pane.mesh && out[n - 1].first + out[n - 1].count == pane.first {
             out[n - 1].count += 1
         } else {
-            out.push(Draw { mesh: pane.mesh, count: 1, casting: 0, first: pane.first })
+            out.push(Draw { role: pane.role, mesh: pane.mesh, count: 1, casting: 0, first: pane.first })
         }
     }
     out

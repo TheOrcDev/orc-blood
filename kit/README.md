@@ -132,7 +132,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Figures** (how to move one stands above) have the same light, shadows and materials as models, with these differences:
 - Files of others do as they are: any units, for `tall` in metres sets the size, and the feet stand on the actor's place. The front in the file is +z, as glTF has it, and not -z as for a model; `front` on the actor is for files made another way: `orc model` reads it from the feet and gives the line to write, for example `fox.front = kit.vec3(0.0, 0.0, -1.0)`. Without it such a figure walks backwards.
-- No glass: `BLEND` is painted solid, so hair and lashes made of see-through cards look better as real shapes. Both sides of every triangle are drawn.
+- Glass (`BLEND`) is painted with other panes, ordered by the middle of the pose. Use it for visors and lenses. Both sides of every triangle are drawn.
 - `color` tints the whole figure, `glow` is for its glowing parts as in a model, and what glows lights what is near it.
 - What a hand holds is a thing like any other, with its own size in metres.
 - However many figures there are of one file, each of its parts, a mesh with one material, is one draw. Each figure is posed anew in every picture, so a crowd costs the processor and not only the graphics card.
