@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `About.add_models(["a.glb", "b.glb"])` adds several models in one call in order, without deep fluent chaining.
 - `orc model --measure FILE.glb FILE.glb` only measures, many models at once and in a moment, without the engine and without a browser. It says that nobody has seen them.
 - `orc see` names words that run out of the box they begin in, or out of the picture, and by how much. It measures them where they are drawn, with the real letters.
 - Lamps can throw shadows: `casts: true` on a `kit.Lamp`, and `clear` for what is too near to it to throw one. Without it a lamp lights as before.
@@ -33,6 +34,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Sounds dropped as late, unavailable, overwritten while loading or cleared when the tab hides are now counted on `window.orcSound.stats()` instead of disappearing in silence, and a hidden tab clears pending late cues so stale speech never plays after returning.
 
 - Declaring more than 24 actions in `about()` now reports the count, the 24-action limit, and action #25 by name in `orc check` and `orc play` (and names duplicate or invalid action names), instead of trapping inside `orc_about` with a generic assert failure.
+- `orc check` now gives a targeted split-chain hint when a long `kit.about(..).model(..)` chain hits Blood's `nesting exceeds maximum resolve depth` limit, and `docs/blood.md` and `kit/README.md` document the split-chain pattern.
 - `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
 - Without JavaScript a game's page says what is missing. Before, it stayed black.

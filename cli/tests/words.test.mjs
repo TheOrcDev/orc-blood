@@ -1,6 +1,7 @@
 // The readers of written things: plays, numbers, words, and the film file. Needs no tools.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fromBlood } from '../lib/project.mjs';
 import { opusHead, webm } from '../lib/webm.mjs';
 import { Game, keyHints, pointed, readAbout, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
@@ -169,4 +170,20 @@ test('SoundLog and clipSoundEvents: deduplicates plays, tracks loop phase, drops
   // 0.5s at pitch 1.0 + 0.5s at pitch 1.5 = 1.25s elapsed loop phase
   assert.ok(Math.abs(clipped.holds[0].elapsed - 1.25) < 1e-9, String(clipped.holds[0].elapsed));
   assert.ok(Math.abs(clipped.holds[0].clipStop - (181 - 90) / 60) < 1e-9, String(clipped.holds[0].clipStop));
+});
+
+test('fromBlood attaches a split-chain hint for resolve-depth errors', () => {
+  const out = JSON.stringify({
+    ok: false,
+    diagnostics: [
+      '[resolve] rejected syntax_error: nesting exceeds maximum resolve depth at game/game.blood:12:9\n  12 | kit.about("Big")',
+    ],
+  });
+  const [p] = fromBlood(process.cwd(), { code: 1, out, err: '' });
+  assert.equal(p.where, 'game/game.blood:12');
+  assert.match(p.what, /nesting exceeds maximum resolve depth/);
+  assert.match(p.fix, /let a = kit\.about/);
+  assert.match(p.fix, /a = a\.model/);
+  assert.match(p.fix, /\.Model\(n\)/);
+  assert.doesNotMatch(p.fix, /Fix the form at the caret/);
 });
