@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `orc doctor` now lists `orc move` among the commands that need clang 16 or newer.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

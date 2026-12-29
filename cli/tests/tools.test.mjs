@@ -40,6 +40,7 @@ test('doctor: empty, cut, missing and forbidden programs are each a finding with
   fs.chmodSync(file('browser', PARTS.browser.programs[0]), 0o644);
   const r = doctor(at);
   assert.equal(r.code, 1);
+  assert.match(r.json.checks.find((c) => c.name === 'clang').what, /orc make, orc move and a game's own unit tests/);
   assert.match(problem(r, 'blood').what, /damaged: (blood|bin\/blood\.exe) has 0 bytes/);
   assert.match(problem(r, 'llvm').what, /damaged: bin\/clang(\.exe)? is gone/);
   assert.match(problem(r, 'playwright').what, /damaged: package\.json/);
