@@ -13,7 +13,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | File | What | In short |
 |---|---|---|
 | `vec.blood` | Places, directions, turns | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)` |
-| `solid.blood`, `apart.blood` | Ball, block and cylinder, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
+| `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
@@ -46,6 +46,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - `kit.walls(13.0, 13.0, 2.4, 0.3)` is four walls round a room of that size inside; `kit.room` has the floor too, first in the list.
 - **Tilted ground:** `kit.ramp(from, to, wide, thick)` is a block whose top goes from one place to the other, so lay `from` on the floor and `to` on the edge above. Any solid can be tilted: `kit.block(at, size).turned(kit.turn_about(kit.RIGHT, 0.3))` rises ahead, and `.facing(yaw)` turns that round to where it is to rise. `turned` puts its turn in place of the one before; the yaw comes after it. For a part of a ship leave the yaw at 0: `.moved_to(ship.at.plus(ship.turn.apply(there))).turned(ship.turn)`. Rays, `touches`, `bounds`, the walker, the camera and `p.solid` all go by it.
 - Walkers keep their horizontal speed on ramps up to about 45 degrees. They slide down steeper faces and can follow a leaning wall along a banked floor.
+- A capsule has two round ends. `kit.capsule(at, 0.3, 1.8)` stands upright, 0.3 metres in radius and 1.8 metres high including its ends. At a diameter or less it is a ball. A longer capsule draws as three things, all painted by the same `p.of` and `p.old`.
 - **Boxes** up to 3 high are bars and marks and get round ends; dark ones from 5 high are panels, with an edge and depth. Everything else stays as it is.
 - **Text has size 4 or more**, 5 for what counts: 4 is 14 pixels in a picture 360 high. Few words, numbers first.
 - **Letters of your own**: `.font("NAME.ttf")` in `about`, one .ttf below `assets/`, for all of `p.words`. The kit's stand in for signs that it hasn't. `p.words.width` gives `.None` then, so give your boxes a width by hand. It needs its line in CREDITS.md, and many licences of fonts, the Open Font License too, want their whole text to go along: put it into CREDITS.md, which every published game shows. If its figures aren't equally wide, numbers that count jump. A file that is missing or broken is told by `orc see` and `orc check`, and the words are then in the kit's letters.

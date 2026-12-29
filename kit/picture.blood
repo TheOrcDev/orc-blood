@@ -47,6 +47,8 @@ pub fn Stuff.from_name(name: str) -> Stuff {
 /// Something in the picture.
 @derive(Copy, Eq, Show)
 pub struct Thing {
+    /// The last end of a capsule shares its finish with the two pieces before it.
+    pub capsule_end: bool = false
     pub shape: Shape
     /// Its middle.
     pub at: Vec3
@@ -308,11 +310,19 @@ pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
 pub fn Picture.of(mut p: Picture, stuff: Stuff) {
     if p.things.is_empty() { return }
     let last = p.things.len() - 1
-    p.things[last].stuff = stuff
-    if stuff == .Metal || stuff == .Rust { p.things[last].metal = 1.0 ; p.things[last].rough = 0.38 }
+    let first = if p.things[last].capsule_end && last >= 2 { last - 2 } else { last }
+    for i in first..=last {
+        p.things[i].stuff = stuff
+        if stuff == .Metal || stuff == .Rust { p.things[i].metal = 1.0 ; p.things[i].rough = 0.38 }
+    }
 }
 /// The last thing has stood outside for long: `p.solid(wall, kit.rgb(0xC8BCA2)) ; p.of(.Limestone) ; p.old()`.
-pub fn Picture.old(mut p: Picture) { if !p.things.is_empty() { let last = p.things.len() - 1 ; p.things[last].old = true } }
+pub fn Picture.old(mut p: Picture) {
+    if p.things.is_empty() { return }
+    let last = p.things.len() - 1
+    let first = if p.things[last].capsule_end && last >= 2 { last - 2 } else { last }
+    for i in first..=last { p.things[i].old = true }
+}
 pub fn Picture.box(mut p: Picture, middle: Vec3, size: Vec3, color: Color) { p.add(Thing { shape: .Box, at: middle, size, color }) }
 pub fn Picture.ball(mut p: Picture, middle: Vec3, radius: f32, color: Color) {
     p.add(Thing { shape: .Ball, at: middle, size: vec3(radius * 2.0, radius * 2.0, radius * 2.0), color })
@@ -329,6 +339,15 @@ pub fn Picture.solid(mut p: Picture, s: Solid, color: Color) {
     let (shape, size) = match s.form {
         .Ball { radius } => (Shape.Ball, vec3(radius * 2.0, radius * 2.0, radius * 2.0))
         .Block { half } => (Shape.Box, half.times(2.0))
+        .Capsule { radius, half } => {
+            if half == 0.0 { p.ball(s.middle, radius, color) ; return }
+            let axis = shows(s, UP).times(half)
+            let turn = solid_turn(s.turn).then(turn_about(UP, s.yaw))
+            p.add(Thing { shape: .Cylinder, at: s.middle, size: vec3(radius * 2.0, half * 2.0, radius * 2.0), turn, color })
+            p.ball(s.middle.minus(axis), radius, color)
+            p.add(Thing { shape: .Ball, at: s.middle.plus(axis), size: vec3(radius, radius, radius).times(2.0), color, capsule_end: true })
+            return
+        }
         .Cylinder { radius, half } => (Shape.Cylinder, vec3(radius * 2.0, half * 2.0, radius * 2.0))
     }
     let yaw = turn_about(UP, s.yaw)

@@ -211,6 +211,8 @@ priv fn touch(mut s: Slid, h: Hit, solids: [Solid]) -> bool {
 /// The same way over the ground, as steep as the ground is.
 priv fn along(way: Vec3, slope: Vec3) -> Vec3 { vec3(way.x, -(way.x * slope.x + way.z * slope.z) / slope.y, way.z) }
 
+priv fn leans(s: Solid) -> bool { !upright(s) || s.form is .Capsule { .. } }
+
 /// Goes from touch to touch and turns the rest of the way along what is there. `slope`: the normal of the ground it
 /// walks on; then its way follows the ground, and everything steep is a wall. `but`: this one doesn't count.
 priv fn glide(mut s: Slid, slope: Option<Vec3>, radius: f32, go: Vec3, solids: [Solid], but: Option<u64>) {
@@ -237,7 +239,7 @@ priv fn glide(mut s: Slid, slope: Option<Vec3>, radius: f32, go: Vec3, solids: [
         }
         let wall = h.normal
         if floor is .Some(n) {
-            let tilted = !upright(solids[h.which]) || (if s.ground is .Some(g) { !upright(solids[g]) } else { false })
+            let tilted = leans(solids[h.which]) || (if s.ground is .Some(g) { leans(solids[g]) } else { false })
             // Along a slope a step in x or z changes height too. Take that into account
             // when finding which level steps lead out of a leaning wall or a ceiling.
             if tilted {

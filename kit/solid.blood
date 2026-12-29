@@ -1,4 +1,4 @@
-/// Balls, blocks and cylinders, turned any way: do they touch, how far is it, what does a ray hit.
+/// Balls, blocks, cylinders and capsules, turned any way: do they touch, how far is it, what does a ray hit.
 ///
 ///     let floor = kit.block(kit.vec3(0.0, -0.5, 0.0), kit.vec3(20.0, 1.0, 20.0))    // its middle, its whole size
 ///     let coin = kit.ball(kit.vec3(3.0, 1.0, 0.0), 0.5)
@@ -17,6 +17,8 @@ pub enum Form {
     Block { half: Vec3 }
     /// Stands upright until it is turned. `half`: half its height.
     Cylinder { radius: f32, half: f32 }
+    /// Half the straight stretch between the centres of its ends.
+    Capsule { radius: f32, half: f32 }
 }
 
 @derive(Copy, Eq, Show)
@@ -40,6 +42,11 @@ pub fn block(middle: Vec3, size: Vec3) -> Solid {
 }
 pub fn cylinder(middle: Vec3, radius: f32, height: f32) -> Solid {
     Solid { middle, form: Form.Cylinder { radius: long(radius), half: long(height * 0.5) } }
+}
+/// A cylinder with round ends. Height includes both ends. Below a diameter it is a ball.
+pub fn capsule(middle: Vec3, radius: f32, height: f32) -> Solid {
+    let r = long(radius)
+    Solid { middle, form: Form.Capsule { radius: r, half: long(height * 0.5 - r) } }
 }
 /// The same, turned to this yaw.
 pub fn Solid.facing(s: Solid, yaw: f32) -> Solid { Solid { yaw, ..s } }
@@ -107,6 +114,7 @@ pub fn Solid.bounds(s: Solid) -> (Vec3, Vec3) {
 priv fn Solid.upright_reach(s: Solid) -> Vec3 {
     match s.form {
         .Ball { radius } => vec3(radius, radius, radius)
+        .Capsule { radius, half } => vec3(radius, half + radius, radius)
         .Cylinder { radius, half } => vec3(radius, half, radius)
         .Block { half } => {
             let (si, co) = (s.yaw.sin().abs(), s.yaw.cos().abs())
@@ -119,6 +127,7 @@ priv fn Solid.turned_reach(s: Solid) -> Vec3 {
     match s.form {
         .Ball { radius } => vec3(radius, radius, radius)
         .Block { half } => sizes(x).times(half.x).plus(sizes(y).times(half.y)).plus(sizes(z).times(half.z))
+        .Capsule { radius, half } => sizes(y).times(half).plus(vec3(radius, radius, radius))
         // along an axis the lid reaches as far as the cylinder's own axis leans away from it
         .Cylinder { radius, half } => sizes(y).times(half).plus(vec3(vec3(0.0, y.y, y.z).length(), vec3(y.x, 0.0, y.z).length(), vec3(y.x, y.y, 0.0).length()).times(radius))
     }
@@ -144,6 +153,13 @@ pub fn Solid.nearest(s: Solid, point: Vec3) -> Near {
             Near { at: normal.times(radius), normal, far: p.length() - radius }
         }
         .Block { half } => nearest_block(p, half)
+        .Capsule { radius, half } => {
+            if !half.is_finite() || !p.is_finite() { return nowhere(p) }
+            let axis = vec3(0.0, within(p.y, half), 0.0)
+            let away = p.minus(axis)
+            let normal = away.unit_or(RIGHT)
+            Near { at: axis.plus(normal.times(radius)), normal, far: away.length() - radius }
+        }
         .Cylinder { radius, half } => nearest_cylinder(p, radius, half)
     }
     Near { at: shows(s, n.at).plus(s.middle), normal: shows(s, n.normal), far: n.far }
@@ -205,7 +221,7 @@ pub fn Solid.push_out(s: Solid, middle: Vec3, radius: f32) -> Option<Push> {
     .Some(Push { way: n.normal, deep: radius - n.far, at: n.at })
 }
 
-/// Whether two solids touch, however they are turned. Exact while both stand upright and for a ball with anything; what is tilted
+/// Whether two solids touch, however they are turned. Exact for upright blocks and cylinders and for a ball with anything; a capsule or tilted pair
 /// touches from a hundredth of a millimetre on. What isn't at a real place touches nothing.
 pub fn Solid.touches(a: Solid, b: Solid) -> bool {
     let ball = a.form is .Ball { .. } || b.form is .Ball { .. }
@@ -213,6 +229,8 @@ pub fn Solid.touches(a: Solid, b: Solid) -> bool {
     match (a.form, b.form) {
         (.Ball { radius }, _) => b.nearest(a.middle).far <= radius
         (_, .Ball { radius }) => a.nearest(b.middle).far <= radius
+        (.Capsule { .. }, _) => tilted_touch(a, b)
+        (_, .Capsule { .. }) => tilted_touch(a, b)
         (.Cylinder { radius: ra, half: ha }, .Cylinder { radius: rb, half: hb }) =>
             (a.middle.y - b.middle.y).abs() <= ha + hb && a.middle.minus(b.middle).level().length() <= ra + rb
         (.Block { half }, .Cylinder { radius, half: tall }) => block_and_cylinder(a, half, b, radius, tall)
@@ -272,6 +290,7 @@ pub fn Ray.hits(r: Ray, s: Solid) -> Option<Hit> {
     let met = match s.form {
         .Ball { radius } => ray_ball(p, w, radius)
         .Block { half } => ray_block(p, w, half)
+        .Capsule { radius, half } => ray_capsule(p, w, radius, half)
         .Cylinder { radius, half } => ray_cylinder(p, w, radius, half)
     }
     let .Some(m) = met else { return .None }
@@ -332,6 +351,19 @@ priv fn ray_cylinder(p: Vec3, w: Vec3, radius: f32, half: f32) -> Option<(f64, V
     let normal = UP.times(-sign(w.y))
     if round.0 > from { from = round.0 ; normal = p.plus(w.times(from.to_f32())).level().unit_or(w.times(-1.0)) }
     if from <= to { .Some((from, normal)) } else { .None }
+}
+
+/// From outside, the first entry into any of the three pieces is on the outside of the whole.
+priv fn ray_capsule(p: Vec3, w: Vec3, radius: f32, half: f32) -> Option<(f64, Vec3)> {
+    if half == 0.0 { return ray_ball(p, w, radius) }
+    let best = ray_cylinder(p, w, radius, half)
+    for y in [half, -half] {
+        if ray_ball(p.minus(UP.times(y)), w, radius) is .Some(hit) {
+            if best is .Some(old) { if old.0 <= hit.0 { continue } }
+            best = .Some(hit)
+        }
+    }
+    best
 }
 
 /// The first one of many that the ray meets within `most` metres.

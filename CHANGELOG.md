@@ -8,7 +8,13 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- An exhaustive match on `kit.Form` needs a case for `.Capsule { radius, half }`. The straight part is twice `half` long.
+
 ### New
+
+- `kit.capsule(at, radius, height)` gives a solid with round ends that can face any way.
 
 - Walkers follow the wall in a corridor that climbs and leans, and can walk along a low ceiling on a rising floor.
 

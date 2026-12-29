@@ -28,6 +28,7 @@ priv fn Stand.farthest(s: Stand, way: Far) -> Far {
         // never asked: `touches` knows balls itself
         .Ball { .. } => Far {}
         .Block { half } => reach(s.x, way, half.x).plus(reach(s.y, way, half.y)).plus(reach(s.z, way, half.z))
+        .Capsule { half, .. } => reach(s.y, way, half)
         .Cylinder { radius, half } => {
             let out = s.y.cross(way).cross(s.y).unit()
             reach(s.y, way, half).plus(out.times(radius.to_f64()))
@@ -40,15 +41,19 @@ priv fn Solid.is_real(s: Solid) -> bool {
     let sizes = match s.form {
         .Ball { radius } => radius
         .Block { half } => half.x + half.y + half.z
+        .Capsule { radius, half } => radius + half
         .Cylinder { radius, half } => radius + half
     }
     s.middle.is_finite() && s.yaw.is_finite() && sizes.is_finite() && solid_turn(s.turn).w.is_finite()
 }
 
+/// Only the segment between the ends takes part above. Each radius closes that much of the gap.
+priv fn padding(s: Solid) -> f64 { if s.form is .Capsule { radius, .. } { radius.to_f64() } else { 0.0 } }
+
 priv fn tilted_touch(one: Solid, other: Solid) -> bool {
     if !one.is_real() || !other.is_real() { return false }
     let (a, b) = (stand(one), stand(other))
-    let near = ON_IT.to_f64()
+    let near = ON_IT.to_f64() + (padding(one) + padding(other))
     // the spot of the difference that is nearest to zero, as far as is known, and the points it lies between
     let delta = far_of(one.middle).minus(far_of(other.middle))
     let v = delta
