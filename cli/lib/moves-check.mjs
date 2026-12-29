@@ -10,7 +10,7 @@ const RATE = 30, NEAR = 1e-4, SOLE = 48, SEAMS = 1200;
 /** From where on something is said, as shares: of a leg's height, of the figure's height; `stretched`: how often its own area skin has become, `squeezed`: which part of its
  *  length is left. Then how much skin has to be so: `patch` of all of it, or `most` of what hangs on that joint, unless that is less than `least` of the whole. Set by
  *  figures that people have judged: what they saw is named, what they passed is not. `coarse`: a triangle this long, as a share of the figure's longest side, can't bend. */
-const LIMIT = { slides: 0.017, seems: 0.04, sinks: 0.03, hangs: 0.03, stretched: 2, squeezed: 0.2, jumps: 0.01, jolts: 0.006, patch: { stretched: 0.02, squeezed: 0.008, folded: 0.008 }, most: { stretched: 0.3, squeezed: 0.12, folded: 0.12 }, least: 0.0015, coarse: 0.12 };
+const LIMIT = { slides: 0.017, slips: 0.01, seems: 0.04, sinks: 0.03, hangs: 0.03, stretched: 2, squeezed: 0.2, jumps: 0.01, jolts: 0.006, patch: { stretched: 0.02, squeezed: 0.008, folded: 0.008 }, most: { stretched: 0.3, squeezed: 0.12, folded: 0.12 }, least: 0.0015, coarse: 0.12 };
 
 class Refused extends Error {}
 const refuse = (what) => { throw new Refused(what); };
@@ -222,7 +222,7 @@ function feetOf(bones, world, holder, rest, corners, low, tall) {
 const metres = (x) => (x < 0.0995 ? `${Number((x * 1000).toPrecision(2))} mm` : x < 0.995 ? `${Math.round(x * 100)} cm` : `${Number(x.toPrecision(3))} m`), second = (t) => `${Number(t.toFixed(2))} s`;
 const WORDS = {
   slides: (f) => [`${f.joint} slides ${f.size} at ${second(f.at)} while it stands`, 'Nothing may ease or turn a foot while it stands: take out what pose adds to that leg. Else slower, or longer legs.'],
-  slips: (f) => [`${f.joint} slips ${f.size} at ${second(f.at)} from where it holds on`, 'Nothing may move it while it is held: take out what pose adds to that limb, or bring the body nearer to what it holds.'],
+  slips: (f) => [`${f.joint} slips ${f.size} at ${second(f.at)} ${f.other ? `on ${f.other}, which it holds` : 'from where it holds on'}`, 'Nothing may move it while it is held: take out what pose adds to that limb, or bring what it holds nearer to its shoulder, for an arm is only so long.'],
   seems: (f) => [`${f.joint} seems to slide ${f.size} at ${second(f.at)} while it is down`],
   hangs: (f) => [`${f.joint} hangs ${f.size} above the ground at ${second(f.at)}, and it should stand there`, 'Let the body go lower there, or make the leg longer. If pose lifts it, take that out.'],
   sole: (f) => [`${f.joint} goes ${f.size} into the ground at ${second(f.at)}`, 'Lift it there, or turn it less.'],
@@ -252,8 +252,10 @@ function judged(it, clip, own) {
   if (work > it.time.left) return { found, notes: [`the clip ${name}: it would take too long, after all the others`] };
   it.time.left -= work;
   if (long < end) notes.push(`the clip ${name} after its first ${MOST.seconds} seconds`);
-  const stay = own ? [...new Set(own.held.map((h) => h.node))] : it.feet, feet = stay.slice(0, MOST.feet), ground = it.ground, series = feet.map(() => new Float32Array(count * (SOLE + 1) * 3)), soles = feet.map((f) => it.sole(f));
-  if (stay.length > feet.length || own?.held.length > MOST.held) notes.push(`all that the clip ${name} holds: ${feet.length} joints and ${MOST.held} times are looked at`);
+  // a hand that holds something goes with it, and not with the ground
+  const grips = (own?.held ?? []).filter((h) => h.on !== undefined).slice(0, MOST.feet), grip = grips.map(() => new Float32Array(count * 3));
+  const stay = own ? [...new Set(own.held.filter((h) => h.on === undefined).map((h) => h.node))] : it.feet, feet = stay.slice(0, MOST.feet), ground = it.ground, series = feet.map(() => new Float32Array(count * (SOLE + 1) * 3)), soles = feet.map((f) => it.sole(f));
+  if (stay.length > feet.length || own?.held.length > MOST.held || own?.held.filter((h) => h.on !== undefined).length > grips.length) notes.push(`all that the clip ${name} holds: ${feet.length} joints and ${MOST.held} times are looked at`);
   const seam = isRound(own ?? { name }) && long === end && steps > 3, looked = [];
   if (seam) for (let v = 0, by = Math.max(1, Math.ceil(skin.corners / SEAMS)); v < skin.corners; v += by) looked.push(v);
   const ways = new Float32Array(seam ? (steps + 1) * looked.length * 3 : 0);
@@ -281,6 +283,11 @@ function judged(it, clip, own) {
       const to = i * (SOLE + 1) * 3;
       series[f].set(one.subarray(0, soles[f].length * 3), to);
       for (let k = 0; k < 3; k++) series[f][to + SOLE * 3 + k] = world[j * 12 + 3 + k * 4];
+    }
+    for (const [g, { node: hand, on }] of grips.entries()) {
+      // where it is in the directions of what it holds
+      const [h, o] = [hand * 12, on * 12], d = [3, 7, 11].map((k) => world[h + k] - world[o + k]);
+      for (let k = 0; k < 3; k++) grip[g][i * 3 + k] = world[o + k] * d[0] + world[o + 4 + k] * d[1] + world[o + 8 + k] * d[2];
     }
     if (seam && i % 2 === 0) placed(skin, m, ways.subarray(i / 2 * looked.length * 3, (i / 2 + 1) * looked.length * 3), looked);
     placed(skin, m, p, which);
@@ -312,7 +319,19 @@ function judged(it, clip, own) {
   }
 
   // feet that stand
-  if (own) for (const { node, from, to } of own.held.slice(0, MOST.held)) {
+  for (const [g, { node: hand, on, from, to }] of grips.entries()) {
+    let first = -1, most = 0, at = 0;
+    for (const lap of isRound(own) ? [0, 1] : [0]) for (let i = lap; i < count; i++) {
+      const s = when(i) / end + lap;
+      if (s < from - NEAR || s > to + NEAR) continue;
+      if (first < 0) first = i;
+      const far = Math.hypot(...[0, 1, 2].map((k) => grip[g][i * 3 + k] - grip[g][first * 3 + k]));
+      if (far > most) [most, at] = [far, when(i)];
+    }
+    if (most > LIMIT.slips * tall) say('slips', hand, most, LIMIT.slips * tall, at, on);
+  }
+  if (own) for (const { node, from, to, on } of own.held.slice(0, MOST.held)) {
+    if (on !== undefined) continue;
     const f = feet.indexOf(node);
     if (f < 0) continue;
     const spots = [], within = (i, lap) => { const s = when(i) / end + lap; return s >= from - NEAR && s <= to + NEAR; };
@@ -413,7 +432,7 @@ function round(it, looked, ways, steps, key, feet, own, say) {
   }
 }
 
-/** Looks at every clip of a figure. `clips`: what orc make knows of its own ones, [{ name, speed, held: [{ node, from, to }], round? }]; without them it goes by the file
+/** Looks at every clip of a figure. `clips`: what orc make knows of its own ones, [{ name, speed, held: [{ node, from, to, on? }], round? }]; without them it goes by the file
  *  alone. Gives { hints, problems, unchecked }: a hint for each thing that is seen, three for a clip at most, the worst first. */
 export function movesCheck(bytes, { clips = null } = {}) {
   const hints = [], problems = [], unchecked = [], not = (what) => unchecked.push(`how it moves: ${what}`);
@@ -438,7 +457,7 @@ export function movesCheck(bytes, { clips = null } = {}) {
     for (const [i, a] of all.slice(0, MOST.clips).entries()) {
       const name = plainly(a.name ?? '', 64) || `clip ${i}`, own = known.get(a.name) ?? null;
       try {
-        const clip = clipOf(json, a, bones, read), { found, notes } = judged({ ...it, name }, clip, own && { ...own, held: own.held.filter((h) => index(h.node, bones.n)), speed: own.speed ?? 0 });
+        const clip = clipOf(json, a, bones, read), { found, notes } = judged({ ...it, name }, clip, own && { ...own, held: own.held.filter((h) => index(h.node, bones.n) && (h.on === undefined || index(h.on, bones.n))), speed: own.speed ?? 0 });
         for (const f of found.sort((x, y) => y.over - x.over).filter((x, k, list) => list.findIndex((y) => y.kind === x.kind) === k).slice(0, 3)) { const [what, fix] = WORDS[f.kind](f); hints.push({ where: `the clip ${name}`, what, fix: own ? fix : 'Look at the clip, and mend it in the program that made it.' }); }
         notes.forEach(not);
       } catch (e) {
@@ -479,7 +498,7 @@ function atRest(bones, skin, clips, said) {
     if (!all) { all = new Uint8Array(bones.n); all[of] = 1; for (const i of bones.order) if (bones.up[i] >= 0 && all[bones.up[i]]) all[i] = 1; below.set(of, all); }
     return all[j] === 1;
   };
-  const feet = clips ? [...new Set(clips.flatMap((c) => c.held.map((h) => h.node)))].filter((j) => index(j, bones.n)) : said ?? feetOf(bones, world, holder, rest, skin.corners, low, tall), isFoot = new Set(feet);
+  const feet = clips ? [...new Set(clips.flatMap((c) => c.held.filter((h) => h.on === undefined).map((h) => h.node)))].filter((j) => index(j, bones.n)) : said ?? feetOf(bones, world, holder, rest, skin.corners, low, tall), isFoot = new Set(feet);
   // the top of its leg: as far up as no other foot hangs on it (its own heel may be held as well), and no shoulder blade
   const tops = new Map(feet.map((f) => {
     let top = f;

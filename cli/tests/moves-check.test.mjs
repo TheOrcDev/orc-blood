@@ -108,6 +108,18 @@ test('a hand that holds on to something is no foot, and a file may say what its 
   for (const odd of [[99], [-1], ['0'], 'feet', { length: 3 }, [LEFT, null], Array(1e5).fill(0)]) assert.match(says(odd), /leg\.L\.foot seems to slide/, String(odd).slice(0, 20));
 });
 
+test('a hand that holds something goes with it, and is told of when it slips', () => {
+  const joints = [['hips', -1, [0, 1, 0]], ['arm', 0, [0.3, 1.4, 0]], ['hand', 1, [0.3, 1, 0.3]], ['sword', 0, [0, 1.2, 0.4]]].map(([name, up, at]) => ({ name, up, at })), skin = [], triangles = [];
+  pipe([0, 0, 0], [0, 1.8, 0], 0.2, 8, () => [[0, 1]], skin, triangles);
+  pipe([0.3, 1.4, 0], [0.3, 1, 0], 0.05, 4, () => [[2, 1]], skin, triangles);
+  // the sword turns about its own place, and the hand goes round with it: beside it stands still, in the world it doesn't
+  const from = [0.3, -0.2, -0.1], with_ = (slip) => (t) => { const a = Math.PI / 2 * t, [x, y, z] = [from[0] + slip * t, from[1], from[2]]; return [0 + x * Math.cos(a) - y * Math.sin(a) - 0.3, 1.2 + x * Math.sin(a) + y * Math.cos(a) - 1, 0.4 + z - 0.3]; };
+  const swing = (slip) => figure({ joints, skin, triangles, clips: [{ name: 'Swing', seconds: 1, by: { hand: with_(slip) }, turn: { sword: (t) => about(0, 0, 1, 90 * t) } }] }), clips = [{ name: 'Swing', speed: 0, round: false, held: [{ node: 2, from: 0, to: 1, on: 3 }] }];
+  assert.deepEqual(told(swing(0), clips), []);
+  assert.deepEqual(told(swing(0.05), clips), ['the clip Swing: hand slips 50 mm at 1 s on sword, which it holds']);
+  assert.match(told(swing(0), [{ ...clips[0], held: [{ node: 2, from: 0, to: 1 }] }]).join(), /hand slips .* from where it holds on/, 'and without `on` it has to stand in the world');
+});
+
 test('a round that jumps at its seam, in place or in speed; what plays once may end where it likes', () => {
   assert.match(told(walk({ hips: (t) => [0, 0, 0.1 * t] })).join('\n'), /the clip Walk: it jumps 10 cm at \S+ where it begins anew/);
   const bob = { by: { tail: (t) => [0, 0.12 * Math.sin(Math.PI * t), 0] } };
