@@ -233,3 +233,13 @@ test "a neck on a snake in a file hangs on the joint beside it" {
     let (r, _) = rig_onto(Figure { lines: [Line { name: "body", does: .Swim, joints: ["bone$i" for i in 0..12i32] }, Line { name: "neck", does: .Neck, joints: ["nape", "skull"], on: "body" }], moves: [] }, sk)?
     assert r.names[r.bones[index(r, "nape")].up.to_u64()] == "bone11"
 }
+
+@derive(Copy)
+priv struct RopeMoves {}
+impl Moves for RopeMoves {
+    fn figure(f: Self) -> Option<Figure> { .Some(Figure { lines: [Line { name: "rope", does: .Swim, joints: ["LeftUpLeg", "LeftLeg"] }], moves: [.Rest("Hang")] }) }
+}
+test "a .Swim line that stands upright is refused onto a skeleton, too" {
+    let human = external_human()
+    assert std.text.contains(why_onto(RopeMoves {}, human.view_of()), "stands upright")
+}

@@ -203,9 +203,9 @@ export async function moveOnto(argv) {
   const strideLines = [];
   if (tall > 0) {
     for (const c of made.clipMeta) {
-      if (c.speed && c.held.length && c.held[0].on === undefined && /^[\w .-]+$/.test(c.name)) {
+      if (c.speed && /^[\w .-]+$/.test(c.name)) {
         strides[c.name] = `g.${name}.stride("${c.name}", ${[c.speed / tall, c.seconds, c.lands * c.seconds].map(short).join(', ')})`;
-        strideLines.push(`  in every step, so that its feet keep up with the ground: ${strides[c.name]}`);
+        strideLines.push(`  in every step, so that ${c.held.some((h) => h.on === undefined) ? 'its feet keep up with the ground' : 'it moves as fast as it goes'}: ${strides[c.name]}`);
       }
     }
   }

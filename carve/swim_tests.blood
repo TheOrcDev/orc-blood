@@ -195,6 +195,28 @@ priv fn spider() -> Vec<Line> { [
     line("leg4", .Leg, [(0.04, 0.13, 0.01), (0.16, 0.24, 0.10), (0.25, 0.01, 0.19)], 0.011, true),
 ] }
 
+/// The spider with a sole under each leg, so that it rolls over its heels.
+priv fn flat_footed() -> Vec<Line> {
+    let all: Vec<Line> = []
+    for l in spider() {
+        if l.does != .Leg { all.push(l.clone()) ; continue }
+        let (x, z) = (l.points[2].0, l.points[2].2)
+        all.push(line(l.name.clone(), .Leg, [l.points[0], l.points[1], (x, 0.03, z), (x, 0.01, z + 0.05)], 0.011, true))
+    }
+    all
+}
+test "eight feet with soles come down one after the other, and none later than the round is long" {
+    let r = rig(Figure { lines: flat_footed(), moves: [] })?
+    assert r.pairs == 4
+    for gait in [Gait.Walk, Gait.Trot] {
+        let t = tracked(r, "Go", gait, 0.40)?
+        assert t.held.len() == 16
+        for h in t.held { assert h.from >= 0.0 && h.from <= 1.0 && h.to > h.from && h.to <= h.from + 1.0 }
+        let (worst, _, _) = slid(r, t)
+        assert worst < 0.001 * r.tall
+    }
+}
+
 /// Fewest and most feet simultaneously on the ground over one round.
 priv fn planted_range(r: Rig, t: Track) -> (u64, u64) {
     let (least_on, most_on): (u64, u64) = (99, 0)

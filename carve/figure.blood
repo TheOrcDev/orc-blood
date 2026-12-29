@@ -259,8 +259,10 @@ priv fn step(w: Way, line: [V3], down: f32, t: f32, stride: f32, tall: f32) -> S
 priv fn stays_of(w: Way, row: Row, pairs: u64) -> Vec<Held> {
     let (n, down) = (row.line.len(), lands(w.gait, row.pair, pairs, row.side))
     let ball = row.first + n - 1
+    // the last of eight feet comes down near the end of a round: rolled over its heel it stands only in the next one
+    let rolls = if down + w.duty * 0.2 >= 1.0 { down - 1.0 } else { down }
     if n == 4 && row.line[3].z - row.line[2].z > (row.line[3].y - row.line[2].y).abs() {
-        [Held { joint: ball - 1, from: down + w.duty * 0.2, to: down + w.duty * 0.5 }, Held { joint: ball, from: down + w.duty * 0.2, to: down + w.duty }]
+        [Held { joint: ball - 1, from: rolls + w.duty * 0.2, to: rolls + w.duty * 0.5 }, Held { joint: ball, from: rolls + w.duty * 0.2, to: rolls + w.duty }]
     } else { [Held { joint: ball, from: down, to: down + w.duty }] }
 }
 

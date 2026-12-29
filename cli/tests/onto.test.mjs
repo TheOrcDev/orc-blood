@@ -296,6 +296,7 @@ const g = game(({ write }) => {
   write('models/walker.blood', WALKER_BLOOD);
   write('models/strider_wave.blood', `namespace models\n@derive(Copy)\npub struct StriderWave {}\nimpl carve.Moves for StriderWave {\n    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {\n        lines: [\n            carve.Line { name: "back", does: .Back, joints: ["hips", "chest"] },\n            carve.Line { name: "arm.L", does: .Arm, joints: ["shoulder.L", "elbow.L", "hand.L"] },\n        ],\n        moves: [.Act("Wave", 0.8, [carve.Key { at: 0.4, does: [.Put("arm.L", (36.0, 168.0, 20.0))] }, carve.Key { at: 0.8, does: [.Stand] }])],
     }) }\n}\n`);
+  write('models/flapper.blood', 'namespace models\n@derive(Copy)\npub struct Flapper {}\nimpl carve.Moves for Flapper {\n    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure { lines: [carve.Line { name: "wing", does: .Swim, joints: ["LeftArm", "LeftForeArm", "LeftHand"] }], moves: [.Go("Beat", .Walk, 2.0)] }) }\n}\n');
   // Include a joint whose name looks like Blood string interpolation — must never enter generated Blood source!
   write('raw/walker_raw.glb', buildTwoLegGlb({ extraJointName: 'x"${made.boom()}"' }));
   write('raw/strider.glb', fs.readFileSync(path.join(import.meta.dirname, '../../figure/files/strider.glb')));
@@ -451,6 +452,12 @@ test('repo figure/files/strider.glb (cm units) keeps its own Walk/Stand clips, r
   // Re-running over orc move's own output succeeds
   const rerun = await g.orc('move', 'strider_wave', '--onto', 'raw/strider.glb', '--json');
   assert.equal(rerun.code, 0, JSON.stringify(rerun.json));
+});
+
+test('what goes without feet gets its line for the game, too', { skip }, async () => {
+  const { json } = await g.orc('move', 'flapper', '--onto', 'raw/walker_raw.glb', '--json'), said = JSON.stringify(json);
+  assert.match(json.strides?.Beat ?? said, /^g\.flapper\.stride\("Beat", \d+\.\d+, \d+\.\d+, 0\.0\)$/);
+  assert.match(json.lines.join('\n'), /so that it moves as fast as it goes: g\.flapper\.stride/);
 });
 
 test('a Moves file gets no system capabilities (sandbox enforced)', { skip }, async () => {

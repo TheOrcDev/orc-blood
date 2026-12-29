@@ -118,7 +118,7 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                     let .Some(i) = found else {
                         let all = ""
                         for l in r.rows { if curls(l) { all = if all == "" { l.name.clone() } else { "$all, ${l.name}" } } }
-                        fail beyond("$name curls $name_of, and it has no .Follow or .Stiff line of that name with more than one joint. It has: ${if all == "" { "none" } else { all }}")
+                        fail beyond("$name curls $name_of, and it has no .Follow, .Swim or .Stiff line of that name with more than one joint. It has: ${if all == "" { "none" } else { all }}")
                     }
                     if plumb(r.rows[i]) { fail beyond("$name curls $name_of, but that hangs straight down and swings by its weight: carve it at a slant") }
                     let each = number(name, key.at, at3(x, y, z), 36000.0)?.mul(1.0 / joints_of(r.rows[i]).to_f32())

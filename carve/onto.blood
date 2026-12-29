@@ -120,6 +120,11 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
             upright = way.y > way.z.abs()
             if !upright && way.z <= 0.0 { fail beyond("its back goes from the hips to the chest, and a figure looks to +z: so its last joint has to have a higher z than its first, or stand above it") }
         }
+        if l.does == .Swim {
+            let (span, flat): (f32, f32) = (0.0, 0.0)
+            for i in 1..n { let d = pts[i].sub(pts[i - 1]) ; span += d.length() ; flat += d.x.abs() + d.z.abs() }
+            if flat < 0.05 * span { fail beyond("its line ${l.name} stands upright: .Swim runs along z or along x, use .Follow for what hangs down") }
+        }
         // lines whose solver expects a non-joint tip at the end get one beyond their last real joint
         if needs_tip(l.does) {
             let last = pts[n - 1]
