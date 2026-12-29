@@ -174,9 +174,9 @@ priv struct Way { gait: Gait, duty: f32, lift: f32, sway: f32, bob: f32, arch: f
 priv fn way_of(g: Gait, two: bool) -> Way {
     match g {
         // walking, the body goes over the leg that stands, as over a stilt: highest in the middle
-        .Walk => if two { Way { gait: g, duty: 0.61, lift: 0.055, sway: 0.030, bob: 0.022, arch: 0.0, lean: 0.03, swing: 0.36, crook: 0.18, tiptoe: 0.28 } } else { Way { gait: g, duty: 0.62, lift: 0.14, sway: 0.042, bob: 0.034, arch: 0.034 } }
+        .Walk => if two { Way { gait: g, duty: 0.61, lift: 0.055, sway: 0.030, bob: 0.022, arch: 0.0, lean: 0.03, swing: 0.36, crook: 0.18, tiptoe: 0.28 } } else { Way { gait: g, duty: 0.62, lift: 0.14, sway: 0.042, bob: 0.034, arch: 0.050 } }
         // running, the legs give and throw it up again: lowest in the middle
-        .Trot => if two { Way { gait: g, duty: 0.36, lift: 0.20, sway: 0.012, bob: -0.040, arch: 0.0, lean: 0.15, swing: 0.62, crook: 1.35, tiptoe: 0.10 } } else { Way { gait: g, duty: 0.44, lift: 0.22, sway: 0.020, bob: -0.050, arch: 0.065 } }
+        .Trot => if two { Way { gait: g, duty: 0.36, lift: 0.20, sway: 0.012, bob: -0.040, arch: 0.0, lean: 0.15, swing: 0.62, crook: 1.35, tiptoe: 0.10 } } else { Way { gait: g, duty: 0.44, lift: 0.22, sway: 0.020, bob: -0.050, arch: 0.085 } }
     }
 }
 /// When in a round this leg comes down.
@@ -208,7 +208,8 @@ priv fn step(w: Way, line: [V3], down: f32, t: f32, stride: f32, tall: f32) -> S
     let mid = if rolls { stride * w.duty * 0.5 - sole.z * 0.5 } else { stride * w.duty * 0.5 }
     if a <= w.duty {
         let (back, s) = (at3(0.0, 0.0, mid - stride * a), a / w.duty)
-        if !rolls { return Step { off: back, more: 0.40 * held(back.z / (0.58 * tall), -1.0, 1.0), toes: 0.0 } }
+        // a paw leaves over its toes: the leg above it tips ahead before it lifts
+        if !rolls { return Step { off: back, more: 0.40 * held(back.z / (0.58 * tall), -1.0, 1.0) - 0.40 * ramp(0.55, 1.0, s), toes: 0.0 } }
         let up = w.tiptoe * (1.0 - ramp(0.0, 0.2, s))
         return Step { off: back.add(tipped(sole, up)).add(rolled(line[2].y, up)), more: up - 0.55 * ramp(0.5, 1.0, s), toes: -up, flat: s < 0.5 }
     }
@@ -216,7 +217,7 @@ priv fn step(w: Way, line: [V3], down: f32, t: f32, stride: f32, tall: f32) -> S
     let up = (u * TAU * 0.5).sin()
     let lifted = if up <= 0.0 { 0.0 } else { std.f32.pow(up, 1.2) }
     let off = at3(0.0, w.lift * tall * lifted * (1.17 - 0.34 * u), mid + stride * (ramp(0.0, 1.0, u) - a))
-    if !rolls { return Step { off, more: 0.40 * held(off.z / (0.58 * tall), -1.0, 1.0) - 0.45 * lifted, toes: 0.62 * lifted * (1.2 - 1.6 * u), lifted } }
+    if !rolls { return Step { off, more: 0.40 * held(off.z / (0.58 * tall), -1.0, 1.0) - 0.40 * (1.0 - ramp(0.0, 0.5, u)) - 0.80 * lifted * (1.25 - 0.8 * u), toes: 0.95 * lifted * (1.2 - 1.6 * u), lifted } }
     let (lean, land) = (mix(-0.55, w.tiptoe, ramp(0.0, 0.85, u)) - 0.25 * lifted * (1.0 - u), ramp(0.4, 1.0, u))
     Step { off: off.add(tipped(sole, w.tiptoe * land)).add(rolled(line[2].y, w.tiptoe * land)), more: lean, toes: -lean * ramp(0.0, 0.35, u), lifted }
 }
@@ -306,7 +307,8 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32) -> (Vec<Stand>, f
                 for i in 0..n - 1 {
                     let u = (i + 1).to_f32() / n.to_f32()
                     // it swings to both sides once in a round and up and down twice, its end later and wider than its root
-                    let q = turn(0.04 + (0.05 + 0.13 * u) * (2.0 * rear - 3.0 * u).sin(), (0.08 + 0.44 * u) * (rear - 2.6 * u).sin(), 0.0)
+                    let wide: f32 = if w.gait is .Walk { 1.0 } else { 0.55 }
+                    let q = turn(0.04 + (0.07 + 0.24 * u) * (2.0 * rear - 3.0 * u).sin(), wide * (0.08 + 0.44 * u) * (rear - 2.6 * u).sin(), 0.0)
                     all[first + i] = Stand { p: at, q }
                     at = at.add(q.of(row.line[i + 1].sub(row.line[i])))
                 }
