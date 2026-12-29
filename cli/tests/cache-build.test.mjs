@@ -91,7 +91,7 @@ test('orc doctor says what the builds take and what could go, and only --clean r
     assert.deepEqual(b.json.cache.goes, []);
     assert.equal(b.json.cache.others, 1);
     // As hard as it can: orc's own proof of the doctor goes, theirs doesn't.
-    assert.deepEqual(tidy({ cache, limit: 1e-9, all: true, rests: 0, keep: there }).removed.map((s) => s.folder), [path.join(home, 'proof')]);
+    assert.deepEqual(tidy({ cache, limit: 1e-9, all: true, rests: -1, keep: there }).removed.map((s) => s.folder), [path.join(home, 'proof')]);
     assert.ok(!fs.existsSync(store.at));
     assert.deepEqual(storesIn().map((s) => s.folder).sort(), [there, own].sort());
   } finally { here.end(); gone.end(); }
