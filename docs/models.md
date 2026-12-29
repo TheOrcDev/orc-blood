@@ -148,8 +148,8 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 ### More legs, a gallop, and none at all
 
 - **Six and eight legs:** one `.Leg` line with `both: true` for each pair, in any order: orc sees by their place which is the front one. `.Walk` moves them one after the other, `.Trot` three and three, or four and four.
-- **`.Gallop`** needs four legs or more: the hind pair, then the front pair, and a leap between, as in `.Go("Gallop", .Gallop, 4.0)`. Two legs run with `.Trot`.
-- **`.Swim`: a wave runs through the line**, which has 3 to 24 points. Along z it goes sideways, for a snake or a fish: `carve.Line { name: "body", does: .Swim, points: [..], thick: 0.05 }`, with ten points or more for a long body. Along x it beats up and down: a wing is a line from the shoulder to its tip with `both: true`, and hangs on the back.
+- **`.Gallop`** is for four legs: the hind pair, then the front pair, and a leap between, as in `.Go("Gallop", .Gallop, 4.0)`. Two legs, and six or more, run with `.Trot`.
+- **`.Swim`: a wave runs through the line**, which has 3 to 24 points. Along z it goes sideways, for a snake or a fish: `carve.Line { name: "body", does: .Swim, points: [..], thick: 0.05 }`, with ten points or more for a long body. Along x it beats up and down: a wing is a line from the shoulder to its tip with `both: true`, and hangs on the back. A line that stands or hangs upright is no `.Swim` but a `.Follow`.
 - A figure without legs goes by its waves: `.Go("Slither", .Walk, 0.9)` takes a snake along its own track, and its belly doesn't slide sideways. `.Trot` makes its waves steeper, and wings beat faster. `.Rest` keeps it where it lies.
 - It gets the line for the game as well, `g.snake.stride("Slither", ..)`. That counts only the ground covered: a bird that hovers or climbs straight up stands still for it, and so do its wings. There use `g.bird.play("Fly")`.
 - orc make can't see whether something without feet sinks into the ground: look at its sheet.
