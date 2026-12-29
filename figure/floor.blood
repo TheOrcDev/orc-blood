@@ -46,6 +46,20 @@ priv fn below(floors: [Floor], at: model.Vec3, base: f32, limit: f32) -> (f32, m
     (if high < base - limit { base } else { high }, up)
 }
 
+/// A sole straddling a change of incline sees some of each face. Averaging the
+/// normals leaves the height at the contact point alone, including on stairs.
+fn sole_up(floors: [Floor], at: model.Vec3, base: f32, limit: f32, ahead: model.Vec3, up: model.Vec3) -> model.Vec3 {
+    if floors.len() < 2 { return up }
+    let sum = up
+    for i in 1..5u32 {
+        let d = ahead.times(i.to_f32() * 0.25)
+        let (_, front) = below(floors, at.plus(d), base, limit)
+        let (_, back) = below(floors, at.minus(d), base, limit)
+        sum = sum.plus(front).plus(back)
+    }
+    sum.normalized()
+}
+
 /// The hips follow the lowest sole, within three tenths of a leg. A foot in the air samples ahead and behind too.
 fn Figure.on_ground(mut f: Figure, b: Body, feet: Feet, floors: [Floor]) {
     let size = f.sized()
@@ -82,7 +96,9 @@ fn Figure.on_ground(mut f: Figure, b: Body, feet: Feet, floors: [Floor]) {
         }
         let wanted = sole
         wanted.y = feet.low + (high - base) / size + lift * (1.0 - down)
-        let tilt = within(model.arc(model.Vec3 { y: 1.0 }, f.turned().inverse().turned(up)), 0.610865)
+        let ahead = f.turned().turned(f.fronts()).times(0.22 * long * size)
+        let normal = sole_up(floors, at, base, limit, ahead, up)
+        let tilt = within(model.arc(model.Vec3 { y: 1.0 }, f.turned().inverse().turned(normal)), 0.610865)
         // The horizontal part of the stride uses some of the leg's reach too.
         let hip = spot_of(f.places[leg.hip])
         let end = spot_of(f.places[leg.ankle])

@@ -144,3 +144,19 @@ test "a swinging foot clears a riser without a jump at the edge" {
         previous = height
     }
 }
+
+test "the sole rolls onto a ramp instead of changing its tilt all at once" {
+    let up = v3(0.0, 1.0, 0.0)
+    let floors: Vec<Floor> = [
+        .Box { middle: v3(0.0, -0.5, -0.5), half: v3(0.5, 0.5, 0.5), yaw: 0.0 },
+        .Plane { place: model.Vec3 {}, up: v3(0.0, 1.0, -0.466308) },
+    ]
+    let last = up
+    for k in 0..51u32 {
+        let at = v3(0.0, 0.0, k.to_f32() * 0.01 - 0.25)
+        let now = sole_up(floors, at, 0.0, 0.45, v3(0.0, 0.0, 0.2), if at.z <= 0.0 { up } else { v3(0.0, 1.0, -0.466308).normalized() })
+        assert now.minus(last).length() < 0.055
+        last = now
+    }
+    assert last.z < -0.42
+}
