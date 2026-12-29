@@ -13,7 +13,7 @@ const skip = systemClang() < 16 && 'no clang 16 here';
 
 /** Builds a real, closed, properly skinned 2-legged figure .glb with cm armature scale, non-identity bone rest rotations,
  *  an intermediate clavicle node, a copyright string, and an old animation that orc move must replace. */
-export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName = 'Upper lidL' } = {}) {
+export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName = 'Upper lidL', withAnims = true } = {}) {
   const s45 = Math.SQRT1_2;
   // Skeleton joints in metres (world space, +y up, +z front, +x left)
   const specs = [
@@ -177,7 +177,7 @@ export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName =
     Buffer.from(new Uint16Array(idx).buffer),
     Buffer.from(new Float32Array(ibms).buffer),
     Buffer.from(new Float32Array([0, 1]).buffer), // old animation time
-    Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]).buffer), // old animation rot
+    Buffer.from(new Float32Array([...nodes[1].rotation, ...nodes[1].rotation]).buffer), // old animation rot (valid rest)
   ];
   const views = [], parts = [];
   let off = 0;
@@ -212,7 +212,12 @@ export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName =
     ],
     bufferViews: views,
     buffers: [{ byteLength: off }],
-    animations: [{ name: 'OldClipToReplace', samplers: [{ input: 7, output: 8, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 1, path: 'rotation' } }] }],
+    ...(withAnims ? {
+      animations: [
+        { name: 'KeepMe', samplers: [{ input: 7, output: 8, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 1, path: 'rotation' } }] },
+        { name: 'Idle', samplers: [{ input: 7, output: 8, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 1, path: 'rotation' } }] },
+      ],
+    } : {}),
   };
   return makeGlb(doc, Buffer.concat(parts));
 }
@@ -289,11 +294,12 @@ impl carve.Moves for Walker {
 
 const g = game(({ write }) => {
   write('models/walker.blood', WALKER_BLOOD);
-  write('models/interp.blood', `namespace models\n@derive(Copy)\npub struct Interp {}\nimpl carve.Moves for Interp { fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure { lines: [carve.Line { name: "back", does: .Back, joints: ["Hips", "Spine", "Chest"] }], moves: [.Rest("Idle")] }) } }\n`);
-  write('raw/walker_raw.glb', buildTwoLegGlb());
+  write('models/strider_wave.blood', `namespace models\n@derive(Copy)\npub struct StriderWave {}\nimpl carve.Moves for StriderWave {\n    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {\n        lines: [\n            carve.Line { name: "back", does: .Back, joints: ["hips", "chest"] },\n            carve.Line { name: "arm.L", does: .Arm, joints: ["shoulder.L", "elbow.L", "hand.L"] },\n        ],\n        moves: [.Act("Wave", 0.8, [carve.Key { at: 0.4, does: [.Put("arm.L", (36.0, 168.0, 20.0))] }, carve.Key { at: 0.8, does: [.Stand] }])],
+    }) }\n}\n`);
+  // Include a joint whose name looks like Blood string interpolation — must never enter generated Blood source!
+  write('raw/walker_raw.glb', buildTwoLegGlb({ extraJointName: 'x"${made.boom()}"' }));
+  write('raw/strider.glb', fs.readFileSync(path.join(import.meta.dirname, '../../figure/files/strider.glb')));
   write('raw/broken.glb', Buffer.from('not a glb at all'));
-  // A .glb whose joint name looks like Blood string interpolation — must never enter generated Blood source!
-  write('raw/interp.glb', buildTwoLegGlb({ extraJointName: 'x"${made.boom()}"' }));
 });
 after(() => g.end());
 
@@ -373,13 +379,13 @@ test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps co
   assert.ok(fs.readFileSync(g.file('raw/walker_raw.glb')).equals(srcBefore));
   assert.ok(!fs.existsSync(g.file('.orc/move/walker.rest')));
   assert.ok(!fs.existsSync(g.file('.orc/move/walker.moves')));
-  // Output preserves copyright, sets generator, replaces old clip, and renders sheets
+  // Output preserves copyright, sets generator, keeps unrelated existing clip, replaces same-named clip and reports it
   const outBytes = fs.readFileSync(g.file('assets/walker.glb'));
   const { json: outDoc } = readGlb(outBytes);
   assert.equal(outDoc.asset.copyright, 'CC0 Test Figure');
   assert.equal(outDoc.asset.generator, MOVE_GENERATOR);
-  assert.deepEqual(outDoc.animations.map((a) => a.name), ['Walk', 'Idle', 'Strike']);
-  assert.ok(!outBytes.includes('OldClipToReplace'));
+  assert.deepEqual(outDoc.animations.map((a) => a.name), ['KeepMe', 'Idle', 'Walk', 'Strike']);
+  assert.deepEqual(json.replaced, ['Idle']);
   assert.ok(fs.existsSync(g.file('.orc/see/model-walker.png')));
   assert.ok(fs.existsSync(g.file('.orc/see/model-walker-clips.png')));
   assert.equal(json.speeds.Walk, 1.3);
@@ -427,18 +433,24 @@ test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps co
   assert.ok(maxHandTravel > 0.25, `right hand barely moved: ${maxHandTravel}`);
   assert.ok(maxGripErr < 0.002, `left hand drifted off grip by ${maxGripErr}`);
 
-  // 3. Re-running orc move overwrites its own assets/walker.glb, and refuses --onto assets/walker.glb
-  const rerun = await g.orc('move', 'walker', '--onto', 'raw/walker_raw.glb', '--json');
-  assert.equal(rerun.code, 0, JSON.stringify(rerun.json));
+  // 3. Joint names from the .glb never appear in generated made/main.blood (no interpolation injection!),
+  //    and --onto assets/walker.glb is refused even when assets/walker.glb was written by orc move
+  const mainBlood = fs.readFileSync(g.file('.orc/move/made/main.blood'), 'utf8');
+  assert.ok(!mainBlood.includes('Hips') && !mainBlood.includes('boom'), mainBlood);
   const selfClobber = await g.orc('move', 'walker', '--onto', 'assets/walker.glb', '--json');
   assert.equal(selfClobber.code, 2, JSON.stringify(selfClobber.json));
   assert.match(JSON.stringify(selfClobber.json), /not write over the file it read/);
+});
 
-  // 4. Joint names from the .glb never appear in generated made/main.blood (no interpolation injection!)
-  const interp = await g.orc('move', 'interp', '--onto', 'raw/interp.glb', '--json');
-  assert.equal(interp.code, 0, JSON.stringify(interp.json));
-  const mainBlood = fs.readFileSync(g.file('.orc/move/made/main.blood'), 'utf8');
-  assert.ok(!mainBlood.includes('Hips') && !mainBlood.includes('boom'), mainBlood);
+test('repo figure/files/strider.glb (cm units) keeps its own Walk/Stand clips, replaces Wave, and overwrites its own output', { skip }, async () => {
+  const strider = await g.orc('move', 'strider_wave', '--onto', 'raw/strider.glb', '--json');
+  assert.equal(strider.code, 0, JSON.stringify(strider.json));
+  const { json: sDoc } = readGlb(fs.readFileSync(g.file('assets/strider_wave.glb')));
+  assert.deepEqual(sDoc.animations.map((a) => a.name), ['Walk', 'Stand', 'Wave']);
+  assert.deepEqual(strider.json.replaced, ['Wave']);
+  // Re-running over orc move's own output succeeds
+  const rerun = await g.orc('move', 'strider_wave', '--onto', 'raw/strider.glb', '--json');
+  assert.equal(rerun.code, 0, JSON.stringify(rerun.json));
 });
 
 test('a Moves file gets no system capabilities (sandbox enforced)', { skip }, async () => {

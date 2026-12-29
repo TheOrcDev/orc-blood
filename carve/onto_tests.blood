@@ -102,6 +102,70 @@ impl Moves for PointsInMoves {
     }
 }
 
+@derive(Copy)
+priv struct LongLineName {}
+impl Moves for LongLineName {
+    fn figure(f: Self) -> Option<Figure> {
+        .Some(Figure { lines: [Line { name: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", does: .Back, joints: ["Hips", "Chest"] }], moves: [.Rest("Idle")] })
+    }
+}
+
+@derive(Copy)
+priv struct CatWithBlades {}
+impl Moves for CatWithBlades {
+    fn figure(f: Self) -> Option<Figure> {
+        .Some(Figure {
+            lines: [
+                Line { name: "back", does: .Back, joints: ["Spine0", "Spine5"] },
+                Line { name: "front.L", does: .Leg, joints: ["FLUpper", "FLLower", "FLHeel", "FLPaw"], blade: "FLBlade" },
+                Line { name: "front.R", does: .Leg, joints: ["FRUpper", "FRLower", "FRHeel", "FRPaw"], blade: "FRBlade" },
+                Line { name: "hind.L", does: .Leg, joints: ["HLUpper", "HLLower", "HLHeel", "HLPaw"] },
+                Line { name: "hind.R", does: .Leg, joints: ["HRUpper", "HRLower", "HRHeel", "HRPaw"] },
+            ],
+            moves: [.Go("Walk", .Walk, 0.55)],
+        })
+    }
+}
+
+test "quadruped front legs drive explicit shoulder blade joints" {
+    let raw = rest_bytes_of([
+        (-1, (0.0, 0.24, -0.13), "Spine0"),
+        (0, (0.0, 0.24, 0.11), "Spine5"),
+        (1, (0.035, 0.27, 0.105), "FLBlade"),
+        (2, (0.035, 0.21, 0.135), "FLUpper"),
+        (3, (0.035, 0.136, 0.088), "FLLower"),
+        (4, (0.035, 0.051, 0.126), "FLHeel"),
+        (5, (0.035, 0.015, 0.134), "FLPaw"),
+        (1, (-0.035, 0.27, 0.105), "FRBlade"),
+        (7, (-0.035, 0.21, 0.135), "FRUpper"),
+        (8, (-0.035, 0.136, 0.088), "FRLower"),
+        (9, (-0.035, 0.051, 0.126), "FRHeel"),
+        (10, (-0.035, 0.015, 0.134), "FRPaw"),
+        (0, (0.039, 0.238, -0.135), "HLUpper"),
+        (12, (0.039, 0.155, -0.077), "HLLower"),
+        (13, (0.039, 0.083, -0.156), "HLHeel"),
+        (14, (0.039, 0.015, -0.128), "HLPaw"),
+        (0, (-0.039, 0.238, -0.135), "HRUpper"),
+        (16, (-0.039, 0.155, -0.077), "HRLower"),
+        (17, (-0.039, 0.083, -0.156), "HRHeel"),
+        (18, (-0.039, 0.015, -0.128), "HRPaw"),
+    ])
+    let sk = read_rest(raw.view_of())?
+    if (CatWithBlades {}).figure() is .Some(c) {
+        let (r, _) = rig_onto(c, sk)?
+        assert r.bones.len() == 20
+        let walk = tracked(r, "Walk", .Walk, 0.55)?
+        let moved_blade = false
+        for k in 0..walk.moments {
+            let p = put_together(r, walk, k)[2].p
+            if p.distance(v(r.bones[2].at)) > 0.005 { moved_blade = true }
+        }
+        assert moved_blade
+    }
+    let out = moved_onto(CatWithBlades {}, raw.view_of())?
+    assert std.bytes.load_u32_le(out.view_of(), 0) == 1u32
+}
+
 test "external human walks, rests with breathing and blinks, and strikes with both hands" {
     let raw = external_human()
     let sk = read_rest(raw.view_of())?
@@ -143,6 +207,7 @@ test "bad external lines, shapes with joints, and corrupt rest files are refused
     assert std.text.contains(why_onto(MissingJoint {}, raw.view_of()), "NoSuchJoint")
     assert std.text.contains(why_onto(BothWithJoints {}, raw.view_of()), "sets both with joints")
     assert std.text.contains(why_onto(PointsInMoves {}, raw.view_of()), "uses joints from the file")
+    assert std.text.contains(why_onto(LongLineName {}, raw.view_of()), "1 to 64")
     assert std.text.contains(why_onto(HeroMoves {}, [1u8, 2u8]), "cut off")
     let bad_shape = try {
         let _ = rig(Figure { lines: [Line { name: "back", does: .Back, joints: ["Hips", "Chest"], thick: 0.1 }], moves: [] })?

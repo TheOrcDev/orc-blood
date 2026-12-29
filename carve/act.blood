@@ -68,10 +68,10 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                 }
                 .Curl(name_of, x, y, z) => {
                     let found: Option<u64> = .None
-                    for i in 0..r.rows.len() { if r.names[r.rows[i].first] == "$name_of.1" { found = .Some(i) } }
+                    for i in 0..r.rows.len() { if r.rows[i].name == name_of && joints_of(r.rows[i]) > 1 && r.rows[i].does != .Neck { found = .Some(i) } }
                     let .Some(i) = found else {
                         let all = ""
-                        for l in r.rows { if std.text.ends_with(r.names[l.first], ".1") && l.does != .Neck { let own = std.text.replace(r.names[l.first], ".1", "") ; all = if all == "" { own } else { "$all, $own" } } }
+                        for l in r.rows { if joints_of(l) > 1 && l.does != .Neck && l.does != .Back && l.does != .Leg && l.does != .Arm { all = if all == "" { l.name.clone() } else { "$all, ${l.name}" } } }
                         fail beyond("$name curls $name_of, and it has no line of that name with more than one joint. It has: ${if all == "" { "none" } else { all }}")
                     }
                     if plumb(r.rows[i]) { fail beyond("$name curls $name_of, but that hangs straight down and swings by its weight: carve it at a slant") }
@@ -398,7 +398,7 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do], t: f32) -> Vec<S
         match d {
             .Turn(joint, _, _, _) | .Swing(joint, _, _, _) => {
                 let j = joint_of(r, name, joint)?
-                for l in r.rows { if l.does == .Leg && hangs(r, l.first, j) { fail beyond("$name turns $joint, and the leg ${std.text.replace(r.names[l.first], ".upper", "")} hangs on it: only what carries no leg can be turned in a gait or at rest") } }
+                for l in r.rows { if l.does == .Leg && hangs(r, l.first, j) { fail beyond("$name turns $joint, and the leg ${l.name} hangs on it: only what carries no leg can be turned in a gait or at rest") } }
                 let wide = match d {
                     .Turn(_, x, y, z) => at3(x, y, z)
                     .Swing(_, by, times, phase) => {
@@ -444,7 +444,8 @@ priv fn with_hands(r: Rig, stays: Vec<Held>, with: [Do]) -> Vec<Held> {
     let all = stays.clone()
     for d in with { if d is .Hold(limb, joint, _) {
         let (hand, on): (Option<u64>, Option<u64>) = (.None, .None)
-        for j in 0..r.names.len() { if r.names[j] == "$limb.upper" { hand = .Some(j + 2) } ; if r.names[j] == joint { on = .Some(j) } }
+        for l in r.rows { if l.does == .Arm && l.name == limb { hand = .Some(l.first + 2) } }
+        for j in 0..r.names.len() { if r.names[j] == joint { on = .Some(j) } }
         if hand is .Some(h) { all.push(Held { joint: h, from: 0.0, to: 1.0, on }) }
     } }
     all

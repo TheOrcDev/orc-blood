@@ -8,9 +8,9 @@ namespace carve
 /// tail or a chain, from where it hangs to its end. `.Stiff`: goes along with what it hangs on.
 @derive(Copy, Eq)
 pub enum Does { Back, Neck, Leg, Arm, Follow, Stiff }
-/// `points`: joint after joint (for `Shape`). `joints`: joint names from an existing .glb (for `Moves`). `thick`: the radius of the body around them (for `Shape`). `both`: the same once more on the other side. `on`: the name of the line that it hangs on, at
+/// `points`: joint after joint (for `Shape`). `joints`: joint names from an existing .glb (for `Moves`). `blade`: optional shoulder blade joint name from an existing .glb for a front `.Leg` line. `thick`: the radius of the body around them (for `Shape`). `both`: the same once more on the other side. `on`: the name of the line that it hangs on, at
 /// the joint that is nearest; left out, it is the back, or the first line where there is none. `zone`: it moves only what the shape's own `zone` gives this number.
-pub struct Line { pub name: str, pub does: Does, pub points: Vec<(f32, f32, f32)> = [], pub joints: Vec<str> = [], pub thick: f32 = 0.0, pub both: bool = false, pub on: str = "", pub zone: u32 = 0 }
+pub struct Line { pub name: str, pub does: Does, pub points: Vec<(f32, f32, f32)> = [], pub joints: Vec<str> = [], pub blade: str = "", pub thick: f32 = 0.0, pub both: bool = false, pub on: str = "", pub zone: u32 = 0 }
 /// In what order the feet come down. `.Walk`: one after the other. `.Trot`: two and two, crosswise; on two legs that is running.
 @derive(Copy, Eq)
 pub enum Gait { Walk, Trot }
@@ -90,6 +90,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
     for i in 0..c.lines.len() { if c.lines[i].does != .Back { order.push(i) } }
     for l in c.lines {
         if l.joints.len() > 0 { fail beyond("its line ${l.name} gives joints, and a Shape uses points: use impl carve.Moves with orc move for an existing skeleton") }
+        if l.blade != "" { fail beyond("its line ${l.name} names a blade, and a Shape makes shoulder blades itself") }
         let n = l.points.len()
         if l.both && (l.does == .Back || l.does == .Neck) { fail beyond("its line ${l.name} says both: a figure has one back, and a neck stands in the middle") }
         if n < least(l.does) || n > most(l.does) { fail beyond("its line ${l.name} has $n points: it needs ${least(l.does)} to ${most(l.does)}") }

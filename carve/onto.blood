@@ -66,10 +66,21 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
     for i in 0..c.lines.len() { if c.lines[i].does != .Back { order.push(i) } }
 
     let (tall, used): (f32, Vec<bool>) = (1.0e30, Vec.filled(sk.names.len(), false))
-    let line_sk: Vec<Vec<u64>> = []
+    let (line_sk, line_blade): (Vec<Vec<u64>>, Vec<Option<u64>>) = ([], [])
     for l in c.lines {
+        if l.name.len() == 0 || l.name.len() > 64 { fail beyond("the name of one of its lines has ${l.name.len()} letters: 1 to 64") }
         if l.points.len() > 0 { fail beyond("its line ${l.name} gives points, and carve.Moves uses joints from the file") }
         if l.both { fail beyond("its line ${l.name} sets both with joints: list the left and right sides as two lines with their joint names from the file") }
+        let b_idx: Option<u64> = .None
+        if l.blade != "" {
+            if l.does != .Leg { fail beyond("its line ${l.name} names a blade, and only a .Leg line can have a shoulder blade") }
+            let found_b: Option<u64> = .None
+            for si in 0..sk.names.len() { if sk.names[si] == l.blade { found_b = .Some(si) ; break } }
+            let .Some(bi) = found_b else { fail beyond("its line ${l.name} names blade ${l.blade}, which is not in the file. It has: ${join_names(sk.names.view_of())}") }
+            if used[bi] { fail beyond("joint ${l.blade} is used in more than one place") }
+            used[bi] = true
+            b_idx = .Some(bi)
+        }
         let n = l.joints.len()
         if n < min_joints(l.does) || n > max_joints(l.does) { fail beyond("its line ${l.name} has $n joints: it needs ${min_joints(l.does)} to ${max_joints(l.does)}") }
         let mapped: Vec<u64> = []
@@ -90,6 +101,7 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
             tall = low(tall, up)
         }
         line_sk.push(mapped)
+        line_blade.push(b_idx)
     }
     if tall > 1.0e20 { tall = 1.0 }
 
@@ -155,10 +167,19 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
             }
         }
         let up_root = if rows.len() == 0 { -1i32 } else { on.to_i32() }
+        let blade: Option<u64> = .None
+        if line_blade[o] is .Some(bi) {
+            let b_rig = bones.len()
+            blade = .Some(b_rig)
+            names.push(sk.names[bi].clone())
+            bones.push(stick(up_root, sk.at[bi], pts[0], 0.05, 0.35))
+            rig_to_sk.push(bi)
+            sk_to_rig[bi] = .Some(b_rig)
+        }
         let side: f32 = if l.does == .Leg || l.does == .Arm {
             if pts[0].x > 0.0001 { 1.0 } else if pts[0].x < -0.0001 { -1.0 } else { 0.0 }
         } else { 0.0 }
-        let row = Row { name: l.name.clone(), does: l.does, first: bones.len(), on, blade: .None, side, pair: 0, line: pts.clone() }
+        let row = Row { name: l.name.clone(), does: l.does, first: bones.len(), on, blade, side, pair: 0, line: pts.clone() }
         let jcount = joints_of(row)
         for i in 0..jcount {
             let si = mapped[i]
@@ -166,7 +187,7 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
             let end_p = if i + 1 < pts.len() { pts[i + 1] } else { at_p.add(at3(0.0, 0.0, 0.05)) }
             let rig_j = bones.len()
             names.push(sk.names[si].clone())
-            bones.push(stick(if i > 0 { rig_j.to_i32() - 1 } else { up_root }, at_p, end_p, 0.05, 0.35))
+            bones.push(stick(if i > 0 { rig_j.to_i32() - 1 } else if blade is .Some(b_rig) { b_rig.to_i32() } else { up_root }, at_p, end_p, 0.05, 0.35))
             rig_to_sk.push(si)
             sk_to_rig[si] = .Some(rig_j)
         }
@@ -196,16 +217,21 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
     let sk = read_rest(rest_bytes)?
     let clips = f.clips()
     if clips.len() > 100 { fail beyond("it has ${clips.len()} clips: at most 100") }
-    for c in clips { if c.name.len() > 64 { fail beyond("the name of one of its clips has more than 64 letters") } }
+    for c in clips { named(c.name)? }
 
     let (tracks, sk_map, rig_opt): (Vec<Track>, Vec<u64>, Option<Rig>) = ([], [], .None)
     if f.figure() is .Some(fig) {
         let (r, m) = rig_onto(fig, sk)?
-        for mv in fig.moves { tracks.push(moved(r, mv)?) }
+        for mv in fig.moves {
+            let t = moved(r, mv)?
+            named(t.name)?
+            tracks.push(t)
+        }
         rig_opt = .Some(r)
         sk_map = m
     }
     if tracks.len() + clips.len() == 0 { fail beyond("it has no moves and no clips: add moves in figure() or clips()") }
+    if tracks.len() + clips.len() > 100 { fail beyond("it has ${tracks.len() + clips.len()} movements in all: at most 100") }
 
     let b = std.bytes.Bytes.with_capacity(4096)
     b.push_u32_le((tracks.len() + clips.len()).to_u32())
@@ -222,6 +248,7 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
             push_text(mut b, t.name)
             b.push_u32_le(t.seconds.to_bits())
             b.push_u32_le(t.speed.to_bits())
+            b.push_u32_le(t.lands.to_bits())
             b.push_u32_le(if t.round { 1u32 } else { 2u32 })
             b.push_u32_le(t.moments.to_u32())
             b.push_u32_le(t.held.len().to_u32())
@@ -282,6 +309,7 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
     for c in clips {
         push_text(mut b, c.name)
         b.push_u32_le(c.seconds.to_bits())
+        b.push_u32_le(0.0f32.to_bits())
         b.push_u32_le(0.0f32.to_bits())
         b.push_u32_le(0u32)
         b.push_u32_le(MOMENTS.to_u32())

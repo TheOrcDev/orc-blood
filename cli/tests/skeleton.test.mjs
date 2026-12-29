@@ -81,7 +81,7 @@ function makeMovesBin(clips) {
   const text = (s) => { const b = Buffer.from(s, 'utf8'); return [u32(b.length), b]; };
   parts.push(u32(clips.length));
   for (const c of clips) {
-    parts.push(...text(c.name), f32(c.seconds, c.speed ?? 0), u32(c.round ?? 1, c.moments, (c.held ?? []).length));
+    parts.push(...text(c.name), f32(c.seconds, c.speed ?? 0, c.lands ?? 0), u32(c.round ?? 1, c.moments, (c.held ?? []).length));
     for (const [j, from, to, on = -1] of c.held ?? []) parts.push(u32(j), f32(from, to), u32(on >= 0 ? on + 1 : 0));
     parts.push(u32(c.tracks.length));
     for (const tr of c.tracks) {
@@ -195,6 +195,8 @@ test('broken .glb framing, chunk lengths, external URIs, strides and alignment a
   assert.throws(() => readSkeleton(makeGlb(badSparse, bin)), /sparse count/);
   const nanIbm = Buffer.from(new Float32Array(32).fill(NaN).buffer);
   assert.throws(() => readSkeleton(minimalSkinned({ ibms: nanIbm }).bytes), /inverseBindMatrices has a non-finite/);
+  const badAnim = structuredClone(doc); badAnim.animations = [{ name: 'Bad', samplers: [{ input: 99, output: 0 }], channels: [] }];
+  assert.throws(() => readSkeleton(makeGlb(badAnim, bin)), /sampler points to a missing accessor/);
 });
 
 test('node cycles, dual parents, deep chains without recursion, matrices, bad scales/quats and prototype names', () => {
@@ -240,10 +242,10 @@ test('node cycles, dual parents, deep chains without recursion, matrices, bad sc
   const badName = structuredClone(doc); badName.nodes[1].name = 'chest\x1b[31m';
   assert.throws(() => readSkeleton(makeGlb(badName, bin)), /invalid name/);
 
-  // Spaces and Object.prototype names like "__proto__" and "constructor" as joint names are safe via Map
-  const protoJoint = structuredClone(doc); protoJoint.nodes[0].name = '__proto__'; protoJoint.nodes[1].name = 'Upper lidL';
+  // Spaces, Mixamo colons, and Object.prototype names like "__proto__" as joint names are safe via Map
+  const protoJoint = structuredClone(doc); protoJoint.nodes[0].name = '__proto__'; protoJoint.nodes[1].name = 'mixamorig:LeftFoot';
   const skProto = readSkeleton(makeGlb(protoJoint, bin));
-  assert.deepEqual(skProto.joints.map((j) => j.name), ['__proto__', 'Upper lidL']);
+  assert.deepEqual(skProto.joints.map((j) => j.name), ['__proto__', 'mixamorig:LeftFoot']);
   assert.equal(({}).polluted, undefined);
 
   // Deep chain (20,000 nodes) walks iteratively without blowing the JS stack
@@ -273,7 +275,10 @@ test('non-plain rests, cm armature scale, negative mirror, intermediate nodes, c
     nodes,
     joints: [3, 1], // scrambled: chest before hips!
     copyright: 'CC-BY-4.0 Example Author',
-    animations: [{ name: 'secret_old_clip', samplers: [], channels: [] }],
+    animations: [
+      { name: 'KeepExisting', samplers: [], channels: [] },
+      { name: 'Walk', samplers: [], channels: [] },
+    ],
     extraBin: 3, // makes bin.length not a multiple of 4 (tested for 4-byte padding before append)
   });
   const sk = readSkeleton(bytes);
@@ -308,18 +313,18 @@ test('non-plain rests, cm armature scale, negative mirror, intermediate nodes, c
 
   const out = applyMoves(sk, moves);
   const { json: outJson } = readGlb(out.bytes);
-  // Copyright preserved, generator updated, old animation replaced
+  // Copyright preserved, generator updated, existing unrelated clip kept, same-named clip replaced and reported
   assert.equal(outJson.asset.copyright, 'CC-BY-4.0 Example Author');
   assert.equal(outJson.asset.generator, MOVE_GENERATOR);
-  assert.deepEqual(outJson.animations.map((a) => a.name), ['Walk']);
-  assert.ok(!out.bytes.includes('secret_old_clip'));
+  assert.deepEqual(outJson.animations.map((a) => a.name), ['KeepExisting', 'Walk']);
+  assert.ok(out.told.some((l) => /replaced existing clip Walk/.test(l)), out.told.join('\n'));
   // Every new animation bufferView is 4-byte aligned
   for (const bv of outJson.bufferViews) {
     assert.equal((bv.byteOffset ?? 0) % 4, 0, `unaligned bufferView at ${bv.byteOffset}`);
   }
   // Independent FK check at moment 0 (exact rest!) and moment 1 (exact target world positions!)
-  const w0 = evalGlbAt(out.bytes, 0, 0);
-  const w1 = evalGlbAt(out.bytes, 0, 1);
+  const w0 = evalGlbAt(out.bytes, 1, 0);
+  const w1 = evalGlbAt(out.bytes, 1, 1);
   for (let k = 0; k < 3; k++) {
     assert.ok(Math.abs(w0[1][12 + k] - hipsRest[k]) < 1e-4, `rest hips[${k}]`);
     assert.ok(Math.abs(w0[3][12 + k] - chestRest[k]) < 1e-4, `rest chest[${k}]`);

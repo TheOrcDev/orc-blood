@@ -173,7 +173,12 @@ export async function moveOnto(argv) {
       if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the movements.' }] };
       if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the movements program ended with ${ran.code ?? ran.signal}`, fix: 'Mend the lines, joints, clips or pose. engine/docs/models.md shows how.' }] };
       let glb;
-      try { glb = applyMoves(skeleton, fs.readFileSync(outFile)); } catch (e) {
+      try {
+        const outStat = fs.lstatSync(outFile, { throwIfNoEntry: false });
+        if (!outStat || !outStat.isFile()) throw Error('the movements program wrote no output file');
+        if (outStat.size > MAX_GLB_BYTES) throw Error(`its movements data is ${(outStat.size / 1048576).toFixed(1)} MB, over the ${MAX_GLB_BYTES / 1048576} MB limit`);
+        glb = applyMoves(skeleton, fs.readFileSync(outFile));
+      } catch (e) {
         return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its lines, joints, clips or pose. engine/docs/models.md shows how.' }] };
       }
       own();
@@ -184,7 +189,7 @@ export async function moveOnto(argv) {
       fs.writeFileSync(fresh, glb.bytes);
       move(fresh, target);
       tell(`moved onto assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-      return { file: target, moved: glb.moved, speeds: glb.speeds, clipMeta: glb.clipMeta, clips: glb.clips, lines: [...glb.told] };
+      return { file: target, moved: glb.moved, speeds: glb.speeds, replaced: glb.replaced, clipMeta: glb.clipMeta, clips: glb.clips, lines: [...glb.told] };
     } finally {
       removeFile(restFile);
       removeFile(outFile);
@@ -199,7 +204,7 @@ export async function moveOnto(argv) {
   if (tall > 0) {
     for (const c of made.clipMeta) {
       if (c.speed && c.held.length && c.held[0].on === undefined && /^[\w .-]+$/.test(c.name)) {
-        strides[c.name] = `g.${name}.stride("${c.name}", ${[c.speed / tall, c.seconds, (c.held[0].from % 1) * c.seconds].map(short).join(', ')})`;
+        strides[c.name] = `g.${name}.stride("${c.name}", ${[c.speed / tall, c.seconds, c.lands * c.seconds].map(short).join(', ')})`;
         strideLines.push(`  in every step, so that its feet keep up with the ground: ${strides[c.name]}`);
       }
     }
@@ -209,6 +214,7 @@ export async function moveOnto(argv) {
     file: `assets/${name}.glb`,
     ...(Object.keys(made.moved).length && { moves: made.moved }),
     ...(Object.keys(made.speeds).length && { speeds: made.speeds }),
+    ...(made.replaced.length && { replaced: made.replaced }),
     ...(Object.keys(strides).length && { strides }),
     lines: [...made.lines, ...strideLines, ...(answer.lines ?? [])],
   };

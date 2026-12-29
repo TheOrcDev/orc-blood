@@ -11,10 +11,11 @@ export const MAX_JSON_BYTES = 16 * 1024 * 1024;
 export const MAX_JSON_DEPTH = 64;
 export const MAX_NODES = 65536;
 export const MAX_JOINTS = 256;
+export const MAX_SKINS = 256;
 export const MAX_VIEWS = 65536;
 export const MAX_ACCESSORS = 65536;
 export const MAX_CLIPS = 100;
-export const MAX_MOMENTS = 1000;
+export const MAX_MOMENTS = 2000;
 export const MAX_HELD = 1000;
 const MAX_COORD = 1e6;
 const MAX_WORLD = 1e9;
@@ -408,6 +409,7 @@ export function readSkeleton(rawBytes) {
   // Skins & joints
   const skins = json.skins ?? [];
   if (skins.length === 0) throw broken('the model has no skeleton', 'Export it with its armature and skinning switched on.');
+  if (skins.length > MAX_SKINS) throw broken(`it has ${skins.length} skins: at most ${MAX_SKINS}`);
   const meshes = json.meshes ?? [];
   let hasSkinnedMesh = false;
   for (const n of nodes) {
@@ -470,6 +472,26 @@ export function readSkeleton(rawBytes) {
     joints.push({ index: i, node: nodeIdx, up: upJoint, name: rawName, at: restPos[nodeIdx] });
   }
 
+  // Existing animations are kept (same-named ones replaced), so validate their structure and cap their count.
+  const existingAnims = json.animations ?? [];
+  if (existingAnims.length > MAX_CLIPS) throw broken(`it has ${existingAnims.length} animations: at most ${MAX_CLIPS}`);
+  const ANIM_PATHS = new Set(['translation', 'rotation', 'scale', 'weights']);
+  for (let ai = 0; ai < existingAnims.length; ai++) {
+    const anim = existingAnims[ai];
+    if (!Array.isArray(anim.samplers) || !anim.samplers.every(isPlain) || anim.samplers.length > 4096) throw broken(`animation ${ai} has broken samplers`);
+    for (const sm of anim.samplers) {
+      if (!isWhole(sm.input) || sm.input >= accessors.length || !isWhole(sm.output) || sm.output >= accessors.length) {
+        throw broken(`animation ${ai} sampler points to a missing accessor`);
+      }
+    }
+    if (!Array.isArray(anim.channels) || !anim.channels.every(isPlain) || anim.channels.length > 4096) throw broken(`animation ${ai} has broken channels`);
+    for (const ch of anim.channels) {
+      if (!isWhole(ch.sampler) || ch.sampler >= anim.samplers.length) throw broken(`animation ${ai} channel points to a missing sampler`);
+      if (!isPlain(ch.target) || !ANIM_PATHS.has(ch.target.path)) throw broken(`animation ${ai} channel has a broken target`);
+      if (has(ch.target, 'node') && (!isWhole(ch.target.node) || ch.target.node >= nodes.length)) throw broken(`animation ${ai} channel points to a missing node`);
+    }
+  }
+
   return { json, bin, bufLen, parent, order, restTrans, restRot, restScale, restPos, invA, orthoA, joints };
 }
 
@@ -501,12 +523,12 @@ export function decodeMoves(rawBytes, jointCount) {
   const seenClips = new Set();
   const clips = [];
   for (let ci = 0; ci < clipCount; ci++) {
-    const name = text(), seconds = f32(), speed = f32(), roundCode = u32(), moments = u32(), heldCount = u32();
+    const name = text(), seconds = f32(), speed = f32(), lands = f32(), roundCode = u32(), moments = u32(), heldCount = u32();
     if (!JOINT_NAME.test(name)) throw Error(`one of its clips is called ${JSON.stringify(plainly(name))}: a name has 1 to 64 plain letters`);
     if (seenClips.has(name)) throw Error(`two of its clips are called ${plainly(name)}`);
     seenClips.add(name);
     if (!(seconds > 0 && seconds <= 600)) throw Error(`the clip ${plainly(name)} takes ${seconds} seconds: more than 0 and at most 600`);
-    if (!(speed >= 0 && speed < 1000)) throw Error(`the clip ${plainly(name)} has an invalid speed`);
+    if (!(speed >= 0 && speed < 1000 && lands >= 0 && lands < 1)) throw Error(`the clip ${plainly(name)} has an invalid speed or landing share`);
     if (roundCode > 2) throw Error(`the clip ${plainly(name)} has an invalid loop flag`);
     if (moments < 2 || moments > MAX_MOMENTS) throw Error(`the clip ${plainly(name)} has ${moments} moments: 2 to ${MAX_MOMENTS}`);
     if (heldCount > MAX_HELD) throw Error(`the clip ${plainly(name)} holds more than ${MAX_HELD} joints`);
@@ -547,7 +569,7 @@ export function decodeMoves(rawBytes, jointCount) {
       }
       tracks.set(joint, { pos, quat });
     }
-    clips.push({ name, seconds, speed, round: [undefined, true, false][roundCode], moments, held, tracks });
+    clips.push({ name, seconds, speed, lands, round: [undefined, true, false][roundCode], moments, held, tracks });
   }
   if (at !== b.length) throw Error('its movement numbers have trailing bytes');
   return clips;
@@ -602,7 +624,7 @@ export function applyMoves(skeleton, movesBytes) {
   const checkClips = [];
 
   for (const clip of clips) {
-    const { name, seconds, speed, moments, held, tracks } = clip;
+    const { name, seconds, speed, lands, moments, held, tracks } = clip;
     const times = Array.from({ length: moments }, (_, k) => (k / (moments - 1)) * seconds);
     const input = pushFloats(times, 'SCALAR', { min: [0], max: [Math.fround(seconds)] });
 
@@ -683,8 +705,8 @@ export function applyMoves(skeleton, movesBytes) {
     if (speed) speeds[name] = +speed.toFixed(3);
     told.push(`${name}: ${+seconds.toFixed(2)} s${speed ? `, made for ${+speed.toFixed(3)} metres a second` : ''}, moves ${movedNames.join(', ')}`);
     const nodeHeld = held.map((h) => ({ node: joints[h.joint].node, from: h.from, to: h.to, ...(h.on !== undefined ? { on: joints[h.on].node } : {}) }));
-    clipMeta.push({ name, seconds, speed, round: clip.round, held: nodeHeld });
-    checkClips.push({ name, seconds, speed, round: clip.round, held: nodeHeld });
+    clipMeta.push({ name, seconds, speed, lands, round: clip.round, held: nodeHeld });
+    checkClips.push({ name, seconds, speed, lands, round: clip.round, held: nodeHeld });
   }
 
   // Record which skin joints are feet so orc model and moves-check know without guessing.
@@ -696,7 +718,24 @@ export function applyMoves(skeleton, movesBytes) {
     skin0.extras = { ...(isPlain(skin0.extras) ? skin0.extras : {}), feet };
   }
 
-  doc.animations = animations;
+  // Keep existing animations from the source file; replace any with the same name and say so.
+  const newByName = new Map(animations.map((a) => [a.name, a]));
+  const replaced = new Set();
+  const mergedAnims = [];
+  for (const old of doc.animations ?? []) {
+    if (typeof old.name === 'string' && newByName.has(old.name)) {
+      if (!replaced.has(old.name)) {
+        mergedAnims.push(newByName.get(old.name));
+        replaced.add(old.name);
+        told.push(`replaced existing clip ${plainly(old.name)}`);
+      }
+    } else {
+      mergedAnims.push(old);
+    }
+  }
+  for (const a of animations) if (!replaced.has(a.name)) mergedAnims.push(a);
+  if (mergedAnims.length > MAX_CLIPS) throw Error(`keeping existing clips and adding new ones makes ${mergedAnims.length} clips: at most ${MAX_CLIPS}`);
+  doc.animations = mergedAnims;
   doc.buffers = [{ byteLength: binAt }];
 
   const jRaw = Buffer.from(JSON.stringify(doc), 'utf8');
@@ -711,5 +750,5 @@ export function applyMoves(skeleton, movesBytes) {
   const binHead = Buffer.alloc(8);
   binHead.writeUInt32LE(binChunk.length, 0);
   binHead.write('BIN\0', 4, 'latin1');
-  return { bytes: Buffer.concat([head, jsonChunk, binHead, binChunk]), told, moved, speeds, clipMeta, clips: checkClips };
+  return { bytes: Buffer.concat([head, jsonChunk, binHead, binChunk]), told, moved, speeds, replaced: [...replaced], clipMeta, clips: checkClips };
 }

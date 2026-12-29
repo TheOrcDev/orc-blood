@@ -56,7 +56,13 @@ export function beyond(text) {
 }
 const kindOf = (f) => fs.lstatSync(f, { throwIfNoEntry: false });
 /** Whether a model is one that `generator` wrote (default: orc make). */
-export const isOurs = (file, generator = GENERATOR) => { try { return readGlb(fs.readFileSync(file)).json.asset.generator === generator; } catch { return false; } };
+export const isOurs = (file, generator = GENERATOR) => {
+  try {
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || st.size > 128 * 1024 * 1024) return false;
+    return readGlb(fs.readFileSync(file)).json.asset.generator === generator;
+  } catch { return false; }
+};
 /** Refuses symlinks on orc's own paths and refuses to overwrite a target .glb not made by this command. */
 export function ownTarget(game, name, { workDir = '.orc/make', generator = GENERATOR, command = 'orc make' } = {}) {
   const target = path.join(game, 'assets', `${name}.glb`);
