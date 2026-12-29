@@ -111,7 +111,7 @@ impl carve.Shape for Cat {
         }
         d * 0.00073
     }
-    fn dist(f: Self, p: carve.V3) -> f32 { f.body(p) - 0.00038 * fur(p.mul(1000.0)) }
+    fn dist(f: Self, p: carve.V3) -> f32 { f.body(p) - 0.00022 * fur(p.mul(1000.0)) }
     fn paint(f: Self, at: carve.Place) -> carve.Paint { coat(at.p.mul(1000.0)) }
 }
 
@@ -147,17 +147,22 @@ priv fn limb(p: carve.V3, knee: carve.V3, heel: carve.V3, z: f32, wide: f32) -> 
 priv fn face(p: carve.V3) -> f32 {
     let skull = oval(p, 0.0, 320.0, 230.0, 64.0, 58.0, 59.0)
     let bridge = carve.sdf_capsule(p, carve.at3(0.0, 330.0, 278.0), carve.at3(0.0, 308.0, 296.0), 10.0)
-    let jaw = oval(p, 0.0, 291.0, 265.0, 31.0, 25.0, 34.0)
+    let jaw = oval(p, 0.0, 291.0, 265.0, 29.0, 21.0, 34.0)
     let muzzle = oval(p, 12.0, 300.0, 289.0, 17.0, 14.0, 16.0)
     let nose = oval(p, 0.0, 310.0, 301.0, 9.0, 6.0, 6.0)
-    let eye = oval(p, 25.0, 329.0, 269.0, 14.0, 11.0, 11.0)
+    // Let each eye follow the curve of the skull, just inside its socket.
+    let q = carve.at3(p.x, p.y - 0.15 * (p.x - 25.0), p.z + 0.38 * (p.x - 25.0))
+    let socket = oval(q, 25.0, 329.0, 283.0, 15.0, 11.0, 10.0)
+    let eye = oval(q, 25.0, 329.0, 270.0, 14.0, 11.0, 11.0)
     let height = carve.held((p.y - 346.0) / 59.0, 0.0, 1.0)
     let ear = oval(p, 36.0 + height * 21.0, 365.0, 227.0 - height * 14.0, 31.0 - 27.0 * height, 40.0, 19.0 - 13.0 * height)
     let hollow = oval(p, 44.0, 375.0, 236.0, 15.0, 26.0, 12.0)
     let cheeks = oval(p, 31.0, 308.0, 253.0, 30.0, 28.0, 25.0)
     let head = join(join(skull, cheeks, 14.0), carve.sdf_smax_cubic(ear, -hollow, 4.0), 10.0)
     let arch = oval(p, 26.0, 340.0, 264.0, 21.0, 10.0, 13.0)
-    let face = join(join(join(join(head, arch, 9.0), join(jaw, bridge, 9.0), 16.0), join(muzzle, nose, 3.0), 7.0), eye, 2.0)
+    let snout = join(join(jaw, bridge, 9.0), join(muzzle, nose, 3.0), 7.0)
+    let brow = join(join(head, arch, 9.0), snout, 16.0)
+    let face = join(carve.sdf_smax_cubic(brow, -socket, 4.0), eye, 3.0)
     if p.z < 255.0 || p.y > 320.0 || p.y < 263.0 { return face }
     let width = carve.mix(1.47, 1.21, carve.ramp(24.0, 86.0, p.x))
     let arc = p.sub(carve.at3(0.0, 3.5 * (carve.ramp(14.0, 95.0, p.x) * 3.14).sin(), 0.0))
@@ -169,9 +174,12 @@ priv fn face(p: carve.V3) -> f32 {
 
 priv fn fur(p: carve.V3) -> f32 {
     if p.z > 257.0 && oval(carve.at3(p.x.abs(), p.y, 0.0), 25.0, 329.0, 0.0, 16.0, 12.0, 1.0) < 0.0 { return 0.0 }
-    let down = carve.ramp(210.0, 120.0, p.y) * carve.ramp(-260.0, -180.0, p.z)
-    let fine = carve.ramp(226.0, 286.0, p.z)
-    (1.0 - 0.49 * fine) * carve.Noise { seed: 8 }.perlin3(p.x * 0.53, p.y * (0.47 - 0.4 * down) - p.z * 0.15, p.z * (0.08 + 0.44 * down)).value
+    // Blend the two directions of the hair where the leg meets the flank.
+    let down = carve.ramp(220.0, 163.0, p.y) * carve.ramp(-239.0, -180.0, p.z)
+    let n = carve.Noise { seed: 8 }
+    let flank = n.perlin3(p.x * 0.64, p.y * 0.6 - p.z * 0.18, p.z * 0.085).value
+    let leg = n.perlin3(p.x * 0.64, p.y * 0.08, p.z * 0.6 - p.y * 0.04).value
+    (1.0 - 0.5 * carve.ramp(226.0, 286.0, p.z)) * carve.mix(flank, leg, down)
 }
 priv fn coat(p: carve.V3) -> carve.Paint {
     let (x, y, z) = (p.x.abs(), p.y, p.z)
@@ -211,22 +219,32 @@ priv fn coat(p: carve.V3) -> carve.Paint {
         }
         if z > 258.0 {
             let dx = (x - 25.0) / 11.0
-            let dy = (y - 329.0 - 0.13 * (x - 25.0)) / 7.5
-            let lid = carve.at3(dx, dy, 0.0).length() + 0.22 * (dx * dy).abs()
-            color = carve.blend(color, milk, 0.49 * carve.ramp(1.84, 0.91, lid + tuft * 0.31))
+            let dy = (y - 329.0 - 0.15 * (x - 25.0)) / 7.5
+            let lid = carve.at3(dx, dy, 0.0).length() + 0.14 * (dx * dy).abs()
+            color = carve.blend(color, milk, 0.25 * carve.ramp(1.96, 1.15, lid + tuft * 0.4) * carve.ramp(0.7, -0.5, dy))
+            color = carve.blend(color, ink, 0.7 * carve.ramp(1.48, 1.06, lid + tuft * 0.18) * carve.ramp(-0.2, 0.5, dy))
             if lid < 1.09 {
                 let iris = carve.blend(carve.V3.srgb(207u8, 176u8, 90u8), carve.V3.srgb(75u8, 68u8, 41u8), carve.ramp(322.0, 334.0, y))
                 let pupil = (x - 23.5).abs() + 0.059 * (y - 329.0) * (y - 329.0)
                 let rays = (std.f32.atan2(dy, dx) * 31.0).sin()
-                color = carve.blend(ink.mul(0.08), iris.mul(0.86 + 0.26 * rays), carve.ramp(4.5, 5.2, pupil) * carve.ramp(1.09, 0.74, lid))
+                color = carve.blend(ink.mul(0.08), iris.mul(0.93 + 0.14 * rays), carve.ramp(4.0, 4.8, pupil) * carve.ramp(1.09, 0.74, lid))
                 if carve.at3(x - 25.0 + 3.0 * (if p.x < 0.0 { -1.0 } else { 1.0 }), y - 332.0, 0.0).length() < 0.91 { color = milk }
                 return carve.Paint { color, rough: 0.22 }
             }
         }
-        if z > 296.0 && x > 9.0 && y > 294.0 && y < 304.0 && (x * 1.14).cos() + (y * 1.34 + 0.28 * x).sin() > 1.28 { return carve.Paint { color: russet } }
-        if z > 300.0 && y > 305.0 + x * 0.52 && x < 10.0 { return carve.Paint { color: carve.V3.srgb(135u8, 72u8, 60u8), rough: 0.4 } }
-        if z > 291.0 && x < 20.0 && (x < 0.6 && y > 292.0 && y < 309.0 || (y - 292.0 + 1.9 * (x * 0.17).sin()).abs() < 0.78) { return carve.Paint { color: ink } }
+        if z > 300.0 && y > 305.0 + x * 0.52 && y < 314.0 && x < 9.0 {
+            let pit = carve.at3((x - 5.5) * 0.54, y - 310.0 - 0.37 * (x - 5.5), 0.0).length()
+            return carve.Paint { color: carve.blend(ink.mul(0.12), carve.V3.srgb(151u8, 81u8, 69u8), carve.ramp(0.72, 1.65, pit)), rough: 0.48 }
+        }
+        if z > 291.0 && x < 20.0 {
+            let lip = (y - 292.0 + 1.9 * (x * 0.17).sin()).abs()
+            let seam = if y > 292.0 && y < 309.0 { carve.low(x, lip) } else { lip }
+            let spots = (x * 1.14 + tuft).cos() + (y * 1.34 + 0.28 * x + fleck).sin()
+            let whiskers = carve.ramp(1.0, 2.0, spots) * carve.ramp(6.0, 11.0, x) * carve.ramp(7.0, 2.0, (y - 299.0).abs())
+            white = carve.mix(white, -6.0, 0.6 * whiskers)
+            if seam < 1.5 { return carve.Paint { color: carve.blend(ink, milk, carve.ramp(0.1, 1.6, seam)), rough: 0.72 } }
+        }
     }
     color = carve.blend(color, milk, carve.ramp(-5.0, 5.0, white + 14.0 * fleck + 5.0 * hair))
-    carve.Paint { color: color.mul(1.0 + hair * 0.88 + tuft * 0.51), rough: 0.83 }
+    carve.Paint { color: color.mul(1.0 + hair * 0.82 + tuft * 0.4), rough: 0.83 }
 }

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { flatten, measure, numbers, readGlb } from '../lib/glb.mjs';
 import { assemble } from '../lib/new.mjs';
-import { systemClang } from '../lib/tools.mjs';
+import { runBlood, systemClang } from '../lib/tools.mjs';
 import { game } from './kit.mjs';
 
 test('the cat has a coat, four moving paws and a tail', { skip: systemClang() < 16 && 'needs clang 16' }, async (t) => {
@@ -111,6 +111,28 @@ test('the cat has a coat, four moving paws and a tail', { skip: systemClang() < 
   for (const side of [-1, 1]) {
     assert.ok(points.some(([x, , z]) => side * x > 0.075 && z > 0.26), 'whiskers');
   }
+
+  // Sample the carving itself. The draft picture loses detail at this scale.
+  fs.appendFileSync(g.file('.orc/make/models/cat.blood'), `
+test "the eye sits under the brow and the nostrils are dark" {
+    assert face(carve.at3(25.0, 329.0, 282.0)) > 0.0
+    assert face(carve.at3(25.0, 329.0, 278.0)) < 0.0
+    assert coat(carve.at3(5.5, 310.0, 305.8)).color.x < 0.4 * coat(carve.at3(0.0, 310.0, 307.0)).color.x
+}
+
+test "the fur runs down the foreleg and stays off the eye" {
+    assert fur(carve.at3(25.0, 329.0, 281.0)) == 0.0
+    let (along, across) = (0.0f32, 0.0f32)
+    for i in 0..16u32 { for j in 0..16u32 {
+        let p = carve.at3(67.0, 143.0 + i.to_f32(), 94.0 + j.to_f32())
+        along += (fur(p) - fur(p.add(carve.at3(0.0, 0.5, 0.0)))).abs()
+        across += (fur(p) - fur(p.add(carve.at3(0.0, 0.0, 0.5)))).abs()
+    } }
+    assert across > 2.0 * along
+}
+`);
+  const samples = await runBlood(['test', 'models'], { cwd: g.file('.orc/make') });
+  assert.equal(samples.code, 0, samples.out + samples.err);
 });
 
 test('the cat in the game keeps up with the ground', { skip: systemClang() < 16 && 'needs clang 16' }, async (t) => {
