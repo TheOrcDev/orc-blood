@@ -64,9 +64,9 @@ const coming = {
 /** The bytes of an answer, told piece by piece as they arrive. Null when it breaks off. */
 async function pieces(name, answer) {
   try {
-    if (!answer.body) return new Uint8Array(await answer.arrayBuffer());
-    const parts = [], from = answer.body.getReader();
-    for (let r; !(r = await from.read()).done;) { parts.push(r.value); coming.heard(name, r.value.length); }
+    const parts = [], from = answer.body?.getReader();
+    if (!from) parts.push(await answer.arrayBuffer());
+    else for (let r; !(r = await from.read()).done;) { parts.push(r.value); coming.heard(name, r.value.length); }
     const whole = new Blob(parts), [a, b] = new Uint8Array(await whole.slice(0, 2).arrayBuffer());
     // orc publish packs the game and its models, and neither ever begins with these two bytes by itself
     return new Uint8Array(await (a === 0x1f && b === 0x8b && /\.(wasm|glb)$/.test(name) ? new Response(whole.stream().pipeThrough(new DecompressionStream('gzip'))) : whole).arrayBuffer());

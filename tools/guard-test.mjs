@@ -200,6 +200,17 @@ try {
   built('a short word behind its length', { 'a.wasm': Buffer.from([0, 255, 3, ...Buffer.from('Q7x'), 0x7f]) }, 1, 'line 4 of the list');
   built('a short word with two bytes a letter', { 'a.wasm': Buffer.concat([Buffer.from([0, 0]), Buffer.from('Q7x', 'utf16le'), Buffer.from([0, 0])]) }, 1, 'line 4 of the list');
   built('a short word, packed', { 'a.gz': zlib.gzipSync('Q7x\n') }, 1, 'line 4 of the list');
+  // Among packed bytes chance writes a short word now and then. Here it is done on purpose: bytes with the word in them that are a whole packed
+  // piece and unpack to something without it. A long word chance doesn't write.
+  { let x = 7; const any = (n) => Buffer.from(Array.from({ length: n }, () => (x = (Math.imul(x, 1103515245) + 12345) >>> 0) >>> 16 & 255));
+    const holds = (text) => { for (;;) { const way = Buffer.concat([Buffer.from([any(1)[0] & 248 | 3]), any(6), text, any(4), Buffer.alloc(3)]); try { const { buffer, engine } = zlib.inflateRawSync(way, { info: true }), used = way.subarray(0, engine.bytesWritten); if (used.includes(text) && !buffer.includes(text.subarray(1, 4))) { const end = Buffer.alloc(8); end.writeUInt32LE(zlib.crc32(buffer)); end.writeUInt32LE(buffer.length, 4); return Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 2, 3]), used, end]); } } catch { /* not a packed piece */ } } };
+    const short = holds(Buffer.from('\x03Q7x\x7f')), named = Buffer.concat([short.subarray(0, 10), Buffer.from('Q7x\0'), short.subarray(10)]); named[3] = 8;
+    built('a short word that chance writes among packed bytes', { 'a.wasm': short, 'b.glb': short }, 0);
+    built('a short word in the head of a packed file', { 'a.wasm': named }, 1, 'line 4 of the list');
+    built('a short word behind the end of a packed file', { 'a.wasm': Buffer.concat([short, Buffer.from('\0Q7x\0')]) }, 1, 'line 4 of the list');
+    built('a short word in the head of a second packed piece', { 'a.wasm': Buffer.concat([zlib.gzipSync('fine'), named]) }, 1, 'line 4 of the list');
+    built('a short word among packed bytes that are broken', { 'a.wasm': short.subarray(0, -1) }, 1, 'line 4 of the list');
+    built('a long word among packed bytes', { 'a.wasm': holds(Buffer.from('zorgblatt')) }, 1, 'line 2 of the list'); }
   built('a phrase over two lines, packed', { 'a.gz': zlib.gzipSync('red\nfox\n') }, 1, 'line 5 of the list');
   built('a phrase over two lines between other bytes', { 'a.wasm': Buffer.from('\0\x01red\nfox\0') }, 1, 'line 5 of the list');
   // found before those, and still
