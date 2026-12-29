@@ -15,8 +15,9 @@ pub struct Line { pub name: str, pub does: Does, pub points: Vec<(f32, f32, f32)
 @derive(Copy, Eq)
 pub enum Gait { Walk, Trot }
 /// What it can do. `.Go(name, gait, speed)`: a movement that goes round and round on the spot, for that many metres a second. `.Rest(name)`: it stands and
-/// breathes. `.Act(name, seconds, keys)`: poses in time, once through; see act.blood.
-pub enum Move { Go(str, Gait, f32), Rest(str), Act(str, f32, Vec<Key>) }
+/// breathes. `.GoWith` and `.RestWith`: the same with something that stays so all the while, `.Turn` and `.Hold`, one after the other: a weapon carried in both hands.
+/// `.Act(name, seconds, keys)`: poses in time, once through; see act.blood.
+pub enum Move { Go(str, Gait, f32), GoWith(str, Gait, f32, Vec<Do>), Rest(str), RestWith(str, Vec<Do>), Act(str, f32, Vec<Key>) }
 pub struct Figure { pub lines: Vec<Line>, pub moves: Vec<Move> }
 
 /// A turn as four numbers, as the file has it.
@@ -333,7 +334,7 @@ priv fn over_feet(w: Way, h: f32, round: f32, sink: f32) -> V3 { at3(w.sway * h 
 
 priv const EACH: f32 = 30.0
 /// One movement of a figure as its file has it, 30 moments a second, as the engine reads them.
-pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32) -> Track fails { Error } {
+pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) -> Track fails { Error } {
     if r.pairs == 0 { fail beyond("$name needs legs: a line that does .Leg") }
     let (w, h) = (way_of(gait, r.pairs == 1), r.tall)
     if !(speed > 0.0 && speed < 1000.0) { fail beyond("$name goes $speed metres a second: that has to be above 0") }
@@ -366,7 +367,7 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32) -> Track fails { Error
     for l in r.rows { if l.does == .Leg { for s in stays_of(w, l, r.pairs) { stays.push(s) } } }
     // the last moment is the first again
     let all: Vec<Vec<Stand>> = []
-    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink) ; all.push(now) }
+    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink) ; all.push(carried(r, name, now, with.view_of())?) }
     let (turns, by) = told(r, all)
     Track { name: name.clone(), round: true, seconds: steps / EACH, speed, moments: moments + 1, sink, held: stays, turns, by }
 }

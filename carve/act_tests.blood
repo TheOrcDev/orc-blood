@@ -55,7 +55,7 @@ test "in a leap everything leaves the ground, highest at its key, and is down at
 test "who rests stands on all feet, moves a little, and closes the round" {
     for lines in [person(), beast()] {
         let r = whole(lines)?
-        let t = rested(r, "Idle")
+        let t = rested(r, "Idle")?
         assert t.round
         let (first, last, half) = (put_together(r, t, 0), put_together(r, t, t.moments - 1), put_together(r, t, 40))
         for j in 0..first.len() {
@@ -89,4 +89,36 @@ test "who lies on the back has the knees above the ground" {
         Key { at: 0.7, does: [.Turn("hips", -88.0, 0.0, 0.0), .Body(0.0, -0.78, -0.50), .Put("leg.L", (0.14, 0.05, 0.38)), .Put("leg.R", (-0.12, 0.05, 0.30))], comes: .Hard },
     ])?
     for k in 0..t.moments { for name in ["leg.L.lower", "leg.R.lower"] { assert put_together(r, t, k)[index(r, name)].p.y > 0.05 } }
+}
+
+test "a weapon stays in both hands while it walks, runs and rests, and the feet stay where they are" {
+    let lines = person()
+    lines.push(line("haft", .Stiff, [(-0.22, 0.74, 0.03), (-0.22, 0.74, 0.9)], 0.02, false))
+    lines[lines.len() - 1].on = "arm.R"
+    let r = whole(lines)?
+    let grip = (0.16f32, 0.02f32, 0.10f32)
+    let with: Vec<Do> = [.Hold("arm.R", "chest", (-0.10, -0.30, 0.28)), .Turn("arm.R.hand", 0.0, 20.0, 0.0), .Hold("arm.L", "arm.R.hand", grip)]
+    let (left, right, chest, haft) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"), index(r, "chest"), index(r, "haft"))
+    for (t, bare) in [(tracked(r, "Walk", .Walk, 1.3, with.clone())?, tracked(r, "Walk", .Walk, 1.3)?), (tracked(r, "Run", .Trot, 3.4, with.clone())?, tracked(r, "Run", .Trot, 3.4)?), (rested(r, "Idle", with.clone())?, rested(r, "Idle")?)] {
+        let held_so = put_together(r, t, 0)[right].q.back().of(put_together(r, t, 0)[haft].p.sub(put_together(r, t, 0)[right].p))
+        for k in 0..t.moments {
+            let (now, free) = (put_together(r, t, k), put_together(r, bare, k))
+            assert now[left].p.distance(now[right].p.add(now[right].q.of(v(grip)))) < 0.002
+            assert now[right].p.distance(now[chest].p.add(now[chest].q.of(at3(-0.10, -0.30, 0.28)))) < 0.002
+            assert now[right].q.back().of(now[haft].p.sub(now[right].p)).distance(held_so) < 0.001
+            for j in 0..r.names.len() { if std.text.ends_with(r.names[j], ".foot") { assert now[j].p.distance(free[j].p) < 0.0005 } }
+        }
+    }
+    // the same in an act, where the one that is held is itself held
+    let act = acted(r, "Lift", 0.6, [Key { at: 0.0, does: [.Hold("arm.L", "arm.R.hand", grip), .Hold("arm.R", "chest", (-0.10, -0.30, 0.28))] }, Key { at: 0.6, does: [.Hold("arm.R", "chest", (-0.10, 0.10, 0.30))] }])?
+    for k in 0..act.moments { let now = put_together(r, act, k) ; assert now[left].p.distance(now[right].p.add(now[right].q.of(v(grip)))) < 0.002 }
+}
+priv fn why_not_with(move d: Do) -> str { try { let _ = tracked(whole(person())?, "Walk", .Walk, 1.2, [d])? ; "" } catch { Error { detail, .. } => detail } }
+test "what can't go along with a gait is said" {
+    assert std.text.contains(why_not_with(.Turn("hips", 9.0, 0.0, 0.0)), "hangs on it")
+    assert std.text.contains(why_not_with(.Hold("leg.L", "chest", (0.0, 0.0, 0.0))), "only an arm")
+    assert std.text.contains(why_not_with(.Hold("arm.L", "arm.L.lower", (0.0, 0.0, 0.0))), "holds itself")
+    assert std.text.contains(why_not_with(.Hold("arm.L", "chest", (0.0, 0.0, 3.0))), "too short")
+    assert std.text.contains(why_not_with(.Crouch(0.5)), "belongs into an .Act")
+    assert why_not_with(.Turn("head", 0.0, 20.0, 0.0)) == ""
 }
