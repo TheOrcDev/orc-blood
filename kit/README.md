@@ -52,6 +52,8 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
 
 ## Saves
+
+`orc play` tries a save in memory. Its second run writes once a second and at the end. Fresh games try the last save and up to twelve damaged copies. LOOK means the game writes something different after reading its save. A trap or a refusal of its own save fails the play. No player's save is read or changed.
 What is to be there again at the next visit: how far somebody got, a best time, what was opened. Three things, and the page does the rest:
 ```blood
 kit.about("Three Moons").saves("three-moons", 1)      // a name for the save that stays when the game is renamed, and the version of its values

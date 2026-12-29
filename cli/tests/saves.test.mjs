@@ -338,3 +338,40 @@ test('one export without the other, a save without exports and an odd name are e
     assert.throws(() => new Game(m), (e) => /My Square/.test(e.message) && /small letters/.test(e.fix));
   } finally { for (const g of [half, none, odd]) g.end(); }
 });
+
+import { proveSave, written } from '../lib/prove-save.mjs';
+
+const saved = 'orc-save 1 1\nlevel 2\ncoins 1\nend 2\n';
+test('the game takes its own save and survives damaged ones in fresh instances', async () => {
+  const tried = [], freed = [];
+  const fresh = () => ({
+    i: {}, load(text) { tried.push(text); return text === saved; }, save: () => ({ text: saved }),
+    settle() {}, step() {}, problem() { return ''; }, free() { freed.push(this); },
+  });
+  assert.equal(await proveSave(saved, fresh), undefined);
+  assert.equal(tried[0], saved);
+  assert.ok(tried.includes(saved.slice(0, -1)) && tried.some((t) => t.includes('level -1')) && tried.some((t) => t.includes('coins word')));
+  assert.equal(new Set(freed).size, tried.length);
+  assert.equal(await proveSave('', () => assert.fail()), undefined);
+  assert.throws(() => written({ save: () => ({ wrong: 'best is infinite' }) }), /best is infinite/);
+  await assert.rejects(proveSave(saved, () => ({ ...fresh(), load: () => false })), /refused its own save/);
+  assert.match(await proveSave(saved, () => ({ ...fresh(), save: () => ({ text: 'different' }) })), /different save/);
+  await assert.rejects(proveSave(saved, () => ({
+    ...fresh(), load(text) { this.bad = text.includes('level -1'); return true; },
+    step() { if (this.bad) throw new GameError('trap'); },
+  })), /level set to -1.*trap/);
+});
+
+test('orc play tries the save after a clean replay and tells a load that traps', async () => {
+  for (const bad of [false, true]) {
+    const g = saver(({ swap, write }) => {
+      if (bad) swap('game/web.blood', 'text == "trap"', 'text == "mark=6"');
+      write('plays/save.play', 'hold right 6\nexpect steps = 6\n');
+    });
+    try {
+      const { json } = await g.orc('play', 'save', '--json');
+      assert.equal(json.verdict, bad ? 'fail' : 'pass', JSON.stringify(json));
+      if (bad) assert.match(json.problems[0].what, /orc_load/);
+    } finally { g.end(); }
+  }
+});

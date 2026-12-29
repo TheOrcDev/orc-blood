@@ -1,5 +1,8 @@
 # Kit API, coordinates, and engine conventions
 
+For a game with saves, run `orc play` through a checkpoint. It tries the save and damaged copies in memory. Check a LOOK about changed values.
+
+
 Game code in ORC BLOOD is pure Blood (`caps: []`) implementing `impl kit.Game for Play` in `game/game.blood`. `kit/plain` turns a `kit.Picture` into a portable drawing command stream and WGSL shaders; neither `kit` nor `kit/plain` is tied to the browser. Leave `game/web.blood` untouched.
 
 In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
