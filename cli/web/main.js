@@ -45,7 +45,7 @@ async function open() {
   const host = new Host(device, canvas, note);
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words'), { url: imageUrl, note }) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -74,6 +74,22 @@ async function pieces(name, answer) {
   } catch { return null; }
 }
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
+const IMAGE_TYPES = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png' };
+const insideUrls = new Map();
+/** The address of an asset image for `Words`: direct URL on a host, or a cached blob URL from `orcInside` in a one-file page. */
+function imageUrl(path) {
+  const addr = address(path);
+  if (!globalThis.orcInside) return addr;
+  if (insideUrls.has(path)) return insideUrls.get(path);
+  const ext = path.slice(path.lastIndexOf('.') + 1);
+  const p = get(addr).then((a) => (a?.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => {
+    const u = b ? URL.createObjectURL(new Blob([b], { type: IMAGE_TYPES[ext] ?? 'application/octet-stream' })) : null;
+    insideUrls.set(path, u);
+    return u;
+  });
+  insideUrls.set(path, p);
+  return p;
+}
 async function file(path) {
   const name = `assets/${path}`, answer = await get(address(path)).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
   coming.done.add(name);
@@ -502,6 +518,7 @@ function driven({ game, host, words, module, letters, card }) {
       for (let i = 0; i < 8 && await settle(); i++) drawn = host.run(game.draw(width, height, 1));
       words.show(game.words(), width, height);
       await document.fonts.ready;      // a font comes only once a word uses it
+      await words.ready();
       await host.done();
       const stats = game.drawStats();
       return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), words: words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };

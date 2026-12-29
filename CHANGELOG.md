@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `p.words.image(corner, x, y, w, h, file, dim)` and `p.words.icon(corner, x, y, size, color, path)` draw asset images (`.webp`, `.jpg`, `.png` below `assets/`, including inside `--one-file` builds, with `dim` 1.0 full to 0.0 darkened) and safe 100x100 SVG paths in the display. The page reuses DOM elements across frames instead of rebuilding `#words` on every text change, and `orc see` waits for images to decode and reports icons or images that run past the picture's edge. Without these calls old games behave as before.
+
 ## 0.3.0 (2026-12-29)
 
 ### Breaks

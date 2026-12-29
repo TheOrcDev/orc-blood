@@ -469,3 +469,40 @@ test('orc_draw_stats reports light counts in orc see json and text output', asyn
     assert.ok(says(r.json, null, /orc_draw_stats\.lights/), JSON.stringify(r.json));
   } finally { hb.end(); }
 });
+
+const TINY_RED_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+
+test('orc see decodes HUD images before draw resolves, reports missing/corrupt images once, and hints on image/icon overrun', async () => {
+  // 1. Valid image decodes before screenshot and an edge-overflowing image + icon emit overrun hints.
+  const ok = game(({ swap }) => {
+    swap('game/web.blood', 'text b 0 4 6 ffcc00ff <b>not bold</b>',
+      'image tl 2 2 20 12 ui/red.png\\nimage tr -5 2 10 10 ui/red.png\\nicon br -4 2 8 ffffffff M0 0L100 0L50 100Z');
+  });
+  fs.mkdirSync(ok.file('assets/ui'), { recursive: true });
+  fs.writeFileSync(ok.file('assets/ui/red.png'), TINY_RED_PNG);
+  try {
+    const r = await ok.orc('see', '--size', '320x180', '--out', 'hud.png', '--json');
+    assert.equal(r.code, 0, JSON.stringify(r.json));
+    assert.ok(r.json.hints?.some((h) => /the image "ui\/red\.png" runs .* out of the picture/.test(h.what)), JSON.stringify(r.json.hints));
+    assert.ok(r.json.hints?.some((h) => /an icon runs .* out of the picture/.test(h.what)), JSON.stringify(r.json.hints));
+  } finally { ok.end(); }
+
+  // 2. Missing image and corrupt image fail orc see with one actionable problem each.
+  const bad = game(({ swap }) => {
+    swap('game/web.blood', 'text b 0 4 6 ffcc00ff <b>not bold</b>', 'image tl 2 2 12 12 ui/missing.png');
+  });
+  try {
+    const miss = await bad.orc('see', '--size', '320x180', '--json');
+    assert.equal(miss.code, 1, JSON.stringify(miss.json));
+    assert.equal(miss.json.problems.length, 1, JSON.stringify(miss.json.problems));
+    assert.ok(says(miss.json, /^assets\/ui\/missing\.png$/, /not there/), JSON.stringify(miss.json.problems));
+
+    fs.mkdirSync(bad.file('assets/ui'), { recursive: true });
+    fs.writeFileSync(bad.file('assets/ui/missing.png'), 'not a png');
+    const corrupt = await bad.orc('see', '--size', '320x180', '--json');
+    assert.equal(corrupt.code, 1, JSON.stringify(corrupt.json));
+    assert.equal(corrupt.json.problems.length, 1, JSON.stringify(corrupt.json.problems));
+    assert.ok(says(corrupt.json, null, /assets\/ui\/missing\.png didn't come/), JSON.stringify(corrupt.json.problems));
+    assert.match(corrupt.json.problems[0].fix, /valid \.webp, \.jpg or \.png/);
+  } finally { bad.end(); }
+});

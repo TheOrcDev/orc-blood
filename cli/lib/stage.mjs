@@ -6,7 +6,7 @@ import { CLI, launch } from './browser.mjs';
 import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 
-export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
+export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
 export const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
 
@@ -129,6 +129,12 @@ export class Stage {
       const unit = Math.min(innerWidth, innerHeight) / 100, boxes = [], out = [], clear = (colour) => /, 0\)$/.test(colour);
       for (const e of document.querySelector('#words').children) {
         const r = e.getBoundingClientRect(), look = getComputedStyle(e);
+        if (e.classList.contains('image') || e.classList.contains('icon')) {
+          if (r.width <= 0 || r.height <= 0) continue;
+          const over = Math.max(-r.left, r.right - innerWidth, -r.top, r.bottom - innerHeight) / unit;
+          if (over > 0.3) out.push({ says: e.dataset.file ?? 'icon', over: Math.round(over * 10) / 10, box: false, kind: e.classList.contains('image') ? 'image' : 'icon' });
+          continue;
+        }
         if (!e.classList.contains('text')) { if (!clear(look.backgroundColor)) boxes.push(r); continue; }
         if (clear(look.color) || !e.textContent.trim()) continue;
         // The end that the game fixed: the right one, the middle or the left one.

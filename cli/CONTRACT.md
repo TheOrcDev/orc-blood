@@ -111,20 +111,24 @@ wrong NAME WHY                  number: one of its numbers is infinite or none; 
 - The host says when sound may begin: after the first key or click, never in a hidden page, and not while it is muted. Once the game has asked for a sound, M mutes and unmutes, and the page remembers it. In a game that has `KeyM` in one of its actions, M is the game's, and there is no other way to mute it. Nothing of that comes back to the game. On a live page, `window.orcSound.stats()` counts how many sounds were asked for, started, dropped as late or unavailable.
 - In plays, `sound.NAME` is how often the game asked to begin a sound so far, after combining duplicates in a step and counting each new loop start: it follows `orc_heard`, never the browser's sound device, so plays stay the same on every computer. So no number of the game may begin with `sound.`.
 
-### Text and boxes
+### Text, boxes, icons and images
 
 UTF-8, one thing a line, drawn in this order, later ones on top:
 
 ```
-box  CORNER X Y W H ROUND RRGGBBAA
+box CORNER X Y W H ROUND RRGGBBAA
 text CORNER X Y SIZE RRGGBBAA the words, to the end of the line
+icon CORNER X Y SIZE RRGGBBAA PATH
+image CORNER X Y W H FILE [DIM]
 ```
 
 - `CORNER` is `tl t tr l c r bl b br`: top left, top middle, and so on to bottom right.
 - All lengths are in hundredths of the picture's shorter side, never in pixels.
-- `X` and `Y` go inwards from that corner or edge; from a middle they go right and down. The same point of the box or text is put there: `tr` puts its top right corner, `c` its middle.
-- `SIZE` is the height of the line. Colours are sRGB with alpha.
-- The page sets them as plain text, never as HTML.
+- `X` and `Y` go inwards from that corner or edge; from a middle they go right and down. The same point of the box, text, icon or image is put there: `tr` puts its top right corner, `c` its middle.
+- `SIZE` is the height of the line or the side of an icon; `W` and `H` are the width and height of a box or image. Colours are sRGB with alpha.
+- `PATH` is SVG path data on a 100 x 100 field (`fill-rule="evenodd"`): only the letters `MLHVCSQTAZ` (upper or lower), digits, space, comma, point and minus, at most 1,500 signs. Other signs are refused (`kit.Words.icon` leaves them out and reports a problem).
+- `FILE` is an image below `assets/` matching `[a-z0-9_/-]+\.(webp|jpg|png)`, with an optional `DIM` from `0` to `1` (`1` full, omitted means `1`, e.g. `0.35` to darken and desaturate unavailable skills). The page draws it as a reused `<img>` (`alt=""`), leaves a missing or unreadable file blank after noting it once, and serves it from inside the page in a one-file build.
+- The page sets texts as plain text, icons as an SVG `<path>` via `createElementNS`, and images as `<img>`, never as HTML. Older hosts that do not know `icon` or `image` lines refuse them in `orc_words`.
 
 ## A game's folder
 

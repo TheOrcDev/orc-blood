@@ -150,10 +150,15 @@ async function look(stage, { game, play, eyes, width, height, count, film, sound
         look = await stage.colours(plain ? png : await stage.bare());
         // The words are the same for every camera. One whose numbers run on is told once.
         if (!plain && !i) for (const t of await stage.overrun()) {
-          const key = t.says.replace(/\d+/g, '0');
+          const key = `${t.kind ?? 'text'}:${t.says.replace(/\d+/g, '0')}`;
           if (told.has(key)) continue;
           told.add(key);
-          hints.push({ where: several ? short(game, to) : `the picture after ${step} steps`, what: `the words ${JSON.stringify(t.says.length > 60 ? `${t.says.slice(0, 57)}...` : t.says)} run ${t.over} out of ${t.box ? 'the box they begin in' : 'the picture'}`, fix: `${t.box ? 'Make the box wider, the letters smaller or the words shorter' : 'Move them, or make them smaller or shorter'}. It is measured in hundredths of the picture's shorter side, as the game writes it.` });
+          const where = several ? short(game, to) : `the picture after ${step} steps`;
+          if (t.kind === 'image' || t.kind === 'icon') {
+            hints.push({ where, what: `${t.kind === 'image' ? `the image ${JSON.stringify(t.says)}` : 'an icon'} runs ${t.over} out of the picture`, fix: 'Move it, or make it smaller. It is measured in hundredths of the picture\'s shorter side, as the game writes it.' });
+          } else {
+            hints.push({ where, what: `the words ${JSON.stringify(t.says.length > 60 ? `${t.says.slice(0, 57)}...` : t.says)} run ${t.over} out of ${t.box ? 'the box they begin in' : 'the picture'}`, fix: `${t.box ? 'Make the box wider, the letters smaller or the words shorter' : 'Move them, or make them smaller or shorter'}. It is measured in hundredths of the picture's shorter side, as the game writes it.` });
+          }
         }
         const empty = emptiness(last, look);
         if (empty) empties.push({ where: several ? short(game, to) : `the picture after ${step} steps`, ...empty });
