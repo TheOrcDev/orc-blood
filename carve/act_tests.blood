@@ -244,3 +244,28 @@ test "a foot that is put into the air goes straight there, turned and folded as 
     assert std.text.contains(why_not([Key { at: 0.5, does: [.Lean("arm.R", 10.0)] }]), "four points")
 }
 priv fn paw(lean: f32) -> Vec<Key> { [Key { at: 0.5, does: [.Put("front.R", (-0.035, 0.07, 0.19)), .Lean("front.R", lean), .Turn("front.R.foot", 40.0, 0.0, 0.0)] }] }
+
+test "a tail follows alike, however finely it is divided" {
+    let six: Vec<V3> = [at3(0.0, 0.245, -0.18), at3(0.0, 0.24, -0.24), at3(0.0, 0.22, -0.30), at3(0.0, 0.21, -0.36), at3(0.0, 0.215, -0.42), at3(0.0, 0.23, -0.48)]
+    let rigs: Vec<Rig> = []
+    for parts in [1u64, 3] {
+        let points: Vec<(f32, f32, f32)> = []
+        for i in 0..5u64 { for k in 0..parts { let p = six[i].lerp(six[i + 1], k.to_f32() / parts.to_f32()) ; points.push((p.x, p.y, p.z)) } }
+        points.push((0.0, 0.23, -0.48))
+        let lines = [l.clone() for l in beast() if l.does != .Follow]
+        lines.push(line("tail", .Follow, points, 0.012, false))
+        rigs.push(whole(lines)?)
+    }
+    let keys: Vec<Key> = [Key { at: 0.30, does: [.Crouch(0.6)] }, Key { at: 0.55, does: [.Leap(0.19)] }, Key { at: 0.80, does: [.Crouch(0.7)] }, Key { at: 1.10, does: [.Stand] }]
+    let (few, many) = (acted(rigs[0], "Leap", 1.2, keys)?, acted(rigs[1], "Leap", 1.2, keys)?)
+    let (idle, other) = (rested(rigs[0], "Idle")?, rested(rigs[1], "Idle")?)
+    for (a, b, most) in [(few, many, 0.12f32), (idle, other, 0.05)] {
+        let worst: f32 = 0.0
+        for k in 0..a.moments {
+            let (one, two) = (put_together(rigs[0], a, k), put_together(rigs[1], b, k))
+            for i in 1..5u64 { worst = high(worst, one[index(rigs[0], "tail.${i + 1}")].p.distance(two[index(rigs[1], "tail.${i * 3 + 1}")].p)) }
+        }
+        // against the length of the tail
+        assert worst < most * 0.31
+    }
+}
