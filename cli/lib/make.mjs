@@ -101,7 +101,7 @@ export async function make(argv) {
     for (const [where, text] of shapes) { const wrong = beyond(text); if (wrong) return { problems: [{ where, what: wrong[0], fix: wrong[1] }] }; }
     lay(at, {
       'workspace.blood': `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["carve", "models", "made"]\n}\n`,
-      ...Object.fromEntries(filesIn(CARVE).filter((f) => !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
+      ...Object.fromEntries(filesIn(CARVE).filter((f) => /^\w+\.blood$/.test(f) && !f.endsWith('_tests.blood')).map((f) => [`carve/${f}`, fs.readFileSync(path.join(CARVE, f))])),
       // the shapes may reckon, and nothing else: Blood refuses to build one that takes itself more than this
       'models/package.blood': 'Package {\n    name: "models"\n    caps: [.Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }]\n}\n',
       ...Object.fromEntries(shapes),
