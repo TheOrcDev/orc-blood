@@ -34,6 +34,8 @@ pub struct Actor {
     pub color: Color = Color { r: 255, g: 255, b: 255 }
     pub glow: f32 = 0.0
     pub casts: bool = true
+    /// Whether what glows on it lights what is near it. false: it still glows, and takes none of the picture's lamps.
+    pub lights: bool = true
     priv file: str
     priv tall: f32
     priv at: Vec3

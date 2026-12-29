@@ -139,6 +139,8 @@ fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
     for a in picture.actors { c.knows(a, [], mut p) }
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
     for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
+    for s in picture.sprites_on { c.knows(s.by, [s.joint.clone()], mut p) }
+    for l in picture.lines { for e in [l.from.clone(), l.to.clone()] { if e.by is .Some(a) { c.knows(a, [e.joint.clone()], mut p) } } }
 }
 priv fn Cast.knows(c: Cast, a: kit.Actor, more: [str], mut p: Painter) {
     if !p.wrong.is_empty() { return }
@@ -169,11 +171,30 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
         picture.things.push(t)
     }
     for b in picture.borne {
-        let .Some((place, turn)) = c.hand(b.by, b.joint, true, picture.between) else { continue }
+        let .Some((place, turn)) = c.hand(b.by, b.joint, b.hangs, picture.between) else { continue }
         let l = b.lamp
         l.at = place.plus(turn.apply(b.lamp.at))
         picture.lamps.push(l)
     }
+    // before the painter hands the sprites over
+    for s in picture.sprites_on {
+        let .Some((place, turn)) = c.hand(s.by, s.joint, s.hangs, picture.between) else { continue }
+        let k = s.sprite
+        k.at = place.plus(turn.apply(s.sprite.at))
+        k.tail = place.plus(turn.apply(s.sprite.tail))
+        picture.sprites.push(k)
+    }
+    for l in picture.lines {
+        let .Some(from) = c.end(l.from, picture.between) else { continue }
+        let .Some(to) = c.end(l.to, picture.between) else { continue }
+        picture.sprites.push(l.sprite(from, to))
+    }
+}
+/// Where one end of a line is in the world. None while its figure's file isn't there.
+priv fn Cast.end(mut c: Cast, e: kit.End, between: f32) -> Option<kit.Vec3> {
+    let .Some(by) = e.by else { return .Some(e.at) }
+    let .Some((place, turn)) = c.hand(by, e.joint, e.hangs, between) else { return .None }
+    .Some(place.plus(turn.apply(e.at)))
 }
 /// Where a joint is, and how what is there is turned. None while the figure's file isn't there.
 priv fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -> Option<(kit.Vec3, kit.Turn)> {
@@ -219,7 +240,9 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, between: f32, mut p: Painter) {
     for x in [tint.x, tint.y, tint.z, glow] { c.looks.push(x) }
     let size = g.figure.size
     if a.casts { c.standing.push((kit.vec3(g.figure.at.x, g.figure.at.y + (g.low + g.tall * 0.5) * size, g.figure.at.z), g.tall * size)) }
+    // with `lights: false` it glows all the same, by its looks
     for w in g.glows {
+        if !a.lights { break }
         let at = g.figure.glows_at(w)
         // seen from any side it is about a quarter of its surface
         let gain = w.area * size * size * 0.25 * MADE_TO_SHINE * (1.0 + glow)
