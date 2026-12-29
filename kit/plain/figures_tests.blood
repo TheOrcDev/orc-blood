@@ -399,3 +399,42 @@ test "point turns the arm towards a place in the world and lets it go again" {
     s.cast.names(q, mut s.p)
     assert s.p.wrong.contains("missing")
 }
+
+test "the standing foot stays on its print in a turn, even if the first picture was skipped" {
+    let m = a_guest()
+    // Two straight legs, one foot down and going back, the other in the air.
+    for side in [-10.0f32, 10.0] {
+        let j = m.nodes.len()
+        m.nodes.push(a_node(if side < 0.0 { "left" } else { "right" }, .Some(0), v3(side, 90.0, 0.0)))
+        m.nodes.push(a_node(if side < 0.0 { "heel" } else { "toe" }, .Some(j), v3(0.0, -100.0, 0.0)))
+        for y in [90.0f32, -10.0] {
+            m.skins[0].joints.push(j + (if y < 0.0 { 1u64 } else { 0u64 }))
+            m.skins[0].inverse_bind.push(model.Trs { move_by: v3(-side, -y, 0.0) }.to_affine())
+            m.skins[0].reach.push(model.Box3 {})
+        }
+    }
+    m.meshes[0].skin[0] = 4
+    m.meshes[0].skin[12] = 6
+    m.clips = [model.Clip { name: "Walk", length: 1.0, loops: true, times: [0.0, 0.5, 1.0], bounds: model.Box3 {},
+        tracks: [model.Track { node: 6, path: .Move, step: false, first_key: 0, keys: 3, first_value: 0 }, model.Track { node: 8, path: .Move, step: false, first_key: 0, keys: 3, first_value: 9 }]
+        values: [0.0, -100.0, 25.0, 0.0, -100.0, -25.0, 0.0, -100.0, 25.0, 0.0, -80.0, 0.0, 0.0, -80.0, 0.0, 0.0, -80.0, 0.0] }]
+    let p = Painter.new(0)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    cast.enters(0, figure.of(move m)?, 0, mut p)
+    let s = Set2 { p, cast }
+    let a = post(2.0, kit.Vec3 {})
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    let at = kit.Vec3 {}
+    for i in 1..13u32 {
+        let way = kit.way_of(i.to_f32() * 0.03, 0.0)
+        at = at.plus(way.times(kit.STEP))
+        a.stride("Walk", 0.5, 1.0, 0.0)
+        a.step(at, way)
+    }
+    for k in [1.0f32, 0.0, 0.5] {
+        let _ = s.cast.stand_up(a, k)
+        assert close_to(s.spot(0, "heel", model.Vec3 {}), kit.vec3(0.1, 0.0, -0.25))
+        assert close_to(s.spot(0, "root", v3(0.0, -10.0, 0.0)), a.seen(k).at)
+    }
+}

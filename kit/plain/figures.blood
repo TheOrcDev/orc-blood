@@ -24,6 +24,7 @@ struct Guest {
     body: figure.Body
     /// Posed anew for every actor: it keeps nothing.
     figure: figure.Figure
+    feet: Option<figure.Feet> = .None
     /// Its lowest point at rest, and how tall it is, in the file's own units.
     low: f32
     tall: f32
@@ -226,11 +227,17 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     c.roles[r].guest[0].figure.at = model.Vec3 { x: s.at.x, y: s.at.y - feet, z: s.at.z }
     c.roles[r].guest[0].figure.front = m3(a.front)
     c.roles[r].guest[0].figure.turn = figure.facing(model.Vec3 { x: way.x, y: 0.0, z: way.z }).times(figure.facing(m3(a.front)).inverse())
-    c.roles[r].guest[0].pose(act)
+    c.roles[r].guest[0].pose(act, a.footprint(between))
     .Some(r)
 }
 priv fn cues_of(clips: [kit.SeenClip]) -> Vec<figure.Cue> { [figure.Cue { clip: q.clip.clone(), at: q.at, share: q.share, once: q.once } for q in clips] }
-priv fn Guest.pose(mut g: Guest, act: figure.Act) { g.figure.act(g.body, act) }
+priv fn Guest.pose(mut g: Guest, act: figure.Act, print: Option<kit.Print>) {
+    let .Some(p) = print else { g.figure.act(g.body, act) ; return }
+    if g.feet.is_none() { g.feet = .Some(g.body.feet()) }
+    let .Some(feet) = g.feet else { return }
+    let turn = figure.facing(m3(kit.way_of(p.yaw, 0.0))).times(figure.facing(g.figure.front).inverse())
+    g.figure.stride(g.body, act, feet, figure.Act { cues: cues_of(p.clips) }, m3(p.at), turn, p.much)
+}
 priv fn Cast.put(mut c: Cast, a: kit.Actor, between: f32, mut p: Painter) {
     let .Some(r) = c.stand_up(a, between) else { return }
     let number = (c.looks.len() / 4).to_u32()

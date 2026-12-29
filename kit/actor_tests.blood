@@ -364,3 +364,18 @@ test "the distance of a blended round is the mean of both strides" {
     a.step(HOME.plus(AHEAD.times(0.1)), AHEAD)
     assert (a.seen(1.0).clips[1].at - 0.025).abs() < 0.00001
 }
+
+test "the print changes when a foot lands between pictures, and goes with a jump" {
+    let a = actor("fox.glb", 1.0, HOME)
+    a.step(HOME, AHEAD)
+    a.stride("Walk", 1.0, 1.0, 0.0)
+    a.step(HOME.plus(AHEAD.times(0.45)), AHEAD)
+    a.stride("Walk", 1.0, 1.0, 0.0)
+    a.step(HOME.plus(AHEAD.times(0.55)), AHEAD)
+    let (.Some(before), .Some(after)) = (a.footprint(0.25), a.footprint(0.75)) else { assert false ; return }
+    assert before.at == HOME
+    assert after.at.far_from(HOME.plus(AHEAD.times(0.5))) < 0.00001
+    assert (after.clips[0].at - 0.5).abs() < 0.00001
+    a.jump_to(HOME)
+    assert a.footprint(1.0).is_none()
+}
