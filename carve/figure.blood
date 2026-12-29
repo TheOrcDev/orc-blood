@@ -5,9 +5,9 @@ namespace carve
 
 /// What a line of joints is for. `.Back`: from the hips to the chest. `.Neck`: from the chest over the head's joint to the end of the head. `.Leg`: from the top joint over
 /// knee and heel to the ball of the foot or the paw, or without the heel. `.Arm`: shoulder, elbow, wrist, and the fingers' end if it has a hand. `.Follow`: a
-/// tail or a chain, from where it hangs to its end. `.Stiff`: goes along with what it hangs on.
+/// tail or a chain, from where it hangs to its end. `.Swim`: a wave runs through it, sideways along z as in a snake or fish, up and down along x as in a wing. `.Stiff`: goes along with what it hangs on.
 @derive(Copy, Eq)
-pub enum Does { Back, Neck, Leg, Arm, Follow, Stiff }
+pub enum Does { Back, Neck, Leg, Arm, Follow, Stiff, Swim }
 /// `points`: joint after joint. `thick`: the radius of the body around them. `both`: the same once more on the other side. `on`: the name of the line that it hangs on, at
 /// the joint that is nearest; left out, it is the back, or the first line where there is none. `zone`: it moves only what the shape's own `zone` gives this number.
 pub struct Line { pub name: str, pub does: Does, pub points: Vec<(f32, f32, f32)>, pub thick: f32, pub both: bool = false, pub on: str = "", pub zone: u32 = 0 }
@@ -63,7 +63,7 @@ pub struct Track { pub name: str, pub round: bool, pub seconds: f32, pub speed: 
 priv fn beyond(detail: str) -> Error { err(ErrorKind.InvalidInput, detail) }
 priv fn named(name: str) fails { Error } { if name.len() == 0 || name.len() > 64 { fail beyond("the name of one of its moves has ${name.len()} letters: 1 to 64") } }
 priv fn stick(up: i32, at: V3, b: V3, r: f32, soft: f32) -> Bone { Bone { up, at: (at.x, at.y, at.z), a: (at.x, at.y, at.z), b: (b.x, b.y, b.z), r, soft: soft * r } }
-priv fn least(d: Does) -> u64 { match d { .Leg => 3, .Arm => 3, _ => 2 } }
+priv fn least(d: Does) -> u64 { match d { .Leg => 3, .Arm => 3, .Swim => 3, _ => 2 } }
 priv fn most(d: Does) -> u64 { match d { .Leg => 4, .Arm => 4, .Back => 8, .Neck => 6, _ => 24 } }
 /// What the joint number `i` of a line with `n` points is called.
 priv fn called(l: Line, i: u64, n: u64) -> str {
@@ -93,7 +93,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
         if l.both && (l.does == .Back || l.does == .Neck) { fail beyond("its line ${l.name} says both: a figure has one back, and a neck stands in the middle") }
         if n < least(l.does) || n > most(l.does) { fail beyond("its line ${l.name} has $n points: it needs ${least(l.does)} to ${most(l.does)}") }
         if !(l.thick > 0.0 && l.thick < 100.0) { fail beyond("thick of its line ${l.name} has to be above 0") }
-        let span: f32 = 0.0
+        let (span, flat): (f32, f32) = (0.0, 0.0)
         for i in 0..n {
             let p = v(l.points[i])
             if !(p.x.abs() <= 1000.0 && p.y.abs() <= 1000.0 && p.z.abs() <= 1000.0) { fail beyond("point $i of its line ${l.name} is no number, or further than 1000 m away") }
@@ -104,9 +104,11 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
                 let d = here.distance(there)
                 if !(d >= 0.0001) { fail beyond("two points of its line ${l.name} lie in the same place") }
                 span += d
+                flat += (here.x - there.x).abs() + (here.z - there.z).abs()
             }
         }
         longest = high(longest, span)
+        if l.does == .Swim && flat < 0.05 * span { fail beyond("its line ${l.name} stands upright: .Swim runs along z or along x, use .Follow for what hangs down") }
         if l.does == .Leg {
             let up = l.points[0].1 - l.points[n - 1].1
             if up <= 0.0 { fail beyond("its line ${l.name} is a leg and begins at the top: here its foot is higher") }
@@ -329,6 +331,7 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32) -> (Vec<Stand>, f
                 }
             }
             .Stiff => { for i in 0..n - 1 { all[first + i] = Stand { p: hung.p.add(hung.q.of(row.line[i].sub(row.line[0]))), q: hung.q } } }
+            .Swim => { swim_row(row, hung, w.gait, t, stride, true, mut all) }
             .Arm => {
                 // down at its side, and against the leg of its own side
                 let round = TAU * (t - lands(w.gait, 0, r.pairs, if row.side < 0.0 { -1.0 } else { 1.0 }) - w.duty * 0.5)
@@ -370,7 +373,10 @@ priv const EACH: f32 = 30.0
 /// One movement of a figure as its file has it, 30 moments a second, as the engine reads them.
 pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) -> Track fails { Error } {
     named(name)?
-    if r.pairs == 0 { fail beyond("$name needs legs: a line that does .Leg") }
+    if r.pairs == 0 {
+        if has_swim(r) { return tracked_swim(r, name, gait, speed, with.view_of())? }
+        fail beyond("$name needs legs or a wave: a line that does .Leg or .Swim")
+    }
     let (w, h) = (way_of(gait, r.pairs == 1), r.tall)
     if !(speed > 0.0 && speed < 1000.0) { fail beyond("$name goes $speed metres a second: that has to be above 0") }
     // how far the legs come at all while a foot stands
