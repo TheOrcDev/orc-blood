@@ -91,7 +91,8 @@ One number for all of it, in `cli/package.json`; everything else reads it there.
 - **What a game notices goes into `CHANGELOG.md` under "Unreleased", in the same commit.** Under "Breaks" stands what it was, what it is now, and exactly what to change in `game/`, so that an agent can do it without looking anything up.
 - **Breaking is:** a function, type or name of the kit or the packages that a game can call is gone or means something else; a command of `orc`, an option, an exit code or a field of its `--json` is gone or different; plays, `workspace.blood` or `engine/sums.json` are read differently; the number `ABI` in `cli/web/game.js` changes; a new version of Blood; the same game looks clearly different, or its plays end differently.
 - Below 1.0.0 a break raises the middle number (0.1.3, 0.2.0), all else the last one. From 1.0.0 on it is plain Semantic Versioning. When that is steady enough to be, the owner of the repo says.
-- To make one: `node tools/release.mjs prepare X.Y.Z`, look, commit, bring it to main. Then `node tools/release.mjs tag`: it runs every test and the guard, sets the tag, and names the command that pushes it. A tag that is out is never moved or deleted.
+- To make one: `node tools/release.mjs prepare X.Y.Z`, look, commit, and bring it to `main` through a pull request. Then `node tools/release.mjs tag`: it runs every test and the guard, sets the tag, and names the command that pushes it. A tag that is out is never moved or deleted.
 
-## Commits
-Small, one thing each, with explicit paths (`git add FILE`, not everything), and only with green tests. The message says what is different now. Never push with force.
+## Commits and pull requests
+- Small commits, one thing each, with explicit paths (`git add FILE`, not everything), and only with green tests. The message says what is different now.
+- `main` takes pull requests only: never push directly to `main`, never force push, and never move or delete a `v*` tag. We run the full tests and the guard over its history on every pull request, and merge after a review.
