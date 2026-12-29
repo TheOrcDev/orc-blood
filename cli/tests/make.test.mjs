@@ -144,6 +144,11 @@ test('names, joints and movements that don\'t fit are told in words', async () =
   // the line for the game: heights a second, seconds in a round, the second at which that foot lands; the triangle is 1 high
   const walk = await packed(part('hips chest', [['Walk', 0.8, good[2], [[1, 0.375, 0.9]], 1.54]]));
   assert.deepEqual({ ...walk.strides }, { Walk: 'g.thing.stride("Walk", 1.54, 0.8, 0.3)' });
+  // a snake or a bird holds no foot and needs the line as well, and so does one that walks with a hand on something; what stays where it is gets none
+  const creep = await packed(part('hips chest', [['Creep', 0.8, good[2], [], 1.54, 1], ['Coil', 0.8, good[2], [], 0, 2]]));
+  assert.deepEqual({ ...creep.strides }, { Creep: 'g.thing.stride("Creep", 1.54, 0.8, 0.0)' });
+  assert.ok(creep.told.some((l) => /so that it moves as fast as it goes: g\.thing\.stride\("Creep"/.test(l)), creep.told.join());
+  assert.deepEqual({ ...(await packed(part('hips chest', [['Carry', 0.8, good[2], [[1, 0, 1, 1]], 1.54, 1, 0.25]]))).strides }, { Carry: 'g.thing.stride("Carry", 1.54, 0.8, 0.2)' });
   assert.deepEqual({ ...walk.speeds }, { Walk: 1.54 });
   // the file says which joints are feet, and that a snake has none; of one whose movements are written by hand nobody knows
   const feet = async (...clips) => readGlb((await packed(part('hips chest', clips))).bytes).json.skins[0].extras?.feet;

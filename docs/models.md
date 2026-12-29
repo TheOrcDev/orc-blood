@@ -145,6 +145,15 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 - `.Go(name, gait, speed)`: `.Walk` or `.Trot`, on two legs a run, and how many metres a second. orc make tells the line for the game, such as `g.strider.stride("Walk", 0.79, 1.07, 0.0)`: with it the steps keep up with the ground that the actor covers, `kit/README.md`, "Figures". Far from the speed it was made for it looks like slow motion, so write another `.Go` for that; one that its legs can't do is refused with a word on what they can.
 - The joints are called `hips`, `back.1`, `chest`, `neck.1`, `head`, and for limbs `leg.L.upper`, `.lower`, `.heel`, `.foot` and `arm.L.upper`, `.lower`, `.hand`. `pose`, below, adds to what they do, such as a head that turns.
 
+### More legs, a gallop, and none at all
+
+- **Six and eight legs:** one `.Leg` line with `both: true` for each pair, in any order: orc sees by their place which is the front one. `.Walk` moves them one after the other, `.Trot` three and three, or four and four.
+- **`.Gallop`** is for four legs: the hind pair, then the front pair, and a leap between, as in `.Go("Gallop", .Gallop, 4.0)`. Two legs, and six or more, run with `.Trot`.
+- **`.Swim`: a wave runs through the line**, which has 3 to 24 points. Along z it goes sideways, for a snake or a fish: `carve.Line { name: "body", does: .Swim, points: [..], thick: 0.05 }`, with ten points or more for a long body. Along x it beats up and down: a wing is a line from the shoulder to its tip with `both: true`, and hangs on the back. A line that stands or hangs upright is no `.Swim` but a `.Follow`.
+- A figure without legs goes by its waves: `.Go("Slither", .Walk, 0.9)` takes a snake along its own track, and its belly doesn't slide sideways. `.Trot` makes its waves steeper, and wings beat faster. `.Rest` keeps it where it lies.
+- It gets the line for the game as well, `g.snake.stride("Slither", ..)`. That counts only the ground covered: a bird that hovers or climbs straight up stands still for it, and so do its wings. There use `g.bird.play("Fly")`.
+- orc make can't see whether something without feet sinks into the ground: look at its sheet.
+
 ### Blows, leaps, and things that open
 
 `.Rest("Idle")` stands and breathes. `.Act(name, seconds, keys)` goes from pose to pose, once, in at most 30 seconds. A key says at which second it is reached and what is different then; what it doesn't name stays as it was, and a foot stays on its print.
