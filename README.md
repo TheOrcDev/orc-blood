@@ -2,11 +2,11 @@
   <img src="docs/readme/header.webp" width="838" alt="ORC BLOOD: the head of an orc beside the name, on black, with blood dripping from the lower edge">
 </p>
 
-<h3 align="center">You say one sentence.<br>Your coding agent builds a small 3D game for the browser.</h3>
+<h3 align="center">You say one sentence.<br>Your coding agent builds a small 3D game.</h3>
 
 <p align="center">
   <a href="https://blood-lang.org/"><img alt="Made with Blood" src="https://shieldcn.dev/badge/made_with-Blood-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Droplet&amp;logoColor=ff6b63"></a>
-  <a href="https://caniuse.com/webgpu"><img alt="Runs in the browser, with WebGPU" src="https://shieldcn.dev/badge/runs_in-the_browser-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Gamepad2&amp;logoColor=ff6b63"></a>
+  <a href="https://caniuse.com/webgpu"><img alt="Ships with a WebGPU browser runner" src="https://shieldcn.dev/badge/ships_with-WebGPU_browser-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Gamepad2&amp;logoColor=ff6b63"></a>
   <a href="#from-nothing-to-a-game"><img alt="Works on Linux, Mac and Windows" src="https://shieldcn.dev/badge/works_on-Linux%2C_Mac_and_Windows-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Monitor&amp;logoColor=ff6b63"></a>
   <a href="#what-doesnt-yet"><img alt="State: early" src="https://shieldcn.dev/badge/state-early-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Sprout&amp;logoColor=ff6b63"></a>
   <a href="#licence"><img alt="Licence: MIT or Apache 2.0" src="https://shieldcn.dev/badge/licence-MIT_or_Apache_2.0-a80f16.svg?size=xs&amp;mode=dark&amp;split=true&amp;labelColor=26262b&amp;labelTextColor=f2ede4&amp;valueColor=ffffff&amp;labelOpacity=1&amp;logo=lu:Scale&amp;logoColor=ff6b63"></a>
@@ -16,7 +16,9 @@
 
 <p align="center"><b>Early version.</b> ORC BLOOD is experimental and not stable yet, and its graphics are still growing.</p>
 
-ORC BLOOD is a game engine for coding agents, written in [Blood](https://blood-lang.org/). Your agent writes the game, looks at pictures of it, plays it and checks it. There is no editor: everything goes through files and one command, `orc`. You play in your browser and say what should be different.
+ORC BLOOD is a game engine for coding agents, written in [Blood](https://blood-lang.org/). Your agent writes the game, looks at pictures of it, plays it and checks it. There is no editor: everything goes through files and one command, `orc`. Today you play in your browser and say what should be different.
+
+The engine core and your game are pure Blood (`caps: []`): they write a portable drawing command stream and WGSL shaders, and are not tied to the browser. What ships in `orc` today is the built-in WebGPU browser runner (`cli/web/`) and a headless software renderer (`orc see`). A native desktop or other host is meant to run the same games by reading [`cli/CONTRACT.md`](cli/CONTRACT.md), without changing game code; no native desktop runner ships in `orc` yet.
 
 <p align="center">
   <a href="docs/readme/our-game.webp"><img src="docs/readme/our-game.webp" width="804" alt="An orc in furs, seen from behind, walks over a snowy shore towards the sea, where low sun lies on the water and a rock arch stands in the haze"></a><br>
@@ -79,7 +81,7 @@ orc open my-game                 # play it in your browser, Ctrl+C ends it
 
 ORC BLOOD comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo. If PowerShell says that running scripts is disabled, write `orc.cmd` instead of `orc`.
 
-`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried. Without WebGPU the page says what to do.
+`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play with the built-in browser runner (`orc open` or `orc publish`), you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried. Without WebGPU the page says what to do.
 
 Then start your agent in `my-game` and tell it what the game should become. It finds its rules in `AGENTS.md` there.
 
@@ -104,6 +106,7 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 Games have models, figures that move by the clips in their file, light and shadows, also from lamps, wet floors that mirror, beams of light in dusty air, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
 
 ## What doesn't, yet
+- **No native desktop runner ships in `orc` yet.** The engine core and game code are pure Blood and not tied to the browser, so a native runner is meant to read the same [`cli/CONTRACT.md`](cli/CONTRACT.md) stream without changing game code, but today `orc` ships only the WebGPU browser runner (`cli/web/`) and headless software rendering (`orc see`).
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it. The only real graphics chip we have tried is in an Apple M4. It drew both games and our figures, and 203 light figures at once at 60 pictures a second. Dense models, weaker chips and Safari are not measured; `orc speed` tells you about yours.
 - **We have tried it on one Mac only**, that one, with macOS 26, **and on one Windows computer only**, with Windows 11: there `orc doctor`, the tests and both games run in software, and Slipstream has been played in Brave on a real graphics card, where it ran smoothly. Its speed is not measured.

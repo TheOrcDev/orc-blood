@@ -1,6 +1,6 @@
 # ORC BLOOD: for agents
 
-This repo is a game engine in the language [Blood](https://blood-lang.org/) and one command, `orc`, that does everything from files. It makes small 3D games for one player in the browser. What works and what doesn't stands in [README.md](README.md).
+This repo is a game engine in the language [Blood](https://blood-lang.org/) and one command, `orc`, that does everything from files. It makes small 3D games for one player. The engine core and games are pure Blood (`caps: []`) emitting a portable drawing command stream and WGSL shaders, not tied to the browser. Today `orc` ships with a built-in WebGPU browser runner (`cli/web/`) and headless software rendering (`orc see`); another host, such as a native desktop runner (not shipped in `orc` yet), is meant to read the same [`cli/CONTRACT.md`](cli/CONTRACT.md) stream without changing game code. What works and what doesn't stands in [README.md](README.md).
 
 **Do you want to make a game?** Don't work in here. Make a folder of its own and work there; it brings its own `AGENTS.md`:
 
@@ -20,8 +20,8 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `kit/plain/` | Paints a kit picture: writes the drawing commands and holds the shaders |
 | `figure/` | Figures with a skeleton |
 | `packages/` | Deeper parts: places and exact maths, textures, models, the command stream, sun, lens. **Copies**, see below |
-| `cli/` | The command `orc` in Node, without packages from outside. `cli/web/` is the page of every game |
-| `cli/CONTRACT.md` | What a game exports. Page, tools and kit all keep to it |
+| `cli/` | The command `orc` in Node, without packages from outside. `cli/web/` is the built-in WebGPU browser runner |
+| `cli/CONTRACT.md` | What a game exports. The browser runner, tools, kit and any other host keep to it |
 | `starters/` | Whole small games that `orc new` copies. `starters/art/` makes their models; its `sculpt.mjs` goes into every new game as `engine/art/` |
 | `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. [looks.md](docs/looks.md): how a game comes to look finished. `AGENTS.template.md`: the rules each new game gets |
 | `tools/` | The guard, what brings and checks the copies, and what makes a version |

@@ -226,7 +226,7 @@ pub fn check_pos(n: i64) fails { Bad } -> u64 {
 }
 ```
 
-### 11. No `std.io.println` — and no `std.sys.Stdio` inside browser game exports
+### 11. No `std.io.println` — and no `std.sys.Stdio` inside game exports
 
 Exported game functions may only need `extern service`, so `std.sys.Stdio` is refused in games. To inspect game state, report values in `numbers` and run `orc play --watch`. Use `dbg(expr)` only inside `blood test` (it prints nothing on Wasm or `--release`, and must be bound with `let _ = dbg(x)` if it is the last line of a test).
 

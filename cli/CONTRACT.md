@@ -1,10 +1,10 @@
 # What a game exports
 
-The start page, `orc see`, `orc play` and `orc check` can run any game that exports these functions. Contract version **1**. This file is the one place where it is written down.
+Any host that speaks this contract — today the built-in WebGPU browser runner, `orc see`, `orc play` and `orc check` — can run any game that exports these functions. Contract version **1**. This file is the one place where it is written down. A native desktop or other host (none ships in `orc` yet) is meant to run the same games without changing game code by calling these exports and playing the same drawing command stream and WGSL shaders.
 
 **The game never sees a clock.** The host calls `orc_step` sixty times for each second of game time, and drawing changes nothing. So the same seed and the same input give the same numbers and the same picture.
 
-A game is one WebAssembly module without imports:
+For the built-in browser runner and `orc`, a game builds to one WebAssembly module without imports:
 
 ```sh
 blood build game --release --emit cdylib --target wasm32-unknown-unknown -o game.wasm    # orc does this for you

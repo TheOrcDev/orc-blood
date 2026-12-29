@@ -1,6 +1,6 @@
 # ORC BLOOD
 
-> A game engine for coding agents, in the language Blood. An agent writes a small 3D game for one player in pure Blood (`caps: []`, portable drawing command stream and WGSL shaders), looks at pictures of it, plays it and checks it, all from files and with one command, `orc`. Today `orc` ships with a built-in WebGPU browser runner (`cli/web/`) and headless software rendering (`orc see`); another host (such as a native desktop runner, none shipped yet) can read the same `cli/CONTRACT.md` stream without changing game code. MIT or Apache 2.0.
+> A game engine for coding agents, in the language Blood. An agent writes a small 3D game for one player in pure Blood (`caps: []`, portable drawing command stream and WGSL shaders), looks at pictures of it, plays it and checks it, all from files and with one command, `orc`. Today `orc` ships with a built-in WebGPU browser runner (`cli/web/`) and headless software rendering (`orc see`); another host (such as a native desktop runner, none shipped yet) is meant to read the same `cli/CONTRACT.md` stream without changing game code. MIT or Apache 2.0.
 
 To make a game, on Linux x86-64, a Mac with Apple silicon or Windows x86-64, with Node 22 or newer and Git:
 
