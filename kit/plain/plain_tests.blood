@@ -895,18 +895,31 @@ impl kit.Game for BetweenHudGame {
     fn draw(g: Self, mut p: kit.Picture) {
         p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -5.0), 50.0)
         p.words.text(.TopLeft, 2.0, 2.0, 4.0, kit.rgb(0xFFFFFF), if p.between < 0.99 { "frac" } else { "full" })
+        if p.between > 0.5 { p.label(kit.vec3(0.0, 0.0, -4.0), 3.0, kit.rgb(0xFFFFFF), "Late") }
     }
     fn state(g: Self) -> kit.State { .Playing }
     fn numbers(g: Self, mut n: kit.Numbers) {}
     fn auto(g: Self) -> Option<kit.Moves> { .None }
 }
 
-test "plain.words keeps between=1.0 semantics for ordinary HUD after a fractional draw" {
+test "plain.words keeps between=1.0 for ordinary HUD and avoids ghost labels after a fractional draw" {
     let h = new_game<BetweenHudGame>(1, 0)
+    let buf: Vec<u8> = Vec.filled(1024, 0u8)
+    // Fractional draw at 0.25 draws no label: ordinary HUD still sees 1.0, and Late must NOT appear as a ghost label.
     draw<BetweenHudGame>(h, 640, 360, 0.25)
-    let buf: Vec<u8> = Vec.filled(512, 0u8)
-    let n = words<BetweenHudGame>(h, mut buf)
-    let text = if (try std.text.from_utf8_slice(buf[0..n.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    let n1 = words<BetweenHudGame>(h, mut buf)
+    let t1 = if (try std.text.from_utf8_slice(buf[0..n1.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert t1.contains(" full\n") && !t1.contains(" frac\n") && !t1.contains(" Late\n")
+    // Fractional draw at 0.75 draws Late: ordinary HUD still sees 1.0, and Late appears.
+    draw<BetweenHudGame>(h, 640, 360, 0.75)
+    let n2 = words<BetweenHudGame>(h, mut buf)
+    let t2 = if (try std.text.from_utf8_slice(buf[0..n2.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert t2.contains(" full\n") && !t2.contains(" frac\n") && t2.contains(" Late\n")
+    // After step() without a draw(), words() falls back to picture(1.0) and places Late.
+    draw<BetweenHudGame>(h, 640, 360, 0.25)
+    step<BetweenHudGame>(h, kit.Moves {})
+    let n3 = words<BetweenHudGame>(h, mut buf)
+    let t3 = if (try std.text.from_utf8_slice(buf[0..n3.to_u64()])) is .Ok(s) { s.clone() } else { "" }
     free<BetweenHudGame>(h)
-    assert text.contains(" full\n") && !text.contains(" frac\n")
+    assert t3.contains(" full\n") && t3.contains(" Late\n")
 }
