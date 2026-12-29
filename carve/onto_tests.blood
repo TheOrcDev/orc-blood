@@ -215,3 +215,13 @@ test "bad external lines, shapes with joints, and corrupt rest files are refused
     } catch { Error { detail, .. } => detail }
     assert std.text.contains(bad_shape, "Shape uses points")
 }
+test "every joint of a snake in a file moves with its wave, the last one too" {
+    let joints: Vec<(i32, (f32, f32, f32), str)> = [(i - 1, (0.0, 0.05, 1.0 - 0.1 * i.to_f32()), "bone$i") for i in 0..12i32]
+    let sk = read_rest(rest_bytes_of(joints.view_of()))?
+    let (r, sk_map) = rig_onto(Figure { lines: [Line { name: "body", does: .Swim, joints: ["bone$i" for i in 0..12i32] }], moves: [] }, sk)?
+    assert r.bones.len() == 12 && sk_map.len() == 12 && r.names[11] == "bone11"
+    let t = moved(r, .Go("Creep", .Walk, 0.6))?
+    let (low_x, high_x): (f32, f32) = (1.0, -1.0)
+    for k in 0..t.moments { let x = put_together(r, t, k)[11].p.x ; low_x = low(low_x, x) ; high_x = high(high_x, x) }
+    assert high_x - low_x > 0.05
+}

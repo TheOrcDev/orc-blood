@@ -158,7 +158,7 @@ test "wings along x beat up and down symmetrically with a wave from shoulder to 
 
 test "a legless snake and bird rest without sinking and sway their .Swim lines" {
     for lines in [snake(true), bird()] {
-        let r = rig(Figure { lines, moves: [] })?
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
         let idle = rested(r, "Idle")?
         assert idle.round
         let (first, last, moved_far): (Vec<Stand>, Vec<Stand>, f32) = (put_together(r, idle, 0), put_together(r, idle, idle.moments - 1), 0.0)
@@ -292,10 +292,14 @@ test "two single legs land half a round apart, and four single legs keep shoulde
     let (w2, _, d2) = slid(r2, t2)
     assert w2 < 0.0005 * r2.tall
     assert d2 < 0.0005 * r2.tall
+    // a heel rolls first and lies still a little later, on both sides alike
+    let (left, right): (f32, f32) = (-1.0, -1.0)
     for h in t2.held {
-        if r2.names[h.joint] == "leg_l.heel" { assert h.from < 0.001 }
-        if r2.names[h.joint] == "leg_r.heel" { assert (h.from - 0.5).abs() < 0.001 }
+        if r2.names[h.joint] == "leg_l.heel" { left = h.from }
+        if r2.names[h.joint] == "leg_r.heel" { right = h.from }
     }
+    assert t2.lands < 0.001 && left >= 0.0 && left < 0.2
+    assert (right - left - 0.5).abs() < 0.001
     let bad2 = try { let _ = tracked(r2, "Gallop", .Gallop, 3.0)? ; "" } catch { Error { detail, .. } => detail }
     assert std.text.contains(bad2, ".Trot")
 

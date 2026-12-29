@@ -45,9 +45,9 @@ priv fn read_rest(raw: [u8]) -> Skeleton fails { Error } {
     Skeleton { up, at: at_pos, names }
 }
 
-priv fn min_joints(d: Does) -> u64 { match d { .Back => 2, .Leg => 3, .Arm => 3, _ => 1 } }
+priv fn min_joints(d: Does) -> u64 { match d { .Back => 2, .Leg => 3, .Arm => 3, .Swim => 2, _ => 1 } }
 priv fn max_joints(d: Does) -> u64 { match d { .Back => 8, .Leg => 4, .Arm => 4, .Neck => 5, _ => 23 } }
-priv fn needs_tip(d: Does) -> bool { match d { .Neck | .Follow | .Stiff => true, _ => false } }
+priv fn needs_tip(d: Does) -> bool { match d { .Neck | .Follow | .Stiff | .Swim => true, _ => false } }
 
 priv fn join_names(names: [str]) -> str {
     let out = ""
@@ -222,9 +222,11 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
     let (tracks, sk_map, rig_opt): (Vec<Track>, Vec<u64>, Option<Rig>) = ([], [], .None)
     if f.figure() is .Some(fig) {
         let (r, m) = rig_onto(fig, sk)?
+        let told: u64 = 0
         for mv in fig.moves {
             let t = moved(r, mv)?
             named(t.name)?
+            told = within_all(told, t.moments, r.bones.len())?
             tracks.push(t)
         }
         rig_opt = .Some(r)

@@ -132,8 +132,8 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                 }
                 .Elbow(limb, way) => { let i = limb_of(r, name, limb)? ; now.elbows[i] = pointed(r, name, i, limb, way)? }
                 .Late(joint, by) => {
-                    if !(by >= 0.0 && by <= 1.0) { fail beyond("$name has $joint come $by s later: 0 to 1") }
                     let j = joint_of(r, name, joint)?
+                    if !(by >= 0.0 && by <= 1.0) { fail beyond("$name has $joint come $by s later: 0 to 1") }
                     now.lates[j] = by
                     late = high(late, by)
                 }
@@ -145,7 +145,7 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                     if j >= r.rows[l].first && j < r.rows[l].first + joints_of(r.rows[l]) { fail beyond("in $name $limb holds itself") }
                     now.aims[l] = .By(j, number(name, key.at, v(place), 1000.0)?)
                 }
-                .Free(limb) => { let i = limb_of(r, name, limb)? ; now.aims[i] = .Free ; now.elbows[i] = at3(0.0, 0.0, 0.0) }
+                .Free(limb) => { let i = limb_of(r, name, limb)? ; now.aims[i] = .Free ; now.elbows[i] = at3(0.0, 0.0, 0.0) ; now.leans[i] = 0.0 }
                 .Crouch(much) => {
                     let m = held(number(name, key.at, at3(much, 0.0, 0.0), 1000.0)?.x, 0.0, 1.0)
                     now.body.y = -0.38 * r.tall * m
@@ -470,7 +470,7 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
     let (turns, by) = told(r, moments)
     Track { name: name.clone(), round: false, seconds: steps / EACH, speed: 0.0, moments: count, sink: 0.0, held: stays, turns, by }
 }
-priv fn wrist_of(l: Row) -> u64 { if l.does == .Arm { l.first + 2 } else { l.first } }
+priv fn wrist_of(l: Row) -> u64 { if l.does == .Arm { l.first + 2 } else if l.does == .Leg { l.first + l.line.len() - 1 } else { l.first } }
 priv fn print(a: Aim, rest: V3) -> V3 { match a { .At(p) => p, .Free => rest, .By(_, _) => rest.add(at3(0.0, 1.0e6, 0.0)) } }
 /// How far the limb of a line reaches from its top; an arm to its wrist.
 priv fn Rig.reach(r: Rig, i: u64) -> f32 { let l = r.rows[i].line ; let d: f32 = 0.0 ; for k in 1..(if r.rows[i].does == .Arm { 3 } else { l.len() }) { d += l[k].distance(l[k - 1]) } ; d }
@@ -593,6 +593,12 @@ pub fn rested(r: Rig, name: str, with: Vec<Do> = []) -> Track fails { Error } {
     let n = moments.len()
     let (turns, by) = told(r, moments)
     Track { name: name.clone(), round: true, seconds: 4.0, speed: 0.0, moments: n, sink: 0.0, held: with_hands(r, stays, with.view_of()), turns, by }
+}
+/// All movements of a figure together: some 30 bytes for each joint and moment, and all of it stands in memory and in a file before orc looks at it.
+priv fn within_all(told: u64, moments: u64, joints: u64) -> u64 fails { Error } {
+    let all = told + moments * joints
+    if all > 1000000 { fail beyond("all its movements together are too long: $joints joints for ${all / joints} moments, 30 a second. At most 1000000 of both multiplied: fewer or shorter moves, or fewer joints") }
+    all
 }
 /// One of the things it can do.
 pub fn moved(r: Rig, m: Move) -> Track fails { Error } {

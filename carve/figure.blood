@@ -267,7 +267,11 @@ priv fn stays_of(w: Way, row: Row, pairs: u64) -> Vec<Held> {
 /// The joint between two bones of the lengths `a` and `b`, from `top` on `far` metres `along`; it stands out to the side `out`, or to `or` where that tells nothing.
 priv fn between(top: V3, along: V3, far: f32, a: f32, b: f32, out: V3, or: V3) -> V3 {
     let (one, other) = (out.sub(along.mul(out.dot(along))), or.sub(along.mul(or.dot(along))))
-    let side = if one.length() > 0.00001 { one.unit() } else { other.unit() }
+    let side = if one.length() > 0.00001 { one.unit() } else if other.length() > 0.00001 { other.unit() } else {
+        // both ways lie along the limb itself: back, or down where it reaches ahead
+        let third = if along.z.abs() < 0.9 { at3(0.0, 0.0, -1.0) } else { at3(0.0, -1.0, 0.0) }
+        third.sub(along.mul(third.dot(along))).unit()
+    }
     let x = if far > 0.000001 { (a * a - b * b + far * far) / (2.0 * far) } else { 0.0 }
     top.add(along.mul(x)).add(side.mul(std.f32.sqrt(high(a * a - x * x, 0.0))))
 }

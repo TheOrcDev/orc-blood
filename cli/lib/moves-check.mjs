@@ -325,9 +325,10 @@ function judged(it, clip, own) {
   // feet that stand
   for (const [g, { node: hand, on, from, to }] of grips.entries()) {
     let first = -1, most = 0, at = 0;
+    const within = (i, lap) => { const s = when(i) / end + lap; return s >= from - NEAR && s <= to + NEAR; };
+    // halfway to a moment in which it holds nothing yet, or no more, it is not there either
     for (const lap of isRound(own) ? [0, 1] : [0]) for (let i = lap; i < count; i++) {
-      const s = when(i) / end + lap;
-      if (s < from - NEAR || s > to + NEAR) continue;
+      if (!within(i, lap) || (i % 2 !== 0 && !(within(i - 1, lap) && within(i + 1, lap)))) continue;
       if (first < 0) first = i;
       const far = Math.hypot(...[0, 1, 2].map((k) => grip[g][i * 3 + k] - grip[g][first * 3 + k]));
       if (far > most) [most, at] = [far, when(i)];

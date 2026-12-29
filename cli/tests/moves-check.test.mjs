@@ -118,6 +118,10 @@ test('a hand that holds something goes with it, and is told of when it slips', (
   assert.deepEqual(told(swing(0), clips), []);
   assert.deepEqual(told(swing(0.05), clips), ['the clip Swing: hand slips 50 mm at 1 s on sword, which it holds']);
   assert.match(told(swing(0), [{ ...clips[0], held: [{ node: 2, from: 0, to: 1 }] }]).join(), /hand slips .* from where it holds on/, 'and without `on` it has to stand in the world');
+  // it takes hold and lets go between two moments: halfway to a hand that is still elsewhere nothing is held
+  const held = with_(0), grabs = (t) => held(t).map((x, i) => x + (i === 0 && (t < 0.35 || t > 0.65) ? 0.3 : 0));
+  const late = figure({ joints, skin, triangles, clips: [{ name: 'Swing', seconds: 1, by: { hand: grabs }, turn: { sword: (t) => about(0, 0, 1, 90 * t) } }] });
+  assert.deepEqual(told(late, [{ ...clips[0], held: [{ node: 2, from: 0.35, to: 0.65, on: 3 }] }]).filter((x) => x.includes('slips')), []);
 });
 
 test('of what goes over the ground without feet it says that it can\'t see whether that slips or sinks', () => {

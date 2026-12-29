@@ -25,9 +25,7 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
         let told: u64 = 0
         for m in c.moves {
             let t = moved(r, m)?
-            // some 30 bytes each: all of it stands in memory and in a file before orc looks at it
-            told += t.moments * r.bones.len()
-            if told > 1000000 { fail wrong("all its movements together are too long: ${r.bones.len()} joints for ${told / r.bones.len()} moments, 30 a second. At most 1000000 of both multiplied: fewer or shorter moves, or fewer joints") }
+            told = within_all(told, t.moments, r.bones.len())?
             tracks.push(t)
         }
         bones = r.bones.clone()

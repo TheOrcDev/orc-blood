@@ -162,7 +162,7 @@ test "a line that curls is turned at its end by as much as was said, a little in
 }
 test "a back, a neck, a leg and an arm don't curl: their joints go where the feet, the head and the hands need them" {
     for name in ["back", "neck", "leg.L", "leg.R", "arm.L", "arm.R"] {
-        let said = why_not([Key { at: 0.5, does: [.Curl(name, 0.0, 90.0, 0.0)] }])
+        let said = why_not([Key { at: 0.5, does: [.Curl(name.clone(), 0.0, 90.0, 0.0)] }])
         assert std.text.contains(said, "curls $name,")
         assert std.text.contains(said, "It has: none")
     }
@@ -372,4 +372,25 @@ test "a hand that holds something in a gait is on it, with its elbow where it is
 priv fn asks(n: u64, move of: str) -> Do {
     let at = (0.0f32, 0.0f32, 0.0f32)
     match n { 0 => .Turn(of, 1.0, 0.0, 0.0), 1 => .Curl(of, 1.0, 0.0, 0.0), 2 => .Put(of, at), 3 => .Hold("arm.L", of, at), 4 => .Hold(of, "chest", at), 5 => .Free(of), _ => .Lean(of, 1.0) }
+}
+test "all movements together have an end" {
+    assert within_all(990000, 100, 100)? == 1000000
+    let said = try { let _ = within_all(990000, 101, 100)? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "too long")
+}
+test "an elbow told to point along its own arm finds another way, and stays a number" {
+    let r = whole(person())?
+    let (top, elbow, wrist) = (index(r, "arm.L.upper"), index(r, "arm.L.lower"), index(r, "arm.L.hand"))
+    let t = acted(r, "Down", 1.0, [Key { at: 0.5, does: [.Elbow("arm.L", (0.0, -1.0, 0.0)), .Put("arm.L", (0.19, 1.00, -0.01))] }])?
+    for k in 0..t.moments { let now = put_together(r, t, k) ; assert now[elbow].p.length() < 3.0 && now[wrist].p.length() < 3.0 }
+    for along in [at3(0.0, -1.0, 0.0), at3(0.0, 1.0, 0.0)] { let p = between(at3(0.0, 1.0, 0.0), along, 0.4, 0.3, 0.3, along, at3(0.0, -1.0, 0.0)) ; assert (p.distance(at3(0.0, 1.0, 0.0)) - 0.3).abs() < 0.0001 }
+    let p = between(at3(0.0, 0.0, 0.0), at3(0.0, 0.0, 1.0), 0.4, 0.3, 0.3, at3(0.0, 0.0, 1.0), at3(0.0, 0.0, 1.0))
+    assert (p.length() - 0.3).abs() < 0.0001
+}
+test "a leg that is let go stands as at rest again" {
+    let r = whole(beast())?
+    let paw = index(r, "front.L.heel")
+    let end = put_together(r, acted(r, "Paw", 1.0, [Key { at: 0.4, does: [.Lean("front.L", -40.0)] }, Key { at: 0.8, does: [.Free("front.L")] }])?, 30)
+    let rest = put_together(r, acted(r, "None", 1.0, [Key { at: 0.8, does: [.Stand] }])?, 30)
+    assert end[paw].p.distance(rest[paw].p) < 0.0005
 }
