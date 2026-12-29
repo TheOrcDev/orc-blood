@@ -217,7 +217,7 @@ pub fn worn_by(bones: [Bone], p: V3, zone: u32 = 0) -> ([u8; 4], [f32; 4]) {
     for i in 0..bones.len() {
         let b = bones[i]
         let w = if far[i] > 1.0e29 { 0.0 } else { share(b, near, far[i]) }
-        let keeps = if b.side == 0.0 || body > 1.0e29 { 1.0f32 } else { ramp(0.0, 0.7, p.x / b.side) }
+        let keeps = if b.side == 0.0 || body > 1.0e29 { 1.0f32 } else { ramp(0.0, 1.0, p.x / b.side) }
         shares.push(w * keeps)
         lost += w * (1.0 - keeps)
         if b.side == 0.0 && far[i] < 1.0e29 { all += share(b, body, far[i]) }

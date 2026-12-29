@@ -138,7 +138,7 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 
 - **A line goes from joint to joint** through the middle of the body as you carved it, `thick` is the body's radius there, and `both` makes the same on the other side. Put its points where the joints are: a knee bends to the side to which it is already bent a little.
 - **Carve the soles down to the ground,** heel and ball: a foot comes down on its heel, and one that is carved higher hangs in the air there.
-- **Carve it with its limbs apart:** the arms a hand's breadth away from the body, tail and legs free of each other. Orc puts the arms down at its side for you. Where a hand touches the hip in the shape, they are one piece of skin, and the hand pulls the hip along as soon as it moves.
+- **Carve it with its limbs apart:** the arms a hand's breadth away from the body, tail and legs free of each other. Orc puts the arms down at its side for you. Where a hand touches the hip in the shape, they are one piece of skin, and the hand pulls the hip along as soon as it moves. The same with a beast's elbows under its chest: leave room between them, and look from below at the longest step.
 - `.Back` from the hips to the chest, lying for a beast and standing for what goes upright. `.Neck` from the chest over the joint of the head to the end of the head. `.Arm` shoulder, elbow, wrist, and the end of the hand if it has one. `.Leg` hip, knee, heel, ball of the foot; for a paw hip, knee, heel and paw; for a hoof or a peg three points are enough. `.Follow` a tail, from its root to its tip. `.Stiff` goes along with what it hangs on.
 - **Parts of a machine are rigid:** give the parts numbers in the shape's own `zone`, and each line the number of the part that it moves, `zone: 3`. Then the boom takes no skin of the cab along. Carve them a little into each other, so that no gap shows where one turns.
 - A line hangs on the nearest joint of the back. If it is another one, name that: `on: "neck"` for an ear.
@@ -158,14 +158,17 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
             ])]
 ```
 
-- `.Turn(joint, x, y, z)`: degrees from how it stands or hangs: x tips it ahead, y turns it to its left, z tips it to its right. All around is 360.
+- `.Turn(joint, x, y, z)`: degrees from how it stands or hangs: x tips it ahead, y turns it to its left, z tips it to its right. All around is 360. `.Curl(line, x, y, z)` shares it out over a whole line, for a tail or a snake that rolls up.
 - `.Put(limb, place)`: a wrist or the ball of a foot at a place, measured as in `lines`. `.Hold(limb, joint, place)`: a wrist beside a joint, and it goes along with it, such as the second hand on a haft: `.Hold("arm.L", "arm.R.hand", (0.0, 0.0, 0.2))`. `.Free(limb)`: neither any more.
-- `.Body(x, y, z)` moves the hips, `.Crouch(0.6)` and `.Sit` lower them, `.Leap(0.5)` is the highest moment of a leap and the next key its landing. `.Stand`: all as at the begin.
+- `.Body(x, y, z)` moves the hips, `.Crouch(0.6)` and `.Sit` lower them, `.Leap(0.5)` is the highest moment of a leap and the next key its landing. It draws the feet up by itself; one that the same key `.Put`s goes exactly there and up with the leap, so a pounce can stretch. `.Lean("front.R", -40.0)` folds the last piece of a leg back over the paw, and `.Turn("front.R.foot", x, ..)` pitches the paw. `.Stand`: all as at the begin.
 - `comes` says how a key is reached: `.Soft`, `.Hard` for a blow, `.Over` a little too far and back, `.Even` for a wheel.
-- **Who carries something carries it always:** `.GoWith("Walk", .Walk, 1.2, [..])` and `.RestWith("Idle", [..])` take `.Turn` and `.Hold` that stay so all the while: first `.Hold("arm.R", "chest", ..)`, then the other hand on it.
+- **Who carries something carries it always:** `.GoWith("Walk", .Walk, 1.2, [..])` and `.RestWith("Idle", [..])` take `.Turn` and `.Hold` that stay so all the while: first `.Hold("arm.R", "chest", ..)`, then the other hand on it. A heavy weapon is livelier the other way round: a line of its own before the chest, `.Swing("axe", (3.0, 0.0, 6.0), 2, 0.1)` lets it heave twice in a round, by so many degrees and a tenth of a swing late, and both hands `.Hold` it.
+- **What is held can be let go:** a line that does `.Stiff` is held and put like a hand, by its first point: `.Hold("axe", "arm.R.hand", (0.0, 0.0, 0.0))`, and in a later key `.Put("axe", (0.6, 0.02, 0.3))` for the ground, where it stays.
 - A thing without legs is lines that do `.Stiff`, and an `.Act` with `.Turn`: a door, a crane, a wheel.
 - `.Follow` comes after by itself. What hangs straight down is a chain or a rope and swings by its weight, a metre of it back and forth in two seconds: give the act enough time to come to rest. Anything else is held as you carved it, like a tail.
 - A fall is an act whose last key lies on the ground.
+- A beast sits when `.Body` lowers the hips, `.Turn` tips the back up and the head back down; the feet keep their prints by themselves. For a pounce it sinks first, reaches ahead with `.Put` at the top of the leap, and gives at the knees as it lands. In the game it goes ahead only from takeoff to landing.
+- Short fur: the same short streaks in `paint` and in `dist`, one for the colour and one for the light. Leave the eyes smooth.
 
 ### A file with a skeleton of its own: orc move
 
