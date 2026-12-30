@@ -39,6 +39,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -147,6 +148,47 @@ let moved = kit.slide_on(middle, radius, go, velocity, solids, cave)
 - In a heightfield, `cols` and `rows` count vertices. Both must be at least two. The heights go from left to right along +x, then to the next row along +z. They are relative to the origin's height. The spacing in both directions must be positive. Each cell has a diagonal from its corner with least x and z to the one with greatest x and z. A sample gives the point on the triangle and the normal there, or nothing outside the grid.
 - A ray sees the front, as with `hits_triangle`. A swept ball sees either side. Hits at the same distance go to the triangle with the lower number. When walking or sliding, a solid wins a tie with a triangle. Keep the order of moving solids steady between steps.
 - On static ground, `hero.stands_on` and `moved.ground` count triangles starting at `solids.len()`. Read `hero.ground_surface` while on the ground to get the tag and grip without indexing the list of solids.
+
+## Locks
+
+`kit.keypad`, `kit.dial_lock`, and `kit.pin_lock` are a 3x4 keypad, the dial of a safe, and a lockpick. They need no actions beyond the directions, use, and back. Step one and draw it only while it is open.
+
+```blood
+// in `start`:
+let pad = kit.keypad("0451")
+
+// in `step`:
+let outcome = g.pad.step(i.pressed(LEFT), i.pressed(RIGHT), i.pressed(UP), i.pressed(DOWN), i.pressed(USE), i.pressed(BACK), i.now)
+match outcome {
+    .Opened => { g.pad_open = false ; s.play(.Win, kit.How {}) }
+    .Wrong => s.play(.Hit, kit.How { pitch: 0.6 })
+    _ => {}
+}
+// the dial of a safe, `kit.dial_lock(40, [8, 32, 4])`: right to 8, left to 32, right to 4, with use at each
+let outcome = g.dial.step(i.axis(LEFT, RIGHT), i.pressed(USE))
+// a lockpick, `kit.pin_lock(seed, "cellar door", 0.5, 3)`: steer the pick, then hold use
+let outcome = g.pin.step(i.axis(LEFT, RIGHT), i.holds(USE))
+
+// in `draw`:
+if g.pad_open { g.pad.draw(mut p.words) }
+```
+
+- **Mouse and finger** need `.mouse(.Point).even()` in `about()`, `.touch()` for a finger, and a window that isn't higher than wide. For the keypad it is enough to put `"Mouse0"` among the keys of `USE`. When it is opened again, call `g.pad.reset()`.
+- The dial and the lockpick know no pointer. Give `Mouse0` an action of its own, `CLICK`, and make a direction and a press out of it. The keypad then takes `i.pressed(USE) || i.pressed(CLICK)`:
+
+```blood
+// the dial: hold beside the number to turn that way, tap the number to take it
+let on_number = kit.over(i.now, 0.0, -0.5, 14.0, 12.0)
+let turn = if i.holds(CLICK) && !on_number { if i.now.point_x < 0.0 { -1.0f32 } else { 1.0 } } else { i.axis(LEFT, RIGHT) }
+let outcome = g.dial.step(turn, i.pressed(USE) || (i.pressed(CLICK) && on_number))
+// the lockpick: drag along its track, hold below it to turn the lock
+let on_track = kit.over(i.now, 0.0, -5.5, 46.0, 12.0)
+let steer = if i.holds(CLICK) && on_track { (i.now.point_x / 0.33 - g.pin.pick) * 20.0 } else { i.axis(LEFT, RIGHT) }
+let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
+```
+
+- Whoever turns the dial past a number goes round once more: the last turn has to be the right way. A slower dial, `i.axis(LEFT, RIGHT) * 0.5`, is easier to stop.
+- `dial.closeness` says how far the next number is, for a click or a tremble that lets a player feel it. The drawing shows neither that nor where the lockpick would open the lock. `pin.picks_left` is 0 when all are broken.
 
 ## Saves
 
