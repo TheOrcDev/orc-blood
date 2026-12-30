@@ -121,6 +121,7 @@ struct Painter {
     both: Vec<bool> = []
     cuts: Vec<Option<u32>> = []
     sets: Vec<PictureSet>
+    adjusted: bool = false
     store: Store
     saved: Vec<Option<Saved>> = []
     /// The next number of a picture or its group.
@@ -479,8 +480,16 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
             s.kept += n
         }
     }
-    if again && s.bytes != bytes { p.saved[t] = .Some(move s) ; return false }
+    if again {
+        if std.num.max(head.width, head.height) != s.side || bytes < s.kept { p.saved[t] = .Some(move s) ; return false }
+        let n = p.asked[t]
+        p.store.rooms[n].full = p.store.rooms[n].full - s.bytes + bytes
+        s.bytes = bytes
+    }
     if !again {
+        s.width = head.width
+        s.height = head.height
+        s.side = std.num.max(head.width, head.height)
         s.large = p.next
         p.next += 1
         s.slots = move waiting

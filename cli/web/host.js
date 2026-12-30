@@ -48,7 +48,7 @@ export class Host {
     this.oom = false;
     device.addEventListener('uncapturederror', ({ error }) => {
       if (this.oom) return;
-      const memory = error?.constructor?.name === 'GPUOutOfMemoryError';
+      const memory = error?.name === 'GPUOutOfMemoryError' || error?.constructor?.name === 'GPUOutOfMemoryError' || !!(globalThis.GPUOutOfMemoryError && error instanceof GPUOutOfMemoryError);
       if (memory) this.oom = true;
       onProblem({ kind: 'card', ...(memory && { memory: true }), text: error?.message || (memory ? 'out of graphics memory' : 'graphics card error') });
     });

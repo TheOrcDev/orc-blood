@@ -4,6 +4,10 @@ namespace plain
 
 struct SavedMip { width: u32, height: u32, pixels: Vec<u8> }
 struct Saved {
+    width: u32 = 0
+    height: u32 = 0
+    side: u32 = 0
+    since: u64 = 0
     image: u64
     use_as: texture.Use
     slots: Vec<(u64, u64)> = []
@@ -55,10 +59,14 @@ fn Painter.restore(mut p: Painter, file: u64, m: model.Model) {
         if p.asked[t] != file { continue }
         let .Some(s) = std.mem.replace(mut p.saved[t], .None) else { continue }
         if s.bytes > s.kept {
-            if s.image >= m.images.len() { p.says("A model changed while the game was running. Reload the page.") } else {
+            if s.image >= m.images.len() {
+                p.saved[t] = .Some(move s)
+                p.says("A model changed while the game was running. Reload the page.")
+                return
+            } else {
                 p.store.wait_for(file)
                 p.tickets[t] = s.slots.clone()
-                p.jobs.push(texture.job(t.to_u32(), m.images[s.image].bytes, s.use_as, if p.level == 0 { 512 } else if p.level == 1 { 1024 } else { 2048 }))
+                p.jobs.push(texture.job(t.to_u32(), m.images[s.image].bytes, s.use_as, s.side))
             }
         }
         p.saved[t] = .Some(move s)

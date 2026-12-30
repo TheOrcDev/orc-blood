@@ -163,7 +163,11 @@ priv fn Cast.knows(c: Cast, a: kit.Actor, more: [str], mut p: Painter) {
     if c.roles[n].guest.is_empty() { return }
     let trouble = c.roles[n].guest[0].body.lacks_names(a.clip_names(), a.joint_names(), "assets/$file")
     if trouble.is_none() { trouble = c.roles[n].guest[0].body.lacks_names([], more, "assets/$file") }
-    if trouble is .Some(t) { p.says("${t.what} ${t.fix}") }
+    if trouble.is_none() { trouble = c.roles[n].guest[0].body.lacks_morphs(a.morph_names(), "assets/$file") }
+    if trouble is .Some(t) { p.says("${t.what} ${t.fix}") ; return }
+    if !a.morph_names().is_empty() && c.crew.dropped_shapes(c.roles[n].guest[0].kind) {
+        p.says("The shapes of assets/$file didn't fit on the graphics card (more than 64 MiB of morph targets). Use fewer targets or fewer corners.")
+    }
 }
 priv fn Cast.role(c: Cast, file: str) -> Option<u64> { c.roles.view_of().find_index { r => r.file == file } }
 
@@ -211,7 +215,7 @@ priv fn Cast.end(mut c: Cast, e: kit.End, between: f32) -> Option<kit.Vec3> {
     .Some(place.plus(turn.apply(e.at)))
 }
 /// Where a joint is, and how what is there is turned. None while the figure's file isn't there.
-priv fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -> Option<(kit.Vec3, kit.Turn)> {
+fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -> Option<(kit.Vec3, kit.Turn)> {
     let .Some(r) = c.stand_up(by, between) else { return .None }
     let g = c.roles[r].guest[0]
     let joint = g.body.joint(name)
@@ -231,10 +235,18 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     let size: f32 = if s.tall > 0.0 && tall > 0.000001 { s.tall / tall } else { 1.0 }
     let feet: f32 = if s.tall > 0.0 && tall > 0.000001 { low * size } else { 0.0 }
     let way = kit.way_of(s.yaw, 0.0)
+    let axes = file_way(a.front)
     let act = figure.Act {
+        floors: surfaces(s)
+        reaches: [figure.Reach {
+            root: r.root.clone(), tip: r.tip.clone(), on: r.on.clone(), much: r.much
+            to: m3(if r.on.is_some() { axes.apply(r.to) } else { r.to })
+            pole: if r.pole is .Some(d) { .Some(m3(axes.apply(d))) } else { .None }
+        } for r in s.reaches]
         cues: cues_of(s.clips)
         over: [figure.Over { from: l.joint.clone(), cues: cues_of(l.clips), shows: l.shows, fade: s.fade.to_f64() } for l in s.limbs]
         gazes: [figure.Gaze { joint: l.joint.clone(), tip: l.tip.clone(), most: if l.tip.is_some() { std.f32.PI } else { 1.2 }, to: m3(l.to), much: l.much } for l in s.looks]
+        morphs: [figure.Morph { name: m.name.clone(), weight: m.weight } for m in s.morphs]
     }
     c.roles[r].guest[0].figure.size = size
     c.roles[r].guest[0].figure.at = model.Vec3 { x: s.at.x, y: s.at.y - feet, z: s.at.z }
@@ -245,9 +257,10 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
 }
 priv fn cues_of(clips: [kit.SeenClip]) -> Vec<figure.Cue> { [figure.Cue { clip: q.clip.clone(), at: q.at, share: q.share, once: q.once } for q in clips] }
 priv fn Guest.pose(mut g: Guest, act: figure.Act, print: Option<kit.Print>) {
-    let .Some(p) = print else { g.figure.act(g.body, act) ; return }
+    if print.is_none() && act.floors.is_empty() { g.figure.act(g.body, act) ; return }
     if g.feet.is_none() { g.feet = .Some(g.body.feet()) }
     let .Some(feet) = g.feet else { return }
+    let .Some(p) = print else { g.figure.planted(g.body, act, feet) ; return }
     let turn = figure.facing(m3(kit.way_of(p.yaw, 0.0))).times(figure.facing(g.figure.front).inverse())
     g.figure.stride(g.body, act, feet, figure.Act { cues: cues_of(p.clips) }, m3(p.at), turn, p.much)
 }
@@ -398,6 +411,21 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, view: View, mut p: Paint
     }
     // the things behind them have the frame alone
     p.out.use_group(0, if pipeline == 4 { MIRROR_FRAME_GROUP } else { FRAME_GROUP })
+}
+
+priv fn surfaces(s: kit.Seen) -> Vec<figure.Floor> {
+    let out: Vec<figure.Floor> = []
+    for solid in s.floors {
+        let middle = m3(solid.middle)
+        match solid.form {
+            .Block { half } => out.push(.Box { middle, half: m3(half), yaw: solid.yaw })
+            .Cylinder { radius, half } => out.push(.Drum { middle, radius, half })
+            .Capsule { radius, half } => out.push(.Drum { middle, radius, half: half + radius })
+            .Ball { radius } => out.push(.Ball { middle, radius })
+        }
+    }
+    for p in s.slopes { out.push(.Plane { place: m3(p.place), up: m3(p.up) }) }
+    out
 }
 
 /// Kinds of surfaces in the crew. Each uses the same slot numbers as a figure, with one more for cutouts.

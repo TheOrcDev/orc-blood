@@ -833,9 +833,16 @@ test "a colour in a corner that is no number never gets to the card, and somebod
 }
 test "orc_sounds writes preload only when asked, and reports an unknown preload" {
     let plain_one = sounds_json(kit.about("t").sound_file("radio", "radio.mp3"))
-    assert !plain_one.contains("\"preload\"")
+    assert !plain_one.contains("\"preload\"") && !plain_one.contains("\"channel\"")
     let pre = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").preload("radio").preload("missing"))
     assert pre.contains("\"file\":\"radio.mp3\",\"preload\":true") && pre.contains("{\"name\":\"missing\",\"wrong\":\"preload\"}")
+}
+test "orc_sounds writes channel only when non-sfx, and reports an unknown channel" {
+    let j = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").channel("radio", .Dialogue).channel("wind", .Ambient).channel("hit", .Sfx).channel("missing", .Music))
+    assert j.contains("\"file\":\"radio.mp3\",\"channel\":\"dialogue\"")
+    assert j.contains("\"name\":\"wind\"") && j.contains(",\"channel\":\"ambient\"}")
+    assert !j.contains("\"channel\":\"sfx\"")
+    assert j.contains("{\"name\":\"missing\",\"wrong\":\"channel\"}")
 }
 
 struct LampStatsGame {}
@@ -894,4 +901,81 @@ test "the small picture replaces every reference before freeing the large one an
         assert p.sets[0].pictures[0] == id && p.next == before + 1
         assert p.store.bytes == 87380
     }
+}
+
+test "large active textures step down once and return to full size only after the doorway" {
+    let p = ready([])
+    p.store.budget = 8000000
+    // Arrival is the opposite of declaration order.
+    p.model(1, with_picture())
+    p.model(0, with_picture())
+    p.jobs.clear()
+    assert p.picture(one_color(0, 1024, [22, 36, 44, 255]))
+    assert p.picture(one_color(1, 1024, [22, 32, 54, 255]))
+    let _ = p.store.shown([0, 1])
+    assert p.store.trim().is_empty()
+    assert p.fit_pictures() == [0u64]
+    assert p.fit_pictures().is_empty()
+    p.restore(0, with_picture())
+    assert p.jobs.len() == 1 && word(p.jobs[0], 3) == 512
+    p.jobs.clear()
+    assert p.picture(one_color(1, 512, [22, 32, 54, 255]))
+    assert p.store.bytes < p.store.budget
+    for _ in 0..29 {
+        let _ = p.store.shown([0])
+        assert p.fit_pictures().is_empty()
+    }
+    let _ = p.store.shown([0])
+    assert p.fit_pictures() == [0u64]
+    p.restore(0, with_picture())
+    assert p.jobs.len() == 1 && word(p.jobs[0], 3) == 1024
+}
+
+/// Keeps one number.
+struct KeepsGame { n: i64 }
+impl kit.Game for KeepsGame {
+    fn about() -> kit.About { kit.about("Keeps").saves("keeps", 1) }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { KeepsGame { n: 1 } }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.n += 1 }
+    fn draw(g: Self, mut p: kit.Picture) {}
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("n", g.n) }
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+    fn save(g: Self, mut s: kit.Save) { s.count("n", g.n) }
+    fn load(mut g: Self, s: kit.Saved) -> bool { g.n = s.count("n", 1, 99) ?? 1 ; true }
+}
+test "a save goes out and in through the numbers of the contract" {
+    let (buf, h): (Vec<u8>, u64) = (Vec.filled(256, 0u8), new_game<KeepsGame>(1, 0))
+    step<KeepsGame>(h, kit.Moves {})
+    let n = save<KeepsGame>(h, mut buf).to_u64()
+    let text = [b for b in buf[0..n]]
+    assert same(text, std.bytes.of_str("orc-save 1 1\nn 2\nend 1\n"))
+    // no room: only how much it is
+    let none: Vec<u8> = []
+    assert save<KeepsGame>(h, mut none).to_u64() == n
+    let again = new_game<KeepsGame>(1, 0)
+    assert load<KeepsGame>(again, text) == 1 && save<KeepsGame>(again, mut buf).to_u64() == n && same(buf[0..n], text)
+    free<KeepsGame>(h)
+    free<KeepsGame>(again)
+    let other = new_game<LampStatsGame>(1, 0)
+    assert save<LampStatsGame>(other, mut buf) == 0 && load<LampStatsGame>(other, text) == 0
+    free<LampStatsGame>(other)
+}
+test "whatever bytes come as a save, the game stays whole" {
+    let h = new_game<KeepsGame>(1, 0)
+    let good = std.bytes.of_str("orc-save 1 1\nn 2\nend 1\n")
+    let x: u64 = 12345
+    for round in 0..3000u64 {
+        let bytes = good.clone()
+        for _ in 0..(round % 4 + 1) {
+            x = (x * 1664525 + 1013904223) % 4294967296
+            let at = (x >> 8) % bytes.len()
+            bytes[at] = (x >> 24).to_u8()
+        }
+        let _ = load<KeepsGame>(h, bytes)
+        let _ = load<KeepsGame>(h, bytes[0..(x >> 9) % bytes.len()])
+    }
+    assert load<KeepsGame>(h, good) == 1
+    free<KeepsGame>(h)
 }
