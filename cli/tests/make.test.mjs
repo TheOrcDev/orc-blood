@@ -216,10 +216,24 @@ test('a picture whose thread ends without a word is an error and no waiting', ()
 
 test('a program of a game sees nothing of the person\'s environment, and has an end', async () => {
   const js = (text, more = {}) => apart(process.execPath, ['-e', text], { seconds: 20, ...more });
+  const saved = { ORC_TRY_SECRET: process.env.ORC_TRY_SECRET, NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE };
   process.env.ORC_TRY_SECRET = 'x';
-  const seen = JSON.parse((await js('console.log(JSON.stringify(Object.keys(process.env)))')).out);
-  delete process.env.ORC_TRY_SECRET;
-  assert.deepEqual(seen.filter((k) => !/^(SystemRoot|windir|TEMP|TMP|__CF_USER_TEXT_ENCODING)$/i.test(k)), []);
+  process.env.NODE_V8_COVERAGE = g.file('coverage');
+  try {
+    // Even a failing test must not print what came from the person's environment.
+    const read = `const seen = Object.entries(process.env).map(([k, v]) => [k, v === '' || v === '.' ? v : 'set']);
+      console.log(JSON.stringify(seen));`;
+    const seen = JSON.parse((await js(read)).out);
+    const extra = seen.filter(([k]) => !/^(SystemRoot|windir|__CF_USER_TEXT_ENCODING)$/i.test(k));
+    assert.deepEqual(Object.fromEntries(extra), process.platform === 'win32' ? {
+      TEMP: '.', TMP: '.', HOMEDRIVE: '', HOMEPATH: '', LOGONSERVER: '', PATH: '', SYSTEMDRIVE: '', USERDOMAIN: '', USERNAME: '', USERPROFILE: '',
+    } : {});
+  } finally {
+    for (const [k, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[k];
+      else process.env[k] = value;
+    }
+  }
   assert.equal((await js('for (;;);', { seconds: 0.5 })).late, true);
   const loud = await js('for (;;) require("fs").writeSync(1, "x".repeat(65536));', { most: 1e6 });
   assert.ok(loud.much && loud.out.length <= 1e6);

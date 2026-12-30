@@ -15,8 +15,8 @@ after(() => fs.rmSync(home, { recursive: true, force: true }));
 for (const f of fs.readdirSync(tools)) if (/^(blood-\d|llvm-|chrome-|playwright-|packages$)/.test(f)) link(path.join(tools, f), path.join(home, f));
 process.env.ORC_HOME = home;
 process.env.ORC_CACHE_GB = 'off';
-const cache = path.join(home, 'cache', fs.readdirSync(home).find((f) => f.startsWith('blood-')));
-const { game } = await import('./kit.mjs'), { storesIn, tidy } = await import('../lib/cache.mjs'), { bloodEnv } = await import('../lib/tools.mjs');
+const { game } = await import('./kit.mjs'), { storesIn, tidy } = await import('../lib/cache.mjs'), { BLOOD, bloodEnv } = await import('../lib/tools.mjs');
+const cache = path.join(home, 'cache', `blood-${BLOOD}`);
 assert.equal(bloodEnv().BLOOD_CACHE_DIR, cache, 'these tests must never reach the real cache');
 
 const file = path.join(import.meta.dirname, '../lib/project.mjs');
