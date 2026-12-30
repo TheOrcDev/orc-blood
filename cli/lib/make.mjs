@@ -1,7 +1,7 @@
 // orc make: a model out of a shape in the game's folder models/. The shape is a small Blood program for this computer (carve/), and never part of the game.
 import fs from 'node:fs';
 import path from 'node:path';
-import { apart, plainly } from './apart.mjs';
+import { apart, plainly, refusals } from './apart.mjs';
 import { readGlb } from './glb.mjs';
 import { inLine } from './line.mjs';
 import { model } from './model.mjs';
@@ -145,7 +145,10 @@ export async function make(argv) {
     try {
       const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
       if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the shape. Or make its grain coarser, or try --draft.' }] };
-      if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the shape's program ended with ${ran.code ?? ran.signal}`, fix: mendOf(plainly(ran.err.trim().split('\n').at(-1)), ran.code) }] };
+      if (ran.code !== 0) {
+        const said = refusals(ran);
+        return { problems: (said.length ? said : [`the shape's program ended with ${ran.code ?? ran.signal}`]).map((what) => ({ where: `models/${name}.blood`, what, fix: mendOf(what, ran.code) })) };
+      }
       let glb;
       try { glb = await packed([[name, part]]); } catch (e) {
         return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its bones, names, clips or pose. engine/docs/models.md shows all four.' }] };

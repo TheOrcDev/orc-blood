@@ -61,6 +61,28 @@ pub struct Held { pub joint: u64, pub from: f32, pub to: f32, pub on: Option<u64
 pub struct Track { pub name: str, pub round: bool, pub seconds: f32, pub speed: f32, pub lands: f32 = 0.0, pub moments: u64, pub sink: f32, pub held: Vec<Held>, pub turns: Vec<Turn>, pub by: Vec<V3> }
 
 priv fn beyond(detail: str) -> Error { err(ErrorKind.InvalidInput, detail) }
+/// One more fault, unless it is told already: a wrong name often stands in many keys.
+priv fn tell(mut faults: Vec<str>, what: str) { for f in faults { if f == what { return } } ; faults.push(what.clone()) }
+/// Several faults as one text, a line for each.
+priv fn in_lines(faults: Vec<str>) -> str {
+    let all = ""
+    for i in 0..faults.len() { all = if i == 0 { faults[i].clone() } else { "$all\n${faults[i]}" } }
+    all
+}
+/// The first twenty of them, and how many more there are: whoever has so many mends those first.
+priv fn first_ones(faults: Vec<str>) -> Vec<str> {
+    if faults.len() <= 20 { return faults.clone() }
+    let all: Vec<str> = [faults[i].clone() for i in 0..20u64]
+    all.push("and ${faults.len() - 20} more like these: mend them first")
+    all
+}
+/// A number for people: three digits, whatever its size.
+priv fn brief(x: f32) -> f32 { let m = fine(x) ; (x * m).round() / m }
+/// The same for the most and the least that something may be: whoever writes just that number is let through.
+priv fn at_most(x: f32) -> f32 { let m = fine(x) ; (x * m).floor() / m }
+priv fn at_least(x: f32) -> f32 { let m = fine(x) ; (x * m).ceil() / m }
+priv fn fine(x: f32) -> f32 { let m: f32 = 1.0 ; while x.abs() * m < 99.9995 && m < 1.0e6 { m *= 10.0 } ; m }
+priv fn moment(t: f32) -> f32 { (t * 100.0).round() / 100.0 }
 priv fn named(name: str) fails { Error } { if name.len() == 0 || name.len() > 64 { fail beyond("the name of one of its moves has ${name.len()} letters: 1 to 64") } }
 priv fn stick(up: i32, at: V3, b: V3, r: f32, soft: f32) -> Bone { Bone { up, at: (at.x, at.y, at.z), a: (at.x, at.y, at.z), b: (b.x, b.y, b.z), r, soft: soft * r } }
 priv fn least(d: Does) -> u64 { match d { .Leg => 3, .Arm => 3, .Swim => 3, _ => 2 } }
@@ -516,6 +538,9 @@ priv fn over_feet(w: Way, h: f32, round: f32, sink: f32) -> V3 {
 }
 
 priv const EACH: f32 = 30.0
+priv fn stride_of(w: Way, h: f32, far: f32, speed: f32) -> f32 { low(w.steps * h * std.f32.pow(speed * speed / (9.81 * h), 0.3), 2.0 * far / w.duty) }
+/// The speed at which a round takes so many moments. The steps get longer with the speed, so it is sought, and comes nearer every time.
+priv fn limit(w: Way, h: f32, far: f32, speed: f32, moments: f32) -> f32 { let v = speed ; for _ in 0..60u64 { v = stride_of(w, h, far, v) * EACH / moments } ; v }
 /// One movement of a figure as its file has it, 30 moments a second, as the engine reads them.
 pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) -> Track fails { Error } {
     named(name)?
@@ -537,11 +562,11 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
         far = low(far, std.f32.sqrt(high(0.92 * long * long - up * up - out * out, 0.01 * h * h)))
     }
     // animals take longer steps the faster they go, large and small ones alike when seen by the length of their legs
-    let stride = low(w.steps * h * std.f32.pow(speed * speed / (9.81 * h), 0.3), 2.0 * far / w.duty)
+    let stride = stride_of(w, h, far, speed)
     // an even number, so that left and right have the same moments
     let steps = (stride / speed * EACH * 0.5).round() * 2.0
-    if steps < 8.0 { fail beyond("$name is too fast at $speed metres a second for legs of $h m: at most ${stride * EACH / 8.0}") }
-    if steps > 300.0 { fail beyond("$name is too slow at $speed metres a second for legs of $h m: at least ${stride * EACH / 300.0}") }
+    if steps < 8.0 { fail beyond("$name is too fast at $speed metres a second for legs of ${brief(h)} m: at most ${at_most(limit(w, h, far, speed, 8.0))}") }
+    if steps > 300.0 { fail beyond("$name is too slow at $speed metres a second for legs of ${brief(h)} m: at least ${at_least(limit(w, h, far, speed, 300.0))}") }
     let (moments, goes, pace) = (steps.to_u64(), speed * steps / EACH, speed / std.f32.sqrt(9.81 * h))
     // as low as it has to be for every foot to reach the ground
     let (sink, worst): (f32, f32) = (0.0, 1.0)
@@ -551,7 +576,7 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
         for k in 0..moments { worst = high(worst, stands(r, w, k.to_f32() / steps, goes, sink, pace).1) }
         if worst <= 0.0002 * h { break }
     }
-    if !(worst <= 0.0002 * h) { fail beyond("in $name a leg is $worst m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
+    if !(worst <= 0.0002 * h) { fail beyond("in $name a leg is ${brief(worst)} m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
     let stays: Vec<Held> = []
     let first: f32 = -1.0
     for l in r.rows { if l.does == .Leg {
@@ -560,7 +585,9 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     } }
     // the last moment is the first again
     let all: Vec<Vec<Stand>> = []
-    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps)?) }
+    let short: Vec<f32> = [0.0 for _ in with]
+    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps, mut short)?) }
+    enough(r, name, with.view_of(), short.view_of())?
     let (turns, by) = told(r, all)
     Track { name: name.clone(), round: true, seconds: steps / EACH, speed, lands: first, moments: moments + 1, sink, held: with_hands(r, stays, with.view_of()), turns, by }
 }

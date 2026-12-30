@@ -16,18 +16,13 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     let cell = if f.grain() == 0.0 { longest / 260.0 } else { f.grain() }
     if !(cell > 0.0 && cell <= longest) { fail wrong("its grain has to be above 0 and smaller than its room, in metres; 0 leaves it to orc") }
     let n = all.mul(1.0 / cell)
-    if high(n.x, high(n.y, n.z)) > 1000.0 { fail wrong("its grain is too fine for its room: at most 1000 looks along the longest side, so at least ${longest / 1000.0} m") }
+    if high(n.x, high(n.y, n.z)) > 1000.0 { fail wrong("its grain is too fine for its room: at most 1000 looks along the longest side, so at least ${at_least(longest / 1000.0)} m") }
     let (bones, names): (Vec<Bone>, str) = (f.bones(), f.names())
     let (tracks, arms): (Vec<Track>, Vec<u64>) = ([], [])
     if f.figure() is .Some(c) {
         if bones.len() > 0 || names.len() > 0 { fail wrong("it has a figure and bones or names as well: orc makes those out of the figure's lines, so leave them out") }
         let r = rig(c)?
-        let told: u64 = 0
-        for m in c.moves {
-            let t = moved(r, m)?
-            told = within_all(told, t.moments, r.bones.len())?
-            tracks.push(t)
-        }
+        tracks = all_moved(r, c.moves.view_of())?
         bones = r.bones.clone()
         arms = arms_in(r)
         for i in 0..r.names.len() { names = if i == 0 { r.names[i].clone() } else { "$names ${r.names[i]}" } }
@@ -44,7 +39,7 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     // a shape that reaches its room is cut off there, and open
     if touches(f, lo, hi, cell) is .Some(side) { fail wrong("its body reaches the side $side of its room: make the room larger there, or the shape smaller") }
     let made = sdf_mesh_field_par(f, SdfGrid { min: lo, max: hi, nx: high(n.x, 8.0).to_u32(), ny: high(n.y, 8.0).to_u32(), nz: high(n.z, 8.0).to_u32(), lipschitz: 2.0 }, 0)?
-    if made.mesh.indices.len() == 0 { fail wrong("there is nothing: body is nowhere below 0 in its room, or thinner than its grain of $cell m") }
+    if made.mesh.indices.len() == 0 { fail wrong("there is nothing: body is nowhere below 0 in its room, or thinner than its grain of ${brief(cell)} m") }
     // seven or so around a limb, in three rings or more at every joint; never finer than it was looked at
     let bends: Vec<Bend> = [Bend { at: v(b.at), reach: 1.5 * b.r, most: high(0.9 * b.r, 2.0 * cell) } for b in bones if b.up >= 0]
     let light = made.mesh.decimated(DecimateSpec { target_tris: many, crease_deg: 180.0 }, [], bends)
@@ -61,7 +56,7 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     } else { [] }
     Made {
         part: if bones.len() == 0 { in_bytes(part, size, art) } else { in_bytes_worn(part, size, art, bones, [f.zone(p) for p in part.positions], names, moves_in_bytes(f, names, tracks, arms), apart) }
-        said: "${made.mesh.indices.len() / 3} triangles made into ${part.indices.len() / 3}, a look every $cell m"
+        said: "${made.mesh.indices.len() / 3} triangles made into ${part.indices.len() / 3}, a look every ${brief(cell)} m"
     }
 }
 /// Which side of its room the shape reaches, if any.

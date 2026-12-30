@@ -248,13 +248,7 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
     let (tracks, sk_map, rig_opt): (Vec<Track>, Vec<u64>, Option<Rig>) = ([], [], .None)
     if f.figure() is .Some(fig) {
         let (r, m) = rig_onto(fig, sk)?
-        let told: u64 = 0
-        for mv in fig.moves {
-            let t = moved(r, mv)?
-            named(t.name)?
-            told = within_all(told, t.moments, r.bones.len())?
-            tracks.push(t)
-        }
+        tracks = all_moved(r, fig.moves.view_of())?
         rig_opt = .Some(r)
         sk_map = m
     }

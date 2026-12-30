@@ -2,7 +2,7 @@
 // Reads the source .glb once in Node (checked and capped), passes only binary rest numbers to Blood, and writes a new assets/NAME.glb.
 import fs from 'node:fs';
 import path from 'node:path';
-import { apart, plainly } from './apart.mjs';
+import { apart, plainly, refusals } from './apart.mjs';
 import { inLine } from './line.mjs';
 import { CARVE, MOST, beyond, lay, ownTarget, structOf } from './make.mjs';
 import { model } from './model.mjs';
@@ -172,11 +172,10 @@ export async function moveOnto(argv) {
       const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
       if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the movements.' }] };
       if (ran.code !== 0) {
-        const what = plainly(ran.err.trim().split('\n').at(-1)) || `the movements program ended with ${ran.code ?? ran.signal}`;
-        const fix = / is too (slow|fast) at /.test(what)
+        const said = refusals(ran), mend = (what) => / is too (slow|fast) at /.test(what)
           ? 'Check that the source .glb uses metres. For centimetres, export at 0.01 scale. If the size is right, change the speed.'
           : 'Mend the lines, joints, clips or pose. engine/docs/models.md shows how.';
-        return { problems: [{ where: `models/${name}.blood`, what, fix }] };
+        return { problems: (said.length ? said : [`the movements program ended with ${ran.code ?? ran.signal}`]).map((what) => ({ where: `models/${name}.blood`, what, fix: mend(what) })) };
       }
       let glb;
       try {

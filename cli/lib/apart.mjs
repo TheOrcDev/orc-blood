@@ -27,3 +27,5 @@ export const apart = (program, args, { cwd, seconds, most = 1 << 25 }) => new Pr
 });
 /** One line of what such a program said, without anything that steers a terminal. */
 export const plainly = (text, most = 300) => String(text).replace(/[^\P{C}]/gu, ' ').trim().slice(0, most);
+/** What a program of carve refused, a fault in each line. When it broke off by itself only its last line says why, if any does. */
+export const refusals = (ran) => { const all = ran.err.trim().split('\n'); return (ran.code === 1 ? all.slice(0, 21) : all.slice(-1)).map((l) => plainly(l)).filter(Boolean); };
