@@ -21,6 +21,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Keypad`, `kit.DialLock` and `kit.PinLock` (`kit/lock.blood`): a keypad, the dial of a safe and a lockpick, each with its step and its drawing. They play with the directions, use and back, on keys or a gamepad. The keypad takes a mouse or a finger by itself; how the other two do stands in `kit/README.md` under "Locks". Games that do not use them stay as before.
 - `kit.lit_at` estimates light for game rules. `Prey.seen_scale` changes how far eyes see a target, even behind them. It defaults to 1.
 - `kit.EarlyPress` remembers one press for a few steps until the action is ready.
+- `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
 - `kit.LockOn` follows a visible target in an aim cone. `kit.Missile` limits each turn, sweeps the flight path for hits and keeps a short trail.
 - `velocity.on_plane(normal)` gives the part of a velocity along a slope or wall.
 - Live sound out of the game's own numbers, without recordings. `.recipe("motor", kit.loop_of(2.0).hum(..).rush(..))` in `about` makes a sound (`kit/recipe.blood`); `kit.How` has `side`, `below`, `above`, `ring`, `fade_in`, `fade_out`, `late`, `long` and `who`, and a held sound follows them without a jump; `s.note` and `kit.tempo` play music in time, `s.scatter` strews many little sounds (`engine/kit/README.md`, "Sound"). Games that use none of it sound as before.
