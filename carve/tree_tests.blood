@@ -35,5 +35,15 @@ test "it is as high and as wide as was asked for, and no limb hangs below the fi
 }
 test "numbers that make no tree are refused with words" {
     let said: fn(Tree) -> str = { t => try { let _ = planted(t)? ; "" } catch { Error { detail, .. } => detail.clone() } }
-    assert said(Tree { high: 0.0 }).contains("high") && said(Tree { wide: std.f32.NAN }).contains("wide") && said(Tree { clear: 12.9 }).contains("first limbs") && said(Tree { far: 3.0 }).contains("far form") && said(Tree { twigs: 0 }).contains("twigs")
+    assert said(Tree { high: 0.0 }).contains("high") && said(Tree { wide: std.f32.NAN }).contains("wide") && said(Tree { clear: 12.9 }).contains("first limbs") && said(Tree { far: 3.0 }).contains("far form") && said(Tree { twigs: 0 }).contains("twigs") && said(Tree { limbs: 500 }).contains("limbs") && said(Tree { limbs: 0 }).contains("limbs")
+}
+
+test "a sapling keeps its trunk in every form, and its foot stays small" {
+    let t = Tree { high: 1.6, wide: 1.0, clear: 0.3, thick: 0.04, flare: 3.0, twigs: 60, cards: 0 }
+    let j = grown_oak(t)
+    for form in 0..3u32 {
+        let s = wood(t, j, form)
+        assert s.order.len() >= 18
+        for c in s.corners { assert c.at.length() < 3.0 }
+    }
 }

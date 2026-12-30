@@ -119,7 +119,7 @@ priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Af
     // without pictures there is room to say what it is made of, both below 0: thing.wgsl reads it
     // and how the wind takes it, from two channels that mean nothing in a file without pictures
     let (across, down) = if shows { (mesh.verts[v + 6], mesh.verts[v + 7]) } else {
-        let mark = wind_mark(blown(mesh.verts[v + 6], mesh.verts[v + 7], if mesh.colors.is_empty() { 1.0 } else { mesh.colors[k * 4 + 3] }))
+        let mark = if !sways { 0.0 } else { wind_mark(blown(mesh.verts[v + 6], mesh.verts[v + 7], if mesh.colors.is_empty() { 1.0 } else { mesh.colors[k * 4 + 3] })) }
         (-1.0 - s.look.to_f32(), if mark < 0.0 { mark } else { -1.0f32 })
     }
     // with pictures the wind stands where its own light would, if it has none. Never in a figure: figure.wgsl takes it for light, and one below 0 would swallow all other

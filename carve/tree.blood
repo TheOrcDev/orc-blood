@@ -176,7 +176,9 @@ priv fn skeleton(t: Tree, mut r: std.rand.Rng) -> Vec<Joint> {
             asked[j] += 1
         }
         if !left { break }
-        let (first, handed) = (joints.len(), false)
+        let first = joints.len()
+        // what becomes of a joint's wishes when it doesn't grow: 1 they go to the one before it, 2 they are given up
+        let act: Vec<u32> = Vec.filled(first, 0u32)
         for j in 0..first {
             if asked[j] == 0 { continue }
             let own = joints[j]
@@ -189,14 +191,7 @@ priv fn skeleton(t: Tree, mut r: std.rand.Rng) -> Vec<Joint> {
             let aside = at3(own.at.x - axis.x, 0.0, own.at.z - axis.z)
             if is_tip && aside.length() > t.wide * 0.10 && at3(pull[j].x, 0.0, pull[j].z).dot(aside) < -0.25 * at3(pull[j].x, 0.0, pull[j].z).length() * aside.length() { wants = -1.0 }
             if j > 1 && wants < (if is_tip { 0.36f32 } else { -0.45 }) {
-                let down = joints[own.up.to_u64()].at
-                for i in 0..most {
-                    if who[i].to_u64() != j || far[i] <= reached { continue }
-                    // no limb begins below the first ones: what only the bare trunk could reach stays empty
-                    far[i] = if down.y < low_limb { 0.0 } else { down.distance_sq(wish[i]) }
-                    who[i] = own.up
-                    handed = true
-                }
+                act[j] = 1
                 continue
             }
             let p = own.at
@@ -216,10 +211,22 @@ priv fn skeleton(t: Tree, mut r: std.rand.Rng) -> Vec<Joint> {
             // two wishes on opposite sides ask for the same place again and again
             let (same, free) = (false, 4u64)
             for k in 0..4u64 { let c = kids[j][k] ; if c == NOBODY { free = k ; break } ; if joints[c.to_u64()].at.distance_sq(at) < step * step * 0.09 { same = true } }
-            if same || free == 4 { for i in 0..most { if who[i].to_u64() == j && far[i] > reached { far[i] = 0.0 } } ; continue }
+            if same || free == 4 { act[j] = 2 ; continue }
             kids[j][free] = joints.len().to_u32()
             joints.push(Joint { at, up: j.to_u32() })
             kids.push([NOBODY; 4])
+        }
+        let handed = false
+        for i in 0..most {
+            if far[i] <= reached { continue }
+            let what = act[who[i].to_u64()]
+            if what == 2 { far[i] = 0.0 }
+            if what != 1 { continue }
+            let up = joints[who[i].to_u64()].up
+            // no limb begins below the first ones: what only the bare trunk could reach stays empty
+            far[i] = if joints[up.to_u64()].at.y < low_limb { 0.0 } else { joints[up.to_u64()].at.distance_sq(wish[i]) }
+            who[i] = up
+            handed = true
         }
         if joints.len() == first && !handed { break }
         for i in 0..wish.len() {
@@ -282,7 +289,7 @@ priv fn foot(t: Tree, a: f32, y: f32) -> f32 {
     if y > t.thick * 3.2 { return 1.0 }
     let s = t.seed.to_f32()
     let rib = high((a * t.roots.to_f32() + s + 0.5 * (a * 2.0 + s).sin()).cos(), 0.0)
-    1.0 + t.flare * std.f32.exp(-high(y, -0.1) / (t.thick * 0.55)) * (0.28 + 0.90 * rib * rib)
+    1.0 + t.flare * std.f32.exp(-high(y, -0.1 * t.thick) / (t.thick * 0.55)) * (0.28 + 0.90 * rib * rib)
 }
 /// A swelling of the wood: a burl, or the collar round a limb where it leaves what carries it.
 @derive(Copy)
@@ -292,7 +299,8 @@ priv fn lumps_of(t: Tree, j: [Joint]) -> Vec<Lump> {
     let out: Vec<Lump> = []
     for i in 1..j.len() {
         let u = j[j[i].up.to_u64()]
-        if j[i].order == u.order || j[i].thick < 0.03 || u.thick < 0.06 { continue }
+        if j[i].order == u.order || j[i].thick < high(0.03, t.thick * 0.03) || u.thick < 0.06 { continue }
+        if out.len() >= 200 { break }
         let way = unit_or(j[i].at.sub(u.at), TOP)
         out.push(Lump { at: u.at.add(way.mul(u.thick * 0.85)), size: j[i].thick * 1.7 + 0.03, high: j[i].thick * 0.55 })
     }
@@ -362,12 +370,13 @@ priv fn tube(t: Tree, mut s: Skin, rows: [(V3, f32, f32, f32)], sides: u64, is_f
 
 priv fn wood(t: Tree, j: [Joint], form: u32) -> Skin {
     let s = Skin {}
-    let lumps: Vec<Lump> = if form < 2 { lumps_of(t, j) } else { [] }
+    let lumps: Vec<Lump> = if form == 0 { lumps_of(t, j) } else { [] }
     for i in 0..j.len() {
         // a branch begins at the first joint that isn't the main child of the one before it
         let up = j[i].up
         if up != NOBODY && j[up.to_u64()].next == i.to_u32() { continue }
-        let sides = sides_of(t, form, j[i].thick)
+        // a trunk is always there, however thin
+        let sides = if up == NOBODY { std.num.max(sides_of(t, form, j[i].thick), 3) } else { sides_of(t, form, j[i].thick) }
         if sides == 0 { continue }
         let rows: Vec<(V3, f32, f32, f32)> = []
         if up != NOBODY {
@@ -388,7 +397,7 @@ priv fn wood(t: Tree, j: [Joint], form: u32) -> Skin {
             let own = j[k]
             since += own.at.distance(last)
             last = own.at
-            let end = own.next == NOBODY || sides_of(t, form, own.thick) == 0 && form > 0
+            let end = own.next == NOBODY || sides_of(t, form, own.thick) == 0 && form > 0 && up != NOBODY
             let gap = if form == 0 { if own.thick > 0.03 { held(own.thick * 2.6, 0.28, 0.65) } else if own.ends < 2 { 1.3 } else { 0.9 } } else if form == 1 { held(own.thick * 5.0, 0.7, 1.4) } else { 2.2 }
             let low_down = own.order == 0 && (own.at.y < t.thick * 2.0 && form < 2 || form == 0 && own.thick > 0.12)
             if since >= gap || end || low_down || rows.len() < 2 {
@@ -589,6 +598,7 @@ priv fn sound(t: Tree) -> str {
     if t.far <= t.middle { return "its tree shows its far form from ${brief(t.far)} m on: that has to be more than `middle`, ${brief(t.middle)} m" }
     if t.twigs < 20 || t.twigs > 12000 { return "its tree has ${t.twigs} twigs: it goes from 20 to 12000" }
     if t.cards > 40000 { return "its tree has ${t.cards} cards: at most 40000" }
+    if t.limbs < 1 || t.limbs > 64 { return "its tree has ${t.limbs} limbs: it goes from 1 to 64" }
     if t.roots > 16 { return "its tree has ${t.roots} roots: at most 16" }
     ""
 }

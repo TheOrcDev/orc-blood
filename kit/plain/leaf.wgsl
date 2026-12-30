@@ -7,10 +7,24 @@
 // The year of a thing: 0 and 1 midwinter, 0.5 summer. It stands above the thing's kind and seed, and nothing there is summer (thing_bytes in plain.blood).
 fn year_of(kind: f32) -> f32 { return fract(f32(u32(kind) >> 12u) / 4096.0 + 0.5); }
 
-// A number from 0 to 1 for each point of the picture's size that is shown, another one on each twig.
+// A number from 0 to 1 for a point of one size of the picture, another one on each twig. In whole numbers, so that every card gets the same.
+fn chance_in(uv: vec2f, size: f32, wide: f32, card: f32) -> f32 {
+  let point = vec2u(vec2i(floor(uv * wide / exp2(size)))) + vec2u(u32(card * 4093.0), u32(size));
+  var h = point.x * 374761393u + point.y * 668265263u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return f32((h ^ (h >> 16u)) & 65535u) / 65535.0;
+}
+// Between two sizes it goes over from the one to the other, or a whole band of leaves would change at once while one walks. Two numbers mixed are more often
+// near the middle than one alone; what follows makes them even again (Wyman and McGuire 2017, hashed alpha testing).
 fn chance(uv: vec2f, size: f32, wide: f32, card: f32) -> f32 {
-  let point = floor(uv * wide / exp2(floor(max(size, 0.0) + 0.5))) + floor(vec2f(card * 977.0, card * 431.0));
-  return fract(sin(dot(point, vec2f(12.9898, 78.233))) * 43758.547);
+  let low = floor(max(size, 0.0));
+  let share = max(size, 0.0) - low;
+  let z = mix(chance_in(uv, low, wide, card), chance_in(uv, low + 1.0, wide, card), share);
+  let m = min(share, 1.0 - share);
+  let d = max(2.0 * m * (1.0 - m), 0.000001);
+  if (z < m) { return z * z / d; }
+  if (z > 1.0 - m) { return 1.0 - (1.0 - z) * (1.0 - z) / d; }
+  return (z - 0.5 * m) / (1.0 - m);
 }
 
 // 0xRRGGBB as light.
