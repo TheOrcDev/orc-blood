@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.herd(radius)`: a crowd that gathers round a goal and comes to rest. `Ways.from` with `kit.apart` or `kit.apart_all`, as the guide had it, is right on the way, but pressed together at a goal the walkers tremble for ever and stand in each other. A herd in the game's state remembers who has arrived: `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` (`engine/kit/README.md`, "A crowd at a goal"). `apart` and `apart_all` stay as they are, and so do games that use them.
 - `Picture.crowd` draws walking figures in three rings, with shared motion on the graphics card beyond the nearest actors. `kit.bystanders` brings offscreen passers-by round to a street ahead. See “Thousands of walkers” in the kit guide and `kit/example/march`.
 - Optional browser-host checks in Firefox and WebKit (Safari's engine) on Linux x86-64, beside Chrome: `orc doctor --install --engines` fetches pinned headless builds into `ORC_HOME` only when asked, and `npm run test:engines --prefix cli` (split into `start`, `input`, `touch`, `sound`, `saves` and `layout`, no window) checks `cli/web/` up to the clear no-WebGPU player screen where headless Linux builds have no WebGPU. `orc` and existing tests work without them as before.
 - `kit.Statuses` keeps timed effects by tag. Refresh, stack or ignore them, save the time and strength left and get the tags that end each step.
@@ -17,7 +18,6 @@ For those who change the engine: whoever changes something that a game notices w
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
 - `kit.turn_from_to(from, to)` takes the shortest turn from one direction to another in space.
 - `kit.Trail` keeps up to 512 footprints or wheel tracks. A coat wears off with each stamp, and `seen_by` finds the newest print in sight.
-
 - `kit.Radar` places targets on round or square maps. `kit.damage_angle` and `kit.damage_offset` point to the source of a hit.
 - `thing.point(local)` gives the place of a point on a thing as it stretches, turns and moves.
 - `kit.Keypad`, `kit.DialLock` and `kit.PinLock` (`kit/lock.blood`): a keypad, the dial of a safe and a lockpick, each with its step and its drawing. They play with the directions, use and back, on keys or a gamepad. The keypad takes a mouse or a finger by itself; how the other two do stands in `kit/README.md` under "Locks". Games that do not use them stay as before.
@@ -25,6 +25,11 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.EarlyPress` remembers one press for a few steps until the action is ready.
 - `kit.LockOn` follows a visible target in an aim cone. `kit.Missile` limits each turn, sweeps the flight path for hits and keeps a short trail.
 - `velocity.on_plane(normal)` gives the part of a velocity along a slope or wall.
+- Saves are kept in two copies by turns, each with a check sum, so a writing that breaks costs no progress. Saves from before are read as they are. A second tab no longer writes over the first in silence: the one played last goes on, the other stops and offers to go on from there. Nothing to change in `game/`.
+- `.saves("three-moons", 1).save_link()`: a button in Controls copies the player's progress as one link, to look at or to take over on another device. It stands behind the `#` and goes to no server. Without `.save_link()` everything is as before.
+- Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.45 })`, on ground, plants, figures, water, smoke, beams and haze, with the wind and by the sun. A game that doesn't set it looks the same, point for point.
+- Live sound out of the game's own numbers, without recordings. `.recipe("motor", kit.loop_of(2.0).hum(..).rush(..))` in `about` makes a sound (`kit/recipe.blood`); `kit.How` has `side`, `below`, `above`, `ring`, `fade_in`, `fade_out`, `late`, `long` and `who`, and a held sound follows them without a jump; `s.note` and `kit.tempo` play music in time, `s.scatter` strews many little sounds (`engine/kit/README.md`, "Sound"). Games that use none of it sound as before.
+- On an iPhone the page asks that a game be heard also with the switch on silent. It holds for every game that asks for a sound, and other music on that phone stops meanwhile. Not tried on a real iPhone.
 - `kit.PackGrid` fits, moves and rotates rectangular items in a bag. Saves keep item ids and reject overlaps.
 
 ### Mended
@@ -33,6 +38,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A game that ended gives the browser's sound device and its sounds back.
 - The example warrior's leap and fall: in the leap both arms swing the hammer up to the chest on the way through the air, where they held it still, and it sinks a moment after the feet land. In the fall the palm meets the ground, not the fist. Its test asks for each of these.
 - The kit's guide told games to use `p.aspect` and `p.shadow_reach`. `kit.Picture` has neither, so a game that did so didn't build. Both paragraphs are gone. What is behind the camera the kit has left out by itself since 0.4.0.
+- `orc see --film --sound`: a loop now comes in as quickly as in the browser. In films it took about four times as long.
 
 ## 0.6.0 (2026-12-30)
 
