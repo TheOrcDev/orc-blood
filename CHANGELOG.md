@@ -8,6 +8,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.5.0 (2026-12-30)
+
 ### New
 
 - `kit.dungeon(seed, plan)` makes rooms, doors, corridors and places to spawn. Draw and walk on the same blocks from `d.solids()`. Set `plan.floor` for the next floor.
@@ -21,15 +23,25 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.daylight(hour, kit.Day {})` and `p.daylight(hour, kit.Day {})`: sun, moon, sky, horizon, shade and stars from one hour (0 to 24), with dawn and dusk apart, optional compass turn, peak height, night ember glow and overcast sky; leaves `p.beams`, `p.reflect`, `p.wet` and `p.sea` untouched, and glides `sun` smoothly to the moon while `sun_color` stays black between -1 and -6 degrees so shadows, `p.beams`, glints and horizon haze hand over cleanly. Games that do not call it stay as before.
 - `.thumbs([JUMP, FIRE])`: a stick and keys for these actions on a phone's screen, for several fingers, and with `.mouse(.Look)` a finger beside them turns the view. The stick and a key were tried on one real phone, the finger that turns the view only in a browser that plays a phone. Without `.thumbs(..)` everything is as before.
 - `orc play`, `orc see`, `orc check`, `orc speed` and `orc open` take the last build when no file of the game's packages changed since. That leaves out a few seconds of Blood each time.
+- `kit.shots()` and `kit.FirstPerson` follow Reduce motion. Hand `p.calm` on: `director.seen(cam, p.between, p.calm)`, `eye.seen(p.between, p.calm)` and `eye.hand(p.camera, p.between, p.calm, thing)`. Shots then stand still and cut in place of gliding, and head and hands no longer move with the walking.
 
 ### Mended
 
+- The guide says when to leave `.Whip` out: in a blow that is lifted over the head it crowds the arms before the face. There hips and chest go ahead with keys of their own.
 - The sky, high clouds and mirror reflections now blend smoothly over `p.stars` from `0` to `0.25` instead of switching in one step as soon as `stars` rises above `0`. A game with `stars` between `0` and `0.25` looks different; pictures with `stars == 0` or `stars >= 0.25` stay equal to the pixel.
 - Walkers, sliding balls, following cameras and rays spend less time among many solids. They skip the exact test for solids beyond the whole trip, keeping the order of the list.
 - A mouse click leaves a finger's press alone. With `.touch()` a finger can aim again after the tab was hidden or a mouse button went up unseen. Escape also drops clicks the game has not seen yet.
 - A moving camera could tremble while a hit held the game still. Use `eye.seen(hit.between(p))` in place of `eye.seen(p.between)` before `hit.seen`.
 - A loop released while the sound device sleeps now ends. `window.orcSound.stats()` counts loops the device could not buffer and sounds still waiting when the game stops as unavailable.
 - `orc move` leaves a figure its feet when clips stay from the source file. It named only those that the new clips hold: after a new wave of the hand `orc model` said that it had no feet, `Walk` lost its steps, and nobody looked at how it walks.
+- `orc check` and `orc open` say with a `LOOK` when an action waits for a key that doesn't exist, such as `"Spacebar"` or `"Shift"`, and which one was most likely meant. Before, only the person at the keyboard found out, for plays hold actions and not keys.
+- `orc make` says what to mend by what is wrong, in the shape, in bones by hand, or in lines and moves; for stretched, squeezed or folded skin at a stiff part it names the `zone` first.
+- On the live page, the button for reduced motion could say the old choice for a moment after the system's changed. Now it changes together with the game.
+- `orc play --auto --write FILE` says so when the game wasn't won: the play then expects `state = lost` or `playing`.
+- `orc publish --one-file` speaks of a surface that was left out only where the game may want it: not of old limestone, and not because of models made of something else.
+- The skill said that there is no open landscape: hills are there, only an endless one isn't. It also names now what an agent wants to know while planning: crowds, hits, saves, later loading, cameras, senses, rooms from a seed, the hour of the day, pictures in the display and named scenes. And the guides say that only arms hold something in a gait, and where the button Controls lies.
+- Blood's advice names commands that work here (`orc blood map`).
+- `orc model` gives no pace for a fall.
 
 ## 0.4.0 (2026-12-30)
 

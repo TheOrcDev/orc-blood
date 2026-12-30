@@ -13,7 +13,7 @@
 ///     // skip on a key, gliding back over 21 steps:
 ///     if i.pressed(SKIP) { director.skip(21) }
 ///     // in `draw`:
-///     p.camera = director.seen(eye.seen(p.between), p.between)
+///     p.camera = director.seen(eye.seen(p.between), p.between, p.calm)
 ///
 /// Shots and glides take no solids and go through walls: indoors, cut (`out: 0`, `skip(0)`).
 namespace kit
@@ -592,7 +592,10 @@ pub fn Shots.step(mut s: Shots, game_cam: Camera, anchor: Vec3) -> bool {
 }
 
 /// The camera to assign to `p.camera` in `draw`. Returns `game_cam` unchanged when no shot or hand-back is active.
-pub fn Shots.seen(s: Shots, game_cam: Camera, between: f32) -> Camera {
+/// `calm` is `p.calm`: for a player who wants less motion each shot stands still where it would end, and every glide is a cut.
+/// The steps don't change.
+pub fn Shots.seen(s: Shots, game_cam: Camera, between: f32, calm: bool) -> Camera {
+    if calm { return if s.current is .Some(sh) { shot_eval(sh, sh.long.to_f32()).camera() } else { game_cam } }
     let k = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
     if s.owned || s.handoff_step {
         if !shot_cam_finite(s.now) { return s.now }

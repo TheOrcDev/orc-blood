@@ -137,7 +137,8 @@ async function views({ game, bytes: wasm }, bytes, flat, { figure, clips, alone,
 export function clipLine({ name, seconds, goes, lands = [], stands, between = [], moves = [] }) {
   const short = (x) => String(Number(Number(x).toFixed(2))), whole = (x) => (/\./.test(short(x)) ? short(x) : `${short(x)}.0`);      // Blood wants 1.0 beside an f32
   const down = [...new Set(lands.map(short))], parts = [];
-  if (Number(goes) > 0) parts.push(`its feet go ${short(goes)} heights a second, ${short(Number(goes) * 1.8)} m/s when 1.8 m tall: pace = speed / (${whole(goes)} * tall)`);
+  // Slower than that nobody walks: it is a fall, or a blow with a foot that is set down.
+  if (Number(goes) >= 0.1) parts.push(`its feet go ${short(goes)} heights a second, ${short(Number(goes) * 1.8)} m/s when 1.8 m tall: pace = speed / (${whole(goes)} * tall)`);
   if (down.length) parts.push(`a foot comes down at ${down.slice(0, 8).join(', ')}${down.length > 8 ? ', ..' : ''} s`);
   if (stands) parts.push(`stands at ${short(stands)} s`);
   else if (between.length === 2) parts.push(`never stands: halfway with stay_between(${JSON.stringify(name)}, ${between.map(whole).join(', ')})`);

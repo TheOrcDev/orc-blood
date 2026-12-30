@@ -224,6 +224,13 @@ test('SoundLog and clipSoundEvents: deduplicates plays, tracks loop phase, drops
   assert.ok(Math.abs(clipped.holds[0].clipStop - (181 - 90) / 60) < 1e-9, String(clipped.holds[0].clipStop));
 });
 
+test('fromBlood names commands that work in a game', () => {
+  const said = (help) => fromBlood(process.cwd(), { code: 1, err: '', out: JSON.stringify({ ok: false, diagnostics: [`[types] rejected odd_one: no such method at game/game.blood:3:1\n  help: ${help}`] }) })[0].fix;
+  assert.match(said('find it with `blood map --sig`'), /`orc blood map --sig 'kit\.\*'`/);
+  assert.match(said('see `blood guide traps`'), /`orc blood guide traps`/);
+  assert.match(said('run `orc blood show Vec3`'), /run `orc blood show Vec3`/);
+});
+
 test('fromBlood attaches a split-chain hint for resolve-depth errors', () => {
   const out = JSON.stringify({
     ok: false,

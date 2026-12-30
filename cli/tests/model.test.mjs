@@ -171,6 +171,8 @@ function changed(name, change) {
 
 test('a clip in one line: its seconds, how fast its feet go, and what it moves', () => {
   assert.equal(clipLine({ name: 'Walk', seconds: '0.8', goes: '1.62', moves: ['chest', 'hip.L', 'hip.R', 'tail'] }), 'Walk (0.8 s, its feet go 1.62 heights a second, 2.92 m/s when 1.8 m tall: pace = speed / (1.62 * tall); moves chest, hip.L, hip.R, tail)');
+  // Who falls doesn't walk: no pace for that.
+  assert.equal(clipLine({ name: 'Fall', seconds: '1', goes: '0.06', moves: ['hips'] }), 'Fall (1 s, moves hips)');
   assert.equal(clipLine({ name: 'Wave', seconds: '1.5', goes: '', moves: ['shoulder.R'] }), 'Wave (1.5 s, moves shoulder.R)');
   assert.equal(clipLine({ name: 'Still', seconds: '3' }), 'Still (3 s)');
   // Two feet that land together are one moment, and a whole number is written as Blood wants it.

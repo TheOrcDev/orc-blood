@@ -20,23 +20,23 @@ test "shots: cut transitions snap cleanly without smearing from the old camera" 
 
     // Even before the first step, `seen` shows shot a's opening pose without flashing `game_cam`.
     assert d.active() && d.name() == "a" && d.left() == 6
-    assert near3(d.seen(game_cam, 0.0).at, vec3(10.0, 5.0, 0.0))
+    assert near3(d.seen(game_cam, 0.0, false).at, vec3(10.0, 5.0, 0.0))
 
     for _ in 0..3u32 {
         assert d.step(game_cam, Vec3 {})
         assert d.name() == "a"
-        assert near3(d.seen(game_cam, 0.0).at, vec3(10.0, 5.0, 0.0))
-        assert near3(d.seen(game_cam, 1.0).at, vec3(10.0, 5.0, 0.0))
+        assert near3(d.seen(game_cam, 0.0, false).at, vec3(10.0, 5.0, 0.0))
+        assert near3(d.seen(game_cam, 1.0, false).at, vec3(10.0, 5.0, 0.0))
     }
     // Next step cuts cleanly to shot b: `between = 0.0` is already at b, never smeared from a.
     assert d.step(game_cam, Vec3 {}) && d.name() == "b"
-    assert near3(d.seen(game_cam, 0.0).at, vec3(-10.0, 5.0, 0.0))
-    assert near3(d.seen(game_cam, 1.0).at, vec3(-10.0, 5.0, 0.0))
+    assert near3(d.seen(game_cam, 0.0, false).at, vec3(-10.0, 5.0, 0.0))
+    assert near3(d.seen(game_cam, 1.0, false).at, vec3(-10.0, 5.0, 0.0))
 
     assert d.step(game_cam, Vec3 {}) && d.step(game_cam, Vec3 {})
     // With `out == 0`, next step cuts straight back to `game_cam`.
     assert !d.step(game_cam, Vec3 {}) && !d.active() && d.name().is_empty()
-    assert d.seen(game_cam, 0.5) == game_cam
+    assert d.seen(game_cam, 0.5, false) == game_cam
 }
 
 test "shots: glide_in smoothly transitions between poses and from a moving game camera" {
@@ -50,12 +50,12 @@ test "shots: glide_in smoothly transitions between poses and from a moving game 
     let _ = d.step(game_cam, Vec3 {})
     // First step of shot b begins smoothly from a's pose at `between = 0.0` and moves monotonically toward b.
     assert d.step(game_cam, Vec3 {}) && d.name() == "b"
-    assert near3(d.seen(game_cam, 0.0).at, vec3(0.0, 4.0, 10.0))
-    let prev_x = d.seen(game_cam, 1.0).at.x
+    assert near3(d.seen(game_cam, 0.0, false).at, vec3(0.0, 4.0, 10.0))
+    let prev_x = d.seen(game_cam, 1.0, false).at.x
     assert prev_x > 0.0 && prev_x < 1.0
     for _ in 0..9u32 {
         assert d.step(game_cam, Vec3 {})
-        let cur_x = d.seen(game_cam, 1.0).at.x
+        let cur_x = d.seen(game_cam, 1.0, false).at.x
         assert cur_x >= prev_x - 0.0001
         prev_x = cur_x
     }
@@ -69,8 +69,8 @@ test "shots: glide_in smoothly transitions between poses and from a moving game 
     let into = Shot { glide_in: 12, ..shot_cut("in", vec3(4.0, 3.0, 2.0), vec3(0.0, 1.0, -0.1), 50.0, 20) }
     moving.play([into])
     assert moving.step(cam1, vec3(0.0, 0.0, -0.1))
-    assert moving.seen(cam1, 0.0).at.far_from(cam0.at) < 0.0001
-    assert moving.seen(cam1, 1.0).at.far_from(cam0.at) > 0.01
+    assert moving.seen(cam1, 0.0, false).at.far_from(cam0.at) < 0.0001
+    assert moving.seen(cam1, 1.0, false).at.far_from(cam0.at) > 0.01
 }
 
 test "shots: hand-back glide tracks a moving anchor and lands on game_cam with zero jump" {
@@ -83,12 +83,12 @@ test "shots: hand-back glide tracks a moving anchor and lands on game_cam with z
     let game_cam = camera(vec3(0.0, 2.0, 6.0), Vec3 {}, 50.0)
     for _ in 0..4u32 { assert d.step(game_cam, anchor) }
 
-    let prev = d.seen(game_cam, 1.0)
+    let prev = d.seen(game_cam, 1.0, false)
     for i in 1..=20u32 {
         anchor = vec3(0.0, 0.0, -0.5 * i.to_f32())
         game_cam = camera(anchor.plus(vec3(0.0, 2.0, 6.0)), anchor, 50.0)
         let active = d.step(game_cam, anchor)
-        let c = d.seen(game_cam, 1.0)
+        let c = d.seen(game_cam, 1.0, false)
         assert shot_cam_valid(c)
         assert c.at.far_from(prev.at) < 1.5
         assert shot_angle_deg(prev.ahead, c.ahead) < 8.0
@@ -103,7 +103,7 @@ test "shots: hand-back glide tracks a moving anchor and lands on game_cam with z
     // One more step stays directly on `game_cam`.
     anchor = vec3(0.0, 0.0, -10.5)
     game_cam = camera(anchor.plus(vec3(0.0, 2.0, 6.0)), anchor, 50.0)
-    assert !d.step(game_cam, anchor) && d.seen(game_cam, 0.5) == game_cam
+    assert !d.step(game_cam, anchor) && d.seen(game_cam, 0.5, false) == game_cam
 }
 
 test "shots: hand-back from hero face, offset, side and turn-in-place stay smooth in ahead and right" {
@@ -119,11 +119,11 @@ test "shots: hand-back from hero face, offset, side and turn-in-place stay smoot
         let d = shots()
         d.play([Shot { out: 45, ..shot_cut("look", eye, hero, 50.0, 2) }])
         assert d.step(behind, Vec3 {}) && d.step(behind, Vec3 {})
-        let prev = d.seen(behind, 1.0)
+        let prev = d.seen(behind, 1.0, false)
         for i in 1..=45u32 {
             let active = d.step(behind, Vec3 {})
-            let mid = d.seen(behind, 0.5)
-            let c = d.seen(behind, 1.0)
+            let mid = d.seen(behind, 0.5, false)
+            let c = d.seen(behind, 1.0, false)
             assert shot_cam_valid(mid) && shot_cam_valid(c)
             assert c.at.far_from(hero) >= min_dist
             assert shot_angle_deg(prev.ahead, c.ahead) < max_deg
@@ -139,10 +139,10 @@ test "shots: hand-back from hero face, offset, side and turn-in-place stay smoot
     let look_back = camera(vec3(0.0, 2.0, 0.0), vec3(0.0, 2.0, -4.0), 50.0)
     pan.play([Shot { out: 45, ..shot_cut("turn", vec3(0.0, 2.0, 0.0), vec3(0.0, 2.0, 4.0), 50.0, 2) }])
     assert pan.step(look_back, Vec3 {}) && pan.step(look_back, Vec3 {})
-    let prev = pan.seen(look_back, 1.0)
+    let prev = pan.seen(look_back, 1.0, false)
     for _ in 0..45u32 {
         let _ = pan.step(look_back, Vec3 {})
-        let c = pan.seen(look_back, 1.0)
+        let c = pan.seen(look_back, 1.0, false)
         assert shot_cam_valid(c)
         assert c.at.far_from(vec3(0.0, 2.0, 0.0)) < 0.01
         assert shot_angle_deg(prev.ahead, c.ahead) < 7.0
@@ -157,10 +157,10 @@ test "shots: hand-back from hero face, offset, side and turn-in-place stay smoot
         shot_key(0, vec3(0.0, 1.6, -4.0), hero, 50.0),
         shot_key(60, vec3(0.0, 1.6, -4.0), hero, 50.0),
     ], 45)])
-    let hprev = home_face.seen(behind, 0.0)
+    let hprev = home_face.seen(behind, 0.0, false)
     for _ in 0..60u32 {
         assert home_face.step(behind, Vec3 {})
-        let c = home_face.seen(behind, 1.0)
+        let c = home_face.seen(behind, 1.0, false)
         assert shot_cam_valid(c)
         assert c.at.far_from(hero) >= 3.5
         assert shot_angle_deg(hprev.ahead, c.ahead) < 7.0
@@ -189,10 +189,10 @@ test "shots: horizon stays level while orbiting between level views, while inten
             for _ in 0..45u32 {
                 let _ = d.step(cam, Vec3 {})
                 for k in [0.25f32, 0.5, 0.75, 1.0] {
-                    let c = d.seen(cam, k)
+                    let c = d.seen(cam, k, false)
                     assert shot_cam_valid(c) && c.right().y.abs() < 0.005
                 }
-                assert d.seen(cam, 1.0).right().y.abs() < 0.001
+                assert d.seen(cam, 1.0, false).right().y.abs() < 0.001
             }
         }
     }
@@ -203,8 +203,8 @@ test "shots: horizon stays level while orbiting between level views, while inten
     g.play([Shot { glide_in: 45, ..shot_cut("face", vec3(0.0, 1.6, -4.0), hero_face, 50.0, 50) }])
     for _ in 0..45u32 {
         assert g.step(steep_cam, Vec3 {})
-        assert g.seen(steep_cam, 0.5).right().y.abs() < 0.005
-        assert g.seen(steep_cam, 1.0).right().y.abs() < 0.001
+        assert g.seen(steep_cam, 0.5, false).right().y.abs() < 0.005
+        assert g.seen(steep_cam, 1.0, false).right().y.abs() < 0.001
     }
 
     let h = shots()
@@ -214,8 +214,8 @@ test "shots: horizon stays level while orbiting between level views, while inten
     ], 45)])
     for _ in 0..50u32 {
         assert h.step(steep_cam, Vec3 {})
-        assert h.seen(steep_cam, 0.5).right().y.abs() < 0.005
-        assert h.seen(steep_cam, 1.0).right().y.abs() < 0.001
+        assert h.seen(steep_cam, 0.5, false).right().y.abs() < 0.005
+        assert h.seen(steep_cam, 1.0, false).right().y.abs() < 0.001
     }
 
     // An intentionally banked shot (15 deg roll) keeps its roll.
@@ -223,7 +223,7 @@ test "shots: horizon stays level while orbiting between level views, while inten
     let b = shots()
     b.play([Shot { name: "bank", keys: [ShotKey { at: 0, eye: vec3(0.0, 2.0, 5.0), aim: vec3(0.0, 2.0, 0.0), up: banked_up, lens: 50.0 }], long: 3 }])
     assert b.step(follow_cam, Vec3 {})
-    assert b.seen(follow_cam, 1.0).right().y.abs() > 0.2
+    assert b.seen(follow_cam, 1.0, false).right().y.abs() > 0.2
 
     // A live game camera that shakes/rolls gently across 0 (0.1 deg and 1.0 deg) never jumps across a roll threshold.
     for base_cam in [follow_cam, steep_cam] {
@@ -232,13 +232,13 @@ test "shots: horizon stays level while orbiting between level views, while inten
             let sh = shots()
             sh.play([Shot { out: 45, ..shot_cut("face", vec3(0.0, 1.6, -4.0), hero_face, 50.0, 2) }])
             assert sh.step(base_cam, Vec3 {}) && sh.step(base_cam, Vec3 {})
-            let prev = sh.seen(base_cam, 1.0)
+            let prev = sh.seen(base_cam, 1.0, false)
             for step in 1..=45u32 {
                 let roll = amp * (0.9 * step.to_f32()).sin()
                 let rolled_up = turn_about(base_cam.ahead, roll).apply(base_cam.up)
                 let live_cam = Camera { up: rolled_up, ..base_cam }
                 let _ = sh.step(live_cam, Vec3 {})
-                let c = sh.seen(live_cam, 1.0)
+                let c = sh.seen(live_cam, 1.0, false)
                 assert shot_cam_valid(c)
                 assert shot_angle_deg(prev.ahead, c.ahead) < 7.5
                 assert shot_angle_deg(prev.right(), c.right()) < 8.5
@@ -259,10 +259,10 @@ test "shots: shot_home melts into the game camera over its final land steps with
     ], 24)
     d.play([home])
 
-    let prev = d.seen(game_cam, 0.0).at
+    let prev = d.seen(game_cam, 0.0, false).at
     for i in 1..=60u32 {
         assert d.step(game_cam, Vec3 {})
-        let c = d.seen(game_cam, 1.0)
+        let c = d.seen(game_cam, 1.0, false)
         assert shot_cam_valid(c)
         assert c.at.far_from(prev) < 1.2
         prev = c.at
@@ -270,7 +270,7 @@ test "shots: shot_home melts into the game camera over its final land steps with
         if i == 30 { assert near3(c.at, vec3(-4.0, 5.0, 10.0)) }
     }
     // On step 60, `land` reached 1.0 so the shot ends right on `game_cam`.
-    let end_cam = d.seen(game_cam, 1.0)
+    let end_cam = d.seen(game_cam, 1.0, false)
     assert near3(end_cam.at, game_cam.at) && near3(end_cam.ahead, game_cam.ahead) && near(end_cam.lens, game_cam.lens)
     // Next step hands back immediately with zero jump.
     assert !d.step(game_cam, Vec3 {}) && !d.active()
@@ -292,8 +292,8 @@ test "shots: invalid NaN and infinite places, aims, ups and lenses are reported 
         let d = shots()
         d.play([sh.clone()])
         assert d.step(game_cam, Vec3 {})
-        assert !shot_cam_valid(d.seen(game_cam, 1.0))
-        assert !shot_cam_valid(d.seen(game_cam, 0.5))
+        assert !shot_cam_valid(d.seen(game_cam, 1.0, false))
+        assert !shot_cam_valid(d.seen(game_cam, 0.5, false))
     }
 }
 
@@ -310,16 +310,16 @@ test "shots: skip in the same step as play glides smoothly when a shot was alrea
     d.skip(20)
     assert d.gliding() && d.left() == 20
     assert d.step(game_cam, Vec3 {}) && d.gliding() && d.left() == 19
-    assert near3(d.seen(game_cam, 0.0).at, vec3(8.0, 4.0, 2.0))
+    assert near3(d.seen(game_cam, 0.0, false).at, vec3(8.0, 4.0, 2.0))
 
     // Interrupting an ongoing hand-back glide with play + skip keeps gliding from the live mid-glide pose.
     for _ in 0..4u32 { assert d.step(game_cam, Vec3 {}) }
-    let mid_at = d.seen(game_cam, 1.0).at
+    let mid_at = d.seen(game_cam, 1.0, false).at
     d.play([b])
     d.skip(10)
     assert d.gliding() && d.left() == 10
     assert d.step(game_cam, Vec3 {}) && d.gliding()
-    assert near3(d.seen(game_cam, 0.0).at, mid_at)
+    assert near3(d.seen(game_cam, 0.0, false).at, mid_at)
 }
 
 test "shots: hold, skip, push, shot_glide, overhead up vector and enabled toggle" {
@@ -335,9 +335,9 @@ test "shots: hold, skip, push, shot_glide, overhead up vector and enabled toggle
     d.play([top])
     for _ in 0..8u32 {
         assert d.step(game_cam, Vec3 {})
-        assert shot_cam_valid(d.seen(game_cam, 1.0))
+        assert shot_cam_valid(d.seen(game_cam, 1.0, false))
     }
-    assert d.holding() && d.left() == 0 && near3(d.seen(game_cam, 1.0).ahead, UP.times(-1.0))
+    assert d.holding() && d.left() == 0 && near3(d.seen(game_cam, 1.0, false).ahead, UP.times(-1.0))
 
     // `skip(6)` leaves the held shot and glides back over 6 steps.
     d.skip(6)
@@ -349,7 +349,7 @@ test "shots: hold, skip, push, shot_glide, overhead up vector and enabled toggle
     let g = shot_glide("sweep", shot_key(0, vec3(0.0, 2.0, 10.0), Vec3 {}, 50.0), shot_key(0, vec3(10.0, 2.0, 10.0), Vec3 {}, 70.0), 10)
     d.push(g)
     for _ in 0..5u32 { let _ = d.step(game_cam, Vec3 {}) }
-    assert near3(d.seen(game_cam, 1.0).at, vec3(5.0, 2.0, 10.0)) && near(d.seen(game_cam, 1.0).lens, degrees(60.0))
+    assert near3(d.seen(game_cam, 1.0, false).at, vec3(5.0, 2.0, 10.0)) && near(d.seen(game_cam, 1.0, false).lens, degrees(60.0))
 
     // Disabling drops active shots immediately and blocks new ones.
     d.enabled = false
@@ -364,13 +364,13 @@ test "shots: hold, skip, push, shot_glide, overhead up vector and enabled toggle
     let arrive = Shot { glide_in: 8, ..shot_cut("arrive", vec3(110.0, 4.0, 100.0), vec3(100.0, 1.0, 90.0), 50.0, 12) }
     d.play([arrive])
     assert d.step(far_cam, vec3(100.0, 0.0, 100.0))
-    assert near3(d.seen(far_cam, 0.0).at, far_cam.at)
+    assert near3(d.seen(far_cam, 0.0, false).at, far_cam.at)
 
     // `land` longer than `long` still reaches `game_cam` cleanly on the final step.
     let short_land = shot_home("short", [shot_key(0, vec3(0.0, 10.0, 10.0), Vec3 {}, 50.0), shot_key(6, vec3(0.0, 5.0, 8.0), Vec3 {}, 50.0)], 20)
     d.play([short_land])
     for _ in 0..6u32 { assert d.step(game_cam, Vec3 {}) }
-    assert near3(d.seen(game_cam, 1.0).at, game_cam.at) && near3(d.seen(game_cam, 1.0).ahead, game_cam.ahead)
+    assert near3(d.seen(game_cam, 1.0, false).at, game_cam.at) && near3(d.seen(game_cam, 1.0, false).ahead, game_cam.ahead)
 }
 
 test "shots: of several keys at the same step the last one counts, and the path stays whole" {
@@ -391,8 +391,8 @@ test "shots: of several keys at the same step the last one counts, and the path 
         e.play([shot_path("once", once)])
         for _ in 0..60u32 {
             assert d.step(game_cam, Vec3 {}) && e.step(game_cam, Vec3 {})
-            let seen = d.seen(game_cam, 1.0)
-            assert shot_cam_valid(seen) && seen == e.seen(game_cam, 1.0)
+            let seen = d.seen(game_cam, 1.0, false)
+            assert shot_cam_valid(seen) && seen == e.seen(game_cam, 1.0, false)
         }
     }
 }
@@ -401,7 +401,7 @@ test "shots: a shot without keys is left out instead of showing the middle of th
     let d = shots()
     let game_cam = camera(vec3(40.0, 2.0, 8.0), vec3(40.0, 1.0, 0.0), 50.0)
     d.play([shot_path("empty", [])])
-    assert !d.active() && !d.step(game_cam, Vec3 {}) && d.seen(game_cam, 1.0) == game_cam
+    assert !d.active() && !d.step(game_cam, Vec3 {}) && d.seen(game_cam, 1.0, false) == game_cam
 
     let a = Shot { out: 10, ..shot_cut("a", vec3(44.0, 3.0, 0.0), vec3(40.0, 1.0, 0.0), 50.0, 2) }
     d.play([shot_path("empty", []), a, shot_path("empty", [])])
@@ -422,6 +422,31 @@ test "shots: a glide_in longer than its shot arrives with the shot's last step" 
     let there = vec3(6.0, 3.0, 6.0)
     d.play([Shot { glide_in: 40, ..shot_cut("short", there, Vec3 {}, 50.0, 10) }])
     for _ in 0..9u32 { assert d.step(game_cam, Vec3 {}) }
-    assert d.seen(game_cam, 1.0).at.far_from(there) > 0.01
-    assert d.step(game_cam, Vec3 {}) && near3(d.seen(game_cam, 1.0).at, there)
+    assert d.seen(game_cam, 1.0, false).at.far_from(there) > 0.01
+    assert d.step(game_cam, Vec3 {}) && near3(d.seen(game_cam, 1.0, false).at, there)
+}
+
+test "shots: for a player who wants less motion each shot stands still and every glide is a cut" {
+    let d = shots()
+    let hero = vec3(0.0, 1.0, 0.0)
+    let (from, to, side) = (vec3(-12.0, 8.0, 10.0), vec3(0.0, 3.0, -7.0), vec3(6.0, 2.0, 0.0))
+    d.play([
+        shot_home("home", [shot_key(0, from, hero, 60.0), shot_key(20, to, hero, 45.0)], 8)
+        Shot { glide_in: 10, out: 10, ..shot_cut("side", side, hero, 50.0, 12) }
+    ])
+    // The game's camera goes on moving, as it does behind a hero who walks.
+    for i in 0..50u32 {
+        let game_cam = camera(vec3(0.0, 3.0, 7.0 + i.to_f32() * 0.1), hero, 50.0)
+        let _ = d.step(game_cam, Vec3 {})
+        for k in [0.0f32, 0.5, 1.0] {
+            let c = d.seen(game_cam, k, true)
+            assert shot_cam_valid(c)
+            if i < 20 { assert d.name() == "home" && near3(c.at, to) && near(c.lens, degrees(45.0)) }
+            else if i < 32 { assert d.name() == "side" && near3(c.at, side) }
+            else { assert c == game_cam }
+        }
+        // The same steps with and without: on the way back the shots are still at work.
+        if i >= 32 && i < 41 { assert d.gliding() }
+    }
+    assert !d.active()
 }

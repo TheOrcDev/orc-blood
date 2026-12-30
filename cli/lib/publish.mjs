@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { judge } from './check.mjs';
+import { readGlb } from './glb.mjs';
 import { inLine } from './line.mjs';
 import { remove, removeFile } from './move.mjs';
 import { NOBODY } from './new.mjs';
@@ -17,6 +18,11 @@ import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
 import { weightsOf, weightsScript } from './weight.mjs';
+
+/** What a model's material may be called to be drawn with one of the engine's surfaces: Stuff.from_name in kit/picture.blood. */
+const WORDS = { limestone: ['limestone', 'sandstone'], leaves: ['leaves', 'foliage', 'hedge', 'shrub'] };
+/** What the materials of a model are called, in small letters, or null for a file that can't be read here. */
+const madeOf = (file) => { try { return (readGlb(fs.readFileSync(file)).json.materials ?? []).map((m) => String(m.name ?? '').toLowerCase()); } catch { return null; } };
 
 export const help = `orc publish [--out FOLDER] [--json]
 orc publish --one-file [--out FILE.html]     the whole game as one page: publish.html
@@ -209,8 +215,11 @@ export async function publish(argv) {
             for (const f of none) removeFile(path.join(stage, 'assets', f));
             // Told only where the game may want one: its code names it, or puts names together, or a model of its own is made of something with such a name.
             const code = filesIn(game).filter((f) => f.endsWith('.blood') && !f.startsWith('engine/')).map((f) => fs.readFileSync(path.join(game, f), 'utf8')).join('\n');
-            const maybe = files.some((f) => /\.(glb|gltf)$/i.test(f.file) && !f.file.startsWith('assets/engine/')) || /surfaces\/|from_name|materials/.test(code), known = (f) => path.basename(f, path.extname(f));
-            const missed = none.filter((f) => maybe || new RegExp(`\\b${known(f)}\\b`, 'i').test(code));
+            const own = files.filter((f) => /\.(glb|gltf)$/i.test(f.file) && !f.file.startsWith('assets/engine/')).map((f) => madeOf(path.join(stage, f.file)));
+            const maybe = own.includes(null) || /surfaces\/|from_name|materials/.test(code), known = (f) => path.basename(f, path.extname(f));
+            // old limestone is worked out by the shader (look_of in kit/plain/surfaces.blood)
+            const fresh = code.replace(/^.*\.Limestone\b.*\bold: true.*$|^.*\bold: true.*\.Limestone\b.*$/gm, '').replace(/\.of\(\.Limestone\)\s*;?\s*\w+\.old\(\)/g, '');
+            const missed = none.filter((f) => maybe || new RegExp(`\\b${known(f)}\\b`, 'i').test(fresh) || own.some((names) => names.some((n) => (WORDS[known(f)] ?? [known(f)]).some((w) => n.includes(w)))));
             if (missed.length) hints.push({ where: shown, what: `${missed.length} of the engine's surfaces are left out, because neither the first visit nor a kept play wanted them: ${missed.map(known).join(', ')}`, fix: 'If a later level uses one, keep a play that gets there: orc check plays it, and then it comes along. Without it the plain pattern is shown.' });
             const packed = oneFileWithReport(stage);
             fs.writeFileSync(page, packed.html);

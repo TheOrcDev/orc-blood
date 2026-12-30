@@ -104,6 +104,11 @@ test('--auto wins, and what it writes down wins again', async () => {
   assert.match(g.read('plays/auto.play').toString(), /hold right 48\nexpect state = won\n$/);
   assert.equal((await g.orc('play', 'auto')).code, 0);
   assert.equal((await g.orc('play', '--auto', '--for', '10')).code, 1, 'too short to win');
+  // One that isn't won says what the file expects now, for its name may say something else.
+  const lines = async (...more) => (await g.orc('play', '--auto', '--write', 'plays/short.play', ...more)).text;
+  assert.match(await lines('--for', '10'), /Written to plays\/short\.play, 10 steps\. It wasn't won, so the play expects now: state = playing\./);
+  assert.doesNotMatch(await lines(), /wasn't won/);
+  fs.rmSync(g.file('plays/short.play'));
   // What somebody added at its end stays when it is written again, and is judged with it.
   const at = g.file('plays/auto.play'), first = g.read('plays/auto.play').toString();
   fs.writeFileSync(at, `${first}# mine\nexpect x > 0\n`);
