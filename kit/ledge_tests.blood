@@ -1,0 +1,77 @@
+namespace kit
+
+priv fn ledge_walk(at: Vec3) -> Walker {
+    let h = walker(at)
+    h.stands_on = .Some(0)
+    h
+}
+
+test "ledge vaults a fence but climbs onto a deep step" {
+    let floor = block(DOWN.times(0.5), vec3(10.0, 1.0, 10.0))
+    let fence = block(vec3(0.0, 0.5, -0.65), vec3(4.0, 1.0, 0.3))
+    let shelf = block(vec3(0.0, 0.5, -2.0), vec3(4.0, 1.0, 3.0))
+    for thin in [true, false] {
+        let l = ledge()
+        let h = ledge_walk(Vec3 {})
+        let level = [floor, if thin { fence } else { shelf }]
+        assert l.try_grab(mut h, AHEAD, true, level)
+        assert (l.mode == .Vaulting) == thin
+        for _ in 0..18u32 {
+            l.step(mut h, 0.0, 0.0, false, false, level)
+            assert ledge_room(h.at, h.radius, level)
+        }
+        assert !l.active()
+        if thin { assert h.at.z < -1.2 && near(h.at.y, 0.0) }
+        else { assert h.at.z < -0.9 && near(h.at.y, 1.0) }
+    }
+}
+
+test "ledge shimmies to a corner and waits for room before climbing" {
+    let l = ledge()
+    let h = walker(UP.times(0.6))
+    let shelf = block(vec3(0.0, 1.0, -1.5), vec3(2.0, 2.0, 2.0))
+    assert l.try_grab(mut h, AHEAD, false, [shelf]) && l.mode == .Hanging
+    assert near3(l.grip_at, vec3(0.0, 2.0, -0.5))
+    let roof = block(vec3(0.0, 3.0, -1.5), vec3(3.0, 0.2, 2.0))
+    l.step(mut h, 0.0, 1.0, false, false, [shelf, roof])
+    assert l.mode == .Hanging
+    for _ in 0..50u32 { l.step(mut h, 1.0, 0.0, false, false, [shelf]) }
+    assert l.grip_at.x > 0.9 && l.grip_at.x <= 1.0
+    let edge = h.at
+    l.step(mut h, 1.0, 0.0, false, false, [shelf])
+    assert h.at == edge
+    l.step(mut h, 0.0, 0.0, true, false, [shelf])
+    assert l.mode == .Climbing
+    for _ in 0..18u32 { l.step(mut h, 0.0, 0.0, false, false, [shelf]) }
+    assert !l.active() && near(h.at.y, 2.0) && h.at.z < -0.9
+}
+
+test "ledge jumps a gap and lets go without catching again" {
+    let l = ledge()
+    let h = walker(vec3(-0.05, 0.6, 0.0))
+    let left = block(vec3(-1.0, 1.0, -1.5), vec3(2.0, 2.0, 2.0))
+    let right = left.moved_to(vec3(3.2, 1.0, -1.5))
+    let level = [left, right]
+    assert l.try_grab(mut h, AHEAD, false, level)
+    l.step(mut h, 1.0, 0.0, true, false, level)
+    assert !l.active() && h.steer.velocity.y == 6.5 && h.steer.velocity.x > 0.0
+    for _ in 0..35u32 {
+        h.step(RIGHT, false, false, level)
+        if l.try_grab(mut h, AHEAD, false, level) { break }
+    }
+    assert l.mode == .Hanging && l.grip_at.x >= 2.2
+    l.step(mut h, 0.0, 0.0, false, true, level)
+    assert !l.active()
+    for _ in 0..14u32 { assert !l.try_grab(mut h, AHEAD, false, level) }
+    assert l.try_grab(mut h, AHEAD, false, level)
+}
+
+test "ledge refuses an empty level and bad directions" {
+    let l = ledge()
+    let h = ledge_walk(Vec3 {})
+    let step = block(vec3(0.0, 0.5, -1.0), vec3(2.0, 1.0, 1.0))
+    assert !l.try_grab(mut h, AHEAD, true, [])
+    assert !l.try_grab(mut h, vec3(std.f32.NAN, 0.0, -1.0), true, [step])
+    assert !l.try_grab(mut h, AHEAD.times(std.f32.INFINITY), true, [step])
+    assert !l.active() && h.at == Vec3 {}
+}
