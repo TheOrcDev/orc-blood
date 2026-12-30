@@ -1,0 +1,21 @@
+namespace game
+
+/// At 2.45 high, a metre of the cat's ground is 6.05 here.
+fn cat(mut a: kit.Actor, t: f32) -> kit.Camera {
+    let walk = (t - 1.5).clamp(0.0, 3.2)
+    let trot = (t - 4.7).clamp(0.0, 1.8)
+    let leap = (t - 12.666667).clamp(0.0, 0.4)
+    let z = -14.0 + 6.05 * (0.53 * walk + 1.16 * trot + 1.75 * leap)
+    a.fade = 0.14
+    if t <= 1.5 || t > 13.6 { a.play("Idle") }
+    else if t <= 4.7 { a.play("Walk") }
+    else if t <= 6.5 { a.play("Trot") }
+    else if t <= 7.0 { a.play("Idle") }
+    else if t <= 10.2 { a.play_once("Sit") }
+    else if t <= 12.0 { a.play_once("Crouch") }
+    else { a.play_once("Pounce") }
+    a.step(kit.vec3(0.0, 0.0, z), kit.vec3(0.0, 0.0, 1.0))
+    let angle = 0.15 + 0.74 * ((t - 6.0) * 0.45).sin().abs()
+    let high = (1.0 - (t - 12.87).abs()).clamp(0.0, 1.0)
+    kit.camera(kit.vec3(-8.4 * angle.cos(), 2.2, z - 0.42 + 8.4 * angle.sin()), kit.vec3(0.0, 1.4 + 0.45 * high, z - 0.42), 26.0 + 5.0 * high)
+}
