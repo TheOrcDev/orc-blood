@@ -173,3 +173,12 @@ test "asking for the camera gives the newest one, a free one while there is one,
     r.eye()
     assert !r.problem().is_empty()
 }
+
+test "a sweep with a bad end is named and left out" {
+    let q = Picture.new()
+    let a = actor("post.glb", 2.0, Vec3 {})
+    q.sweep(a, "hand", UP, RIGHT.times(std.f32.INFINITY), rgb(0xFFFFFF), 1.0)
+    q.sweep(a, "arm", UP, RIGHT, rgb(0xFFFFFF), 1.0)
+    assert q.mend_figures().contains("hand")
+    assert q.sweeps.len() == 1 && q.sweeps[0].joint == "arm"
+}

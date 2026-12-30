@@ -468,3 +468,16 @@ pub fn Actor.odd(a: Actor) -> str {
     for m in a.morphs { if !(m.was.is_finite() && m.now.is_finite() && m.to.is_finite()) { return "has a shape \"${m.name}\" whose weight is infinite or no number" } }
     ""
 }
+
+/// For the light behind a blade. Keep the place, turn and blend of now, and walk the newest clip back at this step's speed.
+/// Stop at its start, even if the same clip was playing before it.
+pub fn Actor.before(a: Actor, seconds: f32) -> Actor {
+    let b = a.clone()
+    let n = a.body.all.len()
+    if n == 0 || !(seconds > 0.0 && seconds.is_finite()) { return b }
+    let v = a.body.all[n - 1]
+    let back = (v.at - v.was_at).max(0.0) * seconds.to_f64() / STEP.to_f64()
+    b.body.all[n - 1].at = (v.at - back).max(0.0)
+    b.body.all[n - 1].was_at = (v.was_at - back).max(0.0)
+    b
+}

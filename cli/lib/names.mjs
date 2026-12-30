@@ -19,7 +19,7 @@ const CALLS = [
   [['joint'], `\\.(look|bend)\\(${TEXT},`, true],
   [['joint', 'joint'], `\\.(reach)\\(${TEXT},\\s*${TEXT},`, true],
   [['joint', 'joint', 'joint'], `\\.(reach_on)\\(${TEXT},\\s*${TEXT},\\s*${TEXT},`, true],
-  [['joint'], `\\.(held|hangs|lamp_on|lamp_held|sprite_on|line_on|at_joint)\\([\\w.]+,\\s*${TEXT},`, true],
+  [['joint'], `\\.(held|hangs|lamp_on|lamp_held|sprite_on|line_on|sweep|at_joint)\\([\\w.]+,\\s*${TEXT},`, true],
   [['shape'], `\\.(shape)\\(${TEXT},`, true],
   [['shape'], `\\.(clear_shape)\\(${TEXT}\\)`, true],
 ];
