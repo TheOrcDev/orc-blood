@@ -907,6 +907,14 @@ test('live controls: pad, look, rebinding, display, reset and tool isolation', a
     await pressPad(1);
     await pressPad(2);
     assert.ok(await place() > 0);
+    // East closes the panel, and in the game it restarts: the press that closes is no press in the game, the next one is.
+    await pressPad(8);
+    const there = await place();
+    await pressPad(1);
+    assert.ok(await dialog.isHidden());
+    assert.equal(await place(), there);
+    await pressPad(1);
+    assert.equal(await place(), 0);
     await page.reload();
     await ready();
     const style = () => page.locator('#words .text').first().evaluate((el) => [parseFloat(el.style.fontSize), el.style.backgroundColor]);

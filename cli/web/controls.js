@@ -51,6 +51,8 @@ export function controls(about, words, taps, pause, signal) {
   try { stored = localStorage.getItem(key); } catch { /* private browsing */ }
   let prefs = bindings(about.actions, stored), capture = null, previous = new Set(), active = true;
   let pad = sample(), actions;
+  // What was down when the panel closed belongs to the panel until it is let go: East goes back there, and restarts a game.
+  const spent = new Set();
   const open = element('button', 'Controls'), panel = document.createElement('dialog'), title = element('h2', 'Controls & accessibility');
   open.id = 'controls';
   open.hidden = true;
@@ -123,6 +125,7 @@ export function controls(about, words, taps, pause, signal) {
   const close = () => {
     cancel();
     pause();
+    for (const b of pad.held) spent.add(b);
     panel.close();
     document.querySelector('canvas').focus();
   };
@@ -147,10 +150,11 @@ export function controls(about, words, taps, pause, signal) {
     try { device = Array.from(navigator.getGamepads?.() ?? []).find((p) => p?.connected !== false && p?.mapping === 'standard'); } catch { /* access denied */ }
     if (!device) { clear(); return; }
     pad = sample(device);
+    for (const b of spent) if (!pad.held.has(b)) spent.delete(b);
     const pressed = [...pad.held].filter((b) => !previous.has(b));
     previous = pad.held;
     if (pressed.includes(8)) { if (panel.open) close(); else open.click(); return; }
-    if (!panel.open) { for (const b of pressed) taps.add(b); return; }
+    if (!panel.open) { for (const b of pressed) if (!spent.has(b)) taps.add(b); return; }
     const b = pressed[0];
     if (capture?.kind === 'pads' && button(b)) { prefs.pads.set(capture.name, b); change(); }
     else if (b === 1) { if (capture) cancel(); else close(); }
@@ -169,7 +173,7 @@ export function controls(about, words, taps, pause, signal) {
     get look() { return pad.look; },
     step() {
       let bits = 0;
-      actions.forEach((a, i) => { if (pad.held.has(a.pad) || taps.has(a.pad)) bits |= 1 << i; });
+      actions.forEach((a, i) => { if ((pad.held.has(a.pad) && !spent.has(a.pad)) || taps.has(a.pad)) bits |= 1 << i; });
       return bits;
     },
   };
