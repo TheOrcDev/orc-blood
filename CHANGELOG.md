@@ -21,6 +21,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.daylight(hour, kit.Day {})` and `p.daylight(hour, kit.Day {})`: sun, moon, sky, horizon, shade and stars from one hour (0 to 24), with dawn and dusk apart, optional compass turn, peak height, night ember glow and overcast sky; leaves `p.beams`, `p.reflect`, `p.wet` and `p.sea` untouched, and glides `sun` smoothly to the moon while `sun_color` stays black between -1 and -6 degrees so shadows, `p.beams`, glints and horizon haze hand over cleanly. Games that do not call it stay as before.
 - `.thumbs([JUMP, FIRE])`: a stick and keys for these actions on a phone's screen, for several fingers, and with `.mouse(.Look)` a finger beside them turns the view. The stick and a key were tried on one real phone, the finger that turns the view only in a browser that plays a phone. Without `.thumbs(..)` everything is as before.
 - `orc play`, `orc see`, `orc check`, `orc speed` and `orc open` take the last build when no file of the game's packages changed since. That leaves out a few seconds of Blood each time.
+- `kit.shots()` and `kit.FirstPerson` follow Reduce motion. Hand `p.calm` on: `director.seen(cam, p.between, p.calm)`, `eye.seen(p.between, p.calm)` and `eye.hand(p.camera, p.between, p.calm, thing)`. Shots then stand still and cut in place of gliding, and head and hands no longer move with the walking.
 
 ### Mended
 
