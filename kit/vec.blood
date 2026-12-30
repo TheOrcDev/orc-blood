@@ -101,6 +101,19 @@ pub fn turn_about(axis: Vec3, angle: f32) -> Turn {
     let (s, c) = ((angle * 0.5).sin(), (angle * 0.5).cos())
     Turn { x: axis.x * s, y: axis.y * s, z: axis.z * s, w: c }
 }
+/// The shortest turn from one direction to another. No turn if either has no direction.
+pub fn turn_from_to(from: Vec3, to: Vec3) -> Turn {
+    let (a, b) = (from.unit(), to.unit())
+    // Near a half turn the products in a cross nearly cancel. Keep the axis square to a.
+    let axis = a.cross(a.cross(b).cross(a))
+    let (s, c) = (axis.length(), a.dot(b))
+    if s > 0.000001 { return turn_about(axis.times(1.0 / s), std.f32.atan2(s, c)) }
+    // An infinite component also leaves no direction after division by the length.
+    if !(c < 0.0) { return Turn {} }
+    // Opposite directions give no axis. Choose one well away from parallel.
+    let side = if a.x.abs() < 0.8 { RIGHT } else { UP }
+    turn_about(a.cross(side).unit(), std.f32.PI)
+}
 /// First `a`, then `b`, both about the world's axes.
 pub fn Turn.then(a: Turn, b: Turn) -> Turn {
     Turn {

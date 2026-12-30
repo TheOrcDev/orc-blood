@@ -36,6 +36,21 @@ test "turning takes the short way round" {
     assert near(turn_towards(3.0, -3.0, 0.1), 3.1)
     assert near(turn_towards(0.0, 0.05, 0.1), 0.05)
 }
+test "turn_from_to aligns directions without twisting around them" {
+    let turn = turn_from_to(UP.times(2.0), AHEAD.times(3.0))
+    assert near3(turn.apply(UP), AHEAD) && near3(turn.apply(RIGHT), RIGHT)
+    assert turn_from_to(UP, UP) == Turn {} && turn_from_to(Vec3 {}, UP) == Turn {}
+    for bad in [std.f32.INFINITY, -std.f32.INFINITY, std.f32.NAN] {
+        let broken = vec3(bad, 0.0, 0.0)
+        assert turn_from_to(broken, UP) == Turn {} && turn_from_to(UP, broken) == Turn {}
+    }
+    for v in [UP, RIGHT, vec3(1.0, -2.0, 3.0)] {
+        let back = v.times(-1.0)
+        assert near3(turn_from_to(v, back).apply(v), back)
+        let almost = back.plus(vec3(0.0005, 0.0003, 0.0))
+        assert near3(turn_from_to(v, almost).apply(v.unit()), almost.unit())
+    }
+}
 test "turns after each other" {
     let left = turn_about(UP, std.f32.HALF_PI)
     let over = turn_about(RIGHT, std.f32.HALF_PI)
