@@ -1,0 +1,18 @@
+namespace kit
+
+test "an early press counts once, up to the last step, and a new press renews it" {
+    let p = EarlyPress {}
+    assert p.step(true, true, 0)
+    assert !p.step(true, false, 0)
+    assert !p.step(false, true, 0)
+
+    assert !p.step(true, false, 2)
+    assert !p.step(true, false, 2)
+    assert !p.step(false, false, 2)
+    assert p.step(false, true, 2)
+    assert !p.step(false, true, 2)
+
+    assert !p.step(true, false, 1)
+    assert !p.step(false, false, 1)
+    assert !p.step(false, true, 1)
+}
