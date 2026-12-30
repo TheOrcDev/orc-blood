@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.Vehicle` drives, brakes, reverses and slides on roads and hills. A hit gives the speed into the wall.
+
 ## 0.7.0 (2026-12-31)
 
 ### New

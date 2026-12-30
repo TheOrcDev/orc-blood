@@ -19,6 +19,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
+| `vehicle.blood` | Driving on roads and hills | `kit.Vehicle`, `kit.VehicleHit`, `kit.vehicle(at, size)`, `car.step`, `car.step_on`, `car.body()`, `car.wheels()`, `car.seen_at`, `car.seen_turn` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
@@ -184,6 +185,17 @@ if shot.first_ball(0.05, cover, far) is .Some(hit) {
 ```
 
 For a spring pad with tag 3, after stepping check `if hero.on_ground() && hero.ground_surface.tag == 3`. Set `hero.steer.velocity.y = 12.0` and `hero.stands_on = .None` to launch the walker.
+
+## Driving
+
+Start with `let car = kit.vehicle(at, kit.vec3(1.9, 1.3, 4.2))`. The place is under the middle of the chassis. The size gives width, height and length in metres. Brake to a stop and keep braking to reverse. The handbrake lets the tyres slide.
+
+```blood
+let hit = car.step(throttle, steer, handbrake, level)
+if hit.bumped && hit.impact_speed > 6.0 { crashed = true }
+```
+
+For a mesh or heightfield add it last with `car.step_on`. Use `car.wheels()` to lay tracks. Draw a model with its origin at the bottom, at `car.seen_at(p.between)` with `car.seen_turn(p.between)`.
 
 ## Ground made of triangles
 
