@@ -10,6 +10,7 @@ pub struct Play {
     hero: kit.Actor
     at: kit.Vec3
     pack: Vec<kit.Walker>
+    herd: kit.Herd = kit.herd(0.4)
     figures: Vec<kit.Actor>
     hit: kit.Impact = kit.Impact.new()
     clock: u32 = 0
@@ -69,16 +70,16 @@ impl kit.Game for Play {
         g.clock += 1
         if keys.pressed(CUT) && g.since >= 48 { g.since = 0 } else if g.since < 48 { g.since += 1 }
         g.ways.lead_to(g.at)
+        // they gather round the player, press no further than they get, and stand still there
+        g.herd.stops = 1.2
         let places = [w.at for w in g.pack]
-        places.push(g.at)
+        let go = g.herd.step(g.ways, places)
         let struck = false
         for k in 0..g.pack.len() {
             let at = places[k]
             let near = at.far_from(g.at) < 1.4
-            let go = if near { kit.Vec3 {} } else { g.ways.from(at) }
-            let want = go.plus(kit.apart(k, 0.4, places)).at_most(1.0)
             g.pack[k].steer.speed = 1.2
-            g.pack[k].step(want, false, false, g.level)
+            g.pack[k].step(go[k], false, false, g.level)
             if near && g.since == 26 && at.z < g.at.z { struck = true }
         }
         if struck { g.hits += 1 ; g.hit.lands(1.0) }
@@ -133,6 +134,6 @@ fn Play.pose(mut g: Play) {
         let w = g.pack[k]
         let go = w.steer.velocity.level()
         if go.length() > 0.1 { g.figures[k].stride("Walk", 0.673, 1.0, 0.0) } else { g.figures[k].play("Idle") }
-        g.figures[k].step(w.at, go.unit_or(g.at.minus(w.at)))
+        g.figures[k].step(w.at, if g.herd.arrived(k) { g.at.minus(w.at) } else { g.herd.looks(k) })
     }
 }
