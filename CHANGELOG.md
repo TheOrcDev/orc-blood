@@ -71,6 +71,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc make` and `orc move`: an arm whose elbow was bent backward, or that was turned over, no longer flips within one moment when its hand takes hold or lets go in an `.Act`.
 - `orc make` and `orc move`: a shoulder that goes along with its hand moves round the inner end of its collarbone and as far as that is long, no longer straight and by the length of the arm.
 - Smooth metal no longer picks up a second blue tint from the sky. A joint stretching the skin across a fold could make white specks there.
+- The sky, high clouds and mirror reflections now blend smoothly over `p.stars` from `0` to `0.25` instead of switching in one step as soon as `stars` rises above `0`. A game with `stars` between `0` and `0.25` looks different; pictures with `stars == 0` or `stars >= 0.25` stay equal to the pixel.
 - Plain-language out-of-memory errors in the browser and tools: WASM memory exhaustion (trap code 7 at 512 MB or above, failed `blood_alloc`, worker OOM, or JS buffer allocation failure) and WebGPU `GPUOutOfMemoryError` (deduplicated after the first error) show a clear player message with a clickable link to reopen in lower quality (preserving `seed` and other query parameters) or advice to close other tabs on `low`, while `orc play`, `orc see`, and `orc check` report live memory bytes and the heaviest loaded `.glb` model. `device.lost` keeps its base wording and adds the lower-quality suggestion only when live GPU bytes are at or above the level threshold.
 - Figures respect `MASK` and light the back of a `doubleSided` material from its own side.
 - Figures now show glass (`BLEND`) in the same pass as panes on models.
@@ -82,7 +83,9 @@ For those who change the engine: whoever changes something that a game notices w
 - A game's sound files that nobody preloads were fetched all at once and took a slow line from its models. Now they come one after the other, and one that is played before its turn comes at once.
 - A thing with a `size` below 0 and a mesh that doesn't stand round its middle could lose the shadow that a lamp with `casts: true` throws of it.
 - `orc doctor` now lists `orc move` among the commands that need clang 16 or newer.
+- `orc check` stops a game that takes longer than 15 seconds to return from `orc_about` and names the call that took too long.
 - If a figure seems to face away from +z, `orc move` now suggests checking the source model before exporting it again. Turning the actor only changes playback.
+- `orc check` holds the names in `stride`, `point` and `stop_point` against the figure's file, too. `stride("walk", ..)` for a clip called `Walk` was only told when the game stopped there.
 - For stretched or squeezed skin, `orc move` now suggests turning the joint less or adjusting the source model's skin weights.
 - When a gait is too fast or too slow, `orc move` now suggests checking the source model's units before changing the speed.
 - `orc move` reads nodes that are placed with a matrix, as some programs write them, and writes them as place, turn and size. Only a slanted one is refused.
@@ -90,7 +93,9 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc move`: a `blade` that isn't the joint its leg hangs on, or that hangs on no joint of the back, is refused with the names of both. Before, the leg moved oddly.
 - `orc move`: legs whose hips lie in one place, as a spider's may, count as pairs of their own by where their feet stand. Before, they all stepped at once.
 - When there are more than eight clips, `orc move` shows new and replaced clips first. The order in the file stays the same.
+- On Windows the program built by `orc make` no longer gets the user's name, home or search path. It uses its own folder for temporary files. On all systems it no longer gets Node's coverage folder.
 - `orc model` and `orc make` draw a figure without feet, such as a bird, so high on the sheet of its clips that nothing of it vanishes in the ground, and say by how much: `raised` in `--json`.
+- Walkers, sliding balls, following cameras and rays spend less time among many solids. They skip the exact test for solids beyond the whole trip, keeping the order of the list.
 - The sea, and what a wet floor mirrors, threw their pixels away before they were done. Some versions of Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; in shaders of your own, too, `discard` belongs behind the last loop.
 - `orc make` and `orc move`: in an `.Act`, the shoulder blade of a front leg goes up with a paw that is lifted, as it does in a walk. Before, it only slid ahead and back. A model that is made already stays as it is.
 - `orc make`: on a figure that stands upright, skin on the inside of one leg, such as a knee guard, no longer goes partly with the other leg where nothing is between the two. Before, it was drawn into a ridge when the knees were far apart. A robe or the seat of trousers still goes with both. A model that is made already stays as it is.
