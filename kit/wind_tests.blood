@@ -11,6 +11,8 @@ test "the wind stays between nothing and its strength, and comes and goes" {
     }
     assert low < 0.2 && high > 0.6
     assert (Wind {}).at(vec3(1.0, 2.0, 3.0), 4.0) == 0.0
+    for bad in [Wind { strong: std.f32.NAN }, Wind { strong: 1.0, gusts: std.f32.INFINITY }, Wind { strong: 1.0, way: vec3(std.f32.NAN, 0.0, 0.0) }] { assert bad.at(Vec3 {}, 1.0) == 0.0 }
+    assert w.at(vec3(std.f32.NAN, 0.0, 0.0), 1.0) == 0.0 && w.at(Vec3 {}, std.f32.INFINITY) == 0.0
     assert Wind { strong: 0.5, gusts: 0.0 }.at(vec3(9.0, 0.0, 1.0), 3.0) == 0.5
 }
 

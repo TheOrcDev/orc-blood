@@ -551,7 +551,7 @@ priv fn figure_passes(mut p: Painter, slots: Vec<render.VertexSlot>) {
     for pass in [2u32, 3] {
         let shadow = if pass == 2 { sun.CAST_WGSL } else { LAMP_CAST_WGSL }
         let shader = SHEET_SHADERS + 4 + pass
-        p.out.shader(shader, "$shadow$posed${stiff(CUT_SHADOW_WGSL)}$FIGURE_CUT_WGSL")
+        p.out.shader(shader, "$FRAME_WGSL$WIND_WGSL$shadow$posed${stiff(CUT_SHADOW_WGSL)}$FIGURE_CUT_WGSL")
         p.out.pipeline(CUT_FIGURES + pass, render.Pipeline { shader, layouts: [FIGURE_LAYOUT, if pass == 2 { p.light.cast_layout() } else { FRAME_LAYOUT }, SURFACE_LAYOUT], slots: cut.clone(), depth: .Some(.Less), depth_bias: 2, cull: 0 })
     }
 }

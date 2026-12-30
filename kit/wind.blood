@@ -20,6 +20,8 @@ priv fn smooth(low: f32, high: f32, x: f32) -> f32 { let k = ((x - low) / (high 
 
 /// How strong it is at a place at this second: 0 to `strong`. The same waves as in plain/wind.wgsl.
 pub fn Wind.at(w: Wind, place: Vec3, time: f32) -> f32 {
+    // what is no number blows nowhere, as in the picture
+    if !(w.way.is_finite() && w.strong.is_finite() && w.gusts.is_finite() && place.is_finite() && time.is_finite()) { return 0.0 }
     let way = w.way.level().unit_or(RIGHT)
     let (along, across) = (place.x * way.x + place.z * way.z, place.z * way.x - place.x * way.z)
     let long = (along * 0.105 - time * 0.62 + 0.9 * (across * 0.061 + time * 0.083).sin()).sin()

@@ -89,7 +89,6 @@ priv const OPEN_BOTH: u32 = 124
 /// the next pass that reads depth. A cutout already discards, so it shares this test.
 fn open_form() -> str {
     FORM_WGSL.replace("// opening varying", "@location(1) sight: vec4f,")
-        .replace("// opening input", "@location(9) surface: vec4f,")
         .replace("// opening corner", "out.sight = vec4f(place, f32(u32(surface.w) & 64u));")
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
@@ -120,6 +119,8 @@ struct Painter {
     shines: Vec<Vec<Shine>>
     /// The corners of a box round each mesh.
     boxes: Vec<(kit.Vec3, kit.Vec3)>
+    /// Whether the wind takes any corner of it.
+    blows: Vec<bool>
     lamp_maps: LampMaps = LampMaps {}
     /// The lights of the last picture: how many there were, and how many it had room for.
     lamp_count: LampCount = LampCount {}
@@ -182,7 +183,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -297,6 +298,7 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     let id = MESHES + n * 2
     p.counts.push(indices.len().to_u32())
     p.boxes.push(box_round(corners))
+    p.blows.push(has_marks(corners))
     p.sets_of.push(.None)
     p.glassy.push(false)
     p.both.push(false)
@@ -312,6 +314,12 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
 }
 
 priv fn number_at(b: [u8], i: u64) -> f32 { std.f32.from_bits(b[i].to_u32() | b[i + 1].to_u32() << 8 | b[i + 2].to_u32() << 16 | b[i + 3].to_u32() << 24) }
+/// Whether a corner says how the wind takes it: wind_mark in models.blood.
+priv fn has_marks(corners: [u8]) -> bool {
+    let first: u64 = 28
+    while first + 4 <= corners.len() { if number_at(corners, first) <= -4096.0 { return true } ; first += CORNER_BYTES.to_u64() }
+    false
+}
 /// The corners of a box round all of a mesh.
 priv fn box_round(corners: [u8]) -> (kit.Vec3, kit.Vec3) {
     let (lo, hi) = (kit.Vec3 {}, kit.Vec3 {})
@@ -664,8 +672,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 if p.glassy[m] { thing.opens = false }
                 if thing_bytes(mut bytes, thing, picture.camera.at) {
                     if thing.opens && focus[3] > 0.0 { opens = true }
-                    let block = blown_block(picture.things[i], p.boxes[m], wind_reach(picture.wind, picture.things[i].sway))
-                    if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block)) }
+                    let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
+                    let block = blown_block(picture.things[i], p.boxes[m], blown)
+                    if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block, blown > 0.0)) }
                     blocks.push(block)
                     whose.push(i)
                     if p.want_inspect { whose_mesh.push(m.to_u32()) }

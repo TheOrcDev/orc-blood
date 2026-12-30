@@ -12,7 +12,6 @@ struct Point {
 }
 
 @vertex fn vs(
-  // opening input
   // mask input
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f,
   @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f, @location(9) surface: vec4f) -> Point {
