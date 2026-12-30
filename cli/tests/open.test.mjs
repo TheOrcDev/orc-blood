@@ -432,20 +432,29 @@ test('each button of the mouse is held for as long as it is down, whatever the o
     await orders(taken, 'looking');
     await taken.page.mouse.down(); await taken.page.mouse.down({ button: 'right' });
     await taken.holds(LEFT | RIGHT, 'both, before Escape');
-    // Stop between steps so the last press has not reached the game when Escape gives the mouse back.
+    // Two pictures at the same time: the second polls a pad but takes no step. Its button waits before the click.
+    const errors = [];
+    taken.page.on('pageerror', (e) => errors.push(e.message));
     await taken.page.evaluate(() => new Promise((done) => {
       const next = window.requestAnimationFrame;
-      window.requestAnimationFrame = (frame) => {
+      window.requestAnimationFrame = (frame) => next((now) => {
+        window.requestAnimationFrame = () => {};
+        frame(now);
+        const pad = { mapping: 'standard', buttons: [{ pressed: true }] };
+        Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+        frame(now);
+        pad.buttons = [];
         window.requestAnimationFrame = next;
         document.addEventListener('pointerlockchange', () => next(frame), { once: true });
         done();
-      };
+      });
     }));
     const [, left, right] = await taken.told();
     await taken.page.mouse.up({ button: 'right' }); await taken.page.mouse.down({ button: 'right' });
     await taken.page.evaluate(() => document.exitPointerLock());
     await taken.holds(0, 'without the mouse nothing is held');
     assert.deepEqual(await taken.told(), [0, left, right], 'no last shot after Escape');
+    assert.deepEqual(errors, [], 'Escape with a pad button waiting');
     await taken.page.mouse.move(330, 230); await taken.still();
     await taken.holds(0, 'nor when it moves');
     await taken.page.close();

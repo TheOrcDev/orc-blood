@@ -306,7 +306,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   const leaveMouse = () => {
     clicked.clear();
     if (finger?.pointerType === 'mouse') finger = null;
-    for (const code of taps) if (code.startsWith('Mouse')) taps.delete(code);
+    for (const code of taps) if (typeof code === 'string' && code.startsWith('Mouse')) taps.delete(code);
   };
   listen(window, 'pointermove', (e) => {
     if (settings.open || e.pointerType !== 'mouse' || another(e)) return;
