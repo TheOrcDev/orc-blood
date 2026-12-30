@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.Trail` keeps up to 512 footprints or wheel tracks. A coat wears off with each stamp, and `seen_by` finds the newest print in sight.
+
 ## 0.6.0 (2026-12-30)
 
 ### New
