@@ -22,7 +22,7 @@ import { weightsOf, weightsScript } from './weight.mjs';
 /** What a model's material may be called to be drawn with one of the engine's surfaces: Stuff.from_name in kit/picture.blood. */
 const WORDS = { limestone: ['limestone', 'sandstone'], leaves: ['leaves', 'foliage', 'hedge', 'shrub'] };
 /** What the materials of a model are called, in small letters, or null for a file that can't be read here. */
-const madeOf = (file) => { try { return (readGlb(fs.readFileSync(file)).json.materials ?? []).map((m) => String(m.name ?? '').toLowerCase()); } catch { return null; } };
+const madeOf = (file) => { try { return (readGlb(fs.readFileSync(file)).json.materials ?? []).filter((m) => !m.pbrMetallicRoughness?.baseColorTexture).map((m) => String(m.name ?? '').toLowerCase()); } catch { return null; } };
 
 export const help = `orc publish [--out FOLDER] [--json]
 orc publish --one-file [--out FILE.html]     the whole game as one page: publish.html

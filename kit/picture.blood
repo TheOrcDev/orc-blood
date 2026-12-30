@@ -74,7 +74,7 @@ pub struct Thing {
     /// and each shows another part of the picture. Keep it as long as the thing is there.
     pub seed: u32 = 0
     /// How many metres its loosest corner goes in the strongest wind of the picture, for shapes that say how each corner moves: `kit.tuft`,
-    /// `Mesh.blown`, or a model without pictures with its marks (README.md, "Wind"). 0.1 for grass, 0.5 for a tree.
+    /// `Mesh.blown`, or a model with its marks (README.md, "Wind"). 0.1 for grass, 0.5 for a tree.
     pub sway: f32 = 0.0
     /// The time of the year for a tree out of `orc make` (docs/models.md, "A tree"): 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again.
     pub season: f32 = 0.5

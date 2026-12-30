@@ -30,11 +30,13 @@ export function formsIn(b) {
 export function planted(name, part, looks) {
   const { autumn, flat, forms, loose } = formsIn(part), hex = autumn.toString(16).padStart(6, '0'), season = { name: `season_leaves_${hex}`, colour: 'twig', surface: 'turn', holes: true }, fallen = { ...season, colour: 'leaf', surface: 'leafturn' };
   // without pictures its colours stand in its corners, and the wind where a place in a picture would (kit/README.md, "Wind")
+  // no light comes through what lies on the ground
+  const lying = { ...fallen, name: `${name} fallen` };
   const bark = flat ? { name: 'solid', bare: true } : { name: `${name} trunk`, colour: 'bark', surface: 'surface', relief: 'relief' };
   return [
     file(name, looks, forms.map(({ from, wood, leaves }) => ({ from, parts: [[wood, bark], [leaves, season]] }))),
     file(`${name}_leaf`, looks, [{ from: 0, parts: [[loose[0], fallen]] }]),
-    file(`${name}_litter`, looks, [{ from: 0, parts: [[loose[1], fallen]] }, { from: 14, parts: [[loose[2], fallen]] }]),
+    file(`${name}_litter`, looks, [{ from: 0, parts: [[loose[1], lying]] }, { from: 14, parts: [[loose[2], lying]] }]),
   ];
 }
 function file(name, looks, forms) {

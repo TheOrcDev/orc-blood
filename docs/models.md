@@ -127,9 +127,11 @@ It writes three files. `assets/oak.glb` is the tree with its roots, in three for
 | `roots`, `flare` | Roots that show, and how much the foot is wider |
 | `middle`, `far` | From how many metres on the coarser forms are shown |
 | `flat` | Few sides and flat facets, for a game that is made of them |
-| `trunk`, `branch`, `moss`, `autumn` | Colours: the first three are multiplied with the bark, `autumn: 0xBF7F2C` is what its leaves turn to |
+| `trunk`, `branch`, `moss`, `autumn` | Colours. The first three are light, `carve.V3 { x: 0.95, y: 0.92, z: 0.88 }`, and are multiplied with the bark; with `flat: true` they are the wood's own colours, `carve.V3.srgb(116u8, 92u8, 70u8)`. `autumn: 0xBF7F2C` is what its leaves turn to |
 
-**Another kind of tree** is other numbers and other pictures. Those lie in `models/looks/NAME/`, or in `models/looks/` for all trees of the game; what isn't there is the engine's oak. `twig.png`, 1024 by 1024: two twigs in summer side by side, and below each the same twig in spring, entering at the middle of the lower edge of its quarter. `twig_turn.png`, the same places: red how open, green how rough, blue when the turn of each leaf comes (0 for wood and buds, the leaves from about 20 to 240), alpha how far along the leaf. Paint blue and alpha a little beyond the leaves. `bark.jpg`, `bark_relief.jpg` and `bark_surface.jpg` repeat on all sides, a metre each way. `leaf.png` and `leaf_turn.png` are four fallen leaves.
+**Another kind of tree** is other numbers and other pictures. Those lie in `models/looks/NAME/`, or in `models/looks/` for all trees of the game; what isn't there is the engine's oak. `twig.png`, 1024 by 1024: two twigs in summer side by side, and below each the same twig in spring, entering at the middle of the lower edge of its quarter. `twig_turn.png`, the same places: red how open, green how rough, blue when the turn of each leaf comes (from 20 to 240, one value over the whole leaf; 0 for what stays all winter, wood and closed buds), alpha how far along the leaf. Paint blue and alpha a little beyond the leaves. `bark.jpg`, `bark_relief.jpg` and `bark_surface.jpg` repeat on all sides, a metre each way. `leaf.png` and `leaf_turn.png` are four fallen leaves.
+
+An oak as it comes, `carve.Tree {}`, is for looking at: some 50,000 triangles near and 7 MB. For a wood take fewer and larger twigs, such as `twigs: 1000, cards: 620, card: 1.05`: 8,000 triangles and 1.5 MB.
 
 **In the game** it is a thing like any other, with `sway: 0.25` for the wind and `season` for the time of the year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again. More in `kit/README.md`, "Trees and seasons".
 
