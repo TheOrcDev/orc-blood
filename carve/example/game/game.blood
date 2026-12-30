@@ -9,7 +9,7 @@ pub struct Play {
 }
 
 fn show(which: u64) -> Play {
-    let a = kit.actor(Play.figures()[which], 0.0, kit.Vec3 {})
+    let a = kit.actor(Play.figures()[which], if which == 3 { 2.45 } else { 0.0 }, kit.Vec3 {})
     let eye = watch(which, mut a, 0.0)
     Play { which, actor: a, eye }
 }
@@ -18,13 +18,14 @@ fn watch(which: u64, mut a: kit.Actor, t: f32) -> kit.Camera {
     match which {
         0 => crane(mut a, t)
         1 => snake(mut a, t)
-        _ => warrior(mut a, t)
+        2 => warrior(mut a, t)
+        _ => cat(mut a, t)
     }
 }
 
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("In motion").action("next", ["Space"]).action("again", ["KeyR"]) }
-    fn figures() -> Vec<str> { ["crane.glb", "snake.glb", "warrior.glb"] }
+    fn figures() -> Vec<str> { ["crane.glb", "snake.glb", "warrior.glb", "cat.glb"] }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(_seed: u64, _level: u32) -> Self { show(0) }
 
@@ -46,7 +47,8 @@ impl kit.Game for Play {
         match g.which {
             0 => dock(mut p)
             1 => sand(mut p)
-            _ => court(mut p)
+            2 => court(mut p)
+            _ => p.plane(kit.Vec3 {}, 80.0, 80.0, kit.rgb(0x9EABAB))
         }
         p.actor(g.actor)
     }
