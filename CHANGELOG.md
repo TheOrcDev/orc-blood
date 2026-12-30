@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc see` reports GPU and WASM memory weight (`drawn.memory` in `--json`: `textureBytes`, `screenBytes` for render targets and shadow maps, `bufferBytes`, `wasmBytes`, `peakWaitingBytes` for the largest command-stream hand-over, and header-estimated `heaviestModels` for loaded `.glb` files), `orc check` emits a `LOOK` hint when estimated model weight exceeds initial GPU thresholds on any quality level, and `docs/looks.md` notes the unpacked GPU cost of 1024 and 2048 pictures.
 - `orc make` and `orc move` say when the clang of this computer has a known fault, and which version mends it.
 - [A hammer in both hands](carve/example/warrior.md) shows how one hand slides down the shaft as a figure strikes and both let go as it falls.
 
