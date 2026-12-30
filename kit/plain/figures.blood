@@ -451,10 +451,13 @@ priv fn surfaces(s: kit.Seen) -> Vec<figure.Floor> {
     let out: Vec<figure.Floor> = []
     for solid in s.floors {
         let middle = m3(solid.middle)
+        // its own turn first, then the yaw, as the walker has it
+        let (stands, t, round) = (solid.turn == (kit.Turn {}), solid.turn, solid.yaw * 0.5)
+        let turn = model.Quat { y: round.sin(), w: round.cos() }.times(model.Quat { x: t.x, y: t.y, z: t.z, w: t.w }.normalized())
         match solid.form {
-            .Block { half } => out.push(.Box { middle, half: m3(half), yaw: solid.yaw })
-            .Cylinder { radius, half } => out.push(.Drum { middle, radius, half })
-            .Capsule { radius, half } => out.push(.Drum { middle, radius, half: half + radius })
+            .Block { half } => out.push(if stands { .Box { middle, half: m3(half), yaw: solid.yaw } } else { .Slab { middle, half: m3(half), turn } })
+            .Cylinder { radius, half } => out.push(if stands { .Drum { middle, radius, half } } else { .Rod { middle, radius, half, turn, round: false } })
+            .Capsule { radius, half } => out.push(.Rod { middle, radius, half, turn, round: true })
             .Ball { radius } => out.push(.Ball { middle, radius })
         }
     }
