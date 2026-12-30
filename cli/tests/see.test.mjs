@@ -1,4 +1,5 @@
 // orc see with the test game: pictures without a window and without a graphics card. Needs the browser.
+import { soundSource } from './sound-source.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -577,7 +578,7 @@ test('orc see decodes HUD images before draw resolves, reports missing/corrupt i
 });
 
 test('mixOffline: sample-for-sample parity without channels, measured ducking before/during/after speech with no clicks or clipping, inaudible speech ignored, and dialogue survives 30 SFX', async (t) => {
-  const soundSrc = fs.readFileSync(path.join(import.meta.dirname, '../web/sound.js'), 'utf8');
+  const soundSrc = soundSource();
   const browser = await launch(), page = await browser.newPage();
   try {
     const r = await page.evaluate(async (src) => {
@@ -625,6 +626,7 @@ test('mixOffline: sample-for-sample parity without channels, measured ducking be
           v.s.playbackRate.value = h.init.pitch; v.d.frequency.value = h.init.open; v.p.pan.value = h.init.side;
           v.s.playbackRate.setValueAtTime(h.init.pitch, h.clipStart); v.d.frequency.setValueAtTime(h.init.open, h.clipStart); v.p.pan.setValueAtTime(h.init.side, h.clipStart);
           v.g.gain.setValueAtTime(0, h.clipStart); v.g.gain.setTargetAtTime(h.init.gain, h.clipStart, FADE);
+          v.g.gain.setTargetAtTime(h.init.gain, h.clipStart + 1 / 60, SOFT);      // as the page does with every step after the first
           v.s.start(h.clipStart, 0);
           if (h.clipStop !== null && h.clipStop < dur) { v.g.gain.setTargetAtTime(0, h.clipStop, FADE); v.s.stop(h.clipStop + FADE * 7); }
         }
