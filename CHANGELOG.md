@@ -49,6 +49,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
 - `kit.mesh_collider(mesh, surface)` searches a tree of boxes for the first triangle a ray or a flying ball hits.
 - Shared `kit` helpers: `kit.soft(from, to, x)` smooth step, `Ray.at_height(y)` horizontal-plane ray intersection, `Words.key(corner, x, y, size, name)` centered HUD key cap, and `Sea.foam` (`0.0` to `2.0`, default `1.0`) for controlling shore foam on brooks, ponds, and surf. Without setting `Sea.foam`, existing pictures stay the same.
+- `kit.Ease` and `Turn.mix` (`kit/ease.blood`): easing curves (`Linear`, `Smooth`, `In`, `Out`, `InOut`) for `Vec3.mix`, `Camera.mix`, `Color.mix` and shortest-arc `Turn.mix`. Games that do not use them stay as before.
+- `kit.cues(long, items)`: deterministic timed `Mark` sequences counted in integer steps (`step`, `advance`, `active`, `progress`, `seek`, `snapshot`, `restore` and `cues_loop`). Games that do not use them stay as before.
 - `solid.of(kit.Surface { tag: 1, grip: 0.1 })` changes the grip under a walker. Rays and swept balls report `hit.surface` with the tag, grip and bounce for game rules.
 - `kit.capsule(at, radius, height)` gives a solid with round ends that can face any way.
 - Walkers follow the wall in a corridor that climbs and leans, and can walk along a low ceiling on a rising floor.
