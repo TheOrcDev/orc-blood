@@ -283,6 +283,14 @@ pub fn c_heard(_h: u64, mut _out: [u8]) -> u32 { 0 }
     assert.equal(code, 0, JSON.stringify(json.problems));
     assert.equal(json.file, 'publish.html');
     assert.equal(json.name, 'Test square');
+    const folder = await g.orc('publish', '--json');
+    assert.equal(folder.code, 0, JSON.stringify(folder.json.problems));
+    const { startup, firstVisit, files } = folder.json;
+    assert.ok(firstVisit.files.includes('assets/ping.wav'));
+    assert.deepEqual(startup.files.filter((f) => f.startsWith('assets/')).sort(), ['assets/colours.txt', 'assets/ship.glb']);
+    assert.ok(startup.files.includes('game.wasm') && startup.files.includes('index.html'));
+    assert.equal(startup.bytes, files.filter((f) => startup.files.includes(f.file)).reduce((n, f) => n + f.bytes, 0));
+    assert.ok(startup.bytes < firstVisit.bytes && firstVisit.bytes < folder.json.bytes);
     const page = g.read('publish.html').toString();
     assert.equal(json.bytes, Buffer.byteLength(page));
     assert.ok(Array.isArray(json.assets) && json.assets.length >= 5, JSON.stringify(json.assets));
@@ -310,4 +318,46 @@ pub fn c_heard(_h: u64, mut _out: [u8]) -> u32 { 0 }
     assert.match(plain.text, /assets\/unused\.glb: .* -> .* \(gzip, unknown\)/);
     assert.match(plain.text, /kept for safety.*1 file/);
   } finally { g.end(); }
+});
+
+test('--one-file with a HUD image requires CREDITS.md and renders offline from file:// via orcInside', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+  const g = game(({ swap }) => {
+    swap('game/web.blood', 'text b 0 4 6 ffcc00ff <b>not bold</b>', 'image tl 4 4 12 8 ui/badge.png');
+  });
+  fs.mkdirSync(g.file('assets/ui'), { recursive: true });
+  fs.writeFileSync(g.file('assets/ui/badge.png'), png);
+  let browser = null;
+  try {
+    // Missing CREDITS.md line refuses publish.
+    const uncredited = await g.orc('publish', '--one-file', '--json');
+    assert.equal(uncredited.code, 1, JSON.stringify(uncredited.json));
+    assert.ok(says(uncredited.json, /CREDITS\.md/, /ui\/badge\.png/), JSON.stringify(uncredited.json.problems));
+
+    // With CREDITS.md, --one-file embeds assets/ui/badge.png and loads it offline via file:// and orcInside blob URL.
+    fs.writeFileSync(g.file('CREDITS.md'), 'Made by Test.\n- assets/ui/badge.png: Test, CC0\n');
+    const pub = await g.orc('publish', '--one-file', '--json');
+    assert.equal(pub.code, 0, JSON.stringify(pub.json.problems));
+    assert.ok(g.read('publish.html').toString().includes('data-file="assets/ui/badge.png"'));
+
+    browser = await launch();
+    const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+    const errs = [];
+    page.on('pageerror', (e) => errs.push(String(e)));
+    page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+    await page.goto(`file://${g.file('publish.html')}`);
+    await page.waitForFunction(() => {
+      const img = document.querySelector('#words > img.image');
+      return !document.querySelector('#loading') && img && img.complete && img.naturalWidth === 1;
+    }, { timeout: 15000 });
+    const seen = await page.evaluate(() => {
+      const img = document.querySelector('#words > img.image');
+      return { src: img.src, alt: img.getAttribute('alt'), w: img.style.width, h: img.style.height };
+    });
+    assert.match(seen.src, /^blob:/);
+    assert.equal(seen.alt, '');
+    assert.equal(seen.w, '32.4px');
+    assert.equal(seen.h, '21.6px');
+    assert.deepEqual(errs, []);
+  } finally { await browser?.close(); g.end(); }
 });

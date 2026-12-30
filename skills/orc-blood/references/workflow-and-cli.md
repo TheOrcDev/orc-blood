@@ -21,14 +21,16 @@ Checks prerequisites and installs pinned Blood 0.0.26, LLVM, Playwright, and hea
 ### `orc new NAME --from space|arena [--json]`
 Creates a game folder outside the `orc-blood` repo (`NAME` must be empty except dotfiles like `.git` or `.claude`, and what `npx skills add` places there). Copies `engine/` (kit, docs, `engine/art/sculpt.mjs`), starter `game/`, `assets/`, `plays/`, `CREDITS.md`, and `AGENTS.md`.
 
-### `orc check [--quick | --tests] [--json]`
-Checks types, folder rules, missing files, shaders, figure clip/joint string literals, sounds, unit tests, and every kept play in `plays/kept.json`.
+### `orc check [--quick | --tests] [--save-shots] [--compare-shots DIR [--threshold N]] [--json]`
+Checks types, folder rules, missing files, shaders, figure clip/joint string literals, sounds, unit tests, and every kept play in `plays/kept.json`. Kept plays may include `see [LABEL]` or `see at TIME [LABEL]` lines to render and check those replay moments in WebGPU. Emits a `LOOK` hint (without failing) when loaded `.glb` models exceed safe decoded GPU memory limits on any quality level.
 - `--quick`: types, folder rules, and clip/joint names in seconds (inner loop).
 - `--tests`: `--quick` plus native unit tests (for tuning numbers).
+- `--save-shots`: keep PNG screenshots of checked replay `see` checkpoints in `.orc/check/` (full `orc check` only; cannot be combined with `--quick` or `--tests`).
+- `--compare-shots DIR [--threshold N]`: compare checked replay `see` checkpoints against baseline PNGs in `DIR` (cannot alias `.orc/check/`); writes amplified `diff-*.png` into `.orc/check/` on mismatch and fails on missing, invalid, mismatched-size, zero-checkpoint, or over-threshold comparisons.
 - Always ends by listing what it did **not** check — report that honestly to the user.
 
 ### `orc see [PLAY] [options]`
-Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (software WebGPU: for looks and errors, never for FPS benchmarks). Reports light counts (`drawn.lights` with `--json`) for games exporting `orc_draw_stats`.
+Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (software WebGPU: for looks and errors, never for FPS benchmarks). Reports light counts and how many things the camera sees (`drawn.lights`, `drawn.things` with `--json`) for games exporting `orc_draw_stats`, and memory weight (`drawn.memory` with `textureBytes` for sampled pictures, `screenBytes` for render targets/shadows/reflections, `bufferBytes`, `wasmBytes`, `peakWaitingBytes` as the largest command-stream hand-over, and `heaviestModels` as header-based estimates for loaded `.glb` files using `skins` as a figure heuristic and excluding morph-target storage).
 - **Batch moments and cameras in one run** (one browser startup):
   ```sh
   orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6 --size 1440x810
@@ -36,6 +38,7 @@ Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (softw
 - `--strip 12 --at 7.6s --for 1s`: 12-frame contact sheet (great for footsteps, swings, impacts).
 - `--film --at 0s --for 5s --level low`: 30 fps `.webm` film (`--sound` mixes synchronized game audio; partial file stays playable if stopped early).
 - `--no-words`: hide HUD overlay. `--level low|medium|high`. `--seed N` (when no play is given). `--out FILE`.
+- `--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]`: compare a single rendered screenshot against a baseline PNG (rejects aliasing baseline/output/diff paths), reporting changed-pixel fraction and max channel delta in text and `--json`, optionally writing an amplified diff PNG, and failing when unrounded diff fraction exceeds `--threshold` (default `0`).
 
 ### `orc play FILE... [--watch NAMES] [--every TIME] [--json]`
 Runs `.play` scripts twice to verify determinism and checks every `expect` line. Passing plays are added to `plays/kept.json` and re-run by `orc check`.
@@ -57,7 +60,12 @@ until state = won within 60s hold ahead # hold until condition holds or timeout
 expect state = won
 expect score >= 3
 expect sound.pass >= 3                  # how many times sound "pass" started
+see mid                                 # render checkpoint at this step during orc check
+see at 3s finish                        # render checkpoint at 3s during orc check
 ```
+
+### `orc speed [PLAY] [--at TIME]... [--level low|medium|high] [--size 1920x1080] [--least 60] [--seed N] [--json]`
+Measures pictures per second, slowest frame (`p99` frame interval), median frame work (`own` ms, including `step`, `draw`, and `words`), and CPU share at 60 fps on this computer's real graphics card without a window (always at a fixed level). With a play, measures at `--at` moments (or 25%, 50%, and 75% by default); `--seed` is only for runs without `PLAY`; `--least 60` fails if any moment drops below that rate. **Loads this computer's real graphics card fully: ask the person first, and never run it on a stranger's game.**
 
 ### `orc sound [NAME...] [--json]`
 Synthesizes and measures every game sound (duration, peak, loudness, low/mid/high balance, laptop speaker clarity, clipping/silence/ticks). Emits a `LOOK` hint when a game preloads more than 8 cues or more than 10 MB of sound files behind the loading page. Passing sound names also writes `.png` waveform/spectrum plots and `.wav` files into `.orc/sound/`.
@@ -74,9 +82,10 @@ Measures a `.glb` model or skeleton figure (metres, facing, triangles, holes, no
 
 ### `orc open [--no-browser]`
 Serves the game in the built-in WebGPU browser runner and rebuilds live on file save (`Ctrl+C` stops it). Do not run `orc open` yourself and leave it hanging — give the exact `orc open /full/path/to/game` line as the last line of your answer to the user.
+- **Live-page browser diagnostics:** `window.orcSound.stats()` returns `{ requested, started, droppedLate, unavailable, preloaded, byName, recentDrops }`; `window.orcTook` exposes `{ between, work }` (milliseconds since the previous picture, and milliseconds until the card reported it done; set on non-paused visible frames, with `?level=` too; for looking, may change); `window.orcStats()` returns a detached performance and memory snapshot (`fps`, `between`, `work`, `stepMs`, `drawMs`, `passes`, `draws`, `instances`, `triangles`, `lights`, and `memory` with `textureBytes`, `screenBytes`, `bufferBytes`, `wasmBytes`, `waitingBytes`, `peakWaitingBytes`, and `heaviestModels`); `?stats` shows a non-interactive top-right overlay updated at most every 250 ms. Out-of-memory stops (WASM heap exhaustion or `GPUOutOfMemoryError`) show a plain player message with a clickable lower-quality link (or close-other-tabs advice on `low`), while `orc play`/`orc see`/`orc check` report live memory bytes and the heaviest loaded `.glb` model.
 
 ### `orc publish [--out FOLDER] [--one-file [--out FILE.html]] [--json]`
-Runs full `orc check`, bundles the game + built-in WebGPU browser runner + `licences.html` into `publish/` (or a single double-clickable `publish.html` with `--one-file`), and smoke-opens it once. Puts nothing online.
+Runs full `orc check`, bundles the game + built-in WebGPU browser runner + `licences.html` into `publish/` (or a single double-clickable `publish.html` with `--one-file`), and smoke-opens it once. Puts nothing online. The folder report shows the packed size before the first picture (`startup.bytes`) and the whole folder (`bytes`). With `--one-file`, the page downloads in full, text output lists the largest five embedded files (`input -> embedded`, compression, observed usage), and `--json` includes the full `assets` and `summary` (raw `inputBytes`, `compressedBytes`, `embeddedBytes`, compression `gzip` or `none`, and observed usage `startup`, `replay`, `both`, or `unknown`).
 - Requires a `CREDITS.md` line for every file (or folder) under `assets/`:
   ```text
   - assets/ship.glb: Author Name, Source URL or "made here", MIT

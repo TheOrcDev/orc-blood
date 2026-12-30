@@ -192,3 +192,11 @@ test "names of materials tell what they are" {
     p.of(.Metal)
     assert p.things.len() == 1 && p.things[0].stuff == .Metal && p.things[0].metal == 1.0
 }
+test "a tilted solid is drawn as it is touched" {
+    let turn = turn_about(vec3(0.6, 0.0, 0.8), 0.9)
+    for s in [block(UP, vec3(1.0, 2.0, 3.0)).facing(0.7), block(UP, vec3(1.0, 2.0, 3.0)).turned(turn).facing(0.7), cylinder(UP, 1.0, 2.0).turned(turn)] {
+        let p = Picture.new()
+        p.solid(s, rgb(0x808080))
+        for way in [RIGHT, UP, AHEAD] { assert near3(p.things[0].turn.apply(way), shows(s, way)) }
+    }
+}
