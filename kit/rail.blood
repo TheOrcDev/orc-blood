@@ -121,6 +121,9 @@ pub fn RailRider.step(mut r: RailRider, mut hero: Walker, along: f32, fast: bool
     let .Some(i) = r.on else { return }
     if i >= rails.len() || !rails[i].valid() || !r.t.is_finite() || !r.speed.is_finite() { r.release() ; return }
     let rail = rails[i]
+    // Slots can be reused or a rail can move away between steps. Let go where the hands were.
+    if !(r.t >= 0.0 && r.t <= 1.0 && hero.radius > 0.0 && hero.radius.is_finite()) ||
+        !(hero.at.far_from(rail.feet(r.t, hero.radius)) <= 0.05) { r.release() ; return }
     let dir = rail.to.minus(rail.from)
     let len = dir.length()
     let way = dir.unit()

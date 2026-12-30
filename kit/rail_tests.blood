@@ -85,6 +85,10 @@ test "rail ignores empty or bad segments and leaves a missing one" {
     assert !r.active() && h.at.is_finite()
     let fresh = rail_rider()
     assert fresh.grab_nearest(mut h, rails, 1.0).is_some()
+    let changed = fresh
+    let at = h.at
+    changed.step(mut h, 1.0, false, false, [rope(RIGHT, RIGHT.plus(UP))], [])
+    assert !changed.active() && at == h.at
     fresh.step(mut h, 1.0, false, false, [], [])
     assert !fresh.active()
 }
