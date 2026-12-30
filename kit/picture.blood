@@ -87,6 +87,11 @@ pub struct Thing {
     pub lights: bool = true
 }
 
+/// A point on the thing, in the same space as `at`. For a held thing this is the joint's space.
+pub fn Thing.point(t: Thing, local: Vec3) -> Vec3 {
+    t.at.plus(t.turn.apply(local.stretched(t.size)))
+}
+
 /// A coloured light that reaches so many metres.
 @derive(Copy, Eq, Show)
 pub struct Lamp {
