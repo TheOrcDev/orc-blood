@@ -74,7 +74,7 @@ function minimalSkinned({ nodes, joints, copyright, asset, animations, extraBin 
 }
 
 /** Encodes a binary moves.bin payload for applyMoves tests. */
-function makeMovesBin(clips) {
+function makeMovesBin(clips, arms = []) {
   const parts = [];
   const u32 = (...xs) => { const b = Buffer.alloc(xs.length * 4); xs.forEach((x, i) => b.writeUInt32LE(x >>> 0, i * 4)); return b; };
   const f32 = (...xs) => { const b = Buffer.alloc(xs.length * 4); xs.forEach((x, i) => b.writeFloatLE(x, i * 4)); return b; };
@@ -91,6 +91,7 @@ function makeMovesBin(clips) {
       if (tr.quat) parts.push(f32(...tr.quat.flat()));
     }
   }
+  parts.push(u32(arms.length, ...arms.flat()));
   return Buffer.concat(parts);
 }
 
@@ -465,4 +466,16 @@ test('decodeMoves rejects truncated, non-finite, duplicate, or out-of-range move
   assert.throws(() => decodeMoves(makeMovesBin([good, good]), 2), /two of its clips/);
   assert.throws(() => decodeMoves(makeMovesBin([{ ...good, tracks: [{ joint: 9, quat: [[0, 0, 0, 1], [0, 0, 0, 1]] }] }]), 2), /broken joint track/);
   assert.throws(() => decodeMoves(makeMovesBin([{ ...good, tracks: [{ joint: 0, quat: [[0, 0, 0, 0], [0, 0, 0, 1]] }] }]), 2), /turn that is none/);
+});
+
+test('which joints are arms goes into the file as numbers of its skin, and an arm that the skin lacks a joint of stays out', () => {
+  const nodes = [{ name: 'upper', translation: [0, 1, 0], children: [1] }, { name: 'lower', translation: [0, -0.3, 0], children: [2] }, { name: 'hand', translation: [0, -0.3, 0] }];
+  const arms = (joints, told) => {
+    const sk = readSkeleton(minimalSkinned({ nodes, joints }).bytes), at = (name) => sk.joints.findIndex((j) => j.name === name);
+    const wave = { name: 'Wave', seconds: 1, moments: 2, tracks: [{ joint: at('upper'), quat: [[0, 0, 0, 1], [0, Math.SQRT1_2, 0, Math.SQRT1_2]] }] };
+    return readGlb(applyMoves(sk, makeMovesBin([wave], told ? [told.map(at)] : [])).bytes).json.skins[0].extras?.arms;
+  };
+  assert.deepEqual(arms([2, 0, 1], ['upper', 'lower', 'hand']), [[1, 2, 0]]);
+  assert.equal(arms([0, 1, 2], null), undefined);
+  assert.throws(() => decodeMoves(makeMovesBin([{ name: 'A', seconds: 1, moments: 2, tracks: [] }], [[0, 1, 9]]), 3), /one of its arms/);
 });

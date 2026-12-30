@@ -250,3 +250,42 @@ test('a broken or a wicked file is not looked at, says so, and takes no time', (
   assert.match(movesCheck(Buffer.from('nothing')).unchecked.join(), /no \.glb/);
   assert.deepEqual(movesCheck(figure({ joints: JOINTS, skin: SKIN, triangles: TRIANGLES, clips: [] })), { hints: [], problems: [], unchecked: [] });
 });
+
+// The two legs with two arms that hang down: upper arm, forearm, hand.
+const ARMED = [...JOINTS, ...[['L', 0.3], ['R', -0.3]].flatMap(([side, x], i) => [['upper', 0, 1.7], ['lower', 6 + i * 3, 1.4], ['hand', 7 + i * 3, 1.1]].map(([part, up, y]) => ({ name: `arm.${side}.${part}`, up, at: [x, y, 0] })))];
+const armed = (clip, arms = [[6, 7, 8], [9, 10, 11]]) => figure({ joints: ARMED, skin: SKIN, triangles: TRIANGLES, clips: [{ seconds: 1, ...clip }] }, (j) => { j.skins[0].extras = { arms }; });
+/** A joint that turns by so many degrees from each moment to the next, from the tenth on. */
+const by = (...steps) => (t) => about(1, 0, 0, steps.slice(0, Math.max(0, Math.round(t * 30) - 10)).reduce((x, y) => x + y, 0));
+const wave = (turn, arms) => told(armed({ name: 'Wave', turn }, arms), free('Wave'));
+
+test('an arm that turns over at once is told of, also when it takes two moments, and a fast blow is not', () => {
+  assert.deepEqual(wave({ 'arm.L.upper': by(60) }), ['the clip Wave: arm.L.upper turns 60 degrees from one moment to the next at 0.33 s']);
+  assert.deepEqual(wave({ 'arm.R.lower': by(8, 75, 65, 7) }), ['the clip Wave: arm.R.lower turns 140 degrees from one moment to the next at 0.37 s']);
+  assert.match(wave({ 'arm.L.hand': by(60, 110, 60) }).join(), /^the clip Wave: arm\.L\.hand turns 110 degrees/);
+  for (const steps of [[40], [10, 25, 38, 38, 20], [30, 50, 50, 40, 20], [20, 38, 46], [44, 44]]) assert.deepEqual(wave({ 'arm.L.upper': by(...steps) }), [], steps.join());
+  assert.deepEqual(wave({ tail: by(60) }).filter((x) => /degrees/.test(x)), [], 'only arms');
+});
+
+test('a hand that is turned further than people can is told of, however much of it the forearm takes and the elbow bends', () => {
+  const twist = (most) => (t) => about(0, 1, 0, most * t), says = ['the clip Wave: arm.L.hand is turned 120 degrees against its upper arm at 1 s, further than people can'];
+  assert.deepEqual(wave({ 'arm.L.hand': twist(120) }), says);
+  assert.deepEqual(wave({ 'arm.L.hand': twist(-60), 'arm.L.lower': twist(-60) }), says);
+  assert.deepEqual(wave({ 'arm.L.hand': twist(120), 'arm.L.lower': (t) => about(1, 0, 0, -90 * t), 'arm.L.upper': (t) => about(0, 0, 1, 70 * t), hips: (t) => about(0, 1, 0, 80 * t) }), says);
+  assert.deepEqual(wave({ 'arm.L.hand': twist(90) }), []);
+  assert.deepEqual(wave({ 'arm.L.lower': (t) => about(1, 0, 0, -140 * t), 'arm.L.upper': (t) => about(0, 1, 0, 120 * t) }), []);
+});
+
+test('an arm that swings with the leg of its side is told of, and none that holds something or hardly moves', () => {
+  const foot = { 'leg.L.foot': step(0), 'leg.R.foot': step(0.5) }, swing = (much) => (t) => about(1, 0, 0, much * Math.cos(2 * Math.PI * t));
+  const walks = (left, right, own = WALK) => told(armed({ name: 'Walk', seconds: LONG, by: foot, turn: { 'arm.L.upper': swing(left), 'arm.R.upper': swing(right) } }), [own]);
+  assert.deepEqual(walks(25, -25), [], 'as people walk');
+  assert.deepEqual(walks(-25, -25), ['the clip Walk: arm.L.hand goes ahead together with leg.L.foot, on the same side']);
+  assert.deepEqual(walks(-3, -3), []);
+  assert.deepEqual(walks(-25, -25, { ...WALK, held: [...HELD, { node: 8, on: 0, from: 0, to: 0.01 }] }).filter((x) => /together/.test(x)), []);
+});
+
+test('what stands for arms in a file from elsewhere may be anything, and then nothing is said of them', () => {
+  const turn = { 'arm.L.upper': by(60) };
+  for (const arms of [null, 'arms', 7, { length: 1 }, [null], ['constructor'], [[6, 7]], [[6, 7, 99]], [[6, 6, 8]], [[6.5, 7, 8]], [[6, 7, -1]], [[6, 7, 8], 'x'], Array(17).fill([6, 7, 8])]) assert.deepEqual(wave(turn, arms), [], JSON.stringify(arms));
+  assert.equal(wave(turn, [[6, 7, 8]]).length, 1);
+});

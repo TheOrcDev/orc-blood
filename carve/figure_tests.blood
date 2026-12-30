@@ -449,3 +449,22 @@ test "free arms go against the leg of their side, further back than ahead, and t
         }
     }
 }
+test "which joints are arms is told by its lines, from the upper arm to the hand" {
+    let r = whole(person())?
+    assert [r.names[a + 2].clone() for a in arms_in(r)] == ["arm.L.hand", "arm.R.hand"]
+    let legs: Vec<Line> = [l.clone() for l in person() if l.does != .Arm]
+    assert arms_in(whole(legs)?).len() == 0
+}
+test "who holds something with both hands runs without throwing it from side to side, and one hand alone changes nothing" {
+    let r = rig(Figure { lines: person(), moves: [] })?
+    let one: Vec<Do> = [.Hold("arm.R", "chest", (-0.05, -0.10, 0.30))]
+    let two: Vec<Do> = [.Hold("arm.R", "chest", (-0.05, -0.10, 0.30)), .Hold("arm.L", "chest", (0.10, -0.05, 0.30))]
+    let free = turns_of(r, tracked(r, "Run", .Trot, 3.5)?, "chest", false).0
+    assert (turns_of(r, tracked(r, "Run", .Trot, 3.5, one)?, "chest", false).0 - free).abs() < 0.1
+    let braced = tracked(r, "Run", .Trot, 3.5, two)?
+    let chest = turns_of(r, braced, "chest", false).0
+    assert chest > 8.0 && chest < 0.5 * free
+    // walking they turn no further than the hips either way, and stay as they are
+    let walks = turns_of(r, tracked(r, "Walk", .Walk, 1.3)?, "chest", false).0
+    assert (turns_of(r, tracked(r, "Walk", .Walk, 1.3, two)?, "chest", false).0 - walks).abs() < 0.1
+}
