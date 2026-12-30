@@ -70,7 +70,8 @@ pub struct Missile {
     pub at: Vec3
     pub prev_at: Vec3
     pub way: Vec3
-    priv prev_way: Vec3
+    priv prev_turn: Turn
+    priv turn: Turn
     pub speed: f32
     pub turn_rate: f32
     pub fuel: f32 = 6.0
@@ -85,7 +86,9 @@ priv fn positive_rate(x: f32) -> f32 { if x.is_finite() { x.max(0.0) } else { 0.
 pub fn missile(at: Vec3, way: Vec3, speed: f32, turn_rate: f32, target: u64) -> Missile {
     let dir = if way.is_finite() { way.unit_or(AHEAD) } else { AHEAD }
     let start = if at.is_finite() { at } else { Vec3 {} }
-    Missile { at: start, prev_at: start, way: dir, prev_way: dir, target, active: at.is_finite(),
+    let pitch = std.f32.atan2(dir.y, dir.level().length())
+    let turn = turn_about(RIGHT, pitch).then(turn_about(UP, yaw_of(dir))).tidy()
+    Missile { at: start, prev_at: start, way: dir, prev_turn: turn, turn, target, active: at.is_finite(),
         speed: positive_rate(speed), turn_rate: positive_rate(turn_rate) }
 }
 
@@ -102,7 +105,7 @@ priv fn towards_turn(from: Vec3, to: Vec3, limit: f32) -> Turn {
 pub fn Missile.step(mut m: Missile, target_at: Option<Vec3>, solids: [Solid], radius: f32) -> Option<Hit> {
     if !m.active { return .None }
     m.prev_at = m.at
-    m.prev_way = m.way
+    m.prev_turn = m.turn
     m.fuel = positive_rate(m.fuel) - STEP
     if m.fuel <= 0.0 {
         m.active = false
@@ -116,6 +119,8 @@ pub fn Missile.step(mut m: Missile, target_at: Option<Vec3>, solids: [Solid], ra
             m.way = turn.apply(m.way).unit_or(m.way)
         }
     }
+    // Carry the drawing along, so that it never rolls by itself.
+    m.turn = m.turn.then(towards_turn(m.turn.apply(AHEAD), m.way, std.f32.PI)).tidy()
     let dist = positive_rate(m.speed) * STEP
     let hit = ray(m.at, m.way).first_ball(positive_rate(radius), solids, dist)
     if hit is .Some(h) {
@@ -136,6 +141,7 @@ pub fn Missile.step(mut m: Missile, target_at: Option<Vec3>, solids: [Solid], ra
 
 pub fn Missile.seen_at(m: Missile, between: f32) -> Vec3 { m.prev_at.mix(m.at, between) }
 pub fn Missile.seen_turn(m: Missile, between: f32) -> Turn {
-    let start = towards_turn(AHEAD, m.prev_way, std.f32.PI)
-    start.then((Turn {}).mix(towards_turn(m.prev_way, m.way, std.f32.PI), between))
+    if between == 0.0 { return m.prev_turn }
+    if between == 1.0 { return m.turn }
+    m.prev_turn.mix(m.turn, between)
 }

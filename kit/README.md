@@ -314,7 +314,7 @@ if fire && locked is .Some(id) {
     g.shots.push(kit.missile(muzzle, aim.way, 24.0, 2.0, id))
 }
 for shot in mut g.shots {
-    let goal = if shot.target < targets.len() { .Some(targets[shot.target]) } else { .None }
+    let goal: Option<kit.Vec3> = if shot.target < targets.len() { .Some(targets[shot.target]) } else { .None }
     if shot.step(goal, level, 0.1) is .Some(hit) { g.blast = .Some(hit.at) }
 }
 ```

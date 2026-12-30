@@ -59,3 +59,15 @@ test "homing ignores bad targets and expires without moving again" {
     m.fuel = STEP
     assert m.step(.None, [], 0.0) is .None && m.expired && !m.active && m.at == m.prev_at
 }
+
+test "homing starts upright and carries the last turn into the next step" {
+    let m = missile(Vec3 {}, vec3(0.0, 0.1, 1.0), 6.0, 2.0, 0)
+    assert m.seen_turn(0.0).apply(UP).y > 0.99
+    for _ in 0..95u32 {
+        let last = m.seen_turn(1.0)
+        let _ = m.step(.Some(vec3(1.0, 2.0, -12.0)), [], 0.1)
+        assert m.seen_turn(0.0) == last
+        assert m.seen_turn(1.0).apply(AHEAD).far_from(m.way) < 0.00001
+        assert m.seen_turn(1.0).apply(UP).dot(last.apply(UP)) > 0.999
+    }
+}
