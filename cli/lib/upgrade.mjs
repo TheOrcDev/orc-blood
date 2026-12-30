@@ -24,6 +24,9 @@ orc upgrade --back
   assets/ and plays/ stay as they are.`;
 
 const NEXT = '.orc/upgrade';
+/** The SHA-256 of every package.lock that an engine brought so far: up to 0.2.2, and since 0.3.0. A game may have no record of what was put
+ *  beside engine/, but one of these is nobody's own work. A new Blood brings a new one: put its sum here. */
+export const LOCKS = ['f3fbf032083f2a07e1d547f1e578ae06f01441ca5f38c55ba041af9d123b96fa', '12048d96bff8b26089543dc35a12a984bc25d7b06b41ee29e1f641e5231cd599'];
 const readIf = (file) => { try { return fs.readFileSync(file); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 const refused = (problems) => ({ verdict: 'void', problems, lines: ['Nothing was changed.'] });
 
@@ -68,7 +71,7 @@ function plan(game, anyway) {
     const is = readIf(path.join(game, f)), was = had?.made?.[f] ?? (f === 'game/web.blood' ? had?.files?.[ENTRY] : undefined);
     if (is && sum(is) === sum(bytes)) continue;
     // What was never here comes; what somebody took away stays away, but for the one the build needs.
-    if (is ? sum(is) === was : !was || f === 'package.lock') small[f] = Buffer.from(bytes);
+    if (is ? sum(is) === was || (f === 'package.lock' && LOCKS.includes(sum(is))) : !was || f === 'package.lock') small[f] = Buffer.from(bytes);
     else if (was !== sum(bytes)) aside.push({ file: f, bytes, why: !is ? 'it was taken away in this game' : was ? 'it was changed in this game' : 'nobody can say whether it was changed in this game' });
   }
   const space = readIf(path.join(game, 'workspace.blood')).toString(), wants = workspaceFor(space, names);
