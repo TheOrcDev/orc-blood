@@ -51,6 +51,8 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
     for n in again { s.order.asked.push(n) }
     let gone = s.painter.store.trim()
     for n in gone { s.painter.shrink(n) }
+    let resize = s.painter.fit_pictures()
+    for n in resize { s.order.asked.push(n) }
     if height > 0 { p.camera = p.camera.placed(width.to_f32() / height.to_f32()) }
     if G.figures().is_empty() { s.painter.paint(p, width, height) } else {
         s.cast[0].pose(mut p, mut s.painter)

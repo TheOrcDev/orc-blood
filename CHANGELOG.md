@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- When the picture itself needs more texture memory than the budget, the largest textures lose detail first. If the graphics card runs out of memory before the first picture at the default level, the page tries once at low. Choosing a level rules out a restart, as does starting play.
 - `hero.step_on` and `kit.slide_on` move among solids and over static triangles or a heightfield together.
 - `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
 - `kit.mesh_collider(mesh, surface)` searches a tree of boxes for the first triangle a ray or a flying ball hits.

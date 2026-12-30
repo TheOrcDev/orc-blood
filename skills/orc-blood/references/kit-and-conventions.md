@@ -60,3 +60,4 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 - **Diagnosing black frames:** run `orc see --json` first to inspect shader/GPU errors, missing files, camera pose, light counts (`drawn.lights`), and draw count.
 
 When model and figure textures exceed the graphics budget, the least recently seen files keep only a copy up to 64 pixels across. Returning to a room brings the full textures back automatically. Leave the files available while people play.
+If the current picture alone goes over budget, the largest textures lose detail first, down to 512 pixels on the long side. A page at default quality may retry once at low before play if the card runs out of memory. It never restarts in play or with an explicit level.
