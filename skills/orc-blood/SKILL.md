@@ -108,7 +108,9 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code `0` is pass, `1
 ## What it can't do
 The live page maps standard gamepads to actions. Controls lets the player change keys and buttons and enlarge words or give them a dark backing. Keep using action names in plays.
 
-No native desktop runner ships yet (today `orc` runs games in its WebGPU browser runner and headless software renderer), no multi-finger touch, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
+For several fingers, `.thumbs([JUMP, FIRE])` puts action keys and a stick on the screen. The stick follows the directions of the pad. With `.mouse(.Look)` another finger turns the view.
+
+No native desktop runner ships yet (today `orc` runs games in its WebGPU browser runner and headless software renderer), no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
 
 ## Where to read next
 | Need | Read |

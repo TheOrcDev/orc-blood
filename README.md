@@ -114,7 +114,8 @@ Games have models, figures that move by the clips in their file, light and shado
 - **We have tried it on one Mac only**, that one, with macOS 26, **and on one Windows computer only**, with Windows 11: there `orc doctor`, the tests and both games run in software, and Slipstream has been played in Brave on a real graphics card, where it ran smoothly. Its speed is not measured.
 - **A program can measure sounds, but whether they are beautiful takes ears.**
 - On the live page, Controls lets the player choose keys and gamepad buttons and change how words look.
-- There is no multi-finger touch, no open landscape, and nothing that falls and stacks.
+- `.thumbs([JUMP, FIRE])` puts a stick and action keys on a phone's screen. This was tried in a browser emulating a phone.
+- There is no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on

@@ -863,6 +863,128 @@ test('icons and images reuse DOM elements across text/order/type updates, handle
   }
 });
 
+/** A game with everything that hands can do: action 0 jump, 1 fire, 2 to 5 the stick. It says all that a step got, times added up. */
+const handy = (mouse, more) => game(({ swap }) => {
+  const line = `pub const ABOUT: str = r#"${JSON.stringify({ name: 'Hands', mouse, ...more, actions: [['jump', 'Space'], ['fire', 'Mouse0'], ['ahead'], ['back'], ['left', 'ArrowLeft'], ['east', 'KeyD'], ['peek', 'KeyP']].map(([name, ...keys]) => ({ name, keys })) })}"#`;
+  swap('game/game.blood', 'pub const ABOUT: str =', `${line}\nconst OLD: str =`);
+  swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub held: u32 = 0\n    pub taps: u32 = 0\n    pub lx: f32 = 0.0\n    pub ly: f32 = 0.0\n    pub px: f32 = 0.0\n    pub py: f32 = 0.0\n');
+  swap('game/web.blood', '_look_x: f32, _look_y: f32, _point_x: f32, _point_y: f32', 'look_x: f32, look_y: f32, point_x: f32, point_y: f32');
+  swap('game/web.blood', 'g.step(held)', 'g.step(0)\n    if held & 1 != 0 && g.held & 1 == 0 { g.taps += 1 }\n    g.held = held\n    g.lx += look_x\n    g.ly += look_y\n    g.px = point_x\n    g.py = point_y');
+  swap('game/web.blood', 'place ${g.x}', 'held ${g.held} taps ${g.taps} look ${g.lx} ${g.ly} point ${g.px} ${g.py}');
+});
+const hands = (page) => {
+  const told = async () => { const m = /held (\S+) taps (\S+) look (\S+) (\S+) point (\S+) (\S+)/.exec(await page.locator('#words').innerText().catch(() => ''))?.slice(1).map(Number); return m && { held: m[0], taps: m[1], look: [m[2], m[3]], point: [m[4], m[5]] }; };
+  // The words are there already behind the curtain, and nothing pressed before it goes is meant for the game.
+  return { told, begun: async () => assert.ok(await until(() => page.evaluate(() => !document.querySelector('#loading') && window.orcTook?.between > 0)), 'it runs'), becomes: async (want, what) => assert.ok(await until(async () => { const t = await told(); return t && want(t); }, 5000), `${what}: ${JSON.stringify(await told())}`) };
+};
+
+test('thumbs: a stick, keys and the view for several fingers, and none of them is a click or aims', async () => {
+  const g = handy('look', { thumbs: [0, 1] }), browser = await launch(), o = await start(g), phone = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true };
+  try {
+    for (const mouse of ['look', 'point']) {
+      const page = await (await browser.newContext(phone)).newPage(), { told, begun, becomes } = hands(page), line = await page.context().newCDPSession(page);
+      // Real touches, as the browser hears them from a screen, with all that it makes of them.
+      const touch = (type, ...at) => line.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y, id]) => ({ x, y, id })) }), still = () => new Promise((done) => { setTimeout(done, 700); });
+      // The same game once more, as if it had been made for the arrow and one finger.
+      if (mouse === 'point') await page.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); assert.equal(text.split('return a;').length, 2); await r.fulfill({ response: a, body: text.replace('return a;', 'a.mouse = "point"; a.touch = true; return a;') }); });
+      // The first picture runs out of memory and the page starts over at low quality.
+      if (mouse === 'point') await page.addInitScript(() => {
+        const pop = GPUDevice.prototype.popErrorScope;
+        window.starts = 0;
+        GPUDevice.prototype.popErrorScope = async function () {
+          const error = await pop.call(this);
+          return ++window.starts === 1 ? new GPUOutOfMemoryError('out of space') : error;
+        };
+      });
+      await page.goto(o.url);
+      await begun();
+      if (mouse === 'point') assert.equal(await page.evaluate(() => window.starts), 2);
+      assert.equal(await page.locator('#thumbs').count(), 1);
+      const discs = await page.locator('#thumbs > div').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { says: e.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2 }; })), key = (says) => discs.find((d) => d.says === says), [jump, fire] = [key('jump'), key('fire')], before = (await told()).point;
+      const controls = page.locator('#controls'), dialog = page.locator('#settings');
+      const button = await controls.boundingBox();
+      assert.ok(discs.every((d) => d.x + d.r < button.x || d.y - d.r > button.y + button.height), 'Controls is clear of the keys');
+      await controls.tap();
+      await dialog.waitFor();
+      await dialog.getByText('Done', { exact: true }).tap();
+      await dialog.waitFor({ state: 'hidden' });
+      await page.touchscreen.tap(jump.x, jump.y);
+      await becomes((t) => t.taps === 1 && t.held === 0, 'a tap on a key');
+      await touch('touchStart', [150, 250, 1]);
+      await touch('touchMove', [210, 250, 1]);
+      await becomes((t) => t.held === 32, 'the stick to the right');
+      await touch('touchStart', [210, 250, 1], [jump.x, jump.y, 2]);
+      await becomes((t) => t.held === 33 && t.taps === 2, 'and a key with it');
+      const between = [(jump.x * fire.r + fire.x * jump.r) / (jump.r + fire.r), (jump.y * fire.r + fire.y * jump.r) / (jump.r + fire.r)];
+      await touch('touchMove', [210, 250, 1], [...between, 2]);
+      await becomes((t) => t.held === 35, 'between the first two it is both');
+      await touch('touchMove', [210, 250, 1], [fire.x, fire.y, 2]);
+      await becomes((t) => t.held === 34, 'slid to the other one');
+      await touch('touchMove', [150, 170, 1], [fire.x, fire.y, 2]);
+      await becomes((t) => (t.held & 6) === 6, 'the stick ahead');
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await becomes((t) => t.held === 0, 'the window lost its focus');
+      await touch('touchMove', [150, 300, 1], [jump.x, jump.y, 2]);
+      await still();
+      assert.deepEqual([(await told()).held, (await told()).taps], [0, 2], 'and those fingers do nothing more');
+      await touch('touchEnd');
+      await still();
+      assert.deepEqual((await told()).point, before, 'none of them aimed');
+      assert.deepEqual((await told()).look, [0, 0], 'none of them turned the view');
+      await touch('touchStart', [150, 250, 1]); await touch('touchMove', [90, 250, 1]);
+      await becomes((t) => t.held === 16, 'the stick to the left');
+      await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+      await becomes((t) => t.held === 0, 'the page was hidden');
+      await touch('touchEnd');
+      await touch('touchStart', [150, 250, 1]); await touch('touchMove', [90, 250, 1]);
+      await becomes((t) => t.held === 16, 'held once more');
+      await touch('touchCancel');
+      await becomes((t) => t.held === 0, 'the system took it away');
+      await touch('touchStart', [500, 60, 1]);
+      if (mouse === 'look') {
+        await touch('touchMove', [550, 40, 1]);
+        await becomes((t) => Math.abs(t.look[0] - 0.3) < 0.001 && Math.abs(t.look[1] - 0.12) < 0.001 && t.held === 0, 'a finger beside them turns the view');
+        assert.equal(await page.evaluate(() => !!document.pointerLockElement), false);
+      } else {
+        await becomes((t) => t.held === 2 && Math.abs(t.point[0] - (500 / 422 - 1)) < 0.001, 'a finger beside them is the arrow, as ever');
+        await touch('touchEnd');
+        // With .touch() beside .thumbs(), a finger beside the controls also aims while the other thumb plays.
+        await touch('touchStart', [150, 250, 1]); await touch('touchMove', [210, 250, 1]);
+        await becomes((t) => t.held === 32, 'stick held before the aiming finger');
+        await touch('touchStart', [210, 250, 1], [500, 60, 2]);
+        await becomes((t) => t.held === 34 && Math.abs(t.point[0] - (500 / 422 - 1)) < 0.001, 'aiming finger counts while stick is held');
+        await touch('touchMove', [210, 250, 1], [600, 100, 2]);
+        await becomes((t) => t.held === 34 && Math.abs(t.point[0] - (600 / 422 - 1)) < 0.001, 'aiming finger drags while stick stays held');
+        await touch('touchStart', [210, 250, 1], [600, 100, 2], [450, 60, 3]);
+        await still();
+        assert.ok(Math.abs((await told()).point[0] - (600 / 422 - 1)) < 0.001, 'a second finger beside the controls is still passed over');
+        await touch('touchEnd', [600, 100, 2], [450, 60, 3]);
+        await becomes((t) => t.held === 32, 'aiming finger lifts while stick stays held');
+        await touch('touchStart', [210, 250, 1], [500, 60, 4]);
+        await becomes((t) => t.held === 34 && Math.abs(t.point[0] - (500 / 422 - 1)) < 0.001, 'another aiming finger counts while stick is held');
+        await touch('touchEnd', [210, 250, 1]);
+        await becomes((t) => t.held === 2, 'stick lifts while aiming finger stays held');
+      }
+      await touch('touchEnd');
+      await touch('touchStart', [150, 250, 1]);
+      await touch('touchMove', [210, 250, 1]);
+      await becomes((t) => t.held === 32, 'stick held before opening Controls');
+      await controls.evaluate((b) => b.click());
+      await dialog.waitFor();
+      const presses = (await told()).taps;
+      await page.locator('canvas').dispatchEvent('pointerdown', { pointerId: 9, pointerType: 'touch', isPrimary: true, clientX: jump.x, clientY: jump.y });
+      // Keep the thumb down through the pause. Only the pause can have let the stick go.
+      await dialog.getByText('Done', { exact: true }).evaluate((b) => b.click());
+      await dialog.waitFor({ state: 'hidden' });
+      await becomes((t) => t.held === 0 && t.taps === presses, 'Controls clears the stick and ignores taps while paused');
+      await touch('touchEnd');
+      await page.keyboard.press('KeyP');
+      assert.ok(await until(async () => !(await page.locator('#thumbs').isVisible())), 'gone once keys play');
+      await page.context().close();
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 test('live controls: pad, look, rebinding, display, reset and tool isolation', async () => {
   const g = game(({ swap }) => {
     swap('game/game.blood', '"mouse": "none"', '"mouse": "look"');

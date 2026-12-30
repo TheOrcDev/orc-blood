@@ -166,8 +166,12 @@ Open **Controls** in the bottom corner with a click, Tab and Enter, or Select on
 - Text size and high contrast affect the game's words. Leave room around them for larger letters. Reduce motion applies to the page, as does the system preference. The game still decides how its camera moves.
 - This browser keeps settings by game name when it can. A written play still says which actions to hold. The tools use none of the player's choices.
 
+## Several fingers
+
+`.thumbs([JUMP, FIRE])` puts a stick (when actions use the directions of the pad) and a key for each of these actions on a phone's screen, the first the largest, six at most. A key shows its action's name, so call it `jump` and not `key_3`. With `.mouse(.Look)` a finger beside them turns the view. Controls moves to the top right while the stick and keys are up. Keep words out of the lower corners, and give `begin` (in a `.mouse(.Look)` title that begins on a click) and a restart a key, too. `.touch()` may stand beside it: a finger beside the stick and keys aims and is `Mouse0`, also while another thumb plays. `orc see` doesn't show the stick and the keys. Tried in a browser that plays a phone only.
+
 ## Not in it
-Things that fall and stack, touch with more than one finger, a finger that turns the view.
+Things that fall and stack.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:

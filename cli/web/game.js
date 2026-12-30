@@ -1,5 +1,6 @@
 // A game's module, called by the rules of ../CONTRACT.md. No page and no files in here: the start page, its workers
 // and `orc play` in Node all use this one file.
+import { standard } from './controls.js';
 import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 
 export const ABI = 1;
@@ -148,7 +149,7 @@ export function readNumbers(text) {
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
 
-/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font?, later?, saves? }. */
+/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, thumbs?, modifiers?, font?, later?, saves? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
@@ -172,6 +173,9 @@ export function readAbout(instance) {
     if (seen.has(name)) throw new GameError(`two actions are called ${JSON.stringify(name)}`, 'Give each action in about() a name of its own.');
     seen.add(name);
   }
+  const { thumbs } = a;
+  if (thumbs !== undefined && !(Array.isArray(thumbs) && thumbs.length <= 6 && new Set(thumbs).size === thumbs.length && thumbs.every((k) => Number.isInteger(k) && k >= 0 && k < a.actions.length))) throw new GameError(`the keys on a phone's screen are ${JSON.stringify(thumbs)}`, 'They are the numbers of actions the game has, each once and six at most: .thumbs([JUMP, FIRE]).');
+  if (thumbs?.length === 0 && !a.actions.some((x) => standard(x) >= 12)) throw new GameError("the game asks for a stick and keys on a phone's screen, and there would be neither", 'Name actions in .thumbs([..]), or give the directions the arrows or WASD.');
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
   if (a.saves !== undefined && !(typeof a.saves === 'string' && /^[a-z0-9-]{1,64}$/.test(a.saves))) throw new GameError(`the game's save is called ${JSON.stringify(a.saves)}`, 'Its name has 1 to 64 small letters, digits and -, and its version is 1 or more: .saves("three-moons", 1).');
   if (a.saves && !instance.has('orc_save')) throw new GameError('the game says that it saves, and does not export orc_save', 'Add orc_save and orc_load to game/web.blood. A new game has that file complete: compare with `orc new`.');
