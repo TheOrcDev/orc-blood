@@ -1,5 +1,6 @@
 // A game's module, called by the rules of ../CONTRACT.md. No page and no files in here: the start page, its workers
 // and `orc play` in Node all use this one file.
+import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
@@ -10,7 +11,18 @@ const STATES = ['playing', 'won', 'lost', 'menu'];
 
 /** Something is wrong with the game itself. `what` says it, `fix` says what to do. */
 export class GameError extends Error {
-  constructor(what, fix, kind = 'contract') { super(what); this.name = 'GameError'; this.fix = fix; this.kind = kind; }
+  constructor(what, fix, kind = 'contract', extra = null) { super(what); this.name = 'GameError'; this.fix = fix; this.kind = kind; if (extra) Object.assign(this, extra); }
+}
+
+/** Copies bytes out of WASM memory, turning a JS allocation RangeError into a plain memory error. */
+function copyBytes(view, instance, where) {
+  try { return view.slice(); } catch (e) {
+    if (e instanceof RangeError) {
+      const wasmBytes = instance.memoryBytes();
+      throw new GameError(`not enough memory to copy ${where} (${Math.round(view.byteLength / 1e6)} MB)`, memoryFix('trap'), 'trap', { memory: true, wasmBytes });
+    }
+    throw e;
+  }
 }
 
 /** What keeps a compiled module from being a game: a list of { what, fix }, empty when all is well. */
@@ -26,34 +38,51 @@ export function lacks(module) {
 /** One instance of a module, with byte buffers in and out. */
 export class Instance {
   constructor(module) {
-    this.e = new WebAssembly.Instance(module, {}).exports;
+    try { this.e = new WebAssembly.Instance(module, {}).exports; } catch (e) {
+      if (e instanceof RangeError) throw new GameError('not enough memory to start the game', memoryFix('trap'), 'trap', { memory: true, wasmBytes: 0 });
+      throw e;
+    }
     this.e.__wasm_call_ctors?.();
     this.room = 0;
   }
   has(name) { return typeof this.e[name] === 'function'; }
+  /** Current WASM linear memory size in bytes, read without calling into the module. */
+  memoryBytes() { try { return this.e.memory?.buffer?.byteLength ?? 0; } catch { return 0; } }
   // Every call goes through here, so that a trap says where it was.
   call(name, ...args) {
     if (this.dead) throw this.dead;
     try { return this.e[name](...args); } catch (e) {
       if (!(e instanceof WebAssembly.RuntimeError) && !(e instanceof RangeError)) throw e;
-      const why = this.trap();
+      // Never classify a RangeError inside a WASM call as memory: infinite recursion throws RangeError (stack overflow).
+      const code = this.trapCode(), why = this.trap(code), wasmBytes = this.memoryBytes();
+      if (e instanceof WebAssembly.RuntimeError && code === 7 && wasmBytes >= WASM_MEMORY_HIGH) {
+        this.dead = new GameError(`the game ran out of memory inside ${name} (${Math.round(wasmBytes / 1e6)} MB wasm)`, memoryFix('trap'), 'trap', { memory: true, wasmBytes });
+        throw this.dead;
+      }
       this.dead = new GameError(`the game stopped inside ${name}: ${why || e.message}`, 'Look for it in the code that runs then: `orc blood guide traps` lists what stops a program. A unit test (`test "..." { }` in game/) names the line.', 'trap');
       throw this.dead;
     }
   }
   // Blood 0.0.26 leaves its last trap in memory. The first 32-bit word is its code; what the others mean is not
   // written down anywhere, so they are left alone.
-  trap() {
+  trapCode() {
     try {
       const at = this.e.__blood_last_trap_ptr?.() >>> 0;
-      if (!at) return '';
+      if (!at) return 0;
       const [code] = new Uint32Array(this.e.memory.buffer, at, 1);
-      return { 0: '', 1: 'a number got too big or below zero for its type', 2: 'a division by zero', 3: 'a shift by more bits than the number has', 4: 'an index past the end of a list', 9: 'an assert was not true', 10: 'a text was cut inside a letter' }[code] ?? `trap code ${code}`;
-    } catch { return ''; }
+      return code;
+    } catch { return 0; }
+  }
+  trap(code = this.trapCode()) {
+    if (!code) return '';
+    return { 0: '', 1: 'a number got too big or below zero for its type', 2: 'a division by zero', 3: 'a shift by more bits than the number has', 4: 'an index past the end of a list', 9: 'an assert was not true', 10: 'a text was cut inside a letter' }[code] ?? `trap code ${code}`;
   }
   alloc(size) {
     const at = this.call('blood_alloc', size, 16) >>> 0;
-    if (!at) throw new GameError('the game is out of memory', 'Look for a list that only grows.', 'trap');
+    if (!at) {
+      const wasmBytes = this.memoryBytes();
+      throw new GameError(`the game is out of memory (${Math.round(wasmBytes / 1e6)} MB wasm)`, memoryFix('trap'), 'trap', { memory: true, wasmBytes });
+    }
     return at;
   }
   // Growing memory detaches old views, so each use makes a new one.
@@ -161,7 +190,7 @@ export function readSounds(instance) {
 export function makeSound(instance, i) {
   for (let room = 1 << 20, tries = 0; ;) {
     const at = instance.alloc(room * 4), n = instance.call('orc_sound', i, at, room) >>> 0;
-    const made = n <= room ? new Float32Array(instance.e.memory.buffer, at, n).slice() : null;
+    const made = n <= room ? copyBytes(new Float32Array(instance.e.memory.buffer, at, n), instance, 'sound samples') : null;
     instance.call('blood_free', at, room * 4);
     if (made) return made;
     if (n > 60 * 48000) throw new GameError(`sound ${i} is ${Math.round(n / 48000)} seconds long`, 'A minute is the most.');
@@ -278,7 +307,7 @@ export class Game {
   /** The commands for one picture, as a copy. */
   draw(width, height, between = 1) {
     this.i.call('orc_draw', this.h, width, height, between);
-    const stream = this.i.receive('orc_commands', this.h).slice();
+    const stream = copyBytes(this.i.receive('orc_commands', this.h), this.i, 'drawing commands');
     this.clear();
     return stream;
   }
@@ -346,7 +375,7 @@ export class Game {
   job() {
     if (!this.i.has('orc_job')) return null;
     const b = this.i.receive('orc_job', this.h);
-    return b.length ? b.slice() : null;
+    return b.length ? copyBytes(b, this.i, 'a background job') : null;
   }
   clear() { this.i.call('orc_clear', this.h); this.results = 0; }
   /** How long the commands are. Without room for them the game only says it. */
@@ -370,7 +399,7 @@ export class Game {
   taken() {
     const n = this.long(), size = Math.max(1, n), at = this.i.alloc(size);
     if (this.i.call('orc_commands', this.h, at, n) >>> 0 > n) throw new GameError('the drawing commands get longer each time they are asked for', 'orc_commands has to give the same until orc_clear: write commands only in orc_draw, orc_file and orc_job_done.');
-    const stream = this.i.bytes(at, n).slice();
+    const stream = copyBytes(this.i.bytes(at, n), this.i, 'drawing commands');
     this.i.call('blood_free', at, size);
     return stream;
   }
@@ -399,7 +428,7 @@ export class Game {
 export function runJob(instance, job) {
   const size = Math.max(1, job.length), at = instance.alloc(size);
   instance.bytes(at, job.length).set(job);
-  const r = instance.receive('orc_run_job', at, job.length).slice();
+  const r = copyBytes(instance.receive('orc_run_job', at, job.length), instance, 'a decoded picture');
   instance.call('blood_free', at, size);
   return r;
 }

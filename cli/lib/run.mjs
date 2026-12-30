@@ -6,6 +6,7 @@ import { Player } from '../web/play.js';
 import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader } from './project.mjs';
 import { stopped } from './say.mjs';
+import { heaviestModels, weighModels } from './weight.mjs';
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
 /** The second game is drawn in each step of the first second, then in every so many, and at the end. */
@@ -99,7 +100,14 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
   } catch (e) {
     if (!isGameError(e)) throw e;
     const line = e.line ?? player?.play.orders[player.order]?.line, held = input && one ? one.about.actions.filter((_, k) => input.held & (1 << k)).map((a) => a.name).join('+') : '';
-    problems.push(asProblem({ message: `${e.message}${e.kind === 'trap' ? ` (step ${one?.steps ?? 0}${held ? `, with ${held} held` : ''})` : ''}`, fix: e.fix }, at(line)));
+    let heavy = '';
+    if (e.memory && game) {
+      const asked = [...new Set([...one?.files ?? [], ...two?.files ?? []])];
+      const levelName = ['low', 'medium', 'high'][play?.level ?? 1] ?? 'medium';
+      const [top] = heaviestModels(weighModels(game, asked), levelName, 1);
+      if (top) heavy = `; heaviest loaded model: ${top.path} (${(top.bytes / 1e6).toFixed(1)} MB on ${levelName})`;
+    }
+    problems.push(asProblem({ message: `${e.message}${e.kind === 'trap' ? ` (step ${one?.steps ?? 0}${held ? `, with ${held} held` : ''})` : ''}${heavy}`, fix: e.fix }, at(line)));
     return done('fail', { judged: player?.judged ?? [], sees: player?.sees ?? [], numbers: null });
   }
 }
