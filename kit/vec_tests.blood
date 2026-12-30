@@ -24,6 +24,12 @@ test "nothing has no direction, and doesn't become NaN" {
     assert Vec3 {}.unit_or(UP) == UP
     assert Vec3 {}.at_most(0.0) == Vec3 {}
 }
+test "on_plane keeps the part of a velocity along a slope" {
+    let v = vec3(4.0, 2.0, -5.0)
+    assert v.on_plane(UP) == v.level()
+    assert near3(v.on_plane(vec3(-3.0, 3.0, 0.0)), vec3(3.0, 3.0, -5.0))
+    assert v.on_plane(Vec3 {}) == v
+}
 test "towards never goes past" {
     let (a, b) = (vec3(0.0, 0.0, 0.0), vec3(3.0, 0.0, 4.0))
     assert near(a.towards(b, 1.0).length(), 1.0)

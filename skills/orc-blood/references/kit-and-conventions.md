@@ -34,7 +34,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 
 | File | Purpose | Key calls |
 |---|---|---|
-| `vec.blood` | Vectors, rotations, easing | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.turn_from_to(from, to)`, `kit.soft(from, to, x)` |
+| `vec.blood` | Vectors, rotations, easing | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `a.on_plane(normal)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.turn_from_to(from, to)`, `kit.soft(from, to, x)` |
 | `solid.blood` | Collisions, rays, swept-sphere CCD | `kit.block`, `kit.ball`, `kit.cylinder`, `kit.capsule(at, radius, whole_height)`, `kit.ramp(from, to, wide, thick)`, `.turned(turn)`, `.facing(yaw)`, `.of(kit.Surface { tag: 1, grip: 0.1 })`, `hit.surface.bounce`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.at_height(y)`, `.first_ball(...)`, `kit.walls(...)`, `kit.room(...)` |
 | `zone.blood` | Trigger volumes | `kit.zone(solid)`, `z.look(id, body) == .Entered` |
 | `collider.blood` | Static triangles and heights | `kit.heightfield(origin, spacing, cols, rows, heights, surface)`, `hills.sample(x, z)`, `kit.mesh_collider(mesh, surface)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
@@ -45,13 +45,13 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `mesh.blood` | Custom triangle meshes | `m.quad(a, b, c, d)`, `m.corner`, `m.painted`, `kit.ball_mesh(10)` |
 | `leaves.blood` | Real leaf foliage | `kit.leaves_on(body, leaf, seed)`, `kit.ivy_along(...)`, `kit.tuft(...)` |
 | `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, then `sway: 0.1` on grass from `kit.tuft`, 0.25 to 0.6 on a tree whose corners are marked (`Mesh.blown`, or the marks in a model without pictures: engine/kit/README.md, "Wind"). Without a mark or `sway` nothing moves. `p.wind.at(ears, p.time)` for its sound. |
-| `picture.blood` | Scene output, lights, joint attachments | `p.add(kit.Thing { ..., lights })`, `p.solid(...)`, `p.actor(...)`, `p.lamp(...)`, `kit.Lamp { casts, priority }`, `p.lamp_on`, `p.lamp_held`, `p.sprite_on`, `p.line_on`, `p.tether`, `kit.at_joint`, `p.sign(...)`, `p.label(...)`, `p.reflect`, `p.sea`, `p.wet`, `p.beams`, `p.sun`, `p.sky`, `p.haze`, `p.mist`, `p.vivid` |
+| `picture.blood` | Scene output, lights, joint attachments | `p.add(kit.Thing { ..., lights })`, `thing.point(local)`, `p.solid(...)`, `p.actor(...)`, `p.lamp(...)`, `kit.Lamp { casts, priority }`, `p.lamp_on`, `p.lamp_held`, `p.sprite_on`, `p.line_on`, `p.tether`, `kit.at_joint`, `p.sign(...)`, `p.label(...)`, `p.reflect`, `p.sea`, `p.wet`, `p.beams`, `p.sun`, `p.sky`, `p.haze`, `p.mist`, `p.vivid` |
 | `actor.blood` | Skeleton figures (`.glb`) | `kit.actor("fox.glb", tall, place)`, `.play`, `.stride`, `.play_once`, `.act`, `.stay`, `.stay_between`, `.play_on`, `.play_on_once`, `.look`, `.point`, `.stop_point`, `.shape`, `.clear_shape`, `.step`, `.passes`, `.passes_on`, `.done_once`, `.done_on_once`, `.jump_to` |
 | `words.blood` | Resolution-independent HUD | `p.words.text`, `.box`, `.bar`, `.key(corner, x, y, size, name)`, `.icon`, `.image`, `.width(size, text)`, `kit.over`, `kit.over_at` (needs `.mouse(.Point).even()`, landscape `width >= height`, `.Middle`/`.Top`/`.Bottom`) |
 | `lock.blood` | Keypad, dial, and lockpick widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` (`Keypad`, `DialLock`, `PinLock`, `LockState`) |
 | `sound.blood`, `tone.blood` | Procedural + file audio | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { ... })`, `s.mix(.Music, 0.5)`, `.retune`, `.sound`, `.sound_file`, `.loop_file`, `.loop_part`, `.preload`, `.channel` |
 | `effects.blood` | Deterministic VFX | `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, `p.debris` |
-| `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto` |
+| `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto`, `kit.EarlyPress` |
 
 ## Models, figures, and sound pitfalls
 

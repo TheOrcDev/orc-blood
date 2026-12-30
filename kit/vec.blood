@@ -47,6 +47,11 @@ pub fn Vec3.unit_or(a: Vec3, other: Vec3) -> Vec3 {
 /// Without its height: for walking and turning.
 @inline
 pub fn Vec3.level(a: Vec3) -> Vec3 { Vec3 { x: a.x, y: 0.0, z: a.z } }
+/// What runs along a surface. A normal too short to give a direction leaves the vector alone.
+pub fn Vec3.on_plane(a: Vec3, normal: Vec3) -> Vec3 {
+    let n = normal.unit()
+    a.minus(n.times(a.dot(n)))
+}
 /// From `a` (0) to `b` (1).
 pub fn Vec3.mix(a: Vec3, b: Vec3, k: f32) -> Vec3 { a.plus(b.minus(a).times(k)) }
 /// No longer than `most`.

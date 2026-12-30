@@ -263,6 +263,18 @@ pub fn Input.axis(i: Input, minus: u32, plus: u32) -> f32 {
     (if i.holds(plus) { 1.0f32 } else { 0.0 }) - (if i.holds(minus) { 1.0f32 } else { 0.0 })
 }
 
+/// One action pressed a little before it can happen. Keep one of these per action.
+@derive(Copy, Eq, Show)
+pub struct EarlyPress { pub left: u32 = 0 }
+
+/// Once per step. Count a new press now or in the next `wait` steps, once in all.
+pub fn EarlyPress.step(mut p: EarlyPress, pressed: bool, ready: bool, wait: u32) -> bool {
+    if !pressed && p.left == 0 { return false }
+    if ready { p.left = 0 ; return true }
+    p.left = if pressed { wait } else { p.left - 1 }
+    false
+}
+
 /// A list of names and values, for plays and tools. Give the same names in the same order in every step.
 pub struct Numbers { priv lines: str, priv wrong: str }
 
