@@ -31,6 +31,50 @@ test('a play that comes true passes, is kept, and tells its numbers', async () =
   assert.deepEqual(Object.keys(JSON.parse(g.read('plays/kept.json'))), ['plays/win.play']);
 });
 
+test('a game is built again when something in it changed, and only then', async () => {
+  const its = game(), wasm = its.file('.orc/game.wasm'), when = () => fs.statSync(wasm).mtimeMs, web = its.read('game/web.blood').toString();
+  try {
+    const first = await build(its.at), at = when();
+    assert.deepEqual(first.problems, []);
+    const again = await build(its.at);
+    assert.ok(again.module && again.bytes.equals(first.bytes) && when() === at, 'nothing changed');
+    // a file that somebody else wrote there, and one that is cut off
+    fs.writeFileSync(wasm, first.bytes.subarray(0, 100));
+    assert.ok((await build(its.at)).bytes.equals(first.bytes));
+    fs.writeFileSync(its.file('game/web.blood'), `${web}\nthis is no Blood\n`);
+    assert.ok((await build(its.at)).problems.length, 'a mistake is told');
+    assert.ok((await build(its.at)).problems.length, 'and told again');
+    fs.writeFileSync(its.file('game/web.blood'), `${web}\n@export("orc_more")\npub fn c_more() -> u32 { 7 }\n`);
+    assert.equal(new WebAssembly.Instance((await build(its.at)).module, {}).exports.orc_more(), 7);
+    // changed and put back while Blood builds: nobody knows which of the two it read
+    fs.rmSync(`${wasm}.from`);
+    const meanwhile = build(its.at), now = its.read('game/web.blood');
+    fs.writeFileSync(its.file('game/web.blood'), web);
+    fs.writeFileSync(its.file('game/web.blood'), now);
+    await meanwhile;
+    const unsure = when();
+    assert.equal(new WebAssembly.Instance((await build(its.at)).module, {}).exports.orc_more(), 7);
+    assert.ok(when() !== unsure, 'built again');
+    fs.writeFileSync(its.file('game/web.blood'), web);
+    assert.ok((await build(its.at)).bytes.equals(first.bytes), 'and back');
+    // a second package, with a remark that looks like the end of the list
+    const other = (n) => fs.writeFileSync(its.file('other/other.blood'), `namespace other\n\npub fn more() -> u32 { ${n} }\n`);
+    fs.mkdirSync(its.file('other'));
+    fs.writeFileSync(its.file('other/package.blood'), 'Package {\n    name: "other"\n    caps: []\n}\n');
+    other(8);
+    fs.writeFileSync(its.file('workspace.blood'), its.read('workspace.blood').toString().replace('["game"]', '[\n        "game", // [the rest is ours]\n        "other",\n    ]'));
+    fs.writeFileSync(its.file('game/package.blood'), its.read('game/package.blood').toString().replace('caps: []', 'caps: []\n    deps: [Dep { name: "other" }]'));
+    fs.writeFileSync(its.file('game/web.blood'), `${web}\n@export("orc_more")\npub fn c_more() -> u32 { other.more() }\n`);
+    const both = async () => { const r = await build(its.at); assert.deepEqual(r.problems, []); return new WebAssembly.Instance(r.module, {}).exports.orc_more(); };
+    assert.equal(await both(), 8);
+    const kept = when();
+    assert.equal(await both(), 8);
+    assert.equal(when(), kept, 'nothing changed');
+    other(9);
+    assert.equal(await both(), 9);
+  } finally { its.end(); }
+});
+
 test('several at once: each mistake with its line, what it is and what to do', async () => {
   const { code, json } = await g.orc('play', 'wrong', 'crash', 'peek', 'ask', 'typo', 'unread', '--json');
   assert.equal(code, 1);
