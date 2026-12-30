@@ -720,3 +720,48 @@ test "inspect captures animated actor bounds, held items, borne lamps, and figur
     let j2 = s.p.inspect_json.clone()
     assert j2.contains("\"actorCount\":1") && j2 != j1
 }
+
+fn in_crowd(i: u32) -> kit.Vec3 { kit.vec3(i.to_f32() * 2.0 - 60.0, 0.0, -90.0 - (i % 7).to_f32()) }
+test "small figures in the same moment share a pose and still stand each in its own place, size and way" {
+    let s = posts(false)
+    let crowd = [post(1.8, in_crowd(i)) for i in 0..60u32]
+    for k in 0..crowd.len() {
+        crowd[k].play("Raise")
+        for _ in 0..k % 5 + 3 { crowd[k].step(in_crowd(k.to_u32()), kit.way_of(k.to_f32(), 0.0)) }
+    }
+    for lens in [50.0f32, 0.6] {
+        // through the long glass all of them are large, and each is posed by itself: the measure
+        let q = kit.Picture.new()
+        q.camera = kit.camera(kit.vec3(0.0, 2.0, 0.0), kit.vec3(0.0, 1.0, -90.0), lens)
+        for a in crowd { q.actor(a) }
+        s.cast.pose(mut q, mut s.p)
+        let g = s.cast.roles[0].guest[0]
+        assert g.boxes.len() == 60
+        assert g.shared.len() == (if lens > 1.0 { 5u64 } else { 0u64 })
+        for k in 0..crowd.len() {
+            // the same steps at the same speed end on a whole sixtieth: nothing may differ but the last digits
+            let near = kit.Picture.new()
+            near.camera = kit.camera(in_crowd(k.to_u32()).plus(kit.vec3(0.0, 1.0, 2.0)), in_crowd(k.to_u32()), 50.0)
+            near.actor(crowd[k])
+            let t = posts(false)
+            t.cast.pose(mut near, mut t.p)
+            assert t.cast.roles[0].guest[0].shared.is_empty()
+            let (.Some(one), .Some(other)) = (g.boxes[k], t.cast.roles[0].guest[0].boxes[0]) else { assert false ; continue }
+            assert one.middle.minus(other.middle).length() < 0.002 && one.halves[1].minus(other.halves[1]).length() < 0.002
+        }
+    }
+}
+
+test "a small figure that looks somewhere keeps a pose of its own" {
+    let s = a_stage(1)
+    let far = kit.vec3(0.0, 0.0, -300.0)
+    let (looks, idle) = (post(1.8, far), post(1.8, far))
+    looks.play("Raise")
+    looks.look("arm", kit.vec3(5.0, 1.0, -290.0))
+    looks.step(far, kit.AHEAD)
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 0.0), far, 50.0)
+    for a in [looks, idle] { q.actor(a) }
+    s.cast.pose(mut q, mut s.p)
+    assert s.cast.roles[0].guest[0].shared.len() <= 1 && s.cast.roles[0].guest[0].actors.len() == 2 && s.p.wrong.is_empty()
+}
