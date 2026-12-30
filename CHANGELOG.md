@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `Picture.crowd` draws walking figures in three rings, with shared motion on the graphics card beyond the nearest actors. `kit.bystanders` brings offscreen passers-by round to a street ahead. See “Thousands of walkers” in the kit guide and `kit/example/march`.
+
 ## 0.6.0 (2026-12-30)
 
 ### New

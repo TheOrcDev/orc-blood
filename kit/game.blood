@@ -13,6 +13,8 @@ pub trait Game {
     /// The files of its figures, .glb with a skeleton, below `assets/`: `["fox.glb"]`. A function of its own and not a part of `about`, because the
     /// compiler then leaves all that draws figures out of a game that has none.
     fn figures() -> Vec<str> { [] }
+    /// Up to four (file from figures, repeating clip) pairs for Picture.crowd.
+    fn crowds() -> Vec<(str, str)> { [] }
     /// A new game. `level` is only for the picture: 0 low, 1 medium, 2 high.
     fn start(seed: u64, level: u32) -> Self
     /// 1/60 s of the game. `s` takes what is to be heard: `s.play(.Pass, kit.How {})`. It is empty when a step begins.
@@ -411,9 +413,10 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = r.preview(between)
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
-    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.sweeps.len() + p.lines.len() > 0 {
+    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.crowds.len() + p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.sweeps.len() + p.lines.len() > 0 {
         r.note("The picture has a figure, and the game's `figures` names none. Name its file there: fn figures() -> Vec<str> { [\"fox.glb\"] }.")
         p.actors.clear()
+        p.crowds.clear()
         p.held.clear()
         p.borne.clear()
         p.sprites_on.clear()
