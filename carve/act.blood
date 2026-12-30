@@ -16,9 +16,9 @@ pub struct Key { pub at: f32, pub does: Vec<Do>, pub comes: Comes = .Soft }
 /// `.Lean(leg, degrees)`: for a leg of four points, how much further than at rest its last piece leans, the wrist or the heel over the paw: below 0 the paw folds back.
 /// `.Elbow(arm, way)`: to where the elbow points while the hand is put or held, as seen from what the arm hangs on; left out, it finds its way by itself.
 /// `.Late(joint, seconds)`: all through the act its turns come so much later, so that hips, chest and weapon go one after the other out of the same keys.
-/// `.Whip(seconds)`: said once, for a blow with weight, it counts all through the act. What a hand holds is at every moment where it would be without this word, so a weapon
-/// hits when its key says so, and the body goes ahead under it: the chest by twice so many seconds, the hips and `.Body` by three times, and an arm that holds nothing in the
-/// whole act by once. The feet stay on time, and so does what the head is told. A blow with the bare hand, told by `.Put`, hits by that much before its key.
+/// `.Whip(seconds)`: for a blow with weight: in the key where it is lifted, and `.Whip(0.0)` where it hits; in between it goes over. What a hand holds is at every moment where it would be without this word, so a weapon
+/// hits when its key says so, and the body goes ahead under it: the chest by twice so many seconds, the hips and `.Body` by three times, and an arm that holds and carries
+/// nothing in the whole act by once. What hangs on an arm or is held to its hand stays there, and that arm is told on time. The feet stay on time, and so does what the head is told. A blow with the bare hand, told by `.Put`, hits by that much before its key.
 /// `.Swing(joint, degrees, times, phase)`: only in `.GoWith` and `.RestWith`: to and fro by so many degrees about x, y and z, so many times in a round. With `phase` 0
 /// it is in its middle when the first left foot comes down, 0.25 is a quarter of a swing later. A line that does `.Stiff` can be `.Put` and held like a hand, by its
 /// first point: a weapon that falls, a lid that is taken off.
@@ -168,7 +168,7 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                     }
                 }
                 .Leap(height) => { now.air = high(number(name, key.at, at3(height, 0.0, 0.0), 1000.0)?.x, 0.0) }
-                .Stand => { now = Pose3 { at: key.at, comes: key.comes, lates: now.lates.clone(), whip: now.whip, ..still.clone() } }
+                .Stand => { now = Pose3 { at: key.at, comes: key.comes, lates: now.lates.clone(), ..still.clone() } }
             }
         }
         // a foot that is put somewhere in the leap itself is not drawn up
@@ -470,9 +470,37 @@ priv fn aim_at(r: Rig, all: [Stand], a: Aim, free: V3) -> V3 {
 }
 priv fn trail_of(r: Rig) -> Trail { Trail { from: [at3(0.0, 0.0, 0.0) for _ in 0..r.bones.len()], ends: [at3(0.0, 0.0, 0.0) for _ in 0..r.bones.len()], goes: [at3(0.0, 0.0, 0.0) for _ in 0..r.bones.len()], aims: [at3(0.0, 0.0, 0.0) for _ in 0..r.bones.len()], fresh: true } }
 
+/// The time of a part that goes ahead `lead` times as far, 0 to 3, out of the times for 0, 1, 2 and 3.
+priv fn clock_at(clocks: [f32], lead: f32) -> f32 {
+    let i = low(lead, 2.0).floor().to_u64()
+    mix(clocks[i], clocks[i + 1], lead - i.to_f32())
+}
+/// The arm that a joint belongs to or hangs on, with its collarbone.
+priv fn arm_under(r: Rig, j: u64) -> Option<u64> {
+    for a in 0..r.rows.len() {
+        let l = r.rows[a]
+        if l.does == .Arm && hangs(r, j, if l.blade is .Some(b) { b } else { l.first }) { return .Some(a) }
+    }
+    .None
+}
+/// Which stiff lines an arm carries, for they hang on it or are held to it in some key, also by way of another such line; and which arms carry one.
+priv fn borne_by_arms(r: Rig, all: [Pose3]) -> (Vec<bool>, Vec<bool>) {
+    let (borne, bears): (Vec<bool>, Vec<bool>) = ([false for _ in 0..r.rows.len()], [false for _ in 0..r.rows.len()])
+    for _ in 0..r.rows.len() { for k in 0..r.rows.len() {
+        if r.rows[k].does != .Stiff { continue }
+        let on: Vec<u64> = [r.rows[k].first]
+        for p in all { if p.aims[k] is .By(j, _) { on.push(j) } }
+        for j in on {
+            if arm_under(r, j) is .Some(a) { borne[k] = true ; bears[a] = true }
+            for m in 0..r.rows.len() { if m != k && borne[m] && hangs(r, j, r.rows[m].first) { borne[k] = true } }
+        }
+    } }
+    (borne, bears)
+}
 /// Who goes ahead with `.Whip`: which arms, those that hold nothing in the whole act, and how many times as far each joint does; and which stiff lines a hand holds.
 priv fn leads_of(r: Rig, all: [Pose3]) -> (Vec<bool>, Vec<f32>, Vec<bool>) {
     let held_rows: Vec<bool> = [false for _ in 0..r.rows.len()]
+    let (borne, bears) = borne_by_arms(r, all)
     let (early, leads): (Vec<bool>, Vec<f32>) = ([false for _ in 0..r.rows.len()], [0.0 for _ in 0..r.bones.len()])
     for i in 0..r.rows.len() {
         let l = r.rows[i]
@@ -480,10 +508,10 @@ priv fn leads_of(r: Rig, all: [Pose3]) -> (Vec<bool>, Vec<f32>, Vec<bool>) {
             let n = joints_of(l)
             for k in 0..n { leads[l.first + k] = if n > 1 { 3.0 - k.to_f32() / (n - 1).to_f32() } else { 3.0 } }
         } else if l.does == .Arm {
-            early[i] = true
+            early[i] = !bears[i]
             for p in all { if p.aims[i] is .By(j, _) {
                 early[i] = false
-                for k in 0..r.rows.len() { let o = r.rows[k] ; if o.does == .Stiff && j >= o.first && j < o.first + joints_of(o) { held_rows[k] = true } }
+                for k in 0..r.rows.len() { let o = r.rows[k] ; if o.does == .Stiff && j >= o.first && j < o.first + joints_of(o) { held_rows[k] = !borne[k] } }
             } }
             if early[i] { for k in 0..joints_of(l) { leads[l.first + k] = 1.0 } }
         }
@@ -497,26 +525,36 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
     let steps = high((seconds * EACH).round(), 3.0)
     // what comes later does so all through the act
     let lates = all[all.len() - 1].lates.clone()
-    let whip = all[all.len() - 1].whip
+    // how far the body goes ahead is told by the keys, and no part's time ever runs back
+    let most: f32 = 0.0
+    for p in all { most = high(most, p.whip) }
+    let clocks: Vec<f32> = [0.0, 0.0, 0.0, 0.0]
     let (early, leads, held_rows) = leads_of(r, all.view_of())
     let aside = trail_of(r)
+    let pins = false
+    for h in held_rows { if h { pins = true } }
     let (trail, moments): (Trail, Vec<Vec<Stand>>) = (trail_of(r), [])
     for k in 0..steps.to_u64() + 1 {
         let t = low(k.to_f32() / EACH, seconds)
         let (one, two, s) = keys_at(all.view_of(), t)
         // one start for all parts, or the hips would come after the chest there
-        let ahead = whip * ramp(0.0, 3.0 * whip + 0.1, t)
-        let turns: Vec<V3> = [along(all.view_of(), t + leads[j] * ahead - lates[j], j) for j in 0..r.bones.len()]
+        let whip = mix(all[one].whip, all[two].whip, s * s * (3.0 - 2.0 * s))
+        let ahead = whip * ramp(0.0, 3.0 * most + 0.1, t)
+        for m in 0..4u64 { clocks[m] = high(clocks[m], t + m.to_f32() * ahead) }
+        // between two parts of the body it is shared out
+        let turns: Vec<V3> = [along(all.view_of(), clock_at(clocks.view_of(), leads[j]) - lates[j], j) for j in 0..r.bones.len()]
         let (from, into, e) = (all[one].clone(), all[two].clone(), on_the_way(all[one].comes, all[two].comes, s))
         let ways: Vec<f32> = [e for _ in 0..r.rows.len()]
         let kept = Kept { rows: [], stands: [] }
-        if whip > 0.0 {
+        if most > 0.0 {
             // what is held stands where it would without the body going ahead
-            let on_time: Vec<V3> = [along(all.view_of(), t - lates[j], j) for j in 0..r.bones.len()]
-            let (stands, _, _) = posed(r, from, into, s, ways.view_of(), on_time.view_of(), along(all.view_of(), t, r.bones.len()), kept, mut aside)
-            kept = Kept { rows: held_rows.clone(), stands }
+            if pins {
+                let on_time: Vec<V3> = [along(all.view_of(), t - lates[j], j) for j in 0..r.bones.len()]
+                let (stands, _, _) = posed(r, from, into, s, ways.view_of(), on_time.view_of(), along(all.view_of(), t, r.bones.len()), kept, mut aside)
+                kept = Kept { rows: held_rows.clone(), stands }
+            }
             // arms that hold nothing have two keys of their own
-            let (a, b, u) = keys_at(all.view_of(), t + ahead)
+            let (a, b, u) = keys_at(all.view_of(), clocks[1])
             for i in 0..r.rows.len() {
                 if !early[i] { continue }
                 from.aims[i] = all[a].aims[i] ; into.aims[i] = all[b].aims[i]
@@ -524,8 +562,8 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
                 ways[i] = on_the_way(all[a].comes, all[b].comes, u)
             }
         }
-        let (now, short, which) = posed(r, from, into, s, ways.view_of(), turns.view_of(), along(all.view_of(), t + 3.0 * ahead, r.bones.len()), kept, mut trail)
-        if short > 0.02 * r.reach(which) { fail beyond("in $name at $t s ${r.rows[which].name} is $short m too short for where it has to be, for it reaches ${r.reach(which)} m: a nearer place, or the body nearer to it with .Body") }
+        let (now, short, which) = posed(r, from, into, s, ways.view_of(), turns.view_of(), along(all.view_of(), clocks[3], r.bones.len()), kept, mut trail)
+        if short > 0.02 * r.reach(which) { fail beyond("in $name at $t s ${r.rows[which].name} is $short m too short for where it has to be, for it reaches ${r.reach(which)} m: a nearer place, or the body nearer to it with .Body${if clocks[3] > t + 0.0001 { ". Here .Whip has the body go ahead: less of it may do" } else { "" }}") }
         moments.push(now)
     }
     // a foot is held as long as its print stays and nothing flies

@@ -586,11 +586,77 @@ test "with .Whip a held weapon is where it would be without it, the grip holds a
     // and under it the body does go ahead
     assert most > 0.02
 }
-test "how far .Whip goes is held, the last one counts, and .Stand leaves it" {
+test "how far .Whip goes is held, and .Stand takes it back" {
     assert std.text.contains(why_not([Key { at: 0.0, does: [.Whip(0.2)] }]), "0 to 0.1")
     assert std.text.contains(why_not([Key { at: 0.0, does: [.Whip(-0.01)] }]), "0 to 0.1")
     assert std.text.contains(why_not([Key { at: 0.0, does: [.Whip(0.0 / 0.0)] }]), "0 to 0.1")
     assert std.text.contains(why_not_with(.Whip(0.05)), "belongs into an .Act")
     let r = whole(person())?
-    assert poses(r, "Blow", 1.0, [Key { at: 0.0, does: [.Whip(0.08)] }, Key { at: 0.4, does: [.Whip(0.04)] }, Key { at: 0.8, does: [.Stand] }])?[2].whip == 0.04
+    assert poses(r, "Blow", 1.0, [Key { at: 0.0, does: [.Whip(0.08)] }, Key { at: 0.4, does: [.Whip(0.04)] }, Key { at: 0.8, does: [.Stand] }])?[3].whip == 0.0
+}
+/// The same blow, with the word from the lift to the hit alone.
+priv fn stroke_only(by: f32) -> Vec<Key> {
+    let all = chop(0.0)
+    all[1].does.push(.Whip(by))
+    all[2].does.push(.Whip(0.0))
+    all
+}
+test "with .Whip(0.0) at the hit the body has caught up there, goes on as without the word, and never runs back" {
+    let r = whole(with_shaft())?
+    let (hips, chest, n) = (index(r, "hips"), index(r, "chest"), r.names.len())
+    let (plain, stroke) = (acted(r, "Chop", 1.6, stroke_only(0.0).view_of())?, acted(r, "Chop", 1.6, stroke_only(0.08).view_of())?)
+    let most: f32 = 0.0
+    for k in 0..plain.moments {
+        for j in [hips, chest] {
+            let far = apart(plain.turns[k * n + j], stroke.turns[k * n + j])
+            if k < 21 { most = high(most, far) } else { assert far < 0.1 }
+        }
+        // hips and chest only go down in the stroke, from 0.4 to 0.7 s
+        if k > 12 && k <= 21 { assert stroke.turns[k * n + hips].x >= stroke.turns[(k - 1) * n + hips].x - 0.0001 }
+    }
+    assert most > 3.0
+}
+/// A blow with a sword that the right hand carries and the left one holds too. `tied`: it hangs on nothing of the arm, but is held to the hand.
+priv fn slash(by: f32, tied: bool) -> Vec<Key> {
+    let grip: Vec<Do> = [.Whip(by), .Put("arm.R", (0.0, 1.20, 0.28)), .Hold("arm.L", "sword", (0.0, 0.0, 0.08))]
+    if tied { grip.push(.Hold("sword", "arm.R.hand", (0.0, 0.0, 0.02))) }
+    let all: Vec<Key> = [
+        Key { at: 0.0, does: grip },
+        Key { at: 0.4, does: [.Put("arm.R", (0.0, 1.32, 0.24)), .Turn("chest", -6.0, 0.0, 0.0)] },
+        Key { at: 0.7, comes: .Hard, does: [.Put("arm.R", (0.0, 1.12, 0.26)), .Turn("hips", 10.0, 0.0, 0.0), .Turn("chest", 12.0, 0.0, 0.0), .Body(0.0, -0.05, 0.02)] },
+        Key { at: 1.4, does: [] },
+    ]
+    all
+}
+test "with .Whip a sword stays in the hand that carries it, the other hand stays on it, and it hits when its key says so" {
+    for tied in [false, true] {
+        let lines = person()
+        lines.push(Line { on: if tied { "back" } else { "arm.R" }, ..line("sword", .Stiff, [(-0.22, 0.90, 0.04), (-0.22, 0.90, 0.80)], 0.02, false) })
+        let r = whole(lines)?
+        let (left, right, sword) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"), index(r, "sword"))
+        assert tied || r.bones[sword].up == right.to_i32()
+        let (plain, whipped) = (acted(r, "Slash", 1.6, slash(0.0, tied).view_of())?, acted(r, "Slash", 1.6, slash(0.05, tied).view_of())?)
+        for k in 0..whipped.moments {
+            let (now, without) = (put_together(r, whipped, k), put_together(r, plain, k))
+            assert (now[sword].p.distance(now[right].p) - 0.02).abs() < 0.001
+            assert now[left].p.distance(now[sword].p.add(now[sword].q.of(at3(0.0, 0.0, 0.08)))) < 0.001
+            assert now[right].p.distance(without[right].p) < 0.001
+        }
+    }
+}
+/// A bare hand that is put from one place to the other.
+priv fn punch(by: f32) -> Vec<Key> {
+    let all: Vec<Key> = [
+        Key { at: 0.0, does: [.Whip(by)] },
+        Key { at: 0.6, does: [.Put("arm.L", (0.25, 1.20, 0.30))] },
+        Key { at: 1.2, comes: .Even, does: [.Put("arm.L", (0.25, 1.35, 0.42))] },
+    ]
+    all
+}
+test "with .Whip a bare hand that is put somewhere is there by once so much before its key" {
+    let r = whole(person())?
+    let hand = index(r, "arm.L.hand")
+    let (plain, whipped) = (acted(r, "Punch", 1.6, punch(0.0).view_of())?, acted(r, "Punch", 1.6, punch(0.05).view_of())?)
+    let (without, now): (Vec<f32>, Vec<f32>) = ([put_together(r, plain, k)[hand].p.y for k in 0..plain.moments], [put_together(r, whipped, k)[hand].p.y for k in 0..whipped.moments])
+    assert (half_way_at(without, 1.275) - half_way_at(now, 1.275) - 1.5).abs() < 0.05
 }
