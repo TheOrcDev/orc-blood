@@ -5,7 +5,7 @@ const keyCode = (code) => typeof code === 'string' && /^[A-Z][A-Za-z0-9]{0,31}$/
 const button = (n) => Number.isInteger(n) && n >= 0 && n <= 16 && n !== 8 && n !== 16;
 const scales = [1, 1.25, 1.5];
 
-function standard({ name, keys }) {
+export function standard({ name, keys }) {
   const has = (...codes) => codes.some((c) => keys.includes(c));
   if (name === 'begin') return 9;
   if (name === 'restart') return 1;

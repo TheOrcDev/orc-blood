@@ -1,7 +1,7 @@
 # kit: what games are made of
 
 **What can't be guessed:**
-- **Metres**, seconds, radians. `kit.degrees(30.0)` turns degrees into radians. These take degrees: the lens of `kit.camera(from, to, 50.0)`, `Follow.lens` and `FirstPerson.lens`. The field `Camera.lens` itself is in radians.
+- **Metres**, seconds, radians. `kit.degrees(30.0)` turns degrees into radians. These take degrees: the lens of `kit.camera(from, to, 50.0)`, `Follow.lens`, `FirstPerson.lens` and `ShotKey.lens`. The field `Camera.lens` itself is in radians.
 - **Up is +y, ahead is -z, right is +x.** Yaw 0 looks ahead, and a positive yaw turns to the left.
 - **Triangles run against the clock** seen from their front. The back isn't drawn.
 - **A step is 1/60 s, always** (`kit.STEP`). A game never sees a clock. Chance comes from `kit.dice(seed, "name")`. So the same seed and the same keys give the same game.
@@ -26,8 +26,10 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
+| `shots.blood` | Camera shot queue with cut or glide, a smooth path through all keys and jump-free hand-back | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.seen(cam, p.between)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))`, `p.label(at, 3.0, gold, "Chest")` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
+| `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)` |
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
@@ -50,6 +52,8 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **Nothing is too thin or too fast (continuous collision detection / CCD)**: the walker, `kit.slide` and `kit.ray(..).first_ball` sweep the whole way as a sphere, so they pass through nothing that stands still, and no lift carries anybody through a wall. Only something that moves by itself more than a radius in a step (24 m/s) can jump over a walker that isn't standing on it.
 - Rays and moving balls skip solids out of reach and take the first in the list on a tie.
 - **The camera needs the solids at once**: `kit.follow(feet, level)`, and `eye.jump_to(feet, level)` after somebody was put elsewhere. So not even the first picture is behind a wall.
+- **Camera shots don't know the walls**: `kit.shots()` takes no solids. The path of a shot and every glide (`glide_in`, `out`, `land`, `skip`) go straight through what stands there, and a glide between two opposite views swings round the subject in an arc. Lay them where there is room. Indoors, cut: `glide_in: 0`, `out: 0`, no `land`, `skip(0)`.
+- **A glide back keeps the side on which it began to swing.** If the game's camera turns past the opposite side meanwhile, the view goes the long way round, more than half a turn. Hold the game's camera still during the glide, or cut.
 - **Aiming with the arrow**: `.mouse(.Point).even()` in `about`, and in `step` `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)`, with the camera that `draw` uses, goes through the arrow in a window of any shape. Without `.even()` `point_x` is -1 to 1 from edge to edge, and a step doesn't know how wide the window is. In a written play `point 1.2 0` is then a place, too. It isn't exact for a camera with an `aside`, as `kit.camera_beside` makes.
 - **A finger**: `.touch()` in `about` says that everything that matters can be done with one. Then a phone doesn't read "This game needs a keyboard", the first finger is `Mouse0`, and with `.mouse(.Point)` a tap is already at its place in the first step in which it is held. After it the place stays where the finger left. If a mouse button was down first, a finger can aim as soon as it goes up. On a phone there is no second button, no wheel and no arrow that floats over something, so give a pause and a restart a place on the screen too. We tried it in a browser that plays a phone, and on no real one.
 - **Modifier keys**: `ShiftLeft` and `ShiftRight` work directly alongside movement keys. By default the browser host ignores `Control*`, `Alt*` and `Meta*` (and any key pressed while one is held) so browser shortcuts keep working; prefer `ShiftLeft`, `KeyC`, `KeyQ` or `KeyE`. Add `.modifiers()` to `about` only when the game explicitly wants bound `Control*` or `Alt*` keys delivered in the browser, and avoid pairing `Control*` with `KeyW`, `KeyT` or `KeyN` (`Ctrl+W` closes the browser tab on Linux and Windows).
@@ -179,8 +183,12 @@ Open **Controls** in the bottom corner with a click, Tab and Enter, or Select on
 - Text size and high contrast affect the game's words. Leave room around them for larger letters. Reduce motion starts as the player's system has it. `kit.Impact` then doesn't shake. For your own effects ask for it in `draw`: `if !p.calm { p.camera.at = p.camera.at.plus(shake) }`. Leave out what shakes, sways or jerks, and keep what one needs to play. `step` can't know it, so plays stay the same.
 - This browser keeps settings by game name when it can. A written play still says which actions to hold. The tools use none of the player's choices.
 
+## Several fingers
+
+`.thumbs([JUMP, FIRE])` puts a stick (when actions use the directions of the pad) and a key for each of these actions on a phone's screen, the first the largest, six at most. A key shows its action's name, so call it `jump` and not `key_3`. With `.mouse(.Look)` a finger beside them turns the view. While the stick and keys are up, Controls sits on the right edge below the top corner. Keep words out of its way (18 to 30 units down) and out of the lower corners. Give `begin` (in a `.mouse(.Look)` title that begins on a click) and a restart a key, too. `.touch()` may stand beside it: a finger beside the stick and keys aims and is `Mouse0`, also while another thumb plays. `orc see` doesn't show the stick and the keys. The stick and a key were tried on one real phone, the finger that turns the view only in a browser that plays a phone.
+
 ## Not in it
-Things that fall and stack, touch with more than one finger, a finger that turns the view.
+Things that fall and stack.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:

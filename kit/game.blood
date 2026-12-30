@@ -59,7 +59,7 @@ pub enum Made {
 }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv saves: Option<str> = .None, priv version: u32 = 0 }
+pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv thumbs: Option<Vec<u32>> = .None, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv saves: Option<str> = .None, priv version: u32 = 0 }
 
 pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [], channels: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
@@ -69,6 +69,9 @@ pub fn About.even(move a: About) -> About { a.even = true ; a }
 /// Everything that matters in this game can be done with one finger. The finger is `Mouse0`, and with `.mouse(.Point)`
 /// `point_x`, `point_y` are where it is, from the first step of the touch on. It can't turn the view of a `.Look`.
 pub fn About.touch(move a: About) -> About { a.touch = true ; a }
+/// A stick and keys on a phone's screen. The stick follows the directions of the pad. Give up to six actions
+/// a key with .thumbs([JUMP, FIRE]), the first the largest. With .mouse(.Look) another finger turns the view.
+pub fn About.thumbs(move a: About, actions: [u32]) -> About { a.thumbs = .Some([k for k in actions]) ; a }
 /// Let the page pass bound `ControlLeft`/`ControlRight` or `AltLeft`/`AltRight` keys (and bound keys held with them)
 /// to the game. Without it, the browser host ignores them so browser shortcuts stay intact. `ShiftLeft`/`ShiftRight`
 /// always work without this, `Meta*` stays OS-owned, and `Control*` with `KeyW`/`KeyT`/`KeyN` still risks closing tabs.
@@ -204,6 +207,12 @@ pub fn About.json_with_scenes(a: About, scenes: [str]) -> str {
     if a.even { w.key("even") ; w.bool(true) }
     if a.touch { w.key("touch") ; w.bool(true) }
     if a.modifiers { w.key("modifiers") ; w.bool(true) }
+    if a.thumbs is .Some(list) {
+        w.key("thumbs")
+        w.begin_array()
+        for k in list { w.i64(k.to_i64()) }
+        w.end_array()
+    }
     if !a.font.is_empty() { w.key("font") ; w.str(a.font) }
     if !a.laters.is_empty() { w.key("later") ; w.bool(true) }
     // a version that can't be is told by a name that can't be, and the host refuses it

@@ -12,7 +12,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | Rule | Exact convention |
 |---|---|
 | **Axes** | Right-handed: **`+Y` is up (`kit.UP`)**, **`-Z` is ahead (`kit.AHEAD`)**, **`+X` is right (`kit.RIGHT`)**. Yaw `0` looks ahead (`-Z`), positive `yaw` turns **left**, positive `tilt`/`pitch` looks **up**. |
-| **Units & angles** | **Metres, seconds, radians.** `kit.degrees(30.0)` converts degrees to radians. `kit.block(middle, size)` takes whole sizes; only a radius is a half. **Exception:** `kit.camera(from, to, lens)` and `Follow.lens` take **`lens` in degrees** (`Camera.lens` itself is in radians). |
+| **Units & angles** | **Metres, seconds, radians.** `kit.degrees(30.0)` converts degrees to radians. `kit.block(middle, size)` takes whole sizes; only a radius is a half. **Exception:** `kit.camera(from, to, lens)`, `Follow.lens`, `FirstPerson.lens` and `ShotKey.lens` take **`lens` in degrees** (`Camera.lens` itself is in radians). |
 | **Winding & culling** | **Counter-clockwise (CCW)** front faces; back faces are culled (`cull: 1`, `clockwise: false`). |
 | **Depth & camera** | Positions are shifted camera-relative before GPU upload. **Infinite reverse-Z:** `1.0` at `near` (`0.1` m), `0.0` at infinity. |
 | **Colour & light** | `kit.rgb(0xRRGGBB)` stores sRGB bytes; `kit.Color.light()` converts to linear light (`0..1`). Shading is linear; `kit/plain` encodes sRGB on output. Avoid pure `0xFFFFFF` on large surfaces (`0xE9E4D8` looks better). |
