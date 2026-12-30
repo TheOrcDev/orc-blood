@@ -74,6 +74,17 @@ test "a twig's corner says the wind, its turn and the colour of autumn where oth
     m.meshes[0].uv1 = []
     assert float(pieces(m)[1].corners.view_of(), 12) == 0.0
 }
+test "a figure with a second set of places gets no mark, which it would take for light below nothing" {
+    let m = a_twig()
+    m.materials[1].name = "coat"
+    m.materials[1].alpha = .Opaque
+    // as a model it sways, as a figure it shines as its file says: not at all
+    assert float(pieces(m)[1].corners.view_of(), 12) <= -4096.0
+    let worn = corners_of(m)
+    for i in 0..worn.len() / CORNER_BYTES.to_u64() { assert float(worn.view_of(), i * 16 + 12) >= 0.0 }
+    // and where a mark stands, the light shader makes nothing of it before it is multiplied
+    assert THING_WGSL.contains("select(glowing, vec3f(0.0), shine.x <= WIND_MARK)")
+}
 test "the colour of autumn stands in the name, and an oak's if it doesn't" {
     assert autumn_of("season_leaves_c98a2b") == 0xC98A2B && autumn_of("season_leaves_C98A2B.001") == 0xC98A2B
     for name in ["season_leaves", "season_leaves_", "season_leaves_c98a2", "season_leaves_oak123", "season_leavesc98a2b"] { assert autumn_of(name) == AUTUMN }
