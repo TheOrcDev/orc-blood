@@ -555,7 +555,7 @@ export function encodeRest(skeleton) {
   return Buffer.concat(parts);
 }
 
-/** Parses binary moves.bin emitted by carve.moved_onto into validated world-space clip tracks. */
+/** Parses binary moves.bin emitted by carve.moved_onto into { clips, arms }: validated world-space clip tracks, and the joints of each arm, from the upper arm to the hand. */
 export function decodeMoves(rawBytes, jointCount) {
   const b = Buffer.isBuffer(rawBytes) ? rawBytes : Buffer.from(rawBytes);
   let at = 0;
@@ -618,8 +618,10 @@ export function decodeMoves(rawBytes, jointCount) {
     }
     clips.push({ name, seconds, speed, lands, round: [undefined, true, false][roundCode], moments, held, tracks });
   }
+  const arms = Array.from({ length: Math.min(u32(), jointCount) }, () => [u32(), u32(), u32()]);
+  if (!arms.flat().every((j) => j < jointCount)) throw Error('one of its arms has a joint that can\'t be');
   if (at !== b.length) throw Error('its movement numbers have trailing bytes');
-  return clips;
+  return { clips, arms };
 }
 
 /** Converts world-space clip tracks into glTF local channels on the original skeleton and writes a new .glb. */
@@ -668,7 +670,7 @@ function without(doc, bin, gone) {
 }
 
 export function applyMoves(skeleton, movesBytes) {
-  const clips = decodeMoves(movesBytes, skeleton.joints.length);
+  const { clips, arms } = decodeMoves(movesBytes, skeleton.joints.length);
   const { parent, order, restTrans, restRot, restPos, invA, orthoA, joints } = skeleton;
   const nodeCount = order.length;
   const jointByNode = new Map(joints.map((j) => [j.node, j]));
@@ -809,6 +811,11 @@ export function applyMoves(skeleton, movesBytes) {
     const footNodes = [...new Set(checkClips.flatMap((c) => c.held.filter((h) => h.on === undefined).map((h) => h.node)))];
     const feet = footNodes.map((n) => skin0.joints.indexOf(n)).filter((i) => i >= 0).sort((a, b) => a - b);
     skin0.extras = { ...(isPlain(skin0.extras) ? skin0.extras : {}), feet };
+  }
+  // and which are arms: the figure's own lines say it. One of which the skin doesn't have every joint is left out
+  if (doc.skins?.length && arms.length) {
+    const skin0 = doc.skins[0], worn = arms.map((arm) => arm.map((j) => skin0.joints.indexOf(joints[j].node))).filter((arm) => arm.every((i) => i >= 0));
+    if (worn.length) skin0.extras = { ...(isPlain(skin0.extras) ? skin0.extras : {}), arms: worn };
   }
 
   // Keep existing animations from the source file; replace any with the same name and say so.

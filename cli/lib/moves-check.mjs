@@ -10,8 +10,10 @@ export const MOST = { corners: 400e3, indices: 2.4e6, nodes: 4096, slots: 4096, 
 const RATE = 30, NEAR = 1e-4, SOLE = 48, SEAMS = 1200, FAR = 5;
 /** From where on something is said, as shares: of a leg's height, of the figure's height; `stretched`: how often its own area skin has become, `squeezed`: which part of its
  *  length is left. Then how much skin has to be so: `patch` of all of it, or `most` of what hangs on that joint, unless that is less than `least` of the whole. Set by
- *  figures that people have judged: what they saw is named, what they passed is not. `coarse`: a triangle this long, as a share of the figure's longest side, can't bend. */
-const LIMIT = { slides: 0.017, slips: 0.01, seems: 0.04, sinks: 0.03, hangs: 0.03, stretched: 2, squeezed: 0.2, jumps: 0.01, jolts: 0.006, patch: { stretched: 0.02, squeezed: 0.008, folded: 0.008 }, most: { stretched: 0.3, squeezed: 0.12, folded: 0.12 }, least: 0.0015, coarse: 0.12 };
+ *  figures that people have judged: what they saw is named, what they passed is not. For arms, in degrees: `flips`, how far a joint turns in one moment while it is still before
+ *  and after, and `always` however fast it is around it; `wrung`, how far a hand is turned against its upper arm, for people turn it by some 80 to 90 to either side. `together`: how
+ *  alike a hand and the foot of its side go, 1 for quite alike, if each `swings` by more than that share of a leg. `coarse`: a triangle this long, as a share of the figure's longest side, can't bend. */
+const LIMIT = { slides: 0.017, slips: 0.01, seems: 0.04, sinks: 0.03, hangs: 0.03, stretched: 2, squeezed: 0.2, jumps: 0.01, jolts: 0.006, patch: { stretched: 0.02, squeezed: 0.008, folded: 0.008 }, most: { stretched: 0.3, squeezed: 0.12, folded: 0.12 }, least: 0.0015, coarse: 0.12, flips: 45, always: 100, wrung: 100, together: 0.5, swings: 0.1 };
 
 class Refused extends Error {}
 const refuse = (what) => { throw new Refused(what); };
@@ -240,6 +242,9 @@ const WORDS = {
   coarse: (f) => [`the skin at ${f.joint} crumples at ${second(f.at)}: its triangles are too long to bend there`, 'More triangles: orc make NAME --triangles 25000. Or give the limb some shape, such as a knee and a calf: where it is quite straight, few triangles are left.'],
   squeezed: (f, moved) => [`the skin at ${f.joint} is squeezed to ${Math.max(1, Math.round(f.much * 100))} hundredths of its length at ${second(f.at)}`, skinFix(moved)],
   folded: (f) => [`the skin at ${f.joint} folds over at ${second(f.at)}`, 'Turn that joint less, or keep its parts further from each other: the body has to have room where it bends.'],
+  flips: (f) => [`${f.joint} turns ${Math.round(f.much)} degrees from one moment to the next at ${second(f.at)}`, 'Say with .Elbow where its elbow points in both keys, or give it a key in between.'],
+  wrung: (f) => [`${f.joint} is turned ${Math.round(f.much)} degrees against its upper arm at ${second(f.at)}, further than people can`, 'Turn that hand less, or let its elbow point elsewhere with .Elbow.'],
+  together: (f) => [`${f.joint} goes ahead together with ${f.other}, on the same side`, 'People swing an arm against the leg of its side: give its .Swing half a round more phase, or leave the arm free.'],
   jumps: (f) => [`it jumps ${f.size} at ${f.joint} where it begins anew`, 'Its last moment has to be its first one again: what pose adds at 1 has to be what it adds at 0.'],
   jolts: (f) => [`${f.joint} jolts where it begins anew: from one moment to the next it goes ${f.size} another way`, 'It has to come to its end as fast as it goes on at its beginning: use whole waves, such as (part * TAU).sin().'],
 };
@@ -248,6 +253,62 @@ export function isRound({ name, speed = 0, round }) {
   if (round !== undefined || speed > 0) return round ?? true;
   const words = String(name).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/);
   return words.some((w) => /^(idles?|stand|standing|breathe?|breathing|walk|walking|run|running|jog|trot|gallop|sprint|loop|cycle|swim|swimming|fly|flying|hover|crawl|sneak)$/.test(w)) && !words.some((w) => /^(up|down|start|begin|stop|end|to|from|in|out|jump|turn|attack|strike|hit|shoot)$/.test(w));
+}
+
+// --- arms ---
+
+const DEG = 180 / Math.PI, times = ([a, b, c, d], [x, y, z, w]) => [d * x + a * w + b * z - c * y, d * y - a * z + b * w + c * x, d * z + a * y - b * x + c * w, d * w - a * x - b * y - c * z], undone = ([x, y, z, w]) => [-x, -y, -z, w];
+const ownTurn = (local, j) => { const q = [...local.subarray(j * 10 + 3, j * 10 + 7)], long = Math.hypot(...q); return long > 1e-9 ? q.map((x) => x / long) : [0, 0, 0, 1]; };
+/** How a joint is turned in the world. */
+function worldTurn(bones, local, j) {
+  let q = ownTurn(local, j);
+  for (let u = bones.up[j]; u >= 0; u = bones.up[u]) q = times(ownTurn(local, u), q);
+  return q;
+}
+/** How far a hand is turned against its upper arm about the length of its forearm, from how it was at rest, in degrees; it doesn't matter how the elbow is bent. */
+function wrungBy({ upper, hand, along }, bones, local) {
+  const q = times(times(upper, undone(worldTurn(bones, local, upper.j))), times(worldTurn(bones, local, hand.j), undone(hand))), s = q[0] * along[0] + q[1] * along[1] + q[2] * along[2];
+  // an elbow bent shut leaves no length to turn about
+  if (Math.hypot(s, q[3]) < 0.2) return 0;
+  const by = 2 * Math.atan2(s, q[3]) * DEG;
+  return Math.abs(by - 360 * Math.round(by / 360));
+}
+/** Where a joint turns over at once: `turned`, the degrees from each moment to the next. A fast blow has speed before it or after it, and stands in more than two of them.
+ *  Gives { much, k }, the worst, or null. `seam`: after the last comes the first. */
+function flip(turned, seam) {
+  const n = turned.length, of = (k) => (seam ? turned[(k + n) % n] : turned[k] ?? 0);
+  let worst = null;
+  if (n >= 4) for (let k = 0; k < n; k++) {
+    const [before, a, b, after] = [of(k - 1), of(k), of(k + 1), of(k + 2)];
+    const one = a >= LIMIT.always || (a >= LIMIT.flips && a > 2 * before && a > 2 * b), two = a + b >= 2 * LIMIT.flips && Math.max(a, b) >= LIMIT.flips && Math.min(a, b) > 2 * Math.max(before, after);
+    const much = one ? a : two ? a + b : 0;
+    if (much > (worst?.much ?? 0)) worst = { much, k };
+  }
+  return worst;
+}
+/** How alike two rows of numbers go, from -1 to 1, and how far each goes. */
+function alike(a, b) {
+  const mean = (l) => l.reduce((x, y) => x + y, 0) / l.length, [p, q] = [mean(a), mean(b)], sum = (f) => a.reduce((x, _, i) => x + f(a[i] - p, b[i] - q), 0), wide = (l) => l.reduce((x, y) => Math.max(x, y), -Infinity) - l.reduce((x, y) => Math.min(x, y), Infinity);
+  return { much: sum((x, y) => x * y) / (Math.sqrt(sum((x) => x * x) * sum((_, y) => y * y)) || 1), wide: [wide(a), wide(b)] };
+}
+/** What arms do in a clip: `moments`, for each of them how all joints are turned and where they are. */
+function armsIn(it, moments, key, own, seam, say) {
+  const { bones } = it, steps = moments.length - 1, whole = [];
+  // a last moment that comes sooner than the others is no measure
+  for (let k = 0; k < steps; k++) if (key(k + 1) - key(k) > 0.4 / RATE) whole.push(k);
+  for (const [a, arm] of it.arms.entries()) {
+    for (const [i, j] of arm.entries()) {
+      const turns = moments.map((m) => m.turns[a][i]), turned = whole.map((k) => 2 * Math.acos(Math.min(1, Math.abs(turns[k].reduce((s, x, o) => s + x * turns[k + 1][o], 0)))) * DEG / ((key(k + 1) - key(k)) * RATE)), worst = flip(turned, seam);
+      if (worst) say('flips', j, worst.much, LIMIT.flips, key(whole[worst.k]));
+    }
+    const [most, at] = moments.reduce(([x, i], m, k) => (m.wrung[a] > x ? [m.wrung[a], k] : [x, i]), [0, 0]);
+    if (most > LIMIT.wrung) say('wrung', arm[2], most, LIMIT.wrung, key(at));
+    // only who goes on two feet, and only an arm that holds nothing
+    const side = it.restAt(arm[0])[0], foot = it.walkers.find((f) => it.restAt(f)[0] * side > 0);
+    if (!(own?.speed > 0) || foot === undefined || own.held.some((h) => h.node === arm[2])) continue;
+    const { much, wide } = alike(moments.map((m) => m.reach[a]), moments.map((m) => m.steps.get(foot)));
+    if (much > LIMIT.together && Math.min(...wide) > LIMIT.swings * it.leg) say('together', arm[2], much, LIMIT.together, 0, foot);
+  }
 }
 
 // --- one clip ---
@@ -266,7 +327,7 @@ function judged(it, clip, own) {
   if (stay.length > feet.length || own?.held.length > MOST.held || own?.held.filter((h) => h.on !== undefined).length > grips.length) notes.push(`all that the clip ${name} holds: ${feet.length} joints and ${MOST.held} times are looked at`);
   const seam = isRound(own ?? { name }) && long === end && steps > 3, looked = [];
   if (seam) for (let v = 0, by = Math.max(1, Math.ceil(skin.corners / SEAMS)); v < skin.corners; v += by) looked.push(v);
-  const ways = new Float32Array(seam ? (steps + 1) * looked.length * 3 : 0);
+  const armed = [], ways = new Float32Array(seam ? (steps + 1) * looked.length * 3 : 0);
 
   const n = bones.n, a = new Float64Array(n * 10), b = new Float64Array(n * 10), half = new Float64Array(n * 10), world = new Float64Array(n * 12), m = new Float64Array(skin.slots * 12), p = new Float32Array(it.sheet.watched * 3), one = new Float32Array(SOLE * 3);
   // the worst of each kind for every joint: how much, when, and which part of all the skin
@@ -296,6 +357,10 @@ function judged(it, clip, own) {
       // where it is in the directions of what it holds
       const [h, o] = [hand * 12, on * 12], d = [3, 7, 11].map((k) => world[h + k] - world[o + k]);
       for (let k = 0; k < 3; k++) grip[g][i * 3 + k] = world[o + k] * d[0] + world[o + 4 + k] * d[1] + world[o + 8 + k] * d[2];
+    }
+    if (i % 2 === 0 && it.arms.length) {
+      const ahead = (to, from) => world[to * 12 + 11] - world[from * 12 + 11];
+      armed.push({ turns: it.arms.map((arm) => arm.map((j) => ownTurn(local, j))), wrung: it.armsAtRest.map((r) => wrungBy(r, bones, local)), reach: it.arms.map(([upper, , hand]) => ahead(hand, upper)), steps: new Map(it.walkers.map((f) => [f, ahead(f, it.topOf(f))])) });
     }
     if (seam && i % 2 === 0) placed(skin, m, ways.subarray(i / 2 * looked.length * 3, (i / 2 + 1) * looked.length * 3), looked);
     placed(skin, m, p, which);
@@ -383,6 +448,7 @@ function judged(it, clip, own) {
     const { other, coarse } = why(kind, j, at[j]);
     say(kind === 'stretched' && other >= 0 ? 'grown' : coarse ? 'coarse' : kind, j, x[j], x[j] / seen(j), at[j], other);
   }
+  if (armed.length > 1) armsIn(it, armed, key, own, seam, say);
   if (seam) round(it, looked, ways, steps, key, feet, own, say);
   return { found, notes };
 }
@@ -462,7 +528,7 @@ export function movesCheck(bytes, { clips = null } = {}) {
       had.set(i, v);
       return v.out;
     };
-    const bones = skeleton(json), skin = skinned(glb, bones, read), it = atRest(bones, skin, clips, feetSaid(json)?.map((i) => json.skins[0].joints[i]).filter((j) => index(j, bones.n)).slice(0, MOST.feet));
+    const bones = skeleton(json), skin = skinned(glb, bones, read), it = atRest(bones, skin, clips, feetSaid(json)?.map((i) => json.skins[0].joints[i]).filter((j) => index(j, bones.n)).slice(0, MOST.feet), armsSaid(json).filter((arm) => arm.every((j) => index(j, bones.n))));
     const known = new Map((clips ?? []).map((c) => [c.name, c]));
     for (const [i, a] of all.slice(0, MOST.clips).entries()) {
       const name = named(a.name) || `clip ${i}`, own = known.get(a.name) ?? null;
@@ -494,8 +560,13 @@ export function feetSaid(json) {
   const said = json.skins?.[0]?.extras?.feet, joints = json.skins?.[0]?.joints ?? [];
   return Array.isArray(said) && said.length <= 256 && said.every((i) => index(i, joints.length)) ? [...new Set(said)] : null;
 }
+/** The arms that the file itself names, as orc make and orc move write them: of each the joints of its upper arm, its forearm and its hand. None when it says nothing that can be used. */
+export function armsSaid(json) {
+  const said = json.skins?.[0]?.extras?.arms, joints = json.skins?.[0]?.joints ?? [];
+  return Array.isArray(said) && said.length <= 16 && said.every((arm) => Array.isArray(arm) && arm.length === 3 && arm.every((i) => index(i, joints.length)) && new Set(arm).size === 3) ? said.map((arm) => arm.map((i) => joints[i])) : [];
+}
 /** All that stays the same from clip to clip. */
-function atRest(bones, skin, clips, said) {
+function atRest(bones, skin, clips, said, named) {
   const world = new Float64Array(bones.n * 12), m = new Float64Array(skin.slots * 12), rest = new Float32Array(skin.corners * 3), holder = new Uint16Array(skin.corners);
   stand(bones, bones.rest, world);
   palette(skin, world, m);
@@ -538,7 +609,14 @@ function atRest(bones, skin, clips, said) {
   // a hand may be held as well, on a grip or a ladder: what isn't down there at rest is no foot, and has nothing to do with the ground
   const down = feet.filter((f) => { const y = sole(f).reduce((m, v) => Math.min(m, rest[v * 3 + 1]), Infinity); return (y < Infinity ? y : world[f * 12 + 7]) - low < tall * 0.12; });
   const ground = down.reduce((m, f) => sole(f).reduce((k, v) => Math.min(k, rest[v * 3 + 1]), m), Infinity);
-  return { bones, skin, rest, low, tall, size, holder, under, feet, topOf: (f) => tops.get(f), legOf, leg: down.length ? Math.max(...down.map(legOf)) : tall, sole, ground: ground < Infinity ? ground : low, down: new Set(down), stands: down.length > 1, time: { left: MOST.work }, sheet: sheet(skin, rest, holder) };
+  // an arm whose forearm has no length can't be told how it is turned
+  const restAt = (j) => [3, 7, 11].map((k) => world[j * 12 + k]), arms = named.filter(([, lower, hand]) => Math.hypot(...restAt(hand).map((x, k) => x - restAt(lower)[k])) > 1e-3 * tall);
+  const armsAtRest = arms.map(([upper, lower, hand]) => {
+    const way = restAt(hand).map((x, k) => x - restAt(lower)[k]), long = Math.hypot(...way);
+    return { upper: Object.assign(worldTurn(bones, bones.rest, upper), { j: upper }), hand: Object.assign(worldTurn(bones, bones.rest, hand), { j: hand }), along: way.map((x) => x / long) };
+  });
+  const walkers = down.length === 2 && restAt(down[0])[0] * restAt(down[1])[0] < 0 ? down : [];
+  return { arms, armsAtRest, walkers, restAt, bones, skin, rest, low, tall, size, holder, under, feet, topOf: (f) => tops.get(f), legOf, leg: down.length ? Math.max(...down.map(legOf)) : tall, sole, ground: ground < Infinity ? ground : low, down: new Set(down), stands: down.length > 1, time: { left: MOST.work }, sheet: sheet(skin, rest, holder) };
 }
 
 /** Whether a clip is made for the speed that orc model reads from its feet, for an actor's pace. `card`: what the engine says of the file (figure/card.blood). */
