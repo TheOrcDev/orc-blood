@@ -33,14 +33,12 @@ For those who change the engine: whoever changes something that a game notices w
 - A moving camera could tremble while a hit held the game still. Use `eye.seen(hit.between(p))` in place of `eye.seen(p.between)` before `hit.seen`.
 - A loop released while the sound device sleeps now ends. `window.orcSound.stats()` counts loops the device could not buffer and sounds still waiting when the game stops as unavailable.
 - `orc move` leaves a figure its feet when clips stay from the source file. It named only those that the new clips hold: after a new wave of the hand `orc model` said that it had no feet, `Walk` lost its steps, and nobody looked at how it walks.
-### Mended
-
 - `orc check` and `orc open` say with a `LOOK` when an action waits for a key that doesn't exist, such as `"Spacebar"` or `"Shift"`, and which one was most likely meant. Before, only the person at the keyboard found out, for plays hold actions and not keys.
 - `orc make` says what to mend by what is wrong, in the shape, in bones by hand, or in lines and moves; for stretched, squeezed or folded skin at a stiff part it names the `zone` first.
 - On the live page, the button for reduced motion could say the old choice for a moment after the system's changed. Now it changes together with the game.
 - `orc play --auto --write FILE` says so when the game wasn't won: the play then expects `state = lost` or `playing`.
 - `orc publish --one-file` speaks of a surface that was left out only where the game may want it: not of old limestone, and not because of models made of something else.
-- The skill said that there is no open landscape: hills are there, only an endless one isn't. It also names now what an agent wants to know while planning: crowds, hits, saves, later loading, pictures in the display and named scenes. And the guides say that only arms hold something in a gait, and where the button Controls lies.
+- The skill said that there is no open landscape: hills are there, only an endless one isn't. It also names now what an agent wants to know while planning: crowds, hits, saves, later loading, cameras, senses, rooms from a seed, the hour of the day, pictures in the display and named scenes. And the guides say that only arms hold something in a gait, and where the button Controls lies.
 - Blood's advice names commands that work here (`orc blood map`).
 - `orc model` gives no pace for a fall.
 
