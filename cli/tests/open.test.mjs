@@ -988,6 +988,15 @@ test('live controls: the game hears of reduced motion, first from the system and
     await page.goto(p.url);
     await open();
     assert.equal(await button.count(), 0, 'no button for a game that can\'t be told');
+    // The browser tells of the system's change in its own time: the button doesn't wait for that when the game knows already.
+    const late = await browser.newPage({ viewport: { width: 1650, height: 962 }, reducedMotion: 'reduce' });
+    await late.addInitScript(() => { MediaQueryList.prototype.addEventListener = () => {}; });
+    await late.goto(o.url);
+    const knows = (n) => until(async () => (await wordsOf(late)).includes(`calm ${n} `), 10000);
+    assert.ok(await knows(1), await wordsOf(late));
+    await late.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.ok(await knows(0), await wordsOf(late));
+    assert.equal(await late.locator('button[aria-pressed]', { hasText: 'Reduce motion' }).getAttribute('aria-pressed'), 'false');
   } finally { await browser.close(); await o.end(); await p.end(); g.end(); plain.end(); }
 });
 

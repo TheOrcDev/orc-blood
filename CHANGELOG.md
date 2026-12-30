@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- On the live page, the button for reduced motion could say the old choice for a moment after the system's changed. Now it changes together with the game.
+
 ## 0.4.0 (2026-12-30)
 
 ### Breaks
