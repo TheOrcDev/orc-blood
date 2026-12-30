@@ -80,8 +80,18 @@ function unplaced(json) {
   return null;
 }
 
-/** From how many metres on a node is shown, if it is one of several forms of the same thing: `form_18` (kit/plain/season.blood). */
+/** From how many metres on a node is shown, if it is one of several forms of the same thing: `form_30` (kit/plain/season.blood). */
 const formOf = (node) => { const m = /^form_(\d{1,5})$/.exec(node?.name ?? ''); return m ? Number(m[1]) : null; };
+/** A file with forms with only the nearest of them, for a picture from a distance of our own. Any other file as it is. */
+export function nearestOnly(bytes) {
+  const long = bytes.readUInt32LE(12), json = JSON.parse(bytes.toString('utf8', 20, 20 + long)), forms = (json.nodes ?? []).map(formOf).filter((x) => x !== null);
+  if (forms.length < 2) return bytes;
+  const nearest = Math.min(...forms);
+  for (const n of json.nodes) if (formOf(n) !== null) { if (formOf(n) !== nearest) delete n.mesh; n.name = 'shown'; }
+  const text = Buffer.from(JSON.stringify(json)), words = Buffer.concat([text, Buffer.alloc(-text.length & 3, 32)]), out = Buffer.concat([bytes.subarray(0, 20), words, bytes.subarray(20 + long)]);
+  out.writeUInt32LE(out.length, 8); out.writeUInt32LE(words.length, 12);
+  return out;
+}
 /** All triangles where they stand, in metres: { points, normals, triangles: [a, b, c]…, both, parts, box }. `both`: the numbers of those that show both sides.
  *  Of a file with forms only the nearest counts, the one that is seen from close by. */
 export function flatten(glb) {

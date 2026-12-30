@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { flatten, measure, numbers, readGlb } from '../lib/glb.mjs';
+import { flatten, measure, nearestOnly, numbers, readGlb } from '../lib/glb.mjs';
 import { isTree, mendOf } from '../lib/make.mjs';
 import { systemClang } from '../lib/tools.mjs';
 import { formsIn } from '../lib/tree.mjs';
@@ -31,7 +31,7 @@ test('the tree of the guide: three files, forms that share their pictures, both 
   const { code, json: said } = await g.orc('make', 'oak', '--json'), file = (n) => readGlb(g.read(`assets/${n}.glb`));
   assert.equal(code, 0, JSON.stringify(said.problems));
   const oak = file('oak'), { json } = oak;
-  assert.deepEqual(json.nodes.map((n) => n.name), ['form_0', 'form_18', 'form_50']);
+  assert.deepEqual(json.nodes.map((n) => n.name), ['form_0', 'form_30', 'form_75']);
   assert.equal(json.images.length, 5);
   const leaves = json.materials.find((m) => /^season_leaves_[0-9a-f]{6}$/.test(m.name));
   assert.ok(leaves.alphaMode === 'MASK' && leaves.doubleSided && leaves.pbrMetallicRoughness.metallicFactor === 0);
@@ -55,4 +55,9 @@ test('numbers that make no tree are told with words, and nothing is written', { 
   assert.ok(says(json, /nothing/, /its tree has high 0: it goes from 1 to 60/), JSON.stringify(json.problems));
   assert.ok(!fs.existsSync(g.file('assets/nothing.glb')));
   assert.ok(says((await g.orc('make', 'oak', '--draft', '--json')).json, null, /for shapes/));
+});
+test('a picture of a tree shows its near form, however far away it is drawn', { skip }, async () => {
+  const bytes = g.read('assets/oak.glb'), { json } = readGlb(nearestOnly(bytes));
+  assert.deepEqual(json.nodes.map((n) => [n.name, n.mesh]), [['shown', 0], ['shown', undefined], ['shown', undefined]]);
+  assert.equal(nearestOnly(g.read('assets/oak_leaf.glb')).length, g.read('assets/oak_leaf.glb').length);
 });

@@ -12,12 +12,14 @@ fn unpacked(c: f32) -> vec3f { let n = u32(max(c, 0.0)); return pow(vec3f(f32((n
 
 // How light a point of a leaf is beside the rest of it: what is left of the green when its colour goes.
 fn drawn_on(green: vec3f) -> f32 { return clamp(dot(green, vec3f(0.3, 0.6, 0.1)) / 0.115, 0.45, 1.9); }
+// To yellow (0) or to red (1): each twig its own way, and its leaves a little apart.
+fn hue_of(own: f32, card: f32) -> f32 { return 0.5 + 0.5 * sin(own * 5.0 + card * 61.0); }
 const WITHERED = vec3f(0.42, 0.33, 0.36);
 // A brown leaf of last year, as it is at the end of autumn.
 fn withered(summer: vec4f, own: f32, leaf: vec3f, more: f32) -> vec4f {
-  let any = 0.5 + 0.5 * sin(own * 19.0 + leaf.x * 40.0);
+  let any = hue_of(own, leaf.x);
   let base = unpacked(leaf.z) * drawn_on(summer.rgb);
-  return vec4f(mix(base * mix(vec3f(1.12, 1.30, 0.90), vec3f(0.92, 0.66, 0.62), any), base * WITHERED, 0.85), summer.a * more);
+  return vec4f(mix(base * mix(vec3f(1.10, 1.48, 0.85), vec3f(0.88, 0.52, 0.50), any), base * WITHERED, 0.85), summer.a * more);
 }
 
 // What one sees of a twig at a place in its pictures. `leaf`: the card's own turn 0 to 1, the year, the colour of autumn. In w how much covers: below a half it is a hole.
@@ -26,7 +28,9 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   // smaller sizes of a picture have fewer full points: without this a crown gets thin from afar
   let wide = f32(textureDimensions(color_picture).x);
   let size = 0.5 * log2(max(max(dot(across, across), dot(down, down)) * wide * wide, 1.0));
-  let more = 1.0 + 0.24 * min(size, 5.0);
+  let more = 1.0 + 0.09 * min(size, 5.0);
+  // a bare twig is a few points wide and would be gone first of all
+  let thin = 1.0 + 0.55 * min(size, 5.0);
   let summer = textureSampleGrad(color_picture, pictures, uv, across, down);
   let year = leaf.y;
   // most games stay here
@@ -41,9 +45,9 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   var own = saturate(says.b * 1.0625);
   if (fract(leaf.x * 97.0) > 0.5) { own = 1.0 - own; }
   let turn = 0.62 * leaf.x + 0.38 * own;
-  let any = 0.5 + 0.5 * sin(own * 19.0 + leaf.x * 40.0);
+  let any = hue_of(own, leaf.x);
   // the twig without leaves is the one of spring, and a leaf that is gone shows what was behind it
-  var bare = vec4f(spring.rgb, select(spring.a, 0.0, spring_says.b > 0.04) * more);
+  var bare = vec4f(spring.rgb, select(spring.a, 0.0, spring_says.b > 0.04) * thin);
 
   if (year >= 0.20 && year < 0.46) {
     let opens = 0.25 + 0.11 * turn;
@@ -60,9 +64,9 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   }
 
   // autumn and winter. A few brown ones hang on until the buds push them off, as on real oaks
-  let turns = 0.64 + 0.15 * turn;
+  let turns = 0.64 + 0.19 * turn;
   let stays = turn > 0.93;
-  let falls = turns + 0.09 + 0.07 * any;
+  let falls = turns + 0.07 + 0.07 * any;
   let winter = year < 0.20;
   if (!is_leaf) { return select(bare, vec4f(summer.rgb, summer.a * more), !winter && year < 0.72 + 0.10 * leaf.x && summer.a * more >= 0.5); }
   if ((winter || year > falls) && !stays) { return bare; }
@@ -73,7 +77,7 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   // its veins and spots stay, and each leaf leans to yellow or to red
   let detail = drawn_on(summer.rgb);
   let base = unpacked(leaf.z);
-  let bright = base * mix(vec3f(1.12, 1.30, 0.90), vec3f(0.92, 0.66, 0.62), any);
+  let bright = base * mix(vec3f(1.10, 1.48, 0.85), vec3f(0.88, 0.52, 0.50), any);
   var c = mix(summer.rgb, bright * detail, gold);
   c = mix(c, base * WITHERED * detail, brown * 0.85);
   let a = summer.a * more;

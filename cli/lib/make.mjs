@@ -157,7 +157,7 @@ export async function make(argv) {
       }
       if (tree) {
         let made;
-        try { made = planted(name, fs.readFileSync(part), [path.join(game, 'models/looks', name), path.join(CARVE, 'looks/oak')]); } catch (e) { return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its numbers, or its pictures in models/looks. engine/docs/models.md, "A tree".' }] }; }
+        try { made = planted(name, fs.readFileSync(part), [path.join(game, 'models/looks', name), path.join(game, 'models/looks'), path.join(CARVE, 'looks/oak')]); } catch (e) { return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its numbers, or its pictures in models/looks. engine/docs/models.md, "A tree".' }] }; }
         own();
         fs.mkdirSync(path.dirname(target), { recursive: true });
         for (const f of made) { const fresh = path.join(at, `${f.name}.glb`); removeFile(fresh); fs.writeFileSync(fresh, f.bytes); move(fresh, path.join(game, 'assets', `${f.name}.glb`)); }

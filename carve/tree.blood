@@ -26,7 +26,7 @@ pub struct Tree {
     /// Where the crown is widest: 0 at its foot, 1 at its top.
     pub belly: f32 = 0.30
     /// 0: one even dome. 1: it falls into separate heads with sky between them.
-    pub heads: f32 = 0.6
+    pub heads: f32 = 0.5
     /// How crooked the limbs are: 0 straight, 1 an old oak in the wind.
     pub crooked: f32 = 0.55
     /// How much the shoots strive upwards.
@@ -36,15 +36,15 @@ pub struct Tree {
     /// Metres that its top stands beside its foot.
     pub lean: f32 = 0.4
     /// How many limbs it has, about: few for an old oak in a meadow, many for a tree in a dense wood.
-    pub limbs: u32 = 15
+    pub limbs: u32 = 20
     /// So many places in the crown its twigs go to. About half as many ends come of it.
-    pub twigs: u32 = 3000
+    pub twigs: u32 = 3800
     /// Roots that show at its foot, and how much the foot is wider than the trunk.
     pub roots: u32 = 7
     pub flare: f32 = 0.75
     /// How many twigs with leaves the near form has, and how long one is, metres.
-    pub cards: u32 = 5000
-    pub card: f32 = 0.43
+    pub cards: u32 = 6600
+    pub card: f32 = 0.39
     /// How long one leaf is, metres.
     pub leaf: f32 = 0.12
     /// How much a twig hangs: 0 an oak's, that stand out, 1 a birch's.
@@ -52,8 +52,8 @@ pub struct Tree {
     /// Flat facets and few sides, for a game that is made of them. Its wood then has no picture: `trunk`, `branch` and `moss` are its colours as light.
     pub flat: bool = false
     /// From so many metres on the middle and the far form are shown.
-    pub middle: f32 = 18.0
-    pub far: f32 = 50.0
+    pub middle: f32 = 30.0
+    pub far: f32 = 75.0
     /// The colour of the wood is multiplied with these: the trunk, the thin branches, and the moss at its foot.
     pub trunk: V3 = V3 { x: 0.95, y: 0.92, z: 0.88 }
     pub branch: V3 = V3 { x: 0.90, y: 0.92, z: 0.92 }
@@ -176,22 +176,40 @@ priv fn skeleton(t: Tree, mut r: std.rand.Rng) -> Vec<Joint> {
             asked[j] += 1
         }
         if !left { break }
-        let first = joints.len()
+        let (first, handed) = (joints.len(), false)
         for j in 0..first {
             if asked[j] == 0 { continue }
             let own = joints[j]
             let before = if own.up == NOBODY { TOP } else { unit_or(own.at.sub(joints[own.up.to_u64()].at), TOP) }
+            // a tip doesn't turn round: what it would have to go back for is left to the side shoots further down
+            let is_tip = kids[j][0] == NOBODY
+            let wants = unit_or(pull[j], TOP).dot(before)
+            // nor back in over the crown it came out of, or a limb would close to a ring
+            let axis = trunk_at(t, own.at.y)
+            let aside = at3(own.at.x - axis.x, 0.0, own.at.z - axis.z)
+            if is_tip && aside.length() > t.wide * 0.10 && at3(pull[j].x, 0.0, pull[j].z).dot(aside) < -0.25 * at3(pull[j].x, 0.0, pull[j].z).length() * aside.length() { wants = -1.0 }
+            if j > 1 && wants < (if is_tip { 0.50f32 } else { -0.45 }) {
+                let down = joints[own.up.to_u64()].at
+                for i in 0..most {
+                    if who[i].to_u64() != j || far[i] <= reached { continue }
+                    // no limb begins below the first ones: what only the bare trunk could reach stays empty
+                    far[i] = if down.y < low_limb { 0.0 } else { down.distance_sq(wish[i]) }
+                    who[i] = own.up
+                    handed = true
+                }
+                continue
+            }
             let p = own.at
             let q = p.mul(1.15)
             let turn = at3(bends.perlin3(q.x, q.y, q.z).value, bends.perlin3(q.x + 31.0, q.y, q.z).value * 0.8, bends.perlin3(q.x, q.y + 47.0, q.z).value)
             // a shoot goes on as it went, bends to the light, and strives up
-            let way = unit_or(unit_or(pull[j], TOP).add(before.mul(0.70)).add(TOP.mul(t.rise)).add(turn.mul(2.1 * t.crooked)).add(any_way(mut r).mul(0.42 * t.crooked)), before)
+            let way = unit_or(unit_or(pull[j], TOP).add(before.mul(0.70)).add(TOP.mul(t.rise)).add(turn.mul(1.6 * t.crooked)).add(any_way(mut r).mul(0.42 * t.crooked)), before)
             // out of the crown's dark middle, and never sharply back the way it came
             let core = trunk_at(t, p.y)
             let out = at3(p.x - core.x, 0.0, p.z - core.z)
             if out.length() > t.wide * 0.05 { way = unit_or(way.add(unit_or(out, TOP).mul(0.42 * ramp(0.0, t.wide * 0.25, out.length()))), way) }
             let ahead = way.dot(before)
-            if ahead < 0.35 { way = unit_or(way.add(before.mul(0.35 - ahead)), before) }
+            if is_tip && ahead < 0.30 { way = unit_or(way.add(before.mul(0.30 - ahead)), before) }
             let at = p.add(way.mul(step))
             // two wishes on opposite sides ask for the same place again and again
             let (same, free) = (false, 4u64)
@@ -201,7 +219,7 @@ priv fn skeleton(t: Tree, mut r: std.rand.Rng) -> Vec<Joint> {
             joints.push(Joint { at, up: j.to_u32() })
             kids.push([NOBODY; 4])
         }
-        if joints.len() == first { break }
+        if joints.len() == first && !handed { break }
         for i in 0..wish.len() {
             for j in first..joints.len() { let d = joints[j].at.distance_sq(wish[i]) ; if d < far[i] { far[i] = d ; who[i] = j.to_u32() } }
         }
@@ -244,7 +262,7 @@ priv fn windy(t: Tree, k: Joint, p: V3) -> (f32, f32) {
 
 /// How many sides a branch gets, by how thick it begins. Below what is drawn at all: none.
 priv fn sides_of(t: Tree, form: u32, thick: f32) -> u64 {
-    let k: u64 = if form == 0 { if thick > 0.24 { 16 } else if thick > 0.12 { 10 } else if thick > 0.055 { 7 } else if thick > 0.026 { 5 } else { 3 } }
+    let k: u64 = if form == 0 { if thick > 0.24 { 16 } else if thick > 0.12 { 10 } else if thick > 0.055 { 6 } else if thick > 0.026 { 5 } else { 3 } }
         else if form == 1 { if thick > 0.22 { 9 } else if thick > 0.10 { 6 } else if thick > 0.045 { 4 } else if thick > 0.022 { 3 } else { 0 } }
         else if thick > 0.22 { 6 } else if thick > 0.09 { 4 } else if thick > 0.06 { 3 } else { 0 }
     if t.flat && k > 4 { std.num.max(k * 5 / 8, 4) } else { k }
@@ -323,7 +341,7 @@ priv fn wood(t: Tree, j: [Joint], form: u32) -> Skin {
             since += own.at.distance(last)
             last = own.at
             let end = own.next == NOBODY || sides_of(t, form, own.thick) == 0 && form > 0
-            let gap = if form == 0 { if own.thick > 0.03 { held(own.thick * 2.6, 0.28, 0.65) } else { 0.62 } } else if form == 1 { held(own.thick * 5.0, 0.7, 1.4) } else { 2.2 }
+            let gap = if form == 0 { if own.thick > 0.03 { held(own.thick * 2.6, 0.28, 0.65) } else if own.ends < 2 { 1.1 } else { 0.7 } } else if form == 1 { held(own.thick * 5.0, 0.7, 1.4) } else { 2.2 }
             let low_down = own.order == 0 && own.at.y < t.thick * 2.0 && form < 2
             if since >= gap || end || low_down || rows.len() < 2 {
                 let (bend, loose) = windy(t, own, own.at)
@@ -373,7 +391,7 @@ priv fn twigs_of(t: Tree, j: [Joint], mut r: std.rand.Rng) -> Vec<Twig> {
     for i in 1..j.len() { if j[i].next == NOBODY { spots.push(i) } }
     // side shoots gather behind the tip of the one that carries them
     let behind: Vec<u64> = []
-    for i in 1..j.len() { if j[i].next != NOBODY && j[i].order > 0 && j[i].ends <= 4 { behind.push(i) } }
+    for i in 1..j.len() { if j[i].next != NOBODY && j[i].order > 0 && j[i].ends <= 6 { behind.push(i) } }
     r.shuffle(mut spots)
     r.shuffle(mut behind)
     spots.append_copy(behind)
@@ -400,7 +418,7 @@ priv fn twigs_of(t: Tree, j: [Joint], mut r: std.rand.Rng) -> Vec<Twig> {
 /// Two halves folded along the twig, seen from both sides. The light takes a crown as round as it is, and each twig a little its own way.
 priv fn leaves(t: Tree, twigs: [Twig], form: u32) -> Skin {
     let s = Skin {}
-    let (every, larger): (u64, f32) = if form == 0 { (1u64, 1.0f32) } else if form == 1 { (3u64, 1.68f32) } else { (6u64, 2.25f32) }
+    let (every, larger): (u64, f32) = if form == 0 { (1u64, 1.0f32) } else if form == 1 { (2u64, 1.36f32) } else { (6u64, 2.15f32) }
     let middle = trunk_at(t, t.clear + (t.high - t.clear) * 0.34)
     for n in 0..twigs.len() {
         if n % every != 0 { continue }
@@ -415,7 +433,7 @@ priv fn leaves(t: Tree, twigs: [Twig], form: u32) -> Skin {
         let (left, top) = ((w.tile % 2).to_f32() * 0.5, 0.0f32)
         let mirrored = w.tile >= 2
         let first = s.corners.len()
-        let light = (0.42 + 0.58 * w.open) * (0.90 + 0.20 * std.f32.rem_euclid(w.turn * 7.13, 1.0))
+        let light = (0.55 + 0.45 * w.open) * (0.90 + 0.20 * std.f32.rem_euclid(w.turn * 7.13, 1.0))
         for up in 0..2u32 { for across in 0..3u32 {
             let (x, y) = (across.to_f32() * 0.5 - 0.5, up.to_f32())
             let fold = if across == 1 { -0.13f32 } else { 0.05 }

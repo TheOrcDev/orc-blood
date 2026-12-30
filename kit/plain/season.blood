@@ -72,6 +72,10 @@ priv fn leaf_shader(code: str, holes: bool) -> str {
         .replace("// mask test", if holes { "if (paint.a < 0.5) { return vec4f(0.0, 0.0, 0.0, -1.0); }" } else { "" })
         .replace("let glowing = shine.rgb;", "let glowing = vec3f(0.0);")
         .replace("kind == LEAF", "true")
+        // in the shade of others a leaf still lets through what comes from the whole sky, and a crown is no wall: some sun gets to its inside
+        .replace("(shade * s.occlusion * through / PI);", "(max(shade, 0.16) * s.occlusion * max(through, 0.12) / PI);\n    c += s.albedo * vec3f(1.30, 1.20, 0.45) * ambient_from(vec3f(0.0, 1.0, 0.0)) * (0.55 * s.occlusion);")
+        // its normals make a crown round, so many a leaf that one sees looks away: lit from there, but without the sky's mirror that only a real edge has
+        .replace("let shine_of_its_own", "s.normal = normalize(s.normal + view * max(0.3 - dot(s.normal, view), 0.0)); s.roughness = max(s.roughness, 0.75);\n  let shine_of_its_own")
 }
 priv fn leaf_form() -> str {
     // Whether it is a hole is found out before anything is thrown away: a card allows no slope of a place in a picture after that
