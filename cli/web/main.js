@@ -28,7 +28,7 @@ function stop(title, text) {
   stopped.querySelector('p').textContent = text;
 }
 
-async function open() {
+async function open(level = LEVELS[params.get('level')] ?? 1) {
   const no = (text) => Object.assign(new Error(text), { kind: 'card' });
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
   if (!navigator.gpu) throw no('This browser can’t draw the game: it has no WebGPU. Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.');
@@ -39,13 +39,20 @@ async function open() {
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
   const module = await WebAssembly.compile(code);
-  const level = LEVELS[params.get('level')] ?? 1, seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
+  const seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
   const game = new Game(module, { seed, level });
   document.title = game.about.name;
-  const host = new Host(device, canvas, note);
+  if (!tool) device.pushErrorScope('out-of-memory');
+  const host = new Host(device, canvas, (problem) => {
+    if (!tool && problem.memory) {
+      stop('The graphics card is out of memory', 'Close other tabs and try again with smaller textures.');
+      return;
+    }
+    note(problem);
+  });
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, level, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -117,7 +124,7 @@ async function keyboard({ actions, touch }) {
 
 /** The game's sounds, made in a worker of their own that holds nothing up, once the game asks for the first. A click or a key
  *  of any kind lets them begin. A game without any is left alone: no worker, no M. */
-function sounds({ game, module }) {
+function sounds({ game, module }, listen) {
   if (!game.sounds.length) return null;
   const made = new Map(), order = [], toneIndices = game.sounds.map((s, i) => (s.file ? -1 : i)).filter((i) => i >= 0);
   const preloadedTones = new Set(toneIndices.filter((i) => game.sounds[i].preload));
@@ -173,9 +180,9 @@ function sounds({ game, module }) {
   // One after the other: forty at once would take the line from a model that is needed. One that is played before its turn comes at once,
   // and it may be read and let go of by the time its turn comes.
   s.fetch = async () => { for (const f of lazyFiles) if (running && !came.has(f)) await fetched(f); };
-  for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
-  if (!own) addEventListener('keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
+  for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) listen(window, e, () => s.wake(), { capture: true, passive: true });
+  listen(document, 'visibilitychange', () => s.sleep(document.hidden));
+  if (!own) listen(window, 'keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
   window.orcSound = { stats: () => s.report() };
   return s;
 }
@@ -198,7 +205,9 @@ const REST = 10000;      // milliseconds without a job after which the workers e
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, letters, words }, cover) {
+function live({ game, host, module, letters, words, level }, cover) {
+  const life = new AbortController();
+  const listen = (target, event, f, options) => target.addEventListener(event, f, { ...options, signal: life.signal });
   const keys = new Set(), taps = new Set(), { actions, mouse, even, touch, modifiers } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
@@ -206,14 +215,14 @@ function live({ game, host, module, letters, words }, cover) {
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
   const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); };
-  addEventListener('keydown', (e) => {
+  listen(window, 'keydown', (e) => {
     if (e.metaKey || (e.ctrlKey && !ownCtrl) || (e.altKey && !ownAlt) || !known.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) down(e.code);
   });
-  addEventListener('keyup', (e) => up(e.code));
-  addEventListener('blur', none);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) none(); });
+  listen(window, 'keyup', (e) => up(e.code));
+  listen(window, 'blur', none);
+  listen(document, 'visibilitychange', () => { if (document.hidden) none(); });
   const aim = (e) => { [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even); };
   // In a game that can be played with one finger only the first one counts, and until it goes up nothing else, not even a mouse.
   let finger = null;
@@ -223,18 +232,18 @@ function live({ game, host, module, letters, words }, cover) {
   const clicked = new Set(), bit = (b) => [1, 4, 2][b] ?? 1 << b;
   const released = (e) => { if (e.pointerType === 'mouse') for (const b of clicked) if (!(e.buttons & bit(b))) { clicked.delete(b); up(`Mouse${b}`); } };
   const press = (e) => { if (e.pointerType === 'mouse') clicked.add(e.button); down(`Mouse${e.button}`); };
-  addEventListener('pointermove', (e) => {
+  listen(window, 'pointermove', (e) => {
     if (e.pointerType !== 'mouse' || another(e)) return;
     released(e);
     const fresh = e.button >= 0 && e.buttons & bit(e.button);
     if (fresh && e.target === canvas && (mouse !== 'look' || loose || document.pointerLockElement === canvas)) press(e);
   });
-  addEventListener('pointerup', (e) => { if (another(e)) return; finger = null; up(`Mouse${e.button}`); released(e); });
+  listen(window, 'pointerup', (e) => { if (another(e)) return; finger = null; up(`Mouse${e.button}`); released(e); });
   if (touch) {
-    addEventListener('pointermove', (e) => { if (!another(e)) aim(e); });
+    listen(window, 'pointermove', (e) => { if (!another(e)) aim(e); });
     // The system took the finger away, for a call or a gesture of its own: then it was no tap either.
-    addEventListener('pointercancel', (e) => { if (another(e)) return; finger = null; up('Mouse0'); taps.delete('Mouse0'); });
-    addEventListener('blur', () => { finger = null; });
+    listen(window, 'pointercancel', (e) => { if (another(e)) return; finger = null; up('Mouse0'); taps.delete('Mouse0'); });
+    listen(window, 'blur', () => { finger = null; });
     // A finger that stays on the picture selects nothing and opens no menu.
     Object.assign(document.documentElement.style, { userSelect: 'none', webkitUserSelect: 'none', webkitTouchCallout: 'none' });
   }
@@ -242,11 +251,11 @@ function live({ game, host, module, letters, words }, cover) {
   // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
   let had = false, loose = false, near = false;
   const refused = () => { loose = !had; }, begins = (button) => actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
-  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
-  document.addEventListener('pointerlockerror', refused);
-  document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('pointerdown', (e) => {
+  listen(document, 'pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
+  listen(document, 'pointerlockerror', refused);
+  listen(document.documentElement, 'mouseleave', () => { near = false; });      // the way outside is no turn
+  listen(canvas, 'contextmenu', (e) => e.preventDefault());
+  listen(canvas, 'pointerdown', (e) => {
     if (e.isPrimary && e.pointerType === finger?.pointerType) finger = null;      // nobody told that the one before went up
     if (another(e)) return;
     released(e);
@@ -256,14 +265,14 @@ function live({ game, host, module, letters, words }, cover) {
     if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose && (had || !begins(e.button))) return; }
     press(e);
   });
-  addEventListener('mousemove', (e) => {
+  listen(window, 'mousemove', (e) => {
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
     near = true;
     if (!touch) aim(e);      // after a tap a phone sends this late, maybe when the next finger is down already
   });
-  addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
+  listen(window, 'wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
-  sound = sounds({ game, module });
+  sound = sounds({ game, module }, listen);
   const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   // Workers begin when there is something to unpack and end when there was nothing for a while: the memory of one never gets
   // smaller, and after large pictures each of them would keep 60 MB for as long as somebody plays.
@@ -297,7 +306,7 @@ function live({ game, host, module, letters, words }, cover) {
     const before = asked;
     let jobs = 0;
     // One that doesn't come is an answer, too.
-    for (const { i, path } of game.wants()) { asked += 1; coming.wanted.push(`assets/${path}`); file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
+    for (const { i, path } of game.wants()) { asked += 1; coming.wanted.push(`assets/${path}`); file(path).then((b) => { if (running && !life.signal.aborted) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
     for (;;) {
       const job = (workers.length < most || workers.some((w) => w.busy < 2)) && game.job();
       if (!job) return jobs > 0 || asked > before;
@@ -311,7 +320,7 @@ function live({ game, host, module, letters, words }, cover) {
   // Whoever names a level gets that one, fixed. Else the game may choose by how long its pictures really take.
   const tells = game.i.has('orc_took') && !Object.hasOwn(LEVELS, params.get('level') ?? '');
   let work = 0, waiting = false, paused = false, pauses = 0;
-  document.addEventListener('visibilitychange', () => { paused = true; pauses += 1; work = 0; });
+  listen(document, 'visibilitychange', () => { paused = true; pauses += 1; work = 0; });
   const measure = (between) => {
     // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
     // window was dragged.
@@ -420,6 +429,35 @@ function live({ game, host, module, letters, words }, cover) {
       all = await settled();
     }
     if (!running) return;
+    // No step has run yet. Once the curtain is gone, never risk the player's progress.
+    const short = await host.device.popErrorScope();
+    if (!running) return;
+    if (short) {
+      if (level !== 1 || params.has('level') || game.steps) {
+        stop('The graphics card is out of memory', 'Close other tabs and try again with smaller textures.');
+        return;
+      }
+      console.warn('The graphics card ran out of memory before the first picture. Trying once at low quality.');
+      life.abort();
+      sign.remove();
+      clearTimeout(rest);
+      for (const w of workers) w.terminate();
+      workers = [];
+      maker?.terminate();
+      maker = null;
+      sound?.close();
+      sound = null;
+      delete window.orcSound;
+      host.clear();
+      host.device.destroy();
+      if (!game.i.dead) game.free();
+      coming.got.clear();
+      coming.done.clear();
+      Object.assign(coming, { wanted: null, most: 0, news: performance.now() });
+      const next = await open(0);
+      if (running) live(next, cover);
+      return;
+    }
     // A visitor can be several steps into the game when the tools see the canvas. Record the boundary here.
     performance.mark('orc-first-picture', { detail: coming.wanted });
     cover.end();

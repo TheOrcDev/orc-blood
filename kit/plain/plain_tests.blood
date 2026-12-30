@@ -882,3 +882,31 @@ test "the small picture replaces every reference before freeing the large one an
         assert p.store.bytes == 87380
     }
 }
+
+test "large active textures step down once and return to full size only after the doorway" {
+    let p = ready([])
+    p.store.budget = 8000000
+    // Arrival is the opposite of declaration order.
+    p.model(1, with_picture())
+    p.model(0, with_picture())
+    p.jobs.clear()
+    assert p.picture(one_color(0, 1024, [22, 36, 44, 255]))
+    assert p.picture(one_color(1, 1024, [22, 32, 54, 255]))
+    let _ = p.store.shown([0, 1])
+    assert p.store.trim().is_empty()
+    assert p.fit_pictures() == [0u64]
+    assert p.fit_pictures().is_empty()
+    p.restore(0, with_picture())
+    assert p.jobs.len() == 1 && word(p.jobs[0], 3) == 512
+    p.jobs.clear()
+    assert p.picture(one_color(1, 512, [22, 32, 54, 255]))
+    assert p.store.bytes < p.store.budget
+    for _ in 0..29 {
+        let _ = p.store.shown([0])
+        assert p.fit_pictures().is_empty()
+    }
+    let _ = p.store.shown([0])
+    assert p.fit_pictures() == [0u64]
+    p.restore(0, with_picture())
+    assert p.jobs.len() == 1 && word(p.jobs[0], 3) == 1024
+}

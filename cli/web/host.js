@@ -25,7 +25,7 @@ export class Host {
     this.results = new Map();      // finished jobs that the game copies pictures from, by their number
     this.looking = [];             // answers of the shader compiler that are still to come
     this.runId = 0;
-    device.addEventListener('uncapturederror', ({ error }) => onProblem({ kind: 'card', text: error.message }));
+    device.addEventListener('uncapturederror', ({ error }) => onProblem({ kind: 'card', text: error.message, ...(error.name === 'GPUOutOfMemoryError' || globalThis.GPUOutOfMemoryError && error instanceof GPUOutOfMemoryError ? { memory: true } : {}) }));
   }
   keep(ticket, bytes) { this.results.set(ticket, bytes); }
   get(id, kind) {
