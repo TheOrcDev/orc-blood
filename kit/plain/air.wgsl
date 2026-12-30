@@ -1,5 +1,35 @@
-// The air between here and there, instead of the sun package's: squared, so that near things keep all their colour and only
+// The air between here and there, and the shadows of clouds in it: the haze, instead of the sun package's: squared, so that near things keep all their colour and only
 // the distance fades. Behind frame.wgsl and the sun's functions. After a change: node kit/plain/make-shader.mjs
+
+// Shadows of clouds. Their pattern lies flat above the land and comes down along the sun's way, so on a slope or a tree it lies where the
+// sun puts it. It goes round after 256 clouds, as kit/clouds.blood counts it.
+fn drift_chance(cell: vec2i) -> f32 {
+  let c = vec2u(cell & vec2i(255));
+  var h = c.x * 0xc4d1e96bu + c.y * 0x8f27b5d3u;
+  h = (h ^ (h >> 15u)) * 0x9d3c6f2bu;
+  return f32((h ^ (h >> 14u)) >> 8u) / 16777216.0;
+}
+fn drift_even(q: vec2f) -> f32 {
+  let c = vec2i(floor(q));
+  let f = fract(q);
+  let k = f * f * (3.0 - 2.0 * f);
+  return mix(mix(drift_chance(c), drift_chance(c + vec2i(1, 0)), k.x), mix(drift_chance(c + vec2i(0, 1)), drift_chance(c + vec2i(1, 1)), k.x), k.y);
+}
+// How much of the sun the clouds let through at the place that is being lit. The haze before it is darker too.
+var<private> clouded: f32 = 1.0;
+fn cloud_shade(place: vec3f) -> f32 {
+  // part: cloud shade => return 1.0;
+  if (frame.drift.w <= 0.0) { return 1.0; }
+  // the lowest sun as in kit/clouds.blood
+  let q = (place.xz - frame.sun.xz / max(frame.sun.y, 0.12) * place.y) * frame.drift.z + frame.drift.xy;
+  let thick = drift_even(q) * 0.60 + drift_even(q * 2.0 + 17.0) * 0.27 + drift_even(q * 4.0 + 43.0) * 0.13;
+  // far away many clouds share a pixel, and only their mean is left, or the distance would flicker
+  let near = smoothstep(26.0, 9.0, length(place) * frame.drift.z);
+  let here = mix(clamp((0.71 - frame.horizon.w) * 2.174, 0.0, 1.0), smoothstep(frame.horizon.w - 0.05, frame.horizon.w + 0.09, thick), near);
+  clouded = 1.0 - 0.35 * frame.drift.w * here;
+  return 1.0 - frame.drift.w * here;
+  // end: cloud shade
+}
 
 // How much of the low mist lies between the eye and there: it thins out evenly upwards, so its sum has a formula. It starts at
 // the lower of the two ends, where it is thickest, or a high eye would see mist where there is none.
@@ -19,6 +49,6 @@ fn in_haze(color: vec3f, place: vec3f) -> vec3f {
   // part: haze => return color;
   // nothing lies between the eye and itself
   if ((frame.more.y <= 0.0 && frame.ahead.w <= 0.0) || dot(place, place) < 1e-8) { return color; }
-  return mix(color, haze_color(normalize(place)), haze_at(place));
+  return mix(color, haze_color(normalize(place)) * clouded, haze_at(place));
   // end: haze
 }

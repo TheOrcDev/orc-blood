@@ -1,8 +1,38 @@
 /// Made by make-shader.mjs from the .wgsl files. Change those, not this one.
 namespace plain
 
-pub const AIR_WGSL: str = r#"// The air between here and there, instead of the sun package's: squared, so that near things keep all their colour and only
+pub const AIR_WGSL: str = r#"// The air between here and there, and the shadows of clouds in it: the haze, instead of the sun package's: squared, so that near things keep all their colour and only
 // the distance fades. Behind frame.wgsl and the sun's functions. After a change: node kit/plain/make-shader.mjs
+
+// Shadows of clouds. Their pattern lies flat above the land and comes down along the sun's way, so on a slope or a tree it lies where the
+// sun puts it. It goes round after 256 clouds, as kit/clouds.blood counts it.
+fn drift_chance(cell: vec2i) -> f32 {
+  let c = vec2u(cell & vec2i(255));
+  var h = c.x * 0xc4d1e96bu + c.y * 0x8f27b5d3u;
+  h = (h ^ (h >> 15u)) * 0x9d3c6f2bu;
+  return f32((h ^ (h >> 14u)) >> 8u) / 16777216.0;
+}
+fn drift_even(q: vec2f) -> f32 {
+  let c = vec2i(floor(q));
+  let f = fract(q);
+  let k = f * f * (3.0 - 2.0 * f);
+  return mix(mix(drift_chance(c), drift_chance(c + vec2i(1, 0)), k.x), mix(drift_chance(c + vec2i(0, 1)), drift_chance(c + vec2i(1, 1)), k.x), k.y);
+}
+// How much of the sun the clouds let through at the place that is being lit. The haze before it is darker too.
+var<private> clouded: f32 = 1.0;
+fn cloud_shade(place: vec3f) -> f32 {
+  // part: cloud shade => return 1.0;
+  if (frame.drift.w <= 0.0) { return 1.0; }
+  // the lowest sun as in kit/clouds.blood
+  let q = (place.xz - frame.sun.xz / max(frame.sun.y, 0.12) * place.y) * frame.drift.z + frame.drift.xy;
+  let thick = drift_even(q) * 0.60 + drift_even(q * 2.0 + 17.0) * 0.27 + drift_even(q * 4.0 + 43.0) * 0.13;
+  // far away many clouds share a pixel, and only their mean is left, or the distance would flicker
+  let near = smoothstep(26.0, 9.0, length(place) * frame.drift.z);
+  let here = mix(clamp((0.71 - frame.horizon.w) * 2.174, 0.0, 1.0), smoothstep(frame.horizon.w - 0.05, frame.horizon.w + 0.09, thick), near);
+  clouded = 1.0 - 0.35 * frame.drift.w * here;
+  return 1.0 - frame.drift.w * here;
+  // end: cloud shade
+}
 
 // How much of the low mist lies between the eye and there: it thins out evenly upwards, so its sum has a formula. It starts at
 // the lower of the two ends, where it is thickest, or a high eye would see mist where there is none.
@@ -22,7 +52,7 @@ fn in_haze(color: vec3f, place: vec3f) -> vec3f {
   // part: haze => return color;
   // nothing lies between the eye and itself
   if ((frame.more.y <= 0.0 && frame.ahead.w <= 0.0) || dot(place, place) < 1e-8) { return color; }
-  return mix(color, haze_color(normalize(place)), haze_at(place));
+  return mix(color, haze_color(normalize(place)) * clouded, haze_at(place));
   // end: haze
 }
 "#
@@ -84,7 +114,7 @@ fn reflected(way: vec3f) -> vec3f {
 "#
 
 pub const BEAMS_WGSL: str = r#"// Light in dusty air: how much sunlight on the way from the eye to what it sees is scattered towards it. Half the size of the light,
-// one ray for each pixel, with looks into the sun's shadow maps along it. Behind frame.wgsl and the sun's functions; beams.blood
+// one ray for each pixel, with looks into the sun's shadow maps along it. Behind frame.wgsl, the sun's functions and air.wgsl; beams.blood
 // says what comes after it. After a change: node kit/plain/make-shader.mjs
 
 @group(2) @binding(0) var depth_picture: texture_depth_2d;
@@ -155,7 +185,7 @@ fn sunny(place: vec3f) -> f32 {
     let t = (f32(i) + first) / f32(looks);
     let d = far * t * (0.4 + 0.6 * t);
     let lit = sunny(way * d);
-    if (lit > 0.0) { sum += lit * streaks(way * d) * (0.4 + 1.2 * t) * exp(-d * frame.beams.x * 0.15); }
+    if (lit > 0.0) { sum += lit * cloud_shade(way * d) * streaks(way * d) * (0.4 + 1.2 * t) * exp(-d * frame.beams.x * 0.15); }
   }
   // dust throws most of the light on, less to the side and back (Henyey and Greenstein, 0.45)
   let c = dot(way, sun.to_sun.xyz);
@@ -721,7 +751,7 @@ struct Frame {
   matrix: mat4x4f,
   // to the picture's right and upper edge and to its middle, one metre ahead; right.w: the level, 0 low to 2 high;
   // up.w: how much of the vivid tone curve (tone.wgsl); ahead.w: how thick the low mist is at its level, sun.w: that level above the camera, sun_color.w: 1 / how high it is;
-  // sky.w: share of the game's baked reflection picture (0 for the sky alone)
+  // sky.w: share of the game's baked reflection picture (0 for the sky alone); horizon.w: how thick a cloud is that throws shade (air.wgsl)
   right: vec4f,
   up: vec4f,
   ahead: vec4f,
@@ -756,6 +786,8 @@ struct Frame {
   // which way the wind blows (x, z), how strong, and how much of that comes in gusts; where the camera is in the world (wind.wgsl)
   wind: vec4f,
   eye: vec4f,
+  // shadows of clouds: how far their pattern has moved, how many clouds go on a metre, how dark they are, 0 for none (air.wgsl)
+  drift: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -1164,7 +1196,7 @@ fn water_at(s: Spot) -> vec4f {
   let clear = max(frame.sea_at.z, 0.05);
   let cover = 1.0 - exp(-deep / clear * 1.6);
 
-  let shade = sun_shadow(place, vec3f(0.0, 1.0, 0.0), s.at.xy);
+  let shade = sun_shadow(place, vec3f(0.0, 1.0, 0.0), s.at.xy) * cloud_shade(place);
   let day = sun.sun_light.rgb / PI * max(sun.to_sun.y, 0.05) * shade + ambient_from(vec3f(0.0, 1.0, 0.0));
   // light comes through the tops of the waves
   let through = 0.8 + 0.9 * saturate(slope.x * 2.0 + slope.y);
@@ -1414,7 +1446,7 @@ fn puffs(p: vec2f, which: u32) -> f32 {
     let cover = smoothstep(0.15, 0.75, thick * 1.35 * (1.0 - off * off)) * p.look.y * free;
     // a ball of air: lit from where the sun is
     let n = normalize(frame.right.xyz * p.spot.x + frame.up.xyz * p.spot.y - normalize(p.place) * 0.9);
-    let day = sun.sun_light.rgb / PI * (dot(n, sun.to_sun.xyz) * 0.35 + 0.5) + ambient_from(n);
+    let day = sun.sun_light.rgb / PI * (dot(n, sun.to_sun.xyz) * 0.35 + 0.5) * cloud_shade(p.place) + ambient_from(n);
     return vec4f(in_haze(p.light * day, p.place), cover * 0.85);
   }
   if (is_fan) {
@@ -2189,6 +2221,10 @@ fn light_at(p: Point) -> vec4f {
   // part: sun shadow sampling => shade = 1.0;
   if (faces_sun && unshaded == 0u && any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, flat_, p.at.xy); }
   // end: sun shadow sampling
+  // by itself, for leaves let a part of the sun through whatever else shades them
+  var cloud = 1.0;
+  if (unshaded == 0u) { cloud = cloud_shade(p.place); }
+  shade *= cloud;
   let turn = select(dither(p.at.xy) * 6.2831853, -1.0, unshaded == 1u);
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk

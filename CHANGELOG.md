@@ -23,6 +23,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.lit_at` estimates light for game rules. `Prey.seen_scale` changes how far eyes see a target, even behind them. It defaults to 1.
 - `kit.EarlyPress` remembers one press for a few steps until the action is ready.
 - `velocity.on_plane(normal)` gives the part of a velocity along a slope or wall.
+- Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.45 })`, on ground, plants, figures, water, smoke, beams and haze, with the wind and by the sun. A game that doesn't set it looks the same, point for point.
 
 ### Mended
 
