@@ -8,9 +8,58 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- An exhaustive match on `kit.Form` needs a case for `.Capsule { radius, half }`. The straight part is twice `half` long.
+
 ### New
 
 - Audio mixer channels (`.channel("name", .Music | .Dialogue | .Ambient)` in `about()`, default `.Sfx`), per-step channel loudness (`s.mix(channel, loud)`, `0.0..1.0`, defaulting to `1.0` when omitted), dialogue eviction protection at the 24-voice cap, and automatic ducking of `music` and `ambient` while audible dialogue plays — mirrored identically in live playback and `orc see --film --sound`. Games without channels sound as before.
+- `kit.Actor` places feet on steps and ramps with `ground` and `slope`. `reach` and `reach_on` bring a hand to a place or a tool, `bend` guides the elbow and `stop_reach` lets go.
+- `kit.Actor`: `actor.shape(name, weight)` and `actor.clear_shape(name)` drive `.glb` morph targets deterministically from `step` (interpolated between steps, up to 64 active targets, 8 strongest drawn per mesh, finite weights checked in `Actor.odd()`, unknown names reported with what the file has). `actor.passes_on(joint, clip, long, seconds)` checks timestamp crossings on limb layers (`play_on` / `play_on_once`), and `actor.done_once(clip, long)` / `actor.done_on_once(joint, clip, long)` check whether a one-shot clip has reached `long` seconds. `orc check --quick` validates plain-text shape, `passes_on`, `done_once`, and `done_on_once` names against `.glb` figures.
+- When the picture itself needs more texture memory than the budget, the largest textures lose detail first. If the graphics card runs out of memory before the first picture at the default level, the page tries once at low. Choosing a level rules out a restart, as does starting play.
+- `hero.step_on` and `kit.slide_on` move among solids and over static triangles or a heightfield together.
+- `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
+- `kit.mesh_collider(mesh, surface)` searches a tree of boxes for the first triangle a ray or a flying ball hits.
+- `solid.of(kit.Surface { tag: 1, grip: 0.1 })` changes the grip under a walker. Rays and swept balls report `hit.surface` with the tag, grip and bounce for game rules.
+- `kit.capsule(at, radius, height)` gives a solid with round ends that can face any way.
+- Walkers follow the wall in a corridor that climbs and leans, and can walk along a low ceiling on a rising floor.
+- `kit.ramp(from, to, wide, thick)`: a block to walk up, whose top goes from one place to the other. And any solid can be tilted, `solid.turned(turn)`: rays, `first_ball`, `touches`, `bounds`, the walker, the camera and `p.solid` go by it. Solids without a turn are reckoned as before, to the last digit. `kit/README.md`, "Tilted ground".
+- Model and figure textures make room on the graphics card when over budget. Returning to a room restores them from the same files. No game changes needed.
+- `orc publish` shows how much loads before the first picture beside the size of the whole folder. The 30 MB warning follows the first picture. For models and figures of 10 MB or more together that the first picture can do without, `orc check` suggests a list for `.later`.
+- `.later(["cave.glb", "troll.glb"])` in `about`: these models and figures load while one plays, and the game begins without them. Is one needed before it is here, the game stands still for it and goes on where it was, never with a hole in the picture. Plays and `orc see` come out as before. Without it a game waits for all its files, as before. Did you change `game/web.blood` yourself, then add the export `orc_waits` from `.orc/upgrade/game/web.blood`.
+- What the camera can't see is no longer painted, neither in the picture nor in the mirror of a wet floor, and what is too far away to throw a shadow into the sun's shadow maps isn't drawn into them. Figures are tested in their pose, except those with morph targets. Things behind the camera still light and throw shadows, and pictures look as before. Nothing to change in `game/`. `orc see` says how many things were in sight; with `--json` it is `drawn.things`.
+- `orc see` reports GPU and WASM memory weight (`drawn.memory` in `--json`: `textureBytes`, `screenBytes` for render targets and shadow maps, `bufferBytes`, `wasmBytes`, `peakWaitingBytes` for the largest command-stream hand-over, and header-estimated `heaviestModels` for loaded `.glb` files), `orc check` emits a `LOOK` hint when estimated model weight exceeds initial GPU thresholds on any quality level, and `docs/looks.md` notes the unpacked GPU cost of 1024 and 2048 pictures.
+- `orc make` and `orc move` say when the clang of this computer has a known fault, and which version mends it.
+- [A hammer in both hands](carve/example/warrior.md) shows how one hand slides down the shaft as a figure strikes and both let go as it falls.
+
+### Mended
+
+- Plain-language out-of-memory errors in the browser and tools: WASM memory exhaustion (trap code 7 at 512 MB or above, failed `blood_alloc`, worker OOM, or JS buffer allocation failure) and WebGPU `GPUOutOfMemoryError` (deduplicated after the first error) show a clear player message with a clickable link to reopen in lower quality (preserving `seed` and other query parameters) or advice to close other tabs on `low`, while `orc play`, `orc see`, and `orc check` report live memory bytes and the heaviest loaded `.glb` model. `device.lost` keeps its base wording and adds the lower-quality suggestion only when live GPU bytes are at or above the level threshold.
+- Figures respect `MASK` and light the back of a `doubleSided` material from its own side.
+- Figures now show glass (`BLEND`) in the same pass as panes on models.
+- On models, `MASK` cuts holes in the surface and its shadow at the file’s alpha cutoff.
+- A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.
+- Glass panes on models are painted from far to near as the camera turns, even when the nearer one came first in the picture.
+- A line that breaks off for a moment cost a game that file, and often the game: now a file is asked for twice more, after one and after three seconds. What the host says isn't there is asked for once, as before.
+- After loading, up to four workers kept the memory they had needed for the largest pictures, 60 MB each and more, for as long as the page was open. Now they end after ten seconds without work.
+- A game's sound files that nobody preloads were fetched all at once and took a slow line from its models. Now they come one after the other, and one that is played before its turn comes at once.
+- A thing with a `size` below 0 and a mesh that doesn't stand round its middle could lose the shadow that a lamp with `casts: true` throws of it.
+- `orc doctor` now lists `orc move` among the commands that need clang 16 or newer.
+- If a figure seems to face away from +z, `orc move` now suggests checking the source model before exporting it again. Turning the actor only changes playback.
+- For stretched or squeezed skin, `orc move` now suggests turning the joint less or adjusting the source model's skin weights.
+- When a gait is too fast or too slow, `orc move` now suggests checking the source model's units before changing the speed.
+- `orc move` reads nodes that are placed with a matrix, as some programs write them, and writes them as place, turn and size. Only a slanted one is refused.
+- `orc move`: a clip that is replaced takes its numbers out of the file. Before, the file grew with every run over a clip of the same name.
+- `orc move`: a `blade` that isn't the joint its leg hangs on, or that hangs on no joint of the back, is refused with the names of both. Before, the leg moved oddly.
+- `orc move`: legs whose hips lie in one place, as a spider's may, count as pairs of their own by where their feet stand. Before, they all stepped at once.
+- When there are more than eight clips, `orc move` shows new and replaced clips first. The order in the file stays the same.
+- `orc model` and `orc make` draw a figure without feet, such as a bird, so high on the sheet of its clips that nothing of it vanishes in the ground, and say by how much: `raised` in `--json`.
+- The sea, and what a wet floor mirrors, threw their pixels away before they were done. Some versions of Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; in shaders of your own, too, `discard` belongs behind the last loop.
+- `orc make` and `orc move`: in an `.Act`, the shoulder blade of a front leg goes up with a paw that is lifted, as it does in a walk. Before, it only slid ahead and back. A model that is made already stays as it is.
+- `docs/models.md` says what ends a `.Leap`: the first key without it. And in which order a `.Turn` with more than one number goes: about z, then y, then x.
+- Guides (`kit/README.md`, `cli/CONTRACT.md`, `skills/orc-blood/`): document built-in half-res SSAO, dynamic internal resolution scaling (capped at up to `432p`–`1760p` on live `medium` pages), swept-sphere continuous collision detection (CCD), `Actor.passes` animation-event moments, lamp shadows/priority and joint attachments, `orc speed`, `orc check --save-shots` / `.play` `see` checkpoints, `orc publish --one-file` per-asset breakdown, `window.orcSound.stats()`, and `window.orcTook`.
+- A game whose models have very heavy shapes could still end with a trap while it loaded: only decoded pictures were counted, and the shapes waited in its memory for the first picture. Now everything that waits counts, and it goes to the graphics card from 24 MB on instead of 96. With many large pictures a game needs about half as much memory while it loads. A game has it once this `orc` publishes it again.
 
 ## 0.3.0 (2026-12-29)
 

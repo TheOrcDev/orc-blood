@@ -26,6 +26,9 @@ const BOX = 1u;
 const CYLINDER = 2u;
 
 struct Point {
+  // mask varying
+  // 0 for ordinary winding, 1 for a mirrored limb, 2 to keep the figure's own normal on either side
+  @location(12) @interpolate(flat) face: u32,
   // the same to the bit as in form.wgsl
   @invariant @builtin(position) at: vec4f,
   @location(0) place: vec3f,
@@ -47,6 +50,7 @@ struct Point {
 }
 
 @vertex fn vs(
+  // mask input
   // a corner: place, normal, place in its pictures; its own colour and roughness; its own light and metal. A roughness
   // below 0 says that the shape has no surface of its own and takes the thing's.
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
@@ -62,6 +66,8 @@ struct Point {
   let long = vec3f(length(a), length(b), length(d));
   let plain = paint.a < 0.0;
   var out: Point;
+  // thing_bytes takes absolute sizes. pieces already reversed any mirrored node.
+  out.face = 0u;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.place = place;
   out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
@@ -78,6 +84,7 @@ struct Point {
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
+  // mask corner
   return out;
 }
 
@@ -197,10 +204,21 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
 }
 
-@fragment fn fs(p: Point) -> @location(0) vec4f {
-  // under the floor nothing shows in the mirror
+// Points are thrown away last, after everything is worked out: with a loop after a discard Safari can make NaN of what the shader
+// gives, which shows as bright dots. A hole in a cutout comes back with a negative alpha.
+@fragment fn fs(incoming: Point, @builtin(front_facing) front_face: bool) -> @location(0) vec4f {
+  var p = incoming;
+  if (p.face < 2u && front_face == (p.face == 1u)) { p.normal = -p.normal; }
+  let light = light_at(p);
+  if (hidden(p) || light.a < 0.0) { discard; }
+  return light;
+}
+
+// under the floor nothing shows in the mirror
+fn hidden(p: Point) -> bool { return frame.wet.z > 1.5 && p.place.y < frame.wet.x + 0.004; }
+
+fn light_at(p: Point) -> vec4f {
   let in_mirror = frame.wet.z > 1.5;
-  if (in_mirror && p.place.y < frame.wet.x + 0.004) { discard; }
   let across = dpdx(p.place); let down = dpdy(p.place);
   // what is finer than a pixel would only flicker
   let within_right = dpdx(p.within); let within_down = dpdy(p.within);
@@ -265,6 +283,9 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
   else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
+  // the last slope is taken, and the lamps needn't be worked out for what is thrown away
+  // mask test
+  if (hidden(p)) { return vec4f(0.0); }
   var s: Surface;
   s.albedo = p.color * paint.rgb;
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);

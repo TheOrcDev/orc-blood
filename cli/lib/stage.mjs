@@ -2,9 +2,11 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { formatBytesNote, memoryFix } from '../web/memory.js';
 import { CLI, launch } from './browser.mjs';
 import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
+import { heaviestModels, weighModels } from './weight.mjs';
 
 export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
@@ -43,12 +45,38 @@ const FIXES = {
   game: 'Look at what the game does at this step.',
 };
 
+/** Adds live GPU/WASM byte counts, optional in-flight asset, and header-estimated heaviest loaded .glb model for tools. */
+export function enrichMemoryProblem(p, { snapshot = null, game = null, level = 'medium' } = {}) {
+  let what = `${p.text}${p.near ? `, in: ${p.near}` : ''}`;
+  let fix = p.fix ?? (p.memory ? memoryFix(p.kind) : FIXES[p.kind] ?? 'Look at the page\'s own messages.');
+  if (!p.memory && !p.lost) return { what, fix };
+  const gpu = p.gpu ?? snapshot?.gpu, wasmBytes = p.wasmBytes ?? snapshot?.wasmBytes;
+  if (p.memory) {
+    const hasWasm = /\b\d+\s*MB wasm\b/.test(what);
+    const bytes = formatBytesNote({ wasmBytes: wasmBytes ?? 0, ...(gpu ?? {}) }, { includeWasm: !hasWasm });
+    if (bytes) what = `${what} (${bytes})`;
+  }
+  const levelName = ['low', 'medium', 'high'][snapshot?.level] ?? level;
+  const inFlight = p.file ?? snapshot?.loadingFile ?? null;
+  if (inFlight) {
+    const [est] = game && inFlight.toLowerCase().endsWith('.glb') ? heaviestModels(weighModels(game, [inFlight]), levelName, 1) : [];
+    what = `${what}; while delivering assets/${inFlight}${est ? ` (estimated ${(est.bytes / 1e6).toFixed(1)} MB on ${levelName})` : ''}`;
+  }
+  const loaded = snapshot?.loadedFiles;
+  if (game && loaded?.length) {
+    const [top] = heaviestModels(weighModels(game, loaded), levelName, 1);
+    if (top) what = `${what}; heaviest loaded model: ${top.path} (estimated ${(top.bytes / 1e6).toFixed(1)} MB on ${levelName})`;
+  }
+  return { what, fix };
+}
+
 // Seconds for one answer: drawing in software on a busy computer takes its time.
 const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 export class Stage {
   static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files, ownEnd, card = false }) {
     const s = new Stage();
     s.game = game;
+    s.level = level;
     s.found = [];
     try {
       // One after the other, and what is open is closed whatever happens: an open server or browser keeps orc from ending.
@@ -102,6 +130,8 @@ export class Stage {
     const own = this.stands === undefined ? [] : await this.ask(() => window.orc.then((x) => x.problems)).catch(() => []);
     // A shader with a mistake makes everything that uses it invalid: the mistake alone is what to mend.
     const all = [...own, ...this.found], shader = all.some((p) => p.kind === 'shader'), follows = (p) => shader && p.kind === 'card' && /due to a previous error|CreateShaderModule/.test(p.text);
+    const needsSnap = all.some((p) => p.memory || p.lost);
+    const snapshot = needsSnap && this.stands !== undefined ? await this.ask(() => window.orc.then((x) => x.snapshot?.())).catch(() => null) : null;
     const seen = new Set(), out = [];
     for (const p of all.filter((x) => !follows(x))) {
       const key = `${p.kind} ${p.text}`;
@@ -111,7 +141,8 @@ export class Stage {
       const name = p.kind === 'file' && this.game ? /^assets\/(.*) didn't come$/.exec(p.text)?.[1] : null, files = name && reader(this.game);
       if (files && !files.read(name)) { out.push({ kind: p.kind, ...files.problems()[0] }); continue; }
       const where = p.kind === 'shader' ? sourceOf(this.game, p.near) ?? `a shader, line ${p.line}` : undefined;
-      out.push({ kind: p.kind, ...(where && { where }), what: `${p.text}${p.near ? `, in: ${p.near}` : ''}`, fix: p.fix ?? FIXES[p.kind] ?? 'Look at the page\'s own messages.' });
+      const { what, fix } = enrichMemoryProblem(p, { snapshot, game: this.game, level: this.level ?? 'medium' });
+      out.push({ kind: p.kind, ...(where && { where }), what, fix });
     }
     return out;
   }
