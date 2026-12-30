@@ -419,3 +419,15 @@ test "no arm tips over on its way over the head and down again" {
     } }
     assert said == ""
 }
+test "a shoulder blade goes up with a paw that is lifted, and not with one that stands or stretches" {
+    let r = whole(beast())?
+    let (blade, paw, chest) = (index(r, "front.L.blade"), index(r, "front.L.foot"), index(r, "chest"))
+    let up = (r.bones[blade].at.1)
+    let t = acted(r, "Paw", 1.0, [Key { at: 0.4, does: [.Put("front.L", (0.035, 0.10, 0.17))] }, Key { at: 0.9, does: [.Free("front.L")] }])?
+    let (start, lifted, end) = (put_together(r, t, 0), put_together(r, t, 12), put_together(r, t, 30))
+    assert (start[blade].p.y - up).abs() < 0.0001 && (end[blade].p.y - up).abs() < 0.0001
+    assert lifted[blade].p.y - up > 0.05 * r.tall
+    assert lifted[paw].p.distance(at3(0.035, 0.10, 0.17)) < 0.0005
+    let crouched = put_together(r, acted(r, "Down", 1.0, [Key { at: 0.5, does: [.Crouch(0.5)] }])?, 30)
+    assert (crouched[blade].p.y - crouched[chest].p.y - (start[blade].p.y - start[chest].p.y)).abs() < 0.0001
+}

@@ -161,6 +161,19 @@ test "quadruped front legs drive explicit shoulder blade joints" {
             if p.distance(v(r.bones[2].at)) > 0.005 { moved_blade = true }
         }
         assert moved_blade
+        // and the paw under it stays where it stands
+        let paw = 0u64
+        for j in 0..r.names.len() { if r.names[j] == "FLPaw" { paw = j } }
+        let (worst, since, stood): (f32, Option<V3>, u64) = (0.0, .None, 0)
+        for k in 0..(walk.moments - 1) * 2 {
+            let p = put_together(r, walk, k % (walk.moments - 1))[paw].p
+            let there = at3(p.x, p.y, p.z + walk.speed * k.to_f32() / 30.0)
+            if p.y > r.bones[paw].at.1 + 0.0001 * r.tall { since = .None ; continue }
+            stood += 1
+            if since is .Some(first) { worst = high(worst, first.distance(there)) } else { since = .Some(there) }
+        }
+        assert stood > walk.moments / 2
+        assert worst < 0.0005 * r.tall
     }
     let out = moved_onto(CatWithBlades {}, raw.view_of())?
     assert std.bytes.load_u32_le(out.view_of(), 0) == 1u32
@@ -242,4 +255,58 @@ impl Moves for RopeMoves {
 test "a .Swim line that stands upright is refused onto a skeleton, too" {
     let human = external_human()
     assert std.text.contains(why_onto(RopeMoves {}, human.view_of()), "stands upright")
+}
+
+@derive(Copy)
+priv struct OneBlade { back: bool, blade: u64 }
+impl Moves for OneBlade {
+    fn figure(f: Self) -> Option<Figure> {
+        let lines: Vec<Line> = [Line { name: "arm", does: .Leg, joints: ["Upper", "Lower", "Paw"], blade: if f.blade == 0 { "Blade" } else if f.blade == 1 { "Loose" } else { "Hips" } }]
+        if f.back { lines.push(Line { name: "back", does: .Back, joints: ["Hips", "Chest"] }) }
+        .Some(Figure { lines, moves: [.Rest("Idle")] })
+    }
+}
+test "a shoulder blade that doesn't carry its leg, or glides on no back, is refused with the names of the joints" {
+    let raw = rest_bytes_of([
+        (-1, (0.0, 0.5, -0.3), "Hips"), (0, (0.0, 0.5, 0.2), "Chest"), (1, (0.1, 0.55, 0.2), "Blade"), (2, (0.1, 0.45, 0.25), "Upper"),
+        (3, (0.1, 0.25, 0.2), "Lower"), (4, (0.1, 0.02, 0.25), "Paw"), (1, (0.0, 0.7, 0.2), "Loose"),
+    ])
+    assert why_onto(OneBlade { back: true, blade: 0 }, raw.view_of()) == ""
+    for n in [1u64, 2] {
+        let said = why_onto(OneBlade { back: false, blade: n }, raw.view_of())
+        assert std.text.contains(said, if n == 1 { "names blade Loose" } else { "names blade Hips" })
+        assert std.text.contains(said, "Upper, where that leg begins, hangs on Blade")
+    }
+    let said = why_onto(OneBlade { back: false, blade: 0 }, raw.view_of())
+    assert std.text.contains(said, "names blade Blade")
+    assert std.text.contains(said, "no joint of a .Back line")
+}
+
+@derive(Copy)
+priv struct SpiderMoves {}
+impl Moves for SpiderMoves {
+    fn figure(f: Self) -> Option<Figure> {
+        let lines: Vec<Line> = [Line { name: "back", does: .Back, joints: ["Tail", "Front"] }]
+        for side in ["L", "R"] { for i in 0..4i32 { lines.push(Line { name: "leg$i$side", does: .Leg, joints: ["Hip$i$side", "Knee$i$side", "Foot$i$side"] }) } }
+        .Some(Figure { lines, moves: [.Go("Creep", .Walk, 0.4)] })
+    }
+}
+test "legs whose hips lie in one place are told apart by their feet, alike on both sides" {
+    let joints: Vec<(i32, (f32, f32, f32), str)> = [(-1, (0.0, 0.14, -0.14), "Tail"), (0, (0.0, 0.14, 0.08), "Front")]
+    for right in [false, true] {
+        for i in 0..4i32 {
+            let (x, z, s): (f32, f32, str) = (if right { -1.0 } else { 1.0 }, -0.18 + 0.12 * i.to_f32(), if right { "R" } else { "L" })
+            // a hair's breadth apart, and the other way round on the other side
+            let hip = 0.0002 * i.to_f32() * x
+            let at = joints.len().to_i32()
+            joints.push((0, (0.04 * x, 0.13, hip), "Hip$i$s"))
+            joints.push((at, (0.16 * x, 0.24, 0.5 * z), "Knee$i$s"))
+            joints.push((at + 1, (0.25 * x, 0.01, z), "Foot$i$s"))
+        }
+    }
+    let raw = rest_bytes_of(joints.view_of())
+    let c = if (SpiderMoves {}).figure() is .Some(some) { some } else { Figure { lines: [], moves: [] } }
+    let (r, _) = rig_onto(c, read_rest(raw.view_of())?)?
+    assert r.pairs == 4
+    for row in r.rows { if row.does == .Leg { for i in 0..4u64 { if std.text.contains(row.name, "leg$i") { assert row.pair == i } } } }
 }

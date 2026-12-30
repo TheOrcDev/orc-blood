@@ -146,3 +146,26 @@ test "eyes: what is in the hand stays before the eyes and turns with them" {
     let tipped = Camera { up: turn_about(c.ahead, -0.3).apply(c.up), ..c }
     assert near3(tipped.turned_as().apply(UP), tipped.up) && near3(tipped.turned_as().apply(AHEAD), tipped.ahead)
 }
+
+test "eyes: a long slope keeps the view at head height in both directions" {
+    for slope in [20.0f32, 35.0, 44.0] {
+        let level = up_and_over(slope, 0.3)
+        let hero = stood(vec3(0.0, 0.0, -4.0), level)
+        hero.steer.speed = 5.0
+        let e = eyes(hero, level)
+        e.much = 0.0
+        for direction in [1.0f32, -1.0] {
+            let counted = 0u64
+            for _ in 0..160u64 {
+                hero.step(AHEAD.times(direction), false, false, level)
+                e.step(hero, 0.0, 0.0, level)
+                if hero.at.z < -8.0 && hero.at.z > -12.0 {
+                    counted += 1
+                    let miss = e.seen(1.0).at.y - hero.at.y - e.high
+                    assert miss.abs() < 0.002
+                }
+            }
+            assert counted > 40
+        }
+    }
+}

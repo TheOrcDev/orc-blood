@@ -1,0 +1,171 @@
+namespace plain
+
+/// Takes turns until there is none, and gives the places that came out from `from` on.
+priv fn file_turns(mut o: Order, from: u64, surfaces: u64, begun: bool, unpacking: u64) -> Vec<u64> {
+    let i = from
+    while o.has(i, surfaces, begun, unpacking) { i += 1 }
+    [o.asked[k] for k in from..i]
+}
+
+test "without later ones everything is asked for at once, in its order" {
+    let o = order_of(4, [])
+    assert file_turns(mut o, 0, 0, false, 0) == [0u64, 1, 2, 3]
+    assert file_turns(mut o, 4, 0, true, 0).is_empty()
+    // a surface comes when the painter wants one, behind all others
+    assert file_turns(mut o, 4, 2, true, 0) == [4u64, 5]
+    o.shows([0, 1, 2, 3, 4, 9])
+    assert o.lacks.is_empty()
+}
+
+test "later ones wait for the first step, and three at a time come" {
+    let o = order_of(7, [6, 1, 2, 3, 4])
+    assert file_turns(mut o, 0, 0, false, 0) == [0u64, 5]
+    assert file_turns(mut o, 2, 0, true, 0) == [6u64, 1, 2]
+    assert file_turns(mut o, 5, 0, true, 0).is_empty()
+    o.came(3)
+    // not while there is much to unpack
+    assert file_turns(mut o, 5, 0, true, 5).is_empty()
+    assert file_turns(mut o, 5, 0, true, 4) == [3u64]
+    o.came(2) ; o.came(4) ; o.came(5)
+    assert file_turns(mut o, 6, 0, true, 0) == [4u64]
+    o.came(6)
+    assert file_turns(mut o, 7, 0, true, 0).is_empty()
+}
+
+test "what a picture lacks goes before all others, also before the first step" {
+    let o = order_of(6, [1, 2, 3, 4, 5])
+    assert file_turns(mut o, 0, 0, false, 0) == [0u64]
+    o.shows([0, 5, 5])
+    assert o.lacks == [5u64]
+    assert file_turns(mut o, 1, 0, false, 9) == [5u64]
+    // it is on its way, and nothing else is asked for beside it
+    assert file_turns(mut o, 2, 0, true, 0).is_empty()
+    // three are on their way, and a fourth is needed
+    o.is_done(5) ; o.came(1) ; o.shows([0, 5])
+    assert o.lacks.is_empty()
+    assert file_turns(mut o, 2, 0, true, 0) == [1u64, 2, 3]
+    o.shows([4])
+    assert file_turns(mut o, 5, 0, true, 0) == [4u64]
+}
+
+test "a file that never comes holds no picture for ever" {
+    let o = order_of(2, [1])
+    let _ = file_turns(mut o, 0, 0, true, 0)
+    o.shows([1])
+    assert o.lacks == [1u64]
+    o.came(1) ; o.is_done(1)
+    assert o.lacks.is_empty()
+    o.shows([1])
+    assert o.lacks.is_empty()
+}
+
+test "a name that stands there twice, or a place that isn't there, is asked for once or never" {
+    let o = order_of(3, [2, 2, 7])
+    assert file_turns(mut o, 0, 0, true, 0) == [0u64, 1, 2]
+}
+
+test "pictures are unpacked in turn, and first those that are lacking" {
+    let o = order_of(5, [3, 4])
+    assert o.job_of([0, 0, 3, 4]) == 0
+    o.shows([4])
+    assert o.job_of([0, 0, 3, 4, 4]) == 3
+    // its file is here, and its pictures are on their way already
+    assert o.job_of([0, 3]) == 0
+}
+
+/// A triangle with a picture of 2 by 2, as a .glb.
+priv const TRIANGLE: str = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],"images":[{"bufferView":4,"mimeType":"image/png"}],"buffers":[{"byteLength":184}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36},{"buffer":0,"byteOffset":72,"byteLength":24},{"buffer":0,"byteOffset":96,"byteLength":12},{"buffer":0,"byteOffset":108,"byteLength":73}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},{"bufferView":3,"componentType":5125,"count":3,"type":"SCALAR"}]}"#
+priv const DOT: [u8; 73] = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0, 253, 212, 154, 115, 0, 0, 0, 16, 73, 68, 65, 84, 120, 156, 99, 56, 17, 165, 1, 68, 12, 16, 10, 0, 38, 166, 5, 41, 201, 58, 205, 198, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+priv fn triangle() -> Vec<u8> {
+    let bin = std.bytes.Bytes.new()
+    for x in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0] { bin.push_u32_le(x.to_bits()) }
+    for i in [0u32, 1, 2] { bin.push_u32_le(i) }
+    bin.push_bytes(DOT)
+    while bin.view_of().len() % 4 != 0 { bin.push_byte(0) }
+    let text = TRIANGLE.clone()
+    while text.len() % 4 != 0 { text = "$text " }
+    let b = std.bytes.Bytes.new()
+    for n in [0x46546c67u32, 2, (28 + text.len() + bin.view_of().len()).to_u32(), text.len().to_u32(), 0x4e4f534a] { b.push_u32_le(n) }
+    b.push_bytes(std.bytes.of_str(text))
+    b.push_u32_le(bin.view_of().len().to_u32())
+    b.push_u32_le(0x004e4942)
+    b.push_bytes(bin.view_of())
+    b.view_of().to_vec()
+}
+
+/// Its first model is there from the beginning, its second from the second step on.
+priv struct TwoRooms { steps: u32 }
+impl kit.Game for TwoRooms {
+    fn about() -> kit.About { kit.about("Two Rooms").model("first.glb").model("second.glb").model("third.glb").later(["second.glb", "nowhere.glb"]) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { TwoRooms { steps: 0 } }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.steps += 1 }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+        if g.steps >= 2 { p.add(kit.Thing { shape: .Model(1), at: kit.Vec3 {} }) }
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(_g: Self, mut _n: kit.Numbers) {}
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+priv fn wanted(h: u64, i: u32) -> str {
+    let out: Vec<u8> = Vec.filled(64, 0u8)
+    let n = want<TwoRooms>(h, i, mut out).to_u64()
+    if (try std.text.from_utf8_slice(out[0..n])) is .Ok(t) { t.clone() } else { "?" }
+}
+/// Unpacks what waits for it. How many pictures that were.
+priv fn unpacks(h: u64) -> u32 {
+    let (work, n) = (Vec.filled(100000, 0u8), 0u32)
+    while true {
+        let long = job<TwoRooms>(h, mut work).to_u64()
+        if long == 0 { return n }
+        job_done<TwoRooms>(h, texture.run_job(work[0..long]))
+        n += 1
+    }
+    n
+}
+/// How long the commands of a picture are, and whether it ends on the screen.
+priv fn room_painted(h: u64) -> u32 {
+    clear<TwoRooms>(h)
+    draw<TwoRooms>(h, 320, 180, 1.0)
+    let none: Vec<u8> = []
+    commands<TwoRooms>(h, mut none)
+}
+
+test "a picture that lacks a later file isn't drawn, and the game waits until that one is here with its pictures" {
+    let h = new_game<TwoRooms>(1, 1)
+    // the names in between keep their numbers; only the order in which they come is another one
+    assert wanted(h, 0) == "first.glb" && wanted(h, 1) == "third.glb" && wanted(h, 2) == ""
+    let bytes = triangle()
+    file<TwoRooms>(h, 0, 1, bytes)
+    file<TwoRooms>(h, 1, 1, bytes)
+    assert unpacks(h) == 2
+    assert room_painted(h) > 1000 && waits<TwoRooms>(h) == 0
+    step<TwoRooms>(h, kit.Moves {})
+    assert wanted(h, 2) == "second.glb" && wanted(h, 3) == ""
+    assert room_painted(h) > 100 && waits<TwoRooms>(h) == 0
+    step<TwoRooms>(h, kit.Moves {})
+    assert room_painted(h) == 0 && waits<TwoRooms>(h) == 1
+    // its shape alone is not enough
+    file<TwoRooms>(h, 2, 1, bytes)
+    clear<TwoRooms>(h)
+    assert waits<TwoRooms>(h) == 1 && room_painted(h) == 0
+    assert unpacks(h) == 1 && waits<TwoRooms>(h) == 0
+    assert room_painted(h) > 100
+    let said: Vec<u8> = Vec.filled(400, 0u8)
+    let n = problem<TwoRooms>(h, mut said).to_u64()
+    assert (try std.text.from_utf8_slice(said[0..n])) is .Ok(t) && t.contains("nowhere.glb") && !t.contains("second.glb")
+    free<TwoRooms>(h)
+}
+
+test "the list of spare files follows the picture" {
+    let h = new_game<TwoRooms>(1, 1)
+    let out = Vec.filled(256, 0u8)
+    let n = spare<TwoRooms>(h, mut out).to_u64()
+    assert (try std.text.from_utf8_slice(out[0..n])) is .Ok(t) && t.contains("second.glb") && t.contains("third.glb") && !t.contains("first.glb")
+    step<TwoRooms>(h, kit.Moves {})
+    step<TwoRooms>(h, kit.Moves {})
+    let k = spare<TwoRooms>(h, mut out).to_u64()
+    assert (try std.text.from_utf8_slice(out[0..k])) is .Ok(t) && !t.contains("second.glb") && t.contains("third.glb")
+    free<TwoRooms>(h)
+}

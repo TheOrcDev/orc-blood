@@ -149,8 +149,10 @@ pub fn FirstPerson.step(mut e: FirstPerson, hero: Walker, look_x: f32, look_y: f
     e.air = std.f32.rem_euclid(e.air + 1.65 * STEP, std.f32.TAU)
     e.walks += ((if on { full } else { 0.0 }) - e.walks) * closes_in(10.0)
 
-    // a step up or down, and not a lift that carries it
-    if on && e.stood { e.lag = (e.lag - (hero.at.y - carried_to.y)).clamp(-RISE, RISE) }
+    // A ramp rises with the walk. Only a steeper change, or the edge of a level step, needs smoothing.
+    let rise = hero.at.y - carried_to.y
+    let flat = !hero.standing_static && upright(hero.ground) && (hero.ground.form is .Block { .. } || hero.ground.form is .Cylinder { .. })
+    if on && e.stood && (flat || rise.abs() > travel * 1.03 + ROUNDING) { e.lag = (e.lag - rise).clamp(-RISE, RISE) }
     e.lag -= e.lag * closes_in(14.0)
 
     e.dip = (e.dip - e.dip * closes_in(13.0)).min(-(e.landed * 0.009).min(0.085))
