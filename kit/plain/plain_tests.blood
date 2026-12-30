@@ -863,14 +863,21 @@ impl kit.Game for LampStatsGame {
     fn auto(g: Self) -> Option<kit.Moves> { .None }
 }
 
-test "draw_stats writes the last picture's things and lights as JSON" {
+test "draw_stats writes the last picture's things, light counts and drawn items as JSON" {
     let h = new_game<LampStatsGame>(1, 0)
     draw<LampStatsGame>(h, 320, 180, 1.0)
-    let buf: Vec<u8> = Vec.filled(256, 0u8)
+    let buf: Vec<u8> = Vec.filled(512, 0u8)
     let n = draw_stats<LampStatsGame>(h, mut buf)
     free<LampStatsGame>(h)
-    let want = std.bytes.of_str("{\"lights\":{\"selected\":4,\"total\":5,\"rejected\":1,\"prioritySelected\":1,\"priorityRejected\":0,\"cap\":4},\"things\":{\"total\":5,\"seen\":5}}")
-    assert same(buf[0..n.to_u64()], want)
+    let text = if (try std.text.from_utf8_slice(buf[0..n.to_u64()])) is .Ok(t) { t } else { "" }
+    assert text.contains("\"lights\":{\"selected\":4,\"total\":5,\"rejected\":1,\"prioritySelected\":1,\"priorityRejected\":0,\"cap\":4}")
+    assert text.contains("\"things\":{\"total\":5,\"seen\":5}")
+    assert text.contains("\"items\":[{\"name\":\"box\",\"buffers\":[1000],\"instances\":5,\"triangles\":60}]")
+    // item names with quotes or backslashes are JSON-escaped
+    let w = std.json.Writer.new()
+    write_item(mut w, "prop\"a\\b.glb", [1008, 1010], 3, 90)
+    let escaped = w.finish()
+    assert escaped == "{\"name\":\"prop\\\"a\\\\b.glb\",\"buffers\":[1008,1010],\"instances\":3,\"triangles\":90}"
 }
 test "the small picture replaces every reference before freeing the large one and reuses both numbers" {
     let p = ready([])

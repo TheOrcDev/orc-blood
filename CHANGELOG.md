@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc speed --prices`: measures the GPU cost of each marked shader part (`// part: NAME => REPLACEMENT` ... `// end: NAME`) and the costliest drawn shapes, models, and figures on one frozen steady picture using paired ABBA WebGPU timestamp queries against a whole-vs-whole noise floor. Below-noise numbers are suppressed in both text and `--json`. `orc_draw_stats` now also reports drawn `items` (`name`, slot-0 vertex `buffers`, `instances`, `triangles`) for games using `plain`.
 - `Picture.see` opens a round view through solid things marked `opens: true` in front of a point. Their shadows and reflections stay whole.
 - Fixed medium now lights at most 864 lines and restores contrast as the picture grows to the screen. High stops drawing extra lines above 1440 and always covers the screen. The automatic pace keeps its steps.
 - Solid models and figures with normal maps can skip the surface patterns. A lamp out of reach and the sun behind a solid face take less work. Nothing to change in a game.

@@ -478,3 +478,23 @@ priv fn figure_passes(mut p: Painter, slots: Vec<render.VertexSlot>) {
         p.out.pipeline(CUT_FIGURES + pass, render.Pipeline { shader, layouts: [FIGURE_LAYOUT, if pass == 2 { p.light.cast_layout() } else { FRAME_LAYOUT }, SURFACE_LAYOUT], slots: cut.clone(), depth: .Some(.Less), depth_bias: 2, cull: 0 })
     }
 }
+
+/// One figure role drawn in the last picture, for `draw_stats`.
+struct DrawnFigure { file: str, buffer: u32, instances: u32, triangles: u64 }
+fn Cast.drawn_items(c: Cast) -> Vec<DrawnFigure> {
+    let out: Vec<DrawnFigure> = []
+    let parts = c.crew.parts()
+    if parts.is_empty() { return out }
+    for r in c.roles {
+        if r.guest.is_empty() { continue }
+        let g = r.guest[0]
+        let (instances, triangles) = (0u32, 0u64)
+        for part in parts {
+            if part.kind != g.kind || part.many == 0 { continue }
+            if part.many > instances { instances = part.many }
+            triangles += (part.count.to_u64() / 3) * part.many.to_u64()
+        }
+        if instances > 0 { out.push(DrawnFigure { file: r.file.clone(), buffer: g.corners, instances, triangles }) }
+    }
+    out
+}

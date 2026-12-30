@@ -1,0 +1,360 @@
+// orc speed --prices: WGSL markers, timestamp validation, paired ABBA noise floor, top-N coverage, refusals, and software WebGPU verification.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { throwAway } from '../lib/cache.mjs';
+import { create } from '../lib/new.mjs';
+import { MAX_ITEMS, PART_NOTES, abbaDeltas, classifyDelta, formatPrices, measurePrices, median, pickItems } from '../lib/prices.mjs';
+import { build } from '../lib/project.mjs';
+import { Stage } from '../lib/stage.mjs';
+import { applyPart, parseParts, sumTimestamps } from '../web/host.js';
+import { game } from './kit.mjs';
+
+const g = game();
+after(() => g.end());
+
+const PLAIN_DIR = path.join(import.meta.dirname, '../../kit/plain');
+
+test('every kit/plain/*.wgsl marker parses cleanly and covers all documented engine parts', () => {
+  const found = new Set();
+  for (const name of fs.readdirSync(PLAIN_DIR).filter((f) => f.endsWith('.wgsl'))) {
+    const code = fs.readFileSync(path.join(PLAIN_DIR, name), 'utf8');
+    const { parts, errors } = parseParts(code);
+    assert.deepEqual(errors, [], `${name} has malformed markers: ${errors.join('; ')}`);
+    for (const p of parts) {
+      found.add(p.name);
+      const applied = applyPart(code, p.name);
+      assert.equal(applied.errors.length, 0);
+      assert.ok(applied.count >= 1, `${name}: applying ${p.name} did nothing`);
+    }
+  }
+  for (const expected of Object.keys(PART_NOTES)) {
+    assert.ok(found.has(expected), `missing WGSL marker for "${expected}"`);
+  }
+});
+
+test('malformed // part: markers are rejected with explicit errors', () => {
+  const cases = [
+    ['// part: haze\nreturn c;\n// end: haze', /missing =>/],
+    ['// part:   => return c;\n// end: haze', /empty name/],
+    ['// part: a =>\n// part: b =>\n// end: b\n// end: a', /nested/],
+    ['// part: a =>\n// end:', /empty name/],
+    ['// end: stray', /stray/],
+    ['// part: a =>\n// end: b', /does not match/],
+    ['// part: a =>\nx = 1;', /unclosed/],
+  ];
+  for (const [wgsl, match] of cases) {
+    const parsed = parseParts(wgsl);
+    assert.ok(parsed.errors.length > 0, `expected error for: ${wgsl}`);
+    assert.match(parsed.errors.join('; '), match);
+    const applied = applyPart(wgsl, 'a');
+    assert.equal(applied.count, 0);
+    assert.ok(applied.errors.length > 0);
+  }
+});
+
+test('sumTimestamps validates GPU nanosecond pass pairs and rejects invalid timings', () => {
+  assert.deepEqual(sumTimestamps(new BigUint64Array([1000n, 2_500_000n, 3_000_000n, 3_000_000n]), 2), { valid: true, ms: 2.499 });
+  assert.equal(sumTimestamps(new BigUint64Array([0n, 0n, 0n, 0n]), 2).valid, false);
+  assert.equal(sumTimestamps(new BigUint64Array([5000n, 4000n]), 1).valid, false);
+  assert.equal(sumTimestamps(new BigUint64Array([0n, 70_000_000_000n]), 1).valid, false);
+  assert.equal(sumTimestamps(new BigUint64Array([]), 0).valid, false);
+});
+
+test('ABBA pairing cancels linear drift and noise classification suppresses below-noise numbers in JSON and text', () => {
+  // Linear drift of +0.1 ms per half-block cancels in ((a1+a2)/2) - ((b1+b2)/2)
+  const deltas = abbaDeltas([
+    { a1: 10.0, b1: 8.1, b2: 8.2, a2: 10.3 },
+    { a1: 10.4, b1: 8.5, b2: 8.6, a2: 10.7 },
+  ]);
+  assert.ok(Math.abs(median(deltas) - 2.0) < 1e-9);
+  assert.deepEqual(classifyDelta(0.11, 10, 0.15), { belowNoise: true, ms: null, share: null });
+  assert.deepEqual(classifyDelta(-0.15, 10, 0.15), { belowNoise: true, ms: null, share: null });
+  assert.deepEqual(classifyDelta(2.0, 10, 0.15), { belowNoise: false, ms: 2, share: 20 });
+
+  const cov = pickItems(Array.from({ length: 15 }, (_, i) => ({ name: `m${i}.glb`, buffers: [1000 + i * 2], instances: 1, triangles: (i + 1) * 100 })), MAX_ITEMS);
+  assert.equal(cov.measured, 12);
+  assert.equal(cov.total, 15);
+  assert.equal(cov.label, 'costliest measured');
+  assert.equal(cov.picked[0].name, 'm14.glb');
+
+  const lines = formatPrices({
+    card: 'Mock GPU', size: '1920x1080', level: 'medium', seed: '1', step: 60, at: 1, counts: true,
+    whole: { ms: 10, noiseMs: 0.15, passes: 8, draws: 12, triangles: 5000 },
+    parts: [
+      { name: 'sun shadow sampling', ms: 2.0, share: 20.0, belowNoise: false, swappedPipelines: 2, note: PART_NOTES['sun shadow sampling'] },
+      { name: 'haze', ms: null, share: null, belowNoise: true, swappedPipelines: 3, note: PART_NOTES.haze },
+    ],
+    inactiveParts: ['sea shading'],
+    items: [
+      { name: 'm14.glb', instances: 1, triangles: 1500, skippedDraws: 2, ms: 1.2, share: 12.0, belowNoise: false },
+      { name: 'm13.glb', instances: 1, triangles: 1400, skippedDraws: 2, ms: null, share: null, belowNoise: true },
+    ],
+    itemsCoverage: { measured: 12, total: 15, label: 'costliest measured', triangleShare: 95.0 },
+  });
+  const text = lines.join('\n');
+  assert.match(text, /Costliest measured items \(measured 12 of 15 by triangles, 95% of triangles\)/);
+  assert.match(text, /\(below noise\)\s+haze/);
+  assert.match(text, /\(below noise\)\s+m13\.glb/);
+  assert.doesNotMatch(text, /total shader/i);
+});
+
+test('wrong --prices CLI combinations are refused before building', async () => {
+  for (const [args, what] of [
+    [['--prices', '--least', '60'], /--least doesn't go with --prices/],
+    [['--prices', '--at', '1s', '--at', '2s'], /one moment at a time/],
+  ]) {
+    const { code, json } = await g.orc('speed', ...args, '--json');
+    assert.equal(code, 2);
+    assert.match(JSON.stringify(json), what);
+  }
+});
+
+test('measurePrices refuses unsupported timestamp-query, handles absent stats, malformed markers, whole/whole control and top-N coverage', async () => {
+  // 1. Unsupported timestamp-query
+  const noTimer = { stands: true, do: async (k) => (k === 'card' ? { fallback: false, name: 'Test GPU', timestamps: false } : null), problems: async () => [] };
+  await assert.rejects(() => measurePrices(noTimer, { play: null, asked: [], seed: 1n, level: 'medium', size: '320x200' }), /timestamp-query/);
+
+  // 2. Malformed markers fail cleanly
+  const badMarkers = {
+    stands: true,
+    problems: async () => [],
+    do: async (k) => {
+      if (k === 'card') return { fallback: false, name: 'Test GPU', timestamps: true };
+      if (k === 'go') return { gone: 60, over: false };
+      if (k === 'freeze') return { step: 60, passes: 4, draws: 5, instances: 5, triangles: 100, usedPipelines: 2, hasStats: false, items: [], parts: [], inactiveParts: [], markerErrors: [{ shader: 10, error: 'line 4: unclosed // part: haze' }] };
+      return true;
+    },
+  };
+  const badRes = await measurePrices(badMarkers, { play: null, asked: [], seed: 1n, level: 'medium', size: '320x200', pause: async () => {} });
+  assert.equal(badRes.verdict, 'fail');
+  assert.match(JSON.stringify(badRes.problems), /unclosed \/\/ part: haze/);
+
+  // 3. Absent drawStats works cleanly and records unchecked note
+  let callIdx = 0;
+  const noStats = {
+    stands: true,
+    problems: async () => [],
+    do: async (k, arg) => {
+      if (k === 'card') return { fallback: false, name: 'Test GPU', timestamps: true };
+      if (k === 'go') return { gone: arg, over: false };
+      if (k === 'freeze') return { step: 60, passes: 4, draws: 8, instances: 8, triangles: 200, usedPipelines: 2, hasStats: false, items: [], parts: ['lamps', 'haze'], inactiveParts: ['sea shading'], markerErrors: [] };
+      if (k === 'priceWarm') return { ok: true, swappedPipelines: arg?.part ? 2 : 0, swappedShaders: arg?.part ? 1 : 0, skippedDraws: 0, keptDraws: 8, errors: [] };
+      if (k === 'priceRun') {
+        callIdx += 1;
+        // Whole/whole control has ±0.10 ms block jitter between first and middle halves -> noiseMs = 0.10
+        const phase = (callIdx - 1) % 4;
+        const jitter = (phase === 0 || phase === 3) ? 0.05 : -0.05;
+        const base = arg?.part === 'lamps' ? 7.5 : arg?.part === 'haze' ? 9.98 : 10.0;
+        return { samples: [{ valid: true, ms: base + jitter }], drawn: { passes: 4, draws: 8 } };
+      }
+      return true;
+    },
+  };
+  const r = await measurePrices(noStats, { play: null, asked: [], seed: 1n, level: 'medium', size: '320x200', rounds: 3, reps: 1, pause: async () => {} });
+  assert.equal(r.verdict, 'pass');
+  assert.equal(r.step, 60);
+  assert.equal(r.itemsCoverage.label, 'unavailable');
+  assert.equal(r.itemsCoverage.measured, 0);
+  assert.equal(r.itemsCoverage.triangleShare, null);
+  assert.ok(r.unchecked.some((u) => /orc_draw_stats/.test(u)));
+  const lamps = r.parts.find((p) => p.name === 'lamps');
+  const haze = r.parts.find((p) => p.name === 'haze');
+  assert.equal(lamps.belowNoise, false);
+  assert.ok(lamps.ms > 2.0);
+  assert.equal(haze.belowNoise, true);
+  assert.equal(haze.ms, null, 'below-noise delta must be null in JSON');
+  assert.equal(haze.share, null);
+
+  // 3b. Active part with 0 swapped pipelines is reported explicitly, and unskipped items are excluded from itemsCoverage.measured
+  const edgeStage = {
+    stands: true,
+    problems: async () => [],
+    do: async (k, arg) => {
+      if (k === 'card') return { fallback: false, name: 'Test GPU', timestamps: true };
+      if (k === 'go') return { gone: arg, over: false };
+      if (k === 'freeze') return { step: 60, passes: 4, draws: 10, instances: 10, triangles: 300, usedPipelines: 2, hasStats: true, items: [{ name: 'a.glb', buffers: [1000], instances: 1, triangles: 200 }, { name: 'stale.glb', buffers: [1002], instances: 1, triangles: 100 }], parts: ['ghost'], inactiveParts: [], markerErrors: [] };
+      if (k === 'priceWarm') {
+        if (arg?.part === 'ghost') return { ok: true, swappedPipelines: 0, swappedShaders: 0, skippedDraws: 0, keptDraws: 10, errors: [] };
+        if (arg?.skipBuffers?.[0] === 1002) return { ok: true, swappedPipelines: 0, swappedShaders: 0, skippedDraws: 0, keptDraws: 10, errors: [] };
+        return { ok: true, swappedPipelines: 0, swappedShaders: 0, skippedDraws: arg?.skipBuffers ? 2 : 0, keptDraws: arg?.skipBuffers ? 8 : 10, errors: [] };
+      }
+      if (k === 'priceRun') return { samples: [{ valid: true, ms: arg?.skipBuffers?.[0] === 1000 ? 8.0 : 10.0 }], drawn: { passes: 4, draws: 10 } };
+      return true;
+    },
+  };
+  const er = await measurePrices(edgeStage, { play: null, asked: [], seed: 1n, level: 'medium', size: '320x200', rounds: 3, reps: 1, pause: async () => {} });
+  assert.equal(er.verdict, 'pass');
+  assert.equal(er.parts.length, 1);
+  assert.equal(er.parts[0].name, 'ghost');
+  assert.equal(er.parts[0].notActive, true);
+  assert.equal(er.parts[0].swappedPipelines, 0);
+  assert.equal(er.parts[0].ms, null);
+  assert.match(er.lines.join('\n'), /\(not swapped\)\s+ghost/);
+  assert.equal(er.itemsCoverage.measured, 1, 'unskipped stale item must not count in itemsCoverage.measured');
+  assert.equal(er.itemsCoverage.total, 2);
+  assert.equal(er.itemsCoverage.triangleShare, 66.7);
+
+  // 4. Play defaults to midpoint and reports costliest-measured coverage when >12 items
+  const manyItems = Array.from({ length: 14 }, (_, i) => ({ name: `rock_${i}.glb`, buffers: [1000 + i * 2], instances: 2, triangles: (i + 1) * 500 }));
+  let stepNow = 0;
+  const playStage = {
+    stands: true,
+    problems: async () => [],
+    do: async (k, arg) => {
+      if (k === 'card') return { fallback: false, name: 'Test GPU', timestamps: true };
+      if (k === 'again') { stepNow = 0; return true; }
+      if (k === 'go') {
+        const take = Math.min(arg, 240 - stepNow);
+        stepNow += take;
+        return { gone: take, over: stepNow >= 240 };
+      }
+      if (k === 'freeze') return { step: stepNow, passes: 4, draws: 30, instances: 40, triangles: 52500, usedPipelines: 2, hasStats: true, items: manyItems, parts: [], inactiveParts: [], markerErrors: [] };
+      if (k === 'priceWarm') return { ok: true, swappedPipelines: 0, swappedShaders: 0, skippedDraws: arg?.skipBuffers ? 2 : 0, keptDraws: arg?.skipBuffers ? 28 : 30, errors: [] };
+      if (k === 'priceRun') {
+        const big = arg?.skipBuffers?.[0] === 1026;
+        return { samples: [{ valid: true, ms: big ? 8.0 : 10.0 }], drawn: { passes: 4, draws: 30 } };
+      }
+      return true;
+    },
+  };
+  const pr = await measurePrices(playStage, { play: { seed: 3n, level: 1, orders: [] }, playName: 'mid', asked: [], seed: 3n, level: 'medium', size: '320x200', rounds: 3, reps: 1, pause: async () => {} });
+  assert.equal(pr.verdict, 'pass');
+  assert.equal(pr.step, 120, 'play without --at measures midpoint');
+  assert.equal(pr.itemsCoverage.label, 'costliest measured');
+  assert.equal(pr.itemsCoverage.measured, 12);
+  assert.equal(pr.itemsCoverage.total, 14);
+  assert.equal(pr.items[0].name, 'rock_13.glb');
+  assert.equal(pr.items[0].ms, 2);
+});
+
+test('software WebGPU: every kit/plain WGSL part compiles cleanly and changes pixels, and slot-0 item skip keeps non-target draws alive', async () => {
+  // Scaffold a real kit/plain game via orc new and draw a picture exercising all 10 WGSL markers and multiple shapes sharing passes.
+  const src = `namespace game
+pub struct Play { t: f32 = 0.0 }
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Price Probe") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Play {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.t += kit.STEP }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.0, 4.5, 11.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
+        p.sun = kit.vec3(0.6, 0.5, -0.7)
+        p.sun_color = kit.rgb(0xFFE4B5)
+        p.sky = kit.rgb(0x3B6EA5)
+        p.horizon = kit.rgb(0xB8CFE5)
+        p.shade = 0.5
+        p.haze = 24.0
+        p.bloom = 1.6
+        p.wet = .Some(kit.Wet { level: 0.0, much: 0.85 })
+        p.sea = .Some(kit.Sea { level: -0.35, color: kit.rgb(0x164B60), waves: 0.7, clear: 2.0 })
+        p.beams = .Some(kit.Beams { much: 0.65, reach: 20.0 })
+        // wet stone floor in foreground
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.25, 2.5), size: kit.vec3(9.0, 0.5, 7.0), color: kit.rgb(0x88847B), stuff: .Stone, rough: 0.45 })
+        // shadow-casting pillar, glowing box, ball and cylinder sharing the same passes
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-2.0, 1.5, 1.5), size: kit.vec3(1.4, 3.0, 1.4), color: kit.rgb(0xA65E3E), stuff: .Brick, rough: 0.7 })
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(2.4, 1.3, 1.0), size: kit.vec3(1.0, 2.4, 1.0), color: kit.rgb(0xFFF0B0), glow: 6.0 })
+        // crisp shallow-angle (8 deg) dark bar against a bright backdrop so FXAA ("smooth edges") has long stair-steps
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-1.4, 2.6, 5.2), size: kit.vec3(2.6, 1.6, 0.2), color: kit.rgb(0xFFFFFF), glow: 0.9, lights: false })
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-1.4, 2.6, 6.2), size: kit.vec3(2.4, 0.28, 0.2), turn: kit.turn_about(kit.AHEAD, kit.degrees(8.0)), color: kit.rgb(0x020204), rough: 0.95, shaded: false })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.0, 1.2, 2.5), size: kit.vec3(1.6, 1.6, 1.6), color: kit.rgb(0x2F70AF), stuff: .Metal, rough: 0.15, metal: 0.9 })
+        p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(1.5, 1.0, 4.0), size: kit.vec3(0.9, 2.0, 0.9), color: kit.rgb(0x4E8A44), stuff: .Wood, rough: 0.6 })
+        p.lamp(kit.vec3(-0.5, 1.8, 3.5), kit.rgb(0xFF5522), 9.0, 2.8)
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.number("t", g.t) }
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+`;
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-prices-probe-'));
+  try {
+    const mk = await create([at, '--from', 'space']);
+    assert.equal(mk.verdict, 'pass', JSON.stringify(mk));
+    const gameDir = path.join(at, 'game');
+    for (const f of fs.readdirSync(gameDir)) if (f.endsWith('.blood') && f !== 'web.blood' && f !== 'package.blood') fs.rmSync(path.join(gameDir, f));
+    fs.writeFileSync(path.join(gameDir, 'game.blood'), src);
+    const made = await build(at);
+    assert.ok(made.module, JSON.stringify(made.problems));
+
+    // Ordinary page never requests timestamp-query
+    const plainStage = await Stage.open(at, made.bytes, { width: 320, height: 180, seed: 1n, level: 'medium', card: false, prices: false });
+    try {
+      const card = await plainStage.do('card');
+      assert.equal(card.timestamps, false);
+    } finally { await plainStage.close(); }
+
+    // Prices page freezes one steady picture and verifies all 10 WGSL parts + slot-0 item skip
+    const stage = await Stage.open(at, made.bytes, { width: 320, height: 180, seed: 1n, level: 'high', card: false, prices: true });
+    try {
+      const frozen = await stage.do('freeze');
+      assert.ok(frozen, JSON.stringify(await stage.problems()));
+      assert.deepEqual(frozen.markerErrors, []);
+      assert.equal(frozen.hasStats, true);
+      assert.ok(frozen.passes >= 8);
+      for (const expected of Object.keys(PART_NOTES)) {
+        assert.ok(frozen.parts.includes(expected), `expected "${expected}" active in frozen picture, got: ${frozen.parts.join(', ')}`);
+      }
+      const ball = frozen.items.find((it) => it.name === 'ball');
+      const box = frozen.items.find((it) => it.name === 'box');
+      const cyl = frozen.items.find((it) => it.name === 'cylinder');
+      assert.ok(ball && box && cyl, `expected box/ball/cylinder in draw_stats items, got: ${JSON.stringify(frozen.items)}`);
+      assert.notEqual(ball.buffers[0], box.buffers[0]);
+      assert.notEqual(ball.buffers[0], cyl.buffers[0]);
+
+      const basePng = await stage.bare();
+      for (const part of Object.keys(PART_NOTES)) {
+        const warm = await stage.do('priceWarm', { part });
+        assert.ok(warm && warm.ok, `part "${part}" failed to compile: ${JSON.stringify(warm?.errors)}`);
+        assert.ok(warm.swappedPipelines > 0, `part "${part}" swapped 0 pipelines`);
+        const varPng = await stage.bare();
+        const diff = await stage.differ(basePng, varPng);
+        assert.ok(diff > 0, `part "${part}" produced identical pixels (diff=${diff})`);
+      }
+
+      // Skip only the ball: target draws are skipped, non-target draws (box, cylinder, sky, sea, beams, etc.) survive
+      const skipWarm = await stage.do('priceWarm', { skipBuffers: ball.buffers });
+      assert.ok(skipWarm && skipWarm.ok);
+      assert.ok(skipWarm.skippedDraws > 0, 'ball should skip at least one draw');
+      assert.ok(skipWarm.keptDraws > 0, 'non-target draws must survive');
+      assert.equal(skipWarm.keptDraws + skipWarm.skippedDraws, frozen.draws);
+      const skipPng = await stage.bare();
+      assert.ok((await stage.differ(basePng, skipPng)) > 0, 'skipping ball must change rendered pixels');
+
+      // Restoring whole picture matches baseline pixel-for-pixel
+      await stage.do('priceClear');
+      const restoredPng = await stage.bare();
+      assert.ok(basePng.equals(restoredPng), 'restored picture must match baseline pixel-for-pixel');
+      assert.deepEqual(await stage.problems(), []);
+    } finally { await stage.close(); }
+  } finally {
+    throwAway(at);
+  }
+});
+
+test('legacy lights-only orc_draw_stats reports hasStats false (items unavailable) while malformed items fails', async () => {
+  const lightsOnly = game(({ swap }) => swap('game/web.blood', '@export("orc_words")', '@export("orc_draw_stats")\npub fn c_draw_stats(_h: u64, mut out: [u8]) -> u32 {\n    copy_out(mut out, std.bytes.of_str("{\\"lights\\":{\\"selected\\":1,\\"total\\":1,\\"rejected\\":0,\\"prioritySelected\\":0,\\"priorityRejected\\":0,\\"cap\\":4}}"))\n}\n@export("orc_words")'));
+  const bad = game(({ swap }) => swap('game/web.blood', '@export("orc_words")', '@export("orc_draw_stats")\npub fn c_draw_stats(_h: u64, mut out: [u8]) -> u32 {\n    copy_out(mut out, std.bytes.of_str("{\\"items\\":[{\\"name\\":\\"\\",\\"buffers\\":[]}]}"))\n}\n@export("orc_words")'));
+  try {
+    const lo = await build(lightsOnly.at);
+    assert.ok(lo.module, JSON.stringify(lo.problems));
+    const loStage = await Stage.open(lightsOnly.at, lo.bytes, { width: 160, height: 100, seed: 1n, level: 'low', card: false, prices: true });
+    try {
+      const frozen = await loStage.do('freeze');
+      assert.ok(frozen);
+      assert.equal(frozen.hasStats, false, 'lights-only orc_draw_stats without items must report hasStats=false');
+      assert.deepEqual(frozen.items, []);
+    } finally { await loStage.close(); }
+
+    const made = await build(bad.at);
+    assert.ok(made.module, JSON.stringify(made.problems));
+    const stage = await Stage.open(bad.at, made.bytes, { width: 160, height: 100, seed: 1n, level: 'low', card: false, prices: true });
+    try {
+      const frozen = await stage.do('freeze');
+      assert.equal(frozen, null);
+      const probs = await stage.problems();
+      assert.match(JSON.stringify(probs), /orc_draw_stats\.items/);
+    } finally { await stage.close(); }
+  } finally { lightsOnly.end(); bad.end(); }
+});
