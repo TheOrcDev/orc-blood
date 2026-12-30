@@ -82,9 +82,13 @@ export class Sounds {
    *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. Sounds with `preload: true` may be loaded earlier via `preload()`. */
   constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store } = {}) {
     Object.assign(this, { list, byName: new Map(list.map((s) => [s.name, s])), make, told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), stats: { requested: 0, started: 0, droppedLate: 0, unavailable: 0, byName: Object.create(null), recentDrops: [] }, Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, out: null, buses: null, ducks: null, mixLevels: fullMix(), ducked: false, camera: null, places: false });
+    this.rememberMute(keep, store);
+  }
+  rememberMute(keep, store) {
     // A game that uses M itself can't be unmuted, so it doesn't ask what another game on this address was told.
     this.store = !keep ? null : store ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
-    try { this.off = this.store?.getItem('orc sound') === 'off'; } catch { this.off = false; }
+    this.off = this.safe(() => this.store?.getItem('orc sound')) === 'off';
+    this.applyMute();
   }
   channelOf(name) { return channelOf(this.byName.get(name)); }
   ofName(name) { return this.stats.byName[name] ??= { requested: 0, started: 0, droppedLate: 0, unavailable: 0 }; }
@@ -231,8 +235,11 @@ export class Sounds {
   mute(off = !this.off) {
     this.off = off;
     this.safe(() => this.store?.setItem('orc sound', off ? 'off' : 'on'));
-    this.safe(() => this.out?.gain.setTargetAtTime(off ? 0 : 0.9, this.ctx.currentTime, SOFT));
+    this.applyMute();
     return off;
+  }
+  applyMute() {
+    this.safe(() => this.out?.gain.setTargetAtTime(this.off ? 0 : 0.9, this.ctx.currentTime, SOFT));
   }
   buffer(name) {
     const had = this.buffers.get(name), made = this.ready.get(name);
