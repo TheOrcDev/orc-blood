@@ -196,6 +196,9 @@ test "asked for all at once a crowd parts to the last bit as one by one" {
             assert all[k].x.to_bits() == one.x.to_bits() && all[k].y.to_bits() == one.y.to_bits() && all[k].z.to_bits() == one.z.to_bits()
         }
     }
+    // an ordinary crowd is never asked one by one, which would only be slow and say nothing
+    let field = [vec3((k % 71).to_f32() * 0.7 - 900.0, 0.0, (k / 71).to_f32() * 0.7) for k in 0..5000u32]
+    assert in_cells(0.97, field) && !in_cells(std.f32.INFINITY, field) && !in_cells(0.97, [vec3(100000.0, 0.0, 0.0)])
     assert apart_all(0.4, []).is_empty() && apart_all(0.0, [Vec3 {}, Vec3 {}])[1] == Vec3 {}
 }
 

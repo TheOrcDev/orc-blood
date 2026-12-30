@@ -412,10 +412,7 @@ pub fn apart_all(radius: f32, places: [Vec3]) -> Vec<Vec3> {
     // A little wider than anybody reaches, so that rounding never puts two that touch two cells apart.
     let room = radius * 2.4
     let wide = room * 1.01
-    // Who stands beyond this many cells has neighbours that f32 can't tell apart any more. Then each is asked by itself.
-    let far = false
-    for p in places { if p.is_finite() && !((p.x / wide).abs() < 100000.0 && (p.z / wide).abs() < 100000.0) { far = true } }
-    if far || places.len() < 24 {
+    if places.len() < 24 || !in_cells(wide, places) {
         for k in 0..places.len() { out[k] = apart(k, radius, places) }
         return out
     }
@@ -453,6 +450,12 @@ pub fn apart_all(radius: f32, places: [Vec3]) -> Vec<Vec3> {
     }
     for k in 0..out.len() { out[k] = out[k].times(2.0) }
     out
+}
+/// Whether f32 still tells neighbours apart in cells so wide. Beyond that everybody is asked by themselves.
+priv fn in_cells(wide: f32, places: [Vec3]) -> bool {
+    if !wide.is_finite() { return false }
+    for p in places { if p.is_finite() && !((p.x / wide).abs() < 100000.0 && (p.z / wide).abs() < 100000.0) { return false } }
+    true
 }
 priv fn drawer(x: i32, z: i32, drawers: u64) -> u64 { ((x.to_i64() * 73856093) ^ (z.to_i64() * 19349663)).abs().to_u64() % drawers }
 
