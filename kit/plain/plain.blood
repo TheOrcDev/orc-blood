@@ -554,6 +554,8 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
     p.replace_picture(s.slots, s.large, head.width, if again { s.tiny } else { 0 })
     p.store.upload(p.asked[t], bytes, s.kept)
     p.saved[t] = .Some(move s)
+    let file = p.asked[t]
+    if p.store.overflows(file) { p.shrink(file) }
     true
 }
 
