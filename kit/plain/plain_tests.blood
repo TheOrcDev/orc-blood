@@ -872,7 +872,6 @@ test "draw_stats writes the last picture's things and lights as JSON" {
     let want = std.bytes.of_str("{\"lights\":{\"selected\":4,\"total\":5,\"rejected\":1,\"prioritySelected\":1,\"priorityRejected\":0,\"cap\":4},\"things\":{\"total\":5,\"seen\":5}}")
     assert same(buf[0..n.to_u64()], want)
 }
-
 test "the small picture replaces every reference before freeing the large one and reuses both numbers" {
     let p = ready([])
     p.store.budget = 22000
@@ -1042,4 +1041,24 @@ test "scenes: about omits when empty, lists when present, resets camera, keeps p
     let err: Vec<u8> = Vec.filled(256, 0u8)
     assert problem<SceneGame>(h3, mut err) > 0
     free<SceneGame>(h3)
+}
+
+test "sea foam reaches the shader clamped to 0..2, stays 0 without sea, and rejects non-finite values" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 5.0, 10.0), kit.Vec3 {}, 50.0)
+    let none_b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert frame_bytes(mut none_b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(none_b.view_of(), 67) == 0.0
+    for (asked, sent) in [(0.0f32, 0.0f32), (1.0, 1.0), (2.0, 2.0), (-1.0, 0.0), (5.0, 2.0)] {
+        q.sea = .Some(kit.Sea { foam: asked })
+        let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+        assert frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(b.view_of(), 67) == sent
+    }
+    q.sea = .Some(kit.Sea {})
+    let def_b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert frame_bytes(mut def_b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(def_b.view_of(), 67) == 1.0
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        q.sea = .Some(kit.Sea { foam: bad })
+        let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+        assert !frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0)
+    }
 }

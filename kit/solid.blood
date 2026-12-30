@@ -285,6 +285,20 @@ pub fn ray(from: Vec3, way: Vec3) -> Ray { Ray { from, way: way.unit() } }
 pub fn ray_to(from: Vec3, to: Vec3) -> Ray { ray(from, to.minus(from)) }
 pub fn Ray.point(r: Ray, far: f32) -> Vec3 { r.from.plus(r.way.times(far)) }
 
+/// Where the ray crosses the horizontal plane at height `y`. None when it runs level, leads away from `y`,
+/// or has no finite crossing point.
+pub fn Ray.at_height(r: Ray, y: f32) -> Option<Vec3> {
+    if r.way == (Vec3 {}) || !r.way.is_finite() || !r.from.is_finite() || !y.is_finite() { return .None }
+    let wy = r.way.y.to_f64()
+    if wy.abs() < 1.0e-7 { return .None }
+    let far = (y.to_f64() - r.from.y.to_f64()) / wy
+    if !far.is_finite() || far < 0.0 { return .None }
+    let x = (r.from.x.to_f64() + r.way.x.to_f64() * far).to_f32()
+    let z = (r.from.z.to_f64() + r.way.z.to_f64() * far).to_f32()
+    if !(x.is_finite() && z.is_finite()) { return .None }
+    .Some(vec3(x, y, z))
+}
+
 /// So near to a surface a ray counts as beginning on it. Far from the world's middle places are rounded more.
 priv fn skin(at: Vec3, s: Solid) -> f32 { ((at.length() + s.middle.length()) * 0.0000005).max(0.0001) }
 

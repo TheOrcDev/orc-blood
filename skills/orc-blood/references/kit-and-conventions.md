@@ -34,8 +34,8 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 
 | File | Purpose | Key calls |
 |---|---|---|
-| `vec.blood` | Vectors and rotations | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)` |
-| `solid.blood` | Collisions, rays, swept-sphere CCD | `kit.block`, `kit.ball`, `kit.cylinder`, `kit.capsule(at, radius, whole_height)`, `kit.ramp(from, to, wide, thick)`, `.turned(turn)`, `.facing(yaw)`, `.of(kit.Surface { tag: 1, grip: 0.1 })`, `hit.surface.bounce`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.first_ball(...)`, `kit.walls(...)`, `kit.room(...)` |
+| `vec.blood` | Vectors, rotations, easing | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(from, to, x)` |
+| `solid.blood` | Collisions, rays, swept-sphere CCD | `kit.block`, `kit.ball`, `kit.cylinder`, `kit.capsule(at, radius, whole_height)`, `kit.ramp(from, to, wide, thick)`, `.turned(turn)`, `.facing(yaw)`, `.of(kit.Surface { tag: 1, grip: 0.1 })`, `hit.surface.bounce`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.at_height(y)`, `.first_ball(...)`, `kit.walls(...)`, `kit.room(...)` |
 | `zone.blood` | Trigger volumes | `kit.zone(solid)`, `z.look(id, body) == .Entered` |
 | `collider.blood` | Static triangles and heights | `kit.heightfield(origin, spacing, cols, rows, heights, surface)`, `hills.sample(x, z)`, `kit.mesh_collider(mesh, surface)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `walk.blood` | Character controller, swept-sphere slide | `hero.step_on(want, pressed, held, solids, hills)`, `hero.ground_surface`, `kit.slide_on`, `kit.slide(...)`, `kit.walker(feet)`, `hero.step(wish, pressed_jump, holds_jump, level)` (0.4 m radius, 0.2 m steps, ramps to about 45 degrees, banked corridors, coyote/jump buffer) |
@@ -46,7 +46,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `leaves.blood` | Real leaf foliage | `kit.leaves_on(body, leaf, seed)`, `kit.ivy_along(...)`, `kit.tuft(...)` |
 | `picture.blood` | Scene output, lights, joint attachments | `p.add(kit.Thing { ..., lights })`, `p.solid(...)`, `p.actor(...)`, `p.lamp(...)`, `kit.Lamp { casts, priority }`, `p.lamp_on`, `p.lamp_held`, `p.sprite_on`, `p.line_on`, `p.tether`, `kit.at_joint`, `p.sign(...)`, `p.reflect`, `p.sea`, `p.wet`, `p.beams`, `p.sun`, `p.sky`, `p.haze`, `p.mist`, `p.vivid` |
 | `actor.blood` | Skeleton figures (`.glb`) | `kit.actor("fox.glb", tall, place)`, `.play`, `.stride`, `.play_once`, `.act`, `.stay`, `.stay_between`, `.play_on`, `.play_on_once`, `.look`, `.point`, `.stop_point`, `.shape`, `.clear_shape`, `.step`, `.passes`, `.passes_on`, `.done_once`, `.done_on_once`, `.jump_to` |
-| `words.blood` | Resolution-independent HUD | `p.words.text`, `.box`, `.bar`, `.width(size, text)` |
+| `words.blood` | Resolution-independent HUD | `p.words.text`, `.box`, `.bar`, `.key(corner, x, y, size, name)`, `.width(size, text)` |
 | `sound.blood`, `tone.blood` | Procedural + file audio | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { ... })`, `s.mix(.Music, 0.5)`, `.retune`, `.sound`, `.sound_file`, `.loop_file`, `.loop_part`, `.preload`, `.channel` |
 | `effects.blood` | Deterministic VFX | `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, `p.debris` |
 | `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto` |
