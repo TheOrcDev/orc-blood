@@ -45,11 +45,15 @@ const stop = (why) => { console.error(`guard: ${why}`); process.exit(2); };
 const MB = 1024 * 1024, UNPACKED = 256 * MB;
 const TEXT = new Set(['.blood', '.wgsl', '.mjs', '.js', '.c', '.h', '.sh', '.md', '.json', '.html', '.css', '.txt', '.yml', '.yaml', '.lock', '.toml', '.play']);
 const BARE = new Set(['LICENSE-MIT', 'LICENSE-APACHE', '.gitignore', '.gitattributes', '.githooks/pre-commit', '.githooks/pre-merge-commit', '.githooks/commit-msg', '.githooks/pre-push']);
-const NOTICES = 'THIRD-PARTY-NOTICES.md', LIST = 'tools/files.json';
+const NOTICES = 'THIRD-PARTY-NOTICES.md', LIST = 'tools/files.json', RECORD = 'engine/sums.json';
 // What may lie here beside our own work. Another one: OrcDev or a lawyer first, then a line here.
 const LICENCES = new Set(['MIT OR Apache-2.0', 'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'Zlib', 'ISC', 'CC0-1.0', 'OFL-1.1']);
 // And this one picture, which OrcDev shows here and gives nobody: exactly this file with exactly these words.
 const SHOWN = { 'docs/readme/our-game.webp': 'only shown, no licence' };
+// A game with a repo of its own may bring models and pictures that aren't under its code licence, with exactly these words, only
+// below assets/ and docs/, and each with its path in the notices. Never here: this repo and its starters give everything away.
+const WITH_GAME = 'comes with the game, not under the code licence', ART = /^(?:assets|docs)\/.*\.(glb|webp|png|jpg)$/s;
+const BUILT_AS = { glb: /^glTF/, webp: /^RIFF[^]{4}WEBP/, png: /^\x89PNG\r\n\x1a\n/, jpg: /^\xff\xd8\xff/ };
 // One GitHub merge commit on main carried a non-noreply address in its author line; its history was kept.
 // Only that line of that exact commit is passed over: its message, committer, files and every other commit stay checked.
 const AUTHOR_KEPT = new Set(['5f6628431b7f1181eedaf0a163d006b29fa4d3aa']);
@@ -451,14 +455,17 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
 const isText = (name, bytes) => (TEXT.has(path.extname(name)) || BARE.has(name)) && !bytes.includes(0);
 // The notices name a file by its whole path: `banana.png` says nothing about `a.png`.
 const noticed = (tree, name) => alone(tree.notices, name).length > 0;
-// `tree`: the list and the notices that go with this file.
+// Art that comes with a game: the right words, place and kind, and its bytes are what its name says.
+const withGame = (tree, name, bytes) => { const end = ART.exec(name)?.[1]; return tree.game && tree.known[name]?.licence === WITH_GAME && !!end && (!bytes || BUILT_AS[end].test(bytes.toString('latin1', 0, 12))); };
+// `tree`: the list and the notices that go with this file, and whether it lies in a game's own repo.
 function kind(name, mode, tree, where, bytes) {
   if (mode === '160000') { say(where, 'another repo inside this one', 'Bring it in as a package'); return false; }
   if (mode !== '100644' && mode !== '100755') { say(where, 'a link', 'Put the file itself here'); return false; }
   const entry = tree.known[name];
   if (bytes ? !isText(name, bytes) : !(TEXT.has(path.extname(name)) || BARE.has(name))) {
     if (typeof entry?.from !== 'string' || !entry.from.trim() || !entry.licence) say(where, 'not a kind of text file we know', `Give it a line in ${LIST}: { "path": { "from": "made here", "licence": "MIT OR Apache-2.0" } }`);
-    else if (!LICENCES.has(entry.licence) && !(Object.hasOwn(SHOWN, name) && entry.licence === SHOWN[name])) say(where, 'a licence that isn\'t on our list', 'Leave the file out, or ask first and then add the licence to LICENCES in tools/guard.mjs');
+    else if (!LICENCES.has(entry.licence) && !(Object.hasOwn(SHOWN, name) && entry.licence === SHOWN[name]) && !withGame(tree, name, bytes)) say(where, 'a licence that isn\'t on our list', 'Leave the file out, or ask first and then add the licence to LICENCES in tools/guard.mjs');
+    else if (entry.licence === WITH_GAME && !noticed(tree, name)) say(where, `not under the code licence, but its path isn't in ${NOTICES}`, 'Say it there, too, with its whole path');
     else if (entry.from.trim() !== 'made here' && !noticed(tree, name)) say(where, `made by others, but its path isn't in ${NOTICES}`, 'Add it there with its notice');
   }
   return true;
@@ -473,10 +480,16 @@ function file(name, bytes, mode, tree, where = name) {
   if (text && !entry?.mentions && name !== 'tools/guard.mjs' && name !== 'tools/guard-test.mjs') { const m = FOREIGN.exec(bytes.toString('utf8')); if (m) say(where, 'speaks of a licence we can\'t take', `Leave it out. If it only talks about it, add "mentions": "why" to its line in ${LIST}`); }
   if (bytes.length > MB && !entry?.large) say(where, `${(bytes.length / MB).toFixed(1)} MB, over 1 MB`, `Make it smaller, or add "large": "why" to its line in ${LIST}`);
 }
-function treeOf(at, bytes = maybe('show', `${at}:${LIST}`), notices = maybe('show', `${at}:${NOTICES}`)) {       // '' is what is staged
+// A game that `orc new` made has the record of its engine copy, and no guard of its own: that is this repo, or a copy of it.
+function isGame(at, record) {
+  let made = null;
+  if (record) try { made = JSON.parse(record); } catch { /* no record */ }
+  return object(made) && made.from === 'ORC BLOOD' && object(made.files) && maybe('cat-file', '-e', `${at}:tools/guard.mjs`) === null;
+}
+function treeOf(at, bytes = maybe('show', `${at}:${LIST}`), notices = maybe('show', `${at}:${NOTICES}`), record = maybe('show', `${at}:${RECORD}`)) {       // '' is what is staged
   let known = {};
   if (bytes) try { known = JSON.parse(bytes); } catch { say(`${at.slice(0, 8)} ${LIST}`, 'can\'t be read as JSON', 'Mend it'); }
-  return { known: known && typeof known === 'object' ? known : {}, notices: (notices ?? '').toString() };
+  return { known: known && typeof known === 'object' ? known : {}, notices: (notices ?? '').toString(), game: !!isGame(at, record) };
 }
 const address = (where, mail) => { if (!HIDDEN.test(mail)) say(where, 'an address that isn\'t GitHub\'s hidden one', 'git config user.email NUMBER+NAME@users.noreply.github.com, then make it again'); };
 const mailOf = (line) => /<([^>]*)>/.exec(line)?.[1] ?? '';
@@ -609,7 +622,7 @@ if (has('--message')) {
   for (const c of new Set(git('rev-parse', ...from.filter((f) => f !== '--exclude=refs/stash')).toString().split('\n').filter(Boolean).map((id) => maybe('rev-parse', '-q', '--verify', `${id}^{commit}`)?.toString().trim()).filter((c) => commits.includes(c)))) {
     for (const l of git('ls-tree', '-r', '-z', '--full-tree', c).toString().split('\0').filter(Boolean)) { const [, mode, blob, name] = /^(\d+) \w+ (\w+)\t([\s\S]*)$/.exec(l); seen.set(`${mode} ${blob} ${name} ${c}`, [c, name, blob, mode]); }
   }
-  // What was clean before stays clean, as long as the guard, the words, the list and the notices say the same.
+  // What was clean before stays clean, as long as the guard, the words, the list and the notices say the same, and a game stays a game.
   const memory = path.join(git('rev-parse', '--path-format=absolute', '--git-common-dir').toString().trim(), 'guard-clean'), sum = (...x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
   const rules = sum(fs.readFileSync(import.meta.filename, 'utf8'), list, ownLines()), before = new Set((fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '').split('\n')), clean = new Set();
   const todo = (key, look1) => { if (!before.has(key)) { const had = hits; look1(); if (hits !== had) return; } clean.add(key); };
@@ -621,9 +634,9 @@ if (has('--message')) {
     lookIn(`${c.slice(0, 8)} itself`, body, true);
     for (const who of skip ? ['committer'] : ['author', 'committer']) address(`${c.slice(0, 8)} ${who}`, mailOf(new RegExp(`^${who} .*$`, 'm').exec(head)?.[0] ?? ''));
   });
-  const at = [...new Set([...seen.values()].map(([c]) => c))], lists = batch(at.flatMap((c) => [`${c}:${LIST}`, `${c}:${NOTICES}`]));
-  const trees = new Map(at.map((c) => [c, treeOf(c, lists.get(`${c}:${LIST}`), lists.get(`${c}:${NOTICES}`))]));
-  const keyOf = ([c, name, blob, mode]) => sum(rules, mode, blob, name, trees.get(c).known[name] ?? null, noticed(trees.get(c), name));
+  const at = [...new Set([...seen.values()].map(([c]) => c))], lists = batch(at.flatMap((c) => [`${c}:${LIST}`, `${c}:${NOTICES}`, `${c}:${RECORD}`]));
+  const trees = new Map(at.map((c) => [c, treeOf(c, lists.get(`${c}:${LIST}`), lists.get(`${c}:${NOTICES}`), lists.get(`${c}:${RECORD}`))]));
+  const keyOf = ([c, name, blob, mode]) => sum(rules, mode, blob, name, trees.get(c).known[name] ?? null, noticed(trees.get(c), name), trees.get(c).game);
   const blobs = batch([...new Set([...seen.values()].filter((f) => f[3] !== '160000' && !before.has(keyOf(f))).map((f) => f[2]))]);
   for (const f of seen.values()) { const [c, name, blob, mode] = f; todo(keyOf(f), () => file(name, mode === '160000' ? Buffer.alloc(0) : blobs.get(blob), mode, trees.get(c), `${c.slice(0, 8)} ${name}`)); }
   if (words.length) { fs.writeFileSync(`${memory}.${process.pid}`, [...clean].join('\n')); fs.renameSync(`${memory}.${process.pid}`, memory); }

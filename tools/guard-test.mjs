@@ -303,6 +303,36 @@ try {
     both('the picture that is only shown', listedAs(ours, 'only shown, no licence'), 0);
     for (const [name, licence] of [['docs/readme/other.webp', 'only shown, no licence'], ['our-game.webp', 'only shown, no licence'], ['docs/readme/our-game.webp.png', 'only shown, no licence'], [ours, 'GPL-3.0'], [ours, 'Only shown, no licence'], ['constructor', 'only shown, no licence']]) both(`${name} as ${licence}`, listedAs(name, licence), 1, 'a licence that isn\'t on our list');
   }
+  // Models and pictures that come with a game and aren't under its code licence
+  {
+    const words = 'comes with the game, not under the code licence', from = 'made for this game', record = JSON.stringify({ from: 'ORC BLOOD', version: '0.1.1', files: {} }), no = 'a licence that isn\'t on our list';
+    const model = (says) => { const j = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, says }).padEnd(80)), h = Buffer.from('glTF\x02\0\0\0\0\0\0\0\0\0\0\0JSON', 'latin1'); h.writeUInt32LE(20 + j.length, 8); h.writeUInt32LE(j.length, 12); return Buffer.concat([h, j]); };
+    const HEADS = { webp: 'RIFF\x04\0\0\0WEBP', png: '\x89PNG\r\n\x1a\n', jpg: '\xff\xd8\xff\xe0' }, bytesOf = (name) => /\.glb$/i.test(name) ? model('x') : Buffer.from(`${HEADS[name.split('.').pop().toLowerCase()] ?? 'RIFF'}\0\x01`, 'latin1');
+    const game = (name, { entry = {}, notes = `\`${name}\`: comes with the game`, sums = record, bytes = bytesOf(name), more = {} } = {}) => ({ [name]: bytes, 'tools/files.json': JSON.stringify({ [name]: { from, licence: words, ...entry } }), 'THIRD-PARTY-NOTICES.md': notes, ...(sums === null ? {} : { 'engine/sums.json': sums }), ...more });
+    for (const name of ['assets/a.glb', 'assets/ui/a.webp', 'assets/a.png', 'docs/a.jpg']) both(`${name} that comes with a game`, game(name), 0);
+    // not in this repo, a copy of it, a starter in it, or beside something that only looks like a game
+    both('the same without the record of an engine copy', game('assets/a.glb', { sums: null }), 1, no);
+    both('the same in this repo, whatever lies in it', game('assets/a.glb', { more: { 'tools/guard.mjs': '// x' } }), 1, no);
+    both('the same in a starter', game('starters/space/assets/a.glb', { more: { 'starters/space/engine/sums.json': record } }), 1, no);
+    for (const [what, sums] of [['is broken', '{'], ['is empty', ''], ['is a list', '[]'], ['is null', 'null'], ['is from elsewhere', '{"from":"x","files":{}}'], ['names no files', '{"from":"ORC BLOOD"}']]) both(`the same, but the record ${what}`, game('assets/a.glb', { sums }), 1, no);
+    // no other kind and no other place
+    for (const name of ['assets/a.wav', 'assets/a.ttf', 'assets/a.wasm', 'assets/a.jpeg', 'assets/a.GLB', 'assets/a.glb.bin', 'assets/glb', 'engine/a.glb', 'orc/a.png', 'game/assets/a.glb', 'engine/docs/a.jpg', 'a.glb', 'Assets/a.glb', 'assets-x/a.glb']) both(`${name} with those words`, game(name), 1, no);
+    for (const [name, other] of [['assets/a.glb', 'a.wav'], ['assets/a.png', 'a.glb'], ['docs/a.jpg', 'a.webp'], ['assets/a.webp', 'a.wav']]) both(`${name} that is another kind of file`, game(name, { bytes: bytesOf(other) }), 1, no);
+    // no other words
+    for (const licence of ['Comes with the game, not under the code licence', `${words}.`, ` ${words}`, 'comes with the game', [words]]) both(`a model as ${JSON.stringify(licence)}`, game('assets/a.glb', { entry: { licence } }), 1, no);
+    // always with its path in the notices, whoever made it
+    for (const by of [from, 'made here']) both(`a model from "${by}" without its path in the notices`, game('assets/a.glb', { entry: { from: by }, notes: 'a.glb, assets/b.glb' }), 1, 'its path isn\'t in THIRD-PARTY-NOTICES.md');
+    both('one that nobody says anything of', game('assets/a.glb', { entry: { from: ' ' } }), 1, 'not a kind of text file');
+    // everything else is still looked for in it
+    both('a private word in such a model', game('assets/a.glb', { bytes: model('zorgblatt') }), 1, 'line 2 of the list');
+    // what makes it a game can go again, and then a file that didn't change is looked at anew
+    for (const [what, change] of [['loses its record', { 'engine/sums.json': null }], ['gets a guard', { 'tools/guard.mjs': '// x' }]]) {
+      const q = repo(game('assets/a.glb'), { then: change }); want(`a game that ${what}, in the history`, q.all, 1, no);
+      const p = repo(game('assets/a.glb')); want(`a game before it ${what}`, p.all, 0);
+      for (const [n, c] of Object.entries(change)) { const f = path.join(p.dir, n); if (c === null) fs.rmSync(f); else fs.writeFileSync(f, c); }
+      p.git('add', '-A'); want(`a game that ${what}, before the commit`, p.run('--staged'), 1, no); p.git('commit', '-qm', 'two'); want(`a game that ${what}, after a clean look`, p.run(), 1, no);
+    }
+  }
   // One line of this repo's README.md: as it stands in the private file, once, there and nowhere else
   {
     const line = '<a href="https://zorgblatt.example">Zorgblatt Quest, early demo</a>', older = '[Zorgblatt Quest](https://zorgblatt.example)', q = repo({ 'README.md': '# Hello\n' }), first = q.git('rev-parse', 'HEAD');
