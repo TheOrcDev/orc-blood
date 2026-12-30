@@ -11,7 +11,7 @@ const TEXT = '"([^"\\\\$]+)"\\s*';
 /** The calls of kit/actor.blood and kit/picture.blood that take names, with as many arguments as they have, and which names. */
 const CALLS = [
   [['clip'], `\\.(play|play_once|again)\\(${TEXT}\\)`, true],
-  [['clip'], `\\.(stay|stay_between)\\(${TEXT},`, true],
+  [['clip'], `\\.(act|stay|stay_between)\\(${TEXT},`, true],
   [['clip'], `\\.(passes|done_once)\\(${TEXT},`, false],
   [['joint', 'clip'], `\\.(play_on|play_on_once)\\(${TEXT},\\s*${TEXT}\\)`, true],
   [['joint', 'clip'], `\\.(passes_on|done_on_once)\\(${TEXT},\\s*${TEXT},`, false],

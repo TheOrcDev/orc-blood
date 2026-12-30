@@ -39,11 +39,12 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `zone.blood` | Trigger volumes | `kit.zone(solid)`, `z.look(id, body) == .Entered` |
 | `collider.blood` | Static triangles and heights | `kit.heightfield(origin, spacing, cols, rows, heights, surface)`, `hills.sample(x, z)`, `kit.mesh_collider(mesh, surface)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `walk.blood` | Character controller, swept-sphere slide | `hero.step_on(want, pressed, held, solids, hills)`, `hero.ground_surface`, `kit.slide_on`, `kit.slide(...)`, `kit.walker(feet)`, `hero.step(wish, pressed_jump, holds_jump, level)` (0.4 m radius, 0.2 m steps, ramps to about 45 degrees, banked corridors, coyote/jump buffer) |
+| `impact.blood` | Hit stop and camera shake | `kit.Impact.new()`, `let .Some(i) = g.hit.step(i) else { return }`, `g.hit.lands(1.0)`, `p.camera = g.hit.seen(eye, mut p)` |
 | `camera.blood` | Static, offset, follow cameras | `kit.camera(from, to, 50.0)`, `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(feet, level)`, `eye.step(...)`, `eye.jump_to(...)` |
 | `mesh.blood` | Custom triangle meshes | `m.quad(a, b, c, d)`, `m.corner`, `m.painted`, `kit.ball_mesh(10)` |
 | `leaves.blood` | Real leaf foliage | `kit.leaves_on(body, leaf, seed)`, `kit.ivy_along(...)`, `kit.tuft(...)` |
 | `picture.blood` | Scene output, lights, joint attachments | `p.add(kit.Thing { ..., lights })`, `p.solid(...)`, `p.actor(...)`, `p.lamp(...)`, `kit.Lamp { casts, priority }`, `p.lamp_on`, `p.lamp_held`, `p.sprite_on`, `p.line_on`, `p.tether`, `kit.at_joint`, `p.sign(...)`, `p.reflect`, `p.sea`, `p.wet`, `p.beams`, `p.sun`, `p.sky`, `p.haze`, `p.mist`, `p.vivid` |
-| `actor.blood` | Skeleton figures (`.glb`) | `kit.actor("fox.glb", tall, place)`, `.play`, `.stride`, `.play_once`, `.stay`, `.stay_between`, `.play_on`, `.play_on_once`, `.look`, `.point`, `.stop_point`, `.shape`, `.clear_shape`, `.step`, `.passes`, `.passes_on`, `.done_once`, `.done_on_once`, `.jump_to` |
+| `actor.blood` | Skeleton figures (`.glb`) | `kit.actor("fox.glb", tall, place)`, `.play`, `.stride`, `.play_once`, `.act`, `.stay`, `.stay_between`, `.play_on`, `.play_on_once`, `.look`, `.point`, `.stop_point`, `.shape`, `.clear_shape`, `.step`, `.passes`, `.passes_on`, `.done_once`, `.done_on_once`, `.jump_to` |
 | `words.blood` | Resolution-independent HUD | `p.words.text`, `.box`, `.bar`, `.width(size, text)` |
 | `sound.blood`, `tone.blood` | Procedural + file audio | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { ... })`, `s.mix(.Music, 0.5)`, `.retune`, `.sound`, `.sound_file`, `.loop_file`, `.loop_part`, `.preload`, `.channel` |
 | `effects.blood` | Deterministic VFX | `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, `p.debris` |
