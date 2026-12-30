@@ -140,6 +140,9 @@ Look at it as a strip from the side, walking and striking: `orc see PLAY --strip
 - Behind the scene stands something tall and uneven that ends the view: trees, rocks, a wall with growth on it.
 
 ## 4. Light and air
+
+A smooth surface reflects the actual sky or the chosen reflection map once. The cooler shade from the sky applies to the diffuse light.
+
 Take the column that is nearest, look, and change one number at a time.
 
 | | Garden, low sun | Coast, noon | Night on the ground | Space | Closed hall, lamps |

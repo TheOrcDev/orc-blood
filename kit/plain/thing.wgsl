@@ -27,6 +27,7 @@ const MADE_TO_SHINE = 4.0;
 // Kinds of thing: a model or an own shape, a box, a cylinder.
 const BOX = 1u;
 const CYLINDER = 2u;
+const SKIN = 3u;
 
 struct Point {
   // mask varying
@@ -121,18 +122,18 @@ fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
   var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
   if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
   let there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb * (1.0 - mirrored.a) + mirrored.rgb * mirrored.a;
-  let known = select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0);
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
-  // the package mixes its mirror with the light around by the roughness; ours stays sharper for longer
+  // The actual reflection already contains the sky or the game's reflection map.
+  // Mixing a second sky in and taking it away after tinting leaves blue on metal.
   let rough = s.roughness;
-  var better = there * (1.0 - rough * rough) - known * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough);
-  if (frame.sky.w > 0.0) {
-    // when mirrors show the game's reflection picture, take away the cooled sky that ambient_light added
-    let take = mix(vec3f(1.0), cool, frame.sky.w);
-    better = there * (1.0 - rough * rough) - known * take * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough * take);
-  }
-  return max(ambient_light(s, view) * cool + better * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
+  let diffuse = ambient_from(s.normal);
+  let mirror = mix(there, diffuse, rough * rough);
+  // Same bounce in hollows as ambient_light in package sun.
+  let ao = vec3f(s.occlusion);
+  let bounce = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
+  let paint = (1.0 - f) * (1.0 - s.metallic) * s.albedo * diffuse * bounce * cool;
+  return max(paint + mirror * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
 // A side of a lamp's maps is this much narrower than a quarter of the way round, so that a look past its edge still finds something.
@@ -246,7 +247,7 @@ fn light_at(p: Point) -> vec4f {
     let b = cross(n, t);
     n = normalize(t * bump.x + b * select(-1.0, 1.0, dot(b, top) > 0.0) * bump.y + n * max(bump.z, 0.05));
   }
-  if (p.kind.x != 0u) { n = worn(p, n); }
+  if (p.kind.x == BOX || p.kind.x == CYLINDER) { n = worn(p, n); }
   // what it is made of. Whatever brings normals of its own has said that already
   let painted_on = PAINTED || textureDimensions(normal_picture).x > 1u;
   // places in a picture may be below 0 too, and then they say nothing about what it is made of
@@ -274,7 +275,7 @@ fn light_at(p: Point) -> vec4f {
     made.rough = on.rough - 0.6 + 0.4 * (1.0 - on.open);
     made.metal = select(1.0, on.metal, kind == METAL || kind == RUST);
     lean = on.lean;
-  } else if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
+  } else if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x == BOX || p.kind.x == CYLINDER), near, fine, frame.right.w > 0.0); }
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
   // smooth paint and glass have no grain to see
@@ -326,6 +327,18 @@ fn light_at(p: Point) -> vec4f {
       let there = vec2f(1.0 - p.at.x * frame.size.z, p.at.y * frame.size.w) - vec2f(dot(s.normal, right), dot(s.normal, front)) * 0.10;
       mirrored = vec4f(textureSampleLevel(in_floor, soft_, there, sqrt(max(s.roughness - 0.045, 0.0)) * (frame.wet.w + 1.5)).rgb, 1.0);
     }
+  }
+  // A joint can stretch the skin around a bend until its normal faces away.
+  // Only repair those pixels. Leave ordinary grazing highlights alone.
+  if (p.kind.x == SKIN && dot(s.normal, view) < 0.0) {
+    // A flat sheet seen from behind is no fold. Compare the interpolated
+    // normal with the triangle itself, independent of winding.
+    let axis = cross(across, down);
+    let aligned = dot(axis, normalize(p.normal));
+    let fold = 1.0 - smoothstep(0.80, 0.99, aligned * aligned / max(dot(axis, axis), 1e-30));
+    let facing = smoothstep(-1.0, -0.90, dot(s.normal, view));
+    let fixed = normalize(s.normal + view * (0.10 - dot(s.normal, view)));
+    s.normal = normalize(mix(s.normal, fixed, fold * facing));
   }
   let shine_of_its_own = p.glow * shine.rgb;
   // the way out of the triangle itself, or the bent edges would shade themselves

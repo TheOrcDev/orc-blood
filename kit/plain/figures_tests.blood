@@ -541,3 +541,10 @@ test "the hat is a two sided cutout in the light and shadows while the body keep
     assert uses.contains(CUT_SHEETS) && uses.contains(CUT_SHEETS + 1) && uses.contains(CUT_FIGURES + 2)
     assert post_draws(all, 0).len() == 2
 }
+
+test "the normal turned away by a joint is mended on skin alone" {
+    assert FIGURE_WGSL.contains("out.kind = vec4u(SKIN,")
+    assert THING_WGSL.contains("p.kind.x == SKIN && dot(s.normal, view) < 0.0")
+    // A material with its own normals still uses the same lamp maps and reflection.
+    assert painted_shader().contains("mirrored.rgb") && painted_shader().contains("lamp_shadow(")
+}

@@ -89,6 +89,8 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code `0` is pass, `1
 
 ## Core rules
 
+- Use `.reflection(..)` for indoor reflections. The sky tint on diffuse light leaves the reflected image alone.
+
 Check fine edges at play size. Fixed medium lights up to 864 lines, high up to 1440 or the screen's own height if greater. The automatic pace can choose other sizes. Only an enlarged picture gets sharper edges.
 
 

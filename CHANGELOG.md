@@ -24,6 +24,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- Smooth metal no longer picks up a second blue tint from the sky. A joint stretching the skin across a fold could make white specks there.
 - Figures respect `MASK` and light the back of a `doubleSided` material from its own side.
 - Figures now show glass (`BLEND`) in the same pass as panes on models.
 - On models, `MASK` cuts holes in the surface and its shadow at the file’s alpha cutoff.
