@@ -428,6 +428,12 @@ fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mu
     }
     set
 }
+/// Which file a job is for.
+fn Painter.asker_of(p: Painter, job: [u8]) -> u64 {
+    if job.len() < 8 { return 0 }
+    let ticket = (job[4].to_u32() | job[5].to_u32() << 8 | job[6].to_u32() << 16 | job[7].to_u32() << 24).to_u64()
+    if ticket < p.asked.len() { p.asked[ticket] } else { 0 }
+}
 /// Whether a result is what it says: every size of the picture is there, and none is empty.
 priv fn is_whole(head: texture.Info, result: [u8]) -> bool {
     if head.error != texture.FINE || head.levels.is_empty() || head.width == 0 || head.height == 0 || head.width > texture.MAX_SIDE || head.height > texture.MAX_SIDE { return false }

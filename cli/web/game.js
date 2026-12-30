@@ -4,7 +4,7 @@
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
 const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
@@ -110,15 +110,15 @@ export function readNumbers(text) {
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
 
-/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font? }. */
+/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font?, later? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
   try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
   const shape = a && typeof a === 'object' && typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse)
     && Array.isArray(a.actions) && a.actions.every((x) => x && typeof x.name === 'string' && Array.isArray(x.keys))
-    && [a.even, a.touch, a.modifiers].every((x) => [undefined, true, false].includes(x));
-  if (!shape) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, `touch` and `modifiers`, if they are there, are true or false.');
+    && [a.even, a.touch, a.modifiers, a.later].every((x) => [undefined, true, false].includes(x));
+  if (!shape) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, `touch`, `modifiers` and `later`, if they are there, are true or false.');
   if (a.actions.length > 24) {
     const more = a.actions.length - 25;
     throw new GameError(
@@ -126,6 +126,8 @@ export function readAbout(instance) {
       'Keep at most 24 actions in about(): share one action between keys, or remove the extra ones.'
     );
   }
+  // Without it the page would let the game run on over a picture that has a hole.
+  if (a.later && !instance.has('orc_waits')) throw new GameError('some of the game\'s files may come later, and it doesn\'t export orc_waits', 'Add to game/web.blood, with the type your game has there: @export("orc_waits") pub fn orc_waits(h: u64) -> u32 { plain.waits<Play>(h) }');
   const seen = new Set();
   for (const { name } of a.actions) {
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`an action is called ${JSON.stringify(name)}`, 'An action name begins with a small letter and has only small letters, digits, _ and -.');
@@ -333,6 +335,15 @@ export class Game {
     if (v.length !== 6) return null;
     return { held: v[0] >>> 0, look: [v[1], v[2]], point: [v[3], v[4]], wheel: v[5] };
   }
+  /** Which models and figures the current picture can do without. */
+  spare() {
+    if (!this.i.has('orc_spare') || this.about.later) return [];
+    const text = this.i.text('orc_spare', this.h);
+    let list;
+    try { list = JSON.parse(text); } catch { list = null; }
+    if (!Array.isArray(list) || list.some((f) => typeof f !== 'string' || !f || !inside(f))) throw new GameError('orc_spare needs a JSON list of file names below assets/', 'Use the same names as orc_want, without .. or a leading slash.');
+    return [...new Set(list.filter((f) => !f.startsWith('engine/')))];
+  }
   /** Files the game has asked for since the last call: [{ i, path }]. */
   wants() {
     const out = [];
@@ -345,6 +356,8 @@ export class Game {
     }
     return out;
   }
+  /** How many files the last picture lacked that may come later. Until they are here no step is made and nothing is drawn. */
+  lacks() { return this.i.has('orc_waits') ? this.i.call('orc_waits', this.h) >>> 0 : 0; }
   give(i, bytes) {
     this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0);
     this.handOver();

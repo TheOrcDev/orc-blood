@@ -232,15 +232,19 @@ export async function publish(argv) {
       return { verdict: 'pass', file: shown, name: about.name, bytes, assets, summary, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'the page or host that will show it: some allow no scripts inside a page'], lines };
     }
     for (const f of files) if (f.bytes > 25e6) hints.push({ where: f.file, what: `it is ${MB(f.bytes)}`, fix: 'Some hosts take no file over 25 MB. Make it smaller, or ask your host.' });
-    if (total > 30e6) hints.push({ where: 'the folder', what: `it is ${MB(total)}`, fix: 'Whoever plays has to wait for it. Smaller pictures and models help most.' });
     const seen = problems.length ? null : await visit(stage, keys, sounds.filter((s) => s.file).map((s) => `assets/${s.file}`));
     if (seen) problems.push(...seen.problems);
     const lines = [...answer.lines];
     if (problems.length) return { verdict: 'fail', checks: answer.checks, problems, hints, lines: [...lines, 'Nothing was published.'] };
     const kept = bringOver(stage, to, files.map((f) => f.file), record);
     const shown = named.out ?? short(game, to);
+    // Count each packed file once. A first visit also tries keys and fetches sounds and models behind play.
+    const wanted = new Set(seen.startup ?? seen.asked);
+    const first = files.filter(({ file }) => file.startsWith('assets/') ? wanted.has(file) : seen.asked.includes(file));
+    const startup = { bytes: first.reduce((sum, f) => sum + f.bytes, 0), files: first.map((f) => f.file) };
+    if (startup.bytes > 30e6) hints.push({ where: 'the first picture', what: `${MB(startup.bytes)} has to load before play`, fix: 'Smaller pictures and models help most. Models for later scenes can go in .later in about.' });
     if (kept.length) lines.push(`Left as they were, because orc didn't write them: ${kept.slice(0, 5).join(', ')}${kept.length > 5 ? `, and ${kept.length - 5} more` : ''}`);
-    lines.push(`${shown}/: ${files.length} files, ${MB(total)}; a visitor's first visit asks for ${MB(seen.bytes)}, and the first picture was there`, 'Nothing is online yet. Upload what is in this folder to any web host with https, for example Vercel, Netlify or GitHub Pages; it needs no settings.');
-    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines };
+    lines.push(`${shown}/: ${files.length} files, ${MB(total)} total, ${MB(startup.bytes)} before the first picture; a visitor's first visit asks for ${MB(seen.bytes)}`, 'Nothing is online yet. Upload what is in this folder to any web host with https, for example Vercel, Netlify or GitHub Pages; it needs no settings.');
+    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, startup, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines };
   });
 }
