@@ -57,6 +57,24 @@ test "a leaf's shader has taken every place that it changes" {
     }
     assert leaf_form().contains("let gone = leaf_look(p.uv, p.leaf).a < 0.5;") && leaf_form().split("discard;").len() == 3 && leaf_form().split("leaf_look(p.uv")[0].split("discard;").len() == 1 && !leaf_form().contains("// mask")
 }
+test "no function of a leaf's shader has a name that another part of the same shader has" {
+    // the card refuses the whole shader then, and the picture is black: nothing but a picture would tell
+    let light = "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${leaf_shader(THING_WGSL, true)}$LEAF_WGSL"
+    let form = "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}${leaf_form()}"
+    let shadow = "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$LEAF_WGSL$LEAF_SHADOW_WGSL"
+    for code in [light, form, shadow] {
+        let seen: Map<str, u64> = Map.new()
+        let parts = code.split("fn ")
+        for i in 1..parts.len() {
+            let words = parts[i].split("(")
+            let name = words[0].clone()
+            if name.contains(" ") || name.contains("\n") { continue }
+            assert seen.get_view(name).is_none()
+            seen.insert(name.clone(), i)
+        }
+        assert seen.len() > 5
+    }
+}
 test "a twig's corner says the wind, its turn and the colour of autumn where others shine" {
     let all = pieces(a_twig())
     assert all.len() == 2 && all[1].season && !all[1].masked && all[1].cuts.is_empty() && !all[0].season
