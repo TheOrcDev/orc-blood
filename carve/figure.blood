@@ -8,7 +8,7 @@ namespace carve
 /// tail or a chain, from where it hangs to its end. `.Swim`: a wave runs through it, sideways along z as in a snake or fish, up and down along x as in a wing. `.Stiff`: goes along with what it hangs on.
 @derive(Copy, Eq)
 pub enum Does { Back, Neck, Leg, Arm, Follow, Stiff, Swim }
-/// `points`: joint after joint (for `Shape`). `joints`: joint names from an existing .glb (for `Moves`). `blade`: optional shoulder blade joint name from an existing .glb for a front `.Leg` line. `thick`: the radius of the body around them (for `Shape`). `both`: the same once more on the other side. `on`: the name of the line that it hangs on, at
+/// `points`: joint after joint (for `Shape`). `joints`: joint names from an existing .glb (for `Moves`). `blade`: optional joint name from an existing .glb: the shoulder blade of a front `.Leg` line, or the collarbone of an `.Arm` line. `thick`: the radius of the body around them (for `Shape`). `both`: the same once more on the other side. `on`: the name of the line that it hangs on, at
 /// the joint that is nearest; left out, it is the back, or the first line where there is none. `zone`: it moves only what the shape's own `zone` gives this number.
 pub struct Line { pub name: str, pub does: Does, pub points: Vec<(f32, f32, f32)> = [], pub joints: Vec<str> = [], pub blade: str = "", pub thick: f32 = 0.0, pub both: bool = false, pub on: str = "", pub zone: u32 = 0 }
 /// In what order the feet come down. `.Walk`: one after the other. `.Trot`: two and two, crosswise; on two legs that is running, on six three and three, on eight four and four. `.Gallop`: on four legs, hind pair then front pair with a leap between.
@@ -225,14 +225,14 @@ priv fn trunk_of(g: Gait, pace: f32) -> Trunk {
 }
 /// How the free arms of who goes on two legs swing, for the left one; the right one does the same half a round later. In radians, each as (middle, to either side).
 /// `swing`: the upper arm ahead of hanging down, furthest at `at`. `bend`: the elbow, most at `folds`. `inward`: how far the forearm is turned across the body.
-/// `out`: how far the elbow stands off. `glide`: how far the shoulder slides ahead and back on the chest, against its distance from the middle.
+/// `out`: how far the elbow stands off. `glide`: how far the shoulder goes ahead and back on the chest, against the length of its collarbone.
 @derive(Copy)
 priv struct Arms { swing: (f32, f32), at: f32, bend: (f32, f32), folds: f32, inward: (f32, f32), out: f32, glide: f32 }
 priv fn arms_of(g: Gait, pace: f32) -> Arms {
     // measured on people: an arm goes further back than ahead, and the hand is furthest ahead just before the other foot comes down
-    if g == .Walk { let k = held(pace / 0.374, 0.4, 1.5) ; return Arms { swing: (-0.11, 0.17 * k), at: 0.427, bend: (0.45 + 0.19 * low(k, 1.2), 0.21 * low(k, 1.2)), folds: 0.435, inward: (0.20, 0.12), out: 0.13, glide: 0.034 } }
+    if g == .Walk { let k = held(pace / 0.374, 0.4, 1.5) ; return Arms { swing: (-0.11, 0.17 * k), at: 0.427, bend: (0.45 + 0.19 * low(k, 1.2), 0.21 * low(k, 1.2)), folds: 0.435, inward: (0.20, 0.12), out: 0.13, glide: 0.04 } }
     let k = held(pace / 1.22, 0.5, 1.15)
-    Arms { swing: (-0.56 * k, 0.42 * k), at: 0.418, bend: (1.62, 0.30), folds: 0.385, inward: (0.04, 0.11), out: 0.26, glide: 0.075 }
+    Arms { swing: (-0.56 * k, 0.42 * k), at: 0.418, bend: (1.62, 0.30), folds: 0.385, inward: (0.04, 0.11), out: 0.26, glide: 0.088 }
 }
 /// How far such a movement is at the moment `t`.
 priv fn swung(a: (f32, f32), t: f32) -> f32 { a.0 * (TAU * (t - a.1)).cos() }
@@ -320,6 +320,18 @@ priv fn hinged(from: V3, axis: V3, now: V3, hinge: V3) -> Turn {
 priv fn creases(line: [V3], side: f32) -> (V3, V3) {
     let axis = at3(0.98, 0.13 * side, 0.10 * side)
     (aimed(line[1].sub(line[0]), at3(side * 0.13, -1.0, 0.0)).back().of(axis), aimed(line[2].sub(line[1]), at3(side * -0.05, -1.0, 0.0)).back().of(axis))
+}
+/// The collarbone of an arm, from its inner end to the shoulder: from the joint that a file has for it, or as people have it, from close to the middle.
+priv fn collarbone(r: Rig, row: Row) -> V3 {
+    if row.blade is .Some(b) { row.line[0].sub(v(r.bones[b].at)) } else { at3(0.85 * row.line[0].x, 0.0, 0.0) }
+}
+/// Where the shoulder of an arm goes when it is moved by `goes`, seen from what it hangs on: not straight, but round the inner end of the collarbone, which stays as
+/// long as it is. `hung`: where it would be by itself. Gives how the collarbone is turned and where the shoulder is. An arm in the middle has none and goes straight.
+priv fn shouldered(r: Rig, row: Row, hung: Stand, goes: V3) -> (Turn, V3) {
+    let bone = collarbone(r, row)
+    if bone.length() < 0.0001 { return (Turn {}, hung.p.add(hung.q.of(goes))) }
+    let arc = aimed(bone, bone.add(goes))
+    (arc, hung.p.add(hung.q.of(arc.of(bone).sub(bone))))
 }
 /// How far it is from one direction to another round a bone, in radians, to either side; 0 where one of them lies along the bone.
 priv fn angle_about(bone: V3, from: V3, to: V3) -> f32 {
@@ -452,13 +464,15 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
                     let base = hung.q.after(turn(-w.lean - m.swing.0 - m.swing.1 * ahead, 0.0, 0.0)).after(turn(0.0, 0.0, side * m.out)).after(turn(0.0, -side * (m.inward.0 + m.inward.1 * ahead), 0.0))
                     let upper = base.after(aimed(row.line[1].sub(row.line[0]), at3(0.0, -1.0, 0.0)))
                     let lower = base.after(turn(-bend, 0.0, 0.0)).after(aimed(row.line[2].sub(row.line[1]), at3(side * -0.06, -1.0, 0.0)))
-                    let top = hung.p.add(hung.q.of(at3(0.0, 0.0, m.glide * row.line[0].x.abs() * ahead)))
+                    let (arc, top) = shouldered(r, row, hung, at3(0.0, 0.0, m.glide * collarbone(r, row).length() * ahead))
+                    if row.blade is .Some(b) { all[b] = Stand { p: hung.p.sub(hung.q.of(collarbone(r, row))), q: hung.q.after(arc) } }
                     let elbow = top.add(upper.of(row.line[1].sub(row.line[0])))
                     all[first] = Stand { p: top, q: upper }
                     all[first + 1] = Stand { p: elbow, q: lower }
                     all[first + 2] = Stand { p: elbow.add(lower.of(row.line[2].sub(row.line[1]))), q: lower }
                     continue
                 }
+                if row.blade is .Some(b) { all[b] = Stand { p: hung.p.sub(hung.q.of(collarbone(r, row))), q: hung.q } }
                 // down at its side, and against the leg of its own side
                 let round = TAU * (t - lands(w.gait, 0, r.pairs, if row.side < 0.0 { -1.0 } else { 1.0 }) - w.duty * 0.5)
                 let (side, ahead) = (if row.line[0].x < 0.0 { -1.0f32 } else { 1.0f32 }, round.sin())

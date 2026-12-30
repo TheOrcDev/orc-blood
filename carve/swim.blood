@@ -172,6 +172,7 @@ priv fn swim_stands(r: Rig, g: Gait, t: f32, lambda: f32, wing_span: f32) -> Vec
                 }
             }
             _ => {
+                if row.blade is .Some(b) { all[b] = Stand { p: hung.p.sub(hung.q.of(collarbone(r, row))), q: hung.q } }
                 for i in 0..joints_of(row) { all[first + i] = Stand { p: hung.p.add(hung.q.of(row.line[i].sub(row.line[0]))), q: hung.q } }
             }
         }
