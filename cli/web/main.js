@@ -17,10 +17,12 @@ const params = new URLSearchParams(location.search), tool = params.has('tool');
 const dev = !!document.querySelector('meta[name="orc-dev"]');
 const problems = [], falls = new Falls();
 let running = true, workers = [], sound = null, maker = null;
+/** Whether a file or the graphics card failed this game since it last began: then what it stops on may not be its save's fault. */
+let beside = false;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
-function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
+function note(p) { if (p.kind === 'file' || p.kind === 'card') beside = true; if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
 /** Ends the game with a sentence for whoever plays, and an optional clickable link. */
 function stop(title, text, link = null) {
   if (!running) return;
@@ -29,6 +31,7 @@ function stop(title, text, link = null) {
   document.querySelector('#controls')?.remove();
   document.querySelector('#loading')?.remove();
   document.querySelector('#orc-stats')?.remove();
+  document.querySelector('#again')?.remove();
   for (const w of workers) w.terminate();
   maker?.terminate();
   sound?.close();
@@ -47,6 +50,7 @@ function stop(title, text, link = null) {
 
 async function open(level = LEVELS[params.get('level')] ?? 1) {
   const no = (text) => Object.assign(new Error(text), { kind: 'card' });
+  beside = false;
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
   if (!navigator.gpu) throw no('This browser can’t draw the game: it has no WebGPU. Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.');
   const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
@@ -80,7 +84,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
       stop(screen.title, screen.text, screen.link);
     }
   };
-  const o = { live: null, over: false };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
+  const o = { live: null, lost: false, over: false };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
   const host = new Host(device, canvas, (p) => { if (o.over) return; if (p.kind === 'card' && p.memory) onCardMemory(p); else note(p); });
   if (wantPrices) host.enablePrices();
   game.flush = (stream) => host.run(stream);
@@ -92,7 +96,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
     if (!tool) {
       const screen = stopScreen({ kind: 'lost', level: ref.level, href: location.href, cardBytes });
       // Before somebody plays there is nothing to bring back: whoever still reads a notice then sees this one.
-      if (o.live) o.live(screen); else stop(screen.title, screen.text, screen.link);
+      if (o.live) o.live(screen); else if (rising) o.lost = true; else stop(screen.title, screen.text, screen.link);
     }
   });
   return Object.assign(o, { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' '), timestamps: device.features.has('timestamp-query') }, letters: own(game.about.font), words: new Words(document.querySelector('#words'), { url: imageUrl, note }) });
@@ -138,11 +142,13 @@ async function brought(name, at) {
 /** Puts away what has to last, and says whether the page may be loaded again without costing anybody their game. */
 let parting = () => true;
 /** The game was uploaded again since this page came, and one of its files is gone: the page is loaded again, once. */
-async function anew() {
+const anew = () => (leaving ??= goesAnew().then((yes) => { if (!yes) leaving = null; return yes; }));
+let leaving = null;      // several files may be gone at once, and all of them wait for one answer
+async function goesAnew() {
   if (tool || dev || globalThis.orcInside || !running) return false;
   let store;
   try { store = sessionStorage; } catch { return false; }
-  if (!await uploadedAnew({ own: document.querySelector('#orc-files')?.textContent, href: location.href, fetch: (...a) => fetch(...a), store }) || !running || !parting()) return false;
+  if (!await uploadedAnew({ own: document.querySelector('#orc-files')?.textContent, href: location.href, fetch: (...a) => fetch(...a), store, may: () => running && parting() })) return false;
   console.warn('The game was uploaded again since this page came, and a file of the old one is gone. The page is loaded again.');
   location.reload();
   return true;
@@ -178,7 +184,7 @@ async function file(path) {
 async function own(font) {
   const bytes = font && await file(font);
   if (!bytes) return;
-  try { document.fonts.add(await new FontFace('Own', bytes, { weight: '600' }).load()); } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
+  try { const face = await new FontFace('Own', bytes, { weight: '600' }).load(); document.fonts.add(face); return face; } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
 }
 
 /** A phone or a tablet without a mouse has most likely no keys either. It says so before the game begins and runs its
@@ -253,6 +259,7 @@ function sounds({ game, module, settings }, listen, here) {
     s.rememberMute(!ownsM());
     if (ownsM()) sign.hidden = true;
   };
+  s.hush = () => { clearTimeout(gone); sign.hidden = true; };
   s.preloadFiles = [...preloadFiles];
   // One after the other: forty at once would take the line from a model that is needed. One that is played before its turn comes at once,
   // and it may be read and let go of by the time its turn comes.
@@ -284,6 +291,7 @@ function covered(name) {
 }
 /** One sentence over the game, for a few seconds. */
 function told(text) {
+  document.querySelector('#again')?.remove();
   const e = document.createElement('div');
   e.id = 'again';
   e.setAttribute('role', 'status');
@@ -431,11 +439,14 @@ function live(o, cover, again = false) {
     workers = [];
     maker?.terminate();
     maker = null;
+    sound?.hush();
     sound?.close();
     sound = null;
     delete window.orcSound;
+    document.querySelector('#again')?.remove();
     parting = () => true;
     words.clear();
+    letters.then((face) => { if (face) document.fonts.delete(face); });
     host.clear();
     host.device.destroy();
     try { if (!game.i.dead) game.free(); } catch { /* it fell, and its memory goes with it */ }
@@ -454,7 +465,7 @@ function live(o, cover, again = false) {
   const wrong = (e) => {
     if (!here()) return;
     // Don't blame a save for a missing file or a graphics card failure.
-    const outside = e?.kind === 'card' || problems.some((p) => p.kind === 'file' || p.kind === 'card');
+    const outside = e?.kind === 'card' || beside;
     keeper?.stopped(outside ? Infinity : game.steps);
     console.error(e);
     const mem = !!e?.memory, gpu = host.memory();
@@ -463,10 +474,11 @@ function live(o, cover, again = false) {
     // What goes wrong before the first step would go wrong again, and so does a file that doesn't come. A save that is about to be put aside is the player's to know of.
     fall(stopScreen({ kind: e?.kind ?? 'game', memory: mem, level: ref.level, href: location.href, message: e?.message ?? String(e) }), game.steps > 0 && !e?.stays && !keeper?.blames());
   };
-  const keepNow = () => { if (here()) try { keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } };
+  /** True when all that the game wants to keep is in the store now. */
+  const keepNow = () => { if (here()) try { return !!keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } return false; };
   o.live = (screen) => { keepNow(); fall(screen); };
   // A game that can't be brought back is not to be ended for a file that it can do without.
-  parting = () => { keepNow(); return !game.steps || !!keeper?.kept; };
+  parting = () => { const kept = keepNow(); return !game.steps || kept; };
   listen(window, 'pagehide', keepNow);
   listen(document, 'visibilitychange', () => { if (document.hidden) keepNow(); });
   // Workers begin when there is something to unpack and end when there was nothing for a while: the memory of one never gets
@@ -687,7 +699,8 @@ function live(o, cover, again = false) {
       }
       console.warn('The graphics card ran out of memory before the first picture. Trying once at low quality.');
       end();
-      const next = await open(0);
+      let next;
+      try { next = await open(0); } catch (e) { cantStart(e); return; }      // the old game is over, and `wrong` speaks only for it
       if (running) live(next, cover, again);
       return;
     }
@@ -707,7 +720,9 @@ function live(o, cover, again = false) {
 }
 
 /** The game fell. It begins again by itself, from its save if it has one, or says why it can't. */
+let rising = false;
 async function rise(level, screen) {
+  rising = true;
   const cover = covered(document.title), wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
   for (let turn = 1; ; turn++) {
     // A phone takes the card from a page that nobody sees, and gives it back only to one that is seen.
@@ -721,8 +736,14 @@ async function rise(level, screen) {
       stop(screen.title, screen.text, screen.link);
       return;
     }
-    if (running) live(o, cover, true);
-    return;
+    if (running && !o.lost) { rising = false; live(o, cover, true); return; }
+    // The new card went, too, or the page stopped meanwhile: nothing of this beginning stays.
+    o.over = true;
+    o.host.clear();
+    o.host.device.destroy();
+    try { o.game.free(); } catch { /* it goes with its memory */ }
+    if (!running) return;
+    if (!falls.may()) { stop(screen.title, screen.text, screen.link); return; }
   }
 }
 
@@ -988,6 +1009,14 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
 }
 
 const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : 'game'), text: e.message, fix: e.fix, line: e.line, ...(e.memory && { memory: true, ...(e.wasmBytes !== undefined && { wasmBytes: e.wasmBytes }) }), ...(e.file && { file: e.file }) });
+/** It didn't even begin. */
+function cantStart(e) {
+  note(plain(e));
+  if (e?.memory) {
+    const screen = stopScreen({ kind: e.kind ?? 'trap', memory: true, level: LEVELS[params.get('level')] ?? 1, href: location.href });
+    stop(screen.title, screen.text, screen.link);
+  } else stop('This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message);
+}
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
@@ -995,13 +1024,7 @@ if (tool) {
 } else {
   // The name stands in the page's title before the game itself is there.
   const cover = covered(coming.sizes ? document.title : '');
-  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch((e) => {
-    note(plain(e));
-    if (e?.memory) {
-      const screen = stopScreen({ kind: e.kind ?? 'trap', memory: true, level: LEVELS[params.get('level')] ?? 1, href: location.href });
-      stop(screen.title, screen.text, screen.link);
-    } else stop('This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message);
-  });
+  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch(cantStart);
   // Safari zooms the page by two fingers, on a trackpad too, and stays zoomed over a reload. The styles keep most of it away. Whoever is in a zoomed page gets out.
   const zoomed = () => document.documentElement.classList.toggle('zoomed', (visualViewport?.scale ?? 1) > 1.05);
   zoomed();

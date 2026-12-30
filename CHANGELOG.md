@@ -12,6 +12,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 - Games on phones and after a crash: two fingers no longer zoom the page over buttons and panels, and words at the edges, stick, keys and buttons keep clear of a notch and the home bar, with the picture going on behind them. A game that aims (`.mouse(.Point)` or `.touch()`) has its whole picture clear of them instead, so its own buttons stay where a finger finds them. After a lost graphics card or a crash a published game begins again by itself, from its save if it has one, twice in a row at most; `orc open` still stops at once and says why. A page whose files are gone because the game was uploaded anew loads itself again, once for each upload. Nothing to change in `game/`; `orc publish` once more brings it to a game that is online.
 
+### Mended
+
+- On a very low screen the page that says why a game stopped can be scrolled. Before, its link to the lower quality could lie out of reach.
+- A game that ended gives the browser's sound device and its sounds back.
+
 ## 0.6.0 (2026-12-30)
 
 ### New

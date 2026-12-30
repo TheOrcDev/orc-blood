@@ -21,13 +21,13 @@ const listOf = (text) => /<script type="application\/json" id="orc-files">([^<]*
 
 /** A file isn't there. Was the game uploaded anew since this page came, so that a fresh page would find its files? True once for each
  *  upload: whoever gets the old page again, from some store on the way, isn't sent round in a circle. Without a place to note
- *  that down it is never true. `own`: this page's list of files. */
-export async function uploadedAnew({ own, href, fetch, store }) {
+ *  that down it is never true. `own`: this page's list of files. `may()`: whether the page can go now; when it can't, the upload isn't used up. */
+export async function uploadedAnew({ own, href, fetch, store, may = () => true }) {
   if (!own) return false;
   const { pathname } = new URL(href), key = `orc reloaded ${pathname}`;
   try {
     const answer = await fetch(href.split('#')[0], { cache: 'no-store' }), now = answer.ok ? listOf(await answer.text()) : null;
-    if (!now || now === own || store.getItem(key) === now) return false;
+    if (!now || now === own || store.getItem(key) === now || !may()) return false;
     store.setItem(key, now);
     return store.getItem(key) === now;
   } catch { return false; }

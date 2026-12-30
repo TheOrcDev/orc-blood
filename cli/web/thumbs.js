@@ -21,7 +21,7 @@ export function layout(many, width, height, left = 0, top = 0) {
 
 export class Thumbs {
   /** `area()`: the part of the screen that is free of notch and home bar, { left, top, width, height }. */
-  constructor({ mouse, thumbs }, settings, canvas, signal, area, page = globalThis) {
+  constructor({ mouse, thumbs }, settings, canvas, signal, area = () => ({ left: 0, top: 0, width: page.innerWidth, height: page.innerHeight }), page = globalThis) {
     const { document } = page;
     Object.assign(this, { page, area, settings, looks: mouse === 'look', fingers: new Map(), taps: new Set(), on: new Set(), turned: [0, 0], keys: thumbs });
     const disc = (says = '') => { const e = document.createElement('div'); e.textContent = says; e.style.cssText = 'position:absolute;border-radius:50%;display:grid;place-content:center;text-align:center;transform:translate(-50%,-50%);font-weight:600;text-transform:uppercase'; return e; };

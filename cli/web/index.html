@@ -29,7 +29,7 @@
   #sound, #again { position: fixed; left: 50%; bottom: calc(6% + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); padding: 8px 16px; border-radius: 8px; background: #000a; font: 600 18px Letters, system-ui, sans-serif; pointer-events: none; }
   #sound[hidden] { display: none; }
   #again { bottom: auto; top: calc(6% + env(safe-area-inset-top, 0px)); max-width: 80vw; text-align: center; }
-  #stop, noscript div { position: fixed; inset: 0; display: grid; place-content: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); text-align: center; background: #000d; }
+  #stop, noscript div { position: fixed; inset: 0; display: grid; place-content: safe center; overflow: auto; box-sizing: border-box; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); text-align: center; background: #000d; }
   #stop[hidden] { display: none; }
   #stop p, noscript p { max-width: 60ch; line-height: 1.5; margin: 8px auto; }
   #stop a { color: #9cf; display: inline-block; margin-top: 12px; }

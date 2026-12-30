@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { STEADY, Falls, uploadedAnew } from '../web/again.js';
 import { layout } from '../web/thumbs.js';
-import { game as folder } from './kit.mjs';
+import { game as folder, narrow } from './kit.mjs';
 import { APART, interrupt } from './windows.mjs';
 
 const until = async (what, long = 20000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 50); }); } return false; };
@@ -32,6 +32,9 @@ test('a page loads itself anew only for another upload, once for each, and never
   assert.equal(await ask(next, store), true);
   assert.equal(await ask(next, store), false, 'the old page came again from somewhere on the way');
   assert.equal(await ask(list({ 'game.wasm': 9 }), store), true, 'the upload after that');
+  const later = shelf();
+  assert.equal(await ask(next, later, { may: () => false }), false, 'somebody is in the middle of a game that would be lost');
+  assert.equal(await ask(next, later), true, 'and that upload is not used up by it');
   for (const body of ['', '<h1>Not found</h1>', list({}).replace('orc-files', 'other')]) assert.equal(await ask(body, shelf()), false, body);
   assert.equal(await ask(next, shelf(), { own: undefined }), false);
   assert.equal(await ask(next, shelf(), { fetch: async () => { throw new TypeError('no line'); } }), false);
@@ -220,6 +223,17 @@ test('a crash: the game goes on from its save by itself, twice in a row, and the
   } finally { await v.close(); }
 });
 
+test('letters of the game\'s own are there once, however often it begins', async () => {
+  const v = await visit({ about: { font: 'own.ttf' }, before: (page) => page.route('**/own.ttf', (r) => r.fulfill({ body: narrow() })) }), own = () => v.page.evaluate(() => [...document.fonts].filter((f) => f.family === 'Own').length);
+  try {
+    await v.begun();
+    assert.equal(await own(), 1);
+    await v.page.keyboard.press('KeyC');
+    assert.ok(await until(() => v.page.locator('#again').isVisible()));
+    assert.equal(await own(), 1);
+  } finally { await v.close(); }
+});
+
 test('a save that crashes the game twice at once is not put aside behind the player\'s back', async () => {
   const v = await visit();
   try {
@@ -233,7 +247,54 @@ test('a save that crashes the game twice at once is not put aside behind the pla
       if (turn === 1) assert.ok(await until(() => v.page.locator('#again').isVisible()));
     }
     assert.ok(await until(v.stopped), 'the second time it says so');
+    assert.equal(await v.page.locator('#again').count(), 0, 'and not that it goes on');
     assert.ok(await v.page.evaluate((key) => localStorage.getItem(key) !== null, key), 'and the save is still in its place');
+  } finally { await v.close(); }
+});
+
+/** In the page: `lose()` takes the last card away, and `cards` counts those that were asked for. `fails`: the numbers of those that don't come. */
+const cardsOf = (page, fails = []) => page.addInitScript((fails) => {
+  window.cards = 0;
+  const ask = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = async function device(...a) {
+    window.cards += 1;
+    if (fails.includes(window.cards)) throw new Error('no card');
+    const d = await ask.apply(this, a);
+    let lose;
+    Object.defineProperty(d, 'lost', { value: new Promise((done) => { lose = () => done({ reason: 'unknown', message: 'gone' }); }) });
+    window.lose = lose;
+    if (window.losesNext) { window.losesNext = false; lose(); }
+    return d;
+  };
+}, fails);
+
+test('after a lost card a save that crashes the game is still found out', async () => {
+  const v = await visit({ before: (page) => cardsOf(page) });
+  try {
+    await v.begun();
+    await goes(v, 3);
+    await v.page.evaluate(() => window.lose());
+    assert.ok(await until(() => v.page.locator('#again').isVisible()));
+    await v.begun();
+    await v.page.keyboard.press('KeyC');
+    assert.ok(await until(() => v.page.evaluate(() => localStorage.getItem('orc save square strikes') === '1')), 'the card is not to blame for this one');
+  } finally { await v.close(); }
+});
+
+test('no second card for the lower quality, and one that is lost while the game begins again: it never stays at the loading page', async () => {
+  const short = await visit({ before: async (page) => { await cardsOf(page, [2]); await page.addInitScript(() => { const pop = GPUDevice.prototype.popErrorScope; GPUDevice.prototype.popErrorScope = async function own() { await pop.call(this); return new GPUOutOfMemoryError('out of space'); }; }); } });
+  try {
+    assert.ok(await until(short.stopped), 'it says so');
+    assert.match(await short.page.locator('#stop').innerText(), /can’t start/);
+    assert.equal(await short.page.locator('#loading').count(), 0);
+  } finally { await short.close(); }
+  const v = await visit({ before: (page) => cardsOf(page) });
+  try {
+    await v.begun();
+    await v.page.evaluate(() => { window.losesNext = true; window.lose(); });
+    assert.ok(await until(async () => await v.page.evaluate(() => window.cards) === 3), 'the second one went, too, and a third is asked for');
+    await v.begun();
+    assert.equal(await v.stopped(), false);
   } finally { await v.close(); }
 });
 
@@ -244,6 +305,10 @@ test('whoever makes the game reads at once why it crashed, and what fails before
     await maker.page.keyboard.press('KeyC');
     assert.ok(await until(maker.stopped));
     assert.equal(await maker.page.locator('#again').count(), 0);
+    // on a very low screen all of it can be reached
+    await maker.page.setViewportSize({ width: 320, height: 90 });
+    const ends = await maker.page.evaluate(() => { const s = document.querySelector('#stop'), top = document.querySelector('#stop h1').getBoundingClientRect().top; s.scrollTop = 9999; return [top, document.querySelector('#stop p').getBoundingClientRect().bottom, innerHeight]; });
+    assert.ok(ends[0] >= 0 && ends[1] <= ends[2], JSON.stringify(ends));
   } finally { await maker.close(); }
   let loads = 0;
   const v = await visit({ before: async (page) => { await page.route('**/game.wasm', (r) => { loads += 1; return r.continue(); }); await page.addInitScript(() => { const own = GPUQueue.prototype.submit; GPUQueue.prototype.submit = function submit() { GPUQueue.prototype.submit = own; throw new Error('a picture that can\'t be'); }; }); } });
@@ -268,7 +333,7 @@ test('the graphics card is really gone: the game begins again on a new one, also
     await v.close();
   } finally { await own.close(); }
   // A phone takes it from a hidden page. Nothing is asked for until somebody looks again.
-  const v = await visit({ saves: false, before: (page) => page.addInitScript(() => { window.cards = 0; const ask = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function device(...a) { window.cards += 1; const d = await ask.apply(this, a); Object.defineProperty(d, 'lost', { value: new Promise((done) => { window.lose = () => done({ reason: 'unknown', message: 'gone' }); }) }); return d; }; }) });
+  const v = await visit({ saves: false, before: (page) => cardsOf(page) });
   try {
     await v.begun();
     await v.page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); window.lose(); });
@@ -301,4 +366,11 @@ test('a file that is gone after a new upload: the page loads itself anew once, a
       assert.equal(one.pages(), pages, what);
     } finally { await one.v.close(); }
   }
+  // two files at once: one answer for both, and nothing is told of a file that the next page has
+  let n = 0;
+  const said = [], two = await visit({ about: { font: 'own.ttf' }, files: (t) => fresh(t, ++n), before: async (page) => { page.on('console', (m) => { if (/didn't come/.test(m.text())) said.push(m.text()); }); for (const f of ['colours.txt', 'own.ttf']) await page.route(`**/${f}`, (r) => (n > 1 && f !== 'own.ttf' ? r.continue() : n > 1 ? r.fulfill({ body: narrow() }) : r.fulfill({ status: 404, body: '' }))); } });
+  try {
+    await two.begun();
+    assert.deepEqual([n, said], [3, []]);
+  } finally { await two.close(); }
 });

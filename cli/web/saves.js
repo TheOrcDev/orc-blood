@@ -58,8 +58,6 @@ export class Keeper {
   enter(always = false) { if (always || this.loaded) this.entered = this.set(this.trying, '1'); }
   leave() { if (this.entered) { this.entered = false; this.drop(this.trying); } }
 
-  /** Whether something of the game is kept that a new beginning would find. */
-  get kept() { return this.last !== null; }
   /** The save made the game stop twice: the next beginning puts it aside. */
   blames() { return this.loaded && this.count() >= 2; }
   /** The game stopped by its own fault after so many steps. */
@@ -69,15 +67,17 @@ export class Keeper {
     if (this.loaded) this.set(this.strikes, String(Math.min(2, this.count() + 1)));
     else if (this.blamed !== undefined) { this.drop(this.aside); this.set(this.key, this.blamed); }
   }
-  /** After each picture, and `atOnce` when the page is hidden or left. */
+  /** After each picture, and `atOnce` when the page is hidden or left. True when all of the game's progress is in the store now. */
   keep(game, now, atOnce = false) {
     if (game.steps >= EARLY && !this.settled) { this.settled = true; this.blamed = undefined; this.drop(this.strikes); }
-    if (!game.steps || (!atOnce && now - this.wrote < PAUSE)) return;
+    if (!game.steps || (!atOnce && now - this.wrote < PAUSE)) return false;
     this.wrote = now;
     const { text, wrong } = game.save();
-    if (wrong) return this.once(`the game's progress is not kept: ${wrong}`);
+    if (wrong) { this.once(`the game's progress is not kept: ${wrong}`); return false; }
     // Nothing to keep is no reason to forget.
-    if (!text || text === this.last) return;
-    if (this.set(this.key, text)) this.last = text; else this.once('the game\'s progress can\'t be kept: this browser has no room for it, or allows none');
+    if (!text || text === this.last) return !!text;
+    if (this.set(this.key, text)) { this.last = text; return true; }
+    this.once('the game\'s progress can\'t be kept: this browser has no room for it, or allows none');
+    return false;
   }
 }
