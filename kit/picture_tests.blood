@@ -1,6 +1,12 @@
 /// Figures in a picture: what a game puts there comes out as it was given.
 namespace kit
 
+test "a point on a thing stretches with it before it turns" {
+    let cart = Thing { shape: .Box, at: vec3(5.0, 6.0, 7.0), size: vec3(2.0, 4.0, 8.0), turn: turn_about(UP, std.f32.HALF_PI) }
+    assert cart.point(Vec3 {}) == cart.at
+    assert near3(cart.point(vec3(0.5, 0.5, -0.5)), vec3(1.0, 8.0, 6.0))
+}
+
 struct Den { fox: Actor }
 impl Game for Den {
     fn about() -> About { about("Den") }
