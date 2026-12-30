@@ -1,0 +1,42 @@
+namespace plain
+
+test "a sweep follows the swinging hand, never the walk, a held pose or an earlier clip" {
+    let p = Painter.new(0)
+    p.prepare([])
+    let c = cast_of(["post.glb", "late.glb"], mut p)
+    let m = a_guest()
+    // A quarter circle in 0.2 s, round a shoulder 1.1 metres above the ground.
+    m.clips[0].length = 0.2
+    m.clips[0].times = [0.0, 0.2]
+    m.clips[0].values[2] = 0.0
+    m.clips[0].values[3] = 1.0
+    match try figure.of(move m) { .Ok(b) => c.enters(0, move b, 0, mut p), .Err(_) => { assert false } }
+    let a = post(2.0, kit.Vec3 {})
+    let edge = kit.RIGHT.times(1.0)
+    let color = kit.rgb(0xFFE0A8)
+    for _ in 0..8u32 { a.play_once("Raise") ; a.step(kit.Vec3 {}, kit.AHEAD) }
+    let q = kit.Picture.new()
+    q.between = 1.0
+    q.sweep(a, "hand", kit.Vec3 {}, edge, color, 1.0)
+    c.pose(mut q, mut p)
+    assert p.wrong.is_empty() && q.sprites.len() == 135
+    let pivot = kit.vec3(0.0, 1.1, 0.0)
+    let .Some((place, turn)) = c.hand(a, "hand", false, 1.0) else { assert false ; return }
+    assert close_to(q.sprites[108].at, place.plus(turn.apply(edge)))
+    for k in 108..135u64 {
+        assert (q.sprites[k].at.far_from(pivot) - 1.5).abs() < 0.001
+        assert q.sprites[k].color == color
+    }
+    let still = kit.Picture.new()
+    still.between = 0.0
+    a.again("Raise")
+    a.step(kit.RIGHT, kit.AHEAD)
+    still.sweep(a, "hand", kit.Vec3 {}, edge, color, 1.0)
+    let b = post(2.0, kit.Vec3 {})
+    b.stay("Raise", 0.1)
+    b.step(kit.RIGHT, kit.AHEAD)
+    still.sweep(b, "hand", kit.Vec3 {}, edge, color, 1.0)
+    still.sweep(kit.actor("late.glb", 1.0, kit.Vec3 {}), "hand", kit.Vec3 {}, edge, color, 1.0)
+    c.pose(mut still, mut p)
+    assert p.wrong.is_empty() && still.sprites.is_empty()
+}
