@@ -251,6 +251,13 @@ function check({ json, bin }) {
         const { p, q } = f.get('haft');
         assert.ok(add(p, rotate(q, [0.72, 0, 0]))[1] < f.get('head').p[1], 'hammer below the visor');
       }
+      // The body rises without a stop, and the hands swing the hammer up to the chest on the way.
+      const at = (seconds) => Math.round(seconds / 1.6 * last), hips = heights('hips');
+      for (let k = at(0.45); k < at(0.77); k++) assert.ok(hips[k + 1] > hips[k] + 0.001, `the leap stands still at sample ${k}`);
+      for (const side of ['L', 'R']) {
+        const under = (k) => frames[k].get(`arm.${side}.upper`).p[1] - frames[k].get(`arm.${side}.hand`).p[1];
+        assert.ok(under(at(0.82)) < 0.18 && under(at(0.54)) > under(at(0.82)) + 0.04, `hand ${side} swings up in the leap`);
+      }
       const top = frames[Math.round(0.82 / 1.6 * last)];
       for (const [side, x, z] of [['L', 0.19, 0.31], ['R', -0.19, -0.12]]) {
         const [across, up, ahead] = top.get(`leg.${side}.foot`).p;
@@ -264,7 +271,9 @@ function check({ json, bin }) {
     }
     if (name === 'Fall') {
       // One hand reaches the ground while its shoulder is still up, and no arm falls as stiff as a stick.
-      assert.ok(frames.some((f) => f.get('arm.R.hand').p[1] < 0.13 && f.get('arm.R.upper').p[1] > 0.35), 'a hand catches the fall');
+      const caught = frames.filter((f) => f.get('arm.R.hand').p[1] < 0.13 && f.get('arm.R.upper').p[1] > 0.35);
+      assert.ok(caught.length > 0, 'a hand catches the fall');
+      for (const f of caught) assert.ok(rotate(f.get('arm.R.hand').q, [1, 0, 0])[1] < -0.9, 'the palm is on the ground, not the fist');
       for (const side of ['L', 'R']) for (const f of frames.slice(24, 68)) {
         const [top, elbow, hand] = ['upper', 'lower', 'hand'].map((part) => f.get(`arm.${side}.${part}`).p);
         assert.ok(gap(top, hand) < 0.98 * (gap(top, elbow) + gap(elbow, hand)), `bent arm ${side}`);
