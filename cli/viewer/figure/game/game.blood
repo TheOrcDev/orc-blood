@@ -5,10 +5,10 @@ namespace game
 const HIDE: u32 = 0
 /// `look_x`, `look_y`: where its feet are, right and back. `wheel`: how tall it is. `point_x`: which way its file looks, one of FRONTS.
 const SIZE: u32 = 1
-/// `point_x`: which clip. `point_y`: at which second.
+/// `point_x`: which clip. `point_y`: at which second. `wheel`: how high above the ground.
 const CLIP: u32 = 2
 
-pub struct Play { one: kit.Actor, at: kit.Vec3, hidden: bool = false, ground: bool = false }
+pub struct Play { one: kit.Actor, at: kit.Vec3, up: f32 = 0.0, hidden: bool = false, ground: bool = false }
 
 fn front(which: f32) -> kit.Vec3 {
     if which == 1.0 { kit.vec3(0.0, 0.0, -1.0) } else if which == 2.0 { kit.vec3(1.0, 0.0, 0.0) } else if which == 3.0 { kit.vec3(-1.0, 0.0, 0.0) } else { kit.vec3(0.0, 0.0, 1.0) }
@@ -28,8 +28,12 @@ impl kit.Game for Play {
             g.one.front = front(i.now.point_x)
             g.one.fade = 0.0
         }
+        let up = if i.holds(CLIP) { i.now.wheel } else { 0.0 }
+        let place = kit.vec3(g.at.x, up, g.at.z)
+        // there at once, or the first picture would show it on its way
+        if up != g.up { g.up = up ; g.one.jump_to(place) }
         if i.holds(CLIP) { g.one.stay("${i.now.point_x.to_u32()}", i.now.point_y) }
-        g.one.step(g.at, kit.vec3(0.0, 0.0, -1.0))
+        g.one.step(place, kit.vec3(0.0, 0.0, -1.0))
     }
     fn draw(g: Play, mut p: kit.Picture) {
         p.sky = kit.rgb(0x8FA3B5)
