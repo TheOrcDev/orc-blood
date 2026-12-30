@@ -55,6 +55,8 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `effects.blood` | Deterministic VFX | `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, `p.debris` |
 | `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto`, `kit.EarlyPress` |
 
+For many copies of one walking figure, declare `fn crowds() -> Vec<(str, str)> { [("guard.glb", "Walk")] }` alongside `figures()`, then `p.crowd(0, move people)` with a `Vec<kit.Person>`. Phase counts whole cycles. Check the mesh limits and the level-street helper `kit.bystanders` in “Thousands of walkers” in `engine/kit/README.md`. Keep actors for individual actions.
+
 ## Models, figures, and sound pitfalls
 
 - **Built-in SSAO and dynamic resolution:** half-resolution screen-space ambient occlusion (SSAO, `packages/lens/occlusion.blood`) runs automatically on `medium` and `high` (off on `low` and on the two lowest adaptive steps of `medium`), darkening corners, folds, and ground contact in ambient and diffuse lamp light, and to a lesser extent direct sunlight. On live `medium` pages without `?level=`, adaptive pacing (`kit/pace.blood`) scales internal 3D rendering height dynamically across 8 steps capped at up to `432p` to `1760p` (starting on step 3, up to `680p`; HUD `p.words` stays sharp at screen resolution; `orc see`, `orc check`, `orc speed`, and `?level=...` always use a fixed level).
