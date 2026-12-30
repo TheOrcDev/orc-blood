@@ -321,6 +321,32 @@ priv fn creases(line: [V3], side: f32) -> (V3, V3) {
     let axis = at3(0.98, 0.13 * side, 0.10 * side)
     (aimed(line[1].sub(line[0]), at3(side * 0.13, -1.0, 0.0)).back().of(axis), aimed(line[2].sub(line[1]), at3(side * -0.05, -1.0, 0.0)).back().of(axis))
 }
+/// How far it is from one direction to another round a bone, in radians, to either side; 0 where one of them lies along the bone.
+priv fn angle_about(bone: V3, from: V3, to: V3) -> f32 {
+    let along = bone.unit()
+    let (p, q) = (from.sub(along.mul(from.dot(along))), to.sub(along.mul(to.dot(along))))
+    if p.length() < 0.000001 || q.length() < 0.000001 { return 0.0 }
+    std.f32.atan2(p.cross(q).dot(along), p.dot(q))
+}
+/// A direction across a bone, turned round it by so many radians.
+priv fn round_bone(bone: V3, from: V3, by: f32) -> V3 {
+    let along = bone.unit()
+    let p = from.sub(along.mul(from.dot(along)))
+    if p.length() < 0.000001 { return from }
+    p = p.unit()
+    p.mul(by.cos()).add(along.cross(p).mul(by.sin()))
+}
+/// The same angle, told by as many whole rounds more or less as bring it nearest to `like`.
+priv fn told_like(angle: f32, like: f32) -> f32 { angle + TAU * ((like - angle) / TAU + 0.5).floor() }
+/// What a forearm takes of the turn of its hand, `hand` against the forearm: half of what goes about the forearm's own length, as the two bones in it do, or the skin
+/// at the wrist would be wrung alone. Close to half a turn it gives way again, for there nothing tells which way round it went.
+priv fn half_twist(row: Row, hand: Turn) -> Turn {
+    let along = row.line[2].sub(row.line[1]).unit()
+    let s = hand.x * along.x + hand.y * along.y + hand.z * along.z
+    let angle = if hand.w < 0.0 { 2.0 * std.f32.atan2(-s, -hand.w) } else { 2.0 * std.f32.atan2(s, hand.w) }
+    let half = 0.25 * angle * (1.0 - ramp(2.5, 3.14, angle.abs()))
+    Turn { x: along.x * half.sin(), y: along.y * half.sin(), z: along.z * half.sin(), w: half.cos() }
+}
 /// Knee and heel for a leg from `top` to `end`, and how much too short it is.
 priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f32) {
     let (n, off): (u64, f32) = (rest.len(), 0.0)

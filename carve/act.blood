@@ -286,11 +286,12 @@ priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, turns: [V3], place: V3, mu
                 let lower = hung.q.after(own(turns, first)).after(own(turns, first + 1)).after(aimed(row.line[2].sub(row.line[1]), at3(side * -0.03, -1.0, 0.12)))
                 let (a, b) = (row.line[1].distance(row.line[0]), row.line[2].distance(row.line[1]))
                 let free = one.aims[i] is .Free && two.aims[i] is .Free
+                // how much of it a put or held hand decides
+                let much = mix(if one.aims[i] is .Free { 0.0 } else { 1.0 }, if two.aims[i] is .Free { 0.0 } else { 1.0 }, held(e, 0.0, 1.0))
                 if !free {
                     // the shoulder goes along with a hand that is put or held somewhere
                     let hangs_at = hung.p.add(upper.of(row.line[1].sub(row.line[0]))).add(lower.of(row.line[2].sub(row.line[1])))
                     let to = aim_at(r, all.view_of(), one.aims[i], hangs_at).lerp(aim_at(r, all.view_of(), two.aims[i], hangs_at), e).sub(hung.p)
-                    let much = mix(if one.aims[i] is .Free { 0.0 } else { 1.0 }, if two.aims[i] is .Free { 0.0 } else { 1.0 }, held(e, 0.0, 1.0))
                     hung = Stand { p: hung.p.add(hung.q.of(shrugs(hung.q.back().of(to).mul(1.0 / (a + b)), side)).mul(much * (a + b))), q: hung.q }
                 }
                 let elbow = hung.p.add(upper.of(row.line[1].sub(row.line[0])))
@@ -309,15 +310,28 @@ priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, turns: [V3], place: V3, mu
                 let on_it = hung.q.of(elbow_way(hung.q.back().of(hangs_to), side))
                 let as_it_hangs = if hanging.length() > 0.01 * a { hanging.unit() } else { on_it }
                 let by_itself = hung.q.of(elbow_way(hung.q.back().of(way.unit()), side))
-                let points = elbow_of(one, i, hung.q, as_it_hangs, by_itself).lerp(elbow_of(two, i, hung.q, as_it_hangs, by_itself), held(e, 0.0, 1.0))
+                let (was, will) = (elbow_of(one, i, hung.q, as_it_hangs, by_itself), elbow_of(two, i, hung.q, as_it_hangs, by_itself))
+                // Between free and held the elbow goes round the arm, and the hinge with it. Which way round is told once, from how the arm hangs, and where both ways
+                // are about as long it is by the outside: told anew at every moment it could change half-way, and the arm would turn over at once.
+                let holds = if one.aims[i] is .Free { two } else { one }
+                let round = angle_about(hangs_to, as_it_hangs, elbow_of(holds, i, hung.q, as_it_hangs, on_it))
+                if round.abs() > 2.5 && round_bone(hangs_to, as_it_hangs, 0.5 * round).dot(hung.q.of(at3(side, 0.0, 0.0))) < 0.0 { round = if round > 0.0 { round - TAU } else { round + TAU } }
+                let changes = one.aims[i] is .Free && !(two.aims[i] is .Free) || two.aims[i] is .Free && !(one.aims[i] is .Free)
+                let points = if changes {
+                    let hung_so = aimed(hangs_to, way).of(as_it_hangs)
+                    round_bone(way, hung_so, much * told_like(angle_about(way, hung_so, elbow_of(holds, i, hung.q, as_it_hangs, by_itself)), round))
+                } else { was.lerp(will, held(e, 0.0, 1.0)) }
                 let knee = between(hung.p, way.unit(), far, a, b, points, by_itself)
                 let (axis, hinge) = (hangs_to.cross(as_it_hangs), way.unit().cross(knee.sub(hung.p)))
                 if hinge.length() < 0.001 * a { hinge = way.unit().cross(points) }
-                let u = hinged(bent_to, axis, knee.sub(hung.p), hinge).after(upper)
-                let l = hinged(wrist.sub(elbow), axis, end.sub(knee), hinge).after(lower)
+                // as in a gait, the hinge of a held arm comes from how it was carved; a free one has it where it hangs, and in between it goes over
+                let (above, below) = creases(row.line.view_of(), side)
+                let u = hinged(bent_to, round_bone(bent_to, axis, much * told_like(angle_about(bent_to, axis, upper.of(above)), round)), knee.sub(hung.p), hinge).after(upper)
+                let l = hinged(wrist.sub(elbow), round_bone(wrist.sub(elbow), axis, much * told_like(angle_about(wrist.sub(elbow), axis, lower.of(below)), round)), end.sub(knee), hinge).after(lower)
+                let (turned, fore) = (own(turns, first + 2), if free { lower } else { l })
                 all[first] = Stand { p: hung.p, q: if free { upper } else { u } }
-                all[first + 1] = Stand { p: if free { elbow } else { knee }, q: if free { lower } else { l } }
-                all[first + 2] = Stand { p: if free { wrist } else { end }, q: (if free { lower } else { l }).after(own(turns, first + 2)) }
+                all[first + 1] = Stand { p: if free { elbow } else { knee }, q: fore.after(half_twist(row, turned)) }
+                all[first + 2] = Stand { p: if free { wrist } else { end }, q: fore.after(turned) }
             }
             .Leg => {
                 let rest = row.line[n - 1]
@@ -498,7 +512,15 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do], t: f32) -> Vec<S
         own.push(if up < 0 { all[j] } else { let on = all[up.to_u64()] ; Stand { p: on.q.back().of(all[j].p.sub(on.p)), q: on.q.back().after(all[j].q) } })
     }
     let now = all.clone()
+    // what each forearm has of the turn of its hand; taken back before anything is changed, and given anew after it
+    let halves: Vec<Turn> = [Turn {} for _ in 0..r.rows.len()]
     for d in with {
+        for i in 0..r.rows.len() {
+            if r.rows[i].does != .Arm { continue }
+            let (l, h) = (r.rows[i].first + 1, r.rows[i].first + 2)
+            own[l].q = own[l].q.after(halves[i].back())
+            own[h] = Stand { p: halves[i].of(own[h].p), q: halves[i].after(own[h].q) }
+        }
         match d {
             .Turn(joint, _, _, _) | .Swing(joint, _, _, _) => {
                 let j = joint_of(r, name, joint)?
@@ -548,6 +570,13 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do], t: f32) -> Vec<S
             }
             .Elbow(limb, way) => { let i = limb_of(r, name, limb)? ; let _ = pointed(r, name, i, limb, way)? }
             _ => { fail beyond("$name can have only .Turn, .Swing, .Hold and .Elbow with it: anything else belongs into an .Act") }
+        }
+        for i in 0..r.rows.len() {
+            if r.rows[i].does != .Arm { continue }
+            let (l, h) = (r.rows[i].first + 1, r.rows[i].first + 2)
+            halves[i] = half_twist(r.rows[i], own[h].q)
+            own[l].q = own[l].q.after(halves[i])
+            own[h] = Stand { p: halves[i].back().of(own[h].p), q: halves[i].back().after(own[h].q) }
         }
         for j in 0..now.len() {
             let up = r.bones[j].up
