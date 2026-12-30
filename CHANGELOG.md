@@ -66,6 +66,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A thing with a `size` below 0 and a mesh that doesn't stand round its middle could lose the shadow that a lamp with `casts: true` throws of it.
 - `orc doctor` now lists `orc move` among the commands that need clang 16 or newer.
 - If a figure seems to face away from +z, `orc move` now suggests checking the source model before exporting it again. Turning the actor only changes playback.
+- `orc check` holds the names in `stride`, `point` and `stop_point` against the figure's file, too. `stride("walk", ..)` for a clip called `Walk` was only told when the game stopped there.
 - For stretched or squeezed skin, `orc move` now suggests turning the joint less or adjusting the source model's skin weights.
 - When a gait is too fast or too slow, `orc move` now suggests checking the source model's units before changing the speed.
 - `orc move` reads nodes that are placed with a matrix, as some programs write them, and writes them as place, turn and size. Only a slanted one is refused.
