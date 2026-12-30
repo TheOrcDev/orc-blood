@@ -48,8 +48,12 @@ struct Guest {
     stance: Option<u64> = .None
 }
 /// A figure lower than this part of the picture's height, 75 of 1080 points, takes its pose at the nearest sixtieth of a second and shares it with
-/// all that do the same then. Its feet aren't held to their prints. That is hardly a point of difference, and a crowd costs the processor less than half.
+/// all that do the same then. That is hardly a point of difference, and a crowd costs the processor less than half.
 priv const SMALL: f32 = 0.07
+/// Once it has turned so far from the print of its standing foot, in radians, it is posed by itself: a foot that lets go of its print would be seen.
+priv const TURNED: f32 = 0.05
+/// So many poses are shared at most, or a crowd in a very long clip would only look for each other.
+priv const MOST_SHARED: u64 = 256
 struct Cast {
     crew: figure.Crew
     roles: Vec<Role>
@@ -60,7 +64,10 @@ struct Cast {
     standing: Vec<(kit.Vec3, f32)>
     /// Where this picture is seen from, and how high a thing at one metre may be to fill it.
     eye: kit.Vec3 = kit.Vec3 {}
+    ahead: kit.Vec3 = kit.AHEAD
     high: f32 = 0.0
+    /// Everybody is posed by itself now: the light behind a blade looks many times within a sixtieth of a second.
+    alone: bool = false
 }
 
 /// Makes everything at the opening: a pipeline in the middle of play is a gap one sees.
@@ -193,6 +200,8 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.standing.clear()
     c.crew.clear(m3(picture.camera.at))
     c.eye = picture.camera.at
+    c.ahead = picture.camera.ahead
+    c.alone = false
     c.high = 2.0 * (picture.camera.lens * 0.5).tan()
     for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].shared.clear() } }
     // those that throw a shadow first, so that they are one draw as well
@@ -212,7 +221,9 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     }
     let between = picture.between
     p.trails = Trails {}
+    c.alone = true
     for s in picture.sweeps { c.sweep(s, between, mut p.trails) }
+    c.alone = false
     // before the painter hands the sprites over
     for s in picture.sprites_on {
         let .Some((place, turn)) = c.hand(s.by, s.joint, s.hangs, picture.between) else { continue }
@@ -259,8 +270,10 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     c.roles[r].guest[0].figure.front = m3(a.front)
     c.roles[r].guest[0].figure.turn = figure.facing(model.Vec3 { x: way.x, y: 0.0, z: way.z }).times(figure.facing(m3(a.front)).inverse())
     c.roles[r].guest[0].stance = .None
+    let print = a.footprint(between)
+    let straight = if print is .Some(f) { f.much <= 0.0 || kit.turn_between(f.yaw, s.yaw).abs() < TURNED } else { true }
     // not every number is one: only a clear yes makes it small
-    if tall * size < s.at.minus(c.eye).length() * c.high * SMALL && c.roles[r].guest[0].shares(s) { return .Some(r) }
+    if !c.alone && straight && tall * size < s.at.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && c.roles[r].guest[0].shares(s) { return .Some(r) }
     let axes = file_way(a.front)
     let act = figure.Act {
         floors: surfaces(s)
@@ -274,7 +287,7 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
         gazes: [figure.Gaze { joint: l.joint.clone(), tip: l.tip.clone(), most: if l.tip.is_some() { std.f32.PI } else { 1.2 }, to: m3(l.to), much: l.much } for l in s.looks]
         morphs: [figure.Morph { name: m.name.clone(), weight: m.weight } for m in s.morphs]
     }
-    c.roles[r].guest[0].pose(act, a.footprint(between))
+    c.roles[r].guest[0].pose(act, print)
     .Some(r)
 }
 /// Stands as others do in this moment, if it only plays one clip. The first of them works the pose out.
@@ -289,6 +302,7 @@ priv fn Guest.shares(mut g: Guest, s: kit.Seen) -> bool {
     for k in 0..g.shared.len() {
         if g.shared[k].1 == tick && g.shared[k].0 == clip && g.shared[k].2 == q.once { g.figure.stand_as(g.shared[k].3) ; g.stance = .Some(k) ; return true }
     }
+    if g.shared.len() >= MOST_SHARED { return false }
     g.figure.act(g.body, figure.Act { cues: [figure.Cue { clip: q.clip.clone(), at: tick.to_f64() / 60.0, once: q.once }] })
     g.shared.push((clip, tick, q.once, g.figure.stance(g.body)))
     g.stance = .Some(g.shared.len() - 1)

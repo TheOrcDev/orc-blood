@@ -765,3 +765,23 @@ test "a small figure that looks somewhere keeps a pose of its own" {
     s.cast.pose(mut q, mut s.p)
     assert s.cast.roles[0].guest[0].shared.len() <= 1 && s.cast.roles[0].guest[0].actors.len() == 2 && s.p.wrong.is_empty()
 }
+
+test "a small figure that turns on its foot is posed by itself, and shares again once it goes straight" {
+    let s = posts(false)
+    let a = post(1.8, kit.vec3(0.0, 0.0, -100.0))
+    let at = kit.vec3(0.0, 0.0, -100.0)
+    let shares: Vec<bool> = []
+    for i in 0..90u32 {
+        // straight on, then a sharp turn, then straight on again
+        let way = kit.way_of((i.to_f32() - 20.0).clamp(0.0, 20.0) * 0.06, 0.0)
+        at = at.plus(way.times(kit.STEP))
+        a.stride("Raise", 0.5, 1.0, 0.0)
+        a.step(at, way)
+        let q = kit.Picture.new()
+        q.camera = kit.camera(kit.vec3(0.0, 2.0, 0.0), kit.vec3(0.0, 1.0, -100.0), 50.0)
+        q.actor(a)
+        s.cast.pose(mut q, mut s.p)
+        shares.push(!s.cast.roles[0].guest[0].shared.is_empty())
+    }
+    assert shares[15] && !shares[30] && shares[89]
+}

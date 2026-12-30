@@ -94,3 +94,32 @@ test "the light fades out behind a blade that stops, and doesn't vanish at once"
     }
     assert all[28] > 0.0 && all[28] < most * 0.8 && all[38] == 0.0
 }
+
+test "the light behind a far blade has as many strokes as behind a near one, also in a slow swing" {
+    let m = a_guest()
+    m.clips[0].length = 0.2
+    m.clips[0].times = [0.0, 0.2]
+    m.clips[0].values[2] = 0.0
+    m.clips[0].values[3] = 1.0
+    let p = Painter.new(1)
+    p.prepare([])
+    let c = cast_of(["post.glb"], mut p)
+    match try figure.of(move m) { .Ok(b) => c.enters(0, move b, 0, mut p), .Err(_) => { assert false } }
+    let at = kit.vec3(0.0, 0.0, -100.0)
+    let a = post(1.8, at)
+    a.pace = 0.5
+    a.play("Raise")
+    for _ in 0..12u32 { a.step(at, kit.AHEAD) }
+    let many: Vec<u64> = []
+    // far away the figure itself shares its pose; the light looks seven times within a tenth of a second and has to see seven poses
+    for eye in [-95.0f32, 0.0] {
+        let q = kit.Picture.new()
+        q.camera = kit.camera(kit.vec3(0.0, 1.0, eye), at, 50.0)
+        q.actor(a)
+        q.sweep(a, "hand", kit.Vec3 {}, kit.vec3(0.0, 3.0, 0.0), kit.rgb(0xFFFFFF), 1.0)
+        c.pose(mut q, mut p)
+        assert c.roles[0].guest[0].shared.len() == (if eye < -50.0 { 0u64 } else { 1u64 })
+        many.push(p.trails.strokes.len())
+    }
+    assert many[0] > 0 && many[0] == many[1]
+}
