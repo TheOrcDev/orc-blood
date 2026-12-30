@@ -302,6 +302,19 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - Leaves in a model: a material called `thin_leaves` lets the sun through and gets no pattern.
 - The game asks how strong it blows somewhere: `wind.at(place, p.time)`, for the sound of it or for leaves that fly. It never changes the rules by itself.
 
+**Trees and seasons:** `orc make` grows trees out of numbers (`docs/models.md`, "A tree"). One number from 0 to 1 is their year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again.
+```blood
+p.add(kit.Thing { shape: .Model(OAK), at: oak.at, sway: 0.25, season: g.season })
+let trees = [kit.Shed { at: oak.at, reach: 7.5, low: 2.5, high: 12.0, season: g.season }]     // where leaves come from
+p.leaves_fall(g.seed, trees, kit.Thing { shape: .Model(LEAF), at: kit.Vec3 {} }, 300, { (x: f32, z: f32) -> f32 => g.height(x, z) })
+p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }, 300, { (x: f32, z: f32) -> f32 => g.height(x, z) })
+```
+- Leaves turn one by one, the outer and upper ones first, come loose, turn and drift with the wind down to the ground, more of them when a gust goes through the crown. Under the tree a carpet grows, and in spring it is gone. All of it is worked out from `season`, `p.time` and the seed: the same play gives the same leaves, and nothing has to be kept.
+- `season` is yours to move: a day a minute, one step for each level, or a place on the way. Move it slowly, a whole year in 20 seconds at the fastest. A thing that says nothing of it has summer, 0.5, and is what it always was.
+- The last numbers of both calls are the most leaves and patches in one picture. Trees further away than 48 metres shed none. Give all trees that shed in one list.
+- A file may have several forms of the same thing, one of them shown by distance: nodes called `form_0`, `form_18` and `form_50`, from so many metres on. Trees have them already, and any other model may. A thing twice as large changes twice as far away.
+- A model with pictures sways too, if it says in `TEXCOORD_1` what one without says in `TEXCOORD_0`.
+
 **Leaving out what isn't seen:** the kit draws everything that `draw` adds, behind the camera too. A game with thousands of things leaves out what is beside the picture: `p.aspect` says how many times as wide as high it is. Keep what throws its shadow into the picture from outside. `draw` goes by its own camera: a picture from somewhere else, `orc see --from`, has holes where the game left something out.
 
 **Shadows while one walks:** how far the sharpest shadows reach is chosen by what stands near, in big steps, and in a wood one would see them change. `p.shadow_reach = 14.0` holds it, metres, 4 to 64.

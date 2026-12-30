@@ -1,0 +1,100 @@
+namespace plain
+
+/// A twig with a colour picture and one that says when its leaves turn.
+priv fn a_twig() -> model.Model {
+    let m = a_model()
+    m.materials[1].name = "season_leaves_c98a2b"
+    m.materials[1].alpha = .Mask { cutoff: 0.3 }
+    m.materials[1].double_sided = true
+    m.materials[1].base_texture = .Some(model.TextureUse { texture: 0, uv_set: 0 })
+    m.materials[1].metal_rough_texture = .Some(model.TextureUse { texture: 0, uv_set: 0 })
+    m.materials[1].emissive = [0.0, 0.0, 0.0]
+    m.textures.push(model.Texture { image: 0, mag: .Linear, min: .Linear, mip: .Linear, wrap_u: .Repeat, wrap_v: .Repeat })
+    m.images.push(model.Image { name: "twig", kind: .Png, width: 4, height: 4, srgb: true, bytes: [] })
+    m.meshes[0].colors = Vec.filled(24, 0.8f32)
+    m.meshes[0].uv1 = [0.5, 3.25, 0.5, 3.25, 0.5, 3.25, 0.5, 3.25, 0.5, 3.25, 0.5, 3.25]
+    m
+}
+test "a thing that says nothing of the year sends the bytes it always sent" {
+    let bytes_of: fn(kit.Thing) -> std.bytes.Bytes = { t => let b = std.bytes.Bytes.new() ; let _ = thing_bytes(mut b, t, kit.Vec3 {}) ; b }
+    let t = kit.Thing { shape: .Cylinder, at: kit.Vec3 {}, seed: 1023 }
+    assert float(bytes_of(t).view_of(), 18) == 2.0 + 1023.0 * 4.0
+    // every one of the 4096 steps stays a whole number for the card, over the largest seed
+    for (season, step) in [(0.5f32, 0u32), (0.0, 2048), (1.0, 2048), (0.75, 1024), (0.25, 3072), (0.4999, 0), (0.4997, 4095), (-0.25, 1024), (7.75, 1024)] {
+        let own = t
+        own.season = season
+        assert float(bytes_of(own).view_of(), 18) == (step * 4096 + 2 + 1023 * 4).to_f32()
+    }
+    let odd = t
+    odd.season = std.f32.NAN
+    let b = std.bytes.Bytes.new()
+    assert !thing_bytes(mut b, odd, kit.Vec3 {})
+    // and the shader takes the seed without the year above it
+    assert THING_WGSL.contains("(u32(surface.z) >> 2u) & 1023u")
+}
+test "leaves with a year get shaders of their own, and nobody else pays for them" {
+    let plain_ = Painter.new(1)
+    plain_.prepare([])
+    plain_.model(0, a_model())
+    assert !plain_.seasons && !(read(plain_.out.bytes()).any { c => c.code == 13 && c.words[0] >= LEAVES && c.words[0] < LEAVES + 20 })
+    let p = Painter.new(1)
+    p.prepare([])
+    p.model(0, a_twig())
+    assert p.seasons
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 20.0), kit.Vec3 {}, 50.0)
+    q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, season: 0.8 })
+    let uses = [c.words[0] for c in painted(mut p, q, 640, 360) if c.code == 13]
+    for pass in [FORM, THING, SHADE] { assert uses.contains(LEAVES + pass) }
+}
+test "a leaf's shader has taken every place that it changes" {
+    for holes in [true, false] {
+        let s = leaf_shader(THING_WGSL, holes)
+        assert s.contains("leaf_look(p.uv, p.leaf)") && s.contains("out.face = 2u;") && s.contains("let glowing = vec3f(0.0);") && !s.contains("kind == LEAF") && !s.contains("// mask")
+        assert s.contains("if (paint.a < 0.5)") == holes
+    }
+    assert leaf_form().contains("let gone = leaf_look(p.uv, p.leaf).a < 0.5;") && leaf_form().split("discard;").len() == 3 && leaf_form().split("leaf_look(p.uv")[0].split("discard;").len() == 1 && !leaf_form().contains("// mask")
+}
+test "a twig's corner says the wind, its turn and the colour of autumn where others shine" {
+    let all = pieces(a_twig())
+    assert all.len() == 2 && all[1].season && !all[1].masked && all[1].cuts.is_empty() && !all[0].season
+    let b = all[1].corners.view_of()
+    assert float(b, 12) == wind_mark([0.5, 0.25, 3.0, 0.55]) && (float(b, 13) - 0.5).abs() < 0.0001 && float(b, 14) == 13208107.0
+    // wood with pictures sways too, and what shines keeps its light
+    let m = a_twig()
+    m.materials[1].name = "bark"
+    m.materials[1].alpha = .Opaque
+    assert float(pieces(m)[1].corners.view_of(), 12) == wind_mark([0.5, 0.25, 3.0, 0.0])
+    m.materials[1].emissive = [0.0, 1.0, 0.0]
+    assert float(pieces(m)[1].corners.view_of(), 12) == 0.0 && float(pieces(m)[1].corners.view_of(), 13) == 1.0
+    // without a second set of places nothing moves, as in every file until now
+    m.materials[1].emissive = [0.0, 0.0, 0.0]
+    m.meshes[0].uv1 = []
+    assert float(pieces(m)[1].corners.view_of(), 12) == 0.0
+}
+test "the colour of autumn stands in the name, and an oak's if it doesn't" {
+    assert autumn_of("season_leaves_c98a2b") == 0xC98A2B && autumn_of("season_leaves_C98A2B.001") == 0xC98A2B
+    for name in ["season_leaves", "season_leaves_", "season_leaves_c98a2", "season_leaves_oak123", "season_leavesc98a2b"] { assert autumn_of(name) == AUTUMN }
+}
+test "of a file with forms only the one for the distance is shown" {
+    assert form_of("form_0") == .Some(0.0) && form_of("form_18") == .Some(18.0)
+    for name in ["form", "form_", "form_a", "form_-1", "platform_3", "form_1234567"] { assert form_of(name) is .None }
+    let m = a_model()
+    let near = model.Node { name: "form_0", parent: .None, rest: model.Trs {}, mesh: .Some(0), skin: .None, first_morph: 0, extras: "" }
+    let far = near.clone()
+    far.name = "form_20"
+    let always = near.clone()
+    always.name = "sign"
+    m.nodes = [near, far, always]
+    let p = Painter.new(1)
+    p.prepare([])
+    p.model(0, m)
+    let all = p.meshes_of(.Model(0))
+    assert all.len() == 3
+    let t = kit.Thing { shape: .Model(0), at: kit.Vec3 {} }
+    let seen: fn(Painter, kit.Thing, f32) -> Vec<u32> = { (p: Painter, t: kit.Thing, away: f32) -> Vec<u32> => p.meshes_near(t, kit.vec3(0.0, 0.0, away)) }
+    assert seen(p, t, 5.0) == [all[0], all[2]] && seen(p, t, 19.9) == [all[0], all[2]] && seen(p, t, 20.0) == [all[1], all[2]] && seen(p, t, 900.0) == [all[1], all[2]]
+    // twice as large, twice as far
+    t.size = kit.vec3(2.0, 2.0, 2.0)
+    assert seen(p, t, 39.0) == [all[0], all[2]] && seen(p, t, 41.0) == [all[1], all[2]]
+}

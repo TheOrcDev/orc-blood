@@ -1506,13 +1506,17 @@ test "no wind takes a corner further than the box round it grows, and without wi
 }
 
 test "shadows of the sun and of lamps, the depth before the light and the light itself sway alike" {
-    for wgsl in [THING_WGSL, FORM_WGSL, SHADE_WGSL, CUT_SHADOW_WGSL] { assert wgsl.contains("swayed(corner, foot, still.y - foot.y, uv.y, sway_of(surface.w))") }
+    // each finds its mark in the same two places
+    assert THING_WGSL.contains("let mark = mark_of(uv.y, shine.x);\n  let wind = swayed(corner, foot, still.y - foot.y, mark, sway_of(surface.w))")
+    for wgsl in [FORM_WGSL, SHADE_WGSL] { assert wgsl.contains("swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w))") }
+    assert LEAF_SHADOW_WGSL.contains("swayed(corner, foot, still.y - foot.y, shine.x, sway_of(surface.w))")
+    assert CUT_SHADOW_WGSL.contains("swayed(corner, foot, still.y - foot.y, uv.y, sway_of(surface.w))")
 }
 
 test "no variant of a shader names an input of its corners twice" {
     // the card refuses such a shader, and nothing but a picture would tell
     let once: fn(str, str) -> bool = { (code: str, name: str) -> bool => code.split(name).len() == 2 }
-    for code in [FORM_WGSL.clone(), open_form(), cut_shader(open_form(), true)] {
+    for code in [FORM_WGSL.clone(), open_form(), cut_shader(open_form(), true), leaf_form()] {
         assert once(code, "@location(9) surface: vec4f") && once(code, "@location(2) uv: vec2f") && !code.contains("// opening input")
     }
     assert once(cut_shader(open_form(), true), "@location(15) cut: vec2f")

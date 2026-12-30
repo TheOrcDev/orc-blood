@@ -1,0 +1,39 @@
+namespace carve
+
+priv fn small_oak(seed: u32) -> Tree { Tree { seed, twigs: 500, cards: 400 } }
+priv fn grown_oak(t: Tree) -> Vec<Joint> { let r = std.rand.seeded(std.rand.splitmix_mix(t.seed.to_u64() * 6151 + 17)) ; let j = skeleton(t, mut r) ; grown(t, mut j) ; j }
+
+test "the same numbers give the same tree to the bit, another seed another one" {
+    let (a, b, c) = (planted(small_oak(3))?, planted(small_oak(3))?, planted(small_oak(4))?)
+    assert a.part.view_of() == b.part.view_of() && a.part.view_of() != c.part.view_of()
+}
+test "the trunk is as thick as was asked for, and no branch is thicker than what carries it" {
+    let t = small_oak(3)
+    let j = grown_oak(t)
+    assert (j[1].thick * 2.0 - t.thick).abs() < 0.02
+    for k in j { if k.up != NOBODY { assert k.thick <= j[k.up.to_u64()].thick + 0.0001 && k.ends <= j[k.up.to_u64()].ends } }
+}
+test "at a fork the squares add up, about: da Vinci's rule" {
+    let j = grown_oak(Tree { seed: 3 })
+    let (sum, many) = (0.0f32, 0.0f32)
+    for i in 1..j.len() {
+        let kids = [k for k in j if k.up == i.to_u32()]
+        if kids.len() < 2 || j[i].thick < 0.05 { continue }
+        let area = 0.0f32
+        for k in kids { area += k.thick * k.thick }
+        sum += area / (j[i].thick * j[i].thick)
+        many += 1.0
+    }
+    // Yang and others 2024 find it on average on scanned trees
+    assert many > 10.0 && sum / many > 0.85 && sum / many < 1.2
+}
+test "it is as high and as wide as was asked for, and no limb hangs below the first ones" {
+    let t = small_oak(5)
+    let (top, wide, low) = (0.0f32, 0.0f32, 1.0e9f32)
+    for k in grown_oak(t) { top = high(top, k.at.y) ; wide = high(wide, at3(k.at.x, 0.0, k.at.z).length()) ; if k.order > 0 { low = low.min(k.at.y) } }
+    assert top > t.high * 0.85 && top < t.high * 1.08 && wide > t.wide * 0.40 && wide < t.wide * 0.68 && low > t.clear * 0.4
+}
+test "numbers that make no tree are refused with words" {
+    let said: fn(Tree) -> str = { t => try { let _ = planted(t)? ; "" } catch { Error { detail, .. } => detail.clone() } }
+    assert said(Tree { high: 0.0 }).contains("high") && said(Tree { wide: std.f32.NAN }).contains("wide") && said(Tree { clear: 12.9 }).contains("first limbs") && said(Tree { far: 3.0 }).contains("far form") && said(Tree { twigs: 0 }).contains("twigs")
+}

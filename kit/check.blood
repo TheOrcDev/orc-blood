@@ -31,6 +31,7 @@ priv fn odd_thing(t: Thing) -> str {
     if !(whole(t.turn.x) && whole(t.turn.y) && whole(t.turn.z) && whole(t.turn.w)) { return "has a turn of (${t.turn.x}, ${t.turn.y}, ${t.turn.z}, ${t.turn.w})" }
     if !(whole(t.glow) && whole(t.rough) && whole(t.metal)) { return "has a glow of ${t.glow}, rough ${t.rough} and metal ${t.metal}" }
     if !whole(t.sway) { return "has a sway of ${t.sway}" }
+    if !whole(t.season) { return "has a season of ${t.season}" }
     ""
 }
 /// The same for a figure: where it stands, and what it is painted with.
