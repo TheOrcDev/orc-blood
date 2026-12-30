@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Instance, STEPS, keyHints, readAbout } from '../web/game.js';
 import { LEVELS } from '../web/play.js';
 import { asideState, setAside, unjudged } from './aside.mjs';
-import { checkpointShotName, parseThreshold, readValidatedPng, samePath } from './compare.mjs';
+import { checkpointShotName, indexBaselines, parseThreshold, readValidatedPng, samePath, writeSafeOutput } from './compare.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
@@ -134,7 +134,20 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, co
     const baseProblems = await stage.problems();
     // A broken shader leaves an empty picture too: then the shader is what to mend.
     const problems = baseProblems.length ? baseProblems : empty;
-    const checkpointProblems = [], checkpointHints = [], shots = [], comparisons = [], seenShotNames = new Map();
+    const checkpointProblems = [], checkpointHints = [], shots = [], comparisons = [], reservedOutputs = new Map();
+    const baselineFiles = compareShots
+      ? fs.readdirSync(compareShots, { withFileTypes: true }).filter((e) => e.isFile() || e.isSymbolicLink()).map((e) => path.join(compareShots, e.name))
+      : [];
+    const baselineIndex = compareShots ? indexBaselines(baselineFiles) : null;
+    if (baselineIndex?.dangling.length) {
+      for (const d of baselineIndex.dangling) {
+        checkpointProblems.push({
+          where: short(game, d.path),
+          what: `${short(game, d.path)} is a dangling symbolic link`,
+          fix: 'Remove or repair the broken symbolic link in the baselines folder.',
+        });
+      }
+    }
     let cpCount = 0, cpPlays = 0;
     const plans = opened && checkpoints ? await checkpoints.catch(() => []) : [];
     for (const { play, sees, steps: playedSteps } of plans) {
@@ -184,53 +197,68 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, co
           const e = emptiness(seen, await stage.colours(await stage.bare()));
           if (e) found.push(e);
         }
+        const compareFound = [];
         if ((saveShots || compareShots) && seen) {
           const shotName = checkpointShotName(play.name, cp.step, cp.label);
-          if (seenShotNames.has(shotName)) {
-            found.push({ what: `checkpoint screenshot filename "${shotName}" collides with ${seenShotNames.get(shotName)}`, fix: 'Give each play or see checkpoint label a distinct filename.' });
-          } else {
-            seenShotNames.set(shotName, tag);
-            const dir = path.join(game, '.orc/check');
+          const diffName = `diff-${shotName}`;
+          const dir = path.join(game, '.orc/check');
+          const shotPath = path.join(dir, shotName);
+          const diffPath = path.join(dir, diffName);
+          const wantNames = [...(saveShots ? [shotName] : []), ...(compareShots ? [diffName] : [])];
+          let blocked = false;
+          for (const outName of wantNames) {
+            if (reservedOutputs.has(outName)) {
+              compareFound.push({ what: `checkpoint output filename "${outName}" collides with ${reservedOutputs.get(outName)}`, fix: 'Give each play or see checkpoint label a distinct filename.' });
+              blocked = true;
+            }
+          }
+          if (!blocked) {
+            for (const outName of wantNames) reservedOutputs.set(outName, tag);
             const shotPng = await stage.picture();
             if (saveShots) {
-              fs.mkdirSync(dir, { recursive: true });
-              const shot = path.join(dir, shotName);
-              fs.writeFileSync(shot, shotPng);
-              shots.push(short(game, shot));
+              const wr = writeSafeOutput(shotPath, shotPng, baselineIndex, short(game, shotPath));
+              if (wr.error) compareFound.push({ what: wr.error, fix: 'Remove the conflicting link in .orc/check/ or keep baselines outside .orc/check/.' });
+              else shots.push(short(game, shotPath));
             }
             if (compareShots) {
               const basePath = path.join(compareShots, shotName), baseName = short(game, basePath);
               const base = readValidatedPng(basePath, baseName);
               if (base.error) {
                 comparisons.push({ play: play.name, step: cp.step, ...(cp.label && { label: cp.label }), file: shotName, baseline: baseName, threshold, passed: false, error: base.error });
-                found.push({ what: base.error, fix: base.missing ? `Save baseline shots with orc check --save-shots and copy them into ${short(game, compareShots)}.` : 'Provide a valid PNG baseline of at most 8192 per side.' });
+                compareFound.push({ what: base.error, fix: base.missing ? `Save baseline shots with orc check --save-shots and copy them into ${short(game, compareShots)}.` : 'Provide a valid PNG baseline of at most 8192 per side.' });
               } else {
                 const cmp = await stage.compare(shotPng, base.bytes, { writeDiff: true });
                 if (cmp.error) {
                   comparisons.push({ play: play.name, step: cp.step, ...(cp.label && { label: cp.label }), file: shotName, baseline: baseName, threshold, passed: false, error: cmp.error });
-                  found.push({ what: cmp.error, fix: 'Ensure the baseline is a valid, undamaged PNG file.' });
+                  compareFound.push({ what: cmp.error, fix: 'Ensure the baseline is a valid, undamaged PNG file.' });
                 } else if (cmp.sizeMismatch) {
                   const { rendered: r, baseline: b } = cmp.sizeMismatch;
                   comparisons.push({ play: play.name, step: cp.step, ...(cp.label && { label: cp.label }), file: shotName, baseline: baseName, threshold, passed: false, sizeMismatch: cmp.sizeMismatch });
-                  found.push({ what: `checkpoint screenshot (${r[0]} x ${r[1]}) does not match baseline dimensions (${b[0]} x ${b[1]})`, fix: 'Regenerate the baseline checkpoint screenshot at 640x360.' });
+                  compareFound.push({ what: `checkpoint screenshot (${r[0]} x ${r[1]}) does not match baseline dimensions (${b[0]} x ${b[1]})`, fix: 'Regenerate the baseline checkpoint screenshot at 640x360.' });
                 } else {
                   const passed = cmp.diffFraction <= threshold;
                   let diffFile = null;
                   if ((!passed || saveShots) && cmp.diffPng) {
-                    fs.mkdirSync(dir, { recursive: true });
-                    const diffPath = path.join(dir, `diff-${shotName}`);
-                    fs.writeFileSync(diffPath, cmp.diffPng);
-                    diffFile = short(game, diffPath);
+                    const wr = writeSafeOutput(diffPath, cmp.diffPng, baselineIndex, short(game, diffPath));
+                    if (wr.error) compareFound.push({ what: wr.error, fix: 'Remove the conflicting link in .orc/check/ or keep baselines outside .orc/check/.' });
+                    else diffFile = short(game, diffPath);
                   }
                   comparisons.push({ play: play.name, step: cp.step, ...(cp.label && { label: cp.label }), file: shotName, baseline: baseName, diffFraction: cmp.diffFraction, changedPixels: cmp.changedPixels, totalPixels: cmp.totalPixels, maxChannelDelta: cmp.maxChannelDelta, threshold, passed, ...(diffFile && { diffFile }) });
                   if (!passed) {
                     const pct = (cmp.diffFraction * 100).toFixed(2), limPct = (threshold * 100).toFixed(2);
-                    found.push({ what: `checkpoint differs from ${baseName} by ${pct}% (${cmp.changedPixels}/${cmp.totalPixels} pixels, max delta ${cmp.maxChannelDelta}/255), above threshold ${limPct}%`, fix: diffFile ? `Inspect ${diffFile} or update the baseline if intended.` : 'Update the baseline if the visual change is intended.' });
+                    compareFound.push({ what: `checkpoint differs from ${baseName} by ${pct}% (${cmp.changedPixels}/${cmp.totalPixels} pixels, max delta ${cmp.maxChannelDelta}/255), above threshold ${limPct}%`, fix: diffFile ? `Inspect ${diffFile} or update the baseline if intended.` : 'Update the baseline if the visual change is intended.' });
                   }
                 }
               }
             }
           }
+        }
+        for (const f of compareFound) {
+          checkpointProblems.push({
+            where: f.where ? `${tag}, ${f.where}` : tag,
+            what: f.what,
+            fix: `${f.fix.replace(/\.$/, '')}. Reproduce with: ${repro}`,
+          });
         }
         if (found.length) {
           for (const f of found) {
@@ -326,8 +354,14 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     pictures(game, made.bytes, { checkpoints: plansPromise, saveShots, compareShots, threshold, openStage }).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
     clang && tests.length ? unitTests(game) : null,
   ]);
-  if (seen.stop) notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
-  else {
+  if (seen.stop) {
+    notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
+    if (compareShots) {
+      const stopProblem = { where: short(game, compareShots), what: `could not compare checkpoint screenshots: ${seen.stop.message}`, fix: seen.stop.fix };
+      problems.push(stopProblem);
+      add('compare-shots', [stopProblem], '0 checkpoints compared (browser unavailable)');
+    }
+  } else {
     problems.push(...seen.problems);
     add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`);
     if (seen.checkpoints > 0 || seen.checkpointProblems.length > 0) {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { STEPS } from '../web/game.js';
 import { LEVELS, longest, steps as readSteps } from '../web/play.js';
-import { parseThreshold, readValidatedPng, samePath } from './compare.mjs';
+import { checkOutputTarget, indexBaselines, parseThreshold, readValidatedPng, writeSafeOutput } from './compare.mjs';
 import { inLine } from './line.mjs';
 import { move } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
@@ -92,12 +92,15 @@ export async function see(argv) {
   const diffOut = named['diff-out'] !== undefined ? path.resolve(named['diff-out']) : null;
   if (comparePath) {
     if (many || pictures > 1) throw stopped('--compare is for one picture at a time', 'Leave --strip, --film and multiple --at/--from away.');
+    const baseIdx = indexBaselines([comparePath]);
+    if (baseIdx.dangling.length) throw stopped(`${short(game, comparePath)} is a dangling symbolic link`, 'Point --compare at an existing regular baseline PNG file.');
     const outTarget = named.out ? path.resolve(named.out) : path.join(game, '.orc/see/picture.png');
-    if (fs.existsSync(outTarget) && fs.statSync(outTarget).isDirectory()) throw stopped(`${named.out} is a folder`, 'Name a file: --out picture.png');
-    if (diffOut && fs.existsSync(diffOut) && fs.statSync(diffOut).isDirectory()) throw stopped(`${named['diff-out']} is a folder`, 'Name a file: --diff-out diff.png');
-    if (samePath(comparePath, outTarget)) throw stopped('--compare baseline and output picture point to the same file', 'Write the rendered picture to another path with --out so the baseline stays untouched.');
-    if (diffOut && samePath(comparePath, diffOut)) throw stopped('--compare baseline and --diff-out point to the same file', 'Choose another path for --diff-out so the baseline stays untouched.');
-    if (diffOut && samePath(outTarget, diffOut)) throw stopped('--out and --diff-out point to the same file', 'Give the rendered picture and the diff image different paths.');
+    const outChk = checkOutputTarget(outTarget, baseIdx, short(game, outTarget));
+    if (outChk.error) throw stopped(outChk.error, 'Write the rendered picture to another regular file path with --out so the baseline stays untouched.');
+    if (diffOut) {
+      const diffChk = checkOutputTarget(diffOut, indexBaselines([comparePath, outTarget]), short(game, diffOut));
+      if (diffChk.error) throw stopped(diffChk.error, 'Choose a distinct regular file path for --diff-out so the baseline and output picture stay untouched.');
+    }
   }
   const play = plain.length ? loadPlay(game, plain[0]) : null;
   if (play && named.seed !== undefined) throw stopped('a play says its own seed', 'Write it into its first lines: seed 7');
@@ -173,7 +176,12 @@ async function look(stage, { game, play, eyes, width, height, level = 'medium', 
         png = await take();
         if (!png) return finish();
         const to = several ? path.join(dir, `${name}-${(step / STEPS).toFixed(2)}s${eyes.length > 1 ? `-${eye ? `camera${eyes.slice(0, i + 1).filter(Boolean).length}` : 'eyes'}` : ''}${ext}`) : file;
-        fs.writeFileSync(to, png);
+        if (comparePath) {
+          const wr = writeSafeOutput(to, png, [comparePath], short(game, to));
+          if (wr.error) throw stopped(wr.error, 'Write the rendered picture to another regular file path with --out so the baseline stays untouched.');
+        } else {
+          fs.writeFileSync(to, png);
+        }
         look = await stage.colours(plain ? png : await stage.bare());
         // The words are the same for every camera. One whose numbers run on is told once.
         if (!plain && !i) for (const t of await stage.overrun()) {
@@ -214,9 +222,12 @@ async function look(stage, { game, play, eyes, width, height, level = 'medium', 
           const passed = cmp.diffFraction <= threshold;
           let diffFile = null;
           if (diffOut && cmp.diffPng) {
-            fs.mkdirSync(path.dirname(diffOut), { recursive: true });
-            fs.writeFileSync(diffOut, cmp.diffPng);
-            diffFile = short(game, diffOut);
+            const wr = writeSafeOutput(diffOut, cmp.diffPng, [comparePath, file], short(game, diffOut));
+            if (wr.error) {
+              compareProblems.push({ where: short(game, diffOut), what: wr.error, fix: 'Choose another regular file path for --diff-out.' });
+            } else {
+              diffFile = short(game, diffOut);
+            }
           }
           compareInfo = { baseline: baseName, diffFraction: cmp.diffFraction, changedPixels: cmp.changedPixels, totalPixels: cmp.totalPixels, maxChannelDelta: cmp.maxChannelDelta, threshold, passed, ...(diffFile && { diffFile }) };
           const pct = (cmp.diffFraction * 100).toFixed(2), limPct = (threshold * 100).toFixed(2);

@@ -10,28 +10,99 @@ export const PIXEL_TOLERANCE = 12;
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** Resolves symlinks for an existing or not-yet-created path by canonicalizing its deepest existing ancestor. */
+/** Resolves symlinks (including dangling links, up to 40 hops) for existing or not-yet-created paths. */
 export function canonicalPath(target) {
-  let cur = path.resolve(target);
-  const tail = [];
+  let cur = path.resolve(target), hops = 0;
   for (;;) {
-    try {
-      const real = fs.realpathSync(cur);
-      return tail.length ? path.join(real, ...tail.reverse()) : real;
-    } catch (e) {
+    try { return fs.realpathSync(cur); } catch (e) {
       if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') return cur;
-      const parent = path.dirname(cur);
-      if (parent === cur) return tail.length ? path.join(cur, ...tail.reverse()) : cur;
-      tail.push(path.basename(cur));
-      cur = parent;
     }
+    const { root } = path.parse(cur);
+    const parts = cur.slice(root.length).split(path.sep).filter(Boolean);
+    let acc = root, expanded = false;
+    for (let i = 0; i < parts.length; i++) {
+      const next = path.join(acc, parts[i]);
+      let lst;
+      try { lst = fs.lstatSync(next); } catch (e) {
+        if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') {
+          try { acc = fs.realpathSync(acc); } catch { /* keep acc */ }
+        }
+        return path.join(acc, ...parts.slice(i));
+      }
+      if (lst.isSymbolicLink()) {
+        if (++hops > 40) return cur;
+        let raw;
+        try { raw = fs.readlinkSync(next); } catch { return path.join(acc, ...parts.slice(i)); }
+        const resolved = path.resolve(acc, raw), rest = parts.slice(i + 1);
+        cur = rest.length ? path.join(resolved, ...rest) : resolved;
+        expanded = true;
+        break;
+      }
+      acc = next;
+    }
+    if (!expanded) return acc;
   }
 }
 
-/** True when `a` and `b` refer to the same file or folder (including through symlinks). */
+/** True when `a` and `b` refer to the same file or folder (including through symlinks or hard links). */
 export function samePath(a, b) {
   if (!a || !b) return false;
-  return canonicalPath(a) === canonicalPath(b);
+  if (canonicalPath(a) === canonicalPath(b)) return true;
+  const sa = fs.statSync(a, { bigint: true, throwIfNoEntry: false });
+  const sb = fs.statSync(b, { bigint: true, throwIfNoEntry: false });
+  return Boolean(sa && sb && sa.dev === sb.dev && sa.ino === sb.ino && sa.ino !== 0n);
+}
+
+/** Precomputes canonical paths, (dev, ino) file identities, and dangling symlinks for baselines once before writing outputs. */
+export function indexBaselines(paths = []) {
+  const canonical = new Map(), inodes = new Map(), dangling = [];
+  for (const p of paths) {
+    if (!p) continue;
+    const canon = canonicalPath(p);
+    if (!canonical.has(canon)) canonical.set(canon, p);
+    const lst = fs.lstatSync(p, { throwIfNoEntry: false });
+    const st = fs.statSync(p, { bigint: true, throwIfNoEntry: false });
+    if (lst?.isSymbolicLink() && !st) dangling.push({ path: p, target: canon });
+    if (st && st.ino !== 0n) {
+      const id = `${st.dev}:${st.ino}`;
+      if (!inodes.has(id)) inodes.set(id, p);
+    }
+  }
+  return { canonical, inodes, dangling };
+}
+
+/** Validates an output file destination before writing: refuses directories, symlinks, non-regular files (e.g. FIFOs), and any baseline alias. */
+export function checkOutputTarget(target, baselines = [], label = target) {
+  const lst = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (lst?.isSymbolicLink()) return { error: `${label} is a symbolic link; refusing to overwrite through a link` };
+  if (lst?.isDirectory()) return { error: `${label} is a folder, not a file` };
+  if (lst && !lst.isFile()) return { error: `${label} is not a regular file; refusing to overwrite` };
+  const idx = Array.isArray(baselines) ? indexBaselines(baselines) : baselines;
+  if (idx) {
+    const canon = canonicalPath(target);
+    if (idx.canonical.has(canon)) return { error: `${label} points to the same file as baseline ${idx.canonical.get(canon)}` };
+    if (lst) {
+      const st = fs.statSync(target, { bigint: true, throwIfNoEntry: false });
+      const id = st && st.ino !== 0n ? `${st.dev}:${st.ino}` : null;
+      if (id && idx.inodes.has(id)) return { error: `${label} points to the same file as baseline ${idx.inodes.get(id)}` };
+    }
+  }
+  return { ok: true };
+}
+
+/** Writes an output file only after verifying it is not a symlink, directory, non-regular file, or baseline alias (including hard links). */
+export function writeSafeOutput(target, bytes, baselines = [], label = target) {
+  const chk = checkOutputTarget(target, baselines, label);
+  if (chk.error) return chk;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const lst = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (lst?.isSymbolicLink()) return { error: `${label} is a symbolic link; refusing to overwrite through a link` };
+  if (lst?.isDirectory()) return { error: `${label} is a folder, not a file` };
+  if (lst && !lst.isFile()) return { error: `${label} is not a regular file; refusing to overwrite` };
+  // If an existing regular file has extra hard links elsewhere, replace the directory entry rather than mutating the linked inode.
+  if (lst?.isFile() && lst.nlink > 1) fs.unlinkSync(target);
+  fs.writeFileSync(target, bytes);
+  return { ok: true };
 }
 
 /** Parses `--threshold N` as a finite fraction in [0, 1]. Default is 0 (exact within per-pixel tolerance). */
@@ -67,17 +138,37 @@ export function validatePngBuffer(buf, label = 'the PNG') {
   return { width, height };
 }
 
-/** Reads and validates an external baseline PNG safely without reading oversize or non-file paths. */
+/** Reads and validates an external baseline PNG safely without reading oversize, dangling, or non-regular paths. */
 export function readValidatedPng(filePath, label = filePath) {
   let st;
   try { st = fs.statSync(filePath); } catch (e) {
-    if (e?.code === 'ENOENT') return { error: `${label} does not exist`, missing: true };
+    if (e?.code === 'ENOENT') {
+      const lst = fs.lstatSync(filePath, { throwIfNoEntry: false });
+      if (lst?.isSymbolicLink()) return { error: `${label} is a dangling symbolic link`, missing: true };
+      return { error: `${label} does not exist`, missing: true };
+    }
     return { error: `${label} could not be read: ${e?.code ?? e?.message}` };
   }
   if (!st.isFile()) return { error: `${label} is not a regular file` };
   if (st.size > MAX_PNG_BYTES) return { error: `${label} is too large (${(st.size / 1e6).toFixed(1)} MB; limit is ${Math.round(MAX_PNG_BYTES / 1e6)} MB)` };
+  let fd;
+  try { fd = fs.openSync(filePath, 'r'); } catch (e) { return { error: `${label} could not be read: ${e?.code ?? e?.message}` }; }
   let bytes;
-  try { bytes = fs.readFileSync(filePath); } catch (e) { return { error: `${label} could not be read: ${e?.code ?? e?.message}` }; }
+  try {
+    const fst = fs.fstatSync(fd);
+    if (!fst.isFile()) return { error: `${label} is not a regular file` };
+    if (fst.size > MAX_PNG_BYTES) return { error: `${label} is too large (${(fst.size / 1e6).toFixed(1)} MB; limit is ${Math.round(MAX_PNG_BYTES / 1e6)} MB)` };
+    const chunks = [], buf = Buffer.allocUnsafe(65536);
+    let total = 0;
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, buf.length, null);
+      if (!n) break;
+      total += n;
+      if (total > MAX_PNG_BYTES) return { error: `${label} is too large (limit is ${Math.round(MAX_PNG_BYTES / 1e6)} MB)` };
+      chunks.push(Buffer.from(buf.subarray(0, n)));
+    }
+    bytes = Buffer.concat(chunks, total);
+  } catch (e) { return { error: `${label} could not be read: ${e?.code ?? e?.message}` }; } finally { fs.closeSync(fd); }
   const hdr = validatePngBuffer(bytes, label);
   if (hdr.error) return hdr;
   return { bytes, width: hdr.width, height: hdr.height };

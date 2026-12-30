@@ -1,11 +1,14 @@
 // Screenshot comparison (`orc see --compare` / `--diff-out` / `--threshold`, `orc check --compare-shots`) (#37 Slice 1).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { judge } from '../lib/check.mjs';
 import {
   MAX_PNG_DIM,
+  checkOutputTarget,
   checkpointShotName,
   compareRgba,
   parseThreshold,
@@ -13,8 +16,9 @@ import {
   samePath,
   validatePngBuffer,
 } from '../lib/compare.mjs';
+import { stopped } from '../lib/say.mjs';
 import { game } from './kit.mjs';
-import { link } from './windows.mjs';
+import { WINDOWS, link } from './windows.mjs';
 
 const mkPngHeader = (w, h, extra = Buffer.alloc(0)) => {
   const b = Buffer.alloc(33 + extra.length);
@@ -84,6 +88,12 @@ test('compare.mjs: validates PNG headers/dimensions, thresholds, unrounded diffF
     assert.equal(samePath(path.join(realDir, 'future.png'), path.join(linkDir, 'future.png')), true, 'resolves not-yet-created file under symlinked dir');
     assert.match(readValidatedPng(realDir).error, /not a regular file/);
     assert.match(readValidatedPng(path.join(realDir, 'missing.png')).error, /does not exist/);
+    if (!WINDOWS) {
+      const fifo = path.join(dir, 'pipe.png');
+      execFileSync('mkfifo', [fifo]);
+      assert.match(checkOutputTarget(fifo, []).error, /not a regular file/, 'rejects FIFO output');
+      assert.match(readValidatedPng(fifo).error, /not a regular file/, 'rejects FIFO baseline without hanging');
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -147,10 +157,12 @@ test('orc see --compare: identical pass, changed fail with diff.png, exact bound
     assert.equal(corrupt.code, 1);
     assert.match(corrupt.json.compare.error, /could not be decoded as PNG/);
 
-    // 5. Aliasing and usage rejections happen before rendering and keep baseline immutable.
+    // 5. Aliasing (including hardlinks and dangling symlinks) and usage rejections happen before rendering and keep baseline immutable.
     fs.mkdirSync(g.file('.orc/see'), { recursive: true });
     fs.writeFileSync(g.file('.orc/see/picture.png'), baseBytes);
     link(g.file('baselines'), g.file('linked-baselines'));
+    fs.linkSync(g.file('baselines/start.png'), g.file('hardlinked-start.png'));
+    if (!WINDOWS) fs.symlinkSync(g.file('does-not-exist.png'), g.file('dangling.png'));
     for (const [args, why] of [
       [['--diff-out', 'd.png'], /only with --compare/],
       [['--threshold', '0.01'], /only with --compare/],
@@ -159,14 +171,27 @@ test('orc see --compare: identical pass, changed fail with diff.png, exact bound
       [['--compare', '.orc/see/picture.png'], /same file/],
       [['--compare', 'baselines/start.png', '--out', 'baselines/start.png'], /same file/],
       [['--compare', 'baselines/start.png', '--out', 'linked-baselines/start.png'], /same file/],
+      [['--compare', 'baselines/start.png', '--out', 'hardlinked-start.png'], /same file/],
+      ...(!WINDOWS ? [[['--compare', 'baselines/start.png', '--out', 'dangling.png'], /symbolic link/]] : []),
       [['--compare', 'baselines/start.png', '--out', 'ok.png', '--diff-out', 'baselines/start.png'], /same file/],
+      [['--compare', 'baselines/start.png', '--out', 'ok.png', '--diff-out', 'hardlinked-start.png'], /same file/],
+      ...(!WINDOWS ? [[['--compare', 'baselines/start.png', '--out', 'ok.png', '--diff-out', 'dangling.png'], /symbolic link/]] : []),
       [['--compare', 'baselines/start.png', '--out', 'ok.png', '--diff-out', 'ok.png'], /same file/],
     ]) {
       const r = await g.orc('see', ...args, '--json');
       assert.equal(r.code, 2, `${args.join(' ')}: ${JSON.stringify(r.json)}`);
       assert.match(r.json.problems[0].what, why, args.join(' '));
     }
-    assert.ok(g.read('baselines/start.png').equals(baseBytes), 'baseline still immutable after alias attempts');
+    assert.ok(g.read('baselines/start.png').equals(baseBytes), 'baseline still immutable after alias/hardlink/symlink attempts');
+    if (!WINDOWS) {
+      assert.match(checkOutputTarget(g.file('dangling.png'), []).error, /symbolic link/);
+      // Reverse link direction: dangling baseline symlink pointing to not-yet-created actual output must fail without creating actual.
+      fs.symlinkSync(g.file('fresh-actual.png'), g.file('baselines/dangling-to-actual.png'));
+      const rev = await g.orc('see', '--size', '320x180', '--compare', 'baselines/dangling-to-actual.png', '--out', 'fresh-actual.png', '--json');
+      assert.equal(rev.code, 2, JSON.stringify(rev.json));
+      assert.match(rev.json.problems[0].what, /dangling symbolic link/);
+      assert.equal(fs.existsSync(g.file('fresh-actual.png')), false, 'missing target of dangling baseline stays uncreated');
+    }
   } finally { g.end(); }
 });
 
@@ -210,18 +235,69 @@ test('orc check --compare-shots: rejects .orc/check alias, reports zero comparis
     assert.equal(passCmp.json.comparisons.length, 2);
     assert.ok(passCmp.json.comparisons.every((c) => c.passed && c.diffFraction === 0));
 
-    // Mutate visual output (change square colour) -> FAIL with diff PNGs written to .orc/check/ and baselines untouched.
+    // Mutate visual output (change square colour) -> BOTH checkpoints fail in one run with distinct diff PNGs and baselines untouched.
+    const baseStart = g.read('baselines/win-step-0-start.png');
     const baseMoved = g.read('baselines/win-step-10-moved.png');
     const gameBlood = g.read('game/game.blood').toString();
     fs.writeFileSync(g.file('game/game.blood'), gameBlood.replace('0.9, 0.3, 0.1', '0.1, 0.9, 0.2'));
     const failCmp = await g.orc('check', '--compare-shots', 'baselines', '--json');
     assert.equal(failCmp.code, 1, JSON.stringify(failCmp.json));
-    assert.ok(failCmp.json.comparisons.some((c) => !c.passed && c.diffFraction > 0 && c.diffFile), JSON.stringify(failCmp.json.comparisons));
-    assert.ok(fs.existsSync(g.file(failCmp.json.comparisons[0].diffFile)));
-    assert.ok(g.read('baselines/win-step-10-moved.png').equals(baseMoved), 'baseline untouched on failure');
+    assert.equal(failCmp.json.comparisons.length, 2, 'must not break on first comparison failure');
+    assert.ok(failCmp.json.comparisons.every((c) => !c.passed && c.diffFraction > 0 && c.diffFile), JSON.stringify(failCmp.json.comparisons));
+    assert.notEqual(failCmp.json.comparisons[0].diffFile, failCmp.json.comparisons[1].diffFile);
+    for (const c of failCmp.json.comparisons) assert.ok(fs.existsSync(g.file(c.diffFile)), c.diffFile);
+    assert.ok(failCmp.json.problems.filter((p) => /checkpoint differs from/.test(p.what)).length === 2, JSON.stringify(failCmp.json.problems));
+    assert.ok(g.read('baselines/win-step-0-start.png').equals(baseStart), 'start baseline untouched on failure');
+    assert.ok(g.read('baselines/win-step-10-moved.png').equals(baseMoved), 'moved baseline untouched on failure');
 
-    // Restore visuals and test filename collision detection (plays/a b.play vs plays/a_b.play -> a_b-step-0.png).
+    // Per-file symlink and hardlink inside .orc/check/ pointing to baselines must fail cleanly without overwriting baselines.
+    fs.rmSync(g.file('.orc/check/win-step-0-start.png'), { force: true });
+    fs.rmSync(g.file('.orc/check/diff-win-step-0-start.png'), { force: true });
+    if (!WINDOWS) fs.symlinkSync(g.file('baselines/win-step-0-start.png'), g.file('.orc/check/win-step-0-start.png'));
+    fs.linkSync(g.file('baselines/win-step-10-moved.png'), g.file('.orc/check/diff-win-step-0-start.png'));
+    const linkedOut = await g.orc('check', '--save-shots', '--compare-shots', 'baselines', '--json');
+    assert.equal(linkedOut.code, 1, JSON.stringify(linkedOut.json));
+    if (!WINDOWS) assert.ok(linkedOut.json.problems.some((p) => /symbolic link/.test(p.what)), JSON.stringify(linkedOut.json.problems));
+    assert.ok(linkedOut.json.problems.some((p) => /same file as baseline/.test(p.what)), JSON.stringify(linkedOut.json.problems));
+    assert.ok(g.read('baselines/win-step-0-start.png').equals(baseStart), 'symlinked baseline bytes preserved');
+    assert.ok(g.read('baselines/win-step-10-moved.png').equals(baseMoved), 'hardlinked baseline bytes preserved');
+    fs.rmSync(g.file('.orc/check/win-step-0-start.png'), { force: true });
+    fs.rmSync(g.file('.orc/check/diff-win-step-0-start.png'), { force: true });
+
+    // Reverse link direction in check: dangling baseline symlink pointing to a missing checkpoint output (same or other checkpoint)
+    // must fail without creating that target and without false PASS.
+    if (!WINDOWS) {
+      fs.mkdirSync(g.file('dangling-baselines'), { recursive: true });
+      fs.copyFileSync(g.file('baselines/win-step-0-start.png'), g.file('dangling-baselines/win-step-0-start.png'));
+      fs.symlinkSync(g.file('.orc/check/win-step-0-start.png'), g.file('dangling-baselines/win-step-10-moved.png'));
+      fs.rmSync(g.file('.orc/check/win-step-0-start.png'), { force: true });
+      const revOther = await g.orc('check', '--save-shots', '--compare-shots', 'dangling-baselines', '--json');
+      assert.equal(revOther.code, 1, JSON.stringify(revOther.json));
+      assert.equal(fs.existsSync(g.file('.orc/check/win-step-0-start.png')), false, 'missing target pointed at by another checkpoint baseline stays uncreated');
+      assert.ok(revOther.json.problems.some((p) => /dangling symbolic link/.test(p.what)), JSON.stringify(revOther.json.problems));
+
+      fs.rmSync(g.file('dangling-baselines/win-step-0-start.png'), { force: true });
+      fs.symlinkSync(g.file('.orc/check/win-step-0-start.png'), g.file('dangling-baselines/win-step-0-start.png'));
+      const revSame = await g.orc('check', '--save-shots', '--compare-shots', 'dangling-baselines', '--json');
+      assert.equal(revSame.code, 1, JSON.stringify(revSame.json));
+      assert.equal(fs.existsSync(g.file('.orc/check/win-step-0-start.png')), false, 'missing target pointed at by same checkpoint baseline stays uncreated');
+      assert.ok(revSame.json.comparisons.some((c) => c.file === 'win-step-0-start.png' && !c.passed), JSON.stringify(revSame.json.comparisons));
+      fs.rmSync(g.file('dangling-baselines'), { recursive: true, force: true });
+    }
+
+    // Restore visuals and test actual-vs-diff namespace collision (win.play diff-win-step-0.png vs diff-win.play actual diff-win-step-0.png).
     fs.writeFileSync(g.file('game/game.blood'), gameBlood);
+    fs.writeFileSync(g.file('plays/win.play'), 'see\nexpect state = playing\n');
+    fs.writeFileSync(g.file('plays/diff-win.play'), 'see\nexpect state = playing\n');
+    assert.equal((await g.orc('play', 'plays/win.play')).code, 0);
+    assert.equal((await g.orc('play', 'plays/diff-win.play')).code, 0);
+    const nsCollide = await g.orc('check', '--save-shots', '--compare-shots', 'baselines', '--json');
+    assert.equal(nsCollide.code, 1, JSON.stringify(nsCollide.json));
+    assert.ok(nsCollide.json.problems.some((p) => /diff-win-step-0\.png.*collides with/.test(p.what)), JSON.stringify(nsCollide.json.problems));
+    fs.rmSync(g.file('plays/diff-win.play'));
+    assert.equal((await g.orc('play', '--forget', 'plays/diff-win.play')).code, 0);
+
+    // Filename collision between sanitized play names (plays/a b.play vs plays/a_b.play -> a_b-step-0.png).
     fs.writeFileSync(g.file('plays/a b.play'), 'see\nexpect state = playing\n');
     fs.writeFileSync(g.file('plays/a_b.play'), 'see\nexpect state = playing\n');
     assert.equal((await g.orc('play', 'plays/a b.play')).code, 0);
@@ -229,5 +305,19 @@ test('orc check --compare-shots: rejects .orc/check alias, reports zero comparis
     const collide = await g.orc('check', '--save-shots', '--json');
     assert.equal(collide.code, 1, JSON.stringify(collide.json));
     assert.ok(collide.json.problems.some((p) => /collides with/.test(p.what)), JSON.stringify(collide.json.problems));
+
+    // Browser unavailable (openStage throws Stopped): --compare-shots MUST fail (never silent pass), while ordinary check keeps fallback.
+    fs.rmSync(g.file('plays/a b.play'));
+    fs.rmSync(g.file('plays/a_b.play'));
+    assert.equal((await g.orc('play', '--forget', 'plays/a b.play')).code, 0);
+    assert.equal((await g.orc('play', '--forget', 'plays/a_b.play')).code, 0);
+    const noBrowser = async () => { throw stopped('no browser installed', 'Run: orc doctor --install'); };
+    const cmpNoBrowser = await judge(g.at, false, false, { compareShots: g.file('baselines'), openStage: noBrowser });
+    assert.equal(cmpNoBrowser.answer.verdict, 'fail', JSON.stringify(cmpNoBrowser.answer));
+    assert.deepEqual(cmpNoBrowser.answer.comparisons, []);
+    assert.ok(cmpNoBrowser.answer.problems.some((p) => /could not compare checkpoint screenshots: no browser installed/.test(p.what)), JSON.stringify(cmpNoBrowser.answer.problems));
+    const plainNoBrowser = await judge(g.at, false, false, { openStage: noBrowser });
+    assert.equal(plainNoBrowser.answer.verdict, 'pass', 'ordinary orc check keeps unchecked fallback when browser is unavailable');
+    assert.ok(plainNoBrowser.answer.unchecked.some((u) => /no browser installed/.test(u)));
   } finally { g.end(); }
 });
