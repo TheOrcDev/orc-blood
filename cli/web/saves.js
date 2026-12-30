@@ -68,7 +68,13 @@ export class Keeper {
     if (!done && old !== null) { this.drop(this.key); done = this.set(other, raw); if (!done && newest?.text !== old) this.set(this.key, old); }
     // Room for one and not for two: then it is as it was when there was only one.
     if (!done && newest) { this.drop(other); done = this.set(other, raw) || this.set(newest.key, raw); }
-    if (!done) { this.held.set(this.key, text); return false; }
+    if (!done) {
+      this.held.set(this.key, text);
+      // on the way things may have changed their place, and all that lies there now is this tab's own
+      this.head = this.copies()[0]?.head ?? null;
+      this.old = this.get(this.key);
+      return false;
+    }
     this.drop(this.key);
     this.held.delete(this.key);
     this.old = null;

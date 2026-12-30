@@ -275,6 +275,20 @@ test('an old save in a store with room for one more of the same, and not for a l
   assert.equal(k.keep(one, 2000, true), true);
   assert.equal(flat(store.all)[KEY], next);
 });
+test('one that fits nowhere: the old save stays, and nobody is told of another tab', () => {
+  const old = `good ${'o'.repeat(95)}`, all = [];
+  for (const [room, had] of [[260, { [KEY]: old }], [190, { [KEY]: old }], [260, { [SLOTS[0]]: wrapped(4, old) }], [140, { [SLOTS[0]]: wrapped(4, old) }]]) {
+    const store = shelf({ ...had }, room), away = [], one = toy(), k = new Keeper('square', { store, away: () => away.push(1) });
+    k.begin(one, () => assert.fail('no other game'));
+    Object.assign(one, { steps: 1, text: `good ${'n'.repeat(400)}` });
+    for (const at of [2000, 4000, 6000]) assert.equal(k.keep(one, at), false);
+    assert.deepEqual([flat(store.all)[KEY], away.length, k.gone], [old, 0, false], `room for ${room}`);
+    one.text = 'good and short';
+    assert.equal(k.keep(one, 8000), true, 'and what fits again is kept');
+    all.push(flat(store.all)[KEY]);
+  }
+  assert.deepEqual([...new Set(all)], ['good and short']);
+});
 test('a game that stops without its save too doesn\'t bring that back over what another tab kept meanwhile', () => {
   const store = shelf({ [KEY]: 'good', [STRIKES]: '2' }), { k, one } = visit(store), other = new Keeper('square', { store }), theirs = toy({ steps: 1, text: 'good theirs' });
   other.begin(theirs, () => toy());
