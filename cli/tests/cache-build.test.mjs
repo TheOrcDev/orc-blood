@@ -48,8 +48,11 @@ test('a build goes on while the cache is tidied; another game\'s store goes, and
     assert.equal(r.bytes, first.bytes);
     assert.ok(met > 3, `the build was met only ${met} times, so this tried nothing`);
     assert.ok(!has(b));
+    // Without its last build, or orc would take that and Blood had nothing to do.
+    fs.rmSync(b.file('.orc/game.wasm'));
     const again = await builds(b);
     assert.ok(again.ok, again.out);
+    assert.ok(has(b));
     assert.equal(again.bytes, first.bytes);
   } finally { a.end(); b.end(); }
 });
