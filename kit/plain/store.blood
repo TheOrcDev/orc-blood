@@ -13,6 +13,8 @@ struct Room {
     small: bool = false
     loading: bool = false
     pending: u64 = 0
+    /// Not asked for again before this picture: the last time it didn't come.
+    not_before: u64 = 0
 }
 struct Store {
     budget: u64
@@ -44,18 +46,41 @@ fn Store.shown(mut s: Store, files: [u64]) -> Vec<u64> {
     for n in files {
         if n >= s.rooms.len() { continue }
         s.rooms[n].seen = s.frame
-        if s.rooms[n].small && !s.rooms[n].loading {
+        if s.rooms[n].small && !s.rooms[n].loading && s.frame >= s.rooms[n].not_before {
             s.rooms[n].loading = true
             again.push(n)
         }
     }
     again
 }
-/// Returns the files to shrink, oldest first. Never choose the current picture or the two before it.
+/// So many pictures later a file that didn't come again is asked for once more, ten seconds or so.
+const LATER: u64 = 600
+/// It didn't come again. Its small pictures stay, and the game goes on.
+fn Store.missed(mut s: Store, file: u64) {
+    s.rooms[file].loading = false
+    s.rooms[file].not_before = s.frame + LATER
+}
+/// Whether this file has to shrink at once. Before the first picture nobody knows what it will show, and all files are on their way: without
+/// this every texture would be on the card before the first is let go. What that picture shows is then asked for again.
+fn Store.overflows(mut s: Store, file: u64) -> bool {
+    let r = s.rooms[file]
+    if s.frame > 0 || s.bytes <= s.budget || r.pending > 0 || r.full <= r.tail { return false }
+    s.rooms[file].small = true
+    s.bytes -= r.full - r.tail
+    true
+}
+/// What files that were asked for again will bring, as long as they aren't here.
+fn Store.coming(s: Store) -> u64 {
+    let n: u64 = 0
+    for r in s.rooms { if r.loading && r.pending == 0 { n += r.full - r.tail } }
+    n
+}
+/// Returns the files to shrink, oldest first. Room is made for what is on its way, too. Never choose the current picture or the two before it.
 /// A game may exceed its budget if only these files are left.
 fn Store.trim(mut s: Store) -> Vec<u64> {
     let gone: Vec<u64> = []
-    while s.bytes > s.budget {
+    let coming = s.coming()
+    while s.bytes + coming > s.budget {
         let oldest = s.rooms.len()
         for k in 0..s.rooms.len() {
             let r = s.rooms[k]

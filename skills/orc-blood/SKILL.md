@@ -106,7 +106,7 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code `0` is pass, `1
 - End your answer with how to play as its last line: `orc open` and the game folder's full path, with `orc` called the way you call it yourself. Above it, tell the user to open a terminal, paste the line and press Enter (and note mouse capture if using `.mouse(.Look)`). Offer `orc publish --one-file` (`publish.html`, opens by double click in Chrome) for anyone who does not want a terminal.
 
 ## What it can't do
-The live page maps standard gamepads to actions. Controls lets the player change keys and buttons and enlarge words or give them a dark backing. Keep using action names in plays.
+The live page maps standard gamepads to actions. Controls lets the player change keys and buttons and enlarge words, give them a dark backing or reduce motion: leave out your own camera shake in `draw` when `p.calm` is true. Keep using action names in plays.
 
 No native desktop runner ships yet (today `orc` runs games in its WebGPU browser runner and headless software renderer), no multi-finger touch, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
 

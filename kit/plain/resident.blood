@@ -55,22 +55,19 @@ fn Painter.shrink(mut p: Painter, file: u64) {
     }
 }
 
-/// A file that comes again only supplies pictures. No new shape, skeleton, ticket or material.
-fn Painter.restore(mut p: Painter, file: u64, m: model.Model) {
+/// A file that comes again only supplies pictures. No new shape, skeleton, ticket or material. False: it is another file than it was, and
+/// nothing of it is used.
+fn Painter.restore(mut p: Painter, file: u64, m: model.Model) -> bool {
+    for t in 0..p.saved.len() { if p.asked[t] == file && p.saved[t] is .Some(s) && s.image >= m.images.len() { return false } }
     for t in 0..p.saved.len() {
         if p.asked[t] != file { continue }
         let .Some(s) = std.mem.replace(mut p.saved[t], .None) else { continue }
         if s.bytes > s.kept {
-            if s.image >= m.images.len() {
-                p.saved[t] = .Some(move s)
-                p.says("A model changed while the game was running. Reload the page.")
-                return
-            } else {
-                p.store.wait_for(file)
-                p.tickets[t] = s.slots.clone()
-                p.jobs.push(texture.job(t.to_u32(), m.images[s.image].bytes, s.use_as, s.side))
-            }
+            p.store.wait_for(file)
+            p.tickets[t] = s.slots.clone()
+            p.jobs.push(texture.job(t.to_u32(), m.images[s.image].bytes, s.use_as, s.side))
         }
         p.saved[t] = .Some(move s)
     }
+    true
 }
