@@ -190,7 +190,7 @@ async function played(film) {
 const ended = (args, signal, when, whole) => new Promise((done) => {
   const c = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'see', ...args], { cwd: g.at, stdio: ['ignore', 'pipe', 'pipe'], ...(WINDOWS ? APART : { detached: true }) });
   let out = '', err = '', sent = false;
-  const looks = () => { if (!sent && when(err, out)) { sent = true; if (WINDOWS) { if (signal === 'SIGKILL') c.kill(); else interrupt(c).catch(() => {}); } else if (whole) process.kill(-c.pid, signal); else c.kill(signal); } }, look = setInterval(looks, 20);
+  const looks = () => { if (!sent && when(err, out)) { sent = true; if (WINDOWS) { if (signal === 'SIGKILL') c.kill(); else interrupt(c).catch(() => {}); } else if (whole) { try { process.kill(-c.pid, signal); } catch (e) { if (e.code !== 'ESRCH') throw e; } } else c.kill(signal); } }, look = setInterval(looks, 20);
   c.stdout.on('data', (d) => { out += d; looks(); }); c.stderr.on('data', (d) => { err += d; });
   c.on('close', (code, by) => { clearInterval(look); done({ code, by, out, err }); });
 });
@@ -223,6 +223,44 @@ test('a film that is ended while its last pictures are written is cut or whole, 
     const seconds = (await played(g.read(name)))[2];
     assert.ok(Math.abs(seconds - (json?.pictures ?? 13) / 30) < 0.02, `${seconds} ${said}`);
   }));
+});
+test('if only the browser dies during a film, orc names the film so far instead of saying it broke', { skip: process.platform !== 'linux' }, async () => {
+  const descendants = (root) => {
+    const seen = new Set(), stack = [root];
+    while (stack.length) {
+      const pid = stack.pop();
+      let tasks;
+      try { tasks = fs.readdirSync(`/proc/${pid}/task`); } catch { continue; }
+      for (const tid of tasks) {
+        let text;
+        try { text = fs.readFileSync(`/proc/${pid}/task/${tid}/children`, 'utf8'); } catch { continue; }
+        for (const word of text.trim().split(/\s+/)) { const child = Number(word); if (child && !seen.has(child)) { seen.add(child); stack.push(child); } }
+      }
+    }
+    return [...seen];
+  };
+  const c = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'see', '--film', '--for', '300s', '--size', '160x90', '--level', 'low', '--out', 'died.webm', '--json'], { cwd: g.at, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '', err = '', killed = false;
+  const killBrowser = () => {
+    if (killed || !/pictures in/.test(err)) return;
+    const kids = descendants(c.pid).filter((p) => { try { return /chrom|headless/i.test(fs.readFileSync(`/proc/${p}/comm`, 'utf8')); } catch { return false; } });
+    if (!kids.length) return;
+    killed = true;
+    for (const p of kids) { try { process.kill(p, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; } }
+  };
+  const look = setInterval(killBrowser, 20);
+  c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; killBrowser(); });
+  const r = await new Promise((done) => c.on('close', (code, by) => { clearInterval(look); done({ code, by, out, err }); }));
+  assert.ok(killed, `expected to find browser child: ${r.out} ${r.err}`);
+  assert.ok(!/orc itself broke/.test(r.out + r.err), r.out + r.err);
+  const json = JSON.parse(r.out);
+  assert.deepEqual([r.code, r.by, json.verdict, json.cut, json.file], [2, null, 'void', undefined, 'died.webm'], r.out + r.err);
+  assert.equal(json.problems.length, 1, r.out);
+  assert.equal(json.problems[0].where, 'browser');
+  assert.match(json.problems[0].what, /died\.webm/);
+  const [w, h, seconds] = await played(g.read('died.webm'));
+  assert.deepEqual([w, h], [160, 90]);
+  assert.ok(json.pictures >= 5 && Math.abs(seconds - json.pictures / 30) < 0.05, `${seconds} ${json.pictures}`);
 });
 test('a level goes together with a play', async () => {
   const [low, own] = await Promise.all([['--level', 'low', '--out', 'low.png'], ['--out', 'own.png']].map((a) => g.orc('see', 'win', ...a, '--size', '160x90', '--json')));

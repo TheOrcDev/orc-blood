@@ -19,13 +19,14 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
-| `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart(k, radius, places)` |
+| `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
+| `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, `p.wind.at(ears, p.time)` |
 | `shots.blood` | Camera shot queue with cut or glide, a smooth path through all keys and jump-free hand-back | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.seen(cam, p.between, p.calm)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))`, `p.label(at, 3.0, gold, "Chest")` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
@@ -93,12 +94,14 @@ Give a crowd one `kit.Ways`. In `start`, make it with `kit.ways(level, 0.4)` fro
 ```blood
 g.ways.lead_to(g.hero.at)
 let places = [w.at for w in g.pack]
+let room = kit.apart_all(0.4, places)
 for k in 0..g.pack.len() {
     let way = g.ways.from(places[k])
-    let room = kit.apart(k, 0.4, places)
-    g.pack[k].step(way.plus(room).at_most(1.0), false, false, g.level)
+    g.pack[k].step(way.plus(room[k]).at_most(1.0), false, false, g.level)
 }
 ```
+
+`apart_all` answers for the whole crowd at once and looks only at who stands near. `kit.apart(k, 0.4, places)` gives the same for one of them, to the last bit, but looks at everybody: with a thousand walkers, asked for each, that is a million looks in every step.
 
 `from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
 
@@ -280,7 +283,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - Glass (`BLEND`) is painted with other panes, ordered by the middle of the pose. Use it for visors and lenses. Figures also show holes with `MASK`. Both sides of every triangle are drawn, and `doubleSided` turns the normal towards the side you see.
 - `color` tints the whole figure, `glow` is for its glowing parts as in a model, and what glows lights what is near it.
 - What a hand holds is a thing like any other, with its own size in metres.
-- However many figures there are of one file, each of its parts, a mesh with one material, is one draw. Each figure is posed anew in every picture, so a crowd costs the processor and not only the graphics card.
+- However many figures there are of one file, each of its parts, a mesh with one material, is one draw. Each figure is posed anew in every picture, so a crowd costs the processor and not only the graphics card. Small ones, lower than about 7 % of the picture, share a pose if they only play the same clip at the same moment: a far crowd costs less than half.
 
 **Surfaces** of a thing without a file: `rough` (0 a mirror, 1 chalk), `metal`, and `glow` (1 is as bright as white in the sun, from 3 on it spills over). In a model `glow` is for its glowing parts: 0 as made, 1 twice as bright, -1 off. `casts: false` for what throws no shadow, such as a flame. `shaded: false` for what no shadow of others falls on: clouds made as a shape, for with sharp shadows on it a sea of clouds looks like snow. A coloured glow keeps its colour up to about 2; then it gets paler, as a real light does, and with 6 red is pink. 0.5 to 1 for a sign or a stone that shines, 1.4 to 2 for embers and lamps, 3 and more for what is to dazzle.
 
@@ -291,6 +294,17 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 `Limestone` and `Leaves` are more than that: the engine brings real pictures of them, made with Bloodshot, and lays them on every box, ball, column, own shape and material of that name, two metres and one metre large, without a seam. There is nothing to load or to name. Equal things side by side show the same spots; `seed: 1`, `seed: 2` and so on give each another part of the picture, so keep the number with the thing. `p.pictured = false` brings the worked-out patterns back.
 
 **Plants:** a hedge that is only a box with a pattern has the outline of a box. Make a rough body and grow leaves on it, both in `meshes`: `let body = ..` and `kit.leaves_on(body, kit.Leaf { long: 0.25, many: 60.0 }, 7)`. Draw the body with `stuff: .Leaves` in a dark green, the leaves at the same place with `stuff: .Leaves`, `thin: true`, `color: kit.rgb(0xFFFFFF)` and `casts: false`: the body throws the shadow, and the sun shines through the leaves. `kit.ivy_along(mut m, path, out, leaf, seed)` grows ivy along a wall, `kit.tuft(..)` grass in a joint or on a meadow. A leaf is two triangles (`fine: true` makes it four, rounder, for what stands right in front of the camera), and one call grows at most 200,000 of them. So make a second mesh for what is far away, with leaves twice as long and a fifth as many, and make a long hedge out of several pieces, so that those out of sight cost less.
+
+**Wind:** `p.wind = kit.Wind { way: kit.vec3(0.9, 0.0, -0.4), strong: 0.6 }` lets gusts run through everything that has a `sway`: so many metres its loosest twig goes when `strong` is 1. 0.1 to 0.15 for grass and ferns, 0.25 for an oak, 0.6 for a birch. Shadows of the sun and of lamps sway along. What sways little sways fast, as on real plants: grass 1.4 times a second, a tree with 0.25 half as often, one with 0.5 every three and a half seconds. Each plant and each branch has a time of its own, and the graphics card works it out, not the game. Which part moves how much stands in the shape:
+- `kit.tuft(..)` says it by itself. `kit.leaves_on(..)` and `kit.ivy_along(..)` don't: they stand still.
+- An own shape: `m.blown(corner, bend, loose, cluster, flutter)`. `bend` is how far the corner goes along when the whole plant leans, 0 at the ground and 1 at the farthest tip. `loose` is how much it swings with its own branch, 0 where that leaves the trunk; `cluster` is the branch's number, below 64. `flutter` is for the tips of leaves. All but the number go from 0 to 1.
+- A model **without pictures**: `TEXCOORD_0.x` is `bend`, `TEXCOORD_0.y` the cluster's number plus `loose` (up to 0.98), and the fourth of `COLOR_0` is 1 minus `flutter`. What hangs on something shares at least one corner with it exactly: the same place, and the same bend, looseness, cluster and flutter. A leaf that begins in the middle of a twig's triangle moves otherwise than the twig does there, and slips off it. A model with pictures stands still, for its channels say something else.
+- Leaves in a model: a material called `thin_leaves` lets the sun through and gets no pattern.
+- The game asks how strong it blows somewhere: `wind.at(place, p.time)`, for the sound of it or for leaves that fly. It never changes the rules by itself.
+
+**Leaving out what isn't seen:** the kit draws everything that `draw` adds, behind the camera too. A game with thousands of things leaves out what is beside the picture: `p.aspect` says how many times as wide as high it is. Keep what throws its shadow into the picture from outside. `draw` goes by its own camera: a picture from somewhere else, `orc see --from`, has holes where the game left something out.
+
+**Shadows while one walks:** how far the sharpest shadows reach is chosen by what stands near, in big steps, and in a wood one would see them change. `p.shadow_reach = 14.0` holds it, metres, 4 to 64.
 
 **Old stone:** `stuff: .Limestone` with `old: true` (or `p.old()` after `p.of(.Limestone)`) is pale stone that has stood outside for long, with rain streaks, lichen, dirt in its corners and moss on what looks up. Without `old` it is the same stone, kept clean. Old limestone is worked out by the shader and asks for no picture.
 

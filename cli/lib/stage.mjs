@@ -83,8 +83,10 @@ export class Stage {
     try {
       // One after the other, and what is open is closed whatever happens: an open server or browser keeps orc from ending.
       s.browser = await launch({ ownEnd, card });
+      s.browser.on('disconnected', () => { s.gone = true; });
       s.server = await serve(game, wasm, files);
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+      s.page.on('crash', () => { s.gone = true; });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
       s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
       await s.page.goto(`${s.address}/?tool${card ? '&card' : ''}${prices ? '&prices' : ''}&seed=${seed}&level=${level}${scene ? `&scene=${encodeURIComponent(scene)}` : ''}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
@@ -185,7 +187,7 @@ export class Stage {
   /** A second page for work with pictures. */
   serves = true;
   async desk() {
-    if (!this.table) this.table = await this.browser.newPage();
+    if (!this.table) { this.table = await this.browser.newPage(); this.table.on('crash', () => { this.gone = true; }); }
     if (this.table.url() === 'about:blank' && this.serves) await this.table.goto(`${this.address}/blank`);
     return this.table;
   }

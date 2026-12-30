@@ -1356,8 +1356,8 @@ test "the solid part of a marked model opens but its glass does not" {
     assert std.f32.from_bits(data[3 + 19]) == 64.0
     assert std.f32.from_bits(data[3 + 20 + 19]) == 0.0
     let frame = of_id(all, FRAME)
-    assert std.f32.from_bits(frame[frame.len() - 2]) == -25.0
-    assert std.f32.from_bits(frame[frame.len() - 1]) == 2.0
+    assert std.f32.from_bits(frame[frame.len() - 10]) == -25.0
+    assert std.f32.from_bits(frame[frame.len() - 9]) == 2.0
 }
 
 test "only a batch that can open pays for a depth discard" {
@@ -1387,4 +1387,134 @@ test "stars fade smoothly over 0..0.25 in sky and mirror shaders while keeping e
         let _ = painted(mut p, q, 64, 64)
     }
     assert p.wrong.is_empty()
+}
+
+priv fn last_number(t: kit.Thing) -> f32 { let b = std.bytes.Bytes.new() ; assert thing_bytes(mut b, t, kit.Vec3 {}) ; float(b.view_of(), 19) }
+test "sway goes above the look, and a thing without it is what it was" {
+    let t = kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Leaves, thin: true }
+    assert last_number(t) == 14.0
+    t.sway = 0.5
+    assert last_number(t) == 64014.0
+    // and beside it whether a shadow falls on it
+    t.shaded = false
+    assert last_number(t) == 64046.0
+    // and whether it opens a view
+    t.opens = true
+    assert last_number(t) == 64110.0
+    t.opens = false
+    t.shaded = true
+    // held between nothing and a hundred metres, and still a whole number for the card
+    t.sway = -3.0
+    assert last_number(t) == 14.0
+    t.sway = 1.0e9
+    assert last_number(t) == 12800014.0
+    let b = std.bytes.Bytes.new()
+    assert !thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, sway: std.f32.NAN }, kit.Vec3 {})
+}
+
+priv fn read_back(mark: f32) -> [u32; 4] { let n = (-4096.0 - mark).to_u32() ; [n % 128, n / 128 % 64, n / 8192 % 64, n / 524288] }
+test "how a corner moves fits into one number, exactly" {
+    assert wind_mark([0.0, 0.0, 9.0, 0.0]) == 0.0
+    assert wind_mark([std.f32.NAN, 1.0, 1.0, 1.0]) == 0.0
+    assert read_back(wind_mark([1.0, 1.0, 63.0, 1.0])) == [127, 63, 63, 15]
+    assert read_back(wind_mark([0.5, 0.0, 2.0, 0.0])) == [64, 0, 2, 0]
+    assert read_back(wind_mark([0.0, 0.25, 65.0, 0.0])) == [0, 16, 1, 0]
+    // a file says cluster and loose in one number, and 1 for what doesn't flutter
+    assert blown(0.5, 7.25, 1.0) == [0.5, 0.25, 7.0, 0.0]
+    assert wind_mark(blown(0.0, 0.0, 1.0)) == 0.0
+}
+
+test "a file's marks for the wind reach its corners only where they don't mean something else" {
+    let m = a_model()
+    let before = pieces(m)
+    let vertices = m.meshes[0].verts.len() / model.VERT_FLOATS
+    m.meshes[0].verts[6] = 1.0
+    m.meshes[0].verts[7] = 3.5
+    let after = pieces(m)
+    let changed = 0u64
+    for k in 0..before.len() {
+        for i in 0..before[k].corners.len() / 4 {
+            if word(before[k].corners.view_of(), i) == word(after[k].corners.view_of(), i) { continue }
+            assert i % 16 == 7 && float(after[k].corners.view_of(), i) < -4096.0 && float(before[k].corners.view_of(), i) == -1.0
+            changed += 1
+        }
+    }
+    assert vertices > 0 && changed >= 1
+}
+
+test "only leaves are thin by their name" {
+    for name in ["thin_leaves", "Leaves Thin.002", "oak leaves (thin)", "ThinLeaves", "leaves-thin2"] { assert is_thin(name) }
+    // `thin` is a word of its own there
+    for name in ["things_leaves", "leaves within", "ThinnedLeaves", "thin_metal", "thing", "leaves", "solid", "thin", ""] { assert !is_thin(name) }
+}
+
+test "a fluttering leaf tips by the length of its normal, before the light and in it alike" {
+    // a normal is one over the thing's size there: with a push of one length the light on a large plant would flicker
+    for wgsl in [THING_WGSL, FORM_WGSL] { assert wgsl.contains("out.normal = n + vec3f(0.45, 0.0, 0.3) * (wind.w * length(n));") }
+    // the push is 0.54 long, so with at most 1 of it no normal comes to nothing, however strong the wind is
+    assert WIND_WGSL.contains("return vec4f(go, clamp(quick, -1.0, 1.0));")
+}
+
+test "the wind reaches the shader, and a broken one is none" {
+    let p = a_picture()
+    assert wind_floats(p)[2] == 0.0
+    p.camera.at = kit.vec3(3.0, 4.0, 5.0)
+    p.wind = kit.Wind { way: kit.vec3(0.0, 7.0, -2.0), strong: 0.5, gusts: 2.0 }
+    assert wind_floats(p) == [0.0, -1.0, 0.5, 1.0, 3.0, 4.0, 5.0, 0.0]
+    p.wind.strong = std.f32.NAN
+    assert wind_floats(p)[2] == 0.0
+}
+
+/// `swayed` of wind.wgsl in Blood, for the worst moment of each wave: how far a corner goes.
+priv fn sways(mut r: std.rand.Rng, strong: f32, sway: f32) -> f32 {
+    let wave = [r.range_f32(-1.0, 1.0) for _ in 0..7u32]
+    let (blow, bend, loose, flutter) = (strong * r.unit_f32(), r.unit_f32(), r.unit_f32(), r.unit_f32())
+    let swing = (0.25 + 0.75 * blow) * (blow * 4.0).min(1.0)
+    let go = kit.vec3(blow * 0.62 + swing * 0.26 * wave[0], 0.0, swing * 0.15 * wave[1]).times(bend * sway)
+    go.y -= go.dot(go) * 0.5 / (r.range_f32(0.0, 3.0) + 0.3)
+    go = go.plus(kit.vec3(0.30 * wave[2], 0.42 * wave[4], 0.24 * wave[3]).times(loose * sway * swing))
+    go.plus(kit.vec3(0.0, 0.028, 0.016).times(wave[5] * flutter * (0.12 + 0.88 * blow))).length()
+}
+test "grass sways as fast as real stalks do, and trees as real trees" {
+    // Swings in a second. Cereals 1.24 to 1.53 (Susko and others 2019). Conifers 0.0948 + 3.4317 * thick / high^2, in cm and m (Moore and Maguire 2004).
+    let swings: fn(f32) -> f32 = { sway => (0.9 / sway.max(0.001)).clamp(1.5, 8.6) / std.f32.TAU }
+    assert WIND_WGSL.contains("clamp(0.9 / max(sway, 0.001), 1.5, 8.6)")
+    assert swings(0.1) > 1.24 && swings(0.1) < 1.53
+    // half a metre at the tip: 20 to 30 m high. A quarter: 10 to 15 m
+    let tree: fn(f32, f32) -> f32 = { (thick: f32, high: f32) -> f32 => 0.0948 + 3.4317 * thick / (high * high) }
+    assert swings(0.5) > tree(45.0, 30.0) && swings(0.5) < tree(30.0, 20.0)
+    assert swings(0.25) > tree(25.0, 15.0) && swings(0.25) < tree(15.0, 10.0)
+}
+
+test "no wind takes a corner further than the box round it grows, and without wind it doesn't grow" {
+    let r = kit.dice(5, "wind")
+    let near = 0.0f32
+    for _ in 0..20000u32 {
+        let (strong, sway) = (r.range_f32(0.01, 4.0), r.range_f32(0.001, 2.0))
+        let (goes, may) = (sways(mut r, strong, sway), wind_reach(kit.Wind { strong }, sway))
+        assert goes <= may
+        near = near.max(goes / may)
+    }
+    // and it isn't a box as large as the world either
+    assert near > 0.4
+    assert wind_reach(kit.Wind {}, 0.5) == 0.0 && wind_reach(kit.Wind { strong: 1.0 }, 0.0) == 0.0
+    let tree = kit.Thing { shape: .Box, at: kit.vec3(1.0, 2.0, 3.0), size: kit.vec3(2.0, 4.0, 2.0), turn: kit.turn_about(kit.UP, 0.7) }
+    let room = (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))
+    let (still, blown) = (block_of(tree, room), blown_block(tree, room, 0.25))
+    for k in 0..3u64 { assert (blown.halves[k].length() - still.halves[k].length() - 0.25).abs() < 0.0001 }
+    assert blown.middle == still.middle
+}
+
+test "shadows of the sun and of lamps, the depth before the light and the light itself sway alike" {
+    for wgsl in [THING_WGSL, FORM_WGSL, SHADE_WGSL, CUT_SHADOW_WGSL] { assert wgsl.contains("swayed(corner, foot, still.y - foot.y, uv.y, sway_of(surface.w))") }
+}
+
+test "no variant of a shader names an input of its corners twice" {
+    // the card refuses such a shader, and nothing but a picture would tell
+    let once: fn(str, str) -> bool = { (code: str, name: str) -> bool => code.split(name).len() == 2 }
+    for code in [FORM_WGSL.clone(), open_form(), cut_shader(open_form(), true)] {
+        assert once(code, "@location(9) surface: vec4f") && once(code, "@location(2) uv: vec2f") && !code.contains("// opening input")
+    }
+    assert once(cut_shader(open_form(), true), "@location(15) cut: vec2f")
+    for code in [THING_WGSL.clone(), cut_shader(THING_WGSL, false)] { assert once(code, "@location(9) surface: vec4f") && once(code, "@location(2) uv: vec2f") }
 }

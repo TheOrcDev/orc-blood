@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { apart, plainly } from '../lib/apart.mjs';
+import { apart, plainly, refusals } from '../lib/apart.mjs';
 import { measure, readGlb } from '../lib/glb.mjs';
 import { jpeg } from '../lib/jpeg.mjs';
 import { beyond, isOurs, lay, mendOf, structOf } from '../lib/make.mjs';
@@ -31,6 +31,8 @@ const g = game(({ write }) => {
   write('models/strider.blood', strider('Strider', shown('blood figure')));
   // the same one with the guide's acts in place of its gaits
   write('models/striker.blood', strider('Striker', shown('blood figure').replace(/^ {8}moves: \[.*\]\n/m, () => shown('blood acts'))));
+  // three faults in three clips
+  write('models/faulty.blood', strider('Faulty', shown('blood figure').replace(/^ {8}moves: \[.*\]\n/m, () => '        moves: [.Act("Grab", 1.0, [carve.Key { at: 0.5, does: [.Put("arm.L", (0.2, 4.0, 0.0))] }]), .Go("Race", .Trot, 60.0), .Act("Wave", 1.0, [carve.Key { at: 0.5, does: [.Turn("cheest", 0.0, 9.0, 0.0)] }])]\n')));
   // a snake of 18 points on the ground, the guide's coil in its only key
   write('models/coiler.blood', `namespace models
 @derive(Copy)
@@ -173,6 +175,21 @@ test('what is wrong with a shape is said in its own words, and no file is left',
     assert.ok(!fs.existsSync(g.file(`assets/${name}.glb`)));
     assert.ok(!fs.existsSync(g.file(`.orc/make/${name}.part`)));
   }
+});
+
+test('all that is wrong with the movements is told in one run', { skip }, async () => {
+  const { code, json } = await g.orc('make', 'faulty', '--json');
+  assert.equal(code, 1);
+  const told = [/^in Grab at 0\.5 s arm\.L is \d\.\d\d m too short for where it has to be, for it reaches 0\.\d{1,3} m: /, /^Race is too fast at 60\.0 metres a second for legs of 0\.\d{1,3} m: at most \d+\.\d{1,2}$/, /^Wave speaks of a joint cheest, /];
+  assert.equal(json.problems.length, told.length, JSON.stringify(json.problems));
+  for (const [i, what] of told.entries()) assert.match(json.problems[i].what, what);
+  assert.ok(json.problems.every((p) => p.where === 'models/faulty.blood' && /^Mend its lines or moves/.test(p.fix)));
+});
+
+test('of what broke off by itself only the last line is told', () => {
+  assert.deepEqual(refusals({ code: 1, err: 'one\ntwo\n' }), ['one', 'two']);
+  assert.deepEqual(refusals({ code: 134, err: 'at work\npanicked\n' }), ['panicked']);
+  assert.deepEqual(refusals({ code: 1, err: '' }), []);
 });
 
 /** The numbers that a shape's program would write for one triangle with two joints. `clips`: [[name, seconds, [[kinds, ...numbers], ...], held]], one row for each joint; `held`: [joint, from, to, 1 + the joint that it holds], and the metres a second. */

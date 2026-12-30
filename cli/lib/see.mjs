@@ -298,7 +298,7 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
     const begin = at ?? 0, most = Math.min(begin + (long ?? Infinity), play ? longest(play) : begin + (long ?? 5 * STEPS));
     const reel = film ? await stage.film({ width, height, rate: STEPS / 2 }) : null, coded = [], all = Math.floor((most - begin) / 2) + 1;
     // The film so far lies there whole at any time: a kill that nobody can hear leaves it, too.
-    let kept = 0, saved = 0, halted = false;
+    let kept = 0, saved = 0, halted = false, savedAudio = false, wholeSaved = false;
     const save = (audio = null) => { fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS, audio })); move(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
     const cut = film && new Promise((done) => { ended(() => { if (coded.length) save(); halted = true; done('cut'); }); });
     let whole = most, expected = null;
@@ -351,6 +351,8 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
           audioInfo = { events: audio.events.length, clipEvents: audio.clipEvents, hasSounds: audio.hasSounds, packets: audio.packets.length, sampleRate: audio.rate, channels: audio.channels };
         }
         save(audio);
+        savedAudio = Boolean(audio);
+        wholeSaved = true;
         ended(null);      // it is whole now, so there is nothing left to save
         if (soundEvents) {
           const rec = audio ?? await stage.do('soundEvents');
@@ -366,7 +368,11 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
     };
     // Whoever ends orc often ends its browser in the same moment, and which of the two is heard first is chance.
     const moment = () => new Promise((done) => { setTimeout(done, 500); });
-    const early = cut ? await Promise.race([shoot().catch(async (e) => { if (await Promise.race([cut, moment()]) === 'cut') return 'cut'; throw e; }), cut]) : await shoot();
+    const early = cut ? await Promise.race([shoot().catch(async (e) => {
+      if (await Promise.race([cut, moment()]) === 'cut') return 'cut';
+      if (e.name !== 'Stopped' && (stage.gone || !stage.browser?.isConnected())) return 'died';
+      throw e;
+    }), cut]) : await shoot();
     if (early === 'cut') {
       stage.hangs = true;      // it may be in the middle of a picture: nobody waits for that
       const name = short(game, file);
@@ -374,6 +380,20 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
       const eventsNote = soundEvents ? '; no --sound-events file was written' : '';
       lines.push(kept ? `CUT OFF after ${kept} of ${play ? 'at most ' : ''}${all} pictures: ${name} is a film of the first ${(kept * 2 / STEPS).toFixed(2)}s and can be played${silentNote}${eventsNote}` : `CUT OFF before the first picture was ready: there is no film${eventsNote}`);
       return { verdict: 'void', cut: true, ...(kept && { file: name, width, height }), ...(sound && { sound: false, soundOmitted: 'ended early before audio mix' }), ...(soundEvents && { soundEventsWritten: false }), pictures: kept, problems: [], lines };
+    }
+    if (early === 'died') {
+      ended(null);
+      if (!wholeSaved && coded.length > kept) save();
+      stage.hangs = true;
+      const name = short(game, file);
+      const silentNote = kept && sound && !savedAudio ? ', without sound (sound is mixed at the end)' : '';
+      const eventsNote = soundEvents ? '; no --sound-events file was written' : '';
+      const what = wholeSaved
+        ? `the browser ended before --sound-events was written; ${name} holds the whole film of ${(kept * 2 / STEPS).toFixed(2)}s (${kept} pictures)`
+        : kept
+          ? `the browser ended before the film was finished; ${name} holds the first ${(kept * 2 / STEPS).toFixed(2)}s (${kept} of ${play ? 'at most ' : ''}${all} pictures) and can be played${silentNote}${eventsNote}`
+          : `the browser ended before the first picture was ready: there is no film${eventsNote}`;
+      return { verdict: 'void', ...(kept && { file: name, width, height }), ...(sound && !savedAudio && { sound: false, soundOmitted: 'browser ended before audio mix' }), ...(soundEvents && { soundEventsWritten: false }), pictures: kept, problems: [{ where: 'browser', what, fix: 'Run the command again, or try a smaller --size, --level low, or --for to use less memory.' }], lines };
     }
     if (early) return early;
     if (expected) judged = expected;

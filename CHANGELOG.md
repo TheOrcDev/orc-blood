@@ -8,6 +8,21 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.6.0 (2026-12-30)
+
+### New
+
+- Wind in plants: `p.wind = kit.Wind { strong: 0.6 }` and `sway` on a `kit.Thing` move grass, bushes and trees in gusts on the graphics card, along with their shadows from the sun and from lamps. `kit.tuft`, `Mesh.blown` and models without textures mark which part moves how much (`engine/kit/README.md`, "Wind"); models with textures stand still. `wind.at(place, p.time)` tells a game how strong the wind is at a place, for sound or loose leaves. Without `sway` no plant moves, and a game has to change nothing. A shadow-casting lamp redraws any side that holds a swaying plant.
+- A material named `thin_leaves` in a model without textures lets sunlight through, like `thin: true` on a thing.
+- `kit.apart_all(radius, places)` keeps a whole crowd from standing in each other with one call per step. For each walker it gives the same answer as `kit.apart(k, radius, places)` to the last bit, by looking only at neighbours. Use it for more than a few dozen; a game that keeps `apart` plays as before.
+
+### Mended
+
+- Big crowds of far figures cost the processor less. Figures lower than about 7% of the picture (about 75 of 1080 points) that only play one clip share their pose with all others in the same sixtieth of a second of it: 2,000 light figures take 4.5 to 4.7 ms instead of 10.4 to 11.3 ms on the processor on our computer; with 200 and fewer we measured no clear gain. Whoever turns on a foot, looks somewhere, reaches, stands on steps or slopes, changes its shape or leaves a blade trail (`p.sweep`) is posed as before. Nothing to change in `game/`.
+- `orc make` and `orc move` tell all that is wrong with the movements in one run: every wrong name or number in the keys once, and every arm or leg that is too short at its worst moment, clip after clip. Before, each run told only the first. Their numbers have three digits, and the highest and lowest speeds they name for a gait work when entered.
+- The example warrior walks, leaps and falls more like a person carrying a heavy hammer: the hammer rides with the body in the walk instead of bobbing at every step, drops with the crouch and stays below the visor in the leap, and in the fall one hand lets go first to catch the ground before the back lands.
+- `orc see --film`: if the browser ends on its own while filming, `orc` saves the pictures taken so far and names the film instead of saying `orc itself broke`.
+
 ## 0.5.1 (2026-12-30)
 
 ### Mended

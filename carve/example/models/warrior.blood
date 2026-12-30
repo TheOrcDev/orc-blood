@@ -9,7 +9,7 @@ impl carve.Shape for Warrior {
         let grip: Vec<carve.Do> = [.Turn("haft", 0.0, -12.0, 29.0),
             .Elbow("arm.R", (-0.5, -1.0, -0.4)), .Elbow("arm.L", (0.5, -1.0, -0.4)),
             .Hold("arm.R", "haft", (-0.20, 0.0, 0.0)), .Hold("arm.L", "haft", (0.15, 0.0, 0.0))]
-        let walk: Vec<carve.Do> = [.Swing("chest", (0.0, -5.0, 0.0), 1, 0.36), .Swing("head", (0.0, 5.0, 0.0), 1, 0.36), .Swing("swing", (10.0, -6.0, 0.0), 2, 0.10), .Swing("haft", (0.0, 0.0, 7.0), 1, 0.16)]
+        let walk: Vec<carve.Do> = [.Swing("chest", (0.0, -7.0, 1.5), 1, 0.36), .Swing("head", (0.0, 7.0, -1.5), 1, 0.36), .Turn("swing", 17.0, 0.0, 0.0), .Swing("swing", (3.5, 0.0, 0.0), 2, 0.03), .Swing("swing", (0.0, 4.0, 0.0), 1, 0.46), .Swing("haft", (0.0, 0.0, 5.0), 1, 0.20)]
         let run: Vec<carve.Do> = [.Swing("chest", (0.0, -8.0, 0.0), 1, 0.23), .Swing("head", (0.0, 8.0, 0.0), 1, 0.23), .Swing("swing", (10.0, -6.0, 0.0), 2, 0.14), .Swing("haft", (0.0, 0.0, 6.0), 1, 0.12)]
         let idle: Vec<carve.Do> = [.Swing("swing", (2.5, 0.0, 0.0), 2, 0.06), .Swing("head", (0.0, 11.0, 0.0), 1, 0.17)]
         // A running arm already bends. Give the other poses the same bend before taking hold.
@@ -69,13 +69,16 @@ impl carve.Shape for Warrior {
                         .Put("haft", (0.03, 1.0, 0.49)), .Turn("haft", 6.0, -43.0, 12.0), .Hold("arm.L", "haft", (0.16, 0.0, 0.0))] },
                     carve.Key { at: 1.87, does: ready.clone() },
                 ]),
-                .Act("Jump", 1.4, [guard.clone(),
-                    carve.Key { at: 0.34, does: [.Crouch(0.78), .Turn("chest", 6.0, 20.0, 0.0), .Turn("swing", -14.0, 0.0, 0.0)] },
-                    carve.Key { at: 0.5, does: [.Crouch(0.0), .Turn("chest", -8.0, 0.0, 0.0), .Turn("swing", -38.0, 0.0, 0.0)] },
-                    carve.Key { at: 0.8, does: [.Leap(0.44), .Put("leg.L", (0.19, 0.30, 0.31)), .Put("leg.R", (-0.19, 0.10, -0.12)), .Turn("leg.L.foot", 28.0, 0.0, 0.0), .Turn("leg.R.foot", 28.0, 0.0, 0.0), .Turn("chest", 12.0, -20.0, 3.0), .Turn("haft", 0.0, -47.0, 32.0), .Turn("swing", -19.0, 0.0, 0.0)] },
-                    carve.Key { at: 1.1, does: [.Free("leg.L"), .Free("leg.R"), .Turn("leg.L.foot", 0.0, 0.0, 0.0), .Turn("leg.R.foot", 0.0, 0.0, 0.0), .Crouch(0.44), .Turn("haft", 0.0, -7.0, 12.0), .Turn("chest", 0.0, 0.0, 0.0)] },
-                    carve.Key { at: 1.20, does: [.Crouch(0.79), .Turn("swing", 7.0, 0.0, 0.0)] },
-                    carve.Key { at: 1.4, does: ready.clone() },
+                // The load goes down and back with the crouch, swings ahead and up with the legs, and sinks once more after the feet have landed.
+                .Act("Jump", 1.6, [guard.clone(),
+                    carve.Key { at: 0.30, does: [.Crouch(0.70), .Turn("chest", 10.0, 12.0, 0.0), .Turn("swing", 18.0, -10.0, 0.0), .Turn("haft", 0.0, 6.0, -8.0)] },
+                    carve.Key { at: 0.38, does: [.Crouch(0.76), .Turn("chest", 9.0, 10.0, 0.0), .Turn("swing", 21.0, -12.0, 0.0)] },
+                    carve.Key { at: 0.54, comes: .Through, does: [.Crouch(0.0), .Turn("chest", -5.0, 0.0, 0.0), .Turn("swing", 12.0, -3.0, 0.0), .Turn("haft", 0.0, 0.0, 0.0)] },
+                    carve.Key { at: 0.82, does: [.Leap(0.44), .Put("leg.L", (0.19, 0.30, 0.31)), .Put("leg.R", (-0.19, 0.10, -0.12)), .Turn("leg.L.foot", 28.0, 0.0, 0.0), .Turn("leg.R.foot", 28.0, 0.0, 0.0), .Turn("chest", 13.0, -10.0, 2.0), .Turn("swing", -9.0, 4.0, 0.0), .Turn("haft", 0.0, -10.0, 9.0)] },
+                    carve.Key { at: 1.1, does: [.Free("leg.L"), .Free("leg.R"), .Turn("leg.L.foot", 0.0, 0.0, 0.0), .Turn("leg.R.foot", 0.0, 0.0, 0.0), .Crouch(0.36), .Turn("haft", 0.0, -3.0, 4.0), .Turn("swing", 2.0, 0.0, 0.0), .Turn("chest", 3.0, 0.0, 0.0)] },
+                    carve.Key { at: 1.20, does: [.Crouch(0.72), .Turn("chest", 9.0, 3.0, 0.0), .Turn("swing", 14.0, 0.0, 0.0), .Turn("haft", 0.0, 0.0, -5.0)] },
+                    carve.Key { at: 1.36, does: [.Crouch(0.24), .Turn("chest", 4.0, 1.0, 0.0), .Turn("swing", 12.0, 0.0, 0.0), .Turn("haft", 0.0, -4.0, 4.0)] },
+                    carve.Key { at: 1.6, does: ready.clone() },
                 ]),
                 .Act("Hit", 1.2, [guard.clone(),
                     carve.Key { at: 0.16, does: [.Body(0.09, -0.10, -0.15), .Put("leg.R", (-0.24, 0.11, -0.22)), .Turn("haft", 0.0, 20.0, 47.0), .Turn("chest", -24.0, -28.0, 9.0), .Turn("head", -13.0, -12.0, 0.0)] },
@@ -86,13 +89,15 @@ impl carve.Shape for Warrior {
                 ]),
                 .Act("Fall", 1.5, [guard.clone(),
                     carve.Key { at: 0.20, does: [.Body(-0.08, -0.08, -0.14), .Turn("chest", -26.0, 16.0, 8.0), .Turn("swing", -19.0, 0.0, 0.0)] },
-                    carve.Key { at: 0.41, does: [.Free("arm.R"), .Free("arm.L"), .Turn("arm.R.lower", 0.0, 0.0, 0.0), .Turn("arm.L.lower", 0.0, 0.0, 0.0), .Body(0.11, -0.30, -0.18), .Put("leg.L", (0.35, 0.012, -0.305)), .Turn("hips", -4.2, -18.0, -15.3), .Turn("chest", 11.0, -14.0, -9.0), .Put("haft", (0.39, 1.04, 0.39)), .Turn("haft", 17.0, 3.8, -44.2)] },
-                    carve.Key { at: 0.61, comes: .Even, does: [.Body(0.18, -0.59, -0.33), .Put("leg.L", (0.48, 0.012, 0.10)), .Turn("hips", -25.9, -14.5, -25.9), .Turn("head", 18.0, 0.0, 0.0), .Turn("arm.L.upper", -5.0, 0.0, 40.0), .Put("haft", (0.61, 0.29, 0.40)), .Turn("haft", 60.2, 21.2, -27.8)] },
-                    carve.Key { at: 0.68, comes: .Even, does: [.Body(0.18, -0.68, -0.43), .Turn("hips", -40.5, -8.4, -25.1), .Put("haft", (0.65, 0.156, 0.40)), .Turn("haft", 66.8, 19.5, -27.9)] },
-                    carve.Key { at: 0.85, comes: .Even, does: [.Body(0.14, -0.73, -0.55), .Turn("hips", -67.2, -2.7, -18.4), .Turn("chest", 2.0, 2.0, 0.0), .Turn("arm.R.upper", 0.0, 0.0, -36.0), .Put("leg.L", (0.39, 0.04, 0.32))] },
-                    carve.Key { at: 1.02, comes: .Even, does: [.Put("haft", (0.68, 0.112, 0.43)), .Turn("haft", 66.8, 19.5, -19.8), .Body(0.06, -0.75, -0.66), .Turn("hips", -90.0, 0.0, 0.0), .Turn("chest", 0.0, 0.0, 0.0), .Turn("head", 7.0, 0.0, 0.0), .Put("leg.R", (-0.32, 0.045, 0.42)), .Put("leg.L", (0.39, 0.04, 0.32)), .Turn("arm.R.upper", 11.0, 0.0, -39.0), .Turn("arm.L.upper", 23.0, 0.0, 63.0)] },
-                    carve.Key { at: 1.13, does: [.Turn("chest", 6.0, 0.0, 0.0), .Turn("head", 12.0, -10.0, 0.0)] },
-                    carve.Key { at: 1.41, does: [.Turn("chest", 0.0, 0.0, 0.0), .Turn("head", 5.0, -41.0, 0.0)] },
+                    // The right hand lets go first and reaches back for the ground; the left one goes along with the weight until that pulls it open.
+                    carve.Key { at: 0.41, comes: .Through, does: [.Put("arm.R", (-0.30, 0.85, -0.55)), .Elbow("arm.R", (-0.5, 0.0, -1.0)), .Turn("arm.R.lower", 0.0, 0.0, 0.0), .Body(0.11, -0.30, -0.18), .Put("leg.L", (0.35, 0.012, -0.305)), .Turn("hips", -4.2, -18.0, -15.3), .Turn("chest", 11.0, -14.0, -9.0), .Put("haft", (0.39, 1.09, 0.39)), .Turn("haft", 13.0, 2.0, -35.0)] },
+                    carve.Key { at: 0.61, comes: .Even, does: [.Turn("arm.L.lower", 0.0, 0.0, 0.0), .Elbow("arm.L", (0.7, -0.2, -0.6)), .Put("arm.L", (0.54, 0.55, 0.22)), .Put("arm.R", (-0.18, 0.50, -0.95)), .Elbow("arm.R", (-0.4, 0.5, -0.8)), .Body(0.18, -0.59, -0.33), .Put("leg.L", (0.48, 0.012, 0.10)), .Turn("hips", -25.9, -14.5, -25.9), .Turn("head", 18.0, 0.0, 0.0), .Put("haft", (0.61, 0.29, 0.40)), .Turn("haft", 60.2, 21.2, -27.8)] },
+                    carve.Key { at: 0.68, comes: .Even, does: [.Body(0.18, -0.68, -0.43), .Turn("hips", -40.5, -8.4, -25.1), .Put("arm.R", (-0.26, 0.30, -1.10)), .Put("arm.L", (0.64, 0.54, 0.02)), .Put("haft", (0.65, 0.156, 0.40)), .Turn("haft", 66.8, 19.5, -27.9)] },
+                    carve.Key { at: 0.85, comes: .Even, does: [.Body(0.14, -0.73, -0.55), .Turn("hips", -67.2, -2.7, -18.4), .Turn("chest", 2.0, 2.0, 0.0), .Put("arm.R", (-0.38, 0.10, -1.25)), .Elbow("arm.R", (-0.35, 0.9, -0.25)), .Elbow("arm.L", (0.7, 0.3, -0.4)), .Put("arm.L", (0.84, 0.42, -0.43)), .Put("leg.L", (0.39, 0.04, 0.32))] },
+                    carve.Key { at: 1.02, comes: .Even, does: [.Put("haft", (0.68, 0.112, 0.43)), .Turn("haft", 66.8, 19.5, -19.8), .Body(0.06, -0.75, -0.66), .Turn("hips", -90.0, 0.0, 0.0), .Turn("chest", 0.0, 0.0, 0.0), .Turn("head", 7.0, 0.0, 0.0), .Put("leg.R", (-0.32, 0.045, 0.42)), .Put("leg.L", (0.39, 0.04, 0.32)), .Elbow("arm.R", (-0.3, 1.0, 0.2)), .Put("arm.R", (-0.60, 0.10, -1.14)), .Elbow("arm.L", (0.5, 0.8, 0.1)), .Put("arm.L", (0.89, 0.24, -0.82))] },
+                    // The chest gives once, and the arms fall open after it.
+                    carve.Key { at: 1.13, does: [.Turn("chest", 6.0, 0.0, 0.0), .Turn("head", 12.0, -10.0, 0.0), .Put("arm.R", (-0.70, 0.10, -1.04)), .Put("arm.L", (0.88, 0.11, -0.90))] },
+                    carve.Key { at: 1.41, does: [.Turn("chest", 0.0, 0.0, 0.0), .Turn("head", 5.0, -41.0, 0.0), .Put("arm.R", (-0.76, 0.10, -0.97)), .Put("arm.L", (0.90, 0.10, -0.86))] },
                 ]),
             ]
         })

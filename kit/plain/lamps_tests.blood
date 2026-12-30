@@ -49,6 +49,30 @@ test "a lamp with shadows draws each side once, and then only where something is
     assert layers == [0] && things == 0
     assert sides(painted(mut p, q, 640, 360)).0.is_empty()
 }
+test "a plant that sways beside a lamp gets a new shadow in each picture, and only while the wind blows" {
+    let (m, r) = (kit.Mesh.new(), kit.dice(1, "tuft"))
+    kit.tuft(mut m, mut r, kit.Vec3 {}, 0.4, 5, kit.rgb(0x7C9A44), kit.rgb(0xC0BC60))
+    let p = ready([m])
+    let q = a_lamp(true)
+    q.add(kit.Thing { shape: .Own(0), at: kit.vec3(-2.0, -0.2, 0.0), sway: 0.1 })
+    assert sides(painted(mut p, q, 640, 360)).0.len() == 6
+    // no wind: it stands as still as the boxes
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+    q.wind = kit.Wind { strong: 0.6 }
+    for _ in 0..3u32 {
+        let (layers, things) = sides(painted(mut p, q, 640, 360))
+        assert layers == [1] && things == 1
+    }
+    // once more to set it down where it stands, then never again
+    q.wind = kit.Wind {}
+    assert sides(painted(mut p, q, 640, 360)).0 == [1]
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+    // a box has nothing that could move, whatever is asked of it
+    q.things[0].sway = 0.5
+    q.things[3].sway = 0.0
+    q.wind = kit.Wind { strong: 1.0 }
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+}
 test "a lamp that moves gets all of its sides anew, and one that stands keeps its maps" {
     let p = ready([])
     let q = a_lamp(true)
