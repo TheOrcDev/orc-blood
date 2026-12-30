@@ -394,3 +394,16 @@ test "ways updates toggle a door 200 times with bounded spot storage" {
         assert w.dead_spots <= 2048 && w.spots.len() <= 2048 + 256
     }
 }
+
+priv fn takes_nothing(mut w: Ways) {
+    let floor = floor_of(8.0)
+    assert !w.replace_solid(0, floor) && !w.remove_solid(0)
+    assert w.add_solid(floor).is_none() && w.add_solid(ball(Vec3 {}, 0.0)).is_none()
+    w.lead_to(Vec3 {})
+    assert w.far(Vec3 {}).is_none()
+}
+test "a map laid of nothing takes no solid, for it has no edges" {
+    let (none, odd) = (ways([], 0.4), ways([ball(vec3(std.f32.NAN, 0.0, 0.0), 1.0)], 0.4))
+    takes_nothing(mut none)
+    takes_nothing(mut odd)
+}
