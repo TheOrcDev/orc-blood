@@ -17,11 +17,13 @@ import { unzip } from './unzip.mjs';
 
 export const BLOOD = '0.0.26';
 const LLVM = '35.0', PLAYWRIGHT = '1.66.1', CHROME = '161.0.8219.4';      // LLVM: wasi-sdk's number; it holds LLVM 23.1.6
+const FIREFOX = '162.0.1', WEBKIT = '27.2';      // optional engines matching Playwright 1.66.1's browsers.json (rev 1589, 2413)
 export const systemName = `${process.platform}-${process.arch}`;
 /** Where programs of this computer's user keep their data: on Windows not the part that goes along to other computers. */
 const DATA = process.env.XDG_DATA_HOME || (WINDOWS ? process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData/Local') : path.join(os.homedir(), '.local/share'));
 export const HOME = path.resolve(process.env.ORC_HOME || path.join(DATA, 'orc-blood'));
 export const SYSTEMS = 'Use Linux on x86-64, a Mac with Apple silicon, or Windows on x86-64.';
+export const ENGINE_SYSTEMS = 'Optional Firefox and WebKit browser-host checks are pinned for Linux on x86-64.';
 
 // To change a version, change its number and sums here (for Blood also in every workspace.blood), and run all tests
 // before and after. Playwright says in its browsers.json which Chrome it was made for.
@@ -38,6 +40,15 @@ export const pins = {
   'darwin-arm64': system(['macos-arm64', 'd057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028'], ['arm64-macos', '257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109'], ['mac-arm64', 'e83e1a940a6cda44cdc72a07c85da0452997723018761cf560de28cb7d3535c7']),
 }[systemName];
 
+// Optional browsers for checking the browser host outside Chrome. Fetched only into ORC_HOME when asked, like Chrome,
+// and never packed into this repository or any game.
+export const enginePins = {
+  'linux-x64': {
+    firefox: { url: 'https://cdn.playwright.dev/dbazure/download/playwright/builds/firefox/1589/firefox-ubuntu-24.04.zip', sha: '9f77ed29d3605342ea3af5d9a39b900ca6d187ab56bd7dd2f0fcbbadc7d06324' },
+    webkit: { url: 'https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2413/webkit-ubuntu-24.04.zip', sha: '16c5b6a01d0208bb79e554f0d18d43099c98530ad0598f3b594e71e759c801ea' },
+  },
+}[systemName];
+
 // Windows has its programs under other names, and LLVM's archive for it holds each one whole instead of links to one.
 const exe = (f) => (WINDOWS ? `${f}.exe` : f), size = (elsewhere, windows) => (WINDOWS ? windows : elsewhere);
 const all = (f) => f, inside = (f) => f.slice(f.indexOf('/') + 1) || null;
@@ -48,8 +59,15 @@ export const PARTS = {
   playwright: { name: `Playwright ${PLAYWRIGHT}`, folder: `playwright-core-${PLAYWRIGHT}`, programs: [], needs: ['index.mjs', 'cli.js', 'package.json'], size: '3 MB', wanted: inside },
   browser: { name: `Chrome ${CHROME} without a window`, folder: `chrome-headless-shell-${CHROME}`, programs: [exe('chrome-headless-shell')], size: size('138 MB', '146 MB'), wanted: inside },
 };
+export const ENGINES = {
+  firefox: { name: `Firefox ${FIREFOX} without a window`, folder: `firefox-${FIREFOX}`, programs: ['firefox/firefox'], size: '121 MB', wanted: all },
+  // Headless WebKit on Linux runs through WPE; leave minibrowser-gtk out (147 MB unused).
+  webkit: { name: `WebKit ${WEBKIT} (Safari's engine) without a window`, folder: `webkit-${WEBKIT}`, programs: ['minibrowser-wpe/bin/MiniBrowser', 'minibrowser-wpe/bin/WPEWebProcess', 'minibrowser-wpe/bin/WPENetworkProcess', 'minibrowser-wpe/bin/WPEGPUProcess'], needs: ['minibrowser-wpe/lib/libWPEWebKit-2.0.so.1', 'pw_run.sh'], size: '115 MB', wanted: (f) => (/^(minibrowser-wpe\/|pw_run\.sh$|protocol\.json$)/.test(f) ? f : null), links: true },
+};
 export const folderOf = (part) => path.join(HOME, PARTS[part].folder);
 export const programOf = (part, name = PARTS[part].programs[0]) => path.join(folderOf(part), name);
+export const engineFolderOf = (name) => path.join(HOME, ENGINES[name].folder);
+export const engineProgramOf = (name, prog = ENGINES[name].programs[0]) => path.join(engineFolderOf(name), prog);
 
 const STAMP = '.orc.json';
 /** What is wrong with an unpacked part: null when every file is there in its full size and the programs may run. */
@@ -67,6 +85,7 @@ export function wrongWith(folder, { programs = [], needs = [] }, sha) {
   return null;
 }
 export const wrong = (part) => wrongWith(folderOf(part), PARTS[part], pins[part].sha);
+export const wrongEngine = (name) => (enginePins?.[name] ? wrongWith(engineFolderOf(name), ENGINES[name], enginePins[name].sha) : 'is not pinned for this system');
 /** What stands beside an unpacked part: which version it is, and its files. */
 export const stampOf = (part) => fs.readFileSync(path.join(folderOf(part), STAMP));
 /** Stops with a word when Blood, or what it needs for a browser, isn't there whole. */
@@ -153,7 +172,7 @@ export async function fetchPart(folder, part, { url, sha }, tell, patience = 600
   const stage = fs.mkdtempSync(path.join(above, '.new-')), out = path.join(stage, 'out');
   try {
     fs.mkdirSync(out);
-    if (url.endsWith('.zip')) await unzip(packed, out, part.wanted).catch((e) => { throw stopped(`${part.name} can't be unpacked: ${e.message}`, 'Make room on the disk and run the same command again.'); });
+    if (url.endsWith('.zip')) await unzip(packed, out, part.wanted, { links: Boolean(part.links) }).catch((e) => { throw stopped(`${part.name} can't be unpacked: ${e.message}`, 'Make room on the disk and run the same command again.'); });
     else {
       const names = tar('-tzf', packed).split(/\r?\n/).filter((f) => f && !f.endsWith('/') && part.wanted(f)), list = path.join(stage, 'names');
       fs.writeFileSync(list, names.join('\n'));
@@ -169,15 +188,28 @@ export async function fetchPart(folder, part, { url, sha }, tell, patience = 600
     remove(packed);
   } finally { remove(stage); }
 }
+const allWantedShas = () => [...Object.values(pins ?? {}), ...Object.values(enginePins ?? {})].map((p) => p.sha);
 /** Brings what is missing or damaged, side by side; with `again` everything. Gives a problem for each that didn't work. */
 export function bringAll(tell, again = false) {
   mayWrite(HOME);
   return inLine(HOME, 'orc doctor --install', async () => {
     const parts = Object.keys(PARTS).filter((p) => again || wrong(p)), size = parts.reduce((n, p) => n + parseInt(PARTS[p].size, 10), 0);
-    sweep(HOME, Object.values(pins).map((p) => p.sha));
+    sweep(HOME, allWantedShas());
     if (size > 20) tell(`${size} MB to fetch, and about twice that on the disk. On a slow line that takes a while: when it is ended early, run it again, and it goes on where it stopped.`);
     const done = await Promise.allSettled(parts.map((p) => fetchPart(folderOf(p), PARTS[p], pins[p], tell)));
     return done.flatMap((r, i) => (r.status === 'fulfilled' ? [] : [{ where: parts[i], what: r.reason.message, fix: r.reason.fix ?? 'Run the same command again.' }]));
+  });
+}
+/** Brings optional Firefox and WebKit builds into ORC_HOME when explicitly asked. Gives a problem for each that didn't work. */
+export function bringEngines(tell, again = false, names = Object.keys(ENGINES)) {
+  if (!enginePins) throw stopped(`orc has no optional Firefox or WebKit builds for ${systemName}`, ENGINE_SYSTEMS, 'engines');
+  mayWrite(HOME);
+  return inLine(HOME, 'orc doctor --install --engines', async () => {
+    const parts = names.filter((p) => again || wrongEngine(p)), size = parts.reduce((n, p) => n + parseInt(ENGINES[p].size, 10), 0);
+    sweep(HOME, allWantedShas());
+    if (size > 20) tell(`${size} MB to fetch for optional browser engines, and about twice that on the disk.`);
+    const done = await Promise.allSettled(parts.map((p) => fetchPart(engineFolderOf(p), ENGINES[p], enginePins[p], tell)));
+    return done.flatMap((r, i) => (r.status === 'fulfilled' ? [] : [{ where: parts[i], what: r.reason.message, fix: r.reason.fix ?? 'Run: orc doctor --install --engines' }]));
   });
 }
 
