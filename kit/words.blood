@@ -230,6 +230,29 @@ pub fn Words.bar(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, high: 
     let shift = wide * (1.0 - k) * sx
     w.box(corner, if sx == 1.0 { x + shift } else { x - shift }, y, wide * k, high, high * 0.3, color)
 }
+/// A key cap on a dark tag, with the key's name centered inside it:
+///
+///     p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")
+///     p.words.key(.Bottom, 0.0, 4.0, 3.5, "Space")
+pub fn Words.key(mut w: Words, corner: Corner, x: f32, y: f32, size: f32, name: str) {
+    if !(x.is_finite() && y.is_finite() && size.is_finite()) { w.odd = true }
+    let s = if size.is_finite() { long(size).min(10000.0) } else { 0.0 }
+    let high = s * 1.45
+    let tw = if w.width(s, name) is .Some(measured) {
+        measured
+    } else {
+        let chars = 0.0f32
+        for c in name.chars() { if c != 0xAD { chars += 1.0 } }
+        s * 0.62 * chars
+    }
+    let wide = (tw + s * 0.8).max(high)
+    let round = s * 0.28
+    w.box(corner, x, y, wide, high, round, rgb(0x181D26).faded(0.82))
+    let (sx, sy) = corner_share(corner)
+    let tx = if sx == 0.5 { x } else { x + (wide - tw) * 0.5 }
+    let ty = if sy == 0.5 { y } else { y + (high - s) * 0.5 }
+    w.text(corner, tx, ty, s, rgb(0xFFFFFF), name)
+}
 
 test "Words.icon writes valid SVG paths and drops invalid, newline or oversized paths" {
     let w = Words.new()

@@ -31,6 +31,24 @@ const g = game(({ write }) => {
   write('models/strider.blood', strider('Strider', shown('blood figure')));
   // the same one with the guide's acts in place of its gaits
   write('models/striker.blood', strider('Striker', shown('blood figure').replace(/^ {8}moves: \[.*\]\n/m, () => shown('blood acts'))));
+  // a snake of 18 points on the ground, the guide's coil in its only key
+  write('models/coiler.blood', `namespace models
+@derive(Copy)
+pub struct Coiler {}
+impl carve.Shape for Coiler {
+    fn room(f: Self) -> (carve.V3, carve.V3) { (carve.at3(-0.3, -0.1, -0.2), carve.at3(0.3, 0.3, 2.4)) }
+    fn body(f: Self, p: carve.V3) -> f32 { carve.sdf_capsule(p, carve.at3(0.0, 0.05, 0.0), carve.at3(0.0, 0.05, 2.21), 0.05) }
+    fn paint(f: Self, at: carve.Place) -> carve.Paint { carve.Paint { color: carve.V3.srgb(90u8, 100u8, 60u8) } }
+    fn figure(f: Self) -> Option<carve.Figure> {
+        let (arc, turns): (f32, Vec<carve.Do>) = (20.0, [])
+${shown('blood coil')}
+        .Some(carve.Figure {
+            lines: [carve.Line { name: "spine", does: .Swim, points: [(0.0, 0.05, 0.13 * i.to_f32()) for i in 0..18i32], thick: 0.05 }],
+            moves: [.Act("Coil", 1.0, [carve.Key { at: 1.0, does: turns }])],
+        })
+    }
+}
+`);
   write('models/two_ways.blood', shape('TwoWays', 'carve.sdf_sphere(p, 0.05)', shown('blood figure') + shown('blood part')));
   // what would once have been its movements: nothing of a game's JavaScript is ever run (a safety reader's way out of Node's vm)
   write('models/little_man.clips.mjs', `import fs from 'node:fs'; fs.writeFileSync('ran', 'x'); import('x').catch((e) => e.constructor.constructor('return process')().exit(9)); export default {};`);
@@ -111,6 +129,29 @@ test('the guide\'s blow becomes a clip that is played once, and its feet are kno
   const { json: doc } = readGlb(fs.readFileSync(g.file('assets/striker.glb')));
   assert.deepEqual(doc.animations.map((a) => a.name), ['Idle', 'Walk', 'Strike']);
   assert.deepEqual(doc.skins[0].extras.feet.map((j) => doc.nodes[j].name), ['leg.L.foot', 'leg.R.foot']);
+});
+
+test('the guide\'s coil lays a snake in a ring, and the joint behind it stays where it was', { skip }, async () => {
+  const { code, json } = await g.orc('make', 'coiler', '--draft', '--json'), told = JSON.stringify(json);
+  assert.equal(code, 0, told);
+  const { json: doc, bin } = readGlb(fs.readFileSync(g.file('assets/coiler.glb'))), clip = doc.animations.find((a) => a.name === 'Coil');
+  // the last moment of each joint, one hanging on the other
+  const last = (node, where, rest) => {
+    const c = clip.channels.find((x) => x.target.node === node && x.target.path === where);
+    if (!c) return rest;
+    const a = doc.accessors[clip.samplers[c.sampler].output], v = doc.bufferViews[a.bufferView], wide = rest.length, from = (v.byteOffset ?? 0) + (a.byteOffset ?? 0) + (a.count - 1) * wide * 4;
+    return rest.map((_, i) => new DataView(bin.buffer, bin.byteOffset, bin.length).getFloat32(from + i * 4, true));
+  };
+  const turned = ([x, y, z, w], [a, b, c]) => { const t = [2 * (y * c - z * b), 2 * (z * a - x * c), 2 * (x * b - y * a)]; return [a + w * t[0] + y * t[2] - z * t[1], b + w * t[1] + z * t[0] - x * t[2], c + w * t[2] + x * t[1] - y * t[0]]; };
+  const after_ = ([a, b, c, d], [x, y, z, w]) => [d * x + a * w + b * z - c * y, d * y - a * z + b * w + c * x, d * z + a * y - b * x + c * w, d * w - a * x - b * y - c * z];
+  const up = (i) => doc.nodes.findIndex((n) => n.children?.includes(i)), place = (i, still) => {
+    if (i < 0) return { p: [0, 0, 0], q: [0, 0, 0, 1] };
+    const n = doc.nodes[i], on = place(up(i), still), t = n.translation ?? [0, 0, 0], r = n.rotation ?? [0, 0, 0, 1], by = turned(on.q, still ? t : last(i, 'translation', t));
+    return { p: on.p.map((x, k) => x + by[k]), q: after_(on.q, still ? r : last(i, 'rotation', r)) };
+  };
+  const far = (name) => { const i = doc.nodes.findIndex((n) => n.name === name), [a, b] = [place(i, true).p, place(i, false).p]; return Math.hypot(...a.map((x, k) => x - b[k])); };
+  assert.ok(far('spine.14') < 0.01, `joint 14 went ${far('spine.14')} m`);
+  assert.ok(far('spine.7') > 0.3, `joint 7 went ${far('spine.7')} m`);
 });
 
 test('what is wrong with a shape is said in its own words, and no file is left', { skip }, async () => {

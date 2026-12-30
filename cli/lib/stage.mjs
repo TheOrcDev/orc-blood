@@ -2,9 +2,12 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { formatBytesNote, memoryFix } from '../web/memory.js';
 import { CLI, launch } from './browser.mjs';
+import { PIXEL_TOLERANCE, validatePngBuffer } from './compare.mjs';
 import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
+import { heaviestModels, weighModels } from './weight.mjs';
 
 export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
@@ -16,7 +19,8 @@ function serve(game, wasm, files = {}) {
   const server = http.createServer((ask, answer) => {
     let name;
     try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { name = ''; }
-    const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(assets.get(name.slice(7))) : null;
+    const raw = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(assets.get(name.slice(7))) : null;
+    const body = name === 'index.html' && raw ? raw.toString().replace('<title>', '<meta name="orc-dev" content="1">\n<title>') : raw;
     answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
     answer.end(body);
   });
@@ -43,12 +47,38 @@ const FIXES = {
   game: 'Look at what the game does at this step.',
 };
 
+/** Adds live GPU/WASM byte counts, optional in-flight asset, and header-estimated heaviest loaded .glb model for tools. */
+export function enrichMemoryProblem(p, { snapshot = null, game = null, level = 'medium' } = {}) {
+  let what = `${p.text}${p.near ? `, in: ${p.near}` : ''}`;
+  let fix = p.fix ?? (p.memory ? memoryFix(p.kind) : FIXES[p.kind] ?? 'Look at the page\'s own messages.');
+  if (!p.memory && !p.lost) return { what, fix };
+  const gpu = p.gpu ?? snapshot?.gpu, wasmBytes = p.wasmBytes ?? snapshot?.wasmBytes;
+  if (p.memory) {
+    const hasWasm = /\b\d+\s*MB wasm\b/.test(what);
+    const bytes = formatBytesNote({ wasmBytes: wasmBytes ?? 0, ...(gpu ?? {}) }, { includeWasm: !hasWasm });
+    if (bytes) what = `${what} (${bytes})`;
+  }
+  const levelName = ['low', 'medium', 'high'][snapshot?.level] ?? level;
+  const inFlight = p.file ?? snapshot?.loadingFile ?? null;
+  if (inFlight) {
+    const [est] = game && inFlight.toLowerCase().endsWith('.glb') ? heaviestModels(weighModels(game, [inFlight]), levelName, 1) : [];
+    what = `${what}; while delivering assets/${inFlight}${est ? ` (estimated ${(est.bytes / 1e6).toFixed(1)} MB on ${levelName})` : ''}`;
+  }
+  const loaded = snapshot?.loadedFiles;
+  if (game && loaded?.length) {
+    const [top] = heaviestModels(weighModels(game, loaded), levelName, 1);
+    if (top) what = `${what}; heaviest loaded model: ${top.path} (estimated ${(top.bytes / 1e6).toFixed(1)} MB on ${levelName})`;
+  }
+  return { what, fix };
+}
+
 // Seconds for one answer: drawing in software on a busy computer takes its time.
 const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 export class Stage {
-  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files, ownEnd, card = false }) {
+  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', scene = null, files, ownEnd, card = false }) {
     const s = new Stage();
     s.game = game;
+    s.level = level;
     s.found = [];
     try {
       // One after the other, and what is open is closed whatever happens: an open server or browser keeps orc from ending.
@@ -57,7 +87,7 @@ export class Stage {
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
       s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
-      await s.page.goto(`${s.address}/?tool${card ? '&card' : ''}&seed=${seed}&level=${level}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
+      await s.page.goto(`${s.address}/?tool${card ? '&card' : ''}&seed=${seed}&level=${level}${scene ? `&scene=${encodeURIComponent(scene)}` : ''}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
       const o = await s.ask(() => window.orc.then((x) => ({ ok: x.ok, wrong: x.wrong, about: x.about })));
       s.stands = o.ok;
       s.about = o.about;
@@ -102,6 +132,8 @@ export class Stage {
     const own = this.stands === undefined ? [] : await this.ask(() => window.orc.then((x) => x.problems)).catch(() => []);
     // A shader with a mistake makes everything that uses it invalid: the mistake alone is what to mend.
     const all = [...own, ...this.found], shader = all.some((p) => p.kind === 'shader'), follows = (p) => shader && p.kind === 'card' && /due to a previous error|CreateShaderModule/.test(p.text);
+    const needsSnap = all.some((p) => p.memory || p.lost);
+    const snapshot = needsSnap && this.stands !== undefined ? await this.ask(() => window.orc.then((x) => x.snapshot?.())).catch(() => null) : null;
     const seen = new Set(), out = [];
     for (const p of all.filter((x) => !follows(x))) {
       const key = `${p.kind} ${p.text}`;
@@ -111,7 +143,8 @@ export class Stage {
       const name = p.kind === 'file' && this.game ? /^assets\/(.*) didn't come$/.exec(p.text)?.[1] : null, files = name && reader(this.game);
       if (files && !files.read(name)) { out.push({ kind: p.kind, ...files.problems()[0] }); continue; }
       const where = p.kind === 'shader' ? sourceOf(this.game, p.near) ?? `a shader, line ${p.line}` : undefined;
-      out.push({ kind: p.kind, ...(where && { where }), what: `${p.text}${p.near ? `, in: ${p.near}` : ''}`, fix: p.fix ?? FIXES[p.kind] ?? 'Look at the page\'s own messages.' });
+      const { what, fix } = enrichMemoryProblem(p, { snapshot, game: this.game, level: this.level ?? 'medium' });
+      out.push({ kind: p.kind, ...(where && { where }), what, fix });
     }
     return out;
   }
@@ -176,6 +209,68 @@ export class Stage {
       for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 12) n += 1;
       return n / (x.length / 4);
     }, [a.toString('base64'), b.toString('base64')]);
+  }
+  /** Compares rendered PNG `a` against baseline PNG `b`, validating headers before decode and optionally writing an amplified diff PNG. */
+  async compare(a, b, { writeDiff = false } = {}) {
+    const ha = validatePngBuffer(a, 'the rendered picture');
+    if (ha.error) return { error: ha.error };
+    const hb = validatePngBuffer(b, 'the baseline PNG');
+    if (hb.error) return { error: hb.error };
+    if (ha.width !== hb.width || ha.height !== hb.height) {
+      return { sizeMismatch: { rendered: [ha.width, ha.height], baseline: [hb.width, hb.height] } };
+    }
+    const res = await (await this.desk()).evaluate(async ({ aB64, bB64, width, height, tol, writeDiff }) => {
+      const decode = async (b64, label) => {
+        const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        let img;
+        try { img = await createImageBitmap(new Blob([bin], { type: 'image/png' })); } catch (e) { throw new Error(`${label} could not be decoded as PNG: ${e?.message || 'decode failed'}`); }
+        try {
+          if (img.width !== width || img.height !== height) throw new Error(`${label} decoded to ${img.width} x ${img.height}, expected ${width} x ${height}`);
+          const c = new OffscreenCanvas(width, height).getContext('2d');
+          c.drawImage(img, 0, 0);
+          return c.getImageData(0, 0, width, height).data;
+        } finally { img.close?.(); }
+      };
+      try {
+        const [x, y] = await Promise.all([decode(aB64, 'the rendered picture'), decode(bB64, 'the baseline PNG')]);
+        const totalPixels = width * height;
+        let changedPixels = 0, maxChannelDelta = 0;
+        const diffData = writeDiff ? new Uint8ClampedArray(x.length) : null;
+        for (let i = 0; i < x.length; i += 4) {
+          const dr = Math.abs(x[i] - y[i]), dg = Math.abs(x[i + 1] - y[i + 1]), db = Math.abs(x[i + 2] - y[i + 2]), da = Math.abs(x[i + 3] - y[i + 3]);
+          const chMax = Math.max(dr, dg, db, da);
+          if (chMax > maxChannelDelta) maxChannelDelta = chMax;
+          const changed = dr + dg + db > tol;
+          if (changed) changedPixels += 1;
+          if (diffData) {
+            if (changed) {
+              diffData[i] = 255;
+              diffData[i + 1] = Math.max(0, 64 - Math.floor(Math.max(dr, dg, db) / 4));
+              diffData[i + 2] = Math.min(255, 110 + Math.max(dr, dg, db) * 2);
+              diffData[i + 3] = 255;
+            } else {
+              const luma = Math.round((x[i] * 0.299 + x[i + 1] * 0.587 + x[i + 2] * 0.114) * 0.35);
+              diffData[i] = luma; diffData[i + 1] = luma; diffData[i + 2] = luma; diffData[i + 3] = 255;
+            }
+          }
+        }
+        let diffB64 = null;
+        if (diffData) {
+          const canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d');
+          ctx.putImageData(new ImageData(diffData, width, height), 0, 0);
+          const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+          let s = '';
+          for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+          diffB64 = btoa(s);
+        }
+        return { width, height, diffFraction: totalPixels > 0 ? changedPixels / totalPixels : 0, changedPixels, totalPixels, maxChannelDelta, diffB64 };
+      } catch (e) {
+        return { error: e?.message || String(e) };
+      }
+    }, { aB64: a.toString('base64'), bB64: b.toString('base64'), width: ha.width, height: ha.height, tol: PIXEL_TOLERANCE, writeDiff });
+    if (res.error) return res;
+    const { diffB64, ...metrics } = res;
+    return { ...metrics, ...(diffB64 && { diffPng: Buffer.from(diffB64, 'base64') }) };
   }
   /** Several pictures on one sheet, each with its step on it. One that is null leaves its place empty. */
   async sheet(pictures, { width, height, columns }) {

@@ -150,7 +150,7 @@ export class Words {
     }));
   }
   show(text, width, height) {
-    const key = `${width} ${height} ${text}`;
+    const key = `${width} ${height} ${this.scale} ${this.contrast} ${text}`;
     if (key === this.shown) return;
     const unit = Math.min(width, height) / 100;
     this.place.style.setProperty('--unit', `${unit}px`);
@@ -195,7 +195,14 @@ export class Words {
         Object.assign(s, { width: `${w.w * unit}px`, height: `${w.h * unit}px`, borderRadius: `${(kindOf(w) === 'strip' ? Math.max(w.round, w.h / 2) : w.round) * unit}px`, backgroundColor: w.colour });
         e.className = kindOf(w);
       } else {
-        Object.assign(s, { fontSize: `${w.size * unit}px`, color: w.colour });
+        Object.assign(s, {
+          fontSize: `${w.size * unit * (this.scale ?? 1)}px`,
+          color: this.contrast ? '#fff' : w.colour,
+          backgroundColor: this.contrast ? '#111' : '',
+          maxWidth: this.scale > 1 ? `${Math.max(1, width - Math.abs(w.x * unit) * (right === 0.5 ? 2 : 1))}px` : '',
+          whiteSpace: this.scale > 1 ? 'pre-wrap' : '',
+          overflowWrap: this.scale > 1 ? 'anywhere' : '',
+        });
         e.className = w.size >= 7 ? 'text title' : 'text';
         if (e.textContent !== w.says) e.textContent = w.says;
       }

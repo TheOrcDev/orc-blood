@@ -1,0 +1,171 @@
+namespace kit
+
+priv const HIT: u32 = 0
+priv const ROLL: u32 = 1
+/// Runs steps with these keys held, as the host does, and gives what the game saw in each: none where all stood still.
+priv fn shown(mut h: Impact, mut before: u32, held: [u32]) -> Vec<Option<Input>> {
+    let out: Vec<Option<Input>> = []
+    for now in held { out.push(h.step(Input { now: Moves { held: now }, before })) ; before = now }
+    out
+}
+priv fn after_impact(o: Option<Input>) -> Input { let .Some(i) = o else { assert false ; return Input {} } ; i }
+
+test "a light hit stops three steps, a heavy one six, and none more than eight" {
+    for (hard, long) in [(0.3f32, 3u32), (1.0, 6), (1.5, 8), (1000.0, 8), (std.f32.INFINITY, 8), (0.0, 0), (-1.0, 0), (std.f32.NAN, 0)] {
+        let h = Impact {}
+        h.lands(hard)
+        let stood: u32 = 0
+        for _ in 0..20u32 { if h.step(Input {}).is_none() { stood += 1 } }
+        assert stood == long
+    }
+}
+
+test "of two hits in one step the harder one counts, whichever comes first" {
+    for (a, b) in [(0.3f32, 1.0f32), (1.0, 0.3)] {
+        let h = Impact {}
+        h.lands(a)
+        h.lands(b)
+        let stood: u32 = 0
+        for _ in 0..20u32 { if h.step(Input {}).is_none() { stood += 1 } }
+        assert stood == 6
+    }
+}
+
+test "without a hit every step goes through as it came" {
+    let h = Impact {}
+    let i = Input { now: Moves { held: 5, look_x: 0.1, look_y: -0.2, point_x: 0.3, point_y: 0.4, wheel: 1.0 }, before: 4 }
+    assert after_impact(h.step(i)) == i
+    let p = Picture.new()
+    p.between = 0.4
+    let c = camera(vec3(0.0, 5.0, 5.0), Vec3 {}, 50.0)
+    assert h.seen(c, mut p) == c && p.between == 0.4
+}
+
+test "a key pressed while all stands still is pressed once afterwards, and then let go" {
+    let (h, before) = (Impact {}, 0u32)
+    let _ = shown(mut h, mut before, [0])
+    h.lands(0.3)
+    // down and up again inside the stop
+    let out = shown(mut h, mut before, [0, 1, 0, 0, 0, 0])
+    assert out[0].is_none() && out[1].is_none() && out[2].is_none()
+    assert after_impact(out[3]).pressed(HIT) && !after_impact(out[3]).let_go(HIT)
+    assert !after_impact(out[4]).holds(HIT) && after_impact(out[4]).let_go(HIT)
+    assert !after_impact(out[5]).pressed(HIT) && !after_impact(out[5]).let_go(HIT)
+}
+
+test "a key that stays down is pressed once, one that was down before isn't pressed anew" {
+    let (h, before) = (Impact {}, 0u32)
+    let _ = shown(mut h, mut before, [2])
+    h.lands(0.3)
+    let out = shown(mut h, mut before, [2, 3, 3, 3, 3])
+    assert after_impact(out[3]).pressed(HIT) && after_impact(out[3]).holds(ROLL) && !after_impact(out[3]).pressed(ROLL)
+    assert after_impact(out[4]).holds(HIT) && !after_impact(out[4]).pressed(HIT)
+}
+
+test "a key let go in the stop is told as let go, and one let go and pressed again as pressed" {
+    let (h, before) = (Impact {}, 0u32)
+    let _ = shown(mut h, mut before, [3])
+    h.lands(0.3)
+    let out = shown(mut h, mut before, [3, 0, 2, 2])
+    assert after_impact(out[3]).let_go(HIT) && !after_impact(out[3]).holds(HIT)
+    assert after_impact(out[3]).pressed(ROLL)
+}
+
+test "a hit right after a stop loses nothing of the one before" {
+    let (h, before) = (Impact {}, 0u32)
+    let _ = shown(mut h, mut before, [0])
+    h.lands(0.3)
+    let one = shown(mut h, mut before, [1, 0, 0, 0])
+    assert after_impact(one[3]).pressed(HIT)
+    h.lands(0.3)
+    let two = shown(mut h, mut before, [0, 0, 0, 0])
+    assert after_impact(two[3]).let_go(HIT) && !after_impact(two[3]).pressed(HIT)
+}
+
+test "a game that begins anew with the key still down doesn't see it pressed again" {
+    let h = Impact {}
+    assert !after_impact(h.step(Input { now: Moves { held: 1 }, before: 1 })).pressed(HIT)
+    let fresh = Impact {}
+    fresh.lands(0.3)
+    let before: u32 = 1
+    let out = shown(mut fresh, mut before, [1, 1, 1, 1])
+    assert !after_impact(out[3]).pressed(HIT) && after_impact(out[3]).holds(HIT)
+}
+
+test "the turn of the mouse and the wheel come afterwards, all of them and once" {
+    let h = Impact {}
+    h.lands(0.3)
+    let i = Input { now: Moves { look_x: 0.1, look_y: 0.2, wheel: 1.0, point_x: 0.5 } }
+    for _ in 0..3 { assert h.step(i).is_none() }
+    let first = after_impact(h.step(i))
+    assert (first.now.look_x - 0.4).abs() < 0.0001 && (first.now.look_y - 0.8).abs() < 0.0001 && first.now.wheel == 4.0 && first.now.point_x == 0.5
+    assert after_impact(h.step(i)).now == i.now
+}
+
+test "the picture is held for exactly the steps that stand" {
+    let h = Impact {}
+    let c = camera(vec3(0.0, 5.0, 5.0), Vec3 {}, 50.0)
+    let _ = h.step(Input {})
+    h.lands(0.3)
+    let held = ""
+    // the step in which it lands still moves, and the first one afterwards moves again
+    for _ in 0..6u32 {
+        let p = Picture.new()
+        p.between = 0.25
+        let _ = h.seen(c, mut p)
+        held.push(if p.between == 1.0 { "x" } else { "." })
+        let _ = h.step(Input {})
+    }
+    assert held == ".xxx.."
+}
+
+test "the shake is a small turn that dies away, at any distance and through any lens the same part of the picture" {
+    for (from, lens) in [(vec3(0.0, 3.0, 3.0), 50.0f32), (vec3(0.0, 30.0, 30.0), 50.0), (vec3(4.0, 9.0, 1.0), 20.0)] {
+        let c = camera(from, Vec3 {}, lens)
+        let h = Impact {}
+        h.lands(1.0)
+        let most: f32 = 0.0
+        for k in 0..60u32 {
+            let p = Picture.new()
+            p.between = 0.5
+            let s = h.seen(c, mut p)
+            assert s.at == c.at && (s.ahead.length() - 1.0).abs() < 0.0001 && (s.up.length() - 1.0).abs() < 0.0001 && s.ahead.dot(s.up).abs() < 0.0001
+            let off = s.ahead.minus(c.ahead).length() / c.lens
+            most = most.max(off)
+            if k >= 21 { assert s == c }
+            let _ = h.step(Input {})
+        }
+        assert most > 0.005 && most < 0.012
+    }
+}
+
+test "`shakes` 0 stops the shake and not the stop, and a light hit doesn't end a heavy shake" {
+    let c = camera(vec3(0.0, 5.0, 5.0), Vec3 {}, 50.0)
+    let h = Impact { shakes: 0.0 }
+    h.lands(1.0)
+    let p = Picture.new()
+    assert h.seen(c, mut p) == c && h.step(Input {}).is_none()
+    let two = Impact {}
+    two.lands(1.0)
+    let _ = two.step(Input {})
+    let before = two.seen(c, mut p)
+    two.lands(0.3)
+    assert two.seen(c, mut p) == before
+}
+
+test "the clock can hold the picture through a menu that outlasts the hit" {
+    let h = Impact { shakes: 0.0 }
+    let c = camera(vec3(0.0, 5.0, 5.0), Vec3 {}, 50.0)
+    let clock: u32 = 0
+    for k in 0..10u32 {
+        let before = clock
+        let input = h.step(Input {})
+        if input.is_some() && (k < 3 || k >= 8) { clock += 1 }
+        if k == 0 { h.lands(0.3) }
+        h.stood = clock == before
+        let p = Picture.new()
+        p.between = 0.25
+        let _ = h.seen(c, mut p)
+        assert p.between == (if k > 0 && k < 8 { 1.0 } else { 0.25 })
+    }
+}

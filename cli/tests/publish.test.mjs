@@ -283,6 +283,14 @@ pub fn c_heard(_h: u64, mut _out: [u8]) -> u32 { 0 }
     assert.equal(code, 0, JSON.stringify(json.problems));
     assert.equal(json.file, 'publish.html');
     assert.equal(json.name, 'Test square');
+    const folder = await g.orc('publish', '--json');
+    assert.equal(folder.code, 0, JSON.stringify(folder.json.problems));
+    const { startup, firstVisit, files } = folder.json;
+    assert.ok(firstVisit.files.includes('assets/ping.wav'));
+    assert.deepEqual(startup.files.filter((f) => f.startsWith('assets/')).sort(), ['assets/colours.txt', 'assets/ship.glb']);
+    assert.ok(startup.files.includes('game.wasm') && startup.files.includes('index.html'));
+    assert.equal(startup.bytes, files.filter((f) => startup.files.includes(f.file)).reduce((n, f) => n + f.bytes, 0));
+    assert.ok(startup.bytes < firstVisit.bytes && firstVisit.bytes < folder.json.bytes);
     const page = g.read('publish.html').toString();
     assert.equal(json.bytes, Buffer.byteLength(page));
     assert.ok(Array.isArray(json.assets) && json.assets.length >= 5, JSON.stringify(json.assets));

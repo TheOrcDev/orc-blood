@@ -60,7 +60,8 @@ export async function visit(folder, keys = [], later = [], alone = null) {
       return seconds;
     };
     const seconds = await Promise.race([play(), new Promise((done) => { late = setTimeout(() => { desk.hangs = true; wrong('the page', `nothing was to be seen after ${PATIENCE} seconds`, 'Look at it with: orc see. A step that never ends holds the page, too.'); done(null); }, PATIENCE * 1000); })]);
-    return { problems, seconds, asked: [...asked].sort(), bytes };
+    const startup = seconds && !alone ? await page.evaluate(() => performance.getEntriesByName('orc-first-picture', 'mark')[0]?.detail) : null;
+    return { problems, seconds, asked: [...asked].sort(), bytes, startup };
   } finally {
     clearTimeout(late);
     await desk.close();
