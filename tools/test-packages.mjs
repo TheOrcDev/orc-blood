@@ -6,6 +6,7 @@ import path from 'node:path';
 import { inLine } from '../cli/lib/line.mjs';
 import { bringPackages } from '../cli/lib/project.mjs';
 import { runBlood, systemClang } from '../cli/lib/tools.mjs';
+import { fromBlood, slowest } from './slow-tests.mjs';
 
 const root = path.join(import.meta.dirname, '..');
 const stop = (what, fix) => { console.error(`test-packages: ${what}. ${fix}`); process.exit(2); };
@@ -14,12 +15,17 @@ try {
   const code = await inLine(root, 'test-packages', async () => {
     await bringPackages(root);
     let worst = 0;
+    const times = [];
     for (const name of process.argv.length > 2 ? process.argv.slice(2) : [null]) {
-      const r = await runBlood(['test', ...(name ? [name] : [])], { cwd: root });
-      process.stdout.write(r.out);
+      const r = await runBlood(['test', '--slowest', '8', ...(name ? [name] : [])], { cwd: root });
+      // told once at the end, for all packages together
+      process.stdout.write(r.out.replace(/^slowest tests [^]*$/m, ''));
+      times.push(...fromBlood(r.out));
       process.stderr.write(r.err);
       if (r.code !== 0) worst = 1;
     }
+    const slow = slowest(times);
+    if (slow.length) console.log(slow.join('\n'));
     return worst;
   });
   process.exitCode = code;
