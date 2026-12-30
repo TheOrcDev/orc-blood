@@ -302,6 +302,8 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - Leaves in a model: a material called `thin_leaves` lets the sun through and gets no pattern.
 - The game asks how strong it blows somewhere: `wind.at(place, p.time)`, for the sound of it or for leaves that fly. It never changes the rules by itself.
 
+**Shadows while one walks:** how far the sharpest shadows reach is chosen by what stands near, in big steps, and in a wood one would see them change. `p.shadow_reach = 14.0` holds it, metres, 4 to 64.
+
 **Trees and seasons:** `orc make` grows trees out of numbers (`docs/models.md`, "A tree"). One number from 0 to 1 is their year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again.
 ```blood
 p.add(kit.Thing { shape: .Model(OAK), at: oak.at, sway: 0.25, season: g.season })

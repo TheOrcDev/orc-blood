@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `p.shadow_reach` holds how far the sharpest shadows reach, for a game in which one walks through a wood or a town.
+
 ## 0.6.0 (2026-12-30)
 
 ### New

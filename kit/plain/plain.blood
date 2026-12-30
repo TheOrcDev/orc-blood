@@ -946,6 +946,7 @@ fn reaches(level: u32, near: f32) -> [f32; 4] {
 fn reach(p: kit.Picture) -> f32 { reach_of(p, []) }
 /// `more`: others that throw a shadow, where they are and how large.
 fn reach_of(p: kit.Picture, more: [(kit.Vec3, f32)]) -> f32 {
+    if p.shadow_reach > 0.0 { return p.shadow_reach.clamp(4.0, 64.0) }
     let far: Vec<f32> = []
     for t in p.things {
         if !t.casts { continue }

@@ -1521,3 +1521,14 @@ test "no variant of a shader names an input of its corners twice" {
     assert once(cut_shader(open_form(), true), "@location(15) cut: vec2f")
     for code in [THING_WGSL.clone(), cut_shader(THING_WGSL, false)] { assert once(code, "@location(9) surface: vec4f") && once(code, "@location(2) uv: vec2f") }
 }
+
+test "a game may say how far the sharpest shadows reach" {
+    let p = a_picture()
+    let by_itself = reach_of(p, [])
+    p.shadow_reach = 14.0
+    assert reach_of(p, []) == 14.0
+    p.shadow_reach = 500.0
+    assert reach_of(p, []) == 64.0
+    p.shadow_reach = 0.0
+    assert reach_of(p, []) == by_itself
+}
