@@ -247,10 +247,41 @@ test('taking progress over: the player\'s own stays beside it, and the two can b
   const small = shelf({ [KEY]: 'good mine' }, 40);
   assert.equal(new Keeper('square', { store: small }).takeOver('good theirs'), false);
   assert.deepEqual(small.all, { [KEY]: 'good mine' });
+  // one from earlier that lies beside stays there when there is no room for another change
+  const tight = shelf({ [SLOTS[0]]: wrapped(1, 'good mine'), [BEFORE]: 'good older' }, 134), k1 = new Keeper('square', { store: tight });
+  assert.equal(k1.takeOver(`good ${'t'.repeat(60)}`), false);
+  assert.deepEqual(flat(tight.all), { [KEY]: 'good mine', [BEFORE]: 'good older' });
+  assert.equal(k1.back(), true, 'and that one still fits');
   // and what only this page holds, because the store takes nothing, is still held
   const held = new Map([[KEY, 'good mine']]), k2 = new Keeper('square', { store: null, held });
   assert.equal(k2.takeOver('good theirs'), false);
   assert.deepEqual([...held], [[KEY, 'good mine']]);
+});
+
+test('a good save never makes room for one that was refused', () => {
+  const good = `good ${'g'.repeat(100)}`, bad = `bad ${'b'.repeat(100)}`, slot = wrapped(7, good);
+  // room for the good copy and the refused one in its old place, and not for a word more
+  const store = shelf({ [SLOTS[0]]: slot, [KEY]: bad }), room = Object.entries(store.all).reduce((n, [a, b]) => n + a.length + b.length, 0);
+  const full = shelf({ ...store.all }, room), { k, fresh } = visit(full);
+  assert.deepEqual(fresh.got, [good]);
+  assert.equal(full.all[SLOTS[0]], slot, 'it wasn\'t even touched');
+  assert.ok(!(KEY in full.all) && !k.elsewhere());
+  Object.assign(fresh, { steps: 1, text: good });
+  assert.equal(k.keep(fresh, 2000, true), true, 'nothing new, and all of it is there');
+});
+test('an old save in a store with room for one more of the same, and not for a longer one: the longer one still gets in', () => {
+  const old = `good ${'o'.repeat(95)}`, next = `good ${'n'.repeat(130)}`, store = shelf({ [KEY]: old }, 260), { k, one } = visit(store);
+  Object.assign(one, { steps: 1, text: next });
+  assert.equal(k.keep(one, 2000, true), true);
+  assert.equal(flat(store.all)[KEY], next);
+});
+test('a game that stops without its save too doesn\'t bring that back over what another tab kept meanwhile', () => {
+  const store = shelf({ [KEY]: 'good', [STRIKES]: '2' }), { k, one } = visit(store), other = new Keeper('square', { store }), theirs = toy({ steps: 1, text: 'good theirs' });
+  other.begin(theirs, () => toy());
+  other.keep(theirs, 1000, true);
+  one.steps = 5;
+  k.stopped(5);
+  assert.deepEqual(flat(store.all), { [ASIDE]: 'good', [KEY]: 'good theirs' });
 });
 
 // --- progress as a link ---
@@ -508,6 +539,16 @@ test('a real page: progress as a link, to look at or to take over, and no link d
     const share = page.getByText('Copy progress link'), controls = async () => { await page.locator('#controls').click(); await page.locator('#settings').waitFor(); };
     await controls();
     assert.ok(await until(() => page.getByText('There is no progress to share yet.').isDisabled().catch(() => false)));
+    // a pad's directions go past a button that can't be pressed
+    const names = await page.evaluate(async () => {
+      let down = false;
+      navigator.getGamepads = () => [{ connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === 13, value: 0 })) }];
+      const frame = () => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }), out = [];
+      for (let i = 0; i < 40; i++) { down = true; await frame(); down = false; await frame(); out.push(document.activeElement.textContent); }
+      navigator.getGamepads = () => [];
+      return out;
+    });
+    assert.ok(names.includes('Reset defaults') && names.includes('Done') && names.includes('Text size 1×') && !names.includes('There is no progress to share yet.'), names.join());
     await page.getByText('Done', { exact: true }).click();
     const mine = await press(page, 4);
     await controls();
@@ -551,6 +592,15 @@ test('a real page: progress as a link, to look at or to take over, and no link d
     await p.getByText('Bring back my earlier progress').click();
     assert.ok(await until(async () => await mark(p) === theirs), 'the one from before is there again');
     assert.equal((await stored(p))[BEFORE], `mark=${on}`, 'and the other is not lost either');
+    // no room to change them once more: it is said, and all is as it was
+    await p.locator('#controls').click();
+    const held = await stored(p);
+    await p.evaluate(() => { window.setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
+    await p.getByText('Bring back my earlier progress').click();
+    assert.ok(await until(() => p.getByText('This browser has no room to change the two. All is as it was.').isVisible()));
+    await p.evaluate(() => { Storage.prototype.setItem = window.setItem; });
+    assert.equal((await stored(p))[KEY], held[KEY]);
+    await p.getByText('Done', { exact: true }).click();
 
     // broken, cut off, from another game, or made so that the game stops on it
     const before = await stored(p), trap = await makeLink('square', 'trap', o.url);

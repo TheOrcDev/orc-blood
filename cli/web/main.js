@@ -477,7 +477,8 @@ function live(o, cover, again = false) {
       const href = await makeLink(game.about.saves, text, location.href).catch(() => null);
       return href ? { href } : { why: 'This progress is too long for a link.' };
     },
-    back: keeper?.hasBefore() ? () => { keepNow(); if (keeper.back()) { keeper.gone = true; location.reload(); } } : null,
+    /** False when the two couldn't be changed. */
+    back: keeper?.hasBefore() ? () => { keepNow(); if (keeper.look()) return true; if (!keeper.back()) return false; keeper.gone = true; location.reload(); return true; } : null,
   });
   const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal, () => measured().free) : null;
   const remeasure = () => { view = measured(); words.edges = view.edges; thumbs?.resized(); };
@@ -542,7 +543,7 @@ function live(o, cover, again = false) {
   parting = () => { const kept = keepNow(); return !game.steps || kept; };
   listen(window, 'pagehide', keepNow);
   listen(window, 'storage', () => { if (here()) keeper?.look(); });
-  if (game.about.link) listen(window, 'hashchange', () => { if (isLink(location.hash)) location.reload(); });
+  if (game.about.link && (keeper || guest !== null)) listen(window, 'hashchange', () => { if (isLink(location.hash)) { keepNow(); location.reload(); } });
   listen(document, 'visibilitychange', () => { if (document.hidden) keepNow(); });
   // Workers begin when there is something to unpack and end when there was nothing for a while: the memory of one never gets
   // smaller, and after large pictures each of them would keep 60 MB for as long as somebody plays.

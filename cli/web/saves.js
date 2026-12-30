@@ -48,11 +48,11 @@ export class Keeper {
 
   /** The whole copies in the store, the newest first. */
   copies() { return this.slots.map((key) => ({ key, ...unwrapped(this.get(key)) })).filter((c) => c.n).sort((a, b) => b.n - a.n); }
-  /** All that could be the player's progress, the best first: { text, head? }. */
+  /** All that could be the player's progress, the best first: { text, key }, without a key for what only this page holds. */
   found() {
     const all = this.copies(), old = this.get(this.key), held = this.held.get(this.key);
     // A writing here takes the old place away. So one that is there comes from a page of before that was still open, and is later.
-    if (old !== null) all.unshift({ text: old });
+    if (old !== null) all.unshift({ text: old, key: this.key });
     if (held !== undefined) all.unshift({ text: held });
     return all;
   }
@@ -64,7 +64,8 @@ export class Keeper {
     if (!newest && old !== null && this.set(this.slots[0], wrapped(1, old))) [newest] = this.copies();
     const raw = wrapped((newest?.n ?? 0) + 1, text), other = this.slots.find((key) => key !== newest?.key);
     let done = this.set(other, raw);
-    if (!done && old !== null) { this.drop(this.key); done = this.set(other, raw); if (!done) this.set(this.key, old); }
+    // back again only when it isn't in a copy already: twice, it would take the room that the new one needs
+    if (!done && old !== null) { this.drop(this.key); done = this.set(other, raw); if (!done && newest?.text !== old) this.set(this.key, old); }
     // Room for one and not for two: then it is as it was when there was only one.
     if (!done && newest) { this.drop(other); done = this.set(other, raw) || this.set(newest.key, raw); }
     if (!done) { this.held.set(this.key, text); return false; }
@@ -95,23 +96,30 @@ export class Keeper {
       this.blamed = all[0].text;
       return game;
     }
-    let first = null;
-    for (const { text } of all) {
+    const refused = [];
+    for (const { text, key } of all) {
       let why = 'it is broken, or newer than this game';
       this.enter(true);
       try { this.loaded = game.load(text); } catch (e) { why = e.message; }
       this.leave();
       if (this.loaded) {
         this.last = text;
-        this.stored = text !== this.held.get(this.key);
-        if (first) { this.putAside(first.text, first.why); this.stored = this.write(text); }
+        if (refused.length) {
+          // This one stays where it is. Only what was refused makes room, and it is kept beside if there is any left.
+          for (const r of refused) if (r.key) this.drop(r.key); else this.held.delete(this.key);
+          this.drop(this.strikes);
+          this.head = this.copies()[0]?.head ?? null;
+          this.old = this.get(this.key);
+          this.keepBeside(refused[0].text, refused[0].why);
+        }
+        this.stored = key !== undefined;
         return game;
       }
-      first ??= { text, why };
+      refused.push({ text, key, why });
       if (!game.i.dead) game.free();
       game = anew();
     }
-    this.putAside(first.text, first.why);
+    this.putAside(refused[0].text, refused[0].why);
     return game;
   }
   /** Out of the way, but not lost. The room it had is free before it is written again. */
@@ -119,6 +127,9 @@ export class Keeper {
     for (const key of [this.key, ...this.slots, this.strikes, this.trying]) this.drop(key);
     this.held.delete(this.key);
     this.head = this.old = null;
+    this.keepBeside(text, why);
+  }
+  keepBeside(text, why) {
     const kept = text.length <= MOST_SAVE && new TextEncoder().encode(text).length <= MOST_SAVE && this.set(this.aside, text);
     this.once(`the save in this browser was not used: ${why}.${kept ? ` It lies under "${this.aside}" now.` : ''}`);
   }
@@ -134,13 +145,14 @@ export class Keeper {
     this.leave();
     if (steps >= EARLY) return;
     if (this.loaded) this.set(this.strikes, String(Math.min(2, this.count() + 1)));
-    else if (this.blamed !== undefined) { this.drop(this.aside); this.write(this.blamed); }
+    else if (this.blamed !== undefined && !this.elsewhere()) { this.drop(this.aside); this.write(this.blamed); }
   }
-  /** Whether another tab has kept something since this one last read or wrote. Then this one writes no more: it would take that progress away. */
+  /** Whether another tab has kept something since this one last read or wrote. */
+  elsewhere() { const newest = this.copies()[0], old = this.get(this.key); return !(!newest || newest.head === this.head) || !(old === null || old === this.old); }
+  /** The same, and then this one writes no more, for it would take that progress away. */
   look() {
     if (this.gone) return true;
-    const newest = this.copies()[0], old = this.get(this.key);
-    if ((!newest || newest.head === this.head) && (old === null || old === this.old)) return false;
+    if (!this.elsewhere()) return false;
     this.gone = true;
     this.away();
     return true;
@@ -165,10 +177,12 @@ export class Keeper {
   /** Somebody's progress takes the place of the player's own, which stays beside it: `back` brings it again. False when there is no room, and
    *  then the player's own is as it was. */
   takeOver(text) {
-    const own = this.found()[0]?.text, held = this.held.get(this.key);
+    const own = this.found()[0]?.text, held = this.held.get(this.key), beside = this.get(this.before);
     if (own !== undefined && own !== text && !this.set(this.before, own)) return false;
     if (!this.write(text)) {
       if (held === undefined) this.held.delete(this.key); else this.held.set(this.key, held);
+      this.drop(this.before);
+      if (beside !== null) this.set(this.before, beside);
       return false;
     }
     for (const key of [this.strikes, this.trying]) this.drop(key);

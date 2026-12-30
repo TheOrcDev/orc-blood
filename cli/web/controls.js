@@ -75,17 +75,21 @@ export function controls(about, words, taps, pause, signal, calms = false, progr
   field.readOnly = true;
   field.hidden = true;
   field.setAttribute('aria-label', 'Progress link');
-  back.onclick = () => { if (progress.guest) location.reload(); else progress.back(); };
-  let href = null;
+  back.onclick = () => {
+    if (progress.guest) location.reload();
+    else if (!progress.back()) { outcome.textContent = 'This browser has no room to change the two. All is as it was.'; outcome.scrollIntoView({ block: 'nearest' }); }
+  };
+  let href = null, turn = 0;
   // Made before the click: a browser copies only in the very moment of one.
   const prepare = async () => {
+    const mine = ++turn;
     share.disabled = true;
     outcome.textContent = '';
     share.textContent = 'Copy progress link';
     field.hidden = true;
     href = null;
     const made = await progress.link();
-    if (!panel.open) return;
+    if (!panel.open || mine !== turn) return;      // closed meanwhile, or opened once more
     href = made.href ?? null;
     share.disabled = !href;
     share.textContent = made.why ?? 'Copy progress link';
@@ -181,7 +185,7 @@ export function controls(about, words, taps, pause, signal, calms = false, progr
   };
   panel.onfocusin = (e) => { if (capture && e.target !== capture.target) cancel(); };
   const move = (by) => {
-    const items = [...panel.querySelectorAll('button')], at = items.indexOf(document.activeElement);
+    const items = [...panel.querySelectorAll('button:not(:disabled)')], at = items.indexOf(document.activeElement);
     items[(at + by + items.length) % items.length].focus();
   };
   const poll = () => {
