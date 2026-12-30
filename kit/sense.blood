@@ -9,11 +9,10 @@
 ///     match memory.level() { .Aware => .., .Alert => .., .Unaware => .. }
 namespace kit
 
-/// Who is looked for: its feet, and how large it is.
+/// Who is looked for: its feet, and how high it is.
 @derive(Copy, Eq, Show)
 pub struct Prey {
     pub at: Vec3
-    pub radius: f32 = 0.4
     pub high: f32 = 1.7
 }
 pub fn prey(at: Vec3) -> Prey { Prey { at } }
@@ -36,7 +35,11 @@ pub fn Eyes.sees(e: Eyes, at: Vec3, yaw: f32, who: Prey, solids: [Solid]) -> boo
     let to = who.at.minus(at)
     if !(to.length() <= e.far) { return false }
     let flat = to.level()
-    if flat.length() > e.close && flat.unit().dot(way_of(yaw, 0.0)) < (e.wide * 0.5).min(std.f32.PI).cos() { return false }
+    if !(flat.length() <= e.close) {
+        // asked so that a number that is none sees nobody
+        if !yaw.is_finite() || !(e.wide > 0.0) { return false }
+        if e.wide < std.f32.TAU && !(flat.unit().dot(way_of(yaw, 0.0)) >= (e.wide * 0.5).cos()) { return false }
+    }
     let from = at.plus(UP.times(e.high))
     can_see(from, who.at.plus(UP.times(who.high * 0.9)), solids) || can_see(from, who.at.plus(UP.times(who.high * 0.5)), solids)
 }
