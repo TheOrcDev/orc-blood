@@ -252,7 +252,7 @@ export class Sounds {
       this.buffers.set(name, b);
       return b;
     } catch {
-      this.failed.add(name);
+      this.fail(name);
       return null;
     }
   }
@@ -335,10 +335,8 @@ export class Sounds {
       if (this.failed.has(a.name)) { this.drop(a.name, 'unavailable', step); continue; }
       if (this.safe(() => this.strike(a, step * 64 + n++, step)) === undefined) this.drop(a.name, 'failed', step);
     }
-    if (running) {
-      for (const [key, v] of this.held) if (!still.has(key)) { this.held.delete(key); this.end(v); }
-      this.updateDuck();
-    }
+    for (const [key, v] of this.held) if (!still.has(key)) { this.held.delete(key); this.end(v); }
+    if (running) this.updateDuck();
   }
   go(a) {
     const had = this.held.get(a.key);
@@ -369,7 +367,13 @@ export class Sounds {
     return true;
   }
   /** The game is over for good. */
-  close() { this.late.clear(); this.waitingHeld.clear(); this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); this.updateDuck(); }); }
+  close() {
+    for (const [name, l] of this.late) this.drop(name, 'closed', l.step, l.since);
+    for (const w of this.waitingHeld.values()) this.drop(w.name, 'closed', w.step);
+    this.late.clear();
+    this.waitingHeld.clear();
+    this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); this.updateDuck(); });
+  }
 }
 
 /** Deterministic step-by-step sound event log for offline film mixing (`orc see --film --sound`). */
