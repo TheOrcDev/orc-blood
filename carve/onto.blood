@@ -368,5 +368,11 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
             for k in 0..MOMENTS { push_quat(mut b, all_world[k][s].q) }
         }
     }
+    // which joints of the file are arms, as moves_in_bytes tells it
+    if rig_opt is .Some(r) {
+        let arms = arms_in(r)
+        b.push_u32_le(arms.len().to_u32())
+        for a in arms { for j in 0..3u64 { b.push_u32_le(sk_map[a + j].to_u32()) } }
+    } else { b.push_u32_le(0u32) }
     b
 }
