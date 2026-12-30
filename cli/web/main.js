@@ -10,16 +10,22 @@ import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './
 import { Keeper } from './saves.js';
 import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
 import { Words } from './words.js';
+import { Falls, uploadedAnew } from './again.js';
+import { isLink, makeLink, readLink } from './link.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
 const dev = !!document.querySelector('meta[name="orc-dev"]');
-const problems = [];
+const problems = [], falls = new Falls(), held = new Map();      // `held`: progress that the store doesn't take, for as long as this page is there
+/** Somebody else's progress that is only looked at. Nothing is kept meanwhile. */
+let guest = null;
 let running = true, workers = [], sound = null, maker = null;
+/** Whether a file or the graphics card failed this game since it last began: then what it stops on may not be its save's fault. */
+let beside = false;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
-function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
+function note(p) { if (p.kind === 'file' || p.kind === 'card') beside = true; if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
 /** Ends the game with a sentence for whoever plays, and an optional clickable link. */
 function stop(title, text, link = null) {
   if (!running) return;
@@ -28,6 +34,7 @@ function stop(title, text, link = null) {
   document.querySelector('#controls')?.remove();
   document.querySelector('#loading')?.remove();
   document.querySelector('#orc-stats')?.remove();
+  document.querySelector('#again')?.remove();
   for (const w of workers) w.terminate();
   maker?.terminate();
   sound?.close();
@@ -35,7 +42,7 @@ function stop(title, text, link = null) {
   stopped.hidden = false;
   stopped.querySelector('h1').textContent = title;
   stopped.querySelector('p').textContent = text;
-  stopped.querySelector('a')?.remove();
+  for (const e of stopped.querySelectorAll('a, div')) e.remove();
   if (link?.href) {
     const a = document.createElement('a');
     a.href = link.href;
@@ -44,8 +51,49 @@ function stop(title, text, link = null) {
   }
 }
 
+/** A question over everything, one button for each answer. Gives the number of the one that was chosen. */
+function ask(title, text, answers) {
+  stopped.hidden = false;
+  stopped.querySelector('h1').textContent = title;
+  stopped.querySelector('p').textContent = text;
+  const row = stopped.appendChild(document.createElement('div'));
+  return new Promise((done) => {
+    answers.forEach((says, i) => {
+      const b = row.appendChild(document.createElement('button'));
+      b.textContent = says;
+      b.onclick = () => { row.remove(); stopped.hidden = true; done(i); };
+      if (!i) b.focus();
+    });
+  });
+}
+/** Somebody opened a link that holds progress. What is in it was maybe written by a stranger: nothing of it is shown, a game of its own has
+ *  to take it first, and the player's own progress is only touched when they say so. Gives the save to look at, or null. */
+async function invited(id, keeper, anew) {
+  const text = await readLink(id, location.hash);
+  // Whatever it does to the page from here on, the next visit is without it.
+  history.replaceState(history.state, '', location.pathname + location.search);
+  let good = false;
+  if (text !== null) {
+    const trial = anew();
+    try { good = trial.load(text); } catch { /* then it is none that can be used */ }
+    try { if (!trial.i.dead) trial.free(); } catch { /* it goes with its memory */ }
+  }
+  if (!good) { await ask('This link can’t be used', 'It is cut off or changed, or it belongs to another game or to a newer version of this one. Your own progress is as it was.', ['Play my own game']); return null; }
+  const own = keeper.found()[0]?.text;
+  if (own === text) return null;
+  const answer = await ask('This link holds somebody’s progress', own === undefined ? 'Look at it, and nothing of it is kept in this browser. Or take it over and go on from there.'
+    : 'Look at it: your own progress stays as it is, and nothing new is kept. Or take it over: it takes the place of yours, and Controls can bring yours back.', ['Look at it', 'Take it over', 'Play my own game']);
+  if (answer === 2) return null;
+  if (answer === 1) {
+    if (keeper.takeOver(text)) return null;
+    await ask('There is no room for it', 'This browser can’t keep it, or allows no page to keep anything. Your own progress is as it was.', ['Look at it']);
+  }
+  return text;
+}
+
 async function open(level = LEVELS[params.get('level')] ?? 1) {
   const no = (text) => Object.assign(new Error(text), { kind: 'card' });
+  beside = false;
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
   if (!navigator.gpu) throw no('This browser can’t draw the game: it has no WebGPU. Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.');
   const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
@@ -65,7 +113,15 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const anew = () => new Game(module, { seed, level, scene });
   let game = anew();
   // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
-  const keeper = game.about.saves && !tool && !params.has('seed') && !game.scene ? new Keeper(game.about.saves, { say: (text) => note({ kind: 'save', text }) }) : null;
+  const { saves, link } = game.about;
+  let keeper = saves && !tool && !params.has('seed') && !game.scene ? new Keeper(saves, { say: (text) => note({ kind: 'save', text }), held, away: () => stop('The game goes on in another tab', 'It was played further there. This page has stopped, so that nothing of that gets lost.', { label: 'Go on here', href: location.href.split('#')[0] }) }) : null;
+  if (keeper && link && isLink(location.hash)) guest = await invited(saves, keeper, anew);
+  if (guest !== null) {
+    keeper = null;
+    let good = false;
+    try { good = game.load(guest); } catch { /* the trial before took it, so this can't be */ }
+    if (!good) { guest = null; game = anew(); }
+  }
   if (keeper) game = keeper.begin(game, anew);
   document.title = game.about.name;
   if (!tool) device.pushErrorScope('out-of-memory');
@@ -79,20 +135,22 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
       stop(screen.title, screen.text, screen.link);
     }
   };
-  const host = new Host(device, canvas, (p) => { if (p.kind === 'card' && p.memory) onCardMemory(p); else note(p); });
+  const o = { live: null, lost: false, over: false };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
+  const host = new Host(device, canvas, (p) => { if (o.over) return; if (p.kind === 'card' && p.memory) onCardMemory(p); else note(p); });
   if (wantPrices) host.enablePrices();
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => {
-    if (reason === 'destroyed') return;
+    if (reason === 'destroyed' || o.over) return;
     const gpu = host.memory(), cardBytes = gpu.textureBytes + gpu.screenBytes + gpu.bufferBytes, wasmBytes = wasmOf();
     const bytes = formatBytesNote({ wasmBytes, ...gpu });
     note({ kind: 'card', lost: true, text: `the graphics card was lost: ${message}${bytes ? ` (${bytes})` : ''}`, gpu, wasmBytes });
     if (!tool) {
       const screen = stopScreen({ kind: 'lost', level: ref.level, href: location.href, cardBytes });
-      stop(screen.title, screen.text, screen.link);
+      // Before somebody plays there is nothing to bring back: whoever still reads a notice then sees this one.
+      if (o.live) o.live(screen); else if (rising) o.lost = true; else stop(screen.title, screen.text, screen.link);
     }
   });
-  return { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' '), timestamps: device.features.has('timestamp-query') }, letters: own(game.about.font), words: new Words(document.querySelector('#words'), { url: imageUrl, note }) };
+  return Object.assign(o, { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' '), timestamps: device.features.has('timestamp-query') }, letters: own(game.about.font), words: new Words(document.querySelector('#words'), { url: imageUrl, note }) });
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -126,10 +184,25 @@ const AGAIN = [1000, 3000];      // milliseconds before the second and the third
 async function brought(name, at) {
   for (let turn = 0; ; turn++) {
     const answer = await get(at).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
+    if (answer && [404, 410].includes(answer.status) && await anew()) return new Promise(() => {});      // the page goes, and nobody waits for this any more
     if (bytes || turn === AGAIN.length || !running || (answer && !answer.ok && answer.status < 500)) return bytes;
     await new Promise((done) => { setTimeout(done, AGAIN[turn]); });
     coming.got.delete(name);      // it comes from the beginning
   }
+}
+/** Puts away what has to last, and says whether the page may be loaded again without costing anybody their game. */
+let parting = () => true;
+/** The game was uploaded again since this page came, and one of its files is gone: the page is loaded again, once. */
+const anew = () => (leaving ??= goesAnew().then((yes) => { if (!yes) leaving = null; return yes; }));
+let leaving = null;      // several files may be gone at once, and all of them wait for one answer
+async function goesAnew() {
+  if (tool || dev || globalThis.orcInside || !running) return false;
+  let store;
+  try { store = sessionStorage; } catch { return false; }
+  if (!await uploadedAnew({ own: document.querySelector('#orc-files')?.textContent, href: location.href, fetch: (...a) => fetch(...a), store, may: () => running && parting() })) return false;
+  console.warn('The game was uploaded again since this page came, and a file of the old one is gone. The page is loaded again.');
+  location.reload();
+  return true;
 }
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
 const IMAGE_TYPES = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png' };
@@ -162,7 +235,7 @@ async function file(path) {
 async function own(font) {
   const bytes = font && await file(font);
   if (!bytes) return;
-  try { document.fonts.add(await new FontFace('Own', bytes, { weight: '600' }).load()); } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
+  try { const face = await new FontFace('Own', bytes, { weight: '600' }).load(); document.fonts.add(face); return face; } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
 }
 
 /** A phone or a tablet without a mouse has most likely no keys either. It says so before the game begins and runs its
@@ -180,7 +253,7 @@ async function keyboard({ actions, touch, thumbs }) {
 
 /** The game's sounds, made in a worker of their own that holds nothing up, once the game asks for the first. A click or a key
  *  of any kind lets them begin. A game without any is left alone: no worker, no M. */
-function sounds({ game, module, settings }, listen) {
+function sounds({ game, module, settings }, listen, here) {
   if (!game.sounds.length) return null;
   const made = new Map(), order = [], toneIndices = game.sounds.map((s, i) => (s.file ? -1 : i)).filter((i) => i >= 0);
   const preloadedTones = new Set(toneIndices.filter((i) => game.sounds[i].preload));
@@ -237,10 +310,11 @@ function sounds({ game, module, settings }, listen) {
     s.rememberMute(!ownsM());
     if (ownsM()) sign.hidden = true;
   };
+  s.hush = () => { clearTimeout(gone); sign.hidden = true; };
   s.preloadFiles = [...preloadFiles];
   // One after the other: forty at once would take the line from a model that is needed. One that is played before its turn comes at once,
   // and it may be read and let go of by the time its turn comes.
-  s.fetch = async () => { for (const f of lazyFiles) if (running && !came.has(f)) await fetched(f); };
+  s.fetch = async () => { for (const f of lazyFiles) if (here() && !came.has(f)) await fetched(f); };
   for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) listen(window, e, () => s.wake(), { capture: true, passive: true });
   listen(document, 'visibilitychange', () => s.sleep(document.hidden));
   listen(window, 'keydown', (e) => { if (!settings.open && !ownsM() && s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
@@ -261,13 +335,40 @@ function curtain(name) {
   stopped.before(page);      // whatever stops the game has to be seen over it
   return { name: (text) => { title.textContent = text; }, show: (part) => { line.style.width = `${Math.round(part * 100)}%`; }, end: () => page.remove() };
 }
+/** The same, and its line moves with what has come. */
+function covered(name) {
+  const cover = curtain(name), moves = setInterval(() => { if (running) cover.show(coming.part()); else clearInterval(moves); }, 50);
+  return { ...cover, end: () => { clearInterval(moves); cover.end(); } };
+}
+/** One sentence over the game, for a few seconds. */
+function told(text) {
+  document.querySelector('#again')?.remove();
+  const e = document.createElement('div');
+  e.id = 'again';
+  e.setAttribute('role', 'status');
+  e.textContent = text;
+  stopped.before(e);
+  setTimeout(() => e.remove(), 5000);
+}
 const SOON = 400;       // milliseconds that a game stands still for a file before it says so
 const REST = 10000;      // milliseconds without a job after which the workers end
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
-/** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, level, ref, onCardMemory, letters, words, keeper }, cover) {
-  const life = new AbortController();
+const safe = document.querySelector('#safe');
+/** Where the picture lies in the window, how far it goes under a notch or a home bar on each side, and the part of the window that is free of
+ *  both. Never asked of the window itself: a phone's window changes what it says while its bars slide and while the page is zoomed. */
+function measured() {
+  const p = canvas.getBoundingClientRect(), f = safe.getBoundingClientRect(), under = (n) => Math.max(0, Math.round(n));
+  return { left: p.left, top: p.top, width: p.width, height: p.height, edges: { left: under(f.left - p.left), top: under(f.top - p.top), right: under(p.right - f.right), bottom: under(p.bottom - f.bottom) }, free: { left: f.left, top: f.top, width: f.width, height: f.height } };
+}
+
+/** For whoever plays: the game's steps follow the clock here, and only here. `again`: it fell and has begun anew by itself. */
+function live(o, cover, again = false) {
+  const { game, host, module, level, ref, onCardMemory, letters, words, keeper } = o;
+  const life = new AbortController(), here = () => running && !life.signal.aborted;
+  // A game that aims may have buttons among its words, and finds a finger on them by the picture's own measure.
+  document.documentElement.classList.toggle('aims', game.about.mouse === 'point' || !!game.about.touch);
+  let view = measured();
   const listen = (target, event, f, options) => target.addEventListener(event, f, { ...options, signal: life.signal });
   const keys = new Set(), taps = new Set(), { mouse, even, touch, modifiers } = game.about;
   const look = [0, 0], point = [0, 0];
@@ -286,7 +387,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   const release = () => { none(); clicked.clear(); finger = null; };
   listen(window, 'blur', release);
   listen(document, 'visibilitychange', () => { if (document.hidden) release(); });
-  const aim = (e) => { [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even); };
+  const aim = (e) => { [point[0], point[1]] = pointed(e.clientX - view.left, e.clientY - view.top, view.width, view.height, even); };
   // In a game that can be played with one finger only the first one counts, and until it goes up nothing else, not even a mouse.
   let finger = null;
   // A finger beside the stick or keys can aim while another thumb plays.
@@ -367,22 +468,83 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     paused = true;
     pauses += 1;
     work = 0;
-  }, life.signal, game.i.has('orc_calm'));
-  const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal) : null;
-  sound = sounds({ game, module, settings }, listen);
+  }, life.signal, game.i.has('orc_calm'), !game.about.link || (!keeper && guest === null) ? null : {
+    guest: guest !== null,
+    /** { href } or { why }, for the moment at which the panel opened. */
+    async link() {
+      const { text, wrong } = guest === null ? game.save() : { text: guest };
+      if (!text) return { why: wrong ? 'This progress can’t be put into a link.' : 'There is no progress to share yet.' };
+      const href = await makeLink(game.about.saves, text, location.href).catch(() => null);
+      return href ? { href } : { why: 'This progress is too long for a link.' };
+    },
+    /** False when the two couldn't be changed. */
+    back: keeper?.hasBefore() ? () => { keepNow(); if (keeper.look()) return true; if (!keeper.back()) return false; keeper.gone = true; location.reload(); return true; } : null,
+  });
+  const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal, () => measured().free) : null;
+  const remeasure = () => { view = measured(); words.edges = view.edges; thumbs?.resized(); };
+  const looks = new ResizeObserver(remeasure);
+  looks.observe(canvas);
+  looks.observe(safe);
+  listen(window, 'resize', remeasure);
+  words.edges = view.edges;
+  sound = sounds({ game, module, settings }, listen, here);
+  /** Takes away all that this game has on the page, and gives its memory and its graphics card back. */
+  const end = () => {
+    o.over = true;
+    life.abort();
+    looks.disconnect();
+    sign.remove();
+    statsPanel?.remove();
+    delete window.orcStats;
+    clearTimeout(rest);
+    for (const w of workers) w.terminate();
+    workers = [];
+    maker?.terminate();
+    maker = null;
+    sound?.hush();
+    sound?.close();
+    sound = null;
+    delete window.orcSound;
+    document.querySelector('#again')?.remove();
+    parting = () => true;
+    words.clear();
+    letters.then((face) => { if (face) document.fonts.delete(face); });
+    host.clear();
+    host.device.destroy();
+    try { if (!game.i.dead) game.free(); } catch { /* it fell, and its memory goes with it */ }
+    coming.got.clear();
+    coming.done.clear();
+    Object.assign(coming, { wanted: null, most: 0, news: performance.now() });
+  };
+  /** The card is gone, or the game crashed. Whoever makes a game has to read why, and at once; whoever plays wants to go on. */
+  const fall = (screen, may = true) => {
+    if (!here()) return;
+    if (dev || !may || !falls.may()) { stop(screen.title, screen.text, screen.link); return; }
+    performance.mark('orc-fell', { detail: `${screen.title}\n${screen.text}` });      // orc publish finds it here, though the game goes on
+    cover.end();
+    end();
+    rise(ref.level, screen).catch((e) => { note(plain(e)); stop(screen.title, screen.text, screen.link); });
+  };
   const wrong = (e) => {
+    if (!here()) return;
     // Don't blame a save for a missing file or a graphics card failure.
-    const outside = e?.kind === 'card' || problems.some((p) => p.kind === 'file' || p.kind === 'card');
-    if (running) keeper?.stopped(outside ? Infinity : game.steps);
+    const outside = e?.kind === 'card' || beside;
+    keeper?.stopped(outside ? Infinity : game.steps);
     console.error(e);
     const mem = !!e?.memory, gpu = host.memory();
     const wasmBytes = e?.wasmBytes ?? game.memory();
     note({ kind: e?.kind ?? 'game', ...(mem && { memory: true, gpu, ...(wasmBytes !== undefined && { wasmBytes }), fix: e?.fix ?? memoryFix('trap') }), text: e?.message ?? String(e) });
-    const screen = stopScreen({ kind: e?.kind ?? 'game', memory: mem, level: ref.level, href: location.href, message: e?.message ?? String(e) });
-    stop(screen.title, screen.text, screen.link);
+    // What goes wrong before the first step would go wrong again, and so does a file that doesn't come. A save that is about to be put aside is the player's to know of.
+    fall(stopScreen({ kind: e?.kind ?? 'game', memory: mem, level: ref.level, href: location.href, message: e?.message ?? String(e) }), game.steps > 0 && !e?.stays && !keeper?.blames());
   };
-  const keepNow = () => { if (running) try { keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } };
+  /** True when all that the game wants to keep is in the store now. */
+  const keepNow = () => { if (here()) try { return !!keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } return false; };
+  o.live = (screen) => { keepNow(); fall(screen); };
+  // A game that can't be brought back is not to be ended for a file that it can do without.
+  parting = () => { const kept = keepNow(); return !game.steps || kept; };
   listen(window, 'pagehide', keepNow);
+  listen(window, 'storage', () => { if (here()) keeper?.look(); });
+  if (game.about.link && (keeper || guest !== null)) listen(window, 'hashchange', () => { if (isLink(location.hash)) { keepNow(); location.reload(); } });
   listen(document, 'visibilitychange', () => { if (document.hidden) keepNow(); });
   // Workers begin when there is something to unpack and end when there was nothing for a while: the memory of one never gets
   // smaller, and after large pictures each of them would keep 60 MB for as long as somebody plays.
@@ -397,7 +559,8 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
       if (!data.init) w.busy -= 1;
       coming.news = performance.now();
       if (data.error) wrong(Object.assign(Error(data.error), { kind: 'trap', memory: !!data.memory, ...(data.wasmBytes !== undefined && { wasmBytes: data.wasmBytes }), ...(data.memory && { fix: memoryFix('trap') }) }));
-      else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); }
+      else if (here()) try { game.jobDone(data.result); } catch (e) { wrong(e); }
+      if (!here()) return;
       clearTimeout(rest);
       if (workers.every((x) => !x.busy)) rest = setTimeout(() => { if (workers.some((x) => x.busy)) return; for (const x of workers) x.terminate(); workers = []; }, REST);
     };
@@ -418,7 +581,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     const before = asked;
     let jobs = 0;
     // One that doesn't come is an answer, too.
-    for (const { i, path } of game.wants()) { asked += 1; coming.wanted?.push(`assets/${path}`); file(path).then((b) => { if (running && !life.signal.aborted) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
+    for (const { i, path } of game.wants()) { asked += 1; coming.wanted?.push(`assets/${path}`); file(path).then((b) => { if (here()) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
     for (;;) {
       const job = (workers.length < most || workers.some((w) => w.busy < 2)) && game.job();
       if (!job) return jobs > 0 || asked > before;
@@ -437,7 +600,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   const stats = new Stats({ level: ref?.level ?? level, weights });
   const statsPanel = params.has('stats') ? createStatsPanel(document, stopped) : null;
   window.orcStats = () => {
-    const alive = running && !game.i.dead;
+    const alive = here() && !game.i.dead;
     const lv = ref?.level ?? level;
     stats.updateMemory({
       gpu: host.memory(),
@@ -465,7 +628,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   };
   // The size is only set with a picture that is really drawn: setting it empties the canvas, and one that lacks something keeps the picture before.
   const fit = () => {
-    const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(innerWidth * scale)), height = Math.max(1, Math.round(innerHeight * scale));
+    const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(view.width * scale)), height = Math.max(1, Math.round(view.height * scale));
     return [width, height];
   };
   let calm = false;
@@ -474,7 +637,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     const [width, height] = fit(), stream = game.draw(width, height, between);
     if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
     const drawn = host.run(stream);
-    words.show(game.words(), innerWidth, innerHeight);
+    words.show(game.words(), view.width, view.height);
     return drawn;
   };
   // Since when a picture lacks a file that may come later, and the sign for it.
@@ -493,7 +656,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     sign.hidden = now - lacking < SOON;
     // A page that was hidden, or a computer that slept, heard nothing in that time.
     if (between >= PAUSE) coming.news = performance.now();
-    if (performance.now() - Math.max(lacking, coming.news) > PATIENCE) throw Error('A file that is needed here doesn’t come. Look at your connection.');
+    if (performance.now() - Math.max(lacking, coming.news) > PATIENCE) throw Object.assign(Error('A file that is needed here doesn’t come. Look at your connection.'), { stays: true });
     // What was pressed meanwhile was meant for a game that stood still, and this time says nothing about the computer.
     owed = 0;
     taps.clear();
@@ -506,7 +669,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     return true;
   };
   const frame = (now) => {
-    if (!running) return;
+    if (!here()) return;
     try {
       settings.poll();
       if (settings.open) { requestAnimationFrame(frame); return; }
@@ -535,6 +698,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
         owed -= 1;
       }
       const stepMs = performance.now() - stepFrom;
+      falls.played(game.steps);
       background();
       const why = game.problem();
       if (why) throw Error(why);
@@ -564,7 +728,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   /** Waits for all that is on its way. False when it gave up on something that doesn't come. */
   const settled = async () => {
     // Somebody on a slow line waits as long as something comes.
-    for (coming.news = performance.now(); running && performance.now() - coming.news < PATIENCE; await new Promise((done) => { setTimeout(done, 30); })) {
+    for (coming.news = performance.now(); here() && performance.now() - coming.news < PATIENCE; await new Promise((done) => { setTimeout(done, 30); })) {
       background();
       const why = game.problem();
       if (why) throw Error(why);
@@ -577,48 +741,32 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     // The first picture takes long, because all shaders are made for it. It is made behind the curtain, and neither the
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
     // Whoever has waited in vain once doesn't wait a second time.
-    for (let i = 0; running && i < 8; i++) {
+    for (let i = 0; here() && i < 8; i++) {
       keeper?.enter();
       const drawn = paint(0);
       keeper?.leave();
       stats.recordFrame({ valid: false, drawn, level: ref?.level ?? level });
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
-      if (!running) return;
+      if (!here()) return;
       const more = background(), why = game.problem();
       if (why) throw Error(why);
       if (!all || !more) break;
       all = await settled();
     }
-    if (!running) return;
+    if (!here()) return;
     // No step has run yet. Once the curtain is gone, never risk the player's progress.
     const short = await host.device.popErrorScope();
-    if (!running) return;
+    if (!here()) return;
     if (short) {
       if (level !== 1 || params.has('level') || game.steps) {
         onCardMemory({ kind: 'card', memory: true, text: short.message || 'out of graphics memory' });
         return;
       }
       console.warn('The graphics card ran out of memory before the first picture. Trying once at low quality.');
-      life.abort();
-      sign.remove();
-      statsPanel?.remove();
-      delete window.orcStats;
-      clearTimeout(rest);
-      for (const w of workers) w.terminate();
-      workers = [];
-      maker?.terminate();
-      maker = null;
-      sound?.close();
-      sound = null;
-      delete window.orcSound;
-      host.clear();
-      host.device.destroy();
-      if (!game.i.dead) game.free();
-      coming.got.clear();
-      coming.done.clear();
-      Object.assign(coming, { wanted: null, most: 0, news: performance.now() });
-      const next = await open(0);
-      if (running) live(next, cover);
+      end();
+      let next;
+      try { next = await open(0); } catch (e) { cantStart(e); return; }      // the old game is over, and `wrong` speaks only for it
+      if (running) live(next, cover, again);
       return;
     }
     // A visitor can be several steps into the game when the tools see the canvas. Record the boundary here.
@@ -626,6 +774,8 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     coming.wanted = null;
     cover.end();
     settings.show();
+    if (!again && guest !== null) told('You are looking at somebody’s progress. Nothing of it is kept.');
+    if (again) told(keeper?.loaded ? 'The game had stopped. It goes on from your last save.' : 'The game had stopped and has begun again.');
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
     release();
@@ -633,6 +783,35 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     wheel = 0;
     requestAnimationFrame(frame);
   })().catch(wrong);
+}
+
+/** The game fell. It begins again by itself, from its save if it has one, or says why it can't. */
+let rising = false;
+async function rise(level, screen) {
+  rising = true;
+  const cover = covered(document.title), wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
+  for (let turn = 1; ; turn++) {
+    // A phone takes the card from a page that nobody sees, and gives it back only to one that is seen.
+    while (document.hidden) await new Promise((done) => { document.addEventListener('visibilitychange', done, { once: true }); });
+    await wait(300 * turn);
+    if (!running) return;
+    let o;
+    try { o = await open(level); } catch (e) {
+      note(plain(e));
+      if (falls.may()) continue;
+      stop(screen.title, screen.text, screen.link);
+      return;
+    }
+    if (running && !o.lost) { rising = false; live(o, cover, true); return; }
+    // The new card went, too, or the page stopped meanwhile: nothing of this beginning stays.
+    o.over = true;
+    o.letters.then((face) => { if (face) document.fonts.delete(face); });
+    o.host.clear();
+    o.host.device.destroy();
+    try { o.game.free(); } catch { /* it goes with its memory */ }
+    if (!running) return;
+    if (!falls.may()) { stop(screen.title, screen.text, screen.link); return; }
+  }
 }
 
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */
@@ -897,20 +1076,25 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
 }
 
 const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : 'game'), text: e.message, fix: e.fix, line: e.line, ...(e.memory && { memory: true, ...(e.wasmBytes !== undefined && { wasmBytes: e.wasmBytes }) }), ...(e.file && { file: e.file }) });
+/** It didn't even begin. */
+function cantStart(e) {
+  note(plain(e));
+  if (e?.memory) {
+    const screen = stopScreen({ kind: e.kind ?? 'trap', memory: true, level: LEVELS[params.get('level')] ?? 1, href: location.href });
+    stop(screen.title, screen.text, screen.link);
+  } else stop('This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message);
+}
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
   window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, snapshot: () => o.snapshot(), start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe((opts) => o.draw(opts)), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed), scene: dev ? (p.scene ?? null) : null })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)), freeze: safe(() => o.freeze()), priceWarm: safe((spec) => o.priceWarm(spec)), priceRun: safe((spec) => o.priceRun(spec)), priceClear: safe(() => o.priceClear()) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else {
   // The name stands in the page's title before the game itself is there.
-  const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) cover.show(coming.part()); else clearInterval(moves); }, 50);
-  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch((e) => {
-    note(plain(e));
-    if (e?.memory) {
-      const screen = stopScreen({ kind: e.kind ?? 'trap', memory: true, level: LEVELS[params.get('level')] ?? 1, href: location.href });
-      stop(screen.title, screen.text, screen.link);
-    } else stop('This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message);
-  });
-  const done = cover.end;
-  cover.end = () => { clearInterval(moves); done(); };
+  const cover = covered(coming.sizes ? document.title : '');
+  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch(cantStart);
+  // Safari zooms the page by two fingers, on a trackpad too, and stays zoomed over a reload. The styles keep most of it away. Whoever is in a zoomed page gets out.
+  const zoomed = () => document.documentElement.classList.toggle('zoomed', (visualViewport?.scale ?? 1) > 1.05);
+  zoomed();
+  visualViewport?.addEventListener('resize', zoomed);
+  for (const e of ['gesturestart', 'gesturechange']) document.addEventListener(e, (g) => { if (!zoomed() && !g.target?.closest?.('#stop, #licences')) g.preventDefault(); }, { passive: false });
 }
