@@ -738,3 +738,164 @@ test('modifier keys: default mode keeps browser shortcuts and warns; opt-in capt
     await opt.page.close();
   } finally { await browser.close(); await o.end(); g.end(); }
 });
+
+test('live controls: pad, look, rebinding, display, reset and tool isolation', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "look"');
+    swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    if _look_x > 0.01 && _look_y > 0.01 { g.x = 2.5 }');
+  });
+  const o = await start(g), browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1650, height: 962 } });
+    await page.addInitScript(() => {
+      window.pad = { mapping: 'standard', connected: true, axes: [0, 0, 0.1, 0], buttons: [] };
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [window.pad] });
+    });
+    const place = async () => Number(/place ([-.\d]+)/.exec(await wordsOf(page))?.[1]);
+    const ready = async () => { await page.locator('#controls').waitFor(); assert.ok(await until(async () => await place() === 0)); };
+    const wait = () => page.evaluate(async () => { for (let i = 0; i < 8; i++) await new Promise((go) => requestAnimationFrame(go)); });
+    const dialog = page.locator('#settings'), open = () => page.locator('#controls').click(), escape = () => page.keyboard.press('Escape');
+    await page.goto(o.url);
+    await ready();
+    await page.evaluate(() => { window.pad.buttons[15] = { pressed: true }; });
+    assert.ok(await until(async () => await place() > 0));
+    await page.evaluate(() => { window.pad.connected = false; dispatchEvent(new Event('gamepaddisconnected')); });
+    await wait();
+    const after = await place();
+    await wait();
+    assert.equal(await place(), after);
+    await page.evaluate(() => { Object.assign(window.pad, { connected: true, buttons: [], axes: [0, 0, 1, -1] }); });
+    assert.ok(await until(async () => await place() === 2.5));
+    await page.reload();
+    await ready();
+    const pressPad = async (n) => {
+      await page.evaluate((b) => { window.pad.buttons[b] = { pressed: true }; }, n);
+      await wait();
+      await page.evaluate(() => { window.pad.buttons = []; });
+      await wait();
+    };
+    await pressPad(8);
+    assert.ok(await dialog.isVisible());
+    await pressPad(15);
+    await pressPad(0);
+    await pressPad(2);
+    assert.equal(await dialog.getByRole('button', { name: /^right pad/ }).innerText(), 'West');
+    await pressPad(1);
+    await pressPad(2);
+    assert.ok(await place() > 0);
+    await page.reload();
+    await ready();
+    const style = () => page.locator('#words .text').first().evaluate((el) => [parseFloat(el.style.fontSize), el.style.backgroundColor]);
+    const normal = await style();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    await dialog.getByRole('button', { name: /^right keys/ }).click();
+    await escape();
+    assert.ok(await dialog.isVisible());
+    await dialog.getByRole('button', { name: /^right keys/ }).click();
+    await page.keyboard.press('KeyI');
+    await dialog.getByText('High contrast').click();
+    await dialog.getByText(/^Text size/).click();
+    await escape();
+    await wait();
+    const [size, backing] = await style();
+    assert.ok(Math.abs(size / normal[0] - 1.25) < 0.001 && backing);
+    await page.reload();
+    await ready();
+    await page.keyboard.press('ArrowRight');
+    await wait();
+    assert.equal(await place(), 0);
+    await page.keyboard.press('KeyI');
+    assert.ok(await until(async () => await place() > 0));
+    await open();
+    await dialog.getByText('Reset defaults').click();
+    await escape();
+    await page.reload();
+    await ready();
+    assert.deepEqual(await style(), normal);
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await until(async () => await place() > 0));
+    await page.goto(o.url + '?tool');
+    assert.ok(await page.evaluate(async () => (await window.orc).ok && !document.querySelector('#controls')));
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('live controls: mute is remembered until M belongs to an action', async () => {
+  const g = game(({ swap, write }) => {
+    swap('game/web.blood', 'priv fn copy_out', 'fn copy_out');
+    write('game/sounds.blood', String.raw`namespace game
+@export("orc_sounds")
+pub fn c_sounds(mut out: [u8]) -> u32 { copy_out(mut out, r#"[{"name":"hit","loops":false,"vary":0}]"#) }
+@export("orc_sound")
+pub fn c_sound(_i: u32, mut out: [f32]) -> u32 {
+    if out.len() > 0 { out[0] = 0.0 }
+    1
+}
+@export("orc_heard")
+pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\n") }
+`);
+  });
+  const o = await start(g), browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1650, height: 962 } });
+    const ready = () => page.waitForFunction(() => window.orcSound?.stats().requested > 0);
+    const mute = () => page.evaluate(() => localStorage.getItem('orc sound'));
+    await page.goto(o.url);
+    await ready();
+    await page.keyboard.press('KeyM');
+    assert.equal(await mute(), 'off');
+    await page.reload();
+    await ready();
+    await page.locator('#sound').waitFor();
+    assert.match(await page.locator('#sound').innerText(), /Sound off/);
+    await page.locator('#controls').click();
+    await page.getByRole('button', { name: /^right keys/ }).click();
+    await page.keyboard.press('KeyM');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('KeyM');
+    assert.ok(await until(async () => /place 0\.[1-9]|place 0\.0[1-9]/.test(await wordsOf(page))));
+    assert.equal(await mute(), 'off', 'using M to play leaves the mute preference alone');
+    await page.locator('#controls').click();
+    await page.getByText('Reset defaults').click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('KeyM');
+    assert.equal(await mute(), 'on');
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('only an unrequested level may fall back, once, before the first step', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '    pub steps: u32 = 0', '    pub steps: u32 = 0\n    pub level: u32 = 0');
+    swap('game/web.blood', 'std.hot.box_new(Game.new())', 'let g = Game.new() ; g.level = _level ; std.hot.box_new(move g)');
+    swap('game/web.blood', 'place ${g.x}', 'level ${g.level} steps ${g.steps}');
+  }), browser = await launch(), o = await start(g);
+  try {
+    for (const [query, failures, count, level] of [['', 1, 2, 0], ['', 2, 2, null], ['?level=medium', 1, 1, null], ['?level=high', 1, 1, null], ['?level=low', 1, 1, null], ['', 0, 1, 1]]) {
+      const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+      await page.addInitScript((times) => {
+        window.starts = 0;
+        const pop = GPUDevice.prototype.popErrorScope;
+        GPUDevice.prototype.popErrorScope = async function () {
+          const error = await pop.call(this);
+          window.card = this;
+          return ++window.starts <= times ? new GPUOutOfMemoryError('out of space') : error;
+        };
+      }, failures);
+      await page.goto(o.url + query);
+      if (level === null) {
+        assert.ok(await until(() => page.locator('#stop').isVisible()));
+        assert.match(await page.locator('#stop').innerText(), /memory/i);
+      } else {
+        const words = new RegExp('level ' + level + ' steps [1-9]');
+        assert.ok(await until(async () => words.test(await page.locator('#words').innerText())));
+        if (!failures) {
+          await page.evaluate(() => window.card.dispatchEvent(new GPUUncapturedErrorEvent('uncapturederror', { error: new GPUOutOfMemoryError('out of space') })));
+          assert.ok(await until(() => page.locator('#stop').isVisible()));
+        }
+      }
+      assert.equal(await page.evaluate(() => window.starts), count);
+      await page.close();
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});

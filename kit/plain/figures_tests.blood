@@ -364,10 +364,11 @@ test "a figure's shader has everything that a thing's calls" {
     let s = a_stage(2)
     let all = s.p.out.bytes()
     // only the browser compiles them, so what is missing would show nowhere else
-    assert times(all, "= laid_on(") == 2 && times(all, "fn laid_on(") == 2
-    assert times(all, "= made_of(") == 2 && times(all, "fn made_of(") == 2
+    // Two static shaders and four for figures, with and without cutouts and back lighting.
+    assert times(all, "= laid_on(") == 6 && times(all, "fn laid_on(") == 6
+    assert times(all, "= made_of(") == 6 && times(all, "fn made_of(") == 6
     // the figure's has the thing's own corners in it too, under another name
-    assert times(all, "out.kind = vec4u(") == 3 && times(all, "out.kind = vec3u(") == 0
+    assert times(all, "out.kind = vec4u(") == 10 && times(all, "out.kind = vec3u(") == 0
 }
 test "a figure's material without a picture brings its surface along, as a model's does" {
     let m = a_guest()
@@ -439,4 +440,229 @@ test "the standing foot stays on its print in a turn, even if the first picture 
         assert close_to(s.spot(0, "heel", model.Vec3 {}), kit.vec3(0.1, 0.0, -0.25))
         assert close_to(s.spot(0, "root", v3(0.0, -10.0, 0.0)), a.seen(k).at)
     }
+}
+
+test "three and four joint legs stand on two steps and a slope without moving the actor" {
+    for hock in [false, true] {
+        let m = a_guest()
+        for side in [-10.0f32, 10.0] {
+            let j = m.nodes.len()
+            m.nodes.push(a_node(if side < 0.0 { "left" } else { "right" }, .Some(0), v3(side, 90.0, 0.0)))
+            m.nodes.push(a_node(if side < 0.0 { "knee.L" } else { "knee.R" }, .Some(j), v3(0.0, -50.0, 0.0)))
+            if hock { m.nodes.push(a_node(if side < 0.0 { "hock.L" } else { "hock.R" }, .Some(j + 1), v3(0.0, -25.0, 0.0))) }
+            let ankle = m.nodes.len()
+            m.nodes.push(a_node(if side < 0.0 { "heel" } else { "toe" }, .Some(ankle - 1), v3(0.0, if hock { -25.0 } else { -50.0 }, 0.0)))
+            m.skins[0].joints.push(ankle)
+            m.skins[0].inverse_bind.push(model.Trs { move_by: v3(-side, 10.0, 0.0) }.to_affine())
+            m.skins[0].reach.push(model.Box3 {})
+        }
+        m.meshes[0].skin[0] = 3
+        m.meshes[0].skin[12] = 4
+        let p = Painter.new(0)
+        p.prepare([])
+        let cast = cast_of(["post.glb"], mut p)
+        cast.enters(0, figure.of(move m)?, 0, mut p)
+        let s = Set2 { p, cast }
+        let a = post(2.0, kit.Vec3 {})
+        a.ground([kit.block(kit.vec3(0.5, 0.05, 0.0), kit.vec3(1.0, 0.2, 1.0)), kit.block(kit.vec3(-0.5, -0.2, 0.0), kit.vec3(1.0, 0.2, 1.0))])
+        a.step(kit.Vec3 {}, kit.AHEAD)
+        let _ = s.cast.stand_up(a, 1.0)
+        assert close_to(s.spot(0, "heel", model.Vec3 {}), kit.vec3(0.1, 0.15, 0.0))
+        assert close_to(s.spot(0, "toe", model.Vec3 {}), kit.vec3(-0.1, -0.1, 0.0))
+        assert close_to(s.spot(0, "root", model.Vec3 {}), kit.Vec3 {})
+        assert a.seen(1.0).at == kit.Vec3 {}
+        a.ground([])
+        a.slope(kit.Vec3 {}, kit.vec3(-0.466308, 1.0, 0.0))
+        let _ = s.cast.stand_up(a, 1.0)
+        assert close_to(s.spot(0, "heel", model.Vec3 {}), kit.vec3(0.1, 0.0466308, 0.0))
+        assert close_to(s.spot(0, "toe", model.Vec3 {}), kit.vec3(-0.1, -0.0466308, 0.0))
+    }
+}
+
+test "a hand follows an offset in held axes through a moving clip" {
+    let m = a_guest()
+    m.nodes.push(a_node("tip", .Some(2), v3(-40.0, 0.0, 0.0)))
+    let p = Painter.new(0)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    cast.enters(0, figure.of(move m)?, 0, mut p)
+    let s = Set2 { p, cast }
+    let a = post(2.0, kit.Vec3 {})
+    let offset = kit.vec3(0.3, -0.7, -0.2)
+    a.reach_on("arm", "tip", "hat", offset)
+    for i in 0..20u32 {
+        if i > 0 { a.play("Raise") }
+        a.step(kit.Vec3 {}, kit.AHEAD)
+        let .Some((at, turn)) = s.cast.hand(a, "hat", false, 0.5) else { assert false ; continue }
+        assert close_to(s.spot(0, "tip", model.Vec3 {}), at.plus(turn.apply(offset)))
+    }
+}
+
+test "actor shapes drive morph targets in the painter, clear cleanly, and report missing names" {
+    let m = a_guest()
+    let positions: Vec<f32> = Vec.filled(18, 0.0f32)
+    positions[7] = 20.0
+    m.meshes[0].morphs.push(model.Morph { name: "Smile", weight: 0.0, positions, normals: Vec.filled(18, 0.0f32) })
+    m.morph_count = 1
+    let p = Painter.new(0)
+    p.prepare([])
+    let cast = cast_of(["face.glb"], mut p)
+    cast.enters(0, figure.of(move m)?, 0, mut p)
+    let s = Set2 { p, cast }
+    let a = kit.actor("face.glb", 2.0, kit.Vec3 {})
+    a.shape("Smile", 0.2) ; a.step(kit.Vec3 {}, kit.AHEAD)
+    a.shape("Smile", 0.8) ; a.step(kit.Vec3 {}, kit.AHEAD)
+    // first frame sends static targets once; after that, morphed writes a 36-float shape block (144 bytes) and cleared matches rest byte-for-byte
+    let a_rest = kit.actor("face.glb", 2.0, kit.Vec3 {})
+    a_rest.step(kit.Vec3 {}, kit.AHEAD)
+    let qw = kit.Picture.new() ; qw.actor(a_rest)
+    let _ = s.shows(move qw)
+    let q0 = kit.Picture.new() ; q0.actor(a_rest)
+    let _ = s.shows(move q0)
+    let rest_bytes: Vec<u8> = [b for b in s.p.out.bytes()]
+    let q1 = kit.Picture.new() ; q1.between = 0.5 ; q1.actor(a)
+    let _ = s.shows(move q1)
+    let smile_bytes: Vec<u8> = [b for b in s.p.out.bytes()]
+    assert s.p.wrong.is_empty() && smile_bytes.len() == rest_bytes.len() + 144
+    a.clear_shape("Smile")
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    let q2 = kit.Picture.new() ; q2.actor(a)
+    let _ = s.shows(move q2)
+    let cleared_bytes: Vec<u8> = [b for b in s.p.out.bytes()]
+    assert s.p.wrong.is_empty() && cleared_bytes == rest_bytes
+    // missing shape name is reported with what is there
+    let bad = kit.actor("face.glb", 2.0, kit.Vec3 {})
+    bad.shape("Smiel", 1.0)
+    let qb = kit.Picture.new()
+    qb.actor(bad)
+    s.cast.names(qb, mut s.p)
+    assert s.p.wrong.contains("\"Smiel\"") && s.p.wrong.contains("Smile")
+    // 65th distinct active shape after clear/reuse is still validated by Cast.names
+    let m64 = a_guest()
+    for k in 0..64u64 {
+        m64.meshes[0].morphs.push(model.Morph { name: "m$k", weight: 0.0, positions: Vec.filled(18, 0.0f32), normals: Vec.filled(18, 0.0f32) })
+    }
+    m64.morph_count = 64
+    let p64 = Painter.new(0)
+    p64.prepare([])
+    let cast64 = cast_of(["many.glb"], mut p64)
+    cast64.enters(0, figure.of(move m64)?, 0, mut p64)
+    let a64 = kit.actor("many.glb", 2.0, kit.Vec3 {})
+    for k in 0..64u64 { a64.shape("m$k", 0.2) }
+    a64.clear_shape("m0")
+    a64.shape("Typo65", 0.5)
+    assert a64.odd() == ""
+    let q64 = kit.Picture.new()
+    q64.actor(a64)
+    cast64.names(q64, mut p64)
+    assert p64.wrong.contains("\"Typo65\"") && p64.wrong.contains("m0")
+    // figure without any shapes at all reports clearly
+    let plain_s = a_stage(0)
+    let no_morph = post(1.0, kit.Vec3 {})
+    no_morph.shape("Smile", 1.0)
+    let qn = kit.Picture.new()
+    qn.actor(no_morph)
+    plain_s.cast.names(qn, mut plain_s.p)
+    assert plain_s.p.wrong.contains("\"Smile\"") && plain_s.p.wrong.contains("no shapes at all")
+}
+
+/// The post with a box round it like one brought from a file, and optionally a shape set at rest.
+priv fn posts(morph: bool) -> Set2 {
+    let m = a_guest()
+    m.skins[0].reach[0] = model.Box3 { lo: v3(-50.0, -10.0, -10.0), hi: v3(10.0, 190.0, 10.0) }
+    if morph {
+        m.meshes[0].morphs.push(model.Morph { name: "reach", weight: 1.0, positions: Vec.filled(18, 1.0f32), normals: Vec.filled(18, 0.0f32) })
+        m.morph_count = 1
+    }
+    let p = Painter.new(1)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    match try figure.of(move m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(_) => { assert false } }
+    Set2 { p, cast }
+}
+priv fn post_draws(all: [Command], which: u32) -> Vec<(u32, u32)> {
+    let (pipeline, out): (u32, Vec<(u32, u32)>) = (0, [])
+    for c in all {
+        if c.code == 13 { pipeline = c.words[0] }
+        if c.code == OP_DRAW_INDEXED && pipeline == FIGURE_PIPELINES + which { out.push((c.words[1], c.words[4])) }
+    }
+    out
+}
+test "actors of one kind have their own boxes, even at the edge, and keep their places in the crew" {
+    let s = posts(false)
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 10.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
+    q.sun = kit.vec3(0.0, 0.5, 1.0)
+    for x in [0.0f32, 500.0, 1.0, 8.3, 900.0] { q.actor(post(2.0, kit.vec3(x, 0.0, 0.0))) }
+    q.actor(post(2.0, kit.vec3(0.0, 0.0, 12.0)))
+    // At two metres tall the hat on its own falls below the threshold for a light.
+    for i in 0..q.actors.len() { q.actors[i].glow = 12.0 }
+    let all = s.shows(move q)
+    for pass in [0u32, 1] { assert post_draws(all, pass) == [(1, 0), (2, 2), (1, 0), (2, 2), (1, 0), (2, 2)] }
+    // Both maps also keep the one behind the eye, and the light of all six hats is counted.
+    let shade = post_draws(all, 2)
+    assert shade.len() == 18 && shade[2] == (1, 5) && shade[17] == (1, 5)
+    assert s.p.lamp_count.total == 6
+}
+test "a figure above the picture can stand in its reflection alone" {
+    let s = posts(false)
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 10.0), kit.vec3(0.0, 0.0, 4.0), 50.0)
+    q.actor(post(2.0, kit.vec3(0.0, 9.0, -8.0)))
+    q.wet = .Some(kit.Wet { level: 0.0, much: 1.0 })
+    let all = s.shows(move q)
+    assert post_draws(all, 0).is_empty() && post_draws(all, 4).len() == 3
+}
+test "a figure with a morph target is always drawn even when no shape was asked for" {
+    let s = posts(true)
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.actor(post(2.0, kit.vec3(500.0, 0.0, 0.0)))
+    let all = s.shows(move q)
+    assert post_draws(all, 0).len() == 3 && post_draws(all, 2).len() == 6
+}
+
+test "glass on a figure is drawn between panes, stays out of the depth and casts no shadow" {
+    let m = a_guest()
+    m.materials[1].alpha = .Blend
+    m.materials[1].base_color[3] = 0.4
+    let bytes = corners_of(m)
+    assert float(bytes.view_of(), 15) == -0.4
+    let p = Painter.new(1)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    match try figure.of(move m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(_) => { assert false } }
+    let s = Set2 { p, cast }
+    let panes = a_model()
+    for i in 0..2u64 { panes.materials[i].alpha = .Blend }
+    s.p.model(0, panes)
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.actor(post(2.0, kit.Vec3 {}))
+    for z in [3.0f32, -3.0] { q.add(kit.Thing { shape: .Model(0), at: kit.vec3(0.0, 0.0, z) }) }
+    let all = s.shows(move q)
+    assert post_draws(all, 1).len() == 2 && post_draws(all, 2).len() == 4
+    let uses = [c.words[0] for c in all if c.code == 13 && (c.words[0] == PIPELINES + GLASS || c.words[0] == FIGURE_PIPELINES + 5)]
+    assert uses == [PIPELINES + GLASS, FIGURE_PIPELINES + 5, PIPELINES + GLASS]
+    assert post_draws(all, 5) == [(1, 0)]
+}
+
+test "the hat is a two sided cutout in the light and shadows while the body keeps its usual shaders" {
+    let m = a_guest()
+    m.materials[1].alpha = .Mask { cutoff: 0.25 }
+    m.materials[1].double_sided = true
+    let (_, cuts) = figure_buffers(m)
+    assert cuts.len() == 9 * 8 && float(cuts.view_of(), 1) == 0.25 && float(cuts.view_of(), 7) == 0.0
+    let p = Painter.new(1)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    match try figure.of(move m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(_) => { assert false } }
+    let s = Set2 { p, cast }
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.actor(post(2.0, kit.Vec3 {}))
+    let all = s.shows(move q)
+    let uses = [c.words[0] for c in all if c.code == 13]
+    assert uses.contains(CUT_SHEETS) && uses.contains(CUT_SHEETS + 1) && uses.contains(CUT_FIGURES + 2)
+    assert post_draws(all, 0).len() == 2
 }

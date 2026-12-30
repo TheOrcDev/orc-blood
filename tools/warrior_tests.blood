@@ -1,0 +1,26 @@
+namespace game
+
+test "the warrior plays all seven clips and covers the ground of its two gaits" {
+    let a = kit.actor("warrior.glb", 0.0, kit.Vec3 {})
+    for k in 0..901u64 {
+        let eye = warrior(mut a, k.to_f32() * kit.STEP)
+        assert eye.at.is_finite() && eye.ahead.is_finite()
+        if k == 312 { assert (a.seen(1.0).at.z - 4.25).abs() < 0.001 }
+    }
+    let names = ["Idle", "Walk", "Run", "Strike", "Jump", "Hit", "Fall"]
+    assert a.clip_names().len() == 7
+    for i in 0..7u64 { assert a.clip_names()[i] == names[i] }
+    let last = a.seen(1.0)
+    assert (last.at.z - 11.93).abs() < 0.001
+    assert last.clips.len() == 1 && last.clips[0].once && last.clips[0].clip == "Fall"
+}
+
+test "the court has a lit floor under the whole run" {
+    let p = kit.Picture.new()
+    court(mut p)
+    assert p.lamps.len() > 0 && p.things.len() > 0 && p.sprites.len() > 0
+    let floor = p.things[0]
+    assert floor.shape is .Plane
+    assert floor.at.y == 0.0 && floor.at.z - floor.size.z * 0.5 <= 0.0
+    assert floor.at.z + floor.size.z * 0.5 >= 11.93
+}

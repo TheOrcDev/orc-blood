@@ -66,6 +66,15 @@ export function oneFileWithReport(folder) {
   const workers = Object.fromEntries(['worker', 'sound-worker'].map((n) => [n, START + joined(`${n}.js`, read)]));
   const licences = /<h1>[\s\S]*(?=<\/html>)/.exec(read('licences.html'))?.[0] ?? fault('the page of licences has no beginning');
   let page = read('index.html');
+  // Trim #orc-weights to only assets actually embedded in this single-file page (no trimmed engine/ names leaked).
+  const keptAssets = new Set(entries.filter((e) => e.file.startsWith('assets/')).map((e) => e.file.slice(7)));
+  page = page.replace(/<script type="application\/json" id="orc-weights">([\s\S]*?)<\/script>\n?/, (_, raw) => {
+    try {
+      const parsed = JSON.parse(raw);
+      const kept = Object.fromEntries(Object.entries(parsed).filter(([k]) => keptAssets.has(k)));
+      return Object.keys(kept).length ? `<script type="application/json" id="orc-weights">${JSON.stringify(kept).replaceAll('<', '\\u003c')}</script>\n` : '';
+    } catch { return ''; }
+  });
   page = replaced(page, '<link rel="license" href="licences.html">', `${SIGN}\n<link rel="license" href="#licences">`);
   page = replaced(page, 'url(letters.ttf)', `url(data:font/ttf;base64,${bytes('letters.ttf').toString('base64')})`);
   page = replaced(page, '</style>', `  /* Whose work is in this file: open it with #licences behind its address. */
