@@ -100,7 +100,7 @@ fn only_seen(draws: [Draw], seen: [bool], all: [u8], many: u32, mut more: std.by
             first = from
         }
         // which of them throw a shadow only the full list knows
-        out.push(Draw { mesh: d.mesh, count, casting: 0, first })
+        out.push(Draw { count, casting: 0, first, ..d })
     }
     out
 }

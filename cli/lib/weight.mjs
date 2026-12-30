@@ -208,6 +208,31 @@ export function weightHints(report) {
   return [{ where: top.path, what, fix }];
 }
 
+/** Precomputed per-level .glb weight map for live `?stats` / `window.orcStats()` (`#orc-weights`). */
+export function weightsOf(gameDir, relFiles = null) {
+  const assets = gameDir ? assetsOf(gameDir) : new Map();
+  const list = relFiles ? [...relFiles] : [...assets.keys()];
+  const report = weighModels(gameDir, list);
+  const out = {};
+  for (const m of report.models) {
+    const rel = m.path.startsWith('assets/') ? m.path.slice(7) : m.path;
+    out[rel] = {
+      bytes: [m.totalBytes.low, m.totalBytes.medium, m.totalBytes.high],
+      textureBytes: [m.textureBytes.low, m.textureBytes.medium, m.textureBytes.high],
+      geometryBytes: m.geometryBytes,
+      pictures: m.pictures,
+      maxSide: m.maxSide,
+    };
+  }
+  return out;
+}
+
+/** Inline `<script id="orc-weights">` tag for `pageOf(..., more)`, or empty string when there are no .glb weights. */
+export function weightsScript(weights) {
+  if (!weights || !Object.keys(weights).length) return '';
+  return `<script type="application/json" id="orc-weights">${JSON.stringify(weights).replaceAll('<', '\\u003c')}</script>\n`;
+}
+
 /** One concise text line for `orc see`. */
 export function formatMemoryLine(memory) {
   if (!memory) return '';

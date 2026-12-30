@@ -5,8 +5,10 @@ import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
-const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
+export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load'];
+const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
+/** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
+export const MOST_SAVE = 204800;
 const STATES = ['playing', 'won', 'lost', 'menu'];
 const CHANNELS = ['sfx', 'music', 'dialogue', 'ambient'];
 
@@ -146,7 +148,7 @@ export function readNumbers(text) {
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
 
-/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font?, later? }. */
+/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font?, later?, saves? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
@@ -171,6 +173,20 @@ export function readAbout(instance) {
     seen.add(name);
   }
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
+  if (a.saves !== undefined && !(typeof a.saves === 'string' && /^[a-z0-9-]{1,64}$/.test(a.saves))) throw new GameError(`the game's save is called ${JSON.stringify(a.saves)}`, 'Its name has 1 to 64 small letters, digits and -, and its version is 1 or more: .saves("three-moons", 1).');
+  if (a.saves && !instance.has('orc_save')) throw new GameError('the game says that it saves, and does not export orc_save', 'Add orc_save and orc_load to game/web.blood. A new game has that file complete: compare with `orc new`.');
+  if (a.scenes !== undefined) {
+    if (!Array.isArray(a.scenes)) throw new GameError('orc_about scenes is not a list', 'Return a Vec<str> from fn scenes().');
+    if (a.scenes.length > 32) throw new GameError(`the game has ${a.scenes.length} scenes, and at most 32 are allowed`, 'Keep at most 32 scenes in fn scenes().');
+    const seenScenes = new Set();
+    for (const name of a.scenes) {
+      if (typeof name !== 'string' || name.length < 1 || name.length > 64 || name.trim() !== name || /[\x00-\x1f\x7f#]/.test(name) || /(?! )\s/.test(name) || / {2,}/.test(name)) {
+        throw new GameError(`a scene is called ${JSON.stringify(name)}`, 'A scene name has 1 to 64 printable characters, single ASCII spaces inside, no space at either end and no `#`.');
+      }
+      if (seenScenes.has(name)) throw new GameError(`two scenes are called ${JSON.stringify(name)}`, 'Give each scene in fn scenes() a name of its own.');
+      seenScenes.add(name);
+    }
+  }
   return a;
 }
 /** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel }], `file` only for one that comes from a file, `from` and `long`,
@@ -252,9 +268,70 @@ export function keyHints(about) {
   return hints;
 }
 
+const isPlainObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const isVec3 = (v) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+const isBounds = (v) => Array.isArray(v) && v.length === 2 && isVec3(v[0]) && isVec3(v[1]);
+const isNonNegInt = (v) => Number.isInteger(v) && v >= 0;
+
+/** Validates a parsed `orc_inspect` JSON payload before enrichment or overlay rendering. Throws `GameError` on invalid shape. */
+export function validateInspect(v) {
+  const bad = (why) => { throw new GameError(`orc_inspect ${why}`, 'See CONTRACT.md for orc_inspect.'); };
+  if (!isPlainObj(v)) bad('must return a JSON object');
+  if (!isPlainObj(v.camera)) bad('is missing a valid camera object');
+  const c = v.camera;
+  if (!isVec3(c.eye) || !isVec3(c.ahead) || !isVec3(c.up)) bad('camera needs finite 3-number eye, ahead, and up vectors');
+  if (!(typeof c.lens === 'number' && Number.isFinite(c.lens) && c.lens > 0)) bad('camera.lens must be a positive finite number');
+  if (!(typeof c.near === 'number' && Number.isFinite(c.near) && c.near > 0)) bad('camera.near must be a positive finite number');
+  if (c.aspect !== undefined && !(typeof c.aspect === 'number' && Number.isFinite(c.aspect) && c.aspect > 0)) bad('camera.aspect must be a positive finite number');
+  if (v.flags !== undefined && !isPlainObj(v.flags)) bad('flags must be an object');
+  for (const k of ['thingCount', 'actorCount', 'lampCount', 'lampCap', 'solidCount']) {
+    if (!isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
+  }
+  for (const k of ['seenThingCount', 'selectedLampCount']) {
+    if (v[k] !== undefined && !isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
+  }
+  const checkList = (name, maxLen, checkItem) => {
+    const arr = v[name];
+    if (!Array.isArray(arr)) bad(`${name} must be an array`);
+    if (arr.length > maxLen) bad(`${name} has ${arr.length} entries (host limit is ${maxLen})`);
+    for (let i = 0; i < arr.length; i++) {
+      if (!isPlainObj(arr[i])) bad(`${name}[${i}] must be an object`);
+      checkItem(arr[i], i);
+    }
+  };
+  checkList('things', 4096, (t, i) => {
+    if (!isVec3(t.at) || !isVec3(t.size) || !isBounds(t.bounds) || !isNonNegInt(t.triangles)) bad(`things[${i}] needs finite at, size, bounds, and triangles`);
+  });
+  checkList('actors', 2048, (a, i) => {
+    if (typeof a.file !== 'string' || !isVec3(a.at) || !isBounds(a.bounds) || !isNonNegInt(a.triangles)) bad(`actors[${i}] needs file, finite at, bounds, and triangles`);
+  });
+  checkList('lamps', 1024, (l, i) => {
+    if (typeof l.source !== 'string' || !isVec3(l.at) || !(typeof l.reach === 'number' && Number.isFinite(l.reach)) || !isVec3(l.color)) bad(`lamps[${i}] needs source, finite at, reach, and color`);
+    if (typeof l.selected !== 'boolean' || typeof l.rejected !== 'boolean' || typeof l.casts !== 'boolean' || typeof l.priority !== 'boolean') bad(`lamps[${i}] needs boolean selected, rejected, casts, and priority`);
+    if (l.shadowSlot !== null && !isNonNegInt(l.shadowSlot)) bad(`lamps[${i}].shadowSlot must be null or a non-negative integer`);
+  });
+  checkList('solids', 4096, (s, i) => {
+    if (typeof s.form !== 'string' || !isVec3(s.middle) || !isBounds(s.bounds)) bad(`solids[${i}] needs form, finite middle, and bounds`);
+  });
+  checkList('topTriangles', 64, (b, i) => {
+    if (typeof b.name !== 'string' || typeof b.kind !== 'string' || !isNonNegInt(b.instances) || !isNonNegInt(b.triangles)) bad(`topTriangles[${i}] needs name, kind, instances, and triangles`);
+  });
+  return v;
+}
+
 /** Where the arrow is, as orc_step takes it: right and up, -1 to 1. `even`: both in halves of the height. */
 export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / height : x / width * 2 - 1, 1 - y / height * 2];
 
+/** Why a save can't be kept, by the words of kit/save.blood. */
+const UNKEPT = {
+  name: () => 'the name of a value has something else than letters, digits, _ and ., or more than 64 of them',
+  twice: (name) => `the value ${name} is written twice`,
+  many: (name) => `${name} is one value more than the 4096 that a save can have`,
+  number: (name) => `the number ${name} is infinite or none at all`,
+  sign: (name) => `the text ${name} has a line end or a sign that can't be seen`,
+  large: () => 'it has more than 200 KiB',
+  about: () => 'the game has a `save`, and its `about` doesn\'t say .saves("name", 1), with a version from 1 on',
+};
 const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 
 /** From so many bytes on, what waits in a game for its next picture is handed over before. */
@@ -262,7 +339,7 @@ export const WAITING = 24e6;
 
 /** A running game. */
 export class Game {
-  constructor(module, { seed = 1n, level = 1 } = {}) {
+  constructor(module, { seed = 1n, level = 1, scene = null } = {}) {
     const wrong = lacks(module);
     if (wrong.length) throw new GameError(wrong[0].what, wrong[0].fix);
     this.module = module;
@@ -270,7 +347,21 @@ export class Game {
     const abi = this.i.call('orc_abi') >>> 0;
     if (abi !== ABI) throw new GameError(`the game was made for version ${abi} of the contract, and this orc knows ${ABI}`, 'Use the engine copy and the orc of the same version.');
     this.about = this.readAbout();
+    this.scene = null;
+    if (scene !== null && scene !== undefined && scene !== '') {
+      const scenes = this.about.scenes ?? [];
+      if (!scenes.includes(scene)) {
+        throw new GameError(`this game has no scene called ${JSON.stringify(scene)}`, scenes.length ? `It has: ${scenes.join(', ')}.` : 'This game defines no scenes. Add fn scenes() and fn scene(mut g, name) to impl kit.Game.');
+      }
+      if (!this.i.has('orc_scene')) {
+        throw new GameError('this game does not export orc_scene', 'Add the export orc_scene from .orc/upgrade/game/web.blood (or compare with `orc new`).');
+      }
+    }
     this.h = this.i.call('orc_new', BigInt.asUintN(64, BigInt(seed)), level);
+    if (scene !== null && scene !== undefined && scene !== '') {
+      this.i.send('orc_scene', new TextEncoder().encode(scene), this.h);
+      this.scene = scene;
+    }
     this.steps = 0;
     this.wanted = 0;
     this.files = [];
@@ -365,7 +456,48 @@ export class Game {
         throw new GameError('orc_draw_stats.things does not have the form of the contract', 'It needs non-negative integers: total, seen.');
       }
     }
+    if (v.items !== undefined) {
+      if (!Array.isArray(v.items) || !v.items.every((it) => it && typeof it === 'object' && !Array.isArray(it)
+        && typeof it.name === 'string' && it.name.length > 0
+        && Array.isArray(it.buffers) && it.buffers.length > 0 && it.buffers.every((b) => Number.isInteger(b) && b > 0 && b < (1 << 20))
+        && Number.isInteger(it.instances) && it.instances >= 0 && Number.isInteger(it.triangles) && it.triangles >= 0)) {
+        throw new GameError('orc_draw_stats.items does not have the form of the contract', 'Each item needs a name, a non-empty list of buffer numbers, instances and triangles.');
+      }
+    }
     return v;
+  }
+  /** Whether the module exports opt-in scene inspection (`orc_inspect`). */
+  hasInspect() { return this.i.has('orc_inspect'); }
+  /** Arms (`on=true`) or disarms and clears (`on=false`) opt-in scene capture during `orc_draw`. */
+  setInspect(on) { if (this.i.has('orc_inspect')) this.i.call('orc_inspect', this.h, on ? 1 : 0, 0, 0); }
+  /** Reads and validates the read-only JSON scene snapshot captured during the last armed `orc_draw`, or null when absent/empty. */
+  inspect() {
+    if (!this.i.has('orc_inspect')) return null;
+    const text = this.i.text('orc_inspect', this.h, 2);
+    if (!text) return null;
+    let v;
+    try { v = JSON.parse(text); } catch (e) { throw new GameError(`orc_inspect is not JSON: ${e.message}`, 'See CONTRACT.md for orc_inspect.'); }
+    return validateInspect(v);
+  }
+  /** What is to be there again at the next visit: { text }, empty for nothing, or { wrong } with the reason why it can't be kept. */
+  save() {
+    if (!this.about.saves) return { text: '' };
+    const at = this.i.alloc(MOST_SAVE), n = this.i.call('orc_save', this.h, at, MOST_SAVE) >>> 0;
+    let text;
+    try {
+      if (n <= MOST_SAVE) text = new TextDecoder('utf-8', { fatal: true }).decode(this.i.bytes(at, n));
+    } catch { return { wrong: 'the save is not UTF-8' }; }
+    finally { this.i.call('blood_free', at, MOST_SAVE); }
+    if (n > MOST_SAVE) return { wrong: UNKEPT.large('-') };
+    const [, name, why] = /^wrong (\S+) (\S+)/.exec(text) ?? [];
+    return why ? { wrong: (Object.hasOwn(UNKEPT, why) ? UNKEPT[why] : () => `${name}: ${why}`)(name) } : { text };
+  }
+  /** Gives it back before the first step. False: refused, and then this game is not to be used any more. */
+  load(text) {
+    // A letter is a byte at least, so what is far too long isn't even looked at.
+    if (!this.about.saves || text.length > MOST_SAVE || !text.isWellFormed()) return false;
+    const bytes = new TextEncoder().encode(text);
+    return bytes.length <= MOST_SAVE && this.i.send('orc_load', bytes, this.h) >>> 0 === 1;
   }
   camera() {
     const v = this.i.floats('orc_camera', 11, this.h);

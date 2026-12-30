@@ -30,3 +30,58 @@ test "careless sizes give a width of nothing, and a font of the game's own gives
     w.clear()
     assert w.width(5.0, "Lamps").is_none()
 }
+priv fn num(s: str) -> f32 {
+    let neg = false
+    let (v, scale) = (0.0f64, 0.0f64)
+    for c in s.chars() {
+        if c == 45 { neg = true ; continue }
+        if c == 46 { scale = 0.1 ; continue }
+        if c >= 48 && c <= 57 {
+            let d = (c - 48).to_f64()
+            if scale == 0.0 { v = v * 10.0 + d } else { v += d * scale ; scale *= 0.1 }
+        }
+    }
+    (if neg { -v } else { v }).to_f32()
+}
+test "key draws a centered cap for all nine anchors, falls back for custom fonts, and flags odd inputs" {
+    let corners = [Corner.TopLeft, .Top, .TopRight, .Left, .Middle, .Right, .BottomLeft, .Bottom, .BottomRight]
+    for c in corners {
+        let w = Words.new()
+        w.key(c, 4.0, 5.0, 4.0, "Space")
+        assert !w.is_odd()
+        let raw = w.lines().to_owned()
+        let lines: Vec<str> = []
+        for line in raw.split("\n") { if !line.is_empty() { lines.push(line.clone()) } }
+        assert lines.len() == 2
+        let b: Vec<str> = [p.clone() for p in lines[0].split(" ")]
+        let t: Vec<str> = [p.clone() for p in lines[1].split(" ")]
+        assert b[0] == "box" && t[0] == "text" && b[1] == t[1] && t[6] == "Space"
+        let (bx, by, bw, bh) = (num(b[2]), num(b[3]), num(b[4]), num(b[5]))
+        let (tx, ty, ts) = (num(t[2]), num(t[3]), num(t[4]))
+        let tw = w.width(ts, "Space") ?? 0.0
+        let bp = placed(c, bx, by, bw, bh, 1600.0, 900.0)
+        let tp = placed(c, tx, ty, tw, ts, 1600.0, 900.0)
+        // text center matches box center and sits strictly inside box
+        assert ((bp[0] + bp[2] * 0.5) - (tp[0] + tp[2] * 0.5)).abs() < 0.05
+        assert ((bp[1] + bp[3] * 0.5) - (tp[1] + tp[3] * 0.5)).abs() < 0.05
+        assert tp[0] > bp[0] && tp[0] + tp[2] < bp[0] + bp[2] && tp[1] > bp[1] && tp[1] + tp[3] < bp[1] + bp[3]
+    }
+    // custom font fallback sizes width by character count
+    let custom = Words.new()
+    custom.own_letters = true
+    custom.key(.TopLeft, 2.0, 2.0, 4.0, "Q")
+    custom.key(.TopLeft, 2.0, 10.0, 4.0, "Shift")
+    let craw = custom.lines().to_owned()
+    let cl: Vec<str> = [line.clone() for line in craw.split("\n") if !line.is_empty()]
+    let q_parts: Vec<str> = [p.clone() for p in cl[0].split(" ")]
+    let s_parts: Vec<str> = [p.clone() for p in cl[2].split(" ")]
+    let qw = num(q_parts[4])
+    let sw = num(s_parts[4])
+    assert sw > qw && near(qw, 4.0 * 1.45)
+    // odd inputs set is_odd
+    for (x, y, size) in [(std.f32.NAN, 2.0f32, 4.0f32), (2.0, std.f32.INFINITY, 4.0), (2.0, 2.0, std.f32.NAN)] {
+        let bad = Words.new()
+        bad.key(.TopLeft, x, y, size, "E")
+        assert bad.is_odd()
+    }
+}
