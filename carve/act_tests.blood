@@ -528,3 +528,69 @@ test "a hinge goes evenly round its bone, also when it has to go to the other si
         assert (told_like(angle, angle + 6.0) - angle - TAU).abs() < 0.001 && told_like(angle, angle + 1.0) == angle
     }
 }
+/// When a value first passes `half`, between two moments.
+priv fn half_way_at(all: Vec<f32>, half: f32) -> f32 {
+    for k in 1..all.len() { if (all[k - 1] < half) != (all[k] < half) { return k.to_f32() - 1.0 + (half - all[k - 1]) / (all[k] - all[k - 1]) } }
+    -1.0
+}
+/// A blow with hips, chest, arm and weapon in the same keys.
+priv fn whipped_blow(by: f32) -> Vec<Key> {
+    let all: Vec<Key> = [
+        Key { at: 0.0, does: [.Whip(by)] },
+        Key { at: 0.6, does: [] },
+        Key { at: 1.2, comes: .Even, does: [.Turn("hips", 12.0, 0.0, 0.0), .Turn("chest", 20.0, 0.0, 0.0), .Turn("arm.L.upper", -40.0, 0.0, 0.0), .Turn("haft", 50.0, 0.0, 0.0), .Body(0.0, -0.05, 0.0)] },
+        Key { at: 1.8, does: [.Stand] },
+    ]
+    all
+}
+/// How a joint is turned about x against the one it hangs on, moment after moment.
+priv fn turned_x(t: Track, n: u64, j: u64) -> Vec<f32> { [t.turns[k * n + j].x for k in 0..t.moments] }
+test "with .Whip hips, chest and arm go ahead one after the other, and the weapon hits when its key says so" {
+    let r = whole(with_shaft())?
+    let (hips, chest, arm, haft) = (index(r, "hips"), index(r, "chest"), index(r, "arm.L.upper"), index(r, "haft"))
+    let n = r.names.len()
+    let (plain, whipped) = (acted(r, "Blow", 2.0, whipped_blow(0.0).view_of())?, acted(r, "Blow", 2.0, whipped_blow(0.05).view_of())?)
+    for (j, times) in [(hips, 3.0f32), (chest, 2.0), (arm, 1.0), (haft, 0.0)] {
+        // 0.05 s are one and a half of thirty moments a second
+        let without = turned_x(plain, n, j)
+        let half = 0.5 * (without[0] + without[36])
+        let earlier = half_way_at(without, half) - half_way_at(turned_x(whipped, n, j), half)
+        assert (earlier - times * 1.5).abs() < 0.12
+    }
+    // it begins and ends alike
+    for j in 0..n { for k in [0u64, whipped.moments - 1] { assert apart(plain.turns[k * n + j], whipped.turns[k * n + j]) < 0.1 } }
+}
+/// A blow with a shaft in both hands, which is only turned and hangs on the back.
+priv fn chop(by: f32) -> Vec<Key> {
+    let all: Vec<Key> = [
+        Key { at: 0.0, does: [.Whip(by), .Hold("arm.R", "haft", (0.0, 0.0, 0.0)), .Hold("arm.L", "haft", (0.0, 0.0, 0.10))] },
+        Key { at: 0.4, does: [.Turn("haft", -50.0, 0.0, 0.0), .Turn("chest", -8.0, 0.0, 0.0)] },
+        Key { at: 0.7, comes: .Hard, does: [.Turn("haft", 15.0, 0.0, 0.0), .Turn("hips", 14.0, 0.0, 0.0), .Turn("chest", 16.0, 0.0, 0.0), .Body(0.0, -0.10, 0.03)] },
+        Key { at: 1.4, does: [.Turn("haft", 0.0, 0.0, 0.0), .Turn("hips", 0.0, 0.0, 0.0), .Turn("chest", 0.0, 0.0, 0.0), .Body(0.0, 0.0, 0.0)] },
+    ]
+    all
+}
+test "with .Whip a held weapon is where it would be without it, the grip holds and the feet stay" {
+    let r = whole(with_shaft())?
+    let (left, right, haft, foot, chest) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"), index(r, "haft"), index(r, "leg.L.foot"), index(r, "chest"))
+    let (plain, whipped) = (acted(r, "Chop", 1.6, chop(0.0).view_of())?, acted(r, "Chop", 1.6, chop(0.05).view_of())?)
+    let stood = put_together(r, whipped, 0)[foot].p
+    let most: f32 = 0.0
+    for k in 0..whipped.moments {
+        let (now, without) = (put_together(r, whipped, k), put_together(r, plain, k))
+        assert now[haft].p.distance(without[haft].p) < 0.001 && apart(now[haft].q, without[haft].q) < 0.3
+        for (hand, out) in [(right, 0.0f32), (left, 0.10)] { assert now[hand].p.distance(now[haft].p.add(now[haft].q.of(at3(0.0, 0.0, out)))) < 0.001 }
+        assert now[foot].p.distance(stood) < 0.001
+        most = high(most, now[chest].p.distance(without[chest].p))
+    }
+    // and under it the body does go ahead
+    assert most > 0.02
+}
+test "how far .Whip goes is held, the last one counts, and .Stand leaves it" {
+    assert std.text.contains(why_not([Key { at: 0.0, does: [.Whip(0.2)] }]), "0 to 0.1")
+    assert std.text.contains(why_not([Key { at: 0.0, does: [.Whip(-0.01)] }]), "0 to 0.1")
+    assert std.text.contains(why_not([Key { at: 0.0, does: [.Whip(0.0 / 0.0)] }]), "0 to 0.1")
+    assert std.text.contains(why_not_with(.Whip(0.05)), "belongs into an .Act")
+    let r = whole(person())?
+    assert poses(r, "Blow", 1.0, [Key { at: 0.0, does: [.Whip(0.08)] }, Key { at: 0.4, does: [.Whip(0.04)] }, Key { at: 0.8, does: [.Stand] }])?[2].whip == 0.04
+}

@@ -16,6 +16,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc make` and `orc move`: `.Whip(seconds)` gives a blow in an `.Act` weight with one word. What a hand holds stays where and when its keys say, and the body goes ahead under it: the hips first, then the chest. An arm that holds nothing goes ahead as well, so a blow with the bare hand hits by that much before its key.
+- For code that matches every `carve.Do`: there is a new one, `.Whip(f32)`.
 - `orc move`: an `.Arm` line may name the joint of the collarbone in the file as `blade`. It then turns with the shoulder, which goes the same way as on a figure that `orc make` makes.
 - `orc speed --prices`: measures the GPU cost of each marked shader part (`// part: NAME => REPLACEMENT` ... `// end: NAME`) and the costliest drawn shapes, models, and figures on one frozen steady picture using paired ABBA WebGPU timestamp queries against a whole-vs-whole noise floor. Below-noise numbers are suppressed in both text and `--json`. `orc_draw_stats` now also reports drawn `items` (`name`, slot-0 vertex `buffers`, `instances`, `triangles`) for games using `plain`.
 - `orc see --inspect [--json]` and `orc see --debug lights,bounds,solids|all`: opt-in read-only scene inspection (placed camera with ground footprint, rendering flags, drawn things including held items, animated actor bounds, ranked lights with exact shadow-slot assignments, optional `p.debug_solid(s)` / `p.debug_solids(list)` collision solids, and main-view top triangle contributors) plus 3D-projected X-ray debug overlays (capture skipped on ordinary frames and live play). Did you change `game/web.blood` yourself, then add `orc_inspect` from `.orc/upgrade/game/web.blood`.
