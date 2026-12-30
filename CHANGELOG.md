@@ -15,6 +15,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc doctor` now lists `orc move` among the commands that need clang 16 or newer.
 - If a figure seems to face away from +z, `orc move` now suggests checking the source model before exporting it again. Turning the actor only changes playback.
 - For stretched or squeezed skin, `orc move` now suggests turning the joint less or adjusting the source model's skin weights.
 - When a gait is too fast or too slow, `orc move` now suggests checking the source model's units before changing the speed.
