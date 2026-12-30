@@ -109,13 +109,14 @@ test('Stats: rolling FPS from total valid intervals, pause filtering, step/draw 
   const snap3 = s.snapshot();
   assert.deepEqual(snap3.memory.heaviestModels.map((m) => [m.path, m.bytes]), [['assets/big.glb', 40e6], ['assets/small.glb', 4e6]]);
 
-  // Plain-text formatting (MB = 1e6).
+  // Plain-text formatting (MB = 1e6), distinguishing queue wait, pending, largest hand-over, and estimated top models.
   const text = formatStatsText(snap3, 2);
-  assert.match(text, /44\.4 FPS.*\(high\)/);
+  assert.match(text, /44\.4 FPS  frame 20\.0 ms  queue 4\.0 ms \(high\)/);
+  assert.doesNotMatch(text, /\bgpu \d/);
   assert.match(text, /lights: 2\/3 \(cap 12, 1 out\)/);
-  assert.match(text, /mem: 2\.0 MB tex\s+12\.0 MB screen\s+0\.5 MB buf\s+32\.0 MB wasm/);
-  assert.match(text, /wait: 6\.0 MB now\s+18\.0 MB peak/);
-  assert.match(text, /top: assets\/big\.glb 40\.0 MB, assets\/small\.glb 4\.0 MB/);
+  assert.match(text, /mem \(MB\): 2\.0 tex\s+12\.0 screen\s+0\.5 buf\s+32\.0 wasm/);
+  assert.match(text, /pending: 6\.0 MB\s+largest hand-over: 18\.0 MB/);
+  assert.match(text, /est top models:\n  assets\/big\.glb 40\.0 MB\n  assets\/small\.glb 4\.0 MB/);
   assert.deepEqual(rankLoadedModels(null, ['big.glb'], 1), []);
   assert.equal(readWeights('not json'), null);
 });
@@ -268,9 +269,44 @@ test('browser live page: absent ?stats has no panel, ?stats shows click-through 
     assert.equal(panelInfo.pointerEvents, 'none');
     assert.equal(panelInfo.clickThroughTag, 'CANVAS', 'clicks over #orc-stats must pass through to canvas');
     assert.match(panelInfo.text, /\(low\)/);
-    assert.match(panelInfo.text, /assets\/ship\.glb 1\.4 MB/, 'low quality halves 1024x1024 to 512x512 (1.4 MB)');
+    assert.match(panelInfo.text, /queue \d/);
+    assert.match(panelInfo.text, /pending: .*largest hand-over:/);
+    assert.match(panelInfo.text, /est top models:\n  assets\/ship\.glb 1\.4 MB/, 'low quality halves 1024x1024 to 512x512 (1.4 MB)');
     assert.equal(panelInfo.stats.memory.heaviestModels[0].textureBytes, 1398100);
     assert.equal(panelInfo.stats.memory.heaviestModels[0].bytes, 1398916);
+
+    // Narrow viewport (360x640) with three very long model paths: panel stays inside viewport without clipping FPS/metrics, full paths stay in orcStats(), click-through holds.
+    const narrowPage = await browser.newPage({ viewport: { width: 360, height: 640 } });
+    const longPaths = [
+      'deep/nested/environment/sector-alpha/industrial-corridor-modular-section-01-highpoly.glb',
+      'deep/nested/environment/sector-beta/command-bridge-console-assembly-02-detailed.glb',
+      'deep/nested/characters/protagonist/armored-space-suit-full-equipment-03.glb',
+    ];
+    await narrowPage.route('**/index.html', async (r) => r.continue());
+    await narrowPage.route(`${url}?stats*`, async (r) => {
+      const a = await r.fetch(), html = await a.text();
+      const extraWeights = Object.fromEntries(longPaths.map((p, i) => [p, { bytes: [(i + 1) * 2e6, (i + 1) * 5e6, (i + 1) * 10e6], textureBytes: [(i + 1) * 2e6, (i + 1) * 5e6, (i + 1) * 10e6], geometryBytes: 0, pictures: 1, maxSide: 1024 }]));
+      const patched = html.replace(/<script type="application\/json" id="orc-weights">[\s\S]*?<\/script>/, `<script type="application/json" id="orc-weights">${JSON.stringify(extraWeights)}</script>`);
+      await r.fulfill({ response: a, body: patched });
+    });
+    await narrowPage.route('**/game.js', async (r) => {
+      const a = await r.fetch(), text = await a.text();
+      const inject = `\nconst _origGive = Game.prototype.give;\nGame.prototype.give = function (i, b) { const out = _origGive.call(this, i, b); for (const p of ${JSON.stringify(longPaths)}) { if (!this.loadedSet.has(p)) { this.loadedSet.add(p); this.loadedFiles.push(p); } } return out; };\n`;
+      await r.fulfill({ response: a, body: text + inject });
+    });
+    await narrowPage.goto(`${url}?stats`);
+    await narrowPage.waitForFunction(() => !document.querySelector('#loading') && document.querySelector('#orc-stats')?.textContent.includes('est top models:'), null, { timeout: 20000 });
+    const narrow = await narrowPage.evaluate(() => {
+      const el = document.querySelector('#orc-stats'), r = el.getBoundingClientRect();
+      const under = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { left: r.left, right: r.right, width: r.width, text: el.textContent, clickThroughTag: under?.tagName ?? null, snapPaths: window.orcStats().memory.heaviestModels.map((m) => m.path) };
+    });
+    assert.ok(narrow.left >= 0 && narrow.right <= 360 && narrow.width <= 340, `panel must fit inside 360px viewport: ${JSON.stringify(narrow)}`);
+    assert.match(narrow.text, /FPS.*queue/);
+    assert.match(narrow.text, /\.\.\./, 'long paths abbreviated in overlay');
+    assert.equal(narrow.clickThroughTag, 'CANVAS', 'click-through preserved on narrow viewport');
+    assert.deepEqual(narrow.snapPaths, [...longPaths].reverse().map((p) => `assets/${p}`), 'window.orcStats() preserves full paths');
+    await narrowPage.close();
     // Simulate hide/resume visibilitychange and confirm stats continue updating cleanly.
     await statsPage.evaluate(() => {
       Object.defineProperty(document, 'hidden', { value: true, configurable: true });

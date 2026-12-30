@@ -143,18 +143,28 @@ export class Stats {
   }
 }
 
+/** Abbreviates long asset paths for narrow overlay display while snapshots keep full paths. */
+function shortModelPath(p, max = 28) {
+  if (typeof p !== 'string' || p.length <= max) return p;
+  const tail = p.slice(-(max - 3));
+  return `...${tail}`;
+}
+
 /** Formats a snapshot as plain text for `#orc-stats` (MB = 1,000,000 bytes). */
 export function formatStatsText(s, level = 1) {
   const lv = LEVEL_NAMES[level] ?? 'medium', m = s.memory;
   const lines = [
-    `${s.fps.toFixed(1)} FPS  frame ${s.between.toFixed(1)} ms  gpu ${s.work.toFixed(1)} ms  (${lv})`,
+    `${s.fps.toFixed(1)} FPS  frame ${s.between.toFixed(1)} ms  queue ${s.work.toFixed(1)} ms (${lv})`,
     `cpu: step ${s.stepMs.toFixed(2)} ms  draw ${s.drawMs.toFixed(2)} ms`,
     `draw: ${s.passes} passes  ${s.draws} draws  ${s.triangles} tris`,
   ];
   if (s.lights) lines.push(`lights: ${s.lights.selected}/${s.lights.total} (cap ${s.lights.cap}${s.lights.rejected ? `, ${s.lights.rejected} out` : ''})`);
-  lines.push(`mem: ${mb1(m.textureBytes)} MB tex  ${mb1(m.screenBytes)} MB screen  ${mb1(m.bufferBytes)} MB buf  ${mb1(m.wasmBytes)} MB wasm`);
-  lines.push(`wait: ${mb1(m.waitingBytes)} MB now  ${mb1(m.peakWaitingBytes)} MB peak`);
-  if (m.heaviestModels.length) lines.push(`top: ${m.heaviestModels.slice(0, 3).map((x) => `${x.path} ${mb1(x.bytes)} MB`).join(', ')}`);
+  lines.push(`mem (MB): ${mb1(m.textureBytes)} tex  ${mb1(m.screenBytes)} screen  ${mb1(m.bufferBytes)} buf  ${mb1(m.wasmBytes)} wasm`);
+  lines.push(`pending: ${mb1(m.waitingBytes)} MB  largest hand-over: ${mb1(m.peakWaitingBytes)} MB`);
+  if (m.heaviestModels.length) {
+    lines.push('est top models:');
+    for (const x of m.heaviestModels.slice(0, 3)) lines.push(`  ${shortModelPath(x.path)} ${mb1(x.bytes)} MB`);
+  }
   return lines.join('\n');
 }
 
@@ -163,7 +173,7 @@ export function createStatsPanel(doc, beforeEl = null) {
   const el = doc.createElement('pre');
   el.id = 'orc-stats';
   el.setAttribute('aria-live', 'off');
-  el.style.cssText = 'position:fixed;top:10px;right:10px;margin:0;padding:8px 10px;border-radius:6px;background:#07080ccc;color:#d6dce6;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;pointer-events:none;user-select:none;white-space:pre;z-index:8';
+  el.style.cssText = 'position:fixed;top:10px;right:10px;max-width:min(360px,calc(100vw - 20px));box-sizing:border-box;margin:0;padding:8px 10px;border-radius:6px;background:#07080ccc;color:#d6dce6;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;pointer-events:none;user-select:none;white-space:pre-wrap;overflow-wrap:anywhere;overflow:hidden;z-index:8';
   if (beforeEl) beforeEl.before(el);
   else doc.body.appendChild(el);
   return el;
