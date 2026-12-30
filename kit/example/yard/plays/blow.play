@@ -1,0 +1,8 @@
+scene blow
+wait 26
+expect hits = 1
+expect clock = 26
+wait 6
+expect clock = 26
+wait 1
+expect clock = 27

@@ -8,6 +8,8 @@ pub fn orc_abi() -> u32 { 1 }
 pub fn orc_about(mut out: [u8]) -> u32 { plain.about<Play>(mut out) }
 @export("orc_new")
 pub fn orc_new(seed: u64, level: u32) -> u64 { plain.new_game<Play>(seed, level) }
+@export("orc_scene")
+pub fn orc_scene(h: u64, name: [u8]) { plain.scene<Play>(h, name) }
 @export("orc_free")
 pub fn orc_free(h: u64) { plain.free<Play>(h) }
 @export("orc_step")

@@ -12,6 +12,7 @@ import { Words } from './words.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
+const dev = !!document.querySelector('meta[name="orc-dev"]');
 const problems = [];
 let running = true, workers = [], sound = null, maker = null;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
@@ -54,10 +55,12 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
   const module = await WebAssembly.compile(code);
   const seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
-  const anew = () => new Game(module, { seed, level });
+  // Named scenes are only open to orc tools (Stage) and orc open; published pages ignore ?scene= even with ?tool.
+  const scene = dev ? (params.get('scene') || null) : null;
+  const anew = () => new Game(module, { seed, level, scene });
   let game = anew();
-  // Whoever names a seed wants that game from its beginning, and the tools want it every time.
-  const keeper = game.about.saves && !tool && !params.has('seed') ? new Keeper(game.about.saves, { say: (text) => note({ kind: 'save', text }) }) : null;
+  // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
+  const keeper = game.about.saves && !tool && !params.has('seed') && !game.scene ? new Keeper(game.about.saves, { say: (text) => note({ kind: 'save', text }) }) : null;
   if (keeper) game = keeper.begin(game, anew);
   document.title = game.about.name;
   if (!tool) device.pushErrorScope('out-of-memory');
@@ -83,7 +86,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
       stop(screen.title, screen.text, screen.link);
     }
   });
-  return { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words'), { url: imageUrl, note }) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -123,6 +126,22 @@ async function brought(name, at) {
   }
 }
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
+const IMAGE_TYPES = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png' };
+const insideUrls = new Map();
+/** The address of an asset image for `Words`: direct URL on a host, or a cached blob URL from `orcInside` in a one-file page. */
+function imageUrl(path) {
+  const addr = address(path);
+  if (!globalThis.orcInside) return addr;
+  if (insideUrls.has(path)) return insideUrls.get(path);
+  const ext = path.slice(path.lastIndexOf('.') + 1);
+  const p = get(addr).then((a) => (a?.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => {
+    const u = b ? URL.createObjectURL(new Blob([b], { type: IMAGE_TYPES[ext] ?? 'application/octet-stream' })) : null;
+    insideUrls.set(path, u);
+    return u;
+  });
+  insideUrls.set(path, p);
+  return p;
+}
 async function file(path) {
   const name = `assets/${path}`, bytes = await brought(name, address(path));
   coming.done.add(name);
@@ -587,21 +606,25 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
   return {
     about: game.about,
     problems,
-    snapshot() { return { gpu: host.memory(), wasmBytes: game.memory(), loadedFiles: [...game.loadedFiles], loadingFile: game.loadingFile, level: ref.level }; },
+    snapshot() { return { gpu: host.memory(), wasmBytes: game?.memory() ?? 0, loadedFiles: [...(game?.loadedFiles ?? [])], loadingFile: game?.loadingFile ?? null, level: ref.level }; },
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { if (play.level !== undefined) ref.level = play.level; this.player = new Player(game, play); },
-    /** The same from the beginning, in a new game. */
+    /** The same from the beginning, in a new game. Safe after a trap or a failed scene start. */
     async again(play) {
       await host.done();
-      const { flush } = game;
-      game.free();
+      const flush = game?.flush ?? ((stream) => host.run(stream));
+      const old = game;
+      game = null;
+      ref.game = null;
+      if (old && !old.i.dead) try { old.free(); } catch { /* already trapped */ }
       host.clear();
       words.clear();
       if (play.fresh) problems.length = 0;
       if (play.level !== undefined) ref.level = play.level;
-      game = new Game(module, play);
+      const next = new Game(module, play);
+      next.flush = flush;
+      game = next;
       ref.game = game;
-      game.flush = flush;
       this.player = play.orders ? new Player(game, play) : null;
       if (soundLog) soundLog = new SoundLog(game.sounds, STEPS);
     },
@@ -719,6 +742,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         for (let i = 0; i < 8 && await settle(); i++) drawn = host.run(game.draw(width, height, 1));
         words.show(game.words(), width, height);
         await document.fonts.ready;      // a font comes only once a word uses it
+        await words.ready();
         await host.done();
         const stats = game.drawStats(), mem = host.memory();
         const inspect = wantInspect ? game.inspect() : undefined;
@@ -735,7 +759,7 @@ const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : '
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, snapshot: () => o.snapshot(), start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe((opts) => o.draw(opts)), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, snapshot: () => o.snapshot(), start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe((opts) => o.draw(opts)), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed), scene: dev ? (p.scene ?? null) : null })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else {
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) cover.show(coming.part()); else clearInterval(moves); }, 50);
@@ -744,7 +768,7 @@ if (tool) {
     if (e?.memory) {
       const screen = stopScreen({ kind: e.kind ?? 'trap', memory: true, level: LEVELS[params.get('level')] ?? 1, href: location.href });
       stop(screen.title, screen.text, screen.link);
-    } else stop('This game can’t start here', e.message);
+    } else stop('This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message);
   });
   const done = cover.end;
   cover.end = () => { clearInterval(moves); done(); };

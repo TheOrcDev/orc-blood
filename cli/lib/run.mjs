@@ -72,7 +72,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       for (const f of waiting) if (!spare.has(f)) { needed.push([f, two.steps]); waiting.delete(f); }
     };
     const began = one.memory();
-    const checking = saves && two.about.saves;
+    const checking = saves && two.about.saves && !play.scene;
     let look;
     if (auto && !one.auto()) throw stopped('this game has no player of its own', 'Export orc_auto (cli/CONTRACT.md), or write a play.');
     let text = '', numbers = {};

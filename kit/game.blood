@@ -30,6 +30,10 @@ pub trait Game {
     /// The same back, once, after `start` and before the first step. Each value is read with its limits, for a save is never to be trusted.
     /// `false`: it is of no use, and the game begins as if there were none.
     fn load(mut g: Self, s: Saved) -> bool { false }
+    /// Named scenes for looking, measuring and testing: `["crowd", "boss", "full bag"]`.
+    fn scenes() -> Vec<str> { [] }
+    /// Sets up a named scene once, right after `start`, before the first step.
+    fn scene(mut g: Self, _name: str) {}
 }
 
 @derive(Copy, Eq, Show)
@@ -178,7 +182,9 @@ pub fn About.action(move a: About, name: str, keys: [str]) -> About {
     a
 }
 /// For the host (cli/CONTRACT.md, "Actions").
-pub fn About.json(a: About) -> str {
+pub fn About.json(a: About) -> str { a.json_with_scenes([]) }
+/// The same with named scenes; omitted when the list is empty so games without scenes stay unchanged.
+pub fn About.json_with_scenes(a: About, scenes: [str]) -> str {
     let w = std.json.Writer.new()
     w.begin_object()
     w.key("name") ; w.str(a.name)
@@ -202,6 +208,12 @@ pub fn About.json(a: About) -> str {
     if !a.laters.is_empty() { w.key("later") ; w.bool(true) }
     // a version that can't be is told by a name that can't be, and the host refuses it
     if a.saves is .Some(id) { w.key("saves") ; w.str(if a.version < 1 { "" } else { id }) }
+    if !scenes.is_empty() {
+        w.key("scenes")
+        w.begin_array()
+        for s in scenes { w.str(s) }
+        w.end_array()
+    }
     w.end_object()
     w.finish()
 }
@@ -315,6 +327,11 @@ pub fn run<G: Game>(seed: u64, level: u32) -> Run<G> {
     let told = G.about()
     Run { game: G.start(seed, level), own_letters: told.own_font().is_some(), keeps: if told.saves.is_some() { told.version } else { 0 }, steps: 0, before: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, seen: 0, wrong: "", sound: Sound.new(told) }
 }
+/// Sets up a named scene once, right after `run`, before the first step. Keeps any error noted before it.
+pub fn Run.scene<G: Game>(mut r: Run<G>, name: str) {
+    r.game.scene(name)
+    r.seen = 0
+}
 pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
     let input = now
     r.note(mend_moves(mut input))
@@ -377,12 +394,13 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = r.preview(between)
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
-    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.lines.len() > 0 {
+    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.sweeps.len() + p.lines.len() > 0 {
         r.note("The picture has a figure, and the game's `figures` names none. Name its file there: fn figures() -> Vec<str> { [\"fox.glb\"] }.")
         p.actors.clear()
         p.held.clear()
         p.borne.clear()
         p.sprites_on.clear()
+        p.sweeps.clear()
         p.lines.clear()
     }
     r.camera = p.camera

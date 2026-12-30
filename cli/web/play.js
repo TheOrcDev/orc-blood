@@ -4,6 +4,7 @@
 //     # what this shows
 //     seed 7                                       the game's seed, 1 without it
 //     level medium                                 low, medium (without it) or high
+//     scene crowd                                  optional named scene, none without it
 //     hold thrust+left 60                          these actions for 60 steps; 1.5s is the same as 90
 //     hold thrust 60 look 90 0                     and the mouse turns 90 degrees right in that time, 0 up
 //     wait 2s                                      nothing held; also with look, point and wheel
@@ -26,9 +27,9 @@ export const steps = (word) => {
 };
 const number = (word) => (/^[-+]?\d+(\.\d+)?$/.test(word ?? '') ? Number(word) : null);
 
-/** Text to { seed, level, orders, wrong }. `wrong` has { line, what, fix } for each line that can't be read. */
+/** Text to { seed, level, scene, orders, wrong }. `wrong` has { line, what, fix } for each line that can't be read. */
 export function readPlay(text) {
-  const play = { seed: 1n, level: 1, orders: [], wrong: [] };
+  const play = { seed: 1n, level: 1, scene: null, orders: [], wrong: [] };
   text.split(/\r?\n/).forEach((raw, k) => {
     const line = k + 1, said = raw.replace(/(^|\s)#.*$/, '').trim();
     if (!said) return;
@@ -66,6 +67,14 @@ export function readPlay(text) {
         if (play.orders.length) return no('the level comes too late', 'Put it above the first step.');
         play.level = LEVELS[w[1]];
         return;
+      case 'scene': {
+        const name = w.slice(1).join(' ');
+        if (!name) return no('it does not say which scene', 'For example: scene crowd');
+        if (play.orders.length) return no('the scene comes too late', 'Put it above the first step.');
+        if (play.scene !== null) return no('the scene stands there twice', 'Name only one scene at the top of the play.');
+        play.scene = name;
+        return;
+      }
       case 'hold': case 'wait': {
         const at = w[0] === 'hold' ? 2 : 1;
         if (w[0] === 'hold') order.held = (w[1] ?? '').split('+');
@@ -112,7 +121,7 @@ export function readPlay(text) {
         order.label = w[1];
         break;
       }
-      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, hold, wait, tap, until, expect and see.');
+      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, scene, hold, wait, tap, until, expect and see.');
     }
     play.orders.push(order);
   });
@@ -183,8 +192,8 @@ export class Player {
 export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' || o.kind === 'see' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
 
 /** Steps that were taken, as a play that does the same. `inputs`: what each step got. */
-export function writePlay(game, inputs, { seed, level, title, last }) {
-  const lines = [`# ${title}`, `seed ${seed}`, `level ${Object.keys(LEVELS)[level]}`];
+export function writePlay(game, inputs, { seed, level, scene = null, title, last }) {
+  const lines = [`# ${title}`, `seed ${seed}`, `level ${Object.keys(LEVELS)[level]}`, ...(scene ? [`scene ${scene}`] : [])];
   const short = (x) => String(Number(x.toFixed(6)));
   let run = null;
   const close = () => {

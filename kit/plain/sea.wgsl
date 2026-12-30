@@ -133,7 +133,7 @@ fn water_at(s: Spot) -> vec4f {
   let torn = cloudy(vec3f(world * 3.7, frame.more.w * 0.3)) * 0.55 + cloudy(vec3f(world * 11.0, frame.more.w * 0.5)) * 0.3 + cloudy(vec3f(world * 29.0, frame.more.w * 0.8)) * 0.15;
   let edge = max(1.0 - smoothstep(0.0, 0.05 + 0.40 * lap * lap, deep), beside * 0.8 * lap);
   // bubbles in clumps, thick at the shore and torn into lace further out
-  let foam = smoothstep(0.62, 0.86, torn + edge * 0.30) * saturate(edge * 2.5) * (1.0 - saturate(pixel * 5.0)) * 0.9;
+  let foam = saturate(smoothstep(0.62, 0.86, torn + edge * 0.30) * saturate(edge * 2.5) * (1.0 - saturate(pixel * 5.0)) * 0.9 * frame.sea_at.w);
 
   var c = mix(body, sky, mirrored) + sun.sun_light.rgb * glitter * risen;
   c = mix(c, vec3f(0.85) * day, foam);

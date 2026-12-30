@@ -5,7 +5,7 @@ import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load'];
+export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load'];
 const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
@@ -175,6 +175,18 @@ export function readAbout(instance) {
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
   if (a.saves !== undefined && !(typeof a.saves === 'string' && /^[a-z0-9-]{1,64}$/.test(a.saves))) throw new GameError(`the game's save is called ${JSON.stringify(a.saves)}`, 'Its name has 1 to 64 small letters, digits and -, and its version is 1 or more: .saves("three-moons", 1).');
   if (a.saves && !instance.has('orc_save')) throw new GameError('the game says that it saves, and does not export orc_save', 'Add orc_save and orc_load to game/web.blood. A new game has that file complete: compare with `orc new`.');
+  if (a.scenes !== undefined) {
+    if (!Array.isArray(a.scenes)) throw new GameError('orc_about scenes is not a list', 'Return a Vec<str> from fn scenes().');
+    if (a.scenes.length > 32) throw new GameError(`the game has ${a.scenes.length} scenes, and at most 32 are allowed`, 'Keep at most 32 scenes in fn scenes().');
+    const seenScenes = new Set();
+    for (const name of a.scenes) {
+      if (typeof name !== 'string' || name.length < 1 || name.length > 64 || name.trim() !== name || /[\x00-\x1f\x7f#]/.test(name) || /(?! )\s/.test(name) || / {2,}/.test(name)) {
+        throw new GameError(`a scene is called ${JSON.stringify(name)}`, 'A scene name has 1 to 64 printable characters, single ASCII spaces inside, no space at either end and no `#`.');
+      }
+      if (seenScenes.has(name)) throw new GameError(`two scenes are called ${JSON.stringify(name)}`, 'Give each scene in fn scenes() a name of its own.');
+      seenScenes.add(name);
+    }
+  }
   return a;
 }
 /** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel }], `file` only for one that comes from a file, `from` and `long`,
@@ -327,7 +339,7 @@ export const WAITING = 24e6;
 
 /** A running game. */
 export class Game {
-  constructor(module, { seed = 1n, level = 1 } = {}) {
+  constructor(module, { seed = 1n, level = 1, scene = null } = {}) {
     const wrong = lacks(module);
     if (wrong.length) throw new GameError(wrong[0].what, wrong[0].fix);
     this.module = module;
@@ -335,7 +347,21 @@ export class Game {
     const abi = this.i.call('orc_abi') >>> 0;
     if (abi !== ABI) throw new GameError(`the game was made for version ${abi} of the contract, and this orc knows ${ABI}`, 'Use the engine copy and the orc of the same version.');
     this.about = this.readAbout();
+    this.scene = null;
+    if (scene !== null && scene !== undefined && scene !== '') {
+      const scenes = this.about.scenes ?? [];
+      if (!scenes.includes(scene)) {
+        throw new GameError(`this game has no scene called ${JSON.stringify(scene)}`, scenes.length ? `It has: ${scenes.join(', ')}.` : 'This game defines no scenes. Add fn scenes() and fn scene(mut g, name) to impl kit.Game.');
+      }
+      if (!this.i.has('orc_scene')) {
+        throw new GameError('this game does not export orc_scene', 'Add the export orc_scene from .orc/upgrade/game/web.blood (or compare with `orc new`).');
+      }
+    }
     this.h = this.i.call('orc_new', BigInt.asUintN(64, BigInt(seed)), level);
+    if (scene !== null && scene !== undefined && scene !== '') {
+      this.i.send('orc_scene', new TextEncoder().encode(scene), this.h);
+      this.scene = scene;
+    }
     this.steps = 0;
     this.wanted = 0;
     this.files = [];

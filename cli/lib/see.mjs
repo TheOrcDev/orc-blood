@@ -36,6 +36,7 @@ orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
   --no-words     leaves out what the game writes over its picture
   --level low|medium|high   also with a play; low is the quickest
   --seed N       only without a play, which says its own
+  --scene NAME   begin in one of the game's named scenes; only without a play, which says its own
   Pictures go to .orc/see/ in the game's folder. --json tells the camera, what was drawn, the game's numbers and every error.
   It is drawn in software: good for looks and errors, and it says nothing about speed.`;
 
@@ -69,7 +70,7 @@ export function cameras({ from = [], to = [], lens = [] }) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, 'no-words': false, inspect: false, debug: true, compare: true, 'diff-out': true, threshold: true });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, scene: true, 'no-words': false, inspect: false, debug: true, compare: true, 'diff-out': true, threshold: true });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
@@ -109,6 +110,7 @@ export async function see(argv) {
   }
   const play = plain.length ? loadPlay(game, plain[0]) : null;
   if (play && named.seed !== undefined) throw stopped('a play says its own seed', 'Write it into its first lines: seed 7');
+  if (play && named.scene !== undefined) throw stopped('a play says its own scene', 'Write it into its first lines: scene NAME');
   if (named.level !== undefined && !(named.level in LEVELS)) throw stopped('a level is low, medium or high', 'For example: --level low');
   if (named.seed !== undefined && !/^\d+$/.test(named.seed)) throw stopped('a seed is a whole number', 'For example: --seed 7');
   if (play && named.level !== undefined) play.level = LEVELS[named.level];
@@ -117,13 +119,13 @@ export async function see(argv) {
   return inLine(game, 'orc see', async (ended) => {
     const { bytes, module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
-    const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
-    const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film });
-    try { return await look(stage, { game, play, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, inspect: named.inspect, debugModes, comparePath, diffOut, threshold, ended }); } finally { await stage.close(); }
+    const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium', scene = play?.scene ?? named.scene ?? null;
+    const stage = await Stage.open(game, bytes, { width, height, seed, level, scene, ownEnd: named.film });
+    try { return await look(stage, { game, play, scene, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, inspect: named.inspect, debugModes, comparePath, diffOut, threshold, ended }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, ended }) {
+async function look(stage, { game, play, scene = null, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, ended }) {
   const taken = [], lines = [], empties = [], hints = [], inspectProblems = [], [eye] = eyes, at = moments[0] ?? null;
   const wantInspect = Boolean(inspect || debugModes);
   let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [], missingInspectTold = false;
@@ -228,10 +230,15 @@ async function look(stage, { game, play, eyes, width, height, level = 'medium', 
         }
         // The words are the same for every camera. One whose numbers run on is told once.
         if (!plain && !i) for (const t of await stage.overrun()) {
-          const key = t.says.replace(/\d+/g, '0');
+          const key = `${t.kind ?? 'text'}:${t.says.replace(/\d+/g, '0')}`;
           if (told.has(key)) continue;
           told.add(key);
-          hints.push({ where: several ? short(game, to) : `the picture after ${step} steps`, what: `the words ${JSON.stringify(t.says.length > 60 ? `${t.says.slice(0, 57)}...` : t.says)} run ${t.over} out of ${t.box ? 'the box they begin in' : 'the picture'}`, fix: `${t.box ? 'Make the box wider, the letters smaller or the words shorter' : 'Move them, or make them smaller or shorter'}. It is measured in hundredths of the picture's shorter side, as the game writes it.` });
+          const where = several ? short(game, to) : `the picture after ${step} steps`;
+          if (t.kind === 'image' || t.kind === 'icon') {
+            hints.push({ where, what: `${t.kind === 'image' ? `the image ${JSON.stringify(t.says)}` : 'an icon'} runs ${t.over} out of the picture`, fix: 'Move it, or make it smaller. It is measured in hundredths of the picture\'s shorter side, as the game writes it.' });
+          } else {
+            hints.push({ where, what: `the words ${JSON.stringify(t.says.length > 60 ? `${t.says.slice(0, 57)}...` : t.says)} run ${t.over} out of ${t.box ? 'the box they begin in' : 'the picture'}`, fix: `${t.box ? 'Make the box wider, the letters smaller or the words shorter' : 'Move them, or make them smaller or shorter'}. It is measured in hundredths of the picture's shorter side, as the game writes it.` });
+          }
         }
         const empty = emptiness(last, look);
         if (empty) empties.push({ where: several ? short(game, to) : `the picture after ${step} steps`, ...empty });
@@ -300,7 +307,7 @@ async function look(stage, { game, play, eyes, width, height, level = 'medium', 
       while (!over && step < most) if (!await go(Math.min(300, most - step))) return finish();
       whole = step;
       expected = judged;      // the second time ends before the lines after the last step
-      if (!await stage.do('again', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
+      if (!await stage.do('again', { seed: String(play.seed), level: play.level, scene, orders: play.orders })) return finish();
       if (eye && !await stage.do('look', ...eye)) return finish();
       [step, over] = [0, false];
     }

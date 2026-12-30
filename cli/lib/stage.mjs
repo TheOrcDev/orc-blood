@@ -9,7 +9,7 @@ import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 import { heaviestModels, weighModels } from './weight.mjs';
 
-export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
+export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
 export const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
 
@@ -19,7 +19,8 @@ function serve(game, wasm, files = {}) {
   const server = http.createServer((ask, answer) => {
     let name;
     try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { name = ''; }
-    const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(assets.get(name.slice(7))) : null;
+    const raw = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(assets.get(name.slice(7))) : null;
+    const body = name === 'index.html' && raw ? raw.toString().replace('<title>', '<meta name="orc-dev" content="1">\n<title>') : raw;
     answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
     answer.end(body);
   });
@@ -74,7 +75,7 @@ export function enrichMemoryProblem(p, { snapshot = null, game = null, level = '
 // Seconds for one answer: drawing in software on a busy computer takes its time.
 const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 export class Stage {
-  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files, ownEnd, card = false }) {
+  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', scene = null, files, ownEnd, card = false }) {
     const s = new Stage();
     s.game = game;
     s.level = level;
@@ -86,7 +87,7 @@ export class Stage {
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
       s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
-      await s.page.goto(`${s.address}/?tool${card ? '&card' : ''}&seed=${seed}&level=${level}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
+      await s.page.goto(`${s.address}/?tool${card ? '&card' : ''}&seed=${seed}&level=${level}${scene ? `&scene=${encodeURIComponent(scene)}` : ''}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
       const o = await s.ask(() => window.orc.then((x) => ({ ok: x.ok, wrong: x.wrong, about: x.about })));
       s.stands = o.ok;
       s.about = o.about;
@@ -161,6 +162,12 @@ export class Stage {
       const unit = Math.min(innerWidth, innerHeight) / 100, boxes = [], out = [], clear = (colour) => /, 0\)$/.test(colour);
       for (const e of document.querySelector('#words').children) {
         const r = e.getBoundingClientRect(), look = getComputedStyle(e);
+        if (e.classList.contains('image') || e.classList.contains('icon')) {
+          if (r.width <= 0 || r.height <= 0) continue;
+          const over = Math.max(-r.left, r.right - innerWidth, -r.top, r.bottom - innerHeight) / unit;
+          if (over > 0.3) out.push({ says: e.dataset.file ?? 'icon', over: Math.round(over * 10) / 10, box: false, kind: e.classList.contains('image') ? 'image' : 'icon' });
+          continue;
+        }
         if (!e.classList.contains('text')) { if (!clear(look.backgroundColor)) boxes.push(r); continue; }
         if (clear(look.color) || !e.textContent.trim()) continue;
         // The end that the game fixed: the right one, the middle or the left one.

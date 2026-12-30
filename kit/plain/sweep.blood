@@ -1,0 +1,50 @@
+/// The light behind a blade. No poses kept between pictures, so a replay can go straight to the middle of a swing.
+namespace plain
+
+/// Ten places of the blade in the last nine hundredths of a second, newest first. How fast the tip goes is measured
+/// against the figure itself: running with a sword or turning round mustn't leave a trail.
+fn Cast.sweep(mut c: Cast, s: kit.Sweep, between: f32, mut out: Vec<kit.Sprite>) {
+    if s.bright <= 0.0 { return }
+    let (near, far): (Vec<kit.Vec3>, Vec<kit.Vec3>) = ([], [])
+    let light = 0.0f32
+    for i in 0..10u32 {
+        let a = s.by.before(i.to_f32() * 0.01)
+        let .Some((place, turn)) = c.hand(a, s.joint, false, between) else { return }
+        near.push(place.plus(turn.apply(s.base)))
+        far.push(place.plus(turn.apply(s.tip)))
+        if i == 1 {
+            let speed = far[1].far_from(far[0]) * 100.0
+            if speed <= 5.0 { return }
+            light = ((speed - 5.0) * 0.25).min(1.0)
+        }
+    }
+    let wide = s.tip.far_from(s.base)
+    for band in 0..5u32 {
+        let f = band.to_f32() * 0.25
+        let path = [near[i].mix(far[i], f) for i in 0..far.len()]
+        let weight = 0.15 + 0.85 * f * f
+        let width = if band == 4 { 0.055 } else { wide * 0.36 }
+        let last = path[0]
+        for i in 0..9u64 {
+            for j in 1..=3u32 {
+                let t = j.to_f32() / 3.0
+                let point = along_edge(path, i, t)
+                let left = 1.0 - (i.to_f32() + t) / 9.0
+                if point.far_from(last) > 0.00001 {
+                    out.push(kit.Sprite { look: .Spark, at: last, tail: point, color: s.color, size: width, bright: s.bright * light * weight, fade: left * left })
+                }
+                last = point
+            }
+        }
+    }
+}
+
+/// A cubic through two neighbouring places, with the direction on either side taken from the places beside them.
+priv fn along_edge(path: [kit.Vec3], i: u64, t: f32) -> kit.Vec3 {
+    let (a, b) = (path[i], path[i + 1])
+    let from = if i > 0 { path[i - 1] } else { a.minus(b).times(3.0).plus(path[2]) }
+    let to = if i + 2 < path.len() { path[i + 2] } else { b.minus(a).times(3.0).plus(path[i - 1]) }
+    if a.far_from(b) < 0.00001 { return a }
+    let u = 1.0 - t
+    a.mix(b, t * t * (3.0 - 2.0 * t)).plus(b.minus(from).times(0.5 * t * u * u)).minus(to.minus(a).times(0.5 * u * t * t))
+}

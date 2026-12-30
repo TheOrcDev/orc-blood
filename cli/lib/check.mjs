@@ -32,6 +32,17 @@ export const help = `orc check [--quick | --tests] [--save-shots] [--compare-sho
   --compare-shots DIR compare checked replay checkpoints against baseline PNGs in DIR (cannot be .orc/check/); fails on missing, mismatched, or over-threshold baselines.
   --threshold N       with --compare-shots: allowed changed-pixel fraction from 0 to 1 (default 0).`;
 
+/** Safe reproduction guidance for a scene name (never passes arbitrary names through file-path `quoted()`). */
+export function sceneRepro(name) {
+  if (!name.startsWith('@') && /^[A-Za-z0-9._/:@+=-]+$/.test(name)) {
+    return `Reproduce with: orc see ${name.startsWith('-') ? `--scene=${name}` : `--scene ${name}`}`;
+  }
+  if (/^[A-Za-z0-9 .,_/:@+=-]+$/.test(name)) {
+    return `Reproduce with: orc see ${name.startsWith('-') ? `--scene="${name}"` : `--scene "${name}"`}`;
+  }
+  return `Reproduce by passing scene ${JSON.stringify(name)} to orc see --scene`;
+}
+
 /** What in engine/ isn't as it came, by its record. An open patch counts only with exactly its own sum, and with `folders`
  *  what lies beside them is the game's own. */
 export function faults(game, { files = {}, folders = null, patches = [] }) {
@@ -115,12 +126,12 @@ async function some(list, wide, work) {
   return out;
 }
 
-/** Two pictures, at the beginning and after a second, plus any opt-in replay `see` checkpoints, in one browser. */
-async function pictures(game, bytes, { checkpoints = null, saveShots = false, compareShots = null, threshold = 0, openStage = Stage.open } = {}) {
+/** Two pictures, at the beginning and after a second, plus every named scene and any opt-in replay `see` checkpoints, in one browser. */
+async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShots = false, compareShots = null, threshold = 0, openStage = Stage.open } = {}) {
   const stage = await openStage(game, bytes, { width: 640, height: 360 });
   try {
     const opened = stage.stands, empty = [], askedFiles = new Set();
-    let drawn = null, spare = [];
+    let drawn = null, spare = [], baseBare = null, baseNumbers = null;
     for (const n of [0, STEPS]) {
       if (!stage.stands || !await stage.do('go', n)) break;      // also 0 steps: files come before the first picture
       const seen = await stage.do('draw');
@@ -128,12 +139,53 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, co
       drawn = seen.drawn;
       if (!n) spare = seen.spare ?? [];
       for (const f of seen.files ?? []) askedFiles.add(f);
-      const e = emptiness(seen, await stage.colours(await stage.bare()));
+      const bare = await stage.bare();
+      if (n === STEPS) { baseBare = bare; baseNumbers = JSON.stringify(seen.numbers); }
+      const e = emptiness(seen, await stage.colours(bare));
       if (e) empty.push({ where: n ? 'the picture after 1s' : 'the first picture', ...e });
     }
     const baseProblems = await stage.problems();
     // A broken shader leaves an empty picture too: then the shader is what to mend.
     const problems = baseProblems.length ? baseProblems : empty;
+    const sceneProblems = [], sceneHints = [];
+    let sceneCount = 0;
+    if (opened) {
+      for (const name of scenes) {
+        sceneCount += 1;
+        const tag = `scene "${name}"`, repro = sceneRepro(name);
+        let ok = !!await stage.reset({ seed: '1', level: 1, scene: name });
+        if (ok) ok = !!await stage.do('go', 0);
+        if (ok) ok = !!await stage.do('go', STEPS);
+        const seen = ok ? await stage.do('draw') : null;
+        const found = await stage.problems();
+        if (seen?.problem && !found.some((p) => p.what.includes(seen.problem))) {
+          found.push({ kind: 'game', what: `the game says: ${seen.problem}`, fix: 'That sentence comes from the game (orc_problem). Mend what it names.' });
+        }
+        let bare = null;
+        if (seen && !found.length) {
+          bare = await stage.bare();
+          const e = emptiness(seen, await stage.colours(bare));
+          if (e) found.push(e);
+        }
+        if (found.length) {
+          for (const f of found) {
+            sceneProblems.push({
+              where: f.where ? `${tag}, ${f.where}` : tag,
+              what: f.what,
+              fix: `${f.fix.replace(/\.$/, '')}. ${repro}`,
+            });
+          }
+          continue;
+        }
+        if (seen && bare && baseBare && JSON.stringify(seen.numbers) === baseNumbers && (baseBare.equals(bare) || (await stage.differ(baseBare, bare)) === 0)) {
+          sceneHints.push({
+            where: tag,
+            what: `the scene ${name} is the same as the beginning: look for its name in \`scene\``,
+            fix: `Check that ${JSON.stringify(name)} is matched in fn scene(mut g, name), or leave it if the scene is meant to match the start.`,
+          });
+        }
+      }
+    }
     const checkpointProblems = [], checkpointHints = [], shots = [], comparisons = [], reservedOutputs = new Map();
     const baselineFiles = compareShots
       ? fs.readdirSync(compareShots, { withFileTypes: true }).filter((e) => e.isFile() || e.isSymbolicLink()).map((e) => path.join(compareShots, e.name))
@@ -164,7 +216,7 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, co
       if (!points.length) continue;
       cpPlays += 1;
       const levelName = Object.keys(LEVELS)[play.level];
-      if (!await stage.reset({ seed: String(play.seed), level: play.level, orders: play.orders })) {
+      if (!await stage.reset({ seed: String(play.seed), level: play.level, ...(play.scene && { scene: play.scene }), orders: play.orders })) {
         const found = await stage.problems();
         const tag = `${play.name} (level ${levelName})`;
         const list = found.length ? found : [{ what: 'the page could not start this play from the beginning', fix: `Reproduce with: orc see ${play.name} --at ${points[0].step} --level ${levelName}` }];
@@ -272,7 +324,7 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, co
         }
       }
     }
-    return { problems, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, comparisons, drawn, spare, files: [...askedFiles] };
+    return { problems, sceneProblems, sceneHints, scenes: sceneCount, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, comparisons, drawn, spare, files: [...askedFiles] };
   } finally { await stage.close(); }
 }
 
@@ -326,7 +378,8 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   problems.push(...made.problems);
   add('build', made.problems, 'the browser\'s module and what it exports');
   if (!made.module) return answer(rest('the game doesn\'t build yet'));
-  try { hints.push(...keyHints(readAbout(new Instance(made.module)))); } catch (e) {
+  let about;
+  try { about = readAbout(new Instance(made.module)); hints.push(...keyHints(about)); } catch (e) {
     if (!isGameError(e)) throw e;
     problems.push({ where: 'orc_about', what: e.message, fix: e.fix });
     add('about', problems.slice(-1), 'its name, mouse and actions');
@@ -351,7 +404,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   const plansPromise = ranPromise.then((ran) => p.good.map((play, i) => ({ play, sees: ran[i].sees, steps: ran[i].steps })));
   const [ran, seen, unit] = await Promise.all([
     ranPromise,
-    pictures(game, made.bytes, { checkpoints: plansPromise, saveShots, compareShots, threshold, openStage }).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
+    pictures(game, made.bytes, { checkpoints: plansPromise, scenes: about.scenes ?? [], saveShots, compareShots, threshold, openStage }).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
     clang && tests.length ? unitTests(game) : null,
   ]);
   if (seen.stop) {
@@ -364,6 +417,11 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   } else {
     problems.push(...seen.problems);
     add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`);
+    if (seen.scenes > 0 || seen.sceneProblems?.length > 0) {
+      problems.push(...seen.sceneProblems);
+      add('scenes', seen.sceneProblems, `${seen.scenes} ${seen.scenes === 1 ? 'scene' : 'scenes'} begun, run for 1s and drawn (${(about.scenes ?? []).join(', ')})`);
+    }
+    if (seen.sceneHints?.length) hints.push(...seen.sceneHints);
     if (seen.checkpoints > 0 || seen.checkpointProblems.length > 0) {
       problems.push(...seen.checkpointProblems);
       add('checkpoints', seen.checkpointProblems, `${seen.checkpoints} render ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'} across ${seen.checkpointPlays} ${seen.checkpointPlays === 1 ? 'play' : 'plays'}`);

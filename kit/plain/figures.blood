@@ -17,6 +17,7 @@ priv const SKIN_AT: u32 = 10
 priv const LOOK_BYTES: u32 = 16
 /// The same as FIGURE_GROUP for the mirror of a wet floor.
 priv const FIGURE_MIRROR_GROUP: u32 = 646
+priv const PAINTED_FIGURE: u32 = 647
 
 /// One of the game's files. `guest` has it once it has come, and nothing before.
 struct Role { file: str, guest: Vec<Guest> }
@@ -62,6 +63,7 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     // the same surface as a thing's: only where a corner is comes from the joints
     let other: fn(str) -> str = { wgsl => wgsl.replace("@vertex fn vs(", "@vertex fn stiff(") }
     p.out.shader(FIGURE_SHADERS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL")
+    p.out.shader(FIGURE_SHADERS + 4, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${other(painted_shader())}${figure.POSED_WGSL}$FIGURE_WGSL")
     p.out.shader(FIGURE_SHADERS + 1, "$FRAME_WGSL${lens.NORMAL_WGSL}${other(FORM_WGSL)}${figure.POSED_WGSL}$FIGURE_FORM_WGSL")
     p.out.shader(FIGURE_SHADERS + 2, "${sun.CAST_WGSL}${figure.POSED_WGSL}$FIGURE_SHADE_WGSL")
     p.out.shader(FIGURE_SHADERS + 3, "$LAMP_CAST_WGSL${figure.POSED_WGSL}$FIGURE_SHADE_WGSL")
@@ -72,6 +74,7 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     p.out.pipeline(FIGURE_PIPELINES + 5, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1, cull: 0 })
     // both sides: a mirrored limb has its triangles the other way round
     p.out.pipeline(FIGURE_PIPELINES, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
+    p.out.pipeline(PAINTED_FIGURE, render.Pipeline { shader: FIGURE_SHADERS + 4, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
     if before { p.out.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 }) }
     p.out.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots: slots.clone(), depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.out.pipeline(FIGURE_PIPELINES + 4, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
@@ -153,6 +156,7 @@ fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
     for a in picture.actors { c.knows(a, [], mut p) }
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
     for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
+    for s in picture.sweeps { c.knows(s.by, [s.joint.clone()], mut p) }
     for s in picture.sprites_on { c.knows(s.by, [s.joint.clone()], mut p) }
     for l in picture.lines { for e in [l.from.clone(), l.to.clone()] { if e.by is .Some(a) { c.knows(a, [e.joint.clone()], mut p) } } }
 }
@@ -194,6 +198,8 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
         l.at = place.plus(turn.apply(b.lamp.at))
         picture.lamps.push(l)
     }
+    let between = picture.between
+    for s in picture.sweeps { c.sweep(s, between, mut picture.sprites) }
     // before the painter hands the sprites over
     for s in picture.sprites_on {
         let .Some((place, turn)) = c.hand(s.by, s.joint, s.hangs, picture.between) else { continue }
@@ -403,10 +409,11 @@ priv fn Cast.bind_part(c: Cast, g: Guest, part: figure.Part, pass: u32, mut p: P
     let both = !shadow && if part.material is .Some(i) { g.body.model.materials[i].double_sided } else { false }
     let mask = cut_of(g.body.model, part.material).is_some()
     let base = if mask { if both { CUT_SHEETS } else { CUT_FIGURES } } else if both { SHEETS } else { FIGURE_PIPELINES }
-    p.out.use_pipeline(base + pass)
+    let set: Option<u64> = if part.material is .Some(i) { g.sets[i] } else { .None }
+    let painted = pass == 0 && base == FIGURE_PIPELINES && p.has_normal(set)
+    p.out.use_pipeline(if painted { PAINTED_FIGURE } else { base + pass })
     if mask && g.cuts is .Some(id) { p.out.vertices(3, id, 0) }
     if mask || (!shadow && pass != 1) {
-        let set: Option<u64> = if part.material is .Some(i) { g.sets[i] } else { .None }
         p.out.use_group(if pass == 1 { 1 } else { 2 }, if set is .Some(s) { p.sets[s].group } else { NO_PICTURES })
     }
     p.out.vertices(0, g.corners, 0)
