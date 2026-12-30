@@ -38,13 +38,13 @@ pub struct Tree {
     /// How many limbs it has, about: few for an old oak in a meadow, many for a tree in a dense wood.
     pub limbs: u32 = 20
     /// So many places in the crown its twigs go to. About half as many ends come of it.
-    pub twigs: u32 = 3800
+    pub twigs: u32 = 5200
     /// Roots that show at its foot, and how much the foot is wider than the trunk.
     pub roots: u32 = 7
     pub flare: f32 = 0.75
     /// How many twigs with leaves the near form has, and how long one is, metres.
-    pub cards: u32 = 6600
-    pub card: f32 = 0.39
+    pub cards: u32 = 8000
+    pub card: f32 = 0.42
     /// How long one leaf is, metres.
     pub leaf: f32 = 0.12
     /// How much a twig hangs: 0 an oak's, that stand out, 1 a birch's.
@@ -188,7 +188,7 @@ priv fn skeleton(t: Tree, mut r: std.rand.Rng) -> Vec<Joint> {
             let axis = trunk_at(t, own.at.y)
             let aside = at3(own.at.x - axis.x, 0.0, own.at.z - axis.z)
             if is_tip && aside.length() > t.wide * 0.10 && at3(pull[j].x, 0.0, pull[j].z).dot(aside) < -0.25 * at3(pull[j].x, 0.0, pull[j].z).length() * aside.length() { wants = -1.0 }
-            if j > 1 && wants < (if is_tip { 0.50f32 } else { -0.45 }) {
+            if j > 1 && wants < (if is_tip { 0.36f32 } else { -0.45 }) {
                 let down = joints[own.up.to_u64()].at
                 for i in 0..most {
                     if who[i].to_u64() != j || far[i] <= reached { continue }
@@ -391,7 +391,7 @@ priv fn twigs_of(t: Tree, j: [Joint], mut r: std.rand.Rng) -> Vec<Twig> {
     for i in 1..j.len() { if j[i].next == NOBODY { spots.push(i) } }
     // side shoots gather behind the tip of the one that carries them
     let behind: Vec<u64> = []
-    for i in 1..j.len() { if j[i].next != NOBODY && j[i].order > 0 && j[i].ends <= 6 { behind.push(i) } }
+    for i in 1..j.len() { if j[i].next != NOBODY && j[i].order > 0 && j[i].ends <= 9 { behind.push(i) } }
     r.shuffle(mut spots)
     r.shuffle(mut behind)
     spots.append_copy(behind)
