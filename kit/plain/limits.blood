@@ -51,7 +51,7 @@ fn sizes_for(original: [SizeChoice], budget: u64) -> Vec<u32> {
 /// not from what happens to be on the card. Do not change a target while a reply for it is in flight.
 fn Painter.fit_pictures(mut p: Painter) -> Vec<u64> {
     let redo: Vec<u64> = []
-    if p.store.bytes <= p.store.budget && !p.adjusted { return redo }
+    if p.store.bytes + p.store.coming() <= p.store.budget && !p.adjusted { return redo }
     let tickets: Vec<u64> = []
     let active: Vec<SizeChoice> = []
     for t in 0..p.saved.len() {
@@ -66,9 +66,16 @@ fn Painter.fit_pictures(mut p: Painter) -> Vec<u64> {
     let targets = sizes_for(active, p.store.budget)
     for k in 0..tickets.len() {
         let (t, n) = (tickets[k], active[k].file)
-        if p.store.rooms[n].loading { continue }
         let .Some(s) = std.mem.replace(mut p.saved[t], .None) else { continue }
         let target = targets[k]
+        // It has only its small copy: when its file comes, its pictures get the right size at once. Shrinking it again would free what is gone.
+        if p.store.rooms[n].small {
+            if target < s.side { p.adjusted = true }
+            s.side = target
+            s.since = p.store.frame
+            p.saved[t] = .Some(move s)
+            continue
+        }
         // A doorway crossed back and forth must not fetch large textures again on every frame.
         if target <= s.side { s.since = p.store.frame }
         if target < s.side || target > s.side && p.store.frame - s.since >= 30 {

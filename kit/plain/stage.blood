@@ -194,10 +194,9 @@ pub fn job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
 fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
     let models = s.files.len()
     if i < s.painter.store.rooms.len() && s.painter.store.rooms[i].loading {
-        let name = s.file_name(i)
-        if ok && (try model.load(bytes, model.LoadOptions { from_anywhere: i >= models })) is .Ok(m) && m.is_whole() {
-            s.painter.restore(i, m)
-        } else { s.painter.says("The pictures in assets/$name could not be loaded again. Reload the page.") }
+        // a line that is gone, or a game that was put online anew: nobody should lose a game for sharper pictures
+        let fine = if ok && (try model.load(bytes, model.LoadOptions { from_anywhere: i >= models })) is .Ok(m) && m.is_whole() { s.painter.restore(i, m) } else { false }
+        if !fine { s.painter.store.missed(i) }
         return
     }
     let figs = G.figures().len()
@@ -240,6 +239,12 @@ pub fn step<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
     s.run.step(now)
     s.has_drawn = false
     s.drawn_labels.clear()
+    std.hot.box_put(h, move s)
+}
+/// The player wants less motion, or no longer: for the picture alone.
+pub fn calm<G: kit.Game + std.Storable>(h: u64, on: u32) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.run.calm(on != 0)
     std.hot.box_put(h, move s)
 }
 /// How long the last picture took, for the page alone: see `Painter.took`.

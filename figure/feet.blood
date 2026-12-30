@@ -46,7 +46,7 @@ fn Leg.at(l: Leg, places: [model.Affine]) -> model.Vec3 {
 /// Like `act`, with the pose, place and turn at the last footfall. A foot that lifts lets go.
 pub fn Figure.stride(mut f: Figure, b: Body, a: Act, feet: Feet, then: Act, at: model.Vec3, turn: model.Quat, much: f32) {
     let size = f.sized()
-    if feet.mark != b.mark || f.mark != b.mark || feet.legs.is_empty() || !(size > 0.000001 && much > 0.0) { f.act(b, a) ; return }
+    if feet.mark != b.mark || f.mark != b.mark || feet.legs.is_empty() || !(size > 0.000001 && much > 0.0) { f.planted(b, a, feet) ; return }
     f.clips_of(b, then)
     let prints = [leg.at(f.places) for leg in feet.legs]
     f.clips_of(b, a)
