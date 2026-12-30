@@ -419,3 +419,244 @@ test "no arm tips over on its way over the head and down again" {
     } }
     assert said == ""
 }
+test "a shoulder blade goes up with a paw that is lifted, and not with one that stands or stretches" {
+    let r = whole(beast())?
+    let (blade, paw, chest) = (index(r, "front.L.blade"), index(r, "front.L.foot"), index(r, "chest"))
+    let up = (r.bones[blade].at.1)
+    let t = acted(r, "Paw", 1.0, [Key { at: 0.4, does: [.Put("front.L", (0.035, 0.10, 0.17))] }, Key { at: 0.9, does: [.Free("front.L")] }])?
+    let (start, lifted, end) = (put_together(r, t, 0), put_together(r, t, 12), put_together(r, t, 30))
+    assert (start[blade].p.y - up).abs() < 0.0001 && (end[blade].p.y - up).abs() < 0.0001
+    assert lifted[blade].p.y - up > 0.05 * r.tall
+    assert lifted[paw].p.distance(at3(0.035, 0.10, 0.17)) < 0.0005
+    let crouched = put_together(r, acted(r, "Down", 1.0, [Key { at: 0.5, does: [.Crouch(0.5)] }])?, 30)
+    assert (crouched[blade].p.y - crouched[chest].p.y - (start[blade].p.y - start[chest].p.y)).abs() < 0.0001
+}
+test "a hand that holds something turns its arm the same way walking, running and at rest, so it stays there while one fades into the other" {
+    let r = whole(person())?
+    // before the chest, across it and up at the head: beside the chest, so the arm has no reason to turn at all
+    for place in [(-0.10f32, -0.25f32, 0.32f32), (0.10, -0.10, 0.30), (-0.30, 0.20, 0.25)] {
+        let with: Vec<Do> = [.Hold("arm.R", "chest", place)]
+        let all = [tracked(r, "Walk", .Walk, 1.3, with.clone())?, tracked(r, "Run", .Trot, 3.5, with.clone())?, moved(r, .RestWith("Idle", with.clone()))?]
+        for j in 0..r.names.len() {
+            if r.names[j] != "arm.R.upper" && r.names[j] != "arm.R.lower" { continue }
+            let first = all[2].turns[j]
+            for t in all { for k in 0..t.moments {
+                let q = t.turns[k * r.names.len() + j]
+                let alike = (q.x * first.x + q.y * first.y + q.z * first.z + q.w * first.w).abs()
+                // the shoulder itself slides a little: that is a few degrees
+                assert 2.0 * std.f32.acos(held(alike, 0.0, 1.0)) * 57.29578 < 6.0
+            } }
+        }
+    }
+}
+/// How far one turn is from another, in degrees.
+priv fn apart(a: Turn, b: Turn) -> f32 { 2.0 * std.f32.acos(held((a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w).abs(), 0.0, 1.0)) * 57.29578 }
+test "a hand that takes hold in an act has its arm as in a gait, and goes there without a jump" {
+    let r = whole(person())?
+    let place = (-0.10f32, -0.10f32, 0.32f32)
+    let (rest, act) = (moved(r, .RestWith("Idle", [.Hold("arm.R", "chest", place)]))?, acted(r, "Take", 2.0, [Key { at: 0.6, does: [.Hold("arm.R", "chest", place)] }, Key { at: 1.2, does: [] }, Key { at: 1.8, does: [.Free("arm.R")] }])?)
+    let n = r.names.len()
+    for j in [index(r, "arm.R.upper"), index(r, "arm.R.lower")] {
+        // the same grip, the same arm
+        assert apart(act.turns[27 * n + j], rest.turns[j]) < 6.0
+        for k in 1..act.moments { assert apart(act.turns[k * n + j], act.turns[(k - 1) * n + j]) < 25.0 }
+    }
+}
+test "a forearm takes half of a hand's turn about its own length, and the hand lies in the world as told" {
+    let r = whole(person())?
+    let (lower, wrist, n) = (index(r, "arm.R.lower"), index(r, "arm.R.hand"), r.names.len())
+    let along = v(r.bones[wrist].at).sub(v(r.bones[lower].at)).unit()
+    let hold: Do = .Hold("arm.R", "chest", (-0.10, -0.10, 0.32))
+    for (by, half) in [(80.0f32, 40.0f32), (-60.0, 30.0)] {
+        // very nearly about the forearm of this figure, which hangs down at rest
+        let twist: Do = .Turn("arm.R.hand", 0.0, by, 0.0)
+        for (with, without) in [
+            (tracked(r, "Walk", .Walk, 1.3, [twist.clone()])?, tracked(r, "Walk", .Walk, 1.3)?),
+            (tracked(r, "Run", .Trot, 3.4, [twist.clone(), hold.clone()])?, tracked(r, "Run", .Trot, 3.4, [hold.clone()])?),
+            (tracked(r, "Run", .Trot, 3.4, [hold.clone(), twist.clone()])?, tracked(r, "Run", .Trot, 3.4, [hold.clone()])?),
+            (acted(r, "Act", 1.0, [Key { at: 0.0, does: [twist.clone(), hold.clone()] }, Key { at: 0.9, does: [] }])?, acted(r, "Act", 1.0, [Key { at: 0.0, does: [hold.clone()] }, Key { at: 0.9, does: [] }])?),
+            (acted(r, "Free", 1.0, [Key { at: 0.0, does: [twist.clone()] }, Key { at: 0.9, does: [] }])?, acted(r, "Free", 1.0, [Key { at: 0.0, does: [] }, Key { at: 0.9, does: [] }])?),
+        ] {
+            for k in 0..with.moments {
+                let (a, b) = (put_together(r, with, k), put_together(r, without, k))
+                assert a[wrist].p.distance(b[wrist].p) < 0.0005
+                assert (apart(a[lower].q, b[lower].q) - half).abs() < 1.5
+                // about its own length alone: where it points stays
+                assert a[lower].q.of(along).distance(b[lower].q.of(along)) < 0.001
+                // seen by where its three axes point, for an arc cosine is coarse at so small an angle
+                let told = b[wrist].q.after(turn(0.0, by * 0.017453292, 0.0))
+                for axis in [at3(1.0, 0.0, 0.0), at3(0.0, 1.0, 0.0), at3(0.0, 0.0, 1.0)] { assert a[wrist].q.of(axis).distance(told.of(axis)) < 0.001 }
+            }
+        }
+    }
+}
+test "an arm that hung with its elbow bent backward, or was turned over, takes hold without turning over in one moment" {
+    let r = whole(person())?
+    let n = r.names.len()
+    let said = ""
+    for (what, by, turned) in [("lower", 30.0f32, 0.0f32), ("lower", 60.0, 0.0), ("upper", 0.0, 150.0), ("upper", 0.0, 170.0), ("upper", 0.0, 178.0), ("upper", 0.0, -170.0), ("upper", 0.0, -178.0)] {
+        // before the chest, up beside the head and down at the hip
+        for place in [(-0.10f32, -0.10f32, 0.32f32), (-0.25, 0.25, 0.20), (-0.30, -0.35, 0.10)] {
+            let joint = "arm.R.$what"
+            let t = acted(r, "Take", 2.0, [
+                Key { at: 0.3, does: [.Turn(joint, by, turned, 0.0)] },
+                Key { at: 1.3, comes: .Even, does: [.Hold("arm.R", "chest", place)] },
+                Key { at: 1.9, does: [] },
+            ])?
+            for part in ["arm.R.upper", "arm.R.lower"] {
+                let (j, most): (u64, f32) = (index(r, part), 0.0)
+                for k in 1..t.moments { most = high(most, apart(t.turns[k * n + j], t.turns[(k - 1) * n + j])) }
+                if most > 33.0 { said = "$said$what $by $turned ${place.0}: $part $most; " }
+            }
+        }
+    }
+    assert said == ""
+}
+test "a hinge goes evenly round its bone, also when it has to go to the other side" {
+    let (bone, from) = (at3(0.0, -0.3, 0.0), at3(1.0, 0.0, 0.0))
+    for to in [at3(-1.0, 0.0, 0.0), at3(-1.0, 0.2, 0.001), at3(-1.0, 0.0, -0.001), at3(0.6, 0.0, 0.8)] {
+        let angle = angle_about(bone, from, to)
+        for k in 0..20 {
+            let (a, b) = (round_bone(bone, from, angle * k.to_f32() / 20.0), round_bone(bone, from, angle * (k + 1).to_f32() / 20.0))
+            assert (a.length() - 1.0).abs() < 0.0001 && a.dot(bone).abs() < 0.0001
+            assert (a.distance(b) - 2.0 * (angle.abs() / 40.0).sin()).abs() < 0.001
+        }
+        let there = at3(to.x, 0.0, to.z).unit()
+        assert round_bone(bone, from, angle).distance(there) < 0.001
+        // a whole round more ends at the same place
+        assert round_bone(bone, from, told_like(angle, angle + 6.0)).distance(there) < 0.001
+        assert (told_like(angle, angle + 6.0) - angle - TAU).abs() < 0.001 && told_like(angle, angle + 1.0) == angle
+    }
+}
+/// When a value first passes `half`, between two moments.
+priv fn half_way_at(all: Vec<f32>, half: f32) -> f32 {
+    for k in 1..all.len() { if (all[k - 1] < half) != (all[k] < half) { return k.to_f32() - 1.0 + (half - all[k - 1]) / (all[k] - all[k - 1]) } }
+    -1.0
+}
+/// A blow with hips, chest, arm and weapon in the same keys.
+priv fn whipped_blow(by: f32) -> Vec<Key> {
+    let all: Vec<Key> = [
+        Key { at: 0.0, does: [.Whip(by)] },
+        Key { at: 0.6, does: [] },
+        Key { at: 1.2, comes: .Even, does: [.Turn("hips", 12.0, 0.0, 0.0), .Turn("chest", 20.0, 0.0, 0.0), .Turn("arm.L.upper", -40.0, 0.0, 0.0), .Turn("haft", 50.0, 0.0, 0.0), .Body(0.0, -0.05, 0.0)] },
+        Key { at: 1.8, does: [.Stand] },
+    ]
+    all
+}
+/// How a joint is turned about x against the one it hangs on, moment after moment.
+priv fn turned_x(t: Track, n: u64, j: u64) -> Vec<f32> { [t.turns[k * n + j].x for k in 0..t.moments] }
+test "with .Whip hips, chest and arm go ahead one after the other, and the weapon hits when its key says so" {
+    let r = whole(with_shaft())?
+    let (hips, chest, arm, haft) = (index(r, "hips"), index(r, "chest"), index(r, "arm.L.upper"), index(r, "haft"))
+    let n = r.names.len()
+    let (plain, whipped) = (acted(r, "Blow", 2.0, whipped_blow(0.0).view_of())?, acted(r, "Blow", 2.0, whipped_blow(0.05).view_of())?)
+    for (j, times) in [(hips, 3.0f32), (chest, 2.0), (arm, 1.0), (haft, 0.0)] {
+        // 0.05 s are one and a half of thirty moments a second
+        let without = turned_x(plain, n, j)
+        let half = 0.5 * (without[0] + without[36])
+        let earlier = half_way_at(without, half) - half_way_at(turned_x(whipped, n, j), half)
+        assert (earlier - times * 1.5).abs() < 0.12
+    }
+    // it begins and ends alike
+    for j in 0..n { for k in [0u64, whipped.moments - 1] { assert apart(plain.turns[k * n + j], whipped.turns[k * n + j]) < 0.1 } }
+}
+/// A blow with a shaft in both hands, which is only turned and hangs on the back.
+priv fn chop(by: f32) -> Vec<Key> {
+    let all: Vec<Key> = [
+        Key { at: 0.0, does: [.Whip(by), .Hold("arm.R", "haft", (0.0, 0.0, 0.0)), .Hold("arm.L", "haft", (0.0, 0.0, 0.10))] },
+        Key { at: 0.4, does: [.Turn("haft", -50.0, 0.0, 0.0), .Turn("chest", -8.0, 0.0, 0.0)] },
+        Key { at: 0.7, comes: .Hard, does: [.Turn("haft", 15.0, 0.0, 0.0), .Turn("hips", 14.0, 0.0, 0.0), .Turn("chest", 16.0, 0.0, 0.0), .Body(0.0, -0.10, 0.03)] },
+        Key { at: 1.4, does: [.Turn("haft", 0.0, 0.0, 0.0), .Turn("hips", 0.0, 0.0, 0.0), .Turn("chest", 0.0, 0.0, 0.0), .Body(0.0, 0.0, 0.0)] },
+    ]
+    all
+}
+test "with .Whip a held weapon is where it would be without it, the grip holds and the feet stay" {
+    let r = whole(with_shaft())?
+    let (left, right, haft, foot, chest) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"), index(r, "haft"), index(r, "leg.L.foot"), index(r, "chest"))
+    let (plain, whipped) = (acted(r, "Chop", 1.6, chop(0.0).view_of())?, acted(r, "Chop", 1.6, chop(0.05).view_of())?)
+    let stood = put_together(r, whipped, 0)[foot].p
+    let most: f32 = 0.0
+    for k in 0..whipped.moments {
+        let (now, without) = (put_together(r, whipped, k), put_together(r, plain, k))
+        assert now[haft].p.distance(without[haft].p) < 0.001 && apart(now[haft].q, without[haft].q) < 0.3
+        for (hand, out) in [(right, 0.0f32), (left, 0.10)] { assert now[hand].p.distance(now[haft].p.add(now[haft].q.of(at3(0.0, 0.0, out)))) < 0.001 }
+        assert now[foot].p.distance(stood) < 0.001
+        most = high(most, now[chest].p.distance(without[chest].p))
+    }
+    // and under it the body does go ahead
+    assert most > 0.02
+}
+test "how far .Whip goes is held, and .Stand takes it back" {
+    assert std.text.contains(why_not([Key { at: 0.0, does: [.Whip(0.2)] }]), "0 to 0.1")
+    assert std.text.contains(why_not([Key { at: 0.0, does: [.Whip(-0.01)] }]), "0 to 0.1")
+    assert std.text.contains(why_not([Key { at: 0.0, does: [.Whip(0.0 / 0.0)] }]), "0 to 0.1")
+    assert std.text.contains(why_not_with(.Whip(0.05)), "belongs into an .Act")
+    let r = whole(person())?
+    assert poses(r, "Blow", 1.0, [Key { at: 0.0, does: [.Whip(0.08)] }, Key { at: 0.4, does: [.Whip(0.04)] }, Key { at: 0.8, does: [.Stand] }])?[3].whip == 0.0
+}
+/// The same blow, with the word from the lift to the hit alone.
+priv fn stroke_only(by: f32) -> Vec<Key> {
+    let all = chop(0.0)
+    all[1].does.push(.Whip(by))
+    all[2].does.push(.Whip(0.0))
+    all
+}
+test "with .Whip(0.0) at the hit the body has caught up there, goes on as without the word, and never runs back" {
+    let r = whole(with_shaft())?
+    let (hips, chest, n) = (index(r, "hips"), index(r, "chest"), r.names.len())
+    let (plain, stroke) = (acted(r, "Chop", 1.6, stroke_only(0.0).view_of())?, acted(r, "Chop", 1.6, stroke_only(0.08).view_of())?)
+    let most: f32 = 0.0
+    for k in 0..plain.moments {
+        for j in [hips, chest] {
+            let far = apart(plain.turns[k * n + j], stroke.turns[k * n + j])
+            if k < 21 { most = high(most, far) } else { assert far < 0.1 }
+        }
+        // hips and chest only go down in the stroke, from 0.4 to 0.7 s
+        if k > 12 && k <= 21 { assert stroke.turns[k * n + hips].x >= stroke.turns[(k - 1) * n + hips].x - 0.0001 }
+    }
+    assert most > 3.0
+}
+/// A blow with a sword that the right hand carries and the left one holds too. `tied`: it hangs on nothing of the arm, but is held to the hand.
+priv fn slash(by: f32, tied: bool) -> Vec<Key> {
+    let grip: Vec<Do> = [.Whip(by), .Put("arm.R", (0.0, 1.20, 0.28)), .Hold("arm.L", "sword", (0.0, 0.0, 0.08))]
+    if tied { grip.push(.Hold("sword", "arm.R.hand", (0.0, 0.0, 0.02))) }
+    let all: Vec<Key> = [
+        Key { at: 0.0, does: grip },
+        Key { at: 0.4, does: [.Put("arm.R", (0.0, 1.32, 0.24)), .Turn("chest", -6.0, 0.0, 0.0)] },
+        Key { at: 0.7, comes: .Hard, does: [.Put("arm.R", (0.0, 1.12, 0.26)), .Turn("hips", 10.0, 0.0, 0.0), .Turn("chest", 12.0, 0.0, 0.0), .Body(0.0, -0.05, 0.02)] },
+        Key { at: 1.4, does: [] },
+    ]
+    all
+}
+test "with .Whip a sword stays in the hand that carries it, the other hand stays on it, and it hits when its key says so" {
+    for tied in [false, true] {
+        let lines = person()
+        lines.push(Line { on: if tied { "back" } else { "arm.R" }, ..line("sword", .Stiff, [(-0.22, 0.90, 0.04), (-0.22, 0.90, 0.80)], 0.02, false) })
+        let r = whole(lines)?
+        let (left, right, sword) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"), index(r, "sword"))
+        assert tied || r.bones[sword].up == right.to_i32()
+        let (plain, whipped) = (acted(r, "Slash", 1.6, slash(0.0, tied).view_of())?, acted(r, "Slash", 1.6, slash(0.05, tied).view_of())?)
+        for k in 0..whipped.moments {
+            let (now, without) = (put_together(r, whipped, k), put_together(r, plain, k))
+            assert (now[sword].p.distance(now[right].p) - 0.02).abs() < 0.001
+            assert now[left].p.distance(now[sword].p.add(now[sword].q.of(at3(0.0, 0.0, 0.08)))) < 0.001
+            assert now[right].p.distance(without[right].p) < 0.001
+        }
+    }
+}
+/// A bare hand that is put from one place to the other.
+priv fn punch(by: f32) -> Vec<Key> {
+    let all: Vec<Key> = [
+        Key { at: 0.0, does: [.Whip(by)] },
+        Key { at: 0.6, does: [.Put("arm.L", (0.25, 1.20, 0.30))] },
+        Key { at: 1.2, comes: .Even, does: [.Put("arm.L", (0.25, 1.35, 0.42))] },
+    ]
+    all
+}
+test "with .Whip a bare hand that is put somewhere is there by once so much before its key" {
+    let r = whole(person())?
+    let hand = index(r, "arm.L.hand")
+    let (plain, whipped) = (acted(r, "Punch", 1.6, punch(0.0).view_of())?, acted(r, "Punch", 1.6, punch(0.05).view_of())?)
+    let (without, now): (Vec<f32>, Vec<f32>) = ([put_together(r, plain, k)[hand].p.y for k in 0..plain.moments], [put_together(r, whipped, k)[hand].p.y for k in 0..whipped.moments])
+    assert (half_way_at(without, 1.275) - half_way_at(now, 1.275) - 1.5).abs() < 0.05
+}

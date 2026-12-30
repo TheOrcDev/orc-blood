@@ -187,3 +187,30 @@ test('orc sound and orc check emit a LOOK hint when more than 8 cues are preload
     assert.ok(c.json.hints?.some((h) => h.where === 'the sounds' && /9 cues/.test(h.what)), JSON.stringify(c.json.hints));
   } finally { g.end(); }
 });
+
+test('orc sound names non-sfx channels in text and JSON, and reports unknown channel targets', async () => {
+  const list = [
+    { name: 'theme', loops: true, vary: 0, file: 'theme.wav', channel: 'music' },
+    { name: 'radio', loops: false, vary: 0, file: 'radio.wav', channel: 'dialogue' },
+    { name: 'ping', loops: false, vary: 0, file: 'radio.wav' },
+    { name: 'missing', wrong: 'channel' },
+  ];
+  const src = `namespace game\n@export("orc_sounds")\npub fn c_sounds(mut out: [u8]) -> u32 { copy_out(mut out, std.bytes.of_str("${JSON.stringify(list).replaceAll('"', '\\"')}")) }\n@export("orc_sound")\npub fn c_sound(_i: u32, mut _out: [f32]) -> u32 { 0 }\n@export("orc_heard")\npub fn c_heard(_h: u64, mut _out: [u8]) -> u32 { 0 }\n`;
+  const g = game(({ write, swap }) => {
+    write('game/sounds.blood', src);
+    swap('game/web.blood', 'priv fn copy_out', 'fn copy_out');
+    write('assets/theme.wav', wav(tone(1, 0.5, 0)));
+    write('assets/radio.wav', wav(tone(0.3)));
+    write('CREDITS.md', '# Credits\n- assets/theme.wav: by numbers, CC0\n- assets/radio.wav: by numbers, CC0\n');
+  });
+  try {
+    const j = await g.orc('sound', '--json');
+    assert.equal(j.json.verdict, 'fail', JSON.stringify(j.json));
+    assert.ok(says(j.json, /missing/, /sets a channel/), JSON.stringify(j.json.problems));
+    assert.deepEqual(j.json.sounds.map((s) => [s.name, s.channel]), [['theme', 'music'], ['radio', 'dialogue'], ['ping', undefined]]);
+    const t = await g.orc('sound');
+    assert.match(t.text, /theme\s+.*\(loop\)\s+\(music\)/);
+    assert.match(t.text, /radio\s+.*\(dialogue\)/);
+    assert.doesNotMatch(t.text, /ping\s+.*\(sfx\)/);
+  } finally { g.end(); }
+});

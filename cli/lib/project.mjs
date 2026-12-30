@@ -102,6 +102,9 @@ export async function bringPackages(game) {
   // package.lock names packages of the Blood that the game was made with, and another Blood takes none of them: no network helps there.
   const asks = bloodOf(game);
   if (asks && asks !== BLOOD) throw stopped(`the game is made for Blood ${asks}, and this orc works with ${BLOOD}`, 'Run: orc upgrade. It shows what it would change, and orc upgrade --yes brings the game here. Or use the orc that the game was made with.', 'workspace.blood');
+  // The game is for this Blood, but its list isn't: orc upgrade left it alone, because somebody had changed it.
+  const old = [...fs.readFileSync(path.join(game, 'package.lock'), 'utf8').matchAll(/name:\s*"([^"]*)"\s+url:\s*"https:\/\/github\.com\/anomalyco\/blood\.git"[^}]*?ref:\s*"refs\/tags\/v([^"]*)"/g)].find((m) => m[2] !== BLOOD);
+  if (old) throw stopped(`it still names the package ${old[1]} of Blood ${old[2]}, and this orc works with ${BLOOD}`, `${fs.existsSync(path.join(game, '.orc/upgrade/package.lock')) ? 'orc upgrade didn\'t write over it, because it was changed in this game. The new one is .orc/upgrade/package.lock' : 'A new game has the right one: orc new'}. Put that in its place, bring in again what you had added yourself, and run the same command again.`, 'package.lock');
   // All games share the place it goes to, so two of them don't fetch at once.
   const r = await inLine(HOME, 'fetching packages', async () => {
     const there = await runBlood(['pkg', 'fetch', '--offline'], { cwd: game });
@@ -110,7 +113,10 @@ export async function bringPackages(game) {
     return runBlood(['pkg', 'fetch'], { cwd: game });
   });
   if (r.code !== 0 && !systemGit()) throw stopped(NO_GIT, bringsGit(), 'package.lock');
-  if (r.code !== 0) throw stopped(`what package.lock names can't be fetched: ${(r.err || r.out).trim().split('\n').at(-1)}`, 'Check the network and run the same command again. It is needed only this once.', 'package.lock');
+  if (r.code === 0) return;
+  // Blood names the file when it doesn't like what stands there, and then no network helps.
+  const why = (r.err || r.out).trim().split('\n').at(-1), itself = /^pkg: package\.(lock|blood)\b/.test(why);
+  throw stopped(`what package.lock names can't be fetched: ${why}`, itself ? 'Bring package.lock back from Git, or mend in it what that line names. The network is not to blame.' : 'Check the network and run the same command again. It is needed only this once.', 'package.lock');
 }
 
 /** Builds the browser's module. { module, bytes, problems }; `module` is missing when it didn't work. */
@@ -174,5 +180,5 @@ export function reader(game) {
 export const asProblem = (e, where) => ({ what: e.message, fix: e.fix ?? 'Look at what the game does there.', ...(where && { where }) });
 export const isGameError = (e) => e?.name === 'GameError';
 
-export const newGame = (module, play) => new Game(module, { seed: play.seed, level: play.level });
+export const newGame = (module, play) => new Game(module, { seed: play.seed, level: play.level, scene: play.scene ?? null });
 export const sum = (bytes, letters) => crypto.createHash('sha256').update(bytes, letters).digest('hex');
