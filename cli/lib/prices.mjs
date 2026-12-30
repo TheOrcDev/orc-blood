@@ -80,8 +80,8 @@ export function formatPrices(r) {
     lines.push('Shader parts (individual ablations, not additive; separate map/blur passes still run):');
     for (const p of r.parts) {
       const share = p.share === null ? ' n/a' : String(p.share.toFixed(1)).padStart(4);
-      const cost = p.notActive ? '(not swapped)  ' : p.belowNoise ? '(below noise)  ' : `${p.ms.toFixed(2).padStart(6)} ms (${share}%)`;
-      lines.push(`  ${cost}  ${p.name}  [${p.swappedPipelines} ${p.swappedPipelines === 1 ? 'pipeline' : 'pipelines'}]${p.notActive || p.belowNoise ? '' : ` — ${p.note}`}`);
+      const cost = p.notActive ? '(not swapped)  ' : p.invalidTiming ? '(invalid timer)' : p.belowNoise ? '(below noise)  ' : `${p.ms.toFixed(2).padStart(6)} ms (${share}%)`;
+      lines.push(`  ${cost}  ${p.name}  [${p.swappedPipelines} ${p.swappedPipelines === 1 ? 'pipeline' : 'pipelines'}]${p.notActive || p.invalidTiming || p.belowNoise ? '' : ` — ${p.note}`}`);
     }
   } else {
     lines.push('Shader parts: none marked with // part: in the active pipelines.');
@@ -95,7 +95,7 @@ export function formatPrices(r) {
     lines.push(title);
     for (const it of r.items) {
       const share = it.share === null ? ' n/a' : String(it.share.toFixed(1)).padStart(4);
-      const cost = it.notActive ? '(not skipped)  ' : it.belowNoise ? '(below noise)  ' : `${it.ms.toFixed(2).padStart(6)} ms (${share}%)`;
+      const cost = it.notActive ? '(not skipped)  ' : it.invalidTiming ? '(invalid timer)' : it.belowNoise ? '(below noise)  ' : `${it.ms.toFixed(2).padStart(6)} ms (${share}%)`;
       lines.push(`  ${cost}  ${it.name}  (${it.instances}x, ${it.triangles} tris, ${it.skippedDraws} ${it.skippedDraws === 1 ? 'draw' : 'draws'} skipped)`);
     }
   }
@@ -109,8 +109,9 @@ const sampleMedian = (run) => {
 
 /** Runs `rounds` paired ABBA batches comparing untouched whole picture (`A`) against `variant` (`B`). */
 async function pairedABBA(stage, variant, { rounds, reps, quiet, pause }) {
+  const minRounds = Math.min(3, rounds);
   const good = [], all = [];
-  let told = true;
+  let told = true, busy = false;
   for (let k = 0; k < rounds + EXTRA_BUSY && good.length < rounds; k++) {
     const before = await quiet(10);
     const a1 = sampleMedian(await stage.do('priceRun', { reps, timed: true }));
@@ -121,12 +122,24 @@ async function pairedABBA(stage, variant, { rounds, reps, quiet, pause }) {
     const after = await quiet(2);
     told &&= before !== null;
     if (![a1, b1, b2, a2].every((x) => x !== null)) continue;
-    const rec = { a1, b1, b2, a2, counts: (before ?? 0) < IDLE && (after ?? 0) < IDLE };
+    const idle = (before ?? 0) < IDLE && (after ?? 0) < IDLE;
+    if (!idle) busy = true;
+    const rec = { a1, b1, b2, a2, counts: idle };
     all.push(rec);
-    if (rec.counts) good.push(rec);
+    if (idle) good.push(rec);
   }
-  const picked = good.length >= Math.min(3, rounds) ? good : all;
-  return { deltas: abbaDeltas(picked), wholes: picked.flatMap((r) => [r.a1, r.a2]), counts: good.length >= Math.min(3, rounds), told };
+  const enough = all.length >= minRounds;
+  const picked = good.length >= minRounds ? good : all;
+  return {
+    deltas: abbaDeltas(picked),
+    wholes: picked.flatMap((r) => [r.a1, r.a2]),
+    validRounds: all.length,
+    minRounds,
+    enough,
+    // Separate card-busy from insufficient valid timestamps: only mark busy when enough valid rounds ran beside other GPU work.
+    counts: !enough ? !busy : good.length >= minRounds,
+    told,
+  };
 }
 
 /** Measures GPU cost breakdown of one frozen steady picture via WebGPU timestamp queries. */
@@ -176,8 +189,8 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
 
   tell(`measuring whole-vs-whole noise (${rounds} ABBA rounds, ${sampleReps} frames each)`);
   const control = await pairedABBA(stage, {}, { rounds, reps: sampleReps, quiet, pause });
-  if (control.deltas.length < Math.min(3, rounds)) {
-    return { verdict: 'fail', problems: [{ where: 'the graphics card', what: 'too few valid GPU timestamp samples in the whole-vs-whole control', fix: 'Close other GPU work and run again.' }], lines: [] };
+  if (!control.enough) {
+    return { verdict: 'fail', problems: [{ where: 'the graphics card', what: `too few valid GPU timestamp rounds in whole-vs-whole control (${control.validRounds} of at least ${control.minRounds})`, fix: 'Close other GPU work or update the graphics driver and run again.' }], lines: [] };
   }
   const wholeMs = median(control.wholes);
   const noiseMs = Math.max(FLOOR_MS, ...control.deltas.map(Math.abs));
@@ -210,8 +223,19 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
     const res = await pairedABBA(stage, { part: name }, { rounds, reps: sampleReps, quiet, pause });
     told &&= res.told;
     allCounted &&= res.counts;
-    if (!res.deltas.length) {
-      problems.push({ where: `shader part "${name}"`, what: 'GPU timestamps were invalid while measuring this shader part', fix: 'Update the graphics driver or close other GPU work and run again.' });
+    if (!res.enough) {
+      problems.push({ where: `shader part "${name}"`, what: `too few valid GPU timestamp rounds (${res.validRounds} of at least ${res.minRounds}) while measuring this shader part`, fix: 'Update the graphics driver or close other GPU work and run again.' });
+      parts.push({
+        name,
+        belowNoise: false,
+        invalidTiming: true,
+        ms: null,
+        share: null,
+        swappedPipelines: warm.swappedPipelines,
+        swappedShaders: warm.swappedShaders,
+        note: PART_NOTES[name] ?? 'shader-only ablation in game shader',
+        counts: res.counts,
+      });
       continue;
     }
     const raw = median(res.deltas);
@@ -225,7 +249,10 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
       counts: res.counts,
     });
   }
-  parts.sort((a, b) => (!!a.notActive !== !!b.notActive ? (a.notActive ? 1 : -1) : a.belowNoise !== b.belowNoise ? (a.belowNoise ? 1 : -1) : a.belowNoise || a.notActive ? a.name.localeCompare(b.name) : b.ms - a.ms));
+  parts.sort((a, b) => {
+    const rank = (x) => (x.notActive ? 3 : x.invalidTiming ? 2 : x.belowNoise ? 1 : 0);
+    return (rank(a) - rank(b)) || (rank(a) ? a.name.localeCompare(b.name) : b.ms - a.ms);
+  });
 
   const cov = pickItems(frozen.items, MAX_ITEMS);
   const items = [];
@@ -243,8 +270,21 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
     const res = await pairedABBA(stage, { skipBuffers: item.buffers }, { rounds, reps: sampleReps, quiet, pause });
     told &&= res.told;
     allCounted &&= res.counts;
-    if (!res.deltas.length) {
-      problems.push({ where: `item "${item.name}"`, what: 'GPU timestamps were invalid while measuring this item', fix: 'Update the graphics driver or close other GPU work and run again.' });
+    if (!res.enough) {
+      problems.push({ where: `item "${item.name}"`, what: `too few valid GPU timestamp rounds (${res.validRounds} of at least ${res.minRounds}) while measuring this item`, fix: 'Update the graphics driver or close other GPU work and run again.' });
+      items.push({
+        name: item.name,
+        instances: item.instances,
+        triangles: item.triangles,
+        buffers: item.buffers.length,
+        skippedDraws: warm.skippedDraws,
+        keptDraws: warm.keptDraws,
+        belowNoise: false,
+        invalidTiming: true,
+        ms: null,
+        share: null,
+        counts: res.counts,
+      });
       continue;
     }
     const classified = classifyDelta(median(res.deltas), wholeMs, noiseMs);
@@ -259,13 +299,16 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
       counts: res.counts,
     });
   }
-  items.sort((a, b) => (!!a.notActive !== !!b.notActive ? (a.notActive ? 1 : -1) : a.belowNoise !== b.belowNoise ? (a.belowNoise ? 1 : -1) : a.belowNoise ? b.triangles - a.triangles : b.ms - a.ms));
+  items.sort((a, b) => {
+    const rank = (x) => (x.notActive ? 3 : x.invalidTiming ? 2 : x.belowNoise ? 1 : 0);
+    return (rank(a) - rank(b)) || (rank(a) ? b.triangles - a.triangles : b.ms - a.ms);
+  });
 
   await stage.do('priceClear');
   const stageProblems = await stage.problems();
   problems.push(...stageProblems);
 
-  const skippedItems = items.filter((it) => !it.notActive);
+  const skippedItems = items.filter((it) => !it.notActive && !it.invalidTiming);
   const totalTriangles = frozen.items.reduce((sum, it) => sum + it.triangles, 0);
   const skippedTriangles = skippedItems.reduce((sum, it) => sum + it.triangles, 0);
   const itemsCoverage = !frozen.hasStats

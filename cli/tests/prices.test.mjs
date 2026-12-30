@@ -9,7 +9,7 @@ import { create } from '../lib/new.mjs';
 import { MAX_ITEMS, PART_NOTES, abbaDeltas, classifyDelta, formatPrices, measurePrices, median, pickItems } from '../lib/prices.mjs';
 import { build } from '../lib/project.mjs';
 import { Stage } from '../lib/stage.mjs';
-import { applyPart, parseParts, sumTimestamps } from '../web/host.js';
+import { Host, applyPart, parseParts, sumTimestamps } from '../web/host.js';
 import { game } from './kit.mjs';
 
 const g = game();
@@ -197,6 +197,45 @@ test('measurePrices refuses unsupported timestamp-query, handles absent stats, m
   assert.equal(er.itemsCoverage.total, 2);
   assert.equal(er.itemsCoverage.triangleShare, 66.7);
 
+  // 3c. Insufficient valid ABBA rounds (1 valid + remaining invalid/zero) on an idle card fails per part & item without misreporting busy GPU
+  const partRuns = { lamps: 0 }, itemRuns = { 'rock.glb': 0 };
+  const flakyStage = {
+    stands: true,
+    problems: async () => [],
+    do: async (k, arg) => {
+      if (k === 'card') return { fallback: false, name: 'Test GPU', timestamps: true };
+      if (k === 'go') return { gone: arg, over: false };
+      if (k === 'freeze') return { step: 60, passes: 4, draws: 10, instances: 10, triangles: 500, usedPipelines: 2, hasStats: true, items: [{ name: 'rock.glb', buffers: [1000], instances: 1, triangles: 500 }], parts: ['lamps'], inactiveParts: [], markerErrors: [] };
+      if (k === 'priceWarm') return { ok: true, swappedPipelines: arg?.part ? 2 : 0, swappedShaders: arg?.part ? 1 : 0, skippedDraws: arg?.skipBuffers ? 2 : 0, keptDraws: arg?.skipBuffers ? 8 : 10, errors: [] };
+      if (k === 'priceRun') {
+        if (arg?.part === 'lamps') {
+          partRuns.lamps += 1;
+          // First ABBA round (2 B calls) valid, all subsequent B calls inverted/zero
+          if (partRuns.lamps <= 2) return { samples: [{ valid: true, ms: 7.5, reason: null }], drawn: { passes: 4, draws: 10 } };
+          return { samples: [{ valid: false, ms: null, reason: 'inverted timestamp on pass 0' }], drawn: { passes: 4, draws: 10 } };
+        }
+        if (arg?.skipBuffers?.[0] === 1000) {
+          itemRuns['rock.glb'] += 1;
+          if (itemRuns['rock.glb'] <= 2) return { samples: [{ valid: true, ms: 8.0, reason: null }], drawn: { passes: 4, draws: 8 } };
+          return { samples: [{ valid: false, ms: null, reason: 'all-zero GPU timestamps' }], drawn: { passes: 4, draws: 8 } };
+        }
+        return { samples: [{ valid: true, ms: 10.0, reason: null }], drawn: { passes: 4, draws: 10 } };
+      }
+      return true;
+    },
+  };
+  const fr = await measurePrices(flakyStage, { play: null, asked: [], seed: 1n, level: 'medium', size: '320x200', rounds: 3, reps: 1, quiet: async () => 5, pause: async () => {} });
+  assert.equal(fr.verdict, 'fail');
+  assert.equal(fr.counts, true, 'insufficient valid timestamps on an idle card must not be misreported as card busy');
+  assert.doesNotMatch(fr.lines.join('\n'), /something else used the graphics card/);
+  assert.equal(fr.parts[0].ms, null);
+  assert.equal(fr.parts[0].invalidTiming, true);
+  assert.equal(fr.items[0].ms, null);
+  assert.equal(fr.items[0].invalidTiming, true);
+  assert.equal(fr.itemsCoverage.measured, 0);
+  assert.ok(fr.problems.some((p) => /shader part "lamps"/.test(p.where) && /too few valid GPU timestamp rounds/.test(p.what)), JSON.stringify(fr.problems));
+  assert.ok(fr.problems.some((p) => /item "rock\.glb"/.test(p.where) && /too few valid GPU timestamp rounds/.test(p.what)), JSON.stringify(fr.problems));
+
   // 4. Play defaults to midpoint and reports costliest-measured coverage when >12 items
   const manyItems = Array.from({ length: 14 }, (_, i) => ({ name: `rock_${i}.glb`, buffers: [1000 + i * 2], instances: 2, triangles: (i + 1) * 500 }));
   let stepNow = 0;
@@ -322,6 +361,11 @@ impl kit.Game for Play {
       const skipPng = await stage.bare();
       assert.ok((await stage.differ(basePng, skipPng)) > 0, 'skipping ball must change rendered pixels');
 
+      // Exercise priceRun (non-timed in software, and timed smoke check if software adapter ever exposes timestamp-query)
+      const card = await stage.do('card');
+      const runRes = await stage.do('priceRun', { reps: 2, timed: !!card?.timestamps });
+      assert.ok(runRes && runRes.drawn.draws === frozen.draws);
+
       // Restoring whole picture matches baseline pixel-for-pixel
       await stage.do('priceClear');
       const restoredPng = await stage.bare();
@@ -330,6 +374,113 @@ impl kit.Game for Play {
     } finally { await stage.close(); }
   } finally {
     throwAway(at);
+  }
+});
+
+test('freeze() fails on a drawable game that reports orc_problem', async () => {
+  const broken = game(({ swap }) => swap('game/web.blood', 'pub fn c_problem(_h: u64, mut _out: [u8]) -> u32 { 0 }', 'pub fn c_problem(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, std.bytes.of_str("broken draw state")) }'));
+  try {
+    const made = await build(broken.at);
+    assert.ok(made.module, JSON.stringify(made.problems));
+    const stage = await Stage.open(broken.at, made.bytes, { width: 160, height: 100, seed: 1n, level: 'low', card: false, prices: true });
+    try {
+      const frozen = await stage.do('freeze');
+      assert.equal(frozen, null, 'freeze() must refuse a game with orc_problem even when its command stream draws');
+      const probs = await stage.problems();
+      assert.match(JSON.stringify(probs), /broken draw state/);
+    } finally { await stage.close(); }
+  } finally { broken.end(); }
+});
+
+test('Host.runTimed creates timestamp querySet, resolves/copies/maps/unmaps, validates stamps, and destroys resources on clear', async () => {
+  const prev = {
+    gpu: Object.getOwnPropertyDescriptor(globalThis, 'navigator'),
+    buf: globalThis.GPUBufferUsage,
+    tex: globalThis.GPUTextureUsage,
+    map: globalThis.GPUMapMode,
+  };
+  globalThis.GPUBufferUsage = { COPY_DST: 8, COPY_SRC: 4, QUERY_RESOLVE: 512, MAP_READ: 1 };
+  globalThis.GPUTextureUsage = { COPY_DST: 2 };
+  globalThis.GPUMapMode = { READ: 1 };
+  const origNav = globalThis.navigator;
+  Object.defineProperty(globalThis, 'navigator', { value: { gpu: { getPreferredCanvasFormat: () => 'bgra8unorm' } }, configurable: true });
+  try {
+    const log = [];
+    let nextStamps = new BigUint64Array([1_000_000n, 2_250_000n]);
+    let throwInRange = false;
+    const device = {
+      addEventListener() {},
+      createQuerySet(desc) {
+        log.push(['createQuerySet', desc]);
+        return { desc, destroy() { log.push(['destroyQuerySet']); } };
+      },
+      createBuffer(desc) {
+        const b = {
+          desc,
+          async mapAsync(mode, offset, size) { log.push(['mapAsync', mode, offset, size]); },
+          getMappedRange(offset, size) {
+            log.push(['getMappedRange', offset, size]);
+            if (throwInRange) throw Error('boom');
+            return nextStamps.buffer.slice(0, size);
+          },
+          unmap() { log.push(['unmap']); },
+          destroy() { log.push(['destroyBuffer', desc.usage]); },
+        };
+        log.push(['createBuffer', desc]);
+        return b;
+      },
+      createCommandEncoder() {
+        return {
+          beginRenderPass(desc) {
+            log.push(['beginRenderPass', desc.timestampWrites]);
+            return { end() { log.push(['endPass']); } };
+          },
+          resolveQuerySet(qs, first, count, dst, offset) { log.push(['resolveQuerySet', first, count, offset]); },
+          copyBufferToBuffer(src, srcOff, dst, dstOff, size) { log.push(['copyBufferToBuffer', srcOff, dstOff, size]); },
+          finish() { return { cmd: true }; },
+        };
+      },
+      queue: { submit(cmds) { log.push(['submit', cmds.length]); } },
+    };
+    const canvas = { getContext: () => ({ configure() {}, getCurrentTexture: () => ({ createView: () => ({}) }) }) };
+    const host = new Host(device, canvas);
+    host.enablePrices();
+    // 1-pass command stream: pass(1 color target to screen 0, clear=1, rgba=0,0,0,1, depth=0) + end_pass()
+    const words = new Uint32Array([12, 11, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0x3f800000, 0, 19, 0]);
+    const stream = new Uint8Array(words.buffer);
+
+    const ok = await host.runTimed(stream);
+    assert.equal(ok.valid, true);
+    assert.equal(ok.ms, 1.25);
+    assert.equal(ok.drawn.passes, 1);
+    assert.ok(log.some(([k, d]) => k === 'createQuerySet' && d.type === 'timestamp' && d.count === 2));
+    assert.ok(log.some(([k, tw]) => k === 'beginRenderPass' && tw?.beginningOfPassWriteIndex === 0 && tw?.endOfPassWriteIndex === 1));
+    assert.ok(log.some(([k, f, c]) => k === 'resolveQuerySet' && f === 0 && c === 2));
+    assert.ok(log.some(([k, , , s]) => k === 'copyBufferToBuffer' && s === 16));
+    assert.equal(log.filter(([k]) => k === 'unmap').length, 1);
+
+    // Inverted timestamps rejected cleanly
+    nextStamps = new BigUint64Array([5000n, 1000n]);
+    const bad = await host.runTimed(stream);
+    assert.equal(bad.valid, false);
+    assert.equal(bad.ms, null);
+    assert.match(bad.reason, /inverted/);
+    assert.equal(log.filter(([k]) => k === 'unmap').length, 2);
+
+    // unmap still runs when getMappedRange throws
+    throwInRange = true;
+    await assert.rejects(() => host.runTimed(stream), /boom/);
+    assert.equal(log.filter(([k]) => k === 'unmap').length, 3);
+
+    // clear() destroys querySet + resolveBuffer + readBuffer
+    host.clear();
+    assert.equal(log.filter(([k]) => k === 'destroyQuerySet').length, 1);
+    assert.equal(log.filter(([k]) => k === 'destroyBuffer').length, 2);
+  } finally {
+    if (prev.gpu) Object.defineProperty(globalThis, 'navigator', prev.gpu); else Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true });
+    globalThis.GPUBufferUsage = prev.buf;
+    globalThis.GPUTextureUsage = prev.tex;
+    globalThis.GPUMapMode = prev.map;
   }
 });
 

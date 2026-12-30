@@ -747,6 +747,8 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       let stream = null, info = null, drawn = null;
       for (let i = 0; i < 4; i++) {
         const candidate = game.draw(width, height, 1);
+        const why = game.problem();
+        if (why) throw Error(why);
         const meta = streamInfo(candidate);
         drawn = host.run(candidate);
         await host.done();
@@ -754,6 +756,9 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         if (!meta.lifecycleOps.length) { stream = candidate; info = meta; break; }
       }
       if (!stream) throw Object.assign(new Error('this game creates or frees graphics objects in every picture, so one steady picture can\'t be replayed'), { kind: 'card', fix: 'Keep GPU buffers, textures and pipelines alive across frames instead of recreating them every draw.' });
+      words.show(game.words(), width, height);
+      const why = game.problem();
+      if (why) throw Error(why);
       const stats = game.drawStats(), partsInfo = host.parts(info.usedPipelines);
       frozen = { stream, info, drawn, stats, width, height, variants: new Map() };
       return {
