@@ -19,6 +19,14 @@ test('a plain name in a call is found', () => {
     ['joint hand.R 1', 'joint gun 1', 'joint hand.L 2', 'joint belt 3']);
   assert.deepEqual(names('a.shape("Smile", 1.0) ; a.clear_shape("Blink")\nif a.passes_on("arm.R", "Reload", 1.2, [1.2]) || a.done_once("Jump", 0.6) || a.done_on_once("arm.R", "Wave", 0.5) {}'),
     ['shape Smile 1', 'shape Blink 1', 'clip Jump 2', 'joint arm.R 2', 'clip Reload 2', 'joint arm.R 2', 'clip Wave 2']);
+  assert.deepEqual(names('a.stride("Walk", 1.5, 0.8, 0.3)\na.point("shoulder.R", "hand.R", g.at)\na.stop_point("shoulder.R")'), ['clip Walk 1', 'joint shoulder.R 2', 'joint hand.R 2', 'joint shoulder.R 3']);
+});
+
+test('names in actor calls and picture sweeps are looked at', () => {
+  const kit = ['actor', 'reach', 'sweep'].map((f) => fs.readFileSync(path.join(import.meta.dirname, '../../kit', f + '.blood'), 'utf8')).join('\n');
+  const calls = [...kit.matchAll(/^pub fn (?:Actor|Picture)\.(\w+)\((?:mut )?(?:a: Actor|p: Picture), ([^)]*)\)/gm)].map(([, call, takes]) => ({ call, kinds: [...takes.matchAll(/(clip|joint|tip|root|name): str/g)].map((m) => (m[1] === 'name' ? 'shape' : m[1] === 'clip' ? 'clip' : 'joint')), takes }));
+  for (const name of ['stride', 'sweep']) assert.ok(calls.some((c) => c.call === name));
+  for (const { call, kinds, takes } of calls) assert.deepEqual(asked(`a.${call}(${takes.split(', ').map((t) => (/: str$/.test(t) ? '"A"' : '1.0')).join(', ')})`).map((a) => a.kind), kinds, call);
 });
 
 test('whatever isn\'t surely a name is passed over', () => {
