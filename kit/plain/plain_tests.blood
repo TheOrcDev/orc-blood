@@ -979,3 +979,67 @@ test "whatever bytes come as a save, the game stays whole" {
     assert load<KeepsGame>(h, good) == 1
     free<KeepsGame>(h)
 }
+
+struct SceneGame {
+    at: f32 = 0.0
+    stone: bool = false
+    bad_first: bool = false
+}
+impl kit.Game for SceneGame {
+    fn about() -> kit.About { kit.about("Scenes") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, _level: u32) -> Self { SceneGame { bad_first: seed == 99 } }
+    fn scenes() -> Vec<str> { ["far view", "stone room"] }
+    fn scene(mut g: Self, name: str) {
+        if name == "far view" { g.at = 25.0 ; g.bad_first = false }
+        if name == "stone room" { g.stone = true }
+    }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(g.at, 4.0, 10.0), kit.vec3(g.at, 0.0, 0.0), 50.0)
+        if g.bad_first { p.exposure = std.f32.NAN }
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(g.at, 0.0, 0.0), stuff: if g.stone { .Limestone } else { .Plain } })
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.number("at", g.at) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "scenes: about omits when empty, lists when present, resets camera, keeps prior error and scans scene surfaces" {
+    // Games without scenes keep byte-identical orc_about JSON (no "scenes" key).
+    let plain_buf: Vec<u8> = Vec.filled(256, 0u8)
+    let plain_n = about<LampStatsGame>(mut plain_buf)
+    let plain_text = try std.text.from_utf8_slice(plain_buf[0..plain_n.to_u64()])
+    assert plain_text is .Ok(t) && !t.contains("\"scenes\"")
+
+    let buf: Vec<u8> = Vec.filled(256, 0u8)
+    let n = about<SceneGame>(mut buf)
+    let text = try std.text.from_utf8_slice(buf[0..n.to_u64()])
+    assert text is .Ok(t) && t.contains("\"scenes\":[\"far view\",\"stone room\"]")
+
+    // Calling scene updates camera before picture 0 (Run.seen reset) and updates numbers.
+    let h = new_game<SceneGame>(1, 1)
+    scene<SceneGame>(h, std.bytes.of_str("far view"))
+    let cam: [f32; 11] = [0.0; 11]
+    assert camera<SceneGame>(h, mut cam) == 11 && cam[0] == 25.0
+    free<SceneGame>(h)
+
+    // A scene that introduces a pictured surface (Limestone) requests it before the first draw.
+    let h2 = new_game<SceneGame>(1, 1)
+    let w0: Vec<u8> = Vec.filled(128, 0u8)
+    assert want<SceneGame>(h2, 0, mut w0) == 0
+    scene<SceneGame>(h2, std.bytes.of_str("stone room"))
+    let w1: Vec<u8> = Vec.filled(128, 0u8)
+    let wn = want<SceneGame>(h2, 0, mut w1)
+    assert wn > 0
+    let wf = try std.text.from_utf8_slice(w1[0..wn.to_u64()])
+    assert wf is .Ok(f) && f.contains("limestone")
+    free<SceneGame>(h2)
+
+    // An error noted at start stays after scene().
+    let h3 = new_game<SceneGame>(99, 1)
+    scene<SceneGame>(h3, std.bytes.of_str("far view"))
+    let err: Vec<u8> = Vec.filled(256, 0u8)
+    assert problem<SceneGame>(h3, mut err) > 0
+    free<SceneGame>(h3)
+}
