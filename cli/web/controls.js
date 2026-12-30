@@ -45,7 +45,7 @@ export function sample(pad) {
 const labels = ['South', 'East', 'West', 'North', 'LB', 'RB', 'LT', 'RT', 'Select', 'Start', 'Left click', 'Right click', 'Up', 'Down', 'Left', 'Right'];
 const element = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 
-export function controls(about, words, taps, pause) {
+export function controls(about, words, taps, pause, signal) {
   const key = 'orc controls ' + about.name;
   let stored;
   try { stored = localStorage.getItem(key); } catch { /* private browsing */ }
@@ -157,10 +157,12 @@ export function controls(about, words, taps, pause) {
     else if (!capture && b === 0) document.activeElement?.click();
     else if (!capture && b >= 12 && b <= 15) move(b === 12 || b === 14 ? -1 : 1);
   };
-  for (const event of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(event, clear);
-  addEventListener('blur', () => { active = false; clear(); });
-  addEventListener('focus', () => { active = true; });
-  document.addEventListener('visibilitychange', clear);
+  const on = signal ? { signal } : undefined;
+  for (const event of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(event, clear, on);
+  addEventListener('blur', () => { active = false; clear(); }, on);
+  addEventListener('focus', () => { active = true; }, on);
+  document.addEventListener('visibilitychange', clear, on);
+  signal?.addEventListener('abort', () => { if (panel.open) panel.close(); open.remove(); panel.remove(); }, { once: true });
   const api = {
     show() { open.hidden = false; }, poll,
     get open() { return panel.open; }, get actions() { return actions; },

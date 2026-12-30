@@ -230,3 +230,13 @@ test "targets are there once for a mesh, room grows only for what moves, and wha
     a.free(mut c)
     assert a.still.is_empty()
 }
+
+test "a kind whose morph targets didn't fit says so" {
+    let b = of(changing(2, 0))?
+    let c = render.Commands.new()
+    let (fits, tight) = (Crew.new(960, mut c), Crew.new(1200, mut c))
+    tight.still_limit = 0
+    let k0 = fits.add(b, mut c) ?? 99
+    let k1 = tight.add(b, mut c) ?? 99
+    assert !fits.dropped_shapes(k0) && tight.dropped_shapes(k1) && !tight.dropped_shapes(99)
+}

@@ -863,3 +863,39 @@ pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\
     assert.equal(await mute(), 'on');
   } finally { await browser.close(); await o.end(); g.end(); }
 });
+
+test('only an unrequested level may fall back, once, before the first step', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '    pub steps: u32 = 0', '    pub steps: u32 = 0\n    pub level: u32 = 0');
+    swap('game/web.blood', 'std.hot.box_new(Game.new())', 'let g = Game.new() ; g.level = _level ; std.hot.box_new(move g)');
+    swap('game/web.blood', 'place ${g.x}', 'level ${g.level} steps ${g.steps}');
+  }), browser = await launch(), o = await start(g);
+  try {
+    for (const [query, failures, count, level] of [['', 1, 2, 0], ['', 2, 2, null], ['?level=medium', 1, 1, null], ['?level=high', 1, 1, null], ['?level=low', 1, 1, null], ['', 0, 1, 1]]) {
+      const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+      await page.addInitScript((times) => {
+        window.starts = 0;
+        const pop = GPUDevice.prototype.popErrorScope;
+        GPUDevice.prototype.popErrorScope = async function () {
+          const error = await pop.call(this);
+          window.card = this;
+          return ++window.starts <= times ? new GPUOutOfMemoryError('out of space') : error;
+        };
+      }, failures);
+      await page.goto(o.url + query);
+      if (level === null) {
+        assert.ok(await until(() => page.locator('#stop').isVisible()));
+        assert.match(await page.locator('#stop').innerText(), /memory/i);
+      } else {
+        const words = new RegExp('level ' + level + ' steps [1-9]');
+        assert.ok(await until(async () => words.test(await page.locator('#words').innerText())));
+        if (!failures) {
+          await page.evaluate(() => window.card.dispatchEvent(new GPUUncapturedErrorEvent('uncapturederror', { error: new GPUOutOfMemoryError('out of space') })));
+          assert.ok(await until(() => page.locator('#stop').isVisible()));
+        }
+      }
+      assert.equal(await page.evaluate(() => window.starts), count);
+      await page.close();
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
