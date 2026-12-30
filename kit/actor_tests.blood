@@ -395,3 +395,132 @@ test "placement and the first step after a jump leave no prints along the gap" {
         a.jump_to(HOME)
     }
 }
+
+test "shapes start at full weight, interpolate between steps, stay across jumps, clear, and reject odd weights" {
+    let a = actor("fox.glb", 0.7, HOME)
+    // first time: full weight immediately, and last call in one step wins
+    a.shape("Smile", 0.1)
+    a.shape("Smile", 0.2)
+    assert a.seen(1.0).morphs.len() == 1 && a.seen(1.0).morphs[0].weight == 0.2
+    a.step(HOME, AHEAD)
+    assert a.seen(0.0).morphs[0].weight == 0.2 && a.seen(0.5).morphs[0].weight == 0.2 && a.seen(1.0).morphs[0].weight == 0.2
+    // later change interpolates smoothly between steps
+    a.shape("Smile", 0.8)
+    a.step(HOME, AHEAD)
+    assert (a.seen(0.0).morphs[0].weight - 0.2).abs() < 0.0001
+    assert (a.seen(0.5).morphs[0].weight - 0.5).abs() < 0.0001
+    assert (a.seen(1.0).morphs[0].weight - 0.8).abs() < 0.0001
+    // stays until changed, and jump_to doesn't snap an active shape
+    a.step(HOME, AHEAD)
+    assert (a.seen(0.5).morphs[0].weight - 0.8).abs() < 0.0001
+    a.jump_to(vec3(50.0, 0.0, 0.0))
+    a.shape("Smile", 0.4)
+    a.step(vec3(50.0, 0.0, 0.0), AHEAD)
+    assert (a.seen(0.0).morphs[0].weight - 0.8).abs() < 0.0001 && (a.seen(0.5).morphs[0].weight - 0.6).abs() < 0.0001 && (a.seen(1.0).morphs[0].weight - 0.4).abs() < 0.0001
+    // clear_shape removes it and still remembers every name asked for
+    a.clear_shape("Smile")
+    a.clear_shape("Blink")
+    a.step(vec3(50.0, 0.0, 0.0), AHEAD)
+    assert a.seen(1.0).morphs.is_empty() && a.morph_names() == ["Smile", "Blink"]
+    // non-finite weights are caught by odd() and can recover
+    a.shape("Smile", std.f32.NAN)
+    assert a.odd().contains("Smile")
+    a.step(HOME, AHEAD)
+    assert a.odd().contains("Smile")
+    a.shape("Smile", 0.5) ; a.step(HOME, AHEAD) ; a.step(HOME, AHEAD)
+    assert a.odd() == "" && (a.seen(1.0).morphs[0].weight - 0.5).abs() < 0.0001
+    a.shape("Smile", std.f32.INFINITY)
+    assert a.odd().contains("Smile")
+    a.clear_shape("Smile")
+    assert a.odd() == ""
+    // more than 64 shapes at once is never dropped in silence, while clearing one allows reuse and keeps its name visible
+    let crowd = actor("fox.glb", 0.7, HOME)
+    for k in 0..64u32 { crowd.shape("s$k", 0.5) }
+    assert crowd.odd() == ""
+    crowd.clear_shape("s0")
+    crowd.shape("Smiel", 0.5)
+    assert crowd.odd() == "" && crowd.morph_names().contains("Smiel")
+    crowd.shape("s65", 0.5)
+    assert crowd.odd().contains("64")
+    // finite weights clamp to [-4, 4] before interpolation so 8 -> 0 hits 2 halfway and huge opposite values stay finite
+    let clamp = actor("fox.glb", 0.7, HOME)
+    clamp.shape("Smile", 8.0) ; clamp.step(HOME, AHEAD)
+    assert clamp.seen(1.0).morphs[0].weight == 4.0
+    clamp.shape("Smile", 0.0) ; clamp.step(HOME, AHEAD)
+    assert (clamp.seen(0.0).morphs[0].weight - 4.0).abs() < 0.0001 && (clamp.seen(0.5).morphs[0].weight - 2.0).abs() < 0.0001 && clamp.seen(1.0).morphs[0].weight == 0.0
+    clamp.shape("Smile", -3.0e38) ; clamp.step(HOME, AHEAD)
+    clamp.shape("Smile", 3.0e38) ; clamp.step(HOME, AHEAD)
+    assert clamp.odd() == "" && (clamp.seen(0.0).morphs[0].weight + 4.0).abs() < 0.0001 && clamp.seen(0.5).morphs[0].weight.abs() < 0.0001 && (clamp.seen(1.0).morphs[0].weight - 4.0).abs() < 0.0001
+}
+
+test "passes_on, done_once and done_on_once fire on exact steps, never double-fire, and respect overrides" {
+    let a = actor("man.glb", 1.8, HOME)
+    // repeating limb clip: unaffected by pace, fires once per timestamp per round
+    a.pace = 0.0
+    a.play_on("arm", "Swing")
+    let (hits, both) = (0u32, 0u32)
+    for _ in 0..192 {
+        a.play("Walk")
+        a.step(HOME, AHEAD)
+        if a.passes_on("arm", "Swing", 0.8, [0.3]) { hits += 1 }
+        if a.passes_on("arm", "Swing", 0.8, [0.3, 0.7]) { both += 1 }
+        assert !a.done_on_once("arm", "Swing", 0.8) && !a.passes_on("other", "Swing", 0.8, [0.3])
+    }
+    assert hits == 4 && both == 8
+    // stop_on ends both queries immediately
+    a.stop_on("arm")
+    assert !a.passes_on("arm", "Swing", 0.8, [0.3])
+    for _ in 0..15 { a.step(HOME, AHEAD) }
+    // play_on_once: exact step for 0.0, mid, and end; never double-fires; done_on_once stays true once reached
+    let (start_n, mid_n, end_n, done_at): (u32, u32, u32, i32) = (0, 0, 0, -1)
+    a.play_on_once("arm", "Slash")
+    for k in 1..61i32 {
+        a.step(HOME, AHEAD)
+        if a.passes_on("arm", "Slash", 0.5, [0.0]) { start_n += 1 ; assert k == 1 }
+        if a.passes_on("arm", "Slash", 0.5, [0.25]) { mid_n += 1 ; assert k == 15 }
+        if a.passes_on("arm", "Slash", 0.5, [0.5]) { end_n += 1 ; assert k == 30 }
+        if a.done_on_once("arm", "Slash", 0.5) { if done_at < 0 { done_at = k } } else { assert done_at < 0 }
+    }
+    assert start_n == 1 && mid_n == 1 && end_n == 1 && done_at == 30 && a.done_on_once("arm", "Slash", 0.5)
+    // restart after a pause: resets done_on_once and fires passes_on once again
+    a.play_on_once("arm", "Slash")
+    a.step(HOME, AHEAD)
+    assert !a.done_on_once("arm", "Slash", 0.5) && a.passes_on("arm", "Slash", 0.5, [0.0])
+    // laid over by another clip on the same joint before completion: old clip never fires
+    a.play_on_once("arm", "Block")
+    for _ in 0..40 {
+        a.step(HOME, AHEAD)
+        assert !a.passes_on("arm", "Slash", 0.5, [0.25, 0.5]) && !a.done_on_once("arm", "Slash", 0.5)
+    }
+    assert a.done_on_once("arm", "Block", 0.5)
+    // stop_on clears done_on_once
+    a.stop_on("arm")
+    assert !a.done_on_once("arm", "Block", 0.5)
+    // short clip against a step (< 1/60 s): fires on step 1 only, done_on_once true on step 1
+    let b = actor("man.glb", 1.8, HOME)
+    b.play_on_once("arm", "Snap")
+    b.step(HOME, AHEAD)
+    assert b.passes_on("arm", "Snap", 0.005, [0.005]) && b.done_on_once("arm", "Snap", 0.005)
+    b.step(HOME, AHEAD)
+    assert !b.passes_on("arm", "Snap", 0.005, [0.005]) && b.done_on_once("arm", "Snap", 0.005)
+    // body done_once: false until long, true at/after long, resets on again, false on repeating/stay/bad long
+    let c = actor("man.glb", 1.8, HOME)
+    for k in 1..40i32 {
+        c.play_once("Jump")
+        c.step(HOME, AHEAD)
+        assert c.done_once("Jump", 0.5) == (k >= 30)
+        assert !c.done_once("Jump", 0.0) && !c.done_once("Jump", -1.0) && !c.done_once("Jump", std.f32.NAN)
+    }
+    c.again("Jump") ; c.step(HOME, AHEAD)
+    assert !c.done_once("Jump", 0.5)
+    c.play("Walk") ; c.step(HOME, AHEAD)
+    assert !c.done_once("Jump", 0.5) && !c.done_once("Walk", 0.01)
+    c.stay("Jump", 0.5) ; c.step(HOME, AHEAD)
+    assert !c.done_once("Jump", 0.5)
+    // short body one-shot (< STEP)
+    let d = actor("man.glb", 1.8, HOME)
+    d.play_once("Tap") ; d.step(HOME, AHEAD)
+    assert d.passes("Tap", 0.005, [0.005]) && d.done_once("Tap", 0.005)
+    d.play_once("Tap") ; d.step(HOME, AHEAD)
+    assert !d.passes("Tap", 0.005, [0.005]) && d.done_once("Tap", 0.005)
+}

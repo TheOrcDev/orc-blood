@@ -182,3 +182,52 @@ test "a gaze with a tip points the limb and names a missing tip" {
     f.act(b, act)
     assert close(spot(f.place(j(3))), v3(0.0, 2.0, 1.0))
 }
+
+priv fn expressive(many: u64) -> model.Model {
+    let m = heron(crooked())
+    for t in 0..many {
+        let positions: Vec<f32> = Vec.filled(9, 0.0f32)
+        positions[4] = 1.0
+        m.meshes[0].morphs.push(model.Morph { name: if t == 0 { "Smile" } else if t == 1 { "Blink" } else { "shape_$t" }, weight: 0.0, positions, normals: Vec.filled(9, 0.0f32) })
+    }
+    m.morph_count = many
+    m
+}
+
+test "morphs in an act apply statelessly, clamp like Figure.shape, work with stride, and report missing names" {
+    let b = of(expressive(2))?
+    let f = Figure.new(b)
+    // apply, clamp to [-4, 4], and ignore non-finite weights
+    f.act(b, Act { cues: [], morphs: [Morph { name: "Smile", weight: 9.0 }, Morph { name: "Blink", weight: -9.0 }] })
+    assert f.pose.morphs[0] == 4.0 && f.pose.morphs[1] == -4.0
+    f.act(b, Act { cues: [], morphs: [Morph { name: "Smile", weight: 0.6 }, Morph { name: "Blink", weight: std.f32.NAN }] })
+    assert f.pose.morphs[0] == 0.6 && f.pose.morphs[1] == 0.0
+    // next act without morphs on the same Figure leaves nothing behind
+    f.act(b, Act { cues: [] })
+    assert f.pose.morphs[0] == 0.0 && f.pose.morphs[1] == 0.0
+    // matches Figure.shape rule
+    let g = Figure.new(b)
+    assert g.shape(b, "Smile", 0.6) && !g.shape(b, "Smile", std.f32.NAN)
+    g.step(b, DT)
+    f.act(b, Act { cues: [], morphs: [Morph { name: "Smile", weight: 0.6 }] })
+    assert f.pose.morphs[0] == g.pose.morphs[0]
+    // stride keeps morphs from the current act while feet pose from `then`
+    let feet = b.feet()
+    f.stride(b, Act { cues: [Cue { clip: "sway", at: 0.2 }], morphs: [Morph { name: "Smile", weight: 0.75 }] }, feet, Act { cues: [Cue { clip: "sway", at: 0.0 }] }, v3(0.0, 0.0, 0.0), model.Quat {}, 1.0)
+    assert f.pose.morphs[0] == 0.75 && f.pose.morphs[1] == 0.0
+    // diagnostics for missing morph names
+    let .Some(t) = b.lacks(Act { cues: [], morphs: [Morph { name: "Frown", weight: 1.0 }] }, "face.glb") else { assert false ; return }
+    assert t.what == "face.glb has no shape called \"Frown\"." && t.fix == "It has: Smile, Blink."
+    assert b.lacks_morphs(["Smile", "Blink"], "face.glb").is_none()
+    let bare = of(heron(crooked()))?
+    let .Some(none) = bare.lacks_morphs(["Smile"], "bare.glb") else { assert false ; return }
+    assert none.what.contains("shape called \"Smile\"") && none.fix.contains("no shapes at all")
+    // 52 shapes across 10 figures stay fast and exact
+    let full = of(expressive(52))?
+    let many_morphs: Vec<Morph> = [Morph { name: if i == 0 { "Smile" } else if i == 1 { "Blink" } else { "shape_$i" }, weight: (i + 1).to_f32() / 52.0 } for i in 0..52u64]
+    let figs: Vec<Figure> = [Figure.new(full) for _ in 0..10u64]
+    for i in 0..10u64 {
+        figs[i].act(full, Act { cues: [], morphs: many_morphs.clone() })
+        assert (figs[i].pose.morphs[51] - 1.0).abs() < 0.0001
+    }
+}

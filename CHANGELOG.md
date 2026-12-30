@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Actor`: `actor.shape(name, weight)` and `actor.clear_shape(name)` drive `.glb` morph targets deterministically from `step` (interpolated between steps, up to 64 active targets, 8 strongest drawn per mesh, finite weights checked in `Actor.odd()`, unknown names reported with what the file has). `actor.passes_on(joint, clip, long, seconds)` checks timestamp crossings on limb layers (`play_on` / `play_on_once`), and `actor.done_once(clip, long)` / `actor.done_on_once(joint, clip, long)` check whether a one-shot clip has reached `long` seconds. `orc check --quick` validates plain-text shape, `passes_on`, `done_once`, and `done_on_once` names against `.glb` figures.
 - When the picture itself needs more texture memory than the budget, the largest textures lose detail first. If the graphics card runs out of memory before the first picture at the default level, the page tries once at low. Choosing a level rules out a restart, as does starting play.
 - `hero.step_on` and `kit.slide_on` move among solids and over static triangles or a heightfield together.
 - `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
