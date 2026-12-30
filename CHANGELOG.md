@@ -25,6 +25,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.EarlyPress` remembers one press for a few steps until the action is ready.
 - `kit.LockOn` follows a visible target in an aim cone. `kit.Missile` limits each turn, sweeps the flight path for hits and keeps a short trail.
 - `velocity.on_plane(normal)` gives the part of a velocity along a slope or wall.
+- `kit.PackGrid` fits, moves and rotates rectangular items in a bag. Saves keep item ids and reject overlaps.
 
 ### Mended
 
