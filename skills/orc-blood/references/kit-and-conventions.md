@@ -50,7 +50,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `words.blood` | Resolution-independent HUD | `p.words.text`, `.box`, `.bar`, `.key(corner, x, y, size, name)`, `.icon`, `.image`, `.width(size, text)`, `kit.over`, `kit.over_at` (needs `.mouse(.Point).even()`, landscape `width >= height`, `.Middle`/`.Top`/`.Bottom`) |
 | `sound.blood`, `tone.blood` | Procedural + file audio | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { ... })`, `s.mix(.Music, 0.5)`, `.retune`, `.sound`, `.sound_file`, `.loop_file`, `.loop_part`, `.preload`, `.channel` |
 | `effects.blood` | Deterministic VFX | `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, `p.debris` |
-| `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto` |
+| `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto`, `kit.EarlyPress` |
 
 ## Models, figures, and sound pitfalls
 

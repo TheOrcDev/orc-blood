@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.EarlyPress` remembers one press for a few steps until the action is ready.
+
 ## 0.6.0 (2026-12-30)
 
 ### New
