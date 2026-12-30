@@ -310,15 +310,24 @@ priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, turns: [V3], place: V3, mu
                 let on_it = hung.q.of(elbow_way(hung.q.back().of(hangs_to), side))
                 let as_it_hangs = if hanging.length() > 0.01 * a { hanging.unit() } else { on_it }
                 let by_itself = hung.q.of(elbow_way(hung.q.back().of(way.unit()), side))
-                let points = elbow_of(one, i, hung.q, as_it_hangs, by_itself).lerp(elbow_of(two, i, hung.q, as_it_hangs, by_itself), held(e, 0.0, 1.0))
+                let (was, will) = (elbow_of(one, i, hung.q, as_it_hangs, by_itself), elbow_of(two, i, hung.q, as_it_hangs, by_itself))
+                // Between free and held the elbow goes round the arm, and the hinge with it. Which way round is told once, from how the arm hangs, and where both ways
+                // are about as long it is by the outside: told anew at every moment it could change half-way, and the arm would turn over at once.
+                let holds = if one.aims[i] is .Free { two } else { one }
+                let round = angle_about(hangs_to, as_it_hangs, elbow_of(holds, i, hung.q, as_it_hangs, on_it))
+                if round.abs() > 2.5 && round_bone(hangs_to, as_it_hangs, 0.5 * round).dot(hung.q.of(at3(side, 0.0, 0.0))) < 0.0 { round = if round > 0.0 { round - TAU } else { round + TAU } }
+                let changes = one.aims[i] is .Free && !(two.aims[i] is .Free) || two.aims[i] is .Free && !(one.aims[i] is .Free)
+                let points = if changes {
+                    let hung_so = aimed(hangs_to, way).of(as_it_hangs)
+                    round_bone(way, hung_so, much * told_like(angle_about(way, hung_so, elbow_of(holds, i, hung.q, as_it_hangs, by_itself)), round))
+                } else { was.lerp(will, held(e, 0.0, 1.0)) }
                 let knee = between(hung.p, way.unit(), far, a, b, points, by_itself)
                 let (axis, hinge) = (hangs_to.cross(as_it_hangs), way.unit().cross(knee.sub(hung.p)))
                 if hinge.length() < 0.001 * a { hinge = way.unit().cross(points) }
                 // as in a gait, the hinge of a held arm comes from how it was carved; a free one has it where it hangs, and in between it goes over
                 let (above, below) = creases(row.line.view_of(), side)
-                let axis = if axis.length() > 0.000001 { axis.unit() } else { axis }
-                let u = hinged(bent_to, axis.lerp(upper.of(above), much), knee.sub(hung.p), hinge).after(upper)
-                let l = hinged(wrist.sub(elbow), axis.lerp(lower.of(below), much), end.sub(knee), hinge).after(lower)
+                let u = hinged(bent_to, round_bone(bent_to, axis, much * told_like(angle_about(bent_to, axis, upper.of(above)), round)), knee.sub(hung.p), hinge).after(upper)
+                let l = hinged(wrist.sub(elbow), round_bone(wrist.sub(elbow), axis, much * told_like(angle_about(wrist.sub(elbow), axis, lower.of(below)), round)), end.sub(knee), hinge).after(lower)
                 let (turned, fore) = (own(turns, first + 2), if free { lower } else { l })
                 all[first] = Stand { p: hung.p, q: if free { upper } else { u } }
                 all[first + 1] = Stand { p: if free { elbow } else { knee }, q: fore.after(half_twist(row, turned)) }
