@@ -171,7 +171,13 @@ export async function moveOnto(argv) {
       fs.writeFileSync(restFile, encodeRest(skeleton));
       const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
       if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the movements.' }] };
-      if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the movements program ended with ${ran.code ?? ran.signal}`, fix: 'Mend the lines, joints, clips or pose. engine/docs/models.md shows how.' }] };
+      if (ran.code !== 0) {
+        const what = plainly(ran.err.trim().split('\n').at(-1)) || `the movements program ended with ${ran.code ?? ran.signal}`;
+        const fix = / is too (slow|fast) at /.test(what)
+          ? 'Check that the source .glb uses metres. For centimetres, export at 0.01 scale. If the size is right, change the speed.'
+          : 'Mend the lines, joints, clips or pose. engine/docs/models.md shows how.';
+        return { problems: [{ where: `models/${name}.blood`, what, fix }] };
+      }
       let glb;
       try {
         const outStat = fs.lstatSync(outFile, { throwIfNoEntry: false });

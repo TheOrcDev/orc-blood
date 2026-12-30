@@ -374,6 +374,24 @@ test('never overwrites the source file, non-ours targets, or follows symlinks ou
   } finally { other.end(); }
 });
 
+for (const [scale, speed] of [[1, 'slow'], [0.0003, 'fast']]) {
+  test(`a walk too ${speed} for the skeleton suggests checking the source units first`, { skip }, async () => {
+    const { json: doc, bin } = readGlb(buildTwoLegGlb());
+    doc.nodes[0].scale = [scale, scale, scale]; // The joints are in centimetres and need 0.01.
+    const model = game(({ write }) => {
+      write('models/walker.blood', WALKER_BLOOD);
+      write('raw/source.glb', makeGlb(doc, bin));
+    });
+    try {
+      const { code, json } = await model.orc('move', 'walker', '--onto', 'raw/source.glb', '--json');
+      assert.equal(code, 1, JSON.stringify(json));
+      assert.match(json.problems[0].what, new RegExp(`Walk is too ${speed} .*for legs of`));
+      assert.match(json.problems[0].fix, /source .*metres.*speed/);
+      assert.ok(!fs.existsSync(model.file('assets/walker.glb')));
+    } finally { model.end(); }
+  });
+}
+
 test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps copyright, and proves motion numerically', { skip }, async () => {
   const srcBefore = fs.readFileSync(g.file('raw/walker_raw.glb'));
   const { code, json } = await g.orc('move', 'walker', '--onto', 'raw/walker_raw.glb', '--json');
