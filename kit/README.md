@@ -15,6 +15,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
+| `door.blood` | Hinged doors | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open` |
 | `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
@@ -181,6 +182,19 @@ let moved = kit.slide_on(middle, radius, go, velocity, solids, cave)
 - In a heightfield, `cols` and `rows` count vertices. Both must be at least two. The heights go from left to right along +x, then to the next row along +z. They are relative to the origin's height. The spacing in both directions must be positive. Each cell has a diagonal from its corner with least x and z to the one with greatest x and z. A sample gives the point on the triangle and the normal there, or nothing outside the grid.
 - A ray sees the front, as with `hits_triangle`. A swept ball sees either side. Hits at the same distance go to the triangle with the lower number. When walking or sliding, a solid wins a tie with a triangle. Keep the order of moving solids steady between steps.
 - On static ground, `hero.stands_on` and `moved.ground` count triangles starting at `solids.len()`. Read `hero.ground_surface` while on the ground to get the tag and grip without indexing the list of solids.
+
+## Hinged doors
+
+The hinge is at floor level. At zero yaw the door extends along +x. Start with `kit.hinge_door(jamb, 1.2, 2.2, 0.12, 0.0)`. In each step keep the same slot in the collision list.
+
+```blood
+if use_door { let _ = door.toggle(feet) }
+if kick { let _ = door.force_open(feet, 12.0, 5.0) }
+door.step()
+level[slot] = door.solid()
+```
+
+A locked door needs `unlock()` or enough damage to spend a positive `lock_hp`. A zero stop on one side lets it swing only the other way. `is_open()` means more than 0.25 radians from shut.
 
 ## Locks
 
