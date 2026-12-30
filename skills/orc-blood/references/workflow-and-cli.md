@@ -66,8 +66,9 @@ see mid                                 # render checkpoint at this step during 
 see at 3s finish                        # render checkpoint at 3s during orc check
 ```
 
-### `orc speed [PLAY] [--at TIME]... [--level low|medium|high] [--size 1920x1080] [--least 60] [--seed N] [--json]`
-Measures pictures per second, slowest frame (`p99` frame interval), median frame work (`own` ms, including `step`, `draw`, and `words`), and CPU share at 60 fps on this computer's real graphics card without a window (always at a fixed level). With a play, measures at `--at` moments (or 25%, 50%, and 75% by default); `--seed` is only for runs without `PLAY`; `--least 60` fails if any moment drops below that rate. **Loads this computer's real graphics card fully: ask the person first, and never run it on a stranger's game.**
+### `orc speed [PLAY] [--at TIME]... [--level low|medium|high] [--scene NAME] [--size 1920x1080] [--least 60] [--seed N] [--prices] [--json]`
+Measures pictures per second, slowest frame (`p99` frame interval), median frame work (`own` ms, including `step`, `draw`, and `words`), and CPU share at 60 fps on this computer's real graphics card without a window (always at a fixed level). With a play, measures at `--at` moments (or 25%, 50%, and 75% by default); `--seed` and `--scene` are only for runs without `PLAY` (a play sets its own); `--least 60` fails if any moment drops below that rate. **Loads this computer's real graphics card fully: ask the person first, and never run it on a stranger's game.**
+- `--prices`: freezes one settled steady picture (default `1s` without a play, or play midpoint with a play; at most one `--at`, not with `--least`) and runs paired ABBA WebGPU timestamp-query ablations across marked WGSL shader parts (`// part: NAME => REPLACEMENT` ... `// end: NAME`) and the costliest drawn shapes, models, and figures (`orc_draw_stats.items`). Suppresses below-noise deltas in both text and `--json`.
 
 ### `orc sound [NAME...] [--json]`
 Synthesizes and measures every game sound (duration, peak, loudness, low/mid/high balance, laptop speaker clarity, clipping/silence/ticks). Emits a `LOOK` hint when a game preloads more than 8 cues or more than 10 MB of sound files behind the loading page. Passing sound names also writes `.png` waveform/spectrum plots and `.wav` files into `.orc/sound/`.

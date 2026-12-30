@@ -24,6 +24,7 @@ fn bright(uv: vec2f) -> f32 { return textureSampleLevel(picture, smooth_, uv, 0.
 @fragment fn fs(p: Spot) -> @location(0) vec4f {
   let one = 1.0 / vec2f(textureDimensions(picture));
   let here = textureSampleLevel(picture, smooth_, p.uv, 0.0);
+  // part: smooth edges => return vec4f(here.rgb, 1.0);
   let c = here.a;
   let n = bright(p.uv + vec2f(0.0, -one.y)); let s = bright(p.uv + vec2f(0.0, one.y));
   let w = bright(p.uv + vec2f(-one.x, 0.0)); let e = bright(p.uv + vec2f(one.x, 0.0));
@@ -75,4 +76,5 @@ fn bright(uv: vec2f) -> f32 { return textureSampleLevel(picture, smooth_, uv, 0.
   let lonely = smoothstep(0.0, 1.0, clamp(abs(around - c) / range, 0.0, 1.0));
   let smooth_color = textureSampleLevel(picture, smooth_, p.uv + across * max(shift, lonely * lonely * 0.7), 0.0).rgb;
   return vec4f(smooth_color * gain + grain, 1.0);
+  // end: smooth edges
 }

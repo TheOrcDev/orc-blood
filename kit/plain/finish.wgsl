@@ -19,7 +19,9 @@ struct Spot {
 fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c < vec3f(0.0031308)); }
 
 @fragment fn fs(p: Spot) -> @location(0) vec4f {
+  // part: glow composite => let around = vec3f(0.0);
   let around = textureSampleLevel(glow, smooth_, p.uv, 0.0).rgb * frame.tone.y;
+  // end: glow composite
   // a little darker towards the corners, so that the eye stays in the middle
   let off = p.uv - 0.5;
   let gain = frame.tone.x * (1.0 - 0.45 * dot(off, off));

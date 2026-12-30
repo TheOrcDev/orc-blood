@@ -111,6 +111,8 @@ struct Painter {
     level: u32
     /// Indices in each mesh: the built-in ones, then the game's own, then its models.
     counts: Vec<u32>
+    /// Instances drawn of each mesh in the last picture, for `draw_stats`.
+    last_counts: Vec<u32> = []
     own: u32 = 0
     /// The meshes of each model, once its file has come: one for all that has no pictures, and one for each material with some.
     models: Vec<Vec<u32>>
@@ -632,7 +634,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
 
     // things of one shape stand together, so each shape is one draw
     let sorted: Vec<Vec<u64>> = []
-    for _ in p.counts { sorted.push([]) }
+    p.last_counts.clear()
+    for _ in p.counts { sorted.push([]) ; p.last_counts.push(0) }
     for i in 0..picture.things.len() {
         for m in p.meshes_of(picture.things[i].shape) { if p.counts[m.to_u64()] > 0 { sorted[m.to_u64()].push(i) } }
     }
@@ -667,6 +670,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             }
             if casts { casting = count }
         }
+        p.last_counts[m] = count
         if count > 0 {
             let d = Draw { mesh: m.to_u32(), count, casting, first, opens }
             if p.glassy[m] { panes.push(d) } else { draws.push(d) }

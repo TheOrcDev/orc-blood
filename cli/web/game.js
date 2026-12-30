@@ -456,6 +456,14 @@ export class Game {
         throw new GameError('orc_draw_stats.things does not have the form of the contract', 'It needs non-negative integers: total, seen.');
       }
     }
+    if (v.items !== undefined) {
+      if (!Array.isArray(v.items) || !v.items.every((it) => it && typeof it === 'object' && !Array.isArray(it)
+        && typeof it.name === 'string' && it.name.length > 0
+        && Array.isArray(it.buffers) && it.buffers.length > 0 && it.buffers.every((b) => Number.isInteger(b) && b > 0 && b < (1 << 20))
+        && Number.isInteger(it.instances) && it.instances >= 0 && Number.isInteger(it.triangles) && it.triangles >= 0)) {
+        throw new GameError('orc_draw_stats.items does not have the form of the contract', 'Each item needs a name, a non-empty list of buffer numbers, instances and triangles.');
+      }
+    }
     return v;
   }
   /** Whether the module exports opt-in scene inspection (`orc_inspect`). */
