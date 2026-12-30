@@ -277,3 +277,21 @@ test "a narrow walker also needs room for its middle" {
     w.lead_to(vec3(0.0, 0.0, 2.0))
     assert w.far(vec3(0.0, 0.0, -2.0)).is_none()
 }
+
+test "come down five stairs built on the room floor" {
+    let level = room(16.0, 16.0, 2.4, 0.6)
+    for k in 0..5u32 {
+        let high = 0.18 * (k + 1).to_f32()
+        level.push(block(vec3(0.0, high * 0.5, -3.25 - k.to_f32() * 0.5), vec3(6.0, high, 0.5)))
+    }
+    level.push(block(vec3(0.0, 0.45, -6.75), vec3(6.0, 0.9, 2.5)))
+    let w = ways(level, 0.4)
+    let top = vec3(-0.75, 0.9, -6.2)
+    let goal = vec3(0.0, 0.0, 3.5)
+    w.lead_to(goal)
+    // As the feet pass over the last tread they still rest on the edge of the next one up.
+    assert w.far(vec3(-0.49, 0.36, -3.48)).is_some()
+    assert w.far(vec3(-0.49, 0.18, -3.25)).is_some()
+    assert walks(mut w, top, goal, level, 360).is_some()
+    assert walks(mut w, goal, top, level, 360).is_some()
+}

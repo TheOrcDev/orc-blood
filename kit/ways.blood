@@ -180,13 +180,14 @@ priv fn Ways.lay(mut w: Ways, f: u32) {
     for z in 0..SIDE { for x in 0..SIDE {
         let (mx, mz) = (w.from_x + ((fx * SIDE + x).to_f32() + 0.5) * w.cell, w.from_z + ((fz * SIDE + z).to_f32() + 0.5) * w.cell)
         let floors: u64 = 0
-        let last = -1.0e9f32
-        for y in w.grounds(mx, mz, near) {
+        let heights = w.grounds(mx, mz, near)
+        for h in 0..heights.len() {
             if floors >= MOST_FLOORS { break }
-            // two tops at one height are one floor
-            if y - last < 0.02 { continue }
+            let y = heights[h]
+            // A low step and the floor under it are one place. Count only the top,
+            // or the way can lead to the floor while the walker stands on the step.
+            if h + 1 < heights.len() && heights[h + 1] - y <= w.step_high() { continue }
             let .Some(s) = w.stands(vec3(mx, y, mz), near) else { continue }
-            last = y
             floors += 1
             w.spots.push(s)
         }
@@ -301,7 +302,8 @@ pub fn Ways.lead_to(mut w: Ways, goal: Vec3) {
     let waiting: u64 = 1
     let far: u32 = 0
     while waiting > 0 && far <= most {
-        let now = std.mem.replace(mut heaps[(far % 15).to_u64()], [])
+        let slot = (far % 15).to_u64()
+        let now = std.mem.replace(mut heaps[slot], [])
         waiting -= now.len()
         for (n, nx, nz) in now {
             if w.spots[n.to_u64()].far != far { continue }
@@ -320,6 +322,9 @@ pub fn Ways.lead_to(mut w: Ways, goal: Vec3) {
                 waiting += 1
             }
         }
+        // A step costs 10 or 14, never 15. This slot is free until the next round.
+        now.clear()
+        heaps[slot] = now
         far += 1
     }
 }
