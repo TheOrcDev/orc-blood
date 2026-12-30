@@ -528,7 +528,7 @@ export function movesCheck(bytes, { clips = null } = {}) {
       had.set(i, v);
       return v.out;
     };
-    const bones = skeleton(json), skin = skinned(glb, bones, read), it = atRest(bones, skin, clips, feetSaid(json)?.map((i) => json.skins[0].joints[i]).filter((j) => index(j, bones.n)).slice(0, MOST.feet), armsSaid(json).filter((arm) => arm.every((j) => index(j, bones.n))));
+    const bones = skeleton(json), skin = skinned(glb, bones, read), it = atRest(bones, skin, clips, all.some((a) => !clips?.some((c) => c.name === a.name)), feetSaid(json)?.map((i) => json.skins[0].joints[i]).filter((j) => index(j, bones.n)).slice(0, MOST.feet), armsSaid(json).filter((arm) => arm.every((j) => index(j, bones.n))));
     const known = new Map((clips ?? []).map((c) => [c.name, c]));
     for (const [i, a] of all.slice(0, MOST.clips).entries()) {
       const name = named(a.name) || `clip ${i}`, own = known.get(a.name) ?? null;
@@ -565,8 +565,8 @@ export function armsSaid(json) {
   const said = json.skins?.[0]?.extras?.arms, joints = json.skins?.[0]?.joints ?? [];
   return Array.isArray(said) && said.length <= 16 && said.every((arm) => Array.isArray(arm) && arm.length === 3 && arm.every((i) => index(i, joints.length)) && new Set(arm).size === 3) ? said.map((arm) => arm.map((i) => joints[i])) : [];
 }
-/** All that stays the same from clip to clip. */
-function atRest(bones, skin, clips, said, named) {
+/** All that stays the same from clip to clip. `others`: whether there are clips that nothing is known of, as orc move keeps them. */
+function atRest(bones, skin, clips, others, said, named) {
   const world = new Float64Array(bones.n * 12), m = new Float64Array(skin.slots * 12), rest = new Float32Array(skin.corners * 3), holder = new Uint16Array(skin.corners);
   stand(bones, bones.rest, world);
   palette(skin, world, m);
@@ -582,7 +582,8 @@ function atRest(bones, skin, clips, said, named) {
     if (!all) { all = new Uint8Array(bones.n); all[of] = 1; for (const i of bones.order) if (bones.up[i] >= 0 && all[bones.up[i]]) all[i] = 1; below.set(of, all); }
     return all[j] === 1;
   };
-  const feet = clips ? [...new Set(clips.flatMap((c) => c.held.filter((h) => h.on === undefined).map((h) => h.node)))].filter((j) => index(j, bones.n)) : said ?? feetOf(bones, world, holder, rest, skin.corners, low, tall), isFoot = new Set(feet);
+  const held = (clips ?? []).flatMap((c) => c.held.filter((h) => h.on === undefined).map((h) => h.node)).filter((j) => index(j, bones.n));
+  const feet = [...new Set([...held, ...(others ? said ?? feetOf(bones, world, holder, rest, skin.corners, low, tall) : [])])], isFoot = new Set(feet);
   // the top of its leg: as far up as no other foot hangs on it (its own heel may be held as well), and no shoulder blade
   const tops = new Map(feet.map((f) => {
     let top = f;

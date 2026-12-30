@@ -25,6 +25,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A mouse click leaves a finger's press alone. With `.touch()` a finger can aim again after the tab was hidden or a mouse button went up unseen. Escape also drops clicks the game has not seen yet.
 - A moving camera could tremble while a hit held the game still. Use `eye.seen(hit.between(p))` in place of `eye.seen(p.between)` before `hit.seen`.
 - A loop released while the sound device sleeps now ends. `window.orcSound.stats()` counts loops the device could not buffer and sounds still waiting when the game stops as unavailable.
+- `orc move` leaves a figure its feet when clips stay from the source file. It named only those that the new clips hold: after a new wave of the hand `orc model` said that it had no feet, `Walk` lost its steps, and nobody looked at how it walks.
 
 ## 0.4.0 (2026-12-30)
 
