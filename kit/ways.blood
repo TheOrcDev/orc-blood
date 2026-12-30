@@ -54,7 +54,7 @@ priv const MOST_WAY_FIELDS: u32 = 256
 /// Heights one above the other in one cell: floors, bridges, roofs.
 priv const MOST_FLOORS: u64 = 4
 /// So much room over the ground whoever walks needs, metres.
-priv const TALL: f32 = 1.6
+const TALL: f32 = 1.6
 priv const BESIDE: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)]
 /// For a slanting step: the two straight ones beside it.
 priv const CORNERS: [(u64, u64); 4] = [(0, 2), (1, 2), (0, 3), (1, 3)]
@@ -339,6 +339,13 @@ pub fn Ways.far(w: Ways, at: Vec3) -> Option<f32> {
     let .Some(n) = w.under(at, true) else { return .None }
     .Some(w.spots[n.to_u64()].far.to_f32() * w.cell * 0.1)
 }
+/// As `far`, but finer than a cell where nothing is in between.
+fn Ways.far_close(w: Ways, at: Vec3) -> Option<f32> {
+    let .Some(f) = w.far(at) else { return .None }
+    // counted from middle to middle of the cells, along eight ways: that much it can be too long
+    .Some((f - w.cell * 1.5).max(w.goal.minus(at).level().length()))
+}
+fn Ways.leads_to(w: Ways) -> Vec3 { w.goal }
 /// Which way to go from here, 1 long and level. `Vec3 {}` at the goal, and where there is no way.
 pub fn Ways.from(w: Ways, at: Vec3) -> Vec3 {
     let .Some(n) = w.under(at, true) else { return Vec3 {} }
@@ -416,43 +423,49 @@ pub fn apart_all(radius: f32, places: [Vec3]) -> Vec<Vec3> {
         for k in 0..places.len() { out[k] = apart(k, radius, places) }
         return out
     }
-    // Many cells share a drawer, so each place also keeps its cell.
-    let drawers: u64 = 64
-    while drawers < places.len() * 2 { drawers *= 2 }
-    let first: Vec<u32> = Vec.filled(drawers, NO_SPOT)
-    let next: Vec<u32> = Vec.filled(places.len(), NO_SPOT)
-    let cells: Vec<(i32, i32)> = Vec.filled(places.len(), (0i32, 0i32))
-    for k in 0..places.len() {
-        let p = places[k]
-        if !p.is_finite() { continue }
-        let cell = ((p.x / wide).floor().to_i32(), (p.z / wide).floor().to_i32())
-        let d = drawer(cell.0, cell.1, drawers)
-        cells[k] = cell
-        next[k] = first[d]
-        first[d] = k.to_u32()
-    }
     // Number after number gives its part to all beside it. So each adds up its parts in the order of `apart`, and rounds the same.
+    let (cells, near) = (cells_of(wide, places), Vec.new<u32>())
     for j in 0..places.len() {
-        let at = places[j]
-        if !at.is_finite() { continue }
-        let (cx, cz) = cells[j]
-        for x in cx - 1..cx + 2 {
-            for z in cz - 1..cz + 2 {
-                let n = first[drawer(x, z, drawers)]
-                while n != NO_SPOT {
-                    let k = n.to_u64()
-                    n = next[k]
-                    if k == j || cells[k].0 != x || cells[k].1 != z { continue }
-                    out[k] = out[k].plus(gives(k, places[k], at, room))
-                }
-            }
-        }
+        cells.near(j, mut near)
+        for n in near { let k = n.to_u64() ; out[k] = out[k].plus(gives(k, places[k], places[j], room)) }
     }
     for k in 0..out.len() { out[k] = out[k].times(2.0) }
     out
 }
+/// Places sorted into square cells. Many cells share a drawer, so each place also keeps its cell. One that is no number is in none.
+struct Cells { drawers: u64, first: Vec<u32>, next: Vec<u32>, of: Vec<Option<(i32, i32)>> }
+fn cells_of(wide: f32, places: [Vec3]) -> Cells {
+    let drawers: u64 = 64
+    while drawers < places.len() * 2 { drawers *= 2 }
+    let c = Cells { drawers, first: Vec.filled(drawers, NO_SPOT), next: Vec.filled(places.len(), NO_SPOT), of: Vec.filled(places.len(), Option<(i32, i32)>.None) }
+    for k in 0..places.len() {
+        let p = places[k]
+        if !p.is_finite() { continue }
+        let (x, z) = ((p.x / wide).floor().to_i32(), (p.z / wide).floor().to_i32())
+        let d = drawer(x, z, drawers)
+        c.of[k] = .Some((x, z))
+        c.next[k] = c.first[d]
+        c.first[d] = k.to_u32()
+    }
+    c
+}
+/// The numbers of all others in its cell and the eight round it.
+fn Cells.near(c: Cells, j: u64, mut out: Vec<u32>) {
+    out.clear()
+    let .Some((cx, cz)) = c.of[j] else { return }
+    for x in cx - 1..cx + 2 {
+        for z in cz - 1..cz + 2 {
+            let n = c.first[drawer(x, z, c.drawers)]
+            while n != NO_SPOT {
+                let k = n.to_u64()
+                if k != j && c.of[k] == .Some((x, z)) { out.push(n) }
+                n = c.next[k]
+            }
+        }
+    }
+}
 /// Whether f32 still tells neighbours apart in cells so wide. Beyond that everybody is asked by themselves.
-priv fn in_cells(wide: f32, places: [Vec3]) -> bool {
+fn in_cells(wide: f32, places: [Vec3]) -> bool {
     if !wide.is_finite() { return false }
     for p in places { if p.is_finite() && !((p.x / wide).abs() < 100000.0 && (p.z / wide).abs() < 100000.0) { return false } }
     true
@@ -460,7 +473,7 @@ priv fn in_cells(wide: f32, places: [Vec3]) -> bool {
 priv fn drawer(x: i32, z: i32, drawers: u64) -> u64 { ((x.to_i64() * 73856093) ^ (z.to_i64() * 19349663)).abs().to_u64() % drawers }
 
 /// How far the one at `at`, number `k`, gives way to one at `other`.
-priv fn gives(k: u64, at: Vec3, other: Vec3, room: f32) -> Vec3 {
+fn gives(k: u64, at: Vec3, other: Vec3, room: f32) -> Vec3 {
     let off = at.minus(other)
     // Most of a crowd is far away along one axis already: that needs no root. A place that is no number ends here, too.
     if !(off.x.abs() < room && off.z.abs() < room) || !(off.y.abs() <= TALL) { return Vec3 {} }

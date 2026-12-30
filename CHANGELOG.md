@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.pack(radius)`: a crowd that gathers round a goal and comes to rest. `Ways.from` with `kit.apart` or `kit.apart_all`, as the guide had it, is right on the way, but pressed together at a goal the walkers tremble for ever and stand in each other. A pack in the game's state remembers who has arrived: `let go = g.pack.step(g.ways, places)`, `g.pack.looks(k)`, `g.pack.arrived(k)` (`engine/kit/README.md`, "A crowd at a goal"). `apart` and `apart_all` stay as they are, and so do games that use them.
+
 ### Mended
 
 - The example warrior's leap and fall: in the leap both arms swing the hammer up to the chest on the way through the air, where they held it still, and it sinks a moment after the feet land. In the fall the palm meets the ground, not the fist. Its test asks for each of these.
