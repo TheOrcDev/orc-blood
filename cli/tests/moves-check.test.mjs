@@ -1,5 +1,6 @@
 // What orc says of how a figure moves: one that goes as it should is silent, and the same one broken in one place is told in words. Needs no tools.
 import assert from 'node:assert/strict';
+import { MOVE_GENERATOR } from '../lib/skeleton.mjs';
 import { test } from 'node:test';
 import { isRound, movesCheck, paces } from '../lib/moves-check.mjs';
 
@@ -65,10 +66,10 @@ const told = (bytes, clips = [WALK]) => movesCheck(bytes, { clips }).hints.map((
 /** One clip that no foot is held in. */
 const one = (name, more) => figure({ joints: JOINTS, skin: SKIN, triangles: TRIANGLES, clips: [{ name, seconds: 1, ...more }] }), free = (name, more = {}) => [{ name, speed: 0, held: [], ...more }];
 /** An arm of a metre that lies along z, with one joint in its middle; `soft`: over which part of it the skin goes from the one joint to the other. */
-const arm = (soft, turn, thick = 0.08, side = 1, rings = 60) => {
+const arm = (soft, turn, thick = 0.08, side = 1, rings = 60, change) => {
   const skin = [], triangles = [];
   pipe([0, 1, -0.5], [0, 1, 0.5], thick, rings, (u) => { const s = Math.max(0, Math.min(1, (u - 0.5) / soft + 0.5)); return s === 0 ? [[0, 1]] : s === 1 ? [[1, 1]] : [[1, s], [0, 1 - s]]; }, skin, triangles, side);
-  return figure({ joints: [{ name: 'upper', up: -1, at: [0, 1, -0.5] }, { name: 'lower', up: 0, at: [0, 1, 0] }], skin, triangles, clips: [{ name: 'Bend', seconds: 1, turn: { lower: turn } }] });
+  return figure({ joints: [{ name: 'upper', up: -1, at: [0, 1, -0.5] }, { name: 'lower', up: 0, at: [0, 1, 0] }], skin, triangles, clips: [{ name: 'Bend', seconds: 1, turn: { lower: turn } }] }, change);
 };
 const about = (x, y, z, degrees) => { const a = degrees * Math.PI / 360; return [x * Math.sin(a), y * Math.sin(a), z * Math.sin(a), Math.cos(a)]; };
 
@@ -143,6 +144,16 @@ test('a round that jumps at its seam, in place or in speed; what plays once may 
   assert.match(told(one('Strike', away), free('Strike', { round: true })).join(), /it jumps/);
   assert.deepEqual(told(one('Idle', away), free('Idle', { round: false })), []);
   assert.deepEqual(['Idle', 'walkCycle', 'Run_2', 'tail loop', 'StandUp', 'Jump', 'WalkStart', 'Runaway', 'Wave', ''].map((name) => isRound({ name })), [true, true, true, true, false, false, false, false, false, false]);
+});
+
+test('orc move suggests adjusting the imported skin when a joint squeezes it', () => {
+  const turn = (t) => about(0, 0, 1, 179 * Math.sin(Math.PI * t));
+  const advice = (change) => movesCheck(arm(0.9, turn, 0.08, 4, 60, change), { clips: free('Bend') })
+    .hints.find((h) => h.what.includes('squeezed')).fix;
+  const moved = advice((doc) => { doc.asset.generator = MOVE_GENERATOR; });
+  assert.match(moved, /Turn that joint less.*skin weights.*source/);
+  assert.doesNotMatch(moved, /thick/);
+  assert.match(advice(), /thick/);
 });
 
 test('a joint that is torn off, and one that is turned over', () => {

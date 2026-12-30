@@ -15,6 +15,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- For stretched or squeezed skin, `orc move` now suggests turning the joint less or adjusting the source model's skin weights.
 - When a gait is too fast or too slow, `orc move` now suggests checking the source model's units before changing the speed.
 - `orc move` reads nodes that are placed with a matrix, as some programs write them, and writes them as place, turn and size. Only a slanted one is refused.
 - `orc move`: a clip that is replaced takes its numbers out of the file. Before, the file grew with every run over a clip of the same name.
