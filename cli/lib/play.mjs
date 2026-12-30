@@ -9,15 +9,17 @@ import { runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
 
 export const help = `orc play FILE... [--watch NAMES] [--every TIME] [--json]
-orc play --auto [--for TIME] [--seed N] [--level low|medium|high] [--write FILE]
+orc play --auto [--for TIME] [--seed N] [--level low|medium|high] [--scene NAME] [--write FILE]
 orc play --forget FILE...
   Plays a written play and says whether every expect line came true. The same input gives the same result every time;
   orc plays it twice to be sure. A play that passed is kept: orc check plays it again from then on. --forget ends that.
   --watch score,ship.x   shows these numbers every second, or every --every steps
   --auto                 the game's own simple player plays until the game is won or lost, 5 minutes at most
+  --scene NAME           with --auto: begin in one of the game's named scenes
   --write FILE           writes what it did as a play. Written again, it keeps the expect and wait lines that you put at its end
 What a play can say:
   seed 7                                  hold thrust+left 60             (60 steps are a second; 1s is the same)
+  scene crowd                             optional named scene (before the first step, alongside seed and level)
   wait 2s                                 hold thrust 60 look 90 0        (degrees right and up, over that time:
                                           held keys go on, so one walks a bow. wait 30 look 90 0 turns on the spot)
   tap restart                             until state = won within 60s hold thrust
@@ -56,7 +58,7 @@ const table = (rows) => {
 };
 
 export async function play(argv) {
-  const { named, plain } = options(argv, { watch: true, every: true, auto: false, for: true, seed: true, level: true, write: true, forget: false });
+  const { named, plain } = options(argv, { watch: true, every: true, auto: false, for: true, seed: true, level: true, scene: true, write: true, forget: false });
   const game = findGame();
   const time = (word, name) => readSteps(word) ?? (() => { throw stopped(`--${name} ${word} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })();
   if (named.forget) {
@@ -68,7 +70,7 @@ export async function play(argv) {
     return { verdict: 'pass', forgotten: out, lines: out.map((n) => `forgotten: ${n}. The file is still there, and orc check doesn't play it any more.`) };
     });
   }
-  if (!named.auto) for (const k of ['for', 'seed', 'level', 'write']) if (named[k] !== undefined) throw stopped(`--${k} goes only with --auto`, k === 'seed' || k === 'level' ? `Write it into the play: ${k} ${named[k]}` : 'See: orc help play');
+  if (!named.auto) for (const k of ['for', 'seed', 'level', 'scene', 'write']) if (named[k] !== undefined) throw stopped(`--${k} goes only with --auto`, ['seed', 'level', 'scene'].includes(k) ? `Write it into the play: ${k} ${named[k]}` : 'See: orc help play');
   if (named.auto ? plain.length : !plain.length) throw stopped(named.auto ? '--auto plays by itself and takes no file' : 'it does not say which play', 'For example: orc play plays/win.play, or orc play --auto');
   const watch = named.watch?.split(',').filter(Boolean) ?? [], every = named.every ? time(named.every, 'every') : STEPS;
   if (named.seed !== undefined && !/^\d+$/.test(named.seed)) throw stopped('a seed is a whole number', 'For example: --seed 7');
@@ -80,14 +82,15 @@ export async function play(argv) {
     if (!own) return bad;
     const { module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so nothing was played.'] };
-    if (named.auto) return byItself(game, module, { watch, every, most: named.for ? time(named.for, 'for') : 5 * 60 * STEPS, seed: BigInt(named.seed ?? 1), level: LEVELS[named.level ?? 'medium'], write: named.write, own });
+    if (named.auto) return byItself(game, module, { watch, every, most: named.for ? time(named.for, 'for') : 5 * 60 * STEPS, seed: BigInt(named.seed ?? 1), level: LEVELS[named.level ?? 'medium'], scene: named.scene ?? null, write: named.write, own });
     const all = [], lines = [], wrong = [], list = kept(game);
     for (const p of plays) {
       const bad = badLines(p);
-      const r = bad.length ? { verdict: 'fail', problems: bad, judged: [], steps: 0, watched: [] } : await runPlay(game, module, p, { name: p.name, watch, every });
+      const r = bad.length ? { verdict: 'fail', problems: bad, judged: [], steps: 0, watched: [] } : await runPlay(game, module, p, { name: p.name, watch, every, saves: true });
       wrong.push(...r.problems);
+      if (r.look) lines.push(`LOOK   ${p.name}: ${r.look}`);
       const { verdict } = r;
-      all.push({ play: p.name, verdict, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, expected: r.judged, ...(watch.length && { watched: r.watched }), memory: r.memory });
+      all.push({ play: p.name, verdict, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, expected: r.judged, ...(r.look && { look: r.look }), ...(watch.length && { watched: r.watched }), memory: r.memory });
       lines.push(`${{ pass: 'ok     ', fail: 'WRONG  ', void: 'nothing' }[verdict]}  ${p.name}: ${r.steps} steps (${clock(r.steps)}), ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`, ...table(r.watched));
       if (r.numbers) lines.push(`  at the end: ${Object.entries(r.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
       if (verdict === 'pass') {
@@ -126,15 +129,16 @@ function before(game, write) {
   return { own };
 }
 
-async function byItself(game, module, { watch, every, most, seed, level, write, own }) {
-  const r = await runPlay(game, module, { seed, level, orders: [], wrong: [] }, { name: 'the game\'s own player', watch, every, auto: most });
+async function byItself(game, module, { watch, every, most, seed, level, scene, write, own }) {
+  const r = await runPlay(game, module, { seed, level, scene, orders: [], wrong: [] }, { name: 'the game\'s own player', watch, every, auto: most, saves: !scene });
   const state = r.numbers?.state, problems = [...r.problems];
   const lines = [`${r.steps} steps (${clock(r.steps)}): ${state ?? 'stopped'}`, ...table(r.watched)];
   if (r.numbers) lines.push(`  at the end: ${Object.entries(r.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  if (r.look) lines.push(`LOOK   ${r.look}`);
   if (!problems.length && state !== 'won') problems.push({ what: `the game's own player ${state === 'lost' ? 'lost' : `had not won after ${clock(r.steps)}`}`, fix: 'Either the game can\'t be won, or its player isn\'t good enough. Look at the way with --watch, or give it longer with --for.' });
   let written;
   if (write && r.numbers) {
-    const text = writePlay(newGame(module, { seed, level }), r.inputs, { seed, level, title: TITLE, last: [`expect state = ${state}`, ...own] });
+    const text = writePlay(newGame(module, { seed, level, scene }), r.inputs, { seed, level, scene, title: TITLE, last: [`expect state = ${state}`, ...own] });
     // Written down in degrees and played again: only then it says what it says.
     const again = await runPlay(game, module, readPlay(text), { name: write });
     written = short(game, write);
@@ -145,5 +149,5 @@ async function byItself(game, module, { watch, every, most, seed, level, write, 
     if (again.verdict !== 'pass' && again.judged[0]?.ok) problems.push(...again.problems);
     else if (again.verdict !== 'pass') problems.push({ where: written, what: 'played from the file, it ends another way', fix: 'The mouse\'s way is written with six decimals, and this game needs more. Write the play by hand.' });
   }
-  return { verdict: problems.length ? 'fail' : 'pass', problems, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, seed: String(seed), ...(watch.length && { watched: r.watched }), memory: r.memory, ...(written && { written }), lines };
+  return { verdict: problems.length ? 'fail' : 'pass', problems, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, seed: String(seed), ...(scene && { scene }), ...(watch.length && { watched: r.watched }), memory: r.memory, ...(written && { written }), lines };
 }

@@ -1,0 +1,37 @@
+namespace plain
+
+test "holes skip the lamps but discard only after lighting returns on Safari" {
+    let shader = cut_shader(THING_WGSL, false)
+    assert shader.contains("if (paint.a * p.mask.z < p.mask.w) { return vec4f(0.0, 0.0, 0.0, -1.0); }\n  if (hidden(p)) { return vec4f(0.0); }\n  var s: Surface;")
+    assert shader.contains("let light = light_at(p);\n  if (hidden(p) || light.a < 0.0) { discard; }\n  return light;")
+    assert shader.split("discard;").len() == 2
+}
+
+test "cutout corners carry their own alpha and cutoff but leave a solid piece alone" {
+    let m = a_model()
+    m.materials[1].alpha = .Mask { cutoff: 0.3 }
+    m.materials[1].base_color[3] = 0.5
+    let bare = pieces(m)
+    assert bare.len() == 2 && !bare[0].masked && bare[0].cuts.len() == 0
+    assert bare[1].masked && bare[1].cuts.len() == 24 && float(bare[1].cuts.view_of(), 0) == 0.5
+    m.meshes[0].colors = Vec.filled(24, 1.0f32)
+    m.meshes[0].colors[15] = 0.25
+    let tinted = pieces(m)
+    assert float(tinted[1].cuts.view_of(), 0) == 0.125 && float(tinted[1].cuts.view_of(), 1) == 0.3
+}
+test "a two-sided grate cuts out the same corners in every pass" {
+    let m = a_model()
+    m.materials[1].alpha = .Mask { cutoff: 0.5 }
+    m.materials[1].double_sided = true
+    let p = Painter.new(1)
+    p.prepare([])
+    p.model(0, m)
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 20.0), kit.Vec3 {}, 50.0)
+    q.wet = .Some(kit.Wet { level: 0.0, much: 1.0 })
+    q.lamps.push(kit.Lamp { at: kit.vec3(1.0, 5.0, 2.0), color: kit.rgb(0xFFFFFF), casts: true })
+    q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+    let uses = [c.words[0] for c in painted(mut p, q, 640, 360) if c.code == 13]
+    for pass in [FORM, THING, THING_ALONE] { assert uses.contains(CUT_BOTH + pass) && uses.contains(PIPELINES + pass) }
+    for pass in [SHADE, LAMP_SHADE] { assert uses.contains(CUT + pass) && uses.contains(PIPELINES + pass) }
+}

@@ -5,11 +5,12 @@ import path from 'node:path';
 import { Instance, STEPS, keyHints, readAbout } from '../web/game.js';
 import { LEVELS } from '../web/play.js';
 import { asideState, setAside, unjudged } from './aside.mjs';
+import { checkpointShotName, indexBaselines, parseThreshold, readValidatedPng, samePath, writeSafeOutput } from './compare.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
-import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
+import { assetsOf, bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
 import { strangers } from './names.mjs';
 import { runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
@@ -18,15 +19,29 @@ import { heardOf } from './sound.mjs';
 import { Stage } from './stage.mjs';
 import { BLOOD, runBlood, systemClang } from './tools.mjs';
 import { VERSION, changesSince, engine as thisEngine, named as versionOf, newer, stands } from './version.mjs';
+import { weighModels, weightHints } from './weight.mjs';
 
-export const help = `orc check [--quick | --tests] [--save-shots] [--json]
+export const help = `orc check [--quick | --tests] [--save-shots] [--compare-shots DIR [--threshold N]] [--json]
   Looks at everything a program can judge, and says for each mistake what it is, where it is and what to do:
   types, the rules of a game's folder, files, shaders, sounds, the game's own unit tests, and every play that passed once.
   In a game with figures also a LOOK for a clip or joint that none of them has, where its name stands plainly in a call.
   Kept plays may include \`see [LABEL]\` or \`see at TIME [LABEL]\` lines to render and check those replay moments in WebGPU.
-  --quick       only types, rules and those names, in a second or two. The rest is then named as not checked.
-  --tests       only types, rules, those names and the game's own unit tests: for tuning numbers. The rest is named, too.
-  --save-shots  keep PNG screenshots of checked replay checkpoints in .orc/check/.`;
+  --quick             only types, rules and those names, in a second or two. The rest is then named as not checked.
+  --tests             only types, rules, those names and the game's own unit tests: for tuning numbers. The rest is named, too.
+  --save-shots        keep PNG screenshots of checked replay checkpoints in .orc/check/.
+  --compare-shots DIR compare checked replay checkpoints against baseline PNGs in DIR (cannot be .orc/check/); fails on missing, mismatched, or over-threshold baselines.
+  --threshold N       with --compare-shots: allowed changed-pixel fraction from 0 to 1 (default 0).`;
+
+/** Safe reproduction guidance for a scene name (never passes arbitrary names through file-path `quoted()`). */
+export function sceneRepro(name) {
+  if (!name.startsWith('@') && /^[A-Za-z0-9._/:@+=-]+$/.test(name)) {
+    return `Reproduce with: orc see ${name.startsWith('-') ? `--scene=${name}` : `--scene ${name}`}`;
+  }
+  if (/^[A-Za-z0-9 .,_/:@+=-]+$/.test(name)) {
+    return `Reproduce with: orc see ${name.startsWith('-') ? `--scene="${name}"` : `--scene "${name}"`}`;
+  }
+  return `Reproduce by passing scene ${JSON.stringify(name)} to orc see --scene`;
+}
 
 /** What in engine/ isn't as it came, by its record. An open patch counts only with exactly its own sum, and with `folders`
  *  what lies beside them is the game's own. */
@@ -111,24 +126,80 @@ async function some(list, wide, work) {
   return out;
 }
 
-/** Two pictures, at the beginning and after a second, plus any opt-in replay `see` checkpoints, in one browser. */
-async function pictures(game, bytes, { checkpoints = null, saveShots = false, openStage = Stage.open } = {}) {
+/** Two pictures, at the beginning and after a second, plus every named scene and any opt-in replay `see` checkpoints, in one browser. */
+async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShots = false, compareShots = null, threshold = 0, openStage = Stage.open } = {}) {
   const stage = await openStage(game, bytes, { width: 640, height: 360 });
   try {
-    const opened = stage.stands, empty = [];
-    let drawn = null;
+    const opened = stage.stands, empty = [], askedFiles = new Set();
+    let drawn = null, spare = [], baseBare = null, baseNumbers = null;
     for (const n of [0, STEPS]) {
       if (!stage.stands || !await stage.do('go', n)) break;      // also 0 steps: files come before the first picture
       const seen = await stage.do('draw');
       if (!seen) break;
       drawn = seen.drawn;
-      const e = emptiness(seen, await stage.colours(await stage.bare()));
+      if (!n) spare = seen.spare ?? [];
+      for (const f of seen.files ?? []) askedFiles.add(f);
+      const bare = await stage.bare();
+      if (n === STEPS) { baseBare = bare; baseNumbers = JSON.stringify(seen.numbers); }
+      const e = emptiness(seen, await stage.colours(bare));
       if (e) empty.push({ where: n ? 'the picture after 1s' : 'the first picture', ...e });
     }
     const baseProblems = await stage.problems();
     // A broken shader leaves an empty picture too: then the shader is what to mend.
     const problems = baseProblems.length ? baseProblems : empty;
-    const checkpointProblems = [], checkpointHints = [], shots = [];
+    const sceneProblems = [], sceneHints = [];
+    let sceneCount = 0;
+    if (opened) {
+      for (const name of scenes) {
+        sceneCount += 1;
+        const tag = `scene "${name}"`, repro = sceneRepro(name);
+        let ok = !!await stage.reset({ seed: '1', level: 1, scene: name });
+        if (ok) ok = !!await stage.do('go', 0);
+        if (ok) ok = !!await stage.do('go', STEPS);
+        const seen = ok ? await stage.do('draw') : null;
+        const found = await stage.problems();
+        if (seen?.problem && !found.some((p) => p.what.includes(seen.problem))) {
+          found.push({ kind: 'game', what: `the game says: ${seen.problem}`, fix: 'That sentence comes from the game (orc_problem). Mend what it names.' });
+        }
+        let bare = null;
+        if (seen && !found.length) {
+          bare = await stage.bare();
+          const e = emptiness(seen, await stage.colours(bare));
+          if (e) found.push(e);
+        }
+        if (found.length) {
+          for (const f of found) {
+            sceneProblems.push({
+              where: f.where ? `${tag}, ${f.where}` : tag,
+              what: f.what,
+              fix: `${f.fix.replace(/\.$/, '')}. ${repro}`,
+            });
+          }
+          continue;
+        }
+        if (seen && bare && baseBare && JSON.stringify(seen.numbers) === baseNumbers && (baseBare.equals(bare) || (await stage.differ(baseBare, bare)) === 0)) {
+          sceneHints.push({
+            where: tag,
+            what: `the scene ${name} is the same as the beginning: look for its name in \`scene\``,
+            fix: `Check that ${JSON.stringify(name)} is matched in fn scene(mut g, name), or leave it if the scene is meant to match the start.`,
+          });
+        }
+      }
+    }
+    const checkpointProblems = [], checkpointHints = [], shots = [], comparisons = [], reservedOutputs = new Map();
+    const baselineFiles = compareShots
+      ? fs.readdirSync(compareShots, { withFileTypes: true }).filter((e) => e.isFile() || e.isSymbolicLink()).map((e) => path.join(compareShots, e.name))
+      : [];
+    const baselineIndex = compareShots ? indexBaselines(baselineFiles) : null;
+    if (baselineIndex?.dangling.length) {
+      for (const d of baselineIndex.dangling) {
+        checkpointProblems.push({
+          where: short(game, d.path),
+          what: `${short(game, d.path)} is a dangling symbolic link`,
+          fix: 'Remove or repair the broken symbolic link in the baselines folder.',
+        });
+      }
+    }
     let cpCount = 0, cpPlays = 0;
     const plans = opened && checkpoints ? await checkpoints.catch(() => []) : [];
     for (const { play, sees, steps: playedSteps } of plans) {
@@ -145,7 +216,7 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
       if (!points.length) continue;
       cpPlays += 1;
       const levelName = Object.keys(LEVELS)[play.level];
-      if (!await stage.reset({ seed: String(play.seed), level: play.level, orders: play.orders })) {
+      if (!await stage.reset({ seed: String(play.seed), level: play.level, ...(play.scene && { scene: play.scene }), orders: play.orders })) {
         const found = await stage.problems();
         const tag = `${play.name} (level ${levelName})`;
         const list = found.length ? found : [{ what: 'the page could not start this play from the beginning', fix: `Reproduce with: orc see ${play.name} --at ${points[0].step} --level ${levelName}` }];
@@ -178,13 +249,68 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
           const e = emptiness(seen, await stage.colours(await stage.bare()));
           if (e) found.push(e);
         }
-        if (saveShots && seen) {
+        const compareFound = [];
+        if ((saveShots || compareShots) && seen) {
+          const shotName = checkpointShotName(play.name, cp.step, cp.label);
+          const diffName = `diff-${shotName}`;
           const dir = path.join(game, '.orc/check');
-          fs.mkdirSync(dir, { recursive: true });
-          const stem = path.basename(play.name, '.play').replace(/[^A-Za-z0-9._-]/g, '_');
-          const shot = path.join(dir, `${stem}-step-${cp.step}${cp.label ? `-${cp.label}` : ''}.png`);
-          fs.writeFileSync(shot, await stage.picture());
-          shots.push(short(game, shot));
+          const shotPath = path.join(dir, shotName);
+          const diffPath = path.join(dir, diffName);
+          const wantNames = [...(saveShots ? [shotName] : []), ...(compareShots ? [diffName] : [])];
+          let blocked = false;
+          for (const outName of wantNames) {
+            if (reservedOutputs.has(outName)) {
+              compareFound.push({ what: `checkpoint output filename "${outName}" collides with ${reservedOutputs.get(outName)}`, fix: 'Give each play or see checkpoint label a distinct filename.' });
+              blocked = true;
+            }
+          }
+          if (!blocked) {
+            for (const outName of wantNames) reservedOutputs.set(outName, tag);
+            const shotPng = await stage.picture();
+            if (saveShots) {
+              const wr = writeSafeOutput(shotPath, shotPng, baselineIndex, short(game, shotPath));
+              if (wr.error) compareFound.push({ what: wr.error, fix: 'Remove the conflicting link in .orc/check/ or keep baselines outside .orc/check/.' });
+              else shots.push(short(game, shotPath));
+            }
+            if (compareShots) {
+              const basePath = path.join(compareShots, shotName), baseName = short(game, basePath);
+              const base = readValidatedPng(basePath, baseName);
+              if (base.error) {
+                comparisons.push({ play: play.name, step: cp.step, ...(cp.label && { label: cp.label }), file: shotName, baseline: baseName, threshold, passed: false, error: base.error });
+                compareFound.push({ what: base.error, fix: base.missing ? `Save baseline shots with orc check --save-shots and copy them into ${short(game, compareShots)}.` : 'Provide a valid PNG baseline of at most 8192 per side.' });
+              } else {
+                const cmp = await stage.compare(shotPng, base.bytes, { writeDiff: true });
+                if (cmp.error) {
+                  comparisons.push({ play: play.name, step: cp.step, ...(cp.label && { label: cp.label }), file: shotName, baseline: baseName, threshold, passed: false, error: cmp.error });
+                  compareFound.push({ what: cmp.error, fix: 'Ensure the baseline is a valid, undamaged PNG file.' });
+                } else if (cmp.sizeMismatch) {
+                  const { rendered: r, baseline: b } = cmp.sizeMismatch;
+                  comparisons.push({ play: play.name, step: cp.step, ...(cp.label && { label: cp.label }), file: shotName, baseline: baseName, threshold, passed: false, sizeMismatch: cmp.sizeMismatch });
+                  compareFound.push({ what: `checkpoint screenshot (${r[0]} x ${r[1]}) does not match baseline dimensions (${b[0]} x ${b[1]})`, fix: 'Regenerate the baseline checkpoint screenshot at 640x360.' });
+                } else {
+                  const passed = cmp.diffFraction <= threshold;
+                  let diffFile = null;
+                  if ((!passed || saveShots) && cmp.diffPng) {
+                    const wr = writeSafeOutput(diffPath, cmp.diffPng, baselineIndex, short(game, diffPath));
+                    if (wr.error) compareFound.push({ what: wr.error, fix: 'Remove the conflicting link in .orc/check/ or keep baselines outside .orc/check/.' });
+                    else diffFile = short(game, diffPath);
+                  }
+                  comparisons.push({ play: play.name, step: cp.step, ...(cp.label && { label: cp.label }), file: shotName, baseline: baseName, diffFraction: cmp.diffFraction, changedPixels: cmp.changedPixels, totalPixels: cmp.totalPixels, maxChannelDelta: cmp.maxChannelDelta, threshold, passed, ...(diffFile && { diffFile }) });
+                  if (!passed) {
+                    const pct = (cmp.diffFraction * 100).toFixed(2), limPct = (threshold * 100).toFixed(2);
+                    compareFound.push({ what: `checkpoint differs from ${baseName} by ${pct}% (${cmp.changedPixels}/${cmp.totalPixels} pixels, max delta ${cmp.maxChannelDelta}/255), above threshold ${limPct}%`, fix: diffFile ? `Inspect ${diffFile} or update the baseline if intended.` : 'Update the baseline if the visual change is intended.' });
+                  }
+                }
+              }
+            }
+          }
+        }
+        for (const f of compareFound) {
+          checkpointProblems.push({
+            where: f.where ? `${tag}, ${f.where}` : tag,
+            what: f.what,
+            fix: `${f.fix.replace(/\.$/, '')}. Reproduce with: ${repro}`,
+          });
         }
         if (found.length) {
           for (const f of found) {
@@ -198,7 +324,7 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
         }
       }
     }
-    return { problems, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, drawn };
+    return { problems, sceneProblems, sceneHints, scenes: sceneCount, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, comparisons, drawn, spare, files: [...askedFiles] };
   } finally { await stage.close(); }
 }
 
@@ -218,7 +344,7 @@ async function unitTests(game) {
 }
 
 /** Everything orc check does, for whoever is in line for the game: { answer, made }. */
-export async function judge(game, quick, onlyTests = false, { saveShots = false, openStage = Stage.open } = {}) {
+export async function judge(game, quick, onlyTests = false, { saveShots = false, compareShots = null, threshold = 0, openStage = Stage.open } = {}) {
   const { problems, notes, fit } = rules(game, quick || onlyTests), p = plays(game), checks = [], lines = [];
   problems.push(...p.problems);
   const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
@@ -226,7 +352,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   if (fit) add('engine', [], fit.what);
   const names = strangers(game), { hints } = names, odd = hints.length;
   if (fit?.hint) hints.unshift(fit.hint);
-  if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
+  if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips, joints and shapes, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
   let made = null;
   const asked = new Set();      // the files that a play or the first pictures wanted
   const answer = (unchecked, more = {}) => ({ made, asked, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], ...more, lines } });
@@ -252,7 +378,8 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   problems.push(...made.problems);
   add('build', made.problems, 'the browser\'s module and what it exports');
   if (!made.module) return answer(rest('the game doesn\'t build yet'));
-  try { hints.push(...keyHints(readAbout(new Instance(made.module)))); } catch (e) {
+  let about;
+  try { about = readAbout(new Instance(made.module)); hints.push(...keyHints(about)); } catch (e) {
     if (!isGameError(e)) throw e;
     problems.push({ where: 'orc_about', what: e.message, fix: e.fix });
     add('about', problems.slice(-1), 'its name, mouse and actions');
@@ -273,23 +400,45 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   hints.push(...heard.hints.map((h) => ({ ...h, where: h.where.startsWith('assets/') || h.where === 'the sounds' ? h.where : `the sound ${h.where}` })));
 
   // These three don't touch each other's files, so they go side by side.
-  const ranPromise = some(p.good, 4, (one) => runPlay(game, made.module, one, { name: one.name }));
+  const ranPromise = some(p.good, 4, (one) => runPlay(game, made.module, one, { name: one.name, order: true }));
   const plansPromise = ranPromise.then((ran) => p.good.map((play, i) => ({ play, sees: ran[i].sees, steps: ran[i].steps })));
   const [ran, seen, unit] = await Promise.all([
     ranPromise,
-    pictures(game, made.bytes, { checkpoints: plansPromise, saveShots, openStage }).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
+    pictures(game, made.bytes, { checkpoints: plansPromise, scenes: about.scenes ?? [], saveShots, compareShots, threshold, openStage }).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
     clang && tests.length ? unitTests(game) : null,
   ]);
-  if (seen.stop) notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
-  else {
+  if (seen.stop) {
+    notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
+    if (compareShots) {
+      const stopProblem = { where: short(game, compareShots), what: `could not compare checkpoint screenshots: ${seen.stop.message}`, fix: seen.stop.fix };
+      problems.push(stopProblem);
+      add('compare-shots', [stopProblem], '0 checkpoints compared (browser unavailable)');
+    }
+  } else {
     problems.push(...seen.problems);
     add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`);
+    if (seen.scenes > 0 || seen.sceneProblems?.length > 0) {
+      problems.push(...seen.sceneProblems);
+      add('scenes', seen.sceneProblems, `${seen.scenes} ${seen.scenes === 1 ? 'scene' : 'scenes'} begun, run for 1s and drawn (${(about.scenes ?? []).join(', ')})`);
+    }
+    if (seen.sceneHints?.length) hints.push(...seen.sceneHints);
     if (seen.checkpoints > 0 || seen.checkpointProblems.length > 0) {
       problems.push(...seen.checkpointProblems);
       add('checkpoints', seen.checkpointProblems, `${seen.checkpoints} render ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'} across ${seen.checkpointPlays} ${seen.checkpointPlays === 1 ? 'play' : 'plays'}`);
     }
     if (seen.checkpointHints?.length) hints.push(...seen.checkpointHints);
     if (saveShots && seen.shots?.length) lines.push(`saved ${seen.shots.length} checkpoint ${seen.shots.length === 1 ? 'shot' : 'shots'}: ${seen.shots.join(', ')}`);
+    if (compareShots) {
+      const list = seen.comparisons ?? [];
+      if (!list.length) {
+        const zeroProblem = { where: short(game, compareShots), what: 'no replay see checkpoints ran, so 0 screenshots were compared', fix: 'Add see [LABEL] lines to kept plays in plays/ and run orc play to keep them before using --compare-shots.' };
+        problems.push(zeroProblem);
+        add('compare-shots', [zeroProblem], '0 checkpoints compared');
+      } else {
+        const failed = list.filter((c) => !c.passed);
+        add('compare-shots', failed, `${list.length} checkpoint ${list.length === 1 ? 'shot' : 'shots'} compared (${failed.length} failed)`);
+      }
+    }
   }
   if (unit) tested(unit); else notes.push(tests.length ? 'the game\'s unit tests: this computer has no clang 16 or newer' : 'unit tests: the game has none');
   // The same mistake shows in every play: say it once.
@@ -300,20 +449,49 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
     for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
   });
+  if (!problems.length && seen.spare?.length) {
+    const hint = laterHint(game, seen.spare, ran);
+    if (hint) hints.push(hint);
+  }
+  // Keep `asked` strictly for kept plays (publish.mjs distinguishes startup vs replay usage); union with first-picture files only for weightHints.
+  const weighed = new Set([...asked, ...(seen.files ?? [])]);
+  if (weighed.size) hints.push(...weightHints(weighModels(game, [...weighed])));
   const later = !seen.stop && seen.checkpoints > 0
     ? `shaders and errors outside the first second and the ${seen.checkpoints} checked replay ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'}`
     : 'shaders and errors that show only later in the game than the first second';
-  return answer([later, ...never], saveShots && seen.shots?.length ? { shots: seen.shots } : {});
+  return answer([later, ...never], { ...(saveShots && seen.shots?.length && { shots: seen.shots }), ...(compareShots && { comparisons: seen.comparisons ?? [] }) });
+}
+
+/** Measured on disk, before packing. Only files actually in this game count. */
+export function laterHint(game, spare, ran) {
+  const files = assetsOf(game), names = spare.filter((f) => files.has(f)), first = new Map();
+  const bytes = names.reduce((n, f) => n + fs.statSync(files.get(f)).size, 0);
+  if (bytes < 10e6) return null;
+  for (const r of ran) for (const [f, step] of r.needed ?? []) first.set(f, Math.min(first.get(f) ?? Infinity, step));
+  const when = (f) => first.get(f) ?? Infinity;
+  names.sort((a, b) => when(a) - when(b));
+  const order = names.some((f) => first.has(f)) ? 'Earliest seen in sampled pictures of kept plays first, then the rest in declaration order.' : 'In declaration order. Put those needed soonest first.';
+  return { where: 'the first picture', what: `it does not use ${(bytes / 1e6).toFixed(1)} MB of models and figures before packing`, fix: `Try .later(${JSON.stringify(names)}) in about. ${order}` };
 }
 
 export async function check(argv) {
-  const { named, plain } = options(argv, { quick: false, tests: false, 'save-shots': false });
+  const { named, plain } = options(argv, { quick: false, tests: false, 'save-shots': false, 'compare-shots': true, threshold: true });
   if (plain.length) throw stopped(`check takes no "${plain[0]}"`, 'Run it inside the game\'s folder: orc check');
   if (named.quick && named.tests) throw stopped('--quick and --tests don\'t go together', '--quick looks at types and rules, --tests at those and the unit tests.');
   if (named['save-shots'] && (named.quick || named.tests)) throw stopped('--save-shots goes only with a full orc check', 'Leave --quick and --tests away to render replay checkpoints and keep their PNGs.');
+  if (named['compare-shots'] !== undefined && (named.quick || named.tests)) throw stopped('--compare-shots goes only with a full orc check', 'Leave --quick and --tests away to compare replay checkpoints.');
+  if (named.threshold !== undefined && named['compare-shots'] === undefined) throw stopped('--threshold goes only with --compare-shots', 'Write: orc check --compare-shots baselines --threshold 0.01');
+  const threshold = parseThreshold(named.threshold);
   const game = findGame();
+  let compareShots = null;
+  if (named['compare-shots'] !== undefined) {
+    compareShots = path.resolve(named['compare-shots']);
+    const st = fs.statSync(compareShots, { throwIfNoEntry: false });
+    if (!st?.isDirectory()) throw stopped(`${named['compare-shots']} is not a folder`, 'Pass a folder holding baseline checkpoint PNGs: --compare-shots baselines');
+    if (samePath(compareShots, path.join(game, '.orc/check'))) throw stopped('--compare-shots folder cannot be .orc/check', 'Keep baseline screenshots in another folder so orc check never overwrites them.');
+  }
   return inLine(game, 'orc check', async () => {
-    const { answer } = await judge(game, named.quick, named.tests, { saveShots: named['save-shots'] });
+    const { answer } = await judge(game, named.quick, named.tests, { saveShots: named['save-shots'], compareShots, threshold });
     // What an upgrade was ended before is done now.
     if (!named.quick && !named.tests && unjudged(game)) setAside(game, { ...asideState(game), state: answer.verdict === 'pass' ? 'done' : 'kept' });
     return answer;
