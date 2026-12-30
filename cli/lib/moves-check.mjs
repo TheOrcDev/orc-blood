@@ -227,9 +227,12 @@ function feetOf(bones, world, holder, rest, corners, low, tall) {
 // --- words ---
 
 const metres = (x) => (x < 0.0995 ? `${Number((x * 1000).toPrecision(2))} mm` : x < 0.995 ? `${Math.round(x * 100)} cm` : `${Number(x.toPrecision(3))} m`), second = (t) => `${Number(t.toFixed(2))} s`;
-const skinFix = (moved) => moved
+/** The joints that orc make names by itself: trunk, neck and limbs. Any other one is a line that says its own name, such as a weapon, and what is stiff wants skin of its own. */
+const LIVING = /^(?:hips|chest|head|(?:back|neck)\.\d+)$|\.(?:upper|lower|heel|foot|hand)$/;
+const alone = (joint, moved) => (moved || LIVING.test(joint) ? '' : 'If it is stiff, such as a weapon, give it a zone of its own, in zone(f, p) and on its line. ');
+const skinFix = (moved, joint) => alone(joint, moved) + (moved
   ? 'Turn that joint less, or adjust the skin weights around it in the source model and export it again.'
-  : 'Turn that joint less, or give its line a larger thick, so that more skin takes part.';
+  : 'Turn that joint less, or give its line a larger thick, so that more skin takes part.');
 const WORDS = {
   slides: (f) => [`${f.joint} slides ${f.size} at ${second(f.at)} while it stands`, 'Nothing may ease or turn a foot while it stands: take out what pose adds to that leg. Else slower, or longer legs.'],
   slips: (f) => [`${f.joint} slips ${f.size} at ${second(f.at)} ${f.other ? `on ${f.other}, which it holds` : 'from where it holds on'}`, 'Nothing may move it while it is held: take out what pose adds to that limb, or bring what it holds nearer to its shoulder, for an arm is only so long.'],
@@ -237,11 +240,11 @@ const WORDS = {
   hangs: (f) => [`${f.joint} hangs ${f.size} above the ground at ${second(f.at)}, and it should stand there`, 'Carve that foot down to the ground, or make the leg longer. If pose lifts it, take that out.'],
   sole: (f) => [`${f.joint} goes ${f.size} into the ground at ${second(f.at)}`, 'Lift it there, or turn it less.'],
   sinks: (f) => [`the skin at ${f.joint} goes ${f.size} into the ground at ${second(f.at)}`, 'Hold it higher there, or let the body go down less.'],
-  stretched: (f, moved) => [`the skin at ${f.joint} is stretched to ${f.much.toFixed(1)} times its area at ${second(f.at)}`, skinFix(moved)],
+  stretched: (f, moved) => [`the skin at ${f.joint} is stretched to ${f.much.toFixed(1)} times its area at ${second(f.at)}`, skinFix(moved, f.joint)],
   grown: (f) => [`${f.other} and ${f.joint} pull at one skin, ${f.much.toFixed(1)} times as large as at rest at ${second(f.at)}: they have grown together`, 'Carve them apart: between a hand and a thigh, or a belly and a leg, there has to be room.'],
   coarse: (f) => [`the skin at ${f.joint} crumples at ${second(f.at)}: its triangles are too long to bend there`, 'More triangles: orc make NAME --triangles 25000. Or give the limb some shape, such as a knee and a calf: where it is quite straight, few triangles are left.'],
-  squeezed: (f, moved) => [`the skin at ${f.joint} is squeezed to ${Math.max(1, Math.round(f.much * 100))} hundredths of its length at ${second(f.at)}`, skinFix(moved)],
-  folded: (f) => [`the skin at ${f.joint} folds over at ${second(f.at)}`, 'Turn that joint less, or keep its parts further from each other: the body has to have room where it bends.'],
+  squeezed: (f, moved) => [`the skin at ${f.joint} is squeezed to ${Math.max(1, Math.round(f.much * 100))} hundredths of its length at ${second(f.at)}`, skinFix(moved, f.joint)],
+  folded: (f, moved) => [`the skin at ${f.joint} folds over at ${second(f.at)}`, alone(f.joint, moved) + 'Turn that joint less, or keep its parts further from each other: the body has to have room where it bends.'],
   flips: (f) => [`${f.joint} turns ${Math.round(f.much)} degrees from one moment to the next at ${second(f.at)}`, 'Say with .Elbow where its elbow points in both keys, or give it a key in between.'],
   wrung: (f) => [`${f.joint} is turned ${Math.round(f.much)} degrees against its upper arm at ${second(f.at)}, further than people can`, 'Turn that hand less, or let its elbow point elsewhere with .Elbow.'],
   together: (f) => [`${f.joint} goes ahead together with ${f.other}, on the same side`, 'People swing an arm against the leg of its side: give its .Swing half a round more phase, or leave the arm free.'],

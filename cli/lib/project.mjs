@@ -80,7 +80,8 @@ export function fromBlood(game, r) {
     const what = (m?.[2] ?? head).replace(/ at [^\s:]+:\d+:\d+.*$/, '').replace(/ \([\w.:/]+\)$/, '');
     const help = more.filter((l) => /^\s*=?\s*(help|hint|fix|note)\b/i.test(l)).map((l) => l.trim().replace(/^=\s*/, ''));
     const depth = /nesting exceeds maximum resolve depth/i.test(d) ? DEPTH_FIX : null;
-    const fix = [...help, depth ?? fixFor(m?.[1])].filter(Boolean).join('. ');
+    // Blood names its own command, which isn't on the path in a game: orc passes on what is for reading, and a pattern has to stand there.
+    const fix = [...help, depth ?? fixFor(m?.[1])].filter(Boolean).join('. ').replace(/`blood (guide|show|map)\b/g, '`orc blood $1').replace(/`orc blood map --sig`/g, '`orc blood map --sig \'kit.*\'`');
     const near = more.map((l) => /^\s*\d+\s*\|\s?(.*)$/.exec(l)?.[1]?.trim()).find(Boolean);
     return { ...(at && { where: `${short(game, at[1])}:${at[2]}` }), what: `${what}${near ? `, in: ${near}` : ''}`, ...(m && { code: m[1] }), fix: fix ? fix[0].toUpperCase() + fix.slice(1) : 'Read the message; `orc blood guide traps` explains the common ones.' };
   });
