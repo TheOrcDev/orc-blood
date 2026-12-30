@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { STEPS } from '../web/game.js';
 import { LEVELS, longest, steps as readSteps } from '../web/play.js';
+import { parseThreshold, readValidatedPng, samePath } from './compare.mjs';
 import { inLine } from './line.mjs';
 import { move } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
@@ -12,7 +13,7 @@ import { Stage } from './stage.mjs';
 import { webm } from './webm.mjs';
 import { formatMemoryLine, heaviestModels, weighModels } from './weight.mjs';
 
-export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--json]
+export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
 orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
                                                      a film, 30 pictures a second (.webm), silent unless --sound is given.
@@ -24,6 +25,9 @@ orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
   --sound        with --film: mix synchronized game audio offline (Opus track) on the replay clock (mixed at the end; a film ended early has no sound)
   --sound-events with --film: write the timestamped sound-event log as JSON to FILE (written at the end)
+  --compare FILE compare a single rendered picture against a baseline PNG; fails if pixel diff fraction exceeds --threshold (default 0)
+  --diff-out FILE with --compare: write an amplified visual diff PNG highlighting changed pixels
+  --threshold N  with --compare: allowed changed-pixel fraction from 0 to 1 (default 0)
   --from, --to   a free camera there that looks there; without them the player's own eyes. It moves only the camera: what draw()
                  leaves out because the player can't see it is missing here, and the player's own hand hangs in the air
   --no-words     leaves out what the game writes over its picture
@@ -62,12 +66,15 @@ export function cameras({ from = [], to = [], lens = [] }) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, 'no-words': false });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, 'no-words': false, compare: true, 'diff-out': true, threshold: true });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
   if (named.sound && !named.film) throw stopped('--sound goes only with --film', 'Write: orc see --film --sound');
   if (named['sound-events'] !== undefined && !named.film) throw stopped('--sound-events goes only with --film', 'Write: orc see --film --sound-events events.json');
+  if (named['diff-out'] !== undefined && named.compare === undefined) throw stopped('--diff-out goes only with --compare', 'Write: orc see --compare baseline.png --diff-out diff.png');
+  if (named.threshold !== undefined && named.compare === undefined) throw stopped('--threshold goes only with --compare', 'Write: orc see --compare baseline.png --threshold 0.01');
+  const threshold = parseThreshold(named.threshold);
   const eventsTarget = named['sound-events'] !== undefined ? path.resolve(named['sound-events']) : null;
   if (eventsTarget && fs.existsSync(eventsTarget) && fs.statSync(eventsTarget).isDirectory()) throw stopped(`${named['sound-events']} is a folder`, 'Name a file: --sound-events events.json');
   const many = named.strip !== undefined || named.film, time = (k, word) => (word === undefined ? null : /^0+(\.0+)?s?$/.test(word) ? 0 : readSteps(word) ?? (() => { throw stopped(`--${k} ${word} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })());
@@ -81,6 +88,17 @@ export async function see(argv) {
   if (many && (eyes.length > 1 || moments.length > 1)) throw stopped(`a ${named.film ? 'film' : 'strip'} has one beginning and one camera`, 'Several --at or --from are for single pictures: leave --strip or --film away.');
   const pictures = eyes.length * Math.max(1, moments.length);
   if (pictures > 60) throw stopped(`that is ${pictures} pictures`, 'At most 60 in one run.');
+  const comparePath = named.compare !== undefined ? path.resolve(named.compare) : null;
+  const diffOut = named['diff-out'] !== undefined ? path.resolve(named['diff-out']) : null;
+  if (comparePath) {
+    if (many || pictures > 1) throw stopped('--compare is for one picture at a time', 'Leave --strip, --film and multiple --at/--from away.');
+    const outTarget = named.out ? path.resolve(named.out) : path.join(game, '.orc/see/picture.png');
+    if (fs.existsSync(outTarget) && fs.statSync(outTarget).isDirectory()) throw stopped(`${named.out} is a folder`, 'Name a file: --out picture.png');
+    if (diffOut && fs.existsSync(diffOut) && fs.statSync(diffOut).isDirectory()) throw stopped(`${named['diff-out']} is a folder`, 'Name a file: --diff-out diff.png');
+    if (samePath(comparePath, outTarget)) throw stopped('--compare baseline and output picture point to the same file', 'Write the rendered picture to another path with --out so the baseline stays untouched.');
+    if (diffOut && samePath(comparePath, diffOut)) throw stopped('--compare baseline and --diff-out point to the same file', 'Choose another path for --diff-out so the baseline stays untouched.');
+    if (diffOut && samePath(outTarget, diffOut)) throw stopped('--out and --diff-out point to the same file', 'Give the rendered picture and the diff image different paths.');
+  }
   const play = plain.length ? loadPlay(game, plain[0]) : null;
   if (play && named.seed !== undefined) throw stopped('a play says its own seed', 'Write it into its first lines: seed 7');
   if (named.level !== undefined && !(named.level in LEVELS)) throw stopped('a level is low, medium or high', 'For example: --level low');
@@ -93,11 +111,11 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
     const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film });
-    try { return await look(stage, { game, play, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, comparePath, diffOut, threshold, ended }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, ended }) {
+async function look(stage, { game, play, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, comparePath = null, diffOut = null, threshold = 0, ended }) {
   const taken = [], lines = [], empties = [], hints = [], [eye] = eyes, at = moments[0] ?? null;
   let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [];
   const finish = async (more = {}) => {
@@ -172,7 +190,48 @@ async function look(stage, { game, play, eyes, width, height, level = 'medium', 
       }
     }
     missing();
-    return finish({ ...(several ? { looks } : looks[0]), width, height, pictures: looks.length, problems: empties, drawnIn: 'software' });
+    let compareInfo = null;
+    const compareProblems = [];
+    if (comparePath && png) {
+      const baseName = short(game, comparePath);
+      const base = readValidatedPng(comparePath, baseName);
+      if (base.error) {
+        compareInfo = { baseline: baseName, threshold, passed: false, error: base.error };
+        compareProblems.push({ where: baseName, what: base.error, fix: base.missing ? 'Check the baseline path, or save one first with: orc see --out BASELINE.png' : 'Provide a valid PNG baseline of at most 8192 per side.' });
+        lines.push(`compare: FAIL against ${baseName} (${base.error})`);
+      } else {
+        const cmp = await stage.compare(png, base.bytes, { writeDiff: Boolean(diffOut) });
+        if (cmp.error) {
+          compareInfo = { baseline: baseName, threshold, passed: false, error: cmp.error };
+          compareProblems.push({ where: baseName, what: cmp.error, fix: 'Ensure the baseline is a valid, undamaged PNG file.' });
+          lines.push(`compare: FAIL against ${baseName} (${cmp.error})`);
+        } else if (cmp.sizeMismatch) {
+          const { rendered: r, baseline: b } = cmp.sizeMismatch;
+          compareInfo = { baseline: baseName, threshold, passed: false, sizeMismatch: cmp.sizeMismatch };
+          compareProblems.push({ where: baseName, what: `rendered picture (${r[0]} x ${r[1]}) does not match baseline dimensions (${b[0]} x ${b[1]})`, fix: `Render at the baseline size with --size ${b[0]}x${b[1]}, or regenerate the baseline.` });
+          lines.push(`compare: FAIL against ${baseName} (size ${r[0]}x${r[1]} != baseline ${b[0]}x${b[1]})`);
+        } else {
+          const passed = cmp.diffFraction <= threshold;
+          let diffFile = null;
+          if (diffOut && cmp.diffPng) {
+            fs.mkdirSync(path.dirname(diffOut), { recursive: true });
+            fs.writeFileSync(diffOut, cmp.diffPng);
+            diffFile = short(game, diffOut);
+          }
+          compareInfo = { baseline: baseName, diffFraction: cmp.diffFraction, changedPixels: cmp.changedPixels, totalPixels: cmp.totalPixels, maxChannelDelta: cmp.maxChannelDelta, threshold, passed, ...(diffFile && { diffFile }) };
+          const pct = (cmp.diffFraction * 100).toFixed(2), limPct = (threshold * 100).toFixed(2);
+          lines.push(`compare: ${pct}% pixels differ (${cmp.changedPixels}/${cmp.totalPixels}, max delta ${cmp.maxChannelDelta}/255) against ${baseName} — ${passed ? 'PASS' : `FAIL (above threshold ${limPct}%)`}${diffFile ? `; diff: ${diffFile}` : ''}`);
+          if (!passed) {
+            compareProblems.push({
+              where: short(game, file),
+              what: `rendered picture differs from ${baseName} by ${pct}% (${cmp.changedPixels}/${cmp.totalPixels} pixels, max delta ${cmp.maxChannelDelta}/255), above threshold ${limPct}%`,
+              fix: diffFile ? `Inspect ${diffFile} to see changed pixels, or update the baseline if the visual change is intended.` : 'Re-run with --diff-out diff.png to inspect changed pixels, or update the baseline if intended.',
+            });
+          }
+        }
+      }
+    }
+    return finish({ ...(several ? { looks } : looks[0]), width, height, pictures: looks.length, ...(compareInfo && { compare: compareInfo }), problems: [...empties, ...compareProblems], drawnIn: 'software' });
   } else {
     // How long it is shows only at its end: a play may wait for something. So a strip takes too many and drops some.
     const begin = at ?? 0, most = Math.min(begin + (long ?? Infinity), play ? longest(play) : begin + (long ?? 5 * STEPS));

@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { formatBytesNote, memoryFix } from '../web/memory.js';
 import { CLI, launch } from './browser.mjs';
+import { PIXEL_TOLERANCE, validatePngBuffer } from './compare.mjs';
 import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 import { heaviestModels, weighModels } from './weight.mjs';
@@ -201,6 +202,68 @@ export class Stage {
       for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 12) n += 1;
       return n / (x.length / 4);
     }, [a.toString('base64'), b.toString('base64')]);
+  }
+  /** Compares rendered PNG `a` against baseline PNG `b`, validating headers before decode and optionally writing an amplified diff PNG. */
+  async compare(a, b, { writeDiff = false } = {}) {
+    const ha = validatePngBuffer(a, 'the rendered picture');
+    if (ha.error) return { error: ha.error };
+    const hb = validatePngBuffer(b, 'the baseline PNG');
+    if (hb.error) return { error: hb.error };
+    if (ha.width !== hb.width || ha.height !== hb.height) {
+      return { sizeMismatch: { rendered: [ha.width, ha.height], baseline: [hb.width, hb.height] } };
+    }
+    const res = await (await this.desk()).evaluate(async ({ aB64, bB64, width, height, tol, writeDiff }) => {
+      const decode = async (b64, label) => {
+        const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        let img;
+        try { img = await createImageBitmap(new Blob([bin], { type: 'image/png' })); } catch (e) { throw new Error(`${label} could not be decoded as PNG: ${e?.message || 'decode failed'}`); }
+        try {
+          if (img.width !== width || img.height !== height) throw new Error(`${label} decoded to ${img.width} x ${img.height}, expected ${width} x ${height}`);
+          const c = new OffscreenCanvas(width, height).getContext('2d');
+          c.drawImage(img, 0, 0);
+          return c.getImageData(0, 0, width, height).data;
+        } finally { img.close?.(); }
+      };
+      try {
+        const [x, y] = await Promise.all([decode(aB64, 'the rendered picture'), decode(bB64, 'the baseline PNG')]);
+        const totalPixels = width * height;
+        let changedPixels = 0, maxChannelDelta = 0;
+        const diffData = writeDiff ? new Uint8ClampedArray(x.length) : null;
+        for (let i = 0; i < x.length; i += 4) {
+          const dr = Math.abs(x[i] - y[i]), dg = Math.abs(x[i + 1] - y[i + 1]), db = Math.abs(x[i + 2] - y[i + 2]), da = Math.abs(x[i + 3] - y[i + 3]);
+          const chMax = Math.max(dr, dg, db, da);
+          if (chMax > maxChannelDelta) maxChannelDelta = chMax;
+          const changed = dr + dg + db > tol;
+          if (changed) changedPixels += 1;
+          if (diffData) {
+            if (changed) {
+              diffData[i] = 255;
+              diffData[i + 1] = Math.max(0, 64 - Math.floor(Math.max(dr, dg, db) / 4));
+              diffData[i + 2] = Math.min(255, 110 + Math.max(dr, dg, db) * 2);
+              diffData[i + 3] = 255;
+            } else {
+              const luma = Math.round((x[i] * 0.299 + x[i + 1] * 0.587 + x[i + 2] * 0.114) * 0.35);
+              diffData[i] = luma; diffData[i + 1] = luma; diffData[i + 2] = luma; diffData[i + 3] = 255;
+            }
+          }
+        }
+        let diffB64 = null;
+        if (diffData) {
+          const canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d');
+          ctx.putImageData(new ImageData(diffData, width, height), 0, 0);
+          const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+          let s = '';
+          for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+          diffB64 = btoa(s);
+        }
+        return { width, height, diffFraction: totalPixels > 0 ? changedPixels / totalPixels : 0, changedPixels, totalPixels, maxChannelDelta, diffB64 };
+      } catch (e) {
+        return { error: e?.message || String(e) };
+      }
+    }, { aB64: a.toString('base64'), bB64: b.toString('base64'), width: ha.width, height: ha.height, tol: PIXEL_TOLERANCE, writeDiff });
+    if (res.error) return res;
+    const { diffB64, ...metrics } = res;
+    return { ...metrics, ...(diffB64 && { diffPng: Buffer.from(diffB64, 'base64') }) };
   }
   /** Several pictures on one sheet, each with its step on it. One that is null leaves its place empty. */
   async sheet(pictures, { width, height, columns }) {

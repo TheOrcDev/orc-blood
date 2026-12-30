@@ -21,11 +21,12 @@ Checks prerequisites and installs pinned Blood 0.0.26, LLVM, Playwright, and hea
 ### `orc new NAME --from space|arena [--json]`
 Creates a game folder outside the `orc-blood` repo (`NAME` must be empty except dotfiles like `.git` or `.claude`, and what `npx skills add` places there). Copies `engine/` (kit, docs, `engine/art/sculpt.mjs`), starter `game/`, `assets/`, `plays/`, `CREDITS.md`, and `AGENTS.md`.
 
-### `orc check [--quick | --tests] [--save-shots] [--json]`
+### `orc check [--quick | --tests] [--save-shots] [--compare-shots DIR [--threshold N]] [--json]`
 Checks types, folder rules, missing files, shaders, figure clip/joint string literals, sounds, unit tests, and every kept play in `plays/kept.json`. Kept plays may include `see [LABEL]` or `see at TIME [LABEL]` lines to render and check those replay moments in WebGPU. Emits a `LOOK` hint (without failing) when loaded `.glb` models exceed safe decoded GPU memory limits on any quality level.
 - `--quick`: types, folder rules, and clip/joint names in seconds (inner loop).
 - `--tests`: `--quick` plus native unit tests (for tuning numbers).
 - `--save-shots`: keep PNG screenshots of checked replay `see` checkpoints in `.orc/check/` (full `orc check` only; cannot be combined with `--quick` or `--tests`).
+- `--compare-shots DIR [--threshold N]`: compare checked replay `see` checkpoints against baseline PNGs in `DIR` (cannot alias `.orc/check/`); writes amplified `diff-*.png` into `.orc/check/` on mismatch and fails on missing, invalid, mismatched-size, zero-checkpoint, or over-threshold comparisons.
 - Always ends by listing what it did **not** check — report that honestly to the user.
 
 ### `orc see [PLAY] [options]`
@@ -37,6 +38,7 @@ Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (softw
 - `--strip 12 --at 7.6s --for 1s`: 12-frame contact sheet (great for footsteps, swings, impacts).
 - `--film --at 0s --for 5s --level low`: 30 fps `.webm` film (`--sound` mixes synchronized game audio; partial file stays playable if stopped early).
 - `--no-words`: hide HUD overlay. `--level low|medium|high`. `--seed N` (when no play is given). `--out FILE`.
+- `--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]`: compare a single rendered screenshot against a baseline PNG (rejects aliasing baseline/output/diff paths), reporting changed-pixel fraction and max channel delta in text and `--json`, optionally writing an amplified diff PNG, and failing when unrounded diff fraction exceeds `--threshold` (default `0`).
 
 ### `orc play FILE... [--watch NAMES] [--every TIME] [--json]`
 Runs `.play` scripts twice to verify determinism and checks every `expect` line. Passing plays are added to `plays/kept.json` and re-run by `orc check`.
