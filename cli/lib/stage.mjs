@@ -45,21 +45,27 @@ const FIXES = {
   game: 'Look at what the game does at this step.',
 };
 
-/** Adds live GPU/WASM byte counts and heaviest loaded .glb model name to memory or device-lost tool problems. */
+/** Adds live GPU/WASM byte counts, optional in-flight asset, and header-estimated heaviest loaded .glb model for tools. */
 export function enrichMemoryProblem(p, { snapshot = null, game = null, level = 'medium' } = {}) {
   let what = `${p.text}${p.near ? `, in: ${p.near}` : ''}`;
   let fix = p.fix ?? (p.memory ? memoryFix(p.kind) : FIXES[p.kind] ?? 'Look at the page\'s own messages.');
   if (!p.memory && !p.lost) return { what, fix };
-  const gpu = p.gpu ?? snapshot?.gpu, wasmBytes = p.wasmBytes || snapshot?.wasmBytes || 0;
+  const gpu = p.gpu ?? snapshot?.gpu, wasmBytes = p.wasmBytes ?? snapshot?.wasmBytes;
   if (p.memory) {
-    const bytes = formatBytesNote({ wasmBytes, ...(gpu ?? {}) });
-    if (bytes && !what.includes(bytes)) what = `${what} (${bytes})`;
+    const hasWasm = /\b\d+\s*MB wasm\b/.test(what);
+    const bytes = formatBytesNote({ wasmBytes: wasmBytes ?? 0, ...(gpu ?? {}) }, { includeWasm: !hasWasm });
+    if (bytes) what = `${what} (${bytes})`;
   }
-  const files = snapshot?.files;
-  if (game && files?.length) {
-    const levelName = ['low', 'medium', 'high'][snapshot?.level] ?? level;
-    const [top] = heaviestModels(weighModels(game, files), levelName, 1);
-    if (top) what = `${what}; heaviest loaded model: ${top.path} (${(top.bytes / 1e6).toFixed(1)} MB on ${levelName})`;
+  const levelName = ['low', 'medium', 'high'][snapshot?.level] ?? level;
+  const inFlight = p.file ?? snapshot?.loadingFile ?? null;
+  if (inFlight) {
+    const [est] = game && inFlight.toLowerCase().endsWith('.glb') ? heaviestModels(weighModels(game, [inFlight]), levelName, 1) : [];
+    what = `${what}; while delivering assets/${inFlight}${est ? ` (estimated ${(est.bytes / 1e6).toFixed(1)} MB on ${levelName})` : ''}`;
+  }
+  const loaded = snapshot?.loadedFiles;
+  if (game && loaded?.length) {
+    const [top] = heaviestModels(weighModels(game, loaded), levelName, 1);
+    if (top) what = `${what}; heaviest loaded model: ${top.path} (estimated ${(top.bytes / 1e6).toFixed(1)} MB on ${levelName})`;
   }
   return { what, fix };
 }

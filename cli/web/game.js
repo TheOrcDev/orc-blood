@@ -44,6 +44,12 @@ export class Instance {
     }
     this.e.__wasm_call_ctors?.();
     this.room = 0;
+    // Cache the optional trap pointer once while healthy so trap handling never calls back into a trapped module.
+    this.trapPtr = 0;
+    try {
+      const at = this.e.__blood_last_trap_ptr?.() >>> 0;
+      if (at && (at & 3) === 0 && at + 4 <= this.memoryBytes()) this.trapPtr = at;
+    } catch { this.trapPtr = 0; }
   }
   has(name) { return typeof this.e[name] === 'function'; }
   /** Current WASM linear memory size in bytes, read without calling into the module. */
@@ -63,14 +69,14 @@ export class Instance {
       throw this.dead;
     }
   }
-  // Blood 0.0.26 leaves its last trap in memory. The first 32-bit word is its code; what the others mean is not
-  // written down anywhere, so they are left alone.
+  // Blood 0.0.26 leaves its last trap in memory. The first 32-bit word is its code; read directly from linear memory
+  // using the pointer cached at init so no WASM export is invoked after a trap.
   trapCode() {
     try {
-      const at = this.e.__blood_last_trap_ptr?.() >>> 0;
-      if (!at) return 0;
-      const [code] = new Uint32Array(this.e.memory.buffer, at, 1);
-      return code;
+      if (!this.trapPtr) return 0;
+      const buf = this.e.memory?.buffer;
+      if (!buf || this.trapPtr + 4 > buf.byteLength) return 0;
+      return new Uint32Array(buf, this.trapPtr, 1)[0];
     } catch { return 0; }
   }
   trap(code = this.trapCode()) {
@@ -264,6 +270,9 @@ export class Game {
     this.steps = 0;
     this.wanted = 0;
     this.files = [];
+    this.loadedFiles = [];
+    this.loadedSet = new Set();
+    this.loadingFile = null;
     this.sounds = readSounds(this.i);
     /** What the last step asked to be heard, and how often each sound was begun since the start. */
     this.heard = '';
@@ -369,7 +378,22 @@ export class Game {
     return out;
   }
   give(i, bytes) {
-    this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0);
+    const file = this.files?.[i] ?? null;
+    this.loadingFile = bytes ? file : null;
+    try {
+      this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0);
+    } catch (e) {
+      if (bytes && file && e && typeof e === 'object' && !e.file) e.file = file;
+      this.loadingFile = null;
+      throw e;
+    }
+    if (bytes && file && !this.loadedSet?.has(file)) {
+      this.loadedSet ??= new Set();
+      this.loadedFiles ??= [];
+      this.loadedSet.add(file);
+      this.loadedFiles.push(file);
+    }
+    this.loadingFile = null;
     this.handOver();
   }
   job() {
@@ -420,7 +444,7 @@ export class Game {
   }
   /** Milliseconds between two pictures, and of the card's work on one. Only for how the picture is made. */
   took(between, work) { this.i.call('orc_took', this.h, between, work); }
-  memory() { return this.i.e.memory.buffer.byteLength; }
+  memory() { return this.i.memoryBytes(); }
   free() { this.i.call('orc_free', this.h); }
 }
 

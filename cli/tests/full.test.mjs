@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { oneFileWithReport } from '../lib/onefile.mjs';
-import { runPlay } from '../lib/run.mjs';
+import { formatPlayMemory, runPlay } from '../lib/run.mjs';
 import { enrichMemoryProblem } from '../lib/stage.mjs';
 import { HEAVY } from '../lib/weight.mjs';
 import { Game, Instance, runJob } from '../web/game.js';
@@ -190,17 +190,25 @@ test('endless WASM recursion throws RangeError inside call and is NOT classified
   });
 });
 
-test('trap code 7 below 512 MB keeps raw trap code 7 and never calls into WASM after trapping', () => {
-  const inst = Object.create(Instance.prototype);
+test('trap code 7 below 512 MB keeps raw trap code 7 and calls ZERO WASM exports after trapping', () => {
   const buf = new ArrayBuffer(200 * 1024 * 1024); // 200 MB (< 512 MB)
   new Uint32Array(buf, 16, 1)[0] = 7;
-  let extraCalled = false;
-  inst.e = {
-    memory: { buffer: buf },
-    __blood_last_trap_ptr: () => 16,
-    orc_commands: () => { extraCalled = true; return 100e6; },
-    orc_file: () => { throw new WebAssembly.RuntimeError('unreachable'); },
+  let trapped = false;
+  const calledAfterTrap = [];
+  const orig = WebAssembly.Instance;
+  WebAssembly.Instance = function FakeInstance() {
+    return {
+      exports: {
+        memory: { buffer: buf },
+        __blood_last_trap_ptr: () => { if (trapped) calledAfterTrap.push('__blood_last_trap_ptr'); return 16; },
+        orc_commands: () => { if (trapped) calledAfterTrap.push('orc_commands'); return 100e6; },
+        orc_file: () => { trapped = true; throw new WebAssembly.RuntimeError('unreachable'); },
+      },
+    };
   };
+  let inst;
+  try { inst = new Instance({}); } finally { WebAssembly.Instance = orig; }
+  assert.equal(inst.trapPtr, 16, 'trap pointer cached once at init while healthy');
   assert.throws(() => inst.call('orc_file'), (e) => {
     assert.equal(e.name, 'GameError');
     assert.equal(e.kind, 'trap');
@@ -208,18 +216,38 @@ test('trap code 7 below 512 MB keeps raw trap code 7 and never calls into WASM a
     assert.match(e.message, /trap code 7/);
     return true;
   });
-  assert.equal(extraCalled, false, 'must not call orc_commands/waits after trap');
+  assert.deepEqual(calledAfterTrap, [], 'must not invoke any WASM export (including __blood_last_trap_ptr or orc_commands) after trap');
+
+  // Missing, zero, out-of-bounds, unaligned, or throwing __blood_last_trap_ptr at init degrades cleanly to trapPtr = 0.
+  for (const getter of [undefined, () => 0, () => 999999999, () => 3, () => { throw new Error('boom'); }]) {
+    WebAssembly.Instance = function BadPtrInstance() {
+      return { exports: { memory: { buffer: new ArrayBuffer(65536) }, ...(getter ? { __blood_last_trap_ptr: getter } : {}) } };
+    };
+    try { assert.equal(new Instance({}).trapPtr, 0); } finally { WebAssembly.Instance = orig; }
+  }
 });
 
-test('trap code 7 at or above 512 MB sets memory: true while keeping kind: trap', () => {
-  const inst = Object.create(Instance.prototype);
-  const buf = new ArrayBuffer(512 * 1024 * 1024); // 536.9 MB (>= 512 MB)
-  new Uint32Array(buf, 16, 1)[0] = 7;
-  inst.e = {
-    memory: { buffer: buf },
-    __blood_last_trap_ptr: () => 16,
-    orc_file: () => { throw new WebAssembly.RuntimeError('unreachable'); },
+test('trap code 7 at or above 512 MB reads cached trapPtr from grown memory.buffer without calling any export', () => {
+  const mem = new WebAssembly.Memory({ initial: 1 });
+  let trapped = false;
+  const calledAfterTrap = [];
+  const orig = WebAssembly.Instance;
+  WebAssembly.Instance = function FakeInstance() {
+    return {
+      exports: {
+        memory: mem,
+        __blood_last_trap_ptr: () => { if (trapped) calledAfterTrap.push('__blood_last_trap_ptr'); return 16; },
+        orc_file: () => {
+          mem.grow(8191); // grows to 8192 pages = 536.9 MB (>= 512 MB), detaching old ArrayBuffer
+          new Uint32Array(mem.buffer, 16, 1)[0] = 7;
+          trapped = true;
+          throw new WebAssembly.RuntimeError('unreachable');
+        },
+      },
+    };
   };
+  let inst;
+  try { inst = new Instance({}); } finally { WebAssembly.Instance = orig; }
   assert.throws(() => inst.call('orc_file'), (e) => {
     assert.equal(e.name, 'GameError');
     assert.equal(e.kind, 'trap');
@@ -229,6 +257,7 @@ test('trap code 7 at or above 512 MB sets memory: true while keeping kind: trap'
     assert.match(e.fix, /orc see --json/);
     return true;
   });
+  assert.deepEqual(calledAfterTrap, []);
 });
 
 test('blood_alloc returning 0, JS copy RangeError, and WebAssembly.Instance RangeError flag memory: true', () => {
@@ -268,11 +297,11 @@ test('worker memory error judges worker memory and maps to plain player stop scr
   const workerInst = Object.create(Instance.prototype);
   const buf = new ArrayBuffer(520 * 1024 * 1024); // worker's own memory >= 512 MB
   new Uint32Array(buf, 32, 1)[0] = 7;
+  workerInst.trapPtr = 32;
   workerInst.room = 64;
   workerInst.out = 128;
   workerInst.e = {
     memory: { buffer: buf },
-    __blood_last_trap_ptr: () => 32,
     blood_alloc: () => 64,
     blood_free: () => {},
     orc_run_job: () => { throw new WebAssembly.RuntimeError('unreachable'); },
@@ -367,7 +396,7 @@ test('stopScreen wording for GPU OOM, WASM OOM, low level, and device.lost thres
   assert.equal(lostLow.link, null);
 });
 
-test('enrichMemoryProblem adds live byte counts and heaviest loaded model for tools only', () => {
+test('Game.give tracks loadedFiles separately from wants(), labels in-flight failures, and never blames unserved larger models', () => {
   const mkPng = (w, h) => {
     const b = Buffer.alloc(33);
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
@@ -393,19 +422,88 @@ test('enrichMemoryProblem adds live byte counts and heaviest loaded model for to
     return out;
   };
   const g = game(({ write }) => {
-    write('assets/boss.glb', mkGlb(2048, 2048));
-    write('assets/unused.glb', mkGlb(4096, 4096));
+    write('assets/small.glb', mkGlb(512, 512));
+    write('assets/mid.glb', mkGlb(1024, 1024));
+    write('assets/huge-unserved.glb', mkGlb(2048, 2048));
   });
   try {
-    const out = enrichMemoryProblem(
-      { kind: 'card', memory: true, text: 'GPU out of memory' },
-      { game: g.at, level: 'high', snapshot: { level: 2, wasmBytes: 180e6, gpu: { textureBytes: 500e6, screenBytes: 120e6, bufferBytes: 30e6, peakWaitingBytes: 22e6 }, files: ['boss.glb'] } },
+    // wants() queued all 3 models; small.glb succeeds, mid.glb fails inside orc_file, huge-unserved.glb was never delivered.
+    const fake = Object.create(Game.prototype);
+    fake.files = ['small.glb', 'mid.glb', 'huge-unserved.glb', 'notes.txt'];
+    fake.loadedFiles = [];
+    fake.loadedSet = new Set();
+    fake.loadingFile = null;
+    fake.handOver = () => {};
+    fake.i = {
+      send: (name, bytes, h, idx) => {
+        if (idx === 1) throw Object.assign(new Error('the game ran out of memory inside orc_file (537 MB wasm)'), { kind: 'trap', memory: true, wasmBytes: 537e6 });
+        if (idx === 3) throw Object.assign(new Error('the game ran out of memory inside orc_file (537 MB wasm)'), { kind: 'trap', memory: true, wasmBytes: 537e6 });
+      },
+    };
+    fake.give(0, new Uint8Array([1, 2, 3]));
+    assert.deepEqual(fake.loadedFiles, ['small.glb'], 'successful delivery tracked');
+    assert.deepEqual(fake.files, ['small.glb', 'mid.glb', 'huge-unserved.glb', 'notes.txt'], 'game.files semantics unchanged');
+    let err = null;
+    try { fake.give(1, new Uint8Array([1, 2, 3])); } catch (e) { err = e; }
+    assert.equal(err?.file, 'mid.glb');
+    assert.deepEqual(fake.loadedFiles, ['small.glb'], 'failing delivery not added to loadedFiles');
+
+    // Non-.glb failing delivery uses generic "while delivering assets/..." wording without calling it a model.
+    let txtErr = null;
+    try { fake.give(3, new Uint8Array([1, 2, 3])); } catch (e) { txtErr = e; }
+    assert.equal(txtErr?.file, 'notes.txt');
+
+    // If handOver() throws AFTER orc_file succeeded, that file IS already in loadedFiles.
+    const afterSend = Object.create(Game.prototype);
+    afterSend.files = ['small.glb'];
+    afterSend.loadedFiles = [];
+    afterSend.loadedSet = new Set();
+    afterSend.i = { send: () => {} };
+    afterSend.handOver = () => { throw Object.assign(new Error('not enough memory to copy drawing commands (32 MB)'), { kind: 'trap', memory: true, wasmBytes: 128e6 }); };
+    assert.throws(() => afterSend.give(0, new Uint8Array([1])), (e) => !e.file);
+    assert.deepEqual(afterSend.loadedFiles, ['small.glb'], 'file already delivered before handOver threw');
+
+    // Stage enrichMemoryProblem: no duplicate "MB wasm", distinguishes live GPU from estimated headers, never blames huge-unserved.glb.
+    const stageOut = enrichMemoryProblem(
+      { kind: 'trap', memory: true, text: err.message, wasmBytes: 537e6, file: err.file },
+      { game: g.at, level: 'high', snapshot: { level: 2, wasmBytes: 537e6, gpu: { textureBytes: 500e6, screenBytes: 120e6, bufferBytes: 30e6, peakWaitingBytes: 22e6 }, loadedFiles: fake.loadedFiles } },
     );
-    assert.match(out.what, /180 MB wasm/);
-    assert.match(out.what, /650 MB GPU \(500 MB textures, 120 MB screen\/shadows, 30 MB buffers\)/);
-    assert.match(out.what, /heaviest loaded model: assets\/boss\.glb \(22\.4 MB on high\)/);
-    assert.doesNotMatch(out.what, /unused\.glb/);
-    assert.match(out.fix, /orc see --json/);
+    assert.equal((stageOut.what.match(/MB wasm/g) ?? []).length, 1, `wasm MB must not be duplicated: ${stageOut.what}`);
+    assert.match(stageOut.what, /650 MB live GPU/);
+    assert.match(stageOut.what, /while delivering assets\/mid\.glb \(estimated 5\.6 MB on high\)/);
+    assert.match(stageOut.what, /heaviest loaded model: assets\/small\.glb \(estimated 1\.4 MB on high\)/);
+    assert.doesNotMatch(stageOut.what, /huge-unserved\.glb/);
+
+    // Explicit wasmBytes = 0 (failed worker instantiation) must NOT borrow main game's snapshot wasmBytes.
+    const workerInitOut = enrichMemoryProblem(
+      { kind: 'trap', memory: true, text: 'not enough memory to start the game', wasmBytes: 0 },
+      { game: g.at, level: 'medium', snapshot: { level: 1, wasmBytes: 300e6, gpu: { textureBytes: 0, screenBytes: 0, bufferBytes: 0, peakWaitingBytes: 0 }, loadedFiles: [] } },
+    );
+    assert.doesNotMatch(workerInitOut.what, /300 MB wasm/, 'worker wasmBytes=0 must not borrow main game wasmBytes');
+
+    // formatPlayMemory: includes live wasmBytes once for JS-copy OOM, labels non-.glb asset without calling it a model, never blames huge-unserved.glb.
+    const copyExtra = formatPlayMemory(
+      { memory: true, message: 'not enough memory to copy drawing commands (32 MB)', wasmBytes: 128e6, file: 'notes.txt' },
+      { game: g.at, loadedFiles: fake.loadedFiles, level: 2 },
+    );
+    assert.match(copyExtra, /\(128 MB wasm\)/);
+    assert.match(copyExtra, /while delivering assets\/notes\.txt/);
+    assert.doesNotMatch(copyExtra, /notes\.txt \(estimated/);
+    assert.match(copyExtra, /heaviest loaded model: assets\/small\.glb \(estimated 1\.4 MB on high\)/);
+    assert.doesNotMatch(copyExtra, /huge-unserved\.glb/);
+
+    // formatPlayMemory does not duplicate wasm MB when already in message, and preserves explicit wasmBytes=0.
+    const trapExtra = formatPlayMemory(
+      { memory: true, message: 'the game ran out of memory inside orc_file (537 MB wasm)', wasmBytes: 537e6 },
+      { game: g.at, loadedFiles: [], level: 1, wasmBytes: 537e6 },
+    );
+    assert.equal(trapExtra, '');
+    const zeroExtra = formatPlayMemory(
+      { memory: true, message: 'not enough memory to start the game', wasmBytes: 0 },
+      { game: g.at, loadedFiles: [], level: 1, wasmBytes: 400e6 },
+    );
+    assert.equal(zeroExtra, '', 'explicit wasmBytes=0 must not fall back to 400 MB');
+
     assert.match(formatBytesNote({ wasmBytes: 64e6 }), /^64 MB wasm$/);
   } finally { g.end(); }
 });

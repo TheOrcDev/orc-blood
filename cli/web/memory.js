@@ -27,11 +27,11 @@ export function memoryFix(kind) {
 }
 
 /** Live byte summary in plain MB (1e6) for tool diagnostics; never shown on the player stop screen. */
-export function formatBytesNote({ wasmBytes = 0, textureBytes = 0, screenBytes = 0, bufferBytes = 0, peakWaitingBytes = 0 } = {}) {
+export function formatBytesNote({ wasmBytes = 0, textureBytes = 0, screenBytes = 0, bufferBytes = 0, peakWaitingBytes = 0 } = {}, { includeWasm = true } = {}) {
   const parts = [];
-  if (wasmBytes > 0) parts.push(`${mb(wasmBytes)} MB wasm`);
+  if (includeWasm && wasmBytes > 0) parts.push(`${mb(wasmBytes)} MB wasm`);
   const gpu = (textureBytes || 0) + (screenBytes || 0) + (bufferBytes || 0);
-  if (gpu > 0) parts.push(`${mb(gpu)} MB GPU (${mb(textureBytes)} MB textures, ${mb(screenBytes)} MB screen/shadows, ${mb(bufferBytes)} MB buffers)`);
+  if (gpu > 0) parts.push(`${mb(gpu)} MB live GPU (${mb(textureBytes)} MB textures, ${mb(screenBytes)} MB screen/shadows, ${mb(bufferBytes)} MB buffers)`);
   if (peakWaitingBytes > 0) parts.push(`${mb(peakWaitingBytes)} MB largest hand-over`);
   return parts.join(', ');
 }

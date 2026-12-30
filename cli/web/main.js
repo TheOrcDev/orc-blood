@@ -51,7 +51,7 @@ async function open() {
   const game = new Game(module, { seed, level });
   document.title = game.about.name;
   const ref = { game, level };
-  const wasmOf = () => (ref.game && !ref.game.i.dead ? ref.game.memory() : 0);
+  const wasmOf = () => (ref.game ? ref.game.memory() : undefined);
   const onCardMemory = (p) => {
     const gpu = host.memory(), wasmBytes = wasmOf();
     note({ ...p, memory: true, gpu, wasmBytes, fix: memoryFix('card') });
@@ -276,8 +276,9 @@ function live({ game, host, module, level, letters, words }, cover) {
   sound = sounds({ game, module });
   const wrong = (e) => {
     console.error(e);
-    const mem = !!e?.memory, gpu = host.memory(), wasmBytes = e?.wasmBytes || (game.i.dead ? 0 : game.memory());
-    note({ kind: e?.kind ?? 'game', ...(mem && { memory: true, gpu, wasmBytes, fix: e?.fix ?? memoryFix('trap') }), text: e?.message ?? String(e) });
+    const mem = !!e?.memory, gpu = host.memory();
+    const wasmBytes = e?.wasmBytes ?? game.memory();
+    note({ kind: e?.kind ?? 'game', ...(mem && { memory: true, gpu, ...(wasmBytes !== undefined && { wasmBytes }), fix: e?.fix ?? memoryFix('trap') }), text: e?.message ?? String(e) });
     const screen = stopScreen({ kind: e?.kind ?? 'game', memory: mem, level, href: location.href, message: e?.message ?? String(e) });
     stop(screen.title, screen.text, screen.link);
   };
@@ -288,7 +289,7 @@ function live({ game, host, module, level, letters, words }, cover) {
     w.onmessage = ({ data }) => {
       if (!data.init) w.busy -= 1;
       coming.news = performance.now();
-      if (data.error) wrong(Object.assign(Error(data.error), { kind: 'trap', memory: !!data.memory, wasmBytes: data.wasmBytes ?? 0, ...(data.memory && { fix: memoryFix('trap') }) }));
+      if (data.error) wrong(Object.assign(Error(data.error), { kind: 'trap', memory: !!data.memory, ...(data.wasmBytes !== undefined && { wasmBytes: data.wasmBytes }), ...(data.memory && { fix: memoryFix('trap') }) }));
       else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); }
     };
     w.onerror = (e) => wrong(Error(e.message || 'a background worker failed'));
@@ -414,7 +415,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
   return {
     about: game.about,
     problems,
-    snapshot() { return { gpu: host.memory(), wasmBytes: game.i.dead ? 0 : game.memory(), files: [...game.files], level: ref.level }; },
+    snapshot() { return { gpu: host.memory(), wasmBytes: game.memory(), loadedFiles: [...game.loadedFiles], loadingFile: game.loadingFile, level: ref.level }; },
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { if (play.level !== undefined) ref.level = play.level; this.player = new Player(game, play); },
     /** The same from the beginning, in a new game. */
@@ -551,7 +552,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
   };
 }
 
-const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : 'game'), text: e.message, fix: e.fix, line: e.line, ...(e.memory && { memory: true, wasmBytes: e.wasmBytes ?? 0 }) });
+const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : 'game'), text: e.message, fix: e.fix, line: e.line, ...(e.memory && { memory: true, ...(e.wasmBytes !== undefined && { wasmBytes: e.wasmBytes }) }), ...(e.file && { file: e.file }) });
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };

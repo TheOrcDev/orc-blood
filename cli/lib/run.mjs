@@ -12,6 +12,24 @@ const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
 /** The second game is drawn in each step of the first second, then in every so many, and at the end. */
 const LOOKS = 7;
 
+/** Formats extra live-WASM and header-estimated model details for memory errors in `orc play`. */
+export function formatPlayMemory(e, { game = null, loadedFiles = [], level = 1, wasmBytes = undefined } = {}) {
+  if (!e?.memory) return '';
+  let extra = '';
+  const liveWasm = e.wasmBytes ?? wasmBytes ?? 0;
+  if (liveWasm > 0 && !/\b\d+\s*MB wasm\b/.test(e.message ?? '')) extra += ` (${Math.round(liveWasm / 1e6)} MB wasm)`;
+  const levelName = ['low', 'medium', 'high'][level] ?? 'medium';
+  if (e.file) {
+    const [est] = game && e.file.toLowerCase().endsWith('.glb') ? heaviestModels(weighModels(game, [e.file]), levelName, 1) : [];
+    extra += `; while delivering assets/${e.file}${est ? ` (estimated ${(est.bytes / 1e6).toFixed(1)} MB on ${levelName})` : ''}`;
+  }
+  if (game && loadedFiles.length) {
+    const [top] = heaviestModels(weighModels(game, loadedFiles), levelName, 1);
+    if (top) extra += `; heaviest loaded model: ${top.path} (estimated ${(top.bytes / 1e6).toFixed(1)} MB on ${levelName})`;
+  }
+  return extra;
+}
+
 /** Plays it here and now. { verdict, problems, judged, steps, numbers, watched, inputs, seconds } */
 async function playHere(game, module, play, beat, { name, watch = [], every = STEPS, auto = 0 } = {}) {
   /** Reads a file, and says before that it is being loaded: loading has a limit of its own. */
@@ -100,14 +118,13 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
   } catch (e) {
     if (!isGameError(e)) throw e;
     const line = e.line ?? player?.play.orders[player.order]?.line, held = input && one ? one.about.actions.filter((_, k) => input.held & (1 << k)).map((a) => a.name).join('+') : '';
-    let heavy = '';
-    if (e.memory && game) {
-      const asked = [...new Set([...one?.files ?? [], ...two?.files ?? []])];
-      const levelName = ['low', 'medium', 'high'][play?.level ?? 1] ?? 'medium';
-      const [top] = heaviestModels(weighModels(game, asked), levelName, 1);
-      if (top) heavy = `; heaviest loaded model: ${top.path} (${(top.bytes / 1e6).toFixed(1)} MB on ${levelName})`;
-    }
-    problems.push(asProblem({ message: `${e.message}${e.kind === 'trap' ? ` (step ${one?.steps ?? 0}${held ? `, with ${held} held` : ''})` : ''}${heavy}`, fix: e.fix }, at(line)));
+    const extra = formatPlayMemory(e, {
+      game,
+      loadedFiles: [...new Set([...one?.loadedFiles ?? [], ...two?.loadedFiles ?? []])],
+      level: play?.level ?? 1,
+      wasmBytes: (!one?.i.dead ? one?.memory() : 0) || (!two?.i.dead ? two?.memory() : 0) || 0,
+    });
+    problems.push(asProblem({ message: `${e.message}${e.kind === 'trap' ? ` (step ${one?.steps ?? 0}${held ? `, with ${held} held` : ''})` : ''}${extra}`, fix: e.fix }, at(line)));
     return done('fail', { judged: player?.judged ?? [], sees: player?.sees ?? [], numbers: null });
   }
 }
