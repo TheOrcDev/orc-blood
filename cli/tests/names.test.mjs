@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { asked, namesIn, strangers } from '../lib/names.mjs';
+import { asked, keyNameHints, namesIn, strangers } from '../lib/names.mjs';
 import { game } from './kit.mjs';
 
 const STRIDER = fs.readFileSync(path.join(import.meta.dirname, '../../figure/files/strider.glb'));
@@ -118,4 +118,17 @@ test('a name that no figure has is told with its line, and one that can\'t be ju
 test('both ends of a reach and the joint holding a tool are checked', () => {
   assert.deepEqual(names('a.reach("arm", "hand", p)\na.reach_on("arm", "hand", "haft", v)\na.bend("arm", v)\na.stop_reach("arm")'),
     ['joint arm 1', 'joint hand 1', 'joint arm 2', 'joint hand 2', 'joint haft 2', 'joint arm 3', 'joint arm 4']);
+});
+
+test('a name that no key has is told with the one most likely meant, and every name that a browser gives passes', () => {
+  const said = (...keys) => keyNameHints({ actions: [{ name: 'strike', keys }] });
+  for (const [wrong, meant] of [['Spacebar', 'Space'], [' ', 'Space'], ['Shift', 'ShiftLeft'], ['a', 'KeyA'], ['keyA', 'KeyA'], ['1', 'Digit1'], ['Return', 'Enter'], ['ArowUp', 'ArrowUp'], ['Click', 'Mouse0']]) {
+    const [h, ...more] = said(wrong, 'Mouse0');
+    assert.deepEqual([h?.where, more.length], ['action strike', 0], wrong);
+    assert.ok(h.what.includes(JSON.stringify(wrong)) && h.fix.startsWith(`Write "${meant}"`), `${wrong}: ${h.fix}`);
+  }
+  // Nothing is guessed where nothing is near.
+  assert.match(said('Pad0')[0].fix, /^The names are the browser's/);
+  assert.equal(said('Spacebar', 'Spacebar').length, 1, 'each one once');
+  assert.deepEqual(said('Space', 'Enter', 'Escape', 'Tab', 'KeyA', 'KeyZ', 'Digit0', 'Numpad5', 'NumpadEnter', 'F1', 'F12', 'ArrowUp', 'ShiftLeft', 'ShiftRight', 'Minus', 'IntlBackslash', 'IntlRo', 'Mouse0', 'Mouse1', 'Mouse2'), []);
 });
