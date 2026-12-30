@@ -117,6 +117,8 @@ struct Painter {
     /// And whether one looks through it.
     glassy: Vec<bool>
     sets: Vec<PictureSet>
+    store: Store
+    saved: Vec<Option<Saved>> = []
     /// The next number of a picture or its group.
     next: u32 = PICTURES
     /// Pictures that somebody still has to decode, and which place in a set each ticket is for.
@@ -151,7 +153,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -234,7 +236,7 @@ priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
     }
     p.mesh(b.view_of(), m.indices)
 }
-priv fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
+fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
     p.out.group(id, SURFACE_LAYOUT, [(.Texture, pictures[0]), (.Texture, pictures[1]), (.Texture, pictures[2]), (.Texture, pictures[3]), (.Sampler, REPEAT)])
 }
 /// Gives it to the card and says which one it is.
@@ -420,6 +422,7 @@ fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mu
             p.asked.push(asker)
             tickets[i * 3 + way] = .Some(ticket)
             let use_as: texture.Use = if place == 1 { .Normal } else if place == 2 { .Data } else { .Color }
+            p.record(ticket, asker, i, use_as)
             p.jobs.push(texture.job(ticket.to_u32(), m.images[i].bytes, use_as, if level == 0 { 512 } else if level == 1 { 1024 } else { 2048 }))
         }
         if tickets[i * 3 + way] is .Some(t) { p.tickets[t].push((set, place)) }
@@ -451,21 +454,38 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
     if p.surface_picture(head, result, whole) { return true }
     if p.reflection_picture(head, result, whole) { return true }
     if !whole { return false }
-    let waiting = std.mem.replace(mut p.tickets[head.ticket.to_u64()], [])
+    let t = head.ticket.to_u64()
+    let waiting = std.mem.replace(mut p.tickets[t], [])
     if waiting.is_empty() { return true }
-    let id = p.next
-    p.next += 1
-    p.out.texture(id, head.width, head.height, 1, head.levels.len().to_u32(), if head.format == texture.RGBA8_SRGB { .Rgba8Srgb } else { .Rgba8 }, render.SAMPLED)
+    if t >= p.saved.len() { return false }
+    let .Some(s) = std.mem.replace(mut p.saved[t], .None) else { return false }
+    let again = s.large != 0
+    let bytes: u64 = 0
+    for l in head.levels {
+        let n = l.width.to_u64() * l.height.to_u64() * 4
+        bytes += n
+        if !again && l.width <= 64 && l.height <= 64 {
+            s.tail.push(SavedMip { width: l.width, height: l.height, pixels: result[l.offset..l.offset + n].to_vec() })
+            s.kept += n
+        }
+    }
+    if again && s.bytes != bytes { p.saved[t] = .Some(move s) ; return false }
+    if !again {
+        s.large = p.next
+        p.next += 1
+        s.slots = move waiting
+        s.srgb = head.format == texture.RGBA8_SRGB
+        s.bytes = bytes
+        if s.tail.is_empty() || s.kept == bytes { s.kept = bytes ; s.tail.clear() }
+    }
+    p.out.texture(s.large, head.width, head.height, 1, head.levels.len().to_u32(), if s.srgb { .Rgba8Srgb } else { .Rgba8 }, render.SAMPLED)
     for i in 0..head.levels.len() {
         let (from, w, h) = (head.levels[i].offset, head.levels[i].width, head.levels[i].height)
-        p.out.write_texture(id, i.to_u32(), 0, w, h, w * 4, result[from..from + w.to_u64() * h.to_u64() * 4])
+        p.out.write_texture(s.large, i.to_u32(), 0, w, h, w * 4, result[from..from + w.to_u64() * h.to_u64() * 4])
     }
-    for (set, place) in waiting {
-        p.sets[set].pictures[place] = id
-        let (group, all) = (p.sets[set].group, p.sets[set].pictures)
-        p.out.free(group)
-        p.surface_group(group, all)
-    }
+    p.replace_picture(s.slots, s.large, if again { s.tiny } else { 0 })
+    p.store.upload(p.asked[t], bytes, s.kept)
+    p.saved[t] = .Some(move s)
     true
 }
 

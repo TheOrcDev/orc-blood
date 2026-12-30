@@ -42,9 +42,15 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
 }
 fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f32) {
     let p = s.run.picture(between)
-    s.looks_for(p)
+    let places = if s.painter.store.rooms.is_empty() && !s.order.open.contains(true) { Vec.new<u64>() } else { places_in(p, s.files.len(), G.figures()) }
+    s.order.shows(places)
     // It would have a hole. What came goes to the card all the same, and the page keeps the picture before.
     if !s.order.lacks.is_empty() { return }
+    // Change groups before the first pass. A texture used by a pass must live until submission.
+    let again = s.painter.store.shown(places)
+    for n in again { s.order.asked.push(n) }
+    let gone = s.painter.store.trim()
+    for n in gone { s.painter.shrink(n) }
     if height > 0 { p.camera = p.camera.placed(width.to_f32() / height.to_f32()) }
     if G.figures().is_empty() { s.painter.paint(p, width, height) } else {
         s.cast[0].pose(mut p, mut s.painter)
@@ -83,12 +89,6 @@ pub fn spare<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
     w.end_array()
     std.hot.box_put(h, move s)
     give(mut out, std.bytes.of_str(w.finish()))
-}
-/// What a picture shows of the files that may come later.
-priv fn Stage.looks_for<G: kit.Game>(mut s: Stage<G>, p: kit.Picture) {
-    if !s.order.open.contains(true) { return }
-    let places = places_in(p, s.files.len(), G.figures())
-    s.order.shows(places)
 }
 /// Whether a later file is here with all its pictures, now that something came.
 priv fn Stage.looks_at<G: kit.Game>(mut s: Stage<G>, n: u64) {
@@ -170,6 +170,13 @@ pub fn job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
 }
 fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
     let models = s.files.len()
+    if i < s.painter.store.rooms.len() && s.painter.store.rooms[i].loading {
+        let name = s.file_name(i)
+        if ok && (try model.load(bytes, model.LoadOptions { from_anywhere: i >= models })) is .Ok(m) && m.is_whole() {
+            s.painter.restore(i, m)
+        } else { s.painter.says("The pictures in assets/$name could not be loaded again. Reload the page.") }
+        return
+    }
     let figs = G.figures().len()
     let refs = s.painter.reflections.files.len()
     if i >= models + figs + refs {
