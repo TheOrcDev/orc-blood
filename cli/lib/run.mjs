@@ -31,7 +31,7 @@ export function formatPlayMemory(e, { game = null, loadedFiles = [], level = 1, 
 }
 
 /** Plays it here and now. { verdict, problems, judged, steps, numbers, watched, inputs, seconds } */
-async function playHere(game, module, play, beat, { name, watch = [], every = STEPS, auto = 0 } = {}) {
+async function playHere(game, module, play, beat, { name, watch = [], every = STEPS, auto = 0, order = false } = {}) {
   /** Reads a file, and says before that it is being loaded: loading has a limit of its own. */
   const load = (file) => { Atomics.store(beat, 1, 1); parentPort.postMessage({ file }); return files.read(file); };
   const problems = [], watched = [], inputs = [], files = reader(game), at = (line) => (line ? `${name}:${line}` : name);
@@ -63,6 +63,13 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     two.forgets = true;
     one.drops = two.drops = true;      // nobody looks at their pictures
     player = new Player(one, play);
+    // Only kept plays in a full check sample their pictures for the order of later files.
+    const waiting = new Set(order ? two.spare() : []), needed = [];
+    const sample = () => {
+      if (!waiting.size) return;
+      const spare = new Set(two.spare());
+      for (const f of waiting) if (!spare.has(f)) { needed.push([f, two.steps]); waiting.delete(f); }
+    };
     const began = one.memory();
     if (auto && !one.auto()) throw stopped('this game has no player of its own', 'Export orc_auto (cli/CONTRACT.md), or write a play.');
     let text = '', numbers = {};
@@ -94,14 +101,14 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       two.step(input);
       // Each step fills its picture, painted or not: orc_words does that without painting. So a name that isn't there is
       // told by orc_problem, however short the thing was there that asked for it, and a line that can't be read is found.
-      if (n < STEPS || n % LOOKS === 0) two.draw(640, 360, 1);
+      if (n < STEPS || n % LOOKS === 0) { two.draw(640, 360, 1); sample(); }
       readWords(two.words());
       // Now a slow computer and now a quick one: the picture may follow that, the game may not.
       if (one.i.has('orc_took')) { const ms = n % 240 < 120 ? 60 : 4; two.took(ms, ms); }
     }
     // Once more at the very end, where the last step's picture would show.
     // It may want a file that nothing asked for before.
-    if (!problems.length) { two.draw(640, 360, 1); same(one.numbersText()); await two.settle(load); }
+    if (!problems.length) { two.draw(640, 360, 1); sample(); same(one.numbersText()); await two.settle(load); }
     for (const [name, { step, why }] of one.unheard) problems.push({ where: why === 'form' ? 'orc_heard' : `the sound ${name}`, ...({
       __proto__: null,
       number: { what: `it was asked for in step ${step} with a loudness, pitch, place or reach that is infinite or no number`, fix: 'Something was divided by 0 there. The page leaves such a sound out.' },
@@ -114,7 +121,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     }[why] ?? { what: `the game says that something is wrong with it in step ${step}: ${why}`, fix: 'Look for that word in the code that writes orc_heard.' }) });
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
-    return done(judged.length || auto ? 'pass' : 'void', { judged, sees: player.sees, numbers, memory: { began, ended: one.memory() } });
+    return done(judged.length || auto ? 'pass' : 'void', { ...(order && { needed }), judged, sees: player.sees, numbers, memory: { began, ended: one.memory() } });
   } catch (e) {
     if (!isGameError(e)) throw e;
     const line = e.line ?? player?.play.orders[player.order]?.line, held = input && one ? one.about.actions.filter((_, k) => input.held & (1 << k)).map((a) => a.name).join('+') : '';

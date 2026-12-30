@@ -13,7 +13,8 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | File | What | In short |
 |---|---|---|
 | `vec.blood` | Places, directions, turns | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)` |
-| `solid.blood` | Ball, block and cylinder; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
+| `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
+| `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
@@ -44,14 +45,56 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **A number that is infinite or none** (0 / 0) never gets to the graphics card. What had it is left out of the picture, and `orc_problem` says what it was and in which step. A solid or a ray with such a number touches nothing.
 - Jump forgiveness: a press counts up to 6 steps after an edge and 7 before landing (`hero.steer.late_steps`, `early_steps`). Letting go early makes a small hop.
 - `kit.walls(13.0, 13.0, 2.4, 0.3)` is four walls round a room of that size inside; `kit.room` has the floor too, first in the list.
+- **Tilted ground:** `kit.ramp(from, to, wide, thick)` is a block whose top goes from one place to the other, so lay `from` on the floor and `to` on the edge above. Any solid can be tilted: `kit.block(at, size).turned(kit.turn_about(kit.RIGHT, 0.3))` rises ahead, and `.facing(yaw)` turns that round to where it is to rise. `turned` puts its turn in place of the one before; the yaw comes after it. For a part of a ship leave the yaw at 0: `.moved_to(ship.at.plus(ship.turn.apply(there))).turned(ship.turn)`. Rays, `touches`, `bounds`, the walker, the camera and `p.solid` all go by it.
+- Walkers keep their horizontal speed on ramps up to about 45 degrees. They slide down steeper faces and can follow a leaning wall along a banked floor.
+- A capsule has two round ends. `kit.capsule(at, 0.3, 1.8)` stands upright, 0.3 metres in radius and 1.8 metres high including its ends. At a diameter or less it is a ball. A longer capsule draws as three things, all painted by the same `p.of` and `p.old`.
 - **Boxes** up to 3 high are bars and marks and get round ends; dark ones from 5 high are panels, with an edge and depth. Everything else stays as it is.
 - **Text has size 4 or more**, 5 for what counts: 4 is 14 pixels in a picture 360 high. Few words, numbers first.
 - **Letters of your own**: `.font("NAME.ttf")` in `about`, one .ttf below `assets/`, for all of `p.words`. The kit's stand in for signs that it hasn't. `p.words.width` gives `.None` then, so give your boxes a width by hand. It needs its line in CREDITS.md, and many licences of fonts, the Open Font License too, want their whole text to go along: put it into CREDITS.md, which every published game shows. If its figures aren't equally wide, numbers that count jump. A file that is missing or broken is told by `orc see` and `orc check`, and the words are then in the kit's letters.
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
 
+## Ground and cover
+
+Give ice a tenth of the usual grip with `floor.of(kit.Surface { tag: 1, grip: 0.1 })`. The walker takes ten times as long to get up to speed and to stop. Grip defaults to 1. Negative or non-finite grip counts as 0. In the air only `hero.steer.air_grip` counts.
+
+The game decides what `tag` and `bounce` mean. Both start at zero. For low rocks that stop feet but let arrows through, give those rocks tag 2 and build a second list once when laying out the level.
+
+```blood
+let cover: Vec<kit.Solid> = []
+for s in level { if s.surface.tag != 2 { cover.push(s) } }
+// Each step, walk among all the rocks and shoot only against cover.
+hero.step(want, pressed, held, level)
+if shot.first_ball(0.05, cover, far) is .Some(hit) {
+    // hit.which counts in cover. A bounce of 1 keeps the speed.
+    velocity = velocity.minus(hit.normal.times(2.0 * velocity.dot(hit.normal))).times(hit.surface.bounce)
+}
+```
+
+For a spring pad with tag 3, after stepping check `if hero.on_ground() && hero.ground_surface.tag == 3`. Set `hero.steer.velocity.y = 12.0` and `hero.stands_on = .None` to launch the walker.
+
+## Ground made of triangles
+
+Build a collider once from numbers in the game. Keep it alongside the list of solids for walls, lifts and other things that move. The collider uses world coordinates, in metres. Drawing it is up to the game. Reading a model from a file in a step would make a replay depend on that file.
+
+```blood
+let stone = kit.Surface { tag: 4 }
+let .Some(cave) = kit.mesh_collider(mesh, stone) else { .. }
+let .Some(hills) = kit.heightfield(origin, 1.0, cols, rows, heights, stone) else { .. }
+if hills.sample(x, z) is .Some(h) { height = h.at.y }
+if cave.ray(shot, 30.0) is .Some(h) { triangle = h.which }
+if cave.first_ball(shot, 0.1, 30.0) is .Some(h) { contact = h.at }
+hero.step_on(want, pressed, held, solids, hills)
+let moved = kit.slide_on(middle, radius, go, velocity, solids, cave)
+```
+
+- A mesh collider keeps the triangle numbers in the order of the mesh's indices. A tree of boxes skips whole groups of triangles at once. Set the surface of one triangle with `cave.set_surface(i, ice)`. It returns false for a missing triangle. The coordinates and indices must be valid. A triangle with no area is left out.
+- In a heightfield, `cols` and `rows` count vertices. Both must be at least two. The heights go from left to right along +x, then to the next row along +z. They are relative to the origin's height. The spacing in both directions must be positive. Each cell has a diagonal from its corner with least x and z to the one with greatest x and z. A sample gives the point on the triangle and the normal there, or nothing outside the grid.
+- A ray sees the front, as with `hits_triangle`. A swept ball sees either side. Hits at the same distance go to the triangle with the lower number. When walking or sliding, a solid wins a tie with a triangle. Keep the order of moving solids steady between steps.
+- On static ground, `hero.stands_on` and `moved.ground` count triangles starting at `solids.len()`. Read `hero.ground_surface` while on the ground to get the tag and grip without indexing the list of solids.
+
 ## Not in it
-Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch with more than one finger, a finger that turns the view.
+Things that fall and stack, gamepad, touch with more than one finger, a finger that turns the view.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
@@ -123,17 +166,18 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Models.** Name them in `about`: `kit.about("Moon Race").model("ship.glb").model("ring.glb")`, files below `assets/`, and draw them with `p.add(kit.Thing { shape: .Model(0), at, turn })`. `color` tints a model, `size` stretches it. A file that is missing or broken stops the game with its name. `orc publish` takes the game only with a line in CREDITS.md for each file, and `orc check` prints the line to write: `- assets/ship.glb: WHO MADE IT, WHERE FROM, LICENCE`.
 - With many models or sounds (some hundreds), split the fluent chain every ~200 calls (`let a = kit.about("Game").model(..)` then `a = a.model(..)`) or use `.add_models(["a.glb", "b.glb"])`, so Blood does not hit its expression nesting ceiling. Positional `.Model(n)` and `.Own(n)` indices stay the same.
+- **Large games begin sooner** when what isn't needed at once comes while one plays: `.later(["cave.glb", "troll.glb"])` in `about`, models and figures by their files, the soonest needed first. All others are waited for before the first picture, as without it. Is one needed before it is here, the game stands still until it is, says "Loading", and goes on where it was: there is never a hole in the picture, and a play comes out the same. It only helps when `draw` leaves out what is far away or in another room, for a picture waits for every model it holds, also for one behind the camera. Numbers stay as they are. With `orc_spare` from the starter in `game/web.blood`, `orc check` suggests a list when the first picture leaves at least 10 MB unused. Check the order against your own route. `orc publish` reports the packed startup size beside the full folder size.
 - Metres, +y up, **front to -z**, the origin where the game puts it: the foot of a tree, the middle of a ship. glTF 2.0 in one `.glb`, triangles with indices and normals.
 - One file is one stiff thing, except a figure. What moves by itself, such as a wheel, is a file of its own with its pivot in the origin.
 - Materials with colour, metal, roughness and emission; colours in the corners multiply the material's. Emission 1 in the file is 4 here, so it glows.
 - Pictures inside the file, PNG or JPEG: colour, normal, roughness and metal (closed-in places in red), emission. Up to 512, 1024 and 2048 a side are shown on low, medium and high. Closed-in places are read from that same picture, not from one of their own. They are decoded on another thread; until then the material's plain colour stands there.
 - Refused with a reason: node matrices, compressed meshes, cameras, lights, every extension but `KHR_materials_specular`. A file with bones stands stiff as a model; what is to move with them is a figure.
-- **Glass:** a material with `alphaMode` `BLEND`; its alpha says how much it covers, 0.15 for clear glass and 0.6 for dark. One sees what is behind it, and it mirrors the sky, most at a flat angle. One thin layer that looks outwards, roughness near 0.05. `MASK` is painted solid, and only the front of a triangle is drawn, whatever `doubleSided` says.
+- **Glass:** a material with `alphaMode` `BLEND`; its alpha says how much it covers, 0.15 for clear glass and 0.6 for dark. One sees what is behind it, and it mirrors the sky, most at a flat angle. Use one thin layer facing outwards, roughness near 0.05. Panes are drawn farthest first by the middle of each mesh. Give overlapping panes separate things. The triangles within one mesh keep their order. A material with `MASK` cuts holes wherever texture, vertex and material alpha multiplied together fall below `alphaCutoff` (0.5 by default), including in shadows. A sheet with `doubleSided: true` shows both sides, each lit from its own side.
 - As a rule up to 15,000 triangles for the hero, 3,000 for a thing, 500 for what stands there a hundred times, 150,000 in a picture, each counted once. The number that `orc check` tells is up to four times as large, because shadows draw everything again. All copies of one model are one draw for each material with pictures, and one for all the others together.
 
 **Figures** (how to move one stands above) have the same light, shadows and materials as models, with these differences:
 - Files of others do as they are: any units, for `tall` in metres sets the size, and the feet stand on the actor's place. The front in the file is +z, as glTF has it, and not -z as for a model; `front` on the actor is for files made another way: `orc model` reads it from the feet and gives the line to write, for example `fox.front = kit.vec3(0.0, 0.0, -1.0)`. Without it such a figure walks backwards.
-- No glass: `BLEND` is painted solid, so hair and lashes made of see-through cards look better as real shapes. Both sides of every triangle are drawn.
+- Glass (`BLEND`) is painted with other panes, ordered by the middle of the pose. Use it for visors and lenses. Figures also show holes with `MASK`. Both sides of every triangle are drawn, and `doubleSided` turns the normal towards the side you see.
 - `color` tints the whole figure, `glow` is for its glowing parts as in a model, and what glows lights what is near it.
 - What a hand holds is a thing like any other, with its own size in metres.
 - However many figures there are of one file, each of its parts, a mesh with one material, is one draw. Each figure is posed anew in every picture, so a crowd costs the processor and not only the graphics card.
@@ -146,7 +190,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 `Limestone` and `Leaves` are more than that: the engine brings real pictures of them, made with Bloodshot, and lays them on every box, ball, column, own shape and material of that name, two metres and one metre large, without a seam. There is nothing to load or to name. Equal things side by side show the same spots; `seed: 1`, `seed: 2` and so on give each another part of the picture, so keep the number with the thing. `p.pictured = false` brings the worked-out patterns back.
 
-**Plants:** a hedge that is only a box with a pattern has the outline of a box. Make a rough body and grow leaves on it, both in `meshes`: `let body = ..` and `kit.leaves_on(body, kit.Leaf { long: 0.25, many: 60.0 }, 7)`. Draw the body with `stuff: .Leaves` in a dark green, the leaves at the same place with `stuff: .Leaves`, `thin: true`, `color: kit.rgb(0xFFFFFF)` and `casts: false`: the body throws the shadow, and the sun shines through the leaves. `kit.ivy_along(mut m, path, out, leaf, seed)` grows ivy along a wall, `kit.tuft(..)` grass in a joint or on a meadow. A leaf is two triangles (`fine: true` makes it four, rounder, for what stands right in front of the camera), and one call grows at most 200,000 of them. So make a second mesh for what is far away, with leaves twice as long and a fifth as many, and leave out what is behind the camera.
+**Plants:** a hedge that is only a box with a pattern has the outline of a box. Make a rough body and grow leaves on it, both in `meshes`: `let body = ..` and `kit.leaves_on(body, kit.Leaf { long: 0.25, many: 60.0 }, 7)`. Draw the body with `stuff: .Leaves` in a dark green, the leaves at the same place with `stuff: .Leaves`, `thin: true`, `color: kit.rgb(0xFFFFFF)` and `casts: false`: the body throws the shadow, and the sun shines through the leaves. `kit.ivy_along(mut m, path, out, leaf, seed)` grows ivy along a wall, `kit.tuft(..)` grass in a joint or on a meadow. A leaf is two triangles (`fine: true` makes it four, rounder, for what stands right in front of the camera), and one call grows at most 200,000 of them. So make a second mesh for what is far away, with leaves twice as long and a fifth as many, and make a long hedge out of several pieces, so that those out of sight cost less.
 
 **Old stone:** `stuff: .Limestone` with `old: true` (or `p.old()` after `p.of(.Limestone)`) is pale stone that has stood outside for long, with rain streaks, lichen, dirt in its corners and moss on what looks up. Without `old` it is the same stone, kept clean.
 
@@ -164,6 +208,8 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. The light grows with the size of what glows: a small lantern that is to light the ground needs a lamp beside it. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. With `bright` 1 its light has half its greatest strength 2.5 m away, with 2 at 3.6 m and with 4 at 5 m; it ends at `reach`, so make that at least twice as far. In a figure's hand it is `p.lamp_on(g.man, "hand.L", kit.Lamp { .. })`, because only the picture knows where the hand is; its `at` is by the same axes as in `p.hangs`. Put it 0.2 m further out from the body than the lantern, or the outer side of the arm stays dark. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow unless they are told to.
 
+**What the camera can't see** isn't painted: neither in the picture nor in a wet floor's mirror, and you do nothing for it. Figures are tested in their pose, except those with changes of shape (morph targets), which are always drawn. It goes by whole things: a level that is one large mesh is always painted whole, so make it out of pieces of a room's or a street corner's size. Whatever you put into the picture still throws its shadow and its light from behind the camera, so leave that in: what is too far away for its shadow to fall near the camera is left out of the shadows by itself. `orc see` says how many things were in sight, `5/220 things in sight`.
+
 **A light that must not go out:** many things that glow near the camera can push a lamp out of those four on the low level, a red warning light too. `priority: true` on a `kit.Lamp` keeps it: lamps with priority come before everything else, and of more of them than there is room for, those that count most for what the camera sees. A lamp with `casts: true` has priority by itself. A lamp whose reach lies wholly behind the camera keeps no priority place, so torches in another room don't push out what is seen. For the other side, `lights: false` on a `kit.Thing` or a `kit.Actor` keeps its glow and its bloom, and lets it light nothing: panels, signs and screens that are only to be seen. A glowing model is up to six lights; with `lights: false` it is none. `orc see` shows how many lights were kept, how many were left out, and whether any with priority were left out.
 
 **Lamps that throw shadows:** `p.lamps.push(kit.Lamp { at, color: kit.rgb(0xFFA048), reach: 5.0, bright: 1.5, casts: true })`. A flame in a room looks real only with them: the pillar beside it darkens the wall. At most two such lamps on the low level, eight on the medium one and twelve on high; any more light without shadows. **A lamp's light goes through whatever has `casts: false`, walls too,** so a lamp near a wall also lights the next room: put a dark box with `casts` behind the wall. Give `casts` to those that stand nearest to something. What is nearer to the lamp than `clear`, 0.15 m and never more than half of `reach`, throws none, so that a lantern's own glass and handle don't darken the room: make it larger if they are. A thing with `casts: false` throws none here either; use that for floors, outer walls and flames. Let a lamp stand still if it can. Its `bright` and `color` may flicker for nothing, but when it moves, all of its shadows are drawn again, and when something moves in its light, that side is. Seen by `orc see --level medium`, for low shows only two.
@@ -179,3 +225,5 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 **In-world text:** `p.sign(kit.Sign { at, turn, wide: 0.6, high: 0.2, color: kit.rgb(0xE6F5FF), back: .Some(kit.rgb(0x0B1520)), glow: 1.2, text: "101.3 kPa" })` puts a depth-tested text surface in 3D space, for cockpit gauges, airlock readouts and panel labels. At rest (`Turn {}`) it stands upright facing `+z` with right along `+x` and up along `+y`; set `at` a few millimetres in front of its panel. Opaque geometry in front of it occludes it cleanly, and every character uses the same tabular advance width so live numeric readouts never jitter. `size: 0.0` fits the text inside `wide` and `high`. Printable ASCII (32..126), newlines and `°` are drawn; any other character shows as `?`. More than 16,000 letters and panels in one picture stops the game. `back` isn't lit by the room's light, so a pale one shines in a dark hall; a sign below the sea's surface is drawn over the water without its colour, and signs aren't mirrored in a wet floor.
 
 **Light and air:** `sun` (where it stands), `sun_color`, `sky` (straight up), `horizon`, `shade` (how much light comes from everywhere: 0.15 in space, 0.45 on a clear day, 0.8 under clouds), `haze`, `clouds`, `exposure`, `bloom`, `vivid` (1: darker darks and fuller colours), and mist that lies low: `mist`, `mist_level`, `mist_high`. Below `mist_level` it gets thicker still, up to 20 times: put the level on the lowest ground one sees. In space: `stars: 1.0`, `nebula: 0.7` with `nebula_color`, dark `sky` and `horizon`. A night on the ground: `shade: 0.3`, `sun_color` 0x4A5F8C as the moon, `sky` 0x060A18, `horizon` 0x141D33, `stars: 0.7`, and lamps for what matters. In a closed room `sun_color` 0x000000: then the sun's shadows aren't worked out at all, and `sky` and `horizon` are the colour of the room's own dim light, not of the sky outside.
+
+When model and figure textures exceed the graphics budget, the least recently seen files keep only a copy up to 64 pixels across. Returning to a room brings the full textures back automatically. Leave the files available while people play.

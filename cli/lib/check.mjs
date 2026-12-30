@@ -9,7 +9,7 @@ import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
-import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
+import { assetsOf, bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
 import { strangers } from './names.mjs';
 import { runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
@@ -117,12 +117,13 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
   const stage = await openStage(game, bytes, { width: 640, height: 360 });
   try {
     const opened = stage.stands, empty = [], askedFiles = new Set();
-    let drawn = null;
+    let drawn = null, spare = [];
     for (const n of [0, STEPS]) {
       if (!stage.stands || !await stage.do('go', n)) break;      // also 0 steps: files come before the first picture
       const seen = await stage.do('draw');
       if (!seen) break;
       drawn = seen.drawn;
+      if (!n) spare = seen.spare ?? [];
       for (const f of seen.files ?? []) askedFiles.add(f);
       const e = emptiness(seen, await stage.colours(await stage.bare()));
       if (e) empty.push({ where: n ? 'the picture after 1s' : 'the first picture', ...e });
@@ -200,7 +201,7 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
         }
       }
     }
-    return { problems, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, drawn, files: [...askedFiles] };
+    return { problems, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, drawn, spare, files: [...askedFiles] };
   } finally { await stage.close(); }
 }
 
@@ -275,7 +276,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
   hints.push(...heard.hints.map((h) => ({ ...h, where: h.where.startsWith('assets/') || h.where === 'the sounds' ? h.where : `the sound ${h.where}` })));
 
   // These three don't touch each other's files, so they go side by side.
-  const ranPromise = some(p.good, 4, (one) => runPlay(game, made.module, one, { name: one.name }));
+  const ranPromise = some(p.good, 4, (one) => runPlay(game, made.module, one, { name: one.name, order: true }));
   const plansPromise = ranPromise.then((ran) => p.good.map((play, i) => ({ play, sees: ran[i].sees, steps: ran[i].steps })));
   const [ran, seen, unit] = await Promise.all([
     ranPromise,
@@ -302,6 +303,10 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
     for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
   });
+  if (!problems.length && seen.spare?.length) {
+    const hint = laterHint(game, seen.spare, ran);
+    if (hint) hints.push(hint);
+  }
   // Keep `asked` strictly for kept plays (publish.mjs distinguishes startup vs replay usage); union with first-picture files only for weightHints.
   const weighed = new Set([...asked, ...(seen.files ?? [])]);
   if (weighed.size) hints.push(...weightHints(weighModels(game, [...weighed])));
@@ -309,6 +314,18 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     ? `shaders and errors outside the first second and the ${seen.checkpoints} checked replay ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'}`
     : 'shaders and errors that show only later in the game than the first second';
   return answer([later, ...never], saveShots && seen.shots?.length ? { shots: seen.shots } : {});
+}
+
+/** Measured on disk, before packing. Only files actually in this game count. */
+export function laterHint(game, spare, ran) {
+  const files = assetsOf(game), names = spare.filter((f) => files.has(f)), first = new Map();
+  const bytes = names.reduce((n, f) => n + fs.statSync(files.get(f)).size, 0);
+  if (bytes < 10e6) return null;
+  for (const r of ran) for (const [f, step] of r.needed ?? []) first.set(f, Math.min(first.get(f) ?? Infinity, step));
+  const when = (f) => first.get(f) ?? Infinity;
+  names.sort((a, b) => when(a) - when(b));
+  const order = names.some((f) => first.has(f)) ? 'Earliest seen in sampled pictures of kept plays first, then the rest in declaration order.' : 'In declaration order. Put those needed soonest first.';
+  return { where: 'the first picture', what: `it does not use ${(bytes / 1e6).toFixed(1)} MB of models and figures before packing`, fix: `Try .later(${JSON.stringify(names)}) in about. ${order}` };
 }
 
 export async function check(argv) {

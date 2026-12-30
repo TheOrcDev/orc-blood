@@ -34,6 +34,10 @@ pub fn orc_free_camera(h: u64, x: f32, y: f32, z: f32, to_x: f32, to_y: f32, to_
 }
 @export("orc_want")
 pub fn orc_want(h: u64, i: u32, mut out: [u8]) -> u32 { plain.want<Play>(h, i, mut out) }
+@export("orc_spare")
+pub fn orc_spare(h: u64, mut out: [u8]) -> u32 { plain.spare<Play>(h, mut out) }
+@export("orc_waits")
+pub fn orc_waits(h: u64) -> u32 { plain.waits<Play>(h) }
 @export("orc_file")
 pub fn orc_file(h: u64, i: u32, ok: u32, bytes: [u8]) { plain.file<Play>(h, i, ok, bytes) }
 @export("orc_job")
