@@ -33,7 +33,7 @@ fn Painter.cut_buffer(mut p: Painter, bytes: [u8]) -> Option<u32> {
 /// Keep the ordinary shaders free of the mask test. The cutout shaders share their positions and light.
 fn cut_shader(code: str, form: bool) -> str {
     let input = if form { "@location(2) uv: vec2f, @location(15) cut: vec2f," } else { "@location(15) cut: vec2f," }
-    let check = if form { "if (textureSample(color_picture, pictures, p.mask.xy).a * p.mask.z < p.mask.w) { discard; }" } else { "if (paint.a * p.mask.z < p.mask.w) { discard; }" }
+    let check = if form { "if (textureSample(color_picture, pictures, p.mask.xy).a * p.mask.z < p.mask.w) { discard; }" } else { "if (paint.a * p.mask.z < p.mask.w) { return vec4f(0.0, 0.0, 0.0, -1.0); }" }
     let layout = if form { "@group(1) @binding(0) var color_picture: texture_2d<f32>; @group(1) @binding(4) var pictures: sampler;" } else { "" }
     let body = code.replace("// mask varying", "@location(13) mask: vec4f,").replace("// mask input", input).replace("// mask corner", "out.mask = vec4f(uv, cut);").replace("// mask test", check)
     "$layout$body"

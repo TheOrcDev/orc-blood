@@ -1755,19 +1755,27 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
 }
 
+// Points are thrown away last, after everything is worked out: with a loop after a discard Safari can make NaN of what the shader
+// gives, which shows as bright dots. A hole in a cutout comes back with a negative alpha.
 @fragment fn fs(incoming: Point, @builtin(front_facing) front_face: bool) -> @location(0) vec4f {
   var p = incoming;
   if (p.face < 2u && front_face == (p.face == 1u)) { p.normal = -p.normal; }
-  // under the floor nothing shows in the mirror
+  let light = light_at(p);
+  if (hidden(p) || light.a < 0.0) { discard; }
+  return light;
+}
+
+// under the floor nothing shows in the mirror
+fn hidden(p: Point) -> bool { return frame.wet.z > 1.5 && p.place.y < frame.wet.x + 0.004; }
+
+fn light_at(p: Point) -> vec4f {
   let in_mirror = frame.wet.z > 1.5;
-  if (in_mirror && p.place.y < frame.wet.x + 0.004) { discard; }
   let across = dpdx(p.place); let down = dpdy(p.place);
   // what is finer than a pixel would only flicker
   let within_right = dpdx(p.within); let within_down = dpdy(p.within);
   let size_of_pixel = abs(within_right) + abs(within_down);
   let uv_across = dpdx(p.uv); let uv_down = dpdy(p.uv);
   let paint = textureSample(color_picture, pictures, p.uv);
-  // mask test
   let bump = textureSample(normal_picture, pictures, p.uv).xyz * 2.0 - 1.0;
   let more = textureSample(surface_picture, pictures, p.uv);
   let shine = textureSample(glow_picture, pictures, p.uv);
@@ -1826,6 +1834,9 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
   else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
+  // the last slope is taken, and the lamps needn't be worked out for what is thrown away
+  // mask test
+  if (hidden(p)) { return vec4f(0.0); }
   var s: Surface;
   s.albedo = p.color * paint.rgb;
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
