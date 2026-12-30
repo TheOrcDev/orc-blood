@@ -3,9 +3,10 @@
 // a game either.
 import fs from 'node:fs';
 import path from 'node:path';
+import { plainly } from './apart.mjs';
 import { lookAt, measure, reach, readGlb } from './glb.mjs';
 import { CLI } from './browser.mjs';
-import { HEIGHT, LENS, MOST_CLIPS, WIDTH, hold, strips } from './clips.mjs';
+import { HEIGHT, LENS, MOST_CLIPS, WIDTH, hold, raised, strips } from './clips.mjs';
 import { atRest, moments, numbered } from './figure.mjs';
 import { inLine } from './line.mjs';
 import { move, remove } from './move.mjs';
@@ -36,7 +37,7 @@ orc model --measure FILE.glb [FILE.glb ...] [--json]      only the measures, of 
   uppermost joints that it moves, for play_on: what hangs on them moves along.
   LOOK at a clip says what one sees when it plays: feet that seem to slide or go into the ground, skin that is torn or folded, a round that jumps where
   it begins anew. That is reckoned from the file, at 60 moments a second; whether it moves well nobody has judged then.
-  A second sheet shows each of its clips at 12 moments from beginning to end, seen from its right, the second under each
+  A second sheet shows up to eight clips at 12 moments from beginning to end, seen from its right, the second under each
   picture: for stay, and to see its feet. --clip NAME shows only that one, larger; --quick leaves this sheet out, for each
   picture takes a while.
   --measure builds nothing and draws nothing: size, triangles, holes and the like, for trying things out. Nobody has seen
@@ -173,7 +174,28 @@ function onlyMeasure(files) {
   return { verdict: problems.length ? 'fail' : bones.length === files.length ? 'void' : 'pass', models, problems, hints, unchecked, lines };
 }
 
-/** `clips`: what orc make knows of the movements that it has just written. */
+// Keep the file's clip numbers for the viewer. Replacements can be anywhere among the old clips.
+function sheetClips(figure, names, own, single) {
+  const indices = single === undefined ? names.map((_, i) => i) : [names.indexOf(single)];
+  if (own && indices.length > MOST_CLIPS) {
+    const written = new Set(own.map((c) => c.name));
+    indices.sort((a, b) => Number(written.has(names[b])) - Number(written.has(names[a])));
+  }
+  const picked = indices.slice(0, MOST_CLIPS), clips = [];
+  // Ask the engine once per contiguous run, and only for the rows we will draw.
+  for (let i = 0; i < picked.length;) {
+    const first = picked[i];
+    let many = 1;
+    while (picked[i + many] === first + many) many++;
+    figure.moments(first, many).forEach((all, k) => {
+      if (all.length) clips.push({ name: names[first + k], index: first + k, all });
+    });
+    i += many;
+  }
+  return clips;
+}
+
+/** `clips`: what orc make or orc move knows of the movements it has just written. */
 export async function model(argv, { clips: own = null } = {}) {
   const { named, plain } = options(argv, { out: true, clip: true, quick: false, measure: false }), alone = named.clip !== undefined;
   if (named.measure) for (const k of ['clip', 'quick', 'out']) if (named[k]) throw stopped(`--measure and --${k} don't go together`, '--measure draws nothing, so there is no sheet.');
@@ -209,13 +231,15 @@ export async function model(argv, { clips: own = null } = {}) {
       if (figure?.moments) {
         const names = figure.card.clips.map((c) => c.name);
         if (alone && !names.includes(named.clip)) throw stopped(`the figure has no clip ${named.clip}`, `It has: ${names.join(', ') || 'none'}.`);
-        const first = alone ? names.indexOf(named.clip) : 0, many = named.quick ? 0 : alone ? 1 : Math.min(names.length, MOST_CLIPS);
-        if (many) clips = figure.moments(first, many).map((all, k) => ({ name: names[first + k], index: first + k, all })).filter((c) => c.all.length);
+        if (!named.quick) clips = sheetClips(figure, names, own, named.clip);
+        if (figure.card.feetless) clips = raised(clips, figure.tall);
       }
       if (drawable()) seen = await views(made, bytes, found.flat, { figure, clips, alone, name: path.basename(file) });
     });
   } catch (e) { if (!e.engine) throw e; broken = e; }
   const problems = [...(figure?.no ? [figure.no] : []), ...(found?.problems ?? [])], hints = [...(found?.hints ?? [])], unchecked = [], lines = [], facts = found?.facts ?? {}, card = figure?.card;
+  // in the file's own units
+  const higher = ({ up }) => Number((up / figure.scale).toPrecision(2));
   if (figure?.scale) {
     // In the file's own units, seen from its front. Where its lowest place is, the card says.
     const { x, y, z } = facts.size ?? {}, own = (v) => Number((v / figure.scale).toPrecision(4));
@@ -265,6 +289,8 @@ export async function model(argv, { clips: own = null } = {}) {
     if (clipSheet) {
       const left = card.clips.length - seen.moved.length;
       lines.push(`its clips: ${clipSheet}: ${seen.moved.map((m) => m.name).join(', ')}, from beginning to end, the second under each picture, seen from its right${alone ? '' : `. ${left > 0 ? `${left} more, or one of them larger` : 'One of them larger'}: --clip NAME`}`);
+      // a bird does so in the air; a snake that does it sinks
+      for (const c of seen.moved) if (c.up) lines.push(`  ${plainly(c.name, 64)} goes ${higher(c)} deeper than its lowest place at rest, in the file's own units, so the sheet shows it that much higher. If it is to lie on the ground, it sinks in there`);
     }
     if (card.clips.length) unchecked.push(clipSheet ? 'how its clips look: look at their sheet. What lies between two of its moments is not on it' : 'how its clips look: the sheet shows it at rest');
   }
@@ -277,5 +303,5 @@ export async function model(argv, { clips: own = null } = {}) {
   // With a fault of its own the model fails; else a broken engine can't say anything about it.
   const verdict = problems.length ? 'fail' : broken ? 'void' : 'pass';
   if (broken) problems.push({ where: broken.where, what: broken.message, fix: broken.fix });
-  return { verdict, file: plain[0], ...(sheet && { sheet }), ...(clipSheet && { clipSheet, clipsShown: seen.moved.map((m) => ({ name: m.name, seconds: m.seconds })) }), ...facts, ...(card && { figure: card }), problems, hints, unchecked, lines };
+  return { verdict, file: plain[0], ...(sheet && { sheet }), ...(clipSheet && { clipSheet, clipsShown: seen.moved.map((m) => ({ name: m.name, seconds: m.seconds, ...(m.up && { raised: higher(m) }) })) }), ...facts, ...(card && { figure: card }), problems, hints, unchecked, lines };
 }

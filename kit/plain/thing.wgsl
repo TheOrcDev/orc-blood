@@ -197,10 +197,19 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
 }
 
+// Points are thrown away last, after everything is worked out: with a loop after a discard Safari can make NaN of what the shader
+// gives, which shows as bright dots.
 @fragment fn fs(p: Point) -> @location(0) vec4f {
-  // under the floor nothing shows in the mirror
+  let light = light_at(p);
+  if (hidden(p)) { discard; }
+  return light;
+}
+
+// under the floor nothing shows in the mirror
+fn hidden(p: Point) -> bool { return frame.wet.z > 1.5 && p.place.y < frame.wet.x + 0.004; }
+
+fn light_at(p: Point) -> vec4f {
   let in_mirror = frame.wet.z > 1.5;
-  if (in_mirror && p.place.y < frame.wet.x + 0.004) { discard; }
   let across = dpdx(p.place); let down = dpdy(p.place);
   // what is finer than a pixel would only flicker
   let within_right = dpdx(p.within); let within_down = dpdy(p.within);
@@ -265,6 +274,8 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
   else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
+  // the last slope is taken, and the lamps needn't be worked out for what is thrown away
+  if (hidden(p)) { return vec4f(0.0); }
   var s: Surface;
   s.albedo = p.color * paint.rgb;
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
