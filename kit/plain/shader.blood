@@ -356,6 +356,7 @@ fn crowd_light(p: MarchPoint) -> vec4f {
   if (!c.visible || (frame.wet.z > 1.5 && p.place.y < frame.wet.x + 0.004)) { return vec4f(-1.0); }
   var shade = 1.0;
   if (any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, c.normal, p.at.xy); }
+  shade *= cloud_shade(p.place);
   var s: Surface;
   s.albedo = c.color;
   s.roughness = 0.78;
