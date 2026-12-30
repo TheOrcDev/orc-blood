@@ -42,7 +42,7 @@ fn course(much: f32) -> (Ray, Vec3, u64, u64) {
             under = true
             assert e.ray().from.y < 2.2
         }
-        for k in [0.0f32, 0.5, 1.0] { assert free_of(e.seen(k), level) }
+        for k in [0.0f32, 0.5, 1.0] { assert free_of(e.seen(k, false), level) }
     }
     assert under
     (e.ray(), hero.at, feet, falls)
@@ -64,7 +64,7 @@ test "eyes: the head goes up and down when it walks, and not when that is switch
         for i in 0..90u64 {
             hero.step(AHEAD, false, false, level)
             e.step(hero, 0.0, 0.0, level)
-            if i > 30 { low = low.min(e.seen(1.0).at.y) ; high = high.max(e.seen(1.0).at.y) }
+            if i > 30 { low = low.min(e.seen(1.0, false).at.y) ; high = high.max(e.seen(1.0, false).at.y) }
         }
         assert if much > 0.0 { high - low > 0.01 && high - low < 0.05 } else { high - low < 0.0001 }
     }
@@ -94,13 +94,13 @@ test "eyes: up a step the view glides, and with a lift it goes along" {
     e.much = 0.0
     let (jolt, rise) = (0.0f32, 0.0f32)
     for _ in 0..60u64 {
-        let (eye, feet) = (e.seen(1.0).at.y, hero.at.y)
+        let (eye, feet) = (e.seen(1.0, false).at.y, hero.at.y)
         hero.step(AHEAD, false, false, level)
         e.step(hero, 0.0, 0.0, level)
-        jolt = jolt.max((e.seen(1.0).at.y - eye).abs())
+        jolt = jolt.max((e.seen(1.0, false).at.y - eye).abs())
         rise = rise.max((hero.at.y - feet).abs())
     }
-    assert near(hero.at.y, 0.2) && (e.seen(1.0).at.y - 1.82).abs() < 0.002
+    assert near(hero.at.y, 0.2) && (e.seen(1.0, false).at.y - 1.82).abs() < 0.002
     assert jolt < rise * 0.5
     // standing on a lift the height over the feet stays
     let lift = [block(vec3(0.0, -0.5, 0.0), vec3(4.0, 1.0, 4.0))]
@@ -113,7 +113,7 @@ test "eyes: up a step the view glides, and with a lift it goes along" {
         lift[0].middle.y = -0.5 + 0.05 * i.to_f32()
         rider.step(Vec3 {}, false, false, lift)
         r.step(rider, 0.0, 0.0, lift)
-        assert (r.seen(1.0).at.y - rider.at.y - r.high).abs() < 0.003
+        assert (r.seen(1.0, false).at.y - rider.at.y - r.high).abs() < 0.003
     }
 }
 test "eyes: landing is told once and with its speed, and only setting down isn't" {
@@ -138,8 +138,8 @@ test "eyes: what is in the hand stays before the eyes and turns with them" {
     let e = first_person(hero, level)
     e.much = 0.0
     e.step(hero, -std.f32.HALF_PI, 0.4, level)
-    let c = e.seen(1.0)
-    let held = e.hand(c, 1.0, Thing { shape: .Box, at: vec3(0.2, -0.1, -0.5) })
+    let c = e.seen(1.0, false)
+    let held = e.hand(c, 1.0, false, Thing { shape: .Box, at: vec3(0.2, -0.1, -0.5) })
     assert near3(held.at, c.at.plus(c.right().times(0.2)).plus(c.up.times(-0.1)).plus(c.ahead.times(0.5)))
     assert near3(held.turn.apply(AHEAD), c.ahead) && near3(held.turn.apply(UP), c.up)
     // tipped over, too
@@ -161,11 +161,49 @@ test "eyes: a long slope keeps the view at head height in both directions" {
                 e.step(hero, 0.0, 0.0, level)
                 if hero.at.z < -8.0 && hero.at.z > -12.0 {
                     counted += 1
-                    let miss = e.seen(1.0).at.y - hero.at.y - e.high
+                    let miss = e.seen(1.0, false).at.y - hero.at.y - e.high
                     assert miss.abs() < 0.002
                 }
             }
             assert counted > 40
         }
     }
+}
+
+test "eyes: for a player who wants less motion the view and the hands don't move with the walking, and the game goes the same way" {
+    let level = [ground()]
+    let hero = walker(Vec3 {})
+    let e = first_person(hero, level)
+    let (low, high, moved) = (9.0f32, 0.0f32, 0.0f32)
+    for i in 0..90u64 {
+        // to the side, so that it would lean, too
+        hero.step(vec3(0.7, 0.0, -0.7), false, false, level)
+        e.step(hero, 0.0, 0.0, level)
+        for k in [0.5f32, 1.0] {
+            let (own, c) = (e.seen(k, false), e.seen(k, true))
+            assert near(c.lens, degrees(e.lens)) && near3(c.right(), RIGHT)
+            low = low.min(c.at.y)
+            high = high.max(c.at.y)
+            moved = moved.max((own.at.y - c.at.y).abs())
+            let place = vec3(0.2, -0.1, -0.5)
+            assert e.hand(c, k, true, Thing { shape: .Box, at: place }).at.far_from(c.at.plus(place)) < 0.0001
+        }
+        assert near(e.ray().from.y, e.seen(1.0, true).at.y)
+    }
+    assert high - low < 0.0001 && moved > 0.01 && e.seen(1.0, false).lens > e.seen(1.0, true).lens
+}
+test "eyes: without the motion of the walking they still glide up a step and stay out of walls" {
+    let level = [ground(), block(vec3(0.0, 0.1, -3.0), vec3(4.0, 0.2, 3.0)), block(vec3(0.0, 2.05, -3.0), vec3(4.0, 0.5, 0.5))]
+    let hero = walker(Vec3 {})
+    let e = first_person(hero, level)
+    let (last, jolt) = (e.seen(1.0, true).at.y, 0.0f32)
+    for _ in 0..60u64 {
+        hero.step(AHEAD.times(0.5), false, false, level)
+        e.step(hero, 0.0, 0.0, level)
+        let c = e.seen(1.0, true)
+        assert free_of(c, level)
+        if hero.at.z > -1.8 { jolt = jolt.max((c.at.y - last).abs()) }
+        last = c.at.y
+    }
+    assert hero.at.z < -2.0 && jolt > 0.0 && jolt < 0.1
 }
