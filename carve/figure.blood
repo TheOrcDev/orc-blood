@@ -315,6 +315,12 @@ priv fn hinged(from: V3, axis: V3, now: V3, hinge: V3) -> Turn {
     let half = 0.5 * std.f32.atan2(was.cross(is).dot(n), was.dot(is))
     Turn { x: n.x * half.sin(), y: n.y * half.sin(), z: n.z * half.sin(), w: half.cos() }.after(q)
 }
+/// The axis that an elbow bends about, as it lies in the upper arm and in the forearm at rest. It comes from how the arm was carved and never from how it hangs
+/// just now: so whatever a hand holds, the arm is turned the same way in every gait and at rest, and the hand stays there while one fades into the other.
+priv fn creases(line: [V3], side: f32) -> (V3, V3) {
+    let axis = at3(0.98, 0.13 * side, 0.10 * side)
+    (aimed(line[1].sub(line[0]), at3(side * 0.13, -1.0, 0.0)).back().of(axis), aimed(line[2].sub(line[1]), at3(side * -0.05, -1.0, 0.0)).back().of(axis))
+}
 /// Knee and heel for a leg from `top` to `end`, and how much too short it is.
 priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f32) {
     let (n, off): (u64, f32) = (rest.len(), 0.0)

@@ -431,3 +431,21 @@ test "a shoulder blade goes up with a paw that is lifted, and not with one that 
     let crouched = put_together(r, acted(r, "Down", 1.0, [Key { at: 0.5, does: [.Crouch(0.5)] }])?, 30)
     assert (crouched[blade].p.y - crouched[chest].p.y - (start[blade].p.y - start[chest].p.y)).abs() < 0.0001
 }
+test "a hand that holds something turns its arm the same way walking, running and at rest, so it stays there while one fades into the other" {
+    let r = whole(person())?
+    // before the chest, across it and up at the head: beside the chest, so the arm has no reason to turn at all
+    for place in [(-0.10f32, -0.25f32, 0.32f32), (0.10, -0.10, 0.30), (-0.30, 0.20, 0.25)] {
+        let with: Vec<Do> = [.Hold("arm.R", "chest", place)]
+        let all = [tracked(r, "Walk", .Walk, 1.3, with.clone())?, tracked(r, "Run", .Trot, 3.5, with.clone())?, moved(r, .RestWith("Idle", with.clone()))?]
+        for j in 0..r.names.len() {
+            if r.names[j] != "arm.R.upper" && r.names[j] != "arm.R.lower" { continue }
+            let first = all[2].turns[j]
+            for t in all { for k in 0..t.moments {
+                let q = t.turns[k * r.names.len() + j]
+                let alike = (q.x * first.x + q.y * first.y + q.z * first.z + q.w * first.w).abs()
+                // the shoulder itself slides a little: that is a few degrees
+                assert 2.0 * std.f32.acos(held(alike, 0.0, 1.0)) * 57.29578 < 6.0
+            } }
+        }
+    }
+}
