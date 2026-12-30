@@ -8,21 +8,22 @@ const HIGH = 192, TOP = 0.37;      // how high the arc is, and where on the scre
 const SLOP = 12, REACH = 22;      // so far beside a key it still counts, and so far between the first two it is both
 const DRAG = 0.006;      // radians the view turns for a pixel
 
-/** Where all of it lies on a screen of this size. */
-export function layout(many, width, height) {
+/** Where all of it lies on a screen of this size, or on the part of one that begins at `left` and `top`. */
+export function layout(many, width, height, left = 0, top = 0) {
   const foot = height - 8, arc = ARC.slice(0, many), size = Math.max(0, Math.min(1, (foot - TOP * height) / HIGH, (width / 2 - 10) / Math.max(1, ...arc.map(([x, , r]) => x + r))));
   return {
-    keys: arc.map(([x, y, r]) => ({ x: width - 10 - x * size, y: foot - y * size, r: r * size })),
+    keys: arc.map(([x, y, r]) => ({ x: left + width - 10 - x * size, y: top + foot - y * size, r: r * size })),
     // How far a thumb reaches doesn't grow with the longer side, nor on a tablet.
-    stick: { r: Math.min(70, 0.15 * Math.min(width, height)), x: Math.min(174, width / 4), y: foot - 74 },
-    isLeft: (x, y) => x < width / 2 && y >= height * 0.22,
+    stick: { r: Math.min(70, 0.15 * Math.min(width, height)), x: left + Math.min(174, width / 4), y: top + foot - 74 },
+    isLeft: (x, y) => x - left < width / 2 && y - top >= height * 0.22,
   };
 }
 
 export class Thumbs {
-  constructor({ mouse, thumbs }, settings, canvas, signal, page = globalThis) {
+  /** `area()`: the part of the screen that is free of notch and home bar, { left, top, width, height }. */
+  constructor({ mouse, thumbs }, settings, canvas, signal, area, page = globalThis) {
     const { document } = page;
-    Object.assign(this, { page, settings, looks: mouse === 'look', fingers: new Map(), taps: new Set(), on: new Set(), turned: [0, 0], keys: thumbs });
+    Object.assign(this, { page, area, settings, looks: mouse === 'look', fingers: new Map(), taps: new Set(), on: new Set(), turned: [0, 0], keys: thumbs });
     const disc = (says = '') => { const e = document.createElement('div'); e.textContent = says; e.style.cssText = 'position:absolute;border-radius:50%;display:grid;place-content:center;text-align:center;transform:translate(-50%,-50%);font-weight:600;text-transform:uppercase'; return e; };
     this.place = document.createElement('div');
     this.place.id = 'thumbs';
@@ -60,18 +61,19 @@ export class Thumbs {
     of('pointercancel', (f, e) => { for (const k of [f.key, f.also]) this.taps.delete(k); this.lift(e.pointerId); });
     page.addEventListener('keydown', () => { if (!settings.open) this.show(false); }, { signal });
     // A phone tells of it also when nothing has changed, and then a press must not get lost.
-    page.addEventListener('resize', () => { if (this.fit()) this.none(); }, { signal });
+    page.addEventListener('resize', () => this.resized(), { signal });
   }
   // Use the page's live bindings. Its buttons 12 to 15 are up, down, left and right.
   get sticks() { return this.settings.actions.some(({ pad }) => pad >= 12 && pad <= 15); }
-  /** Lays it out for the window. False when it was so already. */
+  /** Lays it out for its part of the screen. False when it was so already. */
   fit() {
-    const { innerWidth, innerHeight } = this.page, size = `${innerWidth} ${innerHeight}`;
+    const { left, top, width, height } = this.area(), size = `${left} ${top} ${width} ${height}`;
     if (size === this.size) return false;
     this.size = size;
-    this.at = layout(this.keys.length, innerWidth, innerHeight);
+    this.at = layout(this.keys.length, width, height, left, top);
     return true;
   }
+  resized() { if (this.fit()) this.none(); }
   /** Seen only while fingers play. */
   show(yes) {
     if (yes === this.shown) return;

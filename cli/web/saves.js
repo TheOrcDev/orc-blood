@@ -58,6 +58,10 @@ export class Keeper {
   enter(always = false) { if (always || this.loaded) this.entered = this.set(this.trying, '1'); }
   leave() { if (this.entered) { this.entered = false; this.drop(this.trying); } }
 
+  /** Whether something of the game is kept that a new beginning would find. */
+  get kept() { return this.last !== null; }
+  /** The save made the game stop twice: the next beginning puts it aside. */
+  blames() { return this.loaded && this.count() >= 2; }
   /** The game stopped by its own fault after so many steps. */
   stopped(steps) {
     this.leave();
