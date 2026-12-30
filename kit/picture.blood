@@ -268,6 +268,8 @@ pub struct Picture {
     pub sprites: Vec<Sprite>
     /// Depth-tested 3D text panels in the world.
     pub signs: Vec<Sign> = []
+    /// Optional invisible collision solids to visualize in `orc see --debug solids` and `--inspect`. Ignored in normal rendering.
+    pub debug_solids: Vec<Solid> = []
     pub words: Words
 }
 
@@ -306,6 +308,10 @@ pub fn Picture.tether(mut p: Picture, from: End, to: End, width: f32, color: Col
 pub fn Line.sprite(l: Line, from: Vec3, to: Vec3) -> Sprite { Sprite { look: .Spark, at: to, tail: from, size: l.width, color: l.color, bright: l.bright, fade: l.fade } }
 /// A depth-tested text surface in 3D space: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
 pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
+/// An invisible collision solid to visualize in `orc see --debug solids` and `--inspect`. Ignored in normal rendering.
+pub fn Picture.debug_solid(mut p: Picture, s: Solid) { p.debug_solids.push(s) }
+/// Several invisible collision solids to visualize in `orc see --debug solids` and `--inspect`.
+pub fn Picture.debug_solids(mut p: Picture, list: [Solid]) { for s in list { p.debug_solids.push(s) } }
 /// What the last thing is made of: `p.solid(wall, kit.rgb(0x9A8F80)) ; p.of(.Stone)`. Metal is shiny too.
 pub fn Picture.of(mut p: Picture, stuff: Stuff) {
     if p.things.is_empty() { return }

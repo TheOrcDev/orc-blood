@@ -664,3 +664,35 @@ test "the hat is a two sided cutout in the light and shadows while the body keep
     assert uses.contains(CUT_SHEETS) && uses.contains(CUT_SHEETS + 1) && uses.contains(CUT_FIGURES + 2)
     assert post_draws(all, 0).len() == 2
 }
+
+test "inspect captures animated actor bounds, held items, borne lamps, and figure glow lights" {
+    let s = a_stage(1)
+    s.p.want_inspect = true
+
+    // Pose 1: actor at rest, holding a box and carrying a borne lamp (glow=12 so hat emits a figure light).
+    let who1 = post(2.0, kit.Vec3 {})
+    who1.glow = 12.0
+    let q1 = kit.Picture.new()
+    q1.camera = from_afar()
+    q1.box(kit.vec3(3.0, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x888888))
+    q1.actor(who1.clone())
+    q1.held(who1.clone(), "hand", kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -0.2), size: kit.vec3(0.2, 0.2, 0.2), color: kit.rgb(0xFFAA00) })
+    q1.lamp_on(who1, "hand", kit.Lamp { at: kit.vec3(0.0, -0.1, 0.0), color: kit.rgb(0xFFCC44), reach: 5.0, bright: 2.0 })
+    s.p.held_from = .Some(q1.things.len())
+    let _ = s.shows(move q1)
+    let j1 = s.p.inspect_json.clone()
+    assert j1.contains("\"actorCount\":1") && j1.contains("\"file\":\"post.glb\"")
+    assert j1.contains("\"thingCount\":2") && j1.contains("\"held\":false") && j1.contains("\"held\":true")
+    assert j1.contains("\"source\":\"lamp\"") && j1.contains("\"source\":\"figure\"")
+
+    // Pose 2: same actor playing the "Raise" clip -> animated bounds change in inspect JSON!
+    let who2 = post(2.0, kit.Vec3 {})
+    for _ in 0..30u32 { who2.play_once("Raise") ; who2.step(kit.Vec3 {}, kit.AHEAD) }
+    let q2 = kit.Picture.new()
+    q2.camera = from_afar()
+    q2.actor(who2)
+    s.p.held_from = .Some(q2.things.len())
+    let _ = s.shows(move q2)
+    let j2 = s.p.inspect_json.clone()
+    assert j2.contains("\"actorCount\":1") && j2 != j1
+}

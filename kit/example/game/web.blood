@@ -52,6 +52,8 @@ pub fn orc_took(h: u64, between: f32, work: f32) { plain.took<Play>(h, between, 
 pub fn orc_words(h: u64, mut out: [u8]) -> u32 { plain.words<Play>(h, mut out) }
 @export("orc_draw_stats")
 pub fn orc_draw_stats(h: u64, mut out: [u8]) -> u32 { plain.draw_stats<Play>(h, mut out) }
+@export("orc_inspect")
+pub fn orc_inspect(h: u64, mode: u32, mut out: [u8]) -> u32 { plain.inspect<Play>(h, mode, mut out) }
 @export("orc_sounds")
 pub fn orc_sounds(mut out: [u8]) -> u32 { plain.sounds<Play>(mut out) }
 @export("orc_sound")

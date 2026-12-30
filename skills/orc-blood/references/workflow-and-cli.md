@@ -38,6 +38,8 @@ Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (softw
 - `--strip 12 --at 7.6s --for 1s`: 12-frame contact sheet (great for footsteps, swings, impacts).
 - `--film --at 0s --for 5s --level low`: 30 fps `.webm` film (`--sound` mixes synchronized game audio; partial file stays playable if stopped early).
 - `--no-words`: hide HUD overlay. `--level low|medium|high`. `--seed N` (when no play is given). `--out FILE`.
+- `--inspect`: capture a read-only scene snapshot (`camera` with `groundFootprint`, `flags`, `things` including held items, animated `actors`, ranked `lamps` with `selected`/`rejected`/`shadowSlot`, optional `solids` from `p.debug_solid`, and `topTriangles`) into `--json` and text output; zero cost in normal play or ordinary `orc see`.
+- `--debug lights,bounds,solids|all`: draw 3D-projected X-ray debug wireframes, light reach rings, and a top-left legend onto the rendered PNG (emptiness and `--compare` inspect the clean rendered pixels before the overlay).
 - `--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]`: compare a single rendered screenshot against a baseline PNG (rejects aliasing baseline/output/diff paths), reporting changed-pixel fraction and max channel delta in text and `--json`, optionally writing an amplified diff PNG, and failing when unrounded diff fraction exceeds `--threshold` (default `0`).
 
 ### `orc play FILE... [--watch NAMES] [--every TIME] [--json]`

@@ -5,7 +5,7 @@ import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load'];
 const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
@@ -379,6 +379,20 @@ export class Game {
         throw new GameError('orc_draw_stats.things does not have the form of the contract', 'It needs non-negative integers: total, seen.');
       }
     }
+    return v;
+  }
+  /** Whether the module exports opt-in scene inspection (`orc_inspect`). */
+  hasInspect() { return this.i.has('orc_inspect'); }
+  /** Arms (`on=true`) or disarms and clears (`on=false`) opt-in scene capture during `orc_draw`. */
+  setInspect(on) { if (this.i.has('orc_inspect')) this.i.call('orc_inspect', this.h, on ? 1 : 0, 0, 0); }
+  /** Reads the read-only JSON scene snapshot captured during the last armed `orc_draw`, or null when absent/empty. */
+  inspect() {
+    if (!this.i.has('orc_inspect')) return null;
+    const text = this.i.text('orc_inspect', this.h, 2);
+    if (!text) return null;
+    let v;
+    try { v = JSON.parse(text); } catch (e) { throw new GameError(`orc_inspect is not JSON: ${e.message}`, 'See CONTRACT.md for orc_inspect.'); }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new GameError('orc_inspect does not have the form of the contract', 'It has to be a JSON object.');
     return v;
   }
   /** What is to be there again at the next visit: { text }, empty for nothing, or { wrong } with the reason why it can't be kept. */
