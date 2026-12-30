@@ -1,0 +1,217 @@
+/// The red watch. A column on the last stretch of road to the mountain gate.
+namespace game
+
+pub struct Play { clock: u32 = 0, street: bool = false, passers: Vec<kit.Person> = [] }
+
+fn eye(t: f32) -> kit.Camera {
+    // At the parapet, down among the pikes, then up behind the leading ranks.
+    if t < 5.0 { return kit.camera(kit.vec3(18.0 - t * 5.0, 27.0 + 1.2 * t, 3.0), kit.vec3(-8.0, 0.0, 69.0), 52.0) }
+    if t < 10.0 { return kit.camera(kit.vec3(0.65, 1.12 + (t - 5.0) * 0.23, 27.0 - 1.3 * t), kit.vec3(3.0, 1.7, 42.0 - 1.65 * t), 48.0) }
+    let u = (t - 10.0) / 5.0
+    kit.camera(kit.vec3(-9.0 + 11.0 * u, 4.0 + 10.0 * u, 47.0 - 18.0 * u), kit.vec3(0.0, 10.0 - 3.0 * u, 0.0), 55.0)
+}
+fn street_eye(t: f32) -> kit.Camera {
+    let at = kit.vec3(0.0, 2.3, 35.0 - t)
+    kit.camera(at, at.plus(kit.way_of(t * 0.54, -0.07)), 54.0)
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("The red watch") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [peak(), kit.cylinder_mesh(10), flame()] }
+    fn figures() -> Vec<str> { ["guard.glb"] }
+    fn crowds() -> Vec<(str, str)> { [("guard.glb", "Walk")] }
+    fn scenes() -> Vec<str> { ["street"] }
+    fn scene(mut g: Self, _name: str) {
+        g.street = true
+        let r = kit.dice(7, "street")
+        for _ in 0..180u32 {
+            g.passers.push(kit.Person { at: kit.vec3(r.range_f32(-36.0, 36.0), 0.0, r.range_f32(9.0, 62.0)), tall: 2.55, yaw: r.range_f32(-3.14, 3.14), phase: r.unit_f32() })
+        }
+    }
+    fn start(_seed: u64, _level: u32) -> Self { Play {} }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
+        g.clock = (g.clock + 1) % 900
+        if g.street {
+            for i in 0..g.passers.len() {
+                let a = g.passers[i]
+                g.passers[i].at = a.at.plus(kit.way_of(a.yaw, 0.0).times(1.65 * kit.STEP))
+                g.passers[i].phase += 1.25 * kit.STEP
+            }
+            kit.bystanders(mut g.passers, street_eye(g.clock.to_f32() * kit.STEP), 2.4, 17.0, g.clock.to_u64(), 7)
+        }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        let t = (g.clock.to_f32() - 1.0 + p.between).max(0.0) * kit.STEP
+        p.camera = if g.street { street_eye(t) } else { eye(t) }
+        p.sky = kit.rgb(0x101833)
+        p.horizon = kit.rgb(0x394F75)
+        p.sun = kit.vec3(-0.54, 0.55, -0.43)
+        p.sun_color = kit.rgb(0x90B9FB)
+        p.stars = 0.43
+        p.shade = 0.43
+        p.clouds = 0.18
+        p.haze = 228.0
+        p.mist = 0.054
+        p.mist_high = 5.5
+        p.bloom = 1.33
+        p.vivid = 0.48
+        p.exposure = 1.26
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, 96.0), size: kit.vec3(600.0, 1.0, 640.0), color: kit.rgb(0x736D68), stuff: .Earth, rough: 0.68 })
+        wall(mut p, t)
+        if g.street { p.crowd(0, g.passers.clone()) } else { ranks(mut p, t) }
+        p.motes(47, "ash", p.camera.at, kit.vec3(26.0, 16.0, 26.0), 430, kit.rgb(0xFFC689), 1.6)
+    }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.count("crowd", if g.street { g.passers.len().to_i64() } else { 20000 })
+        n.count("clock", g.clock.to_i64())
+        if g.street { n.number("first", g.passers[0].at.x) }
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+
+fn ranks(mut p: kit.Picture, t: f32) {
+    let people: Vec<kit.Person> = []
+    let r = kit.dice(46, "column")
+    for row in 0..125u32 {
+        let z = 34.0 - t * 1.65 + row.to_f32() * 1.52 + (row / 12).to_f32() * 1.6
+        for col in 0..160u32 {
+            let lane = (col / 10).to_f32() - 7.5
+            let x = (col.to_f32() - 79.5) * 1.13 + lane * 1.85
+            let at = kit.vec3(x + r.range_f32(-0.13, 0.13), 0.0, z + r.range_f32(-0.32, 0.32) + lane.abs() * 1.2)
+            let tall = r.range_f32(2.42, 2.69)
+            let phase = r.unit_f32() + t * 1.25 * 2.55 / tall
+            let color = kit.rgb(0xA6B8C6).mix(kit.rgb(0xFFF2C1), r.unit_f32())
+            people.push(kit.Person { at, tall, phase, color, yaw: r.range_f32(-0.06, 0.06) })
+            if (col % 20 == 0 || col % 20 == 19) && row % 5 == (col / 10) % 4 {
+                let hand = at.plus(kit.vec3(if col % 10 == 0 { -0.49 } else { 0.49 }, 2.2 + 0.07 * (phase * std.f32.TAU).sin(), -0.15))
+                let distance = hand.far_from(p.camera.at)
+                if distance < 45.0 { p.add(kit.Thing { shape: .Box, at: hand.minus(kit.UP.times(0.61)), size: kit.vec3(0.046, 1.22, 0.046), color: kit.rgb(0x46221A), casts: false }) }
+                fire(mut p, hand, t + x + row.to_f32(), 0.78, distance < 21.0)
+            }
+        }
+    }
+    p.crowd(0, move people)
+}
+
+// A broken rim of snow on a ridge, and a narrower one of fire above a torch.
+fn peak() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(16, "ridge")
+    let tip = kit.vec3(0.11, 0.5, 0.08)
+    let rim: Vec<kit.Vec3> = []
+    let feet: Vec<kit.Vec3> = []
+    for i in 0..15u32 {
+        let v = kit.way_of(i.to_f32() * std.f32.TAU / 15.0, 0.0)
+        let foot = v.times(r.range_f32(0.34, 0.58)).minus(kit.UP.times(0.5))
+        feet.push(foot)
+        rim.push(tip.plus(foot.minus(tip).times(r.range_f32(0.09, 0.32))).plus(v.times(r.range_f32(-0.02, 0.05))))
+    }
+    for i in 0..15u64 {
+        let j = (i + 1) % 15
+        m.triangle(rim[i], rim[j], tip)
+        if i == 0 { m.paints = Vec.filled(3, kit.vec3(1.0, 1.0, 1.0)) }
+        m.quad(feet[i], feet[j], rim[j], rim[i])
+        for k in m.paints.len() - 6..m.paints.len() { m.paints[k] = kit.vec3(0.13, 0.16, 0.24) }
+    }
+    m
+}
+fn flame() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    for i in 0..6u32 {
+        let a = kit.way_of(i.to_f32() * std.f32.TAU / 6.0, 0.0).times(0.5)
+        let b = kit.way_of((i + 1).to_f32() * std.f32.TAU / 6.0, 0.0).times(0.5)
+        m.triangle(a, b, kit.vec3(0.47, 0.72, 0.0))
+        m.triangle(b, a, kit.vec3(0.0, -0.28, 0.0))
+    }
+    m
+}
+fn fire(mut p: kit.Picture, at: kit.Vec3, t: f32, size: f32, lights: bool) {
+    let flicker = 0.85 + 0.13 * (t * 13.0).sin() + 0.08 * (t * 23.0).sin()
+    let amber = kit.rgb(0xFF720E)
+    let close = at.far_from(p.camera.at) < 55.0
+    p.sprites.push(kit.Sprite { at, tail: at, color: amber, size: size * 2.3, bright: 1.5 * flicker })
+    if close {
+        p.add(kit.Thing { shape: .Own(1), at: at.minus(kit.UP.times(size * 0.15)), size: kit.vec3(0.37, 0.18, 0.37).times(size), color: kit.rgb(0x543529), stuff: .Metal, casts: false })
+        for i in 0..4u32 {
+            let a = t * 1.4 + i.to_f32() * 0.25
+            let rise = a - a.floor()
+            let spark = at.plus(kit.vec3(0.18 * (a * 16.0).sin() + rise * 0.19, rise * 1.37, 0.09 * (a * 9.0).cos()).times(size))
+            p.sprites.push(kit.Sprite { look: .Spark, at: spark, tail: spark.minus(kit.UP.times(0.035)), color: amber, size: 0.022 * size, bright: 9.0 * (1.0 - rise) })
+        }
+    }
+    for i in 0..(if close { 3u32 } else { 1u32 }) {
+        let x = if i == 0 { 0.0f32 } else if i == 1 { -0.105f32 } else { 0.105f32 }
+        let h = if i == 0 { 0.72 * flicker } else { 0.34 + 0.13 * (t * 17.0 + x * 14.0).cos() }
+        let w = if i == 0 { 0.23f32 } else { 0.12f32 }
+        let center = at.plus(kit.vec3(x, h * 0.26 - 0.10, x * 0.5).times(size))
+        p.add(kit.Thing { shape: .Own(2), at: center, turn: kit.turn_about(kit.UP, t * 3.0 + x * 18.0), size: kit.vec3(w, h, w).times(size), color: if i == 0 { kit.rgb(0xFFAD29) } else { amber }, glow: 8.0, casts: false, lights: false })
+    }
+    if lights { p.lamp(at, amber, size * 10.0, size * 4.8 * flicker) }
+}
+
+fn stone(mut p: kit.Picture, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32) {
+    p.add(kit.Thing { shape: .Box, at: kit.vec3(x, y, z), size: kit.vec3(w, h, d), color: kit.rgb(0x827F7D), stuff: .Brick, seed: p.things.len().to_u32() })
+}
+fn wall(mut p: kit.Picture, t: f32) {
+    let r = kit.dice(7, "hills")
+    for k in 0..96u32 {
+        let x = r.range_f32(-230.0, 230.0)
+        let high = r.range_f32(40.0, 152.0)
+        let z = if k % 2 == 0 { -109.0 } else { 295.0 }
+        p.add(kit.Thing { shape: .Own(0), at: kit.vec3(x, -6.0, z + r.range_f32(-33.0, 33.0)), size: kit.vec3(116.0, high, 99.0), color: kit.rgb(0xA7B3D3), turn: kit.turn_about(kit.AHEAD, r.range_f32(-0.45, 0.45)), casts: false })
+    }
+    for side in [-1.0f32, 1.0] {
+        stone(mut p, side * 73.0, 5.2, -2.0, 138.0, 10.4, 4.0)
+        stone(mut p, side * 73.0, 9.9, -1.7, 138.0, 0.65, 5.0)
+        for k in 0..60u32 {
+            let x = side * (4.5 + k.to_f32() * 2.2)
+            stone(mut p, x, 11.0, -0.5, 1.26, 1.5, 1.45)
+            if k % 4 == 2 { fire(mut p, kit.vec3(x, 12.0, 0.1), t + x, 1.3, false) }
+            if k % 14 != 1 { continue }
+            let h: f32 = if k == 1 { 21.0 } else { 16.0 }
+            for (y, height, wide) in [(h * 0.5, h, 7.6f32), (1.1f32, 2.2f32, 8.6f32), (h - 1.5, 0.7f32, 8.3f32), (h - 0.28, 0.62f32, 8.7f32)] {
+                p.add(kit.Thing { shape: .Own(1), at: kit.vec3(x, y, -0.7), size: kit.vec3(wide, height, wide), stuff: .Brick, color: kit.rgb(0x878386) })
+            }
+            for j in 0..10u32 {
+                let yaw = j.to_f32() * std.f32.TAU / 10.0
+                let turn = kit.turn_about(kit.UP, yaw)
+                let place = kit.vec3(x, h + 0.68, -0.7).plus(kit.way_of(yaw, 0.0).times(3.6))
+                p.add(kit.Thing { shape: .Box, at: place, size: kit.vec3(1.25, 1.45, 1.2), turn, stuff: .Brick, color: kit.rgb(0x827F7D) })
+                let slit = place.minus(kit.UP.times(5.3)).plus(kit.way_of(yaw, 0.0).times(0.26))
+                p.add(kit.Thing { shape: .Box, at: slit, size: kit.vec3(0.16, 1.42, 0.18), turn, glow: 3.2, lights: false, casts: false, color: kit.rgb(0xFF8026) })
+            }
+            stone(mut p, x, h + 0.67, 0.0, 2.0, 1.34, 2.0)
+            stone(mut p, x, 5.65, 3.12, 1.45, 0.72, 2.0)
+            if k == 1 {
+                // A gold spearhead on a hanging strip of red cloth.
+                p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 12.4, 3.18), size: kit.vec3(2.5, 7.8, 0.12), color: kit.rgb(0xA42018) })
+                p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 16.3, 3.23), size: kit.vec3(3.2, 0.18, 0.20), color: kit.rgb(0xEFAD49), stuff: .Metal })
+                for sign in [-1.0f32, 1.0] {
+                    p.add(kit.Thing { shape: .Box, at: kit.vec3(x + 0.37 * sign, 13.5, 3.26), size: kit.vec3(0.18, 2.0, 0.09), turn: kit.turn_about(kit.AHEAD, -sign * 0.39), color: kit.rgb(0xFFC768), glow: 0.38, lights: false })
+                }
+                p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 12.1, 3.26), size: kit.vec3(0.19, 3.3, 0.09), color: kit.rgb(0xFFC768), glow: 0.38, lights: false })
+            }
+            fire(mut p, kit.vec3(x, h + 1.75, 0.0), t + x, 3.0, k == 1)
+            fire(mut p, kit.vec3(x, 6.3, 3.6), t + x, 2.3, k == 1)
+        }
+    }
+    stone(mut p, 0.0, 12.1, -2.0, 11.0, 5.8, 4.2)
+    for k in 0..15u32 {
+        let a = (k.to_f32() - 7.0) * std.f32.PI / 15.0
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(4.0 * a.sin(), 6.5 + 4.0 * a.cos(), 0.27), size: kit.vec3(0.85, 1.28, 1.2), turn: kit.turn_about(kit.AHEAD, a), stuff: .Stone, color: kit.rgb(0xBEB6A9) })
+    }
+    p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 5.0, -0.7), size: kit.vec3(8.5, 10.0, 0.8), color: kit.rgb(0x44291D), stuff: .Wood })
+    for k in 0..17u32 {
+        let x = (k.to_f32() - 8.0) * 0.46
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 4.8, -0.2), size: kit.vec3(0.13, 9.6, 0.24), color: kit.rgb(0x241C20), stuff: .Metal })
+    }
+    for k in 0..4u32 {
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 1.0 + k.to_f32() * 2.2, -0.12), size: kit.vec3(8.0, 0.27, 0.16), color: kit.rgb(0x392B29), stuff: .Metal })
+    }
+    stone(mut p, 0.0, 14.9, -1.9, 11.6, 0.6, 5.2)
+    for x in [-3.6f32, 3.6] {
+        stone(mut p, x, 1.18, 1.1, 0.83, 2.36, 0.83)
+        fire(mut p, kit.vec3(x, 2.6, 1.1), t + x, 1.7, true)
+    }
+}

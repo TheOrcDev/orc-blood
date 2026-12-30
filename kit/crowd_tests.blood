@@ -1,0 +1,31 @@
+namespace kit
+
+test "bystanders cross neither edge, even in a wide view or on a turn" {
+    let c = camera(vec3(0.0, 3.0, 0.0), vec3(0.0, 0.0, -8.0), 52.0)
+    let in_sight = Person { at: vec3(0.0, 0.0, -6.0) }
+    let near_edge = Person { at: vec3(7.5, 0.0, -6.0) }
+    let behind = Person { at: vec3(0.0, 0.0, 12.0), phase: 0.42 }
+    let group: Vec<Person> = [in_sight, near_edge, behind]
+    let same = group.clone()
+    for tick in 0..3u64 {
+        bystanders(mut group, c, 2.4, 20.0, tick, 42)
+        bystanders(mut same, c, 2.4, 20.0, tick, 42)
+        assert group[0] == in_sight && group[1] == near_edge
+    }
+    assert group[2] == same[2] && group[2].at.z < 0.0 && group[2].phase == behind.phase
+    assert outside_street(c, 2.4, group[2].at, group[2].tall)
+    let back = camera(c.at, behind.at, 52.0)
+    let was = group[0]
+    bystanders(mut group, back, 2.4, 20.0, 3, 42)
+    assert group[0] != was && outside_street(back, 2.4, group[0].at, group[0].tall)
+}
+
+test "a bystander needs a valid height before a move" {
+    let c = Camera { at: UP }
+    let at = vec3(0.0, 0.0, 12.0)
+    for tall in [-1.0f32, 0.0, std.f32.INFINITY] {
+        let group: Vec<Person> = [Person { at, tall }]
+        bystanders(mut group, c, 2.4, 20.0, 0, 42)
+        assert group[0].at == at
+    }
+}
