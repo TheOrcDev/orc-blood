@@ -333,6 +333,10 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 Keep the hero as an actor. For people repeating one walk or idle clip, declare the file as a figure and name the loop. Each pair gets a number starting at zero.
 
 ```blood
+// In the game, keep one Guard per walker in g.guards. Count distance in metres walked.
+struct Guard { at: kit.Vec3, way: kit.Vec3, distance: f32 }
+
+// In the implementation of kit.Game
 fn figures() -> Vec<str> { ["guard.glb"] }
 fn crowds() -> Vec<(str, str)> { [("guard.glb", "Walk")] }
 // in draw, after choosing the camera
