@@ -15,7 +15,8 @@ namespace kit
 /// Converts seconds to whole steps at 60 steps a second (0 for negative or non-finite values).
 pub fn steps_of(seconds: f32) -> u32 {
     if !seconds.is_finite() || seconds <= 0.0 { return 0 }
-    (seconds * 60.0 + 0.5).to_u32()
+    // more than two years is for ever
+    (seconds.min(6.0e7) * 60.0 + 0.5).to_u32()
 }
 
 /// One timed event or span in a sequence, measured in integer steps.
@@ -206,5 +207,5 @@ pub fn Cues.restore(mut s: Cues, snap: CuesState) {
     for idx in snap.emitted {
         if idx.to_u64() < s.emitted.len() { s.emitted[idx.to_u64()] = true }
     }
-    s.finished = snap.finished
+    s.finished = !s.loops && snap.finished
 }
