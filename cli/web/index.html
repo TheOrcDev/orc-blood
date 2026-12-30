@@ -33,6 +33,9 @@
   #stop[hidden] { display: none; }
   #stop p, noscript p { max-width: 60ch; line-height: 1.5; margin: 8px auto; }
   #stop button { margin: 12px 6px 0; }
+  /* a question is asked while the game still loads: nothing of that shines through its words */
+  #stop:has(button) { background: #07080c; }
+  #settings p:empty { display: none; }
   #stop a { color: #9cf; display: inline-block; margin-top: 12px; }
   #controls, #settings button, #stop button { font: inherit; color: #fff; background: #293041; border: 1px solid #687188; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
   #controls { position: fixed; right: calc(8px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); background: #090c14bd; font-size: 13px; opacity: .65; }

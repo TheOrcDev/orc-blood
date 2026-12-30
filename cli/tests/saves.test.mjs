@@ -513,7 +513,9 @@ test('a real page: progress as a link, to look at or to take over, and no link d
     await controls();
     assert.ok(await until(() => share.isEnabled()));
     await share.click();
-    assert.ok(await until(async () => /Copied/.test(await page.locator('#settings p').innerText())));
+    const copied = page.getByText(/^Copied\. Whoever opens the link/);
+    assert.ok(await until(() => copied.isVisible()));
+    assert.ok(await copied.evaluate((e) => { const r = e.getBoundingClientRect(), p = document.querySelector('#settings').getBoundingClientRect(); return r.top >= p.top && r.bottom <= p.bottom; }), 'it is said where the player looks');
     const link = await page.evaluate(() => navigator.clipboard.readText());
     assert.ok(link.startsWith(`${o.url}#save=`), link);
     // without a clipboard it stands there to be copied by hand

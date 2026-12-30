@@ -69,7 +69,9 @@ export function controls(about, words, taps, pause, signal, calms = false, progr
   const list = element('div', ''), note = element('p', ''), scale = element('button', ''), contrast = element('button', ''), reduce = element('button', '');
   note.setAttribute('role', 'status');
   const reset = element('button', 'Reset defaults'), done = element('button', 'Done');
-  const share = element('button', 'Copy progress link'), field = document.createElement('input'), back = element('button', progress?.guest ? 'Play my own game' : 'Bring back my earlier progress');
+  // What came of a click is said beside the button: the note at the top may be out of sight by then.
+  const share = element('button', 'Copy progress link'), field = document.createElement('input'), outcome = element('p', ''), back = element('button', progress?.guest ? 'Play my own game' : 'Bring back my earlier progress');
+  outcome.setAttribute('role', 'status');
   field.readOnly = true;
   field.hidden = true;
   field.setAttribute('aria-label', 'Progress link');
@@ -78,6 +80,7 @@ export function controls(about, words, taps, pause, signal, calms = false, progr
   // Made before the click: a browser copies only in the very moment of one.
   const prepare = async () => {
     share.disabled = true;
+    outcome.textContent = '';
     share.textContent = 'Copy progress link';
     field.hidden = true;
     href = null;
@@ -90,15 +93,16 @@ export function controls(about, words, taps, pause, signal, calms = false, progr
   share.onclick = async () => {
     try {
       await navigator.clipboard.writeText(href);
-      note.textContent = `Copied. Whoever opens the link can look at this progress or go on from it.${href.length > 2000 ? ' It is long, and some chats cut it off.' : ''}`;
+      outcome.textContent = `Copied. Whoever opens the link can look at this progress or go on from it.${href.length > 2000 ? ' It is long, and some chats cut it off.' : ''}`;
     } catch {
       field.value = href;
       field.hidden = false;
       field.select();
-      note.textContent = 'This browser didn’t copy it. Here is the link to copy by hand.';
+      outcome.textContent = 'This browser didn’t copy it. Here is the link to copy by hand.';
     }
+    outcome.scrollIntoView({ block: 'nearest' });
   };
-  panel.append(title, note, list, scale, contrast, ...(calms ? [reduce] : []), ...(progress ? [share, field, ...(progress.guest || progress.back ? [back] : [])] : []), reset, done);
+  panel.append(title, note, list, scale, contrast, ...(calms ? [reduce] : []), ...(progress ? [share, ...(progress.guest || progress.back ? [back] : []), outcome, field] : []), reset, done);
   document.body.append(open, panel);
   // Numbers are pad buttons. Keyboard and mouse codes are strings. A loading pause clears all taps together.
   const clear = () => {
