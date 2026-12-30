@@ -74,3 +74,30 @@ test "a camera glides from the middle to beside it" {
     let (a, b) = (camera(from, to, 50.0), camera_beside(from, to, 50.0, 0.5))
     assert a.placed(1.78) == a && a.mix(b, 0.0).aside == 0.0 && near(a.mix(b, 0.5).aside, 0.25) && a.mix(b, 1.0).aside == 0.5
 }
+
+test "room lift moves above a shoulder, ducks under a ceiling and eases back out" {
+    let wall = block(vec3(0.0, 2.0, 0.95), vec3(6.0, 4.0, 0.2))
+    let roof = block(vec3(0.0, 2.4, 0.0), vec3(8.0, 0.4, 8.0))
+    let f = follow(Vec3 {}, [wall])
+    let base = f.seen(1.0)
+    f.lift = 1.5
+    f.jump_to(Vec3 {}, [wall])
+    let raised = f.seen(0.0)
+    assert raised == f.seen(1.0) && raised.at.x > 0.2 && raised.at.y > base.at.y + 1.0
+    assert raised.ahead.y < -0.8 && free_of(raised, [wall])
+    f.step(Vec3 {}, 0.0, 0.0, [wall, roof])
+    let low = f.seen(1.0)
+    assert low.at.y <= 1.951 && low.at.y > base.at.y && free_of(low, [wall, roof])
+    f.step(Vec3 {}, 0.0, 0.0, [wall])
+    assert f.seen(1.0).at.y > low.at.y && f.seen(1.0).at.y < raised.at.y
+    for _ in 0..160u32 { f.step(Vec3 {}, 0.0, 0.0, []) }
+    assert near3(f.seen(1.0).at, follow(Vec3 {}, []).seen(1.0).at)
+    for lift in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        f.lift = lift
+        f.jump_to(Vec3 {}, [wall])
+        assert f.seen(1.0) == base
+    }
+    f.lift = 1.0e20
+    f.jump_to(Vec3 {}, [wall, roof])
+    assert free_of(f.seen(1.0), [wall, roof])
+}

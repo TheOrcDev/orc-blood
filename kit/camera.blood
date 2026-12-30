@@ -104,6 +104,10 @@ pub struct Follow {
     pub lens: f32 = 50.0
     /// How slowly it comes after, in steps. 1 is stiff.
     pub soft: f32 = 6.0
+    /// In a tight room move over the shoulder, then rise this many metres and look down. Zero leaves it off.
+    pub lift: f32 = 0.0
+    priv shoulder: f32 = 0.0
+    priv rise: f32 = 0.0
     priv aim: Vec3 = Vec3 {}
     priv out: f32 = 0.0
     priv before: Camera = Camera { at: Vec3 {} }
@@ -121,7 +125,7 @@ pub fn follow(target: Vec3, solids: [Solid]) -> Follow {
 pub fn Follow.jump_to(mut f: Follow, target: Vec3, solids: [Solid]) {
     f.aim = f.over(target, solids)
     f.out = f.room(solids)
-    f.now = f.place()
+    f.now = f.place_in(solids, true)
     f.before = f.now
 }
 /// The camera is a ball of this radius, so that not even the corners of a wide picture reach into a wall.
@@ -154,6 +158,34 @@ pub fn Follow.step(mut f: Follow, target: Vec3, look_x: f32, look_y: f32, solids
     // in at once, out again softly
     f.out = if room < f.out { room } else { f.out + (room - f.out) * 0.1 }
     f.before = f.now
-    f.now = f.place()
+    f.now = f.place_in(solids, false)
+}
+
+priv fn Follow.place_in(mut f: Follow, solids: [Solid], jump: bool) -> Camera {
+    let base = f.place()
+    if !f.lift.is_finite() || f.lift <= 0.0 || f.away <= 0.0 {
+        f.shoulder = 0.0
+        f.rise = 0.0
+        return base
+    }
+    let tight = 1.0 - soft(0.3, 0.7, f.out / f.away)
+    let high = f.lift.min(6.0)
+    let want = high * (1.0 - soft(0.5, 1.8, f.out))
+    if jump { f.shoulder = tight } else { f.shoulder += (tight - f.shoulder) * 0.1 }
+    if f.shoulder < 0.0001 { f.shoulder = 0.0 }
+    let side = base.right().times(0.42).minus(UP.times(0.12))
+    let start = base.at.plus(base.ahead.times(0.002 * f.shoulder))
+    let shoulder = moved(start, start.plus(side.times(f.shoulder)), solids)
+    let top = moved(shoulder, shoulder.plus(UP.times(want)), solids)
+    let space = (top.y - shoulder.y).max(0.0)
+    // Duck under a low ceiling at once. Take time to rise again or to settle on leaving the room.
+    let ease = if space > f.rise { 0.16f32 } else { 0.09 }
+    f.rise = if jump { space } else { f.rise + (space - f.rise) * ease }
+    let eye = moved(shoulder, shoulder.plus(UP.times(f.rise)), solids)
+    f.rise = (eye.y - shoulder.y).max(0.0)
+    if f.rise < 0.0001 { f.rise = 0.0 }
+    if f.shoulder == 0.0 && f.rise == 0.0 { return base }
+    let tilt = f.tilt + (-1.16 - f.tilt).min(0.0) * (f.rise / high).min(1.0)
+    looking(moved(f.aim, eye, solids), way_of(f.yaw, tilt), base.lens)
 }
 pub fn Follow.seen(f: Follow, between: f32) -> Camera { f.before.mix(f.now, between.clamp(0.0, 1.0)) }

@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `Follow.lift` lets a camera rise and look down in tight rooms, as far as the ceiling allows.
+
 ## 0.7.0 (2026-12-31)
 
 ### New
