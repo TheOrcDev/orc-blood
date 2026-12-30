@@ -70,10 +70,11 @@ pub struct PinLock {
 }
 
 priv const KEYPAD_MAX_LEN: u32 = 8
-priv const KEYPAD_W: f32 = 10.0
-priv const KEYPAD_H: f32 = 8.0
-priv const KEYPAD_GAP: f32 = 1.8
-priv const KEYPAD_TOP_Y: f32 = -6.5
+priv const KEYPAD_W: f32 = 13.0
+/// 44 pixels on a phone that lies on its side, for a finger.
+priv const KEYPAD_H: f32 = 11.4
+priv const KEYPAD_GAP: f32 = 1.6
+priv const KEYPAD_TOP_Y: f32 = -12.4
 priv const DIAL_SPEED: f32 = 14.0
 priv const DIAL_TOLERANCE: f32 = 0.6
 priv const FLASH_STEPS: u32 = 30
@@ -234,14 +235,14 @@ pub fn Keypad.draw(k: Keypad, mut w: Words) {
     } else {
         rgb(0x141922).faded(0.9)
     }
-    w.box(.Middle, 0.0, 0.0, 40.0, 58.0, 2.0, panel)
+    w.box(.Middle, 0.0, 0.0, 48.0, 71.0, 2.0, panel)
 
     let title = if k.opened { "OPEN" } else if k.wrong_flash > 0 { "WRONG" } else { "CODE" }
     let title_color = if k.opened { rgb(0x78E08F) } else if k.wrong_flash > 0 { rgb(0xFF7B72) } else { rgb(0xC9D1D9) }
-    w.text(.Middle, 0.0, -24.5, 4.0, title_color, title)
+    w.text(.Middle, 0.0, -31.0, 4.0, title_color, title)
 
     let display_bg = if k.wrong_flash > 0 { rgb(0x2B0F12).faded(0.95) } else { rgb(0x0B0E14).faded(0.95) }
-    w.box(.Middle, 0.0, -17.5, 34.0, 7.5, 1.0, display_bg)
+    w.box(.Middle, 0.0, -23.7, 42.2, 8.0, 1.0, display_bg)
 
     let shown = ""
     let slots = std.num.min(k.code.len(), KEYPAD_MAX_LEN.to_u64())
@@ -257,7 +258,7 @@ pub fn Keypad.draw(k: Keypad, mut w: Words) {
         }
     }
     if shown.is_empty() { shown = "OK" }
-    w.text(.Middle, 0.0, -17.5, 4.5, if k.opened { rgb(0x78E08F) } else { rgb(0xE9E4D8) }, shown)
+    w.text(.Middle, 0.0, -23.7, 5.0, if k.opened { rgb(0x78E08F) } else { rgb(0xE9E4D8) }, shown)
 
     for idx in 0..12u32 {
         let (cx, cy, kw, kh) = keypad_key_rect(idx)
