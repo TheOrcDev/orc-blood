@@ -17,8 +17,10 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Ease` and `Turn.mix` (`kit/ease.blood`): easing curves (`Linear`, `Smooth`, `In`, `Out`, `InOut`) for `Vec3.mix`, `Camera.mix`, `Color.mix` and shortest-arc `Turn.mix`. Games that do not use them stay as before.
 - `kit.cues(long, items)`: deterministic timed `Mark` sequences counted in integer steps (`step`, `advance`, `active`, `progress`, `seek`, `snapshot`, `restore` and `cues_loop`). Games that do not use them stay as before.
 - `kit.wall_jump()` lets a walker jump off a wall, keeping speed along it. Another jump needs a landing or a different solid facing another way. Keep the solids in the same order.
-- `.thumbs([JUMP, FIRE])`: a stick and keys for these actions on a phone's screen, for several fingers, and with `.mouse(.Look)` a finger beside them turns the view. Tried in a browser that plays a phone, and on no real phone yet. Without `.thumbs(..)` everything is as before.
 - `kit.shots()`: camera shot queue over the game's camera with cut or glide transitions (`shot_cut`, `shot_glide`, `shot_path`, `shot_home`), a smooth path through all keys, `skip`, `hold`, and anchor-tracked hand-back without a jump. Shots and glides go through walls, so cut indoors. Games that do not use it stay as before.
+- `kit.daylight(hour, kit.Day {})` and `p.daylight(hour, kit.Day {})`: sun, moon, sky, horizon, shade and stars from one hour (0 to 24), with dawn and dusk apart, optional compass turn, peak height, night ember glow and overcast sky; leaves `p.beams`, `p.reflect`, `p.wet` and `p.sea` untouched, and glides `sun` smoothly to the moon while `sun_color` stays black between -1 and -6 degrees so shadows, `p.beams`, glints and horizon haze hand over cleanly. Games that do not call it stay as before.
+- `.thumbs([JUMP, FIRE])`: a stick and keys for these actions on a phone's screen, for several fingers, and with `.mouse(.Look)` a finger beside them turns the view. The stick and a key were tried on one real phone, the finger that turns the view only in a browser that plays a phone. Without `.thumbs(..)` everything is as before.
+- `orc play`, `orc see`, `orc check`, `orc speed` and `orc open` take the last build when no file of the game's packages changed since. That leaves out a few seconds of Blood each time.
 
 ### Mended
 

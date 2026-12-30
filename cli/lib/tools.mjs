@@ -67,6 +67,13 @@ export function wrongWith(folder, { programs = [], needs = [] }, sha) {
   return null;
 }
 export const wrong = (part) => wrongWith(folderOf(part), PARTS[part], pins[part].sha);
+/** What stands beside an unpacked part: which version it is, and its files. */
+export const stampOf = (part) => fs.readFileSync(path.join(folderOf(part), STAMP));
+/** Stops with a word when Blood, or what it needs for a browser, isn't there whole. */
+export function haveBlood({ wasm = false } = {}) {
+  if (!pins) throw stopped(`orc knows no Blood for ${systemName}`, SYSTEMS, 'system');
+  for (const part of wasm ? ['blood', 'llvm'] : ['blood']) { const w = wrong(part); if (w) throw stopped(`${PARTS[part].name} ${w}`, 'Run: orc doctor --install', part); }
+}
 
 /** Brings `file`. What is there of it from the last time stays, and it goes on from there: an agent often ends a command
  *  after two minutes, and on a slow line it would never come to the end. */
@@ -231,8 +238,7 @@ export function bloodEnv({ wasm = false } = {}, from = process.env) {
 const KEEPS = ['build', 'test', 'check'];      // what fills the cache
 /** Runs Blood in a folder: { code, out, err }. */
 export async function runBlood(args, { cwd = process.cwd(), wasm = false } = {}) {
-  if (!pins) throw stopped(`orc knows no Blood for ${systemName}`, SYSTEMS, 'system');
-  for (const part of wasm ? ['blood', 'llvm'] : ['blood']) { const w = wrong(part); if (w) throw stopped(`${PARTS[part].name} ${w}`, 'Run: orc doctor --install', part); }
+  haveBlood({ wasm });
   const env = bloodEnv({ wasm });
   mayWrite(env.BLOOD_CACHE_DIR);
   // So that nobody who tidies the cache takes this folder's store away meanwhile.
