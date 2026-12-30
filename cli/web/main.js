@@ -11,11 +11,14 @@ import { Keeper } from './saves.js';
 import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
+import { isLink, makeLink, readLink } from './link.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
 const dev = !!document.querySelector('meta[name="orc-dev"]');
-const problems = [], falls = new Falls();
+const problems = [], falls = new Falls(), held = new Map();      // `held`: progress that the store doesn't take, for as long as this page is there
+/** Somebody else's progress that is only looked at. Nothing is kept meanwhile. */
+let guest = null;
 let running = true, workers = [], sound = null, maker = null;
 /** Whether a file or the graphics card failed this game since it last began: then what it stops on may not be its save's fault. */
 let beside = false;
@@ -39,13 +42,53 @@ function stop(title, text, link = null) {
   stopped.hidden = false;
   stopped.querySelector('h1').textContent = title;
   stopped.querySelector('p').textContent = text;
-  stopped.querySelector('a')?.remove();
+  for (const e of stopped.querySelectorAll('a, div')) e.remove();
   if (link?.href) {
     const a = document.createElement('a');
     a.href = link.href;
     a.textContent = link.label;
     stopped.appendChild(a);
   }
+}
+
+/** A question over everything, one button for each answer. Gives the number of the one that was chosen. */
+function ask(title, text, answers) {
+  stopped.hidden = false;
+  stopped.querySelector('h1').textContent = title;
+  stopped.querySelector('p').textContent = text;
+  const row = stopped.appendChild(document.createElement('div'));
+  return new Promise((done) => {
+    answers.forEach((says, i) => {
+      const b = row.appendChild(document.createElement('button'));
+      b.textContent = says;
+      b.onclick = () => { row.remove(); stopped.hidden = true; done(i); };
+      if (!i) b.focus();
+    });
+  });
+}
+/** Somebody opened a link that holds progress. What is in it was maybe written by a stranger: nothing of it is shown, a game of its own has
+ *  to take it first, and the player's own progress is only touched when they say so. Gives the save to look at, or null. */
+async function invited(id, keeper, anew) {
+  const text = await readLink(id, location.hash);
+  // Whatever it does to the page from here on, the next visit is without it.
+  history.replaceState(history.state, '', location.pathname + location.search);
+  let good = false;
+  if (text !== null) {
+    const trial = anew();
+    try { good = trial.load(text); } catch { /* then it is none that can be used */ }
+    try { if (!trial.i.dead) trial.free(); } catch { /* it goes with its memory */ }
+  }
+  if (!good) { await ask('This link can’t be used', 'It is cut off or changed, or it belongs to another game or to a newer version of this one. Your own progress is as it was.', ['Play my own game']); return null; }
+  const own = keeper.found()[0]?.text;
+  if (own === text) return null;
+  const answer = await ask('This link holds somebody’s progress', own === undefined ? 'Look at it, and nothing of it is kept in this browser. Or take it over and go on from there.'
+    : 'Look at it: your own progress stays as it is, and nothing new is kept. Or take it over: it takes the place of yours, and Controls can bring yours back.', ['Look at it', 'Take it over', 'Play my own game']);
+  if (answer === 2) return null;
+  if (answer === 1) {
+    if (keeper.takeOver(text)) return null;
+    await ask('There is no room for it', 'This browser can’t keep it, or allows no page to keep anything. Your own progress is as it was.', ['Look at it']);
+  }
+  return text;
 }
 
 async function open(level = LEVELS[params.get('level')] ?? 1) {
@@ -70,7 +113,15 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const anew = () => new Game(module, { seed, level, scene });
   let game = anew();
   // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
-  const keeper = game.about.saves && !tool && !params.has('seed') && !game.scene ? new Keeper(game.about.saves, { say: (text) => note({ kind: 'save', text }) }) : null;
+  const { saves, link } = game.about;
+  let keeper = saves && !tool && !params.has('seed') && !game.scene ? new Keeper(saves, { say: (text) => note({ kind: 'save', text }), held, away: () => stop('The game goes on in another tab', 'It was played further there. This page has stopped, so that nothing of that gets lost.', { label: 'Go on here', href: location.href.split('#')[0] }) }) : null;
+  if (keeper && link && isLink(location.hash)) guest = await invited(saves, keeper, anew);
+  if (guest !== null) {
+    keeper = null;
+    let good = false;
+    try { good = game.load(guest); } catch { /* the trial before took it, so this can't be */ }
+    if (!good) { guest = null; game = anew(); }
+  }
   if (keeper) game = keeper.begin(game, anew);
   document.title = game.about.name;
   if (!tool) device.pushErrorScope('out-of-memory');
@@ -417,7 +468,17 @@ function live(o, cover, again = false) {
     paused = true;
     pauses += 1;
     work = 0;
-  }, life.signal, game.i.has('orc_calm'));
+  }, life.signal, game.i.has('orc_calm'), !game.about.link || (!keeper && guest === null) ? null : {
+    guest: guest !== null,
+    /** { href } or { why }, for the moment at which the panel opened. */
+    async link() {
+      const { text, wrong } = guest === null ? game.save() : { text: guest };
+      if (!text) return { why: wrong ? 'This progress can’t be put into a link.' : 'There is no progress to share yet.' };
+      const href = await makeLink(game.about.saves, text, location.href).catch(() => null);
+      return href ? { href } : { why: 'This progress is too long for a link.' };
+    },
+    back: keeper?.hasBefore() ? () => { keepNow(); if (keeper.back()) { keeper.gone = true; location.reload(); } } : null,
+  });
   const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal, () => measured().free) : null;
   const remeasure = () => { view = measured(); words.edges = view.edges; thumbs?.resized(); };
   const looks = new ResizeObserver(remeasure);
@@ -480,6 +541,8 @@ function live(o, cover, again = false) {
   // A game that can't be brought back is not to be ended for a file that it can do without.
   parting = () => { const kept = keepNow(); return !game.steps || kept; };
   listen(window, 'pagehide', keepNow);
+  listen(window, 'storage', () => { if (here()) keeper?.look(); });
+  if (game.about.link) listen(window, 'hashchange', () => { if (isLink(location.hash)) location.reload(); });
   listen(document, 'visibilitychange', () => { if (document.hidden) keepNow(); });
   // Workers begin when there is something to unpack and end when there was nothing for a while: the memory of one never gets
   // smaller, and after large pictures each of them would keep 60 MB for as long as somebody plays.
@@ -709,6 +772,7 @@ function live(o, cover, again = false) {
     coming.wanted = null;
     cover.end();
     settings.show();
+    if (!again && guest !== null) told('You are looking at somebody’s progress. Nothing of it is kept.');
     if (again) told(keeper?.loaded ? 'The game had stopped. It goes on from your last save.' : 'The game had stopped and has begun again.');
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
@@ -739,6 +803,7 @@ async function rise(level, screen) {
     if (running && !o.lost) { rising = false; live(o, cover, true); return; }
     // The new card went, too, or the page stopped meanwhile: nothing of this beginning stays.
     o.over = true;
+    o.letters.then((face) => { if (face) document.fonts.delete(face); });
     o.host.clear();
     o.host.device.destroy();
     try { o.game.free(); } catch { /* it goes with its memory */ }

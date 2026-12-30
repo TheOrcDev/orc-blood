@@ -149,15 +149,15 @@ export function readNumbers(text) {
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
 
-/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, thumbs?, modifiers?, font?, later?, saves? }. */
+/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, thumbs?, modifiers?, font?, later?, saves?, link? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
   try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
   const shape = a && typeof a === 'object' && typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse)
     && Array.isArray(a.actions) && a.actions.every((x) => x && typeof x.name === 'string' && Array.isArray(x.keys))
-    && [a.even, a.touch, a.modifiers, a.later].every((x) => [undefined, true, false].includes(x));
-  if (!shape) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, `touch`, `modifiers` and `later`, if they are there, are true or false.');
+    && [a.even, a.touch, a.modifiers, a.later, a.link].every((x) => [undefined, true, false].includes(x));
+  if (!shape) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, `touch`, `modifiers`, `later` and `link`, if they are there, are true or false.');
   if (a.actions.length > 24) {
     const more = a.actions.length - 25;
     throw new GameError(
@@ -179,6 +179,7 @@ export function readAbout(instance) {
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
   if (a.saves !== undefined && !(typeof a.saves === 'string' && /^[a-z0-9-]{1,64}$/.test(a.saves))) throw new GameError(`the game's save is called ${JSON.stringify(a.saves)}`, 'Its name has 1 to 64 small letters, digits and -, and its version is 1 or more: .saves("three-moons", 1).');
   if (a.saves && !instance.has('orc_save')) throw new GameError('the game says that it saves, and does not export orc_save', 'Add orc_save and orc_load to game/web.blood. A new game has that file complete: compare with `orc new`.');
+  if (a.link && !a.saves) throw new GameError('the game\'s progress is to go into a link, and it keeps none', 'Put .saves("three-moons", 1) into about, with `save` and `load` in the game, or take .save_link() out.');
   if (a.scenes !== undefined) {
     if (!Array.isArray(a.scenes)) throw new GameError('orc_about scenes is not a list', 'Return a Vec<str> from fn scenes().');
     if (a.scenes.length > 32) throw new GameError(`the game has ${a.scenes.length} scenes, and at most 32 are allowed`, 'Keep at most 32 scenes in fn scenes().');

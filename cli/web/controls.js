@@ -46,8 +46,9 @@ export function sample(pad) {
 const labels = ['South', 'East', 'West', 'North', 'LB', 'RB', 'LT', 'RT', 'Select', 'Start', 'Left click', 'Right click', 'Up', 'Down', 'Left', 'Right'];
 const element = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 
-/** `calms`: the game can be told that the player wants less motion. For one that can't there is no such button. */
-export function controls(about, words, taps, pause, signal, calms = false) {
+/** `calms`: the game can be told that the player wants less motion. For one that can't there is no such button. `progress`: for a game
+ *  whose progress goes into a link, { guest, link(), back }. */
+export function controls(about, words, taps, pause, signal, calms = false, progress = null) {
   const key = 'orc controls ' + about.name;
   let stored;
   try { stored = localStorage.getItem(key); } catch { /* private browsing */ }
@@ -68,7 +69,36 @@ export function controls(about, words, taps, pause, signal, calms = false) {
   const list = element('div', ''), note = element('p', ''), scale = element('button', ''), contrast = element('button', ''), reduce = element('button', '');
   note.setAttribute('role', 'status');
   const reset = element('button', 'Reset defaults'), done = element('button', 'Done');
-  panel.append(title, note, list, scale, contrast, ...(calms ? [reduce] : []), reset, done);
+  const share = element('button', 'Copy progress link'), field = document.createElement('input'), back = element('button', progress?.guest ? 'Play my own game' : 'Bring back my earlier progress');
+  field.readOnly = true;
+  field.hidden = true;
+  field.setAttribute('aria-label', 'Progress link');
+  back.onclick = () => { if (progress.guest) location.reload(); else progress.back(); };
+  let href = null;
+  // Made before the click: a browser copies only in the very moment of one.
+  const prepare = async () => {
+    share.disabled = true;
+    share.textContent = 'Copy progress link';
+    field.hidden = true;
+    href = null;
+    const made = await progress.link();
+    if (!panel.open) return;
+    href = made.href ?? null;
+    share.disabled = !href;
+    share.textContent = made.why ?? 'Copy progress link';
+  };
+  share.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(href);
+      note.textContent = `Copied. Whoever opens the link can look at this progress or go on from it.${href.length > 2000 ? ' It is long, and some chats cut it off.' : ''}`;
+    } catch {
+      field.value = href;
+      field.hidden = false;
+      field.select();
+      note.textContent = 'This browser didn’t copy it. Here is the link to copy by hand.';
+    }
+  };
+  panel.append(title, note, list, scale, contrast, ...(calms ? [reduce] : []), ...(progress ? [share, field, ...(progress.guest || progress.back ? [back] : [])] : []), reset, done);
   document.body.append(open, panel);
   // Numbers are pad buttons. Keyboard and mouse codes are strings. A loading pause clears all taps together.
   const clear = () => {
@@ -125,6 +155,7 @@ export function controls(about, words, taps, pause, signal, calms = false) {
     pause();
     taps.clear();
     panel.showModal();
+    if (progress) prepare();
   };
   // A dialog's close event runs later and could erase the first tap back in the game.
   const close = () => {
