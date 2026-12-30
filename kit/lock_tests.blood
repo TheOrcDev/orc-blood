@@ -200,3 +200,25 @@ test "lock: NaN/Inf inputs stay safe and draw emits clean Words output" {
     pin.draw(mut w)
     assert !w.lines().is_empty() && !w.is_odd()
 }
+
+test "lock: a click beside the keypad types nothing, and a mouse that only rests there leaves the keys to work" {
+    let beside = Moves { point_x: 0.9, point_y: 0.8 }
+    let k = keypad("1234")
+    let _ = k.step(false, false, false, false, false, false, pointer_at_key(4))
+    let _ = k.step(false, false, false, false, false, false, beside)
+    assert k.step(false, false, false, false, true, false, beside) == .Working && k.entered == ""
+    // a direction chooses a key again, without the mouse
+    let _ = k.step(false, true, false, false, false, false, beside)
+    assert k.step(false, false, false, false, true, false, beside) == .Ticked && k.entered == "6"
+    // and so does the pointer, back on one
+    assert k.step(false, false, false, false, true, false, pointer_at_key(8)) == .Ticked && k.entered == "69"
+
+    let rests = keypad("1234")
+    let _ = rests.step(false, false, false, false, false, false, beside)
+    assert rests.step(false, false, false, false, true, false, beside) == .Ticked && rests.entered == "1"
+
+    // more digits than the code has, as an old save can bring them, are wrong at the next one
+    let long = keypad("12")
+    long.entered = "123"
+    assert long.step(false, false, false, false, true, false, Moves {}) == .Wrong && long.entered == ""
+}

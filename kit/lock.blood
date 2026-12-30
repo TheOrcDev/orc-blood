@@ -36,6 +36,9 @@ pub struct Keypad {
     priv max_len: u32 = 8
     priv last_px: f32 = 0.0
     priv last_py: f32 = 0.0
+    /// Whether a step has seen the pointer yet, and whether it has moved off the keys since: then no key is chosen.
+    priv met: bool = false
+    priv beside: bool = false
 }
 
 /// Rotary combination dial (`0..stops-1`, e.g., 40 stops): turn right -> left -> right past each target stop.
@@ -136,6 +139,8 @@ pub fn Keypad.reset(mut k: Keypad) {
     k.wrong_flash = 0
     k.last_px = 0.0
     k.last_py = 0.0
+    k.met = false
+    k.beside = false
 }
 
 priv fn Keypad.activate_key(mut k: Keypad, idx: u32) -> LockState {
@@ -160,7 +165,7 @@ priv fn Keypad.activate_key(mut k: Keypad, idx: u32) -> LockState {
     if k.entered.len() < k.max_len.to_u64() {
         std.text.push_scalar(mut k.entered, digit)
     }
-    if !k.code.is_empty() && k.entered.len() == k.code.len() {
+    if !k.code.is_empty() && k.entered.len() >= k.code.len() {
         if k.entered == k.code {
             k.opened = true
             return .Opened
@@ -172,7 +177,8 @@ priv fn Keypad.activate_key(mut k: Keypad, idx: u32) -> LockState {
     .Ticked
 }
 
-/// Advances the keypad for one step. Pass `i.now` for `pointer`; needs `.mouse(.Point).even()` in `about()` for mouse/touch clicks.
+/// Advances the keypad for one step. Pass `i.now` for `pointer`. For mouse and finger it needs `.mouse(.Point).even()` in
+/// `about()` and `Mouse0` among the keys of `press`, and a window that isn't higher than wide. A click beside the keys types nothing.
 pub fn Keypad.step(mut k: Keypad, left: bool, right: bool, up: bool, down: bool, press: bool, back: bool, pointer: Moves) -> LockState {
     if k.wrong_flash > 0 { k.wrong_flash -= 1 }
     if k.opened { return .Working }
@@ -194,13 +200,19 @@ pub fn Keypad.step(mut k: Keypad, left: bool, right: bool, up: bool, down: bool,
     if down { row = (row + 1) % 4 }
     if dir_used {
         k.cursor = row * 3 + col
+        k.beside = false
     } else if moved {
         if keypad_hit(pointer) is .Some(idx) {
             k.cursor = idx
+            k.beside = false
+        } else if k.met {
+            // a mouse that only rests there as the keypad opens takes nothing from who plays with keys
+            k.beside = true
         }
     } else {
         k.cursor = cur
     }
+    k.met = true
 
     if back {
         if !k.entered.is_empty() {
@@ -210,7 +222,7 @@ pub fn Keypad.step(mut k: Keypad, left: bool, right: bool, up: bool, down: bool,
         return .Working
     }
 
-    if !press { return .Working }
+    if !press || k.beside { return .Working }
     k.activate_key(k.cursor)
 }
 
@@ -249,7 +261,7 @@ pub fn Keypad.draw(k: Keypad, mut w: Words) {
 
     for idx in 0..12u32 {
         let (cx, cy, kw, kh) = keypad_key_rect(idx)
-        let selected = !k.opened && idx == k.cursor
+        let selected = !k.opened && !k.beside && idx == k.cursor
         let bg = if selected {
             rgb(0x4C6B94).faded(0.96)
         } else if idx == 9 {
