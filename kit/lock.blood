@@ -1,4 +1,5 @@
-/// Deterministic interactive lock widgets (`Keypad`, `DialLock`, `PinLock`) with keyboard, gamepad, mouse, and touch support.
+/// Deterministic interactive lock widgets (`Keypad`, `DialLock`, `PinLock`) for keyboard and gamepad. The keypad takes mouse and
+/// finger by itself; kit/README.md, "Locks", shows how the other two do.
 ///
 ///     // in `start`: 4-digit keypad with code "0451"
 ///     let pad = kit.keypad("0451")

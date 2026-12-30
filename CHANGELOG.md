@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `kit.Keypad`, `kit.DialLock`, and `kit.PinLock` (`kit/lock.blood`): deterministic keypad, rotary combination dial, and sweet-spot lockpicking widgets with keyboard, gamepad, mouse, and touch support plus `kit.Words` drawing helpers. Games that do not use them stay as before.
+- `kit.Keypad`, `kit.DialLock` and `kit.PinLock` (`kit/lock.blood`): a keypad, the dial of a safe and a lockpick, each with its step and its drawing. They play with the directions, use and back, on keys or a gamepad. The keypad takes a mouse or a finger by itself; how the other two do stands in `kit/README.md` under "Locks". Games that do not use them stay as before.
 
 ## 0.6.0 (2026-12-30)
 
