@@ -47,7 +47,7 @@ pub struct DialLock {
     pub value: f32 = 0.0
     pub stage: u32 = 0
     pub opened: bool = false
-    /// Distance in stops to the current target (for optional audio click/tension cues).
+    /// Distance in stops to the current target, for a click or a tremble that lets the player feel the way. `draw` doesn't show it.
     pub closeness: f32 = 0.0
     priv targets: Vec<u32>
     priv last_dir: i32 = 0
@@ -399,10 +399,9 @@ pub fn DialLock.draw(d: DialLock, mut w: Words) {
 
     w.text(.Middle, 0.0, -0.5, 6.5, if d.opened { rgb(0x78E08F) } else { rgb(0xE9E4D8) }, two_digits(dial_shown(d.value, d.stops)))
 
-    let half = (d.stops.to_f32() * 0.5).max(1.0)
-    let nearness = if d.opened { 1.0 } else { (1.0 - d.closeness / half).clamp(0.0, 1.0) }
-    let bar_color = if d.opened { rgb(0x78E08F) } else if d.closeness <= DIAL_TOLERANCE { rgb(0xF5C542) } else { rgb(0x5B9BD5) }
-    w.bar(.Middle, 0.0, 7.5, 34.0, 2.6, nearness, bar_color)
+    // Where the dial stands, and never how near the target is: that would open every safe without its combination.
+    let around = if d.opened { 1.0 } else { d.value / d.stops.to_f32().max(1.0) }
+    w.bar(.Middle, 0.0, 7.5, 34.0, 2.6, around, if d.opened { rgb(0x78E08F) } else { rgb(0x5B9BD5) })
 
     if total > 0 {
         let pip_w: f32 = 4.0

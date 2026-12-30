@@ -249,3 +249,13 @@ test "lock: the dial takes the number it shows, wherever within it the dial stan
     let free = dial_lock(40, [])
     assert free.step(0.0, true) == .Opened
 }
+
+test "lock: the drawn dial doesn't tell how near the target is" {
+    let near_it = dial_lock(40, [8, 30])
+    let far_off = dial_lock(40, [25, 30])
+    for _ in 0..34u32 { let _ = near_it.step(1.0, false) ; let _ = far_off.step(1.0, false) }
+    let (a, b) = (Words.new(), Words.new())
+    near_it.draw(mut a)
+    far_off.draw(mut b)
+    assert near_it.closeness < 0.6 && far_off.closeness > 10.0 && a.lines() == b.lines()
+}
