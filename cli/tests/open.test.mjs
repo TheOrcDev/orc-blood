@@ -900,10 +900,15 @@ test('thumbs: a stick, keys and the view for several fingers, and none of them i
       await begun();
       if (mouse === 'point') assert.equal(await page.evaluate(() => window.starts), 2);
       assert.equal(await page.locator('#thumbs').count(), 1);
-      const discs = await page.locator('#thumbs > div').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { says: e.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2 }; })), key = (says) => discs.find((d) => d.says === says), [jump, fire] = [key('jump'), key('fire')], before = (await told()).point;
+      const readDiscs = () => page.locator('#thumbs > div').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { says: e.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2 }; }));
+      const discs = await readDiscs(), key = (says) => discs.find((d) => d.says === says), [jump, fire] = [key('jump'), key('fire')], before = (await told()).point;
       const controls = page.locator('#controls'), dialog = page.locator('#settings');
-      const button = await controls.boundingBox();
-      assert.ok(discs.every((d) => d.x + d.r < button.x || d.y - d.r > button.y + button.height), 'Controls is clear of the keys');
+      const clear = async (keys) => {
+        const button = await controls.boundingBox(), { width, height } = page.viewportSize();
+        assert.ok(button.y >= 0.16 * Math.min(width, height), 'Controls is below the time and score of the starters');
+        assert.ok(keys.every((d) => d.x + d.r < button.x || d.y - d.r > button.y + button.height), 'Controls is clear of the keys');
+      };
+      await clear(discs);
       await controls.tap();
       await dialog.waitFor();
       await dialog.getByText('Done', { exact: true }).tap();
@@ -978,6 +983,11 @@ test('thumbs: a stick, keys and the view for several fingers, and none of them i
       await dialog.waitFor({ state: 'hidden' });
       await becomes((t) => t.held === 0 && t.taps === presses, 'Controls clears the stick and ignores taps while paused');
       await touch('touchEnd');
+      if (mouse === 'look') {
+        await page.setViewportSize({ width: 390, height: 844 });
+        assert.ok(await until(async () => (await readDiscs()).every((d) => d.x + d.r <= 390)), 'the keys turn with the phone');
+        await clear(await readDiscs());
+      }
       await page.keyboard.press('KeyP');
       assert.ok(await until(async () => !(await page.locator('#thumbs').isVisible())), 'gone once keys play');
       await page.context().close();
