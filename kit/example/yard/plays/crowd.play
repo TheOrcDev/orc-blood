@@ -1,0 +1,10 @@
+scene crowd
+wait 1
+expect crowd = 6
+expect distance > 8
+wait 10s
+expect distance < 3
+expect farthest < 3
+tap cut
+wait 26
+expect hits = 1
