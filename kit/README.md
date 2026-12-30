@@ -12,7 +12,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 
 | File | What | In short |
 |---|---|---|
-| `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)` |
+| `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
 | `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
@@ -24,6 +24,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
+| `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
 | `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, `p.wind.at(ears, p.time)` |
@@ -32,9 +33,11 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)` |
+| `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
+| `status.blood` | Timed effects | `kit.Statuses`, `kit.statuses()`, `fx.apply(kit.Effect { tag: 1, left: 60 })`, `fx.step()`, `fx.save("fx", mut s)`, `fx.load("fx", saved, 16, 600, 5.0)` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
@@ -44,6 +47,18 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 Each file begins with a short example.
+
+## Sight in the dark
+
+In `step`, use the lamps that still burn. Only lamps with `casts: true` check walls. Give the night some ambient light if guards should still see up close.
+
+```blood
+let light = kit.lit_at(hero.at.plus(kit.UP), 0.15, lamps, level)
+let scale = if hidden { light * 0.3 } else { light }
+let seen = eyes.sees(at, yaw, kit.Prey { at: hero.at, seen_scale: scale }, level)
+```
+
+`Prey.seen_scale` multiplies both sight distances. It defaults to 1, stops at 2 and hides the target for zero, negative or non-finite values.
 
 ## A game
 A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `step`, `draw`, `state`, `numbers`, `auto`. A whole one, with a lift, a turning wheel and a player of its own that wins: [`example/game/game.blood`](example/game/game.blood). `web.blood` beside it holds the host exports ([cli/CONTRACT.md](../cli/CONTRACT.md)) used by the built-in browser runner, `orc`, or any other host; copy it as it is.
@@ -87,6 +102,23 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
   If a menu can also stop the action, save the game clock before the step and set `g.hit.stood = g.clock == before` afterwards, even when the rules return early. Call `g.hit.step(i)` each step so a menu can still read its keys. While `stood` is true, `seen` holds `p.between` at 1.
 
   What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. For a player who wants less motion the shake is left out by itself and the stop stays.
+
+## Footprints
+
+Keep `tracks: kit.Trail` in the game, starting with `kit.trail(64, 720)` for up to 64 prints lasting 720 steps each. In `step`:
+
+```blood
+g.tracks.step()
+if in_mud { g.tracks.coat(mud_tag, 4) }
+if g.eyes.stepped {
+    if g.tracks.stamp(g.hero.at, g.hero.steer.velocity, g.hero.ground_surface.tag, g.left) { g.left = !g.left }
+}
+if g.tracks.seen_by(g.guard_eyes, g.guard_at, g.guard_yaw, g.level) is .Some(mark) {
+    g.memory.told(mark.at.plus(mark.way.times(2.0)), .Sight)
+}
+```
+
+Draw `g.tracks.marks()` oldest first. `strength` fades both with age and with each stamp of the coat. After four stamps the ground tag returns. `clear()` wipes the prints and the coat.
 
 ## Finding a way
 
@@ -223,6 +255,19 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
 
+## Timed effects
+
+Keep `fx: kit.Statuses` in the game, starting with `kit.statuses()`. In each step:
+
+```blood
+if chilled { g.fx.apply(kit.Effect { tag: cold, left: 90, strength: 0.4 }) }
+g.hero.steer.speed = speed * (1.0 - g.fx.strength(cold))
+let ended = g.fx.step()
+if ended.contains(cold) { g.warm = true }
+```
+
+`.Refresh` keeps the longer time and stronger effect, `.Stack` adds both up to the new limits, and `.Ignore` leaves a running effect alone. Up to 64 tags can run together. Save with `g.fx.save("fx", mut s)`, restore with `g.fx.load("fx", s, 64, 90, 1.0)` for at most 64 tags, 90 steps and strength 1. A prefix is a field name up to 52 bytes long.
+
 ## Controls on the live page
 
 Open **Controls** in the bottom right corner with a click, Tab and Enter, or Select on a standard gamepad. Play pauses. Choose a key or button beside an action and press its replacement. A key replaces the whole list for that action. Two actions can share a key. Escape cancels a change or closes the panel. On a pad, move with the directions, choose with South and go back with East. Reset restores the game's choices. The button lies over the game's display, and `orc see` doesn't show it: keep the outermost place in `.BottomRight` free.
@@ -240,6 +285,20 @@ if g.dash.step(i.pressed(DASH), g.rest == 0, 4) { g.dash_now() }
 ```
 
 The dash can start on the press or in the next four steps. It starts only once. Another press starts the wait over. Use `pressed` so holding the key doesn't keep asking. Set `g.dash.left = 0` to forget the press.
+
+## Radar and hits
+
+Set `rotate: false` for north up or `round: false` for a square map. Offsets point right and down. From `.TopRight` the first coordinate counts left. A blip beyond range has `clamped` set even when you pass `false` to keep its full offset.
+
+```blood
+let radar = kit.Radar { origin: at, yaw, range: 50.0, radius: 10.0 }
+let b = radar.project(goal, true)
+if b.valid { p.words.box(.TopRight, 13.5 - b.dx, 13.5 + b.dy, 1.0, 1.0, 0.5, ink) }
+let (x, y) = kit.damage_offset(at, yaw, attacker, 15.0)
+p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
+```
+
+`kit.damage_angle` gives the same direction in radians, positive right from ahead.
 
 ## Several fingers
 
@@ -296,6 +355,26 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - To put a hand at a place, use `g.fox.reach("upperarm.L", "hand.L", place)`. Give the joint where the limb starts and the joint at its end. It bends near the middle and stretches softly when the place is too far. With `g.fox.bend("upperarm.L", way)` choose which way the elbow points in the actor's axes (ahead is -z). Zero lets the clip decide.
 - To hold a tool in two hands, attach it with `p.held` and use `g.fox.reach_on("upperarm.L", "hand.L", "hand.R", kit.vec3(0.0, 0.0, -0.3))` in the step. The offset is in metres along the same axes as the thing in the right hand. The other hand follows after clips, looks and reaches in the world. The joint it follows must be outside its own arm. The reach stays until `g.fox.stop_reach("upperarm.L")`. Use the joint names from your file.
 - **Faces and blendshapes (morph targets):** `g.fox.shape("Smile", 1.0)` sets a target by its name (`orc model` lists `shapes:`; `0.0` is rest, `1.0` full, clamped to `-4..4`), and `g.fox.clear_shape("Smile")` hands it back to the clips or rest from the next step on. Set for the first time, it starts at full weight from that step on (for a soft fade-in, pass a growing number each step); later changes glide smoothly between steps, and `jump_to` leaves shapes alone. Up to 64 active shapes at once (`Actor.odd()` stops more or non-finite weights), and the graphics card draws the 8 strongest targets on each mesh.
+
+### Thousands of walkers
+
+Keep the hero as an actor. For people repeating one walk or idle clip, declare the file as a figure and name the loop. Each pair gets a number starting at zero.
+
+```blood
+fn figures() -> Vec<str> { ["guard.glb"] }
+fn crowds() -> Vec<(str, str)> { [("guard.glb", "Walk")] }
+// in draw, after choosing the camera
+let people = [kit.Person { at: w.at, yaw: kit.yaw_of(w.way), phase: w.distance / 1.3 } for w in g.guards]
+p.crowd(0, move people)
+```
+
+Use the distance one full round of the walk covers in place of 1.3 metres. Offset each phase a little. Give someone who stands still a phase with both feet down. A turn of 0 faces -z. As for an actor, the file faces +z. Set `tall` in metres (default 1.8, including anything carried) and `color` for a tint. Interpolate the place and distance with `p.between` for smooth movement. The game decides where people go, for example with `Ways` and `apart_all`.
+
+Use at most four pairs, one list each per picture, at most 20,000 people in all. Use an opaque figure with one skinned mesh and one part, 6 to 6,000 vertices, at most 2,000 triangles, no morphs. Keep it centred above the origin and use a loop that walks in place. Prefer a few hundred triangles, painted at the corners or with a colour texture. The nearer figures use the full material. The middle and far rings use matte colour and moving normals. Put lamps in the picture separately.
+
+The painter samples each loop sixteen times and makes a sheet of views on the graphics card. Up close, up to 128 people use ordinary actors. Beyond them, the card moves the vertices for up to 1,536 people and blends into two triangles per distant person. How many heights fit in the picture decides where the rings meet. A packed crowd brings the boundaries closer. Only the two nearer rings throw shadows. The far silhouettes look a little wider and brighter and turn in steps. Below a sixty-fourth of the picture height they use the nearest of the sixteen poses. Check the transition at play size, particularly through a telescope. The limits bound work, without guaranteeing a frame rate.
+
+For passers-by on a level street call `kit.bystanders(mut g.people, camera, 2.4, 20.0, g.tick, g.seed)` in `step` with a persistent `Vec<kit.Person>`. This considers one person each step, by index. Someone out of sight behind or far away can reappear outside a side ahead and face inwards. Supply the game's camera, a fixed maximum width divided by height, the reach in metres, a step count and a seed. Keep walking them yourself. For wider screens, mirrors or long visible shadows, check the margin. Use this only for scenery, on clear ground, away from walls. See `kit/example/march` in the engine checkout.
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
