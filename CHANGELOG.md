@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
+
 ## 0.7.0 (2026-12-31)
 
 ### New
