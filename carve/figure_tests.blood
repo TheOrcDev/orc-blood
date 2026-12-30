@@ -449,3 +449,9 @@ test "free arms go against the leg of their side, further back than ahead, and t
         }
     }
 }
+test "which joints are arms is told by its lines, from the upper arm to the hand" {
+    let r = whole(person())?
+    assert [r.names[a + 2].clone() for a in arms_in(r)] == ["arm.L.hand", "arm.R.hand"]
+    let legs: Vec<Line> = [l.clone() for l in person() if l.does != .Arm]
+    assert arms_in(whole(legs)?).len() == 0
+}

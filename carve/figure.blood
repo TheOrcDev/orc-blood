@@ -191,6 +191,8 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
     Rig { names, bones, rows, pairs: tops.len(), tall, upright }
 }
 /// A back, a leg and an arm that ends at its wrist have a joint in every point; in the other lines the last one is only the end.
+/// The first joint of each arm; its elbow and its hand are the two after it.
+priv fn arms_in(r: Rig) -> Vec<u64> { [l.first for l in r.rows if l.does == .Arm] }
 priv fn joints_of(r: Row) -> u64 { if r.does == .Back || r.does == .Leg || r.does == .Arm && r.line.len() == 3 { r.line.len() } else { r.line.len() - 1 } }
 
 /// How a gait goes: which part of a round a foot stands, how high it is lifted against `tall`, how the body answers, and how far the arms swing and bend.

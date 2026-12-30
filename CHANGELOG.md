@@ -17,6 +17,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc make`, `orc move` and `orc model` say more about the arms of a figure: a joint that turns over from one moment to the next, a hand turned further than people can, and an arm that swings ahead together with the leg of its side. Which joints are arms stands in the file, in `extras` of its skin beside `feet`; one made before says nothing of its arms until it is made again.
 - `orc make` and `orc move`: `.Whip(seconds)` gives a blow in an `.Act` weight with one word: in the key where it is lifted, and `.Whip(0.0)` where it hits. What a hand holds stays where and when its keys say, and the body goes ahead under it: the hips first, then the chest. An arm that holds and carries nothing goes ahead as well, so a blow with the bare hand hits by that much before its key.
 - `orc move`: an `.Arm` line may name the joint of the collarbone in the file as `blade`. It then turns with the shoulder, which goes the same way as on a figure that `orc make` makes.
 - `orc speed --prices`: measures the GPU cost of each marked shader part (`// part: NAME => REPLACEMENT` ... `// end: NAME`) and the costliest drawn shapes, models, and figures on one frozen steady picture using paired ABBA WebGPU timestamp queries against a whole-vs-whole noise floor. Below-noise numbers are suppressed in both text and `--json`. `orc_draw_stats` now also reports drawn `items` (`name`, slot-0 vertex `buffers`, `instances`, `triangles`) for games using `plain`.
