@@ -116,28 +116,32 @@ export async function bringPackages(game) {
 
 const BUILDS = ['--json', '--all-errors', 'build', 'game', '--release', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown'];
 /** One sum of all that the browser's module is made from: the tools, how they are called, and every file of the game's packages.
- *  Null when a link or a package from elsewhere is among them, for a change out there would not be seen, and when one isn't there. */
+ *  With it when each was last written: one that is changed and put back while Blood reads has the same sum.
+ *  Null when that isn't surely all, as with a link or a package from elsewhere, and when a file can't be read. */
 function madeFrom(game) {
   const { BLOOD_WASM_LD, BLOOD_CC, BLOOD_CPU } = bloodEnv({ wasm: true }), all = crypto.createHash('sha256').update(JSON.stringify([VERSION, BLOOD, BLOOD_WASM_LD, BLOOD_CC, BLOOD_CPU, BUILDS]));
-  const add = (file) => { const bytes = fs.readFileSync(path.join(game, file)); all.update(JSON.stringify([file, bytes.length])).update(bytes); return bytes.toString(); };
-  const members = /members:\s*\[([^\]]*)\]/.exec(add('workspace.blood'))?.[1].match(/(?<=")[^"]+(?=")/g)?.filter((m) => /\w/.test(m));
-  if (!members || members.some((m) => /(^|[\\/])\.\.?([\\/]|$)|^[\\/]|:/.test(m) || !fs.existsSync(path.join(game, m)))) return null;
-  if (fs.existsSync(path.join(game, 'package.lock'))) add('package.lock');
-  for (const m of members) {
-    if (m.split('/').some((_, i, way) => fs.lstatSync(path.join(game, ...way.slice(0, i + 1))).isSymbolicLink())) return null;
-    const inside = fs.readdirSync(path.join(game, m), { recursive: true, withFileTypes: true });
-    if (inside.some((e) => e.isSymbolicLink())) return null;
-    for (const file of inside.filter((e) => e.isFile()).map((e) => path.relative(game, path.join(e.parentPath, e.name))).sort()) if (/\.Path\b|\.\.[\\/]/.test(add(file)) && path.basename(file) === 'package.blood') return null;
-  }
-  return all.digest('hex');
+  const times = [], seen = (file) => { const s = fs.lstatSync(path.join(game, file), { bigint: true }); times.push(`${file} ${s.mtimeNs} ${s.ctimeNs}`); return !s.isSymbolicLink(); };
+  const add = (file) => { seen(file); const bytes = fs.readFileSync(path.join(game, file)); all.update(JSON.stringify([file, bytes.length])).update(bytes); return bytes.toString(); };
+  try {
+    // One list of plain folders, whatever remarks stand around it, or it isn't known which they are.
+    const lists = add('workspace.blood').replace(/\/\/.*$/gm, '').split(/\bmembers\b/), members = /^\s*:\s*\[([^\]]*)\]/.exec(lists[1])?.[1].split(/[\s,]+/).filter(Boolean);
+    if (lists.length !== 2 || !members?.length || !members.every((m) => /^"[\w-]+(\/[\w-]+)*"$/.test(m))) return null;
+    if (fs.existsSync(path.join(game, 'package.lock'))) add('package.lock');
+    for (const m of members.map((quoted) => quoted.slice(1, -1))) {
+      if (!m.split('/').every((_, i, way) => seen(way.slice(0, i + 1).join('/')))) return null;
+      const inside = fs.readdirSync(path.join(game, m), { recursive: true, withFileTypes: true }).map((e) => ({ e, file: path.relative(game, path.join(e.parentPath, e.name)) })).sort((a, b) => (a.file < b.file ? -1 : 1));
+      for (const { e, file } of inside) if (e.isFile() ? /\.Path\b|\.\.[\\/]/.test(add(file)) && e.name === 'package.blood' : !seen(file)) return null;
+    }
+  } catch { return null; }
+  return { sum: all.digest('hex'), times: times.join('\n') };
 }
 
 /** Builds the browser's module, or takes the last one when it was made from the very same files: Blood needs seconds to find that out.
  *  { module, bytes, problems }; `module` is missing when it didn't work. */
 export async function build(game) {
-  const file = built(game), next = `${file}.new`, note = `${file}.from`, of = (from) => `${from} ${sum(fs.readFileSync(file), 'hex')}`;
-  const from = madeFrom(game);
-  if (!(from && fs.existsSync(file) && fs.existsSync(note) && fs.readFileSync(note, 'utf8') === of(from))) {
+  const file = built(game), next = `${file}.new`, note = `${file}.from`, of = (from) => `${from.sum} ${sum(fs.readFileSync(file), 'hex')}`;
+  const from = madeFrom(game), isLast = () => { try { return fs.readFileSync(note, 'utf8') === of(from); } catch { return false; } };
+  if (!from || !isLast()) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     removeFile(next);
     await bringPackages(game);
@@ -145,7 +149,8 @@ export async function build(game) {
     if (r.code !== 0 || !fs.existsSync(next)) return { problems: fromBlood(game, { ...r, code: r.code || 1 }) };
     move(next, file);
     // Not when a file changed meanwhile: nobody knows whether Blood read it before or after.
-    if (from && madeFrom(game) === from) fs.writeFileSync(note, of(from));
+    const now = from && madeFrom(game);
+    if (now && now.sum === from.sum && now.times === from.times) try { fs.writeFileSync(note, of(from)); } catch { /* then it is built again */ }
   }
   const bytes = fs.readFileSync(file), module = new WebAssembly.Module(bytes);
   const wrong = lacks(module).map((w) => ({ ...w, where: 'game/web.blood' }));
