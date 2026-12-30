@@ -63,15 +63,15 @@ cd my-game
 |---|---|
 | `doctor` | What is missing on this computer; `--install` brings it |
 | `new` | Begins a game from a starter (`--from space` or `--from arena`) |
-| `check` | Types, files, shaders, sounds, unit tests and all kept plays. `--quick` checks types and rules in seconds; `--tests` adds unit tests |
-| `see` | Pictures, a strip of pictures or a film, without a window or GPU (`--at`, `--from`, `--to`, `--strip`, `--film`) |
-| `play` | Plays written input from `plays/`, twice to prove determinism, and checks `expect` lines (`--auto --write` records a play) |
-| `speed` | Measures pictures a second and the processor's share on this computer's real graphics card. Loads the card fully: ask the person first, and never run it on a stranger's game |
-| `sound` | Makes the game's sounds and measures them (plus `.png` and `.wav` for named sounds); warns when `.preload(..)` exceeds 8 cues or 10 MB |
+| `check` | Types, files, shaders, sounds, unit tests, every named scene (1 s + draw) and all kept plays. `--quick` checks types and rules in seconds; `--tests` adds unit tests |
+| `see` | Pictures, a strip of pictures or a film, without a window or GPU (`--at`, `--from`, `--to`, `--strip`, `--film`, `--scene`) |
+| `play` | Plays written input from `plays/` (including optional `scene NAME`), twice to prove determinism, and checks `expect` lines (`--auto --write` records a play) |
+| `speed` | Measures pictures a second and the processor's share on this computer's real graphics card (`--scene` supported). Loads the card fully: ask the person first, and never run it on a stranger's game |
+| `sound` | Makes the game's sounds and measures them (plus `.png` and `.wav` for named sounds, showing non-`sfx` mixer channels); warns when `.preload(..)` exceeds 8 cues or 10 MB |
 | `make` | Makes a model, machine, or animated figure (`fn figure`) with baked pictures out of formulas in `models/`. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
 | `move` | Puts movements (`impl carve.Moves`) from `models/` onto an existing rigged `.glb` without overwriting it. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
 | `model` | Measures a `.glb` model or figure, checks how its clips move (sliding/slipping feet or hands, hanging/sunk feet, stretched/squeezed/folded/coarse skin, loop jumps/jolts), shows eight sides and animation clips |
-| `open` | For a person: plays the game in their own browser and rebuilds on save |
+| `open` | For a person: plays the game in their own browser (`--scene` supported) and rebuilds on save |
 | `upgrade` | Brings a newer engine into the game. Shows first what would change; `--yes` applies, checks, and rolls back on failure |
 | `publish` | Builds the finished game as a plain folder (`publish/`) or one double-clickable `publish.html` (`--one-file`). Puts nothing online |
 | `blood` | Offline language guide and lookup (`guide list`, `guide std`, `map --sig 'kit.*'`, `show NAME`) |
@@ -108,7 +108,9 @@ Check fine edges at play size. Fixed medium lights up to 864 lines, high up to 1
 - End your answer with how to play as its last line: `orc open` and the game folder's full path, with `orc` called the way you call it yourself. Above it, tell the user to open a terminal, paste the line and press Enter (and note mouse capture if using `.mouse(.Look)`). Offer `orc publish --one-file` (`publish.html`, opens by double click in Chrome) for anyone who does not want a terminal.
 
 ## What it can't do
-No native desktop runner ships yet (today `orc` runs games in its WebGPU browser runner and headless software renderer), no gamepad, no multi-finger touch, no saved games, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
+The live page maps standard gamepads to actions. Controls lets the player change keys and buttons and enlarge words or give them a dark backing. Keep using action names in plays.
+
+No native desktop runner ships yet (today `orc` runs games in its WebGPU browser runner and headless software renderer), no multi-finger touch, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
 
 ## Where to read next
 | Need | Read |

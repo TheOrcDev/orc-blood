@@ -77,6 +77,7 @@ impl Game for Broken {
             55 => p.sign(Sign { at: Vec3 {}, turn: turn_about(UP, NONE), text: "OK" })
             56 => p.sign(Sign { at: Vec3 {}, wide: ENDLESS_FAR, text: "OK" })
             57 => p.sign(Sign { at: Vec3 {}, glow: NONE, text: "OK" })
+            58 => p.sea = .Some(Sea { foam: NONE })
             _ => {}
         }
     }
@@ -106,7 +107,7 @@ test "the game gets no input that isn't a number, and it is told of once, with i
     assert r.problem().contains("`wheel`")
 }
 test "nothing broken gets into the picture, and the problem says what it was" {
-    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that", "`mist`", "`mist_level`", "`mist_high`", "`vivid`", "`beams`", "`beams`", "`wet`", "`wet`", "Lamp 0", "The lamp at", "The Look.Dust at \"hand.R\"", "goes with a figure that stands at", "A line in the picture goes from", "A line in the picture is held at \"hand.R\" by a figure that stands at", "A line in the picture goes from", "`reflect`", "`reflect`", "`reflect`", "Sign 0", "Sign 0", "Sign 0", "Sign 0"]
+    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that", "`mist`", "`mist_level`", "`mist_high`", "`vivid`", "`beams`", "`beams`", "`wet`", "`wet`", "Lamp 0", "The lamp at", "The Look.Dust at \"hand.R\"", "goes with a figure that stands at", "A line in the picture goes from", "A line in the picture is held at \"hand.R\" by a figure that stands at", "A line in the picture goes from", "`reflect`", "`reflect`", "`reflect`", "Sign 0", "Sign 0", "Sign 0", "Sign 0", "`sea`"]
     for how in 0..told.len() {
         let r = run<Broken>(1, 1)
         r.step(Moves { look_x: 0.1 })
@@ -172,4 +173,13 @@ test "asking for the camera gives the newest one, a free one while there is one,
     r.step(Moves {})
     r.eye()
     assert !r.problem().is_empty()
+}
+
+test "a sweep with a bad end is named and left out" {
+    let q = Picture.new()
+    let a = actor("post.glb", 2.0, Vec3 {})
+    q.sweep(a, "hand", UP, RIGHT.times(std.f32.INFINITY), rgb(0xFFFFFF), 1.0)
+    q.sweep(a, "arm", UP, RIGHT, rgb(0xFFFFFF), 1.0)
+    assert q.mend_figures().contains("hand")
+    assert q.sweeps.len() == 1 && q.sweeps[0].joint == "arm"
 }

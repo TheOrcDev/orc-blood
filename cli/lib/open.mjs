@@ -13,9 +13,11 @@ import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, siz
 import { options, print, stopped, tell } from './say.mjs';
 export { me, quoted } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
+import { weightsOf, weightsScript } from './weight.mjs';
 
-export const help = `orc open [FOLDER] [--no-browser] [--port N] [--json]
+export const help = `orc open [FOLDER] [--scene NAME] [--no-browser] [--port N] [--json]
   Play the game in your own browser: builds it, serves it on this computer only, and says its address.
+  --scene NAME   open in one of the game's named scenes (only here, never on a published page)
   At a terminal it also opens the browser. It doesn't when an agent or a script runs it, over SSH, with --json or
   --no-browser, or with ORC_NO_BROWSER set: then open the address yourself.
   The game's sounds begin with the first key or click, and M turns them off and on, if it
@@ -53,6 +55,17 @@ from.addEventListener('broken', (e) => {
 /** Serves the game as it is at the moment: `now` has { wasm }. Gives { server, say }. */
 function serve(game, now, port) {
   const web = path.join(CLI, 'web'), listeners = new Set();
+  // Cache header-estimated .glb weights across HTTP requests; refresh only when .glb paths/sizes/mtimes change.
+  let cachedWeightsKey = null, cachedWeightsTag = '';
+  const weightsTag = () => {
+    const glbs = [...assetsOf(game)].filter(([f]) => f.toLowerCase().endsWith('.glb'));
+    const key = glbs.map(([f, at]) => { const st = fs.lstatSync(at, { throwIfNoEntry: false }); return `${f}:${st?.size ?? -1}:${st?.mtimeMs ?? -1}`; }).join('\0');
+    if (key !== cachedWeightsKey) {
+      cachedWeightsKey = key;
+      cachedWeightsTag = weightsScript(weightsOf(game, glbs.map(([f]) => f)));
+    }
+    return cachedWeightsTag;
+  };
   const server = http.createServer((ask, answer) => {
     const head = { 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin' };
     const send = (code, type, body) => { answer.writeHead(code, { ...head, 'content-type': type, 'content-length': Buffer.byteLength(body) }); answer.end(ask.method === 'HEAD' ? undefined : body); };
@@ -81,7 +94,7 @@ function serve(game, now, port) {
     if (!file) return send(404, 'text/plain', 'there is no such file');
     let body;
     try { body = fs.readFileSync(file); } catch { return send(404, 'text/plain', 'the file is just gone'); }
-    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm)).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
+    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm), `${weightsTag()}<meta name="orc-dev" content="1">\n`).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
     return send(200, TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', body);
   });
   const say = (event, data = '') => { for (const l of listeners) l.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
@@ -99,16 +112,16 @@ function serve(game, now, port) {
 const state = (game, folders) => ['workspace.blood', 'package.lock', ...folders.flatMap((d) => filesIn(path.join(game, d)).map((f) => `${d}/${f}`))].map((f) => { const s = fs.statSync(path.join(game, f), { throwIfNoEntry: false }); return `${f} ${s?.size} ${s?.mtimeMs}`; }).join('\n');
 
 export async function open(argv, { json = false } = {}) {
-  const { named, plain } = options(argv, { 'no-browser': false, port: true });
+  const { named, plain } = options(argv, { 'no-browser': false, port: true, scene: true });
   if (plain.length > 1) throw stopped('it opens one game at a time', 'Name one folder, or none inside the game.');
   const port = named.port === undefined ? null : Number(named.port);
   if (port !== null && !(Number.isInteger(port) && port >= 1024 && port <= 65535)) throw stopped(`--port ${named.port} is no port`, 'Use a number from 1024 to 65535, or leave it away.');
-  const game = findGame(plain[0]), code = ['game', 'engine'], everything = [...code, 'assets'];
+  const game = findGame(plain[0]), code = ['game', 'engine'], everything = [...code, 'assets'], scene = named.scene ?? null;
   /** Builds it and lets it begin once: a game that can't even begin must not take the place of one that runs. */
-  const make = async () => {
+  const make = async (checkScene = null) => {
     const r = await inLine(game, 'orc open', () => build(game));
     if (!r.module) return r;
-    try { const g = new Game(r.module); try { g.numbers(); } finally { g.free(); } return { ...r, about: g.about }; } catch (e) { if (!isGameError(e)) throw e; return { problems: [asProblem(e, 'the game\'s beginning')] }; }
+    try { const g = new Game(r.module, { scene: checkScene }); try { g.numbers(); } finally { g.free(); } return { ...r, about: g.about }; } catch (e) { if (!isGameError(e)) throw e; return { problems: [asProblem(e, 'the game\'s beginning')] }; }
   };
 
   // From the first moment on, Ctrl+C ends it and leaves nothing behind.
@@ -118,15 +131,15 @@ export async function open(argv, { json = false } = {}) {
 
   tell('building');
   let seen = state(game, everything), built = state(game, code);
-  const first = await make();
+  const first = await make(scene);
   if (!first.module) return { verdict: 'fail', problems: first.problems, lines: ['The game doesn\'t build or doesn\'t begin, so there is nothing to play yet.'] };
   const { about } = first, now = { wasm: first.bytes, name: about.name }, made = await serve(game, now, port);
   ({ server } = made);
-  const url = `http://127.0.0.1:${server.address().port}/`, way = opener({ json, asked: named['no-browser'], tty: !!process.stdout.isTTY, env: process.env, platform: process.platform });
+  const url = `http://127.0.0.1:${server.address().port}/${scene ? `?scene=${encodeURIComponent(scene)}` : ''}`, way = opener({ json, asked: named['no-browser'], tty: !!process.stdout.isTTY, env: process.env, platform: process.platform });
   const keys = about.actions.filter((a) => a.keys.length).map((a) => `${a.name}: ${a.keys.join(' or ')}`);
   let hints = keyHints(about);
   const lookLines = (list) => list.flatMap((h) => [`LOOK   ${h.where ? `${h.where}: ` : ''}${h.what}`, `       If it isn't meant so: ${h.fix}`]);
-  if (json) print('open', { verdict: 'pass', url, name: about.name, keys, ...(hints.length && { hints }), browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
+  if (json) print('open', { verdict: 'pass', url, name: about.name, ...(scene && { scene }), keys, ...(hints.length && { hints }), browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
   else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), ...lookLines(hints), way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
   if (way.program) {
     const child = spawn(way.program, [...way.before ?? [], url], { stdio: 'ignore', detached: true });
