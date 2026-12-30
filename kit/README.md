@@ -33,6 +33,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)` |
+| `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
@@ -271,6 +272,20 @@ if g.dash.step(i.pressed(DASH), g.rest == 0, 4) { g.dash_now() }
 ```
 
 The dash can start on the press or in the next four steps. It starts only once. Another press starts the wait over. Use `pressed` so holding the key doesn't keep asking. Set `g.dash.left = 0` to forget the press.
+
+## Radar and hits
+
+Set `rotate: false` for north up or `round: false` for a square map. Offsets point right and down. From `.TopRight` the first coordinate counts left. A blip beyond range has `clamped` set even when you pass `false` to keep its full offset.
+
+```blood
+let radar = kit.Radar { origin: at, yaw, range: 50.0, radius: 10.0 }
+let b = radar.project(goal, true)
+if b.valid { p.words.box(.TopRight, 13.5 - b.dx, 13.5 + b.dy, 1.0, 1.0, 0.5, ink) }
+let (x, y) = kit.damage_offset(at, yaw, attacker, 15.0)
+p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
+```
+
+`kit.damage_angle` gives the same direction in radians, positive right from ahead.
 
 ## Several fingers
 

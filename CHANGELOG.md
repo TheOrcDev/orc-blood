@@ -17,6 +17,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.turn_from_to(from, to)` takes the shortest turn from one direction to another in space.
 - `kit.Trail` keeps up to 512 footprints or wheel tracks. A coat wears off with each stamp, and `seen_by` finds the newest print in sight.
 
+- `kit.Radar` places targets on round or square maps. `kit.damage_angle` and `kit.damage_offset` point to the source of a hit.
 - `thing.point(local)` gives the place of a point on a thing as it stretches, turns and moves.
 - `kit.Keypad`, `kit.DialLock` and `kit.PinLock` (`kit/lock.blood`): a keypad, the dial of a safe and a lockpick, each with its step and its drawing. They play with the directions, use and back, on keys or a gamepad. The keypad takes a mouse or a finger by itself; how the other two do stands in `kit/README.md` under "Locks". Games that do not use them stay as before.
 - `kit.EarlyPress` remembers one press for a few steps until the action is ready.
