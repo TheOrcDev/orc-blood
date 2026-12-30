@@ -224,3 +224,16 @@ priv fn Glow.strong(g: Glow) -> f32 { (g.light[0] + g.light[1] + g.light[2]) * g
 priv fn weight(skin: [u8], vertex: u64, k: u64) -> u32 { let at = vertex * model.SKIN_BYTES + 4 + k * 2 ; skin[at].to_u32() | (skin[at + 1].to_u32() << 8) }
 /// Where a glow is in the world now.
 pub fn Figure.glows_at(f: Figure, g: Glow) -> model.Vec3 { f.place(g.joint).point(g.at) }
+
+/// The joints of a pose, for others of the same body that do the same in the same moment: `act` once, `stance`, and `stand_as` for each of the others,
+/// whose place, turn and size are their own.
+pub struct Stance { priv places: Vec<model.Affine>, priv own: model.Box3, priv mark: u64 }
+pub fn Figure.stance(f: Figure, b: Body) -> Stance { Stance { places: f.places.clone(), own: b.model.bounds(f.places), mark: f.mark } }
+/// Nothing when the stance is another body's.
+pub fn Figure.stand_as(mut f: Figure, s: Stance) {
+    if f.mark != s.mark { return }
+    f.places.clear()
+    for p in s.places { f.places.push(p) }
+}
+/// `around`, for a figure that stands as this.
+pub fn Figure.around_as(f: Figure, s: Stance) -> model.Box3 { if s.own.is_empty() || f.mark != s.mark { model.Box3 {} } else { s.own.moved(f.stands()) } }
