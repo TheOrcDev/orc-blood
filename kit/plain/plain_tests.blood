@@ -872,6 +872,77 @@ test "draw_stats writes the last picture's things and lights as JSON" {
     let want = std.bytes.of_str("{\"lights\":{\"selected\":4,\"total\":5,\"rejected\":1,\"prioritySelected\":1,\"priorityRejected\":0,\"cap\":4},\"things\":{\"total\":5,\"seen\":5}}")
     assert same(buf[0..n.to_u64()], want)
 }
+struct LabelStageGame {}
+impl kit.Game for LabelStageGame {
+    fn about() -> kit.About { kit.about("Label Stage") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { LabelStageGame {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -5.0), 50.0)
+        p.label(kit.vec3(0.0, 0.0, -8.0), 3.0, kit.rgb(0xFFFFFF), "Far")
+        p.label(kit.vec3(0.0, 0.0, -3.0), 3.0, kit.rgb(0xFFFFFF), "Near")
+        p.label(kit.vec3(0.0, 0.0, 2.0), 3.0, kit.rgb(0xFFFFFF), "Behind")
+        p.label(kit.vec3(2.5, 0.0, -5.0), 3.0, kit.rgb(0xE8C87A), "Wide")
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "plain.words places world-space labels using the last drawn frame's aspect" {
+    let h = new_game<LabelStageGame>(1, 0)
+    draw<LabelStageGame>(h, 640, 360, 1.0)
+    let buf: Vec<u8> = Vec.filled(2048, 0u8)
+    let n = words<LabelStageGame>(h, mut buf)
+    let wide = if (try std.text.from_utf8_slice(buf[0..n.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert wide.contains(" Near\n") && wide.contains(" Far\n") && wide.contains(" Wide\n") && !wide.contains("Behind")
+    // Narrower 1:1 aspect clips Wide off the right edge while keeping Near and Far
+    draw<LabelStageGame>(h, 360, 360, 1.0)
+    let n2 = words<LabelStageGame>(h, mut buf)
+    let square = if (try std.text.from_utf8_slice(buf[0..n2.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    free<LabelStageGame>(h)
+    assert square.contains(" Near\n") && square.contains(" Far\n") && !square.contains("Wide") && !square.contains("Behind")
+}
+
+struct BetweenHudGame {}
+impl kit.Game for BetweenHudGame {
+    fn about() -> kit.About { kit.about("Between HUD") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { BetweenHudGame {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -5.0), 50.0)
+        p.words.text(.TopLeft, 2.0, 2.0, 4.0, kit.rgb(0xFFFFFF), if p.between < 0.99 { "frac" } else { "full" })
+        if p.between > 0.5 { p.label(kit.vec3(0.0, 0.0, -4.0), 3.0, kit.rgb(0xFFFFFF), "Late") }
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "plain.words keeps between=1.0 for ordinary HUD and avoids ghost labels after a fractional draw" {
+    let h = new_game<BetweenHudGame>(1, 0)
+    let buf: Vec<u8> = Vec.filled(1024, 0u8)
+    // Fractional draw at 0.25 draws no label: ordinary HUD still sees 1.0, and Late must NOT appear as a ghost label.
+    draw<BetweenHudGame>(h, 640, 360, 0.25)
+    let n1 = words<BetweenHudGame>(h, mut buf)
+    let t1 = if (try std.text.from_utf8_slice(buf[0..n1.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert t1.contains(" full\n") && !t1.contains(" frac\n") && !t1.contains(" Late\n")
+    // Fractional draw at 0.75 draws Late: ordinary HUD still sees 1.0, and Late appears.
+    draw<BetweenHudGame>(h, 640, 360, 0.75)
+    let n2 = words<BetweenHudGame>(h, mut buf)
+    let t2 = if (try std.text.from_utf8_slice(buf[0..n2.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert t2.contains(" full\n") && !t2.contains(" frac\n") && t2.contains(" Late\n")
+    // After step() without a draw(), words() falls back to picture(1.0) and places Late.
+    draw<BetweenHudGame>(h, 640, 360, 0.25)
+    step<BetweenHudGame>(h, kit.Moves {})
+    let n3 = words<BetweenHudGame>(h, mut buf)
+    let t3 = if (try std.text.from_utf8_slice(buf[0..n3.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    free<BetweenHudGame>(h)
+    assert t3.contains(" full\n") && t3.contains(" Late\n")
+}
+
 test "the small picture replaces every reference before freeing the large one and reuses both numbers" {
     let p = ready([])
     p.store.budget = 22000
