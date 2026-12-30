@@ -124,7 +124,7 @@ fn legs(mut p: kit.Picture, at: kit.Vec3, yaw: f32, walked: f32) -> Joint {
 }
 ```
 
-6. **Heavy is slow, and then sudden:** 0.8 seconds for the arms to go up, a seventh of a second for the blow, 0.6 seconds on the ground, half a second to straighten up. The whole back bends into the blow, hips and chest; arms alone don't reach the ground. Dust under every foot that comes down, smoke, light and a small shake of the camera where the fists land.
+6. **Heavy is slow, and then sudden:** 0.8 seconds for the arms to go up, a seventh of a second for the blow, 0.6 seconds on the ground, half a second to straighten up. The whole back bends into the blow, hips and chest; arms alone don't reach the ground. Dust under every foot that comes down, smoke and light where the fists land, and `g.hit.lands(1.0)` in that step: all stands still for a moment and the camera shakes (`kit.Impact`, "Hits that are felt" in `engine/kit/README.md`). For the light behind a blade, give `p.sweep` the same joint as `p.held` and both ends of the edge. Look at a quick swing from the side.
 7. **Say where it lands.** While the arms go up, a sharp red ring on the floor, `p.ring(..)`, is as wide as the blow reaches, and a second one runs out to it. A soft glow alone was overlooked on a sunny floor. That ring is a sign for what is coming; once it has landed, it is gone, and dust and light take over (section 5). From the middle of the raise on it no longer turns after the player.
 8. The rules know only where it is, where it looks, and what it does since how many steps. Angles are only for the picture.
 

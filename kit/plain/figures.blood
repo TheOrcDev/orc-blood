@@ -153,6 +153,7 @@ fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
     for a in picture.actors { c.knows(a, [], mut p) }
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
     for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
+    for s in picture.sweeps { c.knows(s.by, [s.joint.clone()], mut p) }
     for s in picture.sprites_on { c.knows(s.by, [s.joint.clone()], mut p) }
     for l in picture.lines { for e in [l.from.clone(), l.to.clone()] { if e.by is .Some(a) { c.knows(a, [e.joint.clone()], mut p) } } }
 }
@@ -194,6 +195,8 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
         l.at = place.plus(turn.apply(b.lamp.at))
         picture.lamps.push(l)
     }
+    let between = picture.between
+    for s in picture.sweeps { c.sweep(s, between, mut picture.sprites) }
     // before the painter hands the sprites over
     for s in picture.sprites_on {
         let .Some((place, turn)) = c.hand(s.by, s.joint, s.hangs, picture.between) else { continue }

@@ -288,6 +288,8 @@ test "a name that the file doesn't have is told with those that are there, also 
     assert told({ q => q.sprite_on(post(1.0, kit.Vec3 {}), "hnad", kit.Sprite { at: kit.Vec3 {}, tail: kit.Vec3 {} }) }).contains("\"hnad\"")
     assert told({ q => q.line_on(post(1.0, kit.Vec3 {}), "hnad", kit.Vec3 {}, kit.UP, 0.02, kit.rgb(0xFFFFFF), 1.0) }).contains("\"hnad\"")
     assert told({ q => q.tether(kit.End { at: kit.UP }, kit.at_joint(post(1.0, kit.Vec3 {}), "hnad", kit.Vec3 {}), 0.02, kit.rgb(0xFFFFFF), 1.0) }).contains("\"hnad\"")
+    assert told({ q => q.sweep(post(1.0, kit.Vec3 {}), "hnad", kit.UP, kit.RIGHT, kit.rgb(0xFFFFFF), 1.0) }).contains("hnad")
+    assert told({ q => q.sweep(kit.actor("lost.glb", 1.0, kit.Vec3 {}), "hand", kit.UP, kit.RIGHT, kit.rgb(0xFFFFFF), 1.0) }).contains("lost.glb")
     // holding a limb still with a clip that doesn't move it is no mistake
     assert told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play_on("hat", "Raise") ; q.actor(a) }).is_empty()
     // one that is still on its way is no mistake
