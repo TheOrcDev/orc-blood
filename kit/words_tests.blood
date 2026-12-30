@@ -85,3 +85,47 @@ test "key draws a centered cap for all nine anchors, falls back for custom fonts
         assert bad.is_odd()
     }
 }
+
+test "paragraph wraps whole words and keeps explicit blank lines" {
+    let w = Words.new()
+    let room = wide(4.0, "one two")
+    let lines = w.wrap(4.0, room, "one two three\r\n\nfour\n")
+    assert lines.len() == 5 && lines[0] == "one two" && lines[1] == "three"
+    assert lines[2].is_empty() && lines[3] == "four" && lines[4].is_empty()
+    for line in lines { assert wide(4.0, line) <= room }
+    let tiny = w.wrap(4.0, 0.01, "üł字")
+    assert tiny.len() == 3 && tiny[0] == "ü" && tiny[1] == "ł" && tiny[2] == "字"
+    w.own_letters = true
+    let guessed = w.wrap(4.0, 5.0, "ü\u{AD}ł字")
+    assert guessed.len() == 2 && guessed[0] == "ü\u{AD}ł" && guessed[1] == "字"
+}
+
+test "paragraph counts the whole page and reads down from every bottom corner" {
+    let w = Words.new()
+    let note = "skip\na\n\nb\nend"
+    let ink = rgb(0xFFFFFF)
+    for corner in [Corner.Top, .BottomLeft, .Bottom, .BottomRight] {
+        w.clear()
+        assert w.paragraph(corner, 0.0, 5.0, 50.0, 4.0, ink, note, 1, 3) == 5
+        let expected = Words.new()
+        expected.text(corner, 0.0, if corner == .Top { 5.0 } else { 15.8 }, 4.0, ink, "a")
+        expected.text(corner, 0.0, if corner == .Top { 15.8 } else { 5.0 }, 4.0, ink, "b")
+        assert w.lines() == expected.lines()
+    }
+    w.clear()
+    for first in [5u64, std.u64.MAX - 1] {
+        assert w.paragraph(.Top, 0.0, 0.0, 50.0, 4.0, ink, note, first, std.u64.MAX) == 5
+    }
+    assert w.paragraph(.Top, 0.0, 0.0, 50.0, 4.0, ink, note, 0, 0) == 5 && w.lines().is_empty()
+    assert w.paragraph(.Top, 0.0, 0.0, 50.0, 4.0, ink, note, 4, std.u64.MAX) == 5 && w.lines().ends_with(" end\n")
+}
+
+test "paragraph rejects odd sizes and reports bad coordinates" {
+    let w = Words.new()
+    assert w.wrap(5.0, 50.0, "").is_empty()
+    for bad in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        assert w.wrap(bad, 50.0, "note").is_empty() && w.wrap(5.0, bad, "note").is_empty()
+    }
+    assert w.paragraph(.Top, std.f32.NAN, 0.0, 10.0, 4.0, rgb(0), "note", 0, 1) == 0
+    assert w.odd && w.lines().is_empty()
+}
