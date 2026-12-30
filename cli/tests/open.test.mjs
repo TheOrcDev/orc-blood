@@ -221,6 +221,8 @@ test('with even the game hears the arrow in halves of the height, in a window of
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+const hide = () => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; };
+
 test('with touch a phone begins at once, a tap counts where it lands, and only the first finger counts', async () => {
   const g = game(({ swap }) => {
     swap('game/game.blood', '"mouse": "none"', '"mouse": "point", "even": true, "touch": true'); swap('game/game.blood', '["KeyR"]', '["KeyR", "Mouse0"]');
@@ -267,6 +269,19 @@ test('with touch a phone begins at once, a tap counts where it lands, and only t
     await becomes((t) => t.down === 0, 'it goes up');
     await events(['pointermove', 'mouse', 1, 300, 400]);
     await becomes((t) => near(t.now, at(300, 400)), 'the mouse, once no finger is down');
+    // A release outside the page never came. The next finger must have the arrow again.
+    await page.mouse.move(300, 600);
+    for (const how of ['move', 'hide']) {
+      await page.mouse.down();
+      try {
+        await becomes((t) => t.down, 'the mouse is down');
+        if (how === 'move') await events(['pointermove', 'mouse', 1, 20, 40]);
+        else await page.evaluate(hide);
+        await becomes((t) => !t.down, 'the mouse went up unseen');
+        await page.touchscreen.tap(150, 200);
+        await becomes((t) => !t.down && near(t.at, at(150, 200)), `the finger after ${how}`);
+      } finally { await page.mouse.up(); }
+    }
     // The same game, if it asked for nothing: the notice is there, the arrow goes from edge to edge, and each finger counts as it always did.
     const plain = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await plain.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); assert.equal(text.split('return a;').length, 2); await r.fulfill({ response: a, body: text.replace('return a;', 'delete a.even; delete a.touch; return a;') }); });
@@ -360,9 +375,12 @@ test('each button of the mouse is held for as long as it is down, whatever the o
     await page.mouse.move(310, 210);
     await still();
     await holds(LEFT, 'a finger, and the mouse moves');
+    await quick(['pointerdown', 0, 1], ['pointerup', 0, 0]);
+    await still();
+    await holds(LEFT, 'the finger stays down through a click');
     await page.evaluate(() => document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 71, isPrimary: true, bubbles: true })));
     await holds(0, 'the finger goes up');
-    for (const [what, away] of [['another window', () => dispatchEvent(new Event('blur'))], ['another tab', () => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; }]]) {
+    for (const [what, away] of [['another window', () => dispatchEvent(new Event('blur'))], ['another tab', hide]]) {
       await page.mouse.down({ button: 'left' }); await page.mouse.down({ button: 'right' }); await page.keyboard.down('KeyR');
       await holds(LEFT | RIGHT | MIDDLE, `before ${what}`);
       await page.evaluate(away);
@@ -414,8 +432,29 @@ test('each button of the mouse is held for as long as it is down, whatever the o
     await orders(taken, 'looking');
     await taken.page.mouse.down(); await taken.page.mouse.down({ button: 'right' });
     await taken.holds(LEFT | RIGHT, 'both, before Escape');
+    // Two pictures at the same time: the second polls a pad but takes no step. Its button waits before the click.
+    const errors = [];
+    taken.page.on('pageerror', (e) => errors.push(e.message));
+    await taken.page.evaluate(() => new Promise((done) => {
+      const next = window.requestAnimationFrame;
+      window.requestAnimationFrame = (frame) => next((now) => {
+        window.requestAnimationFrame = () => {};
+        frame(now);
+        const pad = { mapping: 'standard', buttons: [{ pressed: true }] };
+        Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+        frame(now);
+        pad.buttons = [];
+        window.requestAnimationFrame = next;
+        document.addEventListener('pointerlockchange', () => next(frame), { once: true });
+        done();
+      });
+    }));
+    const [, left, right] = await taken.told();
+    await taken.page.mouse.up({ button: 'right' }); await taken.page.mouse.down({ button: 'right' });
     await taken.page.evaluate(() => document.exitPointerLock());
     await taken.holds(0, 'without the mouse nothing is held');
+    assert.deepEqual(await taken.told(), [0, left, right], 'no last shot after Escape');
+    assert.deepEqual(errors, [], 'Escape with a pad button waiting');
     await taken.page.mouse.move(330, 230); await taken.still();
     await taken.holds(0, 'nor when it moves');
     await taken.page.close();
@@ -714,7 +753,7 @@ test('modifier keys: default mode keeps browser shortcuts and warns; opt-in capt
     await opt.page.keyboard.down('AltLeft');
     await opt.page.keyboard.down('KeyA');
     await opt.holds(ALT | LEFT, 'opt-in AltLeft + KeyA before hide');
-    await opt.page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; });
+    await opt.page.evaluate(hide);
     await opt.holds(0, 'opt-in visibilitychange clears held modifiers');
     await opt.page.keyboard.up('KeyA');
     await opt.page.keyboard.up('AltLeft');

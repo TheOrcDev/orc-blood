@@ -22,6 +22,9 @@ For those who change the engine: whoever changes something that a game notices w
 
 - The sky, high clouds and mirror reflections now blend smoothly over `p.stars` from `0` to `0.25` instead of switching in one step as soon as `stars` rises above `0`. A game with `stars` between `0` and `0.25` looks different; pictures with `stars == 0` or `stars >= 0.25` stay equal to the pixel.
 - Walkers, sliding balls, following cameras and rays spend less time among many solids. They skip the exact test for solids beyond the whole trip, keeping the order of the list.
+- A mouse click leaves a finger's press alone. With `.touch()` a finger can aim again after the tab was hidden or a mouse button went up unseen. Escape also drops clicks the game has not seen yet.
+- A moving camera could tremble while a hit held the game still. Use `eye.seen(hit.between(p))` in place of `eye.seen(p.between)` before `hit.seen`.
+- A loop released while the sound device sleeps now ends. `window.orcSound.stats()` counts loops the device could not buffer and sounds still waiting when the game stops as unavailable.
 
 ## 0.4.0 (2026-12-30)
 

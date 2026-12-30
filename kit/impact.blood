@@ -5,7 +5,8 @@
 ///     let .Some(i) = g.hit.step(i) else { return }     // first in every `step`: `.None` while all stands still
 ///     if struck { g.hit.lands(1.0) }                   // where a blow lands: 0.3 a light one, 1 a heavy one
 ///
-///     p.camera = g.hit.seen(eye, mut p)                // in `draw`, before anything that moves
+///     let eye = g.eye.seen(g.hit.between(p))           // in `draw`, for a camera that follows
+///     p.camera = g.hit.seen(eye, mut p)                // before anything that moves
 ///
 /// `p.time` goes on, so sparks and smoke fly on while the figures stand. That is what makes the hit.
 namespace kit
@@ -87,10 +88,13 @@ pub fn Impact.step(mut h: Impact, i: Input) -> Option<Input> {
     .Some(Input { now, before })
 }
 
+/// Use this instead of `p.between` for a moving camera. By the time `seen` holds the picture the camera is already in place.
+pub fn Impact.between(h: Impact, p: Picture) -> f32 { if h.stood { 1.0 } else { p.between } }
+
 /// The camera as it shakes. Call it before anything that moves is drawn: while all stands still it also holds the picture at the last step, or
 /// everything would tremble between that step and the one before. It holds it for a player who wants less motion, too, and only the shake is left out.
 pub fn Impact.seen(h: Impact, camera: Camera, mut p: Picture) -> Camera {
-    if h.stood { p.between = 1.0 }
+    p.between = h.between(p)
     if p.calm { return camera }
     let left = h.left() * (if h.shakes.is_finite() { h.shakes.clamp(0.0, 3.0) } else { 1.0 })
     if left <= 0.0 { return camera }
