@@ -60,6 +60,7 @@ For those who change the engine: whoever changes something that a game notices w
 - On models, `MASK` cuts holes in the surface and its shadow at the file’s alpha cutoff.
 - A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.
 - Glass panes on models are painted from far to near as the camera turns, even when the nearer one came first in the picture.
+- Walkers, sliding balls, following cameras and rays spend less time among many solids. They skip the exact test for solids beyond the whole trip, keeping the order of the list.
 - A line that breaks off for a moment cost a game that file, and often the game: now a file is asked for twice more, after one and after three seconds. What the host says isn't there is asked for once, as before.
 - After loading, up to four workers kept the memory they had needed for the largest pictures, 60 MB each and more, for as long as the page was open. Now they end after ten seconds without work.
 - A game's sound files that nobody preloads were fetched all at once and took a slow line from its models. Now they come one after the other, and one that is played before its turn comes at once.
