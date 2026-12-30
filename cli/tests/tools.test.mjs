@@ -11,7 +11,7 @@ import { after, before, test } from 'node:test';
 import zlib from 'node:zlib';
 import { bringsLibrary } from '../lib/browser.mjs';
 import { inLine } from '../lib/line.mjs';
-import { PARTS, TAR, bloodEnv, fetchPart, installs, judgeLlvm, pins, sweep, wrongWith } from '../lib/tools.mjs';
+import { clangHints, PARTS, TAR, bloodEnv, fetchPart, installs, judgeLlvm, pins, sweep, wrongWith } from '../lib/tools.mjs';
 import { unzip } from '../lib/unzip.mjs';
 import { WINDOWS, importable, link } from './windows.mjs';
 
@@ -75,6 +75,15 @@ test('clang and wasm-ld: an older linker, a clang without WebAssembly, and what 
   assert.match(say(23, 23, '    x86-64 - 64-bit\n'), /can't write WebAssembly/);
   assert.match(judgeLlvm({ clang: 'spawnSync ENOENT', ld: 'LLD 23.1.6', targets }), /clang doesn't say/);
   assert.match(judgeLlvm({ clang: 'clang version 23.1.6', ld: '', targets }), /wasm-ld doesn't say/);
+});
+
+test('what Blood says of a clang with a fault comes with a way out that orc has', () => {
+  const [hint, more] = clangHints('warning: Clang 23.1.6 has a known loop-vectorization miscompile at -O2/-O3; upgrade to Clang 23.1.8+ or set BLOOD_CC to another Clang 16+ driver\nok: built');
+  assert.equal(more, undefined);
+  assert.match(hint.what, /^version 23\.1\.6 on this computer has a known fault/);
+  assert.match(hint.fix, /^Bring clang 23\.1\.8 or newer: /);
+  assert.doesNotMatch(JSON.stringify(hint), /BLOOD_CC/);
+  assert.deepEqual(clangHints('ok: built made.main'), []);
 });
 
 test('the way out is a command of this computer', { skip: process.platform !== 'linux' }, () => {

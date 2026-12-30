@@ -63,13 +63,21 @@ fn stands(pixel: vec2f, to_water: f32) -> f32 {
   return step(abs(high), 0.16) * step(abs(there - to_water), 0.6 + to_water * 0.05);
 }
 
+// What isn't water is thrown away last: with a loop after a discard Safari can make NaN of what the shader gives, which shows as
+// bright dots.
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
+  let water = water_at(s);
+  if (water.a < 0.0) { discard; }
+  return water;
+}
+
+// alpha -1: no water here
+fn water_at(s: Spot) -> vec4f {
   // the middle of the picture is one metre ahead, so this counts metres ahead and not along the ray
   let to_water = frame.sea_at.x / min(s.way.y, -0.00001);
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(s.at.xy), 0), 0.0000001);
-  // discard alone only throws the result away: the chip still works out all of the water below for a pixel that shows none.
-  // With the return it stops here
-  if (s.way.y >= -0.00001 || to_water <= 0.0 || to_water >= there) { discard; return vec4f(0.0); }
+  // a pixel that shows none stops here, or the chip would work out all of the water below for nothing
+  if (s.way.y >= -0.00001 || to_water <= 0.0 || to_water >= there) { return vec4f(0.0, 0.0, 0.0, -1.0); }
   let place = s.way * to_water;
   let far = length(place);
   let world = place.xz + sun.eye.xz;
