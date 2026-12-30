@@ -312,10 +312,6 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - Leaves in a model: a material called `thin_leaves` lets the sun through and gets no pattern.
 - The game asks how strong it blows somewhere: `wind.at(place, p.time)`, for the sound of it or for leaves that fly. It never changes the rules by itself.
 
-**Leaving out what isn't seen:** the kit draws everything that `draw` adds, behind the camera too. A game with thousands of things leaves out what is beside the picture: `p.aspect` says how many times as wide as high it is. Keep what throws its shadow into the picture from outside. `draw` goes by its own camera: a picture from somewhere else, `orc see --from`, has holes where the game left something out.
-
-**Shadows while one walks:** how far the sharpest shadows reach is chosen by what stands near, in big steps, and in a wood one would see them change. `p.shadow_reach = 14.0` holds it, metres, 4 to 64.
-
 **Old stone:** `stuff: .Limestone` with `old: true` (or `p.old()` after `p.of(.Limestone)`) is pale stone that has stood outside for long, with rain streaks, lichen, dirt in its corners and moss on what looks up. Without `old` it is the same stone, kept clean. Old limestone is worked out by the shader and asks for no picture.
 
 **A corner's own colour:** `m.painted(at, normal, kit.rgb(0x4F7233).light())` instead of `m.corner(at, normal)`; it is multiplied with the thing's `color`.

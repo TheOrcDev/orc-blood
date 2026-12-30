@@ -12,6 +12,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `kit.EarlyPress` remembers one press for a few steps until the action is ready.
 
+### Mended
+
+- The kit's guide told games to use `p.aspect` and `p.shadow_reach`. `kit.Picture` has neither, so a game that did so didn't build. Both paragraphs are gone. What is behind the camera the kit has left out by itself since 0.4.0.
+
 ## 0.6.0 (2026-12-30)
 
 ### New
