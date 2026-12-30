@@ -343,7 +343,7 @@ let panel = kit.panel3d(at, turn, 0.8, 0.5)
 let call = panel.button(0.1, 0.1, 0.8, 0.4, "Call")
 ```
 
-In each step compare `panel.step(aim, 3.0, level, press, prev, next)` with `.Some(call)`. Aim with a ray from the eyes or `camera.ray_through`. When the ray misses, the keys move focus. Draw with `panel.draw(mut p)`.
+In each step compare `panel.step(aim, 3.0, level, press, prev, next)` with `.Some(call)`. Aim with a ray from the eyes or `camera.ray_through`. When the ray misses, the keys move focus. Keys work at any distance, so call `step` only while the player stands at the panel. Draw with `panel.draw(mut p)`.
 
 ## Several fingers
 
