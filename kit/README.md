@@ -69,7 +69,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
   ```
   If a menu can also stop the action, save the game clock before the step and set `g.hit.stood = g.clock == before` afterwards, even when the rules return early. Call `g.hit.step(i)` each step so a menu can still read its keys. While `stood` is true, `seen` holds `p.between` at 1.
 
-  What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. `g.hit.shakes = 0.0` is for people who feel sick from a camera that shakes.
+  What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. For a player who wants less motion the shake is left out by itself and the stop stays.
 
 ## Finding a way
 
@@ -157,13 +157,15 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - A new value needs no new version. Raise it when a value means something else, and look at `s.version()` in `load`. A save from a newer version than the game's is refused.
 - Written plays and all of `orc` begin without a save. `?seed=1` behind the game's address begins without one too, and leaves it as it is. For a unit test: `let text = r.save()` of one `kit.run<Play>(1, 1)`, and `r.load(std.bytes.of_str(text))` of another.
 - Each player's browser has its own, and nothing is sent anywhere. Two tabs with the same game write over each other: the last one counts.
+- A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
+- A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
 
 ## Controls on the live page
 
 Open **Controls** in the bottom corner with a click, Tab and Enter, or Select on a standard gamepad. Play pauses. Choose a key or button beside an action and press its replacement. A key replaces the whole list for that action. Two actions can share a key. Escape cancels a change or closes the panel. On a pad, move with the directions, choose with South and go back with East. Reset restores the game's choices.
 
 - The left stick and D-pad stand for the arrows or WASD. South stands for Space, Start for begin, East for restart and the right trigger for Mouse0. In a look game the right stick turns the view.
-- Text size and high contrast affect the game's words. Leave room around them for larger letters. Reduce motion applies to the page, as does the system preference. The game still decides how its camera moves.
+- Text size and high contrast affect the game's words. Leave room around them for larger letters. Reduce motion starts as the player's system has it. `kit.Impact` then doesn't shake. For your own effects ask for it in `draw`: `if !p.calm { p.camera.at = p.camera.at.plus(shake) }`. Leave out what shakes, sways or jerks, and keep what one needs to play. `step` can't know it, so plays stay the same.
 - This browser keeps settings by game name when it can. A written play still says which actions to hold. The tools use none of the player's choices.
 
 ## Not in it

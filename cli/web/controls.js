@@ -18,7 +18,8 @@ function standard({ name, keys }) {
   return new Map([['jump', 0], ['go', 0], ['use', 2], ['fire', 7], ['ahead', 12], ['back', 13], ...directions.map((d, i) => [d, i + 12])]).get(name);
 }
 
-/** A stored value can come from another page on the same host. Only take settings we know. */
+/** A stored value can come from another page on the same host. Only take settings we know. `reduce` is null until the player
+ *  has chosen: then the system's own wish counts. */
 export function bindings(actions, text = '') {
   let saved;
   try { if (typeof text === 'string' && text.length <= 16384) saved = JSON.parse(text); } catch { /* use defaults */ }
@@ -29,7 +30,7 @@ export function bindings(actions, text = '') {
     if (keyCode(key)) keys.set(name, key);
     if (button(pad)) pads.set(name, pad);
   }
-  return { keys, pads, scale: scales.includes(saved?.scale) ? saved.scale : 1, contrast: saved?.contrast === true, reduce: saved?.reduce === true };
+  return { keys, pads, scale: scales.includes(saved?.scale) ? saved.scale : 1, contrast: saved?.contrast === true, reduce: typeof saved?.reduce === 'boolean' ? saved.reduce : null };
 }
 
 /** Poll once per picture. Direction buttons and the left stick mean the same thing. */
@@ -45,12 +46,14 @@ export function sample(pad) {
 const labels = ['South', 'East', 'West', 'North', 'LB', 'RB', 'LT', 'RT', 'Select', 'Start', 'Left click', 'Right click', 'Up', 'Down', 'Left', 'Right'];
 const element = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 
-export function controls(about, words, taps, pause, signal) {
+/** `calms`: the game can be told that the player wants less motion. For one that can't there is no such button. */
+export function controls(about, words, taps, pause, signal, calms = false) {
   const key = 'orc controls ' + about.name;
   let stored;
   try { stored = localStorage.getItem(key); } catch { /* private browsing */ }
   let prefs = bindings(about.actions, stored), capture = null, previous = new Set(), active = true;
   let pad = sample(), actions;
+  const system = matchMedia('(prefers-reduced-motion: reduce)'), calm = () => calms && (prefs.reduce ?? system.matches);
   // What was down when the panel closed belongs to the panel until it is let go: East goes back there, and restarts a game.
   const spent = new Set();
   const open = element('button', 'Controls'), panel = document.createElement('dialog'), title = element('h2', 'Controls & accessibility');
@@ -62,7 +65,7 @@ export function controls(about, words, taps, pause, signal) {
   const list = element('div', ''), note = element('p', ''), scale = element('button', ''), contrast = element('button', ''), reduce = element('button', '');
   note.setAttribute('role', 'status');
   const reset = element('button', 'Reset defaults'), done = element('button', 'Done');
-  panel.append(title, note, list, scale, contrast, reduce, reset, done);
+  panel.append(title, note, list, scale, contrast, ...(calms ? [reduce] : []), reset, done);
   document.body.append(open, panel);
   // Numbers are pad buttons. Keyboard and mouse codes are strings. A loading pause clears all taps together.
   const clear = () => {
@@ -86,12 +89,11 @@ export function controls(about, words, taps, pause, signal) {
     actions = about.actions.map((a) => ({ name: a.name, keys: prefs.keys.has(a.name) ? [prefs.keys.get(a.name)] : a.keys, pad: prefs.pads.get(a.name) ?? standard(a) }));
     words.scale = prefs.scale;
     words.contrast = prefs.contrast;
-    document.body.classList.toggle('reduce', prefs.reduce);
     scale.textContent = 'Text size ' + prefs.scale + '×';
     contrast.textContent = 'High contrast';
     reduce.textContent = 'Reduce motion';
     contrast.setAttribute('aria-pressed', prefs.contrast);
-    reduce.setAttribute('aria-pressed', prefs.reduce);
+    reduce.setAttribute('aria-pressed', calm());
     list.replaceChildren(element('strong', 'Action'), element('strong', 'Keys'), element('strong', 'Pad'));
     for (const { name, keys, pad } of actions) {
       list.append(element('span', name), captureButton(element('button', keys.join(' / ') || '—'), name, 'keys'),
@@ -112,7 +114,7 @@ export function controls(about, words, taps, pause, signal) {
   reset.onclick = () => { prefs = bindings(about.actions); change(); };
   scale.onclick = () => { prefs.scale = scales[(scales.indexOf(prefs.scale) + 1) % scales.length]; change(); };
   contrast.onclick = () => { prefs.contrast = !prefs.contrast; change(); };
-  reduce.onclick = () => { prefs.reduce = !prefs.reduce; change(); };
+  reduce.onclick = () => { prefs.reduce = !calm(); change(); };
   open.onpointerdown = (e) => e.stopPropagation();
   open.onclick = () => {
     document.exitPointerLock?.();
@@ -163,6 +165,7 @@ export function controls(about, words, taps, pause, signal) {
   };
   const on = signal ? { signal } : undefined;
   for (const event of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(event, clear, on);
+  system.addEventListener('change', () => reduce.setAttribute('aria-pressed', calm()), on);
   addEventListener('blur', () => { active = false; clear(); }, on);
   addEventListener('focus', () => { active = true; }, on);
   document.addEventListener('visibilitychange', clear, on);
@@ -171,6 +174,7 @@ export function controls(about, words, taps, pause, signal) {
     show() { open.hidden = false; }, poll,
     get open() { return panel.open; }, get actions() { return actions; },
     get look() { return pad.look; },
+    get calm() { return calm(); },
     step() {
       let bits = 0;
       actions.forEach((a, i) => { if ((pad.held.has(a.pad) && !spent.has(a.pad)) || taps.has(a.pad)) bits |= 1 << i; });

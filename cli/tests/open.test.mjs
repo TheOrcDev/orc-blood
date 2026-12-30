@@ -953,6 +953,44 @@ test('live controls: pad, look, rebinding, display, reset and tool isolation', a
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+const CALM = '@export("orc_calm")\npub fn c_calm(h: u64, on: u32) {\n    let g = std.hot.box_take<Game>(h)\n    g.calm = on\n    g.told += 1\n    std.hot.box_put(h, move g)\n}\n@export("orc_words")';
+test('live controls: the game hears of reduced motion, first from the system and then from the player', async () => {
+  const g = game(({ swap }) => { swap('game/web.blood', '@export("orc_words")', CALM); swap('game/web.blood', 'place ${g.x}', 'calm ${g.calm} told ${g.told}'); swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub calm: u32 = 0\n    pub told: u32 = 0\n'); });
+  const plain = game(), browser = await launch(), [o, p] = [await start(g), await start(plain)];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1650, height: 962 }, reducedMotion: 'reduce' });
+    const told = async (...want) => assert.ok(await until(async () => (await wordsOf(page)).includes(`calm ${want[0]} told ${want[1]}`), 10000), `${want} and not ${await wordsOf(page)}`);
+    const button = page.getByRole('button', { name: 'Reduce motion' }), open = () => page.locator('#controls').click(), escape = () => page.keyboard.press('Escape');
+    await page.goto(o.url);
+    await told(1, 1);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await told(0, 2);
+    // Another choice is none about motion: the system still counts.
+    await open();
+    assert.equal(await button.getAttribute('aria-pressed'), 'false');
+    await page.getByText(/^Text size/).click();
+    await escape();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await told(1, 3);
+    await open();
+    await button.click();
+    assert.equal(await button.getAttribute('aria-pressed'), 'false');
+    await escape();
+    await told(0, 4);
+    await page.reload();
+    await told(0, 0);
+    await open();
+    await page.getByText('Reset defaults').click();
+    await escape();
+    await told(1, 1);
+    await page.goto(`${o.url}?tool`);
+    assert.match(await page.evaluate(async () => { const orc = await window.orc; await orc.draw(); return document.querySelector('#words').innerText; }), /calm 0 told 0/);
+    await page.goto(p.url);
+    await open();
+    assert.equal(await button.count(), 0, 'no button for a game that can\'t be told');
+  } finally { await browser.close(); await o.end(); await p.end(); g.end(); plain.end(); }
+});
+
 test('live controls: mute is remembered until M belongs to an action', async () => {
   const g = game(({ swap, write }) => {
     swap('game/web.blood', 'priv fn copy_out', 'fn copy_out');
