@@ -1,4 +1,4 @@
-/// Change the walker's size before walking. Its feet stay where they are.
+/// Change the walker's size before walking.
 namespace kit
 
 @derive(Copy, Eq, Show)
@@ -61,21 +61,29 @@ pub fn Stance.fits(s: Stance, hero: Walker, want: Posture, solids: [Solid]) -> b
 }
 
 pub fn Stance.fits_on<G: Ground>(s: Stance, hero: Walker, want: Posture, solids: [Solid], land: G) -> bool {
+    s.room(hero, want, solids, land).is_some()
+}
+
+// Widening next to a wall or on a slope can put the new ball a little inside it.
+// Use the walker's own way out, but never move farther than the growth allows.
+priv fn Stance.room<G: Ground>(s: Stance, hero: Walker, want: Posture, solids: [Solid], land: G) -> Option<Vec3> {
     let (r, high) = (s.radius_of(want), s.high_of(want))
-    // Getting narrower can still mean getting taller.
-    if r <= s.radius_of(s.now) && high <= s.eye_high() { return true }
-    let base = hero.at.plus(UP.times(r))
-    if !base.is_finite() { return false }
+    let growth = r - s.radius_of(s.now)
+    if growth <= 0.0 && high <= s.eye_high() { return .Some(hero.at) }
+    let start = hero.at.plus(UP.times(r))
+    if !start.is_finite() { return .None }
+    let base = if growth > 0.0 { slide_on(start, r, Vec3 {}, Vec3 {}, solids, land).middle } else { start }
+    if !base.is_finite() || base.far_from(start) > 2.0 * growth.max(0.0) + 0.0005 { return .None }
     for solid in solids {
-        if solid.push_out(base, r) is .Some(push) && push.deep > 0.0005 { return false }
+        if solid.push_out(base, r) is .Some(push) && push.deep > 0.0005 { return .None }
     }
     let up = ray(base, UP)
     let overlap = GroundQuery { r: up, radius: r, limit: 0.0, overlap: true }
     land.trace(mut overlap)
-    if overlap.best.is_some() { return false }
+    if overlap.best.is_some() { return .None }
     let rise = high - 2.0 * r
-    if rise <= 0.001 { return true }
-    up.first_ball(r, solids, rise).is_none() && on_ground_ray(land, up, r, rise).is_none()
+    if rise > 0.001 && (up.first_ball(r, solids, rise).is_some() || on_ground_ray(land, up, r, rise).is_some()) { return .None }
+    .Some(hero.at.plus(base.minus(start)))
 }
 
 /// Returns the speed multiplier for the posture the walker actually reached.
@@ -84,10 +92,14 @@ pub fn Stance.step(mut s: Stance, mut hero: Walker, want: Posture, solids: [Soli
 }
 
 pub fn Stance.step_on<G: Ground>(mut s: Stance, mut hero: Walker, want: Posture, solids: [Solid], land: G) -> f32 {
-    if s.fits_on(hero, want, solids, land) {
+    if s.room(hero, want, solids, land) is .Some(at) {
+        hero.at = at
         s.now = want
-    } else if want == .Stand && s.now == .Crawl && s.fits_on(hero, .Crouch, solids, land) {
-        s.now = .Crouch
+    } else if want == .Stand && s.now == .Crawl {
+        if s.room(hero, .Crouch, solids, land) is .Some(at) {
+            hero.at = at
+            s.now = .Crouch
+        }
     }
     s.blocked = s.now != want
     hero.radius = s.radius_of(s.now)

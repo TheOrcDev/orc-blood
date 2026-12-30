@@ -31,6 +31,30 @@ test "stance widens only after the gap and checks static triangles too" {
     assert s.blocked && s.now == .Crawl && h.radius == 0.24
 }
 
+test "stance can widen beside a wall and on slopes made of solids or ground" {
+    let wall = block(vec3(0.1, 1.0, 0.0), vec3(0.2, 2.0, 4.0))
+    let slope = ramp(vec3(-2.0, -0.5, 0.0), vec3(2.0, 0.5, 0.0), 4.0, 0.3)
+    let .Some(hill) = heightfield(vec3(-2.0, 0.0, -2.0), 4.0, 2, 2, [-0.5, 0.5, -0.5, 0.5], Surface {}) else { assert false ; return }
+    for pose in [Posture.Crouch, Posture.Crawl, Posture.Squeeze] {
+        let s = stance()
+        let h = walker(Vec3 {})
+        let _ = s.step(mut h, pose, [])
+        h.at.x = -h.radius
+        assert s.fits(h, .Stand, [wall])
+        assert s.step(mut h, .Stand, [wall]) == 1.0 && near(h.at.x, -0.4)
+        h = walker(Vec3 {})
+        let _ = s.step(mut h, pose, [])
+        for _ in 0..10u32 { h.step(Vec3 {}, false, false, [slope]) }
+        assert h.stands_on.is_some() && s.fits(h, .Stand, [slope])
+        assert s.step(mut h, .Stand, [slope]) == 1.0 && !s.blocked
+        h = walker(Vec3 {})
+        let _ = s.step(mut h, pose, [])
+        for _ in 0..10u32 { h.step_on(Vec3 {}, false, false, [], hill) }
+        assert h.stands_on.is_some() && s.fits_on(h, .Stand, [], hill)
+        assert s.step_on(mut h, .Stand, [], hill) == 1.0 && !s.blocked
+    }
+}
+
 test "stance keeps sizes and pace finite" {
     let h = walker(Vec3 {})
     let s = Stance { crawl_radius: std.f32.NAN, crawl_high: std.f32.INFINITY, crawl_scale: -1.0 }

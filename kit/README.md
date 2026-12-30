@@ -156,7 +156,7 @@ hero.step(wish, jump && stance.now == .Stand, held, level)
 eyes.high = stance.eye_high()
 ```
 
-Use `step_on` with the same ground as the walker. A crawler may get as far as a crouch under a low ceiling. In that case `stance.blocked` stays true.
+Use `step_on` with the same ground as the walker. A wider posture can move the walker a little away from a wall or up a slope. A crawler may get as far as a crouch under a low ceiling. In that case `stance.blocked` stays true.
 
 ## Ground and cover
 
