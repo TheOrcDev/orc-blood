@@ -88,11 +88,14 @@ impl kit.Game for Play {
         let eye = if g.close { kit.vec3(3.2, 2.1, 5.6) } else if g.above { kit.vec3(0.0, 15.5, 8.0) } else { kit.vec3(3.5, 8.5, 12.0) }
         let aim = if g.close { g.at.plus(kit.vec3(0.0, 1.0, -0.6)) } else { kit.UP }
         p.camera = g.hit.seen(kit.camera(eye, aim, 44.0), mut p)
+        p.see = .Some(kit.See { at: g.at.plus(kit.UP) })
         for k in 0..g.level.len() {
             let wood = k == 6 || k == 8
             p.solid(g.level[k], if wood { kit.rgb(0xB96937) } else if k == 0 { kit.rgb(0xAF9D84) } else { kit.rgb(0x7A889B) })
             p.things[k].stuff = if wood { .Wood } else if k == 0 { .Tile } else { .Brick }
         }
+        // Only the lintel may open. The steps, posts and crates stay whole.
+        p.things[9].opens = true
         for k in [6u64, 8] {
             let crate = g.level[k]
             for y in [-0.51f32, 0.51] {
