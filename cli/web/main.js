@@ -2,6 +2,7 @@
 // steps and draws the game through `window.orc`.
 import { Game, Instance, STEPS, makeSound, pointed } from './game.js';
 import { controls } from './controls.js';
+import { Thumbs } from './thumbs.js';
 import { Host, streamInfo } from './host.js';
 import { formatBytesNote, memoryFix, stopScreen } from './memory.js';
 import { LEVELS, Player } from './play.js';
@@ -166,8 +167,8 @@ async function own(font) {
 
 /** A phone or a tablet without a mouse has most likely no keys either. It says so before the game begins and runs its
  *  battery down. Whoever has a keyboard all the same presses a key, and a tap goes on to look. */
-async function keyboard({ actions, touch }) {
-  if (touch) return;      // the game says that a finger is enough
+async function keyboard({ actions, touch, thumbs }) {
+  if (touch || thumbs) return;      // the game says that fingers are enough
   const byKeys = actions.some((a) => a.keys.length && !a.keys.some((k) => k.startsWith('Mouse')));
   if (!byKeys || !matchMedia('(any-pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches) return;
   stopped.hidden = false;
@@ -271,7 +272,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   const keys = new Set(), taps = new Set(), { mouse, even, touch, modifiers } = game.about;
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
-  const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); };
+  const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); thumbs?.none(); };
   listen(window, 'keydown', (e) => {
     if (settings.open || (e.target.id === 'controls' && ['Enter', 'Space'].includes(e.code))) return;
     const known = new Set(settings.actions.flatMap((a) => a.keys));
@@ -288,7 +289,8 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   const aim = (e) => { [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even); };
   // In a game that can be played with one finger only the first one counts, and until it goes up nothing else, not even a mouse.
   let finger = null;
-  const another = (e) => touch && (finger ? e.pointerId !== finger.pointerId : !e.isPrimary);
+  // A finger beside the stick or keys can aim while another thumb plays.
+  const another = (e, first = false) => touch && (finger ? e.pointerId !== finger.pointerId : !e.isPrimary && !(first && e.pointerType === 'touch' && thumbs?.fingers.size));
   // While one button of the mouse is down, a browser tells of the others only as a move. `buttons` has all that are down at
   // that moment, the right one before the middle one, and is right again even after one went up unseen.
   const clicked = new Map(), bit = (b) => [1, 4, 2][b] ?? 1 << b;
@@ -340,7 +342,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   listen(canvas, 'contextmenu', (e) => e.preventDefault());
   listen(canvas, 'pointerdown', (e) => {
     if (e.isPrimary && e.pointerType === finger?.pointerType) finger = null;      // nobody told that the one before went up
-    if (another(e)) return;
+    if (another(e, true)) return;
     released(e);
     if (touch) { finger = e; aim(e); }      // a finger has no way to where it comes down, so nothing told of the place before
     // A click that takes the mouse is no more than that. Only the very first one also begins a game that has this button on `begin`:
@@ -366,6 +368,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     pauses += 1;
     work = 0;
   }, life.signal, game.i.has('orc_calm'));
+  const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal) : null;
   sound = sounds({ game, module, settings }, listen);
   const wrong = (e) => {
     // Don't blame a save for a missing file or a graphics card failure.
@@ -494,6 +497,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     // What was pressed meanwhile was meant for a game that stood still, and this time says nothing about the computer.
     owed = 0;
     taps.clear();
+    thumbs?.stepped();
     look.fill(0);
     wheel = 0;
     paused = true;
@@ -517,6 +521,12 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
         let held = settings.step();
         settings.actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || clicked.has(c) || taps.has(c))) held |= 1 << k; });
         const bound = mouse === 'look' ? { look: [look[0] + settings.look[0], look[1] + settings.look[1]], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
+        if (thumbs) {
+          held |= thumbs.held();
+          bound.look[0] += thumbs.look()[0];
+          bound.look[1] += thumbs.look()[1];
+          thumbs.stepped();
+        }
         game.step({ held, ...bound, wheel });
         sound?.hear(game.heard, game.steps, () => game.camera());
         taps.clear();
