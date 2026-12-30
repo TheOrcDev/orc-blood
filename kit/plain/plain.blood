@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1392
+priv const FRAME_BYTES: u64 = 1664
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -127,6 +127,7 @@ struct Painter {
     /// The things of the last picture, and how many of them the camera may see.
     thing_count: ThingCount = ThingCount {}
     reflections: Reflections = Reflections {}
+    skies: Skies = Skies {}
     mirror: Mirror = Mirror {}
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
@@ -520,6 +521,7 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
     let whole = is_whole(head, result)
     if p.surface_picture(head, result, whole) { return true }
     if p.reflection_picture(head, result, whole) { return true }
+    if p.sky_picture(head, result, whole) { return true }
     if !whole { return false }
     let t = head.ticket.to_u64()
     let waiting = std.mem.replace(mut p.tickets[t], [])
@@ -644,6 +646,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, focus)
     let _ = put(mut frame, wind_floats(picture))
     let _ = put(mut frame, drift_of(picture)[0..4])
+    let sky = p.painted_group(picture)
+    let _ = put(mut frame, p.painted_floats(picture, sky))
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -756,15 +760,16 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     // the sky as a mirror sees it, or the game's picture of all round, and blurred for what is rough
     p.write_reflection(around_floats)
     p.out.pass(2, [render.ColorTarget { texture: AROUND, clear: black }], .None)
-    p.out.use_pipeline(PIPELINES + MIRROR)
+    p.out.use_pipeline(if sky.is_some() { PAINTED_AROUND } else { PIPELINES + MIRROR })
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
     p.out.use_group(2, around)
+    if sky is .Some(g) { p.out.use_group(3, g) }
     p.out.draw(3, 1, 0, 0)
     p.out.end_pass()
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
-    if mirrors { p.paint_mirror(others, picture, frame.view_of(), in_floor, aspect, floor) }
+    if mirrors { p.paint_mirror(others, picture, frame.view_of(), in_floor, aspect, floor, sky) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
     p.out.use_group(0, FRAME_GROUP)
@@ -776,8 +781,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.draw_things(shown, THING)
     others.light(camera, mut p)
     // only where nothing else is
-    p.out.use_pipeline(PIPELINES + SKY)
-    p.out.draw(3, 1, 0, 0)
+    p.paint_sky(sky)
     p.out.end_pass()
 
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
