@@ -1,0 +1,32 @@
+namespace kit
+
+test "clouds go with the wind, or their own way, and as fast as they are told" {
+    let c = CloudShade { large: 50.0, fast: 5.0 }
+    let .Some(a) = c.drift(vec3(3.0, 0.0, 0.0), Vec3 {}, UP, 0.0) else { assert false ; return }
+    let .Some(b) = c.drift(vec3(3.0, 0.0, 0.0), Vec3 {}, UP, 10.0) else { assert false ; return }
+    // the pattern goes ahead by 50 m, one cloud, so what stands still sees it one further back; a round has 256
+    assert a[0] == 0.0 && (b[0] - 255.0).abs() < 0.0001 && b[1] == 0.0
+    let .Some(d) = (CloudShade { way: vec3(0.0, 5.0, -2.0), ..c }).drift(vec3(3.0, 0.0, 0.0), Vec3 {}, UP, 10.0) else { assert false ; return }
+    assert d[0] == 0.0 && (d[1] - 1.0).abs() < 0.0001
+}
+test "a place has the same cloud whoever looks at it, and the numbers stay small" {
+    let c = CloudShade { large: 40.0, fast: 7.0 }
+    let sun = vec3(0.6, 0.64, -0.48).unit()
+    let place = vec3(31.0, 4.0, -212.0)
+    let seen: Vec<(f32, f32)> = []
+    for eye in [Vec3 {}, vec3(120.0, 9.0, -300.0), vec3(-4000.0, 250.0, 80.0)] {
+        let .Some(d) = c.drift(RIGHT, eye, sun, 100000.0) else { assert false ; return }
+        assert d[0] >= 0.0 && d[0] <= 256.0 && d[1] >= 0.0 && d[1] <= 256.0
+        // as cloud_shade in air.wgsl does it
+        let r = place.minus(eye)
+        let (u, v) = ((r.x - sun.x / sun.y * r.y) * d[2] + d[0], (r.z - sun.z / sun.y * r.y) * d[2] + d[1])
+        seen.push((u - (u / 256.0).floor() * 256.0, v - (v / 256.0).floor() * 256.0))
+    }
+    for k in 1..seen.len() { assert (seen[k].0 - seen[0].0).abs() < 0.01 && (seen[k].1 - seen[0].1).abs() < 0.01 }
+}
+test "without clouds, without darkness or with a number that is none there is nothing" {
+    for c in [CloudShade { much: 0.0 }, CloudShade { dark: 0.0 }, CloudShade { much: -1.0 }, CloudShade { large: 0.0 / 0.0 }, CloudShade { fast: 1.0 / 0.0 }] { assert c.drift(RIGHT, Vec3 {}, UP, 1.0).is_none() }
+    // a sun at the horizon doesn't send them to the end of the world
+    let .Some(d) = (CloudShade {}).drift(RIGHT, vec3(0.0, 100.0, 0.0), vec3(1.0, 0.0, 0.0), 0.0) else { assert false ; return }
+    assert d[0].is_finite() && d[1].is_finite()
+}
