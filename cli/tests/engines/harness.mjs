@@ -436,7 +436,7 @@ async function checkSaves({ browser, base, engine }) {
       const k = new Keeper('engine-save');
       const g = { steps: 10, i: { dead: false }, save() { return { text: 'orc-save 1 1\nlevel 4\nend 1\n' }; }, load() { return true; }, free() {} };
       k.keep(g, 5000);
-      return localStorage.getItem('orc save engine-save');
+      return (new Keeper('engine-save').found()[0]?.text ?? null);
     });
     assert.match(saved ?? '', /level 4/);
 
@@ -459,9 +459,9 @@ async function checkSaves({ browser, base, engine }) {
       const k3 = new Keeper('engine-save', { say: (t) => notes.push(t) });
       const g3 = { steps: 0, called: false, i: { dead: false }, load() { this.called = true; return true; }, free() {} };
       k3.begin(g3, () => g3);
-      const quarantined = { called: g3.called, main: localStorage.getItem('orc save engine-save'), refused: localStorage.getItem('orc save engine-save refused') };
+      const quarantined = { called: g3.called, main: (new Keeper('engine-save').found()[0]?.text ?? null), refused: localStorage.getItem('orc save engine-save refused') };
       k3.stopped(5);      // fresh game also stopped -> wasn't the save's fault
-      const restoredAfterInnocent = localStorage.getItem('orc save engine-save');
+      const restoredAfterInnocent = (new Keeper('engine-save').found()[0]?.text ?? null);
 
       // 3. Corrupt save refused -> fresh instance, kept in refused; oversized save dropped cleanly.
       localStorage.setItem('orc save bad-save', 'corrupt');
