@@ -203,6 +203,12 @@ export async function moveOnto(argv) {
   });
   if (made.problems) return { verdict: 'fail', problems: made.problems, lines: [] };
   const answer = await model([made.file], { clips: made.clips });
+  // The actor's front only changes playback. The movement was built in the source axes.
+  const front = answer.hints?.find((h) => h.where === 'front');
+  if (front) {
+    front.what = `the figure seems to face ${answer.figure.faces}, but orc move takes +z as forward`;
+    front.fix = 'Check the source model. If it faces another way, turn it to +z, export it again and rerun orc move.';
+  }
   const tall = answer.figure?.tall ?? 0;
   const strides = Object.create(null);
   const short = (x) => String(+x.toFixed(3)).replace(/^\d+$/, '$&.0');
