@@ -176,7 +176,7 @@ test "a 2:1 reflection picture whose odd height loses one row when halved is acc
     assert bad.picture(texture.run_job(bad.jobs[0])) && bad.wrong.contains("twice as wide")
 }
 
-test "reflection mix goes in frame.sky.w only when active, and thing shader cancels cooled sky" {
+test "reflections mix in the sky map and the light uses that map only once" {
     let q = a_picture()
     let (plain_b, with_zero, with_one) = (std.bytes.Bytes.with_capacity(FRAME_BYTES), std.bytes.Bytes.with_capacity(FRAME_BYTES), std.bytes.Bytes.with_capacity(FRAME_BYTES))
     assert frame_bytes(mut plain_b, q, 0.0, 4, [], 1.5, 300.0, 200.0)
@@ -184,6 +184,6 @@ test "reflection mix goes in frame.sky.w only when active, and thing shader canc
     assert frame_bytes_with(mut with_one, q, 0.0, 4, [], 1.5, 300.0, 200.0, 1.0)
     assert same(plain_b.view_of(), with_zero.view_of())
     assert float(with_zero.view_of(), 39) == 0.0 && float(with_one.view_of(), 39) == 1.0
-    assert THING_WGSL.contains("if (frame.sky.w > 0.0)")
-    assert THING_WGSL.contains("known * take * (1.0 - rough)")
+    assert !THING_WGSL.contains("sky_color(r)") && !THING_WGSL.contains("ambient_light(s, view)")
+    assert THING_WGSL.contains("mix(there, diffuse, rough * rough)")
 }

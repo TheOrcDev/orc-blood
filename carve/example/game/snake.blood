@@ -1,0 +1,30 @@
+namespace game
+
+fn snake(mut a: kit.Actor, t: f32) -> kit.Camera {
+    a.fade = 0.39
+    let walk = (t - 2.4).min(0.0) * 1.06
+    if t < 2.4 { a.play("Creep") }
+    else if t < 4.8 { a.play_once("Coil") }
+    else { a.play_once("Strike") }
+    a.step(kit.vec3(0.0, 0.0, walk), kit.vec3(0.0, 0.0, 1.0))
+    let far = kit.camera(kit.vec3(-3.09, 2.62, walk + 1.45), kit.vec3(0.0, 0.12, walk + 0.16), 34.0)
+    let near = kit.camera(kit.vec3(-2.37, 1.14, 2.04), kit.vec3(0.06, 0.45, 0.83), 29.0)
+    let s = ((t - 2.5) / 1.97).clamp(0.0, 1.0)
+    far.mix(near, s * s * (3.0 - 2.0 * s))
+}
+
+fn sand(mut p: kit.Picture) {
+    p.add(kit.Thing { shape: .Plane, at: kit.Vec3 {}, stuff: .Sand, color: kit.rgb(0xBE9663), size: kit.vec3(80.0, 1.0, 80.0) })
+    for i in 0..15u32 {
+        let t = i.to_f32()
+        let r = 0.03 + 0.21 * (t * 1.27).sin().abs()
+        p.add(kit.Thing { shape: .Ball, stuff: .Limestone, seed: i, color: kit.rgb(0x91674E), rough: 0.95,
+            at: kit.vec3(2.75 + (t * 2.38).cos(), -0.29 * r, 4.0 * (t * 1.73).sin()), size: kit.vec3(1.5 * r, r, r * 2.1),
+            turn: kit.turn_about(kit.RIGHT, t).then(kit.turn_about(kit.UP, t * 1.3)) })
+    }
+    for i in 0..6u32 {
+        let t = i.to_f32()
+        p.add(kit.Thing { shape: .Ball, stuff: .Sand, color: kit.rgb(0xB58856),
+            at: kit.vec3(7.0 + 1.5 * t, -0.7, 7.0 * (t * 1.9).sin()), size: kit.vec3(7.0, 2.4 + t * 0.19, 9.0) })
+    }
+}
