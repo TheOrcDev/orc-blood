@@ -25,6 +25,7 @@
   #stop a { color: #9cf; display: inline-block; margin-top: 12px; }
   #controls, #settings button { font: inherit; color: #fff; background: #293041; border: 1px solid #687188; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
   #controls { position: fixed; right: 8px; bottom: 8px; background: #090c14bd; font-size: 13px; opacity: .65; }
+  body:has(#thumbs:not([hidden])) #controls { top: 18vmin; bottom: auto; }
   #controls:hover, #controls:focus-visible { opacity: 1; }
   #controls:focus-visible, #settings button:focus-visible { outline: 3px solid #ffdc84; outline-offset: 2px; }
   #settings { color: #f5f6fb; background: #151a25; border: 1px solid #646e84; border-radius: 14px; padding: 24px; width: min(32rem, 80vw); max-height: 78vh; }
