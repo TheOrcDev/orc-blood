@@ -403,3 +403,49 @@ test "walking, the chest follows the hips; running, the shoulders turn further t
         }
     }
 }
+
+/// Where a joint is in every moment of a round.
+priv fn way_through(r: Rig, t: Track, name: str) -> Vec<V3> {
+    let ps: Vec<V3> = []
+    for j in 0..r.names.len() { if r.names[j] == name { for k in 0..t.moments - 1 { ps.push(put_together(r, t, k)[j].p) } } }
+    ps
+}
+/// How two movements go together: 1 the same way, -1 against each other.
+priv fn together(a: Vec<f32>, b: Vec<f32>) -> f32 {
+    let (ma, mb, n): (f32, f32, f32) = (0.0, 0.0, a.len().to_f32())
+    for i in 0..a.len() { ma += a[i] / n ; mb += b[i] / n }
+    let (ab, aa, bb): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for i in 0..a.len() { ab += (a[i] - ma) * (b[i] - mb) ; aa += (a[i] - ma) * (a[i] - ma) ; bb += (b[i] - mb) * (b[i] - mb) }
+    ab / std.f32.sqrt(aa * bb)
+}
+test "free arms go against the leg of their side, further back than ahead, and the hand comes in ahead of the body without crossing it" {
+    for k in [1.0f32, 0.5] {
+        let lines: Vec<Line> = [Line { points: [(p.0 * k, p.1 * k, p.2 * k) for p in l.points], thick: l.thick * k, ..l.clone() } for l in person()]
+        let r = rig(Figure { lines, moves: [] })?
+        for (runs, t) in [(false, tracked(r, "Walk", .Walk, 1.3 * std.f32.sqrt(k))?), (true, tracked(r, "Run", .Trot, 3.5 * std.f32.sqrt(k))?)] {
+            let (hips, chest) = (way_through(r, t, "hips"), way_through(r, t, "chest"))
+            for (side, own, begins) in [(1.0f32, "L", 0.0f32), (-1.0, "R", 0.5)] {
+                let (top, elbow, wrist, heel) = (way_through(r, t, "arm.$own.upper"), way_through(r, t, "arm.$own.lower"), way_through(r, t, "arm.$own.hand"), way_through(r, t, "leg.$own.heel"))
+                let (swing, bend, reach, leg, inside): (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [], [], [])
+                let (back, ahead, fold): (f32, f32, f32) = (0.0, 0.0, 0.0)
+                for i in 0..top.len() {
+                    let (a, b) = (elbow[i].sub(top[i]), wrist[i].sub(elbow[i]))
+                    let angle = std.f32.atan2(a.z, -a.y) * 57.29578
+                    swing.push(angle) ; back = low(back, angle) ; ahead = high(ahead, angle)
+                    fold += std.f32.acos(held(a.unit().dot(b.unit()), -1.0, 1.0)) * 57.29578 / top.len().to_f32()
+                    reach.push(wrist[i].z - top[i].z) ; leg.push(heel[i].z - hips[i].z) ; inside.push(side * (wrist[i].x - chest[i].x) / r.tall)
+                    // clear of the hips, and on its own side
+                    assert at3(wrist[i].x - hips[i].x, 0.0, wrist[i].z - hips[i].z).length() > 0.15 * r.tall
+                    assert inside[i] > 0.10
+                }
+                assert if runs { ahead - back > 38.0 && ahead - back < 62.0 } else { ahead - back > 14.0 && ahead - back < 32.0 }
+                assert back.abs() > ahead.abs()
+                assert if runs { fold > 75.0 && fold < 115.0 } else { fold > 25.0 && fold < 50.0 }
+                assert together(swing, leg) < -0.6
+                assert together(reach, inside) < -0.5
+                let far = later(begins, wave_of(reach).1)
+                assert if runs { far > 0.30 && far < 0.48 } else { far > 0.36 && far < 0.54 }
+            }
+        }
+    }
+}

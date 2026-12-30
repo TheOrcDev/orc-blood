@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Breaks
 
-- `orc make` and `orc move`: whoever stands upright on two legs walks and runs with another trunk. Walking, the chest follows the hips a quarter of a round later; running, the shoulders turn much further than the hips; the head looks ahead. A model that is made already stays as it is. If you make one again whose `.GoWith` turns chest, hips or neck, look at its walk and run: your `.Turn` adds to these movements now.
+- `orc make` and `orc move`: whoever stands upright on two legs walks and runs with another trunk. Walking, the chest follows the hips a quarter of a round later; running, the shoulders turn much further than the hips; the head looks ahead. Free arms bend at the elbow, go further back than ahead, and bring the hand in before the body. A model that is made already stays as it is. If you make one again whose `.GoWith` turns chest, hips, neck or arms, look at its walk and run: your `.Turn` adds to these movements now.
 - An exhaustive match on `kit.Form` needs a case for `.Capsule { radius, half }`. The straight part is twice `half` long.
 
 ### New
@@ -54,6 +54,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc make` and `orc move`: a hand that holds something in a `.GoWith` or `.RestWith` turns its arm the same way in every one of them. Before, that hung on how the arm swung there, and the hand slipped off while one faded into the other. A `.Turn` of the upper arm or forearm before its `.Hold`, once needed against that, changes nothing any more in these two. An `.Act` is as it was.
 - Smooth metal no longer picks up a second blue tint from the sky. A joint stretching the skin across a fold could make white specks there.
 - Plain-language out-of-memory errors in the browser and tools: WASM memory exhaustion (trap code 7 at 512 MB or above, failed `blood_alloc`, worker OOM, or JS buffer allocation failure) and WebGPU `GPUOutOfMemoryError` (deduplicated after the first error) show a clear player message with a clickable link to reopen in lower quality (preserving `seed` and other query parameters) or advice to close other tabs on `low`, while `orc play`, `orc see`, and `orc check` report live memory bytes and the heaviest loaded `.glb` model. `device.lost` keeps its base wording and adds the lower-quality suggestion only when live GPU bytes are at or above the level threshold.
 - Figures respect `MASK` and light the back of a `doubleSided` material from its own side.

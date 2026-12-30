@@ -538,13 +538,11 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do], t: f32) -> Vec<S
                 let by_itself = on.q.of(points)
                 for o in with { if o is .Elbow(whose, to) { if whose == limb { points = pointed(r, name, i, limb, to)? } } }
                 let knee = between(top.p, way.unit(), far, a, b, on.q.of(points), by_itself)
-                let hangs_to = wrist.p.sub(elbow.p).add(bone)
-                let axis = hangs_to.cross(bone)
-                if axis.length() < 0.01 * a * a { axis = hangs_to.cross(on.q.of(elbow_way(on.q.back().of(hangs_to.unit()), side))) }
+                let (above, below) = creases(row.line.view_of(), side)
                 let hinge = way.cross(knee.sub(top.p))
                 if hinge.length() < 0.001 * a * a { hinge = way.cross(on.q.of(points)) }
-                let upper = hinged(bone, axis, knee.sub(top.p), hinge).after(top.q)
-                let lower = hinged(wrist.p.sub(elbow.p), axis, top.p.add(way.unit().mul(far)).sub(knee), hinge).after(elbow.q)
+                let upper = hinged(bone, top.q.of(above), knee.sub(top.p), hinge).after(top.q)
+                let lower = hinged(wrist.p.sub(elbow.p), elbow.q.of(below), top.p.add(way.unit().mul(far)).sub(knee), hinge).after(elbow.q)
                 own[row.first].q = on.q.back().after(upper)
                 own[row.first + 1].q = upper.back().after(lower)
             }
