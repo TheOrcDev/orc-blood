@@ -72,8 +72,10 @@ function missing(text, { tops, members, said }, every = false) {
         return '';
       });
     }
-    // not behind `g`, the game's own state, and not in a path
-    if (every) for (const [all, name] of code.matchAll(/(?<!\bg|\w\/)\.([a-zA-Z_]\w*)(?![\w/.-]*\/)/g)) {
+    // not behind `g`, the game's own state, nor behind one out of its lists (`for w in g.guards`), and not in a path
+    const mine = new Set(['g', ...[...code.matchAll(/\bfor (\w+) in g\./g)].map((m) => m[1])]);
+    if (every) for (const { 0: all, 1: name, index } of code.matchAll(/(?<!\w\/)\.([a-zA-Z_]\w*)(?![\w/.-]*\/)/g)) {
+      if (mine.has(/(?<!\w|(?<!\.)\.)\w+$/.exec(code.slice(0, index))?.[0])) continue;
       if (!said.has(name) && !own.has(name) && !FILES.test(name) && !PAGE.has(name) && ![...wrong].some((w) => w.endsWith(all))) wrong.add(all);
     }
   }
@@ -98,10 +100,11 @@ test('a name that isn\'t there is found, one that is there isn\'t', () => {
   assert.deepEqual(says('`p.aspect` and `p.no_such_reach = 14.0`'), ['p.aspect', 'p.no_such_reach']);
   assert.deepEqual(says('```blood\nlet w = kit.no_such_thing(1.0)\np.wind = kit.Wind { strong: 0.6, loud: 1.0 }\n```'), ['kit.no_such_thing', 'Wind { loud }']);
   assert.deepEqual(says('`Ways.nowhere(at)`, `p.add(.NoSuchShape)`'), ['Ways.nowhere', '.NoSuchShape']);
+  assert.deepEqual(says('`[w.no_such_way for w in walkers]`'), ['.no_such_way']);
   // a field that stands behind another, fields around fields, what is private, what only a package below has
   assert.deepEqual(says('`p.camera.no_such_field = 1.0`, `p.camera.aspect`'), ['p.camera.no_such_field', 'p.camera.aspect']);
   assert.deepEqual(says('`kit.Thing { shape: .Box, at: kit.Vec3 {}, fake_field: 1.0 }`'), ['Thing { fake_field }']);
   assert.deepEqual(says('`kit.Camera { aspect: 1.5 }`, `Ways.goal`, `Ways.room`, `Form.Vec3`'), ['Camera { aspect }', 'Ways.goal', 'Ways.room', 'Form.Vec3']);
   // a game's own state, a file, a remark, words between quotes, a name that only a package below has, what the page gives
-  assert.deepEqual(says('`g.my_own.at`, `kit/ways.blood`, `p.wind = kit.Wind { strong: 0.6 }  // p.nothing`, `kit.Actor.play(mut a, "kit.nothing")`, `sun.x`, `assets/NAME.ttf`, `window.orcStats()`'), []);
+  assert.deepEqual(says('`g.my_own.at`, `[w.my_way for w in g.guards]`, `for i in 0..g.doors_of_mine.len() {}`, `kit/ways.blood`, `p.wind = kit.Wind { strong: 0.6 }  // p.nothing`, `kit.Actor.play(mut a, "kit.nothing")`, `sun.x`, `assets/NAME.ttf`, `window.orcStats()`'), []);
 });

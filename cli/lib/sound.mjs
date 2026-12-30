@@ -27,6 +27,20 @@ const hz = (k) => k * RATE / N;
 const db = (power) => 10 * Math.log10(power + 1e-14);
 const round = (x, n) => Number(x.toFixed(n));
 
+/** A sound made of fewer numbers a second, with all 48,000, so that everything here measures and writes it like the others. What lies between two of its
+ *  numbers comes from the 24 around it; a loop goes on at its beginning. */
+export function whole(x, rate = RATE, loops = false) {
+  if (rate === RATE || !x.length) return x;
+  const n = x.length, out = new Float32Array(Math.round(n * RATE / rate)), at = (i) => (loops ? x[((i % n) + n) % n] : x[i] ?? 0);
+  for (let i = 0; i < out.length; i++) {
+    const where = i * rate / RATE, near = Math.floor(where);
+    let sum = 0;
+    for (let k = near - 11; k <= near + 12; k++) { const d = where - k; sum += at(k) * (Math.abs(d) < 1e-9 ? 1 : Math.sin(Math.PI * d) / (Math.PI * d) * (0.5 + 0.5 * Math.cos(Math.PI * d / 12.5))); }
+    out[i] = sum;
+  }
+  return out;
+}
+
 /** The power at each of N / 2 pitches in the N samples from `at` on. */
 export function spectrum(x, at) {
   const re = new Float64Array(N), im = new Float64Array(N);
@@ -86,14 +100,14 @@ const OTHER = 'Play it with another pitch in `kit.How`, or take another file.';
 export function judged(name, m, loops, file = null, part = false) {
   const problems = [], hints = [], wrong = (what, fix) => problems.push({ where: name, what, fix }), look = (what, fix) => hints.push({ where: name, what, fix });
   if (m.odd) wrong(`${m.odd} of its samples are infinite or no number`, 'Something is divided by 0 where it is made.');
-  else if (!m.samples || m.peak < 0.01) wrong('nothing is to be heard of it', file ? 'The file is empty or almost silent. Take another one.' : 'Give it a `like` that makes a sound, and look at its numbers.');
+  else if (!m.samples || m.peak < 0.01) wrong('nothing is to be heard of it', file ? 'The file is empty or almost silent. Take another one.' : 'Give it a `like` that makes a sound, or its recipe a layer, and look at their numbers.');
   else {
     if (m.clipped && file) look(`${m.clipped} samples are at the very top: it may be cut off there, and that crackles`, 'Many finished recordings touch the top, and most of them sound fine. If somebody hears it crackle, take one that is less loud.');
     else if (m.clipped) wrong(`${m.clipped} samples are at the very top: it is clipped, and that crackles`, 'Make it less loud. `kit.Tone` never does that; a sound of your own has to stay below 1.');
     if (!loops && (m.begins > 0.02 || m.ends > 0.02)) wrong(`it ${m.begins > 0.02 ? 'begins' : 'ends'} in the middle of a wave (${Math.max(m.begins, m.ends)}), and that is a tick`, 'Let it come and go within a few thousandths of a second.');
     if (loops && m.seam > m.step * 1.5 + 0.002) (file ? look : wrong)(`its end doesn't fit its beginning: a jump of ${m.seam}, and the biggest one inside is ${m.step}`, part ? 'Look at the two numbers in .loop_part: the part has to end just where it begins again. A thousandth of a second is heard.' : file && /\.mp3$/i.test(file) ? 'Make a .wav of it: an .mp3 often gets a short silence at its beginning.' : 'Lay what comes after the end softly over the beginning.');
     if (m.offset > 0.02) (file ? look : wrong)(`it lies ${m.offset} beside the middle, and that is a knock when it begins and ends`, `Take what is below 20 Hz out of it.${file ? ' With ffmpeg: -af highpass=f=20' : ''}`);
-    if (m.one > 92 && m.tones[0] > 250) look(`${m.one} % of it is one tone of ${m.tones[0]} Hz: that is a beep`, file ? OTHER : 'Give it more body and more rough, or build it on another `like`.');
+    if (m.one > 92 && m.tones[0] > 250) look(`${m.one} % of it is one tone of ${m.tones[0]} Hz: that is a beep`, file ? OTHER : 'Give it more body and more rough, or build it on another `like`; give a recipe another layer or more `rich`.');
     if (m.carried < 25 && m.low > 50) look(`only ${m.carried} % of it lies between 150 and 1500 Hz and ${m.low} % below 250 Hz: the small speakers of a laptop hardly play it`, file ? 'Play it with a higher pitch in `kit.How`, or take one with more in the middle.' : 'More rough or bright, less body, or a higher pitch.');
     if (file && loops && !part && /\.mp3$/i.test(file)) look('a loop from an .mp3 may have a gap where it begins again, and not in every browser', 'Take a .wav for loops, or for a long one .loop_part: see "Sound" in the kit\'s README.md.');
     if (m.seconds > 120) look(`it is ${Math.round(m.seconds / 60)} minutes long, and takes ${Math.round(m.samples * 4 * (m.channels ?? 1) / 1e6)} MB of the player's memory`, 'Make it shorter, if it can be.');
@@ -207,7 +221,7 @@ export async function heardOf(game, module, only = [], each = () => {}) {
       for (const h of part.hints ?? []) hints.push({ where: s.name, ...h });
       ({ x, m } = measureAll(part.channels, s.loops));
     // After a trap nothing works in that instance any more, and the other sounds are still to be judged.
-    } else try { x = makeSound(instance, list.indexOf(s)); } catch (e) { if (!isGameError(e)) throw e; problems.push({ where: s.name, what: e.message, fix: e.fix }); instance = new Instance(module); continue; }
+    } else try { x = whole(makeSound(instance, list.indexOf(s)), s.rate, s.loops); } catch (e) { if (!isGameError(e)) throw e; problems.push({ where: s.name, what: e.message, fix: e.fix }); instance = new Instance(module); continue; }
     m ??= measure(x, s.loops);
     const j = judged(s.name, m, s.loops, s.file, Boolean(s.long));
     problems.push(...j.problems);
@@ -256,7 +270,7 @@ export async function sound(argv) {
           // a file is there to listen to already
           for (const [kind, make] of [['png', picture], ...(s.file ? [] : [['wav', wav]])]) { const f = path.join(out, `${s.name}.${kind}`); fs.writeFileSync(f, make(x)); files[kind] = short(game, f); }
         }
-        sounds.push({ name: s.name, loops: s.loops, ...(s.channel && s.channel !== 'sfx' && { channel: s.channel }), ...(s.file && { file: `assets/${s.file}` }), ...m, ...files });
+        sounds.push({ name: s.name, loops: s.loops, ...(s.channel && s.channel !== 'sfx' && { channel: s.channel }), ...(s.file && { file: `assets/${s.file}` }), ...(s.rate && { rate: s.rate }), ...m, ...files });
         lines.push(`  ${s.name.padEnd(10)} ${m.seconds.toFixed(2).padStart(5)}s  ${m.peak.toFixed(2)}  ${m.loud.toFixed(1).padStart(5)} dB  ${[m.low, m.middle, m.high].map((v) => String(v).padStart(3)).join(' ')}  ${String(m.carried).padStart(4)} %  ${m.tones.map((t) => `${t} Hz`).join(', ')}${s.loops ? '  (loop)' : ''}${s.channel && s.channel !== 'sfx' ? `  (${s.channel})` : ''}${s.file ? `  (assets/${s.file})` : ''}${files.png ? `\n             ${[files.png, files.wav].filter(Boolean).join(', ')}` : ''}`);
       });
       if (!plain.length) hints.push(...uncredited(game, SOUNDS));
