@@ -9,7 +9,7 @@ import { create } from '../lib/new.mjs';
 import { MAX_ITEMS, PART_NOTES, abbaDeltas, classifyDelta, formatPrices, measurePrices, median, pickItems } from '../lib/prices.mjs';
 import { build } from '../lib/project.mjs';
 import { Stage } from '../lib/stage.mjs';
-import { Host, applyPart, parseParts, sumTimestamps } from '../web/host.js';
+import { Host, applyPart, parseParts, streamBufferDraws, sumTimestamps } from '../web/host.js';
 import { game } from './kit.mjs';
 
 const g = game();
@@ -89,13 +89,14 @@ test('ABBA pairing cancels linear drift and noise classification suppresses belo
     ],
     inactiveParts: ['sea shading'],
     items: [
-      { name: 'm14.glb', instances: 1, triangles: 1500, skippedDraws: 2, ms: 1.2, share: 12.0, belowNoise: false },
-      { name: 'm13.glb', instances: 1, triangles: 1400, skippedDraws: 2, ms: null, share: null, belowNoise: true },
+      { name: 'm14.glb', submittedDraws: 2, submittedInstances: 2, submittedTriangles: 1500, sceneInstances: 1, skippedDraws: 2, ms: 1.2, share: 12.0, belowNoise: false },
+      { name: 'm13.glb', submittedDraws: 2, submittedInstances: 2, submittedTriangles: 1400, sceneInstances: 1, skippedDraws: 2, ms: null, share: null, belowNoise: true },
     ],
-    itemsCoverage: { measured: 12, total: 15, label: 'costliest measured', triangleShare: 95.0 },
+    itemsCoverage: { measured: 12, total: 15, culled: 3, label: 'costliest measured', triangleShare: 95.0 },
   });
   const text = lines.join('\n');
-  assert.match(text, /Costliest measured items \(measured 12 of 15 by triangles, 95% of triangles\)/);
+  assert.match(text, /Costliest measured items \(measured 12 of 15 drawn, 95% of submitted triangles across all passes; 3 culled\)/);
+  assert.match(text, /1500 submitted tris, 2 submitted inst, 2 draws skipped, 1 in scene/);
   assert.match(text, /\(below noise\)\s+haze/);
   assert.match(text, /\(below noise\)\s+m13\.glb/);
   assert.doesNotMatch(text, /total shader/i);
@@ -575,4 +576,173 @@ test('orc speed --prices propagates scene across both play resets, reports it in
       await stage.do('priceClear');
     } finally { await stage.close(); }
   } finally { sg.end(); }
+});
+
+test('streamBufferDraws sums nonzero draws across passes by slot-0 buffer, ignores vertexless pipelines and zero-instance draws', () => {
+  // Pass 1: pipeline 1 (hasSlot0=true), buf 1000 -> drawIndexed(36, 2) + drawIndexed(36, 0) [ignored]; pipeline 2 (vertexless, slots=0) -> draw(3, 1) [ignored]
+  // Pass 2 (e.g. shadow): pipeline 1, buf 1000 -> drawIndexed(36, 3); buf 1002 -> draw(12, 1)
+  const words = new Uint32Array([
+    12, 11, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0x3f800000, 0,
+    13, 1, 1,
+    15, 3, 0, 1000, 0,
+    18, 5, 36, 2, 0, 0, 0,
+    18, 5, 36, 0, 0, 0, 0,
+    13, 1, 2,
+    17, 4, 3, 1, 0, 0,
+    19, 0,
+    12, 11, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0x3f800000, 0,
+    13, 1, 1,
+    15, 3, 0, 1000, 0,
+    18, 5, 36, 3, 0, 0, 0,
+    15, 3, 0, 1002, 0,
+    17, 4, 12, 1, 0, 0,
+    19, 0,
+  ]);
+  const byBuf = streamBufferDraws(new Uint8Array(words.buffer), (pid) => pid === 1);
+  assert.deepEqual(byBuf.get(1000), { draws: 2, instances: 5, triangles: 60 });
+  assert.deepEqual(byBuf.get(1002), { draws: 1, instances: 1, triangles: 4 });
+  assert.equal(byBuf.size, 2);
+});
+
+test('culling: >12 culled heavy items never crowd out a small visible item, partial groups use submitted counts, and shadow-only draws stay measured', async () => {
+  // 1. Unit check: 13 culled heavy items (submittedDraws=0) + 1 small active item -> small item is ranked, measured, and gets 100% active coverage
+  const culledItems = Array.from({ length: 13 }, (_, i) => ({
+    name: `heavy_${i}.glb`, buffers: [2000 + i * 2], sceneInstances: 10, submittedDraws: 0, submittedInstances: 0, submittedTriangles: 0,
+  }));
+  const activeItem = { name: 'box', buffers: [1000], sceneInstances: 1, submittedDraws: 2, submittedInstances: 2, submittedTriangles: 24 };
+  const cov = pickItems([...culledItems, activeItem], MAX_ITEMS);
+  assert.equal(cov.total, 1);
+  assert.equal(cov.culled, 13);
+  assert.equal(cov.measured, 1);
+  assert.equal(cov.label, 'all drawn');
+  assert.equal(cov.triangleShare, 100);
+  assert.deepEqual(cov.picked.map((x) => x.name), ['box']);
+
+  const warmed = [];
+  const culledStage = {
+    stands: true,
+    problems: async () => [],
+    do: async (k, arg) => {
+      if (k === 'card') return { fallback: false, name: 'Test GPU', timestamps: true };
+      if (k === 'go') return { gone: arg, over: false };
+      if (k === 'freeze') return { step: 60, passes: 4, draws: 4, instances: 4, triangles: 40, usedPipelines: 2, hasStats: true, items: [...culledItems, activeItem], parts: [], inactiveParts: [], markerErrors: [] };
+      if (k === 'priceWarm') {
+        if (arg?.skipBuffers) warmed.push(arg.skipBuffers);
+        return { ok: true, swappedPipelines: 0, swappedShaders: 0, skippedDraws: arg?.skipBuffers ? 2 : 0, keptDraws: arg?.skipBuffers ? 2 : 4, errors: [] };
+      }
+      if (k === 'priceRun') return { samples: [{ valid: true, ms: arg?.skipBuffers ? 7.5 : 10.0 }], drawn: { passes: 4, draws: 4 } };
+      return true;
+    },
+  };
+  const cr = await measurePrices(culledStage, { play: null, asked: [], seed: 1n, level: 'medium', size: '320x200', rounds: 3, reps: 1, pause: async () => {} });
+  assert.equal(cr.verdict, 'pass');
+  assert.deepEqual(warmed, [[1000]], 'only the active drawn item should be warmed/measured');
+  assert.equal(cr.items.length, 1);
+  assert.equal(cr.items[0].name, 'box');
+  assert.equal(cr.items[0].submittedTriangles, 24);
+  assert.equal(cr.items[0].submittedInstances, 2);
+  assert.equal(cr.items[0].sceneInstances, 1);
+  assert.equal(cr.itemsCoverage.measured, 1);
+  assert.equal(cr.itemsCoverage.total, 1);
+  assert.equal(cr.itemsCoverage.culled, 13);
+  assert.equal(cr.itemsCoverage.label, 'all drawn');
+  assert.equal(cr.itemsCoverage.triangleShare, 100);
+  assert.match(cr.lines.join('\n'), /Items \(all 1 drawn, counts submitted across all passes; 13 culled\)/);
+
+  // 2. Real software WebGPU kit/plain test: 13 off-camera non-casting heavy custom meshes + 1 small visible box
+  //    + partially culled group of 6 cylinders (2 visible, 4 behind camera, casts: false)
+  //    + 1 off-camera shadow-only ball behind the camera casting into the sun shadow map.
+  const src = `namespace game
+pub struct Play { t: f32 = 0.0 }
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Culling Probe") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> {
+        let out: Vec<kit.Mesh> = []
+        for _ in 0..13 { out.push(kit.ball_mesh(12)) }
+        out
+    }
+    fn start(_seed: u64, _level: u32) -> Self { Play {} }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.t += kit.STEP }
+    fn draw(_g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.0, 3.0, 10.0), kit.vec3(0.0, 0.0, 0.0), 50.0)
+        // Sun behind the camera shining forward onto the visible ground
+        p.sun = kit.vec3(0.0, 0.6, 0.8)
+        p.sun_color = kit.rgb(0xFFE4B5)
+        // 13 heavy custom meshes far behind the camera, non-shadow-casting -> fully culled in every pass
+        for i in 0..13u32 {
+            p.add(kit.Thing { shape: .Own(i), at: kit.vec3(i.to_f32() * 2.0, 0.0, 40.0), size: kit.vec3(2.0, 2.0, 2.0), color: kit.rgb(0x888888), casts: false })
+        }
+        // 1 small visible box (ground) in front of the camera, non-casting
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, 0.0), size: kit.vec3(12.0, 0.5, 12.0), color: kit.rgb(0x708060), casts: false })
+        // Partial group: 6 cylinders (2 visible in front, 4 behind camera), non-casting
+        p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(-2.0, 1.0, 0.0), size: kit.vec3(0.8, 2.0, 0.8), color: kit.rgb(0x4E8A44), casts: false })
+        p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(2.0, 1.0, 0.0), size: kit.vec3(0.8, 2.0, 0.8), color: kit.rgb(0x4E8A44), casts: false })
+        for k in 0..4u32 {
+            p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(k.to_f32() * 2.0, 1.0, 40.0), size: kit.vec3(0.8, 2.0, 0.8), color: kit.rgb(0x4E8A44), casts: false })
+        }
+        // Shadow-only off-camera ball: behind camera (z=13 > 10), casts into sun shadow map
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.0, 2.0, 13.0), size: kit.vec3(2.0, 2.0, 2.0), color: kit.rgb(0xCC5533), casts: true })
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.number("t", g.t) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+`;
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-prices-cull-'));
+  try {
+    const mk = await create([at, '--from', 'space']);
+    assert.equal(mk.verdict, 'pass', JSON.stringify(mk));
+    const gameDir = path.join(at, 'game');
+    for (const f of fs.readdirSync(gameDir)) if (f.endsWith('.blood') && f !== 'web.blood' && f !== 'package.blood') fs.rmSync(path.join(gameDir, f));
+    fs.writeFileSync(path.join(gameDir, 'game.blood'), src);
+    const made = await build(at);
+    assert.ok(made.module, JSON.stringify(made.problems));
+
+    // Low level: single main light pass (no depth prepass/mirror) + 1 sun shadow map pass -> exact pass/instance counts
+    const stage = await Stage.open(at, made.bytes, { width: 320, height: 180, seed: 1n, level: 'low', card: false, prices: true });
+    try {
+      const frozen = await stage.do('freeze');
+      assert.ok(frozen, JSON.stringify(await stage.problems()));
+      assert.equal(frozen.hasStats, true);
+
+      // All 13 heavy off-camera non-casting custom meshes are declared but have 0 submitted draws
+      const shapes = frozen.items.filter((it) => it.name.startsWith('shape '));
+      assert.equal(shapes.length, 13, `expected 13 custom meshes in draw_stats, got ${shapes.length}`);
+      for (const s of shapes) {
+        assert.equal(s.submittedDraws, 0, `${s.name} should be completely culled (0 submitted draws)`);
+        assert.equal(s.submittedTriangles, 0);
+      }
+
+      // Visible box is active (1 draw, 1 instance, 12 triangles on low)
+      const box = frozen.items.find((it) => it.name === 'box');
+      assert.ok(box && box.submittedDraws === 1 && box.submittedInstances === 1 && box.submittedTriangles === 12, JSON.stringify(box));
+
+      // Partial cylinder group: 6 declared in scene, only 2 submitted in main pass
+      const cyl = frozen.items.find((it) => it.name === 'cylinder');
+      assert.ok(cyl, 'cylinder item missing');
+      assert.equal(cyl.sceneInstances, 6);
+      assert.equal(cyl.submittedDraws, 1);
+      assert.equal(cyl.submittedInstances, 2, 'partially culled group must report 2 submitted instances, not 6');
+      assert.ok(cyl.submittedTriangles > 0 && cyl.submittedTriangles % 2 === 0);
+
+      // Shadow-only off-camera ball: 0 camera instances, yet drawn in sun shadow pass!
+      const ball = frozen.items.find((it) => it.name === 'ball');
+      assert.ok(ball, 'shadow-only ball item missing');
+      assert.equal(ball.sceneInstances, 1);
+      assert.ok(ball.submittedDraws >= 1 && ball.submittedTriangles > 0, `shadow-only ball must have submitted shadow draws: ${JSON.stringify(ball)}`);
+      const skipBall = await stage.do('priceWarm', { skipBuffers: ball.buffers });
+      assert.ok(skipBall && skipBall.ok);
+      assert.equal(skipBall.skippedDraws, ball.submittedDraws, 'skipping shadow-only ball must skip its exact shadow draws');
+      assert.equal(skipBall.keptDraws + skipBall.skippedDraws, frozen.draws);
+
+      // Ranking picks ONLY the 3 active items (box, cylinder, shadow-only ball) and excludes all 13 culled heavy shapes
+      const picked = pickItems(frozen.items, MAX_ITEMS);
+      assert.equal(picked.culled, 13);
+      assert.equal(picked.total, 3);
+      assert.equal(picked.measured, 3);
+      assert.equal(picked.label, 'all drawn');
+      assert.equal(picked.triangleShare, 100);
+      assert.deepEqual(new Set(picked.picked.map((x) => x.name)), new Set(['box', 'cylinder', 'ball']));
+    } finally { await stage.close(); }
+  } finally { throwAway(at); }
 });

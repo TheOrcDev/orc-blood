@@ -52,16 +52,23 @@ export function classifyDelta(rawDelta, wholeMs, noiseMs) {
   };
 }
 
-/** Selects up to `limit` items sorted by triangle count descending, reporting coverage when truncated. */
+const itemTris = (it) => it.submittedTriangles ?? it.triangles ?? 0;
+const itemInst = (it) => it.submittedInstances ?? it.instances ?? 0;
+const itemDraws = (it) => it.submittedDraws;
+
+/** Selects up to `limit` items actually submitted in the frozen stream (excluding culled 0-draw items), sorted by submitted triangles across all passes descending. */
 export function pickItems(items, limit = MAX_ITEMS) {
-  const sorted = [...items].sort((a, b) => (b.triangles - a.triangles) || (b.instances - a.instances) || a.name.localeCompare(b.name));
+  const active = items.filter((it) => itemDraws(it) === undefined || itemDraws(it) > 0);
+  const culled = items.length - active.length;
+  const sorted = [...active].sort((a, b) => (itemTris(b) - itemTris(a)) || ((itemDraws(b) ?? itemInst(b)) - (itemDraws(a) ?? itemInst(a))) || a.name.localeCompare(b.name));
   const picked = sorted.slice(0, limit);
-  const totalTriangles = sorted.reduce((sum, it) => sum + it.triangles, 0);
-  const pickedTriangles = picked.reduce((sum, it) => sum + it.triangles, 0);
+  const totalTriangles = sorted.reduce((sum, it) => sum + itemTris(it), 0);
+  const pickedTriangles = picked.reduce((sum, it) => sum + itemTris(it), 0);
   const truncated = sorted.length > limit;
   return {
     picked,
     total: sorted.length,
+    culled,
     measured: picked.length,
     truncated,
     label: truncated ? 'costliest measured' : 'all drawn',
@@ -89,15 +96,19 @@ export function formatPrices(r) {
   if (r.inactiveParts.length) lines.push(`Inactive shader parts in this picture: ${r.inactiveParts.join(', ')}`);
   if (r.items.length) {
     const cov = r.itemsCoverage;
+    const culledNote = cov.culled ? `; ${cov.culled} culled` : '';
     const title = cov.label === 'costliest measured'
-      ? `Costliest measured items (measured ${cov.measured} of ${cov.total} by triangles, ${cov.triangleShare}% of triangles):`
-      : `Items (all ${cov.measured} drawn):`;
+      ? `Costliest measured items (measured ${cov.measured} of ${cov.total} drawn, ${cov.triangleShare}% of submitted triangles across all passes${culledNote}):`
+      : `Items (all ${cov.measured} drawn, counts submitted across all passes${culledNote}):`;
     lines.push(title);
     for (const it of r.items) {
       const share = it.share === null ? ' n/a' : String(it.share.toFixed(1)).padStart(4);
       const cost = it.notActive ? '(not skipped)  ' : it.invalidTiming ? '(invalid timer)' : it.belowNoise ? '(below noise)  ' : `${it.ms.toFixed(2).padStart(6)} ms (${share}%)`;
-      lines.push(`  ${cost}  ${it.name}  (${it.instances}x, ${it.triangles} tris, ${it.skippedDraws} ${it.skippedDraws === 1 ? 'draw' : 'draws'} skipped)`);
+      const sceneNote = it.sceneInstances !== undefined ? `, ${it.sceneInstances} in scene` : '';
+      lines.push(`  ${cost}  ${it.name}  (${itemTris(it)} submitted tris, ${itemInst(it)} submitted inst, ${it.skippedDraws} ${it.skippedDraws === 1 ? 'draw' : 'draws'} skipped${sceneNote})`);
     }
+  } else if (r.itemsCoverage?.culled) {
+    lines.push(`Items: none drawn (${r.itemsCoverage.culled} declared in scene, all culled from every pass).`);
   }
   return lines;
 }
@@ -261,8 +272,18 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
     tell(`measuring item: ${item.name}`);
     const warm = await stage.do('priceWarm', { skipBuffers: item.buffers });
     if (!warm) return failed();
+    const baseItem = {
+      name: item.name,
+      submittedDraws: itemDraws(item) ?? warm.skippedDraws,
+      submittedInstances: itemInst(item),
+      submittedTriangles: itemTris(item),
+      ...(item.sceneInstances !== undefined && { sceneInstances: item.sceneInstances }),
+      buffers: item.buffers.length,
+      skippedDraws: warm.skippedDraws,
+      keptDraws: warm.keptDraws,
+    };
     if (!warm.skippedDraws) {
-      items.push({ name: item.name, instances: item.instances, triangles: item.triangles, buffers: item.buffers.length, skippedDraws: 0, keptDraws: warm.keptDraws, belowNoise: false, notActive: true, ms: null, share: null, counts: true });
+      items.push({ ...baseItem, belowNoise: false, notActive: true, ms: null, share: null, counts: true });
       continue;
     }
     if (warm.keptDraws + warm.skippedDraws !== frozen.draws) {
@@ -274,12 +295,7 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
     if (!res.enough) {
       problems.push({ where: `item "${item.name}"`, what: `too few valid GPU timestamp rounds (${res.validRounds} of at least ${res.minRounds}) while measuring this item`, fix: 'Update the graphics driver or close other GPU work and run again.' });
       items.push({
-        name: item.name,
-        instances: item.instances,
-        triangles: item.triangles,
-        buffers: item.buffers.length,
-        skippedDraws: warm.skippedDraws,
-        keptDraws: warm.keptDraws,
+        ...baseItem,
         belowNoise: false,
         invalidTiming: true,
         ms: null,
@@ -290,33 +306,30 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
     }
     const classified = classifyDelta(median(res.deltas), wholeMs, noiseMs);
     items.push({
-      name: item.name,
-      instances: item.instances,
-      triangles: item.triangles,
-      buffers: item.buffers.length,
-      skippedDraws: warm.skippedDraws,
-      keptDraws: warm.keptDraws,
+      ...baseItem,
       ...classified,
       counts: res.counts,
     });
   }
   items.sort((a, b) => {
     const rank = (x) => (x.notActive ? 3 : x.invalidTiming ? 2 : x.belowNoise ? 1 : 0);
-    return (rank(a) - rank(b)) || (rank(a) ? b.triangles - a.triangles : b.ms - a.ms);
+    return (rank(a) - rank(b)) || (rank(a) ? b.submittedTriangles - a.submittedTriangles : b.ms - a.ms);
   });
 
   await stage.do('priceClear');
   const stageProblems = await stage.problems();
   problems.push(...stageProblems);
 
+  const activeItems = frozen.items.filter((it) => itemDraws(it) === undefined || itemDraws(it) > 0);
   const skippedItems = items.filter((it) => !it.notActive && !it.invalidTiming);
-  const totalTriangles = frozen.items.reduce((sum, it) => sum + it.triangles, 0);
-  const skippedTriangles = skippedItems.reduce((sum, it) => sum + it.triangles, 0);
+  const totalTriangles = activeItems.reduce((sum, it) => sum + itemTris(it), 0);
+  const skippedTriangles = skippedItems.reduce((sum, it) => sum + it.submittedTriangles, 0);
   const itemsCoverage = !frozen.hasStats
     ? { measured: 0, total: 0, label: 'unavailable', triangleShare: null }
     : {
       measured: skippedItems.length,
       total: cov.total,
+      ...(cov.culled > 0 && { culled: cov.culled }),
       label: cov.truncated || skippedItems.length < cov.total ? 'costliest measured' : 'all drawn',
       triangleShare: totalTriangles > 0 ? round1((skippedTriangles / totalTriangles) * 100) : (skippedItems.length === cov.total ? 100 : 0),
     };
@@ -348,7 +361,7 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
     'shader-only cuts leave separate map, mirror, and bloom passes running, and individual deltas are not additive',
     'other computers, and how warm this one gets after a longer time',
     ...(!frozen.hasStats ? ['per-item breakdown: the game does not export drawn items in orc_draw_stats'] : []),
-    ...(cov.truncated ? [`${cov.total - cov.measured} smaller items beyond the top ${MAX_ITEMS} by triangles`] : []),
+    ...(cov.truncated ? [`${cov.total - cov.measured} smaller drawn items beyond the top ${MAX_ITEMS} by submitted triangles`] : []),
     ...(told ? [] : ['whether other programs used the graphics card meanwhile: here nobody tells']),
   ];
   return {

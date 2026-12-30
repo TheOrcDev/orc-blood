@@ -84,6 +84,33 @@ export function streamInfo(stream) {
   return { passes, usedPipelines, lifecycleOps };
 }
 
+/** Sums nonzero draw calls, submitted draw-instances, and submitted triangles across all passes by slot-0 vertex buffer ID, respecting vertexless pipelines. */
+export function streamBufferDraws(stream, hasSlot0Of) {
+  const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
+  const byBuf = new Map();
+  let inPass = false, slot0 = 0, hasSlot0 = false;
+  for (let p = 0; p < w.length;) {
+    const op = w[p], n = w[p + 1], a = p + 2, id = w[a];
+    if (!NAMES[op] || !(n >= LEAST[op]) || a + n > w.length) bad('it is cut off');
+    if (op === 12) { inPass = true; slot0 = 0; hasSlot0 = false; }
+    else if (op === 19) { inPass = false; slot0 = 0; hasSlot0 = false; }
+    else if (inPass && op === 13) { hasSlot0 = !!hasSlot0Of(id); }
+    else if (inPass && op === 15 && id === 0) { slot0 = w[a + 1]; }
+    else if (inPass && (op === 17 || op === 18)) {
+      const vertices = id, instances = w[a + 1];
+      if (hasSlot0 && slot0 && vertices > 0 && instances > 0) {
+        let rec = byBuf.get(slot0);
+        if (!rec) { rec = { draws: 0, instances: 0, triangles: 0 }; byBuf.set(slot0, rec); }
+        rec.draws += 1;
+        rec.instances += instances;
+        rec.triangles += Math.floor(vertices / 3) * instances;
+      }
+    }
+    p = a + n;
+  }
+  return byBuf;
+}
+
 /** Sums GPU pass timestamps (nanoseconds) into ms, rejecting inverted, all-zero, or runaway values. */
 export function sumTimestamps(stamps, passCount) {
   if (!passCount || stamps.length < passCount * 2) return { valid: false, ms: null, reason: 'no timestamped passes' };
@@ -136,6 +163,8 @@ export class Host {
   }
   /** Enables pipeline spec capture for `orc speed --prices`. Left off in normal play and ordinary `orc speed`. */
   enablePrices() { this.pricing = true; }
+  /** Nonzero draw counts, submitted instances, and submitted triangles across all passes in `stream`, keyed by slot-0 vertex buffer ID. */
+  bufferDraws(stream) { return streamBufferDraws(stream, (pid) => (this.objects.get(pid)?.slots ?? 1) > 0); }
   freeTimer() {
     if (!this.timer) return;
     this.timer.querySet.destroy();

@@ -760,13 +760,27 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       const why = game.problem();
       if (why) throw Error(why);
       const stats = game.drawStats(), partsInfo = host.parts(info.usedPipelines);
+      const hasStats = Array.isArray(stats?.items);
+      const bufDraws = hasStats ? host.bufferDraws(stream) : null;
+      const items = hasStats ? stats.items.map((it) => {
+        const buffers = [...new Set(it.buffers)];
+        let submittedDraws = 0, submittedInstances = 0, submittedTriangles = 0;
+        for (const b of buffers) {
+          const rec = bufDraws.get(b);
+          if (!rec) continue;
+          submittedDraws += rec.draws;
+          submittedInstances += rec.instances;
+          submittedTriangles += rec.triangles;
+        }
+        return { name: it.name, buffers, sceneInstances: it.instances, submittedDraws, submittedInstances, submittedTriangles };
+      }) : [];
       frozen = { stream, info, drawn, stats, width, height, variants: new Map() };
       return {
         step: game.steps, width, height,
         passes: info.passes, draws: drawn.draws, instances: drawn.instances, triangles: drawn.triangles,
         usedPipelines: info.usedPipelines.size,
-        hasStats: Array.isArray(stats?.items),
-        items: stats?.items ?? [],
+        hasStats,
+        items,
         parts: partsInfo.active,
         inactiveParts: partsInfo.inactive,
         markerErrors: partsInfo.errors,
