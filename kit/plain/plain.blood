@@ -905,7 +905,7 @@ fn frame_bytes_with(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: 
     let stars = p.stars.clamp(0.0, 1.0)
     let sea = p.sea ?? kit.Sea {}
     let water = sea.color.light()
-    if !(sea.level.is_finite() && sea.waves.is_finite() && sea.clear.is_finite()) { return false }
+    if !(sea.level.is_finite() && sea.waves.is_finite() && sea.clear.is_finite() && sea.foam.is_finite()) { return false }
     // a twentieth of the colour is left at that distance
     let haze = if p.haze > 0.0 { 1.7320508 / p.haze } else { 0.0 }
     // each size of the glow adds its own; together they count the same on every level
@@ -917,7 +917,7 @@ fn frame_bytes_with(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: 
         p.exposure.clamp(0.0, 100.0), glow, p.clouds.clamp(0.0, 1.0) * (1.0 - stars), p.nebula.clamp(0.0, 1.0),
         nebula.x, nebula.y, nebula.z, (lamps.len() / 8).to_f32(),
         wide, high, 1.0 / wide, 1.0 / high,
-        water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if p.sea.is_some() { 1.0 } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), 0.0,
+        water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if p.sea.is_some() { 1.0 } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), if p.sea.is_some() { sea.foam.clamp(0.0, 2.0) } else { 0.0 },
     ]) && put(mut b, lamps) && put(mut b, Vec.filled(LAMPS * 8 - lamps.len(), 0.0f32))
 }
 /// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is. `priority`: never
