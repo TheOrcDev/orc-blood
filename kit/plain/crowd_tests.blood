@@ -1,0 +1,124 @@
+namespace plain
+
+fn march_stage() -> Set2 {
+    let p = Painter.new(1)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    cast.prepare_crowds([("post.glb", "Raise")], mut p)
+    let m = a_guest()
+    m.nodes[3].mesh = .None
+    m.meshes.truncate(1)
+    m.meshes[0].primitives.truncate(1)
+    m.meshes[0].primitives[0].index_count = 6
+    m.meshes[0].primitives[0].vertex_count = 6
+    match try figure.of(move m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(t) => p.says(t.what) }
+    Set2 { p, cast }
+}
+
+test "one bake, all three rings, moving lamp shadows and an empty picture after" {
+    let s = march_stage()
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.UP }
+    q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 3.0, -30.0), color: kit.rgb(0xFFFFFF), casts: true })
+    q.crowd(0, [kit.Person { at: kit.vec3(0.0, 0.0, z), phase: -0.125 } for z in [-2.0f32, -30.0, -100.0]])
+    for turn in 0..2u32 {
+        let ops = s.shows(q.clone())
+        assert s.p.wrong.is_empty()
+        assert s.cast.roles[0].guest[0].actors.len() == 1
+        let stats = s.cast.drawn_items()
+        assert stats.len() == 1 && stats[0].instances == 3
+        assert s.cast.marches[0].middle == 1 && s.cast.marches[0].far == 1
+        assert (ops.any { o => o.code == 13 && o.words[0] == WALK_PASSES + 5 }) == (turn == 0)
+        for pass in 0..4u32 { assert ops.any { o => o.code == 13 && o.words[0] == WALK_PASSES + pass } }
+        let base = s.cast.marches[0].base
+        let sent = [o.words.clone() for o in ops if o.code == 3 && o.words[0] == base + 7]
+        assert sent.len() == 1 && sent[0][2] == 96
+        assert std.f32.from_bits(sent[0][9]) == 14.0
+    }
+    let empty = s.shows(kit.Picture.new())
+    assert !(empty.any { o => o.code == 13 && o.words[0] == WALK_PASSES })
+    assert s.cast.drawn_items().is_empty()
+}
+
+test "a tie at the edge cannot overrun either mesh budget" {
+    let s = march_stage()
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.UP }
+    let all: Vec<kit.Person> = Vec.filled(20000, kit.Person { at: kit.AHEAD })
+    q.crowd(0, move all)
+    let _ = s.shows(move q)
+    assert s.p.wrong.is_empty()
+    assert s.cast.marches[0].far == 20000 && s.cast.marches[0].middle == 0
+    assert s.cast.roles[0].guest[0].actors.is_empty()
+}
+
+test "a crowd never silently drops bad data or surplus walkers" {
+    for k in 0..3u32 {
+        let s = march_stage()
+        let q = kit.Picture.new()
+        let a = kit.Person { at: kit.AHEAD, tall: if k == 1 { 0.0 } else { 1.8 } }
+        q.crowd(if k == 0 { 1 } else { 0 }, Vec.filled(if k == 2 { 20001 } else { 1 }, a))
+        let _ = s.shows(move q)
+        assert !s.p.wrong.is_empty()
+    }
+}
+
+test "the same walker across the fade counts once and keeps both parts in the mirror" {
+    let s = march_stage()
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.UP }
+    q.wet = .Some(kit.Wet { level: 0.0, much: 1.0 })
+    q.crowd(0, [kit.Person { at: kit.vec3(0.0, 0.0, -55.0), phase: 1.25 }])
+    let ops = s.shows(move q)
+    assert s.p.wrong.is_empty()
+    assert s.cast.marches[0].middle == 1 && s.cast.marches[0].far == 1
+    assert s.cast.drawn_items()[0].instances == 1
+    assert ops.any { o => o.code == 13 && o.words[0] == WALK_PASSES + 4 }
+    let base = s.cast.marches[0].base
+    let sent = [o.words.clone() for o in ops if o.code == 3 && o.words[0] == base + 7]
+    assert std.f32.from_bits(sent[0][9]) == 4.0 && sent[0][9] == sent[0][21]
+    assert std.f32.from_bits(sent[0][10]) == -std.f32.from_bits(sent[0][22])
+}
+
+test "the most distant poses round across the loop without spilling into the next tile" {
+    let s = march_stage()
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.UP }
+    q.crowd(0, [kit.Person { at: kit.vec3(0.0, 0.0, -180.0), phase: 0.99 }])
+    let ops = s.shows(move q)
+    assert s.p.wrong.is_empty()
+    let base = s.cast.marches[0].base
+    let sent = [o.words.clone() for o in ops if o.code == 3 && o.words[0] == base + 7]
+    assert sent.len() == 1 && sent[0][2] == 48
+    assert std.f32.from_bits(sent[0][9]) == 0.0
+}
+
+test "just before zero both rings still read the first tile" {
+    let s = march_stage()
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.UP }
+    q.crowd(0, [kit.Person { at: kit.vec3(0.0, 0.0, -55.0), phase: -0.00000001 }])
+    let ops = s.shows(move q)
+    assert s.p.wrong.is_empty()
+    let base = s.cast.marches[0].base
+    let sent = [o.words.clone() for o in ops if o.code == 3 && o.words[0] == base + 7]
+    assert sent.len() == 1 && sent[0][2] == 96
+    assert std.f32.from_bits(sent[0][9]) == 0.0 && sent[0][9] == sent[0][21]
+}
+
+test "a missing second file leaves no half prepared march" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    let before = p.next
+    cast.prepare_crowds([("post.glb", "Raise"), ("missing.glb", "Raise")], mut p)
+    assert p.wrong.contains("missing.glb")
+    assert cast.marches.is_empty() && p.next == before
+}
+
+test "empty texels have safe normals and crowd lighting ends before discard" {
+    assert CROWD_LIGHT_WGSL.contains("let light = crowd_light(p);\n  if (light.a < 0.0) { discard; }\n  return light;")
+    assert CROWD_LIGHT_WGSL.split("discard;").len() == 2
+    assert CROWD_VIEW_WGSL.contains("walk_unit(normal)") && !CROWD_VIEW_WGSL.contains("normalize(")
+    assert CROWD_BAKE_WGSL.contains("p.normal / max(n, 0.0001)")
+}

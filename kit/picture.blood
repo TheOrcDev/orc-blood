@@ -292,9 +292,12 @@ pub struct Picture {
     pub pictured: bool = true
     /// Moves everything that has `sway`, and its shadow.
     pub wind: Wind = Wind {}
+    /// Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })`. Without a sun there are none.
+    pub cloud_shade: Option<CloudShade> = .None
     pub things: Vec<Thing>
     /// Figures, what they hold, and the light that they carry.
     pub actors: Vec<Actor>
+    pub crowds: Vec<Crowd> = []
     pub held: Vec<Held>
     pub borne: Vec<Borne>
     /// Sprites and lines that go with figures' joints. Only the picture knows where a joint is.

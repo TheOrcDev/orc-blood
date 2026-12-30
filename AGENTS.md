@@ -62,7 +62,7 @@ Tests draw in software. They say nothing about speed, and a green test says noth
 - Plain, short English in names, messages and comments. A comment says why, not what.
 
 ## Copies in `packages/`
-They are made elsewhere and only copied here by `tools/copy-packages.mjs`. The hooks refuse a change by hand, because the next copy would undo it. If something in there has to be different, open an issue with the smallest example that shows it, and work round it in `kit/` until then.
+They are made elsewhere and only copied here by `tools/copy-packages.mjs`. The hooks refuse a change by hand, because the next copy would undo it. If something in there has to be different, open an issue with the smallest example that shows it, and work round it in `kit/` until then. Only the owner of the repo may let a change go ahead of its home: `node tools/copy-packages.mjs --ahead NAME WHY WHO` tells it in `packages/ahead.json`, for exactly the bytes that are staged. Every check names it, and the next copy stops instead of undoing it.
 
 ## The guard
 What was once in a commit stays in its history, also after it was deleted. So `tools/guard.mjs` looks before every commit, at every message, and over the whole history before a push. No service looks again after that: what the guard on your computer lets through is through.

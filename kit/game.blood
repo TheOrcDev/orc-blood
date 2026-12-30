@@ -13,6 +13,8 @@ pub trait Game {
     /// The files of its figures, .glb with a skeleton, below `assets/`: `["fox.glb"]`. A function of its own and not a part of `about`, because the
     /// compiler then leaves all that draws figures out of a game that has none.
     fn figures() -> Vec<str> { [] }
+    /// Up to four (file from figures, repeating clip) pairs for Picture.crowd.
+    fn crowds() -> Vec<(str, str)> { [] }
     /// A new game. `level` is only for the picture: 0 low, 1 medium, 2 high.
     fn start(seed: u64, level: u32) -> Self
     /// 1/60 s of the game. `s` takes what is to be heard: `s.play(.Pass, kit.How {})`. It is empty when a step begins.
@@ -56,8 +58,10 @@ pub enum Made {
     File(str, bool)
     /// A loop from a file of which only a part goes round: from this second on, and so many long.
     Part(str, f32, f32)
+    /// The game's own numbers, see recipe.blood.
+    Recipe(Recipe)
 }
-pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true } }
+pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Recipe(r) => r.loops } }
 
 pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv thumbs: Option<Vec<u32>> = .None, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv saves: Option<str> = .None, priv version: u32 = 0 }
 
@@ -108,6 +112,9 @@ pub fn About.reflections(a: About) -> Vec<str> { a.reflections.clone() }
 /// A sound of the game's own, made from one of the kit's: `.sound("gate", kit.Tone { like: .Pass, pitch: 1.2 })`. The first is
 /// `.Own(0)`. Its name is for plays and tools: small letters, digits, _ and -, beginning with a letter.
 pub fn About.sound(move a: About, name: str, tone: Tone) -> About { a.sounds.push((name.clone(), Made.Tone(tone))) ; a }
+/// One out of the game's own numbers: `.recipe("stone", kit.once(0.15).strike(kit.Strike { of: .Stone, hz: 900.0 }))`, see
+/// recipe.blood. It is an `.Own` like the others, counted with them in the order in which they stand.
+pub fn About.recipe(move a: About, name: str, made: Recipe) -> About { a.sounds.push((name.clone(), Made.Recipe(made.clone()))) ; a }
 /// One from a file below `assets/`, .wav or .mp3: `.sound_file("gate", "gate.wav")`. It is an `.Own` like the others, counted
 /// with them in the order in which they stand. CREDITS.md has to say whose it is.
 pub fn About.sound_file(move a: About, name: str, file: str) -> About { a.sounds.push((name.clone(), Made.File(file.clone(), false))) ; a }
@@ -423,9 +430,10 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = r.preview(between)
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
-    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.sweeps.len() + p.lines.len() > 0 {
+    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.crowds.len() + p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.sweeps.len() + p.lines.len() > 0 {
         r.note("The picture has a figure, and the game's `figures` names none. Name its file there: fn figures() -> Vec<str> { [\"fox.glb\"] }.")
         p.actors.clear()
+        p.crowds.clear()
         p.held.clear()
         p.borne.clear()
         p.sprites_on.clear()
