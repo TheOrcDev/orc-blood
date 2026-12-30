@@ -5,7 +5,7 @@ const keyCode = (code) => typeof code === 'string' && /^[A-Z][A-Za-z0-9]{0,31}$/
 const button = (n) => Number.isInteger(n) && n >= 0 && n <= 16 && n !== 8 && n !== 16;
 const scales = [1, 1.25, 1.5];
 
-function standard({ name, keys }) {
+export function standard({ name, keys }) {
   const has = (...codes) => codes.some((c) => keys.includes(c));
   if (name === 'begin') return 9;
   if (name === 'restart') return 1;
@@ -54,6 +54,9 @@ export function controls(about, words, taps, pause, signal, calms = false) {
   let prefs = bindings(about.actions, stored), capture = null, previous = new Set(), active = true;
   let pad = sample(), actions;
   const system = matchMedia('(prefers-reduced-motion: reduce)'), calm = () => calms && (prefs.reduce ?? system.matches);
+  // the button says what the game is told, in the same moment
+  let said = null;
+  const say = () => { const on = calm(); if (on !== said) reduce.setAttribute('aria-pressed', said = on); return on; };
   // What was down when the panel closed belongs to the panel until it is let go: East goes back there, and restarts a game.
   const spent = new Set();
   const open = element('button', 'Controls'), panel = document.createElement('dialog'), title = element('h2', 'Controls & accessibility');
@@ -93,7 +96,7 @@ export function controls(about, words, taps, pause, signal, calms = false) {
     contrast.textContent = 'High contrast';
     reduce.textContent = 'Reduce motion';
     contrast.setAttribute('aria-pressed', prefs.contrast);
-    reduce.setAttribute('aria-pressed', calm());
+    say();
     list.replaceChildren(element('strong', 'Action'), element('strong', 'Keys'), element('strong', 'Pad'));
     for (const { name, keys, pad } of actions) {
       list.append(element('span', name), captureButton(element('button', keys.join(' / ') || '—'), name, 'keys'),
@@ -165,7 +168,7 @@ export function controls(about, words, taps, pause, signal, calms = false) {
   };
   const on = signal ? { signal } : undefined;
   for (const event of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(event, clear, on);
-  system.addEventListener('change', () => reduce.setAttribute('aria-pressed', calm()), on);
+  system.addEventListener('change', say, on);
   addEventListener('blur', () => { active = false; clear(); }, on);
   addEventListener('focus', () => { active = true; }, on);
   document.addEventListener('visibilitychange', clear, on);
@@ -174,7 +177,7 @@ export function controls(about, words, taps, pause, signal, calms = false) {
     show() { open.hidden = false; }, poll,
     get open() { return panel.open; }, get actions() { return actions; },
     get look() { return pad.look; },
-    get calm() { return calm(); },
+    get calm() { return say(); },
     step() {
       let bits = 0;
       actions.forEach((a, i) => { if ((pad.held.has(a.pad) && !spent.has(a.pad)) || taps.has(a.pad)) bits |= 1 << i; });

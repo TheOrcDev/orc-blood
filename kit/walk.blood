@@ -311,7 +311,9 @@ priv fn free<G: Ground>(land: G, mut s: Slid, radius: f32, solids: [Solid]) {
     for _ in 0..8u32 {
         let deepest: Option<(u64, Push)> = .None
         let deep = ROUNDING
+        let reach = reach_of(s.middle, DOWN, 0.0, radius)
         for i in 0..solids.len() {
+            if outside(solids[i], s.middle, reach) { continue }
             if solids[i].push_out(s.middle, radius) is .Some(p) {
                 if p.deep > deep { deep = p.deep ; deepest = .Some((i, p)) }
             }
@@ -334,7 +336,9 @@ priv fn settle<G: Ground>(land: G, mut s: Slid, radius: f32, reach: f32, solids:
     s.ground = .None
     let ground: Option<Hit> = .None
     let (low, wall) = (reach, reach)
+    let span = reach_of(s.middle, DOWN, reach, radius)
     for i in 0..solids.len() {
+        if outside(solids[i], s.middle, span) { continue }
         if meets(solids[i], s.middle, radius, DOWN, low) is .Some(h) {
             if !is_ground(solids[i], h.at, h.normal) { wall = wall.min(h.far) } else if h.far < low || ground.is_none() { low = h.far ; ground = .Some(Hit { which: i, ..h }) }
         }

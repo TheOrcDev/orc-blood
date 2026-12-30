@@ -12,7 +12,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | Rule | Exact convention |
 |---|---|
 | **Axes** | Right-handed: **`+Y` is up (`kit.UP`)**, **`-Z` is ahead (`kit.AHEAD`)**, **`+X` is right (`kit.RIGHT`)**. Yaw `0` looks ahead (`-Z`), positive `yaw` turns **left**, positive `tilt`/`pitch` looks **up**. |
-| **Units & angles** | **Metres, seconds, radians.** `kit.degrees(30.0)` converts degrees to radians. `kit.block(middle, size)` takes whole sizes; only a radius is a half. **Exception:** `kit.camera(from, to, lens)` and `Follow.lens` take **`lens` in degrees** (`Camera.lens` itself is in radians). |
+| **Units & angles** | **Metres, seconds, radians.** `kit.degrees(30.0)` converts degrees to radians. `kit.block(middle, size)` takes whole sizes; only a radius is a half. **Exception:** `kit.camera(from, to, lens)`, `Follow.lens`, `FirstPerson.lens` and `ShotKey.lens` take **`lens` in degrees** (`Camera.lens` itself is in radians). |
 | **Winding & culling** | **Counter-clockwise (CCW)** front faces; back faces are culled (`cull: 1`, `clockwise: false`). |
 | **Depth & camera** | Positions are shifted camera-relative before GPU upload. **Infinite reverse-Z:** `1.0` at `near` (`0.1` m), `0.0` at infinity. |
 | **Colour & light** | `kit.rgb(0xRRGGBB)` stores sRGB bytes; `kit.Color.light()` converts to linear light (`0..1`). Shading is linear; `kit/plain` encodes sRGB on output. Avoid pure `0xFFFFFF` on large surfaces (`0xE9E4D8` looks better). |
@@ -40,7 +40,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `collider.blood` | Static triangles and heights | `kit.heightfield(origin, spacing, cols, rows, heights, surface)`, `hills.sample(x, z)`, `kit.mesh_collider(mesh, surface)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `walk.blood` | Character controller, swept-sphere slide | `hero.step_on(want, pressed, held, solids, hills)`, `hero.ground_surface`, `kit.slide_on`, `kit.slide(...)`, `kit.walker(feet)`, `hero.step(wish, pressed_jump, holds_jump, level)` (0.4 m radius, 0.2 m steps, ramps to about 45 degrees, banked corridors, coyote/jump buffer) |
 | `ways.blood` | One map for a crowd | `g.ways = kit.ways(level, 0.4)` on a change of ground. Each step call `g.ways.lead_to(goal)` once, then `g.ways.from(at)` for each walker. Add `kit.apart(k, 0.4, places)` to spread them out. `g.ways.far(at)` is `.None` beyond `reach` or without a route. |
-| `impact.blood` | Hit stop and camera shake | `kit.Impact.new()`, `let .Some(i) = g.hit.step(i) else { return }`, `g.hit.lands(1.0)`, `p.camera = g.hit.seen(eye, mut p)` |
+| `impact.blood` | Hit stop and camera shake | `kit.Impact.new()`, `let .Some(i) = g.hit.step(i) else { return }`, `g.hit.lands(1.0)`. For a following camera, use `let eye = g.eye.seen(g.hit.between(p))` before `p.camera = g.hit.seen(eye, mut p)`. |
 | `camera.blood` | Static, offset, follow cameras | `kit.camera(from, to, 50.0)`, `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(feet, level)`, `eye.step(...)`, `eye.jump_to(...)` |
 | `mesh.blood` | Custom triangle meshes | `m.quad(a, b, c, d)`, `m.corner`, `m.painted`, `kit.ball_mesh(10)` |
 | `leaves.blood` | Real leaf foliage | `kit.leaves_on(body, leaf, seed)`, `kit.ivy_along(...)`, `kit.tuft(...)` |

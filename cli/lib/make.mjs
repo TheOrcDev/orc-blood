@@ -54,6 +54,15 @@ export function beyond(text) {
   if (space) return [`it has ${plainly(space[0])} in it, and every file in models/ is of the namespace models`, 'Begin the file with: namespace models. And use that word nowhere else, not in a comment either.'];
   return /^\s*namespace\s+models\b/m.test(text) ? null : ['it has no line that begins with: namespace models', 'Write it above everything but comments.'];
 }
+/** What to do about it when a shape's program ends with a word of its own. The words come from carve: make.blood and unwrapped.blood speak of the shape and of joints by hand, figure.blood and act.blood
+ *  of lines and moves. `code` 1: it refused. Anything else: it broke off, and nobody knows in which part. */
+export function mendOf(said, code = 1) {
+  if (code !== 1) return 'Mend the shape or its movements. engine/docs/models.md shows both.';
+  if (/^its numbers can't be written/.test(said)) return 'Make room there, and make it once more.';
+  if (/^(?:its (?:room|grain|body|surface) |there is nothing:|sdf_v2:)/.test(said)) return 'Mend the shape. engine/docs/models.md says what room, body and grain have to be.';
+  if (/^(?:it has a figure and bones or names|it has \d+ (?:joints|clips|bones)\b|its names are|the name of one of its clips|joint \d+ of its bones)/.test(said)) return 'Mend its bones, names, clips or pose. engine/docs/models.md shows all four.';
+  return 'Mend its lines or moves. engine/docs/models.md says what each of them can do: "A figure that walks", and for blows and leaps "Blows, leaps, and things that open".';
+}
 const kindOf = (f) => fs.lstatSync(f, { throwIfNoEntry: false });
 /** Whether a model is one that `generator` wrote (default: orc make). */
 export const isOurs = (file, generator = GENERATOR) => {
@@ -136,7 +145,7 @@ export async function make(argv) {
     try {
       const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
       if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the shape. Or make its grain coarser, or try --draft.' }] };
-      if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the shape's program ended with ${ran.code ?? ran.signal}`, fix: 'Mend the shape. engine/docs/models.md says what room, body and grain have to be.' }] };
+      if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the shape's program ended with ${ran.code ?? ran.signal}`, fix: mendOf(plainly(ran.err.trim().split('\n').at(-1)), ran.code) }] };
       let glb;
       try { glb = await packed([[name, part]]); } catch (e) {
         return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its bones, names, clips or pose. engine/docs/models.md shows all four.' }] };

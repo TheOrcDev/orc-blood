@@ -7,7 +7,8 @@ import { wholeGame } from './aside.mjs';
 import { inLine } from './line.mjs';
 import { move, removeFile } from './move.mjs';
 import { stopped, tell } from './say.mjs';
-import { BLOOD, HOME, NO_GIT, bringsGit, folderOf, runBlood, systemGit } from './tools.mjs';
+import { BLOOD, HOME, NO_GIT, bloodEnv, bringsGit, folderOf, haveBlood, runBlood, stampOf, systemGit } from './tools.mjs';
+import { VERSION } from './version.mjs';
 
 /** The game that the current folder belongs to, or the one in `from`. Not one whose upgrade was killed halfway, unless
  *  `halfway` says that this is what one came for. */
@@ -80,7 +81,8 @@ export function fromBlood(game, r) {
     const what = (m?.[2] ?? head).replace(/ at [^\s:]+:\d+:\d+.*$/, '').replace(/ \([\w.:/]+\)$/, '');
     const help = more.filter((l) => /^\s*=?\s*(help|hint|fix|note)\b/i.test(l)).map((l) => l.trim().replace(/^=\s*/, ''));
     const depth = /nesting exceeds maximum resolve depth/i.test(d) ? DEPTH_FIX : null;
-    const fix = [...help, depth ?? fixFor(m?.[1])].filter(Boolean).join('. ');
+    // Blood names its own command, which isn't on the path in a game: orc passes on what is for reading, and a pattern has to stand there.
+    const fix = [...help, depth ?? fixFor(m?.[1])].filter(Boolean).join('. ').replace(/`blood (guide|show|map)\b/g, '`orc blood $1').replace(/`orc blood map --sig`/g, '`orc blood map --sig \'kit.*\'`');
     const near = more.map((l) => /^\s*\d+\s*\|\s?(.*)$/.exec(l)?.[1]?.trim()).find(Boolean);
     return { ...(at && { where: `${short(game, at[1])}:${at[2]}` }), what: `${what}${near ? `, in: ${near}` : ''}`, ...(m && { code: m[1] }), fix: fix ? fix[0].toUpperCase() + fix.slice(1) : 'Read the message; `orc blood guide traps` explains the common ones.' };
   });
@@ -119,18 +121,84 @@ export async function bringPackages(game) {
   throw stopped(`what package.lock names can't be fetched: ${why}`, itself ? 'Bring package.lock back from Git, or mend in it what that line names. The network is not to blame.' : 'Check the network and run the same command again. It is needed only this once.', 'package.lock');
 }
 
-/** Builds the browser's module. { module, bytes, problems }; `module` is missing when it didn't work. */
-export async function build(game) {
+const BUILDS = ['--json', '--all-errors', 'build', 'game', '--release', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown'];
+/** One sum of all that the browser's module is made from: the tools, how they are called, and every file of the game's packages.
+ *  With it when each was last written: one that is changed and put back while Blood reads has the same sum.
+ *  Null when that isn't surely all, as with a link or a package from elsewhere, and when a file can't be read. */
+function madeFrom(game) {
+  // Each piece says what it is and how long, so that no two lists of pieces look the same.
+  const all = crypto.createHash('sha256'), piece = (kind, name, bytes) => all.update(JSON.stringify([kind, name, bytes.length])).update(bytes);
+  const times = [], look = (file) => { const s = fs.lstatSync(path.join(game, file), { bigint: true }); times.push(`${file} ${s.mtimeNs} ${s.ctimeNs}`); return s; };
+  const add = (file) => { if (!look(file).isFile()) throw Error(`${file} is no plain file`); const bytes = fs.readFileSync(path.join(game, file)); piece('file', file, bytes); return bytes.toString(); };
+  try {
+    piece('orc', '', Buffer.from(JSON.stringify([VERSION, BLOOD, BUILDS])));
+    for (const part of ['blood', 'llvm']) piece('tool', part, stampOf(part));
+    for (const [k, v] of Object.entries(bloodEnv({ wasm: true })).filter(([k]) => /^BLOOD_/i.test(k)).sort(([a], [b]) => (a < b ? -1 : 1))) piece('setting', k, Buffer.from(v));
+    // One list of plain folders, whatever remarks stand around it, or it isn't known which they are.
+    const lists = add('workspace.blood').replace(/\/\/.*$/gm, '').split(/\bmembers\b/), members = /^\s*:\s*\[([^\]]*)\]/.exec(lists[1])?.[1].split(/[\s,]+/).filter(Boolean);
+    if (lists.length !== 2 || !members?.length || !members.every((m) => /^"[\w-]+(\/[\w-]+)*"$/.test(m))) return null;
+    if (fs.lstatSync(path.join(game, 'package.lock'), { throwIfNoEntry: false })) add('package.lock'); else piece('none', 'package.lock', Buffer.alloc(0));
+    for (const m of members.map((quoted) => quoted.slice(1, -1))) {
+      if (!m.split('/').every((_, i, way) => look(way.slice(0, i + 1).join('/')).isDirectory())) return null;
+      const inside = fs.readdirSync(path.join(game, m), { recursive: true, withFileTypes: true }).map((e) => ({ e, file: path.relative(game, path.join(e.parentPath, e.name)) })).sort((a, b) => (a.file < b.file ? -1 : 1));
+      for (const { e, file } of inside) if (e.isFile() ? /\bPath\b|\.\.[\\/]/.test(add(file)) && e.name === 'package.blood' : !look(file).isDirectory()) return null;
+    }
+  } catch { return null; }
+  return { sum: all.digest('hex'), times: times.join('\n') };
+}
+
+/** Where orc remembers what a game's last build was made from, and what came out: in its own folder, one short note for each game. */
+export const noteOf = (game) => path.join(HOME, 'builds', sum(fs.realpathSync.native(game)));
+/** The bytes of a plain file, read once. Null for a link, for anything else, and for more than a browser would take. */
+function plainBytes(file) {
+  if (!fs.lstatSync(file).isFile()) return null;
+  const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants, fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try { const s = fs.fstatSync(fd); return s.isFile() && s.size <= 1 << 29 ? fs.readFileSync(fd) : null; } finally { fs.closeSync(fd); }
+}
+/** The last build, when it was made from the same and nothing has touched it since. Null otherwise. */
+function lastBuild(game, from) {
+  try {
+    const note = noteOf(game), s = fs.lstatSync(note);
+    if (!s.isFile() || s.size > 256) return null;
+    const { inputs, wasm } = JSON.parse(fs.readFileSync(note, 'utf8')), bytes = inputs === from.sum ? plainBytes(built(game)) : null;
+    return bytes && sum(bytes) === wasm ? bytes : null;
+  } catch { return null; }
+}
+/** Without this note the next build only takes its few seconds again. */
+function remember(game, from, bytes) {
+  try {
+    const note = noteOf(game), next = `${note}.${process.pid}`;
+    fs.mkdirSync(path.dirname(note), { recursive: true });
+    try { fs.writeFileSync(next, JSON.stringify({ inputs: from.sum, wasm: sum(bytes) }), { flag: 'wx' }); move(next, note); } finally { removeFile(next); }
+  } catch { /* a folder that nobody may write to */ }
+}
+
+/** Builds the browser's module, or takes the last one when it was made from the very same files: Blood needs seconds to find that out.
+ *  `anew`: builds in any case. { module, bytes, problems }; `module` is missing when it didn't work. */
+export async function build(game, { anew = false } = {}) {
   const file = built(game), next = `${file}.new`;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  removeFile(next);
-  await bringPackages(game);
-  const r = await runBlood(['--json', '--all-errors', 'build', 'game', '--release', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '-o', next], { cwd: game, wasm: true });
-  if (r.code !== 0 || !fs.existsSync(next)) return { problems: fromBlood(game, { ...r, code: r.code || 1 }) };
-  move(next, file);
-  const bytes = fs.readFileSync(file), module = new WebAssembly.Module(bytes);
-  const wrong = lacks(module).map((w) => ({ ...w, where: 'game/web.blood' }));
-  return wrong.length ? { problems: wrong, bytes } : { module, bytes, problems: [] };
+  if (fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isSymbolicLink()) throw stopped('.orc is a link to somewhere else', 'Take the link away: orc makes the folder itself.', '.orc');
+  const from = madeFrom(game);
+  let bytes = null;
+  if (from && !anew) { haveBlood({ wasm: true }); bytes = lastBuild(game, from); }
+  const fresh = !bytes;
+  if (fresh) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    removeFile(next);
+    await bringPackages(game);
+    const r = await runBlood([...BUILDS, '-o', next], { cwd: game, wasm: true });
+    if (r.code !== 0 || !fs.existsSync(next)) return { problems: fromBlood(game, { ...r, code: r.code || 1 }) };
+    move(next, file);
+    bytes = fs.readFileSync(file);
+  }
+  const module = new WebAssembly.Module(bytes), wrong = lacks(module).map((w) => ({ ...w, where: 'game/web.blood' }));
+  if (wrong.length) return { problems: wrong, bytes };
+  if (fresh && from) {
+    // Not when a file changed meanwhile: nobody knows whether Blood read it before or after.
+    const now = madeFrom(game);
+    if (now && now.sum === from.sum && now.times === from.times) remember(game, from, bytes);
+  }
+  return { module, bytes, problems: [] };
 }
 
 /** Every file a game may ask for: its name to the place where it lies. Its own are in assets/. Those whose name begins with

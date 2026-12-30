@@ -5,6 +5,7 @@ import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
+import { glb } from './glb.mjs';
 import { game, says } from './kit.mjs';
 
 const BLOOD = 'game/game.blood', lie = ({ write }) => { for (const n of ['stone', 'sand', 'moss']) write(`engine/plain/surfaces/${n}.glb`, `the picture of ${n}`); write('engine/plain/surfaces/README.md', 'not for a game'); };
@@ -53,6 +54,19 @@ test('one file: surfaces that were left out are told only where the game may wan
   const says = ({ swap, write }) => { swap(BLOOD, 'namespace game\n', 'namespace game\n// a wall of Sand\n'); write('world/court.blood', 'namespace world\n// a roof of Moss\n'); }, model = ({ write }) => { write('assets/wall.glb', 'nobody asks for it'); write('CREDITS.md', '- assets/wall.glb: Jo Doe, CC0\n'); };
   const told = await Promise.all([made(), made(says), made(model)].map(async (g) => { const { code, json } = await g.orc('publish', '--one-file', '--json'); assert.equal(code, 0, JSON.stringify(json.problems)); return (json.hints ?? []).map((h) => /surfaces are left out.*: (.*)$/.exec(h.what)?.[1]).filter(Boolean); }));
   assert.deepEqual(told, [[], ['moss, sand'], ['moss, sand, stone']]);
+});
+
+test('one file: no word of a surface that nothing in the game is made of', async () => {
+  const model = (called) => ({ write }) => { write('assets/post.glb', glb([{ name: 'post', points: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]] }], (j) => { j.materials[0].name = called; })); write('CREDITS.md', '- assets/post.glb: Jo Doe, CC0\n'); };
+  const code = (text) => ({ swap }) => swap(BLOOD, 'namespace game\n', `namespace game\n${text}`);
+  const told = await Promise.all([[model('iron')], [model('Old Hedge')], [model('sandstone.001')], [model('iron'), code('// a wall of .Limestone\n')], [model('iron'), code('// kit.Thing { stuff: .Limestone, old: true }\n'), ({ write }) => write('world/court.blood', 'namespace world\nfn wall(mut p: kit.Picture) {\n    p.of(.Limestone)\n    p.old()\n}\n')]].map(async (changes) => {
+    const g = game((c) => { for (const n of ['limestone', 'leaves']) c.write(`engine/plain/surfaces/${n}.glb`, `the picture of ${n}`); for (const f of changes) f(c); });
+    games.push(g);
+    const { code: exit, json } = await g.orc('publish', '--one-file', '--json');
+    assert.equal(exit, 0, JSON.stringify(json.problems));
+    return (json.hints ?? []).map((h) => /surfaces are left out.*: (.*)$/.exec(h.what)?.[1]).filter(Boolean);
+  }));
+  assert.deepEqual(told, [[], ['leaves'], ['limestone'], ['limestone'], []]);
 });
 
 test('one file: a surface that was left out is missed in silence, and the game goes on', async () => {

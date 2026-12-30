@@ -1,0 +1,191 @@
+/// Sun and sky by hour: compass path, dawn/dusk asymmetry, moon handover, ember glow, overcast and non-finite guard.
+namespace kit
+
+test "daylight: sun rises east at 6, crosses south at 12 at peak, sets west at 18, and wraps 24 hours" {
+    let dawn = daylight(6.0, Day {})
+    let noon = daylight(12.0, Day {})
+    let dusk = daylight(18.0, Day {})
+    let night = daylight(0.0, Day {})
+
+    // East is +x, up is +y, south is +z.
+    assert near(dawn.elevation, 0.0) && near(dawn.azimuth, 90.0) && near3(dawn.sun_dir, RIGHT)
+    assert near(noon.elevation, 62.0) && near(noon.azimuth, 180.0)
+    assert near(noon.sun_dir.x, 0.0) && near(noon.sun_dir.y, degrees(62.0).sin()) && near(noon.sun_dir.z, degrees(62.0).cos())
+    assert near(dusk.elevation, 0.0) && near(dusk.azimuth, 270.0) && near3(dusk.sun_dir, RIGHT.times(-1.0))
+    assert near(night.elevation, -62.0) && near(night.azimuth, 0.0) && night.sun_dir.y < -0.8
+
+    // Wrapping across 24 hours and negative hours gives the same state.
+    let wrap_hi = daylight(30.0, Day {})
+    let wrap_lo = daylight(-18.0, Day {})
+    assert near(wrap_hi.hour, 6.0) && near(wrap_lo.hour, 6.0)
+    assert near3(wrap_hi.sun, dawn.sun) && near3(wrap_lo.sun, dawn.sun)
+    assert wrap_hi.sun_color == dawn.sun_color && wrap_lo.sky == dawn.sky
+}
+
+test "daylight hands over from sun to moon through black with no shadow snap" {
+    let before = daylight(18.0, Day {})
+    // At elevation -1 degree (just past 18h), sun fades to black before the moon takes over.
+    let just_above = daylight(18.05, Day {})
+    let midnight = daylight(0.0, Day {})
+
+    assert before.sun == before.sun_dir && before.stars == 0.0
+    assert just_above.elevation > -1.0 && just_above.sun == just_above.sun_dir && just_above.stars == 0.0
+    // At midnight the moon is high above the horizon and cool blue, with stars out.
+    assert midnight.sun == midnight.moon_dir && midnight.sun.y >= 0.35 && near(midnight.sun.length(), 1.0)
+    assert midnight.sun_color.b > midnight.sun_color.r && midnight.stars > 0.7
+    assert midnight.darkness > 0.8 && midnight.lamps == 1.0 && midnight.day == 0.0
+}
+
+test "daylight: dawn and dusk keep distinct palettes and noon is brighter than night" {
+    let dawn = daylight(6.2, Day {})
+    let noon = daylight(12.0, Day {})
+    let dusk = daylight(17.8, Day {})
+    let night = daylight(23.0, Day {})
+
+    // Sunset is warmer (more red relative to blue) than sunrise at matching elevation.
+    assert dusk.sun_color.r.to_i32() - dusk.sun_color.b.to_i32() > dawn.sun_color.r.to_i32() - dawn.sun_color.b.to_i32()
+    assert dusk.horizon.r.to_i32() - dusk.horizon.b.to_i32() > dawn.horizon.r.to_i32() - dawn.horizon.b.to_i32()
+    // Noon sky and sun are clearly brighter than night.
+    assert noon.sky.b > night.sky.b * 3 && noon.sun_color.r > night.sun_color.r * 2
+    assert noon.day == 1.0 && noon.darkness == 0.0 && noon.lamps == 0.0 && noon.stars == 0.0
+}
+
+test "daylight: shape controls turn, peak, ember glow and overcast shade" {
+    let noon = daylight(12.0, Day {})
+    let turned = daylight(12.0, Day { turn: std.f32.HALF_PI })
+    assert near3(turned.sun, noon.sun.turned(std.f32.HALF_PI))
+    let night_base = daylight(23.0, Day {})
+    let night_turn = daylight(23.0, Day { turn: 1.5 })
+    assert near3(night_turn.moon_dir, night_base.moon_dir.turned(1.5)) && night_turn.sun == night_turn.moon_dir
+
+    let winter = daylight(12.0, Day { peak: 25.0 })
+    assert near(winter.elevation, 25.0) && winter.sun.y < noon.sun.y
+    // Crossing noon or midnight stays smooth even at low peak elevation.
+    let pre_noon = daylight(11.99, Day { peak: 18.0 })
+    let post_noon = daylight(12.01, Day { peak: 18.0 })
+    assert (pre_noon.horizon.r.to_i32() - post_noon.horizon.r.to_i32()).abs() <= 2
+    assert (pre_noon.sun_color.b.to_i32() - post_noon.sun_color.b.to_i32()).abs() <= 2
+    let pre_mid = daylight(23.99, Day { peak: 10.0 })
+    let post_mid = daylight(0.01, Day { peak: 10.0 })
+    assert (pre_mid.horizon.r.to_i32() - post_mid.horizon.r.to_i32()).abs() <= 2
+
+    let ember_full = daylight(0.0, Day { ember: 1.0 })
+    assert near(ember_full.elevation, 8.0) && near(ember_full.glow, 1.0)
+    assert ember_full.sun == ember_full.sun_dir && ember_full.sun.y > 0.1
+    assert ember_full.sun_color.r > 200 && ember_full.sun_color.b < 100
+    assert ember_full.stars == 0.0 && ember_full.lamps == 1.0
+
+    let overcast_day = daylight(12.0, Day { cloudy: 1.0 })
+    assert overcast_day.shade > noon.shade + 0.3 && overcast_day.sun_color.r < noon.sun_color.r
+    let overcast_night = daylight(0.0, Day { cloudy: 1.0 })
+    assert overcast_night.stars == 0.0 && overcast_night.shade < 0.5
+}
+
+test "daylight: day_phase matches the eight day bands and Picture.daylight writes all fields cleanly" {
+    assert day_phase(2.0) == .DeepNight && day_phase(2.0).name() == "deep night"
+    assert day_phase(6.0) == .Dawn && day_phase(9.0) == .Morning && day_phase(12.5) == .Noon
+    assert day_phase(15.5) == .Afternoon && day_phase(17.5) == .Sunset && day_phase(19.0) == .Dusk && day_phase(21.0) == .Night
+
+    let p = Picture.new()
+    let beams = Beams { much: 0.15, reach: 18.0 }
+    let reflect = Reflect { map: 0, mix: 0.5, bright: 1.0, yaw: 0.25 }
+    let wet = Wet { level: 0.0, much: 0.4 }
+    p.beams = .Some(beams)
+    p.reflect = .Some(reflect)
+    p.wet = .Some(wet)
+    let d = daylight(17.5, Day { turn: 0.4 })
+    p.daylight(17.5, Day { turn: 0.4 })
+    assert p.sun == d.sun && p.sun_color == d.sun_color && p.sky == d.sky && p.horizon == d.horizon && p.shade == d.shade && p.stars == d.stars
+    assert p.beams == .Some(beams) && p.reflect == .Some(reflect) && p.wet == .Some(wet)
+    let cam = p.camera
+    assert p.mend(cam).is_empty()
+
+    // Non-finite hour is not silently hidden: Picture.mend reports it.
+    let bad = Picture.new()
+    let bad_cam = bad.camera
+    bad.daylight(std.f32.NAN, Day {})
+    assert !bad.mend(bad_cam).is_empty()
+}
+
+priv fn dl_haze_at(d: Daylight, dir: Vec3) -> Vec3 {
+    let sh = d.shade * (0.42 + 0.58 * d.shade * d.shade)
+    let hor = d.horizon.light()
+    let warm = hor.mix(d.sun_color.light(), 0.35 * (1.0 - sh))
+    let s = dir.dot(d.sun).max(0.0).pow(5.5).clamp(0.0, 1.0)
+    hor.mix(warm, s)
+}
+
+test "daylight: sunset and sunrise handover moves sun smoothly while light stays black and horizon haze is continuous" {
+    let shapes = [
+        Day {},
+        Day { turn: 1.5 },
+        Day { peak: 25.0 },
+        Day { peak: 85.0 },
+        Day { ember: 0.5 },
+        Day { cloudy: 0.8 },
+    ]
+    let dirs = [vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0)]
+    for sh in shapes {
+        for start_h in [17.95f32, 5.45] {
+            let prev = daylight(start_h, sh)
+            for step in 1..=600u32 {
+                let h = start_h + step.to_f32() * 0.001
+                let cur = daylight(h, sh)
+                assert near(cur.sun.length(), 1.0)
+                // Main light must be strictly black across the whole sun-to-moon swing so no disc or glint moves.
+                if cur.elevation < -1.0 && cur.elevation > -6.0 {
+                    assert cur.sun_color == Color {}
+                    assert (cur.sun.x * cur.sun.x + cur.sun.z * cur.sun.z).sqrt() >= 0.3
+                }
+                // Direction and engine horizon haze stay continuous on every step at both sunset and sunrise.
+                assert prev.sun.far_from(cur.sun) < 0.05
+                for dir in dirs {
+                    let a = dl_haze_at(prev, dir)
+                    let b = dl_haze_at(cur, dir)
+                    assert (a.x - b.x).abs() < 0.015 && (a.y - b.y).abs() < 0.015 && (a.z - b.z).abs() < 0.015
+                }
+                prev = cur
+            }
+        }
+    }
+    // Mid-swing over the south horizon keeps dot(south, sun)^5.5 tiny so no dark patch wanders across the horizon.
+    let mid_dusk = daylight(18.21, Day {})
+    assert mid_dusk.sun_color == Color {} && vec3(0.0, 0.0, 1.0).dot(mid_dusk.sun).max(0.0).pow(5.5) < 0.02
+    // Pure function of hour: jumping hours back and forth gives identical bits.
+    assert daylight(18.21, Day {}) == mid_dusk
+}
+
+test "daylight: where the sun stays low the night is still a night, and nothing jumps" {
+    for peak in [1.0f32, 3.0, 5.0, 6.0, 10.0, 18.0] {
+        let shape = Day { peak }
+        let midnight = daylight(0.0, shape)
+        assert midnight.sun == midnight.moon_dir && midnight.sun_color.b > 60 && midnight.stars > 0.7 && midnight.lamps == 1.0 && midnight.darkness > 0.8
+        let prev = daylight(0.0, shape)
+        for step in 1..=9600u32 {
+            let cur = daylight(step.to_f32() * 0.0025, shape)
+            assert prev.sun.far_from(cur.sun) < 0.12
+            for (a, b) in [(prev.sun_color, cur.sun_color), (prev.sky, cur.sky), (prev.horizon, cur.horizon)] {
+                assert (a.r.to_i32() - b.r.to_i32()).abs() < 9 && (a.g.to_i32() - b.g.to_i32()).abs() < 9 && (a.b.to_i32() - b.b.to_i32()).abs() < 9
+            }
+            prev = cur
+        }
+    }
+}
+
+test "daylight: no stars stand in a sky that is still bright" {
+    for h in [18.0f32, 18.2, 18.3, 5.7, 5.8] { assert daylight(h, Day {}).stars == 0.0 }
+    assert daylight(18.4, Day {}).stars < 0.1 && daylight(19.2, Day {}).stars > 0.7
+    // and the moon gives light soon after
+    assert daylight(18.8, Day {}).sun_color.b > 100
+}
+
+test "daylight: any number that is none or infinite is told" {
+    for bad in [std.f32.NAN, std.f32.INFINITY] {
+        for shape in [Day { peak: bad }, Day { turn: bad }, Day { ember: bad }, Day { cloudy: bad }] {
+            let p = Picture.new()
+            let cam = p.camera
+            p.daylight(12.0, shape)
+            assert !p.mend(cam).is_empty()
+        }
+    }
+}

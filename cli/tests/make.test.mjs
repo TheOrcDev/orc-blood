@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { apart, plainly } from '../lib/apart.mjs';
 import { measure, readGlb } from '../lib/glb.mjs';
 import { jpeg } from '../lib/jpeg.mjs';
-import { beyond, isOurs, lay, structOf } from '../lib/make.mjs';
+import { beyond, isOurs, lay, mendOf, structOf } from '../lib/make.mjs';
 import { packed } from '../lib/pack.mjs';
 import { systemClang } from '../lib/tools.mjs';
 import { game, says } from './kit.mjs';
@@ -58,6 +58,17 @@ ${shown('blood coil')}
   write('models/other.blood', shape('Another', 'carve.sdf_sphere(p, 0.05)'));
 });
 after(() => g.end());
+
+test('what to do about a refusal goes by what was refused', () => {
+  const shape = /room, body and grain/, joints = /bones, names, clips or pose/, moves = /^Mend its lines or moves/;
+  for (const [said, way] of [
+    ['its room is empty: the first corner has to be the lowest in x, y and z, the second the highest', shape], ['its body reaches the side +y of its room: make the room larger there, or the shape smaller', shape], ['there is nothing: body is nowhere below 0 in its room, or thinner than its grain of 0.01 m', shape],
+    ['it has 300 joints: at most 256', joints], ['joint 3 of its bones hangs on number 7: the first has -1, every other one hangs on one before it', joints],
+    ['in Strike at 0.4 s arm.L is 0.07 m too short for where it has to be, for it reaches 0.52 m: a nearer place, or the body nearer to it with .Body', moves], ['Strike speaks of a joint cheest, and it has none of that name. It has hips, chest', moves],
+    ['Walk is too fast at 6.0 metres a second for legs of 0.69 m: at most 5.18', moves], ['its line tail has 1 points: it needs 2 to 40', moves], ['it has 41 lines: 1 to 40', moves], ['the name of one of its moves has 0 letters: 1 to 64', moves],
+  ]) assert.match(mendOf(said), way, said);
+  assert.match(mendOf('panicked', 134), /shape or its movements/);
+});
 
 test('a shape may use @derive and @inline and the namespace models, and nothing beyond', () => {
   assert.equal(beyond('/// An urn.\nnamespace models\n@derive(Copy)\npub struct Urn {}\n@inline priv fn f() {}'), null);

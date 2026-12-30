@@ -78,6 +78,12 @@ test('a figure that walks as it should is silent, with what orc make knows of it
   assert.deepEqual(movesCheck(walk()), { hints: [], problems: [], unchecked: [] });
 });
 
+test('a walk that nothing is known of is looked at, too, beside a clip that no foot is held in', () => {
+  const both = (left) => walk({ left }, (j) => { j.animations.push({ ...j.animations[0], name: 'Wave' }); }), clips = free('Wave');
+  assert.match(told(both(step(0, late)), clips).join('\n'), /^the clip Walk: leg\.L\.foot seems to slide/m);
+  assert.deepEqual(told(both(step(0)), clips), []);
+});
+
 test('a foot that is eased while it stands slides', () => {
   const slow = walk({ left: step(0, eased) }), [only, ...more] = told(slow);
   assert.match(only, /^the clip Walk: leg\.L\.foot slides 4\d mm at 0\.\d+ s while it stands$/);
@@ -154,6 +160,11 @@ test('orc move suggests adjusting the imported skin when a joint squeezes it', (
   assert.match(moved, /Turn that joint less.*skin weights.*source/);
   assert.doesNotMatch(moved, /thick/);
   assert.match(advice(), /thick/);
+  // A line with a name of its own may be a weapon, and for that a zone is the cure. A limb never is one.
+  const called = (name) => advice((doc) => { for (const n of doc.nodes) if (n.name === 'upper' || n.name === 'lower') n.name = name(n.name); });
+  assert.match(called((n) => (n === 'upper' ? 'hammer' : 'axe')), /^If it is stiff, .* give it a zone of its own/);
+  assert.doesNotMatch(called((n) => `arm.L.${n}`), /zone/);
+  assert.doesNotMatch(moved, /zone/);
 });
 
 test('a joint that is torn off, and one that is turned over', () => {
