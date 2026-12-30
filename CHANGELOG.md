@@ -8,6 +8,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.5.0 (2026-12-30)
+
 ### New
 
 - `kit.dungeon(seed, plan)` makes rooms, doors, corridors and places to spawn. Draw and walk on the same blocks from `d.solids()`. Set `plan.floor` for the next floor.
