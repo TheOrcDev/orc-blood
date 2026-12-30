@@ -50,7 +50,7 @@ priv const NO_SPOT: u32 = 4294967295
 priv const UNSEEN: u32 = 4294967294
 priv const SIDE: u32 = 16
 /// Fields across and deep at most: 2 km of a world with cells of half a metre.
-priv const MOST_FIELDS: u32 = 256
+priv const MOST_WAY_FIELDS: u32 = 256
 /// Heights one above the other in one cell: floors, bridges, roofs.
 priv const MOST_FLOORS: u64 = 4
 /// So much room over the ground whoever walks needs, metres.
@@ -89,7 +89,7 @@ pub fn ways(solids: [Solid], radius: f32) -> Ways {
     }
     Ways { solids: all, radius, cell, from_x, from_z, across, deep, fields }
 }
-priv fn fields_in(metres: f32, wide: f32) -> u32 { (metres / wide).ceil().clamp(1.0, MOST_FIELDS.to_f32()).to_u32() }
+priv fn fields_in(metres: f32, wide: f32) -> u32 { (metres / wide).ceil().clamp(1.0, MOST_WAY_FIELDS.to_f32()).to_u32() }
 priv fn field_at(metres: f32, wide: f32) -> u32 { (metres / wide).floor().clamp(0.0, 1.0e6).to_u32() }
 
 /// How much room a body standing there has, from its middle to what is nearest, and which way leads away from that. Low things that one steps over
