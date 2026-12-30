@@ -89,6 +89,9 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code `0` is pass, `1
 
 ## Core rules
 
+Check fine edges at play size. Fixed medium lights up to 864 lines, high up to 1440 or the screen's own height if greater. The automatic pace can choose other sizes. Only an enlarged picture gets sharper edges.
+
+
 - A normal map wider than one pixel replaces the engine's grain on that material. A colour picture alone keeps the grain.
 - **Determinism:** `step` is always `1/60` s (`kit.STEP`). Never read a clock; seed all randomness with `kit.dice(seed, "name")`. `draw` starts with an empty `kit.Picture` and never mutates game state.
 - **Coordinates and HUD:** right-handed `+Y` up, `-Z` ahead, `+X` right, metres, CCW front faces, reverse-Z. Position HUD (`p.words`) in hundredths of `min(width, height)` (`size >= 4`), never pixels.

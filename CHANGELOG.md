@@ -10,6 +10,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Fixed medium now lights at most 864 lines and restores contrast as the picture grows to the screen. High stops drawing extra lines above 1440 and always covers the screen. The automatic pace keeps its steps.
+
 - Solid models and figures with normal maps can skip the surface patterns. A lamp out of reach and the sun behind a solid face take less work. Nothing to change in a game.
 
 - Model and figure textures make room on the graphics card when over budget. Returning to a room restores them from the same files. No game changes needed.

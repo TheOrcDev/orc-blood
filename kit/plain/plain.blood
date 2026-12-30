@@ -198,7 +198,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL${lens.SHARPEN_WGSL}$TONE_WGSL$FINISH_WGSL"), (EDGES, EDGES_WGSL.replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     p.out.shader(PAINTED_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${painted_shader()}")
@@ -229,7 +229,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + SHRINK, render.Pipeline { shader: SHADERS + SHRINK, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + GROW, render.Pipeline { shader: SHADERS + GROW, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 })
     p.out.pipeline(PIPELINES + FINISH, render.Pipeline { shader: SHADERS + FINISH, layouts: [FRAME_LAYOUT, FINISH_LAYOUT], targets: [.Rgba8], cull: 0 })
-    p.out.pipeline(PIPELINES + EDGES, render.Pipeline { shader: SHADERS + EDGES, layouts: [ONE_LAYOUT], targets: [.Screen], cull: 0 })
+    p.out.pipeline(PIPELINES + EDGES, render.Pipeline { shader: SHADERS + EDGES, layouts: [FRAME_LAYOUT, ONE_LAYOUT], targets: [.Screen], cull: 0 })
     let sides = if level == 0 { 16u32 } else if level == 1 { 32 } else { 48 }
     for m in [kit.box_mesh(), kit.ball_mesh(sides), kit.cylinder_mesh(sides), kit.plane_mesh()] { let _ = p.shape(m) }
     for i in 0..own.len() {
@@ -296,6 +296,8 @@ struct Ease {
     /// How large the light is worked out: at most so many times the screen, and at most this many pixels high.
     scale: f32
     high: f32
+    /// The chosen high level stays at least as large as the screen.
+    least: f32 = 0.0
     /// 0 plain surfaces, 1 with relief.
     detail: f32
     lamps: u64
@@ -307,8 +309,8 @@ struct Ease {
     laid: bool = true
 }
 priv const LOW: Ease = Ease { scale: 1.0, high: 100000.0, detail: 0.0, lamps: 4, looks: 4, corners: false }
-priv const MEDIUM: Ease = Ease { scale: 1.5, high: 1080.0, detail: 1.0, lamps: 12, looks: 8, corners: true }
-priv const HIGH: Ease = Ease { scale: 1.5, high: 100000.0, detail: 2.0, lamps: 16, looks: 12, corners: true }
+priv const MEDIUM: Ease = Ease { scale: 1.0, high: 864.0, detail: 1.0, lamps: 12, looks: 8, corners: true }
+priv const HIGH: Ease = Ease { scale: 1.5, high: 1440.0, least: 1.0, detail: 2.0, lamps: 16, looks: 12, corners: true }
 /// The steps of the pace. On an Apple M4 in Slipstream the light takes about 3 ms for each million pixels, and what is done
 /// for each pixel changes little. The painter begins on the third.
 priv const STEPS: [Ease; 8] = [
@@ -340,7 +342,7 @@ fn Painter.took(mut p: Painter, between: f32, work: f32) {
 }
 /// The size of the light for a screen of this size.
 fn Ease.size(e: Ease, wide: u32, high: u32) -> (u32, u32) {
-    let part = (e.high / high.to_f32()).min(e.scale)
+    let part = (e.high / high.to_f32()).min(e.scale).max(e.least)
     // a little larger than the screen costs time and shows nothing
     if part > 1.0 && part < 1.15 { part = 1.0 }
     (std.num.clamp((wide.to_f32() * part).to_u32(), 1, 8192), std.num.clamp((high.to_f32() * part).to_u32(), 1, 8192))
@@ -561,10 +563,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.lamp_count = lamp_count
     let lamps = floats_of(lit_by, picture.camera.at)
     let inner = p.ease.size(width, height)
-    if p.pace.is_none() {
-        // a level that somebody chose is never less than the screen
-        inner = (std.num.max(inner.0, std.num.min(width, 8192)), std.num.max(inner.1, std.num.min(height, 8192)))
-    }
     let (around, around_floats) = p.reflection_of(picture)
     let (detail, aspect) = (p.ease.detail, width.to_f32() / height.to_f32())
     if !frame_bytes_with(mut frame, picture, detail, p.glows, lamps, aspect, inner.0.to_f32(), inner.1.to_f32(), around_floats[0]) {
@@ -830,7 +828,8 @@ priv fn Painter.sprites(mut p: Painter, picture: kit.Picture) -> (u32, u32) {
 fn Painter.over(mut p: Painter, pipeline: u32, to: u32, mip: u32, from: u32, clear: Option<[f32; 4]>) {
     p.out.pass(2, [render.ColorTarget { texture: to, mip, clear }], .None)
     p.out.use_pipeline(PIPELINES + pipeline)
-    p.out.use_group(0, from)
+    if pipeline == EDGES { p.out.use_group(0, FRAME_GROUP) ; p.out.use_group(1, from) }
+    else { p.out.use_group(0, from) }
     p.out.draw(3, 1, 0, 0)
     p.out.end_pass()
 }

@@ -486,8 +486,8 @@ test "a material's name says what a corner is made of, unless it has pictures" {
     assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick, shaded: false }, kit.Vec3 {}) && float(b.view_of(), 19) == 34.0
 }
 
-test "a level that is chosen has a size of its own, never less than the screen" {
-    for (level, wide, high, w, h) in [(0u32, 1280u32, 720u32, 1280u32, 720u32), (1, 1280, 720, 1920, 1080), (1, 2560, 1440, 2560, 1440), (2, 2560, 1440, 3840, 2160)] {
+test "only fixed medium can be smaller than the screen" {
+    for (level, wide, high, w, h) in [(0u32, 1280u32, 720u32, 1280u32, 720u32), (1, 1280, 720, 1280, 720), (1, 1920, 1080, 1536, 864), (1, 1279, 719, 1279, 719), (2, 1920, 1080, 2560, 1440), (2, 3840, 2160, 3840, 2160)] {
         let p = Painter.new(level)
         p.prepare([])
         let made = [m.clone() for m in of(painted(mut p, a_picture(), wide, high), 4) if m[0] == LIGHT]
@@ -498,7 +498,7 @@ test "the pace changes the size of the light and nothing else, and only on the m
     let p = Painter.new(1)
     p.prepare([])
     let _ = painted(mut p, a_picture(), 1280, 720)
-    assert p.inner.0 == 1920 && p.inner.1 == 1080
+    assert p.inner.0 == 1280 && p.inner.1 == 720
     p.took(16.7, 5.0)
     let _ = painted(mut p, a_picture(), 1280, 720)
     assert p.inner.1 == 680
