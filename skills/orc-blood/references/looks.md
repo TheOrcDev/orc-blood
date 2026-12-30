@@ -86,3 +86,9 @@ Pick the closest preset and tune one number at a time:
 
 - Keep HUD sparse and legible (`size >= 4`, `5` for main counts). Place text on the quiet half of the frame (`kit.camera_beside` for title/end screens); back it with a tight dark glass box (`kit.rgb(0x101418).faded(0.7)`) whenever it sits over bright or busy scenery.
 - Capture and inspect **five large pictures** (`--size 1440x810`): title, active gameplay, win, loss, and a close-up of the hero/opponent. Name the three worst beginner tells in each pass, fix them, and re-inspect until none remain.
+
+For overlapping glass, put each pane in its own thing. The camera orders whole panes from far to near by the middle of each mesh.
+For a sheet seen from either side, set `doubleSided: true` on its material.
+For a grate or a leaf, use `MASK` with `alphaCutoff` (default 0.5). The holes let light through.
+Use `BLEND` for a visor on a figure. Its place among other panes goes by the middle of the pose.
+For a fringe on a figure, use `MASK` and `doubleSided`.

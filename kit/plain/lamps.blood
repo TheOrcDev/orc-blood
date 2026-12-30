@@ -160,7 +160,7 @@ fn Painter.lamp_passes<O: Others>(mut p: Painter, others: O, lamps: [Light], slo
             p.out.pass(1, [], .Some(render.DepthTarget { texture: LAMP_MAPS, layer, clear: .Some(1.0) }))
             p.out.use_group(1, LAMP_GROUPS + layer)
             if !here.is_empty() {
-                p.out.use_pipeline(PIPELINES + LAMP_SHADE)
+                let last = 0u32
                 p.out.use_group(0, FRAME_GROUP)
                 p.out.vertices(1, THINGS, 0)
                 // equal things that stand side by side are one draw
@@ -168,7 +168,7 @@ fn Painter.lamp_passes<O: Others>(mut p: Painter, others: O, lamps: [Light], slo
                 while k < here.len() {
                     let many: u64 = 1
                     while k + many < here.len() && here[k + many].mesh == here[k].mesh && here[k + many].thing == here[k].thing + many.to_u32() { many += 1 }
-                    p.mesh_draw(here[k].mesh, many.to_u32(), here[k].thing)
+                    last = p.draw_thing(Draw { mesh: here[k].mesh, count: many.to_u32(), first: here[k].thing, casting: 0 }, LAMP_SHADE, last)
                     k += many
                 }
             }

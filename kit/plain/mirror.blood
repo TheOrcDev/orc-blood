@@ -99,9 +99,8 @@ fn Painter.paint_mirror<O: Others>(mut p: Painter, others: O, picture: kit.Pictu
     p.out.use_group(1, p.light.group())
     p.out.use_group(3, INNER_GROUP)
     if !draws.is_empty() {
-        p.out.use_pipeline(PIPELINES + THING_ALONE)
         p.out.vertices(1, THINGS, 0)
-        for d in draws { p.surface_draw(d) }
+        p.draw_things(draws, THING_ALONE)
     }
     others.mirror(view, mut p)
     p.out.use_pipeline(PIPELINES + SKY)
