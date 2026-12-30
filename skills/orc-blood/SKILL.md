@@ -67,7 +67,7 @@ cd my-game
 | `see` | Pictures, a strip of pictures or a film, without a window or GPU (`--at`, `--from`, `--to`, `--strip`, `--film`) |
 | `play` | Plays written input from `plays/`, twice to prove determinism, and checks `expect` lines (`--auto --write` records a play) |
 | `speed` | Measures pictures a second and the processor's share on this computer's real graphics card. Loads the card fully: ask the person first, and never run it on a stranger's game |
-| `sound` | Makes the game's sounds and measures them (plus `.png` and `.wav` for named sounds); warns when `.preload(..)` exceeds 8 cues or 10 MB |
+| `sound` | Makes the game's sounds and measures them (plus `.png` and `.wav` for named sounds, showing non-`sfx` mixer channels); warns when `.preload(..)` exceeds 8 cues or 10 MB |
 | `make` | Makes a model, machine, or animated figure (`fn figure`) with baked pictures out of formulas in `models/`. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
 | `move` | Puts movements (`impl carve.Moves`) from `models/` onto an existing rigged `.glb` without overwriting it. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
 | `model` | Measures a `.glb` model or figure, checks how its clips move (sliding/slipping feet or hands, hanging/sunk feet, stretched/squeezed/folded/coarse skin, loop jumps/jolts), shows eight sides and animation clips |
@@ -90,6 +90,7 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code `0` is pass, `1
 ## Core rules
 - **Determinism:** `step` is always `1/60` s (`kit.STEP`). Never read a clock; seed all randomness with `kit.dice(seed, "name")`. `draw` starts with an empty `kit.Picture` and never mutates game state.
 - **Coordinates and HUD:** right-handed `+Y` up, `-Z` ahead, `+X` right, metres, CCW front faces, reverse-Z. Position HUD (`p.words`) in hundredths of `min(width, height)` (`size >= 4`), never pixels.
+- **Built-in rendering & physics:** sunlight with soft shadows, half-res SSAO (`medium`/`high`), dynamic internal resolution on live `medium` pages, and swept-sphere CCD for static solids run automatically; see [references/kit-and-conventions.md](references/kit-and-conventions.md).
 - **Upgrading an existing game:** only when asked, with the game clean in Git. Run `git -C orc-blood pull`, inspect with `orc upgrade`, then apply with `orc upgrade --yes`.
 
 ## Before you say that it is done

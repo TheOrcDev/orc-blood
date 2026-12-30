@@ -2,6 +2,20 @@
 // little-endian 32-bit words: code, how many words follow, and those words; object numbers are the game's own, 0 is the
 // screen. A stream that makes no sense is refused with a reason and never guessed at.
 export const FORMATS = [null, 'rgba8unorm', 'rgba8unorm-srgb', 'rgba16float', 'depth32float', 'r8unorm', 'rg16float', 'r16float'];
+const FORMAT_BYTES = { rgba8unorm: 4, 'rgba8unorm-srgb': 4, bgra8unorm: 4, rgba16float: 8, depth32float: 4, r8unorm: 1, rg16float: 4, r16float: 2 };
+function mipBytes(width, height, layers, mips, format) {
+  const bpp = Object.hasOwn(FORMAT_BYTES, format) ? FORMAT_BYTES[format] : 0;
+  if (!bpp) return 0;
+  let pixels = 0, w = width, h = height;
+  const cap = Math.min(mips, 32);
+  for (let i = 0; i < cap; i++) {
+    pixels += w * h;
+    if (w === 1 && h === 1) break;
+    w = Math.max(1, w >>> 1);
+    h = Math.max(1, h >>> 1);
+  }
+  return pixels * layers * bpp;
+}
 export const COMPARE = ['always', 'less', 'greater', 'greater-equal', 'equal'];
 export const SHAPES = ['float32x2', 'float32x3', 'float32x4', 'uint32', 'uint8x4', 'unorm16x4', 'snorm16x2'];
 export const NAMES = [, 'buffer', 'free', 'write_buffer', 'texture', , 'write_texture', 'sampler', 'shader', 'layout', 'group', 'pipeline', 'pass', 'use_pipeline', 'use_group', 'vertices', 'indices', 'draw', 'draw_indexed', 'end_pass', 'view', 'write_from_result', 'drop_result'];
@@ -25,7 +39,19 @@ export class Host {
     this.results = new Map();      // finished jobs that the game copies pictures from, by their number
     this.looking = [];             // answers of the shader compiler that are still to come
     this.runId = 0;
-    device.addEventListener('uncapturederror', ({ error }) => onProblem({ kind: 'card', text: error.message }));
+    this.textureBytes = 0;
+    this.screenBytes = 0;
+    this.bufferBytes = 0;
+    this.textureCount = 0;
+    this.bufferCount = 0;
+    this.peakWaitingBytes = 0;
+    this.oom = false;
+    device.addEventListener('uncapturederror', ({ error }) => {
+      if (this.oom) return;
+      const memory = error?.name === 'GPUOutOfMemoryError' || error?.constructor?.name === 'GPUOutOfMemoryError' || !!(globalThis.GPUOutOfMemoryError && error instanceof GPUOutOfMemoryError);
+      if (memory) this.oom = true;
+      onProblem({ kind: 'card', ...(memory && { memory: true }), text: error?.message || (memory ? 'out of graphics memory' : 'graphics card error') });
+    });
   }
   keep(ticket, bytes) { this.results.set(ticket, bytes); }
   get(id, kind) {
@@ -38,12 +64,24 @@ export class Host {
     if (!id || id >= 1 << 20) bad(`the object number ${id} is out of range`, 'Numbers go from 1 to 1048575; 0 is the screen.');
     if (this.objects.has(id)) bad(`the object number ${id} is taken by a ${this.objects.get(id).kind}`, 'Free the old one first, or make it only once and not in every picture.');
     this.objects.set(id, o);
+    if (o.kind === 'buffer') { this.bufferBytes += o.bytes ?? 0; this.bufferCount += 1; }
+    else if (o.kind === 'texture' && o.own) {
+      if (o.screen) this.screenBytes += o.bytes ?? 0;
+      else this.textureBytes += o.bytes ?? 0;
+      this.textureCount += 1;
+    }
   }
   free(id) {
     const o = this.get(id);
     o.buffer?.destroy();
     if (o.own) o.texture.destroy();
     this.objects.delete(id);
+    if (o.kind === 'buffer') { this.bufferBytes -= o.bytes ?? 0; this.bufferCount -= 1; }
+    else if (o.kind === 'texture' && o.own) {
+      if (o.screen) this.screenBytes -= o.bytes ?? 0;
+      else this.textureBytes -= o.bytes ?? 0;
+      this.textureCount -= 1;
+    }
   }
   /** Frees all that a game made. The next one gives the same numbers again. */
   clear() {
@@ -51,7 +89,16 @@ export class Host {
     for (const id of [...this.objects.keys()]) this.free(id);
     this.results.clear();
     this.looking.length = 0;
+    this.textureBytes = 0;
+    this.screenBytes = 0;
+    this.bufferBytes = 0;
+    this.textureCount = 0;
+    this.bufferCount = 0;
+    this.peakWaitingBytes = 0;
+    this.oom = false;
   }
+  /** Live GPU memory: `textureBytes` (model/sampled pictures), `screenBytes` (render targets: depth, shadows, glow, reflections), `bufferBytes`, and `peakWaitingBytes` (largest command-stream hand-over). */
+  memory() { return { textureBytes: this.textureBytes, screenBytes: this.screenBytes, bufferBytes: this.bufferBytes, textureCount: this.textureCount, bufferCount: this.bufferCount, peakWaitingBytes: this.peakWaitingBytes }; }
   format(code) { return code === 0 ? this.screenFormat : FORMATS[code] ?? bad(`there is no texture format ${code}`); }
   layer(id, layer, mip = 0) {
     const o = this.get(id, 'texture');
@@ -68,6 +115,7 @@ export class Host {
   }
   /** Plays one picture's commands and says what it drew. `stream` is four-byte aligned. */
   run(stream) {
+    if (stream.byteLength > this.peakWaitingBytes) this.peakWaitingBytes = stream.byteLength;
     const { device } = this, drawn = { passes: 0, draws: 0, instances: 0, triangles: 0 };
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2), f = new Float32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
     const encoder = device.createCommandEncoder();
@@ -83,7 +131,7 @@ export class Host {
         p = a + n;
         const payload = (at) => { if (w[at] > (a + n - at - 1) * 4) bad('its bytes are cut off'); return stream.subarray((at + 1) * 4, (at + 1) * 4 + w[at]); };
         switch (op) {
-          case 1: this.put(id, { kind: 'buffer', buffer: device.createBuffer({ size: w[a + 1], usage: w[a + 2] | GPUBufferUsage.COPY_DST }) }); break;
+          case 1: this.put(id, { kind: 'buffer', buffer: device.createBuffer({ size: w[a + 1], usage: w[a + 2] | GPUBufferUsage.COPY_DST }), bytes: w[a + 1] }); break;
           case 2: this.free(id); break;
           case 3: {
             const data = payload(a + 2), { buffer } = this.get(id, 'buffer');
@@ -95,8 +143,12 @@ export class Host {
           case 4: {
             const [, width, height, layers, mips, format, usage] = w.subarray(a, a + 7);
             if (!width || !height || !layers || !mips) bad(`texture ${id} is ${width} x ${height} with ${layers} layers and ${mips} sizes`, 'None of them may be 0.');
-            const texture = device.createTexture({ size: [width, height, layers], mipLevelCount: mips, format: this.format(format), usage: usage | GPUTextureUsage.COPY_DST });
-            this.put(id, { kind: 'texture', texture, own: true, view: texture.createView({ dimension: layers > 1 ? '2d-array' : '2d' }) });
+            const maxMips = Math.floor(Math.log2(Math.max(width, height))) + 1;
+            if (mips > maxMips) bad(`texture ${id} asks for ${mips} sizes, and ${width} x ${height} can have at most ${maxMips}`, 'A texture has at most floor(log2(max(width, height))) + 1 mip levels.');
+            const fmt = this.format(format);
+            const texture = device.createTexture({ size: [width, height, layers], mipLevelCount: mips, format: fmt, usage: usage | GPUTextureUsage.COPY_DST });
+            // Textures drawn into (GPUTextureUsage.RENDER_ATTACHMENT = 0x10: depth, shadows, glow, reflections) count in screenBytes.
+            this.put(id, { kind: 'texture', texture, own: true, screen: !!(usage & 0x10), view: texture.createView({ dimension: layers > 1 ? '2d-array' : '2d' }), bytes: mipBytes(width, height, layers, mips, fmt) });
             break;
           }
           case 6: device.queue.writeTexture({ texture: this.get(id, 'texture').texture, mipLevel: w[a + 1], origin: [0, 0, w[a + 2]] }, payload(a + 6), { bytesPerRow: w[a + 5], rowsPerImage: w[a + 4] }, [w[a + 3], w[a + 4], 1]); break;

@@ -1,0 +1,162 @@
+namespace figure
+
+/// A number from 0 to 1 that only looks like chance.
+priv fn dice(mut seed: u32) -> f32 { seed = seed.wrapping_mul(1664525u32).wrapping_add(1013904223u32) ; (seed >> 8).to_f32() / 16777216.0 }
+priv fn spread(mut seed: u32) -> model.Vec3 { v3(dice(mut seed) * 2.0 - 1.0, dice(mut seed) * 2.0 - 1.0, dice(mut seed) * 2.0 - 1.0) }
+/// Whether the turns really bring the bones to where it says they are.
+priv fn whole(root: model.Vec3, mid: model.Vec3, tip: model.Vec3, x: LimbTurn) -> bool {
+    let there = root.plus(x.upper.turned(mid.minus(root)))
+    there.minus(x.mid).length() < 0.0005 && there.plus(x.lower.turned(tip.minus(mid))).minus(x.tip).length() < 0.0005
+}
+
+test "a limb brings its tip within a millimetre of every place it can reach" {
+    let seed = 7u32
+    let tried = 0u32
+    for _ in 0..2000u32 {
+        let root = spread(mut seed)
+        let (mid, tip) = (root.plus(spread(mut seed).normalized().times(0.2 + 0.2 * dice(mut seed))), root)
+        tip = mid.plus(spread(mut seed).normalized().times(0.2 + 0.2 * dice(mut seed)))
+        let (a, b) = (mid.minus(root).length(), tip.minus(mid).length())
+        let far = (a - b).abs() + 0.02 + (0.94 * (a + b) - (a - b).abs() - 0.02) * dice(mut seed)
+        let to = root.plus(spread(mut seed).normalized().times(far))
+        for pole in [Option<model.Vec3>.None, .Some(spread(mut seed))] {
+            let .Some(x) = bend(root, mid, tip, to, pole, v3(0.0, -1.0, 0.0)) else { assert false ; continue }
+            assert x.tip.minus(to).length() < 0.001
+            assert whole(root, mid, tip, x)
+            // the middle joint stands on the side of the pole
+            if pole is .Some(p) { assert x.mid.minus(root).dot(p.slide(to.minus(root).normalized())) > -0.0001 }
+            tried += 1
+        }
+    }
+    assert tried == 4000
+}
+
+test "too far away it stretches softly, never all the way, and too near it folds" {
+    let (root, mid, tip) = (v3(0.0, 1.4, 0.0), v3(0.0, 1.1, 0.0), v3(0.0, 0.8, 0.05))
+    let (last, step): (f32, f32) = (0.0, 0.0)
+    for k in 0..400u32 {
+        let want = k.to_f32() * 0.005
+        let .Some(x) = bend(root, mid, tip, root.plus(v3(0.0, 0.0, want)), .None, v3(0.0, -1.0, 0.0)) else { assert false ; continue }
+        let far = x.tip.minus(root).length()
+        assert far < mid.minus(root).length() + tip.minus(mid).length() && whole(root, mid, tip, x)
+        if k > 5 { assert far >= last - 0.00001 ; step = std.f32.max(step, far - last) }
+        last = far
+    }
+    assert step < 0.0052
+    assert last > 0.599
+}
+
+test "what tells no way has one all the same: a place on the root, a straight limb, a pole along it, no number" {
+    let (root, down) = (v3(0.2, 1.4, 0.0), v3(0.0, -1.0, 0.0))
+    let straight = (v3(0.2, 1.1, 0.0), v3(0.2, 0.8, 0.0))
+    let nan: f32 = std.f32.NAN
+    for to in [root, v3(0.2, 0.9, 0.0), v3(0.2, 1.9, 0.0), v3(0.2, 1.4, 0.4), v3(1.0e8, 0.0, 0.0), v3(nan, 0.0, 0.0)] {
+        for pole in [Option<model.Vec3>.None, .Some(down), .Some(v3(0.0, 1.0, 0.0)), .Some(v3(0.0, 0.0, 0.0)), .Some(v3(nan, 1.0, 0.0))] {
+            for natural in [down, v3(0.0, 0.0, 0.0)] {
+                let .Some(x) = bend(root, straight.0, straight.1, to, pole, natural) else { assert false ; continue }
+                for y in [x.mid.x, x.mid.y, x.mid.z, x.tip.x, x.tip.y, x.tip.z, x.upper.w, x.lower.w] { assert y.is_finite() }
+                assert whole(root, straight.0, straight.1, x)
+            }
+        }
+    }
+    assert bend(root, root, straight.1, down, .None, down).is_none()
+}
+
+test "a hand led over the head and down again never tips its elbow over" {
+    let root = v3(0.18, 1.4, 0.0)
+    // hanging, nearly straight, as an arm does at rest
+    let (mid, tip) = (v3(0.20, 1.12, -0.01), v3(0.20, 0.86, 0.02))
+    let (was, most): (Option<LimbTurn>, f32) = (.None, 0.0)
+    for k in 0..361u32 {
+        // from the hip ahead and up, over the head to its other side, and down before the chest
+        let t = k.to_f32() / 360.0
+        let round = std.f32.PI * (1.0 - (2.0 * t - 1.0).abs())
+        let to = root.plus(v3(-0.25 * t, -round.cos() * 0.45, round.sin() * 0.4 + 0.08))
+        let way = to.minus(root)
+        let .Some(x) = bend(root, mid, tip, to, .None, elbow_way(way, 1.0)) else { assert false ; continue }
+        assert whole(root, mid, tip, x)
+        if was is .Some(w) { for (p, q) in [(x.upper, w.upper), (x.lower, w.lower)] { most = std.f32.max(most, 2.0 * model.acos(std.f32.min(p.dot(q).abs(), 1.0))) } }
+        was = .Some(x)
+    }
+    // a degree of the way each time; no joint may turn by more than six
+    assert most < 0.105
+}
+
+test "a reach follows the mixed pose, respects world size and leaves a hand holding itself alone" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    f.at = v3(3.0, 0.5, 1.0)
+    f.size = 0.5
+    let r = Reach { root: "mast", tip: "claw", to: v3(3.5, 1.2, 1.0) }
+    let a = Act { cues: [Cue { clip: "lift", at: 0.5 }] }
+    f.act(b, a)
+    let before = f.place(j(3))
+    a.reaches.push(r.clone())
+    f.act(b, a)
+    assert spot(f.place(j(3))).minus(r.to).length() < 0.001
+    a.reaches[0].on = .Some("claw")
+    f.act(b, a)
+    assert f.place(j(3)).m == before.m
+    a.reaches[0].on = .Some("foot")
+    a.reaches[0].to = v3(0.5, 0.7, 0.0)
+    f.act(b, a)
+    assert spot(f.place(j(3))).minus(r.to).length() < 0.001
+}
+
+test "a shin that carries its shoe bends towards the step without an ankle joint" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let feet = Feet { mark: b.mark, low: 0.0, tall: 2.0, legs: [
+        Leg { hip: 1, knee: .None, ankle: 2, joints: [1, 2, 3, 4], sole: [(2, 1.0, v3(0.0, -0.5, 0.0))] },
+    ] }
+    f.places[1] = model.Trs { move_by: v3(0.0, 1.0, 0.0) }.to_affine()
+    f.places[2] = model.Trs { move_by: v3(0.0, 0.5, 0.0) }.to_affine()
+    f.on_ground(b, feet, [.Plane { place: v3(0.0, 0.25, 0.0), up: v3(0.0, 1.0, 0.0) }])
+    assert close(feet.legs[0].at(f.places), v3(0.0, 0.25, 0.0))
+}
+
+test "empty floors and reaches leave the print and look unchanged" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let a = Act { cues: [Cue { clip: "lift", at: 0.3 }], gazes: [Gaze { joint: "lamp", to: v3(1.0, 0.0, 0.0) }] }
+    f.act(b, a)
+    let was = f.places.clone()
+    f.planted(b, a, b.feet())
+    for i in 0..was.len() { assert was[i].m == f.places[i].m }
+}
+
+test "a swinging foot clears a riser without a jump at the edge" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let feet = Feet { mark: b.mark, low: 0.0, tall: 1.8, legs: [
+        Leg { hip: 1, knee: .Some(2), ankle: 3, joints: [1, 2, 3], sole: [(3, 1.0, model.Vec3 {})] },
+    ] }
+    let previous = 0.10f32
+    for i in 0..41u32 {
+        let z = (i.to_f32() - 30.0) * 0.02
+        f.places[1] = model.Trs { move_by: v3(0.0, 1.0, z) }.to_affine()
+        f.places[2] = model.Trs { move_by: v3(0.0, 0.55, z + 0.10) }.to_affine()
+        f.places[3] = model.Trs { move_by: v3(0.0, 0.10, z) }.to_affine()
+        f.on_ground(b, feet, [.Box { middle: v3(0.0, 0.125, 0.5), half: v3(0.5, 0.125, 0.5), yaw: 0.0 }])
+        let height = feet.legs[0].at(f.places).y
+        assert (height - previous).abs() < 0.02
+        if z >= 0.0 { assert height > 0.34 }
+        previous = height
+    }
+}
+
+test "the sole rolls onto a ramp instead of changing its tilt all at once" {
+    let up = v3(0.0, 1.0, 0.0)
+    let floors: Vec<Floor> = [
+        .Box { middle: v3(0.0, -0.5, -0.5), half: v3(0.5, 0.5, 0.5), yaw: 0.0 },
+        .Plane { place: model.Vec3 {}, up: v3(0.0, 1.0, -0.466308) },
+    ]
+    let last = up
+    for k in 0..51u32 {
+        let at = v3(0.0, 0.0, k.to_f32() * 0.01 - 0.25)
+        let now = sole_up(floors, at, 0.0, 0.45, v3(0.0, 0.0, 0.2), if at.z <= 0.0 { up } else { v3(0.0, 1.0, -0.466308).normalized() })
+        assert now.minus(last).length() < 0.055
+        last = now
+    }
+    assert last.z < -0.42
+}

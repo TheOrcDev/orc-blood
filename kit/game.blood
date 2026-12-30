@@ -55,9 +55,9 @@ pub enum Made {
 }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv saves: Option<str> = .None, priv version: u32 = 0 }
+pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv saves: Option<str> = .None, priv version: u32 = 0 }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [], channels: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// For a game that aims: `.mouse(.Point).even()`. Then `point_x` has the same measure as `point_y`, halves of the picture's
 /// height, and `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)` goes through the arrow in a window of any shape.
@@ -85,6 +85,14 @@ pub fn About.add_models(move a: About, files: [str]) -> About {
     a
 }
 pub fn About.models(a: About) -> Vec<str> { a.models.clone() }
+/// Models and figures that may come while one plays, by their files, the soonest needed first: `.later(["cave.glb", "troll.glb"])`. The game
+/// begins without them. A picture that shows one before it is here waits for it, and the game with it. So `draw` must leave out what is far
+/// away or in another room: whoever hands over the whole world in every picture waits for all of it. Their numbers stay as they are.
+pub fn About.later(move a: About, files: [str]) -> About {
+    for f in files { a.laters.push(f.clone()) }
+    a
+}
+pub fn About.may_come_later(a: About) -> Vec<str> { a.laters.clone() }
 /// A picture of all that is round a place, for what is smooth to mirror instead of the sky: inside a hall, a ship or a cave.
 /// `.reflection("hall.jpg")`: a PNG or a JPEG below `assets/`, twice as wide as it is high, as a camera that sees all round
 /// makes it, ahead in its middle and straight up along its top. `p.reflect` chooses one by its number, in the order of these calls.
@@ -112,6 +120,15 @@ pub fn About.preloaded(a: About, name: str) -> bool {
     for p in a.preloads { if p == name { return true } }
     false
 }
+/// Puts a sound on a mixer channel: `.channel("music", .Music)`, `.channel("radio", .Dialogue)`, `.channel("rain", .Ambient)`.
+/// Default is `.Sfx`. Dialogue is never cut off by other channels and ducks music and ambient while it can be heard.
+pub fn About.channel(move a: About, name: str, channel: Channel) -> About { a.channels.push((name.clone(), channel)) ; a }
+/// The mixer channel `about` gave this sound, or `.Sfx` when none was named.
+pub fn About.sound_channel(a: About, name: str) -> Channel {
+    let ch = Channel.Sfx
+    for (n, c) in a.channels { if n == name { ch = c } }
+    ch
+}
 /// All that can be asked for: the kit's own, then the game's.
 pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     let out: Vec<(str, Made)> = []
@@ -124,9 +141,9 @@ pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     for (name, made) in a.sounds { out.push((name.clone(), made.clone())) }
     out
 }
-/// What a `retune` or `preload` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
+/// What a `retune`, `preload` or `channel` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
 /// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`), `like` (its `like` is an
-/// `.Own`, and only the kit's can be built on) or `preload` (no sound of that name).
+/// `.Own`, and only the kit's can be built on), `preload` (no sound of that name) or `channel` (no sound of that name).
 pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for (what, tone) in a.tones {
@@ -140,6 +157,11 @@ pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
         let found = false
         for (known, _) in all { if known == name { found = true } }
         if !found { out.push((name.clone(), "preload")) }
+    }
+    for (name, _) in a.channels {
+        let found = false
+        for (known, _) in all { if known == name { found = true } }
+        if !found { out.push((name.clone(), "channel")) }
     }
     out
 }
@@ -177,6 +199,7 @@ pub fn About.json(a: About) -> str {
     if a.touch { w.key("touch") ; w.bool(true) }
     if a.modifiers { w.key("modifiers") ; w.bool(true) }
     if !a.font.is_empty() { w.key("font") ; w.str(a.font) }
+    if !a.laters.is_empty() { w.key("later") ; w.bool(true) }
     // a version that can't be is told by a name that can't be, and the host refuses it
     if a.saves is .Some(id) { w.key("saves") ; w.str(if a.version < 1 { "" } else { id }) }
     w.end_object()
@@ -340,13 +363,18 @@ pub fn Run.eye<G: Game>(mut r: Run<G>) -> Camera {
     if r.seen != r.steps + 1 { r.picture(1.0) }
     r.free ?? r.camera
 }
-/// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
-pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
+/// The picture as the game gave it, for tools that must leave the camera and problems alone.
+pub fn Run.preview<G: Game>(r: Run<G>, between: f32) -> Picture {
     let p = Picture.new()
     p.words.own_letters = r.own_letters
     p.between = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
     p.time = ((r.steps.to_f64() - 1.0 + p.between.to_f64()).max(0.0) * STEP.to_f64()).to_f32()
     r.game.draw(mut p)
+    p
+}
+/// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
+pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
+    let p = r.preview(between)
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
     if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.lines.len() > 0 {
