@@ -25,6 +25,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `velocity.on_plane(normal)` gives the part of a velocity along a slope or wall.
 - Live sound out of the game's own numbers, without recordings. `.recipe("motor", kit.loop_of(2.0).hum(..).rush(..))` in `about` makes a sound (`kit/recipe.blood`); `kit.How` has `side`, `below`, `above`, `ring`, `fade_in`, `fade_out`, `late`, `long` and `who`, and a held sound follows them without a jump; `s.note` and `kit.tempo` play music in time, `s.scatter` strews many little sounds (`engine/kit/README.md`, "Sound"). Games that use none of it sound as before.
 - On an iPhone the page asks that a game be heard also with the switch on silent. It holds for every game that asks for a sound, and other music on that phone stops meanwhile. Not tried on a real iPhone.
+- `kit.PackGrid` fits, moves and rotates rectangular items in a bag. Saves keep item ids and reject overlaps.
 
 ### Mended
 
