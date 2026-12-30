@@ -26,7 +26,8 @@
   out.normal = figure_normal(r, c.normal);
   out.color = paint.rgb * look.rgb;
   out.glow = shine.rgb * look.rgb * MADE_TO_SHINE * max(1.0 + look.a, 0.0);
-  out.uv = uv;
+  // a file that was made for the wind stands still as a figure
+  out.uv = select(uv, vec2f(uv.x, -1.0), uv.y <= WIND_MARK);
   out.surface = vec2f(paint.a, shine.a);
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm
   out.within = corner * long;

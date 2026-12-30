@@ -94,7 +94,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1344
+priv const FRAME_BYTES: u64 = 1376
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -223,10 +223,10 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
-    p.out.shader(PAINTED_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${painted_shader()}")
+    p.out.shader(PAINTED_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${painted_shader()}")
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
     let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4)] }
     // where a pass before it has made the depth, only what is really seen is lit
@@ -238,7 +238,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.side_pipelines(GLASS, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
     if before {
         let form = render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) }
-        p.out.shader(OPEN_SHADER, "$FRAME_WGSL${lens.NORMAL_WGSL}${open_form()}")
+        p.out.shader(OPEN_SHADER, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}${open_form()}")
         p.out.pipeline(PIPELINES + FORM, form)
         form.shader = OPEN_SHADER
         p.out.pipeline(OPEN_FORM, form)
@@ -282,8 +282,9 @@ priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
         for v in m.corners[i] { b.push_u32_le(v.to_bits()) }
         let own = if i < m.paints.len() && m.paints[i].is_finite() { m.paints[i] } else { kit.vec3(1.0, 1.0, 1.0) }
         own = kit.vec3(own.x.clamp(0.0, 16.0), own.y.clamp(0.0, 16.0), own.z.clamp(0.0, 16.0))
-        // no place in a picture, its colour, and a roughness of -1: the thing says it
-        for v in [0.0f32, 0.0, own.x, own.y, own.z, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
+        // no place in a picture but how the wind takes it, its colour, and a roughness of -1: the thing says it
+        let mark = if i < m.winds.len() { wind_mark(m.winds[i]) } else { 0.0 }
+        for v in [if mark < 0.0 { -1.0f32 } else { 0.0 }, mark, own.x, own.y, own.z, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
     }
     p.mesh(b.view_of(), m.indices)
 }
@@ -448,7 +449,7 @@ fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
 fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
     while p.models.len() <= n { p.models.push([]) ; p.shines.push([]) }
     p.shines[n] = shines_of(m)
-    for i in 0..m.materials.len() { if !has_pictures(m, i) { p.brings(kit.Stuff.from_name(m.materials[i].name)) } }
+    for i in 0..m.materials.len() { if !has_pictures(m, i) && !is_thin(m.materials[i].name) { p.brings(kit.Stuff.from_name(m.materials[i].name)) } }
     // a picture that several materials show in the same way is decoded once: colours, normals, and all the others
     let tickets: Vec<Option<u64>> = Vec.filled(m.images.len() * 3, Option<u64>.None)
     for piece in pieces(m) {
@@ -633,6 +634,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level }))
     let focus = opening(picture)
     let _ = put(mut frame, focus)
+    let _ = put(mut frame, wind_floats(picture))
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -662,7 +664,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 if p.glassy[m] { thing.opens = false }
                 if thing_bytes(mut bytes, thing, picture.camera.at) {
                     if thing.opens && focus[3] > 0.0 { opens = true }
-                    let block = block_of(picture.things[i], p.boxes[m])
+                    let block = blown_block(picture.things[i], p.boxes[m], wind_reach(picture.wind, picture.things[i].sway))
                     if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block)) }
                     blocks.push(block)
                     whose.push(i)
@@ -1079,9 +1081,26 @@ fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
     let at = t.at.minus(eye)
     let color = t.color.light()
     // `max` would hide a size that is none
-    if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return false }
+    if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite() && t.sway.is_finite()) { return false }
+    // its look, 0 to 31; 32 more when no shadow falls on it, 64 when it opens; from 128 on how far the wind takes it, in millimetres
+    let last = (look_of(t) + (t.sway.clamp(0.0, 100.0) * 1000.0).to_u32() * 128).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })
     put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0, look_of(t).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })])
+        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0, last])
+}
+
+/// The frame's last two rows: which way the wind blows, how strong and how gusty, and where the camera is in the world.
+fn wind_floats(p: kit.Picture) -> [f32; 8] {
+    let (way, eye) = (p.wind.way.level().unit_or(kit.RIGHT), p.camera.at)
+    if !(way.is_finite() && p.wind.strong.is_finite() && p.wind.gusts.is_finite() && eye.is_finite()) { return [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    [way.x, way.z, p.wind.strong.clamp(0.0, 4.0), p.wind.gusts.clamp(0.0, 1.0), eye.x, eye.y, eye.z, 0.0]
+}
+/// No corner goes further than this, metres: the largest that each part of `swayed` in wind.wgsl can be, all together.
+fn wind_reach(w: kit.Wind, sway: f32) -> f32 {
+    if !(sway > 0.0 && w.strong > 0.0) { return 0.0 }
+    let (blow, sway) = (w.strong.min(4.0), sway.min(100.0))
+    let swing = 0.25 + 0.75 * blow
+    let leans = sway * (blow * 0.62 + swing * 0.41)
+    leans + leans * leans * 0.5 / 0.3 + sway * swing * 0.96 + 0.044 * (0.12 + 0.88 * blow)
 }
 
 /// In the same metres from the eye as the things. Nothing opens for a point behind it.
