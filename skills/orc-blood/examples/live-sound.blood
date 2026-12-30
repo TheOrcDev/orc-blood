@@ -1,0 +1,164 @@
+/// Bench: a motor that answers the throttle, a pan that sizzles, a bowl that fills, and music that follows all of it.
+/// Every sound is a recipe in `about`; there is no recording. Complete `impl kit.Game for Play` (Blood 0.0.26, pure `caps: []`).
+/// In a new game, place this in `game/game.blood` and leave `game/web.blood` untouched.
+namespace game
+
+// Actions, in the order declared in `about()`.
+const THROTTLE: u32 = 0
+const HEAT: u32 = 1
+const POUR: u32 = 2
+const BAND: u32 = 3
+
+// The game's own sounds, in the order declared in `about()`.
+const MOTOR: u32 = 0
+const LOAD: u32 = 1
+const TYRES: u32 = 2
+const STONE: u32 = 3
+const PAN: u32 = 4
+const SPIT: u32 = 5
+const STREAM: u32 = 6
+const BUBBLE: u32 = 7
+const PLUCK: u32 = 8
+const BASS: u32 = 9
+const BRUSH: u32 = 10
+const DRUM: u32 = 11
+
+const WHITE: kit.Color = kit.Color { r: 246, g: 240, b: 228 }
+/// Half tones from the pluck's own D: four chords, a bar each.
+const CHORDS: [[i32; 4]; 4] = [[0, 5, 8, 12], [-2, 3, 7, 10], [-4, 3, 5, 8], [-5, 2, 4, 9]]
+/// Which of the four a sixteenth plays, 9 is none.
+const PICKS: [u8; 16] = [0, 9, 1, 2, 9, 3, 9, 2, 1, 9, 3, 9, 2, 9, 1, 9]
+
+pub struct Play {
+    /// Turns of the motor and how hard it works, both 0 to 1. The second jumps ahead of the first: that is what throttle sounds like.
+    turns: f32
+    load: f32
+    heat: f32
+    /// How much runs into the bowl, and how full it is.
+    flow: f32
+    full: f32
+    band: bool
+    tempo: kit.Tempo
+    bars: u64
+    wheel: f32
+}
+
+fn toward(x: f32, to: f32, a_second: f32) -> f32 { let d = a_second * kit.STEP ; x + (to - x).clamp(-d, d) }
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Bench")
+            .action("throttle", ["KeyW", "ArrowUp"])
+            .action("heat", ["KeyF"])
+            .action("pour", ["KeyB"])
+            .action("band", ["KeyN"])
+            // Two for the motor: its hum, and its breath under load. The game mixes them.
+            .recipe("motor", kit.loop_of(2.0).hum(kit.Hum { hz: 58.0, rich: 0.95, loud: 0.7 }).rush(kit.Rush { hz: 420.0, loud: 0.8, beat: 58.0, deep: 0.8 }))
+            .recipe("load", kit.loop_of(2.0).hum(kit.Hum { hz: 116.0, rich: 0.95, loud: 0.35 }).rush(kit.Rush { hz: 1500.0, loud: 0.7, beat: 116.0, deep: 0.8 }).rush(kit.Rush { hz: 480.0, loud: 0.6, beat: 58.0, deep: 0.6 }))
+            .recipe("tyres", kit.loop_of(4.0).rush(kit.Rush { hz: 900.0, loud: 0.5, wave: 3.0, far: 0.25 }).grains(kit.Grains { many: 2400, hz: 700.0, to: 3200.0, long: 0.006, noise: 0.9 }))
+            .recipe("stone", kit.once(0.09).strike(kit.Strike { of: .Stone, hz: 1150.0, ring: 0.03, loud: 0.5 }).air(kit.Air { hz: 2600.0, to: 900.0, down: 0.03, loud: 0.5 }))
+            // The pan's bed is thousands of tiny bursts over a little air: air alone would be a leaking tyre.
+            .recipe("pan", kit.loop_of(5.0).grains(kit.Grains { many: 9000, hz: 2600.0, to: 9500.0, long: 0.004, noise: 0.92 }).rush(kit.Rush { hz: 5200.0, loud: 0.1, wave: 2.0, far: 0.3 }))
+            .recipe("spit", kit.once(0.07).grains(kit.Grains { many: 7, over: 0.035, hz: 1800.0, to: 6500.0, long: 0.007, noise: 0.75, thin: 0.6 }))
+            .recipe("stream", kit.loop_of(4.0).grains(kit.Grains { many: 1500, hz: 420.0, to: 1900.0, long: 0.022, rise: 1.25, noise: 0.12 }).rush(kit.Rush { hz: 1300.0, loud: 0.16, wave: 4.0, far: 0.35 }).rate(.Half))
+            .recipe("bubble", kit.once(0.12).slide(kit.Slide { hz: 420.0, to: 700.0, within: 0.08, up: 0.006, down: 0.07 }).rate(.Half))
+            .recipe("pluck", kit.once(1.8).strike(kit.Strike { of: .String, hz: 293.66, ring: 1.6, bright: 0.55 }).air(kit.Air { hz: 2200.0, down: 0.012, loud: 0.12 }).room(0.25))
+            .recipe("bass", kit.once(1.4).strike(kit.Strike { of: .String, hz: 73.42, ring: 1.3, bright: 0.7, up: 0.004 }).rate(.Quarter))
+            .recipe("brush", kit.once(0.16).air(kit.Air { up: 0.012, down: 0.11, hz: 5200.0, to: 3800.0, narrow: 0.6 }))
+            .recipe("drum", kit.once(0.4).slide(kit.Slide { hz: 130.0, to: 52.0, within: 0.05, down: 0.3, rich: 0.25 }).air(kit.Air { hz: 1100.0, down: 0.02, loud: 0.35 }))
+            .channel("pluck", .Music).channel("bass", .Music).channel("brush", .Music).channel("drum", .Music)
+            .preload("pluck").preload("bass")
+    }
+
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+
+    fn start(_seed: u64, _detail: u32) -> Self {
+        Play { turns: 0.0, load: 0.0, heat: 0.0, flow: 0.0, full: 0.0, band: true, tempo: kit.tempo(92.0, 4), bars: 0, wheel: 0.0 }
+    }
+
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        let gas = if i.holds(THROTTLE) { 1.0f32 } else { 0.0f32 }
+        g.load = toward(g.load, gas, 9.0)
+        g.turns = toward(g.turns, gas, if gas > 0.0 { 0.55 } else { 0.4 })
+        g.heat = toward(g.heat, if i.holds(HEAT) { 1.0 } else { 0.0 }, 0.4)
+        g.flow = toward(g.flow, if i.holds(POUR) && g.full < 1.0 { 1.0 } else { 0.0 }, 8.0)
+        g.full = (g.full + g.flow * kit.STEP / 3.5).min(1.0)
+        if !i.holds(POUR) { g.full = toward(g.full, 0.0, 0.15) }
+        if i.pressed(BAND) { g.band = !g.band }
+        g.wheel += g.turns * 0.5
+
+        // A held sound glides wherever the numbers go, so nothing here has to be smoothed for the ear.
+        if g.turns > 0.0 || g.load > 0.0 {
+            let pitch = 0.75 + 1.9 * g.turns
+            s.hold(.Own(MOTOR), kit.How { loud: 0.3 + 0.12 * g.turns, pitch, below: 500.0 + 3500.0 * g.turns, side: -0.25, fade_in: 0.2, fade_out: 0.5 })
+            s.hold(.Own(LOAD), kit.How { loud: 0.04 + 0.42 * g.load * (0.4 + 0.6 * g.turns), pitch, below: 900.0 + 8000.0 * g.load, side: -0.25, fade_out: 0.3 })
+            s.hold(.Own(TYRES), kit.How { loud: 0.3 * g.turns * g.turns, pitch: 0.7 + 0.6 * g.turns, below: 1200.0 + 5000.0 * g.turns })
+            s.scatter(.Own(STONE), 22.0 * g.turns * g.turns, kit.How { loud: 0.3 }, kit.Spread { pitch: 0.7, loud: 0.8, side: 0.8 })
+        }
+        if g.heat > 0.0 {
+            s.hold(.Own(PAN), kit.How { loud: 0.06 + 0.3 * g.heat, pitch: 0.85 + 0.2 * g.heat, below: 3500.0 + 12000.0 * g.heat, side: 0.3, fade_in: 0.4, fade_out: 0.6 })
+            s.scatter(.Own(SPIT), 2.0 + 24.0 * g.heat * g.heat, kit.How { loud: 0.12 + 0.4 * g.heat, side: 0.3 }, kit.Spread { pitch: 0.6, loud: 0.85, side: 0.25 })
+        }
+        if g.flow > 0.0 {
+            // The hollow above the water gets shorter: its tone climbs, and one hears how full the bowl is.
+            let hollow = 260.0 * (5.0f32).pow(g.full)
+            s.hold(.Own(STREAM), kit.How { loud: 0.4 * g.flow, ring: hollow, narrow: 5.0, side: 0.1, fade_in: 0.08, fade_out: 0.15 })
+            s.scatter(.Own(BUBBLE), 14.0 * g.flow, kit.How { loud: 0.22, pitch: 0.8 + 0.9 * g.full, side: 0.1 }, kit.Spread { pitch: 0.5, loud: 0.8, side: 0.2 })
+        }
+        g.music(mut s)
+    }
+
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.0, 2.7, 5.6), kit.vec3(0.0, 0.55, 0.0), 42.0)
+        p.solid(kit.block(kit.vec3(0.0, -0.25, 0.0), kit.vec3(40.0, 0.5, 40.0)), kit.rgb(0x6B5847))
+        let round = kit.turn_about(kit.AHEAD, std.f32.HALF_PI)
+        p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(-2.0, 0.75, 0.0), size: kit.vec3(1.5, 0.5, 1.5), turn: kit.turn_about(kit.RIGHT, -g.wheel).then(round), color: kit.rgb(0x2B2B2E) })
+        for k in 0..5u64 {
+            let a = g.wheel + k.to_f32() * std.f32.TAU / 5.0
+            p.ball(kit.vec3(-1.72, 0.75 + 0.45 * a.cos(), 0.45 * a.sin()), 0.09, kit.rgb(0xD9A441))
+        }
+        p.cylinder(kit.vec3(0.0, 0.06, 0.0), 0.95, 0.12, kit.rgb(0x3A3A3F))
+        p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(0.0, 0.14, 0.0), size: kit.vec3(1.6, 0.05, 1.6), color: kit.rgb(0xE2622B), glow: 1.6 * g.heat })
+        p.cylinder(kit.vec3(2.0, 0.3, 0.0), 0.8, 0.6, kit.rgb(0xE9E1D0))
+        p.cylinder(kit.vec3(2.0, 0.33 + 0.3 * g.full, 0.0), 0.7, 0.04, kit.rgb(0xC77B2F))
+        if g.flow > 0.0 { p.cylinder(kit.vec3(2.0, 1.6, 0.0), 0.05 * g.flow, 2.4, kit.rgb(0xD98F3E)) }
+
+        for (x, name, full, color) in [(4.0f32, "W  motor", g.turns, 0xD9A441u32), (36.0, "F  pan", g.heat, 0xE2622B), (68.0, "B  bowl", g.full, 0xC77B2F)] {
+            p.words.text(.BottomLeft, x, 9.0, 4.0, WHITE, name)
+            p.words.bar(.BottomLeft, x, 4.0, 26.0, 2.2, full, kit.rgb(color))
+        }
+        p.words.text(.TopLeft, 4.0, 4.0, 4.0, WHITE, if g.band { "N  music, bar ${g.bars + 1}" } else { "N  no music" })
+    }
+
+    fn state(_g: Self) -> kit.State { .Playing }
+
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.number("turns", g.turns)
+        n.number("heat", g.heat)
+        n.number("full", g.full)
+        n.count("bars", g.bars.to_i64())
+        n.flag("band", g.band)
+    }
+}
+
+/// The more goes on at the bench, the more of the band plays.
+fn Play.music(mut g: Play, mut s: kit.Sound) {
+    let busy = g.turns.max(g.heat).max(g.flow)
+    // it counts on while it is silent, and comes back in where it would be
+    let .Some(t) = g.tempo.step() else { return }
+    g.bars = t.bar
+    if !g.band { return }
+    let (chord, sixteenth) = (CHORDS[t.bar % 4], t.beat * 4 + t.part)
+    let pick = PICKS[sixteenth]
+    if pick < 9 {
+        let strong = if t.part == 0 { 0.34f32 } else { 0.24f32 }
+        s.note(.Own(PLUCK), kit.How { late: t.late, pitch: kit.semitones(chord[pick.to_u64()].to_f32()), loud: strong, side: -0.3 + 0.2 * pick.to_f32() })
+    }
+    // three strings at once, on the first beat of every bar
+    if sixteenth == 0 { for k in 0..3u64 { s.note(.Own(PLUCK), kit.How { late: t.late, pitch: kit.semitones(chord[k].to_f32() - 12.0), loud: 0.2 }) } }
+    if sixteenth == 0 || sixteenth == 10 { s.note(.Own(BASS), kit.How { late: t.late, pitch: kit.semitones(chord[0].to_f32()), loud: 0.5, long: if sixteenth == 0 { 0.8 } else { 0.35 }, fade_out: 0.12 }) }
+    if busy > 0.05 && t.part % 2 == 0 { s.note(.Own(BRUSH), kit.How { late: t.late, loud: (if t.beat % 2 == 1 && t.part == 0 { 0.3f32 } else { 0.13f32 }) * busy.min(0.6) / 0.6, side: 0.2 }) }
+    if busy > 0.4 && (sixteenth == 0 || sixteenth == 7 || sixteenth == 8) { s.note(.Own(DRUM), kit.How { late: t.late, loud: 0.5 }) }
+}
