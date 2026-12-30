@@ -280,13 +280,16 @@ pub fn Keypad.draw(k: Keypad, mut w: Words) {
 priv fn dial_distance(value: f32, target: u32, stops: u32) -> f32 {
     let s = stops.to_f32()
     let raw = (value - target.to_f32()).abs()
-    raw.min(s - raw)
+    if s > raw { raw.min(s - raw) } else { raw }
 }
 
 priv fn dial_closeness(value: f32, stage: u32, targets: Vec<u32>, stops: u32) -> f32 {
     if stage.to_u64() >= targets.len() { return 0.0 }
     dial_distance(value, targets[stage.to_u64()], stops)
 }
+
+/// The number the dial shows: the stop it is nearest to. So whoever sees the right number is always within the tolerance of it.
+priv fn dial_shown(value: f32, stops: u32) -> u32 { (value + 0.5).floor().to_u32() % std.num.max(stops, 1) }
 
 priv fn two_digits(n: u32) -> str {
     if n < 10 { "0$n" } else { "$n" }
@@ -327,7 +330,7 @@ pub fn DialLock.step(mut d: DialLock, turn_axis: f32, confirm: bool) -> LockStat
     if !next.is_finite() || next >= stops_f || next < 0.0 { next = 0.0 }
     d.value = next
 
-    let tick = d.value.floor().to_u32() % d.stops
+    let tick = dial_shown(d.value, d.stops)
     let ticked = tick != d.last_tick
     d.last_tick = tick
     d.closeness = dial_closeness(d.value, d.stage, d.targets, d.stops)
@@ -394,8 +397,7 @@ pub fn DialLock.draw(d: DialLock, mut w: Words) {
     }
     w.text(.Middle, 0.0, -7.5, 4.0, rgb(0x9BA6B2), dir_hint)
 
-    let stop = d.value.floor().to_u32() % d.stops
-    w.text(.Middle, 0.0, -0.5, 6.5, if d.opened { rgb(0x78E08F) } else { rgb(0xE9E4D8) }, two_digits(stop))
+    w.text(.Middle, 0.0, -0.5, 6.5, if d.opened { rgb(0x78E08F) } else { rgb(0xE9E4D8) }, two_digits(dial_shown(d.value, d.stops)))
 
     let half = (d.stops.to_f32() * 0.5).max(1.0)
     let nearness = if d.opened { 1.0 } else { (1.0 - d.closeness / half).clamp(0.0, 1.0) }
