@@ -8,6 +8,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.4.0 (2026-12-30)
+
 ### Breaks
 
 - `orc make` and `orc move`: whoever stands upright on two legs walks and runs with another trunk. Walking, the chest follows the hips a quarter of a round later; running, the shoulders turn much further than the hips; the head looks ahead. Free arms bend at the elbow, go further back than ahead, and bring the hand in before the body. Who holds something with both hands keeps the shoulders steadier in a run. A model that is made already stays as it is. If you make one again whose `.GoWith` turns chest, hips, neck or arms, look at its walk and run: your `.Turn` adds to these movements now.
@@ -56,6 +58,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc see` reports GPU and WASM memory weight (`drawn.memory` in `--json`: `textureBytes`, `screenBytes` for render targets and shadow maps, `bufferBytes`, `wasmBytes`, `peakWaitingBytes` for the largest command-stream hand-over, and header-estimated `heaviestModels` for loaded `.glb` files), `orc check` emits a `LOOK` hint when estimated model weight exceeds initial GPU thresholds on any quality level, and `docs/looks.md` notes the unpacked GPU cost of 1024 and 2048 pictures.
 - `orc make` and `orc move` say when the clang of this computer has a known fault, and which version mends it.
 - [A hammer in both hands](carve/example/warrior.md) shows how one hand slides down the shaft as a figure strikes and both let go as it falls.
+- More figures made of formulas, with the game that moves them, in [carve/example](carve/example/README.md): a dock crane, a snake and a cat. And a practice yard in `kit/example/yard`, with a crowd that finds its way, hits that are felt and named scenes.
+- `game/web.blood` has seven exports more: `orc_scene`, `orc_spare`, `orc_waits`, `orc_calm`, `orc_inspect`, `orc_save` and `orc_load`. `orc upgrade` brings them. Did you change that file yourself, then take them over from `.orc/upgrade/game/web.blood`; without them the game runs as before.
 
 ### Mended
 
@@ -63,7 +67,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc make` and `orc move`: when a hand is turned about the length of its forearm, the forearm takes half of it, and the skin at the wrist is no longer wrung alone. The hand lies as before.
 - `orc make` and `orc move`: an arm whose elbow was bent backward, or that was turned over, no longer flips within one moment when its hand takes hold or lets go in an `.Act`.
 - `orc make` and `orc move`: a shoulder that goes along with its hand moves round the inner end of its collarbone and as far as that is long, no longer straight and by the length of the arm.
-- Smooth metal no longer picks up a second blue tint from the sky. A joint stretching the skin across a fold could make white specks there.
+- Smooth metal no longer picks up a second blue tint from the sky. So in a game made before, gold looks warmer and a bright blade darker: look at your metal after `orc upgrade`. A joint stretching the skin across a fold could make white specks there.
 - Plain-language out-of-memory errors in the browser and tools: WASM memory exhaustion (trap code 7 at 512 MB or above, failed `blood_alloc`, worker OOM, or JS buffer allocation failure) and WebGPU `GPUOutOfMemoryError` (deduplicated after the first error) show a clear player message with a clickable link to reopen in lower quality (preserving `seed` and other query parameters) or advice to close other tabs on `low`, while `orc play`, `orc see`, and `orc check` report live memory bytes and the heaviest loaded `.glb` model. `device.lost` keeps its base wording and adds the lower-quality suggestion only when live GPU bytes are at or above the level threshold.
 - Figures respect `MASK` and light the back of a `doubleSided` material from its own side.
 - Figures now show glass (`BLEND`) in the same pass as panes on models.
