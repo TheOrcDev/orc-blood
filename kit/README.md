@@ -232,6 +232,12 @@ Open **Controls** in the bottom right corner with a click, Tab and Enter, or Sel
 
 `.thumbs([JUMP, FIRE])` puts a stick (when actions use the directions of the pad) and a key for each of these actions on a phone's screen, the first the largest, six at most. A key shows its action's name, so call it `jump` and not `key_3`. With `.mouse(.Look)` a finger beside them turns the view. While the stick and keys are up, Controls sits on the right edge below the top corner. Keep words out of its way (18 to 30 units down) and out of the lower corners. Give `begin` (in a `.mouse(.Look)` title that begins on a click) and a restart a key, too. `.touch()` may stand beside it: a finger beside the stick and keys aims and is `Mouse0`, also while another thumb plays. `orc see` doesn't show the stick and the keys. The stick and a key were tried on one real phone, the finger that turns the view only in a browser that plays a phone.
 
+## A notch, a home bar and a crash
+
+The page sees to these, and a game does nothing for them. On a phone the picture goes on behind the notch and the home bar, and words at an edge, the stick, the keys and Controls move in. So a word at an edge may lie further in than `orc see` shows, and one in `.Middle` doesn't move with it: fix what belongs together to the same corner. A game with `.mouse(.Point)` or `.touch()` has its whole picture clear of them, so that `kit.over_at` is right. We tried it in a browser that plays a phone, and on no real one.
+
+A published game that crashes, or loses the graphics card, begins again by itself from its last save, twice in a row at most. So write `save` for a longer game: without one it begins at its beginning. `orc open` stops at the first crash and says why.
+
 ## Not in it
 Things that fall and stack.
 
