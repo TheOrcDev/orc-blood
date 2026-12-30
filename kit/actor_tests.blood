@@ -396,6 +396,51 @@ test "placement and the first step after a jump leave no prints along the gap" {
     }
 }
 
+test "a fresh hand starts there, follows a moving handle and fades away" {
+    let a = actor("fox.glb", 1.0, HOME)
+    a.bend("arm", UP)
+    a.reach_on("arm", "hand", "haft", HOME)
+    a.step(HOME, AHEAD)
+    assert a.seen(0.0).reaches[0].much == 1.0
+    a.reach_on("arm", "hand", "haft", HOME.plus(UP))
+    a.step(HOME, AHEAD)
+    assert a.seen(0.5).reaches[0].to == HOME.plus(UP.times(0.5))
+    a.stop_reach("arm")
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).reaches[0].much < 1.0
+    for _ in 0..16 { a.step(HOME, AHEAD) }
+    assert a.seen(1.0).reaches.is_empty() && a.joint_names().len() == 3
+    a.reach("arm", "hand", vec3(std.f32.NAN, 1.0, 0.0))
+    assert !a.odd().is_empty()
+}
+
+test "ground keeps the nearest bounds and forgets old slopes" {
+    let a = actor("fox.glb", 1.0, HOME)
+    let floors = [ball(HOME.plus(UP.times(i.to_f32())), 0.1) for i in 1..50u32]
+    floors.push(ball(HOME, 0.1))
+    a.ground(floors)
+    a.slope(HOME, UP)
+    let s = a.seen(1.0)
+    assert s.floors.len() == 32 && s.slopes.len() == 1 && a.odd().is_empty()
+    for floor in s.floors { assert floor.middle.y <= 31.0 }
+    a.ground([])
+    assert a.seen(1.0).slopes.is_empty() && a.seen(1.0).floors.is_empty()
+    a.slope(HOME, AHEAD)
+    assert !a.odd().is_empty()
+}
+
+test "giving a bend before a reach does not start its fade" {
+    let a = actor("fox.glb", 1.0, HOME)
+    a.bend("arm", UP)
+    for _ in 0..20 { a.step(HOME, AHEAD) }
+    assert a.seen(1.0).reaches.is_empty()
+    a.reach("arm", "hand", HOME)
+    a.step(HOME, AHEAD)
+    let seen = a.seen(1.0)
+    let reach = seen.reaches[0]
+    assert reach.much > 0.0 && reach.much < 0.1
+}
+
 test "shapes start at full weight, interpolate between steps, stay across jumps, clear, and reject odd weights" {
     let a = actor("fox.glb", 0.7, HOME)
     // first time: full weight immediately, and last call in one step wins

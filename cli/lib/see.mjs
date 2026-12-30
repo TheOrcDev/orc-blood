@@ -24,7 +24,7 @@ orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
     orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
   --sound        with --film: mix synchronized game audio offline (Opus track) on the replay clock (mixed at the end; a film ended early has no sound)
-  --sound-events with --film: write the timestamped sound-event log as JSON to FILE (written at the end)
+  --sound-events with --film: write the timestamped sound-event log (plays, loops, and channel mix changes) as JSON to FILE (written at the end)
   --compare FILE compare a single rendered picture against a baseline PNG; fails if pixel diff fraction exceeds --threshold (default 0)
   --diff-out FILE with --compare: write an amplified visual diff PNG highlighting changed pixels
   --threshold N  with --compare: allowed changed-pixel fraction from 0 to 1 (default 0)

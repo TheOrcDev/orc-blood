@@ -5,9 +5,12 @@ import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
-const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load'];
+const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
+/** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
+export const MOST_SAVE = 204800;
 const STATES = ['playing', 'won', 'lost', 'menu'];
+const CHANNELS = ['sfx', 'music', 'dialogue', 'ambient'];
 
 /** Something is wrong with the game itself. `what` says it, `fix` says what to do. */
 export class GameError extends Error {
@@ -145,7 +148,7 @@ export function readNumbers(text) {
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
 
-/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font?, later? }. */
+/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font?, later?, saves? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
@@ -170,11 +173,13 @@ export function readAbout(instance) {
     seen.add(name);
   }
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
+  if (a.saves !== undefined && !(typeof a.saves === 'string' && /^[a-z0-9-]{1,64}$/.test(a.saves))) throw new GameError(`the game's save is called ${JSON.stringify(a.saves)}`, 'Its name has 1 to 64 small letters, digits and -, and its version is 1 or more: .saves("three-moons", 1).');
+  if (a.saves && !instance.has('orc_save')) throw new GameError('the game says that it saves, and does not export orc_save', 'Add orc_save and orc_load to game/web.blood. A new game has that file complete: compare with `orc new`.');
   return a;
 }
-/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload }], `file` only for one that comes from a file, `from` and `long`,
- *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page. Empty for a game without any. `odd` beside them: what its
- *  `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
+/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel }], `file` only for one that comes from a file, `from` and `long`,
+ *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page, `channel` one of sfx/music/dialogue/ambient. Empty for a game without any.
+ *  `odd` beside them: what its `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
 export function readSounds(instance) {
   if (!instance.has('orc_sounds')) return Object.assign([], { odd: [] });
   let list;
@@ -182,7 +187,7 @@ export function readSounds(instance) {
   if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
   const odd = list.filter((s) => s.wrong), seen = new Set();
   list = list.filter((s) => !s.wrong);
-  for (const { name, loops, file, from, long, preload } of list) {
+  for (const { name, loops, file, from, long, preload, channel } of list) {
     if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
     if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the game\'s own, in `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`, another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
@@ -190,6 +195,7 @@ export function readSounds(instance) {
     if (file !== undefined && (typeof file !== 'string' || !inside(file) || !/\.(wav|mp3)$/i.test(file))) throw new GameError(`the sound ${name} comes from the file ${JSON.stringify(file)}`, 'It has to be a .wav or an .mp3, which every browser reads, named from the folder assets/, with / between folders and without `..`.');
     if ((from !== undefined || long !== undefined) && !(file && loops && Number.isFinite(from) && from >= 0 && Number.isFinite(long) && long >= 0.2)) throw new GameError(`the part of ${name} that goes round begins at ${from} s and is ${long} s long`, 'Both are seconds in a file: .loop_part("music", "music.mp3", 0.12, 55.38) goes round from 0.12 to 55.5. It is for long loops, 0.2 s at least: a shorter one is a .wav with .loop_file.');
     if (preload !== undefined && typeof preload !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} is preloaded`, 'Give it `preload`: true or false, or leave it out.');
+    if (channel !== undefined && (typeof channel !== 'string' || !CHANNELS.includes(channel))) throw new GameError(`the sound ${name} is on channel ${JSON.stringify(channel)}`, `A channel is ${CHANNELS.join(', ')}, or leave it out for sfx.`);
     seen.add(name);
   }
   return Object.assign(list, { odd });
@@ -253,6 +259,16 @@ export function keyHints(about) {
 /** Where the arrow is, as orc_step takes it: right and up, -1 to 1. `even`: both in halves of the height. */
 export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / height : x / width * 2 - 1, 1 - y / height * 2];
 
+/** Why a save can't be kept, by the words of kit/save.blood. */
+const UNKEPT = {
+  name: () => 'the name of a value has something else than letters, digits, _ and ., or more than 64 of them',
+  twice: (name) => `the value ${name} is written twice`,
+  many: (name) => `${name} is one value more than the 4096 that a save can have`,
+  number: (name) => `the number ${name} is infinite or none at all`,
+  sign: (name) => `the text ${name} has a line end or a sign that can't be seen`,
+  large: () => 'it has more than 200 KiB',
+  about: () => 'the game has a `save`, and its `about` doesn\'t say .saves("name", 1), with a version from 1 on',
+};
 const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 
 /** From so many bytes on, what waits in a game for its next picture is handed over before. */
@@ -308,7 +324,14 @@ export class Game {
     this.heard = this.i.text('orc_heard', this.h);
     for (const line of this.heard.split('\n')) {
       if (!line) continue;
-      const w = line.split(' '), [what, name] = w, sound = this.sounds.find((s) => s.name === name);
+      const w = line.split(' '), [what, name] = w;
+      if (what === 'mix') {
+        const loud = /^\d+(\.\d+)?$/.test(w[2] ?? '') ? Number(w[2]) : NaN;
+        const why = w.length !== 3 ? 'form' : !CHANNELS.includes(name) ? 'channel' : Number.isFinite(loud) && loud >= 0 && loud <= 1 ? null : 'number';
+        if (why) { const whose = why === 'form' ? line : `mix.${name}`; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); }
+        continue;
+      }
+      const sound = this.sounds.find((s) => s.name === name);
       const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold'].includes(what) || ![4, 8].includes(w.length) ? 'form' : !sound ? 'unknown'
         : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
       if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else holding.set(name, (holding.get(name) ?? 0) + 1);
@@ -357,6 +380,26 @@ export class Game {
       }
     }
     return v;
+  }
+  /** What is to be there again at the next visit: { text }, empty for nothing, or { wrong } with the reason why it can't be kept. */
+  save() {
+    if (!this.about.saves) return { text: '' };
+    const at = this.i.alloc(MOST_SAVE), n = this.i.call('orc_save', this.h, at, MOST_SAVE) >>> 0;
+    let text;
+    try {
+      if (n <= MOST_SAVE) text = new TextDecoder('utf-8', { fatal: true }).decode(this.i.bytes(at, n));
+    } catch { return { wrong: 'the save is not UTF-8' }; }
+    finally { this.i.call('blood_free', at, MOST_SAVE); }
+    if (n > MOST_SAVE) return { wrong: UNKEPT.large('-') };
+    const [, name, why] = /^wrong (\S+) (\S+)/.exec(text) ?? [];
+    return why ? { wrong: (Object.hasOwn(UNKEPT, why) ? UNKEPT[why] : () => `${name}: ${why}`)(name) } : { text };
+  }
+  /** Gives it back before the first step. False: refused, and then this game is not to be used any more. */
+  load(text) {
+    // A letter is a byte at least, so what is far too long isn't even looked at.
+    if (!this.about.saves || text.length > MOST_SAVE || !text.isWellFormed()) return false;
+    const bytes = new TextEncoder().encode(text);
+    return bytes.length <= MOST_SAVE && this.i.send('orc_load', bytes, this.h) >>> 0 === 1;
   }
   camera() {
     const v = this.i.floats('orc_camera', 11, this.h);

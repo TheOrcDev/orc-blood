@@ -16,6 +16,7 @@ import { options, stopped } from './say.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
+import { weightsOf, weightsScript } from './weight.mjs';
 
 export const help = `orc publish [--out FOLDER] [--json]
 orc publish --one-file [--out FILE.html]     the whole game as one page: publish.html
@@ -91,8 +92,10 @@ function writeFolder(game, to, bytes, about, whole) {
   const small = (b) => { const z = whole ? b : zlib.gzipSync(b, { level: 9 }); return z.length < b.length * 0.95 ? z : b; }, sizes = sizesOf(game, bytes);
   for (const f of filesIn(web)) if (f !== 'index.html') put(f, fs.readFileSync(path.join(web, f)));
   // All of the engine's surfaces, too: which of them a later level wants, nobody here can know, and a visitor loads only what is asked for.
-  for (const [f, b] of [['game.wasm', () => bytes], ...[...assetsOf(game)].map(([f, at]) => [`assets/${f}`, () => fs.readFileSync(at)])]) { const goes = /\.(wasm|glb)$/.test(f) ? small(b()) : b(); put(f, goes); sizes[f] = goes.length; }
-  put('index.html', pageOf(fs.readFileSync(path.join(web, 'index.html'), 'utf8'), about.name, sizes, '<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">\n'));
+  const assetEntries = [...assetsOf(game)];
+  for (const [f, b] of [['game.wasm', () => bytes], ...assetEntries.map(([f, at]) => [`assets/${f}`, () => fs.readFileSync(at)])]) { const goes = /\.(wasm|glb)$/.test(f) ? small(b()) : b(); put(f, goes); sizes[f] = goes.length; }
+  const weightsTag = weightsScript(weightsOf(game, assetEntries.map(([f]) => f)));
+  put('index.html', pageOf(fs.readFileSync(path.join(web, 'index.html'), 'utf8'), about.name, sizes, `<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">\n${weightsTag}`));
   const assets = filesIn(path.join(game, 'assets'));
 
   const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } }, credits = read(path.join(game, 'CREDITS.md')), engine = (f) => {

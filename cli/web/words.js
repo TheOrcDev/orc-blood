@@ -27,7 +27,7 @@ export class Words {
   constructor(place) { this.place = place; this.shown = ''; }
   clear() { this.place.replaceChildren(); this.shown = ''; }
   show(text, width, height) {
-    const key = `${width} ${height} ${text}`;
+    const key = `${width} ${height} ${this.scale} ${this.contrast} ${text}`;
     if (key === this.shown) return;
     const unit = Math.min(width, height) / 100;
     this.place.style.setProperty('--unit', `${unit}px`);
@@ -38,7 +38,18 @@ export class Words {
       if (down === 1) s.bottom = `${w.y * unit}px`; else s.top = down ? `calc(50% + ${w.y * unit}px)` : `${w.y * unit}px`;
       s.transform = `translate(${right === 0.5 ? -50 : 0}%, ${down === 0.5 ? -50 : 0}%)`;
       if (w.says === undefined) Object.assign(s, { width: `${w.w * unit}px`, height: `${w.h * unit}px`, borderRadius: `${(kindOf(w) === 'strip' ? Math.max(w.round, w.h / 2) : w.round) * unit}px`, backgroundColor: w.colour }), e.className = kindOf(w);
-      else { Object.assign(s, { fontSize: `${w.size * unit}px`, color: w.colour }); e.className = w.size >= 7 ? 'text title' : 'text'; e.textContent = w.says; }
+      else {
+        s.fontSize = `${w.size * unit * (this.scale ?? 1)}px`;
+        s.color = this.contrast ? '#fff' : w.colour;
+        if (this.contrast) s.backgroundColor = '#111';
+        if (this.scale > 1) {
+          s.maxWidth = `${Math.max(1, width - Math.abs(w.x * unit) * (right === 0.5 ? 2 : 1))}px`;
+          s.whiteSpace = 'pre-wrap';
+          s.overflowWrap = 'anywhere';
+        }
+        e.className = w.size >= 7 ? 'text title' : 'text';
+        e.textContent = w.says;
+      }
       return e;
     }));
     this.shown = key;      // last, so that a line that can't be read is told again
