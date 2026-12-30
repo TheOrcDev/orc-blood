@@ -1,6 +1,6 @@
 # In motion
 
-From the top of the repo, make the figures and try them in a small game.
+From the top of the repo, make the figures and try them in a game.
 
 ```sh
 node carve/example/build.mjs

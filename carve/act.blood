@@ -709,6 +709,18 @@ priv fn with_hands(r: Rig, stays: Vec<Held>, with: [Do]) -> Vec<Held> {
     } }
     all
 }
+/// Whether every arm holds something all the while, on both sides.
+priv fn both_hold(r: Rig, with: [Do]) -> bool {
+    let (left, right) = (false, false)
+    for l in r.rows {
+        if l.does != .Arm { continue }
+        let holds = false
+        for d in with { if d is .Hold(limb, _, _) { holds = holds || limb == l.name } }
+        if !holds { return false }
+        if l.side < 0.0 { right = true } else { left = true }
+    }
+    left && right
+}
 /// Whether the joint `j` is `on`, or hangs on it over any others.
 priv fn hangs(r: Rig, j: u64, on: u64) -> bool {
     let at = j
