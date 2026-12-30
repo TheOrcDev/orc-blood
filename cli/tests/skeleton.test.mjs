@@ -369,7 +369,9 @@ test('a clip that stays keeps its feet when a new one holds none', () => {
   assert.equal(feet(walk, null, holds), undefined, 'a hand may be held as well');
   assert.deepEqual(feet(walk, [0], {}), [0]);
   assert.deepEqual(feet(walk, [0], { ...goes, ...holds }), [0, 1]);
-  assert.deepEqual(feet(walk, null, goes), [], 'a snake');
+  assert.equal(feet(walk, null, goes), undefined, 'a swim tells nothing of the feet of Walk');
+  assert.equal(feet(walk, null, { ...goes, ...holds }), undefined, 'nor does a hop on one of them');
+  assert.deepEqual(feet([], null, goes), [], 'a snake');
   assert.deepEqual(feet([], [0], {}), []);
   assert.deepEqual(feet([empty('Wave')], [0], holds), [1], 'nothing stays');
 });
