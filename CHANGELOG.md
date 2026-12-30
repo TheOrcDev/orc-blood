@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `orc move`: while clips stay from the source, the list of which joints are arms keeps the source's arms beside the new ones. Before, a figure that named only one arm made the check silent about the other.
+
 ## 0.5.0 (2026-12-30)
 
 ### New
