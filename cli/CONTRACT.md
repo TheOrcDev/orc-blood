@@ -162,6 +162,14 @@ image CORNER X Y W H FILE [DIM]
 - `FILE` is an image below `assets/` matching `[a-z0-9_/-]+\.(webp|jpg|png)`, with an optional `DIM` from `0` to `1` (`1` full, omitted means `1`, e.g. `0.35` to darken and desaturate unavailable skills). The page draws it as a reused `<img>` (`alt=""`), leaves a missing or unreadable file blank after noting it once, and serves it from inside the page in a one-file build.
 - The page sets texts as plain text, icons as an SVG `<path>` via `createElementNS`, and images as `<img>`, never as HTML. Older hosts that do not know `icon` or `image` lines refuse them in `orc_words`.
 
+### On a phone, and after a fall
+
+The built-in browser runner sees to this by itself, and a game isn't told of it:
+
+- The picture has the size of its place on the page. It goes on behind a notch and the home bar, and words at an edge move in by as much; words fixed to a middle stay over the same point of the picture. In a game with `mouse` `point` or with `touch` the whole picture lies clear of them, so `point_x`, `point_y` and the words keep one measure.
+- When the graphics card is lost, or the game ends in a trap or a problem after its first step, a published page calls `orc_new` again and gives the new game its save (`orc_load`), at most twice in a row; a minute of play clears the count. Without a save the game begins at its beginning. Then, or when the save itself is to blame, the page says that the game stopped. Under `orc open` it says so at once.
+- When a model, a font, a sound of the beginning or the game itself is gone (404 or 410) and the page that is now at the address names other files than this one, the page is loaded again, once for each upload. In the middle of play only when the game has a save that was kept.
+
 ## A game's folder
 
 ```
