@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { faults } from '../lib/check.mjs';
 import { sum } from '../lib/project.mjs';
 import { PARTS, wrong } from '../lib/tools.mjs';
-import { workspaceFor } from '../lib/upgrade.mjs';
+import { LOCKS, workspaceFor } from '../lib/upgrade.mjs';
 import { engine } from './engines.mjs';
 import { says } from './kit.mjs';
 import { WINDOWS, link } from './windows.mjs';
@@ -207,6 +207,81 @@ test('a game of another Blood: check says so and names orc upgrade, and an upgra
     assert.match(back.json.unchecked[0], /^whether the game passed before: that needs Blood 0\.0\.1,/);
     assert.deepEqual([back.json.upgraded, 'before' in back.json], [false, false]);
     assert.deepEqual(e.all('g'), before);
+  } finally { e.end(); }
+});
+
+/** What every engine up to 0.2.2 brought, byte for byte. */
+const OLD_LOCK = `Lock {
+  deps: [
+    LockedDep {
+      name: "image"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:20870c8acdd0f00938df9b12731d0baee38de3d8118a78e5c5dbd4322fcd6bea"
+      path: "pkg/image"
+    }
+  ]
+}
+`;
+/** A game of Blood 0.0.23 with that list, or with `lock`, and a record that says nothing of what lies beside engine/. */
+async function unrecorded(e, name, made, lock = OLD_LOCK) {
+  await e.game(name);
+  const { made: _, ...sums } = JSON.parse(e.read(name, 'engine/sums.json'));
+  fs.writeFileSync(e.in(name, 'package.lock'), lock);
+  fs.writeFileSync(e.in(name, 'workspace.blood'), e.read(name, 'workspace.blood').replace(/toolchain: "[^"]*"/, 'toolchain: "0.0.23"'));
+  fs.writeFileSync(e.in(name, 'engine/sums.json'), JSON.stringify({ ...sums, blood: '0.0.23', ...(made && { made }) }));
+}
+const WITH_LOCK = { 'kit/package.blood': 'Package { name: "kit", caps: [], deps: [Dep { name: "image", source: .Blood, caps: [] }] }\n', 'package.lock': fs.readFileSync(path.join(import.meta.dirname, '../../package.lock'), 'utf8') };
+
+test('the lists of packages that orc knows as its own: the old one and the one it brings now', () => {
+  assert.equal(sum(OLD_LOCK), LOCKS[0]);
+  assert.ok(LOCKS.includes(sum(WITH_LOCK['package.lock'])), 'a new Blood came with a new package.lock: add its sum to LOCKS in upgrade.mjs');
+});
+
+test('a game without a record of its package.lock gets the new one, when nobody changed it', tools, async () => {
+  const e = engine();
+  try {
+    e.release({ version: '0.1.0', more: WITH_LOCK });
+    await unrecorded(e, 'empty', {});
+    await unrecorded(e, 'none', null);
+    fs.appendFileSync(e.in('empty', 'AGENTS.md'), 'mine\n');
+    e.release({ version: '0.2.0', kit: KIT });
+    for (const name of ['empty', 'none']) {
+      const shown = await e.orc(name, ['upgrade']);
+      assert.ok(shown.json.others.includes('package.lock'), shown.said);
+      const { code, json, said } = await e.orc(name, ['upgrade', '--yes']);
+      assert.deepEqual([code, json.upgraded], [0, true], said);
+      assert.equal(e.read(name, 'package.lock'), WITH_LOCK['package.lock']);
+    }
+    assert.match(e.read('empty', 'AGENTS.md'), /mine\n$/, 'of all else nobody can say it, and it stays');
+  } finally { e.end(); }
+});
+
+test('a package.lock that somebody changed is never written over, and the way on is told without a word of the network', tools, async () => {
+  const e = engine();
+  try {
+    e.release({ version: '0.1.0', more: WITH_LOCK });
+    const mine = `${OLD_LOCK}\n`;
+    await unrecorded(e, 'g', {}, mine);
+    const before = e.all('g');
+    e.release({ version: '0.2.0', kit: KIT });
+    const back = await e.orc('g', ['upgrade', '--yes']);
+    assert.notEqual(back.code, 0, back.said);
+    const p = says(back.json, /package\.lock/, /still names the package image of Blood 0\.0\.23,/);
+    assert.match(p?.fix ?? back.said, /changed in this game\. The new one is \.orc\/upgrade\/package\.lock/);
+    assert.doesNotMatch(back.said, /network/i);
+    assert.deepEqual(e.all('g'), before);
+    // as it says: the new one in its place, with what was added
+    fs.writeFileSync(e.in('g', 'package.lock'), `${e.read('g', '.orc/upgrade/package.lock')}\n`);
+    const on = await e.orc('g', ['upgrade', '--yes']);
+    assert.deepEqual([on.code, on.json.upgraded], [0, true], on.said);
+    assert.equal(e.read('g', 'package.lock'), `${WITH_LOCK['package.lock']}\n`);
+    fs.writeFileSync(e.in('g', 'package.lock'), WITH_LOCK['package.lock'].replace(/blake3:[0-9a-f]{8}/, 'blake3:00000000').replace('name: "image"', 'name: "images"'));
+    const odd = await e.orc('g', ['check']);
+    assert.notEqual(odd.code, 0);
+    assert.doesNotMatch(JSON.stringify(odd.json.problems), /Check the network/);
   } finally { e.end(); }
 });
 
