@@ -223,6 +223,17 @@ priv fn trunk_of(g: Gait, pace: f32) -> Trunk {
     let k = held(pace / 1.22, 0.4, 1.15)
     Trunk { hips: (0.082 * k, 0.508), chest: (0.275 * k, 0.46), head: (0.070 * k, 0.44), roll: (0.090 * k, 0.09), tilt: (0.035, 0.38) }
 }
+/// How the free arms of who goes on two legs swing, for the left one; the right one does the same half a round later. In radians, each as (middle, to either side).
+/// `swing`: the upper arm ahead of hanging down, furthest at `at`. `bend`: the elbow, most at `folds`. `inward`: how far the forearm is turned across the body.
+/// `out`: how far the elbow stands off. `glide`: how far the shoulder slides ahead and back on the chest, against its distance from the middle.
+@derive(Copy)
+priv struct Arms { swing: (f32, f32), at: f32, bend: (f32, f32), folds: f32, inward: (f32, f32), out: f32, glide: f32 }
+priv fn arms_of(g: Gait, pace: f32) -> Arms {
+    // measured on people: an arm goes further back than ahead, and the hand is furthest ahead just before the other foot comes down
+    if g == .Walk { let k = held(pace / 0.374, 0.4, 1.5) ; return Arms { swing: (-0.11, 0.17 * k), at: 0.427, bend: (0.45 + 0.19 * low(k, 1.2), 0.21 * low(k, 1.2)), folds: 0.435, inward: (0.20, 0.12), out: 0.13, glide: 0.034 } }
+    let k = held(pace / 1.22, 0.5, 1.15)
+    Arms { swing: (-0.56 * k, 0.42 * k), at: 0.418, bend: (1.62, 0.30), folds: 0.385, inward: (0.04, 0.11), out: 0.26, glide: 0.075 }
+}
 /// How far such a movement is at the moment `t`.
 priv fn swung(a: (f32, f32), t: f32) -> f32 { a.0 * (TAU * (t - a.1)).cos() }
 /// When in a round this leg comes down.
@@ -335,7 +346,8 @@ priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f3
 /// Every joint in the world at the moment `t` of a round, and by how much the worst leg is too short. `sink`: how much lower than at rest the body goes.
 priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Vec<Stand>, f32) {
     let h = r.tall
-    let trunk: Option<Trunk> = if r.upright && r.pairs == 1 { .Some(trunk_of(w.gait, pace)) } else { .None }
+    let two = r.upright && r.pairs == 1
+    let trunk: Option<Trunk> = if two { .Some(trunk_of(w.gait, pace)) } else { .None }
     let all: Vec<Stand> = [Stand {} for _ in 0..r.bones.len()]
     // where each end of the body is in its round: 0 when its stance is at the middle
     let lead = if w.gait == .Gallop { 0.06f32 } else { 0.0f32 }
@@ -400,6 +412,21 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
             .Stiff => { for i in 0..n - 1 { all[first + i] = Stand { p: hung.p.add(hung.q.of(row.line[i].sub(row.line[0]))), q: hung.q } } }
             .Swim => { swim_row(row, hung, w.gait, t, stride, true, mut all) }
             .Arm => {
+                if two {
+                    let (m, side, now) = (arms_of(w.gait, pace), if row.line[0].x < 0.0 { -1.0f32 } else { 1.0f32 }, if row.line[0].x < 0.0 { t - 0.5 } else { t })
+                    let ahead = swung((1.0, m.at), now)
+                    let bend = m.bend.0 + swung((m.bend.1, m.folds), now)
+                    // the whole arm turns about its own length, so the bent forearm goes across the body in front and away from it behind
+                    let base = hung.q.after(turn(-w.lean - m.swing.0 - m.swing.1 * ahead, 0.0, 0.0)).after(turn(0.0, 0.0, side * m.out)).after(turn(0.0, -side * (m.inward.0 + m.inward.1 * ahead), 0.0))
+                    let upper = base.after(aimed(row.line[1].sub(row.line[0]), at3(0.0, -1.0, 0.0)))
+                    let lower = base.after(turn(-bend, 0.0, 0.0)).after(aimed(row.line[2].sub(row.line[1]), at3(side * -0.06, -1.0, 0.0)))
+                    let top = hung.p.add(hung.q.of(at3(0.0, 0.0, m.glide * row.line[0].x.abs() * ahead)))
+                    let elbow = top.add(upper.of(row.line[1].sub(row.line[0])))
+                    all[first] = Stand { p: top, q: upper }
+                    all[first + 1] = Stand { p: elbow, q: lower }
+                    all[first + 2] = Stand { p: elbow.add(lower.of(row.line[2].sub(row.line[1]))), q: lower }
+                    continue
+                }
                 // down at its side, and against the leg of its own side
                 let round = TAU * (t - lands(w.gait, 0, r.pairs, if row.side < 0.0 { -1.0 } else { 1.0 }) - w.duty * 0.5)
                 let (side, ahead) = (if row.line[0].x < 0.0 { -1.0f32 } else { 1.0f32 }, round.sin())
