@@ -16,6 +16,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - A crowd costs the processor less. Figures lower than about 7 % of the picture (75 of 1080 points) that only play one clip share their pose with all that are in the same sixtieth of a second of it. 2,000 light ones take 4.6 ms instead of 11 on our computer. Whoever turns on a foot, looks somewhere, reaches, stands on slopes or changes its shape is posed as before, and so is the light behind a blade.
 - `orc make` and `orc move` tell all that is wrong with the movements in one run: every wrong name or number in the keys once, and every arm or leg that is too short at its worst moment, clip after clip. Before, each run told only the first. Their numbers have three digits, and the highest speed they name for a gait is one that works.
+- `orc see --film`: if the browser ends on its own while filming, `orc` saves the pictures taken so far and names the film instead of saying `orc itself broke`.
 
 ## 0.5.1 (2026-12-30)
 
