@@ -68,7 +68,9 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   let turn = 0.62 * leaf.x + 0.38 * own;
   let any = hue_of(own, leaf.x);
   // the twig without leaves is the one of spring, and a leaf that is gone shows what was behind it
-  var bare = vec4f(spring.rgb, select(spring.a * (1.0 + 0.22 * clamp(size, 0.0, 4.0)), 0.0, spring_says.b > 0.04) + shift);
+  // in winter's light a twig is greyer than in the hand
+  let twig = spring.rgb * vec3f(0.62, 0.70, 0.84);
+  var bare = vec4f(twig, select(spring.a * (1.0 + 0.10 * clamp(size, 0.0, 4.0)), 0.0, spring_says.b > 0.04) + shift);
 
   if (year >= 0.20 && year < 0.46) {
     let opens = 0.25 + 0.11 * turn;

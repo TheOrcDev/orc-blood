@@ -315,7 +315,7 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 - Only the tree gets `season`. The leaf and the patch are autumn's already.
 - `season` is yours to move: a day a minute, one step for each level, or a place on the way. Move it slowly, a whole year in 20 seconds at the fastest. A thing that says nothing of it has summer, 0.5, and is what it always was.
 - The last numbers of both calls are the most leaves and patches in one picture. Trees further away than 48 metres shed none. Give all trees that shed in one list.
-- A file may have several forms of the same thing, one of them shown by distance: mesh nodes called `form_0`, `form_30` and `form_75`, from so many metres on. Trees have them already, and any other model may. A thing twice as large changes twice as far away.
+- A file may have several forms of the same thing, one of them shown by distance: mesh nodes called `form_0`, `form_22` and `form_60`, from so many metres on. Trees have them already, and any other model may. A thing twice as large changes twice as far away.
 
 **Shadows while one walks:** how far the sharpest shadows reach is chosen by what stands near, in big steps, and in a wood one would see them change. `p.shadow_reach = 14.0` holds it, metres, 4 to 64.
 

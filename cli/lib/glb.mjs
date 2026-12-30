@@ -80,7 +80,7 @@ function unplaced(json) {
   return null;
 }
 
-/** From how many metres on a node is shown, if it is one of several forms of the same thing: `form_30` (kit/plain/season.blood). */
+/** From how many metres on a node is shown, if it is one of several forms of the same thing: `form_22` (kit/plain/season.blood). */
 const formOf = (node) => { const m = /^form_(\d{1,5})$/.exec(node?.name ?? ''); return m ? Number(m[1]) : null; };
 /** A file with forms with only the nearest of them, for a picture from a distance of our own. Any other file as it is. */
 export function nearestOnly(bytes) {

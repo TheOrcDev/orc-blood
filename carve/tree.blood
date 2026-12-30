@@ -43,8 +43,8 @@ pub struct Tree {
     pub roots: u32 = 7
     pub flare: f32 = 0.75
     /// How many twigs with leaves the near form has, and how long one is, metres.
-    pub cards: u32 = 16000
-    pub card: f32 = 0.36
+    pub cards: u32 = 13000
+    pub card: f32 = 0.38
     /// How long one leaf is, metres.
     pub leaf: f32 = 0.12
     /// How much a twig hangs: 0 an oak's, that stand out, 1 a birch's.
@@ -52,8 +52,8 @@ pub struct Tree {
     /// Flat facets and few sides, for a game that is made of them. Its wood then has no picture: `trunk`, `branch` and `moss` are its colours as light.
     pub flat: bool = false
     /// From so many metres on the middle and the far form are shown.
-    pub middle: f32 = 30.0
-    pub far: f32 = 75.0
+    pub middle: f32 = 22.0
+    pub far: f32 = 60.0
     /// The colour of the wood is multiplied with these: the trunk, the thin branches, and the moss at its foot.
     pub trunk: V3 = V3 { x: 0.95, y: 0.92, z: 0.88 }
     pub branch: V3 = V3 { x: 0.90, y: 0.92, z: 0.92 }
@@ -354,7 +354,8 @@ priv fn tube(t: Tree, mut s: Skin, rows: [(V3, f32, f32, f32)], sides: u64, is_f
             p = at.add(out.mul(wide * uneven(n, p, thick)))
             if thick > 0.05 { p = p.add(out.mul(swollen(lumps, p))) }
             let turn = k.to_f32() / sides.to_f32()
-            let u = if there_and_back { times * (1.0 - (2.0 * turn - 1.0).abs()) } else { times * turn }
+            // with so few sides one of them would lie level between there and back, and show stripes: there the seam is the smaller fault
+            let u = if sides <= 5 && there_and_back { round * turn } else if there_and_back { times * (1.0 - (2.0 * turn - 1.0).abs()) } else { times * turn }
             // moss on the foot and on what looks up in the shade, thin wood paler
             let green = ramp(0.35, 0.9, held(1.25 - p.y / (t.thick * 2.0), 0.0, 1.0) * 0.8 + 0.45 * out.y * ramp(0.05, 0.14, thick) + 0.5 * n.perlin3(p.x * 2.2, p.y * 1.4, p.z * 2.2).value) * 0.75
             let c = blend(tone, if t.flat { t.moss } else { at3(tone.x * t.moss.x, tone.y * t.moss.y, tone.z * t.moss.z) }, green)
@@ -496,7 +497,7 @@ priv fn twigs_of(t: Tree, j: [Joint], mut r: std.rand.Rng) -> Vec<Twig> {
 /// Two triangles folded from the stem to the tip's corner, seen from both sides. The light takes a crown as round as it is, and each twig a little its own way.
 priv fn leaves(t: Tree, twigs: [Twig], form: u32) -> Skin {
     let s = Skin {}
-    let (every, larger): (u64, f32) = if form == 0 { (1u64, 1.0f32) } else if form == 1 { (3u64, 1.62f32) } else { (11u64, 2.9f32) }
+    let (every, larger): (u64, f32) = if form == 0 { (1u64, 1.0f32) } else if form == 1 { (4u64, 1.80f32) } else { (12u64, 3.0f32) }
     let middle = trunk_at(t, t.clear + (t.high - t.clear) * 0.34)
     for n in 0..twigs.len() {
         if n % every != 0 { continue }

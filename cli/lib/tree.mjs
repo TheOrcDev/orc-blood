@@ -1,4 +1,4 @@
-// The numbers that carve (carve/tree.blood) wrote for a tree, as one .glb: near, middle and far form as three nodes, form_0, form_30 and form_75, that share
+// The numbers that carve (carve/tree.blood) wrote for a tree, as one .glb: near, middle and far form as three nodes, form_0, form_22 and form_60, that share
 // their pictures. The kit shows the one for the distance (kit/plain/season.blood).
 import fs from 'node:fs';
 import path from 'node:path';
