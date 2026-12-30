@@ -69,6 +69,38 @@ test('unzip: relative in-tree symlinks allowed only with links: true, and escapi
     fs.writeFileSync(badZip, buildZip([{ name: 'lib/bad', data: target, mode: 0o120777 }]));
     await assert.rejects(unzip(badZip, temp(), (f) => f, { links: true }), /links outside the folder/, label);
   }
+
+  // Symlink chain that resolves inside textually yet escapes through the first link on disk (and reversed zip order).
+  for (const [label, entries] of [
+    ['chain escape', [
+      { name: 'z/x', data: 'x', mode: 0o100644 },
+      { name: 'p/q/k', data: 'k', mode: 0o100644 },
+      { name: 'p/q/l', data: '../../z', mode: 0o120777 },
+      { name: 'm', data: 'p/q/l/../../got', mode: 0o120777 },
+    ]],
+    ['reversed chain escape', [
+      { name: 'm', data: 'p/q/l/../../got', mode: 0o120777 },
+      { name: 'p/q/l', data: '../../z', mode: 0o120777 },
+      { name: 'z/x', data: 'x', mode: 0o100644 },
+      { name: 'p/q/k', data: 'k', mode: 0o100644 },
+    ]],
+    ['symlink loop', [
+      { name: 'a', data: 'b', mode: 0o120777 },
+      { name: 'b', data: 'a', mode: 0o120777 },
+    ]],
+  ]) {
+    const z = path.join(at, `${label.replace(/\s+/g, '-')}.zip`), dst = temp();
+    fs.writeFileSync(z, buildZip(entries));
+    await assert.rejects(unzip(z, dst, (f) => f, { links: true }), /links (outside the folder|in a circle)/, label);
+    assert.equal(fs.existsSync(path.join(dst, 'm')), false, `${label} must not leave escaping link behind`);
+  }
+
+  // Plain file whose parent folder is already a symlink on disk must be refused.
+  const pre = temp(), outside = temp(), throughZip = path.join(at, 'through.zip');
+  fs.symlinkSync(outside, path.join(pre, 'dir'));
+  fs.writeFileSync(throughZip, buildZip([{ name: 'dir/evil.txt', data: 'nope', mode: 0o100644 }]));
+  await assert.rejects(unzip(throughZip, pre, (f) => f, { links: true }), /goes through a link/);
+  assert.equal(fs.existsSync(path.join(outside, 'evil.txt')), false);
 });
 
 test('doctor stays untouched without --engines, and reports missing optional engines only when asked', () => {

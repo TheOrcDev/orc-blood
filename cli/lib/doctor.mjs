@@ -15,7 +15,8 @@ export const help = `orc doctor [--install [--again]] [--engines] [--clean] [--j
   What is missing on this computer. --install brings everything that orc can bring by itself, and anew what is damaged:
   Blood, clang and the linker, Playwright and Chrome without a window. --again brings everything anew.
   --engines also checks (and with --install fetches) optional Firefox and WebKit (Safari's engine) builds on Linux
-  for browser-host checks. orc works without them and never fetches them unless asked.
+  for browser-host checks. orc works without them and never fetches them unless asked. With --engines --again, only
+  the optional engines are fetched anew.
   All of it, and what it keeps, lies in one folder: ${HOME}
   What Blood keeps of its builds stays below 5 GB, or what ORC_CACHE_GB or one line in
   ~/.config/orc-blood/cache-gb says (a number of GB, or off): after a build, what
@@ -111,7 +112,7 @@ export async function doctor(argv) {
 
   const git = systemGit();
   add('git', !!git, git ? `Git ${git}` : NO_GIT, bringsGit());
-  const failed = named.install ? await bringAll(tell, !!named.again) : [];
+  const failed = named.install ? await bringAll(tell, Boolean(named.again && !named.engines)) : [];
   const engineFailed = named.install && named.engines && enginePins ? await bringEngines(tell, !!named.again) : [];
   const has = {};
   for (const p of Object.keys(PARTS)) {

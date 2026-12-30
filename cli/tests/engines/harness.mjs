@@ -98,12 +98,18 @@ async function checkStart({ browser, base, engine }) {
       assert.match(outcome.words, /place 0/);
       notes.push('WebGPU started and drew fixture game');
     } else {
-      assert.equal(outcome.stopped, true, `${engine}: no WebGPU yet #stop stayed hidden`);
+      assert.equal(outcome.stopped, true, `${engine}: no WebGPU adapter yet #stop stayed hidden`);
       assert.equal(outcome.loading, false, `${engine}: #loading stayed behind #stop`);
       assert.match(outcome.title, /can’t start|can't start/i);
-      assert.match(outcome.text, /no WebGPU/i);
-      unchecked.push(`${engine}: WebGPU drawing (this headless Linux build has no WebGPU without a graphics card; tested up to the clear no-WebGPU player screen)`);
-      notes.push('no WebGPU without a graphics card; clear player stop screen shown');
+      if (outcome.hasGpu) {
+        assert.match(outcome.text, /finds no graphics card/i);
+        unchecked.push(`${engine}: WebGPU drawing (this headless Linux build has WebGPU but no adapter without a graphics card; tested up to the clear no-graphics-card player screen)`);
+        notes.push('WebGPU present without an adapter; clear player stop screen shown');
+      } else {
+        assert.match(outcome.text, /no WebGPU/i);
+        unchecked.push(`${engine}: WebGPU drawing (this headless Linux build has no WebGPU without a graphics card; tested up to the clear no-WebGPU player screen)`);
+        notes.push('no WebGPU without a graphics card; clear player stop screen shown');
+      }
     }
   } finally { await p1.close(); }
 
@@ -297,10 +303,13 @@ async function checkTouch({ browser, base, engine }) {
     assert.equal(r.afterRelease, 0, `${engine}: release/cancel left bits held (${r.afterRelease})`);
     assert.equal(r.hiddenOnKey, true);
   } finally { await ctx.close(); }
-  return { notes: ['multi-finger stick, arc keys, slide, look drag, pointercancel, :has(#thumbs)'], unchecked: [] };
+  return {
+    notes: ['multi-finger stick, arc keys, slide, look drag, pointercancel, :has(#thumbs)'],
+    unchecked: ['browser touch-action, pinch and page zoom (touch check dispatches synthetic PointerEvents)'],
+  };
 }
 
-/** Checks sound: OfflineAudioContext + mixOffline (channels, ducking, StereoPanner), Sounds mute/sleep/silence resilience, and live AudioContext + WAV/MP3 decode where available. */
+/** Checks sound: OfflineAudioContext + mixOffline (channels, ducking, StereoPanner), live Sounds playback & mute persistence, and WAV/MP3 decode where the engine itself supports them. */
 async function checkSound({ browser, base, engine }) {
   const unchecked = [], notes = [];
   const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
@@ -308,7 +317,7 @@ async function checkSound({ browser, base, engine }) {
   page.on('pageerror', (e) => errors.push(e.message));
   try {
     await page.goto(`${base}/harness.html`);
-    // Trigger a real user gesture to test AudioContext.resume().
+    // Trigger a real user gesture to probe the engine's own bare AudioContext.resume().
     await page.evaluate(() => {
       window.__acResult = 'none';
       window.addEventListener('click', () => {
@@ -332,7 +341,7 @@ async function checkSound({ browser, base, engine }) {
       // 1. OfflineAudioContext + mixOffline: tone, stereo pan, music ducking under dialogue.
       const list = [
         { name: 'music', loops: true, vary: 0, channel: 'music' },
-        { name: 'voice', loops: false, vary: 0, channel: 'dialogue' },
+        { name: 'voice', loops: false, vary: 0, channel: 'dialogue', preload: true },
       ];
       const sine = (hz, sec) => Float32Array.from({ length: Math.round(RATE * sec) }, (_, i) => Math.sin(2 * Math.PI * hz * i / RATE) * 0.4);
       const buffers = new Map([['music', sine(220, 0.5)], ['voice', sine(660, 0.15)]]);
@@ -346,26 +355,36 @@ async function checkSound({ browser, base, engine }) {
       const ch0 = mixed.getChannelData(0), ch1 = mixed.getChannelData(1);
       for (let i = 0; i < mixed.length; i++) { peakL = Math.max(peakL, Math.abs(ch0[i])); peakR = Math.max(peakR, Math.abs(ch1[i])); }
 
-      // 2. Sounds mute persistence + graceful silence when AudioContext fails.
-      const s = new Sounds(list, async () => ({ samples: sine(440, 0.05) }), { page: { hidden: false } });
+      // 2. Live Sounds playback (unmuted after real click), then mute persistence + sleep + close.
+      const s = new Sounds(list, async () => ({ samples: sine(440, 0.08) }), { page: { hidden: false } });
+      await Promise.all(s.preload());
+      s.wake();
+      const waitEnd = Date.now() + 300;
+      while (s.ctx && s.ctx.state !== 'running' && Date.now() < waitEnd) await new Promise((done) => setTimeout(done, 10));
+      s.hear('play voice 0.8 1\n', 1);
+      const liveState = s.ctx?.state ?? 'none';
+      const liveReport = s.report();
       const muted = s.mute(true);
       const storedMute = localStorage.getItem('orc sound');
-      s.wake();
-      s.hear('play voice 1 1\n', 1);
       s.sleep(true);
       s.close();
 
-      // 3. decodeAudioData on real WAV and MP3 files.
-      const dec = {};
+      // 3. Probe bare OfflineAudioContext.decodeAudioData first, then our decoded(), so faults in sound.js can never hide.
+      const bareDec = {}, ourDec = {};
       for (const f of ['test.wav', 'test.mp3']) {
         const res = await fetch(`assets/${f}`);
-        if (!res.ok) { dec[f] = { missing: true }; continue; }
+        if (!res.ok) { bareDec[f] = { missing: true }; ourDec[f] = { missing: true }; continue; }
+        const raw = new Uint8Array(await res.arrayBuffer());
         try {
-          const ab = await decoded(new Uint8Array(await res.arrayBuffer()), true);
-          dec[f] = { ok: ab.length > 0, dur: Number(ab.duration.toFixed(2)), ch: ab.numberOfChannels };
-        } catch (e) { dec[f] = { err: String(e) }; }
+          const ab = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(raw.slice().buffer);
+          bareDec[f] = { ok: ab.length > 0 };
+        } catch (e) { bareDec[f] = { err: String(e) }; }
+        try {
+          const ab = await decoded(raw.slice(), true);
+          ourDec[f] = { ok: ab.length > 0, dur: Number(ab.duration.toFixed(2)), ch: ab.numberOfChannels };
+        } catch (e) { ourDec[f] = { err: String(e) }; }
       }
-      return { acResult, sampleRate, mixedLen: mixed.length, peakL, peakR, muted, storedMute, dec };
+      return { acResult, sampleRate, mixedLen: mixed.length, peakL, peakR, liveState, liveReport, muted, storedMute, bareDec, ourDec };
     });
     assert.deepEqual(errors, [], `${engine}: pageerror in sound: ${errors.join('; ')}`);
     assert.equal(r.mixedLen, Math.round(48000 * 0.4));
@@ -373,15 +392,32 @@ async function checkSound({ browser, base, engine }) {
     assert.equal(r.muted, true);
     assert.equal(r.storedMute, 'off');
 
-    if (engine === 'webkit' && (!r.dec['test.wav']?.ok || r.acResult !== 'running')) {
-      unchecked.push(`webkit: live AudioContext and .wav/.mp3 decodeAudioData (Linux WPE WebKit needs GStreamer plugins such as gst-plugins-good / gst-libav; OfflineAudioContext mixing and silent fallback passed)`);
-      notes.push('OfflineAudioContext mixOffline + mute persistence + silent fallback');
+    if (r.acResult === 'running') {
+      assert.equal(r.liveState, 'running', `${engine}: bare AudioContext ran, yet Sounds ctx stayed ${r.liveState}`);
+      assert.equal(r.liveReport.started, 1, `${engine}: live Sounds did not start voice (${JSON.stringify(r.liveReport)})`);
+      notes.push(`live AudioContext (${r.sampleRate} Hz) & Sounds.started=1`);
+    } else if (engine === 'webkit') {
+      unchecked.push(`webkit: live AudioContext and Sounds playback (bare AudioContext.resume() stayed ${r.acResult} in this headless Linux WPE WebKit build; OfflineAudioContext mixing and silent fallback passed)`);
     } else {
-      assert.equal(r.acResult, 'running', `${engine}: AudioContext did not resume on click (${r.acResult})`);
-      assert.equal(r.dec['test.wav']?.ok, true, `${engine}: WAV decode failed (${JSON.stringify(r.dec['test.wav'])})`);
-      if (!r.dec['test.mp3']?.missing) assert.equal(r.dec['test.mp3']?.ok, true, `${engine}: MP3 decode failed (${JSON.stringify(r.dec['test.mp3'])})`);
-      notes.push(`AudioContext (${r.sampleRate} Hz), WAV/MP3 decode, mixOffline, mute persistence`);
+      assert.equal(r.acResult, 'running', `${engine}: bare AudioContext did not resume on click (${r.acResult})`);
     }
+
+    const decodedNames = [], missingDecodeNames = [];
+    for (const f of ['test.wav', 'test.mp3']) {
+      if (r.bareDec[f]?.missing) continue;
+      if (r.bareDec[f]?.ok) {
+        assert.equal(r.ourDec[f]?.ok, true, `${engine}: bare decodeAudioData decoded ${f}, yet our decoded() failed (${JSON.stringify(r.ourDec[f])})`);
+        decodedNames.push(f);
+      } else if (engine === 'webkit') {
+        missingDecodeNames.push(f);
+      } else {
+        assert.equal(r.bareDec[f]?.ok, true, `${engine}: bare decodeAudioData failed on ${f} (${JSON.stringify(r.bareDec[f])})`);
+      }
+    }
+    if (missingDecodeNames.length) {
+      unchecked.push(`webkit: ${missingDecodeNames.join(' / ')} decodeAudioData (bare OfflineAudioContext.decodeAudioData failed in this headless Linux WPE WebKit build without GStreamer plugins)`);
+    }
+    notes.push(`mixOffline, mute persistence${decodedNames.length ? `, decoded(${decodedNames.join(', ')})` : ''}`);
   } finally { await page.close(); }
   return { notes, unchecked };
 }
