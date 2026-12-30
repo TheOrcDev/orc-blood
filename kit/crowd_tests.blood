@@ -19,3 +19,13 @@ test "bystanders cross neither edge, even in a wide view or on a turn" {
     bystanders(mut group, back, 2.4, 20.0, 3, 42)
     assert group[0] != was && outside_street(back, 2.4, group[0].at, group[0].tall)
 }
+
+test "a bystander needs a valid height before a move" {
+    let c = Camera { at: UP }
+    let at = vec3(0.0, 0.0, 12.0)
+    for tall in [-1.0f32, 0.0, std.f32.INFINITY] {
+        let group: Vec<Person> = [Person { at, tall }]
+        bystanders(mut group, c, 2.4, 20.0, 0, 42)
+        assert group[0].at == at
+    }
+}

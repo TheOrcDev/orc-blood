@@ -29,11 +29,14 @@ struct March {
 fn Cast.prepare_crowds(mut c: Cast, names: [(str, str)], mut p: Painter) {
     if names.is_empty() { return }
     if names.len() > 4 { p.says("Use at most four file and clip pairs in crowds().") ; return }
+    // Validate the entire list before reserving any resources. A partial list has no pipelines.
+    let ready: Vec<March> = []
     for (file, clip) in names {
         let .Some(role) = c.role(file) else { p.says("Name the crowd file $file in figures() too.") ; return }
-        c.marches.push(March { role, clip: clip.clone(), base: p.next })
-        p.next += 8
+        ready.push(March { role, clip: clip.clone(), base: p.next + ready.len().to_u32() * 8 })
     }
+    p.next += ready.len().to_u32() * 8
+    c.marches = move ready
     p.out.layout(CYCLE_LAYOUT, [.Storage])
     p.out.layout(CROWD_LAYOUT, [.Uniform, .Storage, .Texture, .Texture, .Sampler])
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
@@ -191,6 +194,8 @@ fn Cast.march(mut c: Cast, mut q: kit.Picture, mut p: Painter) {
             let a = group.people[index]
             let h = heights(a, q.camera, high)
             let phase = a.phase - a.phase.floor()
+            // Subtracting -1 from a very small negative f32 can round up to exactly one.
+            if phase >= 1.0 { phase = 0.0 }
             if h < close {
                 let actor = kit.actor(c.roles[r].file, a.tall, a.at)
                 actor.color = a.color

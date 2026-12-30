@@ -37,6 +37,7 @@ pub fn bystanders(mut people: Vec<Person>, camera: Camera, aspect: f32, reach: f
     if ahead == (Vec3 {}) { return }
     let k = tick % people.len()
     let a = people[k]
+    if !(a.tall > 0.0 && a.tall.is_finite()) { return }
     if !outside_street(c, aspect, a.at, a.tall) { return }
     let off = a.at.minus(c.at)
     if off.dot(ahead) > 0.0 && off.level().length() < reach * 2.0 { return }

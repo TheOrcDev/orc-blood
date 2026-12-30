@@ -23,6 +23,8 @@ struct Tile {
 }
 struct Ink { @location(0) color: vec4f, @location(1) normal: vec4f }
 @fragment fn fs(p: Tile) -> Ink {
+  let n = length(p.normal);
+  let unit = select(vec3f(0.0, 1.0, 0.0), p.normal / max(n, 0.0001), n > 0.0001);
   return Ink(vec4f(p.paint * textureSample(cloth, smooth_cloth, p.uv).rgb, 1.0),
-             vec4f(normalize(p.normal) * 0.5 + 0.5, 1.0));
+             vec4f(unit * 0.5 + 0.5, 1.0));
 }

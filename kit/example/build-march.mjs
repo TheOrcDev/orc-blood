@@ -9,7 +9,7 @@ fs.mkdirSync(path.join(root, 'build'), { recursive: true });
 const folder = fs.mkdtempSync(path.join(root, 'build/march-'));
 const from = path.join(folder, 'march'), game = path.join(folder, 'game');
 fs.cpSync(path.join(import.meta.dirname, 'march/game'), path.join(from, 'game'), { recursive: true });
-for (const file of ['package.blood', 'web.blood']) fs.copyFileSync(path.join(import.meta.dirname, 'game', file), path.join(from, 'game', file));
+fs.copyFileSync(path.join(import.meta.dirname, 'game/web.blood'), path.join(from, 'game/web.blood'));
 assemble(from, game, 'The red watch');
 fs.writeFileSync(path.join(game, 'CREDITS.md'), `# Credits of The red watch
 

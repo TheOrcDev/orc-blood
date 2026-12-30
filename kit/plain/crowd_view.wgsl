@@ -5,6 +5,11 @@ struct MarchPoint {
   @location(3) uv: vec2f, @location(4) @interpolate(flat) turn: vec4f,
   @location(5) surface: vec2f,
 }
+fn walk_unit(v: vec3f) -> vec3f {
+  let n = length(v);
+  if (n < 0.0001) { return vec3f(0.0, 1.0, 0.0); }
+  return v / n;
+}
 @vertex fn vs(w: Walker) -> MarchPoint {
   var p: MarchPoint;
   p.turn = w.turn;
@@ -17,7 +22,7 @@ struct MarchPoint {
     p.surface = vec2f(w.paint.a, w.shine.a);
   } else {
     let bearing = -w.body.xz;
-    let eye = select(vec2f(0.0, 1.0), normalize(bearing), length(bearing) > 0.0001);
+    let eye = select(vec2f(0.0, 1.0), bearing / max(length(bearing), 0.0001), length(bearing) > 0.0001);
     let angle = atan2(eye.x * w.turn.y - eye.y * w.turn.x, dot(eye, w.turn.xy));
     // Stagger view changes across neighbours. The seed follows the list, even after culling.
     let id = u32(w.look.w);
@@ -41,7 +46,7 @@ struct Coat { color: vec3f, normal: vec3f, visible: bool }
 fn coat(p: MarchPoint) -> Coat {
   let d = grain(p.at.xy);
   if (p.turn.w >= 0.0) {
-    return Coat(p.paint, normalize(p.normal), d >= p.turn.w);
+    return Coat(p.paint, walk_unit(p.normal), d >= p.turn.w);
   }
   let scale = vec2f(1.0 / 16.0, 1.0 / 32.0);
   let u = p.uv * scale;
@@ -54,5 +59,5 @@ fn coat(p: MarchPoint) -> Coat {
     n = mix(n, textureSampleLevel(normals, smooth_cloth, v, 0.0), t);
   }
   let normal = rotated(n.xyz * 2.0 - n.w, p.turn.xy);
-  return Coat(c.rgb * p.paint / max(c.a, 0.01), normalize(normal), d < -p.turn.w && c.a > 0.34);
+  return Coat(c.rgb * p.paint / max(c.a, 0.01), walk_unit(normal), d < -p.turn.w && c.a > 0.34);
 }
