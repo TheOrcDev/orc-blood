@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Live performance and memory diagnostics in the browser: `window.orcStats()` returns a detached snapshot (`fps`, `between`, `work`, `stepMs`, `drawMs`, `passes`, `draws`, `instances`, `triangles`, `lights`, and live GPU/WASM/pending `memory` plus header-estimated `heaviestModels` for loaded `.glb` files) with zero extra WASM calls on ordinary frames, and `?stats` displays a non-interactive top-right overlay updated at most every 250 ms.
 - `hero.step_on` and `kit.slide_on` move among solids and over static triangles or a heightfield together.
 - `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
 - `kit.mesh_collider(mesh, surface)` searches a tree of boxes for the first triangle a ray or a flying ball hits.

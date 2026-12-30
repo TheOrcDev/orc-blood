@@ -5,6 +5,7 @@ import { Host } from './host.js';
 import { formatBytesNote, memoryFix, stopScreen } from './memory.js';
 import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
+import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
 import { Words } from './words.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
@@ -20,6 +21,7 @@ function stop(title, text, link = null) {
   if (!running) return;
   running = false;
   document.querySelector('#loading')?.remove();
+  document.querySelector('#orc-stats')?.remove();
   for (const w of workers) w.terminate();
   maker?.terminate();
   sound?.close();
@@ -225,7 +227,7 @@ const REST = 10000;      // milliseconds without a job after which the workers e
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, level, letters, words }, cover) {
+function live({ game, host, module, level, ref, letters, words }, cover) {
   const keys = new Set(), taps = new Set(), { actions, mouse, even, touch, modifiers } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
@@ -347,6 +349,22 @@ function live({ game, host, module, level, letters, words }, cover) {
   const tells = game.i.has('orc_took') && !Object.hasOwn(LEVELS, params.get('level') ?? '');
   let work = 0, waiting = false, paused = false, pauses = 0;
   document.addEventListener('visibilitychange', () => { paused = true; pauses += 1; work = 0; });
+  const weights = readWeights(document.querySelector('#orc-weights')?.textContent ?? '');
+  const stats = new Stats({ level: ref?.level ?? level, weights });
+  const statsPanel = params.has('stats') ? createStatsPanel(document, stopped) : null;
+  window.orcStats = () => {
+    const alive = running && !game.i.dead;
+    const lv = ref?.level ?? level;
+    stats.updateMemory({
+      gpu: host.memory(),
+      wasmBytes: game.memory(),
+      loadedFiles: game.loadedFiles,
+      level: lv,
+      ...(alive && { lights: game.drawStats()?.lights ?? null }),
+      ...(alive && !statsPanel && { waitingBytes: game.waits() }),
+    });
+    return stats.snapshot();
+  };
   const measure = (between) => {
     // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
     // window was dragged.
@@ -356,8 +374,10 @@ function live({ game, host, module, level, letters, words }, cover) {
       waiting = true;
       host.device.queue.onSubmittedWorkDone().then(() => { if (before === pauses) work = performance.now() - from; }, () => {}).then(done);
     }
-    if (between > 0 && between < PAUSE && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
+    const valid = between > 0 && between < PAUSE && !paused && !document.hidden;
+    if (valid) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
     if (!document.hidden) paused = false;
+    return valid;
   };
   // The size is only set with a picture that is really drawn: setting it empties the canvas, and one that lacks something keeps the picture before.
   const fit = () => {
@@ -367,8 +387,9 @@ function live({ game, host, module, level, letters, words }, cover) {
   const paint = (between) => {
     const [width, height] = fit(), stream = game.draw(width, height, between);
     if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
-    host.run(stream);
+    const drawn = host.run(stream);
     words.show(game.words(), innerWidth, innerHeight);
+    return drawn;
   };
   // Since when a picture lacks a file that may come later, and the sign for it.
   let lacking = null;
@@ -405,6 +426,7 @@ function live({ game, host, module, level, letters, words }, cover) {
       const between = last === null ? 0 : now - last;
       last = now;
       const still = stands(now, between);
+      const stepFrom = performance.now();
       while (!still && owed >= 1) {
         let held = 0;
         actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
@@ -416,12 +438,24 @@ function live({ game, host, module, level, letters, words }, cover) {
         wheel = 0;
         owed -= 1;
       }
+      const stepMs = performance.now() - stepFrom;
       background();
       const why = game.problem();
       if (why) throw Error(why);
-      paint(owed);
+      const samplePanel = !!statsPanel && stats.due(now);
+      // Sample waitingBytes right before draw() clears the stream, only at panel cadence so ordinary frames do zero extra WASM calls.
+      const preDrawWaiting = samplePanel && !game.i.dead ? game.waits() : undefined;
+      const drawFrom = performance.now();
+      const drawn = paint(owed);
+      const drawMs = performance.now() - drawFrom;
       sound?.look(() => game.camera());
-      measure(between);
+      const valid = measure(between);
+      const lv = ref?.level ?? level;
+      stats.recordFrame({ between, valid, work, stepMs, drawMs, drawn, level: lv });
+      if (samplePanel) {
+        stats.updateMemory({ gpu: host.memory(), wasmBytes: game.memory(), waitingBytes: preDrawWaiting, loadedFiles: game.loadedFiles, lights: !game.i.dead ? (game.drawStats()?.lights ?? null) : null, level: lv });
+        statsPanel.textContent = formatStatsText(stats.snapshot(), lv);
+      }
     } catch (e) { return wrong(e); }
     requestAnimationFrame(frame);
   };
@@ -446,7 +480,8 @@ function live({ game, host, module, level, letters, words }, cover) {
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
     // Whoever has waited in vain once doesn't wait a second time.
     for (let i = 0; running && i < 8; i++) {
-      paint(0);
+      const drawn = paint(0);
+      stats.recordFrame({ valid: false, drawn, level: ref?.level ?? level });
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
       if (!running) return;
       const more = background(), why = game.problem();
