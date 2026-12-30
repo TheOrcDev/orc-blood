@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Breaks
 
+- `orc make` and `orc move`: whoever stands upright on two legs walks and runs with another trunk. Walking, the chest follows the hips a quarter of a round later; running, the shoulders turn much further than the hips; the head looks ahead. A model that is made already stays as it is. If you make one again whose `.GoWith` turns chest, hips or neck, look at its walk and run: your `.Turn` adds to these movements now.
 - An exhaustive match on `kit.Form` needs a case for `.Capsule { radius, half }`. The straight part is twice `half` long.
 
 ### New

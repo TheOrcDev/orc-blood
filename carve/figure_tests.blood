@@ -350,3 +350,56 @@ priv fn knee(r: Rig, t: Track, share: f32) -> f32 {
     let (a, b, c) = (now[first].p, now[first + 1].p, now[first + 2].p)
     std.f32.acos(held(b.sub(a).unit().dot(c.sub(b).unit()), -1.0, 1.0)) * 57.29578
 }
+
+/// How far something goes there and back in a round, and at which share of it the wave that goes once a round is highest.
+priv fn wave_of(xs: Vec<f32>) -> (f32, f32) {
+    let (least_, most_, s, c): (f32, f32, f32, f32) = (1.0e9, -1.0e9, 0.0, 0.0)
+    for k in 0..xs.len() {
+        let a = TAU * k.to_f32() / xs.len().to_f32()
+        least_ = low(least_, xs[k]) ; most_ = high(most_, xs[k])
+        s += xs[k] * a.sin() ; c += xs[k] * a.cos()
+    }
+    (most_ - least_, part(std.f32.atan2(s, c) / TAU))
+}
+/// The same for how far the left side of a joint is turned ahead, in degrees, or how far it is up.
+priv fn turns_of(r: Rig, t: Track, name: str, up: bool) -> (f32, f32) {
+    let xs: Vec<f32> = []
+    for j in 0..r.names.len() {
+        if r.names[j] != name { continue }
+        for k in 0..t.moments - 1 { let left = put_together(r, t, k)[j].q.of(at3(1.0, 0.0, 0.0)) ; xs.push((if up { std.f32.asin(held(left.y, -1.0, 1.0)) } else { std.f32.atan2(left.z, left.x) }) * 57.29578) }
+    }
+    wave_of(xs)
+}
+/// How much later `b` is than `a` in a round, from -0.5 to 0.5.
+priv fn later(a: f32, b: f32) -> f32 { part(b - a + 0.5) - 0.5 }
+test "walking, the chest follows the hips; running, the shoulders turn further than the hips; and the head looks ahead" {
+    // the same for one of half the size, who goes as fast for the length of his legs
+    for k in [1.0f32, 0.5] {
+        let lines: Vec<Line> = [Line { points: [(p.0 * k, p.1 * k, p.2 * k) for p in l.points], thick: l.thick * k, ..l.clone() } for l in person()]
+        let r = rig(Figure { lines, moves: [] })?
+        let (walk, run) = (tracked(r, "Walk", .Walk, 1.3 * std.f32.sqrt(k))?, tracked(r, "Run", .Trot, 3.5 * std.f32.sqrt(k))?)
+        let (hips, chest, head) = (turns_of(r, walk, "hips", false), turns_of(r, walk, "chest", false), turns_of(r, walk, "head", false))
+        assert hips.0 > 7.0 && hips.0 < 12.0
+        assert chest.0 > 6.0 && chest.0 < 11.0
+        assert later(hips.1, chest.1) > 0.20 && later(hips.1, chest.1) < 0.34
+        assert head.0 > 1.0 && head.0 < 6.0
+        let (hips, chest, head) = (turns_of(r, run, "hips", false), turns_of(r, run, "chest", false), turns_of(r, run, "head", false))
+        assert hips.0 > 5.0 && hips.0 < 17.0
+        assert chest.0 > 25.0 && chest.0 < 38.0
+        assert later(hips.1, chest.1).abs() < 0.20
+        assert head.0 > 2.0 && head.0 < 11.0
+        for t in [walk, run] {
+            // the hip over the foot that has just come down is the higher one
+            let roll = turns_of(r, t, "hips", true)
+            assert roll.0 > 4.5 && roll.0 < 13.0
+            assert roll.1 > 0.02 && roll.1 < 0.25
+            assert turns_of(r, t, "head", true).0 < 5.0
+            // the chest goes a little to the side of the foot that carries, and never away from it
+            let side: Vec<f32> = []
+            for j in 0..r.names.len() { if r.names[j] == "chest" { for m in 0..t.moments - 1 { side.push(put_together(r, t, m)[j].p.x / r.tall) } } }
+            let over = wave_of(side)
+            assert over.0 > 0.004 && over.0 < 0.045
+            assert over.1 > 0.08 && over.1 < 0.42
+        }
+    }
+}
