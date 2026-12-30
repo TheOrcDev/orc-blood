@@ -37,7 +37,16 @@ test('one picture: the square in the middle, the air around it, the words on top
   assert.equal(json.step, 60);
   assert.deepEqual(json.camera.eye, [0, 0, 5]);
   assert.deepEqual(json.camera.ahead, [0, 0, -1]);
-  assert.deepEqual(json.drawn, { passes: 1, draws: 1, instances: 1, triangles: 2, words: 3, width: 640, height: 360 });
+  assert.equal(json.drawn.memory.wasmBytes > 0 && json.drawn.memory.wasmBytes % 65536 === 0, true, JSON.stringify(json.drawn.memory));
+  assert.equal(json.drawn.memory.peakWaitingBytes > 0, true, JSON.stringify(json.drawn.memory));
+  assert.deepEqual(json.drawn, {
+    passes: 1, draws: 1, instances: 1, triangles: 2,
+    memory: {
+      textureBytes: 0, screenBytes: 0, bufferBytes: 16,
+      wasmBytes: json.drawn.memory.wasmBytes, peakWaitingBytes: json.drawn.memory.peakWaitingBytes, heaviestModels: [],
+    },
+    words: 3, width: 640, height: 360,
+  });
   assert.equal(json.numbers.state, 'playing');
   const png = g.read(json.file);
   assert.deepEqual(size(png), [640, 360]);
@@ -487,4 +496,51 @@ test('orc_draw_stats reports light counts in orc see json and text output', asyn
     assert.equal(r.code, 1, JSON.stringify(r.json));
     assert.ok(says(r.json, null, /orc_draw_stats\.lights/), JSON.stringify(r.json));
   } finally { hb.end(); }
+});
+
+test('orc see reports drawn.memory and ranks only loaded .glb models', async () => {
+  const mkPng = (w, h) => {
+    const b = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+    b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'ascii'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
+    return b;
+  };
+  const mkGlb = (dims) => {
+    const chunks = dims.map(([w, h]) => mkPng(w, h)), binRaw = Buffer.concat(chunks);
+    const binBuf = Buffer.concat([binRaw, Buffer.alloc((4 - (binRaw.length % 4)) % 4)]);
+    let off = 0;
+    const bufferViews = chunks.map((c) => { const v = { buffer: 0, byteOffset: off, byteLength: c.length }; off += c.length; return v; });
+    const jsonRaw = Buffer.from(JSON.stringify({
+      asset: { version: '2.0' }, buffers: [{ byteLength: off }], bufferViews,
+      images: chunks.map((_, i) => ({ bufferView: i, mimeType: 'image/png' })),
+      textures: chunks.map((_, i) => ({ source: i })),
+      materials: chunks.map((_, i) => ({ pbrMetallicRoughness: { baseColorTexture: { index: i } } })),
+      accessors: [{ componentType: 5126, count: 12, type: 'VEC3' }],
+      meshes: [{ primitives: chunks.map((_, i) => ({ attributes: { POSITION: 0 }, material: i })) }],
+      nodes: [{ mesh: 0 }],
+    }));
+    const jsonBuf = Buffer.concat([jsonRaw, Buffer.alloc((4 - (jsonRaw.length % 4)) % 4, 0x20)]);
+    const total = 20 + jsonBuf.length + 8 + binBuf.length, out = Buffer.alloc(total);
+    out.write('glTF', 0, 'ascii'); out.writeUInt32LE(2, 4); out.writeUInt32LE(total, 8);
+    out.writeUInt32LE(jsonBuf.length, 12); out.writeUInt32LE(0x4e4f534a, 16); jsonBuf.copy(out, 20);
+    out.writeUInt32LE(binBuf.length, 20 + jsonBuf.length); out.writeUInt32LE(0x004e4942, 24 + jsonBuf.length); binBuf.copy(out, 28 + jsonBuf.length);
+    return out;
+  };
+  const m = game(({ swap, write }) => {
+    swap('game/game.blood', '"colours.txt"', '"used.glb"');
+    write('assets/used.glb', mkGlb([[1024, 1024]]));
+    write('assets/unused.glb', mkGlb([[2048, 2048], [2048, 2048], [2048, 2048]]));
+  });
+  try {
+    const r = await m.orc('see', '--size', '320x180', '--json');
+    assert.equal(r.code, 0, JSON.stringify(r.json));
+    const mem = r.json.drawn.memory;
+    assert.equal(mem.bufferBytes, 16);
+    assert.ok(mem.wasmBytes > 0 && mem.peakWaitingBytes > 0);
+    assert.deepEqual(mem.heaviestModels.map((x) => x.path), ['assets/used.glb']);
+    assert.equal(mem.heaviestModels[0].textureBytes, 5592404);
+    const plain = await m.orc('see', '--size', '320x180');
+    assert.equal(plain.code, 0, plain.text);
+    assert.match(plain.text, /memory: .*MB textures, .*MB screen\/shadows, .*MB buffers, .*MB wasm, .*MB largest hand-over; heaviest: assets\/used\.glb/);
+  } finally { m.end(); }
 });

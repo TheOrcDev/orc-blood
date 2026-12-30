@@ -3,6 +3,7 @@
 // as well. Every number of the file is somebody else's: nothing is made as large as the file says before that is looked at.
 import { plainly } from './apart.mjs';
 import { numbers, readGlb } from './glb.mjs';
+import { MOVE_GENERATOR } from './skeleton.mjs';
 
 /** What it takes on at most. More isn't wrong, only not looked at, and then that is said. `work`: corners and joints times moments, in all clips together: some seconds. */
 export const MOST = { corners: 400e3, indices: 2.4e6, nodes: 4096, slots: 4096, clips: 100, numbers: 20e6, seconds: 20, held: 1000, feet: 32, watched: 60e3, faces: 40e3, some: 10e3, work: 500e6 };
@@ -224,6 +225,9 @@ function feetOf(bones, world, holder, rest, corners, low, tall) {
 // --- words ---
 
 const metres = (x) => (x < 0.0995 ? `${Number((x * 1000).toPrecision(2))} mm` : x < 0.995 ? `${Math.round(x * 100)} cm` : `${Number(x.toPrecision(3))} m`), second = (t) => `${Number(t.toFixed(2))} s`;
+const skinFix = (moved) => moved
+  ? 'Turn that joint less, or adjust the skin weights around it in the source model and export it again.'
+  : 'Turn that joint less, or give its line a larger thick, so that more skin takes part.';
 const WORDS = {
   slides: (f) => [`${f.joint} slides ${f.size} at ${second(f.at)} while it stands`, 'Nothing may ease or turn a foot while it stands: take out what pose adds to that leg. Else slower, or longer legs.'],
   slips: (f) => [`${f.joint} slips ${f.size} at ${second(f.at)} ${f.other ? `on ${f.other}, which it holds` : 'from where it holds on'}`, 'Nothing may move it while it is held: take out what pose adds to that limb, or bring what it holds nearer to its shoulder, for an arm is only so long.'],
@@ -231,10 +235,10 @@ const WORDS = {
   hangs: (f) => [`${f.joint} hangs ${f.size} above the ground at ${second(f.at)}, and it should stand there`, 'Carve that foot down to the ground, or make the leg longer. If pose lifts it, take that out.'],
   sole: (f) => [`${f.joint} goes ${f.size} into the ground at ${second(f.at)}`, 'Lift it there, or turn it less.'],
   sinks: (f) => [`the skin at ${f.joint} goes ${f.size} into the ground at ${second(f.at)}`, 'Hold it higher there, or let the body go down less.'],
-  stretched: (f) => [`the skin at ${f.joint} is stretched to ${f.much.toFixed(1)} times its area at ${second(f.at)}`, 'Turn that joint less, or give its line a larger thick, so that more skin takes part.'],
+  stretched: (f, moved) => [`the skin at ${f.joint} is stretched to ${f.much.toFixed(1)} times its area at ${second(f.at)}`, skinFix(moved)],
   grown: (f) => [`${f.other} and ${f.joint} pull at one skin, ${f.much.toFixed(1)} times as large as at rest at ${second(f.at)}: they have grown together`, 'Carve them apart: between a hand and a thigh, or a belly and a leg, there has to be room.'],
   coarse: (f) => [`the skin at ${f.joint} crumples at ${second(f.at)}: its triangles are too long to bend there`, 'More triangles: orc make NAME --triangles 25000. Or give the limb some shape, such as a knee and a calf: where it is quite straight, few triangles are left.'],
-  squeezed: (f) => [`the skin at ${f.joint} is squeezed to ${Math.max(1, Math.round(f.much * 100))} hundredths of its length at ${second(f.at)}`, 'Turn that joint less, or give its line a larger thick, so that more skin takes part.'],
+  squeezed: (f, moved) => [`the skin at ${f.joint} is squeezed to ${Math.max(1, Math.round(f.much * 100))} hundredths of its length at ${second(f.at)}`, skinFix(moved)],
   folded: (f) => [`the skin at ${f.joint} folds over at ${second(f.at)}`, 'Turn that joint less, or keep its parts further from each other: the body has to have room where it bends.'],
   jumps: (f) => [`it jumps ${f.size} at ${f.joint} where it begins anew`, 'Its last moment has to be its first one again: what pose adds at 1 has to be what it adds at 0.'],
   jolts: (f) => [`${f.joint} jolts where it begins anew: from one moment to the next it goes ${f.size} another way`, 'It has to come to its end as fast as it goes on at its beginning: use whole waves, such as (part * TAU).sin().'],
@@ -464,7 +468,7 @@ export function movesCheck(bytes, { clips = null } = {}) {
       const name = named(a.name) || `clip ${i}`, own = known.get(a.name) ?? null;
       try {
         const clip = clipOf(json, a, bones, read), { found, notes } = judged({ ...it, name }, clip, own && { ...own, held: own.held.filter((h) => index(h.node, bones.n) && (h.on === undefined || index(h.on, bones.n))), speed: own.speed ?? 0 });
-        for (const f of found.sort((x, y) => y.over - x.over).filter((x, k, list) => list.findIndex((y) => y.kind === x.kind) === k).slice(0, 3)) { const [what, fix] = WORDS[f.kind](f); hints.push({ where: `the clip ${name}`, what, fix: own ? fix : 'Look at the clip, and mend it in the program that made it.' }); }
+        for (const f of found.sort((x, y) => y.over - x.over).filter((x, k, list) => list.findIndex((y) => y.kind === x.kind) === k).slice(0, 3)) { const [what, fix] = WORDS[f.kind](f, json.asset?.generator === MOVE_GENERATOR); hints.push({ where: `the clip ${name}`, what, fix: own ? fix : 'Look at the clip, and mend it in the program that made it.' }); }
         notes.forEach(not);
       } catch (e) {
         if (!(e instanceof Refused) && e.name !== 'Stopped') throw e;

@@ -12,9 +12,12 @@ import { game as folder } from './kit.mjs';
 function game() {
   const g = Object.create(Game.prototype), held = [];
   g.i = {
-    send: (name, bytes) => { assert.equal(name, 'orc_job_done'); held.push(bytes.length); },
-    receive: (name) => { assert.equal(name, 'orc_commands'); return new Uint8Array([held.length]); },
-    call: (name) => { assert.equal(name, 'orc_clear'); held.length = 0; },
+    send: (name, bytes) => { assert.match(name, /^orc_(job_done|file)$/); held.push(bytes.length); },
+    // Asked for its commands it says how long they are, and what is taken out says how many results are in it.
+    receive: () => new Uint8Array([held.length]),
+    alloc: () => 16,
+    bytes: () => new Uint8Array([held.length]),
+    call: (name) => { if (name === 'orc_commands') return held.reduce((n, b) => n + b, 0); if (name === 'blood_free') return; assert.equal(name, 'orc_clear'); held.length = 0; },
   };
   return { g, waits: () => held.reduce((n, b) => n + b, 0) };
 }
@@ -38,9 +41,27 @@ test('what a picture took with it no longer counts', () => {
 
 test('who has no card and looks at no picture lets them go', () => {
   const { g, waits } = game();
-  g.i.receive = () => assert.fail('nobody needs a copy');
+  g.i.alloc = () => assert.fail('nobody needs a copy');
   g.drops = true;
   for (let i = 0; i < 10; i++) { g.jobDone(picture); assert.ok(waits() < WAITING, `${waits()} bytes wait`); }
+});
+
+test('a game that keeps results elsewhere than among its commands is told to let go, too', () => {
+  const { g } = game(), { call } = g.i, flushed = [];
+  let times = 0;
+  g.i.call = (name) => { if (name === 'orc_commands') return 0; if (name === 'orc_clear') times += 1; return call(name); };
+  g.i.bytes = (at, n) => new Uint8Array(n);
+  g.flush = (stream) => flushed.push(stream.length);
+  for (let i = 0; i < 4; i++) g.jobDone(picture);
+  assert.deepEqual([flushed, times], [[0], 1]);
+});
+
+test('commands that get longer while they are taken out are a fault of the game', () => {
+  const { g } = game();
+  let n = WAITING;
+  g.i.call = (name) => (name === 'orc_commands' ? n++ : 0);
+  g.flush = () => assert.fail('nothing whole is there');
+  assert.throws(() => g.give(0, new Uint8Array(1)), /get longer each time/);
 });
 
 test('without a card they stay where they are', () => {

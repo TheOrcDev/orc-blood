@@ -218,8 +218,8 @@ export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / 
 
 const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 
-/** So many bytes of finished jobs may wait in a game for its next picture. */
-export const WAITING = 96e6;
+/** From so many bytes on, what waits in a game for its next picture is handed over before. */
+export const WAITING = 24e6;
 
 /** A running game. */
 export class Game {
@@ -345,22 +345,40 @@ export class Game {
     }
     return out;
   }
-  give(i, bytes) { this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0); }
+  give(i, bytes) {
+    this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0);
+    this.handOver();
+  }
   job() {
     if (!this.i.has('orc_job')) return null;
     const b = this.i.receive('orc_job', this.h);
     return b.length ? b.slice() : null;
   }
-  clear() { this.i.call('orc_clear', this.h); this.waiting = 0; }
+  clear() { this.i.call('orc_clear', this.h); this.results = 0; }
+  /** How long the commands are. Without room for them the game only says it. */
+  long() { return this.i.call('orc_commands', this.h, 16, 0) >>> 0; }
+  /** How many bytes wait. A game may keep the results of jobs elsewhere than among its commands until `orc_clear`, so they count by themselves, too. */
+  waits() { return Math.max(this.long(), this.results ?? 0); }
   jobDone(result) {
     this.i.send('orc_job_done', result, this.h);
-    // Decoded pictures wait among the commands for the next picture. Many large ones would outgrow the memory a game can have,
-    // so whoever has a card (`flush`) takes them on the way, and whoever has none and looks at no picture lets them go (`drops`).
-    this.waiting = (this.waiting ?? 0) + result.length;
-    if (!(this.flush || this.drops) || this.waiting < WAITING) return;
-    const stream = this.drops ? null : this.i.receive('orc_commands', this.h).slice();
+    this.results = (this.results ?? 0) + result.length;
+    this.handOver();
+  }
+  // The shapes of models and decoded pictures wait among the commands for the next picture. Many large ones would outgrow the memory
+  // a game can have, so whoever has a card (`flush`) takes them on the way, and whoever has none and looks at no picture lets them go (`drops`).
+  handOver() {
+    if (!(this.flush || this.drops) || this.waits() < WAITING) return;
+    const stream = this.drops ? null : this.taken();
     this.clear();
     if (stream) this.flush(stream);
+  }
+  /** The commands as a copy. The room for them in the game is as large as they are and is free again at once: `receive` would keep half as much again. */
+  taken() {
+    const n = this.long(), size = Math.max(1, n), at = this.i.alloc(size);
+    if (this.i.call('orc_commands', this.h, at, n) >>> 0 > n) throw new GameError('the drawing commands get longer each time they are asked for', 'orc_commands has to give the same until orc_clear: write commands only in orc_draw, orc_file and orc_job_done.');
+    const stream = this.i.bytes(at, n).slice();
+    this.i.call('blood_free', at, size);
+    return stream;
   }
   /** The tools' way with files and jobs: everything that is wanted is there before the next step. `read(path)` gives
    *  bytes or null, at once or as a promise. True when there was anything to do. */

@@ -503,8 +503,9 @@ function driven({ game, host, words, module, letters, card }) {
       words.show(game.words(), width, height);
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
-      const stats = game.drawStats();
-      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), words: words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
+      const stats = game.drawStats(), mem = host.memory();
+      const memory = { textureBytes: mem.textureBytes, screenBytes: mem.screenBytes, bufferBytes: mem.bufferBytes, wasmBytes: game.memory(), peakWaitingBytes: mem.peakWaitingBytes };
+      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, files: [...game.files], numbers: game.numbers(), problem: game.problem() };
     },
   };
 }

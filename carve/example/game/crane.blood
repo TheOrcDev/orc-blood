@@ -1,0 +1,19 @@
+namespace game
+
+fn crane(mut a: kit.Actor, _t: f32) -> kit.Camera {
+    a.play_once("Lift")
+    a.step(kit.Vec3 {}, kit.vec3(0.0, 0.0, 1.0))
+    kit.camera(kit.vec3(-2.2, 2.26, 4.65), kit.vec3(0.35, 1.03, 0.26), 37.0)
+}
+
+fn dock(mut p: kit.Picture) {
+    p.sea = .Some(kit.Sea { level: -0.46, waves: 0.24 })
+    for i in 0..17u32 {
+        p.add(kit.Thing { shape: .Box, stuff: .Wood, seed: i, color: kit.rgb(0x9E8061),
+            at: kit.vec3(0.0, -0.09, i.to_f32() * 0.27 - 1.65), size: kit.vec3(7.0, 0.18, 0.264) })
+    }
+    for x in [-1.52f32, 2.67f32] {
+        p.cylinder(kit.vec3(x, -0.32, -1.57), 0.12, 1.28, kit.rgb(0x35414D))
+        p.cylinder(kit.vec3(x, 0.32, -1.57), 0.165, 0.08, kit.rgb(0xE2A440))
+    }
+}

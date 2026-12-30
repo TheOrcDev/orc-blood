@@ -10,6 +10,7 @@ import { build, findGame, short } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { Stage } from './stage.mjs';
 import { webm } from './webm.mjs';
+import { formatMemoryLine, heaviestModels, weighModels } from './weight.mjs';
 
 export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
@@ -92,13 +93,13 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
     const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film });
-    try { return await look(stage, { game, play, eyes, width, height, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, eyes, width, height, count, film, sound = false, soundEvents = undefined, plain, moments, long, out, ended }) {
+async function look(stage, { game, play, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, ended }) {
   const taken = [], lines = [], empties = [], hints = [], [eye] = eyes, at = moments[0] ?? null;
-  let last = null, step = 0, over = false, judged = [];
+  let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [];
   const finish = async (more = {}) => {
     const problems = [...await stage.problems(), ...(more.problems ?? [])];
     return { verdict: problems.length ? 'fail' : 'pass', ...more, ...(play && { expected: judged }), problems, ...(hints.length && { hints }), lines };
@@ -114,6 +115,11 @@ async function look(stage, { game, play, eyes, width, height, count, film, sound
   const take = async () => {
     last = await stage.do('draw');
     if (!last) return null;
+    if (last.drawn?.memory) {
+      const files = last.files ?? [], key = files.join('\0');
+      if (key !== cachedKey) { cachedKey = key; cachedHeavy = heaviestModels(weighModels(game, files), level, 5); }
+      last.drawn.memory.heaviestModels = cachedHeavy;
+    }
     if (last.problem) stage.found.push({ kind: 'game', text: `the game says: ${last.problem}` });
     return plain ? stage.bare() : stage.picture();
   };
@@ -132,6 +138,7 @@ async function look(stage, { game, play, eyes, width, height, count, film, sound
     const lights = drawn.lights ? `, ${drawn.lights.selected}/${drawn.lights.total} lights (cap ${drawn.lights.cap}${drawn.lights.rejected ? `, ${drawn.lights.rejected} left out` : ''}${drawn.lights.priorityRejected ? `, ${drawn.lights.priorityRejected} priority left out` : ''})` : '';
     const things = drawn.things ? `, ${drawn.things.seen}/${drawn.things.total} things in sight` : '';
     lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes${things}, ${drawn.words} words and boxes${lights}; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
+    if (drawn.memory) lines.push(formatMemoryLine(drawn.memory));
     if (numbers) lines.push(`numbers: ${Object.entries(last.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   };
   const missing = () => { const missed = judged.filter((j) => !j.ok); if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`); };

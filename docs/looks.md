@@ -28,7 +28,7 @@ Write a list of what fills the picture most and longest: what the player steers,
 | A thing beside the way | 1,000 to 3,000 | 512, or 1024 if one stands close to it |
 | What stands there a hundred times | 300 | 512 |
 
-Nearly all the weight of a model is its pictures: with 1024 about 0.4 to 0.9 MB from `orc make`, and about 1.3 MB from other tools. Stay below 20 MB for the whole game, for people wait while it loads. That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
+Nearly all the weight of a model is its pictures: with 1024 about 0.4 to 0.9 MB from `orc make`, and about 1.3 MB from other tools. Stay below 20 MB for the whole game, for people wait while it loads. On the graphics card every picture is unpacked with all its smaller sizes: a 1024 x 1024 picture takes about 5.6 MB and a 2048 x 2048 picture takes about 22.4 MB regardless of how small the file is on disk, and a material usually has three of them (colour, relief and roughness/metal). That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
 
 ## 2. Sculpt and bake
 Shapes from code (`kit.Mesh`) can't carry pictures. What one looks at most becomes a file with baked ones, and `orc doctor` decides how:
@@ -65,7 +65,7 @@ Write each material once, as a function of `p` and `n`, in one file beside your 
 - An own shape can have a colour in each corner, `m.painted(..)`: darker below and in corners, paler on top.
 
 ### An opponent of stone or metal, in parts that move
-**Golems, statues that wake, robots and other machines can be made with either tool:** stiff parts that hang on each other, without a skeleton. **People, animals and whatever else has skin, fur or a face can't,** they come out as dolls. For those take a file with a skeleton that you may use ("Figures" in `engine/kit/README.md`), or keep them covered with helmet, hood and armour, and tell your person that this is the part to improve.
+**Golems, statues that wake, robots and other machines can be made with either tool:** with `orc make` (`fn figure` in [models.md](models.md)) as one animated figure with a skeleton (armoured guards, machines, and animals without fur such as a viper), or with either tool as stiff parts that hang on each other without a skeleton. **Bare faces, exposed skin and fur can't** — people and furry animals come out as dolls. For those take a file with a skeleton that you may use ("Figures" in `engine/kit/README.md`, animated with `orc move NAME --onto FILE.glb` if needed), or keep them covered with helmet, hood and armour, and tell your person that this is the part to improve.
 
 1. **The table first.** Our stone giant is drawn 6 m tall and shown at 0.55 of that: 15 files, 28,600 triangles and 10.6 MB in all. A judge who didn't know how it was made gave 8 of 10 for its looks; its shoulders and steps, the weak points then, are mended below. x, y, z is where each part turns, in the whole figure; that place is the origin of its file.
 
