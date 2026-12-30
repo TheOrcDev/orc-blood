@@ -27,6 +27,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- Every game loads faster: its program no longer carries a decoder for WebP that nothing could use. The arena's is 740 KB packed instead of 973. Models hold PNG and JPEG as before, with the same pictures to the byte, and one with WebP pictures is refused with the same words. A PNG inside a model takes about 7% longer to unpack and up to 9 MB more memory for a moment. `orc upgrade` brings it; nothing to change in `game/`.
 - On a very low screen the page that says why a game stopped can be scrolled. Before, its link to the lower quality could lie out of reach.
 - A game that ended gives the browser's sound device and its sounds back.
 - A picture no longer asks the memory for a list for each thing in it. With 61 things it was about 184 requests a picture and is now 118, and with 600 boxes 147. The pictures stay the same. Nothing to change in `game/`.
