@@ -392,11 +392,39 @@ priv fn ray_capsule(p: Vec3, w: Vec3, radius: f32, half: f32) -> Option<(f64, Ve
     best
 }
 
+/// Half a box about the start that covers the whole trip, including the ball. Leave room for the last
+/// few bits lost in adding the trip to a distant start, turning it, and testing a grazing touch.
+priv fn reach_of(from: Vec3, way: Vec3, most: f32, radius: f32) -> Vec3 {
+    let d = way.times(most)
+    let pad = radius + ON_IT + (from.length() + d.length() + radius) * 0.00001
+    vec3(d.x.abs() + pad, d.y.abs() + pad, d.z.abs() + pad)
+}
+
+/// Cheap even for a turned block: the sum of its two horizontal half sizes covers any turn.
+/// Only rule out a sure miss. Leave odd numbers to the exact tests.
+@inline
+priv fn outside(s: Solid, from: Vec3, reach: Vec3) -> bool {
+    let (wide, high) = match s.form {
+        .Ball { radius } => (radius.abs(), radius.abs())
+        .Capsule { radius, half } => (radius.abs(), radius.abs() + half.abs())
+        .Cylinder { radius, half } => (radius.abs(), half.abs())
+        .Block { half } => (half.x.abs() + half.z.abs(), half.y.abs())
+    }
+    if !s.middle.is_finite() || !s.yaw.is_finite() || !(wide + high).is_finite() { return false }
+    let d = from.minus(s.middle)
+    // A tilt can put any part of the height into either horizontal axis, or the other way round.
+    let (across, up) = if upright(s) { (wide, high) } else { (wide + high, wide + high) }
+    let across = across * 1.00001
+    d.x.abs() > reach.x + across || d.y.abs() > reach.y + up * 1.00001 || d.z.abs() > reach.z + across
+}
+
 /// The first one of many that the ray meets within `most` metres.
 pub fn Ray.first(r: Ray, solids: [Solid], most: f32) -> Option<Hit> {
     let best: Option<Hit> = .None
     let limit = most
+    let reach = reach_of(r.from, r.way, most, 0.0)
     for i in 0..solids.len() {
+        if outside(solids[i], r.from, reach) { continue }
         if r.hits(solids[i]) is .Some(h) {
             if h.far < limit || (h.far == limit && best.is_none()) {
                 limit = h.far
@@ -413,7 +441,8 @@ pub fn can_see(from: Vec3, to: Vec3, solids: [Solid]) -> bool {
     if !from.is_finite() || !to.is_finite() { return false }
     let r = ray_to(from, to)
     if r.way == (Vec3 {}) {
-        for s in solids { if s.nearest(from).far < -skin(from, s) { return false } }
+        let reach = reach_of(from, r.way, 0.0, 0.0)
+        for s in solids { if !outside(s, from, reach) && s.nearest(from).far < -skin(from, s) { return false } }
         return true
     }
     let far = from.far_from(to)
@@ -433,8 +462,9 @@ pub fn Ray.first_ball(r: Ray, radius: f32, solids: [Solid], most: f32) -> Option
 priv fn first_met(from: Vec3, radius: f32, way: Vec3, most: f32, solids: [Solid], but: Option<u64>) -> Option<Hit> {
     let best: Option<Hit> = .None
     let limit = most
+    let reach = reach_of(from, way, most, radius)
     for i in 0..solids.len() {
-        if but == .Some(i) { continue }
+        if but == .Some(i) || outside(solids[i], from, reach) { continue }
         if meets(solids[i], from, radius, way, limit) is .Some(h) {
             if h.far < limit || best.is_none() {
                 limit = h.far
