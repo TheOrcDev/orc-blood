@@ -11,6 +11,15 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Statuses` keeps timed effects by tag. Refresh, stack or ignore them, save the time and strength left and get the tags that end each step.
+- Games on phones and after a crash: two fingers no longer zoom the page over buttons and panels, and words at the edges, stick, keys and buttons keep clear of a notch and the home bar, with the picture going on behind them. A game that aims (`.mouse(.Point)` or `.touch()`) has its whole picture clear of them instead, so its own buttons stay where a finger finds them. After a lost graphics card or a crash a published game begins again by itself, from its save if it has one, twice in a row at most; `orc open` still stops at once and says why. A page whose files are gone because the game was uploaded anew loads itself again, once for each upload. Nothing to change in `game/`; `orc publish` once more brings it to a game that is online.
+
+- `kit.Keypad`, `kit.DialLock` and `kit.PinLock` (`kit/lock.blood`): a keypad, the dial of a safe and a lockpick, each with its step and its drawing. They play with the directions, use and back, on keys or a gamepad. The keypad takes a mouse or a finger by itself; how the other two do stands in `kit/README.md` under "Locks". Games that do not use them stay as before.
+### Mended
+
+- On a very low screen the page that says why a game stopped can be scrolled. Before, its link to the lower quality could lie out of reach.
+- A game that ended gives the browser's sound device and its sounds back.
+- The example warrior's leap and fall: in the leap both arms swing the hammer up to the chest on the way through the air, where they held it still, and it sinks a moment after the feet land. In the fall the palm meets the ground, not the fist. Its test asks for each of these.
+- The kit's guide told games to use `p.aspect` and `p.shadow_reach`. `kit.Picture` has neither, so a game that did so didn't build. Both paragraphs are gone. What is behind the camera the kit has left out by itself since 0.4.0.
 
 ## 0.6.0 (2026-12-30)
 
