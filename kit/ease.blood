@@ -11,7 +11,7 @@ namespace kit
 pub enum Ease {
     /// Straight line.
     Linear
-    /// Smoothstep: soft start and soft stop (`k * k * (3 - 2 * k)`).
+    /// Soft start and soft stop, as `kit.soft`.
     Smooth
     /// Cubic ease-in: slow start, fast finish (`k^3`).
     In
@@ -27,7 +27,7 @@ pub fn Ease.at(e: Ease, t: f32) -> f32 {
     let k = t.clamp(0.0, 1.0)
     match e {
         .Linear => k
-        .Smooth => k * k * (3.0 - 2.0 * k)
+        .Smooth => soft(0.0, 1.0, k)
         .In => k * k * k
         .Out => { let r = 1.0 - k ; 1.0 - r * r * r }
         .InOut => if k < 0.5 { 4.0 * k * k * k } else { let r = -2.0 * k + 2.0 ; 1.0 - r * r * r * 0.5 }

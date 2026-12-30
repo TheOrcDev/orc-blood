@@ -4,7 +4,7 @@ namespace kit
 test "eyes: the mouse turns the view, as far as it may, and turning back begins at once" {
     let level = [ground()]
     let hero = walker(Vec3 {})
-    let e = eyes(hero, level)
+    let e = first_person(hero, level)
     e.step(hero, 0.5, 0.2, level)
     assert near(e.yaw, -0.5) && near(e.tilt, 0.2)
     for _ in 0..50u64 { e.step(hero, 0.0, 0.3, level) }
@@ -12,7 +12,7 @@ test "eyes: the mouse turns the view, as far as it may, and turning back begins 
     e.step(hero, 0.0, -0.1, level)
     assert near(e.tilt, e.highest - 0.1)
     // softly it gets just as far, only later
-    let slow = eyes(hero, level)
+    let slow = first_person(hero, level)
     slow.soft = 3.0
     slow.step(hero, 0.6, 0.0, level)
     assert near(slow.yaw, -0.2)
@@ -29,7 +29,7 @@ fn course(much: f32) -> (Ray, Vec3, u64, u64) {
     level.push(block(vec3(0.0, 2.45, -7.0), vec3(4.0, 0.5, 0.5)))
     level.push(block(vec3(0.0, 2.0, -20.0), vec3(20.0, 4.0, 1.0)))
     let hero = walker(Vec3 {})
-    let e = eyes(hero, level)
+    let e = first_person(hero, level)
     e.much = much
     let (feet, falls) = (0u64, 0u64)
     let under = false
@@ -58,7 +58,7 @@ test "eyes: the head goes up and down when it walks, and not when that is switch
     let level = [ground()]
     for much in [0.0f32, 1.0] {
         let hero = walker(Vec3 {})
-        let e = eyes(hero, level)
+        let e = first_person(hero, level)
         e.much = much
         let (low, high) = (9.0f32, 0.0f32)
         for i in 0..90u64 {
@@ -72,7 +72,7 @@ test "eyes: the head goes up and down when it walks, and not when that is switch
 test "eyes: one foot comes down for each stride" {
     let level = [ground()]
     let hero = walker(Vec3 {})
-    let e = eyes(hero, level)
+    let e = first_person(hero, level)
     for (speed, stride) in [(6.0f32, 0.76f32), (7.9, 0.92)] {
         hero.steer.speed = speed
         e.stride = stride
@@ -90,7 +90,7 @@ test "eyes: one foot comes down for each stride" {
 test "eyes: up a step the view glides, and with a lift it goes along" {
     let level = [ground(), block(vec3(0.0, 0.1, -5.0), vec3(4.0, 0.2, 6.0))]
     let hero = walker(Vec3 {})
-    let e = eyes(hero, level)
+    let e = first_person(hero, level)
     e.much = 0.0
     let (jolt, rise) = (0.0f32, 0.0f32)
     for _ in 0..60u64 {
@@ -106,7 +106,7 @@ test "eyes: up a step the view glides, and with a lift it goes along" {
     let lift = [block(vec3(0.0, -0.5, 0.0), vec3(4.0, 1.0, 4.0))]
     let rider = walker(Vec3 {})
     rider.step(Vec3 {}, false, false, lift)
-    let r = eyes(rider, lift)
+    let r = first_person(rider, lift)
     r.much = 0.0
     r.step(rider, 0.0, 0.0, lift)
     for i in 0..60u64 {
@@ -119,7 +119,7 @@ test "eyes: up a step the view glides, and with a lift it goes along" {
 test "eyes: landing is told once and with its speed, and only setting down isn't" {
     let level = [ground()]
     let hero = walker(vec3(0.0, 3.0, 0.0))
-    let e = eyes(hero, level)
+    let e = first_person(hero, level)
     let (times, fast) = (0u64, 0.0f32)
     for _ in 0..120u64 {
         hero.step(Vec3 {}, false, false, level)
@@ -129,13 +129,13 @@ test "eyes: landing is told once and with its speed, and only setting down isn't
     // 3 m down at 24 m/s2 are 12 m/s
     assert times == 1 && (fast - 12.0).abs() < 0.6
     let stands = walker(Vec3 {})
-    let s = eyes(stands, level)
+    let s = first_person(stands, level)
     for _ in 0..30u64 { stands.step(Vec3 {}, false, false, level) ; s.step(stands, 0.0, 0.0, level) ; assert s.landed == 0.0 }
 }
 test "eyes: what is in the hand stays before the eyes and turns with them" {
     let level = [ground()]
     let hero = walker(Vec3 {})
-    let e = eyes(hero, level)
+    let e = first_person(hero, level)
     e.much = 0.0
     e.step(hero, -std.f32.HALF_PI, 0.4, level)
     let c = e.seen(1.0)
@@ -152,7 +152,7 @@ test "eyes: a long slope keeps the view at head height in both directions" {
         let level = up_and_over(slope, 0.3)
         let hero = stood(vec3(0.0, 0.0, -4.0), level)
         hero.steer.speed = 5.0
-        let e = eyes(hero, level)
+        let e = first_person(hero, level)
         e.much = 0.0
         for direction in [1.0f32, -1.0] {
             let counted = 0u64

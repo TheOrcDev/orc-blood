@@ -1,6 +1,6 @@
 /// A camera that looks out of somebody's eyes, and the hands before it.
 ///
-///     // in the struct `hero: kit.Walker, eyes: kit.FirstPerson`, and in `start`: eyes: kit.eyes(hero, level)
+///     // in the struct `hero: kit.Walker, eyes: kit.FirstPerson`, and in `start`: eyes: kit.first_person(hero, level)
 ///     // every step, the hero first (`.mouse(.Look)` in `about`):
 ///     let want = kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.eyes.yaw)
 ///     g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), g.level)
@@ -82,7 +82,7 @@ pub struct FirstPerson {
 priv struct Hold { right: f32 = 0.0, up: f32 = 0.0, dip: f32 = 0.0, tilt: f32 = 0.0, yaw: f32 = 0.0, roll: f32 = 0.0 }
 
 /// The eyes of a walker, looking ahead (-z). For other values set them (`e.yaw = 1.0`), then `jump_to`.
-pub fn eyes(hero: Walker, solids: [Solid]) -> FirstPerson {
+pub fn first_person(hero: Walker, solids: [Solid]) -> FirstPerson {
     let e = FirstPerson {}
     e.jump_to(hero, solids)
     e
