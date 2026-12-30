@@ -45,6 +45,18 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 
 Each file begins with a short example.
 
+## Sight in the dark
+
+In `step`, use the lamps that still burn. Only lamps with `casts: true` check walls. Give the night some ambient light if guards should still see up close.
+
+```blood
+let light = kit.lit_at(hero.at.plus(kit.UP), 0.15, lamps, level)
+let scale = if hidden { light * 0.3 } else { light }
+let seen = eyes.sees(at, yaw, kit.Prey { at: hero.at, seen_scale: scale }, level)
+```
+
+`Prey.seen_scale` multiplies both sight distances. It defaults to 1, stops at 2 and hides the target for zero, negative or non-finite values.
+
 ## A game
 A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `step`, `draw`, `state`, `numbers`, `auto`. A whole one, with a lift, a turning wheel and a player of its own that wins: [`example/game/game.blood`](example/game/game.blood). `web.blood` beside it holds the host exports ([cli/CONTRACT.md](../cli/CONTRACT.md)) used by the built-in browser runner, `orc`, or any other host; copy it as it is.
 
