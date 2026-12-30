@@ -20,6 +20,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
+| `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
@@ -128,7 +129,11 @@ Draw `g.tracks.marks()` oldest first. `strength` fades both with age and with ea
 
 ## Finding a way
 
-Give a crowd one `kit.Ways`. In `start`, make it with `kit.ways(level, 0.4)` from the fixed solids and the walkers' radius in metres. Make it anew if a door opens. In each step, take all the places before moving anybody, so the first and the last see the same crowd.
+Give a crowd one `kit.Ways`. In `start`, make it with `kit.ways(level, 0.4)` from the fixed solids and the walkers' radius in metres. In each step, take all the places before moving anybody, so the first and the last see the same crowd.
+
+When a door opens use `g.ways.remove_solid(index)`. To close it use `g.ways.replace_solid(index, door)` at the same index. Both return false on failure. For a new wall, `g.ways.add_solid(wall)` returns its new index or `.None`. Keep the collision list in step with the map, leaving other indices in place. Call `lead_to` again before asking for a way.
+
+The grid stays where it was. Make a new map to extend it. Changes normally rebuild just the affected fields on demand. After more than 2048 old spots have accumulated, the map drops all cached spots.
 
 ```blood
 g.ways.lead_to(g.hero.at)
@@ -141,6 +146,20 @@ for k in 0..g.pack.len() {
 ```
 
 `apart_all` answers for the whole crowd at once and looks only at who stands near. `kit.apart(k, 0.4, places)` gives the same for one of them, to the last bit, but looks at everybody: with a thousand walkers, asked for each, that is a million looks in every step.
+
+**A crowd at a goal:** the lines above are right for a crowd on its way. Where it is to stop, for example round the hero, it would press on for ever, and pressed together it trembles: everybody answers at once to where the others stood. A `kit.Herd` in the game's state remembers who has arrived:
+
+```blood
+// in `start`: herd: kit.herd(0.4), and g.herd.stops = 1.4 when somebody stands at the goal
+g.ways.lead_to(g.hero.at)
+let go = g.herd.step(g.ways, [w.at for w in g.wolves])
+for k in 0..g.wolves.len() {
+    g.wolves[k].step(go[k], false, false, g.level)
+    g.figures[k].step(g.wolves[k].at, g.herd.looks(k))
+}
+```
+
+They press on as long as that brings them nearer, then stand, and go again when the goal moves away. `looks(k)` is where number `k` faces: where it goes, turning softly, and at rest as it came. Who has somebody close ahead slows down, so a dense crowd comes after a running hero more slowly than one of them alone, and falls behind. When the goal jumps far away, all set out at once, and the last of hundreds arrive much later than the first. Where they are to stay at the hero's heels at any price, the lines further up keep up better, but there they stand in each other and tremble. `arrived(k)` is true for who stands there: play its `Idle`. When one is gone, call `g.herd.leave(k)` together with taking it out of your list. `g.herd.save("herd", mut s)` and `load("herd", 200, s)` go into the game's save.
 
 `from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
 
@@ -283,7 +302,8 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - **Keep what was decided, not what it can be told from:** `won`, and not "the last enemy is dead".
 - A new value needs no new version. Raise it when a value means something else, and look at `s.version()` in `load`. A save from a newer version than the game's is refused.
 - Written plays and all of `orc` begin without a save. `?seed=1` behind the game's address begins without one too, and leaves it as it is. For a unit test: `let text = r.save()` of one `kit.run<Play>(1, 1)`, and `r.load(std.bytes.of_str(text))` of another.
-- Each player's browser has its own, and nothing is sent anywhere. Two tabs with the same game write over each other: the last one counts.
+- Each player's browser has its own, and nothing is sent anywhere. The page keeps two copies by turns, so a writing that breaks costs nothing. When the game is played in two tabs, the one that was played last goes on, and the other stops and offers to go on from there.
+- **Progress as a link:** `.saves("three-moons", 1).save_link()` gives Controls a button that copies all of the save as one link, for another device, as a copy, or to show somebody. Whoever opens it looks at it or takes it over, and their own progress stays beside it. No server sees it. Keep the save short (a few hundred letters fit into any chat, 30,000 signs are the most), and nothing in it that isn't for others. A stranger can write such a link by hand, so the limits in `load` matter twice.
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
 

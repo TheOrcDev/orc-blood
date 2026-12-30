@@ -63,7 +63,7 @@ pub enum Made {
 }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Recipe(r) => r.loops } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv thumbs: Option<Vec<u32>> = .None, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv saves: Option<str> = .None, priv version: u32 = 0 }
+pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv thumbs: Option<Vec<u32>> = .None, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv saves: Option<str> = .None, priv version: u32 = 0, priv link: bool = false }
 
 pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [], channels: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
@@ -184,6 +184,10 @@ fn About.own_sounds(a: About) -> Vec<(str, bool)> { [(s.0.clone(), s.1.goes_on()
 /// the game is called something else: small letters, digits and -. The second is the version of what `save` writes, from 1 on. A new
 /// value needs no new version, it is `.None` in an older save; raise it when a value means something else, and look at `s.version()`.
 pub fn About.saves(move a: About, id: str, version: u32) -> About { a.saves = .Some(id.clone()) ; a.version = version ; a }
+/// The player can take their progress along as one link, by a button in Controls: to another device, as a copy, or to show it to somebody.
+/// Whoever opens it chooses between looking and taking it over. Needs `.saves(..)`. All of the save goes into the link, so keep it
+/// short, and nothing in it that isn't for others. Anybody can write such a link by hand: `load` has to refuse what the game can't bear.
+pub fn About.save_link(move a: About) -> About { a.link = true ; a }
 /// The first action is number 0, the next 1, and so on, up to 24. Give them the same numbers as constants:
 /// `const JUMP: u32 = 0`. A name begins with a small letter, has only small letters, digits, _ and -, and comes once;
 /// the page refuses others. `keys` are the browser's names (`KeyW`, `Space`, `ArrowUp`), or `Mouse0`, `Mouse1`, `Mouse2`.
@@ -224,6 +228,7 @@ pub fn About.json_with_scenes(a: About, scenes: [str]) -> str {
     if !a.laters.is_empty() { w.key("later") ; w.bool(true) }
     // a version that can't be is told by a name that can't be, and the host refuses it
     if a.saves is .Some(id) { w.key("saves") ; w.str(if a.version < 1 { "" } else { id }) }
+    if a.link { w.key("link") ; w.bool(true) }
     if !scenes.is_empty() {
         w.key("scenes")
         w.begin_array()
