@@ -74,6 +74,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A game's sound files that nobody preloads were fetched all at once and took a slow line from its models. Now they come one after the other, and one that is played before its turn comes at once.
 - A thing with a `size` below 0 and a mesh that doesn't stand round its middle could lose the shadow that a lamp with `casts: true` throws of it.
 - `orc doctor` now lists `orc move` among the commands that need clang 16 or newer.
+- `orc check` stops a game that takes longer than 15 seconds to return from `orc_about` and names the call that took too long.
 - If a figure seems to face away from +z, `orc move` now suggests checking the source model before exporting it again. Turning the actor only changes playback.
 - `orc check` holds the names in `stride`, `point` and `stop_point` against the figure's file, too. `stride("walk", ..)` for a clip called `Walk` was only told when the game stopped there.
 - For stretched or squeezed skin, `orc move` now suggests turning the joint less or adjusting the source model's skin weights.
