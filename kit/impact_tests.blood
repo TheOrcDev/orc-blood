@@ -153,6 +153,45 @@ test "`shakes` 0 stops the shake and not the stop, and a light hit doesn't end a
     assert two.seen(c, mut p) == before
 }
 
+test "a player who wants less motion gets the camera as it was, and the same stop" {
+    let c = camera(vec3(0.0, 5.0, 5.0), Vec3 {}, 50.0)
+    let (h, two) = (Impact { shakes: 3.0 }, Impact { shakes: 3.0 })
+    let shook = false
+    for k in 0..30u32 {
+        if k == 1 { h.lands(1.0) ; two.lands(1.0) }
+        let (p, q) = (Picture.new(), Picture.new())
+        p.between = 0.25
+        q.between = 0.25
+        q.calm = true
+        if h.seen(c, mut p) != c { shook = true }
+        assert two.seen(c, mut q) == c && p.between == q.between && q.between == (if two.stood { 1.0f32 } else { 0.25 })
+        assert h == two && h.step(Input {}) == two.step(Input {})
+    }
+    assert shook
+}
+/// Shakes by itself unless the player wants less motion.
+struct Shaky { x: f32 }
+impl Game for Shaky {
+    fn about() -> About { about("Shaky") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Shaky { x: 0.0 } }
+    fn step(mut g: Self, i: Input, mut s: Sound) { g.x += 1.0 }
+    fn draw(g: Self, mut p: Picture) { p.camera = camera(vec3(if p.calm { 0.0 } else { g.x }, 5.0, 5.0), Vec3 {}, 50.0) }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) { n.number("x", g.x) }
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+test "the picture knows at once that the player wants less motion, and the numbers never" {
+    let (r, s) = (run<Shaky>(1, 1), run<Shaky>(1, 1))
+    r.step(Moves {})
+    s.step(Moves {})
+    assert r.eye().at.x == 1.0
+    r.calm(true)
+    assert r.eye().at.x == 0.0 && r.picture(1.0).calm && r.numbers() == s.numbers()
+    r.calm(false)
+    assert r.eye().at.x == 1.0 && !r.picture(1.0).calm
+}
+
 test "the clock can hold the picture through a menu that outlasts the hit" {
     let h = Impact { shakes: 0.0 }
     let c = camera(vec3(0.0, 5.0, 5.0), Vec3 {}, 50.0)

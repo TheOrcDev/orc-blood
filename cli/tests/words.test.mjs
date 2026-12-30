@@ -313,5 +313,6 @@ test('settings from the store cannot bind shortcuts or name actions the game lac
   const own = bindings(actions, '{"keys":{"go":"KeyI","other":"KeyJ"},"pads":{"go":0},"scale":1.25,"contrast":true}');
   assert.deepEqual([...own.keys], [['go', 'KeyI']]);
   assert.deepEqual([...own.pads], [['go', 0]]);
-  assert.ok(own.contrast && own.scale === 1.25);
+  assert.ok(own.contrast && own.scale === 1.25 && own.reduce === null);
+  assert.deepEqual(['true', 'false', '1', '"true"'].map((v) => bindings(actions, `{"reduce":${v}}`).reduce), [true, false, null, null]);
 });

@@ -19,14 +19,25 @@ test "a sweep follows the swinging hand, never the walk, a held pose or an earli
     q.between = 1.0
     q.sweep(a, "hand", kit.Vec3 {}, edge, color, 1.0)
     c.pose(mut q, mut p)
-    assert p.wrong.is_empty() && q.sprites.len() == 135
+    assert p.wrong.is_empty() && p.trails.fans.len() == 24 && p.trails.strokes.len() == 24
+    let all = p.trails.strokes
     let pivot = kit.vec3(0.0, 1.1, 0.0)
     let .Some((place, turn)) = c.hand(a, "hand", false, 1.0) else { assert false ; return }
-    assert close_to(q.sprites[108].at, place.plus(turn.apply(edge)))
-    for k in 108..135u64 {
-        assert (q.sprites[k].at.far_from(pivot) - 1.5).abs() < 0.001
-        assert q.sprites[k].color == color
+    assert close_to(all[0].at, place.plus(turn.apply(edge)))
+    for k in 0..24u64 { assert (all[k].at.far_from(pivot) - 1.5).abs() < 0.001 }
+    // An even swing has an even edge: where two strokes meet they have the same brightness and reach equally far into each other,
+    // and from the blade backwards it only gets darker.
+    for k in 0..23u64 {
+        let (one, next) = (all[k], all[k + 1])
+        assert one.tail == next.at && one.tail_fade == next.at_fade && one.tail_soft == next.at_soft
+        assert one.tail_soft > 0.0 && one.tail_soft <= one.at.far_from(one.tail) * 0.5001 && one.tail_soft <= next.at.far_from(next.tail) * 0.5001
+        assert one.tail_fade < one.at_fade && one.at_fade - one.tail_fade < 0.1
     }
+    for k in 0..23u64 {
+        let (one, next) = (p.trails.fans[k], p.trails.fans[k + 1])
+        assert one.tail_hand == next.at_hand && one.tail_tip == next.at_tip && one.tail_fade == next.at_fade
+    }
+    assert all[0].at_fade == 1.0 && all[0].at_soft == 0.0 && all[23].tail_fade == 0.0
     let still = kit.Picture.new()
     still.between = 0.0
     a.again("Raise")
@@ -38,5 +49,48 @@ test "a sweep follows the swinging hand, never the walk, a held pose or an earli
     still.sweep(b, "hand", kit.Vec3 {}, edge, color, 1.0)
     still.sweep(kit.actor("late.glb", 1.0, kit.Vec3 {}), "hand", kit.Vec3 {}, edge, color, 1.0)
     c.pose(mut still, mut p)
-    assert p.wrong.is_empty() && still.sprites.is_empty()
+    assert p.wrong.is_empty() && p.trails.fans.is_empty() && p.trails.strokes.is_empty()
+}
+
+test "the light fades out behind a blade that stops, and doesn't vanish at once" {
+    let p = Painter.new(0)
+    p.prepare([])
+    let c = cast_of(["post.glb", "late.glb"], mut p)
+    let m = a_guest()
+    // half a circle in 0.2 s, and then the arm is held
+    m.clips[0].length = 1.0
+    m.clips[0].times = [0.0, 0.2]
+    m.clips[0].values[2] = 0.0
+    m.clips[0].values[3] = 1.0
+    match try figure.of(move m) { .Ok(b) => c.enters(0, move b, 0, mut p), .Err(_) => { assert false } }
+    let a = post(2.0, kit.Vec3 {})
+    let edge = kit.RIGHT.times(1.0)
+    // how much light the edge has, and how much of it right at the blade
+    let (all, first): (Vec<f32>, Vec<f32>) = ([], [])
+    for k in 0..24u32 {
+        a.act("Raise", k)
+        a.step(kit.Vec3 {}, kit.AHEAD)
+        for between in [0.5f32, 1.0] {
+            let q = kit.Picture.new()
+            q.between = between
+            q.sweep(a, "hand", kit.Vec3 {}, edge, kit.rgb(0xFFE0A8), 1.0)
+            c.pose(mut q, mut p)
+            let (sum, at) = (0.0f32, 0.0f32)
+            for s in p.trails.strokes {
+                if at == 0.0 { at = s.at_fade }
+                sum += (s.at_fade + s.tail_fade) * 0.5 * s.at.far_from(s.tail)
+            }
+            all.push(sum)
+            first.push(at)
+        }
+    }
+    assert p.wrong.is_empty()
+    // step 12 is where it stops: number 25. All there before, gone after nine hundredths of a second, and less with every half step between.
+    let most = all[23]
+    assert most > 0.2 && first[23] == 1.0
+    for k in 25..35u64 {
+        assert all[k + 1] <= all[k]
+        assert all[k] - all[k + 1] < most * 0.35
+    }
+    assert all[28] > 0.0 && all[28] < most * 0.8 && all[38] == 0.0
 }

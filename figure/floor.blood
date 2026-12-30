@@ -7,9 +7,13 @@ pub enum Floor {
     Box { middle: model.Vec3, half: model.Vec3, yaw: f32 }
     Drum { middle: model.Vec3, radius: f32, half: f32 }
     Ball { middle: model.Vec3, radius: f32 }
+    /// A box turned any way, such as a ramp.
+    Slab { middle: model.Vec3, half: model.Vec3, turn: model.Quat }
+    /// A cylinder turned any way, such as a fallen trunk; its own axis is y. `round`: with half a ball on each end.
+    Rod { middle: model.Vec3, radius: f32, half: f32, turn: model.Quat, round: bool }
 }
 
-priv fn Floor.under(s: Floor, p: model.Vec3) -> Option<(f32, model.Vec3)> {
+fn Floor.under(s: Floor, p: model.Vec3) -> Option<(f32, model.Vec3)> {
     let vertical = model.Vec3 { y: 1.0 }
     match s {
         .Plane { place, up } => {
@@ -33,6 +37,53 @@ priv fn Floor.under(s: Floor, p: model.Vec3) -> Option<(f32, model.Vec3)> {
             if !(h > 0.0) { return .None }
             d.y = h.sqrt()
             .Some((middle.y + d.y, d.normalized()))
+        }
+        .Slab { middle, half, turn } => {
+            // where the upright line through the sole leaves the box
+            let (from, way) = (turn.inverse().turned(p.minus(middle)), turn.inverse().turned(vertical))
+            let (enters, leaves, face) = (-std.f32.MAX, std.f32.MAX, vertical)
+            let axes = [(from.x, way.x, half.x, model.Vec3 { x: 1.0 }), (from.y, way.y, half.y, vertical), (from.z, way.z, half.z, model.Vec3 { z: 1.0 })]
+            for (at, goes, wide, axis) in axes {
+                if goes.abs() < 0.000001 { if at.abs() > wide { return .None } ; continue }
+                let side: f32 = if goes > 0.0 { 1.0 } else { -1.0 }
+                enters = std.f32.max(enters, (-wide * side - at) / goes)
+                let out = (wide * side - at) / goes
+                if out < leaves { leaves = out ; face = axis.times(side) }
+            }
+            if !(enters <= leaves && leaves < std.f32.MAX) { return .None }
+            .Some((p.y + leaves, turn.turned(face)))
+        }
+        .Rod { middle, radius, half, turn, round } => {
+            let (d, axis) = (p.minus(middle), turn.turned(vertical))
+            let best: Option<(f32, model.Vec3)> = .None
+            // the side between its ends
+            let (off, rise) = (d.minus(axis.times(d.dot(axis))), vertical.minus(axis.times(axis.y)))
+            let (a, b) = (rise.dot(rise), off.dot(rise))
+            let h = b * b - a * (off.dot(off) - radius * radius)
+            if a > 0.000001 && h > 0.0 {
+                let t = (h.sqrt() - b) / a
+                if (d.dot(axis) + t * axis.y).abs() <= half { best = .Some((t, off.plus(rise.times(t)))) }
+            }
+            for side in [-1.0f32, 1.0] {
+                let n = axis.times(side)
+                if round {
+                    let e = d.minus(n.times(half))
+                    let k = radius * radius - e.x * e.x - e.z * e.z
+                    if !(k > 0.0) { continue }
+                    let t = k.sqrt() - e.y
+                    if best is .Some((high, _)) { if high >= t { continue } }
+                    best = .Some((t, e.plus(vertical.times(t))))
+                } else if n.y > 0.000001 {
+                    let t = (half - d.dot(n)) / n.y
+                    let q = d.plus(vertical.times(t))
+                    if q.minus(n.times(half)).length() > radius { continue }
+                    if best is .Some((high, _)) { if high >= t { continue } }
+                    best = .Some((t, n))
+                }
+            }
+            let .Some((t, up)) = best else { return .None }
+            if !is_way(up) { return .None }
+            .Some((p.y + t, up.normalized()))
         }
     }
 }
