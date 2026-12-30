@@ -4,6 +4,7 @@ import path from 'node:path';
 import { STEPS } from '../web/game.js';
 import { LEVELS, longest, steps as readSteps } from '../web/play.js';
 import { checkOutputTarget, indexBaselines, parseThreshold, readValidatedPng, writeSafeOutput } from './compare.mjs';
+import { buildDebugDrawList, enrichInspect, formatInspectLine, parseDebugModes } from './debug.mjs';
 import { inLine } from './line.mjs';
 import { move } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
@@ -13,7 +14,7 @@ import { Stage } from './stage.mjs';
 import { webm } from './webm.mjs';
 import { formatMemoryLine, heaviestModels, weighModels } from './weight.mjs';
 
-export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]] [--json]
+export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--inspect] [--debug lights,bounds,solids|all] [--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
 orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
                                                      a film, 30 pictures a second (.webm), silent unless --sound is given.
@@ -25,6 +26,8 @@ orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
   --sound        with --film: mix synchronized game audio offline (Opus track) on the replay clock (mixed at the end; a film ended early has no sound)
   --sound-events with --film: write the timestamped sound-event log (plays, loops, and channel mix changes) as JSON to FILE (written at the end)
+  --inspect      capture a read-only scene snapshot (placed camera + ground footprint, flags, things, animated actors, ranked lights + shadow slots, debug solids, top triangles)
+  --debug MODES  draw 3D-projected X-ray debug wireframes onto the PNG (comma-separated: lights, bounds, solids, or all); emptiness and --compare check the clean rendered pixels before the overlay
   --compare FILE compare a single rendered picture against a baseline PNG; fails if pixel diff fraction exceeds --threshold (default 0)
   --diff-out FILE with --compare: write an amplified visual diff PNG highlighting changed pixels
   --threshold N  with --compare: allowed changed-pixel fraction from 0 to 1 (default 0)
@@ -67,7 +70,7 @@ export function cameras({ from = [], to = [], lens = [] }) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, scene: true, 'no-words': false, compare: true, 'diff-out': true, threshold: true });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, scene: true, 'no-words': false, inspect: false, debug: true, compare: true, 'diff-out': true, threshold: true });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
@@ -76,6 +79,7 @@ export async function see(argv) {
   if (named['diff-out'] !== undefined && named.compare === undefined) throw stopped('--diff-out goes only with --compare', 'Write: orc see --compare baseline.png --diff-out diff.png');
   if (named.threshold !== undefined && named.compare === undefined) throw stopped('--threshold goes only with --compare', 'Write: orc see --compare baseline.png --threshold 0.01');
   const threshold = parseThreshold(named.threshold);
+  const debugModes = named.debug !== undefined ? parseDebugModes(named.debug) : null;
   const eventsTarget = named['sound-events'] !== undefined ? path.resolve(named['sound-events']) : null;
   if (eventsTarget && fs.existsSync(eventsTarget) && fs.statSync(eventsTarget).isDirectory()) throw stopped(`${named['sound-events']} is a folder`, 'Name a file: --sound-events events.json');
   const many = named.strip !== undefined || named.film, time = (k, word) => (word === undefined ? null : /^0+(\.0+)?s?$/.test(word) ? 0 : readSteps(word) ?? (() => { throw stopped(`--${k} ${word} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })());
@@ -87,6 +91,7 @@ export async function see(argv) {
   if (!size || size.some((n) => n < 64 || n > 4096)) throw stopped('--size is written as 1280x720, from 64 to 4096', 'For example: --size 640x360');
   const eyes = cameras(named), moments = [...new Set((named.at ?? []).map((w) => time('at', w)))].sort((a, b) => a - b);
   if (many && (eyes.length > 1 || moments.length > 1)) throw stopped(`a ${named.film ? 'film' : 'strip'} has one beginning and one camera`, 'Several --at or --from are for single pictures: leave --strip or --film away.');
+  if (many && (named.inspect || debugModes)) throw stopped('--inspect and --debug are for single pictures', 'Leave --strip and --film away.');
   const pictures = eyes.length * Math.max(1, moments.length);
   if (pictures > 60) throw stopped(`that is ${pictures} pictures`, 'At most 60 in one run.');
   const comparePath = named.compare !== undefined ? path.resolve(named.compare) : null;
@@ -116,15 +121,16 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium', scene = play?.scene ?? named.scene ?? null;
     const stage = await Stage.open(game, bytes, { width, height, seed, level, scene, ownEnd: named.film });
-    try { return await look(stage, { game, play, scene, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, comparePath, diffOut, threshold, ended }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, scene, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, inspect: named.inspect, debugModes, comparePath, diffOut, threshold, ended }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, scene = null, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, comparePath = null, diffOut = null, threshold = 0, ended }) {
-  const taken = [], lines = [], empties = [], hints = [], [eye] = eyes, at = moments[0] ?? null;
-  let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [];
+async function look(stage, { game, play, scene = null, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, ended }) {
+  const taken = [], lines = [], empties = [], hints = [], inspectProblems = [], [eye] = eyes, at = moments[0] ?? null;
+  const wantInspect = Boolean(inspect || debugModes);
+  let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [], missingInspectTold = false;
   const finish = async (more = {}) => {
-    const problems = [...await stage.problems(), ...(more.problems ?? [])];
+    const problems = [...await stage.problems(), ...inspectProblems, ...(more.problems ?? [])];
     return { verdict: problems.length ? 'fail' : 'pass', ...more, ...(play && { expected: judged }), problems, ...(hints.length && { hints }), lines };
   };
   const go = async (n) => {
@@ -136,12 +142,46 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
     return true;
   };
   const take = async () => {
-    last = await stage.do('draw');
+    last = await stage.do('draw', wantInspect ? { inspect: true } : undefined);
     if (!last) return null;
     if (last.drawn?.memory) {
       const files = last.files ?? [], key = files.join('\0');
       if (key !== cachedKey) { cachedKey = key; cachedHeavy = heaviestModels(weighModels(game, files), level, 5); }
       last.drawn.memory.heaviestModels = cachedHeavy;
+    }
+    if (wantInspect) {
+      if (!last.hasInspect) {
+        if (!missingInspectTold) {
+          missingInspectTold = true;
+          inspectProblems.push({
+            where: 'orc_inspect',
+            what: 'this game does not export orc_inspect, so --inspect and --debug cannot read its scene',
+            fix: 'Run orc upgrade or add @export("orc_inspect") pub fn orc_inspect(h: u64, mode: u32, mut out: [u8]) -> u32 { plain.inspect<Play>(h, mode, mut out) } to game/web.blood.',
+          });
+        }
+        last.inspect = null;
+      } else if (!last.inspect) {
+        if (!missingInspectTold) {
+          missingInspectTold = true;
+          inspectProblems.push({
+            where: 'orc_inspect',
+            what: 'orc_inspect returned no scene data (0 bytes), so --inspect and --debug could not inspect this frame',
+            fix: 'Ensure orc_inspect arms capture on mode 1, populates the snapshot during orc_draw, and returns valid JSON on mode 2 (CONTRACT.md).',
+          });
+        }
+        last.inspect = null;
+      } else {
+        try {
+          last.inspect = enrichInspect(last.inspect, width, height);
+        } catch (e) {
+          inspectProblems.push({
+            where: 'orc_inspect',
+            what: e.message,
+            fix: e.fix ?? 'Return a valid orc_inspect JSON object matching cli/CONTRACT.md.',
+          });
+          last.inspect = null;
+        }
+      }
     }
     if (last.problem) stage.found.push({ kind: 'game', text: `the game says: ${last.problem}` });
     return plain ? stage.bare() : stage.picture();
@@ -162,6 +202,7 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
     const things = drawn.things ? `, ${drawn.things.seen}/${drawn.things.total} things in sight` : '';
     lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes${things}, ${drawn.words} words and boxes${lights}; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
     if (drawn.memory) lines.push(formatMemoryLine(drawn.memory));
+    if (inspect && last.inspect) lines.push(formatInspectLine(last.inspect, drawn));
     if (numbers) lines.push(`numbers: ${Object.entries(last.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   };
   const missing = () => { const missed = judged.filter((j) => !j.ok); if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`); };
@@ -178,13 +219,15 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
         png = await take();
         if (!png) return finish();
         const to = several ? path.join(dir, `${name}-${(step / STEPS).toFixed(2)}s${eyes.length > 1 ? `-${eye ? `camera${eyes.slice(0, i + 1).filter(Boolean).length}` : 'eyes'}` : ''}${ext}`) : file;
+        // Emptiness checks always inspect original rendered pixels before any --debug overlay is composited.
+        look = await stage.colours(plain ? png : await stage.bare());
+        const outPng = debugModes && last.inspect ? await stage.debugOverlay(png, buildDebugDrawList(last.inspect, debugModes, width, height)) : png;
         if (comparePath) {
-          const wr = writeSafeOutput(to, png, [comparePath], short(game, to));
+          const wr = writeSafeOutput(to, outPng, [comparePath], short(game, to));
           if (wr.error) throw stopped(wr.error, 'Write the rendered picture to another regular file path with --out so the baseline stays untouched.');
         } else {
-          fs.writeFileSync(to, png);
+          fs.writeFileSync(to, outPng);
         }
-        look = await stage.colours(plain ? png : await stage.bare());
         // The words are the same for every camera. One whose numbers run on is told once.
         if (!plain && !i) for (const t of await stage.overrun()) {
           const key = `${t.kind ?? 'text'}:${t.says.replace(/\d+/g, '0')}`;
@@ -199,7 +242,7 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
         }
         const empty = emptiness(last, look);
         if (empty) empties.push({ where: several ? short(game, to) : `the picture after ${step} steps`, ...empty });
-        looks.push({ file: short(game, to), step, seconds: round(step / STEPS), camera: last.camera, drawn: last.drawn, look, numbers: last.numbers });
+        looks.push({ file: short(game, to), step, seconds: round(step / STEPS), camera: last.camera, drawn: last.drawn, ...(wantInspect && { inspect: last.inspect ?? null }), ...(debugModes && { debug: debugModes }), look, numbers: last.numbers });
         // The game's numbers are the same for every camera.
         tellOf(to, look, undefined, i === eyes.length - 1);
       }
