@@ -7,11 +7,13 @@ namespace plain
 struct Block { middle: kit.Vec3, halves: [kit.Vec3; 3] }
 
 /// `room`: the corners of the box round its mesh.
-fn block_of(t: kit.Thing, room: (kit.Vec3, kit.Vec3)) -> Block {
+fn block_of(t: kit.Thing, room: (kit.Vec3, kit.Vec3)) -> Block { blown_block(t, room, 0.0) }
+/// The same where the wind may take a corner so many metres out of it.
+fn blown_block(t: kit.Thing, room: (kit.Vec3, kit.Vec3), blown: f32) -> Block {
     let (lo, hi) = room
     // the same size as `thing_bytes` gives to the card, which knows none below 0
     let size = kit.vec3(t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
-    let (middle, half) = (lo.plus(hi).times(0.5).stretched(size), hi.minus(lo).times(0.5).stretched(size))
+    let (middle, half) = (lo.plus(hi).times(0.5).stretched(size), hi.minus(lo).times(0.5).stretched(size).plus(kit.vec3(blown, blown, blown)))
     let turn = t.turn.tidy()
     Block {
         middle: t.at.plus(turn.apply(middle))

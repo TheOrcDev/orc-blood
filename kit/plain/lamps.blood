@@ -1,6 +1,6 @@
 /// The shadows of lamps. A lamp with `casts` gets six small shadow maps, one for each side of a cube round it. A side is drawn only when
 /// something on it is another than it was: a hall whose pillars and lamps stand still costs a look into the maps and nothing else, and
-/// someone who walks through it only the sides that they are on. thing.wgsl looks into the maps, lamp_cast.wgsl draws them.
+/// someone who walks through it, or a plant in the wind, only the sides that they are on. thing.wgsl looks into the maps, lamp_cast.wgsl draws them.
 namespace plain
 
 /// The maps, how they are read, and for each side its numbers and their group.
@@ -35,9 +35,9 @@ struct LampMaps {
 struct LampSlot { at: kit.Vec3 = kit.Vec3 {}, taken: bool = false, drawn: [u64; 6] = [0, 0, 0, 0, 0, 0] }
 
 /// A thing that throws a shadow. `thing`: which it is among those on the card, and `mark` is another number whenever it stands, turns or
-/// looks different.
+/// looks different. `sways`: the wind moves it, so it is another in every picture and its mark says nothing.
 @derive(Copy)
-struct Caster { mesh: u32, thing: u32, block: Block, mark: u64 }
+struct Caster { mesh: u32, thing: u32, block: Block, mark: u64, sways: bool = false }
 
 @overflow(wrap)
 priv fn marked(h: u64, floats: [f32]) -> u64 {
@@ -47,9 +47,9 @@ priv fn marked(h: u64, floats: [f32]) -> u64 {
 }
 priv const MARK: u64 = 0xcbf29ce484222325
 
-fn caster_of(t: kit.Thing, mesh: u32, place: u32, block: Block) -> Caster {
+fn caster_of(t: kit.Thing, mesh: u32, place: u32, block: Block, sways: bool) -> Caster {
     Caster {
-        mesh, thing: place, block
+        mesh, thing: place, block, sways
         mark: marked(MARK, [mesh.to_f32(), t.at.x, t.at.y, t.at.z, t.size.x, t.size.y, t.size.z, t.turn.x, t.turn.y, t.turn.z, t.turn.w])
     }
 }
@@ -143,13 +143,13 @@ fn Painter.lamp_passes<O: Others>(mut p: Painter, others: O, lamps: [Light], slo
                 let body = Block { middle: at, halves: [kit.vec3(size * 0.6, 0.0, 0.0), kit.vec3(0.0, size * 0.6, 0.0), kit.vec3(0.0, 0.0, size * 0.6)] }
                 if body.is_on(side, l.at, l.reach) { alive = true }
             }
-            let here: Vec<Caster> = []
+            let (here, sways): (Vec<Caster>, bool) = ([], false)
             let mark = marked(MARK, [l.reach, l.clear])
-            for c in casters { if c.block.is_on(side, l.at, l.reach) { here.push(c) ; mark = mark_both(mark, c.mark) } }
+            for c in casters { if c.block.is_on(side, l.at, l.reach) { here.push(c) ; mark = mark_both(mark, c.mark) ; if c.sways { sways = true } } }
             // 0 says that it has to be drawn
             if mark == 0 { mark = 1 }
-            if !alive && p.lamp_maps.slots[s].drawn[side] == mark { continue }
-            p.lamp_maps.slots[s].drawn[side] = if alive { 0 } else { mark }
+            if !alive && !sways && p.lamp_maps.slots[s].drawn[side] == mark { continue }
+            p.lamp_maps.slots[s].drawn[side] = if alive || sways { 0 } else { mark }
 
             let layer = (s * 6 + side).to_u32()
             let (right, up, ahead) = SIDE_WAYS[side]

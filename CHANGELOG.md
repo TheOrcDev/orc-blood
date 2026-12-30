@@ -11,6 +11,8 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.apart_all(radius, places)` keeps a whole crowd from standing in each other with one call in each step. For each walker it gives what `kit.apart(k, radius, places)` gives, to the last bit, but looks only at who stands near. Take it for more than a few dozen. A game that goes on with `apart` plays as before.
+- Wind in plants: `p.wind = kit.Wind { strong: 0.6 }` and `sway` on a thing move grass, bushes and trees in gusts on the graphics card, and their shadows from the sun and from lamps with them. `kit.tuft`, `Mesh.blown` and models without pictures say which part moves how much (`engine/kit/README.md`, "Wind"). `wind.at(place, p.time)` tells a game how strong it blows somewhere. Without `sway` and wind every picture is the same as before, point for point. A model with pictures stands still. A lamp with shadows draws its sides anew as long as a plant sways on them.
+- A material called `thin_leaves` in a model without pictures lets the sun through, as `thin: true` does on a thing.
 
 ### Mended
 

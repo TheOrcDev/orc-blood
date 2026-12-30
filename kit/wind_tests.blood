@@ -1,0 +1,37 @@
+namespace kit
+
+test "the wind stays between nothing and its strength, and comes and goes" {
+    let w = Wind { way: vec3(0.9, 0.0, -0.4), strong: 0.7 }
+    let (low, high) = (10.0f32, 0.0f32)
+    for i in 0..3000u32 {
+        let k = w.at(vec3((i % 37).to_f32() * 3.1, 0.0, (i % 23).to_f32() * -4.7), i.to_f32() * 0.21)
+        assert k >= 0.0 && k <= 0.7001
+        low = low.min(k)
+        high = high.max(k)
+    }
+    assert low < 0.2 && high > 0.6
+    assert (Wind {}).at(vec3(1.0, 2.0, 3.0), 4.0) == 0.0
+    for bad in [Wind { strong: std.f32.NAN }, Wind { strong: 1.0, gusts: std.f32.INFINITY }, Wind { strong: 1.0, way: vec3(std.f32.NAN, 0.0, 0.0) }] { assert bad.at(Vec3 {}, 1.0) == 0.0 }
+    assert w.at(vec3(std.f32.NAN, 0.0, 0.0), 1.0) == 0.0 && w.at(Vec3 {}, std.f32.INFINITY) == 0.0
+    assert Wind { strong: 0.5, gusts: 0.0 }.at(vec3(9.0, 0.0, 1.0), 3.0) == 0.5
+}
+
+test "a gust runs along with the wind" {
+    // the same gust is where the wind has carried it: 0.62 / 0.105 metres a second
+    let w = Wind { way: RIGHT, strong: 1.0, gusts: 1.0 }
+    let apart = 0.0f32
+    for i in 0..200u32 { apart += (w.at(vec3(i.to_f32(), 0.0, 0.0), 10.0) - w.at(vec3(i.to_f32() + 2.95, 0.0, 0.0), 10.5)).abs() }
+    let stood = 0.0f32
+    for i in 0..200u32 { stood += (w.at(vec3(i.to_f32(), 0.0, 0.0), 10.0) - w.at(vec3(i.to_f32() - 2.95, 0.0, 0.0), 10.5)).abs() }
+    assert apart < stood * 0.6
+}
+
+test "a tuft bends at its tip and not at its root" {
+    let (m, r) = (Mesh.new(), dice(3, "tuft"))
+    tuft(mut m, mut r, Vec3 {}, 0.3, 5, rgb(0x7C9A44), rgb(0xC0BC60))
+    assert m.winds.len() == m.corners.len()
+    for i in 0..m.corners.len() { assert m.corners[i][1] > 0.001 || m.winds[i][0] == 0.0 }
+    let most = 0.0f32
+    for w in m.winds { most = most.max(w[0]) }
+    assert most == 1.0
+}

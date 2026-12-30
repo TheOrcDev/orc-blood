@@ -79,9 +79,9 @@ fn cast_of(files: [str], mut p: Painter) -> Cast {
     c.group(mut p)
     // the same surface as a thing's: only where a corner is comes from the joints
     let other: fn(str) -> str = { wgsl => wgsl.replace("@vertex fn vs(", "@vertex fn stiff(") }
-    p.out.shader(FIGURE_SHADERS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL")
-    p.out.shader(FIGURE_SHADERS + 4, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${other(painted_shader())}${figure.POSED_WGSL}$FIGURE_WGSL")
-    p.out.shader(FIGURE_SHADERS + 1, "$FRAME_WGSL${lens.NORMAL_WGSL}${other(FORM_WGSL)}${figure.POSED_WGSL}$FIGURE_FORM_WGSL")
+    p.out.shader(FIGURE_SHADERS, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${other(THING_WGSL)}${figure.POSED_WGSL}$FIGURE_WGSL")
+    p.out.shader(FIGURE_SHADERS + 4, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${other(painted_shader())}${figure.POSED_WGSL}$FIGURE_WGSL")
+    p.out.shader(FIGURE_SHADERS + 1, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}${other(FORM_WGSL)}${figure.POSED_WGSL}$FIGURE_FORM_WGSL")
     p.out.shader(FIGURE_SHADERS + 2, "${sun.CAST_WGSL}${figure.POSED_WGSL}$FIGURE_SHADE_WGSL")
     p.out.shader(FIGURE_SHADERS + 3, "$LAMP_CAST_WGSL${figure.POSED_WGSL}$FIGURE_SHADE_WGSL")
     let slots: Vec<render.VertexSlot> = [render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }]
@@ -131,7 +131,7 @@ fn Cast.enters(mut c: Cast, n: u64, move b: figure.Body, asker: u64, mut p: Pain
     let tickets: Vec<Option<u64>> = Vec.filled(b.model.images.len() * 3, Option<u64>.None)
     let sets: Vec<Option<u64>> = []
     for i in 0..b.model.materials.len() { sets.push(if has_pictures(b.model, i) { .Some(p.set_for(b.model, i, asker, mut tickets)) } else { .None }) }
-    for i in 0..b.model.materials.len() { if !has_pictures(b.model, i) { p.brings(kit.Stuff.from_name(b.model.materials[i].name)) } }
+    for i in 0..b.model.materials.len() { if !has_pictures(b.model, i) && !is_thin(b.model.materials[i].name) { p.brings(kit.Stuff.from_name(b.model.materials[i].name)) } }
     let rest = b.at_rest()
     let pose = figure.Figure.new(b)
     let glows = b.glows()
@@ -530,15 +530,15 @@ priv fn figure_passes(mut p: Painter, slots: Vec<render.VertexSlot>) {
         let mask = base != SHEETS
         let shader = SHEET_SHADERS + i
         let colour = if mask { cut_shader(light, false) } else { light.clone() }
-        let depth = if mask { cut_shader(form, true) } else { form.clone() }
+        let depth = if mask { cut_shader(form, true).replace("@builtin(vertex_index) vertex: u32, @location(0) corner: vec3f, @location(1) normal: vec3f,", "@location(2) uv: vec2f, @builtin(vertex_index) vertex: u32, @location(0) corner: vec3f, @location(1) normal: vec3f,") } else { form.clone() }
         if base != CUT_FIGURES {
             // A joint may mirror the winding. Its outside is then the back of the triangle.
             let side = "out.face = select(0u, 1u, dot(r.a.xyz, cross(r.b.xyz, r.c.xyz)) < 0.0);"
             colour = colour.replace("out.face = 2u;", side)
             depth = depth.replace("out.face = 2u;", side)
         }
-        p.out.shader(shader, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$colour")
-        p.out.shader(shader + 1, "$FRAME_WGSL${lens.NORMAL_WGSL}$depth")
+        p.out.shader(shader, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$colour")
+        p.out.shader(shader + 1, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$depth")
         for pass in [0u32, 1, 4, 5] {
             if (pass == 5 && mask) || (pass == 1 && !before) { continue }
             let layouts: Vec<u32> = if pass == 1 { if mask { [FIGURE_LAYOUT, SURFACE_LAYOUT] } else { [FIGURE_LAYOUT] } } else { [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT] }
@@ -551,7 +551,7 @@ priv fn figure_passes(mut p: Painter, slots: Vec<render.VertexSlot>) {
     for pass in [2u32, 3] {
         let shadow = if pass == 2 { sun.CAST_WGSL } else { LAMP_CAST_WGSL }
         let shader = SHEET_SHADERS + 4 + pass
-        p.out.shader(shader, "$shadow$posed${stiff(CUT_SHADOW_WGSL)}$FIGURE_CUT_WGSL")
+        p.out.shader(shader, "$FRAME_WGSL$WIND_WGSL$shadow$posed${stiff(CUT_SHADOW_WGSL)}$FIGURE_CUT_WGSL")
         p.out.pipeline(CUT_FIGURES + pass, render.Pipeline { shader, layouts: [FIGURE_LAYOUT, if pass == 2 { p.light.cast_layout() } else { FRAME_LAYOUT }, SURFACE_LAYOUT], slots: cut.clone(), depth: .Some(.Less), depth_bias: 2, cull: 0 })
     }
 }

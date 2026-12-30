@@ -37,6 +37,9 @@ struct Frame {
   beams: vec4f,
   // point to keep in sight, relative to the eye, and radius there (zero when off)
   see: vec4f,
+  // which way the wind blows (x, z), how strong, and how much of that comes in gusts; where the camera is in the world (wind.wgsl)
+  wind: vec4f,
+  eye: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
