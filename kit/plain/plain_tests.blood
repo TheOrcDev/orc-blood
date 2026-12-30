@@ -1356,8 +1356,9 @@ test "the solid part of a marked model opens but its glass does not" {
     assert std.f32.from_bits(data[3 + 19]) == 64.0
     assert std.f32.from_bits(data[3 + 20 + 19]) == 0.0
     let frame = of_id(all, FRAME)
-    assert std.f32.from_bits(frame[frame.len() - 10]) == -25.0
-    assert std.f32.from_bits(frame[frame.len() - 9]) == 2.0
+    let see = 3u64 + 1328 / 4
+    assert std.f32.from_bits(frame[see + 2]) == -25.0
+    assert std.f32.from_bits(frame[see + 3]) == 2.0
 }
 
 test "only a batch that can open pays for a depth discard" {
@@ -1453,6 +1454,31 @@ test "a fluttering leaf tips by the length of its normal, before the light and i
     for wgsl in [THING_WGSL, FORM_WGSL] { assert wgsl.contains("out.normal = n + vec3f(0.45, 0.0, 0.3) * (wind.w * length(n));") }
     // the push is 0.54 long, so with at most 1 of it no normal comes to nothing, however strong the wind is
     assert WIND_WGSL.contains("return vec4f(go, clamp(quick, -1.0, 1.0));")
+}
+
+test "the screen filter in the frame is off by default and packs linear colours and bounded strengths" {
+    let (p, q) = (ready([]), a_picture())
+    q.calm = true
+    for on in [false, true, false] {
+        if on { q.filter = .Some(kit.ScreenFilter {
+            vignette: 1.5, vignette_color: kit.rgb(0x8000FF), desaturate: -0.1,
+            tint_mix: 0.25, night_vision: 0.5, tint: kit.rgb(0x00FF80), raindrops: 2.0,
+        }) } else { q.filter = .None }
+        let half = kit.rgb(0x808080).light().x
+        let want = [1.0f32, 0.0, 0.25, 0.5, half, 0.0, 1.0, 1.0, 0.0, 1.0, half, 1.0]
+        let found = false
+        for c in painted(mut p, q, 640, 360) {
+            if c.code == 3 && c.words[0] == FRAME {
+                found = true
+                let at = 3u64 + 1376 / 4
+                for i in 0..12u64 {
+                    let bits = if on { want[i].to_bits() } else { 0 }
+                    assert c.words[at + i] == bits
+                }
+            }
+        }
+        assert found
+    }
 }
 
 test "the wind reaches the shader, and a broken one is none" {

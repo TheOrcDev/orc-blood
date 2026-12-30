@@ -40,6 +40,10 @@ struct Frame {
   // which way the wind blows (x, z), how strong, and how much of that comes in gusts; where the camera is in the world (wind.wgsl)
   wind: vec4f,
   eye: vec4f,
+  // Edges, loss of colour, tint and night vision. Edge colour and lens rain. Tint and reduced motion.
+  filter_a: vec4f,
+  filter_b: vec4f,
+  filter_c: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

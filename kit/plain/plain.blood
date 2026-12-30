@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1376
+priv const FRAME_BYTES: u64 = 1424
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -643,6 +643,16 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let focus = opening(picture)
     let _ = put(mut frame, focus)
     let _ = put(mut frame, wind_floats(picture))
+    if picture.filter is .Some(f) {
+        let (edge, tint) = (f.vignette_color.light(), f.tint.light())
+        if !put(mut frame, [
+            f.vignette.clamp(0.0, 1.0), f.desaturate.clamp(0.0, 1.0), f.tint_mix.clamp(0.0, 1.0), f.night_vision.clamp(0.0, 1.0),
+            edge.x, edge.y, edge.z, f.raindrops.clamp(0.0, 1.0),
+            tint.x, tint.y, tint.z, if picture.calm { 1.0 } else { 0.0 },
+        ]) { p.says("Give the picture's `filter` finite strengths from 0 to 1.") ; return }
+    } else {
+        for _ in 0..12 { frame.push_u32_le(0) }
+    }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 

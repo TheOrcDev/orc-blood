@@ -186,6 +186,17 @@ test "a sweep with a bad end is named and left out" {
     assert q.sweeps.len() == 1 && q.sweeps[0].joint == "arm"
 }
 
+test "one bad strength clears the whole screen filter" {
+    let p = Picture.new()
+    let last = p.camera
+    for f in [ScreenFilter { vignette: NONE }, ScreenFilter { desaturate: ENDLESS_FAR }, ScreenFilter { tint_mix: NONE }, ScreenFilter { night_vision: NONE }, ScreenFilter { raindrops: NONE }] {
+        p.filter = .Some(f)
+        assert p.mend(last).contains("filter") && p.filter.is_none()
+    }
+    p.filter = .Some(ScreenFilter { raindrops: 0.4 })
+    assert p.mend(last).is_empty() && p.filter.is_some()
+}
+
 test "only a finite point and a positive width can open a view" {
     let q = Picture.new()
     let last = q.camera
