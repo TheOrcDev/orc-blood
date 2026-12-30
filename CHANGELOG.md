@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.Weather` blends six skies, wets the ground and gives a cue for thunder. `Picture.precipitation` draws rain or snow around a place.
+
 ## 0.7.0 (2026-12-31)
 
 ### New

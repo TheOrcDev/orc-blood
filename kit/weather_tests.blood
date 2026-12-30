@@ -1,0 +1,82 @@
+namespace kit
+
+test "weather blends between all six skies and can change course before the end" {
+    let w = weather(8)
+    for kind in [WeatherKind.Overcast, .Rain, .Storm, .Snow, .Blizzard, .Clear] {
+        let end = weather(8)
+        end.set(kind, 0)
+        let start = w
+        w.set(kind, 10)
+        for _ in 0..5u32 { w.step() }
+        assert near(w.cloudy, (start.cloudy + end.cloudy) * 0.5)
+        assert near(w.rain, (start.rain + end.rain) * 0.5) && near(w.snow, (start.snow + end.snow) * 0.5)
+        assert near3(w.wind, start.wind.mix(end.wind, 0.5))
+        for _ in 0..5u32 { w.step() }
+        assert w.cloudy == end.cloudy && w.rain == end.rain && w.snow == end.snow && w.wind == end.wind
+    }
+    w.set(.Storm, 2)
+    w.step()
+    w.set(.Clear, 2)
+    w.step()
+    assert near(w.rain, 0.25)
+}
+
+test "weather gets the ground wet then dries it, keeping a nearer haze or a wet floor" {
+    let w = weather(5)
+    w.set(.Rain, 0)
+    for _ in 0..60u32 { w.step() }
+    assert near(w.wet, 0.06)
+    let p = Picture.new()
+    w.ground_level = 4.0
+    w.apply(mut p, UP)
+    assert p.haze > 0.0 && p.wet == .Some(Wet { level: 4.0, much: w.wet }) && p.wind.strong > 0.0
+    p.haze = 10.0
+    p.wet = .Some(Wet {})
+    w.apply(mut p, UP)
+    assert p.haze == 10.0 && p.wet == .Some(Wet {})
+    w.set(.Clear, 0)
+    for _ in 0..181u32 { w.step() ; assert !w.thunder }
+    assert w.wet == 0.0
+}
+
+test "weather strikes on the same steps and keeps calm pictures free of flashes" {
+    let (w, other) = (weather(17), weather(17))
+    w.set(.Storm, 0)
+    other.set(.Storm, 0)
+    let last = 0u32
+    for i in 1..=1500u32 {
+        w.step()
+        other.step()
+        assert w == other
+        if !w.thunder { continue }
+        assert i - last >= 180 && i - last <= 540 && w.flash == 1.0
+        last = i
+        let (p, q) = (Picture.new(), Picture.new())
+        q.calm = true
+        let sky = q.sky
+        w.apply(mut p, Vec3 {})
+        w.apply(mut q, Vec3 {})
+        assert w == other && p.sky != sky && q.sky == sky
+        assert p.sprites.len() == 500 && q.sprites.len() == 250
+    }
+    assert last > 0
+    w.set(.Snow, 0)
+    for _ in 0..600u32 { w.step() ; assert !w.thunder }
+    assert w.flash == 0.0 && w.wet <= 0.75
+}
+
+test "weather tolerates bad shares and a long transition" {
+    let w = weather(0)
+    w.set(.Blizzard, std.u32.MAX)
+    w.rain = std.f32.NAN
+    w.snow = std.f32.INFINITY
+    w.flash = -1.0
+    w.cloudy = 1000000.0
+    w.wind = vec3(std.f32.NAN, 1.0, 0.0)
+    w.step()
+    let p = Picture.new()
+    w.apply(mut p, UP)
+    assert w.wind.is_finite() && p.clouds <= 1.0 && p.sprites.len() <= 450
+    let cam = p.camera
+    assert p.mend(cam).is_empty()
+}
