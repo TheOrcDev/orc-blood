@@ -109,6 +109,8 @@ The map samples the ground every half metre (down to a quarter for narrow walker
 
 ## Ground and cover
 
+For a slide down a slope use `gravity.on_plane(normal)`. It takes away the part across the surface and keeps the speed along it. The normal can have either sign and need not be one metre long. With no direction the vector stays as it was.
+
 Give ice a tenth of the usual grip with `floor.of(kit.Surface { tag: 1, grip: 0.1 })`. The walker takes ten times as long to get up to speed and to stop. Grip defaults to 1. Negative or non-finite grip counts as 0. In the air only `hero.steer.air_grip` counts.
 
 The game decides what `tag` and `bounce` mean. Both start at zero. For low rocks that stop feet but let arrows through, give those rocks tag 2 and build a second list once when laying out the level.

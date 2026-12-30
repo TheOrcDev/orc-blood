@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `velocity.on_plane(normal)` gives the part of a velocity along a slope or wall.
+
 ## 0.6.0 (2026-12-30)
 
 ### New
