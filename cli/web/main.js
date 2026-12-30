@@ -35,7 +35,7 @@ async function open() {
   const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
   if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
   const device = await adapter.requestDevice();
-  const answer = await get('game.wasm'), code = answer.ok ? await pieces('game.wasm', answer) : null;
+  const code = await brought('game.wasm', 'game.wasm');
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
   const module = await WebAssembly.compile(code);
@@ -73,9 +73,20 @@ async function pieces(name, answer) {
     return new Uint8Array(await (a === 0x1f && b === 0x8b && /\.(wasm|glb)$/.test(name) ? new Response(whole.stream().pipeThrough(new DecompressionStream('gzip'))) : whole).arrayBuffer());
   } catch { return null; }
 }
+const AGAIN = [1000, 3000];      // milliseconds before the second and the third try
+/** The bytes of a file, or null. A line that breaks off for a moment, or a host that is out of breath, must not cost a game its
+ *  models: then it is asked twice more. What the host says isn't there is not asked for again. */
+async function brought(name, at) {
+  for (let turn = 0; ; turn++) {
+    const answer = await get(at).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
+    if (bytes || turn === AGAIN.length || !running || (answer && !answer.ok && answer.status < 500)) return bytes;
+    await new Promise((done) => { setTimeout(done, AGAIN[turn]); });
+    coming.got.delete(name);      // it comes from the beginning
+  }
+}
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
 async function file(path) {
-  const name = `assets/${path}`, answer = await get(address(path)).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
+  const name = `assets/${path}`, bytes = await brought(name, address(path));
   coming.done.add(name);
   coming.heard(name);
   if (bytes) return bytes;
@@ -118,7 +129,9 @@ function sounds({ game, module }) {
   const fetched = (f) => bytes.get(f) ?? bytes.set(f, preloadFiles.has(f)
     ? file(f).then((u) => (u ? (u.byteLength === u.buffer.byteLength ? u.buffer : u.slice().buffer) : null))
     : get(address(f)).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
+  const came = new Set();
   const read = async ({ file: f, loops }) => {
+    came.add(f);
     const b = await fetched(f);
     // as it came it isn't needed any more once every sound of that file has it
     unread.splice(unread.indexOf(f), 1);
@@ -157,7 +170,9 @@ function sounds({ game, module }) {
   // If it was turned off another day, nobody should look for the reason.
   const s = new Sounds(game.sounds, make, { keep: !own, used: () => { if (s.off) show(); } });
   s.preloadFiles = [...preloadFiles];
-  s.fetch = () => lazyFiles.forEach(fetched);
+  // One after the other: forty at once would take the line from a model that is needed. One that is played before its turn comes at once,
+  // and it may be read and let go of by the time its turn comes.
+  s.fetch = async () => { for (const f of lazyFiles) if (running && !came.has(f)) await fetched(f); };
   for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
   if (!own) addEventListener('keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
@@ -178,6 +193,8 @@ function curtain(name) {
   stopped.before(page);      // whatever stops the game has to be seen over it
   return { name: (text) => { title.textContent = text; }, show: (part) => { line.style.width = `${Math.round(part * 100)}%`; }, end: () => page.remove() };
 }
+const SOON = 400;       // milliseconds that a game stands still for a file before it says so
+const REST = 10000;      // milliseconds without a job after which the workers end
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
@@ -248,14 +265,25 @@ function live({ game, host, module, letters, words }, cover) {
 
   sound = sounds({ game, module });
   const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
-  if (game.i.has('orc_job')) workers = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
+  // Workers begin when there is something to unpack and end when there was nothing for a while: the memory of one never gets
+  // smaller, and after large pictures each of them would keep 60 MB for as long as somebody plays.
+  const most = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+  let rest = null;
+  const begin = () => {
     const w = worker('worker');
     w.postMessage({ module });
     w.busy = 0;
-    w.onmessage = ({ data }) => { w.busy -= 1; coming.news = performance.now(); if (data.error) wrong(Error(data.error)); else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); } };
+    w.onmessage = ({ data }) => {
+      w.busy -= 1;
+      coming.news = performance.now();
+      if (data.error) wrong(Error(data.error)); else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); }
+      clearTimeout(rest);
+      if (workers.every((x) => !x.busy)) rest = setTimeout(() => { if (workers.some((x) => x.busy)) return; for (const x of workers) x.terminate(); workers = []; }, REST);
+    };
     w.onerror = (e) => wrong(Error(e.message || 'a background worker failed'));
+    workers.push(w);
     return w;
-  });
+  };
   let asked = 0, answered = 0;
   coming.wanted = [];
   // Letters and preloaded sounds are waited for like the other files.
@@ -271,8 +299,9 @@ function live({ game, host, module, letters, words }, cover) {
     // One that doesn't come is an answer, too.
     for (const { i, path } of game.wants()) { asked += 1; coming.wanted.push(`assets/${path}`); file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
     for (;;) {
-      const free = workers.filter((w) => w.busy < 2).sort((a, b) => a.busy - b.busy)[0], job = free && game.job();
+      const job = (workers.length < most || workers.some((w) => w.busy < 2)) && game.job();
       if (!job) return jobs > 0 || asked > before;
+      const least = workers.toSorted((a, b) => a.busy - b.busy)[0], free = least && (!least.busy || workers.length === most) ? least : begin();
       jobs += 1;
       free.busy += 1;
       free.postMessage({ job }, [job.buffer]);
@@ -295,12 +324,44 @@ function live({ game, host, module, letters, words }, cover) {
     if (between > 0 && between < PAUSE && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
     if (!document.hidden) paused = false;
   };
+  // The size is only set with a picture that is really drawn: setting it empties the canvas, and one that lacks something keeps the picture before.
   const fit = () => {
     const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(innerWidth * scale)), height = Math.max(1, Math.round(innerHeight * scale));
-    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     return [width, height];
   };
-  const paint = (between) => { host.run(game.draw(...fit(), between)); words.show(game.words(), innerWidth, innerHeight); };
+  const paint = (between) => {
+    const [width, height] = fit(), stream = game.draw(width, height, between);
+    if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
+    host.run(stream);
+    words.show(game.words(), innerWidth, innerHeight);
+  };
+  // Since when a picture lacks a file that may come later, and the sign for it.
+  let lacking = null;
+  const sign = document.createElement('div');
+  sign.id = 'coming';
+  sign.setAttribute('role', 'status');
+  sign.textContent = 'Loading';
+  sign.style.cssText = 'position:fixed;left:50%;bottom:12%;transform:translateX(-50%);padding:6px 14px;border-radius:4px;background:#07080ccc;color:#c9ced8;font-size:16px;letter-spacing:.06em;pointer-events:none';
+  sign.hidden = true;
+  stopped.before(sign);
+  /** Whether the game has to stand still for a file, and whether it does so for too long. */
+  const stands = (now, between) => {
+    if (!game.lacks()) { lacking = null; sign.hidden = true; return false; }
+    lacking ??= now;
+    sign.hidden = now - lacking < SOON;
+    // A page that was hidden, or a computer that slept, heard nothing in that time.
+    if (between >= PAUSE) coming.news = performance.now();
+    if (performance.now() - Math.max(lacking, coming.news) > PATIENCE) throw Error('A file that is needed here doesn’t come. Look at your connection.');
+    // What was pressed meanwhile was meant for a game that stood still, and this time says nothing about the computer.
+    owed = 0;
+    taps.clear();
+    look.fill(0);
+    wheel = 0;
+    paused = true;
+    pauses += 1;
+    work = 0;
+    return true;
+  };
   const frame = (now) => {
     if (!running) return;
     try {
@@ -308,7 +369,8 @@ function live({ game, host, module, letters, words }, cover) {
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
-      while (owed >= 1) {
+      const still = stands(now, between);
+      while (!still && owed >= 1) {
         let held = 0;
         actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
         const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
@@ -358,6 +420,8 @@ function live({ game, host, module, letters, words }, cover) {
       all = await settled();
     }
     if (!running) return;
+    // A visitor can be several steps into the game when the tools see the canvas. Record the boundary here.
+    performance.mark('orc-first-picture', { detail: coming.wanted });
     cover.end();
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
@@ -503,8 +567,9 @@ function driven({ game, host, words, module, letters, card }) {
       words.show(game.words(), width, height);
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
-      const stats = game.drawStats();
-      return { step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), words: words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
+      const stats = game.drawStats(), mem = host.memory();
+      const memory = { textureBytes: mem.textureBytes, screenBytes: mem.screenBytes, bufferBytes: mem.bufferBytes, wasmBytes: game.memory(), peakWaitingBytes: mem.peakWaitingBytes };
+      return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, files: [...game.files], numbers: game.numbers(), problem: game.problem() };
     },
   };
 }

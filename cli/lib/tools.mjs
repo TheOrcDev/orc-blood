@@ -182,6 +182,12 @@ export function installs(name, has = (f) => fs.existsSync(f)) {
   return `your system's own way to install ${name}`;
 }
 
+/** What Blood says of a clang with a known fault, as a hint. It names a setting that orc doesn't pass on, so the way out is told anew. */
+export function clangHints(said) {
+  const m = /Clang (\d+(?:\.\d+)*) has a known [^\n]*?upgrade to Clang (\d+(?:\.\d+)*)/i.exec(said);
+  return m ? [{ where: 'clang', what: `version ${m[1]} on this computer has a known fault: a program that it builds may reckon wrongly`, fix: `Bring clang ${m[2]} or newer: ${installs('clang')}. Then make it once more` }] : [];
+}
+
 /** Whether clang and wasm-ld go together, from what they say about themselves. Blood's release builds hand LLVM's own
  *  format to the linker, and an older linker can't read what a newer clang wrote. */
 export function judgeLlvm({ clang, ld, targets }) {
