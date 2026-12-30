@@ -157,6 +157,8 @@ struct Painter {
     /// How many things the buffer has room for.
     room: u32 = 0
     sprite_room: u32 = 0
+    /// The light behind the blades of this picture.
+    trails: Trails = Trails {}
     light: sun.Sun
     /// What the corners and folds see of the sky. Not on the low level.
     seen: Option<lens.Occlusion> = .None
@@ -870,10 +872,12 @@ priv fn Painter.sprites(mut p: Painter, picture: kit.Picture) -> (u32, u32) {
         if s.look == .Smoke { smoke.push((s.at.minus(picture.camera.at).dot(picture.camera.ahead), i)) } else { sparks.push(i) }
     }
     smoke.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
-    let b = std.bytes.Bytes.with_capacity((smoke.len() + sparks.len()) * SPRITE_BYTES.to_u64())
+    let b = std.bytes.Bytes.with_capacity((smoke.len() + sparks.len() + p.trails.fans.len() + p.trails.strokes.len()) * SPRITE_BYTES.to_u64())
     let (thick, bright) = (0u32, 0u32)
     for (_, i) in smoke { if sprite_bytes(mut b, picture.sprites[i], picture.camera.at) { thick += 1 } }
     for i in sparks { if sprite_bytes(mut b, picture.sprites[i], picture.camera.at) { bright += 1 } }
+    for i in 0..std.num.min(p.trails.fans.len(), MOST_SPRITES) { if fan_bytes(mut b, p.trails.fans[i], picture.camera.at) { bright += 1 } }
+    for i in 0..std.num.min(p.trails.strokes.len(), MOST_SPRITES) { if stroke_bytes(mut b, p.trails.strokes[i], picture.camera.at) { bright += 1 } }
     if thick + bright > p.sprite_room {
         if p.sprite_room > 0 { p.out.free(SPRITES) }
         p.sprite_room = std.num.max((thick + bright) * 3 / 2, 256)
