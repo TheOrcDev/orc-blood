@@ -423,3 +423,36 @@ test('SoundLog and clipSoundEvents record per-step mix transitions and fold init
   assert.equal(mid.initMix.music, 0.4);
   assert.deepEqual(mid.mixes, [{ clipTime: 0.5, channel: 'music', loud: 1 }]);
 });
+
+test('a loop released while the device sleeps starts afresh on the next hold', async () => {
+  const s = await ready();
+  s.wake();
+  s.hear('hold engine 1 1\n', 1);
+  s.sleep(true);
+  s.hear('', 2);
+  s.sleep(false);
+  s.hear('hold engine 1 1\n', 3);
+  assert.deepEqual(s.report().byName.engine, { requested: 2, started: 2, droppedLate: 0, unavailable: 0 });
+  assert.ok(s.ctx.made[0].stops > 1);
+});
+
+test('a loop the device cannot buffer counts as unavailable once per hold', async () => {
+  const s = await ready();
+  s.wake();
+  s.ctx.createBuffer = () => { throw Error('no room'); };
+  s.hear('hold engine 1 1\n', 1);
+  s.hear('hold engine 1 1\n', 2);
+  s.hear('', 3);
+  assert.deepEqual(s.report().byName.engine, { requested: 1, started: 0, droppedLate: 0, unavailable: 1 });
+});
+
+test('stopping the game accounts for sounds still waiting to start', async () => {
+  const s = await ready({ cold: true });
+  s.wake();
+  s.hear('play hit 1 1\nhold engine 1 1\n', 7);
+  s.close();
+  await new Promise((done) => setTimeout(done));
+  const r = s.report();
+  assert.deepEqual([r.requested, r.started, r.unavailable, s.ctx.made.length], [2, 0, 2, 0]);
+  assert.deepEqual(r.recentDrops.map((d) => [d.name, d.step]).sort(), [['engine', 7], ['hit', 7]]);
+});

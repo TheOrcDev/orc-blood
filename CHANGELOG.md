@@ -63,6 +63,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A line that breaks off for a moment cost a game that file, and often the game: now a file is asked for twice more, after one and after three seconds. What the host says isn't there is asked for once, as before.
 - After loading, up to four workers kept the memory they had needed for the largest pictures, 60 MB each and more, for as long as the page was open. Now they end after ten seconds without work.
 - A game's sound files that nobody preloads were fetched all at once and took a slow line from its models. Now they come one after the other, and one that is played before its turn comes at once.
+- A loop released while the sound device sleeps now ends. `window.orcSound.stats()` counts loops the device could not buffer and sounds still waiting when the game stops as unavailable.
 - A thing with a `size` below 0 and a mesh that doesn't stand round its middle could lose the shadow that a lamp with `casts: true` throws of it.
 - `orc doctor` now lists `orc move` among the commands that need clang 16 or newer.
 - If a figure seems to face away from +z, `orc move` now suggests checking the source model before exporting it again. Turning the actor only changes playback.
