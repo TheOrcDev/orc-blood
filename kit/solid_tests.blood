@@ -215,6 +215,44 @@ test "what is nowhere touches nothing" {
         for a in real { assert !a.touches(size) && !size.touches(a) }
     }
 }
+test "the same first hit as trying every solid, even after they move or tie" {
+    let rng = dice(79, "posts")
+    let level: Vec<Solid> = [ball(vec3(std.f32.NAN, 0.0, 0.0), 1.0), cylinder(UP, std.f32.NAN, 1.0),
+        block(vec3(0.0, -1.0, 0.0), vec3(1.0e20, 2.0, 1.0e20)), ball(UP, 0.000001)]
+    for _ in 0..24u64 {
+        let p = vec3(rng.range_f32(-8.0, 8.0), 1.0, rng.range_f32(-8.0, 8.0))
+        let post = block(p, vec3(0.01, 2.0, 3.0)).facing(rng.range_f32(-3.0, 3.0))
+        level.push(post)
+        level.push(post)
+        level.push(cylinder(p, 0.2, 4.0))
+        let tilt = turn_about(RIGHT, 1.35)
+        level.push(capsule(p, 0.25, 6.0).turned(tilt).of(Surface { tag: 7, grip: 0.2 }))
+        level.push(cylinder(p, 0.2, 4.0).turned(tilt))
+        level.push(block(p, vec3(0.1, 5.0, 0.2)).turned(tilt))
+    }
+    for _ in 0..200u64 {
+        let r = ray(UP, way_of(rng.range_f32(-3.0, 3.0), rng.range_f32(-0.5, 0.5)))
+        let most = rng.range_f32(0.0, 12.0)
+        level[3] = ball(r.point(rng.range_f32(0.0, 12.0)), 0.000001)
+        let (thin, thick): (Option<Hit>, Option<Hit>) = (.None, .None)
+        let (a, b) = (most, most)
+        for i in 0..level.len() {
+            if r.hits(level[i]) is .Some(h) {
+                if h.far < a || (h.far == a && thin.is_none()) { thin = .Some(Hit { which: i, ..h }) ; a = h.far }
+            }
+            if meets(level[i], r.from, 0.4, r.way, b) is .Some(h) {
+                if h.far < b || thick.is_none() { thick = .Some(Hit { which: i, ..h }) ; b = h.far }
+            }
+        }
+        assert r.first(level, most) == thin
+        assert r.first_ball(0.4, level, most) == thick
+    }
+    // The top is at zero, but measured from the middle a height of 0.51 rounds to a metre.
+    let deep = block(vec3(0.0, -1.0e7, 0.0), vec3(2.0, 2.0e7, 2.0))
+    let low = ray(vec3(5.0, 0.51, 0.0), vec3(-1.0, -0.02, 0.0))
+    let hit = meets(deep, low.from, 0.2, low.way, 5.0)
+    assert hit.is_some() && low.first_ball(0.2, [deep], 5.0) == hit
+}
 test "a ray from nowhere hits nothing" {
     let real = [ball(Vec3 {}, 1.0), block(Vec3 {}, vec3(2.0, 2.0, 2.0)), cylinder(Vec3 {}, 1.0, 2.0)]
     for bad in [vec3(std.f32.NAN, 0.0, 0.0), vec3(0.0, std.f32.INFINITY, 0.0)] { assert !can_see(bad, UP, real) && !can_see(UP.times(9.0), bad, real) && !can_see(bad, bad, []) }
