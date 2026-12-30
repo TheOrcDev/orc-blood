@@ -2,7 +2,7 @@
 /// The game keeps where the actor stood when a foot came down, and what the clips did then.
 namespace figure
 
-priv struct Leg { hip: u64, joints: Vec<u64>, sole: Vec<(u64, f32, model.Vec3)> }
+struct Leg { hip: u64, knee: Option<u64>, ankle: u64, joints: Vec<u64>, sole: Vec<(u64, f32, model.Vec3)> }
 pub struct Feet { priv legs: Vec<Leg> = [], priv low: f32 = 0.0, priv tall: f32 = 0.0, priv mark: u64 = 0 }
 
 /// Once for a body, the first time somebody walks. Use the same soles as the card.
@@ -32,12 +32,12 @@ pub fn Body.feet(b: Body) -> Feet {
         let (low, k) = (std.f32.MAX, 0u64)
         for i in 0..held.len() { if held[i] == j && at[i].y < low { low = at[i].y ; k = i } }
         if !(rest[hip].m[7] - low > tall * 0.1) { continue }
-        feet.legs.push(Leg { hip, joints: [i for i in 0..branch.len() if branch[i]], sole: soles[k].clone() })
+        feet.legs.push(Leg { hip, ankle: j, knee: middle_of(b, rest, hip, j), joints: [i for i in 0..branch.len() if branch[i]], sole: soles[k].clone() })
     }
     feet
 }
 
-priv fn Leg.at(l: Leg, places: [model.Affine]) -> model.Vec3 {
+fn Leg.at(l: Leg, places: [model.Affine]) -> model.Vec3 {
     let p = model.Vec3 {}
     for (j, w, at) in l.sole { p = p.plus(places[j].point(at).times(w)) }
     p
@@ -46,10 +46,15 @@ priv fn Leg.at(l: Leg, places: [model.Affine]) -> model.Vec3 {
 /// Like `act`, with the pose, place and turn at the last footfall. A foot that lifts lets go.
 pub fn Figure.stride(mut f: Figure, b: Body, a: Act, feet: Feet, then: Act, at: model.Vec3, turn: model.Quat, much: f32) {
     let size = f.sized()
-    if feet.mark != b.mark || f.mark != b.mark || feet.legs.is_empty() || !(size > 0.000001 && much > 0.0) { f.act(b, a) ; return }
-    f.act(b, then)
+    if feet.mark != b.mark || f.mark != b.mark || feet.legs.is_empty() || !(size > 0.000001 && much > 0.0) { f.planted(b, a, feet) ; return }
+    f.clips_of(b, then)
     let prints = [leg.at(f.places) for leg in feet.legs]
-    f.act(b, a)
+    f.clips_of(b, a)
+    f.keep_prints(feet, prints, at, turn, much, size)
+    if !a.floors.is_empty() { f.grounded(b, a, feet) }
+    f.reaching(b, a.reaches)
+}
+priv fn Figure.keep_prints(mut f: Figure, feet: Feet, prints: [model.Vec3], at: model.Vec3, turn: model.Quat, much: f32, size: f32) {
     let back = f.turned().inverse()
     let travel = f.stood().minus(at).over(size)
     for i in 0..feet.legs.len() {

@@ -10,7 +10,7 @@ import { stopped } from './say.mjs';
 import { Stage } from './stage.mjs';
 
 // What every web host knows. It doesn't know .wasm, .glb and the like, and the page has to live with that.
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain' };
 const PLACE = '/somebody/games/this-one/', PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
@@ -60,7 +60,8 @@ export async function visit(folder, keys = [], later = [], alone = null) {
       return seconds;
     };
     const seconds = await Promise.race([play(), new Promise((done) => { late = setTimeout(() => { desk.hangs = true; wrong('the page', `nothing was to be seen after ${PATIENCE} seconds`, 'Look at it with: orc see. A step that never ends holds the page, too.'); done(null); }, PATIENCE * 1000); })]);
-    return { problems, seconds, asked: [...asked].sort(), bytes };
+    const startup = seconds && !alone ? await page.evaluate(() => performance.getEntriesByName('orc-first-picture', 'mark')[0]?.detail) : null;
+    return { problems, seconds, asked: [...asked].sort(), bytes, startup };
   } finally {
     clearTimeout(late);
     await desk.close();

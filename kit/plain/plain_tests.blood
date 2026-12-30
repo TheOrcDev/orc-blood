@@ -23,8 +23,11 @@ fn read(bytes: [u8]) -> Vec<Command> {
 }
 fn of(commands: [Command], code: u32) -> Vec<Vec<u32>> { [c.words.clone() for c in commands if c.code == code] }
 fn one_of(x: u32, all: [u32]) -> bool { for y in all { if x == y { return true } } ; false }
+/// Far enough back to see all that stands round the middle.
+fn from_afar() -> kit.Camera { kit.camera(kit.vec3(0.0, 0.0, 20.0), kit.Vec3 {}, 50.0) }
 fn a_picture() -> kit.Picture {
     let p = kit.Picture.new()
+    p.camera = from_afar()
     p.box(kit.Vec3 {}, kit.vec3(1.0, 2.0, 3.0), kit.rgb(0xFF0000))
     p.ball(kit.vec3(5.0, 0.0, 0.0), 1.0, kit.rgb(0x00FF00))
     p.box(kit.vec3(1.0, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x0000FF))
@@ -96,7 +99,7 @@ test "own shapes come after the built-in ones, and models after them" {
     m.triangle(kit.Vec3 {}, kit.RIGHT, kit.UP)
     let p = ready([m])
     p.model(1, a_model())
-    let q = kit.Picture.new()
+    let q = kit.Picture.new() ; q.camera = from_afar()
     q.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {} })
     q.add(kit.Thing { shape: .Model(1), at: kit.Vec3 {} })
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
@@ -113,7 +116,7 @@ test "a game may have hundreds of own shapes, and one with nothing in it isn't d
         own.push(m)
     }
     let p = ready(own)
-    let q = kit.Picture.new()
+    let q = kit.Picture.new() ; q.camera = from_afar()
     for i in [7u32, 8, 399] { q.add(kit.Thing { shape: .Own(i), at: kit.Vec3 {} }) }
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
     // two of the three, each in the shadow and in the light
@@ -208,7 +211,7 @@ test "a material with a picture is a draw of its own, plain until the picture is
     let p = ready([])
     p.model(0, with_picture())
     assert p.models[0].len() == 2 && p.jobs.len() == 1
-    let q = kit.Picture.new()
+    let q = kit.Picture.new() ; q.camera = from_afar()
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     p.paint(q, 640, 360)
     let first = read(p.out.bytes())
@@ -433,7 +436,7 @@ test "glass is drawn last, over the sky, and throws no shadow" {
     assert (float(all[1].corners.view_of(), 15) + 0.3).abs() < 0.0001
     let p = ready([])
     p.model(0, m)
-    let q = kit.Picture.new()
+    let q = kit.Picture.new() ; q.camera = from_afar()
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     let drawn = [c.code for c in painted(mut p, q, 640, 360) if c.code == 17 || c.code == OP_DRAW_INDEXED]
     // the solid part in the shadow; the mirror's sky in its four sizes; the solid part, the sky, the glass
@@ -483,8 +486,8 @@ test "a material's name says what a corner is made of, unless it has pictures" {
     assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick, shaded: false }, kit.Vec3 {}) && float(b.view_of(), 19) == 34.0
 }
 
-test "a level that is chosen has a size of its own, never less than the screen" {
-    for (level, wide, high, w, h) in [(0u32, 1280u32, 720u32, 1280u32, 720u32), (1, 1280, 720, 1920, 1080), (1, 2560, 1440, 2560, 1440), (2, 2560, 1440, 3840, 2160)] {
+test "only fixed medium can be smaller than the screen" {
+    for (level, wide, high, w, h) in [(0u32, 1280u32, 720u32, 1280u32, 720u32), (1, 1280, 720, 1280, 720), (1, 1920, 1080, 1536, 864), (1, 1279, 719, 1279, 719), (2, 1920, 1080, 2560, 1440), (2, 3840, 2160, 3840, 2160)] {
         let p = Painter.new(level)
         p.prepare([])
         let made = [m.clone() for m in of(painted(mut p, a_picture(), wide, high), 4) if m[0] == LIGHT]
@@ -495,7 +498,7 @@ test "the pace changes the size of the light and nothing else, and only on the m
     let p = Painter.new(1)
     p.prepare([])
     let _ = painted(mut p, a_picture(), 1280, 720)
-    assert p.inner.0 == 1920 && p.inner.1 == 1080
+    assert p.inner.0 == 1280 && p.inner.1 == 720
     p.took(16.7, 5.0)
     let _ = painted(mut p, a_picture(), 1280, 720)
     assert p.inner.1 == 680
@@ -830,9 +833,16 @@ test "a colour in a corner that is no number never gets to the card, and somebod
 }
 test "orc_sounds writes preload only when asked, and reports an unknown preload" {
     let plain_one = sounds_json(kit.about("t").sound_file("radio", "radio.mp3"))
-    assert !plain_one.contains("\"preload\"")
+    assert !plain_one.contains("\"preload\"") && !plain_one.contains("\"channel\"")
     let pre = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").preload("radio").preload("missing"))
     assert pre.contains("\"file\":\"radio.mp3\",\"preload\":true") && pre.contains("{\"name\":\"missing\",\"wrong\":\"preload\"}")
+}
+test "orc_sounds writes channel only when non-sfx, and reports an unknown channel" {
+    let j = sounds_json(kit.about("t").sound_file("radio", "radio.mp3").channel("radio", .Dialogue).channel("wind", .Ambient).channel("hit", .Sfx).channel("missing", .Music))
+    assert j.contains("\"file\":\"radio.mp3\",\"channel\":\"dialogue\"")
+    assert j.contains("\"name\":\"wind\"") && j.contains(",\"channel\":\"ambient\"}")
+    assert !j.contains("\"channel\":\"sfx\"")
+    assert j.contains("{\"name\":\"missing\",\"wrong\":\"channel\"}")
 }
 
 struct LampStatsGame {}
@@ -853,12 +863,512 @@ impl kit.Game for LampStatsGame {
     fn auto(g: Self) -> Option<kit.Moves> { .None }
 }
 
-test "draw_stats writes the last picture's light counts as JSON" {
+test "draw_stats writes the last picture's things, light counts and drawn items as JSON" {
     let h = new_game<LampStatsGame>(1, 0)
     draw<LampStatsGame>(h, 320, 180, 1.0)
-    let buf: Vec<u8> = Vec.filled(256, 0u8)
+    let buf: Vec<u8> = Vec.filled(512, 0u8)
     let n = draw_stats<LampStatsGame>(h, mut buf)
     free<LampStatsGame>(h)
-    let want = std.bytes.of_str("{\"lights\":{\"selected\":4,\"total\":5,\"rejected\":1,\"prioritySelected\":1,\"priorityRejected\":0,\"cap\":4}}")
-    assert same(buf[0..n.to_u64()], want)
+    let text = if (try std.text.from_utf8_slice(buf[0..n.to_u64()])) is .Ok(t) { t } else { "" }
+    assert text.contains("\"lights\":{\"selected\":4,\"total\":5,\"rejected\":1,\"prioritySelected\":1,\"priorityRejected\":0,\"cap\":4}")
+    assert text.contains("\"things\":{\"total\":5,\"seen\":5}")
+    assert text.contains("\"items\":[{\"name\":\"box\",\"buffers\":[1000],\"instances\":5,\"triangles\":60}]")
+    // item names with quotes or backslashes are JSON-escaped
+    let w = std.json.Writer.new()
+    write_item(mut w, "prop\"a\\b.glb", [1008, 1010], 3, 90)
+    let escaped = w.finish()
+    assert escaped == "{\"name\":\"prop\\\"a\\\\b.glb\",\"buffers\":[1008,1010],\"instances\":3,\"triangles\":90}"
+}
+struct LabelStageGame {}
+impl kit.Game for LabelStageGame {
+    fn about() -> kit.About { kit.about("Label Stage") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { LabelStageGame {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -5.0), 50.0)
+        p.label(kit.vec3(0.0, 0.0, -8.0), 3.0, kit.rgb(0xFFFFFF), "Far")
+        p.label(kit.vec3(0.0, 0.0, -3.0), 3.0, kit.rgb(0xFFFFFF), "Near")
+        p.label(kit.vec3(0.0, 0.0, 2.0), 3.0, kit.rgb(0xFFFFFF), "Behind")
+        p.label(kit.vec3(2.5, 0.0, -5.0), 3.0, kit.rgb(0xE8C87A), "Wide")
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "plain.words places world-space labels using the last drawn frame's aspect" {
+    let h = new_game<LabelStageGame>(1, 0)
+    draw<LabelStageGame>(h, 640, 360, 1.0)
+    let buf: Vec<u8> = Vec.filled(2048, 0u8)
+    let n = words<LabelStageGame>(h, mut buf)
+    let wide = if (try std.text.from_utf8_slice(buf[0..n.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert wide.contains(" Near\n") && wide.contains(" Far\n") && wide.contains(" Wide\n") && !wide.contains("Behind")
+    // Narrower 1:1 aspect clips Wide off the right edge while keeping Near and Far
+    draw<LabelStageGame>(h, 360, 360, 1.0)
+    let n2 = words<LabelStageGame>(h, mut buf)
+    let square = if (try std.text.from_utf8_slice(buf[0..n2.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    free<LabelStageGame>(h)
+    assert square.contains(" Near\n") && square.contains(" Far\n") && !square.contains("Wide") && !square.contains("Behind")
+}
+
+struct BetweenHudGame {}
+impl kit.Game for BetweenHudGame {
+    fn about() -> kit.About { kit.about("Between HUD") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { BetweenHudGame {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -5.0), 50.0)
+        p.words.text(.TopLeft, 2.0, 2.0, 4.0, kit.rgb(0xFFFFFF), if p.between < 0.99 { "frac" } else { "full" })
+        if p.between > 0.5 { p.label(kit.vec3(0.0, 0.0, -4.0), 3.0, kit.rgb(0xFFFFFF), "Late") }
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "plain.words keeps between=1.0 for ordinary HUD and avoids ghost labels after a fractional draw" {
+    let h = new_game<BetweenHudGame>(1, 0)
+    let buf: Vec<u8> = Vec.filled(1024, 0u8)
+    // Fractional draw at 0.25 draws no label: ordinary HUD still sees 1.0, and Late must NOT appear as a ghost label.
+    draw<BetweenHudGame>(h, 640, 360, 0.25)
+    let n1 = words<BetweenHudGame>(h, mut buf)
+    let t1 = if (try std.text.from_utf8_slice(buf[0..n1.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert t1.contains(" full\n") && !t1.contains(" frac\n") && !t1.contains(" Late\n")
+    // Fractional draw at 0.75 draws Late: ordinary HUD still sees 1.0, and Late appears.
+    draw<BetweenHudGame>(h, 640, 360, 0.75)
+    let n2 = words<BetweenHudGame>(h, mut buf)
+    let t2 = if (try std.text.from_utf8_slice(buf[0..n2.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert t2.contains(" full\n") && !t2.contains(" frac\n") && t2.contains(" Late\n")
+    // After step() without a draw(), words() falls back to picture(1.0) and places Late.
+    draw<BetweenHudGame>(h, 640, 360, 0.25)
+    step<BetweenHudGame>(h, kit.Moves {})
+    let n3 = words<BetweenHudGame>(h, mut buf)
+    let t3 = if (try std.text.from_utf8_slice(buf[0..n3.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    free<BetweenHudGame>(h)
+    assert t3.contains(" full\n") && t3.contains(" Late\n")
+}
+
+test "the small picture replaces every reference before freeing the large one and reuses both numbers" {
+    let p = ready([])
+    p.model(0, with_picture())
+    p.jobs.clear()
+    let full = one_color(0, 128, [64, 128, 32, 255])
+    assert p.picture(full)
+    p.store.budget = 22000
+    let id = p.sets[0].pictures[0]
+    let before = p.next
+    for _ in 0..3 {
+        p.out.clear()
+        for _ in 0..3 { let _ = p.store.shown([]) }
+        assert p.store.trim() == [0u64]
+        p.shrink(0)
+        let commands = read(p.out.bytes())
+        assert commands[0].code == 4 && commands[0].words[1] == 64 && commands[0].words[2] == 64
+        let n = commands.len()
+        assert commands[n - 3].code == OP_FREE && commands[n - 2].code == 10
+        assert commands[n - 1].code == OP_FREE && commands[n - 1].words[0] == id
+        assert p.sets[0].pictures[0] != id && p.store.bytes == 21844
+        assert p.store.shown([0]) == [0u64] && p.store.shown([0]).is_empty()
+        p.restore(0, with_picture())
+        assert p.jobs.len() == 1
+        p.jobs.clear()
+        assert p.picture(full)
+        assert p.sets[0].pictures[0] == id && p.next == before + 1
+        assert p.store.bytes == 87380
+    }
+}
+
+test "while a game loads, no more than the budget and one file are on the card" {
+    let p = ready([])
+    p.store.budget = 200000
+    for n in 0..4u64 { p.model(n, with_picture()) }
+    p.jobs.clear()
+    let tiny = 0u64
+    for n in 0..4u32 {
+        assert p.picture(one_color(n, 128, [64, 128, 32, 255]))
+        if p.store.rooms[n.to_u64()].small { tiny += 1 }
+        assert p.store.bytes <= 200000 + 87380
+    }
+    assert tiny == 2 && p.store.bytes == 2 * 87380 + 2 * 21844
+    // one that comes again as another file leaves everything as it is
+    assert p.store.shown([3]) == [3u64]
+    let other = with_picture()
+    other.images.clear()
+    assert !p.restore(3, other) && p.jobs.is_empty() && p.store.rooms[3].pending == 0
+    // while it waits for its next try, a picture over the budget doesn't shrink it once more
+    p.store.missed(3)
+    p.store.budget = 1000
+    p.adjusted = true
+    p.out.clear()
+    let _ = p.store.shown([3])
+    assert p.fit_pictures().is_empty() && p.out.bytes().is_empty()
+    p.store.rooms[3].loading = true
+    assert p.restore(3, with_picture()) && p.jobs.len() == 1
+}
+
+test "what is asked for again comes in the size that fits, not large first" {
+    let p = ready([])
+    p.store.budget = 8000000
+    p.model(1, with_picture())
+    p.model(0, with_picture())
+    p.jobs.clear()
+    assert p.picture(one_color(0, 1024, [22, 36, 44, 255])) && !p.store.rooms[1].small
+    assert p.picture(one_color(1, 1024, [22, 32, 54, 255])) && p.store.rooms[0].small
+    assert p.store.shown([0, 1]) == [0u64] && p.store.trim().is_empty()
+    assert p.fit_pictures().is_empty() && p.restore(0, with_picture())
+    assert p.jobs.len() == 1 && word(p.jobs[0], 3) == 512
+    p.jobs.clear()
+    assert p.picture(one_color(1, 512, [22, 32, 54, 255])) && p.store.bytes < p.store.budget
+    let _ = p.store.shown([0, 1])
+    assert p.store.trim().is_empty() && p.fit_pictures().is_empty()
+}
+
+test "large active textures step down once and return to full size only after the doorway" {
+    let p = ready([])
+    // Arrival is the opposite of declaration order.
+    p.model(1, with_picture())
+    p.model(0, with_picture())
+    p.jobs.clear()
+    assert p.picture(one_color(0, 1024, [22, 36, 44, 255]))
+    assert p.picture(one_color(1, 1024, [22, 32, 54, 255]))
+    p.store.budget = 8000000
+    let _ = p.store.shown([0, 1])
+    assert p.store.trim().is_empty()
+    assert p.fit_pictures() == [0u64]
+    assert p.fit_pictures().is_empty()
+    p.restore(0, with_picture())
+    assert p.jobs.len() == 1 && word(p.jobs[0], 3) == 512
+    p.jobs.clear()
+    assert p.picture(one_color(1, 512, [22, 32, 54, 255]))
+    assert p.store.bytes < p.store.budget
+    for _ in 0..29 {
+        let _ = p.store.shown([0])
+        assert p.fit_pictures().is_empty()
+    }
+    let _ = p.store.shown([0])
+    assert p.fit_pictures() == [0u64]
+    p.restore(0, with_picture())
+    assert p.jobs.len() == 1 && word(p.jobs[0], 3) == 1024
+}
+
+/// Keeps one number.
+struct KeepsGame { n: i64 }
+impl kit.Game for KeepsGame {
+    fn about() -> kit.About { kit.about("Keeps").saves("keeps", 1) }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { KeepsGame { n: 1 } }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.n += 1 }
+    fn draw(g: Self, mut p: kit.Picture) {}
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("n", g.n) }
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+    fn save(g: Self, mut s: kit.Save) { s.count("n", g.n) }
+    fn load(mut g: Self, s: kit.Saved) -> bool { g.n = s.count("n", 1, 99) ?? 1 ; true }
+}
+test "a save goes out and in through the numbers of the contract" {
+    let (buf, h): (Vec<u8>, u64) = (Vec.filled(256, 0u8), new_game<KeepsGame>(1, 0))
+    step<KeepsGame>(h, kit.Moves {})
+    let n = save<KeepsGame>(h, mut buf).to_u64()
+    let text = [b for b in buf[0..n]]
+    assert same(text, std.bytes.of_str("orc-save 1 1\nn 2\nend 1\n"))
+    // no room: only how much it is
+    let none: Vec<u8> = []
+    assert save<KeepsGame>(h, mut none).to_u64() == n
+    let again = new_game<KeepsGame>(1, 0)
+    assert load<KeepsGame>(again, text) == 1 && save<KeepsGame>(again, mut buf).to_u64() == n && same(buf[0..n], text)
+    free<KeepsGame>(h)
+    free<KeepsGame>(again)
+    let other = new_game<LampStatsGame>(1, 0)
+    assert save<LampStatsGame>(other, mut buf) == 0 && load<LampStatsGame>(other, text) == 0
+    free<LampStatsGame>(other)
+}
+test "whatever bytes come as a save, the game stays whole" {
+    let h = new_game<KeepsGame>(1, 0)
+    let good = std.bytes.of_str("orc-save 1 1\nn 2\nend 1\n")
+    let x: u64 = 12345
+    for round in 0..3000u64 {
+        let bytes = good.clone()
+        for _ in 0..(round % 4 + 1) {
+            x = (x * 1664525 + 1013904223) % 4294967296
+            let at = (x >> 8) % bytes.len()
+            bytes[at] = (x >> 24).to_u8()
+        }
+        let _ = load<KeepsGame>(h, bytes)
+        let _ = load<KeepsGame>(h, bytes[0..(x >> 9) % bytes.len()])
+    }
+    assert load<KeepsGame>(h, good) == 1
+    free<KeepsGame>(h)
+}
+
+/// Game with duplicate lamp positions, over-cap lights, shadow slot overflow, and debug solids.
+struct InspectGame { n: i64 }
+impl kit.Game for InspectGame {
+    fn about() -> kit.About { kit.about("Inspect") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { InspectGame { n: 0 } }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.n += 1 }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera_beside(kit.vec3(0.0, 2.0, 8.0), kit.vec3(0.0, 1.0, 0.0), 50.0, 0.25)
+        p.box(kit.vec3(0.0, 0.0, 0.0), kit.vec3(2.0, 1.0, 2.0), kit.rgb(0x88AA88))
+        p.ball(kit.vec3(0.0, 1.5, 0.0), 0.5, kit.rgb(0xFFAA44))
+        // Three casting lamps on low level (2 shadow slots) + two duplicate-position lamps + 140 extra lamps to test capping.
+        p.lamps.push(kit.Lamp { at: kit.vec3(0.0, 2.0, 0.0), color: kit.rgb(0xFFCC88), reach: 8.0, bright: 3.0, casts: true })
+        p.lamps.push(kit.Lamp { at: kit.vec3(0.0, 2.0, 0.0), color: kit.rgb(0x88CCFF), reach: 8.0, bright: 2.5, casts: true })
+        p.lamps.push(kit.Lamp { at: kit.vec3(1.0, 2.0, 0.0), color: kit.rgb(0xFFFFFF), reach: 8.0, bright: 2.0, casts: true })
+        for i in 0..140u64 {
+            p.lamps.push(kit.Lamp { at: kit.vec3(5.0 + i.to_f32() * 0.5, 1.0, -4.0), color: kit.rgb(0xFF8844), reach: 4.0, bright: 0.5 })
+        }
+        p.debug_solid(kit.block(kit.vec3(0.0, -0.5, 0.0), kit.vec3(10.0, 1.0, 10.0)))
+        p.debug_solids([
+            kit.ball(kit.vec3(2.0, 1.0, 0.0), 0.5),
+            kit.cylinder(kit.vec3(-2.0, 1.0, 0.0), 0.4, 2.0),
+            kit.capsule(kit.vec3(0.0, 1.0, -2.0), 0.3, 1.8),
+        ])
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("n", g.n) }
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "inspect capture is opt-in, byte-identical on commands, read-only, retains selected lights over cap, and reports shadow slots and solids" {
+    let h1 = new_game<InspectGame>(1, 0)
+    let h2 = new_game<InspectGame>(1, 0)
+    // Unarmed draw writes zero inspect JSON.
+    draw<InspectGame>(h1, 640, 360, 1.0)
+    let buf: Vec<u8> = Vec.filled(65536, 0u8)
+    assert inspect<InspectGame>(h1, 2, mut buf) == 0
+    let none: Vec<u8> = []
+    let n1 = commands<InspectGame>(h1, mut none).to_u64()
+    let c1: Vec<u8> = Vec.filled(n1, 0u8)
+    assert commands<InspectGame>(h1, mut c1).to_u64() == n1
+
+    // Armed draw produces byte-identical command stream!
+    assert inspect<InspectGame>(h2, 1, mut buf) == 0
+    draw<InspectGame>(h2, 640, 360, 1.0)
+    let n2 = commands<InspectGame>(h2, mut none).to_u64()
+    let c2: Vec<u8> = Vec.filled(n2, 0u8)
+    assert commands<InspectGame>(h2, mut c2).to_u64() == n2
+    assert n1 == n2 && same(c1, c2)
+
+    // Reading inspect twice returns identical JSON and mutates nothing (command stream untouched, numbers untouched).
+    let len1 = inspect<InspectGame>(h2, 2, mut none).to_u64()
+    let ibuf: Vec<u8> = Vec.filled(len1, 0u8)
+    assert inspect<InspectGame>(h2, 2, mut ibuf).to_u64() == len1 && len1 > 0
+    let text1 = if (try std.text.from_utf8_slice(ibuf)) is .Ok(t) { t.clone() } else { "" }
+    let ibuf2: Vec<u8> = Vec.filled(len1, 0u8)
+    let len2 = inspect<InspectGame>(h2, 2, mut ibuf2).to_u64()
+    let text2 = if (try std.text.from_utf8_slice(ibuf2)) is .Ok(t) { t.clone() } else { "" }
+    assert len1 == len2 && text2 == text1
+    assert commands<InspectGame>(h2, mut none).to_u64() == n2
+    // Verify key invariants in emitted JSON: 143 total lamps, cap 4, truncated at 128, 3rd casting lamp has casts:true and shadowSlot:null, 4 solids, topTriangles present.
+    assert text1.contains("\"thingCount\":2") && text1.contains("\"lampCount\":143") && text1.contains("\"lampCap\":4") && text1.contains("\"lampsTruncated\":true")
+    assert text1.contains("\"shadowSlot\":0") && text1.contains("\"shadowSlot\":1") && text1.contains("\"casts\":true,\"priority\":true,\"selected\":true,\"rejected\":false,\"shadowSlot\":null")
+    assert text1.contains("\"solidCount\":4") && text1.contains("\"form\":\"capsule\"") && text1.contains("\"topTriangles\":[")
+    // Disarming clears cached JSON.
+    assert inspect<InspectGame>(h2, 0, mut buf) == 0
+    assert inspect<InspectGame>(h2, 2, mut buf) == 0
+    free<InspectGame>(h1)
+    free<InspectGame>(h2)
+}
+
+test "inspect topTriangles ranks only main-view seen geometry and keeps culled items in diagnostics" {
+    let p = ready([])
+    p.want_inspect = true
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 10.0), kit.vec3(0.0, 2.0, 0.0), 50.0)
+    // One small visible box in front of camera (12 tris).
+    q.box(kit.vec3(0.0, 2.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x88CC88))
+    // Ten large spheres wholly behind camera (thousands of tris, culled from main view).
+    for i in 0..10u64 {
+        q.ball(kit.vec3(i.to_f32() * 2.0, 2.0, 30.0), 1.5, kit.rgb(0xCC8888))
+    }
+    p.paint(q, 640, 360)
+    let j = p.inspect_json
+    assert j.contains("\"thingCount\":11") && j.contains("\"seenThingCount\":1")
+    // topTriangles must list ONLY the visible box, NOT the offscreen balls!
+    assert j.contains("\"topTriangles\":[{\"name\":\"box\",\"kind\":\"thing\",\"instances\":1,\"triangles\":12}]")
+
+    // Over 512 things: things list caps at 512 while thingCount, seenThingCount, and topTriangles keep full totals.
+    let big = kit.Picture.new()
+    big.camera = kit.camera(kit.vec3(0.0, 2.0, 20.0), kit.vec3(0.0, 2.0, 0.0), 60.0)
+    for i in 0..520u64 {
+        big.box(kit.vec3((i % 20).to_f32() * 0.2 - 2.0, 2.0, -(i / 20).to_f32() * 0.2), kit.vec3(0.1, 0.1, 0.1), kit.rgb(0xAABBCC))
+    }
+    p.paint(big, 640, 360)
+    let jb = p.inspect_json
+    assert jb.contains("\"thingCount\":520") && jb.contains("\"seenThingCount\":520") && jb.contains("\"thingsTruncated\":true")
+    assert jb.contains("\"topTriangles\":[{\"name\":\"box\",\"kind\":\"thing\",\"instances\":520,\"triangles\":6240}]")
+}
+
+struct SceneGame {
+    at: f32 = 0.0
+    stone: bool = false
+    bad_first: bool = false
+}
+impl kit.Game for SceneGame {
+    fn about() -> kit.About { kit.about("Scenes") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, _level: u32) -> Self { SceneGame { bad_first: seed == 99 } }
+    fn scenes() -> Vec<str> { ["far view", "stone room"] }
+    fn scene(mut g: Self, name: str) {
+        if name == "far view" { g.at = 25.0 ; g.bad_first = false }
+        if name == "stone room" { g.stone = true }
+    }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(g.at, 4.0, 10.0), kit.vec3(g.at, 0.0, 0.0), 50.0)
+        if g.bad_first { p.exposure = std.f32.NAN }
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(g.at, 0.0, 0.0), stuff: if g.stone { .Limestone } else { .Plain } })
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.number("at", g.at) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "scenes: about omits when empty, lists when present, resets camera, keeps prior error and scans scene surfaces" {
+    // Games without scenes keep byte-identical orc_about JSON (no "scenes" key).
+    let plain_buf: Vec<u8> = Vec.filled(256, 0u8)
+    let plain_n = about<LampStatsGame>(mut plain_buf)
+    let plain_text = try std.text.from_utf8_slice(plain_buf[0..plain_n.to_u64()])
+    assert plain_text is .Ok(t) && !t.contains("\"scenes\"")
+
+    let buf: Vec<u8> = Vec.filled(256, 0u8)
+    let n = about<SceneGame>(mut buf)
+    let text = try std.text.from_utf8_slice(buf[0..n.to_u64()])
+    assert text is .Ok(t) && t.contains("\"scenes\":[\"far view\",\"stone room\"]")
+
+    // Calling scene updates camera before picture 0 (Run.seen reset) and updates numbers.
+    let h = new_game<SceneGame>(1, 1)
+    scene<SceneGame>(h, std.bytes.of_str("far view"))
+    let cam: [f32; 11] = [0.0; 11]
+    assert camera<SceneGame>(h, mut cam) == 11 && cam[0] == 25.0
+    free<SceneGame>(h)
+
+    // A scene that introduces a pictured surface (Limestone) requests it before the first draw.
+    let h2 = new_game<SceneGame>(1, 1)
+    let w0: Vec<u8> = Vec.filled(128, 0u8)
+    assert want<SceneGame>(h2, 0, mut w0) == 0
+    scene<SceneGame>(h2, std.bytes.of_str("stone room"))
+    let w1: Vec<u8> = Vec.filled(128, 0u8)
+    let wn = want<SceneGame>(h2, 0, mut w1)
+    assert wn > 0
+    let wf = try std.text.from_utf8_slice(w1[0..wn.to_u64()])
+    assert wf is .Ok(f) && f.contains("limestone")
+    free<SceneGame>(h2)
+
+    // An error noted at start stays after scene().
+    let h3 = new_game<SceneGame>(99, 1)
+    scene<SceneGame>(h3, std.bytes.of_str("far view"))
+    let err: Vec<u8> = Vec.filled(256, 0u8)
+    assert problem<SceneGame>(h3, mut err) > 0
+    free<SceneGame>(h3)
+}
+
+test "sea foam reaches the shader clamped to 0..2, stays 0 without sea, and rejects non-finite values" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 5.0, 10.0), kit.Vec3 {}, 50.0)
+    let none_b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert frame_bytes(mut none_b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(none_b.view_of(), 67) == 0.0
+    for (asked, sent) in [(0.0f32, 0.0f32), (1.0, 1.0), (2.0, 2.0), (-1.0, 0.0), (5.0, 2.0)] {
+        q.sea = .Some(kit.Sea { foam: asked })
+        let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+        assert frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(b.view_of(), 67) == sent
+    }
+    q.sea = .Some(kit.Sea {})
+    let def_b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert frame_bytes(mut def_b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(def_b.view_of(), 67) == 1.0
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        q.sea = .Some(kit.Sea { foam: bad })
+        let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+        assert !frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0)
+    }
+}
+
+test "only a decoded normal wider than one replaces the patterns of a solid" {
+    for size in [1u32, 2] {
+        let p = ready([])
+        let m = with_picture()
+        m.materials[1].normal_texture = m.materials[1].base_texture
+        p.model(0, m)
+        let q = kit.Picture.new()
+        q.camera = from_afar()
+        q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+        for i in 0..3u32 {
+            if i == 1 { assert p.picture(one_color(0, 2, [200, 201, 202, 255])) }
+            if i == 2 { assert p.picture(one_color(1, size, [128, 128, 255, 255])) }
+            let used = [w[0] for w in of(painted(mut p, q, 640, 360), 13)]
+            assert used.contains(PIPELINES + THING)
+            assert used.contains(PAINTED) == (i == 2 && size == 2)
+        }
+    }
+}
+
+test "a figure with a normal map keeps its other parts and its depth pass" {
+    let m = a_guest()
+    let paint = with_picture()
+    m.images = paint.images.clone()
+    m.textures = paint.textures.clone()
+    m.materials[0].normal_texture = paint.materials[1].base_texture
+    let p = Painter.new(1)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    cast.enters(0, figure.of(move m)?, 0, mut p)
+    let s = Set2 { p, cast }
+    for i in 0..2u32 {
+        if i == 1 { assert s.p.picture(one_color(0, 2, [128, 128, 255, 255])) }
+        let q = kit.Picture.new()
+        q.actor(post(1.8, kit.Vec3 {}))
+        let all = s.shows(move q)
+        assert post_draws(all, 1).len() == 3
+        assert post_draws(all, PAINTED_FIGURE - FIGURE_PIPELINES).len() == i.to_u64() * 2
+        assert post_draws(all, 0).len() == 3 - i.to_u64() * 2
+    }
+}
+
+test "the opening follows the point from the eye and closes behind it" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(3.0, 1.0, 10.0), kit.vec3(3.0, 1.0, 0.0), 55.0)
+    assert opening(q)[3] == 0.0
+    q.see = .Some(kit.See { at: kit.vec3(2.0, 2.0, 3.0) })
+    let v = opening(q)
+    assert v[0] == -1.0 && v[1] == 1.0 && v[2] == -7.0 && v[3] == 1.4
+    q.see = .Some(kit.See { at: kit.vec3(2.0, 2.0, 12.0) })
+    assert opening(q)[3] == 0.0
+    let b = std.bytes.Bytes.new()
+    assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick, shaded: false, opens: true }, kit.Vec3 {})
+    assert float(b.view_of(), 19) == 98.0
+}
+
+test "the solid part of a marked model opens but its glass does not" {
+    let m = a_model()
+    m.materials[1].alpha = .Blend
+    m.materials[1].base_color[3] = 0.3
+    let p = ready([])
+    p.model(0, m)
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.see = .Some(kit.See { at: kit.vec3(0.0, 0.0, -5.0), wide: 4.0 })
+    q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, opens: true })
+    let all = painted(mut p, q, 640, 360)
+    let data = of_id(all, THINGS)
+    assert std.f32.from_bits(data[3 + 19]) == 64.0
+    assert std.f32.from_bits(data[3 + 20 + 19]) == 0.0
+    let frame = of_id(all, FRAME)
+    assert std.f32.from_bits(frame[frame.len() - 2]) == -25.0
+    assert std.f32.from_bits(frame[frame.len() - 1]) == 2.0
+}
+
+test "only a batch that can open pays for a depth discard" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    for i in 0..4 {
+        q.things[2].opens = i == 1 || i == 2
+        if i >= 2 { q.see = .Some(kit.See { at: kit.Vec3 {} }) }
+        let used = [w[0] for w in of(painted(mut p, q, 640, 360), 13)]
+        assert used.contains(PIPELINES + FORM)
+        assert used.contains(OPEN_FORM) == (i == 2)
+    }
 }

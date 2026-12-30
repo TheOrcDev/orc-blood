@@ -1,0 +1,19 @@
+/// Exercise the public entry from a package outside kit, just as a game does.
+namespace plain
+
+priv struct RoundWithHit { hit: kit.Impact = kit.Impact.new() }
+
+test "a game can start with an impact, turn the shake off and hold a menu still" {
+    let g = RoundWithHit {}
+    g.hit.shakes = 0.0
+    assert g.hit.step(kit.Input {}).is_some()
+    g.hit.lands(1.0)
+    assert g.hit.step(kit.Input {}).is_none()
+    for _ in 0..6u32 { let _ = g.hit.step(kit.Input {}) }
+    assert !g.hit.stood
+    g.hit.stood = true
+    let p = kit.Picture.new()
+    p.between = 0.2
+    let c = kit.camera(kit.vec3(0.0, 4.0, 3.0), kit.Vec3 {}, 50.0)
+    assert g.hit.seen(c, mut p) == c && p.between == 1.0
+}

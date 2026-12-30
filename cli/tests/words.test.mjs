@@ -137,10 +137,36 @@ test('actions: 24 pass, 25+ name action #25 and the limit, duplicates and bad na
     && /"Jump"/.test(e.message) && /small letter/.test(e.fix));
 });
 
-test('words: boxes and texts, and nothing else', () => {
-  assert.deepEqual(readWords('box tr 3 4 20 5 1 ff0000aa\ntext c 0 -5 8 ffffffff a <b> c\n'), [
-    { corner: 'tr', x: 3, y: 4, w: 20, h: 5, round: 1, colour: '#ff0000aa' }, { corner: 'c', x: 0, y: -5, size: 8, colour: '#ffffffff', says: 'a <b> c' }]);
-  assert.throws(() => readWords('text c 0 0 8 white hello'), /can't be read/);
+test('words: boxes, texts, icons and images, and nothing else', () => {
+  assert.deepEqual(readWords('box tr 3 4 20 5 1 ff0000aa\ntext c 0 -5 8 ffffffff a <b> c\nicon b -12 5 4.5 f6e3b4ff M10,10 L90 10 a5 5 0 0 1 -5 5 z\nimage tl 3 4 12 8 ui/banner.webp\nimage b -9.8 3.5 7.6 7.6 ui/skill.jpg 0.35\nimage c 0 0 8 6 icon_1-a.png 1\n'), [
+    { corner: 'tr', x: 3, y: 4, w: 20, h: 5, round: 1, colour: '#ff0000aa' },
+    { corner: 'c', x: 0, y: -5, size: 8, colour: '#ffffffff', says: 'a <b> c' },
+    { corner: 'b', x: -12, y: 5, size: 4.5, colour: '#f6e3b4ff', path: 'M10,10 L90 10 a5 5 0 0 1 -5 5 z' },
+    { corner: 'tl', x: 3, y: 4, w: 12, h: 8, file: 'ui/banner.webp', dim: 1 },
+    { corner: 'b', x: -9.8, y: 3.5, w: 7.6, h: 7.6, file: 'ui/skill.jpg', dim: 0.35 },
+    { corner: 'c', x: 0, y: 0, w: 8, h: 6, file: 'icon_1-a.png', dim: 1 },
+  ]);
+  for (const bad of [
+    'text c 0 0 8 white hello',
+    'icon tl 1 1 4 ffffffff M0 0 <script>',
+    'icon tl 1 1 4 ffffffff M0 0 X10 10',
+    'icon tl 1 1 4 ffffffff M0 0 1e5 0',
+    'icon tl 1 1 4 ffffffff ',
+    `icon tl 1 1 4 ffffffff ${'M0 0 '.repeat(301)}`,
+    'image tl 1 1 8 8 ../secret.png',
+    'image tl 1 1 8 8 /abs.webp',
+    'image tl 1 1 8 8 ui//double.png',
+    'image tl 1 1 8 8 UI/caps.webp',
+    'image tl 1 1 8 8 ui/bad.svg',
+    'image tl 1 1 8 8 ui/bad.gif',
+    'image tl 1 1 8 8 ui/space name.png',
+    'image tl 1 1 8 8 .webp',
+    'image tl 1 1 8 8 ui/.webp',
+    'image tl 1 1 8 8 ui/ok.webp 1.5',
+    'image tl 1 1 8 8 ui/ok.webp -0.1',
+    'image tl 1.2.3 1 8 8 ui/ok.webp',
+    'image tl 1 1 8 ui/missing_height.webp',
+  ]) assert.throws(() => readWords(bad), /can't be read/, bad);
 });
 
 test('a film: the parts of the file are as long as they say', () => {
@@ -263,4 +289,30 @@ test('oneFileWithReport counts raw inputBytes and gzip compression for pre-packe
     assert.ok(zlib.gunzipSync(Buffer.from(embedded, 'base64')).equals(rawGlb));
     assert.equal(entries.reduce((n, e) => n + e.embeddedBytes, 0) + overheadBytes, Buffer.byteLength(html));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+import { bindings, sample } from '../web/controls.js';
+
+test('a standard pad has a dead zone and a turn limit per step', () => {
+  const pad = (axes) => sample({ axes, buttons: [{ pressed: true }, { value: 0.1 }] });
+  assert.deepEqual(sample().look, [0, 0]);
+  assert.deepEqual(sample({ buttons: [null] }), sample({}));
+  for (const pads of ['abc', [0, 1, 2]]) assert.equal(bindings([{ name: 'length' }], JSON.stringify({ pads })).pads.size, 0);
+  assert.deepEqual(pad([0, 0, 0.19, 0]).look, [0, 0]);
+  const diagonal = pad([-0.5, 0.9, 1, -1]);
+  assert.deepEqual([...diagonal.held], [0, 13, 14]);
+  assert.ok(Math.abs(Math.hypot(...diagonal.look) - 0.05) < 1e-8 && diagonal.look[1] > 0);
+});
+
+test('settings from the store cannot bind shortcuts or name actions the game lacks', () => {
+  const actions = [{ name: 'go' }], defaults = bindings(actions);
+  for (const text of ['none', 'null', '[]', ' '.repeat(16384) + '{"scale":1.5}', '{"scale":2,"contrast":1,"pads":{"go":8}}'])
+    assert.deepEqual(bindings(actions, text), defaults);
+  for (const go of ['MetaLeft', 'F5', 'Escape', 'ControlLeft', 'Tab', 'F12', 6, ''])
+    assert.deepEqual(bindings(actions, JSON.stringify({ keys: { go } })), defaults);
+  const own = bindings(actions, '{"keys":{"go":"KeyI","other":"KeyJ"},"pads":{"go":0},"scale":1.25,"contrast":true}');
+  assert.deepEqual([...own.keys], [['go', 'KeyI']]);
+  assert.deepEqual([...own.pads], [['go', 0]]);
+  assert.ok(own.contrast && own.scale === 1.25 && own.reduce === null);
+  assert.deepEqual(['true', 'false', '1', '"true"'].map((v) => bindings(actions, `{"reduce":${v}}`).reduce), [true, false, null, null]);
 });
