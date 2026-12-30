@@ -75,7 +75,9 @@ For those who change the engine: whoever changes something that a game notices w
 - A game's sound files that nobody preloads were fetched all at once and took a slow line from its models. Now they come one after the other, and one that is played before its turn comes at once.
 - A thing with a `size` below 0 and a mesh that doesn't stand round its middle could lose the shadow that a lamp with `casts: true` throws of it.
 - `orc doctor` now lists `orc move` among the commands that need clang 16 or newer.
+- `orc check` stops a game that takes longer than 15 seconds to return from `orc_about` and names the call that took too long.
 - If a figure seems to face away from +z, `orc move` now suggests checking the source model before exporting it again. Turning the actor only changes playback.
+- `orc check` holds the names in `stride`, `point` and `stop_point` against the figure's file, too. `stride("walk", ..)` for a clip called `Walk` was only told when the game stopped there.
 - For stretched or squeezed skin, `orc move` now suggests turning the joint less or adjusting the source model's skin weights.
 - When a gait is too fast or too slow, `orc move` now suggests checking the source model's units before changing the speed.
 - `orc move` reads nodes that are placed with a matrix, as some programs write them, and writes them as place, turn and size. Only a slanted one is refused.
@@ -83,6 +85,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc move`: a `blade` that isn't the joint its leg hangs on, or that hangs on no joint of the back, is refused with the names of both. Before, the leg moved oddly.
 - `orc move`: legs whose hips lie in one place, as a spider's may, count as pairs of their own by where their feet stand. Before, they all stepped at once.
 - When there are more than eight clips, `orc move` shows new and replaced clips first. The order in the file stays the same.
+- On Windows the program built by `orc make` no longer gets the user's name, home or search path. It uses its own folder for temporary files. On all systems it no longer gets Node's coverage folder.
 - `orc model` and `orc make` draw a figure without feet, such as a bird, so high on the sheet of its clips that nothing of it vanishes in the ground, and say by how much: `raised` in `--json`.
 - The sea, and what a wet floor mirrors, threw their pixels away before they were done. Some versions of Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; in shaders of your own, too, `discard` belongs behind the last loop.
 - `orc make` and `orc move`: in an `.Act`, the shoulder blade of a front leg goes up with a paw that is lifted, as it does in a walk. Before, it only slid ahead and back. A model that is made already stays as it is.

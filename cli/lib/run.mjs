@@ -1,7 +1,8 @@
 // Plays a play in Node, in a thread of its own, so that a step that never ends can be stopped. Everything is played twice
 // side by side, and the second one is also drawn now and then: so a game that isn't the same every time is found here.
+import { once } from 'node:events';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { STEPS, readNumbers } from '../web/game.js';
+import { Instance, STEPS, readAbout, readNumbers } from '../web/game.js';
 import { Player } from '../web/play.js';
 import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader } from './project.mjs';
@@ -151,6 +152,19 @@ const PATIENCE = 15;
 /** Seconds for loading: reading and unpacking all files that the game asks for at once, for both games. A busy computer may need long for large ones. */
 const LOADING = 60;
 
+/** Even orc_about can loop. Give it as long as a step, without starting the game. */
+export async function runAbout(module) {
+  const worker = new Worker(new URL(import.meta.url), { workerData: { about: module } });
+  const signal = AbortSignal.timeout(PATIENCE * 1000);
+  try {
+    const [result] = await once(worker, 'message', { signal });
+    return result;
+  } catch (e) {
+    if (!signal.aborted) throw e;
+    return { problem: { where: 'orc_about', what: `orc_about did not end within ${PATIENCE} seconds`, fix: 'Look for a loop that never ends in about().' } };
+  } finally { await worker.terminate(); }
+}
+
 /** The same in a thread. { verdict, problems, judged, steps, numbers, watched, inputs, memory } */
 export function runPlay(game, module, play, { patience = PATIENCE, loading = LOADING, ...options }) {
   // Which step it is, and whether files are being loaded for it.
@@ -178,7 +192,12 @@ export function runPlay(game, module, play, { patience = PATIENCE, loading = LOA
   });
 }
 
-if (!isMainThread && workerData?.beat) {
+if (!isMainThread && workerData?.about instanceof WebAssembly.Module) {
+  try { parentPort.postMessage({ about: readAbout(new Instance(workerData.about)) }); } catch (e) {
+    if (!isGameError(e)) throw e;
+    parentPort.postMessage({ problem: asProblem(e, 'orc_about') });
+  }
+} else if (!isMainThread && workerData?.beat) {
   const { game, module, play, options, beat } = workerData;
   try { parentPort.postMessage({ result: await playHere(game, module, play, beat, options) }); } catch (e) {
     if (e.name !== 'Stopped') throw e;

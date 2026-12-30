@@ -106,6 +106,8 @@ const packed = (() => {
 })();
 const sha = crypto.createHash('sha256').update(packed).digest('hex'), PART = { name: 'Tool 1', size: 'small', programs: ['bin/tool'], wanted: (f) => f.slice(f.indexOf('/') + 1) || null };
 const server = http.createServer((ask, answer) => {
+  // After a long pause fetch could reuse an idle connection just as the server closes it.
+  answer.setHeader('Connection', 'close');
   if (ask.url === '/gone.tar.gz') { answer.statusCode = 404; answer.end(); } else if (ask.url === '/half.tar.gz') { answer.writeHead(200, { 'content-length': packed.length }); answer.write(packed.subarray(0, 1000)); } else if (ask.url === '/silent.tar.gz') { /* no answer at all */ } else answer.end(packed);
 });
 let base;
