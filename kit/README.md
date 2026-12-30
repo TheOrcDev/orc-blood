@@ -39,6 +39,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -145,6 +146,26 @@ let moved = kit.slide_on(middle, radius, go, velocity, solids, cave)
 - In a heightfield, `cols` and `rows` count vertices. Both must be at least two. The heights go from left to right along +x, then to the next row along +z. They are relative to the origin's height. The spacing in both directions must be positive. Each cell has a diagonal from its corner with least x and z to the one with greatest x and z. A sample gives the point on the triangle and the normal there, or nothing outside the grid.
 - A ray sees the front, as with `hits_triangle`. A swept ball sees either side. Hits at the same distance go to the triangle with the lower number. When walking or sliding, a solid wins a tie with a triangle. Keep the order of moving solids steady between steps.
 - On static ground, `hero.stands_on` and `moved.ground` count triangles starting at `solids.len()`. Read `hero.ground_surface` while on the ground to get the tag and grip without indexing the list of solids.
+
+## Locks
+
+`kit.keypad`, `kit.dial_lock`, and `kit.pin_lock` provide a 3x4 numeric keypad, a rotary combination dial, and a sweet-spot lockpick without using extra action slots beyond movement, use, and back.
+
+```blood
+// in `start`:
+let pad = kit.keypad("0451")
+
+// in `step` (while the keypad overlay is open; needs `.mouse(.Point).even()` in `about()` for pointer clicks):
+let outcome = g.pad.step(i.pressed(LEFT), i.pressed(RIGHT), i.pressed(UP), i.pressed(DOWN), i.pressed(USE), i.pressed(BACK), i.now)
+match outcome {
+    .Opened => { g.pad_open = false ; s.play(.Win, kit.How {}) }
+    .Wrong => s.play(.Hit, kit.How { pitch: 0.6 })
+    _ => {}
+}
+
+// in `draw`:
+if g.pad_open { g.pad.draw(mut p.words) }
+```
 
 ## Saves
 
