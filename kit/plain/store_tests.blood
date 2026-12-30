@@ -31,3 +31,40 @@ test "all mips count once and a file stays until all its pictures are there" {
     s.upload(1, 20, 3)
     assert s.trim() == [1u64] && s.bytes == 8
 }
+
+test "before the first picture what is over the budget shrinks as it comes" {
+    let s = Store { budget: 100 }
+    for k in 0..4u64 { s.wait_for(k) ; s.wait_for(k) }
+    for k in 0..2u64 { s.upload(k, 20, 2) ; assert !s.overflows(k) ; s.upload(k, 20, 2) ; assert !s.overflows(k) }
+    s.upload(2, 20, 2)
+    assert !s.overflows(2)
+    s.upload(2, 20, 2)
+    assert s.overflows(2) && !s.overflows(2) && s.bytes == 84
+    s.upload(3, 2, 2) ; s.upload(3, 2, 2)
+    assert !s.overflows(3)
+    // the first picture shows the one that was let go, and another makes room for it
+    assert s.shown([2]) == [2u64]
+    s.wait_for(2) ; s.wait_for(2) ; s.upload(2, 20, 2) ; s.upload(2, 20, 2)
+    assert !s.overflows(2) && s.trim() == [0u64]
+}
+
+test "room is made before a file comes again, not after" {
+    let s = Store { budget: 90 }
+    for k in 0..2u64 { s.wait_for(k) ; s.upload(k, 40, 4) }
+    s.wait_for(2)
+    s.upload(2, 40, 4)
+    assert s.overflows(2) && s.bytes == 84
+    let _ = s.shown([1])
+    assert s.trim().is_empty() && s.shown([2]) == [2u64] && s.coming() == 36
+    assert s.trim() == [0u64] && s.bytes == 48
+}
+
+test "a file that doesn't come again is asked for later, not at every picture" {
+    let s = Store { budget: 10 }
+    s.wait_for(0)
+    s.upload(0, 40, 4)
+    assert s.overflows(0) && s.shown([0]) == [0u64]
+    s.missed(0)
+    for _ in 1..LATER { assert s.shown([0]).is_empty() }
+    assert s.shown([0]) == [0u64] && s.shown([0]).is_empty()
+}
