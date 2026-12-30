@@ -45,6 +45,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   if (!tool) device.pushErrorScope('out-of-memory');
   const host = new Host(device, canvas, (problem) => {
     if (!tool && problem.memory) {
+      note(problem);
       stop('The graphics card is out of memory', 'Close other tabs and try again with smaller textures.');
       return;
     }
@@ -283,6 +284,7 @@ function live({ game, host, module, letters, words, level }, cover) {
     w.postMessage({ module });
     w.busy = 0;
     w.onmessage = ({ data }) => {
+      if (life.signal.aborted) return;
       w.busy -= 1;
       coming.news = performance.now();
       if (data.error) wrong(Error(data.error)); else if (running) try { game.jobDone(data.result); } catch (e) { wrong(e); }
@@ -306,7 +308,7 @@ function live({ game, host, module, letters, words, level }, cover) {
     const before = asked;
     let jobs = 0;
     // One that doesn't come is an answer, too.
-    for (const { i, path } of game.wants()) { asked += 1; coming.wanted.push(`assets/${path}`); file(path).then((b) => { if (running && !life.signal.aborted) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
+    for (const { i, path } of game.wants()) { asked += 1; coming.wanted?.push(`assets/${path}`); file(path).then((b) => { if (running && !life.signal.aborted) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
     for (;;) {
       const job = (workers.length < most || workers.some((w) => w.busy < 2)) && game.job();
       if (!job) return jobs > 0 || asked > before;
@@ -460,6 +462,7 @@ function live({ game, host, module, letters, words, level }, cover) {
     }
     // A visitor can be several steps into the game when the tools see the canvas. Record the boundary here.
     performance.mark('orc-first-picture', { detail: coming.wanted });
+    coming.wanted = null;
     cover.end();
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
