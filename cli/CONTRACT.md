@@ -50,6 +50,7 @@ Blood drops the `@export`s of a fetched package, so they stand in a small entry 
 - `"font": "NAME.ttf"`: the letters for the texts of `orc_words`, a .ttf below `assets/`, named as `orc_want` names files. The page has it before the first picture, or begins with its own letters when it doesn't come. Its own also stand in for signs that the file hasn't. Without the entry nothing changes.
 - `"later": true`: some of the game's files may come while one plays. Then `orc_waits` has to be there, and without it the game is refused. Without the entry nothing changes.
 - `"saves": "three-moons"`: the game keeps something between two visits, under this name: 1 to 64 small letters, digits and `-`. It then has `orc_save` and `orc_load`, see "Saves". Without the entry nothing is kept, and the page never looks for a save.
+- `"scenes": ["crowd", "boss"]`: optional list of named scenes for looking, measuring and testing. At most 32 unique names, each 1 to 64 printable characters with single spaces inside, no space at either end and no `#`. Without the entry nothing changes.
 - `wheel` is in notches, up is positive.
 - Starting again is an action of the game, so that a written play can test it.
 
@@ -78,6 +79,7 @@ The tools look whether they are there.
 | Export | What |
 |---|---|
 | `orc_auto(h, out: [f32]) -> u32` | What the game's own simple player would do next: 6 numbers, the arguments of `orc_step` in their order. `orc play --auto` hands them to `orc_step` |
+| `orc_scene(h, name: [u8])` | Sets up one of the named scenes from `orc_about`. Called once right after `orc_new`, before the first step, picture or file load. A published page ignores `?scene=`, and hosts save nothing while a scene is active (`game.scene` in the browser runner) |
 | `orc_free_camera(h, x, y, z, to_x, to_y, to_z, lens: f32)` | Draws from there until it is called with `lens` 0. The lens is in radians, up and down, as in `orc_camera`. Only for looking: it never changes the numbers |
 | `orc_took(h, between: f32, work: f32)` | How long pictures really take, told by the page once a picture: milliseconds since the picture before, and milliseconds from handing a picture to the graphics card until it was done (the latest one known, 0 before the first). The game may make its picture cheaper or richer by it, never its numbers. Not told after a pause (a hidden page, or 1500 milliseconds and more between two pictures), and not when the address names a `?level=`. Of the tools only `orc play` calls it, in its second run, to see that the numbers stay the same. On a live page, the browser runner also sets `window.orcTook = { between, work }` on every non-paused visible frame (with `?level=` too; for looking, may change) |
 | `orc_words(h, out: [u8]) -> u32` | Text and boxes on top of the picture, see below |

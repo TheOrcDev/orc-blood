@@ -17,6 +17,8 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
+| `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart(k, radius, places)` |
+| `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
@@ -54,6 +56,35 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **Letters of your own**: `.font("NAME.ttf")` in `about`, one .ttf below `assets/`, for all of `p.words`. The kit's stand in for signs that it hasn't. `p.words.width` gives `.None` then, so give your boxes a width by hand. It needs its line in CREDITS.md, and many licences of fonts, the Open Font License too, want their whole text to go along: put it into CREDITS.md, which every published game shows. If its figures aren't equally wide, numbers that count jump. A file that is missing or broken is told by `orc see` and `orc check`, and the words are then in the kit's letters.
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
+- **Named scenes** for looking at a late fight, a boss or a full inventory without misusing seeds: override `fn scenes() -> Vec<str> { ["crowd", "boss"] }` and `fn scene(mut g: Self, name: str) { .. }` in `impl kit.Game` (at most 32 names, 1 to 64 characters, single spaces inside, no `#`). `scene` runs once right after `start` before the first step. Open or test one with `orc see --scene boss`, `orc speed --scene crowd`, `orc open --scene boss`, `orc play --auto --scene crowd`, or `scene crowd` at the top of a `.play` file. `orc check` runs every scene for a second and draws one picture (and emits a `LOOK` if a scene still matches the usual start). Published pages ignore `?scene=`, and saves skip active scenes — note that scene names and setup code stay in the published `game.wasm`, so do not put secret endings there.
+
+- **Hits that are felt:** when a blow lands, all stands still for some hundredths of a second and the camera shakes. `hit: kit.Impact = kit.Impact.new()` in the struct, and then
+  ```blood
+  let .Some(i) = g.hit.step(i) else { return }   // the first line of `step`: `.None` while all stands still
+  if struck { g.hit.lands(1.0) }                 // 0.3 a light blow, 3 steps; 1 a heavy one, 6 steps
+  p.camera = g.hit.seen(eye, mut p)              // in `draw`, before anything that moves
+  ```
+  If a menu can also stop the action, save the game clock before the step and set `g.hit.stood = g.clock == before` afterwards, even when the rules return early. Call `g.hit.step(i)` each step so a menu can still read its keys. While `stood` is true, `seen` holds `p.between` at 1.
+
+  What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. `g.hit.shakes = 0.0` is for people who feel sick from a camera that shakes.
+
+## Finding a way
+
+Give a crowd one `kit.Ways`. In `start`, make it with `kit.ways(level, 0.4)` from the fixed solids and the walkers' radius in metres. Make it anew if a door opens. In each step, take all the places before moving anybody, so the first and the last see the same crowd.
+
+```blood
+g.ways.lead_to(g.hero.at)
+let places = [w.at for w in g.pack]
+for k in 0..g.pack.len() {
+    let way = g.ways.from(places[k])
+    let room = kit.apart(k, 0.4, places)
+    g.pack[k].step(way.plus(room).at_most(1.0), false, false, g.level)
+}
+```
+
+`from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
+
+The map samples the ground every half metre (down to a quarter for narrow walkers). A place needs 1.6 m of headroom. It keeps up to four floors per cell, the lowest first. A gap or a ledge finer than a cell can escape it. Keep using the walker's collisions. It looks at up to 4096 cells each way round the middle of the level, in patches of 16 by 16 as they come into reach.
 
 ## Ground and cover
 
@@ -162,10 +193,12 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - With no way at all, `kit.Vec3 {}`, it stays turned as it is. It turns round by itself, not at once.
 - For steps that keep up by themselves, use `g.fox.stride("Walk", 1.54, 0.8, 0.3)` in place of `play`. From `orc model` take the heights a second, seconds in a round and the second a foot lands. Look at the sheets and pick the same foot in Walk and Run so they stay in step while one fades into the other. With height 0 give metres a second instead. `step` counts the ground covered, even when pushed or slowed. Use `jump_to` for a jump to another place.
 - On a bend, `stride` keeps a low sole on its print as far as the leg can reach. It looks for two steps half a round apart, with the other foot down on the second. A long shove can pull a foot off its print.
-- **Pace by hand:** `g.fox.pace = speed / (1.54 * 0.7)`. The 1.54 is how fast the clip's feet go, in heights a second: `orc model` tells it for each clip. The 0.7 is how tall the actor is; with 0, which leaves it as large as in its file, take the height there. A clip looks right near the speed it was made for, and like slow motion far below it. It is near for a walk and rougher for a run: look from the side at a play that walks at once, `orc see walk --strip 12 --for 1s --from 0,1,5 --to 0,0.5,0 --lens 25`: the foot that is down has to stay at one place. `pace` counts only for `play`.
+- **Pace by hand:** `g.fox.pace = speed / (1.54 * 0.7)`. The 1.54 is how fast the clip's feet go, in heights a second: `orc model` tells it for each clip. The 0.7 is how tall the actor is; with 0, which leaves it as large as in its file, take the height there. A clip looks right near the speed it was made for, and like slow motion far below it. It is near for a walk and rougher for a run: look from the side at a play that walks at once, `orc see walk --strip 12 --for 1s --from 0,1,5 --to 0,0.5,0 --lens 25`: the foot that is down has to stay at one place. `pace` counts for `play` and `act`.
 - A file without a clip for standing: `stay("Walk", 0.85)` stands as the clip has it at that second. `orc model` names the best second for each clip, one with all feet down. Many walks have none, a leg would hang in the air; then `stay_between("Walk", 0.67, 1.7)` stands halfway between two steps, and `orc model` names those two. With neither of them take a file that has a clip for standing. A clip without a name is called `clip 1`, `clip 2`.
 - `play_once("Jump")` plays one time and stays at its end: call it in every step while the jump lasts. After a pause it begins anew; `again("Jump")` begins anew in the middle of it, so call that in one step only.
+- **A blow by the rule's own count:** `g.man.act("Slam", g.since)` in every step of the blow, where `since` counts its steps from 0. At step 30 the clip shows what it has at half a second, so set the step in which it hurts by what `orc model` shows there. 0 begins it anew, also in the middle of itself; the same count again holds it. `pace` 0.5 makes it half as fast, for the same blow from somebody twice as large. `play_once` and `again` don't know `pace`.
 - **Only an arm, over what the rest does:** `play_on("shoulder.R", "Carry")` until `stop_on("shoulder.R")`. `play_on_once("shoulder.R", "Wave")` goes by itself, and one call is enough. It is that joint and all that hangs on it: take one that the clip moves, for the left arm stands still in a wave of the right. `orc model` tells the uppermost joints that a clip moves; what hangs on them goes along, and may move by itself, too. To trigger sounds or one-time gameplay actions on a limb clip (such as refilling ammo at the end of a reload), check `g.man.passes_on("shoulder.R", "Reload", 1.2, [1.2])` after `step`: it is true in the single step the clip crosses each second, and never after `stop_on`. `g.man.done_once("Jump", 0.6)` and `g.man.done_on_once("shoulder.R", "Reload", 1.2)` tell whether a one-shot clip has reached `long` seconds and stay true until it is restarted, replaced on that joint, or stopped with `stop_on`.
+- **Light behind a blade.** Call `p.sweep(g.man, "hand.R", kit.vec3(0.0, 0.0, -0.3), kit.vec3(0.0, 0.0, -1.1), kit.rgb(0xFFE0A8), 1.0)` in `draw`. The two places are the ends of the edge in metres from the joint, in the same axes as `held`. The last number is brightness. The newest body clip gives the path over the last 0.09 seconds at its current speed. Light starts at 5 m/s at the tip and reaches full strength at 9. Turning or running alone leaves none.
 - **What is held** is any thing; `.Model(0)` is the first `.model(..)` of `about`, for figures have a list of their own. It has its place in metres from the joint, by the figure's axes: ahead is -z, its right +x, up +y. With `p.held` these turn with the joint from how it is at rest, so in a figure that rests with its arms out they lean when the arms hang down. With `p.hangs` they turn only as the figure does.
 - Somewhere else at once, after a fall or at the start of a round: `g.fox.jump_to(place)`. If the very next `step` has a way, it looks there at once, too; else it turns round as ever when it goes.
 - **Moments in a clip (animation events):** after `g.man.step(..)`, `g.man.passes("Strike", 0.9, [0.48])` is true in the single step in which that clip crosses 0.48 s — for the moment a blow lands, a cue, a spark or a sound (not only footsteps, see Sound below). It is a moment, not a window.

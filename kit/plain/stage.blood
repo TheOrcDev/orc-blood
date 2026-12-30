@@ -13,6 +13,13 @@ struct Stage<G> {
     order: Order
 }
 
+/// What is there from the beginning comes with the other files, before the first picture.
+priv fn Stage.scan_first<G: kit.Game>(mut s: Stage<G>) {
+    let first = s.run.picture(1.0)
+    s.painter.wants_pictured(first.pictured)
+    if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { s.painter.needs(t.stuff) } } }
+}
+
 fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let l = std.num.min(level, 2)
     let painter = Painter.new(l)
@@ -22,10 +29,6 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let cast: Vec<Cast> = []
     if !G.figures().is_empty() { cast.push(cast_of(G.figures(), mut painter)) }
     let run = kit.run<G>(seed, l)
-    // what is there from the beginning comes with the other files, before the first picture
-    let first = run.picture(1.0)
-    painter.wants_pictured(first.pictured)
-    if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
     let files = about.models()
     let (figures, later) = (G.figures(), Vec.new<u64>())
     for f in about.may_come_later() {
@@ -38,7 +41,9 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
         if later.len() == before { painter.says("`.later` in `about` names $f, and it is neither among the models in `about` nor among the `figures`.") }
     }
     let order = order_of(files.len() + figures.len() + painter.reflections.files.len(), later)
-    Stage { run, painter, level: l, files, cast, order }
+    let s = Stage { run, painter, level: l, files, cast, order }
+    s.scan_first()
+    s
 }
 fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f32) {
     let p = s.run.picture(between)
@@ -202,8 +207,17 @@ fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
     }
 }
 
-pub fn about<G: kit.Game>(mut out: [u8]) -> u32 { give(mut out, std.bytes.of_str(G.about().json())) }
+pub fn about<G: kit.Game>(mut out: [u8]) -> u32 { give(mut out, std.bytes.of_str(G.about().json_with_scenes(G.scenes()))) }
 pub fn new_game<G: kit.Game + std.Storable>(seed: u64, level: u32) -> u64 { std.hot.box_new(open<G>(seed, level)) }
+/// Sets up a named scene right after `new_game`, before the first step. Invalid UTF-8 is passed over.
+pub fn scene<G: kit.Game + std.Storable>(h: u64, name: [u8]) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    if (try std.text.from_utf8_slice(name)) is .Ok(text) {
+        s.run.scene(text.clone())
+        s.scan_first()
+    }
+    std.hot.box_put(h, move s)
+}
 pub fn free<G: kit.Game + std.Storable>(h: u64) { std.hot.box_drop<Stage<G>>(h) }
 pub fn step<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
     let s = std.hot.box_take<Stage<G>>(h)
