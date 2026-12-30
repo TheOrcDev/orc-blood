@@ -41,6 +41,12 @@ test "statuses save what is left, even when empty" {
     let s = statuses()
     s.apply(Effect { tag: 8, left: 7, strength: 1.25, rule: .Stack })
     let out = Save.new(1)
+    for prefix in ["", "bad name", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzx"] {
+        let bad = Save.new(1)
+        bad.count("level", 3)
+        s.save(prefix, mut bad)
+        assert bad.whole() == "wrong - name\n"
+    }
     s.save("fx", mut out)
     s.clear_all()
     s.save("empty", mut out)

@@ -75,7 +75,8 @@ pub fn Statuses.step(mut s: Statuses) -> Vec<u32> {
 
 /// A prefix uses the letters, digits, underscores and dots of a save field.
 pub fn Statuses.save(s: Statuses, prefix: str, mut out: Save) {
-    if prefix.is_empty() || prefix.len() > 52 { return }
+    // Save refuses an empty field name and reports it. Never write a partial save.
+    if prefix.is_empty() || prefix.len() > 52 { out.flag("", false) ; return }
     out.counts("${prefix}.t", [e.tag.to_i64() for e in s.items])
     out.counts("${prefix}.l", [e.left.to_i64() for e in s.items])
     for i in 0..s.items.len() { out.number("${prefix}.s.$i", s.items[i].strength) }
