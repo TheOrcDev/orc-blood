@@ -11,6 +11,7 @@ priv fn cue_sample_items() -> Vec<Mark> {
 
 test "cues: steps_of converts seconds cleanly" {
     assert steps_of(1.5) == 90 && steps_of(-2.0) == 0 && steps_of(std.f32.NAN) == 0
+    assert steps_of(1.0e30) == steps_of(6.0e7)
 }
 
 test "cues: step 0 and step 1 fire on separate steps, seek(0) matches reset, and chunks emit identically" {

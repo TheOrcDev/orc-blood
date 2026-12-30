@@ -12,6 +12,19 @@ test "eyes see ahead, as far and as wide as they say, and whoever is close" {
     assert Eyes { wide: 7.0 }.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, 5.0)), [])
     assert !e.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, std.f32.NAN)), [])
 }
+test "eyes with a number that is none see nobody, or only who is close" {
+    let (near, ahead) = (prey(vec3(0.0, 0.0, 1.2)), prey(vec3(0.0, 0.0, -5.0)))
+    for bad in [Eyes { wide: std.f32.NAN }, Eyes { wide: 0.0 }, Eyes { wide: -2.0 }] {
+        assert bad.sees(Vec3 {}, 0.0, near, []) && !bad.sees(Vec3 {}, 0.0, ahead, [])
+    }
+    for yaw in [std.f32.NAN, std.f32.INFINITY] {
+        assert !Eyes {}.sees(Vec3 {}, yaw, ahead, []) && !Eyes { wide: 7.0 }.sees(Vec3 {}, yaw, ahead, [])
+    }
+    // without a distance that counts as close the view still holds
+    let odd = Eyes { close: std.f32.NAN }
+    assert odd.sees(Vec3 {}, 0.0, ahead, []) && !odd.sees(Vec3 {}, 0.0, prey(vec3(0.0, 0.0, 5.0)), []) && !odd.sees(Vec3 {}, 0.0, near, [])
+    assert !Eyes { far: std.f32.NAN }.sees(Vec3 {}, 0.0, ahead, [])
+}
 test "walls hide, and low ones only who is lower" {
     let e = Eyes {}
     let who = prey(vec3(0.0, 0.0, -8.0))
