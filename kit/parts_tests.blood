@@ -105,6 +105,7 @@ test "what a game asks for beside them comes last, and only when it asks" {
     assert about("A").font("a/b.ttf").touch().json() == r#"{"name":"A","mouse":"none","actions":[],"touch":true,"font":"a/b.ttf"}"#
     assert about("A").thumbs([2, 0]).touch().json() == r#"{"name":"A","mouse":"none","actions":[],"touch":true,"thumbs":[2,0]}"#
     assert about("A").thumbs([]).json() == r#"{"name":"A","mouse":"none","actions":[],"thumbs":[]}"#
+    assert about("A").saves("a", 1).save_link().json() == r#"{"name":"A","mouse":"none","actions":[],"saves":"a","link":true}"#
     assert about("A").own_font().is_none() && about("A").font("b.ttf").own_font() == .Some("b.ttf")
 }
 test "split chains and add_models keep the same positional model indices" {
