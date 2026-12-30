@@ -10,6 +10,7 @@ import { game, says } from './kit.mjs';
 import { makeGlb } from './skeleton.test.mjs';
 
 const skip = systemClang() < 16 && 'no clang 16 here';
+const GUIDE = fs.readFileSync(path.join(import.meta.dirname, '../../docs/models.md'), 'utf8');
 
 /** Builds a real, closed, properly skinned 2-legged figure .glb with cm armature scale, non-identity bone rest rotations,
  *  an intermediate clavicle node, a copyright string, and an old animation that orc move must replace. */
@@ -294,6 +295,7 @@ impl carve.Moves for Walker {
 
 const g = game(({ write }) => {
   write('models/walker.blood', WALKER_BLOOD);
+  write('models/hero.blood', /```blood move\n([^]*?)```/.exec(GUIDE)[1]);
   write('models/strider_wave.blood', `namespace models\n@derive(Copy)\npub struct StriderWave {}\nimpl carve.Moves for StriderWave {\n    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {\n        lines: [\n            carve.Line { name: "back", does: .Back, joints: ["hips", "chest"] },\n            carve.Line { name: "arm.L", does: .Arm, joints: ["shoulder.L", "elbow.L", "hand.L"] },\n        ],\n        moves: [.Act("Wave", 0.8, [carve.Key { at: 0.4, does: [.Put("arm.L", (36.0, 168.0, 20.0))] }, carve.Key { at: 0.8, does: [.Stand] }])],
     }) }\n}\n`);
   write('models/flapper.blood', 'namespace models\n@derive(Copy)\npub struct Flapper {}\nimpl carve.Moves for Flapper {\n    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure { lines: [carve.Line { name: "wing", does: .Swim, joints: ["LeftArm", "LeftForeArm", "LeftHand"] }], moves: [.Go("Beat", .Walk, 2.0)] }) }\n}\n');
@@ -461,6 +463,27 @@ test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps co
   assert.match(JSON.stringify(selfClobber.json), /not write over the file it read/);
 });
 
+test('the sheet makes room for replaced and appended clips without reordering the file', { skip }, async () => {
+  const { json: doc, bin } = readGlb(buildTwoLegGlb());
+  const old = Array.from({ length: 8 }, (_, i) => `Old${i}`);
+  doc.animations = [...old, 'Idle'].map((name) => ({ ...doc.animations[0], name }));
+  const many = game(({ write }) => {
+    write('models/walker.blood', WALKER_BLOOD);
+    write('raw/many.glb', makeGlb(doc, bin));
+  });
+  try {
+    const { code, json } = await many.orc('move', 'walker', '--onto', 'raw/many.glb', '--json');
+    assert.equal(code, 0, JSON.stringify(json.problems));
+    const made = ['Idle', 'Walk', 'Strike'];
+    assert.deepEqual(json.figure.clips.map((c) => c.name), [...old, ...made]);
+    assert.deepEqual(json.clipsShown.map((c) => c.name), [...made, ...old.slice(0, 5)]);
+    for (const row of json.clipsShown) {
+      const clip = json.figure.clips.find((c) => c.name === row.name);
+      assert.ok(Math.abs(row.seconds.at(-1) - Number(clip.seconds)) < 0.001, row.name);
+    }
+  } finally { many.end(); }
+});
+
 test('repo figure/files/strider.glb (cm units) keeps its own Walk/Stand clips, replaces Wave, and overwrites its own output', { skip }, async () => {
   const strider = await g.orc('move', 'strider_wave', '--onto', 'raw/strider.glb', '--json');
   assert.equal(strider.code, 0, JSON.stringify(strider.json));
@@ -475,6 +498,13 @@ test('repo figure/files/strider.glb (cm units) keeps its own Walk/Stand clips, r
 test('what goes without feet gets its line for the game, too', { skip }, async () => {
   const { json } = await g.orc('move', 'flapper', '--onto', 'raw/walker_raw.glb', '--json'), said = JSON.stringify(json);
   assert.match(json.strides?.Beat ?? said, /^g\.flapper\.stride\("Beat", \d+\.\d+, \d+\.\d+, 0\.0\)$/);
+});
+
+test('the guide\'s hero walks and rests', { skip }, async () => {
+  const { code, json } = await g.orc('move', 'hero', '--onto', 'raw/walker_raw.glb', '--json'), told = JSON.stringify(json);
+  assert.equal(code, 0, told);
+  assert.deepEqual([json.speeds, json.replaced], [{ Walk: 1.3 }, ['Idle']], told);
+  assert.ok(['Hips', 'LeftUpLeg', 'RightArm'].every((j) => json.moves.Walk.includes(j)), told);
 });
 
 test('a Moves file gets no system capabilities (sandbox enforced)', { skip }, async () => {
