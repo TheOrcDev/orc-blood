@@ -44,6 +44,8 @@ For those who change the engine: whoever changes something that a game notices w
 - When the picture itself needs more texture memory than the budget, the largest textures lose detail first. If the graphics card runs out of memory before the first picture at the default level, the page tries once at low. Choosing a level rules out a restart, as does starting play.
 - `hero.step_on` and `kit.slide_on` move among solids and over static triangles or a heightfield together.
 - `kit.heightfield` gives ground height, surface normals and hits from a grid of heights. A ray looks only at the cells below its way, so a long look over a large field costs little.
+- `kit.breath(seconds)` limits sprint time. After running out, a walker has to recover 35% before sprinting again.
+- `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
 - `kit.mesh_collider(mesh, surface)` searches a tree of boxes for the first triangle a ray or a flying ball hits.
 - Shared `kit` helpers: `kit.soft(from, to, x)` smooth step, `Ray.at_height(y)` horizontal-plane ray intersection, `Words.key(corner, x, y, size, name)` centered HUD key cap, and `Sea.foam` (`0.0` to `2.0`, default `1.0`) for controlling shore foam on brooks, ponds, and surf. Without setting `Sea.foam`, existing pictures stay the same.
 - `solid.of(kit.Surface { tag: 1, grip: 0.1 })` changes the grip under a walker. Rays and swept balls report `hit.surface` with the tag, grip and bounce for game rules.
