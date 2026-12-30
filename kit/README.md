@@ -20,6 +20,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
+| `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
@@ -28,12 +29,15 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
 | `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, `p.wind.at(ears, p.time)` |
+| `clouds.blood` | Shadows of clouds that drift over the land | `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })` |
 | `shots.blood` | Camera shot queue with cut or glide, a smooth path through all keys and jump-free hand-back | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.seen(cam, p.between, p.calm)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))`, `p.label(at, 3.0, gold, "Chest")`. For a lamp on a ship, `ship.point(socket)` stretches the local point by the ship's size, turns it and adds the ship's place. On a held thing the result is relative to the joint. |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)` |
 | `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
+| `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
+| `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
@@ -137,6 +141,20 @@ for k in 0..g.pack.len() {
 ```
 
 `apart_all` answers for the whole crowd at once and looks only at who stands near. `kit.apart(k, 0.4, places)` gives the same for one of them, to the last bit, but looks at everybody: with a thousand walkers, asked for each, that is a million looks in every step.
+
+**A crowd at a goal:** the lines above are right for a crowd on its way. Where it is to stop, for example round the hero, it would press on for ever, and pressed together it trembles: everybody answers at once to where the others stood. A `kit.Herd` in the game's state remembers who has arrived:
+
+```blood
+// in `start`: herd: kit.herd(0.4), and g.herd.stops = 1.4 when somebody stands at the goal
+g.ways.lead_to(g.hero.at)
+let go = g.herd.step(g.ways, [w.at for w in g.wolves])
+for k in 0..g.wolves.len() {
+    g.wolves[k].step(go[k], false, false, g.level)
+    g.figures[k].step(g.wolves[k].at, g.herd.looks(k))
+}
+```
+
+They press on as long as that brings them nearer, then stand, and go again when the goal moves away. `looks(k)` is where number `k` faces: where it goes, turning softly, and at rest as it came. Who has somebody close ahead slows down, so a dense crowd comes after a running hero more slowly than one of them alone, and falls behind. When the goal jumps far away, all set out at once, and the last of hundreds arrive much later than the first. Where they are to stay at the hero's heels at any price, the lines further up keep up better, but there they stand in each other and tremble. `arrived(k)` is true for who stands there: play its `Idle`. When one is gone, call `g.herd.leave(k)` together with taking it out of your list. `g.herd.save("herd", mut s)` and `load("herd", 200, s)` go into the game's save.
 
 `from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
 
@@ -401,13 +419,27 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 - Once: `Boost`, `Pass`, `Near` (something just missed), `Hit`, `Break`, `Win`, `Lose`, `Step`, `Jump`, `Land`, `Click`. Loops: `Engine`, `Wind`, `Sea`.
 - **`play` belongs behind a condition that is true for one step**: `if hero.steer.jumped { .. }`, a count that has just grown, or for a landing `if !stood && hero.on_ground() { .. }` with `let stood = hero.on_ground()` before `hero.step`. Without one it sounds sixty times a second.
 - Footsteps: `orc model` says for each clip when a foot comes down, in seconds of the clip. After `g.man.step(..)`: `if g.man.passes("Walk", 0.8, [0.3, 0.7]) { s.play(.Step, kit.How { at: .Some(g.at) }) }`; the 0.8 is how long the clip is. Whoever stops sets a foot down, too, and no clip passes there: one quieter `.Step` in the step in which the walk ends. A play only counts sounds, so look at one of these moments: `orc see win --at 7.6s`, or a strip from there, `--strip 12 --at 7.6s --for 1s`.
-- Several loops of one name: hold them in the same order each step, the lasting ones first. The page tells them apart by it.
-- The same sound twice in a step is heard once, the louder one. More than 64 in a step is a fault.
+- Several loops of one name: give each a number, `who: .Some(k)`. Without it hold them in the same order each step, the lasting ones first: the page tells them apart by it.
+- The same sound twice in a step is heard once, the louder one, but each `s.note` is heard. More than 64 in a step is a fault.
 - Hand it on as `mut s` where a part of the game asks by itself. It never changes a play.
 - `about` changes one, `.retune(.Hit, kit.Tone { like: .Hit, pitch: 0.8, body: 0.9 })`, or adds one, `.sound("gate", kit.Tone { like: .Pass, bright: 0.8 })`, which is then `.Own(0)`. `like` has to be said each time, and a loop stays a loop. A `Tone` has `pitch`, `long`, `bright`, `body`, `rough`, `room` and `seed`.
 - **Files of your own**, .wav or .mp3 below `assets/`: `.sound_file("gate", "gate.wav")`, and for a loop `.loop_file("rain", "rain.wav")`. They are `.Own(k)` too, counted together with `.sound(..)` in the order in which they stand. Take a .wav for loops: many an .mp3 begins with a short silence. A long loop such as music is too big for that, so give an .mp3 a tenth of a second more before (its end) and behind (its beginning), and say which part goes round: `.loop_part("music", "music.mp3", 0.12, 55.38)`, from 0.12 s on, 55.38 s long. ffmpeg makes such a file from a loop of 55.38 s: `ffmpeg -stream_loop 2 -i loop.wav -ss 55.26 -t 55.62 -c:a libmp3lame -q:a 2 music.mp3`. Hold music in every step, on the title and after the end too, with a small `loud`. One piece is enough: a minute in stereo takes 23 MB of memory, and two parts of one file take it twice. A file sounds the same each time, so give steps from one a `pitch` of their own. **Each needs its line in CREDITS.md** before `orc publish` takes the game: `- assets/rain.wav: WHO MADE IT, WHERE FROM, LICENCE`. If you don't know, don't guess: ask whoever brought the file, or take it out.
+- **Sounds of your own out of numbers** (`recipe.blood`), for whatever the kit's don't have:
+  ```blood
+  .recipe("motor", kit.loop_of(2.0).hum(kit.Hum { hz: 58.0, rich: 0.75 }).rush(kit.Rush { hz: 260.0, beat: 58.0 }))
+  .recipe("spit", kit.once(0.07).grains(kit.Grains { many: 7, over: 0.035, hz: 1800.0, to: 6500.0, long: 0.007, noise: 0.75 }))
+  ```
+  `kit.once(seconds)` is played, `kit.loop_of(seconds)` is held and has no seam. Lay over each other: `slide` (a tone that glides), `air` (a burst of noise), `strike` (wood, metal, stone, glass, a string), `grains` (up to 20,000 tiny ones), and what goes on: `hum` and `rush`. All come out equally loud, `.loud(0.5)` goes from there. A deep one needs fewer numbers: `.rate(.Half)` with nothing above 5000 Hz, `.rate(.Quarter)` above 2000. They are `.Own(k)` as well, counted with the others. Things that fall, boil or roll are hundreds of tiny ones, never one long noise: that sounds like a leaking pipe.
+- **A sound that answers the game:** hold it and let its numbers follow, in every step. Nothing jumps, the page glides. `below` and `above` (Hz) take away the bright or the dark, `ring` lets one pitch ring out (a bowl that fills: `ring: 260.0 * (5.0f32).pow(full)`), `side` is left and right, `fade_in` and `fade_out` are seconds. A motor is two sounds, its hum by its speed and its breath by its load:
+  ```blood
+  s.hold(.Own(MOTOR), kit.How { loud: 0.4, pitch: 0.75 + 1.9 * turns, below: 500.0 + 3500.0 * turns })
+  s.hold(.Own(LOAD), kit.How { loud: 0.45 * load, pitch: 0.75 + 1.9 * turns, below: 900.0 + 8000.0 * load })
+  ```
+- **Many small ones:** `s.scatter(.Own(SPIT), 2.0 + 24.0 * heat, kit.How { loud: 0.4 }, kit.Spread { pitch: 0.6, loud: 0.8, side: 0.3 })` in every step strews so many a second (240 at most), unevenly, and the same in every play.
+- **Music:** `s.note` is heard each time, as high as it says, and keeps the beat however unevenly pictures come. `kit.tempo(92.0, 4)` says when: 92 beats a minute, four parts each. In every step `if g.tempo.step() is .Some(t) { if t.part == 0 { s.note(.Own(BASS), kit.How { late: t.late, pitch: kit.semitones(-5.0), long: 0.4 }) } }`. `t` has `bar`, `beat`, `part`, `count` and `late`. Let it follow the game: more instruments when more goes on, another speed. `.preload` the instruments, or the first notes are missing. `late` (seconds, up to 0.1) is also for what happens between two steps.
+- The whole of it in one file, with a motor, a pan, a bowl and a band: `live-sound.blood` among the examples of the skill `orc-blood`.
 - **Mixer channels, speech priority and ducking:** assign any sound in `about` with `.channel("music", .Music)`, `.channel("radio", .Dialogue)` or `.channel("rain", .Ambient)` (default `.Sfx`; works for kit sounds too, in any order). Set a channel's loudness in `step` with `s.mix(.Music, g.music)` (`0.0` to `1.0`): like `hold`, it applies to the step that calls it, and a step without one means `1.0`, so restarting a game leaves no channel turned down. Voices on `.Dialogue` are never cut off by other channels at the 24-voice cap, and while any `.Dialogue` voice is audible (`level * dialogue_mix > 0.02`), `music` and `ambient` smoothly step back and recover once speech ends, identically in live playback and `orc see --film --sound`.
-- The host sees to the rest: in the built-in browser runner, sound begins with the first key or click, a hidden page is silent, and M mutes once the game has asked for a sound, unless it uses M itself. For a critical cue that must not be dropped if it decodes late (such as spoken dialogue from a file), add `.preload("radio")` in `about`: the host loads and reads it behind the loading page. Keep preloaded sounds few so first load stays fast. On a live page, `window.orcSound.stats()` counts requested, started, late-dropped and unavailable cues.
+- The host sees to the rest: in the built-in browser runner, sound begins with the first key or click, is asked to be heard on an iPhone also with its switch on silent (never tried on a real one), a hidden page is silent, and M mutes once the game has asked for a sound, unless it uses M itself. For a critical cue that must not be dropped if it decodes late (such as spoken dialogue from a file), add `.preload("radio")` in `about`: the host loads and reads it behind the loading page. Keep preloaded sounds few so first load stays fast. On a live page, `window.orcSound.stats()` counts requested, started, late-dropped and unavailable cues.
 - **You can't hear it, so measure it:** `orc sound` lists every sound with its length, loudness and tones and finds faults, `orc sound hit` also draws it, and `orc check` makes them all once. In a play: `expect sound.hit >= 1`.
 
 ## Guided flight
@@ -481,6 +513,8 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 **A helper for an own shape** is a `fn` beside the one that builds it, not a closure in a `let`, which cannot use the local values of the function around it: `priv fn at(first: u32, wide: u64, row: u64, col: u64) -> u32 { first + (row * wide + col).to_u32() }`, called as `m.join(at(first, wide, r, c), ..)`. More in `../docs/blood.md`, point 14.
 
 **Which mesh is which:** `.Own(3)` is the fourth in `meshes`: its number is its place. New ones go to the end, because one put in the middle moves all others. There may be hundreds, and one with nothing in it does no harm: it isn't drawn. What costs time is how many different ones are in one picture, for each is a draw of its own, and how many triangles they have.
+
+**Shadows of clouds:** `p.cloud_shade = .Some(kit.CloudShade { much: 0.45, large: 70.0, fast: 5.0 })` lets them drift over ground, plants, figures, water and the haze. `much` is the share of the land in shade, `large` how wide a cloud is in metres, `fast` how many metres a second they go, and `dark` how much of the sun they keep away, 0.65 if you say nothing. They go where `p.wind` blows, or along `way`. They follow the sun, down slopes and up trees. They aren't the clouds that one sees in the sky, and no rule of the game knows of them. Things with `shaded: false` stay in the sun, and so does the light that a mirror shows.
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). It is only a picture: whoever falls in is the game's business.
 

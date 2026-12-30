@@ -119,4 +119,5 @@ No native desktop runner ships yet (today `orc` runs games in its WebGPU browser
 | All `orc` flags, `.play` syntax, `CREDITS.md`, starter cleanup | [references/workflow-and-cli.md](references/workflow-and-cli.md) (in-game: `AGENTS.md`, `orc help COMMAND`) |
 | Visual quality bar, `orc make`, `orc move`, `sculpt.mjs`, lighting presets | [references/looks.md](references/looks.md) (in-game: `engine/docs/looks.md`, and `engine/docs/models.md` for `orc make` and `orc move`) |
 | Whole minimal `kit.Game` example | [examples/minimal-game.blood](examples/minimal-game.blood) (in-game: `engine/kit/example/game/game.blood`) |
+| Sounds made in code: a motor, a pan, a bowl that fills, music that follows | [examples/live-sound.blood](examples/live-sound.blood), played by [examples/live-sound.play](examples/live-sound.play) |
 | Example `.play` script | [examples/win.play](examples/win.play) (`orc help play`) |
