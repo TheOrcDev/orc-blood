@@ -1,14 +1,23 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>A game</title>
 <style>
   /* Barlow Semi Condensed, SIL Open Font License: letters.ttf, see THIRD-PARTY-NOTICES.md */
   @font-face { font-family: Letters; src: url(letters.ttf) format("truetype"); font-weight: 600; font-display: block; }
   html, body { margin: 0; height: 100%; background: #000; color: #eee; overflow: hidden; font-family: system-ui, sans-serif; }
   canvas, #words { position: fixed; inset: 0; width: 100%; height: 100%; }
-  canvas { display: block; touch-action: none; }
+  canvas { display: block; }
+  /* The part of the screen without notch, round corners and home bar. A game that aims has its whole picture in there, so that a
+     button of its own words lies where the finger finds it. In all others the picture fills the screen and the words at its edges move in. */
+  #safe { position: fixed; inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); visibility: hidden; pointer-events: none; }
+  .aims canvas, .aims #words { top: env(safe-area-inset-top, 0px); left: env(safe-area-inset-left, 0px); width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+  /* Two fingers on the game, its words or its buttons don't zoom the page. Texts to read may be zoomed, and so may a page that is zoomed already, or nobody would get out of it. */
+  body > *, body > * * { touch-action: none; }
+  #settings, #settings * { touch-action: pan-x pan-y; }
+  #stop, #stop *, #licences, #licences * { touch-action: auto; }
+  .zoomed body > *, .zoomed body > * * { touch-action: auto !important; }
   #words { pointer-events: none; overflow: hidden; }
   #words > * { position: absolute; box-sizing: border-box; }
   #words > .text { white-space: pre; line-height: 1; font-family: Own, Letters, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.015em; text-shadow: 0 0.05em 0.1em #000a, 0 0 0.45em #0006; }      /* small letters read on bright ground too */
@@ -17,15 +26,16 @@
   #words > .panel { background-image: linear-gradient(#ffffff1c, #ffffff05 45%, #00000014); box-shadow: inset 0 0 0 calc(var(--unit) * 0.16) #ffffff1f, inset 0 calc(var(--unit) * 0.22) 0 #ffffff24, 0 calc(var(--unit) * 0.8) calc(var(--unit) * 2.6) #00000059; backdrop-filter: blur(calc(var(--unit) * 1.3)) saturate(1.25); }
   /* A thin one, such as a bar: round ends, a little roundness of its own. */
   #words > .strip { background-image: linear-gradient(#ffffff4d, #ffffff00 45%, #00000033); }
-  #sound { position: fixed; left: 50%; bottom: 6%; transform: translateX(-50%); padding: 8px 16px; border-radius: 8px; background: #000a; font: 600 18px Letters, system-ui, sans-serif; pointer-events: none; }
+  #sound, #again { position: fixed; left: 50%; bottom: calc(6% + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); padding: 8px 16px; border-radius: 8px; background: #000a; font: 600 18px Letters, system-ui, sans-serif; pointer-events: none; }
   #sound[hidden] { display: none; }
-  #stop, noscript div { position: fixed; inset: 0; display: grid; place-content: center; padding: 16px; text-align: center; background: #000d; }
+  #again { bottom: auto; top: calc(6% + env(safe-area-inset-top, 0px)); max-width: 80vw; text-align: center; }
+  #stop, noscript div { position: fixed; inset: 0; display: grid; place-content: safe center; overflow: auto; box-sizing: border-box; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); text-align: center; background: #000d; }
   #stop[hidden] { display: none; }
   #stop p, noscript p { max-width: 60ch; line-height: 1.5; margin: 8px auto; }
   #stop a { color: #9cf; display: inline-block; margin-top: 12px; }
   #controls, #settings button { font: inherit; color: #fff; background: #293041; border: 1px solid #687188; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
-  #controls { position: fixed; right: 8px; bottom: 8px; background: #090c14bd; font-size: 13px; opacity: .65; }
-  body:has(#thumbs:not([hidden])) #controls { top: 18vmin; bottom: auto; }
+  #controls { position: fixed; right: calc(8px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); background: #090c14bd; font-size: 13px; opacity: .65; }
+  body:has(#thumbs:not([hidden])) #controls { top: calc(18vmin + env(safe-area-inset-top, 0px)); bottom: auto; }
   #controls:hover, #controls:focus-visible { opacity: 1; }
   #controls:focus-visible, #settings button:focus-visible { outline: 3px solid #ffdc84; outline-offset: 2px; }
   #settings { color: #f5f6fb; background: #151a25; border: 1px solid #646e84; border-radius: 14px; padding: 24px; width: min(32rem, 80vw); max-height: 78vh; }
@@ -37,11 +47,12 @@
   #settings > button { margin: 4px; }
   #settings button:hover { background: #38435a; }
   #settings button[aria-pressed=true], #settings > button:last-child { color: #101520; background: #a9dec9; }
-  @media (prefers-reduced-motion: reduce) { #words, #settings, #controls, #sound { animation: none; transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #words, #settings, #controls, #sound, #again { animation: none; transition: none; } }
 </style>
 <canvas tabindex="-1"></canvas>
 <div id="words" aria-live="off"></div>
 <div id="sound" role="status" hidden></div>
+<div id="safe" aria-hidden="true"></div>
 <div id="stop" role="alert" hidden><h1></h1><p></p></div>
 <noscript><div><h1>This game can’t start here</h1><p>It needs JavaScript, and in this browser that is switched off. Allow it for this page and load the page again. It also needs a current Chrome or Edge, or on a Mac Safari 26 or newer.</p></div></noscript>
 <script type="module" src="main.js"></script>
