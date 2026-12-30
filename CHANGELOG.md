@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- Optional browser-host checks in Firefox and WebKit (Safari's engine) on Linux x86-64, beside Chrome: `orc doctor --install --engines` fetches pinned headless builds into `ORC_HOME` only when asked, and `npm run test:engines --prefix cli` (split into `start`, `input`, `touch`, `sound`, `saves` and `layout`, no window) checks `cli/web/` up to the clear no-WebGPU player screen where headless Linux builds have no WebGPU. `orc` and existing tests work without them as before.
+
 ## 0.6.0 (2026-12-30)
 
 ### New

@@ -3,17 +3,19 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { launch } from './browser.mjs';
+import { launch, launchEngine } from './browser.mjs';
 import { LESS, chosen, inShort, limitOf, linked, look, shares, size, tidy } from './cache.mjs';
 import { inLine } from './line.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { engine, inWords } from './version.mjs';
 import { removeFile } from './move.mjs';
-import { BLOOD, HOME, PARTS, SYSTEMS, bringAll, installs, llvmTogether, pins, runBlood, systemClang, systemGit, systemName, wrong, NO_GIT, bringsGit } from './tools.mjs';
+import { BLOOD, ENGINES, ENGINE_SYSTEMS, HOME, PARTS, SYSTEMS, bringAll, bringEngines, enginePins, installs, llvmTogether, pins, runBlood, systemClang, systemGit, systemName, wrong, wrongEngine, NO_GIT, bringsGit } from './tools.mjs';
 
-export const help = `orc doctor [--install [--again]] [--clean] [--json]
+export const help = `orc doctor [--install [--again]] [--engines] [--clean] [--json]
   What is missing on this computer. --install brings everything that orc can bring by itself, and anew what is damaged:
   Blood, clang and the linker, Playwright and Chrome without a window. --again brings everything anew.
+  --engines also checks (and with --install fetches) optional Firefox and WebKit (Safari's engine) builds on Linux
+  for browser-host checks. orc works without them and never fetches them unless asked.
   All of it, and what it keeps, lies in one folder: ${HOME}
   What Blood keeps of its builds stays below 5 GB, or what ORC_CACHE_GB or one line in
   ~/.config/orc-blood/cache-gb says (a number of GB, or off): after a build, what
@@ -76,8 +78,22 @@ async function draws() {
   } finally { server.close(); server.closeAllConnections(); await browser.close(); }
 }
 
+async function opensEngine(name) {
+  const browser = await launchEngine(name);
+  const server = http.createServer((_, a) => a.setHeader('content-type', 'text/html').end('<!doctype html>'));
+  try {
+    await new Promise((r, no) => { server.once('error', (e) => no(stopped(`a page can't be served on this computer: ${e.code}`, 'Look whether 127.0.0.1 may be used here.', 'the page'))); server.listen(0, '127.0.0.1', r); });
+    const page = await browser.newPage({ viewport: { width: 64, height: 64 } });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const got = await page.evaluate(() => ({ secure: isSecureContext, wasm: typeof WebAssembly?.compile === 'function', gpu: Boolean(navigator.gpu) }));
+    if (!got.secure || !got.wasm) throw stopped(`${name} opened a page without secure context or WebAssembly`, 'Run: orc doctor --install --engines --again', name);
+    const label = name === 'firefox' ? `Firefox ${browser.version()}` : `WebKit ${browser.version()}`;
+    return `opened a page without a window (${label}, ${got.gpu ? 'WebGPU present' : 'no WebGPU without a graphics card'})`;
+  } finally { server.close(); server.closeAllConnections(); await browser.close(); }
+}
+
 export async function doctor(argv) {
-  const { named, plain } = options(argv, { install: false, again: false, clean: false });
+  const { named, plain } = options(argv, { install: false, again: false, clean: false, engines: false });
   if (plain.length) throw stopped(`doctor takes no "${plain[0]}"`, 'Run: orc doctor');
   if (named.again && !named.install) throw stopped('--again goes only with --install', ANEW);
   const checks = [], problems = [];
@@ -96,15 +112,26 @@ export async function doctor(argv) {
   const git = systemGit();
   add('git', !!git, git ? `Git ${git}` : NO_GIT, bringsGit());
   const failed = named.install ? await bringAll(tell, !!named.again) : [];
+  const engineFailed = named.install && named.engines && enginePins ? await bringEngines(tell, !!named.again) : [];
   const has = {};
   for (const p of Object.keys(PARTS)) {
     const w = wrong(p), why = failed.find((f) => f.where === p);
     has[p] = !w;
     add(p, !w && !why, why ? `${PARTS[p].name} could not be brought: ${why.what}` : w ? `${PARTS[p].name} ${w}` : PARTS[p].name, why?.fix ?? 'Run: orc doctor --install');
   }
+  const hasEngine = {};
+  if (named.engines) {
+    if (!enginePins) add('engines', false, `orc has no optional Firefox or WebKit builds for ${systemName}`, ENGINE_SYSTEMS);
+    else for (const p of Object.keys(ENGINES)) {
+      const w = wrongEngine(p), why = engineFailed.find((f) => f.where === p);
+      hasEngine[p] = !w;
+      add(p, !w && !why, why ? `${ENGINES[p].name} could not be brought: ${why.what}` : w ? `${ENGINES[p].name} ${w}` : ENGINES[p].name, why?.fix ?? 'Run: orc doctor --install --engines');
+    }
+  }
   // Whatever goes wrong in here is this computer's state and an answer, not a crash of orc.
   const proof = async (name, work) => { try { return [name, true, await work()]; } catch (e) { return [name, false, e.name === 'Stopped' ? e.message : `it broke: ${e.message.split('\n')[0]}`, e.fix ?? ANEW, true, e.where ? `${name} (${e.where})` : name]; } };
-  for (const t of await Promise.all([has.blood && has.llvm && proof('builds', builds), has.playwright && has.browser && proof('draws', draws)])) if (t) add(...t);
+  const engineProofs = named.engines && enginePins ? Object.keys(ENGINES).filter((p) => has.playwright && hasEngine[p]).map((p) => proof(`opens-${p}`, () => opensEngine(p))) : [];
+  for (const t of await Promise.all([has.blood && has.llvm && proof('builds', builds), has.playwright && has.browser && proof('draws', draws), ...engineProofs])) if (t) add(...t);
   try {
     const limit = limitOf(), done = named.clean ? tidy({ limit, all: true }) : null, now = look(), goes = chosen(now, limit, { all: true });
     if (done) tell(inShort(done, limit));
