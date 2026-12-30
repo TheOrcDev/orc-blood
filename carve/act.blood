@@ -109,6 +109,7 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                     let j = joint_of(r, name, joint)?
                     for l in r.rows { if l.does == .Leg && j >= l.first && j + 1 < l.first + l.line.len() { fail beyond("$name turns $joint, but the joints of a leg go where its foot needs them: .Put the leg, or turn ${r.names[l.first + l.line.len() - 1]}") } }
                     for l in r.rows { if plumb(l) && j >= l.first && j < l.first + joints_of(l) { fail beyond("$name turns $joint, but that hangs straight down and swings by its weight: turn what it hangs on") } }
+                    for l in r.rows { if l.blade is .Some(b) { if b == j { fail beyond("$name turns $joint, but a shoulder blade and a collarbone go where their limb needs them: .Put or .Hold ${l.name}") } } }
                     now.turns[j] = number(name, key.at, at3(x, y, z), 36000.0)?
                 }
                 .Curl(name_of, x, y, z) => {
@@ -142,7 +143,7 @@ priv fn poses(r: Rig, name: str, seconds: f32, keys: [Key]) -> Vec<Pose3> fails 
                 .Put(limb, place) => { now.aims[limb_of(r, name, limb)?] = .At(number(name, key.at, v(place), 1000.0)?) }
                 .Hold(limb, joint, place) => {
                     let (l, j) = (limb_of(r, name, limb)?, joint_of(r, name, joint)?)
-                    if j >= r.rows[l].first && j < r.rows[l].first + joints_of(r.rows[l]) { fail beyond("in $name $limb holds itself") }
+                    if j >= r.rows[l].first && j < r.rows[l].first + joints_of(r.rows[l]) || is_blade_of(r.rows[l], j) { fail beyond("in $name $limb holds itself") }
                     now.aims[l] = .By(j, number(name, key.at, v(place), 1000.0)?)
                 }
                 .Free(limb) => { let i = limb_of(r, name, limb)? ; now.aims[i] = .Free ; now.elbows[i] = at3(0.0, 0.0, 0.0) ; now.leans[i] = 0.0 }
@@ -549,7 +550,7 @@ priv fn carried(r: Rig, name: str, all: Vec<Stand>, with: [Do], t: f32) -> Vec<S
                 let (i, j) = (limb_of(r, name, limb)?, joint_of(r, name, joint)?)
                 let row = r.rows[i]
                 if row.does != .Arm { fail beyond("$name holds $limb: in a gait and at rest only an arm holds something") }
-                if hangs(r, j, row.first) { fail beyond("in $name $limb holds itself") }
+                if hangs(r, j, row.first) || is_blade_of(row, j) { fail beyond("in $name $limb holds itself") }
                 let (top, elbow, wrist) = (now[row.first], now[row.first + 1], now[row.first + 2])
                 let goal = now[j].p.add(now[j].q.of(number(name, 0.0, v(place), 1000.0)?))
                 let on = now[row.on]
@@ -621,6 +622,8 @@ priv fn hangs(r: Rig, j: u64, on: u64) -> bool {
     while at > on { at = high_of(r.bones[at].up) }
     at == on
 }
+/// The shoulder blade or the collarbone of a limb goes along with it, so the limb can't hold on to that.
+priv fn is_blade_of(l: Row, j: u64) -> bool { if l.blade is .Some(b) { b == j } else { false } }
 priv fn high_of(up: i32) -> u64 { if up < 0 { 0 } else { up.to_u64() } }
 
 /// It stands and breathes, four seconds round.

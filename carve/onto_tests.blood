@@ -325,11 +325,13 @@ impl Moves for WithCollarbones {
     }
 }
 /// A person in a file, with the inner ends of the collarbones at `inner` of the way out to the shoulders.
-priv fn collared(inner: f32) -> std.bytes.Bytes {
+priv fn collared(inner: f32) -> std.bytes.Bytes { collared_at(inner, 0.0, 0.0) }
+/// The same, with the inner ends higher and further ahead by `up` and `ahead`.
+priv fn collared_at(inner: f32, up: f32, ahead: f32) -> std.bytes.Bytes {
     let joints: Vec<(i32, (f32, f32, f32), str)> = [(-1, (0.0, 0.90, 0.0), "Hips"), (0, (0.0, 1.24, 0.0), "Chest")]
     for (side, s) in [(1.0f32, "L"), (-1.0, "R")] {
         let n = joints.len().to_i32()
-        joints.push((1, (side * 0.20 * inner, 1.40, 0.0), "Collar$s"))
+        joints.push((1, (side * 0.20 * inner, 1.40 + up, ahead), "Collar$s"))
         joints.push((n, (side * 0.20, 1.40, 0.0), "Arm$s"))
         joints.push((n + 1, (side * 0.22, 1.12, -0.02), "Fore$s"))
         joints.push((n + 2, (side * 0.23, 0.87, 0.02), "Hand$s"))
@@ -376,4 +378,52 @@ test "a collarbone without a length is refused in words" {
     let raw = collared(1.0)
     let said = why_onto(WithCollarbones { named: true }, raw.view_of())
     assert std.text.contains(said, "CollarL") && std.text.contains(said, "a collarbone has a length")
+}
+test "a collarbone that is short or lies at a slant keeps its length and turns no further than a person's" {
+    for (inner, up, ahead) in [(0.95f32, 0.0f32, 0.0f32), (0.97, 0.0, 0.012), (0.90, 0.02, -0.03), (0.30, -0.02, 0.06)] {
+        let sk = read_rest(collared_at(inner, up, ahead).view_of())?
+        let Some(c) = (WithCollarbones { named: true }).figure() else { fail beyond("it has a figure") }
+        let (r, _) = rig_onto(c, sk)?
+        let (collar, arm) = (index(r, "CollarL"), index(r, "ArmL"))
+        let long = v(r.bones[arm].at).distance(v(r.bones[collar].at))
+        let moves: Vec<Move> = [.Go("Walk", .Walk, 1.3), .Go("Run", .Trot, 3.4), .GoWith("Carry", .Walk, 1.3, [.Hold("arm.L", "Chest", (0.0, 0.42, 0.28))])]
+        for i in 0..moves.len() {
+            let (m, most): (Move, f32) = (moves[i].clone(), if i == 0 { 4.0 } else if i == 1 { 7.0 } else { 32.0 })
+            let t = moved(r, m)?
+            for k in 0..t.moments {
+                let now = put_together(r, t, k)
+                assert (now[collar].p.distance(now[arm].p) - long).abs() < 0.0005
+                assert apart(now[collar].q, now[1].q) < most
+            }
+        }
+    }
+}
+/// Why a movement of this figure is refused, or nothing.
+priv fn why_moved(r: Rig, move m: Move) -> str { try { let _ = moved(r, m)? ; "" } catch { Error { detail, .. } => detail } }
+test "a limb doesn't hold its own collarbone, and an act doesn't turn one: both are said" {
+    let sk = read_rest(collared(0.15).view_of())?
+    let Some(c) = (WithCollarbones { named: true }).figure() else { fail beyond("it has a figure") }
+    let (r, _) = rig_onto(c, sk)?
+    let own: Do = .Hold("arm.L", "CollarL", (0.0, 0.0, 0.3))
+    assert std.text.contains(why_moved(r, .Act("Grab", 1.0, [Key { at: 0.5, does: [own.clone()] }])), "holds itself")
+    assert std.text.contains(why_moved(r, .RestWith("Idle", [own.clone()])), "holds itself")
+    assert std.text.contains(why_moved(r, .Act("Shrug", 1.0, [Key { at: 0.5, does: [.Turn("CollarL", 0.0, 0.0, 9.0)] }])), "a collarbone go where")
+    // the other arm may hold it
+    assert why_moved(r, .Act("Grab", 1.0, [Key { at: 0.5, does: [.Hold("arm.R", "CollarL", (0.0, -0.05, 0.25))] }])) == ""
+}
+test "a collarbone stays in its place on a figure that swims without legs" {
+    let joints: Vec<(i32, (f32, f32, f32), str)> = [(-1, (0.0, 0.5, 0.0), "Hips"), (0, (0.0, 0.5, 0.35), "Chest"), (1, (0.03, 0.5, 0.42), "CollarL"), (2, (0.18, 0.5, 0.42), "ArmL"), (3, (0.30, 0.45, 0.20), "ForeL"), (4, (0.32, 0.42, -0.02), "HandL")]
+    for i in 0..8i32 { joints.push((if i == 0 { 0 } else { 5 + i }, (0.0, 0.5, -0.1 - 0.1 * i.to_f32()), "tail$i")) }
+    let sk = read_rest(rest_bytes_of(joints.view_of()))?
+    let (r, _) = rig_onto(Figure { lines: [
+        Line { name: "back", does: .Back, joints: ["Hips", "Chest"] },
+        Line { name: "arm.L", does: .Arm, joints: ["ArmL", "ForeL", "HandL"], blade: "CollarL" },
+        Line { name: "tail", does: .Swim, joints: ["tail$i" for i in 0..8i32] },
+    ], moves: [] }, sk)?
+    let (collar, arm) = (index(r, "CollarL"), index(r, "ArmL"))
+    let t = moved(r, .Go("Swim", .Walk, 0.8))?
+    for k in 0..t.moments {
+        let now = put_together(r, t, k)
+        assert (now[collar].p.distance(now[arm].p) - 0.15).abs() < 0.0005 && now[collar].p.distance(v(r.bones[collar].at)) < 0.25
+    }
 }

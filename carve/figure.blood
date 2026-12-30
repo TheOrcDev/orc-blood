@@ -225,14 +225,14 @@ priv fn trunk_of(g: Gait, pace: f32) -> Trunk {
 }
 /// How the free arms of who goes on two legs swing, for the left one; the right one does the same half a round later. In radians, each as (middle, to either side).
 /// `swing`: the upper arm ahead of hanging down, furthest at `at`. `bend`: the elbow, most at `folds`. `inward`: how far the forearm is turned across the body.
-/// `out`: how far the elbow stands off. `glide`: how far the shoulder slides ahead and back on the chest, against its distance from the middle.
+/// `out`: how far the elbow stands off. `glide`: how far the shoulder goes ahead and back on the chest, against the length of its collarbone.
 @derive(Copy)
 priv struct Arms { swing: (f32, f32), at: f32, bend: (f32, f32), folds: f32, inward: (f32, f32), out: f32, glide: f32 }
 priv fn arms_of(g: Gait, pace: f32) -> Arms {
     // measured on people: an arm goes further back than ahead, and the hand is furthest ahead just before the other foot comes down
-    if g == .Walk { let k = held(pace / 0.374, 0.4, 1.5) ; return Arms { swing: (-0.11, 0.17 * k), at: 0.427, bend: (0.45 + 0.19 * low(k, 1.2), 0.21 * low(k, 1.2)), folds: 0.435, inward: (0.20, 0.12), out: 0.13, glide: 0.034 } }
+    if g == .Walk { let k = held(pace / 0.374, 0.4, 1.5) ; return Arms { swing: (-0.11, 0.17 * k), at: 0.427, bend: (0.45 + 0.19 * low(k, 1.2), 0.21 * low(k, 1.2)), folds: 0.435, inward: (0.20, 0.12), out: 0.13, glide: 0.04 } }
     let k = held(pace / 1.22, 0.5, 1.15)
-    Arms { swing: (-0.56 * k, 0.42 * k), at: 0.418, bend: (1.62, 0.30), folds: 0.385, inward: (0.04, 0.11), out: 0.26, glide: 0.075 }
+    Arms { swing: (-0.56 * k, 0.42 * k), at: 0.418, bend: (1.62, 0.30), folds: 0.385, inward: (0.04, 0.11), out: 0.26, glide: 0.088 }
 }
 /// How far such a movement is at the moment `t`.
 priv fn swung(a: (f32, f32), t: f32) -> f32 { a.0 * (TAU * (t - a.1)).cos() }
@@ -464,7 +464,7 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
                     let base = hung.q.after(turn(-w.lean - m.swing.0 - m.swing.1 * ahead, 0.0, 0.0)).after(turn(0.0, 0.0, side * m.out)).after(turn(0.0, -side * (m.inward.0 + m.inward.1 * ahead), 0.0))
                     let upper = base.after(aimed(row.line[1].sub(row.line[0]), at3(0.0, -1.0, 0.0)))
                     let lower = base.after(turn(-bend, 0.0, 0.0)).after(aimed(row.line[2].sub(row.line[1]), at3(side * -0.06, -1.0, 0.0)))
-                    let (arc, top) = shouldered(r, row, hung, at3(0.0, 0.0, m.glide * row.line[0].x.abs() * ahead))
+                    let (arc, top) = shouldered(r, row, hung, at3(0.0, 0.0, m.glide * collarbone(r, row).length() * ahead))
                     if row.blade is .Some(b) { all[b] = Stand { p: hung.p.sub(hung.q.of(collarbone(r, row))), q: hung.q.after(arc) } }
                     let elbow = top.add(upper.of(row.line[1].sub(row.line[0])))
                     all[first] = Stand { p: top, q: upper }
