@@ -13,6 +13,7 @@
   let place = figure_place(r, c.place);
   var out: Point;
   out.face = 2u;
+  out.sight = vec4f(0.0);
   out.at = frame.matrix * vec4f(place, 1.0);
   out.normal = figure_normal(r, c.normal);
   // mask corner

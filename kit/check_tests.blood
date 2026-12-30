@@ -173,3 +173,16 @@ test "asking for the camera gives the newest one, a free one while there is one,
     r.eye()
     assert !r.problem().is_empty()
 }
+
+test "only a finite point and a positive width can open a view" {
+    let q = Picture.new()
+    let last = q.camera
+    for wide in [0.0f32, -1.0, NONE, ENDLESS_FAR] {
+        q.see = .Some(See { at: UP, wide })
+        assert q.mend(last).contains("see") && q.see.is_none()
+    }
+    q.see = .Some(See { at: vec3(NONE, 1.0, 2.0) })
+    assert q.mend(last).contains("see") && q.see.is_none()
+    q.see = .Some(See { at: UP })
+    assert q.mend(last).is_empty() && q.see.is_some()
+}

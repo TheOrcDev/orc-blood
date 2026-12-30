@@ -81,7 +81,7 @@ priv const BEAMS: u32 = 16
 priv const BEAMS_SOFT: u32 = 17
 priv const BEAMS_ON: u32 = 18
 
-priv const FRAME_BYTES: u64 = 1328
+priv const FRAME_BYTES: u64 = 1344
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -575,6 +575,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let beams = has_beams(picture)
     p.fit_beams(beams)
     let _ = put(mut frame, beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level }))
+    let _ = put(mut frame, opening(picture))
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -598,7 +599,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         for casts in [true, false] {
             for i in sorted[m] {
                 if picture.things[i].casts != casts { continue }
-                if thing_bytes(mut bytes, picture.things[i], picture.camera.at) {
+                let thing = picture.things[i]
+                if p.glassy[m] { thing.opens = false }
+                if thing_bytes(mut bytes, thing, picture.camera.at) {
                     let block = block_of(picture.things[i], p.boxes[m])
                     if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block)) }
                     blocks.push(block)
@@ -1000,5 +1003,16 @@ fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
     // `max` would hide a size that is none
     if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return false }
     put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0, look_of(t).to_f32() + if t.shaded { 0.0 } else { 32.0 }])
+        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0, look_of(t).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })])
+}
+
+/// In the same metres from the eye as the things. Nothing opens for a point behind it.
+fn opening(p: kit.Picture) -> [f32; 4] {
+    if p.see is .Some(s) {
+        let at = s.at.minus(p.camera.at)
+        if at.is_finite() && s.wide.is_finite() && s.wide > 0.0 && at.dot(p.camera.ahead) > 0.0 {
+            return [at.x, at.y, at.z, s.wide * 0.5]
+        }
+    }
+    [0.0, 0.0, 0.0, 0.0]
 }

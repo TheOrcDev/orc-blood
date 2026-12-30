@@ -13,6 +13,7 @@ For those who change the engine: whoever changes something that a game notices w
 - An exhaustive match on `kit.Form` needs a case for `.Capsule { radius, half }`. The straight part is twice `half` long.
 
 ### New
+- `Picture.see` opens a round view through solid things marked `opens: true` in front of a point. Their shadows and reflections stay whole.
 
 - `hero.step_on` and `kit.slide_on` move among solids and over static triangles or a heightfield together.
 - `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
