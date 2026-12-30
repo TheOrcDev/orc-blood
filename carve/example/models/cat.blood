@@ -124,8 +124,6 @@ impl carve.Shape for Cat {
                 d = locks(d, q, carve.at3(46.0, 129.0, 99.0), carve.at3(3.0, 12.0, -4.0), carve.at3(2.0, -16.0, -9.0))
             } else if q.z < -104.0 {
                 d = locks(d, q, carve.at3(46.0, 173.0, -158.0), carve.at3(4.0, 12.0, -5.0), carve.at3(3.0, -16.0, -11.0))
-            } else {
-                d = locks(d, q, carve.at3(23.0, 189.0, -11.0), carve.at3(2.0, 3.0, -13.0), carve.at3(4.0, -12.0, -14.0))
             }
         }
         if d.abs() < 5.0 && q.y > 165.0 && q.z < 237.0 {

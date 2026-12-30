@@ -145,6 +145,10 @@ test "the belly rises from the ribs towards the hind legs" {
     let cat = Cat {}
     assert cat.body(carve.at3(0.0, 0.173, 0.069)) < 0.0
     assert cat.body(carve.at3(0.0, 0.181, -0.036)) > 0.0
+    // A long lock here stretches into a spike as the thigh folds against the belly.
+    for side in [-1.0f32, 1.0f32] {
+        assert cat.body(carve.at3(0.027 * side, 0.177, -0.025)) > 0.0
+    }
 }
 
 test "the eye sits under the brow and the nostrils are dark" {
