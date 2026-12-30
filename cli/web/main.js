@@ -91,7 +91,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
       stop(screen.title, screen.text, screen.link);
     }
   });
-  return { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' '), timestamps: device.features.has('timestamp-query') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' '), timestamps: device.features.has('timestamp-query') }, letters: own(game.about.font), words: new Words(document.querySelector('#words'), { url: imageUrl, note }) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -131,6 +131,22 @@ async function brought(name, at) {
   }
 }
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
+const IMAGE_TYPES = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png' };
+const insideUrls = new Map();
+/** The address of an asset image for `Words`: direct URL on a host, or a cached blob URL from `orcInside` in a one-file page. */
+function imageUrl(path) {
+  const addr = address(path);
+  if (!globalThis.orcInside) return addr;
+  if (insideUrls.has(path)) return insideUrls.get(path);
+  const ext = path.slice(path.lastIndexOf('.') + 1);
+  const p = get(addr).then((a) => (a?.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => {
+    const u = b ? URL.createObjectURL(new Blob([b], { type: IMAGE_TYPES[ext] ?? 'application/octet-stream' })) : null;
+    insideUrls.set(path, u);
+    return u;
+  });
+  insideUrls.set(path, p);
+  return p;
+}
 async function file(path) {
   const name = `assets/${path}`, bytes = await brought(name, address(path));
   coming.done.add(name);
@@ -722,17 +738,25 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       }
       return { gone, over, judged: this.player?.judged ?? [] };
     },
-    async draw() {
+    async draw(opts = null) {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
-      // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
-      let drawn = host.run(game.draw(width, height, 1));
-      for (let i = 0; i < 8 && await settle(); i++) drawn = host.run(game.draw(width, height, 1));
-      words.show(game.words(), width, height);
-      await document.fonts.ready;      // a font comes only once a word uses it
-      await host.done();
-      const stats = game.drawStats(), mem = host.memory();
-      const memory = { textureBytes: mem.textureBytes, screenBytes: mem.screenBytes, bufferBytes: mem.bufferBytes, wasmBytes: game.memory(), peakWaitingBytes: mem.peakWaitingBytes };
-      return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, files: [...game.files], numbers: game.numbers(), problem: game.problem() };
+      const wantInspect = Boolean(opts?.inspect);
+      if (wantInspect) game.setInspect(true);
+      try {
+        // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
+        let drawn = host.run(game.draw(width, height, 1));
+        for (let i = 0; i < 8 && await settle(); i++) drawn = host.run(game.draw(width, height, 1));
+        words.show(game.words(), width, height);
+        await document.fonts.ready;      // a font comes only once a word uses it
+        await words.ready();
+        await host.done();
+        const stats = game.drawStats(), mem = host.memory();
+        const inspect = wantInspect ? game.inspect() : undefined;
+        const memory = { textureBytes: mem.textureBytes, screenBytes: mem.screenBytes, bufferBytes: mem.bufferBytes, wasmBytes: game.memory(), peakWaitingBytes: mem.peakWaitingBytes };
+        return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, ...(wantInspect && { inspect, hasInspect: game.hasInspect() }), files: [...game.files], numbers: game.numbers(), problem: game.problem() };
+      } finally {
+        if (wantInspect) game.setInspect(false);
+      }
     },
     /** Freezes one settled, replayable steady picture for `orc speed --prices`. */
     async freeze() {
@@ -844,7 +868,7 @@ const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : '
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, snapshot: () => o.snapshot(), start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed), scene: dev ? (p.scene ?? null) : null })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)), freeze: safe(() => o.freeze()), priceWarm: safe((spec) => o.priceWarm(spec)), priceRun: safe((spec) => o.priceRun(spec)), priceClear: safe(() => o.priceClear()) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, snapshot: () => o.snapshot(), start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe((opts) => o.draw(opts)), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed), scene: dev ? (p.scene ?? null) : null })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)), freeze: safe(() => o.freeze()), priceWarm: safe((spec) => o.priceWarm(spec)), priceRun: safe((spec) => o.priceRun(spec)), priceClear: safe(() => o.priceClear()) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else {
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) cover.show(coming.part()); else clearInterval(moves); }, 50);

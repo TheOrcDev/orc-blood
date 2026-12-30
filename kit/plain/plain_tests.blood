@@ -879,6 +879,77 @@ test "draw_stats writes the last picture's things, light counts and drawn items 
     let escaped = w.finish()
     assert escaped == "{\"name\":\"prop\\\"a\\\\b.glb\",\"buffers\":[1008,1010],\"instances\":3,\"triangles\":90}"
 }
+struct LabelStageGame {}
+impl kit.Game for LabelStageGame {
+    fn about() -> kit.About { kit.about("Label Stage") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { LabelStageGame {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -5.0), 50.0)
+        p.label(kit.vec3(0.0, 0.0, -8.0), 3.0, kit.rgb(0xFFFFFF), "Far")
+        p.label(kit.vec3(0.0, 0.0, -3.0), 3.0, kit.rgb(0xFFFFFF), "Near")
+        p.label(kit.vec3(0.0, 0.0, 2.0), 3.0, kit.rgb(0xFFFFFF), "Behind")
+        p.label(kit.vec3(2.5, 0.0, -5.0), 3.0, kit.rgb(0xE8C87A), "Wide")
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "plain.words places world-space labels using the last drawn frame's aspect" {
+    let h = new_game<LabelStageGame>(1, 0)
+    draw<LabelStageGame>(h, 640, 360, 1.0)
+    let buf: Vec<u8> = Vec.filled(2048, 0u8)
+    let n = words<LabelStageGame>(h, mut buf)
+    let wide = if (try std.text.from_utf8_slice(buf[0..n.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert wide.contains(" Near\n") && wide.contains(" Far\n") && wide.contains(" Wide\n") && !wide.contains("Behind")
+    // Narrower 1:1 aspect clips Wide off the right edge while keeping Near and Far
+    draw<LabelStageGame>(h, 360, 360, 1.0)
+    let n2 = words<LabelStageGame>(h, mut buf)
+    let square = if (try std.text.from_utf8_slice(buf[0..n2.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    free<LabelStageGame>(h)
+    assert square.contains(" Near\n") && square.contains(" Far\n") && !square.contains("Wide") && !square.contains("Behind")
+}
+
+struct BetweenHudGame {}
+impl kit.Game for BetweenHudGame {
+    fn about() -> kit.About { kit.about("Between HUD") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { BetweenHudGame {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -5.0), 50.0)
+        p.words.text(.TopLeft, 2.0, 2.0, 4.0, kit.rgb(0xFFFFFF), if p.between < 0.99 { "frac" } else { "full" })
+        if p.between > 0.5 { p.label(kit.vec3(0.0, 0.0, -4.0), 3.0, kit.rgb(0xFFFFFF), "Late") }
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "plain.words keeps between=1.0 for ordinary HUD and avoids ghost labels after a fractional draw" {
+    let h = new_game<BetweenHudGame>(1, 0)
+    let buf: Vec<u8> = Vec.filled(1024, 0u8)
+    // Fractional draw at 0.25 draws no label: ordinary HUD still sees 1.0, and Late must NOT appear as a ghost label.
+    draw<BetweenHudGame>(h, 640, 360, 0.25)
+    let n1 = words<BetweenHudGame>(h, mut buf)
+    let t1 = if (try std.text.from_utf8_slice(buf[0..n1.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert t1.contains(" full\n") && !t1.contains(" frac\n") && !t1.contains(" Late\n")
+    // Fractional draw at 0.75 draws Late: ordinary HUD still sees 1.0, and Late appears.
+    draw<BetweenHudGame>(h, 640, 360, 0.75)
+    let n2 = words<BetweenHudGame>(h, mut buf)
+    let t2 = if (try std.text.from_utf8_slice(buf[0..n2.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    assert t2.contains(" full\n") && !t2.contains(" frac\n") && t2.contains(" Late\n")
+    // After step() without a draw(), words() falls back to picture(1.0) and places Late.
+    draw<BetweenHudGame>(h, 640, 360, 0.25)
+    step<BetweenHudGame>(h, kit.Moves {})
+    let n3 = words<BetweenHudGame>(h, mut buf)
+    let t3 = if (try std.text.from_utf8_slice(buf[0..n3.to_u64()])) is .Ok(s) { s.clone() } else { "" }
+    free<BetweenHudGame>(h)
+    assert t3.contains(" full\n") && t3.contains(" Late\n")
+}
+
 test "the small picture replaces every reference before freeing the large one and reuses both numbers" {
     let p = ready([])
     p.store.budget = 22000
@@ -984,6 +1055,106 @@ test "whatever bytes come as a save, the game stays whole" {
     }
     assert load<KeepsGame>(h, good) == 1
     free<KeepsGame>(h)
+}
+
+/// Game with duplicate lamp positions, over-cap lights, shadow slot overflow, and debug solids.
+struct InspectGame { n: i64 }
+impl kit.Game for InspectGame {
+    fn about() -> kit.About { kit.about("Inspect") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { InspectGame { n: 0 } }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) { g.n += 1 }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera_beside(kit.vec3(0.0, 2.0, 8.0), kit.vec3(0.0, 1.0, 0.0), 50.0, 0.25)
+        p.box(kit.vec3(0.0, 0.0, 0.0), kit.vec3(2.0, 1.0, 2.0), kit.rgb(0x88AA88))
+        p.ball(kit.vec3(0.0, 1.5, 0.0), 0.5, kit.rgb(0xFFAA44))
+        // Three casting lamps on low level (2 shadow slots) + two duplicate-position lamps + 140 extra lamps to test capping.
+        p.lamps.push(kit.Lamp { at: kit.vec3(0.0, 2.0, 0.0), color: kit.rgb(0xFFCC88), reach: 8.0, bright: 3.0, casts: true })
+        p.lamps.push(kit.Lamp { at: kit.vec3(0.0, 2.0, 0.0), color: kit.rgb(0x88CCFF), reach: 8.0, bright: 2.5, casts: true })
+        p.lamps.push(kit.Lamp { at: kit.vec3(1.0, 2.0, 0.0), color: kit.rgb(0xFFFFFF), reach: 8.0, bright: 2.0, casts: true })
+        for i in 0..140u64 {
+            p.lamps.push(kit.Lamp { at: kit.vec3(5.0 + i.to_f32() * 0.5, 1.0, -4.0), color: kit.rgb(0xFF8844), reach: 4.0, bright: 0.5 })
+        }
+        p.debug_solid(kit.block(kit.vec3(0.0, -0.5, 0.0), kit.vec3(10.0, 1.0, 10.0)))
+        p.debug_solids([
+            kit.ball(kit.vec3(2.0, 1.0, 0.0), 0.5),
+            kit.cylinder(kit.vec3(-2.0, 1.0, 0.0), 0.4, 2.0),
+            kit.capsule(kit.vec3(0.0, 1.0, -2.0), 0.3, 1.8),
+        ])
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("n", g.n) }
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "inspect capture is opt-in, byte-identical on commands, read-only, retains selected lights over cap, and reports shadow slots and solids" {
+    let h1 = new_game<InspectGame>(1, 0)
+    let h2 = new_game<InspectGame>(1, 0)
+    // Unarmed draw writes zero inspect JSON.
+    draw<InspectGame>(h1, 640, 360, 1.0)
+    let buf: Vec<u8> = Vec.filled(65536, 0u8)
+    assert inspect<InspectGame>(h1, 2, mut buf) == 0
+    let none: Vec<u8> = []
+    let n1 = commands<InspectGame>(h1, mut none).to_u64()
+    let c1: Vec<u8> = Vec.filled(n1, 0u8)
+    assert commands<InspectGame>(h1, mut c1).to_u64() == n1
+
+    // Armed draw produces byte-identical command stream!
+    assert inspect<InspectGame>(h2, 1, mut buf) == 0
+    draw<InspectGame>(h2, 640, 360, 1.0)
+    let n2 = commands<InspectGame>(h2, mut none).to_u64()
+    let c2: Vec<u8> = Vec.filled(n2, 0u8)
+    assert commands<InspectGame>(h2, mut c2).to_u64() == n2
+    assert n1 == n2 && same(c1, c2)
+
+    // Reading inspect twice returns identical JSON and mutates nothing (command stream untouched, numbers untouched).
+    let len1 = inspect<InspectGame>(h2, 2, mut none).to_u64()
+    let ibuf: Vec<u8> = Vec.filled(len1, 0u8)
+    assert inspect<InspectGame>(h2, 2, mut ibuf).to_u64() == len1 && len1 > 0
+    let text1 = if (try std.text.from_utf8_slice(ibuf)) is .Ok(t) { t.clone() } else { "" }
+    let ibuf2: Vec<u8> = Vec.filled(len1, 0u8)
+    let len2 = inspect<InspectGame>(h2, 2, mut ibuf2).to_u64()
+    let text2 = if (try std.text.from_utf8_slice(ibuf2)) is .Ok(t) { t.clone() } else { "" }
+    assert len1 == len2 && text2 == text1
+    assert commands<InspectGame>(h2, mut none).to_u64() == n2
+    // Verify key invariants in emitted JSON: 143 total lamps, cap 4, truncated at 128, 3rd casting lamp has casts:true and shadowSlot:null, 4 solids, topTriangles present.
+    assert text1.contains("\"thingCount\":2") && text1.contains("\"lampCount\":143") && text1.contains("\"lampCap\":4") && text1.contains("\"lampsTruncated\":true")
+    assert text1.contains("\"shadowSlot\":0") && text1.contains("\"shadowSlot\":1") && text1.contains("\"casts\":true,\"priority\":true,\"selected\":true,\"rejected\":false,\"shadowSlot\":null")
+    assert text1.contains("\"solidCount\":4") && text1.contains("\"form\":\"capsule\"") && text1.contains("\"topTriangles\":[")
+    // Disarming clears cached JSON.
+    assert inspect<InspectGame>(h2, 0, mut buf) == 0
+    assert inspect<InspectGame>(h2, 2, mut buf) == 0
+    free<InspectGame>(h1)
+    free<InspectGame>(h2)
+}
+
+test "inspect topTriangles ranks only main-view seen geometry and keeps culled items in diagnostics" {
+    let p = ready([])
+    p.want_inspect = true
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 10.0), kit.vec3(0.0, 2.0, 0.0), 50.0)
+    // One small visible box in front of camera (12 tris).
+    q.box(kit.vec3(0.0, 2.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x88CC88))
+    // Ten large spheres wholly behind camera (thousands of tris, culled from main view).
+    for i in 0..10u64 {
+        q.ball(kit.vec3(i.to_f32() * 2.0, 2.0, 30.0), 1.5, kit.rgb(0xCC8888))
+    }
+    p.paint(q, 640, 360)
+    let j = p.inspect_json
+    assert j.contains("\"thingCount\":11") && j.contains("\"seenThingCount\":1")
+    // topTriangles must list ONLY the visible box, NOT the offscreen balls!
+    assert j.contains("\"topTriangles\":[{\"name\":\"box\",\"kind\":\"thing\",\"instances\":1,\"triangles\":12}]")
+
+    // Over 512 things: things list caps at 512 while thingCount, seenThingCount, and topTriangles keep full totals.
+    let big = kit.Picture.new()
+    big.camera = kit.camera(kit.vec3(0.0, 2.0, 20.0), kit.vec3(0.0, 2.0, 0.0), 60.0)
+    for i in 0..520u64 {
+        big.box(kit.vec3((i % 20).to_f32() * 0.2 - 2.0, 2.0, -(i / 20).to_f32() * 0.2), kit.vec3(0.1, 0.1, 0.1), kit.rgb(0xAABBCC))
+    }
+    p.paint(big, 640, 360)
+    let jb = p.inspect_json
+    assert jb.contains("\"thingCount\":520") && jb.contains("\"seenThingCount\":520") && jb.contains("\"thingsTruncated\":true")
+    assert jb.contains("\"topTriangles\":[{\"name\":\"box\",\"kind\":\"thing\",\"instances\":520,\"triangles\":6240}]")
 }
 
 struct SceneGame {

@@ -9,7 +9,7 @@ import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 import { heaviestModels, weighModels } from './weight.mjs';
 
-export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
+export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
 export const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
 
@@ -162,6 +162,12 @@ export class Stage {
       const unit = Math.min(innerWidth, innerHeight) / 100, boxes = [], out = [], clear = (colour) => /, 0\)$/.test(colour);
       for (const e of document.querySelector('#words').children) {
         const r = e.getBoundingClientRect(), look = getComputedStyle(e);
+        if (e.classList.contains('image') || e.classList.contains('icon')) {
+          if (r.width <= 0 || r.height <= 0) continue;
+          const over = Math.max(-r.left, r.right - innerWidth, -r.top, r.bottom - innerHeight) / unit;
+          if (over > 0.3) out.push({ says: e.dataset.file ?? 'icon', over: Math.round(over * 10) / 10, box: false, kind: e.classList.contains('image') ? 'image' : 'icon' });
+          continue;
+        }
         if (!e.classList.contains('text')) { if (!clear(look.backgroundColor)) boxes.push(r); continue; }
         if (clear(look.color) || !e.textContent.trim()) continue;
         // The end that the game fixed: the right one, the middle or the left one.
@@ -265,6 +271,70 @@ export class Stage {
     if (res.error) return res;
     const { diffB64, ...metrics } = res;
     return { ...metrics, ...(diffB64 && { diffPng: Buffer.from(diffB64, 'base64') }) };
+  }
+  /** Renders 2D X-ray debug wireframes, light markers, and a legend onto a rendered PNG. */
+  async debugOverlay(png, drawList) {
+    const b64 = await (await this.desk()).evaluate(async ({ pngB64, drawList }) => {
+      const bin = Uint8Array.from(atob(pngB64), (c) => c.charCodeAt(0));
+      const img = await createImageBitmap(new Blob([bin], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(img.width, img.height), ctx = canvas.getContext('2d');
+      try { ctx.drawImage(img, 0, 0); } finally { img.close?.(); }
+      ctx.lineCap = 'round';
+      for (const s of drawList.segments ?? []) {
+        ctx.save();
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.width ?? 1.5;
+        ctx.setLineDash(s.dash ?? []);
+        ctx.beginPath();
+        ctx.moveTo(s.x0, s.y0);
+        ctx.lineTo(s.x1, s.y1);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.font = 'bold 12px monospace';
+      for (const m of drawList.markers ?? []) {
+        if (m.dot) {
+          ctx.fillStyle = m.color;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#000c';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        if (m.label) {
+          const tx = m.x + (m.dot ? 7 : 0), ty = m.y + (m.dot ? 4 : 0);
+          const tw = ctx.measureText(m.label).width;
+          ctx.fillStyle = '#000b';
+          ctx.fillRect(tx - 3, ty - 11, tw + 6, 15);
+          ctx.fillStyle = m.color;
+          ctx.fillText(m.label, tx, ty);
+        }
+      }
+      if (drawList.legend?.length) {
+        ctx.font = '12px monospace';
+        const pad = 8, lineH = 17;
+        const maxW = Math.max(...drawList.legend.map((l) => ctx.measureText(l.text).width)) + 26;
+        const boxH = pad * 2 + drawList.legend.length * lineH;
+        ctx.fillStyle = '#0b0d12cc';
+        ctx.fillRect(10, 10, maxW + pad, boxH);
+        ctx.strokeStyle = '#ffffff33';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(10.5, 10.5, maxW + pad - 1, boxH - 1);
+        drawList.legend.forEach((l, idx) => {
+          const y = 10 + pad + idx * lineH + 12;
+          ctx.fillStyle = l.color;
+          ctx.fillRect(18, y - 9, 10, 10);
+          ctx.fillStyle = '#f1f3f5';
+          ctx.fillText(l.text, 34, y);
+        });
+      }
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      return btoa(s);
+    }, { pngB64: png.toString('base64'), drawList });
+    return Buffer.from(b64, 'base64');
   }
   /** Several pictures on one sheet, each with its step on it. One that is null leaves its place empty. */
   async sheet(pictures, { width, height, columns }) {

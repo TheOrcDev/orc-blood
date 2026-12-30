@@ -53,6 +53,18 @@ function check({ json, bin }) {
   const mesh = json.meshes[0].primitives[0].attributes, skin = json.skins[0];
   const vertices = keys(mesh.POSITION), joints = keys(mesh.JOINTS_0), weights = keys(mesh.WEIGHTS_0);
   const bind = keys(skin.inverseBindMatrices);
+  // A share from the other leg pulled the inner knee guards into points in a wide stance.
+  const sides = new Set();
+  for (const [i, [x, y]] of vertices.entries()) {
+    if (Math.abs(x) >= 0.095 || x === 0 || y <= 0.09 || y >= 0.725) continue;
+    const side = x > 0 ? 'L' : 'R';
+    const own = weights[i].reduce((sum, w, k) =>
+      sum + (nodes[skin.joints[joints[i][k]]].name.startsWith(`leg.${side}.`) ? w : 0), 0);
+    assert.ok(Math.abs(own - 1) < 1e-5, `inner leg ${side} at vertex ${i} has only ${own} of its own weight`);
+    sides.add(side);
+  }
+  assert.equal(sides.size, 2);
+
   function pointOnSkin(target) {
     const i = vertices.reduce((best, v, k) => gap(v, target) < gap(vertices[best], target) ? k : best, 0);
     assert.ok(gap(vertices[i], target) < 0.04);

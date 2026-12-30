@@ -84,6 +84,7 @@ The tools look whether they are there.
 | `orc_took(h, between: f32, work: f32)` | How long pictures really take, told by the page once a picture: milliseconds since the picture before, and milliseconds from handing a picture to the graphics card until it was done (the latest one known, 0 before the first). The game may make its picture cheaper or richer by it, never its numbers. Not told after a pause (a hidden page, or 1500 milliseconds and more between two pictures), and not when the address names a `?level=`. Of the tools only `orc play` calls it, in its second run, to see that the numbers stay the same. On a live page, the browser runner also sets `window.orcTook = { between, work }` on every non-paused visible frame (with `?level=` too; for looking, may change) |
 | `orc_words(h, out: [u8]) -> u32` | Text and boxes on top of the picture, see below |
 | `orc_draw_stats(h, out: [u8]) -> u32` | JSON of what the last `orc_draw` drew, for `orc see`, `orc speed --prices`, and live `?stats` / `window.orcStats()` (for example `{"lights": {"selected": 4, "total": 5, "rejected": 1, "prioritySelected": 1, "priorityRejected": 0, "cap": 4}, "things": {"total": 5, "seen": 5}, "items": [{"name": "box", "buffers": [1000], "instances": 3, "triangles": 36}]}`). All fields are optional, and reading it never changes the game (`items` lists each placed shape/model/figure and its slot-0 vertex buffers; `orc speed --prices` ranks and covers items by nonzero draws actually submitted across all passes in the frozen command stream). On a live page, `window.orcStats()` returns a detached `{ fps, between, work, stepMs, drawMs, passes, draws, instances, triangles, lights, memory: { textureBytes, screenBytes, bufferBytes, wasmBytes, waitingBytes, peakWaitingBytes, heaviestModels } }` snapshot (`waitingBytes` is `max(command bytes, retained job-result bytes)` sampled immediately before `draw()` at panel cadence when `?stats` is active or live on demand; `peakWaitingBytes` is the largest `Host.run` hand-over); adding `?stats` to the URL shows a non-interactive top-right overlay updated at most every 250 ms |
+| `orc_inspect(h, mode: u32, out: [u8]) -> u32` | Opt-in read-only scene snapshot for `orc see --inspect` and `--debug`. `mode` 1 arms capture for the next `orc_draw` (recording placed camera, flags, things including held items, animated actors, ranked lights with exact shadow slots, optional `debug_solids`, and top triangle contributors); `mode` 2 reads the captured JSON without changing the game or GPU state; `mode` 0 disarms capture and clears the cached JSON |
 | `orc_want(h, i: u32, out: [u8]) -> u32` | The path of the `i`-th file it needs, below `assets/`; nothing when there are no more. A path that begins with `engine/` is one of the engine's own files: `engine/surfaces/NAME.glb` is a picture of a surface that comes with the package `plain`. It may ask at any time, also for one more after it gave nothing. The page holds the first step and the first picture back until all it asks for at once has been answered and its jobs are done. When nothing at all arrives for 20 seconds, it begins with what is there. A path may be asked for again under a new number to restore textures |
 | `orc_file(h, i: u32, ok: u32, bytes: [u8])` | That file. `ok` is 0 when it didn't come. In the tools it comes before the next step |
 | `orc_spare(h, out: [u8]) -> u32` | Optional JSON array of model and figure file names the picture at this step does not use (paths as for `orc_want`). For suggestions in `orc check` only. Reading it never changes the game |
@@ -140,20 +141,24 @@ end 2
 - The browser runner keeps it in the player's browser (`localStorage`, under `orc save three-moons`): it looks once a second, and when the page is hidden or left, and writes when something changed. Nothing is written for a game that gives nothing, and the older save stays. What was refused lies under `orc save three-moons refused`, the last one only. So does a save that ended the game within its first ten seconds, or held the page for ever in its first picture or step, twice in a row.
 - `?seed=` begins that game from its beginning: nothing is read and nothing written. The tools never read or write one, so plays stay the same.
 
-### Text and boxes
+### Text, boxes, icons and images
 
 UTF-8, one thing a line, drawn in this order, later ones on top:
 
 ```
-box  CORNER X Y W H ROUND RRGGBBAA
+box CORNER X Y W H ROUND RRGGBBAA
 text CORNER X Y SIZE RRGGBBAA the words, to the end of the line
+icon CORNER X Y SIZE RRGGBBAA PATH
+image CORNER X Y W H FILE [DIM]
 ```
 
 - `CORNER` is `tl t tr l c r bl b br`: top left, top middle, and so on to bottom right.
 - All lengths are in hundredths of the picture's shorter side, never in pixels.
-- `X` and `Y` go inwards from that corner or edge; from a middle they go right and down. The same point of the box or text is put there: `tr` puts its top right corner, `c` its middle.
-- `SIZE` is the height of the line. Colours are sRGB with alpha.
-- The page sets them as plain text, never as HTML.
+- `X` and `Y` go inwards from that corner or edge; from a middle they go right and down. The same point of the box, text, icon or image is put there: `tr` puts its top right corner, `c` its middle.
+- `SIZE` is the height of the line or the side of an icon; `W` and `H` are the width and height of a box or image. Colours are sRGB with alpha.
+- `PATH` is SVG path data on a 100 x 100 field (`fill-rule="evenodd"`): only the letters `MLHVCSQTAZ` (upper or lower), digits, space, comma, point and minus, at most 1,500 signs. Other signs are refused (`kit.Words.icon` leaves them out and reports a problem).
+- `FILE` is an image below `assets/` matching `[a-z0-9_/-]+\.(webp|jpg|png)`, with an optional `DIM` from `0` to `1` (`1` full, omitted means `1`, e.g. `0.35` to darken and desaturate unavailable skills). The page draws it as a reused `<img>` (`alt=""`), leaves a missing or unreadable file blank after noting it once, and serves it from inside the page in a one-file build.
+- The page sets texts as plain text, icons as an SVG `<path>` via `createElementNS`, and images as `<img>`, never as HTML. Older hosts that do not know `icon` or `image` lines refuse them in `orc_words`.
 
 ## A game's folder
 
