@@ -1,0 +1,33 @@
+namespace plain
+
+test "a file seen lately keeps its pictures, and the longest unseen goes first" {
+    let s = Store { budget: 120 }
+    for k in 0..3u64 { s.wait_for(k) ; s.upload(k, 40, 4) }
+    assert s.shown([2, 1, 0]).is_empty() && s.trim().is_empty()
+    s.budget = 48
+    assert s.trim().is_empty()
+    let _ = s.shown([1, 0])
+    let _ = s.shown([0])
+    assert s.trim().is_empty()
+    let _ = s.shown([0])
+    assert s.trim() == [2u64] && s.bytes == 84
+    let _ = s.shown([0])
+    assert s.trim() == [1u64] && s.bytes == 48
+    assert s.shown([2, 2]) == [2u64] && s.shown([2]).is_empty()
+    s.wait_for(2)
+    s.upload(2, 40, 4)
+    assert s.bytes == 84 && s.trim().is_empty()
+    assert s.shown([2]).is_empty() && s.trim() == [0u64] && s.bytes == 48
+}
+
+test "all mips count once and a file stays until all its pictures are there" {
+    let s = Store { budget: 8 }
+    s.wait_for(1)
+    s.wait_for(1)
+    s.wait_for(0)
+    s.upload(0, 3, 3)
+    s.upload(1, 50, 2)
+    assert s.trim().is_empty()
+    s.upload(1, 20, 3)
+    assert s.trim() == [1u64] && s.bytes == 8
+}

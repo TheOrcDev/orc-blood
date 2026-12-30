@@ -1,16 +1,28 @@
 // A game's module, called by the rules of ../CONTRACT.md. No page and no files in here: the start page, its workers
 // and `orc play` in Node all use this one file.
+import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
 const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
 /** Something is wrong with the game itself. `what` says it, `fix` says what to do. */
 export class GameError extends Error {
-  constructor(what, fix, kind = 'contract') { super(what); this.name = 'GameError'; this.fix = fix; this.kind = kind; }
+  constructor(what, fix, kind = 'contract', extra = null) { super(what); this.name = 'GameError'; this.fix = fix; this.kind = kind; if (extra) Object.assign(this, extra); }
+}
+
+/** Copies bytes out of WASM memory, turning a JS allocation RangeError into a plain memory error. */
+function copyBytes(view, instance, where) {
+  try { return view.slice(); } catch (e) {
+    if (e instanceof RangeError) {
+      const wasmBytes = instance.memoryBytes();
+      throw new GameError(`not enough memory to copy ${where} (${Math.round(view.byteLength / 1e6)} MB)`, memoryFix('trap'), 'trap', { memory: true, wasmBytes });
+    }
+    throw e;
+  }
 }
 
 /** What keeps a compiled module from being a game: a list of { what, fix }, empty when all is well. */
@@ -26,34 +38,57 @@ export function lacks(module) {
 /** One instance of a module, with byte buffers in and out. */
 export class Instance {
   constructor(module) {
-    this.e = new WebAssembly.Instance(module, {}).exports;
+    try { this.e = new WebAssembly.Instance(module, {}).exports; } catch (e) {
+      if (e instanceof RangeError) throw new GameError('not enough memory to start the game', memoryFix('trap'), 'trap', { memory: true, wasmBytes: 0 });
+      throw e;
+    }
     this.e.__wasm_call_ctors?.();
     this.room = 0;
+    // Cache the optional trap pointer once while healthy so trap handling never calls back into a trapped module.
+    this.trapPtr = 0;
+    try {
+      const at = this.e.__blood_last_trap_ptr?.() >>> 0;
+      if (at && (at & 3) === 0 && at + 4 <= this.memoryBytes()) this.trapPtr = at;
+    } catch { this.trapPtr = 0; }
   }
   has(name) { return typeof this.e[name] === 'function'; }
+  /** Current WASM linear memory size in bytes, read without calling into the module. */
+  memoryBytes() { try { return this.e.memory?.buffer?.byteLength ?? 0; } catch { return 0; } }
   // Every call goes through here, so that a trap says where it was.
   call(name, ...args) {
     if (this.dead) throw this.dead;
     try { return this.e[name](...args); } catch (e) {
       if (!(e instanceof WebAssembly.RuntimeError) && !(e instanceof RangeError)) throw e;
-      const why = this.trap();
+      // Never classify a RangeError inside a WASM call as memory: infinite recursion throws RangeError (stack overflow).
+      const code = this.trapCode(), why = this.trap(code), wasmBytes = this.memoryBytes();
+      if (e instanceof WebAssembly.RuntimeError && code === 7 && wasmBytes >= WASM_MEMORY_HIGH) {
+        this.dead = new GameError(`the game ran out of memory inside ${name} (${Math.round(wasmBytes / 1e6)} MB wasm)`, memoryFix('trap'), 'trap', { memory: true, wasmBytes });
+        throw this.dead;
+      }
       this.dead = new GameError(`the game stopped inside ${name}: ${why || e.message}`, 'Look for it in the code that runs then: `orc blood guide traps` lists what stops a program. A unit test (`test "..." { }` in game/) names the line.', 'trap');
       throw this.dead;
     }
   }
-  // Blood 0.0.26 leaves its last trap in memory. The first 32-bit word is its code; what the others mean is not
-  // written down anywhere, so they are left alone.
-  trap() {
+  // Blood 0.0.26 leaves its last trap in memory. The first 32-bit word is its code; read directly from linear memory
+  // using the pointer cached at init so no WASM export is invoked after a trap.
+  trapCode() {
     try {
-      const at = this.e.__blood_last_trap_ptr?.() >>> 0;
-      if (!at) return '';
-      const [code] = new Uint32Array(this.e.memory.buffer, at, 1);
-      return { 0: '', 1: 'a number got too big or below zero for its type', 2: 'a division by zero', 3: 'a shift by more bits than the number has', 4: 'an index past the end of a list', 9: 'an assert was not true', 10: 'a text was cut inside a letter' }[code] ?? `trap code ${code}`;
-    } catch { return ''; }
+      if (!this.trapPtr) return 0;
+      const buf = this.e.memory?.buffer;
+      if (!buf || this.trapPtr + 4 > buf.byteLength) return 0;
+      return new Uint32Array(buf, this.trapPtr, 1)[0];
+    } catch { return 0; }
+  }
+  trap(code = this.trapCode()) {
+    if (!code) return '';
+    return { 0: '', 1: 'a number got too big or below zero for its type', 2: 'a division by zero', 3: 'a shift by more bits than the number has', 4: 'an index past the end of a list', 9: 'an assert was not true', 10: 'a text was cut inside a letter' }[code] ?? `trap code ${code}`;
   }
   alloc(size) {
     const at = this.call('blood_alloc', size, 16) >>> 0;
-    if (!at) throw new GameError('the game is out of memory', 'Look for a list that only grows.', 'trap');
+    if (!at) {
+      const wasmBytes = this.memoryBytes();
+      throw new GameError(`the game is out of memory (${Math.round(wasmBytes / 1e6)} MB wasm)`, memoryFix('trap'), 'trap', { memory: true, wasmBytes });
+    }
     return at;
   }
   // Growing memory detaches old views, so each use makes a new one.
@@ -110,15 +145,15 @@ export function readNumbers(text) {
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
 
-/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font? }. */
+/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font?, later? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
   try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
   const shape = a && typeof a === 'object' && typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse)
     && Array.isArray(a.actions) && a.actions.every((x) => x && typeof x.name === 'string' && Array.isArray(x.keys))
-    && [a.even, a.touch, a.modifiers].every((x) => [undefined, true, false].includes(x));
-  if (!shape) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, `touch` and `modifiers`, if they are there, are true or false.');
+    && [a.even, a.touch, a.modifiers, a.later].every((x) => [undefined, true, false].includes(x));
+  if (!shape) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, `touch`, `modifiers` and `later`, if they are there, are true or false.');
   if (a.actions.length > 24) {
     const more = a.actions.length - 25;
     throw new GameError(
@@ -126,6 +161,8 @@ export function readAbout(instance) {
       'Keep at most 24 actions in about(): share one action between keys, or remove the extra ones.'
     );
   }
+  // Without it the page would let the game run on over a picture that has a hole.
+  if (a.later && !instance.has('orc_waits')) throw new GameError('some of the game\'s files may come later, and it doesn\'t export orc_waits', 'Add to game/web.blood, with the type your game has there: @export("orc_waits") pub fn orc_waits(h: u64) -> u32 { plain.waits<Play>(h) }');
   const seen = new Set();
   for (const { name } of a.actions) {
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`an action is called ${JSON.stringify(name)}`, 'An action name begins with a small letter and has only small letters, digits, _ and -.');
@@ -161,7 +198,7 @@ export function readSounds(instance) {
 export function makeSound(instance, i) {
   for (let room = 1 << 20, tries = 0; ;) {
     const at = instance.alloc(room * 4), n = instance.call('orc_sound', i, at, room) >>> 0;
-    const made = n <= room ? new Float32Array(instance.e.memory.buffer, at, n).slice() : null;
+    const made = n <= room ? copyBytes(new Float32Array(instance.e.memory.buffer, at, n), instance, 'sound samples') : null;
     instance.call('blood_free', at, room * 4);
     if (made) return made;
     if (n > 60 * 48000) throw new GameError(`sound ${i} is ${Math.round(n / 48000)} seconds long`, 'A minute is the most.');
@@ -218,8 +255,8 @@ export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / 
 
 const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 
-/** So many bytes of finished jobs may wait in a game for its next picture. */
-export const WAITING = 96e6;
+/** From so many bytes on, what waits in a game for its next picture is handed over before. */
+export const WAITING = 24e6;
 
 /** A running game. */
 export class Game {
@@ -235,6 +272,11 @@ export class Game {
     this.steps = 0;
     this.wanted = 0;
     this.files = [];
+    this.loadedFiles = [];
+    this.loadedSet = new Set();
+    this.loadingFile = null;
+    this.knownFiles = new Set();
+    this.asked = new Map();
     this.sounds = readSounds(this.i);
     /** What the last step asked to be heard, and how often each sound was begun since the start. */
     this.heard = '';
@@ -278,7 +320,7 @@ export class Game {
   /** The commands for one picture, as a copy. */
   draw(width, height, between = 1) {
     this.i.call('orc_draw', this.h, width, height, between);
-    const stream = this.i.receive('orc_commands', this.h).slice();
+    const stream = copyBytes(this.i.receive('orc_commands', this.h), this.i, 'drawing commands');
     this.clear();
     return stream;
   }
@@ -308,6 +350,12 @@ export class Game {
         throw new GameError('orc_draw_stats.lights does not have the form of the contract', `It needs non-negative integers: ${fields.join(', ')}.`);
       }
     }
+    if (v.things !== undefined) {
+      const t = v.things;
+      if (!t || typeof t !== 'object' || Array.isArray(t) || !['total', 'seen'].every((k) => Number.isInteger(t[k]) && t[k] >= 0)) {
+        throw new GameError('orc_draw_stats.things does not have the form of the contract', 'It needs non-negative integers: total, seen.');
+      }
+    }
     return v;
   }
   camera() {
@@ -327,6 +375,15 @@ export class Game {
     if (v.length !== 6) return null;
     return { held: v[0] >>> 0, look: [v[1], v[2]], point: [v[3], v[4]], wheel: v[5] };
   }
+  /** Which models and figures the current picture can do without. */
+  spare() {
+    if (!this.i.has('orc_spare') || this.about.later) return [];
+    const text = this.i.text('orc_spare', this.h);
+    let list;
+    try { list = JSON.parse(text); } catch { list = null; }
+    if (!Array.isArray(list) || list.some((f) => typeof f !== 'string' || !f || !inside(f))) throw new GameError('orc_spare needs a JSON list of file names below assets/', 'Use the same names as orc_want, without .. or a leading slash.');
+    return [...new Set(list.filter((f) => !f.startsWith('engine/')))];
+  }
   /** Files the game has asked for since the last call: [{ i, path }]. */
   wants() {
     const out = [];
@@ -334,27 +391,64 @@ export class Game {
     for (let path; (path = this.i.text('orc_want', this.h, this.wanted)); this.wanted++) {
       if (!inside(path)) throw new GameError(`the game asks for the file ${path}`, 'Files are named from the folder assets/, with / between folders and without `..`.');
       out.push({ i: this.wanted, path });
-      this.files.push(path);
-      if (this.wanted > 10000) throw new GameError('the game asks for files without end', 'orc_want has to give nothing once `i` is past the last file.');
+      this.asked.set(this.wanted, path);
+      if (!this.knownFiles.has(path)) { this.knownFiles.add(path); this.files.push(path); }
+      if (out.length > 10000 || this.files.length > 10000) throw new GameError('the game asks for files without end', 'orc_want has to give nothing once `i` is past the last file.');
     }
     return out;
   }
-  give(i, bytes) { this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0); }
+  /** How many files the last picture lacked that may come later. Until they are here no step is made and nothing is drawn. */
+  lacks() { return this.i.has('orc_waits') ? this.i.call('orc_waits', this.h) >>> 0 : 0; }
+  give(i, bytes) {
+    const file = this.asked?.get(i) ?? this.files?.[i] ?? null;
+    this.asked?.delete(i);
+    this.loadingFile = bytes ? file : null;
+    try {
+      this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0);
+    } catch (e) {
+      if (bytes && file && e && typeof e === 'object' && !e.file) e.file = file;
+      this.loadingFile = null;
+      throw e;
+    }
+    if (bytes && file && !this.loadedSet?.has(file)) {
+      this.loadedSet ??= new Set();
+      this.loadedFiles ??= [];
+      this.loadedSet.add(file);
+      this.loadedFiles.push(file);
+    }
+    this.loadingFile = null;
+    this.handOver();
+  }
   job() {
     if (!this.i.has('orc_job')) return null;
     const b = this.i.receive('orc_job', this.h);
-    return b.length ? b.slice() : null;
+    return b.length ? copyBytes(b, this.i, 'a background job') : null;
   }
-  clear() { this.i.call('orc_clear', this.h); this.waiting = 0; }
+  clear() { this.i.call('orc_clear', this.h); this.results = 0; }
+  /** How long the commands are. Without room for them the game only says it. */
+  long() { return this.i.call('orc_commands', this.h, 16, 0) >>> 0; }
+  /** How many bytes wait. A game may keep the results of jobs elsewhere than among its commands until `orc_clear`, so they count by themselves, too. */
+  waits() { return Math.max(this.long(), this.results ?? 0); }
   jobDone(result) {
     this.i.send('orc_job_done', result, this.h);
-    // Decoded pictures wait among the commands for the next picture. Many large ones would outgrow the memory a game can have,
-    // so whoever has a card (`flush`) takes them on the way, and whoever has none and looks at no picture lets them go (`drops`).
-    this.waiting = (this.waiting ?? 0) + result.length;
-    if (!(this.flush || this.drops) || this.waiting < WAITING) return;
-    const stream = this.drops ? null : this.i.receive('orc_commands', this.h).slice();
+    this.results = (this.results ?? 0) + result.length;
+    this.handOver();
+  }
+  // The shapes of models and decoded pictures wait among the commands for the next picture. Many large ones would outgrow the memory
+  // a game can have, so whoever has a card (`flush`) takes them on the way, and whoever has none and looks at no picture lets them go (`drops`).
+  handOver() {
+    if (!(this.flush || this.drops) || this.waits() < WAITING) return;
+    const stream = this.drops ? null : this.taken();
     this.clear();
     if (stream) this.flush(stream);
+  }
+  /** The commands as a copy. The room for them in the game is as large as they are and is free again at once: `receive` would keep half as much again. */
+  taken() {
+    const n = this.long(), size = Math.max(1, n), at = this.i.alloc(size);
+    if (this.i.call('orc_commands', this.h, at, n) >>> 0 > n) throw new GameError('the drawing commands get longer each time they are asked for', 'orc_commands has to give the same until orc_clear: write commands only in orc_draw, orc_file and orc_job_done.');
+    const stream = copyBytes(this.i.bytes(at, n), this.i, 'drawing commands');
+    this.i.call('blood_free', at, size);
+    return stream;
   }
   /** The tools' way with files and jobs: everything that is wanted is there before the next step. `read(path)` gives
    *  bytes or null, at once or as a promise. True when there was anything to do. */
@@ -373,7 +467,7 @@ export class Game {
   }
   /** Milliseconds between two pictures, and of the card's work on one. Only for how the picture is made. */
   took(between, work) { this.i.call('orc_took', this.h, between, work); }
-  memory() { return this.i.e.memory.buffer.byteLength; }
+  memory() { return this.i.memoryBytes(); }
   free() { this.i.call('orc_free', this.h); }
 }
 
@@ -381,7 +475,7 @@ export class Game {
 export function runJob(instance, job) {
   const size = Math.max(1, job.length), at = instance.alloc(size);
   instance.bytes(at, job.length).set(job);
-  const r = instance.receive('orc_run_job', at, job.length).slice();
+  const r = copyBytes(instance.receive('orc_run_job', at, job.length), instance, 'a decoded picture');
   instance.call('blood_free', at, size);
   return r;
 }

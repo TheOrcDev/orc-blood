@@ -1,0 +1,12 @@
+namespace plain
+
+test "size caps depend on declared places, never which picture arrived first" {
+    let a = SizeChoice { file: 0, image: 1, way: 0, width: 2048, height: 2048 }
+    let b = SizeChoice { file: 1, image: 0, way: 0, width: 2048, height: 2048 }
+    let c = SizeChoice { file: 0, image: 0, way: 0, width: 512, height: 128 }
+    assert sizes_for([a, b, c], 50000000) == [2048u32, 2048, 512]
+    assert sizes_for([a, b, c], 30000000) == [1024u32, 2048, 512]
+    assert sizes_for([b, c, a], 30000000) == [2048u32, 512, 1024]
+    assert sizes_for([c, b, a], 8000000) == [512u32, 1024, 512]
+    assert sizes_for([b, a, c], 0) == [512u32, 512, 512]
+}
