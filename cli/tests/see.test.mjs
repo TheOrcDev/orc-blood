@@ -190,9 +190,9 @@ async function played(film) {
 const ended = (args, signal, when, whole) => new Promise((done) => {
   const c = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'see', ...args], { cwd: g.at, stdio: ['ignore', 'pipe', 'pipe'], ...(WINDOWS ? APART : { detached: true }) });
   let out = '', err = '', sent = false;
-  const look = setInterval(() => { if (!sent && when(err)) { sent = true; if (WINDOWS) { if (signal === 'SIGKILL') c.kill(); else interrupt(c).catch(() => {}); } else if (whole) process.kill(-c.pid, signal); else c.kill(signal); } }, 20);
-  c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
-  c.on('close', (code) => { clearInterval(look); done({ code, out, err }); });
+  const looks = () => { if (!sent && when(err, out)) { sent = true; if (WINDOWS) { if (signal === 'SIGKILL') c.kill(); else interrupt(c).catch(() => {}); } else if (whole) process.kill(-c.pid, signal); else c.kill(signal); } }, look = setInterval(looks, 20);
+  c.stdout.on('data', (d) => { out += d; looks(); }); c.stderr.on('data', (d) => { err += d; });
+  c.on('close', (code, by) => { clearInterval(look); done({ code, by, out, err }); });
 });
 test('a film says how long it takes, and one that is ended early stays as a film', async () => {
   const long = (name) => ['--film', '--for', '300s', '--size', '160x90', '--level', 'low', '--out', name, '--json'], told = (err) => /pictures in/.test(err);
@@ -210,13 +210,15 @@ test('a film says how long it takes, and one that is ended early stays as a film
 });
 test('a film that is ended while its last pictures are written is cut or whole, and never broken', async () => {
   // 13 pictures, of which it speaks after the tenth. From there on the end comes a little later each time; ORC_ENDS=40 tries more moments.
+  // The last one is ended at its answer, when only the process itself has yet to end.
   const many = Number(process.env.ORC_ENDS) || 8;
-  await Promise.all(Array.from({ length: many }, async (_, i) => {
+  await Promise.all(Array.from({ length: many + 1 }, async (_, i) => {
     let from = 0;
-    const name = `end${i}.webm`, r = await ended(['--film', '--for', '24', '--size', '160x90', '--level', 'low', '--out', name, '--json'], i % 4 < 2 ? 'SIGTERM' : 'SIGINT', (err) => /pictures in/.test(err) && performance.now() - (from ||= performance.now()) >= i * 400 / many, i % 2 === 1), said = `${i}: ${r.code} ${r.out} ${r.err}`;
+    const signal = i % 4 < 2 ? 'SIGTERM' : 'SIGINT', name = `end${i}.webm`, r = await ended(['--film', '--for', '24', '--size', '160x90', '--level', 'low', '--out', name, '--json'], signal, (err, out) => (i === many ? out.endsWith('}\n') : /pictures in/.test(err) && performance.now() - (from ||= performance.now()) >= i * 400 / many), i < many && i % 2 === 1), said = `${i}: ${r.code ?? r.by} ${r.out} ${r.err}`;
     assert.ok(!/broke/.test(r.out + r.err), said);
     const json = r.out ? JSON.parse(r.out) : null;      // killed after the film was whole, it says nothing more
-    if (json) assert.deepEqual([r.code, json.verdict, json.problems], json.cut ? [2, 'void', []] : [0, 'pass', []], said);
+    // with a whole film its answer stands, also when the end came between that and the exit code
+    if (json) assert.deepEqual([r.code ?? r.by, json.verdict, json.problems], json.cut ? [2, 'void', []] : [r.by ? signal : 0, 'pass', []], said);
     assert.ok(!json || json.cut || json.pictures === 13, said); assert.ok(!fs.existsSync(g.file(`${name}.new`)), said);
     const seconds = (await played(g.read(name)))[2];
     assert.ok(Math.abs(seconds - (json?.pictures ?? 13) / 30) < 0.02, `${seconds} ${said}`);
