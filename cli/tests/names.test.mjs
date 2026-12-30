@@ -10,11 +10,23 @@ const STRIDER = fs.readFileSync(path.join(import.meta.dirname, '../../figure/fil
 const names = (text, own) => asked(text, own).map((a) => `${a.kind} ${a.name} ${a.line}`);
 
 test('a plain name in a call is found', () => {
+  assert.deepEqual(names('p.sweep(g.knight, "palm", base, tip, gold, 1.0)'), ['joint palm 1']);
   assert.deepEqual(names('a.play("Walk")\ng.man.play_once("Wave")\nif x { g.men[i].stay("Walk", 0.7) } else { a.stay_between("Run", 0.6, 1.7) }'), ['clip Walk 1', 'clip Wave 2', 'clip Walk 3', 'clip Run 3']);
+  assert.deepEqual(names('g.man.act("Slam", g.since)\na.act("Slam")'), ['clip Slam 1']);
   assert.deepEqual(names('a.play_on("shoulder.R", "Carry") ; a.stop_on("tail")\na.look("head", kit.vec3(0.0, 1.0, 0.0))'), ['joint shoulder.R 1', 'clip Carry 1', 'joint tail 1', 'joint head 2']);
   assert.deepEqual(names('p.held(g.man, "hand.R", kit.Thing { shape: .Box })\nif a.passes("Walk", 0.8, [0.3, 0.7]) { s.play(.Step, kit.How {}) }'), ['joint hand.R 1', 'clip Walk 2']);
   assert.deepEqual(names('p.sprite_on(g.man, "hand.R", flash) ; p.line_on(g.man, "gun", kit.Vec3 {}, g.hit, 0.02, red, 4.0)\np.lamp_held(g.man, "hand.L", lamp)\np.tether(kit.at_joint(g.man, "belt", kit.Vec3 {}), kit.End { at: g.pod }, 0.03, blue, 2.0)'),
     ['joint hand.R 1', 'joint gun 1', 'joint hand.L 2', 'joint belt 3']);
+  assert.deepEqual(names('a.shape("Smile", 1.0) ; a.clear_shape("Blink")\nif a.passes_on("arm.R", "Reload", 1.2, [1.2]) || a.done_once("Jump", 0.6) || a.done_on_once("arm.R", "Wave", 0.5) {}'),
+    ['shape Smile 1', 'shape Blink 1', 'clip Jump 2', 'joint arm.R 2', 'clip Reload 2', 'joint arm.R 2', 'clip Wave 2']);
+  assert.deepEqual(names('a.stride("Walk", 1.5, 0.8, 0.3)\na.point("shoulder.R", "hand.R", g.at)\na.stop_point("shoulder.R")'), ['clip Walk 1', 'joint shoulder.R 2', 'joint hand.R 2', 'joint shoulder.R 3']);
+});
+
+test('names in actor calls and picture sweeps are looked at', () => {
+  const kit = ['actor', 'reach', 'sweep'].map((f) => fs.readFileSync(path.join(import.meta.dirname, '../../kit', f + '.blood'), 'utf8')).join('\n');
+  const calls = [...kit.matchAll(/^pub fn (?:Actor|Picture)\.(\w+)\((?:mut )?(?:a: Actor|p: Picture), ([^)]*)\)/gm)].map(([, call, takes]) => ({ call, kinds: [...takes.matchAll(/(clip|joint|tip|root|name): str/g)].map((m) => (m[1] === 'name' ? 'shape' : m[1] === 'clip' ? 'clip' : 'joint')), takes }));
+  for (const name of ['stride', 'sweep']) assert.ok(calls.some((c) => c.call === name));
+  for (const { call, kinds, takes } of calls) assert.deepEqual(asked(`a.${call}(${takes.split(', ').map((t) => (/: str$/.test(t) ? '"A"' : '1.0')).join(', ')})`).map((a) => a.kind), kinds, call);
 });
 
 test('whatever isn\'t surely a name is passed over', () => {
@@ -28,15 +40,31 @@ test('whatever isn\'t surely a name is passed over', () => {
     'play("Walk")', 'x.play("foo", 1)', 'x.look("foo")', 'x.play_on("a", "b", 2)', 's.play(.Hit, kit.How {})', 'a.playful("Walk")', 'kit.Actor.play_on(mut a, "shoulder.R", "Wave")', 'pub fn Music.held(m: Music, tag: str = "no_joint") -> bool',
   ]) assert.deepEqual(names(no), [], no);
   assert.deepEqual(names('m.play("boss_theme") ; m.stay("Walk", 0.1)', new Set(['play'])), ['clip Walk 1'], 'the game has a play of its own');
+  assert.deepEqual(names('b.shape("round", 1.0) ; a.clear_shape("Smile")', new Set(['shape'])), ['shape Smile 1'], 'the game has a shape method of its own');
 });
 
-test('clips and joints have the names that the engine gives them', () => {
-  const { clips, joints } = namesIn(STRIDER);
+test('clips, joints and shapes have the names that the engine gives them', () => {
+  const { clips, joints, shapes } = namesIn(STRIDER);
   assert.deepEqual(clips, ['Walk', 'Stand', 'Wave']);
   assert.ok(joints.includes('shoulder.R') && joints.includes('head'));
-  const json = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, nodes: [{ name: 'a' }, {}], animations: [{}, { name: 'Go' }, { name: 'Go' }, { name: 'Go 2' }] })), pad = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 32)]);
-  const file = Buffer.concat([Buffer.from(Uint32Array.from([0x46546c67, 2, 20 + pad.length, pad.length, 0x4e4f534a]).buffer), pad]);
-  assert.deepEqual(namesIn(file), { clips: ['clip 1', 'Go', 'Go 2', 'Go 2 2'], joints: ['a', 'node 1'] });
+  assert.deepEqual(shapes, []);
+  const pack = (obj) => {
+    const json = Buffer.from(JSON.stringify(obj)), pad = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, 32)]);
+    return Buffer.concat([Buffer.from(Uint32Array.from([0x46546c67, 2, 20 + pad.length, pad.length, 0x4e4f534a]).buffer), pad]);
+  };
+  const file = pack({ asset: { version: '2.0' }, nodes: [{ name: 'a' }, {}], animations: [{}, { name: 'Go' }, { name: 'Go' }, { name: 'Go 2' }] });
+  assert.deepEqual(namesIn(file), { clips: ['clip 1', 'Go', 'Go 2', 'Go 2 2'], joints: ['a', 'node 1'], shapes: [] });
+  // shapes across multiple meshes, skipping point/line primitives, with per-mesh morph_i fallback and soft handling of odd targetNames
+  const morphed = pack({
+    asset: { version: '2.0' },
+    nodes: [{ name: 'head' }],
+    meshes: [
+      { primitives: [{ mode: 1, attributes: { POSITION: 0 } }, { mode: 4, attributes: { POSITION: 0 }, targets: [{}, {}] }], extras: { targetNames: ['Smile', 42] } },
+      { primitives: [{ attributes: { POSITION: 0 }, targets: [{}, {}] }], extras: { targetNames: ['Blink'] } },
+      { primitives: [{ attributes: { POSITION: 0 }, targets: [{}] }], extras: { targetNames: 'bad' } },
+    ],
+  });
+  assert.deepEqual(namesIn(morphed).shapes, ['Smile', 'morph_1', 'Blink', 'morph_0']);
 });
 
 test('a name that no figure has is told with its line, and one that can\'t be judged is not', async () => {
@@ -68,5 +96,26 @@ test('a name that no figure has is told with its line, and one that can\'t be ju
     assert.deepEqual(of('["../out.glb"]', '    a.play("walk")'), { files: [], names: 0, hints: [] }, 'only from assets/');
     fs.writeFileSync(g.file('assets/odd.glb'), 'no figure');
     assert.deepEqual(of('["strider.glb", "odd.glb"]', '    a.play("walk")').hints, []);
+    // morph target names and limb event names are validated too, while a game's own .shape() method is left alone
+    const faceJson = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, nodes: [{ name: 'arm' }], animations: [{ name: 'Reload' }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{}, {}] }], extras: { targetNames: ['Smile'] } }] }));
+    const facePad = Buffer.concat([faceJson, Buffer.alloc((4 - faceJson.length % 4) % 4, 32)]);
+    fs.writeFileSync(g.file('assets/face.glb'), Buffer.concat([Buffer.from(Uint32Array.from([0x46546c67, 2, 20 + facePad.length, facePad.length, 0x4e4f534a]).buffer), facePad]));
+    fs.writeFileSync(g.file('game/music.blood'), 'namespace game\n');
+    const faceHints = of('["face.glb"]', '    a.shape("smile", 1.0)\n    a.clear_shape("Frown")\n    if a.passes_on("arm", "Relod", 1.0, [0.5]) || a.done_on_once("hand", "Reload", 1.0) {}').hints;
+    assert.deepEqual(faceHints.map((h) => h.where), ['game/moves.blood:4', 'game/moves.blood:5', 'game/moves.blood:6', 'game/moves.blood:6'], JSON.stringify(faceHints));
+    assert.ok(faceHints[0].what.includes('would stop there') && faceHints[1].what.includes('would stop there'), JSON.stringify(faceHints));
+    assert.ok(faceHints[2].what.includes('always be false') && !faceHints[2].what.includes('would stop there'), JSON.stringify(faceHints[2]));
+    assert.ok(faceHints[3].what.includes('always be false') && !faceHints[3].what.includes('would stop there'), JSON.stringify(faceHints[3]));
+    assert.match(faceHints[0].fix, /Write "Smile"/);
+    assert.ok(/no shape called "Frown"/.test(faceHints[1].what) && /Smile, morph_1/.test(faceHints[1].fix), JSON.stringify(faceHints[1]));
+    assert.deepEqual(of('["face.glb"]', '    a.shape("Smile", 1.0)\n    a.clear_shape("morph_1")\n    if a.passes_on("arm", "Reload", 1.0, [0.5]) && a.done_once("Reload", 1.0) {}').hints, []);
+    assert.ok(of('["strider.glb"]', '    a.shape("Smile", 1.0)').hints[0].fix.includes('no shapes'));
+    fs.writeFileSync(g.file('game/music.blood'), 'namespace game\npub fn Clay.shape(mut c: Clay, kind: str, size: f32) {}\n');
+    assert.deepEqual(of('["strider.glb"]', '    c.shape("round", 1.0)').hints, [], 'a shape method of its own');
   } finally { g.end(); }
+});
+
+test('both ends of a reach and the joint holding a tool are checked', () => {
+  assert.deepEqual(names('a.reach("arm", "hand", p)\na.reach_on("arm", "hand", "haft", v)\na.bend("arm", v)\na.stop_reach("arm")'),
+    ['joint arm 1', 'joint hand 1', 'joint arm 2', 'joint hand 2', 'joint haft 2', 'joint arm 3', 'joint arm 4']);
 });

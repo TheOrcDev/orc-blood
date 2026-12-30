@@ -1,7 +1,9 @@
 // orc check with the test game, whole and broken in each way it knows. Needs the tools and the browser.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { test } from 'node:test';
-import { judge, plainNumbers } from '../lib/check.mjs';
+import { judge, laterHint, plainNumbers } from '../lib/check.mjs';
 import { Stage } from '../lib/stage.mjs';
 import { game, says } from './kit.mjs';
 import { link } from './windows.mjs';
@@ -128,6 +130,20 @@ test('a 25th action fails orc check right after build naming action #25', async 
   assert.doesNotMatch(JSON.stringify(json.problems), /assert was not true/);
 });
 
+test('orc check stops a game that never finishes orc_about', () => {
+  const g = game(({ swap }) => swap('game/web.blood', 'copy_out(mut out, ABOUT)', 'let k = 1u32 ; while k > 0 { k = k ^ 2 } ; copy_out(mut out, ABOUT)'));
+  try {
+    // A broken time limit must not hang the test itself.
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'check', '--json'], { cwd: g.at, encoding: 'utf8', timeout: 40000 });
+    assert.ifError(r.error);
+    assert.equal(r.status, 1, r.stderr);
+    const json = JSON.parse(r.stdout);
+    assert.equal(json.problems.length, 1);
+    assert.ok(says(json, /^orc_about$/, /orc_about did not end within 15 seconds/), r.stdout);
+    assert.match(json.problems[0].fix, /loop/);
+  } finally { g.end(); }
+});
+
 test('modifier key bindings emit specific LOOK hints in orc check', async () => {
   const warned = await broken(({ swap }) => {
     swap('game/game.blood', '{"name": "right", "keys": ["ArrowRight", "KeyD"]}', '{"name": "crouch", "keys": ["ControlLeft"]}, {"name": "forward", "keys": ["KeyW"]}');
@@ -214,4 +230,96 @@ test('replay render checkpoints catch late render failures and reuse one browser
     assert.ok(answer.checks.some((c) => c.name === 'checkpoints' && !c.ok), JSON.stringify(answer.checks));
     assert.ok(answer.problems.some((p) => /plays\/one\.play/.test(p.where ?? '') && /simulated reset failure/.test(p.what)), JSON.stringify(answer.problems));
   } finally { resetFail.end(); }
+});
+
+test('a later list counts only available files, with the soonest needed in any kept play first', () => {
+  const g = game(({ write }) => {
+    write('assets/first.glb', Buffer.alloc(6e6));
+    write('assets/second.glb', Buffer.alloc(4e6));
+    write('assets/other.glb', 'x');
+  });
+  try {
+    assert.equal(laterHint(g.at, ['first.glb', 'missing.glb'], []), null);
+    const spare = ['other.glb', 'first.glb', 'second.glb'];
+    const hint = laterHint(g.at, spare, [{ needed: [['first.glb', 40], ['second.glb', 90]] }, { needed: [['second.glb', 3]] }]);
+    assert.match(hint.what, /10.0 MB/);
+    assert.ok(hint.fix.includes('.later(["second.glb","first.glb","other.glb"])'));
+    assert.match(laterHint(g.at, spare, []).fix, /declaration order/);
+  } finally { g.end(); }
+});
+
+test('orc check warns with one LOOK hint for heavy loaded .glb models, ignores unused ones, and survives broken .glb', async () => {
+  const mkPng = (w, h) => {
+    const b = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+    b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'ascii'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
+    return b;
+  };
+  const mkHeavyGlb = (count) => {
+    const chunks = Array.from({ length: count }, () => mkPng(2048, 2048)), binRaw = Buffer.concat(chunks);
+    const binBuf = Buffer.concat([binRaw, Buffer.alloc((4 - (binRaw.length % 4)) % 4)]);
+    let off = 0;
+    const bufferViews = chunks.map((c) => { const v = { buffer: 0, byteOffset: off, byteLength: c.length }; off += c.length; return v; });
+    const jsonRaw = Buffer.from(JSON.stringify({
+      asset: { version: '2.0' }, buffers: [{ byteLength: off }], bufferViews,
+      images: chunks.map((_, i) => ({ bufferView: i, mimeType: 'image/png' })),
+      textures: chunks.map((_, i) => ({ source: i })),
+      materials: chunks.map((_, i) => ({ pbrMetallicRoughness: { baseColorTexture: { index: i } } })),
+      accessors: [{ componentType: 5126, count: 12, type: 'VEC3' }],
+      meshes: [{ primitives: chunks.map((_, i) => ({ attributes: { POSITION: 0 }, material: i })) }],
+      nodes: [{ mesh: 0 }],
+    }));
+    const jsonBuf = Buffer.concat([jsonRaw, Buffer.alloc((4 - (jsonRaw.length % 4)) % 4, 0x20)]);
+    const total = 20 + jsonBuf.length + 8 + binBuf.length, out = Buffer.alloc(total);
+    out.write('glTF', 0, 'ascii'); out.writeUInt32LE(2, 4); out.writeUInt32LE(total, 8);
+    out.writeUInt32LE(jsonBuf.length, 12); out.writeUInt32LE(0x4e4f534a, 16); jsonBuf.copy(out, 20);
+    out.writeUInt32LE(binBuf.length, 20 + jsonBuf.length); out.writeUInt32LE(0x004e4942, 24 + jsonBuf.length); binBuf.copy(out, 28 + jsonBuf.length);
+    return out;
+  };
+
+  // 1. A heavy .glb sitting unused in assets/ never triggers a warning.
+  const unused = game(({ write }) => { write('assets/huge.glb', mkHeavyGlb(40)); });
+  try {
+    assert.equal((await unused.orc('play', 'win')).code, 0);
+    const res = await unused.orc('check', '--json');
+    assert.equal(res.code, 0, JSON.stringify(res.json));
+    assert.equal((res.json.hints ?? []).filter((h) => /graphics card/.test(h.what)).length, 0, JSON.stringify(res.json.hints));
+  } finally { unused.end(); }
+
+  // 2. A heavy .glb that the game asks for emits ONE LOOK hint while verdict stays pass; --quick emits none.
+  const heavy = game(({ swap, write }) => {
+    swap('game/game.blood', '"colours.txt"', '"huge.glb"');
+    write('assets/huge.glb', mkHeavyGlb(40));
+  });
+  try {
+    assert.equal((await heavy.orc('play', 'win')).code, 0);
+    const quick = await heavy.orc('check', '--quick', '--json');
+    assert.equal(quick.code, 0);
+    assert.equal((quick.json.hints ?? []).filter((h) => /graphics card/.test(h.what)).length, 0);
+    const res = await heavy.orc('check', '--json');
+    assert.equal(res.code, 0, JSON.stringify(res.json));
+    const memHints = (res.json.hints ?? []).filter((h) => /graphics card/.test(h.what));
+    assert.equal(memHints.length, 1, JSON.stringify(res.json.hints));
+    assert.equal(memHints[0].where, 'assets/huge.glb');
+    assert.match(memHints[0].what, /on high/);
+  } finally { heavy.end(); }
+
+  // 3. A broken .glb asked for by a game never crashes orc check.
+  const bad = game(({ swap, write }) => {
+    swap('game/game.blood', '"colours.txt"', '"corrupt.glb"');
+    write('assets/corrupt.glb', 'not a valid glb');
+  });
+  try {
+    assert.equal((await bad.orc('play', 'win')).code, 0);
+    const res = await bad.orc('check', '--json');
+    assert.equal(res.code, 0, JSON.stringify(res.json));
+  } finally { bad.end(); }
+
+  // 4. First-picture requests do not pollute judge().asked when there are no kept plays (publish keeps startup vs replay usage distinct).
+  const noPlay = game();
+  try {
+    const { asked, answer } = await judge(noPlay.at, false, false);
+    assert.equal(answer.verdict, 'pass', JSON.stringify(answer.problems));
+    assert.deepEqual([...asked], []);
+  } finally { noPlay.end(); }
 });

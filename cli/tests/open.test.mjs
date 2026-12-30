@@ -738,3 +738,334 @@ test('modifier keys: default mode keeps browser shortcuts and warns; opt-in capt
     await opt.page.close();
   } finally { await browser.close(); await o.end(); g.end(); }
 });
+
+// Tiny valid 1x1 red PNG for HUD image tests.
+const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+
+test('icons and images reuse DOM elements across text/order/type updates, handle dim, missing/broken files once, and ignore stale loads after reset', async () => {
+  const g = game(({ swap }) => {
+    swap('game/web.blood', 'text b 0 4 6 ffcc00ff <b>not bold</b>',
+      'icon tl 2 2 6 ff8800cc M10 10 L90 10 L50 90 Z\\nimage tl 5 6 12 8 ui/badge.png\\nimage b 0 4 10 10 ui/badge.png 0.35\\nimage tr 5 6 8 8 ui/gone.png\\nimage br 5 6 8 8 ui/corrupt.png');
+  });
+  fs.mkdirSync(g.file('assets/ui'), { recursive: true });
+  fs.writeFileSync(g.file('assets/ui/badge.png'), TINY_PNG);
+  fs.writeFileSync(g.file('assets/ui/corrupt.png'), 'not a real png');
+  const browser = await launch(), o = await start(g);
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    const errs = [];
+    page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+    await page.goto(o.url);
+    assert.ok(await until(() => page.evaluate(() => {
+      if (document.querySelector('#loading')) return false;
+      const imgs = [...document.querySelectorAll('#words > img.image')];
+      return imgs.length === 2 && imgs.every((i) => i.complete && i.naturalWidth === 1) && document.querySelectorAll('#words > svg.icon path').length === 1;
+    }), 10000), 'valid images and icon loaded while missing and corrupt ones were removed');
+
+    const info = await page.evaluate(() => {
+      const box = document.querySelector('#words > div.panel, #words > div.box');
+      const txt = document.querySelector('#words > div.text');
+      const svg = document.querySelector('#words > svg.icon');
+      const path = svg.querySelector('path');
+      const imgs = [...document.querySelectorAll('#words > img.image')];
+      window.__kept = { box, txt, svg, img0: imgs[0], img1: imgs[1] };
+      return {
+        svg: { ns: svg.namespaceURI, viewBox: svg.getAttribute('viewBox'), d: path.getAttribute('d'), fill: path.getAttribute('fill'), rule: path.getAttribute('fill-rule') },
+        imgs: imgs.map((i) => ({ tag: i.tagName, alt: i.getAttribute('alt'), src: i.getAttribute('src'), w: i.style.width, h: i.style.height, left: i.style.left, top: i.style.top, fit: i.style.objectFit, filter: i.style.filter })),
+      };
+    });
+    assert.deepEqual(info.svg, { ns: 'http://www.w3.org/2000/svg', viewBox: '0 0 100 100', d: 'M10 10 L90 10 L50 90 Z', fill: '#ff8800cc', rule: 'evenodd' });
+    assert.equal(info.imgs[0].tag, 'IMG');
+    assert.equal(info.imgs[0].alt, '');
+    assert.equal(info.imgs[0].src, 'assets/ui/badge.png');
+    assert.equal(info.imgs[0].w, '43.2px');
+    assert.equal(info.imgs[0].h, '28.8px');
+    assert.equal(info.imgs[0].left, '18px');
+    assert.equal(info.imgs[0].top, '21.6px');
+    assert.equal(info.imgs[0].fit, 'contain');
+    assert.equal(info.imgs[0].filter, '');
+    assert.match(info.imgs[1].filter, /brightness\(0\.35\)/);
+    assert.match(info.imgs[1].filter, /saturate\(0\.448\)/);
+
+    // Move the square so orc_words text changes: box, text, svg and both img nodes must be reused in place, and missing/corrupt files noted once each.
+    await page.keyboard.down('ArrowRight');
+    assert.ok(await until(async () => {
+      const m = /place (-?[\d.]+)/.exec(await page.locator('#words').innerText().catch(() => ''));
+      return m && Number(m[1]) >= 0.2;
+    }, 5000), 'words updated');
+    await page.keyboard.up('ArrowRight');
+    const after = await page.evaluate(() => ({
+      sameBox: document.querySelector('#words > div.panel, #words > div.box') === window.__kept.box,
+      sameTxt: document.querySelector('#words > div.text') === window.__kept.txt,
+      sameSvg: document.querySelector('#words > svg.icon') === window.__kept.svg,
+      sameImg0: document.querySelectorAll('#words > img.image')[0] === window.__kept.img0,
+      sameImg1: document.querySelectorAll('#words > img.image')[1] === window.__kept.img1,
+      imgCount: document.querySelectorAll('#words > img.image').length,
+      stopped: !document.querySelector('#stop').hidden,
+    }));
+    assert.deepEqual(after, { sameBox: true, sameTxt: true, sameSvg: true, sameImg0: true, sameImg1: true, imgCount: 2, stopped: false });
+    assert.equal(errs.filter((s) => s.includes("assets/ui/gone.png didn't come")).length, 1, JSON.stringify(errs));
+    assert.equal(errs.filter((s) => s.includes("assets/ui/corrupt.png didn't come")).length, 1, JSON.stringify(errs));
+
+    // Direct Words unit checks in the real DOM: type/order changes reuse elements, and stale async loads after replacement or clear() are ignored.
+    const unit = await page.evaluate(async () => {
+      const { Words } = await import('./words.js');
+      const host = document.createElement('div');
+      document.body.append(host);
+      const noted = [];
+      let resolveSlow, rejectReset;
+      const w = new Words(host, {
+        url: (f) => {
+          if (f === 'ui/slow.png') return new Promise((r) => { resolveSlow = r; });
+          if (f === 'ui/reset.png') return new Promise((_, rej) => { rejectReset = rej; });
+          return `assets/${f}`;
+        },
+        note: (p) => noted.push(p),
+      });
+      w.show('box tl 1 1 10 10 1 ffffffff\ntext tl 2 2 5 ffffffff one\nicon tl 3 3 5 ffffffff M0 0L10 10Z\nimage tl 4 4 8 6 ui/badge.png\n', 640, 360);
+      const [b0, t0, s0, i0] = [...host.children];
+      // Reorder and drop/re-add across types: every element keeps its DOM identity.
+      w.show('text tl 2 2 5 ffffffff two\nimage tl 4 4 8 6 ui/badge.png\nicon tl 3 3 5 ffffffff M0 0L90 90Z\nbox tl 1 1 10 10 1 ff0000ff\n', 640, 360);
+      const reordered = host.children[0] === t0 && host.children[1] === i0 && host.children[2] === s0 && host.children[3] === b0 && t0.textContent === 'two';
+
+      // Stale async load after replacement: slow.png resolves after being replaced by badge.png and does not re-enter host.
+      w.show('image tl 4 4 8 6 ui/slow.png\n', 640, 360);
+      w.show('image tl 4 4 8 6 ui/badge.png\n', 640, 360);
+      resolveSlow('assets/ui/badge.png');
+      await new Promise((r) => setTimeout(r, 20));
+      const replacedOk = host.children.length === 1 && host.children[0].dataset.file === 'ui/badge.png';
+
+      // Rotating file names stay bounded in the detached image pool.
+      for (let k = 0; k < 80; k++) w.show(`image tl 4 4 8 6 ui/rot_${k}.png\n`, 640, 360);
+      const bounded = w.images.size <= 64;
+
+      // Stale async failure after clear(): rejecting reset.png after clear() must not emit a note or affect the fresh screen.
+      w.show('image tl 4 4 8 6 ui/reset.png\n', 640, 360);
+      w.clear();
+      rejectReset(new Error('stale'));
+      await new Promise((r) => setTimeout(r, 20));
+      host.remove();
+      return { reordered, replacedOk, bounded, notedCount: noted.length };
+    });
+    assert.deepEqual(unit, { reordered: true, replacedOk: true, bounded: true, notedCount: 0 });
+    await page.close();
+  } finally { await browser.close(); await o.end(); g.end(); }
+
+  for (const badLine of ['icon tl 5 6 8 ff8800cc M0 0 <script>', 'image tl 5 6 8 8 ../evil.png']) {
+    const bad = game(({ swap }) => swap('game/web.blood', 'text b 0 4 6 ffcc00ff <b>not bold</b>', badLine)), b2 = await launch(), o2 = await start(bad);
+    try {
+      const page = await b2.newPage({ viewport: { width: 640, height: 360 } });
+      await page.goto(o2.url);
+      assert.ok(await until(() => page.locator('#stop').isVisible(), 10000), `bad line stops cleanly: ${badLine}`);
+      assert.match(await page.locator('#stop').innerText(), /can't be read/);
+      await page.close();
+    } finally { await b2.close(); await o2.end(); bad.end(); }
+  }
+});
+
+test('live controls: pad, look, rebinding, display, reset and tool isolation', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "look"');
+    swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    if _look_x > 0.01 && _look_y > 0.01 { g.x = 2.5 }');
+  });
+  const o = await start(g), browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1650, height: 962 } });
+    await page.addInitScript(() => {
+      window.pad = { mapping: 'standard', connected: true, axes: [0, 0, 0.1, 0], buttons: [] };
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [window.pad] });
+    });
+    const place = async () => Number(/place ([-.\d]+)/.exec(await wordsOf(page))?.[1]);
+    const ready = async () => { await page.locator('#controls').waitFor(); assert.ok(await until(async () => await place() === 0)); };
+    const wait = () => page.evaluate(async () => { for (let i = 0; i < 8; i++) await new Promise((go) => requestAnimationFrame(go)); });
+    const dialog = page.locator('#settings'), open = () => page.locator('#controls').click(), escape = () => page.keyboard.press('Escape');
+    await page.goto(o.url);
+    await ready();
+    await page.evaluate(() => { window.pad.buttons[15] = { pressed: true }; });
+    assert.ok(await until(async () => await place() > 0));
+    await page.evaluate(() => { window.pad.connected = false; dispatchEvent(new Event('gamepaddisconnected')); });
+    await wait();
+    const after = await place();
+    await wait();
+    assert.equal(await place(), after);
+    await page.evaluate(() => { Object.assign(window.pad, { connected: true, buttons: [], axes: [0, 0, 1, -1] }); });
+    assert.ok(await until(async () => await place() === 2.5));
+    await page.reload();
+    await ready();
+    const pressPad = async (n) => {
+      await page.evaluate((b) => { window.pad.buttons[b] = { pressed: true }; }, n);
+      await wait();
+      await page.evaluate(() => { window.pad.buttons = []; });
+      await wait();
+    };
+    await pressPad(8);
+    assert.ok(await dialog.isVisible());
+    await pressPad(15);
+    await pressPad(0);
+    await pressPad(2);
+    assert.equal(await dialog.getByRole('button', { name: /^right pad/ }).innerText(), 'West');
+    await pressPad(1);
+    await pressPad(2);
+    assert.ok(await place() > 0);
+    // East closes the panel, and in the game it restarts: the press that closes is no press in the game, the next one is.
+    await pressPad(8);
+    const there = await place();
+    await pressPad(1);
+    assert.ok(await dialog.isHidden());
+    assert.equal(await place(), there);
+    await pressPad(1);
+    assert.equal(await place(), 0);
+    await page.reload();
+    await ready();
+    const style = () => page.locator('#words .text').first().evaluate((el) => [parseFloat(el.style.fontSize), el.style.backgroundColor]);
+    const normal = await style();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    await dialog.getByRole('button', { name: /^right keys/ }).click();
+    await escape();
+    assert.ok(await dialog.isVisible());
+    await dialog.getByRole('button', { name: /^right keys/ }).click();
+    await page.keyboard.press('KeyI');
+    await dialog.getByText('High contrast').click();
+    await dialog.getByText(/^Text size/).click();
+    await escape();
+    await wait();
+    const [size, backing] = await style();
+    assert.ok(Math.abs(size / normal[0] - 1.25) < 0.001 && backing);
+    await page.reload();
+    await ready();
+    await page.keyboard.press('ArrowRight');
+    await wait();
+    assert.equal(await place(), 0);
+    await page.keyboard.press('KeyI');
+    assert.ok(await until(async () => await place() > 0));
+    await open();
+    await dialog.getByText('Reset defaults').click();
+    await escape();
+    await page.reload();
+    await ready();
+    assert.deepEqual(await style(), normal);
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await until(async () => await place() > 0));
+    await page.goto(o.url + '?tool');
+    assert.ok(await page.evaluate(async () => (await window.orc).ok && !document.querySelector('#controls')));
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+const CALM = '@export("orc_calm")\npub fn c_calm(h: u64, on: u32) {\n    let g = std.hot.box_take<Game>(h)\n    g.calm = on\n    g.told += 1\n    std.hot.box_put(h, move g)\n}\n@export("orc_words")';
+test('live controls: the game hears of reduced motion, first from the system and then from the player', async () => {
+  const g = game(({ swap }) => { swap('game/web.blood', '@export("orc_words")', CALM); swap('game/web.blood', 'place ${g.x}', 'calm ${g.calm} told ${g.told}'); swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub calm: u32 = 0\n    pub told: u32 = 0\n'); });
+  const plain = game(), browser = await launch(), [o, p] = [await start(g), await start(plain)];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1650, height: 962 }, reducedMotion: 'reduce' });
+    const told = async (...want) => assert.ok(await until(async () => (await wordsOf(page)).includes(`calm ${want[0]} told ${want[1]}`), 10000), `${want} and not ${await wordsOf(page)}`);
+    const button = page.getByRole('button', { name: 'Reduce motion' }), open = () => page.locator('#controls').click(), escape = () => page.keyboard.press('Escape');
+    await page.goto(o.url);
+    await told(1, 1);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await told(0, 2);
+    // Another choice is none about motion: the system still counts.
+    await open();
+    assert.equal(await button.getAttribute('aria-pressed'), 'false');
+    await page.getByText(/^Text size/).click();
+    await escape();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await told(1, 3);
+    await open();
+    await button.click();
+    assert.equal(await button.getAttribute('aria-pressed'), 'false');
+    await escape();
+    await told(0, 4);
+    await page.reload();
+    await told(0, 0);
+    await open();
+    await page.getByText('Reset defaults').click();
+    await escape();
+    await told(1, 1);
+    await page.goto(`${o.url}?tool`);
+    assert.match(await page.evaluate(async () => { const orc = await window.orc; await orc.draw(); return document.querySelector('#words').innerText; }), /calm 0 told 0/);
+    await page.goto(p.url);
+    await open();
+    assert.equal(await button.count(), 0, 'no button for a game that can\'t be told');
+  } finally { await browser.close(); await o.end(); await p.end(); g.end(); plain.end(); }
+});
+
+test('live controls: mute is remembered until M belongs to an action', async () => {
+  const g = game(({ swap, write }) => {
+    swap('game/web.blood', 'priv fn copy_out', 'fn copy_out');
+    write('game/sounds.blood', String.raw`namespace game
+@export("orc_sounds")
+pub fn c_sounds(mut out: [u8]) -> u32 { copy_out(mut out, r#"[{"name":"hit","loops":false,"vary":0}]"#) }
+@export("orc_sound")
+pub fn c_sound(_i: u32, mut out: [f32]) -> u32 {
+    if out.len() > 0 { out[0] = 0.0 }
+    1
+}
+@export("orc_heard")
+pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\n") }
+`);
+  });
+  const o = await start(g), browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1650, height: 962 } });
+    const ready = () => page.waitForFunction(() => window.orcSound?.stats().requested > 0);
+    const mute = () => page.evaluate(() => localStorage.getItem('orc sound'));
+    await page.goto(o.url);
+    await ready();
+    await page.keyboard.press('KeyM');
+    assert.equal(await mute(), 'off');
+    await page.reload();
+    await ready();
+    await page.locator('#sound').waitFor();
+    assert.match(await page.locator('#sound').innerText(), /Sound off/);
+    await page.locator('#controls').click();
+    await page.getByRole('button', { name: /^right keys/ }).click();
+    await page.keyboard.press('KeyM');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('KeyM');
+    assert.ok(await until(async () => /place 0\.[1-9]|place 0\.0[1-9]/.test(await wordsOf(page))));
+    assert.equal(await mute(), 'off', 'using M to play leaves the mute preference alone');
+    await page.locator('#controls').click();
+    await page.getByText('Reset defaults').click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('KeyM');
+    assert.equal(await mute(), 'on');
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('only an unrequested level may fall back, once, before the first step', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '    pub steps: u32 = 0', '    pub steps: u32 = 0\n    pub level: u32 = 0');
+    swap('game/web.blood', 'std.hot.box_new(Game.new())', 'let g = Game.new() ; g.level = _level ; std.hot.box_new(move g)');
+    swap('game/web.blood', 'place ${g.x}', 'level ${g.level} steps ${g.steps}');
+  }), browser = await launch(), o = await start(g);
+  try {
+    for (const [query, failures, count, level] of [['', 1, 2, 0], ['', 2, 2, null], ['?level=medium', 1, 1, null], ['?level=high', 1, 1, null], ['?level=low', 1, 1, null], ['', 0, 1, 1]]) {
+      const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+      await page.addInitScript((times) => {
+        window.starts = 0;
+        const pop = GPUDevice.prototype.popErrorScope;
+        GPUDevice.prototype.popErrorScope = async function () {
+          const error = await pop.call(this);
+          window.card = this;
+          return ++window.starts <= times ? new GPUOutOfMemoryError('out of space') : error;
+        };
+      }, failures);
+      await page.goto(o.url + query);
+      if (level === null) {
+        assert.ok(await until(() => page.locator('#stop').isVisible()));
+        assert.match(await page.locator('#stop').innerText(), /memory/i);
+      } else {
+        const words = new RegExp('level ' + level + ' steps [1-9]');
+        assert.ok(await until(async () => words.test(await page.locator('#words').innerText())));
+        if (!failures) {
+          await page.evaluate(() => window.card.dispatchEvent(new GPUUncapturedErrorEvent('uncapturederror', { error: new GPUOutOfMemoryError('out of space') })));
+          assert.ok(await until(() => page.locator('#stop').isVisible()));
+        }
+      }
+      assert.equal(await page.evaluate(() => window.starts), count);
+      await page.close();
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});

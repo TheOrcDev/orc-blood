@@ -180,5 +180,5 @@ export function reader(game) {
 export const asProblem = (e, where) => ({ what: e.message, fix: e.fix ?? 'Look at what the game does there.', ...(where && { where }) });
 export const isGameError = (e) => e?.name === 'GameError';
 
-export const newGame = (module, play) => new Game(module, { seed: play.seed, level: play.level });
+export const newGame = (module, play) => new Game(module, { seed: play.seed, level: play.level, scene: play.scene ?? null });
 export const sum = (bytes, letters) => crypto.createHash('sha256').update(bytes, letters).digest('hex');

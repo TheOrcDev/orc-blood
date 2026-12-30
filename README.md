@@ -99,13 +99,13 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 | `speed` | Pictures a second on this computer's own graphics card, and how much of the processor the game takes. On a Mac, leaves out what other programs disturbed |
 | `make` | A model, machine, or animated figure (`fn figure`) out of a shape written as formulas: triangles, baked pictures, joints and clips. Needs clang 16 or newer |
 | `move` | Puts movements written in `models/` onto an existing `.glb` with a skeleton, without overwriting the source file. Needs clang 16 or newer |
-| `model` | Measures a `.glb` model or figure, finds its faults (including movement checks for sliding or slipping feet or hands, hanging or sunk feet, stretched, squeezed, folded or coarse skin, or loop jumps), and shows it from eight sides and its clips moment by moment |
+| `model` | Measures a `.glb` model or figure, finds its faults (including movement checks for sliding or slipping feet or hands, hanging or sunk feet, stretched, squeezed, folded or coarse skin, arms that flip or are wrung, or loop jumps), and shows it from eight sides and its clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences, the game and its models packed. Asks whose each model, picture, sound and font is. You put it online yourself |
 | `doctor` | What is missing on this computer, and brings it. How much disk the builds take, and clears it |
 | `blood` | The guide to the language, for your agent |
 
-Games have models, figures that move by the clips in their file, light and shadows, also from lamps, wet floors that mirror, beams of light in dusty air, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
+Games have models, figures that move by the clips in their file, light and shadows, also from lamps, wet floors that mirror, beams of light in dusty air, sounds, text and bars on the screen, walking and jumping, also on ramps and hills, a camera that follows, and solids to bump into. A game can save and go on later. On the live page, Controls lets the player choose keys and gamepad buttons and change how words look. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
 
 ## What doesn't, yet
 - **No native desktop runner ships in `orc` yet.** The engine core and game code are pure Blood and not tied to the browser, so a native runner is meant to read the same [`cli/CONTRACT.md`](cli/CONTRACT.md) stream without changing game code, but today `orc` ships only the WebGPU browser runner (`cli/web/`) and headless software rendering (`orc see`).
@@ -113,7 +113,7 @@ Games have models, figures that move by the clips in their file, light and shado
 - **Speed is hardly measured.** Our tests draw in software and say nothing about it. The only real graphics chip we have tried is in an Apple M4. It drew both games and our figures, and 203 light figures at once at 60 pictures a second. Dense models, weaker chips and Safari are not measured; `orc speed` tells you about yours.
 - **We have tried it on one Mac only**, that one, with macOS 26, **and on one Windows computer only**, with Windows 11: there `orc doctor`, the tests and both games run in software, and Slipstream has been played in Brave on a real graphics card, where it ran smoothly. Its speed is not measured.
 - **A program can measure sounds, but whether they are beautiful takes ears.**
-- There is no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
+- There is no multi-finger touch, no endless landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on

@@ -82,7 +82,7 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
         if l.both { fail beyond("its line ${l.name} sets both with joints: list the left and right sides as two lines with their joint names from the file") }
         let b_idx: Option<u64> = .None
         if l.blade != "" {
-            if l.does != .Leg { fail beyond("its line ${l.name} names a blade, and only a .Leg line can have a shoulder blade") }
+            if l.does != .Leg && l.does != .Arm { fail beyond("its line ${l.name} names a blade, and only a .Leg line can have a shoulder blade, and an .Arm line a collarbone") }
             let found_b: Option<u64> = .None
             for si in 0..sk.names.len() { if sk.names[si] == l.blade { found_b = .Some(si) ; break } }
             let .Some(bi) = found_b else { fail beyond("its line ${l.name} names blade ${l.blade}, which is not in the file. It has: ${join_names(sk.names.view_of())}") }
@@ -117,14 +117,16 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
     for i in 0..c.lines.len() {
         let .Some(bi) = line_blade[i] else { continue }
         let (l, leg) = (c.lines[i].name.clone(), line_sk[i][0])
+        let limb = if c.lines[i].does == .Arm { "arm" } else { "leg" }
         let hangs_on = if sk.up[leg] < 0 { "nothing" } else { sk.names[sk.up[leg].to_u64()].clone() }
-        if sk.up[leg] != bi.to_i32() { fail beyond("its line $l names blade ${sk.names[bi]}, but ${sk.names[leg]}, where that leg begins, hangs on $hangs_on in the file: the blade is the joint that the leg hangs on") }
+        if sk.up[leg] != bi.to_i32() { fail beyond("its line $l names blade ${sk.names[bi]}, but ${sk.names[leg]}, where that $limb begins, hangs on $hangs_on in the file: the blade is the joint that the $limb hangs on") }
+        if c.lines[i].does == .Arm && sk.at[bi].distance(sk.at[leg]) < 0.0001 { fail beyond("its line $l names blade ${sk.names[bi]}, which lies in the same place as ${sk.names[leg]}: a collarbone has a length") }
         let (p, found) = (sk.up[bi], false)
         while p >= 0 && !found {
             for k in 0..c.lines.len() { if c.lines[k].does == .Back { for si in line_sk[k] { if si.to_i32() == p { found = true } } } }
             p = sk.up[p.to_u64()]
         }
-        if !found { fail beyond("its line $l names blade ${sk.names[bi]}, and that hangs on no joint of a .Back line in the file: a shoulder blade glides on the back") }
+        if !found { fail beyond("its line $l names blade ${sk.names[bi]}, and that hangs on no joint of a .Back line in the file: a shoulder blade glides on the back, and a collarbone begins there") }
     }
 
     let (names, bones, rows, rig_to_sk): (Vec<str>, Vec<Bone>, Vec<Row>, Vec<u64>) = ([], [], [], [])
@@ -366,5 +368,11 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
             for k in 0..MOMENTS { push_quat(mut b, all_world[k][s].q) }
         }
     }
+    // which joints of the file are arms, as moves_in_bytes tells it
+    if rig_opt is .Some(r) {
+        let arms = arms_in(r)
+        b.push_u32_le(arms.len().to_u32())
+        for a in arms { for j in 0..3u64 { b.push_u32_le(sk_map[a + j].to_u32()) } }
+    } else { b.push_u32_le(0u32) }
     b
 }
