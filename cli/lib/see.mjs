@@ -158,8 +158,27 @@ async function look(stage, { game, play, eyes, width, height, level = 'medium', 
           });
         }
         last.inspect = null;
-      } else if (last.inspect) {
-        last.inspect = enrichInspect(last.inspect, width, height);
+      } else if (!last.inspect) {
+        if (!missingInspectTold) {
+          missingInspectTold = true;
+          inspectProblems.push({
+            where: 'orc_inspect',
+            what: 'orc_inspect returned no scene data (0 bytes), so --inspect and --debug could not inspect this frame',
+            fix: 'Ensure orc_inspect arms capture on mode 1, populates the snapshot during orc_draw, and returns valid JSON on mode 2 (CONTRACT.md).',
+          });
+        }
+        last.inspect = null;
+      } else {
+        try {
+          last.inspect = enrichInspect(last.inspect, width, height);
+        } catch (e) {
+          inspectProblems.push({
+            where: 'orc_inspect',
+            what: e.message,
+            fix: e.fix ?? 'Return a valid orc_inspect JSON object matching cli/CONTRACT.md.',
+          });
+          last.inspect = null;
+        }
       }
     }
     if (last.problem) stage.found.push({ kind: 'game', text: `the game says: ${last.problem}` });
@@ -181,7 +200,7 @@ async function look(stage, { game, play, eyes, width, height, level = 'medium', 
     const things = drawn.things ? `, ${drawn.things.seen}/${drawn.things.total} things in sight` : '';
     lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes${things}, ${drawn.words} words and boxes${lights}; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
     if (drawn.memory) lines.push(formatMemoryLine(drawn.memory));
-    if (inspect && last.inspect) lines.push(formatInspectLine(last.inspect));
+    if (inspect && last.inspect) lines.push(formatInspectLine(last.inspect, drawn));
     if (numbers) lines.push(`numbers: ${Object.entries(last.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   };
   const missing = () => { const missed = judged.filter((j) => !j.ok); if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`); };

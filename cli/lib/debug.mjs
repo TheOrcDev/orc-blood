@@ -1,4 +1,5 @@
 // Pure-JS scene inspection enrichment (ground footprint, frustum visibility, screen boxes) and 3D->2D near-clipped debug overlay geometry (#37 Slice 2).
+import { validateInspect } from '../web/game.js';
 import { stopped } from './say.mjs';
 
 export const DEBUG_MODES = ['lights', 'bounds', 'solids'];
@@ -122,11 +123,7 @@ export function boxScreenProjection(cam, bounds, width, height) {
   const b = cam.tanHalf ? cam : cameraBasis(cam, width, height);
   if (!Array.isArray(bounds) || bounds.length !== 2) return { inView: false, screenBox: null };
   const [lo, hi] = bounds;
-  // Camera inside AABB: guaranteed in view and fills the viewport.
-  if (b.eye[0] >= lo[0] && b.eye[0] <= hi[0] && b.eye[1] >= lo[1] && b.eye[1] <= hi[1] && b.eye[2] >= lo[2] && b.eye[2] <= hi[2]) {
-    return { inView: true, screenBox: [0, 0, width, height] };
-  }
-  // Exact 5-plane frustum check matching `kit/plain/sight.blood` (`sight_of`).
+  // Exact 5-plane frustum check matching `kit/plain/sight.blood` (`sight_of`), including near-plane clip.
   const mid = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5];
   const half = [(hi[0] - lo[0]) * 0.5, (hi[1] - lo[1]) * 0.5, (hi[2] - lo[2]) * 0.5];
   const from = sub(mid, b.eye);
@@ -153,6 +150,17 @@ export function boxScreenProjection(cam, bounds, width, height) {
     maxX = Math.max(maxX, seg[0], seg[2]);
     maxY = Math.max(maxY, seg[1], seg[3]);
   }
+  // If any corner of the near-plane viewport rectangle lies inside the AABB, include that screen corner.
+  const nw = b.near * hx, nh = b.near * hy;
+  for (const [nx, ny, sx, sy] of [[-1, 1, 0, 0], [1, 1, width, 0], [1, -1, width, height], [-1, -1, 0, height]]) {
+    const px = b.eye[0] + b.ahead[0] * b.near + b.right[0] * (nx * nw) + b.up[0] * (ny * nh);
+    const py = b.eye[1] + b.ahead[1] * b.near + b.right[1] * (nx * nw) + b.up[1] * (ny * nh);
+    const pz = b.eye[2] + b.ahead[2] * b.near + b.right[2] * (nx * nw) + b.up[2] * (ny * nh);
+    if (px >= lo[0] && px <= hi[0] && py >= lo[1] && py <= hi[1] && pz >= lo[2] && pz <= hi[2]) {
+      minX = Math.min(minX, sx); minY = Math.min(minY, sy);
+      maxX = Math.max(maxX, sx); maxY = Math.max(maxY, sy);
+    }
+  }
   if (!Number.isFinite(minX)) return { inView: false, screenBox: null };
   if (maxX < 0 || minX > width || maxY < 0 || minY > height) return { inView: false, screenBox: null };
   return {
@@ -166,10 +174,11 @@ export function boxScreenProjection(cam, bounds, width, height) {
   };
 }
 
-/** Enriches raw `orc_inspect` JSON with `camera.groundFootprint`, per-item `inView`/`screenBox`, and lamp `screenPos`. */
+/** Validates and enriches raw `orc_inspect` JSON with `camera.groundFootprint`, per-item `inView`/`screenBox`, and lamp `screenPos`. */
 export function enrichInspect(raw, width, height) {
-  if (!raw || typeof raw !== 'object') return null;
-  const cam = { ...(raw.camera ?? {}), aspect: raw.camera?.aspect || (height > 0 ? width / height : 16 / 9) };
+  if (!raw) return null;
+  validateInspect(raw);
+  const cam = { ...raw.camera, aspect: raw.camera.aspect || (height > 0 ? width / height : 16 / 9) };
   const b = cameraBasis(cam, width, height);
   const mapBounds = (item) => {
     const proj = boxScreenProjection(b, item.bounds, width, height);
@@ -242,10 +251,10 @@ export function buildDebugDrawList(inspect, modes, width, height) {
 
   if (active.has('lights')) {
     const lamps = inspect.lamps ?? [];
-    let selected = 0, shadows = 0, rejected = 0;
+    let shownSelected = 0, shadows = 0, shownRejected = 0;
     for (const l of lamps) {
       const hasShadow = l.selected && l.shadowSlot !== null && l.shadowSlot !== undefined;
-      if (l.selected) selected += 1; else rejected += 1;
+      if (l.selected) shownSelected += 1; else shownRejected += 1;
       if (hasShadow) shadows += 1;
       const color = hasShadow ? '#00e5ff' : l.selected ? '#ffd43b' : '#ff4d6d';
       const dash = l.selected ? [] : [6, 4];
@@ -262,19 +271,32 @@ export function buildDebugDrawList(inspect, modes, width, height) {
         markers.push({ x: pt[0], y: pt[1], color, label: tag, dot: true });
       }
     }
+    const totalLights = inspect.lampCount ?? lamps.length;
+    const totalSelected = inspect.selectedLampCount ?? shownSelected;
+    const totalRejected = Math.max(0, totalLights - totalSelected);
     legend.push({ color: '#00e5ff', text: `shadow lights (${shadows})` });
-    legend.push({ color: '#ffd43b', text: `active lights (${selected}/${inspect.lampCount ?? lamps.length})` });
-    if (rejected > 0) legend.push({ color: '#ff4d6d', text: `rejected lights (${rejected})` });
+    legend.push({ color: '#ffd43b', text: `active lights (${totalSelected}/${totalLights})` });
+    if (totalRejected > 0) {
+      const shownNote = inspect.lampsTruncated ? `, showing ${shownRejected}` : '';
+      legend.push({ color: '#ff4d6d', text: `rejected lights (${totalRejected}${shownNote})` });
+    }
   }
 
   return { width, height, modes: [...active], segments, markers, legend };
 }
 
-/** One-line plain summary for `orc see --inspect` text output. */
-export function formatInspectLine(inspect) {
-  const seenThings = (inspect.things ?? []).filter((t) => t.inView).length;
-  const selLights = (inspect.lamps ?? []).filter((l) => l.selected).length;
+/** One-line plain summary for `orc see --inspect` text output using full uncapped totals and marking truncation. */
+export function formatInspectLine(inspect, drawStats = null) {
+  const thingTotal = inspect.thingCount ?? 0;
+  const seenThings = inspect.seenThingCount ?? drawStats?.things?.seen ?? (inspect.things ?? []).filter((t) => t.inView).length;
+  const lampTotal = inspect.lampCount ?? 0;
+  const selLights = inspect.selectedLampCount ?? drawStats?.lights?.selected ?? (inspect.lamps ?? []).filter((l) => l.selected).length;
+  const rejLights = Math.max(0, lampTotal - selLights);
   const shadLights = (inspect.lamps ?? []).filter((l) => l.selected && l.shadowSlot !== null && l.shadowSlot !== undefined).length;
   const top = (inspect.topTriangles ?? []).slice(0, 3).map((b) => `${b.name} (${b.triangles})`).join(', ');
-  return `inspect: ${inspect.thingCount ?? 0} things (${seenThings} in view), ${inspect.actorCount ?? 0} actors, ${selLights}/${inspect.lampCount ?? 0} lights (${shadLights} shadows), ${inspect.solidCount ?? 0} solids${top ? `; top triangles: ${top}` : ''}`;
+  const tTrunc = inspect.thingsTruncated ? `, showing ${(inspect.things ?? []).length}` : '';
+  const aTrunc = inspect.actorsTruncated ? ` (showing ${(inspect.actors ?? []).length})` : '';
+  const lTrunc = inspect.lampsTruncated ? `, showing ${(inspect.lamps ?? []).length}` : '';
+  const sTrunc = inspect.solidsTruncated ? ` (showing ${(inspect.solids ?? []).length})` : '';
+  return `inspect: ${thingTotal} things (${seenThings} in view${tTrunc}), ${inspect.actorCount ?? 0} actors${aTrunc}, ${selLights}/${lampTotal} lights (${shadLights} shadows${rejLights ? `, ${rejLights} rejected` : ''}${lTrunc}), ${inspect.solidCount ?? 0} solids${sTrunc}${top ? `; top triangles: ${top}` : ''}`;
 }

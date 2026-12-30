@@ -27,7 +27,6 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     painter.wants_pictured(first.pictured)
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { painter.needs(t.stuff) } } }
     let files = about.models()
-    painter.model_files = files.clone()
     let (figures, later) = (G.figures(), Vec.new<u64>())
     for f in about.may_come_later() {
         // the same file may be a model under more than one number
@@ -278,9 +277,11 @@ pub fn inspect<G: kit.Game + std.Storable>(h: u64, mode: u32, mut out: [u8]) -> 
     let n: u32 = 0
     if mode == 1 {
         s.painter.want_inspect = true
+        s.painter.model_files = s.files.clone()
     } else if mode == 0 {
         s.painter.want_inspect = false
         s.painter.inspect_json = ""
+        s.painter.model_files.clear()
     } else if mode == 2 {
         n = give(mut out, std.bytes.of_str(s.painter.inspect_json))
     }

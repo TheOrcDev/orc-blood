@@ -318,7 +318,7 @@ fn turn_of(m: [f32; 12]) -> kit.Turn {
 }
 
 impl Others for Cast {
-    fn lights(o: Self) -> Vec<Light> { [Light { at: l.at, reach: l.reach, light: l.light, size: l.size, source: l.source, rgb: l.rgb } for l in o.shining] }
+    fn lights(o: Self) -> Vec<Light> { [Light { at: l.at, reach: l.reach, light: l.light, size: l.size, source: l.source } for l in o.shining] }
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { o.standing.clone() }
     fn send(mut o: Self, mut p: Painter) {
         let many = (o.looks.len() / 4).to_u32()

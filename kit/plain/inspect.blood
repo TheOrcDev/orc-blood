@@ -1,5 +1,5 @@
 /// Read-only scene inspection snapshot built on demand during `orc_draw` when armed by `orc_inspect`.
-/// Zero cost when not armed; never mutates simulation state or GPU resources.
+/// Skipped on ordinary frames; never mutates simulation state or GPU resources.
 namespace plain
 
 priv const INSPECT_MAX_THINGS: u64 = 512
@@ -75,11 +75,11 @@ fn solid_aabb(s: kit.Solid) -> (kit.Vec3, kit.Vec3) {
     }
 }
 
-/// Normalizes linear light RGB into displayable [0, 1] RGB for inspection and debug overlays.
+/// Normalizes linear light RGB into displayable [0, 1] sRGB-like RGB for opt-in inspection and debug overlays.
 fn light_rgb(light: kit.Vec3) -> [f32; 3] {
     let m = light.x.max(light.y).max(light.z)
     if !(m > 0.0 && m.is_finite()) { return [1.0, 1.0, 1.0] }
-    [(light.x / m).clamp(0.0, 1.0), (light.y / m).clamp(0.0, 1.0), (light.z / m).clamp(0.0, 1.0)]
+    [(light.x / m).clamp(0.0, 1.0).sqrt(), (light.y / m).clamp(0.0, 1.0).sqrt(), (light.z / m).clamp(0.0, 1.0).sqrt()]
 }
 
 priv fn safe_f64(v: f32) -> f64 { if v.is_finite() { v.to_f64() } else { 0.0 } }
@@ -123,7 +123,7 @@ priv fn thing_label(shape: kit.Shape, files: [str]) -> (str, Option<u64>, Option
 }
 
 /// Serializes the settled frame's camera, flags, things (including held), actors (animated bounds),
-/// ranked lights (with exact shadow slots), optional debug solids, and top triangle contributors.
+/// ranked lights (with exact shadow slots), optional debug solids, and main-view seen top triangle contributors.
 fn Painter.build_inspect_json(
     p: Painter,
     picture: kit.Picture,
@@ -134,6 +134,7 @@ fn Painter.build_inspect_json(
     slots: [Option<u64>],
     blocks: [Block],
     whose: [u64],
+    whose_mesh: [u32],
     seen: [bool],
     actors: [InspectedActor],
 ) -> str {
@@ -169,6 +170,7 @@ fn Painter.build_inspect_json(
     let n_things = picture.things.len()
     let has_box: Vec<bool> = Vec.filled(n_things, false)
     let shown: Vec<bool> = Vec.filled(n_things, false)
+    let seen_tris: Vec<u64> = Vec.filled(n_things, 0)
     let lo_list: Vec<kit.Vec3> = Vec.filled(n_things, kit.Vec3 {})
     let hi_list: Vec<kit.Vec3> = Vec.filled(n_things, kit.Vec3 {})
     for k in 0..whose.len() {
@@ -184,7 +186,10 @@ fn Painter.build_inspect_json(
             lo_list[i] = kit.vec3(cur_lo.x.min(blo.x), cur_lo.y.min(blo.y), cur_lo.z.min(blo.z))
             hi_list[i] = kit.vec3(cur_hi.x.max(bhi.x), cur_hi.y.max(bhi.y), cur_hi.z.max(bhi.z))
         }
-        if seen[k] { shown[i] = true }
+        if seen[k] {
+            shown[i] = true
+            seen_tris[i] += (p.counts[whose_mesh[k].to_u64()] / 3).to_u64()
+        }
     }
 
     let buckets: Vec<TriBucket> = []
@@ -194,12 +199,16 @@ fn Painter.build_inspect_json(
         let tris: u64 = 0
         for m in p.meshes_of(picture.things[i].shape) { tris += (p.counts[m.to_u64()] / 3).to_u64() }
         drawn_things.push((i, tris))
-        let (_, _, _, bucket_name) = thing_label(picture.things[i].shape, p.model_files)
-        add_bucket(mut buckets, bucket_name, "thing", tris)
+        // Top triangle ranking counts only main-view seen mesh contributions before capping.
+        if seen_tris[i] > 0 {
+            let (_, _, _, bucket_name) = thing_label(picture.things[i].shape, p.model_files)
+            add_bucket(mut buckets, bucket_name, "thing", seen_tris[i])
+        }
     }
 
     let emit_things = std.num.min(drawn_things.len(), INSPECT_MAX_THINGS)
     w.field_u64("thingCount", drawn_things.len())
+    w.field_u64("seenThingCount", p.thing_count.seen)
     w.field_bool("thingsTruncated", drawn_things.len() > INSPECT_MAX_THINGS)
     w.key("things")
     w.begin_array()
@@ -223,8 +232,8 @@ fn Painter.build_inspect_json(
     }
     w.end_array()
 
-    // Actors (animated posed bounds from Cast).
-    for a in actors { add_bucket(mut buckets, "actor:${a.file}", "actor", a.triangles) }
+    // Actors (animated posed bounds from Cast). Top triangles counts only main-view seen actors.
+    for a in actors { if a.seen && a.triangles > 0 { add_bucket(mut buckets, "actor:${a.file}", "actor", a.triangles) } }
     let emit_actors = std.num.min(actors.len(), INSPECT_MAX_ACTORS)
     w.field_u64("actorCount", actors.len())
     w.field_bool("actorsTruncated", actors.len() > INSPECT_MAX_ACTORS)
@@ -249,6 +258,7 @@ fn Painter.build_inspect_json(
     // Lights in exact ranked order (selected lights always appear first, so all selected lights survive capping).
     let emit_lamps = std.num.min(light_order.len(), INSPECT_MAX_LAMPS)
     w.field_u64("lampCount", all_lights.len())
+    w.field_u64("selectedLampCount", p.lamp_count.kept)
     w.field_u64("lampCap", p.lamp_count.cap)
     w.field_bool("lampsTruncated", light_order.len() > INSPECT_MAX_LAMPS)
     w.key("lamps")
@@ -257,15 +267,16 @@ fn Painter.build_inspect_json(
         let l = all_lights[light_order[k]]
         let selected = k < kept_lights
         let src = if l.source == LIGHT_GLOW { "glow" } else if l.source == LIGHT_FIGURE { "figure" } else { "lamp" }
+        let rgb = light_rgb(l.light)
         w.begin_object()
         w.field_str("source", src)
         w.key("at") ; write_vec3(mut w, l.at)
         w.field_f64("reach", safe_f64(l.reach))
         w.key("color")
         w.begin_array()
-        w.f64(safe_f64(l.rgb[0]))
-        w.f64(safe_f64(l.rgb[1]))
-        w.f64(safe_f64(l.rgb[2]))
+        w.f64(safe_f64(rgb[0]))
+        w.f64(safe_f64(rgb[1]))
+        w.f64(safe_f64(rgb[2]))
         w.end_array()
         w.field_bool("casts", l.casts)
         w.field_bool("priority", l.priority)

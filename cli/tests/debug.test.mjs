@@ -10,11 +10,13 @@ import {
   boxScreenProjection,
   buildDebugDrawList,
   enrichInspect,
+  formatInspectLine,
   groundFootprint,
   parseDebugModes,
   projectPoint,
   projectSegment,
 } from '../lib/debug.mjs';
+import { validateInspect } from '../web/game.js';
 import { validatePngBuffer } from '../lib/compare.mjs';
 import { game } from './kit.mjs';
 
@@ -78,26 +80,38 @@ test('debug.mjs: mode parsing, ground footprint (horizon/up/down), near-plane cl
   const behind = boxScreenProjection(horizonCam, [[-1, 1, 2], [1, 3, 5]], 1280, 720);
   assert.deepEqual(behind, { inView: false, screenBox: null });
 
-  const inside = boxScreenProjection(horizonCam, [[-5, 0, -5], [5, 5, 5]], 1280, 720);
-  assert.deepEqual(inside, { inView: true, screenBox: [0, 0, 1280, 720] }, 'camera inside AABB covers viewport');
+  // Camera inside AABB: tiny box inside near plane is clipped; narrow forward box covers a centered strip; large enclosing room covers full viewport.
+  const tinyInside = boxScreenProjection(horizonCam, [[-0.01, 1.99, -0.01], [0.01, 2.01, 0.01]], 1280, 720);
+  assert.deepEqual(tinyInside, { inView: false, screenBox: null }, 'tiny ±0.01 box around eye with near=0.1 is fully clipped');
 
-  // Enrich + debug draw list: colors distinguish shadow lights, active lights, rejected lights, bounds, actors, solids.
+  const narrowInside = boxScreenProjection(horizonCam, [[-0.01, 1.99, -5], [0.01, 2.01, 1]], 1280, 720);
+  assert.equal(narrowInside.inView, true, 'narrow box extending past near plane is visible');
+  assert.ok(narrowInside.screenBox[0] > 400 && narrowInside.screenBox[2] < 880 && narrowInside.screenBox[1] > 200 && narrowInside.screenBox[3] < 520, `narrow strip should not claim full viewport: ${JSON.stringify(narrowInside.screenBox)}`);
+
+  const largeInside = boxScreenProjection(horizonCam, [[-5, 0, -5], [5, 5, 5]], 1280, 720);
+  assert.deepEqual(largeInside, { inView: true, screenBox: [0, 0, 1280, 720] }, 'large enclosing room covers full viewport');
+
+  // Enrich + debug draw list + truncation counts (>512 things, >128 lamps).
+  const manyThings = Array.from({ length: 512 }, (_, idx) => ({
+    index: idx, shape: 'box', id: null, file: null, at: [0, 2, -5], size: [1, 1, 1],
+    bounds: [[-0.5, 1.5, -5.5], [0.5, 2.5, -4.5]], casts: true, held: idx === 1, seen: idx < 500, triangles: 12,
+  }));
+  const manyLamps = [
+    { source: 'lamp', at: [0, 2, -4], reach: 6, color: [1, 1, 1], casts: true, priority: true, selected: true, rejected: false, shadowSlot: 0 },
+    { source: 'glow', at: [1, 2, -4], reach: 4, color: [1, 0.8, 0.2], casts: false, priority: false, selected: true, rejected: false, shadowSlot: null },
+    ...Array.from({ length: 126 }, (_, k) => ({
+      source: 'lamp', at: [-1 - k * 0.1, 2, -4], reach: 5, color: [1, 0.2, 0.2], casts: false, priority: false, selected: false, rejected: true, shadowSlot: null,
+    })),
+  ];
   const enriched = enrichInspect({
     camera: horizonCam,
     flags: { wet: false, wetLevel: null, beams: false, reflect: false, sea: false, bloom: 1, pictured: true, haze: 0, mist: 0 },
-    thingCount: 2, thingsTruncated: false,
-    things: [
-      { index: 0, shape: 'box', id: null, file: null, at: [0, 2, -5], size: [1, 1, 1], bounds: [[-0.5, 1.5, -5.5], [0.5, 2.5, -4.5]], casts: true, held: false, seen: true, triangles: 12 },
-      { index: 1, shape: 'box', id: null, file: null, at: [0, 2, -5], size: [0.3, 0.3, 0.3], bounds: [[-0.15, 1.85, -5.15], [0.15, 2.15, -4.85]], casts: true, held: true, seen: true, triangles: 12 },
-    ],
+    thingCount: 600, seenThingCount: 550, thingsTruncated: true,
+    things: manyThings,
     actorCount: 1, actorsTruncated: false,
     actors: [{ index: 0, file: 'hero.glb', at: [1, 0, -6], tall: 1.8, yaw: 0, bounds: [[0.5, 0, -6.5], [1.5, 1.8, -5.5]], casts: true, seen: true, triangles: 200 }],
-    lampCount: 3, lampCap: 2, lampsTruncated: false,
-    lamps: [
-      { source: 'lamp', at: [0, 2, -4], reach: 6, color: [1, 1, 1], casts: true, priority: true, selected: true, rejected: false, shadowSlot: 0 },
-      { source: 'glow', at: [1, 2, -4], reach: 4, color: [1, 0.8, 0.2], casts: false, priority: false, selected: true, rejected: false, shadowSlot: null },
-      { source: 'lamp', at: [-1, 2, -4], reach: 5, color: [1, 0.2, 0.2], casts: false, priority: false, selected: false, rejected: true, shadowSlot: null },
-    ],
+    lampCount: 140, selectedLampCount: 2, lampCap: 2, lampsTruncated: true,
+    lamps: manyLamps,
     solidCount: 1, solidsTruncated: false,
     solids: [{ form: 'block', middle: [0, -0.5, -5], yaw: 0, bounds: [[-5, -1, -10], [5, 0, 0]] }],
     topTriangles: [{ name: 'actor:hero.glb', kind: 'actor', instances: 1, triangles: 200 }],
@@ -110,11 +124,31 @@ test('debug.mjs: mode parsing, ground footprint (horizon/up/down), near-plane cl
   assert.ok(draw.segments.some((s) => s.color === '#4dabf7'), 'actor bounds blue');
   assert.ok(draw.segments.some((s) => s.color === '#da77f2'), 'solid bounds purple');
   assert.ok(draw.markers.some((m) => m.label === 'S0'), 'shadow slot label');
-  assert.ok(draw.legend.length >= 4);
+  assert.ok(draw.legend.some((l) => l.text === 'rejected lights (138, showing 126)'), JSON.stringify(draw.legend));
+  const summary = formatInspectLine(enriched);
+  assert.match(summary, /600 things \(550 in view, showing 512\)/, summary);
+  assert.match(summary, /2\/140 lights \(1 shadows, 138 rejected, showing 128\)/, summary);
+
+  // Validation rejects malformed inspect payloads cleanly with GameError instead of throwing TypeError.
+  for (const bad of [
+    null, [], { things: 1 },
+    { camera: horizonCam, thingCount: 0, actorCount: 0, lampCount: 1, lampCap: 4, solidCount: 0, things: [], actors: [], lamps: [{}], solids: [], topTriangles: [] },
+    { camera: { eye: [0, 0], ahead: [0, 0, -1], up: [0, 1, 0], lens: 50, near: 0.1 }, thingCount: 0, actorCount: 0, lampCount: 0, lampCap: 4, solidCount: 0, things: [], actors: [], lamps: [], solids: [], topTriangles: [] },
+    { camera: horizonCam, thingCount: -1, actorCount: 0, lampCount: 0, lampCap: 4, solidCount: 0, things: [], actors: [], lamps: [], solids: [], topTriangles: [] },
+  ]) {
+    assert.throws(() => validateInspect(bad), (e) => e.name === 'GameError', JSON.stringify(bad));
+    if (bad) assert.throws(() => enrichInspect(bad, 1280, 720), (e) => e.name === 'GameError', JSON.stringify(bad));
+  }
 });
 
-test('orc see --inspect / --debug on a game without orc_inspect fails cleanly with actionable hint', async () => {
+test('orc see --inspect / --debug on games with missing, empty, or malformed orc_inspect fails cleanly with actionable errors', async () => {
   const g = game();
+  const emptyExp = game(({ swap }) => {
+    swap('game/web.blood', '@export("orc_problem")', '@export("orc_inspect")\npub fn orc_inspect(_h: u64, _mode: u32, mut _out: [u8]) -> u32 { 0 }\n@export("orc_problem")');
+  });
+  const badShape = game(({ swap }) => {
+    swap('game/web.blood', '@export("orc_problem")', '@export("orc_inspect")\npub fn c_inspect(_h: u64, mode: u32, mut out: [u8]) -> u32 { if mode != 2 { return 0 } ; copy_out(mut out, std.bytes.of_str("{\\"things\\":1}")) }\n@export("orc_problem")');
+  });
   try {
     // Reject bad flags upfront.
     const badMode = await g.orc('see', '--debug', 'bogus', '--json');
@@ -129,7 +163,21 @@ test('orc see --inspect / --debug on a game without orc_inspect fails cleanly wi
     assert.equal(noInsp.code, 1, JSON.stringify(noInsp.json));
     assert.equal(noInsp.json.inspect, null);
     assert.ok(noInsp.json.problems.some((p) => /does not export orc_inspect/.test(p.what)), JSON.stringify(noInsp.json.problems));
-  } finally { g.end(); }
+
+    // Present export returning 0 bytes must FAIL (never silent PASS).
+    const zeroInsp = await emptyExp.orc('see', '--size', '320x180', '--inspect', '--json');
+    assert.equal(zeroInsp.code, 1, JSON.stringify(zeroInsp.json));
+    assert.equal(zeroInsp.json.inspect, null);
+    assert.ok(zeroInsp.json.problems.some((p) => /returned no scene data/.test(p.what)), JSON.stringify(zeroInsp.json.problems));
+    const zeroDbg = await emptyExp.orc('see', '--size', '320x180', '--debug', 'lights', '--json');
+    assert.equal(zeroDbg.code, 1, JSON.stringify(zeroDbg.json));
+    assert.ok(zeroDbg.json.problems.some((p) => /returned no scene data/.test(p.what)), JSON.stringify(zeroDbg.json.problems));
+
+    // Malformed JSON shape like {"things":1} fails cleanly with an actionable contract error (no TypeError).
+    const mal = await badShape.orc('see', '--size', '320x180', '--inspect', '--json');
+    assert.equal(mal.code, 1, JSON.stringify(mal.json));
+    assert.ok(mal.json.problems.some((p) => /orc_inspect/.test(p.what)), JSON.stringify(mal.json.problems));
+  } finally { g.end(); emptyExp.end(); badShape.end(); }
 });
 
 test('orc see --inspect and --debug end-to-end on kit/plain game: byte-identical ordinary see, drawStats consistency, debug+compare order, and emptiness on original pixels', async () => {
