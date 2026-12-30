@@ -45,6 +45,7 @@ export class Words {
     this.url = url;
     this.note = note;
     this.shown = '';
+    this.edges = null;      // how far the picture goes under a notch or a home bar: { left, top, right, bottom } in pixels
     this.epoch = 0;
     this.boxes = [];
     this.texts = [];
@@ -150,7 +151,7 @@ export class Words {
     }));
   }
   show(text, width, height) {
-    const key = `${width} ${height} ${this.scale} ${this.contrast} ${text}`;
+    const { left, top, right: rim, bottom } = this.edges ?? { left: 0, top: 0, right: 0, bottom: 0 }, key = `${width} ${height} ${left} ${top} ${rim} ${bottom} ${this.scale} ${this.contrast} ${text}`;
     if (key === this.shown) return;
     const unit = Math.min(width, height) / 100;
     this.place.style.setProperty('--unit', `${unit}px`);
@@ -173,9 +174,9 @@ export class Words {
         e = this.takeText(textN++);
       }
       const s = e.style;
-      // Inwards from an edge; from a middle to the right and down.
-      if (right === 1) { s.left = ''; s.right = `${w.x * unit}px`; } else { s.right = ''; s.left = right ? `calc(50% + ${w.x * unit}px)` : `${w.x * unit}px`; }
-      if (down === 1) { s.top = ''; s.bottom = `${w.y * unit}px`; } else { s.bottom = ''; s.top = down ? `calc(50% + ${w.y * unit}px)` : `${w.y * unit}px`; }
+      // Inwards from an edge, and past a notch there; from a middle to the right and down, where the picture is what it is.
+      if (right === 1) { s.left = ''; s.right = `${w.x * unit + rim}px`; } else { s.right = ''; s.left = right ? `calc(50% + ${w.x * unit}px)` : `${w.x * unit + left}px`; }
+      if (down === 1) { s.top = ''; s.bottom = `${w.y * unit + bottom}px`; } else { s.bottom = ''; s.top = down ? `calc(50% + ${w.y * unit}px)` : `${w.y * unit + top}px`; }
       s.transform = `translate(${right === 0.5 ? -50 : 0}%, ${down === 0.5 ? -50 : 0}%)`;
       if (w.file !== undefined) {
         Object.assign(s, {
@@ -199,7 +200,7 @@ export class Words {
           fontSize: `${w.size * unit * (this.scale ?? 1)}px`,
           color: this.contrast ? '#fff' : w.colour,
           backgroundColor: this.contrast ? '#111' : '',
-          maxWidth: this.scale > 1 ? `${Math.max(1, width - Math.abs(w.x * unit) * (right === 0.5 ? 2 : 1))}px` : '',
+          maxWidth: this.scale > 1 ? `${Math.max(1, width - left - rim - Math.abs(w.x * unit) * (right === 0.5 ? 2 : 1))}px` : '',
           whiteSpace: this.scale > 1 ? 'pre-wrap' : '',
           overflowWrap: this.scale > 1 ? 'anywhere' : '',
         });

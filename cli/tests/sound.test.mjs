@@ -49,6 +49,19 @@ test('lines: two loops of a name stay two; odd lines are passed over', () => { c
 test('nothing before a key, then it plays; a loop that is not held any more ends', async () => { const s = await ready(); s.hear('play hit 1 1\n', 1, () => cam); assert.equal(s.ctx, null); s.wake(); s.hear('play hit 1 1\nhold engine 1 1\n', 2, () => cam); assert.equal(s.ctx.made.length, 2); assert.equal(s.held.size, 1); s.hear('hold engine 0.5 2\n', 3, () => cam); assert.equal(s.ctx.made.length, 2); const [v] = s.held.values(); assert.equal(v.gain.gain.to, 0.5); s.hear('', 4, () => cam); assert.equal(s.held.size, 0); assert.ok(v.source.stops > 1); });
 test('never more than so many at once', async () => { const s = await ready(); s.wake(); for (let i = 0; i < 100; i++) s.hear('play hit 1 1\n', i, () => cam); assert.equal(s.voices.size, MOST); });
 test('a broken browser, no browser, a camera that throws: silence', async () => { for (const Context of [undefined, class { constructor() { throw Error('no'); } }]) { const s = await ready({ Context: Context ?? null }); s.wake(); s.hear('play hit 1 1\n', 1, () => cam); s.mute(); s.sleep(true); s.close(); } const s = await ready(); s.wake(); s.hear('play hit 1 1 1 2 3 25\n', 1, () => { throw Error('x'); }); });
+test('a game that is over gives the sound device and all its sounds back, and nothing opens it again', async () => {
+  let ends = 0, opened = 0, late;
+  class Device extends Fake { constructor() { super(); opened += 1; } close() { ends += 1; return Promise.resolve(); } }
+  const s = await ready({ Context: Device }); s.wake(); s.hear('play hit 1 1\nhold engine 1 1\n', 1, () => cam);
+  const [v] = s.voices; s.close();
+  assert.ok(v.source.stops > 1 && ends === 0, 'what is still heard fades first');
+  assert.deepEqual([s.buffers.size, s.ready.size, s.ctx], [0, 0, null]);
+  s.wake(); s.mute(); s.sleep(false); s.hear('play hit 1 1\n', 2, () => cam);
+  await new Promise((d) => setTimeout(d, 300)); assert.deepEqual([ends, opened], [1, 1]);
+  const t = new Sounds(list, () => new Promise((d) => { late = d; }), { Context: Device, page: { hidden: false }, store: null });
+  const comes = t.load(0); await new Promise((d) => setTimeout(d)); t.close(); late({ samples: new Float32Array(9) });
+  assert.equal(await comes, false); assert.equal(t.ready.size, 0, 'one that comes late is not kept');
+});
 test('mute is kept, and a hidden page sleeps', async () => { const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }; const s = await ready({ store }); s.wake(); assert.equal(s.mute(), true); assert.equal((await ready({ store })).off, true); s.sleep(true); assert.equal(s.ctx.state, 'suspended'); });
 test('the same step varies the same', () => { assert.equal(varied(7), varied(7)); for (let i = 0; i < 999; i++) assert.ok(Math.abs(varied(i) - 1) <= 0.03 + 1e-9); });
 
@@ -449,10 +462,11 @@ test('a loop the device cannot buffer counts as unavailable once per hold', asyn
 test('stopping the game accounts for sounds still waiting to start', async () => {
   const s = await ready({ cold: true });
   s.wake();
+  const { made } = s.ctx;
   s.hear('play hit 1 1\nhold engine 1 1\n', 7);
   s.close();
   await new Promise((done) => setTimeout(done));
   const r = s.report();
-  assert.deepEqual([r.requested, r.started, r.unavailable, s.ctx.made.length], [2, 0, 2, 0]);
+  assert.deepEqual([r.requested, r.started, r.unavailable, made.length], [2, 0, 2, 0]);
   assert.deepEqual(r.recentDrops.map((d) => [d.name, d.step]).sort(), [['engine', 7], ['hit', 7]]);
 });
