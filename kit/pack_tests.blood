@@ -39,25 +39,25 @@ priv fn runs(mut all: Vec<Walker>, mut w: Ways, mut p: Pack, calm: bool, seconds
 test "a crowd at a goal comes to rest, where ways and apart_all tremble for ever" {
     let w = ways(field(), 0.4)
     w.lead_to(Vec3 {})
-    let (before, after, p) = (crowd(120), crowd(120), pack(0.4))
+    let (before, after, p) = (crowd(120), crowd(300), pack(0.4))
     let trembles = runs(mut before, mut w, mut p, false, 14)
-    let calm = runs(mut after, mut w, mut p, true, 14)
+    let calm = runs(mut after, mut w, mut p, true, 24)
     // the measure sees what it is there for
     assert trembles > 20.0
     assert calm < 1.0
-    // all have arrived, none is nearer to another than people's shoulders are wide, and
-    // they stand round the goal and not in a queue: at 0.9 m from each other a round of 120 reaches 5.2 m
+    // all have arrived, none stands deeper than 0.2 m in another, and they stand round
+    // the goal and not in a queue: at 0.9 m from each other a round of 300 reaches 8.2 m
     let (out, apart) = (0.0f32, 0.0f32)
     for k in 0..after.len() {
         assert p.arrived(k)
         out = out.max(after[k].at.length())
         let next = 9.0f32
         for j in 0..after.len() { if j != k { next = next.min(after[k].at.far_from(after[j].at)) } }
-        assert next > 0.5
+        assert next > 0.6
         apart += next / after.len().to_f32()
     }
     assert apart > 0.7
-    assert out < 7.5
+    assert out < 11.5
 }
 
 test "when the goal moves away everybody goes again, and comes to rest there" {
@@ -143,6 +143,52 @@ test "who is gone takes only their own memory along, and a save brings all of it
     let look = p.looks(2)
     p.leave(0)
     assert p.arrived(0) && !p.arrived(1) && p.looks(1) == look && p.looks(7) == AHEAD
+}
+
+test "who has no way has not arrived" {
+    let w = ways(field(), 0.4)
+    w.lead_to(Vec3 {})
+    let p = pack(0.4)
+    for _ in 0..30u32 { let _ = p.step(w, [vec3(std.f32.NAN, 0.0, 0.0), vec3(900000.0, 0.0, 0.0), Vec3 {}]) }
+    assert !p.arrived(0) && !p.arrived(1) && p.arrived(2)
+}
+
+test "a first goal near the middle of the world is a goal like any other" {
+    let w = ways(field(), 0.4)
+    w.lead_to(vec3(0.5, 0.0, 0.0))
+    let places = [vec3(0.5, 0.0, 0.3), vec3(1.4, 0.0, 0.3)]
+    let p = pack(0.4)
+    for _ in 0..30u32 { let _ = p.step(w, places) }
+    assert p.arrived(0) && p.arrived(1)
+    w.lead_to(vec3(-0.5, 0.0, 0.0))
+    let _ = p.step(w, places)
+    assert !p.arrived(0) && !p.arrived(1)
+}
+
+test "stops that are no number or below nothing don't stop a crowd far off" {
+    let w = ways(field(), 0.4)
+    w.lead_to(Vec3 {})
+    for stops in [std.f32.INFINITY, std.f32.NAN, -5.0f32] {
+        let p = pack(0.4)
+        p.stops = stops
+        let go = p.step(w, [vec3(0.0, 0.0, 5.0), Vec3 {}])
+        assert go[0].z < -0.9 && !p.arrived(0)
+        assert p.arrived(1)
+    }
+}
+
+test "behind a thin wall nobody has arrived, though the goal is near" {
+    let level = field()
+    level.push(block(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 0.1)))
+    let w = ways(level, 0.4)
+    w.lead_to(vec3(0.0, 0.0, 0.7))
+    let (at, p) = (vec3(0.0, 0.0, -0.7), pack(0.4))
+    p.stops = 1.6
+    let .Some(far) = w.far(at) else { assert false ; return }
+    // on foot further than that, straight through the wall nearer
+    assert far > 1.7 && far < 2.35
+    let go = p.step(w, [at])
+    assert !p.arrived(0) && go[0].length() > 0.1
 }
 
 test "no places, one that is no number, no way and no radius: nobody moves and nothing stops" {

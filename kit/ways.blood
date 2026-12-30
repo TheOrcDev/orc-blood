@@ -339,19 +339,29 @@ pub fn Ways.far(w: Ways, at: Vec3) -> Option<f32> {
     let .Some(n) = w.under(at, true) else { return .None }
     .Some(w.spots[n.to_u64()].far.to_f32() * w.cell * 0.1)
 }
-/// As `far`, but finer than a cell where nothing is in between.
-fn Ways.far_close(w: Ways, at: Vec3) -> Option<f32> {
-    let .Some(f) = w.far(at) else { return .None }
-    // counted from middle to middle of the cells, along eight ways: that much it can be too long
-    .Some((f - w.cell * 1.5).max(w.goal.minus(at).level().length()))
-}
 fn Ways.leads_to(w: Ways) -> Vec3 { w.goal }
 /// Which way to go from here, 1 long and level. `Vec3 {}` at the goal, and where there is no way.
 pub fn Ways.from(w: Ways, at: Vec3) -> Vec3 {
     let .Some(n) = w.under(at, true) else { return Vec3 {} }
+    w.goes(at, n).0
+}
+/// The same way, and how far it is: as `far`, but where one sees the goal to the hair, and not from cell to cell.
+fn Ways.way_and_far(w: Ways, at: Vec3) -> (Vec3, Option<f32>) {
+    let .Some(n) = w.under(at, true) else { return (Vec3 {}, .None) }
+    let (way, sees) = w.goes(at, n)
+    let (far, to) = (w.spots[n.to_u64()].far.to_f32() * w.cell * 0.1, w.goal.minus(at).level())
+    // Of a goal on the corner of its cell one misses the cell. A hair before it one doesn't.
+    if !sees && far - w.cell * 1.5 <= to.length() {
+        let before = w.goal.minus(to.unit().times(0.01))
+        sees = w.straight(at, vec3(before.x, w.spots[w.at.to_u64()].at.y, before.z), n)
+    }
+    (way, .Some(if sees { to.length() } else { far }))
+}
+/// The way from here, on spot `n`, and whether nothing is between here and the goal.
+priv fn Ways.goes(w: Ways, at: Vec3, n: u32) -> (Vec3, bool) {
     let s = w.spots[n.to_u64()]
     let to = w.goal.minus(at)
-    if s.far <= 14 || w.straight(at, vec3(w.goal.x, w.spots[w.at.to_u64()].at.y, w.goal.z), n) { return to.level().unit() }
+    if s.far <= 14 || w.straight(at, vec3(w.goal.x, w.spots[w.at.to_u64()].at.y, w.goal.z), n) { return (to.level().unit(), true) }
     // along the way as far as one sees it: so they cut corners as people do, and don't walk from cell to cell
     let goes = s
     if s.next != NO_SPOT { goes = w.spots[s.next.to_u64()] }
@@ -362,7 +372,7 @@ pub fn Ways.from(w: Ways, at: Vec3) -> Vec3 {
         if !w.straight(at, ahead.at, n) { break }
         goes = ahead
     }
-    goes.at.minus(at).level().unit_or(to.level().unit())
+    (goes.at.minus(at).level().unit_or(to.level().unit()), false)
 }
 /// Only take a shortcut where both ends and all cells between are clear. In a narrow cell follow the checked link instead.
 priv fn Ways.straight(w: Ways, from: Vec3, to: Vec3, n: u32) -> bool {

@@ -23,7 +23,7 @@ pub struct Pack {
     pub stops: f32
     priv all: Vec<Member> = []
     /// Where the goal was when they last set out.
-    priv goal: Vec3 = Vec3 {}
+    priv goal: Option<Vec3> = .None
 }
 /// `nearest`: metres to the goal, the nearest it came so far; `tries`: steps since then.
 @derive(Copy, Eq)
@@ -62,11 +62,15 @@ pub fn Pack.step(mut p: Pack, ways: Ways, places: [Vec3]) -> Vec<Vec3> {
     let goes = room * 1.2
     // The goal is somewhere else: all of them forget at once that they had arrived, or they would peel off row by row.
     let goal = ways.leads_to()
-    if goal.is_finite() && goal.far_from(p.goal) > room {
-        p.goal = vec3(kept(goal.x), kept(goal.y), kept(goal.z))
+    let moved = match p.goal { .Some(old) => goal.far_from(old) > room, .None => true }
+    if goal.is_finite() && moved {
+        p.goal = .Some(vec3(kept(goal.x), kept(goal.y), kept(goal.z)))
         for k in 0..many { p.all[k].rests = false ; p.all[k].nearest = FAR_OFF ; p.all[k].tries = 0 }
     }
-    let (was, far, all_ways) = ([m.rests for m in p.all], [ways.far_close(at) for at in places], [ways.from(at) for at in places])
+    let stops = if p.stops.is_finite() { p.stops.max(0.0) } else { p.radius }
+    let was = [m.rests for m in p.all]
+    let (all_ways, far): (Vec<Vec3>, Vec<Option<f32>>) = ([], [])
+    for at in places { let (way, f) = ways.way_and_far(at) ; all_ways.push(way) ; far.push(f) }
     // how near the nearest one ahead of it stands
     let ahead: Vec<f32> = Vec.filled(many, FAR_OFF)
     let (counts, leans, tight): (Vec<f32>, Vec<bool>, Vec<bool>) = (Vec.filled(many, 0.0f32), Vec.filled(many, false), Vec.filled(many, false))
@@ -81,7 +85,12 @@ pub fn Pack.step(mut p: Pack, ways: Ways, places: [Vec3]) -> Vec<Vec3> {
             // on another floor, or no number
             if !(off.y.abs() <= TALL) { continue }
             let apart = off.level().length()
-            if apart < room { out[k] = out[k].plus(gives(k, places[k], places[j], room)) ; counts[k] += 1.0 }
+            if apart < room {
+                // Whoever stands gives way only half to somebody further from the goal, or the outer ones would press the inner ones together.
+                let outer = was[k] && (match (far[k], far[j]) { (.Some(mine), .Some(its)) => its > mine, _ => false })
+                out[k] = out[k].plus(gives(k, places[k], places[j], room).times(if outer { 0.5 } else { 1.0 }))
+                counts[k] += 1.0
+            }
             if apart < p.radius * 1.9 { tight[k] = true }
             if apart < ahead[k] && -off.dot(all_ways[k]) > apart * 0.5 { ahead[k] = apart }
             if !was[j] || leans[k] { continue }
@@ -91,9 +100,10 @@ pub fn Pack.step(mut p: Pack, ways: Ways, places: [Vec3]) -> Vec<Vec3> {
     }
     for k in 0..many {
         let (way, m) = (all_ways[k], p.all[k])
-        let home = true
+        // without a way nobody has arrived
+        let home = false
         if far[k] is .Some(f) {
-            home = f <= p.stops + (if m.rests { room * 0.5 } else { 0.0 })
+            home = f <= stops + (if m.rests { room * 0.5 } else { 0.0 })
             // nearer than ever, or pushed far off
             if f < m.nearest - NEARER || f > m.nearest + room { m.nearest = kept(f) ; m.tries = 0 } else { m.tries = std.num.min(m.tries + 1, TRIES) }
         }
@@ -104,14 +114,14 @@ pub fn Pack.step(mut p: Pack, ways: Ways, places: [Vec3]) -> Vec<Vec3> {
         let want = (if m.rests { push } else { way.times(pace).plus(push) }).at_most(1.0)
         // It slows down on the last bit, and near enough those behind may push it aside, but not onto the hero who stands at the goal.
         if far[k] is .Some(f) {
-            let most = if f <= p.stops { 0.0f32 } else { ((f - p.stops) / SLOWS).clamp(SLOWEST, 1.0) }
+            let most = if f <= stops { 0.0f32 } else { ((f - stops) / SLOWS).clamp(SLOWEST, 1.0) }
             // straight there, for the way goes from cell to cell and can be some degrees beside it
             let there = goal.minus(places[k]).level().unit()
             want = want.minus(there.times((want.dot(there) - most).max(0.0)))
         }
         out[k] = if want.is_finite() && want.length() >= (if tight[k] { TIGHT } else { CALM }) { want } else { Vec3 {} }
         // where it really goes, or its feet would glide sideways
-        if !m.rests && out[k].length() >= CALM { m.yaw = kept(m.yaw + turn_between(m.yaw, yaw_of(out[k])) * TURNS * (out[k].length() * 2.0).min(1.0)) }
+        if !m.rests && out[k].length() >= CALM { m.yaw = kept(turn_between(0.0, m.yaw + turn_between(m.yaw, yaw_of(out[k])) * TURNS * (out[k].length() * 2.0).min(1.0))) }
         p.all[k] = m
     }
     out
@@ -136,20 +146,23 @@ pub fn Pack.leave(mut p: Pack, k: u64) {
     p.all.truncate(left)
 }
 
-/// One field of the save: three numbers for the goal, and four for each of them.
+/// One field of the save: four numbers for the goal, and four for each of them.
 pub fn Pack.save(p: Pack, name: str, mut s: Save) {
-    let row: Vec<i64> = [(x * 1024.0).round().to_i64() for x in [p.goal.x, p.goal.y, p.goal.z]]
+    let goal = p.goal ?? Vec3 {}
+    let row: Vec<i64> = [if p.goal.is_some() { 1i64 } else { 0 }]
+    // so far out a place has no parts of a metre any more: such a pack sets out anew
+    for x in [goal.x, goal.y, goal.z] { row.push((x.clamp(-FAR_OFF, FAR_OFF) * 1024.0).round().to_i64()) }
     for m in p.all { for x in [if m.rests { 1i64 } else { 0 }, (m.yaw * 1024.0).round().to_i64(), (m.nearest * 1024.0).round().to_i64(), m.tries.to_i64()] { row.push(x) } }
     s.counts(name, row)
 }
 /// At most `many` of them. A field that doesn't fit together leaves the pack as it is.
 pub fn Pack.load(mut p: Pack, name: str, many: u64, s: Saved) {
-    let .Some(row) = s.counts(name, std.num.min(many, 100000) * 4 + 3, -1024000000, 1024000000) else { return }
-    if row.len() % 4 != 3 { return }
-    p.goal = vec3(row[0].to_f32() / 1024.0, row[1].to_f32() / 1024.0, row[2].to_f32() / 1024.0)
+    let .Some(row) = s.counts(name, std.num.min(many, 100000) * 4 + 4, -1024000000, 1024000000) else { return }
+    if row.is_empty() || row.len() % 4 != 0 { return }
+    p.goal = if row[0] == 1 { .Some(vec3(row[1].to_f32() / 1024.0, row[2].to_f32() / 1024.0, row[3].to_f32() / 1024.0)) } else { .None }
     p.all.clear()
-    for k in 0..row.len() / 4 {
-        let i = k * 4 + 3
+    for k in 0..row.len() / 4 - 1 {
+        let i = k * 4 + 4
         p.all.push(Member { rests: row[i] == 1, yaw: row[i + 1].to_f32() / 1024.0, nearest: row[i + 2].to_f32() / 1024.0, tries: std.num.min(std.num.max(row[i + 3], 0), TRIES.to_i64()).to_u32() })
     }
 }
