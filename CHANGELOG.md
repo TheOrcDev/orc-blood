@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
+
 ## 0.7.0 (2026-12-31)
 
 ### New
