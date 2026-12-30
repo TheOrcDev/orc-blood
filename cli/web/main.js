@@ -345,7 +345,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     paused = true;
     pauses += 1;
     work = 0;
-  }, life.signal);
+  }, life.signal, game.i.has('orc_calm'));
   sound = sounds({ game, module, settings }, listen);
   const wrong = (e) => {
     // Don't blame a save for a missing file or a graphics card failure.
@@ -445,7 +445,9 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(innerWidth * scale)), height = Math.max(1, Math.round(innerHeight * scale));
     return [width, height];
   };
+  let calm = false;
   const paint = (between) => {
+    if (settings.calm !== calm) game.calm(calm = settings.calm);
     const [width, height] = fit(), stream = game.draw(width, height, between);
     if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
     const drawn = host.run(stream);

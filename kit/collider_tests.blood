@@ -72,6 +72,71 @@ test "height samples and triangle hits agree across cells" {
     assert heightfield(UP, 1.0, 2, 2, [0.0, 0.0, 0.0, std.f32.NAN], Surface {}).is_none()
 }
 
+/// Every cell of the rectangle that the way spans, as before rays kept to the cells below them.
+fn look_at_all(g: Heightfield, mut q: GroundQuery) {
+    let (p, w) = (q.r.from, q.r.way)
+    let (left, right) = grid_range(g.origin.x, g.cell, g.cols, p.x, w.x, q)
+    let (back, front) = grid_range(g.origin.z, g.cell, g.rows, p.z, w.z, q)
+    for j in back..front {
+        for i in left..right {
+            let (a, b) = grid_cell(g, i, j)
+            let index = (j * (g.cols - 1) + i) * 2
+            try_face(mut q, a, index)
+            try_face(mut q, b, index + 1)
+        }
+    }
+}
+/// The same ray both ways: the answers have to be the same to the bit. Says whether it hit.
+fn same_as_all(g: Heightfield, r: Ray, radius: f32, most: f32) -> bool {
+    let q = GroundQuery { r, radius, limit: most, reach: most }
+    let all = GroundQuery { r, radius, limit: most, reach: most }
+    g.trace(mut q)
+    look_at_all(g, mut all)
+    assert q.best == all.best && q.limit == all.limit && q.tried <= all.tried
+    q.best.is_some()
+}
+test "a ray that keeps to the cells below it finds what a look at all of them finds" {
+    let rng = std.rand.seeded(4200)
+    let (hits, misses) = (0u64, 0u64)
+    for (origin, cell, steep) in [(Vec3 {}, 1.0f32, 1.5f32), (vec3(-7.3, 2.0, 911.7), 0.37, 0.8), (vec3(-4000.0, -3.0, 2500.0), 6.1, 40.0)] {
+        let values: Vec<f32> = []
+        for _ in 0..840u64 { values.push(rng.range_f32(0.0, steep)) }
+        let .Some(g) = heightfield(origin, cell, 28, 30, values, Surface {}) else { assert false ; return }
+        // a place over, in or beside the field; and one on the line between two cells
+        let (wide, deep) = (27.0 * cell, 29.0 * cell)
+        for k in 0..700u64 {
+            let from = origin.plus(vec3(rng.range_f32(-0.3, 1.3) * wide, rng.range_f32(-0.5, 2.0) * steep, rng.range_f32(-0.3, 1.3) * deep))
+            let to = origin.plus(vec3(rng.range_f32(-0.3, 1.3) * wide, rng.range_f32(-0.5, 1.5) * steep, rng.range_f32(-0.3, 1.3) * deep))
+            let i = (k % 28).to_f32()
+            let j = (k * 7 % 30).to_f32()
+            let edge = origin.plus(vec3(i * cell, from.y - origin.y, j * cell))
+            let tilt = rng.range_f32(-1.0, 0.2)
+            for r in [
+                ray_to(from, to), ray(from, DOWN), ray(edge, DOWN), ray(from, vec3(0.0, tilt, 1.0)), ray(from, vec3(-1.0, tilt, 0.0)),
+                // along the edges of cells, and along their diagonals
+                ray(edge, vec3(1.0, tilt, 0.0)), ray(edge, vec3(0.0, tilt, -1.0)), ray(edge, vec3(1.0, tilt, 1.0)), ray(edge, vec3(-1.0, tilt, -1.0)), ray(edge, vec3(1.0, tilt, -1.0)),
+                // nearly along an axis, and nearly level
+                ray(from, vec3(1.0, tilt, 0.00001)), ray(from, vec3(-0.0001, tilt, 1.0)), ray(from, vec3(to.x - from.x, -0.001 * cell, to.z - from.z)),
+            ] {
+                for (radius, most) in [(0.0f32, 2.5 * wide), (0.4, 2.5 * wide), (0.0, std.f32.INFINITY), (0.4 * cell, cell)] {
+                    if same_as_all(g, r, radius, most) { hits += 1 } else { misses += 1 }
+                }
+            }
+        }
+    }
+    assert hits > 20000 && misses > 20000
+}
+test "a long look over a large field looks at few triangles" {
+    let .Some(g) = heightfield(Vec3 {}, 1.0, 257, 257, Vec.filled(66049, 0.0f32), Surface {}) else { assert false ; return }
+    let r = ray(vec3(1.0, 2.0, 1.0), vec3(1.0, 0.0, 1.0))
+    let q = GroundQuery { r, radius: 0.0, limit: 350.0, reach: 350.0 }
+    let all = GroundQuery { r, radius: 0.0, limit: 350.0, reach: 350.0 }
+    g.trace(mut q)
+    look_at_all(g, mut all)
+    // 256 by 256 cells from corner to corner, two triangles each
+    assert all.tried == 124002 && q.tried == 1490
+}
+
 fn traverse<G: Ground>(land: G) -> Walker {
     let w = walker(vec3(3.0, 3.0, 5.2))
     for _ in 0..90u64 { w.step_on(Vec3 {}, false, false, [], land) }

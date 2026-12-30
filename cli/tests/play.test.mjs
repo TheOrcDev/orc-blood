@@ -151,6 +151,15 @@ test('drawing that changes the game late, that breaks it, and a player that isn\
   } finally { for (const h of all) h.end(); }
 });
 
+test('a game whose numbers follow the player\'s wish for less motion is found', async () => {
+  const g = game(({ swap }) => swap('game/web.blood', '@export("orc_words")', '@export("orc_calm")\npub fn c_calm(h: u64, on: u32) {\n    let g = std.hot.box_take<Game>(h)\n    if on != 0 { g.x += 0.25 }\n    std.hot.box_put(h, move g)\n}\n@export("orc_words")'));
+  try {
+    const { code, json } = await g.orc('play', 'win', '--json');
+    assert.equal(code, 1);
+    assert.ok(says(json, /win\.play/, /isn't the same every time/).fix.includes('orc_calm'), JSON.stringify(json.problems));
+  } finally { g.end(); }
+});
+
 test('a game whose numbers follow the speed of the computer is found', async () => {
   const g = game(({ swap }) => swap('game/web.blood', '@export("orc_words")', '@export("orc_took")\npub fn c_took(h: u64, between: f32, _work: f32) {\n    let g = std.hot.box_take<Game>(h)\n    if between > 30.0 { g.x += 0.25 }\n    std.hot.box_put(h, move g)\n}\n@export("orc_words")'));
   try {
