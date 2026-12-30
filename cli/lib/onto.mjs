@@ -10,12 +10,12 @@ import { move, removeFile } from './move.mjs';
 import { filesIn, findGame, fromBlood } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { MAX_GLB_BYTES, MOVE_GENERATOR, applyMoves, encodeRest, readSkeleton } from './skeleton.mjs';
-import { BLOOD, installs, runBlood, systemClang } from './tools.mjs';
+import { BLOOD, clangHints, installs, runBlood, systemClang } from './tools.mjs';
 
 export const help = `orc move NAME --onto FILE.glb [--json]
   Puts the movements from models/NAME.blood onto FILE.glb (a model that already has a skeleton) and writes assets/NAME.glb.
-  Then it judges the new file as orc model does, with pictures of its clips. It never writes over FILE.glb and keeps what
-  it says of its copyright, author and licence.
+  Then it judges the new file as orc model does. Its sheet shows up to eight clips, starting with the new and
+  replaced ones when they do not all fit. It never writes over FILE.glb and keeps what it says of its copyright, author and licence.
   The file has a struct with the file's name, Hero for hero.blood and GuardMan for guard_man.blood:
       @derive(Copy)
       pub struct Hero {}
@@ -171,7 +171,13 @@ export async function moveOnto(argv) {
       fs.writeFileSync(restFile, encodeRest(skeleton));
       const from = performance.now(), ran = await apart(program, [], { cwd: at, seconds: MOST });
       if (ran.late) return { problems: [{ where: `models/${name}.blood`, what: `its program wasn't through after ${MOST / 60} minutes, so orc ended it`, fix: 'Look for a loop without an end in the movements.' }] };
-      if (ran.code !== 0) return { problems: [{ where: `models/${name}.blood`, what: plainly(ran.err.trim().split('\n').at(-1)) || `the movements program ended with ${ran.code ?? ran.signal}`, fix: 'Mend the lines, joints, clips or pose. engine/docs/models.md shows how.' }] };
+      if (ran.code !== 0) {
+        const what = plainly(ran.err.trim().split('\n').at(-1)) || `the movements program ended with ${ran.code ?? ran.signal}`;
+        const fix = / is too (slow|fast) at /.test(what)
+          ? 'Check that the source .glb uses metres. For centimetres, export at 0.01 scale. If the size is right, change the speed.'
+          : 'Mend the lines, joints, clips or pose. engine/docs/models.md shows how.';
+        return { problems: [{ where: `models/${name}.blood`, what, fix }] };
+      }
       let glb;
       try {
         const outStat = fs.lstatSync(outFile, { throwIfNoEntry: false });
@@ -189,7 +195,7 @@ export async function moveOnto(argv) {
       fs.writeFileSync(fresh, glb.bytes);
       move(fresh, target);
       tell(`moved onto assets/${name}.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-      return { file: target, moved: glb.moved, speeds: glb.speeds, replaced: glb.replaced, clipMeta: glb.clipMeta, clips: glb.clips, lines: [...glb.told] };
+      return { file: target, moved: glb.moved, speeds: glb.speeds, replaced: glb.replaced, clipMeta: glb.clipMeta, clips: glb.clips, hints: clangHints(`${r.err}\n${r.out}`), lines: [...glb.told] };
     } finally {
       removeFile(restFile);
       removeFile(outFile);
@@ -217,6 +223,7 @@ export async function moveOnto(argv) {
   }
   return {
     ...answer,
+    hints: [...made.hints, ...(answer.hints ?? [])],
     file: `assets/${name}.glb`,
     ...(Object.keys(made.moved).length && { moves: made.moved }),
     ...(Object.keys(made.speeds).length && { speeds: made.speeds }),
