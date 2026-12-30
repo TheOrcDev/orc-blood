@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `thing.point(local)` gives the place of a point on a thing as it stretches, turns and moves.
+
 ## 0.6.0 (2026-12-30)
 
 ### New
