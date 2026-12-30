@@ -1559,6 +1559,9 @@ fn bumped(n: vec3f, across: vec3f, down: vec3f, by_x: f32, by_y: f32) -> vec3f {
 
 pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl, the sun's functions (packages/sun), stuff.wgsl and laid.wgsl. After a change: node kit/plain/make-shader.mjs
 
+// Only for solids whose normal map is already on the card.
+const PAINTED = false;
+
 @group(2) @binding(0) var color_picture: texture_2d<f32>;
 @group(2) @binding(1) var normal_picture: texture_2d<f32>;
 // how closed in (red), how rough (green), how much metal (blue)
@@ -1737,6 +1740,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
     let way = lamp.xyz - place;
+    if (dot(way, way) >= lamp.w * lamp.w) { continue; }
     let far = length(way);
     // it ends softly at its reach
     let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
@@ -1803,7 +1807,7 @@ fn light_at(p: Point) -> vec4f {
   }
   if (p.kind.x != 0u) { n = worn(p, n); }
   // what it is made of. Whatever brings normals of its own has said that already
-  let painted_on = textureDimensions(normal_picture).x > 1u;
+  let painted_on = PAINTED || textureDimensions(normal_picture).x > 1u;
   // places in a picture may be below 0 too, and then they say nothing about what it is made of
   let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), textureDimensions(glow_picture).x) > 1u);
   let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
@@ -1887,7 +1891,9 @@ fn light_at(p: Point) -> vec4f {
   let flat_ = normalize(p.normal);
   // without a sun, as in a closed hall by night, nothing has to be looked up
   var shade = f32(p.kind.w);
-  if (p.kind.w == 0u && any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, flat_, p.at.xy); }
+  // A leaf also takes light from behind. Use the final slope, including any puddle.
+  let faces_sun = kind == LEAF || dot(s.normal, sun.to_sun.xyz) > -0.24 * s.soft;
+  if (faces_sun && p.kind.w == 0u && any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, flat_, p.at.xy); }
   let turn = select(dither(p.at.xy) * 6.2831853, -1.0, p.kind.w == 1u);
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk

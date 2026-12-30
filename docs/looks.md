@@ -50,6 +50,8 @@ Take one of the two and stay with it, or the models look as if they came from di
 5. What moves by itself, such as a wheel, a door or a lever, is a file of its own with its turning point in the origin. Before you make a thing of several parts, write a table: each part's origin, how far it reaches in x, y and z, and what it joins. Otherwise parts float or face the wrong way. `orc model` tells the measures.
 
 ### A good surface
+
+A model can bring its own relief in a normal map. Once a map wider than one pixel has loaded, solid models and figures can skip working out the grain. A colour picture alone keeps it.
 **It has all of these,** each as one line in `look`, or with `orc make` in `paint` and, what is relief, in `dist`:
 - Large patches of a lighter and a darker tone, half a metre wide, so that no two sides are alike.
 - Dark in hollows, joints and cracks; paler or bare where edges are rubbed.
