@@ -10,7 +10,7 @@ pub struct Play {
     hero: kit.Actor
     at: kit.Vec3
     pack: Vec<kit.Walker>
-    herd: kit.Pack = kit.pack(0.4)
+    herd: kit.Herd = kit.herd(0.4)
     figures: Vec<kit.Actor>
     hit: kit.Impact = kit.Impact.new()
     clock: u32 = 0
