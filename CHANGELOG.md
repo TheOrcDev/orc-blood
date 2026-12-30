@@ -55,6 +55,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc see` reports GPU and WASM memory weight (`drawn.memory` in `--json`: `textureBytes`, `screenBytes` for render targets and shadow maps, `bufferBytes`, `wasmBytes`, `peakWaitingBytes` for the largest command-stream hand-over, and header-estimated `heaviestModels` for loaded `.glb` files), `orc check` emits a `LOOK` hint when estimated model weight exceeds initial GPU thresholds on any quality level, and `docs/looks.md` notes the unpacked GPU cost of 1024 and 2048 pictures.
 - `orc make` and `orc move` say when the clang of this computer has a known fault, and which version mends it.
 - [A hammer in both hands](carve/example/warrior.md) shows how one hand slides down the shaft as a figure strikes and both let go as it falls.
+- More figures made of formulas, with the game that moves them, in [carve/example](carve/example/README.md): a dock crane, a snake and a cat. And a practice yard in `kit/example/yard`, with a crowd that finds its way, hits that are felt and named scenes.
+- `game/web.blood` has seven exports more: `orc_scene`, `orc_spare`, `orc_waits`, `orc_calm`, `orc_inspect`, `orc_save` and `orc_load`. `orc upgrade` brings them. Did you change that file yourself, then take them over from `.orc/upgrade/game/web.blood`; without them the game runs as before.
 
 ### Mended
 
