@@ -919,7 +919,7 @@ fn Painter.over(mut p: Painter, pipeline: u32, to: u32, mip: u32, from: u32, cle
 fn Painter.says(mut p: Painter, why: str) { if p.wrong.is_empty() { p.wrong = why.clone() } }
 
 /// Numbers for the card. False: one of them is none, and nothing was written.
-priv fn put(mut b: std.bytes.Bytes, floats: [f32]) -> bool {
+fn put(mut b: std.bytes.Bytes, floats: [f32]) -> bool {
     for v in floats { if !v.is_finite() { return false } }
     for v in floats { b.push_u32_le(v.to_bits()) }
     true

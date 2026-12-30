@@ -20,9 +20,11 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `CONTRACT.md` | What a game exports so that this command, the browser runner, or any other host can run it |
 | `orc.mjs`, `lib/` | The commands |
 | `web/` | The built-in WebGPU browser runner, which plays the drawing command stream. `game.js` and `play.js` run in Node too |
-| `tests/` | `npm test --prefix cli`; `tests/fresh.sh` tries everything on a bare Linux |
+| `tests/` | `npm test --prefix cli`; `tests/fresh.sh` tries everything on a bare Linux; `tests/engines/` checks `cli/web/` in optional Firefox and WebKit on Linux |
 
 Everything it brings, and everything it keeps, lies in one folder: `~/.local/share/orc-blood`, on Windows `%LOCALAPPDATA%\orc-blood`, or what `ORC_HOME` names. Each part is one file from its maker, pinned by SHA-256 in `lib/tools.mjs`. To be rid of it, delete that folder.
+
+Optional browser-host checks in Firefox and WebKit (Safari's engine) on Linux x86-64 stay off until asked: `orc doctor --install --engines` fetches both into `ORC_HOME` as external tools (236 MB download; never packed into this repo or any game), and `npm run test:engines --prefix cli` (or `node cli/tests/engines/run.mjs --part touch`) checks start, input, touch, sound, saves and layout without a window or a graphics card. Neither headless Linux build exposes WebGPU without a graphics card, so drawing is not checked there and `start` verifies the player's clear no-WebGPU screen. On rolling Linux distributions whose system `libicu` or `libxml2` is newer than Ubuntu 24.04, point `ORC_WEBKIT_LIBS` (or `$ORC_HOME/webkit-libs`) at a folder holding the libraries WebKit asks for.
 
 What Blood keeps of its builds there, 80 to 330 MB for each folder it works in, stays below 5 GB: after a build, `orc` removes first what belongs to deleted folders and then what was not used for longest. `ORC_CACHE_GB` sets another limit in GB, or `off`; one line in `~/.config/orc-blood/cache-gb` does the same for all your shells. Only what `orc` had made ever goes: Blood used without it keeps its cache elsewhere, and is left alone also if it works in this one. `orc doctor` says how much it is and what could go; `orc doctor --clean` removes that at once. Whatever goes comes back with the next build of its game, which is slower that once.
 
