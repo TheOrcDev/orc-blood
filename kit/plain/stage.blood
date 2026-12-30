@@ -242,6 +242,12 @@ pub fn step<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
     s.drawn_labels.clear()
     std.hot.box_put(h, move s)
 }
+/// The player wants less motion, or no longer: for the picture alone.
+pub fn calm<G: kit.Game + std.Storable>(h: u64, on: u32) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.run.calm(on != 0)
+    std.hot.box_put(h, move s)
+}
 /// How long the last picture took, for the page alone: see `Painter.took`.
 pub fn took<G: kit.Game + std.Storable>(h: u64, between: f32, work: f32) {
     let s = std.hot.box_take<Stage<G>>(h)
