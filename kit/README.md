@@ -341,6 +341,17 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 `Limestone` and `Leaves` are more than that: the engine brings real pictures of them, made with Bloodshot, and lays them on every box, ball, column, own shape and material of that name, two metres and one metre large, without a seam. There is nothing to load or to name. Equal things side by side show the same spots; `seed: 1`, `seed: 2` and so on give each another part of the picture, so keep the number with the thing. `p.pictured = false` brings the worked-out patterns back.
 
+**Wear:** what has happened to a thing: burnt, wet, frozen, cut. Set it anew in every `draw`, from numbers that the game keeps:
+```blood
+p.add(kit.Thing { shape: .Model(0), at, wear: kit.Wear { burnt: g.burnt, embers: g.embers, from: kit.vec3(0.0, -0.5, 0.0), reach: 1.2 } })
+```
+- `burnt` goes from 0 over brown and black to charcoal at 1, from the place `from` as far as `reach` metres, both in the thing's own axes; `reach: 0.0` is everywhere at once. `embers` lets what is burnt glow. It lights nothing: put a `kit.Lamp` beside it, and flames and smoke as sprites.
+- `wet` from 0 to 1 darkens, shines and runs down, and `frost` from 0 to 1 begins on metal. Rain that puts out a fire: `embers` down while `wet` goes up.
+- `cut: .Some(kit.Gash { from, to })` is one blow of a blade. It lies on every side near that line and is newer than the fire. The outline of the thing stays whole.
+- **Name the materials** of a model: wood, iron or steel, hide or leather or cord, tusk or bone or horn, reed or straw, stone or clay. Each burns in its own way. Without a name, what the file says is metal takes it as metal and all else as wood, whose grain runs upwards in the file.
+- It is the look alone. Nothing spreads by itself, nothing in the game changes, and figures, glass and cutouts don't take it.
+- The first worn thing brings a shader of its own. If that must not happen in the middle of a fight, draw one worn thing in the first picture.
+
 **Plants:** a hedge that is only a box with a pattern has the outline of a box. Make a rough body and grow leaves on it, both in `meshes`: `let body = ..` and `kit.leaves_on(body, kit.Leaf { long: 0.25, many: 60.0 }, 7)`. Draw the body with `stuff: .Leaves` in a dark green, the leaves at the same place with `stuff: .Leaves`, `thin: true`, `color: kit.rgb(0xFFFFFF)` and `casts: false`: the body throws the shadow, and the sun shines through the leaves. `kit.ivy_along(mut m, path, out, leaf, seed)` grows ivy along a wall, `kit.tuft(..)` grass in a joint or on a meadow. A leaf is two triangles (`fine: true` makes it four, rounder, for what stands right in front of the camera), and one call grows at most 200,000 of them. So make a second mesh for what is far away, with leaves twice as long and a fifth as many, and make a long hedge out of several pieces, so that those out of sight cost less.
 
 **Wind:** `p.wind = kit.Wind { way: kit.vec3(0.9, 0.0, -0.4), strong: 0.6 }` lets gusts run through everything that has a `sway`: so many metres its loosest twig goes when `strong` is 1. 0.1 to 0.15 for grass and ferns, 0.25 for an oak, 0.6 for a birch. Shadows of the sun and of lamps sway along. What sways little sways fast, as on real plants: grass 1.4 times a second, a tree with 0.25 half as often, one with 0.5 every three and a half seconds. Each plant and each branch has a time of its own, and the graphics card works it out, not the game. Which part moves how much stands in the shape:
