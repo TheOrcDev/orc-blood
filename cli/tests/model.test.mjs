@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { lookAt, measure, pictureSize, readGlb } from '../lib/glb.mjs';
+import { raised } from '../lib/clips.mjs';
 import { moments } from '../lib/figure.mjs';
 import { clipLine } from '../lib/model.mjs';
 import { HOME } from '../lib/tools.mjs';
@@ -296,6 +297,25 @@ test('the clips of a figure on a sheet: twelve moments each, one of them alone, 
   assert.ok(stiff.code === 2 && /no bones/.test(JSON.stringify(stiff.json)), JSON.stringify(stiff.json));
   assert.equal(orc(STRIDER, '--clip', 'Walk', '--quick').code, 2);
 });
+test('what has no feet is drawn above the ground, and by how much is said; with feet one has to see what goes in', () => {
+  const clip = (...lows) => ({ name: 'Fly', all: lows.map((y, k) => ({ second: k, lo: [0, y, 0], hi: [1, y + 1, 1] })) });
+  const [fly, creep, still] = raised([clip(0.2, -0.5, 0), clip(0, -0.005, 0), clip(0, -1e-8, 0)], 1);
+  assert.deepEqual([fly.up, fly.all.map((m) => [m.lo[1], m.hi[1]]), creep.up, still.up], [0.5, [[0.7, 1.7], [0, 1], [0.5, 1.5]], 0.005, undefined]);
+  // the hips of the made-up creature let it down by 40 of its 199 units, once as a figure that says it has no feet and once as one that says nothing
+  const sunk = (name, feet) => {
+    changed(name, (j, add) => {
+      if (feet) j.skins[0].extras = { feet };
+      const wave = j.animations.find((a) => a.name === 'Wave'), put = (list, type) => j.accessors.push({ bufferView: add(Buffer.from(Float32Array.from(list).buffer)), componentType: 5126, count: list.length / (type === 'VEC3' ? 3 : 1), type }) - 1;
+      wave.channels.push({ sampler: wave.samplers.push({ input: put([0, 1], 'SCALAR'), output: put([0, 95, 0, 0, 55, 0], 'VEC3'), interpolation: 'LINEAR' }) - 1, target: { node: j.nodes.findIndex((n) => n.name === 'hips'), path: 'translation' } });
+    });
+    const { code, json } = orc(name, '--clip', 'Wave', '--out', `${name}.png`);
+    assert.equal(code, 0, JSON.stringify(json.problems));
+    return json.clipsShown[0].raised;
+  };
+  assert.ok(Math.abs(sunk('flies.glb', []) - 40) <= 1);
+  assert.equal(sunk('walks.glb'), undefined);
+});
+
 test('a clip that carries it away: at its end it is there, and not at the beginning again', () => {
   const b = fs.readFileSync(STRIDER), long = b.readUInt32LE(12), json = JSON.parse(b.toString('utf8', 20, 20 + long)), bin = b.subarray(28 + long), hips = json.nodes.findIndex((n) => n.name === 'hips'), at0 = json.nodes[hips].translation ?? [0, 0, 0];
   const more = Buffer.from(Float32Array.from([0, 1, ...at0, at0[0], at0[1], at0[2] + 1000]).buffer), views = json.bufferViews.length, n = json.accessors.length;
