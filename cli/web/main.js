@@ -282,29 +282,51 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     if (!e.repeat) down(e.code);
   });
   listen(window, 'keyup', (e) => up(e.code));
-  listen(window, 'blur', none);
-  listen(document, 'visibilitychange', () => { if (document.hidden) none(); });
+  const release = () => { none(); clicked.clear(); finger = null; };
+  listen(window, 'blur', release);
+  listen(document, 'visibilitychange', () => { if (document.hidden) release(); });
   const aim = (e) => { [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even); };
   // In a game that can be played with one finger only the first one counts, and until it goes up nothing else, not even a mouse.
   let finger = null;
   const another = (e) => touch && (finger ? e.pointerId !== finger.pointerId : !e.isPrimary);
   // While one button of the mouse is down, a browser tells of the others only as a move. `buttons` has all that are down at
   // that moment, the right one before the middle one, and is right again even after one went up unseen.
-  const clicked = new Set(), bit = (b) => [1, 4, 2][b] ?? 1 << b;
-  const released = (e) => { if (e.pointerType === 'mouse') for (const b of clicked) if (!(e.buttons & bit(b))) { clicked.delete(b); up(`Mouse${b}`); } };
-  const press = (e) => { if (e.pointerType === 'mouse') clicked.add(e.button); down(`Mouse${e.button}`); };
+  const clicked = new Map(), bit = (b) => [1, 4, 2][b] ?? 1 << b;
+  // A mouse and a finger can both hold Mouse0. Letting one go must leave the other down.
+  const press = (e) => {
+    const code = `Mouse${e.button}`;
+    if (e.pointerType === 'mouse') { clicked.set(code, bit(e.button)); taps.add(code); }
+    else down(code);
+  };
+  const released = (e) => {
+    if (e.pointerType !== 'mouse') return;
+    for (const [code, mask] of clicked) if (!(e.buttons & mask)) clicked.delete(code);
+    if (!e.buttons && finger?.pointerType === 'mouse') finger = null;
+  };
+  const leaveMouse = () => {
+    clicked.clear();
+    if (finger?.pointerType === 'mouse') finger = null;
+    for (const code of taps) if (code.startsWith('Mouse')) taps.delete(code);
+  };
   listen(window, 'pointermove', (e) => {
     if (settings.open || e.pointerType !== 'mouse' || another(e)) return;
     released(e);
     const fresh = e.button >= 0 && e.buttons & bit(e.button);
     if (fresh && e.target === canvas && (mouse !== 'look' || loose || document.pointerLockElement === canvas)) press(e);
   });
-  listen(window, 'pointerup', (e) => { if (another(e)) return; finger = null; up(`Mouse${e.button}`); released(e); });
+  listen(window, 'pointerup', (e) => {
+    if (another(e)) return;
+    if (e.pointerType === 'mouse') released(e);
+    else { finger = null; up(`Mouse${e.button}`); }
+  });
   if (touch) {
     listen(window, 'pointermove', (e) => { if (!settings.open && !another(e)) aim(e); });
     // The system took the finger away, for a call or a gesture of its own: then it was no tap either.
-    listen(window, 'pointercancel', (e) => { if (another(e)) return; finger = null; up('Mouse0'); taps.delete('Mouse0'); });
-    listen(window, 'blur', () => { finger = null; });
+    listen(window, 'pointercancel', (e) => {
+      if (another(e)) return;
+      if (e.pointerType === 'mouse') leaveMouse();
+      else { finger = null; up('Mouse0'); taps.delete('Mouse0'); }
+    });
     // A finger that stays on the picture selects nothing and opens no menu.
     Object.assign(document.documentElement.style, { userSelect: 'none', webkitUserSelect: 'none', webkitTouchCallout: 'none' });
   }
@@ -312,7 +334,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
   let had = false, loose = false, near = false;
   const refused = () => { loose = !had; }, begins = (button) => settings.actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
-  listen(document, 'pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
+  listen(document, 'pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else leaveMouse(); });
   listen(document, 'pointerlockerror', refused);
   listen(document.documentElement, 'mouseleave', () => { near = false; });      // the way outside is no turn
   listen(canvas, 'contextmenu', (e) => e.preventDefault());
@@ -335,9 +357,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
   listen(window, 'wheel', (e) => { if (!settings.open) wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
   const settings = controls(game.about, words, taps, () => {
-    none();
-    clicked.clear();
-    finger = null;
+    release();
     look.fill(0);
     wheel = 0;
     last = null;
@@ -493,7 +513,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
       const stepFrom = performance.now();
       while (!still && owed >= 1) {
         let held = settings.step();
-        settings.actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
+        settings.actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || clicked.has(c) || taps.has(c))) held |= 1 << k; });
         const bound = mouse === 'look' ? { look: [look[0] + settings.look[0], look[1] + settings.look[1]], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
         game.step({ held, ...bound, wheel });
         sound?.hear(game.heard, game.steps, () => game.camera());
@@ -596,7 +616,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words, ke
     settings.show();
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
-    none();
+    release();
     look.fill(0);
     wheel = 0;
     requestAnimationFrame(frame);

@@ -57,6 +57,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Plain-language out-of-memory errors in the browser and tools: WASM memory exhaustion (trap code 7 at 512 MB or above, failed `blood_alloc`, worker OOM, or JS buffer allocation failure) and WebGPU `GPUOutOfMemoryError` (deduplicated after the first error) show a clear player message with a clickable link to reopen in lower quality (preserving `seed` and other query parameters) or advice to close other tabs on `low`, while `orc play`, `orc see`, and `orc check` report live memory bytes and the heaviest loaded `.glb` model. `device.lost` keeps its base wording and adds the lower-quality suggestion only when live GPU bytes are at or above the level threshold.
 - Figures respect `MASK` and light the back of a `doubleSided` material from its own side.
 - Figures now show glass (`BLEND`) in the same pass as panes on models.
+- A mouse click leaves a finger's press alone. With `.touch()` a finger can aim again after the tab was hidden or a mouse button went up unseen. Escape also drops clicks the game has not seen yet.
 - On models, `MASK` cuts holes in the surface and its shadow at the file’s alpha cutoff.
 - A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.
 - Glass panes on models are painted from far to near as the camera turns, even when the nearer one came first in the picture.
