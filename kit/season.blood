@@ -40,12 +40,12 @@ pub fn Picture.leaves_fall(mut p: Picture, seed: u64, trees: [Shed], leaf: Thing
     if trees.is_empty() || many == 0 || !p.time.is_finite() { return }
     let eye = p.camera.at
     // near trees get more of them, and one that sheds nothing none
-    let shares = [if t.at.is_finite() && t.reach.is_finite() && t.low.is_finite() && t.high.is_finite() { falling(t.season) * t.reach.clamp(0.0, 20.0) * (1.0 - soft(FALL_FAR * 0.4, FALL_FAR, t.at.minus(eye).level().length() - t.reach)) } else { 0.0 } for t in trees]
+    let shares = [if t.at.is_finite() && t.reach.is_finite() && t.low.is_finite() && t.high.is_finite() { falling(t.season) * t.reach.clamp(0.0, 20.0) * (1.0 - 0.92 * soft(6.0, FALL_FAR * 0.55, t.at.minus(eye).level().length() - t.reach)) * (1.0 - soft(FALL_FAR * 0.6, FALL_FAR, t.at.minus(eye).level().length() - t.reach)) } else { 0.0 } for t in trees]
     let all = 0.0f32
     for s in shares { all += s }
     if !(all > 0.0) { return }
     // a single tree doesn't take what thirty may
-    let each = (std.num.min(many, MOST_FALLING).to_f32() / all).min(16.0)
+    let each = (std.num.min(many, MOST_FALLING).to_f32() / all).min(34.0)
     let way = p.wind.way.level().unit_or(RIGHT)
     let blows = p.wind.strong.clamp(0.0, 4.0)
     for k in 0..trees.len() {
@@ -142,7 +142,7 @@ pub fn Picture.leaves_lie(mut p: Picture, seed: u64, trees: [Shed], litter: Thin
             if there < 0.04 { break }
             if left == 0 { return }
             left -= 1
-            p.add(Thing { at: vec3(x, h - 0.045 * (1.0 - there) + 0.004 * layer.to_f32(), z), turn: turn_about(UP, yaw).then(lean), casts: false, season: 0.5, ..litter })
+            p.add(Thing { at: vec3(x, h - 0.075 * (1.0 - there) + 0.004 * layer.to_f32(), z), turn: turn_about(UP, yaw).then(lean), casts: false, season: 0.5, ..litter })
         }
     } } }
 }

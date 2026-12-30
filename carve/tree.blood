@@ -540,7 +540,7 @@ priv fn one_loose(mut s: Skin, at: V3, way: V3, up: V3, long: f32, tile: u32, li
     } }
     for q in [0u64, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4] { s.order.push((first + q).to_u32()) }
 }
-/// A patch of them, two metres across: `kit.leaves_lie` lets it come up out of the ground, so they lie at different heights, up to 4 cm.
+/// A patch of them, two metres across: `kit.leaves_lie` lets it come up out of the ground, so they lie at different heights, up to 7 cm: on the grass as much as in it.
 priv fn litter(t: Tree, many: u32, long: f32) -> Skin {
     let r = std.rand.seeded(std.rand.splitmix_mix(t.seed.to_u64() * 31 + 7))
     let s = Skin {}
@@ -551,7 +551,7 @@ priv fn litter(t: Tree, many: u32, long: f32) -> Skin {
         let up = unit_or(at3(r.range_f32(-0.28, 0.28), 1.0, r.range_f32(-0.28, 0.28)), TOP)
         let way = unit_or(at3(turn.cos(), 0.0, turn.sin()).sub(up.mul(up.dot(at3(turn.cos(), 0.0, turn.sin())))), at3(1.0, 0.0, 0.0))
         let high = r.unit_f32()
-        one_loose(mut s, at3(a.cos() * d, 0.006 + 0.036 * high, a.sin() * d), way, up, long * r.range_f32(0.78, 1.18), r.below(4).to_u32(), 0.62 + 0.38 * high, r.range_f32(0.02, 0.16))
+        one_loose(mut s, at3(a.cos() * d, 0.008 + 0.062 * high, a.sin() * d), way, up, long * r.range_f32(0.78, 1.18), r.below(4).to_u32(), 0.62 + 0.38 * high, r.range_f32(0.02, 0.16))
     }
     s
 }

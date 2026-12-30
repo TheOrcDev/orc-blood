@@ -43,7 +43,7 @@ test "the carpet grows through autumn, lies along the slope and rots away in spr
     assert some > 0 && more > some && lay(0.25, 500).len() < more && lay(0.37, 500).is_empty()
     assert lay(0.95, 40).len() == 40
     for t in lay(0.95, 500) {
-        assert (t.at.y - slope_at(t.at.x, t.at.z)).abs() < 0.06
+        assert (t.at.y - slope_at(t.at.x, t.at.z)).abs() < 0.085
         let up = t.turn.apply(UP)
         let slope = vec3(-0.2, 1.0, -0.1).unit()
         assert up.dot(slope) > 0.999
