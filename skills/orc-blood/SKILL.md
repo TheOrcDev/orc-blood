@@ -88,6 +88,13 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code `0` is pass, `1
 7. **Run full `orc check`** before finishing.
 
 ## Core rules
+
+- Use `.reflection(..)` for indoor reflections. The sky tint on diffuse light leaves the reflected image alone.
+
+Check fine edges at play size. Fixed medium lights up to 864 lines, high up to 1440 or the screen's own height if greater. The automatic pace can choose other sizes. Only an enlarged picture gets sharper edges.
+
+
+- A normal map wider than one pixel replaces the engine's grain on that material. A colour picture alone keeps the grain.
 - **Determinism:** `step` is always `1/60` s (`kit.STEP`). Never read a clock; seed all randomness with `kit.dice(seed, "name")`. `draw` starts with an empty `kit.Picture` and never mutates game state.
 - **Coordinates and HUD:** right-handed `+Y` up, `-Z` ahead, `+X` right, metres, CCW front faces, reverse-Z. Position HUD (`p.words`) in hundredths of `min(width, height)` (`size >= 4`), never pixels.
 - **Built-in rendering & physics:** sunlight with soft shadows, half-res SSAO (`medium`/`high`), dynamic internal resolution on live `medium` pages, and swept-sphere CCD for static solids run automatically; see [references/kit-and-conventions.md](references/kit-and-conventions.md).
