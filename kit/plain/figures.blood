@@ -36,6 +36,8 @@ struct Guest {
     glows: Vec<figure.Glow>
     /// Those that throw a shadow in this picture; they are put in first.
     casting: u32 = 0
+    /// One for each actor in the order of this kind in the crew. None means always draw.
+    boxes: Vec<Option<Block>> = []
 }
 struct Cast {
     crew: figure.Crew
@@ -161,7 +163,7 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.shining.clear()
     c.standing.clear()
     c.crew.clear(m3(picture.camera.at))
-    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 } }
+    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() } }
     // those that throw a shadow first, so that they are one draw as well
     for casts in [true, false] { for a in picture.actors { if a.casts == casts { c.put(a, picture.between, mut p) } } }
     for h in picture.held {
@@ -238,6 +240,18 @@ priv fn Guest.pose(mut g: Guest, act: figure.Act, print: Option<kit.Print>) {
     let turn = figure.facing(m3(kit.way_of(p.yaw, 0.0))).times(figure.facing(g.figure.front).inverse())
     g.figure.stride(g.body, act, feet, figure.Act { cues: cues_of(p.clips) }, m3(p.at), turn, p.much)
 }
+/// Capture this pose before the next actor uses the same figure. The box need not cover a change of shape,
+/// whether from the game, a clip, or the weights at rest.
+priv fn Guest.box_now(g: Guest) -> Option<Block> {
+    if g.body.model.morph_count > 0 { return .None }
+    let b = g.figure.around(g.body)
+    if b.is_empty() { return .None }
+    let (lo, hi) = (kit.vec3(b.lo.x, b.lo.y, b.lo.z), kit.vec3(b.hi.x, b.hi.y, b.hi.z))
+    if !lo.is_finite() || !hi.is_finite() { return .None }
+    let h = hi.minus(lo).times(0.5)
+    .Some(Block { middle: lo.plus(h), halves: [kit.vec3(h.x, 0.0, 0.0), kit.vec3(0.0, h.y, 0.0), kit.vec3(0.0, 0.0, h.z)] })
+}
+
 priv fn Cast.put(mut c: Cast, a: kit.Actor, between: f32, mut p: Painter) {
     let .Some(r) = c.stand_up(a, between) else { return }
     let number = (c.looks.len() / 4).to_u32()
@@ -255,6 +269,8 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, between: f32, mut p: Painter) {
         let gain = w.area * size * size * 0.25 * MADE_TO_SHINE * (1.0 + glow)
         shine(kit.vec3(at.x, at.y, at.z), kit.vec3(w.light[0], w.light[1], w.light[2]).stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
     }
+    let bounds = g.box_now()
+    c.roles[r].guest[0].boxes.push(bounds)
     if a.casts { c.roles[r].guest[0].casting += 1 }
 }
 priv fn m3(v: kit.Vec3) -> model.Vec3 { model.Vec3 { x: v.x, y: v.y, z: v.z } }
@@ -291,13 +307,13 @@ impl Others for Cast {
         for x in o.looks { b.push_u32_le(x.to_bits()) }
         p.out.write_buffer(LOOKS, 0, b.view_of())
     }
-    fn shade(o: Self, mut p: Painter) { o.draw(2, true, mut p) }
-    fn shade_lamp(o: Self, mut p: Painter) { o.draw(3, true, mut p) }
-    fn form(o: Self, mut p: Painter) { o.draw(1, false, mut p) }
-    fn light(o: Self, mut p: Painter) { o.draw(0, false, mut p) }
-    fn mirror(o: Self, mut p: Painter) { o.draw(4, false, mut p) }
+    fn shade(o: Self, view: View, mut p: Painter) { o.draw(2, true, view, mut p) }
+    fn shade_lamp(o: Self, mut p: Painter) { o.draw(3, true, View.Lamp, mut p) }
+    fn form(o: Self, view: View, mut p: Painter) { o.draw(1, false, view, mut p) }
+    fn light(o: Self, view: View, mut p: Painter) { o.draw(0, false, view, mut p) }
+    fn mirror(o: Self, view: View, mut p: Painter) { o.draw(4, false, view, mut p) }
 }
-priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
+priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, view: View, mut p: Painter) {
     if c.crew.parts().is_empty() { return }
     p.out.use_pipeline(FIGURE_PIPELINES + pipeline)
     p.out.use_group(0, if pipeline == 4 { FIGURE_MIRROR_GROUP } else { FIGURE_GROUP })
@@ -316,7 +332,15 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, mut p: Painter) {
             p.out.vertices(1, c.crew.skin(part.kind), 0)
             p.out.vertices(2, c.crew.list(), part.from)
             p.out.indices(c.crew.indices(part.kind), 0)
-            p.out.draw_indexed(part.count, many, part.first_index, 0, 0)
+            // Neighbours share a draw. The list starts at part.from, so count from zero for each part.
+            let first = 0u32
+            for i in 0..many {
+                if g.boxes[i.to_u64()] is .Some(b) && !view.sees(b) {
+                    if i > first { p.out.draw_indexed(part.count, i - first, part.first_index, 0, first) }
+                    first = i + 1
+                }
+            }
+            if many > first { p.out.draw_indexed(part.count, many - first, part.first_index, 0, first) }
         }
     }
     // the things behind them have the frame alone
