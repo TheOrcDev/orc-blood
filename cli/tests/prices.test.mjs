@@ -509,3 +509,70 @@ test('legacy lights-only orc_draw_stats reports hasStats false (items unavailabl
     } finally { await stage.close(); }
   } finally { lightsOnly.end(); bad.end(); }
 });
+
+test('orc speed --prices propagates scene across both play resets, reports it in JSON/lines, refuses --scene with PLAY, and opens Stage with both prices and scene', async () => {
+  // 1. CLI refusal: --prices + --scene + PLAY
+  fs.mkdirSync(g.file('plays'), { recursive: true });
+  fs.writeFileSync(g.file('plays/demo.play'), 'scene moved\nwait 10\nexpect state = playing\n');
+  const bad = await g.orc('speed', '--prices', '--scene', 'moved', 'plays/demo.play', '--json');
+  assert.equal(bad.code, 2);
+  assert.match(JSON.stringify(bad.json), /a play says its own scene/);
+
+  // 2. measurePrices with PLAY + scene forwards scene to BOTH begin() resets (length probe + midpoint rewind)
+  const againCalls = [];
+  let stepsDone = 0;
+  const playStage = {
+    stands: true,
+    problems: async () => [],
+    do: async (k, arg) => {
+      if (k === 'card') return { fallback: false, name: 'Test GPU', timestamps: true };
+      if (k === 'again') { againCalls.push(arg); stepsDone = 0; return true; }
+      if (k === 'go') {
+        const left = Math.max(0, 120 - stepsDone);
+        const gone = Math.min(arg, left);
+        stepsDone += gone;
+        return { gone, over: stepsDone >= 120 };
+      }
+      if (k === 'freeze') return { step: stepsDone, passes: 4, draws: 5, instances: 5, triangles: 100, usedPipelines: 2, hasStats: false, items: [], parts: [], inactiveParts: [], markerErrors: [] };
+      if (k === 'priceWarm') return { ok: true, swappedPipelines: 0, swappedShaders: 0, skippedDraws: 0, keptDraws: 5, errors: [] };
+      if (k === 'priceRun') return { samples: [{ valid: true, ms: 5.0 }], drawn: { passes: 4, draws: 5 } };
+      return true;
+    },
+  };
+  const play = { seed: 7n, level: 2, scene: 'boss room', orders: [] };
+  const pr = await measurePrices(playStage, { play, playName: 'plays/demo.play', asked: [], seed: 7n, level: 'high', size: '320x200', rounds: 3, reps: 1, pause: async () => {} });
+  assert.equal(pr.verdict, 'pass');
+  assert.equal(pr.step, 60);
+  assert.equal(pr.scene, 'boss room');
+  assert.match(pr.lines[0], /scene boss room, play plays\/demo\.play/);
+  assert.deepEqual(againCalls, [
+    { seed: '7', level: 2, scene: 'boss room', orders: [] },
+    { seed: '7', level: 2, scene: 'boss room', orders: [] },
+  ]);
+
+  // 3. measurePrices without PLAY + explicit scene reports scene in JSON and header
+  stepsDone = 0;
+  const sceneOnly = await measurePrices(playStage, { play: null, asked: [], seed: 3n, level: 'medium', scene: 'crowd', size: '320x200', rounds: 3, reps: 1, pause: async () => {} });
+  assert.equal(sceneOnly.verdict, 'pass');
+  assert.equal(sceneOnly.scene, 'crowd');
+  assert.match(sceneOnly.lines[0], /seed 3, scene crowd, at 1\.0s/);
+
+  // 4. Real software Stage.open with both prices: true and scene: 'moved' starts in that scene and freezes cleanly
+  const sg = game(({ swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "none", "scenes": ["moved"]');
+    swap('game/game.blood', 'pub fn Game.step(mut g: Game, held: u32) {', 'pub fn Game.scene(mut g: Game, name: str) {\n    if name == "moved" { g.x = 2.0 ; g.before = 2.0 }\n}\npub fn Game.step(mut g: Game, held: u32) {');
+    swap('game/web.blood', '@export("orc_free")', '@export("orc_scene")\npub fn c_scene(h: u64, name: [u8]) {\n    let g = std.hot.box_take<Game>(h)\n    if (try std.text.from_utf8_slice(name)) is .Ok(text) { g.scene(text.clone()) }\n    std.hot.box_put(h, move g)\n}\n@export("orc_free")');
+  });
+  try {
+    const made = await build(sg.at);
+    assert.ok(made.module, JSON.stringify(made.problems));
+    const stage = await Stage.open(sg.at, made.bytes, { width: 160, height: 100, seed: 1n, level: 'low', scene: 'moved', card: false, prices: true });
+    try {
+      const seen = await stage.do('draw');
+      assert.equal(seen?.numbers?.x, 2, 'Stage.open with prices + scene must activate the named scene');
+      const frozen = await stage.do('freeze');
+      assert.ok(frozen && frozen.passes >= 1);
+      await stage.do('priceClear');
+    } finally { await stage.close(); }
+  } finally { sg.end(); }
+});

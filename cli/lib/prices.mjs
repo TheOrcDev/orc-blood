@@ -18,7 +18,7 @@ export const PART_NOTES = {
   'sea shading': 'replaces water waves, refraction, and foam with flat tint; sea pass still runs',
   'light beams': 'skips ray-march loop in light-beams pass; blur and composite passes still run',
   'glow composite': 'drops bloom term in finish shader; bright/shrink/grow bloom passes still run',
-  'smooth edges': 'skips edge-smoothing taps in final pass; pass still blits to screen',
+  'smooth edges': 'skips edge-smoothing and sharpening taps in final pass; pass still blits to screen',
 };
 
 const round1 = (x) => Math.round(x * 10) / 10;
@@ -71,7 +71,7 @@ export function pickItems(items, limit = MAX_ITEMS) {
 
 /** Formats a price report into human-readable lines. Never prints below-noise numbers or sums shader deltas. */
 export function formatPrices(r) {
-  const header = `${r.card || 'the graphics card'}, ${os.cpus()[0]?.model ?? os.arch()}, ${r.size}, level ${r.level}, seed ${r.seed}${r.play ? `, play ${r.play}` : ''}, at ${r.at.toFixed(1)}s (step ${r.step})`;
+  const header = `${r.card || 'the graphics card'}, ${os.cpus()[0]?.model ?? os.arch()}, ${r.size}, level ${r.level}, seed ${r.seed}${r.scene ? `, scene ${r.scene}` : ''}${r.play ? `, play ${r.play}` : ''}, at ${r.at.toFixed(1)}s (step ${r.step})`;
   const lines = [
     header,
     `whole steady picture: ${r.whole.ms.toFixed(2)} ms GPU (${r.whole.passes} passes, ${r.whole.draws} draws, ${r.whole.triangles} triangles; noise ±${r.whole.noiseMs.toFixed(2)} ms)${r.counts ? '' : '   DOESN\'T COUNT: something else used the graphics card'}`,
@@ -143,7 +143,7 @@ async function pairedABBA(stage, variant, { rounds, reps, quiet, pause }) {
 }
 
 /** Measures GPU cost breakdown of one frozen steady picture via WebGPU timestamp queries. */
-export async function measurePrices(stage, { play, playName = null, asked = [], seed, level, size, quiet = async () => null, pause = wait, rounds = ROUNDS, reps = null, allowSoftware = false }) {
+export async function measurePrices(stage, { play, playName = null, asked = [], seed, level, scene = null, size, quiet = async () => null, pause = wait, rounds = ROUNDS, reps = null, allowSoftware = false }) {
   const failed = async () => ({ verdict: 'fail', problems: await stage.problems(), lines: [] });
   if (!stage.stands) return failed();
   const card = await stage.do('card');
@@ -154,7 +154,8 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
   if (!card.timestamps) {
     throw stopped('this graphics card or browser does not support WebGPU timestamp-query, which --prices needs', 'Run on a graphics card and driver that expose WebGPU timestamp-query, or run orc speed without --prices.', 'the graphics card');
   }
-  const begin = () => stage.do('again', play ? { seed: String(play.seed), level: play.level, orders: play.orders } : { seed: String(seed), level: LEVELS[level] });
+  const effectiveScene = scene ?? play?.scene ?? null;
+  const begin = () => stage.do('again', play ? { seed: String(play.seed), level: play.level, ...(effectiveScene && { scene: effectiveScene }), orders: play.orders } : { seed: String(seed), level: LEVELS[level], ...(effectiveScene && { scene: effectiveScene }) });
   let here = 0;
   const go = async (n) => { for (let left = n; left > 0;) { const r = await stage.do('go', Math.min(600, left)); if (!r) return false; here += r.gone; left -= r.gone; if (r.over) break; } return true; };
   let moment;
@@ -324,6 +325,7 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
     size,
     level,
     seed: String(seed),
+    ...(effectiveScene && { scene: effectiveScene }),
     ...(playName && { play: playName }),
     step: frozen.step,
     at: frozen.step / STEPS,
