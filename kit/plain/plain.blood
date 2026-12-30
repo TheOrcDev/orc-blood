@@ -445,12 +445,16 @@ fn Painter.seen_groups(mut p: Painter) {
 fn Painter.free_seen_groups(mut p: Painter) { for id in [SEEN_GROUP, OPEN_GROUP, INNER_GROUP] { p.out.free(id) } }
 
 /// Which meshes a shape is. Nothing: there is no such shape, or its file hasn't come yet.
-fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
+/// How many meshes a shape has, and which the `k`-th is. Without a list of them, for this is asked for each thing in each picture.
+fn Painter.mesh_count(p: Painter, s: kit.Shape) -> u64 {
     match s {
-        .Box => [0], .Ball => [1], .Cylinder => [2], .Plane => [3]
-        .Own(n) => if n < p.own { [BUILT_IN + n] } else { [] }
-        .Model(n) => if n.to_u64() < p.models.len() { p.models[n.to_u64()].clone() } else { [] }
+        .Box => 1, .Ball => 1, .Cylinder => 1, .Plane => 1
+        .Own(n) => if n < p.own { 1 } else { 0 }
+        .Model(n) => if n.to_u64() < p.models.len() { p.models[n.to_u64()].len() } else { 0 }
     }
+}
+fn Painter.mesh_at(p: Painter, s: kit.Shape, k: u64) -> u32 {
+    match s { .Box => 0, .Ball => 1, .Cylinder => 2, .Plane => 3, .Own(n) => BUILT_IN + n, .Model(n) => p.models[n.to_u64()][k] }
 }
 
 /// The model with this number has come. Its pictures become jobs; until they are done it shows its plain colours.
@@ -647,26 +651,34 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
     // things of one shape stand together, so each shape is one draw
-    let sorted: Vec<Vec<u64>> = []
+    // all in one row, and where in it each shape begins: first how many each has, then the things in the picture's own order
+    let begins: Vec<u64> = Vec.filled(p.counts.len() + 1, 0u64)
     p.last_counts.clear()
-    for _ in p.counts { sorted.push([]) ; p.last_counts.push(0) }
+    for _ in p.counts { p.last_counts.push(0) }
+    for t in picture.things {
+        for k in 0..p.mesh_count(t.shape) { let m = p.mesh_at(t.shape, k).to_u64() ; if p.counts[m] > 0 { begins[m + 1] += 1 } }
+    }
+    for m in 0..p.counts.len() { begins[m + 1] += begins[m] }
+    let sorted: Vec<u64> = Vec.filled(begins[p.counts.len()], 0u64)
+    let next = begins.clone()
     for i in 0..picture.things.len() {
-        for m in p.meshes_of(picture.things[i].shape) { if p.counts[m.to_u64()] > 0 { sorted[m.to_u64()].push(i) } }
+        let shape = picture.things[i].shape
+        for k in 0..p.mesh_count(shape) { let m = p.mesh_at(shape, k).to_u64() ; if p.counts[m] > 0 { sorted[next[m]] = i ; next[m] += 1 } }
     }
     let bytes = std.bytes.Bytes.with_capacity(picture.things.len() * THING_BYTES.to_u64())
     let draws: Vec<Draw> = []
     let panes: Vec<Draw> = []
     let casters: Vec<Caster> = []
     // for each on the card where it is, and which thing of the picture
-    let (blocks, whose): (Vec<Block>, Vec<u64>) = ([], [])
+    let (blocks, whose): (Vec<Block>, Vec<u64>) = (Vec.with_capacity(sorted.len()), Vec.with_capacity(sorted.len()))
     let whose_mesh: Vec<u32> = []
     let any_slot = slots.any { s => s.is_some() }
     let first: u32 = 0
-    for m in 0..sorted.len() {
+    for m in 0..p.counts.len() {
         let (count, casting, opens) = (0u32, 0u32, false)
         // those that throw a shadow first, so that they are one draw as well
         for casts in [true, false] {
-            for i in sorted[m] {
+            for i in sorted[begins[m]..begins[m + 1]] {
                 if picture.things[i].casts != casts { continue }
                 let thing = picture.things[i]
                 if p.glassy[m] { thing.opens = false }
