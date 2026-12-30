@@ -3,9 +3,10 @@
 // a game either.
 import fs from 'node:fs';
 import path from 'node:path';
+import { plainly } from './apart.mjs';
 import { lookAt, measure, reach, readGlb } from './glb.mjs';
 import { CLI } from './browser.mjs';
-import { HEIGHT, LENS, MOST_CLIPS, WIDTH, hold, strips } from './clips.mjs';
+import { HEIGHT, LENS, MOST_CLIPS, WIDTH, hold, raised, strips } from './clips.mjs';
 import { atRest, moments, numbered } from './figure.mjs';
 import { inLine } from './line.mjs';
 import { move, remove } from './move.mjs';
@@ -231,11 +232,14 @@ export async function model(argv, { clips: own = null } = {}) {
         const names = figure.card.clips.map((c) => c.name);
         if (alone && !names.includes(named.clip)) throw stopped(`the figure has no clip ${named.clip}`, `It has: ${names.join(', ') || 'none'}.`);
         if (!named.quick) clips = sheetClips(figure, names, own, named.clip);
+        if (figure.card.feetless) clips = raised(clips, figure.tall);
       }
       if (drawable()) seen = await views(made, bytes, found.flat, { figure, clips, alone, name: path.basename(file) });
     });
   } catch (e) { if (!e.engine) throw e; broken = e; }
   const problems = [...(figure?.no ? [figure.no] : []), ...(found?.problems ?? [])], hints = [...(found?.hints ?? [])], unchecked = [], lines = [], facts = found?.facts ?? {}, card = figure?.card;
+  // in the file's own units
+  const higher = ({ up }) => Number((up / figure.scale).toPrecision(2));
   if (figure?.scale) {
     // In the file's own units, seen from its front. Where its lowest place is, the card says.
     const { x, y, z } = facts.size ?? {}, own = (v) => Number((v / figure.scale).toPrecision(4));
@@ -285,6 +289,8 @@ export async function model(argv, { clips: own = null } = {}) {
     if (clipSheet) {
       const left = card.clips.length - seen.moved.length;
       lines.push(`its clips: ${clipSheet}: ${seen.moved.map((m) => m.name).join(', ')}, from beginning to end, the second under each picture, seen from its right${alone ? '' : `. ${left > 0 ? `${left} more, or one of them larger` : 'One of them larger'}: --clip NAME`}`);
+      // a bird does so in the air; a snake that does it sinks
+      for (const c of seen.moved) if (c.up) lines.push(`  ${plainly(c.name, 64)} goes ${higher(c)} deeper than its lowest place at rest, in the file's own units, so the sheet shows it that much higher. If it is to lie on the ground, it sinks in there`);
     }
     if (card.clips.length) unchecked.push(clipSheet ? 'how its clips look: look at their sheet. What lies between two of its moments is not on it' : 'how its clips look: the sheet shows it at rest');
   }
@@ -297,5 +303,5 @@ export async function model(argv, { clips: own = null } = {}) {
   // With a fault of its own the model fails; else a broken engine can't say anything about it.
   const verdict = problems.length ? 'fail' : broken ? 'void' : 'pass';
   if (broken) problems.push({ where: broken.where, what: broken.message, fix: broken.fix });
-  return { verdict, file: plain[0], ...(sheet && { sheet }), ...(clipSheet && { clipSheet, clipsShown: seen.moved.map((m) => ({ name: m.name, seconds: m.seconds })) }), ...facts, ...(card && { figure: card }), problems, hints, unchecked, lines };
+  return { verdict, file: plain[0], ...(sheet && { sheet }), ...(clipSheet && { clipSheet, clipsShown: seen.moved.map((m) => ({ name: m.name, seconds: m.seconds, ...(m.up && { raised: higher(m) }) })) }), ...facts, ...(card && { figure: card }), problems, hints, unchecked, lines };
 }

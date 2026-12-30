@@ -1,0 +1,14 @@
+expect figure = 0
+wait 7s
+tap next
+expect figure = 1
+wait 6.7s
+tap next
+expect figure = 2
+wait 15s
+expect seconds >= 15
+tap again
+expect figure = 2
+expect seconds < 0.1
+tap next
+expect figure = 0
