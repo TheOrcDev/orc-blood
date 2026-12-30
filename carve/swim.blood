@@ -201,14 +201,16 @@ priv fn tracked_swim(r: Rig, name: str, gait: Gait, speed: f32, with: [Do]) -> T
         let hz = (if gait == .Walk { 0.34f32 } else { 0.48f32 }) * speed / high(wing_span, 0.1)
         (EACH / hz * 0.5).round() * 2.0
     }
-    if steps < 8.0 { fail beyond("$name is too fast at $speed metres a second for its body of ${if along_z { body_long } else { wing_span }} m") }
-    if steps > 300.0 { fail beyond("$name is too slow at $speed metres a second for its body of ${if along_z { body_long } else { wing_span }} m") }
+    if steps < 8.0 { fail beyond("$name is too fast at $speed metres a second for its body of ${brief(if along_z { body_long } else { wing_span })} m") }
+    if steps > 300.0 { fail beyond("$name is too slow at $speed metres a second for its body of ${brief(if along_z { body_long } else { wing_span })} m") }
     let (moments, goes) = (steps.to_u64(), speed * steps / EACH)
     let all: Vec<Vec<Stand>> = []
+    let short: Vec<f32> = [0.0 for _ in with]
     for k in 0..moments + 1 {
         let share = (k % moments).to_f32() / steps
-        all.push(carried(r, name, swim_stands(r, gait, share, goes, wing_span), with, share)?)
+        all.push(carried(r, name, swim_stands(r, gait, share, goes, wing_span), with, share, mut short)?)
     }
+    enough(r, name, with, short.view_of())?
     let (turns, by) = told(r, all)
     Track { name: name.clone(), round: true, seconds: steps / EACH, speed, lands: 0.0, moments: moments + 1, sink: 0.0, held: with_hands(r, [], with), turns, by }
 }
