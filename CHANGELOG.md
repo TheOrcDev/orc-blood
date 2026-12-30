@@ -12,6 +12,13 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `orc make` and `orc move` tell all that is wrong with the movements in one run: every wrong name or number in the keys once, and every arm or leg that is too short at its worst moment, clip after clip. Before, each run told only the first. Their numbers have three digits, and the highest speed they name for a gait is one that works.
 
+## 0.5.1 (2026-12-30)
+
+### Mended
+
+- The example warrior strikes more like a person: at the hit the arms reach ahead instead of hanging at the ribs, the upper hand slides down the shaft until just before it, and the body sinks a little longer after it. Its test now asks for that.
+- `orc move`: while clips stay from the source, the list of which joints are arms keeps the source's arms beside the new ones. Before, a figure that named only one arm made the check silent about the other.
+
 ## 0.5.0 (2026-12-30)
 
 ### New

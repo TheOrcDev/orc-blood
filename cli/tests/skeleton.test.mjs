@@ -487,6 +487,23 @@ test('decodeMoves rejects truncated, non-finite, duplicate, or out-of-range move
   assert.throws(() => decodeMoves(makeMovesBin([{ ...good, tracks: [{ joint: 0, quat: [[0, 0, 0, 0], [0, 0, 0, 1]] }] }]), 2), /turn that is none/);
 });
 
+test('while a clip stays from the source, so do its arms beside the new ones', () => {
+  const limb = (side, i) => [{ name: `upper.${side}`, translation: [0, 1, 0], children: [i + 1] }, { name: `lower.${side}`, translation: [0, -0.3, 0], children: [i + 2] }, { name: `hand.${side}`, translation: [0, -0.3, 0] }];
+  const nodes = [{ name: 'chest', children: [1, 4] }, ...limb('L', 1), ...limb('R', 4)], left = [1, 2, 3], right = [4, 5, 6];
+  const arms = (clip, said, told) => {
+    const sk = readSkeleton(minimalSkinned({ nodes, joints: [0, 1, 2, 3, 4, 5, 6], animations: [{ name: clip, samplers: [], channels: [] }] }).bytes), at = (i) => sk.joints.findIndex((j) => j.name === nodes[i].name);
+    if (said) sk.json.skins[0].extras = { arms: said };
+    const wave = { name: 'Wave', seconds: 1, moments: 2, tracks: [{ joint: at(4), quat: [[0, 0, 0, 1], [0, Math.SQRT1_2, 0, Math.SQRT1_2]] }] };
+    return readGlb(applyMoves(sk, makeMovesBin([wave], told.map((arm) => arm.map(at)))).bytes).json.skins[0].extras?.arms;
+  };
+  assert.deepEqual(arms('Walk', [left, right], [right]), [right, left]);
+  assert.deepEqual(arms('Walk', [left, [0, 4, 5]], [right]), [right, left], 'an arm that shares a joint with a new one is told anew');
+  assert.deepEqual(arms('Walk', [left, right], []), [left, right]);
+  assert.deepEqual(arms('Walk', null, [right]), [right]);
+  assert.deepEqual(arms('Walk', [left, [4, 5, 99]], [right]), [right], 'a list that can\'t be right tells nothing');
+  assert.deepEqual(arms('Wave', [left, right], [right]), [right], 'nothing stays');
+});
+
 test('which joints are arms goes into the file as numbers of its skin, and an arm that the skin lacks a joint of stays out', () => {
   const nodes = [{ name: 'upper', translation: [0, 1, 0], children: [1] }, { name: 'lower', translation: [0, -0.3, 0], children: [2] }, { name: 'hand', translation: [0, -0.3, 0] }];
   const arms = (joints, told) => {

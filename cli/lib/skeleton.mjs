@@ -1,7 +1,7 @@
 // Reads a .glb with a skeleton once, safely and capped, and writes a new .glb with animations added.
 // Keeps every mesh, material, skin and what asset says of copyright, author and licence untouched; replaces animations cleanly with 4-byte aligned data.
 import { plainly } from './apart.mjs';
-import { feetSaid } from './moves-check.mjs';
+import { armsSaid, feetSaid } from './moves-check.mjs';
 import { stopped } from './say.mjs';
 
 /** Stands in every model that orc move wrote. */
@@ -816,10 +816,12 @@ export function applyMoves(skeleton, movesBytes) {
     const feet = [...new Set([...(stays ? said : []), ...footNodes.map((n) => skin0.joints.indexOf(n)).filter((i) => i >= 0)])].sort((a, b) => a - b);
     skin0.extras = { ...(isPlain(skin0.extras) ? skin0.extras : {}), feet };
   }
-  // and which are arms: the figure's own lines say it. One of which the skin doesn't have every joint is left out
+  // and which are arms: the figure's own lines say it. One of which the skin doesn't have every joint is left out.
+  // While clips stay from the source, so do its arms, but not one that shares a joint with a new one: that is the same arm, told anew.
   if (doc.skins?.length && arms.length) {
     const skin0 = doc.skins[0], worn = arms.map((arm) => arm.map((j) => skin0.joints.indexOf(joints[j].node))).filter((arm) => arm.every((i) => i >= 0));
-    if (worn.length) skin0.extras = { ...(isPlain(skin0.extras) ? skin0.extras : {}), arms: worn };
+    const taken = new Set(worn.flat()), kept = stays ? armsSaid(doc).map((arm) => arm.map((n) => skin0.joints.indexOf(n))).filter((arm) => !arm.some((i) => taken.has(i))) : [];
+    if (worn.length) skin0.extras = { ...(isPlain(skin0.extras) ? skin0.extras : {}), arms: [...worn, ...kept].slice(0, 16) };
   }
 
   // Keep existing animations from the source file; replace any with the same name and say so.
