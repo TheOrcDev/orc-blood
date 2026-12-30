@@ -5,14 +5,34 @@ import { STEPS, readNumbers } from '../web/game.js';
 import { Player } from '../web/play.js';
 import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader } from './project.mjs';
+import { written, proveSave } from './prove-save.mjs';
 import { stopped } from './say.mjs';
+import { heaviestModels, weighModels } from './weight.mjs';
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
 /** The second game is drawn in each step of the first second, then in every so many, and at the end. */
 const LOOKS = 7;
 
+/** Formats extra live-WASM and header-estimated model details for memory errors in `orc play`. */
+export function formatPlayMemory(e, { game = null, loadedFiles = [], level = 1, wasmBytes = undefined } = {}) {
+  if (!e?.memory) return '';
+  let extra = '';
+  const liveWasm = e.wasmBytes ?? wasmBytes ?? 0;
+  if (liveWasm > 0 && !/\b\d+\s*MB wasm\b/.test(e.message ?? '')) extra += ` (${Math.round(liveWasm / 1e6)} MB wasm)`;
+  const levelName = ['low', 'medium', 'high'][level] ?? 'medium';
+  if (e.file) {
+    const [est] = game && e.file.toLowerCase().endsWith('.glb') ? heaviestModels(weighModels(game, [e.file]), levelName, 1) : [];
+    extra += `; while delivering assets/${e.file}${est ? ` (estimated ${(est.bytes / 1e6).toFixed(1)} MB on ${levelName})` : ''}`;
+  }
+  if (game && loadedFiles.length) {
+    const [top] = heaviestModels(weighModels(game, loadedFiles), levelName, 1);
+    if (top) extra += `; heaviest loaded model: ${top.path} (estimated ${(top.bytes / 1e6).toFixed(1)} MB on ${levelName})`;
+  }
+  return extra;
+}
+
 /** Plays it here and now. { verdict, problems, judged, steps, numbers, watched, inputs, seconds } */
-async function playHere(game, module, play, beat, { name, watch = [], every = STEPS, auto = 0, order = false } = {}) {
+async function playHere(game, module, play, beat, { name, watch = [], every = STEPS, auto = 0, order = false, saves = false } = {}) {
   /** Reads a file, and says before that it is being loaded: loading has a limit of its own. */
   const load = (file) => { Atomics.store(beat, 1, 1); parentPort.postMessage({ file }); return files.read(file); };
   const problems = [], watched = [], inputs = [], files = reader(game), at = (line) => (line ? `${name}:${line}` : name);
@@ -52,6 +72,8 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       for (const f of waiting) if (!spare.has(f)) { needed.push([f, two.steps]); waiting.delete(f); }
     };
     const began = one.memory();
+    const checking = saves && two.about.saves && !play.scene;
+    let look;
     if (auto && !one.auto()) throw stopped('this game has no player of its own', 'Export orc_auto (cli/CONTRACT.md), or write a play.');
     let text = '', numbers = {};
     for (let n = 0; ; n++) {
@@ -61,6 +83,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       Atomics.store(beat, 1, 0);
       // The very first picture is shown before the first step.
       if (!n) readWords(two.words());
+      if (checking && n && n % STEPS === 0) written(two);
       text = one.numbersText();
       if (!same(text)) break;
       numbers = Object.fromEntries(readNumbers(text));
@@ -90,7 +113,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     // Once more at the very end, where the last step's picture would show.
     // It may want a file that nothing asked for before.
     if (!problems.length) { two.draw(640, 360, 1); sample(); same(one.numbersText()); await two.settle(load); }
-    for (const [name, { step, why }] of one.unheard) problems.push({ where: why === 'form' ? 'orc_heard' : `the sound ${name}`, ...({
+    for (const [name, { step, why }] of one.unheard) problems.push({ where: why === 'form' ? 'orc_heard' : name.startsWith('mix.') ? `the channel ${name.slice(4)}` : `the sound ${name}`, ...({
       __proto__: null,
       number: { what: `it was asked for in step ${step} with a loudness, pitch, place or reach that is infinite or no number`, fix: 'Something was divided by 0 there. The page leaves such a sound out.' },
       play: { what: `it is a loop, and step ${step} plays it once`, fix: 'Use s.hold in every step in which it is to be heard.' },
@@ -98,15 +121,26 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       none: { what: `it was asked for in step ${step}, and the game has none of that number`, fix: 'The first .sound(..) in `about` is .Own(0), the next .Own(1).' },
       many: { what: `with it, step ${step} asks for more than 64 sounds, and the rest is left out`, fix: 'Look for a sound inside a loop, or one that has no condition.' },
       unknown: { what: `it was asked for in step ${step}, and orc_sounds doesn't name it`, fix: 'Give it the name that stands there, or add it.' },
-      form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH` or `hold NAME LOUD PITCH`, with X Y Z REACH after it for a place. See "Sound" in CONTRACT.md.' },
+      channel: { what: `it names a channel in step ${step} that doesn't exist`, fix: 'Channels are sfx, music, dialogue and ambient.' },
+      form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH`, `hold NAME LOUD PITCH` (with X Y Z REACH for a place), or `mix CHANNEL LOUD`. See "Sound" in CONTRACT.md.' },
     }[why] ?? { what: `the game says that something is wrong with it in step ${step}: ${why}`, fix: 'Look for that word in the code that writes orc_heard.' }) });
+    if (checking && !problems.length) {
+      const text = written(two);
+      if (same(one.numbersText())) look = await proveSave(text, () => newGame(module, play), load);
+    }
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
-    return done(judged.length || auto ? 'pass' : 'void', { ...(order && { needed }), judged, sees: player.sees, numbers, memory: { began, ended: one.memory() } });
+    return done(judged.length || auto ? 'pass' : 'void', { ...(order && { needed }), judged, look, sees: player.sees, numbers, memory: { began, ended: one.memory() } });
   } catch (e) {
     if (!isGameError(e)) throw e;
     const line = e.line ?? player?.play.orders[player.order]?.line, held = input && one ? one.about.actions.filter((_, k) => input.held & (1 << k)).map((a) => a.name).join('+') : '';
-    problems.push(asProblem({ message: `${e.message}${e.kind === 'trap' ? ` (step ${one?.steps ?? 0}${held ? `, with ${held} held` : ''})` : ''}`, fix: e.fix }, at(line)));
+    const extra = formatPlayMemory(e, {
+      game,
+      loadedFiles: [...new Set([...one?.loadedFiles ?? [], ...two?.loadedFiles ?? []])],
+      level: play?.level ?? 1,
+      wasmBytes: (!one?.i.dead ? one?.memory() : 0) || (!two?.i.dead ? two?.memory() : 0) || 0,
+    });
+    problems.push(asProblem({ message: `${e.message}${e.kind === 'trap' ? ` (step ${one?.steps ?? 0}${held ? `, with ${held} held` : ''})` : ''}${extra}`, fix: e.fix }, at(line)));
     return done('fail', { judged: player?.judged ?? [], sees: player?.sees ?? [], numbers: null });
   }
 }

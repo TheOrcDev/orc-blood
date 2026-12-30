@@ -45,7 +45,13 @@ export class Host {
     this.textureCount = 0;
     this.bufferCount = 0;
     this.peakWaitingBytes = 0;
-    device.addEventListener('uncapturederror', ({ error }) => onProblem({ kind: 'card', text: error.message }));
+    this.oom = false;
+    device.addEventListener('uncapturederror', ({ error }) => {
+      if (this.oom) return;
+      const memory = error?.name === 'GPUOutOfMemoryError' || error?.constructor?.name === 'GPUOutOfMemoryError' || !!(globalThis.GPUOutOfMemoryError && error instanceof GPUOutOfMemoryError);
+      if (memory) this.oom = true;
+      onProblem({ kind: 'card', ...(memory && { memory: true }), text: error?.message || (memory ? 'out of graphics memory' : 'graphics card error') });
+    });
   }
   keep(ticket, bytes) { this.results.set(ticket, bytes); }
   get(id, kind) {
@@ -89,6 +95,7 @@ export class Host {
     this.textureCount = 0;
     this.bufferCount = 0;
     this.peakWaitingBytes = 0;
+    this.oom = false;
   }
   /** Live GPU memory: `textureBytes` (model/sampled pictures), `screenBytes` (render targets: depth, shadows, glow, reflections), `bufferBytes`, and `peakWaitingBytes` (largest command-stream hand-over). */
   memory() { return { textureBytes: this.textureBytes, screenBytes: this.screenBytes, bufferBytes: this.bufferBytes, textureCount: this.textureCount, bufferCount: this.bufferCount, peakWaitingBytes: this.peakWaitingBytes }; }

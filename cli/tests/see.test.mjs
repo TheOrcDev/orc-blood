@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
 import { cameras, emptiness } from '../lib/see.mjs';
+import { measure } from '../lib/sound.mjs';
 import { game, narrow, says } from './kit.mjs';
 import { APART, WINDOWS, importable, interrupt } from './windows.mjs';
 
@@ -496,6 +497,272 @@ test('orc_draw_stats reports light counts in orc see json and text output', asyn
     assert.equal(r.code, 1, JSON.stringify(r.json));
     assert.ok(says(r.json, null, /orc_draw_stats\.lights/), JSON.stringify(r.json));
   } finally { hb.end(); }
+});
+
+test('mixOffline: sample-for-sample parity without channels, measured ducking before/during/after speech with no clicks or clipping, inaudible speech ignored, and dialogue survives 30 SFX', async (t) => {
+  const soundSrc = fs.readFileSync(path.join(import.meta.dirname, '../web/sound.js'), 'utf8');
+  const browser = await launch(), page = await browser.newPage();
+  try {
+    const r = await page.evaluate(async (src) => {
+      const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      const mod = await import(url);
+      URL.revokeObjectURL(url);
+      const { RATE, COMPRESSOR, FADE, SOFT, SoundLog, clipSoundEvents, mixOffline } = mod;
+      const sine = (hz, sec, amp = 1, fade = 0) => Float32Array.from({ length: Math.round(RATE * sec) }, (_, i) => {
+        const t = i / RATE, env = fade ? Math.min(1, t / fade, (sec - (i + 1) / RATE) / fade) : 1;
+        return Math.sin(2 * Math.PI * hz * t) * amp * Math.max(0, env);
+      });
+      // Exact DFT magnitude (dB) at a target frequency over [fromSec, toSec] of channel 0.
+      const bandDb = (ch, hz, fromSec, toSec) => {
+        const a = Math.round(fromSec * RATE), b = Math.round(toSec * RATE), n = b - a;
+        let re = 0, im = 0;
+        for (let i = a; i < b; i++) {
+          const ph = 2 * Math.PI * hz * (i - a) / RATE;
+          re += ch[i] * Math.cos(ph);
+          im += ch[i] * Math.sin(ph);
+        }
+        const rms = Math.hypot(re, im) * Math.SQRT2 / n;
+        return 20 * Math.log10(rms + 1e-12);
+      };
+      const maxJump = (ch, fromSec, toSec) => {
+        const a = Math.max(1, Math.round(fromSec * RATE)), b = Math.min(ch.length, Math.round(toSec * RATE));
+        let m = 0;
+        for (let i = a; i < b; i++) m = Math.max(m, Math.abs(ch[i] - ch[i - 1]));
+        return m;
+      };
+      const cam = { eye: [0, 0, 0], ahead: [0, 0, -1], up: [0, 1, 0] };
+
+      // 1. Sample-for-sample parity against the v0.3.0 single-bus graph (no channels, no mix).
+      const renderRef = async (clip, bufs, dur) => {
+        const refCtx = new OfflineAudioContext(2, Math.round(dur * RATE), RATE);
+        const refEnd = refCtx.createDynamicsCompressor(), refOut = refCtx.createGain();
+        refOut.gain.value = 0.9;
+        for (const [k, v] of Object.entries(COMPRESSOR)) refEnd[k].value = v;
+        refOut.connect(refEnd); refEnd.connect(refCtx.destination);
+        const refBuf = (name) => { const raw = bufs.get(name), b = refCtx.createBuffer(1, raw.length, RATE); b.getChannelData(0).set(raw); return b; };
+        const refVoice = (buf) => { const s = refCtx.createBufferSource(), g = refCtx.createGain(), d = refCtx.createBiquadFilter(), p = refCtx.createStereoPanner(); s.buffer = buf; d.type = 'lowpass'; g.gain.value = 0; s.connect(d); d.connect(g); g.connect(p); p.connect(refOut); return { s, g, d, p }; };
+        for (const e of clip.plays) { const v = refVoice(refBuf(e.name)); v.s.playbackRate.value = e.pitch; v.d.frequency.value = e.open; v.p.pan.value = e.side; v.g.gain.setValueAtTime(e.gain, e.clipTime); v.s.start(e.clipTime); }
+        for (const h of clip.holds) {
+          const v = refVoice(refBuf(h.name));
+          v.s.loop = true;
+          v.s.playbackRate.value = h.init.pitch; v.d.frequency.value = h.init.open; v.p.pan.value = h.init.side;
+          v.s.playbackRate.setValueAtTime(h.init.pitch, h.clipStart); v.d.frequency.setValueAtTime(h.init.open, h.clipStart); v.p.pan.setValueAtTime(h.init.side, h.clipStart);
+          v.g.gain.setValueAtTime(0, h.clipStart); v.g.gain.setTargetAtTime(h.init.gain, h.clipStart, FADE);
+          v.s.start(h.clipStart, 0);
+          if (h.clipStop !== null && h.clipStop < dur) { v.g.gain.setTargetAtTime(0, h.clipStop, FADE); v.s.stop(h.clipStop + FADE * 7); }
+        }
+        return refCtx.startRendering();
+      };
+      const diffBuffers = (x, y) => {
+        let m = 0;
+        for (let c = 0; c < 2; c++) {
+          const a = x.getChannelData(c), b = y.getChannelData(c);
+          for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i]));
+        }
+        return m;
+      };
+      const plainList = [{ name: 'hum', loops: true, vary: 0 }, { name: 'hit', loops: false, vary: 0 }];
+      const plainBufs = new Map([['hum', sine(220, 1, 0.5)], ['hit', sine(500, 0.25, 0.6, 0.01)]]);
+      // 1a. Non-overlapping fixture (loop stops before 3D one-shots): exact bit-for-bit equality (maxAbsDiff === 0).
+      const soloLog = new SoundLog(plainList, 60);
+      for (let step = 1; step <= 120; step++) {
+        let lines = '';
+        if (step <= 20) lines += 'hold hum 0.45 1\n';
+        if (step === 70) lines += 'play hit 0.8 1 3 0 -5 25\n';
+        if (step === 95) lines += 'play hit 0.6 1.2 -4 0 -8 25\n';
+        soloLog.record(lines, step, () => cam);
+      }
+      const soloClip = clipSoundEvents(soloLog.events, { begin: 0, duration: 2.0, stepRate: 60 });
+      const soloDiff = diffBuffers(await mixOffline(soloClip, { list: plainList, buffers: plainBufs, duration: 2.0 }), await renderRef(soloClip, plainBufs, 2.0));
+      // 1b. Overlapping fixture (loop + simultaneous 3D one-shots): measure against same-reference control (WebAudio may sum simultaneous inputs in pointer order to 1 float32 ULP).
+      const plainLog = new SoundLog(plainList, 60);
+      for (let step = 1; step <= 90; step++) {
+        let lines = 'hold hum 0.45 1\n';
+        if (step === 10) lines += 'play hit 0.7 1\n';
+        if (step === 20) lines += 'play hit 0.8 1 3 0 -5 25\n';
+        if (step === 35) lines += 'play hit 0.6 1.2 -4 0 -8 25\n';
+        plainLog.record(lines, step, () => cam);
+      }
+      const plainClip = clipSoundEvents(plainLog.events, { begin: 0, duration: 1.5, stepRate: 60 });
+      const gotPlain = await mixOffline(plainClip, { list: plainList, buffers: plainBufs, duration: 1.5 });
+      const ref1 = await renderRef(plainClip, plainBufs, 1.5), ref2 = await renderRef(plainClip, plainBufs, 1.5);
+      const overlapDiff = diffBuffers(gotPlain, ref1), refSelfDiff = diffBuffers(ref1, ref2);
+
+      // 2. Measured ducking before / during / after speech, plus channel mix scaling, no clicks, no clipping.
+      const mixList = [
+        { name: 'music', loops: true, vary: 0, channel: 'music' },
+        { name: 'radio', loops: false, vary: 0, channel: 'dialogue' },
+        { name: 'hit', loops: false, vary: 0, channel: 'sfx' },
+      ];
+      const duckBufs = new Map([
+        ['music', sine(220, 1, 0.4)],
+        ['radio', sine(1100, 1.2, 0.4, 0.015)],
+        ['hit', sine(200, 1.0, 0.3, 0.01)],
+      ]);
+      const renderScenario = async (stepsFn, duration) => {
+        const log = new SoundLog(mixList, 60);
+        for (let step = 1; step <= Math.round(duration * 60); step++) log.record(stepsFn(step), step, () => cam);
+        return mixOffline(clipSoundEvents(log.events, { begin: 0, duration, stepRate: 60 }), { list: mixList, buffers: duckBufs, duration });
+      };
+      const ducked = await renderScenario((s) => `hold music 1 1\n${s === 60 ? 'play radio 1 1\n' : ''}`, 4.6);
+      const d0 = ducked.getChannelData(0), d1 = ducked.getChannelData(1);
+      const duckLevels = {
+        before: bandDb(d0, 220, 0.3, 0.8),
+        during: bandDb(d0, 220, 1.4, 2.0),
+        after: bandDb(d0, 220, 3.8, 4.4),
+        speechDuring: bandDb(d0, 1100, 1.4, 2.0),
+        attackJump: maxJump(d0, 0.98, 1.25),
+        releaseJump: maxJump(d0, 2.15, 2.65),
+        samples0: Array.from(d0.subarray(0, 1)),
+        ch0Len: d0.length,
+      };
+      // Also measure exact peak & clipping counts using the same rule as cli/lib/sound.mjs `measure`.
+      const peakClip = (ch) => {
+        let peak = 0, clipped = 0, odd = 0, row = 0;
+        for (let i = 0; i < ch.length; i++) {
+          const a = Math.abs(ch[i]);
+          if (!Number.isFinite(a)) { odd += 1; continue; }
+          if (a > peak) peak = a;
+          row = a >= 0.999 ? row + 1 : 0;
+          if (row >= 3) clipped += row === 3 ? 3 : 1;
+        }
+        return { peak, clipped, odd };
+      };
+      duckLevels.ch0 = peakClip(d0);
+      duckLevels.ch1 = peakClip(d1);
+
+      // 3. Independent channel mix scaling (mix music 0.5 -> -6 dB).
+      const halfMusic = await renderScenario(() => 'hold music 1 1\nmix music 0.5\n', 1.2);
+      const halfMusicDb = bandDb(halfMusic.getChannelData(0), 220, 0.3, 0.9);
+
+      // 4. Far speech (beyond 2x reach -> gain 0) and muted dialogue channel (mix dialogue 0) do NOT duck music.
+      const farSpeech = await renderScenario((s) => `hold music 1 1\n${s === 60 ? 'play radio 1 1 0 0 -60 25\n' : ''}`, 2.5);
+      const mutedSpeech = await renderScenario((s) => `hold music 1 1\nmix dialogue 0\n${s === 60 ? 'play radio 1 1\n' : ''}`, 2.5);
+      const farDuring = bandDb(farSpeech.getChannelData(0), 220, 1.4, 2.0);
+      const mutedDuring = bandDb(mutedSpeech.getChannelData(0), 220, 1.4, 2.0);
+
+      // 5. Quiet dialogue survives 30 simultaneous loud SFX in mixOffline.
+      const busy = await renderScenario((s) => {
+        let lines = s === 12 ? 'play radio 0.25 1\n' : '';
+        if (s >= 18 && s < 48) lines += 'play hit 1 1\n';
+        return lines;
+      }, 1.6);
+      const busySpeechDb = bandDb(busy.getChannelData(0), 1100, 0.8, 1.25);
+      const busyClip = peakClip(busy.getChannelData(0));
+
+      return { soloDiff, overlapDiff, refSelfDiff, duckLevels, halfMusicDb, farDuring, mutedDuring, busySpeechDb, busyClip };
+    }, soundSrc);
+
+    // Non-overlapping plain game is bit-exact sample-for-sample (0.0); overlapping matches same-reference WebAudio float-summing control.
+    t.diagnostic(`soloDiff=${r.soloDiff} overlapDiff=${r.overlapDiff} refSelfDiff=${r.refSelfDiff} music(dB): before=${r.duckLevels.before.toFixed(2)} during=${r.duckLevels.during.toFixed(2)} after=${r.duckLevels.after.toFixed(2)} speech=${r.duckLevels.speechDuring.toFixed(2)} half=${r.halfMusicDb.toFixed(2)} far=${r.farDuring.toFixed(2)} muted=${r.mutedDuring.toFixed(2)} busySpeech=${r.busySpeechDb.toFixed(2)} jumps=${r.duckLevels.attackJump.toFixed(4)}/${r.duckLevels.releaseJump.toFixed(4)} peak=${r.duckLevels.ch0.peak.toFixed(3)} clipped=${r.duckLevels.ch0.clipped}`);
+    assert.equal(r.soloDiff, 0, `expected bit-identical non-overlapping parity, got soloDiff=${r.soloDiff}`);
+    assert.ok(r.overlapDiff <= Math.max(r.refSelfDiff, 1e-6), `overlapping diff ${r.overlapDiff} exceeded control ${r.refSelfDiff}`);
+
+    // Ducking levels before / during / after speech, no clicks, no clipping.
+    const dropDb = r.duckLevels.during - r.duckLevels.before;
+    const recoverDiff = Math.abs(r.duckLevels.after - r.duckLevels.before);
+    assert.ok(dropDb < -10 && dropDb > -13.5, `expected ~-12 dB music ducking, got ${dropDb.toFixed(2)} dB (before=${r.duckLevels.before.toFixed(2)}, during=${r.duckLevels.during.toFixed(2)})`);
+    assert.ok(recoverDiff < 0.8, `expected music to recover within 0.8 dB, got diff ${recoverDiff.toFixed(2)} dB (before=${r.duckLevels.before.toFixed(2)}, after=${r.duckLevels.after.toFixed(2)})`);
+    assert.ok(r.duckLevels.speechDuring > -18, `expected audible speech during ducking, got ${r.duckLevels.speechDuring.toFixed(2)} dB`);
+    assert.ok(r.duckLevels.attackJump < 0.12 && r.duckLevels.releaseJump < 0.12, `click detected: attackJump=${r.duckLevels.attackJump}, releaseJump=${r.duckLevels.releaseJump}`);
+    assert.equal(r.duckLevels.ch0.clipped, 0);
+    assert.equal(r.duckLevels.ch1.clipped, 0);
+    assert.equal(r.duckLevels.ch0.odd, 0);
+    assert.ok(r.duckLevels.ch0.peak < 1 && r.duckLevels.ch1.peak < 1);
+
+    // Independent channel mix scaling (-6 dB at 0.5).
+    const halfDrop = r.halfMusicDb - r.duckLevels.before;
+    assert.ok(Math.abs(halfDrop - -6.02) < 0.5, `expected ~-6 dB for mix music 0.5, got ${halfDrop.toFixed(2)} dB`);
+
+    // Far speech and mix dialogue 0 leave music untouched.
+    assert.ok(Math.abs(r.farDuring - r.duckLevels.before) < 0.2, `far speech ducked music: ${r.farDuring} vs ${r.duckLevels.before}`);
+    assert.ok(Math.abs(r.mutedDuring - r.duckLevels.before) < 0.2, `muted dialogue ducked music: ${r.mutedDuring} vs ${r.duckLevels.before}`);
+
+    // Quiet dialogue survives 30 simultaneous loud SFX without being cut off or clipping.
+    assert.ok(r.busySpeechDb > -32, `dialogue was cut off by 30 SFX: ${r.busySpeechDb.toFixed(2)} dB`);
+    assert.equal(r.busyClip.clipped, 0);
+  } finally { await browser.close(); }
+});
+
+test('orc see --film --sound: channels, --sound-events mix lines, mid-clip parity with music turned down, and speech ducking', async () => {
+  const MIX_EXPORTS = `
+@export("orc_sounds")
+pub fn c_sounds(mut out: [u8]) -> u32 {
+    copy_out(mut out, r#"[{"name":"music","loops":true,"vary":0,"channel":"music"},{"name":"radio","loops":false,"vary":0,"channel":"dialogue"}]"#)
+}
+@export("orc_sound")
+pub fn c_sound(i: u32, mut out: [f32]) -> u32 {
+    let n = if i == 0 { 48000u64 } else { 57600u64 }
+    if out.len() >= n {
+        for k in 0..n {
+            let t = k.to_f32() / 48000.0
+            let fade = if i == 0 { 1.0f32 } else { (t / 0.015).min(((n.to_f32() / 48000.0) - t) / 0.015).min(1.0).max(0.0) }
+            let hz = if i == 0 { 220.0f32 } else { 1100.0f32 }
+            out[k] = (t * std.f32.TAU * hz).sin() * 0.4 * fade
+        }
+    }
+    n.to_u32()
+}
+@export("orc_heard")
+pub fn c_heard(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let text = "hold music 1 1\\n"
+    if g.x > 0.0 && g.steps <= 150 { text.push("mix music 0.35\\n") }
+    if g.x == 0.0 && g.steps == 60 { text.push("play radio 1 1\\n") }
+    std.hot.box_put(h, move g)
+    copy_out(mut out, text)
+}
+@export("orc_words")`;
+
+  const m = game(({ swap, write }) => {
+    swap('game/web.blood', '@export("orc_words")', MIX_EXPORTS);
+    write('plays/duck.play', 'wait 270\nexpect state = playing\n');
+    write('plays/mix.play', 'hold right 1\nwait 210\nexpect state = playing\n');
+  });
+  // Helper: decode WebM audio and compute 220 Hz music band dB over windows plus measure() clipping check.
+  const inspectWebm = async (bytes, windows) => {
+    const browser = await launch(), page = await browser.newPage();
+    try {
+      const { ch0, bands } = await page.evaluate(async ([b64, wins]) => {
+        const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const ctx = new OfflineAudioContext(2, 1, 48000);
+        const buf = await ctx.decodeAudioData(bin.buffer);
+        const c0 = buf.getChannelData(0), rate = buf.sampleRate;
+        const bands = wins.map(([hz, from, to]) => {
+          const a = Math.round(from * rate), b = Math.min(c0.length, Math.round(to * rate)), n = Math.max(1, b - a);
+          let re = 0, im = 0;
+          for (let i = a; i < b; i++) { const ph = 2 * Math.PI * hz * (i - a) / rate; re += c0[i] * Math.cos(ph); im += c0[i] * Math.sin(ph); }
+          return 20 * Math.log10(Math.hypot(re, im) * Math.SQRT2 / n + 1e-12);
+        });
+        return { ch0: Array.from(c0), bands };
+      }, [bytes.toString('base64'), windows]);
+      return { m: measure(Float32Array.from(ch0)), bands };
+    } finally { await browser.close(); }
+  };
+  try {
+    // 1. Film with speech ducking: music drops during speech and recovers cleanly after, with zero clipping.
+    const duckRes = await m.orc('see', 'duck', '--film', '--sound', '--for', '4.4s', '--size', '160x90', '--out', 'duck.webm', '--json');
+    assert.equal(duckRes.code, 0, JSON.stringify(duckRes.json));
+    const duck = await inspectWebm(m.read('duck.webm'), [[220, 0.3, 0.8], [220, 1.4, 2.0], [220, 3.7, 4.3]]);
+    assert.equal(duck.m.clipped, 0, JSON.stringify(duck.m));
+    assert.ok(duck.bands[1] - duck.bands[0] < -9.5, `expected music ducking in film: ${duck.bands}`);
+    assert.ok(Math.abs(duck.bands[2] - duck.bands[0]) < 1.2, `expected music recovery in film: ${duck.bands}`);
+
+    // 2. Same second in a film from 0s and one starting at 1s while music is turned down, plus --sound-events mix lines and return to 1.0 after step 150.
+    const fullRes = await m.orc('see', 'mix', '--film', '--sound', '--sound-events', 'mix-events.json', '--for', '3.4s', '--size', '160x90', '--out', 'mix-full.webm', '--json');
+    assert.equal(fullRes.code, 0, JSON.stringify(fullRes.json));
+    const midRes = await m.orc('see', 'mix', '--film', '--sound', '--at', '1s', '--for', '1.2s', '--size', '160x90', '--out', 'mix-mid.webm', '--json');
+    assert.equal(midRes.code, 0, JSON.stringify(midRes.json));
+
+    const ev = JSON.parse(m.read('mix-events.json').toString());
+    const mixEv = ev.events.filter((e) => e.kind === 'mix');
+    assert.deepEqual(mixEv.map((e) => [e.step, e.channel, e.loud]), [[1, 'music', 0.35], [151, 'music', 1]], JSON.stringify(mixEv));
+
+    const full = await inspectWebm(m.read('mix-full.webm'), [[220, 1.3, 1.9], [220, 2.8, 3.3]]);
+    const mid = await inspectWebm(m.read('mix-mid.webm'), [[220, 0.3, 0.9]]);
+    assert.ok(Math.abs(full.bands[0] - mid.bands[0]) < 1.0, `mid-clip at 1s should match full film at same second: full=${full.bands[0].toFixed(2)} dB vs mid=${mid.bands[0].toFixed(2)} dB`);
+    assert.ok(full.bands[1] - full.bands[0] > 7.5, `expected full music after mix omitted (step 151): ${full.bands}`);
+  } finally { m.end(); }
 });
 
 test('orc see reports drawn.memory and ranks only loaded .glb models', async () => {

@@ -84,6 +84,14 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         else if !by.is_empty() { complain(mut why, "The lamp at \"${b.joint}\" is carried by a figure that $by. $WHY") }
     }
     p.borne.retain { b => !odd_lamp(b.lamp) && odd_actor(b.by).is_empty() }
+    for s in p.sweeps {
+        if !whole3(s.base) || !whole3(s.tip) || !whole(s.bright) {
+            complain(mut why, "The sweep at \"${s.joint}\" runs from ${say(s.base)} to ${say(s.tip)} and is ${s.bright} bright. $WHY")
+        } else if !odd_actor(s.by).is_empty() {
+            complain(mut why, "The sweep at \"${s.joint}\" goes with a figure that ${odd_actor(s.by)}. $WHY")
+        }
+    }
+    p.sweeps.retain { s => whole3(s.base) && whole3(s.tip) && whole(s.bright) && odd_actor(s.by).is_empty() }
     for s in p.sprites_on {
         let by = odd_actor(s.by)
         if odd_sprite(s.sprite) { complain(mut why, "The ${s.sprite.look} at \"${s.joint}\" of a figure is at ${say(s.sprite.at)} from it, comes from ${say(s.sprite.tail)}, is ${s.sprite.size} big and ${s.sprite.bright} bright. $WHY") }
@@ -152,7 +160,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     if p.wet is .Some(w) && !(whole(w.level) && whole(w.much)) { complain(mut why, "The picture's `wet` floor lies at ${w.level} and is ${w.much} wet. $WHY") ; p.wet = .None }
     if p.beams is .Some(b) && !(whole(b.much) && whole(b.reach)) { complain(mut why, "The picture's `beams` are ${b.much} thick and reach ${b.reach} m. $WHY") ; p.beams = .None }
     if p.reflect is .Some(r) && !(whole(r.mix) && whole(r.bright) && whole(r.yaw)) { complain(mut why, "The picture's `reflect` mixes by ${r.mix}, is ${r.bright} bright and turned by ${r.yaw}. $WHY") ; p.reflect = .None }
-    if p.sea is .Some(s) && !(whole(s.level) && whole(s.waves) && whole(s.clear)) { complain(mut why, "The picture's `sea` stands at ${s.level}, with waves of ${s.waves} and ${s.clear} metres clear. $WHY") ; p.sea = .None }
+    if p.sea is .Some(s) && !(whole(s.level) && whole(s.waves) && whole(s.clear) && whole(s.foam)) { complain(mut why, "The picture's `sea` stands at ${s.level}, with waves of ${s.waves}, ${s.clear} metres clear and foam ${s.foam}. $WHY") ; p.sea = .None }
     if !whole3(p.sun) { complain(mut why, "The picture's `sun` is ${say(p.sun)}. $WHY") ; p.sun = UP }
     if p.words.is_odd() { complain(mut why, "A text, a box or a bar in the picture has a place or a size that is infinite or no number. $WHY") }
     why
