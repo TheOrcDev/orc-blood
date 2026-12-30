@@ -458,6 +458,7 @@ function live(o, cover, again = false) {
   const fall = (screen, may = true) => {
     if (!here()) return;
     if (dev || !may || !falls.may()) { stop(screen.title, screen.text, screen.link); return; }
+    performance.mark('orc-fell', { detail: `${screen.title}\n${screen.text}` });      // orc publish finds it here, though the game goes on
     cover.end();
     end();
     rise(ref.level, screen).catch((e) => { note(plain(e)); stop(screen.title, screen.text, screen.link); });
