@@ -14,7 +14,6 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Eyes` checks a view cone and line of sight. Walls halve the range of a `kit.Noise`. A `kit.Memory` remembers a sighting, noise or warning until it fades.
 - `kit.first_person(hero, level)` makes a `kit.FirstPerson` camera for a walker. It reports footfalls and landings. `eye.ray()` keeps the same aim with head bob on or off.
 - `kit.breath(seconds)` limits sprint time. After running out, a walker has to recover 35% before sprinting again.
-- `kit.heightfield` gives ground height, surface normals and hits from a grid of heights.
 - `kit.Ease` and `Turn.mix` (`kit/ease.blood`): easing curves (`Linear`, `Smooth`, `In`, `Out`, `InOut`) for `Vec3.mix`, `Camera.mix`, `Color.mix` and shortest-arc `Turn.mix`. Games that do not use them stay as before.
 - `kit.cues(long, items)`: deterministic timed `Mark` sequences counted in integer steps (`step`, `advance`, `active`, `progress`, `seek`, `snapshot`, `restore` and `cues_loop`). Games that do not use them stay as before.
 - `kit.wall_jump()` lets a walker jump off a wall, keeping speed along it. Another jump needs a landing or a different solid facing another way. Keep the solids in the same order.
