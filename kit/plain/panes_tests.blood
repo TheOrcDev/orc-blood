@@ -1,0 +1,50 @@
+namespace plain
+
+test "glass goes from far to near across meshes and reverses with the camera" {
+    let draws = [Draw { first: 0, count: 3, mesh: 4, casting: 0 }, Draw { first: 3, count: 2, mesh: 8, casting: 0 }]
+    let blocks: Vec<Block> = []
+    for (x, z) in [(0.0f32, 4.0f32), (0.0, -4.0), (0.0, -2.0), (9.0, 0.0), (0.0, -2.0)] {
+        blocks.push(block_of(kit.Thing { shape: .Box, at: kit.vec3(x, 0.0, z) }, UNIT))
+    }
+    let whose = [0u64, 1, 4, 3, 2]
+    let front = kit.camera(kit.vec3(0.0, 0.0, 10.0), kit.Vec3 {}, 70.0)
+    let back = kit.camera(kit.vec3(0.0, 0.0, -10.0), kit.Vec3 {}, 70.0)
+    let seen = [true, true, true, true, true]
+    // 4 and 2 have equal depth. In the picture 4 came first.
+    assert [d.first for d in glass_in_order(draws, seen, blocks, whose, front, [])] == [1, 4, 2, 3, 0]
+    // Looking back, 3 and 4 share a draw.
+    assert [d.first for d in glass_in_order(draws, seen, blocks, whose, back, [])] == [0, 3, 2, 1]
+    let some = glass_in_order(draws, [false, true, true, false, false], blocks, whose, front, [])
+    assert some.len() == 1 && some[0].first == 1 && some[0].count == 2
+}
+
+test "the back of a sheet is drawn in the light, the depth and the mirror, also on glass" {
+    let m = a_model()
+    m.materials[1].double_sided = true
+    let parts = pieces(m)
+    assert parts.len() == 2 && !parts[0].both && parts[1].both
+    for glass in [false, true] {
+        let p = Painter.new(1)
+        p.prepare([])
+        if glass { m.materials[1].alpha = .Blend }
+        p.model(0, m)
+        let q = kit.Picture.new()
+        q.camera = kit.camera(kit.vec3(0.0, 1.0, 20.0), kit.Vec3 {}, 50.0)
+        q.wet = .Some(kit.Wet { level: 0.0, much: 1.0 })
+        q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+        let uses = [c.words[0] for c in painted(mut p, q, 640, 360) if c.code == 13]
+        assert uses.contains(PIPELINES + THING)
+        assert uses.contains(BOTH + GLASS) == glass
+        for pass in [FORM, THING, THING_ALONE] { assert uses.contains(BOTH + pass) != glass }
+    }
+}
+test "negative thing sizes keep the front and mirrored nodes reverse their indices" {
+    let m = a_model()
+    m.materials[1].double_sided = true
+    m.nodes[0].rest.scale.x = -2.0
+    assert pieces(m)[1].indices == [2, 1, 0]
+    let t = kit.Thing { shape: .Model(0), at: kit.Vec3 {}, size: kit.vec3(-2.0, 3.0, 4.0) }
+    let b = std.bytes.Bytes.new()
+    assert thing_bytes(mut b, t, kit.Vec3 {})
+    assert float(b.view_of(), 0) == 2.0 && float(b.view_of(), 5) == 3.0 && float(b.view_of(), 10) == 4.0
+}

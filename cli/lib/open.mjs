@@ -13,6 +13,7 @@ import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, siz
 import { options, print, stopped, tell } from './say.mjs';
 export { me, quoted } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
+import { weightsOf, weightsScript } from './weight.mjs';
 
 export const help = `orc open [FOLDER] [--no-browser] [--port N] [--json]
   Play the game in your own browser: builds it, serves it on this computer only, and says its address.
@@ -53,6 +54,17 @@ from.addEventListener('broken', (e) => {
 /** Serves the game as it is at the moment: `now` has { wasm }. Gives { server, say }. */
 function serve(game, now, port) {
   const web = path.join(CLI, 'web'), listeners = new Set();
+  // Cache header-estimated .glb weights across HTTP requests; refresh only when .glb paths/sizes/mtimes change.
+  let cachedWeightsKey = null, cachedWeightsTag = '';
+  const weightsTag = () => {
+    const glbs = [...assetsOf(game)].filter(([f]) => f.toLowerCase().endsWith('.glb'));
+    const key = glbs.map(([f, at]) => { const st = fs.lstatSync(at, { throwIfNoEntry: false }); return `${f}:${st?.size ?? -1}:${st?.mtimeMs ?? -1}`; }).join('\0');
+    if (key !== cachedWeightsKey) {
+      cachedWeightsKey = key;
+      cachedWeightsTag = weightsScript(weightsOf(game, glbs.map(([f]) => f)));
+    }
+    return cachedWeightsTag;
+  };
   const server = http.createServer((ask, answer) => {
     const head = { 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin' };
     const send = (code, type, body) => { answer.writeHead(code, { ...head, 'content-type': type, 'content-length': Buffer.byteLength(body) }); answer.end(ask.method === 'HEAD' ? undefined : body); };
@@ -81,7 +93,7 @@ function serve(game, now, port) {
     if (!file) return send(404, 'text/plain', 'there is no such file');
     let body;
     try { body = fs.readFileSync(file); } catch { return send(404, 'text/plain', 'the file is just gone'); }
-    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm)).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
+    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm), weightsTag()).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
     return send(200, TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', body);
   });
   const say = (event, data = '') => { for (const l of listeners) l.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
