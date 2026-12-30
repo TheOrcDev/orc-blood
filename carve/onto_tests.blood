@@ -310,3 +310,70 @@ test "legs whose hips lie in one place are told apart by their feet, alike on bo
     assert r.pairs == 4
     for row in r.rows { if row.does == .Leg { for i in 0..4u64 { if std.text.contains(row.name, "leg$i") { assert row.pair == i } } } }
 }
+
+@derive(Copy)
+priv struct WithCollarbones { named: bool }
+impl Moves for WithCollarbones {
+    fn figure(f: Self) -> Option<Figure> {
+        .Some(Figure { lines: [
+            Line { name: "back", does: .Back, joints: ["Hips", "Chest"] },
+            Line { name: "arm.L", does: .Arm, joints: ["ArmL", "ForeL", "HandL"], blade: if f.named { "CollarL" } else { "" } },
+            Line { name: "arm.R", does: .Arm, joints: ["ArmR", "ForeR", "HandR"], blade: if f.named { "CollarR" } else { "" } },
+            Line { name: "leg.L", does: .Leg, joints: ["ThighL", "ShinL", "HeelL", "BallL"] },
+            Line { name: "leg.R", does: .Leg, joints: ["ThighR", "ShinR", "HeelR", "BallR"] },
+        ], moves: [.Rest("Idle")] })
+    }
+}
+/// A person in a file, with the inner ends of the collarbones at `inner` of the way out to the shoulders.
+priv fn collared(inner: f32) -> std.bytes.Bytes {
+    let joints: Vec<(i32, (f32, f32, f32), str)> = [(-1, (0.0, 0.90, 0.0), "Hips"), (0, (0.0, 1.24, 0.0), "Chest")]
+    for (side, s) in [(1.0f32, "L"), (-1.0, "R")] {
+        let n = joints.len().to_i32()
+        joints.push((1, (side * 0.20 * inner, 1.40, 0.0), "Collar$s"))
+        joints.push((n, (side * 0.20, 1.40, 0.0), "Arm$s"))
+        joints.push((n + 1, (side * 0.22, 1.12, -0.02), "Fore$s"))
+        joints.push((n + 2, (side * 0.23, 0.87, 0.02), "Hand$s"))
+        joints.push((0, (side * 0.10, 0.86, 0.0), "Thigh$s"))
+        joints.push((n + 4, (side * 0.10, 0.46, 0.02), "Shin$s"))
+        joints.push((n + 5, (side * 0.10, 0.08, -0.03), "Heel$s"))
+        joints.push((n + 6, (side * 0.10, 0.03, 0.10), "Ball$s"))
+    }
+    rest_bytes_of(joints.view_of())
+}
+test "a file's collarbone turns, and shoulder and hand go as on a figure without one" {
+    let raw = collared(0.15)
+    let sk = read_rest(raw.view_of())?
+    let rigs: Vec<Rig> = []
+    for named in [true, false] { if (WithCollarbones { named }).figure() is .Some(c) { let (r, _) = rig_onto(c, sk)? ; rigs.push(r) } }
+    let hold: Do = .Hold("arm.L", "Chest", (0.0, 0.42, 0.28))
+    let moves: Vec<Move> = [
+        .Go("Walk", .Walk, 1.3), .Go("Run", .Trot, 3.4), .GoWith("Carry", .Walk, 1.3, [hold.clone()]), .RestWith("Idle", [hold.clone()]),
+        .Act("Lift", 2.0, [Key { at: 0.6, does: [.Put("arm.L", (0.15, 1.80, 0.12)), .Put("arm.R", (0.05, 1.35, 0.35))] }, Key { at: 1.4, does: [.Free("arm.R")] }, Key { at: 1.9, does: [.Stand] }]),
+    ]
+    let most: f32 = 0.0
+    for m in moves {
+        let (a, b) = (moved(rigs[0], m.clone())?, moved(rigs[1], m.clone())?)
+        assert a.moments == b.moments
+        for k in 0..a.moments {
+            let (with, without) = (put_together(rigs[0], a, k), put_together(rigs[1], b, k))
+            for i in 0..rigs[0].names.len() {
+                let name = rigs[0].names[i].clone()
+                for j in 0..rigs[1].names.len() { if rigs[1].names[j] == name { assert with[i].p.distance(without[j].p) < 0.003 } }
+                if name == "CollarL" {
+                    // it stays as long as it is, and never leaves its place in the chest
+                    let chest = with[1]
+                    assert with[i].p.distance(chest.p.add(chest.q.of(v(rigs[0].bones[i].at).sub(v(rigs[0].bones[1].at))))) < 0.0005
+                    assert (with[i].p.distance(with[i + 1].p) - 0.17).abs() < 0.0005
+                    let up = std.f32.asin(held(chest.q.back().of(with[i + 1].p.sub(with[i].p)).y / 0.17, -1.0, 1.0)) * 57.29578
+                    most = high(most, up)
+                }
+            }
+        }
+    }
+    assert most > 10.0 && most < 20.0
+}
+test "a collarbone without a length is refused in words" {
+    let raw = collared(1.0)
+    let said = why_onto(WithCollarbones { named: true }, raw.view_of())
+    assert std.text.contains(said, "CollarL") && std.text.contains(said, "a collarbone has a length")
+}
