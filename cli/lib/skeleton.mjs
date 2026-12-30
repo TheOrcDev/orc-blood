@@ -1,6 +1,7 @@
 // Reads a .glb with a skeleton once, safely and capped, and writes a new .glb with animations added.
 // Keeps every mesh, material, skin and what asset says of copyright, author and licence untouched; replaces animations cleanly with 4-byte aligned data.
 import { plainly } from './apart.mjs';
+import { feetSaid } from './moves-check.mjs';
 import { stopped } from './say.mjs';
 
 /** Stands in every model that orc move wrote. */
@@ -738,10 +739,13 @@ export function applyMoves(skeleton, movesBytes) {
 
   // Record which skin joints are feet so orc model and moves-check know without guessing.
   // Include both heel and toe when both are held: external rigs often bind boot geometry to the ankle/foot bone.
-  if (doc.skins?.length && checkClips.length && checkClips.every((c) => c.round !== undefined)) {
+  // Clips that stay from the source may walk on feet that no new one holds. Then only a new clip that goes somewhere tells
+  // of feet, or that it has none: a wave of the hand doesn't. And those that the source names stay.
+  const stays = (doc.animations ?? []).some((a) => !checkClips.some((c) => c.name === a.name));
+  if (doc.skins?.length && checkClips.length && checkClips.every((c) => c.round !== undefined) && (!stays || checkClips.some((c) => c.speed > 0))) {
     const skin0 = doc.skins[0];
-    const footNodes = [...new Set(checkClips.flatMap((c) => c.held.filter((h) => h.on === undefined).map((h) => h.node)))];
-    const feet = footNodes.map((n) => skin0.joints.indexOf(n)).filter((i) => i >= 0).sort((a, b) => a - b);
+    const footNodes = checkClips.flatMap((c) => c.held.filter((h) => h.on === undefined).map((h) => h.node));
+    const feet = [...new Set([...(stays ? feetSaid(doc) ?? [] : []), ...footNodes.map((n) => skin0.joints.indexOf(n)).filter((i) => i >= 0)])].sort((a, b) => a - b);
     skin0.extras = { ...(isPlain(skin0.extras) ? skin0.extras : {}), feet };
   }
 
