@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Model and figure textures make room on the graphics card when over budget. Returning to a room restores them from the same files. No game changes needed.
 - `orc publish` shows how much loads before the first picture beside the size of the whole folder. The 30 MB warning follows the first picture. For models and figures of 10 MB or more together that the first picture can do without, `orc check` suggests a list for `.later`.
 - `.later(["cave.glb", "troll.glb"])` in `about`: these models and figures load while one plays, and the game begins without them. Is one needed before it is here, the game stands still for it and goes on where it was, never with a hole in the picture. Plays and `orc see` come out as before. Without it a game waits for all its files, as before. Did you change `game/web.blood` yourself, then add the export `orc_waits` from `.orc/upgrade/game/web.blood`.
 - What the camera can't see is no longer painted, neither in the picture nor in the mirror of a wet floor, and what is too far away to throw a shadow into the sun's shadow maps isn't drawn into them. Figures are tested in their pose, except those with morph targets. Things behind the camera still light and throw shadows, and pictures look as before. Nothing to change in `game/`. `orc see` says how many things were in sight; with `--json` it is `drawn.things`.

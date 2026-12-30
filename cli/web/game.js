@@ -237,6 +237,7 @@ export class Game {
     this.steps = 0;
     this.wanted = 0;
     this.files = [];
+    this.knownFiles = new Set();
     this.sounds = readSounds(this.i);
     /** What the last step asked to be heard, and how often each sound was begun since the start. */
     this.heard = '';
@@ -351,8 +352,8 @@ export class Game {
     for (let path; (path = this.i.text('orc_want', this.h, this.wanted)); this.wanted++) {
       if (!inside(path)) throw new GameError(`the game asks for the file ${path}`, 'Files are named from the folder assets/, with / between folders and without `..`.');
       out.push({ i: this.wanted, path });
-      this.files.push(path);
-      if (this.wanted > 10000) throw new GameError('the game asks for files without end', 'orc_want has to give nothing once `i` is past the last file.');
+      if (!this.knownFiles.has(path)) { this.knownFiles.add(path); this.files.push(path); }
+      if (out.length > 10000 || this.files.length > 10000) throw new GameError('the game asks for files without end', 'orc_want has to give nothing once `i` is past the last file.');
     }
     return out;
   }
