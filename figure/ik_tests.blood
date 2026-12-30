@@ -160,3 +160,35 @@ test "the sole rolls onto a ramp instead of changing its tilt all at once" {
     }
     assert last.z < -0.42
 }
+
+test "the height under a sole is the top of a solid, whichever way it is turned" {
+    let tilt = std.f32.PI / 6.0
+    let about_side = model.Quat { x: (tilt * 0.5).sin(), w: (tilt * 0.5).cos() }
+    let lying = model.Quat { z: (std.f32.PI * 0.25).sin(), w: (std.f32.PI * 0.25).cos() }
+    // a box tilted by 30 degrees: its top falls towards +z, and beside it is nothing
+    let slab: Floor = .Slab { middle: model.Vec3 {}, half: v3(1.0, 0.5, 2.0), turn: about_side }
+    for z in [-1.0f32, 0.0, 1.0] {
+        let .Some((y, up)) = slab.under(v3(0.3, 9.0, z)) else { assert false ; continue }
+        assert (y - (0.5 - z * tilt.sin()) / tilt.cos()).abs() < 0.0001
+        assert close(up, v3(0.0, tilt.cos(), tilt.sin()))
+    }
+    assert slab.under(v3(1.1, 9.0, 0.0)).is_none() && slab.under(v3(0.0, 9.0, 2.1)).is_none()
+    // a trunk that lies along x: flat ends stop where round ones go on
+    for round in [false, true] {
+        let trunk: Floor = .Rod { middle: v3(0.0, 0.3, 0.0), radius: 0.3, half: 1.0, turn: lying, round }
+        for (x, z, high) in [(0.5f32, 0.0f32, 0.6f32), (-0.9, 0.18, 0.54)] {
+            let .Some((y, up)) = trunk.under(v3(x, 9.0, z)) else { assert false ; continue }
+            assert (y - high).abs() < 0.0001
+            assert close(up, v3(0.0, (high - 0.3) / 0.3, z / 0.3))
+        }
+        let end = trunk.under(v3(1.18, 9.0, 0.0))
+        assert end.is_some() == round
+        if end is .Some((y, _)) { assert (y - 0.54).abs() < 0.0001 }
+        assert trunk.under(v3(0.0, 9.0, 0.31)).is_none()
+    }
+    // a stump that leans: its flat top
+    let stump: Floor = .Rod { middle: model.Vec3 {}, radius: 0.5, half: 0.4, turn: about_side, round: false }
+    let .Some((y, up)) = stump.under(v3(0.0, 9.0, 0.2)) else { assert false ; return }
+    assert (y - (0.4 - 0.2 * tilt.sin()) / tilt.cos()).abs() < 0.0001
+    assert close(up, v3(0.0, tilt.cos(), tilt.sin()))
+}
