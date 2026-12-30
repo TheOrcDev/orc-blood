@@ -154,3 +154,38 @@ test "daylight: sunset and sunrise handover moves sun smoothly while light stays
     // Pure function of hour: jumping hours back and forth gives identical bits.
     assert daylight(18.21, Day {}) == mid_dusk
 }
+
+test "daylight: where the sun stays low the night is still a night, and nothing jumps" {
+    for peak in [1.0f32, 3.0, 5.0, 6.0, 10.0, 18.0] {
+        let shape = Day { peak }
+        let midnight = daylight(0.0, shape)
+        assert midnight.sun == midnight.moon_dir && midnight.sun_color.b > 60 && midnight.stars > 0.7 && midnight.lamps == 1.0 && midnight.darkness > 0.8
+        let prev = daylight(0.0, shape)
+        for step in 1..=9600u32 {
+            let cur = daylight(step.to_f32() * 0.0025, shape)
+            assert prev.sun.far_from(cur.sun) < 0.12
+            for (a, b) in [(prev.sun_color, cur.sun_color), (prev.sky, cur.sky), (prev.horizon, cur.horizon)] {
+                assert (a.r.to_i32() - b.r.to_i32()).abs() < 9 && (a.g.to_i32() - b.g.to_i32()).abs() < 9 && (a.b.to_i32() - b.b.to_i32()).abs() < 9
+            }
+            prev = cur
+        }
+    }
+}
+
+test "daylight: no stars stand in a sky that is still bright" {
+    for h in [18.0f32, 18.2, 18.3, 5.7, 5.8] { assert daylight(h, Day {}).stars == 0.0 }
+    assert daylight(18.4, Day {}).stars < 0.1 && daylight(19.2, Day {}).stars > 0.7
+    // and the moon gives light soon after
+    assert daylight(18.8, Day {}).sun_color.b > 100
+}
+
+test "daylight: any number that is none or infinite is told" {
+    for bad in [std.f32.NAN, std.f32.INFINITY] {
+        for shape in [Day { peak: bad }, Day { turn: bad }, Day { ember: bad }, Day { cloudy: bad }] {
+            let p = Picture.new()
+            let cam = p.camera
+            p.daylight(12.0, shape)
+            assert !p.mend(cam).is_empty()
+        }
+    }
+}

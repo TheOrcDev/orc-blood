@@ -78,6 +78,8 @@ pub struct Daylight {
     pub phase: DayPhase
 }
 
+/// From this peak on degrees below the horizon are what they are.
+priv const DL_LOW_PEAK: f32 = 25.0
 /// Low horizon angle held all night when `Day.ember` is 1, degrees.
 priv const DL_EMBER_E: f32 = 8.0
 priv const DL_MOON: Color = Color { r: 138, g: 146, b: 182 }
@@ -148,7 +150,7 @@ priv fn dl_sky_color(e: f32, pm: f32) -> Color {
     ]
     let dusk: [(f32, Color); 6] = [
         (-14.0, rgb(0x070D20)),
-        (-6.0, rgb(0x1D2246)),
+        (-6.0, rgb(0x263672)),
         (0.0, rgb(0x2D4280)),
         (6.0, rgb(0x3858A2)),
         (18.0, rgb(0x366AB6)),
@@ -169,7 +171,7 @@ priv fn dl_horizon_color(e: f32, pm: f32) -> Color {
     ]
     let dusk: [(f32, Color); 6] = [
         (-14.0, rgb(0x16223C)),
-        (-6.0, rgb(0x6E4856)),
+        (-6.0, rgb(0x715E86)),
         (0.0, rgb(0xE8926A)),
         (6.0, rgb(0xEEB688)),
         (18.0, rgb(0xDFD0BC)),
@@ -179,7 +181,7 @@ priv fn dl_horizon_color(e: f32, pm: f32) -> Color {
 }
 
 priv fn dl_shade_at(e: f32) -> f32 {
-    dl_table_f32(e, [(-14.0, 0.30), (-6.0, 0.36), (0.0, 0.48), (6.0, 0.44), (18.0, 0.41), (36.0, 0.38)])
+    dl_table_f32(e, [(-14.0, 0.30), (-6.0, 0.46), (0.0, 0.48), (6.0, 0.44), (18.0, 0.41), (36.0, 0.38)])
 }
 
 /// Pulls a colour toward cool overcast grey while keeping its brightness.
@@ -233,8 +235,12 @@ pub fn daylight(hour: f32, shape: Day) -> Daylight {
     let real = peak * (((h - 6.0) / 24.0) * std.f32.TAU).sin()
     let ember_k = shape.ember.clamp(0.0, 1.0)
     let cloudy = shape.cloudy.clamp(0.0, 1.0)
-    let glow = ember_k * ((DL_EMBER_E - real) / 16.0).clamp(0.0, 1.0)
-    let e = if glow > 0.0 && ember_k >= 1.0 { DL_EMBER_E } else { real }
+    // Night comes by how deep the sun is. Where it stays low by day it stays shallow by night, too, so there each degree counts for more.
+    let depth = if real < 0.0 { real * (DL_LOW_PEAK / peak).max(1.0) } else { real }
+    let glow = ember_k * ((DL_EMBER_E - depth) / 16.0).clamp(0.0, 1.0)
+    let holds = glow > 0.0 && ember_k >= 1.0
+    let e = if holds { DL_EMBER_E } else { real }
+    let deep = if holds { DL_EMBER_E } else { depth }
     let az = if finite { std.f32.rem_euclid(90.0 + 15.0 * (h - 6.0), 360.0) } else { hour }
     let (er, ar) = (degrees(e), degrees(az))
     // +x east, +y up, +z south (so -z is north / ahead).
@@ -243,32 +249,32 @@ pub fn daylight(hour: f32, shape: Day) -> Daylight {
     let sun_dir = sun_raw.turned(shape.turn)
     let moon = moon_raw.turned(shape.turn)
     let sun = if !finite {
-        vec3(hour, shape.peak, shape.turn)
-    } else if e >= -1.0 {
+        vec3(std.f32.NAN, std.f32.NAN, std.f32.NAN)
+    } else if deep >= -1.0 {
         sun_dir
-    } else if e <= -6.0 {
+    } else if deep <= -6.0 {
         moon
     } else {
-        dl_handover_dir(sun_raw, moon_raw, dl_smooth((-1.0 - e) / 5.0)).turned(shape.turn)
+        dl_handover_dir(sun_raw, moon_raw, dl_smooth((-1.0 - deep) / 5.0)).turned(shape.turn)
     }
 
     let day = (er.sin() / degrees(12.0).sin()).clamp(0.0, 1.0)
-    let darkness = if e >= 2.0 { 0.0 } else { 0.86 * ((2.0 - e) / 14.0).clamp(0.0, 1.0) }
-    let lamps = ((5.0 - real) / 9.0).clamp(0.0, 1.0)
+    let darkness = if deep >= 2.0 { 0.0 } else { 0.86 * ((2.0 - deep) / 14.0).clamp(0.0, 1.0) }
+    let lamps = ((5.0 - depth) / 9.0).clamp(0.0, 1.0)
     let glow_s = dl_smooth(glow)
     // 0 at dawn (6h), 1 at dusk (18h), smoothly 0.5 across noon and midnight so low-peak days never jump.
     let pm = dl_smooth(0.5 - 0.5 * (((h - 6.0) / 24.0) * std.f32.TAU).cos())
 
     let black = Color {}
-    let sun_color = if e >= -1.0 {
-        let base_tint = dl_sun_tint(e, pm)
+    let sun_color = if deep >= -1.0 {
+        let base_tint = dl_sun_tint(deep, pm)
         let tinted = if glow > 0.0 { base_tint.mix(DL_EMBER_SUN, glow_s) } else { base_tint }
         // Fade with zero slope to black at -1 degree so shadows, beams, glints and horizon tint never snap.
-        let rise = dl_smooth(((e + 1.0) / 4.0).clamp(0.0, 1.0))
+        let rise = dl_smooth(((deep + 1.0) / 4.0).clamp(0.0, 1.0))
         let veil = (1.0 - 0.55 * cloudy).clamp(0.0, 1.0)
         black.mix(tinted, rise * veil)
-    } else if e <= -6.0 {
-        let moon_k = dl_smooth(((-6.0 - e) / 6.0).clamp(0.0, 1.0))
+    } else if deep <= -6.0 {
+        let moon_k = dl_smooth(((-6.0 - deep) / 4.0).clamp(0.0, 1.0))
         let moon_tint = if glow > 0.0 { DL_MOON.mix(DL_EMBER_SUN, glow_s * 0.5) } else { DL_MOON }
         // Clouds halve moonlight rather than extinguishing it so nights stay readable.
         black.mix(moon_tint, (0.72 * moon_k * (1.0 - 0.5 * cloudy)).clamp(0.0, 1.0))
@@ -277,8 +283,8 @@ pub fn daylight(hour: f32, shape: Day) -> Daylight {
         black
     }
 
-    let sky = dl_sky_color(e, pm)
-    let horizon = dl_horizon_color(e, pm)
+    let sky = dl_sky_color(deep, pm)
+    let horizon = dl_horizon_color(deep, pm)
     if glow > 0.0 {
         sky = sky.mix(DL_EMBER_SKY, glow_s)
         horizon = horizon.mix(DL_EMBER_HORIZON, glow_s)
@@ -290,11 +296,11 @@ pub fn daylight(hour: f32, shape: Day) -> Daylight {
         sky = sky.mix(horizon, 0.35 * cloudy)
     }
 
-    let base_shade = dl_shade_at(e)
+    let base_shade = dl_shade_at(deep)
     let overcast_shade = 0.45 + 0.35 * day
-    let shade = if !finite { hour } else { base_shade + (overcast_shade - base_shade) * cloudy }
-    // Stars fade in once the sun passes -1 degree (smoothly blended over 0..0.25 by the sky and mirror shaders).
-    let stars = 0.75 * dl_smooth(((-1.0 - e) / 9.0).clamp(0.0, 1.0)) * (1.0 - glow_s) * (1.0 - cloudy)
+    let shade = if !finite { std.f32.NAN } else { base_shade + (overcast_shade - base_shade) * cloudy }
+    // Stars come only when the sky has lost its colours, from 5 degrees down to 14 (the sky and mirror shaders blend over 0..0.25).
+    let stars = 0.75 * dl_smooth(((-5.0 - deep) / 9.0).clamp(0.0, 1.0)) * (1.0 - glow_s) * (1.0 - cloudy)
 
     Daylight {
         hour: h
