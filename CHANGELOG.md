@@ -11,6 +11,9 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - On the live page, the button for reduced motion could say the old choice for a moment after the system's changed. Now it changes together with the game.
+- `orc play --auto --write FILE` says so when the game wasn't won: the play then expects `state = lost` or `playing`.
+- `orc publish --one-file` speaks of a surface that was left out only where the game may want it: not of old limestone, and not because of models made of something else.
+- The skill said that there is no open landscape: hills are there, only an endless one isn't. And the guides say that only arms hold something in a gait, and where the button Controls lies.
 
 ## 0.4.0 (2026-12-30)
 

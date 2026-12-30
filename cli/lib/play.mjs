@@ -144,7 +144,7 @@ async function byItself(game, module, { watch, every, most, seed, level, scene, 
     written = short(game, write);
     fs.mkdirSync(path.dirname(path.resolve(write)), { recursive: true });
     fs.writeFileSync(path.resolve(write), text);
-    lines.push(`Written to ${written}, ${r.inputs.length} steps.${own.length ? ` Your ${own.length === 1 ? 'line' : `${own.length} lines`} at its end stayed.` : ''}`);
+    lines.push(`Written to ${written}, ${r.inputs.length} steps.${own.length ? ` Your ${own.length === 1 ? 'line' : `${own.length} lines`} at its end stayed.` : ''}${state === 'won' ? '' : ` It wasn't won, so the play expects now: state = ${state}.`}`);
     // The first line is its own: when that comes true, only what somebody added can be wrong.
     if (again.verdict !== 'pass' && again.judged[0]?.ok) problems.push(...again.problems);
     else if (again.verdict !== 'pass') problems.push({ where: written, what: 'played from the file, it ends another way', fix: 'The mouse\'s way is written with six decimals, and this game needs more. Write the play by hand.' });

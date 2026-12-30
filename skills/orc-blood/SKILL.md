@@ -108,7 +108,7 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code `0` is pass, `1
 ## What it can't do
 The live page maps standard gamepads to actions. Controls lets the player change keys and buttons and enlarge words, give them a dark backing or reduce motion: leave out your own camera shake in `draw` when `p.calm` is true. Keep using action names in plays.
 
-No native desktop runner ships yet (today `orc` runs games in its WebGPU browser runner and headless software renderer), no multi-finger touch, no open landscape, nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
+No native desktop runner ships yet (today `orc` runs games in its WebGPU browser runner and headless software renderer), no multi-finger touch, no endless landscape (hills of one level are there: `kit.heightfield`), nothing that falls and stacks, one player only. If the idea needs one of these, say so at once and offer what is near it.
 
 ## Where to read next
 | Need | Read |
