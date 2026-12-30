@@ -17,11 +17,16 @@ pub struct Gaze { pub joint: str, pub tip: Option<str> = .None, pub to: model.Ve
 pub struct Morph { pub name: str, pub weight: f32 }
 
 /// What a figure does in one picture. The shares of `cues` add up to 1.
-pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [], pub morphs: Vec<Morph> = [] }
+pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [], pub reaches: Vec<Reach> = [], pub floors: Vec<Floor> = [], pub morphs: Vec<Morph> = [] }
 
 /// Poses it. `at`, `turn` and `size` are the figure's, as ever. What isn't in the file is left out: `Body.lacks` says what.
 pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
     if f.mark != b.mark { return }
+    f.clips_of(b, a)
+    if !a.floors.is_empty() { f.grounded(b, a, b.feet()) }
+    f.reaching(b, a.reaches)
+}
+fn Figure.clips_of(mut f: Figure, b: Body, a: Act) {
     f.mix.clear(b.model)
     for q in a.cues { f.cue(b, q, part(q.share)) }
     // what hangs further out is laid on later
@@ -42,6 +47,7 @@ pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
         for at in slots { f.pose.morphs[at] = x }
     }
     f.aims.clear()
+    if !a.floors.is_empty() { f.lay_out(b, true) ; return }
     for g in a.gazes {
         let .Some(joint) = b.model.find_node(g.joint) else { continue }
         let much = part(g.much)
@@ -92,6 +98,7 @@ pub fn Body.lacks(b: Body, a: Act, file: str) -> Option<Trouble> {
     let joints: Vec<str> = []
     for o in a.over { joints.push(o.from.clone()) ; for q in o.cues { clips.push(q.clip.clone()) } }
     for g in a.gazes { joints.push(g.joint.clone()) ; if g.tip is .Some(name) { joints.push(name.clone()) } }
+    for r in a.reaches { joints.push(r.root.clone()) ; joints.push(r.tip.clone()) ; if r.on is .Some(n) { joints.push(n.clone()) } }
     let trouble = b.lacks_names(clips, joints, file)
     if trouble.is_some() { return trouble }
     b.lacks_morphs([m.name.clone() for m in a.morphs], file)
