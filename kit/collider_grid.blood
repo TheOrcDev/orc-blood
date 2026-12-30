@@ -71,6 +71,22 @@ priv fn grid_range(origin: f32, cell: f32, count: u64, p: f32, w: f32, q: Ground
     if !(low <= (count - 1).to_f32() && high >= 0.0) { return (0, 0) }
     (cell_of(low, count), cell_of(high, count) + 1)
 }
+/// Which cells of row `j` the way passes over, out of those from `left` to `right`. Its whole line counts, and a little to each side:
+/// a face that rounding still lets it hit is never left out.
+priv fn row_range(g: Heightfield, j: u64, q: GroundQuery, left: u64, right: u64) -> (u64, u64) {
+    let (p, w) = (q.r.from, q.r.way)
+    if w.x == 0.0 || w.z == 0.0 { return (left, right) }
+    let (px, pz, ox, oz, cell) = (p.x.to_f64(), p.z.to_f64(), g.origin.x.to_f64(), g.origin.z.to_f64(), g.cell.to_f64())
+    let size = px.abs() + pz.abs() + ox.abs() + oz.abs() + cell * (g.cols + g.rows).to_f64()
+    let extra = q.radius.to_f64() + ON_IT.to_f64() + size * 0.00001
+    let slope = w.x.to_f64() / w.z.to_f64()
+    let back = px + (oz + j.to_f64() * cell - extra - pz) * slope
+    let front = px + (oz + (j + 1).to_f64() * cell + extra - pz) * slope
+    let low = ((back.min(front) - extra - ox) / cell).floor()
+    let high = ((back.max(front) + extra - ox) / cell).floor() + 1.0
+    if !(low < right.to_f64() && high > left.to_f64()) { return (left, left) }
+    (low.max(left.to_f64()).to_u64(), high.min(right.to_f64()).to_u64())
+}
 impl Ground for Heightfield {
     fn material(g: Self, i: u64) -> Surface { g.surface }
     fn face_up(g: Self, i: u64) -> f32 {
@@ -83,7 +99,8 @@ impl Ground for Heightfield {
         let (left, right) = grid_range(g.origin.x, g.cell, g.cols, p.x, w.x, q)
         let (back, front) = grid_range(g.origin.z, g.cell, g.rows, p.z, w.z, q)
         for j in back..front {
-            for i in left..right {
+            let (first, end) = row_range(g, j, q, left, right)
+            for i in first..end {
                 let (a, b) = grid_cell(g, i, j)
                 let index = (j * (g.cols - 1) + i) * 2
                 try_face(mut q, a, index)
