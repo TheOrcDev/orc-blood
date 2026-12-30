@@ -1,14 +1,18 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
 import { Game, Instance, STEPS, makeSound, pointed } from './game.js';
-import { Host } from './host.js';
+import { controls } from './controls.js';
+import { Host, streamInfo } from './host.js';
 import { formatBytesNote, memoryFix, stopScreen } from './memory.js';
 import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
+import { Keeper } from './saves.js';
+import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
 import { Words } from './words.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
+const dev = !!document.querySelector('meta[name="orc-dev"]');
 const problems = [];
 let running = true, workers = [], sound = null, maker = null;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
@@ -19,7 +23,10 @@ function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === 
 function stop(title, text, link = null) {
   if (!running) return;
   running = false;
+  document.querySelector('#settings')?.close();
+  document.querySelector('#controls')?.remove();
   document.querySelector('#loading')?.remove();
+  document.querySelector('#orc-stats')?.remove();
   for (const w of workers) w.terminate();
   maker?.terminate();
   sound?.close();
@@ -42,13 +49,23 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   if (!navigator.gpu) throw no('This browser can’t draw the game: it has no WebGPU. Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.');
   const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
   if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
-  const device = await adapter.requestDevice();
+  const wantPrices = tool && params.has('prices');
+  let device;
+  if (wantPrices && adapter.features.has('timestamp-query')) {
+    try { device = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] }); } catch { device = await adapter.requestDevice(); }
+  } else device = await adapter.requestDevice();
   const code = await brought('game.wasm', 'game.wasm');
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
   const module = await WebAssembly.compile(code);
   const seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
-  const game = new Game(module, { seed, level });
+  // Named scenes are only open to orc tools (Stage) and orc open; published pages ignore ?scene= even with ?tool.
+  const scene = dev ? (params.get('scene') || null) : null;
+  const anew = () => new Game(module, { seed, level, scene });
+  let game = anew();
+  // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
+  const keeper = game.about.saves && !tool && !params.has('seed') && !game.scene ? new Keeper(game.about.saves, { say: (text) => note({ kind: 'save', text }) }) : null;
+  if (keeper) game = keeper.begin(game, anew);
   document.title = game.about.name;
   if (!tool) device.pushErrorScope('out-of-memory');
   const ref = { game, level };
@@ -62,6 +79,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
     }
   };
   const host = new Host(device, canvas, (p) => { if (p.kind === 'card' && p.memory) onCardMemory(p); else note(p); });
+  if (wantPrices) host.enablePrices();
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => {
     if (reason === 'destroyed') return;
@@ -73,7 +91,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
       stop(screen.title, screen.text, screen.link);
     }
   });
-  return { game, host, module, level, ref, onCardMemory, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' '), timestamps: device.features.has('timestamp-query') }, letters: own(game.about.font), words: new Words(document.querySelector('#words'), { url: imageUrl, note }) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -113,6 +131,22 @@ async function brought(name, at) {
   }
 }
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
+const IMAGE_TYPES = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png' };
+const insideUrls = new Map();
+/** The address of an asset image for `Words`: direct URL on a host, or a cached blob URL from `orcInside` in a one-file page. */
+function imageUrl(path) {
+  const addr = address(path);
+  if (!globalThis.orcInside) return addr;
+  if (insideUrls.has(path)) return insideUrls.get(path);
+  const ext = path.slice(path.lastIndexOf('.') + 1);
+  const p = get(addr).then((a) => (a?.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => {
+    const u = b ? URL.createObjectURL(new Blob([b], { type: IMAGE_TYPES[ext] ?? 'application/octet-stream' })) : null;
+    insideUrls.set(path, u);
+    return u;
+  });
+  insideUrls.set(path, p);
+  return p;
+}
 async function file(path) {
   const name = `assets/${path}`, bytes = await brought(name, address(path));
   coming.done.add(name);
@@ -145,7 +179,7 @@ async function keyboard({ actions, touch }) {
 
 /** The game's sounds, made in a worker of their own that holds nothing up, once the game asks for the first. A click or a key
  *  of any kind lets them begin. A game without any is left alone: no worker, no M. */
-function sounds({ game, module }, listen) {
+function sounds({ game, module, settings }, listen) {
   if (!game.sounds.length) return null;
   const made = new Map(), order = [], toneIndices = game.sounds.map((s, i) => (s.file ? -1 : i)).filter((i) => i >= 0);
   const preloadedTones = new Set(toneIndices.filter((i) => game.sounds[i].preload));
@@ -192,18 +226,23 @@ function sounds({ game, module }, listen) {
       if (order.length === toneIndices.length) startTones(order);      // all of them are asked for at once, in the order in which they are wanted
     });
   };
-  const own = game.about.actions.some((a) => a.keys.includes('KeyM')), sign = document.querySelector('#sound');
+  const ownsM = () => settings.actions.some((a) => a.keys.includes('KeyM'));
+  const sign = document.querySelector('#sound');
   let gone = 0;
   const show = () => { sign.textContent = s.off ? 'Sound off (M)' : 'Sound on (M)'; sign.hidden = false; clearTimeout(gone); gone = setTimeout(() => { sign.hidden = true; }, 1500); };
   // If it was turned off another day, nobody should look for the reason.
-  const s = new Sounds(game.sounds, make, { keep: !own, used: () => { if (s.off) show(); } });
+  const s = new Sounds(game.sounds, make, { keep: !ownsM(), used: () => { if (s.off) show(); } });
+  settings.onBindingsChanged = () => {
+    s.rememberMute(!ownsM());
+    if (ownsM()) sign.hidden = true;
+  };
   s.preloadFiles = [...preloadFiles];
   // One after the other: forty at once would take the line from a model that is needed. One that is played before its turn comes at once,
   // and it may be read and let go of by the time its turn comes.
   s.fetch = async () => { for (const f of lazyFiles) if (running && !came.has(f)) await fetched(f); };
   for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) listen(window, e, () => s.wake(), { capture: true, passive: true });
   listen(document, 'visibilitychange', () => s.sleep(document.hidden));
-  if (!own) listen(window, 'keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
+  listen(window, 'keydown', (e) => { if (!settings.open && !ownsM() && s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
   window.orcSound = { stats: () => s.report() };
   return s;
 }
@@ -226,17 +265,18 @@ const REST = 10000;      // milliseconds without a job after which the workers e
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, level, ref, onCardMemory, letters, words }, cover) {
+function live({ game, host, module, level, ref, onCardMemory, letters, words, keeper }, cover) {
   const life = new AbortController();
   const listen = (target, event, f, options) => target.addEventListener(event, f, { ...options, signal: life.signal });
-  const keys = new Set(), taps = new Set(), { actions, mouse, even, touch, modifiers } = game.about;
-  const known = new Set(actions.flatMap((a) => a.keys));
-  const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
-  const ownAlt = modifiers === true && (known.has('AltLeft') || known.has('AltRight'));
+  const keys = new Set(), taps = new Set(), { mouse, even, touch, modifiers } = game.about;
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
   const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); };
   listen(window, 'keydown', (e) => {
+    if (settings.open || (e.target.id === 'controls' && ['Enter', 'Space'].includes(e.code))) return;
+    const known = new Set(settings.actions.flatMap((a) => a.keys));
+    const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
+    const ownAlt = modifiers === true && (known.has('AltLeft') || known.has('AltRight'));
     if (e.metaKey || (e.ctrlKey && !ownCtrl) || (e.altKey && !ownAlt) || !known.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) down(e.code);
@@ -254,14 +294,14 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
   const released = (e) => { if (e.pointerType === 'mouse') for (const b of clicked) if (!(e.buttons & bit(b))) { clicked.delete(b); up(`Mouse${b}`); } };
   const press = (e) => { if (e.pointerType === 'mouse') clicked.add(e.button); down(`Mouse${e.button}`); };
   listen(window, 'pointermove', (e) => {
-    if (e.pointerType !== 'mouse' || another(e)) return;
+    if (settings.open || e.pointerType !== 'mouse' || another(e)) return;
     released(e);
     const fresh = e.button >= 0 && e.buttons & bit(e.button);
     if (fresh && e.target === canvas && (mouse !== 'look' || loose || document.pointerLockElement === canvas)) press(e);
   });
   listen(window, 'pointerup', (e) => { if (another(e)) return; finger = null; up(`Mouse${e.button}`); released(e); });
   if (touch) {
-    listen(window, 'pointermove', (e) => { if (!another(e)) aim(e); });
+    listen(window, 'pointermove', (e) => { if (!settings.open && !another(e)) aim(e); });
     // The system took the finger away, for a call or a gesture of its own: then it was no tap either.
     listen(window, 'pointercancel', (e) => { if (another(e)) return; finger = null; up('Mouse0'); taps.delete('Mouse0'); });
     listen(window, 'blur', () => { finger = null; });
@@ -271,7 +311,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
   // Inside somebody else's page the mouse often can't be taken. Then moving it over the picture turns the view, as far as the
   // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
   let had = false, loose = false, near = false;
-  const refused = () => { loose = !had; }, begins = (button) => actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
+  const refused = () => { loose = !had; }, begins = (button) => settings.actions.some((a) => a.name === 'begin' && a.keys.includes(`Mouse${button}`));
   listen(document, 'pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } else for (const b of clicked) up(`Mouse${b}`); });
   listen(document, 'pointerlockerror', refused);
   listen(document.documentElement, 'mouseleave', () => { near = false; });      // the way outside is no turn
@@ -287,14 +327,30 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
     press(e);
   });
   listen(window, 'mousemove', (e) => {
+    if (settings.open) return;
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
     near = true;
     if (!touch) aim(e);      // after a tap a phone sends this late, maybe when the next finger is down already
   });
-  listen(window, 'wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
+  listen(window, 'wheel', (e) => { if (!settings.open) wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
-  sound = sounds({ game, module }, listen);
+  const settings = controls(game.about, words, taps, () => {
+    none();
+    clicked.clear();
+    finger = null;
+    look.fill(0);
+    wheel = 0;
+    last = null;
+    owed = 0;
+    paused = true;
+    pauses += 1;
+    work = 0;
+  }, life.signal);
+  sound = sounds({ game, module, settings }, listen);
   const wrong = (e) => {
+    // Don't blame a save for a missing file or a graphics card failure.
+    const outside = e?.kind === 'card' || problems.some((p) => p.kind === 'file' || p.kind === 'card');
+    if (running) keeper?.stopped(outside ? Infinity : game.steps);
     console.error(e);
     const mem = !!e?.memory, gpu = host.memory();
     const wasmBytes = e?.wasmBytes ?? game.memory();
@@ -302,6 +358,9 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
     const screen = stopScreen({ kind: e?.kind ?? 'game', memory: mem, level: ref.level, href: location.href, message: e?.message ?? String(e) });
     stop(screen.title, screen.text, screen.link);
   };
+  const keepNow = () => { if (running) try { keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } };
+  listen(window, 'pagehide', keepNow);
+  listen(document, 'visibilitychange', () => { if (document.hidden) keepNow(); });
   // Workers begin when there is something to unpack and end when there was nothing for a while: the memory of one never gets
   // smaller, and after large pictures each of them would keep 60 MB for as long as somebody plays.
   const most = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
@@ -351,6 +410,22 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
   const tells = game.i.has('orc_took') && !Object.hasOwn(LEVELS, params.get('level') ?? '');
   let work = 0, waiting = false, paused = false, pauses = 0;
   listen(document, 'visibilitychange', () => { paused = true; pauses += 1; work = 0; });
+  const weights = readWeights(document.querySelector('#orc-weights')?.textContent ?? '');
+  const stats = new Stats({ level: ref?.level ?? level, weights });
+  const statsPanel = params.has('stats') ? createStatsPanel(document, stopped) : null;
+  window.orcStats = () => {
+    const alive = running && !game.i.dead;
+    const lv = ref?.level ?? level;
+    stats.updateMemory({
+      gpu: host.memory(),
+      wasmBytes: game.memory(),
+      loadedFiles: game.loadedFiles,
+      level: lv,
+      ...(alive && { lights: game.drawStats()?.lights ?? null }),
+      ...(alive && !statsPanel && { waitingBytes: game.waits() }),
+    });
+    return stats.snapshot();
+  };
   const measure = (between) => {
     // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
     // window was dragged.
@@ -360,8 +435,10 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
       waiting = true;
       host.device.queue.onSubmittedWorkDone().then(() => { if (before === pauses) work = performance.now() - from; }, () => {}).then(done);
     }
-    if (between > 0 && between < PAUSE && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
+    const valid = between > 0 && between < PAUSE && !paused && !document.hidden;
+    if (valid) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
     if (!document.hidden) paused = false;
+    return valid;
   };
   // The size is only set with a picture that is really drawn: setting it empties the canvas, and one that lacks something keeps the picture before.
   const fit = () => {
@@ -371,8 +448,9 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
   const paint = (between) => {
     const [width, height] = fit(), stream = game.draw(width, height, between);
     if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
-    host.run(stream);
+    const drawn = host.run(stream);
     words.show(game.words(), innerWidth, innerHeight);
+    return drawn;
   };
   // Since when a picture lacks a file that may come later, and the sign for it.
   let lacking = null;
@@ -404,15 +482,19 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
   const frame = (now) => {
     if (!running) return;
     try {
+      settings.poll();
+      if (settings.open) { requestAnimationFrame(frame); return; }
       // After a pause the game goes on where it was, it doesn't run after the clock.
       owed = Math.min(owed + (last === null ? 0 : (now - last) / 1000 * STEPS), 6);
       const between = last === null ? 0 : now - last;
       last = now;
       const still = stands(now, between);
+      if (!still && !game.steps && owed >= 1) keeper?.enter();      // the first step and its picture
+      const stepFrom = performance.now();
       while (!still && owed >= 1) {
-        let held = 0;
-        actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
-        const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
+        let held = settings.step();
+        settings.actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
+        const bound = mouse === 'look' ? { look: [look[0] + settings.look[0], look[1] + settings.look[1]], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
         game.step({ held, ...bound, wheel });
         sound?.hear(game.heard, game.steps, () => game.camera());
         taps.clear();
@@ -420,12 +502,26 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
         wheel = 0;
         owed -= 1;
       }
+      const stepMs = performance.now() - stepFrom;
       background();
       const why = game.problem();
       if (why) throw Error(why);
-      paint(owed);
+      const samplePanel = !!statsPanel && stats.due(now);
+      // Sample waitingBytes right before draw() clears the stream, only at panel cadence so ordinary frames do zero extra WASM calls.
+      const preDrawWaiting = samplePanel && !game.i.dead ? game.waits() : undefined;
+      const drawFrom = performance.now();
+      const drawn = paint(owed);
+      const drawMs = performance.now() - drawFrom;
+      keeper?.keep(game, now);
+      keeper?.leave();
       sound?.look(() => game.camera());
-      measure(between);
+      const valid = measure(between);
+      const lv = ref?.level ?? level;
+      stats.recordFrame({ between, valid, work, stepMs, drawMs, drawn, level: lv });
+      if (samplePanel) {
+        stats.updateMemory({ gpu: host.memory(), wasmBytes: game.memory(), waitingBytes: preDrawWaiting, loadedFiles: game.loadedFiles, lights: !game.i.dead ? (game.drawStats()?.lights ?? null) : null, level: lv });
+        statsPanel.textContent = formatStatsText(stats.snapshot(), lv);
+      }
     } catch (e) { return wrong(e); }
     requestAnimationFrame(frame);
   };
@@ -450,7 +546,10 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
     // Whoever has waited in vain once doesn't wait a second time.
     for (let i = 0; running && i < 8; i++) {
-      paint(0);
+      keeper?.enter();
+      const drawn = paint(0);
+      keeper?.leave();
+      stats.recordFrame({ valid: false, drawn, level: ref?.level ?? level });
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
       if (!running) return;
       const more = background(), why = game.problem();
@@ -470,6 +569,8 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
       console.warn('The graphics card ran out of memory before the first picture. Trying once at low quality.');
       life.abort();
       sign.remove();
+      statsPanel?.remove();
+      delete window.orcStats;
       clearTimeout(rest);
       for (const w of workers) w.terminate();
       workers = [];
@@ -492,6 +593,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
     performance.mark('orc-first-picture', { detail: coming.wanted });
     coming.wanted = null;
     cover.end();
+    settings.show();
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
     none();
@@ -504,26 +606,31 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */
 function driven({ game, host, words, module, level, ref, letters, card }) {
   const settle = async () => { await letters; return game.settle(file); };
-  let soundLog = null;
+  let soundLog = null, frozen = null;
   const toB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
   return {
     about: game.about,
     problems,
-    snapshot() { return { gpu: host.memory(), wasmBytes: game.memory(), loadedFiles: [...game.loadedFiles], loadingFile: game.loadingFile, level: ref.level }; },
+    snapshot() { return { gpu: host.memory(), wasmBytes: game?.memory() ?? 0, loadedFiles: [...(game?.loadedFiles ?? [])], loadingFile: game?.loadingFile ?? null, level: ref.level }; },
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { if (play.level !== undefined) ref.level = play.level; this.player = new Player(game, play); },
-    /** The same from the beginning, in a new game. */
+    /** The same from the beginning, in a new game. Safe after a trap or a failed scene start. */
     async again(play) {
       await host.done();
-      const { flush } = game;
-      game.free();
+      frozen = null;
+      const flush = game?.flush ?? ((stream) => host.run(stream));
+      const old = game;
+      game = null;
+      ref.game = null;
+      if (old && !old.i.dead) try { old.free(); } catch { /* already trapped */ }
       host.clear();
       words.clear();
       if (play.fresh) problems.length = 0;
       if (play.level !== undefined) ref.level = play.level;
-      game = new Game(module, play);
+      const next = new Game(module, play);
+      next.flush = flush;
+      game = next;
       ref.game = game;
-      game.flush = flush;
       this.player = play.orders ? new Player(game, play) : null;
       if (soundLog) soundLog = new SoundLog(game.sounds, STEPS);
     },
@@ -631,17 +738,128 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       }
       return { gone, over, judged: this.player?.judged ?? [] };
     },
-    async draw() {
+    async draw(opts = null) {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
-      // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
-      let drawn = host.run(game.draw(width, height, 1));
-      for (let i = 0; i < 8 && await settle(); i++) drawn = host.run(game.draw(width, height, 1));
+      const wantInspect = Boolean(opts?.inspect);
+      if (wantInspect) game.setInspect(true);
+      try {
+        // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
+        let drawn = host.run(game.draw(width, height, 1));
+        for (let i = 0; i < 8 && await settle(); i++) drawn = host.run(game.draw(width, height, 1));
+        words.show(game.words(), width, height);
+        await document.fonts.ready;      // a font comes only once a word uses it
+        await words.ready();
+        await host.done();
+        const stats = game.drawStats(), mem = host.memory();
+        const inspect = wantInspect ? game.inspect() : undefined;
+        const memory = { textureBytes: mem.textureBytes, screenBytes: mem.screenBytes, bufferBytes: mem.bufferBytes, wasmBytes: game.memory(), peakWaitingBytes: mem.peakWaitingBytes };
+        return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, ...(wantInspect && { inspect, hasInspect: game.hasInspect() }), files: [...game.files], numbers: game.numbers(), problem: game.problem() };
+      } finally {
+        if (wantInspect) game.setInspect(false);
+      }
+    },
+    /** Freezes one settled, replayable steady picture for `orc speed --prices`. */
+    async freeze() {
+      host.enablePrices();
+      const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
+      await settle();
+      host.run(game.draw(width, height, 1));
+      for (let i = 0; i < 8 && await settle(); i++) host.run(game.draw(width, height, 1));
       words.show(game.words(), width, height);
-      await document.fonts.ready;      // a font comes only once a word uses it
+      await document.fonts.ready;
       await host.done();
-      const stats = game.drawStats(), mem = host.memory();
-      const memory = { textureBytes: mem.textureBytes, screenBytes: mem.screenBytes, bufferBytes: mem.bufferBytes, wasmBytes: game.memory(), peakWaitingBytes: mem.peakWaitingBytes };
-      return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, files: [...game.files], numbers: game.numbers(), problem: game.problem() };
+      let stream = null, info = null, drawn = null;
+      for (let i = 0; i < 4; i++) {
+        const candidate = game.draw(width, height, 1);
+        const why = game.problem();
+        if (why) throw Error(why);
+        const meta = streamInfo(candidate);
+        drawn = host.run(candidate);
+        await host.done();
+        if (await settle()) continue;
+        if (!meta.lifecycleOps.length) { stream = candidate; info = meta; break; }
+      }
+      if (!stream) throw Object.assign(new Error('this game creates or frees graphics objects in every picture, so one steady picture can\'t be replayed'), { kind: 'card', fix: 'Keep GPU buffers, textures and pipelines alive across frames instead of recreating them every draw.' });
+      words.show(game.words(), width, height);
+      const why = game.problem();
+      if (why) throw Error(why);
+      const stats = game.drawStats(), partsInfo = host.parts(info.usedPipelines);
+      const hasStats = Array.isArray(stats?.items);
+      const bufDraws = hasStats ? host.bufferDraws(stream) : null;
+      const items = hasStats ? stats.items.map((it) => {
+        const buffers = [...new Set(it.buffers)];
+        let submittedDraws = 0, submittedInstances = 0, submittedTriangles = 0;
+        for (const b of buffers) {
+          const rec = bufDraws.get(b);
+          if (!rec) continue;
+          submittedDraws += rec.draws;
+          submittedInstances += rec.instances;
+          submittedTriangles += rec.triangles;
+        }
+        return { name: it.name, buffers, sceneInstances: it.instances, submittedDraws, submittedInstances, submittedTriangles };
+      }) : [];
+      frozen = { stream, info, drawn, stats, width, height, variants: new Map() };
+      return {
+        step: game.steps, width, height,
+        passes: info.passes, draws: drawn.draws, instances: drawn.instances, triangles: drawn.triangles,
+        usedPipelines: info.usedPipelines.size,
+        hasStats,
+        items,
+        parts: partsInfo.active,
+        inactiveParts: partsInfo.inactive,
+        markerErrors: partsInfo.errors,
+      };
+    },
+    /** Builds (if needed) and warms a variant or item-skip outside timed samples. */
+    async priceWarm({ part = null, skipBuffers = null } = {}) {
+      if (!frozen) throw Error('freeze() must be called before priceWarm()');
+      let overrides = null, swappedPipelines = 0, swappedShaders = 0, errors = [];
+      if (part) {
+        let built = frozen.variants.get(part);
+        if (!built) {
+          built = await host.buildVariant(part, frozen.info.usedPipelines);
+          if (built.ok) frozen.variants.set(part, built);
+        }
+        if (!built.ok) return { ok: false, swappedPipelines: 0, swappedShaders: 0, skippedDraws: 0, keptDraws: frozen.drawn.draws, errors: built.errors };
+        overrides = built.overrides;
+        swappedPipelines = built.swappedPipelines;
+        swappedShaders = built.swappedShaders;
+      }
+      const skipSet = skipBuffers?.length ? new Set(skipBuffers) : null;
+      const opts = (overrides || skipSet) ? { ...(overrides && { overrides }), ...(skipSet && { skipBuffers: skipSet }) } : null;
+      let drawn = host.run(frozen.stream, opts);
+      drawn = host.run(frozen.stream, opts);
+      await host.done();
+      return { ok: true, swappedPipelines, swappedShaders, skippedDraws: drawn.skipped ?? 0, keptDraws: drawn.draws, errors };
+    },
+    /** Replays the frozen picture `reps` times, returning GPU timestamps (or draw counts when `timed` is false). */
+    async priceRun({ part = null, skipBuffers = null, reps = 3, timed = true } = {}) {
+      if (!frozen) throw Error('freeze() must be called before priceRun()');
+      const overrides = part ? frozen.variants.get(part)?.overrides ?? null : null;
+      if (part && !overrides) throw Error(`variant for part "${part}" was not warmed`);
+      const skipSet = skipBuffers?.length ? new Set(skipBuffers) : null;
+      const opts = (overrides || skipSet) ? { ...(overrides && { overrides }), ...(skipSet && { skipBuffers: skipSet }) } : null;
+      const samples = [];
+      let lastDrawn = null;
+      for (let i = 0; i < reps; i++) {
+        if (timed) {
+          const r = await host.runTimed(frozen.stream, opts);
+          lastDrawn = r.drawn;
+          samples.push({ valid: r.valid, ms: r.ms, reason: r.reason ?? null });
+        } else {
+          lastDrawn = host.run(frozen.stream, opts);
+        }
+      }
+      if (!timed) await host.done();
+      return { samples, drawn: lastDrawn };
+    },
+    /** Drops compiled price variants and paints the untouched frozen picture once. */
+    async priceClear() {
+      if (!frozen) return true;
+      frozen.variants.clear();
+      host.run(frozen.stream);
+      await host.done();
+      return true;
     },
   };
 }
@@ -650,7 +868,7 @@ const plain = (e) => ({ kind: e.kind ?? (e.name === 'StreamError' ? 'stream' : '
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, snapshot: () => o.snapshot(), start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, snapshot: () => o.snapshot(), start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe((opts) => o.draw(opts)), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed), scene: dev ? (p.scene ?? null) : null })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)), freeze: safe(() => o.freeze()), priceWarm: safe((spec) => o.priceWarm(spec)), priceRun: safe((spec) => o.priceRun(spec)), priceClear: safe(() => o.priceClear()) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else {
   // The name stands in the page's title before the game itself is there.
   const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) cover.show(coming.part()); else clearInterval(moves); }, 50);
@@ -659,7 +877,7 @@ if (tool) {
     if (e?.memory) {
       const screen = stopScreen({ kind: e.kind ?? 'trap', memory: true, level: LEVELS[params.get('level')] ?? 1, href: location.href });
       stop(screen.title, screen.text, screen.link);
-    } else stop('This game can’t start here', e.message);
+    } else stop('This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message);
   });
   const done = cover.end;
   cover.end = () => { clearInterval(moves); done(); };

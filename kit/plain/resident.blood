@@ -26,9 +26,11 @@ fn Painter.record(mut p: Painter, ticket: u64, file: u64, image: u64, use_as: te
 }
 
 /// Every dependent group must be gone before its texture is freed.
-fn Painter.replace_picture(mut p: Painter, slots: [(u64, u64)], id: u32, before: u32) {
+fn Painter.replace_picture(mut p: Painter, slots: [(u64, u64)], id: u32, width: u32, before: u32) {
     for (set, place) in slots {
         p.sets[set].pictures[place] = id
+        // Match textureDimensions in thing.wgsl. Colour alone still shows the grain.
+        if place == 1 { p.sets[set].painted = width > 1 }
         let (group, all) = (p.sets[set].group, p.sets[set].pictures)
         p.out.free(group)
         p.surface_group(group, all)
@@ -47,7 +49,7 @@ fn Painter.shrink(mut p: Painter, file: u64) {
                 let (w, h) = (s.tail[i].width, s.tail[i].height)
                 p.out.write_texture(s.tiny, i.to_u32(), 0, w, h, w * 4, s.tail[i].pixels)
             }
-            p.replace_picture(s.slots, s.tiny, s.large)
+            p.replace_picture(s.slots, s.tiny, s.tail[0].width, s.large)
         }
         p.saved[t] = .Some(move s)
     }

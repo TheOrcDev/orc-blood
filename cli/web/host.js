@@ -21,6 +21,112 @@ export const SHAPES = ['float32x2', 'float32x3', 'float32x4', 'uint32', 'uint8x4
 export const NAMES = [, 'buffer', 'free', 'write_buffer', 'texture', , 'write_texture', 'sampler', 'shader', 'layout', 'group', 'pipeline', 'pass', 'use_pipeline', 'use_group', 'vertices', 'indices', 'draw', 'draw_indexed', 'end_pass', 'view', 'write_from_result', 'drop_result'];
 const LEAST = [, 3, 1, 3, 7, , 7, 5, 2, 1, 2, 13, 3, 1, 2, 3, 2, 4, 5, 0, 4, 8, 1];      // the fewest words after each code
 const IN_PASS = (op) => op >= 13 && op <= 19;
+const LIFECYCLE = new Set([1, 2, 4, 7, 8, 9, 10, 11, 20, 21, 22]);
+const PART_BEGIN = /^\s*\/\/\s*part:(.*)$/;
+const PART_END = /^\s*\/\/\s*end:(.*)$/;
+
+/** Reads `// part: NAME => REPLACEMENT` ... `// end: NAME` markers in a WGSL shader. */
+export function parseParts(code) {
+  const lines = String(code).split('\n'), parts = [], errors = [];
+  let open = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], mBegin = PART_BEGIN.exec(line), mEnd = PART_END.exec(line);
+    if (mBegin) {
+      const rest = mBegin[1], arrow = rest.indexOf('=>');
+      if (arrow < 0) { errors.push(`line ${i + 1}: malformed // part: marker (missing =>)`); continue; }
+      const name = rest.slice(0, arrow).trim(), replacement = rest.slice(arrow + 2).trim();
+      if (!name) { errors.push(`line ${i + 1}: malformed // part: marker (empty name)`); continue; }
+      if (open) { errors.push(`line ${i + 1}: nested // part: ${name} inside // part: ${open.name}`); continue; }
+      open = { name, replacement, begin: i };
+    } else if (mEnd) {
+      const name = mEnd[1].trim();
+      if (!name) { errors.push(`line ${i + 1}: malformed // end: marker (empty name)`); continue; }
+      if (!open) { errors.push(`line ${i + 1}: stray // end: ${name} without // part:`); continue; }
+      if (open.name !== name) { errors.push(`line ${i + 1}: // end: ${name} does not match // part: ${open.name}`); continue; }
+      parts.push({ name: open.name, replacement: open.replacement, begin: open.begin, end: i });
+      open = null;
+    }
+  }
+  if (open) errors.push(`line ${open.begin + 1}: unclosed // part: ${open.name}`);
+  return { parts, errors };
+}
+
+/** Replaces every `// part: NAME => REPLACEMENT ... // end: NAME` block matching `name` in `code`. */
+export function applyPart(code, name) {
+  const { parts, errors } = parseParts(code);
+  if (errors.length) return { code, count: 0, errors };
+  const hits = parts.filter((p) => p.name === name);
+  if (!hits.length) return { code, count: 0, errors: [] };
+  const lines = String(code).split('\n'), out = [];
+  let cursor = 0;
+  for (const h of hits) {
+    for (let i = cursor; i < h.begin; i++) out.push(lines[i]);
+    if (h.replacement) out.push(h.replacement);
+    cursor = h.end + 1;
+  }
+  for (let i = cursor; i < lines.length; i++) out.push(lines[i]);
+  return { code: out.join('\n'), count: hits.length, errors: [] };
+}
+
+/** Inspects a command stream for render passes, used pipelines, and non-replayable lifecycle commands. */
+export function streamInfo(stream) {
+  const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
+  const usedPipelines = new Set(), lifecycleOps = [];
+  let passes = 0;
+  for (let p = 0; p < w.length;) {
+    const op = w[p], n = w[p + 1], a = p + 2;
+    if (!NAMES[op] || !(n >= LEAST[op]) || a + n > w.length) bad('it is cut off');
+    if (LIFECYCLE.has(op)) lifecycleOps.push(NAMES[op]);
+    if (op === 12) passes += 1;
+    if (op === 13) usedPipelines.add(w[a]);
+    p = a + n;
+  }
+  return { passes, usedPipelines, lifecycleOps };
+}
+
+/** Sums nonzero draw calls, submitted draw-instances, and submitted triangles across all passes by slot-0 vertex buffer ID, respecting vertexless pipelines. */
+export function streamBufferDraws(stream, hasSlot0Of) {
+  const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
+  const byBuf = new Map();
+  let inPass = false, slot0 = 0, hasSlot0 = false;
+  for (let p = 0; p < w.length;) {
+    const op = w[p], n = w[p + 1], a = p + 2, id = w[a];
+    if (!NAMES[op] || !(n >= LEAST[op]) || a + n > w.length) bad('it is cut off');
+    if (op === 12) { inPass = true; slot0 = 0; hasSlot0 = false; }
+    else if (op === 19) { inPass = false; slot0 = 0; hasSlot0 = false; }
+    else if (inPass && op === 13) { hasSlot0 = !!hasSlot0Of(id); }
+    else if (inPass && op === 15 && id === 0) { slot0 = w[a + 1]; }
+    else if (inPass && (op === 17 || op === 18)) {
+      const vertices = id, instances = w[a + 1];
+      if (hasSlot0 && slot0 && vertices > 0 && instances > 0) {
+        let rec = byBuf.get(slot0);
+        if (!rec) { rec = { draws: 0, instances: 0, triangles: 0 }; byBuf.set(slot0, rec); }
+        rec.draws += 1;
+        rec.instances += instances;
+        rec.triangles += Math.floor(vertices / 3) * instances;
+      }
+    }
+    p = a + n;
+  }
+  return byBuf;
+}
+
+/** Sums GPU pass timestamps (nanoseconds) into ms, rejecting inverted, all-zero, or runaway values. */
+export function sumTimestamps(stamps, passCount) {
+  if (!passCount || stamps.length < passCount * 2) return { valid: false, ms: null, reason: 'no timestamped passes' };
+  let totalNs = 0n;
+  for (let i = 0; i < passCount; i++) {
+    const t0 = stamps[i * 2], t1 = stamps[i * 2 + 1];
+    if (t1 < t0) return { valid: false, ms: null, reason: `inverted timestamp on pass ${i}` };
+    const diff = t1 - t0;
+    if (diff > 60_000_000_000n) return { valid: false, ms: null, reason: `runaway timestamp on pass ${i}` };
+    totalNs += diff;
+  }
+  if (totalNs <= 0n) return { valid: false, ms: null, reason: 'all-zero GPU timestamps' };
+  const ms = Number(totalNs) / 1e6;
+  if (!Number.isFinite(ms) || ms <= 0) return { valid: false, ms: null, reason: 'non-finite GPU time' };
+  return { valid: true, ms };
+}
 
 export class StreamError extends Error {
   constructor(what, fix = 'Look at the calls of `Commands` in the game\'s drawing code that lead to it.') { super(what); this.name = 'StreamError'; this.fix = fix; }
@@ -46,12 +152,38 @@ export class Host {
     this.bufferCount = 0;
     this.peakWaitingBytes = 0;
     this.oom = false;
+    this.pricing = false;
+    this.timer = null;
     device.addEventListener('uncapturederror', ({ error }) => {
       if (this.oom) return;
       const memory = error?.name === 'GPUOutOfMemoryError' || error?.constructor?.name === 'GPUOutOfMemoryError' || !!(globalThis.GPUOutOfMemoryError && error instanceof GPUOutOfMemoryError);
       if (memory) this.oom = true;
       onProblem({ kind: 'card', ...(memory && { memory: true }), text: error?.message || (memory ? 'out of graphics memory' : 'graphics card error') });
     });
+  }
+  /** Enables pipeline spec capture for `orc speed --prices`. Left off in normal play and ordinary `orc speed`. */
+  enablePrices() { this.pricing = true; }
+  /** Nonzero draw counts, submitted instances, and submitted triangles across all passes in `stream`, keyed by slot-0 vertex buffer ID. */
+  bufferDraws(stream) { return streamBufferDraws(stream, (pid) => (this.objects.get(pid)?.slots ?? 1) > 0); }
+  freeTimer() {
+    if (!this.timer) return;
+    this.timer.querySet.destroy();
+    this.timer.resolveBuffer.destroy();
+    this.timer.readBuffer.destroy();
+    this.timer = null;
+  }
+  ensureTimer(passCount) {
+    const count = Math.max(2, passCount * 2);
+    if (this.timer && this.timer.count >= count) return this.timer;
+    this.freeTimer();
+    const bytes = count * 8;
+    this.timer = {
+      count,
+      querySet: this.device.createQuerySet({ type: 'timestamp', count }),
+      resolveBuffer: this.device.createBuffer({ size: bytes, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
+      readBuffer: this.device.createBuffer({ size: bytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }),
+    };
+    return this.timer;
   }
   keep(ticket, bytes) { this.results.set(ticket, bytes); }
   get(id, kind) {
@@ -86,6 +218,7 @@ export class Host {
   /** Frees all that a game made. The next one gives the same numbers again. */
   clear() {
     this.runId += 1;
+    this.freeTimer();
     for (const id of [...this.objects.keys()]) this.free(id);
     this.results.clear();
     this.looking.length = 0;
@@ -114,12 +247,13 @@ export class Host {
     }));
   }
   /** Plays one picture's commands and says what it drew. `stream` is four-byte aligned. */
-  run(stream) {
+  run(stream, opts = null) {
     if (stream.byteLength > this.peakWaitingBytes) this.peakWaitingBytes = stream.byteLength;
-    const { device } = this, drawn = { passes: 0, draws: 0, instances: 0, triangles: 0 };
+    const { device } = this, overrides = opts?.overrides ?? null, skipBuffers = opts?.skipBuffers ?? null, timer = opts?.timestamp ?? null;
+    const drawn = { passes: 0, draws: 0, instances: 0, triangles: 0, ...(skipBuffers ? { skipped: 0 } : {}) };
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2), f = new Float32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
     const encoder = device.createCommandEncoder();
-    let pass = null, screen = null, op = 0;
+    let pass = null, screen = null, op = 0, skipDraw = false, hasSlot0 = false, passIndex = 0;
     const count = (vertices, instances) => { drawn.draws += 1; drawn.instances += instances; drawn.triangles += Math.floor(vertices / 3) * instances; };
     try {
       for (let p = 0; p < w.length;) {
@@ -178,7 +312,11 @@ export class Host {
             this.put(id, { kind: 'group', group: device.createBindGroup({ layout: this.get(w[a + 1], 'layout').layout, entries }) });
             break;
           }
-          case 11: this.put(id, { kind: 'pipeline', pipeline: this.pipeline(w.subarray(a + 1, p)) }); break;
+          case 11: {
+            const spec = w.subarray(a + 1, p);
+            this.put(id, { kind: 'pipeline', pipeline: this.pipeline(spec), ...(this.pricing && { spec: spec.slice(), shader: spec[0], slots: spec[11] }) });
+            break;
+          }
           case 12: {
             let q = a + 2;
             if (n < 3 + id * 8 || (w[q + id * 8] && n < 7 + id * 8)) bad('it is cut off');
@@ -189,17 +327,35 @@ export class Host {
             }
             const depthStencilAttachment = !w[q] ? undefined : w[q] === 2 ? { view: this.layer(w[q + 1], w[q + 2]), depthReadOnly: true }
               : { view: this.layer(w[q + 1], w[q + 2]), depthLoadOp: w[q + 3] ? 'clear' : 'load', depthStoreOp: 'store', depthClearValue: f[q + 4] };
-            pass = encoder.beginRenderPass({ colorAttachments, depthStencilAttachment });
+            const timestampWrites = timer ? { querySet: timer.querySet, beginningOfPassWriteIndex: passIndex * 2, endOfPassWriteIndex: passIndex * 2 + 1 } : undefined;
+            pass = encoder.beginRenderPass({ colorAttachments, depthStencilAttachment, ...(timestampWrites && { timestampWrites }) });
+            skipDraw = false;
+            hasSlot0 = false;
+            passIndex += 1;
             drawn.passes += 1;
             break;
           }
-          case 13: pass.setPipeline(this.get(id, 'pipeline').pipeline); break;
+          case 13: {
+            const po = this.get(id, 'pipeline');
+            hasSlot0 = (po.slots ?? 1) > 0;
+            pass.setPipeline(overrides?.get(id) ?? po.pipeline);
+            break;
+          }
           case 14: pass.setBindGroup(id, this.get(w[a + 1], 'group').group); break;
-          case 15: pass.setVertexBuffer(id, this.get(w[a + 1], 'buffer').buffer, w[a + 2]); break;
+          case 15:
+            if (id === 0 && skipBuffers) skipDraw = skipBuffers.has(w[a + 1]);
+            pass.setVertexBuffer(id, this.get(w[a + 1], 'buffer').buffer, w[a + 2]);
+            break;
           case 16: pass.setIndexBuffer(this.get(id, 'buffer').buffer, 'uint32', w[a + 1]); break;
-          case 17: pass.draw(id, w[a + 1], w[a + 2], w[a + 3]); count(id, w[a + 1]); break;
-          case 18: pass.drawIndexed(id, w[a + 1], w[a + 2], w[a + 3] | 0, w[a + 4]); count(id, w[a + 1]); break;
-          case 19: pass.end(); pass = null; break;
+          case 17:
+            if (skipDraw && hasSlot0) drawn.skipped += 1;
+            else { pass.draw(id, w[a + 1], w[a + 2], w[a + 3]); count(id, w[a + 1]); }
+            break;
+          case 18:
+            if (skipDraw && hasSlot0) drawn.skipped += 1;
+            else { pass.drawIndexed(id, w[a + 1], w[a + 2], w[a + 3] | 0, w[a + 4]); count(id, w[a + 1]); }
+            break;
+          case 19: pass.end(); pass = null; skipDraw = false; hasSlot0 = false; break;
           case 20: {
             const { texture } = this.get(w[a + 1], 'texture');
             this.put(id, { kind: 'texture', view: this.layer(w[a + 1], w[a + 3], w[a + 2]), texture });
@@ -219,10 +375,83 @@ export class Host {
       if (e instanceof StreamError && op) e.message = `the drawing command ${NAMES[op] ?? op} can't be followed: ${e.message}`;
       throw e;
     }
+    if (timer && passIndex > 0) {
+      encoder.resolveQuerySet(timer.querySet, 0, passIndex * 2, timer.resolveBuffer, 0);
+      encoder.copyBufferToBuffer(timer.resolveBuffer, 0, timer.readBuffer, 0, passIndex * 2 * 8);
+    }
     device.queue.submit([encoder.finish()]);
     return drawn;
   }
-  pipeline(w) {
+  /** Runs one steady picture with GPU pass timestamp queries and returns validated total GPU milliseconds. */
+  async runTimed(stream, opts = null) {
+    const meta = streamInfo(stream);
+    if (!meta.passes) return { drawn: { passes: 0, draws: 0, instances: 0, triangles: 0 }, valid: false, ms: null, reason: 'no render passes' };
+    if (meta.passes * 2 > 4096) return { drawn: { passes: meta.passes, draws: 0, instances: 0, triangles: 0 }, valid: false, ms: null, reason: 'too many render passes for GPU timestamp queries' };
+    const timer = this.ensureTimer(meta.passes);
+    const drawn = this.run(stream, { ...opts, timestamp: timer });
+    const bytes = drawn.passes * 2 * 8;
+    await timer.readBuffer.mapAsync(GPUMapMode.READ, 0, bytes);
+    try {
+      const stamps = new BigUint64Array(timer.readBuffer.getMappedRange(0, bytes)).slice();
+      return { drawn, ...sumTimestamps(stamps, drawn.passes) };
+    } finally {
+      timer.readBuffer.unmap();
+    }
+  }
+  /** Lists `// part:` markers across all shaders, split by whether they appear on pipelines used in `usedPipelines`. */
+  parts(usedPipelines) {
+    const usedShaders = new Set();
+    for (const pid of usedPipelines) {
+      const po = this.objects.get(pid);
+      if (po?.kind === 'pipeline' && po.shader !== undefined) usedShaders.add(po.shader);
+    }
+    const active = new Set(), all = new Set(), errors = [];
+    for (const [id, o] of this.objects) {
+      if (o.kind !== 'shader') continue;
+      const parsed = parseParts(o.code);
+      for (const e of parsed.errors) errors.push({ shader: id, error: e });
+      for (const p of parsed.parts) {
+        all.add(p.name);
+        if (usedShaders.has(id)) active.add(p.name);
+      }
+    }
+    return { active: [...active], inactive: [...all].filter((n) => !active.has(n)), errors };
+  }
+  /** Compiles variant pipelines for one `// part:` marker across `usedPipelines`. */
+  async buildVariant(partName, usedPipelines) {
+    const overrides = new Map(), modules = new Map(), errors = [];
+    for (const pid of usedPipelines) {
+      const po = this.objects.get(pid);
+      if (!po || po.kind !== 'pipeline' || !po.spec) continue;
+      const so = this.objects.get(po.shader);
+      if (!so || so.kind !== 'shader') continue;
+      let mod = modules.get(po.shader);
+      if (mod === undefined) {
+        const applied = applyPart(so.code, partName);
+        if (applied.errors.length) {
+          for (const e of applied.errors) errors.push(`shader ${po.shader}: ${e}`);
+          modules.set(po.shader, null);
+          continue;
+        }
+        if (!applied.count) { modules.set(po.shader, null); continue; }
+        const built = this.device.createShaderModule({ code: applied.code });
+        const info = await built.getCompilationInfo();
+        const badMsg = info.messages.filter((m) => m.type === 'error');
+        if (badMsg.length) {
+          for (const m of badMsg) errors.push(`shader ${po.shader} line ${m.lineNum}: ${m.message}`);
+          modules.set(po.shader, null);
+          continue;
+        }
+        mod = built;
+        modules.set(po.shader, mod);
+      }
+      if (!mod) continue;
+      overrides.set(pid, this.pipeline(po.spec, mod));
+    }
+    const swappedShaders = [...modules.values()].filter(Boolean).length;
+    return { ok: errors.length === 0, overrides, swappedPipelines: overrides.size, swappedShaders, errors };
+  }
+  pipeline(w, overrideModule = null) {
     const [shader, depthOn, compare, depthWrite, bias, cull, clockwise, blend, fragment, layouts, targets, slots] = w;
     let p = 12;
     const bindGroupLayouts = Array.from({ length: layouts }, () => this.get(w[p++], 'layout').layout);
@@ -234,7 +463,7 @@ export class Host {
       return { arrayStride, stepMode: perInstance ? 'instance' : 'vertex', attributes };
     });
     if (p !== w.length) bad('it is cut off');
-    const { module } = this.get(shader, 'shader');
+    const module = overrideModule ?? this.get(shader, 'shader').module;
     return this.device.createRenderPipeline({
       layout: this.device.createPipelineLayout({ bindGroupLayouts }),
       vertex: { module, entryPoint: 'vs', buffers },

@@ -16,6 +16,7 @@ import { options, stopped } from './say.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
+import { weightsOf, weightsScript } from './weight.mjs';
 
 export const help = `orc publish [--out FOLDER] [--json]
 orc publish --one-file [--out FILE.html]     the whole game as one page: publish.html
@@ -91,8 +92,10 @@ function writeFolder(game, to, bytes, about, whole) {
   const small = (b) => { const z = whole ? b : zlib.gzipSync(b, { level: 9 }); return z.length < b.length * 0.95 ? z : b; }, sizes = sizesOf(game, bytes);
   for (const f of filesIn(web)) if (f !== 'index.html') put(f, fs.readFileSync(path.join(web, f)));
   // All of the engine's surfaces, too: which of them a later level wants, nobody here can know, and a visitor loads only what is asked for.
-  for (const [f, b] of [['game.wasm', () => bytes], ...[...assetsOf(game)].map(([f, at]) => [`assets/${f}`, () => fs.readFileSync(at)])]) { const goes = /\.(wasm|glb)$/.test(f) ? small(b()) : b(); put(f, goes); sizes[f] = goes.length; }
-  put('index.html', pageOf(fs.readFileSync(path.join(web, 'index.html'), 'utf8'), about.name, sizes, '<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">\n'));
+  const assetEntries = [...assetsOf(game)];
+  for (const [f, b] of [['game.wasm', () => bytes], ...assetEntries.map(([f, at]) => [`assets/${f}`, () => fs.readFileSync(at)])]) { const goes = /\.(wasm|glb)$/.test(f) ? small(b()) : b(); put(f, goes); sizes[f] = goes.length; }
+  const weightsTag = weightsScript(weightsOf(game, assetEntries.map(([f]) => f)));
+  put('index.html', pageOf(fs.readFileSync(path.join(web, 'index.html'), 'utf8'), about.name, sizes, `<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">\n${weightsTag}`));
   const assets = filesIn(path.join(game, 'assets'));
 
   const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } }, credits = read(path.join(game, 'CREDITS.md')), engine = (f) => {
@@ -142,7 +145,7 @@ export function privacy(folder, most = 1 << 29) {
     try { texts = readable(fs.readFileSync(path.join(folder, f)), most); } catch { problems.push({ where: f, what: 'orc can\'t look into all of it, so nobody knows whether something private is in it', fix: `Make it smaller: unpacked, a file may have ${Math.floor(most / 1e6)} MB here. If it is packed with gzip, look whether it is whole, or put it there unpacked.` }); continue; }
     for (const [what, re] of PRIVATE) if (texts.some((t) => re.test(t) || (re === PRIVATE[0][1] && home.length > 4 && t.includes(home)))) problems.push({ where: f, what: `${what} stands in it`, fix: 'Everybody who plays could read it. Take it out of the game, or export the file anew without it.' });
     // On the page of licences addresses belong to the notices.
-    if (f !== 'licences.html' && MAIL.test(texts[0]) && !/\.(png|jpe?g|glb|wav|mp3|wasm|ttf|woff2?)$/i.test(f)) hints.push({ where: f, what: 'there is a mail address in it', fix: 'Everybody who plays can read it. Take it out.' });
+    if (f !== 'licences.html' && MAIL.test(texts[0]) && !/\.(png|jpe?g|webp|glb|wav|mp3|wasm|ttf|woff2?)$/i.test(f)) hints.push({ where: f, what: 'there is a mail address in it', fix: 'Everybody who plays can read it. Take it out.' });
   }
   return { problems, hints };
 }

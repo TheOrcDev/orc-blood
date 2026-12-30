@@ -8,6 +8,8 @@ pub fn orc_abi() -> u32 { 1 }
 pub fn orc_about(mut out: [u8]) -> u32 { plain.about<Play>(mut out) }
 @export("orc_new")
 pub fn orc_new(seed: u64, level: u32) -> u64 { plain.new_game<Play>(seed, level) }
+@export("orc_scene")
+pub fn orc_scene(h: u64, name: [u8]) { plain.scene<Play>(h, name) }
 @export("orc_free")
 pub fn orc_free(h: u64) { plain.free<Play>(h) }
 @export("orc_step")
@@ -52,9 +54,15 @@ pub fn orc_took(h: u64, between: f32, work: f32) { plain.took<Play>(h, between, 
 pub fn orc_words(h: u64, mut out: [u8]) -> u32 { plain.words<Play>(h, mut out) }
 @export("orc_draw_stats")
 pub fn orc_draw_stats(h: u64, mut out: [u8]) -> u32 { plain.draw_stats<Play>(h, mut out) }
+@export("orc_inspect")
+pub fn orc_inspect(h: u64, mode: u32, mut out: [u8]) -> u32 { plain.inspect<Play>(h, mode, mut out) }
 @export("orc_sounds")
 pub fn orc_sounds(mut out: [u8]) -> u32 { plain.sounds<Play>(mut out) }
 @export("orc_sound")
 pub fn orc_sound(i: u32, mut out: [f32]) -> u32 { plain.sound<Play>(i, mut out) }
 @export("orc_heard")
 pub fn orc_heard(h: u64, mut out: [u8]) -> u32 { plain.heard<Play>(h, mut out) }
+@export("orc_save")
+pub fn orc_save(h: u64, mut out: [u8]) -> u32 { plain.save<Play>(h, mut out) }
+@export("orc_load")
+pub fn orc_load(h: u64, bytes: [u8]) -> u32 { plain.load<Play>(h, bytes) }

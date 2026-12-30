@@ -4,11 +4,12 @@ import http from 'node:http';
 import path from 'node:path';
 import { formatBytesNote, memoryFix } from '../web/memory.js';
 import { CLI, launch } from './browser.mjs';
+import { PIXEL_TOLERANCE, validatePngBuffer } from './compare.mjs';
 import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 import { heaviestModels, weighModels } from './weight.mjs';
 
-export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
+export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
 export const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
 
@@ -18,7 +19,8 @@ function serve(game, wasm, files = {}) {
   const server = http.createServer((ask, answer) => {
     let name;
     try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { name = ''; }
-    const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(assets.get(name.slice(7))) : null;
+    const raw = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(assets.get(name.slice(7))) : null;
+    const body = name === 'index.html' && raw ? raw.toString().replace('<title>', '<meta name="orc-dev" content="1">\n<title>') : raw;
     answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
     answer.end(body);
   });
@@ -73,7 +75,7 @@ export function enrichMemoryProblem(p, { snapshot = null, game = null, level = '
 // Seconds for one answer: drawing in software on a busy computer takes its time.
 const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 export class Stage {
-  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files, ownEnd, card = false }) {
+  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', scene = null, files, ownEnd, card = false, prices = false }) {
     const s = new Stage();
     s.game = game;
     s.level = level;
@@ -85,7 +87,7 @@ export class Stage {
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
       s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
-      await s.page.goto(`${s.address}/?tool${card ? '&card' : ''}&seed=${seed}&level=${level}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
+      await s.page.goto(`${s.address}/?tool${card ? '&card' : ''}${prices ? '&prices' : ''}&seed=${seed}&level=${level}${scene ? `&scene=${encodeURIComponent(scene)}` : ''}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
       const o = await s.ask(() => window.orc.then((x) => ({ ok: x.ok, wrong: x.wrong, about: x.about })));
       s.stands = o.ok;
       s.about = o.about;
@@ -160,6 +162,12 @@ export class Stage {
       const unit = Math.min(innerWidth, innerHeight) / 100, boxes = [], out = [], clear = (colour) => /, 0\)$/.test(colour);
       for (const e of document.querySelector('#words').children) {
         const r = e.getBoundingClientRect(), look = getComputedStyle(e);
+        if (e.classList.contains('image') || e.classList.contains('icon')) {
+          if (r.width <= 0 || r.height <= 0) continue;
+          const over = Math.max(-r.left, r.right - innerWidth, -r.top, r.bottom - innerHeight) / unit;
+          if (over > 0.3) out.push({ says: e.dataset.file ?? 'icon', over: Math.round(over * 10) / 10, box: false, kind: e.classList.contains('image') ? 'image' : 'icon' });
+          continue;
+        }
         if (!e.classList.contains('text')) { if (!clear(look.backgroundColor)) boxes.push(r); continue; }
         if (clear(look.color) || !e.textContent.trim()) continue;
         // The end that the game fixed: the right one, the middle or the left one.
@@ -201,6 +209,132 @@ export class Stage {
       for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 12) n += 1;
       return n / (x.length / 4);
     }, [a.toString('base64'), b.toString('base64')]);
+  }
+  /** Compares rendered PNG `a` against baseline PNG `b`, validating headers before decode and optionally writing an amplified diff PNG. */
+  async compare(a, b, { writeDiff = false } = {}) {
+    const ha = validatePngBuffer(a, 'the rendered picture');
+    if (ha.error) return { error: ha.error };
+    const hb = validatePngBuffer(b, 'the baseline PNG');
+    if (hb.error) return { error: hb.error };
+    if (ha.width !== hb.width || ha.height !== hb.height) {
+      return { sizeMismatch: { rendered: [ha.width, ha.height], baseline: [hb.width, hb.height] } };
+    }
+    const res = await (await this.desk()).evaluate(async ({ aB64, bB64, width, height, tol, writeDiff }) => {
+      const decode = async (b64, label) => {
+        const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        let img;
+        try { img = await createImageBitmap(new Blob([bin], { type: 'image/png' })); } catch (e) { throw new Error(`${label} could not be decoded as PNG: ${e?.message || 'decode failed'}`); }
+        try {
+          if (img.width !== width || img.height !== height) throw new Error(`${label} decoded to ${img.width} x ${img.height}, expected ${width} x ${height}`);
+          const c = new OffscreenCanvas(width, height).getContext('2d');
+          c.drawImage(img, 0, 0);
+          return c.getImageData(0, 0, width, height).data;
+        } finally { img.close?.(); }
+      };
+      try {
+        const [x, y] = await Promise.all([decode(aB64, 'the rendered picture'), decode(bB64, 'the baseline PNG')]);
+        const totalPixels = width * height;
+        let changedPixels = 0, maxChannelDelta = 0;
+        const diffData = writeDiff ? new Uint8ClampedArray(x.length) : null;
+        for (let i = 0; i < x.length; i += 4) {
+          const dr = Math.abs(x[i] - y[i]), dg = Math.abs(x[i + 1] - y[i + 1]), db = Math.abs(x[i + 2] - y[i + 2]), da = Math.abs(x[i + 3] - y[i + 3]);
+          const chMax = Math.max(dr, dg, db, da);
+          if (chMax > maxChannelDelta) maxChannelDelta = chMax;
+          const changed = dr + dg + db > tol;
+          if (changed) changedPixels += 1;
+          if (diffData) {
+            if (changed) {
+              diffData[i] = 255;
+              diffData[i + 1] = Math.max(0, 64 - Math.floor(Math.max(dr, dg, db) / 4));
+              diffData[i + 2] = Math.min(255, 110 + Math.max(dr, dg, db) * 2);
+              diffData[i + 3] = 255;
+            } else {
+              const luma = Math.round((x[i] * 0.299 + x[i + 1] * 0.587 + x[i + 2] * 0.114) * 0.35);
+              diffData[i] = luma; diffData[i + 1] = luma; diffData[i + 2] = luma; diffData[i + 3] = 255;
+            }
+          }
+        }
+        let diffB64 = null;
+        if (diffData) {
+          const canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d');
+          ctx.putImageData(new ImageData(diffData, width, height), 0, 0);
+          const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+          let s = '';
+          for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+          diffB64 = btoa(s);
+        }
+        return { width, height, diffFraction: totalPixels > 0 ? changedPixels / totalPixels : 0, changedPixels, totalPixels, maxChannelDelta, diffB64 };
+      } catch (e) {
+        return { error: e?.message || String(e) };
+      }
+    }, { aB64: a.toString('base64'), bB64: b.toString('base64'), width: ha.width, height: ha.height, tol: PIXEL_TOLERANCE, writeDiff });
+    if (res.error) return res;
+    const { diffB64, ...metrics } = res;
+    return { ...metrics, ...(diffB64 && { diffPng: Buffer.from(diffB64, 'base64') }) };
+  }
+  /** Renders 2D X-ray debug wireframes, light markers, and a legend onto a rendered PNG. */
+  async debugOverlay(png, drawList) {
+    const b64 = await (await this.desk()).evaluate(async ({ pngB64, drawList }) => {
+      const bin = Uint8Array.from(atob(pngB64), (c) => c.charCodeAt(0));
+      const img = await createImageBitmap(new Blob([bin], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(img.width, img.height), ctx = canvas.getContext('2d');
+      try { ctx.drawImage(img, 0, 0); } finally { img.close?.(); }
+      ctx.lineCap = 'round';
+      for (const s of drawList.segments ?? []) {
+        ctx.save();
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.width ?? 1.5;
+        ctx.setLineDash(s.dash ?? []);
+        ctx.beginPath();
+        ctx.moveTo(s.x0, s.y0);
+        ctx.lineTo(s.x1, s.y1);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.font = 'bold 12px monospace';
+      for (const m of drawList.markers ?? []) {
+        if (m.dot) {
+          ctx.fillStyle = m.color;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#000c';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        if (m.label) {
+          const tx = m.x + (m.dot ? 7 : 0), ty = m.y + (m.dot ? 4 : 0);
+          const tw = ctx.measureText(m.label).width;
+          ctx.fillStyle = '#000b';
+          ctx.fillRect(tx - 3, ty - 11, tw + 6, 15);
+          ctx.fillStyle = m.color;
+          ctx.fillText(m.label, tx, ty);
+        }
+      }
+      if (drawList.legend?.length) {
+        ctx.font = '12px monospace';
+        const pad = 8, lineH = 17;
+        const maxW = Math.max(...drawList.legend.map((l) => ctx.measureText(l.text).width)) + 26;
+        const boxH = pad * 2 + drawList.legend.length * lineH;
+        ctx.fillStyle = '#0b0d12cc';
+        ctx.fillRect(10, 10, maxW + pad, boxH);
+        ctx.strokeStyle = '#ffffff33';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(10.5, 10.5, maxW + pad - 1, boxH - 1);
+        drawList.legend.forEach((l, idx) => {
+          const y = 10 + pad + idx * lineH + 12;
+          ctx.fillStyle = l.color;
+          ctx.fillRect(18, y - 9, 10, 10);
+          ctx.fillStyle = '#f1f3f5';
+          ctx.fillText(l.text, 34, y);
+        });
+      }
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      return btoa(s);
+    }, { pngB64: png.toString('base64'), drawList });
+    return Buffer.from(b64, 'base64');
   }
   /** Several pictures on one sheet, each with its step on it. One that is null leaves its place empty. */
   async sheet(pictures, { width, height, columns }) {

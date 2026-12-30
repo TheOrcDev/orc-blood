@@ -197,16 +197,25 @@ priv fn laid_out(mut pieces: Vec<Piece>, m: Mesh3D, scale: f32, size: u64) -> bo
     true
 }
 
-/// Which four joints a corner goes with, and how much with each.
-pub fn worn_by(bones: [Bone], p: V3, zone: u32 = 0) -> ([u8; 4], [f32; 4]) {
+/// Which four joints a corner goes with, and how much with each. `apart`: how empty the middle beside it is, from 0 where the body goes through to 1.
+pub fn worn_by(bones: [Bone], p: V3, zone: u32 = 0, apart: f32 = 0.0) -> ([u8; 4], [f32; 4]) {
     let (ids, much): ([u8; 4], [f32; 4]) = ([0, 0, 0, 0], [0.0, 0.0, 0.0, 0.0])
-    let own = false
-    for b in bones { if b.zone == zone { own = true } }
+    let (own, here) = (false, false)
+    for b in bones {
+        if b.zone == zone { own = true }
+        if apart > 0.0 && b.half * p.x > 0.0 && b.zone == zone { here = true }
+    }
+    // share falls exponentially with distance. Add enough distance to keep only 1 - apart of the other leg's share.
+    // Leave it alone if this zone has no leg on the near side.
+    let extra = if here && apart < 1.0 { -std.f32.ln(1.0 - apart) } else { 0.0f32 }
     // how far it is to each stick; the nearest of all, and the nearest that is no limb of a pair
     let far = Vec.with_capacity<f32>(bones.len())
     let (near, body): (f32, f32) = (1.0e30, 1.0e30)
     for b in bones {
         let d = if own && b.zone != zone { 1.0e30f32 } else { high(sdf_capsule(p, v(b.a), v(b.b), b.r), if b.soft > 0.0 { -b.soft } else { -0.030 }) }
+        if here && b.half * p.x < 0.0 {
+            d = if apart >= 1.0 { 1.0e30f32 } else { d + extra * (if b.soft > 0.0 { b.soft } else { 0.011 }) }
+        }
         far.push(d)
         near = low(near, d)
         if b.side == 0.0 { body = low(body, d) }
@@ -238,8 +247,12 @@ pub fn worn_by(bones: [Bone], p: V3, zone: u32 = 0) -> ([u8; 4], [f32; 4]) {
 }
 priv fn share(b: Bone, near: f32, far: f32) -> f32 { std.f32.exp((near - far) / (if b.soft > 0.0 { b.soft } else { 0.011 })) }
 
+/// How empty the middle beside a corner is: `gap` is how far the place in the middle is outside of the body. Between two legs that is as far as the corner is
+/// from there; in a robe or the seat of trousers it is nothing.
+pub fn apart_of(p: V3, gap: f32) -> f32 { if p.x == 0.0 { 0.0 } else { ramp(0.0, 0.5, gap / p.x.abs()) } }
+
 /// A part with its skeleton, for pack.mjs: as `in_bytes`, then who wears each corner, then the joints, their names and the clips.
-pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], zones: [u32], names: str, clips: std.bytes.Bytes) -> std.bytes.Bytes {
+pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], zones: [u32], names: str, clips: std.bytes.Bytes, apart: Vec<f32> = []) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(16 + m.positions.len() * 52 + m.indices.len() * 4 + art.len())
     for x in [m.positions.len().to_u32(), m.indices.len().to_u32(), size.to_u32(), bones.len().to_u32()] { b.push_u32_le(x) }
     for i in 0..m.positions.len() {
@@ -249,7 +262,7 @@ pub fn in_bytes_worn(m: Mesh3D, size: u64, art: Vec<u8>, bones: [Bone], zones: [
     for i in m.indices { b.push_u32_le(i) }
     b.push_bytes(art.view_of())
     for i in 0..m.positions.len() {
-        let (ids, much) = worn_by(bones, m.positions[i], zones[i])
+        let (ids, much) = worn_by(bones, m.positions[i], zones[i], if apart.len() == 0 { 0.0 } else { apart[i] })
         b.push_u32_le(ids[0].to_u32() + ids[1].to_u32() * 256 + ids[2].to_u32() * 65536 + ids[3].to_u32() * 16777216)
         for w in much { b.push_u32_le(w.to_bits()) }
     }
