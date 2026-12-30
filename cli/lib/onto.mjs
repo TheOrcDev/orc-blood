@@ -14,8 +14,8 @@ import { BLOOD, installs, runBlood, systemClang } from './tools.mjs';
 
 export const help = `orc move NAME --onto FILE.glb [--json]
   Puts the movements from models/NAME.blood onto FILE.glb (a model that already has a skeleton) and writes assets/NAME.glb.
-  Then it judges the new file as orc model does, with pictures of its clips. It never writes over FILE.glb and keeps what
-  it says of its copyright, author and licence.
+  Then it judges the new file as orc model does. Its sheet shows up to eight clips, starting with the new and
+  replaced ones when they do not all fit. It never writes over FILE.glb and keeps what it says of its copyright, author and licence.
   The file has a struct with the file's name, Hero for hero.blood and GuardMan for guard_man.blood:
       @derive(Copy)
       pub struct Hero {}
