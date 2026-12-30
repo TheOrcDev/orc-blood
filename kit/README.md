@@ -17,6 +17,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
 | `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
+| `spread.blood` | Fire and electricity | `kit.Spread`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
@@ -254,6 +255,19 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - Each player's browser has its own, and nothing is sent anywhere. Two tabs with the same game write over each other: the last one counts.
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
+
+## Fire and electricity
+
+Start with `kit.spread()`. Add up to 256 solids with `field.add(.Flammable, crate, 4.0)` (four seconds of fuel), `.Water` or `.Metal`. Keep the returned ids. A full field or bad bounds give `.None`. Removed nodes keep their slots with `active` false.
+
+```blood
+if spark { let _ = field.ignite(wood) }
+if live { let _ = field.charge(pool, 1) }
+let burnt = field.step()
+if field.shocked_at(feet) { hurt = true }
+```
+
+Fire takes `ignite_time` seconds to catch. Water puts it out. Electricity crosses all connected water and metal in one step. The default gap is 0.25 m. Use the burnt ids to clear obstacles.
 
 ## Timed effects
 

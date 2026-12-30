@@ -1,0 +1,79 @@
+namespace kit
+
+priv fn patch_at(index: u32) -> Solid { ball(RIGHT.times(index.to_f32()), 0.4) }
+
+test "spread lights each neighbour on its own step, in either order" {
+    let a = spread()
+    let b = spread()
+    a.ignite_time = 0.05
+    b.ignite_time = 0.05
+    for i in 0..4u32 {
+        assert a.add(.Flammable, patch_at(i), 0.1) == .Some(i)
+        assert b.add(.Flammable, patch_at(3 - i), 0.1) == .Some(i)
+    }
+    assert a.ignite(0) && b.ignite(3)
+    for t in 1..=15u32 {
+        let out = a.step()
+        let back = b.step()
+        for i in 0..4u32 {
+            let at = patch_at(i).middle
+            assert a.burning_at(at) == (t >= i * 3 && t < i * 3 + 6)
+            assert b.burning_at(at) == a.burning_at(at)
+            assert a.all()[i.to_u64()].fuel == b.all()[(3 - i).to_u64()].fuel
+        }
+        if t >= 6 && t % 3 == 0 {
+            assert out.len() == 1 && out[0] == (t - 6) / 3
+            assert back.len() == 1 && back[0] == 3 - out[0]
+        } else { assert out.is_empty() && back.is_empty() }
+    }
+    assert !a.ignite(0) && a.all()[0].burnt_out && a.step().is_empty()
+}
+
+test "spread water stops heat and an existing fire before it consumes fuel" {
+    let s = spread()
+    let _ = s.add(.Flammable, patch_at(0), 1.0)
+    let _ = s.add(.Flammable, patch_at(1), 1.0)
+    assert s.ignite(0)
+    let _ = s.step()
+    assert s.all()[1].heat == STEP
+    assert s.extinguish(0)
+    let _ = s.step()
+    assert s.all()[1].heat == STEP * 0.5
+    let _ = s.add(.Water, patch_at(2), 0.0)
+    assert s.ignite(0) && s.ignite(1)
+    let _ = s.step()
+    assert s.all()[1].heat == 0.0 && !s.all()[1].burning && s.all()[1].fuel == 1.0
+}
+
+test "spread conducts across a pipe instantly and a pulse lasts the requested steps" {
+    let s = spread()
+    for i in 0..4u32 {
+        let kind: NodeKind = if i == 1 { .Metal } else { .Water }
+        let _ = s.add(kind, patch_at(i), 0.0)
+    }
+    let _ = s.add(.Water, patch_at(6), 0.0)
+    assert s.charge(0, 1)
+    let _ = s.step()
+    assert s.shocked_at(patch_at(3).middle) && !s.shocked_at(patch_at(6).middle)
+    assert s.remove(0) && s.get(0).is_none() && !s.charge(0, 4)
+    let _ = s.step()
+    assert !s.shocked_at(patch_at(3).middle)
+    assert s.charge(1, 1) && s.charge(3, 2)
+    let _ = s.step()
+    assert s.all()[1].charged == 2 && s.all()[2].charged == 2
+}
+
+test "spread rejects bad bounds, missing ids and a full field" {
+    let s = spread()
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    assert s.add(.Metal, ball(bad, 1.0), 0.0).is_none()
+    assert !s.remove(1) && !s.extinguish(1) && !s.charge(1, 1) && !s.ignite(1)
+    assert s.add(.Flammable, patch_at(0), std.f32.NAN) == .Some(0)
+    s.ignite_time = std.f32.NAN
+    s.gap = std.f32.NAN
+    let _ = s.step()
+    assert !s.ignite(0) && s.gap == 0.25 && s.ignite_time == 0.8
+    assert !s.shocked_at(bad) && !s.burning_at(bad)
+    for i in 1..256u32 { assert s.add(.Water, patch_at(i), 0.0) == .Some(i) }
+    assert s.add(.Metal, patch_at(256), 0.0).is_none()
+}
