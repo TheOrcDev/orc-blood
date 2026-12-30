@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- The example warrior strikes more like a person: at the hit the arms reach ahead instead of hanging at the ribs, the upper hand slides down the shaft until just before it, and the body sinks a little longer after it. Its test now asks for that.
+
 ## 0.5.0 (2026-12-30)
 
 ### New

@@ -186,6 +186,9 @@ function check({ json, bin }) {
     }
     if (name === 'Strike') {
       assert.ok(guide[39] > 0.26 && guide[60] < 0.04 && guide[96] > 0.13, 'slide and gather');
+      // The upper hand comes down the shaft with the blow, not while the hammer is still up.
+      assert.ok(guide[48] > 0.15 && guide[54] > 0.06, 'late slide');
+      assert.ok(guide.slice(40, 61).every((x, k) => x < guide[39 + k]), 'one slide');
       assert.ok(guide.every((x) => x > -0.035 && x < 0.45), 'guide hand between butt hand and head');
       // Hips start down while the head of the hammer still hangs over the guard.
       const hammer = (k) => {
@@ -204,10 +207,15 @@ function check({ json, bin }) {
       for (const side of ['L', 'R']) {
         const arm = `arm.${side}`;
         const reach = (k) => gap(frames[k].get(arm + '.upper').p, frames[k].get(arm + '.hand').p);
-        assert.ok(reach(60) > reach(51) + 0.06 && reach(60) > reach(68) + 0.03, 'extend then give');
-        assert.ok(reach(60) > 0.68 && reach(60) < 0.71 && reach(60) - reach(68) > 0.08, arm + ' takes the weight');
+        // Longest at the hit, yet with a bend left in it: the arm is 0.71 long.
+        for (let k = 40; k < 72; k++) assert.ok(reach(60) >= reach(k), `${arm} longest at the hit, not at ${k}`);
+        assert.ok(reach(60) > 0.66 && reach(60) < 0.685 && reach(60) - reach(68) > 0.1, arm + ' takes the weight');
         const shoulder = (k) => frames[k].get(arm + '.upper').p;
+        // It points ahead, away from the ribs, and doesn't hang down.
+        const [, down, ahead] = add(frames[60].get(arm + '.hand').p, shoulder(60).map((v) => -v));
+        assert.ok(ahead > 0.42 && -down < ahead, arm + ' reaches ahead');
         assert.ok(shoulder(60)[1] - shoulder(68)[1] > 0.085, arm + ' sinks after contact');
+        assert.ok(shoulder(68)[1] - shoulder(70)[1] > 0.01, arm + ' goes on sinking');
         assert.ok(shoulder(39)[1] > shoulder(18)[1] + 0.06 && shoulder(51)[2] > shoulder(39)[2] + 0.18, 'shoulder drive');
         // A shoulder can rise against the chest. The cap must travel on that arm.
         const sign = side === 'R' ? -1 : 1;
@@ -226,11 +234,11 @@ function check({ json, bin }) {
       const { p } = blow.get('haft');
       // Keep the rear shin above the boot as the weight comes forward.
       assert.ok(blow.get('leg.R.lower').p[1] > 0.30, 'rear knee');
-      assert.ok(gap(p, frames[71].get('haft').p) < 0.001, 'pause on impact');
+      assert.ok(gap(p, frames[70].get('haft').p) < 0.001, 'pause on impact');
       assert.ok(frames[18].get('leg.L.foot').p[2] - frames[18].get('leg.R.foot').p[2] > 0.45);
       assert.ok(high('haft') - low('haft') > 0.8);
       const rim = pointOnSkin([0.855, 1.07, 0.507]);
-      for (const f of frames.slice(60, 72)) assert.ok(Math.abs(rim(f)[1]) < 0.015, 'hammer on the ground');
+      for (const f of frames.slice(60, 71)) assert.ok(Math.abs(rim(f)[1]) < 0.015, 'hammer on the ground');
       assert.ok(gap(blow.get('leg.L.foot').p, blow.get('leg.R.foot').p) > 0.7);
     }
     if (name === 'Jump') {
