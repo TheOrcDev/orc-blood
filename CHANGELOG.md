@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc see --compare BASELINE.png [--diff-out DIFF.png] [--threshold N]` and `orc check --compare-shots DIR [--threshold N]` compare rendered screenshots against immutable PNG baselines (validating headers and dimensions before decode, rejecting path/symlink aliases and filename collisions, reporting unrounded changed-pixel fraction and max channel delta, and optionally writing amplified visual diff PNGs).
 - Live performance and memory diagnostics in the browser: `window.orcStats()` returns a detached snapshot (`fps`, `between`, `work`, `stepMs`, `drawMs`, `passes`, `draws`, `instances`, `triangles`, `lights`, and live GPU/WASM/pending `memory` plus header-estimated `heaviestModels` for loaded `.glb` files) with zero extra WASM calls on ordinary frames, and `?stats` displays a non-interactive top-right overlay updated at most every 250 ms.
 - **Controls on the live page.** Use a standard gamepad, change the keys and buttons, enlarge the words, give them a dark backing or reduce page motion. The browser remembers these choices for each game. Written plays still use action names.
 - **A save is tried in `orc play`.** The second run writes it, and new games try it whole and damaged. A trap names the change. LOOK if reading and writing again changes it.
