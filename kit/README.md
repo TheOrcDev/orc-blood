@@ -35,6 +35,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
+| `status.blood` | Timed effects | `kit.Statuses`, `kit.statuses()`, `fx.apply(kit.Effect { tag: 1, left: 60 })`, `fx.step()`, `fx.save("fx", mut s)`, `fx.load("fx", saved, 16, 600, 5.0)` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
@@ -177,6 +178,19 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - Each player's browser has its own, and nothing is sent anywhere. Two tabs with the same game write over each other: the last one counts.
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
+
+## Timed effects
+
+Keep `fx: kit.Statuses` in the game, starting with `kit.statuses()`. In each step:
+
+```blood
+if chilled { g.fx.apply(kit.Effect { tag: cold, left: 90, strength: 0.4 }) }
+g.hero.steer.speed = speed * (1.0 - g.fx.strength(cold))
+let ended = g.fx.step()
+if ended.contains(cold) { g.warm = true }
+```
+
+`.Refresh` keeps the longer time and stronger effect, `.Stack` adds both up to the new limits, and `.Ignore` leaves a running effect alone. Up to 64 tags can run together. Save with `g.fx.save("fx", mut s)`, restore with `g.fx.load("fx", s, 64, 90, 1.0)` for at most 64 tags, 90 steps and strength 1. A prefix is a field name up to 52 bytes long.
 
 ## Controls on the live page
 
