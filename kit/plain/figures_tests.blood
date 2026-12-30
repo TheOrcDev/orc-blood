@@ -477,6 +477,20 @@ test "three and four joint legs stand on two steps and a slope without moving th
         let _ = s.cast.stand_up(a, 1.0)
         assert close_to(s.spot(0, "heel", model.Vec3 {}), kit.vec3(0.1, 0.0466308, 0.0))
         assert close_to(s.spot(0, "toe", model.Vec3 {}), kit.vec3(-0.1, -0.0466308, 0.0))
+        // the same slope as a solid of the level: a ramp, and a block with the whole turn and with the turn and the yaw
+        for solid in [kit.ramp(kit.vec3(-1.0, -0.466308, 0.0), kit.vec3(1.0, 0.466308, 0.0), 3.0, 0.3)
+            kit.block(kit.vec3(0.0, -0.5 * 1.1033786, 0.0), kit.vec3(4.0, 1.0, 4.0)).turned(kit.turn_about(kit.AHEAD, -0.4363323))
+            kit.block(kit.vec3(0.0, -0.5 * 1.1033786, 0.0), kit.vec3(4.0, 1.0, 4.0)).turned(kit.turn_about(kit.RIGHT, 0.4363323)).facing(-0.5 * std.f32.PI)] {
+            a.ground([solid])
+            let _ = s.cast.stand_up(a, 1.0)
+            assert close_to(s.spot(0, "heel", model.Vec3 {}), kit.vec3(0.1, 0.0466308, 0.0))
+            assert close_to(s.spot(0, "toe", model.Vec3 {}), kit.vec3(-0.1, -0.0466308, 0.0))
+        }
+        // across a fallen trunk
+        a.ground([kit.capsule(kit.vec3(0.0, -0.2, 0.0), 0.25, 4.0).turned(kit.turn_about(kit.AHEAD, 0.5 * std.f32.PI))])
+        let _ = s.cast.stand_up(a, 1.0)
+        assert close_to(s.spot(0, "heel", model.Vec3 {}), kit.vec3(0.1, 0.05, 0.0))
+        assert close_to(s.spot(0, "toe", model.Vec3 {}), kit.vec3(-0.1, 0.05, 0.0))
     }
 }
 
