@@ -1,0 +1,169 @@
+/// Dungeons: every room can be reached, walls are where the plan has them, and the same seed gives the same place.
+namespace kit
+
+fn plans() -> Vec<Plan> {
+    [
+        Plan {}
+        Plan { rooms: 12, wide: 55, deep: 55, smallest: 4, largest: 7, apart: 1, loops: 0.08, broad: false }
+        Plan { rooms: 24, wide: 89, deep: 89, smallest: 6, largest: 12, loops: 0.32, along: 1.8, quarter: 3 }
+        Plan { rooms: 14, wide: 61, deep: 81, smallest: 4, largest: 6, apart: 1, loops: 0.0, along: 0.5 }
+        // more than there is ground for
+        Plan { rooms: 80, wide: 41, deep: 41, smallest: 3, largest: 18, apart: 4, loops: 1.0 }
+        Plan { rooms: 2, wide: 21, deep: 21 }
+        Plan { rooms: 80, wide: 41, deep: 41, broad: false, loops: 0.5 }
+        // nothing that can be
+        Plan { rooms: 0, wide: 0, deep: 9000, smallest: 99, largest: 0, apart: 0, loops: -3.0, quarter: 0, along: 0.0, cell: 1.0 }
+    ]
+}
+/// Goes through the open cells from the start, one step a time, and says how many there are.
+fn reached(d: Dungeon) -> u64 {
+    let c = d.plan.cell
+    let seen: Vec<bool> = std.Vec.filled(d.open.len(), false)
+    let queue: Vec<Vec3> = [d.rooms[d.start].middle]
+    let first = dungeon_cell(d, queue[0]) ?? 0
+    seen[first] = true
+    let head = 0u64
+    while head < queue.len() {
+        let at = queue[head]
+        head += 1
+        for way in [vec3(c, 0.0, 0.0), vec3(-c, 0.0, 0.0), vec3(0.0, 0.0, c), vec3(0.0, 0.0, -c)] {
+            let next = at.plus(way)
+            let i = dungeon_cell(d, next) ?? 0
+            if d.is_open(next) && !seen[i] { seen[i] = true ; queue.push(next) }
+        }
+    }
+    queue.len()
+}
+test "dungeon: every open cell can be reached from the start" {
+    for p in plans() { for seed in 0..12u64 {
+        let d = dungeon(seed, p)
+        let open = 0u64
+        for o in d.open { if o { open += 1 } }
+        assert reached(d) == open
+        assert d.rooms.len() >= 2 && d.start != d.goal && d.links.len() >= d.rooms.len() - 1
+        for r in d.rooms { assert d.is_open(r.middle) }
+        for r in d.rooms { assert r.walk <= d.rooms[d.goal].walk }
+        assert d.rooms[d.start].kind == .Start && d.rooms[d.goal].kind == .Goal
+    } }
+}
+test "dungeon: the walls stand where the plan is closed, no two in one place, and the ways are free" {
+    for p in plans() {
+        let d = dungeon(3, p)
+        let level = d.solids()
+        let plan = d.plan
+        for y in 0..plan.deep.to_i32() { for x in 0..plan.wide.to_i32() {
+            let at = cell_place(plan, x, y).plus(UP.times(1.0))
+            let walls = 0u64
+            for i in 1..level.len() { if level[i].holds(at) { walls += 1 } }
+            if d.is_open(at) { assert walls == 0 } else { assert walls <= 1 }
+            // seen from an open place there is wall on every side that isn't open
+            if d.is_open(at) { for way in [RIGHT, RIGHT.times(-1.0), AHEAD, AHEAD.times(-1.0)] {
+                let next = at.plus(way.times(plan.cell))
+                if !d.is_open(next) { assert level.any { s => s.holds(next) } }
+            } }
+        } }
+    }
+}
+test "dungeon: few blocks do for many cells of wall" {
+    let (blocks, cells) = (0u64, 0u64)
+    for seed in 0..8u64 {
+        let d = dungeon(seed, Plan {})
+        blocks += d.solids().len()
+        for y in 0..d.plan.deep.to_i32() { for x in 0..d.plan.wide.to_i32() {
+            let at = cell_place(d.plan, x, y)
+            if d.is_open(at) { continue }
+            let c = d.plan.cell
+            let sides = [RIGHT, RIGHT.times(-1.0), AHEAD, AHEAD.times(-1.0)]
+            if (sides.any { w => d.is_open(at.plus(w.times(c))) }) { cells += 1 }
+        } }
+    }
+    assert blocks * 5 < cells
+}
+test "dungeon: the same seed gives the same place, another seed or floor another" {
+    for seed in 0..16u64 {
+        let a = dungeon(seed, Plan {})
+        let b = dungeon(seed, Plan {})
+        assert a == b && a.solids() == b.solids()
+        assert a.open != dungeon(seed + 1, Plan {}).open
+        assert a.open != dungeon(seed, Plan { floor: 1 }).open
+    }
+}
+test "dungeon: a door leads out of its room, and shut it leaves no gap to slip through" {
+    for p in plans() { for seed in 0..8u64 {
+        let d = dungeon(seed, p)
+        let level = d.solids()
+        for o in d.doors {
+            assert !o.to.is_empty() && !o.to.contains(o.room)
+            assert d.room_at(o.at.minus(o.way.times(d.plan.cell))) == .Some(o.room)
+            assert d.is_open(o.at) && d.room_at(o.at).is_none() && d.is_open(o.at.plus(o.way.times(d.plan.cell)))
+            let across = o.way.turned(std.f32.HALF_PI)
+            // free from post to post, and wall behind both
+            for k in [-0.49f32, 0.0, 0.49] {
+                let at = o.at.plus(across.times(o.wide * k))
+                assert d.is_open(at) && d.is_open(at.plus(o.way.times(d.plan.cell)))
+                assert d.room_at(at.minus(o.way.times(d.plan.cell))) == .Some(o.room)
+            }
+            let shut = o.solid(0.3)
+            for k in [-0.5f32, 0.5] {
+                let post = o.at.plus(across.times(o.wide * k)).plus(UP)
+                assert shut.nearest(post).far < 0.001
+                assert !d.is_open(post.plus(across.times(k * d.plan.cell)))
+            }
+            let middle = o.at.plus(UP)
+            assert shut.holds(middle)
+            let body = walker(o.at).body()
+            for s in level { if s.middle.y > 0.0 { assert !s.touches(body) } }
+        }
+        for i in 0..d.rooms.len() { assert d.doors.any { o => o.room == i } }
+    } }
+}
+test "dungeon: places in a room are free, apart and never in a doorway" {
+    for seed in 0..6u64 {
+        let d = dungeon(seed, Plan {})
+        let level = d.solids()
+        for i in 0..d.rooms.len() {
+            let r = d.rooms[i]
+            let found = d.places(r, 6, seed)
+            assert found.len() == 6
+            for a in 0..found.len() {
+                let body = ball(found[a].plus(UP), 0.9)
+                assert d.room_at(found[a]) == .Some(i)
+                for s in level { if s.middle.y > 0.0 { assert !s.touches(body) } }
+                for b in 0..a { assert found[a].far_from(found[b]) >= d.plan.cell - 0.01 }
+                for o in d.doors { assert !o.solid(0.3).touches(body) }
+            }
+        }
+        assert d.places(d.rooms[0], 100000, 1).len() < 400
+    }
+}
+test "dungeon: the walker can reach every room and door from the start" {
+    for seed in 0..12u64 {
+        let d = dungeon(seed, Plan { rooms: 8, wide: 41, deep: 41, cell: 1.0, roof: true, broad: seed % 2 == 0 })
+        let level = d.solids()
+        let start = walker(d.rooms[d.start].middle)
+        // A cell per step, turning at its middle. The walker sweeps the whole way.
+        start.steer.speed = d.plan.cell / STEP
+        start.steer.grip = 2.0 * start.steer.speed / STEP
+        start.step(Vec3 {}, false, false, level)
+        let seen: Vec<bool> = std.Vec.filled(d.open.len(), false)
+        let queue: Vec<Walker> = [start]
+        seen[dungeon_cell(d, start.at) ?? 0] = true
+        let head = 0u64
+        while head < queue.len() {
+            let here = queue[head]
+            head += 1
+            for way in [RIGHT, RIGHT.times(-1.0), AHEAD, AHEAD.times(-1.0)] {
+                let next = here.at.plus(way.times(d.plan.cell))
+                let i = dungeon_cell(d, next) ?? 0
+                if !d.is_open(next) || seen[i] { continue }
+                let hero = here
+                hero.step(way, false, false, level)
+                assert hero.at.far_from(next) < 0.001 && hero.on_ground()
+                seen[i] = true
+                queue.push(hero)
+            }
+        }
+        for r in d.rooms { assert seen[dungeon_cell(d, r.middle) ?? 0] }
+        for o in d.doors { assert seen[dungeon_cell(d, o.at) ?? 0] }
+    }
+}

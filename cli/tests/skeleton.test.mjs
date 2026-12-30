@@ -74,7 +74,7 @@ function minimalSkinned({ nodes, joints, copyright, asset, animations, extraBin 
 }
 
 /** Encodes a binary moves.bin payload for applyMoves tests. */
-function makeMovesBin(clips) {
+function makeMovesBin(clips, arms = []) {
   const parts = [];
   const u32 = (...xs) => { const b = Buffer.alloc(xs.length * 4); xs.forEach((x, i) => b.writeUInt32LE(x >>> 0, i * 4)); return b; };
   const f32 = (...xs) => { const b = Buffer.alloc(xs.length * 4); xs.forEach((x, i) => b.writeFloatLE(x, i * 4)); return b; };
@@ -91,6 +91,7 @@ function makeMovesBin(clips) {
       if (tr.quat) parts.push(f32(...tr.quat.flat()));
     }
   }
+  parts.push(u32(arms.length, ...arms.flat()));
   return Buffer.concat(parts);
 }
 
@@ -357,6 +358,25 @@ test('non-plain rests, cm armature scale, negative mirror, intermediate nodes, c
   }
 });
 
+test('a clip that stays keeps its feet when a new one holds none', () => {
+  const still = [[0, 1, 0], [0, 1, 0]], turn = [[0, 0, 0, 1], [0, Math.SQRT1_2, 0, Math.SQRT1_2]], empty = (name) => ({ name, samplers: [], channels: [] });
+  const feet = (animations, said, clip) => {
+    const sk = readSkeleton(minimalSkinned({ animations }).bytes);
+    if (said) sk.json.skins[0].extras = { feet: said };
+    return readGlb(applyMoves(sk, makeMovesBin([{ name: 'Wave', seconds: 1, moments: 2, tracks: [{ joint: 0, pos: still, quat: turn }], ...clip }])).bytes).json.skins[0].extras?.feet;
+  };
+  const walk = [empty('Walk')], goes = { speed: 1 }, holds = { held: [[1, 0, 0.5]] };
+  assert.equal(feet(walk, null, {}), undefined, 'nothing is known of the feet that Walk goes on');
+  assert.equal(feet(walk, null, holds), undefined, 'a hand may be held as well');
+  assert.deepEqual(feet(walk, [0], {}), [0]);
+  assert.deepEqual(feet(walk, [0], { ...goes, ...holds }), [0, 1]);
+  assert.equal(feet(walk, null, goes), undefined, 'a swim tells nothing of the feet of Walk');
+  assert.equal(feet(walk, null, { ...goes, ...holds }), undefined, 'nor does a hop on one of them');
+  assert.deepEqual(feet([], null, goes), [], 'a snake');
+  assert.deepEqual(feet([], [0], {}), []);
+  assert.deepEqual(feet([empty('Wave')], [0], holds), [1], 'nothing stays');
+});
+
 test('who made a file and under which licence stays in it, wherever its program wrote that down', () => {
   const asset = {
     copyright: '(c) Somebody',
@@ -465,4 +485,16 @@ test('decodeMoves rejects truncated, non-finite, duplicate, or out-of-range move
   assert.throws(() => decodeMoves(makeMovesBin([good, good]), 2), /two of its clips/);
   assert.throws(() => decodeMoves(makeMovesBin([{ ...good, tracks: [{ joint: 9, quat: [[0, 0, 0, 1], [0, 0, 0, 1]] }] }]), 2), /broken joint track/);
   assert.throws(() => decodeMoves(makeMovesBin([{ ...good, tracks: [{ joint: 0, quat: [[0, 0, 0, 0], [0, 0, 0, 1]] }] }]), 2), /turn that is none/);
+});
+
+test('which joints are arms goes into the file as numbers of its skin, and an arm that the skin lacks a joint of stays out', () => {
+  const nodes = [{ name: 'upper', translation: [0, 1, 0], children: [1] }, { name: 'lower', translation: [0, -0.3, 0], children: [2] }, { name: 'hand', translation: [0, -0.3, 0] }];
+  const arms = (joints, told) => {
+    const sk = readSkeleton(minimalSkinned({ nodes, joints }).bytes), at = (name) => sk.joints.findIndex((j) => j.name === name);
+    const wave = { name: 'Wave', seconds: 1, moments: 2, tracks: [{ joint: at('upper'), quat: [[0, 0, 0, 1], [0, Math.SQRT1_2, 0, Math.SQRT1_2]] }] };
+    return readGlb(applyMoves(sk, makeMovesBin([wave], told ? [told.map(at)] : [])).bytes).json.skins[0].extras?.arms;
+  };
+  assert.deepEqual(arms([2, 0, 1], ['upper', 'lower', 'hand']), [[1, 2, 0]]);
+  assert.equal(arms([0, 1, 2], null), undefined);
+  assert.throws(() => decodeMoves(makeMovesBin([{ name: 'A', seconds: 1, moments: 2, tracks: [] }], [[0, 1, 9]]), 3), /one of its arms/);
 });

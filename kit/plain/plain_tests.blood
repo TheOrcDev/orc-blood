@@ -1372,3 +1372,19 @@ test "only a batch that can open pays for a depth discard" {
         assert used.contains(OPEN_FORM) == (i == 2)
     }
 }
+
+test "stars fade smoothly over 0..0.25 in sky and mirror shaders while keeping endpoints exact" {
+    assert HEAVENS_WGSL.contains("smoothstep(0.0, 0.25, frame.more.x)")
+    assert HEAVENS_WGSL.contains("mix(day_sky(way), sky_light(way), night)")
+    assert !HEAVENS_WGSL.contains("if (frame.more.x > 0.0) { light = sky_light(way); }")
+    assert AROUND_WGSL.contains("smoothstep(0.0, 0.25, frame.more.x)")
+    assert AROUND_WGSL.contains("else if (frame.more.x >= 0.25)")
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    for s in [0.0f32, 0.001, 0.125, 0.25, 0.8] {
+        q.stars = s
+        let _ = painted(mut p, q, 64, 64)
+    }
+    assert p.wrong.is_empty()
+}

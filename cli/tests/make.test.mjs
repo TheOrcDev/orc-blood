@@ -165,13 +165,14 @@ test('what is wrong with a shape is said in its own words, and no file is left',
 });
 
 /** The numbers that a shape's program would write for one triangle with two joints. `clips`: [[name, seconds, [[kinds, ...numbers], ...], held]], one row for each joint; `held`: [joint, from, to, 1 + the joint that it holds], and the metres a second. */
-const part = (names, clips = [], ups = [-1, 0]) => {
+const part = (names, clips = [], ups = [-1, 0], arms = []) => {
   const size = 16, u = (...x) => Buffer.from(Uint32Array.from(x).buffer), n = (...x) => Buffer.from(Float32Array.from(x).buffer), text = (s) => [u(Buffer.byteLength(s)), Buffer.from(s)];
   const b = [u(3, 3, size, ups.length), n(0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1), u(0, 1, 2), Buffer.alloc(size * size * 9, 128)];
   for (let i = 0; i < 3; i++) b.push(u(0), n(1, 0, 0, 0));
   for (const up of ups) b.push(u(up + 1), n(0, 1, 0));
   b.push(...text(names), u(clips.length));
   for (const [name, seconds, rows, held = [], speed = 0, round = 0, lands = held[0]?.[1] % 1 || 0] of clips) { b.push(...text(name), n(seconds, speed, lands), u(round, 2, held.length)); for (const [joint, ...x] of held) b.push(u(joint), n(...x.slice(0, 2)), u(x[2] ?? 0)); for (const [kinds, ...x] of rows) b.push(u(kinds), n(...x)); }
+  b.push(u(arms.length, ...arms.flat()));
   const file = g.file(`${parts++}.part`);
   fs.writeFileSync(file, Buffer.concat(b));
   return [['thing', file]];
@@ -198,6 +199,11 @@ test('names, joints and movements that don\'t fit are told in words', async () =
   assert.deepEqual(await feet(['Walk', 1, good[2], [[1, 0, 0.6]], 1, 1], good), [1], 'a clip by hand beside a gait takes nothing away');
   assert.deepEqual(await feet(['Coil', 1, good[2], [], 0, 2]), []);
   assert.equal(await feet(good), undefined);
+  // and which are arms, from the upper arm to the hand
+  const arms = async (...list) => readGlb((await packed(part('upper lower hand', [['Strike', 1, [...good[2], [0]], [], 0, 2]], [-1, 0, 1], list))).bytes).json.skins[0].extras.arms;
+  assert.deepEqual(await arms([0, 1, 2]), [[0, 1, 2]]);
+  assert.equal(await arms(), undefined);
+  await assert.rejects(arms([0, 1, 3]), /one of its arms has a joint that can't be/);
   for (const [names, clips, what] of [
     ['hips', [], /2 bones and 1 names/], ['hips chest arm', [], /2 bones and 3 names/], ['hips hips', [], /two of its joints are called hips/], ['hips ', [], /one of its names is ""/],
     ['hips chest', [['Idle', 1, [[0], [0]]]], /the clip Idle moves nothing/], ['hips chest', [['Idle', 0, [[0], [0]]]], /takes 0 seconds/], ['hips chest', [['Idle', NaN, [[0], [0]]]], /takes NaN seconds/],
@@ -216,10 +222,24 @@ test('a picture whose thread ends without a word is an error and no waiting', ()
 
 test('a program of a game sees nothing of the person\'s environment, and has an end', async () => {
   const js = (text, more = {}) => apart(process.execPath, ['-e', text], { seconds: 20, ...more });
+  const saved = { ORC_TRY_SECRET: process.env.ORC_TRY_SECRET, NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE };
   process.env.ORC_TRY_SECRET = 'x';
-  const seen = JSON.parse((await js('console.log(JSON.stringify(Object.keys(process.env)))')).out);
-  delete process.env.ORC_TRY_SECRET;
-  assert.deepEqual(seen.filter((k) => !/^(SystemRoot|windir|TEMP|TMP|__CF_USER_TEXT_ENCODING)$/i.test(k)), []);
+  process.env.NODE_V8_COVERAGE = g.file('coverage');
+  try {
+    // Even a failing test must not print what came from the person's environment.
+    const read = `const seen = Object.entries(process.env).map(([k, v]) => [k, v === '' || v === '.' ? v : 'set']);
+      console.log(JSON.stringify(seen));`;
+    const seen = JSON.parse((await js(read)).out);
+    const extra = seen.filter(([k]) => !/^(SystemRoot|windir|__CF_USER_TEXT_ENCODING)$/i.test(k));
+    assert.deepEqual(Object.fromEntries(extra), process.platform === 'win32' ? {
+      TEMP: '.', TMP: '.', HOMEDRIVE: '', HOMEPATH: '', LOGONSERVER: '', PATH: '', SYSTEMDRIVE: '', USERDOMAIN: '', USERNAME: '', USERPROFILE: '',
+    } : {});
+  } finally {
+    for (const [k, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[k];
+      else process.env[k] = value;
+    }
+  }
   assert.equal((await js('for (;;);', { seconds: 0.5 })).late, true);
   const loud = await js('for (;;) require("fs").writeSync(1, "x".repeat(65536));', { most: 1e6 });
   assert.ok(loud.much && loud.out.length <= 1e6);

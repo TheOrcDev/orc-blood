@@ -14,14 +14,13 @@ let bad = 0, many = 0;
 const say = (text) => { bad += 1; console.error(`FAIL ${text}`); };
 // `at`: a commit, or '' for what is staged.
 function check(at) {
-  const list = maybe('show', `${at}:packages/copied.json`), copied = list ? JSON.parse(list) : {}, where = at === '' || at === 'HEAD' ? '' : `${at.slice(0, 8)} `;
-  const files = (at ? maybe('ls-tree', '-r', '-z', '--name-only', at, '--', 'packages') : git('ls-files', '-z', '--', 'packages')).split('\0').filter(Boolean).map((f) => f.split('/'));
-  for (const f of files) if (f.length === 2 && f[1] !== 'copied.json') say(`${where}packages/${f[1]} lies beside the packages. Only tools/copy-packages.mjs writes here`);
-  for (const name of new Set(files.filter((f) => f.length > 2).map((f) => f[1]))) if (!copied[name]) say(`${where}packages/${name} isn't in packages/copied.json. Packages come here with tools/copy-packages.mjs; a new one of ours belongs in another folder, such as kit/`);
-  for (const [name, want] of Object.entries(copied)) {
-    const got = maybe(...(at ? ['rev-parse', `${at}:packages/${name}`] : ['write-tree', `--prefix=packages/${name}/`]));
-    if (got !== want) say(`${where}packages/${name} isn't what was copied. It is changed in the game it comes from, not here. Take your change back (git checkout origin/main -- packages/${name}) and ask the engine's thread for it`);
+  const tree = at || git('write-tree'), list = maybe('show', `${tree}:packages/copied.json`), copied = list ? JSON.parse(list) : {}, where = at === '' || at === 'HEAD' ? '' : `${at.slice(0, 8)} `, got = new Map();
+  for (const l of maybe('ls-tree', '-z', tree, 'packages/').split('\0').filter(Boolean)) {
+    const [, type, id, name] = /^\d+ (\w+) (\w+)\tpackages\/([\s\S]*)$/.exec(l);
+    if (type === 'tree') got.set(name, id); else if (name !== 'copied.json') say(`${where}packages/${name} lies beside the packages. Only tools/copy-packages.mjs writes here`);
   }
+  for (const name of got.keys()) if (!copied[name]) say(`${where}packages/${name} isn't in packages/copied.json. Packages come here with tools/copy-packages.mjs; a new one of ours belongs in another folder, such as kit/`);
+  for (const [name, want] of Object.entries(copied)) if (got.get(name) !== want) say(`${where}packages/${name} isn't what was copied. It is changed in the game it comes from, not here. Take your change back (git checkout origin/main -- packages/${name}) and ask the engine's thread for it`);
   many = Object.keys(copied).length;
 }
 if (process.argv.includes('--push')) {
