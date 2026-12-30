@@ -211,6 +211,20 @@ priv fn way_of(g: Gait, pairs: u64) -> Way {
         .Gallop => Way { gait: g, duty: 0.28, lift: 0.28, sway: 0.012, bob: -0.075, arch: 0.095, steps: 4.2 }
     }
 }
+/// How the trunk of who goes on two legs answers its steps, each as (how far to either side in radians, at which share of a round; the left foot comes down at 0).
+/// `hips`, `chest` and `head`: turned, the left side ahead. `roll`: the left hip up; the chest goes against it. `tilt`: the hips bowed ahead, twice in a round.
+@derive(Copy)
+priv struct Trunk { hips: (f32, f32), chest: (f32, f32), head: (f32, f32), roll: (f32, f32), tilt: (f32, f32) }
+/// `pace`: how fast it goes against the length of its legs, so that a dwarf and a giant do the same.
+priv fn trunk_of(g: Gait, pace: f32) -> Trunk {
+    // measured on people: walking, the chest follows the hips a quarter of a round later and turns no further however fast they go;
+    // running, the shoulders turn much further than the hips and at nearly the same time
+    if g == .Walk { let k = pace / 0.374 ; return Trunk { hips: (0.074 * held(k, 0.4, 1.4), 0.125), chest: (0.073 * held(k, 0.4, 1.0), 0.395), head: (0.035 * held(k, 0.4, 1.0), 0.36), roll: (0.056 * held(k, 0.4, 1.2), 0.13), tilt: (0.022, 0.0) } }
+    let k = held(pace / 1.22, 0.4, 1.15)
+    Trunk { hips: (0.082 * k, 0.508), chest: (0.275 * k, 0.46), head: (0.070 * k, 0.44), roll: (0.090 * k, 0.09), tilt: (0.035, 0.38) }
+}
+/// How far such a movement is at the moment `t`.
+priv fn swung(a: (f32, f32), t: f32) -> f32 { a.0 * (TAU * (t - a.1)).cos() }
 /// When in a round this leg comes down.
 priv fn lands(g: Gait, pair: u64, pairs: u64, side: f32) -> f32 {
     match g {
@@ -319,8 +333,9 @@ priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f3
 }
 
 /// Every joint in the world at the moment `t` of a round, and by how much the worst leg is too short. `sink`: how much lower than at rest the body goes.
-priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32) -> (Vec<Stand>, f32) {
+priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Vec<Stand>, f32) {
     let h = r.tall
+    let trunk: Option<Trunk> = if r.upright && r.pairs == 1 { .Some(trunk_of(w.gait, pace)) } else { .None }
     let all: Vec<Stand> = [Stand {} for _ in 0..r.bones.len()]
     // where each end of the body is in its round: 0 when its stance is at the middle
     let lead = if w.gait == .Gallop { 0.06f32 } else { 0.0f32 }
@@ -342,10 +357,19 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32) -> (Vec<Stand>, f
                 for i in 0..n {
                     let u = i.to_f32() / (n - 1).to_f32()
                     let k = if i + 1 < n { i } else { i - 1 }
-                    // upright, hips and chest turn against each other: the hip goes ahead with its leg, the shoulder with its arm
-                    let own = if r.upright { turn(0.0, 0.10 * (1.0 - 2.0 * u) * rear.sin(), (0.045 - 0.07 * u) * rear.cos()) } else { turn(0.0, -0.085 * (rear + 2.0 * u).sin(), 0.105 * (rear + 2.0 * u).cos()) }
-                    let q = own.after(aimed(row.line[k + 1].sub(row.line[k]), want[k + 1].sub(want[k])))
-                    all[first + i] = Stand { p: if i == 0 { want[0] } else { all[first + i - 1].p.add(all[first + i - 1].q.of(row.line[i].sub(row.line[i - 1]))) }, q }
+                    // upright, hips and chest turn each in its own time, and the back between them shares what is between the two
+                    let own = if trunk is .Some(b) { turn((1.0 - u) * b.tilt.0 * (2.0 * TAU * (t - b.tilt.1)).cos(), -mix(swung(b.hips, t), swung(b.chest, t), u), (1.0 - 1.35 * u) * swung(b.roll, t)) }
+                        else if r.upright { turn(0.0, 0.10 * (1.0 - 2.0 * u) * rear.sin(), (0.045 - 0.07 * u) * rear.cos()) } else { turn(0.0, -0.085 * (rear + 2.0 * u).sin(), 0.105 * (rear + 2.0 * u).cos()) }
+                    let p = if i == 0 { want[0] } else { all[first + i - 1].p.add(all[first + i - 1].q.of(row.line[i].sub(row.line[i - 1]))) }
+                    let goes = aimed(row.line[k + 1].sub(row.line[k]), want[k + 1].sub(want[k]))
+                    // on two legs it turns about its own length, or a runner who leans would throw the head from side to side
+                    let q = if trunk.is_some() { goes.after(own) } else { own.after(goes) }
+                    // hips that roll would push the whole trunk aside: the back between them and the chest bends the other way, so the chest stays over the foot that carries
+                    if trunk is .Some(b) && i > 0 && i + 1 < n {
+                        let aside = turn(0.0, -mix(swung(b.hips, t), swung(b.chest, t), u), 0.0)
+                        q = aimed(aside.of(row.line[n - 1].sub(row.line[i])), want[n - 1].sub(p)).after(aside)
+                    }
+                    all[first + i] = Stand { p, q }
                 }
             }
             .Neck => {
@@ -355,7 +379,10 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32) -> (Vec<Stand>, f
                 let nod = if w.gait == .Gallop { front.sin() } else { (2.0 * front).sin() }
                 let at = hung.p
                 for i in 0..n - 1 {
-                    all[first + i] = Stand { p: at, q: if i + 2 == n { turn(0.02 * nod, 0.0, 0.0) } else { lead_q } }
+                    // the eyes stay on the way: the head turns only a little, and the neck lies between it and the chest
+                    let aside = if trunk is .Some(b) { let u = (i + 1).to_f32() / (n - 1).to_f32() ; -mix(swung(b.chest, t), swung(b.head, t), u) } else { 0.0f32 }
+                    let own = if i + 2 == n { turn(0.02 * nod, 0.0, 0.0) } else { lead_q }
+                    all[first + i] = Stand { p: at, q: if trunk.is_some() { turn(0.0, aside, 0.0).after(own) } else { own } }
                     at = at.add(lead_q.of(row.line[i + 1].sub(row.line[i])))
                 }
             }
@@ -439,13 +466,13 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     let steps = (stride / speed * EACH * 0.5).round() * 2.0
     if steps < 8.0 { fail beyond("$name is too fast at $speed metres a second for legs of $h m: at most ${stride * EACH / 8.0}") }
     if steps > 300.0 { fail beyond("$name is too slow at $speed metres a second for legs of $h m: at least ${stride * EACH / 300.0}") }
-    let (moments, goes) = (steps.to_u64(), speed * steps / EACH)
+    let (moments, goes, pace) = (steps.to_u64(), speed * steps / EACH, speed / std.f32.sqrt(9.81 * h))
     // as low as it has to be for every foot to reach the ground
     let (sink, worst): (f32, f32) = (0.0, 1.0)
     for i in 0..26u64 {
         sink = i.to_f32() * 0.01 * h
         worst = 0.0
-        for k in 0..moments { worst = high(worst, stands(r, w, k.to_f32() / steps, goes, sink).1) }
+        for k in 0..moments { worst = high(worst, stands(r, w, k.to_f32() / steps, goes, sink, pace).1) }
         if worst <= 0.0002 * h { break }
     }
     if !(worst <= 0.0002 * h) { fail beyond("in $name a leg is $worst m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
@@ -457,7 +484,7 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     } }
     // the last moment is the first again
     let all: Vec<Vec<Stand>> = []
-    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps)?) }
+    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps)?) }
     let (turns, by) = told(r, all)
     Track { name: name.clone(), round: true, seconds: steps / EACH, speed, lands: first, moments: moments + 1, sink, held: with_hands(r, stays, with.view_of()), turns, by }
 }
