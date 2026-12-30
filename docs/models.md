@@ -112,7 +112,7 @@ A broad-leaved tree needs no shape, only numbers. `models/oak.blood` is one func
 ```blood tree
 /// An old oak that stands alone.
 namespace models
-pub fn oak() -> carve.Tree { carve.Tree { seed: 7, high: 13.0, wide: 16.0, thick: 1.05 } }
+pub fn oak() -> carve.Tree { carve.Tree { seed: 77, high: 13.0, wide: 16.0, thick: 1.05 } }
 ```
 
 It writes three files. `assets/oak.glb` is the tree with its roots, in three forms, near, middle and far, that share their pictures: the kit shows the one for the distance by itself. `oak_leaf.glb` is one leaf that falls, and `oak_litter.glb` a patch of them on the ground.

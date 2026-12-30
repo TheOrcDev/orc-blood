@@ -31,7 +31,7 @@ test "it is as high and as wide as was asked for, and no limb hangs below the fi
     let t = small_oak(5)
     let (top, wide, low) = (0.0f32, 0.0f32, 1.0e9f32)
     for k in grown_oak(t) { top = high(top, k.at.y) ; wide = high(wide, at3(k.at.x, 0.0, k.at.z).length()) ; if k.order > 0 { low = low.min(k.at.y) } }
-    assert top > t.high * 0.85 && top < t.high * 1.08 && wide > t.wide * 0.40 && wide < t.wide * 0.68 && low > t.clear * 0.4
+    assert top > t.high * 0.90 && top < t.high * 1.01 && wide > t.wide * 0.40 && wide < t.wide * 0.68 && low > t.clear * 0.4
 }
 test "numbers that make no tree are refused with words" {
     let said: fn(Tree) -> str = { t => try { let _ = planted(t)? ; "" } catch { Error { detail, .. } => detail.clone() } }

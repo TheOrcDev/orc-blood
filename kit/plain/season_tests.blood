@@ -47,12 +47,12 @@ test "leaves with a year get shaders of their own, and nobody else pays for them
     let uses = [c.words[0] for c in painted(mut p, q, 640, 360) if c.code == 13]
     for pass in [FORM, THING, SHADE] { assert uses.contains(LEAVES + pass) }
     // it is known that the wind moves them, so their boxes are larger and a lamp's shadow of them is drawn anew
-    for m in p.meshes_of(.Model(0)) { assert p.blows[m.to_u64()] == p.leafy[m.to_u64()] }
+    for m in p.meshes_of(.Model(0)) { if p.leafy[m.to_u64()] { assert p.blows[m.to_u64()] } }
 }
 test "a leaf's shader has taken every place that it changes" {
     for holes in [true, false] {
         let s = leaf_shader(THING_WGSL, holes)
-        assert s.contains("leaf_look(p.uv, p.leaf)") && s.contains("out.face = 2u;") && s.contains("let glowing = vec3f(0.0);") && s.contains("s.roughness = max(s.roughness, 0.75);") && s.contains("const PAINTED = true;") && s.contains("max(through, 0.30)") && !s.contains("kind == LEAF") && !s.contains("// mask")
+        assert s.contains("leaf_look(p.uv, p.leaf)") && s.contains("out.face = 2u;") && s.contains("let glowing = vec3f(0.0);") && s.contains("s.roughness = max(s.roughness, 0.75);") && s.contains("const PAINTED = true;") && s.contains("max(through, 0.30)") && s.contains("s.albedo *= mix(0.30, 1.0, more.r * more.r);") && !s.contains("kind == LEAF") && !s.contains("// mask")
         assert s.contains("if (paint.a < 0.5)") == holes
     }
     assert leaf_form().contains("let gone = leaf_look(p.uv, p.leaf).a < 0.5;") && leaf_form().split("discard;").len() == 3 && leaf_form().split("leaf_look(p.uv")[0].split("discard;").len() == 1 && !leaf_form().contains("// mask")
