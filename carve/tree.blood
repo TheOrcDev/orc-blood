@@ -52,8 +52,8 @@ pub struct Tree {
     /// Flat facets and few sides, for a game that is made of them. Its wood then has no picture: `trunk`, `branch` and `moss` are its colours as light.
     pub flat: bool = false
     /// From so many metres on the middle and the far form are shown.
-    pub middle: f32 = 22.0
-    pub far: f32 = 60.0
+    pub middle: f32 = 28.0
+    pub far: f32 = 70.0
     /// The colour of the wood is multiplied with these: the trunk, the thin branches, and the moss at its foot.
     pub trunk: V3 = V3 { x: 0.95, y: 0.92, z: 0.88 }
     pub branch: V3 = V3 { x: 0.90, y: 0.92, z: 0.92 }

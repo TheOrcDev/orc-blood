@@ -31,7 +31,7 @@ test('the tree of the guide: three files, forms that share their pictures, both 
   const { code, json: said } = await g.orc('make', 'oak', '--json'), file = (n) => readGlb(g.read(`assets/${n}.glb`));
   assert.equal(code, 0, JSON.stringify(said.problems));
   const oak = file('oak'), { json } = oak;
-  assert.deepEqual(json.nodes.map((n) => n.name), ['form_0', 'form_22', 'form_60']);
+  assert.deepEqual(json.nodes.map((n) => n.name), ['form_0', 'form_28', 'form_70']);
   assert.equal(json.images.length, 5);
   const leaves = json.materials.find((m) => /^season_leaves_[0-9a-f]{6}$/.test(m.name));
   assert.ok(leaves.alphaMode === 'MASK' && leaves.doubleSided && leaves.pbrMetallicRoughness.metallicFactor === 0);
