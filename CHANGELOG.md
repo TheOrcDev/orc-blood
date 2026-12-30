@@ -10,12 +10,14 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- What the camera can't see is no longer painted, neither in the picture nor in the mirror of a wet floor, and what is too far away to throw a shadow into the sun's shadow maps isn't drawn into them. Figures are tested in their pose, except those with morph targets. Things behind the camera still light and throw shadows, and pictures look as before. Nothing to change in `game/`. `orc see` says how many things were in sight; with `--json` it is `drawn.things`.
 - `orc see` reports GPU and WASM memory weight (`drawn.memory` in `--json`: `textureBytes`, `screenBytes` for render targets and shadow maps, `bufferBytes`, `wasmBytes`, `peakWaitingBytes` for the largest command-stream hand-over, and header-estimated `heaviestModels` for loaded `.glb` files), `orc check` emits a `LOOK` hint when estimated model weight exceeds initial GPU thresholds on any quality level, and `docs/looks.md` notes the unpacked GPU cost of 1024 and 2048 pictures.
 - `orc make` and `orc move` say when the clang of this computer has a known fault, and which version mends it.
 - [A hammer in both hands](carve/example/warrior.md) shows how one hand slides down the shaft as a figure strikes and both let go as it falls.
 
 ### Mended
 
+- A thing with a `size` below 0 and a mesh that doesn't stand round its middle could lose the shadow that a lamp with `casts: true` throws of it.
 - `orc doctor` now lists `orc move` among the commands that need clang 16 or newer.
 - If a figure seems to face away from +z, `orc move` now suggests checking the source model before exporting it again. Turning the actor only changes playback.
 - For stretched or squeezed skin, `orc move` now suggests turning the joint less or adjusting the source model's skin weights.

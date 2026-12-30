@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
-import { cameras } from '../lib/see.mjs';
+import { cameras, emptiness } from '../lib/see.mjs';
 import { game, narrow, says } from './kit.mjs';
 import { APART, WINDOWS, importable, interrupt } from './windows.mjs';
 
@@ -457,6 +457,25 @@ pub fn c_heard(h: u64, mut out: [u8]) -> u32 {
     assert.equal(corrupt.code, 1, JSON.stringify(corrupt.json));
     assert.ok(says(corrupt.json, null, /assets\/boom\.wav can't be read as a sound/), JSON.stringify(corrupt.json.problems));
   } finally { badFile.end(); }
+});
+
+test('orc see says how many things are in sight, and when none of them is', async () => {
+  const stats = (seen) => `@export("orc_draw_stats")\npub fn c_draw_stats(_h: u64, mut out: [u8]) -> u32 {\n    copy_out(mut out, std.bytes.of_str("{\\"things\\":{\\"total\\":7,\\"seen\\":${seen}}}"))\n}\n@export("orc_words")`;
+  const h = game(({ swap }) => swap('game/web.blood', '@export("orc_words")', stats(3)));
+  try {
+    const r = await h.orc('see', '--size', '320x180', '--json');
+    assert.equal(r.code, 0, JSON.stringify(r.json));
+    assert.deepEqual(r.json.drawn.things, { total: 7, seen: 3 });
+    assert.match((await h.orc('see', '--size', '320x180')).text, /, 3\/7 things in sight, /);
+  } finally { h.end(); }
+  const bad = game(({ swap }) => swap('game/web.blood', '@export("orc_words")', stats(-1)));
+  try {
+    const r = await bad.orc('see', '--size', '320x180', '--json');
+    assert.ok(r.code === 1 && says(r.json, null, /orc_draw_stats\.things/), JSON.stringify(r.json));
+  } finally { bad.end(); }
+  const seen = { camera: { eye: [0, 0, 0], ahead: [0, 0, -1], near: 0.1 }, drawn: { draws: 9, triangles: 9, words: 0, things: { total: 7, seen: 0 } } }, grey = { colours: 1, most: '#808080' };
+  assert.match(emptiness(seen, grey).what, /all 7 things of the game stand outside of it/);
+  assert.match(emptiness({ ...seen, drawn: { ...seen.drawn, things: { total: 7, seen: 7 } } }, grey).what, /though 9 triangles were drawn/);
 });
 
 test('orc_draw_stats reports light counts in orc see json and text output', async () => {

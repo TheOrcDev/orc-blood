@@ -438,3 +438,59 @@ test "the standing foot stays on its print in a turn, even if the first picture 
         assert close_to(s.spot(0, "root", v3(0.0, -10.0, 0.0)), a.seen(k).at)
     }
 }
+
+/// The post with a box round it like one brought from a file, and optionally a shape set at rest.
+priv fn posts(morph: bool) -> Set2 {
+    let m = a_guest()
+    m.skins[0].reach[0] = model.Box3 { lo: v3(-50.0, -10.0, -10.0), hi: v3(10.0, 190.0, 10.0) }
+    if morph {
+        m.meshes[0].morphs.push(model.Morph { name: "reach", weight: 1.0, positions: Vec.filled(18, 1.0f32), normals: Vec.filled(18, 0.0f32) })
+        m.morph_count = 1
+    }
+    let p = Painter.new(1)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    match try figure.of(move m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(_) => { assert false } }
+    Set2 { p, cast }
+}
+priv fn post_draws(all: [Command], which: u32) -> Vec<(u32, u32)> {
+    let (pipeline, out): (u32, Vec<(u32, u32)>) = (0, [])
+    for c in all {
+        if c.code == 13 { pipeline = c.words[0] }
+        if c.code == OP_DRAW_INDEXED && pipeline == FIGURE_PIPELINES + which { out.push((c.words[1], c.words[4])) }
+    }
+    out
+}
+test "actors of one kind have their own boxes, even at the edge, and keep their places in the crew" {
+    let s = posts(false)
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 1.0, 10.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
+    q.sun = kit.vec3(0.0, 0.5, 1.0)
+    for x in [0.0f32, 500.0, 1.0, 8.3, 900.0] { q.actor(post(2.0, kit.vec3(x, 0.0, 0.0))) }
+    q.actor(post(2.0, kit.vec3(0.0, 0.0, 12.0)))
+    // At two metres tall the hat on its own falls below the threshold for a light.
+    for i in 0..q.actors.len() { q.actors[i].glow = 12.0 }
+    let all = s.shows(move q)
+    for pass in [0u32, 1] { assert post_draws(all, pass) == [(1, 0), (2, 2), (1, 0), (2, 2), (1, 0), (2, 2)] }
+    // Both maps also keep the one behind the eye, and the light of all six hats is counted.
+    let shade = post_draws(all, 2)
+    assert shade.len() == 18 && shade[2] == (1, 5) && shade[17] == (1, 5)
+    assert s.p.lamp_count.total == 6
+}
+test "a figure above the picture can stand in its reflection alone" {
+    let s = posts(false)
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 10.0), kit.vec3(0.0, 0.0, 4.0), 50.0)
+    q.actor(post(2.0, kit.vec3(0.0, 9.0, -8.0)))
+    q.wet = .Some(kit.Wet { level: 0.0, much: 1.0 })
+    let all = s.shows(move q)
+    assert post_draws(all, 0).is_empty() && post_draws(all, 4).len() == 3
+}
+test "a figure with a morph target is always drawn even when no shape was asked for" {
+    let s = posts(true)
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.actor(post(2.0, kit.vec3(500.0, 0.0, 0.0)))
+    let all = s.shows(move q)
+    assert post_draws(all, 0).len() == 3 && post_draws(all, 2).len() == 6
+}

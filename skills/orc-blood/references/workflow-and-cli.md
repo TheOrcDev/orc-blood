@@ -29,7 +29,7 @@ Checks types, folder rules, missing files, shaders, figure clip/joint string lit
 - Always ends by listing what it did **not** check — report that honestly to the user.
 
 ### `orc see [PLAY] [options]`
-Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (software WebGPU: for looks and errors, never for FPS benchmarks). Reports light counts (`drawn.lights` with `--json`) for games exporting `orc_draw_stats`, and memory weight (`drawn.memory` with `textureBytes` for sampled pictures, `screenBytes` for render targets/shadows/reflections, `bufferBytes`, `wasmBytes`, `peakWaitingBytes` as the largest command-stream hand-over, and `heaviestModels` as header-based estimates for loaded `.glb` files using `skins` as a figure heuristic and excluding morph-target storage).
+Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (software WebGPU: for looks and errors, never for FPS benchmarks). Reports light counts and how many things the camera sees (`drawn.lights`, `drawn.things` with `--json`) for games exporting `orc_draw_stats`, and memory weight (`drawn.memory` with `textureBytes` for sampled pictures, `screenBytes` for render targets/shadows/reflections, `bufferBytes`, `wasmBytes`, `peakWaitingBytes` as the largest command-stream hand-over, and `heaviestModels` as header-based estimates for loaded `.glb` files using `skins` as a figure heuristic and excluding morph-target storage).
 - **Batch moments and cameras in one run** (one browser startup):
   ```sh
   orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6 --size 1440x810
