@@ -126,6 +126,7 @@ export class Sounds {
     const s = this.list[i];
     const p = Promise.resolve().then(() => this.make(i)).then((made) => {
       if (!made?.samples?.length && !made?.buffer?.length) { this.fail(s.name); return false; }
+      if (this.closed) return false;
       this.ready.set(s.name, { ...made, ...s });
       // The very first one was asked for before it was there. A moment later it still belongs to what is seen.
       const l = this.late.get(s.name);
@@ -366,13 +367,19 @@ export class Sounds {
     this.updateDuck();
     return true;
   }
-  /** The game is over for good. */
+  /** The game is over for good. Another one may begin on the same page, so the device and all that was read for it go, too. */
   close() {
     for (const [name, l] of this.late) this.drop(name, 'closed', l.step, l.since);
     for (const w of this.waitingHeld.values()) this.drop(w.name, 'closed', w.step);
     this.late.clear();
     this.waitingHeld.clear();
     this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); this.updateDuck(); });
+    const { ctx } = this;
+    // no key and no sound that comes late opens another one
+    Object.assign(this, { closed: true, Context: null, ctx: null, out: null, buses: null, ducks: null });
+    for (const all of [this.buffers, this.ready, this.loading]) all.clear();
+    // what was still heard fades first
+    if (ctx) setTimeout(() => this.safe(() => ctx.close()?.catch?.(() => {})), 200);
   }
 }
 
