@@ -1,0 +1,60 @@
+namespace kit
+
+test "panel3d hits the center and quadrants on a turned sign" {
+    for turn in [Turn {}, turn_about(UP, 0.9).then(turn_about(RIGHT, 0.4))] {
+        let p = panel3d(vec3(1.0, 2.0, 3.0), turn, 2.0, 1.0)
+        let front = turn.apply(AHEAD.times(-1.0))
+        let eye = p.at.plus(front)
+        for (u, v) in [(0.5f32, 0.5f32), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+            let at = p.at.plus(turn.apply(vec3((u - 0.5) * 2.0, 0.5 - v, 0.0)))
+            let .Some(hit) = p.hit(ray_to(eye, at), 2.0, []) else { assert false ; return }
+            assert near(u, hit.u) && near(v, hit.v) && near3(hit.at, at) && near(hit.far, eye.far_from(at))
+        }
+        assert p.hit(ray_to(p.at.minus(front), p.at), 2.0, []).is_none()
+        assert p.hit(ray_to(eye, p.at), 0.8, []).is_none()
+        assert p.hit(ray_to(eye, p.at), 2.0, [ball(eye.mix(p.at, 0.5), 0.2)]).is_none()
+    }
+}
+
+test "panel3d only activates enabled buttons and cycles in either direction" {
+    let p = panel3d(AHEAD, Turn {}, 1.0, 1.0)
+    let first = p.button(0.0, 0.0, 0.4, 1.0, "A")
+    let mid = p.button(0.4, 0.0, 0.2, 1.0, "B")
+    let last = p.button(0.6, 0.0, 0.4, 1.0, "C")
+    let off = ray(Vec3 {}, UP)
+    let aim = ray(Vec3 {}, AHEAD)
+    assert p.step(aim, 2.0, [], true, false, false) == .Some(mid)
+    assert p.step(off, 2.0, [], true, false, false).is_none()
+    assert p.set_enabled(mid, false) && p.step(aim, 2.0, [], true, false, false).is_none()
+    assert p.step(off, 2.0, [], false, false, true).is_none() && p.focused == .Some(first)
+    assert p.step(off, 2.0, [], true, false, true) == .Some(last)
+    assert p.step(off, 2.0, [], true, true, false) == .Some(first)
+    assert p.step(off, 2.0, [], true, true, false) == .Some(last)
+    assert p.step(off, 2.0, [], true, false, false) == .Some(last)
+}
+
+test "panel3d draws matching signs two millimetres above the board" {
+    let turn = turn_about(UP, 0.65)
+    let p = panel3d(AHEAD, turn, 2.0, 1.0)
+    let id = p.button(0.0, 0.0, 0.5, 0.5, "A")
+    assert p.set_label(id, "Open")
+    p.focused = .Some(id)
+    let scene = Picture.new()
+    p.draw(mut scene)
+    assert scene.signs.len() == 2 && scene.signs[0].at == p.at
+    let b = scene.signs[1]
+    assert near3(b.at, p.at.plus(turn.apply(vec3(-0.5, 0.25, 0.002))))
+    assert b.wide == 1.0 && b.high == 0.5 && b.back == .Some(p.focus_color) && b.text == "Open"
+}
+
+test "panel3d rejects bad bounds, rays and button numbers" {
+    let p = panel3d(AHEAD, Turn {}, 1.0, 1.0)
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    assert p.hit(ray(bad, AHEAD), 2.0, []).is_none()
+    assert p.hit(ray(Vec3 {}, bad), 2.0, []).is_none()
+    p.wide = std.f32.NAN
+    assert p.hit(ray(Vec3 {}, AHEAD), 2.0, []).is_none()
+    assert !p.set_label(0, "missing") && !p.set_enabled(0, true)
+    for i in 0..32u32 { assert p.button(0.0, 0.0, 0.1, 0.1, "A") == i }
+    assert p.button(0.0, 0.0, 0.1, 0.1, "B") == std.u32.MAX
+}
