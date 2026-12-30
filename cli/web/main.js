@@ -5,6 +5,7 @@ import { Host } from './host.js';
 import { formatBytesNote, memoryFix, stopScreen } from './memory.js';
 import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
+import { Keeper } from './saves.js';
 import { Words } from './words.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
@@ -48,7 +49,11 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
   const module = await WebAssembly.compile(code);
   const seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
-  const game = new Game(module, { seed, level });
+  const anew = () => new Game(module, { seed, level });
+  let game = anew();
+  // Whoever names a seed wants that game from its beginning, and the tools want it every time.
+  const keeper = game.about.saves && !tool && !params.has('seed') ? new Keeper(game.about.saves, { say: (text) => note({ kind: 'save', text }) }) : null;
+  if (keeper) game = keeper.begin(game, anew);
   document.title = game.about.name;
   if (!tool) device.pushErrorScope('out-of-memory');
   const ref = { game, level };
@@ -73,7 +78,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
       stop(screen.title, screen.text, screen.link);
     }
   });
-  return { game, host, module, level, ref, onCardMemory, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
+  return { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ') }, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -226,7 +231,7 @@ const REST = 10000;      // milliseconds without a job after which the workers e
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, level, ref, onCardMemory, letters, words }, cover) {
+function live({ game, host, module, level, ref, onCardMemory, letters, words, keeper }, cover) {
   const life = new AbortController();
   const listen = (target, event, f, options) => target.addEventListener(event, f, { ...options, signal: life.signal });
   const keys = new Set(), taps = new Set(), { actions, mouse, even, touch, modifiers } = game.about;
@@ -295,6 +300,9 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
 
   sound = sounds({ game, module }, listen);
   const wrong = (e) => {
+    // Don't blame a save for a missing file or a graphics card failure.
+    const outside = e?.kind === 'card' || problems.some((p) => p.kind === 'file' || p.kind === 'card');
+    if (running) keeper?.stopped(outside ? Infinity : game.steps);
     console.error(e);
     const mem = !!e?.memory, gpu = host.memory();
     const wasmBytes = e?.wasmBytes ?? game.memory();
@@ -302,6 +310,9 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
     const screen = stopScreen({ kind: e?.kind ?? 'game', memory: mem, level: ref.level, href: location.href, message: e?.message ?? String(e) });
     stop(screen.title, screen.text, screen.link);
   };
+  const keepNow = () => { if (running) try { keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } };
+  listen(window, 'pagehide', keepNow);
+  listen(document, 'visibilitychange', () => { if (document.hidden) keepNow(); });
   // Workers begin when there is something to unpack and end when there was nothing for a while: the memory of one never gets
   // smaller, and after large pictures each of them would keep 60 MB for as long as somebody plays.
   const most = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
@@ -409,6 +420,7 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
       const between = last === null ? 0 : now - last;
       last = now;
       const still = stands(now, between);
+      if (!still && !game.steps && owed >= 1) keeper?.enter();      // the first step and its picture
       while (!still && owed >= 1) {
         let held = 0;
         actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
@@ -424,6 +436,8 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
       const why = game.problem();
       if (why) throw Error(why);
       paint(owed);
+      keeper?.keep(game, now);
+      keeper?.leave();
       sound?.look(() => game.camera());
       measure(between);
     } catch (e) { return wrong(e); }
@@ -450,7 +464,9 @@ function live({ game, host, module, level, ref, onCardMemory, letters, words }, 
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
     // Whoever has waited in vain once doesn't wait a second time.
     for (let i = 0; running && i < 8; i++) {
+      keeper?.enter();
       paint(0);
+      keeper?.leave();
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
       if (!running) return;
       const more = background(), why = game.problem();

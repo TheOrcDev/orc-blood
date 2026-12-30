@@ -5,8 +5,10 @@ import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
-const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_draw_stats', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load'];
+const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
+/** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
+export const MOST_SAVE = 204800;
 const STATES = ['playing', 'won', 'lost', 'menu'];
 const CHANNELS = ['sfx', 'music', 'dialogue', 'ambient'];
 
@@ -146,7 +148,7 @@ export function readNumbers(text) {
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
 
-/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font?, later? }. */
+/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, modifiers?, font?, later?, saves? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
@@ -171,6 +173,8 @@ export function readAbout(instance) {
     seen.add(name);
   }
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
+  if (a.saves !== undefined && !(typeof a.saves === 'string' && /^[a-z0-9-]{1,64}$/.test(a.saves))) throw new GameError(`the game's save is called ${JSON.stringify(a.saves)}`, 'Its name has 1 to 64 small letters, digits and -, and its version is 1 or more: .saves("three-moons", 1).');
+  if (a.saves && !instance.has('orc_save')) throw new GameError('the game says that it saves, and does not export orc_save', 'Add orc_save and orc_load to game/web.blood. A new game has that file complete: compare with `orc new`.');
   return a;
 }
 /** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel }], `file` only for one that comes from a file, `from` and `long`,
@@ -255,6 +259,16 @@ export function keyHints(about) {
 /** Where the arrow is, as orc_step takes it: right and up, -1 to 1. `even`: both in halves of the height. */
 export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / height : x / width * 2 - 1, 1 - y / height * 2];
 
+/** Why a save can't be kept, by the words of kit/save.blood. */
+const UNKEPT = {
+  name: () => 'the name of a value has something else than letters, digits, _ and ., or more than 64 of them',
+  twice: (name) => `the value ${name} is written twice`,
+  many: (name) => `${name} is one value more than the 4096 that a save can have`,
+  number: (name) => `the number ${name} is infinite or none at all`,
+  sign: (name) => `the text ${name} has a line end or a sign that can't be seen`,
+  large: () => 'it has more than 200 KiB',
+  about: () => 'the game has a `save`, and its `about` doesn\'t say .saves("name", 1), with a version from 1 on',
+};
 const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 
 /** From so many bytes on, what waits in a game for its next picture is handed over before. */
@@ -366,6 +380,26 @@ export class Game {
       }
     }
     return v;
+  }
+  /** What is to be there again at the next visit: { text }, empty for nothing, or { wrong } with the reason why it can't be kept. */
+  save() {
+    if (!this.about.saves) return { text: '' };
+    const at = this.i.alloc(MOST_SAVE), n = this.i.call('orc_save', this.h, at, MOST_SAVE) >>> 0;
+    let text;
+    try {
+      if (n <= MOST_SAVE) text = new TextDecoder('utf-8', { fatal: true }).decode(this.i.bytes(at, n));
+    } catch { return { wrong: 'the save is not UTF-8' }; }
+    finally { this.i.call('blood_free', at, MOST_SAVE); }
+    if (n > MOST_SAVE) return { wrong: UNKEPT.large('-') };
+    const [, name, why] = /^wrong (\S+) (\S+)/.exec(text) ?? [];
+    return why ? { wrong: (Object.hasOwn(UNKEPT, why) ? UNKEPT[why] : () => `${name}: ${why}`)(name) } : { text };
+  }
+  /** Gives it back before the first step. False: refused, and then this game is not to be used any more. */
+  load(text) {
+    // A letter is a byte at least, so what is far too long isn't even looked at.
+    if (!this.about.saves || text.length > MOST_SAVE || !text.isWellFormed()) return false;
+    const bytes = new TextEncoder().encode(text);
+    return bytes.length <= MOST_SAVE && this.i.send('orc_load', bytes, this.h) >>> 0 === 1;
   }
   camera() {
     const v = this.i.floats('orc_camera', 11, this.h);

@@ -49,6 +49,7 @@ Blood drops the `@export`s of a fetched package, so they stand in a small entry 
 - `"touch": true`: one finger is enough for this game. The page then doesn't say on a phone that it needs a keyboard, the first finger is `Mouse0`, and `point_x`, `point_y` are where it is before `Mouse0` counts as held. Other fingers are passed over. Without the entry nothing changes.
 - `"font": "NAME.ttf"`: the letters for the texts of `orc_words`, a .ttf below `assets/`, named as `orc_want` names files. The page has it before the first picture, or begins with its own letters when it doesn't come. Its own also stand in for signs that the file hasn't. Without the entry nothing changes.
 - `"later": true`: some of the game's files may come while one plays. Then `orc_waits` has to be there, and without it the game is refused. Without the entry nothing changes.
+- `"saves": "three-moons"`: the game keeps something between two visits, under this name: 1 to 64 small letters, digits and `-`. It then has `orc_save` and `orc_load`, see "Saves". Without the entry nothing is kept, and the page never looks for a save.
 - `wheel` is in notches, up is positive.
 - Starting again is an action of the game, so that a written play can test it.
 
@@ -91,8 +92,10 @@ The tools look whether they are there.
 | `orc_sounds(out: [u8]) -> u32` | The sounds there are, see below. Needs no running game |
 | `orc_sound(i: u32, out: [f32]) -> u32` | The samples of the `i`-th one, a minute at most. Needs no running game: the page calls it in a worker of its own |
 | `orc_heard(h, out: [u8]) -> u32` | What the last step asked to be heard. It stays until the next step, and reading it changes nothing |
+| `orc_save(h, out: [u8]) -> u32` | What is to be there again at the next visit, see below. Nothing when there is nothing to keep. Reading it changes nothing |
+| `orc_load(h, bytes: [u8]) -> u32` | The same back, once, before the first step. 1: taken. 0: refused, and then the host goes on with a new game that hears nothing of it |
 
-A game has all three for sound or none of them. One without is silent.
+A game has all three for sound or none of them. One without is silent. It has both for saves or neither.
 
 ### Sound
 
@@ -117,6 +120,23 @@ wrong NAME WHY                      number: one of its numbers is infinite or no
 - While any `dialogue` voice (one-shot or held) is audible (`level * dialogue_mix > 0.02`), the host smoothly ducks `music` and `ambient`, and brings them back up once no audible `dialogue` remains. Live playback and offline film mixing (`orc see --film --sound`) apply the same channels, priority and ducking.
 - The host says when sound may begin: after the first key or click, never in a hidden page, and not while it is muted. Once the game has asked for a sound, M mutes and unmutes, and the page remembers it. In a game that has `KeyM` in one of its actions, M is the game's, and there is no other way to mute it. Nothing of that comes back to the game. On a live page, `window.orcSound.stats()` counts how many sounds were asked for, started, dropped as late or unavailable.
 - In plays, `sound.NAME` is how often the game asked to begin a sound so far, after combining duplicates in a step and counting each new loop start: it follows `orc_heard`, never the browser's sound device, so plays stay the same on every computer. So no number of the game may begin with `sound.`.
+
+### Saves
+
+UTF-8, at most 200 KiB. The kit writes and reads it (`kit/save.blood`): a head, one `name value` a line, and how many there were:
+
+```
+orc-save 1 2
+level 3
+best 12.5
+end 2
+```
+
+- `1` is this form and `2` the version in the game's `.saves("three-moons", 2)`. The kit refuses what is cut off, has another form, comes from a newer version or has a name twice.
+- `wrong NAME WHY` in place of all that: the game's progress can't be kept as it is. `number`: that number is infinite or none; `name`: a name with other signs than letters, digits, `_` and `.`; `twice`; `many`: more than 4096; `sign`: a text with a line end or a sign that can't be seen; `large`; `about`: `about` has no `.saves`. The host keeps the older save, and the game goes on.
+- **A save is never to be trusted.** Whatever it is, the host begins a game: `orc_load` may answer 0 or end in a trap, and then it takes a new instance and never gives it that save.
+- The browser runner keeps it in the player's browser (`localStorage`, under `orc save three-moons`): it looks once a second, and when the page is hidden or left, and writes when something changed. Nothing is written for a game that gives nothing, and the older save stays. What was refused lies under `orc save three-moons refused`, the last one only. So does a save that ended the game within its first ten seconds, or held the page for ever in its first picture or step, twice in a row.
+- `?seed=` begins that game from its beginning: nothing is read and nothing written. The tools never read or write one, so plays stay the same.
 
 ### Text and boxes
 

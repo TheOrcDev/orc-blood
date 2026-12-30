@@ -1,5 +1,8 @@
 # Kit API, coordinates, and engine conventions
 
+For a game with saves, run `orc play` through a checkpoint. It tries the save and damaged copies in memory. Check a LOOK about changed values.
+
+
 Game code in ORC BLOOD is pure Blood (`caps: []`) implementing `impl kit.Game for Play` in `game/game.blood`. `kit/plain` turns a `kit.Picture` into a portable drawing command stream and WGSL shaders; neither `kit` nor `kit/plain` is tied to the browser. Leave `game/web.blood` untouched.
 
 In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
@@ -58,6 +61,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 - **Files that may come later:** `.later(["cave.glb", "troll.glb"])` in `about()` names models and figures that load while one plays, soonest needed first; the game begins without them and stands still ("Loading") if one is needed too early. `draw` must leave out what is far away or in another room, or it waits for everything. Replays are unaffected.
 - **Procedural materials (`stuff`):** `.Stone`, `.Brick`, `.Tile`, `.Wood`, `.Metal`, `.Rust`, `.Sand`, `.Earth`, `.Grass`, `.Snow`, `.Cloth`, `.Limestone` (real texture; add `old: true` for weathered stone and `seed: n` to vary copies), `.Leaves` (real texture; use `thin: true`, `casts: false` on leaf meshes).
 - **Sounds:** gate `s.play(...)` behind a 1-step condition (`jumped`, edge transition) or it fires 60 times/sec. Call `s.hold(...)` every step while a loop plays. Built-in oneshots: `Boost`, `Pass`, `Near`, `Hit`, `Break`, `Win`, `Lose`, `Step`, `Jump`, `Land`, `Click`; loops: `Engine`, `Wind`, `Sea`. Custom `.sound`/`.sound_file`/`.loop_file`/`.loop_part` entries are `.Own(0)`, `.Own(1)`, ... in declaration order. Use `.preload("name")` for critical cues (keep to at most 8 cues and 10 MB). Use `.channel("name", .Music | .Dialogue | .Ambient)` in `about()` and per-step `s.mix(.Music, g.music)` (`0..1`, defaults to `1` when omitted) to balance groups; `.Dialogue` voices are never evicted by other channels and duck `.Music`/`.Ambient` while audible.
+- **Saves:** `.saves("my-game", 1)` in `about()`, then `fn save(g: Self, mut s: kit.Save) { s.count("level", g.level.to_i64()) }` and `fn load(mut g: Self, s: kit.Saved) -> bool { g.level = (s.count("level", 1, 9) ?? 1).to_u32() ; true }`. The page keeps it in the player's browser. Never trust it: choose limits that the game can bear, and write values right after a restart too. Plays and all of `orc` begin without a save (`engine/kit/README.md`, "Saves").
 - **Diagnosing black frames:** run `orc see --json` first to inspect shader/GPU errors, missing files, camera pose, light counts (`drawn.lights`), and draw count.
 
 When model and figure textures exceed the graphics budget, the least recently seen files keep only a copy up to 64 pixels across. Returning to a room brings the full textures back automatically. Leave the files available while people play.
