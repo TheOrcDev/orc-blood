@@ -40,7 +40,8 @@ export async function visit(folder, keys = [], later = [], alone = null) {
     page.on('pageerror', (e) => wrong('the page', e.message, 'Look at it with: orc see'));
     const began = performance.now(), play = async () => {
       await page.goto(alone ? home : home + PLACE).catch((e) => { throw blocked(e); });
-      const stopped = () => page.evaluate(() => { const s = document.querySelector('#stop'); return s.hidden ? null : s.innerText; });
+      // A game that falls begins again by itself, and then nothing on the page tells of it any more but a mark.
+      const stopped = () => page.evaluate(() => { const s = document.querySelector('#stop'); return s.hidden ? performance.getEntriesByName('orc-fell', 'mark')[0]?.detail ?? null : s.innerText; });
       for (;;) {
         const why = await stopped();
         if (why) { wrong('the page', `the game stops at once: ${why.replaceAll('\n', ' ')}`, 'Look at it with: orc see'); return null; }
