@@ -374,9 +374,11 @@ pub fn shots() -> Shots { Shots {} }
 /// Replaces any active or queued shots with `list`.
 pub fn Shots.play(mut s: Shots, list: [Shot]) {
     s.chasing = false
-    s.look = Vec3 {}
-    s.prev_look = Vec3 {}
     let shown: Vec<Shot> = [shot_clean(sh) for sh in list if !sh.keys.is_empty()]
+    if !s.enabled || shown.is_empty() || shown[0].glide_in == 0 {
+        s.look = Vec3 {}
+        s.prev_look = Vec3 {}
+    }
     if s.glide_len > 0 && s.has_last {
         let (last_w, last_a) = (s.last_world, s.last_anchor)
         s.remember(last_w, last_a)
@@ -619,10 +621,12 @@ priv fn Shots.advance(mut s: Shots, game_cam: Camera, anchor: Vec3) -> bool {
     false
 }
 
-priv fn shot_look(value: f32, delta: f32, limit: f32) -> f32 {
-    if !limit.is_finite() || limit <= 0.0 { return 0.0 }
+priv fn shot_look(value: f32, delta: f32, limit: f32, steps: u32) -> f32 {
+    let bound = if limit.is_finite() { limit.max(0.0) } else { 0.0 }
     let add = if delta.is_finite() { delta } else { 0.0 }
-    (value + add).clamp(-limit, limit)
+    let target = (value + add).clamp(-bound, bound)
+    // The previous shot may have let the player look farther than this one.
+    if steps > 1 && value.abs() > bound { value + (target - value) / steps.to_f32() } else { target }
 }
 
 /// As step, with this step's look to the right and up, in radians.
@@ -635,8 +639,9 @@ pub fn Shots.step_looking(mut s: Shots, game_cam: Camera, anchor: Vec3, look_x: 
         if sh.land > 0 && left < sh.land {
             s.look = s.prev_look.times(left.to_f32() / (left.to_f32() + 1.0))
         } else {
-            s.look = vec3(shot_look(s.prev_look.x, -look_x, sh.look_yaw_limit),
-                shot_look(s.prev_look.y, look_y, sh.look_tilt_limit), 0.0)
+            let steps = if s.t < sh.glide_in { sh.glide_in - s.t + 1 } else { 1 }
+            s.look = vec3(shot_look(s.prev_look.x, -look_x, sh.look_yaw_limit, steps),
+                shot_look(s.prev_look.y, look_y, sh.look_tilt_limit, steps), 0.0)
         }
     } else if s.gliding() {
         let left = s.left().to_f32()

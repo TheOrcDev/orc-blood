@@ -474,6 +474,32 @@ test "shots: a look turns right and up within limits and lands with the camera" 
     assert !d.active() && near3(d.seen(home, 1.0, false).ahead, home.ahead)
 }
 
+test "shots: a glide eases a look into tighter limits, whether queued or played" {
+    let cam = camera(Vec3 {}, AHEAD, 50.0)
+    for how in 0..3u32 {
+        let d = shots()
+        let left = shot_cut("left", Vec3 {}, AHEAD, 50.0, 1)
+        left.look_yaw_limit = 1.0
+        let straight = shot_cut("ahead", Vec3 {}, AHEAD, 50.0, 40)
+        straight.glide_in = 30
+        straight.look_yaw_limit = if how == 0 { 0.0 } else { 0.1 }
+        if how == 0 { d.play([left, straight.clone()]) } else { d.play([left]) }
+        assert d.step_looking(cam, Vec3 {}, -0.9, 0.0)
+        let last = d.seen(cam, 1.0, false).ahead
+        assert near(last.x, -0.9f32.sin())
+        if how == 1 { d.push(straight.clone()) }
+        if how == 2 { d.play([straight.clone()]) }
+        for _ in 0..30u32 {
+            assert d.step(cam, Vec3 {})
+            let now = d.seen(cam, 1.0, false).ahead
+            assert near3(d.seen(cam, 0.0, false).ahead, last)
+            assert now.far_from(last) < 0.031
+            last = now
+        }
+        assert near(last.x, -straight.look_yaw_limit.sin())
+    }
+}
+
 test "shots: locked axes ignore all input and keep the exact path" {
     let a = shots()
     let b = shots()
