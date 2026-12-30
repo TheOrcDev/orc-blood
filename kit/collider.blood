@@ -119,7 +119,7 @@ priv fn face_hit(t: Face, q: GroundQuery) -> Option<Hit> {
     let fallback = if q.r.way.dot(n) > 0.0 { n.times(-1.0) } else { n }
     // A filled triangle is convex. As in meets, a step to its supporting plane cannot pass the face.
     let far: f32 = 0.0
-    for _ in 0..32u32 {
+    for i in 0..32u32 {
         let p = q.r.point(far)
         let at = foot(t, p, n)
         let away = p.minus(at)
@@ -132,7 +132,10 @@ priv fn face_hit(t: Face, q: GroundQuery) -> Option<Hit> {
             return .Some(Hit { at, far, normal })
         }
         if !(closing > 0.0 && closing * left >= gap) { return .None }
-        far += gap / closing
+        let next = far + gap / closing
+        // Far out, the last gap can be smaller than one step between representable distances.
+        if next == far || i == 31 { return .Some(Hit { at, far, normal }) }
+        far = next
     }
     .None
 }

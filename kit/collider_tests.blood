@@ -122,3 +122,13 @@ test "a walker crosses triangle seams on a forty-two degree slope" {
     }
     assert w.at.x > 3.0
 }
+
+test "a ball stops at a triangle even when the last gap rounds away" {
+    let m = Mesh.new()
+    m.triangle(vec3(0.0, 100000.0, 0.0), vec3(8.0, 100000.0, 0.0), vec3(0.0, 100000.0, -8.0))
+    let .Some(g) = mesh_collider(m, Surface {}) else { assert false ; return }
+    let r = ray(vec3(1.0, 200000.0, -1.0), DOWN)
+    let .Some(h) = g.first_ball(r, 0.403, 150000.0) else { assert false ; return }
+    assert (h.far - 99999.597).abs() < 0.01 && h.normal == UP
+    assert near3(h.at, vec3(1.0, 100000.0, -1.0))
+}

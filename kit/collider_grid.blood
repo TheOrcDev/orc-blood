@@ -68,7 +68,7 @@ priv fn grid_range(origin: f32, cell: f32, count: u64, p: f32, w: f32, q: Ground
     let extra = q.radius + ON_IT
     let low = (p.min(end) - extra - origin) / cell
     let high = (p.max(end) + extra - origin) / cell
-    if low > (count - 1).to_f32() || high < 0.0 { return (0, 0) }
+    if !(low <= (count - 1).to_f32() && high >= 0.0) { return (0, 0) }
     (cell_of(low, count), cell_of(high, count) + 1)
 }
 impl Ground for Heightfield {
