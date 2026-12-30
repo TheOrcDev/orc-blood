@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `orc check` and `orc open` say with a `LOOK` when an action waits for a key that doesn't exist, such as `"Spacebar"` or `"Shift"`, and which one was most likely meant. Before, only the person at the keyboard found out, for plays hold actions and not keys. `orc make` says what to mend by what is wrong, in the shape, in bones by hand, or in lines and moves; for stretched, squeezed or folded skin at a stiff part it names the `zone` first. Blood's advice names commands that work here (`orc blood map`), and `orc model` gives no pace for a fall.
+
 ## 0.4.0 (2026-12-30)
 
 ### Breaks

@@ -11,7 +11,7 @@ import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
 import { assetsOf, bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
-import { strangers } from './names.mjs';
+import { keyNameHints, strangers } from './names.mjs';
 import { runAbout, runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
@@ -384,7 +384,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     add('about', [problem], 'its name, mouse and actions');
     return answer(rest('the game doesn\'t start with this about'));
   }
-  hints.push(...keyHints(about));
+  hints.push(...keyNameHints(about), ...keyHints(about));
 
   let heard;
   try { heard = await heardOf(game, made.module); } catch (e) {

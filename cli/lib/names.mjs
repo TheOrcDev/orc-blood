@@ -72,3 +72,52 @@ export function strangers(game) {
   }
   return { files, names: seen.size, hints };
 }
+
+/** Every name that a browser can give a key (KeyboardEvent.code, W3C UI Events), and the mouse's three buttons. */
+const KEY_NAMES = new Set([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `Key${c}`).concat([...'0123456789'].flatMap((n) => [`Digit${n}`, `Numpad${n}`]), Array.from({ length: 24 }, (_, i) => `F${i + 1}`),
+  ('Space Enter Tab Escape Backspace CapsLock ContextMenu ShiftLeft ShiftRight ControlLeft ControlRight AltLeft AltRight MetaLeft MetaRight OSLeft OSRight ArrowUp ArrowDown ArrowLeft ArrowRight '
+  + 'Backquote Backslash BracketLeft BracketRight Comma Equal IntlBackslash IntlHash IntlRo IntlYen Minus Period Quote Semicolon Slash Delete End Help Home Insert PageDown PageUp '
+  + 'NumLock NumpadAdd NumpadBackspace NumpadClear NumpadClearEntry NumpadComma NumpadDecimal NumpadDivide NumpadEnter NumpadEqual NumpadHash NumpadMemoryAdd NumpadMemoryClear NumpadMemoryRecall NumpadMemoryStore '
+  + 'NumpadMemorySubtract NumpadMultiply NumpadParenLeft NumpadParenRight NumpadStar NumpadSubtract Convert NonConvert KanaMode Lang1 Lang2 Lang3 Lang4 Lang5 Hiragana Katakana Fn FnLock PrintScreen ScrollLock Pause '
+  + 'Again Copy Cut Find Open Paste Props Select Undo Abort Resume Suspend Hyper Super Turbo BrowserBack BrowserFavorites BrowserForward BrowserHome BrowserRefresh BrowserSearch BrowserStop Eject '
+  + 'LaunchApp1 LaunchApp2 LaunchMail LaunchMediaPlayer LaunchControlPanel LaunchScreenSaver LaunchAssistant MediaPlayPause MediaSelect MediaStop MediaTrackNext MediaTrackPrevious MediaPlay MediaPause MediaRecord MediaFastForward MediaRewind '
+  + 'Power Sleep WakeUp AudioVolumeDown AudioVolumeMute AudioVolumeUp VolumeDown VolumeMute VolumeUp BrightnessDown BrightnessUp MicrophoneMuteToggle Mouse0 Mouse1 Mouse2').split(' ')));
+/** What people write for a key whose name is another one, in small letters and without spaces. */
+const KEY_MEANT = new Map(Object.entries({ '': 'Space', spacebar: 'Space', spacekey: 'Space', return: 'Enter', enterkey: 'Enter', esc: 'Escape', shift: 'ShiftLeft', leftshift: 'ShiftLeft', rightshift: 'ShiftRight', lshift: 'ShiftLeft', rshift: 'ShiftRight',
+  control: 'ControlLeft', ctrl: 'ControlLeft', alt: 'AltLeft', option: 'AltLeft', meta: 'MetaLeft', command: 'MetaLeft', cmd: 'MetaLeft', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', uparrow: 'ArrowUp', downarrow: 'ArrowDown',
+  leftarrow: 'ArrowLeft', rightarrow: 'ArrowRight', del: 'Delete', ins: 'Insert', pgup: 'PageUp', pgdn: 'PageDown', click: 'Mouse0', mouse: 'Mouse0', leftclick: 'Mouse0', mouseleft: 'Mouse0', leftmouse: 'Mouse0', middleclick: 'Mouse1', mousemiddle: 'Mouse1',
+  rightclick: 'Mouse2', mouseright: 'Mouse2', rightmouse: 'Mouse2', ',': 'Comma', '.': 'Period', '-': 'Minus', '=': 'Equal', '/': 'Slash', '\\': 'Backslash', ';': 'Semicolon', '\'': 'Quote', '`': 'Backquote', '[': 'BracketLeft', ']': 'BracketRight' }));
+/** The key that was most likely meant by a name that no key has, or null. */
+function keyMeant(name) {
+  const low = name.toLowerCase().replace(/[\s_]/g, '');
+  if (KEY_MEANT.has(low)) return KEY_MEANT.get(low);
+  if (/^[a-z]$/.test(low)) return `Key${low.toUpperCase()}`;
+  if (/^[0-9]$/.test(low)) return `Digit${low}`;
+  // One letter too many, too few or another one; and capitals.
+  const near = (a, b) => {
+    if (a === b) return 0;
+    if (Math.abs(a.length - b.length) > 1) return 2;
+    let from = 0, end = 0;
+    while (from < Math.min(a.length, b.length) && a[from] === b[from]) from += 1;
+    while (end < Math.min(a.length, b.length) - from && a.at(-1 - end) === b.at(-1 - end)) end += 1;
+    return Math.max(a.length, b.length) - from - end;
+  };
+  let best = null, least = 2;
+  for (const k of KEY_NAMES) { const far = near(low, k.toLowerCase()); if (far < least) { best = k; least = far; } }
+  return best;
+}
+
+/** Hints for actions that wait for a key whose name no browser has: [{ where, what, fix }]. The page doesn't need them, so they aren't in its files. */
+export function keyNameHints(about) {
+  const hints = [];
+  for (const a of about?.actions ?? []) for (const k of new Set(a.keys ?? [])) {
+    if (KEY_NAMES.has(k)) continue;
+    const meant = keyMeant(k);
+    hints.push({
+      where: `action ${a.name}`,
+      what: `action "${a.name}" waits for a key called ${JSON.stringify(k)}, and orc knows none of that name: pressing it may do nothing. A written play doesn't show that, for it holds the action itself`,
+      fix: `${meant ? `Write ${JSON.stringify(meant)}, if that is the one. ` : ''}The names are the browser's (KeyboardEvent.code): KeyA, Digit1, Space, Enter, ArrowUp, ShiftLeft, and Mouse0 to Mouse2.`,
+    });
+  }
+  return hints;
+}

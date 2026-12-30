@@ -9,6 +9,7 @@ import { Game, keyHints } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { ofWindows } from './find.mjs';
 import { inLine } from './line.mjs';
+import { keyNameHints } from './names.mjs';
 import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
 import { options, print, stopped, tell } from './say.mjs';
 export { me, quoted } from './say.mjs';
@@ -137,7 +138,7 @@ export async function open(argv, { json = false } = {}) {
   ({ server } = made);
   const url = `http://127.0.0.1:${server.address().port}/${scene ? `?scene=${encodeURIComponent(scene)}` : ''}`, way = opener({ json, asked: named['no-browser'], tty: !!process.stdout.isTTY, env: process.env, platform: process.platform });
   const keys = about.actions.filter((a) => a.keys.length).map((a) => `${a.name}: ${a.keys.join(' or ')}`);
-  let hints = keyHints(about);
+  let hints = [...keyNameHints(about), ...keyHints(about)];
   const lookLines = (list) => list.flatMap((h) => [`LOOK   ${h.where ? `${h.where}: ` : ''}${h.what}`, `       If it isn't meant so: ${h.fix}`]);
   if (json) print('open', { verdict: 'pass', url, name: about.name, ...(scene && { scene }), keys, ...(hints.length && { hints }), browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
   else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), ...lookLines(hints), way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
@@ -169,7 +170,7 @@ export async function open(argv, { json = false } = {}) {
       }
       now.wasm = r.bytes;
       now.name = r.about.name;
-      const nextHints = keyHints(r.about);
+      const nextHints = [...keyNameHints(r.about), ...keyHints(r.about)];
       if (JSON.stringify(nextHints) !== JSON.stringify(hints)) { hints = nextHints; if (hints.length) tell(lookLines(hints).join('\n')); }
     }
     tell('the page begins anew');
