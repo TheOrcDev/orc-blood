@@ -54,8 +54,12 @@ pub fn made<F: Shape + std.Copy>(f: F, size: u64, many: u32) -> Made needs { std
     for i in 0..light.normals.len() { if !(light.normals[i].length() > 0.5) { light.normals[i] = at3(0.0, 1.0, 0.0) } }
     let part = unwrapped(f, light, size)?
     let art = painted(f, part, size)
+    // Sample the middle only for figures with an upright leg on either side.
+    let apart: Vec<f32> = if (bones.any { b => b.half > 0.0 }) && (bones.any { b => b.half < 0.0 }) {
+        [apart_of(p, f.body(at3(0.0, p.y, p.z))) for p in part.positions]
+    } else { [] }
     Made {
-        part: if bones.len() == 0 { in_bytes(part, size, art) } else { in_bytes_worn(part, size, art, bones, [f.zone(p) for p in part.positions], names, moves_in_bytes(f, names, tracks)) }
+        part: if bones.len() == 0 { in_bytes(part, size, art) } else { in_bytes_worn(part, size, art, bones, [f.zone(p) for p in part.positions], names, moves_in_bytes(f, names, tracks), apart) }
         said: "${made.mesh.indices.len() / 3} triangles made into ${part.indices.len() / 3}, a look every $cell m"
     }
 }

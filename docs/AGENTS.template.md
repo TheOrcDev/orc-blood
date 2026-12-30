@@ -63,7 +63,7 @@ The folder began as a whole game: code, models, plays that passed. If yours is a
 Plain shapes are for finding out whether the game plays well. Before anybody else sees it, read `engine/docs/looks.md` and work by it:
 
 1. The three to five things one looks at most become models with baked surfaces. If `orc doctor` finds clang, `orc make` makes all of them: read `engine/docs/models.md`. If not, `engine/art/sculpt.mjs` does, with Node only: `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb` shows one.
-   An opponent of stone or metal, such as a golem, a statue or a robot, you can make yourself, in parts that move: the guide says how. People and animals you can't: take a file with a skeleton, or keep them covered, and say so.
+   An opponent of stone or metal, an armoured guard, a machine, or an animal without fur (such as a viper) can be made as a single animated figure with `orc make` (`fn figure` in `engine/docs/models.md`), or as stiff moving parts without clang. Bare faces, skin, and fur come out as dolls: take an external `.glb` with a skeleton (and animate it with `orc move NAME --onto FILE.glb` if needed), or keep them covered, and say so.
 2. Then the ground and where things meet it, light and air, signs and words.
 3. Look at large pictures (`orc see win --at 2s --at 9s --size 1440x810`), name the three things that look most like a beginner's work, mend them, and look again until there are none.
 
@@ -73,7 +73,7 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 - `game/` — your game code (`package.blood`, `game.blood`, and `web.blood` — leave `web.blood` as generated). All `.blood` files in it begin with `namespace game` and see each other without any import.
 - `engine/` — vendored engine packages (`engine/kit/README.md`) and `engine/docs/` copied by `orc new`, and `engine/art/`, which makes models. **Do not edit `engine/`.**
 - `models/` — with clang: one `NAME.blood` for each model of `orc make`, a figure's movements in it. No part of the game. `orc make` runs them as a program: not in a game that you don't trust.
-- `art/` — without clang: one `NAME.mjs` for each model, which writes `assets/NAME.glb` with `engine/art/sculpt.mjs`.
+- `art/` — without clang: one `NAME.mjs` for each model, which writes `assets/NAME.glb` with `engine/art/sculpt.mjs`; also a safe place to keep downloaded source files for `orc move` separate from generated game assets (for example `art/source/Fox.glb` -> `assets/fox.glb`).
 - `assets/` — files loaded by the game.
 - `plays/` — deterministic `.play` scripts, and `kept.json`, orc's list of those that passed.
 - `CREDITS.md` — who made the game, and whose each file in `assets/` is; `orc publish` asks for it.
