@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
+import { sceneRepro } from '../lib/check.mjs';
 import { build } from '../lib/project.mjs';
 import { measure } from '../lib/speed.mjs';
 import { Game, readAbout } from '../web/game.js';
@@ -203,6 +204,32 @@ test('orc check runs every scene, flags an unchanged scene with LOOK, and keeps 
   } finally { g.end(); broken.end(); }
 });
 
+test('sceneRepro formats safe --scene commands for simple/leading-dash names and avoids pasteable commands for tricky shell chars', async () => {
+  assert.equal(sceneRepro('boss'), 'Reproduce with: orc see --scene boss');
+  assert.equal(sceneRepro('--intro'), 'Reproduce with: orc see --scene=--intro');
+  assert.equal(sceneRepro('@boss'), 'Reproduce with: orc see --scene "@boss"');
+  assert.equal(sceneRepro('full bag'), 'Reproduce with: orc see --scene "full bag"');
+  assert.equal(sceneRepro('--big boss'), 'Reproduce with: orc see --scene="--big boss"');
+  for (const tricky of ['boss "2"', 'a\\b', '$home', '`id`', "a'b", 'a;rm']) {
+    const line = sceneRepro(tricky);
+    assert.ok(!line.includes('Reproduce with:'), `tricky scene ${tricky} must not emit pasteable command: ${line}`);
+    assert.ok(line.includes(JSON.stringify(tricky)), line);
+  }
+  // End-to-end orc check repro with --intro and a quoted scene name
+  const special = game(withScenes({ scenes: ['--intro', 'boss "2"'], trap: '--intro' }));
+  try {
+    // Also make 'boss "2"' trap so both failing repro lines are checked end to end
+    const src = special.read('game/game.blood').toString().replace('name == "--intro"', 'name == "--intro" || name == "boss \\"2\\""');
+    fs.writeFileSync(special.file('game/game.blood'), src);
+    const res = await special.orc('check', '--json');
+    assert.equal(res.code, 1);
+    const dash = says(res.json, /scene "--intro"/, /orc_step/);
+    const q = says(res.json, /scene "boss "2""/, /orc_step/);
+    assert.ok(dash && dash.fix.includes('Reproduce with: orc see --scene=--intro'), JSON.stringify(res.json.problems));
+    assert.ok(q && !q.fix.includes('Reproduce with:') && q.fix.includes('Reproduce by passing scene'), JSON.stringify(res.json.problems));
+  } finally { special.end(); }
+});
+
 test('orc open serves --scene, shows named scenes on reload after rename, and never parses HTML from ?scene=', async () => {
   const g = game(withScenes({ scenes: ['moved', 'full bag'] }));
   const browser = await launch();
@@ -267,4 +294,39 @@ test('published folder and --one-file pages ignore ?scene=', async () => {
     await browser.close();
     g.end();
   }
+});
+
+test('named scenes neither load nor overwrite a saved game on the live page', async () => {
+  const g = game((o) => {
+    withScenes({ scenes: ['moved'] })(o);
+    o.swap('game/game.blood', '"mouse": "none"', '"mouse": "none", "saves": "scene-save"');
+    o.swap('game/web.blood', '@export("orc_free")',
+      '@export("orc_save")\npub fn c_save(_h: u64, mut out: [u8]) -> u32 {\n'
+      + '    let bytes = std.bytes.of_str("orc-save 1 1\\nx 20\\nend 1\\n")\n'
+      + '    if bytes.len() <= out.len() { for i in 0..bytes.len() { out[i] = bytes[i] } }\n'
+      + '    bytes.len().to_u32()\n}\n'
+      + '@export("orc_load")\npub fn c_load(h: u64, _data: [u8]) -> u32 {\n'
+      + '    let g = std.hot.box_take<Game>(h)\n'
+      + '    g.x = 7.0 ; g.before = 7.0\n'
+      + '    std.hot.box_put(h, move g)\n'
+      + '    1\n}\n'
+      + '@export("orc_free")');
+  });
+  const browser = await launch();
+  const o = await startOpen(g, '--scene', 'moved');
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    const originUrl = o.url.split('?')[0];
+    await page.goto(originUrl);
+    await page.evaluate(() => { localStorage.setItem('orc save scene-save', 'orc-save 1 1\nx 70\nend 1\n'); });
+    // Opening with ?scene=moved must ignore the stored save (x=2, not x=7) and leave localStorage untouched.
+    await page.goto(o.url);
+    assert.ok(await until(async () => /place 2\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'scene skips stored save');
+    await new Promise((r) => setTimeout(r, 1200));
+    const kept = await page.evaluate(() => localStorage.getItem('orc save scene-save'));
+    assert.equal(kept, 'orc-save 1 1\nx 70\nend 1\n', 'scene never overwrites stored save');
+    // Opening without ?scene= still loads the stored save (x=7).
+    await page.goto(originUrl);
+    assert.ok(await until(async () => /place 7\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'normal page loads stored save');
+  } finally { await browser.close(); await o.end(); g.end(); }
 });

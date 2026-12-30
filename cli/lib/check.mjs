@@ -13,7 +13,7 @@ import { badLines, kept, loadPlay } from './play.mjs';
 import { assetsOf, bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
 import { strangers } from './names.mjs';
 import { runPlay } from './run.mjs';
-import { options, quoted, stopped } from './say.mjs';
+import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
 import { heardOf } from './sound.mjs';
 import { Stage } from './stage.mjs';
@@ -31,6 +31,17 @@ export const help = `orc check [--quick | --tests] [--save-shots] [--compare-sho
   --save-shots        keep PNG screenshots of checked replay checkpoints in .orc/check/.
   --compare-shots DIR compare checked replay checkpoints against baseline PNGs in DIR (cannot be .orc/check/); fails on missing, mismatched, or over-threshold baselines.
   --threshold N       with --compare-shots: allowed changed-pixel fraction from 0 to 1 (default 0).`;
+
+/** Safe reproduction guidance for a scene name (never passes arbitrary names through file-path `quoted()`). */
+export function sceneRepro(name) {
+  if (!name.startsWith('@') && /^[A-Za-z0-9._/:@+=-]+$/.test(name)) {
+    return `Reproduce with: orc see ${name.startsWith('-') ? `--scene=${name}` : `--scene ${name}`}`;
+  }
+  if (/^[A-Za-z0-9 .,_/:@+=-]+$/.test(name)) {
+    return `Reproduce with: orc see ${name.startsWith('-') ? `--scene="${name}"` : `--scene "${name}"`}`;
+  }
+  return `Reproduce by passing scene ${JSON.stringify(name)} to orc see --scene`;
+}
 
 /** What in engine/ isn't as it came, by its record. An open patch counts only with exactly its own sum, and with `folders`
  *  what lies beside them is the game's own. */
@@ -141,7 +152,7 @@ async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShot
     if (opened) {
       for (const name of scenes) {
         sceneCount += 1;
-        const tag = `scene "${name}"`, repro = `orc see --scene ${quoted(name)}`;
+        const tag = `scene "${name}"`, repro = sceneRepro(name);
         let ok = !!await stage.reset({ seed: '1', level: 1, scene: name });
         if (ok) ok = !!await stage.do('go', 0);
         if (ok) ok = !!await stage.do('go', STEPS);
@@ -161,7 +172,7 @@ async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShot
             sceneProblems.push({
               where: f.where ? `${tag}, ${f.where}` : tag,
               what: f.what,
-              fix: `${f.fix.replace(/\.$/, '')}. Reproduce with: ${repro}`,
+              fix: `${f.fix.replace(/\.$/, '')}. ${repro}`,
             });
           }
           continue;
