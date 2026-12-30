@@ -1,0 +1,94 @@
+namespace kit
+
+/// A shaft between two walls, 1.4 m wide, or only its left wall.
+fn shaft(both: bool) -> Vec<Solid> {
+    let all: Vec<Solid> = [block(vec3(0.0, -0.5, 0.0), vec3(20.0, 1.0, 20.0)), block(vec3(-1.2, 10.0, 0.0), vec3(1.0, 20.0, 20.0))]
+    if both { all.push(block(vec3(1.2, 10.0, 0.0), vec3(1.0, 20.0, 20.0))) }
+    all
+}
+/// Jumps, and then presses at every wall. How high it gets, and how often it jumped off one.
+fn climb_shaft(level: [Solid]) -> (f32, u64) {
+    let hero = walker(Vec3 {})
+    let j = wall_jump()
+    let (top, times) = (0.0f32, 0u64)
+    for _ in 0..5u64 { hero.step(Vec3 {}, false, false, level) }
+    let side: f32 = -1.0
+    for i in 0..240u64 {
+        let pressed = i % 4 == 0
+        hero.step(vec3(side, 0.0, 0.0), pressed, true, level)
+        if j.step(mut hero, pressed, level) { times += 1 ; side = j.from.x }
+        top = top.max(hero.at.y)
+        assert hero.at.x.abs() < 0.31 || level.len() < 3
+    }
+    (top, times)
+}
+test "wall_jump: two walls carry somebody up in turn, and one wall alone only once for each jump" {
+    let (high, often) = climb_shaft(shaft(true))
+    assert often > 6 && high > 4.0
+    let level = shaft(false)
+    let hero = walker(vec3(-0.29, 0.0, 0.0))
+    let j = wall_jump()
+    for _ in 0..5u64 { hero.step(Vec3 {}, false, false, level) ; let _ = j.step(mut hero, false, level) }
+    for _ in 0..2u64 {
+        let times = 0u64
+        for i in 0..45u64 {
+            let pressed = i % 5 == 0
+            hero.step(RIGHT.times(-1.0), pressed, true, level)
+            if j.step(mut hero, pressed, level) { times += 1 }
+            if i > 10 && hero.on_ground() { break }
+        }
+        assert hero.on_ground()
+        assert times == 1
+    }
+}
+test "wall_jump: a new normal on the same pillar or the same normal on another solid gives no second jump" {
+    let level = [
+        cylinder(vec3(0.0, 10.0, 0.0), 2.0, 20.0)
+        block(vec3(1.5, 10.0, -6.0), vec3(1.0, 20.0, 2.0))
+    ]
+    let hero = walker(vec3(2.41, 3.0, 0.0))
+    let j = wall_jump()
+    assert j.step(mut hero, true, level)
+    hero.at = vec3(0.0, 3.0, 2.41)
+    assert !j.step(mut hero, true, level)
+    hero.at = vec3(2.41, 3.0, -6.0)
+    assert !j.step(mut hero, true, level)
+}
+test "wall_jump: a press just before reaching a wall counts" {
+    let level = shaft(false)
+    let hero = walker(vec3(-0.1, 2.0, 0.0))
+    let j = wall_jump()
+    let left = RIGHT.times(-1.0)
+    hero.steer.velocity = left.times(6.0)
+    hero.step(left, true, true, level)
+    assert !j.step(mut hero, true, level)
+    hero.step(left, false, true, level)
+    assert j.step(mut hero, false, level)
+}
+test "wall_jump: a press just after leaving a wall counts" {
+    let level = shaft(false)
+    let hero = walker(vec3(-0.29, 2.0, 0.0))
+    let j = wall_jump()
+    hero.step(Vec3 {}, false, false, level)
+    assert !j.step(mut hero, false, level)
+    hero.steer.velocity = RIGHT.times(6.0)
+    hero.step(RIGHT, true, true, level)
+    assert j.step(mut hero, true, level)
+}
+test "wall_jump: a wall jump keeps the speed along the wall and goes away from it" {
+    let level = shaft(false)
+    let hero = walker(vec3(-0.29, 2.0, 0.0))
+    let j = wall_jump()
+    hero.steer.velocity = vec3(-1.0, 0.0, -4.0)
+    hero.step(vec3(0.0, 0.0, -1.0), false, false, level)
+    let along = hero.steer.velocity.z
+    assert j.step(mut hero, true, level)
+    assert near(hero.steer.velocity.z, along) && near(hero.steer.velocity.x, j.away) && near(hero.steer.velocity.y, j.up)
+    // a wall that isn't in the list is none
+    let other = walker(vec3(-0.29, 2.0, 0.0))
+    let k = wall_jump()
+    other.step(Vec3 {}, false, false, level)
+    assert !k.step(mut other, true, [level[0]])
+    level.push(block(vec3(0.0, 2.92, 0.0), vec3(2.0, 0.2, 2.0)))
+    assert !k.step(mut other, true, level)
+}

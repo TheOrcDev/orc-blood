@@ -42,6 +42,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `solid.of(kit.Surface { tag: 1, grip: 0.1 })` changes the grip under a walker. Rays and swept balls report `hit.surface` with the tag, grip and bounce for game rules.
 - `kit.capsule(at, radius, height)` gives a solid with round ends that can face any way.
 - Walkers follow the wall in a corridor that climbs and leans, and can walk along a low ceiling on a rising floor.
+- `kit.wall_jump()` lets a walker jump off a wall, keeping speed along it. Another jump needs a landing or a different solid facing another way. Keep the solids in the same order.
 - `kit.ramp(from, to, wide, thick)`: a block to walk up, whose top goes from one place to the other. And any solid can be tilted, `solid.turned(turn)`: rays, `first_ball`, `touches`, `bounds`, the walker, the camera and `p.solid` go by it. Solids without a turn are reckoned as before, to the last digit. `kit/README.md`, "Tilted ground".
 - Model and figure textures make room on the graphics card when over budget. Returning to a room restores them from the same files. No game changes needed.
 - `orc publish` shows how much loads before the first picture beside the size of the whole folder. The 30 MB warning follows the first picture. For models and figures of 10 MB or more together that the first picture can do without, `orc check` suggests a list for `.later`.
