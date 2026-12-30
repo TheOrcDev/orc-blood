@@ -344,7 +344,7 @@ async function unitTests(game) {
 }
 
 /** Everything orc check does, for whoever is in line for the game: { answer, made }. */
-export async function judge(game, quick, onlyTests = false, { saveShots = false, compareShots = null, threshold = 0, openStage = Stage.open } = {}) {
+export async function judge(game, quick, onlyTests = false, { anew = false, saveShots = false, compareShots = null, threshold = 0, openStage = Stage.open } = {}) {
   const { problems, notes, fit } = rules(game, quick || onlyTests), p = plays(game), checks = [], lines = [];
   problems.push(...p.problems);
   const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
@@ -374,7 +374,7 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     tested(await unitTests(game));
     return answer([`files, shaders, sounds and ${p.good.length} kept plays: left out by --tests`, ...never]);
   }
-  made = await build(game);
+  made = await build(game, { anew });
   problems.push(...made.problems);
   add('build', made.problems, 'the browser\'s module and what it exports');
   if (!made.module) return answer(rest('the game doesn\'t build yet'));

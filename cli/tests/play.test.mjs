@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { inLine } from '../lib/line.mjs';
-import { build } from '../lib/project.mjs';
+import { build, noteOf } from '../lib/project.mjs';
 import { runPlay } from '../lib/run.mjs';
 import { readPlay } from '../web/play.js';
 import { game, says } from './kit.mjs';
@@ -47,7 +47,7 @@ test('a game is built again when something in it changed, and only then', async 
     fs.writeFileSync(its.file('game/web.blood'), `${web}\n@export("orc_more")\npub fn c_more() -> u32 { 7 }\n`);
     assert.equal(new WebAssembly.Instance((await build(its.at)).module, {}).exports.orc_more(), 7);
     // changed and put back while Blood builds: nobody knows which of the two it read
-    fs.rmSync(`${wasm}.from`);
+    fs.rmSync(noteOf(its.at));
     const meanwhile = build(its.at), now = its.read('game/web.blood');
     fs.writeFileSync(its.file('game/web.blood'), web);
     fs.writeFileSync(its.file('game/web.blood'), now);
