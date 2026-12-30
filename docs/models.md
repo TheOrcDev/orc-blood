@@ -50,13 +50,13 @@ The struct has the file's name in capitals: `Baluster` for `baluster.blood`, `Ro
 
 | | |
 |---|---|
-| `room(f)` | The box that all of it lies in, a little larger: lowest corner, highest corner. A shape that reaches its side is an error |
-| `body(f, p)` | Metres from `p` to the skin, below 0 inside. What the triangles show |
-| `dist(f, p)` | The same with all that is finer than a centimetre: grain, cracks, chisel marks, folds. It becomes relief in the picture and costs no triangles. Without it, `body` |
-| `paint(f, at)` | `carve.Paint { color, rough: 0.7, metal: 0.0 }`. `at.p` the place, `at.n` where its skin looks, `at.open` from 1 where all light comes in to 0 deep in a corner, `at.edge` above 0 on what stands out and below 0 in a groove |
-| `grain(f)` | Metres between two looks at `body`. Without it, the longest side by 260. Take half of the thinnest part, or that part goes missing. At most 1000 looks along the longest side |
-| `finer(f, p)` | 2.0 where the picture is to be twice as fine, as in a face. Without it 1.0 |
-| `zone(f, p)` | A number for each part that lies close to another, such as an arm beside a body, so that they get pieces of picture of their own |
+| `room(f) -> (carve.V3, carve.V3)` | The box that all of it lies in, a little larger: lowest corner, highest corner. A shape that reaches its side is an error |
+| `body(f, p: carve.V3) -> f32` | Metres from `p` to the skin, below 0 inside. What the triangles show |
+| `dist(f, p: carve.V3) -> f32` | The same with all that is finer than a centimetre: grain, cracks, chisel marks, folds. It becomes relief in the picture and costs no triangles. Without it, `body` |
+| `paint(f, at: carve.Place) -> carve.Paint` | `carve.Paint { color, rough: 0.7, metal: 0.0 }`. `at.p` the place, `at.n` where its skin looks, `at.open` from 1 where all light comes in to 0 deep in a corner, `at.edge` above 0 on what stands out and below 0 in a groove |
+| `grain(f) -> f32` | Metres between two looks at `body`. Without it, the longest side by 260. Take half of the thinnest part, or that part goes missing. At most 1000 looks along the longest side |
+| `finer(f, p: carve.V3) -> f32` | 2.0 where the picture is to be twice as fine, as in a face. Without it 1.0 |
+| `zone(f, p: carve.V3) -> u32` | A number for each part that lies close to another, such as an arm beside a body, so that they get pieces of picture of their own |
 
 `body` may be wrong away from the skin, but never by more than twice too far. Squeezing or bending space, a large noise or a steep step does that: then multiply the whole by 0.6. Otherwise thin parts can go missing.
 
@@ -82,7 +82,7 @@ All with `carve.` before them. `a`, `b` are places, `r` a radius, `k` how many m
 | `sdf_flakes(p.mul(8.0), 4u32, 0.3, 0.0)` | Broken stone: flat pieces at angles, about -0.5 to 0.5 in height; times 0.02 it breaks 1 cm deep |
 | `ramp(from, to, x)`, `held(x, low, high)`, `mix(a, b, t)`, `blend(colour, colour, t)` | 0 to 1, softly; kept within; between two numbers; between two colours |
 
-A lathe's outline is straight between two points: a bow that is seen from near wants six or more. Helpers of your own are `priv fn` beside it, constants `priv const NAME: TYPE = ..`. Every file in `models/` sees the others, so a stone that is painted once can be used by all of them. So each name can be there only once. Of the words with an `@` only `@derive` and `@inline` are allowed there, and `namespace` stands only in each file's first line, `namespace models`; both also go for comments.
+A lathe's outline is straight between two points: a bow that is seen from near wants six or more. Helpers of your own are `priv fn` beside it, constants `priv const NAME: TYPE = ..`. Every file in `models/` sees the others, so a stone that is painted once can be used by all of them. So each name can be there only once. Of the words with an `@` only `@derive` and `@inline` are allowed there, and `namespace` stands only as `namespace models` above everything but comments; both also go for comments.
 
 ## How to work
 
@@ -90,7 +90,7 @@ A lathe's outline is straight between two points: a bow that is seen from near w
 2. **Then the middle sizes:** rims, panels, folds, a broken corner. What is larger than a centimetre belongs to `body`, everything finer to `dist`.
 3. **Then the skin.** The list of a good surface is in [looks.md](looks.md), part 2: large patches, dirt where `at.open` is low, bare edges where `at.edge` is high, streaks, roughness that changes.
 4. **Whole:** `orc make NAME --triangles 6000`, then draw it in the game and look at it there, beside the others and in the game's light.
-5. A line in `CREDITS.md` for the new file, and `.model("NAME.glb")` in `about`.
+5. A line in `CREDITS.md` for the new file, and `.model("NAME.glb")` in `about` (or name it in `fn figures() -> Vec<str> { ["NAME.glb"] }`, create it with `kit.actor(..)`, step it, and draw it with `p.actor(..)`; see `kit/README.md`, "Figures").
 
 How many triangles: 1,000 for a thing in the hand, 3,000 for a lamp or an urn, 9,000 for a pillar one stands before, 12,000 to 25,000 for a figure or a carved wall. Pictures of 1024 weigh about 0.4 to 0.9 MB, most of it the relief: grain and noise in `dist` finer than two points of the picture cost weight and don't show. What stands there often is one model drawn often: three pillars, one of them broken, turned and stretched a little, make a hall of fourteen.
 
@@ -150,6 +150,7 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 - **Six and eight legs:** one `.Leg` line with `both: true` for each pair, in any order: `orc` sees by their place which is the front one. `.Walk` moves them one after the other, `.Trot` three and three, or four and four.
 - **`.Gallop`** is for four legs: the hind pair, then the front pair, and a leap between, as in `.Go("Gallop", .Gallop, 4.0)`. Two legs, and six or more, run with `.Trot`.
 - **`.Swim`: a wave runs through the line**, which has 3 to 24 points. Along z it goes sideways, for a snake or a fish: `carve.Line { name: "body", does: .Swim, points: [..], thick: 0.05 }`, with ten points or more for a long body. Along x it beats up and down: a wing is a line from the shoulder to its tip with `both: true`, and hangs on the back. A line that stands or hangs upright is no `.Swim` but a `.Follow`.
+- With legs, `.Go` always walks and wings only stir: a bird that is to fly by `.Go` has its legs as `.Stiff` lines, or none.
 - A figure without legs goes by its waves: `.Go("Slither", .Walk, 0.9)` takes a snake along its own track, and its belly doesn't slide sideways. `.Trot` makes its waves steeper, and wings beat faster. `.Rest` keeps it where it lies.
 - It gets the line for the game as well, `g.snake.stride("Slither", ..)`. That counts only the ground covered: a bird that hovers or climbs straight up stands still for it, and so do its wings. There use `g.bird.play("Fly")`.
 - `orc make` can't see whether something without feet sinks into the ground: look at its sheet.
@@ -197,7 +198,7 @@ turns.push(.Body(x, 0.0, z))
 
 ### A file with a skeleton of its own: orc move
 
-A `.glb` that already has a skeleton (such as a person made elsewhere) gets its movements from the same `figure` function, in `impl carve.Moves` instead of `Shape`, with `joints` from the file in place of `points`. Run `orc model FILE.glb` first to see its joint names, then write `models/NAME.blood` and run `orc move NAME --onto FILE.glb`. With `hero` for NAME:
+A `.glb` that already has a skeleton (such as a person made elsewhere) gets its movements from the same `figure` function, in `impl carve.Moves` instead of `Shape`, with `joints` from the file in place of `points`. Keep the downloaded original outside `assets/` — for example `art/source/Fox.glb`, separate from the generated `assets/fox.glb`. Run `orc model art/source/Fox.glb` first to see its joint names and compare its reported height (in the file's own units) against expected metres (`kit.actor`'s `tall` only sizes playback; `orc move` needs a metre-scale source before writing gaits or raising `.Go` speed), then write `models/NAME.blood` and run `orc move fox --onto art/source/Fox.glb`. Separate example with `NAME` = `hero` (`orc move hero --onto art/source/Hero.glb`):
 
 ```blood move
 namespace models
@@ -220,8 +221,8 @@ impl carve.Moves for Hero {
 
 - List the left and right sides as two lines with their real joint names from the file (not `both: true`). `.Turn`, `.Hold` and `pose` use those joint names too; `.Put`, `.Hold` and `.Free` name the limb by its line's `name` (`"arm.R"`, `"leg.L"`). For a four-legged figure whose skeleton has shoulder blade joints, name one on each front `.Leg` line with `blade: "FLBlade"`: the joint that the leg's first one hangs on in the file, and that hangs on the back itself.
 - `.Swim` lines work in `orc move` too, with at least two joints (2 to 23 joints; `orc move` adds the tip beyond the last joint). As in `orc make`, a `.Swim` line runs along `z` or along `x`: one that stands upright is refused (use `.Follow` for what hangs down).
-- `orc move` reads `FILE.glb` once itself, checks its bounds and tree, writes only `assets/NAME.glb` (never over `FILE.glb`), keeps the file's own animations (replacing any of the same name and saying so), keeps what `asset` says of copyright, author and licence (`copyright`, `extras`, `extensions`), tells the `stride` line for the game also for figures with no feet, and runs `orc model` with the movement checks on the new file.
-- The file has to be in metres and to look to +z, as it stands in the scene: an armature scaled by 0.01 is all right. One that is stretched unevenly above its joints, 1.15, 1, 1.15 for example, is refused, for its feet would slide: apply the scale in the program that made it.
+- `orc move` reads `FILE.glb` once itself, checks its bounds and tree, writes only `assets/NAME.glb` (never over `FILE.glb`), keeps the file's own animations (replacing any of the same name and saying so), keeps what `asset` says of copyright, author and licence (`copyright`, `extras`, `extensions`), tells the `stride` line for the game also for figures with no feet, and runs `orc model` with the movement checks on the new file. Name the finished figure in `fn figures() -> Vec<str>`, create it with `kit.actor(..)`, step it, and draw it with `p.actor(..)` (`kit/README.md`, "Figures") — `.model(..)` leaves it standing stiff.
+- The file has to be in metres and to look to +z, as it stands in the scene: an armature scaled by 0.01 is all right. Compare the height `orc model` reports (in the file's own units) against expected metres before increasing `.Go` speed: a wrong scale can make `orc move` reject a speed meant for metres. One that is stretched unevenly above its joints, 1.15, 1, 1.15 for example, is refused, for its feet would slide: apply the scale in the program that made it. Affine node matrices (such as a uniform Z-up rotation) are converted to translation, rotation and scale before animating; a matrix combined with translation/rotation/scale, slant/shear, perspective, singular/tiny or invalid values is refused.
 - It runs `models/` with the same limits as `orc make`: no files, programs or network, and no names from `FILE.glb` ever enter program text. Still, don't call it in a game you don't trust.
 
 ### Movements by hand
