@@ -1103,3 +1103,49 @@ test "a figure with a normal map keeps its other parts and its depth pass" {
         assert post_draws(all, 0).len() == 3 - i.to_u64() * 2
     }
 }
+
+test "the opening follows the point from the eye and closes behind it" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(3.0, 1.0, 10.0), kit.vec3(3.0, 1.0, 0.0), 55.0)
+    assert opening(q)[3] == 0.0
+    q.see = .Some(kit.See { at: kit.vec3(2.0, 2.0, 3.0) })
+    let v = opening(q)
+    assert v[0] == -1.0 && v[1] == 1.0 && v[2] == -7.0 && v[3] == 1.4
+    q.see = .Some(kit.See { at: kit.vec3(2.0, 2.0, 12.0) })
+    assert opening(q)[3] == 0.0
+    let b = std.bytes.Bytes.new()
+    assert thing_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Brick, shaded: false, opens: true }, kit.Vec3 {})
+    assert float(b.view_of(), 19) == 98.0
+}
+
+test "the solid part of a marked model opens but its glass does not" {
+    let m = a_model()
+    m.materials[1].alpha = .Blend
+    m.materials[1].base_color[3] = 0.3
+    let p = ready([])
+    p.model(0, m)
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.see = .Some(kit.See { at: kit.vec3(0.0, 0.0, -5.0), wide: 4.0 })
+    q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, opens: true })
+    let all = painted(mut p, q, 640, 360)
+    let data = of_id(all, THINGS)
+    assert std.f32.from_bits(data[3 + 19]) == 64.0
+    assert std.f32.from_bits(data[3 + 20 + 19]) == 0.0
+    let frame = of_id(all, FRAME)
+    assert std.f32.from_bits(frame[frame.len() - 2]) == -25.0
+    assert std.f32.from_bits(frame[frame.len() - 1]) == 2.0
+}
+
+test "only a batch that can open pays for a depth discard" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    for i in 0..4 {
+        q.things[2].opens = i == 1 || i == 2
+        if i >= 2 { q.see = .Some(kit.See { at: kit.Vec3 {} }) }
+        let used = [w[0] for w in of(painted(mut p, q, 640, 360), 13)]
+        assert used.contains(PIPELINES + FORM)
+        assert used.contains(OPEN_FORM) == (i == 2)
+    }
+}

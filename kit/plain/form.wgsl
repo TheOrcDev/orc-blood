@@ -2,6 +2,7 @@
 // node kit/plain/make-shader.mjs
 
 struct Point {
+  // opening varying
   // mask varying
   // 0 for ordinary winding, 1 for a mirrored limb, 2 to keep the figure's own normal on either side
   @location(12) @interpolate(flat) face: u32,
@@ -11,6 +12,7 @@ struct Point {
 }
 
 @vertex fn vs(
+  // opening input
   // mask input
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f) -> Point {
   let c = vec4f(corner, 1.0);
@@ -23,6 +25,7 @@ struct Point {
   out.face = 0u;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  // opening corner
   // mask corner
   return out;
 }
@@ -30,6 +33,7 @@ struct Point {
 @fragment fn fs(incoming: Point, @builtin(front_facing) front_face: bool) -> @location(0) vec4f {
   var p = incoming;
   if (p.face < 2u && front_face == (p.face == 1u)) { p.normal = -p.normal; }
+  // opening test
   // mask test
   return vec4f(0.0, 0.0, pack_normal(normalize(p.normal)));
 }

@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `Picture.see` opens a round view through solid things marked `opens: true` in front of a point. Their shadows and reflections stay whole.
 - Fixed medium now lights at most 864 lines and restores contrast as the picture grows to the screen. High stops drawing extra lines above 1440 and always covers the screen. The automatic pace keeps its steps.
 - Solid models and figures with normal maps can skip the surface patterns. A lamp out of reach and the sun behind a solid face take less work. Nothing to change in a game.
 - Named scenes for looking, measuring and testing: override `fn scenes() -> Vec<str>` and `fn scene(mut g: Self, name: str)` in `impl kit.Game`, then run `orc see --scene NAME`, `orc speed --scene NAME`, `orc open --scene NAME`, `orc play --auto --scene NAME`, or put `scene NAME` at the top of a `.play` file. `orc check` runs each scene for a second and draws one picture (emitting a `LOOK` if it still matches the start); published pages ignore `?scene=`. A game made before gets it with `orc upgrade`. Did you change `game/web.blood` yourself, then add the export `orc_scene` from `.orc/upgrade/game/web.blood`.

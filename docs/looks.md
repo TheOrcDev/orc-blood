@@ -139,6 +139,17 @@ Look at it as a strip from the side, walking and striking: `orc see PLAY --strip
 - **Plants are leaves, not green boxes.** Make a rough body, nearly black green (0x22361B), and let leaves grow on it, `kit.leaves_on(..)`, ivy along walls and arches, `kit.ivy_along(..)`, and grass in the joints, `kit.tuft(..)`: "Plants" in `engine/kit/README.md` says how. Make them larger, brighter and further out than you think: 5 cm out they still looked like a pattern, 0.17 to 0.25 m long and 0.17 m out they break the outline. Their green is 0x6F9440, and 0x35542A deep inside. For what is far away make a second mesh with few, large leaves. What is out of sight the engine leaves out by itself, but only whole things: grow a long hedge in pieces.
 - Behind the scene stands something tall and uneven that ends the view: trees, rocks, a wall with growth on it.
 
+### Keep the player in sight
+
+In `draw`, aim at the middle of the player as seen in this picture. Mark only things the camera can look through.
+
+```blood
+p.see = .Some(kit.See { at: feet.plus(kit.UP) })
+p.add(kit.Thing { shape: .Model(3), at: tree, opens: true })
+```
+
+The opening is round and 2.8 metres across at that distance. Set `wide` on `kit.See` for a taller figure. Only the part between the eye and that plane opens. Glass, actors, shadows and reflections stay whole. This changes neither collisions nor where the camera can go. Leave `see` at `.None` to close it.
+
 ## 4. Light and air
 
 A smooth surface reflects the actual sky or the chosen reflection map once. The cooler shade from the sky applies to the diffuse light.

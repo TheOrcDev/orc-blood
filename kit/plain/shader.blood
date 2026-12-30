@@ -488,6 +488,7 @@ pub const FORM_WGSL: str = r#"// Before the light: only depth and normals, for p
 // node kit/plain/make-shader.mjs
 
 struct Point {
+  // opening varying
   // mask varying
   // 0 for ordinary winding, 1 for a mirrored limb, 2 to keep the figure's own normal on either side
   @location(12) @interpolate(flat) face: u32,
@@ -497,6 +498,7 @@ struct Point {
 }
 
 @vertex fn vs(
+  // opening input
   // mask input
   @location(0) corner: vec3f, @location(1) normal: vec3f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f) -> Point {
   let c = vec4f(corner, 1.0);
@@ -509,6 +511,7 @@ struct Point {
   out.face = 0u;
   out.at = frame.matrix * vec4f(place, 1.0);
   out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  // opening corner
   // mask corner
   return out;
 }
@@ -516,6 +519,7 @@ struct Point {
 @fragment fn fs(incoming: Point, @builtin(front_facing) front_face: bool) -> @location(0) vec4f {
   var p = incoming;
   if (p.face < 2u && front_face == (p.face == 1u)) { p.normal = -p.normal; }
+  // opening test
   // mask test
   return vec4f(0.0, 0.0, pack_normal(normalize(p.normal)));
 }
@@ -558,9 +562,24 @@ struct Frame {
   laid: array<vec4f, 16>,
   // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks (beams.wgsl)
   beams: vec4f,
+  // point to keep in sight, relative to the eye, and radius there (zero when off)
+  see: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
+
+// Use the same test for depth and light. The screen-parallel plane through
+// the point keeps the hole round even when the point is off centre.
+fn opens_here(place: vec3f, pixel: vec2f) -> bool {
+  if (frame.see.w <= 0.0 || frame.wet.z > 1.5) { return false; }
+  let front = dot(place, frame.ahead.xyz);
+  let target_depth = dot(frame.see.xyz, frame.ahead.xyz);
+  if (front <= 0.0 || front >= target_depth) { return false; }
+  let away = length(place * (target_depth / front) - frame.see.xyz) / frame.see.w;
+  // Only the narrow rim is stippled. Keep its pattern fixed on the screen.
+  let grain = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715))));
+  return grain >= smoothstep(0.84, 0.98, away);
+}
 "#
 
 pub const GROW_WGSL: str = r#"// Glow: twice the size again, softly, added to the next bigger one. After a change: node kit/plain/make-shader.mjs
@@ -1608,7 +1627,7 @@ struct Point {
   // metres from its middle, along its own sides; half its size; which kind it is, and what it is made of
   @location(6) within: vec3f,
   @location(7) @interpolate(flat) half_size: vec3f,
-  // and the number that a game gave it to look unlike others; 1: no shadow falls on it
+  // and the number that a game gave it to look unlike others; flags 1: unshaded, 2: opens
   @location(8) @interpolate(flat) kind: vec4u,
   // its own sides, one metre long
   @location(9) @interpolate(flat) side_x: vec3f,
@@ -1646,8 +1665,8 @@ struct Point {
   out.within = corner * long;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
-  // surface.w: what it is made of, 0 to 31, and 32 more when no shadow falls on it (thing_bytes in plain.blood)
-  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), u32(surface.z) >> 2u, (u32(surface.w) >> 5u) & 1u);
+  // surface.w: what it is made of, 0 to 31, 32 when unshaded, 64 when it opens (thing_bytes in plain.blood)
+  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), u32(surface.z) >> 2u, (u32(surface.w) >> 5u) & 3u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -1783,7 +1802,10 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
 }
 
 // under the floor nothing shows in the mirror
-fn hidden(p: Point) -> bool { return frame.wet.z > 1.5 && p.place.y < frame.wet.x + 0.004; }
+fn hidden(p: Point) -> bool {
+  if (frame.wet.z > 1.5) { return p.place.y < frame.wet.x + 0.004; }
+  return (p.kind.w & 2u) != 0u && opens_here(p.place, p.at.xy);
+}
 
 fn light_at(p: Point) -> vec4f {
   let in_mirror = frame.wet.z > 1.5;
@@ -1907,11 +1929,12 @@ fn light_at(p: Point) -> vec4f {
   // the way out of the triangle itself, or the bent edges would shade themselves
   let flat_ = normalize(p.normal);
   // without a sun, as in a closed hall by night, nothing has to be looked up
-  var shade = f32(p.kind.w);
+  let unshaded = p.kind.w & 1u;
+  var shade = f32(unshaded);
   // A leaf also takes light from behind. Use the final slope, including any puddle.
   let faces_sun = kind == LEAF || dot(s.normal, sun.to_sun.xyz) > -0.24 * s.soft;
-  if (faces_sun && p.kind.w == 0u && any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, flat_, p.at.xy); }
-  let turn = select(dither(p.at.xy) * 6.2831853, -1.0, p.kind.w == 1u);
+  if (faces_sun && unshaded == 0u && any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, flat_, p.at.xy); }
+  let turn = select(dither(p.at.xy) * 6.2831853, -1.0, unshaded == 1u);
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle

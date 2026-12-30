@@ -77,6 +77,8 @@ pub struct Thing {
     pub casts: bool = true
     /// Whether the shadows of others fall on it. Not for clouds, mist or smoke made as shapes: sharp shadows make snow of them.
     pub shaded: bool = true
+    /// Open a view through this thing where it stands in front of Picture.see. Its shadow stays whole.
+    pub opens: bool = false
     /// Whether its glow lights what is near it. false: it still glows and spills over, and takes none of the lamps that a picture
     /// has, so a wall of glowing panels leaves them to the lamps that matter.
     pub lights: bool = true
@@ -211,7 +213,17 @@ pub struct Sign {
     pub text: str = ""
 }
 
+/// Keep a place in sight through things marked with opens.
+@derive(Copy, Eq, Show)
+pub struct See {
+    /// A point in the world, usually at chest height.
+    pub at: Vec3
+    /// Metres across at that distance, including the soft rim.
+    pub wide: f32 = 2.8
+}
+
 pub struct Picture {
+    pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.
     pub between: f32 = 1.0
