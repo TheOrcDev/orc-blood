@@ -119,6 +119,20 @@ test "the picture is held for exactly the steps that stand" {
     assert held == ".xxx.."
 }
 
+test "a following camera stays at the last step while a hit holds the picture" {
+    let eye = follow(Vec3 {}, [])
+    eye.step(AHEAD, 0.0, 0.0, [])
+    let h = Impact { shakes: 0.0 }
+    h.lands(1.0)
+    assert h.step(Input {}).is_none()
+    for part in [0.1f32, 0.9] {
+        let p = Picture.new()
+        p.between = part
+        let c = h.seen(eye.seen(h.between(p)), mut p)
+        assert c == eye.seen(1.0) && p.between == 1.0
+    }
+}
+
 test "the shake is a small turn that dies away, at any distance and through any lens the same part of the picture" {
     for (from, lens) in [(vec3(0.0, 3.0, 3.0), 50.0f32), (vec3(0.0, 30.0, 30.0), 50.0), (vec3(4.0, 9.0, 1.0), 20.0)] {
         let c = camera(from, Vec3 {}, lens)

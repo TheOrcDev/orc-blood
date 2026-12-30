@@ -65,8 +65,11 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
   ```blood
   let .Some(i) = g.hit.step(i) else { return }   // the first line of `step`: `.None` while all stands still
   if struck { g.hit.lands(1.0) }                 // 0.3 a light blow, 3 steps; 1 a heavy one, 6 steps
-  p.camera = g.hit.seen(eye, mut p)              // in `draw`, before anything that moves
+  let eye = g.eye.seen(g.hit.between(p))         // in `draw`, for a camera that follows
+  p.camera = g.hit.seen(eye, mut p)              // before anything that moves
   ```
+  For a moving camera use `g.hit.between(p)` in place of `p.between`. It gives 1 while the game stands still. By the time `g.hit.seen` holds the rest of the picture, the camera is already in place.
+
   If a menu can also stop the action, save the game clock before the step and set `g.hit.stood = g.clock == before` afterwards, even when the rules return early. Call `g.hit.step(i)` each step so a menu can still read its keys. While `stood` is true, `seen` holds `p.between` at 1.
 
   What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. `g.hit.shakes = 0.0` is for people who feel sick from a camera that shakes.
