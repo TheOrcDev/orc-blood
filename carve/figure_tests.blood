@@ -213,6 +213,53 @@ test "the inner side of a leg goes with the leg, however near the middle it stan
         }
     }
 }
+test "skin on one leg never goes with the other where nothing is between them, and a robe goes with both" {
+    // legs as thick as the guide's warrior, and a knee guard that reaches nearly to the middle
+    let lines = [l.clone() for l in person() if l.does != .Leg]
+    let leg = line("leg", .Leg, [(0.14, 0.95, 0.0), (0.14, 0.49, 0.045), (0.14, 0.005, -0.067), (0.14, 0.012, 0.14)], 0.085, true)
+    leg.zone = 2
+    lines.push(leg)
+    let r = whole_rig(lines)?
+    for side in [1.0f32, -1.0] {
+        for k in 0..14u64 {
+            for x in [0.012f32, 0.03, 0.06, 0.12] {
+                let p = at3(x * side, 0.10 + 0.05 * k.to_f32(), 0.05)
+                let open = legs_at(r, p, apart_of(p, x))
+                assert (if side > 0.0 { open.1 } else { open.0 }) == 0.0
+                assert (open.0 + open.1 - 1.0).abs() < 0.0001
+            }
+        }
+    }
+    // the front of a robe: the body goes through, and both take a share
+    let robe = at3(0.012, 0.49, 0.12)
+    let both = legs_at(r, robe, apart_of(robe, 0.0))
+    assert both.0 > 0.3 && both.1 > 0.2
+    // and no jump on the way from the one to the other, as in the seat of trousers
+    let was = both.1
+    for k in 1..41u64 { let now = legs_at(r, robe, apart_of(robe, 0.012 * k.to_f32() / 40.0)).1 ; assert (now - was).abs() < 0.06 ; was = now }
+}
+test "who has one leg keeps its skin, also beyond the middle" {
+    let lines = [l.clone() for l in person() if l.does != .Leg]
+    lines.push(line("leg", .Leg, [(0.10, 0.88, 0.0), (0.10, 0.47, 0.02), (0.10, 0.08, -0.03), (0.10, 0.03, 0.10)], 0.07, false))
+    let r = whole_rig(lines)?
+    let p = at3(-0.02, 0.30, 0.0)
+    let (ids, much) = worn_by(r.bones.view_of(), p, 0, 1.0)
+    let (before, weights) = worn_by(r.bones.view_of(), p)
+    for i in 0..4u64 { assert ids[i] == before[i] && much[i] == weights[i] }
+    assert (much[0] + much[1] + much[2] + much[3] - 1.0).abs() < 0.001
+    assert std.text.starts_with(r.names[ids[0].to_u64()], "leg.")
+}
+/// How much of the skin at `p` goes with the left leg, and with the right one.
+priv fn legs_at(r: Rig, p: V3, apart: f32) -> (f32, f32) {
+    let (ids, much) = worn_by(r.bones.view_of(), p, 2, apart)
+    let (left, right): (f32, f32) = (0.0, 0.0)
+    for i in 0..4u64 {
+        let name = r.names[ids[i].to_u64()]
+        if std.text.starts_with(name, "leg.L") { left += much[i] }
+        if std.text.starts_with(name, "leg.R") { right += much[i] }
+    }
+    (left, right)
+}
 test "and so does the inner side of a beast's leg, under its breast" {
     let r = whole_rig(beast())?
     for i in 0..r.rows.len() {
