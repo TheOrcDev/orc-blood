@@ -76,4 +76,7 @@ test "spread rejects bad bounds, missing ids and a full field" {
     assert !s.shocked_at(bad) && !s.burning_at(bad)
     for i in 1..256u32 { assert s.add(.Water, patch_at(i), 0.0) == .Some(i) }
     assert s.add(.Metal, patch_at(256), 0.0).is_none()
+    assert s.charge(1, 1)
+    let _ = s.step()
+    assert s.shocked_at(patch_at(255).middle)
 }

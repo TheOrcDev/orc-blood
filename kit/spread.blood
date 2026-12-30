@@ -132,6 +132,8 @@ pub fn Spread.step(mut s: Spread) -> Vec<u32> {
     s.ignite_time = if s.ignite_time.is_finite() { s.ignite_time.clamp(0.05, 60.0) } else { 0.8 }
     let count = s.nodes.len()
     let near: Vec<Solid> = [spread_bounds(n.bounds, s.gap * 0.5) for n in s.nodes]
+    // Most pairs are far apart. Save the exact test for boxes that meet.
+    let boxes = [n.bounds() for n in near]
     let links: Vec<Vec<u64>> = [[] for _ in 0..count]
     let wet: Vec<bool> = Vec.filled(count, false)
     for i in 0..count {
@@ -140,7 +142,10 @@ pub fn Spread.step(mut s: Spread) -> Vec<u32> {
         s.nodes[i].charged = std.num.max(s.nodes[i].charged, s.nodes[i].pulse)
         s.nodes[i].pulse = 0
         for j in i + 1..count {
-            if !s.nodes[j].active || !near[i].touches(near[j]) { continue }
+            if !s.nodes[j].active { continue }
+            let ((a, b), (c, d)) = (boxes[i], boxes[j])
+            if a.x > d.x || c.x > b.x || a.z > d.z || c.z > b.z || a.y > d.y || c.y > b.y { continue }
+            if !near[i].touches(near[j]) { continue }
             links[i].push(j)
             links[j].push(i)
             if s.nodes[i].kind == .Water { wet[j] = true }
