@@ -108,6 +108,8 @@ struct Painter {
     lamp_maps: LampMaps = LampMaps {}
     /// The lights of the last picture: how many there were, and how many it had room for.
     lamp_count: LampCount = LampCount {}
+    /// The things of the last picture, and how many of them the camera may see.
+    thing_count: ThingCount = ThingCount {}
     reflections: Reflections = Reflections {}
     mirror: Mirror = Mirror {}
     beam_room: BeamRoom = BeamRoom {}
@@ -116,6 +118,8 @@ struct Painter {
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
     glassy: Vec<bool>
+    both: Vec<bool> = []
+    cuts: Vec<Option<u32>> = []
     sets: Vec<PictureSet>
     adjusted: bool = false
     store: Store
@@ -193,10 +197,11 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4)] }
     // where a pass before it has made the depth, only what is really seen is lit
     let before = p.seen.is_some()
-    p.out.pipeline(PIPELINES + THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
-    p.out.pipeline(PIPELINES + THING_ALONE, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
-    p.out.pipeline(PIPELINES + GLASS, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
-    if before { p.out.pipeline(PIPELINES + FORM, render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) }) }
+    p.cut_pipelines(corner, thing)
+    p.side_pipelines(THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+    p.side_pipelines(THING_ALONE, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
+    p.side_pipelines(GLASS, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
+    if before { p.side_pipelines(FORM, render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) }) }
     p.out.pipeline(PIPELINES + SKY, render.Pipeline { shader: SHADERS + SKY, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0 })
     p.out.pipeline(PIPELINES + SHADE, render.Pipeline { shader: SHADERS + SHADE, layouts: [FRAME_LAYOUT, p.light.cast_layout()], slots: [corner.clone(), thing.clone()], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + LAMP_SHADE, render.Pipeline { shader: SHADERS + LAMP_SHADE, layouts: [FRAME_LAYOUT, FRAME_LAYOUT], slots: [corner, thing], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
@@ -248,6 +253,8 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.boxes.push(box_round(corners))
     p.sets_of.push(.None)
     p.glassy.push(false)
+    p.both.push(false)
+    p.cuts.push(.None)
     if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; return n }
     let b = std.bytes.Bytes.with_capacity(indices.len() * 4)
     for i in indices { b.push_u32_le(i) }
@@ -401,6 +408,9 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         let mesh = p.mesh(piece.corners.view_of(), piece.indices)
         p.models[n].push(mesh)
         p.glassy[mesh.to_u64()] = piece.glass
+        p.both[mesh.to_u64()] = piece.both
+        let cuts = p.cut_buffer(piece.cuts.view_of())
+        p.cuts[mesh.to_u64()] = cuts
         let .Some(material) = piece.material else { continue }
         p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets))
     }
@@ -492,6 +502,10 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
         let (from, w, h) = (head.levels[i].offset, head.levels[i].width, head.levels[i].height)
         p.out.write_texture(s.large, i.to_u32(), 0, w, h, w * 4, result[from..from + w.to_u64() * h.to_u64() * 4])
     }
+    // A cutout may have thrown a solid shadow while its colour picture was still on the way.
+    if (s.slots.any { w => w.1 == 0 }) {
+        for i in 0..p.lamp_maps.slots.len() { p.lamp_maps.slots[i].drawn = [0; 6] }
+    }
     p.replace_picture(s.slots, s.large, if again { s.tiny } else { 0 })
     p.store.upload(p.asked[t], bytes, s.kept)
     p.saved[t] = .Some(move s)
@@ -506,24 +520,28 @@ trait Others {
     /// Brings them to the card, before the first pass.
     fn send(mut o: Self, mut p: Painter)
     /// Each in a pass that has begun, with the groups of the things behind number 1 and up.
-    fn shade(o: Self, mut p: Painter)
+    fn shade(o: Self, view: View, mut p: Painter)
     /// The same on a side of a lamp.
     fn shade_lamp(o: Self, mut p: Painter)
-    fn form(o: Self, mut p: Painter)
-    fn light(o: Self, mut p: Painter)
+    fn form(o: Self, view: View, mut p: Painter)
+    fn light(o: Self, view: View, mut p: Painter)
     /// In the mirror of a wet floor.
-    fn mirror(o: Self, mut p: Painter)
+    fn mirror(o: Self, view: View, mut p: Painter)
+    fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane>
+    fn glass(o: Self, role: u64, d: Draw, mut p: Painter)
 }
 struct Nobody {}
 impl Others for Nobody {
     fn lights(o: Self) -> Vec<Light> { [] }
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { [] }
     fn send(mut o: Self, mut p: Painter) {}
-    fn shade(o: Self, mut p: Painter) {}
+    fn shade(o: Self, view: View, mut p: Painter) {}
     fn shade_lamp(o: Self, mut p: Painter) {}
-    fn form(o: Self, mut p: Painter) {}
-    fn light(o: Self, mut p: Painter) {}
-    fn mirror(o: Self, mut p: Painter) {}
+    fn form(o: Self, view: View, mut p: Painter) {}
+    fn light(o: Self, view: View, mut p: Painter) {}
+    fn mirror(o: Self, view: View, mut p: Painter) {}
+    fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane> { [] }
+    fn glass(o: Self, role: u64, d: Draw, mut p: Painter) {}
 }
 
 /// Commands for one picture. It adds to what wasn't cleared yet.
@@ -579,6 +597,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let draws: Vec<Draw> = []
     let panes: Vec<Draw> = []
     let casters: Vec<Caster> = []
+    // for each on the card where it is, and which thing of the picture
+    let (blocks, whose): (Vec<Block>, Vec<u64>) = ([], [])
     let any_slot = slots.any { s => s.is_some() }
     let first: u32 = 0
     for m in 0..sorted.len() {
@@ -588,7 +608,10 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             for i in sorted[m] {
                 if picture.things[i].casts != casts { continue }
                 if thing_bytes(mut bytes, picture.things[i], picture.camera.at) {
-                    if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, p.boxes[m])) }
+                    let block = block_of(picture.things[i], p.boxes[m])
+                    if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block)) }
+                    blocks.push(block)
+                    whose.push(i)
                     count += 1
                 } else {
                     p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
@@ -602,12 +625,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         }
         first += count
     }
-    if first > p.room {
-        if p.room > 0 { p.out.free(THINGS) }
-        p.room = std.num.max(first + first / 2, 64)
-        p.out.buffer(THINGS, (p.room * THING_BYTES).to_u64(), render.VERTEX)
-    }
-    if first > 0 { p.out.write_buffer(THINGS, 0, bytes.view_of()) }
     p.out.write_buffer(FRAME, 0, frame.view_of())
 
     let (smoke, sparks) = p.sprites(picture)
@@ -620,14 +637,32 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let throws = p.light.step(day(picture), r3(picture.camera.at), r3(picture.camera.ahead), picture.time, 0, 0, mut p.out)
     // a sun without light throws no shadow, and the shaders don't look for one then
     let dark = { let l = picture.sun_color.light() ; l.x <= 0.0 && l.y <= 0.0 && l.z <= 0.0 }
-    for t in throws {
-        if dark { break }
-        p.light.begin(t, mut p.out)
+    // each look draws only what it can see. The lamps' shadows, and all that was asked of the picture before, go by the full list
+    let more = std.bytes.Bytes.new()
+    let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
+    let seen = seen_among(camera, blocks)
+    p.thing_count = count_things(seen, whose, picture.things.len())
+    let shown = only_seen(draws, seen, bytes.view_of(), first, mut more)
+    let shown_panes = glass_in_order(panes, seen, blocks, whose, picture.camera, others.panes(camera, picture.camera, picture.things.len()))
+    let floor = if mirrors { View.Camera(mirror_sight(picture, aspect)) } else { View.Lamp }
+    let in_floor: Vec<Draw> = if mirrors { only_seen(draws, seen_among(floor, blocks), bytes.view_of(), first, mut more) } else { [] }
+    let casting = casting_of(draws)
+    let shades: Vec<Vec<Draw>> = []
+    if !dark { for t in throws { shades.push(only_seen(casting, seen_among(View.Map(t.from, picture.camera.at), blocks), bytes.view_of(), first, mut more)) } }
+    bytes.push_bytes(more.view_of())
+    first += (more.len() / THING_BYTES.to_u64()).to_u32()
+    if first > p.room {
+        if p.room > 0 { p.out.free(THINGS) }
+        p.room = std.num.max(first + first / 2, 64)
+        p.out.buffer(THINGS, (p.room * THING_BYTES).to_u64(), render.VERTEX)
+    }
+    if first > 0 { p.out.write_buffer(THINGS, 0, bytes.view_of()) }
+    for i in 0..shades.len() {
+        p.light.begin(throws[i], mut p.out)
         p.out.use_group(0, FRAME_GROUP)
-        p.out.use_pipeline(PIPELINES + SHADE)
-        if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
-        for d in draws { if d.casting > 0 { p.mesh_draw(d.mesh, d.casting, d.first) } }
-        others.shade(mut p)
+        if !shades[i].is_empty() { p.out.vertices(1, THINGS, 0) }
+        p.draw_things(shades[i], SHADE)
+        others.shade(View.Map(throws[i].from, picture.camera.at), mut p)
         p.out.end_pass()
     }
 
@@ -637,10 +672,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     if p.seen is .Some(o) {
         p.out.pass(1, [render.ColorTarget { texture: NORMALS, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))
         p.out.use_group(0, FRAME_GROUP)
-        p.out.use_pipeline(PIPELINES + FORM)
-        if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
-        for d in draws { p.mesh_draw(d.mesh, d.count, d.first) }
-        others.form(mut p)
+        if !shown.is_empty() { p.out.vertices(1, THINGS, 0) }
+        p.draw_things(shown, FORM)
+        others.form(camera, mut p)
         p.out.end_pass()
         let c = picture.camera
         let edge = (c.lens * 0.5).tan()
@@ -658,18 +692,17 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.end_pass()
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
-    if mirrors { p.paint_mirror(others, picture, frame.view_of(), draws, aspect) }
+    if mirrors { p.paint_mirror(others, picture, frame.view_of(), in_floor, aspect, floor) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
-    if !draws.is_empty() {
-        p.out.use_pipeline(PIPELINES + THING)
+    if !shown.is_empty() {
         p.out.use_group(3, if p.ease.corners { SEEN_GROUP } else { OPEN_GROUP })
         p.out.vertices(1, THINGS, 0)
     }
-    for d in draws { p.surface_draw(d) }
-    others.light(mut p)
+    p.draw_things(shown, THING)
+    others.light(camera, mut p)
     // only where nothing else is
     p.out.use_pipeline(PIPELINES + SKY)
     p.out.draw(3, 1, 0, 0)
@@ -687,15 +720,21 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     if sign_quads > 0 { p.paint_signs(sign_quads) }
     if beams { p.paint_beams() }
-    if !panes.is_empty() {
+    if !shown_panes.is_empty() {
         // glass after all that is solid and after the water, for one sees them through it
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH }))
-        p.out.use_pipeline(PIPELINES + GLASS)
-        p.out.use_group(0, FRAME_GROUP)
         p.out.use_group(1, p.light.group())
-        p.out.vertices(1, THINGS, 0)
         p.out.use_group(3, OPEN_GROUP)
-        for d in panes { p.surface_draw(d) }
+        let last = 0u32
+        for d in shown_panes {
+            if d.role is .Some(r) {
+                others.glass(r, d, mut p)
+                last = 0
+            } else {
+                if last == 0 { p.out.use_group(0, FRAME_GROUP) ; p.out.vertices(1, THINGS, 0) }
+                last = p.draw_thing(d, GLASS, last)
+            }
+        }
         p.out.end_pass()
     }
     if smoke + sparks > 0 {
@@ -724,11 +763,35 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.over(EDGES, 0, 0, COLORS_GROUP, black)
 }
 @derive(Copy)
-struct Draw { mesh: u32, count: u32, casting: u32, first: u32 }
-/// With its pictures, in the light.
-fn Painter.surface_draw(mut p: Painter, d: Draw) {
-    p.out.use_group(2, if p.sets_of[d.mesh.to_u64()] is .Some(set) { p.sets[set].group } else { NO_PICTURES })
+/// For a figure, mesh names a part of the crew and first counts from the start of that part.
+struct Draw { mesh: u32, count: u32, casting: u32, first: u32, role: Option<u64> = .None }
+/// A sheet can show both sides in each view. Shadows already take both sides.
+priv const BOTH: u32 = 300
+priv fn Painter.side_pipelines(mut p: Painter, pass: u32, move spec: render.Pipeline) {
+    p.out.pipeline(PIPELINES + pass, spec)
+    spec.cull = 0
+    p.out.pipeline(BOTH + pass, spec)
+}
+fn Painter.draw_things(mut p: Painter, draws: [Draw], pass: u32) {
+    let last = 0u32
+    for d in draws {
+        last = p.draw_thing(d, pass, last)
+    }
+}
+/// Keep consecutive draws on the same pipeline when they can share it.
+fn Painter.draw_thing(mut p: Painter, d: Draw, pass: u32, last: u32) -> u32 {
+    let m = d.mesh.to_u64()
+    let shadow = pass == SHADE || pass == LAMP_SHADE
+    let both = !shadow && p.both[m]
+    let base = if p.cuts[m].is_some() { if both { CUT_BOTH } else { CUT } } else if both { BOTH } else { PIPELINES }
+    let pipeline = base + pass
+    if pipeline != last { p.out.use_pipeline(pipeline) }
+    if p.cuts[m] is .Some(id) { p.out.vertices(2, id, 0) }
+    if p.cuts[m].is_some() || (!shadow && pass != FORM) {
+        p.out.use_group(if pass == FORM { 1 } else { 2 }, if p.sets_of[m] is .Some(set) { p.sets[set].group } else { NO_PICTURES })
+    }
     p.mesh_draw(d.mesh, d.count, d.first)
+    pipeline
 }
 fn Painter.mesh_draw(mut p: Painter, mesh: u32, count: u32, first: u32) {
     p.out.vertices(0, MESHES + mesh * 2, 0)

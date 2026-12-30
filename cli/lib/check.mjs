@@ -18,6 +18,7 @@ import { heardOf } from './sound.mjs';
 import { Stage } from './stage.mjs';
 import { BLOOD, runBlood, systemClang } from './tools.mjs';
 import { VERSION, changesSince, engine as thisEngine, named as versionOf, newer, stands } from './version.mjs';
+import { weighModels, weightHints } from './weight.mjs';
 
 export const help = `orc check [--quick | --tests] [--save-shots] [--json]
   Looks at everything a program can judge, and says for each mistake what it is, where it is and what to do:
@@ -115,7 +116,7 @@ async function some(list, wide, work) {
 async function pictures(game, bytes, { checkpoints = null, saveShots = false, openStage = Stage.open } = {}) {
   const stage = await openStage(game, bytes, { width: 640, height: 360 });
   try {
-    const opened = stage.stands, empty = [];
+    const opened = stage.stands, empty = [], askedFiles = new Set();
     let drawn = null, spare = [];
     for (const n of [0, STEPS]) {
       if (!stage.stands || !await stage.do('go', n)) break;      // also 0 steps: files come before the first picture
@@ -123,6 +124,7 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
       if (!seen) break;
       drawn = seen.drawn;
       if (!n) spare = seen.spare ?? [];
+      for (const f of seen.files ?? []) askedFiles.add(f);
       const e = emptiness(seen, await stage.colours(await stage.bare()));
       if (e) empty.push({ where: n ? 'the picture after 1s' : 'the first picture', ...e });
     }
@@ -199,7 +201,7 @@ async function pictures(game, bytes, { checkpoints = null, saveShots = false, op
         }
       }
     }
-    return { problems, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, drawn, spare };
+    return { problems, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, drawn, spare, files: [...askedFiles] };
   } finally { await stage.close(); }
 }
 
@@ -305,6 +307,9 @@ export async function judge(game, quick, onlyTests = false, { saveShots = false,
     const hint = laterHint(game, seen.spare, ran);
     if (hint) hints.push(hint);
   }
+  // Keep `asked` strictly for kept plays (publish.mjs distinguishes startup vs replay usage); union with first-picture files only for weightHints.
+  const weighed = new Set([...asked, ...(seen.files ?? [])]);
+  if (weighed.size) hints.push(...weightHints(weighModels(game, [...weighed])));
   const later = !seen.stop && seen.checkpoints > 0
     ? `shaders and errors outside the first second and the ${seen.checkpoints} checked replay ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'}`
     : 'shaders and errors that show only later in the game than the first second';

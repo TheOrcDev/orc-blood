@@ -56,6 +56,15 @@ priv fn join_names(names: [str]) -> str {
     if names.len() > 24 { "$out, and ${names.len() - 24} more" } else { out }
 }
 
+/// Whether the leg `a` stands behind the leg `b` of the same side: by their hips, or by their feet where the hips lie close together, as a spider's do.
+/// Close together is what a chain of hips joins, each less than `near` ahead of the one before.
+priv fn behind(hips: [f32], feet: [f32], a: u64, b: u64, near: f32) -> bool {
+    let (reach, to, on) = (low(hips[a], hips[b]), high(hips[a], hips[b]), true)
+    while on && reach < to { on = false ; for h in hips { if h > reach && h - reach < near { reach = h ; on = true } } }
+    if reach < to { return hips[a] < hips[b] }
+    feet[a] < feet[b] || feet[a] == feet[b] && a < b
+}
+
 /// Maps a `Figure` with `joints: [..]` onto an external skeleton, returning `(Rig, rig_to_sk)`.
 priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
     if c.lines.len() == 0 || c.lines.len() > 40 { fail beyond("it has ${c.lines.len()} lines: 1 to 40") }
@@ -104,11 +113,23 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
         line_blade.push(b_idx)
     }
     if tall > 1.0e20 { tall = 1.0 }
+    // a shoulder blade carries its leg, and glides on the back
+    for i in 0..c.lines.len() {
+        let .Some(bi) = line_blade[i] else { continue }
+        let (l, leg) = (c.lines[i].name.clone(), line_sk[i][0])
+        let hangs_on = if sk.up[leg] < 0 { "nothing" } else { sk.names[sk.up[leg].to_u64()].clone() }
+        if sk.up[leg] != bi.to_i32() { fail beyond("its line $l names blade ${sk.names[bi]}, but ${sk.names[leg]}, where that leg begins, hangs on $hangs_on in the file: the blade is the joint that the leg hangs on") }
+        let (p, found) = (sk.up[bi], false)
+        while p >= 0 && !found {
+            for k in 0..c.lines.len() { if c.lines[k].does == .Back { for si in line_sk[k] { if si.to_i32() == p { found = true } } } }
+            p = sk.up[p.to_u64()]
+        }
+        if !found { fail beyond("its line $l names blade ${sk.names[bi]}, and that hangs on no joint of a .Back line in the file: a shoulder blade glides on the back") }
+    }
 
     let (names, bones, rows, rig_to_sk): (Vec<str>, Vec<Bone>, Vec<Row>, Vec<u64>) = ([], [], [], [])
     let sk_to_rig: Vec<Option<u64>> = Vec.filled(sk.names.len(), .None)
     let (upright, homes): (bool, Vec<(str, u64)>) = (false, [])
-    let (left_z, right_z): (Vec<f32>, Vec<f32>) = ([], [])
 
     for o in order {
         let l = c.lines[o].clone()
@@ -196,20 +217,18 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
             rig_to_sk.push(si)
             sk_to_rig[si] = .Some(rig_j)
         }
-        if l.does == .Leg {
-            if side < 0.0 { right_z.push(pts[0].z) } else { left_z.push(pts[0].z) }
-        }
         homes.push((l.name.clone(), rows.len()))
         rows.push(row)
     }
     if bones.len() > 256 { fail beyond("its lines use ${bones.len()} joints: at most 256") }
     // count pairs from behind on each side separately so tiny left/right z asymmetry never splits a pair
-    for i in 0..rows.len() {
-        if rows[i].does != .Leg { continue }
-        let zs = if rows[i].side < 0.0 { right_z.view_of() } else { left_z.view_of() }
-        for z in zs { if z < rows[i].line[0].z { rows[i].pair += 1 } }
+    let pairs: u64 = 0
+    for right in [false, true] {
+        let (legs, hips, feet): (Vec<u64>, Vec<f32>, Vec<f32>) = ([], [], [])
+        for i in 0..rows.len() { if rows[i].does == .Leg && (rows[i].side < 0.0) == right { legs.push(i) ; hips.push(rows[i].line[0].z) ; feet.push(rows[i].line[rows[i].line.len() - 1].z) } }
+        for a in 0..legs.len() { for b in 0..legs.len() { if behind(hips.view_of(), feet.view_of(), b, a, 0.1 * tall) { rows[legs[a]].pair += 1 } } }
+        if legs.len() > pairs { pairs = legs.len() }
     }
-    let pairs = if left_z.len() > right_z.len() { left_z.len() } else { right_z.len() }
     (Rig { names, bones, rows, pairs, tall, upright }, rig_to_sk)
 }
 

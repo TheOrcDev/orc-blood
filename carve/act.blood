@@ -333,6 +333,11 @@ priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, turns: [V3], place: V3, mu
                 if row.blade is .Some(b) {
                     let (on, at, reach) = (all[row.on], v(r.bones[b].at), held((end.z - rest.z - body.z) / (0.58 * h), -1.0, 1.0))
                     let glide = Stand { p: on.p.add(on.q.of(at.sub(v(r.bones[row.on].at)))).add(at3(0.0, 0.0, reach * 0.11 * h)), q: on.q.after(turn(-0.40 * reach, 0.0, 0.0)) }
+                    // it goes up with a paw that is lifted, as in a gait, but not where the leg has to stretch for its place
+                    let long: f32 = 0.0
+                    for k in 1..n { long += row.line[k].distance(row.line[k - 1]) }
+                    let stretched = end.distance(glide.p.add(glide.q.of(row.line[0].sub(at)))) / long
+                    glide.p.y += 0.09 * h * ramp(0.0, 0.25 * h, end.y - rest.y - air) * (1.0 - ramp(0.8, 0.98, stretched))
                     all[b] = glide
                     top = glide.p.add(glide.q.of(row.line[0].sub(at)))
                 }
