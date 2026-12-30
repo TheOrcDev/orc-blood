@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.Keypad`, `kit.DialLock`, and `kit.PinLock` (`kit/lock.blood`): deterministic keypad, rotary combination dial, and sweet-spot lockpicking widgets with keyboard, gamepad, mouse, and touch support plus `kit.Words` drawing helpers. Games that do not use them stay as before.
+
 ## 0.6.0 (2026-12-30)
 
 ### New
