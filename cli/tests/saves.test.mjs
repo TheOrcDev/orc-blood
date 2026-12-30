@@ -143,6 +143,18 @@ test('a save that the game can\'t write leaves the older one', () => {
   assert.ok(said.length === 1 && /best/.test(said[0]));
 });
 
+test('it says whether all of the progress is really in the store', () => {
+  const store = shelf({}, KEY.length + 8), { k, one } = visit(store);
+  assert.equal(k.keep(one, 1000, true), false, 'before the first step there is nothing');
+  Object.assign(one, { steps: 1, text: 'good 1' });
+  assert.equal(k.keep(one, 2000, true), true);
+  assert.equal(k.keep(one, 2100, true), true, 'nothing new since');
+  one.text = 'good but too long';
+  assert.equal(k.keep(one, 3000, true), false, 'no room for the new one');
+  assert.equal(k.keep(one, 4000, true), false, 'and still none');
+  one.save = () => ({ wrong: 'the number best is infinite or none at all' });
+  assert.equal(k.keep(one, 5000, true), false);
+});
 test('bad text and too many bytes are refused in both directions', () => {
   const g = Object.create(Game.prototype);
   g.about = { saves: 'square' };
