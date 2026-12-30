@@ -60,7 +60,6 @@ For those who change the engine: whoever changes something that a game notices w
 - On models, `MASK` cuts holes in the surface and its shadow at the file’s alpha cutoff.
 - A model material with `doubleSided: true` shows both sides, in the picture and in the mirror.
 - Glass panes on models are painted from far to near as the camera turns, even when the nearer one came first in the picture.
-- Walkers, sliding balls, following cameras and rays spend less time among many solids. They skip the exact test for solids beyond the whole trip, keeping the order of the list.
 - A line that breaks off for a moment cost a game that file, and often the game: now a file is asked for twice more, after one and after three seconds. What the host says isn't there is asked for once, as before.
 - After loading, up to four workers kept the memory they had needed for the largest pictures, 60 MB each and more, for as long as the page was open. Now they end after ten seconds without work.
 - A game's sound files that nobody preloads were fetched all at once and took a slow line from its models. Now they come one after the other, and one that is played before its turn comes at once.
@@ -75,6 +74,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc move`: legs whose hips lie in one place, as a spider's may, count as pairs of their own by where their feet stand. Before, they all stepped at once.
 - When there are more than eight clips, `orc move` shows new and replaced clips first. The order in the file stays the same.
 - `orc model` and `orc make` draw a figure without feet, such as a bird, so high on the sheet of its clips that nothing of it vanishes in the ground, and say by how much: `raised` in `--json`.
+- Walkers, sliding balls, following cameras and rays spend less time among many solids. They skip the exact test for solids beyond the whole trip, keeping the order of the list.
 - The sea, and what a wet floor mirrors, threw their pixels away before they were done. Some versions of Safari can make bright dots of any colour of that on an iPhone or a Mac. Now they do it last. Nothing to change in `game/`; in shaders of your own, too, `discard` belongs behind the last loop.
 - `orc make` and `orc move`: in an `.Act`, the shoulder blade of a front leg goes up with a paw that is lifted, as it does in a walk. Before, it only slid ahead and back. A model that is made already stays as it is.
 - `orc make`: on a figure that stands upright, skin on the inside of one leg, such as a knee guard, no longer goes partly with the other leg where nothing is between the two. Before, it was drawn into a ridge when the knees were far apart. A robe or the seat of trousers still goes with both. A model that is made already stays as it is.
