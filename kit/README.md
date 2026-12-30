@@ -14,6 +14,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 |---|---|---|
 | `vec.blood` | Places, directions, turns | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)` |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
+| `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
@@ -70,10 +71,30 @@ if shot.first_ball(0.05, cover, far) is .Some(hit) {
 }
 ```
 
-For a spring pad with tag 3, after stepping check `if hero.stands_on is .Some(i) && level[i].surface.tag == 3`. Set `hero.steer.velocity.y = 12.0` and `hero.stands_on = .None` to launch the walker.
+For a spring pad with tag 3, after stepping check `if hero.on_ground() && hero.ground_surface.tag == 3`. Set `hero.steer.velocity.y = 12.0` and `hero.stands_on = .None` to launch the walker.
+
+## Ground made of triangles
+
+Build a collider once from numbers in the game. Keep it alongside the list of solids for walls, lifts and other things that move. The collider uses world coordinates, in metres. Drawing it is up to the game. Reading a model from a file in a step would make a replay depend on that file.
+
+```blood
+let stone = kit.Surface { tag: 4 }
+let .Some(cave) = kit.mesh_collider(mesh, stone) else { .. }
+let .Some(hills) = kit.heightfield(origin, 1.0, cols, rows, heights, stone) else { .. }
+if hills.sample(x, z) is .Some(h) { height = h.at.y }
+if cave.ray(shot, 30.0) is .Some(h) { triangle = h.which }
+if cave.first_ball(shot, 0.1, 30.0) is .Some(h) { contact = h.at }
+hero.step_on(want, pressed, held, solids, hills)
+let moved = kit.slide_on(middle, radius, go, velocity, solids, cave)
+```
+
+- A mesh collider keeps the triangle numbers in the order of the mesh's indices. A tree of boxes skips whole groups of triangles at once. Set the surface of one triangle with `cave.set_surface(i, ice)`. It returns false for a missing triangle. The coordinates and indices must be valid. A triangle with no area is left out.
+- In a heightfield, `cols` and `rows` count vertices. Both must be at least two. The heights go from left to right along +x, then to the next row along +z. They are relative to the origin's height. The spacing in both directions must be positive. Each cell has a diagonal from its corner with least x and z to the one with greatest x and z. A sample gives the point on the triangle and the normal there, or nothing outside the grid.
+- A ray sees the front, as with `hits_triangle`. A swept ball sees either side. Hits at the same distance go to the triangle with the lower number. When walking or sliding, a solid wins a tie with a triangle. Keep the order of moving solids steady between steps.
+- On static ground, `hero.stands_on` and `moved.ground` count triangles starting at `solids.len()`. Read `hero.ground_surface` while on the ground to get the tag and grip without indexing the list of solids.
 
 ## Not in it
-Things that fall and stack, ground made of triangles, gamepad, touch with more than one finger, a finger that turns the view.
+Things that fall and stack, gamepad, touch with more than one finger, a finger that turns the view.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
