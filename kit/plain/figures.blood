@@ -199,7 +199,8 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
         picture.lamps.push(l)
     }
     let between = picture.between
-    for s in picture.sweeps { c.sweep(s, between, mut picture.sprites) }
+    p.trails = Trails {}
+    for s in picture.sweeps { c.sweep(s, between, mut p.trails) }
     // before the painter hands the sprites over
     for s in picture.sprites_on {
         let .Some((place, turn)) = c.hand(s.by, s.joint, s.hangs, picture.between) else { continue }
