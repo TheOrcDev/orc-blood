@@ -305,10 +305,10 @@ priv fn lumps_of(t: Tree, j: [Joint]) -> Vec<Lump> {
         out.push(Lump { at: u.at.add(way.mul(u.thick * 0.85)), size: j[i].thick * 1.7 + 0.03, high: j[i].thick * 0.55 })
     }
     let r = std.rand.seeded(std.rand.splitmix_mix(t.seed.to_u64() * 401 + 3))
-    for _ in 0..9u32 {
-        let y = t.thick * r.range_f32(0.6, 5.0)
-        let (a, size) = (r.range_f32(0.0, std.f32.TAU), t.thick * r.range_f32(0.12, 0.30))
-        out.push(Lump { at: trunk_at(t, y).add(at3(a.cos(), 0.0, a.sin()).mul(t.thick * 0.48)), size, high: size * r.range_f32(0.30, 0.62) })
+    for _ in 0..13u32 {
+        let y = t.thick * r.range_f32(0.5, 4.6)
+        let (a, size) = (r.range_f32(0.0, std.f32.TAU), t.thick * r.range_f32(0.13, 0.34))
+        out.push(Lump { at: trunk_at(t, y).add(at3(a.cos(), 0.0, a.sin()).mul(t.thick * 0.48)), size, high: size * r.range_f32(0.40, 0.90) })
     }
     out
 }
@@ -358,10 +358,18 @@ priv fn tube(t: Tree, mut s: Skin, rows: [(V3, f32, f32, f32)], sides: u64, is_f
             let u = if sides <= 5 && there_and_back { round * turn } else if there_and_back { times * (1.0 - (2.0 * turn - 1.0).abs()) } else { times * turn }
             // moss on the foot and on what looks up in the shade, thin wood paler
             let green = ramp(0.35, 0.9, held(1.25 - p.y / (t.thick * 2.0), 0.0, 1.0) * 0.8 + 0.45 * out.y * ramp(0.05, 0.14, thick) + 0.5 * n.perlin3(p.x * 2.2, p.y * 1.4, p.z * 2.2).value) * 0.75
+            // the furrows wander and are pushed aside by what swells there, instead of running up like the flutes of a column
+            let (aside, up_) = (n.perlin3(p.x * 1.7 + 19.0, p.y * 1.1, p.z * 1.7).value * ramp(0.06, 0.20, thick), n.perlin3(p.x * 1.4, p.y * 1.9 + 23.0, p.z * 1.4).value * ramp(0.06, 0.20, thick))
+            u += 0.17 * aside
             let c = blend(tone, if t.flat { t.moss } else { at3(tone.x * t.moss.x, tone.y * t.moss.y, tone.z * t.moss.z) }, green)
-            // dark where the trunk meets the ground
+            // lichen in pale blooms, rain-dark streaks between them, and dark where the trunk meets the ground
+            if !t.flat {
+                let bloom = ramp(0.10, 0.42, n.perlin3(p.x * 2.3 + 5.0, p.y * 1.5, p.z * 2.3).value + 0.4 * n.perlin3(p.x * 6.1, p.y * 4.0, p.z * 6.1).value) * ramp(0.05, 0.16, thick)
+                let wet = ramp(0.12, 0.45, n.perlin3(p.x * 3.4, p.y * 0.35 + 41.0, p.z * 3.4).value) * ramp(0.05, 0.16, thick)
+                c = blend(blend(c, at3(c.x * 0.52, c.y * 0.54, c.z * 0.56), wet), at3(low(c.x * 1.35 + 0.05, 1.0), low(c.y * 1.42 + 0.07, 1.0), low(c.z * 1.25 + 0.04, 1.0)), bloom * 0.8)
+            }
             c = c.mul(0.62 + 0.38 * ramp(-0.05, 0.35, p.y))
-            s.corners.push(Corner { at: p, out, u, v: along, bend, loose, r: held(c.x, 0.0, 1.0), g: held(c.y, 0.0, 1.0), b: held(c.z, 0.0, 1.0), a: 1.0 })
+            s.corners.push(Corner { at: p, out, u, v: along + 0.22 * up_, bend, loose, r: held(c.x, 0.0, 1.0), g: held(c.y, 0.0, 1.0), b: held(c.z, 0.0, 1.0), a: 1.0 })
         }
         if i == 0 { continue }
         let (now, back) = (first + i * (sides + 1), first + (i - 1) * (sides + 1))

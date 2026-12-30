@@ -948,7 +948,8 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   // each point has an edge of its own, by chance but always the same, and as many are left as are covered. It is tied to the leaf, not to the screen.
   let edge_at = mix(0.5, 0.06 + 0.88 * leaf_edge(uv, size, wide, leaf.x), smoothstep(0.7, 2.2, size));
   let shift = 0.5 - edge_at;
-  let summer = textureSampleGrad(color_picture, pictures, uv, across, down);
+  // a little sharper than the card would take it: a crown lives from the teeth at its edge
+  let summer = textureSampleGrad(color_picture, pictures, uv, across * 0.7, down * 0.7);
   let full = summer.a + shift;
   let year = leaf.y;
   // most games stay here
@@ -956,7 +957,7 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
 
   let says = textureSampleGrad(surface_picture, pictures, uv, across, down);
   let below = uv + vec2f(0.0, 0.5);
-  let spring = textureSampleGrad(color_picture, pictures, below, across, down);
+  let spring = textureSampleGrad(color_picture, pictures, below, across * 0.6, down * 0.6);
   let spring_says = textureSampleGrad(surface_picture, pictures, below, across, down);
   let is_leaf = says.b > 0.04;
   // when its turn comes: first by the card, then by the leaf on it, on every other card the other way round
@@ -967,7 +968,12 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   // the twig without leaves is the one of spring, and a leaf that is gone shows what was behind it
   // in winter's light a twig is greyer than in the hand
   let twig = spring.rgb * vec3f(0.62, 0.70, 0.84);
-  var bare = vec4f(twig, select(spring.a * (1.0 + 0.10 * clamp(size, 0.0, 4.0)), 0.0, spring_says.b > 0.04) + shift);
+  // A twig is a line. By chance for each point it would fall into dots, so here the chance is for the whole card: far away fewer of them are there, and on each the
+  // twigs are as wide as a point and hang together.
+  let texels = exp2(size);
+  let there = fract(leaf.x * 613.7) < clamp(9.0 / texels, 0.12, 1.0);
+  let line_at = min(0.5, 1.9 / texels);
+  var bare = vec4f(twig, select(0.0, 0.5 + spring.a - line_at, there && spring_says.b <= 0.04));
 
   if (year >= 0.20 && year < 0.46) {
     let opens = 0.25 + 0.11 * turn;
