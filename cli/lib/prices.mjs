@@ -10,6 +10,7 @@ const IDLE = 40, ROUNDS = 5, EXTRA_BUSY = 3, FLOOR_MS = 0.05;
 
 export const PART_NOTES = {
   'sun shadow sampling': 'removes sun shadow sampling in surface shaders; shadow map passes still run',
+  'cloud shade': 'removes the shadows of clouds from surfaces, water, smoke and beams',
   'light from around': 'removes sky/reflection lookup in surface shaders; around-map passes still run',
   lamps: 'removes local lamp shading loop in surface shaders; lamp shadow passes still run',
   'surface patterns': 'removes procedural and laid surface patterns in surface shaders',
