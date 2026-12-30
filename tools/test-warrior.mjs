@@ -241,8 +241,17 @@ function check({ json, bin }) {
       for (const f of frames.slice(60, 71)) assert.ok(Math.abs(rim(f)[1]) < 0.015, 'hammer on the ground');
       assert.ok(gap(blow.get('leg.L.foot').p, blow.get('leg.R.foot').p) > 0.7);
     }
+    if (name === 'Walk') {
+      // A heavy hammer goes along with the body. It doesn't bob in the hands.
+      for (const side of ['L', 'R']) assert.ok(high(`arm.${side}.hand`) - low(`arm.${side}.hand`) < 0.12, `carried hand ${side}`);
+    }
     if (name === 'Jump') {
-      const top = frames[Math.round(0.8 / 1.4 * last)];
+      // From the crouch to the landing the head of the hammer stays below the visor.
+      for (const f of frames.slice(Math.round(0.2 / 1.6 * last), Math.round(1.36 / 1.6 * last))) {
+        const { p, q } = f.get('haft');
+        assert.ok(add(p, rotate(q, [0.72, 0, 0]))[1] < f.get('head').p[1], 'hammer below the visor');
+      }
+      const top = frames[Math.round(0.82 / 1.6 * last)];
       for (const [side, x, z] of [['L', 0.19, 0.31], ['R', -0.19, -0.12]]) {
         const [across, up, ahead] = top.get(`leg.${side}.foot`).p;
         assert.ok(up > 0.5 && gap([across, ahead], [x, z]) < 0.01, `Jump foot ${side}`);
@@ -254,6 +263,12 @@ function check({ json, bin }) {
       assert.ok(low('head') < 1.45 && heights('head').at(-1) > 1.58);
     }
     if (name === 'Fall') {
+      // One hand reaches the ground while its shoulder is still up, and no arm falls as stiff as a stick.
+      assert.ok(frames.some((f) => f.get('arm.R.hand').p[1] < 0.13 && f.get('arm.R.upper').p[1] > 0.35), 'a hand catches the fall');
+      for (const side of ['L', 'R']) for (const f of frames.slice(24, 68)) {
+        const [top, elbow, hand] = ['upper', 'lower', 'hand'].map((part) => f.get(`arm.${side}.${part}`).p);
+        assert.ok(gap(top, hand) < 0.98 * (gap(top, elbow) + gap(elbow, hand)), `bent arm ${side}`);
+      }
       assert.ok(low('leg.L.lower') > 0.11 && low('leg.L.lower') < 0.23, 'buckling knee');
       const head = heights('head');
       assert.ok(head.slice(1).every((v, k) => head[k] - v < 0.08), 'gradual fall');

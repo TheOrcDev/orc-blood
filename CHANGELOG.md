@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- The example warrior walks, leaps and falls more like a person with a heavy hammer: it no longer bobs in the hands at every step, in the leap it goes down with the crouch and stays below the visor, and in the fall one hand lets go first, reaches back and catches the ground before the back lands. Its test asks for each of these.
 - `orc make` and `orc move` tell all that is wrong with the movements in one run: every wrong name or number in the keys once, and every arm or leg that is too short at its worst moment, clip after clip. Before, each run told only the first. Their numbers have three digits, and the highest speed they name for a gait is one that works.
 
 ## 0.5.1 (2026-12-30)
