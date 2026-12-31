@@ -26,6 +26,18 @@ priv const LEFT: f64 = 1.0e-12
 /// so that nothing leaks through it; below 0 if it stands wide open, and then nobody knows what is inside.
 pub struct Worn { pub joints: Vec<u32>, pub much: Vec<f32>, pub outside: Vec<u64>, pub loose: u64, pub hole: f32 }
 
+/// What a bone is to the skin around it, in a body whose back lies. By the nearest bone alone a belly goes with the thighs that hang beside it, for the backbone runs high above it.
+/// `.Trunk`: from the bone the ribs hang down to a little above the belly, and the skin is as near to them as to the bone. `.Top`: the first bone of a leg or an arm, that holds nothing
+/// above its own joint: there is rump. `.Blade(t)`: a shoulder blade on the ribs of the bone `t`. It holds the whole flank over it, up to the withers, and nothing below the shoulder.
+@derive(Copy, Eq)
+pub enum Part { Plain, Trunk, Top, Blade(u64) }
+/// How far above the belly the ribs end, as a share of half the trunk's width there.
+priv const BRISKET: f32 = 0.6
+/// How much broader than the trunk below it a shoulder blade counts when it is asked who holds the skin.
+priv const OVER_RIBS: f32 = 1.8
+/// How firmly a place goes with its joint right where two lines meet, such as trunk and leg, against 1 further away and within a line: an armpit is a long soft fold, a knee isn't.
+priv const FOLD: f64 = 0.08
+
 /// Which cells of the room around a body lie outside it. The skin itself counts as inside.
 priv struct Hollow { lo: V3, cell: f32, nx: u64, ny: u64, nz: u64, open: Vec<bool>, skin: Vec<bool> }
 
@@ -132,6 +144,33 @@ priv fn nearest_on(p: V3, a: V3, b: V3) -> V3 {
     if long > 0.0 { a.add(d.mul(held(p.sub(a).dot(d) / long, 0.0, 1.0))) } else { a }
 }
 
+/// How low the ribs hang at the place `p` of a backbone: straight down to the belly, and up again by a share of the half width in the middle between the two.
+priv fn ribs_at(h: Hollow, p: V3) -> f32 {
+    let step = 0.5 * h.cell
+    let (belly, half) = (p.y, 0.0f32)
+    while !is_open(h, at3(p.x, belly - step, p.z)) { belly -= step }
+    let mid = 0.5 * (p.y + belly)
+    while !is_open(h, at3(p.x + half + step, mid, p.z)) && !is_open(h, at3(p.x - half - step, mid, p.z)) { half += step }
+    low(p.y, belly + BRISKET * half)
+}
+/// The place of a bone that is nearest to the skin at `p`, or none where this bone holds nothing. `ribs`: how low they hang at both its ends.
+priv fn nearest_of(p: V3, b: Bone, part: Part, ribs: (f32, f32)) -> Option<V3> {
+    let (from, to) = (v(b.a), v(b.b))
+    let (d, q) = (to.sub(from), nearest_on(p, from, to))
+    let along = p.sub(from).dot(d)
+    match part {
+        .Plain => .Some(q)
+        // a thigh leans ahead: behind it there is skin beyond its end and still below the hip, and that is its own
+        .Top => if along < 0.0 && p.y > from.y { .None } else { .Some(q) }
+        .Blade(_) => if along > d.dot(d) { .None } else { .Some(q) }
+        .Trunk => {
+            let t = if d.z.abs() > 1.0e-9 { held((p.z - from.z) / d.z, 0.0, 1.0) } else { 0.0 }
+            let bone = from.lerp(to, t)
+            .Some(at3(bone.x, held(p.y, mix(ribs.0, ribs.1, t), bone.y), bone.z))
+        }
+    }
+}
+
 /// The same place on both sides of a seam is one: `remap` says which of `reps` each corner is.
 priv struct Welded { remap: Vec<u32>, reps: Vec<V3> }
 priv fn bits(x: f32) -> u32 { if x == 0.0 { 0 } else { x.to_bits() } }
@@ -170,8 +209,10 @@ priv fn holder(far: [f32], broad: [f32], lines: [u64], i: u64) -> Option<u64> {
     }
     .Some(own)
 }
+/// How broad each bone counts when it is asked who holds the skin: a shoulder blade lies on the ribs, so it counts as broader than they are.
+priv fn counted(broad: [f32], parts: [Part]) -> Vec<f32> { [if parts[j] is .Blade(t) { high(broad[j], OVER_RIBS * broad[t]) } else { broad[j] } for j in 0..broad.len()] }
 /// How far the body reaches around each bone: first how much room it has at its middle, then, a few times over, how far away the skin is on average that it holds.
-priv fn breadths(places: [V3], far: [f32], bones: [Bone], wide: [f32], lines: [u64]) -> Vec<f32> {
+priv fn breadths(places: [V3], far: [f32], bones: [Bone], wide: [f32], lines: [u64], parts: [Part]) -> Vec<f32> {
     let many = bones.len()
     let broad: Vec<f32> = []
     for j in 0..many {
@@ -181,7 +222,8 @@ priv fn breadths(places: [V3], far: [f32], bones: [Bone], wide: [f32], lines: [u
     }
     for _ in 0..6u64 {
         let (sum, count): (Vec<f64>, Vec<f64>) = (Vec.filled<f64>(many, 0.0), Vec.filled<f64>(many, 0.0))
-        for i in 0..places.len() { if holder(far, broad.view_of(), lines, i) is .Some(j) { sum[j] += far[i * many + j].to_f64() ; count[j] += 1.0 } }
+        let counts = counted(broad.view_of(), parts)
+        for i in 0..places.len() { if holder(far, counts.view_of(), lines, i) is .Some(j) { sum[j] += far[i * many + j].to_f64() ; count[j] += 1.0 } }
         for j in 0..many { if count[j] > 0.0 && !(wide[j] > 0.0) { broad[j] = 0.5 * (broad[j] + (sum[j] / count[j]).to_f32()) } }
     }
     broad
@@ -189,9 +231,12 @@ priv fn breadths(places: [V3], far: [f32], bones: [Bone], wide: [f32], lines: [u
 
 /// `places`: the corners of the skin, a place twice where a picture has its seam. `corners`: three for each triangle. `bones`: as rig() gives them, their sticks are the warmth.
 /// `wide`: how far the body reaches around each bone, 0 where that is to be measured. `lines`: bones with the same number belong to one line, such as a back or a leg.
-pub fn worn_by_heat(places: [V3], corners: [u32], bones: [Bone], wide: [f32], lines: [u64]) -> Worn fails { Error } {
+/// `parts`: what each bone is to the skin; none, and they are all `.Plain`.
+pub fn worn_by_heat(places: [V3], corners: [u32], bones: [Bone], wide: [f32], lines: [u64], parts: [Part] = []) -> Worn fails { Error } {
     let many = bones.len()
     if many == 0 || many > 256 || wide.len() != many || lines.len() != many { fail beyond("it has $many joints: 1 to 256") }
+    if parts.len() != 0 && parts.len() != many { fail beyond("it has $many joints, and ${parts.len()} are told what they are") }
+    for part in parts { if part is .Blade(t) { if t >= many { fail beyond("a shoulder blade lies on a joint that isn't there") } } }
     if places.len() < 3 || corners.len() < 3 || corners.len() % 3 != 0 { fail beyond("it has no triangles") }
     if places.len() > MOST_CORNERS || corners.len() > MOST_INDICES { fail beyond("its skin has ${places.len()} corners and ${corners.len() / 3} triangles: at most $MOST_CORNERS and ${MOST_INDICES / 3}. Export it with fewer triangles") }
     for p in places { if !is_finite_v3(p) || p.length() > 10000.0 { fail beyond("a place of its skin is no number, or further than 10000 m away") } }
@@ -240,11 +285,21 @@ pub fn worn_by_heat(places: [V3], corners: [u32], bones: [Bone], wide: [f32], li
     }
 
     // how far each place is from each bone, below 0 where the body itself is in between
+    let what: Vec<Part> = [if parts.len() == 0 { .Plain } else { parts[j] } for j in 0..many]
+    // in a body that stands wide open nobody knows where its belly is, so there the ribs stay in the backbone
+    // a pelvis has none, or they would hold the thighs: they begin at the hips with nothing and grow longer up to the next joint
+    let ribs: Vec<(f32, f32)> = Vec.with_capacity<(f32, f32)>(many)
+    for j in 0..many {
+        let b = bones[j]
+        let pelvis = b.up < 0 || what[b.up.to_u64()] != .Trunk
+        ribs.push(if what[j] == .Trunk && hole >= 0.0 { (if pelvis { b.a.1 } else { ribs_at(h, v(b.a)) }, ribs_at(h, v(b.b))) } else { (b.a.1, b.b.1) })
+    }
     let far: Vec<f32> = Vec.with_capacity<f32>(n * many)
     for p in one.reps {
-        for b in bones { let q = nearest_on(p, v(b.a), v(b.b)) ; far.push(if sees(h, p, q) { p.distance(q) } else { -1.0 }) }
+        for j in 0..many { far.push(if nearest_of(p, bones[j], what[j], ribs[j]) is .Some(q) { if sees(h, p, q) { p.distance(q) } else { -1.0 } } else { -1.0 }) }
     }
-    let broad = breadths(one.reps.view_of(), far.view_of(), bones, wide, lines)
+    let broad = breadths(one.reps.view_of(), far.view_of(), bones, wide, lines, what.view_of())
+    let counts = counted(broad.view_of(), what.view_of())
 
     // the joint that holds a place warms it. Its warmth goes over within the breadth of the thinner of the two that meet there
     let (heat, whole): (Vec<f64>, Vec<f64>) = (Vec.filled<f64>(n, 0.0), Vec.filled<f64>(n, 0.0))
@@ -254,16 +309,19 @@ pub fn worn_by_heat(places: [V3], corners: [u32], bones: [Bone], wide: [f32], li
     for i in 0..n {
         let sum: f64 = 0.0
         for k in start[i]..start[i + 1] { sum += gives[k] }
-        if holder(far.view_of(), broad.view_of(), lines, i) is .Some(j) {
+        if holder(far.view_of(), counts.view_of(), lines, i) is .Some(j) {
             let (near, over): (f32, f32) = (1.0e30, low(far[i * many + j], broad[j]))
-            let thin = over
+            let (thin, next) = (over, j)
             for k in 0..many {
                 let d = far[i * many + k]
                 if k == j || d < 0.0 || bones[k].up == j.to_i32() || bones[j].up == k.to_i32() { continue }
-                if d - broad[k] < near { near = d - broad[k] ; thin = low(over, broad[k]) }
+                if d - broad[k] < near { near = d - broad[k] ; thin = low(over, broad[k]) ; next = k }
             }
             let d = if thin.to_f64() > least { thin.to_f64() } else { least }
-            heat[i] = (if area[i] > 0.01 * mean { area[i] } else { 0.01 * mean }) / (d * d)
+            // where two lines meet it goes over softly, the more so the less it is clear which of the two holds the place
+            let firm = if parts.len() == 0 || next == j || lines[next] == lines[j] || what[j] is .Blade(_) { 1.0f64 }
+                else { FOLD + (1.0 - FOLD) * held((near - far[i * many + j] + broad[j]) / d.to_f32() / 3.0, 0.0, 1.0).to_f64() }
+            heat[i] = firm * (if area[i] > 0.01 * mean { area[i] } else { 0.01 * mean }) / (d * d)
             warm[j].push((i.to_u32(), heat[i]))
             glows[head_of(mut up, i)] = true
         }

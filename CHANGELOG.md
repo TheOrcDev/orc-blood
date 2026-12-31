@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `orc move --onto` with a still four-legged model: its belly now goes with the trunk and no longer with the thighs, the rump not with the thigh either, and the flank up to the withers with the shoulder blade. In a walk the skin tore out in points between the legs. Run the command once more for a model you made before. Upright figures, snakes and files with a skeleton stay as they are.
+
 ## 0.10.0 (2026-12-31)
 
 ### New

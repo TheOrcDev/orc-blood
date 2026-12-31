@@ -163,3 +163,68 @@ test "no bone of a back takes its neighbour's skin, however much further out its
     for i in 0..places.len() { for j in 0..3u64 { held[j] += warmed_by(w, i, j.to_u32()) / places.len().to_f32() } }
     for h in held { assert h > 0.22 && h < 0.45 }
 }
+
+/// A body whose back lies, deeper than wide: 0.24 m wide, from the belly at 0.5 m up to the back at 0.9 m. A thigh and an upper arm hang from it, 0.09 m beside its middle.
+/// The joints: 0 and 1 back, 2 thigh, 3 shoulder blade, 4 upper arm.
+priv fn deep_body() -> (Vec<V3>, Vec<u32>, Vec<Bone>) {
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut corners, at3(0.0, -0.5, 0.0), at3(0.0, 0.5, 0.0), 0.12, 51)
+    for p in mut places { let (up, along) = (p.z, p.y) ; p.y = 0.7 + up / 0.6 ; p.z = along }
+    tube(mut places, mut corners, at3(0.09, 0.0, -0.3), at3(0.09, 0.72, -0.3), 0.05, 31)
+    tube(mut places, mut corners, at3(0.09, 0.0, 0.28), at3(0.09, 0.70, 0.28), 0.05, 31)
+    let bones: Vec<Bone> = [bar(-1, at3(0.0, 0.85, -0.4), at3(0.0, 0.85, 0.0)), bar(0, at3(0.0, 0.85, 0.0), at3(0.0, 0.85, 0.4)), bar(0, at3(0.09, 0.72, -0.3), at3(0.09, 0.05, -0.3)),
+        bar(1, at3(0.05, 0.86, 0.2), at3(0.09, 0.68, 0.28)), bar(3, at3(0.09, 0.68, 0.28), at3(0.09, 0.05, 0.28))]
+    (places, corners, bones)
+}
+/// The place of the trunk's skin that is nearest to `p`.
+priv fn spot(places: Vec<V3>, p: V3) -> u64 {
+    let best: u64 = 0
+    for i in 0..51 * 12u64 { if places[i].distance(p) < places[best].distance(p) { best = i } }
+    best
+}
+
+test "in a body whose back lies the belly goes with the trunk, the rump not with the thigh and the flank with the shoulder blade" {
+    let (places, corners, bones) = deep_body()
+    let lines: Vec<u64> = [0, 0, 1, 2, 3]
+    let free: Vec<f32> = [0.0, 0.0, 0.0, 0.0, 0.0]
+    let plain = worn_by_heat(places.view_of(), corners.view_of(), bones.view_of(), free.view_of(), lines.view_of())?
+    let w = worn_by_heat(places.view_of(), corners.view_of(), bones.view_of(), free.view_of(), lines.view_of(), [.Trunk, .Trunk, .Top, .Blade(1), .Plain])?
+    assert all_whole(w, places.len())
+    let belly = spot(places, at3(0.0, 0.5, -0.2))
+    // by the nearest bone alone the thigh holds it
+    assert warmed_by(plain, belly, 2) > 0.5
+    assert warmed_by(w, belly, 0) + warmed_by(w, belly, 1) > 0.7
+    let chest = spot(places, at3(0.0, 0.5, 0.28))
+    assert warmed_by(w, chest, 0) + warmed_by(w, chest, 1) > 0.8
+    let rump = spot(places, at3(0.07, 0.87, -0.3))
+    assert warmed_by(w, rump, 2) < 0.2
+    let flank = spot(places, at3(0.12, 0.78, 0.24))
+    assert warmed_by(w, flank, 3) > 0.7
+    // the leg stays the leg's up to where it goes into the body: a pelvis has no ribs that could hold a thigh
+    for i in 51 * 12..51 * 12 + 12 * 22u64 { assert warmed_by(w, i, 2) > 0.9 }
+}
+
+test "what the bones are to the skin is told for all of them or for none" {
+    let (places, corners, bones) = deep_body()
+    let told: Vec<Vec<Part>> = [[.Trunk], [.Trunk, .Trunk, .Top, .Blade(9), .Plain]]
+    for parts in told {
+        let refused = try { let _ = worn_by_heat(places.view_of(), corners.view_of(), bones.view_of(), [0.0, 0.0, 0.0, 0.0, 0.0], [0, 0, 1, 2, 3], parts.view_of())? ; false } catch { Error { .. } => true }
+        assert refused
+    }
+}
+
+priv fn pair_of(name: str, z: f32) -> Line { Line { name: name.clone(), does: .Leg, points: [(0.09, 0.7, z), (0.09, 0.4, z + 0.03), (0.09, 0.05, z)], both: true, thick: 0.04 } }
+test "a rig knows trunk, blades and first bones of its legs, and leaves an upright body and a snake as they are" {
+    let back = Line { name: "back", does: .Back, points: [(0.0, 0.8, -0.4), (0.0, 0.82, 0.0), (0.0, 0.8, 0.4)], thick: 0.1 }
+    let r = rig(Figure { lines: [back.clone(), pair_of("hind", -0.35), pair_of("front", 0.35)], moves: [] })?
+    let parts = parts_of(r)
+    for (name, what) in [("hips", Part.Trunk), ("chest", Part.Trunk), ("hind.L.upper", Part.Top), ("hind.L.lower", Part.Plain), ("front.R.blade", Part.Blade(1)), ("front.R.upper", Part.Plain)] {
+        let found = false
+        for j in 0..parts.len() { if r.names[j] == name { found = true ; assert parts[j] == what } }
+        assert found
+    }
+    let stands = Line { points: [(0.0, 0.9, 0.0), (0.0, 1.1, 0.0), (0.0, 1.4, 0.0)], ..back.clone() }
+    assert parts_of(rig(Figure { lines: [stands, pair_of("leg", 0.0)], moves: [] })?).len() == 0
+    let snake = Line { name: "body", does: .Swim, points: [(0.0, 0.05, 0.5 - i.to_f32() * 0.1) for i in 0..11u64], thick: 0.04 }
+    assert parts_of(rig(Figure { lines: [snake], moves: [] })?).len() == 0
+}
