@@ -331,6 +331,13 @@ test "the corners lie in the crew's order with their materials, and what glows i
     s.cast.pose(mut q, mut s.p)
     let lights = s.cast.lights()
     assert lights.len() == 1 && lights[0].at.minus(kit.vec3(0.0, 20.0, 0.0)).length() < 0.5 && lights[0].light.z == 0.0
+    let faint = post(20.0, kit.Vec3 {})
+    faint.opacity = 0.25
+    let faded = kit.Picture.new()
+    faded.actor(faint)
+    s.cast.pose(mut faded, mut s.p)
+    let dim = s.cast.lights()
+    assert dim.len() == 1 && lights[0].light.length() > 0.0 && dim[0].light == lights[0].light.times(0.25)
     let dark = post(20.0, kit.Vec3 {})
     dark.glow = -1.0
     let w = kit.Picture.new()
