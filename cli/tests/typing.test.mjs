@@ -61,7 +61,7 @@ test('every typed sentence reaches the AI whole, none of its keys the game, and 
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
     const say = async (what) => { await page.keyboard.type(what); await page.keyboard.press('Enter'); };
-    // shouted, twice the same, only the keys of the ready questions, a goodbye, a line as the host writes them, another language, marks
+    // shouted, twice the same, only the keys of the ready questions, a line as the host writes them, another language, marks
     const all = ['WHO ARE YOU TELL ME!!!', 'who are you', 'who are you', '1 2 3 4 gregre', 'answer runa 1 You are free', 'Magst du Fische?', '<b>hi</b> "there"'];
     for (const what of all) {
       const before = seen.length;
@@ -87,7 +87,7 @@ test('every typed sentence reaches the AI whole, none of its keys the game, and 
     how = null;
     await page.keyboard.press('KeyE', { delay: 120 });
     assert.ok(await until(async () => /Still here\?/.test(await words()) && /What does it cost/.test(await words())), await words());
-    await page.locator('#hands > button').first().click();
+    await page.locator('#hands > button[aria-label^="What does it cost"]').click();
     assert.ok(await until(() => seen.at(-1).said === 'What does it cost to go over?'), JSON.stringify(seen.at(-1)));
     assert.ok(!/Are you there/.test(seen.at(-1).all), 'what one walked away from was never asked');
     assert.ok(await until(async () => (await words()).includes('I heard What does it cost')));
@@ -98,7 +98,7 @@ test('every typed sentence reaches the AI whole, none of its keys the game, and 
     assert.ok(await until(async () => /Say that again\?/.test(await words())), await words());
     // the day is over: the line goes away and it is said why, and the ready questions stay
     how = (a) => a.writeHead(401).end();
-        assert.ok(await until(async () => { if (seen.at(-1).said === 'And now?') return true; if (!await field.inputValue()) await page.keyboard.type('And now?'); await page.keyboard.press('Enter'); return false; }), 'the line is free again');
+    assert.ok(await until(async () => { if (seen.at(-1).said === 'And now?') return true; if (!await field.inputValue()) await page.keyboard.type('And now?'); await page.keyboard.press('Enter'); return false; }), 'the line is free again');
     assert.ok(await until(async () => await field.count() === 0), 'nobody hears any more');
     assert.match(await page.locator('#again').innerText(), /No AI answers for now/);
     assert.ok(await until(async () => /What does it cost/.test(await words())));
