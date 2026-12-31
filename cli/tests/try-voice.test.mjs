@@ -130,12 +130,13 @@ test('without a yes nothing is asked and nothing spent; with it the game may spe
   for (const r of [asked, done]) assert.ok(!r.all.includes(KEY));
 });
 test('several at once hold the limit of the day together', async (t) => {
-  const g = await standIn(t, model()), mine = folder(), games = Array.from({ length: 6 }, () => gameWith({ voice: 'neon/m' })), purse = new Purse(mine);
+  const g = await standIn(t, model()), mine = folder(), purse = new Purse(mine), limit = forecast(PRICE).usual * 2.5;
   keepKeys('neon', NEON, mine);
-  purse.setLimit(0.01);
-  const all = await Promise.all(games.map((game) => orc(game, mine, g.address, 'talk', 'try', '--yes')));
-  assert.ok(purse.spent() <= 0.01 && purse.spent() > 0, `${purse.spent()}`);
-  assert.ok(all.some((r) => r.json.verdict !== 'pass') && all.every((r) => r.json.verdict === 'pass' || /leaves no room/.test(r.json.problems[0].what)), JSON.stringify(all.map((r) => r.json.problems)));
+  purse.setLimit(limit);
+  // six side by side, and room for two and a half
+  const all = await Promise.all(Array.from({ length: 6 }, () => { const own = new Purse(mine); return tryVoice(voiceOf('neon/m', g.address), NEON, PRICE, { take: (d) => own.take(d), more: (d) => own.more(d) }); }));
+  assert.ok(purse.spent() > 0 && purse.spent() <= limit + 1e-6, `${purse.spent()} of ${limit}`);
+  assert.ok(all.some((r) => r.why === 'day') && all.every((r) => r.ok || r.why === 'day'), all.map((r) => r.why).join());
   // a book that can't be read: a sentence, and nobody is asked
   const calls = g.calls();
   fs.writeFileSync(path.join(mine, 'limit.json'), 'null');
