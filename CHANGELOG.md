@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter, by up to half. Noon looks the same. A game without `cloudy` looks as before.
+
 ## 0.10.0 (2026-12-31)
 
 ### New
@@ -37,7 +41,6 @@ For those who change the engine: whoever changes something that a game notices w
 - In the marching example the guards now plant their boots, hold their pikes as their arms swing and pass through the open gate. The troops beside the road salute in a wave.
 - On a phone, `.thumbs` no longer brings a stick when each direction has a key of its own there. The stick took every finger on the left half of the screen, so a game that aims with one couldn't hit anything there. A game that wants stick and direction keys together leaves one direction out of `.thumbs`.
 - A walker who crouches on a ladder or a rappel stays on it.
-- `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter, by up to half. Noon looks the same. A game without `cloudy` looks as before.
 - The shadows of trees with a year cost the graphics card less than half as much in autumn and winter, and look the same.
 - `orc make` and `orc move` say so when a hand that slides along what it holds, such as the shaft of a hammer in a fast blow, leaves it between two moments of the clip. Before, only a hand that held on at one place was looked at.
 - `orc` works in a folder on a disk that has no hard links, such as an exFAT drive. Before, every command that builds stopped there with `EISDIR: illegal operation on a directory, link`.
