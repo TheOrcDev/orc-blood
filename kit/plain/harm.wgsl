@@ -43,7 +43,7 @@ fn falls(low: f32, high: f32, x: f32) -> f32 { return 1.0 - smoothstep(low, max(
 struct Harm {
   // burnt, embers, wet, frost
   much: vec4f,
-  // where the fire began, and how far it comes; 0: everywhere at once
+  // where the fire began, and how far it has come; 0: everywhere at once, below 0: nowhere yet
   start: vec4f,
   // what this part is made of, and the thing's own number
   what: vec4f,
@@ -271,9 +271,9 @@ fn harmed_by(w: Harm, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3
   if (w.much.x > 0.0) {
     var far = 0.0;
     var climbs = 0.0;
-    if (w.start.w > 0.0001) {
+    if (w.start.w != 0.0) {
       let way = here - w.start.xyz;
-      far = length(way) / w.start.w;
+      far = length(way) / max(w.start.w, 0.0001);
       climbs = max(dot(way, up), 0.0) / max(length(way), 0.001);
     }
     // flames lick upwards, and soot goes further that way than the fire
