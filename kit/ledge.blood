@@ -21,6 +21,7 @@ pub struct Ledge {
     priv over_at: Vec3 = Vec3 {}
     priv to_at: Vec3 = Vec3 {}
     priv timer: u32 = 0
+    priv duration: u32 = 0
     priv cooldown: u32 = 0
 }
 
@@ -82,6 +83,8 @@ priv fn Ledge.cross(mut l: Ledge, hero: Walker, grip: Vec3, normal: Vec3, vault:
     l.over_at = over
     l.to_at = land.at
     l.timer = 0
+    // Changing the duration of the next climb must not jump through this one.
+    l.duration = std.num.max(if thin { l.vault_steps } else { l.climb_steps }, 1u32)
     l.mode = if thin { .Vaulting } else { .Climbing }
     true
 }
@@ -104,7 +107,11 @@ pub fn Ledge.try_grab(mut l: Ledge, mut hero: Walker, wish: Vec3, jump_pressed: 
     } else {
         let hang = grip.plus(normal.times(hero.radius + 0.04)).minus(UP.times(1.4f32.clamp(low, high)))
         if !ledge_room(hang, hero.radius, solids) { return false }
-        hero.at = hang
+        l.to_at = hang
+        let next = hero.at.towards(hang, 0.14)
+        if !ledge_room(next, hero.radius, solids) { return false }
+        hero.at = next
+        l.duration = 0
         l.mode = .Hanging
     }
     l.grip_at = grip
@@ -117,7 +124,16 @@ pub fn Ledge.step(mut l: Ledge, mut hero: Walker, side: f32, ahead: f32, jump_pr
     if !l.active() { return }
     ledge_stop(mut hero)
     if l.mode == .Hanging {
-        if drop_pressed { l.mode = .Free ; l.cooldown = 14 ; return }
+        // Check from the hanging place even while the feet are still moving towards it.
+        let probe = Walker { at: l.to_at, ..hero }
+        // Start the ray just over this rim, below any roof that would block a climb.
+        let rise = l.grip_at.y - l.to_at.y
+        let rim = find_rim(probe, l.wall_normal.times(-1.0), rise - 0.2, rise + 0.02, solids)
+        let held = match rim {
+            .Some((grip, normal)) => grip.far_from(l.grip_at) <= 0.01 && normal.dot(l.wall_normal) > 0.999
+            .None => false
+        }
+        if !held || !ledge_room(l.to_at, hero.radius, solids) || drop_pressed { l.mode = .Free ; l.cooldown = 14 ; return }
         let x = if side.is_finite() { side.clamp(-1.0, 1.0) } else { 0.0 }
         let z = if ahead.is_finite() { ahead.clamp(-1.0, 1.0) } else { 0.0 }
         let right = UP.cross(l.wall_normal).unit()
@@ -127,6 +143,10 @@ pub fn Ledge.step(mut l: Ledge, mut hero: Walker, side: f32, ahead: f32, jump_pr
             hero.steer.jumped = true
             l.mode = .Free
             l.cooldown = 6
+        } else if hero.at.far_from(l.to_at) > 0.0001 {
+            let next = hero.at.towards(l.to_at, 0.14)
+            if !ledge_room(next, hero.radius, solids) { l.mode = .Free ; l.cooldown = 14 ; return }
+            hero.at = next
         } else if z > 0.4 || (jump_pressed && z >= 0.0) {
             let (grip, normal) = (l.grip_at, l.wall_normal)
             let _ = l.cross(hero, grip, normal, false, solids)
@@ -137,20 +157,25 @@ pub fn Ledge.step(mut l: Ledge, mut hero: Walker, side: f32, ahead: f32, jump_pr
             if normal.dot(l.wall_normal) < 0.999 || grip.far_from(l.grip_at.plus(delta)) > 0.01 { return }
             if !ledge_room(next.at, next.radius, solids) { return }
             hero.at = next.at
+            l.to_at = next.at
             l.grip_at = grip
         }
         return
     }
-    let steps = if l.mode == .Vaulting { l.vault_steps } else { l.climb_steps }
+    if l.timer >= l.duration || ray(l.to_at.plus(UP.times(0.05)), DOWN).first(solids, 0.1).is_none() {
+        l.duration = 0
+        l.mode = .Free
+        return
+    }
     l.timer += 1
-    let t = l.timer.to_f32() / std.num.max(steps, 1u32).to_f32()
+    let t = l.timer.to_f32() / l.duration.to_f32()
     let high = vec3(l.from_at.x, l.over_at.y, l.from_at.z)
     let at = if t < 0.4 { l.from_at.mix(high, Ease.Smooth.at(t / 0.4)) }
         else if t < 0.8 { high.mix(l.over_at, Ease.Smooth.at((t - 0.4) / 0.4)) }
         else { l.over_at.mix(l.to_at, Ease.Smooth.at((t - 0.8) / 0.2)) }
-    if !ledge_room(at, hero.radius, solids) { l.mode = .Free ; l.cooldown = 6 ; return }
+    if !ledge_room(at, hero.radius, solids) { l.duration = 0 ; l.mode = .Free ; l.cooldown = 6 ; return }
     hero.at = at
-    if l.timer >= steps {
+    if l.timer >= l.duration {
         hero.at = l.to_at
         l.mode = .Free
     }

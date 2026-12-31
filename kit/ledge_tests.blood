@@ -32,6 +32,22 @@ test "ledge shimmies to a corner and waits for room before climbing" {
     let shelf = block(vec3(0.0, 1.0, -1.5), vec3(2.0, 2.0, 2.0))
     assert l.try_grab(mut h, AHEAD, false, [shelf]) && l.mode == .Hanging
     assert near3(l.grip_at, vec3(0.0, 2.0, -0.5))
+    let (loose, other) = (l, h)
+    loose.step(mut other, 0.0, 0.0, false, false, [])
+    assert !loose.active() && other.at == h.at
+    let shifted = l
+    shifted.step(mut other, 0.0, 0.0, false, false, [shelf.moved_to(shelf.middle.plus(AHEAD.times(0.03)))])
+    assert !shifted.active() && other.at == h.at
+    let high = ledge()
+    let walker_below = walker(Vec3 {})
+    assert high.try_grab(mut walker_below, AHEAD, false, [shelf])
+    assert walker_below.at.length() <= 0.15
+    for _ in 0..6u32 {
+        let last = walker_below.at
+        high.step(mut walker_below, 0.0, 0.0, false, false, [shelf])
+        assert high.active() && walker_below.at.far_from(last) <= 0.15
+    }
+    assert near3(walker_below.at, h.at)
     let roof = block(vec3(0.0, 3.0, -1.5), vec3(3.0, 0.2, 2.0))
     l.step(mut h, 0.0, 1.0, false, false, [shelf, roof])
     assert l.mode == .Hanging
@@ -42,7 +58,10 @@ test "ledge shimmies to a corner and waits for room before climbing" {
     assert h.at == edge
     l.step(mut h, 0.0, 0.0, true, false, [shelf])
     assert l.mode == .Climbing
-    for _ in 0..18u32 { l.step(mut h, 0.0, 0.0, false, false, [shelf]) }
+    l.climb_steps = 0
+    l.step(mut h, 0.0, 0.0, false, false, [shelf])
+    assert l.active() && h.at.far_from(edge) < 0.2
+    for _ in 0..17u32 { l.step(mut h, 0.0, 0.0, false, false, [shelf]) }
     assert !l.active() && near(h.at.y, 2.0) && h.at.z < -0.9
 }
 
@@ -74,4 +93,10 @@ test "ledge refuses an empty level and bad directions" {
     assert !l.try_grab(mut h, vec3(std.f32.NAN, 0.0, -1.0), true, [step])
     assert !l.try_grab(mut h, AHEAD.times(std.f32.INFINITY), true, [step])
     assert !l.active() && h.at == Vec3 {}
+    let floor = block(DOWN.times(0.5), vec3(12.0, 1.0, 12.0))
+    h.at = RIGHT.times(4.0)
+    l.mode = .Climbing
+    l.climb_steps = std.u32.MAX
+    l.step(mut h, 0.0, 0.0, false, false, [floor])
+    assert !l.active() && h.at == RIGHT.times(4.0)
 }
