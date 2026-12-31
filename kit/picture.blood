@@ -147,6 +147,23 @@ pub struct Reflect {
     pub yaw: f32 = 0.0
 }
 
+@derive(Copy, Eq, Show)
+pub enum DecalKind { Splat, Footprint, Tread, Scorch, Crack, Puddle }
+
+/// A mark projected along its own Y axis onto the solids inside a box.
+@derive(Copy, Eq, Show)
+pub struct Decal {
+    pub at: Vec3
+    pub kind: DecalKind = DecalKind.Splat
+    /// The box's up points out of the surface.
+    pub turn: Turn = Turn {}
+    /// Whole width, depth of projection and length in metres.
+    pub size: Vec3 = Vec3 { x: 0.5, y: 0.3, z: 0.5 }
+    pub color: Color = Color { r: 120, g: 24, b: 24 }
+    pub fade: f32 = 1.0
+    pub seed: u32 = 0
+}
+
 /// Water without an end, up to the horizon. What stands in it gets a shore.
 @derive(Copy, Eq, Show)
 pub struct Sea {
@@ -253,6 +270,20 @@ pub struct See {
     pub wide: f32 = 2.8
 }
 
+/// Changes the world on the screen, before words and boxes. Each strength goes from 0 to 1.
+@derive(Copy, Eq, Show)
+pub struct ScreenFilter {
+    pub vignette: f32 = 0.0
+    pub vignette_color: Color = Color {}
+    pub desaturate: f32 = 0.0
+    pub tint_mix: f32 = 0.0
+    pub tint: Color = Color { r: 255, g: 255, b: 255 }
+    /// Amplify dim light and show it in one colour. A white tint gives green night vision.
+    pub night_vision: f32 = 0.0
+    /// Drops on the lens run with picture time. In calm mode they stay still.
+    pub raindrops: f32 = 0.0
+}
+
 pub struct Picture {
     pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
@@ -291,6 +322,7 @@ pub struct Picture {
     /// Darker darks and fuller colours, as in a film: 0 none of it, 1 all. Shade gets darker and bluer with it, dark skin and dark
     /// wood nearly black: so raise `shade` by about 0.1 and take a less blue `sky`.
     pub vivid: f32 = 0.0
+    pub filter: Option<ScreenFilter> = .None
     /// Seconds of the game. The picture's own movements, such as sparks and clouds, go by it.
     pub time: f32 = 0.0
     /// So far one sees before everything has faded into the horizon, metres. Half as far, half the colour is left.
@@ -331,6 +363,7 @@ pub struct Picture {
     pub sprites: Vec<Sprite>
     /// Depth-tested 3D text panels in the world.
     pub signs: Vec<Sign> = []
+    pub decals: Vec<Decal> = []
     /// Screen-space labels over points in the world, placed into `words` by the stage.
     pub labels: Vec<Label> = []
     pub bars: Vec<WorldBar> = []
@@ -374,6 +407,8 @@ pub fn Picture.tether(mut p: Picture, from: End, to: End, width: f32, color: Col
 pub fn Line.sprite(l: Line, from: Vec3, to: Vec3) -> Sprite { Sprite { look: .Spark, at: to, tail: from, size: l.width, color: l.color, bright: l.bright, fade: l.fade } }
 /// A depth-tested text surface in 3D space: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
 pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
+/// Up to 2048 marks, drawn in the order given.
+pub fn Picture.decal(mut p: Picture, d: Decal) { p.decals.push(d) }
 /// An invisible collision solid to visualize in `orc see --debug solids` and `--inspect`. Ignored in normal rendering.
 pub fn Picture.debug_solid(mut p: Picture, s: Solid) { p.debug_solids.push(s) }
 /// Several invisible collision solids to visualize in `orc see --debug solids` and `--inspect`.
