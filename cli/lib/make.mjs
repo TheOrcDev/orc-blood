@@ -9,6 +9,7 @@ import { move, remove, removeFile } from './move.mjs';
 import { GENERATOR, packed } from './pack.mjs';
 import { filesIn, findGame, fromBlood } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
+import { planted } from './tree.mjs';
 import { BLOOD, clangHints, installs, runBlood, systemClang } from './tools.mjs';
 import { REPO } from './version.mjs';
 
@@ -31,11 +32,13 @@ export const help = `orc make NAME [--draft] [--size 1024] [--triangles 9000] [-
 /** The struct that a file has to have: roof_beam.blood gives RoofBeam. */
 export const structOf = (name) => name.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
 
-const MAIN = (struct, part, size, triangles) => `/// Written by orc make: makes one shape, and writes one file, beside itself. All it needs to know stands in here, so it asks for no arguments and no environment.
+/** Whether a file in models/ gives the numbers of a tree and no shape: `pub fn oak() -> carve.Tree`. */
+export const isTree = (name, text) => new RegExp(`^pub fn ${name}\\(\\) *-> *carve\\.Tree\\b`, 'm').test(text);
+const MAIN = (made, part) => `/// Written by orc make: makes one shape, and writes one file, beside itself. All it needs to know stands in here, so it asks for no arguments and no environment.
 namespace made
 pub fn main() -> u8 {
     // the game's shape is asked here, and only the cores of this computer are at hand
-    let it = try { provide { std.tasks.PoolTasks } { carve.made(models.${struct} {}, ${size}, ${triangles}u32)? } } catch {
+    let it = try { provide { std.tasks.PoolTasks } { ${made} } } catch {
         carve.Error { detail, .. } => { provide { std.sys.SystemStdio } { std.sys.Stdio.eprintln(detail) } ; return 1u8 }
     }
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
@@ -60,6 +63,7 @@ export function mendOf(said, code = 1) {
   if (code !== 1) return 'Mend the shape or its movements. engine/docs/models.md shows both.';
   if (/^its numbers can't be written/.test(said)) return 'Make room there, and make it once more.';
   if (/^(?:its (?:room|grain|body|surface) |there is nothing:|sdf_v2:)/.test(said)) return 'Mend the shape. engine/docs/models.md says what room, body and grain have to be.';
+  if (/^its tree /.test(said)) return 'Mend that number. engine/docs/models.md, "A tree", says what each of them is.';
   if (/^(?:it has a figure and bones or names|it has \d+ (?:joints|clips|bones)\b|its names are|the name of one of its clips|joint \d+ of its bones)/.test(said)) return 'Mend its bones, names, clips or pose. engine/docs/models.md shows all four.';
   return 'Mend its lines or moves. engine/docs/models.md says what each of them can do: "A figure that walks", and for blows and leaps "Blows, leaps, and things that open".';
 }
@@ -115,7 +119,9 @@ export async function make(argv) {
   if (systemClang() < 16) throw stopped('making a model needs clang 16 or newer, and this computer has none', `Install it: ${installs('clang')}`, 'clang');
 
   // refused before anything is built: what orc would have to follow, or write over
-  const target = path.join(game, 'assets', `${name}.glb`), own = () => ownTarget(game, name);
+  const tree = isTree(name, fs.readFileSync(path.join(game, 'models', `${name}.blood`), 'utf8'));
+  if (tree && (named.triangles !== undefined || named.size !== undefined || named.draft)) throw stopped(`${name} is a tree, and --draft, --size and --triangles are for shapes`, 'Say it in the file: twigs, cards and card. engine/docs/models.md, "A tree".');
+  const files = tree ? [name, `${name}_leaf`, `${name}_litter`] : [name], target = path.join(game, 'assets', `${name}.glb`), own = () => { for (const f of files) ownTarget(game, f); };
 
   own();
   const made = await inLine(game, 'orc make', async () => {
@@ -132,13 +138,13 @@ export async function make(argv) {
       ...Object.fromEntries(shapes),
       // this one is orc's, and the only one that may write a file
       'made/package.blood': 'Package {\n    name: "made"\n    caps: [.Fs, .Stdio, .Clock, .Scheduler]\n    deps: [Dep { name: "carve", caps: [.Clock, .Scheduler] }, Dep { name: "models", caps: [.Clock, .Scheduler] }]\n}\n',
-      'made/main.blood': MAIN(structOf(name), `${name}.part`, size, triangles),
+      'made/main.blood': MAIN(tree ? `carve.planted(models.${name}())?` : `carve.made(models.${structOf(name)} {}, ${size}, ${triangles}u32)?`, `${name}.part`),
     });
     for (const f of [program, part]) removeFile(f);
     const r = await runBlood(['--json', 'build', 'made.main', '--release', '-o', program], { cwd: at });
     if (r.code !== 0 || !fs.existsSync(program)) {
       const said = fromBlood(at, r);
-      if (!new RegExp(`struct ${structOf(name)}\\b`).test(fs.readFileSync(path.join(game, 'models', `${name}.blood`), 'utf8'))) return { problems: [{ where: `models/${name}.blood`, what: `it has no struct ${structOf(name)}`, fix: `Write: @derive(Copy) pub struct ${structOf(name)} {} and impl carve.Shape for ${structOf(name)}. See engine/docs/models.md.` }] };
+      if (!tree && !new RegExp(`struct ${structOf(name)}\\b`).test(fs.readFileSync(path.join(game, 'models', `${name}.blood`), 'utf8'))) return { problems: [{ where: `models/${name}.blood`, what: `it has no struct ${structOf(name)}`, fix: `Write: @derive(Copy) pub struct ${structOf(name)} {} and impl carve.Shape for ${structOf(name)}. See engine/docs/models.md.` }] };
       return { problems: said };
     }
     // its numbers can be large: they never stay, whatever happens
@@ -148,6 +154,15 @@ export async function make(argv) {
       if (ran.code !== 0) {
         const said = refusals(ran);
         return { problems: (said.length ? said : [`the shape's program ended with ${ran.code ?? ran.signal}`]).map((what) => ({ where: `models/${name}.blood`, what, fix: mendOf(what, ran.code) })) };
+      }
+      if (tree) {
+        let made;
+        try { made = planted(name, fs.readFileSync(part), [path.join(game, 'models/looks', name), path.join(game, 'models/looks'), path.join(CARVE, 'looks/oak')]); } catch (e) { return { problems: [{ where: `models/${name}.blood`, what: plainly(e.message.split('\n')[0]), fix: 'Mend its numbers, or its pictures in models/looks. engine/docs/models.md, "A tree".' }] }; }
+        own();
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        for (const f of made) { const fresh = path.join(at, `${f.name}.glb`); removeFile(fresh); fs.writeFileSync(fresh, f.bytes); move(fresh, path.join(game, 'assets', `${f.name}.glb`)); }
+        tell(`made assets/${name}.glb, ${name}_leaf.glb and ${name}_litter.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
+        return { file: target, moved: {}, speeds: {}, hints: clangHints(`${r.err}\n${r.out}`), lines: made.flatMap((f) => f.told) };
       }
       let glb;
       try { glb = await packed([[name, part]]); } catch (e) {

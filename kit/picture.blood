@@ -74,8 +74,10 @@ pub struct Thing {
     /// and each shows another part of the picture. Keep it as long as the thing is there.
     pub seed: u32 = 0
     /// How many metres its loosest corner goes in the strongest wind of the picture, for shapes that say how each corner moves: `kit.tuft`,
-    /// `Mesh.blown`, or a model without pictures with its marks (README.md, "Wind"). 0.1 for grass, 0.5 for a tree.
+    /// `Mesh.blown`, or a model with its marks (README.md, "Wind"). 0.1 for grass, 0.5 for a tree.
     pub sway: f32 = 0.0
+    /// The time of the year for a tree out of `orc make` (docs/models.md, "A tree"): 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again.
+    pub season: f32 = 0.5
     /// Whether it throws a shadow. Not for flames, or for rocks far out in space.
     pub casts: bool = true
     /// Whether the shadows of others fall on it. Not for clouds, mist or smoke made as shapes: sharp shadows make snow of them.
@@ -315,8 +317,15 @@ pub struct Picture {
     pub pictured: bool = true
     /// Moves everything that has `sway`, and its shadow.
     pub wind: Wind = Wind {}
+    /// How far the sharpest shadows reach, metres. 0: by what stands near, in big steps. Somebody who walks through a wood would see them
+    /// change; so a game like that says a number, 14 for example.
+    pub shadow_reach: f32 = 0.0
     /// The game's own sky, where `about` names a picture with `.sky(..)`: turned, exchanged, faded out.
     pub painted: Painted = Painted {}
+    /// Light as a painter lays it: a warm side, a cool side and a soft edge between them. It saves the graphics card
+    /// work where matt things fill the picture, and gives up gloss, fine relief, the grain of plain paint and the darkest corners for it.
+    /// Smooth, wet and metal things keep the usual light. See "Painted light" in README.md.
+    pub painted_light: bool = false
     /// Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })`. Without a sun there are none.
     pub cloud_shade: Option<CloudShade> = .None
     pub things: Vec<Thing>

@@ -37,6 +37,38 @@ test "motes stay in their box, and in their place when it moves" {
     }
     assert same > 180
 }
+test "weather keeps falling drops in their box and still in the world when the box moves" {
+    for kind in [FallKind.Rain, .Snow] {
+        let room = vec3(8.0, 6.0, 8.0)
+        let (p, q) = (Picture.new(), Picture.new())
+        p.time = 3.0
+        q.time = p.time
+        let ink = rgb(0xFFFFFF)
+        let bad = vec3(std.f32.NAN, 0.0, 0.0)
+        p.precipitation(1, kind, bad, room, 10, UP, ink)
+        p.precipitation(1, kind, UP, room, 0, UP, ink)
+        assert p.sprites.is_empty()
+        p.precipitation(1, kind, Vec3 {}, room, std.u32.MAX, bad, ink)
+        q.precipitation(1, kind, RIGHT.times(0.1), room, 1200, Vec3 {}, ink)
+        assert p.sprites.len() == 1200 && q.sprites.len() == 1200
+        let same = 0u64
+        for i in 0..1200u64 {
+            let s = p.sprites[i]
+            assert s.at.x.abs() <= 4.001 && s.at.y.abs() <= 3.001 && s.at.z.abs() <= 4.001
+            if kind == .Rain { assert s.look == .Spark && near(s.tail.y - s.at.y, 0.72) }
+            else { assert s.look == .Dust && s.tail == s.at }
+            if s.at.far_from(q.sprites[i].at) < 0.001 { same += 1 }
+        }
+        assert same > 1100
+        // Even the tail of a long streak must disappear as it crosses the lens.
+        let lens = Picture.new()
+        lens.time = p.time
+        lens.camera.at = p.sprites[0].tail
+        lens.precipitation(1, kind, Vec3 {}, room, 1, Vec3 {}, ink)
+        assert lens.sprites[0].fade == 0.0
+    }
+}
+
 test "a trail needs two places and fades to its end" {
     let p = Picture.new()
     p.trail([], 1.0, rgb(0xFFFFFF), 1.0)
@@ -79,4 +111,45 @@ test "a ring closes, and faces the way it is turned" {
     p.ring(vec3(1.0, 2.0, 3.0), turn_about(UP, std.f32.HALF_PI), 3.0, 0.1, rgb(0xFFFFFF), 4.0)
     assert p.sprites.len() == 48 && p.sprites[47].at.far_from(p.sprites[0].tail) < 0.001
     for s in p.sprites { assert near(s.at.far_from(vec3(1.0, 2.0, 3.0)), 3.0) && near(s.at.x, 1.0) }
+}
+
+priv fn electric_arc(time: f32, calm: bool, arc: Arc) -> Vec<Sprite> {
+    let p = Picture.new()
+    p.time = time
+    p.calm = calm
+    p.arc(3, "wire", UP, DOWN, arc)
+    p.sprites.clone()
+}
+
+test "electric arc attaches both ends and slows down in calm pictures" {
+    let arc = Arc { forks: 2 }
+    let a = electric_arc(0.0, false, arc)
+    assert a.len() == 16 && a[0].tail == UP && a[9].at == DOWN
+    for i in 1..10u64 { assert a[i].tail == a[i - 1].at }
+    for k in [10u64, 13] {
+        let joined = false
+        for i in 0..9u64 { if a[k].tail == a[i].at { joined = true } }
+        assert joined && a[k].size < a[0].size && a[k].fade > a[k + 2].fade
+    }
+    assert a == electric_arc(0.0, false, arc) && a != electric_arc(0.1, false, arc)
+    assert a == electric_arc(0.2, true, arc) && a != electric_arc(0.5, true, arc)
+    arc.rate = 0.0
+    assert a == electric_arc(100.0, false, arc)
+}
+
+test "electric arc bounds both counts and leaves out bad bolts" {
+    let arc = Arc { steps: 0, forks: std.u32.MAX }
+    assert electric_arc(0.0, false, arc).len() == 2
+    arc.steps = std.u32.MAX
+    let a = electric_arc(0.0, false, arc)
+    assert a.len() == 44
+    for s in a { assert s.at.is_finite() && s.tail.is_finite() && s.look == .Spark }
+    let p = Picture.new()
+    p.arc(0, "wire", UP, UP, arc)
+    p.arc(0, "wire", vec3(std.f32.NAN, 0.0, 0.0), UP, arc)
+    assert p.sprites.is_empty()
+    assert electric_arc(std.f32.NAN, false, arc).is_empty()
+    arc.jagged = std.f32.NAN
+    assert electric_arc(0.0, false, arc).is_empty()
+    assert electric_arc(0.0, false, Arc { fade: 0.0 }).is_empty()
 }
