@@ -12,8 +12,10 @@ const RATE = 30, NEAR = 1e-4, SOLE = 48, SEAMS = 1200, FAR = 5;
  *  length is left. Then how much skin has to be so: `patch` of all of it, or `most` of what hangs on that joint, unless that is less than `least` of the whole. Set by
  *  figures that people have judged: what they saw is named, what they passed is not. For arms, in degrees: `flips`, how far a joint turns in one moment while it is still before
  *  and after, and `always` however fast it is around it; `wrung`, how far a hand is turned against its upper arm, for people turn it by some 80 to 90 to either side. `together`: how
- *  alike a hand and the foot of its side go, 1 for quite alike, if each `swings` by more than that share of a leg. `coarse`: a triangle this long, as a share of the figure's longest side, can't bend. */
-const LIMIT = { slides: 0.017, slips: 0.01, seems: 0.04, sinks: 0.03, hangs: 0.03, stretched: 2, squeezed: 0.2, jumps: 0.01, jolts: 0.006, patch: { stretched: 0.02, squeezed: 0.008, folded: 0.008 }, most: { stretched: 0.3, squeezed: 0.12, folded: 0.12 }, least: 0.0015, coarse: 0.12, flips: 45, always: 100, wrung: 100, together: 0.5, swings: 0.1 };
+ *  alike a hand and the foot of its side go, 1 for quite alike, if each `swings` by more than that share of a leg. `coarse`: a triangle this long, as a share of the figure's longest side, can't bend.
+ *  `torn`: with so much of all skin grown to more than so many times its size it is no figure any more. In the hardest leaps and blows of eleven good ones that was 0.004 of it, in one
+ *  whose joints had been mixed up 0.08, and that one only stood there. */
+const LIMIT = { slides: 0.017, slips: 0.01, seems: 0.04, sinks: 0.03, hangs: 0.03, stretched: 2, squeezed: 0.2, jumps: 0.01, jolts: 0.006, patch: { stretched: 0.02, squeezed: 0.008, folded: 0.008 }, most: { stretched: 0.3, squeezed: 0.12, folded: 0.12 }, least: 0.0015, torn: { grown: 4, part: 0.02 }, coarse: 0.12, flips: 45, always: 100, wrung: 100, together: 0.5, swings: 0.1 };
 
 class Refused extends Error {}
 const refuse = (what) => { throw new Refused(what); };
@@ -338,6 +340,7 @@ function judged(it, clip, own) {
   // the worst of each kind for every joint: how much, when, and which part of all the skin
   const worst = Object.fromEntries(['sinks', 'stretched', 'squeezed', 'folded'].map((k) => [k, { much: new Float64Array(n), at: new Float64Array(n), part: new Float64Array(n) }]));
   const { which, watched, corner, faces, lies, looks, area, joint, whole, held } = it.sheet, now = new Float64Array(3), faced = new Float64Array(3), sums = Object.fromEntries(['stretched', 'squeezed', 'folded'].map((k) => [k, { part: new Float64Array(n), sum: new Float64Array(n) }]));
+  let torn = { part: 0, at: 0 };
   const deepest = it.stands ? ground - LIMIT.sinks * it.leg : -Infinity;
   /** The shortest that a line of length 1 on a triangle has become, and how often its own area it has. */
   const strain = (t) => {
@@ -373,14 +376,17 @@ function judged(it, clip, own) {
     for (let v = 0; v < watched; v++) { const y = p[v * 3 + 1], leg = legAt[v]; if (!(Math.abs(y) < 1e9)) refuse('it brings its skin to a place that is no number'); if (leg >= 0 && y < lowest[leg][i]) lowest[leg][i] = y; if (y < deepest) { const j = holder[corner(v)]; if (ground - y > sinks.much[j]) { sinks.much[j] = ground - y; sinks.at[j] = when(i); } } }
     if (i % 2) return;      // skin tears where a joint is turned furthest, and that is at a key
     for (const x of Object.values(sums)) { x.part.fill(0); x.sum.fill(0); }
+    let wild = 0;
     const add = (kind, j, part, x) => { sums[kind].part[j] += part; sums[kind].sum[j] += part * x; };
     for (let t = 0; t < area.length; t++) {
       if (!(area[t] > 0)) continue;
       const [short, grown] = strain(t);
+      if (grown > LIMIT.torn.grown) wild += area[t];
       if (grown > LIMIT.stretched) add('stretched', joint[t], area[t] * (grown - 1), grown);
       if (short < LIMIT.squeezed) add('squeezed', joint[t], area[t], short);
       if (overturned(t)) add('folded', joint[t], area[t], 1);
     }
+    if (wild / whole > torn.part) torn = { part: wild / whole, at: when(i) };
     for (const [kind, { part, sum }] of Object.entries(sums)) for (let j = 0; j < n; j++) {
       const share = part[j] / whole, w = worst[kind];
       if (share > w.part[j]) { w.part[j] = share; w.much[j] = sum[j] / part[j]; w.at[j] = when(i); }
@@ -455,7 +461,7 @@ function judged(it, clip, own) {
   }
   if (armed.length > 1) armsIn(it, armed, key, own, seam, say);
   if (seam) round(it, looked, ways, steps, key, feet, own, say);
-  return { found, notes };
+  return { found, notes, torn: torn.part > LIMIT.torn.part ? torn : null };
 }
 
 /** How far a sole that stands leaves its print: as far as a quarter of its skin goes at least, or its joint. `ground`: metres a second that the ground goes back, in x and z;
@@ -538,7 +544,9 @@ export function movesCheck(bytes, { clips = null } = {}) {
     for (const [i, a] of all.slice(0, MOST.clips).entries()) {
       const name = named(a.name) || `clip ${i}`, own = known.get(a.name) ?? null;
       try {
-        const clip = clipOf(json, a, bones, read), { found, notes } = judged({ ...it, name }, clip, own && { ...own, held: own.held.filter((h) => index(h.node, bones.n) && (h.on === undefined || index(h.on, bones.n))), speed: own.speed ?? 0 });
+        const clip = clipOf(json, a, bones, read), { found, notes, torn } = judged({ ...it, name }, clip, own && { ...own, held: own.held.filter((h) => index(h.node, bones.n) && (h.on === undefined || index(h.on, bones.n))), speed: own.speed ?? 0 });
+        // a figure that orc made and that is torn like this is none: a remark beside a PASS would hide it
+        if (torn && own) problems.push({ where: `the clip ${name}`, what: `it is torn: ${Math.round(torn.part * 100)} hundredths of its skin are stretched to more than ${LIMIT.torn.grown} times their size at ${second(torn.at)}`, fix: 'Look at the sheet. A line may run through the wrong limb, a point may lie far off, or something turns or goes much too far.' });
         for (const f of found.sort((x, y) => y.over - x.over).filter((x, k, list) => list.findIndex((y) => y.kind === x.kind) === k).slice(0, 3)) { const [what, fix] = WORDS[f.kind](f, json.asset?.generator === MOVE_GENERATOR); hints.push({ where: `the clip ${name}`, what, fix: own ? fix : 'Look at the clip, and mend it in the program that made it.' }); }
         notes.forEach(not);
       } catch (e) {
