@@ -66,6 +66,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
+| `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.nearest`, `slots.put`, `slots.home` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -413,6 +414,24 @@ orc open               # and now they talk; each answer's cost stands in the ter
 - A game from somebody else can't use your key before you said yes to it with `orc talk try`. It is asked anew when its voice changes, and when another folder takes its place. The yes holds for the folder: if you bring somebody else's changes into it, look at them first.
 - What a player types goes to the gateway and the maker of the model, and some keep it for up to 30 days. Say so before somebody else plays, say that an AI speaks (in the EU that is a duty), and look whether their terms allow your players' age. Gemini's don't allow a game that people under 18 are likely to play. Cloudflare keeps talks in its logs; orc asks it with each question not to.
 - `orc publish` refuses a game with a real voice for now. With `"voice": "pretend"` everybody hears your written lines.
+
+## Places for things
+
+Keep the thing in its old place while carrying it. A place has a position, a width in metres and a set of kinds it takes. Give each kind a bit. For example a place with `kinds: 3` takes both 1 and 2. Use the width the thing will have when turned to fit that place.
+
+```blood
+let places = kit.Slots.new()
+let first = places.add(kit.Slot { at: kit.RIGHT, kinds: 1, width: 0.4 })
+let next = places.add(kit.Slot { at: kit.AHEAD, kinds: 3, width: 0.5 })
+let stocked = places.stock(first, 42, 1, 0.3)
+let moved = places.put(first, next)
+let back = places.home(next)
+```
+
+- `stock` records the thing's number, kind and width. Its first place stays its home. `get(index)` gives the number there, if any.
+- `nearest(first, eye, width, height)` looks within 34 pixels of the centre. Optionally pass the radius in pixels and a list of solid obstacles. Leave out the thing in hand and the targets. Ties go to the earlier place.
+- Use `change(index, slot)` when a place moves or closes. Set `open: false` to keep hands out. Changing the place leaves its contents alone.
+- `fits(from, to)` previews the move. `put` checks again before swapping. Both things must fit. `home` never swaps. On success these calls return `.Fits`. On refusal they return the reason, such as `.Closed`, `.TooWide` or `.NoSwap`, and leave both places alone.
 
 ## A bag with a grid
 

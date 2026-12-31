@@ -1,0 +1,48 @@
+namespace kit
+
+test "world slots swap only when both things fit and go home only to a free place" {
+    let s = Slots.new()
+    let shelf = Slot { at: AHEAD, kinds: 1, width: 0.3 }
+    let a = s.add(shelf)
+    let b = s.add(Slot { kinds: 3, ..shelf })
+    let c = s.add(Slot { kinds: 2, ..shelf })
+    assert s.stock(a, 42, 1, 0.3) == .Fits
+    assert s.stock(b, 42, 1, 0.2) == .AlreadyPlaced
+    assert s.stock(b, 9, 2, 0.2) == .Fits
+    assert s.put(a, c) == .WrongKind
+    assert s.put(a, b) == .NoSwap
+    assert s.get(a) == .Some(42) && s.get(b) == .Some(9)
+    assert s.change(a, Slot { kinds: 3, ..shelf })
+    assert s.put(a, b) == .Fits
+    assert s.get(a) == .Some(9) && s.get(b) == .Some(42)
+    assert s.home(b) == .Taken
+    assert s.put(a, c) == .Fits
+    assert s.change(a, Slot { width: 0.2, ..shelf })
+    assert s.home(b) == .TooWide && s.get(b) == .Some(42)
+    assert s.change(a, shelf) && s.home(b) == .Fits && s.home(c) == .Fits
+    assert s.get(a) == .Some(42) && s.get(b) == .Some(9) && s.get(c).is_none()
+}
+
+test "world slots take the nearest visible fit and check again at release" {
+    let s = Slots.new()
+    let eye = camera(Vec3 {}, AHEAD, 90.0)
+    assert s.nearest(0, eye, 800, 400).is_none()
+    let shelf = Slot { at: AHEAD.times(2.0), kinds: 1, width: 0.5 }
+    let a = s.add(Slot { at: RIGHT, ..shelf })
+    assert s.stock(a, 7, 1, std.f32.NAN) == .Invalid
+    assert s.stock(a, 7, 1, 0.4) == .Fits
+    let _ = s.add(Slot { width: 0.2, ..shelf })
+    let _ = s.add(Slot { at: AHEAD.times(-1.0), ..shelf })
+    let _ = s.add(Slot { at: vec3(std.f32.INFINITY, 0.0, -2.0), ..shelf })
+    let b = s.add(Slot { at: vec3(0.3, 0.0, -2.0), ..shelf })
+    let c = s.add(shelf)
+    let wall = block(AHEAD, vec3(0.1, 1.0, 0.1))
+    assert s.nearest(a, eye, 800, 400) == .Some(c)
+    assert s.nearest(a, eye, 800, 400, 34.0, [wall]) == .Some(b)
+    assert s.change(c, Slot { open: false, ..shelf })
+    assert s.put(a, c) == .Closed && s.get(a) == .Some(7) && s.get(c).is_none()
+    assert s.nearest(a, eye, 800, 400, 29.0).is_none()
+    assert s.nearest(a, eye, 800, 400) == .Some(b)
+    assert s.nearest(a, eye, 0, 0).is_none()
+    assert s.put(a, std.u64.MAX) == .Missing && s.home(b) == .Empty
+}
