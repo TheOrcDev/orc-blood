@@ -681,13 +681,13 @@ test('without WebGPU the page says in plain words what to do', async () => {
   try {
     for (const [what, how] of [
       [/no WebGPU.*current Chrome or Edge/, NO_GPU],
-      [/no graphics card.*hardware acceleration/, NO_CARD],
+      [/without the graphics card.*hardware acceleration/, NO_CARD],
       [/only from a safe address.*https/, () => Object.defineProperty(globalThis, 'isSecureContext', { value: false })],
     ]) {
       const page = await browser.newPage();
       await page.addInitScript(how);
       await page.goto(o.url);
-      assert.ok(await until(() => page.locator('#stop').isVisible(), 5000), String(what));
+      assert.ok(await until(() => page.locator('#stop').isVisible(), 20000), String(what));      // about five seconds of them it asks again
       assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), what);
       await page.close();
     }
@@ -723,7 +723,7 @@ test('on a phone it says what helps on that phone, and all of it stands on the s
       await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { value: 5 }));
       await page.addInitScript(how);
       await page.goto(o.url);
-      assert.ok(await until(() => page.locator('#stop').isVisible(), 5000), String(what));
+      assert.ok(await until(() => page.locator('#stop').isVisible(), 20000), String(what));      // about five seconds of them it asks again
       assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), what);
       const { x, y, width, height } = await page.locator('#stop p').boundingBox();
       assert.ok(x >= 0 && y >= 0 && x + width <= 320 && y + height <= 568, JSON.stringify({ what: String(what), x, y, width, height }));

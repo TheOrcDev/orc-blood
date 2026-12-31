@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { inLine } from './line.mjs';
 import { bringPackages, findGame } from './project.mjs';
-import { stopped } from './say.mjs';
+import { plainly, stopped } from './say.mjs';
 import { runBlood } from './tools.mjs';
 
 export const help = `orc blood guide [TOPIC]        how the language works: std, language, ownership, traps, ... (guide list names all)
@@ -22,6 +22,6 @@ export async function blood(argv, { json = false } = {}) {
     try { const j = JSON.parse(r.out); said = [j.message ?? j.error ?? said, ...(j.diagnostics ?? [])].join('\n'); } catch { /* it was text */ }
     throw stopped(said.split('\n').filter((l) => l.trim()).slice(0, 8).join('\n') || `it ended with ${r.code}`, argv[0] === 'guide' ? 'See the topics: orc blood guide list' : 'See: orc help blood', `orc blood ${argv.join(' ')}`);
   }
-  process.stdout.write(r.out);
+  process.stdout.write(plainly(r.out));
   return { plain: 0 };
 }

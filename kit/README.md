@@ -13,14 +13,17 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | File | What | In short |
 |---|---|---|
 | `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
-| `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
+| `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
-| `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
-| `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
-| `wear.blood` | What has happened to a thing: burnt, wet, frozen, cut | `wear: kit.Wear { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
+| `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
+| `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.bolted()`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
+| `collider.blood` | Static triangles and editable heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
+| `harm.blood` | What has happened to a thing: burnt, wet, frozen | `harm: kit.Harm { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
+| `focus.blood` | Which thing the key means: looked at, in reach, nothing in between | `kit.Focus`, `kit.focus()`, `.within(wide)`, `.from_outside()`, `g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)`, `g.focus.deed(i)`, `g.focus.on()`, `meant.words(24)`, `s.all(g.things(), g.focus)` |
 | `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
+| `senses.blood` | What things say of themselves to `orc sense`: name, state, what one can do | `kit.Senses`, `kit.Sensed`, `kit.sensed("cellar door", at, high)`, `.is_now("closed")`, `.can("open", USE, 1.5)` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `stance.blood` | Crouch, crawl and squeeze through gaps | `kit.Posture`, `kit.Stance`, `kit.stance()`, `stance.fits`, `stance.fits_on`, `stance.step`, `stance.step_on`, `stance.eye_high()` |
 | `vehicle.blood` | Driving on roads and hills | `kit.Vehicle`, `kit.VehicleHit`, `kit.vehicle(at, size)`, `car.step`, `car.step_on`, `car.body()`, `car.wheels()`, `car.seen_at`, `car.seen_turn` |
@@ -30,6 +33,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
+| `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
@@ -46,7 +50,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `weather.blood` | Rain, snow, wind and storms | `kit.WeatherKind`, `kit.Weather`, `kit.weather(seed)`, `sky.set(kind, steps)`, `sky.step()`, `sky.apply(mut p, focus)` |
-| `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)` |
+| `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)`, `p.words.tap(.Bottom, 0.0, 6.0, 40.0, 10.0, ASK, "Ask")` for a button, `p.words.field(..)` for a line to type into |
 | `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
@@ -56,17 +60,20 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
 | `rail.blood` | Ladders, ropes and wires | `kit.Rail`, `kit.RailKind`, `kit.RailRider`, `kit.ladder`, `kit.rope`, `kit.rappel`, `kit.traverse_rail`, `kit.zipline`, `kit.rail_rider()`, `rider.grab_nearest`, `rider.active()`, `rider.rail_index()`, `rider.step`, `rider.release()` |
 | `status.blood` | Timed effects | `kit.Statuses`, `kit.statuses()`, `fx.apply(kit.Effect { tag: 1, left: 60 })`, `fx.step()`, `fx.save("fx", mut s)`, `fx.load("fx", saved, 16, 600, 5.0)` |
+| `skills.blood` | Skill and perk trees | `kit.SkillTree`, `kit.skill_tree(nodes)`, `tree.grant`, `tree.unlock`, `tree.rank`, `tree.refund`, `tree.reset_all`, `tree.save("tree", mut s)`, `tree.load("tree", saved, 99)` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `homing.blood` | Target lock and guided flight | `kit.LockOn`, `kit.lock_on(cone, range, seconds)`, `lock.step(aim, targets, level)`, `lock.clear()`, `kit.Missile`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(t)`, `shot.seen_turn(t)` |
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
+| `prompt.blood` | Ordered action sequences and timed press or mash-or-hold prompts | `kit.combo([UP, DOWN], 30)`, `kit.press_prompt(USE, 90, false)`, `kit.struggle(USE, 180, 0.14, 0.25, true)`, `combo.step(i)`, `grab.step(i)`, `grab.time_left()` |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
-| `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()` |
+| `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
+| `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 Each file begins with a short example.
@@ -128,6 +135,25 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
   If a menu can also stop the action, save the game clock before the step and set `g.hit.stood = g.clock == before` afterwards, even when the rules return early. Call `g.hit.step(i)` each step so a menu can still read its keys. While `stood` is true, `seen` holds `p.between` at 1.
 
   What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. For a player who wants less motion the shake is left out by itself and the stop stays.
+
+- **Slow motion:** the world takes fewer steps, each still 1/60 s, so a jump is as high at quarter speed. The aim stays at full speed when the camera is called every host step, and only the walker or an enemy inside `.Some`. `slow: kit.slowmo(0.25, 12)` and `was: kit.Vec3` in the struct, and then
+  ```blood
+  if g.slow.step(i, want) is .Some(sim) {
+      g.was = g.hero.at
+      g.hero.step(wish, sim.pressed(JUMP), sim.holds(JUMP), g.level)
+  }
+  // every host step: the camera goes along with where the hero is seen, which glides, while hero.at moves only when the world does
+  g.eye.step(g.was.mix(g.hero.at, g.slow.between(1.0)), i.now.look_x, i.now.look_y, g.level)
+
+  // in draw: `b` for what steps inside .Some, and p.between for what steps every host step, as the camera does here
+  let b = g.slow.between(p.between)
+  let hero = g.was.mix(g.hero.at, b)
+  p.camera = g.eye.seen(p.between)
+  p.time = g.slow.time(p.between)
+  ```
+  At full speed `b` is `p.between` itself. A camera that steps inside `.Some`, too, is drawn with `b`; then the mouse turns it only when the world steps.
+  Hold loops and set `s.mix` and `s.muffle` in every host step, outside `.Some`, with `kit.How { pitch: g.slow.pitch() }` for the loops: a loop ends in a step that doesn't hold it, and a channel opens again in one that says nothing. Sounds that play once may stay with the world.
+  What is pressed on a skipped tick is pressed on the next one that runs, as with a hit. `g.slow.pitch()` is 1 at full speed and 0.625 at quarter speed, for `kit.How`. Breath and who is slowed stay with the game.
 
 ## Ladders and lines
 
@@ -273,8 +299,67 @@ let moved = kit.slide_on(middle, radius, go, velocity, solids, cave)
 
 - A mesh collider keeps the triangle numbers in the order of the mesh's indices. A tree of boxes skips whole groups of triangles at once. Set the surface of one triangle with `cave.set_surface(i, ice)`. It returns false for a missing triangle. The coordinates and indices must be valid. A triangle with no area is left out.
 - In a heightfield, `cols` and `rows` count vertices. Both must be at least two. The heights go from left to right along +x, then to the next row along +z. They are relative to the origin's height. The spacing in both directions must be positive. Each cell has a diagonal from its corner with least x and z to the one with greatest x and z. A sample gives the point on the triangle and the normal there, or nothing outside the grid.
+- `hills.cols()` and `hills.rows()` count vertices. `hills.height_at(col, row)` reads a height relative to the origin. `hills.set_height(col, row, height)` returns false for a missing vertex or a bad height.
+- In `step`, `hills.dent(at, 3.0, 0.9, 0.15)` lowers the centre 0.9 m and raises a lip up to 0.15 m in the outer quarter of a 3 m radius. It uses x and z and returns true if any height changed. For footprints, use cells no wider than the print's radius. Repeated dents add up, so check `height_at` before digging deeper.
+- `hills.mesh(low, high)` builds the same triangles in world coordinates. Draw at the origin with unit scale. Colours blend from low at half a metre below the origin to high from the origin up. Keep the mesh in the game. Rebuild it in `step` when `dent` returns true or a height changes. For a shape in `.Own(0)`, call `p.update_mesh(0, mesh)` in every `draw` after the first change, even if some frames are skipped. See **Changing a mesh** for the size limit and the word the game has to say.
 - A ray sees the front, as with `hits_triangle`. A swept ball sees either side. Hits at the same distance go to the triangle with the lower number. When walking or sliding, a solid wins a tie with a triangle. Keep the order of moving solids steady between steps.
 - On static ground, `hero.stands_on` and `moved.ground` count triangles starting at `solids.len()`. Read `hero.ground_surface` while on the ground to get the tag and grip without indexing the list of solids.
+
+Ground that rises under a walker by more than `hero.radius` (0.4 m by default) can leave the walker below the surface. After `dent` or `set_height`, lift any buried feet before the next `step_on`. On flat ground this is enough.
+
+```blood
+if hills.sample(hero.at.x, hero.at.z) is .Some(s) && hero.at.y < s.at.y { hero.at = s.at }
+```
+
+On a steep rim, part of the walker's ball can still be inside the slope. Instead, lower the ball from clear air above the new surface. Here 2 m clears the lip and the walker's radius.
+
+```blood
+if hills.sample(hero.at.x, hero.at.z) is .Some(s) && hero.at.y < s.at.y {
+    let start = s.at.plus(kit.UP.times(2.0))
+    if hills.first_ball(kit.ray(start, kit.UP.times(-1.0)), hero.radius, 2.0) is .Some(hit) {
+        hero.at.y = start.y - hit.far - hero.radius
+    }
+}
+```
+
+## Loose objects
+
+Each prop meets the level as a ball. For boxes that stack, use `kit.heap`. For a crate made with `kit.prop(at, 0.35)`:
+
+```blood
+if holding {
+    crate.hold_toward(aim, 14.0, 0.82)
+    if throwing {
+        crate.launch(ahead.times(22.0))
+        holding = false
+    }
+}
+let hit = crate.step(level)
+```
+
+For a grip that feels the weight, set `crate.kg` above zero. A heavy object follows more slowly.
+Letting go right after picking it up drops it. Only `launch` gives it the full throw.
+`hit.impact_speed` is the hardest blow this step, in metres per second. Use `step_on` for hills.
+A held prop pressed against a wall reports only the first blow. Call `wake` when the floor
+moves or you change the speed. To ride a lift, move the prop with it in the game.
+To tip a standing log, call `topple` instead of `step` each step. Put the pivot half the log's
+thickness above the floor. Its centre stops level with the pivot.
+
+Move a vortex by its `base`. Apply the wind before stepping a loose prop:
+
+```blood
+let wind = kit.Vortex { base: centre }
+let push = wind.accel(crate.at)
+if push != (kit.Vec3 {}) {
+    crate.wake()
+    crate.velocity = crate.velocity.plus(push.times(kit.STEP))
+}
+```
+
+
+For debris that can fly past the eye, limit its size only in `draw`. At `at = crate.seen_at(p.between)`,
+use `let depth = at.minus(p.camera.at).dot(p.camera.ahead)`. Cap the drawing scale at
+`(depth - 0.12).max(0.0) / 0.95` and leave it out at zero. Its collision radius stays the same.
 
 ## Hinged doors
 
@@ -298,6 +383,59 @@ A pull adds a share of the whole stroke. Use `handle.pull(1.0)` to open all the 
 ### Looking at a thing in the hand
 
 Keep `view: kit.Inspect` in the game. Start with `kit.inspect(0.5, true)`. Weight runs from 0 for light to 1 for heavy. Set the second argument for flat things to tip them a little away from the light. Call `g.view.step(i.now, i.holds(TURN), i.pressed(HOME))` each step. Use `.Look` for the mouse. Turn while held and use the wheel to zoom. Home puts it back by the short way. In draw, `let (turn, zoom) = g.view.seen(p.between, p.calm)` gives the turn relative to the camera and the scale from 0.5 to 2.6. Place the thing ahead of `p.camera.at` and turn it by `turn.then(p.camera.turned_as())`. While holding it, leave the look out of the camera's step or the room will turn too.
+
+## Doors, things to take, people
+A game with a key for "use" says the same thing in three places: what the key does, what the hint promises, and what `orc sense` tells. Write it once. One function of the game lists what is here and what one can do with it now; `kit.Focus` chooses the one that is meant, and all three go by that.
+
+```blood
+// in the game: `focus: kit.Focus = kit.focus()`, `cellar: kit.HingeDoor`, `baker: kit.Talk`, `has_key: bool`
+fn Play.things(g: Play) -> Vec<kit.Sensed> {
+    let all = [g.cellar.sensed("cellar door", USE, g.has_key), g.baker.sensed("baker", BAKER, USE, .Some(LEAVE))]
+    if !g.has_key { all.push(kit.sensed("brass key", KEY, 0.1).can("take", USE, 1.4)) }     // name, foot, height; verb, key, reach
+    // in a talk nothing else can be done, but all of it is still there to be seen
+    if g.baker.is_open() { for t in mut all { if t.name != "baker" { t.cans = [] } } }
+    all
+}
+
+// in `step`, first: the key does what the last picture promised
+match g.focus.deed(i) {
+    .Does(d) => {
+        if d.name == "cellar door" { let _ = g.cellar.use_by(g.hero.at, g.has_key) }        // .Opens, .Shuts, .Locked
+        if d.name == "brass key" { g.has_key = true }
+        if d.verb == "talk" { g.baker.meet() }
+    }
+    .Lacks(d) => g.note = "It needs ${d.lacks}."
+    .Nothing => {}
+}
+if i.pressed(LEAVE) { g.baker.end() }
+// in `step`, last, when all have moved, and at the end of `start` and `load`
+let _ = g.cellar.step_by([g.hero])
+g.level[CELLAR] = g.cellar.solid()
+g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)
+
+// in `draw`: place and words from here, the look is yours
+if g.focus.on() is .Some(m) { p.words.text(.Bottom, 0.0, 10.0, 4.5, WHITE, m.words(24)) }
+// in `impl kit.Game for Play`
+fn senses(g: Self, mut s: kit.Senses) { s.me(g.hero.at, g.eyes.yaw) ; s.all(g.things(), g.focus) }
+```
+
+A whole small game with a door, a key under a cup and somebody who knows about it is `door-key-person`. It lies in the engine's own repository, with the skill, among its `examples`; a game doesn't bring it along.
+
+- **Which one is meant:** in reach, at most 35 degrees beside the middle of the view, nothing in between, and of those the one nearest to the middle. The chosen one stays until another is 5 degrees nearer, so the hint doesn't tremble. `kit.focus().within(kit.degrees(18.0))`, set in `start`, is stricter: take that when the game is played on a phone held upright too, for its picture shows no more to each side, and a hint shouldn't speak of somebody who isn't in it.
+- **Give it all walls that hide, doors too.** The solid that a thing is made of doesn't hide it. So the place of a notice is on the wall and not in it. Ground made of triangles and hills aren't looked at.
+- **Seen from outside:** `kit.focus().from_outside()` and `kit.ray(g.hero.at.plus(kit.UP.times(1.5)), kit.way_of(g.hero_yaw, 0.0))`. Then the way the hero faces counts, not the camera, and not how high or low a thing lies.
+- **Reach** is measured as one stands, from the feet to the eyes: a coin on the floor before you is near, a bell on the gallery isn't.
+- **Several verbs:** each has its own key, `.can("open", USE, 1.5).can("listen", HEAR, 1.0)`. Of two on one key the first that can be done counts.
+- **Broad things:** `.broad(1.2)`, so that somebody who looks at the corner means them too. Doors have it already.
+- **Touch and gamepad** need nothing of their own: `.thumbs([USE])` gives a finger the key. So that a finger or a mouse can tap the hint itself, lay a button over it: `p.words.tap(.Bottom, 0.0, 8.0, 60.0, 8.5, USE, m.words(24))`.
+- **The words:** `m.words(24)` is "open cellar door", or "open" where that is longer than 24 letters, or "needs a key" from `.cannot("open", USE, 1.5, "a key")`: name what is missing, not a sentence. 24 letters of size 4.5 fit on a phone held upright. Which key somebody has set for an action the game can't know, so say it once at the beginning, if at all.
+- **While somebody reads or has a menu open** give `look` an empty list, and nothing is meant.
+- **A thing to take** needs nothing of the kit: it is in the list as long as it lies there. Without room in the bag: `.cannot("take", USE, 1.4, "room in the bag")`.
+- **A secret** has `.hidden()`: nobody is told of it, no hint shows it, and `Focus` never chooses it. Take that away when it is found.
+- **Doors**, `kit.hinge_door(jamb, 1.0, 2.1, 0.06, 0.0).bolted()` for a locked one, are "closed", "opening", "open", "closing", "blocked" or "locked". A locked one says "closed" and that one can open it until `use_by` has tried it: nothing tells more than the player knows. One that is used while it moves turns round. `step_by` waits for whoever stands in its way, so it never goes through anybody. For people who aren't walkers give it `kit.walker(at)`. Draw the leaf from `door.solid()`, or as a model from `door.hinge`, and the frame as a thing of its own: then `orc sense` knows that the leaf is this door.
+- **People** are "silent", and in a talk "listening", "thinking" or "speaking". `meet` and `end` make a talk; `g.baker.ends_beyond(far, 3.0)` ends it when the player has walked off. Whoever leaves before the answer has asked nothing. What others overhear is `kit.Noise`, in `sense.blood`.
+- **Saves:** `g.cellar.save("cellar", mut s)` and `g.cellar.load("cellar", s)`, the same for `kit.Talk`. `Focus` needs none: call `look` at the end of `load`.
+- **The model, the sound and every rule of the story are yours.** `use_by` says what happened, `door.slammed` when it falls shut.
 
 ## Locks
 
@@ -363,10 +501,42 @@ fn asks(g: Self) -> str { g.baker.question() }
 - `g.baker.line()` is the last answer until the next one comes, for a line that stays on the screen. Give it room: a voice may say more than you did.
 - `g.baker.remember("paid")` is something that the person knows from now on, eight things at most, and `forget` takes it back.
 - A whole small game with one person, her card and a play is `talking-person`. It lies in the engine's own repository, with the skill, among its `examples`; a game doesn't bring it along.
-- There is no line to type into yet. The player chooses among questions that you wrote, as in that example, each with a key or a button of its own.
 - **Several people:** each has a name and a `kit.Talk` of their own. Call `told` of each, and put what they ask one behind the other: `"${g.baker.question()}${g.smith.question()}"`.
 - **Saves:** `g.baker.save("baker", mut s)` and `g.baker.load("baker", s)`, also in the middle of a question, which is then asked again.
 - **Plays:** the pretended voice answers after a second, and so a play is the same every time. `voice silent` at the top of a play lets nobody answer, and then `tell answer baker 1 Two loaves today.` is the answer to the baker's first question, `tell answer baker 1` one without words. `voice none` gives the written lines after 0.7 seconds, as online. Try it with that, too: a game has to be good with the written lines alone. No rule may hang on `g.baker.voiced()`, which says whether the last line came from a voice.
+
+### A line to type into
+
+Beside your ready questions the player may ask anything in their own words, where somebody is there to answer:
+
+```blood
+// in `step`, before `g.baker.step()`; one question at a time, whether typed or ready
+if g.baker.left() { g.near = false }                       // Escape, or the cross beside the line
+if g.baker.typed() is .Some(words) {
+    g.baker.ask_free("talk", words, "Say that again?")
+} else if i.pressed(BREAD) && !g.baker.waiting() {
+    g.baker.ask("bread", "Any bread left?", "One loaf.")
+}
+
+// in `draw`
+p.words.field(.Bottom, 0.0, 4.0, 90.0, 4.0, g.baker, "Ask the baker anything")
+```
+
+The card needs a moment for it that is free. It has no `express`, for what the player says is answered and nothing of yours:
+```json
+"talk": { "free": true, "may": ["The shop is hers, and was her mother's before.", "She has a son, Tom, who drives the cart."] }
+```
+
+- **Hand `words` on as they are.** Don't sort them, don't count them as asked before, don't answer some yourself: somebody who gets a ready line for a real question feels unheard. Every sentence goes to the voice whole, 200 letters at most.
+- **`may` is all that this person openly knows**, up to 24 sentences: name, work, family, the place, what they like. What isn't there they don't know, so somebody without a son on the card has none. Several free moments are possible, `"talk"` and later `"talk_trusts"`, when they would say more by then.
+- **The third text is for when no answer comes**: "Say that again?", never something that could pass for one. `g.baker.lost()` is true then, so you can show it differently.
+- **Nothing in the game may hang on it**, neither on what was typed nor on what was answered. What has to happen hangs on a ready question.
+- `g.baker.hears()` says whether somebody is there. The line shows itself only then: in `orc open`, with a real voice or the pretended one. In a published game there is nobody, and no more in the middle of a game when the day's limit is reached; then the ready questions are all there is, so a game must be whole with them alone. The pretended voice can't answer what is typed, and says so.
+- **A way out, always:** Escape and the cross are the engine's. A typed question under way is let go by itself; a ready one goes on. Give a ready goodbye as well.
+- Draw the line also while the person thinks. Whoever types keeps it then, and Enter sends nothing until the answer was said. Enter goes into the line if the game has no action on it, and so does a click. While it has the keys the game gets none.
+- **On a phone** the keyboard takes half of the picture, and all that is fixed to the bottom moves up above it. `g.baker.typing()` is true meanwhile: leave out what isn't needed. We tried it in a browser that plays a phone, and on no real one.
+- Ready questions for a mouse and a finger: `p.words.tap(.Bottom, 0.0, 17.0, 90.0, 8.5, ASK, "Any bread left?")` makes that place a button for the action `ASK`; draw its text there yourself. Lay them lower when `g.baker.hears()` is false, or a published game has a gap where the line was. With `.touch()` in `about` the game can be played on a phone.
+- In a play: `type baker How old are you?` and `leave baker`.
 
 ### A real voice
 
@@ -397,6 +567,7 @@ Two kinds of files in `talk/`, beside `game/`. They never go into the game, its 
 - `express` is what your written line means: the voice has to get it across. `may` are the only facts it may add. `never` are words that must not come up yet: an answer with one of them is thrown away. `samples` show how this person talks, and in which language.
 - **What a person hides doesn't belong into a moment where it is still hidden.** A model can't be talked out of what it was never told. But it is no safe: whoever can program can ask for any moment of a card.
 - `orc check` reads the cards, and looks whether every moment that your kept plays ask for is on them.
+- They remember the last eight things that were said, as far as there is room, until the game begins anew or the page is loaded again. An answer that never came isn't among them.
 - An answer that is too long, has stage directions, an address or a forbidden word, or falls out of its role is thrown away and asked for once more, and then the written line is said. No filter finds everything: what may never happen must not hang on it.
 
 **What a person has to do, and no agent for them:** it is their key and their money. An agent asks before it runs `orc talk try --yes` or `orc talk limit`, shows the two sums that `orc talk try` names, the usual one and the very worst, and waits for the answer. It never gives that yes by itself.
@@ -426,6 +597,20 @@ if bag.at(col, row) is .Some(item) {
 ```
 
 The first fit goes across each row before trying a quarter turn. A blocked move leaves the bag untouched. Use `bag.save(mut s, "bag")` and check `bag.load(saved, "bag")` before accepting the save. The game supplies the bag size. A damaged save or an item that no longer fits leaves the old bag in place.
+
+## A bag of stacked slots
+
+Start with `kit.inventory(12)` for up to 256 slots. Item 0 is empty. `add` fills matching stacks that still have room, then empty slots, and gives back what did not fit. `take` is all or nothing. Names, icons, prices and how the slots are drawn stay with the game.
+
+```blood
+let bag = kit.inventory(12)
+bag.step_cursor(4, if i.pressed(RIGHT) { 1 } else if i.pressed(LEFT) { -1 } else { 0 },
+    if i.pressed(DOWN) { 1 } else if i.pressed(UP) { -1 } else { 0 })
+if i.pressed(CLICK) && kit.over(i.now, sx, sy, 10.0, 10.0) { let _ = bag.select(idx) }
+if bought && bag.take(COIN, 5) { let _ = bag.add(POTION, 1, 10) }
+```
+
+Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty. So does one with more slots than the bag has, with a stack above the last number or an item above the one before it: once somebody has saves of your game, never make the bag smaller and never lower those two.
 
 ## Saves
 
@@ -486,6 +671,25 @@ if ended.contains(cold) { g.warm = true }
 
 `.Refresh` keeps the longer time and stronger effect, `.Stack` adds both up to the new limits, and `.Ignore` leaves a running effect alone. Up to 64 tags can run together. Save with `g.fx.save("fx", mut s)`, restore with `g.fx.load("fx", s, 64, 90, 1.0)` for at most 64 tags, 90 steps and strength 1. A prefix is a field name up to 52 bytes long.
 
+## Skill trees
+
+Keep `tree: kit.SkillTree` in the game, made once in `start` from the nodes that never change. Spend points, then ask whether a node can unlock:
+
+```blood
+let tree = kit.skill_tree([
+    kit.SkillNode { id: SWIFT, cost: 1, max_rank: 3 },
+    kit.SkillNode { id: DASH, cost: 2, need: [SWIFT] },
+    kit.SkillNode { id: BLINK, cost: 3, need: [DASH] },
+])
+tree.grant(4)
+if i.pressed(UNLOCK) && tree.unlock(g.cursor_node) { s.play(.Pass, kit.How {}) }
+let speed_bonus = 1.0 + tree.rank(SWIFT).to_f32() * 0.1
+```
+
+A node needs every `need` id already unlocked, and every `excludes` id still at rank 0. `refund` gives the cost back unless a child would be left without its parent. `reset_all` returns every spent point. At most 256 nodes, first id wins if two share one. Save with `tree.save("tree", mut s)` and restore with `tree.load("tree", saved, 99)`. A save that unlocks a child without its parent, two peers that shut each other out, a rank above `max_rank`, or more ranks than there are nodes is thrown away: ranks and points are 0 then.
+
+Once somebody has saves of your game, **add new nodes only at the end of the list**. An older save then keeps its ranks and points, and the new nodes begin at 0. Ranks are kept by place, so never reorder nodes or take one out, and don't lower a `max_rank` or add a `need` or `excludes` to an old node: a rank would go to another node, or the whole save be thrown away.
+
 ## Controls on the live page
 
 Open **Controls** in the bottom right corner with a click, Tab and Enter, or Select on a standard gamepad. Play pauses. Choose a key or button beside an action and press its replacement. A key replaces the whole list for that action. Two actions can share a key. Escape cancels a change or closes the panel. On a pad, move with the directions, choose with South and go back with East. Reset restores the game's choices. The button lies over the game's display, and `orc see` doesn't show it: keep the outermost place in `.BottomRight` free.
@@ -507,6 +711,21 @@ if g.dash.step(i.pressed(DASH), g.rest == 0, 4) { g.dash_now() }
 ```
 
 The dash can start on the press or in the next four steps. It starts only once. Another press starts the wait over. Use `pressed` so holding the key doesn't keep asking. Set `g.dash.left = 0` to forget the press.
+
+### Combos and timed prompts
+
+`kit.combo` watches for an ordered list of action indices, with at most that many steps between presses. `kit.press_prompt` waits for one press. `kit.struggle` fills a bar by mashing, or by holding when `hold_ok` is true. Draw the key and the bar yourself (`p.words.key`, `p.words.bar`); the kit only says `.Won`, `.Lost` or `.Active`.
+
+```blood
+let secret = kit.combo([UP, UP, DOWN, DOWN, LEFT, RIGHT], 30)
+let grab = kit.struggle(USE, 180, 0.14, 0.25, true)
+if g.secret.step(i) { g.god_mode = !g.god_mode }
+match g.grab.step(i) {
+    .Won => { g.grabbed = false }
+    .Lost => { g.grabbed = false }
+    .Active => {}
+}
+```
 
 ## Radar and hits
 
@@ -659,7 +878,7 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 - For a motor behind a wall, take the camera's place as `ear` (`let ear = g.eye.seen(1.0).at` for a follow camera). Call `s.hold(.Engine, kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 }))` every step. One ray decides. Give it the walls and shut doors. Leave out posts and furniture, and the motor's own box or it will muffle itself. As `open` goes from 0 to 1, a nearby door lets through 30 to 60 percent of the level and raises the cutoff from 700 to 2600 Hz. A clear ray leaves the sound alone. The page glides between steps.
 - To stop a sound early, give its source a number. Start it with `s.play(.Hit, kit.How { who: .Some(7) })`. Later, `s.hush(7)` fades out all earlier plays with that number, even in the same step. Other sources, notes and loops keep going.
 - Several loops of one name: give each a number, `who: .Some(k)`. Without it hold them in the same order each step, the lasting ones first: the page tells them apart by it.
-- The same sound twice in a step is heard once, the louder one, but each `s.note` is heard. More than 64 in a step is a fault.
+- The same sound twice in a step is heard once, the louder one, unless each has a `who` of its own. Each `s.note` is heard. More than 64 in a step is a fault.
 - Hand it on as `mut s` where a part of the game asks by itself. It never changes a play.
 - `about` changes one, `.retune(.Hit, kit.Tone { like: .Hit, pitch: 0.8, body: 0.9 })`, or adds one, `.sound("gate", kit.Tone { like: .Pass, bright: 0.8 })`, which is then `.Own(0)`. `like` has to be said each time, and a loop stays a loop. A `Tone` has `pitch`, `long`, `bright`, `body`, `rough`, `room` and `seed`.
 - **Files of your own**, .wav or .mp3 below `assets/`: `.sound_file("gate", "gate.wav")`, and for a loop `.loop_file("rain", "rain.wav")`. They are `.Own(k)` too, counted together with `.sound(..)` in the order in which they stand. Take a .wav for loops: many an .mp3 begins with a short silence. A long loop such as music is too big for that, so give an .mp3 a tenth of a second more before (its end) and behind (its beginning), and say which part goes round: `.loop_part("music", "music.mp3", 0.12, 55.38)`, from 0.12 s on, 55.38 s long. ffmpeg makes such a file from a loop of 55.38 s: `ffmpeg -stream_loop 2 -i loop.wav -ss 55.26 -t 55.62 -c:a libmp3lame -q:a 2 music.mp3`. Hold music in every step, on the title and after the end too, with a small `loud`. One piece is enough: a minute in stereo takes 23 MB of memory, and two parts of one file take it twice. A file sounds the same each time, so give steps from one a `pitch` of their own. **Each needs its line in CREDITS.md** before `orc publish` takes the game: `- assets/rain.wav: WHO MADE IT, WHERE FROM, LICENCE`. If you don't know, don't guess: ask whoever brought the file, or take it out.
@@ -712,6 +931,27 @@ for shot in mut g.shots {
 
 Pass `.None` for straight flight. Remove inactive shots after handling impacts and fuel expiry. In `draw`, use `seen_at`, `seen_turn` and `p.trail(shot.trail, 0.1, ink, 1.0)`.
 
+## What things say of themselves
+`orc sense` tells in words what the player has before them, in every game. It knows a thing by the name of its file (`birch_a.glb` is a birch) and a shape of your own by `mesh.called("bridge")` in `meshes`. A box is only a box to it. What a thing is, what state it is in and what one can do with it, only the game can say:
+
+```blood
+fn senses(g: Self, mut s: kit.Senses) {
+    s.me(g.hero.at, g.eye.yaw)
+    let door = kit.sensed("cellar door", DOOR, 2.0).is_now(if g.open { "open" } else { "closed" })
+    s.thing(if g.key { door.can("open", USE, 1.5) } else { door.cannot("open", USE, 1.5, "a key") })
+    s.thing(kit.sensed("loose stone", STONE, 0.4).hidden())
+}
+```
+
+Then `orc sense walk --do "open cellar door"` walks there, turns to it, presses the key of `USE` and says what changed.
+
+- **Never say more than the player could know.** A locked door is "closed" until somebody has tried it. What they aren't to know gets `.hidden()`: only `orc sense --all` tells it, for tests.
+- `at` is the foot of the thing, where it is drawn. Each name is there once: "left lever", "right lever".
+- The verb is one word, and the last number is from how near it works, in metres: over the floor, and up or down only what is missing between feet and eyes, foot and top. So a bell on a gallery is out of reach. Use the same rule in `step`, best in one function that both ask, or the text says what isn't so.
+- Say what matters for the rules, and not each stone. Nobody asks in a step or for a picture, so it costs a player nothing, and it can't change the game.
+- It is for whoever builds and tests the game. For somebody IN the game who sees and hears, take `kit.Eyes` and `kit.Noise` in `sense.blood`.
+- Glass, crowds, signs, marks on things, what a monitor shows and what has a painter of its own aren't told, and a figure counts as a slim box. `orc sense` says so each time under "Not sure here". Leaves count as closed: of what stands behind a bush it says "at most 60 % of it behind birch, not sure".
+
 ## Checks
 ```sh
 node tools/test-packages.mjs kit plain # with the pinned compiler
@@ -742,7 +982,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - What a hand holds is a thing like any other, with its own size in metres.
 - However many figures there are of one file, each of its parts, a mesh with one material, is one draw. Each figure is posed anew in every picture, so a crowd costs the processor and not only the graphics card. Small ones, lower than about 7 % of the picture, share a pose if they only play the same clip at the same moment: a far crowd costs less than half.
 
-**Marks on solids.** Try `p.decal(kit.Decal { at: kit.Vec3 {}, kind: .Footprint, size: kit.vec3(0.22, 0.25, 0.34), color: kit.rgb(0x453224) })`. The box projects onto opaque surfaces inside it. Splashes, footprints, treads and puddles fade on steep sides. Give the whole width, depth of projection and length in metres. A side of zero or less leaves no mark. Turn its up towards the surface normal with `turn`. Keep the depth small to avoid marking the other side of a wall. A mark still shows with the eye inside the box. Only the sun and sky light a mark, so it can look almost black in a room lit by lamps. The box marks figures too, so keep it shallow where people walk.
+**Marks on solids.** Say `fn decals() -> bool { true }` in `impl kit.Game`, then try `p.decal(kit.Decal { at: kit.Vec3 {}, kind: .Footprint, size: kit.vec3(0.22, 0.25, 0.34), color: kit.rgb(0x453224) })`. The box projects onto opaque surfaces inside it. Splashes, footprints, treads and puddles fade on steep sides. Give the whole width, depth of projection and length in metres. A side of zero or less leaves no mark. Neither does one that has faded away, and one outside the picture costs next to nothing. A wet floor doesn't mirror marks. Turn its up towards the surface normal with `turn`. Keep the depth small to avoid marking the other side of a wall. A mark still shows with the eye inside the box. Only the sun and sky light a mark, so it can look almost black in a room lit by lamps. The box marks figures too, so keep it shallow where people walk.
 
 Choose `.Splat`, `.Footprint`, `.Tread`, `.Scorch`, `.Crack` or `.Puddle`. Set `seed` for variation and `fade` from 1 to 0 as a mark wears away. Keep and age marks in the game. Draw at most 2048 per picture, oldest first. To avoid a pause when the first mark appears, put one out of sight in the opening picture.
 
@@ -754,16 +994,19 @@ Choose `.Splat`, `.Footprint`, `.Tread`, `.Scorch`, `.Crack` or `.Puddle`. Set `
 
 `Limestone` and `Leaves` are more than that: the engine brings real pictures of them, made with Bloodshot, and lays them on every box, ball, column, own shape and material of that name, two metres and one metre large, without a seam. There is nothing to load or to name. Equal things side by side show the same spots; `seed: 1`, `seed: 2` and so on give each another part of the picture, so keep the number with the thing. `p.pictured = false` brings the worked-out patterns back.
 
-**Wear:** what has happened to a thing: burnt, wet, frozen, cut. Set it anew in every `draw`, from numbers that the game keeps:
+**Harm:** what has happened to a thing: burnt, wet, frozen. The game says once that it uses it, in `impl kit.Game` like `figures`, and sets it anew in every `draw`, from numbers that it keeps:
 ```blood
-p.add(kit.Thing { shape: .Model(0), at, wear: kit.Wear { burnt: g.burnt, embers: g.embers, from: kit.vec3(0.0, -0.5, 0.0), reach: 1.2 } })
+fn harms() -> bool { true }
+// in draw
+p.add(kit.Thing { shape: .Model(0), at, harm: kit.Harm { burnt: g.burnt, embers: g.embers, from: kit.vec3(0.0, -0.5, 0.0), reach: 1.2 } })
 ```
-- `burnt` goes from 0 over brown and black to charcoal at 1, from the place `from` as far as `reach` metres, both in the thing's own axes; `reach: 0.0` is everywhere at once. `embers` lets what is burnt glow. It lights nothing: put a `kit.Lamp` beside it, and flames and smoke as sprites.
+- `burnt` goes from 0 over brown and black to charcoal at 1, from the place `from` as far as `reach` metres, both in the thing's own axes. Leave `reach` out and it burns everywhere at once. A fire that spreads has a `reach` that grows from 0.01: `reach: std.f32.max(0.01, g.fire_age * 0.4)`. Below 0 nothing burns yet, and 0 is everywhere. `embers` lets what is burnt glow. It lights nothing: put a `kit.Lamp` beside it, and flames and smoke as sprites.
 - `wet` from 0 to 1 soaks into wood and hide, runs down in the grain and hangs in drops on metal and tusk; `frost` from 0 to 1 begins on edges, on tips and on what looks up. Rain that puts out a fire: `embers` down while `wet` goes up.
-- `cut: .Some(kit.Gash { from, to })` is one blow of a blade that flies along +z, so against a model's front, which looks to -z (`into` for another way). It marks what the blade can have met near that line, and is newer than the fire. The outline of the thing stays whole.
 - **Name the materials** of a model: wood, iron or steel, hide or leather or cord, tusk or bone or horn, reed or straw, stone or clay. Each burns in its own way. Without a name, what the file says is metal takes it as metal and all else as wood, whose grain runs upwards in the file. In a material without any picture only the names of `stuff` count (wood, metal, stone, cloth and so on); hide and tusk burn like wood there.
 - It is the look alone. Nothing spreads by itself, nothing in the game changes, and figures, glass and cutouts don't take it.
-- The first worn thing brings a shader of its own. If that must not happen in the middle of a fight, draw one worn thing in the first picture.
+- Its shaders are made beside the game, from the second picture on, so the game doesn't wait for them when the first thing burns. In the first second or two a thing may still be drawn unharmed; what the very first picture shows harmed is waited for. Without `harms` a game has nothing of all this to load, and a thing with `harm` is an error that says what to write. What a figure holds is drawn unharmed then, without that error.
+- With `p.painted_light` it is lit like everything else. Leaves of trees with seasons don't take it.
+- One picture shows at most about 4,000 harmed parts; more than that are drawn unharmed. A model has a part for each material with pictures.
 
 **Plants:** a hedge that is only a box with a pattern has the outline of a box. Make a rough body and grow leaves on it, both in `meshes`: `let body = ..` and `kit.leaves_on(body, kit.Leaf { long: 0.25, many: 60.0 }, 7)`. Draw the body with `stuff: .Leaves` in a dark green, the leaves at the same place with `stuff: .Leaves`, `thin: true`, `color: kit.rgb(0xFFFFFF)` and `casts: false`: the body throws the shadow, and the sun shines through the leaves. `kit.ivy_along(mut m, path, out, leaf, seed)` grows ivy along a wall, `kit.tuft(..)` grass in a joint or on a meadow. A leaf is two triangles (`fine: true` makes it four, rounder, for what stands right in front of the camera), and one call grows at most 200,000 of them. So make a second mesh for what is far away, with leaves twice as long and a fifth as many, and make a long hedge out of several pieces, so that those out of sight cost less.
 
@@ -800,6 +1043,12 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 **A corner's own colour:** `m.painted(at, normal, kit.rgb(0x4F7233).light())` instead of `m.corner(at, normal)`; it is multiplied with the thing's `color`.
 
 **A helper for an own shape** is a `fn` beside the one that builds it, not a closure in a `let`, which cannot use the local values of the function around it: `priv fn at(first: u32, wide: u64, row: u64, col: u64) -> u32 { first + (row * wide + col).to_u32() }`, called as `m.join(at(first, wide, r, c), ..)`. More in `../docs/blood.md`, point 14.
+
+**Changing a mesh:** Say `fn meshes_change() -> bool { true }` in `impl kit.Game` and reserve a place in `meshes` (an empty `kit.Mesh.new()` works). Once a shape changes, give its current mesh in **every** `draw`, even if it goes back to its starting shape. Steps can pass without a draw, and a picture may be skipped while a file loads. Keep the mesh in the game and change collision in `step`.
+
+`p.update_mesh(0, m)` replaces `.Own(0)` before shadows and reflections. The last change in a picture wins. An empty mesh hides it. To skip sending the same bytes to the card again, use `p.update_mesh(0, m, version)`. Give each different shape at that index a different nonzero `u64` number, including after a restart. Zero or no number always sends it.
+
+Keep meshes small (65536 corners at most). In one WebAssembly run, building a moving grid of 4096 corners and writing the drawing commands took 5 ms on average over 30 draws, 39 ms on the first draw. This excludes the graphics card.
 
 **Which mesh is which:** `.Own(3)` is the fourth in `meshes`: its number is its place. New ones go to the end, because one put in the middle moves all others. There may be hundreds, and one with nothing in it does no harm: it isn't drawn. What costs time is how many different ones are in one picture, for each is a draw of its own, and how many triangles they have.
 
@@ -839,11 +1088,11 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
-**Live monitors.** `p.screen(kit.Screen { at: kit.vec3(0.0, 1.5, -3.0), camera: kit.camera(kit.vec3(8.0, 3.0, 0.0), kit.vec3(8.0, 1.0, -4.0), 50.0), scanlines: 0.25 })` shows opaque things, figures and sky, without other screens. Place it like a sign. The camera uses `wide / high` (0.8 by 0.45 metres by default). Set `tint` and `glow` for a coloured or brighter display. The nearest four facing you within `reach` (25 m) and in view are drawn, in picture order for a tie. Each costs another view at 256, 384 or 512 pixels per side. Its camera shares the main view's lamps (up to 16), sun shadows and level of detail. A distant room can lose lamps and lie beyond the sun's shadow maps. Set `p.shadow_reach` (4 to 64 metres) to extend their reach. Only the members of a crowd nearest the player appear. For a remote camera use `p.actor`. The monitor shows no glass, signs, particles or marks from `p.decal`. Where the sea would be it shows the bottom or the sky, and wet floors look dry. Wet floors do not reflect the monitor. It casts no light of its own. Use `p.lamp` to light the room around it. Up close, edges in the feed can look stepped. To prepare the shader before play, put a screen in the first picture, even out of view.
+**Live monitors.** With `fn monitors() -> bool { true }` in `impl kit.Game`, `p.screen(kit.Screen { at: kit.vec3(0.0, 1.5, -3.0), camera: kit.camera(kit.vec3(8.0, 3.0, 0.0), kit.vec3(8.0, 1.0, -4.0), 50.0), scanlines: 0.25 })` shows opaque things, figures and sky, without other screens. Place it like a sign. The camera uses `wide / high` (0.8 by 0.45 metres by default). Set `tint` and `glow` for a coloured or brighter display. The nearest four facing you within `reach` (25 m) and in view are drawn, in picture order for a tie. Each costs another view at 256, 384 or 512 pixels per side. Its camera shares the main view's lamps (up to 16), sun shadows and level of detail. A distant room can lose lamps and lie beyond the sun's shadow maps. Set `p.shadow_reach` (4 to 64 metres) to extend their reach. Only the members of a crowd nearest the player appear. For a remote camera use `p.actor`. The monitor shows no glass, signs, particles or marks from `p.decal`. Where the sea would be it shows the bottom or the sky, and wet floors look dry. Wet floors do not reflect the monitor. It casts no light of its own. Use `p.lamp` to light the room around it. Up close, edges in the feed can look stepped. To prepare the shader before play, put a screen in the first picture, even out of view.
 
 **In-world text:** `p.sign(kit.Sign { at, turn, wide: 0.6, high: 0.2, color: kit.rgb(0xE6F5FF), back: .Some(kit.rgb(0x0B1520)), glow: 1.2, text: "101.3 kPa" })` puts a depth-tested text surface in 3D space, for cockpit gauges, airlock readouts and panel labels. At rest (`Turn {}`) it stands upright facing `+z` with right along `+x` and up along `+y`; set `at` a few millimetres in front of its panel. Opaque geometry in front of it occludes it cleanly, and every character uses the same tabular advance width so live numeric readouts never jitter. `size: 0.0` fits the text inside `wide` and `high`. Printable ASCII (32..126), newlines and `°` are drawn; any other character shows as `?`. More than 16,000 letters and panels in one picture stops the game. `back` isn't lit by the room's light, so a pale one shines in a dark hall; a sign below the sea's surface is drawn over the water without its colour, and signs aren't mirrored in a wet floor.
 
-**Screen filters.** In `draw`, set `p.filter = .Some(kit.ScreenFilter { vignette: 0.8, vignette_color: kit.rgb(0x901818), desaturate: 0.5 })` for red edges and faded colours. Each strength runs from 0 to 1. Use `tint_mix` to wash the whole picture in `tint`. Set `night_vision` to brighten dim light in that colour (white gives green night vision), or `raindrops` for drops on the lens. They run with `p.time`. With `p.calm` they stay still and bend light less, and night vision has no grain. Words and boxes keep their colours. Leave `Picture.filter` at `.None` for the usual picture.
+**Screen filters.** Say `fn filters() -> bool { true }` in `impl kit.Game`. In `draw`, set `p.filter = .Some(kit.ScreenFilter { vignette: 0.8, vignette_color: kit.rgb(0x901818), desaturate: 0.5 })` for red edges and faded colours. Each strength runs from 0 to 1. Use `tint_mix` to wash the whole picture in `tint`. Set `night_vision` to brighten dim light in that colour (white gives green night vision), or `raindrops` for drops on the lens. They run with `p.time`. With `p.calm` they stay still and bend light less, and night vision has no grain. Words and boxes keep their colours. Leave `Picture.filter` at `.None` for the usual picture.
 
 **Light and air:** `sun` (where it stands), `sun_color`, `sky` (straight up), `horizon`, `shade` (how much light comes from everywhere: 0.15 in space, 0.45 on a clear day, 0.8 under clouds at noon), `haze`, `clouds`, `exposure`, `bloom`, `vivid` (1: darker darks and fuller colours), and mist that lies low: `mist`, `mist_level`, `mist_high`. Below `mist_level` it gets thicker still, up to 20 times: put the level on the lowest ground one sees. In space: `stars: 1.0`, `nebula: 0.7` with `nebula_color`, dark `sky` and `horizon`. A night on the ground: `shade: 0.3`, `sun_color` 0x4A5F8C as the moon, `sky` 0x060A18, `horizon` 0x141D33, `stars: 0.7`, and lamps for what matters. In a closed room `sun_color` 0x000000: then the sun's shadows aren't worked out at all, and `sky` and `horizon` are the colour of the room's own dim light, not of the sky outside.
 

@@ -282,10 +282,12 @@ test('after a lost card a save that crashes the game is still found out', async 
 });
 
 test('no second card for the lower quality, and one that is lost while the game begins again: it never stays at the loading page', async () => {
-  const short = await visit({ before: async (page) => { await cardsOf(page, [2]); await page.addInitScript(() => { const pop = GPUDevice.prototype.popErrorScope; GPUDevice.prototype.popErrorScope = async function own() { await pop.call(this); return new GPUOutOfMemoryError('out of space'); }; }); } });
+  const short = await visit({ before: async (page) => { await cardsOf(page, [2, 3, 4, 5, 6]); await page.addInitScript(() => { const pop = GPUDevice.prototype.popErrorScope; GPUDevice.prototype.popErrorScope = async function own() { await pop.call(this); return new GPUOutOfMemoryError('out of space'); }; }); } });
   try {
     assert.ok(await until(short.stopped), 'it says so');
-    assert.match(await short.page.locator('#stop').innerText(), /can’t start/);
+    // The page asks for it five times. Then it says what it found, and not what was wrong with the first one.
+    assert.match(await short.page.locator('#stop').innerText(), /without the graphics card/);
+    assert.equal(await short.page.evaluate(() => window.cards), 6);
     assert.equal(await short.page.locator('#loading').count(), 0);
   } finally { await short.close(); }
   const v = await visit({ before: (page) => cardsOf(page) });
