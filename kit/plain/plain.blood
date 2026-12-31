@@ -131,6 +131,7 @@ struct Painter {
     mirror: Mirror = Mirror {}
     targets: Vec<Target> = []
     screens_ready: bool = false
+    walls_ready: bool = false
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
@@ -771,6 +772,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let more = std.bytes.Bytes.new()
     let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
     let screens = p.screens(picture, camera, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more)
+    let walls = p.walls(picture, camera, aspect, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more)
     p.send_wears(rows.view_of())
     others.send(mut p)
 
@@ -839,6 +841,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
     for v in screens.1 { p.paint_view(others, v, sky) }
+    for v in walls.1 { p.paint_view(others, v, sky) }
     if mirrors { p.paint_mirror(others, picture, frame.view_of(), in_floor, aspect, floor, sky) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
@@ -851,6 +854,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.draw_things(shown, THING)
     others.light(camera, mut p)
     if screens.0 > 0 { p.show_screens(screens.0) }
+    if walls.0 > 0 { p.show_walls(walls.0) }
     // only where nothing else is
     p.paint_sky(sky)
     p.out.end_pass()

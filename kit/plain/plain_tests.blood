@@ -1636,3 +1636,89 @@ test "live screens see from their own eye, nearest four first and ties in order"
     q.painted_light = false
     assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
 }
+
+test "a wall mirror turns the eye over the plane and reverses right" {
+    let c = kit.Camera { at: kit.vec3(0.0, 0.0, 3.0) }
+    let r = wall_eye(c, kit.vec3(0.0, 0.0, 1.0), 3.0)
+    assert r.at.z == -3.0 && r.ahead.z == 1.0 && r.right().x == -1.0
+    let n = kit.vec3(0.6, 0.0, 0.8)
+    let t = wall_eye(c, n, c.at.dot(n))
+    assert (t.ahead.dot(n) + c.ahead.dot(n)).abs() < 0.00001
+    assert (t.ahead.x - 0.96).abs() < 0.00001 && (t.ahead.z - 0.28).abs() < 0.00001
+}
+
+test "only two wall mirrors in sight paint another view, none on low" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.vec3(0.0, 0.0, 3.0) }
+    // Sun cascades need not repaint on every frame.
+    q.sun_color = kit.rgb(0)
+    let base = of(painted(mut p, q, 640, 360), OP_PASS)
+    assert p.targets.is_empty() && !p.walls_ready
+    q.mirror(kit.WallMirror { at: kit.Vec3 {}, turn: kit.turn_about(kit.UP, 3.14159265) })
+    q.mirror(kit.WallMirror { at: kit.Vec3 {}, reach: 2.0 })
+    q.mirror(kit.WallMirror { at: kit.vec3(10.0, 0.0, 0.0) })
+    assert of(painted(mut p, q, 640, 360), OP_PASS) == base
+    assert p.targets.is_empty() && !p.walls_ready
+    q.mist_level = 1.0
+    let tilt = kit.turn_about(kit.RIGHT, 0.5)
+    q.mirror(kit.WallMirror { at: kit.Vec3 {}, turn: tilt, crack: 1.01 })
+    for z in [-2.0f32, 1.0] { q.mirror(kit.WallMirror { at: kit.vec3(0.0, 0.0, z) }) }
+    let live = painted(mut p, q, 640, 360)
+    assert of(live, OP_PASS).len() == base.len() + 2 && p.targets.len() == 2
+    assert p.targets[0].size == (320u32, 180u32)
+    let n = tilt.apply(kit.vec3(0.0, 0.0, 1.0))
+    let reflected = wall_eye(q.camera, n, n.dot(q.camera.at))
+    let fog = std.f32.from_bits(of_id(live, WALL_TARGETS + VIEW_IDS + 3)[3 + 31])
+    assert (fog - (q.mist_level - reflected.at.y)).abs() < 0.00001
+    assert std.f32.from_bits(of_id(live, WALLS)[3 + 31]) == 1.0
+    q.painted_light = true
+    let changed = painted(mut p, q, 400, 300)
+    assert p.targets[1].size == (200u32, 150u32)
+    assert !of(changed, 11).any({ w => w[0] == WALL_PIPELINE })
+    let first = Painter.new(1)
+    first.own_light.first = true
+    first.prepare([])
+    first.prepare_walls()
+    // The box is behind the player and only shows in the reflection.
+    q.box(kit.vec3(0.0, 0.0, 5.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFF0000))
+    let opening = painted(mut first, q, 640, 360)
+    assert !of(opening, 11).any({ w => w[0] == WALL_PIPELINE })
+    assert of(opening, 13).any({ w => w[0] == OWN_LIGHT + PIPELINES + THING_ALONE })
+    q.painted_light = false
+    assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
+    q.screen(kit.Screen { at: kit.vec3(1.0, 0.0, 0.0), camera: q.camera })
+    let both = painted(mut first, q, 640, 360)
+    assert first.targets.len() == 3 && of(both, OP_PASS).len() == base.len() + 3
+    q.screens.clear()
+    let low = ready([])
+    let used = [w[0] for w in of(painted(mut low, q, 640, 360), 13)]
+    assert low.targets.is_empty() && one_of(WALL_PIPELINE, used)
+}
+
+test "two wall mirrors have their own wear groups beside four screens and a mark" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = both_boxes()
+    q.camera = kit.Camera { at: kit.vec3(0.0, 0.0, 4.0) }
+    q.decal(kit.Decal { at: kit.UP })
+    for x in [-1.0f32, 1.0] {
+        q.mirror(kit.WallMirror { at: kit.vec3(x, 0.0, -1.0) })
+        for y in [-1.0f32, 1.0] {
+            q.screen(kit.Screen { at: kit.vec3(x, y, 0.0), camera: q.camera })
+        }
+    }
+    p.paint(q, 640, 360)
+    let made = Set.new<u32>()
+    let used = Set.new<u32>()
+    for c in read(p.out.bytes()) {
+        if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+        if c.code == OP_FREE { assert made.remove(c.words[0]) }
+        if c.code == 14 && c.words[0] == 0 { let _ = used.insert(c.words[1]) }
+    }
+    assert p.targets.len() == 6 && made.contains(DECAL_PIPELINE) && p.wrong.is_empty()
+    for id in [WALL_TARGETS, WALL_TARGETS + VIEW_IDS] {
+        assert used.contains(id + 6) && used.contains(id + 4)
+    }
+}

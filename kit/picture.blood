@@ -236,6 +236,24 @@ pub struct Screen {
     pub reach: f32 = 25.0
 }
 
+priv fn mirror_center() -> (f32, f32) { (0.5, 0.5) }
+
+/// A flat mirror facing +z at rest. Whole sizes and reach in metres.
+@derive(Copy, Eq, Show)
+pub struct WallMirror {
+    pub at: Vec3
+    pub turn: Turn = Turn {}
+    pub wide: f32 = 1.2
+    pub high: f32 = 1.8
+    pub tint: Color = Color { r: 235, g: 245, b: 242 }
+    pub bright: f32 = 0.95
+    pub rough: f32 = 0.0
+    pub crack: f32 = 0.0
+    /// Impact in the face, from top left (0, 0) to bottom right (1, 1).
+    pub crack_at: (f32, f32) = mirror_center()
+    pub reach: f32 = 18.0
+}
+
 /// Depth-tested text in 3D space: a cockpit readout, a wall gauge or a door label.
 /// At rest (`Turn {}`) it stands upright facing `+z` (towards a camera looking ahead along `-z`), with right along `+x` and up along `+y`.
 pub struct Sign {
@@ -376,6 +394,7 @@ pub struct Picture {
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
     pub screens: Vec<Screen> = []
+    pub mirrors: Vec<WallMirror> = []
     /// Depth-tested 3D text panels in the world.
     pub signs: Vec<Sign> = []
     pub decals: Vec<Decal> = []
@@ -422,6 +441,8 @@ pub fn Picture.tether(mut p: Picture, from: End, to: End, width: f32, color: Col
 pub fn Line.sprite(l: Line, from: Vec3, to: Vec3) -> Sprite { Sprite { look: .Spark, at: to, tail: from, size: l.width, color: l.color, bright: l.bright, fade: l.fade } }
 /// Draw one of the four nearest visible screens.
 pub fn Picture.screen(mut p: Picture, s: Screen) { p.screens.push(s) }
+/// Draw one of the two nearest visible mirrors.
+pub fn Picture.mirror(mut p: Picture, s: WallMirror) { p.mirrors.push(s) }
 
 /// A depth-tested text surface in 3D space: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
 pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
