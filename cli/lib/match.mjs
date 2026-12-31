@@ -137,7 +137,7 @@ export function measure(p, width, height, { horizon = 1 } = {}) {
 }
 
 /** How far apart two scenes of one mood mostly are, for each number: measured on our own games' pictures, each from several cameras. */
-export const SPAN = { light: 7, shadows: 8, lights: 7, litWarmth: 8, shadeWarmth: 8, tint: 4, colour: 5, spread: 4, skyLight: 8, skyWarmth: 8, skyColour: 8, height: 14, far: 5 };
+export const SPAN = { light: 7, shadows: 8, lights: 7, litWarmth: 8, shadeWarmth: 8, tint: 4, colour: 5, spread: 4, skyLight: 8, skyWarmth: 8, skyTint: 6, skyColour: 8, height: 14, far: 5 };
 
 const hex = (light) => `0x${light.map((c) => { const v = Math.min(1, Math.max(0, c)); return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0'); }).join('').toUpperCase()}`;
 const lightsOf = (colour) => [16, 8, 0].map((s) => LIGHT[(colour >> s) & 255]);
@@ -157,7 +157,9 @@ export function differences(game, target, look = null) {
   const exposure = look?.exposure, now = (c) => (c === undefined || c === null ? null : hex(lightsOf(c)));
   // What each setting does besides, tried one at a time: exposure moves the sky too, haze veils what is far, light from everywhere takes the
   // warmth away and leaves the brightness, and a low sun leaves the ground dark.
-  const skies = G.sky && T.sky, dl = t.light - g.light, still = skies && Math.abs(dl) > SPAN.light && Math.abs(T.sky.light - G.sky.light) < 0.2 * Math.abs(dl);
+  const skies = G.sky && T.sky, dl = t.light - g.light, up = skies ? T.sky.light - G.sky.light : 0, still = skies && Math.abs(dl) > SPAN.light && up * Math.sign(dl) < 0.2 * Math.abs(dl);
+  // A brighter sky over a darker ground, or the other way round: exposure can only follow one of them, and nothing else moves the whole sky as well.
+  const split = still && Math.abs(up) > SPAN.skyLight, skyStep = split ? Math.min(3, Math.max(0.33, (lightOf(T.sky.light) + floor) / (lightOf(G.sky.light) + floor))) : 1;
   const scale = (m) => (m.far && m.ground?.clarity > 1 ? m.far.clarity / Math.max(4, m.ground.clarity) : null), [fg, ft] = [scale(G), scale(T)];
   const veiled = fg !== null && ft !== null && ft < fg * 0.85, nearer = Math.min(3, Math.max(1.2, (fg / Math.max(0.01, ft)) ** 1.5));
   const hazier = () => set('p.haze', 'nearer (a smaller number)', look?.haze, look?.haze ? Math.round(look.haze / nearer) : look?.haze === 0 ? 250 : null);
@@ -172,7 +174,7 @@ export function differences(game, target, look = null) {
     ...(dl < 0 && stands && stands[1] < stands[0] - 7 ? [sun('perhaps lower: the ground gets less of it')] : []),
     both ? everywhere(dl < 0 ? 'it makes the picture darker and lets the lit parts stand out' : 'it makes the picture brighter and lets the lit parts stand out less') : set('p.sun_color', `${dl < 0 ? 'darker' : 'brighter'}, for the sky fits already`, now(look?.sunColor)),
     ...(dl < 0 && !(stands && stands[1] < stands[0] - 7) ? [sun('perhaps lower')] : [])];
-  add('brightness', 'all but the sky', SPAN.light, g.light, t.light, `Your picture is ${g.light < t.light ? 'darker' : 'brighter'}`, [...land, set('p.exposure', `${more(step)}, about ${r2(step)} times what it is${step === times ? '' : ', a first step: go on from there'}`, exposure, exposure ? r2(exposure * step) : null)]);
+  add('brightness', 'all but the sky', SPAN.light, g.light, t.light, `Your picture is ${g.light < t.light ? 'darker' : 'brighter'}`, [...land, ...(split && land.length ? [] : [set('p.exposure', `${more(step)}, about ${r2(step)} times what it is${step === times ? '' : ', a first step: go on from there'}`, exposure, exposure ? r2(exposure * step) : null)])]);
   // With the brightness made even: how deep the shadows are, and how far the lit parts stand out.
   const [gd, td] = [as(g.steps[1]), t.steps[1]], deeper = gd < td;
   const vivid = look?.vivid;
@@ -199,7 +201,7 @@ export function differences(game, target, look = null) {
   const pale = g.colour < t.colour, even = skies && Math.abs(dl) < SPAN.light && Math.abs(skyLean) < 5;
   // The same sky and the same brightness, but colder and paler in the light and in the shade, or warmer and fuller: that is no other sun, which leaves the shade as it is.
   const veil = lw > 0 && !pale && veiled ? [hazier()] : even && lw * sw > 0 && Math.abs(sw) > 0.4 * Math.abs(lw) && lw > 0 === !pale ? [set('p.shade', lw > 0 ? 'up: more light from everywhere takes the warmth away' : 'down: less light from everywhere leaves the sun its warmth', shade, shade === undefined ? null : r2(Math.min(1, Math.max(0.02, shade + (lw > 0 ? 0.15 : -0.12)))))] : [];
-  add('warmth of the light', 'the lit parts', SPAN.litWarmth, G.lit.warmth, T.lit.warmth, `What is lit is ${lean(lw)}`, dark ? [set('the lamps\' `color`', `${lw < 0 ? 'warmer' : 'colder'}${look.lamp === undefined ? '' : ', here the strongest one\'s: turn the others the same way'}`, now(look.lamp), toward(look.lamp, G.lit, T.lit))] : [
+  add('warmth of the light', 'the lit parts', SPAN.litWarmth, G.lit.warmth, T.lit.warmth, `What is lit is ${lean(lw)}`, dark ? [set('the lamps\' `color`', `${lw < 0 ? 'warmer' : 'colder'}${look.lamp === undefined ? '' : ', here the strongest one\'s: turn the others the same way'}`, now(look.lamp), toward(look.lamp, G.lit, T.lit)), set('the things\' `color`', `${lw < 0 ? 'warmer' : 'colder'}, where the lamps no longer move it`)] : [
     ...veil, set('p.sun_color', lw < 0 ? 'warmer' : 'colder', now(look?.sunColor), toward(look?.sunColor, G.lit, T.lit)),
     ...(Math.abs(skyLean) > SPAN.skyWarmth && skyLean * lw > 0 ? [set('p.horizon', `${lw < 0 ? 'warmer' : 'colder'}, for its light falls on everything`, now(look?.horizon), toward(look?.horizon, G.low, T.low, false))] : []),
     set('p.daylight', `an hour nearer to ${lw < 0 ? 'sunset' : 'noon'}, if the game sets its light with it`)]);
@@ -210,12 +212,12 @@ export function differences(game, target, look = null) {
   const deep = [t, g][dt < 0 ? 0 : 1].warmth < -5;
   add('tint', 'all but the sky', SPAN.tint, g.tint, t.tint, `Your picture is ${deep ? (dt < 0 ? 'less of a deep blue' : 'more of a deep blue') : dt < 0 ? 'greener' : 'pinker'}`, [...(dark ? [] : [set('p.sun_color', deep ? (dt < 0 ? 'bluer' : 'less blue') : dt < 0 ? 'pinker' : 'greener', now(look?.sunColor), toward(look?.sunColor, G.lit, T.lit))]), ...(deep && !dark ? [] : [set('the things\' `color`', `${dt < 0 ? 'less green' : 'less red'}, the ground and the largest things first`)])]);
   add('fullness of colour', 'all but the sky', SPAN.colour, g.colour, t.colour, `Your colours are ${pale ? 'paler' : 'fuller'}`, [
-    ...(pale ? (vivid === 1 ? [] : [set('p.vivid', 'up', vivid, vivid !== undefined ? r2(Math.min(1, vivid + 0.5)) : null)]) : vivid === 0 ? [] : [set('p.vivid', 'down', vivid, vivid !== undefined ? r2(Math.max(0, vivid - 0.5)) : null)]),
+    ...(pale ? (vivid === 1 ? [] : [set('p.vivid', 'up', vivid, vivid !== undefined ? r2(Math.min(1, vivid + 0.5)) : null)]) : vivid === 0 ? [] : [set('p.vivid', 'down; the lit parts stand out less then', vivid, vivid !== undefined ? r2(Math.max(0, vivid - 0.5)) : null)]),
     set('the things\' `color`', `${pale ? 'fuller' : 'greyer'}, the ground and the largest things first`)]);
   const same = g.spread < t.spread;
   add('spread of colours', 'all but the sky', SPAN.spread, g.spread, t.spread, `Your colours lie ${same ? 'closer together' : 'further apart'}`, [set(same ? 'a second colour' : 'the things\' `color`', same ? 'one of its own for the lamps or for one large thing, against the colour of the light' : 'fewer different ones: all a little towards the colour of the light')]);
   if (skies) {
-    const lit = Math.abs(dl) > SPAN.light && !land.length ? step : 1, fresh = lit === 1 ? '' : ', meant for the new p.exposure';
+    const lit = split && land.length ? skyStep : Math.abs(dl) > SPAN.light && !land.length ? step : 1, fresh = lit === 1 ? '' : `, meant for ${exposure ? `p.exposure ${r2(exposure * lit)}` : 'the new p.exposure'}`;
     const ds = G.sky.light - T.sky.light, w = G.sky.warmth - T.sky.warmth, painted = look?.painted;
     const settings = painted ? [set('p.painted', ds < 0 ? '`bright` up' : '`bright` down')] : [
       set('p.horizon', `the sky low down, the far haze and some light on everything${fresh}`, now(look?.horizon), toward(look?.horizon, G.low, T.low, false, lit)),
@@ -225,8 +227,10 @@ export function differences(game, target, look = null) {
     if (!painted && gap(G.high, T.high) > gap(G.low, T.low)) settings.reverse();
     // Clouds are what makes a sky grey: a colour of its own would only be mixed into them.
     const grey = (a, b) => a.sky.colour < 10 && b.sky.colour > a.sky.colour + 8, clouded = painted || !(grey(T, G) || grey(G, T)) ? [] : [set('p.clouds', grey(T, G) ? 'more, the sky of the target is grey' : 'fewer, the sky of the target is no grey one', look?.clouds, look ? r2(Math.min(1, Math.max(0, look.clouds + (grey(T, G) ? 0.4 : -0.4)))) : null)];
-    add('brightness of the sky', 'the sky', SPAN.skyLight, G.sky.light, T.sky.light, `Your sky is ${ds < 0 ? 'darker' : 'brighter'}`, settings);
+    add('brightness of the sky', 'the sky', SPAN.skyLight, G.sky.light, T.sky.light, `Your sky is ${ds < 0 ? 'darker' : 'brighter'}`, split && land.length ? [set('p.exposure', `${more(skyStep)}, about ${r2(skyStep)} times what it is: let it follow the sky, and p.sun_color and p.shade the ground`, exposure, exposure ? r2(exposure * skyStep) : null), ...settings.map((x) => ({ ...x }))] : settings);
     add('warmth of the sky', 'the sky', SPAN.skyWarmth, G.sky.warmth, T.sky.warmth, `Your sky is ${lean(w)}`, painted ? [set('.sky(..) in about', 'another painted sky, one of that hour')] : [...clouded, ...settings]);
+    const st = G.sky.tint - T.sky.tint, blue = [T, G][st < 0 ? 0 : 1].sky.warmth < -5;
+    add('tint of the sky', 'the sky', SPAN.skyTint, G.sky.tint, T.sky.tint, `Your sky is ${blue ? (st < 0 ? 'less of a deep blue' : 'more of a deep blue') : st < 0 ? 'greener' : 'pinker'}`, painted ? [set('.sky(..) in about', 'another painted sky')] : settings.map((x) => ({ ...x })));
     add('fullness of the sky', 'the sky', SPAN.skyColour, G.sky.colour, T.sky.colour, `Your sky is ${G.sky.colour < T.sky.colour ? 'greyer' : 'fuller in colour'}`, painted ? [set('.sky(..) in about', 'another painted sky')] : [...clouded, ...settings]);
   } else if (Boolean(G.sky) !== Boolean(T.sky)) notes.push(`${T.sky ? 'The target shows a sky and yours shows none' : 'Your picture shows a sky and the target shows none'} that orc can find, so no sky is compared. ${T.sky || T.whole.light > 30 ? '' : 'The target is dark, and a night sky can\'t be told from the ground. '}Take a moment or a camera whose view is more like the target's.`);
   if (stands) {

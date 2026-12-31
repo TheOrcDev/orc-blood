@@ -101,7 +101,7 @@ test('match: the proposals fit together: each setting gets one, the sky is meant
   const parts = (c) => [c >> 16, (c >> 8) & 255, c & 255], apart = (a, b) => Math.max(...parts(Number(a)).map((v, i) => Math.abs(v - parts(b)[i])));
   // Only the exposure is another one: then the colours of the sky stay as they are.
   const dark = compare({}, { exposure: 0.45, seed: 5 }, look), sky = dark.differences.find((d) => d.what === 'brightness of the sky').settings;
-  assert.ok(apart(sky.find((s) => s.name === 'p.horizon').try, look.horizon) < 14 && sky.every((s) => /meant for the new p\.exposure/.test(s.how)), JSON.stringify(sky));
+  assert.ok(apart(sky.find((s) => s.name === 'p.horizon').try, look.horizon) < 14 && sky.every((s) => /meant for p\.exposure 0\.\d+/.test(s.how)), JSON.stringify(sky));
   const night = compare({}, { exposure: 0.05, seed: 5 }, look).differences.find((d) => d.what === 'brightness').settings.at(-1);
   assert.equal(night.name, 'p.exposure');
   assert.match(night.how, /a first step/);
@@ -111,6 +111,12 @@ test('match: the proposals fit together: each setting gets one, the sky is meant
   assert.ok(!dusk.differences.some((d) => d.settings.some((s) => s.name === 'p.sun_color' && /^brighter/.test(s.how))));
   // From a blue sky to an orange one: the way doesn't lead over green.
   const evening = compare({}, { sky: [0.9, 0.35, 0.08], horizon: [1, 0.5, 0.12], seed: 5 }, look).differences.find((d) => d.what === 'warmth of the sky').settings;
+  // A brighter sky over a darker ground: exposure follows the sky, and only that.
+  const split = compare({ sky: [0.1, 0.2, 0.4], horizon: [0.3, 0.35, 0.4] }, { sun: [0.2, 0.18, 0.15], shade: 0.1, sky: [0.4, 0.6, 0.9], horizon: [0.9, 0.95, 1], seed: 5 }, look), at = (what) => split.differences.find((d) => d.what === what).settings;
+  assert.ok(!at('brightness').some((s) => s.name === 'p.exposure'), JSON.stringify(at('brightness')));
+  assert.ok(at('brightness of the sky')[0].name === 'p.exposure' && at('brightness of the sky')[0].try > look.exposure, JSON.stringify(at('brightness of the sky')));
+  const violet = compare({}, { sky: [0.6, 0.12, 0.7], horizon: [0.8, 0.4, 0.8], seed: 5 }, look).differences.find((d) => d.what === 'tint of the sky');
+  assert.ok(violet.off > 1 && /greener|deep blue/.test(violet.says), JSON.stringify(violet));
   // What is further off goes first: high up or low down.
   const firstOf = (other) => compare({}, { ...other, seed: 5 }, look).differences.find((d) => d.what === 'warmth of the sky').settings[0].name;
   assert.equal(firstOf({ sky: [0.8, 0.35, 0.1] }), 'p.sky');

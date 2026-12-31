@@ -187,11 +187,11 @@ When the person has a picture of the mood they want, a photo, a painting or one 
 orc see win --at 9s --match ../target.jpg
 ```
 
-It names what differs, the biggest first, with the number of both pictures and the setting that most likely moves it: `p.exposure`, `p.sun`, `p.sun_color`, `p.shade`, `p.sky`, `p.horizon`, `p.haze`, `p.clouds`, `p.vivid`. It knows what these are now and proposes the next value, one for each setting. Where two points want to move the same one, the bigger goes first. A colour for the sky is meant for the new exposure, where the exposure is to change, too.
+It names what differs, the biggest first, with the number of both pictures and the setting that most likely moves it: `p.exposure`, `p.sun`, `p.sun_color`, `p.shade`, `p.sky`, `p.horizon`, `p.haze`, `p.clouds`, `p.vivid`. It knows what these are now and proposes the next value, one for each setting. Where two points want to move the same one, the bigger goes first. A colour for the sky is meant for the new exposure, where the exposure is to change, too. With a bright sky over dark ground let `p.exposure` follow the sky, and `p.sun_color` and `p.shade` the ground.
 
 1. **Choose a moment and a camera like the target's:** as much sky, as much ground, as much far away. Then keep both.
 2. Change the first one or two, run it again, and look at the picture each time. One setting moves several numbers, so never change all at once. A proposed value is a first guess and not the answer.
-3. It doesn't remember the last run. When a number hardly moved after one step, don't take the same step again: go to the setting behind "or".
+3. It doesn't remember the last run. When a number hardly moved after one step, don't take the same step again: go to the setting behind "or", or to the next point.
 4. Stop at "near enough", or when the number no longer falls. A game with other things in it doesn't get to 0, and doesn't need to.
 5. What sets the light may stand in more than one place: `p.daylight(..)` and a scene of its own set all of these at once. Change them where they are set last, or change the hour.
 
