@@ -136,15 +136,23 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 
   What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. For a player who wants less motion the shake is left out by itself and the stop stays.
 
-- **Slow motion:** the world takes fewer steps, each still 1/60 s, so a jump is as high at quarter speed. Aim can stay at full speed: call the camera every host step, and only the walker or an enemy inside `.Some`. `slow: kit.slowmo(0.25, 12)` in the struct, and then
+- **Slow motion:** the world takes fewer steps, each still 1/60 s, so a jump is as high at quarter speed. The aim stays at full speed when the camera is called every host step, and only the walker or an enemy inside `.Some`. `slow: kit.slowmo(0.25, 12)` and `was: kit.Vec3` in the struct, and then
   ```blood
   if g.slow.step(i, want) is .Some(sim) {
+      g.was = g.hero.at
       g.hero.step(wish, sim.pressed(JUMP), sim.holds(JUMP), g.level)
   }
+  // every host step: the camera goes along with where the hero is seen, which glides, while hero.at moves only when the world does
+  g.eye.step(g.was.mix(g.hero.at, g.slow.between(1.0)), i.now.look_x, i.now.look_y, g.level)
+
+  // in draw: `b` for what steps inside .Some, and p.between for what steps every host step, as the camera does here
   let b = g.slow.between(p.between)
-  p.camera = g.eye.seen(b)
+  let hero = g.was.mix(g.hero.at, b)
+  p.camera = g.eye.seen(p.between)
   p.time = g.slow.time(p.between)
   ```
+  At full speed `b` is `p.between` itself. A camera that steps inside `.Some`, too, is drawn with `b`; then the mouse turns it only when the world steps.
+  Hold loops and set `s.mix` and `s.muffle` in every host step, outside `.Some`, with `kit.How { pitch: g.slow.pitch() }` for the loops: a loop ends in a step that doesn't hold it, and a channel opens again in one that says nothing. Sounds that play once may stay with the world.
   What is pressed on a skipped tick is pressed on the next one that runs, as with a hit. `g.slow.pitch()` is 1 at full speed and 0.625 at quarter speed, for `kit.How`. Breath and who is slowed stay with the game.
 
 ## Ladders and lines
