@@ -39,7 +39,7 @@ test('the usual names of a look lead to its call', () => {
     ['no toon light', ['toon', 'toon light', 'cel shading', 'outline', 'outlines', 'stylised']],
     ['p.burst', ['fire', 'flames', 'sparks']],
     ['not here', ['dof', 'bokeh', 'ray tracing', 'lens flare']],
-    ['ONE thing', ['realistic', 'make it look more realistic', 'better lighting']],
+    ['no single effect', ['realistic', 'make it look more realistic', 'better lighting']],
   ]) for (const name of names) assert.ok(first(name).includes(call), `${name}: ${first(name)}`);
   // a word that stands in too many names finds nothing by itself, rather than something else
   for (const asked of ['nope', '', 'space', 'map', 'x-ray', 'lens', 'of the']) assert.deepEqual(looksFor(asked), [], asked);

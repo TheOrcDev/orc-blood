@@ -47,7 +47,7 @@ You know a look by another name? Find its row: `orc help puddles` prints it. It 
 | stylized, stylised, painterly, hand painted, toon, toon light, cel shading, outline | `p.painted_light = true`; there are no drawn outlines and no toon light | `engine/kit/README.md`, "Painted light" |
 | particle, spark, ember, smoke, dust, fire, flame, explosion | `p.burst(..)`, `p.stream(..)`, `p.motes(..)` | `engine/kit/README.md`, "Sparks, smoke, dust, trails" |
 | depth of field, DOF, bokeh, motion blur, lens flare, film grain, chromatic aberration, ray tracing | not here | |
-| realistic, realism, better graphics, better lighting, AAA, flat, finished | no switch: name the ONE thing that the picture lacks, then find its row | `engine/docs/looks.md`, from the top |
+| realistic, realism, better graphics, better lighting, AAA, flat, finished | no switch, and no single effect does it: first real shapes and surfaces on the few things that fill the picture, then light and air, and mind how many triangles that takes | `engine/docs/looks.md`, from the top |
 
 ## 1. Few things, but well made
 Write a list of what fills the picture most and longest: what the player steers, what stands against them, the ground, and the two or three largest things around. These three to five get nearly all the work. Everything else is small, far away, or left out. Twenty kinds of things with a little work each look worse than five good ones. If you were asked for plenty, build the most important part of it well, and say what you left out.

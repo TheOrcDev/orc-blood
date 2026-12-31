@@ -50,7 +50,7 @@ You know a look by another name? Find its row: `orc help puddles` prints it. It 
 | stylized, stylised, painterly, hand painted, toon, toon light, cel shading, outline | `p.painted_light = true`; there are no drawn outlines and no toon light | `engine/kit/README.md`, "Painted light" |
 | particle, spark, ember, smoke, dust, fire, flame, explosion | `p.burst(..)`, `p.stream(..)`, `p.motes(..)` | `engine/kit/README.md`, "Sparks, smoke, dust, trails" |
 | depth of field, DOF, bokeh, motion blur, lens flare, film grain, chromatic aberration, ray tracing | not here | |
-| realistic, realism, better graphics, better lighting, AAA, flat, finished | no switch: name the ONE thing that the picture lacks, then find its row | `engine/docs/looks.md`, from the top |
+| realistic, realism, better graphics, better lighting, AAA, flat, finished | no switch, and no single effect does it: first real shapes and surfaces on the few things that fill the picture, then light and air, and mind how many triangles that takes | `engine/docs/looks.md`, from the top |
 
 ## 1. Focus on 3 to 5 hero things
 
