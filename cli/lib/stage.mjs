@@ -212,6 +212,31 @@ export class Stage {
       return n / (x.length / 4);
     }, [a.toString('base64'), b.toString('base64')]);
   }
+  /** A picture's points in a small size that keeps its shape: { data, width, height, clear }, four bytes each, `clear` the share that is see-through.
+   *  The bytes go into the browser's own page and nowhere else. */
+  async small(bytes, type, points) {
+    const r = await (await this.desk()).evaluate(async ({ b64, type, points }) => {
+      let image;
+      try { image = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type })); } catch (e) { return { error: e?.message || 'it could not be opened' }; }
+      try {
+        const k = Math.sqrt(points / (image.width * image.height)), width = Math.max(16, Math.round(image.width * k)), height = Math.max(16, Math.round(image.height * k));
+        const c = new OffscreenCanvas(width, height).getContext('2d', { colorSpace: 'srgb' });
+        c.imageSmoothingQuality = 'high';
+        c.drawImage(image, 0, 0, width, height);
+        const seen = c.getImageData(0, 0, width, height).data;
+        let clear = 0;
+        for (let i = 3; i < seen.length; i += 4) if (seen[i] < 250) clear++;
+        c.globalCompositeOperation = 'destination-over';
+        c.fillStyle = '#000';
+        c.fillRect(0, 0, width, height);
+        const data = c.getImageData(0, 0, width, height).data;
+        let s = '';
+        for (let i = 0; i < data.length; i += 32768) s += String.fromCharCode(...data.subarray(i, i + 32768));
+        return { b64: btoa(s), width, height, clear: clear / (width * height) };
+      } finally { image.close(); }
+    }, { b64: Buffer.from(bytes).toString('base64'), type, points });
+    return r.error ? r : { data: Buffer.from(r.b64, 'base64'), width: r.width, height: r.height, clear: r.clear };
+  }
   /** Compares rendered PNG `a` against baseline PNG `b`, validating headers before decode and optionally writing an amplified diff PNG. */
   async compare(a, b, { writeDiff = false } = {}) {
     const ha = validatePngBuffer(a, 'the rendered picture');

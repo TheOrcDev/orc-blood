@@ -1,0 +1,264 @@
+// orc see --match: how far the mood of the game's picture is from a target picture, in numbers, and which setting most likely moves it.
+// It compares light and colour by areas, never what is where: the two pictures show different things. Colours are CIE L*a*b* (D65).
+import { MAX_PNG_BYTES, MAX_PNG_DIM, MAX_PNG_PIXELS, validatePngBuffer } from './compare.mjs';
+
+/** So many points of each picture are looked at, whatever its size and shape. */
+export const POINTS = 320 * 180;
+const big = (label, w, h) => (!w || !h || w > MAX_PNG_DIM || h > MAX_PNG_DIM || w * h > MAX_PNG_PIXELS ? { error: `${label} has a size that orc doesn't open (${w} x ${h}; at most ${MAX_PNG_DIM} a side)` } : null);
+/** What kind of picture the bytes are, and how large, read from their head alone: { type, width, height } or { error }. */
+export function pictureKind(bytes, label = 'the target') {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), text = (from, to) => b.toString('latin1', from, to);
+  if (b.length > MAX_PNG_BYTES) return { error: `${label} is too large (${(b.length / 1e6).toFixed(1)} MB; at most ${Math.round(MAX_PNG_BYTES / 1e6)} MB)` };
+  if (b.length > 8 && text(1, 4) === 'PNG') { const h = validatePngBuffer(b, label); return h.error ? h : { type: 'image/png', ...h }; }
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    for (let at = 2; at + 9 < b.length;) {
+      if (b[at] !== 0xff) break;
+      const m = b[at + 1];
+      if (m === 0xff) { at += 1; continue; }
+      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) { const height = b.readUInt16BE(at + 5), width = b.readUInt16BE(at + 7); return big(label, width, height) ?? { type: 'image/jpeg', width, height }; }
+      at += m === 1 || (m >= 0xd0 && m <= 0xd7) ? 2 : 2 + b.readUInt16BE(at + 2);
+    }
+    return { error: `${label} is a damaged JPEG: it doesn't say how large it is` };
+  }
+  if (b.length > 30 && text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP') {
+    const kind = text(12, 16);
+    const [width, height] = kind === 'VP8X' ? [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1]
+      : kind === 'VP8L' ? [(b.readUInt32LE(21) & 0x3fff) + 1, ((b.readUInt32LE(21) >>> 14) & 0x3fff) + 1]
+        : [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+    return big(label, width, height) ?? { type: 'image/webp', width, height };
+  }
+  if ((b.length > 12 && text(4, 8) === 'ftyp') || (b.length > 4 && b.readUInt32BE(0) === 0x1a45dfa3)) return { error: `${label} is a film or a kind of picture that orc doesn't read`, film: true };
+  return { error: `${label} is no picture that orc reads` };
+}
+
+const LIGHT = Float64Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+const bend = (t) => (t > 216 / 24389 ? Math.cbrt(t) : (t * 24389 / 27 + 16) / 116);
+/** L* 0 black to 100 white, a* and b*, from sRGB. */
+export function lab(r, g, b) {
+  const [R, G, B] = [LIGHT[r], LIGHT[g], LIGHT[b]];
+  const x = bend((0.4124564 * R + 0.3575761 * G + 0.1804375 * B) / 0.95047), y = bend(0.2126729 * R + 0.7151522 * G + 0.072175 * B), z = bend((0.0193339 * R + 0.119192 * G + 0.9503041 * B) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+/** How much light a brightness L* is, 0 to 1. */
+const lightOf = (l) => (l > 8 ? ((l + 16) / 116) ** 3 : l * 27 / 24389);
+const brightOf = (y) => 116 * bend(y) - 16;
+/** From blue (below 0) to orange, and from green (below 0) to pink: the two ways that a mood leans, a quarter turn apart. */
+const [WARM, TINT] = [65, -25].map((d) => [Math.cos(d * Math.PI / 180), Math.sin(d * Math.PI / 180)]);
+
+/** Black bars above and below or at both sides, as films have them: how many rows and columns to leave out, [top, bottom, left, right]. */
+function bars(p, w, h) {
+  const flat = (n, at) => { let lo = 255, hi = 0; for (let i = 0; i < n; i++) { const o = at(i) * 4; for (let c = 0; c < 3; c++) { lo = Math.min(lo, p[o + c]); hi = Math.max(hi, p[o + c]); } } return hi <= 26 && hi - lo <= 12; };
+  const run = (most, is) => { let n = 0; while (n < most && is(n)) n++; return n; };
+  const pair = (a, b, all) => (Math.min(a, b) >= all * 0.02 && Math.abs(a - b) <= all * 0.03 && a + b < all * 0.6 ? [a, b] : [0, 0]);
+  const rows = pair(run(h, (n) => flat(w, (i) => n * w + i)), run(h, (n) => flat(w, (i) => (h - 1 - n) * w + i)), h);
+  return [...rows, ...pair(run(w, (n) => flat(h, (i) => i * w + n)), run(w, (n) => flat(h, (i) => i * w + w - 1 - n)), w)];
+}
+
+/** Which points are sky: 1 for each. It knows no sky. It finds what is smooth, joined to the top edge and nearly one colour from point to point, above the ground. */
+function skyOf(L, A, B, w, h, ground) {
+  if (ground < h * 0.05) return { is: new Uint8Array(w * h), share: 0 };
+  const n = w * h, none = { is: new Uint8Array(n), share: 0 }, soft = [L, A, B].map((v) => {
+    const o = new Float32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, m = 0; for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i++) { s += v[j * w + i]; m++; } o[y * w + x] = s / m; }
+    return o;
+  });
+  const apart = (p, q) => Math.hypot(soft[0][p] - soft[0][q], soft[1][p] - soft[1][q], soft[2][p] - soft[2][q]);
+  const smooth = (p) => Math.hypot(L[p] - soft[0][p], A[p] - soft[1][p], B[p] - soft[2][p]) < 3;
+  // Trees may cover more of the top edge than the sky does, and the sky is nearly always the brighter of the two.
+  const edge = Array.from({ length: w }, (_, x) => x).sort((a, b) => soft[0][a] - soft[0][b]), top = edge[Math.floor(w * 0.75)];
+  // A dark top may be a night sky, a ceiling, a wood or a floor seen from above: nobody can tell, so there is no sky then.
+  if (soft[0][top] < 25) return none;
+  const is = new Uint8Array(n), next = edge.filter((x) => apart(x, top) < 25 && smooth(x));
+  for (const x of next) is[x] = 1;
+  while (next.length) {
+    const p = next.pop(), x = p % w;
+    for (const q of [p + w, p - w, x ? p - 1 : -1, x < w - 1 ? p + 1 : -1]) if (q >= 0 && q < ground * w && !is[q] && smooth(q) && apart(p, q) < 4 && apart(q, top) < 50 && soft[0][q] > soft[0][top] - 14) { is[q] = 1; next.push(q); }
+  }
+  // Birds, stars and the edges of clouds are holes in it, single points in a wood are none of it: each goes by most of those around.
+  const all = Uint8Array.from(is, (_, p) => { const x = p % w, y = Math.floor(p / w); if (y >= ground) return 0; let s = 0, m = 0; for (let j = Math.max(0, y - 3); j <= Math.min(ground - 1, y + 3); j++) for (let i = Math.max(0, x - 3); i <= Math.min(w - 1, x + 3); i++) { s += is[j * w + i]; m++; } return s * 2 > m ? 1 : 0; });
+  const share = all.reduce((a, b) => a + b, 0) / n;
+  return share < 0.04 ? none : { is: all, share };
+}
+
+const sorted = (v) => Float64Array.from(v).sort();
+const part = (s, q) => (s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : 0);
+const median = (v) => part(sorted(v), 0.5);
+const r1 = (x) => Math.round(x * 10) / 10 + 0;
+
+/** Where the horizon is in the game's own picture, 0 its top edge and 1 its bottom: no sky lies below it, and none at all in a view from above. */
+export function horizonOf({ ahead: [x, y, z], lens }) {
+  const at = 0.5 + 0.5 * (y / Math.max(1e-6, Math.hypot(x, z))) / Math.tan(lens * Math.PI / 360);
+  return Math.min(1, Math.max(0, at + 0.02));
+}
+
+/** The mood of a picture in numbers. `p`: four bytes a point. `horizon`: no sky below it. */
+export function measure(p, width, height, { horizon = 1 } = {}) {
+  const [top, bottom, left, right] = bars(p, width, height), w = width - left - right, h = height - top - bottom, n = w * h;
+  const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), rgb = new Uint32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = ((y + top) * width + x + left) * 4, i = y * w + x; [L[i], A[i], B[i]] = lab(p[o], p[o + 1], p[o + 2]); rgb[i] = o; }
+  const ground = Math.floor(h * 0.7), sky = skyOf(L, A, B, w, h, Math.min(ground, Math.floor(h * horizon))), band = Math.max(4, Math.round(h * 0.14));
+  const ends = Int32Array.from({ length: w }, (_, x) => { for (let y = ground - 1; y >= 0; y--) if (sky.is[y * w + x]) return y + 1; return 0; });
+  const list = { whole: [], sky: [], land: [], middle: [], ground: [], far: [] };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, up = sky.is[i];
+    list.whole.push(i);
+    (up ? list.sky : list.land).push(i);
+    if (up) continue;
+    (y >= ground ? list.ground : list.middle).push(i);
+    if (sky.share ? ends[x] > 0 && y >= ends[x] && y < Math.min(ground, ends[x] + band) : y > h * 0.3 && y < h * 0.6 && x > w * 0.25 && x < w * 0.75) list.far.push(i);
+  }
+  const mean = (v, of) => { let s = 0; for (const i of v) s += of(i); return v.length ? s / v.length : 0; };
+  const way = ([a, b]) => (i) => A[i] * a + B[i] * b;
+  /** How much brightness changes within small squares: haze takes it away. */
+  const clear = (v) => {
+    const cells = new Map();
+    for (const i of v) { const k = Math.floor(Math.floor(i / w) / 9) * 1000 + Math.floor((i % w) / 9); const c = cells.get(k) ?? [0, 0, 0]; c[0]++; c[1] += L[i]; c[2] += L[i] * L[i]; cells.set(k, c); }
+    const all = [...cells.values()].filter((c) => c[0] >= 40).map(([m, s, q]) => Math.sqrt(Math.max(0, q / m - (s / m) ** 2)));
+    return all.length ? all.reduce((x, y) => x + y, 0) / all.length : 0;
+  };
+  const area = (v) => {
+    if (v.length < n * 0.015) return null;
+    const s = sorted(v.map((i) => L[i])), a = mean(v, (i) => A[i]), b = mean(v, (i) => B[i]);
+    return {
+      share: v.length / n, light: part(s, 0.5), dark: part(s, 0.05), bright: part(s, 0.95), steps: [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95].map((q) => part(s, q)),
+      warmth: mean(v, way(WARM)), tint: mean(v, way(TINT)), colour: mean(v, (i) => Math.hypot(A[i], B[i])), spread: Math.sqrt(mean(v, (i) => (A[i] - a) ** 2 + (B[i] - b) ** 2)), clarity: clear(v),
+      // light itself is averaged, not its bent number on the screen
+      rgb: [0, 1, 2].map((c) => mean(v, (i) => LIGHT[p[rgb[i] + c]])),
+    };
+  };
+  const out = Object.fromEntries(Object.entries(list).map(([k, v]) => [k, area(v)])), land = out.land ?? out.whole, from = out.land ? list.land : list.whole;
+  out.land = land;
+  // What the light falls on and what lies in the shade: the brightest and the darkest third of the land, without what is burnt out or black.
+  const cut = sorted(from.map((i) => L[i])), low = part(cut, 0.33), high = part(cut, 0.67);
+  out.lit = area(from.filter((i) => L[i] >= high && L[i] < 98)) ?? land;
+  out.shade = area(from.filter((i) => L[i] <= low && L[i] > 1)) ?? land;
+  if (sky.share) { const rows = list.sky, split = (at) => rows.filter((i) => { const x = i % w, y = Math.floor(i / w); return at(y / ends[x]); }); out.high = area(split((t) => t < 0.4)) ?? out.sky; out.low = area(split((t) => t > 0.7)) ?? out.sky; }
+  return { areas: out, bars: Boolean(top || left), shape: [w, h], edges: [top, left], where: list };
+}
+
+/** How far apart two scenes of one mood mostly are, for each number: measured on our own games' pictures, each from several cameras. */
+export const SPAN = { light: 7, shadows: 8, lights: 7, litWarmth: 8, shadeWarmth: 8, tint: 4, colour: 5, spread: 4, skyLight: 8, skyWarmth: 8, skyColour: 8, height: 14, far: 5 };
+
+const hex = (light) => `0x${light.map((c) => { const v = Math.min(1, Math.max(0, c)); return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0'); }).join('').toUpperCase()}`;
+const lightsOf = (colour) => [16, 8, 0].map((s) => LIGHT[(colour >> s) & 255]);
+const r2 = (x) => Math.round(x * 100) / 100 + 0;
+
+/** What differs, the biggest first. `look`: the picture's own settings as `orc_inspect` tells them, or null: then the hints say which way, not from where. */
+export function differences(game, target, look = null) {
+  const G = game.areas, T = target.areas, out = [], notes = [], dark = look && !look.sunColor;
+  const add = (what, area, span, g, t, says, settings) => out.push({ what, area, game: r1(g), target: r1(t), off: r2(Math.abs(g - t) / span), says, settings });
+  const set = (name, how, now, to) => ({ name, how, ...(now !== undefined && now !== null && { now }), ...(to !== undefined && to !== null && { try: to }) });
+  // Brightness first: by how much all the light would have to grow for the middle tones to be the same.
+  const [g, t] = [G.land, T.land], mid = [2, 3, 4], floor = 0.003;
+  const times = Math.exp(mid.reduce((s, k) => s + Math.log((lightOf(t.steps[k]) + floor) / (lightOf(g.steps[k]) + floor)), 0) / mid.length);
+  const step = Math.min(3, Math.max(0.33, times)), as = (l) => brightOf(Math.min(1, lightOf(l) * times));
+  const more = (x) => (x > 1 ? 'up' : 'down');
+  const exposure = look?.exposure, now = (c) => (c === undefined || c === null ? null : hex(lightsOf(c)));
+  // What each setting does besides, tried one at a time: exposure moves the sky too, haze veils what is far, light from everywhere takes the
+  // warmth away and leaves the brightness, and a low sun leaves the ground dark.
+  const skies = G.sky && T.sky, dl = t.light - g.light, still = skies && Math.abs(dl) > SPAN.light && Math.abs(T.sky.light - G.sky.light) < 0.2 * Math.abs(dl);
+  const scale = (m) => (m.far && m.ground?.clarity > 1 ? m.far.clarity / Math.max(4, m.ground.clarity) : null), [fg, ft] = [scale(G), scale(T)];
+  const veiled = fg !== null && ft !== null && ft < fg * 0.85, nearer = Math.min(3, Math.max(1.2, (fg / Math.max(0.01, ft)) ** 1.5));
+  const hazier = () => set('p.haze', 'nearer (a smaller number)', look?.haze, look?.haze ? Math.round(look.haze / nearer) : look?.haze === 0 ? 250 : null);
+  const sun = (how) => set('p.sun', how, look?.sunHeight === undefined ? null : `${look.sunHeight} degrees high`);
+  const stands = G.ground && T.ground && G.middle && T.middle && !dark ? [as(G.ground.light) - as(G.middle.light), T.ground.light - T.middle.light] : null;
+  const land = !still || dark ? [] : dl < 0 ? [...(stands && stands[1] < stands[0] - 7 ? [sun('lower: the ground gets less of it')] : []), set('p.sun_color', 'darker, for the sky fits already', now(look?.sunColor))]
+    : [...(veiled ? [hazier()] : []), set('p.sun_color', 'brighter, for the sky fits already', now(look?.sunColor))];
+  add('brightness', 'all but the sky', SPAN.light, g.light, t.light, `Your picture is ${g.light < t.light ? 'darker' : 'brighter'}`, [...land, set('p.exposure', `${more(step)}, about ${r2(step)} times what it is`, exposure, exposure ? r2(exposure * step) : null)]);
+  // With the brightness made even: how deep the shadows are, and how far the lit parts stand out.
+  const [gd, td] = [as(g.steps[1]), t.steps[1]], deeper = gd < td;
+  const vivid = look?.vivid, shade = look?.shade;
+  add('shadow depth', 'the darkest tenth', SPAN.shadows, gd, td, `Your shadows are ${deeper ? 'deeper' : 'paler'} once the brightness is even`, [
+    set('p.shade', deeper ? 'up, more light from everywhere' : 'down, less light from everywhere', shade, shade !== undefined ? r2(Math.min(1, Math.max(0.02, shade + (deeper ? 0.12 : -0.12)))) : null),
+    ...(deeper ? (vivid > 0 ? [set('p.vivid', 'down', vivid, r2(Math.max(0, vivid - 0.4)))] : []) : vivid === 1 ? [] : [set('p.vivid', 'up, it makes the dark really dark', vivid, vivid !== undefined ? r2(Math.min(1, vivid + 0.5)) : null)]),
+  ]);
+  const [gb, tb] = [as(g.steps[5]), t.steps[5]];
+  add('contrast', 'the brightest tenth', SPAN.lights, gb, tb, `Your lit parts stand out ${gb < tb ? 'less' : 'more'} once the brightness is even`, [
+    dark ? set('the lamps\' `bright`', gb < tb ? 'up, and fewer of them' : 'down') : set('p.sun_color', gb < tb ? 'brighter, with p.shade down: more sun against less sky light' : 'darker, with p.shade up: less sun against more sky light', look?.sunColor && hex(lightsOf(look.sunColor))),
+  ]);
+  /** A colour setting moved by as much as the light on the picture differs, its own brightness kept. */
+  const toward = (colour, a, b, keep = true) => {
+    if (colour === undefined || colour === null || !a || !b) return null;
+    const sum = (m) => m.rgb.reduce((s, v) => s + v + 0.004, 0), even = keep ? sum(a) / sum(b) : 1;
+    const c = lightsOf(colour).map((v, i) => Math.max(v, 0.002) * Math.min(4, Math.max(0.15, even * (b.rgb[i] + 0.004) / (a.rgb[i] + 0.004)))), old = Math.max(...lightsOf(colour)), high = Math.max(...c);
+    return hex(keep ? c.map((v) => v * old / high) : c.map((v) => v / Math.max(1, high)));
+  };
+  const lean = (d) => (d < 0 ? 'colder, more blue' : 'warmer, more orange');
+  const lw = G.lit.warmth - T.lit.warmth, sw = G.shade.warmth - T.shade.warmth, skyLean = skies ? G.sky.warmth - T.sky.warmth : 0;
+  const pale = g.colour < t.colour, even = skies && Math.abs(dl) < SPAN.light && Math.abs(skyLean) < 5;
+  // The same sky and the same brightness, but colder and paler in the light and in the shade, or warmer and fuller: that is no other sun, which leaves the shade as it is.
+  const veil = lw > 0 && !pale && veiled ? [hazier()] : even && lw * sw > 0 && Math.abs(sw) > 0.4 * Math.abs(lw) && lw > 0 === !pale ? [set('p.shade', lw > 0 ? 'up: more light from everywhere takes the warmth away' : 'down: less light from everywhere leaves the sun its warmth', shade, shade === undefined ? null : r2(Math.min(1, Math.max(0.02, shade + (lw > 0 ? 0.15 : -0.12)))))] : [];
+  add('warmth of the light', 'the lit parts', SPAN.litWarmth, G.lit.warmth, T.lit.warmth, `What is lit is ${lean(lw)}`, dark ? [set('the lamps\' `color`', lw < 0 ? 'warmer' : 'colder')] : [
+    ...veil, set('p.sun_color', lw < 0 ? 'warmer' : 'colder', now(look?.sunColor), toward(look?.sunColor, G.lit, T.lit)),
+    ...(Math.abs(skyLean) > SPAN.skyWarmth && skyLean * lw > 0 ? [set('p.horizon', `${lw < 0 ? 'warmer' : 'colder'}, for its light falls on everything`, now(look?.horizon), toward(look?.horizon, G.low, T.low, false))] : []),
+    set('p.daylight', `an hour nearer to ${lw < 0 ? 'sunset' : 'noon'}, if the game sets its light with it`)]);
+  add('warmth of the shade', 'the shaded parts', SPAN.shadeWarmth, G.shade.warmth, T.shade.warmth, `Your shade is ${lean(sw)}`, [
+    set('p.sky', `${sw < 0 ? 'less blue' : 'bluer'}, for the sky lights the shade`, now(look?.sky), toward(look?.sky, G.shade, T.shade))]);
+  const dt = g.tint - t.tint;
+  // A deep blue, as nights have it, is cold and pink at once in these numbers, and nobody would call it pink.
+  const deep = [t, g][dt < 0 ? 0 : 1].warmth < -5;
+  add('tint', 'all but the sky', SPAN.tint, g.tint, t.tint, `Your picture is ${deep ? (dt < 0 ? 'less of a deep blue' : 'more of a deep blue') : dt < 0 ? 'greener' : 'pinker'}`, [...(dark ? [] : [set('p.sun_color', deep ? (dt < 0 ? 'bluer' : 'less blue') : dt < 0 ? 'pinker' : 'greener', now(look?.sunColor), toward(look?.sunColor, G.lit, T.lit))]), ...(deep && !dark ? [] : [set('the things\' `color`', `${dt < 0 ? 'less green' : 'less red'}, the ground and the largest things first`)])]);
+  add('fullness of colour', 'all but the sky', SPAN.colour, g.colour, t.colour, `Your colours are ${pale ? 'paler' : 'fuller'}`, [
+    ...(pale ? (vivid === 1 ? [] : [set('p.vivid', 'up', vivid, vivid !== undefined ? r2(Math.min(1, vivid + 0.5)) : null)]) : vivid === 0 ? [] : [set('p.vivid', 'down', vivid, vivid !== undefined ? r2(Math.max(0, vivid - 0.5)) : null)]),
+    set('the things\' `color`', `${pale ? 'fuller' : 'greyer'}, the ground and the largest things first`)]);
+  const same = g.spread < t.spread;
+  add('spread of colours', 'all but the sky', SPAN.spread, g.spread, t.spread, `Your colours lie ${same ? 'closer together' : 'further apart'}`, [set(same ? 'a second colour' : 'the things\' `color`', same ? 'one of its own for the lamps or for one large thing, against the colour of the light' : 'fewer different ones: all a little towards the colour of the light')]);
+  if (skies) {
+    const ds = G.sky.light - T.sky.light, w = G.sky.warmth - T.sky.warmth, painted = look?.painted;
+    const settings = painted ? [set('p.painted', ds < 0 ? '`bright` up' : '`bright` down')] : [
+      set('p.horizon', 'the sky low down, the far haze and some light on everything', now(look?.horizon), toward(look?.horizon, G.low, T.low, false)),
+      set('p.sky', 'the sky high up', now(look?.sky), toward(look?.sky, G.high, T.high, false))];
+    // Clouds are what makes a sky grey: a colour of its own would only be mixed into them.
+    const grey = (a, b) => a.sky.colour < 10 && b.sky.colour > a.sky.colour + 8, clouded = painted || !(grey(T, G) || grey(G, T)) ? [] : [set('p.clouds', grey(T, G) ? 'more, the sky of the target is grey' : 'fewer, the sky of the target is no grey one', look?.clouds, look ? r2(Math.min(1, Math.max(0, look.clouds + (grey(T, G) ? 0.4 : -0.4)))) : null)];
+    add('brightness of the sky', 'the sky', SPAN.skyLight, G.sky.light, T.sky.light, `Your sky is ${ds < 0 ? 'darker' : 'brighter'}`, settings);
+    add('warmth of the sky', 'the sky', SPAN.skyWarmth, G.sky.warmth, T.sky.warmth, `Your sky is ${lean(w)}`, painted ? [set('.sky(..) in about', 'another painted sky, one of that hour')] : [...clouded, ...settings]);
+    add('fullness of the sky', 'the sky', SPAN.skyColour, G.sky.colour, T.sky.colour, `Your sky is ${G.sky.colour < T.sky.colour ? 'greyer' : 'fuller in colour'}`, painted ? [set('.sky(..) in about', 'another painted sky')] : [...clouded, ...settings]);
+  } else if (Boolean(G.sky) !== Boolean(T.sky)) notes.push(`${T.sky ? 'The target shows a sky and yours shows none' : 'Your picture shows a sky and the target shows none'} that orc can find, so no sky is compared. ${T.sky || T.whole.light > 30 ? '' : 'The target is dark, and a night sky can\'t be told from the ground. '}Take a moment or a camera whose view is more like the target's.`);
+  if (stands) {
+    const [a, b] = stands;
+    add('height of the sun', 'the ground against what stands on it', SPAN.height, a, b, `Your ground is ${a > b ? 'brighter' : 'darker'} against what stands on it`, [sun(`${a > b ? 'perhaps lower: a low sun lights walls and a high one floors' : 'perhaps higher: a high sun lights floors and a low one walls'}. The ground's own colour does the same`)]);
+  }
+  if (fg !== null && ft !== null) {
+    // A dark picture has less of everything on the screen: what is far is measured against what is near.
+    const less = fg < ft, haze = look?.haze;
+    out.push({ what: 'clarity far away', area: 'what stands under the sky, against the ground near by', game: r2(fg), target: r2(ft), off: r2(Math.abs(G.far.clarity - ft * Math.max(4, G.ground.clarity)) / SPAN.far), says: `What is far away is ${less ? 'more washed out' : 'clearer'}`, settings: less ? [
+      set('p.haze', haze === 0 ? 'it is off, so look at p.mist and at what stands there' : 'further away (a larger number), or 0 for none', haze, haze ? Math.round(haze * Math.min(3, Math.max(1.2, (ft / Math.max(0.01, fg)) ** 1.5))) : null),
+      ...(look?.mist > 0 ? [set('p.mist', 'less', look.mist)] : [])] : [hazier()] });
+  }
+  for (const [side, m] of [['your picture', game], ['the target', target]]) if (m.bars) notes.push(`Black bars at the edges of ${side} were left out.`);
+  out.sort((x, y) => y.off - x.off);
+  // The three biggest say how far the mood is. A mean of all would hide a night among many small things that fit.
+  const top = out.slice(0, 3), distance = r2(Math.sqrt(top.reduce((s, d) => s + d.off * d.off, 0) / top.length));
+  return { near: distance <= 1, distance, differences: out, notes };
+}
+
+const shown = (a) => a && { share: r2(a.share), brightness: r1(a.light), darkest: r1(a.dark), brightest: r1(a.bright), warmth: r1(a.warmth), tint: r1(a.tint), colour: r1(a.colour), spread: r1(a.spread), clarity: r1(a.clarity) };
+/** The areas of both pictures for --json, in the words of the text. */
+export const areasOf = (m) => Object.fromEntries(['whole', 'sky', 'far', 'middle', 'ground', 'lit', 'shade'].map((k) => [k, shown(m.areas[k]) ?? null]));
+
+/** The settings that `orc_inspect` tells under `look`, as `differences` takes them, or null. */
+export function lookOf(l) {
+  if (!l || !['exposure', 'shade', 'vivid', 'haze', 'mist', 'clouds'].every((k) => Number.isFinite(l[k])) || !['sunColor', 'sky', 'horizon'].every((k) => /^[0-9A-F]{6}/i.test(l[k]))) return null;
+  const colour = (k) => parseInt(l[k].slice(0, 6), 16), [x, y, z] = Array.isArray(l.sun) ? l.sun.map(Number) : [];
+  return {
+    exposure: l.exposure, shade: l.shade, vivid: l.vivid, haze: l.haze, mist: l.mist, clouds: l.clouds, painted: Boolean(l.painted),
+    sunColor: colour('sunColor'), sky: colour('sky'), horizon: colour('horizon'),
+    ...(Number.isFinite(x + y + z) && Math.hypot(x, y, z) > 0 && { sunHeight: Math.round(Math.asin(y / Math.hypot(x, y, z)) * 180 / Math.PI) }),
+  };
+}
+
+/** The answer in words. */
+export function matchLines(m) {
+  const over = m.differences.filter((d) => d.off > 1), lines = [`match: ${m.near ? 'NEAR ENOUGH' : 'not near yet'}, ${m.distance} from the mood of ${m.target} (1 or less is near: as two cameras in one scene)`];
+  const signed = (d) => `${d.game} against ${d.target}`;
+  for (const [n, d] of over.slice(0, 6).entries()) {
+    lines.push(`  ${n + 1}. ${d.says}: ${d.what} ${signed(d)} in the target (${d.area}), ${d.off} times what is near`);
+    for (const [k, s] of d.settings.entries()) lines.push(`     ${k ? 'or ' : 'try'} ${s.name} ${s.how}${s.now !== undefined ? ` (now ${s.now}${s.try !== undefined ? `, try ${s.try}` : ''})` : ''}`);
+  }
+  if (over.length > 6) lines.push(`  and ${over.length - 6} smaller ones: --json has all`);
+  const good = m.differences.filter((d) => d.off <= 1).map((d) => d.what);
+  if (good.length) lines.push(`  near already: ${good.join(', ')}`);
+  for (const n of m.notes) lines.push(`  ${n}`);
+  lines.push(m.near ? '  It compares mood, not content. Now look at the picture: whether it looks good, only an eye can say.' : '  Change the first one or two, look at the picture, and run it again: one setting moves several of these.');
+  return lines;
+}

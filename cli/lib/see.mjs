@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { STEPS } from '../web/game.js';
 import { LEVELS, longest, steps as readSteps } from '../web/play.js';
-import { checkOutputTarget, indexBaselines, parseThreshold, readValidatedPng, writeSafeOutput } from './compare.mjs';
+import { checkOutputTarget, indexBaselines, parseThreshold, readPicture, readValidatedPng, samePath, writeSafeOutput } from './compare.mjs';
 import { buildDebugDrawList, enrichInspect, formatInspectLine, parseDebugModes } from './debug.mjs';
 import { inLine } from './line.mjs';
+import { POINTS, areasOf, differences, horizonOf, lookOf, matchLines, measure, pictureKind } from './match.mjs';
 import { move } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
 import { build, findGame, short } from './project.mjs';
@@ -14,7 +15,7 @@ import { Stage } from './stage.mjs';
 import { webm } from './webm.mjs';
 import { formatMemoryLine, heaviestModels, weighModels } from './weight.mjs';
 
-export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--inspect] [--debug lights,bounds,solids|all] [--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]] [--json]
+export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--inspect] [--debug lights,bounds,solids|all] [--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]] [--match TARGET.jpg] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
 orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
                                                      a film, 30 pictures a second (.webm), silent unless --sound is given.
@@ -31,6 +32,10 @@ orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
   --compare FILE compare a single rendered picture against a baseline PNG; fails if pixel diff fraction exceeds --threshold (default 0)
   --diff-out FILE with --compare: write an amplified visual diff PNG highlighting changed pixels
   --threshold N  with --compare: allowed changed-pixel fraction from 0 to 1 (default 0)
+  --match FILE   how near the picture's MOOD is to a target picture (.png, .jpg or .webp: a photo, a painting, one picture of a film). It says in
+                 numbers what differs in brightness, shadows, warmth, colour, sky and far away, the biggest first, and which setting most
+                 likely moves it. The two may show different things and have different sizes. "Not near" is no fault: it still says PASS.
+                 The target stays where it is: orc never copies, uploads or packs it
   --from, --to   a free camera there that looks there; without them the player's own eyes. It moves only the camera: what draw()
                  leaves out because the player can't see it is missing here, and the player's own hand hangs in the air
   --no-words     leaves out what the game writes over its picture
@@ -70,7 +75,7 @@ export function cameras({ from = [], to = [], lens = [] }) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, scene: true, 'no-words': false, inspect: false, debug: true, compare: true, 'diff-out': true, threshold: true });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, scene: true, 'no-words': false, inspect: false, debug: true, compare: true, 'diff-out': true, threshold: true, match: true });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
@@ -108,6 +113,7 @@ export async function see(argv) {
       if (diffChk.error) throw stopped(diffChk.error, 'Choose a distinct regular file path for --diff-out so the baseline and output picture stay untouched.');
     }
   }
+  const target = named.match !== undefined ? targetOf(game, named, many || pictures > 1) : null;
   const play = plain.length ? loadPlay(game, plain[0]) : null;
   if (play && named.seed !== undefined) throw stopped('a play says its own seed', 'Write it into its first lines: seed 7');
   if (play && named.scene !== undefined) throw stopped('a play says its own scene', 'Write it into its first lines: scene NAME');
@@ -121,14 +127,30 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium', scene = play?.scene ?? named.scene ?? null;
     const stage = await Stage.open(game, bytes, { width, height, seed, level, scene, ownEnd: named.film });
-    try { return await look(stage, { game, play, scene, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, inspect: named.inspect, debugModes, comparePath, diffOut, threshold, ended }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, scene, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, inspect: named.inspect, debugModes, comparePath, diffOut, threshold, target, ended }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, scene = null, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, ended }) {
+/** The target picture, looked at before anything is built: a wrong name is said at once. */
+function targetOf(game, named, several) {
+  const name = named.match;
+  if (/^https?:/i.test(name)) throw stopped('--match takes a picture on this computer, not an address', 'Save the picture first, outside of the game\'s folder, and name the file.');
+  if (several) throw stopped('--match is for one picture at a time', 'Leave --strip, --film and several --at or --from away.');
+  if (named.compare !== undefined) throw stopped('--match and --compare don\'t go together', '--compare looks for changed points in the same picture, --match compares the mood with another one. Use one of them.');
+  const file = path.resolve(name), label = path.basename(file), read = readPicture(file, name);
+  if (read.error) throw stopped(read.error, 'Name a .png, .jpg or .webp on this computer: orc see --match ../target.jpg');
+  const kind = pictureKind(read.bytes, name);
+  if (kind.error) throw stopped(kind.error, kind.film ? 'Save one picture of it as .png or .jpg, a moment with the mood that is meant, and name that file.' : 'Name a .png, .jpg or .webp, such as: orc see --match ../target.jpg');
+  const out = named.out ? path.resolve(named.out) : path.join(game, '.orc/see/picture.png');
+  if (samePath(out, file)) throw stopped(`${name} is where this picture would be written`, 'Name another file with --out, so that the target stays as it is.');
+  const inside = path.relative(path.join(game, 'assets'), file);
+  return { file, label, bytes: read.bytes, type: kind.type, packed: !inside.startsWith('..') && !path.isAbsolute(inside) };
+}
+
+async function look(stage, { game, play, scene = null, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, target = null, ended }) {
   const taken = [], lines = [], empties = [], hints = [], inspectProblems = [], [eye] = eyes, at = moments[0] ?? null;
   const wantInspect = Boolean(inspect || debugModes);
-  let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [], missingInspectTold = false;
+  let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [], missingInspectTold = false, settings = null;
   const finish = async (more = {}) => {
     const problems = [...await stage.problems(), ...inspectProblems, ...(more.problems ?? [])];
     return { verdict: problems.length ? 'fail' : 'pass', ...more, ...(play && { expected: judged }), problems, ...(hints.length && { hints }), lines };
@@ -142,8 +164,11 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
     return true;
   };
   const take = async () => {
-    last = await stage.do('draw', wantInspect ? { inspect: true } : undefined);
+    last = await stage.do('draw', wantInspect || target ? { inspect: true } : undefined);
     if (!last) return null;
+    // For --match only the settings of light and air are read; a game without them is told so in the answer.
+    settings = target ? lookOf(last.inspect?.look) : null;
+    if (!wantInspect) { delete last.inspect; delete last.hasInspect; }
     if (last.drawn?.memory) {
       const files = last.files ?? [], key = files.join('\0');
       if (key !== cachedKey) { cachedKey = key; cachedHeavy = heaviestModels(weighModels(game, files), level, 5); }
@@ -248,7 +273,7 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
       }
     }
     missing();
-    let compareInfo = null;
+    let compareInfo = null, matchInfo = null;
     const compareProblems = [];
     if (comparePath && png) {
       const baseName = short(game, comparePath);
@@ -292,7 +317,19 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
         }
       }
     }
-    return finish({ ...(several ? { looks } : looks[0]), width, height, pictures: looks.length, ...(compareInfo && { compare: compareInfo }), problems: [...empties, ...compareProblems], drawnIn: 'software' });
+    if (target && png && !empties.length) {
+      const bare = plain ? png : await stage.bare(), [own, wanted] = [await stage.small(bare, 'image/png', POINTS), await stage.small(target.bytes, target.type, POINTS)];
+      if (wanted.error) throw stopped(`${target.label} can't be opened: ${wanted.error}`, 'Save it anew as .png or .jpg, and look whether another program shows it.');
+      if (own.error) throw stopped(`the game's own picture can't be opened: ${own.error}`, 'Run the command again.');
+      const mine = measure(own.data, own.width, own.height, { horizon: settings?.sunColor === 0 ? 0 : horizonOf(last.camera) }), theirs = measure(wanted.data, wanted.width, wanted.height);
+      const { near, distance, differences: list, notes } = differences(mine, theirs, settings);
+      if (wanted.clear > 0.01) notes.push(`${Math.round(wanted.clear * 100)}% of the target is see-through and counts as black.`);
+      if (!settings) notes.push('This game doesn\'t tell its settings of light, so they stand here without numbers. orc upgrade brings that.');
+      matchInfo = { target: target.label, near, distance, differences: list, areas: { game: areasOf(mine), target: areasOf(theirs) }, notes };
+      lines.push(...matchLines(matchInfo));
+      if (target.packed) hints.push({ where: `assets/${target.label}`, what: 'the target lies in the game\'s assets/, and orc publish packs what lies there', fix: 'Put it outside of the game\'s folder and name it there: orc see --match ../target.jpg' });
+    } else if (target) lines.push('match: not compared, for there is nothing to see in the game\'s picture');
+    return finish({ ...(several ? { looks } : looks[0]), width, height, pictures: looks.length, ...(compareInfo && { compare: compareInfo }), ...(matchInfo && { match: matchInfo }), problems: [...empties, ...compareProblems], drawnIn: 'software' });
   } else {
     // How long it is shows only at its end: a play may wait for something. So a strip takes too many and drops some.
     const begin = at ?? 0, most = Math.min(begin + (long ?? Infinity), play ? longest(play) : begin + (long ?? 5 * STEPS));
