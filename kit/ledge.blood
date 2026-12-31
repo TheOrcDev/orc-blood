@@ -73,7 +73,12 @@ priv fn Ledge.cross(mut l: Ledge, hero: Walker, grip: Vec3, normal: Vec3, vault:
     if land.normal.y <= GROUND_NORMAL || !ledge_room(land.at, r, solids) { return false }
     let high = hero.at.plus(UP.times(over.y - hero.at.y))
     // Rise outside the face, then cross. Both the feet and head must fit along the way.
-    for h in [r, 1.4f32] {
+    let thin_r = (r - 0.0005).max(0.0)
+    if ray(hero.at.plus(UP.times(r)), UP).first_ball(thin_r, solids, (over.y - hero.at.y).max(0.0)).is_some() { return false }
+    // Balls no farther apart than their radius leave no gap for a thin beam.
+    let balls = ((1.4 - r).max(0.0) / r).ceil().clamp(1.0, 16.0)
+    for i in 0..=balls.to_u32() {
+        let h = r + (1.4 - r).max(0.0) * i.to_f32() / balls
         let start = high.plus(UP.times(h))
         let end = over.plus(UP.times(h))
         if ray_to(start, end).first_ball(r, solids, start.far_from(end)).is_some() { return false }
@@ -123,12 +128,14 @@ pub fn Ledge.try_grab(mut l: Ledge, mut hero: Walker, wish: Vec3, jump_pressed: 
 pub fn Ledge.step(mut l: Ledge, mut hero: Walker, side: f32, ahead: f32, jump_pressed: bool, drop_pressed: bool, solids: [Solid]) {
     if !l.active() { return }
     ledge_stop(mut hero)
+    if !(hero.radius > 0.0 && hero.radius.is_finite()) { l.duration = 0 ; l.mode = .Free ; l.cooldown = 14 ; return }
     if l.mode == .Hanging {
         // Check from the hanging place even while the feet are still moving towards it.
         let probe = Walker { at: l.to_at, ..hero }
         // Start the ray just over this rim, below any roof that would block a climb.
         let rise = l.grip_at.y - l.to_at.y
-        let rim = find_rim(probe, l.wall_normal.times(-1.0), rise - 0.2, rise + 0.02, solids)
+        let low = (rise - 0.2).max(0.01)
+        let rim = find_rim(probe, l.wall_normal.times(-1.0), low, rise + 0.02, solids)
         let held = match rim {
             .Some((grip, normal)) => grip.far_from(l.grip_at) <= 0.01 && normal.dot(l.wall_normal) > 0.999
             .None => false
@@ -153,7 +160,7 @@ pub fn Ledge.step(mut l: Ledge, mut hero: Walker, side: f32, ahead: f32, jump_pr
         } else if x.abs() > 0.1 && l.shimmy_speed.is_finite() {
             let delta = right.times(x * l.shimmy_speed.max(0.0) * STEP)
             let next = Walker { at: hero.at.plus(delta), ..hero }
-            let .Some((grip, normal)) = find_rim(next, l.wall_normal.times(-1.0), l.grab_min, l.grab_max, solids) else { return }
+            let .Some((grip, normal)) = find_rim(next, l.wall_normal.times(-1.0), low, rise + 0.02, solids) else { return }
             if normal.dot(l.wall_normal) < 0.999 || grip.far_from(l.grip_at.plus(delta)) > 0.01 { return }
             if !ledge_room(next.at, next.radius, solids) { return }
             hero.at = next.at

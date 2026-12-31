@@ -14,6 +14,7 @@ import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, siz
 import { options, print, stopped, tell } from './say.mjs';
 export { me, quoted } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
+import { openDoor, voiceIn } from './voices.mjs';
 import { weightsOf, weightsScript } from './weight.mjs';
 
 export const help = `orc open [FOLDER] [--scene NAME] [--no-browser] [--port N] [--json]
@@ -24,7 +25,8 @@ export const help = `orc open [FOLDER] [--scene NAME] [--no-browser] [--port N] 
   The game's sounds begin with the first key or click, and M turns them off and on, if it
   has any and doesn't use M itself.
   When a file of the game changes, it is built again and the page begins anew. A change that doesn't build is told here and
-  on the page, and the game goes on as it was. Ctrl+C ends it.`;
+  on the page, and the game goes on as it was. Ctrl+C ends it.
+  If people talk in the game, talk/settings.json says which voice speaks for them: orc help talk. Only here a real one ever does.`;
 
 const PORT = 4710;
 
@@ -54,7 +56,7 @@ from.addEventListener('broken', (e) => {
 `;
 
 /** Serves the game as it is at the moment: `now` has { wasm }. Gives { server, say }. */
-function serve(game, now, port) {
+function serve(game, now, port, voice) {
   const web = path.join(CLI, 'web'), listeners = new Set();
   // Cache header-estimated .glb weights across HTTP requests; refresh only when .glb paths/sizes/mtimes change.
   let cachedWeightsKey = null, cachedWeightsTag = '';
@@ -77,6 +79,8 @@ function serve(game, now, port) {
     // is a visit and no reading, and the browser says so.
     const from = ask.headers['sec-fetch-site'], visits = ask.headers['sec-fetch-mode'] === 'navigate' && ask.headers['sec-fetch-dest'] === 'document';
     if ((ask.headers.origin && ask.headers.origin !== `http://${ask.headers.host}`) || (from && !['same-origin', 'none'].includes(from) && !visits)) return send(403, 'text/plain', 'only for the game\'s own page');
+    // the only thing that isn't reading, and only while a real voice speaks
+    if (voice.door && ask.url === '/orc-talk') return void voice.door.answer(ask, answer, head);
     if (ask.method !== 'GET' && ask.method !== 'HEAD') return send(405, 'text/plain', 'only for reading');
     let name;
     try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { return send(400, 'text/plain', 'no address'); }
@@ -95,7 +99,7 @@ function serve(game, now, port) {
     if (!file) return send(404, 'text/plain', 'there is no such file');
     let body;
     try { body = fs.readFileSync(file); } catch { return send(404, 'text/plain', 'the file is just gone'); }
-    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm), `${weightsTag()}<meta name="orc-dev" content="1">\n`).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
+    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm), `${weightsTag()}<meta name="orc-dev" content="1">\n${voice.door ? `<meta name="orc-voice" content="${voice.door.token}">\n` : ''}`).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
     return send(200, TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', body);
   });
   const say = (event, data = '') => { for (const l of listeners) l.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
@@ -117,7 +121,7 @@ export async function open(argv, { json = false } = {}) {
   if (plain.length > 1) throw stopped('it opens one game at a time', 'Name one folder, or none inside the game.');
   const port = named.port === undefined ? null : Number(named.port);
   if (port !== null && !(Number.isInteger(port) && port >= 1024 && port <= 65535)) throw stopped(`--port ${named.port} is no port`, 'Use a number from 1024 to 65535, or leave it away.');
-  const game = findGame(plain[0]), code = ['game', 'engine'], everything = [...code, 'assets'], scene = named.scene ?? null;
+  const game = findGame(plain[0]), code = ['game', 'engine'], everything = [...code, 'assets', 'talk'], scene = named.scene ?? null;
   /** Builds it and lets it begin once: a game that can't even begin must not take the place of one that runs. */
   const make = async (checkScene = null) => {
     const r = await inLine(game, 'orc open', () => build(game));
@@ -134,14 +138,24 @@ export async function open(argv, { json = false } = {}) {
   let seen = state(game, everything), built = state(game, code);
   const first = await make(scene);
   if (!first.module) return { verdict: 'fail', problems: first.problems, lines: ['The game doesn\'t build or doesn\'t begin, so there is nothing to play yet.'] };
-  const { about } = first, now = { wasm: first.bytes, name: about.name }, made = await serve(game, now, port);
+  const { about } = first, now = { wasm: first.bytes, name: about.name }, voice = { door: null }, made = await serve(game, now, port, voice);
   ({ server } = made);
   const url = `http://127.0.0.1:${server.address().port}/${scene ? `?scene=${encodeURIComponent(scene)}` : ''}`, way = opener({ json, asked: named['no-browser'], tty: !!process.stdout.isTTY, env: process.env, platform: process.platform });
   const keys = about.actions.filter((a) => a.keys.length).map((a) => `${a.name}: ${a.keys.join(' or ')}`);
   let hints = [...keyNameHints(about), ...keyHints(about)];
+  /** Who speaks now, as talk/settings.json has it. When something is missing the voice pretends, and it is said why. */
+  const speaks = () => {
+    const v = voiceIn(game), name = v.settings.voice;
+    if (!v.ready) voice.door = null;
+    else if (voice.name !== JSON.stringify(v.settings)) voice.door = openDoor(game, v.settings, { say: tell });
+    voice.name = v.ready ? JSON.stringify(v.settings) : null;
+    return { name: v.ready ? name : 'pretend', hints: [...v.problems, ...v.missing.map((m) => ({ where: 'the voice only pretends', ...m }))] };
+  };
+  let speaker = speaks();
+  hints.push(...speaker.hints);
   const lookLines = (list) => list.flatMap((h) => [`LOOK   ${h.where ? `${h.where}: ` : ''}${h.what}`, `       If it isn't meant so: ${h.fix}`]);
-  if (json) print('open', { verdict: 'pass', url, name: about.name, ...(scene && { scene }), keys, ...(hints.length && { hints }), browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
-  else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), ...lookLines(hints), way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
+  if (json) print('open', { verdict: 'pass', url, name: about.name, ...(scene && { scene }), ...(voice.door && { voice: speaker.name }), keys, ...(hints.length && { hints }), browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
+  else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), ...(voice.door ? [`  Voice: ${speaker.name}. What each answer cost is said here, and what the player typed goes to it.`] : []), ...lookLines(hints), way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
   if (way.program) {
     const child = spawn(way.program, [...way.before ?? [], url], { stdio: 'ignore', detached: true });
     child.on('error', () => tell(`${way.program} is not here. Open the address yourself: ${url}`));
@@ -173,6 +187,9 @@ export async function open(argv, { json = false } = {}) {
       const nextHints = [...keyNameHints(r.about), ...keyHints(r.about)];
       if (JSON.stringify(nextHints) !== JSON.stringify(hints)) { hints = nextHints; if (hints.length) tell(lookLines(hints).join('\n')); }
     }
+    const was = JSON.stringify(speaker);
+    speaker = speaks();
+    if (JSON.stringify(speaker) !== was) tell([`voice: ${speaker.name}`, ...lookLines(speaker.hints)].join('\n'));
     tell('the page begins anew');
     made.say('built');
   }
