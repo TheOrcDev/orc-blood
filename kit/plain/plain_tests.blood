@@ -1686,7 +1686,7 @@ test "mesh updates can fill empty slots but cannot replace a model" {
 }
 
 test "live screens see from their own eye, nearest four first and ties in order" {
-    let p = ready([])
+    let p = ready_for_harm(0)
     let q = kit.Picture.new()
     q.camera = kit.Camera { at: kit.Vec3 {} }
     // No sun passes: each indexed draw belongs to a camera.
@@ -1722,24 +1722,25 @@ test "live screens see from their own eye, nearest four first and ties in order"
     q.painted_light = false
     assert of(painted(mut p, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
 
-    // The box needs the wear rows. The ball that follows must keep the same camera.
-    q.things[0].wear = kit.Wear { frost: 0.7 }
+    // The box needs the harm rows. The ball that follows must keep the same camera.
+    q.things[0].harm = kit.Harm { frost: 0.7 }
     q.ball(kit.vec3(11.0, 6.0, -3.0), 0.4, kit.rgb(0xFFFFFF))
-    let worn = painted(mut p, q, 640, 360)
+    let harmed = painted(mut p, q, 640, 360)
     let group = 0u32
     let bound: Vec<u32> = []
-    for c in worn {
+    for c in harmed {
         if c.code == 14 && c.words[0] == 0 { group = c.words[1] }
         if c.code == OP_DRAW_INDEXED { bound.push(group) }
     }
     assert bound.len() == 8
     for i in 0..4u64 {
         let id = SCREEN_TARGETS + i.to_u32() * VIEW_IDS
-        assert of(worn, 10).any({ g => g[0] == id + 6 && g[3] == id + 3 })
+        assert of(harmed, 10).any({ g => g[0] == id + 6 && g[3] == id + 3 })
         assert bound[2 * i] == id + 6 && bound[2 * i + 1] == id + 4
     }
 
     let first = Painter.new(0)
+    first.has_harms()
     first.own_light.first = true
     first.prepare([])
     first.prepare_screens()

@@ -36,9 +36,8 @@ test "marks cost nothing until used and send the box and its inverse in drawing 
     assert of(cmds, 1).is_empty() && of(cmds, 17)[0][1] == 2048 && p.wrong.contains("2048")
 }
 
-test "marks and worn things in one picture share no number" {
-    let p = Painter.new(0)
-    p.prepare([])
+test "marks and harmed things in one picture share no number" {
+    let p = ready_for_harm(0)
     let q = both_boxes()
     q.decal(kit.Decal { at: kit.UP })
     p.paint(q, 640, 360)
@@ -47,7 +46,7 @@ test "marks and worn things in one picture share no number" {
         if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
         if c.code == OP_FREE { assert made.remove(c.words[0]) }
     }
-    assert made.contains(DECAL_PIPELINE) && made.contains(WEAR_PIPELINES) && p.wrong.is_empty()
+    assert made.contains(DECAL_PIPELINE) && made.contains(HARM_PIPELINES) && p.wrong.is_empty()
 }
 
 test "marks that nobody can see are neither sent nor counted" {
