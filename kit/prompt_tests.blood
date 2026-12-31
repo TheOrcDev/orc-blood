@@ -1,0 +1,105 @@
+namespace kit
+
+priv fn down(action: u32) -> Input { Input { now: Moves { held: 1u32 << action } } }
+priv fn held(action: u32) -> Input {
+    let bit = 1u32 << action
+    Input { now: Moves { held: bit }, before: bit }
+}
+
+test "combo matches a sequence, then again after a reset" {
+    let c = combo([0u32, 1, 2], 10)
+    assert !c.step(down(0)) && !c.step(down(1))
+    assert c.step(down(2))
+    assert !c.step(down(0)) && !c.step(down(1))
+    assert c.step(down(2))
+}
+
+test "combo times out past gap_steps and a wrong key starts over" {
+    let c = combo([0u32, 1], 2)
+    assert !c.step(down(0))
+    assert !c.step(Input {})
+    assert c.step(down(1))
+    let late = combo([0u32, 1], 2)
+    assert !late.step(down(0))
+    assert !late.step(Input {}) && !late.step(Input {})
+    assert !late.step(down(1))
+    assert !late.step(down(0))
+    assert late.step(down(1))
+    let wrong = combo([0u32, 1], 10)
+    assert !wrong.step(down(0))
+    assert !wrong.step(down(5))
+    assert !wrong.step(down(1))
+    assert !wrong.step(down(0))
+    assert wrong.step(down(1))
+}
+
+test "combo restarts on pattern[0] and ignores an empty or out-of-range pattern" {
+    let c = combo([0u32, 1], 10)
+    assert !c.step(down(0))
+    assert !c.step(down(0))
+    assert c.step(down(1))
+    c.reset()
+    assert !c.step(down(1))
+    let empty = combo([], 10)
+    assert !empty.step(down(0)) && !empty.step(down(1))
+    let none = combo([24u32, 99], 10)
+    assert !none.step(down(0)) && !none.step(Input { now: Moves { held: 1u32 << 23 } })
+    let skipped = combo([0u32, 24, 1], 10)
+    assert !skipped.step(down(0))
+    assert skipped.step(down(1))
+}
+
+test "press prompt wins, times out, and only strict fails on a wrong key" {
+    let win = press_prompt(0, 10, false)
+    assert win.time_left() == 1.0
+    assert win.step(down(0)) == PromptState.Won && win.progress == 1.0
+    let elapsed = win.elapsed
+    assert win.step(down(0)) == PromptState.Won && win.elapsed == elapsed
+    let late = press_prompt(0, 10, false)
+    for _ in 0..9u32 { assert late.step(Input {}) == PromptState.Active }
+    assert near(late.time_left(), 0.1)
+    assert late.step(Input {}) == PromptState.Lost && late.time_left() == 0.0
+    let strict = press_prompt(0, 10, true)
+    assert strict.step(down(1)) == PromptState.Lost
+    let kind = press_prompt(0, 10, false)
+    assert kind.step(down(1)) == PromptState.Active
+    assert kind.step(down(0)) == PromptState.Won
+    let bad = press_prompt(24, 2, true)
+    assert bad.step(Input {}) == PromptState.Active
+    assert bad.step(down(0)) == PromptState.Lost
+}
+
+test "struggle wins by mashing or by holding, and hold does nothing when refused" {
+    let mash = struggle(0, 180, 0.15, 0.25, false)
+    let won = false
+    for _ in 0..20u32 {
+        if mash.step(down(0)) == PromptState.Won { won = true ; break }
+        assert mash.step(Input {}) == PromptState.Active
+    }
+    assert won && mash.progress == 1.0
+    let grab = struggle(0, 180, 0.14, 0.25, true)
+    assert grab.step(down(0)) == PromptState.Active
+    for _ in 0..160u32 { grab.step(held(0)) }
+    assert grab.state == PromptState.Won && grab.progress == 1.0
+    let no_hold = struggle(0, 180, 0.14, 0.25, false)
+    assert no_hold.step(down(0)) == PromptState.Active
+    let after_tap = no_hold.progress
+    for _ in 0..40u32 { no_hold.step(held(0)) }
+    assert no_hold.state == PromptState.Active && no_hold.progress < after_tap
+}
+
+test "struggle decays while idle, times out, and treats NaN or negative rates as none" {
+    let idle = struggle(0, 180, 0.15, 0.25, false)
+    assert idle.step(down(0)) == PromptState.Active
+    assert near(idle.progress, 0.15 - 0.25 * STEP)
+    for _ in 0..60u32 { idle.step(Input {}) }
+    assert idle.progress == 0.0 && idle.state == PromptState.Active
+    let late = struggle(0, 10, 0.14, 0.25, false)
+    for _ in 0..9u32 { assert late.step(Input {}) == PromptState.Active }
+    assert late.step(Input {}) == PromptState.Lost
+    let bad = struggle(0, 60, std.f32.NAN, -1.0, false)
+    assert bad.step(down(0)) == PromptState.Active && bad.progress == 0.0
+    assert bad.step(Input {}) == PromptState.Active && bad.progress == 0.0
+    bad.kind = PromptKind.Struggle { action: 0, gain: std.f32.INFINITY, decay_per_sec: std.f32.NAN, hold_ok: true, hold_rate: -0.5 }
+    assert bad.step(held(0)) == PromptState.Active && bad.progress == 0.0
+}

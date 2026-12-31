@@ -170,9 +170,7 @@ pub fn Words.text(mut w: Words, corner: Corner, x: f32, y: f32, size: f32, color
     for v in [x, y, long(size)] { w.put(v) }
     w.lines.push(" ")
     w.lines.push(color.hex())
-    w.lines.push(" ")
-    for c in text.chars() { std.text.push_scalar(mut w.lines, if c < 32 { 32 } else { c }) }
-    w.lines.push("\n")
+    w.say(text)
 }
 /// A line to type into, for a person who talks: `p.words.field(.Bottom, 0.0, 4.0, 90.0, 5.0, g.runa, "Ask Runa anything")`. It is `size * 2` high, at least as
 /// high as a finger needs, with letters of `size` and a cross at its end that leaves it. Nothing is there while nobody could answer, so ask
@@ -196,10 +194,10 @@ pub fn Words.tap(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, high: 
     w.lines.push(" $action")
     w.say(says)
 }
-/// The rest of a line.
+/// The rest of a line. Two signs besides the usual ones end a line for a browser, and text that is pasted from elsewhere has them now and then.
 priv fn Words.say(mut w: Words, text: str) {
     w.lines.push(" ")
-    for c in text.chars() { std.text.push_scalar(mut w.lines, if c < 32 { 32 } else { c }) }
+    for c in text.chars() { std.text.push_scalar(mut w.lines, if c < 32 || c == 0x2028 || c == 0x2029 { 32 } else { c }) }
     w.lines.push("\n")
 }
 /// How wide a text of this size comes out, in the same hundredths, so that a box can be made to fit:

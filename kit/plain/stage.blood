@@ -27,8 +27,8 @@ priv fn Stage.scan_first<G: kit.Game>(mut s: Stage<G>) {
     s.drawn_labels.clear()
     s.drawn_bars.clear()
     s.painter.wants_pictured(first.pictured)
-    if !first.screens.is_empty() { s.painter.prepare_screens() }
-    if !first.decals.is_empty() && !s.painter.decal_room { s.painter.prepare_decals() }
+    if G.monitors() && !first.screens.is_empty() { s.painter.prepare_screens() }
+    if G.decals() && !first.decals.is_empty() && !s.painter.decal_room { s.painter.prepare_decals() }
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { s.painter.needs(t.stuff) } } }
 }
 
@@ -38,6 +38,8 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let painter = Painter.new(l)
     // shaders take seconds on a first visit: only those of the light that the game opens with
     painter.own_light.first = run.preview(1.0).painted_light
+    if G.harms() { painter.has_harms() }
+    if G.filters() { painter.has_filters() }
     painter.prepare(G.meshes(l))
     let about = G.about()
     painter.reflections_are(about.reflections())
@@ -86,12 +88,13 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
     if height > 0 { p.camera = p.camera.placed(s.aspect) }
     if G.figures().is_empty() {
         s.painter.held_from = .None
-        s.painter.paint(p, width, height)
+        let nobody = Nobody {}
+        paint_game<G, Nobody>(mut s.painter, mut nobody, p, width, height)
     } else {
         s.painter.held_from = .Some(p.things.len())
         s.cast[0].aspect = s.aspect
         s.cast[0].pose(mut p, mut s.painter)
-        s.painter.paint_with(mut s.cast[0], p, width, height)
+        paint_game<G, Cast>(mut s.painter, mut s.cast[0], p, width, height)
     }
 }
 /// File numbers used by a picture, including figures that only lend a joint to something else.
@@ -239,7 +242,7 @@ fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
     let name = s.files[i].clone()
     if !ok { s.painter.says("The model assets/$name didn't come. Put the file there, or take it out of `about`.") ; return }
     match try model.load(bytes, model.LoadOptions {}) {
-        .Ok(m) => { if too_large(m, "The model assets/$name") is .Some(why) { s.painter.says(why) } else { s.painter.model(i, m) } }
+        .Ok(m) => { if too_large(m, "The model assets/$name") is .Some(why) { s.painter.says(why) } else { if G.harms() { s.painter.harm_names(m) } ; s.painter.model(i, m) } }
         .Err(e) => s.painter.says("The model assets/$name can't be used: ${e.message()}")
     }
 }
@@ -311,6 +314,13 @@ pub fn numbers<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
     std.hot.box_put(h, move s)
     give(mut out, std.bytes.of_str(text))
 }
+/// What the game's things say of themselves, for `orc sense` (cli/CONTRACT.md).
+pub fn senses<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let text = s.run.senses()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
 pub fn problem<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)
     let text = if s.run.problem().is_empty() { s.painter.wrong.clone() } else { s.run.problem().to_owned() }
@@ -379,7 +389,7 @@ fn Stage.stats_json<G: kit.Game>(s: Stage<G>) -> str {
         let m = BUILT_IN.to_u64() + k
         if m < s.painter.last_counts.len() && s.painter.last_counts[m] > 0 {
             let n = s.painter.last_counts[m]
-            write_item(mut w, "shape $k", [MESHES + m.to_u32() * 2], n, (s.painter.counts[m].to_u64() / 3) * n.to_u64())
+            write_item(mut w, if s.painter.own_names[k].is_empty() { "shape $k" } else { s.painter.own_names[k].clone() }, [MESHES + m.to_u32() * 2], n, (s.painter.counts[m].to_u64() / 3) * n.to_u64())
         }
     }
     for i in 0..s.painter.models.len() {

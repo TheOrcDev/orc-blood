@@ -37,11 +37,11 @@ export async function findCard(gpu, ask, { older, extra = null, pauses = [], wai
   }
 }
 
-/** The name of a card as people know it, out of what WebGL says. Null when there is none in it. */
+/** The name of a card as people know it, out of what WebGL says. Null when there is none in it, or only that of the processor that the card is a part of. */
 export function cardName(text) {
   const inside = /^ANGLE \([^,]*, (.*)\)$/.exec(text)?.[1] ?? text;
   const name = inside.replace(/^ANGLE Metal Renderer: /, '').replace(/^Vulkan [\d.]+ \((.*)$/, '$1').replace(/^Mesa /, '').replace(/\((?:TM|R)\)/gi, '').split(/ \(|, |\/| Direct3D| OpenGL|\)/)[0].trim();
-  return /[a-z]/i.test(name) && !/^(?:ANGLE|WebKit WebGL|Mozilla|Generic Renderer)$/i.test(name) ? name.slice(0, 60) : null;
+  return /[a-z]/i.test(name) && !/^(?:ANGLE|WebKit WebGL|Mozilla|Generic Renderer)$|\bProcessor\b/i.test(name) ? name.slice(0, 60) : null;
 }
 
 /** What the browser has for the page when WebGPU has nothing. { seen: 'held', name }: a real card, which it keeps to itself. 'soft': it draws without one. 'none': nothing at all. */

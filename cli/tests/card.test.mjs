@@ -78,6 +78,7 @@ test('the card has the name that people know', () => {
     ['ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060/PCIe/SSE2, OpenGL 4.5.0)', 'NVIDIA GeForce RTX 3060'],
     ['ANGLE (Intel, Mesa Intel(R) Xe Graphics (TGL GT2), OpenGL 4.6)', 'Intel Xe Graphics'],
     ['ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)', 'Apple M4'],
+    ['ANGLE (AMD, AMD Ryzen 9 9950X 16-Core Processor (radeonsi raphael_mendocino ACO), OpenGL 4.6)', null],
     ['WebKit WebGL', null], ['', null],
   ]) assert.equal(cardName(text), name, text);
 });

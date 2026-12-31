@@ -9,7 +9,7 @@ import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
 import { Keeper } from './saves.js';
 import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
-import { above, under } from './typing.js';
+import { above, lowOf, under } from './typing.js';
 import { asking } from './voice.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
@@ -518,9 +518,9 @@ function live(o, cover, again = false) {
   const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal, () => measured().free) : null;
   // While somebody types on a phone its keyboard lies over the picture, and the words keep to what is left of it.
   const room = () => {
-    const { typing, line } = words.hands, { top, bottom } = typing ? under(view, window.visualViewport) : { top: 0, bottom: 0 }, e = view.edges;
-    const over = line && line.low !== null ? above({ low: line.low, form: line.form.getBoundingClientRect(), button: document.querySelector('#controls')?.getBoundingClientRect(), floor: view.top + view.height, height: view.height }) : 0;
-    words.edges = { ...e, top: Math.max(e.top, top), bottom: Math.max(e.bottom, bottom, over) };
+    const { typing, line } = words.hands, { top, bottom } = typing ? under(view, window.visualViewport) : { top: 0, bottom: 0 }, e = { ...view.edges, top: Math.max(view.edges.top, top), bottom: Math.max(view.edges.bottom, bottom) };
+    const over = line?.at ? above({ ...lowOf(line.at, e), form: line.form.getBoundingClientRect(), button: document.querySelector('#controls')?.getBoundingClientRect(), floor: view.top + view.height, height: view.height }) : 0;
+    words.edges = { ...e, bottom: Math.max(e.bottom, over) };
     words.hands.moved = false;
   };
   const remeasure = () => { view = measured(); room(); thumbs?.resized(); };
@@ -532,7 +532,8 @@ function live(o, cover, again = false) {
     type: (who, text) => !!game.talks?.type(who, text),
     leave: (who) => game.talks?.leave(who),
     // what was held when the line took the keys is let go: nobody tells the game any more that it went up
-    typing: (yes) => { if (game.talks) game.talks.typing = yes; if (yes) release(); room(); if (!yes && document.hasFocus()) canvas.focus(); },
+    // whoever goes on with the Tab key gets where they wanted to go, and else the game has the keys again
+    typing: (yes, to) => { if (game.talks) game.talks.typing = yes; if (yes) release(); room(); if (!yes && !to && document.hasFocus()) canvas.focus(); },
   });
   const looks = new ResizeObserver(remeasure);
   looks.observe(canvas);

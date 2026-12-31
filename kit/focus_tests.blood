@@ -1,0 +1,268 @@
+/// Which thing is meant, and that the key, the hint and the list for `orc sense` say the same.
+namespace kit
+
+const T_USE: u32 = 3
+const T_HEAR: u32 = 4
+const T_EYE: f32 = 1.6
+
+fn t_look(yaw: f32, tilt: f32) -> Ray { ray(UP.times(T_EYE), way_of(yaw, tilt)) }
+fn t_press(action: u32) -> Input { Input { now: Moves { held: holding([action]) } } }
+fn t_on(f: Focus) -> str { if f.on() is .Some(m) { m.name } else { "" } }
+fn t_thing(name: str, x: f32, z: f32) -> Sensed { sensed(name, vec3(x, 1.4, z), 0.2).can("take", T_USE, 2.0) }
+
+test "of two things in reach the one that is looked at is meant, and nothing behind one, beside one or too far away" {
+    let f = focus()
+    let two = [t_thing("left", -0.5, -1.5), t_thing("right", 0.5, -1.5)]
+    f.look(two, Vec3 {}, t_look(0.3, 0.0), [])
+    assert t_on(f) == "left"
+    f.look(two, Vec3 {}, t_look(-0.3, 0.0), [])
+    assert t_on(f) == "right"
+    for yaw in [3.14f32, 1.2, -1.2] { f.look(two, Vec3 {}, t_look(yaw, 0.0), []) ; assert f.on().is_none() }
+    f.look([t_thing("far", 0.0, -2.2)], Vec3 {}, t_look(0.0, 0.0), [])
+    assert f.on().is_none() && f.deed(t_press(T_USE)) == .Nothing
+}
+test "the hint doesn't tremble between two things, nor at the edge of reach and view" {
+    let f = focus()
+    let two = [t_thing("left", -0.5, -1.5), t_thing("right", 0.5, -1.5)]
+    f.look(two, Vec3 {}, t_look(0.1, 0.0), [])
+    for k in 0..40u32 {
+        f.look(two, Vec3 {}, t_look(if k % 2 == 0 { -0.03 } else { 0.03 }, 0.0), [])
+        assert t_on(f) == "left"
+    }
+    f.look(two, Vec3 {}, t_look(-0.06, 0.0), [])
+    assert t_on(f) == "right"
+    let one = [t_thing("jar", 0.0, -2.0)]
+    f = focus()
+    f.look(one, vec3(0.0, 0.0, 0.05), t_look(0.0, 0.0), [])
+    assert f.on().is_none()
+    f.look(one, Vec3 {}, t_look(0.0, 0.0), [])
+    assert t_on(f) == "jar"
+    f.look(one, vec3(0.0, 0.0, 0.05), t_look(0.0, 0.0), [])
+    assert t_on(f) == "jar"
+    f.look(one, vec3(0.0, 0.0, 0.15), t_look(0.0, 0.0), [])
+    assert f.on().is_none()
+}
+test "two things exactly as near to the middle are the same choice each time" {
+    for _ in 0..3u32 {
+        let f = focus()
+        f.look([t_thing("a", -0.5, -1.5), t_thing("b", 0.5, -1.5)], Vec3 {}, t_look(0.0, 0.0), [])
+        assert t_on(f) == "a"
+    }
+}
+test "nothing is meant through a wall, but the thing's own solid and the door it is on don't hide it" {
+    let f = focus()
+    let key = [t_thing("key", 0.0, -1.5)]
+    let wall = block(vec3(0.0, 1.5, -1.0), vec3(4.0, 3.0, 0.1))
+    f.look(key, Vec3 {}, t_look(0.0, 0.0), [wall])
+    assert f.on().is_none()
+    // only its lower half stands behind something: one sees it over the table
+    f.look([sensed("lamp", vec3(0.0, 0.5, -1.5), 1.0).can("light", T_USE, 2.0)], Vec3 {}, t_look(0.0, 0.0), [block(vec3(0.0, 0.5, -1.0), vec3(4.0, 1.0, 0.1))])
+    assert t_on(f) == "lamp"
+    let chest = block(vec3(0.0, 0.3, -1.5), vec3(0.9, 0.6, 0.5))
+    let own = [sensed("chest", vec3(0.0, 0.0, -1.5), 0.6).can("open", T_USE, 1.7)]
+    f.look(own, Vec3 {}, t_look(0.0, -0.5), [chest])
+    assert t_on(f) == "chest"
+    f.look(own, Vec3 {}, t_look(0.0, -0.5), [chest, wall])
+    assert f.on().is_none()
+    // a notice on the far side of a wall
+    let notice = [sensed("notice", vec3(0.0, 1.4, -1.05), 0.3).can("read", T_USE, 2.0)]
+    f.look(notice, Vec3 {}, t_look(0.0, 0.0), [wall])
+    assert f.on().is_none()
+    f.look(notice, vec3(0.0, 0.0, -2.0), ray(vec3(0.0, T_EYE, -2.0), vec3(0.0, 0.0, 1.0)), [wall])
+    assert t_on(f) == "notice"
+}
+test "reach is measured as one stands: the floor before the feet is near, a gallery isn't" {
+    let f = focus()
+    let coin = [sensed("coin", vec3(0.0, 0.0, -1.0), 0.02).can("take", T_USE, 1.4)]
+    f.look(coin, Vec3 {}, t_look(0.0, -1.0), [])
+    assert t_on(f) == "coin"
+    let above = [sensed("bell", vec3(0.0, 4.0, -1.0), 0.3).can("ring", T_USE, 1.4)]
+    f.look(above, Vec3 {}, t_look(0.0, 1.17), [])
+    assert f.on().is_none()
+    // straight down on something
+    f.look([sensed("hatch", Vec3 {}, 0.05).can("open", T_USE, 1.0)], Vec3 {}, ray(UP.times(T_EYE), UP.times(-1.0)), [])
+    assert t_on(f) == "hatch"
+}
+test "a wide thing is meant by who looks at its corner, and a person at the face as at the boots" {
+    let f = focus()
+    let crate = sensed("crate", vec3(0.0, 1.0, -0.8), 1.0).can("open", T_USE, 1.5)
+    f.look([crate.clone()], Vec3 {}, t_look(0.9, 0.0), [])
+    assert f.on().is_none()
+    f.look([crate.broad(1.4)], Vec3 {}, t_look(0.9, 0.0), [])
+    assert t_on(f) == "crate"
+    for tilt in [0.0f32, -0.7] {
+        f.look([sensed("baker", vec3(0.0, 0.0, -1.5), 1.7).can("talk", T_USE, 2.0)], Vec3 {}, t_look(0.0, tilt), [])
+        assert t_on(f) == "baker"
+    }
+}
+test "a hero seen from outside means what stands before them, however low it lies" {
+    let low = [sensed("coin", vec3(0.0, 0.0, -0.6), 0.02).can("take", T_USE, 1.4)]
+    let f = focus()
+    f.look(low, Vec3 {}, t_look(0.0, 0.0), [])
+    assert f.on().is_none()
+    f = focus().from_outside()
+    f.look(low, Vec3 {}, t_look(0.0, 0.0), [])
+    assert t_on(f) == "coin"
+    f.look(low, Vec3 {}, t_look(1.0, 0.0), [])
+    assert f.on().is_none()
+}
+test "a narrow view means less" {
+    let jar = [t_thing("jar", 0.0, -1.5)]
+    for (wide, seen) in [(0.6f32, true), (0.2, false)] {
+        let f = focus().within(wide)
+        f.look(jar, Vec3 {}, t_look(0.3, 0.0), [])
+        assert f.on().is_some() == seen
+    }
+}
+test "a secret is never meant, and nothing with a number that is none" {
+    let nan = 0.0f32 / 0.0
+    let f = focus()
+    for t in [t_thing("stone", 0.0, -1.0).hidden(), t_thing("nowhere", nan, -1.0), sensed("tree", vec3(0.0, 1.4, -1.0), 0.2), sensed("odd", vec3(0.0, 1.4, -1.0), 0.2).can("take", T_USE, nan)] {
+        f.look([t.clone()], Vec3 {}, t_look(0.0, 0.0), [])
+        assert f.on().is_none()
+    }
+    let good = [t_thing("jar", 0.0, -1.0)]
+    f.look(good, vec3(nan, 0.0, 0.0), t_look(0.0, 0.0), [])
+    assert f.on().is_none()
+    f.look(good, Vec3 {}, ray(UP, Vec3 {}), [])
+    assert f.on().is_none()
+}
+test "the key does what the hint says: what is missing is told, and a verb that can be done goes before one that can't" {
+    let f = focus()
+    let at = vec3(0.0, 0.0, -1.0)
+    f.look([sensed("cellar door", at, 2.0).is_now("locked").cannot("open", T_USE, 1.5, "a key")], Vec3 {}, t_look(0.0, 0.0), [])
+    let .Some(m) = f.on() else { assert false ; return }
+    assert m.words(24) == "needs a key" && m.words(8) == "locked" && f.deed(Input {}) == .Nothing
+    let .Lacks(d) = f.deed(t_press(T_USE)) else { assert false ; return }
+    assert d.name == "cellar door" && d.lacks == "a key"
+    f.look([sensed("cellar door", at, 2.0).cannot("open", T_USE, 1.5, "a key").can("kick", T_USE, 1.5).can("listen", T_HEAR, 1.5).can("shout", 6, 0.5)], Vec3 {}, t_look(0.0, 0.0), [])
+    let .Does(kick) = f.deed(t_press(T_USE)) else { assert false ; return }
+    let .Some(hint) = f.on() else { assert false ; return }
+    assert kick.verb == "kick" && hint.verb == "kick" && hint.words(24) == "kick cellar door" && hint.words(10) == "kick"
+    let .Does(ear) = f.deed(t_press(T_HEAR)) else { assert false ; return }
+    assert ear.verb == "listen"
+    // too far for that one
+    assert f.deed(t_press(6)) == .Nothing
+    // held on from before is no press, and a finger on the hint is one
+    assert f.deed(Input { before: holding([T_USE]), ..t_press(T_USE) }) == .Nothing
+    let .Does(tap) = f.deed(Input {}, .Some(T_USE)) else { assert false ; return }
+    assert tap.verb == "kick"
+    assert f.deed(Input {}, .Some(9)) == .Nothing
+}
+test "a thing that is taken isn't there any more: the second press does nothing" {
+    let f = focus()
+    let (lies, taken) = (true, 0u32)
+    for k in 0..6u32 {
+        let i = if k % 2 == 0 { t_press(T_USE) } else { Input {} }
+        if f.deed(i) is .Does(d) { assert d.verb == "take" ; lies = false ; taken += 1 }
+        let things: Vec<Sensed> = if lies { [t_thing("brass key", 0.0, -1.0)] } else { [] }
+        f.look(things, Vec3 {}, t_look(0.0, 0.0), [])
+    }
+    assert taken == 1 && f.on().is_none()
+}
+test "the list for tools says what is in reach and which one is meant, and without a focus what it always said" {
+    let things = [t_thing("jar", 0.0, -1.0), t_thing("cup", 0.0, -5.0), t_thing("stone", 0.1, -1.0).hidden()]
+    let f = focus()
+    f.look(things, Vec3 {}, t_look(0.0, 0.0), [])
+    let s = Senses.new()
+    s.all(things, f)
+    let text = s.json()
+    assert text.contains("\"name\":\"jar\"") && text.contains("\"secret\":false,\"meant\":true,\"can\"")
+    assert text.contains("\"lacks\":\"\",\"near\":true}") && text.contains("\"lacks\":\"\",\"near\":false}")
+    assert text.contains("\"secret\":true,\"can\"")
+    let plain = Senses.new()
+    for t in things { plain.thing(t.clone()) }
+    assert !plain.json().contains("near") && !plain.json().contains("meant")
+    // before the first look, and after one from no place at all, nobody knows: never a false that only means that
+    let blind = focus()
+    for _ in 0..2u32 {
+        let none = Senses.new()
+        none.all(things, blind)
+        assert none.json() == plain.json()
+        blind.look(things, Vec3 {}, ray(UP, Vec3 {}), [])
+    }
+    // while a menu is open the game gives it nothing, and the key does nothing with any of them
+    f.look([], Vec3 {}, t_look(0.0, 0.0), [])
+    let menu = Senses.new()
+    menu.all(things, f)
+    assert menu.json().contains("\"near\":false") && !menu.json().contains("\"near\":true") && !menu.json().contains("meant")
+}
+
+/// A door, a key and a person in the smallest game there is: what `cans` of the check by machine does with whole games, here for every state.
+struct T_World { door: HingeDoor, baker: Talk, lies: bool, has_key: bool, focus: Focus = focus(), in_way: Vec<Walker> = [] }
+fn T_World.things(w: T_World) -> Vec<Sensed> {
+    let all = [w.door.sensed("door", T_USE, w.has_key), w.baker.sensed("baker", vec3(5.0, 0.0, 0.0), T_USE, .Some(T_HEAR))]
+    if w.lies { all.push(sensed("key", vec3(-5.0, 0.8, 0.0), 0.02).can("take", T_USE, 1.4)) }
+    all
+}
+/// Stands before the thing and looks at it.
+fn T_World.faces(mut w: T_World, name: str) {
+    for t in w.things() {
+        if t.name != name { continue }
+        let at = t.at.plus(vec3(0.0, -t.at.y, 1.2))
+        w.focus.look(w.things(), at, ray_to(at.plus(UP.times(T_EYE)), t.at.plus(UP.times(t.high * 0.5))), [w.door.solid()])
+    }
+}
+fn T_World.step(mut w: T_World, i: Input) {
+    if w.focus.deed(i) is .Does(d) {
+        if d.name == "door" { let _ = w.door.use_by(vec3(0.6, 0.0, 1.5), w.has_key) }
+        if d.name == "key" { w.lies = false ; w.has_key = true }
+        if d.verb == "talk" { w.baker.meet() }
+        if d.verb == "leave" { w.baker.end() }
+    }
+    let _ = w.door.step_by(w.in_way)
+    w.baker.step()
+}
+/// Every state a door and a person can be in, by the names they give them.
+fn t_worlds() -> Vec<T_World> {
+    let all: Vec<T_World> = []
+    for has_key in [false, true] {
+        for (locked, tried) in [(false, false), (true, false), (true, true)] {
+            for (uses, steps, blocked) in [(0u32, 0u32, false), (1, 5, false), (1, 60, false), (2, 5, false), (2, 60, false), (1, 60, true), (2, 60, true)] {
+                for talk_at in 0..5u32 {
+                    let door = HingeDoor { locked, tried, ..hinge_door(Vec3 {}, 1.2, 2.2, 0.06, 0.0) }
+                    // somebody in its way only for the last use, or it would never have opened
+                    let in_way: Vec<Walker> = [walker(if uses == 1 { vec3(0.7, 0.0, -0.8) } else { vec3(0.6, 0.0, 0.0) })]
+                    for k in 1..=uses {
+                        let _ = door.use_by(vec3(0.6, 0.0, 1.5), has_key)
+                        for _ in 0..(if k == uses { steps } else { 60 }) { let _ = if blocked && k == uses { door.step_by(in_way) } else { door.step_by([]) } }
+                    }
+                    let still: Vec<Walker> = if blocked { in_way.clone() } else { [] }
+                    let baker = talk("baker")
+                    if talk_at > 0 && talk_at < 4 { baker.meet() }
+                    if talk_at > 1 { baker.ask("bread", "Any?", "One loaf.") }
+                    if talk_at == 3 { for _ in 0..541u32 { baker.step() } }
+                    all.push(T_World { door, baker, has_key, lies: !has_key, in_way: still })
+                }
+            }
+        }
+    }
+    all
+}
+test "whatever a door, a key and a person say one can do happens, and what they say one can't doesn't, in each of their states" {
+    let states: Set<str> = Set.new<str>()
+    let (does, lacks, none) = (0u32, 0u32, 0u32)
+    for world in t_worlds() {
+        for t in world.things() {
+            states.insert("${t.name} ${t.state}")
+            let here = world.clone()
+            here.faces(t.name)
+            let .Some(m) = here.focus.on() else { assert t.cans.is_empty() ; continue }
+            assert m.name == t.name
+            for action in [T_USE, T_HEAR, 9u32] {
+                // the same moment twice: in one the key goes down, in the other time only goes on
+                let (pressed, waits) = (here.clone(), here.clone())
+                pressed.step(t_press(action))
+                waits.step(Input {})
+                let (changed, said) = (pressed.things() != waits.things(), here.focus.deed(t_press(action)))
+                match said {
+                    .Does(_) => { assert changed ; does += 1 }
+                    .Lacks(_) => { assert !changed ; lacks += 1 }
+                    .Nothing => { assert !changed ; none += 1 }
+                }
+            }
+        }
+    }
+    for s in ["door closed", "door opening", "door open", "door closing", "door blocked", "door locked", "baker silent", "baker listening", "baker thinking", "baker speaking", "key "] { assert states.contains(s) }
+    assert does > 0 && lacks > 0 && none > 0
+}
