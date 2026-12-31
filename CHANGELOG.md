@@ -11,6 +11,13 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.heap` lets boxes fall, tip, slide, bump into each other, stack and come to rest, the same on every run: crates, bricks, a bridge that gives way. Several boxes can move as one body and break apart later. `h.hits` tells what struck what, for sound and dust (`engine/kit/README.md`, "Things that fall and stack").
+- `orc move` takes a `.glb` without a skeleton, too: `points` in the lines, as in `orc make`, say where its joints go, and orc gives the skin its weights. It draws the model over a grid in metres to read the points from, and turns, scales and grounds it when `fn still` says so. See "A still file" in the models guide. Files with a skeleton come out as before, byte for byte.
+- `Picture.bar_at` places a bar over a point in the world and keeps it clear of names and other bars.
+
+### Mended
+
+- A sound with `ring` above what a headset can carry no longer starts its filter out of range there.
+- `orc model` and `orc move` no longer say that skin folds over where it doesn't: that came for figures whose skin lies turned in the file, as many programs write it, and a real fold could be missed there.
 
 ## 0.8.0 (2026-12-31)
 
