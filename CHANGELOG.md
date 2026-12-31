@@ -8,8 +8,6 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
-## 0.8.0 (2026-12-31)
-
 ### New
 
 - `orc make` grows trees out of numbers. `models/oak.blood` is one function, `pub fn oak() -> carve.Tree { carve.Tree { seed: 7, high: 13.0, wide: 16.0 } }`, and `orc make oak` writes the tree with roots, bark and leaves, one leaf that falls, and a patch of them for the ground. Another kind of tree is other numbers and other pictures (`engine/docs/models.md`, "A tree").
@@ -17,6 +15,11 @@ For those who change the engine: whoever changes something that a game notices w
 - A model may bring coarser forms of itself for far away: nodes called `form_0`, `form_28` and so on, from so many metres on. They share their pictures, and the kit shows the right one.
 - Models with pictures sway in the wind, too, if they say in `TEXCOORD_1` what a model without pictures says in `TEXCOORD_0`.
 - `p.shadow_reach` holds how far the sharpest shadows reach, for a game in which one walks through a wood or a town.
+
+## 0.8.0 (2026-12-31)
+
+### New
+
 - `kit.Panel3d` draws buttons on a sign and lets a player aim at them or move focus with keys.
 - A painted sky in one line: `.sky("evening.jpg")` in `about` shows a picture that the game brings, and `p.haze` fades into its colours at the horizon. `p.painted` turns, exchanges, brightens or fades it. It doesn't change with `p.daylight` (`engine/kit/README.md`, "A painted sky"). A game without one looks the same, point for point.
 - `kit.HingeDoor` swings away from the visitor, takes a key or a kick and keeps the collision box on its hinge.
