@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
 - `orc move` takes a `.glb` without a skeleton, too: `points` in the lines, as in `orc make`, say where its joints go, and orc gives the skin its weights. It draws the model over a grid in metres to read the points from, and turns, scales and grounds it when `fn still` says so. See "A still file" in the models guide. Files with a skeleton come out as before, byte for byte.
 - `Picture.bar_at` places a bar over a point in the world and keeps it clear of names and other bars.
 

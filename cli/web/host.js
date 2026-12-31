@@ -134,9 +134,10 @@ export class StreamError extends Error {
 const bad = (what, fix) => { throw new StreamError(what, fix); };
 
 export class Host {
-  /** `canvas` may be missing: then everything is made and nothing shown. `onProblem({ kind, text, line?, near? })`. */
-  constructor(device, canvas, onProblem = () => {}) {
+  /** `canvas` may be missing: then everything is made and nothing shown. `onProblem({ kind, text, line?, near? })`. `older`: older.js, where only WebGPU's compatibility mode is to be had. */
+  constructor(device, canvas, onProblem = () => {}, older = null) {
     this.device = device;
+    this.older = older;
     this.onProblem = onProblem;
     this.screenFormat = navigator.gpu.getPreferredCanvasFormat();
     this.context = canvas?.getContext('webgpu');
@@ -239,6 +240,7 @@ export class Host {
     return o.texture.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: mip, mipLevelCount: 1 });
   }
   shader(id, code) {
+    if (this.older) code = this.older.olderShader(code);
     const module = this.device.createShaderModule({ code }), gen = this.runId;
     this.put(id, { kind: 'shader', module, code });
     this.looking.push(module.getCompilationInfo().then(({ messages }) => {
@@ -300,7 +302,7 @@ export class Host {
                 : k < 6 ? { texture: { sampleType: k & 1 ? 'depth' : 'float', viewDimension: k > 3 ? '2d-array' : '2d' } }
                 : k < 8 ? { sampler: { type: k === 6 ? 'filtering' : 'comparison' } } : bad(`there is no binding of kind ${k}`)),
             }));
-            this.put(id, { kind: 'layout', layout: device.createBindGroupLayout({ entries }) });
+            this.put(id, { kind: 'layout', layout: device.createBindGroupLayout({ entries: this.older ? entries.map(this.older.olderEntry) : entries }) });
             break;
           }
           case 10: {

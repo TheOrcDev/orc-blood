@@ -1,0 +1,155 @@
+// WebGPU's compatibility mode, for older phones (web/older.js): one game with every effect draws the same in it as everywhere.
+// Our Chrome enforces the mode's rules in software. How fast an old phone is, and what its driver does, only such a phone tells.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { throwAway } from '../lib/cache.mjs';
+import { create } from '../lib/new.mjs';
+import { png } from '../lib/png.mjs';
+import { build } from '../lib/project.mjs';
+import { Stage } from '../lib/stage.mjs';
+import { olderEntry, olderShader } from '../web/older.js';
+
+const REPO = path.join(import.meta.dirname, '../..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-older-'));
+after(() => throwAway(at));
+
+/** A .glb with its materials changed. */
+function changed(from, to, change) {
+  const b = fs.readFileSync(path.join(REPO, from)), end = 20 + b.readUInt32LE(12), doc = JSON.parse(b.subarray(20, end));
+  for (const m of doc.materials) change(m);
+  let text = Buffer.from(JSON.stringify(doc));
+  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 32)]);
+  const out = Buffer.concat([b.subarray(0, 20), text, b.subarray(end)]);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(text.length, 12);
+  fs.writeFileSync(to, out);
+}
+const GAME = `namespace game
+pub struct Play { clock: u32 = 0, walker: kit.Actor, holes: kit.Actor }
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Every effect").sky("sky.png").reflection("room.png").model("leaf.glb").model("pane.glb") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn figures() -> Vec<str> { ["strider.glb", "holes.glb"] }
+    fn crowds() -> Vec<(str, str)> { [("strider.glb", "Walk")] }
+    fn start(_seed: u64, _level: u32) -> Self {
+        Play { walker: kit.actor("strider.glb", 1.8, kit.vec3(-1.2, 0.0, 0.0)), holes: kit.actor("holes.glb", 1.8, kit.vec3(1.2, 0.0, 0.0)) }
+    }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
+        g.clock += 1
+        g.walker.play("Walk")
+        g.walker.step(kit.vec3(-1.2, 0.0, 0.0), kit.vec3(0.0, 0.0, 1.0))
+        g.holes.play("Stand")
+        g.holes.step(kit.vec3(1.2, 0.0, 0.0), kit.vec3(0.0, 0.0, 1.0))
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.0, 2.6, 7.0), kit.vec3(0.0, 1.0, -2.0), 60.0)
+        p.time = g.clock.to_f32() * kit.STEP
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, -8.0), size: kit.vec3(16.0, 1.0, 24.0), color: kit.rgb(0x8C8478), stuff: .Brick })
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-3.4, 1.0, -1.0), size: kit.vec3(0.6, 2.0, 0.6), color: kit.rgb(0xB0A890), stuff: .Limestone })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(3.4, 0.7, 0.4), size: kit.vec3(1.2, 1.2, 1.2), color: kit.rgb(0xD0D4DA), metal: 1.0, rough: 0.1 })
+        p.add(kit.Thing { shape: .Model(0), at: kit.vec3(0.0, 1.2, -1.6) })
+        p.add(kit.Thing { shape: .Model(1), at: kit.vec3(0.0, 0.8, 1.6) })
+        p.sea = .Some(kit.Sea { level: -0.4 })
+        p.wet = .Some(kit.Wet { level: 0.0, much: 0.45 })
+        p.beams = .Some(kit.Beams { much: 0.15, reach: 18.0 })
+        p.reflect = .Some(kit.Reflect { map: 0 })
+        p.lamps.push(kit.Lamp { at: kit.vec3(-2.4, 1.8, 0.8), color: kit.rgb(0xFFA048), reach: 5.0, bright: 1.5, casts: true })
+        p.stream(3, "smoke", kit.vec3(2.4, 0.1, -1.0), kit.Burst { look: .Smoke, size: 0.5, falls: -0.6, bright: 1.0 })
+        p.stream(4, "sparks", kit.vec3(-2.4, 0.4, 0.6), kit.Burst {})
+        p.sign(kit.Sign { at: kit.vec3(0.0, 2.6, -1.0), wide: 1.6, high: 0.4, back: .Some(kit.rgb(0x0B1520)), text: "101.3 kPa" })
+        p.actor(g.walker)
+        p.actor(g.holes)
+        let people: Vec<kit.Person> = []
+        for i in 0..900u32 {
+            let (row, col) = (i / 30, i % 30)
+            people.push(kit.Person { at: kit.vec3(col.to_f32() * 0.5 - 7.25, 0.0, -3.0 - row.to_f32() * 0.55), phase: i.to_f32() * 0.37, tall: 1.7 })
+        }
+        p.crowd(0, move people)
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("clock", g.clock.to_i64()) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+`;
+let made = null;
+const every = () => (made ??= (async () => {
+  const game = path.join(at, 'every'), mk = await create([game, '--from', 'space']);
+  assert.equal(mk.verdict, 'pass', JSON.stringify(mk));
+  for (const f of fs.readdirSync(path.join(game, 'game'))) if (f.endsWith('.blood') && f !== 'web.blood' && f !== 'package.blood') fs.rmSync(path.join(game, 'game', f));
+  fs.writeFileSync(path.join(game, 'game/game.blood'), GAME);
+  const to = (f) => path.join(game, 'assets', f);
+  changed('starters/arena/assets/frond.glb', to('leaf.glb'), (m) => { m.alphaMode = 'MASK'; });
+  changed('starters/arena/assets/beam.glb', to('pane.glb'), (m) => { m.alphaMode = 'BLEND'; m.pbrMetallicRoughness = { baseColorFactor: [0.6, 0.8, 0.9, 0.3], roughnessFactor: 0.05 }; });
+  fs.copyFileSync(path.join(REPO, 'figure/files/strider.glb'), to('strider.glb'));
+  changed('figure/files/strider.glb', to('holes.glb'), (m) => { m.alphaMode = 'MASK'; });
+  fs.writeFileSync(to('sky.png'), png(512, 128, (x, y) => 90 + y + (((x >> 5) & 1) * 20)));
+  fs.writeFileSync(to('room.png'), png(256, 128, (x, y) => 60 + (y >> 1) + (((x >> 4) & 1) * 60)));
+  const { bytes, problems } = await build(game);
+  assert.deepEqual(problems, []);
+  return { game, bytes };
+})());
+
+/** In the page: a browser that finds nothing but the compatibility mode, on a chip that isn't more than that. */
+const onlyOlder = (storage) => {
+  const ask = GPU.prototype.requestAdapter, make = GPUAdapter.prototype.requestDevice;
+  window.asked = [];
+  window.sent = [];
+  GPU.prototype.requestAdapter = async function requestAdapter(o) { return o?.featureLevel === 'compatibility' ? ask.call(this, o) : null; };
+  GPUAdapter.prototype.requestDevice = async function requestDevice(o) { const d = await make.call(this, o); window.asked.push({ core: d.features.has('core-features-and-limits'), storage: d.limits.maxStorageBuffersInVertexStage, side: d.limits.maxTextureDimension2D }); return d; };
+  if (storage !== null) Object.defineProperty(GPUSupportedLimits.prototype, 'maxStorageBuffersInVertexStage', { get: () => storage });
+};
+
+test('every effect draws in the compatibility mode as it does everywhere', async (t) => {
+  const { game, bytes } = await every(), stage = await Stage.open(game, bytes, { width: 320, height: 180, level: 'low' });
+  try {
+    const loaded = [], page = await stage.browser.newPage({ viewport: { width: 320, height: 180 }, deviceScaleFactor: 1 });
+    stage.page.on('request', (r) => loaded.push(r.url()));
+    await page.addInitScript(onlyOlder, null);
+    await page.goto(`${stage.address}/?tool&seed=1&level=low`);
+    const both = (work, given) => Promise.all([stage.page, page].map((p) => p.evaluate(work, given)));
+    assert.deepEqual(await page.evaluate(() => window.orc.then((x) => x.wrong ?? null)), null);
+    assert.deepEqual(await page.evaluate(() => window.asked), [{ core: false, storage: 2, side: 4096 }], 'this Chrome gave the mode');
+    for (const level of [0, 1, 2]) {
+      const seen = await both(async (level) => {
+        const o = await window.orc;
+        for (const [what, ...given] of [['again', { seed: '1', level, fresh: true }], ['go', 20], ['draw']]) { const r = await o[what](...given); if (r.wrong) return r.wrong; }
+        return o.problems;
+      }, level);
+      assert.deepEqual(seen, [[], []], `level ${level}`);
+      const [usual, older] = await Promise.all([stage.page, page].map((p) => p.screenshot({ type: 'png' })));
+      if (process.env.ORC_KEEP) { fs.writeFileSync(path.join(process.env.ORC_KEEP, `usual-${level}.png`), usual); fs.writeFileSync(path.join(process.env.ORC_KEEP, `older-${level}.png`), older); }
+      const apart = await stage.differ(usual, older);
+      t.diagnostic(`level ${level}: ${apart} apart`);
+      assert.ok(apart < 0.002, `level ${level}: ${apart} of the picture looks different`);
+    }
+    assert.ok(!loaded.some((u) => /older\.js/.test(u)), 'who has all of WebGPU loads nothing for it');
+  } finally { await stage.close(); }
+});
+
+test('a chip that lacks what the figures need says so, and no page gets larger than such a chip takes', async () => {
+  const { game, bytes } = await every(), stage = await Stage.open(game, bytes, { width: 320, height: 180, level: 'low' });
+  try {
+    const page = await stage.browser.newPage({ viewport: { width: 320, height: 180 } });
+    await page.addInitScript(onlyOlder, 0);
+    await page.goto(`${stage.address}/?level=low`);
+    await page.locator('#stop').waitFor({ state: 'visible', timeout: 30000 });
+    assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), /can’t start here.*(graphics card|This device)/);
+    await page.close();
+    const wide = await stage.browser.newPage({ viewport: { width: 2000, height: 40 }, deviceScaleFactor: 2 });
+    await wide.addInitScript(onlyOlder, null);
+    await wide.goto(`${stage.address}/?level=low`);
+    await wide.waitForFunction(() => document.querySelector('canvas').width > 300 || !document.querySelector('#stop').hidden, null, { timeout: 60000 });
+    assert.deepEqual(await wide.evaluate(() => [document.querySelector('canvas').width, document.querySelector('#stop').hidden]), [2730, true]);
+  } finally { await stage.close(); }
+});
+
+test('a shader keeps its meaning on the way there', () => {
+  const code = '@group(1) @binding(2) var depth: texture_depth_2d;\nvar maps: texture_depth_2d_array;\n@location(3) @interpolate(flat) kind: u32,\nlet d = textureLoad(depth, vec2i(min(p.xy, size(1))), 0) * 2.0;\nlet e = textureLoad( depth , q, 0);\nlet f = textureLoad(depths, q, 0);';
+  const out = olderShader(code);
+  assert.equal(out, code.replace('var depth: texture_depth_2d;', 'var depth: texture_2d<f32>;').replace('(flat)', '(flat, either)').replace('size(1))), 0)', 'size(1))), 0).x').replace('( depth , q, 0)', '( depth , q, 0).x'));
+  assert.equal(olderShader('fn a() {}'), 'fn a() {}');
+  const depth = { binding: 0, texture: { sampleType: 'depth', viewDimension: '2d' } }, maps = { binding: 1, texture: { sampleType: 'depth', viewDimension: '2d-array' } };
+  assert.deepEqual([olderEntry(depth).texture.sampleType, olderEntry(maps)], ['unfilterable-float', maps]);
+});

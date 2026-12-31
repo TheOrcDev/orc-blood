@@ -98,13 +98,17 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
   const { userAgent: ua, maxTouchPoints: touch } = navigator;
   if (!navigator.gpu) throw no(cannotDraw({ ua, touch }));
-  const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
+  const ask = tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' };
+  let adapter = await navigator.gpu.requestAdapter(ask), older = null;
+  // Only where there is nothing better, so that nobody else loads a line of it.
+  // The page in one file goes without, for there everybody would load it.
+  if (!adapter && !globalThis.orcInside) { older = await import('./older.js').catch(() => null); adapter = await older?.findOlder(ask) ?? null; }
   if (!adapter) throw no(cannotDraw({ ua, touch, none: false }));
   const wantPrices = tool && params.has('prices');
   let device;
   if (wantPrices && adapter.features.has('timestamp-query')) {
     try { device = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] }); } catch { device = await adapter.requestDevice(); }
-  } else device = await adapter.requestDevice();
+  } else device = await adapter.requestDevice(older?.olderLimits(adapter));
   const code = await brought('game.wasm', 'game.wasm');
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
@@ -137,8 +141,12 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
       stop(screen.title, screen.text, screen.link);
     }
   };
-  const o = { live: null, lost: false, over: false };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
-  const host = new Host(device, canvas, (p) => { if (o.over) return; if (p.kind === 'card' && p.memory) onCardMemory(p); else note(p); });
+  const o = { live: null, lost: false, over: false, most: older?.MOST ?? Infinity };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
+  const host = new Host(device, canvas, (p) => { if (o.over) return; if (p.kind === 'card' && p.memory) return onCardMemory(p);
+    note(p);
+    // What such a chip refuses it refuses in each picture: a player would sit before a black one.
+    if (older && !tool) { o.over = true; stop('This game can’t start here', cannotDraw({ ua, touch, none: false })); }
+  }, older);
   if (wantPrices) host.enablePrices();
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => {
@@ -630,7 +638,7 @@ function live(o, cover, again = false) {
   };
   // The size is only set with a picture that is really drawn: setting it empties the canvas, and one that lacks something keeps the picture before.
   const fit = () => {
-    const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(view.width * scale)), height = Math.max(1, Math.round(view.height * scale));
+    const scale = Math.min(devicePixelRatio || 1, 2, o.most / Math.max(view.width, view.height, 1)), width = Math.max(1, Math.round(view.width * scale)), height = Math.max(1, Math.round(view.height * scale));
     return [width, height];
   };
   let calm = false;
