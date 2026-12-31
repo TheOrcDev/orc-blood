@@ -190,16 +190,19 @@ test "daylight: any number that is none or infinite is told" {
     }
 }
 
+/// The shade as `day` in plain.blood bends it.
+priv fn dl_bent(shade: f32) -> f32 { shade * (0.42 + 0.58 * shade * shade) }
+/// What faces the sun or the moon gets of it.
+priv fn dl_straight(d: Daylight) -> f32 { 1.25 * (1.0 - dl_bent(d.shade)) * d.sun_color.light().dot(vec3(0.2126, 0.7152, 0.0722)) }
 /// One colour of the light from everywhere on what looks up, for a sky of that much of it.
 priv fn dl_above(v: f32, bright: f32) -> f32 { (0.4 * v + 0.6) * (0.38 + 0.62 * v / bright).min(1.9) }
-/// Light on flat white ground in a game: sun or moon, and what comes from everywhere. `day` in plain.blood bends the shade, package sun
-/// adds both up, and `from_everywhere` in thing.wgsl gives the second the sky's own colour.
+/// Light on flat white ground in a game: sun or moon, and what comes from everywhere. Package sun adds both
+/// up, and `from_everywhere` in thing.wgsl gives the second the sky's own colour.
 priv fn dl_ground(d: Daylight) -> f32 {
     let eye = vec3(0.2126, 0.7152, 0.0722)
-    let sh = d.shade * (0.42 + 0.58 * d.shade * d.shade)
     let sky = d.sky.light()
     let bright = sky.dot(vec3(0.3, 0.5, 0.2)).max(0.004)
-    1.25 * (1.0 - sh) * d.sun_color.light().dot(eye) * d.sun.y.max(0.0) + sh * vec3(dl_above(sky.x, bright), dl_above(sky.y, bright), dl_above(sky.z, bright)).dot(eye)
+    dl_straight(d) * d.sun.y.max(0.0) + dl_bent(d.shade) * vec3(dl_above(sky.x, bright), dl_above(sky.y, bright), dl_above(sky.z, bright)).dot(eye)
 }
 
 test "daylight: clouds never make the ground brighter, whatever the height of the sun" {
@@ -213,6 +216,11 @@ test "daylight: clouds never make the ground brighter, whatever the height of th
                 assert under <= clear * 1.01
             }
         }
+    }
+    // no sun gleams through a closed cover, a low one neither
+    for step in 125..355u32 {
+        let hour = step.to_f32() * 0.05
+        assert dl_straight(daylight(hour, Day { cloudy: 1.0 })) < dl_straight(daylight(hour, Day {})) * 0.12
     }
     // and by day they take a good part of it
     for hour in [8.0f32, 10.0, 12.0] { assert dl_ground(daylight(hour, Day { cloudy: 1.0 })) < dl_ground(daylight(hour, Day {})) * 0.9 }

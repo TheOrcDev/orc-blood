@@ -277,13 +277,14 @@ pub fn daylight(hour: f32, shape: Day) -> Daylight {
         let tinted = if glow > 0.0 { base_tint.mix(DL_EMBER_SUN, glow_s) } else { base_tint }
         // Fade with zero slope to black at -1 degree so shadows, beams, glints and horizon tint never snap.
         let rise = dl_smooth(((deep + 1.0) / 4.0).clamp(0.0, 1.0))
-        let veil = (1.0 - 0.55 * cloudy).clamp(0.0, 1.0)
+        // A low sun has more cloud in its way. With the smaller shade there it would gleam through a closed cover.
+        let veil = 1.0 - dl_table_f32(deep, [(30.0, 0.67), (60.0, 0.55)]) * cloudy
         black.mix(tinted, rise * veil)
     } else if deep <= -6.0 {
         let moon_k = dl_smooth(((-6.0 - deep) / 4.0).clamp(0.0, 1.0))
         let moon_tint = if glow > 0.0 { DL_MOON.mix(DL_EMBER_SUN, glow_s * 0.5) } else { DL_MOON }
-        // Clouds halve moonlight rather than extinguishing it so nights stay readable.
-        black.mix(moon_tint, (0.72 * moon_k * (1.0 - 0.5 * cloudy)).clamp(0.0, 1.0))
+        // Clouds dim moonlight rather than extinguishing it so nights stay readable.
+        black.mix(moon_tint, (0.72 * moon_k * (1.0 - 0.54 * cloudy)).clamp(0.0, 1.0))
     } else {
         // Strictly black throughout the sun-to-moon swing so no disc, shadow, beam or glint moves across the sky.
         black
