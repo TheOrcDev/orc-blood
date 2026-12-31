@@ -36,14 +36,14 @@ For those who change the engine: whoever changes something that a game notices w
 - On a phone, `.thumbs` no longer brings a stick when each direction has a key of its own there. The stick took every finger on the left half of the screen, so a game that aims with one couldn't hit anything there. A game that wants stick and direction keys together leaves one direction out of `.thumbs`.
 - A walker who crouches on a ladder or a rappel stays on it.
 - The shadows of trees with a year cost the graphics card less than half as much in autumn and winter, and look the same.
-
-### Mended
-
 - `orc make` and `orc move` say so when a hand that slides along what it holds, such as the shaft of a hammer in a fast blow, leaves it between two moments of the clip. Before, only a hand that held on at one place was looked at.
+- `orc` works in a folder on a disk that has no hard links, such as an exFAT drive. Before, every command that builds stopped there with `EISDIR: illegal operation on a directory, link`.
+
+## 0.9.1 (2026-12-31)
 
 ### Mended
 
-- `orc` works in a folder on a disk that has no hard links, such as an exFAT drive. Before, every command that builds stopped there with `EISDIR: illegal operation on a directory, link`.
+- Painted light has shaders of its own. A game without `p.painted_light` pays nothing for it any more. One that asks in its first picture opens with them. If a later picture is the first to ask, they are made beside the game, which goes on in the light it had until all are there. `orc see` and films wait for them.
 
 ## 0.9.0 (2026-12-31)
 
@@ -302,7 +302,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## 0.2.0 (2026-12-29)
 
-With contributions from dnh33 ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and BriyanPatel ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
+With contributions from [dnh33](https://github.com/dnh33) ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and [BriyanPatel](https://github.com/BriyanPatel) ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
 
 ### New
 
