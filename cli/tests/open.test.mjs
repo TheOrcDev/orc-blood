@@ -118,7 +118,7 @@ test('assets/ that is a link itself: nothing behind it is served, and the game i
   } finally { await o.end(); g.end(); }
 });
 
-test('at a terminal it hands the address to the system\'s browser, once', { skip: process.platform !== 'linux' || !fs.existsSync('/usr/bin/script') }, async () => {
+test('at a terminal it hands the address to the system\'s browser, once', { skip: (process.platform !== 'linux' || !fs.existsSync('/usr/bin/script')) && 'needs Linux with /usr/bin/script' }, async () => {
   const g = game();
   try {
     fs.mkdirSync(g.file('fake'));
@@ -1195,10 +1195,15 @@ pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\
     await ready();
     await page.keyboard.press('KeyM');
     assert.equal(await mute(), 'off');
+    // the sign goes away again after 1.5 s, and a slow computer may look later than that: so the page itself writes down what could be seen of it
+    await page.addInitScript(() => {
+      window.signs = [];
+      new MutationObserver(() => { const sign = document.querySelector('#sound'); if (sign?.checkVisibility() && sign.innerText && signs.at(-1) !== sign.innerText) signs.push(sign.innerText); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
     await page.reload();
     await ready();
-    await page.locator('#sound').waitFor();
-    assert.match(await page.locator('#sound').innerText(), /Sound off/);
+    await page.waitForFunction(() => signs.length);
+    assert.match(await page.evaluate(() => signs[0]), /Sound off/);
     await page.locator('#controls').click();
     await page.getByRole('button', { name: /^right keys/ }).click();
     await page.keyboard.press('KeyM');
