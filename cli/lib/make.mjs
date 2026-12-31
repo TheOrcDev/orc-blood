@@ -162,7 +162,7 @@ export async function make(argv) {
         fs.mkdirSync(path.dirname(target), { recursive: true });
         for (const f of made) { const fresh = path.join(at, `${f.name}.glb`); removeFile(fresh); fs.writeFileSync(fresh, f.bytes); move(fresh, path.join(game, 'assets', `${f.name}.glb`)); }
         tell(`made assets/${name}.glb, ${name}_leaf.glb and ${name}_litter.glb in ${((performance.now() - from) / 1000).toFixed(1)}s`);
-        return { file: target, moved: {}, hints: clangHints(`${r.err}\n${r.out}`), lines: made.flatMap((f) => f.told) };
+        return { file: target, moved: {}, speeds: {}, hints: clangHints(`${r.err}\n${r.out}`), lines: made.flatMap((f) => f.told) };
       }
       let glb;
       try { glb = await packed([[name, part]]); } catch (e) {

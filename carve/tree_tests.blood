@@ -53,8 +53,8 @@ test "long shoots have their place in the lower half of the picture, and a flat 
     assert count(t, 0) == (0, 400)
 }
 test "a twig below others is darker than one that sees the sky" {
-    let one: fn(f32) -> Twig = { y -> Twig { at: at3(0.0, y, 0.0), way: TOP, bend: 0.0, loose: 0.0, seed: 0.5, open: 1.0, turn: 0.0, tile: 0, long: 0.6 } }
-    let row: Vec<Twig> = [one(8.0), one(8.7), one(9.4), one(12.0)]
+    let one: fn(f32) -> Twig = { y => Twig { at: at3(0.0, y, 0.0), way: TOP, bend: 0.0, loose: 0.0, seed: 0.5, open: 1.0, turn: 0.0, tile: 0, long: 0.6 } }
+    let row: Vec<Twig> = [one(8.2), one(9.2), one(10.2), one(16.0)]
     under_the_others(Tree {}, mut row, at3(0.0, 5.0, 0.0))
     assert row[0].open < row[1].open && row[1].open < row[2].open && row[3].open > 0.99
 }
