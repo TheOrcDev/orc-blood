@@ -121,7 +121,7 @@ rider.step(mut hero, along, fast, jump_off, rails, level)
 if !riding { hero.step(wish, jump, held, level) }
 ```
 
-Positive input climbs or moves towards the far end. A zipline always runs downhill. Place the entry clear of walls. The rider checks the way along the rail and across the ladder top.
+Positive input climbs or moves towards the far end. A zipline always runs downhill. The rider moves into place over several steps and lets go if a wall blocks the way. On a rope set its `normal` to the way the rider faces before calling `step` to jump off. The rider checks the way along the rail and across the ladder top.
 
 ## Footprints
 
