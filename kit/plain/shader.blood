@@ -2190,6 +2190,43 @@ c.groove = max(mix(c.groove, (1.0 - smoothstep(0.10, 0.34, round_it.x)) * 0.8, c
 c.high = mix(c.high, 0.0010 * (crumb - 0.5) - 0.0009 * (1.0 - smoothstep(0.08, 0.36, round_it.x)) - 0.004 * crack, c.knot) - 0.0030 * loose;
 return c;
 }
+fn hanging(p: vec3f, up: vec3f) -> vec4f {
+let c = floor(p - 0.5);
+var best = vec4f(9.0, 0.0, 0.0, 0.0);
+for (var i = 0; i < 8; i++) {
+let o = c + vec3f(f32(i & 1), f32((i >> 1) & 1), f32(i >> 2));
+let any = three(vec3i(o) + 211);
+let d = p - (o + 0.2 + 0.6 * any);
+let r = 0.07 + 0.33 * any.x * any.x * any.x;
+let high = dot(d, up);
+let beside = length(d - up * high);
+let wide = r * (1.0 - 0.45 * smoothstep(-0.2, 1.4, high / r));
+let far = length(vec2f(beside / wide, high / (r * select(1.0, 1.75, high > 0.0))));
+if (far < best.x) { best = vec4f(far, high / r, r, any.y); }
+}
+return best;
+}
+fn feathers(q: vec2f, seed: i32) -> vec2f {
+let c = floor(q - 0.5);
+var best = vec2f(0.0);
+for (var i = 0; i < 4; i++) {
+let o = c + vec2f(f32(i & 1), f32(i >> 1));
+let any = three(vec3i(vec2i(o), seed));
+let d = q - (o + 0.2 + 0.6 * any.xy);
+let turn = any.z * 6.2831853;
+let way = vec2f(cos(turn), sin(turn));
+let along = dot(d, way);
+let beside = dot(d, vec2f(-way.y, way.x));
+let n = (along - abs(beside) * (0.55 + 0.5 * any.x)) * 7.0 + any.y * 5.0;
+let one = chance(vec3i(i32(floor(n)), i32(any.x * 999.0), select(0, 1, beside > 0.0)));
+let reach = (0.18 + 0.50 * one) * (1.0 - 0.6 * abs(along));
+let barb = smoothstep(0.42 - 0.22 * one, 0.10, abs(fract(n) - 0.5)) * smoothstep(reach, reach * 0.4, abs(beside)) * step(0.33, one);
+let rib = smoothstep(0.045, 0.0, abs(beside)) * smoothstep(0.80, 0.35, abs(along));
+let h = max(barb * (0.45 + 0.55 * one), rib * 0.9) * smoothstep(0.85, 0.45, length(d));
+if (h > best.x) { best = vec2f(h, one); }
+}
+return best;
+}
 fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f, long: vec3f, metal: f32, closed: f32, near: f32, fine: f32, many: bool, time: f32) -> Worn {
 var o = Worn(vec3f(1.0), vec3f(0.0), vec2f(1.0, 0.0), vec2f(1.0, 0.0), 1.0, 0.0, vec3f(0.0), 0.0, vec4f(0.0));
 let at = here + three(vec3i(i32(w.what.y), 11, 5)) * 8.0 * step(0.5, w.what.y);
@@ -2330,10 +2367,16 @@ let met = smoothstep(0.12, 0.34, dot(side, -w.into.xyz)) * smoothstep(0.085, 0.0
 let shape = smoothstep(-0.02, 0.10, s) * (1.0 - smoothstep(0.42, 1.0, s)) * met;
 let fibre_end = cloudy(vec3f(uv.x * 95.0, uv.y * 12.0, 77.0)) * 0.55 + cloudy(vec3f(uv.x * 300.0, uv.y * 20.0, 78.0)) * 0.30 + cloudy(vec3f(uv.x * 900.0, uv.y * 40.0, 79.0)) * 0.15 - 0.5;
 let tears = select((small - 0.5) * 0.22 + (mid - 0.5) * 0.35, fibre_end * 2.1, is_wood);
-let half_ = w.cut_a.w * 0.5 * shape * (1.0 + tears);
-let hard = select(1.0, 0.16, is_metal);
+let board = floor(uv.x / 0.052 + 0.8 * cloudy(vec3f(uv.x * 7.0, 1.0, 82.0)));
+let flake = pieces(at * vec3f(120.0, 70.0, 120.0) + 13.0);
+let chips = select(0.0, 0.9 * step(0.45, flake.z) * w.much.x, is_wood);
+let parts = select(select(1.0, 1.75, is_hide), 0.52, is_metal);
+let bites = select(1.0, 0.55 + 0.75 * chance(vec3i(i32(board), 43, 11)), is_wood);
+let half_ = w.cut_a.w * 0.5 * shape * parts * bites * (1.0 + tears + chips);
+let hard = select(1.0, 0.26, is_metal);
 let deep = w.cut_b.w * shape * hard;
-let x = dot(here - w.cut_a.xyz, across) + (cloudy(vec3f(s * size * 13.0, 5.0, 81.0)) - 0.5) * 0.007;
+let jumps = select(0.0, (chance(vec3i(i32(board), 41, 7)) - 0.5) * 0.016, is_wood);
+let x = dot(here - w.cut_a.xyz, across) + (cloudy(vec3f(s * size * 13.0, 5.0, 81.0)) - 0.5) * 0.010 + jumps;
 let facing = max(dot(eye, side), 0.16);
 let k = dot(eye, across) / facing;
 if (is_wood && shape > 0.02) {
@@ -2356,21 +2399,31 @@ let on_right = right < left;
 let z = clamp(min(right, left), 0.0, deep);
 let down = z / max(deep, 0.0001);
 let grain = mix(0.5, cloudy(vec3f(dot(at, across) * 60.0, s * size * 26.0 + z * 300.0, 3.0)), near);
-var fresh = mix(vec3f(0.80, 0.60, 0.37), vec3f(0.56, 0.29, 0.12), smoothstep(0.45, 0.8, cloudy(vec3f(uv.x * 230.0, uv.y * 9.0, 85.0)))) * (0.62 + 0.70 * grain);
-var fresh_rough = 0.66;
-if (is_metal) { fresh = vec3f(0.62, 0.63, 0.65) * (0.80 + 0.4 * grain); fresh_rough = 0.24; }
-else if (is_hide) { fresh = mix(vec3f(0.55, 0.40, 0.27), vec3f(0.56, 0.34, 0.17), smoothstep(0.35, 0.5, down)); fresh_rough = 0.75; }
-else if (is_tusk) { fresh = vec3f(0.78, 0.68, 0.50); fresh_rough = 0.45; }
+let bundle = cloudy(vec3f(uv.x * 420.0, uv.y * 16.0 + z * 90.0, 85.0));
+let gap_ = smoothstep(0.44, 0.24, bundle);
+let late = smoothstep(0.45, 0.8, cloudy(vec3f(uv.x * 190.0, uv.y * 7.0, 86.0)));
+let rim_ = smoothstep(0.45, 1.0, abs(x) / half_);
+let dirt = saturate(w.much.x * (0.10 + 0.95 * rim_ + 0.6 * (mid - 0.5)));
+var fresh = mix(vec3f(0.74, 0.515, 0.29), vec3f(0.40, 0.20, 0.085), late) * (0.42 + 1.15 * grain) * (1.0 - 0.82 * gap_);
+fresh = mix(fresh, vec3f(0.045, 0.030, 0.020), dirt * 0.80);
+var fresh_rough = 0.82;
+var ridge = (bundle - 0.5) * 0.0042 - gap_ * 0.0016;
+if (is_metal) { fresh = vec3f(0.62, 0.63, 0.65) * (0.72 + 0.5 * grain); fresh_rough = 0.22; ridge = (grain - 0.5) * 0.0003; }
+else if (is_hide) {
+let edge_ = smoothstep(0.70, 0.88, abs(x) / half_ + 0.16 * (small - 0.5));
+fresh = mix(fresh * 0.30, vec3f(0.30, 0.185, 0.115) * (0.6 + 0.8 * small), edge_);
+ridge = ridge * (1.0 - edge_) + edge_ * 0.0010;
+} else if (is_tusk) { fresh = vec3f(0.78, 0.68, 0.50); fresh_rough = 0.45; ridge = 0.0; }
 lay(&o, fresh, fresh_rough, select(0.0, 1.0, is_metal), 1.0);
 o.glow *= 0.0;
-o.high = (grain - 0.5) * 0.0006;
+o.high = ridge;
 o.open = 1.0 - 0.90 * smoothstep(0.15, 1.0, down);
 let steep = min(deep / half_, 2.4);
-o.face = vec4f(normalize(side + across * select(steep, -steep, on_right)), 0.92);
+o.face = vec4f(normalize(side + across * select(steep, -steep, on_right)), select(select(0.55, 0.40, is_hide), 0.90, is_metal || is_tusk));
 } else {
-let lip = 1.0 - smoothstep(half_, half_ * select(1.35, 2.3, is_wood), abs(x) * (1.0 + 0.5 * tears));
+let lip = 1.0 - smoothstep(half_, half_ * select(1.5, 2.1, is_wood), abs(x) * (1.0 + 0.5 * tears));
 o.high += lip * min(half_ * 0.34, 0.0028) * select(0.6 + 0.8 * small, saturate(fibre_end * 3.0 + 0.7) * 1.4, is_wood);
-if (!is_metal) { lay(&o, vec3f(0.66, 0.47, 0.28), 0.76, 0.0, lip * smoothstep(0.36, 0.60, small * 0.6 + mid * 0.4) * 0.80); }
+if (!is_metal) { lay(&o, vec3f(0.40, 0.255, 0.135), 0.80, 0.0, lip * smoothstep(0.50, 0.66, small * 0.6 + mid * 0.4) * select(0.35, 0.60, is_wood)); }
 }
 }
 }
@@ -2379,7 +2432,11 @@ let wet = saturate(w.much.z * 1.7 - 0.75 * (0.5 + ragged));
 let drinks = min(select(select(select(0.80, 0.60, is_hide), 0.30, is_tusk), 0.0, is_metal) * (0.72 + 0.56 * smoothstep(0.35, 0.65, wide * 0.6 + mid * 0.4)), 0.90);
 o.tint *= mix(1.0, 1.0 - drinks, wet);
 o.color *= mix(1.0, 1.0 - drinks * 0.6, wet);
-let film = select(mix(0.42, 0.27, saturate(o.tint.y * 2.5)), 0.10, is_metal || is_tusk);
+let is_tight = is_metal || is_tusk;
+let seam = smoothstep(0.40, 0.75, closed) * wet;
+let streak = smoothstep(0.42, 0.62, cloudy(vec3f(uv.x * 62.0, uv.y * 2.4, 95.0)) * 0.7 + 0.3 * mid);
+o.tint *= select(1.0 - 0.30 * streak * wet - 0.30 * seam, 1.0 - 0.15 * seam, is_tight);
+let film = select(mix(0.46, mix(0.36, 0.16, max(streak, seam)), saturate(o.tint.y * 2.5)), 0.10, is_tight);
 o.rough = mix(o.rough, vec2f(0.0, film), wet * 0.82);
 let g = dot(at, up);
 let c = at - up * g;
@@ -2392,40 +2449,47 @@ o.high += thread * (0.0007 + 0.0012 * bead) * wet;
 o.tint *= 1.0 - 0.22 * thread * wet;
 var drop = 0.0;
 if (many && near > 0.0) {
-let one = pieces(at * 118.0);
-let big = 0.10 + 0.32 * one.z * one.z * (0.75 + 0.5 * small);
-drop = (1.0 - smoothstep(big * 0.72, big, one.x)) * step(select(0.35, 0.80, is_wood), one.z) * saturate(o.tint.y * 3.0) * near * smoothstep(0.1, 0.5, w.much.z);
-o.high += drop * sqrt(max(1.0 - one.x * one.x / (big * big), 0.0)) * big * 0.0028;
+if (is_tight || is_hide) {
+let one = hanging(at * select(150.0, 190.0, is_hide), up);
+drop = (1.0 - smoothstep(0.80, 1.0, one.x)) * step(select(0.30, 0.62, is_hide), one.w) * near * smoothstep(0.1, 0.5, w.much.z);
+o.high += drop * sqrt(max(1.0 - one.x * one.x, 0.0)) * one.z * 0.0038;
+let gathers = smoothstep(0.35, -0.75, one.y) * (1.0 - smoothstep(0.55, 0.95, one.x));
+o.tint *= mix(1.0, mix(0.62, 1.30, gathers), drop);
+o.color += vec3f(0.10, 0.115, 0.13) * gathers * drop;
+}
 }
 let smooth_ = max(thread * wet, drop);
 o.rough = mix(o.rough, vec2f(0.0, 0.055), smooth_ * 0.92);
-o.metal = mix(o.metal, vec2f(0.0, 0.0), smooth_ * select(0.0, 0.25, is_metal));
+o.metal = mix(o.metal, vec2f(0.0, 0.0), smooth_ * select(0.0, 0.45, is_metal));
 }
 if (w.much.w > 0.0) {
 let cold = select(select(0.0, 0.10, is_tusk), 0.26, is_metal) - closed * 0.45 + 0.55 * max(dot(side, up), 0.0) - 0.20 * max(-dot(side, up), 0.0);
-let c = w.much.w * 1.65 - 0.62 + cold - ragged * 1.05;
+let bare = 1.0 - closed;
+let ridges = select(0.0, cloudy(vec3f(uv.x * 230.0, uv.y * 8.0, 99.0)) - 0.5, is_wood);
+let c = w.much.w * 1.45 - 0.82 + cold * 0.8 + 1.5 * (bare - 0.58) + 0.45 * ridges - ragged * 0.95;
 let glaze = smoothstep(-0.35, 0.05, c);
 let rime = smoothstep(0.0, 0.62, c);
-let bent = vec3f(small, mid, small) * 1.3;
-let one = pieces(at * 470.0 + bent);
-let two = pieces(at * 1050.0 + bent * 1.7);
-let thick = saturate(rime * 1.25 + 0.30 * max(dot(side, up), 0.0) * rime);
-let first = smoothstep(0.03, 0.10, one.y) * smoothstep(1.02 - thick * 1.05, 1.10 - thick * 0.95, one.z);
-let second = smoothstep(0.03, 0.12, two.y) * smoothstep(1.02 - thick * 1.15, 1.12 - thick, two.z) * select(0.0, 1.0, many);
-let breath_ = smoothstep(0.0, 0.55, rime) * (0.30 + 0.34 * small);
-let lit_ = max(max(first * (0.52 + 0.48 * fract(one.z * 7.31)), second * (0.38 + 0.42 * fract(two.z * 5.17))), breath_ * 0.42);
-let grown = mix(0.52, lit_, near);
-let covers = mix(rime * 0.78, max(max(first, second * 0.88), breath_), near) * smoothstep(0.0, 0.08, rime);
-let stands = near * (first * (0.0009 + 0.0011 * one.z) + second * 0.0004);
-o.rough = mix(o.rough, vec2f(0.0, 0.22), glaze * 0.5);
-o.tint *= mix(vec3f(1.0), vec3f(0.70, 0.78, 0.88), glaze * 0.75);
-lay(&o, mix(vec3f(0.34, 0.43, 0.52), vec3f(0.82, 0.87, 0.92), saturate(0.15 + grown * 1.1)), mix(0.72, 0.38, grown), 0.0, max(covers * 0.93, glaze * 0.12));
+let a_ = abs(side);
+let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + w.what.y * 0.37 + vec2f(mid, small) * 0.0016;
+var big_ = vec2f(0.4, 0.5);
+var fine_ = vec2f(0.4, 0.5);
+if (near > 0.0) { big_ = mix(big_, feathers(lies * 105.0, 3), near); }
+if (many && near > 0.0) { fine_ = mix(fine_, feathers(lies * 270.0 + 7.0, 5), near); }
+let grown = saturate(max(big_.x, fine_.x * 0.85));
+let shows = smoothstep(0.80 - 0.85 * rime, 1.0 - 0.72 * rime, grown + 0.30 * rime) * smoothstep(0.0, 0.12, rime);
+let along_it = 1.0 - saturate(dot(eye, side));
+let hem = pow(along_it, 3.0) * smoothstep(0.02, 0.45, rime);
+let covers = saturate(shows * 0.74 + hem * 0.80 + 0.16 * rime);
+o.rough = mix(o.rough, vec2f(0.0, 0.30), glaze * 0.45);
+o.tint *= mix(vec3f(1.0), vec3f(0.76, 0.83, 0.92), glaze * 0.7);
+lay(&o, mix(vec3f(0.52, 0.64, 0.76), vec3f(0.90, 0.94, 0.97), saturate(grown * 1.2 + hem)), mix(0.62, 0.34, grown), 0.0, covers);
 o.glow *= 1.0 - covers;
-o.high += rime * stands + covers * 0.0003 * (small - 0.5);
-let glint = step(0.90, max(one.z, two.z)) * covers * fine * smoothstep(0.5, 0.8, grown);
-o.rough = mix(o.rough, vec2f(0.0, 0.10), glint);
-o.soft = covers * 0.8;
-o.open = mix(o.open, 0.55 + 0.45 * grown, covers);
+o.high += rime * near * (big_.x * 0.0008 + fine_.x * 0.0004);
+let spark = step(0.955, chance(vec3i(floor(at * 900.0)))) * smoothstep(0.10, 0.45, rime) * fine;
+o.rough = mix(o.rough, vec2f(0.0, 0.06), spark);
+o.color += vec3f(0.55, 0.62, 0.70) * spark * 0.7;
+o.soft = covers * 0.85;
+o.open = mix(o.open, 0.80 + 0.20 * grown, covers);
 }
 return o;
 }
