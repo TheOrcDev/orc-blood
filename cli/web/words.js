@@ -1,12 +1,16 @@
 // The text, boxes, icons and images on top of the picture, as `orc_words` writes them (CONTRACT.md). Only as plain text, safe SVG paths and asset images, never as HTML.
 import { GameError } from './game.js';
+import { Hands } from './typing.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const CORNERS = { tl: [0, 0], t: [0.5, 0], tr: [1, 0], l: [0, 0.5], c: [0.5, 0.5], r: [1, 0.5], bl: [0, 1], b: [0.5, 1], br: [1, 1] };
+// Each line was cut at its line end already, so with `s` a point stands for every sign that is left.
 const BOX = /^box (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([0-9a-fA-F]{8})$/;
-const TEXT = /^text (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([0-9a-fA-F]{8}) (.*)$/;
+const TEXT = /^text (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([0-9a-fA-F]{8}) (.*)$/s;
 const ICON = /^icon (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([0-9a-fA-F]{8}) ([MLHVCSQTAZmlhvcsqtaz0-9 ,.-]{1,1500})$/;
 const IMAGE = /^image (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) ([a-z0-9_/-]+\.(?:webp|jpg|png))(?: ([\d.]+))?$/;
+const FIELD = /^field (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) ([A-Za-z0-9_.]{1,64}) (.*)$/s;
+const TAP = /^tap (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) (\d{1,2}) (.*)$/s;
 const finite = (...ns) => ns.every(Number.isFinite);
 
 export function readWords(text) {
@@ -24,9 +28,13 @@ export function readWords(text) {
         return { corner: m[1], x: +m[2], y: +m[3], w: +m[4], h: +m[5], file: m[6], dim };
       }
     }
+    m = FIELD.exec(line);
+    if (m && finite(+m[2], +m[3], +m[4], +m[5])) return { hands: 'field', corner: m[1], x: +m[2], y: +m[3], w: +m[4], size: +m[5], who: m[6], says: m[7] };
+    m = TAP.exec(line);
+    if (m && finite(+m[2], +m[3], +m[4], +m[5]) && +m[6] < 32) return { hands: 'tap', corner: m[1], x: +m[2], y: +m[3], w: +m[4], h: +m[5], action: +m[6], says: m[7] };
     throw new GameError(
       `orc_words wrote a line that can't be read: ${JSON.stringify(line)}`,
-      'Write `box CORNER X Y W H ROUND RRGGBBAA`, `text CORNER X Y SIZE RRGGBBAA the words`, `icon CORNER X Y SIZE RRGGBBAA PATH` (MLHVCSQTAZ, digits, space, comma, point, minus, at most 1,500 signs), or `image CORNER X Y W H FILE [DIM]` (FILE matching [a-z0-9_/-]+.(webp|jpg|png), DIM 0 to 1).',
+      'Write `box CORNER X Y W H ROUND RRGGBBAA`, `text CORNER X Y SIZE RRGGBBAA the words`, `icon CORNER X Y SIZE RRGGBBAA PATH` (MLHVCSQTAZ, digits, space, comma, point, minus, at most 1,500 signs), `image CORNER X Y W H FILE [DIM]` (FILE matching [a-z0-9_/-]+.(webp|jpg|png), DIM 0 to 1), `field CORNER X Y W SIZE WHO the hint`, or `tap CORNER X Y W H ACTION what it does` (ACTION 0 to 31).',
     );
   });
 }
@@ -52,11 +60,13 @@ export class Words {
     this.icons = [];
     this.images = new Map();    // file -> HTMLImageElement[]
     this.srcs = new Map();      // file -> string | Promise<string | null> | null
+    this.hands = new Hands(place);
     this.broken = new Set();    // missing or unreadable image files, told once
   }
   clear() {
     this.epoch += 1;
     this.place.replaceChildren();
+    this.hands.clear();
     this.shown = '';
     this.boxes.length = 0;
     this.texts.length = 0;
@@ -156,9 +166,18 @@ export class Words {
     const unit = Math.min(width, height) / 100;
     this.place.style.setProperty('--unit', `${unit}px`);
     let boxN = 0, textN = 0, iconN = 0;
-    const imgUsed = new Map(), nodes = [];
-    for (const w of readWords(text)) {
+    const imgUsed = new Map(), nodes = [], all = readWords(text);
+    const put = (s, w) => {
       const [right, down] = CORNERS[w.corner];
+      // Inwards from an edge, and past a notch there; from a middle to the right and down, where the picture is what it is.
+      if (right === 1) { s.left = ''; s.right = `${w.x * unit + rim}px`; } else { s.right = ''; s.left = right ? `calc(50% + ${w.x * unit}px)` : `${w.x * unit + left}px`; }
+      if (down === 1) { s.top = ''; s.bottom = `${w.y * unit + bottom}px`; } else { s.bottom = ''; s.top = down ? `calc(50% + ${w.y * unit}px)` : `${w.y * unit + top}px`; }
+      s.transform = `translate(${right === 0.5 ? -50 : 0}%, ${down === 0.5 ? -50 : 0}%)`;
+    };
+    this.hands.lay(all.find((w) => w.hands === 'field') ?? null, all.filter((w) => w.hands === 'tap'), put, { unit, scale: this.scale, width, height, edges: { left, top, right: rim, bottom } });
+    for (const w of all) {
+      if (w.hands) continue;
+      const [right] = CORNERS[w.corner];
       let e;
       if (w.file !== undefined) {
         if (this.broken.has(w.file)) continue;
@@ -174,10 +193,7 @@ export class Words {
         e = this.takeText(textN++);
       }
       const s = e.style;
-      // Inwards from an edge, and past a notch there; from a middle to the right and down, where the picture is what it is.
-      if (right === 1) { s.left = ''; s.right = `${w.x * unit + rim}px`; } else { s.right = ''; s.left = right ? `calc(50% + ${w.x * unit}px)` : `${w.x * unit + left}px`; }
-      if (down === 1) { s.top = ''; s.bottom = `${w.y * unit + bottom}px`; } else { s.bottom = ''; s.top = down ? `calc(50% + ${w.y * unit}px)` : `${w.y * unit + top}px`; }
-      s.transform = `translate(${right === 0.5 ? -50 : 0}%, ${down === 0.5 ? -50 : 0}%)`;
+      put(s, w);
       if (w.file !== undefined) {
         Object.assign(s, {
           width: `${w.w * unit}px`,

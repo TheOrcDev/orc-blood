@@ -18,7 +18,10 @@ pub enum Gait { Walk, Trot, Gallop }
 /// breathes. `.GoWith` and `.RestWith`: the same with something that stays so all the while, `.Turn` and `.Hold`, one after the other: a weapon carried in both hands.
 /// `.Act(name, seconds, keys)`: poses in time, once through; see act.blood.
 pub enum Move { Go(str, Gait, f32), GoWith(str, Gait, f32, Vec<Do>), Rest(str), RestWith(str, Vec<Do>), Act(str, f32, Vec<Key>) }
-pub struct Figure { pub lines: Vec<Line>, pub moves: Vec<Move> }
+/// Whose legs it goes on, in `.Walk` and `.Trot`. `.Plain`: as every figure does. `.Cat`: on four legs, as a cat was measured; see cat.blood.
+@derive(Copy, Eq)
+pub enum Like { Plain, Cat }
+pub struct Figure { pub lines: Vec<Line>, pub moves: Vec<Move>, pub like: Like = .Plain }
 
 /// A turn as four numbers, as the file has it.
 @derive(Copy)
@@ -53,7 +56,7 @@ priv struct Stand { p: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }, q: Turn = Turn {} }
 /// A line as it is worked with: `name`, `first` of its joints, the joint that it hangs on, which side, which pair of legs from behind.
 priv struct Row { name: str, does: Does, first: u64, on: u64, blade: Option<u64>, side: f32, pair: u64, line: Vec<V3> }
 /// A skeleton with what the movements have to know of it. `tall`: how high its hips are over its feet. `upright`: its back stands.
-pub struct Rig { pub names: Vec<str>, pub bones: Vec<Bone>, rows: Vec<Row>, pairs: u64, pub tall: f32, upright: bool }
+pub struct Rig { pub names: Vec<str>, pub bones: Vec<Bone>, rows: Vec<Row>, pairs: u64, pub tall: f32, upright: bool, like: Like = .Plain }
 /// A joint that stays at its place in the world, or beside the joint `on`, from one share of a clip to another; `to` lies above 1 where that goes over the seam of a round.
 /// `slide`: a hand that goes along `on` meanwhile, as along a shaft, and doesn't leave it.
 @derive(Copy)
@@ -213,7 +216,7 @@ pub fn rig(c: Figure) -> Rig fails { Error } {
             if t.0 < hz || t.0 == hz && (t.1 < fz || t.1 == fz && t.2 < idx) { rows[i].pair += 1 }
         }
     }
-    Rig { names, bones, rows, pairs: tops.len(), tall, upright }
+    Rig { names, bones, rows, pairs: tops.len(), tall, upright, like: c.like }
 }
 /// A back, a leg and an arm that ends at its wrist have a joint in every point; in the other lines the last one is only the end.
 /// The first joint of each arm; its elbow and its hand are the two after it.
@@ -221,9 +224,9 @@ priv fn arms_in(r: Rig) -> Vec<u64> { [l.first for l in r.rows if l.does == .Arm
 priv fn joints_of(r: Row) -> u64 { if r.does == .Back || r.does == .Leg || r.does == .Arm && r.line.len() == 3 { r.line.len() } else { r.line.len() - 1 } }
 
 /// How a gait goes: which part of a round a foot stands, how high it is lifted against `tall`, how the body answers, and how far the arms swing and bend.
-/// `steps`: how long they are. `push`: how far the heel is up when the foot leaves. `behind`: how much further behind the body than ahead of it a foot stands.
+/// `like`: whose legs they are, `reach`: how much further than its legs alone it can step, and `rump`: how much of what the chest goes down the hips go down, too. `steps`: how long they are. `push`: how far the heel is up when the foot leaves. `behind`: how much further behind the body than ahead of it a foot stands.
 @derive(Copy)
-priv struct Way { braced: bool = false, gait: Gait, duty: f32, lift: f32, sway: f32, bob: f32, arch: f32, lean: f32 = 0.0, swing: f32 = 0.0, crook: f32 = 0.0, tiptoe: f32 = 0.0, steps: f32 = 3.2, push: f32 = 0.55, behind: f32 = 0.0 }
+priv struct Way { braced: bool = false, like: Like = .Plain, reach: f32 = 1.0, rump: f32 = 1.0, gait: Gait, duty: f32, lift: f32, sway: f32, bob: f32, arch: f32, lean: f32 = 0.0, swing: f32 = 0.0, crook: f32 = 0.0, tiptoe: f32 = 0.0, steps: f32 = 3.2, push: f32 = 0.55, behind: f32 = 0.0 }
 priv fn way_of(g: Gait, pairs: u64) -> Way {
     match g {
         // walking, the body goes over the leg that stands, as over a stilt: highest in the middle
@@ -310,8 +313,9 @@ priv fn step(w: Way, line: [V3], down: f32, t: f32, stride: f32, tall: f32) -> S
 
 /// Which joints of a leg are held, and when: the ball, and the heel as well where the foot rolls over it, both from when the sole is down.
 priv fn stays_of(w: Way, row: Row, pairs: u64) -> Vec<Held> {
-    let (n, down) = (row.line.len(), lands(w.gait, row.pair, pairs, row.side))
+    let (n, down) = (row.line.len(), comes_down(w, row.pair, pairs, row.side))
     let ball = row.first + n - 1
+    if w.like == .Cat { return [Held { joint: ball, from: down, to: down + paw_of(w.gait, row.pair).flat }] }
     // the last of eight feet comes down near the end of a round: rolled over its heel it stands only in the next one
     let rolls = if down + w.duty * 0.2 >= 1.0 { down - 1.0 } else { down }
     if n == 4 && row.line[3].z - row.line[2].z > (row.line[3].y - row.line[2].y).abs() {
@@ -424,7 +428,7 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
     // where each end of the body is in its round: 0 when its stance is at the middle
     let lead = if w.gait == .Gallop { 0.06f32 } else { 0.0f32 }
     let (rear, front) = (TAU * (t - lands(w.gait, 0, r.pairs, 1.0) - lead - w.duty * 0.5), TAU * (t - lands(w.gait, r.pairs - 1, r.pairs, 1.0) - lead - w.duty * 0.5))
-    let (from, to) = (over_feet(w, h, rear, sink), over_feet(w, h, front, sink))
+    let (from, to) = (over_feet(w, h, rear, sink * w.rump), over_feet(w, h, front, sink))
     let short: f32 = 0.0
     for row in r.rows {
         let (n, first) = (row.line.len(), row.first)
@@ -438,12 +442,14 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
                     want.push(if r.upright { row.line[0].add(from).add(turn(w.lean, 0.0, 0.0).of(row.line[i].sub(row.line[0]))).sub(at3(from.x * 0.6 * u, 0.0, 0.0)) }
                         else { row.line[i].add(from.lerp(to, u)).add(at3(0.0, (u * TAU * 0.5).sin() * w.arch * h * bow, 0.0)) })
                 }
+                if w.like == .Cat { want = borne(w.gait, want, t, h) }
                 for i in 0..n {
                     let u = i.to_f32() / (n - 1).to_f32()
                     let k = if i + 1 < n { i } else { i - 1 }
                     // upright, hips and chest turn each in its own time, and the back between them shares what is between the two
                     let own = if trunk is .Some(b) { turn((1.0 - u) * b.tilt.0 * (2.0 * TAU * (t - b.tilt.1)).cos(), -mix(swung(b.hips, t), swung(b.chest, t), u), (1.0 - 1.35 * u) * swung(b.roll, t)) }
                         else if r.upright { turn(0.0, 0.10 * (1.0 - 2.0 * u) * rear.sin(), (0.045 - 0.07 * u) * rear.cos()) } else { turn(0.0, -0.085 * (rear + 2.0 * u).sin(), 0.105 * (rear + 2.0 * u).cos()) }
+                    if w.like == .Cat { own = rolls_at(w.gait, u, t).after(own) }
                     let p = if i == 0 { want[0] } else { all[first + i - 1].p.add(all[first + i - 1].q.of(row.line[i].sub(row.line[i - 1]))) }
                     let goes = aimed(row.line[k + 1].sub(row.line[k]), want[k + 1].sub(want[k]))
                     // on two legs it turns about its own length, or a runner who leans would throw the head from side to side
@@ -460,12 +466,13 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
                 // the head is kept quiet, the neck makes up for it
                 let goal = row.line[n - 2].add(at3(to.x * 0.4, (to.y + sink) * 0.25 - sink * 0.9, 0.0))
                 let lead_q = if n > 2 { if r.upright { turn(w.lean * 0.4, 0.0, 0.0) } else { aimed(row.line[n - 2].sub(row.line[0]), goal.sub(hung.p)) } } else { Turn {} }
-                let nod = if w.gait == .Gallop { front.sin() } else { (2.0 * front).sin() }
+                let nod = 0.02 * if w.gait == .Gallop { front.sin() } else { (2.0 * front).sin() }
+                if w.like == .Cat { nod += nods(w.gait, t) }
                 let at = hung.p
                 for i in 0..n - 1 {
                     // the eyes stay on the way: the head turns only a little, and the neck lies between it and the chest
                     let aside = if trunk is .Some(b) { let u = (i + 1).to_f32() / (n - 1).to_f32() ; -mix(swung(b.chest, t), swung(b.head, t), u) } else { 0.0f32 }
-                    let own = if i + 2 == n { turn(0.02 * nod, 0.0, 0.0) } else { lead_q }
+                    let own = if i + 2 == n { turn(nod, 0.0, 0.0) } else { lead_q }
                     all[first + i] = Stand { p: at, q: if trunk.is_some() { turn(0.0, aside, 0.0).after(own) } else { own } }
                     at = at.add(lead_q.of(row.line[i + 1].sub(row.line[i])))
                 }
@@ -513,14 +520,19 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
                 all[first + 2] = Stand { p: elbow.add(lower.of(row.line[2].sub(row.line[1]))), q: lower }
             }
             .Leg => {
-                let s = step(w, row.line.view_of(), lands(w.gait, row.pair, r.pairs, row.side), t, stride, h)
+                let down = comes_down(w, row.pair, r.pairs, row.side)
+                let s = if w.like == .Cat { paw_step(w, row, down, t, stride, h) } else { step(w, row.line.view_of(), down, t, stride, h) }
                 let end = row.line[n - 1].add(s.off).add(at3(row.side * s.lifted * 0.02 * h, 0.0, 0.0))
                 let top = hung.p
                 if row.blade is .Some(b) {
                     let (on, rest, reach) = (all[row.on], v(r.bones[b].at), held(s.off.z / (0.58 * h), -1.0, 1.0))
                     // the blade stands out over the leg that carries, and goes up and ahead with the one that is lifted
-                    let bears = (TAU * (t - lands(w.gait, row.pair, r.pairs, row.side) - w.duty * 0.5)).cos()
+                    let bears = (TAU * (t - down - w.duty * 0.5)).cos()
                     let glide = Stand { p: on.p.add(on.q.of(rest.sub(v(r.bones[row.on].at)))).add(at3(0.0, s.lifted * 0.09 * h + 0.045 * h * bears, reach * 0.11 * h)), q: on.q.after(turn(-0.40 * reach, 0.0, 0.0)) }
+                    if w.like == .Cat && row.pair == 1 {
+                        let (turns, goes) = blade_at(w.gait, t - down)
+                        glide = Stand { p: on.p.add(on.q.of(rest.sub(v(r.bones[row.on].at)))).add(goes.mul(h)), q: on.q.after(turn(turns, 0.0, 0.0)) }
+                    }
                     all[b] = glide
                     top = glide.p.add(glide.q.of(row.line[0].sub(rest)))
                 }
@@ -541,7 +553,7 @@ priv fn over_feet(w: Way, h: f32, round: f32, sink: f32) -> V3 {
 }
 
 priv const EACH: f32 = 30.0
-priv fn stride_of(w: Way, h: f32, far: f32, speed: f32) -> f32 { low(w.steps * h * std.f32.pow(speed * speed / (9.81 * h), 0.3), 2.0 * far / w.duty) }
+priv fn stride_of(w: Way, h: f32, far: f32, speed: f32) -> f32 { low(w.steps * h * std.f32.pow(speed * speed / (9.81 * h), 0.3), w.reach * 2.0 * far / w.duty) }
 /// The speed at which a round takes so many moments. The steps get longer with the speed, so it is sought, and comes nearer every time.
 priv fn limit(w: Way, h: f32, far: f32, speed: f32, moments: f32) -> f32 { let v = speed ; for _ in 0..60u64 { v = stride_of(w, h, far, v) * EACH / moments } ; v }
 /// One movement of a figure as its file has it, 30 moments a second, as the engine reads them.
@@ -552,7 +564,9 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
         fail beyond("$name needs legs or a wave: a line that does .Leg or .Swim")
     }
     if gait == .Gallop && r.pairs != 2 { fail beyond("$name has ${r.pairs * 2} legs: .Gallop is for four legs, use .Trot to run") }
+    if r.like == .Cat { goes_like_a_cat(r, name, gait)? }
     let (w, h) = (Way { braced: both_hold(r, with.view_of()), ..way_of(gait, r.pairs) }, r.tall)
+    if r.like == .Cat { w = cats_way(w) }
     if !(speed > 0.0 && speed < 1000.0) { fail beyond("$name goes $speed metres a second: that has to be above 0") }
     // how far the legs come at all while a foot stands
     let far: f32 = 1.0e30
@@ -565,6 +579,7 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
         far = low(far, std.f32.sqrt(high(0.92 * long * long - up * up - out * out, 0.01 * h * h)))
     }
     // animals take longer steps the faster they go, large and small ones alike when seen by the length of their legs
+    if w.like == .Cat { w = Way { reach: cats_reach(r, w, far, speed, speed / std.f32.sqrt(9.81 * h)), ..w } }
     let stride = stride_of(w, h, far, speed)
     // an even number, so that left and right have the same moments
     let steps = (stride / speed * EACH * 0.5).round() * 2.0
@@ -580,10 +595,11 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
         if worst <= 0.0002 * h { break }
     }
     if !(worst <= 0.0002 * h) { fail beyond("in $name a leg is ${brief(worst)} m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
+    if w.like == .Cat { w = Way { rump: cats_rump(r, w, goes, sink, pace), ..w } }
     let stays: Vec<Held> = []
     let first: f32 = -1.0
     for l in r.rows { if l.does == .Leg {
-        if first < 0.0 { first = part(lands(w.gait, l.pair, r.pairs, l.side)) }
+        if first < 0.0 { first = part(comes_down(w, l.pair, r.pairs, l.side)) }
         for s in stays_of(w, l, r.pairs) { stays.push(s) }
     } }
     // the last moment is the first again

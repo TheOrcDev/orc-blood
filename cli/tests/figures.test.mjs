@@ -7,13 +7,14 @@ import { after, test } from 'node:test';
 import zlib from 'node:zlib';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
-import { BLOOD } from '../lib/tools.mjs';
+import { kitGame } from './kit-game.mjs';
 
-const REPO = path.join(import.meta.dirname, '../..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-figures-'));
+const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-figures-'));
 after(() => throwAway(at));
 
 // The painter's figures.blood with the same heads and nothing in it. When a head changes there, this no longer builds: change it here too.
 const NONE = `namespace plain
+const FIGURE_MIRROR_GROUP: u32 = 646
 struct Cast { aspect: f32 = 1.0 }
 struct DrawnFigure { file: str, buffer: u32, instances: u32, triangles: u64 }
 fn cast_of(_files: [str], mut _p: Painter) -> Cast { Cast {} }
@@ -34,20 +35,12 @@ impl Others for Cast {
     fn panes(_o: Self, _view: View, _camera: kit.Camera, _base: u64) -> Vec<Pane> { [] }
     fn glass(_o: Self, _role: u64, _d: Draw, mut _p: Painter) {}
     fn inspect_actors(_o: Self, _actors: [kit.Actor], _between: f32, _view: View) -> Vec<InspectedActor> { [] }
+    fn pipelines(_o: Self, mut _p: Painter) {}
 }
 `;
 /** The kit's example, which has no figures, as the browser gets it, and how large it is packed as a server sends it. */
 async function built(name, change = () => {}) {
-  const game = path.join(at, name), engine = path.join(game, 'engine');
-  const take = (from, to) => { fs.mkdirSync(to, { recursive: true }); for (const f of fs.readdirSync(from)) if (f.endsWith('.blood') && !f.endsWith('_tests.blood')) fs.copyFileSync(path.join(from, f), path.join(to, f)); };
-  for (const p of fs.readdirSync(path.join(REPO, 'packages'))) if (fs.existsSync(path.join(REPO, 'packages', p, 'package.blood'))) take(path.join(REPO, 'packages', p), path.join(engine, p));
-  take(path.join(REPO, 'kit'), path.join(engine, 'kit'));
-  take(path.join(REPO, 'kit/plain'), path.join(engine, 'plain'));
-  take(path.join(REPO, 'figure'), path.join(engine, 'figure'));
-  take(path.join(REPO, 'kit/example/game'), path.join(game, 'game'));
-  fs.copyFileSync(path.join(REPO, 'package.lock'), path.join(game, 'package.lock'));
-  fs.writeFileSync(path.join(game, 'workspace.blood'), `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["game", "engine/*"]\n}\n`);
-  change(engine);
+  const game = kitGame(at, name, change);
   const { bytes, problems } = await build(game);
   assert.deepEqual(problems, []);
   return { bytes, size: zlib.brotliCompressSync(bytes).length };

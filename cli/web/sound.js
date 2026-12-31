@@ -1,9 +1,9 @@
 // Plays what a game asks to be heard (../CONTRACT.md, "Sound"). The game's own module makes the samples, once, in a thread
 // beside the page. Without a sound device, or in a browser that refuses, the game goes on in silence and nobody is told:
 // nothing here may throw or write to the console.
-import { readExtras } from './heard.js';
+import { playKey, readExtras, readWho } from './heard.js';
 export const RATE = 48000;
-/** At once, at most. The faintest one goes first. Notes have places of their own, so a pan full of them never cuts off a blow. */
+/** One-shot voices at once. Notes have places of their own, so a pan full of them never cuts off a blow. */
 export const MOST = 24, NOTES = 32;
 /** Seconds a change of loudness takes. A jump would be a click. */
 export const SOFT = 0.02, FADE = 0.09;
@@ -13,6 +13,50 @@ export const CHANNELS = ['sfx', 'music', 'dialogue', 'ambient'];
 export const DUCK = { music: 0.25, ambient: 0.4, attack: 0.03, release: 0.4, floor: 0.02 };
 const channelOf = (s) => (CHANNELS.includes(s?.channel) ? s.channel : 'sfx');
 const fullMix = () => ({ sfx: 1, music: 1, dialogue: 1, ambient: 1 });
+const OPEN = 20000;
+const fullMuffle = () => ({ sfx: OPEN, music: OPEN, dialogue: OPEN, ambient: OPEN });
+const cutoff = (ctx, hz) => Math.min(hz, highest(ctx));
+
+// Even a low-pass at 20 kHz would change the samples. Leave each bus alone until it asks for a filter.
+function mixer(ctx, out, mix, muffle) {
+  const buses = Object.create(null), ducks = Object.create(null), filters = Object.create(null);
+  function filter(ch, hz) {
+    const node = ctx.createBiquadFilter();
+    node.type = 'lowpass';
+    node.frequency.value = cutoff(ctx, hz);
+    node.connect(ducks[ch] ?? out);
+    buses[ch].disconnect();
+    buses[ch].connect(node);
+    filters[ch] = node;
+    return node;
+  }
+  for (const ch of CHANNELS) {
+    const bus = ctx.createGain();
+    bus.gain.value = mix[ch];
+    if (ch === 'music' || ch === 'ambient') {
+      const duck = ctx.createGain();
+      duck.gain.value = 1;
+      duck.connect(out);
+      ducks[ch] = duck;
+    }
+    buses[ch] = bus;
+    bus.connect(ducks[ch] ?? out);
+    if (muffle[ch] !== OPEN) filter(ch, muffle[ch]);
+  }
+  function tune(ch, hz, time) {
+    if (!buses[ch] || (!filters[ch] && hz === OPEN)) return;
+    // A film schedules this in advance. Pass its earlier samples through unchanged.
+    if (!filters[ch] && time > ctx.currentTime) {
+      const first = filter(ch, OPEN);
+      first.frequency.value = ctx.sampleRate / 2;
+      first.frequency.setValueAtTime(cutoff(ctx, OPEN), time);
+    }
+    const node = filters[ch] ?? filter(ch, OPEN);
+    node.frequency.setTargetAtTime(cutoff(ctx, hz), time, 0.05);
+  }
+  return { buses, ducks, filters, tune };
+}
+
 /** Seconds a sound may come too late. */
 const LATE = 0.25;
 /** Notes keep the game's own time and not that of the pictures, which take none, one or two steps at once: each begins so many seconds after its step
@@ -40,39 +84,54 @@ export async function decoded(bytes, once) {
 }
 
 /** The lines of orc_heard: [{ hold, name, loud, pitch, at, reach }] (with `key` for loops, `note` for notes, and what else the line says, see heard.js),
- *  and `.mixes`: [{ channel, loud }]. */
+ *  `.mixes`: [{ channel, loud }] and `.muffles`: [{ channel, hz }]. */
 export function readHeard(text) {
-  const out = [], mixes = new Map(), count = new Map();
+  const out = [], mixes = new Map(), muffles = new Map(), count = new Map();
+  let hushed;
   for (const line of text.split('\n')) {
     const w = line.split(' ');
+    if (w[0] === 'hush') {
+      const who = w.length === 2 ? readWho(w[1]) : null;
+      if (who !== null) {
+        (hushed ??= new Set()).add(who);
+        // Keep any new play after this line, even if it has the same number.
+        for (let i = out.length - 1; i >= 0; i--) if (!out[i].hold && out[i].who === who) out.splice(i, 1);
+      }
+      continue;
+    }
+    if (w[0] === 'muffle' && w.length === 3 && CHANNELS.includes(w[1])) {
+      const hz = /^-?\d+(\.\d+)?$/.test(w[2]) ? Number(w[2]) : NaN;
+      if (Number.isFinite(hz)) muffles.set(w[1], Math.max(200, Math.min(OPEN, hz)));
+      continue;
+    }
     if (w[0] === 'mix' && w.length === 3 && CHANNELS.includes(w[1])) {
       const loud = Number(w[2]);
       if (Number.isFinite(loud)) mixes.set(w[1], Math.max(0, Math.min(1, loud)));
       continue;
     }
     const extra = w.findIndex((x) => x.includes('=')), more = extra < 0 ? {} : readExtras(w.splice(extra));
-    if ((w[0] !== 'play' && w[0] !== 'hold' && w[0] !== 'note') || (w.length !== 4 && w.length !== 8) || !more) continue;
+    if ((w[0] !== 'play' && w[0] !== 'hold' && w[0] !== 'note') || (w.length !== 4 && w.length !== 8) || !more || (w[0] === 'note' && more.who !== undefined)) continue;
     const [loud, pitch, x, y, z, reach] = w.slice(2).map(Number), one = { hold: w[0] === 'hold', name: w[1], loud, pitch, at: x === undefined ? null : [x, y, z], reach, ...(w[0] === 'note' && { note: true }), ...more };
     // Two of a name are told apart by their order, or by their number, whatever the order.
     if (one.hold) { const whose = one.who === undefined ? one.name : `${one.name}#${one.who}`, n = count.get(whose) ?? 0; count.set(whose, n + 1); one.key = one.who === undefined || n ? `${whose} ${n}` : whose; }
     out.push(one);
   }
-  return Object.assign(out, { mixes: [...mixes.entries()].map(([channel, loud]) => ({ channel, loud })) });
+  if (hushed) out.hushed = hushed;
+  return Object.assign(out, {
+    mixes: [...mixes].map(([channel, loud]) => ({ channel, loud })),
+    muffles: [...muffles].map(([channel, hz]) => ({ channel, hz })),
+  });
 }
-/** Chooses a voice to evict when at `MOST`, or null if the incoming voice finds no place.
- *  Always evicts the faintest non-dialogue voice first (even if incoming dialogue is fainter);
- *  only when all active voices are dialogue does a dialogue voice evict the faintest dialogue voice. */
-function pickEvict(voices, incomingChannel, incomingLevel) {
-  const incomingSpeech = incomingChannel === 'dialogue';
+// Dialogue ranks above even the highest priority (255) on the other channels.
+const rankOf = (sound, level, note) => (sound?.channel === 'dialogue' ? 256 : 0) + (!note && level > DUCK.floor ? sound?.priority ?? 0 : 0);
+
+/** At the cap, replace the faintest voice of the lowest rank, oldest first on a tie. */
+function pickEvict(voices, rank, level) {
   let victim = null;
   for (const v of voices) {
-    if (v.channel === 'dialogue') continue;
-    if (!victim || v.level < victim.level) victim = v;
+    if (!victim || v.rank < victim.rank || (v.rank === victim.rank && v.level < victim.level)) victim = v;
   }
-  if (victim) return incomingSpeech || incomingLevel >= victim.level ? victim : null;
-  if (!incomingSpeech) return null;
-  for (const v of voices) if (!victim || v.level < victim.level) victim = v;
-  return victim && incomingLevel >= victim.level ? victim : null;
+  return victim && (rank > victim.rank || (rank === victim.rank && level >= victim.level)) ? victim : null;
 }
 /** How a sound at a place comes to the camera's ears. Within a tenth of `reach` it is as loud as it was asked for, there a
  *  tenth, and at twice as far gone: { loud, side: -1 left to 1 right, open: Hz that still get through }. */
@@ -105,6 +164,13 @@ const fading = (seconds) => (seconds ? Math.max(0.003, seconds / 5) : FADE);
 function going(one, lasts) {
   if (one.long !== undefined && one.long < lasts) return { at: one.long, soft: fading(one.out) };
   return one.out ? { at: Math.max(0, lasts - one.out), soft: fading(one.out) } : null;
+}
+// End even a delayed sound before it can start. Drop a later fade that would turn it back up.
+function hushVoice(v, from, now) {
+  if (now <= from) { v.source.stop(now); return; }
+  v.gain.gain.cancelScheduledValues(now);
+  v.gain.gain.setTargetAtTime(0, now, 0.01);
+  v.source.stop(Math.min(now + 0.07, v.until ?? Infinity));
 }
 /** The nodes of one voice: source, what takes away below, what rings, what takes away above, loudness, side. The second and the third only for a line that
  *  asks for them, also later on: they come in without doing anything, and nobody hears them come. */
@@ -162,7 +228,7 @@ export class Sounds {
   /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or of a whole { buffer }, or null. It is asked for all of
    *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. Sounds with `preload: true` may be loaded earlier via `preload()`. */
   constructor(list, make, { Context = globalThis.AudioContext, stepRate = 60, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store, session = globalThis.navigator?.audioSession } = {}) {
-    Object.assign(this, { stepRate, session, beat: null, notes: new Set(), list, byName: new Map(list.map((s) => [s.name, s])), make, told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), stats: { requested: 0, started: 0, droppedLate: 0, unavailable: 0, byName: Object.create(null), recentDrops: [] }, Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, out: null, buses: null, ducks: null, mixLevels: fullMix(), ducked: false, camera: null, places: false });
+    Object.assign(this, { stepRate, session, beat: null, notes: new Set(), list, byName: new Map(list.map((s) => [s.name, s])), make, told: used, used: false, loading: new Map(), failed: new Set(), late: new Map(), wanting: new Set(), waitingHeld: new Map(), stats: { requested: 0, started: 0, droppedLate: 0, unavailable: 0, byName: Object.create(null), recentDrops: [] }, Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, out: null, buses: null, ducks: null, mixLevels: fullMix(), muffleHz: fullMuffle(), ducked: false, camera: null, places: false });
     this.rememberMute(keep, store);
   }
   rememberMute(keep, store) {
@@ -175,7 +241,7 @@ export class Sounds {
   ofName(name) { return this.stats.byName[name] ??= { requested: 0, started: 0, droppedLate: 0, unavailable: 0 }; }
   count(name, field) { this.stats[field] += 1; this.ofName(name)[field] += 1; }
   drop(name, reason, step, since = null) {
-    const field = reason === 'late' || reason === 'hidden' || reason === 'replaced' ? 'droppedLate' : 'unavailable';
+    const field = reason === 'late' || reason === 'hidden' || reason === 'replaced' || reason === 'hushed' ? 'droppedLate' : 'unavailable';
     this.count(name, field);
     const waitMs = since !== null && this.ctx ? Math.round(Math.max(0, this.ctx.currentTime - since) * 1000) : 0;
     this.stats.recentDrops.push({ name, reason, step, waitMs });
@@ -183,9 +249,10 @@ export class Sounds {
   }
   fail(name) {
     this.failed.add(name);
-    const l = this.late.get(name);
-    this.late.delete(name);
-    if (l) this.drop(name, 'unavailable', l.step, l.since);
+    for (const [key, l] of this.late) if (l.a.name === name) {
+      this.late.delete(key);
+      this.drop(name, 'unavailable', l.step, l.since);
+    }
     for (const [key, w] of this.waitingHeld) if (w.name === name) { this.waitingHeld.delete(key); this.drop(name, 'unavailable', w.step); }
   }
   /** Host playback counts for debugging. Never fed back into the game. */
@@ -210,9 +277,8 @@ export class Sounds {
       if (this.closed) return false;
       this.ready.set(s.name, { ...made, ...s });
       // The very first one was asked for before it was there. A moment later it still belongs to what is seen.
-      const l = this.late.get(s.name);
-      this.late.delete(s.name);
-      if (l) {
+      for (const [key, l] of this.late) if (l.a.name === s.name) {
+        this.late.delete(key);
         if (this.ctx?.state === 'running' && this.ctx.currentTime - l.since < LATE) {
           if (this.safe(() => this.strike(l.a, l.chance, l.step)) === undefined) this.drop(s.name, 'failed', l.step, l.since);
         } else this.drop(s.name, this.ctx?.state === 'running' ? 'late' : 'locked', l.step, l.since);
@@ -251,20 +317,7 @@ export class Sounds {
         for (const [k, v] of Object.entries(COMPRESSOR)) end[k].value = v;
         out.connect(end);
         end.connect(ctx.destination);
-        const buses = Object.create(null), ducks = Object.create(null);
-        for (const ch of CHANNELS) {
-          const bus = ctx.createGain();
-          bus.gain.value = this.mixLevels[ch];
-          if (ch === 'music' || ch === 'ambient') {
-            const duck = ctx.createGain();
-            duck.gain.value = 1;
-            bus.connect(duck);
-            duck.connect(out);
-            ducks[ch] = duck;
-          } else bus.connect(out);
-          buses[ch] = bus;
-        }
-        Object.assign(this, { ctx, out, buses, ducks, ducked: false });
+        Object.assign(this, { ctx, out, ducked: false }, mixer(ctx, out, this.mixLevels, this.muffleHz));
       }
       if (this.ctx && this.ctx.state !== 'running' && !this.page?.hidden) this.resumeSync();
     });
@@ -279,7 +332,19 @@ export class Sounds {
   syncMix() {
     if (!this.buses || !this.ctx) return;
     const now = this.ctx.currentTime;
-    for (const ch of CHANNELS) this.safe(() => this.buses[ch].gain.setTargetAtTime(this.mixLevels[ch], now, SOFT));
+    for (const ch of CHANNELS) this.safe(() => {
+      this.buses[ch].gain.setTargetAtTime(this.mixLevels[ch], now, SOFT);
+      this.tune(ch, this.muffleHz[ch], now);
+    });
+  }
+  applyMuffle(muffles) {
+    const next = fullMuffle();
+    for (const { channel, hz } of muffles) next[channel] = hz;
+    for (const ch of CHANNELS) {
+      if (next[ch] === this.muffleHz[ch]) continue;
+      this.muffleHz[ch] = next[ch];
+      if (this.ctx?.state === 'running') this.safe(() => this.tune(ch, next[ch], this.ctx.currentTime));
+    }
   }
   applyMix(mixes) {
     const next = fullMix();
@@ -311,7 +376,7 @@ export class Sounds {
     this.loudOnPhones(!hidden && this.used && !this.off);
     if (hidden) {
       // While suspended ctx.currentTime stands still, so pending late cues must be cleared rather than playing stale later.
-      for (const [name, l] of this.late) this.drop(name, 'hidden', l.step, l.since);
+      for (const l of this.late.values()) this.drop(l.a.name, 'hidden', l.step, l.since);
       this.late.clear();
     }
     this.safe(() => {
@@ -361,7 +426,7 @@ export class Sounds {
     source.onended = () => { this.voices.delete(v); this.notes.delete(v); this.updateDuck(); this.safe(() => (side ?? gain).disconnect()); };
     source.start(after > 0 ? at : 0, part ? part.from : 0);
     const goes = loop ? null : going(one, buffer.duration / pitched(one));
-    if (goes) { gain.gain.setTargetAtTime(0, at + goes.at, goes.soft); source.stop(at + goes.at + goes.soft * 7); }
+    if (goes) { gain.gain.setTargetAtTime(0, at + goes.at, goes.soft); v.until = at + goes.at + goes.soft * 7; source.stop(v.until); }
     return v;
   }
   /** Loudness, pitch, place and filters, softly unless it only begins. */
@@ -390,10 +455,21 @@ export class Sounds {
   look(camera) { if (this.places) this.safe(() => { this.camera = camera(); }); }
   /** After every step of the game: `text` is what orc_heard gave. What goes wrong with one sound leaves the others alone. */
   hear(text, step = 0, camera) {
-    const anyMix = CHANNELS.some((ch) => Math.abs(this.mixLevels[ch] - 1) > 1e-6);
+    const anyMix = CHANNELS.some((ch) => Math.abs(this.mixLevels[ch] - 1) > 1e-6 || this.muffleHz[ch] !== OPEN);
     if (!this.used && !text && !anyMix) return;
-    const asked = text ? readHeard(text) : Object.assign([], { mixes: [] });
+    const asked = text ? readHeard(text) : Object.assign([], { mixes: [], muffles: [] });
+    if (asked.hushed) {
+      for (const [key, l] of this.late) if (asked.hushed.has(l.a.who)) {
+        this.late.delete(key);
+        this.drop(l.a.name, 'hushed', l.step, l.since);
+      }
+      for (const v of this.voices) if (asked.hushed.has(v.one.who)) {
+        this.voices.delete(v);
+        this.safe(() => hushVoice(v, v.from, this.ctx.currentTime));
+      }
+    }
     this.applyMix(asked.mixes);
+    this.applyMuffle(asked.muffles);
     if (!this.used && asked.length) this.begins(new Set(asked.map((a) => a.name)));
     if (!this.used && !asked.length) return;
     const running = this.ctx?.state === 'running';
@@ -413,9 +489,10 @@ export class Sounds {
         continue;
       }
       if (a.note) { notes.push({ a }); continue; }
-      // The same twice in a step is one, the louder as it is heard from here.
-      const level = running ? (this.safe(() => shaped(a, this.camera).gain) || 0) : a.loud, other = once.get(a.name);
-      if (!other || other.level < level) once.set(a.name, { a, level });
+      // Of two with the same name and owner in a step, keep the louder.
+      const key = playKey(a.name, a.who);
+      const level = running ? (this.safe(() => shaped(a, this.camera).gain) || 0) : a.loud, other = once.get(key);
+      if (!other || other.level < level) once.set(key, { a, level });
     }
     for (const [key, w] of this.waitingHeld) if (!still.has(key)) {
       this.waitingHeld.delete(key);
@@ -444,13 +521,15 @@ export class Sounds {
       if (this.failed.has(a.name)) { this.drop(a.name, 'failed', step); return true; }
       // A note that comes later is a wrong note.
       if (a.note) { this.drop(a.name, 'late', step); return true; }
-      const prev = this.late.get(a.name);
+      const key = playKey(a.name, a.who), prev = this.late.get(key);
+      if (a.who !== undefined && !prev && this.late.size >= MOST) { this.drop(a.name, 'capped', step); return true; }
       if (prev) this.drop(a.name, 'replaced', prev.step, prev.since);
-      this.late.set(a.name, { a, chance, since: this.ctx.currentTime, step });
+      this.late.set(key, { a, chance, since: this.ctx.currentTime, step });
       return true;
     }
-    const ch = this.channelOf(a.name), level = shaped(a, this.camera).gain, places = a.note ? this.notes : this.voices, full = places.size >= (a.note ? NOTES : MOST);
-    const victim = full ? pickEvict(places, ch, level) : null;
+    const level = shaped(a, this.camera).gain, rank = rankOf(this.byName.get(a.name), level, a.note);
+    const places = a.note ? this.notes : this.voices, full = places.size >= (a.note ? NOTES : MOST);
+    const victim = full ? pickEvict(places, rank, level) : null;
     if (full && !victim) { this.drop(a.name, 'capped', step); return true; }
     const v = this.begin(a.name, a.note ? a : { ...a, pitch: a.pitch * varied(chance, this.byName.get(a.name)?.vary ?? 0.03) }, false, (a.note ? this.onBeat(step) : 0) + (a.late ?? 0));
     if (!v) {
@@ -459,13 +538,14 @@ export class Sounds {
     }
     if (victim) { places.delete(victim); this.end(victim, 0.01); }
     this.count(a.name, 'started');
+    v.rank = rank;
     places.add(v);
     this.updateDuck();
     return true;
   }
   /** The game is over for good. Another one may begin on the same page, so the device and all that was read for it go, too. */
   close() {
-    for (const [name, l] of this.late) this.drop(name, 'closed', l.step, l.since);
+    for (const l of this.late.values()) this.drop(l.a.name, 'closed', l.step, l.since);
     for (const w of this.waitingHeld.values()) this.drop(w.name, 'closed', w.step);
     this.late.clear();
     this.waitingHeld.clear();
@@ -473,7 +553,7 @@ export class Sounds {
     this.loudOnPhones(false);
     const { ctx } = this;
     // no key and no sound that comes late opens another one
-    Object.assign(this, { closed: true, Context: null, ctx: null, out: null, buses: null, ducks: null });
+    Object.assign(this, { closed: true, Context: null, ctx: null, out: null, buses: null, ducks: null, filters: null, tune: null });
     for (const all of [this.buffers, this.ready, this.loading]) all.clear();
     // what was still heard fades first
     if (ctx) setTimeout(() => this.safe(() => ctx.close()?.catch?.(() => {})), 200);
@@ -489,17 +569,24 @@ export class SoundLog {
     this.events = [];
     this.held = new Map();
     this.mix = fullMix();
+    this.muffleHz = fullMuffle();
   }
   record(text, step, cameraFn) {
-    const asked = text ? readHeard(text) : Object.assign([], { mixes: [] });
+    const asked = text ? readHeard(text) : Object.assign([], { mixes: [], muffles: [] });
     const camera = asked.some((a) => a.at) ? cameraFn?.() ?? null : null;
     const still = new Set(), once = new Map(), notes = [], time = step / this.stepRate;
-    const nextMix = fullMix();
+    if (asked.hushed) for (const who of asked.hushed) this.events.push({ kind: 'hush', step, time, who });
+    const nextMix = fullMix(), nextMuffle = fullMuffle();
+    for (const { channel, hz } of asked.muffles) nextMuffle[channel] = hz;
     for (const { channel, loud } of asked.mixes) nextMix[channel] = loud;
     for (const ch of CHANNELS) {
       if (Math.abs(nextMix[ch] - this.mix[ch]) > 1e-6) {
         this.mix[ch] = nextMix[ch];
         this.events.push({ kind: 'mix', step, time, channel: ch, loud: nextMix[ch] });
+      }
+      if (this.muffleHz[ch] !== nextMuffle[ch]) {
+        this.muffleHz[ch] = nextMuffle[ch];
+        this.events.push({ kind: 'muffle', step, time, channel: ch, hz: nextMuffle[ch] });
       }
     }
     for (const a of asked) {
@@ -514,14 +601,14 @@ export class SoundLog {
         continue;
       }
       if (a.note) { notes.push({ a, told }); continue; }
-      const other = once.get(a.name);
-      if (!other || other.gain < gain) once.set(a.name, { a, told, gain });
+      const key = playKey(a.name, a.who), other = once.get(key);
+      if (!other || other.gain < gain) once.set(key, { a, told, gain });
     }
     let n = 0;
     for (const { a, told } of [...once.values(), ...notes]) {
       const vary = this.byName.get(a.name)?.vary ?? 0.03;
       const pitch = a.note ? told.pitch : Math.max(0.1, Math.min(4, a.pitch * varied(step * 64 + n++, vary)));
-      this.events.push({ kind: 'play', step, time, name: a.name, ...told, pitch, ...(a.note && { note: true }), ...Object.fromEntries(['late', 'in', 'out', 'long'].filter((k) => a[k] !== undefined).map((k) => [k, a[k]])) });
+      this.events.push({ kind: 'play', step, time, name: a.name, ...told, pitch, ...(a.note && { note: true }), ...Object.fromEntries(['late', 'in', 'out', 'long', 'who'].filter((k) => a[k] !== undefined).map((k) => [k, a[k]])) });
     }
     for (const [key, prev] of this.held) {
       if (!still.has(key)) {
@@ -536,9 +623,16 @@ export class SoundLog {
  *  Loops active before `begin` enter at clip `t = 0` with their elapsed loop phase; earlier one-shots are dropped. */
 export function clipSoundEvents(events, { begin = 0, duration, stepRate = 60 }) {
   const state = (e) => Object.fromEntries(EVEN.filter((k) => e[k] !== undefined).map((k) => [k, e[k]]));
-  const plays = [], active = new Map(), lifecycles = [], initMix = fullMix(), mixes = [];
+  const plays = [], owned = new Map(), active = new Map(), lifecycles = [], initMix = fullMix(), mixes = [];
+  const initMuffle = fullMuffle(), muffles = [];
   for (const e of events) {
-    if (e.kind === 'mix') {
+    if (e.kind === 'muffle') {
+      if (e.step <= begin) initMuffle[e.channel] = e.hz;
+      else {
+        const clipTime = (e.step - begin) / stepRate;
+        if (clipTime < duration) muffles.push({ clipTime, channel: e.channel, hz: e.hz });
+      }
+    } else if (e.kind === 'mix') {
       if (e.step <= begin) initMix[e.channel] = e.loud;
       else {
         const clipTime = (e.step - begin) / stepRate;
@@ -546,7 +640,18 @@ export function clipSoundEvents(events, { begin = 0, duration, stepRate = 60 }) 
       }
     } else if (e.kind === 'play') {
       const clipTime = (e.step - begin) / stepRate;
-      if (e.step >= begin && clipTime < duration) plays.push({ ...e, clipTime });
+      if (e.step >= begin && clipTime < duration) {
+        const play = { ...e, clipTime };
+        plays.push(play);
+        if (e.who !== undefined) {
+          if (!owned.has(e.who)) owned.set(e.who, []);
+          owned.get(e.who).push(play);
+        }
+      }
+    } else if (e.kind === 'hush') {
+      const at = (e.step - begin) / stepRate;
+      if (at < duration) for (const play of owned.get(e.who) ?? []) play.hushAt = at;
+      owned.delete(e.who);
     } else if (e.kind === 'hold_start') {
       const cycle = { key: e.key, name: e.name, startStep: e.step, stopStep: null, changes: [e] };
       active.set(e.key, cycle);
@@ -595,7 +700,7 @@ export function clipSoundEvents(events, { begin = 0, duration, stepRate = 60 }) 
       });
     }
   }
-  return { plays, holds, initMix, mixes };
+  return { plays, holds, initMix, mixes, initMuffle, muffles };
 }
 
 /** Mixes a clipped sound schedule offline at 48 kHz stereo using the same graph, channels, fades, ducking and 24-voice cap as `Sounds`. */
@@ -609,19 +714,8 @@ export async function mixOffline(clipped, { list, buffers, duration, rate = RATE
   end.connect(ctx.destination);
 
   const initMix = { ...fullMix(), ...clipped.initMix };
-  const buses = Object.create(null), ducks = Object.create(null);
-  for (const ch of CHANNELS) {
-    const bus = ctx.createGain();
-    bus.gain.value = initMix[ch];
-    if (ch === 'music' || ch === 'ambient') {
-      const duck = ctx.createGain();
-      duck.gain.value = 1;
-      bus.connect(duck);
-      duck.connect(out);
-      ducks[ch] = duck;
-    } else bus.connect(out);
-    buses[ch] = bus;
-  }
+  const { buses, ducks, tune } = mixer(ctx, out, initMix, { ...fullMuffle(), ...clipped.initMuffle });
+  for (const m of clipped.muffles ?? []) tune(m.channel, m.hz, Math.max(0, m.clipTime));
   const mixedCh = new Set((clipped.mixes ?? []).map((m) => m.channel));
   for (const ch of mixedCh) if (buses[ch]) buses[ch].gain.setValueAtTime(initMix[ch], 0);
   for (const m of clipped.mixes ?? []) {
@@ -646,9 +740,10 @@ export async function mixOffline(clipped, { list, buffers, duration, rate = RATE
   for (const e of clipped.plays) {
     const buf = bufferOf(e.name);
     if (!buf) continue;
-    const t = Math.max(0, e.clipTime), ch = channelOf(byName.get(e.name)), active = places[e.note ? 'note' : 'play'], most = e.note ? NOTES : MOST;
+    const t = Math.max(0, e.clipTime), sound = byName.get(e.name), ch = channelOf(sound);
+    const rank = rankOf(sound, e.gain, e.note), active = places[e.note ? 'note' : 'play'], most = e.note ? NOTES : MOST;
     for (let i = active.length - 1; i >= 0; i--) if (active[i].endTime <= t) active.splice(i, 1);
-    const victim = active.length >= most ? pickEvict(active, ch, e.gain) : null;
+    const victim = active.length >= most ? pickEvict(active, rank, e.gain) : null;
     if (active.length >= most && !victim) continue;
     if (victim) {
       active.splice(active.indexOf(victim), 1);
@@ -665,10 +760,15 @@ export async function mixOffline(clipped, { list, buffers, duration, rate = RATE
     v.source.start(at);
     const lasts = buf.duration / e.pitch, goes = going(e, lasts);
     if (goes) { v.gain.gain.setTargetAtTime(0, at + goes.at, goes.soft); v.source.stop(at + goes.at + goes.soft * 7); }
-    const endTime = at + Math.min(lasts, goes ? goes.at + goes.soft * 7 : lasts);
+    let endTime = at + Math.min(lasts, goes ? goes.at + goes.soft * 7 : lasts);
+    if (e.hushAt < endTime) {
+      v.until = endTime;
+      hushVoice(v, at, e.hushAt);
+      endTime = e.hushAt;
+    }
     const sp = ch === 'dialogue' ? { start: t, end: Math.min(duration, endTime), segments: [{ t, level: e.gain }] } : null;
     if (sp) speech.push(sp);
-    active.push({ ...v, channel: ch, level: e.gain, endTime, speech: sp });
+    active.push({ ...v, rank, level: e.gain, endTime, speech: sp });
   }
 
   for (const h of clipped.holds) {
