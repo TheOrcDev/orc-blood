@@ -128,3 +128,13 @@ test "handle lets go part way and cannot pull a drawer or leaf through the visit
     door.locked = true
     assert pull_door(door, 1.5, 30.0).is_none()
 }
+
+test "handle pulled half way arrives there, an ordinary drawer soon and a very heavy one at last" {
+    let front = block(UP.times(0.4), vec3(1.0, 0.8, 0.1))
+    for (kg, steps) in [(30.0f32, 480u32), (1000.0, 4800)] {
+        let .Some(slide) = pull_drawer(front, AHEAD, kg) else { assert false ; return }
+        assert slide.pull(0.5)
+        for _ in 0..steps { assert !slide.step([]) }
+        assert slide.open() == 0.5
+    }
+}
