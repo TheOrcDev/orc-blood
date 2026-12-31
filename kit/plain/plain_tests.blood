@@ -1700,3 +1700,66 @@ test "live screens see from their own eye, nearest four first and ties in order"
     q.painted_light = false
     assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
 }
+
+test "a carried figure waits for both files and needs a known joint" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = kit.actor("late.glb", 1.5, kit.Vec3 {})
+    let q = kit.Picture.new()
+    q.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+    assert places_in(q, 4, ["post.glb", "other.glb", "late.glb"], []) == [4u64, 6]
+    q.actor_on(b, "hand", a, kit.Vec3 {}, kit.Turn {})
+    s.cast.pose(mut q, mut s.p)
+    assert s.cast.looks.is_empty() && s.p.wrong.is_empty()
+    q.actor_on(a, "absent", a, kit.Vec3 {}, kit.Turn {})
+    s.cast.pose(mut q, mut s.p)
+    assert s.cast.looks.is_empty() && s.p.wrong.contains("absent")
+}
+
+test "a carried figure turns about its feet and casts before one that does not" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = post(1.0, kit.RIGHT.times(30.0))
+    let q = kit.Picture.new()
+    q.actor_on(a, "hand", b, kit.UP.times(0.2), kit.turn_about(kit.RIGHT, std.f32.HALF_PI))
+    s.cast.pose(mut q, mut s.p)
+    assert close_to(s.spot(0, "arm", model.Vec3 {}), kit.vec3(0.5, 1.3, 0.55))
+    a.casts = false
+    q.actor(a)
+    s.cast.pose(mut q, mut s.p)
+    let g = s.cast.roles[0].guest[0]
+    assert g.actors.len() == 2 && g.casting == 1
+    assert g.actors[0].1 == 1 && g.actors[1].1 == 0 && s.p.wrong.is_empty()
+}
+
+test "a carried figure takes its hat and passenger along in either order" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = post(1.0, kit.RIGHT.times(30.0))
+    let c = post(0.5, kit.RIGHT.times(-30.0))
+    let turn = kit.turn_about(kit.RIGHT, std.f32.HALF_PI)
+    for reverse in [false, true] {
+        let q = kit.Picture.new()
+        if reverse { q.actor_on(b, "hat", c, kit.Vec3 {}, kit.Turn {}) }
+        q.actor_on(a, "hand", b, kit.UP.times(0.2), turn)
+        if !reverse { q.actor_on(b, "hat", c, kit.Vec3 {}, kit.Turn {}) }
+        for by in [b.clone(), c.clone()] {
+            q.held(by, "hat", kit.Thing { shape: .Ball, at: kit.Vec3 {}, size: kit.UP })
+        }
+        s.cast.pose(mut q, mut s.p)
+        assert s.p.wrong.is_empty() && q.things.len() == 2
+        assert close_to(q.things[0].at, kit.vec3(0.5, 1.3, 1.0))
+        assert close_to(q.things[1].at, kit.vec3(0.5, 1.3, 1.5))
+    }
+    let ring = kit.Picture.new()
+    ring.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+    ring.actor_on(b, "hand", a, kit.Vec3 {}, kit.Turn {})
+    s.cast.pose(mut ring, mut s.p)
+    assert s.p.wrong.contains("loop") && s.cast.looks.is_empty()
+    let twice = kit.Picture.new()
+    twice.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+    twice.actor_on(a, "hat", b, kit.Vec3 {}, kit.Turn {})
+    let other = a_stage(1)
+    other.cast.pose(mut twice, mut other.p)
+    assert other.p.wrong.contains("passengers") && other.cast.looks.is_empty()
+}

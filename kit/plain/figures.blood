@@ -54,7 +54,30 @@ priv const SMALL: f32 = 0.07
 priv const TURNED: f32 = 0.05
 /// So many poses are shared at most, or a crowd in a very long clip would only look for each other.
 priv const MOST_SHARED: u64 = 256
+// Picture attachments hold copies. Identify the passenger before placing it.
+@derive(Eq)
+priv struct Passenger {
+    file: str
+    tall: f32
+    at: kit.Vec3
+    yaw: f32
+    tint: kit.Color
+}
+
+priv fn passenger(a: kit.Actor) -> Passenger {
+    let s = a.seen(1.0)
+    Passenger { file: s.file.clone(), tall: s.tall, at: s.at, yaw: s.yaw, tint: a.color }
+}
+
+priv struct Mount {
+    who: Passenger
+    parent: Option<u64> = .None
+    ready: bool = false
+    pose: Option<(kit.Vec3, kit.Turn)> = .None
+}
+
 struct Cast {
+    mounts: Vec<Mount> = []
     target_groups: u64 = 0
     marches: Vec<March> = []
     aspect: f32 = 1.7777778
@@ -180,6 +203,10 @@ fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
         if group.kind >= c.marches.len() { p.says("Name crowd number ${group.kind} in crowds(), counting from zero.") ; return }
     }
     for a in picture.actors { c.knows(a, [], mut p) }
+    for h in picture.actors_on {
+        c.knows(h.by, [h.joint.clone()], mut p)
+        c.knows(h.carried, [], mut p)
+    }
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
     for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
     for s in picture.sweeps { c.knows(s.by, [s.joint.clone()], mut p) }
@@ -214,8 +241,20 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.high = 2.0 * (picture.camera.lens * 0.5).tan()
     for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].shared.clear() } }
     if !c.marches.is_empty() || !picture.crowds.is_empty() { c.march(mut picture, mut p) }
+    c.mounts.clear()
+    if !picture.actors_on.is_empty() { c.carry(picture, mut p) }
     // those that throw a shadow first, so that they are one draw as well
-    for casts in [true, false] { for i in 0..picture.actors.len() { if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, mut p) } } }
+    for casts in [true, false] {
+        for i in 0..picture.actors.len() {
+            if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, .None, mut p) }
+        }
+        for i in 0..picture.actors_on.len() {
+            let h = picture.actors_on[i]
+            if h.carried.casts != casts { continue }
+            let .Some(mount) = c.mounts[i].pose else { continue }
+            c.put(h.carried, picture.actors.len() + i, picture.between, .Some(mount), mut p)
+        }
+    }
     for h in picture.held {
         let .Some((place, turn)) = c.hand(h.by, h.joint, h.hangs, picture.between) else { continue }
         let t = h.thing
@@ -248,6 +287,52 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
         picture.sprites.push(l.sprite(from, to))
     }
 }
+/// Work from the carrier out, before sorting by shadows. Each joint must be
+/// read before another passenger can reuse its skeleton.
+priv fn Cast.carry(mut c: Cast, picture: kit.Picture, mut p: Painter) {
+    for h in picture.actors_on {
+        let who = passenger(h.carried)
+        let loaded = if c.role(who.file) is .Some(r) { !c.roles[r].guest.is_empty() } else { false }
+        c.mounts.push(Mount { who: move who, ready: !loaded })
+    }
+    let left = 0u64
+    for i in 0..c.mounts.len() {
+        if c.mounts[i].ready { continue }
+        for j in 0..i {
+            if c.mounts[j].who == c.mounts[i].who {
+                p.says("Two passengers look the same. Give them different places or carry each only once.")
+                return
+            }
+        }
+        let by = passenger(picture.actors_on[i].by)
+        let parent = c.mounts.view_of().find_index { m => m.who == by }
+        c.mounts[i].parent = parent
+        left += 1
+    }
+    while left > 0 {
+        let before = left
+        for i in 0..c.mounts.len() {
+            if c.mounts[i].ready { continue }
+            let mount: Option<(kit.Vec3, kit.Turn)> = .None
+            if c.mounts[i].parent is .Some(j) {
+                if !c.mounts[j].ready { continue }
+                mount = c.mounts[j].pose
+            }
+            c.mounts[i].ready = true
+            left -= 1
+            if c.mounts[i].parent.is_some() && mount.is_none() { continue }
+            let h = picture.actors_on[i]
+            if c.hand_at(h.by, h.joint, h.hangs, picture.between, mount) is .Some((at, turn)) {
+                c.mounts[i].pose = .Some((at.plus(turn.apply(h.at)), h.turn.tidy().then(turn)))
+            }
+        }
+        if before == left {
+            p.says("The figures carry each other in a loop. Give each a distinct place and leave one on the ground.")
+            return
+        }
+    }
+}
+
 /// Where one end of a line is in the world. None while its figure's file isn't there.
 priv fn Cast.end(mut c: Cast, e: kit.End, between: f32) -> Option<kit.Vec3> {
     let .Some(by) = e.by else { return .Some(e.at) }
@@ -256,18 +341,35 @@ priv fn Cast.end(mut c: Cast, e: kit.End, between: f32) -> Option<kit.Vec3> {
 }
 /// Where a joint is, and how what is there is turned. None while the figure's file isn't there.
 fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -> Option<(kit.Vec3, kit.Turn)> {
-    let .Some(r) = c.stand_up(by, between) else { return .None }
+    let mount: Option<(kit.Vec3, kit.Turn)> = .None
+    if !c.mounts.is_empty() {
+        let who = passenger(by)
+        if c.mounts.view_of().find_index({ m => m.who == who }) is .Some(i) {
+            mount = c.mounts[i].pose
+            if mount.is_none() { return .None }
+        }
+    }
+    c.hand_at(by, name, hangs, between, mount)
+}
+priv fn Cast.hand_at(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32, mount: Option<(kit.Vec3, kit.Turn)>) -> Option<(kit.Vec3, kit.Turn)> {
+    let .Some(r) = c.pose_at(by, between, mount) else { return .None }
     let g = c.roles[r].guest[0]
     let joint = g.body.joint(name)
     if !joint.is_there() { return .None }
     let m = g.figure.holds(g.body, joint).m
     // the hand's axes are the figure's at rest; ahead is -z in the kit, and the file's front there
     // what hangs has the figure's way and is upright
-    let turn = if hangs { kit.turn_about(kit.UP, by.seen(between).yaw) } else { file_way(by.front).then(turn_of(m)) }
+    let turn = if hangs {
+        let yaw = if mount is .Some((_, t)) { kit.yaw_of(t.apply(kit.AHEAD)) } else { by.seen(between).yaw }
+        kit.turn_about(kit.UP, yaw)
+    } else { file_way(by.front).then(turn_of(m)) }
     .Some((kit.vec3(m[3], m[7], m[11]), turn))
 }
 /// The pose of an actor in this moment. Which role it has, unless its file isn't there.
 fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
+    c.pose_at(a, between, .None)
+}
+priv fn Cast.pose_at(mut c: Cast, a: kit.Actor, between: f32, mount: Option<(kit.Vec3, kit.Turn)>) -> Option<u64> {
     let s = a.seen(between)
     let .Some(r) = c.role(s.file) else { return .None }
     if c.roles[r].guest.is_empty() { return .None }
@@ -281,9 +383,18 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     c.roles[r].guest[0].figure.turn = figure.facing(model.Vec3 { x: way.x, y: 0.0, z: way.z }).times(figure.facing(m3(a.front)).inverse())
     c.roles[r].guest[0].stance = .None
     let print = a.footprint(between)
+    if mount is .Some((at, turn)) {
+        let t = file_way(a.front).back().then(turn)
+        c.roles[r].guest[0].figure.at = m3(at.minus(turn.apply(kit.UP.times(feet))))
+        c.roles[r].guest[0].figure.turn = model.Quat { x: t.x, y: t.y, z: t.z, w: t.w }
+        // A planted foot must not pull the passenger back to the floor.
+        print = .None
+        s.floors.clear()
+        s.slopes.clear()
+    }
     let straight = if print is .Some(f) { f.much <= 0.0 || kit.turn_between(f.yaw, s.yaw).abs() < TURNED } else { true }
     // not every number is one: only a clear yes makes it small
-    if !c.alone && straight && tall * size < s.at.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && c.roles[r].guest[0].shares(s) { return .Some(r) }
+    if mount.is_none() && !c.alone && straight && tall * size < s.at.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && c.roles[r].guest[0].shares(s) { return .Some(r) }
     let axes = file_way(a.front)
     let act = figure.Act {
         floors: surfaces(s)
@@ -339,15 +450,19 @@ priv fn Guest.box_now(g: Guest) -> Option<Block> {
     .Some(Block { middle: lo.plus(h), halves: [kit.vec3(h.x, 0.0, 0.0), kit.vec3(0.0, h.y, 0.0), kit.vec3(0.0, 0.0, h.z)] })
 }
 
-priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mut p: Painter) {
-    let .Some(r) = c.stand_up(a, between) else { return }
+priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Option<(kit.Vec3, kit.Turn)>, mut p: Painter) {
+    let .Some(r) = c.pose_at(a, between, mount) else { return }
     let number = (c.looks.len() / 4).to_u32()
     let g = c.roles[r].guest[0]
     if !c.crew.put(g.kind, g.body, g.figure, number) { p.says("There are more figures in the picture than a graphics card can hold.") ; return }
     let (tint, glow) = (a.color.light(), a.glow.clamp(-1.0, 1000.0))
     for x in [tint.x, tint.y, tint.z, glow] { c.looks.push(x) }
     let size = g.figure.size
-    if a.casts { c.standing.push((kit.vec3(g.figure.at.x, g.figure.at.y + (g.low + g.tall * 0.5) * size, g.figure.at.z), g.tall * size)) }
+    if a.casts {
+        let centre = kit.UP.times((g.low + g.tall * 0.5) * size)
+        let up = if mount is .Some((_, turn)) { turn.apply(centre) } else { centre }
+        c.standing.push((kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z).plus(up), g.tall * size))
+    }
     // with `lights: false` it glows all the same, by its looks
     for w in g.glows {
         if !a.lights { break }

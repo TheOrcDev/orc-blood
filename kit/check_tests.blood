@@ -291,3 +291,17 @@ test "a bad screen is named and left out" {
         p.screens.clear()
     }
 }
+
+test "a carried figure needs two sound actors, a joint, an offset and a turn" {
+    let a = actor("fox.glb", 1.0, Vec3 {})
+    let bad = actor("fox.glb", 1.0, vec3(NONE, 0.0, 0.0))
+    let p = Picture.new()
+    p.actor_on(a, "hand", a, Vec3 {}, Turn {})
+    p.actor_on(bad, "hand", a, Vec3 {}, Turn {})
+    p.actor_on(a, "hand", bad, Vec3 {}, Turn {})
+    p.actor_on(a, "", a, Vec3 {}, Turn {})
+    p.actor_on(a, "hand", a, vec3(0.0, NONE, 0.0), Turn {})
+    p.actor_on(a, "hand", a, Vec3 {}, Turn { w: NONE })
+    assert p.mend_figures().contains("hand") && p.actors_on.len() == 1
+    assert p.mend_figures().is_empty()
+}
