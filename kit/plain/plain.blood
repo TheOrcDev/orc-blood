@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1664
+priv const FRAME_BYTES: u64 = 1712
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -131,8 +131,11 @@ struct Painter {
     reflections: Reflections = Reflections {}
     skies: Skies = Skies {}
     mirror: Mirror = Mirror {}
+    targets: Vec<Target> = []
+    screens_ready: bool = false
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
+    decal_room: bool = false
     wear_room: WearRoom = WearRoom {}
     /// What each mesh is made of by its material's name, for wear.
     stuffs: Vec<u32> = []
@@ -682,6 +685,16 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, drift_of(picture)[0..4])
     let sky = p.painted_group(picture)
     let _ = put(mut frame, p.painted_floats(picture, sky))
+    if picture.filter is .Some(f) {
+        let (edge, tint) = (f.vignette_color.light(), f.tint.light())
+        if !put(mut frame, [
+            f.vignette.clamp(0.0, 1.0), f.desaturate.clamp(0.0, 1.0), f.tint_mix.clamp(0.0, 1.0), f.night_vision.clamp(0.0, 1.0),
+            edge.x, edge.y, edge.z, f.raindrops.clamp(0.0, 1.0),
+            tint.x, tint.y, tint.z, if picture.calm { 1.0 } else { 0.0 },
+        ]) { p.says("Give the picture's `filter` finite strengths from 0 to 1.") ; return }
+    } else {
+        for _ in 0..12 { frame.push_u32_le(0) }
+    }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -754,11 +767,14 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             first += count
         }
     }
-    p.send_wears(rows.view_of())
     p.out.write_buffer(FRAME, 0, frame.view_of())
 
     let (smoke, sparks) = p.sprites(picture)
     let sign_quads = p.build_signs(picture)
+    let more = std.bytes.Bytes.new()
+    let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
+    let screens = p.screens(picture, camera, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more)
+    p.send_wears(rows.view_of())
     others.send(mut p)
 
     // where the sun doesn't come
@@ -768,8 +784,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     // a sun without light throws no shadow, and the shaders don't look for one then
     let dark = { let l = picture.sun_color.light() ; l.x <= 0.0 && l.y <= 0.0 && l.z <= 0.0 }
     // each look draws only what it can see. The lamps' shadows, and all that was asked of the picture before, go by the full list
-    let more = std.bytes.Bytes.new()
-    let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
     let seen = seen_among(camera, blocks)
     p.thing_count = count_things(seen, whose, picture.things.len())
     if p.want_inspect {
@@ -827,6 +841,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.end_pass()
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
+    for v in screens.1 { p.paint_view(others, v, sky) }
     if mirrors { p.paint_mirror(others, picture, frame.view_of(), in_floor, aspect, floor, sky) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
@@ -838,10 +853,12 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     p.draw_things(shown, THING)
     others.light(camera, mut p)
+    if screens.0 > 0 { p.show_screens(screens.0) }
     // only where nothing else is
     p.paint_sky(sky)
     p.out.end_pass()
 
+    if !picture.decals.is_empty() { p.paint_decals(picture) }
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
@@ -907,15 +924,20 @@ priv fn Painter.side_pipelines(mut p: Painter, pass: u32, move spec: render.Pipe
     p.pipeline(BOTH + pass, spec)
 }
 fn Painter.draw_things(mut p: Painter, draws: [Draw], pass: u32) {
+    p.draw_batch(draws, pass, FRAME_GROUP, WEAR_GROUP)
+}
+/// A worn mesh binds the wear rows alongside this camera's frame, then restores the frame alone.
+fn Painter.draw_batch(mut p: Painter, draws: [Draw], pass: u32, frame: u32, wear: u32) {
     let last = 0u32
     for d in draws {
-        last = p.draw_thing(d, pass, last)
+        last = if d.worn && (pass == THING || pass == THING_ALONE) {
+            p.draw_worn(d, pass == THING_ALONE, frame, wear)
+        } else { p.draw_thing(d, pass, last) }
     }
 }
 /// Keep consecutive draws on the same pipeline when they can share it.
 fn Painter.draw_thing(mut p: Painter, d: Draw, pass: u32, last: u32) -> u32 {
     let m = d.mesh.to_u64()
-    if d.worn && (pass == THING || pass == THING_ALONE) { return p.draw_worn(d, pass == THING_ALONE) }
     let shadow = pass == SHADE || pass == LAMP_SHADE
     let both = !shadow && p.both[m]
     let base = if p.leafy[m] { LEAVES } else if p.cuts[m].is_some() { if both { CUT_BOTH } else { CUT } } else if both { BOTH } else { PIPELINES }
