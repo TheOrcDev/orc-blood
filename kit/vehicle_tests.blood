@@ -1,0 +1,204 @@
+namespace kit
+
+priv fn test_car() -> Vehicle { vehicle(Vec3 {}, vec3(1.9, 1.3, 4.2)) }
+priv fn test_track() -> Solid { block(DOWN.times(0.5), vec3(2000.0, 1.0, 2000.0)) }
+
+test "vehicle accelerates, brakes, reverses and takes longer to stop on ice" {
+    let road = [test_track()]
+    let ice = [test_track().of(Surface { grip: 0.1 })]
+    let v = test_car()
+    for _ in 0..180u32 { let _ = v.step(1.0, 0.0, false, road) }
+    assert v.grounded && near(v.forward_speed, v.max_speed) && v.at.z < -40.0
+    let on_ice = v
+    for _ in 0..70u32 {
+        let _ = v.step(-1.0, 0.0, false, road)
+        let _ = on_ice.step(-1.0, 0.0, false, ice)
+    }
+    assert v.forward_speed.abs() < 0.6 && on_ice.at.z < v.at.z - 10.0
+    let stop = v.at.z
+    for _ in 0..80u32 { let _ = v.step(-1.0, 0.0, false, road) }
+    assert near(v.forward_speed, -v.reverse_speed) && v.at.z > stop
+    let _ = v.step(-1.0, 1.0, false, road)
+    assert v.yaw > 0.0
+}
+
+test "vehicle turns the right way, slides under the handbrake and draws between steps" {
+    let road = [test_track()]
+    let v = test_car()
+    let _ = v.step(0.0, 1.0, false, road)
+    assert v.yaw == 0.0
+    for _ in 0..120u32 { let _ = v.step(1.0, 0.0, false, road) }
+    let other = v
+    for _ in 0..30u32 {
+        let _ = v.step(1.0, 1.0, true, road)
+        let _ = other.step(1.0, -1.0, false, road)
+    }
+    assert v.drifting && !other.drifting && v.yaw < 0.0 && other.yaw > 0.0
+    assert v.at.x > 0.0 && other.at.x < 0.0 && v.steer_angle < 0.0 && v.wheel_spin > 0.0
+    assert near3(v.seen_at(0.5), v.prev_at.mix(v.at, 0.5))
+    assert near3(v.seen_turn(1.0).apply(AHEAD), v.turn.apply(AHEAD))
+    let wheels = v.wheels()
+    assert wheels[0].x < wheels[1].x && wheels[0].z < wheels[2].z
+    assert v.body().holds(v.at.plus(UP.times(0.5)))
+}
+
+test "vehicle climbs a ramp and a heightfield and falls when the ground goes away" {
+    let hill = ramp(vec3(0.0, -1.0, 5.0), vec3(0.0, 5.0, -25.0), 6.0, 0.4)
+    let .Some(terrain) = heightfield(vec3(-5.0, 0.0, -20.0), 10.0, 2, 4, [4.0, 4.0, 2.0, 2.0, 0.0, 0.0, -2.0, -2.0], Surface { tag: 3 }) else { assert false ; return }
+    let (a, b) = (test_car(), test_car())
+    for _ in 0..60u32 {
+        let _ = a.step(1.0, 0.0, false, [hill])
+        let _ = b.step_on(1.0, 0.0, false, [], terrain)
+    }
+    assert a.grounded && b.grounded && b.ground_surface.tag == 3
+    assert a.at.y > 1.0 && b.at.y > 1.0 && a.turn.apply(AHEAD).y > 0.15 && b.turn.apply(AHEAD).y > 0.15
+    for slope in [19.0f32, 25.0, 30.0, 35.0, 40.0] {
+        let rise = degrees(slope).tan()
+        let ramp_up = ramp(vec3(0.0, 0.0, -20.0), vec3(0.0, 180.0 * rise, -200.0), 30.0, 0.5)
+        for land in [true, false] {
+            let car = test_car()
+            if land { car.at = vec3(0.0, 40.0 * rise + 1.5, -60.0) }
+            let start = car.at
+            let off = 0u32
+            for _ in 0..240u32 {
+                let _ = car.step(1.0, 0.0, false, [test_track(), ramp_up])
+                if !car.grounded { off += 1 }
+            }
+            assert off < 30 && car.at.y > start.y + 10.0 && car.at.z > -200.0
+        }
+    }
+    let _ = a.step(0.0, 0.0, false, [])
+    assert !a.grounded && a.velocity.y < b.velocity.y
+}
+
+test "vehicle turns beside a wall and can still back away" {
+    for thick in [0.3f32, 4.0] {
+        let v = test_car()
+        let wall = block(vec3(1.15 + thick * 0.5, 2.0, 0.0), vec3(thick, 4.0, 400.0))
+        let road = [test_track(), wall]
+        for k in 0..240u32 {
+            let _ = v.step(if k < 20 { 1.0 } else { 0.2 }, 1.0, k % 80 < 40, road)
+            for x in [-0.95f32, 0.95] {
+                for z in [-2.1f32, 2.1] { assert v.at.plus(v.turn.apply(vec3(x, 0.65, z))).x <= 1.3 }
+            }
+        }
+        let start = v.at
+        for _ in 0..120u32 { let _ = v.step(-1.0, 0.0, false, road) }
+        assert start.far_from(v.at) > 3.0
+    }
+}
+
+test "vehicle reports a thin wall at its bumper before the centre reaches it" {
+    let v = test_car()
+    let wall = block(vec3(0.0, 1.0, -12.0), vec3(10.0, 2.0, 0.02))
+    v.velocity = AHEAD.times(45.0)
+    let _ = v.step(1.0, 0.0, false, [test_track()])
+    assert v.forward_speed < 45.0 && v.forward_speed > 44.0
+    v.velocity = AHEAD.times(50.0)
+    v.max_speed = 50.0
+    for _ in 0..20u32 {
+        let hit = v.step(1.0, 0.0, false, [test_track(), wall])
+        if !hit.bumped { continue }
+        assert near(hit.impact_speed, 50.0) && hit.normal.z > 0.99 && near(hit.at.z, -11.99)
+        assert v.at.z >= -9.891 && near(v.forward_speed, 0.0)
+        return
+    }
+    assert false
+}
+
+test "vehicle stops for a thin post across the bumper and both walls of a corner" {
+    for x in [0.345f32, 0.6] {
+        let v = test_car()
+        let post = cylinder(vec3(x, 1.5, -12.0), 0.05, 3.0)
+        v.velocity = AHEAD.times(15.0)
+        let met = false
+        for _ in 0..120u32 {
+            if v.step(0.3, 0.0, false, [test_track(), post]).bumped { met = true }
+            assert v.at.z > -10.05
+        }
+        assert met
+    }
+    let front = block(vec3(0.0, 1.0, -15.0), vec3(60.0, 4.0, 1.0))
+    let side = block(vec3(12.0, 1.0, 0.0), vec3(1.0, 4.0, 60.0))
+    let v = test_car()
+    v.yaw = -0.6
+    for _ in 0..180u32 {
+        let _ = v.step(1.0, 0.0, false, [test_track(), front, side])
+        for x in [-0.95f32, 0.95] {
+            let corner = v.at.plus(v.turn.apply(vec3(x, 0.65, -2.1)))
+            assert corner.z > -14.65 && corner.x < 11.65
+        }
+    }
+}
+
+test "vehicle survives changed tuning and repeats six hundred steps" {
+    let v = vehicle(UP, vec3(0.0, -3.0, std.f32.NAN))
+    assert v.size == vec3(0.4, 0.4, 0.4)
+    v.velocity.x = std.f32.INFINITY
+    v.size.z = std.f32.NAN
+    v.yaw = std.f32.NAN
+    v.max_speed = 0.0
+    v.reverse_speed = -2.0
+    v.brake = std.f32.INFINITY
+    v.grip = 1.0e25
+    v.wheel_spin = std.f32.NAN
+    let road = [test_track()]
+    for _ in 0..60u32 { let _ = v.step(std.f32.NAN, std.f32.INFINITY, true, road) }
+    assert v.grounded && v.at.is_finite() && v.velocity.is_finite() && v.wheel_spin.is_finite()
+    let (a, b) = (test_car(), test_car())
+    for k in 0..600u32 {
+        let steer = (k.to_f32() * 0.05).sin()
+        let slide = k % 100 < 25
+        assert a.step(1.0, steer, slide, road) == b.step(1.0, steer, slide, road)
+        assert a == b
+    }
+}
+
+test "vehicle stops at the nose for a low beam and fits under a higher one" {
+    for size in [vec3(2.5, 3.2, 7.0), vec3(1.9, 1.3, 4.2)] {
+        let truck = size.y > 2.0
+        for fits in [false, true] {
+            let gap = if truck { if fits { 3.4f32 } else { 2.6 } } else { if fits { 1.4 } else { 1.2 } }
+            let beam = block(vec3(0.0, gap + 0.1, -10.0), vec3(12.0, 0.2, 1.0))
+            let v = vehicle(Vec3 {}, size)
+            let hit = false
+            for _ in 0..120u32 {
+                if v.step(1.0, 0.0, false, [test_track(), beam]).bumped { hit = true }
+            }
+            if fits { assert !hit && v.at.z < -15.0 }
+            else { assert hit && v.at.z - size.z * 0.5 > -9.8 }
+        }
+    }
+}
+
+test "vehicle meets a post along the side even in a handbrake slide" {
+    for size in [vec3(1.9, 1.3, 4.2), vec3(2.5, 3.2, 7.0)] {
+        let half = size.x * 0.5
+        for part in [0.0f32, 0.25, 0.45] {
+            let v = vehicle(Vec3 {}, size)
+            let post = block(vec3(half + 1.0, 2.0, size.z * part), vec3(0.2, 4.0, 0.2))
+            let met = false
+            for _ in 0..36u32 {
+                v.velocity = RIGHT.times(4.0)
+                if v.step(0.0, 0.0, true, [test_track(), post]).bumped { met = true }
+                // A post can slip round the tail, but never through the side.
+                if (post.middle.z - v.at.z).abs() < size.z * 0.5 { assert v.at.x < 1.2 }
+            }
+            assert met
+        }
+        let v = vehicle(Vec3 {}, size)
+        for _ in 0..100u32 { let _ = v.step(1.0, 0.0, false, [test_track()]) }
+        for _ in 0..40u32 { let _ = v.step(0.0, 1.0, true, [test_track()]) }
+        let side = v.turn.apply(RIGHT)
+        let sign = if v.velocity.dot(side) > 0.0 { 1.0f32 } else { -1.0 }
+        let foot = v.at.plus(side.times(sign * (half + 0.3)))
+        let post = block(vec3(foot.x, 2.0, foot.z), vec3(0.2, 4.0, 0.2))
+        let hit = false
+        for _ in 0..45u32 {
+            if v.step(0.0, 1.0, true, [test_track(), post]).bumped { hit = true }
+            let local = v.turn.back().apply(post.middle.minus(v.at))
+            assert local.z.abs() >= size.z * 0.5 || local.x.abs() >= half - 0.3
+        }
+        assert hit
+    }
+}
