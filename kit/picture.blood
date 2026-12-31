@@ -298,7 +298,20 @@ pub struct ScreenFilter {
     pub raindrops: f32 = 0.0
 }
 
+/// A replacement for one shape from Game.meshes.
+pub struct MeshUpdate {
+    pub index: u32
+    pub version: u64 = 0
+    pub mesh: Mesh
+}
+
+/// Give the current shape in every draw. A nonzero version may skip a repeated upload.
+pub fn Picture.update_mesh(mut p: Picture, index: u32, mesh: Mesh, version: u64 = 0) {
+    p.mesh_updates.push(MeshUpdate { index, version, mesh: mesh.clone() })
+}
+
 pub struct Picture {
+    pub mesh_updates: Vec<MeshUpdate> = []
     pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.
