@@ -9,6 +9,7 @@ import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
 import { Keeper } from './saves.js';
 import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
+import { asking } from './voice.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
 import { isLink, makeLink, readLink } from './link.js';
@@ -112,7 +113,9 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
   // Named scenes are only open to orc tools (Stage) and orc open; published pages ignore ?scene= even with ?tool.
   const scene = dev ? (params.get('scene') || null) : null;
-  const anew = () => new Game(module, { seed, level, scene });
+  // Online nobody speaks for a game's people yet, and they say their written lines. The tools never ask anybody.
+  const token = dev && !tool ? document.querySelector('meta[name="orc-voice"]')?.content : null;
+  const anew = () => new Game(module, { seed, level, scene, voice: token ? asking(token) : dev ? 'pretend' : 'none' });
   let game = anew();
   // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
   const { saves, link } = game.about;
@@ -140,6 +143,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const o = { live: null, lost: false, over: false };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
   const host = new Host(device, canvas, (p) => { if (o.over) return; if (p.kind === 'card' && p.memory) onCardMemory(p); else note(p); });
   if (wantPrices) host.enablePrices();
+  host.beside = !tool;      // whoever plays doesn't wait for a second set of pipelines; the tools do, or a film would change from run to run
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => {
     if (reason === 'destroyed' || o.over) return;
