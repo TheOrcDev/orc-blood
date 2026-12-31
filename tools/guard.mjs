@@ -14,7 +14,7 @@
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
-// The packed points of a JPEG, a PNG or an .mp4 film (H.264), the samples of a .wav or an .mp3, the packed bytes of a gzip file that is opened and read here, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
+// The packed points of a JPEG, a PNG, a WebP that isn't lossless or an .mp4 film (H.264), the samples of a .wav or an .mp3, the packed bytes of a gzip file that is opened and read here, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
 // a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
 // is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
 // and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture, film or sound that isn't built as it has to be is read whole, and such a .glb is refused.
@@ -188,6 +188,7 @@ function pointsOf(b) {
   if (b[0] === 0xff && b[1] === 0xd8) return pointsOfJpeg(b);
   if (b.toString('latin1', 4, 8) === 'ftyp') return pointsOfFilm(b);
   if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE') return samplesOfWav(b);
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return pointsOfWebp(b);
   if (b.toString('latin1', 0, 3) === 'ID3' || (b[0] === 0xff && b[1] >= 0xe0)) return samplesOfMp3(b);
   return b.toString('latin1', 0, 8) === '\x89PNG\r\n\x1a\n' ? pointsOfPng(b) : [];
 }
@@ -383,6 +384,17 @@ function wholeWebp(b) {
     at = next;
   }
   return at === b.length && /^(VP8|VP8L|VP8X (ALPH )?VP8|VP8X VP8L)$/.test(had.join(' '));
+}
+/** The packed points of a whole WebP that isn't lossless. Its heads, its see-through part and the last 32 bytes of the points are read as everywhere,
+ *  and so is what can be read among them, see `samples`. A lossless one, or one with camera data, notes or a colour profile, is read whole. */
+function pointsOfWebp(b) {
+  if (!wholeWebp(b)) return [];
+  for (let at = 12; at < b.length;) {
+    const long = b.readUInt32LE(at + 4), from = at + 8;
+    if (b.toString('latin1', at, at + 4) === 'VP8 ') return long > 42 ? samples(b, [[from + 10, from + long - 32]]) : [];
+    at = from + long + (long & 1);
+  }
+  return [];
 }
 function wholePng(b) {
   if (b.toString('latin1', 0, 8) !== '\x89PNG\r\n\x1a\n' || !pointsOfPng(b).length) return false;
