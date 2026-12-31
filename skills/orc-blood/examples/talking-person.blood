@@ -169,8 +169,9 @@ impl kit.Game for Play {
 /// What was said stands at the top, what may be asked at the bottom. A voice may say more than the written line, so the box grows with it.
 fn words(mut w: kit.Words, g: Play) {
     if g.state() == .Won {
-        w.text(.Middle, 0.0, -6.0, 10.0, WHITE, "There is soup.")
-        w.text(.Middle, 0.0, 6.0, 4.5, WHITE, "R to stand on the jetty again")
+        // in the sky, clear of the boat that rows away
+        w.text(.Middle, 0.0, -34.0, 10.0, WHITE, "There is soup.")
+        w.text(.Middle, 0.0, -24.0, 4.5, WHITE, "R to stand on the jetty again")
         return
     }
     let her = if g.runa.waiting() { ". . ." } else { g.her.clone() }
