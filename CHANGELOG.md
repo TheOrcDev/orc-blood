@@ -11,8 +11,6 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - `kit.Harm`: a `reach` below 0 means the fire has reached nothing yet, so one that spreads can start there. 0 is still everywhere at once, so let it go on from 0.01, or the whole thing is burnt for one picture. In 0.11.0 all below 0.0001 was everywhere.
-- A burnt thing in a figure's hand is an error, too, in a game that doesn't say `fn harms() -> bool { true }`. Before, it was drawn unharmed without a word.
-- More than 4,095 harmed parts in one picture are an error that says so. Before, the rest were drawn unharmed without a word.
 - `hawthorn_wood` burns like wood, not like horn, and `furniture_oak` not like fur: `kit.Harm` no longer finds hide, horn, bone, cord and the like in the middle of another word in a material's name.
 - `Picture.mend_meshes`, `mend_screens`, `mend_decals` and `mend_filter` are not for games, and their comments say so now. The kit alone calls them. They stop being public in 0.12.0, so please don't use them.
 

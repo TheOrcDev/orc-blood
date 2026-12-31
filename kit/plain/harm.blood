@@ -16,7 +16,7 @@ priv const TABLE_SIDE: u32 = 256
 /// One sided, both sides; the same two for the mirror and the other cameras.
 priv const HARM_PIPELINES: u32 = 180
 priv const HARM_BYTES: u32 = 48
-/// So many rows there are, and the first is empty. What comes after them is drawn as it was made, and somebody is told.
+/// So many rows there are, and the first is empty. What comes after them is drawn as it was made, and the game goes on.
 priv const MOST_HARMED: u32 = 4096
 
 struct HarmRoom {

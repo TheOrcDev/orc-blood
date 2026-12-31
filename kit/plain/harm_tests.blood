@@ -229,15 +229,10 @@ test "a material's name says how it burns" {
     assert harm_stuff("Larch_Wood") == 4 && harm_stuff("iron.002") == 5 && harm_stuff("hide") == 11 && harm_stuff("tusk") == TUSK && harm_stuff("Material") == 0
     assert harm_stuff("cord") == 11 && harm_stuff("reed") == 13 && harm_stuff("clay") == 1 && harm_stuff("granite_stone") == 1
 }
-test "thousands of harmed things stay within their rows" {
+test "thousands of harmed things stay within their rows, and the game goes on" {
     let p = ready_for_harm(0)
     let q = kit.Picture.new() ; q.camera = from_afar()
     for i in 0..5000u64 { q.add(harmed_box(kit.vec3(0.0, 0.0, i.to_f32() * -0.01))) }
-    let _ = painted(mut p, q, 640, 360)
-    assert p.harm_room.count == MOST_HARMED && p.wrong.contains("More than 4095 parts of the picture have `harm`")
-    // as many as there is room for are no fault
-    let p = ready_for_harm(0)
-    q.things.truncate((MOST_HARMED - 1).to_u64())
     let _ = painted(mut p, q, 640, 360)
     assert p.harm_room.count == MOST_HARMED && p.wrong.is_empty()
 }
