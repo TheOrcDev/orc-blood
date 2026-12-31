@@ -23,6 +23,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
 - `Picture.screen` shows another camera on a monitor in the world.
 - `Heightfield.set_height` and `Heightfield.dent` change the ground during play. `Heightfield.mesh` makes matching triangles.
+- `kit.Combo` matches an ordered sequence of actions. `kit.Prompt` is a timed press or a mash-or-hold struggle.
 
 ### Mended
 
