@@ -33,12 +33,26 @@ test "the column and the wings travel at the speed of their steps" {
 test "the leaders keep step with the road and no two neighbours are alike" {
     let troops = army()
     let led = [a for a in troops if a.leads.is_some()]
-    assert led.len() == 32 && called(troops).len() == 32
+    let figures = called(led)
+    assert led.len() == 32 && figures.len() == 32
+    // The figures that are drawn go where the torches and colours take them to be, in the same moment of the walk.
+    for i in 1..=300u32 { march(mut figures, led, i.to_f32() * kit.STEP) }
+    for between in [0.0f32, 0.5, 1.0] {
+        let t = (299.0 + between) * kit.STEP
+        for k in 0..led.len() {
+            let there = standing_at(led[k], t)
+            let seen = figures[k].seen(between)
+            assert seen.at.far_from(there.at) < 0.001
+            assert seen.clips.len() == 1
+            let off = seen.clips[0].at.to_f32() - there.phase
+            assert (off - off.round()).abs() < 0.002
+        }
+    }
     for k in 0..led.len() {
         let a = led[k]
         assert ((standing_at(a, 5.0).phase - standing_at(a, 4.0).phase) * a.body.tall * ROUND / 2.67 - 1.6).abs() < 0.0001
-        if k % 4 != 3 { assert a.leads != led[k + 1].leads || a.torch || led[k + 1].torch }
-        if k + 4 < led.len() { assert a.leads != led[k + 4].leads || a.torch || led[k + 4].torch }
+        if k % 4 != 3 { assert a.leads != led[k + 1].leads }
+        if k + 4 < led.len() { assert a.leads != led[k + 4].leads }
         for m in k + 1..led.len() { let b = led[m] ; assert a.body.at.minus(b.body.at).level().length() > 0.7 }
     }
     let kinds = 0u64
@@ -123,7 +137,10 @@ test "the pikes clear the gate and nobody walks through the wall" {
 test "the camera glides without a cut and the march loops" {
     let r = kit.run<Play>(1, 1)
     let home = kit.Camera { at: kit.Vec3 {} }
+    // The very first picture has its leaders too.
+    assert r.game.leaders.len() == 32
     r.step(kit.Moves {})
+    let captain = r.game.leaders[0].seen(1.0).at
     let first = r.game.camera.seen(home, 1.0, false)
     let last = first
     for _ in 0..899u32 {
@@ -137,6 +154,7 @@ test "the camera glides without a cut and the march loops" {
     r.step(kit.Moves {})
     assert r.game.clock == 1
     assert r.game.camera.seen(home, 1.0, false) == first
+    assert r.game.leaders.len() == 32 && r.game.leaders[0].seen(1.0).at == captain
 }
 
 test "nobody stands inside another, in a mountain or beyond the grass" {
@@ -158,12 +176,21 @@ test "nobody stands inside another, in a mountain or beyond the grass" {
             } }
             cells[(j * 160 + i).to_u64()].push(at)
         } }
+        let led = [standing_at(a, t).at for a in troops if a.leads.is_some()]
+        for i in 0..led.len() {
+            for j in i + 1..led.len() { assert led[i].minus(led[j]).level().length() > 0.7 }
+            for guard in p.crowds[0].people { assert guard.at.minus(led[i]).level().length() > 0.7 }
+            for guard in p.crowds[1].people { assert guard.at.minus(led[i]).level().length() > 0.7 }
+        }
     }
     assert deep < 356.0
     let p = kit.Picture.new()
     wall(mut p, 0.0)
     pass_road(mut p, 0.0)
+    let front = 1000.0f32
+    for a in troops { if a.still { front = front.min(a.body.at.z) } }
     for thing in p.things {
+        if thing.shape is .Own(8) { assert thing.at.z + 0.5 * thing.size.x < front - 0.3 }
         // Half of a mountain is below the ground, so its foot there is half as wide.
         if thing.shape is .Own(0) {
             if thing.at.z > 260.0 { assert thing.at.z - 0.29 * thing.size.z > deep }

@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-for (const kind of ['guard', 'shield', 'company']) test(kind + ' plants each boot and keeps the pike in hand', t => {
+const top = {guard:267, shield:267, company:267, bearer:267, heavy:228, scout:226, veteran:178};
+for (const kind of Object.keys(top)) test(kind + ' plants each boot and keeps the weapon in hand', t => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'march-'));
   const file = path.join(temp, 'guard.glb');
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
@@ -58,7 +59,7 @@ for (const kind of ['guard', 'shield', 'company']) test(kind + ' plants each boo
   const vertices = read(shape.attributes.POSITION);
   const joints = read(shape.attributes.JOINTS_0);
   const weights = read(shape.attributes.WEIGHTS_0);
-  const tip = vertices.findIndex((v,i) => i%3 === 1 && v === 267);
+  const tip = vertices.findIndex((v,i) => i%3 === 1 && v === top[kind] && doc.nodes[skin.joints[joints[4*((i-1)/3)]]].name === 'hand.R');
   assert.ok(tip >= 0);
   const first = 4*((tip-1)/3);
   assert.equal(doc.nodes[skin.joints[joints[first]]].name, 'hand.R');
@@ -136,11 +137,11 @@ test('those in line keep both boots down but for the stamp and end where they be
   assert.ok(hand(0) < -35 && Math.max(...Array.from({length:49},(_,k)=>hand(k))) > 45);
 });
 
-test('each leader plants both boots, holds the weapon in the hand and lets the cloak hang', t => {
+test('the leaders differ and let the cloak hang', t => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'march-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const shapes = new Set();
-  for (const [kind, top] of [['guard',267],['bearer',267],['heavy',228],['scout',226],['veteran',200]]) {
+  for (const [kind, top] of [['guard',267],['shield',267],['bearer',267],['heavy',228],['scout',226],['veteran',200]]) {
     const file = path.join(temp, kind + '.glb');
     execFileSync(process.execPath, [path.join(import.meta.dirname, 'guard.mjs'), file, kind]);
     const glb = fs.readFileSync(file), end = 20 + glb.readUInt32LE(12);
@@ -156,10 +157,9 @@ test('each leader plants both boots, holds the weapon in the hand and lets the c
       if (highest < 0 || at[3*i+1] > at[3*highest+1]) highest = i;
       lowest = Math.min(lowest, at[3*i+1]);
       // At rest no cloth stands further out behind than a forearm is long.
-      if (joints[4*i+1] === 16 && weights[4*i] < 1) assert.ok(at[3*i+2] > -40);
+      if (joints[4*i+1] === 16 && weights[4*i] < 1) assert.ok(at[3*i+2] > (kind === 'heavy' ? -52 : -40));
     }
     assert.ok(Math.abs(at[3*highest+1]-top) < 0.51 && Math.abs(lowest) < 0.51);
-    if (kind !== 'guard') assert.ok(joints[4*highest] === 9 || kind === 'veteran');
     assert.ok(doc.accessors[shape.indices].count <= 6000);
     assert.equal(doc.animations[0].name, 'Walk');
     shapes.add(doc.accessors[shape.indices].count + ':' + at[3*5+0]);

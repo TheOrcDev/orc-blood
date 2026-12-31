@@ -43,7 +43,7 @@ const long = {heavy:0.42,scout:0.66,veteran:0.9}[kind] ?? 1;
 const cloth = (i,j) => {
   const x = (i-5)/5, v = long*j/5, fold = Math.cos(i*Math.PI);
   const scallop = j === 5 ? (i%3)*3+Math.abs(x)*9 : 0;
-  const point = [x*(26+6*v), 155-109*v+scallop, -17-15*v+7*x*x + fold*(2+3*v)];
+  const point = [x*(26+6*v), 155-109*v+scallop, -17-(kind === 'heavy' ? 16 : 0)-15*v+7*x*x + fold*(2+3*v)];
   const outward = [(i%2===0 ? -1 : 1)*0.46, -0.4, -0.79];
   const color = j === 0 || j === 4 ? (kind === 'company' ? wine : copper) : i === 1 || i === 8 ? gold : red;
   const index = xyz.length/3, a = Math.min(1,v*2), b = Math.max(0,2*v-1);

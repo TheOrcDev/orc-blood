@@ -22,6 +22,8 @@ pub struct Play {
     street: bool = false
     passers: Vec<kit.Person> = []
     army: Vec<Guard> = []
+    // The first of them, and the figures that show them.
+    first: Vec<Guard> = []
     leaders: Vec<kit.Actor> = []
     camera: kit.Shots
 }
@@ -51,7 +53,7 @@ fn street_eye(t: f32) -> kit.Camera {
 
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("The red watch") }
-    fn meshes(_level: u32) -> Vec<kit.Mesh> { [peak(), kit.cylinder_mesh(28), banner(20, 32), verge(), fir(), field(), banner(10, 16), meadow()] }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [peak(), kit.cylinder_mesh(28), banner(20, 32), verge(), fir(), field(), banner(10, 16), meadow(), kit.ball_mesh(8)] }
     fn figures() -> Vec<str> { ["guard.glb", "shield.glb", "company.glb", "bearer.glb", "heavy.glb", "scout.glb", "veteran.glb"] }
     fn crowds() -> Vec<(str, str)> { [("guard.glb", "Walk"), ("shield.glb", "Walk"), ("company.glb", "Walk"), ("company.glb", "Salute")] }
     fn scenes() -> Vec<str> { ["street"] }
@@ -62,13 +64,19 @@ impl kit.Game for Play {
             g.passers.push(kit.Person { at: kit.vec3(r.range_f32(-36.0, 36.0), 0.0, r.range_f32(9.0, 62.0)), tall: 2.55, yaw: r.range_f32(-3.14, 3.14), phase: r.unit_f32() })
         }
     }
-    fn start(_seed: u64, _level: u32) -> Self { Play { camera: flight(), army: army() } }
+    fn start(_seed: u64, _level: u32) -> Self {
+        let troops = army()
+        let first = [a for a in troops if a.leads.is_some()]
+        let leaders = called(first)
+        Play { camera: flight(), leaders: move leaders, first: move first, army: move troops }
+    }
     fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
         // From 1 to 900, so the last picture of a round is followed by the first of the next.
-        g.clock = g.clock % 900 + 1
+        // The street has no end: there only the gate would show one.
+        g.clock = if g.street { g.clock + 1 } else { g.clock % 900 + 1 }
         if !g.street {
-            if g.clock == 1 { g.camera = flight() ; g.leaders = called(g.army) }
-            march(mut g.leaders, g.army, g.clock.to_f32() * kit.STEP)
+            if g.clock == 1 { g.camera = flight() ; g.leaders = called(g.first) }
+            march(mut g.leaders, g.first, g.clock.to_f32() * kit.STEP)
             let _ = g.camera.step(kit.Camera { at: kit.Vec3 {} }, kit.Vec3 {})
         }
         if g.street {
@@ -244,12 +252,13 @@ fn army() -> Vec<Guard> {
             let leader = row == 0 && col == 78
             let leads: Option<u64> = .None
             let colours = (row == 2 && col == 79) || (row == 5 && col == 80)
-            let torch = (r.unit_f32() < 0.035 && row > 1) || leader || (row == 1 && col == 81)
+            // Among those who lead, three beside the captain carry one.
+            let torch = (r.unit_f32() < 0.035 && (row > 7 || !centre)) || leader || (row == 1 && col == 81) || (row == 4 && col == 78) || (row == 6 && col == 81)
             let carried = torch && !leader && centre && row < 12 && torches < 3
             if carried { torches += 1 }
             if centre && row < 8 {
                 // Next to each other and one behind the other, no two are alike.
-                let kinds: Vec<u64> = [0, 3, 5, 4, 1, 5, 3, 2, 4, 2, 1, 3, 3, 1, 4, 5, 5, 4, 3, 1, 1, 3, 2, 4, 4, 5, 1, 3, 3, 1, 5, 0]
+                let kinds: Vec<u64> = [0, 3, 5, 4, 1, 5, 3, 2, 4, 2, 1, 3, 3, 1, 4, 5, 5, 4, 3, 1, 1, 3, 2, 4, 4, 5, 1, 3, 3, 1, 5, 4]
                 let which = (row * 4 + col - 78).to_u64()
                 // A torch burns on a pike.
                 leads = .Some(if torch { 0u64 } else { kinds[which] })
@@ -280,9 +289,9 @@ fn standing_at(a: Guard, t: f32) -> kit.Person {
     guard
 }
 // The leaders as the round begins. Each comes in at another moment of the walk.
-fn called(army: [Guard]) -> Vec<kit.Actor> {
+fn called(first: [Guard]) -> Vec<kit.Actor> {
     let out: Vec<kit.Actor> = []
-    for a in army {
+    for a in first {
         let .Some(kind) = a.leads else { continue }
         let (file, top) = leader(kind)
         let one = kit.actor(file, a.body.tall * top / 2.67, a.body.at)
@@ -295,13 +304,11 @@ fn called(army: [Guard]) -> Vec<kit.Actor> {
     }
     out
 }
-fn march(mut leaders: Vec<kit.Actor>, army: [Guard], t: f32) {
-    let k = 0u64
-    for a in army {
-        if a.leads.is_none() { continue }
+fn march(mut leaders: Vec<kit.Actor>, first: [Guard], t: f32) {
+    for k in 0..first.len() {
+        let a = first[k]
         leaders[k].play("Walk")
         leaders[k].step(a.body.at.plus(a.walk.times(t)), a.walk)
-        k += 1
     }
 }
 
@@ -352,7 +359,7 @@ fn ranks(army: [Guard], mut p: kit.Picture, t: f32) {
             p.add(kit.Thing { shape: .Box, at: high, size: kit.vec3(1.12, 0.07, 0.08), color: kit.rgb(0xEBB450), casts: false })
             // Cloth shows only its front, so it hangs double.
             for face in [0.0f32, std.f32.PI] {
-                p.add(kit.Thing { shape: .Own(2), at: high.plus(kit.vec3(0.0, -0.86, if face == 0.0 { 0.07f32 } else { -0.07f32 })), size: kit.vec3(1.0, 1.72, 0.5), turn: kit.turn_about(kit.UP, face), color: kit.rgb(0xFFD9A8), stuff: .Cloth, glow: 0.12, lights: false, sway: 0.35, casts: false })
+                p.add(kit.Thing { shape: .Own(6), at: high.plus(kit.vec3(0.0, -0.86, if face == 0.0 { 0.07f32 } else { -0.07f32 })), size: kit.vec3(1.0, 1.72, 0.5), turn: kit.turn_about(kit.UP, face), color: kit.rgb(0xFFD9A8), stuff: .Cloth, glow: 0.12, lights: false, sway: 0.35, casts: false })
             }
         }
         if a.torch {
@@ -533,15 +540,20 @@ fn pass_road(mut p: kit.Picture, t: f32) {
             p.add(kit.Thing { shape: .Own(3), at: kit.vec3(x, hillside(x, z), z), size: kit.vec3(1.53, r.range_f32(0.7, 1.95), 1.18), sway: 0.24, casts: false })
         }
         // Open meadow in front of the companies and along the road, with stones in it.
-        for k in 0..340u32 {
-            let near = k < 220
+        for k in 0..230u32 {
+            let near = k < 170
             let x = s * if near { r.range_f32(9.6, 58.0) } else { r.range_f32(9.4, 13.0) }
             let z = if near { r.range_f32(6.0, 34.0) } else { r.range_f32(34.0, 116.0) }
             let wide = r.range_f32(0.8, 1.5)
-            p.add(kit.Thing { shape: .Own(7), at: kit.vec3(x, hillside(x, z) - 0.03, z), size: kit.vec3(wide, r.range_f32(0.7, 1.7), wide), turn: kit.turn_about(kit.UP, r.range_f32(0.0, 6.2)), sway: 0.22, casts: false })
-            if k % 5 == 0 {
-                let big = r.range_f32(0.35, 1.5)
-                p.add(kit.Thing { shape: .Ball, at: kit.vec3(x + 0.9, hillside(x + 0.9, z) + 0.1 * big, z), size: kit.vec3(big, 0.42 * big, 0.7 * big), turn: kit.turn_about(kit.UP, x), color: kit.rgb(0x8A8A8E), stuff: .Stone, rough: 0.8, seed: k })
+            let turn = r.range_f32(0.0, 6.2)
+            let high = r.range_f32(0.7, 1.7)
+            let big = r.range_f32(0.35, 1.5)
+            // What lies behind the camera as it turns to the wall is not drawn.
+            if p.camera.ahead.z < -0.7 && z > p.camera.at.z + 3.0 { continue }
+            p.add(kit.Thing { shape: .Own(7), at: kit.vec3(x, hillside(x, z) - 0.03, z), size: kit.vec3(wide, high, wide), turn: kit.turn_about(kit.UP, turn), sway: 0.22, casts: false })
+            // Stones only where nobody stands.
+            if k % 4 == 0 && z < 25.0 {
+                p.add(kit.Thing { shape: .Own(8), at: kit.vec3(x + 0.9, hillside(x + 0.9, z) + 0.1 * big, z), size: kit.vec3(big, 0.42 * big, 0.7 * big), turn: kit.turn_about(kit.UP, x), color: kit.rgb(0x8A8A8E), stuff: .Stone, rough: 0.8, seed: k, casts: false })
             }
         }
         for k in 0..44u32 {
