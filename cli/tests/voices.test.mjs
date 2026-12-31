@@ -15,7 +15,7 @@ import { cardsOf, check, prompt, readCard, settingsOf, spoken, tidy, tooMuch } f
 import { Door, TIMES } from '../lib/door.mjs';
 import { GATEWAYS, ask, cost, holds, known, namesOf, voiceOf, way, worst } from '../lib/gateways.mjs';
 import { Purse, dropKeys, keepKeys, keepKnown, keysOf, letGame, mayGame, takeKeys } from '../lib/purse.mjs';
-import { talk } from '../lib/talk.mjs';
+import { talk, yes } from '../lib/talk.mjs';
 import { openDoor, standIn as standInOf, voiceIn } from '../lib/voices.mjs';
 
 const KEY = 'made-up-key-0123456789abcdefghij', at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-voices-')), on = new Date().toISOString().slice(0, 10);
@@ -158,6 +158,16 @@ test('the book holds its limit with many at once, over restarts and midnight, an
   for (const bad of ['', '{', '{"sum":-3}', '{"sum":"0"}', '{"sum":0.5}', 'null']) { fs.writeFileSync(path.join(day, String(last + 1)), bad); purse.setLimit(100); assert.equal(purse.take(0.01), false, bad); fs.rmSync(path.join(day, String(last + 1))); }
   for (const bad of ['{', '{"day":-1}', '{"day":1e9}', '{"day":"5"}']) { fs.writeFileSync(path.join(dir, 'limit.json'), bad); assert.equal(purse.take(0.01), false, bad); }
   assert.ok(fs.readdirSync(day).length < 60 && !fs.readdirSync(day).some((f) => f.startsWith('.')));
+});
+test('a program that looked into the book long ago still books behind all the others', () => {
+  const dir = folder(), others = new Purse(dir), late = new Purse(dir), look = late.last.bind(late);
+  for (let i = 0; i < 5; i++) assert.ok(others.take(0.01));
+  const old = look();
+  let first = true;
+  late.last = (day) => { if (first) { first = false; return old; } return look(day); };
+  for (let i = 0; i < 60; i++) assert.ok(others.take(0.01));
+  assert.ok(late.take(0.01));
+  assert.equal(others.spent(), 0.66);
 });
 test('two programs at the same moment can\'t count past each other', async () => {
   const dir = folder(), lib = path.join(import.meta.dirname, '../lib/purse.mjs');
@@ -365,7 +375,7 @@ function person(pieces) {
   input.setRawMode = (on) => { now = on; raw.push(on); };
   const out = new Writable({ write(b, _e, d) { shown.push(String(b)); d(); } });
   (async () => { for (const p of pieces) { await new Promise((ok) => { setTimeout(ok, 15); }); if (!now) shown.push(p); input.write(p); } })();
-  return { input, out, raw, screen: () => shown.join('') };
+  return { input, out, raw, before: ['data', 'end', 'error'].map((e) => input.listenerCount(e)), screen: () => shown.join('') };
 }
 test('a key that is typed or pasted never stands on the screen, not between two values either', async () => {
   const URL_ = 'https://ab.neon.tech';
@@ -374,6 +384,8 @@ test('a key that is typed or pasted never stands on the screen, not between two 
     [`${URL_}\r\n${KEY}\r\n`],                                             // both at once
     [...`${URL_}\r`, '\r', ...`x\u007f${KEY}`, '\r'],                       // sign by sign, an Enter too many, a sign taken back
     [`${URL_}\n${KEY.slice(0, 9)}`, `${KEY.slice(9)}\n`],
+    [`\u001b[200~${URL_}\u001b[2`, '01~\r', `\u001b[200~${KEY}\u001b[201~`, '\r'],      // with the signs that terminals put around a paste
+    [`${URL_}\n${KEY}\n`, `${KEY}\n`, KEY, '\n'],                                  // more than was asked for, and the rest comes later
   ]) {
     const mine = folder(), p = person(pieces), r = await talk(['key', 'neon'], { folder: mine, input: p.input, out: p.out });
     assert.equal(r.verdict, 'pass');
@@ -382,10 +394,22 @@ test('a key that is typed or pasted never stands on the screen, not between two 
     assert.ok(!p.screen().includes(KEY.slice(0, 9)) && !p.screen().includes('ab.neon'), p.screen());
     assert.match(p.screen(), /NEON_AI_GATEWAY_BASE_URL: \nNEON_AI_GATEWAY_TOKEN: \n$/);
     assert.equal(p.input.destroyed, false, 'and the terminal can be read again');
+    assert.deepEqual(['data', 'end', 'error'].map((e) => p.input.listenerCount(e)), p.before, 'and nobody listens any more');
   }
   const mine = folder(), p = person([`${URL_}\r`, `${KEY.slice(0, 9)}\u0003`]);
   await assert.rejects(talk(['key', 'neon'], { folder: mine, input: p.input, out: p.out }), /nothing was kept/);
   assert.deepEqual([p.raw, keysOf(GATEWAYS.neon, 'neon', mine), p.screen().includes(KEY.slice(0, 9))], [[true, false], {}, false]);
+});
+test('a terminal that goes away while a key is asked for ends it cleanly, and nothing is kept', async () => {
+  for (const how of ['error', 'end']) for (const typed of ['', `${KEY.slice(0, 9)}`]) {
+    const mine = folder(), p = person([]);
+    p.input.setRawMode = (on) => { if (!on) throw Object.assign(Error('it is gone'), { code: 'EIO' }); };
+    const r = talk(['key', 'neon'], { folder: mine, input: p.input, out: p.out });
+    if (typed) p.input.write(typed);
+    setTimeout(() => p.input.emit(how, how === 'error' ? Object.assign(Error('it is gone'), { code: 'EIO' }) : undefined), 20);
+    await assert.rejects(r, /nothing was kept/);
+    assert.deepEqual(keysOf(GATEWAYS.neon, 'neon', mine), {});
+  }
 });
 
 // --- the server part of orc open ---
@@ -462,3 +486,9 @@ test('no program that orc starts sees a key', { skip: process.platform === 'win3
   assert.match(fs.readFileSync(wrote, 'utf8'), /^(asked none none\n)+$/);
 });
 test('gzip hides nothing from the search above', () => { assert.ok(!holds(zlib.gunzipSync(zlib.gzipSync('nothing')).toString(), [KEY])); });
+test('a yes is a whole line that says yes, however it arrives, and everything else is a no', async () => {
+  const said = async (pieces, gone) => { const p = person(pieces), r = yes('Shall it?', p); if (gone) setTimeout(() => p.input.emit(gone, Error('it is gone')), 60); const is = await r; assert.deepEqual(['data', 'end', 'error'].map((e) => p.input.listenerCount(e)), p.before); return is; };
+  for (const pieces of [['y\n'], ['y', '\r\n'], ['ye', 's\n'], ['Y', 'ES', '\r']]) assert.equal(await said(pieces), true, JSON.stringify(pieces));
+  for (const pieces of [['\n'], ['y', 'no\n'], ['n\n'], ['no\ny\n'], ['yes please\n']]) assert.equal(await said(pieces), false, JSON.stringify(pieces));
+  for (const gone of ['end', 'error']) for (const pieces of [[], ['y']]) assert.equal(await said(pieces, gone), false, 'a terminal that went away has not said yes');
+});
