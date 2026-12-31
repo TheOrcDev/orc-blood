@@ -2,6 +2,7 @@
 // Gives the guard things that it has to refuse and things that it has to let through, in throwaway repos.
 // Usage: node tools/guard-test.mjs
 import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -542,8 +543,10 @@ try {
       ['a picture of another kind than it says', { change: (j) => { j.images[0].mimeType = 'image/png'; } }], ['a picture that is none', { picture: Buffer.concat([Buffer.from('text'), text]) }], ['shapes that are no list', { change: (j) => { j.meshes = { length: 1 }; } }], ['its bytes elsewhere', { change: (j) => { j.buffers[0].uri = 'a.bin'; } }]]) found(`a model with ${what} is refused`, 'a.glb', glb(how), odd);
   }
   // GitHub's own merges may carry the owner's address in their author line, and nothing else may carry it anywhere.
+  // What GitHub's key has signed may carry any address there and in its co-author lines. Here another key stands for GitHub's.
   {
     const FROM = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', src = fs.readFileSync(guard, 'utf8'), owner = at('zorgblatt', 'home.example-company.com'), other = at('somebody', 'home.example-company.com'), HUB = 'noreply@github.com';
+    const PAIR = crypto.generateKeyPairSync('rsa', { modulusLength: 4096 }), STRANGER = crypto.generateKeyPairSync('rsa', { modulusLength: 4096 }), PUBLIC = PAIR.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
     // One repo with the merge that says which address it is, and behind it one more commit or tag. The guard there names that merge.
     const behind = (then, { known = true, look = [], env = {} } = {}) => {
       const dir = fs.mkdtempSync(path.join(base, 'a')), git = (who, ...a) => {
@@ -555,9 +558,10 @@ try {
       git({}, 'init', '-q', '-b', 'main');
       commit({ author: owner }, 'a.md', 'fine');
       const first = git({}, 'rev-parse', 'HEAD'), copy = path.join(fs.mkdtempSync(path.join(base, 'g')), 'guard.mjs');
-      then?.(commit, git);
+      then?.(commit, git, dir);
       if (src.split(FROM).length !== 2) throw Error('the guard has to name that merge exactly once');
-      fs.writeFileSync(copy, known ? src.replace(FROM, first) : src);
+      if (src.split('const GITHUB_KEY = \'').length !== 2) throw Error('the guard has to name GitHub\'s key exactly once');
+      fs.writeFileSync(copy, (known ? src.replace(FROM, first) : src).replace(/(?<=const GITHUB_KEY = ')[^']+/, PUBLIC));
       return spawnSync('node', [copy, ...look, '--need-words'], { cwd: dir, env: { ...process.env, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS, ...env }, encoding: 'utf8' });
     };
     want('the merge that says which address it is passes', behind(), 0);
@@ -577,6 +581,30 @@ try {
     want('that address in the author\'s name, too, is caught', behind((commit) => commit({ author: owner, as: `a ${owner}` }, 'b.md', 'fine')), 1, 'a mail address');
     want('whoever commits here as GitHub with that author is caught', behind(null, { look: ['--staged'], env: { GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: owner, GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: HUB } }), 1, 'hidden one');
     want('a private word in the message of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', 'fine', 'mentions zorgblatt')), 1, 'line 2 of the list');
+    /** One commit as GitHub makes it, signed. `change`: what somebody makes of it afterwards. */
+    const signed = ({ author = other, as = 'a', message = 'one (#1)', file = 'fine', committer = `GitHub <${HUB}>`, key = PAIR, kind = 0, unsigned = '', lie = 0, behind: more = '', change = (x) => x } = {}) => (commit, git, dir) => {
+      fs.writeFileSync(path.join(dir, 'b.md'), file); git({}, 'add', '-A');
+      const text = `tree ${git({}, 'write-tree')}\nparent ${git({}, 'rev-parse', 'HEAD')}\nauthor ${as} <${author}> 1798730631 +0000\ncommitter ${committer} 1798730631 +0100\n\n${message}\n`;
+      const front = Buffer.from([4, kind, 1, 8, 0, 6, 5, 2, 0x6b, 0x36, 0x73, 0x87]), number = crypto.sign('sha256', Buffer.concat([Buffer.from(text), front, Buffer.from([4, 255, 0, 0, 0, front.length])]), key.privateKey), zeros = number.findIndex(Boolean), short = number.subarray(zeros);
+      const bits = Buffer.alloc(2); bits.writeUInt16BE((short.length - 1) * 8 + 32 - Math.clz32(short[0]));
+      const body = Buffer.concat([front, Buffer.from([0, unsigned.length + lie]), Buffer.from(unsigned), Buffer.alloc(2), bits, short, Buffer.from(more)]), long = body.length - 192;
+      const letters = Buffer.concat([Buffer.from([0xc2, (long >> 8) + 192, long & 255]), body]).toString('base64').match(/.{1,64}/g).map((l) => ` ${l}\n`).join('');
+      const raw = change(text.replace('\n\n', () => `\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n${letters} =AAAA\n -----END PGP SIGNATURE-----\n \n\n`));
+      git({}, 'update-ref', 'HEAD', execFileSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: dir, input: raw, stdio: 'pipe' }).toString().trim());
+    };
+    const fox = at('redfox', 'home.example-company.com'), co = (mail) => `Co-authored-by: b <${mail}>`;
+    want('any author in a commit that GitHub signed passes', behind(signed()), 0); want('and the owner\'s merge without a signature doesn\'t with it', behind(signed(), { known: false }), 1, 'hidden one');
+    want('co-authors in a commit that GitHub signed pass', behind(signed({ message: `one (#1)\n\n* fine\n\n---------\n\n${co(other)}\n${co(ME)}\n${co(at('b', 'mail.example-company.com'))}` })), 0);
+    for (const [what, how, says] of [['a signature by another key', { key: STRANGER }, 'hidden one'], ['another author than was signed', { change: (x) => x.replace('author a <', 'author c <') }, 'hidden one'], ['another message than was signed', { change: (x) => `${x}more\n` }, 'hidden one'], ['no signature', { change: (x) => x.replace(/\ngpgsig[^]*?SIGNATURE-----\n [^]*?SIGNATURE-----\n \n/, '\n') }, 'hidden one'],
+      ['something unsigned in the signature', { unsigned: 'abc' }, 'hidden one'], ['a signature that speaks of something unsigned', { lie: 3 }, 'hidden one'], ['something behind the signature', { behind: 'abc' }, 'hidden one'], ['a signature of another kind', { kind: 1 }, 'hidden one'], ['another committer', { committer: `GitHub <${ME}>` }, 'hidden one'],
+      ['an address elsewhere in the message', { message: `one\n\nby ${other}` }, 'a mail address'], ['an address in the first line', { message: `${co(other)} and more\n\nfine` }, 'a mail address'], ['a co-author line that isn\'t at the end', { message: `one\n\n${co(other)}\n\nmore` }, 'a mail address'], ['a co-author line as the whole message', { message: co(other) }, 'a mail address'], ['words behind the co-author\'s line', { message: `one\n\n${co(other)}\nby the way` }, 'a mail address'], ['words before the co-author\'s line', { message: `one\n\nby the way\n${co(other)}` }, 'a mail address'], ['a paragraph behind it with other line ends', { message: `one\n\n${co(other)}\r\n\r\nmore` }, 'a mail address'], ['a paragraph behind it after a space', { message: `one\n\n${co(other)}\n \nmore` }, 'a mail address'],
+      ['letters behind the end of the signature', { change: (x) => { const y = x.replace(/=\n =AAAA/, '=\n QUJD\n =AAAA'); if (x === y) throw Error('the signature has no end'); return y; } }, 'hidden one'], ['an author\'s address with a coded letter', { author: at('some&#98;ody', 'home.example-company.com') }, 'hidden one'], ['an author\'s address with a letter coded otherwise', { author: at('some%62ody', 'home.example-company.com') }, 'hidden one'], ['a word in a co-author\'s name with other letters', { message: `one\n\nCo-authored-by: z\u00f6rgbl\u00e4tt <${other}>` }, 'line 3 of the list'],
+      ['more behind the co-author', { message: `one\n\n${co(other)} ${other}` }, 'a mail address'], ['an address as the co-author\'s name', { message: `one\n\nCo-authored-by: ${other} <${ME}>` }, 'a mail address'],
+      ['an address in the author\'s name', { as: `a ${other}` }, 'a mail address'], ['an address in a file', { file: `by ${other}` }, 'a mail address'], ['a private word in the author\'s name', { as: 'red fox' }, 'line 5 of the list'], ['a private word in the author\'s address', { author: fox }, 'line 5 of the list'], ['a private word in a co-author\'s address', { message: `one\n\n${co(fox)}` }, 'line 5 of the list'], ['a private word in the message', { message: 'mentions zorgblatt' }, 'line 2 of the list']])
+      want(`in a commit that GitHub signed: ${what} is caught`, behind(signed(how)), 1, says);
+    want('the owner\'s own, signed by GitHub, with a co-author passes', behind(signed({ author: owner, message: `one\n\n${co(other)}` })), 0); want('and without a signature the co-author is caught', behind(signed({ author: owner, message: `one\n\n${co(other)}`, key: STRANGER })), 1, 'a mail address');
+    const listed = { env: { ORC_BLOOD_PRIVATE_WORDS: `zorgblatt quest\n${other}` } };
+    want('in a commit that GitHub signed: an author\'s address that is in the list is caught', behind(signed(), listed), 1, 'line 2 of the list'); want('in a commit that GitHub signed: a co-author\'s address that is in the list is caught', behind(signed({ author: ME, message: `one\n\n${co(other)}` }), listed), 1, 'line 2 of the list');
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);
