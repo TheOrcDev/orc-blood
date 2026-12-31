@@ -21,6 +21,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
+| `stance.blood` | Crouch, crawl and squeeze through gaps | `kit.Posture`, `kit.Stance`, `kit.stance()`, `stance.fits`, `stance.fits_on`, `stance.step`, `stance.step_on`, `stance.eye_high()` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
@@ -170,6 +171,19 @@ They press on as long as that brings them nearer, then stand, and go again when 
 `from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
 
 The map samples the ground every half metre (down to a quarter for narrow walkers). A place needs 1.6 m of headroom. It keeps up to four floors per cell, the lowest first. A gap or a ledge finer than a cell can escape it. Keep using the walker's collisions. It looks at up to 4096 cells each way round the middle of the level, in patches of 16 by 16 as they come into reach.
+
+## Changing posture
+
+Start with `kit.stance()`. Before walking choose `.Stand`, `.Crouch`, `.Crawl` or `.Squeeze`. Use the resulting speed and height, even if the change was blocked.
+
+```blood
+let pace = stance.step(mut hero, want, level)
+hero.steer.speed = 6.0 * pace
+hero.step(wish, jump && stance.now == .Stand, held, level)
+eyes.high = stance.eye_high()
+```
+
+Use `step_on` with the same ground as the walker. A wider posture can move the walker a little away from a wall or up a slope. A crawler may get as far as a crouch under a low ceiling. In that case `stance.blocked` stays true.
 
 ## Ground and cover
 
@@ -424,12 +438,6 @@ for c in crates {
 - `h.hits` is for sound and dust: what struck what (`kit.HEAP_FLOOR` is the floor), where, how fast and how hard. `h.presses()` tells what weighs on what, `h.ray(from, way, most)` which part a shot meets.
 - Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
 - A slab that leans less than two degrees past its edge may fall asleep there.
-
-## Looking around during a shot
-
-Set `look_yaw_limit` and `look_tilt_limit` on a shot in radians before playing it. Use `director.step_looking(cam, anchor, i.now.look_x, i.now.look_y)` in place of `step`. Positive input looks right and up.
-
-To follow a moving point call `director.chase("ride", eye, target, 45.0, 20)` instead each step. Keep the same name for a smooth move. Call `director.skip(20)` and resume `step` to glide back. In both cases draw with `director.seen(cam, p.between, p.calm)`.
 
 ## Looking around during a shot
 

@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
 - `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
 - `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
