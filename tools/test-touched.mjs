@@ -59,7 +59,8 @@ async function record(some) {
   if (git('status', '--porcelain').some((l) => !l.endsWith(' tools/touched.json'))) stop('commit first: the copies are made of the last commit');
   const files = git('ls-files'), number = new Map(files.map((f, i) => [f, i])), queue = [...some], got = {}, bad = [];
   const one = async (name) => {
-    const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-touched-')), copy = path.join(at, 'orc'), log = path.join(at, 'opened');
+    // hidden, for whoever searches through all of /tmp just then opens files, too, and most searches leave hidden folders out
+    const at = fs.mkdtempSync(path.join(os.tmpdir(), '.orc-touched-')), copy = path.join(at, 'orc'), log = path.join(at, 'opened');
     try {
       execFileSync('git', ['clone', '-q', '--shared', root, copy]);
       const watch = spawn('inotifywait', ['-m', '-r', '-e', 'open', '--format', '%w%f', '--exclude', '/\\.git/', '-o', log, copy], { stdio: ['ignore', 'ignore', 'pipe'] });
