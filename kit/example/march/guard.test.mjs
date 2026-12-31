@@ -36,6 +36,18 @@ for (const kind of ['guard', 'shield', 'company']) test(kind + ' plants each boo
     const rotation = track(node);
     assert.ok(rotation.some((v,i) => Math.abs(v - rotation[i%4]) > 0.05));
   }
+  // Every joint ends the round where it began.
+  for (const [,v] of curves) {
+    const n = v.length/frame.length;
+    for (let i=0; i<n; i++) assert.ok(Math.abs(v[i]-v[v.length-n+i]) < 1e-5);
+  }
+  // The arm swings while the pike stays almost upright.
+  const tilt = (node,k) => 2*Math.atan2(track(node)[4*k],track(node)[4*k+3]);
+  assert.ok(tilt(7,24)-tilt(7,0) > 0.4);
+  for (let k=0; k<frame.length; k++) {
+    const pike = tilt(7,k)+tilt(8,k)+tilt(9,k);
+    assert.ok(pike > -0.08 && pike < 0.23);
+  }
   const shoulders = track(1,'rotation');
   const sway = track(1,'translation');
   for (let k=0; k<frame.length; k++) {
@@ -108,8 +120,15 @@ test('those in line keep both boots down but for the stamp and end where they be
       z += dy*Math.sin(angle) + dz*Math.cos(angle);
     }
     assert.ok(Math.abs(z-at) < 0.001);
+    // The soles stay level.
+    const foot = track(ankle,'rotation');
+    assert.ok(Math.abs(angle + 2*Math.atan2(foot[4*k],foot[4*k+3])) < 0.001);
     if (hip === 10 || k <= 24 || k > 34) assert.ok(Math.abs(y-9) < 0.001);
     else { assert.ok(y > 8.999); highest = Math.max(highest,y-9); }
   }
   assert.ok(highest > 10);
+  // The pike goes from upright down towards the road and up again.
+  const pike = k => [7,8,9].reduce((n,node) => n + 2*Math.atan2(track(node,'rotation')[4*k],track(node,'rotation')[4*k+3]),0);
+  assert.ok(Math.abs(pike(0)-0.05) < 0.001 && Math.abs(pike(24)-0.05) < 0.001);
+  assert.ok(Math.max(...Array.from({length:49},(_,k)=>pike(k))) > 0.8);
 });

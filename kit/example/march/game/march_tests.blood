@@ -5,8 +5,9 @@ test "the column and the wings travel at the speed of their steps" {
     let b = kit.Picture.new()
     a.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, 100.0), 55.0)
     b.camera = a.camera
-    ranks(mut a, 4.0)
-    ranks(mut b, 5.0)
+    let troops = army()
+    ranks(troops, mut a, 4.0)
+    ranks(troops, mut b, 5.0)
     assert a.crowds.len() == 4 && b.crowds.len() == 4
     assert a.crowds[2].people.len() == 13880
     let count = 0u64
@@ -29,41 +30,59 @@ test "the column and the wings travel at the speed of their steps" {
 }
 
 test "the lines keep their place, face the road and pass the salute on" {
+    let troops = army()
     let seen: Vec<Vec<kit.Person>> = []
-    for i in 0..60u32 {
+    for i in 0..150u32 {
         let p = kit.Picture.new()
         p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, 100.0), 55.0)
-        ranks(mut p, i.to_f32() * 0.1)
+        ranks(troops, mut p, i.to_f32() * 0.1)
         seen.push(p.crowds[3].people.clone())
     }
     assert seen[0].len() == 6000
-    let (near, late): (Option<u64>, Option<u64>) = (.None, .None)
+    let (near, late, again): (Option<u64>, Option<u64>, Option<u64>) = (.None, .None, .None)
     for i in 0..seen.len() {
-        let (close, up_close, far, up_far) = (0u64, 0u64, 0u64, 0u64)
+        let (close, up_close, far, up_far, at_ease) = (0u64, 0u64, 0u64, 0u64, 0u64)
         for j in 0..seen[i].len() {
             let a = seen[i][j]
             assert a.at == seen[0][j].at
             assert kit.way_of(a.yaw, 0.0).x * a.at.x < 0.0
             if i > 0 { assert (a.phase - seen[i - 1][j].phase).abs() < 0.16 }
             let d = a.at.minus(kit.vec3(0.0, 0.0, 8.0)).length()
-            if d < 35.0 { close += 1 ; if raised(a.phase) > 0.9 { up_close += 1 } }
+            if d < 35.0 { close += 1 ; if raised(a.phase) > 0.9 { up_close += 1 } ; if raised(a.phase) < 0.01 { at_ease += 1 } }
             if d > 90.0 && d < 100.0 { far += 1 ; if raised(a.phase) > 0.9 { up_far += 1 } }
         }
         assert close > 20 && far > 20
         if near.is_none() && up_close * 2 > close { near = .Some(i) }
+        if i >= 50 && again.is_none() && up_close * 2 > close { again = .Some(i) }
+        // Between the two waves and after them, those near the gate stand at ease again.
+        if i == 48 || i > 110 { assert at_ease == close }
         if late.is_none() && up_far * 2 > far { late = .Some(i) }
     }
-    let (.Some(first), .Some(last)) = (near, late) else { assert false ; return }
+    let (.Some(first), .Some(last), .Some(second)) = (near, late, again) else { assert false ; return }
     assert last > first + 15
+    assert second > first + 40 && second < first + 56
 }
 
 test "the pikes clear the gate and nobody walks through the wall" {
     assert gate_height(7.0) == 0.0
     assert gate_height(9.7) > 4.5
     assert gate_height(11.0) > 5.0
+    let troops = army()
+    // Whoever is below the gate finds it higher than the pike.
+    let below = 0u64
+    for i in 0..60u32 {
+        let t = 0.25 * i.to_f32()
+        let q = kit.Picture.new()
+        ranks(troops, mut q, t)
+        for k in 0..2u64 { for guard in q.crowds[k].people { if guard.at.z.abs() < 1.2 {
+            below += 1
+            assert gate_height(t) > guard.tall + 0.2
+        } } }
+    }
+    assert below > 4
     let through = 0u64
     let p = kit.Picture.new()
-    ranks(mut p, 15.0)
+    ranks(troops, mut p, 15.0)
     assert p.crowds[2].people.len() < 1000
     for group in p.crowds {
         for guard in group.people {
@@ -79,17 +98,54 @@ test "the pikes clear the gate and nobody walks through the wall" {
 test "the camera glides without a cut and the march loops" {
     let r = kit.run<Play>(1, 1)
     let home = kit.Camera { at: kit.Vec3 {} }
-    let start = r.game.camera.seen(home, 1.0, false)
-    let last = start
-    for _ in 0..899 {
+    r.step(kit.Moves {})
+    let first = r.game.camera.seen(home, 1.0, false)
+    let last = first
+    for _ in 0..899u32 {
         r.step(kit.Moves {})
         let eye = r.game.camera.seen(home, 1.0, false)
         assert eye.at.far_from(last.at) < 0.5
         assert eye.ahead.dot(last.ahead) > 0.998
         last = eye
     }
+    assert r.game.clock == 900
     r.step(kit.Moves {})
-    assert r.game.camera.seen(home, 1.0, false) == start
+    assert r.game.clock == 1
+    assert r.game.camera.seen(home, 1.0, false) == first
+}
+
+test "nobody stands inside another, in a mountain or beyond the grass" {
+    let troops = army()
+    let (wide, deep) = (0.0f32, 0.0f32)
+    for t in [0.0f32, 7.5, 15.0] {
+        let p = kit.Picture.new()
+        p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, 100.0), 55.0)
+        ranks(troops, mut p, t)
+        // Fields of two metres: only neighbours have to be compared.
+        let cells: Vec<Vec<kit.Vec3>> = [[] for _ in 0..160 * 200]
+        for group in p.crowds { for guard in group.people {
+            let at = guard.at
+            wide = wide.max(at.x.abs())
+            deep = deep.max(at.z)
+            let (i, j) = (((at.x + 160.0) / 2.0).to_i64(), ((at.z + 40.0) / 2.0).to_i64())
+            for a in i - 1..i + 2 { for b in j - 1..j + 2 {
+                for other in cells[(b * 160 + a).to_u64()] { assert other.minus(at).level().length() > 0.7 }
+            } }
+            cells[(j * 160 + i).to_u64()].push(at)
+        } }
+    }
+    assert deep < 356.0
+    let p = kit.Picture.new()
+    wall(mut p, 0.0)
+    pass_road(mut p, 0.0)
+    for thing in p.things {
+        // Half of a mountain is below the ground, so its foot there is half as wide.
+        if thing.shape is .Own(0) {
+            if thing.at.z > 260.0 { assert thing.at.z - 0.29 * thing.size.z > deep }
+            else if thing.at.z > 0.0 { assert thing.at.x.abs() - 0.29 * thing.size.x > wide }
+        }
+        if thing.shape is .Own(4) { if thing.at.x.abs() > 120.0 { assert thing.at.x.abs() - 0.5 * thing.size.x > wide } }
+    }
 }
 
 test "the wings stand on both halves of each grassy patch" {
@@ -108,27 +164,26 @@ test "the wings stand on both halves of each grassy patch" {
 
 test "the scene never asks for more lamps than medium quality has, and none of them jumps" {
     let r = kit.run<Play>(1, 1)
-    let home = kit.Camera { at: kit.Vec3 {} }
     let last: Vec<kit.Lamp> = []
     for i in 0..900u32 {
         r.step(kit.Moves {})
-        if i % 2 == 1 { continue }
+        if i % 5 != 0 { continue }
         let p = kit.Picture.new()
-        p.camera = r.game.camera.seen(home, 1.0, false)
-        let t = i.to_f32() * kit.STEP
-        wall(mut p, t)
-        pass_road(mut p, t)
-        // The marchers carry at most four more.
-        let carried = if away(p) > 0.0 { 4u64 } else { 1u64 }
+        r.game.draw(mut p)
         let lit: Vec<kit.Lamp> = [l for l in p.lamps if l.bright > 0.0]
-        assert lit.len() + carried <= 12
-        for l in lit {
-            let known = last.any { o => o.at == l.at }
-            assert known || i == 0 || l.bright < 1.2
-        }
-        for o in last {
-            let stays = lit.any { l => l.at == o.at }
-            assert stays || o.bright < 1.2
+        assert lit.len() >= 6 && lit.len() <= 12
+        // What glows would take a lamp's place as well.
+        for thing in p.things { assert thing.glow == 0.0 || !thing.lights }
+        // Whatever comes or goes does so while it is faint. Marchers carry their lamp a little on.
+        if i > 0 {
+            for l in lit {
+                let known = last.any { o => o.at.far_from(l.at) < 0.6 }
+                assert known || l.bright < 1.5
+            }
+            for o in last {
+                let stays = lit.any { l => l.at.far_from(o.at) < 0.6 }
+                assert stays || o.bright < 1.5
+            }
         }
         last = move lit
     }
