@@ -473,6 +473,9 @@ export class Game {
   }
   /** Words from outside, for the next step, and what the game wants from there. */
   tell(text) { this.i.send('orc_tell', new TextEncoder().encode(text), this.h); }
+  hears(how) { this.tell(`hears ${how}`); }
+  /** The same from a play: what is typed waits for the step, behind the word who hears. */
+  says(text) { if (/^(typed|left) /.test(text) && this.talks) this.talks.said.push(text); else this.tell(text); }
   asks() { return this.i.text('orc_asks', this.h); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   /** Optional JSON stats from the last draw (for `orc see`), or null when absent or empty. */

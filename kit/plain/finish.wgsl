@@ -104,9 +104,10 @@ fn filtered(light_rgb: vec3f, off: vec2f, pixel: vec2f) -> vec3f {
   }
   var rgb = c * 0.25;
   if (any(bead_light > vec4f(0.0))) {
-    rgb = rgb * (1.0 - bead_light.w) + tone(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)));
+    rgb = rgb * (1.0 - bead_light.w) + toned(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)), frame.up.w);
   }
-  if (any(frame.filter_a > vec4f(0.0))) { rgb = filtered(rgb, off, p.at.xy); }
+  // a bright drop over a bright place must not shine through the tint and the edges
+  if (any(frame.filter_a > vec4f(0.0))) { rgb = filtered(clamp(rgb, vec3f(0.0), vec3f(1.0)), off, p.at.xy); }
   let s = on_screen(clamp(rgb, vec3f(0.0), vec3f(1.0)));
   // half a step of the screen's 256, in a fixed pattern, or wide skies show bands
   let at = vec2u(p.at.xy);
