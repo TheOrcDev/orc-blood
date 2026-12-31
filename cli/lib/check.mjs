@@ -14,7 +14,7 @@ import { assetsOf, bringPackages, build, filesIn, findGame, fromBlood, isGameErr
 import { keyNameHints, strangers } from './names.mjs';
 import { runAbout, runPlay } from './run.mjs';
 import { cardsOf, settingsOf } from './cards.mjs';
-import { options, stopped } from './say.mjs';
+import { noLink, options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
 import { heardOf } from './sound.mjs';
 import { Stage } from './stage.mjs';
@@ -255,6 +255,7 @@ async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShot
           const shotName = checkpointShotName(play.name, cp.step, cp.label);
           const diffName = `diff-${shotName}`;
           const dir = path.join(game, '.orc/check');
+          noLink(game, dir);
           const shotPath = path.join(dir, shotName);
           const diffPath = path.join(dir, diffName);
           const wantNames = [...(saveShots ? [shotName] : []), ...(compareShots ? [diffName] : [])];
