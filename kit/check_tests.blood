@@ -191,10 +191,10 @@ test "one bad strength clears the whole screen filter" {
     let last = p.camera
     for f in [ScreenFilter { vignette: NONE }, ScreenFilter { desaturate: ENDLESS_FAR }, ScreenFilter { tint_mix: NONE }, ScreenFilter { night_vision: NONE }, ScreenFilter { raindrops: NONE }] {
         p.filter = .Some(f)
-        assert p.mend(last).contains("filter") && p.filter.is_none()
+        assert p.mend_filter().contains("filter") && p.filter.is_none()
     }
     p.filter = .Some(ScreenFilter { raindrops: 0.4 })
-    assert p.mend(last).is_empty() && p.filter.is_some()
+    assert p.mend_filter().is_empty() && p.filter.is_some()
 }
 
 test "only a finite point and a positive width can open a view" {
@@ -208,6 +208,38 @@ test "only a finite point and a positive width can open a view" {
     assert q.mend(last).contains("see") && q.see.is_none()
     q.see = .Some(See { at: UP })
     assert q.mend(last).is_empty() && q.see.is_some()
+}
+
+test "mesh updates with bad triangles or numbers never reach the card" {
+    let m = plane_mesh()
+    let p = Picture.new()
+    p.update_mesh(0, m)
+    m.indices.push(0)
+    p.update_mesh(1, m)
+    m = plane_mesh()
+    m.indices[2] = m.corners.len().to_u32()
+    p.update_mesh(2, m)
+    for k in [0u64, 4] {
+        m = plane_mesh()
+        m.corners[0][k] = NONE
+        p.update_mesh(3, m)
+    }
+    m = plane_mesh()
+    m.paints.push(vec3(0.0, ENDLESS_FAR, 0.0))
+    p.update_mesh(4, m)
+    m = plane_mesh()
+    m.blown(0, NONE, 1.0, 0, 1.0)
+    p.update_mesh(5, m)
+    let camera = p.camera
+    assert p.mend_meshes().contains("shape 1")
+    assert p.mesh_updates.len() == 1 && p.mesh_updates[0].index == 0
+    m = Mesh.new()
+    for _ in 0..65536u64 { let _ = m.corner(Vec3 {}, UP) }
+    p.update_mesh(6, m)
+    let _ = m.corner(Vec3 {}, UP)
+    p.update_mesh(7, m)
+    assert p.mend_meshes().contains("65536")
+    assert p.mesh_updates.len() == 2 && p.mend_meshes().is_empty()
 }
 
 test "world bars report the first bad number and drop all bad bars" {
@@ -232,12 +264,12 @@ test "a broken mark is named and leaves the other marks in order" {
     p.decal(Decal { at: UP, size: vec3(NONE, 1.0, 1.0) })
     p.decal(Decal { at: RIGHT })
     let camera = p.camera
-    let why = p.mend(camera)
+    let why = p.mend_decals()
     assert why.contains("Decal 1") && p.decals.len() == 2 && p.decals[0].at == UP && p.decals[1].at == RIGHT
     p.decal(Decal { at: UP, size: vec3(0.0, 0.2, 1.0) })
     p.decal(Decal { at: UP, size: vec3(1.0, -1.0, 1.0) })
     p.decal(Decal { at: UP, size: vec3(1.0, 0.2, std.f32.from_bits(713624)) })
-    assert p.mend(camera).is_empty()
+    assert p.mend_decals().is_empty()
 }
 
 test "a bad screen is named and left out" {
@@ -247,14 +279,14 @@ test "a bad screen is named and left out" {
     p.screen(Screen { high: -1.0, ..s })
     p.screen(Screen { reach: 0.0, ..s })
     let camera = p.camera
-    assert p.mend(camera).is_empty() && p.screens.is_empty()
+    assert p.mend_screens().is_empty() && p.screens.is_empty()
     for bad in [Screen { wide: NONE, ..s }, Screen { high: ENDLESS_FAR, ..s }, Screen { reach: ENDLESS_FAR, ..s },
         Screen { turn: Turn { x: NONE }, ..s }, Screen { at: vec3(1.0e30, 0.0, 0.0), ..s },
         Screen { glow: NONE, ..s }, Screen { scanlines: NONE, ..s }, Screen { camera: Camera { near: NONE, ..s.camera }, ..s }] {
         p.screen(bad)
         p.screen(s)
         let last = p.camera
-        assert p.mend(last).contains("Screen 0")
+        assert p.mend_screens().contains("Screen 0")
         assert p.screens.len() == 1 && p.screens[0] == s
         p.screens.clear()
     }
@@ -268,7 +300,7 @@ test "bending the view ignores empty patches and reports numbers that are not fi
     p.warp(Warp { tall: -1.0, ..w })
     p.warp(Warp { strength: -0.01, ..w })
     p.add(Thing { shape: .Box, at: AHEAD, refract: 1.1 })
-    assert p.mend(cam).is_empty() && p.warps.is_empty() && p.things.len() == 1
+    assert p.mend(cam).is_empty() && p.mend_warps().is_empty() && p.warps.is_empty() && p.things.len() == 1
     p.things.clear()
     for v in [NONE, ENDLESS_FAR] {
         p.add(Thing { shape: .Box, at: AHEAD, refract: v })
@@ -280,6 +312,70 @@ test "bending the view ignores empty patches and reports numbers that are not fi
     p.warp(Warp { at: vec3(NONE, 0.0, 0.0), ..w })
     p.warp(Warp { speed: ENDLESS_FAR, ..w })
     p.warp(w)
-    assert p.mend(cam).contains("Warp 0") && p.warps.len() == 1 && p.warps[0] == w
-    assert p.mend(cam).is_empty()
+    assert p.mend_warps().contains("Warp 0") && p.warps.len() == 1 && p.warps[0] == w
+    assert p.mend_warps().is_empty()
+}
+
+/// Something of every part that a game has to ask for.
+priv fn all_parts(mut p: Picture) {
+    p.update_mesh(0, plane_mesh())
+    p.decal(Decal { at: UP })
+    p.screen(Screen { at: UP, camera: camera(UP, Vec3 {}, 50.0) })
+    p.filter = .Some(ScreenFilter { vignette: 0.4 })
+    p.warp(Warp { at: UP })
+    p.add(Thing { shape: .Box, at: UP, refract: 0.5, harm: Harm { burnt: 0.5 } })
+}
+struct Silent {}
+impl Game for Silent {
+    fn about() -> About { about("silent") }
+    fn meshes(level: u32) -> Vec<Mesh> { [plane_mesh()] }
+    fn start(seed: u64, level: u32) -> Self { Silent {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) { all_parts(mut p) }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+/// Something burns, and nobody has said that anything may.
+struct Burning {}
+impl Game for Burning {
+    fn about() -> About { about("burning") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Burning {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) { p.add(Thing { shape: .Box, at: UP, harm: Harm { burnt: 0.5 } }) }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+struct Saying {}
+impl Game for Saying {
+    fn about() -> About { about("saying") }
+    fn meshes(level: u32) -> Vec<Mesh> { [plane_mesh()] }
+    fn harms() -> bool { true }
+    fn meshes_change() -> bool { true }
+    fn decals() -> bool { true }
+    fn monitors() -> bool { true }
+    fn refracts() -> bool { true }
+    fn filters() -> bool { true }
+    fn start(seed: u64, level: u32) -> Self { Saying {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) { all_parts(mut p) }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+test "a part that the game doesn't say it uses is left out and told, and stays when it says so" {
+    let r = run<Silent>(1, 1)
+    let p = r.picture(1.0)
+    assert p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.warps.is_empty() && p.filter.is_none()
+    assert r.problem().contains("() -> bool { true }")
+    // the thing stays, as it was made
+    assert p.things.len() == 1 && !p.things[0].harm.shows() && p.things[0].refract == 0.0
+    let r = run<Burning>(1, 1)
+    assert !r.picture(1.0).things[0].harm.shows() && r.problem().contains("fn harms() -> bool { true }")
+    let r = run<Saying>(1, 1)
+    let p = r.picture(1.0)
+    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.things[0].refract == 0.5
+    assert r.problem().is_empty()
 }

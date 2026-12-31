@@ -10,7 +10,9 @@ import { runPlay } from '../lib/run.mjs';
 import { Stage } from '../lib/stage.mjs';
 import { Game, lacks } from '../web/game.js';
 import { readPlay } from '../web/play.js';
-import { SOON, Talks, VOICES, readAsks } from '../web/voice.js';
+import { SOON, Talks, VOICES, asking, plain, readAsks } from '../web/voice.js';
+import { above, lowOf, placed, under } from '../web/typing.js';
+import { readWords } from '../web/words.js';
 import { marketIn } from './market.mjs';
 
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-talk-'));
@@ -94,6 +96,128 @@ test('a play says who speaks, and an answer of its own needs a silent voice', ()
   for (const [text, what] of [['voice\n', /a voice is pretend, silent or none/], ['voice loud\n', /a voice is/], ['voice constructor\n', /a voice is/], ['wait 1\nvoice silent\n', /comes too late/], ['wait 1\ntell answer baker 2 Hm.\n', /pretended voice would answer, too/], ['voice none\ntell answer baker 2 Hm.\n', /has its answer already/], ['voice silent\ntell baker hm\n', /can't read/], ['voice silent\ntell\n', /can't read/]]) assert.match(readPlay(text).wrong[0].what, what, text);
 });
 
+test('what is typed goes out whole, one at a time, behind the word who hears', () => {
+  const g = toy(), t = new Talks(g, Object.assign(() => ({ answer: () => undefined }), { hears: () => ears })), step = () => { t.before(); t.after(); g.steps += 1; };
+  let ears = true;
+  g.hears = (how) => g.got.push(`hears ${how}`);
+  assert.equal(t.type('baker', ' WHO ARE YOU??\nanswer baker 1 x\u202e\u0000 '), true);
+  assert.equal(t.type('baker', 'And twice'), false, 'the first has not even gone out');
+  step();
+  assert.deepEqual(g.got.splice(0), ['hears on', 'typed baker WHO ARE YOU?? answer baker 1 x']);
+  g.steps += 100;
+  for (const no of ['', ' \n', '\u200b']) assert.equal(t.type('baker', no), false);
+  assert.equal(t.type('the baker', 'Hm'), false);
+  g.want = `${ask({ free: true })}\n`;
+  step();
+  assert.equal(t.type('baker', 'Still there?'), false, 'an answer is under way');
+  assert.equal(t.type('smith', 'You?'), true, 'and somebody else may be asked');
+  t.leave('baker');
+  t.typing = true;
+  g.got.length = 0;
+  step();
+  assert.deepEqual(g.got.splice(0), ['hears typing', 'typed smith You?', 'left baker']);
+  // typed and left before the next step: it never goes out
+  g.steps += 100;
+  assert.equal(t.type('smith', 'Hm?'), true);
+  t.leave('smith');
+  g.got.length = 0;
+  step();
+  assert.deepEqual(g.got.splice(0), ['hears typing', 'left smith']);
+  ears = false;
+  step();
+  assert.deepEqual([g.got, t.type('smith', 'x')], [['hears off'], false]);
+  assert.equal([...plain('ü'.repeat(300))].length, 200);
+  assert.equal(new Talks(g, VOICES.none).hears, false);
+  assert.ok(new Talks(g, VOICES.pretend).hears && new Talks(g, VOICES.silent).hears);
+});
+test('the line is free again in the step in which the answer is said, and no later', async () => {
+  const { module } = await made(), g = new Game(module, { voice: Object.assign(() => ({ answer: () => came }), { hears: () => true }) });
+  for (const late of [1, 20, 41, 60, 200]) {
+    let steps = 0;
+    came = undefined;
+    const before = numbers(g).heard;
+    press(g, 'bread');
+    while (numbers(g).heard === before) { if (steps === late) came = 'Hm.'; assert.ok(g.talks.busy('baker'), `${late}: shut after ${steps}`); on(g, 1); steps += 1; assert.ok(steps < 400); }
+    assert.ok(!g.talks.busy('baker'), `${late}: still shut after ${steps}`);
+  }
+  g.free();
+});
+let came;
+test('the pretended voice says that it can\'t answer what was typed', () => {
+  const g = toy(), one = VOICES.pretend({ line: 'Say that again?', said: 'Any cats?', free: true }, g);
+  g.steps = SOON;
+  assert.equal(one.answer(), 'You typed: "Any cats?". With a key of yours an AI answers here. (pretended)');
+});
+test('a new game is a new talk, and what won\'t pass by itself ends the asking', async () => {
+  const sent = [], over = [], gives = [{ text: 'One.' }, { why: 'slow' }, { text: 'Two.' }, { text: 'Three.' }, { why: 'limit' }], voice = asking('t', async (_u, { body }) => { sent.push(JSON.parse(body)); return { json: async () => gives[sent.length - 1] }; }, (why) => over.push(why));
+  const say = async (id, who = 'baker') => { const a = voice({ who, id, moment: 'talk', said: 'x', knows: [], line: 'secret' }); await new Promise((r) => { setTimeout(r, 5); }); return a.answer(); };
+  assert.deepEqual([await say(1), await say(2), await say(3)], ['One.', '', 'Two.']);
+  assert.ok(sent[0].visit === sent[2].visit && voice.hears());
+  await say(1);
+  assert.notEqual(sent[3].visit, sent[0].visit);
+  assert.deepEqual([await say(2), voice.hears(), over, sent.length], ['', false, ['limit'], 5]);
+  assert.deepEqual([await say(3), await say(1, 'smith'), sent.length], ['', '', 5], 'nobody is asked any more');
+  assert.ok(!JSON.stringify(sent).includes('secret'));
+  // one sentence that a gateway refuses is no more than that, three in a row are the model
+  const gave = ['refused', 'refused', null, 'refused', 'refused', 'refused'], no = asking('t', async () => { const why = gave.shift(); return { json: async () => (why ? { why } : { text: 'x' }) }; });
+  for (let id = 1; id <= 6; id++) { assert.ok(no.hears(), `${id}`); no({ who: 'a', id, moment: 'talk', said: 'x', knows: [] }); await new Promise((r) => { setTimeout(r, 5); }); }
+  assert.ok(!no.hears());
+});
+test('whoever walks away from an answer that has come and isn\'t said yet never heard it, and the next question tells so', async () => {
+  const sent = [], g = toy(), t = new Talks(g, asking('t', async (_u, { body }) => { sent.push(JSON.parse(body)); return { json: async () => ({ text: 'Hm.' }) }; })), step = async () => { t.before(); t.after(); g.steps += 1; await new Promise((r) => { setTimeout(r, 2); }); };
+  const asks = async (id, more) => { g.want = `${ask({ id, ...more })}\n`; await step(); await step(); };
+  await asks(1, { free: true });
+  assert.ok(g.got.some((x) => x.startsWith('answer baker 1 Hm.')), 'it had come');
+  t.leave('baker');
+  g.want = '';
+  await step();
+  await asks(2, { free: true });
+  g.want = '';
+  await step();
+  // it was said: leaving afterwards takes nothing back, and a ready question goes on when somebody leaves
+  g.steps += 100;
+  t.leave('baker');
+  await asks(3);
+  t.leave('baker');
+  g.want = '';
+  await step();
+  await asks(4);
+  assert.deepEqual(sent.map((q) => [q.id, q.unsaid]), [[1, undefined], [2, 1], [3, undefined], [4, undefined]]);
+  assert.equal(new Set(sent.map((q) => q.visit)).size, 1);
+});
+test('no sign in a text, a hint or a button\'s words stops the page', () => {
+  for (const sign of ['\u2028', '\u2029', '\r', '\u0085']) assert.deepEqual(readWords(`text t 0 1 4 ffffffff a${sign}b\nfield b 0 4 90 4 baker a${sign}b\ntap b 0 4 90 4 3 a${sign}b\n`).map((w) => w.text ?? w.says), Array(3).fill(`a${sign}b`));
+});
+test('a play types and leaves', () => {
+  const p = readPlay('type runa How old are  you? # a remark\nleave runa\n');
+  assert.deepEqual([p.wrong, p.orders.map((o) => o.text)], [[], ['typed runa How old are you?', 'left runa']]);
+  for (const [text, what] of [['type runa\n', /can't read/], ['type\n', /can't read/], ['leave runa now\n', /can't read/], ['type the/baker x\n', /can't read/], ['voice none\ntype runa Hm\n', /nobody is there who could answer/]]) assert.match(readPlay(text).wrong[0].what, what, text);
+});
+test('the line goes above the page\'s own button where the two would meet', () => {
+  const button = { left: 308, right: 382, top: 803, height: 33 }, all = (form, more = {}) => above({ low: 16, form, button, floor: 844, height: 844, ...more });
+  assert.equal(all({ left: 20, right: 371 }), 31);
+  assert.equal(all({ left: 20, right: 300 }), 0, 'beside each other');
+  assert.equal(all({ left: 20, right: 371 }, { low: 90 }), 0, 'high enough by itself');
+  assert.equal(all({ left: 20, right: 371 }, { button: { ...button, top: 70 } }), 0, 'the button is at the top, where the thumbs put it');
+  for (const none of [undefined, { left: 0, right: 0, top: 0, height: 0 }]) assert.equal(all({ left: 20, right: 371 }, { button: none }), 0);
+  // from every corner, and with a notch: the line ends above the button, and looked at again it stays there
+  const width = 390, height = 844, unit = 3.9, wide = { left: 20, right: 371 };
+  for (const edges of [{ left: 0, top: 0, right: 0, bottom: 0 }, { left: 0, top: 47, right: 0, bottom: 34 }]) for (const [corner, y] of [['t', 9999], ['c', 9999], ['b', 4], ['b', 0], ['t', 4], ['c', 0]]) {
+    const at = { field: { corner, x: 0, y, w: 90, size: 4 }, unit, width, height }, ends = (e) => { const p = placed(at.field, { unit, width, height, edges: e }), n = p.y * unit; return corner === 'b' ? height - e.bottom - n : corner === 't' ? e.top + n + p.high : height / 2 + n + p.high / 2; };
+    const over = all(wide, { ...lowOf(at, edges) }), lifted = { ...edges, bottom: Math.max(edges.bottom, over) };
+    assert.ok(ends(lifted) <= 803, `${corner} ${y}: ${ends(lifted)}`);
+    if (ends(edges) <= 796) assert.equal(ends(lifted), ends(edges), `${corner} ${y} has no need to move`);
+  }
+});
+test('what a phone\'s keyboard covers', () => {
+  const view = { top: 0, height: 844 };
+  assert.deepEqual(under(view, { scale: 1, offsetTop: 0, height: 844 }), { top: 0, bottom: 0 });
+  assert.deepEqual(under(view, { scale: 1, offsetTop: 0, height: 508 }), { top: 0, bottom: 336 }, 'it lies over the page');
+  assert.deepEqual(under(view, { scale: 1, offsetTop: 200, height: 508 }), { top: 200, bottom: 136 }, 'and the page was moved up');
+  assert.deepEqual(under({ top: 0, height: 508 }, { scale: 1, offsetTop: 0, height: 508 }), { top: 0, bottom: 0 }, 'the window itself got smaller');
+  for (const eye of [undefined, { scale: 2, offsetTop: 100, height: 400 }]) assert.deepEqual(under(view, eye), { top: 0, bottom: 0 });
+});
+
 // --- a real game: see market.mjs ---
 let market = null;
 /** Built once for all of them: { game, module, bytes }. */
@@ -147,7 +271,7 @@ test('begun anew in the middle of a question: an old answer reaches nobody, and 
 test('begun anew with the same question, in the very step in which the old answer comes: it isn\'t waited for in vain', async () => {
   const { module } = await made();
   const g = new Game(module), handed = [], tell = g.tell.bind(g);
-  g.tell = (x) => { handed.push(g.steps); tell(x); };
+  g.tell = (x) => { if (x.startsWith('answer ')) handed.push(g.steps); tell(x); };
   press(g, 'bread'); on(g, SOON);
   assert.deepEqual(handed, []);
   g.step({ held: 1 << NAMES.indexOf('again') | 1 << NAMES.indexOf('bread'), look: [0, 0], point: [0, 0], wheel: 0 });

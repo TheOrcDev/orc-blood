@@ -1,0 +1,183 @@
+namespace kit
+
+priv const SLOW_A: u32 = 0
+priv const SLOW_B: u32 = 1
+
+priv fn slow_shown(mut m: SlowMo, mut before: u32, held: [u32], active: bool) -> Vec<Option<Input>> {
+    let out: Vec<Option<Input>> = []
+    for now in held { out.push(m.step(Input { now: Moves { held: now }, before }, active)) ; before = now }
+    out
+}
+priv fn after_slow(o: Option<Input>) -> Input { let .Some(i) = o else { assert false ; return Input {} } ; i }
+
+test "without slow motion every host step ticks and passes input through as it came" {
+    let m = slowmo(0.25, 12)
+    assert m.scale == 1.0 && m.pitch() == 1.0
+    let i = Input { now: Moves { held: 5, look_x: 0.1, look_y: -0.2, point_x: 0.3, point_y: 0.4, wheel: 1.0 }, before: 4 }
+    assert after_slow(m.step(i, false)) == i
+    let ticks = 0u32
+    for _ in 0..50u32 {
+        assert m.step(Input {}, false).is_some()
+        ticks += 1
+        assert m.scale == 1.0
+    }
+    assert ticks == 50
+}
+
+test "at quarter speed with no ramp, one sim step in four host steps, 25 in 100" {
+    let m = slowmo(0.25, 0)
+    let ticks = 0u32
+    for k in 0..100u32 {
+        let ran = m.step(Input {}, true).is_some()
+        if ran { ticks += 1 }
+        assert ran == (k % 4 == 3)
+    }
+    assert ticks == 25 && m.scale == 0.25
+    assert (m.pitch() - 0.625).abs() < 0.0001
+}
+
+test "a key pressed on a skipped tick is pressed once on the next sim tick, and then let go" {
+    let (m, before) = (slowmo(0.25, 0), 0u32)
+    // three skips, then a tick; press on the second skip, release before the tick
+    let out = slow_shown(mut m, mut before, [0, 1, 0, 0, 0, 0, 0, 0], true)
+    assert out[0].is_none() && out[1].is_none() && out[2].is_none()
+    assert after_slow(out[3]).pressed(SLOW_A) && !after_slow(out[3]).let_go(SLOW_A)
+    assert out[4].is_none() && out[5].is_none() && out[6].is_none()
+    assert !after_slow(out[7]).holds(SLOW_A) && after_slow(out[7]).let_go(SLOW_A)
+}
+
+test "slow motion: a key that stays down is pressed once, one that was down before isn't pressed anew" {
+    let (m, before) = (slowmo(0.25, 0), 0u32)
+    let _ = slow_shown(mut m, mut before, [2, 2, 2, 2], true)
+    let out = slow_shown(mut m, mut before, [3, 3, 3, 3], true)
+    assert out[0].is_none() && out[1].is_none() && out[2].is_none()
+    assert after_slow(out[3]).pressed(SLOW_A) && after_slow(out[3]).holds(SLOW_B) && !after_slow(out[3]).pressed(SLOW_B)
+}
+
+test "the turn of the mouse and the wheel come on the sim tick, all of them and once" {
+    let m = slowmo(0.25, 0)
+    let i = Input { now: Moves { look_x: 0.1, look_y: 0.2, wheel: 1.0, point_x: 0.5 } }
+    for _ in 0..3 { assert m.step(i, true).is_none() }
+    let first = after_slow(m.step(i, true))
+    assert (first.now.look_x - 0.4).abs() < 0.0001 && (first.now.look_y - 0.8).abs() < 0.0001 && first.now.wheel == 4.0 && first.now.point_x == 0.5
+    for _ in 0..3 { assert m.step(i, true).is_none() }
+    let second = after_slow(m.step(i, true))
+    assert (second.now.look_x - 0.4).abs() < 0.0001 && second.now.wheel == 4.0 && second.now.point_x == 0.5
+}
+
+test "between stays in 0 to 1 and climbs between sim ticks; time only goes forward" {
+    let m = slowmo(0.25, 0)
+    let last_time = -1.0f32
+    let floor = 0.0f32
+    for _ in 0..24u32 {
+        let ticked = m.step(Input {}, true).is_some()
+        if ticked { floor = 0.0 }
+        let last_b = floor
+        for hb in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
+            let b = m.between(hb)
+            assert b >= 0.0 && b <= 1.0
+            assert b + 0.0001 >= last_b
+            last_b = b
+            let t = m.time(hb)
+            assert t + 0.0000001 >= last_time
+            last_time = t
+        }
+        if !ticked { floor = m.between(1.0) }
+    }
+    assert last_time > 0.0
+}
+
+test "twelve steps ramp down to the rate and twelve back to full speed" {
+    let m = slowmo(0.25, 12)
+    for _ in 0..11u32 { let _ = m.step(Input {}, true) }
+    assert m.scale > 0.25 && m.scale < 1.0
+    let _ = m.step(Input {}, true)
+    assert (m.scale - 0.25).abs() < 0.0001
+    for _ in 0..11u32 { let _ = m.step(Input {}, false) }
+    assert m.scale < 1.0
+    let _ = m.step(Input {}, false)
+    assert m.scale == 1.0
+}
+
+test "a rate or host_between that is none, infinite or out of range still runs" {
+    for rate in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY, -1.0f32, 0.0, 4.0] {
+        let m = slowmo(rate, 0)
+        assert m.rate >= 0.05 && m.rate <= 1.0 && m.rate.is_finite()
+        let _ = m.step(Input {}, true)
+        assert m.scale.is_finite() && m.scale >= 0.05 && m.scale <= 1.0
+        for hb in [std.f32.NAN, std.f32.INFINITY, -1.0f32, 2.0] {
+            let b = m.between(hb)
+            assert b >= 0.0 && b <= 1.0 && b.is_finite()
+            let t = m.time(hb)
+            assert t.is_finite() && t >= 0.0
+        }
+        assert m.pitch() >= 0.5 && m.pitch() <= 1.0 && m.pitch().is_finite()
+    }
+    let bad = SlowMo { rate: std.f32.NAN, scale: std.f32.NAN }
+    assert after_slow(bad.step(Input {}, false)).now == (Moves {})
+    assert bad.scale == 1.0 && bad.pitch() == 1.0
+}
+
+test "slow motion that is off changes nothing in the picture: between is the picture's own" {
+    let m = slowmo(0.25, 12)
+    for k in 0..10u32 {
+        for hb in [0.0f32, 0.3, 0.75, 1.0] {
+            assert m.between(hb) == hb
+            assert near(m.time(hb), (k.to_f32() + hb) * STEP)
+        }
+        assert m.step(Input {}, false).is_some()
+    }
+}
+
+test "in slow motion the picture never goes back, and each step's pictures begin where the last ones ended" {
+    // pose k is at place k, drawn between the last two: also with a rate that doesn't come out even, down and up again
+    for (rate, ramp) in [(0.25f32, 12u32), (0.3, 0), (0.37, 5), (0.05, 30), (0.9, 1)] {
+        let m = slowmo(rate, ramp)
+        let (was, now, shown) = (0.0f32, 0.0f32, 0.0f32)
+        for k in 0..240u32 {
+            let scale = m.scale
+            if m.step(Input {}, k >= 20 && k < 160).is_some() { was = now ; now += 1.0 }
+            // only where it gets faster does the world step sooner than the last picture could know, by as much as it got faster
+            let sooner = (m.scale - scale).max(0.0)
+            for hb in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
+                let place = was + (now - was) * m.between(hb)
+                assert place + 0.0001 >= shown && place - shown < 0.0001 + if hb == 0.0 { sooner } else { 0.25 }
+                shown = place
+            }
+        }
+        // back at full speed it is as smooth as before
+        assert m.scale == 1.0 && m.step(Input {}, false).is_some()
+    }
+}
+
+test "a camera that is stepped every host step glides along with a hero in slow motion" {
+    let m = slowmo(0.25, 0)
+    let (was, now) = (0.0f32, 0.0f32)
+    let eye = follow(Vec3 {}, [])
+    eye.soft = 1.0
+    let last = 0.0f32
+    for k in 0..40u32 {
+        if m.step(Input {}, true).is_some() { was = now ; now += 0.08 }
+        eye.step(vec3(was + (now - was) * m.between(1.0), 0.0, 0.0), 0.0, 0.0, [])
+        let x = eye.seen(1.0).at.x
+        if k > 8 { assert near(x - last, 0.02) }
+        last = x
+    }
+}
+
+test "slow motion ends when the game sets the rate to 1, and as fast as it began" {
+    for rate in [1.0f32, 2.0] {
+        let m = slowmo(0.25, 12)
+        for _ in 0..12u32 { let _ = m.step(Input {}, true) }
+        assert near(m.scale, 0.25)
+        m.rate = rate
+        for _ in 0..12u32 { let _ = m.step(Input {}, true) }
+        assert m.scale == 1.0
+    }
+    // nearly full speed isn't far, so it doesn't take 180 steps
+    let m = slowmo(0.25, 12)
+    for _ in 0..12u32 { let _ = m.step(Input {}, true) }
+    m.rate = 0.95
+    for _ in 0..12u32 { let _ = m.step(Input {}, true) }
+    assert m.scale == 0.95
+}

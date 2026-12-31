@@ -14,10 +14,11 @@
 //     expect sound.pass >= 3                       how often a sound was begun so far
 //     voice silent                                 nobody answers the people who talk; `none`: written lines at once, as online; `pretend`, without this line, pretends
 //     tell answer baker 2 One loaf.                words from outside before the next step: an answer to the baker's second question
+//     type runa How old are you?                   the player types to somebody who talks; `leave runa`: Escape, or the cross beside the line
 //     see [LABEL]                                  render checkpoint at this step during orc check
 //     see at TIME [LABEL]                          render checkpoint at TIME during orc check
 import { GameError, STEPS } from './game.js';
-import { VOICES } from './voice.js';
+import { VOICES, plain } from './voice.js';
 
 const OPS = { '=': (a, b) => a === b, '!=': (a, b) => a !== b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b };
 export const LEVELS = { low: 0, medium: 1, high: 2 };
@@ -88,6 +89,14 @@ export function readPlay(text) {
         if (!/^answer [A-Za-z0-9_.]+ \d+( |$)/.test(order.text)) return no(`can't read "${said}"`, 'Write: tell answer WHO NUMBER WORDS. Without words the person says the written line.');
         if (play.voice !== 'silent') return no(play.voice === 'none' ? 'with `voice none` every question has its answer already' : 'the pretended voice would answer, too', 'Write above the first step: voice silent');
         break;
+      case 'type': case 'leave': {
+        const [, who, words] = /^\w+\s+(\S+)\s*(.*)$/.exec(said) ?? [], text = plain(words ?? '');
+        if (!/^[A-Za-z0-9_.]{1,64}$/.test(who ?? '') || (w[0] === 'type' ? !text : text)) return no(`can't read "${said}"`, 'Write: type WHO WORDS, or leave WHO.');
+        if (play.voice === 'none') return no('with `voice none` nobody is there who could answer', 'As online: only the ready questions. Take `voice silent`, or no voice at all.');
+        order.kind = 'tell';
+        order.text = w[0] === 'type' ? `typed ${who} ${text}` : `left ${who}`;
+        break;
+      }
       case 'hold': case 'wait': {
         const at = w[0] === 'hold' ? 2 : 1;
         if (w[0] === 'hold') order.held = (w[1] ?? '').split('+');
@@ -134,7 +143,7 @@ export function readPlay(text) {
         order.label = w[1];
         break;
       }
-      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, scene, voice, hold, wait, tap, until, expect, tell and see.');
+      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, scene, voice, hold, wait, tap, until, expect, tell, type, leave and see.');
     }
     play.orders.push(order);
   });
@@ -177,7 +186,7 @@ export class Player {
       }
       if (o.kind === 'tell') {
         if (!this.game.talks) throw Object.assign(new GameError('nobody in this game talks', 'Its engine is older than `tell`: orc upgrade.', 'play'), { line: o.line });
-        this.game.tell(o.text);
+        this.game.says(o.text);
         this.tells.push(o.text);
         continue;
       }

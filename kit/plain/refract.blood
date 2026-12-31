@@ -1,17 +1,17 @@
 /// The lit picture, just before glass. Only the first warp or lens needs a copy.
 namespace plain
 
-priv const BACKDROP: u32 = 180
-priv const BACKDROP_GROUP: u32 = 181
-priv const COPY_SHADER: u32 = 182
-priv const COPY_LIGHT: u32 = 183
-priv const BEND_SHADER: u32 = 184
-priv const BEND_GLASS: u32 = 185
-priv const BEND_BOTH: u32 = 186
-priv const WARP_SHADER: u32 = 187
-priv const WARP: u32 = 188
-priv const PATCHES: u32 = 189
-priv const BACKDROP_LAYOUT: u32 = 190
+priv const BACKDROP: u32 = 249
+priv const BACKDROP_GROUP: u32 = 250
+priv const COPY_SHADER: u32 = 251
+priv const COPY_LIGHT: u32 = 252
+priv const BEND_SHADER: u32 = 253
+priv const BEND_GLASS: u32 = 254
+priv const BEND_BOTH: u32 = 255
+priv const WARP_SHADER: u32 = 256
+priv const WARP: u32 = 257
+priv const PATCHES: u32 = 258
+priv const BACKDROP_LAYOUT: u32 = 259
 priv const MOST_WARPS: u32 = 64
 
 /// Share the instance buffer and culling with ordinary things, without writing depth or casting shadows.
