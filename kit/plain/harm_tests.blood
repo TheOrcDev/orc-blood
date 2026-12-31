@@ -20,16 +20,38 @@ test "each place of the shader that harm changes is there exactly once" {
 /// Its own numbers, of shaders, groups and pipelines.
 priv fn is_of_harm(id: u32) -> bool { let n = id % OWN_LIGHT ; n >= HARM_SHADERS && n < HARM_PIPELINES + 4 }
 priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884 138>136 145>143 152>150 159>157\n") }
-test "a game that doesn't say `harms` has nothing of it, and hears what to write when a thing is harmed" {
+/// A game without the word.
+struct Unharmed {}
+impl kit.Game for Unharmed {
+    fn about() -> kit.About { kit.about("unharmed") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Unharmed {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {}
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+test "a game that doesn't say `harms` has nothing of it, whatever its picture shows" {
     for level in 0..3u32 {
         let p = Painter.new(level)
         p.prepare([])
         assert p.harm_room.text.is_empty() && times(p.out.bytes(), "harmed_by") == 0
         for _ in 0..3 { for c in painted(mut p, a_picture(), 640, 360) { assert !(c.code < OP_PASS && is_of_harm(c.words[0])) } }
-        assert p.wrong.is_empty()
         for c in painted(mut p, both_boxes(), 640, 360) { assert !(c.code < OP_PASS && is_of_harm(c.words[0])) }
-        assert p.wrong.contains("fn harms() -> bool { true }")
+        assert p.wrong.is_empty()
     }
+    // it is the game that is asked: also with everything there, in both lights and with a wet floor
+    let (p, nobody) = (ready_for_harm(1), Nobody {})
+    let q = both_boxes()
+    q.wet = .Some(kit.Wet { level: -1.0, much: 0.5 })
+    for painted_light in [false, false, true, true] {
+        q.painted_light = painted_light
+        p.out.clear()
+        paint_game<Unharmed, Nobody>(mut p, mut nobody, q, 640, 360)
+        for c in read(p.out.bytes()) { assert !((c.code < OP_PASS || c.code == OP_USE_PIPELINE) && is_of_harm(c.words[0])) }
+    }
+    assert p.harm_room.made == 0 && p.wrong.is_empty()
 }
 test "one that says it draws its first picture first, and has the shaders made beside the second" {
     let p = ready_for_harm(1)
@@ -205,6 +227,7 @@ test "what a model has without pictures is still what its names say, when they a
     for i in 0..m.materials.len() { m.materials[i].name = "hide.00$i" }
     assert harm_plain(m) == 11
     let p = ready_for_harm(0)
+    p.harm_names(m)
     p.model(0, m)
     assert p.stuffs[p.models[0][0].to_u64()] == 11
     let two = paint([1.0, 1.0, 1.0], 0.5, 1.0, [0.0, 0.0, 0.0])
