@@ -942,6 +942,9 @@ fn withered(summer: vec3f, own: f32, leaf: vec3f, full: f32) -> vec4f {
 // What one sees of a twig at a place in its pictures. `leaf`: the card's own turn 0 to 1, the year, the colour of autumn. In w how much covers: below a half it is a hole.
 fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   let across = dpdx(uv); let down = dpdy(uv);
+  // a long bare shoot has its place in the lower half of the picture. While there are leaves it is hidden among them
+  let shoot = uv.y > 0.5;
+  if (shoot && leaf.y >= 0.40 && leaf.y < 0.74) { return vec4f(0.0); }
   let wide = f32(textureDimensions(color_picture).x);
   let size = 0.5 * log2(max(max(dot(across, across), dot(down, down)) * wide * wide, 1.0));
   // In a smaller size of the picture a point covers only a part. One edge for all would fill a spray or lose it, and a crown would be blocks: so far away
@@ -956,7 +959,7 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   if (year >= 0.46 && year < 0.62) { return vec4f(summer.rgb, full); }
 
   let says = textureSampleGrad(surface_picture, pictures, uv, across, down);
-  let below = uv + vec2f(0.0, 0.5);
+  let below = vec2f(uv.x, select(uv.y + 0.5, uv.y, shoot));
   let spring = textureSampleGrad(color_picture, pictures, below, across * 0.6, down * 0.6);
   let spring_says = textureSampleGrad(surface_picture, pictures, below, across, down);
   let is_leaf = says.b > 0.04;
@@ -967,12 +970,12 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   let any = hue_of(own, leaf.x);
   // the twig without leaves is the one of spring, and a leaf that is gone shows what was behind it
   // in winter's light a twig is greyer than in the hand
-  let twig = spring.rgb * vec3f(0.62, 0.70, 0.84);
+  let twig = mix(spring.rgb, vec3f(dot(spring.rgb, vec3f(0.3, 0.6, 0.1))), 0.75) * vec3f(0.66, 0.70, 1.15);
   // A twig is a line. By chance for each point it would fall into dots, so here the chance is for the whole card: far away fewer of them are there, and on each the
   // twigs are as wide as a point and hang together.
   let texels = exp2(size);
-  let there = fract(leaf.x * 613.7) < clamp(9.0 / texels, 0.12, 1.0);
-  let line_at = min(0.5, 1.9 / texels);
+  let there = shoot || fract(leaf.x * 613.7) < clamp(2.4 / texels, 0.03, 1.0);
+  let line_at = clamp(1.9 / texels, 0.04, 0.5);
   var bare = vec4f(twig, select(0.0, 0.5 + spring.a - line_at, there && spring_says.b <= 0.04));
 
   if (year >= 0.20 && year < 0.46) {

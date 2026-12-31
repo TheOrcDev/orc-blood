@@ -124,6 +124,7 @@ It writes three files. `assets/oak.glb` is the tree with its roots, in three for
 | `belly`, `heads`, `leader`, `lean` | Where the crown is widest (0 its foot, 1 its top), how much it falls into heads with sky between them, how far the trunk goes on into the crown, how many metres its top stands aside |
 | `limbs`, `crooked`, `rise`, `twigs` | Few limbs for an old tree, many for a young one; how crooked they are; how much they strive up; how finely they divide |
 | `cards`, `card`, `leaf`, `hang` | How many twigs with leaves and how long one is, metres; how long one fallen leaf is; 1 for a birch, whose twigs hang |
+| `shoots` | How many bare shoots stand out among the leaves, three twigs long: in winter they are the crown's edge. None with `flat` |
 | `roots`, `flare` | Roots that show, and how much the foot is wider |
 | `middle`, `far` | From how many metres on the coarser forms are shown |
 | `flat` | Few sides and flat facets, for a game that is made of them |

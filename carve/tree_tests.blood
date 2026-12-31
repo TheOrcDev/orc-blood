@@ -38,6 +38,26 @@ test "numbers that make no tree are refused with words" {
     assert said(Tree { high: 0.0 }).contains("high") && said(Tree { wide: std.f32.NAN }).contains("wide") && said(Tree { clear: 12.9 }).contains("first limbs") && said(Tree { far: 3.0 }).contains("far form") && said(Tree { twigs: 0 }).contains("twigs") && said(Tree { limbs: 500 }).contains("limbs") && said(Tree { limbs: 0 }).contains("limbs")
 }
 
+test "long shoots have their place in the lower half of the picture, and a flat tree has none" {
+    let count: fn(Tree, u32) -> (u64, u64) = { (t: Tree, form: u32) -> (u64, u64) =>
+        let r = std.rand.seeded(5)
+        let s = leaves(t, twigs_of(t, grown_oak(t), mut r), form)
+        let bare = 0u64
+        for k in 0..s.corners.len() / 4 { if s.corners[k * 4].v > 0.5 { bare += 1 } }
+        (bare, s.corners.len() / 4)
+    }
+    let t = small_oak(3)
+    t.shoots = 40
+    assert count(t, 0) == (40, 440) && count(t, 1) == (20, 120) && count(t, 2) == (10, 44)
+    t.flat = true
+    assert count(t, 0) == (0, 400)
+}
+test "a twig below others is darker than one that sees the sky" {
+    let one: fn(f32) -> Twig = { y -> Twig { at: at3(0.0, y, 0.0), way: TOP, bend: 0.0, loose: 0.0, seed: 0.5, open: 1.0, turn: 0.0, tile: 0, long: 0.6 } }
+    let row: Vec<Twig> = [one(8.0), one(8.7), one(9.4), one(12.0)]
+    under_the_others(Tree {}, mut row, at3(0.0, 5.0, 0.0))
+    assert row[0].open < row[1].open && row[1].open < row[2].open && row[3].open > 0.99
+}
 test "a sapling keeps its trunk in every form, and its foot stays small" {
     let t = Tree { high: 1.6, wide: 1.0, clear: 0.3, thick: 0.04, flare: 3.0, twigs: 60, cards: 0 }
     let j = grown_oak(t)
