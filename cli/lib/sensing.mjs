@@ -96,6 +96,12 @@ export class Session {
       // the thing that says it is this one: near enough for a shape without a name, and at the very same place for a model of its own
       const plain = nameless(t.name), away = (s) => Math.hypot(t.at[0] - s.at[0], t.at[2] - s.at[2]);
       let own = told.filter((s) => away(s) < (plain ? Math.max(0.6, s.high) : 0.4) && t.at[1] > s.at[1] - 0.5 && t.at[1] < s.at[1] + s.high + 0.5).sort((a, b) => away(a) - away(b))[0];
+      // a door's leaf has its origin at the hinge, and its place is its middle: then its box says it, if it is as high. A house round a key isn't the key
+      if (!own && !plain) own = told.find((s) => {
+        if (away(s) > 3) return false;
+        const { lo, hi } = t.room ??= measures(this.reader, t, [0, 0, 0]), mid = (i) => (lo[i] + hi[i]) / 2 + camera.eye[i];
+        return Math.hypot(mid(0) - s.at[0], mid(2) - s.at[2]) < 0.4 && Math.abs(lo[1] + camera.eye[1] - s.at[1]) < 0.5 && hi[1] - lo[1] < s.high * 1.5 + 0.3;
+      });
       if (plain && own?.secret) own = undefined;      // a shape like any other: that it is more than that would be told already
       // a file may be called mimic_chest.glb: what the player isn't to know gets no name here
       const name = own ? own.secret ? 'something' : own.name : plain ? t.name : plainName(t.name);
@@ -143,8 +149,9 @@ const where = (g) => `${r1(g.far)} m, ${Math.abs(g.turn) < 3 ? 'straight ahead' 
 const percent = (x) => (x < 0.001 ? 'tiny' : x < 0.01 ? `${(x * 100).toFixed(1)} %` : `${Math.round(x * 100)} %`);
 /** How far a thing is out of a body's reach: over the floor, and up or down as much as is missing between feet and eyes, foot and top. */
 const away = (me, t) => Math.hypot(t.at[0] - me.at[0], t.at[2] - me.at[2], Math.max(0, t.at[1] - me.body[1], me.body[0] - t.at[1] - t.high));
-/** Whether a verb can be done from here. The game's own word counts, if it says one. */
-const reaches = (me, t, can) => can.near ?? away(me, t) <= can.reach;
+/** Whether a verb is in reach by measure. `near` is the game's own word, and says more: also that one looks at it, with nothing in between and no menu open. */
+const reaches = (me, t, can) => away(me, t) <= can.reach;
+const UNMEANT = 'in reach, but not looked at, something is in between, or a menu is open';
 const CORNER = { tl: 'top left', t: 'top', tr: 'top right', l: 'left', c: 'middle', r: 'right', bl: 'bottom left', b: 'bottom', br: 'bottom right' };
 const ANCHOR = { tl: [0, 0], t: [0.5, 0], tr: [1, 0], l: [0, 0.5], c: [0.5, 0.5], r: [1, 0.5], bl: [0, 1], b: [0.5, 1], br: [1, 1] };
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -162,8 +169,8 @@ function foot(s, g) {
   return { m, gap: low ? m.lo[1] - low.y : null, low: low ? called(low.name) : null, sure: !g.unsure && !low?.unsure };
 }
 /** What one can do with a thing, as data and in words. */
-const verbs = (s, t, me) => t.can.map((c) => ({ verb: c.verb, action: s.g.about.actions[c.action].name, reach: c.reach, inReach: reaches(me, t, c), ...(c.lacks && { lacks: c.lacks }) }));
-const doable = (all) => all.map((c) => `${c.verb}: ${c.lacks || `${c.action}, ${c.inReach ? 'in reach' : `from ${r1(c.reach)} m`}`}`);
+const verbs = (s, t, me) => t.can.map((c) => ({ verb: c.verb, action: s.g.about.actions[c.action].name, reach: c.reach, inReach: reaches(me, t, c), ...(c.near !== undefined && { near: c.near }), ...(c.lacks && { lacks: c.lacks }) }));
+const doable = (all) => all.map((c) => `${c.verb}: ${c.lacks || `${c.action}, ${c.near ?? c.inReach ? 'in reach' : c.inReach ? UNMEANT : `from ${r1(c.reach)} m`}`}`);
 
 /** What stands before a thing that is in sight or would be: { hidden, behind, sure }, or null when that is too little to speak of. */
 function behind(s, g) {
@@ -399,22 +406,27 @@ export async function act(s, text) {
     const t = target(name), now = () => s.told().find((x) => x.name === name), can = () => now()?.can.find((c) => c.verb === verb), first = can();
     if (!first) throw new Undone(`one can't "${verb}" the ${name} now`, t.told ? `One can: ${t.told.can.map((c) => c.verb).join(', ') || 'nothing'}. It is ${t.told.state || 'as it was'}.` : 'It says nothing of what one can do with it. The game can: fn senses in game.blood, see engine/kit/README.md.');
     if (first.lacks) throw new Undone(`one can't "${verb}" the ${name} now: ${first.lacks}`, 'See to that first.');
-    const there = () => { const x = now(), c = can(); return !!c && reaches(s.me(), x, c); };
+    // Before one looks at it, `near` is false for that alone. So the way goes by measure, and the game is asked after the turn.
+    const there = () => { const x = now(), c = can(); return !!c && (c.near === true || reaches(s.me(), x, c)); };
     // the second time nearer: the game may measure in another way
     for (const part of [0.85, 0.5]) if (!there() && !out.missed) out.missed = await go(t, first.reach * part);
-    if (!out.missed) await face(t);
+    if (!out.missed) { const x = now(); await face(x ? { ...t, at: x.at, told: x } : t); }
     if (!out.missed && !there()) { const x = now(), up = x ? bearing(s.me(), x.at).up : 0; out.missed = `it is out of reach${up > 1 ? `, ${r1(up)} m up` : up < -1 ? `, ${r1(-up)} m down` : ''}`; }
     const other = s.told().find((x) => x.meant && x.name !== name);
     if (!out.missed && other) out.missed = `the key would take "${other.name}" instead, so it wasn't pressed`;
+    // a game that says `near` says what is meant, too: with nothing meant the key does nothing
+    if (!out.missed && s.told().some((x) => x.can.some((c) => c.near !== undefined)) && !(now().meant && can().near !== false)) out.missed = `it is ${can().near ? 'in reach, but the game doesn\'t mean it' : UNMEANT}, so the key wasn't pressed`;
     if (!out.missed) {
-      const was = now();
+      const was = now(), deeds = (x) => JSON.stringify(x.can.map((c) => [c.verb, c.action, c.reach, c.lacks]));
       await line(`tap ${s.g.about.actions[first.action].name}`);
       await rests(name);
       const is = now(), state = (x) => x.state || 'as it was', then = can();
       // what is gone, was taken
       if (!is) out.note = `the ${name} is no longer there`;
       else if (verb !== 'lock' && /\blocked\b/.test(is.state) && then?.lacks) out.missed = `it was tried, and the ${name} is ${is.state} now: ${then.lacks}`;
-      else if (is.state === was.state && JSON.stringify(is.can) === JSON.stringify(was.can)) out.missed = `the key was pressed, and nothing about the ${name} changed`;
+      // somebody stands in its way: that is an answer, and it may last
+      else if (verb !== 'block' && /\bblocked\b/.test(is.state)) out.missed = `it was tried, and the ${name} is ${is.state} now`;
+      else if (is.state === was.state && deeds(is) === deeds(was)) out.missed = `the key was pressed, and nothing about the ${name} changed`;
       else out.note = is.state === was.state ? 'done' : `the ${name} was ${state(was)}, and is ${state(is)} now`;
     }
   }
