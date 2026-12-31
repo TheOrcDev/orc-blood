@@ -1,0 +1,8 @@
+{
+  "texture": {
+    "from": "52d117fb7ac4e1784cbb20ca3c02426426905a5d",
+    "is": "935b72b3452534f59836e77d2a8bc32e30eff34a",
+    "why": "Its general decoder put one for WebP into every game, which nothing can use: 230 KB, packed.",
+    "agreed": "the package's home, 30 December 2026"
+  }
+}

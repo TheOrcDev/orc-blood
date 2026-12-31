@@ -28,5 +28,5 @@ test "clouds write five numbers, and without them or without a sun these are zer
 }
 test "everything that the sun lights asks the clouds, once" {
     for text in [THING_WGSL, SEA_WGSL, SPRITE_WGSL, BEAMS_WGSL, CROWD_LIGHT_WGSL] { assert text.contains("cloud_shade(") }
-    assert AIR_WGSL.contains("if (frame.drift.w <= 0.0) { return 1.0; }") && AIR_WGSL.contains("haze_color(normalize(place)) * clouded")
+    assert AIR_WGSL.contains("if (frame.drift.w <= 0.0) { return 1.0; }") && AIR_WGSL.contains("air_color(normalize(place)) * clouded")
 }

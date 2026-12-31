@@ -1470,7 +1470,7 @@ test "the screen filter in the frame is off by default and packs linear colours 
         for c in painted(mut p, q, 640, 360) {
             if c.code == 3 && c.words[0] == FRAME {
                 found = true
-                let at = 3u64 + 1392 / 4
+                let at = 3u64 + 1664 / 4
                 for i in 0..12u64 {
                     let bits = if on { want[i].to_bits() } else { 0 }
                     assert c.words[at + i] == bits
