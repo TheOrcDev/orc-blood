@@ -10,6 +10,38 @@ Read this when the game can be won and lost, before you make its models. It come
 5. Bright lines and flat rings as signs everywhere, and a dark panel over half the picture. One ring where a heavy blow is about to land is right.
 6. Haze that turns everything into one pale colour.
 
+## What it is called here
+
+You know a look by another name? Find its row: `orc help puddles` prints it. It also says what the engine doesn't have, so that you don't search for it.
+
+| Also called | Here | Read |
+|---|---|---|
+| wet asphalt, wet street, wet road, wetness, puddle, slick floor, neon reflection, screen space reflection, SSR | `p.wet = .Some(kit.Wet { level: 0.0, much: 0.4 })`: one flat floor that mirrors what stands on it, but no `p.sign` and no sprites | `engine/kit/README.md`, "Wet floor" |
+| rain, storm, thunderstorm, snowfall, blizzard, weather | `kit.weather(seed)`, `sky.set(.Rain, 600)`; it wets the floor by itself | `engine/kit/README.md`, "Weather" |
+| volumetric light, volumetric lighting, volumetric fog, god ray, light shaft, sunbeam, light beam, crepuscular ray, dusty air | `p.beams = .Some(kit.Beams { much: 0.15, reach: 18.0 })`: sun and moon only, and whatever throws a shadow cuts them | `engine/kit/README.md`, "Light beams" |
+| aerial perspective, atmospheric perspective, atmospheric depth, distance fog, haze, far ridge, mountain, vista | `p.haze`, how far one sees in metres, and `p.horizon`, the colour it fades into | `engine/docs/looks.md`, "Light and air" |
+| ground fog, low fog, valley fog, mist | `p.mist`, `p.mist_level`, `p.mist_high` | `engine/docs/looks.md`, "Light and air" |
+| wear, worn, weathered, patina, aged, grime, dirt, scratch, chipped paint, edge wear | in a model of your own: `at.edge` and `at.open` in `paint`; without a model `stuff: .Rust`, or `.Limestone` with `old: true` | `engine/docs/looks.md`, "A good surface" |
+| bevel, bare metal, painted metal, armour, PBR, metallic, roughness | `metal` and `rough`; `orc make` rounds edges and paints by `at.edge` | `engine/docs/models.md`, `engine/kit/README.md`, "Surfaces" |
+| footprint, tire track, wheel track, trail in snow, snow deformation, decal | `kit.trail(64, 720)` keeps where they are and how old; nothing draws them yet | `engine/kit/README.md`, "Footprints" |
+| water, ocean, sea, lake, coast, beach, shoreline, shallow water, water depth, foam, surf | `p.sea = .Some(kit.Sea { level: 0.0, clear: 2.0, foam: 1.0 })`: colour by depth and foam at the shore; no waves that run up a beach, nothing below the surface, no caustics | `engine/kit/README.md`, "Water" |
+| flashlight, torch, lantern, headlight, spotlight, searchlight | `p.lamp_on(..)` hangs from a hand and `p.lamp_held(..)` turns with it; every lamp shines all round, there is no cone | `engine/kit/README.md`, "Lamps" |
+| night, moonlight, night lighting, dark scene, focal point, warm and cold light, accent light | the column "Night on the ground"; the light at the goal is a `kit.Lamp { casts: true }` | `engine/docs/looks.md`, "Light and air" |
+| gust, wind, swaying grass, meadow, foliage animation | `p.wind = kit.Wind { strong: 0.6 }`, and `sway: 0.12` on what is to move | `engine/kit/README.md`, "Wind" |
+| foliage, grass, ivy, hedge, bush, vegetation | `kit.tuft(..)`, `kit.ivy_along(..)`, `kit.leaves_on(..)` | `engine/kit/README.md`, "Plants" |
+| reflection, environment map, reflection probe, cubemap, IBL | `p.reflect = .Some(kit.Reflect { map: 0 })`; without it metal and glass mirror the sky | `engine/kit/README.md`, "Mirrors" |
+| glass, window pane, transparency | a material with `BLEND` in a model | `engine/kit/README.md`, "Glass" |
+| skybox, HDRI, sky picture | `.sky("evening.jpg")` in `about` | `engine/kit/README.md`, "A painted sky" |
+| sunset, sunrise, golden hour, time of day, day and night | `p.daylight(g.hour, kit.Day {})` | `engine/kit/README.md`, `daylight.blood` |
+| cloud shadow | `p.cloud_shade = .Some(kit.CloudShade { much: 0.45 })` | `engine/kit/README.md`, "Shadows of clouds" |
+| ambient occlusion, SSAO, contact shadow, soft shadow, tone mapping, anti-aliasing | there without asking | `engine/kit/README.md`, "Looks" |
+| bloom, glow, emissive, neon | `glow` on a thing, `p.bloom` for the whole picture | `engine/kit/README.md`, "Surfaces" |
+| colour grading, color grading, LUT, cinematic, mood | `p.vivid`, `p.exposure`; `orc see win --at 9s --match ../target.jpg` compares with a picture | `engine/docs/looks.md`, "A target look" |
+| stylized, painterly, hand painted | `p.painted_light = true`; there are no drawn outlines and no toon light | `engine/kit/README.md`, "Painted light" |
+| particle, spark, ember, smoke, dust, explosion | `p.burst(..)`, `p.stream(..)`, `p.motes(..)` | `engine/kit/README.md`, "Sparks, smoke, dust, trails" |
+| depth of field, motion blur, vignette, lens flare, film grain | not here | |
+| realistic, realism, better graphics, better lighting, AAA, flat, finished | no switch: name the ONE thing that the picture lacks, then find its row | `engine/docs/looks.md`, from the top |
+
 ## 1. Few things, but well made
 Write a list of what fills the picture most and longest: what the player steers, what stands against them, the ground, and the two or three largest things around. These three to five get nearly all the work. Everything else is small, far away, or left out. Twenty kinds of things with a little work each look worse than five good ones. If you were asked for plenty, build the most important part of it well, and say what you left out.
 
