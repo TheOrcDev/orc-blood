@@ -88,11 +88,24 @@ test('the way back of an upgrade touches only what an upgrade changes', () => {
     fs.writeFileSync(path.join(aside, 'state.json'), state);
     const { code, text } = orc(p.game, 'upgrade', '--back');
     assert.notEqual(code, 0, text);
-    assert.match(text, /names something that no upgrade changes/);
+    assert.match(text, /holds something that no upgrade writes/);
     // nothing at all was done before it was found
     assert.equal(fs.readFileSync(path.join(aside, 'state.json'), 'utf8'), state);
     for (const f of ['engine/now', 'AGENTS.md']) assert.equal(fs.readFileSync(p.file(f), 'utf8'), 'now');
     p.untouched();
+  }
+});
+test('the way back also ends well when nobody noted from which engine it came', () => {
+  for (const from of [null, 5, { version: 5, commit: {} }]) {
+    const p = place(), aside = p.file('.orc/before-upgrade');
+    fs.mkdirSync(path.join(aside, 'engine'), { recursive: true });
+    fs.mkdirSync(p.file('engine'));
+    fs.writeFileSync(path.join(aside, 'engine/old'), 'old');
+    fs.writeFileSync(path.join(aside, 'state.json'), JSON.stringify({ state: 'swapping', pid: 999999999, from, small: {} }));
+    const { code, text } = orc(p.game, 'upgrade', '--back');
+    assert.equal(code, 0, text);
+    assert.match(text, /The game has its engine from before again\./);
+    assert.deepEqual(fs.readdirSync(p.file('engine')), ['old']);
   }
 });
 test('what would steer a terminal is shown as ?', () => {
