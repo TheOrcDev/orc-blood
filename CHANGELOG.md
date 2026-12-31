@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
+
 ## 0.9.0 (2026-12-31)
 
 ### Breaks

@@ -34,7 +34,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, `p.wind.at(ears, p.time)` |
 | `clouds.blood` | Shadows of clouds that drift over the land | `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })` |
 | `painted.blood` | A painted sky that the game brings | `kit.about("Meadow").sky("evening.jpg")`, `p.painted.yaw = kit.yaw_of(p.sun)` |
-| `shots.blood` | Camera shot queue with cut or glide, a smooth path through all keys and jump-free hand-back | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.seen(cam, p.between, p.calm)` |
+| `shots.blood` | Cuts, glides, looking around and chasing a moving target | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.step_looking(cam, anchor, look_x, look_y)`, `director.chase(name, eye, target, lens, land_steps)`, `director.skip(20)`, `director.seen(cam, p.between, p.calm)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))`, `p.label(at, 3.0, gold, "Chest")`. For a lamp on a ship, `ship.point(socket)` stretches the local point by the ship's size, turns it and adds the ship's place. On a held thing the result is relative to the joint. |
 | `panel3d.blood` | Buttons on a sign | `kit.Panel3d`, `kit.PanelHit`, `kit.PanelButton`, `kit.panel3d(at, turn, wide, high)`, `panel.button`, `panel.set_label`, `panel.set_enabled`, `panel.hit`, `panel.step`, `panel.draw` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
@@ -410,6 +410,12 @@ for c in crates {
 - `h.hits` is for sound and dust: what struck what (`kit.HEAP_FLOOR` is the floor), where, how fast and how hard. `h.presses()` tells what weighs on what, `h.ray(from, way, most)` which part a shot meets.
 - Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
 - A slab that leans less than two degrees past its edge may fall asleep there.
+
+## Looking around during a shot
+
+Set `look_yaw_limit` and `look_tilt_limit` on a shot in radians before playing it. Use `director.step_looking(cam, anchor, i.now.look_x, i.now.look_y)` in place of `step`. Positive input looks right and up.
+
+To follow a moving point call `director.chase("ride", eye, target, 45.0, 20)` instead each step. Keep the same name for a smooth move. Call `director.skip(20)` and resume `step` to glide back. In both cases draw with `director.seen(cam, p.between, p.calm)`.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
