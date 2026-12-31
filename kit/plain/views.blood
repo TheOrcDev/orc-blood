@@ -2,7 +2,7 @@
 /// Only its camera changes. Each gets a frame of its own: writes precede all passes.
 namespace plain
 
-/// From id on: colour, depth, group to read it, frame, frame group, figure group, wear group.
+/// From id on: colour, depth, group to read it, frame, frame group, figure group, harm group.
 priv const VIEW_IDS: u32 = 7
 struct Target { id: u32, size: (u32, u32) }
 @derive(Copy)

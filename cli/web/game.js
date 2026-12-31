@@ -8,7 +8,7 @@ import { Talks, VOICES } from './voice.js';
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_calm', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load', 'orc_tell', 'orc_asks'];
+export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_calm', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load', 'orc_tell', 'orc_asks', 'orc_senses'];
 const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save'], ['orc_tell', 'orc_asks'], ['orc_asks', 'orc_tell']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
@@ -520,6 +520,20 @@ export class Game {
     let v;
     try { v = JSON.parse(text); } catch (e) { throw new GameError(`orc_inspect is not JSON: ${e.message}`, 'See CONTRACT.md for orc_inspect.'); }
     return validateInspect(v);
+  }
+  /** What the game's things say of themselves, for `orc sense`: { things, me, yaw }. A game that says nothing has none. */
+  senses() {
+    if (!this.i.has('orc_senses')) return { things: [] };
+    let v;
+    try { v = JSON.parse(this.i.text('orc_senses', this.h)); } catch (e) { if (e instanceof GameError) throw e; throw new GameError(`orc_senses is not JSON: ${e.message}`, 'See CONTRACT.md for orc_senses.'); }
+    if (v?.wrong) throw new GameError(`what the game says of its things: ${v.wrong}`, 'Look in fn senses of the game.');
+    const place = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite), said = (...all) => all.every((x) => typeof x === 'string'), maybe = (x) => x === undefined || typeof x === 'boolean';
+    const good = Array.isArray(v?.things) && (v.me === undefined || (place(v.me) && Number.isFinite(v.yaw)))
+      && v.things.every((t) => said(t?.name, t?.state) && place(t.at) && Number.isFinite(t.high) && typeof t.secret === 'boolean' && Array.isArray(t.can) && t.can.every((c) => said(c?.verb, c?.lacks) && Number.isInteger(c.action) && Number.isFinite(c.reach) && maybe(c.near)) && maybe(t.meant))
+      && v.things.filter((t) => t.meant).length < 2;
+    if (!good) throw new GameError('orc_senses does not have the form of the contract', 'See CONTRACT.md for orc_senses.');
+    for (const t of v.things) for (const c of t.can) if (!this.about.actions[c.action]) throw new GameError(`"${c.verb}" for "${t.name}" is action ${c.action}, and the game has ${this.about.actions.length}`, 'Give .can(..) the number the action has in about(), counted from 0.');
+    return v;
   }
   /** What is to be there again at the next visit: { text }, empty for nothing, or { wrong } with the reason why it can't be kept. */
   save() {
