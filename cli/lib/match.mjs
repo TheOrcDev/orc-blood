@@ -199,14 +199,14 @@ export function differences(game, target, look = null) {
   const lean = (d) => (d < 0 ? 'colder, more blue' : 'warmer, more orange');
   const lw = G.lit.warmth - T.lit.warmth, sw = G.shade.warmth - T.shade.warmth, skyLean = skies ? G.sky.warmth - T.sky.warmth : 0;
   const pale = g.colour < t.colour, even = skies && Math.abs(dl) < SPAN.light && Math.abs(skyLean) < 5;
-  // The same sky and the same brightness, but colder and paler in the light and in the shade, or warmer and fuller: that is no other sun, which leaves the shade as it is.
-  const veil = lw > 0 && !pale && veiled ? [hazier()] : even && lw * sw > 0 && Math.abs(sw) > 0.4 * Math.abs(lw) && lw > 0 === !pale ? [set('p.shade', lw > 0 ? 'up: more light from everywhere takes the warmth away' : 'down: less light from everywhere leaves the sun its warmth', shade, shade === undefined ? null : r2(Math.min(1, Math.max(0.02, shade + (lw > 0 ? 0.15 : -0.12)))))] : [];
+  // The same sky and the same brightness, but colder and paler in the light and in the shade, or warmer and fuller: that is no other sun, which leaves the shade as it is. Only under a blue sky: under an orange one the light from everywhere is warm itself.
+  const veil = lw > 0 && !pale && veiled ? [hazier()] : even && G.sky.warmth < 0 && lw * sw > 0 && Math.abs(sw) > 0.4 * Math.abs(lw) && lw > 0 === !pale ? [set('p.shade', lw > 0 ? 'up: more light from everywhere takes the warmth away' : 'down: less light from everywhere leaves the sun its warmth', shade, shade === undefined ? null : r2(Math.min(1, Math.max(0.02, shade + (lw > 0 ? 0.15 : -0.12)))))] : [];
   add('warmth of the light', 'the lit parts', SPAN.litWarmth, G.lit.warmth, T.lit.warmth, `What is lit is ${lean(lw)}`, dark ? [set('the lamps\' `color`', `${lw < 0 ? 'warmer' : 'colder'}${look.lamp === undefined ? '' : ', here the strongest one\'s: turn the others the same way'}`, now(look.lamp), toward(look.lamp, G.lit, T.lit)), set('the things\' `color`', `${lw < 0 ? 'warmer' : 'colder'}, where the lamps no longer move it`)] : [
     ...veil, set('p.sun_color', lw < 0 ? 'warmer' : 'colder', now(look?.sunColor), toward(look?.sunColor, G.lit, T.lit)),
     ...(Math.abs(skyLean) > SPAN.skyWarmth && skyLean * lw > 0 ? [set('p.horizon', `${lw < 0 ? 'warmer' : 'colder'}, for its light falls on everything`, now(look?.horizon), toward(look?.horizon, G.low, T.low, false))] : []),
     set('p.daylight', `an hour nearer to ${lw < 0 ? 'sunset' : 'noon'}, if the game sets its light with it`)]);
   add('warmth of the shade', 'the shaded parts', SPAN.shadeWarmth, G.shade.warmth, T.shade.warmth, `Your shade is ${lean(sw)}`, [
-    set('p.sky', `${sw < 0 ? 'less blue' : 'bluer'}, for the sky lights the shade`, now(look?.sky), toward(look?.sky, G.shade, T.shade))]);
+    set('p.sky', `${sw < 0 ? 'less blue' : 'bluer'}, for the sky lights the shade; the sky itself changes with it`, now(look?.sky), toward(look?.sky, G.shade, T.shade))]);
   const dt = g.tint - t.tint;
   // A deep blue, as nights have it, is cold and pink at once in these numbers, and nobody would call it pink.
   const deep = [t, g][dt < 0 ? 0 : 1].warmth < -5;
@@ -290,6 +290,6 @@ export function matchLines(m) {
   const good = m.differences.filter((d) => d.off <= 1).map((d) => (d.off > 0.5 ? `${d.what} (${signed(d)})` : d.what));
   if (good.length) lines.push(`  near already: ${good.join(', ')}`);
   for (const n of m.notes) lines.push(`  ${n}`);
-  lines.push(m.near ? '  It compares mood, not content. Now look at the picture: whether it looks good, only an eye can say.' : '  Change the first one or two, look at the picture, and run it again: one setting moves several of these.');
+  lines.push(m.near ? `  ${over.length ? 'What is listed above may stay as it is. ' : ''}It compares mood, not content. Now look at the picture: whether it looks good, only an eye can say.` : '  Change the first one or two, look at the picture, and run it again: one setting moves several of these. "Or" means one of them, not both.');
   return lines;
 }

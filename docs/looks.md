@@ -192,10 +192,10 @@ It names what differs, the biggest first, with the number of both pictures and t
 1. **Choose a moment and a camera like the target's:** as much sky, as much ground, as much far away. Then keep both.
 2. Change the first one or two, run it again, and look at the picture each time. One setting moves several numbers, so never change all at once. A proposed value is a first guess and not the answer.
 3. It doesn't remember the last run. When a number hardly moved after one step, don't take the same step again: go to the setting behind "or", or to the next point.
-4. Stop at "near enough", or when the number no longer falls. A game with other things in it doesn't get to 0, and doesn't need to.
+4. Points that name only the things' `color` stay, if only the light is to change. Stop at "near enough", or when the number no longer falls. A game with other things in it doesn't get to 0, and doesn't need to.
 5. What sets the light may stand in more than one place: `p.daylight(..)` and a scene of its own set all of these at once. Change them where they are set last, or change the hour.
 
-How it looks: brightness goes from 0 black to 100 white. Warmth is below 0 for blue and above 0 for orange, tint below 0 for green and above 0 for pink. It takes the sky, what stands far away, the middle, the ground, the lit parts and the shaded parts each by themselves, for a target never shows the same scene. "Near" is as near as two cameras in one scene mostly are to each other. Words on top of the game's picture don't count, but words in the target do: cut them off.
+How it looks: brightness goes from 0 black to 100 white. Shadow depth is the brightness of the darkest tenth and contrast that of the brightest tenth, both after the two pictures are made equally bright: a higher shadow depth means paler shadows. Warmth is below 0 for blue and above 0 for orange, tint below 0 for green and above 0 for pink. It takes the sky, what stands far away, the middle, the ground, the lit parts and the shaded parts each by themselves, for a target never shows the same scene. "Near" is as near as two cameras in one scene mostly are to each other. Words on top of the game's picture don't count, but words in the target do: cut them off.
 
 **What it can't do:**
 - **It compares mood, not content.** It doesn't know what is in the two pictures. A green wood and a grey street stay apart in colour whatever the light does; then the things' `color` is meant, or the target is the wrong one.
