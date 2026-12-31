@@ -12,6 +12,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `fn senses` in `impl kit.Game` lets things say what they are, their state and what one can do with them: `s.thing(kit.sensed("cellar door", DOOR, 2.0).is_now("closed").can("open", USE, 1.5))`. Then `orc sense --do "open cellar door"` goes there and does it. A game without it plays as before. `game/web.blood` has one export more, `orc_senses`: `orc upgrade` shows it.
 - `mesh.called("bridge")` names a shape of your own for `orc sense` and `orc speed --prices`, which said `shape 0` before.
+- `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
+
+### Mended
+
+- `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
 
 ## 0.10.0 (2026-12-31)
 
