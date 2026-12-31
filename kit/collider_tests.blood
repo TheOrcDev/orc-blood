@@ -95,37 +95,39 @@ fn same_as_all(g: Heightfield, r: Ray, radius: f32, most: f32) -> bool {
     assert q.best == all.best && q.limit == all.limit && q.tried <= all.tried
     q.best.is_some()
 }
-test "a ray that keeps to the cells below it finds what a look at all of them finds" {
-    let rng = std.rand.seeded(4200)
+/// Many rays over one field. A test for each field, because all in one take longer on a busy computer than a test may.
+fn same_over(seed: u64, origin: Vec3, cell: f32, steep: f32) {
+    let rng = std.rand.seeded(seed)
     let (hits, misses) = (0u64, 0u64)
-    for (origin, cell, steep) in [(Vec3 {}, 1.0f32, 1.5f32), (vec3(-7.3, 2.0, 911.7), 0.37, 0.8), (vec3(-4000.0, -3.0, 2500.0), 6.1, 40.0)] {
-        let values: Vec<f32> = []
-        for _ in 0..840u64 { values.push(rng.range_f32(0.0, steep)) }
-        let .Some(g) = heightfield(origin, cell, 28, 30, values, Surface {}) else { assert false ; return }
-        // a place over, in or beside the field; and one on the line between two cells
-        let (wide, deep) = (27.0 * cell, 29.0 * cell)
-        for k in 0..700u64 {
-            let from = origin.plus(vec3(rng.range_f32(-0.3, 1.3) * wide, rng.range_f32(-0.5, 2.0) * steep, rng.range_f32(-0.3, 1.3) * deep))
-            let to = origin.plus(vec3(rng.range_f32(-0.3, 1.3) * wide, rng.range_f32(-0.5, 1.5) * steep, rng.range_f32(-0.3, 1.3) * deep))
-            let i = (k % 28).to_f32()
-            let j = (k * 7 % 30).to_f32()
-            let edge = origin.plus(vec3(i * cell, from.y - origin.y, j * cell))
-            let tilt = rng.range_f32(-1.0, 0.2)
-            for r in [
-                ray_to(from, to), ray(from, DOWN), ray(edge, DOWN), ray(from, vec3(0.0, tilt, 1.0)), ray(from, vec3(-1.0, tilt, 0.0)),
-                // along the edges of cells, and along their diagonals
-                ray(edge, vec3(1.0, tilt, 0.0)), ray(edge, vec3(0.0, tilt, -1.0)), ray(edge, vec3(1.0, tilt, 1.0)), ray(edge, vec3(-1.0, tilt, -1.0)), ray(edge, vec3(1.0, tilt, -1.0)),
-                // nearly along an axis, and nearly level
-                ray(from, vec3(1.0, tilt, 0.00001)), ray(from, vec3(-0.0001, tilt, 1.0)), ray(from, vec3(to.x - from.x, -0.001 * cell, to.z - from.z)),
-            ] {
-                for (radius, most) in [(0.0f32, 2.5 * wide), (0.4, 2.5 * wide), (0.0, std.f32.INFINITY), (0.4 * cell, cell)] {
-                    if same_as_all(g, r, radius, most) { hits += 1 } else { misses += 1 }
-                }
+    let values: Vec<f32> = []
+    for _ in 0..840u64 { values.push(rng.range_f32(0.0, steep)) }
+    let .Some(g) = heightfield(origin, cell, 28, 30, values, Surface {}) else { assert false ; return }
+    // a place over, in or beside the field; and one on the line between two cells
+    let (wide, deep) = (27.0 * cell, 29.0 * cell)
+    for k in 0..700u64 {
+        let from = origin.plus(vec3(rng.range_f32(-0.3, 1.3) * wide, rng.range_f32(-0.5, 2.0) * steep, rng.range_f32(-0.3, 1.3) * deep))
+        let to = origin.plus(vec3(rng.range_f32(-0.3, 1.3) * wide, rng.range_f32(-0.5, 1.5) * steep, rng.range_f32(-0.3, 1.3) * deep))
+        let i = (k % 28).to_f32()
+        let j = (k * 7 % 30).to_f32()
+        let edge = origin.plus(vec3(i * cell, from.y - origin.y, j * cell))
+        let tilt = rng.range_f32(-1.0, 0.2)
+        for r in [
+            ray_to(from, to), ray(from, DOWN), ray(edge, DOWN), ray(from, vec3(0.0, tilt, 1.0)), ray(from, vec3(-1.0, tilt, 0.0)),
+            // along the edges of cells, and along their diagonals
+            ray(edge, vec3(1.0, tilt, 0.0)), ray(edge, vec3(0.0, tilt, -1.0)), ray(edge, vec3(1.0, tilt, 1.0)), ray(edge, vec3(-1.0, tilt, -1.0)), ray(edge, vec3(1.0, tilt, -1.0)),
+            // nearly along an axis, and nearly level
+            ray(from, vec3(1.0, tilt, 0.00001)), ray(from, vec3(-0.0001, tilt, 1.0)), ray(from, vec3(to.x - from.x, -0.001 * cell, to.z - from.z)),
+        ] {
+            for (radius, most) in [(0.0f32, 2.5 * wide), (0.4, 2.5 * wide), (0.0, std.f32.INFINITY), (0.4 * cell, cell)] {
+                if same_as_all(g, r, radius, most) { hits += 1 } else { misses += 1 }
             }
         }
     }
-    assert hits > 20000 && misses > 20000
+    assert hits > 5000 && misses > 5000
 }
+test "a ray that keeps to the cells below it finds what a look at all of them finds" { same_over(4200, Vec3 {}, 1.0, 1.5) }
+test "a ray that keeps to the cells below it finds what a look at all of them finds, small cells far from the middle" { same_over(4201, vec3(-7.3, 2.0, 911.7), 0.37, 0.8) }
+test "a ray that keeps to the cells below it finds what a look at all of them finds, large and steep ones" { same_over(4202, vec3(-4000.0, -3.0, 2500.0), 6.1, 40.0) }
 test "a long look over a large field looks at few triangles" {
     let .Some(g) = heightfield(Vec3 {}, 1.0, 257, 257, Vec.filled(66049, 0.0f32), Surface {}) else { assert false ; return }
     let r = ray(vec3(1.0, 2.0, 1.0), vec3(1.0, 0.0, 1.0))
