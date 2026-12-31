@@ -180,6 +180,10 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     p.time = mended(mut why, "time", p.time, 0.0)
     p.haze = mended(mut why, "haze", p.haze, 0.0)
     p.vivid = mended(mut why, "vivid", p.vivid, 0.0)
+    if p.filter is .Some(f) && !(whole(f.vignette) && whole(f.desaturate) && whole(f.tint_mix) && whole(f.night_vision) && whole(f.raindrops)) {
+        complain(mut why, "The picture's `filter` has a strength that is infinite or none at all (NaN). Give each a number from 0 to 1. $WHY")
+        p.filter = .None
+    }
     p.mist = mended(mut why, "mist", p.mist, 0.0)
     p.mist_level = mended(mut why, "mist_level", p.mist_level, 0.0)
     p.mist_high = mended(mut why, "mist_high", p.mist_high, 2.0)
