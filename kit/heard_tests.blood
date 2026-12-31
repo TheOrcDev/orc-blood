@@ -15,6 +15,9 @@ test "heard behind a wall, with the door shut, half open and wide open" {
         assert how.at == .Some(at) && how.pitch == motor.pitch && how.who == motor.who
     }
     assert !s.lines().contains("wrong")
+    let loud = How { loud: 7.0 }
+    assert heard(ear, at, [wall]).from(loud).loud == 0.3
+    assert heard(ear, at, []).from(loud).loud == 7.0
     let quiet = How { below: 400.0, ..motor }
     assert heard(ear, at, [wall]).from(quiet).below == 400.0
     assert heard(ear, at, []).from(quiet) == (How { at: .Some(at), ..quiet })
@@ -27,5 +30,7 @@ test "heard leaves bad numbers for Sound to report" {
     s.play(.Hit, heard(bad, UP, []).from(How {}))
     s.play(.Hit, heard(UP, bad, []).from(How {}))
     s.play(.Hit, heard(UP, UP, [], std.f32.NAN).from(How {}))
-    assert s.lines() == "wrong hit number\nwrong hit number\nwrong hit number\n"
+    let wall = block(Vec3 {}, vec3(4.0, 4.0, 0.2))
+    s.play(.Hit, heard(AHEAD, AHEAD.times(-1.0), [wall]).from(How { loud: std.f32.NAN }))
+    assert s.lines() == "wrong hit number\nwrong hit number\nwrong hit number\nwrong hit number\n"
 }

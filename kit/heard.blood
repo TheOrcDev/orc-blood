@@ -22,7 +22,10 @@ pub fn heard(ear: Vec3, source: Vec3, solids: [Solid], open: f32 = 0.0) -> Heard
 
 /// Set the place, leaving distance and side to the listener. Never open a filter further.
 pub fn Heard.from(h: Heard, how: How) -> How {
+    if !whole(how.loud) || !whole(how.below) { return how }
     let below = how.below
-    if h.below > 0.0 && below.is_finite() && (below <= 0.0 || below > h.below) { below = h.below }
-    How { at: .Some(h.source), loud: how.loud * h.loud, below, ..how }
+    if h.below > 0.0 && (below <= 0.0 || below > h.below) { below = h.below }
+    // Sound limits the original level to one. A louder motor cannot undo the wall.
+    let loud = if h.below > 0.0 { how.loud.clamp(0.0, 1.0) } else { how.loud }
+    How { at: .Some(h.source), loud: loud * h.loud, below, ..how }
 }
