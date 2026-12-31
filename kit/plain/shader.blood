@@ -798,7 +798,7 @@ struct Frame {
   laid: array<vec4f, 16>,
   // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks (beams.wgsl)
   beams: vec4f,
-  // point to keep in sight, relative to the eye, and radius there (zero when off)
+  // point to keep in sight, relative to the eye, and radius there (zero when off). Negative radius gives a screen camera's offset
   see: vec4f,
   // which way the wind blows (x, z), how strong, and how much of that comes in gusts; where the camera is in the world (wind.wgsl)
   wind: vec4f,
@@ -1141,6 +1141,32 @@ fn painted_over(light: vec3f, way: vec3f, fine: bool) -> vec3f {
   let hazy = frame.more.y > 0.0 || frame.ahead.w > 0.0;
   seen = mix(painted_air(way), seen, smoothstep(-0.002, select(0.002, 0.07, hazy), way.y));
   return mix(light, seen, frame.painted[0].x);
+}
+"#
+
+pub const SCREEN_WGSL: str = r#"struct Display {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) @interpolate(flat) light: vec4f,
+}
+@group(1) @binding(0) var feed: texture_2d<f32>;
+@group(1) @binding(1) var smooth_feed: sampler;
+
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) middle: vec4f,
+              @location(1) right: vec4f, @location(2) up: vec4f, @location(3) light: vec4f) -> Display {
+  let x = select(-1.0, 1.0, i == 1u || i == 2u || i == 4u);
+  let y = select(1.0, -1.0, i == 0u || i == 1u || i == 3u);
+  let place = middle.xyz + x * right.xyz + y * up.xyz;
+  return Display(frame.matrix * vec4f(place, 1.0), vec2f(0.5 + x * 0.5, 0.5 - y * 0.5), light);
+}
+
+@fragment fn fs(p: Display) -> @location(0) vec4f {
+  let feed_light = textureSample(feed, smooth_feed, p.uv).rgb;
+  // Fade before the rows grow finer than two pixels and beat against the display.
+  let row = p.uv.y * f32(textureDimensions(feed).y) * 0.25;
+  let lines = p.light.w * (1.0 - smoothstep(0.25, 0.5, fwidth(row)));
+  let scan = 1.0 - lines * (0.5 + 0.5 * cos(row * 6.2831853));
+  return vec4f(min(feed_light * p.light.rgb * scan, vec3f(20000.0)), 1.0);
 }
 "#
 
@@ -2220,7 +2246,8 @@ fn light_at(p: Point) -> vec4f {
   if (kind == OLD_STONE) { s.albedo *= mix(vec3f(0.42, 0.37, 0.28), vec3f(1.0), smoothstep(0.30, 0.92, seen)); }
 
   // the mirror's eye is as far below the floor as the camera is above it
-  let view = normalize(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, in_mirror), 0.0) - p.place);
+  let eye = select(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, in_mirror), 0.0), frame.see.xyz, frame.see.w < 0.0);
+  let view = normalize(eye - p.place);
   // part: wet floor shading =>
   if (frame.wet.y > 0.0 && !in_mirror && abs(p.place.y - frame.wet.x) < 0.03 && normalize(p.normal).y > 0.95) {
     // water stands where the floor is lowest, and in soft spots a few steps wide
@@ -2291,7 +2318,7 @@ fn light_at(p: Point) -> vec4f {
     c += s.albedo * vec3f(1.5, 1.25, 0.35) * sun.sun_light.rgb * (shade * s.occlusion * through / PI);
   }
   // brighter than this the card has no number for
-  return vec4f(min(in_haze(c + shine_of_its_own, p.place), vec3f(20000.0)), 1.0);
+  return vec4f(min(in_haze(c + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), 1.0);
 }
 "#
 

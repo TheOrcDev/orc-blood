@@ -201,6 +201,20 @@ pub struct Line {
     pub fade: f32 = 1.0
 }
 
+/// A live camera view facing +z at rest. Whole sizes and reach in metres.
+@derive(Copy, Eq, Show)
+pub struct Screen {
+    pub at: Vec3
+    pub turn: Turn = Turn {}
+    pub wide: f32 = 0.8
+    pub high: f32 = 0.45
+    pub camera: Camera
+    pub tint: Color = Color { r: 255, g: 255, b: 255 }
+    pub glow: f32 = 1.0
+    pub scanlines: f32 = 0.0
+    pub reach: f32 = 25.0
+}
+
 /// Depth-tested text in 3D space: a cockpit readout, a wall gauge or a door label.
 /// At rest (`Turn {}`) it stands upright facing `+z` (towards a camera looking ahead along `-z`), with right along `+x` and up along `+y`.
 pub struct Sign {
@@ -318,6 +332,7 @@ pub struct Picture {
     pub lines: Vec<Line> = []
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
+    pub screens: Vec<Screen> = []
     /// Depth-tested 3D text panels in the world.
     pub signs: Vec<Sign> = []
     /// Screen-space labels over points in the world, placed into `words` by the stage.
@@ -361,6 +376,9 @@ pub fn Picture.line_on(mut p: Picture, by: Actor, joint: str, at: Vec3, to: Vec3
 pub fn Picture.tether(mut p: Picture, from: End, to: End, width: f32, color: Color, bright: f32) { p.lines.push(Line { from: from.clone(), to: to.clone(), width, color, bright }) }
 /// The line as a spark drawn out between its two ends, once they are places in the world.
 pub fn Line.sprite(l: Line, from: Vec3, to: Vec3) -> Sprite { Sprite { look: .Spark, at: to, tail: from, size: l.width, color: l.color, bright: l.bright, fade: l.fade } }
+/// Draw one of the four nearest visible screens.
+pub fn Picture.screen(mut p: Picture, s: Screen) { p.screens.push(s) }
+
 /// A depth-tested text surface in 3D space: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
 pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
 /// An invisible collision solid to visualize in `orc see --debug solids` and `--inspect`. Ignored in normal rendering.

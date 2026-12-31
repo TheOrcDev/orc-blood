@@ -50,6 +50,13 @@ priv fn odd_held(h: Held) -> str {
 }
 priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear)) }
 priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind)) }
+priv fn valid_screen(s: Screen) -> bool {
+    whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w)
+        && s.wide > 0.0 && whole(s.wide) && s.high > 0.0 && whole(s.high) && s.reach >= 0.0 && whole(s.reach)
+        && s.glow >= 0.0 && whole(s.glow) && s.scanlines >= 0.0 && s.scanlines <= 1.0
+        && odd_camera(s.camera).is_empty() && whole(1.0 / (s.camera.lens * 0.5).tan())
+        && whole(s.wide / s.high) && whole(s.high / s.wide)
+}
 priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
 priv fn odd_bar(b: WorldBar) -> bool { !(whole3(b.at) && whole(b.wide) && whole(b.high) && whole(b.full)) }
 priv fn odd_label(l: Label) -> bool { !(whole3(l.at) && whole(l.size)) }
@@ -138,6 +145,10 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     // one between two places in the world needs no figure
     for l in p.lines { if l.from.by.is_none() && l.to.by.is_none() { p.sprites.push(l.sprite(l.from.at, l.to.at)) } }
     p.lines.retain { l => l.from.by.is_some() || l.to.by.is_some() }
+    for i in 0..p.screens.len() {
+        if !valid_screen(p.screens[i]) { complain(mut why, "Screen $i needs a finite place and turn, positive sizes, nonnegative reach, a valid camera, nonnegative glow and scanlines in 0..1.") }
+    }
+    p.screens.retain { s => valid_screen(s) }
     for i in 0..p.signs.len() {
         let s = p.signs[i]
         if odd_sign(s) { complain(mut why, "Sign $i in the picture stands at ${say(s.at)}, is ${s.wide} by ${s.high} m, size ${s.size} and glow ${s.glow}. $WHY") }

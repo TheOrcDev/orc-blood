@@ -129,6 +129,8 @@ struct Painter {
     reflections: Reflections = Reflections {}
     skies: Skies = Skies {}
     mirror: Mirror = Mirror {}
+    targets: Vec<Target> = []
+    screens_ready: bool = false
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
     /// For each mesh the materials' pictures, by their place in `sets`.
@@ -713,6 +715,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
 
     let (smoke, sparks) = p.sprites(picture)
     let sign_quads = p.build_signs(picture)
+    let more = std.bytes.Bytes.new()
+    let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
+    let screens = p.screens(picture, camera, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more)
     others.send(mut p)
 
     // where the sun doesn't come
@@ -722,8 +727,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     // a sun without light throws no shadow, and the shaders don't look for one then
     let dark = { let l = picture.sun_color.light() ; l.x <= 0.0 && l.y <= 0.0 && l.z <= 0.0 }
     // each look draws only what it can see. The lamps' shadows, and all that was asked of the picture before, go by the full list
-    let more = std.bytes.Bytes.new()
-    let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
     let seen = seen_among(camera, blocks)
     p.thing_count = count_things(seen, whose, picture.things.len())
     if p.want_inspect {
@@ -781,6 +784,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.end_pass()
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
+    for v in screens.1 { p.paint_view(others, v, sky) }
     if mirrors { p.paint_mirror(others, picture, frame.view_of(), in_floor, aspect, floor, sky) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
@@ -792,6 +796,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     p.draw_things(shown, THING)
     others.light(camera, mut p)
+    if screens.0 > 0 { p.show_screens(screens.0) }
     // only where nothing else is
     p.paint_sky(sky)
     p.out.end_pass()

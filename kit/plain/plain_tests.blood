@@ -1518,3 +1518,33 @@ test "no variant of a shader names an input of its corners twice" {
     assert once(cut_shader(open_form(), true), "@location(15) cut: vec2f")
     for code in [THING_WGSL.clone(), cut_shader(THING_WGSL, false)] { assert once(code, "@location(9) surface: vec4f") && once(code, "@location(2) uv: vec2f") }
 }
+
+test "live screens see from their own eye, nearest four first and ties in order" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.Vec3 {} }
+    // No sun passes: each indexed draw belongs to a camera.
+    q.sun_color = kit.rgb(0)
+    let screen = kit.Screen { at: kit.vec3(0.0, 0.0, -5.0), camera: kit.Camera { at: kit.vec3(12.0, 0.0, 0.0) } }
+    q.box(kit.vec3(12.0, 0.0, -3.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFF0000))
+    let base = painted(mut p, q, 640, 360)
+    assert p.targets.is_empty() && !p.screens_ready
+    q.screen(kit.Screen { reach: 4.0, ..screen })
+    q.screen(kit.Screen { at: kit.vec3(20.0, 0.0, -4.0), ..screen })
+    let none = painted(mut p, q, 640, 360)
+    assert of(none, OP_PASS) == of(base, OP_PASS)
+    assert p.targets.is_empty() && !p.screens_ready && of(none, OP_DRAW_INDEXED).is_empty()
+    for z in [8.0f32, 5.0, 2.0, 5.0, 7.0, 3.0] {
+        q.screen(kit.Screen { at: kit.vec3(0.0, 0.0, -z), scanlines: q.screens.len().to_f32() / 8.0, ..screen })
+    }
+    let live = painted(mut p, q, 640, 360)
+    assert p.targets.len() == 4 && p.targets[0].size == (256u32, 256u32)
+    assert of(live, OP_PASS).len() == of(base, OP_PASS).len() + 4
+    assert of(live, OP_DRAW_INDEXED).len() == 4
+    let writes = [w.clone() for w in of(live, OP_WRITE_BUFFER) if w[0] == SCREENS]
+    assert writes.len() == 1
+    let w = writes[0]
+    let start = w.len() - 64
+    assert [std.f32.from_bits(w[start + i * 16 + 15]) * 8.0 for i in 0..4u64] == [4.0f32, 7.0, 3.0, 5.0]
+    assert of(painted(mut p, q, 640, 360), 4).is_empty()
+}
