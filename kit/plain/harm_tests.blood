@@ -1,0 +1,248 @@
+/// Harmed things: that they are drawn as they should be, and that a picture without them is what it always was.
+namespace plain
+
+priv const OP_PIPELINE: u32 = 11
+priv const OP_USE_PIPELINE: u32 = 13
+priv fn harmed_box(at: kit.Vec3) -> kit.Thing { kit.Thing { shape: .Box, at, harm: kit.Harm { burnt: 0.5, embers: 1.0 } } }
+/// A painter whose game says `harms`.
+priv fn ready_for_harm(level: u32) -> Painter { let p = Painter.new(level) ; p.has_harms() ; p.prepare([]) ; p }
+priv fn both_boxes() -> kit.Picture {
+    let q = kit.Picture.new() ; q.camera = from_afar()
+    q.box(kit.vec3(-1.0, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x806040))
+    q.add(harmed_box(kit.vec3(1.0, 0.0, 0.0)))
+    q
+}
+test "each place of the shader that harm changes is there exactly once" {
+    for (at, _) in HARM_CHANGES { assert THING_WGSL.split(at).len() == 2 }
+    let code = harm_shader()
+    for word in ["harmed_by(harm", "s.soft = max(s.soft, harmed.soft)", "harmed.glow", "out.harm = u32("] { assert code.contains(word) }
+}
+/// Its own numbers, of shaders, groups and pipelines.
+priv fn is_of_harm(id: u32) -> bool { let n = id % OWN_LIGHT ; n >= HARM_SHADERS && n < HARM_PIPELINES + 4 }
+priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884 138>136 145>143 152>150 159>157\n") }
+/// A game without the word.
+struct Unharmed {}
+impl kit.Game for Unharmed {
+    fn about() -> kit.About { kit.about("unharmed") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Unharmed {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {}
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+test "a game that doesn't say `harms` has nothing of it, whatever its picture shows" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        assert p.harm_room.text.is_empty() && times(p.out.bytes(), "harmed_by") == 0
+        for _ in 0..3 { for c in painted(mut p, a_picture(), 640, 360) { assert !(c.code < OP_PASS && is_of_harm(c.words[0])) } }
+        for c in painted(mut p, both_boxes(), 640, 360) { assert !(c.code < OP_PASS && is_of_harm(c.words[0])) }
+        assert p.wrong.is_empty()
+    }
+    // it is the game that is asked: also with everything there, in both lights and with a wet floor
+    let (p, nobody) = (ready_for_harm(1), Nobody {})
+    let q = both_boxes()
+    q.wet = .Some(kit.Wet { level: -1.0, much: 0.5 })
+    for painted_light in [false, false, true, true] {
+        q.painted_light = painted_light
+        p.out.clear()
+        paint_game<Unharmed, Nobody>(mut p, mut nobody, q, 640, 360)
+        for c in read(p.out.bytes()) { assert !((c.code < OP_PASS || c.code == OP_USE_PIPELINE) && is_of_harm(c.words[0])) }
+    }
+    assert p.harm_room.made == 0 && p.wrong.is_empty()
+}
+test "one that says it draws its first picture first, and has the shaders made beside the second" {
+    let p = ready_for_harm(1)
+    assert times(p.out.bytes(), "harmed_by") == 0
+    for c in painted(mut p, a_picture(), 640, 360) { assert !(c.code < OP_PASS && is_of_harm(c.words[0])) }
+    assert p.harm_room.made == 0
+    assert makes(mut p, a_picture()) == [0] && lines(p) == 1
+    assert makes(mut p, a_picture()).is_empty() && lines(p) == 0
+    // and so nothing is made any more when it burns
+    let all = painted(mut p, both_boxes(), 640, 360)
+    assert of(all, OP_PIPELINE).is_empty() && lines(p) == 0 && p.wrong.is_empty()
+    assert ([c.words[0] for c in all if c.code == OP_USE_PIPELINE]).contains(HARM_PIPELINES)
+}
+test "the shader that draws a harmed thing meanwhile takes the row off its roughness, and only in a game with harm" {
+    assert THING_WGSL.split(ROW_AT).len() == 2
+    assert harm_shader().contains(ROW_OFF) && !harm_shader().contains(ROW_AT)
+    let (plain_, with) = (Painter.new(1), Painter.new(1))
+    with.has_harms()
+    assert plain_.thing_text() == THING_WGSL && with.thing_text().contains(ROW_OFF) && !with.thing_text().contains(ROW_AT)
+}
+test "what the first picture shows harmed is made at once" {
+    let p = ready_for_harm(1)
+    assert makes(mut p, both_boxes()) == [0] && lines(p) == 0 && times(p.out.bytes(), "fn harmed_by") == 1
+    assert makes(mut p, both_boxes()).is_empty() && p.wrong.is_empty()
+}
+test "a harmed thing stands in the light and the shadow like any other, drawn apart from those of its shape" {
+    let p = ready_for_harm(0)
+    let all = painted(mut p, both_boxes(), 640, 360)
+    let uses = [c.words[0] for c in all if c.code == OP_USE_PIPELINE]
+    assert (uses.view_of().find_index { u => u == HARM_PIPELINES }).is_some()
+    // two boxes, each once in the shadow, before the light and in the light
+    let boxes = of(all, OP_DRAW_INDEXED)
+    let many = 0u32
+    for d in boxes { assert d[1] == 1 ; many += 1 }
+    assert many >= 4 && many % 2 == 0
+}
+/// Which of the four pipelines for harmed things this picture makes.
+priv fn makes(mut p: Painter, q: kit.Picture) -> Vec<u32> {
+    [w[0] - HARM_PIPELINES for w in of(painted(mut p, q, 640, 360), OP_PIPELINE) if w[0] >= HARM_PIPELINES && w[0] < HARM_PIPELINES + 4]
+}
+test "each pipeline is made once, and the mirror's when there is a mirror" {
+    // the low level has no mirror in a wet floor
+    let p = ready_for_harm(1)
+    let puddles = both_boxes()
+    puddles.wet = .Some(kit.Wet { level: -1.0, much: 0.5 })
+    assert makes(mut p, both_boxes()) == [0]
+    assert makes(mut p, puddles) == [2] && lines(p) == 1
+    assert makes(mut p, puddles).is_empty() && p.wrong.is_empty()
+}
+test "a monitor's camera sees harmed things too, with a pipeline and groups of its own" {
+    // the low level has no wet floor's mirror, so the second one is for the monitor alone
+    let p = ready_for_harm(0)
+    let q = both_boxes()
+    assert makes(mut p, q) == [0]
+    q.screen(kit.Screen { at: kit.vec3(0.0, 0.0, 4.0), camera: from_afar() })
+    assert makes(mut p, q) == [2] && lines(p) == 1 && p.targets.len() == 1
+    let all = painted(mut p, q, 640, 360)
+    assert ([c.words[0] for c in all if c.code == OP_USE_PIPELINE]).contains(HARM_PIPELINES + 2)
+    assert of(all, 14).any({ g => g[0] == 0 && g[1] == SCREEN_TARGETS + 6 })
+    // more rows than there was room for: every group is made anew, each only once
+    for i in 0..40u64 { q.add(harmed_box(kit.vec3(0.0, i.to_f32() * 0.1, 0.0))) }
+    let groups = [g[0] for g in of(painted(mut p, q, 640, 360), 10)]
+    for id in [HARM_GROUP, HARM_MIRROR_GROUP, SCREEN_TARGETS + 6] { assert [g for g in groups if g == id].len() == 1 }
+    assert of(painted(mut p, q, 640, 360), 10).is_empty() && p.wrong.is_empty()
+}
+test "a model that is seen from both sides has its own pipeline ready before it is harmed" {
+    let p = ready_for_harm(1)
+    let m = a_model()
+    for i in 0..m.materials.len() { m.materials[i].double_sided = true }
+    p.model(0, m)
+    let _ = makes(mut p, a_picture())
+    assert makes(mut p, a_picture()) == [0, 1]
+}
+test "leaves with a year keep their own shaders when their tree is harmed" {
+    let p = ready_for_harm(1)
+    let _ = painted(mut p, a_picture(), 640, 360)
+    p.models.push([p.mesh_at(.Box, 0)])
+    let mesh = p.mesh_at(.Box, 0).to_u64()
+    assert p.takes_harm(mesh)
+    p.leafy[mesh] = true
+    p.season_pipelines()
+    assert !p.takes_harm(mesh)
+    let uses = [c.words[0] for c in painted(mut p, both_boxes(), 640, 360) if c.code == OP_USE_PIPELINE]
+    assert uses.contains(LEAVES + THING) && !uses.contains(HARM_PIPELINES)
+}
+test "harmed things are lit like the rest of the picture, in painted light too" {
+    for opens_painted in [false, true] {
+        let p = Painter.new(1)
+        p.has_harms()
+        p.own_light.first = opens_painted
+        p.prepare([])
+        let q = both_boxes()
+        q.painted_light = opens_painted
+        let own = if opens_painted { OWN_LIGHT } else { 0u32 }
+        let first = painted(mut p, q, 640, 360)
+        assert of(first, OP_PIPELINE).len() == 1 && of(first, OP_PIPELINE)[0][0] == own + HARM_PIPELINES
+        assert ([c.words[0] for c in first if c.code == OP_USE_PIPELINE]).contains(own + HARM_PIPELINES)
+        // the other light: its own one is made beside the game, drawn with the first one meanwhile
+        q.painted_light = !opens_painted
+        let other = OWN_LIGHT - own
+        let second = painted(mut p, q, 640, 360)
+        assert ([w[0] for w in of(second, OP_PIPELINE)]).contains(other + HARM_PIPELINES)
+        let uses = [c.words[0] for c in second if c.code == OP_USE_PIPELINE]
+        assert uses.contains(other + HARM_PIPELINES) && !uses.contains(own + HARM_PIPELINES)
+        assert times(p.out.bytes(), if opens_painted { "// beside: +90000\n// meanwhile" } else { "// beside: -90000\n// meanwhile" }) == 0
+        // one that comes only now is made for both
+        q.wet = .Some(kit.Wet { level: -1.0, much: 0.5 })
+        let third = [w[0] for w in of(painted(mut p, q, 640, 360), OP_PIPELINE)]
+        assert third.contains(HARM_PIPELINES + 2) && third.contains(OWN_LIGHT + HARM_PIPELINES + 2)
+        assert of(painted(mut p, q, 640, 360), OP_PIPELINE).is_empty() && p.wrong.is_empty()
+    }
+}
+test "its row stands above its roughness, and the first row is empty" {
+    let b = std.bytes.Bytes.new()
+    assert thing_bytes_with(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, rough: 0.25 }, kit.Vec3 {}, 3) && float(b.view_of(), 16) == 6.25
+    let p = ready_for_harm(0)
+    let rows = of_id(painted(mut p, both_boxes(), 640, 360), HARMS)
+    assert p.harm_room.count == 2 && !rows.is_empty()
+    let r = std.bytes.Bytes.new()
+    assert harm_bytes(mut r, kit.Thing { shape: .Box, at: kit.Vec3 {}, seed: 1027, harm: kit.Harm { burnt: 7.0, wet: 0.5, from: kit.vec3(1.0, 2.0, 3.0), reach: 1.5 } }, 4) && r.len() == HARM_BYTES.to_u64()
+    assert float(r.view_of(), 0) == 1.0 && float(r.view_of(), 2) == 0.5 && float(r.view_of(), 6) == 3.0 && float(r.view_of(), 7) == 1.5 && float(r.view_of(), 8) == 4.0 && float(r.view_of(), 9) == 3.0
+}
+test "the row takes no bit of the two packed numbers, which are full" {
+    let t = kit.Thing { shape: .Box, at: kit.vec3(1.0, 2.0, 3.0), rough: 0.25, seed: 1023, stuff: .Wood, sway: 0.5, shaded: false, opens: true }
+    let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    assert thing_bytes(mut a, t, kit.Vec3 {}) && thing_bytes_with(mut b, t, kit.Vec3 {}, MOST_HARMED - 1)
+    for i in 0..20u64 { assert i == 16 || word(a.view_of(), i) == word(b.view_of(), i) }
+    // and the largest row still leaves the roughness as fine as the eye sees it
+    assert (float(b.view_of(), 16) - ((MOST_HARMED - 1) * 2).to_f32() - 0.25).abs() < 0.001
+}
+test "the relief of harm is worked out before anything is thrown away, from names that are there" {
+    // a slope from pixel to pixel may only be taken where all pixels come by, or cards refuse the shader; no test here has a card
+    let code = harm_shader()
+    let light = code.split("fn light_at(")[1]
+    let parts = light.split("if (hidden(p)) { return vec4f(0.0); }")
+    assert parts.len() == 2 && parts[0].contains("harmed_by(harm") && parts[0].contains("dpdxFine(harmed.high)") && parts[1].contains("harmed.tint")
+    let before = parts[0].split("let harm = harms[p.harm];")[0]
+    for name in ["let across =", "let down =", "let within_right =", "let within_down =", "let eye =", "let in_mirror =", "let more =", "let kind =", "let long =", "let near =", "let fine =", "let most =", "var n ="] { assert before.contains(name) || before.contains(name.replace("let ", "; let ")) }
+    assert parts[1].split("harmed.tint")[0].contains("var s: Surface;")
+}
+test "every number of a harm is looked at before it is cut to size" {
+    let none = std.f32.NAN
+    for w in [kit.Harm { burnt: none }, kit.Harm { burnt: 1.0, embers: none }, kit.Harm { wet: none }, kit.Harm { frost: none }, kit.Harm { burnt: 1.0, reach: none }, kit.Harm { burnt: 1.0, from: kit.vec3(none, 0.0, 0.0) }] {
+        let b = std.bytes.Bytes.new()
+        assert w.shows() && !harm_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: w }, 0) && b.len() == 0
+        let p = ready_for_harm(0)
+        let q = kit.Picture.new() ; q.camera = from_afar()
+        q.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: w })
+        let _ = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("harm of thing number 0")
+    }
+}
+test "a harm that is no number is told and does no harm" {
+    let p = ready_for_harm(0)
+    let q = kit.Picture.new() ; q.camera = from_afar()
+    q.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: kit.Harm { burnt: 0.5, reach: std.f32.INFINITY } })
+    let _ = painted(mut p, q, 640, 360)
+    assert p.wrong.contains("harm of thing number 0")
+}
+test "a material's name says how it burns" {
+    assert harm_stuff("Larch_Wood") == 4 && harm_stuff("iron.002") == 5 && harm_stuff("hide") == 11 && harm_stuff("tusk") == TUSK && harm_stuff("Material") == 0
+    assert harm_stuff("cord") == 11 && harm_stuff("reed") == 13 && harm_stuff("clay") == 1 && harm_stuff("granite_stone") == 1
+}
+test "thousands of harmed things stay within their rows" {
+    let p = ready_for_harm(0)
+    let q = kit.Picture.new() ; q.camera = from_afar()
+    for i in 0..5000u64 { q.add(harmed_box(kit.vec3(0.0, 0.0, i.to_f32() * -0.01))) }
+    let _ = painted(mut p, q, 640, 360)
+    assert p.harm_room.count == MOST_HARMED && p.wrong.is_empty()
+}
+test "what a model has without pictures is still what its names say, when they all say the same" {
+    let m = a_model()
+    for i in 0..m.materials.len() { m.materials[i].name = "hide.00$i" }
+    assert harm_plain(m) == 11
+    let p = ready_for_harm(0)
+    p.harm_names(m)
+    p.model(0, m)
+    assert p.stuffs[p.models[0][0].to_u64()] == 11
+    let two = paint([1.0, 1.0, 1.0], 0.5, 1.0, [0.0, 0.0, 0.0])
+    two.name = "iron"
+    m.materials.push(two)
+    assert harm_plain(m) == 0
+}
+test "a model's grain stays upright however it turns, and a board's lies along it" {
+    // three sides of the same length differ in their last digit once it is turned
+    assert HARM_WGSL.contains("h.y * 1.001 >= max(h.x, h.z)") && harm_shader().contains("grain_of(p.half_size)")
+}
+test "the table of chance is the same every time, and no number comes much more often than another" {
+    let t = harm_table()
+    assert t.len() == 65536 && t == harm_table()
+    let sum: u64 = 0
+    for v in t { sum += v.to_u64() }
+    assert sum / 65536 >= 126 && sum / 65536 <= 128
+}
