@@ -30,6 +30,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- On a phone, `.thumbs` no longer brings a stick when each direction has a key of its own there. The stick took every finger on the left half of the screen, so a game that aims with one couldn't hit anything there. A game that wants stick and direction keys together leaves one direction out of `.thumbs`.
 - A walker who crouches on a ladder or a rappel stays on it.
 
 ## 0.9.0 (2026-12-31)
