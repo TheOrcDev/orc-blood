@@ -58,3 +58,21 @@ test "world bars take the nearest sixteen and keep call order in a half metre ba
     }
     assert p.words.lines() == expected.lines()
 }
+
+test "the last bar of a high stack finds the room above it" {
+    let ink = rgb(0x885533)
+    let (p, q) = (Picture.new(), Picture.new())
+    p.camera = camera(Vec3 {}, AHEAD, 90.0)
+    q.camera = p.camera
+    // fifteen from the top down, close together
+    for i in 0..15u32 {
+        let at = vec3(0.0, 2.0 - i.to_f32() * 0.31, -10.0)
+        p.bar_at(at, 8.0, 1.0, 0.5, ink)
+        q.bar_at(at, 8.0, 1.0, 0.5, ink)
+    }
+    // and one more behind the lowest
+    p.bar_at(vec3(0.0, -2.34, -10.0), 8.0, 1.0, 0.5, ink)
+    p.place_world_hud(1.0)
+    q.place_world_hud(1.0)
+    assert p.words.lines().starts_with(q.words.lines()) && p.words.lines().len() > q.words.lines().len()
+}

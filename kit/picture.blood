@@ -457,13 +457,15 @@ priv fn Picture.place_rows(mut p: Picture, aspect: f32, bars: bool, mut taken: V
         top[j] = cand
     }
     for s in top {
+        // each try passes one neighbour at least, and names and bars together may stand higher than twelve
+        let tries = if bars { taken.len().to_u32() + 1 } else { 12u32 }
         let (wide, high) = (s.wide, s.high)
         let max_x = (half_w - wide * 0.5 - 1.0).max(0.0)
         let max_y = (half_h - high * 0.5 - 1.0).max(0.0)
         let cx = s.cx.clamp(-max_x, max_x)
         let base_y = s.cy.clamp(-max_y, max_y)
         let up_y = base_y
-        for _ in 0..12u32 {
+        for _ in 0..tries {
             let moved = false
             for (tx, ty, tw, th) in taken {
                 if (tx - cx).abs() < (tw + wide) * 0.5 + 0.6 && (ty - up_y).abs() < (th + high) * 0.5 + 0.5 {
@@ -476,7 +478,7 @@ priv fn Picture.place_rows(mut p: Picture, aspect: f32, bars: bool, mut taken: V
         let cy = up_y
         if up_y < -max_y {
             let down_y = base_y
-            for _ in 0..12u32 {
+            for _ in 0..tries {
                 let moved = false
                 for (tx, ty, tw, th) in taken {
                     if (tx - cx).abs() < (tw + wide) * 0.5 + 0.6 && (ty - down_y).abs() < (th + high) * 0.5 + 0.5 {
@@ -488,7 +490,7 @@ priv fn Picture.place_rows(mut p: Picture, aspect: f32, bars: bool, mut taken: V
             }
             if down_y <= max_y { cy = down_y } else { continue }
         }
-        // A stack of bars and labels can be deeper than the twelve attempts.
+        // Whatever the tries came to, a bar never lies on a name or another bar.
         if bars {
             let free = true
             for (tx, ty, tw, th) in taken {
