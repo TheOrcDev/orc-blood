@@ -113,6 +113,8 @@ function voiceOf(ctx, buffer, dest) {
   if (side) { gain.connect(side); side.connect(dest); } else gain.connect(dest);
   return { source, gain, dull, side };
 }
+/** How high a filter reaches here, in Hz. A headset may give a page only 16,000 numbers a second, and nothing reaches higher than half of them. */
+const highest = (ctx) => ctx?.sampleRate * 0.49 || 20000;
 function filtersOf(ctx, v, to) {
   if (to.above !== undefined && !v.high) {
     v.high = ctx.createBiquadFilter();
@@ -126,7 +128,7 @@ function filtersOf(ctx, v, to) {
     v.peak = ctx.createBiquadFilter();
     Object.assign(v.peak, { type: 'peaking' });
     v.peak.gain.value = 0;
-    v.peak.frequency.value = to.ring;
+    v.peak.frequency.value = Math.min(to.ring, highest(ctx));
     v.peak.Q.value = to.narrow;
     const before = v.high ?? v.source;
     before.disconnect();
@@ -136,8 +138,7 @@ function filtersOf(ctx, v, to) {
 }
 /** All of a voice but its loudness, by `turn(param, value, seconds it takes)`. */
 function shape(v, to, turn) {
-  // A headset may give a page only 16,000 numbers a second, and no filter reaches higher than half of them.
-  const top = v.source.context?.sampleRate * 0.49 || 20000, within = (hz) => Math.min(hz, top);
+  const top = highest(v.source.context), within = (hz) => Math.min(hz, top);
   turn(v.source.playbackRate, to.pitch, BEND);
   turn(v.dull.frequency, within(unmirrored(to.open, v.source.buffer, to.pitch)), TURN);
   turn(v.side?.pan, to.side, TURN);
