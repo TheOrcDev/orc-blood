@@ -47,7 +47,7 @@ Blood drops the `@export`s of a fetched package, so they stand in a small entry 
 - `mouse`: `none`; `look`, then the page takes the mouse and `look_x`, `look_y` are the radians it turned in this step, right and up; `point`, then `point_x`, `point_y` are where it is, -1 to 1, right and up.
 - `"even": true` beside `point`: `point_x` has the same measure as `point_y`, halves of the picture's height, so in a window 16 to 9 it goes from -1.78 to 1.78. Without the entry nothing changes.
 - `"touch": true`: one finger is enough for this game. The page then doesn't say on a phone that it needs a keyboard, the first finger is `Mouse0`, and `point_x`, `point_y` are where it is before `Mouse0` counts as held. Other fingers are passed over. Without the entry nothing changes.
-- `"thumbs": [1, 2]`: a stick and keys on the screen, for several fingers, while fingers play. The stick is there when an action uses a direction of the pad, and appears where a thumb comes down on the lower left. The numbers are the actions that get a key, each once, six at most, the first the largest; a key shows its action's name. With `mouse` `look` a finger beside them turns the view; else it is what it is without the entry. The page then doesn't say on a phone that it needs a keyboard. Without the entry nothing changes.
+- `"thumbs": [1, 2]`: a stick and keys on the screen, for several fingers, while fingers play. The stick is there when an action that uses a direction of the pad has no key here, and appears where a thumb comes down on the lower left. The numbers are the actions that get a key, each once, six at most, the first the largest; a key shows its action's name. With `mouse` `look` a finger beside them turns the view; else it is what it is without the entry. The page then doesn't say on a phone that it needs a keyboard. Without the entry nothing changes.
 - `"font": "NAME.ttf"`: the letters for the texts of `orc_words`, a .ttf below `assets/`, named as `orc_want` names files. The page has it before the first picture, or begins with its own letters when it doesn't come. Its own also stand in for signs that the file hasn't. Without the entry nothing changes.
 - `"later": true`: some of the game's files may come while one plays. Then `orc_waits` has to be there, and without it the game is refused. Without the entry nothing changes.
 - `"saves": "three-moons"`: the game keeps something between two visits, under this name: 1 to 64 small letters, digits and `-`. It then has `orc_save` and `orc_load`, see "Saves". Without the entry nothing is kept, and the page never looks for a save.
@@ -87,7 +87,7 @@ The tools look whether they are there.
 | `orc_calm(h, on: u32)` | 1: the player wants less motion, by the button on the page or by their system's own setting; 0: no longer. The page tells it before a picture, when it changed. The picture may leave out what shakes; the numbers never follow it. Of the tools only `orc play` calls it, in its second run, to see that. Without this export the page has no button for it |
 | `orc_words(h, out: [u8]) -> u32` | Text and boxes on top of the picture, see below |
 | `orc_draw_stats(h, out: [u8]) -> u32` | JSON of what the last `orc_draw` drew, for `orc see`, `orc speed --prices`, and live `?stats` / `window.orcStats()` (for example `{"lights": {"selected": 4, "total": 5, "rejected": 1, "prioritySelected": 1, "priorityRejected": 0, "cap": 4}, "things": {"total": 5, "seen": 5}, "items": [{"name": "box", "buffers": [1000], "instances": 3, "triangles": 36}]}`). All fields are optional, and reading it never changes the game (`items` lists each placed shape/model/figure and its slot-0 vertex buffers; `orc speed --prices` ranks and covers items by nonzero draws actually submitted across all passes in the frozen command stream). On a live page, `window.orcStats()` returns a detached `{ fps, between, work, stepMs, drawMs, passes, draws, instances, triangles, lights, memory: { textureBytes, screenBytes, bufferBytes, wasmBytes, waitingBytes, peakWaitingBytes, heaviestModels } }` snapshot (`waitingBytes` is `max(command bytes, retained job-result bytes)` sampled immediately before `draw()` at panel cadence when `?stats` is active or live on demand; `peakWaitingBytes` is the largest `Host.run` hand-over); adding `?stats` to the URL shows a non-interactive top-right overlay updated at most every 250 ms |
-| `orc_inspect(h, mode: u32, out: [u8]) -> u32` | Opt-in read-only scene snapshot for `orc see --inspect` and `--debug`. `mode` 1 arms capture for the next `orc_draw` (recording placed camera, flags, things including held items, animated actors, ranked lights with exact shadow slots, optional `debug_solids`, and top triangle contributors); `mode` 2 reads the captured JSON without changing the game or GPU state; `mode` 0 disarms capture and clears the cached JSON |
+| `orc_inspect(h, mode: u32, out: [u8]) -> u32` | Opt-in read-only scene snapshot for `orc see --inspect` and `--debug`. `mode` 1 arms capture for the next `orc_draw` (recording placed camera, flags, things including held items, animated actors, ranked lights with exact shadow slots, optional `debug_solids`, top triangle contributors, and under `look` the light and air as the game set them, for `orc see --match`: `sun`, `sunColor`, `sky`, `horizon` (colours as RRGGBBAA), `shade`, `vivid`, `exposure`, `clouds`, `stars`, `haze`, `mist`, `painted`); `mode` 2 reads the captured JSON without changing the game or GPU state; `mode` 0 disarms capture and clears the cached JSON |
 | `orc_want(h, i: u32, out: [u8]) -> u32` | The path of the `i`-th file it needs, below `assets/`; nothing when there are no more. A path that begins with `engine/` is one of the engine's own files: `engine/surfaces/NAME.glb` is a picture of a surface that comes with the package `plain`. It may ask at any time, also for one more after it gave nothing. The page holds the first step and the first picture back until all it asks for at once has been answered and its jobs are done. When nothing at all arrives for 20 seconds, it begins with what is there. A path may be asked for again under a new number to restore textures |
 | `orc_file(h, i: u32, ok: u32, bytes: [u8])` | That file. `ok` is 0 when it didn't come. In the tools it comes before the next step |
 | `orc_spare(h, out: [u8]) -> u32` | Optional JSON array of model and figure file names the picture at this step does not use (paths as for `orc_want`). For suggestions in `orc check` only. Reading it never changes the game |
@@ -100,8 +100,10 @@ The tools look whether they are there.
 | `orc_heard(h, out: [u8]) -> u32` | What the last step asked to be heard. It stays until the next step, and reading it changes nothing |
 | `orc_save(h, out: [u8]) -> u32` | What is to be there again at the next visit, see below. Nothing when there is nothing to keep. Reading it changes nothing |
 | `orc_load(h, bytes: [u8]) -> u32` | The same back, once, before the first step. 1: taken. 0: refused, and then the host goes on with a new game that hears nothing of it |
+| `orc_asks(h, out: [u8]) -> u32` | What the game wants from outside, see "Words from outside". Nothing when it wants nothing. Reading it changes nothing |
+| `orc_tell(h, text: [u8])` | Words from outside, between two steps. They are an input of the step that follows |
 
-A game has all three for sound or none of them. One without is silent. It has both for saves or neither.
+A game has all three for sound or none of them. One without is silent. It has both for saves or neither, and both for words from outside.
 
 ### Sound
 
@@ -163,6 +165,21 @@ end 2
 - With `"link": true` Controls has a button that copies the player's progress as a link: the page's address and `#save=` with the save's name and the save, packed with gzip, in base64url, 30,000 signs at most. What stands behind a `#` goes to no server. Whoever opens it is asked whether to look at it (nothing is kept meanwhile), to take it over (their own lies under `orc save three-moons before`, and Controls brings it back), or to play their own game. **It may be written by a stranger:** the page limits what it unpacks to, tries it in a game of its own first, and takes it out of the address before that. `orc_load` has the last word, as with any save.
 - `?seed=` begins that game from its beginning: nothing is read and nothing written. The tools never read or write one, so plays stay the same.
 
+### Words from outside
+
+For people in a game who talk (`kit/talk.blood`). The game never reaches out itself. After each step the host reads `orc_asks`, one question a line, 16 at most:
+
+```json
+{"who": "baker", "id": 3, "moment": "bread", "said": "Any bread left?", "line": "One loaf.", "knows": ["paid"]}
+```
+
+- `who`, `moment` and each of `knows` are names: 1 to 64 letters, digits, `_` and `.`. `id` is the number of the question. `said` is what the player said, `line` what the person says without a voice.
+- The same line means the same question: the host asks it once. When it is gone, nobody waits for its answer any more, and what still comes reaches nobody. When it still stands there after its answer, the game began anew in that step, and it is asked once more.
+- An answer goes in just before a step, once, with 600 letters at most: `orc_tell` with `answer WHO ID WORDS`, on one line. Without words there is nothing to say, and the game takes its own line. The game trusts none of it, and passes over what is late or not meant for it. In the kit the two are `kit.Game.asks` and `kit.Game.told`; `told()` of the page's own game object is something else, the numbers that plays read.
+- `wrong WHY` never comes to the host: the kit makes a sentence of it for `orc_problem`.
+- Who answers is the host's affair. The tools have a pretended voice, which answers 60 steps after the question with the game's own line and "(pretended)", so a play is the same every time. `voice silent` in a play lets nobody answer, and `tell answer WHO ID WORDS` is then an answer of its own; `voice none` is as on a published page. On a published page nobody speaks, and each question gets an answer without words at once.
+- Under `orc open` a real voice may answer. The page then sends `who`, `moment`, `said`, `knows` and a random name for this visit to `orc-talk` on the same address, with the token of this run in the head `x-orc-talk`, and gets `{"text": ".."}` or `{"why": ".."}`. Key, model, cards and limits stay in `orc`: `line` isn't sent, and nothing else that comes is read. The page waits 8.5 seconds, the server part ends after 7.5.
+
 ### Text, boxes, icons and images
 
 UTF-8, one thing a line, drawn in this order, later ones on top:
@@ -197,6 +214,7 @@ workspace.blood    the compiler's version and the members
 game/              the package `game`: package.blood, game.blood, web.blood (the exports)
 engine/            copies of the engine's packages; `orc new` puts them there, nobody edits them
 assets/            files the game asks for
+talk/              who speaks for its people, and their cards; only for a real voice, and never published
 plays/             written plays, one FILE.play each
 AGENTS.md
 ```

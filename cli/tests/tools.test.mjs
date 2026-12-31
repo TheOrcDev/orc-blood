@@ -86,7 +86,7 @@ test('what Blood says of a clang with a fault comes with a way out that orc has'
   assert.deepEqual(clangHints('ok: built made.main'), []);
 });
 
-test('the way out is a command of this computer', { skip: process.platform !== 'linux' }, () => {
+test('the way out is a command of this computer', { skip: process.platform !== 'linux' && 'only for Linux' }, () => {
   const only = (f) => (x) => x === f;
   assert.equal(installs('clang', only('/usr/bin/apt-get')), 'sudo apt-get install -y clang');
   assert.equal(installs('clang', only('/usr/bin/dnf')), 'sudo dnf install clang');
@@ -115,7 +115,7 @@ before(async () => { await new Promise((r) => { server.listen(0, '127.0.0.1', r)
 after(() => { server.close(); server.closeAllConnections(); });
 const quiet = () => {}, piece = `.part-${sha.slice(0, 16)}`;
 
-test('a folder that may not be written to: said in plain words, and nothing is orc\'s fault', { skip: process.getuid?.() === 0 }, async () => {
+test('a folder that may not be written to: said in plain words, and nothing is orc\'s fault', { skip: process.getuid?.() === 0 && 'root may write everywhere' }, async () => {
   const at = temp(), locked = path.join(at, 'locked');
   fs.mkdirSync(locked, { mode: 0o555 });
   // For everybody: no new files (WD) and no new folders (AD) in it.
