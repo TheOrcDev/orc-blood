@@ -196,8 +196,9 @@ export function readAbout(instance) {
   }
   return a;
 }
-/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel, rate }], `file` only for one that comes from a file, `from` and `long`,
- *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page, `channel` one of sfx/music/dialogue/ambient, `rate` for one with fewer numbers a second than 48,000. Empty for a game without any.
+/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel, rate, priority }], `file` only for one that comes from a file, `from` and `long`,
+ *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page, `channel` one of sfx/music/dialogue/ambient, `rate` for one with fewer numbers a second than 48,000.
+ *  One-shots may set priority from 0 to 255. Empty for a game without any.
  *  `odd` beside them: what its `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
 export function readSounds(instance) {
   if (!instance.has('orc_sounds')) return Object.assign([], { odd: [] });
@@ -206,7 +207,7 @@ export function readSounds(instance) {
   if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
   const odd = list.filter((s) => s.wrong), seen = new Set();
   list = list.filter((s) => !s.wrong);
-  for (const { name, loops, file, from, long, preload, channel, rate } of list) {
+  for (const { name, loops, file, from, long, preload, channel, rate, priority } of list) {
     if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
     if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the game\'s own, in `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`, another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
@@ -216,6 +217,7 @@ export function readSounds(instance) {
     if (preload !== undefined && typeof preload !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} is preloaded`, 'Give it `preload`: true or false, or leave it out.');
     if (channel !== undefined && (typeof channel !== 'string' || !CHANNELS.includes(channel))) throw new GameError(`the sound ${name} is on channel ${JSON.stringify(channel)}`, `A channel is ${CHANNELS.join(', ')}, or leave it out for sfx.`);
     if (rate !== undefined && !(Number.isInteger(rate) && rate >= 8000 && rate <= 48000 && !file)) throw new GameError(`the sound ${name} has ${rate} numbers a second`, 'A whole number from 8000 to 48000, or leave `rate` out for 48000. A file has its own.');
+    if (priority !== undefined && (loops || !Number.isInteger(priority) || priority < 0 || priority > 255)) throw new GameError(`the sound ${name} has priority ${JSON.stringify(priority)}`, 'Give priority only to a sound that plays once, as a whole number from 0 to 255.');
     seen.add(name);
   }
   return Object.assign(list, { odd });
