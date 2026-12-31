@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
 - `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
 
 ## 0.10.0 (2026-12-31)
