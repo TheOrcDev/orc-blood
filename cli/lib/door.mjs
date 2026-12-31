@@ -80,8 +80,8 @@ export class Door {
       else {
         const a = await ask(v, keys, { system: told.system + hint, said: told.said, most: k.most, extra: k.extra }, { wait: Math.min(TIMES.call, left()), stop });
         // what it cost above its booking is written down, or nothing is asked any more
-        const more = v.free ? 0 : cost(k.price, a) - most;
-        calls.push({ voice: name, ms: a.ms, dollars: v.free ? 0 : cost(k.price, a) });
+        const paid = v.free ? 0 : cost(k.price, a, { bytes: bytes + hint.length, out: k.out }), more = paid - most;
+        calls.push({ voice: name, ms: a.ms, dollars: paid });
         if (more > 0) { this.dear.add(name); if (!this.purse.more(more)) this.shut = true; }
         if (a.text) {
           const line = spoken(a.text), bad = check(line, card, its);

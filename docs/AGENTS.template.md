@@ -25,7 +25,7 @@ orc model FILE.glb [--json]              # is this model or figure fit: its meas
 orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
 orc open [--no-browser]                  # for a person: play it in one's own browser, Ctrl+C ends it
-orc talk [key GATEWAY | try | limit N]   # who speaks for the people in the game; a real voice needs a person's own key and yes (engine/kit/README.md, "People who talk")
+orc talk [key GATEWAY | try | limit N]   # who speaks for the people in the game; a real voice needs a person's own key, and their yes, which you ask for and never give (engine/kit/README.md, "People who talk")
 orc publish [--one-file]                 # the finished game: publish/ for a web host, or all of it in one publish.html that opens by a double click
 orc upgrade [--yes]                      # bring a newer engine into this game: shows first what changes and what you have to change; --yes does it, checks, and goes back if that fails
 orc blood guide list                     # list Blood's built-in guide topics (std, language, traps, ...)
