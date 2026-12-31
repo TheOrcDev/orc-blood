@@ -410,14 +410,19 @@ test "a map laid of nothing takes no solid, for it has no edges" {
 
 test "over open ground the way goes straight to the goal, also where the goal lies on a corner or an edge of the grid" {
     let w = ways([block(vec3(0.0, -0.5, 0.0), vec3(80.0, 1.0, 80.0))], 0.4)
+    let (missed, first): (u32, Vec<str>) = (0, [])
     for goal in [Vec3 {}, vec3(0.5, 0.0, 0.0), vec3(0.0, 0.0, -1.5), vec3(0.2, 0.0, 1.0), vec3(-3.0, 0.0, 0.1), vec3(0.13, 0.0, 0.31)] {
         w.lead_to(goal)
         for k in 0..360u32 {
             let a = k.to_f32() * 0.0174533
             for r in [1.4f32, 3.7, 12.0] {
-                let to = goal.minus(goal.plus(vec3(a.cos() * r, 0.0, a.sin() * r))).level().unit()
-                assert w.from(goal.plus(vec3(a.cos() * r, 0.0, a.sin() * r))).dot(to) > 0.9999
+                let at = goal.plus(vec3(a.cos() * r, 0.0, a.sin() * r))
+                let along = w.from(at).dot(goal.minus(at).level().unit())
+                if along > 0.9999 { continue }
+                missed += 1
+                if first.len() < 12 { first.push("goal ${goal.x}, ${goal.z} from $k degrees, $r m: $along") }
             }
         }
     }
+    assert (missed, first) == (0u32, [])
 }
