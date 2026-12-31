@@ -1,0 +1,75 @@
+// orc talk try: a voice is tried once before it may speak for money. Says beforehand what that costs, usually and at the very
+// worst, and asks. Then it finds out what no page of a gateway says for sure: whether the limit for an answer holds back a
+// model's thinking, too, how long an answer takes, and which setting keeps the thinking short.
+import { check, prompt, spoken } from './cards.mjs';
+import { ask, cost, worst } from './gateways.mjs';
+
+/** Price lists that everybody may read, without a key. Nothing is sent along but the address. */
+const LISTS = {
+  neon: { at: 'https://neon.com/models.json', of: (j, m) => { const x = own(j?.neon?.models, m); return x && { price: [x.cost?.input, x.cost?.output], out: x.limit?.output }; } },
+  openrouter: { at: 'https://openrouter.ai/api/v1/models', of: (j, m) => { const x = j?.data?.find((y) => y.id === m); return x && { price: [x.pricing?.prompt * 1e6, x.pricing?.completion * 1e6], out: x.top_provider?.max_completion_tokens }; } },
+  vercel: { at: 'https://ai-gateway.vercel.sh/v1/models', of: (j, m) => { const x = j?.data?.find((y) => y.id === m); return x && { price: [x.pricing?.input * 1e6, x.pricing?.output * 1e6], out: x.max_tokens }; } },
+};
+const own = (all, k) => (all && Object.hasOwn(all, k) ? all[k] : null);
+/** Tokens of an answer when nobody knows how many a model may give at most. */
+const UNKNOWN = 131072;
+const good = (p) => Array.isArray(p) && p.length === 2 && p.every((x) => Number.isFinite(x) && x > 0 && x < 10000);
+
+/** What the gateway's own list says of a model: { price: [in, out] for a million tokens, out, from }, or { why }. */
+export async function priceOf(v, instead = null) {
+  const list = own(LISTS, v.id);
+  if (!list) return { why: `${v.id} has no price list that can be read without a key`, by: 'hand' };
+  try {
+    const r = await fetch(instead ? `${instead}/prices/${v.id}` : list.at, { redirect: 'error', signal: AbortSignal.timeout(20000) });
+    if (!r.ok) return { why: `the price list of ${v.id} doesn't come (${r.status})`, by: 'hand' };
+    const x = list.of(await r.json(), v.model);
+    if (!x) return { why: `${v.id} has no model called ${v.model}` };
+    if (!good(x.price)) return { why: `the list of ${v.id} has no price for ${v.model}, or says it costs nothing`, by: 'hand' };
+    return { price: x.price.map((p) => Number(p.toFixed(6))), out: Number.isInteger(x.out) && x.out > 0 ? x.out : UNKNOWN, from: list.at };
+  } catch { return { why: `the price list of ${v.id} can't be read`, by: 'hand' }; }
+}
+/** "1.40,4.40": dollars for a million tokens in and out, as the gateway's page has it. */
+export const readPrice = (word) => { const p = String(word).split(',').map((x) => (/^\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : NaN)); return good(p) ? p : null; };
+
+// The least thinking first. What a model refuses costs nothing.
+const EXTRAS = { chat: [{ reasoning_effort: 'none' }, { reasoning_effort: 'low' }, {}], messages: [{ thinking: { type: 'disabled' } }, { output_config: { effort: 'low' } }, {}] };
+/** Tokens for the first question, which only shows whether a limit holds, and for an answer: of a model that doesn't think, and of one that does. */
+const SMALL = 40, PLAIN = 160, THINKS = 700, MORE = 10;
+const HARD = { system: 'Think it through step by step, checking every case, and then answer.', said: 'Five people sit at a round table. Ann is not beside Bob. Cid sits two places left of Dee. Eve is beside Ann. How many different seatings are there?' };
+const MILLER = { speaks: 'A miller, 50, by a river. Dry, friendly, short.', samples: ['The river does the work. I count the sacks.'], moments: { greet: { express: 'Good morning, the mill is running again since yesterday.', may: ['The wheel was broken for a week.'] } }, remembers: {} };
+const TALK = prompt(MILLER, MILLER.moments.greet, { said: 'Good morning! Is the mill running?' });
+const bytes = (x) => Buffer.byteLength(x.system + x.said);
+
+/** Dollars for trying: { usual, most }. `most` is when a model minds no limit in one question and gives all that it can: then nothing more is asked. */
+export function forecast({ price, out }) {
+  return { usual: worst(price, SMALL, bytes(HARD)) + worst(price, PLAIN, bytes(TALK)) * 3, most: worst(price, SMALL, bytes(HARD)) * 3 + worst(price, THINKS, bytes(TALK)) * 6 + worst(price, out, bytes(HARD)) };
+}
+/** Tries one voice: { ok, what: { price, most, extra, holds, on, from, ms }, dollars, answers, why }. `book(dollars)` is told each call's cost. */
+export async function tryVoice(v, keys, { price, from }, { book = () => true, now = Date.now(), wait = 20000 } = {}) {
+  let dollars = 0;
+  const one = async (question, most, extra) => { const a = await ask(v, keys, { ...question, most, extra }, { wait }), d = v.free ? 0 : cost(price, a); dollars += d; if (d && !book(d)) a.why = 'book'; return a; };
+  const no = (why, more = {}) => ({ ok: false, why, dollars, ...more });
+  let extra = null;
+  for (const e of EXTRAS[v.speaks]) {
+    const a = await one(HARD, SMALL, e);
+    if (a.why === 'refused') continue;
+    if (a.why && a.why !== 'empty') return no(a.why);
+    if (a.out > SMALL + MORE) return no('limit', { out: a.out });
+    extra = e;
+    break;
+  }
+  if (!extra) return no('refused');
+  const answers = [];
+  let most = PLAIN;
+  for (let n = 0; n < 6 && answers.length < 3; n++) {
+    const a = await one(TALK, most, extra);
+    if (a.why === 'empty' && most === PLAIN) { most = THINKS; answers.length = 0; continue; }      // it thought until nothing was left
+    if (a.why) return no(a.why);
+    if (a.out > most + MORE) return no('limit', { out: a.out });
+    const text = spoken(a.text);
+    answers.push({ text, ms: a.ms, dollars: v.free ? 0 : cost(price, a), bad: check(text, MILLER, MILLER.moments.greet) });
+  }
+  const ms = answers.map((a) => a.ms).sort((a, b) => a - b);
+  return { ok: true, dollars, answers, what: { price, most, extra, holds: true, on: new Date(now).toISOString().slice(0, 10), from, ms } };
+}
+export const WHYS = { key: 'the gateway doesn\'t take the key', full: 'the gateway says that it is too much, or that there is no money left there', refused: 'the gateway doesn\'t know this model, or takes no such request', slow: 'no answer in 20 seconds', broken: 'the gateway failed, or didn\'t say what it counted', leak: 'an answer had a key in it', empty: 'only empty answers came', limit: 'the model minds no limit: it went on past it, so nobody could say beforehand what an answer costs', book: 'the cost can\'t be written into your book' };

@@ -1,0 +1,129 @@
+// orc talk try: says what it may cost before it asks anybody, spends nothing without a yes, and refuses a model that minds no limit.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { throwAway } from '../lib/cache.mjs';
+import { voiceOf } from '../lib/gateways.mjs';
+import { Purse, keepKeys, knownVoices } from '../lib/purse.mjs';
+import { forecast, priceOf, readPrice, tryVoice } from '../lib/try-voice.mjs';
+import { voiceIn } from '../lib/voices.mjs';
+
+const KEY = 'made-up-key-0123456789abcdefghij', at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-try-')), ORC = path.join(import.meta.dirname, '../orc.mjs');
+after(() => throwAway(at));
+let many = 0;
+const folder = () => { const f = path.join(at, `f${many += 1}`); fs.mkdirSync(f); return f; };
+const LISTS = {
+  neon: { neon: { models: { m: { cost: { input: 1.4, output: 4.4 }, limit: { output: 1000 } }, free: { cost: { input: 0, output: 0 } }, constructor: undefined } } },
+  openrouter: { data: [{ id: 'z/m', pricing: { prompt: '0.0000014', completion: '0.0000044' }, top_provider: { max_completion_tokens: 1000 } }] },
+  vercel: { data: [{ id: 'z/m', pricing: { input: '0.0000014', output: '0.0000044' }, max_tokens: 1000 }] },
+};
+async function standIn(t, how) {
+  const seen = [], s = http.createServer(async (r, a) => {
+    let b = '';
+    for await (const c of r) b += c;
+    const list = /^\/prices\/(\w+)$/.exec(r.url);
+    if (list) { seen.push({ list: list[1], head: r.headers }); a.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(LISTS[list[1]])); return; }
+    const body = JSON.parse(b), x = how(body);
+    seen.push({ body });
+    a.writeHead(x[0], { 'content-type': 'application/json' }).end(JSON.stringify(x[1] ?? {}));
+  });
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  return { seen, calls: () => seen.filter((x) => x.body).length, address: `http://127.0.0.1:${s.address().port}` };
+}
+const chat = (text, out) => [200, { choices: [{ message: { content: text } }], usage: { prompt_tokens: 100, completion_tokens: out } }];
+/** A model that keeps to its limit. `thinks`: so many tokens go into thinking first, if it may think. */
+const model = ({ thinks = 0, refuses = [] } = {}) => (b) => {
+  if (refuses.includes(b.reasoning_effort ?? 'nothing')) return [400];
+  const need = (b.reasoning_effort === 'none' ? 0 : thinks) + 12, hard = /round table/.test(b.messages[1].content);
+  return hard || need > b.max_tokens ? chat('', b.max_tokens) : chat('Morning. She runs again since yesterday.', need);
+};
+const NEON = { NEON_AI_GATEWAY_TOKEN: KEY, NEON_AI_GATEWAY_BASE_URL: 'https://ab.neon.tech' }, PRICE = { price: [1.4, 4.4], out: 1000, from: 'a list' };
+
+test('the price comes from the gateway\'s own list, without a key, or it isn\'t believed', async (t) => {
+  const g = await standIn(t, model());
+  for (const name of ['neon/m', 'openrouter/z/m', 'vercel/z/m']) assert.deepEqual((({ price, out }) => [price, out])(await priceOf(voiceOf(name), g.address)), [[1.4, 4.4], 1000], name);
+  assert.ok(g.seen.every((s) => !s.head.authorization && !s.head.cookie));
+  for (const [name, why] of [['neon/nobody', /no model called nobody/], ['neon/constructor', /no model/], ['neon/free', /no price/], ['openai/m', /no price list/], ['anthropic/m', /no price list/]]) assert.match((await priceOf(voiceOf(name), g.address)).why, why, name);
+  assert.match((await priceOf(voiceOf('neon/m'), 'http://127.0.0.1:1')).why, /can't be read/);
+  assert.deepEqual(readPrice('1.40, 4.40'), [1.4, 4.4]);
+  for (const bad of ['', '1', '0,4', '1,2,3', '-1,2', 'a,b', '1,Infinity', '1,99999']) assert.equal(readPrice(bad), null, bad);
+});
+test('it finds the setting with the least thinking and the room an answer needs', async (t) => {
+  for (const [how, extra, most, calls] of [
+    [{}, { reasoning_effort: 'none' }, 160, 4],
+    [{ refuses: ['none'] }, { reasoning_effort: 'low' }, 160, 5],
+    [{ refuses: ['none', 'low'] }, {}, 160, 6],
+    [{ refuses: ['none'], thinks: 300 }, { reasoning_effort: 'low' }, 700, 6],
+  ]) {
+    const g = await standIn(t, model(how)), booked = [], r = await tryVoice(voiceOf('neon/m', g.address), NEON, PRICE, { book: (d) => { booked.push(d); return true; } });
+    assert.ok(r.ok, r.why);
+    assert.deepEqual([r.what.extra, r.what.most, r.what.holds, g.calls(), r.answers.length], [extra, most, true, calls, 3], JSON.stringify(how));
+    assert.ok(Math.abs(booked.reduce((a, b) => a + b, 0) - r.dollars) < 1e-9);
+    const f = forecast(PRICE);
+    assert.ok(r.dollars < f.most && f.usual < f.most);
+  }
+});
+test('a model that minds no limit is refused after its first answer, and within the worst that was said', async (t) => {
+  const g = await standIn(t, () => chat('So let me think ..', 1000)), r = await tryVoice(voiceOf('neon/m', g.address), NEON, PRICE);
+  assert.deepEqual([r.ok, r.why, g.calls()], [false, 'limit', 1]);
+  assert.ok(r.dollars <= forecast(PRICE).most);
+  // only when it talks, and not at the first question
+  const later = await standIn(t, (b) => (/round table/.test(b.messages[1].content) ? chat('', 40) : chat('On and on.', 1000))), l = await tryVoice(voiceOf('neon/m', later.address), NEON, PRICE);
+  assert.deepEqual([l.ok, l.why, later.calls()], [false, 'limit', 2]);
+  assert.ok(l.dollars <= forecast(PRICE).most);
+});
+test('whatever fails, it stops, and says it in a word', async (t) => {
+  for (const [how, why, calls] of [[() => [401], 'key', 1], [() => [429], 'full', 1], [() => [500], 'broken', 1], [() => [400], 'refused', 3], [() => [200, { choices: [] }], 'broken', 1]]) {
+    const g = await standIn(t, how), r = await tryVoice(voiceOf('neon/m', g.address), NEON, PRICE);
+    assert.deepEqual([r.ok, r.why, g.calls()], [false, why, calls]);
+  }
+  const g = await standIn(t, model());
+  assert.equal((await tryVoice(voiceOf('neon/m', g.address), NEON, PRICE, { book: () => false })).why, 'book');
+});
+
+/** The command itself, in a game's folder, as an agent calls it: nobody sits at a terminal. */
+const orc = (game, mine, address, ...args) => new Promise((done) => {
+  const c = spawn(process.execPath, [ORC, ...args, '--json'], { cwd: game, env: { ...process.env, ORC_VOICES: mine, ORC_STAND_IN: address }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '', err = '';
+  c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
+  c.on('close', (code) => done({ code, json: JSON.parse(out), all: out + err }));
+});
+const gameWith = (settings) => { const g = folder(); fs.mkdirSync(path.join(g, 'talk')); fs.mkdirSync(path.join(g, 'game')); fs.writeFileSync(path.join(g, 'workspace.blood'), ''); fs.writeFileSync(path.join(g, 'game/package.blood'), ''); fs.writeFileSync(path.join(g, 'talk/settings.json'), JSON.stringify(settings)); return g; };
+test('without a yes nothing is asked and nothing spent; with it the game may speak, and only this one', async (t) => {
+  const g = await standIn(t, model()), mine = folder(), game = gameWith({ voice: 'neon/m' }), other = gameWith({ voice: 'neon/m' });
+  assert.match((await orc(game, mine, g.address, 'talk', 'try')).json.problems[0].what, /no key for neon/);
+  keepKeys('neon', NEON, mine);
+  const asked = await orc(game, mine, g.address, 'talk', 'try');
+  assert.deepEqual([asked.code, asked.json.verdict, g.calls(), new Purse(mine).spent()], [2, 'void', 0, 0]);
+  assert.ok(asked.json.usual > 0 && asked.json.most > asked.json.usual);
+  const done = await orc(game, mine, g.address, 'talk', 'try', '--yes');
+  assert.equal(done.json.verdict, 'pass', done.all);
+  assert.equal(g.calls(), 4);
+  assert.ok(new Purse(mine).spent() > 0 && new Purse(mine).spent() < 0.01);
+  assert.ok(knownVoices(mine)['neon/m'].holds);
+  assert.ok(voiceIn(game, { folder: mine }).ready && !voiceIn(other, { folder: mine }).ready);
+  // another game with a voice that is known already: no call, only the user's word
+  assert.equal((await orc(other, mine, g.address, 'talk', 'try')).json.verdict, 'void');
+  assert.ok(!voiceIn(other, { folder: mine }).ready);
+  assert.equal((await orc(other, mine, g.address, 'talk', 'try', '--yes')).json.verdict, 'pass');
+  assert.deepEqual([g.calls(), voiceIn(other, { folder: mine }).ready], [4, true]);
+  for (const r of [asked, done]) assert.ok(!r.all.includes(KEY));
+});
+test('a limit without room for it, and a price by hand where there is no list', async (t) => {
+  const g = await standIn(t, (b) => model()({ ...b, max_tokens: b.max_completion_tokens })), mine = folder(), game = gameWith({ voice: 'openai/m' });
+  keepKeys('openai', { OPENAI_API_KEY: KEY }, mine);
+  assert.match((await orc(game, mine, g.address, 'talk', 'try', '--yes')).json.problems[0].fix, /--price IN,OUT/);
+  assert.match((await orc(game, mine, g.address, 'talk', 'try', '--yes', '--price', 'cheap')).json.problems[0].what, /is no price/);
+  new Purse(mine).setLimit(0);
+  assert.match((await orc(game, mine, g.address, 'talk', 'try', '--yes', '--price', '1,4')).json.problems[0].what, /leaves no room/);
+  assert.equal(g.calls(), 0);
+  new Purse(mine).setLimit(1);
+  const r = await orc(game, mine, g.address, 'talk', 'try', '--yes', '--price', '1,4');
+  assert.equal(r.json.verdict, 'pass', r.all);
+  assert.deepEqual(knownVoices(mine)['openai/m'].price, [1, 4]);
+});

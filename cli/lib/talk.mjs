@@ -1,15 +1,21 @@
 // orc talk: the voices of people in a game, as far as they are the user's own affair: keys, the limit for a day, what is
 // missing. All of it lies outside the game.
 import { cardsOf } from './cards.mjs';
-import { GATEWAYS, namesOf, way } from './gateways.mjs';
+import { GATEWAYS, known, namesOf, voiceOf, way } from './gateways.mjs';
 import { findGame } from './project.mjs';
-import { Purse, dropKeys, keepKeys, keysOf, voicesFolder } from './purse.mjs';
+import { Purse, dropKeys, keepKeys, keepKnown, keysOf, knownVoices, letGame, voicesFolder } from './purse.mjs';
 import { options, stopped } from './say.mjs';
-import { voiceIn } from './voices.mjs';
+import { WHYS, forecast, priceOf, readPrice, tryVoice } from './try-voice.mjs';
+import { standIn, voiceIn } from './voices.mjs';
 
 export const help = `orc talk [--json]                      which voice speaks for this game's people here, and what is missing for it
 orc talk key GATEWAY                   keeps your key for a gateway: it asks for it and doesn't show what you type
 orc talk key GATEWAY --forget          takes it away again
+orc talk try [--yes] [--price IN,OUT]  tries this game's voice once, and lets this game speak with it
+  Needed once after "voice" or "reserve" changed, and every 30 days. It looks up the price, says what trying costs, usually and at the very worst, and
+  asks. Then it asks the voice up to nine small questions of its own, nothing out of your game, and says what an answer costs, how long it takes, and
+  whether the limit for an answer holds. --yes answers for you. --price 1.40,4.40 is dollars for a million tokens in and out, for a gateway
+  without a public price list: look at its own page.
 orc talk limit DOLLARS                 the most that all games together may spend on voices in a day; 1 until you say otherwise
   Which voice it is stands in the game, in talk/settings.json: {"voice": "neon/glm-5-4", "reserve": "neon/glm-5-3-flash"}.
   The first word names the gateway, the rest is the model as that gateway calls it. "pretend" needs nothing and costs nothing.
@@ -22,6 +28,53 @@ const gatewayOf = (id) => {
   if (!GATEWAYS[id].key) throw stopped(`${id} runs on this computer and needs no key`, 'Start it, and write its model into talk/settings.json.');
   return GATEWAYS[id];
 };
+const money = (d) => (d >= 1 ? `${d.toFixed(2)} dollars` : d >= 0.01 ? `${(d * 100).toFixed(1)} cents` : 'less than a cent');
+/** Yes only for a y: whoever just presses Enter has said no. */
+async function yes(question, { input, out }) {
+  out.write(`${question} [y/N] `);
+  input.resume();
+  input.setEncoding('utf8');
+  try { for await (const line of input) return /^y(es)?$/i.test(String(line).trim()); return false; } finally { input.pause(); }
+}
+async function attempt({ named, folder, purse, input = process.stdin, out = process.stderr, instead = standIn() }) {
+  const game = findGame(), { settings, problems } = voiceIn(game, { folder });
+  if (problems.length) return { verdict: 'fail', problems, lines: [] };
+  if (settings.voice === 'pretend') return { verdict: 'pass', lines: ['The voice of this game only pretends: there is nothing to try. Another one stands in talk/settings.json: {"voice": "neon/glm-5-4"}'], unchecked: ['how a real voice would sound'] };
+  const each = [settings.voice, settings.reserve].filter(Boolean).map((n) => voiceOf(n, instead)), paid = each.filter((v) => !v.free);
+  if (!paid.length) return { verdict: 'pass', lines: [`${settings.voice} runs on this computer and costs nothing, so it needs no trial and no permission: orc open`], unchecked: ['whether it is running, and how it speaks'] };
+  for (const v of paid) if (namesOf(v).some((n) => !keysOf(v, v.id, folder)[n])) throw stopped(`there is no key for ${v.id} on this computer`, `Run: orc talk key ${v.id}`);
+  let byHand = null;
+  if (named.price !== undefined) { byHand = readPrice(named.price); if (!byHand) throw stopped(`--price ${named.price} is no price`, 'Dollars for a million tokens in and out, for example: --price 1.40,4.40'); if (paid.length > 1) throw stopped('--price goes with one voice only', 'Take "reserve" out for the moment, try, and then try both.'); }
+  const fresh = paid.filter((v) => byHand || !known(knownVoices(folder), v.name)), plans = [];
+  for (const v of fresh) {
+    const p = byHand ? { price: byHand, out: 131072, from: 'written by hand' } : await priceOf(v, instead);
+    if (p.why) throw stopped(p.why, p.by === 'hand' ? 'Look at the gateway\'s own page, and write: orc talk try --price IN,OUT, in dollars for a million tokens.' : 'Look at its list of models. The name stands behind the first / in talk/settings.json.');
+    plans.push({ v, ...p, ...forecast(p) });
+  }
+  const limit = purse.limit(), spent = purse.spent(), usual = plans.reduce((n, p) => n + p.usual, 0), most = plans.reduce((n, p) => n + p.most, 0), told = [
+    ...plans.map((p) => `${p.v.name}: ${p.price[0]} dollars for a million tokens in, ${p.price[1]} out (${p.from})`),
+    ...(plans.length ? [`Trying costs about ${money(usual)}. At the very worst ${money(most)}, if a model minds no limit at all; then it is refused.`] : []),
+    `Then this game may speak with ${paid.map((v) => v.name).join(' and ')} on this computer, for at most ${limit} dollars a day with all your games together (${spent.toFixed(4)} today so far). What a player types goes to that gateway.`];
+  if (plans.length && spent + usual > limit) throw stopped(`today's limit of ${limit} dollars leaves no room for it`, 'Tomorrow there is room again, or: orc talk limit DOLLARS');
+  if (!named.yes) {
+    const ask = { verdict: 'void', lines: told, usual, most, problems: [{ where: 'orc talk try', what: 'nobody said yes, so nothing was asked and nothing spent', fix: 'If a person agrees to this: orc talk try --yes' }] };
+    if (!input.isTTY) return ask;
+    out.write(`${told.join('\n')}\n`);
+    if (!await yes('Shall it?', { input, out })) return { ...ask, lines: [] };
+  }
+  const lines = named.yes || !input.isTTY ? told : [], tried = [];
+  for (const { v, ...p } of plans) {
+    const r = await tryVoice(v, keysOf(v, v.id, folder), p, { book: (d) => purse.more(d) });
+    if (!r.ok) return { verdict: 'fail', lines, spent: r.dollars, problems: [{ where: v.name, what: `it can't speak: ${WHYS[r.why]}`, fix: r.why === 'key' ? `Look at the key at the gateway, and run: orc talk key ${v.id}` : r.why === 'limit' || r.why === 'refused' ? 'Take another model.' : 'Try again a little later.' }] };
+    keepKnown(v.name, r.what, folder);
+    const ms = r.what.ms, each1 = r.answers.reduce((n, a) => n + a.dollars, 0) / r.answers.length;
+    tried.push({ voice: v.name, ...r.what, dollars: r.dollars, answers: r.answers });
+    lines.push(`${v.name}: the limit holds. An answer took ${(ms[0] / 1000).toFixed(1)} to ${(ms.at(-1) / 1000).toFixed(1)} s, and 1,000 like these cost about ${money(each1 * 1000)}. Trying cost ${money(r.dollars)}.`, ...r.answers.map((a) => `  "${a.text}"${a.bad ? `  (would be thrown away: ${a.bad})` : ''}`));
+    if (ms.at(-1) > 4000) lines.push('  That is slow: a call is given up after 5 s, and then the reserve or the written line speaks.');
+  }
+  letGame(game, settings, folder);
+  return { verdict: 'pass', lines: [...lines, 'This game may speak with it now: orc open'], tried, unchecked: ['whether the gateway charges what its list says: look at its own page now and then'] };
+}
 /** One line from whoever sits there, without showing it; or the next line of what is handed in. */
 async function hidden(what, input, out) {
   if (!input.isTTY) return null;
@@ -64,8 +117,10 @@ async function key(plain, forget, { input = process.stdin, out = process.stderr,
 }
 
 export async function talk(argv, more = {}) {
-  const { named, plain } = options(argv, { forget: false }), [what, ...rest] = plain, folder = more.folder ?? voicesFolder(), purse = new Purse(folder);
+  const { named, plain } = options(argv, { forget: false, yes: false, price: true }), [what, ...rest] = plain, folder = more.folder ?? voicesFolder(), purse = new Purse(folder);
   if (named.forget && what !== 'key') throw stopped('--forget goes only with key', 'For example: orc talk key neon --forget');
+  for (const n of ['yes', 'price']) if (named[n] && what !== 'try') throw stopped(`--${n} goes only with try`, 'For example: orc talk try --yes');
+  if (what === 'try') { if (rest.length) throw stopped('try takes no name', 'Which voice it is stands in talk/settings.json.'); return attempt({ ...more, named, folder, purse }); }
   if (what === 'key') return key(rest, !!named.forget, { ...more, folder });
   if (what === 'limit') {
     const dollars = /^\d+(\.\d{1,2})?$/.test(rest[0] ?? '') ? Number(rest[0]) : NaN;
@@ -73,7 +128,7 @@ export async function talk(argv, more = {}) {
     purse.setLimit(dollars);
     return { verdict: 'pass', limit: dollars, lines: [`From now on all games together may spend ${dollars} dollars a day on voices on this computer. 0 is none at all.`] };
   }
-  if (what) throw stopped(`talk knows no "${what.slice(0, 40)}"`, 'There are: orc talk, orc talk key GATEWAY, orc talk limit DOLLARS. See: orc help talk');
+  if (what) throw stopped(`talk knows no "${what.slice(0, 40)}"`, 'There are: orc talk, orc talk try, orc talk key GATEWAY, orc talk limit DOLLARS. See: orc help talk');
   const game = findGame(), v = voiceIn(game, { folder }), { cards, problems } = cardsOf(game), people = Object.keys(cards), all = [...v.problems, ...problems];
   let spent = null, limit = null;
   try { spent = purse.spent(); limit = purse.limit(); } catch { all.push({ where: 'the book of voices', what: 'it can\'t be read, so no voice that costs money is asked', fix: `Look into ${folder}.` }); }
