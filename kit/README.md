@@ -15,10 +15,11 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
-| `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
+| `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
 | `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `wear.blood` | What has happened to a thing: burnt, wet, frozen, cut | `wear: kit.Wear { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
+| `focus.blood` | Which thing the key means: looked at, in reach, nothing in between | `kit.Focus`, `kit.focus()`, `g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)`, `g.focus.deed(i)`, `g.focus.on()`, `meant.words(24)`, `s.all(g.things(), g.focus)` |
 | `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
@@ -64,7 +65,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
-| `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()` |
+| `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.begin()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
@@ -298,6 +299,59 @@ A pull adds a share of the whole stroke. Use `handle.pull(1.0)` to open all the 
 ### Looking at a thing in the hand
 
 Keep `view: kit.Inspect` in the game. Start with `kit.inspect(0.5, true)`. Weight runs from 0 for light to 1 for heavy. Set the second argument for flat things to tip them a little away from the light. Call `g.view.step(i.now, i.holds(TURN), i.pressed(HOME))` each step. Use `.Look` for the mouse. Turn while held and use the wheel to zoom. Home puts it back by the short way. In draw, `let (turn, zoom) = g.view.seen(p.between, p.calm)` gives the turn relative to the camera and the scale from 0.5 to 2.6. Place the thing ahead of `p.camera.at` and turn it by `turn.then(p.camera.turned_as())`. While holding it, leave the look out of the camera's step or the room will turn too.
+
+## Doors, things to take, people
+A game with a key for "use" says the same thing in three places: what the key does, what the hint promises, and what `orc sense` tells. Write it once. One function of the game lists what is here and what one can do with it now; `kit.Focus` chooses the one that is meant, and all three go by that.
+
+```blood
+// in the game: `focus: kit.Focus = kit.focus()`, `cellar: kit.HingeDoor`, `baker: kit.Talk`, `has_key: bool`
+fn Play.things(g: Play) -> Vec<kit.Sensed> {
+    let baker = g.baker.sensed("baker", BAKER, USE, .Some(LEAVE))
+    if g.baker.is_open() { return [baker] }                                                 // in a talk nothing else is meant
+    let all = [g.cellar.sensed("cellar door", USE, g.has_key), baker]
+    if !g.has_key { all.push(kit.sensed("brass key", KEY, 0.1).can("take", USE, 1.4)) }     // name, foot, height; verb, key, reach
+    all
+}
+
+// in `step`, first: the key does what the last picture promised
+match g.focus.deed(i) {
+    .Does(d) => {
+        if d.name == "cellar door" { let _ = g.cellar.use_by(g.hero.at, g.has_key) }        // .Opens, .Shuts, .Locked
+        if d.name == "brass key" { g.has_key = true }
+        if d.verb == "talk" { g.baker.begin() }
+    }
+    .Lacks(d) => g.note = "It needs ${d.lacks}."
+    .Nothing => {}
+}
+if i.pressed(LEAVE) { g.baker.end() }
+// in `step`, last, when all have moved, and at the end of `start` and `load`
+let _ = g.cellar.step_by([g.hero])
+g.level[CELLAR] = g.cellar.solid()
+g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)
+
+// in `draw`: place and words from here, the look is yours
+if g.focus.on() is .Some(m) { p.words.text(.Bottom, 0.0, 10.0, 4.5, WHITE, m.words(24)) }
+// in `impl kit.Game for Play`
+fn senses(g: Self, mut s: kit.Senses) { s.me(g.hero.at, g.eyes.yaw) ; s.all(g.things(), g.focus) }
+```
+
+A whole small game with a door, a key under a cup and somebody who knows about it is `door-key-person`. It lies in the engine's own repository, with the skill, among its `examples`; a game doesn't bring it along.
+
+- **Which one is meant:** in reach, at most 35 degrees beside the middle of the view, nothing in between, and of those the one nearest to the middle. The chosen one stays until another is 5 degrees nearer, so the hint doesn't tremble. `focus.wide` changes the 35 degrees, in radians.
+- **Give it all walls that hide, doors too.** The solid that a thing is made of doesn't hide it. So the place of a notice is on the wall and not in it. Ground made of triangles and hills aren't looked at.
+- **Seen from outside:** `focus.flat = true` and `kit.ray(g.hero.at.plus(kit.UP.times(1.5)), kit.way_of(g.hero_yaw, 0.0))`. Then the way the hero faces counts, not the camera, and not how high or low a thing lies.
+- **Reach** is measured as one stands, from the feet to the eyes: a coin on the floor before you is near, a bell on the gallery isn't.
+- **Several verbs:** each has its own key, `.can("open", USE, 1.5).can("listen", HEAR, 1.0)`. Of two on one key the first that can be done counts.
+- **Broad things:** `.broad(1.2)`, so that somebody who looks at the corner means them too. Doors have it already.
+- **Touch and gamepad** need nothing of their own: `.thumbs([USE])` gives a finger the key. If one can tap the hint itself, hand on what was tapped: `g.focus.deed(i, .Some(USE))`.
+- **The words:** `m.words(24)` is "open cellar door", or "open" where that is longer than 24 letters, or what is missing. 24 letters of size 4.5 fit on a phone held upright. Which key somebody has set for an action the game can't know, so say it once at the beginning, if at all.
+- **While somebody reads or has a menu open** give `look` an empty list, and nothing is meant.
+- **A thing to take** needs nothing of the kit: it is in the list as long as it lies there. Without room in the bag: `.cannot("take", USE, 1.4, "room in the bag")`.
+- **A secret** has `.hidden()`: nobody is told of it, no hint shows it, and `Focus` never chooses it. Take that away when it is found.
+- **Doors** are "closed", "opening", "open", "closing", "blocked" or "locked". A locked one says "closed" and that one can open it until `use_by` has tried it: nothing tells more than the player knows. One that is used while it moves turns round. `step_by` waits for whoever stands in its way, so it never goes through anybody. For people who aren't walkers give it `kit.walker(at)`.
+- **People** are "silent", and in a talk "listening", "thinking" or "speaking". `begin` and `end` make a talk; `g.baker.ends_beyond(far, 3.0)` ends it when the player has walked off. Whoever leaves before the answer has asked nothing. What others overhear is `kit.Noise`, in `sense.blood`.
+- **Saves:** `g.cellar.save("cellar", mut s)` and `g.cellar.load("cellar", s)`, the same for `kit.Talk`. `Focus` needs none: call `look` at the end of `load`.
+- **The model, the sound and every rule of the story are yours.** `use_by` says what happened, `door.slammed` when it falls shut.
 
 ## Locks
 

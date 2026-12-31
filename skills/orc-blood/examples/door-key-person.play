@@ -1,0 +1,40 @@
+# What `examples/door-key-person.blood` lets one do, by the keys: try the door, ask Osk, find the key, go through. What the list of things says,
+# the numbers say too, so each step is held to it.
+seed 1
+voice none
+expect door = closed
+until meant = door within 3s hold ahead
+tap use
+# only now does anybody know that it is locked
+expect door = locked
+tap use
+expect door = locked
+wait 30 look 142 0
+until meant = osk within 3s hold ahead
+expect osk = silent
+tap use
+expect osk = listening
+tap ask
+expect osk = thinking
+until osk = speaking within 10s
+# whoever talks stands still
+hold ahead 30
+expect meant = osk
+tap leave
+expect osk = silent
+wait 30 look 112 0
+until meant = cup within 3s hold ahead
+tap use
+expect lifted = true
+wait 1
+expect meant = key
+tap use
+expect has_key = true
+expect meant = nothing
+# a second press takes nothing twice
+tap use
+wait 30 look 120 0
+until meant = door within 3s hold ahead
+tap use
+until door = open within 3s
+until state = won within 4s hold ahead
