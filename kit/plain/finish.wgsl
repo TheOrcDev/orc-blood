@@ -67,6 +67,15 @@ fn filtered(light_rgb: vec3f, off: vec2f, pixel: vec2f) -> vec3f {
   return mix(c, frame.filter_b.rgb, edge * strength.x);
 }
 
+// Screen colours, so the same temperature reads alike in shade and sun.
+fn heat_colour(t: f32) -> vec3f {
+  let stops = array<vec3f, 5>(vec3f(8, 12, 56), vec3f(56, 16, 128), vec3f(208, 32, 32),
+                              vec3f(255, 152, 16), vec3f(255, 252, 224));
+  let k = clamp(t, 0.0, 1.0) * 4.0;
+  let first = min(u32(k), 3u);
+  return mix(stops[first], stops[first + 1u], k - f32(first)) / 255.0;
+}
+
 @fragment fn fs(p: Spot) -> @location(0) vec4f {
   var uv = p.uv;
   var bead_light = vec4f(0.0);
@@ -107,7 +116,12 @@ fn filtered(light_rgb: vec3f, off: vec2f, pixel: vec2f) -> vec3f {
     rgb = rgb * (1.0 - bead_light.w) + tone(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)));
   }
   if (any(frame.filter_a > vec4f(0.0))) { rgb = filtered(rgb, off, p.at.xy); }
-  let s = on_screen(clamp(rgb, vec3f(0.0), vec3f(1.0)));
+  var s = on_screen(clamp(rgb, vec3f(0.0), vec3f(1.0)));
+  if (frame.beams.w > 0.0) {
+    let heat = clamp(textureSampleLevel(light, smooth_, uv, 0.0).a - 1.0, 0.0, 1.0);
+    let luma = dot(s, vec3f(0.299, 0.587, 0.114));
+    s = mix(s, heat_colour(luma * 0.18 + heat * 0.82), frame.beams.w);
+  }
   // half a step of the screen's 256, in a fixed pattern, or wide skies show bands
   let at = vec2u(p.at.xy);
   let grain = f32(((at.x * 7u + at.y * 11u + (at.x ^ at.y) * 5u) & 15u)) / 16.0 - 0.47;

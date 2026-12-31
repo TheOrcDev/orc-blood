@@ -291,3 +291,17 @@ test "a bad screen is named and left out" {
         p.screens.clear()
     }
 }
+
+test "heat and the share of thermal vision stay in range" {
+    let q = Picture.new()
+    let eye = q.camera
+    for bad in [NONE, ENDLESS_FAR] {
+        q.thermal = bad
+        assert q.mend(eye).contains("thermal") && q.thermal == 0.0
+        q.add(Thing { shape: .Ball, at: AHEAD, heat: bad })
+        assert q.mend(eye).contains("heat") && q.things.is_empty()
+    }
+    q.thermal = 1.1
+    q.add(Thing { shape: .Ball, at: AHEAD, heat: -0.1 })
+    assert q.mend(eye).is_empty() && q.things.len() == 1
+}

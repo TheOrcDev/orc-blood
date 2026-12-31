@@ -39,6 +39,10 @@ pub struct Actor {
     /// A tint, as for a model.
     pub color: Color = Color { r: 255, g: 255, b: 255 }
     pub glow: f32 = 0.0
+    /// A coloured silhouette behind solid cover. None leaves it hidden.
+    pub highlight: Option<Color> = .None
+    /// How warm it looks in thermal vision, from 0 (cold) to 1 (hottest).
+    pub heat: f32 = 0.0
     pub casts: bool = true
     /// Whether what glows on it lights what is near it. false: it still glows, and takes none of the picture's lamps.
     pub lights: bool = true
@@ -456,6 +460,7 @@ priv fn tell(mut out: Vec<SeenClip>, clip: str, at: f64, other: Option<f64>, sha
 }
 /// What can't be drawn in it, in the words of `check.blood`, or nothing.
 pub fn Actor.odd(a: Actor) -> str {
+    if !a.heat.is_finite() { return "needs a finite heat" }
     if a.bad_ground { return "needs finite ground and at most four slopes pointing up" }
     for r in a.grips {
         if !r.to.is_finite() || !r.now.is_finite() || !r.was.is_finite() { return "reaches for a place that is infinite or no number" }

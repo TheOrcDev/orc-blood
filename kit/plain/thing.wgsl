@@ -83,10 +83,12 @@ struct Point {
   // it is shorter the larger the thing is, and so has to be what a fluttering leaf adds, or the light on a large plant would flicker
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
   out.normal = n + vec3f(0.45, 0.0, 0.3) * (wind.w * length(n));
-  out.color = paint.rgb * color.rgb;
+  let warmth = u32(color.r * 0.5);
+  let tint = vec3f(color.r - 2.0 * f32(warmth), color.gb);
+  out.color = paint.rgb * tint;
   // a shape shines in its colour, a model where it was made to
   let glowing = shine.rgb;
-  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
+  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * tint * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
   // a mark for the wind is no place in a picture
   out.uv = select(uv, vec2f(uv.x, -1.0), uv.y <= WIND_MARK);
   out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
@@ -94,7 +96,7 @@ struct Point {
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, 32 when unshaded, 64 when it opens, and its sway from 128 on (thing_bytes in plain.blood)
-  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), (u32(surface.z) >> 2u) & 1023u, (u32(surface.w) >> 5u) & 3u);
+  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), (u32(surface.z) >> 2u) & 1023u, ((u32(surface.w) >> 5u) & 3u) | (warmth << 2u));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -443,5 +445,8 @@ fn light_at(p: Point) -> vec4f {
     c += s.albedo * vec3f(1.5, 1.25, 0.35) * sun.sun_light.rgb * (shade * s.occlusion * through / PI);
   }
   // brighter than this the card has no number for
-  return vec4f(min(in_haze(c + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), 1.0);
+  // LIGHT is floating point. The part above one in opaque alpha carries heat to the finish.
+  var alpha = 1.0;
+  if (frame.beams.w > 0.0) { alpha += f32(p.kind.w >> 2u) / 255.0; }
+  return vec4f(min(in_haze(c + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), alpha);
 }

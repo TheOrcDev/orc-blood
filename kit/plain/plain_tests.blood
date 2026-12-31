@@ -1700,3 +1700,72 @@ test "live screens see from their own eye, nearest four first and ties in order"
     q.painted_light = false
     assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
 }
+
+test "only a marked thing and the parts of a marked actor show through walls" {
+    let s = a_stage(0)
+    for marked in [false, true, false] {
+        let q = kit.Picture.new()
+        q.camera = from_afar()
+        q.thermal = if marked { 0.75 } else { 0.0 }
+        let mark: Option<kit.Color> = if marked { .Some(kit.rgb(0xFFA060)) } else { .None }
+        q.add(kit.Thing { shape: .Ball, at: kit.Vec3 {} })
+        q.add(kit.Thing { shape: .Ball, at: kit.vec3(2.0, 0.0, 0.0), highlight: mark, heat: 0.75 })
+        q.actor(post(2.0, kit.Vec3 {}))
+        let a = post(2.0, kit.vec3(-2.0, 0.0, 0.0))
+        a.highlight = mark
+        a.heat = 1.0
+        q.actor(a)
+        let all = s.shows(move q)
+        let in_pass = false
+        let look = of_id(all, LOOKS)
+        let red = std.f32.from_bits(look[3 + 4])
+        assert red >= (if marked { 510.0f32 } else { 0.0 }) && red <= (if marked { 511.0f32 } else { 1.0 })
+        let (pipe, setups, balls, bodies) = (0u32, 0u32, 0u32, 0u32)
+        for c in all {
+            if c.code == OP_PASS { in_pass = true }
+            if c.code == 19 { in_pass = false }
+            if c.code == 11 && (c.words[0] == XRAY || c.words[0] == XRAY_SKIN) {
+                assert !in_pass
+                // Compare Less with reversed depth, leaving the wall in the depth buffer.
+                assert c.words[2] == 1 && c.words[3] == 1 && c.words[4] == 0
+                setups += 1
+            }
+            if c.code == 13 { pipe = c.words[0] }
+            if c.code == OP_DRAW_INDEXED && (pipe == XRAY || pipe == XRAY_SKIN) {
+                assert c.words[1] == 1
+                if pipe == XRAY { balls += 1 } else { bodies += 1 }
+            }
+        }
+        if marked {
+            assert setups == 2 && balls == 1 && bodies == s.cast.crew.parts().len().to_u32() && bodies > 0
+            assert !of_id(all, MARKS).is_empty()
+        } else {
+            assert setups == 0 && balls == 0 && bodies == 0 && of_id(all, MARKS).is_empty()
+        }
+    }
+}
+
+test "a marked thing keeps its heat beside wear, decals and a live screen" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = both_boxes()
+    q.thermal = 1.1
+    q.things[1].heat = 1.1
+    q.things[1].highlight = .Some(kit.rgb(0xFF8822))
+    q.decal(kit.Decal { at: kit.UP })
+    q.screen(kit.Screen { at: kit.Vec3 {}, camera: q.camera })
+    p.paint(q, 640, 360)
+    let all = read(p.out.bytes())
+    let made = Set.new<u32>()
+    for c in all {
+        if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+        if c.code == OP_FREE { assert made.remove(c.words[0]) }
+    }
+    assert made.contains(XRAY) && made.contains(WEAR_PIPELINES) && made.contains(DECAL_PIPELINE)
+    assert made.contains(SCREEN_PIPELINE) && p.wrong.is_empty()
+    // The fourth component of beams comes just before the sight line.
+    assert std.f32.from_bits(of_id(all, FRAME)[3 + 331]) == 1.0
+    let data = of_id(all, THINGS)
+    assert std.f32.from_bits(data[3 + 12]) <= 1.0
+    assert std.f32.from_bits(data[3 + 20 + 12]) >= 510.0
+}

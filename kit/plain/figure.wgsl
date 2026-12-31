@@ -14,7 +14,9 @@
   let r = figure_rows(figure, joints, weights);
   let c = figure_corner(shape, vertex, corner, normal);
   let place = figure_place(r, c.place);
-  let look = figure_looks[number];
+  var look = figure_looks[number];
+  let warmth = u32(look.r * 0.5);
+  look.r -= 2.0 * f32(warmth);
   let a = vec3f(r.a.x, r.b.x, r.c.x);
   let b = vec3f(r.a.y, r.b.y, r.c.y);
   let d = vec3f(r.a.z, r.b.z, r.c.z);
@@ -32,7 +34,7 @@
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm
   out.within = corner * long;
   out.half_size = long * 0.5;
-  out.kind = vec4u(SKIN, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u, 0u);
+  out.kind = vec4u(SKIN, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u, warmth << 2u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;

@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 - In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
 - `Picture.update_mesh` replaces a shape from `meshes` before shadows. Give its current shape in every `draw` after a change. A version number lets the painter skip repeated uploads.
 - `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens. Words and boxes stay clear.
+- `Thing` and `Actor` can show a coloured shape behind walls with `highlight`. Give them `heat` from 0 to 1 and raise `Picture.thermal` to see warm bodies in a cold room.
 - Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces.
 - `s.muffle(.Sfx, 650.0)` cuts high frequencies on one channel for this step, in play and in films. Leave it out to hear the full range again.
 - `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.

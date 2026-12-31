@@ -136,6 +136,9 @@ struct Painter {
     mirror: Mirror = Mirror {}
     targets: Vec<Target> = []
     screens_ready: bool = false
+    mark_room: u32 = 0
+    marked_figures: bool = false
+    marked_things: bool = false
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
@@ -665,6 +668,9 @@ trait Others {
     fn shade_lamp(o: Self, mut p: Painter)
     fn form(o: Self, view: View, mut p: Painter)
     fn light(o: Self, view: View, mut p: Painter)
+    /// Only a painter with figures needs the skinned silhouette.
+    fn prepare_highlights(o: Self, mut p: Painter) {}
+    fn highlights(o: Self, view: View, actors: [kit.Actor], mut p: Painter) {}
     /// In the mirror of a wet floor.
     fn mirror(o: Self, view: View, mut p: Painter)
     fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane>
@@ -726,7 +732,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, p.laid_floats(picture.pictured))
     let beams = has_beams(picture)
     p.fit_beams(beams)
-    let _ = put(mut frame, beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level }))
+    let air = beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level })
+    air[3] = picture.thermal.clamp(0.0, 1.0)
+    let _ = put(mut frame, air)
     let focus = opening(picture)
     let _ = put(mut frame, focus)
     let _ = put(mut frame, wind_floats(picture))
@@ -752,8 +760,10 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.last_counts.clear()
     for _ in p.counts { p.last_counts.push(0) }
     // which form of its file each thing shows from here
+    let highlights = false
     let forms: Vec<f32> = Vec.with_capacity(picture.things.len())
     for t in picture.things {
+        if t.highlight.is_some() { highlights = true }
         let form = p.form_near(t, picture.camera.at)
         forms.push(form)
         for k in 0..p.mesh_count(t.shape) { let m = p.mesh_at(t.shape, k).to_u64() ; if p.counts[m] > 0 && p.is_shown(m, form) { begins[m + 1] += 1 } }
@@ -786,6 +796,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 for i in sorted[begins[m]..begins[m + 1]] {
                     if picture.things[i].casts != casts || (some_worn && picture.things[i].wear.shows()) != worn { continue }
                     let thing = picture.things[i]
+                    if picture.thermal <= 0.0 { thing.heat = 0.0 }
                     if p.glassy[m] { thing.opens = false }
                     // the first row is empty, for those that have none
                     if worn && rows.is_empty() { let _ = put(mut rows, [0.0; 24]) }
@@ -905,6 +916,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     // only where nothing else is
     p.paint_sky(sky)
     p.out.end_pass()
+    if highlights || p.marked_figures { p.xray(others, picture, camera, draws, panes, seen, whose, highlights) }
 
     if !picture.decals.is_empty() { p.paint_decals(picture) }
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
@@ -1233,7 +1245,7 @@ fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u3
     let year = if t.season == 0.5 { 0.0f32 } else { ((std.f32.rem_euclid(t.season - 0.5, 1.0) * 4096.0 + 0.5).to_u32() % 4096 * 4096).to_f32() }
     // its look, 0 to 31; 32 more when no shadow falls on it, 64 when it opens; from 128 on how far the wind takes it, in millimetres
     let last = (look_of(t) + (t.sway.clamp(0.0, 100.0) * 1000.0).to_u32() * 128).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })
-    put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
+    put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, warm_red(color.x, t.heat), color.y, color.z, t.glow.clamp(-1.0, 1000.0),
         t.rough.clamp(0.0, 1.0) + (row * 2).to_f32(), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + year, last])
 }
 

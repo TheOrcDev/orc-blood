@@ -47,6 +47,10 @@ pub fn Stuff.from_name(name: str) -> Stuff {
 /// Something in the picture.
 @derive(Copy, Eq, Show)
 pub struct Thing {
+    /// A coloured silhouette behind solid cover. None leaves it hidden.
+    pub highlight: Option<Color> = .None
+    /// How warm it looks in thermal vision, from 0 (cold) to 1 (hottest).
+    pub heat: f32 = 0.0
     /// The last end of a capsule shares its finish with the two pieces before it.
     pub capsule_end: bool = false
     pub shape: Shape
@@ -312,6 +316,8 @@ pub fn Picture.update_mesh(mut p: Picture, index: u32, mesh: Mesh, version: u64 
 
 pub struct Picture {
     pub mesh_updates: Vec<MeshUpdate> = []
+    /// Mix the ordinary picture (0) with a view by heat (1).
+    pub thermal: f32 = 0.0
     pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.

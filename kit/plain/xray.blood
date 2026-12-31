@@ -1,0 +1,68 @@
+/// A second drawing of marked bodies, only behind something nearer.
+namespace plain
+
+const MARKS: u32 = 280
+const XRAY_SHADER: u32 = 281
+const XRAY: u32 = 282
+const XRAY_SKIN_SHADER: u32 = 283
+const XRAY_SKIN: u32 = 284
+
+/// Red is in 0..1. Each pair of units above it carries one step of heat, keeping the same instance size.
+fn warm_red(red: f32, heat: f32) -> f32 {
+    if !heat.is_finite() || heat <= 0.0 { return red }
+    red + (heat.clamp(0.0, 1.0) * 255.0 + 0.5).to_u32().to_f32() * 2.0
+}
+
+fn mark_slot() -> render.VertexSlot { render.VertexSlot { stride: 16, per_instance: true, attrs: [(15, 0, .F32x4)] } }
+
+/// The picture order lets all parts of a model find the same colour even after sorting by shape and shadow.
+fn mark_colour(mut bytes: std.bytes.Bytes, mark: Option<kit.Color>) {
+    let c = (mark ?? kit.Color {}).light()
+    let _ = put(mut bytes, [c.x, c.y, c.z, 1.0])
+}
+
+fn Painter.prepare_marks(mut p: Painter) {
+    if p.marked_things { return }
+    p.marked_things = true
+    p.out.shader(XRAY_SHADER, "$FRAME_WGSL$WIND_WGSL$XRAY_WGSL$XRAY_THING_WGSL")
+    p.out.pipeline(XRAY, render.Pipeline { shader: XRAY_SHADER, layouts: [FRAME_LAYOUT], slots: [corner_slot(), thing_slot(), mark_slot()],
+        targets: [.Rgba16Float], depth: .Some(.Less), depth_write: false, blend: 1, cull: 0 })
+}
+
+fn Painter.xray<O: Others>(mut p: Painter, others: O, picture: kit.Picture, camera: View, draws: [Draw], panes: [Draw], seen: [bool], whose: [u64], things: bool) {
+    let figures = p.marked_figures && picture.actors.any({ a => a.highlight.is_some() })
+    if !figures && !things { return }
+    if things { p.prepare_marks() }
+    let actors = if figures { picture.actors.len().to_u32() } else { 0u32 }
+    let count = actors + (if things { picture.things.len().to_u32() } else { 0u32 })
+    if count > p.mark_room {
+        if p.mark_room > 0 { p.out.free(MARKS) }
+        p.mark_room = count + count / 2
+        p.out.buffer(MARKS, 16 * p.mark_room.to_u64(), render.VERTEX)
+    }
+    let colors = std.bytes.Bytes.with_capacity(16 * count.to_u64())
+    if figures { for a in picture.actors { mark_colour(mut colors, a.highlight) } }
+    if things { for t in picture.things { mark_colour(mut colors, t.highlight) } }
+    p.out.write_buffer(MARKS, 0, colors.view_of())
+    p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH }))
+    if things {
+        p.out.use_pipeline(XRAY)
+        p.out.use_group(0, FRAME_GROUP)
+        p.xray_things(draws, picture, seen, whose, actors)
+        p.xray_things(panes, picture, seen, whose, actors)
+    }
+    if figures { others.highlights(camera, picture.actors, mut p) }
+    p.out.end_pass()
+}
+
+fn Painter.xray_things(mut p: Painter, draws: [Draw], picture: kit.Picture, seen: [bool], whose: [u64], actors: u32) {
+    for d in draws {
+        for i in d.first..d.first + d.count {
+            let index = whose[i.to_u64()]
+            if !seen[i.to_u64()] || picture.things[index].highlight.is_none() { continue }
+            p.out.vertices(1, THINGS, i * THING_BYTES)
+            p.out.vertices(2, MARKS, (actors + index.to_u32()) * 16)
+            p.mesh_draw(d.mesh, 1, 0)
+        }
+    }
+}

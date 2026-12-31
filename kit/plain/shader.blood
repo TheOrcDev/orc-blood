@@ -686,7 +686,9 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
   let r = figure_rows(figure, joints, weights);
   let c = figure_corner(shape, vertex, corner, normal);
   let place = figure_place(r, c.place);
-  let look = figure_looks[number];
+  var look = figure_looks[number];
+  let warmth = u32(look.r * 0.5);
+  look.r -= 2.0 * f32(warmth);
   let a = vec3f(r.a.x, r.b.x, r.c.x);
   let b = vec3f(r.a.y, r.b.y, r.c.y);
   let d = vec3f(r.a.z, r.b.z, r.c.z);
@@ -704,7 +706,7 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm
   out.within = corner * long;
   out.half_size = long * 0.5;
-  out.kind = vec4u(SKIN, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u, 0u);
+  out.kind = vec4u(SKIN, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u, warmth << 2u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -828,6 +830,15 @@ fn filtered(light_rgb: vec3f, off: vec2f, pixel: vec2f) -> vec3f {
   return mix(c, frame.filter_b.rgb, edge * strength.x);
 }
 
+// Screen colours, so the same temperature reads alike in shade and sun.
+fn heat_colour(t: f32) -> vec3f {
+  let stops = array<vec3f, 5>(vec3f(8, 12, 56), vec3f(56, 16, 128), vec3f(208, 32, 32),
+                              vec3f(255, 152, 16), vec3f(255, 252, 224));
+  let k = clamp(t, 0.0, 1.0) * 4.0;
+  let first = min(u32(k), 3u);
+  return mix(stops[first], stops[first + 1u], k - f32(first)) / 255.0;
+}
+
 @fragment fn fs(p: Spot) -> @location(0) vec4f {
   var uv = p.uv;
   var bead_light = vec4f(0.0);
@@ -868,7 +879,12 @@ fn filtered(light_rgb: vec3f, off: vec2f, pixel: vec2f) -> vec3f {
     rgb = rgb * (1.0 - bead_light.w) + tone(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)));
   }
   if (any(frame.filter_a > vec4f(0.0))) { rgb = filtered(rgb, off, p.at.xy); }
-  let s = on_screen(clamp(rgb, vec3f(0.0), vec3f(1.0)));
+  var s = on_screen(clamp(rgb, vec3f(0.0), vec3f(1.0)));
+  if (frame.beams.w > 0.0) {
+    let heat = clamp(textureSampleLevel(light, smooth_, uv, 0.0).a - 1.0, 0.0, 1.0);
+    let luma = dot(s, vec3f(0.299, 0.587, 0.114));
+    s = mix(s, heat_colour(luma * 0.18 + heat * 0.82), frame.beams.w);
+  }
   // half a step of the screen's 256, in a fixed pattern, or wide skies show bands
   let at = vec2u(p.at.xy);
   let grain = f32(((at.x * 7u + at.y * 11u + (at.x ^ at.y) * 5u) & 15u)) / 16.0 - 0.47;
@@ -959,7 +975,7 @@ struct Frame {
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,
-  // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks (beams.wgsl)
+  // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks (beams.wgsl), then the share of thermal vision
   beams: vec4f,
   // point to keep in sight, relative to the eye, and radius there (zero when off). Negative radius gives a screen camera's offset
   see: vec4f,
@@ -2366,10 +2382,12 @@ struct Point {
   // it is shorter the larger the thing is, and so has to be what a fluttering leaf adds, or the light on a large plant would flicker
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
   out.normal = n + vec3f(0.45, 0.0, 0.3) * (wind.w * length(n));
-  out.color = paint.rgb * color.rgb;
+  let warmth = u32(color.r * 0.5);
+  let tint = vec3f(color.r - 2.0 * f32(warmth), color.gb);
+  out.color = paint.rgb * tint;
   // a shape shines in its colour, a model where it was made to
   let glowing = shine.rgb;
-  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
+  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * tint * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
   // a mark for the wind is no place in a picture
   out.uv = select(uv, vec2f(uv.x, -1.0), uv.y <= WIND_MARK);
   out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
@@ -2377,7 +2395,7 @@ struct Point {
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, 32 when unshaded, 64 when it opens, and its sway from 128 on (thing_bytes in plain.blood)
-  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), (u32(surface.z) >> 2u) & 1023u, (u32(surface.w) >> 5u) & 3u);
+  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), (u32(surface.z) >> 2u) & 1023u, ((u32(surface.w) >> 5u) & 3u) | (warmth << 2u));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -2726,7 +2744,10 @@ fn light_at(p: Point) -> vec4f {
     c += s.albedo * vec3f(1.5, 1.25, 0.35) * sun.sun_light.rgb * (shade * s.occlusion * through / PI);
   }
   // brighter than this the card has no number for
-  return vec4f(min(in_haze(c + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), 1.0);
+  // LIGHT is floating point. The part above one in opaque alpha carries heat to the finish.
+  var alpha = 1.0;
+  if (frame.beams.w > 0.0) { alpha += f32(p.kind.w >> 2u) / 255.0; }
+  return vec4f(min(in_haze(c + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), alpha);
 }
 "#
 
@@ -3260,5 +3281,49 @@ fn swayed(corner: vec3f, foot: vec3f, high: f32, mark: f32, sway: f32) -> vec4f 
   go += (vec3f(0.0, 0.028, 0.0) + side * 0.016) * quick;
   // in a storm a leaf tips no further than in a strong wind, or its normal could come to nothing
   return vec4f(go, clamp(quick, -1.0, 1.0));
+}
+"#
+
+pub const XRAY_WGSL: str = r#"struct Mark {
+  @invariant @builtin(position) at: vec4f,
+  @location(0) place: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) @interpolate(flat) colour: vec3f,
+}
+
+@fragment fn fs(p: Mark) -> @location(0) vec4f {
+  let facing = dot(normalize(p.normal), normalize(-p.place));
+  // Otherwise the far side of a visible ball would shine through its own front.
+  if (facing < 0.0) { discard; }
+  let rim = 1.0 - clamp(facing, 0.0, 1.0);
+  return vec4f(p.colour * 1.4, 0.18 + 0.65 * rim * rim);
+}
+"#
+
+pub const XRAY_SKIN_WGSL: str = r#"@group(0) @binding(1) var<storage, read> figure_joints: array<vec4f>;
+
+@vertex fn vs(@builtin(vertex_index) vertex: u32, @location(0) corner: vec3f, @location(1) normal: vec3f,
+              @location(10) joints: vec4u, @location(11) weights: vec4f, @location(12) figure: u32,
+              @location(14) shape: u32, @location(15) mark: vec4f) -> Mark {
+  let r = figure_rows(figure, joints, weights);
+  let c = figure_corner(shape, vertex, corner, normal);
+  let place = figure_place(r, c.place);
+  return Mark(frame.matrix * vec4f(place, 1.0), place, figure_normal(r, c.normal), mark.rgb);
+}
+"#
+
+pub const XRAY_THING_WGSL: str = r#"@vertex fn vs(@location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f,
+              @location(4) shine: vec4f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f,
+              @location(9) surface: vec4f, @location(15) mark: vec4f) -> Mark {
+  let c = vec4f(corner, 1.0);
+  let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
+  let foot = vec3f(x.w, y.w, z.w);
+  let wind = swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w));
+  let place = still + wind.xyz;
+  let a = vec3f(x.x, y.x, z.x);
+  let b = vec3f(x.y, y.y, z.y);
+  let d = vec3f(x.z, y.z, z.z);
+  let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  return Mark(frame.matrix * vec4f(place, 1.0), place, n, mark.rgb);
 }
 "#
