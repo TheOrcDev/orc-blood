@@ -108,8 +108,9 @@ fn bent(at: vec2f, many: i32, much: f32, seed: u32) -> vec2f {
     // the grain goes round a knot as water round a stone
     var g = at.x + (clouds(at, vec2i(2, 3), 3, 0.5, 111u) - 0.5) * 0.040;
     var knot = 0.0; var inner = 9.0;
-    for (var i = 0; i < 4; i++) {
-      let a = dice(vec2i(i, 1), 113u); let b = dice(vec2i(i, 2), 113u);
+    // knots only in the left half: most boards have none (timber in wear.wgsl)
+    for (var i = 0; i < 5; i++) {
+      let a = dice(vec2i(i, 1), 113u) * vec3f(0.34, 1.0, 1.0) + vec3f(0.08, 0.0, 0.0); let b = dice(vec2i(i, 2), 113u);
       let size = 0.008 + 0.017 * b.x * b.x;
       var d = at - a.xy; d -= round(d);
       let way = d * vec2f(0.6, 2.4);
@@ -118,12 +119,14 @@ fn bent(at: vec2f, many: i32, much: f32, seed: u32) -> vec2f {
       knot = max(knot, 1.0 - smoothstep(0.80, 1.12, far));
       inner = min(inner, far);
     }
-    let ring = fract(g * 78.0 + (clouds(at, vec2i(5, 1), 4, 0.6, 115u) - 0.5) * 22.0);
+    let ring = fract(g * 78.0 + (clouds(at, vec2i(4, 1), 2, 0.5, 115u) - 0.5) * 20.0);
     let tone = smoothstep(0.08, 0.78, ring) * (1.0 - smoothstep(0.82, 1.0, ring));
     let eye = 0.55 + 0.35 * clouds(at, vec2i(37, 60), 3, 0.7, 187u);
     let loose = 0.35 + 1.1 * clouds(at, vec2i(14, 3), 3, 0.6, 189u);
     let fibre = 0.5 + loose * (0.50 * hills(vec2f(g * 230.0, at.y * 17.0), vec2i(230, 17), 117u) + 0.42 * hills(vec2f(g * 97.0, at.y * 7.0), vec2i(97, 7), 119u) + 0.25 * hills(vec2f(g * 31.0, at.y * 4.0), vec2i(31, 4), 191u));
-    let split = abs(hills(vec2f(g * 7.0, at.y * 2.0), vec2i(7, 2), 121u) + 0.22 * hills(vec2f(g * 21.0, at.y * 9.0), vec2i(21, 9), 123u)) + 1.5 * saturate(0.52 - clouds(at, vec2i(5, 3), 3, 0.6, 125u));
+    // a split runs straight, whatever the grain does round a knot
+    let line_ = at.x + (clouds(at, vec2i(3, 2), 3, 0.6, 199u) - 0.5) * 0.030;
+    let split = abs(hills(vec2f(line_ * 7.0, at.y * 1.0), vec2i(7, 1), 121u) + 0.16 * hills(vec2f(line_ * 23.0, at.y * 7.0), vec2i(23, 7), 123u)) + 1.5 * saturate(0.52 - clouds(at, vec2i(5, 3), 3, 0.6, 125u));
     return vec4f(mix(tone, eye, knot), saturate(fibre), saturate(split * 4.0), knot);
   }
   if (LAYER == 5u) {

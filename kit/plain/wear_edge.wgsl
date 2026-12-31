@@ -4,10 +4,34 @@
 // An edge is cut off by a slanting plane whose depth changes along it. Where the eye's way goes into the piece that is gone, it goes on until it
 // meets that plane, or it leaves the box again without meeting anything: then one sees what stands behind.
 
-// four for each worn thing, then two for each box that touches one (wear_records in wear.blood)
+// RECORD for each worn thing: age, rain, touch, damp; knocks, foot, top, pattern; crown and the lists of its first three sides; how far from
+// the first piece and the list of the fourth; the lists of the last two. Then two for each box that a side has to know of: where it begins and
+// ends along u and v; how far it stands out, and whether an edge goes on in it (wear_records in wear.blood).
 @group(0) @binding(1) var<storage, read> wears: array<vec4f>;
 @group(0) @binding(2) var patterns: texture_2d_array<f32>;
 @group(0) @binding(3) var pattern_sampler: sampler;
+
+const RECORD = 5u;
+// Where the list of a side begins and how many are in it. `which`: across x, y or z, and 3 more on the far side.
+fn list_of(number: u32, which: i32) -> vec2u {
+  let r = number * RECORD;
+  let a = wears[r + 2u]; let b = wears[r + 3u].w; let c = wears[r + 4u];
+  var codes = array<f32, 6>(a.y, a.z, a.w, b, c.x, c.y);
+  let code = u32(codes[which]);
+  return vec2u(code >> 3u, code & 7u);
+}
+// Whether the edges that `over_u` and `over_v` lie just beyond stand free there.
+fn free_of(list: vec2u, over_u: vec2f, over_v: vec2f) -> vec2f {
+  var free = vec2f(1.0);
+  for (var i = 0u; i < list.y; i++) {
+    // those come first in the list
+    if (wears[list.x + i * 2u + 1u].y <= 0.0) { break; }
+    let r = wears[list.x + i * 2u];
+    if (all(over_u > r.xy) && all(over_u < r.zw)) { free.x = 0.0; }
+    if (all(over_v > r.xy) && all(over_v < r.zw)) { free.y = 0.0; }
+  }
+  return free;
+}
 
 // No edge loses more than this, metres.
 const MOST_CUT = 0.075;
@@ -56,9 +80,9 @@ fn bitten(t: f32, id: f32, kind: u32, how: f32, ends: f32, pixel: f32) -> f32 {
 
 // `known`: which edges stand free, along u and v, or below 0 if that has still to be found out.
 // `at`: metres from the middle; `d`: the eye's way, one metre long, both by the thing's own sides; `u`, `v`, `out`: its side here; `own`: its number.
-fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, known: vec2f, number: u32, kind: u32, pixel: f32) -> Cut {
+fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, known: vec2f, which: i32, number: u32, kind: u32, pixel: f32) -> Cut {
   var cut = Cut(false, false, 0.0, out);
-  let one = wears[number * 4u]; let two = wears[number * 4u + 1u]; let list = wears[number * 4u + 2u]; let moved = wears[number * 4u + 3u].xyz;
+  let one = wears[number * RECORD]; let two = wears[number * RECORD + 1u];
   let how = one.x * (0.30 + 0.95 * two.x) * step(0.001, two.x);
   if (how <= 0.0 || kind == 5u || kind == 6u || kind == 11u) { return cut; }
   let su = u * select(-1.0, 1.0, dot(at, u) >= 0.0); let sv = v * select(-1.0, 1.0, dot(at, v) >= 0.0);
@@ -66,13 +90,12 @@ fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, known: 
   // from something thin only little can break
   let most = 0.30 * min(h.x, min(h.y, h.z)) + 0.001;
   if (min(eu, ev) > min(MOST_CUT, most)) { return cut; }
-  // an edge that another box goes on from isn't one
+  let moved = wears[number * RECORD + 3u].xyz;
+  // an edge that another box goes on from isn't one; boards lie side by side and stay boards
   var free = abs(known);
-  let over_u = at - out * 0.012 + su * (eu + 0.003); let over_v = at - out * 0.012 + sv * (ev + 0.003);
-  for (var i = 0u; i < u32(list.y) && known.x < 0.0; i++) {
-    let middle = wears[u32(list.x) + i * 2u].xyz; let half = wears[u32(list.x) + i * 2u + 1u].xyz;
-    if (all(abs(over_u - middle) < half + 0.001)) { free.x = 0.0; }
-    if (all(abs(over_v - middle) < half + 0.001)) { free.y = 0.0; }
+  if (known.x < 0.0 && kind != 4u) {
+    let here = vec2f(dot(at, u), dot(at, v));
+    free = free_of(list_of(number, which), here + vec2f(dot(su, u) * (eu + 0.003), 0.0), here + vec2f(0.0, dot(sv, v) * (ev + 0.003)));
   }
   // wood: along its longest side runs the grain
   let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));

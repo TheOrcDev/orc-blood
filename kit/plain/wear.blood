@@ -20,8 +20,8 @@ priv const WORN_BOTH: u32 = 280
 priv const MAKE: u32 = 440
 priv const WEAR_RECORDS: u32 = 460
 priv const PATTERN_LAYERS: u32 = 7
-/// A place on a wall is in the grip of this many others at most.
-priv const TOUCHING: u64 = 14
+/// So many others are looked at for one thing; each side then keeps the few that count there.
+priv const TOUCHING: u64 = 64
 /// Closer than this they touch, metres.
 priv const TOUCH: f32 = 0.02
 
@@ -42,7 +42,15 @@ struct Worn {
 struct Stood { at: kit.Vec3, half: kit.Vec3, turn: kit.Turn, stuff: kit.Stuff, worn: bool, solid: bool }
 /// What a worn thing touches, as boxes along its own sides, and the heights in the world of the ground below it and of the top above it.
 /// `crown`: the top of the whole wall. `first`: the first piece of the wall that it belongs to, and `moved` how far it lies from there: their patterns go on from piece to piece.
-struct Found { near: Vec<(kit.Vec3, kit.Vec3)>, foot: f32, top: f32, crown: f32 = 0.0, first: u64, moved: kit.Vec3 = kit.Vec3 {} }
+/// `sides`: for each of its six sides what the shader has to know there (`side_lists`).
+struct Found { near: Vec<(kit.Vec3, kit.Vec3)>, sides: Vec<Vec<Beside>> = [], foot: f32, top: f32, crown: f32 = 0.0, first: u64, moved: kit.Vec3 = kit.Vec3 {} }
+
+/// A box as one side of a thing sees it: from where to where along the side's two ways, how far it stands out, and whether an edge of the
+/// side goes on in it.
+@derive(Copy)
+struct Beside { from: (f32, f32), to: (f32, f32), stands: f32, joins: bool }
+/// No side knows of more than this: first those in which an edge goes on, then the largest.
+priv const BESIDE: u64 = 7
 
 /// Whether these are drawn old. What grows or lies loose doesn't age: earth, sand, grass, snow, leaves.
 fn ages(stuff: kit.Stuff) -> bool { match stuff { .Sand => false, .Earth => false, .Grass => false, .Snow => false, .Leaves => false, _ => true } }
@@ -94,6 +102,38 @@ priv fn seen_from(a: Stood, b: Stood) -> Option<(kit.Vec3, kit.Vec3)> {
     if y.y.abs() > 0.9995 && middle.y.abs() > a.half.y + half.y - 0.6 * a.half.y.min(half.y) { return .Some((middle, half)) }
     .None
 }
+/// What each side has to know, in the order that wear.wgsl counts them: across x, y and z, then the far sides. Looking through all that a
+/// thing touches at every point of the picture cost more than everything else together.
+fn side_lists(half: kit.Vec3, near: [(kit.Vec3, kit.Vec3)]) -> Vec<Vec<Beside>> {
+    let out: Vec<Vec<Beside>> = []
+    for which in 0..6u64 {
+        let k = which % 3
+        let (u, v) = if k == 0 { (2u64, 1u64) } else if k == 1 { (0u64, 2u64) } else { (0u64, 1u64) }
+        let far = if which < 3 { 1.0f32 } else { -1.0 }
+        let found: Vec<(f32, Beside)> = []
+        for (middle, size) in near {
+            let stands = along(middle, k) * far + along(size, k) - along(half, k)
+            let begins = along(middle, k) * far - along(size, k) - along(half, k)
+            let (from, to) = ((along(middle, u) - along(size, u), along(middle, v) - along(size, v)), (along(middle, u) + along(size, u), along(middle, v) + along(size, v)))
+            if from.0 > along(half, u) + 0.2 || to.0 < -along(half, u) - 0.2 || from.1 > along(half, v) + 0.2 || to.1 < -along(half, v) - 0.2 { continue }
+            // an edge goes on in what lies beyond it, just below this side or just above it: then it is a corner of a room
+            let beyond = from.0 < -along(half, u) - 0.001 || to.0 > along(half, u) + 0.001 || from.1 < -along(half, v) - 0.001 || to.1 > along(half, v) + 0.001
+            let joins = beyond && ((begins < -0.012 && stands > -0.012) || (begins < 0.012 && stands > 0.012))
+            if !joins && !(stands >= 0.004 && begins < 0.05) { continue }
+            // how much of this side it is near to
+            let wide = (to.0.min(along(half, u)) - from.0.max(-along(half, u))).max(0.0) + 0.05
+            let high = (to.1.min(along(half, v)) - from.1.max(-along(half, v))).max(0.0) + 0.05
+            // an edge that is wrongly open lets light into a room, so those that close one are never left out for a larger thing
+            found.push((if joins { 1000.0 + wide * high } else { wide * high }, Beside { from, to, stands, joins }))
+        }
+        // the largest first, and of equal ones the first
+        found.sort_by { (a: (f32, Beside), b: (f32, Beside)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } }
+        let kept: Vec<Beside> = []
+        for (_, b) in found { if kept.len() < BESIDE { kept.push(b) } }
+        out.push(kept)
+    }
+    out
+}
 /// What each worn one touches. Sorted along x, so that only those are compared that can meet.
 fn touching(all: [Stood]) -> Vec<Found> {
     let out: Vec<Found> = []
@@ -138,7 +178,7 @@ fn touching(all: [Stood]) -> Vec<Found> {
         let up = a.turn.back().apply(kit.UP)
         let goes_on = false
         for k in 0..3u64 { if along(up, k).abs() < 0.7 && ((along(middle, k) + along(half, k) - along(a.half, k)).abs() < 0.004 || (along(middle, k) - along(half, k) + along(a.half, k)).abs() < 0.004) && along(half, k) < along(a.half, k) * 4.0 && along(a.half, k) < along(half, k) * 4.0 && b.worn { goes_on = true } }
-        if goes_on && a.turn.x == b.turn.x && a.turn.y == b.turn.y && a.turn.z == b.turn.z && a.turn.w == b.turn.w && a.stuff == b.stuff && gap < 0.002 { walls.push((i, j)) }
+        if goes_on && a.turn.x == b.turn.x && a.turn.y == b.turn.y && a.turn.z == b.turn.z && a.turn.w == b.turn.w && a.stuff == b.stuff && a.stuff != .Wood && gap < 0.002 { walls.push((i, j)) }
         if (high - own_low).abs() < TOUCH && goes_on { below[i] = .Some(j) }
         else if high > own_low - TOUCH && high < own_high - 0.02 && low < own_low + TOUCH && !goes_on && b.stands_on() > a.stands_on() * 0.8 { out[i].foot = if grounded[i] { out[i].foot.max(high) } else { high } ; grounded[i] = true }
         else if (low - own_high).abs() < TOUCH && goes_on { above[i] = .Some(j) }
@@ -160,13 +200,14 @@ fn touching(all: [Stood]) -> Vec<Found> {
     for i in 0..all.len() { crowns[out[i].first] = crowns[out[i].first].max(out[i].top) }
     for i in 0..all.len() { out[i].crown = crowns[out[i].first] }
     for i in 0..all.len() { let f = out[i].first ; if f != i { out[i].moved = all[i].turn.back().apply(all[i].at.minus(all[f].at)) } }
+    for i in 0..all.len() { if all[i].worn { out[i].sides = side_lists(all[i].half, out[i].near) } }
     // what only hangs on something that reaches further down has no damp from below
     for i in 0..all.len() { if hangs[i] && !grounded[i] && below[i].is_none() { out[i].foot = -10000.0 } }
     out
 }
 
-/// Sixteen numbers for each worn thing, then eight for each box that touches one; wear.wgsl reads them.
-priv const RECORD: u64 = 16
+/// Twenty numbers for each worn thing, then eight for each box that a side of it has to know of; wear_edge.wgsl says which is which.
+priv const RECORD: u64 = 20
 fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
     let stood: Vec<Stood> = Vec.with_capacity(picture.things.len())
     let wears: Vec<Option<kit.Wear>> = Vec.with_capacity(picture.things.len())
@@ -192,14 +233,15 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
     for i in 0..picture.things.len() {
         let .Some(w) = wears[i] else { continue }
         let t = picture.things[i]
-        let first = many * RECORD + tail.len()
-        let count: u64 = 0
-        for (middle, half) in p.worn.found[i].near {
-            for v in [middle.x, middle.y, middle.z, 0.0, half.x, half.y, half.z, 0.0] { tail.push(v) }
-            count += 1
+        // where the list of each side begins, in fours, and how many are in it
+        let lists: Vec<f32> = []
+        for side in p.worn.found[i].sides {
+            lists.push((((many * RECORD + tail.len()) / 4) * 8 + side.len()).to_f32())
+            for b in side { for v in [b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }, 0.0, 0.0] { tail.push(v) } }
         }
+        while lists.len() < 6 { lists.push(0.0) }
         let moved = p.worn.found[i].moved
-        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.found[i].foot - t.at.y, p.worn.found[i].top - t.at.y, pattern_number(picture.things[p.worn.found[i].first]), (first / 4).to_f32(), count.to_f32(), p.worn.found[i].crown - t.at.y, 0.0, moved.x, moved.y, moved.z, 0.0] { head.push(place_number(v)) }
+        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.found[i].foot - t.at.y, p.worn.found[i].top - t.at.y, pattern_number(picture.things[p.worn.found[i].first]), p.worn.found[i].crown - t.at.y, lists[0], lists[1], lists[2], moved.x, moved.y, moved.z, lists[3], lists[4], lists[5], 0.0, 0.0] { head.push(place_number(v)) }
     }
     for v in tail { head.push(place_number(v)) }
     if head.len() > p.worn.room {
@@ -248,10 +290,10 @@ priv const BROKEN_OFF: str = r#"
 // The same question as in wear.wgsl, for a box.
 fn broken_off(p: Point) -> bool {
   let a = abs(p.side);
-  var u = vec3f(1.0, 0.0, 0.0); var v = vec3f(0.0, 1.0, 0.0);
-  if (a.y > max(a.x, a.z)) { v = vec3f(0.0, 0.0, 1.0); } else if (a.x > a.z) { u = vec3f(0.0, 0.0, 1.0); }
+  var u = vec3f(1.0, 0.0, 0.0); var v = vec3f(0.0, 1.0, 0.0); var which = 2;
+  if (a.y > max(a.x, a.z)) { v = vec3f(0.0, 0.0, 1.0); which = 1; } else if (a.x > a.z) { u = vec3f(0.0, 0.0, 1.0); which = 0; }
   let axis = vec3f(1.0) - u - v;
-  return cut_at(p.within, p.half_size, normalize(p.way), u, v, axis * select(1.0, -1.0, dot(p.side, axis) < 0.0), vec2f(-1.0), p.kind.z, p.kind.y, length(p.way) * 0.0011).gone;
+  return cut_at(p.within, p.half_size, normalize(p.way), u, v, axis * select(1.0, -1.0, dot(p.side, axis) < 0.0), vec2f(-1.0), which + select(0, 3, dot(p.side, axis) < 0.0), p.kind.z, p.kind.y, length(p.way) * 0.0011).gone;
 }
 "#
 /// Everything that is made once: the patterns, which the card draws here, and the pipelines.
@@ -290,7 +332,7 @@ fn Painter.prepare_worn(mut p: Painter) {
 }
 /// What lights old things. By itself, so that it can be made anew without drawing the patterns again.
 fn Painter.worn_pipelines(mut p: Painter) {
-    p.out.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL$WEAR_WGSL${worn_shader()}")
+    p.out.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL${if p.level == 2 { WEAR_WGSL.clone() } else { WEAR_WGSL.replace("const FINE = true;", "const FINE = false;") }}${worn_shader()}")
     if p.seen.is_some() {
         p.out.shader(WEAR_FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$WEAR_EDGE_WGSL$BROKEN_OFF${worn_form()}")
         let spec = render.Pipeline { shader: WEAR_FORM, layouts: [WEAR_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(.Greater) }

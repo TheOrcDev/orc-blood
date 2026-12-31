@@ -112,6 +112,31 @@ test "a piece above a window has the foot of the wall, not that of the glass bel
     // water runs down from one top, whichever piece it runs over
     for i in 1..4u64 { assert found[i].crown == 3.0 }
 }
+test "each side of a wall knows only what lies on it: the sill in front, not behind, and the corner of a room" {
+    let found = touching([stands(t) for t in corner_of_a_yard()])
+    // the upper piece of the wall: its front knows the sill and the piece below, its back only the piece below
+    let (front, back) = (found[2].sides[2].clone(), found[2].sides[5].clone())
+    assert front.len() == 2 && back.len() == 1 && back[0].joins && back[0].stands.abs() < 0.0001
+    assert front.any { b => b.stands > 0.1 }
+    // two walls that meet in a corner: the edge there is no edge, or light would come in where it breaks
+    let one = slab(kit.vec3(0.0, 1.5, -2.9), kit.vec3(7.0, 3.0, 0.3), .Plaster)
+    let other = slab(kit.vec3(-3.65, 1.5, 0.0), kit.vec3(0.3, 3.0, 5.5), .Plaster)
+    let room = touching([stands(one), stands(other)])
+    assert room[0].sides[2].len() == 1 && room[0].sides[2][0].joins
+    // whatever touches it, a side's list stays short
+    let many: Vec<Stood> = [stands(one), stands(other)]
+    for i in 0..30u64 { many.push(stands(slab(kit.vec3(i.to_f32() * 0.2 - 3.0, 1.5, -2.6), kit.vec3(0.15, 2.0, 0.3), .Stone))) }
+    let full = touching(many)[0].sides[2].clone()
+    assert full.len() == BESIDE
+    // and the wall round the corner is still in it, before all of them
+    assert full[0].joins && !full[1].joins
+}
+test "boards that touch stay boards" {
+    let fence = [stands(slab(kit.vec3(i.to_f32() * 0.14, 1.0, 0.0), kit.vec3(0.14, 2.0, 0.03), .Wood)) for i in 0..4u64]
+    let found = touching(fence)
+    for i in 0..4u64 { assert found[i].first == i && found[i].foot == 0.0 }
+    assert WEAR_WGSL.split("const FINE = true;").len() == 2
+}
 test "stones with a joint between them are stones, not one wall" {
     let row = [stands(slab(kit.vec3(i.to_f32() * 0.606, 0.15, 0.0), kit.vec3(0.6, 0.3, 0.4), .Stone)) for i in 0..3u64]
     let found = touching(row)
