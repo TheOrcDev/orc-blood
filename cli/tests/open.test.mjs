@@ -28,7 +28,8 @@ async function start(g, ...args) {
   return { first, url: first.url, said: () => err, end: (signal) => { interrupt(c, signal); return over; } };
 }
 const ask = (url, more = {}) => new Promise((done, fail) => { const r = http.request(url, more, (a) => { let t = ''; a.on('data', (d) => { t += d; }); a.on('end', () => done({ code: a.statusCode, text: t, type: a.headers['content-type'] })); }); r.on('error', fail); r.end(); });
-const until = async (what, long = 20000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
+// a build among many others may take more than 20 s; what is there sooner is taken sooner
+const until = async (what, long = 60000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
 /** The game's words, once it has begun. They are there a little before that, behind the curtain, with the first picture, and what is pressed then is dropped. */
 const wordsOf = (page) => page.evaluate(() => (document.querySelector('#loading') ? '' : document.querySelector('#words').innerText)).catch(() => '');
 /** In the page: a graphics card that takes a second for the first picture. */
@@ -119,7 +120,7 @@ test('assets/ that is a link itself: nothing behind it is served, and the game i
   } finally { await o.end(); g.end(); }
 });
 
-test('at a terminal it hands the address to the system\'s browser, once', { skip: process.platform !== 'linux' || !fs.existsSync('/usr/bin/script') }, async () => {
+test('at a terminal it hands the address to the system\'s browser, once', { skip: (process.platform !== 'linux' || !fs.existsSync('/usr/bin/script')) && 'needs Linux with /usr/bin/script' }, async () => {
   const g = game();
   try {
     fs.mkdirSync(g.file('fake'));
@@ -1082,6 +1083,20 @@ test('thumbs: a stick, keys and the view for several fingers, and none of them i
       assert.ok(await until(async () => !(await page.locator('#thumbs').isVisible())), 'gone once keys play');
       await page.context().close();
     }
+    // Each direction has a key of its own: no stick, and a finger on the left half aims.
+    const page = await (await browser.newContext(phone)).newPage(), { begun, becomes } = hands(page), line = await page.context().newCDPSession(page);
+    await page.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); await r.fulfill({ response: a, body: text.replace('return a;', 'a.mouse = "point"; a.touch = true; a.thumbs = [5, 4, 2, 3]; return a;') }); });
+    await page.goto(o.url);
+    await begun();
+    const discs = await page.locator('#thumbs > div').evaluateAll((all) => all.filter((e) => e.style.display !== 'none').map((e) => { const r = e.getBoundingClientRect(); return { says: e.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
+    assert.deepEqual(discs.map((d) => d.says), ['east', 'left', 'ahead', 'back']);
+    await line.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 150, y: 250 }] });
+    await becomes((t) => t.held === 2 && Math.abs(t.point[0] - (150 / 422 - 1)) < 0.001, 'a finger where the stick would be aims');
+    await line.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await line.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: discs[1].x, y: discs[1].y }] });
+    await becomes((t) => t.held === 16, 'and left is a key');
+    await line.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.context().close();
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
@@ -1246,10 +1261,15 @@ pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\
     await ready();
     await page.keyboard.press('KeyM');
     assert.equal(await mute(), 'off');
+    // the sign goes away again after 1.5 s, and a slow computer may look later than that: so the page itself writes down what could be seen of it
+    await page.addInitScript(() => {
+      window.signs = [];
+      new MutationObserver(() => { const sign = document.querySelector('#sound'); if (sign?.checkVisibility() && sign.innerText && signs.at(-1) !== sign.innerText) signs.push(sign.innerText); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
     await page.reload();
     await ready();
-    await page.locator('#sound').waitFor();
-    assert.match(await page.locator('#sound').innerText(), /Sound off/);
+    await page.waitForFunction(() => signs.length);
+    assert.match(await page.evaluate(() => signs[0]), /Sound off/);
     await page.locator('#controls').click();
     await page.getByRole('button', { name: /^right keys/ }).click();
     await page.keyboard.press('KeyM');

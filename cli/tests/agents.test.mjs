@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { cardsOf } from '../lib/cards.mjs';
 import { throwAway } from '../lib/cache.mjs';
 import { wrong } from '../lib/tools.mjs';
 import { readPlay } from '../web/play.js';
@@ -68,7 +69,7 @@ test('the skill bundles references and examples, every link resolves, no file is
 });
 
 const missingTools = ['blood', 'llvm'].filter((p) => wrong(p));
-for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-sound']]) test(`the bundled skill example ${example} compiles and its ${its}.play passes`, { skip: missingTools.length ? `needs orc doctor --install (${missingTools.join(', ')})` : false }, () => {
+for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-sound'], ['talking-person', 'talking-person']]) test(`the bundled skill example ${example} compiles and its ${its}.play passes`, { skip: missingTools.length ? `needs orc doctor --install (${missingTools.join(', ')})` : false }, () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-skill-example-'));
   try {
     const mk = spawnSync(process.execPath, [ORC, 'new', at, '--from', 'space', '--json'], { cwd: repo, encoding: 'utf8' });
@@ -82,6 +83,18 @@ for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-soun
     const json = JSON.parse(run.stdout);
     assert.equal(json.verdict, 'pass', JSON.stringify(json));
     assert.equal(json.plays[0].verdict, 'pass', JSON.stringify(json.plays[0]));
+    // a person's card has to be whole, and to have every moment that the example asks for
+    const card = path.join(repo, SKILL_DIR, 'examples', `${example}.card.json`);
+    if (fs.existsSync(card)) {
+      const who = /kit\.talk\("(\w+)"\)/.exec(read(`${SKILL_DIR}/examples/${example}.blood`))[1];
+      fs.mkdirSync(path.join(at, 'talk'));
+      fs.copyFileSync(card, path.join(at, `talk/${who}.json`));
+      const { cards, problems } = cardsOf(at);
+      assert.deepEqual(problems, []);
+      const code = read(`${SKILL_DIR}/examples/${example}.blood`);
+      assert.deepEqual([...code.matchAll(/moment: "(\w+)"/g)].map((m) => m[1]).sort(), Object.keys(cards[who].moments).sort());
+      assert.deepEqual([...code.matchAll(/\.remember\("(\w+)"\)/g)].map((m) => m[1]).sort(), Object.keys(cards[who].remembers).sort());
+    }
   } finally {
     throwAway(at);
   }

@@ -3,6 +3,7 @@ import os from 'node:os';
 import { setTimeout as wait } from 'node:timers/promises';
 import { STEPS } from '../web/game.js';
 import { LEVELS } from '../web/play.js';
+import { onPage } from './project.mjs';
 import { stopped, tell } from './say.mjs';
 
 export const MAX_ITEMS = 12;
@@ -167,7 +168,7 @@ export async function measurePrices(stage, { play, playName = null, asked = [], 
     throw stopped('this graphics card or browser does not support WebGPU timestamp-query, which --prices needs', 'Run on a graphics card and driver that expose WebGPU timestamp-query, or run orc speed without --prices.', 'the graphics card');
   }
   const effectiveScene = scene ?? play?.scene ?? null;
-  const begin = () => stage.do('again', play ? { seed: String(play.seed), level: play.level, ...(effectiveScene && { scene: effectiveScene }), orders: play.orders } : { seed: String(seed), level: LEVELS[level], ...(effectiveScene && { scene: effectiveScene }) });
+  const begin = () => stage.do('again', play ? onPage(play, effectiveScene) : { seed: String(seed), level: LEVELS[level], ...(effectiveScene && { scene: effectiveScene }) });
   let here = 0;
   const go = async (n) => { for (let left = n; left > 0;) { const r = await stage.do('go', Math.min(600, left)); if (!r) return false; here += r.gone; left -= r.gone; if (r.over) break; } return true; };
   let moment;

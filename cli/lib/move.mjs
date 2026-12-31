@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 
 export const WINDOWS = process.platform === 'win32';
-const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+export const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** Does it, and again while Windows refuses. `never` says that waiting is of no use. */
 export function patiently(work, { never = () => false, patience = 5000, windows = WINDOWS } = {}) {

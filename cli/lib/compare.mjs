@@ -138,8 +138,8 @@ export function validatePngBuffer(buf, label = 'the PNG') {
   return { width, height };
 }
 
-/** Reads and validates an external baseline PNG safely without reading oversize, dangling, or non-regular paths. */
-export function readValidatedPng(filePath, label = filePath) {
+/** Reads a picture from outside safely, whatever kind it is, without reading oversize, dangling, or non-regular paths: { bytes } or { error }. */
+export function readPicture(filePath, label = filePath) {
   let st;
   try { st = fs.statSync(filePath); } catch (e) {
     if (e?.code === 'ENOENT') {
@@ -169,9 +169,16 @@ export function readValidatedPng(filePath, label = filePath) {
     }
     bytes = Buffer.concat(chunks, total);
   } catch (e) { return { error: `${label} could not be read: ${e?.code ?? e?.message}` }; } finally { fs.closeSync(fd); }
-  const hdr = validatePngBuffer(bytes, label);
+  return { bytes };
+}
+
+/** Reads and validates an external baseline PNG safely without reading oversize, dangling, or non-regular paths. */
+export function readValidatedPng(filePath, label = filePath) {
+  const read = readPicture(filePath, label);
+  if (read.error) return read;
+  const hdr = validatePngBuffer(read.bytes, label);
   if (hdr.error) return hdr;
-  return { bytes, width: hdr.width, height: hdr.height };
+  return { bytes: read.bytes, width: hdr.width, height: hdr.height };
 }
 
 /** Compares two RGBA8 pixel buffers of equal size. Uses unrounded `changedPixels / totalPixels` and optional amplified diff RGBA. */
