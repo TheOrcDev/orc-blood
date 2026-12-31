@@ -1,7 +1,10 @@
 // The short list of tests: a change has to bring every test that opens what was changed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { carried, importsOf, reached } from '../../tools/test-touched.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { carried, importsOf, reached, useless } from '../../tools/test-touched.mjs';
 
 const list = {
   files: ['cli/lib/a.mjs', 'cli/lib/b.mjs', 'docs/one.md', 'kit/x.blood', 'cli/tests/first.test.mjs', 'cli/tests/second.test.mjs'],
@@ -33,4 +36,30 @@ test('a list that is recorded in pieces: the older tests hear of the files that 
   const files = ['cli/lib/a.mjs', 'kit/deep/new.blood', 'kit/new.blood', 'kit/x.blood', 'cli/tests/first.test.mjs', 'cli/tests/second.test.mjs'];
   const now = { files, tests: carried(list, files) }, then = (f) => Object.keys(reached({ changed: [f], list: now, there: ['first', 'second'] }));
   assert.deepEqual(['kit/new.blood', 'kit/deep/new.blood', 'kit/x.blood', 'cli/lib/a.mjs'].map(then), [['second'], ['second'], ['second'], ['first']]);
+  // and of what comes later into a folder that was new then
+  assert.deepEqual(['kit/deep/second.blood', 'kit/deep/er/third.blood'].map(then), [['second'], ['second']]);
+});
+
+test('a file that is gone brings whoever looks through its folder, and a new one beside the README whoever looks through the repo', () => {
+  assert.deepEqual(who(['kit/x.blood'], { gone: ['kit/x.blood'] }), ['second']);
+  assert.deepEqual(who(['cli/lib/b.mjs'], { gone: ['cli/lib/b.mjs'] }), ['first', 'second']);
+  const wide = { ...list, tests: { ...list.tests, first: { files: [], folders: ['.'] } } };
+  assert.deepEqual(who(['NEW.md'], { list: wide }), ['first']);
+  assert.deepEqual(who(['brand/new.mjs'], { list: wide }), ['first']);
+});
+
+test('only a run that went through goes into the list', () => {
+  const good = { code: 0, signal: null, lost: false, said: 'Watches established.' };
+  assert.equal(useless(good), '');
+  assert.match(useless({ ...good, code: 1 }), /fails/);
+  assert.match(useless({ ...good, code: null, signal: 'SIGKILL' }), /SIGKILL/);
+  assert.match(useless({ ...good, lost: true }), /inotifywait/);
+  assert.match(useless({ ...good, said: 'Event queue overflow' }), /more was opened/);
+});
+
+test('imports are found however they are written', () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-imports-'));
+  fs.writeFileSync(path.join(at, 'a.mjs'), "import './b.mjs';\nimport x from \"./c.mjs?raw\";\nconst d = await import ('./d.mjs#top');\nexport * from './e.mjs';\n");
+  assert.deepEqual([...importsOf('a.mjs', at)].sort(), ['a.mjs', 'b.mjs', 'c.mjs', 'd.mjs', 'e.mjs']);
+  fs.rmSync(at, { recursive: true });
 });
