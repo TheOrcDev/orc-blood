@@ -1,0 +1,24 @@
+# What `examples/talking-person.blood` lets one ask, with the written lines alone: nobody speaks for Runa here, and it still ends well.
+seed 1
+voice silent
+wait 1s
+tap bell
+expect waits = false
+tap price
+tell answer runa 1 A coin. Same as last year.
+wait 1s
+expect price = true
+expect waits = false
+tap lamp
+wait 9s
+expect lamp = true
+expect waits = false
+tap coin
+expect paid = false
+tap bell
+tell answer runa 3
+wait 1s
+tap coin
+tell answer runa 4
+until rowing >= 1 within 2s
+until state = won within 6s
