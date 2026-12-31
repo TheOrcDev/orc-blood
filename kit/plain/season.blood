@@ -86,7 +86,7 @@ priv fn leaf_form() -> str {
     // Whether it is a hole is found out before anything is thrown away: a card allows no slope of a place in a picture after that
     let body = open_form().replace("// mask input", "").replace("// mask varying", "@location(13) @interpolate(flat) leaf: vec3f, @location(14) uv: vec2f,")
         .replace("// mask corner", "out.leaf = vec3f(shine.y, year_of(surface.z), shine.z); out.uv = uv; out.face = 2u;")
-        .replace("var p = incoming;", "var p = incoming;\n  let gone = leaf_look(p.uv, p.leaf).a < 0.5;").replace("// mask test", "if (gone) { discard; }")
+        .replace("var p = incoming;", "var p = incoming;\n  let gone = !leaf_covers(p.uv, p.leaf);").replace("// mask test", "if (gone) { discard; }")
     "@group(1) @binding(0) var color_picture: texture_2d<f32>; @group(1) @binding(2) var surface_picture: texture_2d<f32>; @group(1) @binding(4) var pictures: sampler;$LEAF_WGSL$body"
 }
 fn Painter.season_pipelines(mut p: Painter) {
