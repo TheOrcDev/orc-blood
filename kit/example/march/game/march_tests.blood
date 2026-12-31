@@ -1,0 +1,135 @@
+namespace game
+
+test "the column and the wings travel at the speed of their steps" {
+    let a = kit.Picture.new()
+    let b = kit.Picture.new()
+    a.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, 100.0), 55.0)
+    b.camera = a.camera
+    ranks(mut a, 4.0)
+    ranks(mut b, 5.0)
+    assert a.crowds.len() == 4 && b.crowds.len() == 4
+    assert a.crowds[2].people.len() == 13880
+    let count = 0u64
+    for i in 0..3u64 {
+        let group = a.crowds[i]
+        count += group.people.len()
+        assert group.people.len() == b.crowds[i].people.len()
+        for j in 0..group.people.len() {
+            let from = group.people[j]
+            let to = b.crowds[i].people[j]
+            let d = to.at.minus(from.at)
+            let speed = if from.yaw == 0.0 { 1.6f32 } else { 1.9f32 }
+            assert (d.level().length() - speed).abs() < 0.0001
+            assert d.dot(kit.way_of(from.yaw, 0.0)) > speed - 0.001
+            assert ((to.phase - from.phase) * from.tall * ROUND / 2.67 - speed).abs() < 0.0001
+            if from.at.x.abs() > 5.0 { assert (to.at.y - hillside(to.at.x, to.at.z) - 0.01).abs() < 0.0001 }
+        }
+    }
+    assert count == 14000
+}
+
+test "the lines keep their place, face the road and pass the salute on" {
+    let seen: Vec<Vec<kit.Person>> = []
+    for i in 0..60u32 {
+        let p = kit.Picture.new()
+        p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, 100.0), 55.0)
+        ranks(mut p, i.to_f32() * 0.1)
+        seen.push(p.crowds[3].people.clone())
+    }
+    assert seen[0].len() == 6000
+    let (near, late): (Option<u64>, Option<u64>) = (.None, .None)
+    for i in 0..seen.len() {
+        let (close, up_close, far, up_far) = (0u64, 0u64, 0u64, 0u64)
+        for j in 0..seen[i].len() {
+            let a = seen[i][j]
+            assert a.at == seen[0][j].at
+            assert kit.way_of(a.yaw, 0.0).x * a.at.x < 0.0
+            if i > 0 { assert (a.phase - seen[i - 1][j].phase).abs() < 0.16 }
+            let d = a.at.minus(kit.vec3(0.0, 0.0, 8.0)).length()
+            if d < 35.0 { close += 1 ; if raised(a.phase) > 0.9 { up_close += 1 } }
+            if d > 90.0 && d < 100.0 { far += 1 ; if raised(a.phase) > 0.9 { up_far += 1 } }
+        }
+        assert close > 20 && far > 20
+        if near.is_none() && up_close * 2 > close { near = .Some(i) }
+        if late.is_none() && up_far * 2 > far { late = .Some(i) }
+    }
+    let (.Some(first), .Some(last)) = (near, late) else { assert false ; return }
+    assert last > first + 15
+}
+
+test "the pikes clear the gate and nobody walks through the wall" {
+    assert gate_height(7.0) == 0.0
+    assert gate_height(9.7) > 4.5
+    assert gate_height(11.0) > 5.0
+    let through = 0u64
+    let p = kit.Picture.new()
+    ranks(mut p, 15.0)
+    assert p.crowds[2].people.len() < 1000
+    for group in p.crowds {
+        for guard in group.people {
+            if guard.at.z < 5.0 {
+                assert guard.at.x.abs() < 1.9
+                if guard.at.z < 0.0 { through += 1 }
+            }
+        }
+    }
+    assert through > 0
+}
+
+test "the camera glides without a cut and the march loops" {
+    let r = kit.run<Play>(1, 1)
+    let home = kit.Camera { at: kit.Vec3 {} }
+    let start = r.game.camera.seen(home, 1.0, false)
+    let last = start
+    for _ in 0..899 {
+        r.step(kit.Moves {})
+        let eye = r.game.camera.seen(home, 1.0, false)
+        assert eye.at.far_from(last.at) < 0.5
+        assert eye.ahead.dot(last.ahead) > 0.998
+        last = eye
+    }
+    r.step(kit.Moves {})
+    assert r.game.camera.seen(home, 1.0, false) == start
+}
+
+test "the wings stand on both halves of each grassy patch" {
+    let m = field()
+    assert m.triangles() > 0
+    for i in 0..m.triangles() {
+        let centre = kit.Vec3 {}
+        for j in 0..3u64 {
+            let c = m.corners[m.indices[i * 3 + j].to_u64()]
+            centre = centre.plus(kit.vec3(c[0], c[1], c[2]))
+        }
+        centre = centre.times(1.0 / 3.0)
+        assert (hillside(centre.x, centre.z + 168.0) - centre.y).abs() < 0.0001
+    }
+}
+
+test "the scene never asks for more lamps than medium quality has, and none of them jumps" {
+    let r = kit.run<Play>(1, 1)
+    let home = kit.Camera { at: kit.Vec3 {} }
+    let last: Vec<kit.Lamp> = []
+    for i in 0..900u32 {
+        r.step(kit.Moves {})
+        if i % 2 == 1 { continue }
+        let p = kit.Picture.new()
+        p.camera = r.game.camera.seen(home, 1.0, false)
+        let t = i.to_f32() * kit.STEP
+        wall(mut p, t)
+        pass_road(mut p, t)
+        // The marchers carry at most four more.
+        let carried = if away(p) > 0.0 { 4u64 } else { 1u64 }
+        let lit: Vec<kit.Lamp> = [l for l in p.lamps if l.bright > 0.0]
+        assert lit.len() + carried <= 12
+        for l in lit {
+            let known = last.any { o => o.at == l.at }
+            assert known || i == 0 || l.bright < 1.2
+        }
+        for o in last {
+            let stays = lit.any { l => l.at == o.at }
+            assert stays || o.bright < 1.2
+        }
+        last = move lit
+    }
+}

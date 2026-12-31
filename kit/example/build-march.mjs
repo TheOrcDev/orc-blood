@@ -20,8 +20,12 @@ The ORC BLOOD contributors, under MIT or Apache-2.0.
 Nothing.
 
 ## What it began from
+- assets/company.glb: made with march/guard.mjs on the rig from figure/files/make.mjs, ORC BLOOD contributors, MIT or Apache-2.0
+- assets/shield.glb: made with march/guard.mjs on the rig from figure/files/make.mjs, ORC BLOOD contributors, MIT or Apache-2.0
 - assets/guard.glb: made with march/guard.mjs on the rig from figure/files/make.mjs, ORC BLOOD contributors, MIT or Apache-2.0
 `);
 fs.mkdirSync(path.join(game, 'assets'), { recursive: true });
 execFileSync(process.execPath, [path.join(import.meta.dirname, 'march/guard.mjs'), path.join(game, 'assets/guard.glb')]);
+execFileSync(process.execPath, [path.join(import.meta.dirname, 'march/guard.mjs'), path.join(game, 'assets/company.glb'), 'company']);
+execFileSync(process.execPath, [path.join(import.meta.dirname, 'march/guard.mjs'), path.join(game, 'assets/shield.glb'), 'shield']);
 console.log(game);
