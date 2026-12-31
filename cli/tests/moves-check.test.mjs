@@ -273,7 +273,8 @@ test('a broken or a wicked file is not looked at, says so, and takes no time', (
   for (let i = 0; i + 2 < 390000; i += 3) wide.triangles.push([i, i + 1, i + 2]);
   const before = performance.now();
   movesCheck(figure({ joints: deep, ...wide, clips: [{ name: 'Walk', seconds: 0.5, by: { j1: (t) => [0, 0, t] } }] }));
-  assert.ok(performance.now() - before < 6e3, `${performance.now() - before} ms`);
+  // two seconds here, ten on a laptop that runs hot. What it is there for would take minutes
+  assert.ok(performance.now() - before < 20e3, `${performance.now() - before} ms`);
   // skin that hangs mostly on the next joint, and a little on each of thousands in another chain: none of them is worth a walk along both
   const pull = { joints: [{ name: 'root', up: -1, at: [0, 1, 0] }, ...Array.from({ length: 4000 }, (_, i) => ({ name: `c${i}`, up: i % 2000 ? i : 0, at: [0, 1, 0] }))], skin: [], triangles: [] };
   for (let i = 0; i < 4000; i++) for (let k = 0; k < 3; k++) pull.skin.push({ at: [k === 1 ? 0.1 : 0, 1 + (k === 2 ? 0.1 : 0), i / 4000], on: k ? [[1999, 0.7], ...[0, 1, 2].map((q) => [2001 + (i * 6 + k * 3 + q) % 2000, 0.1])] : [[2000, 1]] });
