@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- Empty-hand walk and run on two legs swing the upper arms further, so they no longer hang when the same-side leg steps ahead, and the chest rolls a little more against the hips.
+- Empty-hand walk and run on two legs swing the upper arms further, so they no longer hang when the same-side leg steps ahead. The chest of every two-legged figure rolls a little more against the hips, also when it holds something. A figure that you made before moves as it did until you run `orc make` or `orc move` for it again.
 
 ## 0.11.1 (2026-12-31)
 
