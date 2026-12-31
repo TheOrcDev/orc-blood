@@ -60,13 +60,13 @@ priv fn cats_reach(r: Rig, w: Way, far: f32, speed: f32, pace: f32) -> f32 {
     }
     reach
 }
-/// It is the front legs that need the crouch, for a hind leg is longer when it stretches. So the hips go down only half way from
+/// It is the front legs that need the crouch, for a hind leg is longer when it stretches. So the hips go down only a third of the way from
 /// where their own legs would let them stay: all the way the hind legs would fold up, and not at all they would be stretched and the back slope down to the head.
 priv fn cats_rump(r: Rig, w: Way, stride: f32, sink: f32, pace: f32) -> f32 {
     for i in 0..10u64 {
         let (higher, worst): (Way, f32) = (Way { rump: i.to_f32() * 0.1, ..w }, 0.0)
         for k in 0..48u64 { worst = high(worst, stands(r, higher, k.to_f32() / 48.0, stride, sink, pace).1) }
-        if worst <= 0.0002 * r.tall { return 0.5 * (higher.rump + 1.0) }
+        if worst <= 0.0002 * r.tall { return 0.7 * higher.rump + 0.3 }
     }
     1.0
 }
