@@ -305,7 +305,7 @@ fn asks(g: Self) -> str { g.baker.question() }
 - An answer takes 0.7 seconds at least and 9 at most. While `g.baker.waiting()` is true let the person do something: look up, wipe the counter. Whoever asks again meanwhile gets the answer to the new question only.
 - `g.baker.line()` is the last answer until the next one comes, for a line that stays on the screen. Give it room: a voice may say more than you did.
 - `g.baker.remember("paid")` is something that the person knows from now on, eight things at most, and `forget` takes it back.
-- A whole small game with one person, her card and a play: `skills/orc-blood/examples/talking-person.blood` in the engine's repository.
+- A whole small game with one person, her card and a play is `talking-person`, among the examples of the engine's skill.
 - **Several people:** each has a name and a `kit.Talk` of their own. Call `told` of each, and put what they ask one behind the other: `"${g.baker.question()}${g.smith.question()}"`.
 - **Saves:** `g.baker.save("baker", mut s)` and `g.baker.load("baker", s)`, also in the middle of a question, which is then asked again.
 - **Plays:** the pretended voice answers after a second, and so a play is the same every time. `voice silent` at the top of a play lets nobody answer, and then `tell answer baker 1 Two loaves today.` is the answer to the baker's first question, `tell answer baker 1` one without words. `voice none` gives the written lines after 0.7 seconds, as online. Try it with that, too: a game has to be good with the written lines alone. No rule may hang on `g.baker.voiced()`, which says whether the last line came from a voice.
