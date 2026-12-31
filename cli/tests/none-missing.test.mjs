@@ -44,13 +44,25 @@ test('a choice leaves tests out on purpose: said, and not red; a failed one stay
   const { code, out } = round('choice', `${t}('one', () => {});\n${t}('two', () => {});\n`, '--test-name-pattern=one');
   assert.equal(code, 0, out);
   assert.match(out, /1 test of 1 file ran, 0 skipped\nNot all of them: --test-name-pattern=one left out 1 /);
+  const nobody = round('nobody', `${t}('one', () => {});\n`, '--test-name-pattern=two');
+  assert.equal(nobody.code, 1, nobody.out);
+  assert.match(nobody.out, /MISSING {2}Nothing ran: --test-name-pattern=two fits no test/);
   const failed = round('failed', `${t}('one', () => { throw Error('no'); });\n${t}('two', () => {});\n`);
   assert.equal(failed.code, 1);
   assert.match(failed.out, /\n2 tests of 1 file ran, 1 failed, 0 skipped\n/);
 });
+test('every way to make a test is known by the place that node tells for it', () => {
+  const it = 'i' + 't', all = `import { before, describe, ${it} } from 'node:${t}';\nbefore(() => {});\n${t}.skip('left', () => {});\n${t}.todo('later');\n${t}('soon', { todo: 'needs a pad' }, () => { throw Error('no'); });\n${it}('is', () => {});\n${it}.skip('is not', () => {});\ndescribe('group', () => { ${t}('in it', () => {}); ${it}('too', () => {}); });\n${t}.only('this', () => {});\n${t}('parts', async (c) => { await c.${t}('part', () => {}); });\n`;
+  const { code, out } = round('ways', all);
+  assert.equal(code, 0, out);
+  assert.match(out, /\n5 tests of 1 file ran, 4 skipped:\n {2}2 because: no reason given [^\n]*\n {2}1 because: still to do, no reason given [^\n]*\n {2}1 because: still to do, needs a pad /);
+  const only = round('only', `${t}.only('this', () => {});\n${t}('that', () => {});\n`, '--test-only');
+  assert.equal(only.code, 0, only.out);
+  assert.match(only.out, /1 test of 1 file ran, 0 skipped\nNot all of them: --test-only left out 1 /);
+});
 test('what is written down: whole tests with their time, failed ones too, and neither files nor parts of a test', async () => {
   const file = '/x/cli/tests/a.test.mjs', ended = (name, line, ms, more = {}, type = 'test:pass') => ({ type, data: { name, nesting: 0, file, line, column: 1, details: { duration_ms: ms }, ...more } });
-  const events = [ended('long', 2, 30000), ended('broken', 3, 25000, {}, 'test:fail'), ended('part', 2, 29000, { nesting: 1 }), ended(file, 1, 90000), ended('suite', 2, 80000, { details: { duration_ms: 80000, type: 'suite' } }), { type: 'test:start', data: {} }];
+  const events = [ended('long', 2, 30000), ended('broken', 3, 25000, {}, 'test:fail'), ended('part', 2, 29000, { nesting: 1, column: 30 }), ended(file, 1, 90000), ended('suite', 2, 80000, { details: { duration_ms: 80000, type: 'suite' } }), { type: 'test:start', data: {} }];
   let told = '';
   for await (const line of report((async function* all() { yield* events; })())) told += line;
   const { times, lines, good } = reckon([{ file, source: `\n${t}('long');\n${t}('broken');\n` }], told);
@@ -60,6 +72,7 @@ test('what is written down: whole tests with their time, failed ones too, and ne
 test('where tests are made: two with one name are two, parts and comments are none', () => {
   const source = `// ${t}('told')\n${t}('a', async (x) => { await x.${t}('part', () => {}); });\n  await ${t}('a', () => {});\n/a/.${t}('a'); const s = "${t}(1)";\n`;
   assert.deepEqual(places(source).map(({ line, column }) => [line, column]), [[2, 1], [3, 9]]);
+  assert.equal(places(`import { ${t} } from 'node:${t}';\nconst it = (x) => x;\nit('is its own');\n`).length, 0, 'a function of the file');
   const file = '/x/a.test.mjs', told = (line, column) => `${JSON.stringify({ file, line, column, name: 'a', ok: true })}\n`;
   assert.equal(reckon([{ file, source }], told(2, 1) + told(3, 9)).good, true);
   assert.equal(reckon([{ file, source }], told(2, 1) + told(2, 1)).good, false, 'the same one twice is not both');
