@@ -11,6 +11,44 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
+## 0.10.0 (2026-12-31)
+
+### New
+
+- `kit.Talk` is for people who talk. `g.baker.ask("bread", "Any bread left?", "One loaf.")` asks, `g.baker.says()` gives the answer. Each answer has a written line, and a voice from outside may say it in other words. In a new game that voice only pretends, in `orc open`, `orc play` and `orc see`, without a key, the net or money; a published game says the written lines. New in `kit.Game` are `told` and `asks`, in a play `voice silent` and `tell answer ..`, and in the contract `orc_tell` and `orc_asks` (`engine/kit/README.md`, "People who talk"). A game without them notices nothing.
+- In `orc open` the people in a game can speak with a real voice, on your own computer and with your own key: an AI model that finds the words. The answers are text, nothing is spoken aloud. One line in `talk/settings.json` names gateway and model (`"voice": "neon/glm-5-4"`), a card in `talk/` says who somebody is and what they may tell. `orc talk` says what is missing, keeps a key outside every game, and holds a limit for the day over all games. `orc talk try` tries a voice once: it names what that costs, usually and at the very worst, asks, and only then lets this game speak with it (`engine/kit/README.md`, "A real voice"). Only Neon was ever used for real, the other gateways only against stand-ins. `orc publish` refuses a real voice for now.
+- `Words.wrap` breaks text into lines. `Words.paragraph` draws a page and counts the lines in the whole text.
+- `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
+- `kit.Weather` blends six skies, wets the ground and gives a cue for thunder. `Picture.precipitation` draws rain or snow around a place.
+- `kit.pull_door` and `kit.pull_drawer` let a hand move a door or a drawer, a heavy one more slowly. A walker in the way stops it.
+- `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
+- `Follow.lift` lets a camera rise and look down in tight rooms, as far as the ceiling allows.
+- `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
+- `kit.Vehicle` drives, brakes, reverses and slides on roads and hills. A hit gives the speed into the wall.
+- `kit.Press` tells a tap from a hold or a pull on the same key.
+- `kit.Ledge` lets a walker catch a rim, move along it, jump away, pull up or vault a low fence.
+- `kit.inspect` turns and enlarges a thing in the hand. Weight changes how far it turns after letting go.
+- `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
+- `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
+- `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
+- `kit.heard` lowers a sound and takes off its high notes when there is a wall in the way. A door can let some through.
+- `orc see --match TARGET.jpg` says in numbers how far the mood of the game's picture is from a picture that you name, such as a photo or one picture of a film: brightness, shadows, contrast, warmth, colours, sky and what is far away, the biggest difference first, each with the setting that most likely moves it and a value to try. `--json` has all of it under `match`. It compares mood and not content, and it doesn't judge whether the picture looks good. It remembers the first picture of a view in a few numbers, and says LOST when near things have sunk into the dark, lie under haze or have lost their colour, or when the figure hardly stands out: then a readable picture matters more than a nearer one. The target is never copied, uploaded or packed ("A target look" in `engine/docs/looks.md`). For the present values of the settings a game needs the kit of this version; without them the hints only say which way.
+- `orc see --inspect --json` tells the settings of light and air, too, under `inspect.look`.
+
+### Mended
+
+- In the marching example the guards now plant their boots, hold their pikes as their arms swing and pass through the open gate. The troops beside the road salute in a wave.
+- On a phone, `.thumbs` no longer brings a stick when each direction has a key of its own there. The stick took every finger on the left half of the screen, so a game that aims with one couldn't hit anything there. A game that wants stick and direction keys together leaves one direction out of `.thumbs`.
+- A walker who crouches on a ladder or a rappel stays on it.
+- The shadows of trees with a year cost the graphics card less than half as much in autumn and winter, and look the same.
+- `orc make` and `orc move` say so when a hand that slides along what it holds, such as the shaft of a hammer in a fast blow, leaves it between two moments of the clip. Before, only a hand that held on at one place was looked at.
+- `orc` works in a folder on a disk that has no hard links, such as an exFAT drive. Before, every command that builds stopped there with `EISDIR: illegal operation on a directory, link`.
+
+## 0.9.1 (2026-12-31)
+
+### Mended
+
+- Painted light has shaders of its own. A game without `p.painted_light` pays nothing for it any more. One that asks in its first picture opens with them. If a later picture is the first to ask, they are made beside the game, which goes on in the light it had until all are there. `orc see` and films wait for them.
 
 ## 0.9.0 (2026-12-31)
 
@@ -269,7 +307,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## 0.2.0 (2026-12-29)
 
-With contributions from dnh33 ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and BriyanPatel ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
+With contributions from [dnh33](https://github.com/dnh33) ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and [BriyanPatel](https://github.com/BriyanPatel) ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
 
 ### New
 

@@ -291,7 +291,7 @@ priv fn moves_told<F: Moves + std.Copy>(f: F, sk: Skeleton, clips: Vec<Clip>, tr
                 b.push_u32_le(sk_map[h.joint].to_u32())
                 b.push_u32_le(h.from.to_bits())
                 b.push_u32_le(h.to.to_bits())
-                b.push_u32_le(if h.on is .Some(j) { sk_map[j].to_u32() + 1 } else { 0u32 })
+                b.push_u32_le(if h.on is .Some(j) { h.held_on(sk_map[j]) } else { 0u32 })
             }
             // Reconstruct world Stand per moment for every rig joint + any pose() overlay on any skeleton joint
             let active: Vec<bool> = [sk_to_rig[s].is_some() for s in 0..sk_n]

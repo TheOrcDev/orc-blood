@@ -40,6 +40,8 @@ pub fn lying(season: f32) -> f32 { let s = year(season) ; if s >= 0.5 { soft(0.7
 
 /// Leaves in the air round the camera, at most `many`, each from a crown, and more of them when a gust goes through it. `leaf`: what one looks like, flat, its
 /// upper side up. `ground`: how high the ground is at x, z. They land there and lie for a while, until those of `leaves_lie` take their place.
+/// `trees`: all of them, always in the same order. Where a leaf falls hangs on its tree's place in the list, so a list of only the near ones would let the leaves
+/// jump whenever a tree comes or goes. What is too far is left out here anyway.
 pub fn Picture.leaves_fall(mut p: Picture, seed: u64, trees: [Shed], leaf: Thing, many: u32, ground: (f32, f32) -> f32) {
     if trees.is_empty() || many == 0 || !p.time.is_finite() { return }
     let eye = p.camera.at

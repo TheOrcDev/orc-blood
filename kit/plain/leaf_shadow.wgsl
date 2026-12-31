@@ -17,5 +17,5 @@ struct LeafPoint {
 }
 
 @fragment fn fs(p: LeafPoint) {
-  if (leaf_look(p.uv, p.leaf).a < 0.5) { discard; }
+  if (!leaf_shades(p.uv, p.leaf)) { discard; }
 }

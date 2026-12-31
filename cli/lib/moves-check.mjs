@@ -144,6 +144,12 @@ function pose(bones, { tracks }, t, out) {
     if (cubic && s) { const s2 = s * s, s3 = s2 * s; for (let k = 0; k < 3; k++) out[o + k] = (2 * s3 - 3 * s2 + 1) * values[a + k] + (s3 - 2 * s2 + s) * gap * values[a + 3 + k] + (3 * s2 - 2 * s3) * values[b + k] + (s3 - s2) * gap * values[b - 3 + k]; } else for (let k = 0; k < 3; k++) out[o + k] = values[a + k] + (values[b + k] - values[a + k]) * s;
   }
 }
+/** How far the place `i` of a list lies beside the straight way from the one before it to the one after it. How far along that way it is doesn't matter. */
+function aside(places, i) {
+  const at = (n) => [0, 1, 2].map((k) => places[n * 3 + k]), [a, p, b] = [at(i - 1), at(i), at(i + 1)], way = b.map((x, k) => x - a[k]), to = p.map((x, k) => x - a[k]);
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2], long = dot(way, way), share = long > 1e-12 ? Math.max(0, Math.min(1, dot(to, way) / long)) : 0;
+  return Math.hypot(...to.map((x, k) => x - way[k] * share));
+}
 /** Halfway between two of them, as the engine blends. */
 function halfway(a, b, out) {
   for (let i = 0; i < a.length; i += 10) { for (const k of [0, 1, 2, 7, 8, 9]) out[i + k] = (a[i + k] + b[i + k]) / 2; slerp(a, i + 3, b, i + 3, 0.5, out, i + 3); }
@@ -403,14 +409,16 @@ function judged(it, clip, own) {
   }
 
   // feet that stand
-  for (const [g, { node: hand, on, from, to }] of grips.entries()) {
+  for (const [g, { node: hand, on, from, to, slide }] of grips.entries()) {
     let first = -1, most = 0, at = 0;
     const within = (i, lap) => { const s = when(i) / end + lap; return s >= from - NEAR && s <= to + NEAR; };
     // halfway to a moment in which it holds nothing yet, or no more, it is not there either
     for (const lap of isRound(own) ? [0, 1] : [0]) for (let i = lap; i < count; i++) {
       if (!within(i, lap) || (i % 2 !== 0 && !(within(i - 1, lap) && within(i + 1, lap)))) continue;
       if (first < 0) first = i;
-      const far = Math.hypot(...[0, 1, 2].map((k) => grip[g][i * 3 + k] - grip[g][first * 3 + k]));
+      // one that slides may be anywhere along what it holds: only between two moments it has to stay on the straight way from one to the other
+      if (slide && i % 2 === 0) continue;
+      const far = slide ? aside(grip[g], i) : Math.hypot(...[0, 1, 2].map((k) => grip[g][i * 3 + k] - grip[g][first * 3 + k]));
       if (far > most) [most, at] = [far, when(i)];
     }
     if (most > LIMIT.slips * tall) say('slips', hand, most, LIMIT.slips * tall, at, on);
