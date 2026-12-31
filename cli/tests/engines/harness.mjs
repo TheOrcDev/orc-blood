@@ -81,7 +81,7 @@ async function checkStart({ browser, base, engine }) {
       if (hasGpu) {
         try { hasAdapter = Boolean(await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }) || await navigator.gpu.requestAdapter()); } catch { hasAdapter = false; }
       }
-      const deadline = Date.now() + 8000;
+      const deadline = Date.now() + 20000;      // about five seconds of them the page asks for a card again
       while (Date.now() < deadline) {
         const stop = document.querySelector('#stop');
         if (!stop.hidden) return { hasGpu, hasAdapter, stopped: true, title: stop.querySelector('h1')?.textContent ?? '', text: stop.querySelector('p')?.textContent ?? '', loading: Boolean(document.querySelector('#loading')) };
@@ -100,12 +100,13 @@ async function checkStart({ browser, base, engine }) {
     } else {
       assert.equal(outcome.stopped, true, `${engine}: no WebGPU adapter yet #stop stayed hidden`);
       assert.equal(outcome.loading, false, `${engine}: #loading stayed behind #stop`);
-      assert.match(outcome.title, /can’t start|can't start/i);
       if (outcome.hasGpu) {
-        assert.match(outcome.text, /finds no graphics card/i);
+        assert.match(outcome.title, /graphics card/i);
+        assert.match(outcome.text, /close the browser completely/i);
         unchecked.push(`${engine}: WebGPU drawing (this headless Linux build has WebGPU but no adapter without a graphics card; tested up to the clear no-graphics-card player screen)`);
         notes.push('WebGPU present without an adapter; clear player stop screen shown');
       } else {
+        assert.match(outcome.title, /can’t start/i);
         assert.match(outcome.text, /no WebGPU/i);
         unchecked.push(`${engine}: WebGPU drawing (this headless Linux build has no WebGPU without a graphics card; tested up to the clear no-WebGPU player screen)`);
         notes.push('no WebGPU without a graphics card; clear player stop screen shown');
