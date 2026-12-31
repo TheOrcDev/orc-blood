@@ -8,6 +8,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `fn senses` in `impl kit.Game` lets things say what they are, their state and what one can do with them: `s.thing(kit.sensed("cellar door", DOOR, 2.0).is_now("closed").can("open", USE, 1.5))`. Then `orc sense --do "open cellar door"` goes there and does it. A game without it plays as before. `game/web.blood` has one export more, `orc_senses`: `orc upgrade` shows it.
+- `mesh.called("bridge")` names a shape of your own for `orc sense` and `orc speed --prices`, which said `shape 0` before.
+
 ## 0.10.0 (2026-12-31)
 
 ### New

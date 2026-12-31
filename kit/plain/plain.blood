@@ -113,6 +113,8 @@ struct Painter {
     /// Instances drawn of each mesh in the last picture, for `draw_stats`.
     last_counts: Vec<u32> = []
     own: u32 = 0
+    /// What the game calls its own shapes, for the tools.
+    own_names: Vec<str> = []
     /// The meshes of each model, once its file has come: one for all that has no pictures, and one for each material with some.
     models: Vec<Vec<u32>>
     /// What each model shines by itself.
@@ -287,6 +289,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         let broken = false
         for c in own[i].paints { if !c.is_finite() { broken = true } }
         if broken { p.says("Shape ${i} of `meshes` has a corner whose colour is infinite or none at all (NaN).") }
+        p.own_names.push(own[i].name.clone())
         let _ = p.shape(own[i])
     }
     p.own = own.len().to_u32()

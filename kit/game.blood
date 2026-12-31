@@ -37,6 +37,9 @@ pub trait Game {
     fn told(mut g: Self, _text: str) {}
     /// What the game wants from outside: `g.baker.question()`. "" for nothing.
     fn asks(g: Self) -> str { "" }
+    /// What its things are, what state they are in and what one can do with them, for `orc sense`: `s.thing(kit.sensed("cellar door", DOOR, 2.0))`.
+    /// Only asked when a tool wants to know. It can't change the game. See `kit.Senses`.
+    fn senses(g: Self, mut _s: Senses) {}
     /// Named scenes for looking, measuring and testing: `["crowd", "boss", "full bag"]`.
     fn scenes() -> Vec<str> { [] }
     /// Sets up a named scene once, right after `start`, before the first step.
@@ -409,6 +412,12 @@ pub fn Run.numbers<G: Game>(mut r: Run<G>) -> str {
     r.game.numbers(mut n)
     r.note(n.wrong)
     n.lines
+}
+/// What its things say of themselves, as JSON. What is wrong in it stands in it: a game never stops for that.
+pub fn Run.senses<G: Game>(r: Run<G>) -> str {
+    let s = Senses.new()
+    r.game.senses(mut s)
+    s.json()
 }
 /// Why the game can't go on. Empty while it can.
 pub fn Run.problem<G: Game>(r: Run<G>) -> view str from { r } { r.wrong }
