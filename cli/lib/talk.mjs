@@ -30,12 +30,20 @@ const gatewayOf = (id) => {
   return GATEWAYS[id];
 };
 const money = (d) => (d >= 1 ? `${d.toFixed(2)} dollars` : d >= 0.01 ? `${(d * 100).toFixed(1)} cents` : 'less than a cent');
-/** Yes only for a y: whoever just presses Enter has said no. */
-async function yes(question, { input, out }) {
+/** Yes only for a y, and only for a whole line of it: whoever just presses Enter has said no, and so has a terminal that goes away. */
+export async function yes(question, { input, out }) {
   out.write(`${question} [y/N] `);
-  input.resume();
   input.setEncoding('utf8');
-  try { for await (const line of input) return /^y(es)?$/i.test(String(line).trim()); return false; } finally { input.pause(); }
+  const line = await new Promise((done) => {
+    let so = '';
+    const end = (x) => { input.off('data', on); input.off('end', gone); input.off('error', gone); input.pause(); done(x); };
+    const gone = () => end(''), on = (some) => { so += some; const at = so.search(/[\r\n]/); if (at >= 0) end(so.slice(0, at)); };
+    input.on('data', on);
+    input.on('end', gone);
+    input.on('error', gone);
+    input.resume();
+  });
+  return /^y(es)?$/i.test(line.trim());
 }
 async function attempt({ named, folder, purse, input = process.stdin, out = process.stderr, instead = standIn() }) {
   const game = findGame(), { settings, problems } = voiceIn(game, { folder });
@@ -81,33 +89,60 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
   const { line, ...now } = booked();
   return { verdict: 'pass', ...(plans.length && now), lines: [...lines, ...(plans.length ? [line] : []), 'This game may speak with it now: orc open. If that runs already, begin it anew.'], tried, unchecked: ['whether the gateway charges what its list says: look at its own page now and then'] };
 }
-/** One line from whoever sits there, without showing it; or the next line of what is handed in. */
-async function hidden(what, input, out) {
-  if (!input.isTTY) return null;
-  out.write(`${what}: `);
-  input.setRawMode(true);
-  input.resume();
-  input.setEncoding('utf8');
-  try {
-    let line = '';
-    for await (const some of input) {
+/** So long nothing may come any more, in ms, before the terminal shows again what is typed: a long paste comes in pieces. */
+const QUIET = 80;
+/** What a terminal puts around something pasted. */
+const PASTED = ['\u001b[200~', '\u001b[201~'];
+/** What somebody types or pastes, one line for each of `names`, without showing any of it: { NAME: line }. All of them in one go: the terminal shows nothing
+ *  from before the first question until after the last answer, also when several lines are pasted at once. */
+function hidden(names, input, out) {
+  const got = {};
+  let line = '', then = null, wait;
+  return new Promise((done, fail) => {
+    const end = () => {
+      clearTimeout(wait);
+      input.off('data', on); input.off('end', gone); input.off('error', gone);
+      try { input.setRawMode(false); } catch { /* the terminal is gone, and with it what it could show */ }
+      input.pause();
+      then();
+    };
+    /** What still comes after the last answer is read and thrown away, unseen, until it is quiet. */
+    const last = (what) => { then = what; wait = setTimeout(end, QUIET); };
+    const no = () => fail(stopped('nothing was kept', 'Run it again when you have what it asks for.')), stop = () => { out.write('\n'); last(no); };
+    const gone = () => { then ??= no; end(); }, ask = () => out.write(`${names[Object.keys(got).length]}: `);
+    const on = (some) => {
+      if (then) { wait.refresh(); return undefined; }
       for (const c of some) {
-        if (c === '\u0003') throw stopped('nothing was kept', 'Run it again when you have the key.');
-        if (c === '\r' || c === '\n') return line.trim();
-        line = c === '\u007f' || c === '\b' ? line.slice(0, -1) : line + c;
+        if (c === '\u0003' || c === '\u0004') return stop();
+        if (c === '\r' || c === '\n') {
+          // Enter alone, or the second sign of a line's end
+          if (!line.trim()) { line = ''; continue; }
+          got[names[Object.keys(got).length]] = line.trim();
+          line = '';
+          out.write('\n');
+          if (Object.keys(got).length === names.length) return last(() => done(got));
+          ask();
+        } else line = c === '\u007f' || c === '\b' ? line.slice(0, -1) : line + c;
+        for (const p of PASTED) if (line.endsWith(p)) line = line.slice(0, -p.length);
       }
-    }
-    return line.trim();
-  } finally { input.setRawMode(false); input.pause(); out.write('\n'); }
+      return undefined;
+    };
+    input.setRawMode(true);
+    input.setEncoding('utf8');
+    input.on('data', on);
+    input.once('end', gone);
+    input.once('error', gone);
+    input.resume();
+    ask();
+  });
 }
 
 async function key(plain, forget, { input = process.stdin, out = process.stderr, folder = voicesFolder() } = {}) {
   const [id, ...more] = plain, g = gatewayOf(id);
   if (more.length) throw stopped('a key never goes behind a command: it would stay in the history of your terminal', `Make a new one at the gateway, since this one was written there, and run: orc talk key ${id}`);
   if (forget) return { verdict: 'pass', lines: [dropKeys(id, folder) ? `The key for ${id} is gone from this computer. At the gateway it still counts until you take it back there.` : `There was no key for ${id} here.`] };
-  const names = namesOf(g).reverse(), got = {};
-  if (input.isTTY) for (const n of names) got[n] = await hidden(n, input, out);
-  else {
+  const names = namesOf(g).reverse(), got = input.isTTY ? await hidden(names, input, out) : {};
+  if (!input.isTTY) {
     const parts = [];
     for await (const p of input) parts.push(p);
     const lines = Buffer.concat(parts.map((p) => Buffer.from(p))).toString('utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
