@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `Picture.bar_at` places a bar over a point in the world and keeps it clear of names and other bars.
+
 ## 0.8.0 (2026-12-31)
 
 ### New
