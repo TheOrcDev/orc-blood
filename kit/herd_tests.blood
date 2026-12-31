@@ -201,3 +201,46 @@ test "no places, one that is no number, no way and no radius: nobody moves and n
     let none = herd(std.f32.NAN)
     assert none.step(w, [vec3(0.0, 0.0, 5.0)])[0] == Vec3 {}
 }
+
+// A herd and a map that changes by parts, in one state: a house with a door, the goal inside, the crowd in front of it.
+priv fn house() -> Vec<Solid> {
+    [block(vec3(0.0, -0.5, 0.0), vec3(80.0, 1.0, 80.0)),
+     block(vec3(0.0, 1.5, -10.0), vec3(20.4, 3.0, 0.4)), block(vec3(-10.0, 1.5, 0.0), vec3(0.4, 3.0, 20.4)), block(vec3(10.0, 1.5, 0.0), vec3(0.4, 3.0, 20.4)),
+     block(vec3(-6.0, 1.5, 10.0), vec3(8.4, 3.0, 0.4)), block(vec3(6.0, 1.5, 10.0), vec3(8.4, 3.0, 0.4))]
+}
+priv fn house_door() -> Solid { block(vec3(0.0, 1.5, 10.0), vec3(4.0, 3.0, 0.4)) }
+/// Lets them go; gives how many steps differ from the same herd on a map laid anew.
+priv fn go_on(mut all: Vec<Walker>, w: Ways, new: Ways, mut p: Herd, level: [Solid], steps: u32) -> u32 {
+    let q = p.clone()
+    let other = 0u32
+    for _ in 0..steps {
+        let places = [m.at for m in all]
+        let go = p.step(w, places)
+        if q.step(new, places) != go { other += 1 }
+        for k in 0..all.len() { all[k].step(go[k], false, false, level) }
+    }
+    other
+}
+test "a crowd waits, comes in when the door opens, rests, and stays when it shuts" {
+    let open = house()
+    let shut = house()
+    shut.push(house_door())
+    let door = open.len()
+    let (w, new_shut, new_open) = (ways(shut, 0.4), ways(shut, 0.4), ways(open, 0.4))
+    w.lead_to(Vec3 {})
+    new_shut.lead_to(Vec3 {})
+    new_open.lead_to(Vec3 {})
+    let all: Vec<Walker> = [walker(vec3((k % 10).to_f32() * 1.2 - 5.4, 0.0, (k / 10).to_f32() * 1.2 + 13.0)) for k in 0..60u32]
+    let p = herd(0.4)
+    assert go_on(mut all, w, new_shut, mut p, shut, 180) == 0
+    for k in 0..all.len() { assert !p.arrived(k) && all[k].at.z > 10.0 }
+    assert w.remove_solid(door)
+    w.lead_to(Vec3 {})
+    assert go_on(mut all, w, new_open, mut p, open, 2400) == 0
+    for k in 0..all.len() { assert p.arrived(k) && all[k].at.z < 10.0 && all[k].at.length() < 8.0 }
+    let from = [m.at for m in all]
+    assert w.replace_solid(door, house_door())
+    w.lead_to(Vec3 {})
+    assert go_on(mut all, w, new_shut, mut p, shut, 300) == 0
+    for k in 0..all.len() { assert p.arrived(k) && all[k].at.far_from(from[k]) < 0.5 }
+}

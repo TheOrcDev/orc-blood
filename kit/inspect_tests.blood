@@ -28,14 +28,54 @@ test "inspect limits tilt and zoom and stops at once in calm" {
     let card = inspect(std.f32.NAN, true)
     let (rest, _) = card.seen(0.0)
     assert near(rest.apply(AHEAD).y, 0.2f32.sin())
-    card.step(Moves { look_y: 3.0, wheel: 1.0e30 }, true, false, true)
-    let (up, big) = card.seen(0.0)
-    assert near3(up.apply(AHEAD), UP) && big == 2.6
-    card.step(Moves { wheel: -100.0 }, false, false, true)
-    let (still, small) = card.seen(1.0)
+    card.step(Moves { look_y: 3.0, wheel: 1.0e30 }, true, false)
+    let (up, big) = card.seen(0.0, true)
+    assert near3(up.apply(AHEAD.times(-1.0)), UP) && big == 2.6
+    card.step(Moves { wheel: -100.0 }, false, false)
+    let (still, small) = card.seen(1.0, true)
     assert up == still && small == 0.5
     card.step(Moves { look_x: std.f32.NAN, wheel: std.f32.INFINITY }, true, false)
     assert card.seen(std.f32.NAN) == card.seen(1.0)
-    card.step(Moves {}, false, true, true)
-    assert card.seen(1.0) == (rest, 1.0)
+    card.step(Moves {}, false, true)
+    assert card.seen(1.0, true) == (rest, 1.0)
+
+    let hand = inspect(1.0)
+    hand.step(Moves { look_y: 0.04, look_x: 0.03 }, true, false)
+    let (turned, _) = hand.seen(1.0)
+    assert turned.apply(AHEAD.times(-1.0)).y > 0.0
+    hand.step(Moves {}, false, false)
+    let copy = hand
+    let stop = hand.seen(0.0, true)
+    for _ in 0..120u32 {
+        hand.step(Moves {}, false, false)
+        copy.step(Moves {}, false, false)
+        assert hand.seen(1.0, true) == stop
+    }
+    assert copy == hand
+    let (end, _) = stop
+    let (here, _) = hand.seen(1.0)
+    assert !near3(end.apply(AHEAD), here.apply(AHEAD))
+}
+
+test "inspect keeps the same run-on with two steps to a picture, and none after a rest" {
+    let one = inspect(1.0)
+    let two = inspect(1.0)
+    for i in 0..12u32 {
+        one.step(Moves { look_x: 0.03 }, true, false)
+        two.step(Moves { look_x: if i % 2 == 0 { 0.06 } else { 0.0 } }, true, false)
+    }
+    let still = two
+    for _ in 0..10u32 { still.step(Moves {}, true, false) }
+    let (rest, _) = still.seen(1.0, true)
+    for _ in 0..120u32 {
+        one.step(Moves {}, false, false)
+        two.step(Moves {}, false, false)
+        still.step(Moves {}, false, false)
+    }
+    let (a, _) = one.seen(1.0)
+    let (b, _) = two.seen(1.0)
+    let (c, _) = still.seen(1.0)
+    assert near3(a.apply(AHEAD), b.apply(AHEAD))
+    assert near3(c.apply(AHEAD), rest.apply(AHEAD))
+    assert turn_between(yaw_of(c.apply(AHEAD)), yaw_of(b.apply(AHEAD))) > 0.25
 }

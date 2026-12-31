@@ -51,6 +51,7 @@ priv fn odd_held(h: Held) -> str {
 priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear)) }
 priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind)) }
 priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
+priv fn odd_bar(b: WorldBar) -> bool { !(whole3(b.at) && whole(b.wide) && whole(b.high) && whole(b.full)) }
 priv fn odd_label(l: Label) -> bool { !(whole3(l.at) && whole(l.size)) }
 priv fn odd_line(l: Line) -> bool { !(whole3(l.from.at) && whole3(l.to.at) && whole(l.width) && whole(l.bright) && whole(l.fade)) }
 /// What is wrong with the figures at the ends of a line, or nothing.
@@ -147,6 +148,11 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         if odd_label(l) { complain(mut why, "Label $i in the picture stands at ${say(l.at)} with size ${l.size}. $WHY") }
     }
     p.labels.retain { l => !odd_label(l) }
+    for i in 0..p.bars.len() {
+        let b = p.bars[i]
+        if odd_bar(b) { complain(mut why, "Bar $i in the picture stands at ${say(b.at)}, is ${b.wide} by ${b.high} and filled to ${b.full}. $WHY") ; break }
+    }
+    p.bars.retain { b => !odd_bar(b) }
     p.between = mended(mut why, "between", p.between, 1.0)
     p.shade = mended(mut why, "shade", p.shade, 0.45)
     p.stars = mended(mut why, "stars", p.stars, 0.0)
@@ -167,6 +173,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     if p.wet is .Some(w) && !(whole(w.level) && whole(w.much)) { complain(mut why, "The picture's `wet` floor lies at ${w.level} and is ${w.much} wet. $WHY") ; p.wet = .None }
     if p.beams is .Some(b) && !(whole(b.much) && whole(b.reach)) { complain(mut why, "The picture's `beams` are ${b.much} thick and reach ${b.reach} m. $WHY") ; p.beams = .None }
     if p.reflect is .Some(r) && !(whole(r.mix) && whole(r.bright) && whole(r.yaw)) { complain(mut why, "The picture's `reflect` mixes by ${r.mix}, is ${r.bright} bright and turned by ${r.yaw}. $WHY") ; p.reflect = .None }
+    if !(whole(p.painted.mix) && whole(p.painted.bright) && whole(p.painted.yaw)) { complain(mut why, "The picture's `painted` has a mix of ${p.painted.mix}, bright ${p.painted.bright} and yaw ${p.painted.yaw}. $WHY") ; p.painted = Painted { mix: 0.0 } }
     if p.cloud_shade is .Some(c) { if !(whole(c.much) && whole(c.large) && whole(c.fast) && whole(c.dark) && whole3(c.way)) { complain(mut why, "The picture's `cloud_shade` has a much, large, fast, dark or way that is infinite, too big or none at all (NaN). $WHY") ; p.cloud_shade = .None } }
     if !(whole3(p.wind.way) && whole(p.wind.strong) && whole(p.wind.gusts)) { complain(mut why, "The picture's `wind` goes ${say(p.wind.way)}, ${p.wind.strong} strong with ${p.wind.gusts} of gusts. $WHY") ; p.wind = Wind {} }
     if p.sea is .Some(s) && !(whole(s.level) && whole(s.waves) && whole(s.clear) && whole(s.foam)) { complain(mut why, "The picture's `sea` stands at ${s.level}, with waves of ${s.waves}, ${s.clear} metres clear and foam ${s.foam}. $WHY") ; p.sea = .None }

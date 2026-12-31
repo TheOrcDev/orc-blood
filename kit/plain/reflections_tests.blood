@@ -119,7 +119,7 @@ priv fn png_chunk(mut out: Vec<u8>, tag: [u8; 4], data: [u8]) {
     push_be32(mut out, crc32_of(out[start..]))
 }
 /// Builds a valid 8-bit grayscale PNG of `w x h` using uncompressed DEFLATE stored blocks so tests run through real `texture.run_job` halving.
-priv fn gray_png(w: u32, h: u32) -> Vec<u8> {
+fn gray_png(w: u32, h: u32) -> Vec<u8> {
     let out: Vec<u8> = [137, 80, 78, 71, 13, 10, 26, 10]
     let ihdr: Vec<u8> = []
     push_be32(mut ihdr, w)
