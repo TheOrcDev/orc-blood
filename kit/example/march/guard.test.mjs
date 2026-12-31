@@ -127,8 +127,42 @@ test('those in line keep both boots down but for the stamp and end where they be
     else { assert.ok(y > 8.999); highest = Math.max(highest,y-9); }
   }
   assert.ok(highest > 10);
-  // The pike goes from upright down towards the road and up again.
+  // The pike stays upright while the arm thrusts it from the hip to high above the head.
   const pike = k => [7,8,9].reduce((n,node) => n + 2*Math.atan2(track(node,'rotation')[4*k],track(node,'rotation')[4*k+3]),0);
   assert.ok(Math.abs(pike(0)-0.05) < 0.001 && Math.abs(pike(24)-0.05) < 0.001);
-  assert.ok(Math.max(...Array.from({length:49},(_,k)=>pike(k))) > 0.8);
+  assert.ok(Array.from({length:49},(_,k)=>pike(k)).every(a => a > 0 && a < 0.2));
+  const angle = (node,k) => 2*Math.atan2(track(node,'rotation')[4*k],track(node,'rotation')[4*k+3]);
+  const hand = k => -30*Math.cos(angle(7,k)) - 28*Math.cos(angle(7,k)+angle(8,k));
+  assert.ok(hand(0) < -35 && Math.max(...Array.from({length:49},(_,k)=>hand(k))) > 45);
+});
+
+test('each leader plants both boots, holds the weapon in the hand and lets the cloak hang', t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'march-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const shapes = new Set();
+  for (const [kind, top] of [['guard',267],['bearer',267],['heavy',228],['scout',226],['veteran',200]]) {
+    const file = path.join(temp, kind + '.glb');
+    execFileSync(process.execPath, [path.join(import.meta.dirname, 'guard.mjs'), file, kind]);
+    const glb = fs.readFileSync(file), end = 20 + glb.readUInt32LE(12);
+    const doc = JSON.parse(glb.subarray(20, end));
+    const shape = doc.meshes[0].primitives[0];
+    const read = index => {
+      const a = doc.accessors[index], v = doc.bufferViews[a.bufferView], start = glb.byteOffset + end + 8 + v.byteOffset;
+      return a.componentType === 5121 ? new Uint8Array(glb.buffer, start, v.byteLength) : new Float32Array(glb.buffer, start, v.byteLength/4);
+    };
+    const at = read(shape.attributes.POSITION), joints = read(shape.attributes.JOINTS_0), weights = read(shape.attributes.WEIGHTS_0);
+    let highest = -1, lowest = 1e9;
+    for (let i=0; i<at.length/3; i++) {
+      if (highest < 0 || at[3*i+1] > at[3*highest+1]) highest = i;
+      lowest = Math.min(lowest, at[3*i+1]);
+      // At rest no cloth stands further out behind than a forearm is long.
+      if (joints[4*i+1] === 16 && weights[4*i] < 1) assert.ok(at[3*i+2] > -40);
+    }
+    assert.ok(Math.abs(at[3*highest+1]-top) < 0.51 && Math.abs(lowest) < 0.51);
+    if (kind !== 'guard') assert.ok(joints[4*highest] === 9 || kind === 'veteran');
+    assert.ok(doc.accessors[shape.indices].count <= 6000);
+    assert.equal(doc.animations[0].name, 'Walk');
+    shapes.add(doc.accessors[shape.indices].count + ':' + at[3*5+0]);
+  }
+  assert.ok(shapes.size >= 4);
 });

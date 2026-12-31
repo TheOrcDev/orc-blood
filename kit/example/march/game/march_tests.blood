@@ -26,7 +26,25 @@ test "the column and the wings travel at the speed of their steps" {
             if from.at.x.abs() > 5.0 { assert (to.at.y - hillside(to.at.x, to.at.z) - 0.01).abs() < 0.0001 }
         }
     }
-    assert count == 14000
+    // The other 32 lead the column one by one.
+    assert count == 13968
+}
+
+test "the leaders keep step with the road and no two neighbours are alike" {
+    let troops = army()
+    let led = [a for a in troops if a.leads.is_some()]
+    assert led.len() == 32 && called(troops).len() == 32
+    for k in 0..led.len() {
+        let a = led[k]
+        assert ((standing_at(a, 5.0).phase - standing_at(a, 4.0).phase) * a.body.tall * ROUND / 2.67 - 1.6).abs() < 0.0001
+        if k % 4 != 3 { assert a.leads != led[k + 1].leads || a.torch || led[k + 1].torch }
+        if k + 4 < led.len() { assert a.leads != led[k + 4].leads || a.torch || led[k + 4].torch }
+        for m in k + 1..led.len() { let b = led[m] ; assert a.body.at.minus(b.body.at).level().length() > 0.7 }
+    }
+    let kinds = 0u64
+    for i in 0..LEADERS { if (led.any { a => a.leads == .Some(i) }) { kinds += 1 } }
+    assert kinds == LEADERS
+    assert [a for a in led if a.colours].len() == 2
 }
 
 test "the lines keep their place, face the road and pass the salute on" {
@@ -78,21 +96,28 @@ test "the pikes clear the gate and nobody walks through the wall" {
             below += 1
             assert gate_height(t) > guard.tall + 0.2
         } } }
+        for a in troops {
+            if a.leads.is_none() { continue }
+            let guard = standing_at(a, t)
+            if guard.at.z.abs() < 1.2 { below += 1 ; assert gate_height(t) > guard.tall + if a.colours { 1.7f32 } else { 0.2f32 } }
+        }
     }
     assert below > 4
     let through = 0u64
+    for a in troops { if (a.leads.is_some() && standing_at(a, 15.0).at.z < 0.0) { through += 1 } }
     let p = kit.Picture.new()
     ranks(troops, mut p, 15.0)
     assert p.crowds[2].people.len() < 1000
     for group in p.crowds {
         for guard in group.people {
             if guard.at.z < 5.0 {
-                assert guard.at.x.abs() < 1.9
+                assert guard.at.x.abs() < 2.1
                 if guard.at.z < 0.0 { through += 1 }
             }
         }
     }
-    assert through > 0
+    assert through > 3
+    for a in troops { if a.centre { assert a.body.at.x.abs() < 2.1 } }
 }
 
 test "the camera glides without a cut and the march loops" {
