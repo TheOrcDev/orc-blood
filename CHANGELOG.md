@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- `Picture.mend_meshes`, `mend_screens`, `mend_decals` and `mend_filter` are no longer public, as 0.11.1 said. The kit calls them itself for every picture. If your game calls one, take the line out.
+
 ### New
 
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
