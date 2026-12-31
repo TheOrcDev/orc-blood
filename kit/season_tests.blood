@@ -49,6 +49,24 @@ test "the carpet grows through autumn, lies along the slope and rots away in spr
         assert up.dot(slope) > 0.999
     }
 }
+/// One oak in a meadow: how many leaves are in the air, and how many patches lie.
+priv fn alone(rich: f32) -> (u64, u64) {
+    let trees = [Shed { at: vec3(0.0, 0.0, -12.0), reach: 6.6, season: 0.86, rich }]
+    let (air, ground) = (autumn(0.86, 40.0), autumn(0.86, 40.0))
+    air.leaves_fall(7, trees, LEAF, 2000, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    ground.leaves_lie(7, trees, LEAF, 2000, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    (air.things.len(), ground.things.len())
+}
+test "a tree that stands alone may shed richly, and one that says nothing sheds as in a wood" {
+    let (air, ground) = alone(1.0)
+    let (much, thick) = alone(6.0)
+    assert air > 30 && ground > 20
+    assert much > air * 4 && much <= 2000
+    assert thick > ground * 3 && thick <= ground * 4 + 40
+    assert alone(0.0) == (0, 0) && alone(std.f32.NAN) == alone(1.0)
+    let trees = wood(0.84)
+    for t in trees { assert t.rich == 1.0 }
+}
 test "nonsense makes no leaves" {
     let p = autumn(0.84, 40.0)
     p.leaves_fall(1, [Shed { at: vec3(std.f32.NAN, 0.0, 0.0), season: 0.84 }], LEAF, 300, { (_x: f32, _z: f32) -> f32 => 0.0 })

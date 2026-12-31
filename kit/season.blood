@@ -16,6 +16,9 @@ pub struct Shed {
     pub low: f32 = 3.0
     pub high: f32 = 11.0
     pub season: f32 = 0.5
+    /// How richly it sheds. 1: as one tree of a wood. One that stands alone in a meadow may have 12: so many times the leaves in the air, and up to four
+    /// times the carpet. `many` still holds.
+    pub rich: f32 = 1.0
 }
 
 /// Leaves are looked for so far from the camera, metres.
@@ -29,6 +32,7 @@ pub const MOST_FALLING: u32 = 2000
 priv fn year(season: f32) -> f32 { if season.is_finite() { std.f32.rem_euclid(season, 1.0) } else { 0.5 } }
 /// A number for the n-th leaf of a tree on its m-th way down, whatever the seed is.
 priv fn leaf_seed(seed: u64, tree: u64, leaf: u64, round: u64) -> u64 { seed ^ std.rand.splitmix_mix(tree * 1000003 + leaf * 4099 + round * 268435399 + 1) }
+priv fn richness(t: Shed) -> f32 { if t.rich.is_finite() { t.rich.clamp(0.0, 20.0) } else { 1.0 } }
 /// How many leaves come down at this time of the year, 0 to 1.
 pub fn falling(season: f32) -> f32 { let s = year(season) ; soft(0.70, 0.81, s) * (1.0 - soft(0.87, 0.97, s)) }
 /// How much of the ground under a tree they cover, 0 to 1. They stay through the winter, and are gone when the new ones are out.
@@ -40,7 +44,7 @@ pub fn Picture.leaves_fall(mut p: Picture, seed: u64, trees: [Shed], leaf: Thing
     if trees.is_empty() || many == 0 || !p.time.is_finite() { return }
     let eye = p.camera.at
     // near trees get more of them, and one that sheds nothing none
-    let shares = [if t.at.is_finite() && t.reach.is_finite() && t.low.is_finite() && t.high.is_finite() { falling(t.season) * t.reach.clamp(0.0, 20.0) * (1.0 - 0.92 * soft(6.0, FALL_FAR * 0.55, t.at.minus(eye).level().length() - t.reach)) * (1.0 - soft(FALL_FAR * 0.6, FALL_FAR, t.at.minus(eye).level().length() - t.reach)) } else { 0.0 } for t in trees]
+    let shares = [if t.at.is_finite() && t.reach.is_finite() && t.low.is_finite() && t.high.is_finite() { falling(t.season) * richness(t) * t.reach.clamp(0.0, 20.0) * (1.0 - 0.92 * soft(6.0, FALL_FAR * 0.55, t.at.minus(eye).level().length() - t.reach)) * (1.0 - soft(FALL_FAR * 0.6, FALL_FAR, t.at.minus(eye).level().length() - t.reach)) } else { 0.0 } for t in trees]
     let all = 0.0f32
     for s in shares { all += s }
     if !(all > 0.0) { return }
@@ -122,22 +126,24 @@ pub fn Picture.leaves_lie(mut p: Picture, seed: u64, trees: [Shed], litter: Thin
         let d = vec3(x - eye.x, 0.0, z - eye.z)
         let ahead = p.camera.ahead.level()
         if ahead.length() > 0.5 && d.dot(ahead) < -LITTER_SIDE { continue }
-        let much = 0.0f32
+        let (much, rich) = (0.0f32, 0.0f32)
         for t in near {
             let off = vec3(x - t.at.x - lee.x, 0.0, z - t.at.z - lee.z).length() / t.reach.max(0.5)
-            if off < 1.55 { much += lying(t.season) * (1.0 - soft(0.55, 1.55, off)) }
+            if off < 1.55 { much += lying(t.season) * (1.0 - soft(0.55, 1.55, off)) ; rich = rich.max(richness(t).min(4.0)) }
         }
         much = much.min(1.0) * r.range_f32(0.72, 1.0)
-        if much * 3.0 < 0.04 { continue }
+        // three layers in a wood, up to twelve under a tree that sheds richly
+        let layers = 3.0 * rich
+        if much * layers < 0.04 { continue }
         let h = ground(x, z)
         // it lies along the slope
         let (e, w, n, s) = (ground(x + 0.6, z), ground(x - 0.6, z), ground(x, z + 0.6), ground(x, z - 0.6))
         let up = vec3((w - e) / 1.2, 1.0, (s - n) / 1.2).unit_or(UP)
         let axis = UP.cross(up)
         let lean = if axis.length() > 0.001 { turn_about(axis.unit(), up.dot(UP).clamp(-1.0, 1.0).acos()) } else { Turn {} }
-        // up to three over each other, each turned another way
-        for layer in 0..3u32 {
-            let there = (much * 3.0 - layer.to_f32()).clamp(0.0, 1.0)
+        // over each other, each turned another way
+        for layer in 0..12u32 {
+            let there = (much * layers - layer.to_f32()).clamp(0.0, 1.0)
             let yaw = r.range_f32(0.0, std.f32.TAU)
             if there < 0.04 { break }
             if left == 0 { return }
