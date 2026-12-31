@@ -225,7 +225,7 @@ test('a film that is ended while its last pictures are written is cut or whole, 
     assert.ok(Math.abs(seconds - (json?.pictures ?? 13) / 30) < 0.02, `${seconds} ${said}`);
   }));
 });
-test('if only the browser dies during a film, orc names the film so far instead of saying it broke', { skip: process.platform !== 'linux' }, async () => {
+test('if only the browser dies during a film, orc names the film so far instead of saying it broke', { skip: process.platform !== 'linux' && 'only for Linux' }, async () => {
   const descendants = (root) => {
     const seen = new Set(), stack = [root];
     while (stack.length) {
