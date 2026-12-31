@@ -50,6 +50,7 @@ fn Painter.choose_light<O: Others>(mut p: Painter, others: O, on: bool) {
     p.own_light.again = true
     p.light_pipelines()
     if p.seasons { p.leaf_pipelines() }
+    if p.decal_room { p.decal_pipelines() }
     others.pipelines(mut p)
     p.own_light.again = false
 }

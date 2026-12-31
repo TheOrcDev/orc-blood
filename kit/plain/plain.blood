@@ -733,13 +733,18 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, drift_of(picture)[0..4])
     let sky = p.painted_group(picture)
     let _ = put(mut frame, p.painted_floats(picture, sky))
-    if picture.filter is .Some(f) {
+    let filter = picture.filter
+    if filter is .Some(f) && !(f.vignette.is_finite() && f.desaturate.is_finite() && f.tint_mix.is_finite() && f.night_vision.is_finite() && f.raindrops.is_finite()) {
+        p.says("Give the picture's `filter` finite strengths from 0 to 1.")
+        filter = .None
+    }
+    if filter is .Some(f) {
         let (edge, tint) = (f.vignette_color.light(), f.tint.light())
-        if !put(mut frame, [
+        let _ = put(mut frame, [
             f.vignette.clamp(0.0, 1.0), f.desaturate.clamp(0.0, 1.0), f.tint_mix.clamp(0.0, 1.0), f.night_vision.clamp(0.0, 1.0),
             edge.x, edge.y, edge.z, f.raindrops.clamp(0.0, 1.0),
             tint.x, tint.y, tint.z, if picture.calm { 1.0 } else { 0.0 },
-        ]) { p.says("Give the picture's `filter` finite strengths from 0 to 1.") ; return }
+        ])
     } else {
         for _ in 0..12 { frame.push_u32_le(0) }
     }
@@ -906,7 +911,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.paint_sky(sky)
     p.out.end_pass()
 
-    if !picture.decals.is_empty() { p.paint_decals(picture) }
+    if !picture.decals.is_empty() { p.paint_decals(picture, camera) }
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
