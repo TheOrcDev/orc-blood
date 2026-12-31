@@ -113,6 +113,36 @@ pub fn Slots.home(mut s: Slots, from: u64) -> SlotFit {
     s.put(from, item.home)
 }
 
+/// One number per place. Zero means empty, so even thing 0 has a number.
+pub fn Slots.save(s: Slots, name: str, mut out: Save) {
+    let ids: Vec<i64> = []
+    for place in s.places {
+        if place.item is .Some(item) { ids.push(item.id.to_i64() + 1) } else { ids.push(0) }
+    }
+    out.counts(name, ids)
+}
+
+/// Stock the original things first. Only their places come from the save.
+pub fn Slots.load(mut s: Slots, name: str, saved: Saved) -> bool {
+    let n = s.places.len()
+    let .Some(ids) = saved.counts(name, n, 0, std.u32.MAX.to_i64() + 1) else { return false }
+    if ids.len() != n { return false }
+    let stock = Map.new<u32, u64>()
+    for i in 0..n {
+        if s.places[i].item is .Some(item) { stock.insert(item.id, i) }
+    }
+    let next: Vec<Option<SlotItem>> = []
+    for number in ids {
+        if number == 0 { next.push(.None) ; continue }
+        let id = (number - 1).to_u32()
+        let .Some(from) = stock.get_cloned(id) else { return false }
+        let _ = stock.remove(id)
+        next.push(s.places[from].item)
+    }
+    for i in 0..n { s.places[i].item = next[i] }
+    true
+}
+
 /// Closest to the middle of the picture, in pixels. Earlier places win ties.
 pub fn Slots.nearest(s: Slots, from: u64, eye: Camera, wide: u32, high: u32, radius: f32 = 34.0, walls: [Solid] = []) -> Option<u64> {
     if wide == 0 || high == 0 || !radius.is_finite() || radius <= 0.0 || from >= s.places.len() { return .None }

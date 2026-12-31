@@ -11,7 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
-- `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game.
+- `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
 
 ### Mended
 

@@ -27,6 +27,35 @@ test "world slots swap only when both things fit and go home only to a free plac
     assert s.stock(c, 9, 2, 0.2) == .Fits && s.get(c) == .Some(9)
 }
 
+test "world slots save a swap and a removal without changing homes or accepting a broken row" {
+    let s = Slots.new()
+    for i in 0..3 { let _ = s.add(Slot { at: AHEAD, kinds: 3, width: 0.5 }) }
+    assert s.stock(0, 0, 1, 0.4) == .Fits
+    assert s.stock(1, std.u32.MAX, 2, 0.2) == .Fits
+    assert s.stock(2, 7, 1, 0.3) == .Fits
+    assert s.put(0, 1) == .Fits && s.take(2) == .Some(7)
+    let out = Save.new(1)
+    s.save("shelf", mut out)
+    let text = out.whole()
+    let .Some(saved) = read_save(std.bytes.of_str(text), 1) else { assert false ; return }
+
+    let copy = Slots.new()
+    for i in 0..3 { let _ = copy.add(Slot { at: AHEAD, kinds: 3, width: 0.5 }) }
+    assert copy.stock(0, 0, 1, 0.4) == .Fits
+    assert copy.stock(1, std.u32.MAX, 2, 0.2) == .Fits
+    assert copy.stock(2, 7, 1, 0.3) == .Fits
+    for bad in ["0 1", "0 1 9", "0 1 1"] {
+        let damaged = text.replace("4294967296 1 0", bad)
+        let .Some(row) = read_save(std.bytes.of_str(damaged), 1) else { assert false ; return }
+        assert !copy.load("shelf", row)
+        assert copy.get(0) == .Some(0) && copy.get(1) == .Some(std.u32.MAX) && copy.get(2) == .Some(7)
+    }
+    assert copy.load("shelf", saved)
+    assert copy.get(0) == .Some(std.u32.MAX) && copy.get(1) == .Some(0) && copy.get(2).is_none()
+    assert copy.put(0, 2) == .Fits && copy.home(1) == .Fits && copy.home(2) == .Fits
+    assert copy.get(0) == .Some(0) && copy.get(1) == .Some(std.u32.MAX)
+}
+
 test "world slots take the nearest visible fit and check again at release" {
     let s = Slots.new()
     let eye = camera(Vec3 {}, AHEAD, 90.0)

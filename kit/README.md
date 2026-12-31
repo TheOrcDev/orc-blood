@@ -72,7 +72,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
-| `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home` |
+| `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home`, `slots.save`, `slots.load` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
@@ -588,6 +588,8 @@ orc open               # and now they talk; each answer's cost stands in the ter
 
 ## Places for things
 
+For counts in a menu use `kit.Inventory`, for shapes in a grid `kit.pack_grid`. `kit.Focus` says which thing the key takes, `nearest` says where it goes.
+
 Keep the thing in its old place while carrying it. A place has a position, a width in metres and a set of kinds it takes. Give each kind a bit. For example a place with `kinds: 3` takes both 1 and 2. Use the width the thing will have when turned to fit that place.
 
 ```blood
@@ -603,6 +605,7 @@ if places.nearest(first, eye, 1280, 720) is .Some(target) {
 ```
 
 - `stock` records the thing's number, kind and width. Its first place stays its home. `get(index)` gives the number there, if any.
+- `places.save("shelf", mut out)` writes one field. Stock the original things before `places.load("shelf", saved)` so they keep their kind, width and home. Things left out are gone. A different number of places or an unknown or repeated thing gives `false` and leaves everything alone.
 - When a key is used up or a bottle breaks, `take(index)` frees the place and gives back the number. You can stock that number again. An empty or missing place gives `.None`.
 - Give `nearest(first, eye, width, height)` a fixed picture size such as 1280 by 720. Never use the window size. The same play must choose the same place on every screen. The default radius is 34 pixels in that fixed picture.
 - If `nearest` gives back the thing's own place, put it back. A distant place in the centre beats a nearer one to the side, so close places out of reach or check the distance.
