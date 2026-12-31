@@ -27,7 +27,7 @@ test('the usual names of a look lead to its call', () => {
     ['kit.leaves_on', ['leaves', 'plants', 'bushes']],
     ['orc make', ['tree', 'trees']],
     ['p.decal(', ['footprints', 'decals', 'tire tracks', 'blood splatter', 'scorch marks', 'cracks']],
-    ['nothing presses', ['snow deformation', 'trail in snow', 'footprints in snow']],
+    ['p.update_mesh', ['crater', 'snow deformation', 'trail in snow', 'footprints in snow']],
     ['p.filter', ['vignette', 'night vision', 'black and white', 'post processing']],
     ['p.sweep', ['trail', 'sword trail']],
     ['p.reflect', ['environment map', 'cubemap', 'mirror']],
