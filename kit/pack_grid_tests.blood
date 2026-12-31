@@ -51,3 +51,19 @@ test "pack grid saves gaps in ids and rejects overlapping saves without losing t
     assert !copy.load(bad, "bag") && copy == bag
     assert copy.auto_place(4, 1, 1, 1) == .Some(4)
 }
+
+test "a bag whose sides a game changes counts and places by the cells it may have" {
+    let bag = pack_grid(4, 2)
+    assert bag.place(1, 1, 0, 3, 2, false, 1) == .Some(1)
+    bag.cols = 2
+    assert bag.free_cells() == 2 && bag.auto_place(2, 1, 1, 1) == .Some(2) && bag.free_cells() == 1
+    bag.cols = 1
+    assert bag.free_cells() == 1 && bag.at(0, 0) == bag.get(2)
+    // 16 is the most that a save brings back
+    bag.cols = 4000000000
+    bag.rows = 4000000000
+    assert !bag.fits(16, 0, 1, 1, .None) && bag.fits(15, 15, 1, 1, .None) && bag.free_cells() == 249
+    bag.cols = 0
+    // one cell across: turned, below what lies there
+    assert bag.auto_place(3, 2, 1, 1) == .Some(3) && bag.at(0, 2) == bag.get(3)
+}

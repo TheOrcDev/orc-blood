@@ -17,6 +17,9 @@ export function fromBlood(text) {
   return from < 0 ? [] : [...text.slice(from).matchAll(/^ +(\d+(?:\.\d+)?) (ms|s) +(\S.*)$/gm)].map(([, n, unit, name]) => ({ name, seconds: Number(n) / (unit === 'ms' ? 1000 : 1) }));
 }
 
+/** The same words without that list. Whatever stands after it stays. */
+export const withoutSlowest = (text) => text.replace(/^slowest tests .*\n?(?: +\d+(?:\.\d+)? (?:ms|s) +\S.*(?:\n|$))*/gm, '');
+
 /** The reporter. A file is told as a test of its own when nothing in it has a name: that is no test, and its time is the sum of others. */
 export default async function* report(source) {
   const all = [];

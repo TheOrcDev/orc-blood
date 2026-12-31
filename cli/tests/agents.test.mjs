@@ -68,15 +68,15 @@ test('the skill bundles references and examples, every link resolves, no file is
 });
 
 const missingTools = ['blood', 'llvm'].filter((p) => wrong(p));
-test('the bundled skill example compiles and its win.play passes', { skip: missingTools.length ? `needs orc doctor --install (${missingTools.join(', ')})` : false }, () => {
+for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-sound']]) test(`the bundled skill example ${example} compiles and its ${its}.play passes`, { skip: missingTools.length ? `needs orc doctor --install (${missingTools.join(', ')})` : false }, () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-skill-example-'));
   try {
     const mk = spawnSync(process.execPath, [ORC, 'new', at, '--from', 'space', '--json'], { cwd: repo, encoding: 'utf8' });
     assert.equal(mk.status, 0, mk.stdout || mk.stderr);
     const gameDir = path.join(at, 'game');
     for (const f of fs.readdirSync(gameDir)) if (f.endsWith('.blood') && f !== 'web.blood' && f !== 'package.blood') fs.rmSync(path.join(gameDir, f));
-    fs.copyFileSync(path.join(repo, SKILL_DIR, 'examples/minimal-game.blood'), path.join(gameDir, 'game.blood'));
-    fs.copyFileSync(path.join(repo, SKILL_DIR, 'examples/win.play'), path.join(at, 'plays/skill-win.play'));
+    fs.copyFileSync(path.join(repo, SKILL_DIR, 'examples', `${example}.blood`), path.join(gameDir, 'game.blood'));
+    fs.copyFileSync(path.join(repo, SKILL_DIR, 'examples', `${its}.play`), path.join(at, 'plays/skill-win.play'));
     const run = spawnSync(process.execPath, [ORC, 'play', 'plays/skill-win.play', '--json'], { cwd: at, encoding: 'utf8' });
     assert.equal(run.status, 0, run.stdout || run.stderr);
     const json = JSON.parse(run.stdout);
