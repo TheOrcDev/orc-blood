@@ -49,6 +49,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 | `docs/blood.md` | `node docs/check-snippets.mjs` |
 | `tools/guard.mjs` | `node tools/guard-test.mjs` |
 | `tools/release.mjs` | `node tools/release-test.mjs` |
+| `tools/name-gift.mjs`, `docs/resources.md` | `node tools/name-gift-test.mjs` |
 | What every game holds: the kit, the packages, `orc upgrade` | `node tools/try-upgrade.mjs v0.1.0`, with the last version's tag: its games have to get here |
 
 Tests draw in software. They say nothing about speed, and a green test says nothing about looks.
