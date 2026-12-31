@@ -487,10 +487,10 @@ priv fn Ways.straight(w: Ways, from: Vec3, to: Vec3, n: u32) -> bool {
     let go = to.minus(from).level()
     if (to.y - y).abs() > 4.0 { return false }
     let (sx, sz) = (if go.x < 0.0 { -1i32 } else { 1 }, if go.z < 0.0 { -1i32 } else { 1 })
-    // how much of the way it is to the next cell on each side, and from there to the one after it
+    // how much of the way it is to the next cell on each side, and from there to the one after it. However small a slant is, it may lead over an edge
     let (bx, bz) = (w.from_x + (x + (if sx > 0 { 1 } else { 0 })).to_f32() * w.cell, w.from_z + (z + (if sz > 0 { 1 } else { 0 })).to_f32() * w.cell)
-    let (tx, tz) = (if go.x.abs() > 0.00001 { (bx - from.x) / go.x } else { 1.0e9 }, if go.z.abs() > 0.00001 { (bz - from.z) / go.z } else { 1.0e9 })
-    let (ax, az) = (if go.x.abs() > 0.00001 { w.cell / go.x.abs() } else { 1.0e9 }, if go.z.abs() > 0.00001 { w.cell / go.z.abs() } else { 1.0e9 })
+    let (tx, tz) = (if go.x != 0.0 { (bx - from.x) / go.x } else { 1.0e9 }, if go.z != 0.0 { (bz - from.z) / go.z } else { 1.0e9 })
+    let (ax, az) = (if go.x != 0.0 { w.cell / go.x.abs() } else { 1.0e9 }, if go.z != 0.0 { w.cell / go.z.abs() } else { 1.0e9 })
     for _ in 0..400u32 {
         if x == ex && z == ez { return (to.y - y).abs() <= w.step_high() }
         // a goal on the edge of its cell: one leaves the cell in the same moment as one gets there, and would never find it
