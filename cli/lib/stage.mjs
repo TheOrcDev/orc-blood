@@ -219,7 +219,8 @@ export class Stage {
       let image;
       try { image = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type })); } catch (e) { return { error: e?.message || 'it could not be opened' }; }
       try {
-        const k = Math.sqrt(points / (image.width * image.height)), width = Math.max(16, Math.round(image.width * k)), height = Math.max(16, Math.round(image.height * k));
+        // a long strip is made no longer than this, whatever its other side is
+        const k = Math.min(Math.sqrt(points / (image.width * image.height)), 2048 / Math.max(image.width, image.height)), width = Math.max(16, Math.round(image.width * k)), height = Math.max(16, Math.round(image.height * k));
         const c = new OffscreenCanvas(width, height).getContext('2d', { colorSpace: 'srgb' });
         c.imageSmoothingQuality = 'high';
         c.drawImage(image, 0, 0, width, height);

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { jpeg } from '../lib/jpeg.mjs';
-import { SPAN, differences, horizonOf, lab, lookOf, matchLines, measure, pictureKind } from '../lib/match.mjs';
+import { SPAN, differences, figureOf, horizonOf, lab, lookOf, lost, matchLines, measure, pictureKind, readable } from '../lib/match.mjs';
 import { png } from '../lib/png.mjs';
 import { game } from './kit.mjs';
 
@@ -101,7 +101,7 @@ test('match: the proposals fit together: each setting gets one, the sky is meant
   const parts = (c) => [c >> 16, (c >> 8) & 255, c & 255], apart = (a, b) => Math.max(...parts(Number(a)).map((v, i) => Math.abs(v - parts(b)[i])));
   // Only the exposure is another one: then the colours of the sky stay as they are.
   const dark = compare({}, { exposure: 0.45, seed: 5 }, look), sky = dark.differences.find((d) => d.what === 'brightness of the sky').settings;
-  assert.ok(apart(sky.find((s) => s.name === 'p.horizon').try, look.horizon) < 14 && sky.every((s) => /meant for p\.exposure 0\.\d+/.test(s.how)), JSON.stringify(sky));
+  assert.ok(apart(sky.find((s) => s.name === 'p.horizon').try ?? look.horizon, look.horizon) < 14 && sky.every((s) => /meant for p\.exposure 0\.\d+/.test(s.how)), JSON.stringify(sky));
   const night = compare({}, { exposure: 0.05, seed: 5 }, look).differences.find((d) => d.what === 'brightness').settings.at(-1);
   assert.equal(night.name, 'p.exposure');
   assert.match(night.how, /a first step/);
@@ -115,6 +115,10 @@ test('match: the proposals fit together: each setting gets one, the sky is meant
   const split = compare({ sky: [0.1, 0.2, 0.4], horizon: [0.3, 0.35, 0.4] }, { sun: [0.2, 0.18, 0.15], shade: 0.1, sky: [0.4, 0.6, 0.9], horizon: [0.9, 0.95, 1], seed: 5 }, look), at = (what) => split.differences.find((d) => d.what === what).settings;
   assert.ok(!at('brightness').some((s) => s.name === 'p.exposure'), JSON.stringify(at('brightness')));
   assert.ok(at('brightness of the sky')[0].name === 'p.exposure' && at('brightness of the sky')[0].try > look.exposure, JSON.stringify(at('brightness of the sky')));
+  // A sky that fits already is not proposed again for the shade under it.
+  const shadeOf = (other) => compare({ sky: [0.2, 0.4, 0.8] }, { ...other, seed: 5 }, look).differences.find((d) => d.what === 'warmth of the shade').settings[0].name;
+  assert.equal(shadeOf({}), "the things' `color`");
+  assert.equal(shadeOf({ sky: [0.9, 0.35, 0.08], horizon: [1, 0.5, 0.12] }), 'p.sky');
   const violet = compare({}, { sky: [0.6, 0.12, 0.7], horizon: [0.8, 0.4, 0.8], seed: 5 }, look).differences.find((d) => d.what === 'tint of the sky');
   assert.ok(violet.off > 1 && /greener|deep blue/.test(violet.says), JSON.stringify(violet));
   // What is further off goes first: high up or low down.
@@ -128,6 +132,28 @@ test('match: the proposals fit together: each setting gets one, the sky is meant
       if (s.try === undefined) continue;
       assert.equal(tries.get(s.name) ?? s.try, s.try, `${s.name} is proposed twice`);
       tries.set(s.name, s.try);
+    }
+  }
+});
+
+test('match: haze that is off is turned on and never off, black gives no colour to try, and without values the directions still agree', () => {
+  const look = { exposure: 1, shade: 0.4, vivid: 0, haze: 0, mist: 0, clouds: 0.2, sunColor: 0xffeed2, sky: 0x306cbc, horizon: 0xb8d2e2, sunHeight: 40 };
+  const haze = (now) => compare({}, { haze: 0.6, seed: 5 }, { ...look, haze: now }).differences.flatMap((d) => d.settings).find((s) => s.name === 'p.haze');
+  assert.match(haze(0).how, /^on: 0 is off/);
+  assert.deepEqual([haze(0).now, haze(0).try], [0, 250]);
+  assert.notEqual(haze(1).try, 0);
+  assert.ok(haze(300).try < 300 && haze(300).try >= 1);
+
+  const black = compare({}, { sky: [0.9, 0.35, 0.08], horizon: [1, 0.5, 0.12], seed: 5 }, { ...look, sky: 0, horizon: 0, sunColor: 0x010101 }).differences;
+  for (const s of black.flatMap((d) => d.settings)) assert.notEqual(s.try, s.now ?? null, `${s.name} is to stay as it is`);
+  assert.ok(Number(black.find((d) => d.what === 'warmth of the sky').settings.find((s) => s.name === 'p.sky').try) > 0);
+
+  for (const other of [{ shade: 0.02, sun: [0.7, 0.6, 0.5] }, { shade: 1, exposure: 0.6 }, { sun: [0.3, 0.2, 0.1], haze: 0.5 }]) for (const l of [null, look]) {
+    const first = new Map();
+    for (const d of compare({ shade: 0.4 }, { ...other, seed: 5 }, l).differences) for (const s of d.settings.filter((x) => x.name === 'p.shade')) {
+      const way = /^(up|down)/.exec(s.how)[1];
+      assert.ok(!first.has(s.name) || first.get(s.name) === way || s.after, `${s.name} goes both ways and nothing says so`);
+      if (!first.has(s.name)) first.set(s.name, way);
     }
   }
 });
@@ -148,6 +174,34 @@ test('match: a setting that has no room left is not named, a closed hall gets it
   assert.ok(!r.differences.some((d) => d.what === 'fullness of colour' && d.settings.some((s) => s.name === 'p.vivid' && /up/.test(s.how))));
   assert.ok(!r.differences.some((d) => /sky/.test(d.what)));
   assert.match(r.notes.join(' '), /The target shows a sky and yours shows none/);
+});
+
+test('match: what the picture loses on its way is said: near things in the dark, under haze or without colour, and a figure that sinks into what is behind it', () => {
+  const near = (s, figure) => readable(scene(s), W, H, figure), first = near({}), says = (now) => lost(now, first).map((l) => l.what);
+  assert.deepEqual(says(first), []);
+  assert.deepEqual(lost(first), [], 'a first picture has lost nothing');
+  assert.deepEqual(says(near({ exposure: 1.4 })), []);
+  assert.deepEqual(says(near({ exposure: 0.8 })), []);
+  assert.ok(says(near({ exposure: 0.04 })).includes('foreground'));
+  assert.ok(lost(near({ exposure: 0.04 })).some((l) => l.what === 'foreground' && l.first === undefined), 'the dark is said without a first picture, too');
+  assert.ok(says(near({ haze: 3 })).includes('haze over near things'));
+  assert.ok(says(near({ sun: [0.6, 0.72, 1.05], sky: [0.3, 0.3, 0.32] })).includes('colour of near things'));
+
+  // A bright figure on the dark walls, and the same one in the colour of the wall.
+  const actors = [{ file: 'small.glb', inView: true, screenBox: [0, 0, 20, 20] }, { file: 'hero.glb', inView: true, screenBox: [300, 160, 360, 300] }, { file: 'hidden.glb', inView: false, screenBox: null }], hero = figureOf(actors, 640, 360);
+  assert.equal(hero.file, 'hero.glb');
+  assert.equal(figureOf([], 640, 360), null);
+  const drawn = (r, g, b) => { const p = scene(); for (let y = 80; y < 150; y++) for (let x = 150; x < 180; x++) p.set([r, g, b, 255], (y * W + x) * 4); return readable(p, W, H, hero); }, bright = drawn(230, 190, 150), [l, g, d] = [120, 118, 84];
+  assert.ok(bright.figure > 25, JSON.stringify(bright));
+  assert.deepEqual(lost(bright, bright), []);
+  let faint = drawn(l, g, d);
+  for (let v = 60; v < 200; v += 5) { const f = drawn(v, v, Math.round(v * 0.75)); if (f.figure < faint.figure) faint = f; }
+  assert.ok(faint.figure < 6, JSON.stringify(faint));
+  assert.ok(lost(faint, bright).some((x) => x.what === 'figure' && x.first === bright.figure));
+
+  const m = { target: 'dusk.jpg', ...compare({ exposure: 0.04 }, { exposure: 0.04, seed: 5 }), before: { first: 6.9, last: 2.1 }, lost: lost(near({ exposure: 0.04 }), first) }, text = matchLines(m).join('\n');
+  assert.match(text, /2\.1 last time, 6\.9 at first/);
+  assert.match(text, /LOST: What is near lies in the dark[\s\S]*Stop here and keep the picture readable/);
 });
 
 test('match: black bars of a film are left out', () => {
@@ -176,6 +230,10 @@ test('match: kinds and sizes are read from a picture\'s head, before anything is
   const webp = Buffer.alloc(40);
   webp.write('RIFF', 0); webp.write('WEBPVP8X', 8); webp.writeUIntLE(639, 24, 3); webp.writeUIntLE(359, 27, 3);
   assert.deepEqual(pictureKind(webp), { type: 'image/webp', width: 640, height: 360 });
+  const tiny = Buffer.alloc(26); tiny.write('RIFF', 0); tiny.write('WEBPVP8L', 8); tiny[20] = 0x2f; tiny.writeUInt32LE(15 | (7 << 14), 21);
+  assert.deepEqual(pictureKind(tiny), { type: 'image/webp', width: 16, height: 8 });
+  const junk = Buffer.alloc(31, 0x40); junk.write('RIFF', 0); junk.write('WEBPJUNK', 8);
+  assert.match(pictureKind(junk).error, /damaged WebP/);
   webp.writeUIntLE(20000, 24, 3);
   assert.match(pictureKind(webp).error, /size that orc doesn't open/);
   const film = Buffer.alloc(40); film.write('ftypisom', 4);
@@ -208,6 +266,18 @@ test('orc see --match: compares a game with a picture of another size, leaves th
     assert.ok(fs.readFileSync(target).equals(before));
     assert.ok(!JSON.stringify(r.json).includes(away), 'the folder it lies in is nobody\'s business');
 
+    // The second time it knows the first, in numbers only.
+    assert.ok(!match.before && Array.isArray(match.lost) && match.readable.now.contrast >= 0 && !match.readable.first);
+    const again = (await g.orc('see', '--size', '320x180', '--match', target, '--json')).json.match, book = fs.readFileSync(g.file('.orc/see/match.json'), 'utf8');
+    assert.deepEqual(again.before, { first: match.distance, last: match.distance });
+    assert.deepEqual(again.lost.filter((l) => l.first !== undefined && l.first !== l.now), []);
+    assert.ok(!book.includes('evening') && !book.includes(away) && book.length < 1000, book);
+    // Another view in between doesn't make it forget this one.
+    assert.ok(!(await g.orc('see', '--size', '320x180', '--at', '2s', '--match', target, '--json')).json.match.before);
+    assert.ok((await g.orc('see', '--size', '320x180', '--match', target, '--json')).json.match.before);
+    fs.writeFileSync(g.file('.orc/see/match.json'), '{ not whole');
+    assert.ok(!(await g.orc('see', '--size', '320x180', '--match', target, '--json')).json.match.before);
+
     // Its own picture is as near as can be.
     const own = await g.orc('see', '--size', '320x180', '--no-words', '--out', path.join(away, 'own.png'), '--json');
     assert.equal(own.code, 0);
@@ -220,6 +290,19 @@ test('orc see --match: compares a game with a picture of another size, leaves th
     const packed = await g.orc('see', '--size', '320x180', '--match', 'assets/evening.jpg', '--json');
     assert.equal(packed.code, 0);
     assert.ok(packed.json.hints.some((h) => /orc publish packs/.test(h.what)), JSON.stringify(packed.json.hints));
+
+    fs.mkdirSync(g.file('assets/refs'));
+    fs.renameSync(g.file('assets/evening.jpg'), g.file('assets/refs/evening.jpg'));
+    fs.symlinkSync(g.file('assets/refs/evening.jpg'), path.join(away, 'link.jpg'));
+    const linked = await g.orc('see', '--size', '320x180', '--match', path.join(away, 'link.jpg'), '--json');
+    assert.ok(linked.json.hints.some((h) => h.where === 'assets/refs/evening.jpg'), JSON.stringify(linked.json.hints));
+    fs.rmSync(g.file('assets/refs'), { recursive: true });
+
+    // A strip one point high is a strange target and no reason to break.
+    fs.writeFileSync(path.join(away, 'strip.png'), png(8192, 1, (x) => x % 256));
+    const strip = await g.orc('see', '--size', '320x180', '--match', path.join(away, 'strip.png'), '--json');
+    assert.equal(strip.code, 0, JSON.stringify(strip.json));
+    assert.ok(Number.isFinite(strip.json.match.distance));
 
     const film = path.join(away, 'film.mp4'), broken = path.join(away, 'broken.png');
     fs.writeFileSync(film, Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.alloc(40)]));
@@ -234,10 +317,12 @@ test('orc see --match: compares a game with a picture of another size, leaves th
       [['--match', target, '--at', '1s', '--at', '2s'], /one picture at a time/],
       [['--match', target, '--compare', target], /don't go together/],
       [['--match', target, '--out', target], /where this picture would be written/],
+      [['--match', target, '--out', away], /is a folder/],
     ]) {
       const bad = await g.orc('see', '--size', '320x180', ...args, '--json');
       assert.equal(bad.code, 2, `${args}: ${JSON.stringify(bad.json)}`);
       assert.ok(bad.json.problems.some((x) => says.test(x.what)), `${args}: ${JSON.stringify(bad.json.problems)}`);
+      assert.ok(!JSON.stringify(bad.json).includes(away), `${args}: the folder it lies in is said`);
     }
     assert.ok(fs.readFileSync(target).equals(before));
   } finally { g.end(); fs.rmSync(away, { recursive: true, force: true }); }

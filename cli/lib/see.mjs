@@ -1,12 +1,13 @@
 // orc see: what the game looks like, without a window and without a graphics card, and in numbers why it looks like that.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { STEPS } from '../web/game.js';
 import { LEVELS, longest, steps as readSteps } from '../web/play.js';
-import { checkOutputTarget, indexBaselines, parseThreshold, readPicture, readValidatedPng, samePath, writeSafeOutput } from './compare.mjs';
+import { canonicalPath, checkOutputTarget, indexBaselines, parseThreshold, readPicture, readValidatedPng, samePath, writeSafeOutput } from './compare.mjs';
 import { buildDebugDrawList, enrichInspect, formatInspectLine, parseDebugModes } from './debug.mjs';
 import { inLine } from './line.mjs';
-import { POINTS, areasOf, differences, horizonOf, lookOf, matchLines, measure, pictureKind } from './match.mjs';
+import { POINTS, areasOf, differences, figureOf, horizonOf, lookOf, lost, matchLines, measure, pictureKind, readable } from './match.mjs';
 import { move } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
 import { build, findGame, onPage, short } from './project.mjs';
@@ -35,6 +36,7 @@ orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
   --match FILE   how near the picture's MOOD is to a target picture (.png, .jpg or .webp: a photo, a painting, one picture of a film). It says in
                  numbers what differs in brightness, shadows, warmth, colour, sky and far away, the biggest first, and which setting most
                  likely moves it. The two may show different things and have different sizes. "Not near" is no fault: it still says PASS.
+                 LOST says that what is near has become hard to see since the first picture: stop there
                  The target stays where it is: orc never copies, uploads or packs it
   --from, --to   a free camera there that looks there; without them the player's own eyes. It moves only the camera: what draw()
                  leaves out because the player can't see it is missing here, and the player's own hand hangs in the air
@@ -137,20 +139,22 @@ function targetOf(game, named, several) {
   if (/^https?:/i.test(name)) throw stopped('--match takes a picture on this computer, not an address', 'Save the picture first, outside of the game\'s folder, and name the file.');
   if (several) throw stopped('--match is for one picture at a time', 'Leave --strip, --film and several --at or --from away.');
   if (named.compare !== undefined) throw stopped('--match and --compare don\'t go together', '--compare looks for changed points in the same picture, --match compares the mood with another one. Use one of them.');
-  const file = path.resolve(name), label = path.basename(file), read = readPicture(file, name);
+  const file = path.resolve(name), label = path.basename(file), read = readPicture(file, label);   // only its name is said, never its folder
   if (read.error) throw stopped(read.error, 'Name a .png, .jpg or .webp on this computer: orc see --match ../target.jpg');
-  const kind = pictureKind(read.bytes, name);
+  const kind = pictureKind(read.bytes, label);
   if (kind.error) throw stopped(kind.error, kind.film ? 'Save one picture of it as .png or .jpg, a moment with the mood that is meant, and name that file.' : 'Name a .png, .jpg or .webp, such as: orc see --match ../target.jpg');
   const out = named.out ? path.resolve(named.out) : path.join(game, '.orc/see/picture.png');
-  if (samePath(out, file)) throw stopped(`${name} is where this picture would be written`, 'Name another file with --out, so that the target stays as it is.');
-  const inside = path.relative(path.join(game, 'assets'), file);
-  return { file, label, bytes: read.bytes, type: kind.type, packed: !inside.startsWith('..') && !path.isAbsolute(inside) };
+  if (samePath(out, file)) throw stopped(`${label} is where this picture would be written`, 'Name another file with --out, so that the target stays as it is.');
+  const free = checkOutputTarget(out, [], path.basename(out));
+  if (free.error) throw stopped(free.error, 'Name another file with --out.');
+  const inside = path.relative(canonicalPath(path.join(game, 'assets')), canonicalPath(file));
+  return { file, label, bytes: read.bytes, type: kind.type, packed: inside.startsWith('..') || path.isAbsolute(inside) ? null : `assets/${inside.split(path.sep).join('/')}` };
 }
 
 async function look(stage, { game, play, scene = null, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, target = null, ended }) {
   const taken = [], lines = [], empties = [], hints = [], inspectProblems = [], [eye] = eyes, at = moments[0] ?? null;
   const wantInspect = Boolean(inspect || debugModes);
-  let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [], missingInspectTold = false, settings = null;
+  let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [], missingInspectTold = false, settings = null, figure = null;
   const finish = async (more = {}) => {
     const problems = [...await stage.problems(), ...inspectProblems, ...(more.problems ?? [])];
     return { verdict: problems.length ? 'fail' : 'pass', ...more, ...(play && { expected: judged }), problems, ...(hints.length && { hints }), lines };
@@ -168,6 +172,7 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
     if (!last) return null;
     // For --match only the settings of light and air are read; a game without them is told so in the answer.
     settings = target ? lookOf(last.inspect?.look, last.inspect?.lamps) : null;
+    figure = target && last.inspect ? figureOf(enrichInspect(last.inspect, width, height).actors, width, height) : null;
     if (!wantInspect) { delete last.inspect; delete last.hasInspect; }
     if (last.drawn?.memory) {
       const files = last.files ?? [], key = files.join('\0');
@@ -247,9 +252,9 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
         // Emptiness checks always inspect original rendered pixels before any --debug overlay is composited.
         look = await stage.colours(plain ? png : await stage.bare());
         const outPng = debugModes && last.inspect ? await stage.debugOverlay(png, buildDebugDrawList(last.inspect, debugModes, width, height)) : png;
-        if (comparePath) {
-          const wr = writeSafeOutput(to, outPng, [comparePath], short(game, to));
-          if (wr.error) throw stopped(wr.error, 'Write the rendered picture to another regular file path with --out so the baseline stays untouched.');
+        if (comparePath || target) {
+          const wr = target ? writeSafeOutput(to, outPng, [target.file], path.basename(to)) : writeSafeOutput(to, outPng, [comparePath], short(game, to));
+          if (wr.error) throw stopped(target ? wr.error.replace(target.file, target.label) : wr.error, `Write the rendered picture to another regular file path with --out so the ${target ? 'target' : 'baseline'} stays untouched.`);
         } else {
           fs.writeFileSync(to, outPng);
         }
@@ -325,9 +330,21 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
       const { near, distance, differences: list, notes } = differences(mine, theirs, settings);
       if (wanted.clear > 0.01) notes.push(`${Math.round(wanted.clear * 100)}% of the target is see-through and counts as black.`);
       if (!settings) notes.push('This game doesn\'t tell its settings of light, so they stand here without numbers. orc upgrade brings that.');
-      matchInfo = { target: target.label, near, distance, differences: list, areas: { game: areasOf(mine), target: areasOf(theirs) }, notes };
+      // The first picture of this view with this target is remembered, numbers only: without it nobody could say what was lost on the way.
+      const now = readable(own.data, own.width, own.height, figure), book = path.join(game, '.orc/see/match.json');
+      const key = crypto.createHash('sha256').update(target.bytes).update(JSON.stringify([play?.name ?? null, step, eye ?? null, width, height, level, scene])).digest('hex');
+      let views = {};
+      try { views = JSON.parse(fs.readFileSync(book, 'utf8')).views ?? {}; } catch { /* none yet, or not whole: this is the first */ }
+      const known = Number.isFinite(views[key]?.first?.distance) && Number.isFinite(views[key].last?.distance) && views[key].first.readable ? views[key] : null;
+      const first = known?.first ?? { distance, readable: now };
+      delete views[key];      // the view of this run goes to the end, and of the older ones the latest nineteen stay
+      try {
+        fs.mkdirSync(path.dirname(book), { recursive: true });
+        fs.writeFileSync(book, `${JSON.stringify({ views: Object.fromEntries([...Object.entries(views).slice(-19), [key, { first, last: { distance } }]]) })}\n`);
+      } catch { notes.push('This picture could not be remembered, so the next run can\'t say what was lost since.'); }
+      matchInfo = { target: target.label, near, distance, ...(known && { before: { first: first.distance, last: known.last.distance } }), lost: lost(now, known ? first.readable : null), readable: { now, ...(known && { first: first.readable }) }, differences: list, areas: { game: areasOf(mine), target: areasOf(theirs) }, notes };
       lines.push(...matchLines(matchInfo));
-      if (target.packed) hints.push({ where: `assets/${target.label}`, what: 'the target lies in the game\'s assets/, and orc publish packs what lies there', fix: 'Put it outside of the game\'s folder and name it there: orc see --match ../target.jpg' });
+      if (target.packed) hints.push({ where: target.packed, what: 'the target lies in the game\'s assets/, and orc publish packs what lies there', fix: 'Put it outside of the game\'s folder and name it there: orc see --match ../target.jpg' });
     } else if (target) lines.push('match: not compared, for there is nothing to see in the game\'s picture');
     return finish({ ...(several ? { looks } : looks[0]), width, height, pictures: looks.length, ...(compareInfo && { compare: compareInfo }), ...(matchInfo && { match: matchInfo }), problems: [...empties, ...compareProblems], drawnIn: 'software' });
   } else {

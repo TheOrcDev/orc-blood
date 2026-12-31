@@ -82,7 +82,7 @@ Pick the closest preset and tune one number at a time:
 - Keep `haze` subtle (`>= 210` m); use low `mist` (`mist_level` below the play floor) for depth without washing out foreground colours. Set `shaded: false` and `casts: false` on cloud/mist shapes.
 - Keep the world palette quiet and reserve one strong accent colour for gameplay cues (goal, danger, active route).
 
-- **A target look:** with a photo, a painting or one film picture of the mood that is wanted, `orc see win --at 9s --match ../target.jpg` names what differs, the biggest first, and the setting to move. Change one or two at a time and look each time. It compares mood, not content, a good number is no proof of a good picture, and the target stays outside of the game's folder.
+- **A target look:** with a photo, a painting or one film picture of the mood that is wanted, `orc see win --at 9s --match ../target.jpg` names what differs, the biggest first, and the setting to move. Change one or two at a time and look each time. It compares mood, not content, and a good number is no proof of a good picture: when it says LOST (near things in the dark, under haze or without colour, a figure that hardly stands out), stop and give that back, even if the number rises. The target stays outside of the game's folder.
 
 ## 5. Signs, HUD, and self-critique loop
 
