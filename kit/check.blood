@@ -128,11 +128,31 @@ fn Picture.mend_figures(mut p: Picture) -> str {
     why
 }
 
+priv fn odd_mesh(m: Mesh) -> str {
+    if m.corners.len() > 65536 { return "has more than 65536 corners. Split it into smaller shapes." }
+    if m.indices.len() % 3 != 0 { return "needs three indices for each triangle." }
+    for i in m.indices {
+        if i.to_u64() >= m.corners.len() { return "uses corner $i, but has only ${m.corners.len()} corners. Count from zero." }
+    }
+    for c in m.corners { for x in c { if !whole(x) { return "has a bad place or normal. $WHY" } } }
+    for c in m.paints { if !whole3(c) { return "has a bad colour. $WHY" } }
+    for w in m.winds { for x in w { if !whole(x) { return "has a bad wind mark. $WHY" } } }
+    ""
+}
+
 /// Leaves out what can't be drawn and keeps the last whole camera. Gives a sentence about the first thing it found, or
 /// nothing.
 pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     let why = odd_camera(p.camera)
     if !why.is_empty() { p.camera = last }
+    for update in p.mesh_updates {
+        let odd = odd_mesh(update.mesh)
+        if !odd.is_empty() {
+            complain(mut why, "Picture.update_mesh for shape ${update.index} $odd")
+            break
+        }
+    }
+    if !why.is_empty() { p.mesh_updates.retain { u => odd_mesh(u.mesh).is_empty() } }
     let bad = 0u64
     for i in 0..p.things.len() {
         let odd = odd_thing(p.things[i])
@@ -215,6 +235,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     if p.words.is_odd() { complain(mut why, "A text, a box or a bar (or an icon or image) in the picture has a place or a size that is infinite or no number. $WHY") }
     if p.words.has_bad_icon() { complain(mut why, "An icon in the picture has a path that isn't allowed. Use only MLHVCSQTAZ (upper or lower), digits, space, comma, point and minus, at most 1,500 signs.") }
     if p.words.has_bad_image() { complain(mut why, "An image in the picture has a file name that isn't allowed. Use a path below assets/ with only small letters, digits, _, - and /, ending in .webp, .jpg or .png.") }
+    if p.words.has_bad_tap() { complain(mut why, "A `p.words.tap` in the picture is for an action that doesn't exist. Give it the number of one in `about`, counted from 0.") }
     why
 }
 
