@@ -21,7 +21,7 @@ The commands are doctor, new, check, see, play, sound, speed, open, make, move, 
 - [Rules of a new game](docs/AGENTS.template.md): what every game brings along as its AGENTS.md
 - [Kit](kit/README.md): what games are made of, with a whole game as an example
 - [First page](docs/first-page.md): what can't be guessed, such as which way is up and ahead
-- [Models](docs/models.md): shapes written as formulas become models, machines, and animated figures (or animate an existing rigged .glb with orc move)
+- [Models](docs/models.md): shapes written as formulas become models, machines, and animated figures (or give an existing .glb its movements with orc move, also one without a skeleton)
 - [Looks](docs/looks.md): from a game that plays to one that looks finished: baked models, ground, light, and how to judge pictures
 - [Blood](docs/blood.md): the language, for those who know Rust or TypeScript
 
