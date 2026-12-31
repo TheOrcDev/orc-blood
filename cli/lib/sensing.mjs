@@ -202,7 +202,9 @@ export function belongs(lo, hi, s, body = false) {
   if (mid < s.at[1] - 0.5 || mid > s.at[1] + s.high + 0.5 || hi[1] - lo[1] > s.high * 1.5 + 0.6) return false;
   // moss and grass at its foot
   if (hi[1] - lo[1] < 0.3 * s.high && hi[1] < s.at[1] + 0.3 * s.high && Math.max(hi[0] - lo[0], hi[2] - lo[2]) > 0.5) return false;
-  return flat((i) => lo[i] >= s.at[i] - r && hi[i] <= s.at[i] + r) || !body && flat((i) => lo[i] <= s.at[i] && hi[i] >= s.at[i] && hi[i] - lo[i] <= 3 * r);
+  // what begins higher up on it may reach a little farther out, such as the open lid of a chest
+  const out = lo[1] > s.at[1] + 0.3 * s.high && lo[1] < s.at[1] + s.high ? Math.max(0.85, r) : r;
+  return flat((i) => lo[i] >= s.at[i] - out && hi[i] <= s.at[i] + out) || !body && flat((i) => lo[i] <= s.at[i] && hi[i] >= s.at[i] && hi[i] - lo[i] <= 3 * r);
 }
 /** Under which key of `seen` this one was at the look before, when it says nothing of itself and has moved since: one of its name that was in sight then,
  *  no farther off than it can have gone, and whose place is in view now and empty. Null when it is a new one. */
@@ -475,7 +477,8 @@ export async function act(s, text) {
       for (const w of best.way) await line(w);
     }
     askew = await face(t);
-    return null;
+    // a view that goes round who plays is somewhere else after that turn
+    return far(t) <= near + 0.5 ? null : `after turning to it one is ${r1(far(t))} m from it: this game's view goes round who plays, and the game doesn't say where they stand ("me" in fn senses)`;
   };
   /** Waits until the thing's state rests: the same for half a second, and "opening" or "closing" three seconds at the most, for "burning" stays. */
   const rests = async (name) => {

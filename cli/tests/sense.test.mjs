@@ -324,6 +324,17 @@ test('with a camera that goes round the hero, face looks again, and says so when
   held.g.camera = () => first;
   assert.match((await act(held, 'face key')).missed, /the view is still \d+ degrees beside it/);
 });
+test('with a camera that goes round the hero, go does not say done when the last turn took it away again', async () => {
+  // the post is a step ahead, on the ground. Looking down at it swings the camera to the other side of who plays, 14 m off, or it stays
+  const post = { name: 'post', at: [0, 0, -1], step: 90, told: false }, went = async (off) => {
+    let me = { at: [0, 0, 0], eye: [0, 1.6, 0], way: 0, on: 0, tilt: 0 };
+    const s = { seen: new Map([['a', post]]), view: { step: 90, now: [post] }, told: () => [], me: () => me, g: { steps: 90, about: { mouse: 'look', actions: [{ name: 'ahead', keys: ['KeyW'] }] } }, look: async () => ({ fresh: [] }),
+      line: async (l) => { const tilt = Number(/look \S+ (\S+)/.exec(l)[1]); me = { ...me, at: [0, 0, off], eye: [0, 1.6, off], tilt: off ? -5 : tilt }; return []; } };
+    return (await act(s, 'go post')).missed;
+  };
+  assert.equal(await went(0), null);
+  assert.match(await went(13), /after turning to it one is 14 m from it/);
+});
 test('what is no longer where it was seen is told as not sure', async () => {
   const s = new Session(room, module, { seed: 1 });
   await s.look();
@@ -346,6 +357,8 @@ test('grass and moss round a chest are not the chest, and a ring round a well wi
   const chest = { at: [0, 0, 0], high: 0.55 }, wide = (x, y, z, up = 0, aside = 0) => [[aside - x / 2, up, aside - z / 2], [aside + x / 2, up + y, aside + z / 2]];
   assert.ok(belongs(...wide(1.04, 0.4, 0.94), chest, true), 'its largest box');
   assert.ok(belongs(...wide(0.2, 0.05, 0.1, 0.3), chest, true), 'its lock');
+  assert.ok(belongs([-0.23, 0.35, -0.05], [0.68, 0.92, 0.7], chest, true), 'its open lid');
+  assert.ok(!belongs([-0.23, 0, -0.05], [0.68, 0.5, 0.7], chest, true), 'grass at the same place');
   assert.ok(!belongs(...wide(1.3, 0.44, 1.33, 0, 0.1), chest, true), 'high grass');
   for (const body of [true, false]) assert.ok(!belongs(...wide(0.8, 0.11, 0.95), chest, body), 'moss');
   assert.ok(belongs(...wide(1.4, 1, 1.4), { at: [0, 0, 0], high: 1 }), 'the ring of a well');
