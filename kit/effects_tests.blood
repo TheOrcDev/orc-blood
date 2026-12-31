@@ -153,3 +153,12 @@ test "electric arc bounds both counts and leaves out bad bolts" {
     assert electric_arc(0.0, false, arc).is_empty()
     assert electric_arc(0.0, false, Arc { fade: 0.0 }).is_empty()
 }
+
+test "precipitation holds a wind that no storm has" {
+    for wind in [vec3(1.0e21, 0.0, 0.0), vec3(3.0e38, 0.0, 3.0e38), vec3(std.f32.NAN, 0.0, 0.0)] {
+        let p = Picture.new()
+        p.precipitation(1, .Rain, Vec3 {}, vec3(8.0, 6.0, 8.0), 10, wind, rgb(0xFFFFFF))
+        assert p.sprites.len() == 10
+        for s in p.sprites { assert s.at.length() < 20.0 && s.tail.length() < 20.0 }
+    }
+}

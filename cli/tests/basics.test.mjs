@@ -145,6 +145,22 @@ test('the line: a disk without links, such as exFAT, takes many at once, a kille
   }
 });
 
+test('the line: a ticket that is only half written is waited for and not cleared away', async () => {
+  const folder = temp(), line = path.join(folder, '.orc/line'), other = path.join(line, '1'), me = String(process.pid), nap = (ms) => new Promise((r) => { setTimeout(r, ms); });
+  fs.mkdirSync(line, { recursive: true });
+  fs.writeFileSync(other, me);      // the number is there, but not yet what follows it
+  const job = run(folder, 'job', 10, 'EISDIR');
+  while (!fs.existsSync(path.join(line, '2'))) await nap(5);
+  await nap(100);
+  if (fs.existsSync(other)) fs.writeFileSync(other, `${me} 1 slow`);
+  await nap(900);
+  assert.ok(fs.existsSync(other), 'its ticket still lies there');
+  assert.ok(!fs.existsSync(path.join(folder, 'log')), 'and nobody works before it');
+  fs.rmSync(other);
+  assert.equal(await job.over, 0, job.err);
+  fs.rmSync(folder, { recursive: true });
+});
+
 test('the line: ended from outside it leaves, with the code everybody expects', async () => {
   for (const [signal, code] of WINDOWS ? [['SIGBREAK', 149]] : [['SIGTERM', 143], ['SIGINT', 130]]) {
     const folder = temp(), c = run(folder, 'long', 60000);

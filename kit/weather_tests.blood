@@ -107,3 +107,20 @@ test "weather tolerates bad shares and a long transition" {
     let cam = p.camera
     assert p.mend(cam).is_empty()
 }
+
+test "weather still drifts gently after hours of a very strong wind" {
+    let w = weather(7)
+    w.wind = vec3(100.0, 0.0, 0.0)
+    for _ in 0..330000u32 { w.step() }
+    w.set(.Snow, 0)
+    let (p, q) = (Picture.new(), Picture.new())
+    w.apply(mut p, Vec3 {})
+    for _ in 0..60u32 { w.step() }
+    w.apply(mut q, Vec3 {})
+    assert p.sprites.len() > 100 && p.sprites.len() == q.sprites.len()
+    // six tenths of a second's wind of one metre a second, in a box of ten metres
+    for i in 0..p.sprites.len() {
+        let moved = std.f32.rem_euclid(q.sprites[i].at.x - p.sprites[i].at.x, 10.0)
+        assert moved > 0.55 && moved < 0.65
+    }
+}
