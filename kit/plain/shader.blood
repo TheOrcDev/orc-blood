@@ -523,7 +523,7 @@ fn mask(kind: u32, uv: vec2f, seed: f32, pixel: f32) -> f32 {
   let p = uv * 2.0;
   let r = length(p);
   let angle = atan2(p.y, p.x + 0.000001) + seed;
-  let rim = sin(5.0 * angle + seed) * 0.11 + sin(9.0 * angle) * 0.07 + sin(17.0 * angle) * 0.04;
+  let rim = sin(5.0 * angle + seed + 1.17) * 0.11 + sin(9.0 * angle) * 0.07 + sin(17.0 * angle) * 0.04;
   switch kind {
     case 0u: {
       let spray = pow(max(0.0, sin(angle * 11.0)), 8.0);
@@ -547,7 +547,7 @@ fn mask(kind: u32, uv: vec2f, seed: f32, pixel: f32) -> f32 {
       return 1.0 - smoothstep(0.12, 0.88, r + rim * r);
     }
     case 4u: {
-      let split = angle * 1.1 + 0.15 * sin(25.0 * r + seed) + 0.07 * sin(54.0 * r);
+      let split = angle * (7.0 / (2.0 * PI)) + 0.15 * sin(25.0 * r + seed) + 0.07 * sin(54.0 * r);
       let line = abs(fract(split) - 0.5) * r;
       return ink(line - 0.013, pixel) * (1.0 - smoothstep(0.58, 0.96, r + rim));
     }
@@ -568,8 +568,8 @@ fn mask(kind: u32, uv: vec2f, seed: f32, pixel: f32) -> f32 {
   let kind = u32(m.center.w);
   let seed = f32((m.seed * 2654435761u) >> 8u) * (6.2831853 / 16777216.0);
   var cover = mask(kind, local.xz, seed, pixel) * m.color.a;
-  // Paint can run down the riser of a stair. A sole, tyre or pool rests on the tread.
-  if (kind == 1u || kind == 2u || kind == 5u) {
+  // A print on a stair tread would stretch into a stripe on the riser.
+  if (kind == 0u || kind == 1u || kind == 2u || kind == 5u) {
     cover *= smoothstep(0.15, 0.55, dot(normal, normalize(m.y)));
   }
   let shade = sun_shadow(place, normal, m.at.xy) * cloud_shade(place);
@@ -897,8 +897,7 @@ struct Frame {
   beams: vec4f,
   // point to keep in sight, relative to the eye, and radius there (zero when off)
   see: vec4f,
-  // which way the wind blows (x, z), how strong, and how much of that comes in gusts; where the camera is in the world (wind.wgsl), and 1
-  // for painted light (thing.wgsl)
+  // which way the wind blows (x, z), how strong, and how much of that comes in gusts; where the camera is in the world (wind.wgsl)
   wind: vec4f,
   eye: vec4f,
   // shadows of clouds: how far their pattern has moved, how many clouds go on a metre, how dark they are, 0 for none (air.wgsl)
@@ -2140,6 +2139,8 @@ pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl, wind.wgsl, the 
 
 // Only for solids whose normal map is already on the card.
 const PAINTED = false;
+// painted light, in shaders of its own (own_light.blood)
+const BRUSH = false;
 
 @group(2) @binding(0) var color_picture: texture_2d<f32>;
 @group(2) @binding(1) var normal_picture: texture_2d<f32>;
@@ -2361,7 +2362,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
 
 // How much of the usual light a surface keeps with `painted_light`: all of it where it is glass, smooth, wet or metal, none where it is matt.
 fn keeps(s: Surface) -> f32 {
-  if (frame.eye.w < 0.5 || s.metallic < 0.0) { return 1.0; }
+  if (!BRUSH || s.metallic < 0.0) { return 1.0; }
   return max(1.0 - smoothstep(0.35, 0.5, s.roughness), smoothstep(0.3, 0.6, s.metallic));
 }
 
@@ -2457,7 +2458,7 @@ fn light_at(p: Point) -> vec4f {
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
   var made = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
   // painted light: matt things without relief, and without the grain that nothing but plain paint and single leaves have
-  let matt = frame.eye.w > 0.5 && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5;
+  let matt = BRUSH && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5;
   // a picture of its stuff, if there is one, or else a pattern
   let picture_of = frame.laid[min(kind, 15u)];
   let is_laid = !painted_on && picture_of.x > 0.0;

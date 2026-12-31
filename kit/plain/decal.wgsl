@@ -30,7 +30,7 @@ fn mask(kind: u32, uv: vec2f, seed: f32, pixel: f32) -> f32 {
   let p = uv * 2.0;
   let r = length(p);
   let angle = atan2(p.y, p.x + 0.000001) + seed;
-  let rim = sin(5.0 * angle + seed) * 0.11 + sin(9.0 * angle) * 0.07 + sin(17.0 * angle) * 0.04;
+  let rim = sin(5.0 * angle + seed + 1.17) * 0.11 + sin(9.0 * angle) * 0.07 + sin(17.0 * angle) * 0.04;
   switch kind {
     case 0u: {
       let spray = pow(max(0.0, sin(angle * 11.0)), 8.0);
@@ -54,7 +54,7 @@ fn mask(kind: u32, uv: vec2f, seed: f32, pixel: f32) -> f32 {
       return 1.0 - smoothstep(0.12, 0.88, r + rim * r);
     }
     case 4u: {
-      let split = angle * 1.1 + 0.15 * sin(25.0 * r + seed) + 0.07 * sin(54.0 * r);
+      let split = angle * (7.0 / (2.0 * PI)) + 0.15 * sin(25.0 * r + seed) + 0.07 * sin(54.0 * r);
       let line = abs(fract(split) - 0.5) * r;
       return ink(line - 0.013, pixel) * (1.0 - smoothstep(0.58, 0.96, r + rim));
     }
@@ -75,8 +75,8 @@ fn mask(kind: u32, uv: vec2f, seed: f32, pixel: f32) -> f32 {
   let kind = u32(m.center.w);
   let seed = f32((m.seed * 2654435761u) >> 8u) * (6.2831853 / 16777216.0);
   var cover = mask(kind, local.xz, seed, pixel) * m.color.a;
-  // Paint can run down the riser of a stair. A sole, tyre or pool rests on the tread.
-  if (kind == 1u || kind == 2u || kind == 5u) {
+  // A print on a stair tread would stretch into a stripe on the riser.
+  if (kind == 0u || kind == 1u || kind == 2u || kind == 5u) {
     cover *= smoothstep(0.15, 0.55, dot(normal, normalize(m.y)));
   }
   let shade = sun_shadow(place, normal, m.at.xy) * cloud_shade(place);

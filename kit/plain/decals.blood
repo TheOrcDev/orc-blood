@@ -8,13 +8,14 @@ priv const DECAL_BYTES: u32 = 128
 priv const MOST_DECALS: u64 = 2048
 
 /// Nothing to allocate or compile until the first mark.
-priv fn Painter.prepare_decals(mut p: Painter) {
+fn Painter.prepare_decals(mut p: Painter) {
     p.decal_room = true
     p.out.shader(DECAL_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$DECAL_WGSL")
     let box_slot = render.VertexSlot { stride: DECAL_BYTES, per_instance: true, attrs: [
         (0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4),
         (4, 64, .F32x4), (5, 80, .F32x4), (6, 96, .F32x4), (7, 112, .F32x4)] }
-    p.out.pipeline(DECAL_PIPELINE, render.Pipeline { shader: DECAL_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], slots: [box_slot], targets: [.Rgba16Float], cull: 2, blend: 1 })
+    // Count the inside of the box as its front, so it still draws with the eye inside.
+    p.out.pipeline(DECAL_PIPELINE, render.Pipeline { shader: DECAL_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], slots: [box_slot], targets: [.Rgba16Float], clockwise: true, blend: 1 })
     p.out.buffer(DECALS, MOST_DECALS * DECAL_BYTES.to_u64(), render.VERTEX)
 }
 
@@ -29,7 +30,6 @@ fn decal_bytes(mut b: std.bytes.Bytes, d: kit.Decal, eye: kit.Vec3) -> bool {
     let color = d.color.light()
     let kind: f32 = match d.kind { .Splat => 0.0, .Footprint => 1.0, .Tread => 2.0, .Scorch => 3.0, .Crack => 4.0, .Puddle => 5.0 }
     let s = d.size
-    if !(s.x > 0.0 && s.y > 0.0 && s.z > 0.0) { return false }
     put(mut b, [
         at.x, at.y, at.z, kind,
         x.x * s.x, x.y * s.x, x.z * s.x, (d.seed & 65535).to_f32(),
@@ -44,15 +44,19 @@ fn decal_bytes(mut b: std.bytes.Bytes, d: kit.Decal, eye: kit.Vec3) -> bool {
 
 fn Painter.paint_decals(mut p: Painter, picture: kit.Picture) {
     if picture.decals.is_empty() { return }
-    let count = std.num.min(picture.decals.len(), MOST_DECALS)
-    if count < picture.decals.len() { p.says("More than $MOST_DECALS marks in the picture. Leave out the oldest or farthest decals.") }
-    let b = std.bytes.Bytes.with_capacity(count * DECAL_BYTES.to_u64())
-    for i in 0..count {
-        if !decal_bytes(mut b, picture.decals[i], picture.camera.at) {
-            p.says("Decal $i needs finite numbers and three positive sizes.")
-            return
+    let room = std.num.min(picture.decals.len(), MOST_DECALS)
+    let b = std.bytes.Bytes.with_capacity(room * DECAL_BYTES.to_u64())
+    let count = 0u64
+    for d in picture.decals {
+        // A growing mark may start at zero or be too small for its inverse.
+        if !(d.size.x > 0.0 && d.size.y > 0.0 && d.size.z > 0.0) { continue }
+        if count == MOST_DECALS {
+            p.says("More than $MOST_DECALS marks in the picture. Leave out the oldest or farthest decals.")
+            break
         }
+        if decal_bytes(mut b, d, picture.camera.at) { count += 1 }
     }
+    if count == 0 { return }
     if !p.decal_room { p.prepare_decals() }
     p.out.write_buffer(DECALS, 0, b.view_of())
     p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
