@@ -120,11 +120,11 @@ fn leaf_look_at(uv: vec2f, leaf: vec3f, across: vec2f, down: vec2f) -> vec4f {
 // Whether there is anything of a twig at a place: leaf_look(uv, leaf).a >= 0.5, with as few looks into the pictures as the time of year allows, for a pass that
 // asks for no colour. The depth before the picture has to say exactly what the picture says.
 fn leaf_covers(uv: vec2f, leaf: vec3f) -> bool { return leaf_is(uv, leaf, true); }
-// The same for a shadow, which may be a little coarser. Each point of its map always covers the same piece of the world, however one walks: so nothing has to go
-// over softly from one size of the picture to the next, and one size is enough for each look.
+// The same for a shadow, which may be a little coarser: not along the slope of the leaf, and without going over softly from one chance to the next. A point of the
+// sun's map covers the same piece of the world while one walks, and so does that of a lamp that stands. With a lamp one carries it changes, and the soft edge hides it.
 fn leaf_shades(uv: vec2f, leaf: vec3f) -> bool { return leaf_is(uv, leaf, false); }
 
-// One look into a picture: along the slope of the leaf, or into the size next to it.
+// One look into a picture: along the slope of the leaf, or as if it faced the map, which is cheaper.
 fn leaf_seen(picture: texture_2d<f32>, uv: vec2f, across: vec2f, down: vec2f, size: f32, exact: bool) -> vec4f {
   if (exact) { return textureSampleGrad(picture, pictures, uv, across, down); }
   return textureSampleLevel(picture, pictures, uv, size);
