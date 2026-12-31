@@ -13,19 +13,37 @@ const first = (asked) => looksFor(asked)[0]?.here ?? '';
 test('the usual names of a look lead to its call', () => {
   for (const [call, names] of [
     ['p.wet', ['wet asphalt', 'puddle', 'puddles', 'Wet Street', 'neon reflections']],
-    ['p.beams', ['volumetric', 'volumetric lighting', 'god ray', 'god rays', 'shaft', 'light shafts', 'sunbeams']],
-    ['p.haze', ['ridge', 'ridges', 'haze', 'aerial perspective', 'mountains']],
+    ['kit.weather', ['snow', 'rain', 'lightning', 'thunder']],
+    ['p.beams', ['volumetric', 'volumetric lighting', 'god ray', 'god rays', 'godrays', 'shaft', 'light shafts', 'sunbeams', 'light through a window']],
+    ['p.haze', ['ridge', 'ridges', 'fog', 'haze', 'aerial perspective', 'mountains']],
     ['p.mist', ['mist', 'ground fog']],
     ['at.edge', ['worn', 'patina', 'scratches', 'edge wear', 'grime']],
-    ['p.sea', ['shallow', 'shallow water', 'foam', 'beach', 'coast']],
-    ['p.lamp_on', ['flashlight', 'torch', 'spotlight']],
+    ['kit.Wear', ['burnt', 'charred', 'frozen', 'frost']],
+    ['rounded edges', ['armor', 'armour', 'bevel']],
+    ['normal map', ['normal map', 'bump map']],
+    ['p.sea', ['shallow', 'shallow water', 'foam', 'beach', 'coast', 'waves', 'caustics', 'underwater']],
+    ['p.lamp(', ['lamp', 'light', 'point light', 'flashlight', 'torch', 'spotlight', 'spot light', 'cone light', 'cone lamp']],
     ['p.wind', ['gust', 'gusts', 'swaying grass']],
+    ['kit.leaves_on', ['leaves', 'plants', 'bushes']],
+    ['orc make', ['tree', 'trees']],
     ['kit.trail', ['footprints', 'decals', 'tire tracks']],
-    ['p.reflect', ['environment map', 'cubemap']],
+    ['p.sweep', ['trail', 'sword trail']],
+    ['p.reflect', ['environment map', 'cubemap', 'mirror']],
+    ['BLEND', ['glass', 'transparent', 'alpha', 'cutout']],
+    ['.sky(', ['painted sky', 'skybox']],
+    ['p.stars', ['stars', 'nebula', 'outer space']],
+    ['p.daylight', ['day night cycle', 'day and night', 'dusk', 'dawn', 'daylight']],
+    ['without asking', ['vignette', 'antialiasing', 'tonemapping', 'SSAO']],
+    ['no toon light', ['toon', 'toon light', 'cel shading', 'outline', 'outlines', 'stylised']],
+    ['p.burst', ['fire', 'flames', 'sparks']],
+    ['not here', ['dof', 'bokeh', 'ray tracing', 'lens flare']],
     ['ONE thing', ['realistic', 'make it look more realistic', 'better lighting']],
   ]) for (const name of names) assert.ok(first(name).includes(call), `${name}: ${first(name)}`);
-  assert.deepEqual([looksFor('nope'), looksFor(''), looksFor('light')].map((r) => r.length <= 4), [true, true, true]);
-  assert.deepEqual([looksFor('nope'), looksFor('')], [[], []]);
+  // a word that stands in too many names finds nothing by itself, rather than something else
+  for (const asked of ['nope', '', 'space', 'map', 'x-ray', 'lens', 'of the']) assert.deepEqual(looksFor(asked), [], asked);
+  // several looks at once: each has its row, and never more than four
+  assert.ok(looksFor('day night cycle').some((r) => r.names.includes('night')));
+  assert.ok(looksFor('fog light water glass wind snow').length === 4);
 });
 
 test('no name stands in two rows, and every part that a row sends to is there', () => {
@@ -44,6 +62,7 @@ test('no name stands in two rows, and every part that a row sends to is there', 
 
 test('the skill has the same table, for an agent that has no game yet', () => {
   assert.deepEqual(readLooks(read('skills/orc-blood/references/looks.md')), readLooks());
+  assert.deepEqual(readLooks(read('docs/looks.md').replaceAll('\n', '\r\n')), readLooks());
 });
 
 test('orc help answers with a look, in words and as JSON, and a command by itself stays the command', () => {
@@ -55,5 +74,6 @@ test('orc help answers with a look, in words and as JSON, and a command by itsel
   assert.match(orc('help', 'make', 'it', 'more', 'realistic').stdout, /no switch/);
   const none = orc('help', 'nope');
   assert.equal(none.status, 2);
-  assert.match(none.stdout, /help puddles/);
+  assert.match(none.stdout, /no command "nope"[^]*help puddles[^]*engine\/docs\/looks\.md/);
+  assert.match(orc('help', 'quite', 'unheard').stdout, /no command "quite unheard"/);
 });
