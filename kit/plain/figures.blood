@@ -160,7 +160,7 @@ priv fn figure_buffers(m: model.Model) -> (std.bytes.Bytes, std.bytes.Bytes) {
         let bare = surface(m, .None)
         for v in 0..looks.len() {
             let (s, shows) = if looks[v] is .Some(k) { parts[k] } else { (bare, false) }
-            corner(mut out, mesh, v, here, s, shows)
+            corner(mut out, mesh, v, here, s, shows, .None, false)
             if masked {
                 let pair = if looks[v] is .Some(k) { cut_of(m, mesh.primitives[k].material) ?? (1.0f32, 0.0f32) } else { (1.0f32, 0.0f32) }
                 cut_corner(mut cuts, mesh, v, pair)

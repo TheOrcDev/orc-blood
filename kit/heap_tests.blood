@@ -1,0 +1,344 @@
+namespace kit
+
+const BRICKS: f32 = 1800.0
+priv fn turned(r: Vec3) -> Turn { let l = r.length() ; if l > 0.0 { turn_about(r.times(1.0 / l), l) } else { Turn {} } }
+/// `many` boxes of all sizes that fall into each other from a tower without order.
+priv fn rubble(many: u32, seed: u64) -> Heap {
+    let h = heap(many)
+    let r = dice(seed, "rubble")
+    for k in 0..many {
+        let size = vec3(r.range_f32(0.12, 0.7), r.range_f32(0.09, 0.5), r.range_f32(0.12, 0.3))
+        // none lies in another at the start
+        let at = vec3((k % 3).to_f32() * 0.95 - 0.95 + r.range_f32(-0.02, 0.02), 0.6 + 0.95 * (k / 9).to_f32(), (k / 3 % 3).to_f32() * 0.95 - 0.95)
+        let p = h.add(at, turned(vec3(r.range_f32(-2.0, 2.0), r.range_f32(-2.0, 2.0), r.range_f32(-2.0, 2.0))), size, BRICKS)
+        let _ = h.free([p])
+    }
+    h
+}
+priv fn lowest(h: Heap) -> f32 {
+    let low: f32 = 99.0
+    for p in h.parts { if p.on && p.body != HEAP_WORLD { low = low.min(p.mid.y - p.reach.y) } }
+    low
+}
+/// How deep the two that lie deepest in each other do.
+priv fn deepest(h: Heap) -> f32 {
+    let deep: f32 = 0.0
+    let meet = HeapMeet { n: UP, at: [Vec3 {}; 8], gap: [0.0; 8], many: 0 }
+    for a in 0..h.parts.len() { for b in a + 1..h.parts.len() {
+        if h.parts[a].body == h.parts[b].body || !h.parts[a].on || !h.parts[b].on { continue }
+        if boxes_meet(h.parts[a], h.parts[b], mut meet) { for k in 0..meet.many { deep = deep.max(-meet.gap[k]) } }
+    } }
+    deep
+}
+priv fn sum_of(h: Heap) -> u64 {
+    let s: u64 = 17
+    for p in h.parts { for x in [p.mid.x, p.mid.y, p.mid.z, p.way.x, p.way.y, p.way.z, p.way.w] { s = std.rand.splitmix_mix(s ^ x.to_bits().to_u64()) } }
+    s
+}
+
+test "a box falls as fast as things do, and lies still on the floor" {
+    let h = heap(4)
+    let p = h.add(vec3(0.0, 3.0, 0.0), Turn {}, vec3(0.4, 0.2, 0.3), BRICKS)
+    let _ = h.free([p])
+    for _ in 0..30u32 { h.step() }
+    let fell = 3.0 - h.parts[p].mid.y
+    assert (fell - 1.226).abs() < 0.03
+    for _ in 0..120u32 { h.step() }
+    assert h.awake() == 0
+    assert (h.parts[p].mid.y - 0.1).abs() < 0.006
+}
+test "ten boxes stay stacked, upright and still" {
+    let h = heap(10)
+    for k in 0..10u32 { let p = h.add(vec3(0.0, 0.1 + 0.2 * k.to_f32(), 0.0), Turn {}, vec3(0.4, 0.2, 0.3), BRICKS) ; let _ = h.free([p]) }
+    for _ in 0..240u32 { h.step() }
+    assert h.awake() == 0
+    let top = h.parts[9].mid
+    assert (top.y - 1.9).abs() < 0.05
+    assert top.level().length() < 0.02
+}
+test "nothing sinks through the floor, however hard it comes" {
+    let h = rubble(60, 3)
+    for b in 1..h.bodies.len() { h.push(b.to_u32(), h.bodies[b].at, vec3(0.0, -25.0, 0.0).times(h.bodies[b].mass)) }
+    let low: f32 = 0.0
+    for _ in 0..300u32 { h.step() ; low = low.min(lowest(h)) }
+    assert low > -0.021
+    assert lowest(h) > -0.008
+}
+test "a pile that falls presses nothing further than three centimetres into the floor" {
+    let h = rubble(60, 4)
+    for _ in 0..600u32 { h.step() }
+    // two of them the solver allows for a step, the rest is put back
+    assert h.lifted < 0.01
+}
+test "energy never grows" {
+    let h = rubble(60, 1)
+    let e = h.energy()
+    let first = e
+    let worst: f64 = 0.0
+    for _ in 0..600u32 {
+        h.step()
+        let now = h.energy()
+        worst = worst.max(now - e)
+        e = e.min(now)
+    }
+    // pushing apart what lies in each other lifts it by a millimetre: a few joules among tonnes, and never enough to throw a brick
+    assert first > 20000.0
+    assert worst < 6.0
+}
+test "a spinning slab in the air gains nothing" {
+    let h = heap(1)
+    let p = h.add(vec3(0.0, 400.0, 0.0), Turn {}, vec3(1.0, 0.1, 0.4), BRICKS)
+    let _ = h.free([p])
+    h.launch(1, Vec3 {}, vec3(6.0, 0.3, 4.0))
+    let e = h.energy()
+    for _ in 0..300u32 { h.step() ; let now = h.energy() ; assert now <= e * 1.00001 ; e = now }
+}
+test "all of a heap sleeps in the end, and nothing lies deep in anything" {
+    let h = rubble(80, 2)
+    let k: u32 = 0
+    while k < 1200 && (k < 60 || h.awake() > 0) { h.step() ; k += 1 }
+    assert h.awake() == 0
+    assert k < 900
+    let deep = deepest(h)
+    assert deep < 0.02
+}
+test "twice the same, to the bit" {
+    let (a, b) = (rubble(50, 5), rubble(50, 5))
+    for _ in 0..200u32 { a.step() ; b.step() }
+    assert sum_of(a) == sum_of(b)
+}
+test "on a slope a rough box stays and a smooth one slides" {
+    let ends: Vec<f32> = []
+    for grip in [0.9f32, 0.1] {
+        let h = heap(2)
+        let lean = turn_about(vec3(0.0, 0.0, 1.0), 0.35)
+        let ramp = h.add(vec3(0.0, 1.0, 0.0), lean, vec3(6.0, 0.4, 2.0), BRICKS)
+        h.feels(ramp, grip, 0.0)
+        let box = h.add(vec3(0.0, 1.0, 0.0).plus(lean.apply(vec3(1.5, 0.3, 0.0))), lean, vec3(0.3, 0.2, 0.3), BRICKS)
+        h.feels(box, grip, 0.0)
+        let from = h.parts[box].mid
+        let _ = h.free([box])
+        for _ in 0..60u32 { h.step() }
+        ends.push(h.parts[box].mid.minus(from).length())
+    }
+    assert ends[0] < 0.01
+    assert ends[1] > 0.5
+}
+test "no more bodies than allowed" {
+    let h = heap(3)
+    let made: u32 = 0
+    for k in 0..6u32 { let p = h.add(vec3(k.to_f32(), 1.0, 0.0), Turn {}, vec3(0.3, 0.3, 0.3), BRICKS) ; if h.free([p]).is_some() { made += 1 } }
+    assert made == 3 && h.loose == 3 && h.room() == 0
+}
+test "a body of two boxes breaks in flight, and nothing is lost" {
+    let h = heap(4)
+    let a = h.add(vec3(-0.5, 5.0, 0.0), Turn {}, vec3(1.0, 0.3, 0.3), BRICKS)
+    let b = h.add(vec3(0.5, 5.0, 0.0), Turn {}, vec3(1.0, 0.3, 0.3), BRICKS)
+    let .Some(one) = h.free([a, b]) else { assert false ; return }
+    h.push(one, vec3(0.9, 5.0, 0.0), vec3(0.0, 60.0, 90.0))
+    for _ in 0..10u32 { h.step() }
+    let e = h.energy()
+    let .Some(two) = h.free([b]) else { assert false ; return }
+    let kept = (h.energy() - e).abs() / e
+    assert kept < 0.0001
+    assert h.loose == 2 && h.parts[a].body != h.parts[b].body && two == h.parts[b].body
+}
+test "what lay on a part that is taken away falls" {
+    let h = heap(4)
+    let post = h.add(vec3(0.0, 0.5, 0.0), Turn {}, vec3(0.4, 1.0, 0.4), BRICKS)
+    let top = h.add(vec3(0.0, 1.1, 0.0), Turn {}, vec3(0.5, 0.2, 0.5), BRICKS)
+    let _ = h.free([top])
+    for _ in 0..90u32 { h.step() }
+    assert h.awake() == 0 && h.parts[top].mid.y > 1.05
+    h.take(post)
+    for _ in 0..90u32 { h.step() }
+    assert h.parts[top].mid.y < 0.15
+}
+
+test "a sleeping slab follows when the small stone under it sinks away" {
+    let h = heap(8)
+    let _ = h.add(vec3(-0.9, 0.2, 0.0), Turn {}, vec3(0.2, 0.4, 0.4), BRICKS)
+    let foot = h.add(vec3(0.8, 0.1, 0.0), Turn {}, vec3(0.1, 0.2, 0.1), BRICKS)
+    let brick = h.add(vec3(0.8, 0.3, 0.0), Turn {}, vec3(0.1, 0.2, 0.1), BRICKS)
+    let slab = h.add(vec3(0.0, 0.5, 0.0), Turn {}, vec3(2.0, 0.2, 0.6), BRICKS)
+    let _ = h.free([brick])
+    let _ = h.free([slab])
+    for _ in 0..90u32 { h.step() }
+    assert h.awake() == 0
+    // the foot is too far below the slab to wake it: only the brick on it hears of it, and is far too light to wake the slab by a push
+    h.take(foot)
+    for _ in 0..180u32 { h.step() }
+    let (mid, way) = h.pose(slab, 1.0)
+    let end = mid.plus(way.apply(vec3(1.0, 0.0, 0.0))).y
+    assert end < 0.35
+}
+test "what sleeps wakes with the floor under it" {
+    let h = heap(4)
+    let low = h.add(vec3(0.0, 0.1, 0.0), Turn {}, vec3(0.5, 0.2, 0.5), BRICKS)
+    let _ = h.free([low])
+    for _ in 0..60u32 { h.step() }
+    assert h.awake() == 0
+    let hammer = h.add(vec3(0.0, 2.0, 0.0), Turn {}, vec3(0.4, 0.4, 0.4), BRICKS)
+    let _ = h.free([hammer])
+    let deep: f32 = 0.0
+    for _ in 0..90u32 { h.step() ; deep = deep.min(h.parts[low].mid.y - h.parts[low].reach.y) }
+    assert deep > -0.006
+}
+test "only whole pieces of one body can be loosened" {
+    let h = heap(4)
+    let a = h.add(vec3(0.0, 1.0, 0.0), Turn {}, vec3(0.3, 0.3, 0.3), BRICKS)
+    let b = h.add(vec3(1.0, 1.0, 0.0), Turn {}, vec3(0.3, 0.3, 0.3), BRICKS)
+    assert h.free([a, a]).is_none()
+    let _ = h.free([a])
+    assert h.free([a, b]).is_none()
+    h.take(b)
+    assert h.free([b]).is_none()
+    assert h.free([]).is_none()
+    assert h.free([HEAP_FLOOR]).is_none()
+    assert h.free([99]).is_none()
+    h.take(99)
+    assert !h.moves(HEAP_FLOOR)
+    assert h.loose == 1
+}
+test "no floor, and a floor lower down" {
+    let h = heap(1)
+    let p = h.add(vec3(0.0, 0.5, 0.0), Turn {}, vec3(0.3, 0.3, 0.3), BRICKS)
+    h.lay_floor(.Some(-2.0))
+    let _ = h.free([p])
+    for _ in 0..150u32 { h.step() }
+    assert (h.parts[p].mid.y + 1.85).abs() < 0.01
+    h.lay_floor(.None)
+    for _ in 0..60u32 { h.step() }
+    assert h.parts[p].mid.y < -5.0
+}
+test "what sleeps isn't woken by a neighbour that only lay near" {
+    let h = heap(4)
+    let a = h.add(vec3(0.0, 0.1, 0.0), Turn {}, vec3(0.4, 0.2, 0.4), BRICKS)
+    let b = h.add(vec3(0.409, 0.1, 0.0), Turn {}, vec3(0.4, 0.2, 0.4), BRICKS)
+    let _ = h.free([a])
+    let .Some(q) = h.free([b]) else { assert false ; return }
+    for _ in 0..90u32 { h.step() }
+    assert h.awake() == 0
+    h.push(q, h.bodies[q].at, vec3(120.0, 0.0, 0.0))
+    let woke: u32 = 0
+    for _ in 0..90u32 { h.step() ; if !h.bodies[h.parts[a].body].asleep { woke += 1 } }
+    assert woke == 0
+    assert h.awake() == 0
+}
+test "a tall slab that leans a little past its edge falls" {
+    // less than two degrees past it, a slab begins so slowly that it may fall asleep where it leans
+    let h = heap(1)
+    let lean = turn_about(vec3(0.0, 0.0, 1.0), 0.16)
+    // 0.3 wide and 2.7 high: it stands on its edge at 0.111
+    let p = h.add(lean.apply(vec3(0.15, 1.35, 0.0)).plus(vec3(0.0, 0.002, 0.0)), lean, vec3(0.3, 2.7, 0.6), BRICKS)
+    let _ = h.free([p])
+    for _ in 0..900u32 { h.step() }
+    assert h.parts[p].mid.y < 0.3
+}
+test "a sleeping stack comes down when the lowest is taken away" {
+    let h = heap(4)
+    let list: Vec<u32> = []
+    // each heavier than the one below it
+    for (k, wide) in [(0u32, 0.3f32), (1, 0.6), (2, 1.2)] { let p = h.add(vec3(0.0, 0.1 + 0.2 * k.to_f32(), 0.0), Turn {}, vec3(wide, 0.2, wide), BRICKS) ; let _ = h.free([p]) ; list.push(p) }
+    for _ in 0..90u32 { h.step() }
+    assert h.awake() == 0
+    // one step in which all sleep
+    h.step()
+    h.take(list[0])
+    for _ in 0..120u32 { h.step() }
+    assert (h.parts[list[2]].mid.y - 0.3).abs() < 0.01
+    assert h.awake() == 0
+}
+test "a long row along z costs no more pairs than one along x" {
+    let many: Vec<u32> = []
+    for along_z in [false, true] {
+        let h = heap(80)
+        for k in 0..80u32 { let x = k.to_f32() * 0.5 ; let p = h.add(if along_z { vec3(0.0, 0.3, x) } else { vec3(x, 0.3, 0.0) }, Turn {}, vec3(0.4, 0.2, 0.4), BRICKS) ; let _ = h.free([p]) }
+        h.step()
+        assert h.along_z == along_z
+        many.push(h.pairs)
+    }
+    assert many[0] == many[1]
+}
+test "a brick that only rocks to and fro lies still in the end" {
+    // where nothing falls and nothing stops it, it swings by a centimetre and a half for ever
+    let h = heap(1)
+    h.falls = 0.0
+    h.lay_floor(.None)
+    let p = h.add(vec3(0.0, 1.0, 0.0), Turn {}, vec3(0.28, 0.2, 0.14), BRICKS)
+    let .Some(b) = h.free([p]) else { assert false ; return }
+    let k: u32 = 0
+    while k < 900 && !h.bodies[b].asleep {
+        // not by `launch`: a push from outside would count as getting somewhere
+        if k % 6 == 0 { h.go[b].v = vec3(if k % 12 == 0 { 0.15 } else { -0.15 }, 0.0, 0.0) }
+        h.step()
+        k += 1
+    }
+    assert k > HEAP_LONG
+    assert k < 400
+}
+test "a ray meets the nearest box on its side, and a side is where two lie together" {
+    let h = heap(1)
+    let a = h.add(vec3(0.0, 0.5, 0.0), Turn {}, vec3(1.0, 1.0, 1.0), BRICKS)
+    let b = h.add(vec3(0.0, 1.25, 0.0), Turn {}, vec3(0.6, 0.5, 1.0), BRICKS)
+    let .Some(hit) = h.ray(vec3(0.2, 0.7, 5.0), vec3(0.0, 0.0, -1.0), 20.0) else { assert false ; return }
+    assert hit.part == a
+    assert (hit.far - 4.5).abs() < 0.001 && hit.normal.z > 0.99
+    assert h.ray(vec3(3.0, 0.7, 5.0), vec3(0.0, 0.0, -1.0), 20.0).is_none()
+    let .Some(side) = h.side(a, b, 0.0) else { assert false ; return }
+    assert side.normal.y > 0.99 && (side.at.y - 1.0).abs() < 0.01
+    let (x, y) = (side.half_across.min(side.half_along), side.half_across.max(side.half_along))
+    assert (x - 0.3).abs() < 0.01 && (y - 0.5).abs() < 0.01
+    assert h.side(a, 99, 0.0).is_none()
+}
+test "what presses on the floor weighs as much as the box" {
+    let h = heap(1)
+    let p = h.add(vec3(0.0, 0.1, 0.0), Turn {}, vec3(0.5, 0.2, 0.5), BRICKS)
+    let _ = h.free([p])
+    for _ in 0..12u32 { h.step() }
+    let sum: f32 = 0.0
+    for q in h.presses() { if q.part == p && q.other == HEAP_FLOOR { sum += q.all.y * 60.0 } }
+    // 90 kg
+    assert (sum - 883.0).abs() < 20.0
+}
+test "a stack that doesn't bounce stays down when it lands" {
+    for shift in [0.0f32, 0.02, 0.05, 0.08] {
+        let h = heap(3)
+        for k in 0..3u32 { let p = h.add(vec3(0.0, 1.0 + shift + 0.2 * k.to_f32(), 0.0), Turn {}, vec3(0.4, 0.2, 0.4), BRICKS) ; h.feels(p, 0.65, 0.0) ; let _ = h.free([p]) }
+        let (low, up, e, gain) = (9.0f32, 0.0f32, h.energy(), 0.0f64)
+        for _ in 0..90u32 {
+            h.step()
+            let y = h.parts[2].mid.y
+            low = low.min(y)
+            up = up.max(y - low)
+            gain = gain.max(h.energy() - e)
+            e = e.min(h.energy())
+        }
+        assert up < 0.02
+        assert gain < 4.0
+    }
+}
+test "what spins on the spot goes on spinning, and falls asleep only when it is slow" {
+    let h = heap(1)
+    h.falls = 0.0
+    h.lay_floor(.None)
+    let p = h.add(vec3(0.0, 5.0, 0.0), Turn {}, vec3(0.3, 0.3, 0.3), BRICKS)
+    let .Some(b) = h.free([p]) else { assert false ; return }
+    h.launch(b, Vec3 {}, vec3(0.0, 9.0, 0.0))
+    for _ in 0..500u32 { h.step() }
+    assert !h.bodies[b].asleep
+    assert h.spin(b).y > 1.0
+}
+test "nobody lies beside itself, and grip and bounce stay sensible" {
+    let h = heap(2)
+    let a = h.add(vec3(0.0, 0.1, 0.0), Turn {}, vec3(0.4, 0.2, 0.4), BRICKS)
+    let b = h.add(vec3(0.0, 0.5, 0.0), Turn {}, vec3(0.4, 0.2, 0.4), BRICKS)
+    assert h.side(a, a, 0.1).is_none()
+    // 20 cm apart: twice 0.1 reaches just so far, twice 0.08 doesn't
+    assert h.side(a, b, 0.101).is_some() && h.side(a, b, 0.08).is_none()
+    h.feels(a, -1.0, 7.0)
+    h.feels(b, 0.6, -2.0)
+    let _ = h.free([b])
+    for _ in 0..200u32 { h.step() }
+    assert h.parts[b].mid.is_finite() && h.awake() == 0
+}

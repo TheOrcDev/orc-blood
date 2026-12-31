@@ -1,0 +1,360 @@
+/// Which joint each place of a still model's skin goes with, found by heat. The piece of the body around each joint warms the skin that is nearest to it, as far as
+/// it sees it from within, and the skin hands the warmth on to its neighbours until nothing changes any more. Where two pieces meet, the skin goes over softly from
+/// the one to the other, and a belly doesn't go with a thigh only because it hangs close by.
+/// After Baran and Popovic, "Automatic Rigging and Animation of 3D Characters" (2007); written anew. Two things are ours. Each joint has a breadth, measured from the skin that it
+/// holds: a trunk is thicker than a leg, and by the nearest bone alone the legs would take its skin. And where two parts meet, the thinner one says how wide the passage is.
+namespace carve
+
+/// The most it takes on: places of the skin, places times joints, corners as the file has them and corners of triangles; and triangles for each place, for a skin has two and one with
+/// two sides four. Then looks at the grid for all triangles together, and work for sharing out the warmth. A small file from elsewhere may ask for hours of it.
+priv const MOST_PLACES: u64 = 400000
+priv const MOST_SHARES: u64 = 24000000
+priv const MOST_CORNERS: u64 = 1500000
+priv const MOST_INDICES: u64 = 3000000
+priv const MOST_FACES: u64 = 6
+priv const MOST_LOOKS: f64 = 2.0e8
+priv const MOST_WORK: u64 = 60000000000
+priv const MOST_SEARCH: u64 = 400000000
+/// The longest side of the body has so many cells in the grid that knows inside from outside: the first, unless the skin has a hole that it leaks through.
+priv const CELLS: [f32; 3] = [128.0, 64.0, 32.0]
+/// Rounds of the reckoning at most, and how small what is left has to become against the beginning.
+priv const ROUNDS: u64 = 1200
+priv const LEFT: f64 = 1.0e-12
+
+/// Four joints for each place, and how much it goes with each: together 1. `outside`: the joints that don't lie in the body.
+/// `loose`: how many pieces no joint sees from within; each goes stiffly with the skin nearest to it. `hole`: 0 for a skin without one; else how many metres wide the cells had to be
+/// so that nothing leaks through it; below 0 if it stands wide open, and then nobody knows what is inside.
+pub struct Worn { pub joints: Vec<u32>, pub much: Vec<f32>, pub outside: Vec<u64>, pub loose: u64, pub hole: f32 }
+
+/// Which cells of the room around a body lie outside it. The skin itself counts as inside.
+priv struct Hollow { lo: V3, cell: f32, nx: u64, ny: u64, nz: u64, open: Vec<bool>, skin: Vec<bool> }
+
+priv fn hollow_at(h: Hollow, p: V3) -> Option<u64> {
+    let (x, y, z) = ((p.x - h.lo.x) / h.cell, (p.y - h.lo.y) / h.cell, (p.z - h.lo.z) / h.cell)
+    if !(x >= 0.0 && y >= 0.0 && z >= 0.0 && x < h.nx.to_f32() && y < h.ny.to_f32() && z < h.nz.to_f32()) { return .None }
+    let (i, j, k) = (x.to_u64(), y.to_u64(), z.to_u64())
+    if i >= h.nx || j >= h.ny || k >= h.nz { return .None }
+    .Some(i + h.nx * (j + h.ny * k))
+}
+priv fn is_open(h: Hollow, p: V3) -> bool { if hollow_at(h, p) is .Some(i) { h.open[i] } else { true } }
+
+priv fn hollow_of(places: [V3], tris: [(u64, u64, u64)], cells: f32) -> Hollow fails { Error } {
+    let (lo, hi) = (places[0], places[0])
+    for p in places { lo = lo.min(p) ; hi = hi.max(p) }
+    let size = hi.sub(lo)
+    let cell = high(high(size.x, high(size.y, size.z)) / cells, 1.0e-6)
+    let from = lo.sub(at3(2.0 * cell, 2.0 * cell, 2.0 * cell))
+    let (nx, ny, nz) = ((size.x / cell).to_u64() + 5, (size.y / cell).to_u64() + 5, (size.z / cell).to_u64() + 5)
+    let many = nx * ny * nz
+    let h = Hollow { lo: from, cell, nx, ny, nz, open: Vec.filled<bool>(many, false), skin: Vec.filled<bool>(many, false) }
+    // the skin, set out in rows along the longest side of each triangle, up to its third corner. Eight points a cell: with two, cells that the skin only grazes are missed now and then,
+    // and the outside looks in at them
+    let apart = 0.125 * cell
+    let looks: f64 = 0.0
+    for (a, b, c) in tris {
+        let all = [places[a], places[b], places[c]]
+        let k: u64 = 0
+        for i in 1..3u64 { if all[i].distance(all[(i + 1) % 3]) > all[k].distance(all[(k + 1) % 3]) { k = i } }
+        let (from_a, to_b, tip) = (all[k], all[(k + 1) % 3], all[(k + 2) % 3])
+        let long = from_a.distance(to_b)
+        let tall = if long > 0.0 { to_b.sub(from_a).cross(tip.sub(from_a)).length() / long } else { 0.0 }
+        let (across, rows) = ((long / apart).to_u64() + 1, (tall / apart).to_u64() + 1)
+        looks += (across + 1).to_f64() * (rows + 1).to_f64()
+        if looks > MOST_LOOKS { fail beyond("the triangles of its skin lie over each other many times: export it as one plain skin") }
+        for i in 0..across + 1 {
+            let foot = from_a.lerp(to_b, i.to_f32() / across.to_f32())
+            for j in 0..rows + 1 { if hollow_at(h, foot.lerp(tip, j.to_f32() / rows.to_f32())) is .Some(at) { h.skin[at] = true } }
+        }
+    }
+    // from a corner of the room everything that can be reached without going through the skin
+    let todo: Vec<u64> = [0]
+    h.open[0] = true
+    while todo.len() > 0 {
+        let at = todo.pop() ?? 0
+        let (i, j, k) = (at % nx, (at / nx) % ny, at / (nx * ny))
+        let next: Vec<u64> = []
+        if i > 0 { next.push(at - 1) }
+        if i + 1 < nx { next.push(at + 1) }
+        if j > 0 { next.push(at - nx) }
+        if j + 1 < ny { next.push(at + nx) }
+        if k > 0 { next.push(at - nx * ny) }
+        if k + 1 < nz { next.push(at + nx * ny) }
+        for n in next { if !h.open[n] && !h.skin[n] { h.open[n] = true ; todo.push(n) } }
+    }
+    h
+}
+
+/// Within the body, and not in its skin.
+priv fn is_within(h: Hollow, p: V3) -> bool { if hollow_at(h, p) is .Some(i) { !h.open[i] && !h.skin[i] } else { false } }
+/// Whether there is skin on at least five of its six sides, however far.
+priv fn is_ringed(h: Hollow, p: V3) -> bool {
+    let .Some(at) = hollow_at(h, p) else { return false }
+    let (i, j, k) = (at % h.nx, (at / h.nx) % h.ny, at / (h.nx * h.ny))
+    let sides: u64 = 0
+    for (from, step, many) in [(i, 1u64, h.nx), (j, h.nx, h.ny), (k, h.nx * h.ny, h.nz)] {
+        let (before, after) = (false, false)
+        for n in 0..many { if h.skin[at - from * step + n * step] { if n < from { before = true } else { after = true } } }
+        sides += (if before { 1 } else { 0 }) + (if after { 1 } else { 0 })
+    }
+    sides >= 5
+}
+/// The finest grid that the outside doesn't leak into. Many models have holes: no eyeballs, an open neck, a body cut away under its clothes. A joint that a coarser grid has
+/// within the body and a finer one has outside tells of such a hole. If it is wider than the coarsest cells, everything counts as inside.
+priv fn hollow_for(places: [V3], tris: [(u64, u64, u64)], bones: [Bone]) -> (Hollow, f32) fails { Error } {
+    let all: Vec<Hollow> = []
+    // with every joint well inside there is nothing to look for
+    for c in CELLS { if all.len() == 0 || (bones.any { b => is_open(all[0], v(b.at)) }) { all.push(hollow_of(places, tris, c)?) } }
+    let pick: u64 = 0
+    for g in 0..all.len() { for c in g + 1..all.len() { for b in bones { if is_open(all[g], v(b.at)) && is_within(all[c], v(b.at)) && pick < g + 1 { pick = g + 1 } } } }
+    let (out, ringed): (u64, u64) = (0, 0)
+    for b in bones { if is_open(all[pick], v(b.at)) { out += 1 ; if is_ringed(all[0], v(b.at)) { ringed += 1 } } }
+    if out * 2 > bones.len() && ringed * 2 > out {
+        let h = all[0].clone()
+        for i in 0..h.open.len() { h.open[i] = false }
+        return (h, -1.0)
+    }
+    (all[pick].clone(), if pick == 0 { 0.0 } else { all[pick].cell })
+}
+
+/// Whether the straight way from the skin at `p` to `q` stays in the body. Its first steps lie in the skin itself.
+priv fn sees(h: Hollow, p: V3, q: V3) -> bool {
+    let d = q.sub(p)
+    // a joint far away isn't seen, and nobody walks there step by step. One a little outside is asked like any other: the bone of a foot reaches beyond the toes
+    if hollow_at(h, q) is .None { return false }
+    let steps = (d.length() / (0.5 * h.cell)).to_u64() + 1
+    for i in 3..steps { if is_open(h, p.add(d.mul(i.to_f32() / steps.to_f32()))) { return false } }
+    true
+}
+
+priv fn nearest_on(p: V3, a: V3, b: V3) -> V3 {
+    let d = b.sub(a)
+    let long = d.dot(d)
+    if long > 0.0 { a.add(d.mul(held(p.sub(a).dot(d) / long, 0.0, 1.0))) } else { a }
+}
+
+/// The same place on both sides of a seam is one: `remap` says which of `reps` each corner is.
+priv struct Welded { remap: Vec<u32>, reps: Vec<V3> }
+priv fn bits(x: f32) -> u32 { if x == 0.0 { 0 } else { x.to_bits() } }
+priv fn welded(places: [V3]) -> Welded {
+    let ids = Map.new<(u32, u32, u32), u32>()
+    let w = Welded { remap: Vec.with_capacity<u32>(places.len()), reps: [] }
+    for p in places {
+        let key = (bits(p.x), bits(p.y), bits(p.z))
+        let id = ids.get(key) ?? w.reps.len().to_u32()
+        if id.to_u64() == w.reps.len() { ids.insert(key, id) ; w.reps.push(p) }
+        w.remap.push(id)
+    }
+    w
+}
+
+priv fn head_of(mut up: Vec<u64>, from: u64) -> u64 {
+    let i = from
+    while up[i] != i { up[i] = up[up[i]] ; i = up[i] }
+    i
+}
+
+/// The joint that holds the place `i`, of those it sees. The breadths say to which line it belongs, back or leg, and of that line it is the nearest bone. Were the breadths asked
+/// within a line, too, a bone that holds skin further away would count as broader and take still more: one of a back's bones took all of its neighbour's skin.
+priv fn holder(far: [f32], broad: [f32], lines: [u64], i: u64) -> Option<u64> {
+    let (many, near) = (broad.len(), 1.0e30f32)
+    let best: Option<u64> = .None
+    for j in 0..many {
+        let d = far[i * many + j]
+        if d >= 0.0 && d - broad[j] < near { near = d - broad[j] ; best = .Some(j) }
+    }
+    let .Some(first) = best else { return .None }
+    let (own, least) = (first, far[i * many + first])
+    for j in 0..many {
+        let d = far[i * many + j]
+        if lines[j] == lines[first] && d >= 0.0 && d < least { least = d ; own = j }
+    }
+    .Some(own)
+}
+/// How far the body reaches around each bone: first how much room it has at its middle, then, a few times over, how far away the skin is on average that it holds.
+priv fn breadths(places: [V3], far: [f32], bones: [Bone], wide: [f32], lines: [u64]) -> Vec<f32> {
+    let many = bones.len()
+    let broad: Vec<f32> = []
+    for j in 0..many {
+        let (mid, near) = (v(bones[j].a).lerp(v(bones[j].b), 0.5), 1.0e30f32)
+        for p in places { near = low(near, p.distance(mid)) }
+        broad.push(if wide[j] > 0.0 { wide[j] } else { near })
+    }
+    for _ in 0..6u64 {
+        let (sum, count): (Vec<f64>, Vec<f64>) = (Vec.filled<f64>(many, 0.0), Vec.filled<f64>(many, 0.0))
+        for i in 0..places.len() { if holder(far, broad.view_of(), lines, i) is .Some(j) { sum[j] += far[i * many + j].to_f64() ; count[j] += 1.0 } }
+        for j in 0..many { if count[j] > 0.0 && !(wide[j] > 0.0) { broad[j] = 0.5 * (broad[j] + (sum[j] / count[j]).to_f32()) } }
+    }
+    broad
+}
+
+/// `places`: the corners of the skin, a place twice where a picture has its seam. `corners`: three for each triangle. `bones`: as rig() gives them, their sticks are the warmth.
+/// `wide`: how far the body reaches around each bone, 0 where that is to be measured. `lines`: bones with the same number belong to one line, such as a back or a leg.
+pub fn worn_by_heat(places: [V3], corners: [u32], bones: [Bone], wide: [f32], lines: [u64]) -> Worn fails { Error } {
+    let many = bones.len()
+    if many == 0 || many > 256 || wide.len() != many || lines.len() != many { fail beyond("it has $many joints: 1 to 256") }
+    if places.len() < 3 || corners.len() < 3 || corners.len() % 3 != 0 { fail beyond("it has no triangles") }
+    if places.len() > MOST_CORNERS || corners.len() > MOST_INDICES { fail beyond("its skin has ${places.len()} corners and ${corners.len() / 3} triangles: at most $MOST_CORNERS and ${MOST_INDICES / 3}. Export it with fewer triangles") }
+    for p in places { if !is_finite_v3(p) || p.length() > 10000.0 { fail beyond("a place of its skin is no number, or further than 10000 m away") } }
+    for c in corners { if c.to_u64() >= places.len() { fail beyond("a triangle of its skin names a corner that isn't there") } }
+
+    // the same place on both sides of a seam is one
+    let one = welded(places)
+    let n = one.reps.len()
+    if n > MOST_PLACES || n * many > MOST_SHARES { fail beyond("its skin has $n places on $many joints: at most $MOST_PLACES, and together at most $MOST_SHARES. Export it with fewer triangles") }
+
+    // which places hang together, how strongly each hands on to its neighbours, and how much skin it stands for
+    let up: Vec<u64> = [i for i in 0..n]
+    let (count, area): (Vec<u64>, Vec<f64>) = (Vec.filled<u64>(n + 1, 0), Vec.filled<f64>(n, 0.0))
+    let tris: Vec<(u64, u64, u64)> = []
+    for t in 0..corners.len() / 3 {
+        let (a, b, c) = (one.remap[corners[3 * t].to_u64()].to_u64(), one.remap[corners[3 * t + 1].to_u64()].to_u64(), one.remap[corners[3 * t + 2].to_u64()].to_u64())
+        if a == b || b == c || c == a { continue }
+        tris.push((a, b, c))
+        for i in [a, b, c] { count[i + 1] += 2 }
+        let (x, y) = (head_of(mut up, a), head_of(mut up, b))
+        up[x] = y
+        let z = head_of(mut up, c)
+        up[z] = head_of(mut up, y)
+    }
+    if tris.len() == 0 { fail beyond("all triangles of its skin are flat") }
+    if tris.len() > n * MOST_FACES { fail beyond("its skin has ${tris.len()} triangles on only $n places: they lie over each other") }
+    let (h, hole) = hollow_for(one.reps.view_of(), tris.view_of(), bones)?
+    let least = (0.5 * h.cell).to_f64()
+    for i in 0..n { count[i + 1] += count[i] }
+    let start = count.clone()
+    let (to, gives): (Vec<u32>, Vec<f64>) = (Vec.filled<u32>(tris.len() * 6, 0), Vec.filled<f64>(tris.len() * 6, 0.0))
+    for (a, b, c) in tris {
+        let all = [a, b, c]
+        let (p, q, r) = (one.reps[a], one.reps[b], one.reps[c])
+        let double = q.sub(p).cross(r.sub(p)).length().to_f64()
+        for k in 0..3u64 {
+            let (i, j, l) = (all[k], all[(k + 1) % 3], all[(k + 2) % 3])
+            let (u, v) = (one.reps[j].sub(one.reps[i]), one.reps[l].sub(one.reps[i]))
+            // half the cotangent of the angle across; never nothing, so that slivers don't part the skin
+            let across = if double > 1.0e-18 { u.dot(v).to_f64() / double } else { 0.0 }
+            let w: f64 = if !(across > 0.04) { 0.02 } else if across > 6.0 { 3.0 } else { 0.5 * across }
+            to[count[j]] = l.to_u32() ; gives[count[j]] = w ; count[j] += 1
+            to[count[l]] = j.to_u32() ; gives[count[l]] = w ; count[l] += 1
+            area[i] += double / 6.0
+        }
+    }
+
+    // how far each place is from each bone, below 0 where the body itself is in between
+    let far: Vec<f32> = Vec.with_capacity<f32>(n * many)
+    for p in one.reps {
+        for b in bones { let q = nearest_on(p, v(b.a), v(b.b)) ; far.push(if sees(h, p, q) { p.distance(q) } else { -1.0 }) }
+    }
+    let broad = breadths(one.reps.view_of(), far.view_of(), bones, wide, lines)
+
+    // the joint that holds a place warms it. Its warmth goes over within the breadth of the thinner of the two that meet there
+    let (heat, whole): (Vec<f64>, Vec<f64>) = (Vec.filled<f64>(n, 0.0), Vec.filled<f64>(n, 0.0))
+    let warm: Vec<Vec<(u32, f64)>> = [[] for _ in 0..many]
+    let glows = Vec.filled<bool>(n, false)
+    let mean = { let sum: f64 = 0.0 ; for a in area { sum += a } ; sum / n.to_f64() }
+    for i in 0..n {
+        let sum: f64 = 0.0
+        for k in start[i]..start[i + 1] { sum += gives[k] }
+        if holder(far.view_of(), broad.view_of(), lines, i) is .Some(j) {
+            let (near, over): (f32, f32) = (1.0e30, low(far[i * many + j], broad[j]))
+            let thin = over
+            for k in 0..many {
+                let d = far[i * many + k]
+                if k == j || d < 0.0 || bones[k].up == j.to_i32() || bones[j].up == k.to_i32() { continue }
+                if d - broad[k] < near { near = d - broad[k] ; thin = low(over, broad[k]) }
+            }
+            let d = if thin.to_f64() > least { thin.to_f64() } else { least }
+            heat[i] = (if area[i] > 0.01 * mean { area[i] } else { 0.01 * mean }) / (d * d)
+            warm[j].push((i.to_u32(), heat[i]))
+            glows[head_of(mut up, i)] = true
+        }
+        whole[i] = sum + heat[i]
+    }
+
+    // for each joint: how warm it makes every place. Conjugate gradients, each place first divided by what it hands on in all
+    let shares = Vec.filled<f32>(n * many, 0.0)
+    let (x, r, z, d, q) = (Vec.filled<f64>(n, 0.0), Vec.filled<f64>(n, 0.0), Vec.filled<f64>(n, 0.0), Vec.filled<f64>(n, 0.0), Vec.filled<f64>(n, 0.0))
+    let rounds = std.num.min(ROUNDS, std.num.max(MOST_WORK / (many * (to.len() + n)), 100))
+    for j in 0..many {
+        if warm[j].len() == 0 { continue }
+        for i in 0..n { x[i] = 0.0 ; r[i] = 0.0 }
+        for (i, w) in warm[j] { r[i.to_u64()] = w }
+        let rz: f64 = 0.0
+        for i in 0..n { z[i] = if whole[i] > 0.0 { r[i] / whole[i] } else { 0.0 } ; d[i] = z[i] ; rz += r[i] * z[i] }
+        let (first, round) = (rz, 0u64)
+        while round < rounds && rz > LEFT * first {
+            let dq: f64 = 0.0
+            for i in 0..n {
+                let sum = whole[i] * d[i]
+                for k in start[i]..start[i + 1] { sum -= gives[k] * d[to[k].to_u64()] }
+                q[i] = sum
+                dq += d[i] * sum
+            }
+            if !(dq > 0.0) { break }
+            let (a, next) = (rz / dq, 0.0f64)
+            for i in 0..n {
+                x[i] += a * d[i]
+                r[i] -= a * q[i]
+                z[i] = if whole[i] > 0.0 { r[i] / whole[i] } else { 0.0 }
+                next += r[i] * z[i]
+            }
+            let more = next / rz
+            rz = next
+            for i in 0..n { d[i] = z[i] + more * d[i] }
+            round += 1
+        }
+        for i in 0..n { let s = x[i].to_f32() ; shares[i * many + j] = if s > 0.0 && std.f32.is_finite(s) { s } else { 0.0 } }
+    }
+
+    // a piece that no joint sees, such as a claw or a buckle, goes stiffly with the skin nearest to its middle
+    let (loose, middle, size): (Vec<u64>, Vec<V3>, Vec<f32>) = ([], [], [])
+    let piece: Vec<Option<u64>> = Vec.filled(n, .None)
+    for i in 0..n {
+        let top = head_of(mut up, i)
+        if glows[top] { continue }
+        let at = if piece[top] is .Some(k) { k } else { loose.push(top) ; middle.push(at3(0.0, 0.0, 0.0)) ; size.push(0.0) ; piece[top] = .Some(loose.len() - 1) ; loose.len() - 1 }
+        middle[at] = middle[at].add(one.reps[i])
+        size[at] += 1.0
+    }
+    if loose.len() > 0 {
+        let any = false
+        for g in glows { any = any || g }
+        // no joint in the body at all: it stays stiff, and `outside` tells the rest
+        if !any { for i in 0..n { shares[i * many] = 1.0 } }
+        let glowing: Vec<bool> = [glows[head_of(mut up, i)] for i in 0..n]
+        // with very many pieces only every so manieth place is asked how near it is
+        let stride = std.num.min(loose.len() * n / MOST_SEARCH + 1, n)
+        let on: Vec<u64> = []
+        for k in 0..(if any { loose.len() } else { 0 }) {
+            let (m, best, near) = (middle[k].mul(1.0 / size[k]), 0u64, 1.0e30f32)
+            for s in 0..n / stride { let i = s * stride ; if glowing[i] { let far = m.distance(one.reps[i]) ; if far < near { near = far ; best = i } } }
+            on.push(best)
+        }
+        for i in 0..(if any { n } else { 0 }) {
+            if piece[head_of(mut up, i)] is .Some(k) { for j in 0..many { shares[i * many + j] = shares[on[k] * many + j] } }
+        }
+    }
+
+    // four a place. What the fifth has is taken from all, so that none of them comes or goes with a step
+    let (four, much): (Vec<u32>, Vec<f32>) = (Vec.with_capacity<u32>(n * 4), Vec.with_capacity<f32>(n * 4))
+    for i in 0..n {
+        let (which, most) = (Vec.filled<u32>(5, 0), Vec.filled<f32>(5, 0.0))
+        for j in 0..many {
+            let w = shares[i * many + j]
+            if w <= most[4] { continue }
+            let at: u64 = 4
+            while at > 0 && most[at - 1] < w { most[at] = most[at - 1] ; which[at] = which[at - 1] ; at -= 1 }
+            most[at] = w
+            which[at] = j.to_u32()
+        }
+        let sum: f32 = 0.0
+        for k in 0..4u64 { most[k] -= most[4] ; sum += most[k] }
+        for k in 0..4u64 {
+            let w = if sum > 0.0 { most[k] / sum } else if k == 0 { 1.0 } else { 0.0 }
+            four.push(if w > 0.0 { which[k] } else { 0 })
+            much.push(w)
+        }
+    }
+    let (joints, weights): (Vec<u32>, Vec<f32>) = (Vec.with_capacity<u32>(places.len() * 4), Vec.with_capacity<f32>(places.len() * 4))
+    for m in one.remap { for k in 0..4u64 { joints.push(four[m.to_u64() * 4 + k]) ; weights.push(much[m.to_u64() * 4 + k]) } }
+    Worn { joints, much: weights, outside: [j for j in 0..many if is_open(h, v(bones[j].at))], loose: loose.len(), hole }
+}
