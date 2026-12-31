@@ -14,6 +14,7 @@ after(() => throwAway(at));
 
 // The painter's figures.blood with the same heads and nothing in it. When a head changes there, this no longer builds: change it here too.
 const NONE = `namespace plain
+const FIGURE_MIRROR_GROUP: u32 = 646
 struct Cast { aspect: f32 = 1.0 }
 struct DrawnFigure { file: str, buffer: u32, instances: u32, triangles: u64 }
 fn cast_of(_files: [str], mut _p: Painter) -> Cast { Cast {} }
@@ -34,6 +35,7 @@ impl Others for Cast {
     fn panes(_o: Self, _view: View, _camera: kit.Camera, _base: u64) -> Vec<Pane> { [] }
     fn glass(_o: Self, _role: u64, _d: Draw, mut _p: Painter) {}
     fn inspect_actors(_o: Self, _actors: [kit.Actor], _between: f32, _view: View) -> Vec<InspectedActor> { [] }
+    fn pipelines(_o: Self, mut _p: Painter) {}
 }
 `;
 /** The kit's example, which has no figures, as the browser gets it, and how large it is packed as a server sends it. */
