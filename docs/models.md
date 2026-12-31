@@ -132,7 +132,7 @@ It writes three files. `assets/oak.glb` is the tree with its roots, in three for
 
 **Another kind of tree** is other numbers and other pictures. Those lie in `models/looks/NAME/`, or in `models/looks/` for all trees of the game; what isn't there is the engine's oak. `twig.png`, 1024 by 1024: two twigs in summer side by side, and below each the same twig in spring, entering at the middle of the lower edge of its quarter. `twig_turn.png`, the same places: red how open, green how rough, blue when the turn of each leaf comes (from 20 to 240, one value over the whole leaf; 0 for what stays all winter, wood and closed buds), alpha how far along the leaf. Paint blue and alpha a little beyond the leaves. `bark.jpg`, `bark_relief.jpg` and `bark_surface.jpg` repeat on all sides, a metre each way. `leaf.png` and `leaf_turn.png` are four fallen leaves.
 
-An oak as it comes, `carve.Tree {}`, is for looking at: some 67,000 triangles near and 8 MB. For a wood take fewer and larger twigs, such as `twigs: 1000, cards: 620, card: 1.05`: 8,000 triangles and 1.5 MB.
+An oak as it comes, `carve.Tree {}`, is for looking at: some 67,000 triangles near and 8 MB. For a wood take fewer and larger twigs, such as `twigs: 1000, cards: 620, card: 1.05, shoots: 150`: some 16,000 triangles near, 3,600 from 28 metres on, and 3.5 MB.
 
 **In the game** it is a thing like any other, with `sway: 0.25` for the wind and `season` for the time of the year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again. More in `kit/README.md`, "Trees and seasons".
 
