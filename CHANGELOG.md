@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `kit.Spread` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
+- `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
 
 ## 0.7.0 (2026-12-31)
 
