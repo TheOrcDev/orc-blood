@@ -26,6 +26,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
+| `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
@@ -221,6 +222,20 @@ if shot.first_ball(0.05, cover, far) is .Some(hit) {
 ```
 
 For a spring pad with tag 3, after stepping check `if hero.on_ground() && hero.ground_surface.tag == 3`. Set `hero.steer.velocity.y = 12.0` and `hero.stands_on = .None` to launch the walker.
+
+## Catching a ledge
+
+Keep a `kit.ledge()` with the walker. Try a vault before walking spends the jump. In the air, the same call catches a rim near the top of a jump or on the way down.
+
+```blood
+if ledge.active() {
+    ledge.step(mut hero, side, ahead, jump, drop, level)
+} else if !ledge.try_grab(mut hero, wish, jump, level) {
+    hero.step(wish, jump, held, level)
+}
+```
+
+Use `grip_at` for the hands and face away from `wall_normal`. The feet ease into place after a catch. A rim that moves or vanishes is let go. Press forward to climb, or jump sideways or back to leave the rim.
 
 ## Ground made of triangles
 
