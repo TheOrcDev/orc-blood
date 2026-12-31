@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
 - `kit.Panel3d` draws buttons on a sign and lets a player aim at them or move focus with keys.
 - `kit.HingeDoor` swings away from the visitor, takes a key or a kick and keeps the collision box on its hinge.
 
@@ -27,7 +28,6 @@ For those who change the engine: whoever changes something that a game notices w
 - `Ways.remove_solid`, `replace_solid` and `add_solid` update nearby parts of the crowd map when a door opens, a floor breaks or a wall moves.
 - Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.45 })`, on ground, plants, figures, crowds, water, smoke, beams and haze, with the wind and by the sun. A game that doesn't set it looks the same, point for point.
 - `kit.Keypad`, `kit.DialLock` and `kit.PinLock` (`kit/lock.blood`): a keypad, the dial of a safe and a lockpick, each with its step and its drawing. They play with the directions, use and back, on keys or a gamepad. The keypad takes a mouse or a finger by itself; how the other two do stands in `kit/README.md` under "Locks". Games that do not use them stay as before.
-- `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
 - `kit.PackGrid` fits, moves and rotates rectangular items in a bag. Saves keep item ids and reject overlaps.
 - `kit.LockOn` follows a visible target in an aim cone. `kit.Missile` limits each turn, sweeps the flight path for hits and keeps a short trail.
 - `kit.Statuses` keeps timed effects by tag. Refresh, stack or ignore them, save the time and strength left and get the tags that end each step.
