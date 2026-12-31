@@ -765,7 +765,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     } else {
         for _ in 0..12 { frame.push_u32_le(0) }
     }
-    let distance = if G.depth_of_field() && picture.focus.is_finite() && picture.focus > 0.0 { picture.focus } else { 0.0 }
+    let distance = if G.depth_of_field() && picture.sharp_at.is_finite() && picture.sharp_at > 0.0 { picture.sharp_at } else { 0.0 }
     if G.depth_of_field() && p.frame_bytes > FRAME_BYTES { let _ = put(mut frame, [distance, 0.0, 0.0, 0.0]) }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }

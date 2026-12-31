@@ -41,7 +41,7 @@ test "marks and harmed things in one picture share no number" {
     p.has_harms()
     p.prepare_with_focus([])
     let q = both_boxes()
-    q.focus = 0.46
+    q.sharp_at = 0.46
     q.decal(kit.Decal { at: kit.UP })
     p.paint(q, 640, 360)
     let made = Set.new<u32>()

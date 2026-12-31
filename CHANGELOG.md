@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- Say `fn depth_of_field() -> bool { true }` in `impl kit.Game` and set `p.focus` to the distance in metres of a thing in the hand to soften the room behind it. Leave the distance at 0 for the usual picture.
+- Say `fn depth_of_field() -> bool { true }` in `impl kit.Game` and set `p.sharp_at` to the distance in metres of a thing in the hand to soften the room behind it. Leave the distance at 0 for the usual picture.
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
 
 ### Mended
