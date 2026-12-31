@@ -214,6 +214,23 @@ test('the speed of a clip against what orc model reads from its feet', () => {
   assert.deepEqual([paces(null, card('0.5')), paces([WALK], undefined)], [[], []]);
 });
 
+/** `work` may take so many ms of computing time, on a computer that does the piece of work in here in 100 ms or less. A slower one, or one that is hot, gets as much more
+ *  as it takes longer for that piece just before and after, ten times at the most. Waiting for others doesn't count. Gives what `work` gives. */
+function within(most, work) {
+  const computing = (f) => { const from = process.cpuUsage(), out = f(), { user, system } = process.cpuUsage(from); return [(user + system) / 1000, out]; };
+  const piece = () => {
+    const at = new Float64Array(3e5), by = new Map();
+    let sum = 0;
+    for (let round = 0; round < 12; round++) for (let i = 0; i < at.length; i++) { at[i] = Math.hypot(i % 7, round, at[(i * 31) % at.length]) % 9; sum += at[i]; }
+    for (let i = 0; i < 2e5; i++) by.set(i % 5e4, [i, sum]);
+    return JSON.stringify([...by]).length;
+  };
+  const quickest = () => Math.min(...[1, 2, 3].map(() => computing(piece)[0]));
+  const before = quickest(), [took, out] = computing(work), slower = Math.min(10, Math.max(1, (before + quickest()) / 2 / 100));
+  assert.ok(took < most * slower, `${Math.round(took)} ms of computing, and ${Math.round(most * slower)} are allowed here`);
+  return out;
+}
+
 test('a broken or a wicked file is not looked at, says so, and takes no time', () => {
   const none = (change, what, clips = null) => { const from = performance.now(), { hints, problems, unchecked } = movesCheck(walk({}, change), { clips }); assert.deepEqual([hints, problems], [[], []], String(what)); assert.match(unchecked.join('\n'), what); assert.ok(performance.now() - from < 2000, String(what)); };
   none((j) => { j.nodes[5].children = [0]; }, /in a ring/);
@@ -257,16 +274,14 @@ test('a broken or a wicked file is not looked at, says so, and takes no time', (
   const deep = Array.from({ length: 4000 }, (_, i) => ({ name: `j${i}`, up: i - 1, at: [i % 2 ? 0.2 : -0.2, 0.01, 0] })), wide = { skin: [], triangles: [] };
   for (let i = 0; i < 390000; i++) wide.skin.push({ at: [i % 2 ? 0.2 : -0.2, i % 3 ? 0 : 1, i / 390000], on: [3999, 3998, 3997, 3996].map((j) => [j, 0.25]) });
   for (let i = 0; i + 2 < 390000; i += 3) wide.triangles.push([i, i + 1, i + 2]);
-  const before = performance.now();
-  movesCheck(figure({ joints: deep, ...wide, clips: [{ name: 'Walk', seconds: 0.5, by: { j1: (t) => [0, 0, t] } }] }));
-  assert.ok(performance.now() - before < 6e3, `${performance.now() - before} ms`);
+  const long = figure({ joints: deep, ...wide, clips: [{ name: 'Walk', seconds: 0.5, by: { j1: (t) => [0, 0, t] } }] });
+  within(3e3, () => movesCheck(long));
   // skin that hangs mostly on the next joint, and a little on each of thousands in another chain: none of them is worth a walk along both
   const pull = { joints: [{ name: 'root', up: -1, at: [0, 1, 0] }, ...Array.from({ length: 4000 }, (_, i) => ({ name: `c${i}`, up: i % 2000 ? i : 0, at: [0, 1, 0] }))], skin: [], triangles: [] };
   for (let i = 0; i < 4000; i++) for (let k = 0; k < 3; k++) pull.skin.push({ at: [k === 1 ? 0.1 : 0, 1 + (k === 2 ? 0.1 : 0), i / 4000], on: k ? [[1999, 0.7], ...[0, 1, 2].map((q) => [2001 + (i * 6 + k * 3 + q) % 2000, 0.1])] : [[2000, 1]] });
   for (let i = 0; i < 4000; i++) pull.triangles.push([i * 3, i * 3 + 1, i * 3 + 2]);
-  const start = performance.now(), { hints: [torn] } = movesCheck(figure({ ...pull, clips: ['A', 'B', 'C'].map((name) => ({ name, seconds: 0.2, by: { c1999: (t) => [5 * t, 0, 0] } })) }));
+  const pulled = figure({ ...pull, clips: ['A', 'B', 'C'].map((name) => ({ name, seconds: 0.2, by: { c1999: (t) => [5 * t, 0, 0] } })) }), { hints: [torn] } = within(2e3, () => movesCheck(pulled));
   assert.match(torn.what, /the skin at c1999 crumples/);
-  assert.ok(performance.now() - start < 4e3, `${performance.now() - start} ms`);
   // a hundred clips of twenty seconds have an end, too
   const from = performance.now(), many = figure({ joints: Array.from({ length: 1000 }, (_, i) => ({ name: `j${i}`, up: i - 1, at: [0, 1 + i / 1000, 0] })), skin: SKIN.map(({ at }) => ({ at, on: [[0, 1]] })), triangles: TRIANGLES, clips: Array.from({ length: 100 }, (_, i) => ({ name: `Nod ${i}`, seconds: 20, by: { j1: (t) => [0, 0, 0.01 * Math.sin(6.28 * t)] } })) });
   assert.match(movesCheck(many).unchecked.join('\n'), /the clip Nod \d+: it would take too long, after all the others/);
