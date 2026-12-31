@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc open --window` opens the game in a Chrome window of its own, for when it can't start in your browser: WebGPU is switched on there also where Chrome holds it back, as it often does on Linux. It has its own profile, reaches nothing but this computer, and your browser stays as it is. When a game can't start, `orc open` says why and offers it.
 - Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
 - The player may type to the people in a game. `p.words.field(..)` shows the line, `g.baker.typed()` gives the words, and `g.baker.ask_free("talk", words, "Say that again?")` hands them on whole; the card has a moment with `"free": true` and all that this person openly knows. The line is there only while somebody can answer, so not in a published game. Escape and a cross leave it, and on a phone it keeps above the keyboard. In a play: `type baker How old are you?` and `leave baker`.
 - `p.words.tap(..)` makes a place on the screen a button for an action, for a mouse and for a finger.
@@ -24,6 +25,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- A game no longer gives up when the browser has no graphics card for a moment, as after a crash. The page asks again for about five seconds, says which of three things it found (the browser keeps the card to itself, draws without it, or finds none) and what helps, has a button, and tries once more by itself after two minutes. A game that is already online gets this with its next `orc publish`.
 - `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
 
 ## 0.10.0 (2026-12-31)

@@ -14,7 +14,8 @@ import { asking } from './voice.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
 import { isLink, makeLink, readLink } from './link.js';
-import { cannotDraw } from './cannot.js';
+import { cannotDraw, noCard } from './cannot.js';
+import { LATER, PAUSES, findCard, lookedFor } from './card.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
@@ -29,7 +30,7 @@ let beside = false;
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
 function note(p) { if (p.kind === 'file' || p.kind === 'card') beside = true; if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
-/** Ends the game with a sentence for whoever plays, and an optional clickable link. */
+/** Ends the game with a sentence for whoever plays, and an optional clickable link, or a button that loads the page anew (`link.again`). */
 function stop(title, text, link = null) {
   if (!running) return;
   running = false;
@@ -52,6 +53,27 @@ function stop(title, text, link = null) {
     a.textContent = link.label;
     stopped.appendChild(a);
   }
+  if (link?.again) {
+    const b = stopped.appendChild(document.createElement('div')).appendChild(document.createElement('button'));
+    b.textContent = link.again;
+    b.onclick = () => location.reload();      // a page that is loaded anew gets a card where this one no longer does
+    b.focus();
+  }
+}
+/** The page came back by itself after its two minutes. Stays in its history entry until a game begins, so that it doesn't go round for ever. */
+const cameBack = () => { try { return !!history.state?.orcCameBack; } catch { return false; } };
+const comeBack = (yes) => { const { orcCameBack: _, ...rest } = history.state ?? {}; history.replaceState(yes ? { ...rest, orcCameBack: true } : Object.keys(rest).length ? rest : null, ''); };
+/** Loads the page once more after two minutes, when somebody sees it. */
+async function onceMore() {
+  await new Promise((done) => { setTimeout(done, LATER); });
+  while (document.hidden) await new Promise((done) => { document.addEventListener('visibilitychange', done, { once: true }); });
+  try { comeBack(true); } catch { return; }      // without a note of it the page would come back every two minutes
+  if (cameBack()) location.reload();
+}
+/** The browser has WebGPU and gives no card, also when asked again. */
+function withoutCard() {
+  const { userAgent: ua, maxTouchPoints: touch } = navigator, found = lookedFor(), once = !cameBack(), said = noCard({ ua, touch, ...found, later: once });
+  return Object.assign(new Error(said.text), { kind: 'card', title: said.title, again: 'Try again', later: once && noCard({ ua, touch, ...found }).text !== said.text, found });
 }
 
 /** A question over everything, one button for each answer. Gives the number of the one that was chosen. */
@@ -101,16 +123,11 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const { userAgent: ua, maxTouchPoints: touch } = navigator;
   if (!navigator.gpu) throw no(cannotDraw({ ua, touch }));
   const ask = tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' };
-  let adapter = await navigator.gpu.requestAdapter(ask), older = null;
-  // Only where there is nothing better, so that nobody else loads a line of it.
-  // The page in one file goes without, for there everybody would load it.
-  if (!adapter && !globalThis.orcInside) { older = await import('./older.js').catch(() => null); adapter = await older?.findOlder(ask) ?? null; }
-  if (!adapter) throw no(cannotDraw({ ua, touch, none: false }));
   const wantPrices = tool && params.has('prices');
-  let device;
-  if (wantPrices && adapter.features.has('timestamp-query')) {
-    try { device = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'], ...older?.olderLimits(adapter) }); } catch { device = await adapter.requestDevice(older?.olderLimits(adapter)); }
-  } else device = await adapter.requestDevice(older?.olderLimits(adapter));
+  // older.js is only loaded where there is nothing better, so that nobody else loads a line of it. The page in one file goes without, for there everybody would load it.
+  const got = await findCard(navigator.gpu, ask, { older: () => (globalThis.orcInside ? null : import('./older.js').catch(() => null)), extra: wantPrices ? 'timestamp-query' : null, pauses: tool ? [] : PAUSES, on: () => running }).catch((e) => { if (tool) throw e; note({ kind: 'card', text: e.message }); return null; });
+  if (!got) throw tool ? no(cannotDraw({ ua, touch, none: false })) : withoutCard();
+  const { adapter, device, older } = got;
   const code = await brought('game.wasm', 'game.wasm');
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
@@ -836,6 +853,8 @@ async function rise(level, screen) {
     let o;
     try { o = await open(level); } catch (e) {
       note(plain(e));
+      // Without a card for all of its questions this page gets none any more. One that is loaded anew may, and goes on from the save.
+      if (e.found) { stop(screen.title, screen.text, screen.link ?? { again: 'Try again' }); return; }
       if (falls.may()) continue;
       stop(screen.title, screen.text, screen.link);
       return;
@@ -1120,7 +1139,10 @@ function cantStart(e) {
   if (e?.memory) {
     const screen = stopScreen({ kind: e.kind ?? 'trap', memory: true, level: LEVELS[params.get('level')] ?? 1, href: location.href });
     stop(screen.title, screen.text, screen.link);
-  } else stop('This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message);
+  } else stop(e.title ?? 'This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message, e.again && { again: e.again });
+  if (e?.later) onceMore();
+  // Whoever makes the game reads it at their terminal, too, and what they can do there.
+  if (dev && e?.kind === 'card' && isSecureContext) fetch('orc-cannot', { method: 'POST', body: JSON.stringify({ ...(e.found ?? { seen: 'old', name: null }), own: params.has('own-window') }) }).catch(() => {});
 }
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
@@ -1129,7 +1151,7 @@ if (tool) {
 } else {
   // The name stands in the page's title before the game itself is there.
   const cover = covered(coming.sizes ? document.title : '');
-  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch(cantStart);
+  open().then(async (o) => { if (cameBack()) comeBack(false); cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch(cantStart);
   // Safari zooms the page by two fingers, on a trackpad too, and stays zoomed over a reload. The styles keep most of it away. Whoever is in a zoomed page gets out.
   const zoomed = () => document.documentElement.classList.toggle('zoomed', (visualViewport?.scale ?? 1) > 1.05);
   zoomed();

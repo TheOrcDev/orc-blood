@@ -215,6 +215,7 @@ tap CORNER X Y W H ACTION what it does, to the end of the line
 The built-in browser runner sees to this by itself, and a game isn't told of it:
 
 - The picture has the size of its place on the page. It goes on behind a notch and the home bar, and words at an edge move in by as much; words fixed to a middle stay over the same point of the picture. In a game with `mouse` `point` or with `touch` the whole picture lies clear of them, so `point_x`, `point_y` and the words keep one measure.
+- A browser that has WebGPU and gives no graphics card is asked again for about five seconds before `orc_new` is called at all. Then the page says what it found, and loads itself once more after two minutes.
 - When the graphics card is lost, or the game ends in a trap or a problem after its first step, a published page calls `orc_new` again and gives the new game its save (`orc_load`), at most twice in a row; a minute of play clears the count. Without a save the game begins at its beginning. Then, or when the save itself is to blame, the page says that the game stopped. Under `orc open` it says so at once.
 - When a model, a font, a sound of the beginning or the game itself is gone (404 or 410) and the page that is now at the address names other files than this one, the page is loaded again, once for each upload. In the middle of play only when the game has a save that was kept.
 

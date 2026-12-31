@@ -106,6 +106,11 @@ const every = () => (made ??= (async () => {
 const onlyOlder = (storage) => {
   const ask = GPU.prototype.requestAdapter, make = GPUAdapter.prototype.requestDevice;
   window.asked = [];
+  // Chrome's own chip here can do more, and the page would take that.
+  const has = GPUSupportedFeatures.prototype.has;
+  GPUSupportedFeatures.prototype.has = function hides(f) { return !(f === 'core-features-and-limits' && this.ofChip) && has.call(this, f); };
+  const features = Object.getOwnPropertyDescriptor(GPUAdapter.prototype, 'features').get;
+  Object.defineProperty(GPUAdapter.prototype, 'features', { get() { return Object.assign(features.call(this), { ofChip: true }); } });
   GPU.prototype.requestAdapter = async function requestAdapter(o) { return o?.featureLevel === 'compatibility' ? ask.call(this, o) : null; };
   GPUAdapter.prototype.requestDevice = async function requestDevice(o) { const d = await make.call(this, o); window.asked.push({ core: d.features.has('core-features-and-limits'), storage: d.limits.maxStorageBuffersInVertexStage, side: d.limits.maxTextureDimension2D }); return d; };
   if (storage !== null) Object.defineProperty(GPUSupportedLimits.prototype, 'maxStorageBuffersInVertexStage', { get: () => storage });
