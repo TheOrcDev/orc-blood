@@ -82,7 +82,7 @@ function makeMovesBin(clips, arms = []) {
   parts.push(u32(clips.length));
   for (const c of clips) {
     parts.push(...text(c.name), f32(c.seconds, c.speed ?? 0, c.lands ?? 0), u32(c.round ?? 1, c.moments, (c.held ?? []).length));
-    for (const [j, from, to, on = -1] of c.held ?? []) parts.push(u32(j), f32(from, to), u32(on >= 0 ? on + 1 : 0));
+    for (const [j, from, to, on = -1, slide = false] of c.held ?? []) parts.push(u32(j), f32(from, to), u32((on >= 0 ? on + 1 : 0) + (slide ? 0x80000000 : 0)));
     parts.push(u32(c.tracks.length));
     for (const tr of c.tracks) {
       const flags = (tr.pos ? 1 : 0) | (tr.quat ? 2 : 0);
@@ -476,6 +476,12 @@ test('a node whose name is no text is told like any other fault', () => {
     [rig({ matrix: [1, 0, 0, 0, 0.5, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }), /node 0 \(unnamed\) has a matrix that is more/],
     [rig({}, { name: odd }), /joint node 1 has an invalid name \(unnamed\)/],
   ]) assert.throws(() => readSkeleton(bytes), (e) => e.name === 'Stopped' && says.test(e.message));
+});
+
+test('decodeMoves reads what a hand holds, and whether it slides along it', () => {
+  const clip = (...held) => makeMovesBin([{ name: 'A', seconds: 1, moments: 2, held, tracks: [] }]), read = (...held) => decodeMoves(clip(...held), 3).clips[0].held;
+  assert.deepEqual(read([0, 0, 0.5], [0, 0, 0.5, 2], [0, 0.5, 1, 2, true]), [{ joint: 0, from: 0, to: 0.5 }, { joint: 0, from: 0, to: 0.5, on: 2 }, { joint: 0, from: 0.5, to: 1, on: 2, slide: true }]);
+  for (const odd of [[0, 0, 1, -1, true], [0, 0, 1, 0, true], [0, 0, 1, 3, true]]) assert.throws(() => read(odd), /holds a joint that can't be/, 'along nothing, along itself, along what isn\'t there');
 });
 
 test('decodeMoves rejects truncated, non-finite, duplicate, or out-of-range movement binaries', () => {
