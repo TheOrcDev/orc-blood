@@ -557,6 +557,27 @@ test('hush ends only earlier plays by its owner, including ones still loading', 
   assert.equal(s.voices.size, 0);
 });
 
+test('a hushed sound with a high priority frees its place while its channel is muffled', async () => {
+  const list = [{ name: 'hit', loops: false }, { name: 'bell', loops: false, priority: 255 }], muffle = 'muffle sfx 500\n';
+  const s = new Sounds(list, async () => ({ samples: new Float32Array(100) }), { Context: Fake, page: { hidden: false }, store: null });
+  s.begins(new Set()); await new Promise((d) => setTimeout(d)); s.wake();
+  const steps = [muffle + Array.from({ length: MOST }, (_, i) => `play bell 0.1 1 who=${i}\n`).join(''), `${muffle}play hit 1 1 who=99\n`, `${muffle}hush 3\nplay hit 1 1 who=99\n`];
+  const owners = () => [...s.voices].map((v) => v.one.who), log = new SoundLog(list, 60);
+  steps.forEach((text, i) => log.record(text, i + 1));
+  s.hear(steps[0], 1, () => cam);
+  s.hear(steps[1], 2, () => cam);
+  assert.equal(s.voices.size, MOST);
+  assert.ok(!owners().includes(99), 'bells hold every place');
+  s.hear(steps[2], 3, () => cam);
+  assert.equal(s.voices.size, MOST);
+  assert.ok(owners().includes(99) && !owners().includes(3));
+  assert.equal(s.muffleHz.sfx, 500);
+  // A film is told the same three things.
+  const clip = clipSoundEvents(log.events, { begin: 0, duration: 1, stepRate: 60 });
+  assert.deepEqual(clip.plays.filter((p) => p.hushAt !== undefined).map((p) => [p.name, p.who, p.hushAt]), [['bell', 3, 3 / 60]]);
+  assert.deepEqual(clip.muffles, [{ clipTime: 1 / 60, channel: 'sfx', hz: 500 }]);
+});
+
 test('a ring above what the device can carry begins and stays at its top', async () => {
   const writes = async (rate, first) => {
     class Device extends Fake { sampleRate = rate; createBufferSource() { return Object.assign(super.createBufferSource(), { context: this }); } }
