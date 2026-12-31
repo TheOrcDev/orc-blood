@@ -8,7 +8,7 @@ import { buildDebugDrawList, enrichInspect, formatInspectLine, parseDebugModes }
 import { inLine } from './line.mjs';
 import { move } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
-import { build, findGame, short } from './project.mjs';
+import { build, findGame, onPage, short } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { Stage } from './stage.mjs';
 import { webm } from './webm.mjs';
@@ -187,7 +187,7 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
     return plain ? stage.bare() : stage.picture();
   };
   if (!stage.stands) return finish();
-  if (play && !await stage.do('start', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
+  if (play && !await stage.do('start', onPage(play))) return finish();
   if (film && (sound || soundEvents) && !await stage.do('listen', true)) return finish();
   if (eyes.length === 1 && eye && !await stage.do('look', ...eye)) return finish();
   const folder = path.join(game, '.orc/see'), file = out ? path.resolve(out) : path.join(folder, film ? 'film.webm' : count ? 'strip.png' : 'picture.png');
@@ -307,7 +307,7 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
       while (!over && step < most) if (!await go(Math.min(300, most - step))) return finish();
       whole = step;
       expected = judged;      // the second time ends before the lines after the last step
-      if (!await stage.do('again', { seed: String(play.seed), level: play.level, scene, orders: play.orders })) return finish();
+      if (!await stage.do('again', onPage(play, scene))) return finish();
       if (eye && !await stage.do('look', ...eye)) return finish();
       [step, over] = [0, false];
     }
