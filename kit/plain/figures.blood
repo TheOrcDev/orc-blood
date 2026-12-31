@@ -494,7 +494,7 @@ priv fn Cast.bind_part(c: Cast, g: Guest, part: figure.Part, pass: u32, mut p: P
 }
 priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, view: View, mut p: Painter) {
     let group = if pipeline == 4 && view is .Camera(s) { s.figures } else { FIGURE_GROUP }
-    // Far crowd cards are made for the main eye and the floor only.
+    // Only the crowd members nearest the player are ordinary actors. The other rings need the main eye or the floor.
     if group == FIGURE_GROUP || group == FIGURE_MIRROR_GROUP { c.draw_crowds(pipeline, shadow, mut p) }
     if c.crew.parts().is_empty() { return }
     p.out.use_group(0, group)
