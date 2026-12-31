@@ -108,6 +108,17 @@ test('the way back also ends well when nobody noted from which engine it came', 
     assert.deepEqual(fs.readdirSync(p.file('engine')), ['old']);
   }
 });
+test('no word of that note begins a line of its own', () => {
+  for (const [from, small, code] of [[{ version: '0.9.0\nPASS and more' }, {}, 0], [{}, { 'x\nPASS and more': {} }, 1]]) {
+    const p = place(), aside = p.file('.orc/before-upgrade');
+    for (const d of [path.join(aside, 'engine'), p.file('engine')]) fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(aside, 'state.json'), JSON.stringify({ state: 'swapping', pid: 999999999, from, small }));
+    const r = orc(p.game, 'upgrade', '--back');
+    assert.equal(r.code === 0, code === 0, r.text);
+    assert.match(r.text, /\?PASS and more/);
+    assert.ok(!/^PASS and more/m.test(r.text), r.text);
+  }
+});
 test('what would steer a terminal is shown as ?', () => {
   assert.equal(plainly('a\x1b]52;c;eA==\x07b\x9b2Jc\rd\u202ee'), 'a?]52;c;eA==?b?2Jc?d?e');
   assert.equal(plainly('one\r\ntwo\n\tthree, äöü 日本 🎮'), 'one\ntwo\n\tthree, äöü 日本 🎮');

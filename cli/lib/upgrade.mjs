@@ -8,7 +8,7 @@ import { inLine } from './line.mjs';
 import { move, remove } from './move.mjs';
 import { ENTRY, record, textsFor } from './new.mjs';
 import { bloodOf, findGame, sum } from './project.mjs';
-import { noLink, options, stopped, tell } from './say.mjs';
+import { inOneLine, noLink, options, stopped, tell } from './say.mjs';
 import { BLOOD, PARTS, wrong } from './tools.mjs';
 import { VERSION, changesSince, compare, engine as thisEngine, named, newer, numbers } from './version.mjs';
 
@@ -87,7 +87,7 @@ function goBack(game) {
   const at = path.join(game, ASIDE), state = asideState(game), now = path.join(game, 'engine'), stays = [], AWAY = `${NEXT}/away`;
   // What lies there may have come with the game, from somebody else: nothing is touched before all of it is as an upgrade leaves it.
   const odd = state.small && typeof state.small === 'object' && !Array.isArray(state.small) ? Object.keys(state.small).find((f) => !SMALL.includes(f) || !state.small[f] || typeof state.small[f] !== 'object') : 'small';
-  if (odd !== undefined) throw stopped(`${ASIDE}/state.json holds something that no upgrade writes: ${odd}`, `orc upgrade didn't write it like that, and nothing was changed. Take ${ASIDE}/ away, and bring engine/ back from Git if it isn't whole.`, `${ASIDE}/state.json`);
+  if (odd !== undefined) throw stopped(`${ASIDE}/state.json holds something that no upgrade writes: ${inOneLine(odd)}`, `orc upgrade didn't write it like that, and nothing was changed. Take ${ASIDE}/ away, and bring engine/ back from Git if it isn't whole.`, `${ASIDE}/state.json`);
   for (const f of [`${ASIDE}/state.json`, `${ASIDE}/engine`, AWAY, ...Object.keys(state.small).flatMap((x) => [path.posix.dirname(x), `${ASIDE}/small/${x}`])]) noLink(game, f);
   let had = null;
   try { had = JSON.parse(readIf(path.join(now, 'sums.json'))); } catch { /* then nothing is known about it */ }
@@ -189,7 +189,7 @@ export async function upgrade(argv) {
       if (!state) throw stopped('there is nothing to go back to', `The engine from before an upgrade lies in ${ASIDE}/, and there is none. Git has older ones, if the game is in Git.`);
       const stays = goBack(game);
       // the note is a file like any other: what isn't in it as it should be isn't known
-      const word = (x) => (typeof x === 'string' ? x : null), from = { version: word(state.from?.version), commit: word(state.from?.commit) };
+      const word = (x) => (typeof x === 'string' ? inOneLine(x) : null), from = { version: word(state.from?.version), commit: word(state.from?.commit) };
       return { verdict: 'pass', back: from, lines: [`The game has its engine from before again${from.version || from.commit ? `: ${named(from)}` : ''}.`, ...stays], unchecked: ['whether the game passes with it: orc check says so. What you changed in game/ since the upgrade is still there'] };
     }
     if (state?.state === 'swapping') throw stopped('an upgrade was broken off halfway', 'Run: orc upgrade --back');
