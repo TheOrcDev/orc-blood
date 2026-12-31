@@ -13,7 +13,7 @@ import { remove, removeFile } from './move.mjs';
 import { NOBODY } from './new.mjs';
 import { oneFileWithReport, SIGN } from './onefile.mjs';
 import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
-import { options, stopped } from './say.mjs';
+import { noLink, options, stopped } from './say.mjs';
 import { settingsOf } from './cards.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
@@ -163,9 +163,11 @@ export function privacy(folder, most = 1 << 29) {
 function bringOver(stage, to, files, record) {
   let before = {};
   try { before = JSON.parse(fs.readFileSync(record, 'utf8')); } catch { /* the first time */ }
-  const old = before.folder === to ? before.files : [];
+  // only what lies in there: the list is a file like any other, and may have come with the game
+  const old = before.folder === to && Array.isArray(before.files) ? before.files.filter((f) => typeof f === 'string' && !/^\.\.([\\/]|$)|^$/.test(path.relative(to, path.resolve(to, f))) && !path.isAbsolute(path.relative(to, path.resolve(to, f)))) : [];
+  for (const f of old) noLink(to, path.dirname(f));
   for (const f of old) if (!files.includes(f)) removeFile(path.join(to, f));
-  for (const f of [...files.filter((x) => x !== 'index.html'), 'index.html']) { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.copyFileSync(path.join(stage, f), path.join(to, f)); }
+  for (const f of [...files.filter((x) => x !== 'index.html'), 'index.html']) { noLink(to, f); fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.copyFileSync(path.join(stage, f), path.join(to, f)); }
   fs.writeFileSync(record, JSON.stringify({ folder: to, files }));
   remove(stage);
   return fs.readdirSync(to, { withFileTypes: true }).map((e) => e.name).filter((f) => !files.some((x) => x === f || x.startsWith(`${f}/`)));
@@ -180,6 +182,7 @@ export async function publish(argv) {
   if (inside[0] !== '..' && !path.isAbsolute(inside[0]) && (inside[0].startsWith('.') || ['game', 'engine', 'assets', 'plays', 'talk'].includes(inside[0].toLowerCase()))) throw stopped(`${name} is a part of the game itself`, another);
   const there = fs.lstatSync(to, { throwIfNoEntry: false });
   if (there?.isSymbolicLink()) throw stopped(`${name} is a link to somewhere else`, `Name the ${one ? 'file' : 'folder'} itself.`);
+  for (const f of [path.dirname(to), path.dirname(stage), record]) noLink(game, f);
   if (one) {
     if (!/\.html?$/i.test(to)) throw stopped(`${name} is no name for a page`, 'With --one-file, --out names the file: --out my-game.html');
     if (there && !(there.isFile() && fs.readFileSync(to, 'utf8').slice(0, 2000).includes(SIGN))) throw stopped(`${name} is there and isn't a page that orc publish --one-file wrote`, 'Name another file with --out, or clear it yourself.');
@@ -206,6 +209,7 @@ export async function publish(argv) {
       const shown = named.out ?? short(game, to);
       try {
         if (!problems.length) {
+          remove(alone);      // whatever lay there: nothing of it is followed
           fs.mkdirSync(alone, { recursive: true });
           const replay = new Set([...asked].map((f) => `assets/${f}`));
           const first = await visit(stage, keys, soundFiles);

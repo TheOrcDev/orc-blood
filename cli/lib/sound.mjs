@@ -9,7 +9,7 @@ import { SOUNDS, uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { png } from './png.mjs';
 import { build, filesIn, findGame, isGameError, reader, short } from './project.mjs';
-import { options, stopped } from './say.mjs';
+import { noLink, options, stopped } from './say.mjs';
 
 export const help = `orc sound [NAME...] [--json]
   Makes the game's sounds and measures them: length, loudest point, how loud it is where it is loudest, how much of it is
@@ -267,9 +267,10 @@ export async function sound(argv) {
       const { problems: wrong, hints, unchecked } = await heardOf(game, module, plain, (s, x, m) => {
         const files = {};
         if (plain.length) {
+          noLink(game, out);
           fs.mkdirSync(out, { recursive: true });
           // a file is there to listen to already
-          for (const [kind, make] of [['png', picture], ...(s.file ? [] : [['wav', wav]])]) { const f = path.join(out, `${s.name}.${kind}`); fs.writeFileSync(f, make(x)); files[kind] = short(game, f); }
+          for (const [kind, make] of [['png', picture], ...(s.file ? [] : [['wav', wav]])]) { const f = path.join(out, `${s.name}.${kind}`); noLink(game, f); fs.writeFileSync(f, make(x)); files[kind] = short(game, f); }
         }
         sounds.push({ name: s.name, loops: s.loops, ...(s.channel && s.channel !== 'sfx' && { channel: s.channel }), ...(s.priority && { priority: s.priority }), ...(s.file && { file: `assets/${s.file}` }), ...(s.rate && { rate: s.rate }), ...m, ...files });
         lines.push(`  ${s.name.padEnd(10)} ${m.seconds.toFixed(2).padStart(5)}s  ${m.peak.toFixed(2)}  ${m.loud.toFixed(1).padStart(5)} dB  ${[m.low, m.middle, m.high].map((v) => String(v).padStart(3)).join(' ')}  ${String(m.carried).padStart(4)} %  ${m.tones.map((t) => `${t} Hz`).join(', ')}${s.loops ? '  (loop)' : ''}${s.channel && s.channel !== 'sfx' ? `  (${s.channel})` : ''}${s.priority ? `  (priority ${s.priority})` : ''}${s.file ? `  (assets/${s.file})` : ''}${files.png ? `\n             ${[files.png, files.wav].filter(Boolean).join(', ')}` : ''}`);
