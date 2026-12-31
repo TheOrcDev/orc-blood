@@ -2,6 +2,9 @@
 // their own that are made when the first of them comes (wear.blood). It lies over whatever surface a thing has, pictures or patterns,
 // and brings none itself. Places are metres in the thing's own axes. After a change: node kit/plain/make-shader.mjs
 
+// 1 up to `low`, 0 from `high` on. `smoothstep` with its edges the other way round, or both the same, is something else on each card.
+fn falls(low: f32, high: f32, x: f32) -> f32 { return 1.0 - smoothstep(low, max(high, low + 1e-5), x); }
+
 struct Wear {
   // burnt, embers, wet, frost
   much: vec4f,
@@ -128,16 +131,16 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, fine: f32, many: bool) -> Coal {
   }
   var c: Coal;
   // cracks go round a knot, and only a thin one runs from its middle outwards
-  let hardly = smoothstep(big * 1.25, big * 0.9, away) * step(0.0001, big);
+  let hardly = falls(big * 0.9, big * 1.25, away) * step(0.0001, big);
   crack *= 1.0 - 0.9 * hardly;
   let star = abs(dot(to, vec2f(any.y - 0.5, any.x + 0.2))) / max(length(to), 1e-5);
   crack = max(crack, (1.0 - smoothstep(0.02, 0.10, star)) * hardly * 0.8);
   c.crack = crack;
   // what lies beside a hot crack is hot too
   c.heat = max(crack, (1.0 - smoothstep(0.0, 0.0055, d)) * lasts * 0.42);
-  let inside = 1.0 - smoothstep(big * 0.86, big, away);
+  let inside = falls(big * 0.86, big, away);
   c.knot = inside * step(0.0001, big);
-  c.ring = smoothstep(big * 0.55, big * 0.92, away) * c.knot;
+  c.ring = (1.0 - falls(big * 0.55, big * 0.92, away)) * c.knot;
   c.groove = max(groove, line_);
   c.tick = tick;
   c.own = block.z;
@@ -145,7 +148,7 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, fine: f32, many: bool) -> Coal {
   c.high = -0.0060 * crack - 0.0026 * round_ * round_ + 0.0015 * strong * (slope * (1.0 - smoothstep(0.70, 0.94, slope)) - 0.4) - 0.0005 * tick + 0.00055 * (fibre - 0.5) + 0.00080 * (crumb - 0.5) - 0.0011 * line_ + (block.x - 0.5) * 0.0016 + (block.x - 0.5) * 0.16 * (uv.x - floor(uv.x / 0.024) * 0.024) + (block.y - 0.5) * 0.14 * (uv.y - floor(uv.y / 0.032) * 0.032);
   // its own years go round it, and a gap where it has come loose from the wood
   let round_it = rows(away / 0.0011 + 0.7 * any.x, 7);
-  let loose = smoothstep(big * 0.93, big * 1.0, away) * smoothstep(big * 1.16, big * 1.06, away) * step(0.0001, big);
+  let loose = (1.0 - falls(big * 0.93, big, away)) * falls(big * 1.06, big * 1.16, away) * step(0.0001, big);
   c.groove = max(mix(c.groove, (1.0 - smoothstep(0.10, 0.34, round_it.x)) * 0.8, c.knot), loose);
   c.high = mix(c.high, 0.0010 * (crumb - 0.5) - 0.0009 * (1.0 - smoothstep(0.08, 0.36, round_it.x)) - 0.004 * crack, c.knot) - 0.0030 * loose;
   return c;
@@ -185,10 +188,10 @@ fn feathers(q: vec2f, seed: i32) -> vec2f {
     // barbs that leave the rib at a slant, none as long or as thick as the next, and every third is missing
     let n = (along - abs(beside) * (0.55 + 0.5 * any.x)) * 7.0 + any.y * 5.0;
     let one = chance(vec3i(i32(floor(n)), i32(any.x * 999.0), select(0, 1, beside > 0.0)));
-    let reach = (0.18 + 0.50 * one) * (1.0 - 0.6 * abs(along));
-    let barb = smoothstep(0.42 - 0.22 * one, 0.10, abs(fract(n) - 0.5)) * smoothstep(reach, reach * 0.4, abs(beside)) * step(0.33, one);
-    let rib = smoothstep(0.045, 0.0, abs(beside)) * smoothstep(0.80, 0.35, abs(along));
-    let h = max(barb * (0.45 + 0.55 * one), rib * 0.9) * smoothstep(0.85, 0.45, length(d));
+    let reach = max((0.18 + 0.50 * one) * (1.0 - 0.6 * abs(along)), 0.001);
+    let barb = falls(0.10, 0.42 - 0.22 * one, abs(fract(n) - 0.5)) * falls(reach * 0.4, reach, abs(beside)) * step(0.33, one);
+    let rib = falls(0.0, 0.045, abs(beside)) * falls(0.35, 0.80, abs(along));
+    let h = max(barb * (0.45 + 0.55 * one), rib * 0.9) * falls(0.45, 0.85, length(d));
     if (h > best.x) { best = vec2f(h, one); }
   }
   return best;
@@ -226,7 +229,7 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
   if (w.much.x > 0.0) {
     var far = 0.0;
     var climbs = 0.0;
-    if (w.start.w > 0.0) {
+    if (w.start.w > 0.0001) {
       let way = here - w.start.xyz;
       far = length(way) / w.start.w;
       climbs = max(dot(way, up), 0.0) / max(length(way), 0.001);
@@ -352,13 +355,15 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
   // --- a cut. It is newer than the fire: it goes through the black and shows what is still sound below
   let way = w.cut_b.xyz - w.cut_a.xyz;
   let size = length(way);
-  if (w.cut_a.w > 0.0 && size > 0.001) {
+  let flat_blade = cross(way, -w.into.xyz);
+  // a blade can't go along the way it strikes
+  if (w.cut_a.w > 0.0 && size > 0.001 && dot(flat_blade, flat_blade) > size * size * 1e-4) {
     let t = way / size;
     let s = dot(here - w.cut_a.xyz, t) / size;
     // the blade's own flat side. What it can't have met keeps whole: sides that look away from it, and what lies far before or behind
-    let across = normalize(cross(t, -w.into.xyz) + vec3f(1e-6));
+    let across = normalize(flat_blade);
     let before = dot(here - w.cut_a.xyz, w.into.xyz);
-    let met = smoothstep(0.12, 0.34, dot(side, -w.into.xyz)) * smoothstep(0.085, 0.060, abs(before));
+    let met = smoothstep(0.12, 0.34, dot(side, -w.into.xyz)) * falls(0.060, 0.085, abs(before));
     // a blade goes in broad and leaves in a thin scratch; wood tears beside it
     let shape = smoothstep(-0.02, 0.10, s) * (1.0 - smoothstep(0.42, 1.0, s)) * met;
     // wood gives way fibre by fibre: each breaks at a place of its own, further on or sooner
@@ -406,7 +411,7 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
         let grain = mix(0.5, cloudy(vec3f(uv.x * 150.0, uv.y * 21.0 + z * 120.0, 3.0)), near);
         // torn wood: bundles of fibres with dark gaps between them, pale only where one has just broken, and soot rubbed in from the rim
         let bundle = cloudy(vec3f(uv.x * 250.0, uv.y * 13.0 + z * 90.0, 85.0)) * 0.6 + cloudy(vec3f(uv.x * 760.0, uv.y * 24.0, 84.0)) * 0.4;
-        let gap_ = smoothstep(0.44, 0.24, bundle);
+        let gap_ = falls(0.24, 0.44, bundle);
         let late = smoothstep(0.45, 0.8, cloudy(vec3f(uv.x * 190.0, uv.y * 7.0, 86.0)));
         let rim_ = smoothstep(0.45, 1.0, abs(x) / half_);
         let dirt = saturate(w.much.x * (0.10 + 0.95 * rim_ + 0.6 * (mid - 0.5)));
@@ -432,7 +437,9 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
         o.open = (1.0 - 0.90 * smoothstep(0.15, 1.0, down)) * (1.0 - select(under, 0.0, is_metal));
         lay(&o, vec3f(0.018, 0.012, 0.008), 0.9, 0.0, select(under * 0.75, 0.0, is_metal || is_tusk));
         let steep = min(deep / half_, 2.4);
-        o.face = vec4f(normalize(side + across * select(steep, -steep, on_right)), select(select(0.55, 0.40, is_hide), 0.90, is_metal || is_tusk));
+        // along the side itself, or on a steep one the walls would look inwards
+        let in_side = across - side * dot(across, side);
+        o.face = vec4f(normalize(side + in_side * select(steep, -steep, on_right)), select(select(0.55, 0.40, is_hide), 0.90, is_metal || is_tusk));
       } else {
         // the lip: pressed up, splintered and bare
         let lip = 1.0 - smoothstep(half_, half_ * select(1.5, 2.1, is_wood), abs(x) * (1.0 + 0.5 * tears));
@@ -485,10 +492,10 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
         let one = hanging(at * 122.0, up);
         drop = (1.0 - smoothstep(0.80, 1.0, one.x)) * step(select(0.30, 0.55, is_tusk), one.w) * near * smoothstep(0.1, 0.5, w.much.z);
         o.high += drop * sqrt(max(1.0 - one.x * one.x, 0.0)) * one.z * 0.0046;
-        let gathers = smoothstep(0.35, -0.75, one.y) * (1.0 - smoothstep(0.55, 0.95, one.x));
+        let gathers = falls(-0.75, 0.35, one.y) * (1.0 - smoothstep(0.55, 0.95, one.x));
         o.tint *= mix(1.0, mix(0.50, 1.30, gathers), drop);
         // the sky once more in its lower half, and one small bright spot above
-        let spot = smoothstep(0.30, 0.42, one.y) * smoothstep(0.72, 0.58, one.y) * smoothstep(0.62, 0.40, one.x);
+        let spot = smoothstep(0.30, 0.42, one.y) * falls(0.58, 0.72, one.y) * falls(0.40, 0.62, one.x);
         o.color += (vec3f(0.20, 0.235, 0.27) * gathers + vec3f(0.75, 0.80, 0.86) * spot) * drop;
       }
     }

@@ -31,6 +31,12 @@ priv fn odd_thing(t: Thing) -> str {
     if !(whole(t.turn.x) && whole(t.turn.y) && whole(t.turn.z) && whole(t.turn.w)) { return "has a turn of (${t.turn.x}, ${t.turn.y}, ${t.turn.z}, ${t.turn.w})" }
     if !(whole(t.glow) && whole(t.rough) && whole(t.metal)) { return "has a glow of ${t.glow}, rough ${t.rough} and metal ${t.metal}" }
     if !whole(t.sway) { return "has a sway of ${t.sway}" }
+    if t.wear.shows() {
+        let w = t.wear
+        if !(whole(w.burnt) && whole(w.embers) && whole(w.wet) && whole(w.frost)) { return "has a wear of burnt ${w.burnt}, embers ${w.embers}, wet ${w.wet} and frost ${w.frost}" }
+        if !whole3(w.from) || !whole(w.reach) { return "has a wear that burns from ${say(w.from)} as far as ${w.reach}" }
+        if w.cut is .Some(c) { if !(whole3(c.from) && whole3(c.to) && whole3(c.into) && whole(c.wide) && whole(c.deep)) { return "has a wear with a cut from ${say(c.from)} to ${say(c.to)}, into ${say(c.into)}, ${c.wide} wide and ${c.deep} deep" } }
+    }
     ""
 }
 /// The same for a figure: where it stands, and what it is painted with.

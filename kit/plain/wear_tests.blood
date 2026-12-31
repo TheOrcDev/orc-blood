@@ -53,6 +53,30 @@ test "the row takes no bit of the two packed numbers, which are full" {
     // and the largest row still leaves the roughness as fine as the eye sees it
     assert (float(b.view_of(), 16) - ((MOST_WORN - 1) * 2).to_f32() - 0.25).abs() < 0.001
 }
+test "the relief of wear is worked out before anything is thrown away, from names that are there" {
+    // a slope from pixel to pixel may only be taken where all pixels come by, or cards refuse the shader; no test here has a card
+    let code = wear_shader()
+    let light = code.split("fn light_at(")[1]
+    let parts = light.split("if (hidden(p)) { return vec4f(0.0); }")
+    assert parts.len() == 2 && parts[0].contains("worn_by(wear") && parts[0].contains("dpdxFine(worn.high)") && parts[1].contains("worn.tint")
+    let before = parts[0].split("let wear = wears[p.wear];")[0]
+    for name in ["let across =", "let down =", "let within_right =", "let within_down =", "let in_mirror =", "let more =", "let kind =", "let long =", "let near =", "let fine =", "let most =", "var n ="] { assert before.contains(name) || before.contains(name.replace("let ", "; let ")) }
+    assert parts[1].split("worn.tint")[0].contains("var s: Surface;")
+}
+test "every number of a wear is looked at before it is cut to size" {
+    let none = std.f32.NAN
+    let cut = kit.Gash { from: kit.vec3(0.0, 0.0, 0.0), to: kit.vec3(1.0, 0.0, 0.0) }
+    for w in [kit.Wear { burnt: none }, kit.Wear { burnt: 1.0, embers: none }, kit.Wear { wet: none }, kit.Wear { frost: none }, kit.Wear { burnt: 1.0, reach: none }, kit.Wear { burnt: 1.0, from: kit.vec3(none, 0.0, 0.0) },
+        kit.Wear { cut: .Some(kit.Gash { wide: none, ..cut }) }, kit.Wear { cut: .Some(kit.Gash { deep: none, ..cut }) }, kit.Wear { cut: .Some(kit.Gash { into: kit.vec3(0.0, none, 0.0), ..cut }) }] {
+        let b = std.bytes.Bytes.new()
+        assert w.shows() && !wear_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, wear: w }, 0) && b.len() == 0
+        let p = ready([])
+        let q = kit.Picture.new() ; q.camera = from_afar()
+        q.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, wear: w })
+        let _ = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("wear of thing number 0")
+    }
+}
 test "a wear that is no number is told and does no harm" {
     let p = ready([])
     let q = kit.Picture.new() ; q.camera = from_afar()

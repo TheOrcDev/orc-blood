@@ -26,11 +26,17 @@ pub struct Gash {
     /// Where the blade went in and where it left, metres from the thing's middle in its own axes. In the middle of what it hits is best.
     pub from: Vec3
     pub to: Vec3
-    /// Which way it struck, in the same axes: from the front of a model on. What lies far before or behind that line stays whole.
+    /// Which way the blade flew, in the same axes. As it is, it strikes the front of a model, which looks to -z. What lies far before or behind that
+    /// line stays whole.
     pub into: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 1.0 }
     pub wide: f32 = 0.016
     /// Metal takes only a scratch of it.
     pub deep: f32 = 0.014
 }
-/// Whether there is anything to see of it.
-pub fn Wear.shows(w: Wear) -> bool { w.burnt > 0.0 || w.wet > 0.0 || w.frost > 0.0 || w.cut.is_some() }
+/// Whether all its numbers are numbers.
+pub fn Wear.is_finite(w: Wear) -> bool {
+    let cut = if w.cut is .Some(c) { c.from.is_finite() && c.to.is_finite() && c.into.is_finite() && c.wide.is_finite() && c.deep.is_finite() } else { true }
+    w.burnt.is_finite() && w.embers.is_finite() && w.wet.is_finite() && w.frost.is_finite() && w.from.is_finite() && w.reach.is_finite() && cut
+}
+/// Whether there is anything to see of it. One that holds no number counts, so that somebody is told of it.
+pub fn Wear.shows(w: Wear) -> bool { !w.is_finite() || w.burnt > 0.0 || w.wet > 0.0 || w.frost > 0.0 || w.cut.is_some() }

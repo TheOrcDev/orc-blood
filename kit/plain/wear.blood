@@ -39,18 +39,25 @@ priv const WEAR_CHANGES: [(str, str); 5] = [
 ]
 priv const WEAR_HIGH: str = r#"  let wear = wears[p.wear];
   let up_here = vec3f(p.side_x.y, p.side_y.y, p.side_z.y);
-  let to_eye = -normalize(p.place);
+  let to_eye = normalize(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, in_mirror), 0.0) - p.place);
   let even_n = normalize(p.normal);
   let even_side = vec3f(dot(even_n, p.side_x), dot(even_n, p.side_y), dot(even_n, p.side_z));
   // how much of an edge it is. The softened normal leans away from the triangle's own towards each edge, evenly over all triangles of a flat
   // side; and where it turns within millimetres it is one in any case
   let bend = length(vec2f(length(dpdx(even_side)), length(dpdy(even_side)))) / max(length(vec2f(length(within_right), length(within_down))), 1e-6);
-  let leans = 1.0 - abs(dot(normalize(cross(across, down) + vec3f(1e-20)), even_n));
+  let own_side = cross(across, down);
+  let own_size = dot(own_side, own_side);
+  var leans = 0.0;
+  // seen from its very edge a triangle has no side to tell
+  if (own_size > 1e-24) { leans = 1.0 - min(abs(dot(own_side, even_n)) * inverseSqrt(own_size), 1.0); }
   let rim_here = max(smoothstep(110.0, 230.0, bend), 0.85 * smoothstep(0.022, 0.16, leans));
-  let worn = worn_by(wear, select(p.kind.y, u32(wear.what.x), wear.what.x > 0.0), p.within, even_side, up_here, vec3f(dot(to_eye, p.side_x), dot(to_eye, p.side_y), dot(to_eye, p.side_z)), long, p.surface.y * more.b, 1.0 - more.r, rim_here, near, fine, frame.right.w > 0.0, frame.more.w);
+  let worn = worn_by(wear, select(kind, u32(wear.what.x), wear.what.x > 0.0), p.within, even_side, up_here, vec3f(dot(to_eye, p.side_x), dot(to_eye, p.side_y), dot(to_eye, p.side_z)), long, p.surface.y * more.b, 1.0 - more.r, rim_here, near, fine, frame.right.w > 0.0, frame.more.w);
   if (worn.level > 0.0) { n = normalize(mix(n, even_n, worn.level)); }
   if (frame.right.w > 0.0) { n = bumped(n, across, down, clamp(dpdxFine(worn.high), -most * 2.2, most * 2.2), clamp(dpdyFine(worn.high), -most * 2.2, most * 2.2)); }
-  if (worn.face.w > 0.0) { n = normalize(mix(n, p.side_x * worn.face.x + p.side_y * worn.face.y + p.side_z * worn.face.z, worn.face.w)); }
+  if (worn.face.w > 0.0) {
+    let torn = mix(n, p.side_x * worn.face.x + p.side_y * worn.face.y + p.side_z * worn.face.z, worn.face.w);
+    if (dot(torn, torn) > 1e-6) { n = normalize(torn); }
+  }
 "#
 priv const WEAR_ON: str = r#"  s.albedo = s.albedo * worn.tint + worn.color;
   s.roughness = clamp(s.roughness * worn.rough.x + worn.rough.y, 0.045, 1.0);
@@ -97,6 +104,8 @@ fn Painter.send_wears(mut p: Painter, rows: [u8]) {
 /// One row, as `Wear` in wear.wgsl. False: a number in it is none, and nothing was written.
 fn wear_bytes(mut b: std.bytes.Bytes, t: kit.Thing, stuff: u32) -> bool {
     let w = t.wear
+    // `clamp` would make a number of what is none
+    if !w.is_finite() { return false }
     let cut = w.cut ?? kit.Gash { from: kit.Vec3 {}, to: kit.Vec3 {}, wide: 0.0, deep: 0.0 }
     let into = cut.into.unit_or(kit.vec3(0.0, 0.0, 1.0))
     put(mut b, [
