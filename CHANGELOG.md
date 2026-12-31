@@ -8,6 +8,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.9.1 (2026-12-31)
+
+### Mended
+
+- Painted light has shaders of its own. A game without `p.painted_light` pays nothing for it any more. One that asks in its first picture opens with them. If a later picture is the first to ask, they are made beside the game, which goes on in the light it had until all are there. `orc see` and films wait for them.
+
 ## 0.9.0 (2026-12-31)
 
 ### Breaks
@@ -265,7 +271,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## 0.2.0 (2026-12-29)
 
-With contributions from dnh33 ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and BriyanPatel ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
+With contributions from [dnh33](https://github.com/dnh33) ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and [BriyanPatel](https://github.com/BriyanPatel) ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
 
 ### New
 
