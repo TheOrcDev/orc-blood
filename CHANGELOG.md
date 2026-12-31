@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
+- `kit.HingeDoor` swings away from the visitor, takes a key or a kick and keeps the collision box on its hinge.
 
 ## 0.7.0 (2026-12-31)
 
