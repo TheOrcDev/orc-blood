@@ -11,8 +11,9 @@ test "clouds write five numbers, and without them or without a sun these are zer
     let q = a_picture()
     q.time = 12.0
     let none = frame_of(q)
-    let last = none.len()
-    assert last * 4 == FRAME_BYTES
+    assert none.len() * 4 == FRAME_BYTES
+    // the painted sky's numbers come after them
+    let last = none.len() - 68
     for k in last - 4..last { assert none[k] == 0.0 }
     q.cloud_shade = .Some(kit.CloudShade { much: 0.5, large: 40.0, dark: 0.6 })
     let some = frame_of(q)
@@ -27,5 +28,5 @@ test "clouds write five numbers, and without them or without a sun these are zer
 }
 test "everything that the sun lights asks the clouds, once" {
     for text in [THING_WGSL, SEA_WGSL, SPRITE_WGSL, BEAMS_WGSL, CROWD_LIGHT_WGSL] { assert text.contains("cloud_shade(") }
-    assert AIR_WGSL.contains("if (frame.drift.w <= 0.0) { return 1.0; }") && AIR_WGSL.contains("haze_color(normalize(place)) * clouded")
+    assert AIR_WGSL.contains("if (frame.drift.w <= 0.0) { return 1.0; }") && AIR_WGSL.contains("air_color(normalize(place)) * clouded")
 }
