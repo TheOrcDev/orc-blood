@@ -530,6 +530,54 @@ test('two loops with a number each stay whose they are, whatever their order', a
   s.hear('hold engine 0.5 3 who=2\n', 3, () => cam);
   assert.ok(one.stops && !two.stops, 'the one that is not held any more goes, and not the last');
 });
+test('hush ends only earlier plays by its owner, including ones still loading', async () => {
+  const s = await ready({ cold: true });
+  s.hear('play hit 1 1 who=0\nhush 0\n', 1);
+  assert.equal(s.used, false, 'nothing left to start');
+  s.wake();
+  s.hear('play hit 1 1 who=0\nplay hit 1 1 who=2\n', 2);
+  assert.equal(s.late.size, 2);
+  s.hear('hush 0\nhush 0\n', 3);
+  await Promise.all(s.loading.values());
+  assert.deepEqual([...s.voices].map((v) => v.one.who), [2]);
+  s.hear('play hit 1 1 who=0\nhold engine 1 1 who=0\nplay hit 1 1 who=2\nplay hit 1 1 who=2\n', 4);
+  const ended = [...s.voices].find((v) => v.one.who === 0);
+  assert.equal(s.voices.size, 3);
+  s.ctx.currentTime += 0.1;
+  s.hear('hush 0\nhold engine 1 1 who=0\n', 5);
+  assert.equal(s.held.size, 1);
+  assert.equal(ended.gain.gain.to, 0);
+  assert.ok(ended.source.stops > s.ctx.currentTime);
+  assert.deepEqual([...s.voices].map((v) => v.one.who), [2, 2]);
+  s.hear('hush 2\nplay hit 1 1 who=2 late=0.1\n', 6);
+  const [next] = s.voices;
+  assert.equal(s.voices.size, 1);
+  s.hear('hush 2\n', 7);
+  assert.ok(next.source.stops < next.from);
+  assert.equal(s.voices.size, 0);
+});
+
+test('a hushed sound with a high priority frees its place while its channel is muffled', async () => {
+  const list = [{ name: 'hit', loops: false }, { name: 'bell', loops: false, priority: 255 }], muffle = 'muffle sfx 500\n';
+  const s = new Sounds(list, async () => ({ samples: new Float32Array(100) }), { Context: Fake, page: { hidden: false }, store: null });
+  s.begins(new Set()); await new Promise((d) => setTimeout(d)); s.wake();
+  const steps = [muffle + Array.from({ length: MOST }, (_, i) => `play bell 0.1 1 who=${i}\n`).join(''), `${muffle}play hit 1 1 who=99\n`, `${muffle}hush 3\nplay hit 1 1 who=99\n`];
+  const owners = () => [...s.voices].map((v) => v.one.who), log = new SoundLog(list, 60);
+  steps.forEach((text, i) => log.record(text, i + 1));
+  s.hear(steps[0], 1, () => cam);
+  s.hear(steps[1], 2, () => cam);
+  assert.equal(s.voices.size, MOST);
+  assert.ok(!owners().includes(99), 'bells hold every place');
+  s.hear(steps[2], 3, () => cam);
+  assert.equal(s.voices.size, MOST);
+  assert.ok(owners().includes(99) && !owners().includes(3));
+  assert.equal(s.muffleHz.sfx, 500);
+  // A film is told the same three things.
+  const clip = clipSoundEvents(log.events, { begin: 0, duration: 1, stepRate: 60 });
+  assert.deepEqual(clip.plays.filter((p) => p.hushAt !== undefined).map((p) => [p.name, p.who, p.hushAt]), [['bell', 3, 3 / 60]]);
+  assert.deepEqual(clip.muffles, [{ clipTime: 1 / 60, channel: 'sfx', hz: 500 }]);
+});
+
 test('a ring above what the device can carry begins and stays at its top', async () => {
   const writes = async (rate, first) => {
     class Device extends Fake { sampleRate = rate; createBufferSource() { return Object.assign(super.createBufferSource(), { context: this }); } }
@@ -586,7 +634,12 @@ test('plays count each note, loops by whose they are, and tell what is wrong wit
   assert.deepEqual(game.begun, { hit: 3, engine: 1 });
   step('hold engine 1 1 who=2\n');
   assert.equal(game.begun.engine, 2, 'another one, although there are as many as before');
+  step('play hit 1 1 who=0\nplay hit 1 1 who=1\nhush 1\nplay hit 1 1 who=2\nplay hit 1 1 who=2\n');
+  assert.equal(game.begun.hit, 5);
   assert.equal(game.unheard.size, 0);
+  step('hush -1\nhush 4294967296\nhush 2.5\nhush 2 3\nplay hit 1 1 who=0.5\n');
+  assert.deepEqual([...game.unheard.values()].map((u) => u.why), Array(5).fill('form'));
+  game.unheard.clear();
   step('note engine 1 1\nplay hit 1 1 lat=1\n');
   assert.deepEqual([...game.unheard.values()].map((u) => u.why), ['note', 'form']);
 });

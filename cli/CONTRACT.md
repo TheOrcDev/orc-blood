@@ -116,12 +116,13 @@ play NAME LOUD PITCH                once
 play NAME LOUD PITCH X Y Z REACH    at a place in the world, and how far it is heard, in metres, 1 or more
 hold NAME LOUD PITCH                a loop; it fades out after a step that doesn't hold it. A place may follow, too
 note NAME LOUD PITCH                like play, for music and for many little ones: each is heard, see below. A place may follow, too
+hush WHO                            end earlier play sounds with this number, a whole number from 0 to 4294967295
 mix CHANNEL LOUD                    loudness for sfx, music, dialogue or ambient in this step (0 to 1; 1 when left out)
 muffle CHANNEL HZ                   low-pass cutoff for that channel in Hz (200 to 20000; 20000 when left out)
 wrong NAME WHY                      number: one of its numbers is infinite or none (NAME is mix.CHANNEL for a bad mix);
                                     play: a loop was played; hold: one that sounds once was held; none: there is no such
                                     sound; many: it was one more than a step may ask for; note: a loop was played as a
-                                    note; extra: `late` or `long` for a loop, or `who` for one that sounds once
+                                    note; extra: `late` or `long` for a loop, or `who` for a note
 ```
 
 Behind its numbers a `play`, `note` or `hold` may say more, each as `word=number`, in any order. Without one nothing is different, and the host builds nothing for it:
@@ -134,7 +135,7 @@ Behind its numbers a `play`, `note` or `hold` may say more, each as `word=number
 | `in=` `out=` | Seconds, 0 to 10, of a fade at the beginning, and at the end or once a loop isn't held any more |
 | `late=` | Not for a loop: seconds after the step's beginning, 0 to 0.1 |
 | `long=` | Not for a loop: seconds until it fades away, 0.01 to 60 |
-| `who=` | Only for a loop: a whole number that tells two of one name apart. Without it their order does |
+| `who=` | A whole number from 0 to 4294967295. Tells loops apart regardless of order and marks `play` sounds that `hush` can end |
 
 - What is held may change all of these from step to step, and the host glides there within some hundredths of a second, never in a jump.
 - A `note` is not merged with others of its name, its pitch is exactly the one it says (`vary` is for `play`), and it keeps the game's time: the host starts it 0.025 s after its step should have been, so pictures that take none, one or two steps leave a beat even. At most 32 notes are heard at once, counted apart from the 24; the faintest goes first. One whose samples aren't there yet is left out.
@@ -143,7 +144,8 @@ Behind its numbers a `play`, `note` or `hold` may say more, each as `word=number
 - `muffle` takes the last cutoff for each channel in a step. Omit it to open the channel. It takes no place among the 64 sounds, does not wake audio and does not count in `sound.NAME`. The kit clamps the cutoff and reports a non-finite value as `wrong muffle.CHANNEL number`. Both live and in a film the cutoff follows its target with a time constant of 0.05 seconds, up to 0.49 times the sample rate.
 - `mix` holds for the step that writes it (last line for a channel in a step counts, and a step without one means 1), so restarting a game leaves no channel turned down. A `mix` line alone does not count in `sound.NAME` and does not wake or mute sound.
 - The page passes over a name that doesn't exist and a `wrong` line. The tools call both a fault, and a line that hasn't this form.
-- The same name played twice in a step is heard once, the louder one. At most 24 one-shot sounds are heard at once. Keep `dialogue` ahead of every other channel, then higher priority ahead of lower, then louder ahead of fainter. Priority counts only above 0.02 loudness after distance falloff. On a tie the oldest goes first. A new sound that finds no place isn't started and counts as dropped in `window.orcSound.stats()`. Loops don't count toward the 24. Notes have separate places and ignore this priority.
+- `hush` fades out every earlier `play` with that `who`, including sounds still loading or waiting to begin. Within a step it cancels matching plays before it. A later play starts as usual. It leaves notes, loops and sounds without a number alone. It takes no voice and does not wake audio.
+- The same name and owner played twice in a step are heard once, the louder one. At most 24 one-shot sounds are heard at once. Keep `dialogue` ahead of every other channel, then higher priority ahead of lower, then louder ahead of fainter. Priority counts only above 0.02 loudness after distance falloff. On a tie the oldest goes first. A new sound that finds no place isn't started and counts as dropped in `window.orcSound.stats()`. Loops don't count toward the 24. Notes have separate places and ignore this priority.
 - While any `dialogue` voice (one-shot or held) is audible (`level * dialogue_mix > 0.02`), the host smoothly ducks `music` and `ambient`, and brings them back up once no audible `dialogue` remains. Live playback and offline film mixing (`orc see --film --sound`) apply the same channels, priority and ducking.
 - Where the browser knows `navigator.audioSession` (an iPhone), the host says `playback` while a game that asked for a sound is on, visible and not muted, so the phone's silent switch leaves it alone. The host says when sound may begin: after the first key or click, never in a hidden page, and not while it is muted. Once the game has asked for a sound, M mutes and unmutes, and the page remembers it. In a game that has `KeyM` in one of its actions, M is the game's, and there is no other way to mute it. Nothing of that comes back to the game. On a live page, `window.orcSound.stats()` counts how many sounds were asked for, started, dropped as late or unavailable.
 - In plays, `sound.NAME` is how often the game asked to begin a sound so far, after combining duplicates in a step counting each note, and each new loop start: it follows `orc_heard`, never the browser's sound device, so plays stay the same on every computer. So no number of the game may begin with `sound.`.

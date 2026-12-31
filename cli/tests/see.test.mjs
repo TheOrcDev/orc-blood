@@ -730,6 +730,15 @@ test('mixOffline: sample-for-sample parity without channels, measured ducking be
       const busySpeechDb = bandDb(busy.getChannelData(0), 1100, 0.8, 1.25);
       const busyClip = peakClip(busy.getChannelData(0));
 
+      // Same recording at two pitches. Hushing one voice leaves the other playing.
+      const pair = await renderScenario((s) => {
+        if (s === 1) return 'play radio 0.3 1 who=0\nplay radio 0.3 0.5 who=2\n';
+        if (s === 18) return 'hush 0\n';
+        if (s === 36) return 'hush 2\nplay hit 1 1 who=2 late=0.1\n';
+        return s === 37 ? 'hush 2\n' : '';
+      }, 1);
+      const ch = pair.getChannelData(0);
+      const voices = [bandDb(ch, 1100, 0.1, 0.2), bandDb(ch, 1100, 0.45, 0.55), bandDb(ch, 550, 0.45, 0.55), bandDb(ch, 200, 0.8, 0.9)];
       // A high tone in the effects bus loses its top, then comes back on the first clear steps.
       const high = new SoundLog(mixList, 60);
       for (let s = 1; s <= 60; s++) high.record((s === 1 ? 'play hit 1 1\n' : '') + (s >= 12 && s < 36 ? 'muffle sfx 500\n' : ''), s);
@@ -751,11 +760,14 @@ test('mixOffline: sample-for-sample parity without channels, measured ducking be
       const kept = await signal();
       mixList.find((s) => s.name === 'hit').priority = 255;
       const distant = await signal((s) => crowd(s).replace('play hit 1 1', 'play hit 1 1 0 0 -500 25'));
-      return { levels, control, soloDiff, overlapDiff, refSelfDiff, duckLevels, halfMusicDb, farDuring, mutedDuring, busySpeechDb, busyClip, cut, kept, distant };
+      return { voices, levels, control, soloDiff, overlapDiff, refSelfDiff, duckLevels, halfMusicDb, farDuring, mutedDuring, busySpeechDb, busyClip, cut, kept, distant };
     }, soundSrc);
 
     // Non-overlapping plain game is bit-exact sample-for-sample (0.0); overlapping matches same-reference WebAudio float-summing control.
     t.diagnostic(`soloDiff=${r.soloDiff} overlapDiff=${r.overlapDiff} refSelfDiff=${r.refSelfDiff} music(dB): before=${r.duckLevels.before.toFixed(2)} during=${r.duckLevels.during.toFixed(2)} after=${r.duckLevels.after.toFixed(2)} speech=${r.duckLevels.speechDuring.toFixed(2)} half=${r.halfMusicDb.toFixed(2)} far=${r.farDuring.toFixed(2)} muted=${r.mutedDuring.toFixed(2)} busySpeech=${r.busySpeechDb.toFixed(2)} jumps=${r.duckLevels.attackJump.toFixed(4)}/${r.duckLevels.releaseJump.toFixed(4)} peak=${r.duckLevels.ch0.peak.toFixed(3)} clipped=${r.duckLevels.ch0.clipped}`);
+    const [first, ended, other, late] = r.voices;
+    t.diagnostic(`Voices in dB before and after hush, other owner, delayed ${r.voices.map((v) => v.toFixed(2)).join(', ')}`);
+    assert.ok(first > -40 && ended < first - 40 && other > -40 && late < -80);
     const [open, low, clear] = r.levels;
     t.diagnostic(`6 kHz RMS in dB before, at 500 Hz and after ${r.levels.map((n) => n.toFixed(2)).join(', ')} vs ${r.control.map((n) => n.toFixed(2)).join(', ')}`);
     assert.ok(open > -40 && Math.abs(open - r.control[0]) < 0.01);
