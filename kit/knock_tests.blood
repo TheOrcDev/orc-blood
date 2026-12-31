@@ -15,8 +15,20 @@ test "knocks follow the speed into the surface and the weight of the body" {
     assert near(hard.loud, 0.48) && near(hard.pitch, 0.58) && near(hard.long, 0.266)
     assert hard.pitch < light.pitch && hard.long > light.long
     let s = Sound.new(about("knocks"))
-    s.note(.Hit, hard)
-    assert s.lines().contains("note hit ")
+    s.play(.Hit, How { who: .Some(1), ..hard })
+    s.play(.Hit, How { who: .Some(2), ..light })
+    assert s.lines().contains("play hit ") && s.lines().contains("who=1\n") && s.lines().contains("who=2\n")
+}
+
+test "knocks let a crash through three light taps but not another equal crash" {
+    for wait in [0u32, 7] {
+        let k = Knocks.new()
+        for id in 1..4u32 { assert k.hit(id, UP, 0.4, 0.0).is_some() }
+        for _ in 0..wait { k.step() }
+        let .Some(crash) = k.hit(4, UP, 5.0, 1.5) else { assert false ; return }
+        assert near(crash.loud, 0.6)
+        assert k.hit(5, UP, 5.0, 1.5).is_none()
+    }
 }
 
 test "knocks in a falling heap share a sliding limit and keep their own times" {

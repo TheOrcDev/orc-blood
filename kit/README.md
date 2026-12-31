@@ -51,7 +51,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
-| `knock.blood` | Sound from a collision | `kit.Knocks.new()`, `knocks.step()`, `knocks.hit(who, at, speed, kg)` |
+| `knock.blood` | Sound from a collision | `kit.Knocks.new()`, `knocks.step()`, `knocks.hit(who, at, speed, kg)`, `s.play(.Hit, kit.How { who: .Some(who), ..how })` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
@@ -655,12 +655,12 @@ Keep one `kit.Knocks.new()` in the game. Call `step` once per game step, even in
 g.knocks.step()
 for hit in g.heap.hits {
     if g.knocks.hit(hit.part, hit.at, hit.speed, 1.5) is .Some(how) {
-        s.note(.Hit, how)
+        s.play(.Hit, kit.How { who: .Some(hit.part), ..how })
     }
 }
 ```
 
-Use the sound of the material. An optional fifth argument to `hit` gives its length in seconds (0.19 by default). Heavy things sound lower and ring longer, up to 1.5 kg. A speed below 0.33 m/s or a bad number gives `.None`. For 120 ms the same body needs a 30% louder hit to sound again. Only three knocks fit in that time, the second at 80% and the third at 64%. Use `note` so two in the same step can both be heard.
+Use the sound of the material. An optional fifth argument to `hit` gives its length in seconds (0.19 by default). Heavy things sound lower and ring longer, up to 1.5 kg. A speed below 0.33 m/s or a bad number gives `.None`. For 120 ms the same body needs a 30% louder hit to sound again. The second knock sounds at 80% and the third at 64%. After three, a hit must be at least 30% louder than every hit still in that window. It sounds at its full level. Give `play` the body's number so different bodies can be heard in the same step.
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
