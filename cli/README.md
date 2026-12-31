@@ -30,4 +30,4 @@ What Blood keeps of its builds there, 80 to 330 MB for each folder it works in, 
 
 Linux on x86-64, Macs with Apple silicon, and Windows on x86-64.
 
-On Windows `orc make` and a game's own unit tests need two things that `orc` doesn't bring: clang 16 or newer (`winget install LLVM.LLVM`) and "Desktop development with C++" from Visual Studio's installer. All else works without them. `lib/move.mjs` says what is different there with files that several programs use, and `tests/windows.mjs` what a test has to do differently.
+On Windows `orc make`, `orc move` and a game's own unit tests need two things that `orc` doesn't bring: clang 16 or newer (`winget install LLVM.LLVM`) and "Desktop development with C++" from Visual Studio's installer. All else works without them. `lib/move.mjs` says what is different there with files that several programs use, and `tests/windows.mjs` what a test has to do differently.
