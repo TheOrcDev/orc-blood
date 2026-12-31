@@ -213,17 +213,18 @@ test('every statement is there as data, for one moment and without a word printe
   assert.deepEqual(Object.keys(d).toSorted(), ['before', 'game', 'heard', 'inSight', 'keys', 'known', 'mouse', 'notSure', 'odd', 'screen', 'seconds', 'shapes', 'small', 'state', 'step', 'unknown', 'you']);
   assert.deepEqual(Object.keys(lever).toSorted(), ['at', 'behind', 'can', 'far', 'hidden', 'hiddenSure', 'many', 'name', 'runsOut', 'share', 'shareSure', 'state', 'turn', 'underPanel', 'up']);
   assert.deepEqual([lever.at, lever.far, lever.turn, lever.state, lever.can], [[3, 0, -4], 5, 37, 'up', [{ verb: 'pull', action: 'use', reach: 1.5, inReach: false }]]);
-  assert.deepEqual(d.odd.map(({ what, name, gap, over, sure }) => ({ what, name, gap, over, sure })), [{ what: 'nothing under it', name: 'iron rod', gap: 1.3, over: 'shapes without a name', sure: true }]);
+  assert.deepEqual(d.odd.map(({ what, name, gap, over, sure }) => ({ what, name, gap, over, sure })), [{ what: 'nothing under it', name: 'iron rod', gap: 1.3, over: 'shapes without a name', sure: true }, { what: 'nothing under it', name: 'bell', gap: 4.6, over: 'shapes without a name', sure: true }]);
   // CONTRACT.md lists them
   const contract = fs.readFileSync(path.join(REPO, 'cli/CONTRACT.md'), 'utf8').split('## What `orc sense` says')[1].split('\n## ')[0];
   for (const k of [...Object.keys(d), ...Object.keys(lever), 'verb', 'action', 'reach', 'inReach', 'near', 'lacks', 'meant: true']) assert.ok(contract.includes(`\`${k}\``), `CONTRACT.md doesn't name ${k}`);
 });
 test('the game\'s own word about near and meant counts, and none of it means that it isn\'t known', async () => {
   const fresh = async (say) => { const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g); s.g.senses = () => { const t = own(); for (const x of t.things) say(x); return t; }; await s.look(); return s; };
-  const meant = await fresh((x) => { if (x.name === 'key') x.meant = true; }), a = await act(meant, 'pull rusty lever');
+  const meant = await fresh((x) => { if (x.name === 'key') x.meant = true; });
+  assert.equal((await moment(meant)).inSight.find((t) => t.name === 'key').meant, true);
+  const a = await act(meant, 'pull rusty lever');
   assert.match(a.missed, /the key would take "key" instead, so it wasn't pressed/);
   assert.equal(meant.g.numbers().uses, 0);
-  assert.equal((await moment(meant)).inSight.find((t) => t.name === 'key').meant, true);
   // near without a step made, though it is 5 m away
   const near = await fresh((x) => { for (const c of x.can) c.near = true; if (x.name === 'rusty lever') x.meant = true; });
   await act(near, 'pull rusty lever');
