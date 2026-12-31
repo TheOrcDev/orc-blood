@@ -171,7 +171,7 @@ export async function open(argv, { json = false } = {}) {
     if (said.own) { tell(`The game can't start in its own window either: ${inWords(said)}. The page there says what helps.`); return; }
     tell(`The game can't start in that browser: ${inWords(said)}. The page there says what helps.`);
     if (own || blocked) return;
-    const offer = 'orc can open it in a Chrome window of its own, with WebGPU switched on for this game only. Your own browser stays as it is.';
+    const offer = 'orc can open it in a Chrome window of its own, with WebGPU switched on for this game only. Your own browser stays as it is.\nChrome shows a bar there that warns of this switch: it is meant for one\'s own development, and the window reaches nothing but this computer.';
     if (json || !process.stdin.isTTY || !process.stdout.isTTY) { tell(`${offer}\nAsk the person at this computer. After a yes, end this and run: orc open --window`); return; }
     const line = readline.createInterface({ input: process.stdin, output: process.stderr });
     line.on('SIGINT', leave);
@@ -190,7 +190,7 @@ export async function open(argv, { json = false } = {}) {
   hints.push(...speaker.hints);
   const lookLines = (list) => list.flatMap((h) => [`LOOK   ${h.where ? `${h.where}: ` : ''}${h.what}`, `       If it isn't meant so: ${h.fix}`]);
   if (json) print('open', { verdict: 'pass', url, name: about.name, ...(scene && { scene }), ...(voice.door && { voice: speaker.name }), keys, ...(hints.length && { hints }), browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
-  else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), ...(voice.door ? [`  Voice: ${speaker.name}. What each answer cost is said here, and what the player typed goes to it.`] : []), ...lookLines(hints), named.window ? 'A window of its own opens it, and reaches nothing but this computer.' : way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
+  else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), ...(voice.door ? [`  Voice: ${speaker.name}. What each answer cost is said here, and what the player typed goes to it.`] : []), ...lookLines(hints), named.window ? 'A Chrome window of its own opens it, and reaches nothing but this computer. The bar in it warns of the switch for WebGPU.' : way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
   if (named.window) openOwn();
   else if (way.program) {
     const child = spawn(way.program, [...way.before ?? [], url], { stdio: 'ignore', detached: true });

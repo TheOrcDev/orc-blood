@@ -129,7 +129,8 @@ test('the browser\'s graphics process ends, and a game that is opened just then 
   } finally { await own.close(); }
 });
 test('without a card the page says what it found, has a button, and comes back once by itself', async () => {
-  for (const [name, what] of [['ANGLE (AMD, AMD Radeon 610M (radeonsi), OpenGL 4.6)', /keeps the graphics card to itself.*AMD Radeon 610M/], ['ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)', /draws without the graphics card/], [null, /finds no graphics card/]]) {
+  // Side by side: each waits for the real pauses three times.
+  await Promise.all([['ANGLE (AMD, AMD Radeon 610M (radeonsi), OpenGL 4.6)', /keeps the graphics card to itself.*AMD Radeon 610M/], ['ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)', /draws without the graphics card/], [null, /finds no graphics card/]].map(async ([name, what]) => {
     const page = await browser.newPage();
     let loads = 0;
     page.on('load', () => { loads += 1; });
@@ -154,14 +155,14 @@ test('without a card the page says what it found, has a button, and comes back o
     await new Promise((r) => { setTimeout(r, 300); });
     assert.equal(loads, 3, 'and doesn\'t go round for ever');
     await page.close();
-  }
+  }));
 });
 
 test('orc open tells whoever makes the game, and offers the window without opening it', async () => {
   // The pages before have said it; each reason stands there once.
   assert.ok(await until(() => /it sees the graphics card \(AMD Radeon 610M\)/.test(o.said())), o.said());
   assert.equal(o.said().match(/it draws without the graphics card/g).length, 1, o.said());
-  assert.match(o.said(), /Your own browser stays as it is\.\nAsk the person at this computer\. After a yes, end this and run: orc open --window/);
+  assert.match(o.said(), /Your own browser stays as it is\.\nChrome shows a bar[^\n]*\nAsk the person at this computer\. After a yes, end this and run: orc open --window/);
   assert.equal(o.started(), null, 'nobody said yes');
   const send = (headers, body = '{"seen":"none"}') => new Promise((done, fail) => { const r = http.request(`${o.url}orc-cannot`, { method: 'POST', headers }, (a) => { a.resume(); done(a.statusCode); }); r.on('error', fail); r.end(body); });
   assert.equal(await send({ origin: 'https://example.com' }), 403);
@@ -177,7 +178,7 @@ test('orc open --window starts that Chrome with a profile of its own, for this g
     assert.match(profile, /window$/);
     assert.deepEqual(args.filter((a) => !a.startsWith('--')), [], 'no address but the one in --app');
     assert.ok(args.includes(`--app=${mine.url}?own-window`), String(args));
-    assert.ok(args.includes('--enable-unsafe-webgpu') && args.includes('--no-proxy-server'));
+    assert.ok(args.includes('--enable-unsafe-webgpu') && args.some((a) => a.startsWith('--proxy-bypass-list=')));
   } finally { await mine.end(); }
   const both = await g.orc('open', '--window', '--no-browser', '--json');
   assert.equal(both.code, 2);
@@ -185,13 +186,13 @@ test('orc open --window starts that Chrome with a profile of its own, for this g
 test('that window reaches this computer and nothing else', async () => {
   const server = http.createServer((_, a) => { a.setHeader('access-control-allow-origin', '*'); a.end('here'); });
   await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
-  const { port } = server.address(), { chromium } = { chromium: browser.browserType() }, limits = switches('http://127.0.0.1/').filter((a) => /host-resolver|no-proxy/.test(a));
+  const { port } = server.address(), chromium = browser.browserType(), limits = switches('http://127.0.0.1/').filter((a) => /^--proxy-/.test(a));
   assert.equal(limits.length, 2);
   const own = await chromium.launch({ executablePath: (await import('../lib/tools.mjs')).programOf('browser'), args: limits });
   try {
     const page = await own.newPage();
     await page.goto(`http://127.0.0.1:${port}/`);
-    // localhost leads to the same server, so only the switch can keep the page from it.
+    // localhost leads to the same server, so only the switches can keep the page from it.
     const got = await page.evaluate((p) => Promise.all(['127.0.0.1', 'localhost', '127.0.0.2'].map((h) => fetch(`http://${h}:${p}/`).then((r) => r.text(), () => 'no way'))), port);
     assert.deepEqual(got, ['here', 'no way', 'no way']);
   } finally { await own.close(); server.close(); server.closeAllConnections(); }

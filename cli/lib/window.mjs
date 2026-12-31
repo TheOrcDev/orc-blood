@@ -21,8 +21,9 @@ export const switches = (url, { profile = path.join(HOME, 'window'), platform = 
   `--user-data-dir=${profile}`, `--app=${url}`, '--no-first-run', '--no-default-browser-check',
   // the two switches that the stop page names
   '--enable-unsafe-webgpu', ...(platform === 'linux' ? ['--enable-features=Vulkan'] : []),
-  // No page from the net: no name and no other number leads anywhere, and no proxy looks one up instead.
-  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--no-proxy-server',
+  // No page from the net: all but 127.0.0.1 is sent to a proxy that isn't there, also localhost and other numbers of this computer.
+  // (--host-resolver-rules would do it, too, but then Chrome's warning names that instead of the switch it is about.)
+  '--proxy-server=http://127.0.0.1:1', '--proxy-bypass-list=<-loopback>;127.0.0.1',
   '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
   ...(platform === 'linux' ? ['--password-store=basic'] : []),
 ];
