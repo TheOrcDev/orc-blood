@@ -218,7 +218,9 @@ priv fn place_number(v: f32) -> f32 { if v.is_finite() { v } else { 0.0 } }
 fn worn_shader() -> str {
     THING_WGSL
         .replace("let is_laid = !painted_on && picture_of.x > 0.0;", "let is_laid = !painted_on && picture_of.x > 0.0 && !aging(kind);")
-        .replace("} else if (!painted_on) { made = made_of(", "} else if (aging(kind)) { made = aged(p, kind, side, long, within_right, within_down, pixel, painted_on);\n  } else if (!painted_on) { made = made_of(")
+        .replace("} else if (!painted_on && !(matt &&", "} else if (aging(kind)) { made = aged(p, kind, side, long, within_right, within_down, pixel, painted_on);\n  } else if (!painted_on && !(matt &&")
+        // the whole number: there are more records than seeds
+        .replace("(u32(surface.z) >> 2u) & 1023u", "u32(surface.z) >> 2u")
         .replace("shade *= cloud;", "shade *= cloud * sunk;")
         .replace("{ n = worn(p, n); }", "{ n = edged(p, n); }")
         .replace("clamp(dpdx(made.high),", "clamp(dpdxFine(made.high),")
@@ -263,11 +265,9 @@ fn Painter.prepare_worn(mut p: Painter) {
 /// What lights old things. By itself, so that it can be made anew without drawing the patterns again.
 fn Painter.worn_pipelines(mut p: Painter) {
     p.out.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_WGSL${worn_shader()}")
-    let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
-    let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4)] }
     let before = p.seen.is_some()
     for (pass, equal) in [(THING, before), (THING_ALONE, false)] {
-        let spec = render.Pipeline { shader: WEAR_SHADER, layouts: [WEAR_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if equal { .GreaterEqual } else { .Greater }), depth_write: !equal }
+        let spec = render.Pipeline { shader: WEAR_SHADER, layouts: [WEAR_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(if equal { .GreaterEqual } else { .Greater }), depth_write: !equal }
         p.out.pipeline(WORN + pass, spec)
         spec.cull = 0
         p.out.pipeline(WORN_BOTH + pass, spec)
@@ -281,4 +281,4 @@ fn Painter.wear(mut p: Painter, picture: kit.Picture) -> bool {
     true
 }
 /// Glass, cutouts and shapes with pictures of their own stay as they are.
-fn Painter.can_wear(p: Painter, mesh: u64) -> bool { !p.glassy[mesh] && p.cuts[mesh].is_none() && p.sets_of[mesh].is_none() }
+fn Painter.can_wear(p: Painter, mesh: u64) -> bool { !p.glassy[mesh] && p.cuts[mesh].is_none() && !p.leafy[mesh] && p.sets_of[mesh].is_none() }

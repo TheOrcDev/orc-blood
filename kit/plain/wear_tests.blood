@@ -82,6 +82,13 @@ test "the picture's wear counts for all that is made of something, a thing's own
     // plaster has no other shader than this one
     assert wear_of(slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), .Plaster), .None) is .Some(w) && w.age == 0.0
 }
+test "the number of a record goes past that of the seeds, and a season doesn't touch it" {
+    let t = slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), .Brick)
+    t.season = 0.8
+    let b = std.bytes.Bytes.new()
+    assert thing_bytes_with(mut b, t, kit.Vec3 {}, 3001)
+    assert float(b.view_of(), 18) == 1.0 + 3000.0 * 4.0
+}
 test "a wall of two pieces has one foot, one top and one pattern, and knows its sill" {
     let found = touching([stands(t) for t in corner_of_a_yard()])
     assert found[1].foot == 0.0 && found[2].foot == 0.0
@@ -162,12 +169,12 @@ test "more than there is room for: the buffer grows, and its groups with it" {
 }
 test "the shader of old things takes the place of the other one in each of its lines" {
     // each of these lines is changed in worn_shader, so each has to be there, once
-    for line in ["let is_laid = !painted_on && picture_of.x > 0.0;", "shade *= cloud;", "{ n = worn(p, n); }", "clamp(dpdx(made.high),", "clamp(dpdy(made.high),", "i32(p.kind.z)", "p.kind.z > 0u"] {
+    for line in ["let is_laid = !painted_on && picture_of.x > 0.0;", "shade *= cloud;", "{ n = worn(p, n); }", "clamp(dpdx(made.high),", "clamp(dpdy(made.high),", "i32(p.kind.z)", "p.kind.z > 0u", "(u32(surface.z) >> 2u) & 1023u"] {
         assert THING_WGSL.split(line).len() == 2
         assert worn_shader().split(line).len() == 1
     }
     // what doesn't age is asked for behind it, as before
-    let other = "} else if (!painted_on) { made = made_of("
+    let other = "} else if (!painted_on && !(matt &&"
     assert THING_WGSL.split(other).len() == 2 && worn_shader().split(other).len() == 2
     assert worn_shader().contains("} else if (aging(kind)) { made = aged(p, kind, side, long, within_right, within_down, pixel, painted_on);\n  $other")
     assert WEAR_WGSL.contains("fn aged(p: Point, kind: u32,")

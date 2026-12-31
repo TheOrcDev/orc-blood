@@ -187,7 +187,7 @@ fn edged(p: Point, n: vec3f) -> vec3f {
   if (!aging(p.kind.y)) { return worn(p, n); }
   look_round(p);
   if (p.kind.x != BOX) { return worn(p, n); }
-  let h = p.half_size; let b = min(0.035, 0.25 * min(h.x, min(h.y, h.z)));
+  let h = p.half_size; let b = min(0.014, 0.20 * min(h.x, min(h.y, h.z)));
   let bend = sign(p.within) * clamp((abs(p.within) - h + b) / b, vec3f(0.0), vec3f(1.0));
   let own = bend * (abs(face_.out) + face_.u * lie.free.x + face_.v * lie.free.y);
   let turned = p.side_x * own.x + p.side_y * own.y + p.side_z * own.z;
@@ -237,7 +237,7 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
 
   // what is knocked off at the edges: many small bits, few large ones
   let brittle = select(1.0, 1.7, kind == STONE || kind == LIMESTONE || kind == OLD_STONE || kind == PLASTER);
-  let bite = (0.005 + 0.034 * smoothstep(0.44, 0.70, g.x) + 0.060 * smoothstep(0.60, 0.76, g.y * 0.65 + f.x * 0.35) + 0.040 * smoothstep(0.14, 0.0, l.corner)) * brittle;
+  let bite = (0.0022 + 0.022 * smoothstep(0.50, 0.66, g.x * 0.6 + f.x * 0.4) + 0.075 * smoothstep(0.58, 0.72, g.y * 0.72 + f.x * 0.28) + 0.034 * smoothstep(0.10, 0.0, l.corner) * smoothstep(0.40, 0.62, g.z * 0.4 + g.y * 0.6)) * brittle;
   // above 0 where a piece is gone, in metres; from something thin only little can break
   let broken = age * (0.35 + 0.90 * knocks) * min(bite, 0.26 * min(dot(h, u), dot(h, v)) + 0.001) * (0.30 + 1.0 * f.x + 0.45 * f.z) * select(1.0, 0.0, knocks <= 0.0) - l.edge;
 
@@ -271,7 +271,7 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
       let gone = smoothstep(0.0, 0.002 + pixel, broken);
       stone = mix(stone, fresh * (0.92 + 0.36 * f.z), gone * 0.80);
       stone *= (1.0 - 0.72 * split) * (1.0 - 0.45 * hole);
-      c = Coat(stone, select(0.80, 0.86, pale), (g.x - 0.5) * 0.011 * (0.4 + 0.6 * age) + (f.x - 0.5) * 0.0046 + (f.y - 0.5) * 0.0016 + (f.w - 0.5) * 0.0005 - shell * 0.0024 - gone * (min(broken * 0.75, 0.024) + (f.z - 0.5) * 0.003) - split * 0.007 - hole * 0.0026, (1.0 - 0.55 * split) * (1.0 - 0.35 * hole), 0.0);
+      c = Coat(stone, select(0.80, 0.86, pale), (g.x - 0.5) * 0.011 * (0.4 + 0.6 * age) + (f.x - 0.5) * 0.0046 + (f.y - 0.5) * 0.0016 + (f.w - 0.5) * 0.0005 - shell * 0.0024 - gone * (min(broken * 0.9, 0.0035) + min(broken * 0.22, 0.008) + (f.x - 0.5) * 0.007 + (f.z - 0.5) * 0.003) - split * 0.007 - hole * 0.0026, (1.0 - 0.55 * split) * (1.0 - 0.35 * hole), 0.0);
       // lichen in round spots, pale grey and ochre
       let q3 = pattern(3, vec2f(1.9, 2.0), by + 0.6);
       let lichen = q3.w * smoothstep(0.54, 0.70, n.y * 0.7 + g.x * 0.3) * age * one.y;
@@ -493,12 +493,13 @@ fn timber(own: vec3f, at: vec3f, side: vec3f, long: vec3f, u: vec3f, v: vec3f, h
   let fine = turned_or(stands, vec2f(3.1, 0.95), shift.yx);
   let knots = pattern(3, select(vec2f(0.45, 1.15), vec2f(1.15, 0.45), stands), shift + 0.4);
   let knot = knots.w * step(0.72, own_.x * 0.35 + knots.z * 0.65);
-  let trunk = turned_or(stands, vec2f(0.62, 0.30), shift + 0.7).x;
-  let ring = fract((trunk + 0.16 * knots.w + 0.05 * (grain.x - 0.5)) * 13.0);
-  let line_ = smoothstep(0.35, 0.86, ring) * (1.0 - smoothstep(0.90, 1.0, ring));
-  let flame = mix(smoothstep(0.30, 0.72, fine.x * 0.55 + grain.x * 0.45), saturate(0.20 + line_ * 0.95 + (fine.x - 0.5) * 0.7), 0.35 + 0.45 * near);
+  // from a small size of the pattern, which is smooth: from the full one rings would break up into specks
+  let trunk = textureSampleLevel(patterns, pattern_sampler, select(spot.yx, spot, stands) * vec2f(0.55, 0.24) + shift + 0.7, 2, f32(textureNumLevels(patterns)) - 6.5).x;
+  let ring = fract((trunk + 0.10 * knots.w + 0.012 * (grain.x - 0.5)) * 17.0 + own_.z * 5.0);
+  let line_ = smoothstep(0.25, 0.80, ring) * (1.0 - smoothstep(0.84, 1.0, ring));
+  let flame = mix(smoothstep(0.30, 0.72, fine.x * 0.55 + grain.x * 0.45), saturate(0.12 + line_ * 0.80 + (fine.x - 0.5) * 0.6), 0.75 * near);
   let thread = turned_or(stands, vec2f(5.3, 0.8), shift.yx + 0.2).y;
-  let fibre = saturate((grain.y * 0.3 + fine.y * 0.35 + thread * 0.35 - 0.5) * 1.45 + 0.5);
+  let fibre = saturate((grain.y * 0.3 + fine.y * 0.35 + thread * 0.35 - 0.5) * 1.25 + 0.5);
   // splits: long, thin, deep; more of them near the ends and on some boards
   let will = age * (0.30 + 0.55 * own_.z + 0.75 * exp(-end * 5.0));
   let split = (1.0 - smoothstep(0.02, 0.05 + 0.09 * will, grain.z + 0.10 * (fine.y - 0.5))) * smoothstep(0.10, 0.45, will);
