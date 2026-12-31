@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
+
 ## 0.10.0 (2026-12-31)
 
 ### New
