@@ -98,6 +98,11 @@ test "rail ignores empty or bad segments and leaves a missing one" {
     assert r.grab_nearest(mut h, rails, 1.0).is_some()
     r.step(mut h, std.f32.NAN, false, false, rails, [])
     assert h.at.is_finite() && r.rail_index() == .Some(0)
+    let riding = r
+    let changed_rope = rails[0]
+    changed_rope.normal = vec3(std.f32.INFINITY, 0.0, 0.0)
+    riding.step(mut h, 0.0, false, true, [changed_rope], [])
+    assert !riding.active() && h.steer.velocity.is_finite()
     r.t = std.f32.NAN
     r.step(mut h, 1.0, false, false, rails, [])
     assert !r.active() && h.at.is_finite()

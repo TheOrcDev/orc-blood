@@ -38,8 +38,9 @@ pub fn zipline(from: Vec3, to: Vec3) -> Rail {
 priv fn Rail.valid(r: Rail) -> bool {
     let len = r.to.far_from(r.from)
     if !len.is_finite() || len < 0.25 || !r.hang_drop.is_finite() || r.hang_drop < 0.0 { return false }
+    if !r.normal.is_finite() { return false }
     if r.kind == .Ladder || r.kind == .Rappel {
-        if !r.normal.is_finite() || r.normal.level().length() < 0.0001 || r.to.y <= r.from.y { return false }
+        if r.normal.level().length() < 0.0001 || r.to.y <= r.from.y { return false }
     }
     r.speed.is_finite() && r.slide_speed.is_finite() && r.zip_max.is_finite()
 }
