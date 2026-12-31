@@ -60,6 +60,29 @@ test "after an old thing the others get their own frame back" {
         if c.code == 13 && one_of(c.words[0], [WORN + THING, PIPELINES + THING, PIPELINES + SKY]) && c.words[0] != WORN + THING { assert frame == FRAME_GROUP }
     }
 }
+test "old things are lit as the picture is, whichever of the two is asked for first" {
+    for wear_first in [true, false] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let q = a_picture()
+        q.things[0].stuff = .Brick
+        if wear_first { q.wear = .Some(kit.worn(0.6)) } else { q.painted_light = true }
+        let _ = painted(mut p, q, 640, 360)
+        q.wear = .Some(kit.worn(0.6))
+        q.painted_light = true
+        let made = painted(mut p, q, 640, 360)
+        let uses = [w[0] for w in of(made, 13)]
+        assert uses.contains(OWN_LIGHT + WORN + THING) && !uses.contains(WORN + THING)
+        // the pass for the depth knows no light, so there is only one
+        assert uses.contains(WORN + FORM) && !uses.contains(OWN_LIGHT + WORN + FORM)
+        // and back again, without making anything
+        q.painted_light = false
+        let back = painted(mut p, q, 640, 360)
+        assert [w[0] for w in of(back, 13)].contains(WORN + THING)
+        for c in back { assert c.code == OP_WRITE_BUFFER || c.code >= OP_PASS }
+        assert p.wrong.is_empty()
+    }
+}
 test "the picture's wear counts for all that is made of something, a thing's own goes before it" {
     let all: Option<kit.Wear> = .Some(kit.worn(0.6))
     let t = slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), .Wood)

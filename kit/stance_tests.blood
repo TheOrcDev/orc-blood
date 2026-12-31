@@ -1,0 +1,116 @@
+namespace kit
+
+priv fn stance_roof(height: f32) -> Solid { block(UP.times(height + 0.1), vec3(3.0, 0.2, 3.0)) }
+
+test "stance checks the ceiling even when squeezing is narrower" {
+    let h = walker(Vec3 {})
+    let s = stance()
+    let floor = block(DOWN.times(0.5), vec3(8.0, 1.0, 8.0))
+    assert s.step(mut h, .Crawl, [floor]) == 0.35 && s.eye_high() == 0.55
+    assert !s.fits(h, .Squeeze, [stance_roof(0.8)])
+    assert s.step(mut h, .Stand, [stance_roof(0.9)]) == 0.35 && s.blocked && s.now == .Crawl
+    assert s.step(mut h, .Stand, [stance_roof(1.2)]) == 0.6 && s.blocked && s.now == .Crouch
+    assert s.step(mut h, .Stand, [floor]) == 1.0 && !s.blocked && h.radius == 0.4
+}
+
+test "stance widens only after the gap and checks static triangles too" {
+    let h = walker(Vec3 {})
+    let s = stance()
+    let wall = block(vec3(0.35, 1.0, 0.0), vec3(0.2, 2.0, 3.0))
+    let gap = [wall, wall.moved_to(vec3(-0.35, 1.0, 0.0))]
+    assert s.step(mut h, .Squeeze, gap) == 0.3
+    assert s.step(mut h, .Stand, gap) == 0.3 && s.blocked
+    h.at = AHEAD.times(2.5)
+    assert s.step(mut h, .Stand, gap) == 1.0 && !s.blocked
+    h.at = Vec3 {}
+    let m = Mesh.new()
+    m.triangle(vec3(-2.0, 0.9, -2.0), vec3(2.0, 0.9, -2.0), vec3(0.0, 0.9, 2.0))
+    let .Some(roof) = mesh_collider(m, Surface {}) else { assert false ; return }
+    let _ = s.step_on(mut h, .Crawl, [], roof)
+    let _ = s.step_on(mut h, .Stand, [], roof)
+    assert s.blocked && s.now == .Crawl && h.radius == 0.24
+}
+
+test "stance can widen beside a wall and on slopes made of solids or ground" {
+    let wall = block(vec3(0.1, 1.0, 0.0), vec3(0.2, 2.0, 4.0))
+    let slope = ramp(vec3(-2.0, -0.5, 0.0), vec3(2.0, 0.5, 0.0), 4.0, 0.3)
+    let .Some(hill) = heightfield(vec3(-2.0, 0.0, -2.0), 4.0, 2, 2, [-0.5, 0.5, -0.5, 0.5], Surface {}) else { assert false ; return }
+    for pose in [Posture.Crouch, Posture.Crawl, Posture.Squeeze] {
+        let s = stance()
+        let h = walker(Vec3 {})
+        let _ = s.step(mut h, pose, [])
+        h.at.x = -h.radius
+        assert s.fits(h, .Stand, [wall])
+        assert s.step(mut h, .Stand, [wall]) == 1.0 && near(h.at.x, -0.4)
+        h = walker(Vec3 {})
+        let _ = s.step(mut h, pose, [])
+        for _ in 0..10u32 { h.step(Vec3 {}, false, false, [slope]) }
+        assert h.stands_on.is_some() && s.fits(h, .Stand, [slope])
+        assert s.step(mut h, .Stand, [slope]) == 1.0 && !s.blocked
+        h = walker(Vec3 {})
+        let _ = s.step(mut h, pose, [])
+        for _ in 0..10u32 { h.step_on(Vec3 {}, false, false, [], hill) }
+        assert h.stands_on.is_some() && s.fits_on(h, .Stand, [], hill)
+        assert s.step_on(mut h, .Stand, [], hill) == 1.0 && !s.blocked
+    }
+}
+
+test "stance keeps sizes and pace finite" {
+    let h = walker(Vec3 {})
+    let s = Stance { crawl_radius: std.f32.NAN, crawl_high: std.f32.INFINITY, crawl_scale: -1.0 }
+    assert s.step(mut h, .Crawl, []) == 0.0 && h.radius == 0.05 && s.eye_high() == 0.1
+    s.squeeze_scale = 3.0
+    assert s.step(mut h, .Squeeze, []) == 2.0
+    s.crouch_scale = std.f32.NAN
+    assert s.step(mut h, .Crouch, []) == 0.0
+}
+
+test "stance repeats 300 moving steps through all four postures" {
+    let (a, b) = (walker(Vec3 {}), walker(Vec3 {}))
+    let (s, t) = (stance(), stance())
+    let poses = [Posture.Stand, Posture.Crouch, Posture.Crawl, Posture.Squeeze]
+    let level = [block(DOWN.times(0.5), vec3(80.0, 1.0, 80.0))]
+    for i in 0..300u64 {
+        let want = poses[(i / 15) % 4]
+        let k = s.step(mut a, want, level)
+        let l = t.step(mut b, want, level)
+        a.steer.speed = 4.0 * k
+        b.steer.speed = 4.0 * l
+        a.step(AHEAD, false, false, level)
+        b.step(AHEAD, false, false, level)
+        assert a.at == b.at && a.radius == b.radius && s == t && s.now == want
+    }
+}
+
+test "stance never lifts a hero through a thin roof just above" {
+    let m = Mesh.new()
+    m.triangle(vec3(-2.0, 0.34, -2.0), vec3(2.0, 0.34, -2.0), vec3(0.0, 0.34, 2.0))
+    let .Some(roof) = mesh_collider(m, Surface {}) else { assert false ; return }
+    let sheet = block(UP.times(0.34), vec3(4.0, 0.02, 4.0))
+    for thin in [false, true] {
+        // 0.3 m high under a roof at 0.34 m: the middle of the standing ball would be above it already
+        let s = Stance { squeeze_radius: 0.15 }
+        let h = walker(Vec3 {})
+        let _ = s.step(mut h, .Squeeze, [])
+        let _ = if thin { s.step(mut h, .Stand, [sheet]) } else { s.step_on(mut h, .Stand, [], roof) }
+        assert s.blocked && s.now == .Squeeze && h.radius == 0.15 && h.at == (Vec3 {})
+    }
+}
+
+test "stance looks at the walls before a hero with a size of their own gets wider" {
+    let wall = block(vec3(0.42, 1.0, 0.0), vec3(0.2, 2.0, 4.0))
+    let gap = [wall, wall.moved_to(vec3(-0.42, 1.0, 0.0))]
+    let s = stance()
+    let h = walker(Vec3 {})
+    h.radius = 0.3
+    assert s.step(mut h, .Stand, gap) == 1.0 && s.blocked && h.radius == 0.3
+    assert s.step(mut h, .Stand, []) == 1.0 && !s.blocked && h.radius == 0.4
+}
+
+test "stance takes no size without an end" {
+    let s = Stance { stand_radius: 200000000000000000000000000000000000000.0, stand_high: 300000000000000000000000000000000000000.0 }
+    let h = walker(Vec3 {})
+    let _ = s.step(mut h, .Crawl, [])
+    let _ = s.step(mut h, .Stand, [stance_roof(1.2)])
+    assert s.blocked && h.radius.is_finite() && s.eye_high().is_finite()
+}

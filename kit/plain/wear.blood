@@ -329,23 +329,24 @@ fn Painter.prepare_worn(mut p: Painter) {
         }
     }
     p.worn_pipelines()
+    if p.own_light.both { p.own_light.again = true ; p.worn_pipelines() ; p.own_light.again = false }
 }
-/// What lights old things. By itself, so that it can be made anew without drawing the patterns again.
+/// What lights old things. By itself, so that it can be run again for painted light (own_light.blood).
 fn Painter.worn_pipelines(mut p: Painter) {
-    p.out.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL${if p.level == 2 { WEAR_WGSL.clone() } else { WEAR_WGSL.replace("const FINE = true;", "const FINE = false;") }}${worn_shader()}")
+    p.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL${if p.level == 2 { WEAR_WGSL.clone() } else { WEAR_WGSL.replace("const FINE = true;", "const FINE = false;") }}${worn_shader()}")
     if p.seen.is_some() {
-        p.out.shader(WEAR_FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$WEAR_EDGE_WGSL$BROKEN_OFF${worn_form()}")
+        p.shader(WEAR_FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$WEAR_EDGE_WGSL$BROKEN_OFF${worn_form()}")
         let spec = render.Pipeline { shader: WEAR_FORM, layouts: [WEAR_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(.Greater) }
-        p.out.pipeline(WORN + FORM, spec)
+        p.pipeline(WORN + FORM, spec)
         spec.cull = 0
-        p.out.pipeline(WORN_BOTH + FORM, spec)
+        p.pipeline(WORN_BOTH + FORM, spec)
     }
     let before = p.seen.is_some()
     for (pass, equal) in [(THING, before), (THING_ALONE, false)] {
         let spec = render.Pipeline { shader: WEAR_SHADER, layouts: [WEAR_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(if equal { .GreaterEqual } else { .Greater }), depth_write: !equal }
-        p.out.pipeline(WORN + pass, spec)
+        p.pipeline(WORN + pass, spec)
         spec.cull = 0
-        p.out.pipeline(WORN_BOTH + pass, spec)
+        p.pipeline(WORN_BOTH + pass, spec)
     }
 }
 /// Before the things are written: what they touch. The first time also shaders and patterns.
