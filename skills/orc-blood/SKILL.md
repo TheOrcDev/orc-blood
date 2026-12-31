@@ -71,6 +71,7 @@ cd my-game
 | `make` | Makes a model, machine, or animated figure (`fn figure`) with baked pictures out of formulas in `models/`. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
 | `move` | Puts movements (`impl carve.Moves`) from `models/` onto an existing rigged `.glb` without overwriting it. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
 | `model` | Measures a `.glb` model or figure, checks how its clips move (sliding/slipping feet or hands, hanging/sunk feet, stretched/squeezed/folded/coarse skin, arms that flip or are wrung, loop jumps/jolts), shows eight sides and animation clips |
+| `talk` | Who speaks for the people in a game (`kit.Talk`): a pretended voice, or a real one with a person's own key and their yes, only in `orc open`. Shows what is missing. `key`, `limit` and `try --yes` are the person's: ask first |
 | `open` | For a person: plays the game in their own browser (`--scene` supported) and rebuilds on save |
 | `upgrade` | Brings a newer engine into the game. Shows first what would change; `--yes` applies, checks, and rolls back on failure |
 | `publish` | Builds the finished game as a plain folder (`publish/`) or one double-clickable `publish.html` (`--one-file`). Puts nothing online |
