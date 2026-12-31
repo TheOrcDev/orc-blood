@@ -117,6 +117,7 @@ play NAME LOUD PITCH X Y Z REACH    at a place in the world, and how far it is h
 hold NAME LOUD PITCH                a loop; it fades out after a step that doesn't hold it. A place may follow, too
 note NAME LOUD PITCH                like play, for music and for many little ones: each is heard, see below. A place may follow, too
 mix CHANNEL LOUD                    loudness for sfx, music, dialogue or ambient in this step (0 to 1; 1 when left out)
+muffle CHANNEL HZ                   low-pass cutoff for that channel in Hz (200 to 20000; 20000 when left out)
 wrong NAME WHY                      number: one of its numbers is infinite or none (NAME is mix.CHANNEL for a bad mix);
                                     play: a loop was played; hold: one that sounds once was held; none: there is no such
                                     sound; many: it was one more than a step may ask for; note: a loop was played as a
@@ -139,6 +140,7 @@ Behind its numbers a `play`, `note` or `hold` may say more, each as `word=number
 - A `note` is not merged with others of its name, its pitch is exactly the one it says (`vary` is for `play`), and it keeps the game's time: the host starts it 0.025 s after its step should have been, so pictures that take none, one or two steps leave a beat even. At most 32 notes are heard at once, counted apart from the 24; the faintest goes first. One whose samples aren't there yet is left out.
 
 - `LOUD` is 0 to 1, `PITCH` 0.1 to 4, 1 as made.
+- `muffle` takes the last cutoff for each channel in a step. Omit it to open the channel. It takes no place among the 64 sounds, does not wake audio and does not count in `sound.NAME`. The kit clamps the cutoff and reports a non-finite value as `wrong muffle.CHANNEL number`. Both live and in a film the cutoff follows its target with a time constant of 0.05 seconds, up to 0.49 times the sample rate.
 - `mix` holds for the step that writes it (last line for a channel in a step counts, and a step without one means 1), so restarting a game leaves no channel turned down. A `mix` line alone does not count in `sound.NAME` and does not wake or mute sound.
 - The page passes over a name that doesn't exist and a `wrong` line. The tools call both a fault, and a line that hasn't this form.
 - The same name played twice in a step is heard once, the louder one. At most 24 one-shot sounds are heard at once. Keep `dialogue` ahead of every other channel, then higher priority ahead of lower, then louder ahead of fainter. Priority counts only above 0.02 loudness after distance falloff. On a tie the oldest goes first. A new sound that finds no place isn't started and counts as dropped in `window.orcSound.stats()`. Loops don't count toward the 24. Notes have separate places and ignore this priority.
