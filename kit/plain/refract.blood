@@ -70,20 +70,13 @@ fn Painter.refract(mut p: Painter, picture: kit.Picture, camera: View, lenses: [
     let near: Vec<(f32, u64)> = []
     let right = picture.camera.right()
     let full = MOST_WARPS.to_u64()
-    let warned = false
     for i in 0..picture.warps.len() {
         let w = picture.warps[i]
         if w.radius <= 0.0 || w.tall <= 0.0 || w.strength <= 0.0 { continue }
         if !camera.sees(Block { middle: w.at, halves: [right.times(w.radius), picture.camera.up.times(w.radius * w.tall), kit.Vec3 {}] }) { continue }
         let at = w.at.minus(picture.camera.at)
         let distance = at.dot(at)
-        if near.len() == full {
-            if !warned {
-                p.says("More than 64 warps in view. Keep at most 64 visible at a time. The nearest 64 are drawn.")
-                warned = true
-            }
-            if distance >= near[full - 1].0 { continue }
-        }
+        if near.len() == full && distance >= near[full - 1].0 { continue }
         let spot = 0u64
         while spot < near.len() && near[spot].0 <= distance { spot += 1 }
         if near.len() < full { near.push((distance, i)) }

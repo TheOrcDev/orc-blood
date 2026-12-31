@@ -1662,7 +1662,7 @@ test "only bending glass or a warp copies the lit picture, once for all 64" {
     q.warp(kit.Warp { at: kit.vec3(0.0, 0.0, 2.0), strength: 1.1 })
     let all = painted(mut p, q, 640, 360)
     let data = of_id(all, PATCHES)
-    assert p.wrong.contains("64 warps")
+    assert p.wrong.is_empty()
     assert std.f32.from_bits(data[3 + 63 * 8 + 2]) == -18.0 && std.f32.from_bits(data[3 + 63 * 8 + 5]) == 1.0
     assert !all.any { c => c.code == 4 && c.words[0] == BACKDROP }
     assert [c.words[2] for c in all if c.code == OP_PASS && c.words[2] == BACKDROP].len() == 1
