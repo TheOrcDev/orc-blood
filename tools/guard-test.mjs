@@ -458,9 +458,9 @@ try {
   {
     const FROM = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', src = fs.readFileSync(guard, 'utf8'), owner = at('zorgblatt', 'home.example-company.com'), other = at('somebody', 'home.example-company.com'), HUB = 'noreply@github.com';
     // One repo with the merge that says which address it is, and behind it one more commit or tag. The guard there names that merge.
-    const behind = (then, { known = true } = {}) => {
+    const behind = (then, { known = true, look = [], env = {} } = {}) => {
       const dir = fs.mkdtempSync(path.join(base, 'a')), git = (who, ...a) => {
-        const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_COMMITTER_NAME: who.name ?? 'GitHub', GIT_AUTHOR_EMAIL: who.author ?? ME, GIT_COMMITTER_EMAIL: who.committer ?? HUB };
+        const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: who.as ?? 'a', GIT_COMMITTER_NAME: who.name ?? 'GitHub', GIT_AUTHOR_EMAIL: who.author ?? ME, GIT_COMMITTER_EMAIL: who.committer ?? HUB };
         for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
         return execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' }).toString().trim();
       };
@@ -471,7 +471,7 @@ try {
       then?.(commit, git);
       if (src.split(FROM).length !== 2) throw Error('the guard has to name that merge exactly once');
       fs.writeFileSync(copy, known ? src.replace(FROM, first) : src);
-      return spawnSync('node', [copy, '--need-words'], { cwd: dir, env: { ...process.env, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS }, encoding: 'utf8' });
+      return spawnSync('node', [copy, ...look, '--need-words'], { cwd: dir, env: { ...process.env, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS, ...env }, encoding: 'utf8' });
     };
     want('the merge that says which address it is passes', behind(), 0);
     want('another merge by GitHub with that author passes', behind((commit) => commit({ author: owner }, 'b.md', 'fine')), 0);
@@ -485,6 +485,10 @@ try {
     want('that address in a file of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', `by ${owner}`)), 1, 'a mail address');
     want('that address in a tag is caught', behind((commit, git) => git({}, 'tag', '-a', 'v1', '-m', `by ${owner}`)), 1, 'a mail address');
     want('that address as a tag\'s maker is caught', behind((commit, git) => git({ committer: owner }, 'tag', '-a', 'v1', '-m', 'one')), 1, 'hidden one');
+    want('a private word in the author\'s name of such a merge is caught', behind((commit) => commit({ author: owner, as: 'red fox' }, 'b.md', 'fine')), 1, 'line 5 of the list');
+    want('another address in the author\'s name of such a merge is caught', behind((commit) => commit({ author: owner, as: `a ${other}` }, 'b.md', 'fine')), 1, 'a mail address');
+    want('that address in the author\'s name, too, is caught', behind((commit) => commit({ author: owner, as: `a ${owner}` }, 'b.md', 'fine')), 1, 'a mail address');
+    want('whoever commits here as GitHub with that author is caught', behind(null, { look: ['--staged'], env: { GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: owner, GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: HUB } }), 1, 'hidden one');
     want('a private word in the message of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', 'fine', 'mentions zorgblatt')), 1, 'line 2 of the list');
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
