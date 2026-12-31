@@ -202,3 +202,48 @@ test "vehicle meets a post along the side even in a handbrake slide" {
         assert hit
     }
 }
+
+test "vehicle tells the whole speed of a hit in a corner" {
+    let apex = vec3(0.0, 1.5, -8.0)
+    let level: Vec<Solid> = [test_track()]
+    for side in [-1.0f32, 1.0] {
+        let normal = vec3(-side * 0.5, 0.0, 0.8660254)
+        let along = vec3(side * 0.8660254, 0.0, 0.5)
+        level.push(block(apex.minus(normal.times(0.5)).plus(along.times(6.0)), vec3(12.0, 3.0, 1.0)).turned(turn_about(UP, degrees(-30.0 * side))))
+    }
+    let v = vehicle(Vec3 {}, vec3(1.9, 1.3, 4.2))
+    v.velocity = AHEAD.times(20.0)
+    let told = 0.0f32
+    for _ in 0..60u32 {
+        let was = v.velocity.length()
+        let hit = v.step(0.0, 0.0, false, level)
+        if hit.bumped { told = hit.impact_speed / was ; break }
+    }
+    assert told > 0.82 && told < 0.90
+}
+
+test "vehicle on a kerb under a low beam keeps its roof out of the beam" {
+    let kerb = block(vec3(0.0, 0.0, -10.0), vec3(12.0, 0.3, 4.0))
+    let beam = block(vec3(0.0, 1.5, -10.0), vec3(12.0, 0.2, 1.0))
+    let v = vehicle(Vec3 {}, vec3(1.9, 1.3, 4.2))
+    for _ in 0..300u32 {
+        let _ = v.step(0.4, 0.0, false, [test_track(), kerb, beam])
+        for z in [-2.0f32, -1.0, 0.0, 1.0, 2.0] {
+            let top = v.at.plus(v.turn.apply(vec3(0.0, 1.3, z)))
+            assert !(top.z > -10.45 && top.z < -9.55) || top.y < 1.42
+        }
+    }
+}
+
+test "vehicle keeps its wheels within one turn and stands huge numbers" {
+    let v = vehicle(Vec3 {}, vec3(1.9, 1.3, 4.2))
+    v.velocity = AHEAD.times(25.0)
+    for _ in 0..90u32 {
+        let _ = v.step(1.0, 0.0, false, [test_track()])
+        assert v.wheel_spin.abs() <= std.f32.PI + 0.001
+    }
+    v.at = vec3(1.0e25, 0.0, 0.0)
+    v.velocity = vec3(1.0e18, 1.0e18, 0.0)
+    let _ = v.step(1.0, 0.5, false, [test_track()])
+    assert v.at.is_finite() && v.velocity.is_finite() && v.at.length().is_finite()
+}
