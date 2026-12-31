@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- A sound with `ring` above what a headset can carry no longer starts its filter out of range there.
+
 ## 0.8.0 (2026-12-31)
 
 ### New
@@ -18,7 +22,6 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- A sound with `ring` above what a headset can carry no longer starts its filter out of range there.
 - Every game has less to download: its program no longer carries a decoder for WebP that nothing could use. The arena's is about 750 KB packed instead of 970. Models hold PNG and JPEG as before, with the same pictures to the byte, and one with WebP pictures is refused with the same words. A PNG inside a model takes about 7% longer to unpack and up to 9 MB more memory for a moment. `orc upgrade` brings it; nothing to change in `game/`.
 - A picture no longer asks the memory for a list for each thing in it. With 61 things it was about 184 requests a picture and is now 118, and with 600 boxes 147. The pictures stay the same. Nothing to change in `game/`.
 
