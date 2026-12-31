@@ -190,10 +190,16 @@ test "daylight: any number that is none or infinite is told" {
     }
 }
 
-priv fn dl_grey(c: Color) -> f32 { c.light().dot(vec3(0.2126, 0.7152, 0.0722)) }
-/// Light on flat white ground, as package sun adds it up: sun or moon, and what comes from everywhere.
+/// One colour of the light from everywhere on what looks up, for a sky of that much of it.
+priv fn dl_above(v: f32, bright: f32) -> f32 { (0.4 * v + 0.6) * (0.38 + 0.62 * v / bright).min(1.9) }
+/// Light on flat white ground in a game: sun or moon, and what comes from everywhere. `day` in plain.blood bends the shade, package sun
+/// adds both up, and `from_everywhere` in thing.wgsl gives the second the sky's own colour.
 priv fn dl_ground(d: Daylight) -> f32 {
-    1.25 * (1.0 - d.shade) * dl_grey(d.sun_color) * d.sun.y.max(0.0) + d.shade * (0.4 * dl_grey(d.sky) + 0.6)
+    let eye = vec3(0.2126, 0.7152, 0.0722)
+    let sh = d.shade * (0.42 + 0.58 * d.shade * d.shade)
+    let sky = d.sky.light()
+    let bright = sky.dot(vec3(0.3, 0.5, 0.2)).max(0.004)
+    1.25 * (1.0 - sh) * d.sun_color.light().dot(eye) * d.sun.y.max(0.0) + sh * vec3(dl_above(sky.x, bright), dl_above(sky.y, bright), dl_above(sky.z, bright)).dot(eye)
 }
 
 test "daylight: clouds never make the ground brighter, whatever the height of the sun" {

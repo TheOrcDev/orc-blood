@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter, by up to half. Noon looks the same. A game without `cloudy` looks as before.
+- `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter. Noon with the usual `peak` looks the same; where the sun stays lower, a cloudy noon is darker now. A game without `cloudy` looks as before.
 
 ## 0.10.0 (2026-12-31)
 
