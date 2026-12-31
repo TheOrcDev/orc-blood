@@ -23,6 +23,7 @@ fn Cast.pose(mut _c: Cast, mut _picture: kit.Picture, mut _p: Painter) {}
 fn Cast.drawn_items(_c: Cast) -> Vec<DrawnFigure> { [] }
 fn Cast.prepare_crowds(mut _c: Cast, _names: [(str, str)], mut _p: Painter) {}
 impl Others for Cast {
+    fn pipelines(_o: Self, mut _p: Painter) {}
     fn lights(_o: Self) -> Vec<Light> { [] }
     fn stand(_o: Self) -> Vec<(kit.Vec3, f32)> { [] }
     fn send(mut _o: Self, mut _p: Painter) {}
