@@ -945,7 +945,7 @@ fn senses(g: Self, mut s: kit.Senses) {
 
 Then `orc sense walk --do "open cellar door"` walks there, turns to it, presses the key of `USE` and says what changed.
 
-- **Never say more than the player could know.** A locked door is "closed" until somebody has tried it. What they aren't to know gets `.hidden()`: only `orc sense --all` tells it, for tests.
+- **Never say more than the player could know.** A locked door is "closed" until somebody has tried it. What they aren't to know gets `.hidden()`: only `orc sense --all` tells it, for tests. A secret drawn with the same model file as others is called like them, so nothing marks it.
 - `at` is the foot of the thing, where it is drawn. Each name is there once: "left lever", "right lever".
 - The verb is one word, and the last number is from how near it works, in metres: over the floor, and up or down only what is missing between feet and eyes, foot and top. So a bell on a gallery is out of reach. Use the same rule in `step`, best in one function that both ask, or the text says what isn't so.
 - Say what matters for the rules, and not each stone. Nobody asks in a step or for a picture, so it costs a player nothing, and it can't change the game.
