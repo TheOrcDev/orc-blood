@@ -30,6 +30,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `Picture.screen` shows another camera on a monitor in the world.
 - `Heightfield.set_height` and `Heightfield.dent` change the ground during play. `Heightfield.mesh` makes matching triangles.
 - `kit.SlowMo` skips world steps for slow motion, each still 1/60 s, so a jump is as high. What is pressed on a skipped tick is not lost.
+- `Ray.all`, `Ray.all_spans` and `Ray.all_balls` hit every solid along a ray, nearest first. `all_spans` also gives how thick each solid is, so a shot can lose power as it goes through a wall.
 - `kit.Inventory` stacks items in a row of slots. `add` fills matching stacks then empty ones, `take` is all or nothing, and `step_cursor` wraps across a grid.
 - `kit.Prop` bounces, rolls and comes to rest. Hold it in the air, throw it or let it fall about a hinge. `kit.Vortex` draws things into a rising wind.
 
