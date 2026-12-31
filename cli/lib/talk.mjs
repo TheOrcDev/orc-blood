@@ -80,7 +80,7 @@ export async function talk(argv, more = {}) {
   const { voice, reserve } = v.settings;
   return {
     verdict: all.length ? 'fail' : 'pass', problems: all, voice, ...(reserve && { reserve }), ready: v.ready || voice === 'pretend', people, ...(spent !== null && { spent: Number(spent.toFixed(4)), limit }), hints: v.missing.map((m) => ({ where: voice, ...m })),
-    lines: [voice === 'pretend' ? 'The voice only pretends: no key, no net, no cost.' : `Voice: ${voice}${reserve ? `, and ${reserve} when it can't` : ''}. ${v.ready ? 'It may speak in orc open.' : 'It doesn\'t speak yet, and orc open pretends.'}`, `Cards in talk/: ${people.join(', ') || 'none'}`, ...(spent === null ? [] : [`Spent on voices today, all games together: ${spent.toFixed(4)} of ${limit} dollars`])],
+    lines: [voice === 'pretend' ? 'The voice only pretends: no key, no net, no cost.' : `Voice: ${voice}${reserve ? `, and ${reserve} when it can't` : ''}. ${v.ready ? 'It may speak in orc open.' : 'It doesn\'t speak yet, and orc open pretends.'}`, `Cards in talk/: ${people.join(', ') || 'none'}`, ...(spent === null ? [] : [`Counted for voices today, all games together: ${spent.toFixed(4)} of ${limit} dollars. Each answer counts as the dearest that it could have been, so you really pay less.`])],
     unchecked: voice === 'pretend' ? ['how a real voice would sound'] : ['whether the key is still good, and what the voice says: orc open shows it'],
   };
 }
