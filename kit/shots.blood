@@ -71,7 +71,8 @@ pub struct Shot {
     pub ease_ends: bool = false
     /// Keep the last pose when the shot finishes instead of handing back, until `skip` or `clear`.
     pub hold: bool = false
-    /// How far the player may turn from the shot in radians. Zero keeps that axis still.
+    /// How far the player may turn from the shot in radians. Zero keeps that axis still. More than half a turn aside
+    /// or 1.5 up and down counts as that.
     pub look_yaw_limit: f32 = 0.0
     pub look_tilt_limit: f32 = 0.0
 }
@@ -367,6 +368,8 @@ pub struct Shots {
     priv look: Vec3 = Vec3 {}
     priv prev_look: Vec3 = Vec3 {}
     priv chasing: bool = false
+    /// Chased since the last step: the target is still being followed.
+    priv chased: bool = false
 }
 
 pub fn shots() -> Shots { Shots {} }
@@ -375,6 +378,8 @@ pub fn shots() -> Shots { Shots {} }
 pub fn Shots.play(mut s: Shots, list: [Shot]) {
     s.chasing = false
     let shown: Vec<Shot> = [shot_clean(sh) for sh in list if !sh.keys.is_empty()]
+    // the last step of a hand-back is over once something new plays
+    if s.handoff_step { s.prev_look = Vec3 {} }
     if !s.enabled || shown.is_empty() || shown[0].glide_in == 0 {
         s.look = Vec3 {}
         s.prev_look = Vec3 {}
@@ -518,9 +523,12 @@ priv fn Shots.advance(mut s: Shots, game_cam: Camera, anchor: Vec3) -> bool {
                 s.current = .Some(n)
                 s.drawn = false
                 s.held_end = false
-            } else if done_hold {
+                s.chasing = false
+            } else if done_hold && (s.chased || !s.chasing) {
                 s.held_end = true
             } else {
+                // a shot that is over, or a target that nobody follows any more
+                s.held_end = false
                 s.current = .None
                 s.orbit_sign = 0.0
                 s.glide = 0
@@ -529,6 +537,8 @@ priv fn Shots.advance(mut s: Shots, game_cam: Camera, anchor: Vec3) -> bool {
             }
         }
     }
+
+    s.chased = false
 
     let active_sh: Option<Shot> = if s.current is .Some(sh) { .Some(sh.clone()) } else { .None }
     if active_sh is .Some(sh) {
@@ -621,8 +631,8 @@ priv fn Shots.advance(mut s: Shots, game_cam: Camera, anchor: Vec3) -> bool {
     false
 }
 
-priv fn shot_look(value: f32, delta: f32, limit: f32, steps: u32) -> f32 {
-    let bound = if limit.is_finite() { limit.max(0.0) } else { 0.0 }
+priv fn shot_look(value: f32, delta: f32, limit: f32, most: f32, steps: u32) -> f32 {
+    let bound = if limit.is_finite() { limit.clamp(0.0, most) } else { 0.0 }
     let add = if delta.is_finite() { delta } else { 0.0 }
     let target = (value + add).clamp(-bound, bound)
     // The previous shot may have let the player look farther than this one.
@@ -640,8 +650,8 @@ pub fn Shots.step_looking(mut s: Shots, game_cam: Camera, anchor: Vec3, look_x: 
             s.look = s.prev_look.times(left.to_f32() / (left.to_f32() + 1.0))
         } else {
             let steps = if s.t < sh.glide_in { sh.glide_in - s.t + 1 } else { 1 }
-            s.look = vec3(shot_look(s.prev_look.x, -look_x, sh.look_yaw_limit, steps),
-                shot_look(s.prev_look.y, look_y, sh.look_tilt_limit, steps), 0.0)
+            s.look = vec3(shot_look(s.prev_look.x, -look_x, sh.look_yaw_limit, std.f32.PI, steps),
+                shot_look(s.prev_look.y, look_y, sh.look_tilt_limit, 1.5, steps), 0.0)
         }
     } else if s.gliding() {
         let left = s.left().to_f32()
@@ -653,7 +663,8 @@ pub fn Shots.step_looking(mut s: Shots, game_cam: Camera, anchor: Vec3, look_x: 
     active
 }
 
-/// Call instead of step while the subject is moving. Use skip to hand back to the game.
+/// Call instead of step while the subject is moving. When it is over go on with step: the camera glides back to the game
+/// over `land_steps` (0 = cut). `skip` does so at once, over as many steps as it is given.
 pub fn Shots.chase(mut s: Shots, name: str, eye: Vec3, target: Vec3, lens: f32, land_steps: u32) {
     if !s.enabled { s.clear() ; return }
     if !eye.is_finite() || !target.is_finite() || !lens.is_finite() { return }
@@ -669,6 +680,9 @@ pub fn Shots.chase(mut s: Shots, name: str, eye: Vec3, target: Vec3, lens: f32, 
     s.drawn = true
     s.held_end = true
     s.chasing = true
+    s.chased = true
+    // the game's camera isn't told here, and the one from before the chase is old
+    s.last_game = .None
     s.remember(pose, Vec3 {})
 }
 
@@ -684,7 +698,14 @@ pub fn Shots.seen(s: Shots, game_cam: Camera, between: f32, calm: bool) -> Camer
     if offset == (Vec3 {}) { return c }
     let yaw = turn_about(c.up, offset.x)
     let turn = yaw.then(turn_about(yaw.apply(c.right()), offset.y))
-    Camera { ahead: turn.apply(c.ahead), up: turn.apply(c.up), ..c }
+    let ahead = turn.apply(c.ahead)
+    // Whoever looks aside from a camera that looks down keeps a level horizon, or the roll that the shot has.
+    let up = if shot_roll_of(c.ahead, c.up).is_some() && ahead.cross(UP).length() >= 0.01 {
+        shot_mix_up(c.ahead, c.up, c.ahead, c.up, ahead, 0.0)
+    } else {
+        turn.apply(c.up)
+    }
+    Camera { ahead, up, ..c }
 }
 
 priv fn Shots.frame(s: Shots, game_cam: Camera, between: f32, calm: bool) -> Camera {
