@@ -235,12 +235,21 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.alone = true
     for s in picture.sweeps { c.sweep(s, between, mut p.trails) }
     c.alone = false
-    for s in picture.signs_on {
-        let .Some((place, turn)) = c.hand(s.by, s.joint, s.hangs, between) else { continue }
-        let sign = s.sign.clone()
-        sign.at = place.plus(turn.apply(sign.at))
-        sign.turn = sign.turn.then(turn)
-        picture.signs.push(move sign)
+    if !picture.signs_on.is_empty() {
+        let view = sight_of(picture.camera.matrix(c.aspect), picture.camera.at)
+        for s in picture.signs_on {
+            let panel = if s.sign.back is .Some(bg) { bg.a > 0 } else { false }
+            if !panel && (s.sign.color.a == 0 || s.sign.text.is_empty()) { continue }
+            if !(s.sign.wide > 0.0 && s.sign.high > 0.0) { continue }
+            let .Some((place, turn)) = c.hand(s.by, s.joint, s.hangs, between) else { continue }
+            let at = place.plus(turn.apply(s.sign.at))
+            let facing = s.sign.turn.then(turn)
+            if !view.sees_sign(s.sign, at, facing) { continue }
+            let sign = s.sign.clone()
+            sign.at = at
+            sign.turn = facing
+            picture.signs.push(move sign)
+        }
     }
     // before the painter hands the sprites over
     for s in picture.sprites_on {

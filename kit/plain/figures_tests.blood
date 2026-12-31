@@ -793,10 +793,16 @@ test "a joint sign follows a jolted arm even when the actor itself is not drawn"
     a.step(kit.Vec3 {}, kit.AHEAD)
     let q = kit.Picture.new()
     q.between = 1.0
+    q.camera = kit.camera(kit.vec3(0.0, 1.1, 5.0), kit.vec3(0.0, 1.1, 0.0), 50.0)
+    q.sign_on(a, "hand", kit.Sign { at: kit.UP, text: "gone", color: kit.rgb(0).faded(0.0) })
+    let side = kit.RIGHT.times(5.0)
+    q.sign_on(a, "root", kit.Sign { at: side, text: "away" })
     q.sign_on(a, "hand", kit.Sign { at: kit.RIGHT.times(0.1), text: "12" })
+    // The last panel is out of sight too, but the first letter reaches into view.
+    q.sign_on(a, "root", kit.Sign { at: side, size: 1.0, text: "edge" })
     s.cast.pose(mut q, mut s.p)
     let turn = kit.turn_about(kit.UP, 1.0)
-    assert s.p.wrong.is_empty() && q.signs.len() == 1 && q.signs[0].text == "12"
+    assert s.p.wrong.is_empty() && q.signs.len() == 2 && q.signs[0].text == "12" && q.signs[1].text == "edge"
     assert close_to(q.signs[0].at, kit.UP.times(1.1).plus(turn.apply(kit.RIGHT.times(0.6))))
     assert close_to(q.signs[0].turn.apply(kit.RIGHT), turn.apply(kit.RIGHT))
 }
