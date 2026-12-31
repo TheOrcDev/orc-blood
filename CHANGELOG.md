@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- Small files that an orc left beside Blood's cache when it was killed while writing them are cleared away by the next tidying.
+
 ## 0.11.1 (2026-12-31)
 
 ### Mended

@@ -277,6 +277,14 @@ test('three that build and one that tidies, all the time: nobody ever loses a st
   assert.ok(taken > 10, `only ${taken} were taken, so this tried nothing`);
 });
 
+test('what an orc had half written when it was killed is taken away, and that of a living one stays', () => {
+  const { cache } = made(), dead = spawnSync(process.execPath, ['-e', '']).pid, kinds = ['going', 'running', 'made', 'stores'];
+  // as put() names a file before it moves it into place
+  for (const kind of kinds) { fs.mkdirSync(`${cache}.orc/${kind}`, { recursive: true }); for (const pid of [dead, process.pid]) fs.writeFileSync(`${cache}.orc/${kind}/.${pid}-1`, 'half'); }
+  tidy({ cache, limit: Infinity });
+  for (const kind of kinds) assert.deepEqual(fs.readdirSync(`${cache}.orc/${kind}`).filter((f) => f.startsWith('.')), [`.${process.pid}-1`], kind);
+});
+
 test('a tidying that is killed leaves only whole stores, and the next one takes away the rest', async () => {
   const names = Array.from({ length: 150 }, (_, i) => path.join(base, 'z', String(i))), { cache, ws } = made(...names);
   names.forEach((_, i) => { const at = path.join(ws, String(i).padStart(32, '0')); for (let k = 0; k < 40; k++) fs.writeFileSync(path.join(at, 'f36', `o${k}`), 'x'); aged(ws, i, 20, 50); });
