@@ -232,7 +232,7 @@ pub fn Words.wrap(w: Words, size: f32, max_wide: f32, text: str) -> Vec<str> {
 }
 
 /// Draw one page and return the number of lines on all pages together.
-pub fn Words.paragraph(mut w: Words, corner: Corner, x: f32, y: f32, max_wide: f32, size: f32, color: Color, text: str, first_line: u64, max_lines: u64) -> u64 {
+pub fn Words.paragraph(mut w: Words, corner: Corner, x: f32, y: f32, max_wide: f32, size: f32, color: Color, text: str, first_line: u64 = 0, max_lines: u64 = 100) -> u64 {
     if !(x.is_finite() && y.is_finite() && size.is_finite() && max_wide.is_finite()) { w.odd = true ; return 0 }
     let lines = w.wrap(size, max_wide, text)
     let total = lines.len()

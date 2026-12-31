@@ -113,6 +113,10 @@ test "paragraph counts the whole page and reads down from every bottom corner" {
         assert w.lines() == expected.lines()
     }
     w.clear()
+    assert w.paragraph(.Top, 0.0, 0.0, 50.0, 4.0, ink, note) == 5
+    let explicit = Words.new()
+    assert explicit.paragraph(.Top, 0.0, 0.0, 50.0, 4.0, ink, note, 0, 100) == 5 && explicit.lines() == w.lines()
+    w.clear()
     for first in [5u64, std.u64.MAX - 1] {
         assert w.paragraph(.Top, 0.0, 0.0, 50.0, 4.0, ink, note, first, std.u64.MAX) == 5
     }
