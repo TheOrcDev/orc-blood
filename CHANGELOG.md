@@ -10,11 +10,17 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Talk` is for people who talk. `g.baker.ask("bread", "Any bread left?", "One loaf.")` asks, `g.baker.says()` gives the answer. Each answer has a written line, and a voice from outside may say it in other words. For now that voice only pretends, in `orc open`, `orc play` and `orc see`, without a key, the net or money; a published game says the written lines. New in `kit.Game` are `told` and `asks`, in a play `voice silent` and `tell answer ..`, and in the contract `orc_tell` and `orc_asks` (`engine/kit/README.md`, "People who talk"). A game without them notices nothing.
+- `Words.wrap` breaks text into lines. `Words.paragraph` draws a page and counts the lines in the whole text.
 - `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
-- `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
-- `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
-- `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
+- `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
 - `Follow.lift` lets a camera rise and look down in tight rooms, as far as the ceiling allows.
+- `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
+- `kit.Ledge` lets a walker catch a rim, move along it, jump away, pull up or vault a low fence.
+- `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
+- `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
+- `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
+- `kit.heard` lowers a sound and takes off its high notes when there is a wall in the way. A door can let some through.
 
 ## 0.9.0 (2026-12-31)
 
