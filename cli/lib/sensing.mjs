@@ -11,6 +11,7 @@ import { STEPS } from '../web/game.js';
 import { Player, readPlay } from '../web/play.js';
 import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader as filesOf } from './project.mjs';
+import { inOneLine } from './say.mjs';
 import { Reader, boxed, hidden, measures, picture, rests } from './seen.mjs';
 
 /** So many points of the small picture a thing needs to get a name: 640 of one of 1280 x 720. What is smaller nobody knows by its look. */
@@ -95,7 +96,7 @@ export class Session {
     for (let n = 0; ; n++) { this.reader.feed(g.draw(640, 360, 1)); await this.settle(); if (!g.lacks() || n > 50) break; }
     const scene = g.inspect(), actors = (scene?.actors ?? []).filter((a) => a.seen), of = new Map();
     g.setInspect(false);
-    for (const it of g.drawStats()?.items ?? []) for (const b of it.buffers) of.set(b, it.name);
+    for (const it of g.drawStats()?.items ?? []) for (const b of it.buffers) of.set(b, inOneLine(it.name));
     // the drawing's own camera: `orc_camera` gives the one from before it was turned aside
     const plainly = g.camera(), camera = scene?.camera ?? plainly, tilt = (c) => deg(Math.asin(Math.max(-1, Math.min(1, c.ahead[1]))));
     this.aside = [wrap(heading(camera.ahead) - heading(plainly.ahead)), tilt(camera) - tilt(plainly)];
@@ -284,9 +285,9 @@ function gather(s, near) {
   if (!v.exact) notSure.push('directions, should the picture look past the middle: this game has no orc_inspect');
   if (glass || own || s.reader.laid.size) notSure.push(`what isn't in this text at all: ${[glass && 'glass', ...s.reader.laid, own && `a crowd or something else with a painter of its own (${own})`].filter(Boolean).join(', ')}`);
   return {
-    game: s.g.about.name, step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
-    screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: w.says.trim(), where: lies(w) })),
-    ...(v.field && { typing: { who: v.field.who, hint: v.field.says.trim() } }),
+    game: inOneLine(s.g.about.name), step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
+    screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: inOneLine(w.says.trim()), where: lies(w) })),
+    ...(v.field && { typing: { who: v.field.who, hint: inOneLine(v.field.says.trim()) } }),
     known, inSight, small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
     odd, before, heard: [...lately.values()], keys: s.g.about.actions.map((a) => a.name), mouse: s.g.about.mouse, notSure, unknown: UNKNOWN,
   };
