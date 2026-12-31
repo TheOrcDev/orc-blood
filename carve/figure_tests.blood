@@ -109,6 +109,52 @@ test "both sides of a figure do the same, half a round apart" {
     }
 }
 
+test "the hand follows the forearm a little later, on either side and through the end of the round" {
+    let r = whole(person())?
+    let (l, h, n) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"), r.names.len())
+    let along = v(r.bones[l].at).sub(v(r.bones[l - 1].at)).unit()
+    for t in [tracked(r, "Walk", .Walk, 1.3)?, tracked(r, "Run", .Trot, 3.2)?] {
+        let round = t.moments - 1
+        let (fore, hand): (Vec<f32>, Vec<f32>) = ([], [])
+        let most: f32 = 0.0
+        for k in 0..round {
+            let (a, b) = (t.turns[k * n + l], t.turns[(k + round / 2) % round * n + h])
+            assert apart(a, Turn { x: b.x, y: -b.y, z: -b.z, w: b.w }) < 0.2
+            most = high(most, apart(a, Turn {}))
+            let all = put_together(r, t, k)
+            let (u, tip) = (all[l - 1].q.of(along), all[l].q.of(along))
+            fore.push(std.f32.atan2(u.z, -u.y))
+            hand.push(std.f32.atan2(tip.z, -tip.y))
+        }
+        let later = part(wave_of(hand).1 - wave_of(fore).1)
+        assert most > 4.0 && most < 16.1 && later > 0.01 && later < 0.1
+        for j in [l, h] { assert same_turn(t.turns[j], t.turns[round * n + j]) }
+    }
+}
+
+test "a hand that holds stays in line even when the other swings" {
+    let r = whole(person())?
+    let a: Do = .Hold("arm.L", "chest", (0.10, -0.05, 0.30))
+    let b: Do = .Hold("arm.R", "chest", (-0.05, -0.10, 0.30))
+    let (l, h) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"))
+    for (t, free) in [
+        (tracked(r, "Left", .Walk, 1.3, [a.clone()])?, h),
+        (tracked(r, "Right", .Trot, 3.2, [b.clone()])?, l),
+        (tracked(r, "Both", .Trot, 3.2, [a.clone(), b.clone()])?, 0u64),
+        (rested(r, "Idle", [a.clone(), b.clone()])?, 0u64),
+    ] {
+        for j in [l, h] {
+            let most: f32 = 0.0
+            // Near zero the sine of half the angle tells more than the cosine.
+            for k in 0..t.moments {
+                let q = t.turns[k * r.names.len() + j]
+                most = high(most, at3(q.x, q.y, q.z).length())
+            }
+            if free == j { assert most > 0.035 } else { assert most < 0.000001 }
+        }
+    }
+}
+
 priv fn why(lines: Vec<Line>, speed: f32) -> str {
     try { let r = rig(Figure { lines: lines.clone(), moves: [] })? ; let _ = tracked(r, "Go", .Walk, speed)? ; "" } catch { Error { detail, .. } => detail }
 }
