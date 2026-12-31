@@ -79,3 +79,9 @@ test "a file with a skeleton is no still one, and says so" {
     assert x.len() == y.len()
     for i in 0..x.len() { assert x[i] == y[i] }
 }
+
+test "a nearly flat file made tall would reach to the horizon, and that is said in words" {
+    let flat = skin_bytes([at3(0.0, 0.0, 0.0), at3(1000.0, 0.0, 0.0), at3(0.0, 0.001, 1000.0)], [0, 1, 2])
+    let said = try { let _ = moved_still(Post { tall: 1.0, way: 0, wrong: 1 }, flat.view_of())? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "nearly flat")
+}
