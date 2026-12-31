@@ -1,0 +1,69 @@
+namespace carve
+
+priv fn small_oak(seed: u32) -> Tree { Tree { seed, twigs: 500, cards: 400 } }
+priv fn grown_oak(t: Tree) -> Vec<Joint> { let r = std.rand.seeded(std.rand.splitmix_mix(t.seed.to_u64() * 6151 + 17)) ; let j = skeleton(t, mut r) ; grown(t, mut j) ; j }
+
+test "the same numbers give the same tree to the bit, another seed another one" {
+    let (a, b, c) = (planted(small_oak(3))?, planted(small_oak(3))?, planted(small_oak(4))?)
+    assert a.part.view_of() == b.part.view_of() && a.part.view_of() != c.part.view_of()
+}
+test "the trunk is as thick as was asked for, and no branch is thicker than what carries it" {
+    let t = small_oak(3)
+    let j = grown_oak(t)
+    assert (j[1].thick * 2.0 - t.thick).abs() < 0.02
+    for k in j { if k.up != NOBODY { assert k.thick <= j[k.up.to_u64()].thick + 0.0001 && k.ends <= j[k.up.to_u64()].ends } }
+}
+test "at a fork the squares add up, about: da Vinci's rule" {
+    let j = grown_oak(Tree { seed: 3 })
+    let (sum, many) = (0.0f32, 0.0f32)
+    for i in 1..j.len() {
+        let kids = [k for k in j if k.up == i.to_u32()]
+        if kids.len() < 2 || j[i].thick < 0.05 { continue }
+        let area = 0.0f32
+        for k in kids { area += k.thick * k.thick }
+        sum += area / (j[i].thick * j[i].thick)
+        many += 1.0
+    }
+    // Yang and others 2024 find it on average on scanned trees
+    assert many > 10.0 && sum / many > 0.85 && sum / many < 1.2
+}
+test "it is as high and as wide as was asked for, and no limb hangs below the first ones" {
+    let t = small_oak(5)
+    let (top, wide, low) = (0.0f32, 0.0f32, 1.0e9f32)
+    for k in grown_oak(t) { top = high(top, k.at.y) ; wide = high(wide, at3(k.at.x, 0.0, k.at.z).length()) ; if k.order > 0 { low = low.min(k.at.y) } }
+    assert top > t.high * 0.90 && top < t.high * 1.01 && wide > t.wide * 0.40 && wide < t.wide * 0.68 && low > t.clear * 0.4
+}
+test "numbers that make no tree are refused with words" {
+    let said: fn(Tree) -> str = { t => try { let _ = planted(t)? ; "" } catch { Error { detail, .. } => detail.clone() } }
+    assert said(Tree { high: 0.0 }).contains("high") && said(Tree { wide: std.f32.NAN }).contains("wide") && said(Tree { clear: 12.9 }).contains("first limbs") && said(Tree { far: 3.0 }).contains("far form") && said(Tree { twigs: 0 }).contains("twigs") && said(Tree { limbs: 500 }).contains("limbs") && said(Tree { limbs: 0 }).contains("limbs")
+}
+
+test "long shoots have their place in the lower half of the picture, and a flat tree has none" {
+    let count: fn(Tree, u32) -> (u64, u64) = { (t: Tree, form: u32) -> (u64, u64) =>
+        let r = std.rand.seeded(5)
+        let s = leaves(t, twigs_of(t, grown_oak(t), mut r), form)
+        let bare = 0u64
+        for k in 0..s.corners.len() / 4 { if s.corners[k * 4].v > 0.5 { bare += 1 } }
+        (bare, s.corners.len() / 4)
+    }
+    let t = small_oak(3)
+    t.shoots = 40
+    assert count(t, 0) == (40, 440) && count(t, 1) == (20, 120) && count(t, 2) == (10, 44)
+    t.flat = true
+    assert count(t, 0) == (0, 400)
+}
+test "a twig below others is darker than one that sees the sky" {
+    let one: fn(f32) -> Twig = { y => Twig { at: at3(0.0, y, 0.0), way: TOP, bend: 0.0, loose: 0.0, seed: 0.5, open: 1.0, turn: 0.0, tile: 0, long: 0.6 } }
+    let row: Vec<Twig> = [one(8.2), one(9.2), one(10.2), one(16.2)]
+    under_the_others(Tree {}, mut row, at3(0.0, 5.0, 0.0))
+    assert row[0].open < row[1].open && row[1].open < row[2].open && row[3].open > 0.99
+}
+test "a sapling keeps its trunk in every form, and its foot stays small" {
+    let t = Tree { high: 1.6, wide: 1.0, clear: 0.3, thick: 0.04, flare: 3.0, twigs: 60, cards: 0 }
+    let j = grown_oak(t)
+    for form in 0..3u32 {
+        let s = wood(t, j, form)
+        assert s.order.len() >= 18
+        for c in s.corners { assert c.at.length() < 3.0 }
+    }
+}

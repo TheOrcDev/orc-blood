@@ -1,0 +1,165 @@
+namespace carve
+
+/// A closed tube from `a` up to `b`, `r` thick, of `rings` rings with twelve corners each. It hangs on what is there already.
+priv fn tube(mut places: Vec<V3>, mut corners: Vec<u32>, a: V3, b: V3, r: f32, rings: u64) {
+    let first = places.len()
+    for i in 0..rings {
+        let mid = a.lerp(b, i.to_f32() / (rings - 1).to_f32())
+        for k in 0..12u64 { let w = k.to_f32() * 0.5235988 ; places.push(mid.add(at3(r * w.cos(), 0.0, r * w.sin()))) }
+    }
+    for i in 0..rings - 1 {
+        for k in 0..12u64 {
+            let (p, q) = (first + i * 12 + k, first + i * 12 + (k + 1) % 12)
+            for c in [p, p + 12, q, q, p + 12, q + 12] { corners.push(c.to_u32()) }
+        }
+    }
+    let (low_end, high_end) = (places.len(), places.len() + 1)
+    places.push(a)
+    places.push(b)
+    let top = first + (rings - 1) * 12
+    for k in 0..12u64 {
+        for c in [low_end, first + k, first + (k + 1) % 12, high_end, top + (k + 1) % 12, top + k] { corners.push(c.to_u32()) }
+    }
+}
+priv fn bar(up: i32, a: V3, b: V3) -> Bone { stick(up, a, b, 0.05, 0.35) }
+/// All breadths measured, and each bone a line of its own.
+priv fn worn(places: Vec<V3>, corners: Vec<u32>, bones: Vec<Bone>) -> Worn fails { Error } { worn_by_heat(places.view_of(), corners.view_of(), bones.view_of(), Vec.filled<f32>(bones.len(), 0.0).view_of(), [i for i in 0..bones.len()])? }
+/// How much a place goes with a joint.
+priv fn warmed_by(w: Worn, place: u64, joint: u32) -> f32 {
+    let sum: f32 = 0.0
+    for k in 0..4u64 { if w.joints[place * 4 + k] == joint { sum += w.much[place * 4 + k] } }
+    sum
+}
+priv fn all_whole(w: Worn, places: u64) -> bool {
+    if w.joints.len() != places * 4 || w.much.len() != places * 4 { return false }
+    for i in 0..places {
+        let sum: f32 = 0.0
+        for k in 0..4u64 { if !(w.much[i * 4 + k] >= 0.0) { return false } ; sum += w.much[i * 4 + k] }
+        if (sum - 1.0).abs() > 0.0001 { return false }
+    }
+    true
+}
+
+test "a limb goes over softly from one joint to the next, without a step" {
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut corners, at3(0.0, 0.0, 0.0), at3(0.0, 1.0, 0.0), 0.08, 41)
+    let w = worn(places, corners, [bar(-1, at3(0.0, 1.0, 0.0), at3(0.0, 0.5, 0.0)), bar(0, at3(0.0, 0.5, 0.0), at3(0.0, 0.0, 0.0))])?
+    assert all_whole(w, places.len())
+    assert w.outside.len() == 0 && w.loose == 0
+    assert warmed_by(w, 0, 1) > 0.98 && warmed_by(w, 40 * 12, 0) > 0.98
+    let before = warmed_by(w, 0, 0)
+    for i in 1..41u64 {
+        let now = warmed_by(w, i * 12, 0)
+        assert now >= before - 0.0001 && now - before < 0.2
+        before = now
+    }
+    let mid = warmed_by(w, 20 * 12, 0)
+    assert mid > 0.4 && mid < 0.6
+}
+
+test "a leg doesn't take the skin of the leg beside it" {
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut corners, at3(-0.10, 0.0, 0.0), at3(-0.10, 1.0, 0.0), 0.08, 21)
+    let half = places.len()
+    tube(mut places, mut corners, at3(0.10, 0.0, 0.0), at3(0.10, 1.0, 0.0), 0.08, 21)
+    // each bone lies at the right edge of its tube, so that the inner skin of the right one is nearer to the left one's bone than to its own
+    let w = worn(places, corners, [bar(-1, at3(-0.04, 1.0, 0.0), at3(-0.04, 0.0, 0.0)), bar(-1, at3(0.16, 1.0, 0.0), at3(0.16, 0.0, 0.0))])?
+    assert all_whole(w, places.len())
+    for i in 0..half { assert warmed_by(w, i, 0) > 0.999 }
+    for i in half..places.len() { assert warmed_by(w, i, 1) > 0.999 }
+}
+
+test "a loose piece goes stiffly with the skin it sits on, and a joint in the air is told" {
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut corners, at3(0.0, 0.0, 0.0), at3(0.0, 1.0, 0.0), 0.08, 21)
+    let half = places.len()
+    tube(mut places, mut corners, at3(0.12, 0.90, 0.0), at3(0.12, 0.96, 0.0), 0.02, 3)
+    let w = worn(places, corners, [bar(-1, at3(0.0, 1.0, 0.0), at3(0.0, 0.5, 0.0)), bar(0, at3(0.0, 0.5, 0.0), at3(0.0, 0.0, 0.0)), bar(0, at3(0.6, 0.5, 0.0), at3(0.9, 0.5, 0.0))])?
+    assert all_whole(w, places.len())
+    assert w.loose == 1 && w.outside.len() == 1 && w.outside[0] == 2
+    for i in half..places.len() { for k in 0..4u64 { assert w.joints[i * 4 + k] == w.joints[half * 4 + k] && w.much[i * 4 + k] == w.much[half * 4 + k] } }
+    assert warmed_by(w, half, 0) > 0.95
+}
+
+test "at most four joints a place, and a chain of many goes over without a step" {
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut corners, at3(0.0, 0.0, 0.0), at3(0.0, 1.0, 0.0), 0.15, 101)
+    let chain: Vec<Bone> = [bar(i.to_i32() - 1, at3(0.0, i.to_f32() * 0.1, 0.0), at3(0.0, (i + 1).to_f32() * 0.1, 0.0)) for i in 0..10u64]
+    let w = worn(places, corners, chain.clone())?
+    assert all_whole(w, places.len())
+    for i in 1..101u64 { for j in 0..10u32 { assert (warmed_by(w, i * 12, j) - warmed_by(w, i * 12 - 12, j)).abs() < 0.12 } }
+}
+
+test "what is no skin is refused in words" {
+    let one: Vec<Bone> = [bar(-1, at3(0.0, 0.0, 0.0), at3(0.0, 1.0, 0.0))]
+    let (o, x, y) = (at3(0.0, 0.0, 0.0), at3(1.0, 0.0, 0.0), at3(0.0, 1.0, 0.0))
+    let cases: Vec<(Vec<V3>, Vec<u32>)> = [([o], [0, 0, 0]), ([o, x, y], [0, 1, 7]), ([o, o, o], [0, 1, 2]), ([o, x, y], [0, 1])]
+    for (places, corners) in cases {
+        let refused = try { let _ = worn(places, corners, one.clone())? ; false } catch { Error { .. } => true }
+        assert refused
+    }
+}
+
+test "a thick trunk keeps its own skin beside a thin leg that begins inside it, unless its thickness is told otherwise" {
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut corners, at3(0.0, 0.0, 0.0), at3(0.0, 1.0, 0.0), 0.20, 41)
+    // the leg's bone lies in the same body, nearer to the skin at +x than the trunk's own
+    let bones: Vec<Bone> = [bar(-1, at3(0.0, 0.05, 0.0), at3(0.0, 0.95, 0.0)), bar(0, at3(0.12, 0.5, 0.0), at3(0.12, 0.3, 0.0))]
+    let (free, told) = (worn(places, corners, bones.clone())?, worn_by_heat(places.view_of(), corners.view_of(), bones.view_of(), [0.02, 0.2], [0, 1])?)
+    // the skin at the height of the leg's middle, a sixth of the way round from it: nearer to the leg's bone than to the trunk's
+    let beside = 16 * 12 + 2
+    assert places[beside].distance(at3(0.12, 0.4, 0.0)) < 0.18
+    assert warmed_by(free, beside, 0) > 0.75
+    assert warmed_by(told, beside, 0) < 0.3
+}
+
+test "a skin with a hole still has an inside: a small one is told by the cells it takes to close it, a wide one as open" {
+    let bones: Vec<Bone> = [bar(-1, at3(0.0, 0.95, 0.0), at3(0.0, 0.5, 0.0)), bar(0, at3(0.0, 0.5, 0.0), at3(0.0, 0.05, 0.0))]
+    let (places, whole): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut whole, at3(0.0, 0.0, 0.0), at3(0.0, 1.0, 0.0), 0.08, 41)
+    let sound = worn(places, whole, bones.clone())?
+    assert sound.hole == 0.0
+    // one window of two triangles in its side, and a tube whose upper end is open: of the two ends each of the last triangles but every other one is the upper
+    let (window, open): (Vec<u32>, Vec<u32>) = ([], [])
+    for i in 0..whole.len() {
+        let (t, ends) = (i / 3, whole.len() / 3 - 24)
+        if t != 480 && t != 481 { window.push(whole[i]) }
+        if t < ends || (t - ends) % 2 == 0 { open.push(whole[i]) }
+    }
+    for (corners, wide) in [(window, false), (open, true)] {
+        let w = worn(places, corners, bones.clone())?
+        assert all_whole(w, places.len()) && w.outside.len() == 0
+        let told = if wide { w.hole < 0.0 } else { w.hole > 0.0 && w.hole < 0.05 }
+        assert told
+        assert warmed_by(w, 0, 1) > 0.98 && warmed_by(w, 40 * 12, 0) > 0.98
+    }
+    // points that really lie elsewhere stay outside
+    let far = worn(places, whole, [bar(-1, at3(0.5, 0.9, 0.0), at3(0.5, 0.5, 0.0)), bar(0, at3(0.5, 0.5, 0.0), at3(0.5, 0.1, 0.0))])?
+    assert far.outside.len() == 2 && far.hole == 0.0
+}
+
+test "a small file can't ask for hours: triangles over each other, and places too near together to tell apart by a grid" {
+    let one: Vec<Bone> = [bar(-1, at3(0.0, 0.0, 0.0), at3(0.0, 1.0, 0.0))]
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([at3(0.0, 0.0, 0.0), at3(1.0, 0.0, 0.0), at3(0.0, 1.0, 0.0), at3(0.0, 0.0, 1.0)], [])
+    for _ in 0..1000u64 { for c in [0u32, 1, 2] { corners.push(c) } }
+    let said = try { let _ = worn(places, corners, one.clone())? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "over each other")
+    // the same place written twice is one, however near the others lie
+    let near: Vec<V3> = [at3((i / 2).to_f32() * 1.0e-9, 0.0, 0.0) for i in 0..40000u64]
+    let w = welded(near.view_of())
+    assert w.reps.len() == 20000 && w.remap[39999] == 19999 && w.remap[0] == w.remap[1]
+}
+
+test "no bone of a back takes its neighbour's skin, however much further out its own skin lies" {
+    // a trunk that swells in its middle: the skin there is twice as far from the bone as at both ends
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut corners, at3(0.0, 0.0, 0.0), at3(0.0, 1.0, 0.0), 0.1, 61)
+    for p in mut places { let k = 1.0 + ramp(0.25, 0.45, p.y) * ramp(0.75, 0.55, p.y) ; p.x *= k ; p.z *= k }
+    let bones: Vec<Bone> = [bar(i.to_i32() - 1, at3(0.0, i.to_f32() / 3.0, 0.0), at3(0.0, (i + 1).to_f32() / 3.0, 0.0)) for i in 0..3u64]
+    let w = worn_by_heat(places.view_of(), corners.view_of(), bones.view_of(), [0.0, 0.0, 0.0], [0, 0, 0])?
+    // a ring well within each third goes with its own bone. Without lines the one in the middle holds more than half of all
+    for i in 0..3u64 { assert warmed_by(w, (10 + 20 * i) * 12, i.to_u32()) > 0.6 }
+    let held: Vec<f32> = [0.0, 0.0, 0.0]
+    for i in 0..places.len() { for j in 0..3u64 { held[j] += warmed_by(w, i, j.to_u32()) / places.len().to_f32() } }
+    for h in held { assert h > 0.22 && h < 0.45 }
+}
