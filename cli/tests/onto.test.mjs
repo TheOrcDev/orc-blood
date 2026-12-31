@@ -529,7 +529,6 @@ test('a bad collarbone names the joint and says what to change', { skip }, async
   }
 });
 
-
 test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps copyright, and proves motion numerically', { skip }, async () => {
   const srcBefore = fs.readFileSync(g.file('raw/walker_raw.glb'));
   const { code, json } = await g.orc('move', 'walker', '--onto', 'raw/walker_raw.glb', '--json');
