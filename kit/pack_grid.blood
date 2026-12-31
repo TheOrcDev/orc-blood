@@ -33,9 +33,17 @@ pub fn PackGrid.get(g: PackGrid, id: u32) -> Option<PackItem> {
     .None
 }
 
+/// The sides that count, whatever a game has written into `cols` and `rows`: what lies further out could never be loaded again.
+priv fn PackGrid.sides(g: PackGrid) -> (u32, u32) { (grid_side(g.cols), grid_side(g.rows)) }
+
+/// In a bag made smaller, what sticks out takes no cell from it.
 pub fn PackGrid.free_cells(g: PackGrid) -> u32 {
-    let free = g.cols * g.rows
-    for item in g.entries { free -= item.wide * item.high }
+    let (cols, rows) = g.sides()
+    let free = cols * rows
+    for e in g.entries {
+        let wide = std.num.min(cols, e.col + e.width()) - std.num.min(cols, e.col)
+        free -= wide * (std.num.min(rows, e.row + e.height()) - std.num.min(rows, e.row))
+    }
     free
 }
 
@@ -47,7 +55,8 @@ pub fn PackGrid.at(g: PackGrid, col: u32, row: u32) -> Option<PackItem> {
 }
 
 pub fn PackGrid.fits(g: PackGrid, col: u32, row: u32, w: u32, h: u32, ignore_id: Option<u32>) -> bool {
-    if w == 0 || h == 0 || w > g.cols || h > g.rows || col > g.cols - w || row > g.rows - h { return false }
+    let (cols, rows) = g.sides()
+    if w == 0 || h == 0 || w > cols || h > rows || col > cols - w || row > rows - h { return false }
     for e in g.entries {
         if ignore_id == .Some(e.id) { continue }
         if col < e.col + e.width() && e.col < col + w && row < e.row + e.height() && e.row < row + h { return false }
@@ -66,10 +75,11 @@ pub fn PackGrid.place(mut g: PackGrid, kind: u32, col: u32, row: u32, wide: u32,
 
 /// Search every row unturned before trying a quarter turn.
 pub fn PackGrid.auto_place(mut g: PackGrid, kind: u32, wide: u32, high: u32, count: u32) -> Option<u32> {
+    let (cols, rows) = g.sides()
     for rotated in [false, true] {
         if rotated && wide == high { break }
-        for row in 0..g.rows {
-            for col in 0..g.cols {
+        for row in 0..rows {
+            for col in 0..cols {
                 if g.place(kind, col, row, wide, high, rotated, count) is .Some(id) { return .Some(id) }
             }
         }

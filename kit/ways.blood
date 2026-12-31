@@ -168,7 +168,8 @@ priv fn Ways.begin_change(mut w: Ways) {
 /// Reuse the original index, even for a door previously removed.
 pub fn Ways.replace_solid(mut w: Ways, index: u64, solid: Solid) -> bool {
     let (a, b) = solid.bounds()
-    if index >= w.solids.len() || !a.is_finite() || !b.is_finite() { return false }
+    // a map laid of nothing has no edges, so nothing can stand in it
+    if w.fields.is_empty() || index >= w.solids.len() || !a.is_finite() || !b.is_finite() { return false }
     w.begin_change()
     if w.alive[index] { w.change_fields(index, false) }
     w.solids[index] = solid
@@ -191,7 +192,7 @@ pub fn Ways.remove_solid(mut w: Ways, index: u64) -> bool {
 pub fn Ways.add_solid(mut w: Ways, solid: Solid) -> Option<u64> {
     let (a, b) = solid.bounds()
     let index = w.solids.len()
-    if index >= NO_SPOT.to_u64() || !a.is_finite() || !b.is_finite() { return .None }
+    if w.fields.is_empty() || index >= NO_SPOT.to_u64() || !a.is_finite() || !b.is_finite() { return .None }
     let wide = w.cell * SIDE.to_f32()
     if a.x < w.from_x || b.x > w.from_x + w.across.to_f32() * wide { return .None }
     if a.z < w.from_z || b.z > w.from_z + w.deep.to_f32() * wide { return .None }
