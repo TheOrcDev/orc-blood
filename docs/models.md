@@ -105,6 +105,37 @@ Messages and what they mean:
 
 **Pieces that stand side by side,** such as walls and floors: give every one the same depth at its rim, and no joint of its stones closer to the rim than 5 cm, or two joints meet and make a dark band. Let every noise fade out there, `* carve.ramp(0.0, 0.05, edge)` with `edge` the distance to the rim. Draw them in two or three tints, `color` on the thing, and turned where they can be, so that nobody sees the repeat.
 
+## A tree
+
+A broad-leaved tree needs no shape, only numbers. `models/oak.blood` is one function, and `orc make oak` grows the tree:
+
+```blood tree
+/// An old oak that stands alone.
+namespace models
+pub fn oak() -> carve.Tree { carve.Tree { seed: 77, high: 13.0, wide: 16.0, thick: 1.05 } }
+```
+
+It writes three files. `assets/oak.glb` is the tree with its roots, in three forms, near, middle and far, that share their pictures: the kit shows the one for the distance by itself. `oak_leaf.glb` is one leaf that falls, and `oak_litter.glb` a patch of them on the ground.
+
+| | |
+|---|---|
+| `seed` | Another number, another tree of the same kind. Three seeds, turned and stretched a little, make a wood |
+| `high`, `wide`, `clear`, `thick` | Metres: to its top, across its crown, up to the first limbs, across the trunk at a person's chest. In a meadow about 1, 1.2, 0.17 and 0.08 times its height; in a dense wood it is narrow, and the first limbs are half way up |
+| `belly`, `heads`, `leader`, `lean` | Where the crown is widest (0 its foot, 1 its top), how much it falls into heads with sky between them, how far the trunk goes on into the crown, how many metres its top stands aside |
+| `limbs`, `crooked`, `rise`, `twigs` | Few limbs for an old tree, many for a young one; how crooked they are; how much they strive up; how finely they divide |
+| `cards`, `card`, `leaf`, `hang` | How many twigs with leaves and how long one is, metres; how long one fallen leaf is; 1 for a birch, whose twigs hang |
+| `shoots` | How many bare shoots stand out among the leaves, three twigs long: in winter they are the crown's edge. None with `flat` |
+| `roots`, `flare` | Roots that show, and how much the foot is wider |
+| `middle`, `far` | From how many metres on the coarser forms are shown |
+| `flat` | Few sides and flat facets, for a game that is made of them |
+| `trunk`, `branch`, `moss`, `autumn` | Colours. The first three are light, `carve.V3 { x: 0.95, y: 0.92, z: 0.88 }`, and are multiplied with the bark; with `flat: true` they are the wood's own colours, `carve.V3.srgb(116u8, 92u8, 70u8)`. `autumn: 0xBF7F2C` is what its leaves turn to |
+
+**Another kind of tree** is other numbers and other pictures. Those lie in `models/looks/NAME/`, or in `models/looks/` for all trees of the game; what isn't there is the engine's oak. `twig.png`, 1024 by 1024: two twigs in summer side by side, and below each the same twig in spring, entering at the middle of the lower edge of its quarter. `twig_turn.png`, the same places: red how open, green how rough, blue when the turn of each leaf comes (from 20 to 240, one value over the whole leaf; 0 for what stays all winter, wood and closed buds), alpha how far along the leaf. Paint blue and alpha a little beyond the leaves. `bark.jpg`, `bark_relief.jpg` and `bark_surface.jpg` repeat on all sides, a metre each way. `leaf.png` and `leaf_turn.png` are four fallen leaves.
+
+An oak as it comes, `carve.Tree {}`, is for looking at: some 67,000 triangles near and 8 MB. For a wood take fewer and larger twigs, such as `twigs: 1000, cards: 620, card: 1.05, shoots: 150`: some 16,000 triangles near, 3,600 from 28 metres on, and 3.5 MB.
+
+**In the game** it is a thing like any other, with `sway: 0.25` for the wind and `season` for the time of the year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again. More in `kit/README.md`, "Trees and seasons".
+
 ## A figure
 
 A shape with joints becomes a figure that the kit poses: one skin over a skeleton, all in one file. That is for guards in armour, beings of stone or metal, animals without fur (such as a viper), and machines; a bare face, skin and fur come out as a doll's, as [looks.md](looks.md) says in part 2.
