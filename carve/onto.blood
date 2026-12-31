@@ -237,7 +237,7 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
         for a in 0..legs.len() { for b in 0..legs.len() { if behind(hips.view_of(), feet.view_of(), b, a, 0.1 * tall) { rows[legs[a]].pair += 1 } } }
         if legs.len() > pairs { pairs = legs.len() }
     }
-    (Rig { names, bones, rows, pairs, tall, upright }, rig_to_sk)
+    (Rig { names, bones, rows, pairs, tall, upright, like: c.like }, rig_to_sk)
 }
 
 priv fn push_quat(mut b: std.bytes.Bytes, q: Turn) {
