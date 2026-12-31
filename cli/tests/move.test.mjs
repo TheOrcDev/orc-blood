@@ -30,7 +30,7 @@ test('a file takes the place of another, a folder never that of a full one, and 
   assert.equal(fs.readFileSync(file('bs', 'x'), 'utf8'), 'b');
 });
 
-test('a file that somebody has open can be replaced as soon as it is let go', { skip: !WINDOWS }, async () => {
+test('a file that somebody has open can be replaced as soon as it is let go', { skip: !WINDOWS && 'only for Windows' }, async () => {
   const { spawn } = await import('node:child_process');
   fs.writeFileSync(file('held'), 'old');
   fs.writeFileSync(file('new'), 'new');
