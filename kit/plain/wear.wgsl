@@ -230,7 +230,8 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
       climbs = max(dot(way, up), 0.0) / max(length(way), 0.001);
     }
     // flames lick upwards, and soot goes further that way than the fire
-    var b = (w.much.x * 1.9 - 0.2 - far * (1.0 - 0.32 * climbs) - ragged * 1.05) * smoothstep(0.0, 0.05, w.much.x) - 9.0 * step(w.much.x, 0.0);
+    // (the last part: a fire that has only just begun has reached nothing yet)
+    var b = w.much.x * 1.9 - 0.2 - far * (1.0 - 0.32 * climbs) - ragged * 1.05 - 3.0 * (1.0 - smoothstep(0.0, 0.05, w.much.x));
     let soot = smoothstep(-0.75 - 0.35 * climbs, 0.15, b + ragged * 0.5) * smoothstep(0.0, 0.12, w.much.x);
     let hot = w.much.y;
     // what lies deep keeps its heat, and it breathes
@@ -363,17 +364,20 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
     let tears = select((small - 0.5) * 0.22 + (mid - 0.5) * 0.35, fibre_end * 2.1, is_wood);
     // boards some five centimetres to a hand wide, wherever they really end
     let board = floor(uv.x / 0.052 + 0.8 * cloudy(vec3f(uv.x * 7.0, 1.0, 82.0)));
+    // no arm draws a straight line, and each board gives way by itself: at its edge the wound jumps
+    let jumps = select(0.0, (chance(vec3i(i32(board), 41, 7)) - 0.5) * 0.016, is_wood);
+    let x = dot(here - w.cut_a.xyz, across) + (cloudy(vec3f(s * size * 13.0, 5.0, 81.0)) - 0.5) * 0.010 + jumps;
     // brittle coal breaks away in flakes beside it. Hide under tension springs apart, and iron only takes a narrow gouge
     let flake = pieces(at * vec3f(120.0, 70.0, 120.0) + 13.0);
     let chips = select(0.0, 0.9 * step(0.45, flake.z) * w.much.x, is_wood);
     let parts = select(select(1.0, 1.75, is_hide), 0.52, is_metal);
     let bites = select(1.0, 0.55 + 0.75 * chance(vec3i(i32(board), 43, 11)), is_wood);
-    let half_ = w.cut_a.w * 0.5 * shape * parts * bites * (1.0 + tears + chips);
+    // whole splinters go with the blade, a few millimetres wide and up to a hand long, on one side or on the other
+    let strip = rows(uv.x / 0.0068 + 0.30 * cloudy(vec3f(uv * vec2f(60.0, 11.0), 89.0)), 67);
+    let pulled = pow(chance(vec3i(i32(strip.y), select(5, 6, x > 0.0), 31)), 5.0) * 0.060 * abs(dot(across, long)) * smoothstep(0.02, 0.16, strip.x);
+    let half_ = shape * (w.cut_a.w * 0.5 * parts * bites * (1.0 + tears + chips) + select(0.0, pulled, is_wood));
     let hard = select(1.0, 0.26, is_metal);
     let deep = w.cut_b.w * shape * hard;
-    // no arm draws a straight line, and each board gives way by itself: at its edge the wound jumps
-    let jumps = select(0.0, (chance(vec3i(i32(board), 41, 7)) - 0.5) * 0.016, is_wood);
-    let x = dot(here - w.cut_a.xyz, across) + (cloudy(vec3f(s * size * 13.0, 5.0, 81.0)) - 0.5) * 0.010 + jumps;
     let facing = max(dot(eye, side), 0.16);
     let k = dot(eye, across) / facing;
     if (is_wood && shape > 0.02) {
@@ -397,15 +401,17 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
         let on_right = right < left;
         let z = clamp(min(right, left), 0.0, deep);
         let down = z / max(deep, 0.0001);
-        let grain = mix(0.5, cloudy(vec3f(dot(at, across) * 60.0, s * size * 26.0 + z * 300.0, 3.0)), near);
+        let grain = mix(0.5, cloudy(vec3f(uv.x * 150.0, uv.y * 21.0 + z * 120.0, 3.0)), near);
         // torn wood: bundles of fibres with dark gaps between them, pale only where one has just broken, and soot rubbed in from the rim
-        let bundle = cloudy(vec3f(uv.x * 420.0, uv.y * 16.0 + z * 90.0, 85.0));
+        let bundle = cloudy(vec3f(uv.x * 250.0, uv.y * 13.0 + z * 90.0, 85.0)) * 0.6 + cloudy(vec3f(uv.x * 760.0, uv.y * 24.0, 84.0)) * 0.4;
         let gap_ = smoothstep(0.44, 0.24, bundle);
         let late = smoothstep(0.45, 0.8, cloudy(vec3f(uv.x * 190.0, uv.y * 7.0, 86.0)));
         let rim_ = smoothstep(0.45, 1.0, abs(x) / half_);
         let dirt = saturate(w.much.x * (0.10 + 0.95 * rim_ + 0.6 * (mid - 0.5)));
         var fresh = mix(vec3f(0.74, 0.515, 0.29), vec3f(0.40, 0.20, 0.085), late) * (0.42 + 1.15 * grain) * (1.0 - 0.82 * gap_);
         fresh = mix(fresh, vec3f(0.045, 0.030, 0.020), dirt * 0.80);
+        // it goes down in the middle, and no light gets there
+        fresh *= mix(1.0, 0.22, smoothstep(0.30, 0.95, down) * smoothstep(0.35, 0.70, bundle + 0.25 * (mid - 0.5)));
         var fresh_rough = 0.82;
         var ridge = (bundle - 0.5) * 0.0042 - gap_ * 0.0016;
         if (is_metal) { fresh = vec3f(0.62, 0.63, 0.65) * (0.72 + 0.5 * grain); fresh_rough = 0.22; ridge = (grain - 0.5) * 0.0003; }
@@ -418,7 +424,11 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
         lay(&o, fresh, fresh_rough, select(0.0, 1.0, is_metal), 1.0);
         o.glow *= 0.0;
         o.high = ridge;
-        o.open = 1.0 - 0.90 * smoothstep(0.15, 1.0, down);
+        // the rim that still stands throws its shadow on what is torn away below it, more from above
+        let from_rim = half_ - abs(x);
+        let under = select(0.55, 0.85, dot(across, up) * x > 0.0) * (1.0 - smoothstep(0.0002, 0.0022, from_rim));
+        o.open = (1.0 - 0.90 * smoothstep(0.15, 1.0, down)) * (1.0 - select(under, 0.0, is_metal));
+        lay(&o, vec3f(0.018, 0.012, 0.008), 0.9, 0.0, select(under * 0.75, 0.0, is_metal || is_tusk));
         let steep = min(deep / half_, 2.4);
         o.face = vec4f(normalize(side + across * select(steep, -steep, on_right)), select(select(0.55, 0.40, is_hide), 0.90, is_metal || is_tusk));
       } else {
