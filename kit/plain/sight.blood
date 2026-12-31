@@ -97,6 +97,13 @@ fn chart_of(k: sun.Cascade, eye: kit.Vec3) -> Chart {
     let v = [number_at(b.view_of(), i * 4) for i in 0..12u64]
     Chart { right: kit.vec3(v[0], v[1], v[2]), right_off: v[3], up: kit.vec3(v[4], v[5], v[6]), up_off: v[7], deep: kit.vec3(v[8], v[9], v[10]), deep_off: v[11] }
 }
+/// The same for those of these draws alone; of the others nobody will ask. Grass by the thousand throws no shadow.
+fn seen_in(v: View, blocks: [Block], draws: [Draw]) -> Vec<bool> {
+    let out: Vec<bool> = Vec.filled(blocks.len(), false)
+    for d in draws { for n in d.first.to_u64()..(d.first + d.count).to_u64() { out[n] = v.sees(blocks[n]) } }
+    out
+}
+
 /// Whether some of it may throw a shadow into this map. What stands towards the sun always may, however far: also behind the camera. `eye`:
 /// the camera, from which the map counts. A number that is none compares as it may.
 fn may_shade(c: Chart, b: Block, eye: kit.Vec3) -> bool {

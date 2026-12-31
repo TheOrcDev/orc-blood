@@ -789,7 +789,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             if inner_of(map, to_sun, low - picture.camera.at.y) is .Some(n) { nearer.push(n) }
         }
     }
-    if !dark { for m in maps { shades.push(only_seen(casting, seen_among(m, blocks), bytes.view_of(), first, mut more)) } }
+    if !dark { for m in maps { shades.push(only_seen(casting, seen_in(m, blocks, casting), bytes.view_of(), first, mut more)) } }
     bytes.push_bytes(more.view_of())
     first += (more.len() / THING_BYTES.to_u64()).to_u32()
     if first > p.room {
