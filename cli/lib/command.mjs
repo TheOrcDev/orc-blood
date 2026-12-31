@@ -1,6 +1,10 @@
 // What stands behind orc.mjs, the one command of ORC BLOOD. Every answer is short text, or JSON with --json; the exit code is 0 for pass, 1 for fail
 // and 2 when nothing was judged.
+import { takeKeys } from './purse.mjs';
 import { print } from './say.mjs';
+
+// Before anything else: no program that orc starts gets to see a key for a voice.
+takeKeys();
 
 const COMMANDS = {
   doctor: ['is this computer ready?', async () => { const m = await import('./doctor.mjs'); return { run: m.doctor, help: m.help }; }],
@@ -10,6 +14,7 @@ const COMMANDS = {
   play: ['does it play as it should?', async () => { const m = await import('./play.mjs'); return { run: m.play, help: m.help }; }],
   speed: ['how fast is it on this computer?', async () => { const m = await import('./speed.mjs'); return { run: m.speed, help: m.help }; }],
   sound: ['what are its sounds like?', async () => { const m = await import('./sound.mjs'); return { run: m.sound, help: m.help }; }],
+  talk: ['who speaks for the people in it?', async () => { const m = await import('./talk.mjs'); return { run: m.talk, help: m.help }; }],
   open: ['play it in your own browser', async () => { const m = await import('./open.mjs'); return { run: m.open, help: m.help }; }],
   make: ['make a model out of a shape in models/', async () => { const m = await import('./make.mjs'); return { run: m.make, help: m.help }; }],
   move: ['put movements from models/ onto a .glb with a skeleton', async () => { const m = await import('./onto.mjs'); return { run: m.moveOnto, help: m.help }; }],
