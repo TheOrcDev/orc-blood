@@ -18,6 +18,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
 - `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
+- `kit.heard` lowers a sound and takes off its high notes when there is a wall in the way. A door can let some through.
 
 ## 0.9.0 (2026-12-31)
 
