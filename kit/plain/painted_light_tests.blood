@@ -16,7 +16,8 @@ test "a game without painted light has none of its shaders, one with it makes th
     for level in 0..3u32 {
         let p = Painter.new(level)
         p.prepare([])
-        assert brushes(p) == 0
+        assert brushes(p) == 0 && times(p.out.bytes(), "// beside:") == 0
+        let usual_ones = ids(read(p.out.bytes()), 11)
         let usual = painted(mut p, a_picture(), 640, 360)
         assert brushes(p) == 0 && ids(usual, 11).all { n => n < OWN_LIGHT } && ids(usual, 13).contains(PIPELINES + THING)
         let q = a_picture()
@@ -25,6 +26,9 @@ test "a game without painted light has none of its shaders, one with it makes th
         // things, those with a normal map and those with holes
         assert brushes(p) == 3
         let made = ids(first, 11)
+        // the page makes them beside the game and draws with the usual one meanwhile, which is there already
+        assert times(p.out.bytes(), "// beside: -90000\n") == 3
+        for n in made { assert usual_ones.contains(n - OWN_LIGHT) }
         for n in [PIPELINES + THING, BOTH + THING, PIPELINES + THING_ALONE, PIPELINES + GLASS, PAINTED, CUT + THING, CUT_BOTH + THING] { assert made.contains(OWN_LIGHT + n) }
         for n in made { assert n > OWN_LIGHT }
         let uses = ids(first, 13)
@@ -34,6 +38,26 @@ test "a game without painted light has none of its shaders, one with it makes th
         let second = painted(mut p, q, 640, 360)
         assert brushes(p) == 0 && ids(second, 11).is_empty() && ids(second, 13).contains(OWN_LIGHT + PIPELINES + THING)
         assert ids(painted(mut p, a_picture(), 640, 360), 13).all { n => n < OWN_LIGHT }
+    }
+}
+test "a game that opens in painted light has only those shaders, and gets the usual ones beside it when it asks" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.own_light.first = true
+        p.prepare([])
+        assert brushes(p) == 3 && times(p.out.bytes(), "const BRUSH = false;") == 0 && times(p.out.bytes(), "// beside:") == 0
+        let opening = ids(read(p.out.bytes()), 11)
+        assert opening.contains(OWN_LIGHT + PIPELINES + THING) && !opening.contains(PIPELINES + THING) && opening.contains(PIPELINES + SKY)
+        let q = a_picture()
+        q.painted_light = true
+        let first = painted(mut p, q, 640, 360)
+        assert ids(first, 11).is_empty() && ids(first, 13).all { n => opening.contains(n) }
+        let usual = painted(mut p, a_picture(), 640, 360)
+        assert brushes(p) == 0 && times(p.out.bytes(), "// beside: +90000\n") == 3
+        let made = ids(usual, 11)
+        assert made.contains(PIPELINES + THING) && made.all { n => n < OWN_LIGHT && opening.contains(OWN_LIGHT + n) && !opening.contains(n) }
+        assert ids(usual, 13).all { n => n < OWN_LIGHT && (made.contains(n) || opening.contains(n)) }
+        for back in [q, a_picture()] { assert ids(painted(mut p, back, 640, 360), 11).is_empty() }
     }
 }
 test "figures and crowds are painted, too" {
@@ -78,4 +102,20 @@ test "whatever has the usual light asks first whether it is painted" {
     assert THING_WGSL[at..].contains("lamp_shadow(i, place, flat_, turn) * side")
     // stuffs keep their patterns; only the grain of plain paint and of single leaves isn't worked out
     assert THING_WGSL.contains("!(matt && (kind == 0u || kind == LEAF))")
+}
+/// It opens in painted light.
+struct Dusk {}
+impl kit.Game for Dusk {
+    fn about() -> kit.About { kit.about("Dusk") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Dusk {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) { p.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF)) ; p.painted_light = true }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+test "the opening asks the game itself which light it begins with" {
+    let s = open<Dusk>(1, 1)
+    assert s.painter.own_light.first && brushes(s.painter) == 3 && times(s.painter.out.bytes(), "const BRUSH = false;") == 0
 }

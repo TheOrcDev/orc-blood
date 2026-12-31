@@ -93,7 +93,7 @@ fn Painter.season_pipelines(mut p: Painter) {
     if p.seasons { return }
     p.seasons = true
     p.leaf_pipelines()
-    if p.own_light.there { p.own_light.making = true ; p.leaf_pipelines() ; p.own_light.making = false }
+    if p.own_light.both { p.own_light.again = true ; p.leaf_pipelines() ; p.own_light.again = false }
 }
 fn Painter.leaf_pipelines(mut p: Painter) {
     let slots: Vec<render.VertexSlot> = [corner_slot(), thing_slot()]

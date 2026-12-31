@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Changed
 
-- Painted light has shaders of its own. A game without `p.painted_light` pays nothing for it any more. One with it makes them at the first picture that asks, so ask from the opening on.
+- Painted light has shaders of its own. A game without `p.painted_light` pays nothing for it any more. One that asks in its first picture opens with them. If a later picture is the first to ask, they are made beside the game, which goes on in the light it had until all are there. `orc see` and films wait for them.
 
 ## 0.9.0 (2026-12-31)
 
