@@ -45,13 +45,13 @@ pub struct Talk {
 /// `who` is the name of the person's card: letters, digits, `_` and `.`.
 pub fn talk(who: str) -> Talk {
     let t = Talk { who: who.clone() }
-    t.name(who, "a person")
+    t.name(who)
     t
 }
 /// Only the first thing that is wrong is told.
 priv fn Talk.refuse(mut t: Talk, why: str) { if t.wrong.is_empty() { t.wrong = why.clone() } }
-priv fn Talk.name(mut t: Talk, name: str, what: str) {
-    if !is_field(name) { t.refuse("The name of $what who talks, of a moment and of what somebody remembers has letters, digits, _ and . only, 1 to 64 of them, and \"$name\" is none.") }
+priv fn Talk.name(mut t: Talk, name: str) {
+    if !is_field(name) { t.refuse("The name of a person who talks, of a moment and of what somebody remembers has letters, digits, _ and . only, 1 to 64 of them, and \"${tidy(name)}\" has something else.") }
 }
 priv fn tidy(text: str) -> str {
     let out = ""
@@ -62,7 +62,7 @@ priv fn tidy(text: str) -> str {
 /// The player says `said`, and the game knows what follows: `moment` is its name on the person's card, `line` what the person answers
 /// if no voice says it in other words. At most 200 and 600 letters. Asked again while an answer is awaited, only the new question counts.
 pub fn Talk.ask(mut t: Talk, moment: str, said: str, line: str) {
-    t.name(moment, "somebody")
+    t.name(moment)
     let written = tidy(line)
     if written.is_empty() { t.refuse("${t.who}.ask(\"$moment\", ..) has no written line. It is what everybody hears who plays without a voice, so it can't be left out.") }
     if written.char_count() > MOST_LINE { t.refuse("The written line of ${t.who}.ask(\"$moment\", ..) has ${written.char_count()} letters, and $MOST_LINE is the most.") }
@@ -101,7 +101,7 @@ pub fn Talk.waiting(t: Talk) -> bool { t.waits }
 pub fn Talk.voiced(t: Talk) -> bool { t.voiced }
 /// Something that this person remembers from now on, by its name on their card: `g.baker.remember("paid_twice")`. Eight at most.
 pub fn Talk.remember(mut t: Talk, what: str) {
-    t.name(what, "somebody")
+    t.name(what)
     if t.known.contains(what) { return }
     if t.known.len() >= MOST_KNOWN { t.refuse("${t.who} can remember $MOST_KNOWN things, and \"$what\" is one more. Let go of one with `forget`.") ; return }
     t.known.push(what.clone())
@@ -163,7 +163,15 @@ pub fn Talk.load(mut t: Talk, prefix: str, saved: Saved) {
     let .Some(line) = saved.text("$prefix.line", MOST_LINE) else { return }
     let .Some(voiced) = saved.flag("$prefix.voiced") else { return }
     let .Some(names) = saved.text("$prefix.knows", 64 * MOST_KNOWN + MOST_KNOWN) else { return }
-    if waits && (!is_field(moment) || written.is_empty()) { return }
+    let came: Option<str> = .None
+    if waits {
+        if id == 0 || !is_field(moment) || tidy(written).is_empty() { return }
+        // there and broken isn't the same as not there
+        if saved.fields.get_cloned("$prefix.came").is_some() {
+            let .Some(words) = saved.text("$prefix.came", MOST_LINE) else { return }
+            came = .Some(tidy(words))
+        }
+    }
     let known: Vec<str> = []
     if !names.is_empty() {
         for k in names.split(" ") {
@@ -175,10 +183,10 @@ pub fn Talk.load(mut t: Talk, prefix: str, saved: Saved) {
     t.waits = waits
     t.since = since.to_u32()
     t.moment = move moment
-    t.said = move said
-    t.written = move written
-    t.came = if waits { saved.text("$prefix.came", MOST_LINE) } else { .None }
-    t.line = move line
+    t.said = tidy(said)
+    t.written = tidy(written)
+    t.came = move came
+    t.line = tidy(line)
     t.voiced = voiced
     t.known = move known
     t.fresh = false

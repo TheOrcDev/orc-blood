@@ -12,7 +12,7 @@
 //     until state = won within 60s hold thrust     plays on until it is true; a fail when it never is
 //     expect score >= 3                            is it true now?
 //     expect sound.pass >= 3                       how often a sound was begun so far
-//     voice silent                                 nobody speaks for the people who talk; `pretend`, without this line, is a pretended voice
+//     voice silent                                 nobody answers the people who talk; `none`: written lines at once, as online; `pretend`, without this line, pretends
 //     tell answer baker 2 One loaf.                words from outside before the next step: an answer to the baker's second question
 //     see [LABEL]                                  render checkpoint at this step during orc check
 //     see at TIME [LABEL]                          render checkpoint at TIME during orc check
@@ -86,7 +86,7 @@ export function readPlay(text) {
       case 'tell':
         order.text = said.slice(4).trim();
         if (!/^answer [A-Za-z0-9_.]+ \d+( |$)/.test(order.text)) return no(`can't read "${said}"`, 'Write: tell answer WHO NUMBER WORDS. Without words the person says the written line.');
-        if (play.voice !== 'silent') return no('the pretended voice would answer, too', 'Write above the first step: voice silent');
+        if (play.voice !== 'silent') return no(play.voice === 'none' ? 'with `voice none` every question has its answer already' : 'the pretended voice would answer, too', 'Write above the first step: voice silent');
         break;
       case 'hold': case 'wait': {
         const at = w[0] === 'hold' ? 2 : 1;

@@ -400,9 +400,10 @@ export class Game {
   }
   step({ held, look, point, wheel } = NOTHING) {
     this.talks?.before();
-    this.i.call('orc_step', this.h, held, look[0], look[1], point[0], point[1], wheel);
+    // a game that falls frees nothing any more, and nobody waits for what it asked
+    try { this.i.call('orc_step', this.h, held, look[0], look[1], point[0], point[1], wheel); } catch (e) { this.talks?.end(); throw e; }
     this.steps += 1;
-    try { this.talks?.after(); } catch (e) { if (e instanceof GameError) throw e; throw new GameError(e.message, 'Hand on what `asks` of each kit.Talk gives, one behind the other, and nothing else. See "Words from outside" in CONTRACT.md.'); }
+    try { this.talks?.after(); } catch (e) { if (e instanceof GameError) throw e; throw new GameError(e.message, 'In impl kit.Game: fn told(mut g: Self, text: str) hands the text to `told` of each kit.Talk, and fn asks(g: Self) -> str gives what `question` of each gives, one behind the other. See "People who talk" in engine/kit/README.md.'); }
     if (this.i.has('orc_heard')) this.listen();
   }
   /** The same as `heard`, asked for again: it stays until the next step. */
@@ -452,7 +453,7 @@ export class Game {
   speaks(voice) {
     if (!Object.hasOwn(VOICES, voice)) throw new GameError(`there is no voice called ${voice}`, `There are: ${Object.keys(VOICES).join(', ')}.`);
     this.talks?.end();
-    this.talks = this.i.has('orc_asks') ? new Talks(this, VOICES[voice]) : null;
+    this.talks = this.i.has('orc_asks') ? new Talks(this, VOICES[voice], voice === 'pretend') : null;
   }
   /** Words from outside, for the next step, and what the game wants from there. */
   tell(text) { this.i.send('orc_tell', new TextEncoder().encode(text), this.h); }
@@ -633,7 +634,7 @@ export class Game {
   /** Whether the player wants less motion. Only for the picture. */
   calm(on) { this.i.call('orc_calm', this.h, on ? 1 : 0); }
   memory() { return this.i.memoryBytes(); }
-  free() { this.i.call('orc_free', this.h); }
+  free() { this.talks?.end(); this.i.call('orc_free', this.h); }
 }
 
 /** One job in an instance that knows nothing of the game. */

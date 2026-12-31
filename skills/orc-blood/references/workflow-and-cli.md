@@ -53,7 +53,7 @@ Runs `.play` scripts twice to verify determinism and checks every `expect` line.
 # comments start with #
 seed 7
 level medium                            # low, medium (default) or high
-voice silent                            # nobody answers for people who talk (kit.Talk); without this line a pretended voice does
+voice silent                            # nobody answers for people who talk (kit.Talk); `none`: their written lines at once, as online; without this line a pretended voice
 wait 2s                                 # 60 steps = 1s (60 and 1s are equal)
 tap restart                             # press an action for 1 step, release for 1
 hold ahead+right 60                     # hold one or more actions

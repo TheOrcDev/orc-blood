@@ -300,13 +300,14 @@ fn asks(g: Self) -> str { g.baker.question() }
 ```
 
 - **The game decides, the voice only finds the words.** What an answer changes, a door that opens or a price, belongs beside `ask`, where you know it. Never read it out of the line that comes back: with another voice, or with none, it is another one.
+- **Names** of people, of moments and of what somebody remembers have letters, digits, `_` and `.` only, 1 to 64 of them, and no `-`: `kit.talk("old_baker")`. Another one stops the game with a sentence.
 - `ask(moment, said, line)`: the moment's name, what the player says, and the written line. The line can't be left out: without it the game stops and says so. `said` is cut after 200 letters, and a line may have 600.
 - An answer takes 0.7 seconds at least and 9 at most. While `g.baker.waiting()` is true let the person do something: look up, wipe the counter. Whoever asks again meanwhile gets the answer to the new question only.
 - `g.baker.line()` is the last answer until the next one comes, for a line that stays on the screen. Give it room: a voice may say more than you did.
 - `g.baker.remember("paid")` is something that the person knows from now on, eight things at most, and `forget` takes it back.
 - **Several people:** each has a name and a `kit.Talk` of their own. Call `told` of each, and put what they ask one behind the other: `"${g.baker.question()}${g.smith.question()}"`.
 - **Saves:** `g.baker.save("baker", mut s)` and `g.baker.load("baker", s)`, also in the middle of a question, which is then asked again.
-- **Plays:** the pretended voice answers after a second, and so a play is the same every time. `voice silent` at the top of a play lets nobody answer, and then `tell answer baker 1 Two loaves today.` is the answer to the baker's first question, `tell answer baker 1` one without words. Try both: a game has to be good with the written lines alone. No rule may hang on `g.baker.voiced()`, which says whether the last line came from a voice.
+- **Plays:** the pretended voice answers after a second, and so a play is the same every time. `voice silent` at the top of a play lets nobody answer, and then `tell answer baker 1 Two loaves today.` is the answer to the baker's first question, `tell answer baker 1` one without words. `voice none` gives the written lines after 0.7 seconds, as online. Try it with that, too: a game has to be good with the written lines alone. No rule may hang on `g.baker.voiced()`, which says whether the last line came from a voice.
 
 ## A bag with a grid
 
