@@ -444,6 +444,7 @@ pub fn moved_still<F: Moves + std.Copy>(f: F, skin: [u8]) -> std.bytes.Bytes fai
     let size = if stands.tall > 0.0 { stands.tall / (top - floor) } else { 1.0 }
     let places: Vec<V3> = [quartered(at3(p.x, p.y - floor, p.z), quarter).mul(size) for p in raw]
 
+    for p in places { if !is_finite_v3(p) || p.length() > 10000.0 { fail beyond("made ${stands.tall} m tall, it reaches further than 10000 m: its file is nearly flat, or tall is wrong") } }
     let b = std.bytes.Bytes.with_capacity(places.len() * 20 + 4096)
     b.push_u32_le(quarter.to_u32())
     b.push_u32_le(size.to_bits())
