@@ -36,7 +36,7 @@ after(async () => { await browser?.close(); await o?.end(); for (const c of runn
 /** In the page: counts the questions, and answers the first `n` with nothing. */
 const noAtFirst = (n) => { const own = GPU.prototype.requestAdapter; window.asked = 0; GPU.prototype.requestAdapter = async function requestAdapter(a) { if (a?.featureLevel !== 'compatibility') window.asked += 1; return window.asked > n ? own.call(this, a) : null; }; };
 /** In the page: WebGL that names this card, or none at all. */
-const webGl = (name) => { HTMLCanvasElement.prototype.getContext = function getContext() { return name === null ? null : { RENDERER: 1, getExtension: () => null, getParameter: () => name }; }; };
+const webGl = (name) => { const own = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function getContext(kind, ...more) { return !/^webgl/.test(kind) ? own.call(this, kind, ...more) : name === null ? null : { RENDERER: 1, getExtension: () => null, getParameter: () => name }; }; };
 const begun = (page) => until(() => page.evaluate(() => !document.querySelector('#loading') && document.querySelector('#stop').hidden && document.querySelector('#words').innerText !== '').catch(() => false), 40000);
 const stopText = async (page) => { assert.ok(await until(() => page.locator('#stop').isVisible().catch(() => false), 30000), 'it stops'); return (await page.locator('#stop').innerText()).replace(/\s+/g, ' '); };
 
@@ -163,7 +163,7 @@ test('a game that is drawn in software beside a card says that it is slow, and w
     const page = await browser.newPage();
     await page.addInitScript(webGl, name);
     await page.goto(o.url);
-    assert.ok(await begun(page));
+    assert.ok(await begun(page), await page.locator('#stop').innerText());
     assert.equal(await page.locator('#again').count(), slow ? 1 : 0);
     if (slow) assert.match(await page.locator('#again').innerText(), /without the graphics card, so it is slow.*close the browser completely/);
     await page.close();
