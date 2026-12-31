@@ -171,9 +171,10 @@ Positive input climbs or moves towards the far end. A zipline always runs downhi
 
 ## Ropes and cloth
 
-Keep the rope or sheet in the game. A rope starts pinned at point 0. A sheet starts loose. Reserve mesh 0 for the flag when the game starts.
+Keep the rope or sheet in the game. A rope starts pinned at point 0. A sheet starts loose. Its shape changes in play, so say that in `impl kit.Game` and reserve mesh 0 for the flag.
 
 ```blood
+fn meshes_change() -> bool { true }
 fn meshes(_level: u32) -> Vec<kit.Mesh> { [kit.Mesh.new()] }
 ```
 
