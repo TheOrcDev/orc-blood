@@ -89,6 +89,7 @@ test "what is asked for stands on one line, and stays the same while it waits" {
 }
 test "what is wrong is told, and the first thing first" {
     assert talk("the baker").question().starts_with("wrong The name of a person")
+    assert talk("the\nwrong baker").question().contains("\"the wrong baker\" has something else.\n")
     let t = talk("baker")
     t.ask("bread", "Any?", " \n")
     t.ask("no such name", "Any?", "None.")
@@ -123,10 +124,22 @@ test "an answer that came before its breath was over is in the save, too" {
     let three = talk_from(save_of(two))
     assert three.runs(600).is_none() && three.line() == "Here." && three.voiced()
 }
+test "an answer in a save is read as strictly as one from outside" {
+    let one = asked_baker()
+    one.told("answer baker 1 Here.")
+    let text = save_of(one)
+    assert text.contains("b.came Here.")
+    // too long to be one: nothing of the save is taken
+    assert talk_from(std.text.replace(text, "b.came Here.", "b.came ${std.text.repeat("a", 601)}")) == talk("baker")
+    // only spaces: as good as an answer without words
+    let two = talk_from(std.text.replace(text, "b.came Here.", "b.came    "))
+    assert two.runs(60) == .Some((42, "One loaf."))
+    assert !two.voiced()
+}
 test "a save that isn't whole changes nothing" {
     let text = save_of(asked_baker())
     let fresh = talk("baker")
-    for (from, to) in [("b.id 1", "b.id -1"), ("b.waits true", "b.waits 1"), ("b.since 0", "b.since 541"), ("b.moment bread", "b.moment no name"), ("b.written One loaf.", "b.written "), ("b.voiced false", "b.voice false"), ("b.knows ", "b.knows a  b"), ("b.knows ", "b.knows a a")] {
+    for (from, to) in [("b.id 1", "b.id -1"), ("b.waits true", "b.waits 1"), ("b.since 0", "b.since 541"), ("b.moment bread", "b.moment no name"), ("b.written One loaf.", "b.written "), ("b.written One loaf.", "b.written    "), ("b.id 1", "b.id 0"), ("b.voiced false", "b.voice false"), ("b.knows ", "b.knows a  b"), ("b.knows ", "b.knows a a")] {
         assert text.contains(from)
         assert talk_from(std.text.replace(text, from, to)) == fresh
     }

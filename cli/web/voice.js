@@ -7,13 +7,15 @@
 
 /** Steps until the pretended voice answers. Counted in steps, so that a play is the same every time. */
 export const SOON = 60;
+/** Letters that an answer may have, as in kit/talk.blood. A longer one is none: the written line comes at once, and not after nine seconds. */
+const LONGEST = 600, long = (text) => [...text].length > LONGEST;
 /** So many people may wait for an answer at once. */
 const MOST = 16;
 const isName = (x) => typeof x === 'string' && /^[A-Za-z0-9_.]{1,64}$/.test(x);
 
 export const VOICES = {
   /** Says the written line and that it only pretends: no key, no net, no cost, the same every time. */
-  pretend: (ask, game) => { const due = game.steps + SOON; return { answer: () => (game.steps >= due ? `${ask.line} (pretended)` : undefined) }; },
+  pretend: (ask, game) => { const due = game.steps + SOON; const text = `${ask.line} (pretended)`; return { answer: () => (game.steps < due ? undefined : long(text) ? ask.line : text) }; },
   /** Never answers: the written line comes when the person's patience is over. */
   silent: () => ({ answer: () => undefined }),
   /** There is no voice, and the game knows it at once: written lines only. So it is in a published game. */
@@ -51,17 +53,19 @@ export function readAsks(text) {
 }
 
 /** Between a game and its voice. A question is known by its whole line: one that is gone, because the player asked something else or
- *  began anew, is let go, and what still comes for it reaches nobody. */
+ *  began anew, is let go, and what still comes for it reaches nobody. One that still stands there after its answer was handed over is asked once more:
+ *  the game began anew in that very step. After that the answers surely don't get where they belong, and `strict`, for the tools, says so. */
 export class Talks {
-  constructor(game, voice) { this.game = game; this.voice = voice; this.open = new Map(); this.asked = new Set(); }
+  constructor(game, voice, strict = false) { this.game = game; this.voice = voice; this.strict = strict; this.open = new Map(); this.asked = new Set(); }
   /** Just before a step: hands over what has come. */
   before() {
     for (const o of this.open.values()) {
       if (o.told) continue;
-      const text = o.from.answer();
-      if (text === undefined) continue;
+      const came = o.from.answer();
+      if (came === undefined) continue;
+      const text = came.replace(/\s+/g, ' ').trim();
       o.told = true;
-      this.game.tell(`answer ${o.ask.who} ${o.ask.id}${text ? ` ${text.replace(/\s+/g, ' ')}` : ''}`);
+      this.game.tell(`answer ${o.ask.who} ${o.ask.id}${text && !long(text) ? ` ${text}` : ''}`);
     }
   }
   /** Just after a step: what is new is asked for. */
@@ -70,8 +74,16 @@ export class Talks {
     if (!text && !this.open.size) return;
     const now = new Map(readAsks(text).map((a) => [a.line, a.ask]));
     for (const [line, o] of this.open) if (!now.has(line)) { o.from.stop?.(); this.open.delete(line); }
-    for (const [line, ask] of now) if (!this.open.has(line)) this.asked.add(JSON.stringify([ask.who, ask.moment, ask.knows]));
-    for (const [line, ask] of now) if (!this.open.has(line)) this.open.set(line, { ask, from: this.voice(ask, this.game), told: false });
+    for (const [line, ask] of now) {
+      const had = this.open.get(line);
+      if (had && !had.told) continue;
+      if (had?.again) {
+        if (this.strict) throw Error(`${ask.who} asks, and the answers don't reach them`);
+        continue;
+      }
+      this.asked.add(JSON.stringify([ask.who, ask.moment, ask.knows]));
+      this.open.set(line, { ask, from: this.voice(ask, this.game), told: false, again: !!had });
+    }
   }
   end() { for (const o of this.open.values()) o.from.stop?.(); this.open.clear(); }
 }
