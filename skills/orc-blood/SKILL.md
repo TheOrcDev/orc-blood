@@ -55,7 +55,7 @@ cd my-game
 - `npm install -g ./orc-blood/cli` makes the command `orc`, as it is called from here on. Without it write `node PATH/orc-blood/cli/orc.mjs`.
 - `space` is Slipstream (ship flying through gates). `arena` is Sun Court (fox running over a court and jumping beams). Pick the nearer one and make it your own; there is no empty starter. Both bring the same engine, including skeleton figures.
 - Make the game in a folder of its own, never inside the engine's repo.
-- Write in `game/`, `assets/`, `plays/`, `models/` and `art/`. Leave `engine/` and `game/web.blood` alone.
+- Write in `game/`, `assets/`, `plays/`, `models/`, `art/` and, for people who talk, `talk/`. Leave `engine/` and `game/web.blood` alone.
 - A starter is a whole game with its models and plays. Before changing rules, let go of what isn't yours: `AGENTS.md` says how under "Make the starter your own" (`orc play --forget plays/*.play` first, never edit `plays/kept.json`).
 
 ## The commands
@@ -121,4 +121,5 @@ No native desktop runner ships yet (today `orc` runs games in its WebGPU browser
 | Visual quality bar, `orc make`, `orc move`, `sculpt.mjs`, lighting presets | [references/looks.md](references/looks.md) (in-game: `engine/docs/looks.md`, and `engine/docs/models.md` for `orc make` and `orc move`) |
 | Whole minimal `kit.Game` example | [examples/minimal-game.blood](examples/minimal-game.blood) (in-game: `engine/kit/example/game/game.blood`) |
 | Sounds made in code: a motor, a pan, a bowl that fills, music that follows | [examples/live-sound.blood](examples/live-sound.blood), played by [examples/live-sound.play](examples/live-sound.play) |
+| A person who talks, with a card of her own: a ferrywoman at night, three questions and what follows from them | [examples/talking-person.blood](examples/talking-person.blood), her card [examples/talking-person.card.json](examples/talking-person.card.json), played by [examples/talking-person.play](examples/talking-person.play). In a game the card lies in `talk/runa.json` (in-game: `engine/kit/README.md`, "People who talk") |
 | Example `.play` script | [examples/win.play](examples/win.play) (`orc help play`) |
