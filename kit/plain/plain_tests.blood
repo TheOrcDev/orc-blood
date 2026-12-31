@@ -1780,7 +1780,8 @@ test "part visibility splits the camera draw but keeps a shadow, and cloaks join
     }
     assert s.p.wrong.is_empty() && camera == 6 && panes == 3 && shadows >= 3
     assert s.cast.looks[13] == 3.0 && s.cast.looks[20] == 1.0 && s.cast.looks[21] == 0.0
-    // A cloak alone, in painted light. Neither it nor the two unseen actors need an opaque pass.
+    // A cloak alone, in painted light. Neither it nor the two unseen actors need an opaque pass. These posts have boxes, so the one far away is left out.
+    let t = posts(false)
     let lone = kit.Picture.new()
     lone.camera = kit.camera(kit.vec3(0.0, 1.0, 5.0), kit.UP, 50.0)
     lone.painted_light = true
@@ -1791,7 +1792,7 @@ test "part visibility splits the camera draw but keeps a shadow, and cloaks join
     a.opacity = 1.0
     a.jump_to(kit.RIGHT.times(100.0))
     lone.actor(a)
-    let used = of(s.shows(move lone), 13)
+    let used = of(t.shows(move lone), 13)
     assert !used.any { w => w[0] == OWN_LIGHT + FIGURE_PIPELINES || w[0] == FIGURE_PIPELINES + 1 }
     assert used.any { w => w[0] == OWN_LIGHT + FIGURE_PIPELINES + 5 }
     let bad = kit.Picture.new()
