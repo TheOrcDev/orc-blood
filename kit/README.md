@@ -22,6 +22,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `stance.blood` | Crouch, crawl and squeeze through gaps | `kit.Posture`, `kit.Stance`, `kit.stance()`, `stance.fits`, `stance.fits_on`, `stance.step`, `stance.step_on`, `stance.eye_high()` |
+| `vehicle.blood` | Driving on roads and hills | `kit.Vehicle`, `kit.VehicleHit`, `kit.vehicle(at, size)`, `car.step`, `car.step_on`, `car.body()`, `car.wheels()`, `car.seen_at`, `car.seen_turn` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
@@ -29,6 +30,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
+| `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
@@ -42,6 +44,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `panel3d.blood` | Buttons on a sign | `kit.Panel3d`, `kit.PanelHit`, `kit.PanelButton`, `kit.panel3d(at, turn, wide, high)`, `panel.button`, `panel.set_label`, `panel.set_enabled`, `panel.hit`, `panel.step`, `panel.draw` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
+| `weather.blood` | Rain, snow, wind and storms | `kit.WeatherKind`, `kit.Weather`, `kit.weather(seed)`, `sky.set(kind, steps)`, `sky.step()`, `sky.apply(mut p, focus)` |
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)`, `p.words.tap(.Bottom, 0.0, 6.0, 40.0, 10.0, ASK, "Ask")` for a button, `p.words.field(..)` for a line to type into |
 | `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
@@ -87,6 +90,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **The walker is a ball** of radius 0.4 m that stands on its feet. It goes up and down steps of up to 0.2 m (half its radius) by itself, stands still on slopes of up to 45 degrees, and doesn't feel a ceiling higher than 0.8 m.
 - **Nothing is too thin or too fast (continuous collision detection / CCD)**: the walker, `kit.slide` and `kit.ray(..).first_ball` sweep the whole way as a sphere, so they pass through nothing that stands still, and no lift carries anybody through a wall. Only something that moves by itself more than a radius in a step (24 m/s) can jump over a walker that isn't standing on it.
 - Rays and moving balls skip solids out of reach and take the first in the list on a tie.
+- **Tight rooms**. Set `eye.lift = 1.5` on a follow camera before `eye.jump_to(feet, walls)`. When a wall comes close it moves over the right shoulder, rises by up to 1.5 metres and looks down. A low ceiling limits the rise. Use the same walls and ceilings in `step`, leaving out small loose things. The default is zero. The most it can rise is six metres.
 - **The camera needs the solids at once**: `kit.follow(feet, level)`, and `eye.jump_to(feet, level)` after somebody was put elsewhere. So not even the first picture is behind a wall.
 - **Camera shots don't know the walls**: `kit.shots()` takes no solids. The path of a shot and every glide (`glide_in`, `out`, `land`, `skip`) go straight through what stands there, and a glide between two opposite views swings round the subject in an arc. Lay them where there is room. Indoors, cut: `glide_in: 0`, `out: 0`, no `land`, `skip(0)`.
 - **A glide back keeps the side on which it began to swing.** If the game's camera turns past the opposite side meanwhile, the view goes the long way round, more than half a turn. Hold the game's camera still during the glide, or cut.
@@ -240,6 +244,17 @@ if ledge.active() {
 
 Use `grip_at` for the hands and face away from `wall_normal`. The feet ease into place after a catch. A rim that moves or vanishes is let go. Press forward to climb, or jump sideways or back to leave the rim.
 
+## Driving
+
+Start with `let car = kit.vehicle(at, kit.vec3(1.9, 1.3, 4.2))`. The place is under the middle of the chassis. The size gives width, height and length in metres. Brake to a stop and keep braking to reverse. The handbrake lets the tyres slide. Grip affects braking and sideways slip. A lift carries a car up, but a moving deck does not carry it sideways. The suspension can climb a low kerb, up to about half a metre for this car. A lower car needs a lower kerb. To stop this car, make a barrier at least 0.6 m high.
+
+```blood
+let hit = car.step(throttle, steer, handbrake, level)
+if hit.bumped && hit.impact_speed > 6.0 { crashed = true }
+```
+
+For a mesh or heightfield add it last with `car.step_on`. Use `car.wheels()` to lay tracks. Draw a model with its origin at the bottom, at `car.seen_at(p.between)` with `car.seen_turn(p.between)`.
+
 ## Ground made of triangles
 
 Build a collider once from numbers in the game. Keep it alongside the list of solids for walls, lifts and other things that move. The collider uses world coordinates, in metres. Drawing it is up to the game. Reading a model from a file in a step would make a replay depend on that file.
@@ -278,6 +293,10 @@ A locked door needs `unlock()` or enough damage to spend a positive `lock_hp`. A
 For a shut, unlocked door use `let .Some(handle) = kit.pull_door(door, kit.degrees(90.0), 32.0) else { return }`. Keep this handle in the game and use its solid for the moving leaf. For a drawer use `kit.pull_drawer(shut, travel, kg)`, with the solid where it starts and the vector to the open end. Give a weight over 0 and up to 1000 kg, a door 0.1 to 4 m wide with a swing of 0.01 radians to half a turn, or a slide of 0.01 to 4 m. Both give `.None` for a bad stroke or weight.
 
 A pull adds a share of the whole stroke. Use `handle.pull(1.0)` to open all the way or `handle.pull(-1.0)` to shut. Call `handle.drop()` to leave it where it is. Call `let blocked = handle.step([hero])` each step. If a walker blocks the way it returns `true` and ends the pull. The handle stays put until the next pull. It checks only the walkers' balls. A ball of radius 0.4 m reaches 0.8 m above the feet, so a higher drawer can pass over it. For a wall or a chest in the way, give the handle a shorter stroke. Replace the old solid with `handle.solid()`. The share open, `handle.open()`, runs from 0 to 1.
+
+### Looking at a thing in the hand
+
+Keep `view: kit.Inspect` in the game. Start with `kit.inspect(0.5, true)`. Weight runs from 0 for light to 1 for heavy. Set the second argument for flat things to tip them a little away from the light. Call `g.view.step(i.now, i.holds(TURN), i.pressed(HOME))` each step. Use `.Look` for the mouse. Turn while held and use the wheel to zoom. Home puts it back by the short way. In draw, `let (turn, zoom) = g.view.seen(p.between, p.calm)` gives the turn relative to the camera and the scale from 0.5 to 2.6. Place the thing ahead of `p.camera.at` and turn it by `turn.then(p.camera.turned_as())`. While holding it, leave the look out of the camera's step or the room will turn too.
 
 ## Locks
 
@@ -322,7 +341,7 @@ let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
 
 ## People who talk
 
-A person has a written line for each answer, and that line is what the game stands on. A voice from outside may say it in other words. If there is none, or it is late, the written line is said, so every game with people can be played by everybody. A new game has a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A real one speaks only in `orc open`, on your own computer, see "A real voice" below. A published game has the written lines.
+A person has a written line for each answer, and that line is what the game stands on. A voice from outside, an AI model, may say it in other words. All of it is text for the screen, nothing is spoken aloud. If there is no voice, or it is late, the written line is said, so every game with people can be played by everybody. A new game has a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A real one speaks only in `orc open`, on your own computer, see "A real voice" below. A published game has the written lines.
 
 ```blood
 // in the game: `baker: kit.Talk`, and in `start`: `baker: kit.talk("baker")`
@@ -548,7 +567,7 @@ In each step compare `panel.step(aim, 3.0, level, press, prev, next)` with `.Som
 
 ## Several fingers
 
-`.thumbs([JUMP, FIRE])` puts a stick (when actions use the directions of the pad) and a key for each of these actions on a phone's screen, the first the largest, six at most. A key shows its action's name, so call it `jump` and not `key_3`. With `.mouse(.Look)` a finger beside them turns the view. While the stick and keys are up, Controls sits on the right edge below the top corner. Keep words out of its way (18 to 30 units down) and out of the lower corners. Give `begin` (in a `.mouse(.Look)` title that begins on a click) and a restart a key, too. `.touch()` may stand beside it: a finger beside the stick and keys aims and is `Mouse0`, also while another thumb plays. `orc see` doesn't show the stick and the keys. The stick and a key were tried on one real phone, the finger that turns the view only in a browser that plays a phone.
+`.thumbs([JUMP, FIRE])` puts a stick (when actions use the directions of the pad) and a key for each of these actions on a phone's screen, the first the largest, six at most. The stick takes every finger that comes down on the left half below the top. A game that aims there gives each of its directions a key, too, as `.thumbs([RIGHT, LEFT, FIRE])`: then no stick comes, and the whole picture beside the keys takes aim. A key shows its action's name, so call it `jump` and not `key_3`. With `.mouse(.Look)` a finger beside them turns the view. While the stick and keys are up, Controls sits on the right edge below the top corner. Keep words out of its way (18 to 30 units down) and out of the lower corners. Give `begin` (in a `.mouse(.Look)` title that begins on a click) and a restart a key, too. `.touch()` may stand beside it: a finger beside the stick and keys aims and is `Mouse0`, also while another thumb plays. `orc see` doesn't show the stick and the keys. The stick and a key were tried on one real phone, the finger that turns the view only in a browser that plays a phone.
 
 ## A notch, a home bar and a crash
 
@@ -762,6 +781,10 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Plants:** a hedge that is only a box with a pattern has the outline of a box. Make a rough body and grow leaves on it, both in `meshes`: `let body = ..` and `kit.leaves_on(body, kit.Leaf { long: 0.25, many: 60.0 }, 7)`. Draw the body with `stuff: .Leaves` in a dark green, the leaves at the same place with `stuff: .Leaves`, `thin: true`, `color: kit.rgb(0xFFFFFF)` and `casts: false`: the body throws the shadow, and the sun shines through the leaves. `kit.ivy_along(mut m, path, out, leaf, seed)` grows ivy along a wall, `kit.tuft(..)` grass in a joint or on a meadow. A leaf is two triangles (`fine: true` makes it four, rounder, for what stands right in front of the camera), and one call grows at most 200,000 of them. So make a second mesh for what is far away, with leaves twice as long and a fifth as many, and make a long hedge out of several pieces, so that those out of sight cost less.
 
+**Weather.** Start with `let sky = kit.weather(seed)`. Set `sky.set(.Storm, kit.steps_of(15.0))` once and call `sky.step()` every step. `sky.thunder` lasts one step. Use `.Clear`, `.Overcast`, `.Rain`, `.Storm`, `.Snow` or `.Blizzard`. In draw, after daylight and the camera, use `let at = p.camera.at` and `sky.apply(mut p, at)`. Set `sky.ground_level` to the height of the floor. `apply` keeps a wet floor and wind already set. Clouds dim the sun and stars and soften shadows. Over a painted sky set `p.painted.mix = 1.0 - sky.cloudy`, or one sees neither the clouds nor the lightning. Calm pictures have fewer drops or flakes and no flash. Rain and snow fall through roofs, so indoors skip `apply` or set `rain` and `snow` to zero on a copy. From the first drops a wet floor costs what the section 'What these two cost' describes.
+
+For rain alone use `p.precipitation(seed, .Rain, at, kit.vec3(16.0, 10.0, 16.0), 400, sky.wind, kit.rgb(0xBECFE0))`. The box may follow the camera.
+
 **Wind:** `p.wind = kit.Wind { way: kit.vec3(0.9, 0.0, -0.4), strong: 0.6 }` lets gusts run through everything that has a `sway`: so many metres its loosest twig goes when `strong` is 1. 0.1 to 0.15 for grass and ferns, 0.25 for an oak, 0.6 for a birch. Shadows of the sun and of lamps sway along. What sways little sways fast, as on real plants: grass 1.4 times a second, a tree with 0.25 half as often, one with 0.5 every three and a half seconds. Each plant and each branch has a time of its own, and the graphics card works it out, not the game. Which part moves how much stands in the shape:
 - `kit.tuft(..)` says it by itself. `kit.leaves_on(..)` and `kit.ivy_along(..)` don't: they stand still.
 - An own shape: `m.blown(corner, bend, loose, cluster, flutter)`. `bend` is how far the corner goes along when the whole plant leans, 0 at the ground and 1 at the farthest tip. `loose` is how much it swings with its own branch, 0 where that leaves the trunk; `cluster` is the branch's number, below 64. `flutter` is for the tips of leaves. All but the number go from 0 to 1.
@@ -803,7 +826,7 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 
 **Painted light:** `p.painted_light = true` lights things as a painter lays it on: a warm side, a cool side and a soft edge between them. It pays where matt things fill the picture and the light costs the card most (`orc speed` says so), as in a meadow, a wood or a toy village, and what it costs is gloss, fine relief, the grain of plain paint and the darkest corners: between blades of grass and under animals it gets lighter. Leave it off for wet stone, leather and rooms that live from deep shade.
 - What is smooth, wet or metal keeps the usual light, and so do glass, water and sprites. Shadows, clouds and haze work as before. Lamps light painted things with their colour and shadow, but without the bright gleam on the ground below them.
-- It is off unless a game asks, may change from one picture to the next, and changes nothing but the picture. Compare both with `orc see` before you choose.
+- It is off unless a game asks, and changes nothing but the picture. It has shaders of its own. A game whose first picture asks for it opens with them. If a later picture is the first to ask, or the picture of a loaded save, they are made beside the game, which can take several seconds on somebody's first visit: until all are there it goes on in the light it had, and then it changes in one picture. After that it may change from one picture to the next. `orc see` and films always show the light that was asked for. Compare both with `orc see` before you choose.
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). It is only a picture: whoever falls in is the game's business.
 

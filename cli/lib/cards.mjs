@@ -74,7 +74,9 @@ export function readCard(game, who) {
   if (!problems.length) for (const [name, m] of Object.entries(moments)) {
     // a person remembers eight things at once, and these are the longest
     const knows = Object.keys(remembers).sort((a, b) => Buffer.byteLength(remembers[b]) - Buffer.byteLength(remembers[a])).slice(0, 8), { system } = prompt(card, m, { said: '', knows }), bytes = Buffer.byteLength(system);
-    if (bytes > MOST_TOLD - MOST_ROOM) no(`all that is told for the moment "${name}" has ${bytes} bytes, and ${MOST_TOLD - MOST_ROOM} is the most`, 'Each word is paid for with every answer. Shorten "speaks", "samples" or "may".');
+    // what is typed lives from what was said before, so it needs that room; a ready question gets by without
+    const most = m.free ? MOST_TOLD - MOST_ROOM : MOST_TOLD;
+    if (bytes > most) no(`all that is told for the moment "${name}" has ${bytes} bytes, and ${most} is the most`, 'Each word is paid for with every answer. Shorten "speaks", "samples" or "may".');
   }
   return { card: problems.length ? null : card, problems };
 }
