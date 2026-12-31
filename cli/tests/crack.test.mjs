@@ -690,3 +690,18 @@ test('12. A blow lands near where it was meant, also in the corners of a pane', 
     assert.ok(worst < 0.165, `seed ${seed}: a blow may land ${(worst * 100).toFixed(1)} cm away`);
   }
 });
+
+test('13. A model just below the limit of triangles, every corner its own, is cut and not too much for one call', () => {
+  const A = 170, B = 171, positions = [], normals = [], indices = [];
+  const place = (i, j) => { const u = i / A * 2 * Math.PI, v = j / B * Math.PI; return j === 0 ? [0, 0.3, 0] : j === B ? [0, -0.3, 0] : [Math.sin(v) * Math.cos(u) * 0.3, Math.cos(v) * 0.3, Math.sin(v) * Math.sin(u) * 0.3]; };
+  // no two corners have the same normal, so none can be shared
+  const corner = (p) => { const l = Math.hypot(...p), e = indices.length * 1e-6; indices.push(indices.length); positions.push(...p); normals.push(p[0] / l + e, p[1] / l, p[2] / l); };
+  for (let j = 0; j < B; j++) for (let i = 0; i < A; i++) {
+    const [p, q, r, s] = [place(i, j), place((i + 1) % A, j), place((i + 1) % A, j + 1), place(i, j + 1)];
+    if (j > 0) for (const c of [p, q, r]) corner(c);
+    if (j < B - 1) for (const c of [p, r, s]) corner(c);
+  }
+  const ball = buildGlb({ meshes: [{ name: 'ball', positions: new Float32Array(positions), normals: new Float32Array(normals), uvs: new Float32Array(indices.length * 2), indices: new Uint32Array(indices) }], nodes: [{ name: 'ball', mesh: 0 }] });
+  assert.ok(indices.length > 170000 && indices.length / 3 < 60000);
+  assert.equal(cracked(ball, { as: 'stone', pieces: 2 }).bits.pieces.length >= 2, true);
+});

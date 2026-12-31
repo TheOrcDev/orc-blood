@@ -19,6 +19,8 @@ const no = (what, fix) => Object.assign(stopped(what, fix), { what });
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a) => Math.hypot(a[0], a[1], a[2]);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const mixed = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+// one by one, for a list of 100,000 is too long for one call of Math.min
+const lowest = (l) => l.reduce((a, b) => Math.min(a, b), Infinity), highest = (l) => l.reduce((a, b) => Math.max(a, b), -Infinity);
 export const dice = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
 // ---- reading: every triangle where its node puts it. at: the places, joined where they are the same. A triangle: { v: three of them, n, uv, m: material, cut: -1 }
@@ -171,7 +173,7 @@ export function boxOf(points) {
     for (let k = 0; k < 3; k++) { const [x, y] = [c[i][k], c[j][k]]; c[i][k] = co * x + si * y; c[j][k] = co * y - si * x; }
     for (let k = 0; k < 3; k++) { const [x, y] = [w[i][k], w[j][k]]; w[i][k] = co * x + si * y; w[j][k] = co * y - si * x; }
   }
-  const spread = (axes) => { const lo = axes.map((a) => Math.min(...points.map((p) => dot(p, a)))), hi = axes.map((a) => Math.max(...points.map((p) => dot(p, a)))); return { axes, lo, hi, room: hi.reduce((s, x, i) => s * Math.max(1e-6, x - lo[i]), 1) }; };
+  const spread = (axes) => { const lo = axes.map((a) => lowest(points.map((p) => dot(p, a)))), hi = axes.map((a) => highest(points.map((p) => dot(p, a)))); return { axes, lo, hi, room: hi.reduce((s, x, i) => s * Math.max(1e-6, x - lo[i]), 1) }; };
   let [x, y] = [unit(w[0]), unit(w[1])];
   const own = spread([x, y, cross(x, y)]), plain = spread([[1, 0, 0], [0, 1, 0], [0, 0, 1]]), { axes, lo, hi } = plain.room <= own.room * 1.02 ? plain : own;
   const at = [0, 1, 2].map((k) => axes.reduce((s, a, i) => s + a[k] * (lo[i] + hi[i]) / 2, 0));
@@ -397,7 +399,7 @@ function written(glb, whole, bits, lines, kind, same = { bits: [], lines: [] }) 
     return { primitives: [...by].sort((a, b) => a[0] - b[0]).map(([material, list]) => {
       const known = new Map(), rows = [], order = [];
       for (const t of list) for (let k = 0; k < 3; k++) { const row = [...t.places[k], ...unit(t.n[k]), ...t.uv[k]].map(Math.fround), key = row.join(); let i = known.get(key); if (i === undefined) { i = rows.length; known.set(key, i); rows.push(row); } order.push(i); }
-      const lo = [0, 1, 2].map((c) => Math.min(...rows.map((x) => x[c]))), hi = [0, 1, 2].map((c) => Math.max(...rows.map((x) => x[c])));
+      const lo = [0, 1, 2].map((c) => lowest(rows.map((x) => x[c]))), hi = [0, 1, 2].map((c) => highest(rows.map((x) => x[c])));
       const add = (from, type, more = {}) => { accessors.push({ bufferView: cornerView, byteOffset: cornersLong + from, componentType: 5126, count: rows.length, type, ...more }); return accessors.length - 1; };
       const attributes = { POSITION: add(0, 'VEC3', { min: lo, max: hi }), NORMAL: add(12, 'VEC3'), TEXCOORD_0: add(24, 'VEC2') }, small = rows.length < 65535, raw = Buffer.from((small ? new Uint16Array(order) : new Uint32Array(order)).buffer);
       cornerRows.push(Buffer.from(new Float32Array(rows.flat()).buffer)); cornersLong += rows.length * 32;
@@ -432,8 +434,8 @@ function closedFlat(net) {
     n = unit(n);
     const d = l.map((v) => dot(net.at[v], n));
     // flat for its own size: a hole in a bulging side isn't, however small it is beside the whole
-    const reach = Math.max(...[0, 1, 2].map((k) => Math.max(...l.map((v) => net.at[v][k])) - Math.min(...l.map((v) => net.at[v][k]))));
-    if (Math.max(...d) - Math.min(...d) > reach * 0.01) continue;
+    const reach = Math.max(...[0, 1, 2].map((k) => highest(l.map((v) => net.at[v][k])) - lowest(l.map((v) => net.at[v][k]))));
+    if (highest(d) - lowest(d) > reach * 0.01) continue;
     const u = unit(cross(Math.abs(n[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], n)), w = cross(n, u);
     for (const v of covered([l], (i) => [dot(net.at[i], u), dot(net.at[i], w)])) net.tris.push({ v, n: [n, n, n], uv: v.map((i) => [dot(net.at[i], u), dot(net.at[i], w)]), m: -2, cut: -1 });
   }
@@ -443,9 +445,9 @@ function thickened(net, thick) {
   const lean = net.at.map(() => [0, 0, 0]), many = net.at.length, rim = openEdges(net.tris);
   for (const t of net.tris) { const [a, b, c] = t.v.map((v) => net.at[v]), n = cross(sub(b, a), sub(c, a)); for (const v of t.v) lean[v] = lean[v].map((x, k) => x + n[k]); }
   for (let i = 0; i < many; i++) net.at.push(net.at[i].map((x, k) => x - unit(lean[i])[k] * thick));
-  net.tris.push(...net.tris.map((t) => ({ v: [t.v[0], t.v[2], t.v[1]].map((v) => v + many), n: [t.n[0], t.n[2], t.n[1]].map((n) => n.map((x) => -x)), uv: [t.uv[0], t.uv[2], t.uv[1]], m: t.m, cut: -1 })));
+  net.tris = net.tris.concat(net.tris.map((t) => ({ v: [t.v[0], t.v[2], t.v[1]].map((v) => v + many), n: [t.n[0], t.n[2], t.n[1]].map((n) => n.map((x) => -x)), uv: [t.uv[0], t.uv[2], t.uv[1]], m: t.m, cut: -1 })));
   for (const [a, b] of rim) for (const v of [[b, a, a + many], [b, a + many, b + many]]) { const [p, q, r] = v.map((i) => net.at[i]), n = unit(cross(sub(q, p), sub(r, p))); net.tris.push({ v, n: [n, n, n], uv: [[0, 0], [0, 0], [0, 0]], m: -2, cut: -1 }); }
-  for (let k = 0; k < 3; k++) { net.lo[k] = Math.min(...net.at.map((p) => p[k])); net.hi[k] = Math.max(...net.at.map((p) => p[k])); }
+  for (let k = 0; k < 3; k++) { net.lo[k] = lowest(net.at.map((p) => p[k])); net.hi[k] = highest(net.at.map((p) => p[k])); }
 }
 
 /** The pieces of a .glb: { glb, bits: { kind, pieces, joints, sets }, said }. Throws with what is wrong and what to do. */
