@@ -2130,7 +2130,7 @@ fn brushed(s: Surface, place: vec3f, shade: f32, flat_: vec3f, turn: f32) -> vec
   let edge = warm * (1.0 - warm) * 4.0;
   let sunny = sun.sun_light.rgb / PI;
   let cool = ambient_from(vec3f(0.0, 1.0, 0.0)) * mix(vec3f(0.84, 0.93, 1.22), vec3f(1.0), warm) * (0.80 + 0.20 * s.normal.y) * mix(0.62, 1.0, s.occlusion);
-  // lamps reach as far and grow as bright as in `lit`, with the same soft edge as the sun
+  // lamps reach as far as in `lit`, with the same soft edge as the sun
   var given = vec3f(0.0);
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
@@ -2142,8 +2142,9 @@ fn brushed(s: Surface, place: vec3f, shade: f32, flat_: vec3f, turn: f32) -> vec
     let side = smoothstep(-0.14, 0.92, dot(s.normal, way / max(far, 0.001)));
     if (left > 0.0 && side > 0.0) { given += light.rgb * (left * left / (far * far + light.w * light.w + 0.15) * lamp_shadow(i, place, flat_, turn) * side / PI); }
   }
-  given = mix(given, vec3f(dot(given, vec3f(0.33))), 0.42);
-  given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.34;
+  // in `lit` much of a lamp's spot on matt ground is gloss. Here paint has to show it: twice the light, more of its colour, a higher end
+  given = mix(given, vec3f(dot(given, vec3f(0.33))), 0.15) * 2.0;
+  given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.8;
   return s.albedo * (sunny * warm * 0.92 + cool * (1.0 - 0.25 * warm) + sunny * vec3f(1.05, 0.70, 0.52) * edge * 0.07 + given * mix(1.0, s.occlusion, 0.7));
 }
 
@@ -2213,6 +2214,8 @@ fn light_at(p: Point) -> vec4f {
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
   var made = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
+  // painted light: matt things without relief, and without the grain that nothing but plain paint and single leaves have
+  let matt = frame.eye.w > 0.5 && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5;
   // a picture of its stuff, if there is one, or else a pattern
   let picture_of = frame.laid[min(kind, 15u)];
   let is_laid = !painted_on && picture_of.x > 0.0;
@@ -2229,7 +2232,7 @@ fn light_at(p: Point) -> vec4f {
     made.rough = on.rough - 0.6 + 0.4 * (1.0 - on.open);
     made.metal = select(1.0, on.metal, kind == METAL || kind == RUST);
     lean = on.lean;
-  } else if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x == BOX || p.kind.x == CYLINDER), near, fine, frame.right.w > 0.0); }
+  } else if (!painted_on && !(matt && (kind == 0u || kind == LEAF))) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x == BOX || p.kind.x == CYLINDER), near, fine, frame.right.w > 0.0); }
   // end: surface patterns
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
@@ -2241,7 +2244,7 @@ fn light_at(p: Point) -> vec4f {
   // `n` leans already where a picture has said how
   let even = vec4f(select(n, normalize(p.normal), painted_on), select(0.3, 1.4, kind == GRASS));
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
-  else if (!painted_on && frame.right.w > 0.0 && !(frame.eye.w > 0.5 && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5)) { n = bumped(n, across, down, by_x, by_y); }
+  else if (!painted_on && frame.right.w > 0.0 && !matt) { n = bumped(n, across, down, by_x, by_y); }
 
   // the last slope is taken, and the lamps needn't be worked out for what is thrown away
   // mask test

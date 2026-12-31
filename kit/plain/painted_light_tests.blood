@@ -25,4 +25,6 @@ test "whatever has the usual light asks first whether it is painted" {
     // lamps reach painted things, with their shadows
     let at = THING_WGSL.find("fn brushed(") ?? 0
     assert THING_WGSL[at..].contains("lamp_shadow(i, place, flat_, turn) * side")
+    // stuffs keep their patterns; only the grain of plain paint and of single leaves isn't worked out
+    assert THING_WGSL.contains("!(matt && (kind == 0u || kind == LEAF))")
 }

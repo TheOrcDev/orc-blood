@@ -304,9 +304,9 @@ pub struct Picture {
     pub wind: Wind = Wind {}
     /// The game's own sky, where `about` names a picture with `.sky(..)`: turned, exchanged, faded out.
     pub painted: Painted = Painted {}
-    /// Light as a painter lays it: a warm side, a cool side and a soft edge between them. It saves the graphics card up to a third of the light's
-    /// work where matt things fill the picture, and gives up gloss, fine relief and the darkest corners for it. Smooth, wet and metal
-    /// things keep the usual light. See "Painted light" in README.md.
+    /// Light as a painter lays it: a warm side, a cool side and a soft edge between them. It saves the graphics card
+    /// work where matt things fill the picture, and gives up gloss, fine relief, the grain of plain paint and the darkest corners for it.
+    /// Smooth, wet and metal things keep the usual light. See "Painted light" in README.md.
     pub painted_light: bool = false
     /// Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })`. Without a sun there are none.
     pub cloud_shade: Option<CloudShade> = .None
