@@ -19,7 +19,7 @@ test "each place of the shader that harm changes is there exactly once" {
 }
 /// Its own numbers, of shaders, groups and pipelines.
 priv fn is_of_harm(id: u32) -> bool { let n = id % OWN_LIGHT ; n >= HARM_SHADERS && n < HARM_PIPELINES + 4 }
-priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 150>30 151>300 152>45 153>315 90150>90030 90151>90300 90152>90045 90153>90315 144>3 145>884\n") }
+priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884\n") }
 test "a game that doesn't say `harms` has nothing of it, and hears what to write when a thing is harmed" {
     for level in 0..3u32 {
         let p = Painter.new(level)
@@ -42,6 +42,13 @@ test "one that says it draws its first picture first, and has the shaders made b
     let all = painted(mut p, both_boxes(), 640, 360)
     assert of(all, OP_PIPELINE).is_empty() && lines(p) == 0 && p.wrong.is_empty()
     assert ([c.words[0] for c in all if c.code == OP_USE_PIPELINE]).contains(HARM_PIPELINES)
+}
+test "the shader that draws a harmed thing meanwhile takes the row off its roughness, and only in a game with harm" {
+    assert THING_WGSL.split(ROW_AT).len() == 2
+    assert harm_shader().contains(ROW_OFF) && !harm_shader().contains(ROW_AT)
+    let (plain_, with) = (Painter.new(1), Painter.new(1))
+    with.has_harms()
+    assert plain_.thing_text() == THING_WGSL && with.thing_text().contains(ROW_OFF) && !with.thing_text().contains(ROW_AT)
 }
 test "what the first picture shows harmed is made at once" {
     let p = ready_for_harm(1)

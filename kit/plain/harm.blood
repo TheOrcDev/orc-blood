@@ -4,17 +4,17 @@ namespace plain
 
 /// The first is made at once, for what the game's first picture shows harmed. The second is made beside the game, and until it is there the
 /// thing is drawn as it was made.
-priv const HARM_SHADERS: u32 = 140
+priv const HARM_SHADERS: u32 = 170
 /// Layout, buffer, and the groups for the picture and for the mirror of a wet floor.
-priv const HARM_LAYOUT: u32 = 142
-priv const HARMS: u32 = 143
-priv const HARM_GROUP: u32 = 144
-priv const HARM_MIRROR_GROUP: u32 = 145
+priv const HARM_LAYOUT: u32 = 172
+priv const HARMS: u32 = 173
+priv const HARM_GROUP: u32 = 174
+priv const HARM_MIRROR_GROUP: u32 = 175
 /// Chance to read instead of working it out, 256 by 256 of it.
-priv const HARM_TABLE: u32 = 146
+priv const HARM_TABLE: u32 = 176
 priv const TABLE_SIDE: u32 = 256
 /// One sided, both sides; the same two for the mirror.
-priv const HARM_PIPELINES: u32 = 150
+priv const HARM_PIPELINES: u32 = 180
 priv const HARM_BYTES: u32 = 48
 /// More than this many parts of harmed things are drawn as they were made.
 priv const MOST_HARMED: u32 = 4096
@@ -59,6 +59,10 @@ fn harm_plain(m: model.Model) -> u32 {
     one ?? 0
 }
 
+priv const ROW_AT: str = "select(vec2f(paint.a, shine.a), surface.xy, plain);"
+priv const ROW_OFF: str = "select(vec2f(paint.a, shine.a), vec2f(surface.x - 2.0 * floor(surface.x * 0.5), surface.y), plain);"
+/// The usual shader of things. In a game with harm it takes the row off the roughness, too: it draws what is harmed until the other one is there.
+fn Painter.thing_text(p: Painter) -> str { if p.harm_room.text.is_empty() { THING_WGSL.clone() } else { THING_WGSL.replace(ROW_AT, ROW_OFF) } }
 /// thing.wgsl with the layer in it. Each place that is changed is there once: harm_tests.blood looks.
 priv const HARM_CHANGES: [(str, str); 5] = [
     ("// mask varying", "@location(13) @interpolate(flat) harm: u32,"),

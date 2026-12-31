@@ -212,7 +212,7 @@ fn corner_slot() -> render.VertexSlot { render.VertexSlot { stride: CORNER_BYTES
 fn thing_slot() -> render.VertexSlot { render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4)] } }
 /// What lights things. It runs a second time if a game has both the usual and painted light (own_light.blood).
 fn Painter.light_pipelines(mut p: Painter) {
-    p.shader(SHADERS + THING, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$THING_WGSL")
+    p.shader(SHADERS + THING, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${p.thing_text()}")
     p.shader(PAINTED_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${painted_shader()}")
     let (corner, thing) = (corner_slot(), thing_slot())
     // where a pass before it has made the depth, only what is really seen is lit
