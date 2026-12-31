@@ -13,6 +13,8 @@ pub struct Press {
     priv held: bool = false
 }
 
+pub fn press() -> Press { Press {} }
+
 /// Once per step for one action. A pull is signed travel this step in radians,
 /// for example i.now.look_x. Give it only for something that can be pulled, otherwise zero.
 /// A quick pull gives Hold and then Pull in the same step.

@@ -48,7 +48,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `homing.blood` | Target lock and guided flight | `kit.LockOn`, `kit.lock_on(cone, range, seconds)`, `lock.step(aim, targets, level)`, `lock.clear()`, `kit.Missile`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(t)`, `shot.seen_turn(t)` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
-| `press.blood` | Tell a tap from a hold or a pull | `kit.Press {}`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
+| `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
@@ -333,7 +333,7 @@ Open **Controls** in the bottom right corner with a click, Tab and Enter, or Sel
 
 ### A tap or a hold
 
-Keep one `kit.Press {}` per action. In each step read `g.press.step(i, USE, i.now.look_x, paused)` in order. A quick release gives `.Tap`. After `after` steps down (14 by default) or a pull of `slack` radians (0.0088 by default) it gives `.Hold`, then `.Pull(much)` for signed travel, even in the same step. Pass the pull only for something that can be pulled, otherwise zero. Where the mouse also turns the view, pass zero travel until `.Hold` or raise `slack`. With `slack` at zero or less any motion counts. With `after` at zero the first step gives `.Hold`. Leave out the last two arguments for a key alone. Pass `true` when pausing. A pause or a bad number cancels a tap and gives `.LetGo` once if already holding, as a release would.
+Keep one `kit.Press` per action. Start it with `kit.press()`. In each step read `g.press.step(i, USE, i.now.look_x, paused)` in order. A quick release gives `.Tap`. After `after` steps down (14 by default) or a pull of `slack` radians (0.0088 by default) it gives `.Hold`, then `.Pull(much)` for signed travel, even in the same step. Pass the pull only for something that can be pulled, otherwise zero. Where the mouse also turns the view, pass zero travel until `.Hold` or raise `slack`. With `slack` at zero or less any motion counts. With `after` at zero the first step gives `.Hold`. Leave out the last two arguments for a key alone. Pass `true` when pausing. A pause or a bad number cancels a tap and gives `.LetGo` once if already holding, as a release would.
 
 ### A press just before an action is ready
 

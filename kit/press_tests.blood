@@ -1,7 +1,7 @@
 namespace kit
 
 test "press tells a tap from fourteen steps down and lets go once" {
-    let p = Press {}
+    let p = press()
     let first = Input { now: Moves { held: 1 } }
     let down = Input { before: 1, ..first }
     let up = Input { before: 1 }
@@ -19,7 +19,7 @@ test "press tells a tap from fourteen steps down and lets go once" {
 }
 
 test "press keeps signed travel, picks up before pulling and cancels on pause" {
-    let p = Press {}
+    let p = press()
     let first = Input { now: Moves { held: 2 } }
     let down = Input { before: 2, ..first }
     assert p.step(first, 1, 0.006).is_empty()
@@ -36,7 +36,9 @@ test "press keeps signed travel, picks up before pulling and cancels on pause" {
 }
 
 test "press can leave a tap alone while walking and looking round" {
-    let p = Press { after: 10, slack: 0.4 }
+    let p = press()
+    p.after = 10
+    p.slack = 0.4
     let first = Input { now: Moves { held: 1, look_x: degrees(120.0) / 60.0 } }
     let down = Input { before: 1, ..first }
     let up = Input { before: 1 }
