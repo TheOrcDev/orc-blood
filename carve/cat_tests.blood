@@ -1,0 +1,133 @@
+namespace carve
+
+priv fn catlike(lines: Vec<Line>) -> Rig fails { Error } { rig(Figure { lines: lines.clone(), moves: [], like: .Cat })? }
+priv fn larger(lines: Vec<Line>, by: f32) -> Vec<Line> { [Line { points: [(p.0 * by, p.1 * by, p.2 * by) for p in l.points], thick: l.thick * by, ..l.clone() } for l in lines] }
+priv fn refused(c: Figure, gait: Gait) -> str { try { let r = rig(c)? ; let _ = tracked(r, "Go", gait, 0.6)? ; "" } catch { Error { detail, .. } => detail } }
+
+/// How far a paw that is held moves over the ground at most, by the names that the file has for its joints; more than any length if one isn't seen standing at all.
+priv fn strays(r: Rig, t: Track) -> f32 {
+    let worst: f32 = if t.held.len() == 4 { 0.0 } else { 1.0e30 }
+    for h in t.held {
+        let (round, first, seen): (f32, Option<V3>, u64) = ((t.moments - 1).to_f32(), .None, 0)
+        for k in 0..(t.moments - 1) * 2 {
+            let share = k.to_f32() / round
+            if share < h.from + 0.0001 || share > h.to - 0.0001 { continue }
+            let p = put_together(r, t, k % (t.moments - 1))[h.joint].p
+            let there = at3(p.x, p.y, p.z + t.speed * k.to_f32() / 30.0)
+            seen += 1
+            if first is .Some(f) { worst = high(worst, f.distance(there)) } else { first = .Some(there) }
+        }
+        if seen < 2 { worst = 1.0e30 }
+    }
+    worst
+}
+
+test "a cat's paw stays where it stands, slow and fast, small and large, and none goes into the ground" {
+    for (by, gait, speed) in [(1.0f32, Gait.Walk, 0.35f32), (1.0, Gait.Walk, 0.56), (1.0, Gait.Walk, 0.75), (1.0, Gait.Trot, 1.29), (4.0, Gait.Walk, 1.12), (4.0, Gait.Trot, 2.58)] {
+        let r = catlike(larger(beast(), by))?
+        let t = tracked(r, "Go", gait, speed)?
+        let (worst, on, deep) = slid(r, t)
+        assert worst < 0.0005 * r.tall
+        assert deep < 0.0005 * r.tall
+        assert on > t.moments / 2
+        assert strays(r, t) < 0.0015 * r.tall
+    }
+}
+
+priv fn from_when(r: Rig, t: Track, name: str) -> f32 { for h in t.held { if r.names[h.joint] == name { return h.from } } ; -1.0 }
+
+test "a cat's step is as long as it was measured, and its front paw follows the hind paw of its side" {
+    let r = catlike(beast())?
+    let (walk, trot) = (tracked(r, "Walk", .Walk, 0.559)?, tracked(r, "Trot", .Trot, 1.293)?)
+    assert (walk.seconds - 0.80).abs() < 0.04
+    assert (trot.seconds - 0.42).abs() < 0.04
+    // when each paw comes down, seen by what is held
+    assert (from_when(r, walk, "front.L.foot") - from_when(r, walk, "hind.L.foot") - 0.17).abs() < 0.001
+    assert (from_when(r, walk, "hind.R.foot") - from_when(r, walk, "hind.L.foot") - 0.5).abs() < 0.001
+}
+
+test "a cat's round closes, both sides do the same half a round apart, and no bone gets longer or shorter" {
+    for (gait, speed) in [(Gait.Walk, 0.56f32), (Gait.Trot, 1.29)] {
+        let r = catlike(beast())?
+        let t = tracked(r, "Go", gait, speed)?
+        let round = t.moments - 1
+        let (first, last) = (put_together(r, t, 0), put_together(r, t, round))
+        for j in 0..first.len() { assert first[j].p.distance(last[j].p) < 0.00001 }
+        for k in 0..t.moments {
+            let (all, other) = (put_together(r, t, k), put_together(r, t, (k + round / 2) % round))
+            for j in 1..all.len() {
+                let up = r.bones[j].up.to_u64()
+                if !std.text.contains(r.names[j], ".blade") && !std.text.contains(r.names[up], ".blade") {
+                    assert (all[j].p.distance(all[up].p) - v(r.bones[j].at).distance(v(r.bones[up].at))).abs() < 0.001 * r.tall
+                }
+                if !std.text.contains(r.names[j], ".L.") { continue }
+                let (a, b) = (all[j].p, other[at_name(r, std.text.replace(r.names[j], ".L.", ".R."))].p)
+                assert at3(-a.x, a.y, a.z).distance(b) < 0.01 * r.tall
+            }
+        }
+    }
+}
+
+test "without the word nothing changes, and who can't go like a cat is told why" {
+    let (plain, said) = (rig(Figure { lines: beast(), moves: [] })?, rig(Figure { lines: beast(), moves: [], like: .Plain })?)
+    let (a, b) = (tracked(plain, "Go", .Walk, 0.56)?, tracked(said, "Go", .Walk, 0.56)?)
+    assert a.moments == b.moments
+    assert a.turns.len() == b.turns.len() && a.by.len() == b.by.len()
+    for i in 0..a.turns.len() { let (p, q) = (a.turns[i], b.turns[i]) ; assert p.x == q.x && p.y == q.y && p.z == q.z && p.w == q.w }
+    for i in 0..a.by.len() { let (p, q) = (a.by[i], b.by[i]) ; assert p.x == q.x && p.y == q.y && p.z == q.z }
+    assert std.text.contains(refused(Figure { lines: person(), moves: [], like: .Cat }, .Walk), "four legs")
+    assert std.text.contains(refused(Figure { lines: beast(), moves: [], like: .Cat }, .Gallop), "take `like` out")
+    let flat = beast()
+    flat[4].points = [(0.039, 0.238, -0.135), (0.039, 0.155, -0.077), (0.039, 0.03, -0.19), (0.039, 0.012, -0.128)]
+    assert std.text.contains(refused(Figure { lines: flat.clone(), moves: [], like: .Cat }, .Walk), "hind")
+    // the third point on the floor beside the paw, and right on it
+    for x in [0.075f32, 0.039] {
+        flat[4].points = [(0.039, 0.238, -0.135), (0.039, 0.155, -0.077), (x, 0.012, -0.128), (0.039, 0.012, -0.128)]
+        assert std.text.contains(refused(Figure { lines: flat.clone(), moves: [], like: .Cat }, .Walk), "hind")
+    }
+}
+
+test "two or three legs that stand like two pairs don't go like a cat, and four single ones do" {
+    let (three, two, four) = (beast(), beast(), beast())
+    three[4].both = false
+    two[3].both = false
+    two[4].both = false
+    assert std.text.contains(refused(Figure { lines: three, moves: [], like: .Cat }, .Walk), "a left and a right one")
+    assert std.text.contains(refused(Figure { lines: two, moves: [], like: .Cat }, .Walk), "a left and a right one")
+    for i in [3u64, 4] {
+        four[i].both = false
+        four.push(Line { name: "${four[i].name}2", points: [(-p.0, p.1, p.2) for p in four[i].points], ..four[i].clone() })
+    }
+    assert refused(Figure { lines: four, moves: [], like: .Cat }, .Walk) == ""
+}
+
+test "a file with a skeleton goes like a cat, too, when its figure says so" {
+    let raw = four_legged()
+    if (CatWithBlades { like: .Cat }).figure() is .Some(c) {
+        let (r, _) = rig_onto(c, read_rest(raw.view_of())?)?
+        let t = tracked(r, "Walk", .Walk, 0.55)?
+        assert (from_when(r, t, "FLPaw") - from_when(r, t, "HLPaw") - 0.17).abs() < 0.001
+        assert strays(r, t) < 0.0015 * r.tall
+    } else { assert false }
+    let (plain, cat) = (moved_onto(CatWithBlades {}, raw.view_of())?, moved_onto(CatWithBlades { like: .Cat }, raw.view_of())?)
+    let (a, b) = (plain.view_of(), cat.view_of())
+    let same = a.len() == b.len()
+    if same { for i in 0..a.len() { if a[i] != b[i] { same = false ; break } } }
+    assert !same
+}
+
+test "one with straight legs crouches with its chest, and its hips stay up, so that the hind legs don't fold" {
+    let lines = beast()
+    lines[3].points = [(0.035, 0.226, 0.135), (0.035, 0.136, 0.115), (0.035, 0.051, 0.130), (0.035, 0.012, 0.134)]
+    let r = catlike(lines)?
+    let t = tracked(r, "Go", .Walk, 0.56)?
+    let (hips, chest) = (at_name(r, "hips"), at_name(r, "chest"))
+    let (rear, front): (f32, f32) = (0.0, 0.0)
+    for k in 0..t.moments - 1 {
+        let all = put_together(r, t, k)
+        rear += (r.bones[hips].at.1 - all[hips].p.y) / (t.moments - 1).to_f32()
+        front += (r.bones[chest].at.1 - all[chest].p.y) / (t.moments - 1).to_f32()
+    }
+    assert t.sink > 0.04 * r.tall
+    assert front > rear + 0.01 * r.tall
+}

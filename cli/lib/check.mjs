@@ -470,13 +470,14 @@ export async function judge(game, quick, onlyTests = false, { anew = false, save
   return answer([later, ...never], { ...(saveShots && seen.shots?.length && { shots: seen.shots }), ...(compareShots && { comparisons: seen.comparisons ?? [] }) });
 }
 
-/** `asked`: what each question was, as text: [who, moment, knows]. */
+/** `asked`: what each question was, as text: [who, moment, knows, whether it was typed]. */
 export function lostOnCards(asked, cards) {
   const lost = new Map();
-  for (const [who, moment, knows] of asked.map((a) => JSON.parse(a))) {
+  for (const [who, moment, knows, free = false] of asked.map((a) => JSON.parse(a))) {
     const where = `talk/${who}.json`, card = Object.hasOwn(cards, who) ? cards[who] : null;
     if (!card) lost.set(where, { where, what: `${who} talks in the game and has no card`, fix: 'Write one, see "People who talk" in engine/kit/README.md.' });
-    else if (!Object.hasOwn(card.moments, moment)) lost.set(`${where} ${moment}`, { where, what: `the game asks for the moment "${moment}", and it isn't on the card`, fix: `Add it to "moments", with what your written line means: "${moment}": {"express": ".."}` });
+    else if (!Object.hasOwn(card.moments, moment)) lost.set(`${where} ${moment}`, { where, what: `the game asks for the moment "${moment}", and it isn't on the card`, fix: `Add it to "moments", ${free ? `for what a player types: "${moment}": {"free": true, "may": ["what this person openly knows"]}` : `with what your written line means: "${moment}": {"express": ".."}`}` });
+    else if (free !== (card.moments[moment].free === true)) lost.set(`${where} ${moment}`, { where, what: free ? `the game asks what a player typed at the moment "${moment}", and that one is for a ready question` : `the game asks a ready question at the moment "${moment}", and that one is free`, fix: free ? `Give ${who} a moment of its own for it: {"free": true, "may": [..]}` : 'Take a moment with an "express" for it: a free one is only for `ask_free`.' });
     for (const k of card ? knows : []) if (!Object.hasOwn(card.remembers, k)) lost.set(`${where} knows ${k}`, { where, what: `${who} remembers "${k}" in the game, and the card doesn't say what that is`, fix: `Add it to "remembers": "${k}": "a sentence".` });
   }
   return [...lost.values()];

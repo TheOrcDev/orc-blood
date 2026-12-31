@@ -180,6 +180,7 @@ Whatever walks needs neither bones nor names: say where the lines through its bo
 ### More legs, a gallop, and none at all
 
 - **Six and eight legs:** one `.Leg` line with `both: true` for each pair, in any order: `orc` sees by their place which is the front one. `.Walk` moves them one after the other, `.Trot` three and three, or four and four.
+- **Like a cat:** `carve.Figure { like: .Cat, lines: [..], moves: [..] }`, and `.Walk` and `.Trot` go as a cat does: the front paw follows the hind paw of its side, the paws tread close to the middle, and the shoulder blades glide. How the legs go in the walk was measured on films of real cats seen from the side; how the body bobs is set by eye, and the trot has the same legs at a trot's timing, so the walk is the better of the two. It is for four legs with four points each, the third one above the paw. The word counts for the whole figure, and there is no `.Gallop` like a cat's: a figure that gallops, too, leaves it out. A cat of 25 cm at the withers walks at about 0.56 m/s and trots at 1.29; one twice as tall goes 1.4 times as fast. Cats carry head and neck low when they walk, and the tail out behind: turn them with `.GoWith`, a little at each joint.
 - **`.Gallop`** is for four legs: the hind pair, then the front pair, and a leap between, as in `.Go("Gallop", .Gallop, 4.0)`. Two legs, and six or more, run with `.Trot`.
 - **`.Swim`: a wave runs through the line**, which has 3 to 24 points. Along z it goes sideways, for a snake or a fish: `carve.Line { name: "body", does: .Swim, points: [..], thick: 0.05 }`, with ten points or more for a long body. Along x it beats up and down: a wing is a line from the shoulder to its tip with `both: true`, and hangs on the back. A line that stands or hangs upright is no `.Swim` but a `.Follow`.
 - With legs, `.Go` always walks and wings only stir: a bird that is to fly by `.Go` has its legs as `.Stiff` lines, or none.
@@ -266,7 +267,7 @@ A model that only stands there gets its skeleton, its skin weights and its movem
 1. **See where its body is.** `orc move wolf --onto art/source/wolf.glb`, with no `models/NAME.blood` for it yet, moves nothing and says so. It draws `.orc/see/points-wolf.png`: the model from its side, from the front and from above, over a grid with numbers.
 2. **Say how it stands**, if that isn't right: `faces` is where its front looks in the file (`"+z"`, `"-z"`, `"+x"` or `"-x"`), `tall` how many metres high it is to be. orc turns it, makes it larger or smaller evenly and stands it on the ground. **The points are metres after that**, so settle these two first, run `orc move` once more and read the points from the new picture. Whoever changes one of them later has to find all points anew.
 3. **Write the lines** and run the same command. The picture now shows every joint with a number, and orc lists their names and places. Points belong in the middle of the body, not on its skin; orc names those that lie outside, and refuses the figure when most of them do. Correct and run it again until each sits where the animal bends.
-4. **Look at the clip sheet**, not only at the verdict: orc can miss a torn skin.
+4. **Look at the clip sheet**, not only at the verdict. `orc` says FAIL to a figure that is torn to pieces, and names skin that is stretched, squeezed or folded. What only looks odd it can't see: the list below.
 
 ```blood still
 namespace models
@@ -291,12 +292,18 @@ impl carve.Moves for Wolf {
 - **Knees and elbows bent**, as the bones are, also where the leg looks straight: a leg drawn as a straight stick makes the body crouch deeper for the same step.
 - `both: true` writes the other side as well, for a body that is alike left and right. One that stands with a paw ahead gets a line for each leg.
 - The joints are called as in `orc make`: `hips`, `back.1`, `chest`, `neck.1`, `head`, `hind.L.upper`, `.lower`, `.heel`, `.foot`, `tail.1`. Use those in `.Turn`, in keys and in `pose`.
-- `thick` can be left out: orc measures how broad each part is. Give it, in metres, where one part takes skin from another: more for the part that should have it. `zone` is only for shapes that orc carves.
-- **How fast, on four legs:** a calm walk goes about as many metres a second as the square root of the height of its hips in metres, for a cat of 0.24 m some 0.5, and a trot a good twice that. People walk at about 1.3.
+- `thick` can be left out: orc measures how broad each part is. Give it, in metres, where one part takes skin from another: more for the part that should have it. On four legs look at the shoulder as it walks: where it stands still and the leg slides in under the breast, give the front legs more, and the hind legs less where they drag the rump along; for a cat 0.4 m high to its ears 0.06 and 0.03. Where the belly goes with the thighs, give it a line of its own inside the body: `carve.Line { name: "belly", on: "back", does: .Stiff, points: [(0.0, 0.16, 0.0), (0.0, 0.16, 0.09)] }`. `zone` is only for shapes that orc carves.
+- **How fast, on four legs:** a calm walk goes about as many metres a second as the square root of the height of its hips in metres, for a cat of 0.24 m some 0.5, and a trot a good twice that. People walk at about 1.3. With `like: .Cat` in the figure it walks and trots as a cat does, see the list of gaits above; that needs its elbows bent at rest, or it crouches.
 - Several parts in one file are fine. What no joint sees from inside, such as an eye or a buckle, goes stiffly with the skin beside it, and orc says how many such pieces there are.
 - A skin with a hole is fine, such as one without eyeballs or with an open neck, and orc says how wide it is. A closed one does better: orc knows then what is inside, and a leg takes no skin across a gap.
 - It should stand on all its feet, legs a little apart, with nothing grown together that is to move apart: arms away from the body, mouth shut. A model in the middle of a stride keeps that stride in every movement.
 - Movements that the file had without a skeleton are left out, and orc says so. Shapes to blend in (morph targets) stay.
+
+**What only your eyes find.** Look at the walk from the side, larger: `orc model assets/wolf.glb --clip Walk`. Each of these passed every check on a cat of ours, and people saw it at once:
+- **A hump behind the head** when it walks: the whole neck bends at one joint. Share the bend: turn `neck.1` and `chest` by about half each, and turn the head back up so that it still looks ahead.
+- **Too much skin under the neck**, a bag from the chin to the breast: a neck drawn upright at rest is carried low and ahead in the walk, and the skin at its front has nowhere to go. Draw the neck's points as low as the animal carries it, or bend it less.
+- **Legs that look wrong though every paw stands:** put a film of the real animal beside it, from the side and at the same pace, and compare one moment after the other. Out of memory everybody draws them wrong.
+- **Shoulders and hips that stay still.** On four legs the shoulder blades rise over the leg that carries, but a little too much brings the hump back.
 
 ### Movements by hand
 

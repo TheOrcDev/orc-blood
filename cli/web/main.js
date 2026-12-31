@@ -1,6 +1,6 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, Instance, STEPS, makeSound, pointed } from './game.js';
+import { Game, Instance, STEPS, makeSound, pointed, soundWhere } from './game.js';
 import { controls } from './controls.js';
 import { Thumbs } from './thumbs.js';
 import { Host, streamInfo } from './host.js';
@@ -9,6 +9,7 @@ import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
 import { Keeper } from './saves.js';
 import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
+import { above, under } from './typing.js';
 import { asking } from './voice.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
@@ -115,7 +116,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const scene = dev ? (params.get('scene') || null) : null;
   // Online nobody speaks for a game's people yet, and they say their written lines. The tools never ask anybody.
   const token = dev && !tool ? document.querySelector('meta[name="orc-voice"]')?.content : null;
-  const anew = () => new Game(module, { seed, level, scene, voice: token ? asking(token) : dev ? 'pretend' : 'none' });
+  const anew = () => new Game(module, { seed, level, scene, voice: token ? asking(token, undefined, () => told('No AI answers for now. The ready questions still work.')) : dev ? 'pretend' : 'none' });
   let game = anew();
   // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
   const { saves, link } = game.about;
@@ -382,6 +383,7 @@ function live(o, cover, again = false) {
   const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); thumbs?.none(); };
   listen(window, 'keydown', (e) => {
     if (settings.open || (e.target.id === 'controls' && ['Enter', 'Space'].includes(e.code))) return;
+    if (words.hands.key(e, settings.actions.some((a) => a.keys.includes('Enter')))) return;
     const known = new Set(settings.actions.flatMap((a) => a.keys));
     const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
     const ownAlt = modifiers === true && (known.has('AltLeft') || known.has('AltRight'));
@@ -458,7 +460,7 @@ function live(o, cover, again = false) {
     press(e);
   });
   listen(window, 'mousemove', (e) => {
-    if (settings.open) return;
+    if (settings.open || words.hands.typing) return;
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
     near = true;
     if (!touch) aim(e);      // after a tap a phone sends this late, maybe when the next finger is down already
@@ -487,12 +489,29 @@ function live(o, cover, again = false) {
     back: keeper?.hasBefore() ? () => { keepNow(); if (keeper.look()) return true; if (!keeper.back()) return false; keeper.gone = true; location.reload(); return true; } : null,
   });
   const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal, () => measured().free) : null;
-  const remeasure = () => { view = measured(); words.edges = view.edges; thumbs?.resized(); };
+  // While somebody types on a phone its keyboard lies over the picture, and the words keep to what is left of it.
+  const room = () => {
+    const { typing, line } = words.hands, { top, bottom } = typing ? under(view, window.visualViewport) : { top: 0, bottom: 0 }, e = view.edges;
+    const over = line && line.low !== null ? above({ low: line.low, form: line.form.getBoundingClientRect(), button: document.querySelector('#controls')?.getBoundingClientRect(), floor: view.top + view.height, height: view.height }) : 0;
+    words.edges = { ...e, top: Math.max(e.top, top), bottom: Math.max(e.bottom, bottom, over) };
+    words.hands.moved = false;
+  };
+  const remeasure = () => { view = measured(); room(); thumbs?.resized(); };
+  if (window.visualViewport) for (const e of ['resize', 'scroll']) listen(window.visualViewport, e, room);
+  words.hands.connect({
+    hears: () => !!game.talks?.hears,
+    real: () => !!game.talks?.voice.real,
+    tap: (k) => taps.add(`Tap${k}`),
+    type: (who, text) => !!game.talks?.type(who, text),
+    leave: (who) => game.talks?.leave(who),
+    // what was held when the line took the keys is let go: nobody tells the game any more that it went up
+    typing: (yes) => { if (game.talks) game.talks.typing = yes; if (yes) release(); room(); if (!yes && document.hasFocus()) canvas.focus(); },
+  });
   const looks = new ResizeObserver(remeasure);
   looks.observe(canvas);
   looks.observe(safe);
   listen(window, 'resize', remeasure);
-  words.edges = view.edges;
+  room();
   sound = sounds({ game, module, settings }, listen, here);
   /** Takes away all that this game has on the page, and gives its memory and its graphics card back. */
   const end = () => {
@@ -644,6 +663,8 @@ function live(o, cover, again = false) {
     if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
     const drawn = host.run(stream);
     words.show(game.words(), view.width, view.height);
+    words.hands.look();
+    if (words.hands.moved) room();
     return drawn;
   };
   // Since when a picture lacks a file that may come later, and the sign for it.
@@ -688,7 +709,7 @@ function live(o, cover, again = false) {
       const stepFrom = performance.now();
       while (!still && owed >= 1) {
         let held = settings.step();
-        settings.actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || clicked.has(c) || taps.has(c))) held |= 1 << k; });
+        settings.actions.forEach((a, k) => { if (taps.has(`Tap${k}`) || a.keys.some((c) => keys.has(c) || clicked.has(c) || taps.has(c))) held |= 1 << k; });
         const bound = mouse === 'look' ? { look: [look[0] + settings.look[0], look[1] + settings.look[1]], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
         if (thumbs) {
           held |= thumbs.held();
@@ -909,7 +930,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         }
       }
       for (const [whose, { step: badStep, why }] of game.unheard) {
-        audioHints.push({ where: why === 'form' ? 'orc_heard' : `the sound ${whose}`, what: `skipped in film audio at step ${badStep} (${why})`, fix: 'Run: orc check to see all sound faults.' });
+        audioHints.push({ where: soundWhere(whose, why), what: `skipped in film audio at step ${badStep} (${why})`, fix: 'Run: orc check to see all sound faults.' });
       }
       const rendered = await mixOffline(clipped, { list: game.sounds, buffers, duration, rate: RATE });
       const config = { codec: 'opus', sampleRate: RATE, numberOfChannels: 2, bitrate: 128000 };

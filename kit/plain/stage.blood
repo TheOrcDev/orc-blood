@@ -29,6 +29,8 @@ priv fn Stage.scan_first<G: kit.Game>(mut s: Stage<G>) {
     s.drawn_labels.clear()
     s.drawn_bars.clear()
     s.painter.wants_pictured(first.pictured)
+    if !first.screens.is_empty() { s.painter.prepare_screens() }
+    if !first.decals.is_empty() && !s.painter.decal_room { s.painter.prepare_decals() }
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { s.painter.needs(t.stuff) } } }
 }
 

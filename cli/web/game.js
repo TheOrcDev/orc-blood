@@ -1,7 +1,7 @@
 // A game's module, called by the rules of ../CONTRACT.md. No page and no files in here: the start page, its workers
 // and `orc play` in Node all use this one file.
 import { standard } from './controls.js';
-import { readExtras } from './heard.js';
+import { playKey, readExtras, readWho } from './heard.js';
 import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 import { Talks, VOICES } from './voice.js';
 
@@ -196,8 +196,9 @@ export function readAbout(instance) {
   }
   return a;
 }
-/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel, rate }], `file` only for one that comes from a file, `from` and `long`,
- *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page, `channel` one of sfx/music/dialogue/ambient, `rate` for one with fewer numbers a second than 48,000. Empty for a game without any.
+/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel, rate, priority }], `file` only for one that comes from a file, `from` and `long`,
+ *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page, `channel` one of sfx/music/dialogue/ambient, `rate` for one with fewer numbers a second than 48,000.
+ *  One-shots may set priority from 0 to 255. Empty for a game without any.
  *  `odd` beside them: what its `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
 export function readSounds(instance) {
   if (!instance.has('orc_sounds')) return Object.assign([], { odd: [] });
@@ -206,7 +207,7 @@ export function readSounds(instance) {
   if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
   const odd = list.filter((s) => s.wrong), seen = new Set();
   list = list.filter((s) => !s.wrong);
-  for (const { name, loops, file, from, long, preload, channel, rate } of list) {
+  for (const { name, loops, file, from, long, preload, channel, rate, priority } of list) {
     if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
     if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the game\'s own, in `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`, another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
@@ -216,6 +217,7 @@ export function readSounds(instance) {
     if (preload !== undefined && typeof preload !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} is preloaded`, 'Give it `preload`: true or false, or leave it out.');
     if (channel !== undefined && (typeof channel !== 'string' || !CHANNELS.includes(channel))) throw new GameError(`the sound ${name} is on channel ${JSON.stringify(channel)}`, `A channel is ${CHANNELS.join(', ')}, or leave it out for sfx.`);
     if (rate !== undefined && !(Number.isInteger(rate) && rate >= 8000 && rate <= 48000 && !file)) throw new GameError(`the sound ${name} has ${rate} numbers a second`, 'A whole number from 8000 to 48000, or leave `rate` out for 48000. A file has its own.');
+    if (priority !== undefined && (loops || !Number.isInteger(priority) || priority < 0 || priority > 255)) throw new GameError(`the sound ${name} has priority ${JSON.stringify(priority)}`, 'Give priority only to a sound that plays once, as a whole number from 0 to 255.');
     seen.add(name);
   }
   return Object.assign(list, { odd });
@@ -345,6 +347,12 @@ const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 /** From so many bytes on, what waits in a game for its next picture is handed over before. */
 export const WAITING = 24e6;
 
+export function soundWhere(name, why) {
+  if (why === 'form') return 'orc_heard';
+  const channel = /^(?:mix|muffle)\.(.*)$/.exec(name);
+  return channel ? `the channel ${channel[1]}` : `the sound ${name}`;
+}
+
 /** A running game. */
 export class Game {
   /** `voice`: who speaks for its people, a name of VOICES, or a voice itself. The tools only pretend, so nothing they do needs a key, the net or money. */
@@ -410,25 +418,33 @@ export class Game {
   hearAgain() { return this.i.has('orc_heard') ? this.i.text('orc_heard', this.h) : ''; }
   // After every step, for the page may take several for one picture.
   listen() {
-    const were = this.holding ?? new Map(), once = new Set(), holding = this.holding = new Map();
+    const were = this.holding ?? new Map(), once = new Map(), holding = this.holding = new Map();
     this.heard = this.i.text('orc_heard', this.h);
     for (const line of this.heard.split('\n')) {
       if (!line) continue;
       const w = line.split(' '), [what, name] = w;
-      if (what === 'mix') {
-        const loud = /^\d+(\.\d+)?$/.test(w[2] ?? '') ? Number(w[2]) : NaN;
-        const why = w.length !== 3 ? 'form' : !CHANNELS.includes(name) ? 'channel' : Number.isFinite(loud) && loud >= 0 && loud <= 1 ? null : 'number';
-        if (why) { const whose = why === 'form' ? line : `mix.${name}`; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); }
+      if (what === 'hush') {
+        const who = w.length === 2 ? readWho(name) : null;
+        if (who === null) {
+          if (!this.unheard.has(line)) this.unheard.set(line, { step: this.steps, why: 'form' });
+        } else for (const [key, one] of once) if (one.who === who) once.delete(key);
+        continue;
+      }
+      if (what === 'mix' || what === 'muffle') {
+        const value = /^\d+(\.\d+)?$/.test(w[2] ?? '') ? Number(w[2]) : NaN;
+        const valid = what === 'mix' ? value >= 0 && value <= 1 : value >= 200 && value <= 20000;
+        const why = w.length !== 3 ? 'form' : !CHANNELS.includes(name) ? 'channel' : valid ? null : 'number';
+        if (why) { const whose = why === 'form' ? line : `${what}.${name}`; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); }
         continue;
       }
       const sound = this.sounds.find((s) => s.name === name), extra = w.findIndex((x) => x.includes('=')), more = extra < 0 ? {} : readExtras(w.splice(extra));
       const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold', 'note'].includes(what) || ![4, 8].includes(w.length) || !more ? 'form' : !sound ? 'unknown'
-        : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
-      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else if (what === 'note') this.begun[name] += 1;
+        : what === 'note' && more.who !== undefined ? 'extra' : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
+      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.set(playKey(name, more.who), { name, who: more.who }); else if (what === 'note') this.begun[name] += 1;
       else { const whose = more.who === undefined ? name : `${name}#${more.who}`, had = holding.get(whose); holding.set(whose, { name, n: (had?.n ?? 0) + 1 }); }
     }
     // As the page plays it: the same twice in a step is heard once, each note by itself, and a loop is begun when there are more of it than before.
-    for (const name of once) this.begun[name] += 1;
+    for (const { name } of once.values()) this.begun[name] += 1;
     for (const [whose, { name, n }] of holding) this.begun[name] += Math.max(0, n - (were.get(whose)?.n ?? 0));
   }
   /** The commands for one picture, as a copy. */
@@ -457,6 +473,9 @@ export class Game {
   }
   /** Words from outside, for the next step, and what the game wants from there. */
   tell(text) { this.i.send('orc_tell', new TextEncoder().encode(text), this.h); }
+  hears(how) { this.tell(`hears ${how}`); }
+  /** The same from a play: what is typed waits for the step, behind the word who hears. */
+  says(text) { if (/^(typed|left) /.test(text) && this.talks) this.talks.said.push(text); else this.tell(text); }
   asks() { return this.i.text('orc_asks', this.h); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   /** Optional JSON stats from the last draw (for `orc see`), or null when absent or empty. */

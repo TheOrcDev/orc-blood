@@ -57,6 +57,7 @@ priv const TURNED: f32 = 0.05
 /// So many poses are shared at most, or a crowd in a very long clip would only look for each other.
 priv const MOST_SHARED: u64 = 256
 struct Cast {
+    target_groups: u64 = 0
     marches: Vec<March> = []
     aspect: f32 = 1.7777778
     crew: figure.Crew
@@ -407,10 +408,20 @@ impl Others for Cast {
         let many = (o.looks.len() / 4).to_u32()
         let anew = o.crew.grows() || many > o.room
         // a group before what is in it
-        if anew { p.out.free(FIGURE_GROUP) ; p.out.free(FIGURE_MIRROR_GROUP) }
+        if anew {
+            p.out.free(FIGURE_GROUP)
+            p.out.free(FIGURE_MIRROR_GROUP)
+            for i in 0..o.target_groups { p.out.free(p.targets[i].id + 5) }
+            o.target_groups = 0
+        }
         let _ = o.crew.send(mut p.out)
         if many > o.room { o.widen(many * 2, mut p) }
         if anew { o.group(mut p) }
+        for i in o.target_groups..p.targets.len() {
+            let id = p.targets[i].id
+            p.out.group(id + 5, FIGURE_LAYOUT, [(.Uniform, id + 3), (.Storage, o.crew.joints()), (.Storage, LOOKS)])
+        }
+        o.target_groups = p.targets.len()
         if many == 0 { return }
         let b = std.bytes.Bytes.with_capacity(o.looks.len() * 4)
         for x in o.looks { b.push_u32_le(x.to_bits()) }
@@ -504,9 +515,11 @@ priv fn Cast.bind_part(c: Cast, g: Guest, part: figure.Part, pass: u32, mut p: P
     p.out.indices(c.crew.indices(part.kind), 0)
 }
 priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, view: View, mut p: Painter) {
-    c.draw_crowds(pipeline, shadow, mut p)
+    let group = if pipeline == 4 && view is .Camera(s) { s.figures } else { FIGURE_GROUP }
+    // Only the crowd members nearest the player are ordinary actors. The other rings need the main eye or the floor.
+    if group == FIGURE_GROUP || group == FIGURE_MIRROR_GROUP { c.draw_crowds(pipeline, shadow, mut p) }
     if c.crew.parts().is_empty() { return }
-    p.out.use_group(0, if pipeline == 4 { FIGURE_MIRROR_GROUP } else { FIGURE_GROUP })
+    p.out.use_group(0, group)
     if pipeline == 0 { p.out.use_group(3, if p.ease.corners { SEEN_GROUP } else { OPEN_GROUP }) }
     for part in c.crew.parts() {
         for r in c.roles {

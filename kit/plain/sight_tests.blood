@@ -426,3 +426,24 @@ test "a picture that lies in the near map alone sends nothing to the far one, an
     q.sun = kit.vec3(1.0, 0.01, 0.0)
     assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
 }
+
+test "a monitor's camera keeps the shadows that it alone sees" {
+    let p = Painter.new(1)
+    p.prepare([])
+    // low from the right: the left pillar's shadow falls away from the player's picture
+    let q = pillars(kit.vec3(1.0, 0.1, 0.3))
+    let alone = in_maps(painted(mut p, q, 640, 360))
+    q.screen(kit.Screen { at: kit.vec3(0.0, 1.5, -6.0), wide: 2.0, high: 1.2, camera: kit.camera(kit.vec3(-20.0, 2.0, 8.0), kit.vec3(-20.0, 1.5, -8.0), 50.0) })
+    let watched = in_maps(painted(mut p, q, 640, 360))
+    assert watched[0] + watched[1] > alone[0] + alone[1]
+    // a monitor that nobody can see asks for nothing
+    q.screens[0].at = kit.vec3(0.0, 1.5, 600.0)
+    assert in_maps(painted(mut p, q, 640, 360)) == alone
+    // with nothing left out the floor still mirrors by its own camera
+    q.screens.clear()
+    q.wet = .Some(kit.Wet { level: 0.0, much: 1.0 })
+    p.leaves = .Nothing
+    let all = painted(mut p, q, 640, 360)
+    p.leaves = .Usual
+    assert lit_draws(all) == [(3, 0)]
+}
