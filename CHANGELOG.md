@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.heap` lets boxes fall, tip, slide, bump into each other, stack and come to rest, the same on every run: crates, bricks, a bridge that gives way. Several boxes can move as one body and break apart later. `h.hits` tells what struck what, for sound and dust (`engine/kit/README.md`, "Things that fall and stack").
+
 ## 0.8.0 (2026-12-31)
 
 ### New
