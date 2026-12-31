@@ -390,7 +390,7 @@ function wholeJpeg(b) {
   while (b[at + 1] !== 0xd9) at += b[at + 1] === 0xff ? 1 : 2 + b.readUInt16BE(at + 2);
   return at + 2 === b.length;
 }
-/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners and triangles of its shapes that can be nothing
+/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners, triangles and shape keys that can be nothing
  *  else: [from, to] each. All other numbers are read like everything else. Null when the file isn't built as it has to be. */
 function modelOf(b) {
   const need = (ok) => { if (!ok) throw new Error('odd'); }, whole = (...n) => need(n.every((x) => Number.isInteger(x) && x >= 0));
@@ -434,10 +434,21 @@ function modelOf(b) {
       known.set(key, ok);
       return ok;
     };
+    const shapes = [], moved = (n, name, corners) => {
+      let p;
+      try { const a = oneOf(j.accessors, n); p = a.type === 'VEC3' && a.componentType === 5126 && a.count === corners ? placeOf(a, 12, 34962) : null; } catch { return; }
+      const like = near(name === 'POSITION' ? 1e5 : 2.1);
+      if (!p || p.step !== p.one) return;
+      for (let i = p.from; i < p.to; i += 12) if (!like([0, 4, 8].map((k) => b.readFloatLE(i + k)))) return;
+      shapes.push([p.from, p.to]);
+    };
     for (const p of listOf(j.meshes).flatMap((m) => listOf(thing(m).primitives))) {
       const all = Object.entries(thing(thing(p).attributes)), corners = Object.hasOwn(p.attributes, 'POSITION') ? oneOf(j.accessors, p.attributes.POSITION).count : null;
       let sure = false;
       for (const [name, n] of all) { need(corners === null || oneOf(j.accessors, n).count === corners); const ok = proven(n, name); if (name === 'POSITION') sure = ok; }
+      // How far each corner moves in another shape of the same body (a shape key): as many as corners, and numbers like theirs. All else about
+      // such a shape is read like everything else, and one that isn't built so is, too.
+      for (const shape of Array.isArray(p.targets) ? p.targets : []) for (const name of ['POSITION', 'NORMAL']) if (sure && shape && Object.hasOwn(shape, name)) moved(shape[name], name, corners);
       if (p.indices === undefined) continue;
       const a = oneOf(j.accessors, p.indices), one = { 5121: 1, 5123: 2, 5125: 4 }[a.componentType];
       need(a.type === 'SCALAR' && one);
@@ -448,18 +459,23 @@ function modelOf(b) {
       // Three for each triangle, and each one a corner that is really there.
       if (sure && (p.mode ?? 4) === 4 && a.count % 3 === 0) numbers.push([at.from, at.to]);
     }
+    // Not where a picture lies: that one is looked at as a file of its own.
+    for (const [from, to] of shapes) if (!pictures.some(([a, z]) => from < z && a < to)) numbers.push([from, to]);
     need(!pictures.some(([a, z]) => spans.some(([from, to]) => from < z && a < to)));
     return { pictures, numbers };
   } catch { return null; }
 }
 // With so many letters before and behind the @ that chance doesn't write it.
 const PLAIN_MAIL = /[A-Za-z0-9._%+-]{4,64}@(?:[A-Za-z0-9-]{3,63}\.){1,8}[A-Za-z]{2,24}/g;
-function lookAtNoise(where, bytes) {
+/** `packed`: this is a whole gzip file, and what it unpacks to is searched for every word. Then a phrase that is met joined, with four bytes in all, is
+ *  passed over: in a megabyte chance writes one. Not where its head and its end are, not with two bytes a letter, and not as a page shows it. */
+function lookAtNoise(where, bytes, packed = false) {
+  if (packed) for (const end of [bytes.subarray(0, 34), bytes.subarray(-32)]) lookAtNoise(where, end);
   const ways = [bytes.toString('utf8'), bytes.toString('latin1')];
   for (const from of [0, 1]) { const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1))); ways.push(half.toString('utf16le'), half.swap16().toString('utf16le')); }
-  for (const s of ways.map(same).flatMap((t) => { const shown = asShown(t); return shown === t ? [t] : [t, shown]; })) {
+  for (const [s, chance] of ways.map(same).flatMap((t, i) => { const shown = asShown(t); return [[t, packed && i < 2], ...(shown === t ? [] : [[shown, false]])]; })) {
     for (const [what, re, fine] of PATTERNS) for (const m of s.matchAll(what === MAIL ? PLAIN_MAIL : re)) if (!fine?.(m[0])) say(where, what, 'Take it out, or write a made-up one (example.com)');
-    for (const [n, re, short] of everywhere) if (!short && s.search(re) >= 0) word(where, n);
+    for (const [n, re, short] of everywhere) if (!short && (chance ? [...s.matchAll(re)].some((m) => Buffer.byteLength(m[0]) > 4) : s.search(re) >= 0)) word(where, n);
   }
 }
 /** Every private word, short ones too, written with two bytes a letter: either half first, beginning at an even or an odd place. */
@@ -482,9 +498,9 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
     const { pictures, numbers } = model ?? { pictures: [], numbers: [] };
     // Each picture as a file of its own, so that packed words in it are opened, too.
     for (const [from, to] of pictures) lookIn(where, whole.subarray(from, to), false, deep, [], '');
-    const noise = [...pointsOf(whole), ...packedOf(whole), ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
+    const packed = packedOf(whole), noise = [...pointsOf(whole), ...packed, ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
     // The whole file and not each piece: a word may lie across two of them.
-    if (noise.length) { lookAtNoise(where, whole); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
+    if (noise.length) { lookAtNoise(where, whole, packed.length > 0); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
     if (noise.some(([, , sound]) => sound)) lookForWords(where, whole);
     const s = bytes.toString('utf8');
     lookAmong(where, s);
