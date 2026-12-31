@@ -721,19 +721,46 @@ test('mixOffline: sample-for-sample parity without channels, measured ducking be
       const mutedDuring = bandDb(mutedSpeech.getChannelData(0), 220, 1.4, 2.0);
 
       // 5. Quiet dialogue survives 30 simultaneous loud SFX in mixOffline.
-      const busy = await renderScenario((s) => {
+      const crowd = (s) => {
         let lines = s === 12 ? 'play radio 0.25 1\n' : '';
         if (s >= 18 && s < 48) lines += 'play hit 1 1\n';
         return lines;
-      }, 1.6);
+      };
+      const busy = await renderScenario(crowd, 1.6);
       const busySpeechDb = bandDb(busy.getChannelData(0), 1100, 0.8, 1.25);
       const busyClip = peakClip(busy.getChannelData(0));
 
-      return { soloDiff, overlapDiff, refSelfDiff, duckLevels, halfMusicDb, farDuring, mutedDuring, busySpeechDb, busyClip };
+      // A high tone in the effects bus loses its top, then comes back on the first clear steps.
+      const high = new SoundLog(mixList, 60);
+      for (let s = 1; s <= 60; s++) high.record((s === 1 ? 'play hit 1 1\n' : '') + (s >= 12 && s < 36 ? 'muffle sfx 500\n' : ''), s);
+      const muffled = clipSoundEvents(high.events, { begin: 0, duration: 1, stepRate: 60 });
+      // Compare the same instants, as the compressor also changes the level at the start.
+      const highMix = { list: mixList, buffers: new Map([['hit', sine(6000, 1, 0.1)]]), duration: 1 };
+      const rms = (buffer) => [0.08, 0.5, 0.9].map((at) => {
+        const samples = buffer.getChannelData(0).subarray(Math.round(at * RATE), Math.round((at + 0.06) * RATE));
+        return 10 * Math.log10(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+      });
+      const control = rms(await mixOffline({ ...muffled, muffles: [] }, highMix));
+      const levels = rms(await mixOffline(muffled, highMix));
+      // Play that same signal as an ordinary effect, then give it priority.
+      const radio = mixList.find((s) => s.name === 'radio');
+      radio.channel = 'sfx';
+      const signal = async (steps = crowd) => bandDb((await renderScenario(steps, 1.6)).getChannelData(0), 1100, 0.8, 1.25);
+      const cut = await signal();
+      radio.priority = 1;
+      const kept = await signal();
+      mixList.find((s) => s.name === 'hit').priority = 255;
+      const distant = await signal((s) => crowd(s).replace('play hit 1 1', 'play hit 1 1 0 0 -500 25'));
+      return { levels, control, soloDiff, overlapDiff, refSelfDiff, duckLevels, halfMusicDb, farDuring, mutedDuring, busySpeechDb, busyClip, cut, kept, distant };
     }, soundSrc);
 
     // Non-overlapping plain game is bit-exact sample-for-sample (0.0); overlapping matches same-reference WebAudio float-summing control.
     t.diagnostic(`soloDiff=${r.soloDiff} overlapDiff=${r.overlapDiff} refSelfDiff=${r.refSelfDiff} music(dB): before=${r.duckLevels.before.toFixed(2)} during=${r.duckLevels.during.toFixed(2)} after=${r.duckLevels.after.toFixed(2)} speech=${r.duckLevels.speechDuring.toFixed(2)} half=${r.halfMusicDb.toFixed(2)} far=${r.farDuring.toFixed(2)} muted=${r.mutedDuring.toFixed(2)} busySpeech=${r.busySpeechDb.toFixed(2)} jumps=${r.duckLevels.attackJump.toFixed(4)}/${r.duckLevels.releaseJump.toFixed(4)} peak=${r.duckLevels.ch0.peak.toFixed(3)} clipped=${r.duckLevels.ch0.clipped}`);
+    const [open, low, clear] = r.levels;
+    t.diagnostic(`6 kHz RMS in dB before, at 500 Hz and after ${r.levels.map((n) => n.toFixed(2)).join(', ')} vs ${r.control.map((n) => n.toFixed(2)).join(', ')}`);
+    assert.ok(open > -40 && Math.abs(open - r.control[0]) < 0.01);
+    assert.ok(low < open - 12 && low < r.control[1] - 12);
+    assert.ok(Math.abs(clear - r.control[2]) < 1);
     assert.equal(r.soloDiff, 0, `expected bit-identical non-overlapping parity, got soloDiff=${r.soloDiff}`);
     assert.ok(r.overlapDiff <= Math.max(r.refSelfDiff, 1e-6), `overlapping diff ${r.overlapDiff} exceeded control ${r.refSelfDiff}`);
 
@@ -760,6 +787,9 @@ test('mixOffline: sample-for-sample parity without channels, measured ducking be
     // Quiet dialogue survives 30 simultaneous loud SFX without being cut off or clipping.
     assert.ok(r.busySpeechDb > -32, `dialogue was cut off by 30 SFX: ${r.busySpeechDb.toFixed(2)} dB`);
     assert.equal(r.busyClip.clipped, 0);
+    t.diagnostic(`quiet effect at the cap in dB, default ${r.cut.toFixed(2)}, priority 1 ${r.kept.toFixed(2)}`);
+    assert.ok(r.distant > -32, `inaudible sounds displaced a nearby one: ${r.distant} dB`);
+    assert.ok(r.kept > -32 && r.kept > r.cut + 12, `priority effect at the cap: ${r.kept} dB vs ${r.cut} dB`);
   } finally { await browser.close(); }
 });
 

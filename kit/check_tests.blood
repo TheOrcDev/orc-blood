@@ -186,6 +186,17 @@ test "a sweep with a bad end is named and left out" {
     assert q.sweeps.len() == 1 && q.sweeps[0].joint == "arm"
 }
 
+test "one bad strength clears the whole screen filter" {
+    let p = Picture.new()
+    let last = p.camera
+    for f in [ScreenFilter { vignette: NONE }, ScreenFilter { desaturate: ENDLESS_FAR }, ScreenFilter { tint_mix: NONE }, ScreenFilter { night_vision: NONE }, ScreenFilter { raindrops: NONE }] {
+        p.filter = .Some(f)
+        assert p.mend(last).contains("filter") && p.filter.is_none()
+    }
+    p.filter = .Some(ScreenFilter { raindrops: 0.4 })
+    assert p.mend(last).is_empty() && p.filter.is_some()
+}
+
 test "only a finite point and a positive width can open a view" {
     let q = Picture.new()
     let last = q.camera
@@ -242,4 +253,21 @@ test "world bars report the first bad number and drop all bad bars" {
         p.bars.push(WorldBar { at: AHEAD, full: bad })
     }
     assert p.mend(cam).contains("Bar 1") && p.bars.len() == 1 && p.mend(cam).is_empty()
+}
+
+test "a broken mark is named and leaves the other marks in order" {
+    let p = Picture.new()
+    p.decal(Decal { at: UP })
+    p.decal(Decal { at: vec3(NONE, 0.0, 0.0) })
+    p.decal(Decal { at: UP, fade: ENDLESS_FAR })
+    p.decal(Decal { at: UP, turn: Turn { w: NONE } })
+    p.decal(Decal { at: UP, size: vec3(NONE, 1.0, 1.0) })
+    p.decal(Decal { at: RIGHT })
+    let camera = p.camera
+    let why = p.mend(camera)
+    assert why.contains("Decal 1") && p.decals.len() == 2 && p.decals[0].at == UP && p.decals[1].at == RIGHT
+    p.decal(Decal { at: UP, size: vec3(0.0, 0.2, 1.0) })
+    p.decal(Decal { at: UP, size: vec3(1.0, -1.0, 1.0) })
+    p.decal(Decal { at: UP, size: vec3(1.0, 0.2, std.f32.from_bits(713624)) })
+    assert p.mend(camera).is_empty()
 }

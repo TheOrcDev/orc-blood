@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1664
+priv const FRAME_BYTES: u64 = 1712
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -136,6 +136,10 @@ struct Painter {
     mirror: Mirror = Mirror {}
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
+    decal_room: bool = false
+    wear_room: WearRoom = WearRoom {}
+    /// What each mesh is made of by its material's name, for wear.
+    stuffs: Vec<u32> = []
     /// For each mesh the materials' pictures, by their place in `sets`.
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
@@ -147,6 +151,7 @@ struct Painter {
     forms: Vec<Option<f32>> = []
     /// Whether the shaders for such leaves are on the card.
     seasons: bool = false
+    own_light: OwnLight = OwnLight {}
     sets: Vec<PictureSet>
     adjusted: bool = false
     store: Store
@@ -211,6 +216,19 @@ fn Painter.has_normal(p: Painter, set: Option<u64>) -> bool {
 
 fn corner_slot() -> render.VertexSlot { render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] } }
 fn thing_slot() -> render.VertexSlot { render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4)] } }
+/// What lights things. It runs a second time if a game has both the usual and painted light (own_light.blood).
+fn Painter.light_pipelines(mut p: Painter) {
+    p.shader(SHADERS + THING, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$THING_WGSL")
+    p.shader(PAINTED_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${painted_shader()}")
+    let (corner, thing) = (corner_slot(), thing_slot())
+    // where a pass before it has made the depth, only what is really seen is lit
+    let before = p.seen.is_some()
+    p.cut_pipelines(corner, thing)
+    p.side_pipelines(THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+    p.pipeline(PAINTED, render.Pipeline { shader: PAINTED_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+    p.side_pipelines(THING_ALONE, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
+    p.side_pipelines(GLASS, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
+}
 /// What stays the same from picture to picture.
 fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     let level = p.level
@@ -237,18 +255,12 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
-    p.out.shader(PAINTED_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${painted_shader()}")
+    p.light_pipelines()
     let (corner, thing) = (corner_slot(), thing_slot())
-    // where a pass before it has made the depth, only what is really seen is lit
     let before = p.seen.is_some()
-    p.cut_pipelines(corner, thing)
-    p.side_pipelines(THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
-    p.out.pipeline(PAINTED, render.Pipeline { shader: PAINTED_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
-    p.side_pipelines(THING_ALONE, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
-    p.side_pipelines(GLASS, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
     if before {
         let form = render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) }
         p.out.shader(OPEN_SHADER, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}${open_form()}")
@@ -322,6 +334,7 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.glassy.push(false)
     p.both.push(false)
     p.cuts.push(.None)
+    p.stuffs.push(0)
     p.leafy.push(false)
     p.forms.push(.None)
     p.upload_mesh(n, corners, indices)
@@ -533,6 +546,7 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         p.forms[mesh.to_u64()] = piece.form
         if piece.season { p.leafy[mesh.to_u64()] = true ; p.season_pipelines() }
         let .Some(material) = piece.material else { continue }
+        p.stuffs[mesh.to_u64()] = wear_stuff(m.materials[material].name)
         p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets))
     }
 }
@@ -654,6 +668,8 @@ trait Others {
     fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane>
     fn glass(o: Self, role: u64, d: Draw, mut p: Painter)
     fn inspect_actors(o: Self, actors: [kit.Actor], between: f32, view: View) -> Vec<InspectedActor>
+    /// Their shaders and pipelines with light in them, through `Painter.shader` and `Painter.pipeline`.
+    fn pipelines(o: Self, mut p: Painter)
 }
 struct Nobody {}
 impl Others for Nobody {
@@ -668,6 +684,7 @@ impl Others for Nobody {
     fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane> { [] }
     fn glass(o: Self, role: u64, d: Draw, mut p: Painter) {}
     fn inspect_actors(o: Self, actors: [kit.Actor], between: f32, view: View) -> Vec<InspectedActor> { [] }
+    fn pipelines(o: Self, mut p: Painter) {}
 }
 
 /// Commands for one picture. It adds to what wasn't cleared yet.
@@ -682,6 +699,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.clear.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or `clear` that is infinite or none at all (NaN). Something was divided by 0.") }
     }
+    p.choose_light(others, picture.painted_light)
     let (lit_by, lamp_count, all_lights, light_order) = ranked_lights(picture, p.shines, others.lights(), p.ease.lamps, p.want_inspect)
     p.lamp_count = lamp_count
     let lamps = floats_of(lit_by, picture.camera.at)
@@ -713,6 +731,16 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, drift_of(picture)[0..4])
     let sky = p.painted_group(picture)
     let _ = put(mut frame, p.painted_floats(picture, sky))
+    if picture.filter is .Some(f) {
+        let (edge, tint) = (f.vignette_color.light(), f.tint.light())
+        if !put(mut frame, [
+            f.vignette.clamp(0.0, 1.0), f.desaturate.clamp(0.0, 1.0), f.tint_mix.clamp(0.0, 1.0), f.night_vision.clamp(0.0, 1.0),
+            edge.x, edge.y, edge.z, f.raindrops.clamp(0.0, 1.0),
+            tint.x, tint.y, tint.z, if picture.calm { 1.0 } else { 0.0 },
+        ]) { p.says("Give the picture's `filter` finite strengths from 0 to 1.") ; return }
+    } else {
+        for _ in 0..12 { frame.push_u32_le(0) }
+    }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -743,37 +771,49 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let (blocks, whose): (Vec<Block>, Vec<u64>) = (Vec.with_capacity(sorted.len()), Vec.with_capacity(sorted.len()))
     let whose_mesh: Vec<u32> = []
     let any_slot = slots.any { s => s.is_some() }
+    let rows = std.bytes.Bytes.new()
     let first: u32 = 0
     for m in 0..p.counts.len() {
-        let (count, casting, opens) = (0u32, 0u32, false)
-        // those that throw a shadow first, so that they are one draw as well
-        for casts in [true, false] {
-            for i in sorted[begins[m]..begins[m + 1]] {
-                if picture.things[i].casts != casts { continue }
-                let thing = picture.things[i]
-                if p.glassy[m] { thing.opens = false }
-                if thing_bytes(mut bytes, thing, picture.camera.at) {
-                    if thing.opens && focus[3] > 0.0 { opens = true }
-                    let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
-                    let block = blown_block(picture.things[i], p.boxes[m], blown)
-                    if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block, blown > 0.0)) }
-                    blocks.push(block)
-                    whose.push(i)
-                    if p.want_inspect { whose_mesh.push(m.to_u32()) }
-                    count += 1
-                } else {
-                    p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
+        // those that are worn are drawn by themselves, after the others of the same shape
+        let some_worn = p.takes_wear(m) && (sorted[begins[m]..begins[m + 1]].any { i => picture.things[i].wear.shows() })
+        for worn in [false, true] {
+            if worn && !some_worn { continue }
+            let (count, casting, opens) = (0u32, 0u32, false)
+            // those that throw a shadow first, so that they are one draw as well
+            for casts in [true, false] {
+                for i in sorted[begins[m]..begins[m + 1]] {
+                    if picture.things[i].casts != casts || (some_worn && picture.things[i].wear.shows()) != worn { continue }
+                    let thing = picture.things[i]
+                    if p.glassy[m] { thing.opens = false }
+                    // the first row is empty, for those that have none
+                    if worn && rows.is_empty() { let _ = put(mut rows, [0.0; 24]) }
+                    let row = rows.len().to_u32() / WEAR_BYTES
+                    let marked = worn && row < MOST_WORN && wear_bytes(mut rows, thing, p.stuffs[m])
+                    if worn && !marked && row < MOST_WORN { p.says("The wear of thing number $i of the picture has a number that is infinite or none at all (NaN). Something was divided by 0.") }
+                    if thing_bytes_with(mut bytes, thing, picture.camera.at, if marked { row } else { 0 }) {
+                        if thing.opens && focus[3] > 0.0 { opens = true }
+                        let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
+                        let block = blown_block(picture.things[i], p.boxes[m], blown)
+                        if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block, blown > 0.0)) }
+                        blocks.push(block)
+                        whose.push(i)
+                        if p.want_inspect { whose_mesh.push(m.to_u32()) }
+                        count += 1
+                    } else {
+                        p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
+                    }
                 }
+                if casts { casting = count }
             }
-            if casts { casting = count }
+            p.last_counts[m] += count
+            if count > 0 {
+                let d = Draw { mesh: m.to_u32(), count, casting, first, opens, worn }
+                if p.glassy[m] { panes.push(d) } else { draws.push(d) }
+            }
+            first += count
         }
-        p.last_counts[m] = count
-        if count > 0 {
-            let d = Draw { mesh: m.to_u32(), count, casting, first, opens }
-            if p.glassy[m] { panes.push(d) } else { draws.push(d) }
-        }
-        first += count
     }
+    p.send_wears(rows.view_of())
     p.out.write_buffer(FRAME, 0, frame.view_of())
 
     let (smoke, sparks) = p.sprites(picture)
@@ -861,6 +901,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.paint_sky(sky)
     p.out.end_pass()
 
+    if !picture.decals.is_empty() { p.paint_decals(picture) }
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
@@ -917,13 +958,13 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
 }
 @derive(Copy)
 /// For a figure, mesh names a part of the crew and first counts from the start of that part.
-struct Draw { mesh: u32, count: u32, casting: u32, first: u32, role: Option<u64> = .None, opens: bool = false }
+struct Draw { mesh: u32, count: u32, casting: u32, first: u32, role: Option<u64> = .None, opens: bool = false, worn: bool = false }
 /// A sheet can show both sides in each view. Shadows already take both sides.
 priv const BOTH: u32 = 300
 priv fn Painter.side_pipelines(mut p: Painter, pass: u32, move spec: render.Pipeline) {
-    p.out.pipeline(PIPELINES + pass, spec)
+    p.pipeline(PIPELINES + pass, spec)
     spec.cull = 0
-    p.out.pipeline(BOTH + pass, spec)
+    p.pipeline(BOTH + pass, spec)
 }
 fn Painter.draw_things(mut p: Painter, draws: [Draw], pass: u32) {
     let last = 0u32
@@ -934,10 +975,12 @@ fn Painter.draw_things(mut p: Painter, draws: [Draw], pass: u32) {
 /// Keep consecutive draws on the same pipeline when they can share it.
 fn Painter.draw_thing(mut p: Painter, d: Draw, pass: u32, last: u32) -> u32 {
     let m = d.mesh.to_u64()
+    if d.worn && (pass == THING || pass == THING_ALONE) { return p.draw_worn(d, pass == THING_ALONE) }
     let shadow = pass == SHADE || pass == LAMP_SHADE
     let both = !shadow && p.both[m]
     let base = if p.leafy[m] { LEAVES } else if p.cuts[m].is_some() { if both { CUT_BOTH } else { CUT } } else if both { BOTH } else { PIPELINES }
     let pipeline = if pass == FORM && d.opens && p.cuts[m].is_none() && !p.leafy[m] { if both { OPEN_BOTH } else { OPEN_FORM } } else if pass == THING && base == PIPELINES && p.has_normal(p.sets_of[m]) { PAINTED } else { base + pass }
+    pipeline = p.lit_by(pipeline)
     if pipeline != last { p.out.use_pipeline(pipeline) }
     if p.cuts[m] is .Some(id) { p.out.vertices(2, id, 0) }
     if p.cuts[m].is_some() || p.leafy[m] || (!shadow && pass != FORM) {
@@ -1165,7 +1208,9 @@ priv fn shine_as(at: kit.Vec3, light: kit.Vec3, size: f32, source: u8, mut all: 
 priv const LAMP_LIGHT: f32 = 7.0
 priv const BRIGHTEST: f32 = 2000.0
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
-fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
+fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool { thing_bytes_with(mut b, t, eye, 0) }
+/// `row`: which of the worn it is. It stands in twos above the roughness, which is 1 at most.
+fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u32) -> bool {
     // nothing is quite flat, or its normals would have no length
     let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
     let turn = t.turn.tidy()
@@ -1179,7 +1224,7 @@ fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
     // its look, 0 to 31; 32 more when no shadow falls on it, 64 when it opens; from 128 on how far the wind takes it, in millimetres
     let last = (look_of(t) + (t.sway.clamp(0.0, 100.0) * 1000.0).to_u32() * 128).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })
     put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + year, last])
+        t.rough.clamp(0.0, 1.0) + (row * 2).to_f32(), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + year, last])
 }
 
 /// Shadows of clouds, or five zeros: a sun without light throws none.
@@ -1188,12 +1233,11 @@ fn drift_of(p: kit.Picture) -> [f32; 5] {
     if p.cloud_shade is .Some(c) && light.x + light.y + light.z > 0.0 { return c.drift(p.wind.way, p.camera.at, p.sun.unit_or(kit.UP), p.time) ?? [0.0, 0.0, 0.0, 0.0, 0.0] }
     [0.0, 0.0, 0.0, 0.0, 0.0]
 }
-/// The two rows before the clouds': which way the wind blows, how strong and how gusty, where the camera is in the world, and whether the light is painted.
+/// The two rows before the clouds': which way the wind blows, how strong and how gusty, and where the camera is in the world.
 fn wind_floats(p: kit.Picture) -> [f32; 8] {
     let (way, eye) = (p.wind.way.level().unit_or(kit.RIGHT), p.camera.at)
-    let brush = if p.painted_light { 1.0f32 } else { 0.0 }
-    if !(way.is_finite() && p.wind.strong.is_finite() && p.wind.gusts.is_finite() && eye.is_finite()) { return [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, brush] }
-    [way.x, way.z, p.wind.strong.clamp(0.0, 4.0), p.wind.gusts.clamp(0.0, 1.0), eye.x, eye.y, eye.z, brush]
+    if !(way.is_finite() && p.wind.strong.is_finite() && p.wind.gusts.is_finite() && eye.is_finite()) { return [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    [way.x, way.z, p.wind.strong.clamp(0.0, 4.0), p.wind.gusts.clamp(0.0, 1.0), eye.x, eye.y, eye.z, 0.0]
 }
 /// No corner goes further than this, metres: the largest that each part of `swayed` in wind.wgsl can be, all together.
 fn wind_reach(w: kit.Wind, sway: f32) -> f32 {

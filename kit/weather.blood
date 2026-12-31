@@ -76,7 +76,9 @@ pub fn Weather.step(mut w: Weather) {
     w.wet = (share_of_sky(w.wet) + STEP * change).clamp(0.0, 0.75)
     // Accumulate the wind. A change of speed must not move every drop by a whole game's worth of wind.
     w.wind = w.breeze()
-    w.drift = w.drift.plus(w.wind.times(STEP))
+    let far = w.drift.plus(w.wind.times(STEP))
+    // Rain and snow both repeat every 300 metres. Without this a gentle wind would stand still after hours of storm.
+    w.drift = vec3(std.f32.rem_euclid(far.x, 300.0), 0.0, std.f32.rem_euclid(far.z, 300.0))
     if w.kind == .Storm && rain > 0.6 {
         if w.bolt_in > 1 { w.bolt_in -= 1 ; return }
         w.thunder = true
@@ -89,8 +91,8 @@ pub fn Weather.step(mut w: Weather) {
 /// After daylight, round the camera or another place in the world.
 pub fn Weather.apply(w: Weather, mut p: Picture, focus: Vec3) {
     let cloud = share_of_sky(w.cloudy)
-    p.clouds = p.clouds.max(cloud)
     if cloud > 0.0 {
+        p.clouds = p.clouds.max(cloud)
         // Even faint stars show through the clouds. Fade them out by the time it rains.
         p.stars *= 1.0 - cloud.min(0.9) / 0.9
         p.shade += (0.85 - p.shade).max(0.0) * cloud
@@ -116,7 +118,7 @@ pub fn Weather.apply(w: Weather, mut p: Picture, focus: Vec3) {
     // Above ordinary snow, thicken the blizzard as it comes in.
     let flakes = share_of_sky(w.snow)
     let snow = ((450.0 * flakes + 750.0 * (flakes * 2.5 - 1.5).max(0.0)) * amount).to_u32()
-    let drift = w.drift.plus(wind.times((p.between - 1.0) * STEP))
+    let drift = w.drift.plus(wind.times((share_of_sky(p.between) - 1.0) * STEP))
     if rain > 0 { p.falling(w.seed, .Rain, focus, vec3(12.0, 10.0, 12.0), rain, wind, drift, rgb(0xBECFE0)) }
     if snow > 0 { p.falling(w.seed, .Snow, focus, vec3(10.0, 8.0, 10.0), snow, wind, drift, rgb(0xF2F7FF)) }
 }

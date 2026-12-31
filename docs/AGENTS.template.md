@@ -4,7 +4,7 @@ This is an **ORC BLOOD** game written in pure **Blood 0.0.26** (`caps: []`, sing
 
 Start in `game/game.blood` with `impl kit.Game for Play`, read `engine/kit/README.md`, and leave `game/web.blood` untouched.
 
-Read one file at a time. Many agents' tools show only the beginning of a long output, and several files in one `cat` are soon too long. Every guide in `engine/docs/` and `engine/kit/README.md` fits by itself; read a file above 30 KB, such as `engine/plain/shader.blood`, in parts (`wc -c` shows the size).
+Read one file at a time. Many agents' tools show only the beginning of a long output, and several files in one `cat` are soon too long. `engine/kit/README.md` is long: `grep -n '^## ' engine/kit/README.md` shows its parts, read the one you need. Read every other file above 30 KB, such as `engine/docs/models.md`, in parts too (`wc -c` shows the size).
 
 ## Commands
 
@@ -16,6 +16,7 @@ orc check [--quick | --tests] [--json]   # full check, --quick (types and rules,
 orc see [play] [--strip 12] [--at 7.6s]  # shot, strip, or --film, from that time on -> .orc/see/; --no-words, --json
 orc see --from 0,20,30 --to 0,0,0        # free camera shot (never changes game numbers)
 orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6   # several moments and cameras: ONE run, one browser start; review a scene like this
+orc see win --at 9s --match ../target.jpg  # how far the mood is from a photo or film picture that the person likes, in numbers, and which setting moves it (engine/docs/looks.md, "A target look")
 orc see win --film --for 5s --level low  # a film; says how long it takes, and what is there stays playable when it is ended early
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play

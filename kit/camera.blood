@@ -163,7 +163,7 @@ pub fn Follow.step(mut f: Follow, target: Vec3, look_x: f32, look_y: f32, solids
 
 priv fn Follow.place_in(mut f: Follow, solids: [Solid], jump: bool) -> Camera {
     let base = f.place()
-    if !f.lift.is_finite() || f.lift <= 0.0 || f.away <= 0.0 {
+    if !f.lift.is_finite() || f.lift <= 0.0 || !f.away.is_finite() || f.away <= 0.0 {
         f.offset = Vec3 {}
         f.tip = 0.0
         return base
@@ -173,7 +173,7 @@ priv fn Follow.place_in(mut f: Follow, solids: [Solid], jump: bool) -> Camera {
     let want = high * (1.0 - soft(0.5, 1.8, f.out))
     if tight == 0.0 && (jump || f.offset.length() < 0.0001) { f.offset = Vec3 {} ; return f.tipped(base, 0.0, jump) }
     let side = base.right().times(0.42).minus(UP.times(0.12))
-    let start = base.at.plus(base.ahead.times(0.002))
+    let start = base.at.plus(base.ahead.times(f.out.min(0.002)))
     let shoulder = moved(start, start.plus(side.times(tight)), solids)
     let top = moved(shoulder, shoulder.plus(UP.times(want)), solids)
     // When a pillar comes between us, ease back to the plain view before it hides the hero.

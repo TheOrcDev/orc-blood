@@ -30,6 +30,7 @@ pub struct Vehicle {
     pub grounded: bool = false
     pub forward_speed: f32 = 0.0
     pub steer_angle: f32 = 0.0
+    /// How far the wheels have turned, in radians within one turn.
     pub wheel_spin: f32 = 0.0
     pub drifting: bool = false
     pub ground_surface: Surface = Surface {}
@@ -96,7 +97,7 @@ priv fn Vehicle.road<G: Ground>(mut v: Vehicle, solids: [Solid], land: G) -> Vec
         let down = ray(v.at.plus(UP.times(0.5)), DOWN)
         if road_hit(down, 0.0, 1.1, solids, land) is .Some(h) && h.normal.y > GROUND_NORMAL && h.far > 0.0 {
             v.ground_surface = h.surface
-            v.ground_surface.grip = road_number(h.surface.grip).max(0.0)
+            v.ground_surface.grip = if h.surface.grip.is_finite() { road_number(h.surface.grip).max(0.0) } else { 1.0 }
             v.at.y += (h.at.y - v.at.y).clamp(-0.12, 0.12)
             v.grounded = true
             return h.normal
@@ -222,6 +223,8 @@ pub fn Vehicle.step_on<G: Ground>(mut v: Vehicle, throttle: f32, steer: f32, han
     v.size = road_size(v.size)
     if !v.at.is_finite() { v.at = if v.prev_at.is_finite() { v.prev_at } else { Vec3 {} } }
     if !v.velocity.length().is_finite() { v.velocity = Vec3 {} }
+    v.at = vec3(road_number(v.at.x), road_number(v.at.y), road_number(v.at.z))
+    v.velocity = vec3(road_number(v.velocity.x), road_number(v.velocity.y), road_number(v.velocity.z))
     v.prev_at = v.at
     v.prev_turn = v.turn.tidy()
     if !v.prev_turn.apply(UP).is_finite() { v.prev_turn = Turn {} }
@@ -269,12 +272,13 @@ pub fn Vehicle.step_on<G: Ground>(mut v: Vehicle, throttle: f32, steer: f32, han
         // The road stops a grounded car sliding down under the edge of a low beam.
         let normal = if v.grounded && h.normal.dot(up) < 0.0 { h.normal.on_plane(up).unit_or(h.normal) } else { h.normal }
         let rest = go.minus(first).on_plane(normal)
+        let impact = (-v.velocity.dot(h.normal)).max(0.0)
         if v.bump(v.at.plus(first), rest, solids, land) is .Some(other) {
             rest = rest.unit().times(other.far)
-            v.velocity = v.velocity.on_plane(other.normal)
+            v.velocity = v.velocity.on_plane(if v.grounded && other.normal.dot(up) < 0.0 { other.normal.on_plane(up).unit_or(other.normal) } else { other.normal })
         }
         go = first.plus(rest)
-        hit = VehicleHit { bumped: true, impact_speed: (-v.velocity.dot(h.normal)).max(0.0), at: h.at, normal: h.normal }
+        hit = VehicleHit { bumped: true, impact_speed: impact, at: h.at, normal: h.normal }
         v.velocity = v.velocity.on_plane(normal)
     }
     let radius = (v.size.x.min(v.size.z) * 0.45).min(v.size.y * 0.5)
@@ -290,6 +294,6 @@ pub fn Vehicle.step_on<G: Ground>(mut v: Vehicle, throttle: f32, steer: f32, han
     v.at = motion.middle.minus(lift)
     if !v.grounded || motion.bumped { v.velocity = motion.velocity }
     v.forward_speed = v.velocity.dot(way_of(v.yaw, 0.0))
-    v.wheel_spin = road_number(v.wheel_spin) + v.forward_speed * STEP / 0.35
+    v.wheel_spin = turn_between(0.0, road_number(v.wheel_spin) + v.forward_speed * STEP / 0.35)
     hit
 }

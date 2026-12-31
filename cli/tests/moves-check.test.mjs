@@ -131,6 +131,23 @@ test('a hand that holds something goes with it, and is told of when it slips', (
   assert.deepEqual(told(late, [{ ...clips[0], held: [{ node: 2, from: 0.35, to: 0.65, on: 3 }] }]).filter((x) => x.includes('slips')), []);
 });
 
+test('a hand that slides along what it holds is told of only when it leaves it between two moments', () => {
+  const joints = [['hips', -1, [0, 1, 0]], ['arm', 0, [0.3, 1.4, 0]], ['hand', 1, [0.3, 1, 0.3]], ['shaft', 0, [0, 1.2, 0.4]]].map(([name, up, at]) => ({ name, up, at })), skin = [], triangles = [];
+  pipe([0, 0, 0], [0, 1.8, 0], 0.2, 8, () => [[0, 1]], skin, triangles);
+  pipe([0.3, 1.4, 0], [0.3, 1, 0], 0.05, 4, () => [[2, 1]], skin, triangles);
+  const held = (more) => [{ name: 'Swing', speed: 0, round: false, held: [{ node: 2, from: 0, to: 1, on: 3, ...more }] }];
+  // the shaft lies along x and turns about its own place; the hand is so far along it, faster and slower
+  const along = (t) => 0.3 + 0.1 * (1 - Math.cos(Math.PI * t)), beside = (t, turn, off = 0) => { const [x, y] = [along(t), off], [c, s] = [Math.cos(turn), Math.sin(turn)]; return [x * c - y * s - 0.3, 1.2 + x * s + y * c - 1, 0.1]; };
+  const swing = (by, turn = () => 0) => figure({ joints, skin, triangles, clips: [{ name: 'Swing', seconds: 1, by: { hand: by }, turn: { shaft: (t) => about(0, 0, 1, turn(t)) } }] });
+  const slow = (t) => 40 * t, clean = swing((t) => beside(t, slow(t) * Math.PI / 180), slow);
+  assert.deepEqual(told(clean, held({ slide: true })), [], 'along the shaft it may go');
+  assert.match(told(clean, held({})).join(), /hand slips \d+ cm at 1 s on shaft/, 'one that holds on at one place may not');
+  // within one moment the shaft turns by 60 degrees, and the hand is blended straight: it cuts across, and only halfway it is off the shaft
+  const jump = (t) => (t > 0.51 ? 60 : 0), cut = told(swing((t) => beside(t, jump(t) * Math.PI / 180), jump), held({ slide: true })).filter((x) => x.includes('slips'));
+  assert.equal(cut.length, 1);
+  assert.match(cut[0], /^the clip Swing: hand slips \d+ mm at 0\.52 s on shaft, which it holds$/);
+});
+
 test('of what goes over the ground without feet it says that it can\'t see whether that slips or sinks', () => {
   const wave = { by: { tail: (t) => [0.05 * Math.sin(2 * Math.PI * t), 0, 0] } }, snake = (...names) => figure({ joints: JOINTS, skin: SKIN, triangles: TRIANGLES, clips: names.map((name) => ({ name, seconds: 1, ...wave })) }), clip = (name, speed) => ({ name, speed, round: true, held: [] });
   assert.deepEqual(movesCheck(snake('Creep', 'Rest'), { clips: [clip('Creep', 0.9), clip('Rest', 0)] }), { hints: [], problems: [], unchecked: ['how it moves: whether Creep slips or sinks into the ground: it has no feet'] });
@@ -189,6 +206,20 @@ function laidOtherwise(bytes) {
 test('how the skin lies in the file makes no difference: neither to what is well nor to what folds', () => {
   const bend = (most) => (t) => about(1, 0, 0, most * Math.sin(Math.PI * t));
   for (const [bytes, clips] of [[walk(), [WALK]], [arm(0.4, bend(80)), free('Bend')], [arm(0.24, bend(130), 0.2, 4), free('Bend')]]) assert.deepEqual(told(laidOtherwise(bytes), clips), told(bytes, clips));
+});
+
+test('a figure that orc made and that is torn to pieces is no figure: a problem, not a remark', () => {
+  // both feet fly off by metres, as when a movement lands on the wrong joint: the skin of the legs, a metre long, goes with them
+  const off = (way) => (t) => [way * 5 * Math.sin(Math.PI * t), 0, 5 * Math.sin(Math.PI * t)], torn = one('Scatter', { by: { 'leg.L.foot': off(1), 'leg.R.foot': off(-1) } });
+  const { problems } = movesCheck(torn, { clips: free('Scatter') });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0].what, /^it is torn: \d+ hundredths of its skin are stretched to more than 4 times their size at 0\.\d+ s$/);
+  // of a file from elsewhere nobody knows what it is meant to be: there it stays a remark
+  assert.deepEqual(movesCheck(torn).problems, []);
+  assert.deepEqual(movesCheck(walk(), { clips: [WALK] }).problems, []);
+  // legs drawn out to twice their length are bad, and still a figure: that is a remark
+  const long = (t) => [0, -Math.sin(Math.PI * t), 0];
+  assert.deepEqual(movesCheck(one('Long', { by: { 'leg.L.foot': long, 'leg.R.foot': long } }), { clips: free('Long') }).problems, []);
 });
 
 test('two parts that have grown together are both named, and not only the joint they hang on', () => {
