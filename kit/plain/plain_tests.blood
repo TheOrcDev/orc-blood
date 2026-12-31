@@ -1531,12 +1531,22 @@ test "mesh updates precede shadows and keep the last shape until another change"
     m.corners[0][1] = 2.0
     m.blown(0, 1.0, 0.0, 1, 0.0)
     q.update_mesh(0, kit.box_mesh())
-    q.update_mesh(0, m)
+    q.update_mesh(0, m, 7)
     let all = painted(mut p, q, 640, 360)
     assert all[0].code == OP_WRITE_BUFFER && all[0].words[0] == id
     assert all[1].code == OP_WRITE_BUFFER && all[1].words[0] == id + 1
     assert of(all, OP_FREE).is_empty() && of(all, OP_BUFFER).is_empty()
     assert p.boxes[slot].1.y == 2.0 && p.blows[slot]
+    // Even with an earlier change in this picture, the last version is already on the card.
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert p.out.bytes().is_empty()
+    q.mesh_updates.clear()
+    q.update_mesh(0, m, 8)
+    let _ = painted(mut p, q, 0, 0)
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert of(read(p.out.bytes()), OP_WRITE_BUFFER).len() == 2
     q.mesh_updates.clear()
     p.out.clear()
     p.apply_mesh_updates(q.mesh_updates)
@@ -1553,8 +1563,9 @@ test "mesh updates precede shadows and keep the last shape until another change"
     q.update_mesh(0, kit.Mesh.new())
     assert of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED).is_empty()
     assert p.counts[slot] == 0
-    q.update_mesh(0, m)
+    q.update_mesh(0, m, 8)
     assert of(painted(mut p, q, 640, 360), OP_BUFFER).is_empty()
+    assert p.counts[slot] == m.indices.len().to_u32()
     assert p.wrong.is_empty()
 }
 

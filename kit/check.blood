@@ -51,6 +51,7 @@ priv fn odd_held(h: Held) -> str {
 priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear)) }
 priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind)) }
 priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
+priv fn odd_bar(b: WorldBar) -> bool { !(whole3(b.at) && whole(b.wide) && whole(b.high) && whole(b.full)) }
 priv fn odd_label(l: Label) -> bool { !(whole3(l.at) && whole(l.size)) }
 priv fn odd_line(l: Line) -> bool { !(whole3(l.from.at) && whole3(l.to.at) && whole(l.width) && whole(l.bright) && whole(l.fade)) }
 /// What is wrong with the figures at the ends of a line, or nothing.
@@ -167,6 +168,11 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         if odd_label(l) { complain(mut why, "Label $i in the picture stands at ${say(l.at)} with size ${l.size}. $WHY") }
     }
     p.labels.retain { l => !odd_label(l) }
+    for i in 0..p.bars.len() {
+        let b = p.bars[i]
+        if odd_bar(b) { complain(mut why, "Bar $i in the picture stands at ${say(b.at)}, is ${b.wide} by ${b.high} and filled to ${b.full}. $WHY") ; break }
+    }
+    p.bars.retain { b => !odd_bar(b) }
     p.between = mended(mut why, "between", p.between, 1.0)
     p.shade = mended(mut why, "shade", p.shade, 0.45)
     p.stars = mended(mut why, "stars", p.stars, 0.0)

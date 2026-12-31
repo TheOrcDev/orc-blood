@@ -116,6 +116,8 @@ struct Painter {
     /// Instances drawn of each mesh in the last picture, for `draw_stats`.
     last_counts: Vec<u32> = []
     own: u32 = 0
+    /// A picture may be skipped while files load. Only the painter knows which versions it sent.
+    mesh_versions: Vec<u64> = []
     /// The meshes of each model, once its file has come: one for all that has no pictures, and one for each material with some.
     models: Vec<Vec<u32>>
     /// What each model shines by itself.
@@ -277,6 +279,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         for c in own[i].paints { if !c.is_finite() { broken = true } }
         if broken { p.says("Shape ${i} of `meshes` has a corner whose colour is infinite or none at all (NaN).") }
         let _ = p.shape(own[i])
+        p.mesh_versions.push(0)
     }
     p.own = own.len().to_u32()
 }
@@ -352,9 +355,12 @@ fn Painter.apply_mesh_updates(mut p: Painter, updates: [kit.MeshUpdate]) {
     let i = updates.len()
     while i > 0 {
         i -= 1
-        if !seen.insert(updates[i].index) { continue }
+        let (index, version) = (updates[i].index, updates[i].version)
+        if !seen.insert(index) { continue }
+        if version != 0 && p.mesh_versions[index.to_u64()] == version { continue }
         let b = pack_shape(updates[i].mesh)
-        p.upload_mesh(BUILT_IN + updates[i].index, b.view_of(), updates[i].mesh.indices)
+        p.upload_mesh(BUILT_IN + index, b.view_of(), updates[i].mesh.indices)
+        p.mesh_versions[index.to_u64()] = version
     }
 }
 
