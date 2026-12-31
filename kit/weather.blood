@@ -91,7 +91,8 @@ pub fn Weather.apply(w: Weather, mut p: Picture, focus: Vec3) {
     let cloud = share_of_sky(w.cloudy)
     p.clouds = p.clouds.max(cloud)
     if cloud > 0.0 {
-        p.stars *= 1.0 - cloud
+        // Even faint stars show through the clouds. Fade them out by the time it rains.
+        p.stars *= 1.0 - cloud.min(0.9) / 0.9
         p.shade += (0.85 - p.shade).max(0.0) * cloud
         p.sun_color = p.sun_color.mix(rgb(0x000000), 0.65 * cloud)
     }

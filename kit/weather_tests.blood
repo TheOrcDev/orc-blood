@@ -46,6 +46,11 @@ test "weather leaves a clear sky alone and softens the sun under clouds" {
     let before = (p.stars, p.shade, p.sun_color)
     w.apply(mut p, UP)
     assert (p.stars, p.shade, p.sun_color) == before
+    let night = Picture.new()
+    night.stars = 0.8
+    w.set(.Rain, 0)
+    w.apply(mut night, UP)
+    assert night.stars == 0.0
     let sun = p.sun_color
     w.set(.Blizzard, 0)
     w.apply(mut p, UP)
