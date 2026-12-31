@@ -14,6 +14,8 @@ impl kit.Game for Everything {
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
     fn draw(g: Self, mut p: kit.Picture) {}
     fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
 }
 fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) { let nobody = Nobody {} ; p.paint_with(mut nobody, picture, width, height) }
 fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, width: u32, height: u32) { paint_game<Everything, O>(mut p, mut others, picture, width, height) }

@@ -307,6 +307,8 @@ impl Game for Silent {
     fn step(mut g: Self, i: Input, mut s: Sound) {}
     fn draw(g: Self, mut p: Picture) { all_parts(mut p) }
     fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
 }
 struct Saying {}
 impl Game for Saying {
@@ -320,6 +322,8 @@ impl Game for Saying {
     fn step(mut g: Self, i: Input, mut s: Sound) {}
     fn draw(g: Self, mut p: Picture) { all_parts(mut p) }
     fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
 }
 test "a part that the game doesn't say it uses is left out and told, and stays when it says so" {
     let r = run<Silent>(1, 1)
