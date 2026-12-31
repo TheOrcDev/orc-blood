@@ -13,10 +13,10 @@ export const findOlder = (options) => navigator.gpu.requestAdapter({ ...options,
  *  A chip that has none there draws only games without figures. */
 export const olderLimits = ({ limits: { maxStorageBuffersInVertexStage: n } }) => (n ? { requiredLimits: { maxStorageBuffersInVertexStage: Math.min(2, n) } } : undefined);
 
-/** The same shader for that mode: a flat value may come from any corner, and depth is read as a plain picture. So a game's own shader may read a
+/** The same shader for that mode: a flat value may come from any corner, a slope is as fine as the chip makes it, and depth is read as a plain picture. So a game's own shader may read a
  *  `texture_depth_2d` with textureLoad, and compares only in a `texture_depth_2d_array`, as the engine's do; no comment inside a textureLoad(..). */
 export function olderShader(code) {
-  let out = code.replace(/@interpolate\(\s*flat\s*(?:,\s*first\s*)?\)/g, '@interpolate(flat, either)');
+  let out = code.replace(/@interpolate\(\s*flat\s*(?:,\s*first\s*)?\)/g, '@interpolate(flat, either)').replace(/\b(dpdx|dpdy|fwidth)Fine\b/g, '$1');
   for (const [, name] of [...out.matchAll(/(?<!\/\/[^\n]*)\bvar\s+(\w+)\s*:\s*texture_depth_2d\s*;/g)]) {
     out = out.replace(new RegExp(`(\\bvar\\s+${name}\\s*:\\s*)texture_depth_2d(\\s*;)`, 'g'), '$1texture_2d<f32>$2');
     const read = new RegExp(`\\btextureLoad\\(\\s*${name}\\s*,`, 'g');
@@ -32,5 +32,5 @@ export function olderShader(code) {
  *  (`wear`) on a chip that has none for the corners. */
 export function olderEntry(entry, { maxStorageBuffersInVertexStage: n }) {
   if (entry.texture?.sampleType === 'depth' && entry.texture.viewDimension === '2d') return { ...entry, texture: { ...entry.texture, sampleType: 'unfilterable-float' } };
-  return entry.buffer?.type === 'read-only-storage' && !n ? { ...entry, visibility: GPUShaderStage.FRAGMENT } : entry;
+  return entry.buffer?.type === 'read-only-storage' && n === 0 ? { ...entry, visibility: GPUShaderStage.FRAGMENT } : entry;
 }

@@ -186,6 +186,7 @@ test('a shader keeps its meaning on the way there', () => {
   assert.equal(out, code.replace('var depth: texture_depth_2d;', 'var depth: texture_2d<f32>;').replace('(flat)', '(flat, either)').replace('size(1))), 0)', 'size(1))), 0).x').replace('( depth , q, 0)', '( depth , q, 0).x'));
   assert.equal(olderShader('fn a() {}'), 'fn a() {}');
   assert.equal(olderShader('@interpolate(flat, first) a: u32, @interpolate(flat, either) b: u32'), '@interpolate(flat, either) a: u32, @interpolate(flat, either) b: u32');
+  assert.equal(olderShader('dpdxFine(a) + dpdyFine(b) + fwidthFine(c) + dpdx(d) + dpdyCoarse(e)'), 'dpdx(a) + dpdy(b) + fwidth(c) + dpdx(d) + dpdyCoarse(e)');
   const plain = '// var depth: texture_depth_2d;\nvar depth: texture_2d<f32>;\nlet d = textureLoad(depth, q, 0);';
   assert.equal(olderShader(plain), plain, 'what stands in a comment is no declaration');
   assert.deepEqual([undefined, 0, 1, 8].map((n) => olderLimits({ limits: { maxStorageBuffersInVertexStage: n } })?.requiredLimits.maxStorageBuffersInVertexStage), [undefined, undefined, 1, 2]);
