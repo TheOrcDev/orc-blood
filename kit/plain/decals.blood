@@ -10,13 +10,25 @@ priv const MOST_DECALS: u64 = 2048
 /// Nothing to allocate or compile until the first mark.
 fn Painter.prepare_decals(mut p: Painter) {
     p.decal_room = true
-    p.out.shader(DECAL_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$DECAL_WGSL")
+    p.decal_pipelines()
+    if p.own_light.both { p.own_light.again = true ; p.decal_pipelines() ; p.own_light.again = false }
+    p.out.buffer(DECALS, MOST_DECALS * DECAL_BYTES.to_u64(), render.VERTEX)
+}
+/// It runs a second time if a game has both the usual and painted light (own_light.blood).
+fn Painter.decal_pipelines(mut p: Painter) {
+    p.shader(DECAL_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$DECAL_WGSL")
     let box_slot = render.VertexSlot { stride: DECAL_BYTES, per_instance: true, attrs: [
         (0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4),
         (4, 64, .F32x4), (5, 80, .F32x4), (6, 96, .F32x4), (7, 112, .F32x4)] }
     // Count the inside of the box as its front, so it still draws with the eye inside.
-    p.out.pipeline(DECAL_PIPELINE, render.Pipeline { shader: DECAL_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], slots: [box_slot], targets: [.Rgba16Float], clockwise: true, blend: 1 })
-    p.out.buffer(DECALS, MOST_DECALS * DECAL_BYTES.to_u64(), render.VERTEX)
+    p.pipeline(DECAL_PIPELINE, render.Pipeline { shader: DECAL_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], slots: [box_slot], targets: [.Rgba16Float], clockwise: true, blend: 1 })
+}
+
+/// The box of a mark, to ask whether it is seen.
+priv fn room_of(d: kit.Decal) -> Block {
+    let turn = d.turn.tidy()
+    let half = d.size.times(0.5)
+    Block { middle: d.at, halves: [turn.apply(kit.vec3(half.x, 0.0, 0.0)), turn.apply(kit.vec3(0.0, half.y, 0.0)), turn.apply(kit.vec3(0.0, 0.0, half.z))] }
 }
 
 /// Three full edges to draw the box, three reciprocal axes to put the depth sample back inside it.
@@ -42,14 +54,16 @@ fn decal_bytes(mut b: std.bytes.Bytes, d: kit.Decal, eye: kit.Vec3) -> bool {
     ])
 }
 
-fn Painter.paint_decals(mut p: Painter, picture: kit.Picture) {
+/// `view`: what the camera sees. A mark wholly outside it, or one that has faded away, takes no place and no time.
+fn Painter.paint_decals(mut p: Painter, picture: kit.Picture, view: View = View.Lamp) {
     if picture.decals.is_empty() { return }
     let room = std.num.min(picture.decals.len(), MOST_DECALS)
     let b = std.bytes.Bytes.with_capacity(room * DECAL_BYTES.to_u64())
     let count = 0u64
     for d in picture.decals {
         // A growing mark may start at zero or be too small for its inverse.
-        if !(d.size.x > 0.0 && d.size.y > 0.0 && d.size.z > 0.0) { continue }
+        if !(d.size.x > 0.0 && d.size.y > 0.0 && d.size.z > 0.0 && d.fade > 0.0) { continue }
+        if !view.sees(room_of(d)) { continue }
         if count == MOST_DECALS {
             p.says("More than $MOST_DECALS marks in the picture. Leave out the oldest or farthest decals.")
             break
@@ -60,7 +74,7 @@ fn Painter.paint_decals(mut p: Painter, picture: kit.Picture) {
     if !p.decal_room { p.prepare_decals() }
     p.out.write_buffer(DECALS, 0, b.view_of())
     p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
-    p.out.use_pipeline(DECAL_PIPELINE)
+    p.out.use_pipeline(p.lit_by(DECAL_PIPELINE))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
     p.out.use_group(2, DEPTH_GROUP)

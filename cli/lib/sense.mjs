@@ -14,7 +14,7 @@ orc sense [PLAY] --do "ORDER" [--do "ORDER"]... [--write FILE]
   Says in words what the player has before them at the end of the play, or at its start without one: what is in sight, how far, which way, how
   large, behind what; what was seen before; what the screen says; what was heard. It needs no browser. Every game can be asked.
   A game whose things say what they are (fn senses, engine/kit/README.md) also tells their state and what one can do with them.
-  --do ORDER       goes on from there with the player's own keys. An order is a line of a play (hold ahead 2s look 30 0), or:
+  --do ORDER       goes on from there with the player's own keys. An order is a line of a play (hold ahead 2s look 30 0, type runa Hello), or:
                    look round | face NAME | go NAME | go X,Z | what one can do with a thing, by its words: open cellar door
   --write FILE     writes the play and what --do did behind it as an ordinary play. A play that orc sense wrote is written on without it
   --at 6s          at that moment of the play

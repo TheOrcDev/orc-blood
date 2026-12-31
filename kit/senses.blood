@@ -19,7 +19,7 @@ pub struct Can {
     pub action: u32
     /// From how near, metres.
     pub reach: f32
-    /// Empty: it can be done now. Else what is missing, as far as the player knows it.
+    /// Empty: it can be done now. Else what is missing, as a noun and as far as the player knows it: "a key". `orc sense` says "needs a key".
     pub lacks: str = ""
     /// Whether one could do it from here, when a `Focus` has looked: near enough, before the player and nothing in between.
     priv near: Option<bool> = .None

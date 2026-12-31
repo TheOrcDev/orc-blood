@@ -1525,6 +1525,24 @@ test "the screen filter in the frame is off by default and packs linear colours 
     }
 }
 
+test "a screen filter with a broken strength is told and left out, and the picture is painted" {
+    for bad in [std.f32.NAN, 1.0f32 / 0.0, -1.0f32 / 0.0] {
+        let (p, q) = (ready([]), a_picture())
+        q.filter = .Some(kit.ScreenFilter { vignette: 0.5, raindrops: bad })
+        let all = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("filter")
+        let frame = of_id(all, FRAME)
+        assert frame.len() == 3 + FRAME_BYTES / 4
+        for i in 0..12u64 { assert frame[3 + 1664 / 4 + i] == 0 }
+        assert of(all, 13).any { w => w[0] == PIPELINES + FINISH }
+    }
+}
+
+test "drops on the lens take the picture's own tones, and nothing brighter than white goes into the filter" {
+    assert FINISH_WGSL.contains("+ toned(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)), frame.up.w)")
+    assert !FINISH_WGSL.contains("+ tone(") && FINISH_WGSL.contains("filtered(clamp(rgb, vec3f(0.0), vec3f(1.0)), off, p.at.xy)")
+}
+
 test "the wind reaches the shader, and a broken one is none" {
     let p = a_picture()
     assert wind_floats(p)[2] == 0.0
@@ -1601,6 +1619,70 @@ test "a game may say how far the sharpest shadows reach" {
     assert reach_of(p, []) == 64.0
     p.shadow_reach = 0.0
     assert reach_of(p, []) == by_itself
+}
+
+test "mesh updates precede shadows and keep the last shape until another change" {
+    let p = ready([kit.plane_mesh()])
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {} })
+    let slot = BUILT_IN.to_u64()
+    let id = MESHES + BUILT_IN * 2
+    let _ = painted(mut p, q, 640, 360)
+    let m = kit.plane_mesh()
+    m.corners[0][1] = 2.0
+    m.blown(0, 1.0, 0.0, 1, 0.0)
+    q.update_mesh(0, kit.box_mesh())
+    q.update_mesh(0, m, 7)
+    let all = painted(mut p, q, 640, 360)
+    assert all[0].code == OP_WRITE_BUFFER && all[0].words[0] == id
+    assert all[1].code == OP_WRITE_BUFFER && all[1].words[0] == id + 1
+    assert of(all, OP_FREE).is_empty() && of(all, OP_BUFFER).is_empty()
+    assert p.boxes[slot].1.y == 2.0 && p.blows[slot]
+    // Even with an earlier change in this picture, the last version is already on the card.
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert p.out.bytes().is_empty()
+    q.mesh_updates.clear()
+    q.update_mesh(0, m, 8)
+    let _ = painted(mut p, q, 0, 0)
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert of(read(p.out.bytes()), OP_WRITE_BUFFER).len() == 2
+    q.mesh_updates.clear()
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert p.out.bytes().is_empty()
+    assert p.boxes[slot].1.y == 2.0
+    q.update_mesh(0, kit.box_mesh())
+    let grown = painted(mut p, q, 640, 360)
+    assert of(grown, OP_FREE) == [[id], [id + 1]]
+    assert of(grown, OP_BUFFER).len() == 2
+    assert !p.blows[slot] && p.counts[slot] == 36
+    let draws = of(grown, OP_DRAW_INDEXED)
+    assert draws.len() == 2 && draws[0][0] == 36 && draws[1][0] == 36
+    q.mesh_updates.clear()
+    q.update_mesh(0, kit.Mesh.new())
+    assert of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED).is_empty()
+    assert p.counts[slot] == 0
+    q.update_mesh(0, m, 8)
+    assert of(painted(mut p, q, 640, 360), OP_BUFFER).is_empty()
+    assert p.counts[slot] == m.indices.len().to_u32()
+    assert p.wrong.is_empty()
+}
+
+test "mesh updates can fill empty slots but cannot replace a model" {
+    let p = ready([kit.Mesh.new()])
+    let q = kit.Picture.new()
+    q.update_mesh(0, kit.plane_mesh())
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    let all = read(p.out.bytes())
+    assert of(all, OP_FREE).is_empty() && of(all, OP_BUFFER).len() == 2
+    q.update_mesh(1, kit.box_mesh())
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert p.wrong.contains("shape 1") && p.out.bytes().is_empty()
 }
 
 test "live screens see from their own eye, nearest four first and ties in order" {

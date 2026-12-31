@@ -92,7 +92,7 @@ for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-soun
       const { cards, problems } = cardsOf(at);
       assert.deepEqual(problems, []);
       const code = read(`${SKILL_DIR}/examples/${example}.blood`);
-      assert.deepEqual([...code.matchAll(/moment: "(\w+)"/g)].map((m) => m[1]).sort(), Object.keys(cards[who].moments).sort());
+      assert.deepEqual([...code.matchAll(/(?:moment: |ask_free\()"(\w+)"/g)].map((m) => m[1]).sort(), Object.keys(cards[who].moments).sort());
       assert.deepEqual([...code.matchAll(/\.remember\("(\w+)"\)/g)].map((m) => m[1]).sort(), Object.keys(cards[who].remembers).sort());
     }
   } finally {

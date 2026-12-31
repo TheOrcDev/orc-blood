@@ -1,4 +1,5 @@
 /// The Late Ferry: a jetty at night, and Runa, who rows people over. Ask her three things; when you know why she waits, she takes you along.
+/// Where an AI answers, there is a line to ask her anything, too. Nothing that happens hangs on it.
 /// An example of `kit.Talk`: one person, a written line for every answer, and rules that never read what a voice said.
 /// Her card is `talking-person.card.json`: in a game it lies in `talk/runa.json`. `talking-person.play` plays it.
 namespace game
@@ -8,12 +9,14 @@ const LAMP: u32 = 1
 const BELL: u32 = 2
 const COIN: u32 = 3
 const AGAIN: u32 = 4
+const NIGHT: u32 = 5
+const SPEAK: u32 = 6
 
 const WHITE: kit.Color = kit.Color { r: 240, g: 232, b: 214 }
 const WARM: kit.Color = kit.Color { r: 255, g: 176, b: 92 }
 
 /// What the player may ask: the action, the moment on her card, what the player says, and her written line.
-struct Question { action: u32, moment: str, said: str, line: str }
+struct Question { action: u32, key: str, moment: str, said: str, line: str }
 
 pub struct Play {
     runa: kit.Talk
@@ -25,6 +28,8 @@ pub struct Play {
     knows_lamp: bool = false
     knows_bell: bool = false
     paid: bool = false
+    /// The player said good night or left the line: she looks over the water, and nobody asks her anything until they speak to her again.
+    away: bool = false
     /// Steps since she cast off. 0: the boat still lies here.
     rowing: u32 = 0
     you: str = ""
@@ -33,12 +38,13 @@ pub struct Play {
 
 fn Play.questions(g: Play) -> Vec<Question> {
     let all = [
-        Question { action: PRICE, moment: "price", said: "What does it cost to go over?", line: "One coin. The lake takes no notes." },
-        Question { action: LAMP, moment: "lamp", said: "Why is there a lamp on the far side?", line: "My sister lights it. When it burns, there is soup." },
+        Question { action: PRICE, key: "1", moment: "price", said: "What does it cost to go over?", line: "One coin. The lake takes no notes." },
+        Question { action: LAMP, key: "2", moment: "lamp", said: "Why is there a lamp on the far side?", line: "My sister lights it. When it burns, there is soup." },
     ]
     // the bell only makes sense to somebody who has heard of the sister
-    if g.knows_lamp { all.push(Question { action: BELL, moment: "bell", said: "And if the lamp goes out?", line: "Then I ring, and row faster. So don't keep me long." }) }
-    if g.knows_price && g.knows_bell && !g.paid { all.push(Question { action: COIN, moment: "coin", said: "Here is my coin. Take me over.", line: "Sit in the middle, then, and hold the lantern." }) }
+    if g.knows_lamp { all.push(Question { action: BELL, key: "3", moment: "bell", said: "And if the lamp goes out?", line: "Then I ring, and row faster. So don't keep me long." }) }
+    if g.knows_price && g.knows_bell && !g.paid { all.push(Question { action: COIN, key: "4", moment: "coin", said: "Here is my coin. Take me over.", line: "Sit in the middle, then, and hold the lantern." }) }
+    if !g.paid { all.push(Question { action: NIGHT, key: "G", moment: "night", said: "Good night, Runa.", line: "Night. Mind the third plank." }) }
     all
 }
 
@@ -50,6 +56,9 @@ impl kit.Game for Play {
             .action("bell", ["Digit3"])
             .action("coin", ["Digit4"])
             .action("again", ["KeyR"])
+            .action("night", ["KeyG"])
+            .action("speak", ["KeyE"])
+            .touch()
             .saves("late-ferry", 1)
     }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [cloak()] }
@@ -62,13 +71,24 @@ impl kit.Game for Play {
         }
         g.steps += 1
         if g.rowing > 0 { g.rowing += 1 }
-        if !g.runa.waiting() && g.rowing == 0 {
+        if g.away && i.pressed(SPEAK) { g.away = false ; g.you = "" ; g.her = "Still here?" }
+        // Escape, or the cross beside the line
+        if g.runa.left() && !g.paid { g.away = true ; if !g.runa.waiting() { g.you = "" ; g.her = "" } }
+        // whatever the player types goes to her as it is, and changes nothing else
+        if g.runa.typed() is .Some(words) {
+            if !g.away && !g.paid && !g.runa.waiting() {
+                g.runa.ask_free("talk", words, "Say that again?")
+                g.you = words
+                g.her = ""
+            }
+        } else if !g.runa.waiting() && g.rowing == 0 && !g.away {
             for q in g.questions() {
                 if !i.pressed(q.action) { continue }
                 // what follows is decided here and now, whatever she makes of it
                 if q.action == PRICE { g.knows_price = true }
                 if q.action == LAMP { g.knows_lamp = true }
                 if q.action == BELL { g.knows_bell = true }
+                if q.action == NIGHT { g.away = true }
                 if q.action == COIN { g.paid = true ; g.runa.remember("paid") }
                 g.runa.ask(q.moment, q.said, q.line)
                 g.you = q.said.clone()
@@ -94,6 +114,8 @@ impl kit.Game for Play {
         n.flag("bell", g.knows_bell)
         n.flag("paid", g.paid)
         n.flag("waits", g.runa.waiting())
+        n.flag("away", g.away)
+        n.flag("lost", g.runa.lost())
         n.count("rowing", g.rowing.to_i64())
     }
     fn auto(g: Self) -> Option<kit.Moves> {
@@ -104,7 +126,7 @@ impl kit.Game for Play {
 
     fn save(g: Self, mut s: kit.Save) {
         g.runa.save("runa", mut s)
-        s.flag("price", g.knows_price) ; s.flag("lamp", g.knows_lamp) ; s.flag("bell", g.knows_bell) ; s.flag("paid", g.paid)
+        s.flag("price", g.knows_price) ; s.flag("lamp", g.knows_lamp) ; s.flag("bell", g.knows_bell) ; s.flag("paid", g.paid) ; s.flag("away", g.away)
         s.count("rowing", std.num.min(g.rowing, 241).to_i64())
         s.text("you", g.you)
     }
@@ -114,6 +136,7 @@ impl kit.Game for Play {
         g.knows_lamp = s.flag("lamp") ?? false
         g.knows_bell = s.flag("bell") ?? false
         g.paid = s.flag("paid") ?? false
+        g.away = s.flag("away") ?? false
         g.rowing = (s.count("rowing", 0, 241) ?? 0).to_u32()
         g.you = s.text("you", 200) ?? ""
         // before her first answer her greeting stands there
@@ -145,7 +168,7 @@ impl kit.Game for Play {
         p.add(kit.Thing { shape: .Box, at: boat.plus(kit.vec3(0.0, 0.3, -0.3)), size: kit.vec3(0.95, 0.06, 0.3), color: kit.rgb(0x7A5238), stuff: .Wood })
         // Runa: a cloak and a hood, turned to whoever speaks; while she thinks she looks over the lake
         let sits = boat.plus(kit.vec3(0.0, 0.34, -0.3))
-        let turns = if g.runa.waiting() { 0.5 } else { -0.35 }
+        let turns = if g.runa.waiting() || g.away { 0.5 } else { -0.35 }
         let faces = kit.turn_about(kit.UP, turns + 3.14)
         p.add(kit.Thing { shape: .Own(0), at: sits, size: kit.vec3(1.0, 1.0, 1.0), turn: faces, color: kit.rgb(0x3B5470), stuff: .Cloth })
         // what one sees in the hood is only the dark
@@ -166,7 +189,7 @@ impl kit.Game for Play {
     }
 }
 
-/// What was said stands at the top, what may be asked at the bottom. A voice may say more than the written line, so the box grows with it.
+/// What was said stands at the top, what may be asked at the bottom. All of it is narrower than the picture's shorter side, so it fits an upright phone. A voice may say more than the written line, so the box grows with it.
 fn words(mut w: kit.Words, g: Play) {
     if g.state() == .Won {
         // in the sky, clear of the boat that rows away
@@ -175,18 +198,36 @@ fn words(mut w: kit.Words, g: Play) {
         return
     }
     let her = if g.runa.waiting() { ". . ." } else { g.her.clone() }
-    let rows = std.num.max(w.wrap(5.0, 116.0, her).len(), 1)
-    w.box(.Top, 0.0, 3.0, 128.0, 11.0 + rows.to_f32() * 6.75, 2.0, kit.rgb(0x0A111B))
-    w.text(.Top, 0.0, 5.0, 4.0, kit.rgb(0x9FB3C8), g.you)
-    let _ = w.paragraph(.Top, 0.0, 10.5, 116.0, 5.0, WHITE, her)
-    if g.rowing > 0 || g.runa.waiting() { return }
-    let y = 4.0
-    let all = g.questions()
-    for k in 0..all.len() {
-        let q = all[all.len() - 1 - k]
-        w.text(.Bottom, 0.0, y, 4.5, WHITE, "${q.action + 1}   ${q.said}")
-        y += 6.5
+    if !her.is_empty() {
+        // what somebody typed may be longer than one row, too
+        let asked = w.wrap(3.6, 88.0, g.you).len().to_f32() * 4.86
+        let rows = w.wrap(4.6, 88.0, her).len().to_f32() * 6.21
+        w.box(.Top, 0.0, 3.0, 96.0, asked + rows + 5.0, 2.0, kit.rgb(0x0A111B))
+        let _ = w.paragraph(.Top, 0.0, 5.0, 88.0, 3.6, kit.rgb(0x9FB3C8), g.you)
+        // no answer isn't one, and looks different
+        let _ = w.paragraph(.Top, 0.0, 6.0 + asked, 88.0, 4.6, if g.runa.lost() { kit.rgb(0x9FB3C8) } else { WHITE }, her)
     }
+    if g.rowing > 0 || g.paid { return }
+    if g.away {
+        if !g.runa.waiting() { choice(mut w, 6.0, SPEAK, "E", "Speak to Runa") }
+        return
+    }
+    // the line stays while she thinks, so that whoever types keeps it
+    w.field(.Bottom, 0.0, 4.0, 90.0, 4.0, g.runa, "Ask Runa anything")
+    // on a phone the keyboard takes half of the picture
+    if g.runa.waiting() || g.runa.typing() { return }
+    // from the top down, so that the Tab key goes through them in the order in which they are read
+    let all = g.questions()
+    let y = (if g.runa.hears() { 17.0 } else { 5.0 }) + all.len().to_f32() * 8.5
+    for q in all {
+        y -= 8.5
+        choice(mut w, y, q.action, q.key, q.said)
+    }
+}
+/// One thing to choose, with its key, for a mouse and for a finger.
+fn choice(mut w: kit.Words, y: f32, action: u32, key: str, says: str) {
+    w.text(.Bottom, 0.0, y + 2.0, 4.5, WHITE, "$key   $says")
+    w.tap(.Bottom, 0.0, y, 90.0, 8.5, action, says)
 }
 /// Runa's cloak with its hood, round about, in metres: she sits, so it begins at the seat. Folds run down it, and there are none at the shoulders.
 fn cloak() -> kit.Mesh {

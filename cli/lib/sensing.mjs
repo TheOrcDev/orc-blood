@@ -21,7 +21,12 @@ const deg = (r) => r * 180 / Math.PI, wrap = (d) => ((d + 540) % 360) - 180, r1 
 const heading = (v) => deg(Math.atan2(v[0], -v[2]));
 /** An order that could not be done: the reason, and what to do instead. */
 export class Undone extends Error { constructor(what, fix) { super(what); this.fix = fix; } }
-const PLAIN = /^(hold|wait|tap|until|expect)\b/;
+const PLAIN = /^(hold|wait|tap|until|expect|type|leave)\b/;
+/** What the screen shows of `orc_words`, and the line to type into. The place of a button (`tap`) shows nothing, so it is no word on the screen. */
+export function screenOf(text) {
+  const all = readWords(text);
+  return { words: all.filter((w) => !w.hands), field: all.find((w) => w.hands === 'field') ?? null };
+}
 
 /** birch_a_far.glb and birch_b.glb are both birch. */
 export const plainName = (n) => n.replace(/^.*\//, '').replace(/\.glb$/, '').replace(/_(far|near|low|high|lod\d)$/, '').replace(/(_[a-z]|_?\d+)$/, '').replaceAll('_', ' ') || n;
@@ -123,12 +128,12 @@ export class Session {
     }
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
-    return this.view = { pic, groups, now, small: named.filter((t) => t.points >= 4 && t.points < KNOWN).length, me, camera, words: readWords(g.words()), step: g.steps, fresh, figures: actors.length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
+    return this.view = { pic, groups, now, small: named.filter((t) => t.points >= 4 && t.points < KNOWN).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: actors.length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
   }
   /** The whole game as it is now, to try something and take it back. */
   keep() {
     const { g } = this, { begun, holding, heard, wanted, steps, talks } = g;
-    return { bytes: new Uint8Array(g.i.e.memory.buffer).slice(), g: { begun: { ...begun }, holding, heard, wanted, steps }, i: { room: g.i.room, out: g.i.out }, open: talks && new Map([...talks.open].map(([k, o]) => [k, { ...o }])), heard: [...this.heard], point: this.point };
+    return { talk: talks && { said: [...talks.said], rests: new Map(talks.rests), asked: new Set(talks.asked) }, bytes: new Uint8Array(g.i.e.memory.buffer).slice(), g: { begun: { ...begun }, holding, heard, wanted, steps }, i: { room: g.i.room, out: g.i.out }, open: talks && new Map([...talks.open].map(([k, o]) => [k, { ...o }])), heard: [...this.heard], point: this.point };
   }
   back(k) {
     const m = new Uint8Array(this.g.i.e.memory.buffer);
@@ -137,6 +142,7 @@ export class Session {
     Object.assign(this.g, k.g, { begun: { ...k.g.begun } });
     Object.assign(this.g.i, k.i);
     if (k.open) this.g.talks.open = new Map([...k.open].map(([line, o]) => [line, { ...o }]));
+    if (k.talk) Object.assign(this.g.talks, { said: [...k.talk.said], rests: new Map(k.talk.rests), asked: new Set(k.talk.asked) });
     this.heard = [...k.heard];
     this.point = k.point;
   }
@@ -170,7 +176,7 @@ function foot(s, g) {
 }
 /** What one can do with a thing, as data and in words. */
 const verbs = (s, t, me) => t.can.map((c) => ({ verb: c.verb, action: s.g.about.actions[c.action].name, reach: c.reach, inReach: reaches(me, t, c), ...(c.near !== undefined && { near: c.near }), ...(c.lacks && { lacks: c.lacks }) }));
-const doable = (all) => all.map((c) => `${c.verb}: ${c.lacks || `${c.action}, ${c.near ?? c.inReach ? 'in reach' : c.inReach ? UNMEANT : `from ${r1(c.reach)} m`}`}`);
+const doable = (all) => all.map((c) => `${c.verb}: ${c.lacks ? `needs ${c.lacks}` : `${c.action}, ${c.near ?? c.inReach ? 'in reach' : c.inReach ? UNMEANT : `from ${r1(c.reach)} m`}`}`);
 
 /** What stands before a thing that is in sight or would be: { hidden, behind, sure }, or null when that is too little to speak of. */
 function behind(s, g) {
@@ -246,6 +252,7 @@ function gather(s, near) {
   return {
     game: s.g.about.name, step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
     screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: w.says.trim(), where: CORNER[w.corner] })),
+    ...(v.field && { typing: { who: v.field.who, hint: v.field.says.trim() } }),
     known, inSight, small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
     odd, before, heard: [...lately.values()], keys: s.g.about.actions.map((a) => a.name), mouse: s.g.about.mouse, notSure, unknown: UNKNOWN,
   };
@@ -258,6 +265,7 @@ export function inWords(d) {
   const out = [], { you } = d;
   out.push(`${d.game}, ${d.seconds.toFixed(1)} s, ${d.state}. You are at ${you.at.join(', ')}, looking ${COMPASS[Math.round(you.looking / 45) % 8]} (${you.looking})${Math.abs(you.tilt) > 8 ? `, ${Math.abs(you.tilt)} ${you.tilt > 0 ? 'up' : 'down'}` : ''}.`);
   if (d.screen.length) out.push(`On the screen: ${d.screen.slice(0, 20).map((w) => `"${w.says}" (${w.where})`).join(', ')}${d.screen.length > 20 ? `, and ${d.screen.length - 20} more` : ''}`);
+  if (d.typing) out.push(`You can type to ${d.typing.who}: type ${d.typing.who} WORDS${d.typing.hint ? `. In the line stands "${d.typing.hint}"` : ''}`);
   if (!d.known) out.push('What is in sight isn\'t known: this game draws in a way of its own.');
   else out.push(d.inSight.length ? 'In sight, nearest first (metres, degrees from where you look, share of the picture):' : 'In sight: nothing with a name.');
   for (const t of d.inSight.slice(0, 24)) {
@@ -391,6 +399,8 @@ export async function act(s, text) {
   else if ((m = /^face (.+)$/.exec(text))) { looks(); await face(target(m[1])); }
   else if ((m = /^go (?:to )?(.+)$/.exec(text))) { looks(); const t = target(m[1]); out.missed = await go(t, t.place ? 0.6 : (t.told?.can[0]?.reach ?? 2) * 0.85); }
   else if (PLAIN.test(text)) {
+    const [, talk, who] = /^(type|leave)\s+(\S+)/.exec(text) ?? [], open = s.view.field;
+    if (talk && open?.who !== who) throw new Undone(`there is no line now in which one could type to ${who}`, open ? `There is one for ${open.who}.` : 'Go to them first: the game shows the line when they hear.');
     const start = s.g.steps, [bad] = await line(text);
     if (bad) {
       out.missed = `it is ${bad.got}`;
@@ -405,7 +415,7 @@ export async function act(s, text) {
     looks();
     const t = target(name), now = () => s.told().find((x) => x.name === name), can = () => now()?.can.find((c) => c.verb === verb), first = can();
     if (!first) throw new Undone(`one can't "${verb}" the ${name} now`, t.told ? `One can: ${t.told.can.map((c) => c.verb).join(', ') || 'nothing'}. It is ${t.told.state || 'as it was'}.` : 'It says nothing of what one can do with it. The game can: fn senses in game.blood, see engine/kit/README.md.');
-    if (first.lacks) throw new Undone(`one can't "${verb}" the ${name} now: ${first.lacks}`, 'See to that first.');
+    if (first.lacks) throw new Undone(`one can't "${verb}" the ${name} now: it needs ${first.lacks}`, 'See to that first.');
     // Before one looks at it, `near` is false for that alone. So the way goes by measure, and the game is asked after the turn.
     const there = () => { const x = now(), c = can(); return !!c && (c.near === true || reaches(s.me(), x, c)); };
     // the second time nearer: the game may measure in another way
@@ -423,7 +433,7 @@ export async function act(s, text) {
       const is = now(), state = (x) => x.state || 'as it was', then = can();
       // what is gone, was taken
       if (!is) out.note = `the ${name} is no longer there`;
-      else if (verb !== 'lock' && /\blocked\b/.test(is.state) && then?.lacks) out.missed = `it was tried, and the ${name} is ${is.state} now: ${then.lacks}`;
+      else if (verb !== 'lock' && /\blocked\b/.test(is.state) && then?.lacks) out.missed = `it was tried, and the ${name} is ${is.state} now: it needs ${then.lacks}`;
       // somebody stands in its way: that is an answer, and it may last
       else if (verb !== 'block' && /\bblocked\b/.test(is.state)) out.missed = `it was tried, and the ${name} is ${is.state} now`;
       else if (is.state === was.state && deeds(is) === deeds(was)) out.missed = `the key was pressed, and nothing about the ${name} changed`;
