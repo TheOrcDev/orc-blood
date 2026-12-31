@@ -1,19 +1,94 @@
 namespace plain
 
-test "painted light is one number of the frame, off by itself, and nothing else changes with it" {
+/// Numbers of the pipelines that these commands make (11) or use (13).
+priv fn ids(all: [Command], code: u32) -> Vec<u32> { [c.words[0] for c in all if c.code == code] }
+priv fn brushes(p: Painter) -> u64 { times(p.out.bytes(), "const BRUSH = true;") }
+
+test "painted light is off by itself, and the frame says nothing of it" {
     let q = a_picture()
     q.camera.at = kit.vec3(3.0, 4.0, 5.0)
     assert !q.painted_light
     let usual = frame_of(q)
     q.painted_light = true
-    let painted = frame_of(q)
-    let changed = [k for k in 0..usual.len() if usual[k] != painted[k]]
-    assert changed.len() == 1
-    let k = changed[0]
-    assert usual[k] == 0.0 && painted[k] == 1.0 && painted[k - 3..k] == [3.0f32, 4.0, 5.0]
-    // a wind that is no number takes only the wind away
-    q.wind = kit.Wind { strong: 0.0 / 0.0 }
-    assert wind_floats(q) == [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    assert frame_of(q) == usual
+}
+test "a game without painted light has none of its shaders, one with it makes them once" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        assert brushes(p) == 0 && times(p.out.bytes(), "// beside:") == 0
+        let usual_ones = ids(read(p.out.bytes()), 11)
+        let usual = painted(mut p, a_picture(), 640, 360)
+        assert brushes(p) == 0 && ids(usual, 11).all { n => n < OWN_LIGHT } && ids(usual, 13).contains(PIPELINES + THING)
+        let q = a_picture()
+        q.painted_light = true
+        let first = painted(mut p, q, 640, 360)
+        // things, those with a normal map and those with holes
+        assert brushes(p) == 3
+        let made = ids(first, 11)
+        // the page makes them beside the game and draws with the usual one meanwhile, which is there already
+        assert times(p.out.bytes(), "// beside: -90000\n") == 3
+        for n in made { assert usual_ones.contains(n - OWN_LIGHT) }
+        for n in [PIPELINES + THING, BOTH + THING, PIPELINES + THING_ALONE, PIPELINES + GLASS, PAINTED, CUT + THING, CUT_BOTH + THING] { assert made.contains(OWN_LIGHT + n) }
+        for n in made { assert n > OWN_LIGHT }
+        let uses = ids(first, 13)
+        assert uses.contains(OWN_LIGHT + PIPELINES + THING) && !uses.contains(PIPELINES + THING)
+        for n in uses { assert n < OWN_LIGHT || made.contains(n) }
+        // the second picture only uses them, and without the setting everything is as it was
+        let second = painted(mut p, q, 640, 360)
+        assert brushes(p) == 0 && ids(second, 11).is_empty() && ids(second, 13).contains(OWN_LIGHT + PIPELINES + THING)
+        assert ids(painted(mut p, a_picture(), 640, 360), 13).all { n => n < OWN_LIGHT }
+    }
+}
+test "a game that opens in painted light has only those shaders, and gets the usual ones beside it when it asks" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.own_light.first = true
+        p.prepare([])
+        assert brushes(p) == 3 && times(p.out.bytes(), "const BRUSH = false;") == 0 && times(p.out.bytes(), "// beside:") == 0
+        let opening = ids(read(p.out.bytes()), 11)
+        assert opening.contains(OWN_LIGHT + PIPELINES + THING) && !opening.contains(PIPELINES + THING) && opening.contains(PIPELINES + SKY)
+        let q = a_picture()
+        q.painted_light = true
+        let first = painted(mut p, q, 640, 360)
+        assert ids(first, 11).is_empty() && ids(first, 13).all { n => opening.contains(n) }
+        let usual = painted(mut p, a_picture(), 640, 360)
+        assert brushes(p) == 0 && times(p.out.bytes(), "// beside: +90000\n") == 3
+        let made = ids(usual, 11)
+        assert made.contains(PIPELINES + THING) && made.all { n => n < OWN_LIGHT && opening.contains(OWN_LIGHT + n) && !opening.contains(n) }
+        assert ids(usual, 13).all { n => n < OWN_LIGHT && (made.contains(n) || opening.contains(n)) }
+        for back in [q, a_picture()] { assert ids(painted(mut p, back, 640, 360), 11).is_empty() }
+    }
+}
+test "figures and crowds are painted, too" {
+    let s = march_stage()
+    assert brushes(s.p) == 0
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.UP }
+    q.actor(post(1.8, kit.vec3(0.0, 0.0, -4.0)))
+    q.crowd(0, [kit.Person { at: kit.vec3(0.0, 0.0, z), phase: -0.125 } for z in [-2.0f32, -30.0, -100.0]])
+    q.painted_light = true
+    let uses = ids(s.shows(q.clone()), 13)
+    // three for things, two for figures, three for figures with holes or two sides, one for crowds
+    assert brushes(s.p) == 9
+    for n in [FIGURE_PIPELINES, WALK_PASSES] { assert uses.contains(OWN_LIGHT + n) && !uses.contains(n) }
+    let again = s.shows(move q)
+    assert brushes(s.p) == 0 && ids(again, 11).is_empty()
+}
+test "leaves with a year are painted, whether their tree comes before or after the setting" {
+    for late in [false, true] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let q = a_picture()
+        q.painted_light = true
+        if late { let _ = painted(mut p, q, 640, 360) }
+        p.out.clear()
+        p.model(0, a_twig())
+        assert brushes(p) == if late { 2 } else { 0 }
+        q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {}, season: 0.8 })
+        let uses = ids(painted(mut p, q, 640, 360), 13)
+        assert uses.contains(OWN_LIGHT + LEAVES + THING) && !uses.contains(LEAVES + THING) && uses.contains(LEAVES + FORM)
+    }
 }
 test "whatever has the usual light asks first whether it is painted" {
     // things, figures and models with pictures share this text; crowds have their own
@@ -21,10 +96,26 @@ test "whatever has the usual light asks first whether it is painted" {
         assert text.contains("= light_on(s, ") && text.contains("sun_shadow_by(p.place, ") && text.contains("sun_looks(s))")
         assert !text.contains("= sun_shadow(p.place")
     }
-    assert THING_WGSL.contains("if (frame.eye.w < 0.5 || s.metallic < 0.0) { return 1.0; }") && THING_WGSL.contains("if (keep >= 1.0) { return lit(")
+    assert THING_WGSL.contains("if (!BRUSH || s.metallic < 0.0) { return 1.0; }") && THING_WGSL.contains("if (keep >= 1.0) { return lit(")
     // lamps reach painted things, with their shadows
     let at = THING_WGSL.find("fn brushed(") ?? 0
     assert THING_WGSL[at..].contains("lamp_shadow(i, place, flat_, turn) * side")
     // stuffs keep their patterns; only the grain of plain paint and of single leaves isn't worked out
     assert THING_WGSL.contains("!(matt && (kind == 0u || kind == LEAF))")
+}
+/// It opens in painted light.
+struct Dusk {}
+impl kit.Game for Dusk {
+    fn about() -> kit.About { kit.about("Dusk") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Dusk {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) { p.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF)) ; p.painted_light = true }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+test "the opening asks the game itself which light it begins with" {
+    let s = open<Dusk>(1, 1)
+    assert s.painter.own_light.first && brushes(s.painter) == 3 && times(s.painter.out.bytes(), "const BRUSH = false;") == 0
 }

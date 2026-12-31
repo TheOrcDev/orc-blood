@@ -235,10 +235,12 @@ test('hidden tab, overwritten late cues, missing files and locked first click ar
   assert.equal(firstClick.ctx.made.length, 0, 'no stale speech after leaving the moment');
 });
 
-test('readSounds checks optional preload flag', () => {
+test('readSounds checks optional preload and one-shot priority', () => {
   assert.equal(readSounds(module_([{ name: 'radio', loops: false, preload: true }]))[0].preload, true);
   assert.equal(readSounds(module_([{ name: 'hit', loops: false, preload: false }]))[0].preload, false);
   assert.equal(readSounds(module_([{ name: 'hit', loops: false }]))[0].preload, undefined);
+  for (const priority of [-1, 0.5, 256, '1']) assert.throws(() => readSounds(module_([{ name: 'bell', loops: false, priority }])), /priority/);
+  assert.throws(() => readSounds(module_([{ name: 'wind', loops: true, priority: 1 }])), /priority/);
   for (const preload of ['yes', 1, null]) assert.throws(() => readSounds(module_([{ name: 'radio', loops: false, preload }])), /preload/);
 });
 
@@ -350,7 +352,7 @@ test('channel mix and muffle hold before the first key without waking sound and 
 });
 
 test('dialogue priority protects speech at the 24-voice cap and counts rejected sounds as capped', async () => {
-  const capList = [{ name: 'hit', loops: false }, { name: 'radio', loops: false, channel: 'dialogue' }];
+  const capList = [{ name: 'hit', loops: false }, { name: 'bell', loops: false, priority: 255 }, { name: 'radio', loops: false, channel: 'dialogue' }];
   const mk = async () => {
     const s = new Sounds(capList, async () => ({ samples: new Float32Array(100) }), { Context: Fake, page: { hidden: false }, store: null });
     s.begins(new Set()); await new Promise((d) => setTimeout(d)); s.wake(); return s;
@@ -363,6 +365,21 @@ test('dialogue priority protects speech at the 24-voice cap and counts rejected 
   assert.equal(a.voices.size, MOST);
   assert.ok(a.voices.has(speech), 'dialogue must not be evicted by 30 loud SFX');
   assert.equal(speech.source.stops, undefined);
+
+  // A quiet signal displaces a loud effect and survives the next one, alongside speech.
+  a.hear('play bell 0.05 1\n', 32, () => cam);
+  a.hear('play hit 1 1\n', 33, () => cam);
+  assert.equal(a.voices.size, MOST);
+  assert.ok([...a.voices].some((v) => v.one.name === 'bell'));
+  assert.ok(a.voices.has(speech));
+
+  // A signal beyond earshot must not crowd out nearby sounds.
+  const near = await mk();
+  for (let i = 1; i <= MOST; i++) near.hear('play hit 1 1\n', i, () => cam);
+  for (let i = 1; i <= MOST; i++) near.hear('play bell 1 1 0 0 -500 25\n', MOST + i, () => cam);
+  near.hear('play hit 1 1\n', MOST * 2 + 1, () => cam);
+  assert.equal(near.report().byName.bell.started, 0);
+  assert.equal(near.report().byName.hit.started, MOST + 1);
 
   // 2. Quiet dialogue evicts a louder SFX when all 24 slots hold SFX.
   const b = await mk();
@@ -379,6 +396,9 @@ test('dialogue priority protects speech at the 24-voice cap and counts rejected 
   assert.equal(c.ctx.made.length, madeBefore, 'rejected SFX must not start a BufferSource');
   assert.equal(c.report().byName.hit.started, 0);
   assert.equal(c.report().byName.hit.unavailable, 1);
+  assert.equal(c.report().recentDrops.at(-1)?.reason, 'capped');
+  c.hear('play bell 1 1\n', 30, () => cam);
+  assert.equal(c.ctx.made.length, madeBefore);
   assert.equal(c.report().recentDrops.at(-1)?.reason, 'capped');
   // Among 24 dialogue voices, a louder dialogue evicts the faintest dialogue; a fainter one is capped.
   c.hear('play radio 0.8 1\n', 31, () => cam);

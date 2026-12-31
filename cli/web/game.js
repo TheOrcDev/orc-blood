@@ -3,12 +3,13 @@
 import { standard } from './controls.js';
 import { readExtras } from './heard.js';
 import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
+import { Talks, VOICES } from './voice.js';
 
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_calm', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load'];
-const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
+export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_calm', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load', 'orc_tell', 'orc_asks'];
+const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save'], ['orc_tell', 'orc_asks'], ['orc_asks', 'orc_tell']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
 const STATES = ['playing', 'won', 'lost', 'menu'];
@@ -195,8 +196,9 @@ export function readAbout(instance) {
   }
   return a;
 }
-/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel, rate }], `file` only for one that comes from a file, `from` and `long`,
- *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page, `channel` one of sfx/music/dialogue/ambient, `rate` for one with fewer numbers a second than 48,000. Empty for a game without any.
+/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel, rate, priority }], `file` only for one that comes from a file, `from` and `long`,
+ *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page, `channel` one of sfx/music/dialogue/ambient, `rate` for one with fewer numbers a second than 48,000.
+ *  One-shots may set priority from 0 to 255. Empty for a game without any.
  *  `odd` beside them: what its `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
 export function readSounds(instance) {
   if (!instance.has('orc_sounds')) return Object.assign([], { odd: [] });
@@ -205,7 +207,7 @@ export function readSounds(instance) {
   if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
   const odd = list.filter((s) => s.wrong), seen = new Set();
   list = list.filter((s) => !s.wrong);
-  for (const { name, loops, file, from, long, preload, channel, rate } of list) {
+  for (const { name, loops, file, from, long, preload, channel, rate, priority } of list) {
     if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
     if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the game\'s own, in `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`, another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
@@ -215,6 +217,7 @@ export function readSounds(instance) {
     if (preload !== undefined && typeof preload !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} is preloaded`, 'Give it `preload`: true or false, or leave it out.');
     if (channel !== undefined && (typeof channel !== 'string' || !CHANNELS.includes(channel))) throw new GameError(`the sound ${name} is on channel ${JSON.stringify(channel)}`, `A channel is ${CHANNELS.join(', ')}, or leave it out for sfx.`);
     if (rate !== undefined && !(Number.isInteger(rate) && rate >= 8000 && rate <= 48000 && !file)) throw new GameError(`the sound ${name} has ${rate} numbers a second`, 'A whole number from 8000 to 48000, or leave `rate` out for 48000. A file has its own.');
+    if (priority !== undefined && (loops || !Number.isInteger(priority) || priority < 0 || priority > 255)) throw new GameError(`the sound ${name} has priority ${JSON.stringify(priority)}`, 'Give priority only to a sound that plays once, as a whole number from 0 to 255.');
     seen.add(name);
   }
   return Object.assign(list, { odd });
@@ -352,7 +355,8 @@ export function soundWhere(name, why) {
 
 /** A running game. */
 export class Game {
-  constructor(module, { seed = 1n, level = 1, scene = null } = {}) {
+  /** `voice`: who speaks for its people, a name of VOICES, or a voice itself. The tools only pretend, so nothing they do needs a key, the net or money. */
+  constructor(module, { seed = 1n, level = 1, scene = null, voice = 'pretend' } = {}) {
     const wrong = lacks(module);
     if (wrong.length) throw new GameError(wrong[0].what, wrong[0].fix);
     this.module = module;
@@ -376,6 +380,7 @@ export class Game {
       this.scene = scene;
     }
     this.steps = 0;
+    this.speaks(voice);
     this.wanted = 0;
     this.files = [];
     this.loadedFiles = [];
@@ -402,8 +407,11 @@ export class Game {
     return bits;
   }
   step({ held, look, point, wheel } = NOTHING) {
-    this.i.call('orc_step', this.h, held, look[0], look[1], point[0], point[1], wheel);
+    this.talks?.before();
+    // a game that falls frees nothing any more, and nobody waits for what it asked
+    try { this.i.call('orc_step', this.h, held, look[0], look[1], point[0], point[1], wheel); } catch (e) { this.talks?.end(); throw e; }
     this.steps += 1;
+    try { this.talks?.after(); } catch (e) { if (e instanceof GameError) throw e; throw new GameError(e.message, 'In impl kit.Game: fn told(mut g: Self, text: str) hands the text to `told` of each kit.Talk, and fn asks(g: Self) -> str gives what `question` of each gives, one behind the other. See "People who talk" in engine/kit/README.md.'); }
     if (this.i.has('orc_heard')) this.listen();
   }
   /** The same as `heard`, asked for again: it stays until the next step. */
@@ -450,6 +458,15 @@ export class Game {
     return { ...own, ...Object.fromEntries(Object.entries(this.begun).map(([k, n]) => [`sound.${k}`, n])) };
   }
   problem() { return this.i.text('orc_problem', this.h); }
+  /** From now on this voice speaks for the people in it. What the one before was asked is asked again. */
+  speaks(voice) {
+    if (typeof voice !== 'function' && !Object.hasOwn(VOICES, voice)) throw new GameError(`there is no voice called ${voice}`, `There are: ${Object.keys(VOICES).join(', ')}.`);
+    this.talks?.end();
+    this.talks = this.i.has('orc_asks') ? new Talks(this, typeof voice === 'function' ? voice : VOICES[voice], voice === 'pretend') : null;
+  }
+  /** Words from outside, for the next step, and what the game wants from there. */
+  tell(text) { this.i.send('orc_tell', new TextEncoder().encode(text), this.h); }
+  asks() { return this.i.text('orc_asks', this.h); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   /** Optional JSON stats from the last draw (for `orc see`), or null when absent or empty. */
   drawStats() {
@@ -626,7 +643,7 @@ export class Game {
   /** Whether the player wants less motion. Only for the picture. */
   calm(on) { this.i.call('orc_calm', this.h, on ? 1 : 0); }
   memory() { return this.i.memoryBytes(); }
-  free() { this.i.call('orc_free', this.h); }
+  free() { this.talks?.end(); this.i.call('orc_free', this.h); }
 }
 
 /** One job in an instance that knows nothing of the game. */
