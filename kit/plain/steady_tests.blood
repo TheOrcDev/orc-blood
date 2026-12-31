@@ -1,0 +1,78 @@
+/// What a game that runs steadily asks the memory for. A list for each thing in each picture was what crowds paid for.
+namespace plain
+
+/// A room with boxes, two lamps, sprites, a walker's ball and a display: what an ordinary picture has.
+struct SteadyGame { n: u32, at: kit.Vec3, many: u32 }
+impl kit.Game for SteadyGame {
+    fn about() -> kit.About { kit.about("Steady").action("go", ["Space"]) }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { SteadyGame { n: 0, at: kit.vec3(0.0, 0.5, 0.0), many: seed.to_u32() } }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        g.n += 1
+        g.at.x = (g.n.to_f32() * 0.02).sin() * 4.0
+        if g.n % 30 == 0 { s.play(.Step, kit.How { at: .Some(g.at) }) }
+        s.hold(.Wind, kit.How { loud: 0.3 })
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.0, 6.0, 12.0), g.at, 50.0)
+        for i in 0..g.many { p.box(kit.vec3((i % 10).to_f32() * 1.5 - 7.0, 0.5, (i / 10).to_f32() * -1.5), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x808890)) }
+        p.ball(g.at, 0.4, kit.rgb(0xE0A040))
+        p.lamps.push(kit.Lamp { at: kit.vec3(2.0, 3.0, 0.0), color: kit.rgb(0xFFC080), reach: 8.0, bright: 1.0 })
+        p.lamps.push(kit.Lamp { at: kit.vec3(-2.0, 3.0, 0.0), color: kit.rgb(0xFFC080), reach: 8.0, bright: 1.0 })
+        p.words.text(.TopLeft, 3.0, 3.0, 5.0, kit.rgb(0xFFFFFF), "Lamps ${g.n / 60}")
+        p.words.bar(.Bottom, 0.0, 4.0, 40.0, 2.0, 0.5, kit.rgb(0x60C060))
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.count("n", g.n.to_i64()) ; n.place("ball", g.at) }
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+
+/// How often the memory was asked in a hundred pictures: by the step, the picture, its commands, the display, the sounds, the numbers, the camera.
+fn asked(h: u64, mut out: Vec<u8>) -> [u64; 7] {
+    let sums: [u64; 7] = [0; 7]
+    for _ in 0..100u32 {
+        let a = std.perf.heap_allocs()
+        step<SteadyGame>(h, kit.Moves {})
+        let b = std.perf.heap_allocs()
+        draw<SteadyGame>(h, 1280, 720, 1.0)
+        let c = std.perf.heap_allocs()
+        let _ = commands<SteadyGame>(h, mut out)
+        clear<SteadyGame>(h)
+        let d = std.perf.heap_allocs()
+        let _ = words<SteadyGame>(h, mut out)
+        let e = std.perf.heap_allocs()
+        let _ = heard<SteadyGame>(h, mut out)
+        let f = std.perf.heap_allocs()
+        let _ = numbers<SteadyGame>(h, mut out)
+        let g = std.perf.heap_allocs()
+        let eye: [f32; 11] = [0.0; 11]
+        let _ = camera<SteadyGame>(h, mut eye)
+        let z = std.perf.heap_allocs()
+        let these: [u64; 7] = [b - a, c - b, d - c, e - d, f - e, g - f, z - g]
+        for i in 0..7u64 { sums[i] += these[i] }
+    }
+    sums
+}
+
+/// The sums of the second hundred pictures of steady play, with so many boxes, and those of a hundred that come `later` hundreds after it.
+fn steady(many: u64, later: u32) -> ([u64; 7], [u64; 7]) {
+    let (h, out): (u64, Vec<u8>) = (new_game<SteadyGame>(many, 1), Vec.filled(4000000, 0u8))
+    // the first pictures make what stays
+    let _ = asked(h, mut out)
+    let before = asked(h, mut out)
+    for _ in 1..later { let _ = asked(h, mut out) }
+    let sums = asked(h, mut out)
+    free<SteadyGame>(h)
+    (before, sums)
+}
+test "steady play asks the memory no more often the longer it goes on, nor for each thing" {
+    let ((before, few), (_, more)) = (steady(60, 12), steady(600, 1))
+    // not all of the sun's shadows are drawn in each picture, so it goes up and down a little
+    for i in 0..7u64 { assert few[i] <= before[i] + before[i] / 20 + 5 }
+    // a list that grows takes a few steps more for ten times as many, and that is all
+    assert more[1] <= few[1] + 100 * 40
+    assert more[3] <= few[3] + 100 * 10
+    // what a picture costs in all: whoever makes this larger should know why
+    assert few[1] <= 100 * 130
+    assert few[2] == 0 && more[2] == 0
+}
