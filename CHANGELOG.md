@@ -18,6 +18,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `s.muffle(.Sfx, 650.0)` cuts high frequencies on one channel for this step, in play and in films. Leave it out to hear the full range again.
 - `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
 - `Picture.screen` shows another camera on a monitor in the world.
+- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
 
 ### Mended
 

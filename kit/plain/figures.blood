@@ -54,8 +54,18 @@ priv const SMALL: f32 = 0.07
 priv const TURNED: f32 = 0.05
 /// So many poses are shared at most, or a crowd in a very long clip would only look for each other.
 priv const MOST_SHARED: u64 = 256
+struct HandTarget {
+    owner: Option<u64>
+    needs_pose: Vec<(u64, bool)> = []
+    id: u64
+    joint: str
+    ready: bool = false
+    pose: Option<(kit.Vec3, kit.Turn)> = .None
+}
+
 struct Cast {
     target_groups: u64 = 0
+    targets: Vec<HandTarget> = []
     marches: Vec<March> = []
     aspect: f32 = 1.7777778
     crew: figure.Crew
@@ -179,7 +189,14 @@ fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
     for group in picture.crowds {
         if group.kind >= c.marches.len() { p.says("Name crowd number ${group.kind} in crowds(), counting from zero.") ; return }
     }
-    for a in picture.actors { c.knows(a, [], mut p) }
+    for a in picture.actors {
+        c.knows(a, [], mut p)
+        for (id, joint, _, _) in a.reach_targets() {
+            for by in picture.actors {
+                if by.reach_id == .Some(id) { c.knows(by, [joint.clone()], mut p) }
+            }
+        }
+    }
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
     for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
     for s in picture.sweeps { c.knows(s.by, [s.joint.clone()], mut p) }
@@ -214,6 +231,7 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.high = 2.0 * (picture.camera.lens * 0.5).tan()
     for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].shared.clear() } }
     if !c.marches.is_empty() || !picture.crowds.is_empty() { c.march(mut picture, mut p) }
+    c.find_hands(picture, mut p)
     // those that throw a shadow first, so that they are one draw as well
     for casts in [true, false] { for i in 0..picture.actors.len() { if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, mut p) } } }
     for h in picture.held {
@@ -248,6 +266,73 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
         picture.sprites.push(l.sprite(from, to))
     }
 }
+/// An arm can change only its own branch of the skeleton.
+priv fn moves_joint(g: Guest, root: str, name: str) -> bool {
+    let node = g.body.model.find_node(name)
+    while node is .Some(i) {
+        if g.body.model.nodes[i].name == root { return true }
+        node = g.body.model.nodes[i].parent
+    }
+    false
+}
+
+/// Resolve only the joints each arm can move. This also lets two figures
+/// reach for each other's shoulders in either drawing order.
+fn Cast.find_hands(mut c: Cast, picture: kit.Picture, mut p: Painter) {
+    c.targets.clear()
+    for a in picture.actors {
+        for (id, joint, _, _) in a.reach_targets() {
+            if c.targets.any({ t => t.id == id && t.joint == joint }) { continue }
+            let owner: Option<u64> = .None
+            for j in 0..picture.actors.len() {
+                if picture.actors[j].reach_id != .Some(id) { continue }
+                if owner.is_some() { p.says("Two figures have reach_id $id. Give each its own number.") ; return }
+                owner = .Some(j)
+            }
+            c.targets.push(HandTarget { id, joint: joint.clone(), owner })
+        }
+    }
+    for i in 0..c.targets.len() {
+        let .Some(j) = c.targets[i].owner else { continue }
+        let by = picture.actors[j]
+        let wants = by.reach_targets()
+        if wants.is_empty() { continue }
+        let .Some(r) = c.role(by.seen(picture.between).file) else { continue }
+        if c.roles[r].guest.is_empty() { continue }
+        for (other, name, root, letting_go) in wants {
+            if !moves_joint(c.roles[r].guest[0], root, c.targets[i].joint) { continue }
+            if c.targets.view_of().find_index({ t => t.id == other && t.joint == name }) is .Some(k) {
+                c.targets[i].needs_pose.push((k, letting_go))
+            }
+        }
+    }
+    let left = c.targets.len()
+    let release = false
+    while left > 0 {
+        let before = left
+        for i in 0..c.targets.len() {
+            if c.targets[i].ready { continue }
+            let waits = false
+            for (k, letting_go) in c.targets[i].needs_pose {
+                if !c.targets[k].ready && !(release && letting_go) { waits = true }
+            }
+            if waits { continue }
+            if c.targets[i].owner is .Some(j) {
+                let joint = c.targets[i].joint.clone()
+                let pose = c.hand(picture.actors[j], joint, false, picture.between)
+                c.targets[i].pose = pose
+            }
+            c.targets[i].ready = true
+            left -= 1
+        }
+        if before == left {
+            // If one hand just let go, take its clip as the new hand's target.
+            if !release { release = true ; continue }
+            p.says("The figures reach for each other in a loop. Use reach to give one hand a place in the world.")
+            return
+        }
+    }
+}
 /// Where one end of a line is in the world. None while its figure's file isn't there.
 priv fn Cast.end(mut c: Cast, e: kit.End, between: f32) -> Option<kit.Vec3> {
     let .Some(by) = e.by else { return .Some(e.at) }
@@ -269,6 +354,23 @@ fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -
 /// The pose of an actor in this moment. Which role it has, unless its file isn't there.
 fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     let s = a.seen(between)
+    // An absent partner or a file still on its way leaves the hand with the clip.
+    if !s.reaches.is_empty() {
+        for grip in mut s.reaches {
+            let .Some(id) = grip.other else { continue }
+            let .Some(joint) = grip.on else { continue }
+            for t in c.targets {
+                if t.id != id || t.joint != joint { continue }
+                if t.pose is .Some((at, turn)) {
+                    grip.to = at.plus(turn.apply(grip.to))
+                    grip.on = .None
+                    grip.other = .None
+                }
+                break
+            }
+        }
+        s.reaches.retain { grip => grip.other.is_none() }
+    }
     let .Some(r) = c.role(s.file) else { return .None }
     if c.roles[r].guest.is_empty() { return .None }
     let (low, tall) = (c.roles[r].guest[0].low, c.roles[r].guest[0].tall)
