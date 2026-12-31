@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `orc move` takes a `.glb` without a skeleton, too: `points` in the lines, as in `orc make`, say where its joints go, and orc gives the skin its weights. It draws the model over a grid in metres to read the points from, and turns, scales and grounds it when `fn still` says so. See "A still file" in the models guide. Files with a skeleton come out as before, byte for byte.
+- `p.painted_light = true` lights matt things as a painter does, with a warm side, a cool side and a soft edge. It saves the graphics card work in scenes full of grass, trees and animals, and gives up gloss, fine relief and the darkest corners for it. Off unless a game asks (`engine/kit/README.md`, "Painted light").
 - `Picture.bar_at` places a bar over a point in the world and keeps it clear of names and other bars.
 
 ### Mended

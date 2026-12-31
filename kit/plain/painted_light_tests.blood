@@ -1,0 +1,28 @@
+namespace plain
+
+test "painted light is one number of the frame, off by itself, and nothing else changes with it" {
+    let q = a_picture()
+    q.camera.at = kit.vec3(3.0, 4.0, 5.0)
+    assert !q.painted_light
+    let usual = frame_of(q)
+    q.painted_light = true
+    let painted = frame_of(q)
+    let changed = [k for k in 0..usual.len() if usual[k] != painted[k]]
+    assert changed.len() == 1
+    let k = changed[0]
+    assert usual[k] == 0.0 && painted[k] == 1.0 && painted[k - 3..k] == [3.0f32, 4.0, 5.0]
+    // a wind that is no number takes only the wind away
+    q.wind = kit.Wind { strong: 0.0 / 0.0 }
+    assert wind_floats(q) == [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+}
+test "whatever has the usual light asks first whether it is painted" {
+    // things, figures and models with pictures share this text; crowds have their own
+    for text in [THING_WGSL, CROWD_LIGHT_WGSL] {
+        assert text.contains("= light_on(s, ") && text.contains("sun_shadow_by(p.place, ") && text.contains("sun_looks(s))")
+        assert !text.contains("= sun_shadow(p.place")
+    }
+    assert THING_WGSL.contains("if (frame.eye.w < 0.5) { return 1.0; }") && THING_WGSL.contains("if (keep >= 1.0) { return lit(")
+    // lamps reach painted things, with their shadows
+    let at = THING_WGSL.find("fn brushed(") ?? 0
+    assert THING_WGSL[at..].contains("lamp_shadow(i, place, flat_, turn) * side")
+}
