@@ -78,3 +78,53 @@ test "hinge door says when its lock breaks, also without a push" {
     assert d.force_open(AHEAD, 0.0, 3.0) && d.breached && !d.locked && d.spin == 0.0
     assert !d.force_open(AHEAD, 0.0, 3.0)
 }
+
+test "handle takes time to start a heavy door and settles after one rebound" {
+    let door = hinge_door(Vec3 {}, 1.0, 2.0, 0.1, 0.0)
+    let .Some(light) = pull_door(door, 1.5, 8.0) else { assert false ; return }
+    let .Some(heavy) = pull_door(door, 1.5, 48.0) else { assert false ; return }
+    assert light.pull(1.0) && heavy.pull(1.0)
+    for _ in 0..6u32 { assert !light.step([]) && !heavy.step([]) }
+    assert light.open() > heavy.open() && heavy.open() > 0.0
+    let bounced = false
+    for _ in 0..180u32 {
+        let was = heavy.open()
+        assert !heavy.step([])
+        if heavy.open() < was { bounced = true }
+    }
+    assert bounced && heavy.open() == 1.0
+    let open = HingeDoor { angle: 1.5, ..door }
+    assert heavy.solid() == open.solid()
+    assert heavy.pull(-1.0)
+    for _ in 0..180u32 { let _ = heavy.step([]) }
+    assert heavy.open() == 0.0 && heavy.solid() == door.solid()
+}
+
+test "handle lets go part way and cannot pull a drawer or leaf through the visitor" {
+    let front = block(UP.times(0.4), vec3(1.0, 0.8, 0.1))
+    let .Some(slide) = pull_drawer(front, AHEAD, 5.0) else { assert false ; return }
+    let hero = walker(AHEAD)
+    let _ = slide.pull(1.0)
+    let stopped = false
+    for _ in 0..120u32 { if slide.step([hero]) { stopped = true ; break } }
+    assert stopped && slide.open() > 0.0 && slide.open() < 0.56
+    assert slide.solid().nearest(hero.body().middle).far >= hero.radius
+    let _ = slide.pull(-1.0)
+    assert !slide.step([hero])
+    slide.drop()
+    let left = slide.open()
+    for _ in 0..60u32 { assert !slide.step([]) }
+    assert slide.open() == left
+    let door = hinge_door(Vec3 {}, 1.2, 2.2, 0.12, 0.0)
+    let .Some(leaf) = pull_door(door, 1.5, 30.0) else { assert false ; return }
+    let _ = leaf.pull(1.0)
+    let visitor = walker(vec3(0.7, 0.0, -0.7))
+    for _ in 0..120u32 { if leaf.step([visitor]) { break } }
+    assert leaf.open() > 0.0 && leaf.open() < 0.5
+    assert !leaf.pull(std.f32.NAN)
+    assert pull_drawer(front, Vec3 {}, 1.0).is_none()
+    assert pull_door(door, std.f32.INFINITY, 1.0).is_none()
+    assert pull_door(door, 1.5, std.f32.NAN).is_none()
+    door.locked = true
+    assert pull_door(door, 1.5, 30.0).is_none()
+}
