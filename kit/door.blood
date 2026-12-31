@@ -117,3 +117,112 @@ pub fn HingeDoor.latch_at(d: HingeDoor) -> Vec3 {
     let (leaf, yaw) = d.leaf()
     leaf.hinge.plus(vec3(leaf.wide * 0.88, leaf.high * 0.48, 0.0).turned(yaw))
 }
+
+@derive(Copy, Eq, Show)
+priv enum Fitting { Door(HingeDoor, f32), Drawer(Solid, Vec3) }
+
+/// A hand moves one leaf or drawer. All speeds are shares of the stroke per second.
+@derive(Copy, Eq, Show)
+pub struct Handle {
+    priv part: Fitting
+    priv pace: f32
+    priv inertia: f32
+    priv drive: f32
+    priv brake: f32
+    priv shut_speed: f32
+    priv open_speed: f32
+    priv bounce: f32
+    priv value: f32 = 0.0
+    priv goal: f32 = 0.0
+    priv speed: f32 = 0.0
+    priv settling: bool = false
+}
+
+/// A shut door. Give the angle to the open end in radians, with its sign.
+pub fn pull_door(door: HingeDoor, angle: f32, kg: f32) -> Option<Handle> {
+    let wide = door.wide
+    if door.locked || door.angle != 0.0 || !angle.is_finite() || !kg.is_finite() || !wide.is_finite() ||
+        !(angle >= door.min_angle && angle <= door.max_angle && angle.abs() >= 0.01 && angle.abs() <= 3.142) ||
+        !(wide >= 0.1 && wide <= 4.0 && kg > 0.0 && kg <= 1000.0) { return .None }
+    // Force at the handle times width, less hinge friction on the way up to speed.
+    // A slab pivoting at one edge has moment of inertia m * w * w / 3.
+    let stroke = kg * wide * wide * angle.abs() / 3.0
+    let drive = (68.0 * wide - 4.8) / stroke
+    let brake = (68.0 * wide + 4.8) / stroke
+    if !brake.is_finite() { return .None }
+    .Some(Handle { part: .Door(door, angle), pace: 1.5, inertia: 0.5 / drive, drive, brake,
+        shut_speed: 0.5, open_speed: 0.28, bounce: 0.3 })
+}
+
+/// The closed solid and how far it can slide, in metres.
+pub fn pull_drawer(shut: Solid, travel: Vec3, kg: f32) -> Option<Handle> {
+    let far = travel.length()
+    if !(far >= 0.01 && far <= 4.0 && kg > 0.0 && kg <= 1000.0) || !shut.middle.plus(travel).is_finite() { return .None }
+    // A 42 N pull, losing 14 N to the runners. The runners help stop the drawer.
+    let drive = 28.0 / (kg * far)
+    if !drive.is_finite() { return .None }
+    .Some(Handle { part: .Drawer(shut, travel), pace: 2.1, inertia: 2.1 / drive, drive, brake: 22.0 / (kg * far),
+        shut_speed: 0.18 / far, open_speed: 0.1 / far, bounce: 0.12 })
+}
+
+pub fn Handle.open(h: Handle) -> f32 { h.value }
+priv fn Handle.place(h: Handle, at: f32) -> Solid {
+    match h.part {
+        .Door(d, angle) => (HingeDoor { angle: at * angle, ..d }).solid(),
+        .Drawer(shut, travel) => shut.moved_to(shut.middle.plus(travel.times(at))),
+    }
+}
+pub fn Handle.solid(h: Handle) -> Solid { h.place(h.value) }
+
+/// Add a share of the stroke. False if the target did not change.
+pub fn Handle.pull(mut h: Handle, much: f32) -> bool {
+    if !much.is_finite() { return false }
+    let goal = (h.goal + much).clamp(0.0, 1.0)
+    if goal == h.goal { return false }
+    h.goal = goal
+    h.settling = false
+    true
+}
+
+pub fn Handle.drop(mut h: Handle) {
+    h.speed = 0.0
+    h.goal = h.value
+    h.settling = false
+}
+
+/// True when a walker stops the stroke. A leaf may always move away from somebody.
+pub fn Handle.step(mut h: Handle, people: [Walker]) -> bool {
+    let dt = STEP * 0.25
+    for _ in 0..4u32 {
+        let left = h.goal - h.value
+        if left == 0.0 && h.speed == 0.0 { break }
+        let land = if h.goal == 1.0 { h.open_speed } else if h.goal == 0.0 { h.shut_speed } else { 0.0 }
+        // Ease off early by the distance the weight will carry it.
+        let free = (left.abs() - h.speed.abs() * h.inertia).max(0.0)
+        let speed = h.pace.min((land * land + 2.0 * h.brake * free).sqrt())
+        let want = if left < 0.0 { -speed } else { speed }
+        let change = (want - h.speed) * (1.0 - (-dt / h.inertia).exp())
+        let limit = dt * (if change * h.speed < 0.0 { h.brake } else { h.drive })
+        h.speed += if h.settling { dt * h.brake } else { change.clamp(-limit, limit) }
+        let next = (h.value + h.speed * dt).clamp(0.0, 1.0)
+        let there = (next - h.goal).abs() < 0.0001 || (left != 0.0 && (next - h.goal) * left >= 0.0)
+        if there { next = h.goal }
+        for person in people {
+            let at = person.body().middle
+            let gap = h.place(next).nearest(at).far
+            if gap < person.radius && gap < h.solid().nearest(at).far {
+                h.drop()
+                return true
+            }
+        }
+        h.value = next
+        if there {
+            // The latch catches the shut end. At the open end allow one small rebound.
+            if !h.settling && h.goal == 1.0 && h.speed > 0.08 {
+                h.speed = -h.speed * h.bounce
+                h.settling = true
+            } else { h.drop() }
+        }
+    }
+    false
+}
