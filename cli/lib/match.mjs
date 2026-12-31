@@ -304,6 +304,19 @@ export function readable(p, w, h, figure = null) {
   return { contrast: r1(fine.length ? fine.reduce((x, y) => x + y, 0) / fine.length : 0), darkest: r1(part(s, 0.1)), brightest: r1(part(s, 0.9)), colour: r1(colour / light.length), ...(stands !== null && { figure: stands }) };
 }
 
+/** The remembered first pictures of the views out of the text of .orc/see/match.json. Anything can stand in a file: only what is whole counts, and of that only the numbers known here. */
+export function viewsOf(text) {
+  const out = {}, whole = (v) => v !== null && typeof v === 'object' && !Array.isArray(v), kinds = ['contrast', 'darkest', 'brightest', 'colour'];
+  let views = null;
+  try { views = JSON.parse(text)?.views; } catch { /* not whole: nothing is known */ }
+  for (const [key, v] of whole(views) ? Object.entries(views) : []) {
+    const r = v?.first?.readable;
+    if (!/^[0-9a-f]{64}$/.test(key) || !Number.isFinite(v?.first?.distance) || !Number.isFinite(v.last?.distance) || !whole(r) || !kinds.every((k) => Number.isFinite(r[k])) || (r.figure !== undefined && !Number.isFinite(r.figure))) continue;
+    out[key] = { first: { distance: v.first.distance, readable: Object.fromEntries([...kinds, 'figure'].filter((k) => r[k] !== undefined).map((k) => [k, r[k]])) }, last: { distance: v.last.distance } };
+  }
+  return out;
+}
+
 /** What the picture has lost on its way to the target. The limits come from three games that a blind judge found nearer to their targets and worse to look at. */
 export function lost(now, first = null) {
   const out = [], say = (what, a, b, says, fix) => out.push({ what, ...(a !== null && { first: a }), now: b, says, fix });

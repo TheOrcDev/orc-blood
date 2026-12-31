@@ -7,8 +7,8 @@ import { LEVELS, longest, steps as readSteps } from '../web/play.js';
 import { canonicalPath, checkOutputTarget, indexBaselines, parseThreshold, readPicture, readValidatedPng, samePath, writeSafeOutput } from './compare.mjs';
 import { buildDebugDrawList, enrichInspect, formatInspectLine, parseDebugModes } from './debug.mjs';
 import { inLine } from './line.mjs';
-import { POINTS, areasOf, differences, figureOf, horizonOf, lookOf, lost, matchLines, measure, pictureKind, readable } from './match.mjs';
-import { move } from './move.mjs';
+import { POINTS, areasOf, differences, figureOf, horizonOf, lookOf, lost, matchLines, measure, pictureKind, readable, viewsOf } from './match.mjs';
+import { move, removeFile } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
 import { build, findGame, onPage, short } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
@@ -129,7 +129,7 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium', scene = play?.scene ?? named.scene ?? null;
     const stage = await Stage.open(game, bytes, { width, height, seed, level, scene, ownEnd: named.film });
-    try { return await look(stage, { game, play, scene, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, inspect: named.inspect, debugModes, comparePath, diffOut, threshold, target, ended }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, scene, seed, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, inspect: named.inspect, debugModes, comparePath, diffOut, threshold, target, ended }); } finally { await stage.close(); }
   });
 }
 
@@ -151,7 +151,7 @@ function targetOf(game, named, several) {
   return { file, label, bytes: read.bytes, type: kind.type, packed: inside.startsWith('..') || path.isAbsolute(inside) ? null : `assets/${inside.split(path.sep).join('/')}` };
 }
 
-async function look(stage, { game, play, scene = null, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, target = null, ended }) {
+async function look(stage, { game, play, scene = null, seed = 1, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, target = null, ended }) {
   const taken = [], lines = [], empties = [], hints = [], inspectProblems = [], [eye] = eyes, at = moments[0] ?? null;
   const wantInspect = Boolean(inspect || debugModes);
   let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [], missingInspectTold = false, settings = null, figure = null;
@@ -172,7 +172,8 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
     if (!last) return null;
     // For --match only the settings of light and air are read; a game without them is told so in the answer.
     settings = target ? lookOf(last.inspect?.look, last.inspect?.lamps) : null;
-    figure = target && last.inspect ? figureOf(enrichInspect(last.inspect, width, height).actors, width, height) : null;
+    figure = null;
+    if (target && last.inspect) try { figure = figureOf(enrichInspect(last.inspect, width, height).actors, width, height); } catch { /* a snapshot that isn't whole: then no figure is known */ }
     if (!wantInspect) { delete last.inspect; delete last.hasInspect; }
     if (last.drawn?.memory) {
       const files = last.files ?? [], key = files.join('\0');
@@ -332,15 +333,18 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
       if (!settings) notes.push('This game doesn\'t tell its settings of light, so they stand here without numbers. orc upgrade brings that.');
       // The first picture of this view with this target is remembered, numbers only: without it nobody could say what was lost on the way.
       const now = readable(own.data, own.width, own.height, figure), book = path.join(game, '.orc/see/match.json');
-      const key = crypto.createHash('sha256').update(target.bytes).update(JSON.stringify([play?.name ?? null, step, eye ?? null, width, height, level, scene])).digest('hex');
+      const key = crypto.createHash('sha256').update(target.bytes).update(JSON.stringify([play?.name ?? null, step, eye ?? null, width, height, level, scene, String(seed)])).digest('hex');
       let views = {};
-      try { views = JSON.parse(fs.readFileSync(book, 'utf8')).views ?? {}; } catch { /* none yet, or not whole: this is the first */ }
-      const known = Number.isFinite(views[key]?.first?.distance) && Number.isFinite(views[key].last?.distance) && views[key].first.readable ? views[key] : null;
+      try { views = viewsOf(fs.readFileSync(book, 'utf8')); } catch { /* none yet: this is the first */ }
+      const known = views[key] ?? null;
       const first = known?.first ?? { distance, readable: now };
       delete views[key];      // the view of this run goes to the end, and of the older ones the latest nineteen stay
       try {
         fs.mkdirSync(path.dirname(book), { recursive: true });
-        fs.writeFileSync(book, `${JSON.stringify({ views: Object.fromEntries([...Object.entries(views).slice(-19), [key, { first, last: { distance } }]]) })}\n`);
+// Beside it first and then in its place: so it is never half written, and a link there is replaced and not followed.
+        removeFile(`${book}.new`);
+        fs.writeFileSync(`${book}.new`, `${JSON.stringify({ views: Object.fromEntries([...Object.entries(views).slice(-19), [key, { first, last: { distance } }]]) })}\n`, { flag: 'wx' });
+        move(`${book}.new`, book);
       } catch { notes.push('This picture could not be remembered, so the next run can\'t say what was lost since.'); }
       matchInfo = { target: target.label, near, distance, ...(known && { before: { first: first.distance, last: known.last.distance } }), lost: lost(now, known ? first.readable : null), readable: { now, ...(known && { first: first.readable }) }, differences: list, areas: { game: areasOf(mine), target: areasOf(theirs) }, notes };
       lines.push(...matchLines(matchInfo));

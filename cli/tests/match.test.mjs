@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { jpeg } from '../lib/jpeg.mjs';
-import { SPAN, differences, figureOf, horizonOf, lab, lookOf, lost, matchLines, measure, pictureKind, readable } from '../lib/match.mjs';
+import { SPAN, differences, figureOf, horizonOf, lab, lookOf, lost, matchLines, measure, pictureKind, readable, viewsOf } from '../lib/match.mjs';
 import { png } from '../lib/png.mjs';
 import { game } from './kit.mjs';
 
@@ -204,6 +204,16 @@ test('match: what the picture loses on its way is said: near things in the dark,
   assert.match(text, /LOST: What is near lies in the dark[\s\S]*Stop here and keep the picture readable/);
 });
 
+test('match: of the remembered views only whole ones count, and of those only the known numbers', () => {
+  const key = 'a'.repeat(64), good = { first: { distance: 3, readable: { contrast: 5, darkest: 10, brightest: 80, colour: 12, figure: 20 } }, last: { distance: 2 } }, file = (views) => JSON.stringify({ views });
+  assert.deepEqual(viewsOf(file({ [key]: { ...good, more: 'words' } })), { [key]: good });
+  const { figure, ...none } = good.first.readable;
+  assert.deepEqual(viewsOf(file({ [key]: { ...good, first: { distance: 3, readable: none } } }))[key].first.readable, none);
+  for (const bad of ['', 'null', '{ not whole', '[]', file('oops'), file([1, 2]), file(null), file({ other: good }), file({ [key]: null }), file({ [key]: 'yes' }),
+    file({ [key]: { ...good, last: {} } }), file({ [key]: { ...good, first: { distance: 3, readable: 'yes' } } }), file({ [key]: { ...good, first: { distance: 3, readable: { ...good.first.readable, darkest: '10' } } } }),
+    file({ [key]: { ...good, first: { distance: 3, readable: { ...good.first.readable, figure: null } } } })]) assert.deepEqual(viewsOf(bad), {}, bad);
+});
+
 test('match: black bars of a film are left out', () => {
   const p = scene({ seed: 5 }), barred = new Uint8ClampedArray(W * (H + 50) * 4);
   for (let i = 3; i < barred.length; i += 4) barred[i] = 255;
@@ -275,6 +285,15 @@ test('orc see --match: compares a game with a picture of another size, leaves th
     // Another view in between doesn't make it forget this one.
     assert.ok(!(await g.orc('see', '--size', '320x180', '--at', '2s', '--match', target, '--json')).json.match.before);
     assert.ok((await g.orc('see', '--size', '320x180', '--match', target, '--json')).json.match.before);
+    // Another seed is another world.
+    assert.ok(!(await g.orc('see', '--size', '320x180', '--seed', '2', '--match', target, '--json')).json.match.before);
+    // A link in its place is replaced, and what it leads to stays as it is.
+    fs.writeFileSync(path.join(away, 'mine.txt'), 'mine');
+    fs.rmSync(g.file('.orc/see/match.json'));
+    fs.symlinkSync(path.join(away, 'mine.txt'), g.file('.orc/see/match.json'));
+    assert.ok(!(await g.orc('see', '--size', '320x180', '--match', target, '--json')).json.match.before);
+    assert.equal(fs.readFileSync(path.join(away, 'mine.txt'), 'utf8'), 'mine');
+    assert.ok(fs.lstatSync(g.file('.orc/see/match.json')).isFile());
     fs.writeFileSync(g.file('.orc/see/match.json'), '{ not whole');
     assert.ok(!(await g.orc('see', '--size', '320x180', '--match', target, '--json')).json.match.before);
 
