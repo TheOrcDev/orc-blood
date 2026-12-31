@@ -2,7 +2,7 @@
 // side by side, and the second one is also drawn now and then: so a game that isn't the same every time is found here.
 import { once } from 'node:events';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { Instance, STEPS, readAbout, readNumbers } from '../web/game.js';
+import { Instance, STEPS, readAbout, readNumbers, soundWhere } from '../web/game.js';
 import { Player } from '../web/play.js';
 import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader } from './project.mjs';
@@ -100,6 +100,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
         const other = two.auto();
         if (JSON.stringify(other) !== JSON.stringify(input)) { problems.push({ where: name, what: `it isn't the same every time: after ${one.steps} steps it wants something else in a second run`, fix: 'orc_auto may use only what the game knows and the seed, and must not change the game.' }); break; }
       }
+      for (const text of player.tells.splice(0)) two.tell(text);
       if (!input) break;
       inputs.push(input);
       one.step(input);
@@ -115,10 +116,11 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     // Once more at the very end, where the last step's picture would show.
     // It may want a file that nothing asked for before.
     if (!problems.length) { two.draw(640, 360, 1); sample(); same(one.numbersText()); await two.settle(load); }
-    for (const [name, { step, why }] of one.unheard) problems.push({ where: why === 'form' ? 'orc_heard' : name.startsWith('mix.') ? `the channel ${name.slice(4)}` : `the sound ${name}`, ...({
+    for (const [name, { step, why }] of one.unheard) problems.push({ where: soundWhere(name, why), ...({
       __proto__: null,
-      number: { what: `it was asked for in step ${step} with a loudness, pitch, place, reach or another number that is infinite or no number`, fix: 'Something was divided by 0 there. The page leaves such a sound out.' },
-      extra: { what: `step ${step} asks it for something that is not for it`, fix: '`late` and `long` are for s.play and s.note, `who` is for s.hold.' },
+      number: name.startsWith('muffle.') ? { what: `the cutoff in step ${step} is invalid`, fix: 'Give s.muffle a finite cutoff from 200 to 20000 Hz.' }
+        : { what: `it was asked for in step ${step} with a loudness, pitch, place, reach or another number that is infinite or no number`, fix: 'Something was divided by 0 there. The page leaves such a sound out.' },
+      extra: { what: `step ${step} asks it for something that is not for it`, fix: '`late` and `long` are for s.play and s.note, `who` is for s.play and s.hold.' },
       note: { what: `it is a loop, and step ${step} plays it as a note`, fix: 'Notes sound once. Use s.hold, or make the sound with kit.once(..).' },
       play: { what: `it is a loop, and step ${step} plays it once`, fix: 'Use s.hold in every step in which it is to be heard.' },
       hold: { what: `it sounds once, and step ${step} holds it`, fix: 'Use s.play in the step in which it begins.' },
@@ -126,7 +128,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       many: { what: `with it, step ${step} asks for more than 64 sounds, and the rest is left out`, fix: 'Look for a sound inside a loop, or one that has no condition.' },
       unknown: { what: `it was asked for in step ${step}, and orc_sounds doesn't name it`, fix: 'Give it the name that stands there, or add it.' },
       channel: { what: `it names a channel in step ${step} that doesn't exist`, fix: 'Channels are sfx, music, dialogue and ambient.' },
-      form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH`, `note` or `hold` (with X Y Z REACH for a place, and then pairs such as below=800), or `mix CHANNEL LOUD`. See "Sound" in CONTRACT.md.' },
+      form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH`, `note` or `hold` (with X Y Z REACH for a place, and then pairs such as below=800), `mix CHANNEL LOUD`, `muffle CHANNEL HZ` or `hush WHO`. See "Sound" in CONTRACT.md.' },
     }[why] ?? { what: `the game says that something is wrong with it in step ${step}: ${why}`, fix: 'Look for that word in the code that writes orc_heard.' }) });
     if (checking && !problems.length) {
       const text = written(two);
@@ -134,7 +136,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     }
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
-    return done(judged.length || auto ? 'pass' : 'void', { ...(order && { needed }), judged, look, sees: player.sees, numbers, memory: { began, ended: one.memory() } });
+    return done(judged.length || auto ? 'pass' : 'void', { ...(order && { needed }), judged, look, sees: player.sees, talks: [...one.talks?.asked ?? []], numbers, memory: { began, ended: one.memory() } });
   } catch (e) {
     if (!isGameError(e)) throw e;
     const line = e.line ?? player?.play.orders[player.order]?.line, held = input && one ? one.about.actions.filter((_, k) => input.held & (1 << k)).map((a) => a.name).join('+') : '';

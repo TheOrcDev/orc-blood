@@ -14,14 +14,14 @@ Read [skills/orc-blood/SKILL.md](skills/orc-blood/SKILL.md) before writing a gam
 
 - `npx skills add TheOrcDev/orc-blood` (pulls `skills/orc-blood/` from GitHub; ORC BLOOD itself is not on npm)
 
-The commands are doctor, new, check, see, play, sound, speed, open, make, move, model, upgrade, publish and blood. Each takes `--json`; exit code 0 is pass, 1 is fail, 2 means that nothing was judged. To play with the built-in browser runner, one needs a browser with WebGPU (no native desktop runner ships yet). The live page takes a standard gamepad. A game can ask for a stick and keys on a phone's screen with `.thumbs([JUMP, FIRE])`. There is no endless landscape and nothing that falls and stacks.
+The commands are doctor, new, check, see, play, sound, speed, talk, open, make, move, model, upgrade, publish and blood. Each takes `--json`; exit code 0 is pass, 1 is fail, 2 means that nothing was judged. To play with the built-in browser runner, one needs a browser with WebGPU (no native desktop runner ships yet). The live page takes a standard gamepad. A game can ask for a stick and keys on a phone's screen with `.thumbs([JUMP, FIRE])`. There is no endless landscape and nothing that falls and stacks.
 
 ## Make a game
 - [Skill](skills/orc-blood/SKILL.md): the way from nothing to a finished game, for an agent (with bundled `references/` and `examples/`)
 - [Rules of a new game](docs/AGENTS.template.md): what every game brings along as its AGENTS.md
 - [Kit](kit/README.md): what games are made of, with a whole game as an example
 - [First page](docs/first-page.md): what can't be guessed, such as which way is up and ahead
-- [Models](docs/models.md): shapes written as formulas become models, machines, and animated figures (or animate an existing rigged .glb with orc move)
+- [Models](docs/models.md): shapes written as formulas become models, machines, and animated figures (or give an existing .glb its movements with orc move, also one without a skeleton)
 - [Looks](docs/looks.md): from a game that plays to one that looks finished: baked models, ground, light, and how to judge pictures
 - [Blood](docs/blood.md): the language, for those who know Rust or TypeScript
 

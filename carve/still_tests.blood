@@ -1,0 +1,87 @@
+namespace carve
+
+priv fn skin_bytes(places: Vec<V3>, corners: Vec<u32>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(places.len() * 12 + corners.len() * 4 + 8)
+    b.push_u32_le(places.len().to_u32())
+    b.push_u32_le(corners.len().to_u32())
+    for p in places { push3(mut b, p) }
+    for c in corners { b.push_u32_le(c) }
+    b
+}
+/// A post, in centimetres and with its foot 30 below the ground, as some programs write it.
+priv fn post() -> std.bytes.Bytes {
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut corners, at3(0.0, -30.0, 0.0), at3(0.0, 90.0, 0.0), 8.0, 25)
+    skin_bytes(places, corners)
+}
+@derive(Copy)
+priv struct Post { tall: f32, way: u32, wrong: u32 }
+impl Moves for Post {
+    fn still(f: Self) -> Still { Still { tall: f.tall, faces: if f.way == 3 { "+x" } else if f.way == 9 { "up" } else { "+z" } } }
+    fn figure(f: Self) -> Option<Figure> {
+        if f.wrong == 1 { return .None }
+        if f.wrong == 2 { return .Some(Figure { lines: [Line { name: "back", does: .Back, joints: ["Hips", "Chest"] }], moves: [.Rest("Idle")] }) }
+        .Some(Figure { lines: [Line { name: "back", does: .Back, points: [(0.0, 0.1, 0.0), (0.0, 0.6, 0.0), (0.0, 1.1, 0.0)], zone: if f.wrong == 3 { 1 } else { 0 } }], moves: [.Rest("Idle")] })
+    }
+}
+
+test "a still file is put on the ground in metres, and gets joints, weights and movements" {
+    let out = moved_still(Post { tall: 1.2, way: 0, wrong: 0 }, post().view_of())?
+    let (raw, at) = (out.view_of(), 0u64)
+    assert read_u32(raw, mut at)? == 0
+    assert (read_f32(raw, mut at)? - 0.01).abs() < 0.00001
+    assert (read_f32(raw, mut at)? - 0.3).abs() < 0.0001
+    assert read_u32(raw, mut at)? == 3
+    // the first joint hangs on nothing and stands where the line says, in metres
+    assert read_u32(raw, mut at)? == 0
+    let _ = read_f32(raw, mut at)?
+    assert (read_f32(raw, mut at)? - 0.1).abs() < 0.00001
+}
+
+test "a file that faces another way is turned by quarters, and the skin comes with it" {
+    for (faces, from) in [("+z", at3(0.0, 0.0, 1.0)), ("-z", at3(0.0, 0.0, -1.0)), ("+x", at3(1.0, 0.0, 0.0)), ("-x", at3(-1.0, 0.0, 0.0))] {
+        assert quartered(from, quarters(faces)?).distance(at3(0.0, 0.0, 1.0)) < 0.00001
+    }
+    let (turned, at) = (moved_still(Post { tall: 1.2, way: 3, wrong: 0 }, post().view_of())?, 0u64)
+    assert read_u32(turned.view_of(), mut at)? == 3
+}
+
+test "a figure without lines yet tells only how the file was put up, so that it can be drawn that way" {
+    let (out, at) = (moved_still(Post { tall: 1.2, way: 3, wrong: 1 }, post().view_of())?, 0u64)
+    let raw = out.view_of()
+    assert read_u32(raw, mut at)? == 3
+    assert (read_f32(raw, mut at)? - 0.01).abs() < 0.00001
+    let _ = read_f32(raw, mut at)?
+    assert read_u32(raw, mut at)? == 0 && at == raw.len()
+}
+
+test "what doesn't fit a still file is refused, and it says what to write" {
+    for (it, word) in [(Post { tall: 1.2, way: 0, wrong: 2 }, "give points"), (Post { tall: 1.2, way: 0, wrong: 3 }, "zone"), (Post { tall: 1.2, way: 9, wrong: 0 }, "+z"), (Post { tall: -1.0, way: 0, wrong: 0 }, "tall")] {
+        let said = try { let _ = moved_still(it, post().view_of())? ; "" } catch { Error { detail, .. } => detail }
+        assert std.text.contains(said, word)
+    }
+}
+
+@derive(Copy)
+priv struct Told { still: bool }
+impl Moves for Told {
+    fn still(f: Self) -> Still { if f.still { Still { tall: 1.8 } } else { Still {} } }
+    fn figure(f: Self) -> Option<Figure> { HeroMoves {}.figure() }
+    fn clips(f: Self) -> Vec<Clip> { HeroMoves {}.clips() }
+    fn pose(f: Self, clip: str, joint: str, t: f32) -> Pose { HeroMoves {}.pose(clip, joint, t) }
+}
+test "a file with a skeleton is no still one, and says so" {
+    let rest = external_human()
+    let said = try { let _ = moved_onto(Told { still: true }, rest.view_of())? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "without a skeleton")
+    let (a, b) = (moved_onto(Told { still: false }, rest.view_of())?, moved_onto(HeroMoves {}, rest.view_of())?)
+    let (x, y) = (a.view_of(), b.view_of())
+    assert x.len() == y.len()
+    for i in 0..x.len() { assert x[i] == y[i] }
+}
+
+test "a nearly flat file made tall would reach to the horizon, and that is said in words" {
+    let flat = skin_bytes([at3(0.0, 0.0, 0.0), at3(1000.0, 0.0, 0.0), at3(0.0, 0.001, 1000.0)], [0, 1, 2])
+    let said = try { let _ = moved_still(Post { tall: 1.0, way: 0, wrong: 1 }, flat.view_of())? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "nearly flat")
+}

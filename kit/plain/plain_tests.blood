@@ -845,6 +845,15 @@ test "orc_sounds writes channel only when non-sfx, and reports an unknown channe
     assert j.contains("{\"name\":\"missing\",\"wrong\":\"channel\"}")
 }
 
+test "only a one-shot sound can ask for priority" {
+    let j = sounds_json(kit.about("t").priority("hit", 2).priority("hit", 7).priority("wind", 1).priority("missing", 3))
+    assert j.contains("\"priority\":7}") && !j.contains("\"priority\":2")
+    assert !j.contains("\"priority\":0") && !j.contains("\"priority\":1")
+    assert j.contains("{\"name\":\"wind\",\"wrong\":\"priority\"}")
+    assert j.contains("{\"name\":\"missing\",\"wrong\":\"priority\"}")
+    assert !sounds_json(kit.about("t")).contains("\"priority\"")
+}
+
 struct LampStatsGame {}
 impl kit.Game for LampStatsGame {
     fn about() -> kit.About { kit.about("Lamp Stats") }
@@ -1166,6 +1175,9 @@ test "inspect capture is opt-in, byte-identical on commands, read-only, retains 
     assert text1.contains("\"thingCount\":2") && text1.contains("\"lampCount\":143") && text1.contains("\"lampCap\":4") && text1.contains("\"lampsTruncated\":true")
     assert text1.contains("\"shadowSlot\":0") && text1.contains("\"shadowSlot\":1") && text1.contains("\"casts\":true,\"priority\":true,\"selected\":true,\"rejected\":false,\"shadowSlot\":null")
     assert text1.contains("\"solidCount\":4") && text1.contains("\"form\":\"capsule\"") && text1.contains("\"topTriangles\":[")
+    // Light and air are told as the game set them, here all as they come.
+    let plain_look = kit.Picture.new()
+    assert text1.contains("\"look\":{\"sun\":[") && text1.contains("\"sunColor\":\"${plain_look.sun_color.hex()}\",\"sky\":\"${plain_look.sky.hex()}\",\"horizon\":\"${plain_look.horizon.hex()}\"") && text1.contains("\"vivid\":0") && text1.contains("\"painted\":false")
     // Disarming clears cached JSON.
     assert inspect<InspectGame>(h2, 0, mut buf) == 0
     assert inspect<InspectGame>(h2, 2, mut buf) == 0
@@ -1356,8 +1368,9 @@ test "the solid part of a marked model opens but its glass does not" {
     assert std.f32.from_bits(data[3 + 19]) == 64.0
     assert std.f32.from_bits(data[3 + 20 + 19]) == 0.0
     let frame = of_id(all, FRAME)
-    assert std.f32.from_bits(frame[frame.len() - 14]) == -25.0
-    assert std.f32.from_bits(frame[frame.len() - 13]) == 2.0
+    let see = 3u64 + 1328 / 4
+    assert std.f32.from_bits(frame[see + 2]) == -25.0
+    assert std.f32.from_bits(frame[see + 3]) == 2.0
 }
 
 test "only a batch that can open pays for a depth discard" {
@@ -1455,6 +1468,31 @@ test "a fluttering leaf tips by the length of its normal, before the light and i
     assert WIND_WGSL.contains("return vec4f(go, clamp(quick, -1.0, 1.0));")
 }
 
+test "the screen filter in the frame is off by default and packs linear colours and bounded strengths" {
+    let (p, q) = (ready([]), a_picture())
+    q.calm = true
+    for on in [false, true, false] {
+        if on { q.filter = .Some(kit.ScreenFilter {
+            vignette: 1.5, vignette_color: kit.rgb(0x8000FF), desaturate: -0.1,
+            tint_mix: 0.25, night_vision: 0.5, tint: kit.rgb(0x00FF80), raindrops: 2.0,
+        }) } else { q.filter = .None }
+        let half = kit.rgb(0x808080).light().x
+        let want = [1.0f32, 0.0, 0.25, 0.5, half, 0.0, 1.0, 1.0, 0.0, 1.0, half, 1.0]
+        let found = false
+        for c in painted(mut p, q, 640, 360) {
+            if c.code == 3 && c.words[0] == FRAME {
+                found = true
+                let at = 3u64 + 1664 / 4
+                for i in 0..12u64 {
+                    let bits = if on { want[i].to_bits() } else { 0 }
+                    assert c.words[at + i] == bits
+                }
+            }
+        }
+        assert found
+    }
+}
+
 test "the wind reaches the shader, and a broken one is none" {
     let p = a_picture()
     assert wind_floats(p)[2] == 0.0
@@ -1506,15 +1544,159 @@ test "no wind takes a corner further than the box round it grows, and without wi
 }
 
 test "shadows of the sun and of lamps, the depth before the light and the light itself sway alike" {
-    for wgsl in [THING_WGSL, FORM_WGSL, SHADE_WGSL, CUT_SHADOW_WGSL] { assert wgsl.contains("swayed(corner, foot, still.y - foot.y, uv.y, sway_of(surface.w))") }
+    // each finds its mark in the same two places
+    assert THING_WGSL.contains("let mark = mark_of(uv.y, shine.x);\n  let wind = swayed(corner, foot, still.y - foot.y, mark, sway_of(surface.w))")
+    for wgsl in [FORM_WGSL, SHADE_WGSL, CUT_SHADOW_WGSL] { assert wgsl.contains("swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w))") }
+    assert LEAF_SHADOW_WGSL.contains("swayed(corner, foot, still.y - foot.y, shine.x, sway_of(surface.w))")
 }
 
 test "no variant of a shader names an input of its corners twice" {
     // the card refuses such a shader, and nothing but a picture would tell
     let once: fn(str, str) -> bool = { (code: str, name: str) -> bool => code.split(name).len() == 2 }
-    for code in [FORM_WGSL.clone(), open_form(), cut_shader(open_form(), true)] {
+    for code in [FORM_WGSL.clone(), open_form(), cut_shader(open_form(), true), leaf_form()] {
         assert once(code, "@location(9) surface: vec4f") && once(code, "@location(2) uv: vec2f") && !code.contains("// opening input")
     }
     assert once(cut_shader(open_form(), true), "@location(15) cut: vec2f")
     for code in [THING_WGSL.clone(), cut_shader(THING_WGSL, false)] { assert once(code, "@location(9) surface: vec4f") && once(code, "@location(2) uv: vec2f") }
+}
+
+test "a game may say how far the sharpest shadows reach" {
+    let p = a_picture()
+    let by_itself = reach_of(p, [])
+    p.shadow_reach = 14.0
+    assert reach_of(p, []) == 14.0
+    p.shadow_reach = 500.0
+    assert reach_of(p, []) == 64.0
+    p.shadow_reach = 0.0
+    assert reach_of(p, []) == by_itself
+}
+
+test "mesh updates precede shadows and keep the last shape until another change" {
+    let p = ready([kit.plane_mesh()])
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {} })
+    let slot = BUILT_IN.to_u64()
+    let id = MESHES + BUILT_IN * 2
+    let _ = painted(mut p, q, 640, 360)
+    let m = kit.plane_mesh()
+    m.corners[0][1] = 2.0
+    m.blown(0, 1.0, 0.0, 1, 0.0)
+    q.update_mesh(0, kit.box_mesh())
+    q.update_mesh(0, m, 7)
+    let all = painted(mut p, q, 640, 360)
+    assert all[0].code == OP_WRITE_BUFFER && all[0].words[0] == id
+    assert all[1].code == OP_WRITE_BUFFER && all[1].words[0] == id + 1
+    assert of(all, OP_FREE).is_empty() && of(all, OP_BUFFER).is_empty()
+    assert p.boxes[slot].1.y == 2.0 && p.blows[slot]
+    // Even with an earlier change in this picture, the last version is already on the card.
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert p.out.bytes().is_empty()
+    q.mesh_updates.clear()
+    q.update_mesh(0, m, 8)
+    let _ = painted(mut p, q, 0, 0)
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert of(read(p.out.bytes()), OP_WRITE_BUFFER).len() == 2
+    q.mesh_updates.clear()
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert p.out.bytes().is_empty()
+    assert p.boxes[slot].1.y == 2.0
+    q.update_mesh(0, kit.box_mesh())
+    let grown = painted(mut p, q, 640, 360)
+    assert of(grown, OP_FREE) == [[id], [id + 1]]
+    assert of(grown, OP_BUFFER).len() == 2
+    assert !p.blows[slot] && p.counts[slot] == 36
+    let draws = of(grown, OP_DRAW_INDEXED)
+    assert draws.len() == 2 && draws[0][0] == 36 && draws[1][0] == 36
+    q.mesh_updates.clear()
+    q.update_mesh(0, kit.Mesh.new())
+    assert of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED).is_empty()
+    assert p.counts[slot] == 0
+    q.update_mesh(0, m, 8)
+    assert of(painted(mut p, q, 640, 360), OP_BUFFER).is_empty()
+    assert p.counts[slot] == m.indices.len().to_u32()
+    assert p.wrong.is_empty()
+}
+
+test "mesh updates can fill empty slots but cannot replace a model" {
+    let p = ready([kit.Mesh.new()])
+    let q = kit.Picture.new()
+    q.update_mesh(0, kit.plane_mesh())
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    let all = read(p.out.bytes())
+    assert of(all, OP_FREE).is_empty() && of(all, OP_BUFFER).len() == 2
+    q.update_mesh(1, kit.box_mesh())
+    p.out.clear()
+    p.apply_mesh_updates(q.mesh_updates)
+    assert p.wrong.contains("shape 1") && p.out.bytes().is_empty()
+}
+
+test "live screens see from their own eye, nearest four first and ties in order" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.Vec3 {} }
+    // No sun passes: each indexed draw belongs to a camera.
+    q.sun_color = kit.rgb(0)
+    q.mist_level = 1.0
+    let screen = kit.Screen { at: kit.vec3(0.0, 0.0, -5.0), camera: kit.Camera { at: kit.vec3(12.0, 6.0, 0.0) } }
+    q.box(kit.vec3(12.0, 6.0, -3.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFF0000))
+    let base = painted(mut p, q, 640, 360)
+    assert p.targets.is_empty() && !p.screens_ready
+    q.screen(kit.Screen { reach: 4.0, ..screen })
+    q.screen(kit.Screen { at: kit.vec3(20.0, 0.0, -4.0), ..screen })
+    let none = painted(mut p, q, 640, 360)
+    assert of(none, OP_PASS) == of(base, OP_PASS)
+    assert p.targets.is_empty() && !p.screens_ready && of(none, OP_DRAW_INDEXED).is_empty()
+    for z in [8.0f32, 5.0, 2.0, 5.0, 7.0, 3.0] {
+        q.screen(kit.Screen { at: kit.vec3(0.0, 0.0, -z), scanlines: q.screens.len().to_f32() / 8.0, ..screen })
+    }
+    let live = painted(mut p, q, 640, 360)
+    assert std.f32.from_bits(of_id(live, FRAME)[3 + 31]) == 1.0
+    assert std.f32.from_bits(of_id(live, SCREEN_TARGETS + 3)[3 + 31]) == -5.0
+    assert p.targets.len() == 4 && p.targets[0].size == (256u32, 256u32)
+    assert of(live, OP_PASS).len() == of(base, OP_PASS).len() + 4
+    assert of(live, OP_DRAW_INDEXED).len() == 4
+    let writes = [w.clone() for w in of(live, OP_WRITE_BUFFER) if w[0] == SCREENS]
+    assert writes.len() == 1
+    let w = writes[0]
+    let start = w.len() - 64
+    assert [std.f32.from_bits(w[start + i * 16 + 15]) * 8.0 for i in 0..4u64] == [4.0f32, 7.0, 3.0, 5.0]
+    q.painted_light = true
+    let painted_view = painted(mut p, q, 640, 360)
+    assert of(painted_view, 4).is_empty()
+    assert of(painted_view, 13).any({ w => w[0] == OWN_LIGHT + PIPELINES + THING_ALONE })
+    q.painted_light = false
+    assert of(painted(mut p, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
+
+    // The box needs the wear rows. The ball that follows must keep the same camera.
+    q.things[0].wear = kit.Wear { frost: 0.7 }
+    q.ball(kit.vec3(11.0, 6.0, -3.0), 0.4, kit.rgb(0xFFFFFF))
+    let worn = painted(mut p, q, 640, 360)
+    let group = 0u32
+    let bound: Vec<u32> = []
+    for c in worn {
+        if c.code == 14 && c.words[0] == 0 { group = c.words[1] }
+        if c.code == OP_DRAW_INDEXED { bound.push(group) }
+    }
+    assert bound.len() == 8
+    for i in 0..4u64 {
+        let id = SCREEN_TARGETS + i.to_u32() * VIEW_IDS
+        assert of(worn, 10).any({ g => g[0] == id + 6 && g[3] == id + 3 })
+        assert bound[2 * i] == id + 6 && bound[2 * i + 1] == id + 4
+    }
+
+    let first = Painter.new(0)
+    first.own_light.first = true
+    first.prepare([])
+    first.prepare_screens()
+    q.painted_light = true
+    let opening = painted(mut first, q, 640, 360)
+    assert !of(opening, 11).any({ w => w[0] == SCREEN_PIPELINE })
+    assert of(opening, 13).any({ w => w[0] == OWN_LIGHT + PIPELINES + THING_ALONE })
+    q.painted_light = false
+    assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
 }

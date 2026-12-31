@@ -15,6 +15,7 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `lib/visit.mjs` | Opens a published folder like somebody who has never been there |
 | `lib/version.mjs`, `lib/upgrade.mjs` | Which engine this is, and how a game gets to it |
 | `lib/cache.mjs` | Keeps what Blood keeps below a limit, also while others build |
+| `lib/talk.mjs`, `lib/voices.mjs`, `lib/door.mjs`, `lib/cards.mjs`, `lib/gateways.mjs`, `lib/purse.mjs` | A real voice for people who talk: the command, what is missing for it, the one door to it, cards, gateways, and the keys and the money |
 | `lib/open.mjs` | Serves a game for a person's own browser, and builds again when a file changes |
 | `viewer/` | The two games that show a model or a figure for `orc model` |
 | `CONTRACT.md` | What a game exports so that this command, the browser runner, or any other host can run it |
@@ -30,4 +31,4 @@ What Blood keeps of its builds there, 80 to 330 MB for each folder it works in, 
 
 Linux on x86-64, Macs with Apple silicon, and Windows on x86-64.
 
-On Windows `orc make` and a game's own unit tests need two things that `orc` doesn't bring: clang 16 or newer (`winget install LLVM.LLVM`) and "Desktop development with C++" from Visual Studio's installer. All else works without them. `lib/move.mjs` says what is different there with files that several programs use, and `tests/windows.mjs` what a test has to do differently.
+On Windows `orc make`, `orc move` and a game's own unit tests need two things that `orc` doesn't bring: clang 16 or newer (`winget install LLVM.LLVM`) and "Desktop development with C++" from Visual Studio's installer. All else works without them. `lib/move.mjs` says what is different there with files that several programs use, and `tests/windows.mjs` what a test has to do differently.

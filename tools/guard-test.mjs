@@ -2,13 +2,14 @@
 // Gives the guard things that it has to refuse and things that it has to let through, in throwaway repos.
 // Usage: node tools/guard-test.mjs
 import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
 const guard = path.join(import.meta.dirname, 'guard.mjs'), hooks = path.join(import.meta.dirname, '../.githooks'), base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-test-'));
-const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox\nonly in texts: q8y\nOnly in text:quillfeather\nwq-4k';
+const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox\nonly in texts: q8y\nOnly in text:quillfeather\nwq-4k\nab-ab';
 let bad = 0, many = 0;
 // Windows links folders for everybody and files only with a special right. The mode of a file says nothing there, and so
 // the guard uses no private file with grants.
@@ -210,7 +211,15 @@ try {
     built('a short word behind the end of a packed file', { 'a.wasm': Buffer.concat([short, Buffer.from('\0Q7x\0')]) }, 1, 'line 4 of the list');
     built('a short word in the head of a second packed piece', { 'a.wasm': Buffer.concat([zlib.gzipSync('fine'), named]) }, 1, 'line 4 of the list');
     built('a short word among packed bytes that are broken', { 'a.wasm': short.subarray(0, -1) }, 1, 'line 4 of the list');
-    built('a long word among packed bytes', { 'a.wasm': holds(Buffer.from('zorgblatt')) }, 1, 'line 2 of the list'); }
+    built('a long word among packed bytes', { 'a.wasm': holds(Buffer.from('zorgblatt')) }, 1, 'line 2 of the list');
+    // A phrase of two short parts is met joined, too: four letters, which chance writes in a megabyte (31 December 2026, a game.wasm and a .glb).
+    // Here they stand between two pieces that aren't packed, far from the head and the end; the first is long, so that what follows may point far back.
+    const middle = (text, first = 40000, last = 40, said = '') => { const plain = (n) => { const b = Buffer.alloc(n + 4, 7); b.writeUInt16LE(n); b.writeUInt16LE(n ^ 0xffff, 2); return b; }, before = plain(first), behind = plain(last); if (said) before.write(said, 104, 'latin1'); for (;;) { const way = Buffer.concat([Buffer.from([0]), before, Buffer.from([any(1)[0] & 248 | 2]), any(4), text, any(3), behind]); way[way.length - behind.length - 1] &= 7; try { const { buffer, engine } = zlib.inflateRawSync(way, { info: true }); if (engine.bytesWritten === way.length && !buffer.includes(text)) { const end = Buffer.alloc(8); end.writeUInt32LE(zlib.crc32(buffer)); end.writeUInt32LE(buffer.length, 4); return Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 2, 3]), way, end]); } } catch { /* not a packed piece */ } } };
+    const joined = middle(Buffer.from('Wq4K')), called = Buffer.concat([joined.subarray(0, 10), Buffer.from('wq4k\0'), joined.subarray(10)]); called[3] = 8;
+    built('a joined phrase that chance writes among packed bytes', { 'a.wasm': joined, 'b.glb': joined }, 0); built('a joined phrase by chance, and far from it a mark that a page shows as another', { 'a.wasm': middle(Buffer.from('Wq4K'), 40000, 40, '&#7') }, 0);
+    built('a joined phrase and in it the beginning of the whole one', { 'a.wasm': middle(Buffer.from('abab-ab')) }, 1, 'line 9 of the list');
+    for (const [what, bytes] of [['as it stands in the list', middle(Buffer.from('wq-4k'))], ['with two bytes a letter', middle(Buffer.from('wq4k', 'utf16le'))], ['as a page shows it', middle(Buffer.from('w&#113;4k'))], ['close to the head', middle(Buffer.from('wq4k'), 4)], ['close to the end', middle(Buffer.from('wq4k'), 40000, 8)], ['close to both', holds(Buffer.from('wq4k'))], ['in bytes that are broken', joined.subarray(0, -1)], ['with something behind the end', Buffer.concat([joined, Buffer.from('fine')])], ['in the name of a packed file', called], ['behind the end', Buffer.concat([joined, Buffer.from('\0wq4k\0')])],
+      ['in what is packed', zlib.gzipSync(`${'fine\n'.repeat(60)}wq4k${'\nfine'.repeat(60)}`)], ['packed twice', zlib.gzipSync(zlib.gzipSync('it is wq4k\n'))], ['in a file that isn\'t packed', Buffer.concat([Buffer.alloc(60, 7), Buffer.from('wq4k'), Buffer.alloc(60, 7)])]]) built(`a joined phrase ${what}`, { 'a.wasm': bytes }, 1, 'line 8 of the list'); }
   built('a phrase over two lines, packed', { 'a.gz': zlib.gzipSync('red\nfox\n') }, 1, 'line 5 of the list');
   built('a phrase over two lines between other bytes', { 'a.wasm': Buffer.from('\0\x01red\nfox\0') }, 1, 'line 5 of the list');
   // found before those, and still
@@ -422,8 +431,71 @@ try {
       ...[['in two bytes a letter', Buffer.from('some words that one can read', 'utf16le')], ['in two bytes, the other half first', Buffer.from('some words that one can read', 'utf16le').swap16()], ['in short lines', Buffer.from('some words\nthat one\r\ncan read\nhere\tand there\n')], ['in other letters', Buffer.from('\u0441\u043b\u043e\u0432\u0430, \u0447\u0442\u043e \u043c\u043e\u0436\u043d\u043e \u043f\u0440\u043e\u0447\u0435\u0441\u0442\u044c')]].map(([how, t]) => [`a slice with a text ${how}`, { slice: Buffer.concat([chance, t]) }]),
       ['a text cut into many slices', { slice: [chance, ...'a text that somebody can read here'.match(/.{1,5}/g).map((x) => Buffer.from(x))] }],
       ['a slice with zeros that a packer never writes', { slice: Buffer.concat([chance, Buffer.from([0, 0, 1]), seven(4)]) }], ['a slice with a text in it', { slice: Buffer.concat([chance, Buffer.from('a text that somebody can read here')]) }]]) found(`a short word in a film: ${what}`, 'a.mp4', film(more));
+    // The samples of a sound (31 December 2026, three of the ramen game's): there, too, a short word or a strange address stands by chance.
+    {
+      const u16 = (...n) => { const b = Buffer.alloc(n.length * 2); n.forEach((x, i) => b.writeUInt16LE(x, i * 2)); return b; }, l32 = (...n) => { const b = Buffer.alloc(n.length * 4); n.forEach((x, i) => b.writeUInt32LE(x, i * 4)); return b; };
+      const even = (b) => (b.length % 2 ? Buffer.concat([b, seven(1)]) : b), riff = (kind, data) => Buffer.concat([Buffer.from(kind), l32(data.length), data, Buffer.alloc(data.length & 1)]);
+      const wav = ({ data = chance, before = [], after = [], code = 1, tracks = 1, bits = 16, rate = 16000, wide = 2 * tracks, second = rate * wide, more = Buffer.alloc(0), behind = Buffer.alloc(0), grow = 0, parts } = {}) => {
+        const fmt = riff('fmt ', Buffer.concat([u16(code, tracks), l32(rate, second), u16(wide, bits), more])), inside = Buffer.concat([Buffer.from('WAVE'), ...(parts ?? ((f, d) => [...before, f, ...after, d]))(fmt, riff('data', even(data))), behind]);
+        return Buffer.concat([Buffer.from('RIFF'), l32(inside.length + grow), inside]);
+      };
+      // Frames of 128 kbit and 44100 samples a second: 417 bytes each, 418 with the one that evens it out.
+      const HEAD = [0xff, 0xfb, 0x90, 0x44], frame = (inside, head = HEAD) => { const b = Buffer.alloc(head[2] & 2 ? 418 : 417, 7); Buffer.from(head).copy(b); inside.copy(b, 60); return b; };
+      const mp3 = ({ inside = [chance], tag = Buffer.alloc(0), first = [], end = Buffer.alloc(0), count = 9, change = (x) => x } = {}) => Buffer.concat([tag, ...first, ...change(Array.from({ length: count }, (_, i) => frame(inside[i] ?? seven(9), i % 3 ? HEAD : [0xff, 0xfb, 0x92, 0x44]))), end]);
+      const id3 = (data) => Buffer.concat([Buffer.from('ID3\x04\0\0'), Buffer.from([0, 0, data.length >> 7, data.length & 127]), data]), info = (data) => { const b = frame(data); b.write('Info', 36, 'latin1'); return b; }, last = Buffer.concat([Buffer.from('TAG'), short, Buffer.alloc(125 - short.length)]);
+      const read = 'one can read this, Q7x stands in it', two = Buffer.from(read, 'utf16le'), quiet = u16(...Array.from({ length: 400 }, (_, i) => 70 + Math.round(40 * Math.sin(i / 9)))), strange2 = Buffer.from(at('\u0101k', '\u00fdd.\u0109\u0135'), 'utf16le');
+      passes('chance in the samples of a .wav', 'a.wav', wav()); passes('chance in a .wav with two tracks', 'a.wav', wav({ tracks: 2, data: Buffer.concat([chance, seven(4 - chance.length % 4)]) })); passes('samples of a .wav that is called otherwise', 'a.bin', wav()); passes('chance in a .wav with a title before it', 'a.wav', wav({ before: [riff('LIST', Buffer.from('INFOfine'))] }));
+      passes('a strange address in a quiet sound', 'a.wav', wav({ data: Buffer.concat([quiet, strange2, quiet]) })); found('a strange address in a quiet sound without a head', 'a.bin', Buffer.concat([quiet, strange2, quiet]), 'a mail address');
+      passes('chance in the frames of an .mp3', 'a.mp3', mp3()); passes('chance in an .mp3 with a tag before, the packer\'s own frame and a tag behind', 'a.mp3', mp3({ tag: id3(Buffer.from('fine')), first: [info(Buffer.from('fine'))], end: Buffer.concat([Buffer.from('TAG'), Buffer.alloc(125)]) }));
+      const SAID = [['a longer word', long, 'line 2 of the list'], ['a longer word, two bytes a letter', Buffer.from('zorgblatt', 'utf16le'), 'line 2 of the list'], ['an address in plain letters', real, 'a mail address'], ['the same, two bytes a letter', Buffer.from(real.toString(), 'utf16le'), 'a mail address'], ['a folder', Buffer.from(folder), 'a folder of somebody'],
+        ['a short word in a text', Buffer.from(read), 'line 4 of the list'], ['a short word in short lines', Buffer.from('one can\nread this\r\nQ7x\nstands in\tit, too'), 'line 4 of the list'], ['a short word in a text of two bytes', two, 'line 4 of the list'], ['the other half first', Buffer.from(two).swap16(), 'line 4 of the list'], ['at an odd place', Buffer.concat([seven(1), two]), 'line 4 of the list'],
+        ['a short word in a short text of two bytes', Buffer.from('by Q7x, 2026', 'utf16le'), 'line 4 of the list'], ['alone, two bytes a letter', Buffer.from('\0Q7x\0', 'utf16le'), 'line 4 of the list'], ['on a short line, two bytes a letter', Buffer.from('\n(Q7x\n', 'utf16le'), 'line 4 of the list'], ['with a letter only a page shows, two bytes a letter', Buffer.from('one can read this, &#81;7x stands in it', 'utf16le'), 'line 4 of the list'],
+        ['between a text of two bytes and one of one', Buffer.concat([Buffer.from('this is a text of two bytes, a long one, and Q7x.', 'utf16le'), Buffer.from('and here one byte a letter goes on')]), 'line 4 of the list'],
+        ['any address in a text', Buffer.from(`one can read this, ${at('jo', 'x.de')} is in it`), 'a mail address'], ...CODED];
+      for (const [what, bytes, says] of SAID) { found(`${what} in the samples of a .wav`, 'a.wav', wav({ data: Buffer.concat([seven(40), bytes, seven(40)]) }), says); found(`${what} in the frames of an .mp3`, 'a.mp3', mp3({ inside: [seven(9), bytes] }), says); }
+      passes('a part of odd length before the samples of a .wav', 'a.wav', wav({ before: [riff('note', Buffer.from('odd'))] })); found('a short word right behind a text in a .wav', 'a.wav', wav({ data: Buffer.concat([seven(40), Buffer.from('one can read this, all of it'), seven(9), short, seven(40)]) }));
+      found('a short word in a quiet sound', 'a.wav', wav({ data: Buffer.concat([quiet, Buffer.from(' Q7x ', 'utf16le'), quiet]) }));
+      for (const [what, more] of [['its title', { before: [riff('LIST', Buffer.concat([Buffer.from('INFOINAM'), short]))] }], ['a remark behind the samples', { parts: (f, d) => [f, d, riff('note', short)] }], ['behind its end', { behind: short }], ['a length that is wrong', { grow: 2 }], ['8 bits a sample', { bits: 8 }], ['packed samples', { code: 85 }], ['three tracks', { tracks: 3, data: Buffer.concat([seven(6 - chance.length % 6), chance]) }], ['no track', { tracks: 0, wide: 2 }], ['no track and no width', { tracks: 0, wide: 0 }], ['too slow', { rate: 7999 }], ['too fast', { rate: 96001 }], ['steps of another width', { wide: 4, data: Buffer.concat([chance, seven(4 - chance.length % 4)]) }], ['half a step at the end', { tracks: 2, data: Buffer.concat([chance, seven(6 - chance.length % 4)]) }],
+        ['a speed that doesn\'t fit', { second: 7 }], ['a longer head', { more: u16(0) }], ['two pieces of samples', { parts: (f, d) => [f, riff('data', seven(40)), d] }], ['two heads', { parts: (f, d) => [f, f, d] }], ['samples before the head', { parts: (f, d) => [d, f] }], ['no head', { parts: (f, d) => [d] }]]) found(`a short word in a .wav: ${what}`, 'a.wav', wav(more));
+      { const cut = wav(); found('a short word in a .wav that is cut off', 'a.wav', cut.subarray(0, -4)); found('a short word behind a .wav', 'a.wav', Buffer.concat([wav({ data: seven(40) }), short])); }
+      for (const [what, more] of [['the tag before it', { tag: id3(short) }], ['the tag behind it', { end: last }], ['the packer\'s own frame', { inside: [], first: [info(short)] }], ['behind its end', { end: short }], ['before its first frame', { tag: short }], ['fewer than eight frames', { count: 7 }], ['a gap between two frames', { change: (f) => [...f.slice(0, 4), seven(5), ...f.slice(4)] }],
+        ['another rate in the middle', { change: (f) => [...f.slice(0, 4), Object.assign(Buffer.from(f[4].subarray(0, 384)), { 2: 0x94 }), ...f.slice(5)] }], ['a frame that is cut off', { change: (f) => [...f.slice(0, 8), f[8].subarray(0, 300)] }], ['a tag that says it is longer', { tag: Buffer.concat([Buffer.from('ID3\x04\0\0\0\0\0\x05'), Buffer.from('x')]) }]]) found(`a short word in an .mp3: ${what}`, 'a.mp3', mp3(more));
+      found('a text cut into the frames of an .mp3', 'a.mp3', (() => { const cut = [read.slice(0, 16), read.slice(16)].map((x) => Buffer.from(x)), f = [seven(9), seven(9)].map((x) => frame(x)); cut[0].copy(f[0], 417 - cut[0].length); cut[1].copy(f[1], 4); return Buffer.concat([...f, ...Array.from({ length: 8 }, () => frame(seven(9)))]); })());
+      // Frames of other kinds: MPEG 2 and 2.5 (22050 and 11025 samples a second), other bit rates, the packer's own frame under its other names.
+      const all = (head, long) => mp3({ count: 0, first: Array.from({ length: 9 }, (_, i) => { const b = Buffer.alloc(long, 7); Buffer.from(head).copy(b); if (!i) chance.copy(b, 20); return b; }) });
+      const rates = Buffer.concat([...Array.from({ length: 5 }, () => frame(chance)), ...Array.from({ length: 4 }, () => { const b = Buffer.alloc(522, 7); Buffer.from([0xff, 0xfb, 0xa0, 0x44]).copy(b); return b; })]);
+      passes('chance in an .mp3 of MPEG 2', 'a.mp3', all([0xff, 0xf3, 0xc0, 0x44], 417)); passes('chance in an .mp3 of MPEG 2.5', 'a.mp3', all([0xff, 0xe3, 0x80, 0x44], 417)); passes('chance in an .mp3 with frames of two bit rates', 'a.mp3', rates);
+      for (const name of ['Xing', 'VBRI']) found(`a short word in an .mp3: the packer's own frame, called ${name}`, 'a.mp3', mp3({ inside: [], first: [(() => { const b = frame(short); b.write(name, 36, 'latin1'); return b; })()] }));
+      found('a short word in an .mp3: a packer\'s frame in the middle', 'a.mp3', mp3({ inside: [], change: (f) => [...f.slice(0, 4), info(short), ...f.slice(4)] }));
+      for (const [what, tag] of [['with a foot', Buffer.from('ID3\x04\0\x10\0\0\0\0', 'latin1')], ['whose length isn\'t one', Buffer.concat([Buffer.from('ID3\x04\0\0\0\0\0\x80', 'latin1'), Buffer.alloc(128)])]]) found(`a short word in an .mp3: a tag ${what}`, 'a.mp3', mp3({ tag }));
+      for (const [what, head, long] of [['layer II', [0xff, 0xfd, 0x90, 0x44], 417], ['a version that is none', [0xff, 0xeb, 0x90, 0x44], 417], ['no bit rate', [0xff, 0xfb, 0x00, 0x44], 417], ['a bit rate that is none', [0xff, 0xfb, 0xf0, 0x44], 417], ['a kind of sound that is none', [0xff, 0xfb, 0x90, 0x46], 417]]) found(`a short word in an .mp3: ${what}`, 'a.mp3', all(head, long));
+      for (const [what, rate] of [['no bit rate', 0], ['a bit rate that is none', 0xf0]]) found(`a short word in an .mp3: ${what} in its last frame`, 'a.mp3', mp3({ inside: [], change: (f) => [...f, frame(short, [0xff, 0xfb, rate, 0x44])] }));
+      for (const [what, head] of [['one track instead of two', [0xff, 0xfb, 0x90, 0xc4]], ['a checksum', [0xff, 0xfa, 0x90, 0x44]]]) found(`a short word in an .mp3: ${what} from the middle on`, 'a.mp3', mp3({ change: (f) => [...f.slice(0, 5), ...Array.from({ length: 4 }, () => frame(seven(9), head))] }));
+      for (const name of ['Q7x.wav', 'zorgblatt.mp3']) found(`a private word in a sound's own name (${name.slice(-3)})`, name, name.endsWith('wav') ? wav({ data: seven(40) }) : mp3({ inside: [] }), name[0] === 'Q' ? 'line 4 of the list' : 'line 2 of the list');
+      found('sounds of another kind are read whole', 'a.ogg', Buffer.concat([Buffer.from('OggS\0'), chance]));
+    }
     found('films of another kind are read whole', 'a.webm', Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), chance]));
     for (const [what, word, says] of CODED) { found(`${what} in the points of a JPEG`, 'a.jpg', jpeg({ points: word }), says); found(`${what} in the points of a model's picture`, 'a.glb', glb({ picture: jpeg({ points: word }) }), says); }
+    // The points of a WebP (31 December 2026, a still of an autumn wood): there, too, a short word or a strange address stands by chance.
+    {
+      const one = (kind, d) => { const h = Buffer.alloc(8); h.write(kind, 'latin1'); h.writeUInt32LE(d.length, 4); return Buffer.concat([h, d, Buffer.alloc(d.length & 1)]); };
+      const HEAD = Buffer.from([0x10, 0, 0, 0x9d, 1, 0x2a, 8, 0, 8, 0]), big = (...change) => { const x = Buffer.from([0x10, 0, 0, 0, 7, 0, 0, 7, 0, 0]); for (const [at, n] of change) x[at] = n; return one('VP8X', x); }, X = big(), PLAIN = big([0, 0]), CLEAR = one('ALPH', seven(9));
+      const webp = ({ points = chance, last = seven(40), head = HEAD, before = [], behind = [], after = Buffer.alloc(0), grow = 0, kind = 'VP8 ' } = {}) => { const all = Buffer.concat([...before, one(kind, Buffer.concat([head, points, last])), ...behind]), h = Buffer.from('RIFF\0\0\0\0WEBP', 'latin1'); h.writeUInt32LE(all.length + 4 + grow, 4); return Buffer.concat([h, all, after]); };
+      passes('chance in the points of a WebP', 'a.webp', webp()); passes('and in one with a see-through part', 'a.webp', webp({ before: [X, CLEAR] })); passes('and in one with a head of its own and nothing to see through', 'a.webp', webp({ before: [PLAIN] })); found('a model with a WebP in it is refused as before', 'a.glb', glb({ picture: webp({ points: seven(20) }) }), odd);
+      for (const [what, word, says] of [['a longer word', long, 'line 2 of the list'], ['an address in plain letters', real, 'a mail address'], ['a longer word, two bytes a letter', Buffer.from('zorgblatt', 'utf16le'), 'line 2 of the list'], ['a short word, two bytes a letter', Buffer.from('\0Q7x\0', 'utf16le')], ['a folder', Buffer.from(folder), 'a folder of somebody'],
+        ['a text with a short word', Buffer.from('one can read this here, Q7x is in it')], ['any address in a text', Buffer.from(`one can read this, ${at('jo', 'x.de')} is in it`), 'a mail address'], ...CODED]) found(`${what} in the points of a WebP`, 'a.webp', webp({ points: Buffer.concat([seven(9), word, seven(9)]) }), says);
+      for (const [what, more] of [['its frame\'s head', { points: seven(20), head: Buffer.from([0x10, 0, 0, 0x9d, 1, 0x2a, 0x51, 0x37, 0x78, 0]) }], ['the last 32 bytes', { points: seven(20), last: Buffer.concat([seven(20), short, seven(20)]) }], ['its see-through part', { points: seven(20), before: [X, one('ALPH', Buffer.concat([seven(20), short, seven(40)]))] }],
+        ['camera data', { points: seven(20), before: [PLAIN], behind: [one('EXIF', short)] }], ['points beside camera data', { before: [PLAIN], behind: [one('EXIF', seven(9))] }], ['a part nobody knows', { points: seven(20), behind: [one('quux', short)] }], ['behind its end', { points: seven(20), after: short }], ['points with bytes behind its end', { after: seven(4) }],
+        ['points of one cut short', { grow: 4 }], ['points without a frame', { head: seven(10) }], ['points of a lossless one', { kind: 'VP8L', head: Buffer.from([0x2f, 7, 0, 0, 0, 7, 7, 7, 7, 7]) }], ['points of a lossless one with a head of its own', { before: [big([4, 7], [7, 0])], kind: 'VP8L', head: Buffer.from([0x2f, 7, 0, 0, 0, 7, 7, 7, 7, 7]) }],
+        ['half in its frame\'s head', { points: Buffer.from('x\0'), head: Buffer.from([0x10, 0, 0, 0x9d, 1, 0x2a, 8, 0, 0x51, 0x37]) }], ['a text across the beginning of its points', { points: Buffer.concat([Buffer.from(': Q7x is written right!'), seven(40)]), head: Buffer.from('\x10\0\0\x9d\x01*read', 'latin1') }],
+        ['a text across the end of its points', { points: Buffer.concat([seven(60), Buffer.from('one can read: Q7x here ')]), last: Buffer.from('and this continues to the end!!!') }],
+        ['points of a frame that isn\'t shown', { head: Buffer.from([0, 0, 0, 0x9d, 1, 0x2a, 8, 0, 8, 0]) }], ['points of a kind that there isn\'t', { head: Buffer.from([0x18, 0, 0, 0x9d, 1, 0x2a, 8, 0, 8, 0]) }], ['points before other points', { behind: [one('VP8 ', Buffer.concat([HEAD, seven(40)]))] }], ['points behind other points', { before: [one('VP8 ', Buffer.concat([HEAD, seven(40)]))] }],
+        ...[['keeps something free', [2, 1]], ['speaks of camera data', [0, 0x18]], ['says that one can\'t see through it', [0, 0]], ['is wider', [4, 8]], ['is higher', [7, 8]]].map(([what, change]) => [`its head ${what}`, { before: [big(change), CLEAR] }]), ['its head says that one can see through it', { before: [X] }], ['its head speaks of notes that aren\'t there', { before: [big([0, 4])] }]]) found(`a short word in a WebP: ${what}`, 'a.webp', webp(more));
+      found('an address in a text across the end of a WebP\'s points', 'a.webp', webp({ points: Buffer.concat([seven(60), Buffer.from(`mail me at ${at('jo', 'x.de')} now `)]), last: Buffer.from('and this continues to the end!!!') }), 'a mail address');
+      { const b = webp({ points: Buffer.concat([chance, seven(chance.length % 2)]), last: seven(41) }); if (b.at(-1)) throw Error('no byte that only fills up'); b[b.length - 1] = 1; found('a short word in a WebP: something in the byte that only fills it up', 'a.webp', b); }
+      const css = (more) => `.a{background:url(data:image/webp;base64,${webp(more).toString('base64')})}\n`;
+      passes('chance in the points of a WebP in a text', 'a.css', css({})); found('a short word in the last 32 bytes of a WebP in a text', 'a.css', css({ points: seven(20), last: Buffer.concat([seven(20), short, seven(20)]) })); found('a short word in the see-through part of a WebP in a text', 'a.css', css({ points: seven(20), before: [X, one('ALPH', short)] }));
+    }
     const bones = (bytes) => Buffer.concat([bytes, Buffer.alloc(65 - bytes.length)]);
     for (const [what, more] of [['comment', { head: [part(0xfe, short)] }], ['camera data', { head: [part(0xe1, Buffer.concat([Buffer.from('Exif\0\0'), short]))] }], ['XMP', { head: [part(0xe1, Buffer.concat([Buffer.from('http://ns.adobe.com/xap/1.0/\0<a>'), short]))] }], ['colour profile', { head: [part(0xe2, Buffer.concat([Buffer.from('ICC_PROFILE\0\x01\x01'), short]))] }],
       ['its tables', { tables: [part(0xdb, bones(short)), TABLES[1]] }], ['comment between two rounds of points', { between: [part(0xfe, short)] }], ['bytes behind its end', { after: short }], ['points without a frame', { frame: null }], ['points without an end', { end: Buffer.alloc(0) }], ['points without tables', { tables: [] }],
@@ -446,6 +518,22 @@ try {
       ['called places in the picture', 'TEXCOORD_0', { componentType: 5126, type: 'VEC2' }], ['called places in the picture, in bytes', 'TEXCOORD_0', { componentType: 5121, type: 'VEC2' }], ['with a name that every object has', 'toString', { componentType: 5126, type: 'VEC3' }]]) found(`a text in numbers ${what}`, 'a.glb', glb(more(name, a)));
     found('a text in the corners themselves', 'a.glb', glb({ corner: corners(text, 300) }));
     found('a text in corners of one byte', 'a.glb', glb({ corner: corners(text, 300), change: (j) => { j.accessors[1] = { bufferView: 2, componentType: 5121, type: 'SCALAR', count: CORNERS }; }, index: Buffer.alloc(600) }));
+    // Shape keys: how far each corner moves in another shape (31 December 2026, a figure whose face moves).
+    {
+      const key = ({ put, where = 301, names = ['POSITION'], a = {}, view = {}, targets, first, room = 0 } = {}) => ({ extra: Buffer.concat([corners(put, where), Buffer.alloc(room)]), ...(first && { corner: first, index: Buffer.alloc(600) }), change: (j) => { j.accessors.push({ bufferView: 3, componentType: 5126, type: 'VEC3', count: CORNERS, ...a }); Object.assign(j.bufferViews[3], view); j.meshes[0].primitives[0].targets = targets ?? [Object.fromEntries(names.map((n) => [n, 2]))]; } });
+      const big = (n, word = '\0Q7x\0\0@') => { const b = Buffer.alloc(24); b.write(word, 1, 'latin1'); b.writeFloatLE(n, 12); return b; };
+      passes('chance in a shape key', 'a.glb', glb(key())); passes('in one of directions', 'a.glb', glb(key({ names: ['NORMAL'] }))); passes('in two at once', 'a.glb', glb(key({ names: ['POSITION', 'NORMAL'] })));
+      for (const [what, put, says] of [['a longer word', long, 'line 2 of the list'], ['a longer word, two bytes a letter', Buffer.from('zorgblatt', 'utf16le'), 'line 2 of the list'], ['an address in plain letters', real, 'a mail address'], ['a folder', Buffer.from(folder), 'a folder of somebody'], ['a text', text]]) found(`${what} in a shape key`, 'a.glb', glb(key({ put })), says);
+      for (const [what, how] of [['of a name nobody knows', { names: ['_SECRET'] }], ['of tangents', { names: ['TANGENT'] }], ['of fewer corners', { a: { count: CORNERS - 1 } }], ['of whole numbers', { a: { componentType: 5125 } }], ['of numbers alone', { a: { type: 'SCALAR' } }], ['that is patched', { a: { sparse: { count: 0 } } }], ['that is packed', { view: { extensions: { EXT_meshopt_compression: {} } } }], ['with room between its numbers', { view: { byteStride: 16 }, room: 4 * CORNERS + 16 }],
+        ['at an odd place', { a: { byteOffset: 1 } }], ['with a number too big for it', { put: big(1e6), where: 300 }], ['with one that is none', { put: big(NaN), where: 300 }], ['of directions longer than they can be', { names: ['NORMAL'], put: big(3), where: 300 }], ['that no shape uses', { targets: [] }], ['in a list that is none', { targets: { 0: { POSITION: 2 } } }], ['of corners that aren\'t sure', { first: corners(big(1e6, ''), 300) }]]) found(`a short word in a shape key ${what}`, 'a.glb', glb(key(how)));
+      found('a joined phrase in a shape key', 'a.glb', glb(key({ put: Buffer.from('Wq4K\0\0@') })), 'line 8 of the list');
+      // Nobody else may use its bytes, and a text with two bytes a letter isn't a movement.
+      found('a short word in a shape key, two bytes a letter', 'a.glb', glb(key({ put: Buffer.from('\0Q7x\0', 'utf16le'), where: 300 })));
+      for (const [what, also] of [['that is a remark, too', (j) => { j.meshes[0].primitives[0].attributes._COMMENT = 2; }], ['that turns, too', (j) => { j.animations = [{ samplers: [{ input: 0, output: 2 }] }]; }], ['whose piece has another reader', (j) => { j.accessors.push({ bufferView: 3, componentType: 5121, type: 'SCALAR', count: 9 }); }], ['that is something else in another shape', (j) => { j.meshes[0].primitives[0].targets.push({ _SECRET: 2 }); }]]) { const k = key(); found(`a short word in a shape key ${what}`, 'a.glb', glb({ ...k, change: (j) => { k.change(j); also(j); } })); }
+      const wider = Buffer.alloc(CORNERS * 20); wider.write('\0Q7x\0\0@', 313, 'latin1');
+      found('a short word between the corners, and a shape key over it', 'a.glb', glb({ corner: wider, stride: 20, index: Buffer.alloc(600), change: (j) => { j.bufferViews.push({ buffer: 0, byteOffset: j.bufferViews[2].byteOffset, byteLength: CORNERS * 12 }); j.accessors.push({ bufferView: 3, componentType: 5126, type: 'VEC3', count: CORNERS }); j.meshes[0].primitives[0].targets = [{ POSITION: 2 }]; } }));
+      found('a short word behind a shape key', 'a.glb', glb({ ...key(), extra: Buffer.concat([corners(), short]) }));
+    }
     found('a text in what a shape turns into', 'a.glb', glb({ ...more(null, { componentType: 5126, type: 'VEC3' }), change: (j) => { j.accessors.push({ bufferView: 3, componentType: 5121, type: 'SCALAR', count: CORNERS }); j.meshes[0].primitives[0].targets = [{ _SECRET: 2, POSITION: 2 }]; } }));
     found('a text in an own kind of numbers, and no corners', 'a.glb', glb({ change: (j) => { j.accessors = [{ bufferView: 1, componentType: 5121, type: 'SCALAR', count: 600 }]; j.meshes[0].primitives = [{ attributes: { _COMMENT: 0 } }]; } }));
     for (const [what, change] of [['corners that aren\'t there', (j) => { delete j.accessors[1].bufferView; j.accessors[1].count = 1e6; }], ['packed corners', (j) => { j.bufferViews[2].extensions = { EXT_meshopt_compression: {} }; }], ['patched corners', (j) => { j.accessors[1].sparse = { count: 1 }; }], ['no corners at all', (j) => { j.meshes[0].primitives[0].attributes = {}; }], ['lines instead of triangles', (j) => { j.meshes[0].primitives[0].mode = 1; }], ['a count that isn\'t threefold', (j) => { j.accessors[0].count = 299; }]]) found(`a short word in triangles of ${what}`, 'a.glb', glb({ change }));
@@ -454,36 +542,69 @@ try {
       ['corners that are no numbers', { corner: Buffer.alloc(CORNERS * 12, 255) }], ['more colours than corners', more('COLOR_0', { componentType: 5121, type: 'VEC4', count: 19 })], ['triangles with room between them', { change: (j) => { j.bufferViews[1].byteStride = 4; j.accessors[0].count = 99; } }], ['corners at an odd place', { change: (j) => { j.accessors[1].byteOffset = 1; j.accessors[1].count -= 1; } }], ['corners that call themselves triangles', { change: (j) => { j.bufferViews[2].target = 34963; } }],
       ['a picture of another kind than it says', { change: (j) => { j.images[0].mimeType = 'image/png'; } }], ['a picture that is none', { picture: Buffer.concat([Buffer.from('text'), text]) }], ['shapes that are no list', { change: (j) => { j.meshes = { length: 1 }; } }], ['its bytes elsewhere', { change: (j) => { j.buffers[0].uri = 'a.bin'; } }]]) found(`a model with ${what} is refused`, 'a.glb', glb(how), odd);
   }
-  // One merge commit on main excepted by exact full hash, author line only.
+  // GitHub's own merges may carry the owner's address in their author line, and nothing else may carry it anywhere.
+  // What GitHub's key has signed may carry any address there and in its co-author lines. Here another key stands for GitHub's.
   {
-    const KEPT = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', src = fs.readFileSync(guard, 'utf8'), badMail = at('zorgblatt', 'home.example-company.com');
-    const mk = (files, { author = badMail, committer = ME, message = 'merge' } = {}) => {
-      const dir = fs.mkdtempSync(path.join(base, 'a')), env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_COMMITTER_NAME: 'GitHub', GIT_AUTHOR_EMAIL: author, GIT_COMMITTER_EMAIL: committer, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS };
-      for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
-      const git = (...a) => execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' }).toString().trim();
-      git('init', '-q', '-b', 'main');
-      for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(dir, n), c);
-      git('add', '-A'); git('commit', '-q', '-m', message);
-      return { dir, env, git, id: git('rev-parse', 'HEAD') };
+    const FROM = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', src = fs.readFileSync(guard, 'utf8'), owner = at('zorgblatt', 'home.example-company.com'), other = at('somebody', 'home.example-company.com'), HUB = 'noreply@github.com';
+    const PAIR = crypto.generateKeyPairSync('rsa', { modulusLength: 4096 }), STRANGER = crypto.generateKeyPairSync('rsa', { modulusLength: 4096 }), PUBLIC = PAIR.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+    // One repo with the merge that says which address it is, and behind it one more commit or tag. The guard there names that merge.
+    const behind = (then, { known = true, look = [], env = {} } = {}) => {
+      const dir = fs.mkdtempSync(path.join(base, 'a')), git = (who, ...a) => {
+        const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: who.as ?? 'a', GIT_COMMITTER_NAME: who.name ?? 'GitHub', GIT_AUTHOR_EMAIL: who.author ?? ME, GIT_COMMITTER_EMAIL: who.committer ?? HUB };
+        for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
+        return execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' }).toString().trim();
+      };
+      const commit = (who, name, text, message = 'merge') => { fs.writeFileSync(path.join(dir, name), text); git(who, 'add', '-A'); git(who, 'commit', '-q', '-m', message); };
+      git({}, 'init', '-q', '-b', 'main');
+      commit({ author: owner }, 'a.md', 'fine');
+      const first = git({}, 'rev-parse', 'HEAD'), copy = path.join(fs.mkdtempSync(path.join(base, 'g')), 'guard.mjs');
+      then?.(commit, git, dir);
+      if (src.split(FROM).length !== 2) throw Error('the guard has to name that merge exactly once');
+      if (src.split('const GITHUB_KEY = \'').length !== 2) throw Error('the guard has to name GitHub\'s key exactly once');
+      fs.writeFileSync(copy, (known ? src.replace(FROM, first) : src).replace(/(?<=const GITHUB_KEY = ')[^']+/, PUBLIC));
+      return spawnSync('node', [copy, ...look, '--need-words'], { cwd: dir, env: { ...process.env, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS, ...env }, encoding: 'utf8' });
     };
-    const withKept = (q, id) => {
-      const copy = path.join(fs.mkdtempSync(path.join(base, 'g')), 'guard.mjs');
-      const patched = src.replace(KEPT, id);
-      if (patched === src) throw Error('expected hash not found in guard.mjs');
-      fs.writeFileSync(copy, patched);
-      return spawnSync('node', [copy, '--need-words'], { cwd: q.dir, env: q.env, encoding: 'utf8' });
+    want('the merge that says which address it is passes', behind(), 0);
+    want('another merge by GitHub with that author passes', behind((commit) => commit({ author: owner }, 'b.md', 'fine')), 0);
+    want('without that merge nothing is passed over', behind(null, { known: false }), 1, 'hidden one');
+    want('that author with another committer is caught', behind((commit) => commit({ author: owner, name: 'a', committer: ME }, 'b.md', 'fine')), 1, 'hidden one');
+    want('that author with GitHub\'s address under another name is caught', behind((commit) => commit({ author: owner, name: 'a' }, 'b.md', 'fine')), 1, 'hidden one');
+    want('that author with GitHub\'s name and another address is caught', behind((commit) => commit({ author: owner, committer: ME }, 'b.md', 'fine')), 1, 'hidden one');
+    want('another author in a merge by GitHub is caught', behind((commit) => commit({ author: other }, 'b.md', 'fine')), 1, 'hidden one');
+    want('that address as the committer is caught', behind((commit) => commit({ author: owner, committer: owner }, 'b.md', 'fine')), 1, 'hidden one');
+    want('that address in the message of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', 'fine', `merge\n\nby ${owner}`)), 1, 'a mail address');
+    want('that address in a file of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', `by ${owner}`)), 1, 'a mail address');
+    want('that address in a tag is caught', behind((commit, git) => git({}, 'tag', '-a', 'v1', '-m', `by ${owner}`)), 1, 'a mail address');
+    want('that address as a tag\'s maker is caught', behind((commit, git) => git({ committer: owner }, 'tag', '-a', 'v1', '-m', 'one')), 1, 'hidden one');
+    want('a private word in the author\'s name of such a merge is caught', behind((commit) => commit({ author: owner, as: 'red fox' }, 'b.md', 'fine')), 1, 'line 5 of the list');
+    want('another address in the author\'s name of such a merge is caught', behind((commit) => commit({ author: owner, as: `a ${other}` }, 'b.md', 'fine')), 1, 'a mail address');
+    want('that address in the author\'s name, too, is caught', behind((commit) => commit({ author: owner, as: `a ${owner}` }, 'b.md', 'fine')), 1, 'a mail address');
+    want('whoever commits here as GitHub with that author is caught', behind(null, { look: ['--staged'], env: { GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: owner, GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: HUB } }), 1, 'hidden one');
+    want('a private word in the message of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', 'fine', 'mentions zorgblatt')), 1, 'line 2 of the list');
+    /** One commit as GitHub makes it, signed. `change`: what somebody makes of it afterwards. */
+    const signed = ({ author = other, as = 'a', message = 'one (#1)', file = 'fine', committer = `GitHub <${HUB}>`, key = PAIR, kind = 0, unsigned = '', lie = 0, behind: more = '', change = (x) => x } = {}) => (commit, git, dir) => {
+      fs.writeFileSync(path.join(dir, 'b.md'), file); git({}, 'add', '-A');
+      const text = `tree ${git({}, 'write-tree')}\nparent ${git({}, 'rev-parse', 'HEAD')}\nauthor ${as} <${author}> 1798730631 +0000\ncommitter ${committer} 1798730631 +0100\n\n${message}\n`;
+      const front = Buffer.from([4, kind, 1, 8, 0, 6, 5, 2, 0x6b, 0x36, 0x73, 0x87]), number = crypto.sign('sha256', Buffer.concat([Buffer.from(text), front, Buffer.from([4, 255, 0, 0, 0, front.length])]), key.privateKey), zeros = number.findIndex(Boolean), short = number.subarray(zeros);
+      const bits = Buffer.alloc(2); bits.writeUInt16BE((short.length - 1) * 8 + 32 - Math.clz32(short[0]));
+      const body = Buffer.concat([front, Buffer.from([0, unsigned.length + lie]), Buffer.from(unsigned), Buffer.alloc(2), bits, short, Buffer.from(more)]), long = body.length - 192;
+      const letters = Buffer.concat([Buffer.from([0xc2, (long >> 8) + 192, long & 255]), body]).toString('base64').match(/.{1,64}/g).map((l) => ` ${l}\n`).join('');
+      const raw = change(text.replace('\n\n', () => `\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n${letters} =AAAA\n -----END PGP SIGNATURE-----\n \n\n`));
+      git({}, 'update-ref', 'HEAD', execFileSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: dir, input: raw, stdio: 'pipe' }).toString().trim());
     };
-    const ok = mk({ 'a.md': 'fine' });
-    want('an unexcepted commit with that author line is caught', spawnSync('node', [guard, '--need-words'], { cwd: ok.dir, env: ok.env, encoding: 'utf8' }), 1, 'hidden one');
-    want('the excepted commit passes when only its author line carries the address', withKept(ok, ok.id), 0);
-    fs.writeFileSync(path.join(ok.dir, 'b.md'), 'fine'); ok.git('add', 'b.md'); ok.git('commit', '-q', '-m', 'second');
-    want('the same author address in any other commit is still caught', withKept(ok, ok.id), 1, 'hidden one');
-    const badMsg = mk({ 'a.md': 'fine' }, { message: 'mentions zorgblatt' });
-    want('a finding in the excepted commit\'s message is still caught', withKept(badMsg, badMsg.id), 1, 'line 2 of the list');
-    const badFile = mk({ 'a.md': 'zorgblatt' });
-    want('a finding in the excepted commit\'s files is still caught', withKept(badFile, badFile.id), 1, 'line 2 of the list');
-    const badComm = mk({ 'a.md': 'fine' }, { committer: badMail });
-    want('a bad committer address in the excepted commit is still caught', withKept(badComm, badComm.id), 1, 'hidden one');
+    const fox = at('redfox', 'home.example-company.com'), co = (mail) => `Co-authored-by: b <${mail}>`;
+    want('any author in a commit that GitHub signed passes', behind(signed()), 0); want('and the owner\'s merge without a signature doesn\'t with it', behind(signed(), { known: false }), 1, 'hidden one');
+    want('co-authors in a commit that GitHub signed pass', behind(signed({ message: `one (#1)\n\n* fine\n\n---------\n\n${co(other)}\n${co(ME)}\n${co(at('b', 'mail.example-company.com'))}` })), 0);
+    for (const [what, how, says] of [['a signature by another key', { key: STRANGER }, 'hidden one'], ['another author than was signed', { change: (x) => x.replace('author a <', 'author c <') }, 'hidden one'], ['another message than was signed', { change: (x) => `${x}more\n` }, 'hidden one'], ['no signature', { change: (x) => x.replace(/\ngpgsig[^]*?SIGNATURE-----\n [^]*?SIGNATURE-----\n \n/, '\n') }, 'hidden one'],
+      ['something unsigned in the signature', { unsigned: 'abc' }, 'hidden one'], ['a signature that speaks of something unsigned', { lie: 3 }, 'hidden one'], ['something behind the signature', { behind: 'abc' }, 'hidden one'], ['a signature of another kind', { kind: 1 }, 'hidden one'], ['another committer', { committer: `GitHub <${ME}>` }, 'hidden one'],
+      ['an address elsewhere in the message', { message: `one\n\nby ${other}` }, 'a mail address'], ['an address in the first line', { message: `${co(other)} and more\n\nfine` }, 'a mail address'], ['a co-author line that isn\'t at the end', { message: `one\n\n${co(other)}\n\nmore` }, 'a mail address'], ['a co-author line as the whole message', { message: co(other) }, 'a mail address'], ['words behind the co-author\'s line', { message: `one\n\n${co(other)}\nby the way` }, 'a mail address'], ['words before the co-author\'s line', { message: `one\n\nby the way\n${co(other)}` }, 'a mail address'], ['a paragraph behind it with other line ends', { message: `one\n\n${co(other)}\r\n\r\nmore` }, 'a mail address'], ['a paragraph behind it after a space', { message: `one\n\n${co(other)}\n \nmore` }, 'a mail address'],
+      ['letters behind the end of the signature', { change: (x) => { const y = x.replace(/=\n =AAAA/, '=\n QUJD\n =AAAA'); if (x === y) throw Error('the signature has no end'); return y; } }, 'hidden one'], ['an author\'s address with a coded letter', { author: at('some&#98;ody', 'home.example-company.com') }, 'hidden one'], ['an author\'s address with a letter coded otherwise', { author: at('some%62ody', 'home.example-company.com') }, 'hidden one'], ['a word in a co-author\'s name with other letters', { message: `one\n\nCo-authored-by: z\u00f6rgbl\u00e4tt <${other}>` }, 'line 3 of the list'],
+      ['more behind the co-author', { message: `one\n\n${co(other)} ${other}` }, 'a mail address'], ['an address as the co-author\'s name', { message: `one\n\nCo-authored-by: ${other} <${ME}>` }, 'a mail address'],
+      ['an address in the author\'s name', { as: `a ${other}` }, 'a mail address'], ['an address in a file', { file: `by ${other}` }, 'a mail address'], ['a private word in the author\'s name', { as: 'red fox' }, 'line 5 of the list'], ['a private word in the author\'s address', { author: fox }, 'line 5 of the list'], ['a private word in a co-author\'s address', { message: `one\n\n${co(fox)}` }, 'line 5 of the list'], ['a private word in the message', { message: 'mentions zorgblatt' }, 'line 2 of the list']])
+      want(`in a commit that GitHub signed: ${what} is caught`, behind(signed(how)), 1, says);
+    want('the owner\'s own, signed by GitHub, with a co-author passes', behind(signed({ author: owner, message: `one\n\n${co(other)}` })), 0); want('and without a signature the co-author is caught', behind(signed({ author: owner, message: `one\n\n${co(other)}`, key: STRANGER })), 1, 'a mail address');
+    const listed = { env: { ORC_BLOOD_PRIVATE_WORDS: `zorgblatt quest\n${other}` } };
+    want('in a commit that GitHub signed: an author\'s address that is in the list is caught', behind(signed(), listed), 1, 'line 2 of the list'); want('in a commit that GitHub signed: a co-author\'s address that is in the list is caught', behind(signed({ author: ME, message: `one\n\n${co(other)}` }), listed), 1, 'line 2 of the list');
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);

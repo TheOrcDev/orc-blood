@@ -131,6 +131,23 @@ test('a hand that holds something goes with it, and is told of when it slips', (
   assert.deepEqual(told(late, [{ ...clips[0], held: [{ node: 2, from: 0.35, to: 0.65, on: 3 }] }]).filter((x) => x.includes('slips')), []);
 });
 
+test('a hand that slides along what it holds is told of only when it leaves it between two moments', () => {
+  const joints = [['hips', -1, [0, 1, 0]], ['arm', 0, [0.3, 1.4, 0]], ['hand', 1, [0.3, 1, 0.3]], ['shaft', 0, [0, 1.2, 0.4]]].map(([name, up, at]) => ({ name, up, at })), skin = [], triangles = [];
+  pipe([0, 0, 0], [0, 1.8, 0], 0.2, 8, () => [[0, 1]], skin, triangles);
+  pipe([0.3, 1.4, 0], [0.3, 1, 0], 0.05, 4, () => [[2, 1]], skin, triangles);
+  const held = (more) => [{ name: 'Swing', speed: 0, round: false, held: [{ node: 2, from: 0, to: 1, on: 3, ...more }] }];
+  // the shaft lies along x and turns about its own place; the hand is so far along it, faster and slower
+  const along = (t) => 0.3 + 0.1 * (1 - Math.cos(Math.PI * t)), beside = (t, turn, off = 0) => { const [x, y] = [along(t), off], [c, s] = [Math.cos(turn), Math.sin(turn)]; return [x * c - y * s - 0.3, 1.2 + x * s + y * c - 1, 0.1]; };
+  const swing = (by, turn = () => 0) => figure({ joints, skin, triangles, clips: [{ name: 'Swing', seconds: 1, by: { hand: by }, turn: { shaft: (t) => about(0, 0, 1, turn(t)) } }] });
+  const slow = (t) => 40 * t, clean = swing((t) => beside(t, slow(t) * Math.PI / 180), slow);
+  assert.deepEqual(told(clean, held({ slide: true })), [], 'along the shaft it may go');
+  assert.match(told(clean, held({})).join(), /hand slips \d+ cm at 1 s on shaft/, 'one that holds on at one place may not');
+  // within one moment the shaft turns by 60 degrees, and the hand is blended straight: it cuts across, and only halfway it is off the shaft
+  const jump = (t) => (t > 0.51 ? 60 : 0), cut = told(swing((t) => beside(t, jump(t) * Math.PI / 180), jump), held({ slide: true })).filter((x) => x.includes('slips'));
+  assert.equal(cut.length, 1);
+  assert.match(cut[0], /^the clip Swing: hand slips \d+ mm at 0\.52 s on shaft, which it holds$/);
+});
+
 test('of what goes over the ground without feet it says that it can\'t see whether that slips or sinks', () => {
   const wave = { by: { tail: (t) => [0.05 * Math.sin(2 * Math.PI * t), 0, 0] } }, snake = (...names) => figure({ joints: JOINTS, skin: SKIN, triangles: TRIANGLES, clips: names.map((name) => ({ name, seconds: 1, ...wave })) }), clip = (name, speed) => ({ name, speed, round: true, held: [] });
   assert.deepEqual(movesCheck(snake('Creep', 'Rest'), { clips: [clip('Creep', 0.9), clip('Rest', 0)] }), { hints: [], problems: [], unchecked: ['how it moves: whether Creep slips or sinks into the ground: it has no feet'] });
@@ -178,6 +195,33 @@ test('a joint that is torn off, and one that is turned over', () => {
   assert.deepEqual(told(arm(0.4, bend([0, 0, 1], 60)), free('Bend')), [], 'and a wrist may turn');
 });
 
+/** The same figure, but its skin lies in the file a quarter turned and in centimetres, and the matrices of its joints bring it back, as files from elsewhere often have it. */
+function laidOtherwise(bytes) {
+  const b = Buffer.from(bytes), json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString()), bin = 28 + b.readUInt32LE(12), from = (k) => bin + json.bufferViews[json.accessors[k].bufferView].byteOffset;
+  const places = json.meshes[0].primitives[0].attributes.POSITION, binds = json.skins[0].inverseBindMatrices;
+  for (let i = 0, o = from(places); i < json.accessors[places].count; i++, o += 12) { const [x, y, z] = [0, 4, 8].map((k) => b.readFloatLE(o + k)); [z * 100, y * 100, -x * 100].forEach((v, k) => b.writeFloatLE(v, o + k * 4)); }
+  for (let i = 0, o = from(binds); i < json.accessors[binds].count; i++, o += 64) [0, 0, 0.01, 0, 0, 0.01, 0, 0, -0.01, 0, 0, 0].forEach((v, k) => b.writeFloatLE(v, o + k * 4));
+  return b;
+}
+test('how the skin lies in the file makes no difference: neither to what is well nor to what folds', () => {
+  const bend = (most) => (t) => about(1, 0, 0, most * Math.sin(Math.PI * t));
+  for (const [bytes, clips] of [[walk(), [WALK]], [arm(0.4, bend(80)), free('Bend')], [arm(0.24, bend(130), 0.2, 4), free('Bend')]]) assert.deepEqual(told(laidOtherwise(bytes), clips), told(bytes, clips));
+});
+
+test('a figure that orc made and that is torn to pieces is no figure: a problem, not a remark', () => {
+  // both feet fly off by metres, as when a movement lands on the wrong joint: the skin of the legs, a metre long, goes with them
+  const off = (way) => (t) => [way * 5 * Math.sin(Math.PI * t), 0, 5 * Math.sin(Math.PI * t)], torn = one('Scatter', { by: { 'leg.L.foot': off(1), 'leg.R.foot': off(-1) } });
+  const { problems } = movesCheck(torn, { clips: free('Scatter') });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0].what, /^it is torn: \d+ hundredths of its skin are stretched to more than 4 times their size at 0\.\d+ s$/);
+  // of a file from elsewhere nobody knows what it is meant to be: there it stays a remark
+  assert.deepEqual(movesCheck(torn).problems, []);
+  assert.deepEqual(movesCheck(walk(), { clips: [WALK] }).problems, []);
+  // legs drawn out to twice their length are bad, and still a figure: that is a remark
+  const long = (t) => [0, -Math.sin(Math.PI * t), 0];
+  assert.deepEqual(movesCheck(one('Long', { by: { 'leg.L.foot': long, 'leg.R.foot': long } }), { clips: free('Long') }).problems, []);
+});
+
 test('two parts that have grown together are both named, and not only the joint they hang on', () => {
   const skin = [], triangles = [];
   // a hand that touches a thigh; the hips have a larger share in the skin there than the hand
@@ -200,6 +244,23 @@ test('the speed of a clip against what orc model reads from its feet', () => {
   assert.match(paces([WALK], card('0.35'))[0].what, /made for 1 metres a second, and its feet go 0\.7/);
   assert.deepEqual([paces(null, card('0.5')), paces([WALK], undefined)], [[], []]);
 });
+
+/** `work` may take so many ms of computing time, on a computer that does the piece of work in here in 100 ms or less. A slower one, or one that is hot, gets as much more
+ *  as it takes longer for that piece just before and after, ten times at the most. Waiting for others doesn't count. Gives what `work` gives. */
+function within(most, work) {
+  const computing = (f) => { const from = process.cpuUsage(), out = f(), { user, system } = process.cpuUsage(from); return [(user + system) / 1000, out]; };
+  const piece = () => {
+    const at = new Float64Array(3e5), by = new Map();
+    let sum = 0;
+    for (let round = 0; round < 12; round++) for (let i = 0; i < at.length; i++) { at[i] = Math.hypot(i % 7, round, at[(i * 31) % at.length]) % 9; sum += at[i]; }
+    for (let i = 0; i < 2e5; i++) by.set(i % 5e4, [i, sum]);
+    return JSON.stringify([...by]).length;
+  };
+  const quickest = () => Math.min(...[1, 2, 3].map(() => computing(piece)[0]));
+  const before = quickest(), [took, out] = computing(work), slower = Math.min(10, Math.max(1, (before + quickest()) / 2 / 100));
+  assert.ok(took < most * slower, `${Math.round(took)} ms of computing, and ${Math.round(most * slower)} are allowed here`);
+  return out;
+}
 
 test('a broken or a wicked file is not looked at, says so, and takes no time', () => {
   const none = (change, what, clips = null) => { const from = performance.now(), { hints, problems, unchecked } = movesCheck(walk({}, change), { clips }); assert.deepEqual([hints, problems], [[], []], String(what)); assert.match(unchecked.join('\n'), what); assert.ok(performance.now() - from < 2000, String(what)); };
@@ -244,16 +305,14 @@ test('a broken or a wicked file is not looked at, says so, and takes no time', (
   const deep = Array.from({ length: 4000 }, (_, i) => ({ name: `j${i}`, up: i - 1, at: [i % 2 ? 0.2 : -0.2, 0.01, 0] })), wide = { skin: [], triangles: [] };
   for (let i = 0; i < 390000; i++) wide.skin.push({ at: [i % 2 ? 0.2 : -0.2, i % 3 ? 0 : 1, i / 390000], on: [3999, 3998, 3997, 3996].map((j) => [j, 0.25]) });
   for (let i = 0; i + 2 < 390000; i += 3) wide.triangles.push([i, i + 1, i + 2]);
-  const before = performance.now();
-  movesCheck(figure({ joints: deep, ...wide, clips: [{ name: 'Walk', seconds: 0.5, by: { j1: (t) => [0, 0, t] } }] }));
-  assert.ok(performance.now() - before < 6e3, `${performance.now() - before} ms`);
+  const long = figure({ joints: deep, ...wide, clips: [{ name: 'Walk', seconds: 0.5, by: { j1: (t) => [0, 0, t] } }] });
+  within(3e3, () => movesCheck(long));
   // skin that hangs mostly on the next joint, and a little on each of thousands in another chain: none of them is worth a walk along both
   const pull = { joints: [{ name: 'root', up: -1, at: [0, 1, 0] }, ...Array.from({ length: 4000 }, (_, i) => ({ name: `c${i}`, up: i % 2000 ? i : 0, at: [0, 1, 0] }))], skin: [], triangles: [] };
   for (let i = 0; i < 4000; i++) for (let k = 0; k < 3; k++) pull.skin.push({ at: [k === 1 ? 0.1 : 0, 1 + (k === 2 ? 0.1 : 0), i / 4000], on: k ? [[1999, 0.7], ...[0, 1, 2].map((q) => [2001 + (i * 6 + k * 3 + q) % 2000, 0.1])] : [[2000, 1]] });
   for (let i = 0; i < 4000; i++) pull.triangles.push([i * 3, i * 3 + 1, i * 3 + 2]);
-  const start = performance.now(), { hints: [torn] } = movesCheck(figure({ ...pull, clips: ['A', 'B', 'C'].map((name) => ({ name, seconds: 0.2, by: { c1999: (t) => [5 * t, 0, 0] } })) }));
+  const pulled = figure({ ...pull, clips: ['A', 'B', 'C'].map((name) => ({ name, seconds: 0.2, by: { c1999: (t) => [5 * t, 0, 0] } })) }), { hints: [torn] } = within(2e3, () => movesCheck(pulled));
   assert.match(torn.what, /the skin at c1999 crumples/);
-  assert.ok(performance.now() - start < 4e3, `${performance.now() - start} ms`);
   // a hundred clips of twenty seconds have an end, too
   const from = performance.now(), many = figure({ joints: Array.from({ length: 1000 }, (_, i) => ({ name: `j${i}`, up: i - 1, at: [0, 1 + i / 1000, 0] })), skin: SKIN.map(({ at }) => ({ at, on: [[0, 1]] })), triangles: TRIANGLES, clips: Array.from({ length: 100 }, (_, i) => ({ name: `Nod ${i}`, seconds: 20, by: { j1: (t) => [0, 0, 0.01 * Math.sin(6.28 * t)] } })) });
   assert.match(movesCheck(many).unchecked.join('\n'), /the clip Nod \d+: it would take too long, after all the others/);

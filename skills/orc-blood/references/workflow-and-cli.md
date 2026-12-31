@@ -41,6 +41,7 @@ Renders screenshots, strips, or `.webm` films headlessly into `.orc/see/` (softw
 - `--inspect`: capture a read-only scene snapshot (`camera` with `groundFootprint`, `flags`, `things` including held items, animated `actors`, ranked `lamps` with `selected`/`rejected`/`shadowSlot`, optional `solids` from `p.debug_solid`, and main-view `topTriangles`) into `--json` and text output; capture is opt-in and skipped on ordinary frames.
 - `--debug lights,bounds,solids|all`: draw 3D-projected X-ray debug wireframes, light reach rings, and a top-left legend onto the rendered PNG (emptiness and `--compare` inspect the clean rendered pixels before the overlay).
 - `--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]`: compare a single rendered screenshot against a baseline PNG (rejects aliasing baseline/output/diff paths), reporting changed-pixel fraction and max channel delta in text and `--json`, optionally writing an amplified diff PNG, and failing when unrounded diff fraction exceeds `--threshold` (default `0`).
+- `--match TARGET.jpg`: say in numbers how far the picture's **mood** is from a target picture on this computer (`.png`, `.jpg`, `.webp`; any size, any scene): brightness, shadow depth, contrast, warmth of light and shade, tint, fullness and spread of colours, sky, light on the ground, clarity far away. The biggest difference comes first, each with the setting that most likely moves it, its value now and one to try. In `--json` under `match`: `near`, `distance` (1 or less is near), `differences` (`what`, `area`, `game`, `target`, `off`, `says`, `settings` with `name`, `how`, `now`, `try`), `areas`, `notes`, `before` (the distance `last` time and at `first`), `lost` (what the near part or the figure has lost since the first picture of this view: `what`, `first`, `now`, `says`, `fix`; when there is any, stop and give it back) and `readable` (those numbers). "Not near" is no failure. It compares mood, not content, and a person's eye decides; the target is never copied, uploaded or packed. See "A target look" in `engine/docs/looks.md`.
 
 ### `orc play FILE... [--watch NAMES] [--every TIME] [--json]`
 Runs `.play` scripts twice to verify determinism and checks every `expect` line. Passing plays are added to `plays/kept.json` and re-run by `orc check`.
@@ -53,6 +54,7 @@ Runs `.play` scripts twice to verify determinism and checks every `expect` line.
 # comments start with #
 seed 7
 level medium                            # low, medium (default) or high
+voice silent                            # nobody answers for people who talk (kit.Talk); `none`: their written lines at once, as online; without this line a pretended voice
 wait 2s                                 # 60 steps = 1s (60 and 1s are equal)
 tap restart                             # press an action for 1 step, release for 1
 hold ahead+right 60                     # hold one or more actions
@@ -62,6 +64,7 @@ until state = won within 60s hold ahead # hold until condition holds or timeout
 expect state = won
 expect score >= 3
 expect sound.pass >= 3                  # how many times sound "pass" started
+tell answer baker 1 One loaf.           # with voice silent: the answer to the baker's first question
 see mid                                 # render checkpoint at this step during orc check
 see at 3s finish                        # render checkpoint at 3s during orc check
 ```
@@ -70,6 +73,9 @@ see at 3s finish                        # render checkpoint at 3s during orc che
 Measures pictures per second, slowest frame (`p99` frame interval), median frame work (`own` ms, including `step`, `draw`, and `words`), and CPU share at 60 fps on this computer's real graphics card without a window (always at a fixed level). With a play, measures at `--at` moments (or 25%, 50%, and 75% by default); `--seed` and `--scene` are only for runs without `PLAY` (a play sets its own); `--least 60` fails if any moment drops below that rate. **Loads this computer's real graphics card fully: ask the person first, and never run it on a stranger's game.**
 - `--prices`: freezes one settled steady picture (default `1s` without a play, or play midpoint with a play; at most one `--at`, not with `--least`) and runs paired ABBA WebGPU timestamp-query ablations across marked WGSL shader parts (`// part: NAME => REPLACEMENT` ... `// end: NAME`) and the costliest drawn shapes, models, and figures (`orc_draw_stats.items`). Suppresses below-noise deltas in both text and `--json`.
 
+### `orc talk [try | key GATEWAY | limit DOLLARS] [--json]`
+Who speaks for the people in a game (`kit.Talk`). Without a word it shows the voice of `talk/settings.json`, what is missing for it, the cards, and what was spent today. `key`, `limit` and the yes to `try` belong to a person: a real voice costs their money. Never ask for a key, never write one into a file or behind a command. `orc talk try` without `--yes` only says what trying would cost, usually and at the very worst, and asks nobody anything: show both sums to the person, and run it with `--yes` only after they said yes to them. Never give that yes yourself. Everything works without all this, with the pretended voice.
+
 ### `orc sound [NAME...] [--json]`
 Synthesizes and measures every game sound (duration, peak, loudness, low/mid/high balance, laptop speaker clarity, clipping/silence/ticks). Emits a `LOOK` hint when a game preloads more than 8 cues or more than 10 MB of sound files behind the loading page. Passing sound names also writes `.png` waveform/spectrum plots and `.wav` files into `.orc/sound/`.
 
@@ -77,7 +83,7 @@ Synthesizes and measures every game sound (duration, peak, loudness, low/mid/hig
 Makes `assets/NAME.glb` out of the shape in `models/NAME.blood` (including animated figures and machines via `fn figure`) and judges it as `orc model` does, including movement checks and the exact `actor.stride(...)` line. Needs `clang` 16+. Guide: `engine/docs/models.md`. It builds what lies in `models/` into a program and runs it: never in a stranger's game. It writes only over models it made itself.
 
 ### `orc move NAME --onto FILE.glb [--json]`
-Applies movements written with `impl carve.Moves` in `models/NAME.blood` (`joints: [...]` in place of `points`, including `.Swim` lines of 2+ non-upright joints, optional `blade`, `clips`, `pose`) onto an existing rigged `FILE.glb` (facing `+z`, in metres) and writes a new `assets/NAME.glb` without touching `FILE.glb`. Keeps existing clips (replacing same-name clips and reporting it), keeps `asset` copyright/author/licence fields (`copyright`, `extras`, `extensions`), refuses skeletons stretched unevenly above their joints, prints the `stride` line also for legless figures, and runs `orc model` with movement checks on the output. Needs `clang` 16+. Never run in a stranger's game.
+Applies movements written with `impl carve.Moves` in `models/NAME.blood` (`joints: [...]` in place of `points`, including `.Swim` lines of 2+ non-upright joints, optional `blade`, `clips`, `pose`) onto an existing rigged `FILE.glb` (facing `+z`, in metres) and writes a new `assets/NAME.glb` without touching `FILE.glb`. Keeps existing clips (replacing same-name clips and reporting it), keeps `asset` copyright/author/licence fields (`copyright`, `extras`, `extensions`), refuses skeletons stretched unevenly above their joints, prints the `stride` line also for legless figures, and runs `orc model` with movement checks on the output. A `FILE.glb` **without a skeleton** gets one: its lines have `points` in metres, as in `orc make`, `fn still` says how tall it is and which way it faces in the file, and its skin weights are worked out from its shape. Without `models/NAME.blood` it only draws `.orc/see/points-NAME.png`, the model over a grid to read the points from (verdict FAIL: nothing has moved yet). See "A still file" in `engine/docs/models.md`. Needs `clang` 16+. Never run in a stranger's game.
 
 ### `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png] [--json]`
 Measures a `.glb` model or skeleton figure (metres, facing, triangles, holes, normals, textures) and renders an 8-view + 4-silhouette sheet into `.orc/see/`. For figures, also prints clip names, joints, foot speed (`pace`), `stay` / `stay_between` timestamps, footstep times, a 12-frame clip sheet, and movement `LOOK` hints (foot or hand that slides or slips, foot that hangs or goes into the ground, skin stretched, squeezed, folded or too coarse, jump or jolt where a round begins anew).

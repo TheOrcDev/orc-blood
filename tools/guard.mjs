@@ -14,10 +14,10 @@
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
-// The packed points of a JPEG, a PNG or an .mp4 film (H.264), the packed bytes of a gzip file that is opened and read here, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
+// The packed points of a JPEG, a PNG, a WebP that isn't lossless or an .mp4 film (H.264), the samples of a .wav or an .mp3, the packed bytes of a gzip file that is opened and read here, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
 // a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
 // is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
-// and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture or film that isn't built as it has to be is read whole, and such a .glb is refused.
+// and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture, film or sound that isn't built as it has to be is read whole, and such a .glb is refused.
 // A picture written into a text file as `data:image/webp;base64,...` (or png, or jpeg) is opened and searched like any other. In its letters, which are
 // only its bytes written another way, four of them write a short word by chance: so there, and only there, a private word met with four characters or
 // fewer is passed over. Only when they are a whole picture of the kind they name, with nothing behind its end. Everything else counts there, too.
@@ -50,9 +50,18 @@ const NOTICES = 'THIRD-PARTY-NOTICES.md', LIST = 'tools/files.json';
 const LICENCES = new Set(['MIT OR Apache-2.0', 'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'Zlib', 'ISC', 'CC0-1.0', 'OFL-1.1']);
 // And this one picture, which OrcDev shows here and gives nobody: exactly this file with exactly these words.
 const SHOWN = { 'docs/readme/our-game.webp': 'only shown, no licence' };
-// One GitHub merge commit on main carried a non-noreply address in its author line; its history was kept.
-// Only that line of that exact commit is passed over: its message, committer, files and every other commit stay checked.
-const AUTHOR_KEPT = new Set(['5f6628431b7f1181eedaf0a163d006b29fa4d3aa']);
+// GitHub's own merges write the address of the owner of this repo into their author line. OrcDev lets that be: it is public anyway.
+// Which address that is stands here nowhere: it is the author's of this commit, one of those merges. Where the commit isn't, nothing is passed over.
+// Only the address in that line, and only in a commit that GitHub made: the author's name, message, committer, files, tags and every other commit stay checked.
+const OWNER_WROTE = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', BY_GITHUB = /^committer GitHub <noreply@github\.com> \d+ [+-]\d{4}$/;
+// When GitHub makes one commit of a pull request, it writes the real address of whoever made that one into the author line and the co-author lines,
+// though their own commits hide it (31 December 2026). OrcDev lets that be, too: it is public then, and nobody rewrites what is out. So an address
+// passes in these lines, and only in a commit that GitHub itself made: its key, 968479A1AFF927E37D1A566BB5690EEEBB952194, has signed every byte of it.
+// Every private word still stops there, in the address, too.
+const GITHUB_KEY = 'MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAsjfuL4hUDOkEKCq9ANltKxnTKG0ycDmbKNkD6XsG8gbLi96zVuTph61sFwITyjalCMjs3avDKEsaE07qi5LKGoYsRC/19p8oTgcUfRpGM/6CPUd52HC0WhUKEiaFXzretaKZC1M21gHoaW4E/BCpZ/CbBDatPtJw5VkItIdkPaBpqpYFc7JMJlWfC3sr+DIO4TerMMme5qGX5JKQ+flO2dl1bqws5Ekn4OM29pTESyaLNnggHO+PRArF9LezgX7RfmKoIyF4sV7Jtka1Kr1OOzpDrWXgIbwGHp2wt6a/RYWuTcaAVBGvtdTCvVujnEYcL8VQlKzFEehU0mcgv/1aV007a0ZTqqVOcBjGz986Z/YHqjlwpfKxe/tYADxv6PkBUEwbFRK7sIuCVqIIkLkMjsACJRXv+3b2sVmRqb/8ltvi94Li+8WhyhVRrGsoZYrUEOV2vj9YkoCklw8kXgm1qLX6gHpqT8kiNuSx4d0nFyOjYHR0q0gWhaI8AH4MWz0xEOmnSLChwkKH65y6zWt1DnhgxojjitGmFd44hAxgKLmrZDX9qvORKLI9X/ZWgqgB92CyQ+3XEp3tYgoSuakUwcjLyMnkg9DWzZ1TBThqV8kslrSm9pXabvAFgUCbCbPRZmAXFgBgQNqafiMWgp+qwSByLFFRUTfDlWSrBLAZFssCAwEAAQ==';
+// An address as nearly everybody has it, without a sign that a page would show as another one. Any other is looked at as before.
+const PLAIN_ADDRESS = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,200}\.[A-Za-z]{2,24}$/;
+const CO_AUTHORS = /\n\n(?:Co-authored-by: [^<>\r\n]{1,200} <[^<>\s]{1,300}>(?:\n|$)){1,100}\n{0,9}$/i;
 const HIDDEN = /^(\d+\+)?[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$|^noreply@github\.com$/;
 const FINE = /@(users\.noreply\.github\.com|example\.(com|org|net|invalid))$|^(noreply|git)@github\.com$|@\d+(\.\d+)?x\.(png|jpe?g|webp|svg)$|@\d+\.\d+\.\d+[-.]/i;
 // Every repeat has an upper limit: without one a long line of letters takes hours.
@@ -122,10 +131,17 @@ const say = (where, what, todo) => { hits += 1; found.add(`${covered(where)}: ${
 
 // As a browser reads it: `&#64;`, `&#x40;` and `&commat;` are an @ on the page, whatever stands in the file.
 const NAMED = { commat: '@', period: '.', sol: '/', bsol: '\\', lowbar: '_', hyphen: '-', dash: '-', plus: '+', percnt: '%', colon: ':', nbsp: ' ', amp: '&' };
-const asShown = (s) => s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{0,5});?|([a-z]{2,12});)/gi, (all, ten, sixteen, name) => {
-  const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
-  return name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
-});
+// `changed` gets the places where that is something else than the file has: [from, to] each.
+const asShown = (s, changed = []) => {
+  let shift = 0;
+  return s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{0,5});?|([a-z]{2,12});)/gi, (all, ten, sixteen, name, at) => {
+    const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
+    const out = name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
+    if (out !== all) changed.push([at + shift, at + shift + out.length]);
+    shift += out.length - all.length;
+    return out;
+  });
+};
 /** Where `s` stands in a text by itself and not as a part of a longer name or path: [from, to] each. */
 function alone(text, s) {
   const out = [];
@@ -163,9 +179,13 @@ const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join
 const word = (where, n) => say(where, `private word, line ${n} of the list`, 'Say it another way');
 function lookAmong(where, s) {
   look(where, pieces(s), false, [], everywhere);
+  wordsAmong(where, s);
+}
+function wordsAmong(where, s, all = false) {
+  const text = all ? same(pieces(s)) : '';
   // Besides: a phrase over several short lines, and a short word with nothing readable around it.
   const lines = same((s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} \t\n\r]{4,}/gu) ?? []).join('\0')), whole = same(s);
-  for (const [n, re, alone] of everywhere) if (lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
+  for (const [n, re, alone] of everywhere) if (text.search(re) >= 0 || lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
 }
 function lookText(where, bytes, allowed, places, inText) {
   look(where, bytes.toString('utf8'), true, allowed, words, places, inText);
@@ -175,6 +195,9 @@ function lookText(where, bytes, allowed, places, inText) {
 function pointsOf(b) {
   if (b[0] === 0xff && b[1] === 0xd8) return pointsOfJpeg(b);
   if (b.toString('latin1', 4, 8) === 'ftyp') return pointsOfFilm(b);
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE') return samplesOfWav(b);
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return pointsOfWebp(b);
+  if (b.toString('latin1', 0, 3) === 'ID3' || (b[0] === 0xff && b[1] >= 0xe0)) return samplesOfMp3(b);
   return b.toString('latin1', 0, 8) === '\x89PNG\r\n\x1a\n' ? pointsOfPng(b) : [];
 }
 /** The slices of an .mp4's H.264 pictures, and nothing else of it: the notes between them, sound, heads and gaps are read as everywhere. */
@@ -226,6 +249,65 @@ function pointsOfFilm(b) {
     // One behind the other, so that a text cut into many small slices is seen, too.
     return READABLE.test(Buffer.concat(out.map(([from, to]) => b.subarray(from, to))).toString('latin1')) ? [] : out;
   } catch { return []; }
+}
+/** Samples without what can be read in them: 24 letters in a row, line ends too, in one byte or in more, isn't chance. Such a stretch is read as
+ *  everywhere, with 32 bytes before and behind it. With two bytes a letter a quiet sound looks like a text everywhere, so there it isn't asked: `true`
+ *  says that every word of the list, the short ones too, is looked for in the whole file that way. `out`: [from, to] each, in their order. */
+function samples(b, out) {
+  const all = Buffer.concat(out.map(([from, to]) => b.subarray(from, to))).toString('latin1'), read = new Uint8Array(all.length), found = [];      // together, so that a text cut into many small pieces is seen, too
+  for (const m of all.matchAll(/(?:[\t\n\r -~]|[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}){24,}/g)) read.fill(1, Math.max(0, m.index - 32), m.index + m[0].length + 32);
+  let base = 0;
+  for (const [from, to] of out) {
+    for (let at = 0; at < to - from;) { const is = read[base + at], start = at; while (at < to - from && read[base + at] === is) at++; if (!is) found.push([from + start, from + at, true]); }
+    base += to - from;
+  }
+  return found;
+}
+/** The samples of a .wav, 16 bits each and not packed, when its parts fill it exactly. Every other part is read as everywhere: titles, remarks, gaps. */
+function samplesOfWav(b) {
+  if (b.length < 12 || b.readUInt32LE(4) + 8 !== b.length) return [];
+  let how, data;
+  for (let at = 12; at < b.length;) {
+    if (at + 8 > b.length) return [];
+    const kind = b.toString('latin1', at, at + 4), long = b.readUInt32LE(at + 4), from = at + 8, to = from + long;
+    at = to + (long & 1);
+    if (at > b.length) return [];
+    if (kind === 'fmt ') {
+      if (how || data || long !== 16) return [];
+      how = { code: b.readUInt16LE(from), tracks: b.readUInt16LE(from + 2), rate: b.readUInt32LE(from + 4), second: b.readUInt32LE(from + 8), wide: b.readUInt16LE(from + 12), bits: b.readUInt16LE(from + 14) };
+      if (how.code !== 1 || how.bits !== 16 || how.tracks < 1 || how.tracks > 2 || how.wide !== 2 * how.tracks || how.rate < 8000 || how.rate > 96000 || how.second !== how.rate * how.wide) return [];
+    } else if (kind === 'data') {
+      if (!how || data || long % how.wide) return [];
+      data = [from, to];
+    }
+  }
+  return data ? samples(b, [data]) : [];
+}
+/** The packed samples of an .mp3 (layer III): frames that follow one another without a gap to its end, all of one kind. Read as everywhere are the tag
+ *  before them, one of 128 bytes behind them, each frame's head, and a frame that holds no sound but what the packer says of itself. */
+function samplesOfMp3(b) {
+  let at = 0, end = b.length, kind;
+  if (b.toString('latin1', 0, 3) === 'ID3') {
+    if (b.length < 10 || b[5] & 0x1f || [6, 7, 8, 9].some((i) => b[i] & 128)) return [];
+    at = 10 + (b[6] << 21 | b[7] << 14 | b[8] << 7 | b[9]);
+  }
+  if (end - at > 128 && b.toString('latin1', end - 128, end - 125) === 'TAG') end -= 128;
+  const out = [];
+  while (at < end) {
+    if (at + 4 > end || b[at] !== 0xff || (b[at + 1] & 0xe6) !== 0xe2) return [];
+    const version = b[at + 1] >> 3 & 3, first = version === 3, rate = [44100, 48000, 32000][b[at + 2] >> 2 & 3] / [4, 0, 2, 1][version], speed = b[at + 2] >> 4;
+    // One kind from the first to the last: version, checksum or none, samples a second, one track or two.
+    const mine = [b[at + 1], b[at + 2] >> 2 & 3, b[at + 3] >> 6 === 3].join();
+    if (version === 1 || !rate || speed < 1 || speed > 14 || (b[at + 3] & 3) === 2 || (kind ??= mine) !== mine) return [];
+    const kilo = (first ? [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320] : [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[speed - 1];
+    const next = at + Math.floor((first ? 144000 : 72000) * kilo / rate) + (b[at + 2] >> 1 & 1);
+    if (next > end) return [];
+    const says = b.toString('latin1', at + 4, Math.min(next, at + 48));
+    if (!/Xing|Info|VBRI/.test(says)) out.push([at + 4, next]);
+    at = next;
+  }
+  // Fewer than eight could be something else that only looks like it.
+  return out.length < 8 ? [] : samples(b, out);
 }
 /** The packed bytes of a gzip file, when it is one single piece without a name or a remark in its head and with nothing behind its end. What they
  *  unpack to is read as everywhere, and what stands in it as it is stands there, too. */
@@ -298,18 +380,31 @@ function picturesInText(text) {
 function wholeWebp(b) {
   if (b.length < 20 || b.toString('latin1', 0, 4) !== 'RIFF' || b.toString('latin1', 8, 12) !== 'WEBP' || b.readUInt32LE(4) + 8 !== b.length) return false;
   const had = [];
-  let at = 12;
+  let at = 12, frame, says;     // `frame`: wide and high as the points have it. `says`: the same and whether one sees through it, as the head before them has it
   while (at + 8 <= b.length) {
     const kind = b.toString('latin1', at, at + 4), long = b.readUInt32LE(at + 4), from = at + 8, next = from + long + (long & 1);
     if (next > b.length || (long & 1 && b[next - 1])) return false;
-    if (kind === 'VP8 ') { if (long < 10 || b[from] & 1 || b.readUIntLE(from + 3, 3) !== 0x2a019d || !(b.readUInt16LE(from + 6) & 0x3fff) || !(b.readUInt16LE(from + 8) & 0x3fff) || (b.readUIntLE(from, 3) >> 5) > long - 10) return false; }
-    else if (kind === 'VP8L') { if (long < 5 || b[from] !== 0x2f || b[from + 4] >> 5) return false; }
-    else if (kind === 'VP8X') { if (long !== 10) return false; }
+    if (kind === 'VP8 ') { if (long < 10 || (b[from] & 0x19) !== 0x10 || b.readUIntLE(from + 3, 3) !== 0x2a019d || !(b.readUInt16LE(from + 6) & 0x3fff) || !(b.readUInt16LE(from + 8) & 0x3fff) || (b.readUIntLE(from, 3) >> 5) > long - 10) return false; frame = [b.readUInt16LE(from + 6) & 0x3fff, b.readUInt16LE(from + 8) & 0x3fff]; }
+    else if (kind === 'VP8L') { if (long < 5 || b[from] !== 0x2f || b[from + 4] >> 5) return false; const n = b.readUInt32LE(from + 1); frame = [(n & 0x3fff) + 1, (n >> 14 & 0x3fff) + 1]; }
+    else if (kind === 'VP8X') { if (long !== 10 || b[from] & ~0x10 || b.readUIntLE(from + 1, 3)) return false; says = [b.readUIntLE(from + 4, 3) + 1, b.readUIntLE(from + 7, 3) + 1, b[from] === 0x10]; }
     else if (kind !== 'ALPH' || !long) return false;
     had.push(kind.trim());
     at = next;
   }
-  return at === b.length && /^(VP8|VP8L|VP8X (ALPH )?VP8|VP8X VP8L)$/.test(had.join(' '));
+  if (at !== b.length || !/^(VP8|VP8L|VP8X (ALPH )?VP8|VP8X VP8L)$/.test(had.join(' '))) return false;
+  return !says || (says[0] === frame[0] && says[1] === frame[1] && (had.at(-1) === 'VP8L' || says[2] === had.includes('ALPH')));
+}
+/** The packed points of a whole WebP that isn't lossless. Its heads, its see-through part, the first four bytes of the points (a short word may begin
+ *  in the head) and the last 32 are read as everywhere, and so is what can be read among them, see `samples`: from the head to the last byte in one, so
+ *  that a text across either end is seen. A lossless one, or one with camera data, notes or a colour profile, is read whole. */
+function pointsOfWebp(b) {
+  if (!wholeWebp(b)) return [];
+  for (let at = 12; at < b.length;) {
+    const long = b.readUInt32LE(at + 4), from = at + 8;
+    if (b.toString('latin1', at, at + 4) === 'VP8 ') return samples(b, [[from, from + long]]).map(([a, z, sound]) => [Math.max(a, from + 14), Math.min(z, from + long - 32), sound]).filter(([a, z]) => a < z);
+    at = from + long + (long & 1);
+  }
+  return [];
 }
 function wholePng(b) {
   if (b.toString('latin1', 0, 8) !== '\x89PNG\r\n\x1a\n' || !pointsOfPng(b).length) return false;
@@ -324,7 +419,7 @@ function wholeJpeg(b) {
   while (b[at + 1] !== 0xd9) at += b[at + 1] === 0xff ? 1 : 2 + b.readUInt16BE(at + 2);
   return at + 2 === b.length;
 }
-/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners and triangles of its shapes that can be nothing
+/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners, triangles and shape keys that can be nothing
  *  else: [from, to] each. All other numbers are read like everything else. Null when the file isn't built as it has to be. */
 function modelOf(b) {
   const need = (ok) => { if (!ok) throw new Error('odd'); }, whole = (...n) => need(n.every((x) => Number.isInteger(x) && x >= 0));
@@ -368,10 +463,39 @@ function modelOf(b) {
       known.set(key, ok);
       return ok;
     };
+    // Who uses a piece of the second part, anywhere in the first one, and which numbers are used for anything else than a shape key.
+    const users = new Map(), elsewhere = new Set(), tried = new Set(), KEYS = ['POSITION', 'NORMAL'];
+    JSON.stringify(j, (k, x) => {
+      if (k === 'bufferView') users.set(x, (users.get(x) ?? 0) + 1);
+      else if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) elsewhere.add(x);
+      else if (k === 'attributes') Object.values(x ?? {}).forEach((n) => elsewhere.add(n));
+      else if (k === 'targets' && Array.isArray(x)) for (const shape of x) for (const [name, n] of Object.entries(shape ?? {})) if (!KEYS.includes(name)) elsewhere.add(n);
+      return x;
+    });
+    const moved = (n, name, corners) => {
+      if (tried.has(`${n} ${name}`)) return;
+      tried.add(`${n} ${name}`);
+      let p;
+      try {
+        const a = oneOf(j.accessors, n);
+        p = a.type === 'VEC3' && a.componentType === 5126 && a.count === corners ? placeOf(a, 12, 34962) : null;
+        if (!p || p.step !== p.one) return;
+        // Its bytes are nobody else's: whatever else reads them could be a text.
+        const own = viewOf(a.bufferView), apart = (i) => { const v = viewOf(i); return v.to <= own.from || v.from >= own.to; };
+        if (users.get(a.bufferView) !== 1 || elsewhere.has(n) || !j.bufferViews.every((_, i) => i === a.bufferView || apart(i))) return;
+      } catch { return; }
+      // Nothing, or far enough from it: letters of two bytes each are numbers under 1e-30.
+      const most = name === 'POSITION' ? 1e5 : 2.1;
+      for (let i = p.from; i < p.to; i += 4) { const x = Math.abs(b.readFloatLE(i)); if (!(x === 0 || (x >= 1e-30 && x <= most))) return; }
+      numbers.push([p.from, p.to]);
+    };
     for (const p of listOf(j.meshes).flatMap((m) => listOf(thing(m).primitives))) {
       const all = Object.entries(thing(thing(p).attributes)), corners = Object.hasOwn(p.attributes, 'POSITION') ? oneOf(j.accessors, p.attributes.POSITION).count : null;
       let sure = false;
       for (const [name, n] of all) { need(corners === null || oneOf(j.accessors, n).count === corners); const ok = proven(n, name); if (name === 'POSITION') sure = ok; }
+      // How far each corner moves in another shape of the same body (a shape key): as many as corners, and numbers like theirs. All else about
+      // such a shape is read like everything else, and one that isn't built so is, too.
+      for (const shape of Array.isArray(p.targets) ? p.targets : []) for (const name of KEYS) if (sure && shape && Object.hasOwn(shape, name)) moved(shape[name], name, corners);
       if (p.indices === undefined) continue;
       const a = oneOf(j.accessors, p.indices), one = { 5121: 1, 5123: 2, 5125: 4 }[a.componentType];
       need(a.type === 'SCALAR' && one);
@@ -388,12 +512,32 @@ function modelOf(b) {
 }
 // With so many letters before and behind the @ that chance doesn't write it.
 const PLAIN_MAIL = /[A-Za-z0-9._%+-]{4,64}@(?:[A-Za-z0-9-]{3,63}\.){1,8}[A-Za-z]{2,24}/g;
-function lookAtNoise(where, bytes) {
+/** Does a phrase of the list stand there? By `chance` one with four bytes in all doesn't count, but where a page shows something else than the file
+ *  has (`changed`). Each beginning is tried, for a longer one may begin within a short one. */
+function stands(s, re, chance, changed) {
+  if (!chance) return s.search(re) >= 0;
+  let there = false;
+  re.lastIndex = 0;
+  for (let m; !there && (m = re.exec(s)); re.lastIndex = m.index + 1) there = Buffer.byteLength(m[0]) > 4 || changed.some(([from, to]) => m.index < to && from < m.index + m[0].length);
+  re.lastIndex = 0;
+  return there;
+}
+/** `packed`: this is a whole gzip file, and what it unpacks to is searched for every word. Then a phrase that is met joined, with four bytes in all, is
+ *  passed over: in a megabyte chance writes one. Not where its head and its end are, not with two bytes a letter, and not where a page shows it. */
+function lookAtNoise(where, bytes, packed = false) {
+  if (packed) for (const end of [bytes.subarray(0, 34), bytes.subarray(-32)]) lookAtNoise(where, end);
   const ways = [bytes.toString('utf8'), bytes.toString('latin1')];
   for (const from of [0, 1]) { const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1))); ways.push(half.toString('utf16le'), half.swap16().toString('utf16le')); }
-  for (const s of ways.map(same).flatMap((t) => { const shown = asShown(t); return shown === t ? [t] : [t, shown]; })) {
+  for (const [s, chance, changed] of ways.map(same).flatMap((t, i) => { const there = [], shown = asShown(t, there), one = packed && i < 2; return [[t, one, []], ...(shown === t ? [] : [[shown, one, there]])]; })) {
     for (const [what, re, fine] of PATTERNS) for (const m of s.matchAll(what === MAIL ? PLAIN_MAIL : re)) if (!fine?.(m[0])) say(where, what, 'Take it out, or write a made-up one (example.com)');
-    for (const [n, re, short] of everywhere) if (!short && s.search(re) >= 0) word(where, n);
+    for (const [n, re, short] of everywhere) if (!short && stands(s, re, chance, changed)) word(where, n);
+  }
+}
+/** Every private word, short ones too, written with two bytes a letter: either half first, beginning at an even or an odd place. */
+function lookForWords(where, bytes) {
+  for (const from of [0, 1]) {
+    const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1)));
+    for (const given of [half.toString('utf16le'), half.swap16().toString('utf16le')]) for (const s of new Set([given, asShown(given)])) wordsAmong(where, s, true);
   }
 }
 // `name`: what the file is called without the endings of what was unpacked already.
@@ -409,9 +553,10 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
     const { pictures, numbers } = model ?? { pictures: [], numbers: [] };
     // Each picture as a file of its own, so that packed words in it are opened, too.
     for (const [from, to] of pictures) lookIn(where, whole.subarray(from, to), false, deep, [], '');
-    const noise = [...pointsOf(whole), ...packedOf(whole), ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
+    const packed = packedOf(whole), noise = [...pointsOf(whole), ...packed, ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
     // The whole file and not each piece: a word may lie across two of them.
-    if (noise.length) { lookAtNoise(where, whole); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
+    if (noise.length) { lookAtNoise(where, whole, packed.length > 0); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
+    if (noise.some(([, , sound]) => sound)) lookForWords(where, whole);
     const s = bytes.toString('utf8');
     lookAmong(where, s);
     // One byte a letter. Only the longer words: whatever has only English letters was found above, and here noise is full of letters.
@@ -611,15 +756,47 @@ if (has('--message')) {
   }
   // What was clean before stays clean, as long as the guard, the words, the list and the notices say the same.
   const memory = path.join(git('rev-parse', '--path-format=absolute', '--git-common-dir').toString().trim(), 'guard-clean'), sum = (...x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
-  const rules = sum(fs.readFileSync(import.meta.filename, 'utf8'), list, ownLines()), before = new Set((fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '').split('\n')), clean = new Set();
+  const owner = maybe('rev-parse', '-q', '--verify', `${OWNER_WROTE}^{commit}`)?.toString().trim() === OWNER_WROTE ? git('show', '-s', '--format=%ae', OWNER_WROTE).toString().trim() : '';
+  const rules = sum(fs.readFileSync(import.meta.filename, 'utf8'), list, ownLines(), owner), before = new Set((fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '').split('\n')), clean = new Set();
+  /** Has GitHub's key signed this commit? Only as GitHub does it: one packet, RSA with SHA-256, and nothing in it that isn't signed, too. */
+  const signedByGitHub = (raw) => {
+    const all = raw.toString('latin1'), end = all.indexOf('\n\n'), head = end < 0 ? all : all.slice(0, end + 1);
+    const sig = /^gpgsig -----BEGIN PGP SIGNATURE-----\n \n((?: [A-Za-z0-9+/=]{1,64}\n){1,20}) =[A-Za-z0-9+/]{4}\n -----END PGP SIGNATURE-----\n(?: \n)?/m.exec(head);
+    if (!sig) return false;
+    const letters = sig[1].replace(/[ \n]/g, ''), b = Buffer.from(letters, 'base64');
+    // Letters behind the end of the packed bytes nobody has signed.
+    if (b.toString('base64') !== letters) return false;
+    // Kind and length, version 4, over a file, RSA, SHA-256, the signed notes, no unsigned ones, two bytes of the sum, the number.
+    if (b.length < 30 || b[0] !== 0xc2 || b[1] < 192 || b[1] > 223 || ((b[1] - 192) << 8) + b[2] + 192 !== b.length - 3 || b.readUInt32BE(3) !== 0x04000108) return false;
+    const notes = 9 + b.readUInt16BE(7);
+    if (notes + 6 > b.length || b.readUInt16BE(notes)) return false;
+    const number = b.subarray(notes + 6), last = Buffer.from([4, 255, 0, 0, 0, 0]);
+    if (number.length > 512 || number.length !== Math.ceil(b.readUInt16BE(notes + 4) / 8)) return false;
+    last.writeUInt32BE(notes - 3, 2);
+    return crypto.verify('sha256', Buffer.concat([Buffer.from(all.slice(0, sig.index) + all.slice(sig.index + sig[0].length), 'latin1'), b.subarray(3, notes), last]), crypto.createPublicKey({ key: Buffer.from(GITHUB_KEY, 'base64'), format: 'der', type: 'spki' }), Buffer.concat([Buffer.alloc(512 - number.length), number]));
+  };
   const todo = (key, look1) => { if (!before.has(key)) { const had = hits; look1(); if (hits !== had) return; } clean.add(key); };
   const news = commits.filter((c) => !before.has(sum(rules, c))), raws = batch(news);
   for (const c of commits) todo(sum(rules, c), () => {
     // As Git keeps it: also a merged tag's words and the names of the authors.
-    const raw = raws.get(c), end = raw.indexOf('\n\n'), head = (end < 0 ? raw : raw.subarray(0, end)).toString(), skip = AUTHOR_KEPT.has(c);
-    const body = skip ? Buffer.concat([Buffer.from(head.replace(/^author [^\n]*/m, '')), end < 0 ? Buffer.alloc(0) : raw.subarray(end)]) : raw;
+    const raw = raws.get(c), end = raw.indexOf('\n\n'), head = (end < 0 ? raw : raw.subarray(0, end)).toString(), lineOf = (who) => new RegExp(`^${who} .*$`, 'm').exec(head)?.[0] ?? '';
+    // The whole line has to be a name, one address and a time, so that nothing hides behind the address.
+    const [line, name, mail, time] = /^author ([^<>]+) <([^<>]+)>( \d+ [+-]\d{4})$/.exec(lineOf('author')) ?? [], skip = Boolean(owner) && mail === owner && BY_GITHUB.test(lineOf('committer'));
+    const byGitHub = line && end >= 0 && BY_GITHUB.test(lineOf('committer')) && signedByGitHub(raw), theirs = !skip && byGitHub && PLAIN_ADDRESS.test(mail), passed = [];
+    // The address stays there without its sign: so its words are read, and it is no address.
+    const bare = (a) => { passed.push(a); return a.replace('@', ' '); };
+    let front = Buffer.from(head), rest = end < 0 ? Buffer.alloc(0) : raw.subarray(end);
+    if (skip || theirs) front = Buffer.from(head.replace(line, () => `author ${name} <${skip ? '' : bare(mail)}>${time}`));
+    if (byGitHub) {
+      const said = rest.toString('latin1'), last = CO_AUTHORS.exec(said);
+      // They are the last paragraph, nothing else is in it, and it isn't the first one.
+      if (last && /[^\n]/.test(said.slice(0, last.index))) rest = Buffer.from(said.slice(0, last.index) + last[0].replace(/<([^<>\n]+)>/g, (_, a) => `<${PLAIN_ADDRESS.test(a) ? bare(a) : a}>`), 'latin1');
+    }
+    const body = skip || byGitHub ? Buffer.concat([front, rest]) : raw;
     lookIn(`${c.slice(0, 8)} itself`, body, true);
-    for (const who of skip ? ['committer'] : ['author', 'committer']) address(`${c.slice(0, 8)} ${who}`, mailOf(new RegExp(`^${who} .*$`, 'm').exec(head)?.[0] ?? ''));
+    // And as they were written, for a line of the list that is an address.
+    for (const [n, re] of words) if (same(passed.join('\n')).search(re) >= 0) word(`${c.slice(0, 8)} itself`, n);
+    for (const who of skip || theirs ? ['committer'] : ['author', 'committer']) address(`${c.slice(0, 8)} ${who}`, mailOf(lineOf(who)));
   });
   const at = [...new Set([...seen.values()].map(([c]) => c))], lists = batch(at.flatMap((c) => [`${c}:${LIST}`, `${c}:${NOTICES}`]));
   const trees = new Map(at.map((c) => [c, treeOf(c, lists.get(`${c}:${LIST}`), lists.get(`${c}:${NOTICES}`))]));
