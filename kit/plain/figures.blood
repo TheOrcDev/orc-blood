@@ -200,6 +200,7 @@ fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
     for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
     for s in picture.sweeps { c.knows(s.by, [s.joint.clone()], mut p) }
+    for s in picture.signs_on { c.knows(s.by, [s.joint.clone()], mut p) }
     for s in picture.sprites_on { c.knows(s.by, [s.joint.clone()], mut p) }
     for l in picture.lines { for e in [l.from.clone(), l.to.clone()] { if e.by is .Some(a) { c.knows(a, [e.joint.clone()], mut p) } } }
 }
@@ -252,6 +253,22 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.alone = true
     for s in picture.sweeps { c.sweep(s, between, mut p.trails) }
     c.alone = false
+    if !picture.signs_on.is_empty() {
+        let view = sight_of(picture.camera.matrix(c.aspect), picture.camera.at)
+        for s in picture.signs_on {
+            let panel = if s.sign.back is .Some(bg) { bg.a > 0 } else { false }
+            if !panel && (s.sign.color.a == 0 || s.sign.text.is_empty()) { continue }
+            if !(s.sign.wide > 0.0 && s.sign.high > 0.0) { continue }
+            let .Some((place, turn)) = c.hand(s.by, s.joint, s.hangs, between) else { continue }
+            let at = place.plus(turn.apply(s.sign.at))
+            let facing = s.sign.turn.then(turn)
+            if !view.sees_sign(s.sign, at, facing) { continue }
+            let sign = s.sign.clone()
+            sign.at = at
+            sign.turn = facing
+            picture.signs.push(move sign)
+        }
+    }
     // before the painter hands the sprites over
     for s in picture.sprites_on {
         let .Some((place, turn)) = c.hand(s.by, s.joint, s.hangs, picture.between) else { continue }
@@ -388,6 +405,7 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     if !c.alone && straight && tall * size < s.at.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && c.roles[r].guest[0].shares(s) { return .Some(r) }
     let axes = file_way(a.front)
     let act = figure.Act {
+        bends: [figure.ActBend { joint: j.joint.clone(), turn: in_file(axes, j.turn) } for j in s.bends]
         floors: surfaces(s)
         reaches: [figure.Reach {
             root: r.root.clone(), tip: r.tip.clone(), on: r.on.clone(), much: r.much
@@ -404,7 +422,7 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
 }
 /// Stands as others do in this moment, if it only plays one clip. The first of them works the pose out.
 priv fn Guest.shares(mut g: Guest, s: kit.Seen) -> bool {
-    if s.clips.len() != 1 || !s.limbs.is_empty() || !s.looks.is_empty() || !s.reaches.is_empty() || !s.floors.is_empty() || !s.slopes.is_empty() || !s.morphs.is_empty() || g.body.model.morph_count > 0 { return false }
+    if !s.bends.is_empty() || s.clips.len() != 1 || !s.limbs.is_empty() || !s.looks.is_empty() || !s.reaches.is_empty() || !s.floors.is_empty() || !s.slopes.is_empty() || !s.morphs.is_empty() || g.body.model.morph_count > 0 { return false }
     let q = s.clips[0]
     let .Some(clip) = g.body.model.find_clip(q.clip) else { return false }
     let long = g.body.model.clips[clip].length
@@ -467,6 +485,11 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mut p: Pai
 priv fn m3(v: kit.Vec3) -> model.Vec3 { model.Vec3 { x: v.x, y: v.y, z: v.z } }
 /// From the kit's axes, where ahead is -z, to those of a file whose front is `front`.
 priv fn file_way(front: kit.Vec3) -> kit.Turn { let f = front.level().unit_or(kit.vec3(0.0, 0.0, 1.0)) ; kit.turn_about(kit.UP, std.f32.atan2(-f.x, -f.z)) }
+priv fn in_file(axes: kit.Turn, turn: kit.Turn) -> model.Quat {
+    let t = axes.back().then(turn).then(axes)
+    model.Quat { x: t.x, y: t.y, z: t.z, w: t.w }
+}
+
 /// The turn in a place that is stretched the same in all directions.
 fn turn_of(m: [f32; 12]) -> kit.Turn {
     let x = kit.vec3(m[0], m[4], m[8]).unit_or(kit.RIGHT)

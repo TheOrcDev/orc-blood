@@ -353,3 +353,13 @@ test "a part that the game doesn't say it uses is left out and told, and stays w
     assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.filter.is_some() && p.things[0].harm.shows()
     assert r.problem().is_empty()
 }
+
+test "a joint sign needs a sound sign and actor" {
+    let p = Picture.new()
+    let a = actor("fox.glb", 1.0, Vec3 {})
+    p.sign_on(a, "bad", Sign { at: UP, wide: NONE })
+    p.sign_on(a, "good", Sign { at: UP })
+    a.glow = NONE
+    p.sign_on(a, "arm", Sign { at: UP })
+    assert p.mend_figures().contains("bad") && p.signs_on.len() == 1 && p.signs_on[0].joint == "good"
+}

@@ -12,6 +12,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
 - `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
+- `Actor.jolt` turns a joint for a hit and lets it ease back. `Picture.sign_on` puts a sign on a moving joint.
 
 ### Mended
 

@@ -113,6 +113,12 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         }
     }
     p.sweeps.retain { s => whole3(s.base) && whole3(s.tip) && whole(s.bright) && odd_actor(s.by).is_empty() }
+    for s in p.signs_on {
+        let by = odd_actor(s.by)
+        if odd_sign(s.sign) { complain(mut why, "The sign at '${s.joint}' has a bad position, turn or size. $WHY") }
+        else if !by.is_empty() { complain(mut why, "The sign at '${s.joint}' goes with a figure that $by. $WHY") }
+    }
+    p.signs_on.retain { s => !odd_sign(s.sign) && odd_actor(s.by).is_empty() }
     for s in p.sprites_on {
         let by = odd_actor(s.by)
         if odd_sprite(s.sprite) { complain(mut why, "The ${s.sprite.look} at \"${s.joint}\" of a figure is at ${say(s.sprite.at)} from it, comes from ${say(s.sprite.tail)}, is ${s.sprite.size} big and ${s.sprite.bright} bright. $WHY") }

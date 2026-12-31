@@ -108,6 +108,7 @@ fn places_in(p: kit.Picture, models: u64, figures: [str], crowds: [(str, str)]) 
     for a in p.actors { used.push(a.seen(1.0).file.clone()) }
     for h in p.held { used.push(h.by.seen(1.0).file.clone()) }
     for b in p.borne { used.push(b.by.seen(1.0).file.clone()) }
+    for s in p.signs_on { used.push(s.by.seen(1.0).file.clone()) }
     for s in p.sprites_on { used.push(s.by.seen(1.0).file.clone()) }
     for l in p.lines {
         for e in [l.from.clone(), l.to.clone()] { if e.by is .Some(a) { used.push(a.seen(1.0).file.clone()) } }
