@@ -125,3 +125,19 @@ test "room lift keeps the hero in view with little headroom and passes a pillar 
         assert free_of(now, level) && can_see(f.aim, now.at, level)
     }
 }
+
+test "room lift keeps the horizon upright through a quick look down" {
+    let wall = block(vec3(0.0, 1.45, 1.6), vec3(3.0, 2.9, 0.2))
+    let roof = block(vec3(0.0, 3.0, 0.0), vec3(3.0, 0.2, 3.0))
+    for (start, drop, count) in [(-0.35f32, 0.95f32, 6u32), (0.0, 0.8, 8), (0.5, 1.8, 12)] {
+        let f = follow(Vec3 {}, [wall, roof])
+        f.tilt = start
+        f.lift = 1.5
+        f.jump_to(Vec3 {}, [wall, roof])
+        assert f.seen(1.0).ahead.y < way_of(0.0, start).y
+        for _ in 0..count {
+            f.step(Vec3 {}, 0.0, -drop / count.to_f32(), [wall, roof])
+            assert f.seen(1.0).right().x > 0.0
+        }
+    }
+}

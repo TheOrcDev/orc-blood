@@ -197,6 +197,8 @@ priv fn Follow.place_in(mut f: Follow, solids: [Solid], jump: bool) -> Camera {
 priv fn Follow.tipped(mut f: Follow, c: Camera, want: f32, jump: bool) -> Camera {
     f.tip = if jump { want } else { f.tip + (want - f.tip).clamp(-0.04, 0.04) }
     if f.tip == 0.0 { return c }
-    looking(c.at, way_of(f.yaw, f.tilt + f.tip), c.lens)
+    // A quick look down can outrun the lift as it eases back.
+    let tilt = (f.tilt + f.tip).max(f.tilt.min(-1.16))
+    looking(c.at, way_of(f.yaw, tilt), c.lens)
 }
 pub fn Follow.seen(f: Follow, between: f32) -> Camera { f.before.mix(f.now, between.clamp(0.0, 1.0)) }
