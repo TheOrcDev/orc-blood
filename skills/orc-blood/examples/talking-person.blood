@@ -74,6 +74,8 @@ impl kit.Game for Play {
                 g.you = q.said.clone()
                 g.her = ""
                 s.play(.Step, kit.How {})
+                // one question in a step: a second key would take the place of the first
+                break
             }
         }
         g.runa.step()
@@ -114,7 +116,8 @@ impl kit.Game for Play {
         g.paid = s.flag("paid") ?? false
         g.rowing = (s.count("rowing", 0, 241) ?? 0).to_u32()
         g.you = s.text("you", 200) ?? ""
-        g.her = g.runa.line()
+        // before her first answer her greeting stands there
+        if !g.runa.line().is_empty() || g.runa.waiting() { g.her = g.runa.line() }
         // paid, and nothing under way: she had answered, so the boat is on its way
         if g.paid && g.rowing == 0 && !g.runa.waiting() { g.rowing = 1 }
         true

@@ -55,7 +55,7 @@ cd my-game
 - `npm install -g ./orc-blood/cli` makes the command `orc`, as it is called from here on. Without it write `node PATH/orc-blood/cli/orc.mjs`.
 - `space` is Slipstream (ship flying through gates). `arena` is Sun Court (fox running over a court and jumping beams). Pick the nearer one and make it your own; there is no empty starter. Both bring the same engine, including skeleton figures.
 - Make the game in a folder of its own, never inside the engine's repo.
-- Write in `game/`, `assets/`, `plays/`, `models/` and `art/`. Leave `engine/` and `game/web.blood` alone.
+- Write in `game/`, `assets/`, `plays/`, `models/`, `art/` and, for people who talk, `talk/`. Leave `engine/` and `game/web.blood` alone.
 - A starter is a whole game with its models and plays. Before changing rules, let go of what isn't yours: `AGENTS.md` says how under "Make the starter your own" (`orc play --forget plays/*.play` first, never edit `plays/kept.json`).
 
 ## The commands

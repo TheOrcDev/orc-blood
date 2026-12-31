@@ -22,7 +22,9 @@ orc talk limit DOLLARS                 the most that all games together may spen
   The first word names the gateway, the rest is the model as that gateway calls it. "pretend" needs nothing and costs nothing.
   Gateways: ${Object.keys(GATEWAYS).join(', ')}.
   Your key never lies in a game, and orc never shows it. If it is in the surroundings (${Object.values(GATEWAYS).filter((g) => g.key).slice(0, 3).map((g) => g.key).join(', ')}, ..), that one is used.
-  Never write a key behind a command: it would stay in your terminal's history.`;
+  Two of them need a second value beside the key: NEON_AI_GATEWAY_BASE_URL, without /v1 at its end, and CLOUDFLARE_ACCOUNT_ID.
+  Never write a key behind a command: it would stay in your terminal's history.
+  Key, limit and the yes to a trial are the person's. An agent never asks for a key, and asks the person before it changes the limit.`;
 
 const gatewayOf = (id) => {
   if (!id || !Object.hasOwn(GATEWAYS, id)) throw stopped(id ? `there is no gateway called ${id.slice(0, 40)}` : 'it does not say which gateway', `There are: ${Object.keys(GATEWAYS).join(', ')}.`);

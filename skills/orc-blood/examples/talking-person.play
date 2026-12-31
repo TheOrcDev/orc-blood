@@ -1,13 +1,16 @@
-# What `examples/talking-person.blood` lets one ask, with the written lines alone: nobody speaks for Runa here, and it still ends well.
+# What `examples/talking-person.blood` lets one ask. `voice silent`: only this play answers for Runa, once in other words, once not at all, so
+# that her written line comes after nine seconds, and twice without words, so that it comes at once. It ends well every time.
 seed 1
 voice silent
 wait 1s
 tap bell
 expect waits = false
-tap price
+# two keys at once are one question, the first
+hold price+lamp 1
 tell answer runa 1 A coin. Same as last year.
 wait 1s
 expect price = true
+expect lamp = false
 expect waits = false
 tap lamp
 wait 9s
