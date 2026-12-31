@@ -79,6 +79,7 @@ test('a name that no figure has is told with its line, and one that can\'t be ju
     assert.ok(/no joint called "nose"/.test(json.hints[1].what) && /Take one that is there: .*head/.test(json.hints[1].fix), JSON.stringify(json.hints[1]));
     assert.ok(!json.checks.some((c) => c.name === 'names'));
     assert.deepEqual(of('["strider.glb"]', '    a.play("Walk")\n    a.play("Wave")'), { files: ['strider.glb'], names: 2, hints: [] });
+    assert.deepEqual(of('["strider.glb"]', '    p.actor_on(g.man, "shoulder.L", g.guard, at, turn)\n    p.actor_on(g.man, "shoudler.L", g.guard, at, turn)').hints.map((h) => h.where), ['game/moves.blood:5']);
     assert.deepEqual(of('["strider.glb"]', '    p.sprite_on(a, "hnad", s)\n    p.line_on(a, "gun", v, w, 0.02, c, 1.0)').hints.map((h) => h.where), ['game/moves.blood:4', 'game/moves.blood:5']);
     // Not all of its files are known, or one isn't there or can't be read: then nothing is said.
     for (const figures of ['["strider.glb", other()]', '["strider.glb", "gone.glb"]', 'all_of_them()', '[]']) assert.deepEqual(of(figures, '    a.play("walk")').hints, [], figures);
