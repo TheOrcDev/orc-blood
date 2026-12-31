@@ -80,10 +80,23 @@ function unplaced(json) {
   return null;
 }
 
-/** All triangles where they stand, in metres: { points, normals, triangles: [a, b, c]…, parts, box }. */
+/** From how many metres on a node is shown, if it is one of several forms of the same thing: `form_28` (kit/plain/season.blood). */
+const formOf = (node) => { const m = /^form_(\d{1,5})$/.exec(node?.name ?? ''); return m ? Number(m[1]) : null; };
+/** A file with forms with only the nearest of them, for a picture from a distance of our own. Any other file as it is. */
+export function nearestOnly(bytes) {
+  const long = bytes.readUInt32LE(12), json = JSON.parse(bytes.toString('utf8', 20, 20 + long)), forms = (json.nodes ?? []).map(formOf).filter((x) => x !== null);
+  if (forms.length < 2) return bytes;
+  const nearest = Math.min(...forms);
+  for (const n of json.nodes) if (formOf(n) !== null) { if (formOf(n) !== nearest) delete n.mesh; n.name = 'shown'; }
+  const text = Buffer.from(JSON.stringify(json)), words = Buffer.concat([text, Buffer.alloc(-text.length & 3, 32)]), out = Buffer.concat([bytes.subarray(0, 20), words, bytes.subarray(20 + long)]);
+  out.writeUInt32LE(out.length, 8); out.writeUInt32LE(words.length, 12);
+  return out;
+}
+/** All triangles where they stand, in metres: { points, normals, triangles: [a, b, c]…, both, parts, box }. `both`: the numbers of those that show both sides.
+ *  Of a file with forms only the nearest counts, the one that is seen from close by. */
 export function flatten(glb) {
-  const { json } = glb, points = [], normals = [], triangles = [], parts = [], all = box();
-  const scene = beginnings(json);
+  const { json } = glb, points = [], normals = [], triangles = [], parts = [], both = new Set(), all = box();
+  const scene = beginnings(json), nearest = Math.min(...(json.nodes ?? []).map(formOf).filter((x) => x !== null));
   let bad = 0, noNormals = 0, oddNormals = 0;
   const seen = new Set();
   const walk = (i, above) => {
@@ -93,7 +106,7 @@ export function flatten(glb) {
     const m = times(above, placeOf(node)), turns = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]) < 0;
     const mesh = json.meshes?.[node.mesh];
     if (node.mesh !== undefined && !mesh) throw broken(`its node ${i} asks for a mesh that isn't there`);
-    if (mesh) {
+    if (mesh && (formOf(node) === null || formOf(node) === nearest)) {
       const part = { name: node.name ?? mesh.name ?? `node ${i}`, triangles: 0, box: box(), pivot: [m[12], m[13], m[14]] };
       for (const p of mesh.primitives) {
         if ((p.mode ?? 4) !== 4) { part.other = true; continue; }
@@ -116,6 +129,7 @@ export function flatten(glb) {
         for (let k = 0; k + 2 < order.length; k += 3) {
           const t = [base + order[k], base + order[k + (turns ? 2 : 1)], base + order[k + (turns ? 1 : 2)]];
           if (t.some((v) => !Number.isInteger(v) || v < base || v >= points.length)) throw broken(`a triangle of ${part.name} names a corner that isn't there`);
+          if (json.materials?.[p.material]?.doubleSided) both.add(triangles.length);
           triangles.push(t);
           part.triangles += 1;
         }
@@ -125,7 +139,7 @@ export function flatten(glb) {
     for (const c of node.children ?? []) walk(c, m);
   };
   for (const i of scene) walk(i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-  return { points, normals, triangles, parts, box: all, bad, noNormals, oddNormals };
+  return { points, normals, triangles, both, parts, box: all, bad, noNormals, oddNormals };
 }
 
 const unit = (v) => v.map((x) => x / len(v));
@@ -139,10 +153,10 @@ export function reach(f, way) {
 /** One look from far away, `way` being where it looks to: which places are covered, and where the nearest face shows
  *  its back. `half`: metres from the middle of the picture to its edge. The engine leaves backs out, so there one looks through. */
 export function lookAt(f, way, size = 200, half = null) {
-  const { points, triangles, box: b } = f, { w, r, u, mid } = frame(f, way), radius = len(sub(b.hi, b.lo)) / 2 || 1;
+  const { points, triangles, both, box: b } = f, { w, r, u, mid } = frame(f, way), radius = len(sub(b.hi, b.lo)) / 2 || 1;
   const k = size / 2 / (half ?? radius * 1.04), flat = points.map((p) => { const d = sub(p, mid); return [size / 2 + dot(d, r) * k, size / 2 - dot(d, u) * k, dot(d, w)]; });
   const deep = new Float64Array(size * size).fill(Infinity), back = new Uint8Array(size * size);
-  for (const [i, j, l] of triangles) {
+  for (const [n, [i, j, l]] of triangles.entries()) {
     const [a, c, d] = [flat[i], flat[j], flat[l]], area = (c[0] - a[0]) * (d[1] - a[1]) - (c[1] - a[1]) * (d[0] - a[0]);
     if (Math.abs(area) < 1e-9) continue;
     const x0 = Math.max(0, Math.floor(Math.min(a[0], c[0], d[0]))), x1 = Math.min(size - 1, Math.ceil(Math.max(a[0], c[0], d[0]))), y0 = Math.max(0, Math.floor(Math.min(a[1], c[1], d[1]))), y1 = Math.min(size - 1, Math.ceil(Math.max(a[1], c[1], d[1])));
@@ -151,7 +165,7 @@ export function lookAt(f, way, size = 200, half = null) {
       if (s < 0 || t < 0 || v < 0) continue;
       const z = s * a[2] + t * c[2] + v * d[2], at = y * size + x;
       // A front and a back at the same place are one sheet with two sides: the front counts.
-      if (z < deep[at] - radius * 1e-5 || (z < deep[at] + radius * 1e-5 && back[at])) { deep[at] = Math.min(deep[at], z); back[at] = area > 0 ? 1 : 0; }
+      if (z < deep[at] - radius * 1e-5 || (z < deep[at] + radius * 1e-5 && back[at])) { deep[at] = Math.min(deep[at], z); back[at] = area > 0 && !both?.has(n) ? 1 : 0; }
     }
   }
   let covered = 0, through = 0;
@@ -212,11 +226,11 @@ export function measure(glb, whole = null) {
   let flatOnes = 0, needles = 0, turned = 0, judged = 0;
   const edges = new Map(), weld = new Map(), step = long * 1e-5;
   const same = points.map((p) => { const key = p.map((x) => Math.round(x / step)).join(); if (!weld.has(key)) weld.set(key, weld.size); return weld.get(key); });
-  for (const t of triangles) {
+  for (const [k, t] of triangles.entries()) {
     const [a, b, c] = t.map((i) => points[i]), n = cross(sub(b, a), sub(c, a)), area = len(n) / 2, side = Math.max(len(sub(b, a)), len(sub(c, b)), len(sub(a, c)));
     if (area < long * long * 1e-11) flatOnes += 1; else {
       if (2 * area / side / side < 1 / 300) needles += 1;
-      if (t.every((i) => normals[i])) { judged += 1; if (t.reduce((s, i) => s + dot(normals[i], n), 0) < 0) turned += 1; }
+      if (!f.both.has(k) && t.every((i) => normals[i])) { judged += 1; if (t.reduce((s, i) => s + dot(normals[i], n), 0) < 0) turned += 1; }
     }
     const w = t.map((i) => same[i]);
     if (w[0] !== w[1] && w[1] !== w[2] && w[2] !== w[0]) for (let k = 0; k < 3; k++) { const [p, q] = [w[k], w[(k + 1) % 3]], key = p < q ? `${p} ${q}` : `${q} ${p}`, e = edges.get(key) ?? [0, 0]; e[p < q ? 0 : 1] += 1; edges.set(key, e); }
