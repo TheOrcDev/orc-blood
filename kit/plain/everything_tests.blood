@@ -1,0 +1,21 @@
+namespace plain
+
+/// For the tests: a game that says yes to every part, so that they can paint pictures with any of them.
+struct Everything {}
+impl kit.Game for Everything {
+    fn about() -> kit.About { kit.about("everything") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn harms() -> bool { true }
+    fn meshes_change() -> bool { true }
+    fn decals() -> bool { true }
+    fn monitors() -> bool { true }
+    fn filters() -> bool { true }
+    fn start(seed: u64, level: u32) -> Self { Everything {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {}
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) { let nobody = Nobody {} ; p.paint_with(mut nobody, picture, width, height) }
+fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, width: u32, height: u32) { paint_game<Everything, O>(mut p, mut others, picture, width, height) }
