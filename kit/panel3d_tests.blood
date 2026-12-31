@@ -45,6 +45,10 @@ test "panel3d draws matching signs two millimetres above the board" {
     let b = scene.signs[1]
     assert near3(b.at, p.at.plus(turn.apply(vec3(-0.5, 0.25, 0.002))))
     assert b.wide == 1.0 && b.high == 0.5 && b.back == .Some(p.focus_color) && b.text == "Open"
+    assert b.color == p.text_color && p.set_enabled(id, false)
+    let off = Picture.new()
+    p.draw(mut off)
+    assert off.signs[1].color != b.color && off.signs[1].text == b.text
 }
 
 test "panel3d rejects bad bounds, rays and button numbers" {

@@ -129,6 +129,6 @@ pub fn Panel3d.draw(panel: Panel3d, mut p: Picture) {
         let back = if !b.enabled { panel.button_color.mix(panel.back, 0.6) }
             else if panel.focused == .Some(b.id) { panel.focus_color } else { panel.button_color }
         p.sign(Sign { at, turn, wide: b.w * panel.wide, high: b.h * panel.high,
-            back: .Some(back), text: b.label.clone(), color: panel.text_color, glow: panel.glow })
+            back: .Some(back), text: b.label.clone(), color: if b.enabled { panel.text_color } else { panel.text_color.mix(back, 0.6) }, glow: panel.glow })
     }
 }
