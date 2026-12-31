@@ -10,6 +10,7 @@ const STRIDER = fs.readFileSync(path.join(import.meta.dirname, '../../figure/fil
 const names = (text, own) => asked(text, own).map((a) => `${a.kind} ${a.name} ${a.line}`);
 
 test('a plain name in a call is found', () => {
+  assert.deepEqual(names('a.jolt("neck", axis, 0.3, 8) ; p.sign_on(g.man, "hand", sign)'), ['joint neck 1', 'joint hand 1']);
   assert.deepEqual(names('p.sweep(g.knight, "palm", base, tip, gold, 1.0)'), ['joint palm 1']);
   assert.deepEqual(names('a.play("Walk")\ng.man.play_once("Wave")\nif x { g.men[i].stay("Walk", 0.7) } else { a.stay_between("Run", 0.6, 1.7) }'), ['clip Walk 1', 'clip Wave 2', 'clip Walk 3', 'clip Run 3']);
   assert.deepEqual(names('g.man.act("Slam", g.since)\na.act("Slam")'), ['clip Slam 1']);

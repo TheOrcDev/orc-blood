@@ -785,3 +785,18 @@ test "a small figure that turns on its foot is posed by itself, and shares again
     }
     assert shares[15] && !shares[30] && shares[89]
 }
+
+test "a joint sign follows a jolted arm even when the actor itself is not drawn" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    a.jolt("arm", kit.UP, 1.0, 10)
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    let q = kit.Picture.new()
+    q.between = 1.0
+    q.sign_on(a, "hand", kit.Sign { at: kit.RIGHT.times(0.1), text: "12" })
+    s.cast.pose(mut q, mut s.p)
+    let turn = kit.turn_about(kit.UP, 1.0)
+    assert s.p.wrong.is_empty() && q.signs.len() == 1 && q.signs[0].text == "12"
+    assert close_to(q.signs[0].at, kit.UP.times(1.1).plus(turn.apply(kit.RIGHT.times(0.6))))
+    assert close_to(q.signs[0].turn.apply(kit.RIGHT), turn.apply(kit.RIGHT))
+}

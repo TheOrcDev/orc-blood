@@ -620,3 +620,31 @@ test "an act tells its moments once, and `play_once` after it is a clip of its o
     let n = a.seen(1.0)
     assert (n.clips[n.clips.len() - 1].at - 0.2).abs() < 0.0001
 }
+
+test "a joint jolt peaks at the next step, blends between steps and wears off" {
+    let a = actor("fox.glb", 1.0, HOME)
+    a.jolt("head", RIGHT, std.f32.NAN, 8)
+    a.jolt("tail", Vec3 {}, 1.0, 8)
+    assert a.seen(1.0).bends.is_empty()
+    // A blow from the front takes the head behind the chest.
+    a.jolt("chest", RIGHT, 0.35, 14)
+    a.step(HOME, AHEAD)
+    assert a.seen(0.0).bends[0].turn == (Turn {})
+    let back = a.seen(1.0).bends[0].turn
+    assert (back.apply(UP).z - 0.35f32.sin()).abs() < 0.0001
+    a.jolt("chest", RIGHT, 3.0, 2)
+    a.step(HOME, AHEAD)
+    let full = a.seen(1.0).bends[0].turn
+    assert (full.x - 0.7f32.sin()).abs() < 0.0001
+    assert a.seen(0.0).bends[0].turn == back
+    a.step(HOME, AHEAD)
+    let half = a.seen(1.0).bends[0].turn
+    assert (half.x - 0.35f32.sin()).abs() < 0.0001
+    a.jolt("chest", UP, -0.7, 0)
+    a.step(HOME, AHEAD)
+    assert a.seen(0.0).bends[0].turn == half && a.seen(1.0).bends[0].turn.y < 0.0
+    a.step(HOME, AHEAD)
+    assert a.seen(0.5).bends[0].turn.y < 0.0
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).bends.is_empty() && a.odd().is_empty()
+}
