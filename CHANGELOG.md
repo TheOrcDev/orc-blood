@@ -22,6 +22,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- The page that says why a game can't start gives the advice that helps on that device. An iPhone or iPad is told to update to version 26, where it was sent to Chrome, which draws with the same engine there; a phone is no longer told to update a graphics driver. A game that is already online gets it with the next `orc publish`.
 - A sound with `ring` above what a headset can carry no longer starts its filter out of range there.
 - `orc model` and `orc move` no longer say that skin folds over where it doesn't: that came for figures whose skin lies turned in the file, as many programs write it, and a real fold could be missed there.
 
