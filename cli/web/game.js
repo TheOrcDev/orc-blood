@@ -349,7 +349,7 @@ export const WAITING = 24e6;
 
 /** A running game. */
 export class Game {
-  /** `voice`: who speaks for its people, a name of VOICES. The tools only pretend, so nothing they do needs a key, the net or money. */
+  /** `voice`: who speaks for its people, a name of VOICES, or a voice itself. The tools only pretend, so nothing they do needs a key, the net or money. */
   constructor(module, { seed = 1n, level = 1, scene = null, voice = 'pretend' } = {}) {
     const wrong = lacks(module);
     if (wrong.length) throw new GameError(wrong[0].what, wrong[0].fix);
@@ -453,9 +453,9 @@ export class Game {
   problem() { return this.i.text('orc_problem', this.h); }
   /** From now on this voice speaks for the people in it. What the one before was asked is asked again. */
   speaks(voice) {
-    if (!Object.hasOwn(VOICES, voice)) throw new GameError(`there is no voice called ${voice}`, `There are: ${Object.keys(VOICES).join(', ')}.`);
+    if (typeof voice !== 'function' && !Object.hasOwn(VOICES, voice)) throw new GameError(`there is no voice called ${voice}`, `There are: ${Object.keys(VOICES).join(', ')}.`);
     this.talks?.end();
-    this.talks = this.i.has('orc_asks') ? new Talks(this, VOICES[voice], voice === 'pretend') : null;
+    this.talks = this.i.has('orc_asks') ? new Talks(this, typeof voice === 'function' ? voice : VOICES[voice], voice === 'pretend') : null;
   }
   /** Words from outside, for the next step, and what the game wants from there. */
   tell(text) { this.i.send('orc_tell', new TextEncoder().encode(text), this.h); }

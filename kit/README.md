@@ -15,7 +15,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
-| `door.blood` | Hinged doors | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open` |
+| `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
 | `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
@@ -56,6 +56,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `homing.blood` | Target lock and guided flight | `kit.LockOn`, `kit.lock_on(cone, range, seconds)`, `lock.step(aim, targets, level)`, `lock.clear()`, `kit.Missile`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(t)`, `shot.seen_turn(t)` |
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
+| `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
@@ -272,6 +273,12 @@ level[slot] = door.solid()
 
 A locked door needs `unlock()` or enough damage to spend a positive `lock_hp`. A zero stop on one side lets it swing only the other way. `is_open()` means more than 0.25 radians from shut.
 
+### Moving it by hand
+
+For a shut, unlocked door use `let .Some(handle) = kit.pull_door(door, kit.degrees(90.0), 32.0) else { return }`. Keep this handle in the game and use its solid for the moving leaf. For a drawer use `kit.pull_drawer(shut, travel, kg)`, with the solid where it starts and the vector to the open end. Give a weight over 0 and up to 1000 kg, a door 0.1 to 4 m wide with a swing of 0.01 radians to half a turn, or a slide of 0.01 to 4 m. Both give `.None` for a bad stroke or weight.
+
+A pull adds a share of the whole stroke. Use `handle.pull(1.0)` to open all the way or `handle.pull(-1.0)` to shut. Call `handle.drop()` to leave it where it is. Call `let blocked = handle.step([hero])` each step. If a walker blocks the way it returns `true` and ends the pull. The handle stays put until the next pull. It checks only the walkers' balls. A ball of radius 0.4 m reaches 0.8 m above the feet, so a higher drawer can pass over it. For a wall or a chest in the way, give the handle a shorter stroke. Replace the old solid with `handle.solid()`. The share open, `handle.open()`, runs from 0 to 1.
+
 ## Locks
 
 `kit.keypad`, `kit.dial_lock`, and `kit.pin_lock` are a 3x4 keypad, the dial of a safe, and a lockpick. They need no actions beyond the directions, use, and back. Step one and draw it only while it is open.
@@ -315,7 +322,7 @@ let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
 
 ## People who talk
 
-A person has a written line for each answer, and that line is what the game stands on. A voice from outside may say it in other words. If there is none, or it is late, the written line is said, so every game with people can be played by everybody. Until now there is only a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A published game has the written lines.
+A person has a written line for each answer, and that line is what the game stands on. A voice from outside may say it in other words. If there is none, or it is late, the written line is said, so every game with people can be played by everybody. A new game has a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A real one speaks only in `orc open`, on your own computer, see "A real voice" below. A published game has the written lines.
 
 ```blood
 // in the game: `baker: kit.Talk`, and in `start`: `baker: kit.talk("baker")`
@@ -338,6 +345,51 @@ fn asks(g: Self) -> str { g.baker.question() }
 - **Several people:** each has a name and a `kit.Talk` of their own. Call `told` of each, and put what they ask one behind the other: `"${g.baker.question()}${g.smith.question()}"`.
 - **Saves:** `g.baker.save("baker", mut s)` and `g.baker.load("baker", s)`, also in the middle of a question, which is then asked again.
 - **Plays:** the pretended voice answers after a second, and so a play is the same every time. `voice silent` at the top of a play lets nobody answer, and then `tell answer baker 1 Two loaves today.` is the answer to the baker's first question, `tell answer baker 1` one without words. `voice none` gives the written lines after 0.7 seconds, as online. Try it with that, too: a game has to be good with the written lines alone. No rule may hang on `g.baker.voiced()`, which says whether the last line came from a voice.
+
+### A real voice
+
+Two kinds of files in `talk/`, beside `game/`. They never go into the game, its page or what `orc publish` makes.
+
+`talk/settings.json` says who speaks. This is the one line to change for another gateway or model: the first word is the gateway, the rest is the model as that gateway calls it.
+```json
+{"voice": "neon/glm-5-4", "reserve": "neon/glm-5-3-flash"}
+```
+`"pretend"` needs nothing. `neon`, `vercel`, `openrouter`, `cloudflare`, `openai`, `anthropic` and `gemini` need your own key, `ollama` and `lmstudio` are models on your own computer and cost nothing. `reserve` may be left out. **Only Neon was ever used for real, in another game of ours. The others are made after their public documentation and tried against stand-ins, never against the real thing:** `orc talk try` finds out in a minute.
+
+`talk/baker.json` is the card of `kit.talk("baker")`, with a moment for each that the game asks for:
+```json
+{
+  "speaks": "A baker, 60, up since three. Short sentences, friendly, a little deaf.",
+  "samples": ["Fresh at six, gone by eight."],
+  "moments": {
+    "bread": {
+      "express": "One loaf is left, and it is from yesterday.",
+      "may": ["It costs two coins."],
+      "never": ["cellar"],
+      "mood": "Glad of the company."
+    }
+  },
+  "remembers": {"paid": "The player paid twice for the bread."}
+}
+```
+- `express` is what your written line means: the voice has to get it across. `may` are the only facts it may add. `never` are words that must not come up yet: an answer with one of them is thrown away. `samples` show how this person talks, and in which language.
+- **What a person hides doesn't belong into a moment where it is still hidden.** A model can't be talked out of what it was never told. But it is no safe: whoever can program can ask for any moment of a card.
+- `orc check` reads the cards, and looks whether every moment that your kept plays ask for is on them.
+- An answer that is too long, has stage directions, an address or a forbidden word, or falls out of its role is thrown away and asked for once more, and then the written line is said. No filter finds everything: what may never happen must not hang on it.
+
+**What a person has to do, and no agent for them:** it is their key and their money. An agent asks before it runs `orc talk try --yes` or `orc talk limit`, shows the two sums that `orc talk try` names, the usual one and the very worst, and waits for the answer. It never gives that yes by itself.
+
+The person makes a key at the gateway, best one for this alone with a limit of its own and no automatic refill. Then, in a terminal:
+```sh
+orc talk key neon      # asks for it, shows nothing and keeps it outside every game
+orc talk try           # says what trying costs, asks, and then says price, speed and whether the limit for an answer holds
+orc open               # and now they talk; each answer's cost stands in the terminal
+```
+- `orc talk` shows what is missing. All games together may spend 1 dollar a day on voices; `orc talk limit 3` changes that. The dearest possible answer is counted before it is asked for and never given back, so a day's limit ends earlier than the money: what the gateway really charges is less. There are two calls at most for one question, and in doubt nobody is asked and the written line is said. Every question carries the limit for its answer. A model that goes past it is cut off and not asked again; it then counts as much as it can have cost at most, for some gateways go on charging after one hangs up. That can be more than your limit for the day, and then no voice that costs money is asked any more that day.
+- Never ask a person for their key, never write one into a file of the game, and never behind a command.
+- A game from somebody else can't use your key before you said yes to it with `orc talk try`. It is asked anew when its voice changes, and when another folder takes its place. The yes holds for the folder: if you bring somebody else's changes into it, look at them first.
+- What a player types goes to the gateway and the maker of the model, and some keep it for up to 30 days. Say so before somebody else plays, say that an AI speaks (in the EU that is a duty), and look whether their terms allow your players' age. Gemini's don't allow a game that people under 18 are likely to play. Cloudflare keeps talks in its logs; orc asks it with each question not to.
+- `orc publish` refuses a game with a real voice for now. With `"voice": "pretend"` everybody hears your written lines.
 
 ## A bag with a grid
 
@@ -418,6 +470,10 @@ Open **Controls** in the bottom right corner with a click, Tab and Enter, or Sel
 - The left stick and D-pad stand for the arrows or WASD. South stands for Space, Start for begin, East for restart and the right trigger for Mouse0. In a look game the right stick turns the view.
 - Text size and high contrast affect the game's words. Leave room around them for larger letters. Reduce motion starts as the player's system has it. `kit.Impact` then doesn't shake. Hand `p.calm` on to `eye.seen(p.between, p.calm)` and `eye.hand` of a `kit.FirstPerson`: head and hands no longer move with the walking. And to `director.seen(cam, p.between, p.calm)` of `kit.shots()`: each shot stands still where it would end, and every glide is a cut. For your own effects ask for it in `draw`: `if !p.calm { p.camera.at = p.camera.at.plus(shake) }`. Leave out what shakes, sways or jerks, and keep what one needs to play. `step` can't know it, so plays stay the same.
 - This browser keeps settings by game name when it can. A written play still says which actions to hold. The tools use none of the player's choices.
+
+### A tap or a hold
+
+Keep one `kit.Press` per action. Start it with `kit.press()`. In each step read `g.press.step(i, USE, i.now.look_x, paused)` in order. A quick release gives `.Tap`. After `after` steps down (14 by default) or a pull of `slack` radians (0.0088 by default) it gives `.Hold`, then `.Pull(much)` for signed travel, even in the same step. Pass the pull only for something that can be pulled, otherwise zero. Where the mouse also turns the view, pass zero travel until `.Hold` or raise `slack`. With `slack` at zero or less any motion counts. With `after` at zero the first step gives `.Hold`. In a game with a visible pointer `look_x` stays zero: there pass how far `i.now.point_x` moved since the last step, and set `slack` in the same measure. Leave out the last two arguments for a key alone. Pass `true` when pausing. A pause or a bad number cancels a tap and gives `.LetGo` once if already holding, as a release would.
 
 ### A press just before an action is ready
 

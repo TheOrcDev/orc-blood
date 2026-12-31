@@ -22,6 +22,21 @@ export const VOICES = {
   none: () => ({ answer: () => '' }),
 };
 
+/** So long the page waits for a voice, in milliseconds: a second longer than the server part needs at most, and less than the person's patience. */
+const LONG = 8500;
+/** A real voice, only under `orc open`: its server part holds the key, the cards and the limits. The page sends who is asked, at which moment, what the
+ *  player said and what the person remembers, and nothing else. `token` is of this one run. */
+export function asking(token, get = (...a) => fetch(...a)) {
+  const visit = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => (b % 36).toString(36)).join('');
+  return ({ who, moment, said, knows }) => {
+    const gone = new AbortController();
+    let text;
+    get('orc-talk', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orc-talk': token }, body: JSON.stringify({ who, moment, said, knows, visit }), signal: AbortSignal.any([gone.signal, AbortSignal.timeout(LONG)]) })
+      .then((r) => r.json()).then((j) => { text = typeof j.text === 'string' ? j.text : ''; }).catch(() => { text = ''; });
+    return { answer: () => text, stop: () => gone.abort() };
+  };
+}
+
 /** What a game wants from outside: [{ line, ask }], one for each line. Throws a sentence when it can't be read. */
 export function readAsks(text) {
   const all = [];
@@ -41,7 +56,7 @@ export function readAsks(text) {
  *  began anew, is let go, and what still comes for it reaches nobody. One that still stands there after its answer was handed over is asked once more:
  *  the game began anew in that very step. After that the answers surely don't get where they belong, and `strict`, for the tools, says so. */
 export class Talks {
-  constructor(game, voice, strict = false) { this.game = game; this.voice = voice; this.strict = strict; this.open = new Map(); }
+  constructor(game, voice, strict = false) { this.game = game; this.voice = voice; this.strict = strict; this.open = new Map(); this.asked = new Set(); }
   /** Just before a step: hands over what has come. */
   before() {
     for (const o of this.open.values()) {
@@ -66,6 +81,8 @@ export class Talks {
         if (this.strict) throw Error(`${ask.who} asks, and the answers don't reach them`);
         continue;
       }
+      had?.from.stop?.();
+      this.asked.add(JSON.stringify([ask.who, ask.moment, ask.knows]));
       this.open.set(line, { ask, from: this.voice(ask, this.game), told: false, again: !!had });
     }
   }

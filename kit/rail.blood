@@ -61,6 +61,7 @@ pub struct RailRider {
     priv reaching: bool = false
     priv leaving: bool = false
     priv last: Vec3 = Vec3 {}
+    priv radius: f32 = 0.0
 }
 
 pub fn rail_rider() -> RailRider { RailRider {} }
@@ -94,6 +95,7 @@ pub fn RailRider.grab_nearest(mut r: RailRider, mut hero: Walker, rails: [Rail],
         }
     }
     if r.on is .Some(i) {
+        r.radius = hero.radius
         r.last = rails[i].feet(r.t, hero.radius)
         r.reaching = true
         hero.stands_on = .None
@@ -128,11 +130,14 @@ pub fn RailRider.step(mut r: RailRider, mut hero: Walker, along: f32, fast: bool
     let .Some(i) = r.on else { return }
     if i >= rails.len() || !rails[i].valid() || !r.t.is_finite() || !r.speed.is_finite() { r.release() ; return }
     let rail = rails[i]
-    // Slots can be reused or a rail can move away between steps. Let go where the hands were.
-    let at = rail.feet(r.t, hero.radius)
-    let expected = if r.reaching || r.leaving { r.last } else { hero.at }
+    // Compare at the old size. Crouching moves the feet, not the rail.
     if !(r.t >= 0.0 && r.t <= 1.0 && hero.radius > 0.0 && hero.radius.is_finite()) ||
-        !(expected.far_from(at) <= 0.05) { r.release() ; return }
+        !(r.last.far_from(rail.feet(r.t, r.radius)) <= 0.05) { r.release() ; return }
+    // Standing up against the wall can already have pushed the walker out.
+    let growth = (hero.radius - r.radius).max(0.0)
+    if !r.reaching && !r.leaving && !(hero.at.far_from(r.last) <= growth + 0.05) { r.release() ; return }
+    r.radius = hero.radius
+    let at = rail.feet(r.t, hero.radius)
     if (r.reaching || r.leaving) && !jump_off {
         let target = if r.leaving { rail.to.minus(rail.normal.level().unit().times(hero.radius + 0.15)) } else { at }
         let next = hero.at.towards(target, 0.18)
@@ -182,17 +187,23 @@ pub fn RailRider.step(mut r: RailRider, mut hero: Walker, along: f32, fast: bool
     if hero.at.far_from(goal) > 0.0005 {
         // Keep the rider where the sweep stopped, so reversing works immediately.
         r.t = (r.t + hero.at.minus(rail.feet(r.t, hero.radius)).dot(way) / len).clamp(0.0, 1.0)
+        r.last = rail.feet(r.t, hero.radius)
         r.speed = 0.0
         r.sliding = false
         hero.steer.velocity = Vec3 {}
         return
     }
     r.t = t
+    r.last = goal
     if t == 1.0 && r.speed > 0.0 && rail.kind == .Ladder {
-        if rail.exit_free(hero, solids).is_some() { r.leaving = true ; r.last = goal }
+        if rail.exit_free(hero, solids).is_some() { r.leaving = true }
         hero.steer.velocity = Vec3 {}
         r.speed = 0.0
     } else if (t == 0.0 && r.speed < 0.0) || (t == 1.0 && r.speed > 0.0 && (rail.kind == .Zipline || rail.kind == .Traverse)) {
         r.release()
+    } else if t == 1.0 && r.speed > 0.0 {
+        // at the top of a rope they hold on and stand still, for the figure too
+        r.speed = 0.0
+        hero.steer.velocity = Vec3 {}
     }
 }

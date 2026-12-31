@@ -12,15 +12,22 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `kit.Talk` is for people who talk. `g.baker.ask("bread", "Any bread left?", "One loaf.")` asks, `g.baker.says()` gives the answer. Each answer has a written line, and a voice from outside may say it in other words. For now that voice only pretends, in `orc open`, `orc play` and `orc see`, without a key, the net or money; a published game says the written lines. New in `kit.Game` are `told` and `asks`, in a play `voice silent` and `tell answer ..`, and in the contract `orc_tell` and `orc_asks` (`engine/kit/README.md`, "People who talk"). A game without them notices nothing.
 - In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
+- In `orc open` the people in a game can speak with a real voice, on your own computer and with your own key. One line in `talk/settings.json` names gateway and model (`"voice": "neon/glm-5-4"`), a card in `talk/` says who somebody is and what they may tell. `orc talk` says what is missing, keeps a key outside every game, and holds a limit for the day over all games (`engine/kit/README.md`, "A real voice"). Only Neon was ever used for real, the other gateways only against stand-ins. `orc publish` refuses a real voice for now.
 - `Words.wrap` breaks text into lines. `Words.paragraph` draws a page and counts the lines in the whole text.
 - `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
+- `kit.pull_door` and `kit.pull_drawer` let a hand move a door or a drawer, a heavy one more slowly. A walker in the way stops it.
 - `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
 - `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
+- `kit.Press` tells a tap from a hold or a pull on the same key.
 - `kit.Ledge` lets a walker catch a rim, move along it, jump away, pull up or vault a low fence.
 - `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
 - `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
 - `kit.heard` lowers a sound and takes off its high notes when there is a wall in the way. A door can let some through.
+
+### Mended
+
+- A walker who crouches on a ladder or a rappel stays on it.
 
 ## 0.9.0 (2026-12-31)
 
