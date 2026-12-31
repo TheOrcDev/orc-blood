@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
+- `kit.HingeDoor` swings away from the visitor, takes a key or a kick and keeps the collision box on its hinge.
 
 ## 0.7.0 (2026-12-31)
 
