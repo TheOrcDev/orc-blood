@@ -2,7 +2,7 @@
 // Runs only those tests of `orc` that open a file you changed. For the way there: before a release the whole round runs as ever.
 // Usage: node tools/test-touched.mjs [BASE] [--list]       what differs from BASE (origin/next), and what isn't committed yet. --list only says which
 //        node tools/test-touched.mjs --record [TEST...]     writes tools/touched.json anew: every test in a copy of its own, two at a time (Linux, with
-//                                                           inotifywait and git; as long as half a round). With names only those
+//                                                           inotifywait and git; about 25 minutes). With names only those: after a new test, its own
 // touched.json holds what each test really opened, also through `orc` and Blood. Packages are tested by tools/test-packages.mjs: Blood knows itself
 // what a change reaches. Exit code: 0 all right, 1 a test failed, 2 nothing was tested.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
