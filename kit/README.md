@@ -145,7 +145,11 @@ Positive input climbs or moves towards the far end. A zipline always runs downhi
 
 ## Ropes and cloth
 
-Keep the rope or sheet in the game. A rope starts pinned at point 0. A sheet starts loose.
+Keep the rope or sheet in the game. A rope starts pinned at point 0. A sheet starts loose. Reserve mesh 0 for the flag when the game starts.
+
+```blood
+fn meshes(_level: u32) -> Vec<kit.Mesh> { [kit.Mesh.new()] }
+```
 
 ```blood
 let r = kit.loose_rope(top, top.minus(kit.UP.times(6.0)), 12)
@@ -154,7 +158,9 @@ flag.pin_left()
 // In step, after moving the pins:
 r.step(wind, solids)
 flag.step(wind, solids)
-// In draw:
+// In every draw:
+p.update_mesh(0, flag.to_mesh())
+p.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {}, color: kit.rgb(0xD73F27) })
 let points = r.points()
 for i in 1..points.len() {
     let a = points[i - 1]
@@ -165,6 +171,7 @@ for i in 1..points.len() {
 }
 ```
 
+- The rope and sheet show the latest step, 60 times a second. They do not interpolate with `p.between`.
 - When the bearer jumps to a new place, call `r.carry(by)` or `flag.carry(by)` before setting the new pins. Use the change in position for `by`. This moves every point without changing its speed.
 - Each step takes wind as acceleration in metres per second squared. A sheet catches what blows across its surface normal. Pass only nearby solids. Each free point checks every solid for a 3 cm gap at the end of the step. Long links can straddle small obstacles and fast points can pass through thin walls.
 - A rope has 2 to 64 links. Call `r.pin(index, at)` to move an anchor and `r.unpin(index)` to let go. A released pin starts at rest. To keep the hand's speed, call `r.impulse(index, speed)` after `unpin`. Climb with `r.sample(t)`, from 0 to 1. For a swing, `kit.tether_constrain(anchor, length, at, speed)` gives back position and speed, keeping sideways motion at full reach. The swing loses height over time.
@@ -829,6 +836,12 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 **A corner's own colour:** `m.painted(at, normal, kit.rgb(0x4F7233).light())` instead of `m.corner(at, normal)`; it is multiplied with the thing's `color`.
 
 **A helper for an own shape** is a `fn` beside the one that builds it, not a closure in a `let`, which cannot use the local values of the function around it: `priv fn at(first: u32, wide: u64, row: u64, col: u64) -> u32 { first + (row * wide + col).to_u32() }`, called as `m.join(at(first, wide, r, c), ..)`. More in `../docs/blood.md`, point 14.
+
+**Changing a mesh:** Reserve a place in `meshes` (an empty `kit.Mesh.new()` works). Once a shape changes, give its current mesh in **every** `draw`, even if it goes back to its starting shape. Steps can pass without a draw, and a picture may be skipped while a file loads. Keep the mesh in the game and change collision in `step`.
+
+`p.update_mesh(0, m)` replaces `.Own(0)` before shadows and reflections. The last change in a picture wins. An empty mesh hides it. To skip sending the same bytes to the card again, use `p.update_mesh(0, m, version)`. Give each different shape at that index a different nonzero `u64` number, including after a restart. Zero or no number always sends it.
+
+Keep meshes small (65536 corners at most). In one WebAssembly run, building a moving grid of 4096 corners and writing the drawing commands took 5 ms on average over 30 draws, 39 ms on the first draw. This excludes the graphics card.
 
 **Which mesh is which:** `.Own(3)` is the fourth in `meshes`: its number is its place. New ones go to the end, because one put in the middle moves all others. There may be hundreds, and one with nothing in it does no harm: it isn't drawn. What costs time is how many different ones are in one picture, for each is a draw of its own, and how many triangles they have.
 

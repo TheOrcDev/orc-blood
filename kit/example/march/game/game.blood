@@ -3,12 +3,28 @@ namespace game
 
 /// Metres in one round of the walk for a guard of 2.67 metres.
 const ROUND: f32 = 1.5
+/// Those who lead the column, drawn one by one: a crowd takes four pairs of file and clip, and nobody up here should look like the next.
+/// Their files and how high the top of each is, weapon included, for a body of 2.67 metres with its pike.
+const LEADERS: u64 = 6
+fn leader(kind: u64) -> (str, f32) {
+    match kind {
+        0 => ("guard.glb", 2.67),
+        1 => ("shield.glb", 2.67),
+        2 => ("bearer.glb", 2.67),
+        3 => ("heavy.glb", 2.28),
+        4 => ("scout.glb", 2.26),
+        _ => ("veteran.glb", 2.0)
+    }
+}
 
 pub struct Play {
     clock: u32 = 0
     street: bool = false
     passers: Vec<kit.Person> = []
     army: Vec<Guard> = []
+    // The first of them, and the figures that show them.
+    first: Vec<Guard> = []
+    leaders: Vec<kit.Actor> = []
     camera: kit.Shots
 }
 
@@ -37,8 +53,8 @@ fn street_eye(t: f32) -> kit.Camera {
 
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("The red watch") }
-    fn meshes(_level: u32) -> Vec<kit.Mesh> { [peak(), kit.cylinder_mesh(28), banner(20, 32), verge(), fir(), field(), banner(10, 16)] }
-    fn figures() -> Vec<str> { ["guard.glb", "shield.glb", "company.glb"] }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [peak(), kit.cylinder_mesh(28), banner(20, 32), verge(), fir(), field(), banner(10, 16), meadow(), kit.ball_mesh(8)] }
+    fn figures() -> Vec<str> { ["guard.glb", "shield.glb", "company.glb", "bearer.glb", "heavy.glb", "scout.glb", "veteran.glb"] }
     fn crowds() -> Vec<(str, str)> { [("guard.glb", "Walk"), ("shield.glb", "Walk"), ("company.glb", "Walk"), ("company.glb", "Salute")] }
     fn scenes() -> Vec<str> { ["street"] }
     fn scene(mut g: Self, _name: str) {
@@ -48,12 +64,19 @@ impl kit.Game for Play {
             g.passers.push(kit.Person { at: kit.vec3(r.range_f32(-36.0, 36.0), 0.0, r.range_f32(9.0, 62.0)), tall: 2.55, yaw: r.range_f32(-3.14, 3.14), phase: r.unit_f32() })
         }
     }
-    fn start(_seed: u64, _level: u32) -> Self { Play { camera: flight(), army: army() } }
+    fn start(_seed: u64, _level: u32) -> Self {
+        let troops = army()
+        let first = [a for a in troops if a.leads.is_some()]
+        let leaders = called(first)
+        Play { camera: flight(), leaders: move leaders, first: move first, army: move troops }
+    }
     fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
         // From 1 to 900, so the last picture of a round is followed by the first of the next.
-        g.clock = g.clock % 900 + 1
+        // The street has no end: there only the gate would show one.
+        g.clock = if g.street { g.clock + 1 } else { g.clock % 900 + 1 }
         if !g.street {
-            if g.clock == 1 { g.camera = flight() }
+            if g.clock == 1 { g.camera = flight() ; g.leaders = called(g.first) }
+            march(mut g.leaders, g.first, g.clock.to_f32() * kit.STEP)
             let _ = g.camera.step(kit.Camera { at: kit.Vec3 {} }, kit.Vec3 {})
         }
         if g.street {
@@ -91,6 +114,7 @@ impl kit.Game for Play {
         else {
             pass_road(mut p, t)
             ranks(g.army, mut p, t)
+            for a in g.leaders { p.actor(a) }
         }
     }
     fn numbers(g: Self, mut n: kit.Numbers) {
@@ -113,7 +137,7 @@ fn raised(phase: f32) -> f32 {
 }
 // Those in line shift their weight to and fro in the first half of the clip. The
 // salute starts at the gate and runs down the lines twice. Each guard first comes to
-// attention, wherever the weight was, then lowers the pike towards the road and eases off.
+// attention, wherever the weight was, then thrusts the pike high and eases off.
 // `far`: seconds until it arrives. Also returns how much a guard stands to attention.
 fn salute(far: f32, t: f32, idle: f32) -> (f32, f32) {
     let phase = idle
@@ -146,8 +170,8 @@ fn standing(a: kit.Person) -> Hold {
     let side = if at < 0.5 { 1.0 - 4.0 * at } else { 2.0 * smooth(2.0 * at - 1.0) - 1.0 }
     // The knees give with the stamp.
     let dip = (std.f32.PI * smooth(((at * 2.0 - 1.0).max(0.0) - 0.3) * 2.2)).sin()
-    let upper = -0.09 - 1.3 * up
-    Hold { upper, elbow: upper - 1.04 + 0.1 * up, tilt: 0.05 + 0.8 * up, turn: a.yaw + 0.24 * side * (1.0 - up), sink: -0.026 - 0.05 * dip * dip, aside: 0.034 * side }
+    let upper = -0.09 - 2.5 * up
+    Hold { upper, elbow: upper - 1.04 + 0.86 * up, tilt: 0.05 + 0.1 * up, turn: a.yaw + 0.24 * side * (1.0 - up), sink: -0.026 - 0.05 * dip * dip, aside: 0.034 * side }
 }
 fn tip(a: kit.Person, h: Hold) -> kit.Vec3 {
     let down = 0.30 * h.upper.cos() + 0.28 * h.elbow.cos() + 0.03 * h.elbow.sin()
@@ -183,6 +207,10 @@ struct Guard {
     leader: bool
     // A torch that lights the road.
     carried: bool
+    // Which of LEADERS, for those drawn one by one.
+    leads: Option<u64>
+    // Carries the colours of the column.
+    colours: bool
     flicker: f32
 }
 fn army() -> Vec<Guard> {
@@ -207,7 +235,7 @@ fn army() -> Vec<Guard> {
             let deep = z + if centre { -3.4f32 + file.abs() * 0.17 } else { 29.0 + outer * 0.55 + 4.0 * (lane * 7.9 + side).sin() + wedge }
             // All files bend together at the same depth, or neighbours would run into each other.
             let bend = (3.2 + 0.03 * outer) * (deep * 0.043 + 0.9 * side).sin() + 0.3 * (lane * 3.1 + company * 2.3 + side).sin()
-            let x = if centre { file * 1.17 } else { (13.5 + outer * 1.08 + lane * 1.7 + bend + if still { 0.0f32 } else { 4.0f32 }) * side }
+            let x = if centre { file * 1.3 } else { (13.5 + outer * 1.08 + lane * 1.7 + bend + if still { 0.0f32 } else { 4.0f32 }) * side }
             let loose = if centre { 0.11f32 } else { 0.12f32 }
             let here = kit.vec3(x + r.range_f32(-loose, loose), if centre { 0.013f32 } else { 0.0f32 }, deep + r.range_f32(-0.22, 0.22))
             let tall = r.range_f32(2.40, 2.79)
@@ -222,17 +250,67 @@ fn army() -> Vec<Guard> {
             let officer = centre && row < 30
             let shield = officer && r.unit_f32() < 0.45
             let leader = row == 0 && col == 78
-            let torch = (r.unit_f32() < 0.035 && row > 1) || leader || (row == 1 && col == 81)
+            let leads: Option<u64> = .None
+            // One is enough: from a second one further back the cloth would hide the gate at the end of the shot.
+            let colours = row == 2 && col == 79
+            // Among those who lead, three beside the captain carry one.
+            let torch = (r.unit_f32() < 0.035 && (row > 7 || !centre)) || leader || (row == 1 && col == 81) || (row == 4 && col == 78) || (row == 6 && col == 81)
             let carried = torch && !leader && centre && row < 12 && torches < 3
             if carried { torches += 1 }
+            if centre && row < 8 {
+                // Next to each other and one behind the other, no two are alike.
+                let kinds: Vec<u64> = [0, 3, 5, 4, 1, 5, 3, 2, 4, 2, 1, 3, 3, 1, 4, 5, 5, 4, 3, 1, 1, 3, 2, 4, 4, 5, 1, 3, 3, 1, 5, 4]
+                let which = (row * 4 + col - 78).to_u64()
+                // A torch burns on a pike.
+                leads = .Some(if torch { 0u64 } else { kinds[which] })
+                tall = 2.30 + 0.62 * ((which * 7) % 13).to_f32() / 12.0
+                if (leads == .Some(3)) { tall = 2.86 }
+                color = match (which * 3) % 5 {
+                    0 => kit.rgb(0xB9C4D6),
+                    1 => kit.rgb(0xE0B98C),
+                    2 => kit.rgb(0x7C8494),
+                    3 => kit.rgb(0xFFF0D8),
+                    _ => kit.rgb(0xA6917C)
+                }
+            }
             out.push(Guard {
                 body: kit.Person { at: here, yaw, tall, phase: start, color }, walk, rate: speed * 2.67 / (ROUND * tall), start, own,
                 far: here.minus(kit.vec3(0.0, 0.0, 8.0)).level().length() / 26.0 + 0.25 * own, side, centre, still, officer, shield,
-                standard: !centre && row % 12 == 0 && outer.to_u32() % 8 == 3, torch, leader, carried, flicker: x + line
+                standard: !centre && row % 12 == 0 && outer.to_u32() % 8 == 3, torch, leader, carried, leads, colours, flicker: x + line
             })
         }
     }
     out
+}
+
+fn standing_at(a: Guard, t: f32) -> kit.Person {
+    let guard = a.body
+    guard.at = guard.at.plus(a.walk.times(t))
+    guard.phase += t * a.rate
+    guard
+}
+// The leaders as the round begins. Each comes in at another moment of the walk.
+fn called(first: [Guard]) -> Vec<kit.Actor> {
+    let out: Vec<kit.Actor> = []
+    for a in first {
+        let .Some(kind) = a.leads else { continue }
+        let (file, top) = leader(kind)
+        let one = kit.actor(file, a.body.tall * top / 2.67, a.body.at)
+        one.color = a.body.color
+        one.pace = a.start / kit.STEP
+        one.play("Walk")
+        one.step(a.body.at, a.walk)
+        one.pace = a.rate
+        out.push(one)
+    }
+    out
+}
+fn march(mut leaders: Vec<kit.Actor>, first: [Guard], t: f32) {
+    for k in 0..first.len() {
+        let a = first[k]
+        leaders[k].play("Walk")
+        leaders[k].step(a.body.at.plus(a.walk.times(t)), a.walk)
+    }
 }
 
 fn ranks(army: [Guard], mut p: kit.Picture, t: f32) {
@@ -252,21 +330,43 @@ fn ranks(army: [Guard], mut p: kit.Picture, t: f32) {
             // A few look round at a neighbour, stay for a while and turn back.
             if a.own < 0.12 { guard.yaw -= a.side * 0.7 * smooth(3.0 * (0.8 * t + a.start * std.f32.TAU).sin()) * (1.0 - steady) }
             up = raised(phase)
-            if up > 0.0 { guard.color = guard.color.mix(kit.rgb(0xFFFFFF), 0.75 * up) }
+            if up > 0.0 {
+                guard.color = guard.color.mix(kit.rgb(0xFFFFFF), 0.75 * up)
+                // Every fifth has a brand on the pike that flames up as it rises. Thin pikes
+                // are lost in the dark: it is the fire that shows the wave from the hill.
+                if a.own < 0.2 && !a.torch {
+                    let point = tip(guard, standing(guard))
+                    let blaze = up * (0.86 + 0.14 * ((t + a.flicker) * 17.0).sin())
+                    let above = point.plus(kit.UP.times(0.32 * blaze))
+                    p.sprites.push(kit.Sprite { at: point, tail: above, color: kit.rgb(0xFFB038), size: 0.42 * blaze, bright: 9.0 * blaze })
+                    p.sprites.push(kit.Sprite { at: above, tail: above, color: kit.rgb(0xFF5A0C), size: 1.15 * blaze, bright: 1.1 * blaze })
+                }
+            }
         } else {
             guard.phase += t * a.rate
             if !a.centre { guard.at.y = hillside(guard.at.x, guard.at.z) + 0.01 }
         }
-        if a.shield { shields.push(guard) } else if a.officer { people.push(guard) } else if a.still { lines.push(guard) } else { wings.push(guard) }
+        if a.leads.is_some() {} else if a.shield { shields.push(guard) } else if a.officer { people.push(guard) } else if a.still { lines.push(guard) } else { wings.push(guard) }
         let at = guard.at
         if a.standard && at.far_from(p.camera.at) < 138.0 {
             let grip = at.plus(kit.vec3(-0.3 * guard.yaw.cos(), 0.0, 0.3 * guard.yaw.sin()))
             standard(mut p, grip, t + a.flicker, a.side, 1.2 * up)
         }
+        if a.colours {
+            // The pole goes on above the pike, and the cloth hangs clear of the heads behind.
+            let top = tip(guard, walking(guard))
+            let high = top.plus(kit.UP.times(1.45))
+            p.add(kit.Thing { shape: .Own(1), at: top.plus(kit.UP.times(0.6)), size: kit.vec3(0.05, 1.7, 0.05), color: kit.rgb(0x5F3424), casts: false })
+            p.add(kit.Thing { shape: .Box, at: high, size: kit.vec3(1.12, 0.07, 0.08), color: kit.rgb(0xEBB450), casts: false })
+            // Cloth shows only its front, so it hangs double.
+            for face in [0.0f32, std.f32.PI] {
+                p.add(kit.Thing { shape: .Own(6), at: high.plus(kit.vec3(0.0, -0.86, if face == 0.0 { 0.07f32 } else { -0.07f32 })), size: kit.vec3(1.0, 1.72, 0.5), turn: kit.turn_about(kit.UP, face), color: kit.rgb(0xFFD9A8), stuff: .Cloth, glow: 0.12, lights: false, sway: 0.35, casts: false })
+            }
+        }
         if a.torch {
             let top = tip(guard, if a.still { standing(guard) } else { walking(guard) })
             // The fires flare with the salute, so the wave shows from the hill above.
-            fire(mut p, top, t + a.flicker, 0.68 * (1.0 + 0.9 * up), if a.carried { back } else { 0.0 })
+            fire(mut p, top, t + a.flicker, 0.68 * (1.0 + 1.5 * up), if a.carried { back } else { 0.0 })
             if a.leader {
                 p.lamps.push(kit.Lamp { at: top, color: kit.rgb(0xFF953F), reach: 10.0, bright: 6.8, casts: true, clear: 0.34 })
             }
@@ -334,6 +434,18 @@ fn verge() -> kit.Mesh {
     }
     m
 }
+// Three metres of meadow: grass of all heights, seed heads and a few pale flowers.
+fn meadow() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(29, "meadow")
+    for k in 0..30u32 {
+        let at = kit.vec3(r.range_f32(-1.5, 1.5), 0.0, r.range_f32(-1.5, 1.5))
+        let (color, dry) = if k % 6 == 0 { (kit.rgb(0x7C8A5C), kit.rgb(0xF4EBD0)) } else if k % 3 == 0 { (kit.rgb(0x6E6A3E), kit.rgb(0xD9B878)) } else { (kit.rgb(0x4B6238), kit.rgb(0x8FA065)) }
+        let high = r.range_f32(0.2, 0.75)
+        kit.tuft(mut m, mut r, at, high, 5, color, dry)
+    }
+    m
+}
 fn fir() -> kit.Mesh {
     let m = kit.Mesh.new()
     for j in 0..7u32 {
@@ -377,6 +489,9 @@ fn field() -> kit.Mesh {
             let normal = kit.vec3(swell(x - 1.0, z) - swell(x + 1.0, z), 2.0, swell(x, z - 1.0) - swell(x, z + 1.0)).unit()
             let patch = 0.5 + 0.3 * (0.5 * y + x * 0.41).sin() + 0.2 * (z * 0.29).cos()
             let tint = kit.rgb(0x5E5737).mix(kit.rgb(0x546148), patch)
+            // Thousands of boots have worn the ground between the companies down to the earth.
+            let worn = smooth((x.abs() - 11.0) / 6.0) * smooth((0.62 * (x * 0.23 + 1.3 * (z * 0.06).sin()).sin() + 0.38 * (z * 0.31 + x * 0.2).sin() + 0.35) * 1.4)
+            tint = tint.mix(kit.rgb(0x7A5B3C), 0.8 * worn)
             let k = m.painted(kit.vec3(x, y, z - 168.0), normal, tint.light())
             if i > 0 && j > 0 && (x <= -6.0 || x >= 9.0) {
                 m.join(k - 102, k - 1, k - 101)
@@ -425,6 +540,23 @@ fn pass_road(mut p: kit.Picture, t: f32) {
             let z = r.range_f32(6.0, 33.0)
             p.add(kit.Thing { shape: .Own(3), at: kit.vec3(x, hillside(x, z), z), size: kit.vec3(1.53, r.range_f32(0.7, 1.95), 1.18), sway: 0.24, casts: false })
         }
+        // Open meadow in front of the companies and along the road, with stones in it.
+        for k in 0..230u32 {
+            let near = k < 170
+            let x = s * if near { r.range_f32(9.6, 58.0) } else { r.range_f32(9.4, 13.0) }
+            let z = if near { r.range_f32(6.0, 34.0) } else { r.range_f32(34.0, 116.0) }
+            let wide = r.range_f32(0.8, 1.5)
+            let turn = r.range_f32(0.0, 6.2)
+            let high = r.range_f32(0.7, 1.7)
+            let big = r.range_f32(0.35, 1.5)
+            // What lies behind the camera as it turns to the wall is not drawn.
+            if p.camera.ahead.z < -0.7 && z > p.camera.at.z + 3.0 { continue }
+            p.add(kit.Thing { shape: .Own(7), at: kit.vec3(x, hillside(x, z) - 0.03, z), size: kit.vec3(wide, high, wide), turn: kit.turn_about(kit.UP, turn), sway: 0.22, casts: false })
+            // Stones only where nobody stands.
+            if k % 4 == 0 && z < 25.0 {
+                p.add(kit.Thing { shape: .Own(8), at: kit.vec3(x + 0.9, hillside(x + 0.9, z) + 0.1 * big, z), size: kit.vec3(big, 0.42 * big, 0.7 * big), turn: kit.turn_about(kit.UP, x), color: kit.rgb(0x8A8A8E), stuff: .Stone, rough: 0.8, seed: k, casts: false })
+            }
+        }
         for k in 0..44u32 {
             let x = s * r.range_f32(5.3, 5.7)
             let z = r.range_f32(33.0, 119.0)
@@ -456,6 +588,14 @@ fn pass_road(mut p: kit.Picture, t: f32) {
             let h = r.range_f32(4.0, 19.0)
             p.add(kit.Thing { shape: .Own(4), at: kit.vec3(x, 0.42 * h, z), size: kit.vec3(h * 0.42, h, h * 0.42), color: kit.rgb(0x23403B), casts: false, seed: k })
         }
+    }
+    // Fireflies over the meadow.
+    for i in 0..70u32 {
+        let own = i.to_f32() * 1.7
+        let x = (if i % 2 == 0 { 1.0f32 } else { -1.0f32 }) * r.range_f32(8.0, 40.0) + 1.4 * (t * 0.7 + own).sin()
+        let z = r.range_f32(7.0, 40.0) + 1.2 * (t * 0.55 + own * 2.0).cos()
+        let at = kit.vec3(x, hillside(x, z) + 0.9 + 0.5 * (t * 0.9 + own).sin(), z)
+        p.sprites.push(kit.Sprite { at, tail: at, color: kit.rgb(0xD8FF7A), size: 0.075, bright: 5.0 * smooth((t * 1.3 + own * 3.0).sin()) })
     }
     // A few windblown embers catch the light as the camera passes the braziers.
     for i in 0..100u32 {
@@ -552,6 +692,9 @@ fn wall(mut p: kit.Picture, t: f32) {
             }
             stone(mut p, x, h + 0.67, 0.0, 2.0, 1.34, 2.0)
             stone(mut p, x, 5.65, 3.12, 1.45, 0.72, 2.0)
+            // Two steps of stone carry the brazier.
+            stone(mut p, x, 5.05, 2.95, 1.1, 0.5, 1.5)
+            stone(mut p, x, 4.62, 2.8, 0.74, 0.42, 1.1)
             if k == 1 {
                 p.add(kit.Thing { shape: .Own(2), at: kit.vec3(x, 12.4, 3.7), size: kit.vec3(3.35, 7.8, 2.4), stuff: .Cloth, sway: 1.21 })
                 p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 16.3, 3.73), size: kit.vec3(3.9, 0.18, 0.20), color: kit.rgb(0xEFAD49), stuff: .Metal })
@@ -613,7 +756,7 @@ fn wall(mut p: kit.Picture, t: f32) {
     }
     stone(mut p, 0.0, 14.9, -1.9, 11.6, 0.6, 5.2)
     // Clear of the towers: flames half inside a wall seem to go out.
-    for x in [-3.1f32, 3.1] {
+    for x in [-3.3f32, 3.3] {
         stone(mut p, x, 1.18, 2.4, 0.83, 2.36, 0.83)
         fire(mut p, kit.vec3(x, 2.6, 2.4), t + x, 1.7, 1.0)
     }
