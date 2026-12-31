@@ -6,7 +6,7 @@ import { LEVELS, readPlay, steps as readSteps, writePlay } from '../web/play.js'
 import { inLine } from './line.mjs';
 import { build, findGame, newGame, short, sum } from './project.mjs';
 import { runPlay } from './run.mjs';
-import { options, stopped } from './say.mjs';
+import { noLink, options, stopped } from './say.mjs';
 
 export const help = `orc play FILE... [--watch NAMES] [--every TIME] [--json]
 orc play --auto [--for TIME] [--seed N] [--level low|medium|high] [--scene NAME] [--write FILE]
@@ -28,6 +28,7 @@ What a play can say:
   expect sound.pass >= 3                  how often the game asked for a sound so far; --watch sound.pass shows it, too
   voice silent                            nobody answers for people who talk (before the first step; without it a pretended
                                           voice does, and voice none gives the written lines at once, as online)
+  type baker How old are you?             the player types to somebody who talks; leave baker: Escape, or the cross beside the line
   tell answer baker 2 One loaf.           with voice silent: the answer to the baker's second question
   see [LABEL]                             opt-in render checkpoint during orc check (also: see at TIME [LABEL])`;
 
@@ -42,6 +43,7 @@ export function kept(game) {
   }
 }
 export function keep(game, list) {
+  noLink(game, keptFile(game));
   fs.mkdirSync(path.join(game, 'plays'), { recursive: true });
   fs.writeFileSync(keptFile(game), `${JSON.stringify(Object.fromEntries(Object.entries(list).sort(([a], [b]) => (a < b ? -1 : 1))), null, 2)}\n`);
 }
@@ -145,6 +147,7 @@ async function byItself(game, module, { watch, every, most, seed, level, scene, 
     // Written down in degrees and played again: only then it says what it says.
     const again = await runPlay(game, module, readPlay(text), { name: write });
     written = short(game, write);
+    noLink(game, path.resolve(write));
     fs.mkdirSync(path.dirname(path.resolve(write)), { recursive: true });
     fs.writeFileSync(path.resolve(write), text);
     lines.push(`Written to ${written}, ${r.inputs.length} steps.${own.length ? ` Your ${own.length === 1 ? 'line' : `${own.length} lines`} at its end stayed.` : ''}${state === 'won' ? '' : ` It wasn't won, so the play expects now: state = ${state}.`}`);

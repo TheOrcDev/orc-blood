@@ -5,6 +5,23 @@
     "price": { "express": "Going over costs one coin, and she takes nothing else.", "may": ["It is one coin for everybody."], "never": ["sister", "bell"] },
     "lamp": { "express": "Her sister lights the lamp on the far side. When it burns, there is soup.", "may": ["Her sister lives on the far side.", "The lamp means that supper is ready."], "never": ["bell"], "mood": "Softer for a moment." },
     "bell": { "express": "If the lamp goes out she rings the bell and rows faster, so the player shouldn't keep her long.", "may": ["The lamp has gone out twice in all these years.", "There is a bell under the seat of the boat."], "mood": "She doesn't like the thought." },
+    "night": { "express": "She wishes the player a good night and tells them to mind the third plank.", "may": ["The third plank of the jetty is loose."] },
+    "talk": { "free": true, "mood": "She has time until somebody pays.", "may": [
+      "Her name is Runa, and the boat is hers. It was her father's before.",
+      "She has rowed people over this lake for more than forty years.",
+      "Going over costs one coin, for everybody.",
+      "Her sister Ilse lives on the far side and lights the lamp there every evening.",
+      "When the lamp burns, supper is ready, and it is mostly soup: barley and smoked fish.",
+      "Under the seat of the boat is a bell. If the lamp goes out, she rings it and rows faster.",
+      "The lamp has gone out twice in all these years. She doesn't like to think of it.",
+      "On the far side are nine houses, a small mill and a path up into the hills.",
+      "The lake is deep and cold, even in summer. She can swim, but doesn't care to.",
+      "She lives alone on this side, in the hut behind the jetty. She never married, and doesn't mind the question.",
+      "The third plank of the jetty is loose. She means to mend it.",
+      "She likes quiet people, herons and strong tea. She doesn't like whistling on the water.",
+      "She doesn't know who the player is or why they want to go over so late, and is a little curious.",
+      "Whoever wants to come along gives her the coin and sits in the middle."
+    ] },
     "coin": { "express": "The player may come along. They sit in the middle and hold the lantern.", "may": ["The player has paid the coin."], "mood": "Ready to go." }
   },
   "remembers": { "paid": "The player has paid their coin." }
