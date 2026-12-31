@@ -67,8 +67,10 @@ pub fn Senses.thing(mut s: Senses, move thing: Sensed) {
     for t in s.things { if t.name == name { s.refuse("two things are called \"$name\", and nobody could tell which is meant") ; return } }
     s.things.push(thing)
 }
-/// The game's whole list, with what its `Focus` knows of it: what is in reach, and which one is meant.
+/// The game's whole list, with what its `Focus` knows of it: what is in reach, and which one is meant. Before its first `look` it knows nothing, and
+/// then nothing is said of that. Afterwards what it didn't find is out of reach, for the key does nothing with it.
 pub fn Senses.all(mut s: Senses, things: [Sensed], focus: Focus) {
+    if !focus.has_looked() { for t in things { s.thing(t.clone()) } ; return }
     let on = if focus.on() is .Some(m) { m.name } else { "" }
     for t in things {
         let far = focus.far_to(t.name)

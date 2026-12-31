@@ -31,6 +31,8 @@ pub struct Focus {
     priv chosen: Option<Meant> = .None
     /// What one could turn to from here, and how far it is.
     priv around: Vec<(str, f32)> = []
+    /// Whether the last `look` could look at all. Until then nobody knows what is in reach.
+    priv looked: bool = false
 }
 pub fn focus() -> Focus { Focus {} }
 /// Narrower or wider than 35 degrees, in radians: `kit.focus().within(kit.degrees(15.0))`.
@@ -108,7 +110,8 @@ pub fn Focus.look(mut f: Focus, things: [Sensed], at: Vec3, look: Ray, solids: [
     let was = if f.chosen is .Some(m) { m.name.clone() } else { "" }
     f.chosen = .None
     f.around.clear()
-    if !at.is_finite() || !look.from.is_finite() || !look.way.is_finite() || look.way == (Vec3 {}) { return }
+    f.looked = at.is_finite() && look.from.is_finite() && look.way.is_finite() && look.way != (Vec3 {})
+    if !f.looked { return }
     let best: Option<u64> = .None
     let least: f32 = 0.0
     for i in 0..things.len() {
@@ -142,6 +145,7 @@ fn Focus.far_to(f: Focus, name: str) -> Option<f32> {
     for (n, far) in f.around { if n == name { return .Some(far) } }
     .None
 }
+fn Focus.has_looked(f: Focus) -> bool { f.looked }
 /// What is meant now, for the hint: one thing at most.
 pub fn Focus.on(f: Focus) -> Option<Meant> { f.chosen.clone() }
 

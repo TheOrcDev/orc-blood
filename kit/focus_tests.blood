@@ -173,4 +173,17 @@ test "the list for tools says what is in reach and which one is meant, and witho
     let plain = Senses.new()
     for t in things { plain.thing(t.clone()) }
     assert !plain.json().contains("near") && !plain.json().contains("meant")
+    // before the first look, and after one from no place at all, nobody knows: never a false that only means that
+    let blind = focus()
+    for _ in 0..2u32 {
+        let none = Senses.new()
+        none.all(things, blind)
+        assert none.json() == plain.json()
+        blind.look(things, Vec3 {}, ray(UP, Vec3 {}), [])
+    }
+    // while a menu is open the game gives it nothing, and the key does nothing with any of them
+    f.look([], Vec3 {}, t_look(0.0, 0.0), [])
+    let menu = Senses.new()
+    menu.all(things, f)
+    assert menu.json().contains("\"near\":false") && !menu.json().contains("\"near\":true") && !menu.json().contains("meant")
 }
