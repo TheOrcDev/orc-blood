@@ -206,7 +206,12 @@ priv struct HeapTouch {
 priv const NO_HEAP_SPOT: HeapSpot = HeapSpot { own: Vec3 {}, gap: 0.0, came: 0.0, push: 0.0, most: 0.0, an: Vec3 {}, bn: Vec3 {}, ia: Vec3 {}, ib: Vec3 {}, k: 0.0 }
 
 @derive(Copy)
-priv struct HeapMate { a: u32, b: u32, give: f32, seen: bool }
+priv struct HeapMate { a: u32, b: u32, give: f32, seen: bool
+    /// How deep it was at first, and how both were turned then.
+    first: f32 = 0.0
+    way_a: Turn = Turn {}
+    way_b: Turn = Turn {}
+}
 @derive(Copy)
 priv struct HeapLean { a: u32, b: u32, at_a: Vec3, at_b: Vec3, way_a: Turn, way_b: Turn }
 
@@ -509,7 +514,7 @@ priv fn Heap.pair_up(mut h: Heap, list: [u32], own: Vec<bool>, from: u32) {
             if deep < 0.002 { continue }
             let known = false
             for m in h.mates { if m.a == a && m.b == b { known = true } }
-            if !known { h.mates.push(HeapMate { a, b, give: deep, seen: true }) }
+            if !known { h.mates.push(HeapMate { a, b, give: deep, seen: true, first: deep, way_a: h.parts[a].way, way_b: h.parts[b].way }) }
         }
     }
 }
@@ -830,11 +835,15 @@ priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
     if a != HEAP_FLOOR && h.parts[a].curved { h.parts[a].carried(mut meet) }
     if h.parts[b].curved { h.parts[b].carried(mut meet) }
     if a != HEAP_FLOOR && !h.mates.is_empty() {
+        let (fine, way_a, way_b) = (h.fine, h.parts[a].way, h.parts[b].way)
         for m in mut h.mates {
             if m.a != a || m.b != b { continue }
             let deep: f32 = 0.0
             for k in 0..meet.many { deep = deep.max(-meet.gap[k]) }
             m.give = m.give.min(deep)
+            // the box of a bent piece reaches into what it stands on, the piece itself doesn't. Once it has turned over it is another corner that lies there,
+            // and it would sink in by as much: so with 30 degrees nothing of it is left
+            if fine { m.give = m.give.min(m.first * (1.0 - (heap_angle(way_a, m.way_a) + heap_angle(way_b, m.way_b)) / 0.52).max(0.0)) }
             m.seen = true
             for k in 0..meet.many { meet.gap[k] = meet.gap[k] + m.give }
         }
