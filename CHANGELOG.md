@@ -24,6 +24,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `Picture.screen` shows another camera on a monitor in the world.
 - `Heightfield.set_height` and `Heightfield.dent` change the ground during play. `Heightfield.mesh` makes matching triangles.
 - `kit.Combo` matches an ordered sequence of actions. `kit.Prompt` is a timed press or a mash-or-hold struggle.
+- `kit.Prop` bounces, rolls and comes to rest. Hold it in the air, throw it or let it fall about a hinge. `kit.Vortex` draws things into a rising wind.
 
 ### Mended
 
