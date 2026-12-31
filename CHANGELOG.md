@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 - In `orc open` the people in a game can speak with a real voice, on your own computer and with your own key. One line in `talk/settings.json` names gateway and model (`"voice": "neon/glm-5-4"`), a card in `talk/` says who somebody is and what they may tell. `orc talk` says what is missing, keeps a key outside every game, and holds a limit for the day over all games (`engine/kit/README.md`, "A real voice"). Only Neon was ever used for real, the other gateways only against stand-ins. `orc publish` refuses a real voice for now.
 - `Words.wrap` breaks text into lines. `Words.paragraph` draws a page and counts the lines in the whole text.
 - `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
+- `kit.Weather` blends six skies, wets the ground and gives a cue for thunder. `Picture.precipitation` draws rain or snow around a place.
 - `kit.pull_door` and `kit.pull_drawer` let a hand move a door or a drawer, a heavy one more slowly. A walker in the way stops it.
 - `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
 - `Follow.lift` lets a camera rise and look down in tight rooms, as far as the ceiling allows.
