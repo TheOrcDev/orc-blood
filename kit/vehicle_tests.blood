@@ -153,3 +153,20 @@ test "vehicle survives changed tuning and repeats six hundred steps" {
         assert a == b
     }
 }
+
+test "vehicle stops at the nose for a low beam and fits under a higher one" {
+    for size in [vec3(2.5, 3.2, 7.0), vec3(1.9, 1.3, 4.2)] {
+        let truck = size.y > 2.0
+        for fits in [false, true] {
+            let gap = if truck { if fits { 3.4f32 } else { 2.6 } } else { if fits { 1.4 } else { 1.2 } }
+            let beam = block(vec3(0.0, gap + 0.1, -10.0), vec3(12.0, 0.2, 1.0))
+            let v = vehicle(Vec3 {}, size)
+            let hit = false
+            for _ in 0..120u32 {
+                if v.step(1.0, 0.0, false, [test_track(), beam]).bumped { hit = true }
+            }
+            if fits { assert !hit && v.at.z < -15.0 }
+            else { assert hit && v.at.z - size.z * 0.5 > -9.8 }
+        }
+    }
+}

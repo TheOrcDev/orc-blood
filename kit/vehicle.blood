@@ -141,27 +141,33 @@ priv fn Vehicle.drive(mut v: Vehicle, gas: f32, steer: f32, handbrake: bool, up:
     v.velocity = plane.minus(UP.times(plane.dot(up) / up.y))
 }
 
-// Cover the bumper with overlapping balls. Cap the work even for an implausibly wide car.
-priv fn bumper_gaps(half: f32, radius: f32) -> u32 {
-    (2.0 * half / (1.4 * radius)).ceil().clamp(2.0, 32.0).to_u32()
+// Cover each end from just above a low kerb to the roof. Bound both counts for unusual shapes.
+priv fn bumper_grid(size: Vec3, radius: f32) -> (u32, u32, f32) {
+    let low = (radius + 0.4).min(size.y * 0.5)
+    let across = ((size.x - 2.0 * radius) / (1.4 * radius)).ceil().clamp(2.0, 32.0)
+    let up = ((size.y - radius - low) / (1.4 * radius)).ceil().clamp(1.0, 32.0)
+    (across.to_u32(), up.to_u32(), low)
 }
 
 // A turn sweeps the ends of the car sideways, even at a crawl. Keep the old pose if both ends are pinned.
 priv fn Vehicle.room_to_turn<G: Ground>(mut v: Vehicle, solids: [Solid], land: G) -> bool {
     let radius = v.size.x.min(v.size.z).min(v.size.y) * 0.2
     let (x, z) = (v.size.x * 0.5 - radius, v.size.z * 0.5 - radius)
+    let (gaps, rows, low) = bumper_grid(v.size, radius)
     for _ in 0..3u32 {
         let clear = true
         for end in [-z, z] {
-            let gaps = bumper_gaps(x, radius)
-            for i in 0..gaps + 1 {
-                let side = x * (2.0 * i.to_f32() / gaps.to_f32() - 1.0)
-                let at = v.at.plus(v.turn.apply(vec3(side, v.size.y * 0.5, end)))
-                let free = slide_on(at, radius, Vec3 {}, Vec3 {}, solids, land)
-                let out = free.middle.minus(at)
-                if !free.bumped || out.length() < 0.0001 { continue }
-                v.at = v.at.plus(out)
-                clear = false
+            for row in 0..rows + 1 {
+                let height = low + (v.size.y - radius - low) * row.to_f32() / rows.to_f32()
+                for i in 0..gaps + 1 {
+                    let side = x * (2.0 * i.to_f32() / gaps.to_f32() - 1.0)
+                    let at = v.at.plus(v.turn.apply(vec3(side, height, end)))
+                    let free = slide_on(at, radius, Vec3 {}, Vec3 {}, solids, land)
+                    let out = free.middle.minus(at)
+                    if !free.bumped || out.length() < 0.0001 { continue }
+                    v.at = v.at.plus(out)
+                    clear = false
+                }
             }
         }
         if clear { return true }
@@ -176,15 +182,18 @@ priv fn Vehicle.bump<G: Ground>(v: Vehicle, from: Vec3, go: Vec3, solids: [Solid
     let radius = v.size.x.min(v.size.z).min(v.size.y) * 0.2
     let best: Option<Hit> = .None
     let (x, z) = (v.size.x * 0.5 - radius, v.size.z * 0.5 - radius)
+    let (gaps, rows, low) = bumper_grid(v.size, radius)
     for end in [-z, z] {
-        let gaps = bumper_gaps(x, radius)
-        for i in 0..gaps + 1 {
-            let side = x * (2.0 * i.to_f32() / gaps.to_f32() - 1.0)
-            let at = from.plus(v.turn.apply(vec3(side, v.size.y * 0.5, end)))
-            let .Some(h) = road_hit(ray(at, go), radius, dist, solids, land) else { continue }
-            if h.normal.y > GROUND_NORMAL || h.normal.dot(go) >= 0.0 { continue }
-            if best is .Some(b) { if b.far <= h.far { continue } }
-            best = .Some(h)
+        for row in 0..rows + 1 {
+            let height = low + (v.size.y - radius - low) * row.to_f32() / rows.to_f32()
+            for i in 0..gaps + 1 {
+                let side = x * (2.0 * i.to_f32() / gaps.to_f32() - 1.0)
+                let at = from.plus(v.turn.apply(vec3(side, height, end)))
+                let .Some(h) = road_hit(ray(at, go), radius, dist, solids, land) else { continue }
+                if h.normal.y > GROUND_NORMAL || h.normal.dot(go) >= 0.0 { continue }
+                if best is .Some(b) { if b.far <= h.far { continue } }
+                best = .Some(h)
+            }
         }
     }
     best
@@ -243,16 +252,18 @@ pub fn Vehicle.step_on<G: Ground>(mut v: Vehicle, throttle: f32, steer: f32, han
     if v.bump(v.at, go, solids, land) is .Some(h) {
         let first = go.unit().times(h.far)
         // Sliding along one wall can meet another before the step ends.
-        let rest = go.minus(first).on_plane(h.normal)
+        // The road stops a grounded car sliding down under the edge of a low beam.
+        let normal = if v.grounded && h.normal.dot(up) < 0.0 { h.normal.on_plane(up).unit_or(h.normal) } else { h.normal }
+        let rest = go.minus(first).on_plane(normal)
         if v.bump(v.at.plus(first), rest, solids, land) is .Some(other) {
             rest = rest.unit().times(other.far)
             v.velocity = v.velocity.on_plane(other.normal)
         }
         go = first.plus(rest)
         hit = VehicleHit { bumped: true, impact_speed: (-v.velocity.dot(h.normal)).max(0.0), at: h.at, normal: h.normal }
-        v.velocity = v.velocity.on_plane(h.normal)
+        v.velocity = v.velocity.on_plane(normal)
     }
-    let radius = v.size.x.min(v.size.z) * 0.45
+    let radius = (v.size.x.min(v.size.z) * 0.45).min(v.size.y * 0.5)
     let lift = UP.times(radius / up.y)
     // The walker treats an upward velocity as a jump. Wheels on a ramp are still on the ground.
     let speed_in = if v.grounded { v.velocity.level() } else { v.velocity }
