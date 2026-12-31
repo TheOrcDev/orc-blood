@@ -11,6 +11,7 @@ const COMMANDS = {
   new: ['begin a game from a starter', async () => { const m = await import('./new.mjs'); return { run: m.create, help: m.help }; }],
   check: ['is anything wrong?', async () => { const m = await import('./check.mjs'); return { run: m.check, help: m.help }; }],
   see: ['what does it look like?', async () => { const m = await import('./see.mjs'); return { run: m.see, help: m.help }; }],
+  sense: ['what does the player have before them, in words?', async () => { const m = await import('./sense.mjs'); return { run: m.sense, help: m.help }; }],
   play: ['does it play as it should?', async () => { const m = await import('./play.mjs'); return { run: m.play, help: m.help }; }],
   speed: ['how fast is it on this computer?', async () => { const m = await import('./speed.mjs'); return { run: m.speed, help: m.help }; }],
   sound: ['what are its sounds like?', async () => { const m = await import('./sound.mjs'); return { run: m.sound, help: m.help }; }],

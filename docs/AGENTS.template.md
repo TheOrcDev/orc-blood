@@ -18,6 +18,8 @@ orc see --from 0,20,30 --to 0,0,0        # free camera shot (never changes game 
 orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6   # several moments and cameras: ONE run, one browser start; review a scene like this
 orc see win --at 9s --match ../target.jpg  # how far the mood is from a photo or film picture that the person likes, in numbers, and which setting moves it (engine/docs/looks.md, "A target look")
 orc see win --film --for 5s --level low  # a film; says how long it takes, and what is there stays playable when it is ended early
+orc sense [win] [--at 6s] [--map] [--find NAME]  # in words, without a browser: what the player has before them, how far, which way, behind what, in which state
+orc sense walk --do "look round" --do "go birch" --do "open cellar door"  # goes on with the player's own keys, says what changed, and writes it down as plays/walk.play
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
 orc make NAME [--draft]                  # models/NAME.blood, a shape as formulas -> assets/NAME.glb, and orc model on it; never on a stranger's game; engine/docs/models.md
