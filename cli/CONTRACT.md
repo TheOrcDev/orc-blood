@@ -100,8 +100,10 @@ The tools look whether they are there.
 | `orc_heard(h, out: [u8]) -> u32` | What the last step asked to be heard. It stays until the next step, and reading it changes nothing |
 | `orc_save(h, out: [u8]) -> u32` | What is to be there again at the next visit, see below. Nothing when there is nothing to keep. Reading it changes nothing |
 | `orc_load(h, bytes: [u8]) -> u32` | The same back, once, before the first step. 1: taken. 0: refused, and then the host goes on with a new game that hears nothing of it |
+| `orc_asks(h, out: [u8]) -> u32` | What the game wants from outside, see "Words from outside". Nothing when it wants nothing. Reading it changes nothing |
+| `orc_tell(h, text: [u8])` | Words from outside, between two steps. They are an input of the step that follows |
 
-A game has all three for sound or none of them. One without is silent. It has both for saves or neither.
+A game has all three for sound or none of them. One without is silent. It has both for saves or neither, and both for words from outside.
 
 ### Sound
 
@@ -162,6 +164,20 @@ end 2
 - Of several tabs with the same game only one goes on keeping: as soon as another has written, a page stops, says so and offers to go on from there.
 - With `"link": true` Controls has a button that copies the player's progress as a link: the page's address and `#save=` with the save's name and the save, packed with gzip, in base64url, 30,000 signs at most. What stands behind a `#` goes to no server. Whoever opens it is asked whether to look at it (nothing is kept meanwhile), to take it over (their own lies under `orc save three-moons before`, and Controls brings it back), or to play their own game. **It may be written by a stranger:** the page limits what it unpacks to, tries it in a game of its own first, and takes it out of the address before that. `orc_load` has the last word, as with any save.
 - `?seed=` begins that game from its beginning: nothing is read and nothing written. The tools never read or write one, so plays stay the same.
+
+### Words from outside
+
+For people in a game who talk (`kit/talk.blood`). The game never reaches out itself. After each step the host reads `orc_asks`, one question a line, 16 at most:
+
+```json
+{"who": "baker", "id": 3, "moment": "bread", "said": "Any bread left?", "line": "One loaf.", "knows": ["paid"]}
+```
+
+- `who`, `moment` and each of `knows` are names: 1 to 64 letters, digits, `_` and `.`. `id` is the number of the question. `said` is what the player said, `line` what the person says without a voice.
+- The same line means the same question: the host asks it once. When it is gone, nobody waits for its answer any more, and what still comes reaches nobody.
+- An answer goes in just before a step, once: `orc_tell` with `answer WHO ID WORDS`, on one line. Without words there is nothing to say, and the game takes its own line. The game trusts none of it, and passes over what is late or not meant for it. In the kit the two are `kit.Game.asks` and `kit.Game.told`; `told()` in `cli/web/game.js` is something else, the numbers that plays read.
+- `wrong WHY` never comes to the host: the kit makes a sentence of it for `orc_problem`.
+- Who answers is the host's affair. The tools have a pretended voice, which answers 60 steps after the question with the game's own line and "(pretended)", so a play is the same every time. `voice silent` in a play lets nobody answer, and `tell answer WHO ID WORDS` is then an answer of its own. On a published page nobody speaks, and each question gets an answer without words at once.
 
 ### Text, boxes, icons and images
 

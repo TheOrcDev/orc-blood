@@ -12,9 +12,12 @@
 //     until state = won within 60s hold thrust     plays on until it is true; a fail when it never is
 //     expect score >= 3                            is it true now?
 //     expect sound.pass >= 3                       how often a sound was begun so far
+//     voice silent                                 nobody speaks for the people who talk; `pretend`, without this line, is a pretended voice
+//     tell answer baker 2 One loaf.                words from outside before the next step: an answer to the baker's second question
 //     see [LABEL]                                  render checkpoint at this step during orc check
 //     see at TIME [LABEL]                          render checkpoint at TIME during orc check
 import { GameError, STEPS } from './game.js';
+import { VOICES } from './voice.js';
 
 const OPS = { '=': (a, b) => a === b, '!=': (a, b) => a !== b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b };
 export const LEVELS = { low: 0, medium: 1, high: 2 };
@@ -29,7 +32,7 @@ const number = (word) => (/^[-+]?\d+(\.\d+)?$/.test(word ?? '') ? Number(word) :
 
 /** Text to { seed, level, scene, orders, wrong }. `wrong` has { line, what, fix } for each line that can't be read. */
 export function readPlay(text) {
-  const play = { seed: 1n, level: 1, scene: null, orders: [], wrong: [] };
+  const play = { seed: 1n, level: 1, scene: null, voice: 'pretend', orders: [], wrong: [] };
   text.split(/\r?\n/).forEach((raw, k) => {
     const line = k + 1, said = raw.replace(/(^|\s)#.*$/, '').trim();
     if (!said) return;
@@ -75,6 +78,16 @@ export function readPlay(text) {
         play.scene = name;
         return;
       }
+      case 'voice':
+        if (w.length !== 2 || !Object.hasOwn(VOICES, w[1])) return no(`a voice is ${Object.keys(VOICES).join(', ').replace(/, (\w+)$/, ' or $1')}`, 'For example: voice silent');
+        if (play.orders.length) return no('the voice comes too late', 'Put it above the first step.');
+        play.voice = w[1];
+        return;
+      case 'tell':
+        order.text = said.slice(4).trim();
+        if (!/^answer [A-Za-z0-9_.]+ \d+( |$)/.test(order.text)) return no(`can't read "${said}"`, 'Write: tell answer WHO NUMBER WORDS. Without words the person says the written line.');
+        if (play.voice !== 'silent') return no('the pretended voice would answer, too', 'Write above the first step: voice silent');
+        break;
       case 'hold': case 'wait': {
         const at = w[0] === 'hold' ? 2 : 1;
         if (w[0] === 'hold') order.held = (w[1] ?? '').split('+');
@@ -121,7 +134,7 @@ export function readPlay(text) {
         order.label = w[1];
         break;
       }
-      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, scene, hold, wait, tap, until, expect and see.');
+      default: return no(`there is no order "${w[0]}"`, 'The orders are seed, level, scene, voice, hold, wait, tap, until, expect, tell and see.');
     }
     play.orders.push(order);
   });
@@ -137,6 +150,8 @@ export class Player {
     this.play = play;
     this.judged = [];
     this.sees = [];
+    this.tells = [];     // words from outside since the last step, for a second game that plays along
+    if (play.voice) game.speaks(play.voice);
     this.point = [0, 0];
     this.order = 0;
     this.gone = 0;       // steps of this order that are done
@@ -158,6 +173,12 @@ export class Player {
       const o = this.play.orders[this.order], now = () => this.game.told();
       if (o.kind === 'see') {
         this.sees.push({ line: o.line, step: o.at ?? this.game.steps, ...(o.label && { label: o.label }), ...(o.at !== undefined && { at: true }) });
+        continue;
+      }
+      if (o.kind === 'tell') {
+        if (!this.game.talks) throw Object.assign(new GameError('nobody in this game talks', 'Its engine is older than `tell`: orc upgrade.', 'play'), { line: o.line });
+        this.game.tell(o.text);
+        this.tells.push(o.text);
         continue;
       }
       if (o.kind === 'expect' || o.kind === 'until') {
@@ -189,7 +210,7 @@ export class Player {
 }
 
 /** How many steps a play has, if every `until` takes its whole time. */
-export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' || o.kind === 'see' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
+export const longest = (play) => play.orders.reduce((n, o) => n + (o.kind === 'expect' || o.kind === 'see' || o.kind === 'tell' ? 0 : o.kind === 'tap' ? 2 : o.steps), 0);
 
 /** Steps that were taken, as a play that does the same. `inputs`: what each step got. */
 export function writePlay(game, inputs, { seed, level, scene = null, title, last }) {

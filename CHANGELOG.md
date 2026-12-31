@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `kit.Talk` is for people who talk. `g.baker.ask("bread", "Any bread left?", "One loaf.")` asks, `g.baker.says()` gives the answer. Each answer has a written line, and a voice from outside may say it in other words. For now that voice only pretends, in `orc open`, `orc play` and `orc see`, without a key, the net or money; a published game says the written lines. New in `kit.Game` are `told` and `asks`, in a play `voice silent` and `tell answer ..`, and in the contract `orc_tell` and `orc_asks` (`engine/kit/README.md`, "People who talk"). A game without them notices nothing.
+
 ## 0.9.0 (2026-12-31)
 
 ### Breaks

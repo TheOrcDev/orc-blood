@@ -53,6 +53,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
+| `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
@@ -264,6 +265,31 @@ let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
 
 - Whoever turns the dial past a number goes round once more: the last turn has to be the right way. A slower dial, `i.axis(LEFT, RIGHT) * 0.5`, is easier to stop.
 - `dial.closeness` says how far the next number is, for a click or a tremble that lets a player feel it. The drawing shows neither that nor where the lockpick would open the lock. `pin.picks_left` is 0 when all are broken.
+
+## People who talk
+
+A person has a written line for each answer, and that line is what the game stands on. A voice from outside may say it in other words. If there is none, or it is late, the written line is said, so every game with people can be played by everybody. Until now there is only a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A published game has the written lines.
+
+```blood
+// in the game: `baker: kit.Talk`, and in `start`: `baker: kit.talk("baker")`
+// in `step`
+if i.pressed(ASK) { g.baker.ask("bread", "Is there any bread left?", "One loaf. It is yesterday's.") }
+g.baker.step()                                               // once in every step, after `ask`
+if g.baker.says() is .Some(line) { g.shown = line }          // the answer, in the one step in which it comes
+
+// in `impl kit.Game for Play`; without these two no voice hears the question
+fn told(mut g: Self, text: str) { g.baker.told(text) }
+fn asks(g: Self) -> str { g.baker.question() }
+```
+
+- **The game decides, the voice only finds the words.** What an answer changes, a door that opens or a price, belongs beside `ask`, where you know it. Never read it out of the line that comes back: with another voice, or with none, it is another one.
+- `ask(moment, said, line)`: the moment's name, what the player says, and the written line. The line can't be left out: without it the game stops and says so. `said` is cut after 200 letters, and a line may have 600.
+- An answer takes 0.7 seconds at least and 9 at most. While `g.baker.waiting()` is true let the person do something: look up, wipe the counter. Whoever asks again meanwhile gets the answer to the new question only.
+- `g.baker.line()` is the last answer until the next one comes, for a line that stays on the screen. Give it room: a voice may say more than you did.
+- `g.baker.remember("paid")` is something that the person knows from now on, eight things at most, and `forget` takes it back.
+- **Several people:** each has a name and a `kit.Talk` of their own. Call `told` of each, and put what they ask one behind the other: `"${g.baker.question()}${g.smith.question()}"`.
+- **Saves:** `g.baker.save("baker", mut s)` and `g.baker.load("baker", s)`, also in the middle of a question, which is then asked again.
+- **Plays:** the pretended voice answers after a second, and so a play is the same every time. `voice silent` at the top of a play lets nobody answer, and then `tell answer baker 1 Two loaves today.` is the answer to the baker's first question, `tell answer baker 1` one without words. Try both: a game has to be good with the written lines alone. No rule may hang on `g.baker.voiced()`, which says whether the last line came from a voice.
 
 ## A bag with a grid
 

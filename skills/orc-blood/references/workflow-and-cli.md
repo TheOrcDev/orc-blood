@@ -53,6 +53,7 @@ Runs `.play` scripts twice to verify determinism and checks every `expect` line.
 # comments start with #
 seed 7
 level medium                            # low, medium (default) or high
+voice silent                            # nobody answers for people who talk (kit.Talk); without this line a pretended voice does
 wait 2s                                 # 60 steps = 1s (60 and 1s are equal)
 tap restart                             # press an action for 1 step, release for 1
 hold ahead+right 60                     # hold one or more actions
@@ -62,6 +63,7 @@ until state = won within 60s hold ahead # hold until condition holds or timeout
 expect state = won
 expect score >= 3
 expect sound.pass >= 3                  # how many times sound "pass" started
+tell answer baker 1 One loaf.           # with voice silent: the answer to the baker's first question
 see mid                                 # render checkpoint at this step during orc check
 see at 3s finish                        # render checkpoint at 3s during orc check
 ```

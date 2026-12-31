@@ -1,0 +1,133 @@
+/// People who talk: the written line, a voice, what is late, and a question that a save is made in.
+namespace kit
+
+priv fn asked_baker() -> Talk {
+    let t = talk("baker")
+    t.ask("bread", "Any bread left?", "One loaf.")
+    t
+}
+/// So many steps, and the first line that was said in them with the step it came in.
+priv fn Talk.runs(mut t: Talk, steps: u32) -> Option<(u32, str)> {
+    let found: Option<(u32, str)> = .None
+    for n in 1..=steps {
+        t.step()
+        if t.says() is .Some(line) { if found.is_none() { found = .Some((n, line)) } }
+    }
+    found
+}
+priv fn save_of(t: Talk) -> str {
+    let s = Save.new(1)
+    t.save("b", mut s)
+    s.whole()
+}
+priv fn talk_from(text: str) -> Talk {
+    let t = talk("baker")
+    let .Some(saved) = read_save(std.bytes.of_str(text), 1) else { return t }
+    t.load("b", saved)
+    t
+}
+
+test "nobody answers: the written line comes after nine seconds, once" {
+    let t = asked_baker()
+    assert t.waiting() && t.line().is_empty()
+    assert t.runs(1000) == .Some((540, "One loaf."))
+    assert !t.waiting() && t.says().is_none() && !t.voiced()
+    assert t.line() == "One loaf."
+}
+test "a voice says it in other words, and never at once" {
+    let t = asked_baker()
+    t.told("answer baker 1 A loaf, if you like it hard.")
+    assert t.question().is_empty()
+    assert t.runs(100) == .Some((42, "A loaf, if you like it hard."))
+    assert t.voiced()
+    t = asked_baker()
+    assert t.runs(99).is_none()
+    t.told("answer baker 1 Later.")
+    assert t.runs(1) == .Some((1, "Later."))
+}
+test "a voice with nothing to say brings the written line without the wait" {
+    for text in ["answer baker 1", "answer baker 1 ", "answer baker 1 \n\t "] {
+        let t = asked_baker()
+        t.told(text)
+        assert t.runs(600) == .Some((42, "One loaf."))
+        assert !t.voiced()
+    }
+}
+test "what is late, meant for somebody else or no answer is passed over" {
+    let t = asked_baker()
+    t.ask("price", "How much?", "Two coins.")
+    for text in ["answer baker 1 Old.", "answer smith 2 Iron.", "answer baker 3 Soon.", "answer baker", "answer", "", "baker 2 No.", "answer baker 02 No."] { t.told(text) }
+    assert t.runs(539).is_none()
+    t.told("answer baker 2 Three.")
+    t.told("answer baker 2 Four.")
+    assert t.runs(1) == .Some((1, "Three."))
+    // and after it was said
+    t.told("answer baker 2 Five.")
+    assert t.runs(600).is_none() && t.line() == "Three."
+}
+test "signs that can't be seen don't get in, and an endless answer counts as none" {
+    let t = asked_baker()
+    t.told("answer baker 1 One\nloaf\u{202e} now.")
+    assert t.runs(42) == .Some((42, "One loaf  now."))
+    t = asked_baker()
+    t.told("answer baker 1 ${std.text.repeat("a", 601)}")
+    assert t.runs(42) == .Some((42, "One loaf."))
+    t = asked_baker()
+    t.told("answer baker 1 ${std.text.repeat("ü", 600)}")
+    assert t.runs(42) == .Some((42, std.text.repeat("ü", 600)))
+}
+test "what is asked for stands on one line, and stays the same while it waits" {
+    let t = asked_baker()
+    t.remember("paid") ; t.remember("rude") ; t.remember("paid") ; t.forget("rude")
+    let text = t.question()
+    assert std.text.trim(text) == r#"{"who":"baker","id":1,"moment":"bread","said":"Any bread left?","line":"One loaf.","knows":["paid"]}"# && text.ends_with("\n")
+    assert t.runs(100).is_none()
+    assert t.question() == text
+    t.ask("bread", "He said \"bread\"\n${std.text.repeat("x", 300)}", "No.")
+    assert t.question().contains("\"id\":2") && t.question().contains("He said \\\"bread\\\" xxx") && t.question().split("\n").len() == 2
+    assert t.said.char_count() == 200
+}
+test "what is wrong is told, and the first thing first" {
+    assert talk("the baker").question().starts_with("wrong The name of a person")
+    let t = talk("baker")
+    t.ask("bread", "Any?", " \n")
+    t.ask("no such name", "Any?", "None.")
+    assert t.question().starts_with("wrong baker.ask(\"bread\", ..) has no written line.")
+    t = talk("baker")
+    t.ask("bread", "", std.text.repeat("a", 601))
+    assert t.question().contains("has 601 letters, and 600 is the most")
+    t = talk("baker")
+    for i in 0..9u64 { t.remember("thing.$i") }
+    assert t.question().contains("\"thing.8\" is one more")
+}
+test "a save in the middle of a question goes on where it was" {
+    for at in [0u32, 41, 42, 300, 539] {
+        let one = asked_baker()
+        one.remember("paid")
+        let _ = one.runs(at)
+        let two = talk_from(save_of(one))
+        assert two == one
+        assert two.question() == one.question()
+        two.told("answer baker 1 Here.")
+        one.told("answer baker 1 Here.")
+        assert two.runs(60) == one.runs(60) && two.line() == "Here."
+    }
+}
+test "an answer that came before its breath was over is in the save, too" {
+    let one = asked_baker()
+    let _ = one.runs(10)
+    one.told("answer baker 1 Here.")
+    let two = talk_from(save_of(one))
+    assert two == one && two.question().is_empty()
+    assert two.runs(60) == .Some((32, "Here."))
+    let three = talk_from(save_of(two))
+    assert three.runs(600).is_none() && three.line() == "Here." && three.voiced()
+}
+test "a save that isn't whole changes nothing" {
+    let text = save_of(asked_baker())
+    let fresh = talk("baker")
+    for (from, to) in [("b.id 1", "b.id -1"), ("b.waits true", "b.waits 1"), ("b.since 0", "b.since 541"), ("b.moment bread", "b.moment no name"), ("b.written One loaf.", "b.written "), ("b.voiced false", "b.voice false"), ("b.knows ", "b.knows a  b"), ("b.knows ", "b.knows a a")] {
+        assert text.contains(from)
+        assert talk_from(std.text.replace(text, from, to)) == fresh
+    }
+}

@@ -112,7 +112,8 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
   // Named scenes are only open to orc tools (Stage) and orc open; published pages ignore ?scene= even with ?tool.
   const scene = dev ? (params.get('scene') || null) : null;
-  const anew = () => new Game(module, { seed, level, scene });
+  // Online nobody speaks for a game's people yet, and they say their written lines.
+  const anew = () => new Game(module, { seed, level, scene, voice: dev ? 'pretend' : 'none' });
   let game = anew();
   // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
   const { saves, link } = game.about;

@@ -32,6 +32,11 @@ pub trait Game {
     /// The same back, once, after `start` and before the first step. Each value is read with its limits, for a save is never to be trusted.
     /// `false`: it is of no use, and the game begins as if there were none.
     fn load(mut g: Self, s: Saved) -> bool { false }
+    /// Words from outside, between two steps, for the people who talk: `g.baker.told(text)`. They are an input like a key, and a written
+    /// play can have them too (`tell ..`). Never trust them. See `kit.Talk`.
+    fn told(mut g: Self, _text: str) {}
+    /// What the game wants from outside: `g.baker.question()`. "" for nothing.
+    fn asks(g: Self) -> str { "" }
     /// Named scenes for looking, measuring and testing: `["crowd", "boss", "full bag"]`.
     fn scenes() -> Vec<str> { [] }
     /// Sets up a named scene once, right after `start`, before the first step.
@@ -379,6 +384,18 @@ pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
     r.game.step(Input { now: input, before: r.before }, mut r.sound)
     r.before = now.held
     r.steps += 1
+}
+/// Words from outside. More than 4000 bytes, or what isn't text, never reaches the game.
+pub fn Run.told<G: Game>(mut r: Run<G>, bytes: [u8]) {
+    if bytes.len() > 4000 { return }
+    if (try std.text.from_utf8_slice(bytes)) is .Ok(text) { r.game.told(text) }
+}
+/// What the game wants from outside, one JSON a line. `wrong WHY` is told by `problem` from now on.
+pub fn Run.asks<G: Game>(mut r: Run<G>) -> str {
+    let text = r.game.asks()
+    if text.is_empty() { return text }
+    for line in text.split("\n") { if line.starts_with("wrong ") { r.note(std.text.replace(line, "wrong ", "")) ; return "" } }
+    text
 }
 /// The first thing that went wrong counts, the others come from it.
 priv fn Run.note<G: Game>(mut r: Run<G>, why: str) {

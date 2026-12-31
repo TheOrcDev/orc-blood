@@ -3,12 +3,13 @@
 import { standard } from './controls.js';
 import { readExtras } from './heard.js';
 import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
+import { Talks, VOICES } from './voice.js';
 
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_calm', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load'];
-const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save']];
+export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_calm', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load', 'orc_tell', 'orc_asks'];
+const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save'], ['orc_tell', 'orc_asks'], ['orc_asks', 'orc_tell']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
 const STATES = ['playing', 'won', 'lost', 'menu'];
@@ -346,7 +347,8 @@ export const WAITING = 24e6;
 
 /** A running game. */
 export class Game {
-  constructor(module, { seed = 1n, level = 1, scene = null } = {}) {
+  /** `voice`: who speaks for its people, a name of VOICES. The tools only pretend, so nothing they do needs a key, the net or money. */
+  constructor(module, { seed = 1n, level = 1, scene = null, voice = 'pretend' } = {}) {
     const wrong = lacks(module);
     if (wrong.length) throw new GameError(wrong[0].what, wrong[0].fix);
     this.module = module;
@@ -370,6 +372,7 @@ export class Game {
       this.scene = scene;
     }
     this.steps = 0;
+    this.speaks(voice);
     this.wanted = 0;
     this.files = [];
     this.loadedFiles = [];
@@ -396,8 +399,10 @@ export class Game {
     return bits;
   }
   step({ held, look, point, wheel } = NOTHING) {
+    this.talks?.before();
     this.i.call('orc_step', this.h, held, look[0], look[1], point[0], point[1], wheel);
     this.steps += 1;
+    try { this.talks?.after(); } catch (e) { if (e instanceof GameError) throw e; throw new GameError(e.message, 'Hand on what `asks` of each kit.Talk gives, one behind the other, and nothing else. See "Words from outside" in CONTRACT.md.'); }
     if (this.i.has('orc_heard')) this.listen();
   }
   /** The same as `heard`, asked for again: it stays until the next step. */
@@ -443,6 +448,15 @@ export class Game {
     return { ...own, ...Object.fromEntries(Object.entries(this.begun).map(([k, n]) => [`sound.${k}`, n])) };
   }
   problem() { return this.i.text('orc_problem', this.h); }
+  /** From now on this voice speaks for the people in it. What the one before was asked is asked again. */
+  speaks(voice) {
+    if (!Object.hasOwn(VOICES, voice)) throw new GameError(`there is no voice called ${voice}`, `There are: ${Object.keys(VOICES).join(', ')}.`);
+    this.talks?.end();
+    this.talks = this.i.has('orc_asks') ? new Talks(this, VOICES[voice]) : null;
+  }
+  /** Words from outside, for the next step, and what the game wants from there. */
+  tell(text) { this.i.send('orc_tell', new TextEncoder().encode(text), this.h); }
+  asks() { return this.i.text('orc_asks', this.h); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   /** Optional JSON stats from the last draw (for `orc see`), or null when absent or empty. */
   drawStats() {
