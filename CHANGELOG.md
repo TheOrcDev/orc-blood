@@ -10,15 +10,25 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- A painted sky in one line: `.sky("evening.jpg")` in `about` shows a picture that the game brings, and `p.haze` fades into its colours at the horizon. `p.painted` turns, exchanges, brightens or fades it. It doesn't change with `p.daylight` (`engine/kit/README.md`, "A painted sky"). A game without one looks the same, point for point.
-- `kit.HingeDoor` swings away from the visitor, takes a key or a kick and keeps the collision box on its hinge.
 - `orc move` takes a `.glb` without a skeleton, too: `points` in the lines, as in `orc make`, say where its joints go, and orc gives the skin its weights. It draws the model over a grid in metres to read the points from, and turns, scales and grounds it when `fn still` says so. See "A still file" in the models guide. Files with a skeleton come out as before, byte for byte.
+- `Picture.bar_at` places a bar over a point in the world and keeps it clear of names and other bars.
 
 ### Mended
 
 - `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
 - `orc model` and `orc move` no longer say that skin folds over where it doesn't: that came for figures whose skin lies turned in the file, as many programs write it, and a real fold could be missed there.
-- Every game loads faster: its program no longer carries a decoder for WebP that nothing could use. The arena's is 740 KB packed instead of 973. Models hold PNG and JPEG as before, with the same pictures to the byte, and one with WebP pictures is refused with the same words. A PNG inside a model takes about 7% longer to unpack and up to 9 MB more memory for a moment. `orc upgrade` brings it; nothing to change in `game/`.
+
+## 0.8.0 (2026-12-31)
+
+### New
+
+- `kit.Panel3d` draws buttons on a sign and lets a player aim at them or move focus with keys.
+- A painted sky in one line: `.sky("evening.jpg")` in `about` shows a picture that the game brings, and `p.haze` fades into its colours at the horizon. `p.painted` turns, exchanges, brightens or fades it. It doesn't change with `p.daylight` (`engine/kit/README.md`, "A painted sky"). A game without one looks the same, point for point.
+- `kit.HingeDoor` swings away from the visitor, takes a key or a kick and keeps the collision box on its hinge.
+
+### Mended
+
+- Every game has less to download: its program no longer carries a decoder for WebP that nothing could use. The arena's is about 750 KB packed instead of 970. Models hold PNG and JPEG as before, with the same pictures to the byte, and one with WebP pictures is refused with the same words. A PNG inside a model takes about 7% longer to unpack and up to 9 MB more memory for a moment. `orc upgrade` brings it; nothing to change in `game/`.
 - A picture no longer asks the memory for a list for each thing in it. With 61 things it was about 184 requests a picture and is now 118, and with 600 boxes 147. The pictures stay the same. Nothing to change in `game/`.
 
 ## 0.7.0 (2026-12-31)

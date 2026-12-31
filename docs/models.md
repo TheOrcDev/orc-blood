@@ -232,7 +232,7 @@ impl carve.Moves for Hero {
 
 A model that only stands there gets its skeleton, its skin weights and its movements from one file, and no other program is needed. The lines are those of `orc make`, with `points`.
 
-1. **See where its body is.** `orc move wolf --onto art/source/wolf.glb`, with no `models/wolf.blood` yet, moves nothing and says so. It draws `.orc/see/points-wolf.png`: the model from its side, from the front and from above, over a grid with numbers.
+1. **See where its body is.** `orc move wolf --onto art/source/wolf.glb`, with no `models/NAME.blood` for it yet, moves nothing and says so. It draws `.orc/see/points-wolf.png`: the model from its side, from the front and from above, over a grid with numbers.
 2. **Say how it stands**, if that isn't right: `faces` is where its front looks in the file (`"+z"`, `"-z"`, `"+x"` or `"-x"`), `tall` how many metres high it is to be. orc turns it, makes it larger or smaller evenly and stands it on the ground. **The points are metres after that**, so settle these two first, run `orc move` once more and read the points from the new picture. Whoever changes one of them later has to find all points anew.
 3. **Write the lines** and run the same command. The picture now shows every joint with a number, and orc lists their names and places. Points belong in the middle of the body, not on its skin; orc names those that lie outside, and refuses the figure when most of them do. Correct and run it again until each sits where the animal bends.
 4. **Look at the clip sheet**, not only at the verdict. `orc` says FAIL to a figure that is torn to pieces, and names skin that is stretched, squeezed or folded. What only looks odd it can't see: the list below.
