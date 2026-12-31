@@ -141,27 +141,41 @@ priv fn Vehicle.drive(mut v: Vehicle, gas: f32, steer: f32, handbrake: bool, up:
     v.velocity = plane.minus(UP.times(plane.dot(up) / up.y))
 }
 
-// Cover each end from just above a low kerb to the roof. Bound both counts for unusual shapes.
-priv fn bumper_grid(size: Vec3, radius: f32) -> (u32, u32, f32) {
+// Cover the ends and sides from just above a low kerb to the roof.
+// Bound the work even when a game gives one side a huge length.
+priv fn bumper_gaps(span: f32, radius: f32) -> u32 {
+    (span / (1.4 * radius)).ceil().clamp(1.0, 64.0).to_u32()
+}
+
+priv fn bumper_grid(size: Vec3, radius: f32) -> (u32, u32, u32, f32) {
     let low = (radius + 0.4).min(size.y * 0.5)
-    let across = ((size.x - 2.0 * radius) / (1.4 * radius)).ceil().clamp(2.0, 32.0)
-    let up = ((size.y - radius - low) / (1.4 * radius)).ceil().clamp(1.0, 32.0)
-    (across.to_u32(), up.to_u32(), low)
+    let rows = bumper_gaps(size.y - radius - low, radius)
+    let across = bumper_gaps(size.x - 2.0 * radius, radius)
+    let along = bumper_gaps(size.z - 2.0 * radius, radius)
+    (across, along, rows, low)
+}
+
+// Each half runs across one end and along one side. Count each corner once.
+priv fn bumper_point(x: f32, z: f32, across: u32, along: u32, i: u32, sign: f32, height: f32) -> Vec3 {
+    if i <= across {
+        return vec3(x * (2.0 * i.to_f32() / across.to_f32() - 1.0), height, sign * z)
+    }
+    vec3(sign * x, height, z * (2.0 * (i - across).to_f32() / along.to_f32() - 1.0))
 }
 
 // A turn sweeps the ends of the car sideways, even at a crawl. Keep the old pose if both ends are pinned.
 priv fn Vehicle.room_to_turn<G: Ground>(mut v: Vehicle, solids: [Solid], land: G) -> bool {
     let radius = v.size.x.min(v.size.z).min(v.size.y) * 0.2
     let (x, z) = (v.size.x * 0.5 - radius, v.size.z * 0.5 - radius)
-    let (gaps, rows, low) = bumper_grid(v.size, radius)
+    let (across, along, rows, low) = bumper_grid(v.size, radius)
     for _ in 0..3u32 {
         let clear = true
-        for end in [-z, z] {
+        for sign in [-1.0f32, 1.0] {
             for row in 0..rows + 1 {
                 let height = low + (v.size.y - radius - low) * row.to_f32() / rows.to_f32()
-                for i in 0..gaps + 1 {
-                    let side = x * (2.0 * i.to_f32() / gaps.to_f32() - 1.0)
-                    let at = v.at.plus(v.turn.apply(vec3(side, height, end)))
+                for i in 0..across + along {
+                    let point = bumper_point(x, z, across, along, i, sign, height)
+                    let at = v.at.plus(v.turn.apply(point))
                     let free = slide_on(at, radius, Vec3 {}, Vec3 {}, solids, land)
                     let out = free.middle.minus(at)
                     if !free.bumped || out.length() < 0.0001 { continue }
@@ -175,20 +189,20 @@ priv fn Vehicle.room_to_turn<G: Ground>(mut v: Vehicle, solids: [Solid], land: G
     false
 }
 
-// The body's ball stops its middle. Sweep the bumpers too, before the nose or tail can cross a thin wall.
+// Sweep the whole rim. A sliding car can meet a post between its wheels.
 priv fn Vehicle.bump<G: Ground>(v: Vehicle, from: Vec3, go: Vec3, solids: [Solid], land: G) -> Option<Hit> {
     let dist = go.length()
     if dist < 0.000001 { return .None }
     let radius = v.size.x.min(v.size.z).min(v.size.y) * 0.2
     let best: Option<Hit> = .None
     let (x, z) = (v.size.x * 0.5 - radius, v.size.z * 0.5 - radius)
-    let (gaps, rows, low) = bumper_grid(v.size, radius)
-    for end in [-z, z] {
+    let (across, along, rows, low) = bumper_grid(v.size, radius)
+    for sign in [-1.0f32, 1.0] {
         for row in 0..rows + 1 {
             let height = low + (v.size.y - radius - low) * row.to_f32() / rows.to_f32()
-            for i in 0..gaps + 1 {
-                let side = x * (2.0 * i.to_f32() / gaps.to_f32() - 1.0)
-                let at = from.plus(v.turn.apply(vec3(side, height, end)))
+            for i in 0..across + along {
+                let point = bumper_point(x, z, across, along, i, sign, height)
+                let at = from.plus(v.turn.apply(point))
                 let .Some(h) = road_hit(ray(at, go), radius, dist, solids, land) else { continue }
                 if h.normal.y > GROUND_NORMAL || h.normal.dot(go) >= 0.0 { continue }
                 if best is .Some(b) { if b.far <= h.far { continue } }

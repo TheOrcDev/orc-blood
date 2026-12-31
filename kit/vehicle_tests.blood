@@ -170,3 +170,35 @@ test "vehicle stops at the nose for a low beam and fits under a higher one" {
         }
     }
 }
+
+test "vehicle meets a post along the side even in a handbrake slide" {
+    for size in [vec3(1.9, 1.3, 4.2), vec3(2.5, 3.2, 7.0)] {
+        let half = size.x * 0.5
+        for part in [0.0f32, 0.25, 0.45] {
+            let v = vehicle(Vec3 {}, size)
+            let post = block(vec3(half + 1.0, 2.0, size.z * part), vec3(0.2, 4.0, 0.2))
+            let met = false
+            for _ in 0..36u32 {
+                v.velocity = RIGHT.times(4.0)
+                if v.step(0.0, 0.0, true, [test_track(), post]).bumped { met = true }
+                // A post can slip round the tail, but never through the side.
+                if (post.middle.z - v.at.z).abs() < size.z * 0.5 { assert v.at.x < 1.2 }
+            }
+            assert met
+        }
+        let v = vehicle(Vec3 {}, size)
+        for _ in 0..100u32 { let _ = v.step(1.0, 0.0, false, [test_track()]) }
+        for _ in 0..40u32 { let _ = v.step(0.0, 1.0, true, [test_track()]) }
+        let side = v.turn.apply(RIGHT)
+        let sign = if v.velocity.dot(side) > 0.0 { 1.0f32 } else { -1.0 }
+        let foot = v.at.plus(side.times(sign * (half + 0.3)))
+        let post = block(vec3(foot.x, 2.0, foot.z), vec3(0.2, 4.0, 0.2))
+        let hit = false
+        for _ in 0..45u32 {
+            if v.step(0.0, 1.0, true, [test_track(), post]).bumped { hit = true }
+            let local = v.turn.back().apply(post.middle.minus(v.at))
+            assert local.z.abs() >= size.z * 0.5 || local.x.abs() >= half - 0.3
+        }
+        assert hit
+    }
+}
