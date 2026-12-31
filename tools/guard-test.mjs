@@ -454,36 +454,38 @@ try {
       ['corners that are no numbers', { corner: Buffer.alloc(CORNERS * 12, 255) }], ['more colours than corners', more('COLOR_0', { componentType: 5121, type: 'VEC4', count: 19 })], ['triangles with room between them', { change: (j) => { j.bufferViews[1].byteStride = 4; j.accessors[0].count = 99; } }], ['corners at an odd place', { change: (j) => { j.accessors[1].byteOffset = 1; j.accessors[1].count -= 1; } }], ['corners that call themselves triangles', { change: (j) => { j.bufferViews[2].target = 34963; } }],
       ['a picture of another kind than it says', { change: (j) => { j.images[0].mimeType = 'image/png'; } }], ['a picture that is none', { picture: Buffer.concat([Buffer.from('text'), text]) }], ['shapes that are no list', { change: (j) => { j.meshes = { length: 1 }; } }], ['its bytes elsewhere', { change: (j) => { j.buffers[0].uri = 'a.bin'; } }]]) found(`a model with ${what} is refused`, 'a.glb', glb(how), odd);
   }
-  // One merge commit on main excepted by exact full hash, author line only.
+  // GitHub's own merges may carry the owner's address in their author line, and nothing else may carry it anywhere.
   {
-    const KEPT = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', src = fs.readFileSync(guard, 'utf8'), badMail = at('zorgblatt', 'home.example-company.com');
-    const mk = (files, { author = badMail, committer = ME, message = 'merge' } = {}) => {
-      const dir = fs.mkdtempSync(path.join(base, 'a')), env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_COMMITTER_NAME: 'GitHub', GIT_AUTHOR_EMAIL: author, GIT_COMMITTER_EMAIL: committer, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS };
-      for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
-      const git = (...a) => execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' }).toString().trim();
-      git('init', '-q', '-b', 'main');
-      for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(dir, n), c);
-      git('add', '-A'); git('commit', '-q', '-m', message);
-      return { dir, env, git, id: git('rev-parse', 'HEAD') };
+    const FROM = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', src = fs.readFileSync(guard, 'utf8'), owner = at('zorgblatt', 'home.example-company.com'), other = at('somebody', 'home.example-company.com'), HUB = 'noreply@github.com';
+    // One repo with the merge that says which address it is, and behind it one more commit or tag. The guard there names that merge.
+    const behind = (then, { known = true } = {}) => {
+      const dir = fs.mkdtempSync(path.join(base, 'a')), git = (who, ...a) => {
+        const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_COMMITTER_NAME: who.name ?? 'GitHub', GIT_AUTHOR_EMAIL: who.author ?? ME, GIT_COMMITTER_EMAIL: who.committer ?? HUB };
+        for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
+        return execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' }).toString().trim();
+      };
+      const commit = (who, name, text, message = 'merge') => { fs.writeFileSync(path.join(dir, name), text); git(who, 'add', '-A'); git(who, 'commit', '-q', '-m', message); };
+      git({}, 'init', '-q', '-b', 'main');
+      commit({ author: owner }, 'a.md', 'fine');
+      const first = git({}, 'rev-parse', 'HEAD'), copy = path.join(fs.mkdtempSync(path.join(base, 'g')), 'guard.mjs');
+      then?.(commit, git);
+      if (src.split(FROM).length !== 2) throw Error('the guard has to name that merge exactly once');
+      fs.writeFileSync(copy, known ? src.replace(FROM, first) : src);
+      return spawnSync('node', [copy, '--need-words'], { cwd: dir, env: { ...process.env, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS }, encoding: 'utf8' });
     };
-    const withKept = (q, id) => {
-      const copy = path.join(fs.mkdtempSync(path.join(base, 'g')), 'guard.mjs');
-      const patched = src.replace(KEPT, id);
-      if (patched === src) throw Error('expected hash not found in guard.mjs');
-      fs.writeFileSync(copy, patched);
-      return spawnSync('node', [copy, '--need-words'], { cwd: q.dir, env: q.env, encoding: 'utf8' });
-    };
-    const ok = mk({ 'a.md': 'fine' });
-    want('an unexcepted commit with that author line is caught', spawnSync('node', [guard, '--need-words'], { cwd: ok.dir, env: ok.env, encoding: 'utf8' }), 1, 'hidden one');
-    want('the excepted commit passes when only its author line carries the address', withKept(ok, ok.id), 0);
-    fs.writeFileSync(path.join(ok.dir, 'b.md'), 'fine'); ok.git('add', 'b.md'); ok.git('commit', '-q', '-m', 'second');
-    want('the same author address in any other commit is still caught', withKept(ok, ok.id), 1, 'hidden one');
-    const badMsg = mk({ 'a.md': 'fine' }, { message: 'mentions zorgblatt' });
-    want('a finding in the excepted commit\'s message is still caught', withKept(badMsg, badMsg.id), 1, 'line 2 of the list');
-    const badFile = mk({ 'a.md': 'zorgblatt' });
-    want('a finding in the excepted commit\'s files is still caught', withKept(badFile, badFile.id), 1, 'line 2 of the list');
-    const badComm = mk({ 'a.md': 'fine' }, { committer: badMail });
-    want('a bad committer address in the excepted commit is still caught', withKept(badComm, badComm.id), 1, 'hidden one');
+    want('the merge that says which address it is passes', behind(), 0);
+    want('another merge by GitHub with that author passes', behind((commit) => commit({ author: owner }, 'b.md', 'fine')), 0);
+    want('without that merge nothing is passed over', behind(null, { known: false }), 1, 'hidden one');
+    want('that author with another committer is caught', behind((commit) => commit({ author: owner, name: 'a', committer: ME }, 'b.md', 'fine')), 1, 'hidden one');
+    want('that author with GitHub\'s address under another name is caught', behind((commit) => commit({ author: owner, name: 'a' }, 'b.md', 'fine')), 1, 'hidden one');
+    want('that author with GitHub\'s name and another address is caught', behind((commit) => commit({ author: owner, committer: ME }, 'b.md', 'fine')), 1, 'hidden one');
+    want('another author in a merge by GitHub is caught', behind((commit) => commit({ author: other }, 'b.md', 'fine')), 1, 'hidden one');
+    want('that address as the committer is caught', behind((commit) => commit({ author: owner, committer: owner }, 'b.md', 'fine')), 1, 'hidden one');
+    want('that address in the message of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', 'fine', `merge\n\nby ${owner}`)), 1, 'a mail address');
+    want('that address in a file of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', `by ${owner}`)), 1, 'a mail address');
+    want('that address in a tag is caught', behind((commit, git) => git({}, 'tag', '-a', 'v1', '-m', `by ${owner}`)), 1, 'a mail address');
+    want('that address as a tag\'s maker is caught', behind((commit, git) => git({ committer: owner }, 'tag', '-a', 'v1', '-m', 'one')), 1, 'hidden one');
+    want('a private word in the message of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', 'fine', 'mentions zorgblatt')), 1, 'line 2 of the list');
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);

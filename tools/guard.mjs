@@ -50,9 +50,10 @@ const NOTICES = 'THIRD-PARTY-NOTICES.md', LIST = 'tools/files.json';
 const LICENCES = new Set(['MIT OR Apache-2.0', 'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'Zlib', 'ISC', 'CC0-1.0', 'OFL-1.1']);
 // And this one picture, which OrcDev shows here and gives nobody: exactly this file with exactly these words.
 const SHOWN = { 'docs/readme/our-game.webp': 'only shown, no licence' };
-// One GitHub merge commit on main carried a non-noreply address in its author line; its history was kept.
-// Only that line of that exact commit is passed over: its message, committer, files and every other commit stay checked.
-const AUTHOR_KEPT = new Set(['5f6628431b7f1181eedaf0a163d006b29fa4d3aa']);
+// GitHub's own merges write the address of the owner of this repo into their author line. OrcDev lets that be: it is public anyway.
+// Which address that is stands here nowhere: it is the author's of this commit, one of those merges. Where the commit isn't, nothing is passed over.
+// Only that line, only with that address, and only in a commit that GitHub made: message, committer, files, tags and every other commit stay checked.
+const OWNER_WROTE = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', BY_GITHUB = /^committer GitHub <noreply@github\.com> \d+ [+-]\d{4}$/;
 const HIDDEN = /^(\d+\+)?[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$|^noreply@github\.com$/;
 const FINE = /@(users\.noreply\.github\.com|example\.(com|org|net|invalid))$|^(noreply|git)@github\.com$|@\d+(\.\d+)?x\.(png|jpe?g|webp|svg)$|@\d+\.\d+\.\d+[-.]/i;
 // Every repeat has an upper limit: without one a long line of letters takes hours.
@@ -614,12 +615,14 @@ if (has('--message')) {
   const rules = sum(fs.readFileSync(import.meta.filename, 'utf8'), list, ownLines()), before = new Set((fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '').split('\n')), clean = new Set();
   const todo = (key, look1) => { if (!before.has(key)) { const had = hits; look1(); if (hits !== had) return; } clean.add(key); };
   const news = commits.filter((c) => !before.has(sum(rules, c))), raws = batch(news);
+  const owner = maybe('show', '-s', '--format=%ae', OWNER_WROTE)?.toString().trim();
   for (const c of commits) todo(sum(rules, c), () => {
     // As Git keeps it: also a merged tag's words and the names of the authors.
-    const raw = raws.get(c), end = raw.indexOf('\n\n'), head = (end < 0 ? raw : raw.subarray(0, end)).toString(), skip = AUTHOR_KEPT.has(c);
+    const raw = raws.get(c), end = raw.indexOf('\n\n'), head = (end < 0 ? raw : raw.subarray(0, end)).toString(), lineOf = (who) => new RegExp(`^${who} .*$`, 'm').exec(head)?.[0] ?? '';
+    const skip = Boolean(owner) && mailOf(lineOf('author')) === owner && BY_GITHUB.test(lineOf('committer'));
     const body = skip ? Buffer.concat([Buffer.from(head.replace(/^author [^\n]*/m, '')), end < 0 ? Buffer.alloc(0) : raw.subarray(end)]) : raw;
     lookIn(`${c.slice(0, 8)} itself`, body, true);
-    for (const who of skip ? ['committer'] : ['author', 'committer']) address(`${c.slice(0, 8)} ${who}`, mailOf(new RegExp(`^${who} .*$`, 'm').exec(head)?.[0] ?? ''));
+    for (const who of skip ? ['committer'] : ['author', 'committer']) address(`${c.slice(0, 8)} ${who}`, mailOf(lineOf(who)));
   });
   const at = [...new Set([...seen.values()].map(([c]) => c))], lists = batch(at.flatMap((c) => [`${c}:${LIST}`, `${c}:${NOTICES}`]));
   const trees = new Map(at.map((c) => [c, treeOf(c, lists.get(`${c}:${LIST}`), lists.get(`${c}:${NOTICES}`))]));
