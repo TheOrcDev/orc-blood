@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { readGlb } from '../lib/glb.mjs';
+import { numbers, readGlb } from '../lib/glb.mjs';
 import { MOVE_GENERATOR } from '../lib/skeleton.mjs';
 import { systemClang } from '../lib/tools.mjs';
 import { game, says } from './kit.mjs';
@@ -293,6 +293,34 @@ impl carve.Moves for Walker {
 }
 `;
 
+/** A worm without a skeleton, in centimetres, lying along x with its head at +x and 5 cm under the ground: a closed tube with rounded ends. */
+function wormGlb(thick = 5) {
+  const places = [], normals = [], corners = [], rings = 60, round = 16;
+  for (let i = 0; i <= rings; i++) for (let k = 0; k < round; k++) {
+    const u = i / rings, r = thick * Math.sqrt(Math.max(0.0004, 1 - Math.max(0, Math.abs(u - 0.5) * 2 - 0.85) ** 2 / 0.0225)), w = k / round * 2 * Math.PI, tip = u < 0.075 ? u / 0.075 - 1 : u > 0.925 ? (u - 0.925) / 0.075 : 0, side = Math.sqrt(1 - tip * tip * 0.998);
+    places.push(u * 160 - 80, thick - 5 + r * Math.cos(w), r * Math.sin(w));
+    normals.push(tip * Math.sqrt(0.998), side * Math.cos(w), side * Math.sin(w));
+    if (i < rings) { const [a, b, c, d] = [i * round + k, i * round + (k + 1) % round, (i + 1) * round + k, (i + 1) * round + (k + 1) % round]; corners.push(a, b, c, b, d, c); }
+  }
+  for (const [u, from] of [[0, 0], [1, rings * round]]) { const mid = places.length / 3; places.push(u * 160 - 80, thick - 5, 0); normals.push(u * 2 - 1, 0, 0); for (let k = 0; k < round; k++) corners.push(mid, ...(u ? [from + k, from + (k + 1) % round] : [from + (k + 1) % round, from + k])); }
+  const parts = [new Float32Array(places), new Float32Array(normals), new Uint32Array(corners)].map((x) => Buffer.from(x.buffer)), n = places.length / 3;
+  let at = 0;
+  const bufferViews = parts.map((p) => { at += p.length; return { buffer: 0, byteOffset: at - p.length, byteLength: p.length }; }), reach = (f) => [0, 1, 2].map((k) => f(...places.filter((_, i) => i % 3 === k)));
+  return makeGlb({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: 'body', mesh: 0 }], materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.6, 0.4, 0.3, 1], metallicFactor: 0 } }], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: 0 }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: n, type: 'VEC3', min: reach(Math.min).map(Math.fround), max: reach(Math.max).map(Math.fround) }, { bufferView: 1, componentType: 5126, count: n, type: 'VEC3' }, { bufferView: 2, componentType: 5125, count: corners.length, type: 'SCALAR' }], bufferViews, buffers: [{ byteLength: at }] }, Buffer.concat(parts));
+}
+const WORM = (name, faces) => `namespace models
+@derive(Copy)
+pub struct ${name[0].toUpperCase()}${name.slice(1)} {}
+impl carve.Moves for ${name[0].toUpperCase()}${name.slice(1)} {
+    fn still(f: Self) -> carve.Still { carve.Still { tall: 0.1, faces: "${faces}" } }
+    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {
+        lines: [carve.Line { name: "body", does: .Swim, points: [(0.0, 0.05, 0.7), (0.0, 0.05, 0.5), (0.0, 0.05, 0.3), (0.0, 0.05, 0.1), (0.0, 0.05, -0.1), (0.0, 0.05, -0.3), (0.0, 0.05, -0.5), (0.0, 0.05, -0.7)] }],
+        moves: [.Go("Slither", .Walk, 0.4)],
+    }) }
+}
+`;
+
 const g = game(({ write }) => {
   write('models/walker.blood', WALKER_BLOOD);
   write('models/hero.blood', /```blood move\n([^]*?)```/.exec(GUIDE)[1]);
@@ -303,6 +331,9 @@ const g = game(({ write }) => {
   write('raw/walker_raw.glb', buildTwoLegGlb({ extraJointName: 'x"${made.boom()}"' }));
   write('raw/strider.glb', fs.readFileSync(path.join(import.meta.dirname, '../../figure/files/strider.glb')));
   write('raw/broken.glb', Buffer.from('not a glb at all'));
+  write('raw/worm.glb', wormGlb());
+  for (const [name, faces] of [['worm', '+x'], ['lostworm', '+z']]) write(`models/${name}.blood`, WORM(name, faces));
+  write('models/bareworm.blood', 'namespace models\n@derive(Copy)\npub struct Bareworm {}\nimpl carve.Moves for Bareworm {\n    fn still(f: Self) -> carve.Still { carve.Still { tall: 0.1, faces: "+x" } }\n}\n');
 });
 after(() => g.end());
 
@@ -322,6 +353,40 @@ test('missing args, bad names and broken .glb files fail cleanly before building
   assert.equal(code, 1, JSON.stringify(json));
   assert.ok(says(json, /raw\/broken\.glb/, /no \.glb/), JSON.stringify(json.problems));
   assert.ok(!fs.existsSync(g.file('assets/walker.glb')));
+});
+
+test('a still file: first a grid to read points from, then a skeleton, weights and a movement; turned the wrong way it is refused', { skip }, async () => {
+  let { code, json } = await g.orc('move', 'newt', '--onto', 'raw/worm.glb', '--json');
+  assert.equal(code, 1, JSON.stringify(json));
+  assert.ok(says(json, /models\/newt\.blood/, /nothing has moved/), JSON.stringify(json.problems));
+  assert.equal(fs.readFileSync(g.file(json.points)).toString('latin1', 1, 4), 'PNG');
+  assert.ok(!fs.existsSync(g.file('assets/newt.glb')));
+
+  ({ code, json } = await g.orc('move', 'newt', '--onto', 'raw/broken.glb', '--json'));
+  assert.equal(code, 1, JSON.stringify(json));
+  assert.ok(says(json, /raw\/broken\.glb/, /no \.glb/), 'a broken file is told before the missing lines');
+
+  // the guide's second step: how it stands is said, lines are not written yet, and the picture shows it that way
+  ({ code, json } = await g.orc('move', 'bareworm', '--onto', 'raw/worm.glb', '--json'));
+  assert.equal(code, 1, JSON.stringify(json));
+  assert.ok(says(json, /models\/bareworm\.blood/, /no lines yet, so nothing has moved/), JSON.stringify(json.problems));
+  assert.ok(fs.existsSync(g.file(json.points)));
+
+  ({ code, json } = await g.orc('move', 'worm', '--onto', 'raw/worm.glb', '--json'));
+  assert.equal(code, 0, JSON.stringify(json));
+  assert.deepEqual(Object.keys(json.moves), ['Slither']);
+  assert.ok(!(json.hints ?? []).some((h) => /outside the body|folds|stretched|squeezed/.test(h.what)), JSON.stringify(json.hints));
+  const glb = readGlb(fs.readFileSync(g.file('assets/worm.glb'))), [p] = glb.json.meshes[0].primitives, joints = numbers(glb, p.attributes.JOINTS_0, 'joints').out, much = numbers(glb, p.attributes.WEIGHTS_0, 'weights').out;
+  assert.equal(glb.json.skins[0].joints.length, 7);
+  for (let i = 0; i < much.length; i += 4) assert.ok(Math.abs(much[i] + much[i + 1] + much[i + 2] + much[i + 3] - 1) < 1e-4);
+  // its head lay at +x: the last corner of the file goes with the first joint of the line, and the tail's end with the last
+  assert.deepEqual([joints.at(-4), joints.at(-8)], [0, 6]);
+
+  ({ code, json } = await g.orc('move', 'lostworm', '--onto', 'raw/worm.glb', '--json'));
+  assert.equal(code, 1, JSON.stringify(json));
+  assert.match(json.problems[0].what, /of its 7 joints lie outside the body/);
+  assert.ok(fs.existsSync(g.file(json.points)));
+  assert.ok(!fs.existsSync(g.file('assets/lostworm.glb')));
 });
 
 test('never overwrites the source file, non-ours targets, or follows symlinks out of the game folder', async () => {
@@ -370,6 +435,18 @@ test('never overwrites the source file, non-ours targets, or follows symlinks ou
       assert.equal(r.code, 2, JSON.stringify(r.json));
       assert.match(JSON.stringify(r.json), /\.orc\/move is a link/);
       assert.deepEqual(fs.readdirSync(away), ['ext.glb']);
+
+      // the picture with the grid is drawn before there is any figure, and no more through a link than anything else
+      fs.writeFileSync(other.file('raw/worm.glb'), wormGlb());
+      for (const [to, what] of [['.orc/see', /\.orc\/see is a link/], ['.orc', /\.orc is a link/]]) {
+        fs.rmSync(other.file(to), { recursive: true, force: true });
+        fs.symlinkSync(away, other.file(to));
+        r = await other.orc('move', 'newt', '--onto', 'raw/worm.glb', '--json');
+        assert.equal(r.code, 2, JSON.stringify(r.json));
+        assert.match(JSON.stringify(r.json), what);
+        assert.deepEqual(fs.readdirSync(away), ['ext.glb']);
+        fs.unlinkSync(other.file(to));
+      }
     }
   } finally { other.end(); }
 });
