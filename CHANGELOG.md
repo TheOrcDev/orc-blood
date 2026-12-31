@@ -10,11 +10,16 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
-- `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
-- `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
+- `Words.wrap` breaks text into lines. `Words.paragraph` draws a page and counts the lines in the whole text.
 - In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
+- `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
+- `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
+- `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
+- `kit.Ledge` lets a walker catch a rim, move along it, jump away, pull up or vault a low fence.
+- `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
+- `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
+- `kit.heard` lowers a sound and takes off its high notes when there is a wall in the way. A door can let some through.
 
 ## 0.9.0 (2026-12-31)
 
