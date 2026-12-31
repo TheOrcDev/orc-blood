@@ -7,6 +7,8 @@ import { ask, cost, known, voiceOf, worst } from './gateways.mjs';
 export const TIMES = { whole: 7500, call: 5000, least: 1000 };
 /** Questions in a minute, over all people. A game that asks in every step gets its written lines. */
 const MINUTE = 20;
+/** Questions that may be under way at once. */
+const ONCE = 4;
 /** Lines of a talk that a person has in mind, and people and visits whose talks are kept. */
 const MIND = 3, TALKS = 64;
 const NAME = /^[A-Za-z0-9_.]{1,64}$/, VISIT = /^[a-z0-9]{8,40}$/;
@@ -18,6 +20,9 @@ export class Door {
     this.asked = [];
     this.talks = new Map();
     this.shut = false;
+    this.under = 0;
+    /** Voices that cost more than was booked: their limit doesn't hold, and they are done here. */
+    this.dear = new Set();
   }
   /** What the page sent, looked through: { who, moment, said, knows, visit, card, its } or null. Only these five, and only names that the card has. */
   form(q) {
@@ -30,7 +35,7 @@ export class Door {
   }
   often() {
     const now = this.clock();
-    this.asked = this.asked.filter((t) => now - t < 60e3 && t <= now);
+    this.asked = this.asked.filter((t) => Math.abs(now - t) < 60e3);
     if (this.asked.length >= MINUTE) return true;
     this.asked.push(now);
     return false;
@@ -47,10 +52,12 @@ export class Door {
     const f = this.form(q);
     if (!f) return { why: 'form' };
     if (this.shut) return { why: 'limit' };
-    if (this.often()) return { why: 'often' };
+    if (this.under >= ONCE || this.often()) return { why: 'often' };
     const past = this.mind(`${f.visit} ${f.who}`), told = prompt(f.card, f.its, { said: f.said, knows: f.knows, past });
     if (tooMuch(told)) return { why: 'card' };
-    const r = await this.speak(told, f, stop);
+    this.under += 1;
+    let r;
+    try { r = await this.speak(told, f, stop); } finally { this.under -= 1; }
     // what the person said, or what their written line said for them: the page heard one of the two
     past.push({ said: f.said, answer: r.text ?? f.its.express });
     if (past.length > MIND) past.shift();
@@ -63,27 +70,27 @@ export class Door {
     let last = 'voice', name = this.settings.voice, hint = '';
     for (let go = 0; go < 2 && name; go++) {
       if (stop?.aborted || left() < TIMES.least) return { why: 'slow', calls };
+      if (this.shut) return { why: 'limit', calls };
       let v;
       try { v = voiceOf(name, this.instead); } catch { return { why: 'voice', calls }; }
       const k = v.free ? { most: 300, extra: known(this.knownVoices(), name)?.extra } : known(this.knownVoices(), name, this.clock()), keys = this.keysOf(v, v.id);
       const most = k && !v.free ? worst(k.price, k.most, bytes + hint.length) : 0;
-      if (!k) last = 'untried';
+      if (!k || this.dear.has(name)) last = 'untried';
       else if (!v.free && !this.purse.take(most)) last = 'limit';
       else {
         const a = await ask(v, keys, { system: told.system + hint, said: told.said, most: k.most, extra: k.extra }, { wait: Math.min(TIMES.call, left()), stop });
         // what it cost above its booking is written down, or nothing is asked any more
         const more = v.free ? 0 : cost(k.price, a) - most;
         calls.push({ voice: name, ms: a.ms, dollars: v.free ? 0 : cost(k.price, a) });
-        if (more > 0 && !this.purse.more(more)) this.shut = true;
+        if (more > 0) { this.dear.add(name); if (!this.purse.more(more)) this.shut = true; }
         if (a.text) {
           const line = spoken(a.text), bad = check(line, card, its);
           if (!bad) return { text: line, voice: name, calls };
           last = 'check';
           hint = `\n\nYour last answer broke a rule (${bad}). Shorter, plainer, and only what is allowed.`;
           if (this.shut) break;
-          continue;       // the same voice once more, if this was the first call
-        }
-        last = a.why;
+          if (!this.dear.has(name)) continue;       // the same voice once more, if this was the first call
+        } else last = a.why;
         if (a.why === 'leak' || this.shut) break;
       }
       name = name === this.settings.voice ? this.settings.reserve : null;

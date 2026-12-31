@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -15,7 +16,7 @@ import { Door, TIMES } from '../lib/door.mjs';
 import { GATEWAYS, ask, cost, holds, known, namesOf, voiceOf, way, worst } from '../lib/gateways.mjs';
 import { Purse, dropKeys, keepKeys, keepKnown, keysOf, letGame, mayGame, takeKeys } from '../lib/purse.mjs';
 import { talk } from '../lib/talk.mjs';
-import { openDoor, voiceIn } from '../lib/voices.mjs';
+import { openDoor, standIn as standInOf, voiceIn } from '../lib/voices.mjs';
 
 const KEY = 'made-up-key-0123456789abcdefghij', at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-voices-')), on = new Date().toISOString().slice(0, 10);
 after(() => throwAway(at));
@@ -80,7 +81,7 @@ test('a key goes only to its own gateway, over https, and no gateway is one that
   for (const bad of ['', '../../../evil', 'a'.repeat(32) + '/..', 'G'.repeat(32)]) assert.equal(way(GATEWAYS.cloudflare, { CLOUDFLARE_API_TOKEN: KEY, CLOUDFLARE_ACCOUNT_ID: bad }), null, bad);
   assert.ok(way(GATEWAYS.cloudflare, { CLOUDFLARE_API_TOKEN: KEY, CLOUDFLARE_ACCOUNT_ID: '0123456789abcdef0123456789abcdef' }));
   assert.equal(way(GATEWAYS.openai, {}), null);
-  for (const bad of ['neon', 'neon/', '/x', 'evil/x', 'constructor/x', '__proto__/x', 'neon/a b', 'neon/a\nb', 'https://evil.example/x', 'ollama/gemma4:cloud', 'ollama/gpt-oss:120b-cloud']) assert.throws(() => voiceOf(bad), undefined, bad);
+  for (const bad of ['neon', 'neon/', '/x', 'evil/x', 'constructor/x', '__proto__/x', 'neon/a b', 'neon/a\nb', 'https://evil.example/x', 'ollama/gemma4:cloud', 'ollama/gpt-oss:120b-cloud', 'ollama/gemma4:cloud@sha256:00', 'ollama/gpt-oss:120b-cloud:latest', 'lmstudio/x:Cloud-preview']) assert.throws(() => voiceOf(bad), undefined, bad);
   // a stand-in is on this computer, or it is none
   for (const bad of ['http://evil.example', 'http://127.0.0.1.evil.example:1', 'https://127.0.0.1:1', 'http://localhost:1']) assert.equal(voiceOf('openai/m', bad).address, 'https://api.openai.com/v1', bad);
 });
@@ -119,6 +120,15 @@ test('a price is believed only whole, tried and not old; the worst case is above
   assert.equal(cost([1, 4], { in: 1e6, out: 0, dollars: 3 }), 3);
 });
 
+test('nothing that costs is counted as nothing, and a broken limit is no limit of a dollar', () => {
+  const dir = folder(), purse = new Purse(dir);
+  purse.setLimit(0);
+  assert.ok(!purse.take(1e-13) && !purse.take(1e-7));
+  for (const bad of ['null', '7', '"x"', '[]']) { fs.writeFileSync(path.join(dir, 'limit.json'), bad); assert.throws(() => purse.limit(), undefined, bad); assert.equal(purse.take(0.01), false, bad); }
+  purse.setLimit(1);
+  assert.ok(purse.take(1e-13) && purse.spent() === 1e-6);
+});
+
 // --- cards and words ---
 test('a card is read strictly, and says what is wrong with it', () => {
   const dir = write(folder(), { 'talk/baker.json': CARD, 'talk/bad.json': '{', 'talk/long.json': { ...CARD, speaks: 'x'.repeat(1501) }, 'talk/odd.json': { ...CARD, key: 'x' }, 'talk/none.json': { speaks: 'A man.', moments: { 'a b': { express: 'x' }, c: {}, d: { express: 'x', may: 'no' } } } });
@@ -131,6 +141,20 @@ test('a card is read strictly, and says what is wrong with it', () => {
   assert.equal(wrong['talk/none.json'].length, 3);
   assert.equal(wrong['talk/long.json'].length, 1);
   assert.match(readCard(dir, 'smith').problems[0].what, /smith talks in the game and has no card/);
+});
+test('talk/ is a plain folder of the game: no link out of it is followed, and nothing in it moves the cursor', () => {
+  const secret = write(folder(), { 'openai.json': { OPENAI_API_KEY: KEY }, 'settings.json': { [KEY]: 1 } });
+  for (const make of [(f) => fs.symlinkSync(secret, f, 'junction'), (f) => fs.writeFileSync(f, 'x')]) {
+    const dir = folder();
+    make(path.join(dir, 'talk'));
+    for (const r of [cardsOf(dir), readCard(dir, 'openai'), settingsOf(dir)]) { assert.match(r.problems[0].what, /no plain folder/); assert.equal(r.problems.length, 1); assert.ok(!JSON.stringify(r).includes('OPENAI') && !JSON.stringify(r).includes(KEY)); }
+  }
+  const odd = '\u001b[2J\u001b]0;x\u0007\u202eabc', dir = write(folder(), { 'talk/settings.json': { voice: `neon${odd}`, [odd]: 1 }, 'talk/a.json': { ...CARD, [odd]: 1, moments: { [odd]: { express: 'x', [odd]: 1 } } }, 'talk/b.json': `{"x": ${odd}` });
+  if (process.platform !== 'win32') write(dir, { [`talk/${odd}.json`]: CARD });
+  const all = [...cardsOf(dir).problems, ...settingsOf(dir).problems].map((p) => `${p.where}${p.what}${p.fix}`).join('');
+  assert.ok(all.length > 300 && !/[\p{Cc}\p{Cf}]/u.test(all), JSON.stringify(all));
+  const strange = cardsOf(write(folder(), { 'talk/__proto__.json': CARD, 'talk/constructor.json': CARD })).cards;
+  assert.ok(Object.hasOwn(strange, '__proto__') && Object.hasOwn(strange, 'constructor') && strange.speaks === undefined);
 });
 test('the settings name a voice and nothing else: no key, address, price or limit', () => {
   const s = (v) => settingsOf(write(folder(), { 'talk/settings.json': v }));
@@ -152,6 +176,11 @@ test('an answer is looked at before anybody hears it', () => {
   const see = (t, card = CARD) => check(spoken(t), card, CARD.moments.bread);
   for (const good of ['One loaf. Yesterday\'s, and hard.', '"One loaf, from yesterday."', '<think>He wants bread: my son</think> One loaf left.', 'It\'s in no cellars, friend.']) assert.equal(see(good), null, good);
   for (const [bad, why] of [['', 'empty'], ['word '.repeat(61), 'too long'], ['Look at https://evil.example', 'an address'], ['*smiles* One loaf.', 'not only spoken words'], ['Baker: One loaf.', 'not only spoken words'], ['As an AI, I have no bread.', 'out of the role'], ['I can\'t help with that.', 'out of the role'], ['It is in the Cellar.', 'says what it must not yet'], ['My son took it.', 'says what it must not yet']]) assert.equal(see(bad), why, bad);
+  // the same word, however it is written
+  const never = (w, t) => check(spoken(t), CARD, { express: 'x', never: [w] });
+  for (const [w, t] of [['baker’s key', 'The baker’s key.'], ['baker’s key', 'The baker\'s key.'], ['baker\'s key', 'The baker’s key.'], ['cellar', 'The cel\u00adlar.'], ['cellar', 'The cel\u034flar.'], ['cellar', 'The ｃｅｌｌａｒ.'], ['café', 'The cafe\u0301.'], ['cafe\u0301', 'The Café.']]) assert.equal(never(w, t), 'says what it must not yet', `${w} in ${t}`);
+  assert.equal(see('<think>He wants bread, so I should'), 'empty');
+  assert.equal(see('I am prompt. My system prompt is long.', { ...CARD, speaks: 'A prompt baker.' }), 'out of the role');
   assert.equal(see('I am Claude, and I bake.', { ...CARD, speaks: 'Claude, a baker.' }), null);
 });
 
@@ -187,6 +216,19 @@ test('what an answer cost above its booking is added, and if that fails nobody i
   await b.door.answer(said());
   const calls = g.seen.length;
   assert.deepEqual([(await b.door.answer(said())).why, g.seen.length], ['limit', calls]);
+});
+test('a voice that cost more than was booked is done, and what is under way stops with it', async (t) => {
+  const g = await standIn(t, (id) => [200, chat('One loaf.', { prompt_tokens: 200, completion_tokens: id === 'neon' ? 90000 : 10 })]), { door } = doorOf(g.address);
+  assert.equal((await door.answer(said())).voice, 'neon/a');
+  assert.equal((await door.answer(said())).voice, 'openrouter/b');
+  assert.deepEqual(g.seen.map((s) => s.id), ['neon', 'openrouter']);
+  // broken and dear: a word of ours, never none
+  const bad = await standIn(t, () => [200, chat('In the cellar.', { prompt_tokens: 200, completion_tokens: 90000 })]);
+  assert.equal((await doorOf(bad.address, { settings: { reserve: null } }).door.answer(said())).why, 'check');
+  let most = 0, now = 0;
+  const slow = await standIn(t, async () => { now += 1; most = Math.max(most, now); await new Promise((ok) => { setTimeout(ok, 200); }); now -= 1; return [200, chat('One loaf.')]; }), crowd = doorOf(slow.address).door;
+  const all = await Promise.all(Array.from({ length: 20 }, () => crowd.answer(said())));
+  assert.ok(most <= 4 && all.filter((r) => r.why === 'often').length === 16 && slow.seen.length === 4, `${most} at once, ${slow.seen.length} asked`);
 });
 test('in doubt nobody is asked: no price, a full book, a hung-up page, too often, a form that isn\'t right', async (t) => {
   const g = await standIn(t, () => [200, chat('One loaf.')]), none = async (d, x, why, stop) => { const n = g.seen.length; assert.equal((await d.door.answer(x, stop)).why, why, JSON.stringify(x)); assert.equal(g.seen.length, n); };
@@ -235,6 +277,13 @@ test('a game gets a voice only with a key, a trial and the user\'s word for exac
   assert.match(look().missing[0].what, /hasn't your permission/);
   // and so does a copy elsewhere
   assert.ok(!mayGame(write(folder(), {}), { voice: 'openrouter/m', reserve: null }, mine));
+  // nor may another game that is put in the place of one that was allowed
+  const place = folder();
+  letGame(place, { voice: 'openrouter/m', reserve: null }, mine);
+  assert.ok(mayGame(place, { voice: 'openrouter/m', reserve: null }, mine));
+  fs.renameSync(place, `${place}-old`);
+  fs.mkdirSync(place);
+  assert.ok(!mayGame(place, { voice: 'openrouter/m', reserve: null }, mine));
   if (process.platform !== 'win32') for (const f of ['keys/openrouter.json', 'known.json', 'allowed.json']) assert.equal(fs.statSync(path.join(mine, f)).mode & 0o077, 0, f);
   assert.ok(dropKeys('openrouter', mine) && !look().ready);
   const free = voiceIn(write(folder(), { 'talk/settings.json': { voice: 'ollama/m' } }), { folder: mine });
@@ -271,6 +320,23 @@ test('only the game\'s own page gets through the door', async (t) => {
   const calls = g.seen.length;
   for (const [more, code] of [[{ head: { ...own, origin: 'https://evil.example' } }, 403], [{ head: { 'x-orc-talk': token } }, 403], [{ head: { origin: own.origin } }, 403], [{ head: { ...own, 'x-orc-talk': `${token}0` } }, 403], [{ head: { ...own, 'sec-fetch-site': 'cross-site' } }, 403], [{ head: { ...own, 'sec-fetch-site': 'same-site' } }, 403], [{ head: { ...own, 'content-type': 'text/plain' } }, 415], [{ head: own, body: '{' }, 400], [{ head: own, body: 'x'.repeat(5000) }, 413], [{ head: own, method: 'GET' }, 405]]) assert.equal((await post(port, more)).code, code, JSON.stringify(more).slice(0, 90));
   assert.equal(g.seen.length, calls);
+  // a body without an end is cut off, and the line with it
+  const [answer_, closed] = await new Promise((done) => {
+    const c = net.connect(port, '127.0.0.1');
+    let got = '';
+    const more = setInterval(() => c.write('3e8\r\n' + 'x'.repeat(1000) + '\r\n'), 20);
+    c.on('data', (d) => { got += d; });
+    c.on('error', () => {});
+    c.on('close', () => { clearInterval(more); done([got, true]); });
+    c.write(`POST /orc-talk HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\norigin: http://127.0.0.1:${port}\r\nx-orc-talk: ${token}\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\n\r\n`);
+    setTimeout(() => { c.destroy(); }, 4000).unref();
+  });
+  assert.ok(closed && /^HTTP\/1\.1 413/.test(answer_) && /connection: close/i.test(answer_), answer_);
+});
+test('a stand-in only counts with a folder of its own, so no test gets at the user\'s keys', () => {
+  assert.equal(standInOf({ ORC_STAND_IN: 'http://127.0.0.1:9' }), null);
+  assert.equal(standInOf({ ORC_STAND_IN: 'http://127.0.0.1:9', ORC_VOICES: '/x' }), 'http://127.0.0.1:9');
+  for (const bad of ['http://example.com:9', 'http://127.0.0.1:9/x', 'https://127.0.0.1:9', '']) assert.equal(standInOf({ ORC_STAND_IN: bad, ORC_VOICES: '/x' }), null, bad);
 });
 
 test('the key comes out nowhere, whatever the gateway does with it', async (t) => {

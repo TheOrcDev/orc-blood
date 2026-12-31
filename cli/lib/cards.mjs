@@ -2,7 +2,7 @@
 // they may say at each moment. None of it goes into the game or its page: only the server part of `orc open` reads it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { voiceOf } from './gateways.mjs';
+import { shown, voiceOf } from './gateways.mjs';
 
 const NAME = /^[A-Za-z0-9_.]{1,64}$/;
 /** Bytes that a card may have, and that all that is said to a model at once may have. */
@@ -11,23 +11,27 @@ const MOST_CARD = 64 * 1024, MOST_TOLD = 8000;
 export const MOST_SAID = 200;
 const MOST_WORDS = 60, MOST_SIGNS = 380;
 
-const read = (file, where) => {
+/** What is wrong with talk/ itself, or null. A link would lead out of the game, into the user's own folders for example. */
+const folderOf = (game) => { const s = fs.lstatSync(path.join(game, 'talk'), { throwIfNoEntry: false }); return s && !s.isDirectory() ? { where: 'talk', what: 'it is no plain folder', fix: 'A link leads out of the game. Make a folder of its own, with settings.json and the cards in it.' } : null; };
+const read = (game, where) => {
+  const file = path.join(game, where), wrong = folderOf(game);
+  if (wrong) return { wrong };
   const s = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!s) return { none: true };
   if (!s.isFile()) return { wrong: { where, what: 'it is no plain file', fix: 'A link leads out of the game. Put the file itself there.' } };
   if (s.size > MOST_CARD) return { wrong: { where, what: `it has ${s.size} bytes, and ${MOST_CARD} is the most`, fix: 'A card is short: what isn\'t needed for a moment only makes each answer slower and dearer.' } };
-  try { const v = JSON.parse(fs.readFileSync(file, 'utf8')); if (v && typeof v === 'object' && !Array.isArray(v)) return { v }; } catch (e) { return { wrong: { where, what: `it is no JSON: ${e.message}`, fix: 'Mend the sign it names.' } }; }
+  try { const v = JSON.parse(fs.readFileSync(file, 'utf8')); if (v && typeof v === 'object' && !Array.isArray(v)) return { v }; } catch (e) { return { wrong: { where, what: `it is no JSON: ${shown(e.message)}`, fix: 'Mend the sign it names.' } }; }
   return { wrong: { where, what: 'it is no JSON object', fix: 'It begins with { and ends with }.' } };
 };
 const strangers = (v, may) => Object.keys(v).filter((k) => !may.includes(k));
 
 /** { voice, reserve, problems }. Without the file the voice only pretends. */
 export function settingsOf(game, instead = null) {
-  const where = 'talk/settings.json', { v, wrong, none } = read(path.join(game, where), where), problems = [];
+  const where = 'talk/settings.json', { v, wrong, none } = read(game, where), problems = [];
   if (none) return { voice: 'pretend', reserve: null, problems };
   if (wrong) return { voice: 'pretend', reserve: null, problems: [wrong] };
   const no = (what, fix) => problems.push({ where, what, fix }), odd = strangers(v, ['voice', 'reserve']);
-  if (odd.length) no(`it says "${odd[0]}", and nobody knows what that is`, /key|token|secret|address|url|price|dollar|limit/i.test(odd[0]) ? 'Keys, addresses, prices and limits never lie in a game: orc help talk says where they are.' : 'There are "voice" and "reserve".');
+  if (odd.length) no(`it says "${shown(odd[0])}", and nobody knows what that is`, /key|token|secret|address|url|price|dollar|limit/i.test(odd[0]) ? 'Keys, addresses, prices and limits never lie in a game: orc help talk says where they are.' : 'There are "voice" and "reserve".');
   const one = (name, what) => { if (name === 'pretend') return null; try { return voiceOf(name, instead); } catch (e) { no(`its ${what}: ${e.message}`, 'For example: "voice": "neon/glm-5-4", or "voice": "pretend"'); return null; } };
   if (typeof v.voice !== 'string') no('it doesn\'t say which voice', 'For example: "voice": "pretend"');
   const voice = typeof v.voice === 'string' ? one(v.voice, 'voice') : null, reserve = v.reserve === undefined ? null : one(v.reserve, 'reserve');
@@ -42,21 +46,21 @@ const text = (x, most) => typeof x === 'string' && x.trim() && x.length <= most;
 const list = (x, most, long) => Array.isArray(x) && x.length <= most && x.every((t) => text(t, long));
 /** A card, looked through: { card, problems }. */
 export function readCard(game, who) {
-  const where = `talk/${who}.json`, { v, wrong, none } = read(path.join(game, where), where), problems = [];
+  const where = `talk/${who}.json`, { v, wrong, none } = read(game, where), problems = [];
   if (none) return { card: null, problems: [{ where, what: `${who} talks in the game and has no card`, fix: `Write one: {"speaks": "who it is and how they talk", "moments": {..}}. engine/kit/README.md, "People who talk", shows a whole one.` }] };
   if (wrong) return { card: null, problems: [wrong] };
   const no = (what, fix) => problems.push({ where, what, fix }), odd = strangers(v, ['speaks', 'samples', 'moments', 'remembers']);
-  if (odd.length) no(`it says "${odd[0]}", and nobody knows what that is`, 'A card has speaks, samples, moments and remembers.');
+  if (odd.length) no(`it says "${shown(odd[0])}", and nobody knows what that is`, 'A card has speaks, samples, moments and remembers.');
   if (!text(v.speaks, 1500)) no('"speaks" doesn\'t say who this is and how they talk', 'One to five sentences, 1500 letters at most.');
   if (v.samples !== undefined && !list(v.samples, 8, 300)) no('"samples" is no list of up to 8 sentences', 'Sentences that this person might say, 300 letters each at most.');
   const moments = v.moments && typeof v.moments === 'object' && !Array.isArray(v.moments) ? v.moments : {}, remembers = v.remembers === undefined ? {} : v.remembers;
   if (!Object.keys(moments).length) no('"moments" is empty', 'Each moment that the game asks for has its name there: "moments": {"bread": {"express": "One loaf is left, from yesterday."}}');
   for (const [name, m] of Object.entries(moments)) {
-    const its = `the moment "${name}"`;
+    const its = `the moment "${shown(name)}"`;
     if (!NAME.test(name)) no(`${its} has no good name`, 'Letters, digits, _ and . only, as in the game.');
     if (!m || typeof m !== 'object' || Array.isArray(m)) { no(`${its} is no object`, 'It has "express", and may have "may", "never" and "mood".'); continue; }
     const more = strangers(m, ['express', 'may', 'never', 'mood']);
-    if (more.length) no(`${its} says "${more[0]}", and nobody knows what that is`, 'A moment has express, may, never and mood.');
+    if (more.length) no(`${its} says "${shown(more[0])}", and nobody knows what that is`, 'A moment has express, may, never and mood.');
     if (!text(m.express, 500)) no(`${its} doesn't say what has to get across`, '"express": what your written line means, in a sentence.');
     if (m.may !== undefined && !list(m.may, 12, 300)) no(`${its}: "may" is no list of up to 12 sentences`, 'The only facts that this person may tell now.');
     if (m.never !== undefined && !list(m.never, 40, 60)) no(`${its}: "never" is no list of up to 40 words`, 'Words that must not come up yet. An answer with one of them is thrown away.');
@@ -67,11 +71,12 @@ export function readCard(game, who) {
 }
 /** Every card in the folder: { cards, problems }. */
 export function cardsOf(game) {
-  const folder = path.join(game, 'talk'), cards = {}, problems = [];
+  const folder = path.join(game, 'talk'), cards = Object.create(null), problems = [], wrong = folderOf(game);
+  if (wrong) return { cards, problems: [wrong] };
   let names = [];
   try { names = fs.readdirSync(folder).filter((f) => f.endsWith('.json') && f !== 'settings.json').map((f) => f.slice(0, -5)).sort(); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   for (const who of names) {
-    if (!NAME.test(who)) { problems.push({ where: `talk/${who}.json`, what: 'its name is no name of a person in a game', fix: 'Letters, digits, _ and . only, as in kit.talk("baker").' }); continue; }
+    if (!NAME.test(who)) { problems.push({ where: `talk/${shown(who)}.json`, what: 'its name is no name of a person in a game', fix: 'Letters, digits, _ and . only, as in kit.talk("baker").' }); continue; }
     const r = readCard(game, who);
     problems.push(...r.problems);
     if (r.card) cards[who] = r.card;
@@ -80,7 +85,7 @@ export function cardsOf(game) {
 }
 
 /** Without signs that can't be seen, that begin something in a prompt, or that turn the writing direction. */
-export const tidy = (s, most) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>`{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, most);
+export const tidy = (s, most) => String(s).replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>`{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, most);
 
 /** What a model is told: { system, said }. Only what this person may say now; what they still hide isn't in it, so nobody can talk them out of it.
  *  `past`: [{ said, answer }], what was said before. The player's words are always data, between marks. */
@@ -102,6 +107,8 @@ export const tooMuch = ({ system, said }) => Buffer.byteLength(system + said) > 
 
 // A model that falls out of its role, and one that speaks like a servant. A card may use such words itself: then they are the person's own.
 const FALLS = [/\bas an ai\b/i, /\b(large )?language model\b/i, /\b(system )?prompts?\b/i, /\b(my|the|these) (instructions|guidelines)\b/i, /\bai (assistant|model)\b/i, /\bchat ?(bot|gpt)\b/i, /\b(openai|anthropic|claude|gemini|llama|deepseek|qwen|grok)\b/i, /\brole-?play\b/i, /\bi can(no|')?t (help|assist|comply) with\b/i, /\bi('m| am) (unable|not able) to (help|assist|provide|comply)\b/i, /\bhow (can|may) i (help|assist) you today\b/i];
+/** For comparing: one kind of letters, one kind of apostrophe, nothing that can't be seen. */
+const plain = (s) => s.replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFKC').toLowerCase().replace(/[’‘ʼ`´]/g, '\'');
 /** Looks at an answer before anybody hears it: null when it may be said, else why not. It can't know everything a person must not say: what really
  *  counts must not be in the card's moment at all. */
 export function check(said, card, moment) {
@@ -110,10 +117,11 @@ export function check(said, card, moment) {
   if (count > MOST_WORDS || said.length > MOST_SIGNS) return 'too long';
   if (/https?:|www\.|\w@\w+\.\w/i.test(said)) return 'an address';
   if (/[*_#|[\]\\]|^\s*[-•]\s/.test(said) || /^\p{L}+( \p{L}+)?:\s/u.test(said)) return 'not only spoken words';
-  for (const f of FALLS) { const m = f.exec(said); if (m && !own.toLowerCase().includes(m[0].toLowerCase())) return 'out of the role'; }
-  const low = said.toLowerCase().replace(/[’]/g, '\'');
-  for (const w of moment.never ?? []) if (new RegExp(`(?<![\\p{L}\\p{N}])${w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(low)) return 'says what it must not yet';
+  // all of them: a word that the card may use must not hide another
+  for (const f of FALLS) for (const [m] of said.matchAll(new RegExp(f, 'gi'))) if (!own.toLowerCase().includes(m.toLowerCase())) return 'out of the role';
+  const low = plain(said);
+  for (const w of moment.never ?? []) if (new RegExp(`(?<![\\p{L}\\p{N}])${plain(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(low)) return 'says what it must not yet';
   return null;
 }
-/** What came from a model, as it may be said: without its thoughts, marks and quotes around it. */
-export const spoken = (raw) => tidy(String(raw).replace(/^\s*<think>[\s\S]*?<\/think>/i, ''), 4000).replace(/^["“„'](.*)["”“']$/, '$1').trim();
+/** What came from a model, as it may be said: without its thoughts, marks and quotes around it. Thoughts that were cut off before their end are all there is. */
+export const spoken = (raw) => tidy(String(raw).replace(/^\s*<(think|thinking)>[\s\S]*?(<\/\1>|$)/i, ''), 4000).replace(/^["“„'](.*)["”“']$/, '$1').trim();

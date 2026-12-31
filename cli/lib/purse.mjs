@@ -17,18 +17,25 @@ const made = (folder) => { fs.mkdirSync(folder, { recursive: true, mode: 0o700 }
 /** A file gets there whole or not at all, and only its owner may read it. `once`: false when it was there already. */
 function put(file, text, once = false) {
   const whole = path.join(made(path.dirname(file)), `.${process.pid}-${Math.random().toString(36).slice(2)}`);
-  fs.writeFileSync(whole, text, { mode: 0o600, flag: 'wx' });
   try {
+    fs.writeFileSync(whole, text, { mode: 0o600, flag: 'wx' });
     if (!once) { fs.renameSync(whole, file); return true; }
     try { fs.linkSync(whole, file); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; }
   } finally { fs.rmSync(whole, { force: true }); }
 }
-const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+/** null only when there is no such file. One that holds nothing but `null` is broken, like any other that is no object. */
+const read = (file) => {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  const v = JSON.parse(text);
+  if (!v || typeof v !== 'object') throw Error('it is no object');
+  return v;
+};
 
 /** Dollars a day for all games together, until the user says something else. */
 export const DAY = 1;
-/** Millionths of a dollar. What is a hair above a whole one only by rounding is that one. */
-const millionths = (dollars) => Math.ceil(dollars * 1e6 - 1e-6);
+/** Millionths of a dollar, one at least: nothing that costs is counted as nothing. What is a hair above a whole one only by rounding is that one. */
+const millionths = (dollars) => (dollars > 0 ? Math.max(1, Math.ceil(dollars * 1e6 - 1e-6)) : 0);
 /** So many of the last files stay. */
 const KEEP = 40;
 
@@ -92,8 +99,10 @@ export const dropKeys = (id, folder = voicesFolder()) => { const file = keysFile
 export const knownVoices = (folder = voicesFolder()) => { try { return read(path.join(folder, 'known.json')) ?? {}; } catch { return {}; } };
 export const keepKnown = (name, what, folder = voicesFolder()) => put(path.join(folder, 'known.json'), `${JSON.stringify({ ...knownVoices(folder), [name]: what }, null, 1)}\n`);
 const home = (game) => fs.realpathSync.native(game);
+/** The folder itself, and not only its place: another game that is put there later has to ask anew. */
+const itself = (at) => { const s = fs.statSync(at, { bigint: true }); return `${s.dev}-${s.ino}-${s.birthtimeNs}`; };
 const allowed = (folder) => { try { return read(path.join(folder, 'allowed.json')) ?? {}; } catch { return {}; } };
-const wants = ({ voice, reserve }) => [voice, reserve ?? null];
+const wants = (at, { voice, reserve }) => [voice, reserve ?? null, itself(at)];
 /** Whether the user let this folder speak with exactly these voices. Another voice, also one that came with an update, is asked about anew. */
-export function mayGame(game, settings, folder = voicesFolder()) { const all = allowed(folder), at = home(game); return Object.hasOwn(all, at) && JSON.stringify(all[at]) === JSON.stringify(wants(settings)); }
-export const letGame = (game, settings, folder = voicesFolder()) => put(path.join(folder, 'allowed.json'), `${JSON.stringify({ ...allowed(folder), [home(game)]: wants(settings) }, null, 1)}\n`);
+export function mayGame(game, settings, folder = voicesFolder()) { const all = allowed(folder), at = home(game); return Object.hasOwn(all, at) && JSON.stringify(all[at]) === JSON.stringify(wants(at, settings)); }
+export const letGame = (game, settings, folder = voicesFolder()) => put(path.join(folder, 'allowed.json'), `${JSON.stringify({ ...allowed(folder), [home(game)]: wants(home(game), settings) }, null, 1)}\n`);

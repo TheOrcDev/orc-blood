@@ -348,7 +348,7 @@ orc open               # and now they talk; each answer's cost stands in the ter
 ```
 - `orc talk` shows what is missing. All games together may spend 1 dollar a day on voices; `orc talk limit 3` changes that. The dearest possible answer is counted before it is asked for, two calls at most for one question, and in doubt nobody is asked and the written line is said.
 - Never ask a person for their key, never write one into a file of the game, and never behind a command.
-- A game from somebody else can't use your key before you said yes to it with `orc talk try`, and it is asked anew when its voice changes.
+- A game from somebody else can't use your key before you said yes to it with `orc talk try`. It is asked anew when its voice changes, and when another folder takes its place. The yes holds for the folder: if you bring somebody else's changes into it, look at them first.
 - What a player types goes to the gateway and the maker of the model, and some keep it for up to 30 days. Say so before somebody else plays, say that an AI speaks (in the EU that is a duty), and look whether their terms allow your players' age. Gemini's don't allow a game that people under 18 are likely to play. Cloudflare keeps talks in its logs; orc asks it with each question not to.
 - `orc publish` refuses a game with a real voice for now. With `"voice": "pretend"` everybody hears your written lines.
 
