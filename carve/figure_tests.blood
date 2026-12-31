@@ -136,14 +136,15 @@ test "a hand comes after what its arm really does, and what hangs on a hand stay
     let lines = person()
     lines.push(Line { name: "ribbon", on: "arm.L", does: .Follow, points: [(0.22, 0.76, 0.03), (0.22, 0.75, -0.12)], thick: 0.02 })
     let (r, tied) = (whole(person())?, whole(lines)?)
-    // two swings that all but still the left arm
-    let t = tracked(r, "Still", .Walk, 1.3, [.Swing("arm.L.upper", (9.7, 0.0, 0.0), 1, 0.177), .Swing("arm.L.lower", (12.0, 0.0, 0.0), 1, 0.185)])?
-    let (stilled, swings): (f32, f32) = (0.0, 0.0)
-    for k in 0..t.moments {
-        stilled = high(stilled, apart(t.turns[k * r.names.len() + index(r, "arm.L.hand")], Turn {}))
-        swings = high(swings, apart(t.turns[k * r.names.len() + index(r, "arm.R.hand")], Turn {}))
+    // an author has the right arm wave: its hand goes along with that, and the left one doesn't care
+    let (plain, waves) = (tracked(r, "Go", .Walk, 1.3)?, tracked(r, "Wave", .Walk, 1.3, [.Swing("arm.R.lower", (25.0, 0.0, 0.0), 2, 0.2)])?)
+    let other: f32 = 0.0
+    for k in 0..plain.moments {
+        let (left, right) = (k * r.names.len() + index(r, "arm.L.hand"), k * r.names.len() + index(r, "arm.R.hand"))
+        assert apart(plain.turns[left], waves.turns[left]) < 0.5
+        other = high(other, apart(plain.turns[right], waves.turns[right]))
     }
-    assert stilled < 2.0 && swings > 5.0
+    assert other > 4.0
     let run = tracked(tied, "Run", .Trot, 3.2)?
     for k in 0..run.moments { assert run.by[k * tied.names.len() + index(tied, "ribbon")].length() < 0.00001 }
 }
