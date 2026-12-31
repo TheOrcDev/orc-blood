@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.inspect` turns and enlarges a thing in the hand. Weight changes how far it turns after letting go.
 - `kit.HingeDoor` swings away from the visitor, takes a key or a kick and keeps the collision box on its hinge.
 
 ## 0.7.0 (2026-12-31)

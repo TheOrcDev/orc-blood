@@ -1,0 +1,41 @@
+namespace kit
+
+test "inspect carries a heavy turn further and takes the short way home" {
+    let light = inspect(0.0)
+    let heavy = inspect(1.0)
+    for _ in 0..38u32 {
+        light.step(Moves { look_x: 0.1 }, true, false)
+        heavy.step(Moves { look_x: 0.1 }, true, false)
+    }
+    for _ in 0..120u32 {
+        light.step(Moves {}, false, false)
+        heavy.step(Moves {}, false, false)
+    }
+    let (l, _) = light.seen(1.0)
+    let (h, _) = heavy.seen(1.0)
+    assert turn_between(yaw_of(l.apply(AHEAD)), yaw_of(h.apply(AHEAD))) > 0.3
+    let last = h
+    for k in 0..60u32 {
+        heavy.step(Moves {}, false, k == 0)
+        let (next, _) = heavy.seen(1.0)
+        assert turn_between(yaw_of(last.apply(AHEAD)), yaw_of(next.apply(AHEAD))) >= -0.00001
+        last = next
+    }
+    assert near3(last.apply(AHEAD), AHEAD)
+}
+
+test "inspect limits tilt and zoom and stops at once in calm" {
+    let card = inspect(std.f32.NAN, true)
+    let (rest, _) = card.seen(0.0)
+    assert near(rest.apply(AHEAD).y, 0.2f32.sin())
+    card.step(Moves { look_y: 3.0, wheel: 1.0e30 }, true, false, true)
+    let (up, big) = card.seen(0.0)
+    assert near3(up.apply(AHEAD), UP) && big == 2.6
+    card.step(Moves { wheel: -100.0 }, false, false, true)
+    let (still, small) = card.seen(1.0)
+    assert up == still && small == 0.5
+    card.step(Moves { look_x: std.f32.NAN, wheel: std.f32.INFINITY }, true, false)
+    assert card.seen(std.f32.NAN) == card.seen(1.0)
+    card.step(Moves {}, false, true, true)
+    assert card.seen(1.0) == (rest, 1.0)
+}

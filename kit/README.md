@@ -25,6 +25,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
+| `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home, calm)`, `view.seen(p.between)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
@@ -218,6 +219,10 @@ level[slot] = door.solid()
 ```
 
 A locked door needs `unlock()` or enough damage to spend a positive `lock_hp`. A zero stop on one side lets it swing only the other way. `is_open()` means more than 0.25 radians from shut.
+
+### Looking at a thing in the hand
+
+Keep `view: kit.Inspect` in the game. Start with `kit.inspect(0.5, true)`. Weight runs from 0 for light to 1 for heavy. Set the second argument for flat things to tip them a little away from the light. Call `g.view.step(i.now, i.holds(TURN), i.pressed(HOME), calm)` each step. Turn while held and use the wheel to zoom. Home puts it back by the short way. In draw, `let (turn, zoom) = g.view.seen(p.between)` gives the turn relative to the camera and the scale from 0.5 to 2.6.
 
 ## Locks
 
