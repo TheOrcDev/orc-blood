@@ -1,0 +1,173 @@
+namespace plain
+
+priv fn slab(at: kit.Vec3, size: kit.Vec3, stuff: kit.Stuff) -> kit.Thing { kit.Thing { shape: .Box, at, size, stuff } }
+priv fn stands(t: kit.Thing) -> Stood { stood_of(t, true, (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))) }
+/// A floor, a wall of two pieces one on the other, and a sill on the upper one.
+priv fn corner_of_a_yard() -> Vec<kit.Thing> {
+    [
+        slab(kit.vec3(0.0, -0.5, 0.0), kit.vec3(20.0, 1.0, 20.0), .Stone)
+        slab(kit.vec3(0.0, 0.5, 0.0), kit.vec3(4.0, 1.0, 0.4), .Brick)
+        slab(kit.vec3(0.0, 2.0, 0.0), kit.vec3(4.0, 2.0, 0.4), .Brick)
+        slab(kit.vec3(0.0, 1.5, 0.3), kit.vec3(1.0, 0.1, 0.2), .Stone)
+    ]
+}
+
+test "a game without anything old sends what it always sent: no shader, no pattern, no draw more" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let first = painted(mut p, a_picture(), 640, 360)
+        assert !p.worn.ready && p.worn.room == 0 && p.worn.records.is_empty()
+        for c in first {
+            if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert !(c.words[0] >= WEAR_LAYOUT && c.words[0] < WORN_BOTH + 20) && !(c.words[0] >= MAKE && c.words[0] <= WEAR_RECORDS) }
+        }
+        // and `old` limestone of before is no wear
+        let q = a_picture()
+        q.things[0].stuff = .Limestone
+        q.things[0].old = true
+        let _ = painted(mut p, q, 640, 360)
+        assert !p.worn.ready
+    }
+}
+test "one old thing among new ones is a draw of its own, and the others stay where they were" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    let before = of(painted(mut p, q, 640, 360), 13)
+    q.things[2].stuff = .Brick
+    q.things[2].wear = .Some(kit.worn(0.7))
+    let made = painted(mut p, q, 640, 360)
+    let uses = [w[0] for w in of(made, 13)]
+    assert uses.contains(WORN + THING) && uses.contains(PIPELINES + THING)
+    assert !([w[0] for w in before].contains(WORN + THING))
+    // everything is made once; the next picture makes nothing and writes no record again
+    let again = painted(mut p, q, 640, 360)
+    for c in again {
+        assert c.code == OP_WRITE_BUFFER || c.code >= OP_PASS
+        assert c.code != OP_WRITE_BUFFER || c.words[0] != WEAR_RECORDS
+    }
+    assert p.wrong.is_empty()
+}
+test "after an old thing the others get their own frame back" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.things[0].stuff = .Metal
+    q.things[0].wear = .Some(kit.worn(0.4))
+    let frame = FRAME_GROUP
+    for c in painted(mut p, q, 640, 360) {
+        if c.code == 14 && c.words[0] == 0 { frame = c.words[1] }
+        if c.code == 13 && one_of(c.words[0], [WORN + THING, PIPELINES + THING, PIPELINES + SKY]) && c.words[0] != WORN + THING { assert frame == FRAME_GROUP }
+    }
+}
+test "the picture's wear counts for all that is made of something, a thing's own goes before it" {
+    let all: Option<kit.Wear> = .Some(kit.worn(0.6))
+    let t = slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), .Wood)
+    assert wear_of(t, .None) is .None
+    assert wear_of(t, all) is .Some(w) && w.age == 0.6
+    t.wear = .Some(kit.worn(0.0))
+    assert wear_of(t, all) is .None
+    t.wear = .Some(kit.worn(7.0))
+    assert wear_of(t, .None) is .Some(w) && w.age == 1.0
+    t.wear = .Some(kit.worn(std.f32.NAN))
+    assert wear_of(t, .None) is .None
+    for stuff in [kit.Stuff.Sand, kit.Stuff.Earth, kit.Stuff.Grass, kit.Stuff.Snow, kit.Stuff.Leaves] { assert wear_of(slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), stuff), all) is .None }
+    // a lamp doesn't rust, and glass stays clear
+    t.wear = .None
+    t.glow = 1.0
+    assert wear_of(t, all) is .None
+    t.glow = 0.0
+    t.metal = -0.3
+    assert wear_of(t, all) is .None
+    // plaster has no other shader than this one
+    assert wear_of(slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), .Plaster), .None) is .Some(w) && w.age == 0.0
+}
+test "a wall of two pieces has one foot, one top and one pattern, and knows its sill" {
+    let found = touching([stands(t) for t in corner_of_a_yard()])
+    assert found[1].foot == 0.0 && found[2].foot == 0.0
+    assert found[1].top == 3.0 && found[2].top == 3.0
+    assert found[2].first == 1 && (found[2].moved.y - 1.5).abs() < 0.0001 && found[2].moved.x == 0.0
+    // the upper piece touches the lower one and the sill, the lower one the floor and the upper one
+    assert found[2].near.len() == 2 && found[1].near.len() == 2
+    // a sill that only hangs on a wall gets no damp from the ground
+    assert found[3].foot < -1000.0
+}
+test "a piece above a window has the foot of the wall, not that of the glass below it" {
+    let all = [
+        slab(kit.vec3(0.0, -0.5, 0.0), kit.vec3(20.0, 1.0, 20.0), .Stone)
+        slab(kit.vec3(-1.5, 1.5, 0.0), kit.vec3(2.0, 3.0, 0.4), .Plaster)
+        slab(kit.vec3(1.5, 1.5, 0.0), kit.vec3(2.0, 3.0, 0.4), .Plaster)
+        slab(kit.vec3(0.0, 2.5, 0.0), kit.vec3(1.0, 1.0, 0.4), .Plaster)
+        slab(kit.vec3(0.0, 1.0, -0.1), kit.vec3(0.98, 2.0, 0.02), .Plain)
+    ]
+    let found = touching([stands(t) for t in all])
+    assert found[1].foot == 0.0 && found[2].foot == 0.0 && found[3].foot == 0.0 && found[3].first == 1 && found[2].first == 1
+}
+test "a wall finds its foot wherever it stands and however it is turned" {
+    for yaw in [0.0f32, 0.4, 1.5707964, 2.0] {
+        let turn = kit.turn_about(kit.UP, yaw)
+        let floor = slab(kit.vec3(3.0, 6.5, 0.0), kit.vec3(20.0, 1.0, 20.0), .Stone)
+        // sunk into the floor a little, as walls often are
+        let wall = kit.Thing { turn, ..slab(kit.vec3(3.0, 8.3, 0.0), kit.vec3(4.0, 3.0, 0.4), .Brick) }
+        let found = touching([stands(wall), stands(floor)])
+        assert (found[0].foot - 7.0).abs() < 0.0001 && found[0].near.len() == 1
+    }
+}
+test "what stands apart touches nothing, and what is none does no harm" {
+    let far = [stands(slab(kit.vec3(i.to_f32() * 3.0, 0.5, 0.0), kit.vec3(1.0, 1.0, 1.0), .Brick)) for i in 0..5u64]
+    for f in touching(far) { assert f.near.is_empty() && f.foot == 0.0 && f.top == 1.0 }
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.wear = .Some(kit.worn(1.0))
+    q.things[0].at = kit.vec3(std.f32.NAN, 0.0, 0.0)
+    let _ = painted(mut p, q, 640, 360)
+    assert !p.wrong.is_empty()
+    for v in p.worn.sent { assert v.is_finite() }
+}
+test "the same picture looks the same, whatever was before it" {
+    let (a, b) = (Painter.new(1), Painter.new(1))
+    a.prepare([])
+    b.prepare([])
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.wear = .Some(kit.worn(0.8))
+    q.things = corner_of_a_yard()
+    let other = q.clone()
+    other.things[3].at.x = 1.0
+    let _ = painted(mut a, other, 640, 360)
+    let _ = painted(mut a, q, 640, 360)
+    let _ = painted(mut b, q, 640, 360)
+    assert a.worn.sent == b.worn.sent && a.worn.records == b.worn.records
+}
+test "more than there is room for: the buffer grows, and its groups with it" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.wear = .Some(kit.worn(0.5))
+    let _ = painted(mut p, q, 640, 360)
+    for i in 0..300u64 { q.add(slab(kit.vec3(i.to_f32(), 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), .Stone)) }
+    let grown = painted(mut p, q, 640, 360)
+    let gone = [w[0] for w in of(grown, OP_FREE)]
+    for id in [WEAR_GROUP, WEAR_MIRROR_GROUP, WEAR_RECORDS] { assert gone.contains(id) }
+    // nobody has more neighbours than the shader is told
+    for f in p.worn.found { assert f.near.len() <= TOUCHING }
+}
+test "the shader of old things takes the place of the other one in each of its lines" {
+    // each of these lines is changed in worn_shader, so each has to be there, once
+    for line in ["let is_laid = !painted_on && picture_of.x > 0.0;", "shade *= cloud;", "{ n = worn(p, n); }", "i32(p.kind.z)", "p.kind.z > 0u"] {
+        assert THING_WGSL.split(line).len() == 2
+        assert worn_shader().split(line).len() == 1
+    }
+    // what doesn't age is asked for behind it, as before
+    let other = "} else if (!painted_on) { made = made_of("
+    assert THING_WGSL.split(other).len() == 2 && worn_shader().split(other).len() == 2
+    assert worn_shader().contains("} else if (aging(kind)) { made = aged(p, kind, side, long, within_right, within_down, pixel, painted_on);\n  $other")
+    assert WEAR_WGSL.contains("fn aged(p: Point, kind: u32,")
+    assert WEAR_MAKE_WGSL.split("const LAYER = 0u;").len() == 2 && WEAR_MAKE_WGSL.split("const SIDE = 1024.0;").len() == 2
+}
+test "new names of stuffs leave the numbers of the others and the names of old materials alone" {
+    assert kit.Stuff.Plaster.code() == 16 && kit.Stuff.Leaves.code() == 13
+    // a model whose file says plaster has looked like paint so far, and goes on to
+    assert kit.Stuff.from_name("plaster_wall") == .Plain
+}

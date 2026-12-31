@@ -24,10 +24,10 @@ pub enum Shape {
 /// big one. `color` stays its colour: a grey `Stone`, a brown `Wood`. `Plain` is paint. A `match` over it should have a line
 /// `_ => ..`: later versions bring more names.
 @derive(Copy, Eq, Show)
-pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth, Limestone, Leaves }
-/// Its number for a shader.
+pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth, Limestone, Leaves, Plaster }
+/// Its number for a shader. 14 and 15 are looks of leaves and limestone (`look_of` in kit/plain).
 pub fn Stuff.code(s: Stuff) -> u32 {
-    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13 }
+    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13, .Plaster => 16 }
 }
 /// By a name that somebody gave a material, such as `oak_wood.002`. `Plain` if nothing in it tells.
 pub fn Stuff.from_name(name: str) -> Stuff {
@@ -68,6 +68,8 @@ pub struct Thing {
     pub stuff: Stuff = Stuff.Plain
     /// For `Limestone` that has stood outside for long: rain streaks, lichen, dirt in its corners, moss on what looks up.
     pub old: bool = false
+    /// How old it looks, for this one thing (wear.blood). None: as old as the picture's `wear` says.
+    pub wear: Option<Wear> = .None
     /// For `Leaves` that are leaves one by one (leaves.blood) and not a pattern on a body: the sun shines through them.
     pub thin: bool = false
     /// Equal things have the same spots in the same place. Another number for each, such as its place in the game's own list,
@@ -306,6 +308,8 @@ pub struct Picture {
     pub painted: Painted = Painted {}
     /// Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })`. Without a sun there are none.
     pub cloud_shade: Option<CloudShade> = .None
+    /// How old everything looks that is made of something: `p.wear = .Some(kit.worn(0.6))`. None: all is new (wear.blood).
+    pub wear: Option<Wear> = .None
     pub things: Vec<Thing>
     /// Figures, what they hold, and the light that they carry.
     pub actors: Vec<Actor>

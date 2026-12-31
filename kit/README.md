@@ -540,6 +540,20 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Old stone:** `stuff: .Limestone` with `old: true` (or `p.old()` after `p.of(.Limestone)`) is pale stone that has stood outside for long, with rain streaks, lichen, dirt in its corners and moss on what looks up. Without `old` it is the same stone, kept clean. Old limestone is worked out by the shader and asks for no picture.
 
+**Old and worn:** one line makes a room or a street look lived in, with nothing to download:
+
+```blood
+p.wear = .Some(kit.worn(0.6))                                  // everything that is made of a stuff: 0 new, 0.3 used, 0.6 old, 1 a ruin
+p.add(kit.Thing { .., stuff: .Brick, wear: .Some(kit.worn(0.9)) })     // one thing by itself; kit.worn(0.0) stays new in an old room
+```
+
+- Where it comes from, each 0 to 1: `kit.Wear { age: 0.7, rain: 0.8, touch: 0.3, damp: 0.6, knocks: 0.5 }`. `rain` runs down below ledges, sills and tops and brings moss, so take little of it inside; `touch` is hands and feet; `damp` climbs from the ground; `knocks` break edges and corners.
+- It follows the shape. So build it: a sill as a box that stands out of the wall, a coping on top, bolts as small cylinders on a plate. The kit sees what touches what (boxes, cylinders, planes), puts dirt in the seams, streaks below what stands out, rust round the bolts, and leaves the joints alone where a wall is made of several boxes in one plane.
+- Each `stuff` ages in its own way: `.Brick` loses mortar and corners, `.Stone` and `.Limestone` chip, crack and grow lichen, `.Wood` greys and splits along its grain, `.Metal` and `.Rust` rust from edges, seams and bolts (with `metal: 0.0` it is painted and the paint comes off), `.Tile` cracks, `.Cloth` fades, `.Plain` is paint that flakes. Earth, sand, grass, snow and leaves don't age.
+- `.Plaster` is a wall of plaster in the thing's `color`. New it is smooth; old it comes off in plates with a thickness and shows the brick behind.
+- Equal things have the same spots: give each its `seed`.
+- Not yet: glass, cutouts, figures, crowds, and models with pictures of their own stay as they are. Balls, models and own shapes get all but the broken edges.
+
 **A corner's own colour:** `m.painted(at, normal, kit.rgb(0x4F7233).light())` instead of `m.corner(at, normal)`; it is multiplied with the thing's `color`.
 
 **A helper for an own shape** is a `fn` beside the one that builds it, not a closure in a `let`, which cannot use the local values of the function around it: `priv fn at(first: u32, wide: u64, row: u64, col: u64) -> u32 { first + (row * wide + col).to_u32() }`, called as `m.join(at(first, wide, r, c), ..)`. More in `../docs/blood.md`, point 14.
