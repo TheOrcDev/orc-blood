@@ -10,6 +10,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `fn senses` in `impl kit.Game` lets things say what they are, their state and what one can do with them: `s.thing(kit.sensed("cellar door", DOOR, 2.0).is_now("closed").can("open", USE, 1.5))`. Then `orc sense --do "open cellar door"` goes there and does it. A game without it plays as before. `game/web.blood` has one export more, `orc_senses`: `orc upgrade` shows it.
+- `kit.Focus` chooses which thing the key means: the one the player looks at, in reach, with nothing in between. One list, `fn Play.things(g: Play) -> Vec<kit.Sensed>`, then serves the key (`g.focus.deed(i)`), the hint on the screen (`g.focus.on()`, `m.words(24)`) and `orc sense` (`s.all(g.things(), g.focus)`), so none of them says what another doesn't do. See "Doors, things to take, people" in `engine/kit/README.md`.
+- `kit.HingeDoor` says what it is and what one can do with it: `g.cellar.sensed("cellar door", USE, g.has_key)`. `use_by` does just that, turns a moving door round, and finds out that one is locked. `step_by([g.hero])` never goes through anybody: the door waits. `save` and `load` keep it. `toggle` and `step` are as they were.
+- `kit.Talk` has a beginning and an end: `meet`, `end`, `is_open`, `speaking`, and `ends_beyond` for whoever walks off. `g.baker.sensed("baker", BAKER, USE)` tells whether they are silent, listening, thinking or speaking. Without `meet` everything, saves too, is as it was.
+- `orc sense` says in words what the player has before them: what is in sight, how far, which way, behind what, what the screen says and what was heard. It needs no browser. `--do "go birch"` goes on with the player's own keys, says what changed and writes an ordinary play. It says where, what and in which state. Colour, light, surfaces, movement and beauty still need `orc see`.
+- `mesh.called("bridge")` names a shape of your own for `orc sense` and `orc speed --prices`, which said `shape 0` before.
 - The player may type to the people in a game. `p.words.field(..)` shows the line, `g.baker.typed()` gives the words, and `g.baker.ask_free("talk", words, "Say that again?")` hands them on whole; the card has a moment with `"free": true` and all that this person openly knows. The line is there only while somebody can answer, so not in a published game. Escape and a cross leave it, and on a phone it keeps above the keyboard. In a play: `type baker How old are you?` and `leave baker`.
 - `p.words.tap(..)` makes a place on the screen a button for an action, for a mouse and for a finger.
 - `carve.Figure { like: .Cat, .. }`: a figure on four legs walks and trots like a cat, with its steps, paws and shoulder blades. The legs of the walk were measured on films of real cats. Without the word every figure goes as before.
@@ -23,10 +29,17 @@ For those who change the engine: whoever changes something that a game notices w
 - `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
 - `Picture.screen` shows another camera on a monitor in the world.
 - `Heightfield.set_height` and `Heightfield.dent` change the ground during play. `Heightfield.mesh` makes matching triangles.
+- `kit.SkillTree` spends points on a branching skill tree. Ranks, exclusions and refunds are checked, and a save that breaks those is refused.
+- `kit.SlowMo` skips world steps for slow motion, each still 1/60 s, so a jump is as high. What is pressed on a skipped tick is not lost.
+- `kit.Combo` matches an ordered sequence of actions. `kit.Prompt` is a timed press or a mash-or-hold struggle.
+- `Ray.all`, `Ray.all_spans` and `Ray.all_balls` hit every solid along a ray, nearest first. `all_spans` also gives how thick each solid is, so a shot can lose power as it goes through a wall.
+- `kit.Inventory` stacks items in a row of slots. `add` fills matching stacks then empty ones, `take` is all or nothing, and `step_cursor` wraps across a grid.
+- `kit.Prop` bounces, rolls and comes to rest. Hold it in the air, throw it or let it fall about a hinge. `kit.Vortex` draws things into a rising wind.
 
 ### Mended
 
 - Empty-hand walk and run on two legs swing the upper arms further, so they no longer hang when the same-side leg steps ahead, and the chest rolls a little more against the hips.
+- A text with one of the two rare line-end signs in it (U+2028, U+2029), which pasted text can bring along, no longer stops the page. It becomes a space.
 - `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
 - `orc move --onto` with a still four-legged model: its belly now goes with the trunk and no longer with the thighs, the rump not with the thigh either, and the flank up to the withers with the shoulder blade. In a walk the skin tore out in points between the legs. Run the command once more for a model you made before. Upright figures, snakes and files with a skeleton stay as they are.
 
