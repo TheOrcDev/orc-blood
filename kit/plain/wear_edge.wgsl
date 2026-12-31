@@ -78,9 +78,11 @@ fn bitten(t: f32, id: f32, kind: u32, how: f32, ends: f32, pixel: f32) -> f32 {
   return min((c * 1.35 + 0.010 * max(a.x - 0.42, 0.0)) * how, MOST_CUT);
 }
 
+// `slack`: a hair, metres, by which the pass for the light keeps more than the one for the depth. If the two differ in their last digit there is
+// then a point of wall too much, which nobody sees, and never a hole through to nothing.
 // `known`: which edges stand free, along u and v, or below 0 if that has still to be found out.
 // `at`: metres from the middle; `d`: the eye's way, one metre long, both by the thing's own sides; `u`, `v`, `out`: its side here; `own`: its number.
-fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, known: vec2f, which: i32, number: u32, kind: u32, pixel: f32) -> Cut {
+fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, known: vec2f, which: i32, number: u32, kind: u32, pixel: f32, slack: f32) -> Cut {
   var cut = Cut(false, false, 0.0, out);
   let one = wears[number * RECORD]; let two = wears[number * RECORD + 1u];
   let how = one.x * (0.30 + 0.95 * two.x) * step(0.001, two.x);
@@ -106,11 +108,11 @@ fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, known: 
     let id = fract((dot(out + s, vec3f(1.0, 3.0, 9.0)) + 13.0) * 0.0371 + (two.w % 1024.0) * 0.618034 + floor(two.w / 1024.0) * 0.381966) * 17.0;
     let ends = step(0.5, max(abs(dot(out, long)), abs(dot(s, long))));
     let c = min(bitten(dot(at + moved, along), id, kind, how, ends, pixel), most);
-    if (e >= c) { continue; }
+    if (e >= c - slack) { continue; }
     // from here on into the box: how fast it goes away from the edge, and how fast it goes deeper
     let off = -dot(d, s); let into = max(-dot(d, out), 0.0001);
     let far = (c - e) / max(off + into, 0.0001);
-    if (off + into <= 0.0001 || e + off * far < -0.0002) { cut.gone = true; return cut; }
+    if (off + into <= 0.0001 - slack || e + off * far < -0.0002 - slack) { cut.gone = true; return cut; }
     if (c > cut.deep) { cut.hit = true; cut.deep = c; cut.out = normalize(out + 0.55 * s); }
   }
   return cut;

@@ -6,8 +6,8 @@
 /// `kit.worn(0.0)` on a thing keeps it new in an old room.
 ///
 /// Wear follows the shape: edges and corners that stand free are knocked off, dirt lies where two things meet, water runs down below
-/// ledges and window sills, damp climbs from the foot of a wall. Each stuff ages in its own way. It is only a picture: no rule of a game
-/// knows of it, and nothing has to be loaded.
+/// ledges and window sills, damp climbs from the foot of a wall. Each stuff ages in its own way. It is only a picture: shadows and collisions stay as
+/// they are, no rule of a game knows of it, and nothing has to be loaded.
 namespace kit
 
 /// Where the years come from. 0 is nothing of it and 1 is much.

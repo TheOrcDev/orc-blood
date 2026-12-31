@@ -94,3 +94,17 @@ for (const level of ['low', 'medium']) test(`on ${level} the card takes the shad
   t.diagnostic(`at the joint ${joint.toFixed(0)}, beside it ${beside.map((v) => v.toFixed(0)).join(', ')}`);
   assert.ok(joint > Math.min(...beside) * 0.9 && joint < Math.max(...beside) * 1.1, 'the joint of the wall shows');
 });
+
+test('on high, where the finest looks are, the card takes the shader too', async () => {
+  const game = path.join(at, 'game');
+  const { code, said } = await new Promise((done) => {
+    const c = spawn(process.execPath, [path.join(REPO, 'cli/orc.mjs'), 'see', '--at', '2', '--size', '480x270', '--level', 'high', '--no-words', '--out', path.join(at, 'high.png')], { cwd: game }), said = [];
+    for (const s of [c.stdout, c.stderr]) s.on('data', (d) => said.push(d));
+    c.on('close', (code) => done({ code, said: Buffer.concat(said).toString() }));
+  });
+  assert.equal(code, 0, said);
+  const p = bright(path.join(at, 'high.png'));
+  let sum = 0;
+  for (let x = 40; x < 440; x += 4) sum += p.at(x, 175);
+  assert.ok(sum / 100 > 60, 'the row of boxes is black');
+});

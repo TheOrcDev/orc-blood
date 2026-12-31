@@ -17,11 +17,10 @@ priv const PATTERN_SAMPLER: u32 = 255
 priv const WORN: u32 = 260
 priv const WORN_BOTH: u32 = 280
 /// While the patterns are drawn: a shader and a pipeline for each layer, one for the smaller sizes, and what these read.
-priv const MAKE: u32 = 440
-priv const WEAR_RECORDS: u32 = 460
+/// 0 to 7 shaders, 8 to 15 pipelines; the first of them comes from the numbers that grow (`Painter.next`).
+priv const MAKING: u32 = 16
+priv const WEAR_RECORDS: u32 = 257
 priv const PATTERN_LAYERS: u32 = 7
-/// So many others are looked at for one thing; each side then keeps the few that count there.
-priv const TOUCHING: u64 = 64
 /// Closer than this they touch, metres.
 priv const TOUCH: f32 = 0.02
 
@@ -71,6 +70,9 @@ fn any_worn(p: kit.Picture) -> bool {
 }
 
 fn stood_of(t: kit.Thing, worn: bool, room: (kit.Vec3, kit.Vec3)) -> Stood {
+    // a thing with a number that is none isn't drawn, and nobody touches it: the painter says so where it writes the things
+    let good = t.at.is_finite() && t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()
+    if !good { return Stood { at: kit.Vec3 {}, half: kit.Vec3 {}, turn: kit.Turn {}, stuff: t.stuff, worn: false, solid: false } }
     let solid = match t.shape { .Box => true, .Cylinder => true, .Plane => true, _ => false }
     let size = kit.vec3(t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
     // a model's middle is where its file has it: the box counts from there to its further side
@@ -124,10 +126,10 @@ fn side_lists(half: kit.Vec3, near: [(kit.Vec3, kit.Vec3)]) -> Vec<Vec<Beside>> 
             let wide = (to.0.min(along(half, u)) - from.0.max(-along(half, u))).max(0.0) + 0.05
             let high = (to.1.min(along(half, v)) - from.1.max(-along(half, v))).max(0.0) + 0.05
             // an edge that is wrongly open lets light into a room, so those that close one are never left out for a larger thing
-            found.push((if joins { 1000.0 + wide * high } else { wide * high }, Beside { from, to, stands, joins }))
+            found.push((wide * high, Beside { from, to, stands, joins }))
         }
-        // the largest first, and of equal ones the first
-        found.sort_by { (a: (f32, Beside), b: (f32, Beside)) -> std.Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } }
+        // free_of in wear_edge.wgsl ends at the first in which no edge goes on. Then the largest first, and of equal ones the first
+        found.sort_by { (a: (f32, Beside), b: (f32, Beside)) -> std.Ordering => if a.1.joins != b.1.joins { if a.1.joins { .Less } else { .Greater } } else if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } }
         let kept: Vec<Beside> = []
         for (_, b) in found { if kept.len() < BESIDE { kept.push(b) } }
         out.push(kept)
@@ -144,7 +146,7 @@ fn touching(all: [Stood]) -> Vec<Found> {
         let r = s.half.length() + TOUCH
         reach.push(r)
         out.push(Found { near: [], foot: s.at.y - s.rises(), top: s.at.y + s.rises(), first: i })
-        if (s.worn || s.solid) && s.at.x.is_finite() && r.is_finite() { order.push((s.at.x - r, i)) }
+        if (s.worn || s.solid) && s.at.is_finite() && s.rises().is_finite() && (s.at.x - r).is_finite() && (s.at.x + r).is_finite() { order.push((s.at.x - r, i)) }
     }
     order.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) } }
     let pairs: Vec<(u64, u64)> = []
@@ -171,14 +173,14 @@ fn touching(all: [Stood]) -> Vec<Found> {
         let gap = -1000.0f32
         for k in 0..3u64 { gap = gap.max(along(middle, k).abs() - along(half, k) - along(a.half, k)) }
         if gap > TOUCH { continue }
-        if out[i].near.len() < TOUCHING { out[i].near.push((middle, half)) }
+        out[i].near.push((middle, half))
         let (low, high) = (b.at.y - b.rises(), b.at.y + b.rises())
         let (own_low, own_high) = (a.at.y - a.rises(), a.at.y + a.rises())
         // one of its upright sides lies in one plane with one of ours: the wall goes on
         let up = a.turn.back().apply(kit.UP)
         let goes_on = false
         for k in 0..3u64 { if along(up, k).abs() < 0.7 && ((along(middle, k) + along(half, k) - along(a.half, k)).abs() < 0.004 || (along(middle, k) - along(half, k) + along(a.half, k)).abs() < 0.004) && along(half, k) < along(a.half, k) * 4.0 && along(a.half, k) < along(half, k) * 4.0 && b.worn { goes_on = true } }
-        if goes_on && a.turn.x == b.turn.x && a.turn.y == b.turn.y && a.turn.z == b.turn.z && a.turn.w == b.turn.w && a.stuff == b.stuff && a.stuff != .Wood && gap < 0.002 { walls.push((i, j)) }
+        if goes_on && (a.turn.x * b.turn.x + a.turn.y * b.turn.y + a.turn.z * b.turn.z + a.turn.w * b.turn.w).abs() > 0.999999 && a.stuff == b.stuff && a.stuff != .Wood && gap < 0.002 { walls.push((i, j)) }
         if (high - own_low).abs() < TOUCH && goes_on { below[i] = .Some(j) }
         else if high > own_low - TOUCH && high < own_high - 0.02 && low < own_low + TOUCH && !goes_on && b.stands_on() > a.stands_on() * 0.8 { out[i].foot = if grounded[i] { out[i].foot.max(high) } else { high } ; grounded[i] = true }
         else if (low - own_high).abs() < TOUCH && goes_on { above[i] = .Some(j) }
@@ -208,6 +210,7 @@ fn touching(all: [Stood]) -> Vec<Found> {
 
 /// Twenty numbers for each worn thing, then eight for each box that a side of it has to know of; wear_edge.wgsl says which is which.
 priv const RECORD: u64 = 20
+priv const MOST_PLACES: u64 = 2097152
 fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
     let stood: Vec<Stood> = Vec.with_capacity(picture.things.len())
     let wears: Vec<Option<kit.Wear>> = Vec.with_capacity(picture.things.len())
@@ -236,6 +239,8 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
         // where the list of each side begins, in fours, and how many are in it
         let lists: Vec<f32> = []
         for side in p.worn.found[i].sides {
+            // place times 8 has to stay exact in the shader's numbers. That is room for a hundred thousand things; those behind get no list
+            if (many * RECORD + tail.len()) / 4 >= MOST_PLACES { lists.push(0.0) ; continue }
             lists.push((((many * RECORD + tail.len()) / 4) * 8 + side.len()).to_f32())
             for b in side { for v in [b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }, 0.0, 0.0] { tail.push(v) } }
         }
@@ -282,8 +287,8 @@ fn worn_shader() -> str {
 /// The pass for the depth before the light: where an edge has broken away nothing is drawn, so that the outline breaks, too.
 fn worn_form() -> str {
     open_form()
-        .replace("// mask varying", "@location(2) within: vec3f, @location(3) way: vec3f, @location(4) @interpolate(flat) half_size: vec3f, @location(5) @interpolate(flat) side: vec3f, @location(6) @interpolate(flat) kind: vec3u,")
-        .replace("// mask corner", "let long = vec3f(length(a), length(b), length(d)); out.within = corner * long; out.half_size = long * 0.5; out.way = vec3f(dot(place, a) / long.x, dot(place, b) / long.y, dot(place, d) / long.z); out.side = normal; out.kind = vec3u(u32(surface.z) & 3u, u32(surface.w) & 31u, u32(surface.z) >> 2u);")
+        .replace("// mask varying", "@location(2) within: vec3f, @location(3) @interpolate(flat) half_size: vec3f, @location(4) @interpolate(flat) side: vec3f, @location(5) @interpolate(flat) kind: vec3u, @location(6) @interpolate(flat) side_x: vec3f, @location(7) @interpolate(flat) side_y: vec3f, @location(8) @interpolate(flat) side_z: vec3f,")
+        .replace("// mask corner", "let long = vec3f(length(a), length(b), length(d)); out.within = corner * long; out.half_size = long * 0.5; out.side_x = a / long.x; out.side_y = b / long.y; out.side_z = d / long.z; out.side = normal; out.kind = vec3u(u32(surface.z) & 3u, u32(surface.w) & 31u, u32(surface.z) >> 2u);")
         .replace("// mask test", "if (p.kind.x == 1u && broken_off(p)) { discard; }")
 }
 priv const BROKEN_OFF: str = r#"
@@ -293,7 +298,10 @@ fn broken_off(p: Point) -> bool {
   var u = vec3f(1.0, 0.0, 0.0); var v = vec3f(0.0, 1.0, 0.0); var which = 2;
   if (a.y > max(a.x, a.z)) { v = vec3f(0.0, 0.0, 1.0); which = 1; } else if (a.x > a.z) { u = vec3f(0.0, 0.0, 1.0); which = 0; }
   let axis = vec3f(1.0) - u - v;
-  return cut_at(p.within, p.half_size, normalize(p.way), u, v, axis * select(1.0, -1.0, dot(p.side, axis) < 0.0), vec2f(-1.0), which + select(0, 3, dot(p.side, axis) < 0.0), p.kind.z, p.kind.y, length(p.way) * 0.0011).gone;
+  // written as in `edged`, for both have to come to the same answer
+  let way = normalize(p.sight.xyz);
+  let d = vec3f(dot(way, p.side_x), dot(way, p.side_y), dot(way, p.side_z));
+  return cut_at(p.within, p.half_size, d, u, v, axis * select(1.0, -1.0, dot(p.side, axis) < 0.0), vec2f(-1.0), which + select(0, 3, dot(p.side, axis) < 0.0), p.kind.z, p.kind.y, length(p.sight.xyz) * 0.0011, 0.0).gone;
 }
 "#
 /// Everything that is made once: the patterns, which the card draws here, and the pipelines.
@@ -305,15 +313,17 @@ fn Painter.prepare_worn(mut p: Painter) {
     p.out.sampler(PATTERN_SAMPLER, true, true, .None, if p.level == 2 { 4 } else { 1 })
     p.out.texture(PATTERNS, side, side, PATTERN_LAYERS, sizes, .Rgba8, render.SAMPLED | render.TARGET)
     let last = PATTERN_LAYERS
+    let make = p.next
+    p.next += MAKING
     for n in 0..PATTERN_LAYERS {
-        p.out.shader(MAKE + n, WEAR_MAKE_WGSL.replace("const LAYER = 0u;", "const LAYER = ${n}u;").replace("const SIDE = 1024.0;", "const SIDE = ${side}.0;"))
-        p.out.pipeline(MAKE + 8 + n, render.Pipeline { shader: MAKE + n, layouts: [], targets: [.Rgba8], cull: 0 })
+        p.out.shader(make + n, WEAR_MAKE_WGSL.replace("const LAYER = 0u;", "const LAYER = ${n}u;").replace("const SIDE = 1024.0;", "const SIDE = ${side}.0;"))
+        p.out.pipeline(make + 8 + n, render.Pipeline { shader: make + n, layouts: [], targets: [.Rgba8], cull: 0 })
     }
-    p.out.shader(MAKE + last, WEAR_HALF_WGSL)
-    p.out.pipeline(MAKE + 8 + last, render.Pipeline { shader: MAKE + last, layouts: [ONE_LAYOUT], targets: [.Rgba8], cull: 0 })
+    p.out.shader(make + last, WEAR_HALF_WGSL)
+    p.out.pipeline(make + 8 + last, render.Pipeline { shader: make + last, layouts: [ONE_LAYOUT], targets: [.Rgba8], cull: 0 })
     for layer in 0..PATTERN_LAYERS {
         p.out.pass(2, [render.ColorTarget { texture: PATTERNS, layer, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
-        p.out.use_pipeline(MAKE + 8 + layer)
+        p.out.use_pipeline(make + 8 + layer)
         p.out.draw(3, 1, 0, 0)
         p.out.end_pass()
         for mip in 1..sizes {
@@ -322,7 +332,7 @@ fn Painter.prepare_worn(mut p: Painter) {
             p.out.view(view, PATTERNS, mip - 1, layer)
             p.out.group(group, ONE_LAYOUT, [(.Texture, view), (.Sampler, SMOOTH)])
             p.out.pass(2, [render.ColorTarget { texture: PATTERNS, layer, mip, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
-            p.out.use_pipeline(MAKE + 8 + last)
+            p.out.use_pipeline(make + 8 + last)
             p.out.use_group(0, group)
             p.out.draw(3, 1, 0, 0)
             p.out.end_pass()

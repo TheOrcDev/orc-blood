@@ -219,7 +219,7 @@ fn edged(p: Point, n: vec3f) -> vec3f {
   // the mirror's eye is as far below the floor as the camera is above it
   let way = normalize(p.place - vec3f(0.0, select(0.0, 2.0 * frame.wet.x, frame.wet.z > 1.5), 0.0));
   let d = vec3f(dot(way, p.side_x), dot(way, p.side_y), dot(way, p.side_z));
-  cut_ = cut_at(p.within, p.half_size, d, face_.u, face_.v, face_.out, lie.free, face_.which, p.kind.z, p.kind.y, length(p.place) * 0.0011);
+  cut_ = cut_at(p.within, p.half_size, d, face_.u, face_.v, face_.out, lie.free, face_.which, p.kind.z, p.kind.y, length(p.place) * 0.0011, 0.00003);
   if (cut_.hit) { return normalize(p.side_x * cut_.out.x + p.side_y * cut_.out.y + p.side_z * cut_.out.z); }
   let h = p.half_size; let b = min(0.006, 0.20 * min(h.x, min(h.y, h.z)));
   let bend = sign(p.within) * clamp((abs(p.within) - h + b) / b, vec3f(0.0), vec3f(1.0));
