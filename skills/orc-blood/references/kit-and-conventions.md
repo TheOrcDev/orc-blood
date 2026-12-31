@@ -80,6 +80,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto`, `kit.EarlyPress` |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
+| `prompt.blood` | Ordered action sequences and timed press or mash-or-hold prompts | `kit.Combo`, `kit.combo(pattern, gap_steps)`, `combo.step(i)`, `combo.reset()`, `kit.Prompt`, `kit.PromptState`, `kit.PromptKind`, `kit.press_prompt(action, limit_steps, strict)`, `kit.struggle(action, limit_steps, gain, decay_per_sec, hold_ok)`, `prompt.step(i)`, `prompt.time_left()` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
 

@@ -64,6 +64,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
+| `prompt.blood` | Ordered action sequences and timed press or mash-or-hold prompts | `kit.combo([UP, DOWN], 30)`, `kit.press_prompt(USE, 90, false)`, `kit.struggle(USE, 180, 0.14, 0.25, true)`, `combo.step(i)`, `grab.step(i)`, `grab.time_left()` |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
@@ -670,6 +671,21 @@ if g.dash.step(i.pressed(DASH), g.rest == 0, 4) { g.dash_now() }
 ```
 
 The dash can start on the press or in the next four steps. It starts only once. Another press starts the wait over. Use `pressed` so holding the key doesn't keep asking. Set `g.dash.left = 0` to forget the press.
+
+### Combos and timed prompts
+
+`kit.combo` watches for an ordered list of action indices, with at most that many steps between presses. `kit.press_prompt` waits for one press. `kit.struggle` fills a bar by mashing, or by holding when `hold_ok` is true. Draw the key and the bar yourself (`p.words.key`, `p.words.bar`); the kit only says `.Won`, `.Lost` or `.Active`.
+
+```blood
+let secret = kit.combo([UP, UP, DOWN, DOWN, LEFT, RIGHT], 30)
+let grab = kit.struggle(USE, 180, 0.14, 0.25, true)
+if g.secret.step(i) { g.god_mode = !g.god_mode }
+match g.grab.step(i) {
+    .Won => { g.grabbed = false }
+    .Lost => { g.grabbed = false }
+    .Active => {}
+}
+```
 
 ## Radar and hits
 
