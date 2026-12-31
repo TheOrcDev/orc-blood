@@ -69,6 +69,7 @@ test('every typed sentence reaches the AI whole, and none of its keys the game',
   const { page, field, say } = await visit(COMPUTER);
   assert.equal(await field.getAttribute('placeholder'), 'Ask Runa anything');
   assert.ok(await page.locator('#hands .ai').isVisible());
+  assert.deepEqual(await page.locator('#hands > button').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label').slice(0, 9))), ['What does', 'Why is th', 'Good nigh'], 'the Tab key goes from the top down');
   // by itself it doesn't take the keys, and Enter goes into it
   assert.notEqual(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
   await page.keyboard.press('Enter');

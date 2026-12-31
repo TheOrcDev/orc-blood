@@ -216,12 +216,12 @@ fn words(mut w: kit.Words, g: Play) {
     w.field(.Bottom, 0.0, 4.0, 90.0, 4.0, g.runa, "Ask Runa anything")
     // on a phone the keyboard takes half of the picture
     if g.runa.waiting() || g.runa.typing() { return }
-    let y = if g.runa.hears() { 17.0 } else { 5.0 }
+    // from the top down, so that the Tab key goes through them in the order in which they are read
     let all = g.questions()
-    for k in 0..all.len() {
-        let q = all[all.len() - 1 - k]
+    let y = (if g.runa.hears() { 17.0 } else { 5.0 }) + all.len().to_f32() * 8.5
+    for q in all {
+        y -= 8.5
         choice(mut w, y, q.action, q.key, q.said)
-        y += 8.5
     }
 }
 /// One thing to choose, with its key, for a mouse and for a finger.
