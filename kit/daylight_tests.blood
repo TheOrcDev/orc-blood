@@ -189,3 +189,25 @@ test "daylight: any number that is none or infinite is told" {
         }
     }
 }
+
+priv fn dl_grey(c: Color) -> f32 { c.light().dot(vec3(0.2126, 0.7152, 0.0722)) }
+/// Light on flat white ground, as package sun adds it up: sun or moon, and what comes from everywhere.
+priv fn dl_ground(d: Daylight) -> f32 {
+    1.25 * (1.0 - d.shade) * dl_grey(d.sun_color) * d.sun.y.max(0.0) + d.shade * (0.4 * dl_grey(d.sky) + 0.6)
+}
+
+test "daylight: clouds never make the ground brighter, whatever the height of the sun" {
+    for shape in [Day {}, Day { peak: 85.0 }, Day { peak: 25.0 }, Day { peak: 8.0 }, Day { ember: 0.5 }] {
+        for step in 0..480u32 {
+            let hour = step.to_f32() * 0.05
+            let clear = dl_ground(daylight(hour, shape))
+            for cloudy in [0.1f32, 0.3, 0.5, 0.8, 1.0] {
+                let under = dl_ground(daylight(hour, Day { cloudy, ..shape }))
+                // a hundredth for colours in whole numbers
+                assert under <= clear * 1.01
+            }
+        }
+    }
+    // and by day they take a good part of it
+    for hour in [8.0f32, 10.0, 12.0] { assert dl_ground(daylight(hour, Day { cloudy: 1.0 })) < dl_ground(daylight(hour, Day {})) * 0.9 }
+}

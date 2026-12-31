@@ -27,6 +27,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - A walker who crouches on a ladder or a rappel stays on it.
+- `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter, by up to half. Noon looks the same. A game without `cloudy` looks as before.
 
 ## 0.9.0 (2026-12-31)
 
