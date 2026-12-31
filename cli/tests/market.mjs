@@ -1,4 +1,5 @@
-// For the tests: a real game with two people who talk, one key each, a key that begins anew and one that asks without a written line.
+// For the tests: a real game with two people who talk, one key each, a key that begins anew, and an action that asks without a
+// written line. That one has no key: orc publish tries them all, and stops there, as it should.
 import fs from 'node:fs';
 import path from 'node:path';
 import { assemble } from '../lib/new.mjs';
@@ -7,7 +8,7 @@ const REPO = path.join(import.meta.dirname, '../..');
 const GAME = `namespace game
 pub struct Play { baker: kit.Talk, smith: kit.Talk, heard: u32 = 0, voiced: u32 = 0, last: u32 = 0, clock: u32 = 0, shown: str = "" }
 impl kit.Game for Play {
-    fn about() -> kit.About { kit.about("Market").saves("market", 1).action("bread", ["KeyB"]).action("iron", ["KeyI"]).action("again", ["KeyR"]).action("wrong", ["KeyX"]) }
+    fn about() -> kit.About { kit.about("Market").saves("market", 1).action("bread", ["KeyB"]).action("iron", ["KeyI"]).action("again", ["KeyR"]).action("wrong", []) }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(_seed: u64, _level: u32) -> Self { Play { baker: kit.talk("baker"), smith: kit.talk("smith") } }
     fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
