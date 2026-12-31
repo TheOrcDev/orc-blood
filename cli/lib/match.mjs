@@ -286,15 +286,20 @@ export function readable(p, w, h, figure = null) {
   const s = sorted(light), fine = [...cells.values()].filter((c) => c[0] >= 40).map(([m, t, q]) => Math.sqrt(Math.max(0, q / m - (t / m) ** 2)));
   let stands = null;
   if (figure) {
-    // the middle of its box against a frame to its sides and above it; below it is the ground that it stands on
-    const [x0, y0, x1, y1] = [figure.box[0] * w, figure.box[1] * h, figure.box[2] * w, figure.box[3] * h], [bw, bh] = [x1 - x0, y1 - y0], sums = [[0, 0, 0, 0], [0, 0, 0, 0]];
-    for (let y = Math.max(0, Math.floor(y0 - bh * 0.35)); y < Math.min(h, y1); y++) for (let x = Math.max(0, Math.floor(x0 - bw * 0.5)); x < Math.min(w, x1 + bw * 0.5); x++) {
-      const inside = x > x0 + bw * 0.25 && x < x1 - bw * 0.25 && y > y0 + bh * 0.1 && y < y1 - bh * 0.1;
-      if (!inside && x >= x0 && x <= x1 && y >= y0) continue;
-      const t = sums[inside ? 0 : 1], v = at(x, y);
-      t[0]++; for (const i of [0, 1, 2]) t[i + 1] += v[i];
+    // In bands from head to foot, the middle of its box against what is left and right of it at the same height. One mean of all round it would mix a bright
+    // sky above with a dark wall beside it to a tone that is nowhere, and a dark figure on that wall would seem easy to see.
+    const [x0, y0, x1, y1] = [figure.box[0] * w, figure.box[1] * h, figure.box[2] * w, figure.box[3] * h], bw = x1 - x0, apart = [];
+    for (let k = 0; k < 6; k++) {
+      const [from, to] = [y0 + (y1 - y0) * k / 6, y0 + (y1 - y0) * (k + 1) / 6], sums = [[0, 0, 0, 0], [0, 0, 0, 0]];
+      for (let y = Math.max(0, Math.floor(from)); y < Math.min(h, Math.max(to, Math.floor(from) + 1)); y++) for (let x = Math.max(0, Math.floor(x0 - bw * 0.5)); x < Math.min(w, x1 + bw * 0.5); x++) {
+        const inside = x > x0 + bw * 0.25 && x < x1 - bw * 0.25;
+        if (!inside && x >= x0 && x <= x1) continue;
+        const t = sums[inside ? 0 : 1], v = at(x, y);
+        t[0]++; for (const i of [0, 1, 2]) t[i + 1] += v[i];
+      }
+      if (sums.every((t) => t[0] > 2)) { const [a, b] = sums.map((t) => t.slice(1).map((v) => v / t[0])); apart.push(Math.hypot(...a.map((v, i) => v - b[i]))); }
     }
-    if (sums.every((t) => t[0] > 8)) { const [a, b] = sums.map((t) => t.slice(1).map((v) => v / t[0])); stands = r1(Math.hypot(...a.map((v, i) => v - b[i]))); }
+    if (apart.length > 2) stands = r1(apart.reduce((a, b) => a + b, 0) / apart.length);
   }
   return { contrast: r1(fine.length ? fine.reduce((x, y) => x + y, 0) / fine.length : 0), darkest: r1(part(s, 0.1)), brightest: r1(part(s, 0.9)), colour: r1(colour / light.length), ...(stands !== null && { figure: stands }) };
 }

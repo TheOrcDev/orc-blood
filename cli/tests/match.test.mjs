@@ -187,16 +187,16 @@ test('match: what the picture loses on its way is said: near things in the dark,
   assert.ok(says(near({ haze: 3 })).includes('haze over near things'));
   assert.ok(says(near({ sun: [0.6, 0.72, 1.05], sky: [0.3, 0.3, 0.32] })).includes('colour of near things'));
 
-  // A bright figure on the dark walls, and the same one in the colour of the wall.
+  // A bright figure before the wall, and one in the wall's own colour. The bright sky right above its head doesn't make that one easy to see.
   const actors = [{ file: 'small.glb', inView: true, screenBox: [0, 0, 20, 20] }, { file: 'hero.glb', inView: true, screenBox: [300, 160, 360, 300] }, { file: 'hidden.glb', inView: false, screenBox: null }], hero = figureOf(actors, 640, 360);
   assert.equal(hero.file, 'hero.glb');
   assert.equal(figureOf([], 640, 360), null);
-  const drawn = (r, g, b) => { const p = scene(); for (let y = 80; y < 150; y++) for (let x = 150; x < 180; x++) p.set([r, g, b, 255], (y * W + x) * 4); return readable(p, W, H, hero); }, bright = drawn(230, 190, 150), [l, g, d] = [120, 118, 84];
+  const wall = [0, 0, 0], plain = scene();
+  for (let y = 80; y < 150; y++) for (let x = 100; x < 150; x++) for (const i of [0, 1, 2]) wall[i] += plain[(y * W + x) * 4 + i] / 3500;
+  const drawn = (c) => { const p = scene(); for (let y = 80; y < 150; y++) for (let x = 150; x < 180; x++) p.set([...c.map(Math.round), 255], (y * W + x) * 4); return readable(p, W, H, hero); }, bright = drawn([230, 190, 150]), faint = drawn(wall);
   assert.ok(bright.figure > 25, JSON.stringify(bright));
   assert.deepEqual(lost(bright, bright), []);
-  let faint = drawn(l, g, d);
-  for (let v = 60; v < 200; v += 5) { const f = drawn(v, v, Math.round(v * 0.75)); if (f.figure < faint.figure) faint = f; }
-  assert.ok(faint.figure < 6, JSON.stringify(faint));
+  assert.ok(faint.figure < bright.figure * 0.3, JSON.stringify(faint));
   assert.ok(lost(faint, bright).some((x) => x.what === 'figure' && x.first === bright.figure));
 
   const m = { target: 'dusk.jpg', ...compare({ exposure: 0.04 }, { exposure: 0.04, seed: 5 }), before: { first: 6.9, last: 2.1 }, lost: lost(near({ exposure: 0.04 }), first) }, text = matchLines(m).join('\n');
