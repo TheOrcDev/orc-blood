@@ -1,0 +1,27 @@
+# Goes to Maren and asks for the two things she knows. She may go on talking when the game is won.
+seed 1
+voice none
+see at 1s
+expect talks = false
+tap one
+expect one = false
+tap talk
+expect she = listening
+wait 1s
+tap how
+expect she = thinking
+wait 1s
+expect state = playing
+tap one
+wait 1s
+expect one = true
+expect state = playing
+tap two
+until state = won within 2s
+see won
+expect lost = false
+tap bye
+expect she = thinking
+until talks = false within 5s
+until near = 0 within 3s
+wait 1s

@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `orc new my-game --from talk` begins with a person to talk to: an orchard, and Maren the beekeeper, with a name, a mood, two things she knows, ready questions with written answers and a line to type into. It plays at once and offline. `PERSON.md` in it says how to put somebody else there.
+
 ### Mended
 
 - Empty-hand walk and run on two legs swing the upper arms further, so they no longer hang when the same-side leg steps ahead, and the chest rolls a little more against the hips.
