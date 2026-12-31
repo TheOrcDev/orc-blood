@@ -140,6 +140,8 @@ struct Painter {
     mirror: Mirror = Mirror {}
     targets: Vec<Target> = []
     screens_ready: bool = false
+    /// The last shader with the filter in it (filter.blood). Empty for a game that has none.
+    finish: str = ""
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
@@ -261,7 +263,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     p.light_pipelines()
@@ -701,19 +703,20 @@ impl Others for Nobody {
     fn pipelines(o: Self, mut p: Painter) {}
 }
 
-/// Commands for one picture. It adds to what wasn't cleared yet.
-fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) { let nobody = Nobody {} ; p.paint_with(mut nobody, picture, width, height) }
-/// The same with others beside the things.
-fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, width: u32, height: u32) {
+/// Commands for one picture of the game `G`, with others beside the things. It adds to what wasn't cleared yet.
+/// Every way into a part that a game has to ask for (`kit.Game.decals` and its like) stands behind that question here and in stage.blood. The compiler
+/// knows the answer and leaves the part out of all other games: its code, and the shader's text that only it names. One way in without the question, or
+/// a question that is answered only while the game runs, brings all of it back into every game (cli/tests/unused.test.mjs weighs it).
+fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, width: u32, height: u32) {
     let level = p.level
     if width == 0 || height == 0 { return }
-    p.apply_mesh_updates(picture.mesh_updates)
+    if G.meshes_change() { p.apply_mesh_updates(picture.mesh_updates) }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
     for i in 0..picture.lamps.len() {
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.clear.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or `clear` that is infinite or none at all (NaN). Something was divided by 0.") }
     }
-    p.choose_light(others, picture.painted_light)
+    choose_light<G, O>(mut p, others, picture.painted_light)
     let (lit_by, lamp_count, all_lights, light_order) = ranked_lights(picture, p.shines, others.lights(), p.ease.lamps, p.want_inspect)
     p.lamp_count = lamp_count
     let lamps = floats_of(lit_by, picture.camera.at)
@@ -746,11 +749,11 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let sky = p.painted_group(picture)
     let _ = put(mut frame, p.painted_floats(picture, sky))
     let filter = picture.filter
-    if filter is .Some(f) && !(f.vignette.is_finite() && f.desaturate.is_finite() && f.tint_mix.is_finite() && f.night_vision.is_finite() && f.raindrops.is_finite()) {
+    if G.filters() && filter is .Some(f) && !(f.vignette.is_finite() && f.desaturate.is_finite() && f.tint_mix.is_finite() && f.night_vision.is_finite() && f.raindrops.is_finite()) {
         p.says("Give the picture's `filter` finite strengths from 0 to 1.")
         filter = .None
     }
-    if filter is .Some(f) {
+    if G.filters() && filter is .Some(f) {
         let (edge, tint) = (f.vignette_color.light(), f.tint.light())
         let _ = put(mut frame, [
             f.vignette.clamp(0.0, 1.0), f.desaturate.clamp(0.0, 1.0), f.tint_mix.clamp(0.0, 1.0), f.night_vision.clamp(0.0, 1.0),
@@ -838,7 +841,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let sign_quads = p.build_signs(picture)
     let more = std.bytes.Bytes.new()
     let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
-    let screens = p.screens(picture, camera, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more)
+    let screens: (u32, Vec<OtherView>) = if G.monitors() { p.screens(picture, camera, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more) } else { (0, []) }
     p.send_wears(rows.view_of())
     others.send(mut p)
 
@@ -906,7 +909,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.end_pass()
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
-    for v in screens.1 { p.paint_view(others, v, sky) }
+    if G.monitors() { for v in screens.1 { p.paint_view(others, v, sky) } }
     if mirrors { p.paint_mirror(others, picture, frame.view_of(), in_floor, aspect, floor, sky) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
@@ -918,12 +921,12 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     p.draw_things(shown, THING)
     others.light(camera, mut p)
-    if screens.0 > 0 { p.show_screens(screens.0) }
+    if G.monitors() && screens.0 > 0 { p.show_screens(screens.0) }
     // only where nothing else is
     p.paint_sky(sky)
     p.out.end_pass()
 
-    if !picture.decals.is_empty() { p.paint_decals(picture, camera) }
+    if G.decals() && !picture.decals.is_empty() { p.paint_decals(picture, camera) }
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
