@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `kit.SkillTree`: a save from before the game got more nodes keeps its ranks and points, and the new nodes begin at 0. Before, `load` threw all of it away. Add new nodes only at the end of the list.
+
 ## 0.11.0 (2026-12-31)
 
 ### New
