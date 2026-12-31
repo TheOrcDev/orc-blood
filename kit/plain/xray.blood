@@ -7,12 +7,12 @@ const XRAY: u32 = 282
 const XRAY_SKIN_SHADER: u32 = 283
 const XRAY_SKIN: u32 = 284
 
-priv const MARK_MASK_SHADER: u32 = 289
-priv const MARK_MASK: u32 = 290
-priv const SKIN_MASK_SHADER: u32 = 291
-priv const SKIN_MASK: u32 = 292
-priv const MARK_IDS: u32 = 293
-priv const MARK_GROUP: u32 = 294
+priv const MARK_MASK_SHADER: u32 = 285
+priv const MARK_MASK: u32 = 286
+priv const SKIN_MASK_SHADER: u32 = 287
+priv const SKIN_MASK: u32 = 288
+priv const MARK_IDS: u32 = 289
+priv const MARK_GROUP: u32 = 299
 
 /// Red is in 0..1. Each pair of units above it carries one step of heat, keeping the same instance size.
 fn warm_red(red: f32, heat: f32) -> f32 {
