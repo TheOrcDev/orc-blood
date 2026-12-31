@@ -774,7 +774,7 @@ Pass `.None` for straight flight. Remove inactive shots after handling impacts a
 fn senses(g: Self, mut s: kit.Senses) {
     s.me(g.hero.at, g.eye.yaw)
     let door = kit.sensed("cellar door", DOOR, 2.0).is_now(if g.open { "open" } else { "closed" })
-    s.thing(if g.key { door.can("open", USE, 1.5) } else { door.cannot("open", USE, 1.5, "it needs a key") })
+    s.thing(if g.key { door.can("open", USE, 1.5) } else { door.cannot("open", USE, 1.5, "a key") })
     s.thing(kit.sensed("loose stone", STONE, 0.4).hidden())
 }
 ```
