@@ -15,7 +15,9 @@ export const GATEWAYS = {
   ollama: { speaks: 'chat', address: 'http://127.0.0.1:11434/v1', free: true },
   lmstudio: { speaks: 'chat', address: 'http://127.0.0.1:1234/v1', free: true },
 };
-const LOCAL = /^http:\/\/127\.0\.0\.1:\d+(\/|$)/;
+/** What somebody else wrote, for a sentence in the terminal: nothing in it moves the cursor, clears the screen or turns the writing direction. */
+export const shown = (x) => String(x).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?').slice(0, 80);
+export const LOCAL = /^http:\/\/127\.0\.0\.1:\d+(\/|$)/;
 /** What belongs to a gateway's key: the key itself, and the parts of its address. */
 export const namesOf = (g) => [...(g.key ? [g.key] : []), ...[...g.address.matchAll(/\{(\w+)\}/g)].map((m) => m[1])];
 
@@ -23,11 +25,11 @@ export const namesOf = (g) => [...(g.key ? [g.key] : []), ...[...g.address.match
  *  `instead`: the address of a stand-in on this computer, for tests. Nothing else is taken for one. */
 export function voiceOf(name, instead = null) {
   const at = String(name).indexOf('/'), id = String(name).slice(0, Math.max(at, 0)), model = String(name).slice(at + 1);
-  if (!Object.hasOwn(GATEWAYS, id)) throw Error(`"${String(name).slice(0, 80)}" names no gateway. A voice is written like neon/glm-5-4; there are ${Object.keys(GATEWAYS).join(', ')}, and "pretend"`);
-  if (!/^[\w@.:/+-]{1,120}$/.test(model)) throw Error(`"${String(name).slice(0, 80)}" names no model behind its gateway`);
+  if (!Object.hasOwn(GATEWAYS, id)) throw Error(`"${shown(name)}" names no gateway. A voice is written like neon/glm-5-4; there are ${Object.keys(GATEWAYS).join(', ')}, and "pretend"`);
+  if (!/^[\w@.:/+-]{1,120}$/.test(model)) throw Error(`"${shown(name)}" names no model behind its gateway`);
   const g = GATEWAYS[id];
-  // a local server hands these on to its maker's computers, for money and with the player's words
-  if (g.free && /cloud$/i.test(model)) throw Error(`${name} doesn't run on this computer but in a cloud, and here nobody would count what it costs`);
+  // A local server hands these on to its maker's computers, for money and with the player's words. Wherever the word stands: behind it may come a tag or a sum
+  if (g.free && /cloud/i.test(model)) throw Error(`${name} doesn't run on this computer but in a cloud, and here nobody would count what it costs`);
   return { ...g, name: `${id}/${model}`, id, model, ...(instead && LOCAL.test(instead) && { address: `${instead.replace(/\/+$/, '')}/${id}`, fits: null, standIn: true }) };
 }
 
@@ -61,7 +63,7 @@ const FORMS = {
 };
 /** So long an answer may be as it comes over the line. */
 const MOST_BYTES = 1 << 20;
-async function read(r) {
+export async function read(r) {
   const parts = [];
   let size = 0;
   for await (const p of r.body ?? []) { size += p.length; if (size > MOST_BYTES) throw Error('too long'); parts.push(p); }
@@ -86,7 +88,7 @@ export async function ask(v, keys, q, { wait = 5000, stop = null } = {}) {
     if (!(Number.isFinite(a.dollars) && a.dollars >= 0)) delete a.dollars;
     const no = (why) => done({ ...a, text: undefined, why });
     if (failed) return no('broken');
-    if (holds(a.text, [to.token, ...(v.free ? [] : [new URL(to.address).host])])) return no('leak');
+    if (holds(a.text, v.free ? [] : [...namesOf(v).map((n) => keys[n]), new URL(to.address).host])) return no('leak');
     // What can't be counted can't be put into the book. This comes before `empty`, or an answer with nothing in it, not even a count, would pass for one that kept its limit
     if (!v.free && !counted) return no('broken');
     if (!a.text.trim()) return no('empty');
@@ -95,7 +97,7 @@ export async function ask(v, keys, q, { wait = 5000, stop = null } = {}) {
 }
 /** Whether a text holds one of these, plainly, turned round, or in a form that is easily read back. */
 export function holds(text, secrets) {
-  return secrets.filter((s) => s && s.length >= 8).some((s) => [s, [...s].reverse().join(''), encodeURIComponent(s), ...['base64', 'base64url', 'hex'].map((f) => Buffer.from(s).toString(f).replace(/=+$/, ''))].some((x) => text.includes(x)));
+  return secrets.filter((s) => s && s.length >= 8).some((s) => [s, [...s].reverse().join(''), encodeURIComponent(s), ...['base64', 'base64url', 'hex'].map((f) => Buffer.from(s).toString(f).replace(/=+$/, '')), Buffer.from(s).toString('hex').toUpperCase()].some((x) => text.includes(x)));
 }
 
 const DAYS = 30;

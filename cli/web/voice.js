@@ -81,6 +81,7 @@ export class Talks {
         if (this.strict) throw Error(`${ask.who} asks, and the answers don't reach them`);
         continue;
       }
+      had?.from.stop?.();
       this.asked.add(JSON.stringify([ask.who, ask.moment, ask.knows]));
       this.open.set(line, { ask, from: this.voice(ask, this.game), told: false, again: !!had });
     }
