@@ -11,7 +11,7 @@ import { Stage } from '../lib/stage.mjs';
 import { Game, lacks } from '../web/game.js';
 import { readPlay } from '../web/play.js';
 import { SOON, Talks, VOICES, asking, plain, readAsks } from '../web/voice.js';
-import { under } from '../web/typing.js';
+import { above, under } from '../web/typing.js';
 import { marketIn } from './market.mjs';
 
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-talk-'));
@@ -166,6 +166,14 @@ test('a play types and leaves', () => {
   const p = readPlay('type runa How old are  you? # a remark\nleave runa\n');
   assert.deepEqual([p.wrong, p.orders.map((o) => o.text)], [[], ['typed runa How old are you?', 'left runa']]);
   for (const [text, what] of [['type runa\n', /can't read/], ['type\n', /can't read/], ['leave runa now\n', /can't read/], ['type the/baker x\n', /can't read/], ['voice none\ntype runa Hm\n', /nobody is there who could answer/]]) assert.match(readPlay(text).wrong[0].what, what, text);
+});
+test('the line goes above the page\'s own button where the two would meet', () => {
+  const button = { left: 308, right: 382, top: 803, height: 33 }, all = (form, more = {}) => above({ low: 16, form, button, floor: 844, height: 844, ...more });
+  assert.equal(all({ left: 20, right: 371 }), 31);
+  assert.equal(all({ left: 20, right: 300 }), 0, 'beside each other');
+  assert.equal(all({ left: 20, right: 371 }, { low: 90 }), 0, 'high enough by itself');
+  assert.equal(all({ left: 20, right: 371 }, { button: { ...button, top: 70 } }), 0, 'the button is at the top, where the thumbs put it');
+  for (const none of [undefined, { left: 0, right: 0, top: 0, height: 0 }]) assert.equal(all({ left: 20, right: 371 }, { button: none }), 0);
 });
 test('what a phone\'s keyboard covers', () => {
   const view = { top: 0, height: 844 };

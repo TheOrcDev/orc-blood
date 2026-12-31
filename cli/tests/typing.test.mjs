@@ -137,6 +137,8 @@ test('every typed sentence reaches the AI whole, none of its keys the game, and 
     assert.ok(await until(async () => await line.count() && !await phone.locator('#loading').count()));
     const low = await phone.locator('#hands form').boundingBox();
     assert.ok(low.height >= 44 && low.x >= 0 && low.x + low.width <= 390 && await line.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)) >= 16, JSON.stringify(low));
+    const free = () => phone.evaluate(() => { const b = document.querySelector('#hands form button').getBoundingClientRect(); return !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('#hands form'); });
+    assert.ok(await until(free), 'nothing of the page lies on the cross');
     await line.tap();
     await phone.evaluate(() => { window.visualViewport.height = 508; window.visualViewport.dispatchEvent(new Event('resize')); });
     assert.ok(await until(async () => { const b = await phone.locator('#hands form').boundingBox(); return b.y + b.height <= 508; }), 'the line stands above the keyboard');
@@ -146,6 +148,7 @@ test('every typed sentence reaches the AI whole, none of its keys the game, and 
     assert.ok(await until(async () => /I heard Can you hear me/.test(await words(phone))), await words(phone));
     const answer = await phone.locator('#words .panel').first().boundingBox(), above = await phone.locator('#hands form').boundingBox();
     assert.ok(answer.y >= 0 && answer.x >= 0 && answer.x + answer.width <= 390 && answer.y + answer.height < above.y, `the answer isn't covered: ${JSON.stringify([answer, above])}`);
+    assert.ok(await free());
     // the cross is the way out for a finger, and a ready question can be tapped
     await phone.locator('#hands form button').tap();
     await phone.evaluate(() => { window.visualViewport.height = 844; window.visualViewport.dispatchEvent(new Event('resize')); });

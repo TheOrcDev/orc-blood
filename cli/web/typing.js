@@ -22,6 +22,13 @@ export function placed(field, { unit, width, height, edges }) {
   return { size, wide, high, x: along(field.x * unit, edges.left, edges.right, width, wide, /[lr]/.test(at)) / unit, y: along(field.y * unit, edges.top, edges.bottom, height, high, /^[tb]/.test(at)) / unit };
 }
 
+/** How far all that is fixed to the bottom has to go up, so that the page's own Controls button doesn't lie on the line and its cross. `low`: how high the line
+ *  stands by itself; `form`, `button`: where the two are now; `floor`: the lower end of the picture. All in pixels. */
+export function above({ low, form, button, floor, height }) {
+  const beside = !button?.height || form.right + 6 <= button.left || form.left >= button.right + 6;
+  return beside || button.top < floor - height / 2 ? 0 : Math.max(0, Math.round(floor - button.top + 6 - low));
+}
+
 export class Hands {
   /** `words`: the element of the words. This lies over it. */
   constructor(words) {
@@ -32,6 +39,7 @@ export class Hands {
     this.line = null;
     this.on = null;
     this.typing = false;
+    this.moved = false;      // whether the line came, went or changed its place since somebody looked
   }
   /** `on`: { tap(action), type(who, words), leave(who), typing(yes), hears(): whether anybody is there, real(): whether that is an AI }. Without it all is only there to be seen, as in `orc see`. */
   connect(on) { this.on = on; this.look(); }
@@ -60,6 +68,9 @@ export class Hands {
     const { size, wide, high, x, y } = placed(field, { unit, ...room });
     put(l.form.style, { corner: field.corner, x, y });
     Object.assign(l.form.style, { width: `${wide}px`, height: `${high}px`, fontSize: `${Math.max(READS, size * unit * scale)}px` });
+    // a line at the bottom may stand where the page has a button of its own
+    l.low = /^b/.test(field.corner) ? y * unit : null;
+    this.moved = true;
     if (l.hint !== field.says) this.hint(field.says);
     this.look();
   }
@@ -108,7 +119,7 @@ export class Hands {
     return { who, form, field, ai, hint: null };
   }
   types(yes) { if (yes !== this.typing) { this.typing = yes; this.on?.typing(yes); } }
-  shut() { if (!this.line) return; const { form } = this.line; this.line = null; form.remove(); this.types(false); }
+  shut() { if (!this.line) return; const { form } = this.line; this.line = null; this.moved = true; form.remove(); this.types(false); }
   leave() {
     if (!this.line) return;
     this.line.field.value = '';

@@ -9,7 +9,7 @@ import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
 import { Keeper } from './saves.js';
 import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
-import { under } from './typing.js';
+import { above, under } from './typing.js';
 import { asking } from './voice.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
@@ -490,7 +490,12 @@ function live(o, cover, again = false) {
   });
   const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal, () => measured().free) : null;
   // While somebody types on a phone its keyboard lies over the picture, and the words keep to what is left of it.
-  const room = () => { const { top, bottom } = words.hands.typing ? under(view, window.visualViewport) : { top: 0, bottom: 0 }, e = view.edges; words.edges = { ...e, top: Math.max(e.top, top), bottom: Math.max(e.bottom, bottom) }; };
+  const room = () => {
+    const { typing, line } = words.hands, { top, bottom } = typing ? under(view, window.visualViewport) : { top: 0, bottom: 0 }, e = view.edges;
+    const over = line && line.low !== null ? above({ low: line.low, form: line.form.getBoundingClientRect(), button: document.querySelector('#controls')?.getBoundingClientRect(), floor: view.top + view.height, height: view.height }) : 0;
+    words.edges = { ...e, top: Math.max(e.top, top), bottom: Math.max(e.bottom, bottom, over) };
+    words.hands.moved = false;
+  };
   const remeasure = () => { view = measured(); room(); thumbs?.resized(); };
   if (window.visualViewport) for (const e of ['resize', 'scroll']) listen(window.visualViewport, e, room);
   words.hands.connect({
@@ -659,6 +664,7 @@ function live(o, cover, again = false) {
     const drawn = host.run(stream);
     words.show(game.words(), view.width, view.height);
     words.hands.look();
+    if (words.hands.moved) room();
     return drawn;
   };
   // Since when a picture lacks a file that may come later, and the sign for it.
