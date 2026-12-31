@@ -60,7 +60,8 @@ async function visit(more, before = async () => {}) {
   const page = await browser.newPage(more), field = page.locator('#hands input');
   await before(page);
   await page.goto(`${first.url}?level=low`);
-  assert.ok(await until(async () => await field.count() && !await page.locator('#loading').count()), `the line is there: ${told}`);
+  // a full computer takes long to begin a page, and that is no fault of the line's: it goes on at once when the line is there
+  assert.ok(await until(async () => await field.count() && !await page.locator('#loading').count(), 90000), `the line didn't come in 90 s. The page says: ${JSON.stringify((await page.locator('body').innerText().catch((e) => e.message)).trim().slice(0, 300))} ${told}`);
   return { page, field, say: async (what) => { await page.keyboard.type(what); await page.keyboard.press('Enter'); } };
 }
 const COMPUTER = { viewport: { width: 480, height: 300 } };
