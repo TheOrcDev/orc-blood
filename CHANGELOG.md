@@ -8,6 +8,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.11.1 (2026-12-31)
+
 ### Mended
 
 - `orc sense --do` writes only inside the game's own folder, also when a file there is a link. The same goes for every other command that writes into a game: `check`, `play`, `see`, `sound`, `model`, `publish`, `upgrade`. A path that you name yourself with `--out` or `--write` may lie anywhere, as before.
