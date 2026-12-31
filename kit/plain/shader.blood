@@ -2479,9 +2479,9 @@ o.rough = mix(o.rough, vec2f(0.0, 0.055), smooth_ * 0.92);
 o.metal = mix(o.metal, vec2f(0.0, 0.0), smooth_ * select(0.0, 0.45, is_metal));
 }
 if (w.much.w > 0.0) {
-let edge = at_edge * (0.70 + 0.60 * mid);
+let edge = at_edge * (0.30 + 1.00 * smoothstep(0.25, 0.65, wide * 0.55 + mid * 0.45));
 let ridges = select(0.0, cloudy(vec3f(uv.x * 230.0, uv.y * 8.0, 99.0)) - 0.5, is_wood);
-let c = w.much.w * 1.30 - 0.72 + 0.80 * edge + 0.50 * max(dot(side, up), 0.0) + select(select(0.0, 0.05, is_tusk), 0.16, is_metal) - 0.35 * closed + 0.30 * ridges - 0.85 * ragged;
+let c = w.much.w * 1.30 - 0.72 + 0.80 * edge + 0.50 * max(dot(side, up), 0.0) + select(select(0.0, 0.05, is_tusk), 0.06, is_metal) - 0.35 * closed + 0.30 * ridges - 0.85 * ragged;
 let begun = smoothstep(-0.45, 0.35, c) * smoothstep(0.0, 0.06, w.much.w);
 let rime = smoothstep(0.0, 0.80, c);
 let dot_ = (1.0 - near) / 40.0;
@@ -2497,15 +2497,16 @@ if (many) { two = feathers(lies * 210.0 + 7.0, 5) * sharp; }
 }
 let crystals = saturate(max(one.x, two.x * 0.8)) * smoothstep(0.05, 0.55, rime);
 let hem = pow(1.0 - saturate(dot(eye, side)), 3.0) * smoothstep(0.02, 0.45, rime);
-let covers = saturate(begun * (0.05 + 0.24 * dust) + rime * (0.22 + 0.70 * dust) + crystals * 0.45 + hem * 0.5);
-o.rough = mix(o.rough, vec2f(0.0, 0.34), begun * 0.45);
+let patch_ = select(1.0, smoothstep(0.42, 0.60, wide * 0.35 + mid * 0.40 + dust * 0.25 + 0.45 * rime - 0.10), is_metal);
+let covers = saturate(patch_ * begun * (0.05 + 0.24 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * (0.22 + 0.70 * dust) + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
+o.rough = mix(o.rough, vec2f(0.0, select(0.34, 0.62, is_metal)), begun * select(0.45, 0.85, is_metal));
 o.tint *= mix(vec3f(1.0), vec3f(0.80, 0.87, 0.95), begun * 0.7);
 lay(&o, mix(vec3f(0.56, 0.67, 0.78), vec3f(0.92, 0.95, 0.98), saturate(rime * 0.7 + 0.5 * (dust - 0.3) + crystals * 0.6 + hem)), mix(0.68, 0.40, crystals), 0.0, covers * 0.94);
 o.glow *= 1.0 - covers;
 o.high += near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007);
-let spark = step(0.965, chance(vec3i(floor(at * 900.0)))) * smoothstep(0.10, 0.45, rime) * sharp;
+let spark = step(0.945, chance(vec3i(floor(at * 900.0)))) * smoothstep(0.10, 0.45, rime) * sharp;
 o.rough = mix(o.rough, vec2f(0.0, 0.06), spark);
-o.color += vec3f(0.55, 0.62, 0.70) * spark * 0.7;
+o.color += vec3f(0.55, 0.62, 0.70) * spark * 1.1;
 o.soft = covers * 0.85;
 o.open = mix(o.open, 1.0, covers * 0.6);
 }
