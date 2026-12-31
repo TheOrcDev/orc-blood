@@ -19,6 +19,10 @@ export function layout(many, width, height, left = 0, top = 0) {
   };
 }
 
+/** Whether there is a stick: some direction has no key of its own on the screen. Where all have one, the left half stays free for a
+ *  finger that aims. `actions`: with the page's live bindings, whose buttons 12 to 15 are up, down, left and right. `keys`: their numbers. */
+export const needsStick = (actions, keys) => actions.some(({ pad }, k) => pad >= 12 && pad <= 15 && !keys.includes(k));
+
 export class Thumbs {
   /** `area()`: the part of the screen that is free of notch and home bar, { left, top, width, height }. */
   constructor({ mouse, thumbs }, settings, canvas, signal, area = () => ({ left: 0, top: 0, width: page.innerWidth, height: page.innerHeight }), page = globalThis) {
@@ -63,8 +67,7 @@ export class Thumbs {
     // A phone tells of it also when nothing has changed, and then a press must not get lost.
     page.addEventListener('resize', () => this.resized(), { signal });
   }
-  // Use the page's live bindings. Its buttons 12 to 15 are up, down, left and right.
-  get sticks() { return this.settings.actions.some(({ pad }) => pad >= 12 && pad <= 15); }
+  get sticks() { return needsStick(this.settings.actions, this.keys); }
   /** Lays it out for its part of the screen. False when it was so already. */
   fit() {
     const { left, top, width, height } = this.area(), size = `${left} ${top} ${width} ${height}`;
