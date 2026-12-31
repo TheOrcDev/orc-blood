@@ -1,7 +1,7 @@
 // Plays what a game asks to be heard (../CONTRACT.md, "Sound"). The game's own module makes the samples, once, in a thread
 // beside the page. Without a sound device, or in a browser that refuses, the game goes on in silence and nobody is told:
 // nothing here may throw or write to the console.
-import { readExtras } from './heard.js';
+import { playKey, readExtras, readWho } from './heard.js';
 export const RATE = 48000;
 /** At once, at most. The faintest one goes first. Notes have places of their own, so a pan full of them never cuts off a blow. */
 export const MOST = 24, NOTES = 32;
@@ -43,20 +43,31 @@ export async function decoded(bytes, once) {
  *  and `.mixes`: [{ channel, loud }]. */
 export function readHeard(text) {
   const out = [], mixes = new Map(), count = new Map();
+  let hushed;
   for (const line of text.split('\n')) {
     const w = line.split(' ');
+    if (w[0] === 'hush') {
+      const who = w.length === 2 ? readWho(w[1]) : null;
+      if (who !== null) {
+        (hushed ??= new Set()).add(who);
+        // Keep any new play after this line, even if it has the same number.
+        for (let i = out.length - 1; i >= 0; i--) if (!out[i].hold && out[i].who === who) out.splice(i, 1);
+      }
+      continue;
+    }
     if (w[0] === 'mix' && w.length === 3 && CHANNELS.includes(w[1])) {
       const loud = Number(w[2]);
       if (Number.isFinite(loud)) mixes.set(w[1], Math.max(0, Math.min(1, loud)));
       continue;
     }
     const extra = w.findIndex((x) => x.includes('=')), more = extra < 0 ? {} : readExtras(w.splice(extra));
-    if ((w[0] !== 'play' && w[0] !== 'hold' && w[0] !== 'note') || (w.length !== 4 && w.length !== 8) || !more) continue;
+    if ((w[0] !== 'play' && w[0] !== 'hold' && w[0] !== 'note') || (w.length !== 4 && w.length !== 8) || !more || (w[0] === 'note' && more.who !== undefined)) continue;
     const [loud, pitch, x, y, z, reach] = w.slice(2).map(Number), one = { hold: w[0] === 'hold', name: w[1], loud, pitch, at: x === undefined ? null : [x, y, z], reach, ...(w[0] === 'note' && { note: true }), ...more };
     // Two of a name are told apart by their order, or by their number, whatever the order.
     if (one.hold) { const whose = one.who === undefined ? one.name : `${one.name}#${one.who}`, n = count.get(whose) ?? 0; count.set(whose, n + 1); one.key = one.who === undefined || n ? `${whose} ${n}` : whose; }
     out.push(one);
   }
+  if (hushed) out.hushed = hushed;
   return Object.assign(out, { mixes: [...mixes.entries()].map(([channel, loud]) => ({ channel, loud })) });
 }
 /** Chooses a voice to evict when at `MOST`, or null if the incoming voice finds no place.
@@ -105,6 +116,13 @@ const fading = (seconds) => (seconds ? Math.max(0.003, seconds / 5) : FADE);
 function going(one, lasts) {
   if (one.long !== undefined && one.long < lasts) return { at: one.long, soft: fading(one.out) };
   return one.out ? { at: Math.max(0, lasts - one.out), soft: fading(one.out) } : null;
+}
+// End even a delayed sound before it can start. Drop a later fade that would turn it back up.
+function hushVoice(v, from, now) {
+  if (now <= from) { v.source.stop(now); return; }
+  v.gain.gain.cancelScheduledValues(now);
+  v.gain.gain.setTargetAtTime(0, now, 0.01);
+  v.source.stop(Math.min(now + 0.07, v.until ?? Infinity));
 }
 /** The nodes of one voice: source, what takes away below, what rings, what takes away above, loudness, side. The second and the third only for a line that
  *  asks for them, also later on: they come in without doing anything, and nobody hears them come. */
@@ -175,7 +193,7 @@ export class Sounds {
   ofName(name) { return this.stats.byName[name] ??= { requested: 0, started: 0, droppedLate: 0, unavailable: 0 }; }
   count(name, field) { this.stats[field] += 1; this.ofName(name)[field] += 1; }
   drop(name, reason, step, since = null) {
-    const field = reason === 'late' || reason === 'hidden' || reason === 'replaced' ? 'droppedLate' : 'unavailable';
+    const field = reason === 'late' || reason === 'hidden' || reason === 'replaced' || reason === 'hushed' ? 'droppedLate' : 'unavailable';
     this.count(name, field);
     const waitMs = since !== null && this.ctx ? Math.round(Math.max(0, this.ctx.currentTime - since) * 1000) : 0;
     this.stats.recentDrops.push({ name, reason, step, waitMs });
@@ -183,9 +201,10 @@ export class Sounds {
   }
   fail(name) {
     this.failed.add(name);
-    const l = this.late.get(name);
-    this.late.delete(name);
-    if (l) this.drop(name, 'unavailable', l.step, l.since);
+    for (const [key, l] of this.late) if (l.a.name === name) {
+      this.late.delete(key);
+      this.drop(name, 'unavailable', l.step, l.since);
+    }
     for (const [key, w] of this.waitingHeld) if (w.name === name) { this.waitingHeld.delete(key); this.drop(name, 'unavailable', w.step); }
   }
   /** Host playback counts for debugging. Never fed back into the game. */
@@ -210,9 +229,8 @@ export class Sounds {
       if (this.closed) return false;
       this.ready.set(s.name, { ...made, ...s });
       // The very first one was asked for before it was there. A moment later it still belongs to what is seen.
-      const l = this.late.get(s.name);
-      this.late.delete(s.name);
-      if (l) {
+      for (const [key, l] of this.late) if (l.a.name === s.name) {
+        this.late.delete(key);
         if (this.ctx?.state === 'running' && this.ctx.currentTime - l.since < LATE) {
           if (this.safe(() => this.strike(l.a, l.chance, l.step)) === undefined) this.drop(s.name, 'failed', l.step, l.since);
         } else this.drop(s.name, this.ctx?.state === 'running' ? 'late' : 'locked', l.step, l.since);
@@ -311,7 +329,7 @@ export class Sounds {
     this.loudOnPhones(!hidden && this.used && !this.off);
     if (hidden) {
       // While suspended ctx.currentTime stands still, so pending late cues must be cleared rather than playing stale later.
-      for (const [name, l] of this.late) this.drop(name, 'hidden', l.step, l.since);
+      for (const l of this.late.values()) this.drop(l.a.name, 'hidden', l.step, l.since);
       this.late.clear();
     }
     this.safe(() => {
@@ -361,7 +379,7 @@ export class Sounds {
     source.onended = () => { this.voices.delete(v); this.notes.delete(v); this.updateDuck(); this.safe(() => (side ?? gain).disconnect()); };
     source.start(after > 0 ? at : 0, part ? part.from : 0);
     const goes = loop ? null : going(one, buffer.duration / pitched(one));
-    if (goes) { gain.gain.setTargetAtTime(0, at + goes.at, goes.soft); source.stop(at + goes.at + goes.soft * 7); }
+    if (goes) { gain.gain.setTargetAtTime(0, at + goes.at, goes.soft); v.until = at + goes.at + goes.soft * 7; source.stop(v.until); }
     return v;
   }
   /** Loudness, pitch, place and filters, softly unless it only begins. */
@@ -393,6 +411,16 @@ export class Sounds {
     const anyMix = CHANNELS.some((ch) => Math.abs(this.mixLevels[ch] - 1) > 1e-6);
     if (!this.used && !text && !anyMix) return;
     const asked = text ? readHeard(text) : Object.assign([], { mixes: [] });
+    if (asked.hushed) {
+      for (const [key, l] of this.late) if (asked.hushed.has(l.a.who)) {
+        this.late.delete(key);
+        this.drop(l.a.name, 'hushed', l.step, l.since);
+      }
+      for (const v of this.voices) if (asked.hushed.has(v.one.who)) {
+        this.voices.delete(v);
+        this.safe(() => hushVoice(v, v.from, this.ctx.currentTime));
+      }
+    }
     this.applyMix(asked.mixes);
     if (!this.used && asked.length) this.begins(new Set(asked.map((a) => a.name)));
     if (!this.used && !asked.length) return;
@@ -413,9 +441,10 @@ export class Sounds {
         continue;
       }
       if (a.note) { notes.push({ a }); continue; }
-      // The same twice in a step is one, the louder as it is heard from here.
-      const level = running ? (this.safe(() => shaped(a, this.camera).gain) || 0) : a.loud, other = once.get(a.name);
-      if (!other || other.level < level) once.set(a.name, { a, level });
+      // Of two with the same name and owner in a step, keep the louder.
+      const key = playKey(a.name, a.who);
+      const level = running ? (this.safe(() => shaped(a, this.camera).gain) || 0) : a.loud, other = once.get(key);
+      if (!other || other.level < level) once.set(key, { a, level });
     }
     for (const [key, w] of this.waitingHeld) if (!still.has(key)) {
       this.waitingHeld.delete(key);
@@ -444,9 +473,10 @@ export class Sounds {
       if (this.failed.has(a.name)) { this.drop(a.name, 'failed', step); return true; }
       // A note that comes later is a wrong note.
       if (a.note) { this.drop(a.name, 'late', step); return true; }
-      const prev = this.late.get(a.name);
+      const key = playKey(a.name, a.who), prev = this.late.get(key);
+      if (a.who !== undefined && !prev && this.late.size >= MOST) { this.drop(a.name, 'capped', step); return true; }
       if (prev) this.drop(a.name, 'replaced', prev.step, prev.since);
-      this.late.set(a.name, { a, chance, since: this.ctx.currentTime, step });
+      this.late.set(key, { a, chance, since: this.ctx.currentTime, step });
       return true;
     }
     const ch = this.channelOf(a.name), level = shaped(a, this.camera).gain, places = a.note ? this.notes : this.voices, full = places.size >= (a.note ? NOTES : MOST);
@@ -465,7 +495,7 @@ export class Sounds {
   }
   /** The game is over for good. Another one may begin on the same page, so the device and all that was read for it go, too. */
   close() {
-    for (const [name, l] of this.late) this.drop(name, 'closed', l.step, l.since);
+    for (const l of this.late.values()) this.drop(l.a.name, 'closed', l.step, l.since);
     for (const w of this.waitingHeld.values()) this.drop(w.name, 'closed', w.step);
     this.late.clear();
     this.waitingHeld.clear();
@@ -494,6 +524,7 @@ export class SoundLog {
     const asked = text ? readHeard(text) : Object.assign([], { mixes: [] });
     const camera = asked.some((a) => a.at) ? cameraFn?.() ?? null : null;
     const still = new Set(), once = new Map(), notes = [], time = step / this.stepRate;
+    if (asked.hushed) for (const who of asked.hushed) this.events.push({ kind: 'hush', step, time, who });
     const nextMix = fullMix();
     for (const { channel, loud } of asked.mixes) nextMix[channel] = loud;
     for (const ch of CHANNELS) {
@@ -514,14 +545,14 @@ export class SoundLog {
         continue;
       }
       if (a.note) { notes.push({ a, told }); continue; }
-      const other = once.get(a.name);
-      if (!other || other.gain < gain) once.set(a.name, { a, told, gain });
+      const key = playKey(a.name, a.who), other = once.get(key);
+      if (!other || other.gain < gain) once.set(key, { a, told, gain });
     }
     let n = 0;
     for (const { a, told } of [...once.values(), ...notes]) {
       const vary = this.byName.get(a.name)?.vary ?? 0.03;
       const pitch = a.note ? told.pitch : Math.max(0.1, Math.min(4, a.pitch * varied(step * 64 + n++, vary)));
-      this.events.push({ kind: 'play', step, time, name: a.name, ...told, pitch, ...(a.note && { note: true }), ...Object.fromEntries(['late', 'in', 'out', 'long'].filter((k) => a[k] !== undefined).map((k) => [k, a[k]])) });
+      this.events.push({ kind: 'play', step, time, name: a.name, ...told, pitch, ...(a.note && { note: true }), ...Object.fromEntries(['late', 'in', 'out', 'long', 'who'].filter((k) => a[k] !== undefined).map((k) => [k, a[k]])) });
     }
     for (const [key, prev] of this.held) {
       if (!still.has(key)) {
@@ -536,7 +567,7 @@ export class SoundLog {
  *  Loops active before `begin` enter at clip `t = 0` with their elapsed loop phase; earlier one-shots are dropped. */
 export function clipSoundEvents(events, { begin = 0, duration, stepRate = 60 }) {
   const state = (e) => Object.fromEntries(EVEN.filter((k) => e[k] !== undefined).map((k) => [k, e[k]]));
-  const plays = [], active = new Map(), lifecycles = [], initMix = fullMix(), mixes = [];
+  const plays = [], owned = new Map(), active = new Map(), lifecycles = [], initMix = fullMix(), mixes = [];
   for (const e of events) {
     if (e.kind === 'mix') {
       if (e.step <= begin) initMix[e.channel] = e.loud;
@@ -546,7 +577,18 @@ export function clipSoundEvents(events, { begin = 0, duration, stepRate = 60 }) 
       }
     } else if (e.kind === 'play') {
       const clipTime = (e.step - begin) / stepRate;
-      if (e.step >= begin && clipTime < duration) plays.push({ ...e, clipTime });
+      if (e.step >= begin && clipTime < duration) {
+        const play = { ...e, clipTime };
+        plays.push(play);
+        if (e.who !== undefined) {
+          if (!owned.has(e.who)) owned.set(e.who, []);
+          owned.get(e.who).push(play);
+        }
+      }
+    } else if (e.kind === 'hush') {
+      const at = (e.step - begin) / stepRate;
+      if (at < duration) for (const play of owned.get(e.who) ?? []) play.hushAt = at;
+      owned.delete(e.who);
     } else if (e.kind === 'hold_start') {
       const cycle = { key: e.key, name: e.name, startStep: e.step, stopStep: null, changes: [e] };
       active.set(e.key, cycle);
@@ -665,7 +707,12 @@ export async function mixOffline(clipped, { list, buffers, duration, rate = RATE
     v.source.start(at);
     const lasts = buf.duration / e.pitch, goes = going(e, lasts);
     if (goes) { v.gain.gain.setTargetAtTime(0, at + goes.at, goes.soft); v.source.stop(at + goes.at + goes.soft * 7); }
-    const endTime = at + Math.min(lasts, goes ? goes.at + goes.soft * 7 : lasts);
+    let endTime = at + Math.min(lasts, goes ? goes.at + goes.soft * 7 : lasts);
+    if (e.hushAt < endTime) {
+      v.until = endTime;
+      hushVoice(v, at, e.hushAt);
+      endTime = e.hushAt;
+    }
     const sp = ch === 'dialogue' ? { start: t, end: Math.min(duration, endTime), segments: [{ t, level: e.gain }] } : null;
     if (sp) speech.push(sp);
     active.push({ ...v, channel: ch, level: e.gain, endTime, speech: sp });

@@ -729,11 +729,23 @@ test('mixOffline: sample-for-sample parity without channels, measured ducking be
       const busySpeechDb = bandDb(busy.getChannelData(0), 1100, 0.8, 1.25);
       const busyClip = peakClip(busy.getChannelData(0));
 
-      return { soloDiff, overlapDiff, refSelfDiff, duckLevels, halfMusicDb, farDuring, mutedDuring, busySpeechDb, busyClip };
+      // Same recording at two pitches. Hushing one voice leaves the other playing.
+      const pair = await renderScenario((s) => {
+        if (s === 1) return 'play radio 0.3 1 who=0\nplay radio 0.3 0.5 who=2\n';
+        if (s === 18) return 'hush 0\n';
+        if (s === 36) return 'hush 2\nplay hit 1 1 who=2 late=0.1\n';
+        return s === 37 ? 'hush 2\n' : '';
+      }, 1);
+      const ch = pair.getChannelData(0);
+      const voices = [bandDb(ch, 1100, 0.1, 0.2), bandDb(ch, 1100, 0.45, 0.55), bandDb(ch, 550, 0.45, 0.55), bandDb(ch, 200, 0.8, 0.9)];
+      return { voices, soloDiff, overlapDiff, refSelfDiff, duckLevels, halfMusicDb, farDuring, mutedDuring, busySpeechDb, busyClip };
     }, soundSrc);
 
     // Non-overlapping plain game is bit-exact sample-for-sample (0.0); overlapping matches same-reference WebAudio float-summing control.
     t.diagnostic(`soloDiff=${r.soloDiff} overlapDiff=${r.overlapDiff} refSelfDiff=${r.refSelfDiff} music(dB): before=${r.duckLevels.before.toFixed(2)} during=${r.duckLevels.during.toFixed(2)} after=${r.duckLevels.after.toFixed(2)} speech=${r.duckLevels.speechDuring.toFixed(2)} half=${r.halfMusicDb.toFixed(2)} far=${r.farDuring.toFixed(2)} muted=${r.mutedDuring.toFixed(2)} busySpeech=${r.busySpeechDb.toFixed(2)} jumps=${r.duckLevels.attackJump.toFixed(4)}/${r.duckLevels.releaseJump.toFixed(4)} peak=${r.duckLevels.ch0.peak.toFixed(3)} clipped=${r.duckLevels.ch0.clipped}`);
+    const [first, ended, other, late] = r.voices;
+    t.diagnostic(`Voices in dB before and after hush, other owner, delayed ${r.voices.map((v) => v.toFixed(2)).join(', ')}`);
+    assert.ok(first > -40 && ended < first - 40 && other > -40 && late < -80);
     assert.equal(r.soloDiff, 0, `expected bit-identical non-overlapping parity, got soloDiff=${r.soloDiff}`);
     assert.ok(r.overlapDiff <= Math.max(r.refSelfDiff, 1e-6), `overlapping diff ${r.overlapDiff} exceeded control ${r.refSelfDiff}`);
 

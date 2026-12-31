@@ -487,6 +487,33 @@ test('two loops with a number each stay whose they are, whatever their order', a
   s.hear('hold engine 0.5 3 who=2\n', 3, () => cam);
   assert.ok(one.stops && !two.stops, 'the one that is not held any more goes, and not the last');
 });
+test('hush ends only earlier plays by its owner, including ones still loading', async () => {
+  const s = await ready({ cold: true });
+  s.hear('play hit 1 1 who=0\nhush 0\n', 1);
+  assert.equal(s.used, false, 'nothing left to start');
+  s.wake();
+  s.hear('play hit 1 1 who=0\nplay hit 1 1 who=2\n', 2);
+  assert.equal(s.late.size, 2);
+  s.hear('hush 0\nhush 0\n', 3);
+  await Promise.all(s.loading.values());
+  assert.deepEqual([...s.voices].map((v) => v.one.who), [2]);
+  s.hear('play hit 1 1 who=0\nhold engine 1 1 who=0\nplay hit 1 1 who=2\nplay hit 1 1 who=2\n', 4);
+  const ended = [...s.voices].find((v) => v.one.who === 0);
+  assert.equal(s.voices.size, 3);
+  s.ctx.currentTime += 0.1;
+  s.hear('hush 0\nhold engine 1 1 who=0\n', 5);
+  assert.equal(s.held.size, 1);
+  assert.equal(ended.gain.gain.to, 0);
+  assert.ok(ended.source.stops > s.ctx.currentTime);
+  assert.deepEqual([...s.voices].map((v) => v.one.who), [2, 2]);
+  s.hear('hush 2\nplay hit 1 1 who=2 late=0.1\n', 6);
+  const [next] = s.voices;
+  assert.equal(s.voices.size, 1);
+  s.hear('hush 2\n', 7);
+  assert.ok(next.source.stops < next.from);
+  assert.equal(s.voices.size, 0);
+});
+
 test('a ring above what the device can carry begins and stays at its top', async () => {
   const writes = async (rate, first) => {
     class Device extends Fake { sampleRate = rate; createBufferSource() { return Object.assign(super.createBufferSource(), { context: this }); } }
@@ -543,7 +570,12 @@ test('plays count each note, loops by whose they are, and tell what is wrong wit
   assert.deepEqual(game.begun, { hit: 3, engine: 1 });
   step('hold engine 1 1 who=2\n');
   assert.equal(game.begun.engine, 2, 'another one, although there are as many as before');
+  step('play hit 1 1 who=0\nplay hit 1 1 who=1\nhush 1\nplay hit 1 1 who=2\nplay hit 1 1 who=2\n');
+  assert.equal(game.begun.hit, 5);
   assert.equal(game.unheard.size, 0);
+  step('hush -1\nhush 4294967296\nhush 2.5\nhush 2 3\nplay hit 1 1 who=0.5\n');
+  assert.deepEqual([...game.unheard.values()].map((u) => u.why), Array(5).fill('form'));
+  game.unheard.clear();
   step('note engine 1 1\nplay hit 1 1 lat=1\n');
   assert.deepEqual([...game.unheard.values()].map((u) => u.why), ['note', 'form']);
 });
