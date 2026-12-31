@@ -36,3 +36,9 @@ pub fn Picture.worn(mut p: Picture, age: f32) {
     let first = if p.things[last].capsule_end && last >= 2 { last - 2 } else { last }
     for i in first..=last { p.things[i].wear = .Some(worn(age)) }
 }
+/// Whether anything in it is drawn by what draws old things: `wear` of its own or of a thing, or .Plaster.
+pub fn Picture.has_wear(p: Picture) -> bool {
+    if p.wear.is_some() { return true }
+    for t in p.things { if t.wear.is_some() || t.stuff == .Plaster { return true } }
+    false
+}

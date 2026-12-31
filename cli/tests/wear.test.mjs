@@ -21,6 +21,7 @@ pub struct Play { steps: u32 = 0 }
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("Old and new") }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn wears() -> bool { true }
     fn start(_seed: u64, _level: u32) -> Self { Play {} }
     fn step(mut g: Self, _i: kit.Input, mut _sound: kit.Sound) { g.steps += 1 }
     fn draw(g: Self, mut p: kit.Picture) {

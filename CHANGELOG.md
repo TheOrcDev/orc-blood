@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- Old and worn surfaces in one line: `p.wear = .Some(kit.worn(0.6))` for everything in the picture, or `wear` on one thing, from 0 new to 1 a ruin, and where it comes from (`rain`, `touch`, `damp`, `knocks`). Dirt lies in the seams, water runs from the sills, edges are knocked off, and brick, stone, metal, tiles, cloth and paint each age in their own way. `.Plaster` is a new stuff that comes off in plates and shows the brick behind. Nothing to download. A game that doesn't use it looks the same, point for point (`engine/kit/README.md`, "Old and worn").
+- Old and worn surfaces: `fn wears() -> bool { true }` in the game, then `p.wear = .Some(kit.worn(0.6))` for everything in the picture, or `wear` on one thing, from 0 new to 1 a ruin, and where it comes from (`rain`, `touch`, `damp`, `knocks`). Dirt lies in the seams, water runs from the sills, edges are knocked off, and brick, stone, metal, tiles, cloth and paint each age in their own way. `.Plaster` is a new stuff that comes off in plates and shows the brick behind. Nothing to download. A game that doesn't use it looks the same, point for point (`engine/kit/README.md`, "Old and worn").
 
 ## 0.10.0 (2026-12-31)
 

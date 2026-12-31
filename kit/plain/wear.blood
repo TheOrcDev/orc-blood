@@ -62,13 +62,6 @@ fn wear_of(t: kit.Thing, all: Option<kit.Wear>) -> Option<kit.Wear> {
     }
     if t.stuff == .Plaster { .Some(kit.Wear { age: 0.0, rain: 0.0, touch: 0.0, damp: 0.0, knocks: 0.0 }) } else { .None }
 }
-/// Whether anything in the picture is worn. Most games stop here.
-fn any_worn(p: kit.Picture) -> bool {
-    if p.wear.is_some() { return true }
-    for t in p.things { if t.wear.is_some() || t.stuff == .Plaster { return true } }
-    false
-}
-
 fn stood_of(t: kit.Thing, worn: bool, room: (kit.Vec3, kit.Vec3)) -> Stood {
     // a thing with a number that is none isn't drawn, and nobody touches it: the painter says so where it writes the things
     let good = t.at.is_finite() && t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()
@@ -361,7 +354,7 @@ fn Painter.worn_pipelines(mut p: Painter) {
 }
 /// Before the things are written: what they touch. The first time also shaders and patterns.
 fn Painter.wear(mut p: Painter, picture: kit.Picture) -> bool {
-    if !any_worn(picture) { p.worn.records.clear() ; return false }
+    if !picture.has_wear() { p.worn.records.clear() ; return false }
     p.prepare_worn()
     p.wear_records(picture)
     true

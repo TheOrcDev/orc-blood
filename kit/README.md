@@ -778,9 +778,10 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 
 **Old stone:** `stuff: .Limestone` with `old: true` (or `p.old()` after `p.of(.Limestone)`) is pale stone that has stood outside for long, with rain streaks, lichen, dirt in its corners and moss on what looks up. Without `old` it is the same stone, kept clean. Old limestone is worked out by the shader and asks for no picture.
 
-**Old and worn:** one line makes a room or a street look lived in, with nothing to download:
+**Old and worn:** a room or a street looks lived in, with nothing to download:
 
 ```blood
+fn wears() -> bool { true }                                    // once, in the game's `impl kit.Game`: without it a game carries nothing of this
 p.wear = .Some(kit.worn(0.6))                                  // everything that is made of a stuff: 0 new, 0.3 used, 0.6 old, 1 a ruin
 p.add(kit.Thing { .., stuff: .Brick, wear: .Some(kit.worn(0.9)) })     // one thing by itself; kit.worn(0.0) stays new in an old room
 ```

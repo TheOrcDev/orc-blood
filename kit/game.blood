@@ -15,6 +15,9 @@ pub trait Game {
     fn figures() -> Vec<str> { [] }
     /// Up to four (file from figures, repeating clip) pairs for Picture.crowd.
     fn crowds() -> Vec<(str, str)> { [] }
+    /// Whether anything in it can look old (`wear` in kit.Picture and kit.Thing, or the stuff `.Plaster`): `fn wears() -> bool { true }`. A function of
+    /// its own for the same reason: a game that doesn't say so carries nothing of it.
+    fn wears() -> bool { false }
     /// A new game. `level` is only for the picture: 0 low, 1 medium, 2 high.
     fn start(seed: u64, level: u32) -> Self
     /// 1/60 s of the game. `s` takes what is to be heard: `s.play(.Pass, kit.How {})`. It is empty when a step begins.
