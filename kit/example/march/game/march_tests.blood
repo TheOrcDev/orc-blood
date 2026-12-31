@@ -188,3 +188,16 @@ test "the scene never asks for more lamps than medium quality has, and none of t
         last = move lit
     }
 }
+
+test "the fires beside the gate burn clear of the towers" {
+    let p = kit.Picture.new()
+    wall(mut p, 0.0)
+    let found = 0u64
+    for l in p.lamps {
+        if l.at.z < 0.0 || l.at.y > 4.0 { continue }
+        found += 1
+        let off = kit.vec3(l.at.x.abs() - 6.7, 0.0, l.at.z + 0.7).length()
+        assert off > 3.8 + 0.5
+    }
+    assert found == 2
+}

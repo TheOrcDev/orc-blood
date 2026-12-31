@@ -612,8 +612,9 @@ fn wall(mut p: kit.Picture, t: f32) {
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 1.0 + lift + k.to_f32() * 2.2, -0.12), size: kit.vec3(8.0, 0.27, 0.16), color: kit.rgb(0x392B29), stuff: .Metal })
     }
     stone(mut p, 0.0, 14.9, -1.9, 11.6, 0.6, 5.2)
-    for x in [-3.6f32, 3.6] {
-        stone(mut p, x, 1.18, 1.1, 0.83, 2.36, 0.83)
-        fire(mut p, kit.vec3(x, 2.6, 1.1), t + x, 1.7, 1.0)
+    // Clear of the towers: flames half inside a wall seem to go out.
+    for x in [-3.1f32, 3.1] {
+        stone(mut p, x, 1.18, 2.4, 0.83, 2.36, 0.83)
+        fire(mut p, kit.vec3(x, 2.6, 2.4), t + x, 1.7, 1.0)
     }
 }
