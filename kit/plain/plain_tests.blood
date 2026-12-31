@@ -1493,6 +1493,24 @@ test "the screen filter in the frame is off by default and packs linear colours 
     }
 }
 
+test "a screen filter with a broken strength is told and left out, and the picture is painted" {
+    for bad in [std.f32.NAN, 1.0f32 / 0.0, -1.0f32 / 0.0] {
+        let (p, q) = (ready([]), a_picture())
+        q.filter = .Some(kit.ScreenFilter { vignette: 0.5, raindrops: bad })
+        let all = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("filter")
+        let frame = of_id(all, FRAME)
+        assert frame.len() == 3 + FRAME_BYTES / 4
+        for i in 0..12u64 { assert frame[3 + 1664 / 4 + i] == 0 }
+        assert of(all, 13).any { w => w[0] == PIPELINES + FINISH }
+    }
+}
+
+test "drops on the lens take the picture's own tones, and nothing brighter than white goes into the filter" {
+    assert FINISH_WGSL.contains("+ toned(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)), frame.up.w)")
+    assert !FINISH_WGSL.contains("+ tone(") && FINISH_WGSL.contains("filtered(clamp(rgb, vec3f(0.0), vec3f(1.0)), off, p.at.xy)")
+}
+
 test "the wind reaches the shader, and a broken one is none" {
     let p = a_picture()
     assert wind_floats(p)[2] == 0.0

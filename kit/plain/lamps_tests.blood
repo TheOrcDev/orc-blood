@@ -73,6 +73,24 @@ test "a plant that sways beside a lamp gets a new shadow in each picture, and on
     q.wind = kit.Wind { strong: 1.0 }
     assert sides(painted(mut p, q, 640, 360)).0.is_empty()
 }
+test "a thing that rests beside a lamp gets a new shadow when its shape changes, and only then" {
+    let p = ready([kit.box_mesh()])
+    let q = a_lamp(true)
+    q.add(kit.Thing { shape: .Own(0), at: kit.vec3(-2.0, -0.2, 0.0), size: kit.vec3(0.4, 0.4, 0.4) })
+    assert sides(painted(mut p, q, 640, 360)).0.len() == 6
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+    let m = kit.box_mesh()
+    for i in 0..m.corners.len() { m.corners[i][1] = m.corners[i][1] * 0.5 }
+    q.update_mesh(0, m, 1)
+    // only the side it stands on
+    assert sides(painted(mut p, q, 640, 360)).0 == [1]
+    // the same version is on the card already, and so is its shadow
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
+    q.mesh_updates.clear()
+    q.update_mesh(0, kit.box_mesh(), 2)
+    assert sides(painted(mut p, q, 640, 360)).0 == [1]
+    assert p.wrong.is_empty()
+}
 test "a lamp that moves gets all of its sides anew, and one that stands keeps its maps" {
     let p = ready([])
     let q = a_lamp(true)
