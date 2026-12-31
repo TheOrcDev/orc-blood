@@ -352,6 +352,7 @@ fn light_at(p: Point) -> vec4f {
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
   else if (!painted_on && frame.right.w > 0.0 && !matt) { n = bumped(n, across, down, by_x, by_y); }
 
+  let eye = select(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, in_mirror), 0.0), frame.see.xyz, frame.see.w < 0.0);
   // the last slope is taken, and the lamps needn't be worked out for what is thrown away
   // mask test
   if (hidden(p)) { return vec4f(0.0); }
@@ -372,7 +373,6 @@ fn light_at(p: Point) -> vec4f {
   if (kind == OLD_STONE) { s.albedo *= mix(vec3f(0.42, 0.37, 0.28), vec3f(1.0), smoothstep(0.30, 0.92, seen)); }
 
   // the mirror's eye is as far below the floor as the camera is above it
-  let eye = select(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, in_mirror), 0.0), frame.see.xyz, frame.see.w < 0.0);
   let view = normalize(eye - p.place);
   // part: wet floor shading =>
   if (frame.wet.y > 0.0 && !in_mirror && abs(p.place.y - frame.wet.x) < 0.03 && normalize(p.normal).y > 0.95) {

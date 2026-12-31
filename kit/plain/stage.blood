@@ -28,6 +28,7 @@ priv fn Stage.scan_first<G: kit.Game>(mut s: Stage<G>) {
     s.drawn_bars.clear()
     s.painter.wants_pictured(first.pictured)
     if !first.screens.is_empty() { s.painter.prepare_screens() }
+    if !first.decals.is_empty() && !s.painter.decal_room { s.painter.prepare_decals() }
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { s.painter.needs(t.stuff) } } }
 }
 
@@ -268,6 +269,19 @@ pub fn calm<G: kit.Game + std.Storable>(h: u64, on: u32) {
     let s = std.hot.box_take<Stage<G>>(h)
     s.run.calm(on != 0)
     std.hot.box_put(h, move s)
+}
+/// Words from outside, between two steps.
+pub fn tell<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.run.told(bytes)
+    std.hot.box_put(h, move s)
+}
+/// What the game wants from outside.
+pub fn asks<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let text = s.run.asks()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
 }
 /// How long the last picture took, for the page alone: see `Painter.took`.
 pub fn took<G: kit.Game + std.Storable>(h: u64, between: f32, work: f32) {

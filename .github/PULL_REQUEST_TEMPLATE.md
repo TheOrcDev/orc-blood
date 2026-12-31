@@ -9,7 +9,7 @@ Issue: #
 - [ ] Targets `next` and addresses a single issue
 - [ ] `packages/` is untouched
 - [ ] Added or updated tests for the change
-- [ ] Relevant test suites pass (`node tools/test-packages.mjs ...` shows both `failed=0` and `refused=0`; `node --test ...` has `0` failures)
+- [ ] Relevant test suites pass (`node tools/test-packages.mjs ...` shows both `failed=0` and `refused=0`; `node tools/test-cli.mjs ...` ends without failures and without `MISSING`)
 - [ ] If shaders changed, `node kit/plain/make-shader.mjs --check` exits 0
 - [ ] Looked at a picture (`orc see` on a game outside this repo) when the change can be seen
 - [ ] Updated `CHANGELOG.md` under `## Unreleased` (and `kit/README.md` + `skills/orc-blood/references/kit-and-conventions.md` if public `kit` APIs changed)

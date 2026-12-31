@@ -2,7 +2,8 @@
 /// Only its camera changes. Each gets a frame of its own: writes precede all passes.
 namespace plain
 
-/// From id on: colour, depth, group to read it, frame, frame group, figure group.
+/// From id on: colour, depth, group to read it, frame, frame group, figure group, wear group.
+priv const VIEW_IDS: u32 = 7
 struct Target { id: u32, size: (u32, u32) }
 @derive(Copy)
 struct Face {
@@ -85,7 +86,7 @@ fn Painter.paint_view<O: Others>(mut p: Painter, others: O, v: OtherView, sky: O
     p.out.use_group(3, INNER_GROUP)
     if !v.draws.is_empty() {
         p.out.vertices(1, THINGS, 0)
-        p.draw_things(v.draws, THING_ALONE)
+        p.draw_batch(v.draws, THING_ALONE, v.id + 4, v.id + 6)
     }
     others.mirror(v.view, mut p)
     p.out.use_group(0, v.id + 4)

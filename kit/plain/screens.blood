@@ -1,10 +1,10 @@
 /// One square target per live feed. The camera supplies the aspect of the face.
 namespace plain
 
-priv const SCREEN_SHADER: u32 = 130
-priv const SCREEN_PIPELINE: u32 = 131
-priv const SCREENS: u32 = 132
-priv const SCREEN_TARGETS: u32 = 133
+priv const SCREEN_SHADER: u32 = 129
+priv const SCREEN_PIPELINE: u32 = 130
+priv const SCREENS: u32 = 131
+priv const SCREEN_TARGETS: u32 = 132
 priv const MAX_SCREENS: u64 = 4
 
 fn Painter.prepare_screens(mut p: Painter) {
@@ -38,7 +38,7 @@ fn Painter.screens(mut p: Painter, picture: kit.Picture, camera: View, frame: [u
         let m = c.matrix(aspect)
         // The shared vertices and lights are relative to the main eye.
         for k in 0..4u64 { m[12 + k] -= m[k] * offset.x + m[4 + k] * offset.y + m[8 + k] * offset.z }
-        let id = SCREEN_TARGETS + views.len().to_u32() * 6
+        let id = SCREEN_TARGETS + views.len().to_u32() * VIEW_IDS
         views.push(p.other_view(id, (side, side), frame, m, eye, offset.y, c.right().times(edge * aspect), c.up.times(edge), c.ahead,
             [0.0, 0.0, 0.0, 1.0], [offset.x, offset.y, offset.z, -1.0], draws, blocks, bytes, first, mut more))
         let tint = s.tint.light().times(s.glow.clamp(0.0, 1000.0))
@@ -53,7 +53,7 @@ fn Painter.show_screens(mut p: Painter, count: u32) {
     p.out.use_pipeline(SCREEN_PIPELINE)
     p.out.vertices(0, SCREENS, 0)
     for i in 0..count {
-        p.out.use_group(2, SCREEN_TARGETS + i * 6 + 2)
+        p.out.use_group(2, SCREEN_TARGETS + i * VIEW_IDS + 2)
         p.out.draw(6, 1, 0, i)
     }
 }

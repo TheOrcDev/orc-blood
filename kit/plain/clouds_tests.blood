@@ -12,15 +12,15 @@ test "clouds write five numbers, and without them or without a sun these are zer
     q.time = 12.0
     let none = frame_of(q)
     assert none.len() * 4 == FRAME_BYTES
-    // the painted sky's numbers come after them
-    let last = none.len() - 68
+    // the clouds' row begins at byte 1376
+    let last = 1376u64 / 4 + 4
     for k in last - 4..last { assert none[k] == 0.0 }
     q.cloud_shade = .Some(kit.CloudShade { much: 0.5, large: 40.0, dark: 0.6 })
     let some = frame_of(q)
     assert (some[last - 2] - 0.025).abs() < 0.00001 && (some[last - 1] - 0.6).abs() < 0.00001
     // nothing else changes but how thick a cloud has to be
     let changed = 0u32
-    for k in 0..last - 4 { if none[k] != some[k] { changed += 1 ; assert (some[k] - 0.48).abs() < 0.00001 } }
+    for k in 0..none.len() { if (k < last - 4 || k >= last) && none[k] != some[k] { changed += 1 ; assert (some[k] - 0.48).abs() < 0.00001 } }
     assert changed == 1
     q.sun_color = kit.rgb(0x000000)
     let dark = frame_of(q)

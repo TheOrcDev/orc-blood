@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { judged, measure, picture, wav, whole } from '../lib/sound.mjs';
-import { Game, makeSound, readSounds } from '../web/game.js';
+import { Game, makeSound, readSounds, soundWhere } from '../web/game.js';
 import { CHANNELS, DUCK, MOST, NOTES, RATE, SoundLog, Sounds, clipSoundEvents, placed, readHeard, varied } from '../web/sound.js';
 
 const tone = (hz, seconds, loud = 0.5, ends = 0.01) => Float32Array.from({ length: RATE * seconds }, (_, i) => Math.sin(2 * Math.PI * hz * i / RATE) * loud * Math.min(1, i / RATE / ends, (seconds - (i + 1) / RATE) / ends));
@@ -235,10 +235,12 @@ test('hidden tab, overwritten late cues, missing files and locked first click ar
   assert.equal(firstClick.ctx.made.length, 0, 'no stale speech after leaving the moment');
 });
 
-test('readSounds checks optional preload flag', () => {
+test('readSounds checks optional preload and one-shot priority', () => {
   assert.equal(readSounds(module_([{ name: 'radio', loops: false, preload: true }]))[0].preload, true);
   assert.equal(readSounds(module_([{ name: 'hit', loops: false, preload: false }]))[0].preload, false);
   assert.equal(readSounds(module_([{ name: 'hit', loops: false }]))[0].preload, undefined);
+  for (const priority of [-1, 0.5, 256, '1']) assert.throws(() => readSounds(module_([{ name: 'bell', loops: false, priority }])), /priority/);
+  assert.throws(() => readSounds(module_([{ name: 'wind', loops: true, priority: 1 }])), /priority/);
   for (const preload of ['yes', 1, null]) assert.throws(() => readSounds(module_([{ name: 'radio', loops: false, preload }])), /preload/);
 });
 
@@ -284,29 +286,44 @@ test('readSounds and Game.listen validate mixer channels and mix lines without a
   assert.equal(r.length, 1);
   assert.deepEqual(r.mixes, [{ channel: 'music', loud: 0.3 }, { channel: 'ambient', loud: 1 }]);
 
+  const cut = readHeard('muffle sfx 1000\nmuffle sfx -5\nmuffle music 99999\nmuffle bass 800\nmuffle ambient NaN\nmuffle dialogue 20 extra\n');
+  assert.deepEqual(cut.muffles, [{ channel: 'sfx', hz: 200 }, { channel: 'music', hz: 20000 }]);
+
   let says = '';
   const g = Object.assign(Object.create(Game.prototype), { sounds: [{ name: 'hit', loops: false }], begun: { hit: 0 }, heard: '', unheard: new Map(), steps: 1, i: { text: () => says } });
   const step = (text) => { says = text; g.listen(); };
-  step('mix music 0.4\nmix dialogue 0\n');
+  step('mix music 0.4\nmix dialogue 0\nmuffle ambient 625.5\nmuffle music 20000\n');
   assert.deepEqual([g.begun.hit, g.unheard.size], [0, 0]);
-  for (const [line, why] of [['mix music', 'form'], ['mix music 0.4 extra', 'form'], ['mix bass 0.4', 'channel'], ['mix music NaN', 'number'], ['mix music -0.1', 'number'], ['mix music 1.5', 'number'], [`mix music ${'9'.repeat(400)}`, 'number'], ['wrong mix.music number', 'number']]) {
+  for (const [line, why] of [['mix music', 'form'], ['mix music 0.4 extra', 'form'], ['mix bass 0.4', 'channel'], ['mix music NaN', 'number'], ['mix music -0.1', 'number'], ['mix music 1.5', 'number'], [`mix music ${'9'.repeat(400)}`, 'number'], ['wrong mix.music number', 'number'],
+    ['muffle sfx', 'form'], ['muffle music 500 extra', 'form'], ['muffle bass 300', 'channel'], ['muffle music NaN', 'number'],
+    ['muffle music 199', 'number'], ['muffle sfx 20001', 'number']]) {
     g.unheard.clear(); step(`${line}\n`); assert.equal([...g.unheard.values()][0]?.why, why, line);
   }
+  g.unheard.clear(); step('wrong muffle.sfx number\n');
+  const [[name, { why }]] = g.unheard;
+  assert.equal(why, 'number');
+  assert.equal(soundWhere(name, why), 'the channel sfx');
 });
 
-test('channel mix is per-step, holds before first key, does not wake sound alone, and resets on restart', async () => {
+test('channel mix and muffle hold before the first key without waking sound and reset on restart', async () => {
   const mixList = [{ name: 'music', loops: true, channel: 'music' }, { name: 'hit', loops: false }];
   const told = [], asked = [];
   const s = new Sounds(mixList, async (i) => { asked.push(mixList[i].name); return { samples: new Float32Array(100) }; }, { Context: Fake, page: { hidden: false }, store: null, used: () => told.push(1) });
-  // mix alone never starts sound loading or sets `used` (so M does not enable), and resets on an empty step.
-  s.hear('mix music 0.3\n', 1, () => cam);
+  // Setting the channels alone never starts sound loading or sets `used` (so M does not enable), and resets on an empty step.
+  s.hear('mix music 0.3\nmuffle sfx 650\n', 1, () => cam);
+  assert.equal(s.muffleHz.sfx, 650);
+  assert.equal(s.ctx, null);
   await new Promise((d) => setTimeout(d));
   assert.deepEqual([s.used, told.length, asked.length, s.mixLevels.music], [false, 0, 0, 0.3]);
   s.hear('', 2, () => cam);
   assert.equal(s.mixLevels.music, 1);
-  // Loudness set before the first key holds when sound wakes.
-  s.hear('mix music 0.25\n', 3, () => cam);
+  assert.equal(s.muffleHz.sfx, 20000);
+  // Settings before the first key hold when sound wakes.
+  s.hear('mix music 0.25\nmuffle ambient 500\n', 3, () => cam);
   s.wake();
+  assert.equal(s.filters.ambient.type, 'lowpass');
+  assert.equal(s.filters.ambient.frequency.value, 500);
+  assert.equal(s.filters.music, undefined);
   assert.equal(s.buses.music.gain.value, 0.25);
   assert.equal(s.buses.sfx.gain.value, 1);
   // Playing on a channel routes through its bus; omitting mix next step (as on restart) returns to full music.
@@ -314,23 +331,28 @@ test('channel mix is per-step, holds before first key, does not wake sound alone
   await new Promise((d) => setTimeout(d));
   s.hear('hold music 1 1\nmix music 0.25\n', 5, () => cam);
   assert.equal(s.held.size, 1);
-  s.hear('hold music 1 1\n', 6, () => cam);
+  assert.equal(s.filters.ambient.frequency.to, 20000);
+  s.hear('hold music 1 1\nmuffle sfx 600\n', 6, () => cam);
+  assert.equal(s.filters.sfx.frequency.to, 600);
   assert.equal(s.mixLevels.music, 1);
   assert.equal(s.buses.music.gain.to, 1);
   // Visible interrupted/suspended context: mix change while suspended syncs on wake() even if next step keeps the same mix.
   s.ctx.state = 'interrupted';
+  s.ctx.sampleRate = 16000;
   s.hear('hold music 1 1\nmix music 0.2\n', 7, () => cam);
+  assert.equal(s.filters.sfx.frequency.to, 600);
   assert.equal(s.mixLevels.music, 0.2);
   assert.equal(s.buses.music.gain.to, 1, 'gain not written while interrupted');
   s.wake();
   assert.equal(s.ctx.state, 'running');
   assert.equal(s.buses.music.gain.to, 0.2, 'wake() syncs pending mix change onto resumed bus');
+  assert.equal(s.filters.sfx.frequency.to, 7840, 'the channel reopens within the headset’s range');
   s.hear('hold music 1 1\nmix music 0.2\n', 8, () => cam);
   assert.equal(s.buses.music.gain.to, 0.2);
 });
 
 test('dialogue priority protects speech at the 24-voice cap and counts rejected sounds as capped', async () => {
-  const capList = [{ name: 'hit', loops: false }, { name: 'radio', loops: false, channel: 'dialogue' }];
+  const capList = [{ name: 'hit', loops: false }, { name: 'bell', loops: false, priority: 255 }, { name: 'radio', loops: false, channel: 'dialogue' }];
   const mk = async () => {
     const s = new Sounds(capList, async () => ({ samples: new Float32Array(100) }), { Context: Fake, page: { hidden: false }, store: null });
     s.begins(new Set()); await new Promise((d) => setTimeout(d)); s.wake(); return s;
@@ -343,6 +365,21 @@ test('dialogue priority protects speech at the 24-voice cap and counts rejected 
   assert.equal(a.voices.size, MOST);
   assert.ok(a.voices.has(speech), 'dialogue must not be evicted by 30 loud SFX');
   assert.equal(speech.source.stops, undefined);
+
+  // A quiet signal displaces a loud effect and survives the next one, alongside speech.
+  a.hear('play bell 0.05 1\n', 32, () => cam);
+  a.hear('play hit 1 1\n', 33, () => cam);
+  assert.equal(a.voices.size, MOST);
+  assert.ok([...a.voices].some((v) => v.one.name === 'bell'));
+  assert.ok(a.voices.has(speech));
+
+  // A signal beyond earshot must not crowd out nearby sounds.
+  const near = await mk();
+  for (let i = 1; i <= MOST; i++) near.hear('play hit 1 1\n', i, () => cam);
+  for (let i = 1; i <= MOST; i++) near.hear('play bell 1 1 0 0 -500 25\n', MOST + i, () => cam);
+  near.hear('play hit 1 1\n', MOST * 2 + 1, () => cam);
+  assert.equal(near.report().byName.bell.started, 0);
+  assert.equal(near.report().byName.hit.started, MOST + 1);
 
   // 2. Quiet dialogue evicts a louder SFX when all 24 slots hold SFX.
   const b = await mk();
@@ -359,6 +396,9 @@ test('dialogue priority protects speech at the 24-voice cap and counts rejected 
   assert.equal(c.ctx.made.length, madeBefore, 'rejected SFX must not start a BufferSource');
   assert.equal(c.report().byName.hit.started, 0);
   assert.equal(c.report().byName.hit.unavailable, 1);
+  assert.equal(c.report().recentDrops.at(-1)?.reason, 'capped');
+  c.hear('play bell 1 1\n', 30, () => cam);
+  assert.equal(c.ctx.made.length, madeBefore);
   assert.equal(c.report().recentDrops.at(-1)?.reason, 'capped');
   // Among 24 dialogue voices, a louder dialogue evicts the faintest dialogue; a fainter one is capped.
   c.hear('play radio 0.8 1\n', 31, () => cam);
@@ -426,13 +466,16 @@ test('ducking tracks audible dialogue, ignores far or muted speech, stays indepe
 
 test('SoundLog and clipSoundEvents record per-step mix transitions and fold initial mix into mid-clip starts', () => {
   const log = new SoundLog([{ name: 'music', loops: true, channel: 'music' }], 60);
-  log.record('hold music 1 1\nmix music 0.4\n', 1);
-  log.record('hold music 1 1\nmix music 0.4\n', 2);
-  log.record('hold music 1 1\nmix music 0.4\n', 60);
+  log.record('hold music 1 1\nmix music 0.4\nmuffle ambient 500\n', 1);
+  log.record('hold music 1 1\nmix music 0.4\nmuffle ambient 500\n', 2);
+  log.record('hold music 1 1\nmix music 0.4\nmuffle ambient 500\n', 60);
   log.record('hold music 1 1\n', 90);
   const mixEvents = log.events.filter((e) => e.kind === 'mix');
   assert.deepEqual(mixEvents.map((e) => [e.step, e.channel, e.loud]), [[1, 'music', 0.4], [90, 'music', 1]]);
   const mid = clipSoundEvents(log.events, { begin: 60, duration: 2, stepRate: 60 });
+  assert.deepEqual(log.events.filter((e) => e.kind === 'muffle').map((e) => [e.step, e.hz]), [[1, 500], [90, 20000]]);
+  assert.equal(mid.initMuffle.ambient, 500);
+  assert.deepEqual(mid.muffles, [{ clipTime: 0.5, channel: 'ambient', hz: 20000 }]);
   assert.equal(mid.initMix.music, 0.4);
   assert.deepEqual(mid.mixes, [{ clipTime: 0.5, channel: 'music', loud: 1 }]);
 });

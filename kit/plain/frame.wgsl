@@ -45,6 +45,10 @@ struct Frame {
   // the game's own sky: how much of it, how turned, how bright, how much of its height a radian takes; then sixteen colours of its air, once
   // round the horizon (air.wgsl, painted_sky.wgsl)
   painted: array<vec4f, 17>,
+  // Edges, loss of colour, tint and night vision. Edge colour and lens rain. Tint and reduced motion.
+  filter_a: vec4f,
+  filter_b: vec4f,
+  filter_c: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
