@@ -27,6 +27,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - A walker who crouches on a ladder or a rappel stays on it.
+- The shadows of trees with a year cost the graphics card less than half as much in autumn and winter, and look the same.
 
 ## 0.9.0 (2026-12-31)
 

@@ -43,8 +43,8 @@ fn withered(summer: vec3f, own: f32, leaf: vec3f, full: f32) -> vec4f {
 }
 
 // What one sees of a twig at a place in its pictures. `leaf`: the card's own turn 0 to 1, the year, the colour of autumn. In w how much covers: below a half it is a hole.
-fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
-  let across = dpdx(uv); let down = dpdy(uv);
+fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f { return leaf_look_at(uv, leaf, dpdx(uv), dpdy(uv)); }
+fn leaf_look_at(uv: vec2f, leaf: vec3f, across: vec2f, down: vec2f) -> vec4f {
   // a long bare shoot has its place in the lower half of the picture. While there are leaves it is hidden among them
   let shoot = uv.y > 0.501;
   if (shoot && leaf.y >= 0.34 + 0.08 * leaf.x && leaf.y < 0.72 + 0.10 * leaf.x) { return vec4f(0.0); }
@@ -115,4 +115,53 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   c = mix(c, base * WITHERED * detail, brown * 0.85);
   let a = full;
   return select(bare, vec4f(c, a), a >= 0.5);
+}
+
+// Whether there is anything of a twig at a place: leaf_look(uv, leaf).a >= 0.5, with as few looks into the pictures as the time of year allows, for a pass that
+// asks for no colour. The depth before the picture has to say exactly what the picture says.
+fn leaf_covers(uv: vec2f, leaf: vec3f) -> bool { return leaf_is(uv, leaf, true); }
+// The same for a shadow, which may be a little coarser. Each point of its map always covers the same piece of the world, however one walks: so nothing has to go
+// over softly from one size of the picture to the next, and one size is enough for each look.
+fn leaf_shades(uv: vec2f, leaf: vec3f) -> bool { return leaf_is(uv, leaf, false); }
+
+// One look into a picture: along the slope of the leaf, or into the size next to it.
+fn leaf_seen(picture: texture_2d<f32>, uv: vec2f, across: vec2f, down: vec2f, size: f32, exact: bool) -> vec4f {
+  if (exact) { return textureSampleGrad(picture, pictures, uv, across, down); }
+  return textureSampleLevel(picture, pictures, uv, size);
+}
+fn leaf_is(uv: vec2f, leaf: vec3f, exact: bool) -> bool {
+  // a card allows these two only before anything is decided
+  let across = dpdx(uv); let down = dpdy(uv);
+  let year = leaf.y;
+  // while buds open it takes all of the looks
+  if (year >= 0.20 && year < 0.46) { return leaf_look_at(uv, leaf, across, down).a >= 0.5; }
+  let shoot = uv.y > 0.501;
+  if (shoot && year >= 0.34 + 0.08 * leaf.x && year < 0.72 + 0.10 * leaf.x) { return false; }
+  let wide = f32(textureDimensions(color_picture).x);
+  let size = 0.5 * log2(max(max(dot(across, across), dot(down, down)) * wide * wide, 1.0));
+  let winter = year < 0.20;
+  // the first leaf of this card falls no earlier, its wood goes no earlier, and its last leaf falls no later
+  let whole = !winter && year < min(0.7099 + 0.1178 * leaf.x, 0.72 + 0.10 * leaf.x);
+  let over = (winter || year > 0.8523 + 0.1178 * leaf.x) && leaf.x < 0.887;
+  if (!shoot && !over) {
+    var chance = 0.0;
+    if (exact) { chance = leaf_edge(uv, size, wide, leaf.x); } else { chance = leaf_edge_in(uv, floor(size + 0.5), wide, leaf.x); }
+    let shift = 0.5 - mix(0.5, 0.06 + 0.88 * chance, smoothstep(0.7, 2.2, size));
+    if (leaf_seen(color_picture, uv, across * 0.7, down * 0.7, size, exact).a + shift >= 0.5) {
+      if (whole) { return true; }
+      let says = leaf_seen(surface_picture, uv, across, down, size, exact);
+      if (says.b > 0.04) {
+        var own = saturate(says.b * 1.0625);
+        if (fract(leaf.x * 97.0) > 0.5) { own = 1.0 - own; }
+        let turn = 0.62 * leaf.x + 0.38 * own;
+        if (turn > 0.93 || (!winter && year <= 0.64 + 0.19 * turn + 0.07 + 0.07 * hue_of(own, leaf.x))) { return true; }
+      } else if (!winter && year < 0.72 + 0.10 * leaf.x) { return true; }
+    } else if (year >= 0.46 && year < 0.62) { return false; }
+  }
+  // what is left is the bare twig, a line
+  let texels = exp2(size);
+  if (!shoot && fract(leaf.x * 613.7) >= clamp(1.4 / texels, 0.02, 1.0)) { return false; }
+  let below = vec2f(uv.x, select(uv.y + 0.5, uv.y, shoot));
+  if (0.5 + leaf_seen(color_picture, below, across * 0.6, down * 0.6, size, exact).a - clamp(2.3 / texels, 0.04, 0.5) < 0.5) { return false; }
+  return leaf_seen(surface_picture, below, across, down, size, exact).b <= 0.04;
 }
