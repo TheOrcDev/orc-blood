@@ -1,0 +1,131 @@
+namespace kit
+
+priv fn stacks(bag: Inventory) -> Vec<Stack> {
+    [bag.slot(i) ?? Stack {} for i in 0..bag.capacity()]
+}
+
+test "inventory stacks matching items then empty slots, and leaves leftover" {
+    let bag = inventory(3)
+    assert bag.capacity() == 3 && bag.selected() == 0 && inventory(300).capacity() == 256
+    assert bag.add(1, 25, 10) == 0
+    assert stacks(bag) == [Stack { item: 1, count: 10 }, Stack { item: 1, count: 10 }, Stack { item: 1, count: 5 }]
+    assert bag.total(1) == 25 && bag.has(1, 25) && !bag.has(1, 26) && bag.total(0) == 0
+    let tight = inventory(2)
+    assert tight.add(1, 25, 10) == 5
+    assert stacks(tight) == [Stack { item: 1, count: 10 }, Stack { item: 1, count: 10 }]
+    assert tight.add(1, 7, 10) == 7
+    let mix = inventory(3)
+    assert mix.add(1, 7, 10) == 0
+    assert mix.add(1, 5, 10) == 0
+    assert stacks(mix) == [Stack { item: 1, count: 10 }, Stack { item: 1, count: 2 }, Stack {}]
+    assert mix.add(2, 4, 10) == 0
+    assert mix.slot(2) == .Some(Stack { item: 2, count: 4 })
+}
+
+test "inventory add skips a stack already over the cap and refuses empty or zero arguments" {
+    let bag = inventory(3)
+    assert bag.add(1, 10, 10) == 0
+    assert bag.add(1, 4, 5) == 0
+    assert stacks(bag) == [Stack { item: 1, count: 10 }, Stack { item: 1, count: 4 }, Stack {}]
+    let before = bag.clone()
+    assert bag.add(0, 5, 10) == 5 && bag.add(1, 0, 10) == 0 && bag.add(1, 5, 0) == 5
+    assert bag == before
+}
+
+test "inventory take is all or nothing, take_at clears an emptied slot, and move_slot merges or swaps" {
+    let bag = inventory(3)
+    assert bag.add(1, 15, 10) == 0
+    let before = bag.clone()
+    assert !bag.take(1, 16) && bag == before
+    assert bag.take(1, 12)
+    assert stacks(bag) == [Stack {}, Stack { item: 1, count: 3 }, Stack {}]
+    assert bag.take_at(1, 1) == 1 && bag.slot(1) == .Some(Stack { item: 1, count: 2 })
+    assert bag.take_at(1, 9) == 2 && bag.slot(1) == .Some(Stack {})
+    assert bag.take_at(9, 1) == 0 && bag.take_at(0, 1) == 0
+    let bag = inventory(3)
+    assert bag.add(1, 10, 10) == 0
+    assert bag.add(1, 5, 10) == 0
+    assert bag.take_at(0, 4) == 4
+    assert bag.move_slot(1, 0, 10)
+    assert stacks(bag) == [Stack { item: 1, count: 10 }, Stack { item: 1, count: 1 }, Stack {}]
+    assert bag.move_slot(0, 0, 10) && !bag.move_slot(0, 9, 10) && !bag.move_slot(9, 0, 10)
+    assert bag.add(2, 3, 10) == 0
+    assert bag.move_slot(0, 2, 10)
+    assert stacks(bag) == [Stack { item: 2, count: 3 }, Stack { item: 1, count: 1 }, Stack { item: 1, count: 10 }]
+    assert bag.move_slot(2, 1, 10)
+    assert stacks(bag) == [Stack { item: 2, count: 3 }, Stack { item: 1, count: 10 }, Stack { item: 1, count: 1 }]
+}
+
+test "inventory step_cursor wraps, and select stays inside the bag" {
+    let bag = inventory(12)
+    bag.step_cursor(4, 1, 0)
+    assert bag.selected() == 1
+    bag.step_cursor(4, 0, 1)
+    assert bag.selected() == 5
+    assert bag.select(11) && bag.selected() == 11
+    bag.step_cursor(4, 1, 0)
+    assert bag.selected() == 0
+    bag.step_cursor(4, -1, 0)
+    assert bag.selected() == 11
+    assert bag.select(0)
+    bag.step_cursor(4, 0, -1)
+    assert bag.selected() == 8
+    let kept = bag.selected()
+    bag.step_cursor(0, 1, 1)
+    assert bag.selected() == kept && !bag.select(12) && bag.slot(12).is_none()
+    let empty = inventory(0)
+    empty.step_cursor(4, 1, 1)
+    assert empty.capacity() == 0 && empty.selected() == 0 && !empty.select(0) && empty.slot(0).is_none()
+}
+
+test "inventory save and load round-trip, and a damaged save leaves the bag empty" {
+    let bag = inventory(4)
+    assert bag.add(1, 12, 10) == 0
+    assert bag.add(2, 3, 10) == 0
+    assert bag.select(2)
+    let out = Save.new(1)
+    bag.save("bag", mut out)
+    let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+    let copy = inventory(4)
+    copy.load("bag", saved, 8, 10)
+    assert copy == bag
+    let missing = inventory(4)
+    missing.load("gone", saved, 8, 10)
+    assert stacks(missing) == [Stack {}, Stack {}, Stack {}, Stack {}] && missing.selected() == 0
+    let odd = Save.new(1)
+    odd.counts("bag.d", [1, 2, 3])
+    odd.count("bag.sel", 1)
+    let .Some(odd_saved) = read_save(std.bytes.of_str(odd.whole()), 1) else { assert false ; return }
+    copy.load("bag", odd_saved, 8, 10)
+    assert stacks(copy) == [Stack {}, Stack {}, Stack {}, Stack {}] && copy.selected() == 0
+    let huge = Save.new(1)
+    huge.counts("bag.d", [1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+    huge.count("bag.sel", 0)
+    let .Some(huge_saved) = read_save(std.bytes.of_str(huge.whole()), 1) else { assert false ; return }
+    copy.load("bag", huge_saved, 8, 10)
+    assert stacks(copy) == [Stack {}, Stack {}, Stack {}, Stack {}]
+    let far = Save.new(1)
+    far.counts("bag.d", [9, 1, 0, 0, 0, 0, 0, 0])
+    far.count("bag.sel", 0)
+    let .Some(far_saved) = read_save(std.bytes.of_str(far.whole()), 1) else { assert false ; return }
+    copy.load("bag", far_saved, 8, 10)
+    assert stacks(copy) == [Stack {}, Stack {}, Stack {}, Stack {}]
+    let deep = Save.new(1)
+    deep.counts("bag.d", [1, 11, 0, 0, 0, 0, 0, 0])
+    deep.count("bag.sel", 0)
+    let .Some(deep_saved) = read_save(std.bytes.of_str(deep.whole()), 1) else { assert false ; return }
+    copy.load("bag", deep_saved, 8, 10)
+    assert stacks(copy) == [Stack {}, Stack {}, Stack {}, Stack {}]
+    let pair = Save.new(1)
+    pair.counts("bag.d", [0, 1, 1, 0, 0, 0, 0, 0])
+    pair.count("bag.sel", 3)
+    let .Some(pair_saved) = read_save(std.bytes.of_str(pair.whole()), 1) else { assert false ; return }
+    copy.load("bag", pair_saved, 8, 10)
+    assert stacks(copy) == [Stack {}, Stack {}, Stack {}, Stack {}] && copy.selected() == 0
+    for prefix in ["", "bad name", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcde"] {
+        let bad = Save.new(1)
+        bad.count("level", 3)
+        bag.save(prefix, mut bad)
+        assert bad.whole() == "wrong - name\n"
+    }
+}

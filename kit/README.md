@@ -67,6 +67,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
+| `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 Each file begins with a short example.
@@ -479,6 +480,20 @@ if bag.at(col, row) is .Some(item) {
 ```
 
 The first fit goes across each row before trying a quarter turn. A blocked move leaves the bag untouched. Use `bag.save(mut s, "bag")` and check `bag.load(saved, "bag")` before accepting the save. The game supplies the bag size. A damaged save or an item that no longer fits leaves the old bag in place.
+
+## A bag of stacked slots
+
+Start with `kit.inventory(12)` for up to 256 slots. Item 0 is empty. `add` fills matching stacks that still have room, then empty slots, and gives back what did not fit. `take` is all or nothing. Names, icons, prices and how the slots are drawn stay with the game.
+
+```blood
+let bag = kit.inventory(12)
+bag.step_cursor(4, if i.pressed(RIGHT) { 1 } else if i.pressed(LEFT) { -1 } else { 0 },
+    if i.pressed(DOWN) { 1 } else if i.pressed(UP) { -1 } else { 0 })
+if i.pressed(CLICK) && kit.over(i.now, sx, sy, 10.0, 10.0) { let _ = bag.select(idx) }
+if bought && bag.take(COIN, 5) { let _ = bag.add(POTION, 1, 10) }
+```
+
+Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty.
 
 ## Saves
 
