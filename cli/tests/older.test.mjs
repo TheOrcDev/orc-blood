@@ -29,7 +29,7 @@ function changed(from, to, change) {
 const GAME = `namespace game
 pub struct Play { clock: u32 = 0, walker: kit.Actor, holes: kit.Actor }
 impl kit.Game for Play {
-    fn about() -> kit.About { kit.about("Every effect").sky("sky.png").reflection("room.png").model("leaf.glb").model("pane.glb") }
+    fn about() -> kit.About { kit.about("Every effect").sky("sky.png").reflection("room.png").model("leaf.glb").model("pane.glb").model("crown.glb") }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn figures() -> Vec<str> { ["strider.glb", "holes.glb"] }
     fn crowds() -> Vec<(str, str)> { [("strider.glb", "Walk")] }
@@ -51,9 +51,15 @@ impl kit.Game for Play {
         p.add(kit.Thing { shape: .Ball, at: kit.vec3(3.4, 0.7, 0.4), size: kit.vec3(1.2, 1.2, 1.2), color: kit.rgb(0xD0D4DA), metal: 1.0, rough: 0.1 })
         p.add(kit.Thing { shape: .Model(0), at: kit.vec3(0.0, 1.2, -1.6) })
         p.add(kit.Thing { shape: .Model(1), at: kit.vec3(0.0, 0.8, 1.6) })
+        p.add(kit.Thing { shape: .Model(2), at: kit.vec3(-2.2, 1.4, 1.2), size: kit.vec3(2.0, 2.0, 2.0), sway: 0.25, season: 0.7 })
+        p.wind = kit.Wind { strong: 0.5 }
+        p.precipitation(5, .Rain, p.camera.at, kit.vec3(16.0, 10.0, 16.0), 200, kit.vec3(1.0, 0.0, 0.0), kit.rgb(0xBECFE0))
+        p.cloud_shade = .Some(kit.CloudShade { much: 0.45 })
+        // after half a second in the light that a game may ask for
+        p.painted_light = g.clock > 30
         p.sea = .Some(kit.Sea { level: -0.4 })
         p.wet = .Some(kit.Wet { level: 0.0, much: 0.45 })
-        p.beams = .Some(kit.Beams { much: 0.15, reach: 18.0 })
+        p.beams = .Some(kit.Beams { much: 0.04, reach: 18.0 })
         p.reflect = .Some(kit.Reflect { map: 0 })
         p.lamps.push(kit.Lamp { at: kit.vec3(-2.4, 1.8, 0.8), color: kit.rgb(0xFFA048), reach: 5.0, bright: 1.5, casts: true })
         p.stream(3, "smoke", kit.vec3(2.4, 0.1, -1.0), kit.Burst { look: .Smoke, size: 0.5, falls: -0.6, bright: 1.0 })
@@ -82,6 +88,8 @@ const every = () => (made ??= (async () => {
   const to = (f) => path.join(game, 'assets', f);
   changed('starters/arena/assets/frond.glb', to('leaf.glb'), (m) => { m.alphaMode = 'MASK'; });
   changed('starters/arena/assets/beam.glb', to('pane.glb'), (m) => { m.alphaMode = 'BLEND'; m.pbrMetallicRoughness = { baseColorFactor: [0.6, 0.8, 0.9, 0.3], roughnessFactor: 0.05 }; });
+  // any model with pictures, by the name that makes leaves of the seasons of it
+  changed('starters/arena/assets/scarf.glb', to('crown.glb'), (m) => { m.alphaMode = 'MASK'; m.name = 'season_leaves_c98a2b'; });
   fs.copyFileSync(path.join(REPO, 'figure/files/strider.glb'), to('strider.glb'));
   changed('figure/files/strider.glb', to('holes.glb'), (m) => { m.alphaMode = 'MASK'; });
   fs.writeFileSync(to('sky.png'), png(512, 128, (x, y) => 90 + y + (((x >> 5) & 1) * 20)));
@@ -103,31 +111,24 @@ const onlyOlder = (storage) => {
 /** The page as orc publish hands it out, without the mark that it is on its maker's computer. */
 const asPublished = (page) => page.route((u) => u.pathname === '/', async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace('<meta name="orc-dev" content="1">', '') }); });
 
-test('every effect draws in the compatibility mode as it does everywhere', async (t) => {
-  const { game, bytes } = await every(), stage = await Stage.open(game, bytes, { width: 320, height: 180, level: 'low' });
+for (const name of ['low', 'medium', 'high']) for (const [light, steps] of [['usual', 20], ['painted', 40]]) test(`every effect draws in the compatibility mode as it does everywhere: ${name}, ${light} light`, async (t) => {
+  const { game, bytes } = await every(), stage = await Stage.open(game, bytes, { width: 320, height: 180, level: name });
   try {
-    const page = await stage.browser.newPage({ viewport: { width: 320, height: 180 }, deviceScaleFactor: 1 });
+    const page = await stage.browser.newPage({ viewport: { width: 320, height: 180 }, deviceScaleFactor: 1 }), pages = [stage.page, page];
     await page.addInitScript(onlyOlder, null);
-    await page.goto(`${stage.address}/?tool&seed=1&level=low`);
-    const both = (work, given) => Promise.all([stage.page, page].map((p) => p.evaluate(work, given)));
+    await page.goto(`${stage.address}/?tool&seed=1&level=${name}`);
     assert.deepEqual(await page.evaluate(() => window.orc.then((x) => x.wrong ?? null)), null);
     assert.deepEqual(await page.evaluate(() => window.asked), [{ core: false, storage: 2, side: 4096 }], 'this Chrome gave the mode');
-    for (const level of [0, 1, 2]) {
-      const seen = await both(async (level) => {
-        const o = await window.orc;
-        for (const [what, ...given] of [['again', { seed: '1', level, fresh: true }], ['go', 20], ['draw']]) { const r = await o[what](...given); if (r.wrong) return r.wrong; }
-        return o.problems;
-      }, level);
-      assert.deepEqual(seen, [[], []], `level ${level}`);
-      const [usual, older] = await Promise.all([stage.page, page].map((p) => p.screenshot({ type: 'png' })));
-      if (process.env.ORC_KEEP) { fs.writeFileSync(path.join(process.env.ORC_KEEP, `usual-${level}.png`), usual); fs.writeFileSync(path.join(process.env.ORC_KEEP, `older-${level}.png`), older); }
-      const apart = await stage.differ(usual, older);
-      t.diagnostic(`level ${level}: ${apart} apart`);
-      assert.ok(apart < 0.002, `level ${level}: ${apart} of the picture looks different`);
-    }
-    const [usual, older] = await both(() => performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname));
+    const seen = await Promise.all(pages.map((p) => p.evaluate(async (steps) => { const o = await window.orc; for (const r of [await o.go(steps), await o.draw()]) if (r.wrong) return r.wrong; return o.problems; }, steps)));
+    assert.deepEqual(seen, [[], []]);
+    const [full, older] = await Promise.all(pages.map((p) => p.screenshot({ type: 'png' })));
+    if (process.env.ORC_KEEP) for (const [n, b] of [['full', full], ['older', older]]) fs.writeFileSync(path.join(process.env.ORC_KEEP, `${name}-${light}-${n}.png`), b);
+    const apart = await stage.differ(full, older);
+    t.diagnostic(`${apart} apart`);
+    assert.ok(apart < 0.002, `${apart} of the picture looks different`);
+    const [usual, less] = await Promise.all(pages.map((p) => p.evaluate(() => performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname))));
     assert.ok(usual.includes('/main.js') && !usual.includes('/older.js'), `who has all of WebGPU loads nothing for it: ${usual}`);
-    assert.ok(older.includes('/older.js'), `${older}`);
+    assert.ok(less.includes('/older.js'), `${less}`);
   } finally { await stage.close(); }
 });
 

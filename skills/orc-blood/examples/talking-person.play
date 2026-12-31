@@ -1,0 +1,27 @@
+# What `examples/talking-person.blood` lets one ask. `voice silent`: only this play answers for Runa, once in other words, once not at all, so
+# that her written line comes after nine seconds, and twice without words, so that it comes at once. It ends well every time.
+seed 1
+voice silent
+wait 1s
+tap bell
+expect waits = false
+# two keys at once are one question, the first
+hold price+lamp 1
+tell answer runa 1 A coin. Same as last year.
+wait 1s
+expect price = true
+expect lamp = false
+expect waits = false
+tap lamp
+wait 9s
+expect lamp = true
+expect waits = false
+tap coin
+expect paid = false
+tap bell
+tell answer runa 3
+wait 1s
+tap coin
+tell answer runa 4
+until rowing >= 1 within 2s
+until state = won within 6s

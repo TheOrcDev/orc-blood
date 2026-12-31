@@ -584,11 +584,11 @@ export function decodeMoves(rawBytes, jointCount) {
     if (heldCount > MAX_HELD) throw Error(`the clip ${plainly(name)} holds more than ${MAX_HELD} joints`);
     const held = [];
     for (let h = 0; h < heldCount; h++) {
-      const joint = u32(), from = f32(), to = f32(), onRaw = u32(), on = onRaw === 0 ? -1 : onRaw - 1;
-      if (!(joint < jointCount && on < jointCount && on !== joint && from >= 0 && from <= 1 && to > from && to <= from + 1)) {
+      const joint = u32(), from = f32(), to = f32(), onRaw = u32(), slide = (onRaw & 0x80000000) !== 0, on = (onRaw & 0x7fffffff) - 1;
+      if ((slide && on < 0) || !(joint < jointCount && on < jointCount && on !== joint && from >= 0 && from <= 1 && to > from && to <= from + 1)) {
         throw Error(`the clip ${plainly(name)} holds a joint that can't be`);
       }
-      held.push({ joint, from, to, ...(on >= 0 ? { on } : {}) });
+      held.push({ joint, from, to, ...(on >= 0 ? { on } : {}), ...(slide ? { slide } : {}) });
     }
     const movedCount = u32();
     if (movedCount > jointCount) throw Error(`the clip ${plainly(name)} moves more joints than the skeleton has`);
@@ -802,7 +802,7 @@ export function applyMoves(skeleton, movesBytes) {
     moved[name] = movedNames;
     if (speed) speeds[name] = +speed.toFixed(3);
     told.push(`${name}: ${+seconds.toFixed(2)} s${speed ? `, made for ${+speed.toFixed(3)} metres a second` : ''}, moves ${movedNames.join(', ')}`);
-    const nodeHeld = held.map((h) => ({ node: joints[h.joint].node, from: h.from, to: h.to, ...(h.on !== undefined ? { on: joints[h.on].node } : {}) }));
+    const nodeHeld = held.map((h) => ({ node: joints[h.joint].node, from: h.from, to: h.to, ...(h.on !== undefined ? { on: joints[h.on].node } : {}), ...(h.slide ? { slide: true } : {}) }));
     clipMeta.push({ name, seconds, speed, lands, round: clip.round, held: nodeHeld });
     checkClips.push({ name, seconds, speed, lands, round: clip.round, held: nodeHeld });
   }

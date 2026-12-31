@@ -22,6 +22,9 @@ export const NAMES = [, 'buffer', 'free', 'write_buffer', 'texture', , 'write_te
 const LEAST = [, 3, 1, 3, 7, , 7, 5, 2, 1, 2, 13, 3, 1, 2, 3, 2, 4, 5, 0, 4, 8, 1];      // the fewest words after each code
 const IN_PASS = (op) => op >= 13 && op <= 19;
 const LIFECYCLE = new Set([1, 2, 4, 7, 8, 9, 10, 11, 20, 21, 22]);
+/** The first line of a shader whose pipelines nobody has to wait for: they are made beside the game, and until all of them are there each is drawn with the
+ *  one whose number is so far from its own. That one is there already and has the same layouts, slots and targets. */
+const BESIDE = /^\/\/ beside: ([+-][1-9]\d*)\n/;
 const PART_BEGIN = /^\s*\/\/\s*part:(.*)$/;
 const PART_END = /^\s*\/\/\s*end:(.*)$/;
 
@@ -146,6 +149,9 @@ export class Host {
     this.results = new Map();      // finished jobs that the game copies pictures from, by their number
     this.looking = [];             // answers of the shader compiler that are still to come
     this.runId = 0;
+    this.beside = false;           // whether pipelines are made beside the game if their shader allows it; without it at once, so that the tools get the same picture every time
+    this.later = [];               // the pipelines that are being made beside the game, and how many of them are still to come
+    this.missing = 0;
     this.textureBytes = 0;
     this.screenBytes = 0;
     this.bufferBytes = 0;
@@ -223,6 +229,8 @@ export class Host {
     for (const id of [...this.objects.keys()]) this.free(id);
     this.results.clear();
     this.looking.length = 0;
+    this.later.length = 0;
+    this.missing = 0;
     this.textureBytes = 0;
     this.screenBytes = 0;
     this.bufferBytes = 0;
@@ -242,7 +250,7 @@ export class Host {
   shader(id, code) {
     if (this.older) code = this.older.olderShader(code);
     const module = this.device.createShaderModule({ code }), gen = this.runId;
-    this.put(id, { kind: 'shader', module, code });
+    this.put(id, { kind: 'shader', module, code, meanwhile: Number(BESIDE.exec(code)?.[1] ?? 0) });
     this.looking.push(module.getCompilationInfo().then(({ messages }) => {
       if (gen !== this.runId) return;
       for (const m of messages) if (m.type === 'error') this.onProblem({ kind: 'shader', text: m.message, line: m.lineNum, near: code.split('\n')[m.lineNum - 1]?.trim() ?? '' });
@@ -315,8 +323,9 @@ export class Host {
             break;
           }
           case 11: {
-            const spec = w.subarray(a + 1, p);
-            this.put(id, { kind: 'pipeline', pipeline: this.pipeline(spec), ...(this.pricing && { spec: spec.slice(), shader: spec[0], slots: spec[11] }) });
+            const spec = w.subarray(a + 1, p), { meanwhile } = this.get(spec[0], 'shader');
+            if (meanwhile && this.beside) this.pipelineBeside(id, id + meanwhile, spec);
+            else this.put(id, { kind: 'pipeline', pipeline: this.pipeline(spec), ...(this.pricing && { spec: spec.slice(), shader: spec[0], slots: spec[11] }) });
             break;
           }
           case 12: {
@@ -340,7 +349,7 @@ export class Host {
           case 13: {
             const po = this.get(id, 'pipeline');
             hasSlot0 = (po.slots ?? 1) > 0;
-            pass.setPipeline(overrides?.get(id) ?? po.pipeline);
+            pass.setPipeline(overrides?.get(id) ?? po.pipeline ?? po.instead);
             break;
           }
           case 14: pass.setBindGroup(id, this.get(w[a + 1], 'group').group); break;
@@ -453,7 +462,25 @@ export class Host {
     const swappedShaders = [...modules.values()].filter(Boolean).length;
     return { ok: errors.length === 0, overrides, swappedPipelines: overrides.size, swappedShaders, errors };
   }
-  pipeline(w, overrideModule = null) {
+  pipeline(w, overrideModule = null) { return this.device.createRenderPipeline(this.pipelineSpec(w, overrideModule)); }
+  /** Has a pipeline made beside the game. Until all of these are there, each is drawn with the one numbered `instead`; then all change between two pictures. */
+  pipelineBeside(id, instead, w) {
+    const usual = this.get(instead, 'pipeline').pipeline ?? bad(`pipeline ${id} is to be drawn with ${instead} meanwhile, and that one isn't there yet either`);
+    const o = { kind: 'pipeline', pipeline: null, instead: usual };
+    this.put(id, o);
+    const gen = this.runId;
+    this.later.push(o);
+    this.missing += 1;
+    this.device.createRenderPipelineAsync(this.pipelineSpec(w)).then((made) => { o.made = made; }, (e) => {
+      if (gen === this.runId) this.onProblem({ kind: 'card', text: e?.message || `pipeline ${id} could not be made` });
+    }).then(() => {
+      if (gen !== this.runId || --this.missing) return;
+      const all = this.later.splice(0);
+      // if one of them can't be made, the game goes on as it was: half of a picture in another light would be worse
+      if (all.every((one) => one.made)) for (const one of all) one.pipeline = one.made;
+    });
+  }
+  pipelineSpec(w, overrideModule = null) {
     const [shader, depthOn, compare, depthWrite, bias, cull, clockwise, blend, fragment, layouts, targets, slots] = w;
     let p = 12;
     const bindGroupLayouts = Array.from({ length: layouts }, () => this.get(w[p++], 'layout').layout);
@@ -466,13 +493,13 @@ export class Host {
     });
     if (p !== w.length) bad('it is cut off');
     const module = overrideModule ?? this.get(shader, 'shader').module;
-    return this.device.createRenderPipeline({
+    return {
       layout: this.device.createPipelineLayout({ bindGroupLayouts }),
       vertex: { module, entryPoint: 'vs', buffers },
       primitive: { topology: 'triangle-list', frontFace: clockwise ? 'cw' : 'ccw', cullMode: cull ? 'back' : 'none' },
       ...(depthOn && { depthStencil: { format: 'depth32float', depthWriteEnabled: !!depthWrite, depthCompare: COMPARE[compare] ?? bad(`there is no comparison ${compare}`), depthBias: bias | 0, depthBiasSlopeScale: Math.sign(bias | 0) * 2 } }),
       ...(fragment && { fragment: { module, entryPoint: 'fs', targets: colors } }),
-    });
+    };
   }
   /** When the card is done with everything and the shader compiler has said all it has to say. */
   async done() {

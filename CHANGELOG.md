@@ -11,7 +11,62 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
+
+## 0.10.0 (2026-12-31)
+
+### New
+
+- `kit.Talk` is for people who talk. `g.baker.ask("bread", "Any bread left?", "One loaf.")` asks, `g.baker.says()` gives the answer. Each answer has a written line, and a voice from outside may say it in other words. In a new game that voice only pretends, in `orc open`, `orc play` and `orc see`, without a key, the net or money; a published game says the written lines. New in `kit.Game` are `told` and `asks`, in a play `voice silent` and `tell answer ..`, and in the contract `orc_tell` and `orc_asks` (`engine/kit/README.md`, "People who talk"). A game without them notices nothing.
+- In `orc open` the people in a game can speak with a real voice, on your own computer and with your own key: an AI model that finds the words. The answers are text, nothing is spoken aloud. One line in `talk/settings.json` names gateway and model (`"voice": "neon/glm-5-4"`), a card in `talk/` says who somebody is and what they may tell. `orc talk` says what is missing, keeps a key outside every game, and holds a limit for the day over all games. `orc talk try` tries a voice once: it names what that costs, usually and at the very worst, asks, and only then lets this game speak with it (`engine/kit/README.md`, "A real voice"). Only Neon was ever used for real, the other gateways only against stand-ins. `orc publish` refuses a real voice for now.
+- `Words.wrap` breaks text into lines. `Words.paragraph` draws a page and counts the lines in the whole text.
+- `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
+- `kit.Weather` blends six skies, wets the ground and gives a cue for thunder. `Picture.precipitation` draws rain or snow around a place.
+- `kit.pull_door` and `kit.pull_drawer` let a hand move a door or a drawer, a heavy one more slowly. A walker in the way stops it.
+- `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
+- `Follow.lift` lets a camera rise and look down in tight rooms, as far as the ceiling allows.
+- `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
+- `kit.Vehicle` drives, brakes, reverses and slides on roads and hills. A hit gives the speed into the wall.
+- `kit.Press` tells a tap from a hold or a pull on the same key.
+- `kit.Ledge` lets a walker catch a rim, move along it, jump away, pull up or vault a low fence.
+- `kit.inspect` turns and enlarges a thing in the hand. Weight changes how far it turns after letting go.
+- `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
+- `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
+- `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
+- `kit.heard` lowers a sound and takes off its high notes when there is a wall in the way. A door can let some through.
+- `orc see --match TARGET.jpg` says in numbers how far the mood of the game's picture is from a picture that you name, such as a photo or one picture of a film: brightness, shadows, contrast, warmth, colours, sky and what is far away, the biggest difference first, each with the setting that most likely moves it and a value to try. `--json` has all of it under `match`. It compares mood and not content, and it doesn't judge whether the picture looks good. It remembers the first picture of a view in a few numbers, and says LOST when near things have sunk into the dark, lie under haze or have lost their colour, or when the figure hardly stands out: then a readable picture matters more than a nearer one. The target is never copied, uploaded or packed ("A target look" in `engine/docs/looks.md`). For the present values of the settings a game needs the kit of this version; without them the hints only say which way.
+- `orc see --inspect --json` tells the settings of light and air, too, under `inspect.look`.
+
+### Mended
+
+- In the marching example the guards now plant their boots, hold their pikes as their arms swing and pass through the open gate. The troops beside the road salute in a wave.
+- On a phone, `.thumbs` no longer brings a stick when each direction has a key of its own there. The stick took every finger on the left half of the screen, so a game that aims with one couldn't hit anything there. A game that wants stick and direction keys together leaves one direction out of `.thumbs`.
+- A walker who crouches on a ladder or a rappel stays on it.
+- The shadows of trees with a year cost the graphics card less than half as much in autumn and winter, and look the same.
+- `orc make` and `orc move` say so when a hand that slides along what it holds, such as the shaft of a hammer in a fast blow, leaves it between two moments of the clip. Before, only a hand that held on at one place was looked at.
+- `orc` works in a folder on a disk that has no hard links, such as an exFAT drive. Before, every command that builds stopped there with `EISDIR: illegal operation on a directory, link`.
+
+## 0.9.1 (2026-12-31)
+
+### Mended
+
+- Painted light has shaders of its own. A game without `p.painted_light` pays nothing for it any more. One that asks in its first picture opens with them. If a later picture is the first to ask, they are made beside the game, which goes on in the light it had until all are there. `orc see` and films wait for them.
+
+## 0.9.0 (2026-12-31)
+
+### Breaks
+
+- A model with pictures that has a second set of picture places (`TEXCOORD_1`) stood still in the wind, also with `sway` on its thing. Now that set says how it moves, as `TEXCOORD_0` does for a model without pictures. If yours holds something else, a second layout for example, leave `sway` out of the thing in `game/`. Things without `sway` and figures stay as they were.
+
+### New
+
+- `orc make` grows trees out of numbers. `models/oak.blood` is one function, `pub fn oak() -> carve.Tree { carve.Tree { seed: 7, high: 13.0, wide: 16.0 } }`, and `orc make oak` writes the tree with roots, bark and leaves, one leaf that falls, and a patch of them for the ground. Another kind of tree is other numbers and other pictures (`engine/docs/models.md`, "A tree").
+- Trees have a year: `season` on a thing goes from 0, midwinter, over 0.25, buds, and 0.5, summer, to 0.8, the height of autumn. Leaves turn and come loose one by one. `p.leaves_fall` lets them drift down with the wind to the game's own ground, more of them in a gust, and `p.leaves_lie` lets a carpet grow (`engine/kit/README.md`, "Trees and seasons"). `rich` in `kit.Shed` lets a tree that stands alone shed more. The same play gives the same leaves. A thing that says nothing of it has summer and is the same as before, to the byte.
+- A model may bring coarser forms of itself for far away: nodes called `form_0`, `form_28` and so on, from so many metres on. They share their pictures, and the kit shows the right one.
+- Models with pictures sway in the wind, too, if they say in `TEXCOORD_1` what a model without pictures says in `TEXCOORD_0`.
+- `p.shadow_reach` holds how far the sharpest shadows reach, for a game in which one walks through a wood or a town.
+- `kit.heap` lets boxes fall, tip, slide, bump into each other, stack and come to rest, the same on every run: crates, bricks, a bridge that gives way. Several boxes can move as one body and break apart later. `h.hits` tells what struck what, for sound and dust (`engine/kit/README.md`, "Things that fall and stack").
 - `orc move` takes a `.glb` without a skeleton, too: `points` in the lines, as in `orc make`, say where its joints go, and orc gives the skin its weights. It draws the model over a grid in metres to read the points from, and turns, scales and grounds it when `fn still` says so. See "A still file" in the models guide. Files with a skeleton come out as before, byte for byte.
+- `p.painted_light = true` lights matt things as a painter does, with a warm side, a cool side and a soft edge. It saves the graphics card work in scenes full of grass, trees and animals, and gives up gloss, fine relief and the darkest corners for it. Lamps keep their colour and shadows on painted things, but not their gleam on the ground. Off unless a game asks (`engine/kit/README.md`, "Painted light").
 - `Picture.bar_at` places a bar over a point in the world and keeps it clear of names and other bars.
 
 ### Mended
@@ -253,7 +308,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## 0.2.0 (2026-12-29)
 
-With contributions from dnh33 ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and BriyanPatel ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
+With contributions from [dnh33](https://github.com/dnh33) ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and [BriyanPatel](https://github.com/BriyanPatel) ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
 
 ### New
 

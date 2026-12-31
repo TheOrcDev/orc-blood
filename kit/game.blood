@@ -32,6 +32,11 @@ pub trait Game {
     /// The same back, once, after `start` and before the first step. Each value is read with its limits, for a save is never to be trusted.
     /// `false`: it is of no use, and the game begins as if there were none.
     fn load(mut g: Self, s: Saved) -> bool { false }
+    /// Words from outside, between two steps, for the people who talk: `g.baker.told(text)`. They are an input like a key, and a written
+    /// play can have them too (`tell ..`). Never trust them. See `kit.Talk`.
+    fn told(mut g: Self, _text: str) {}
+    /// What the game wants from outside: `g.baker.question()`. "" for nothing.
+    fn asks(g: Self) -> str { "" }
     /// Named scenes for looking, measuring and testing: `["crowd", "boss", "full bag"]`.
     fn scenes() -> Vec<str> { [] }
     /// Sets up a named scene once, right after `start`, before the first step.
@@ -73,7 +78,8 @@ pub fn About.even(move a: About) -> About { a.even = true ; a }
 /// Everything that matters in this game can be done with one finger. The finger is `Mouse0`, and with `.mouse(.Point)`
 /// `point_x`, `point_y` are where it is, from the first step of the touch on. It can't turn the view of a `.Look`.
 pub fn About.touch(move a: About) -> About { a.touch = true ; a }
-/// A stick and keys on a phone's screen. The stick follows the directions of the pad. Give up to six actions
+/// A stick and keys on a phone's screen. The stick follows the directions of the pad, and there is none when each of them has a
+/// key of its own here: then a finger on the left half aims, too. Give up to six actions
 /// a key with .thumbs([JUMP, FIRE]), the first the largest. With .mouse(.Look) another finger turns the view.
 pub fn About.thumbs(move a: About, actions: [u32]) -> About { a.thumbs = .Some([k for k in actions]) ; a }
 /// Let the page pass bound `ControlLeft`/`ControlRight` or `AltLeft`/`AltRight` keys (and bound keys held with them)
@@ -379,6 +385,18 @@ pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
     r.game.step(Input { now: input, before: r.before }, mut r.sound)
     r.before = now.held
     r.steps += 1
+}
+/// Words from outside. More than 4000 bytes, or what isn't text, never reaches the game.
+pub fn Run.told<G: Game>(mut r: Run<G>, bytes: [u8]) {
+    if bytes.len() > 4000 { return }
+    if (try std.text.from_utf8_slice(bytes)) is .Ok(text) { r.game.told(text) }
+}
+/// What the game wants from outside, one JSON a line. `wrong WHY` is told by `problem` from now on.
+pub fn Run.asks<G: Game>(mut r: Run<G>) -> str {
+    let text = r.game.asks()
+    if text.is_empty() { return text }
+    for line in text.split("\n") { if line.starts_with("wrong ") { r.note(line[6..line.len()].clone()) ; return "" } }
+    text
 }
 /// The first thing that went wrong counts, the others come from it.
 priv fn Run.note<G: Game>(mut r: Run<G>, why: str) {
