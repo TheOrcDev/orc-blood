@@ -268,6 +268,18 @@ test('a secret keeps what it is called when another of its file is drawn later',
   t.reader.placed = (...a) => [...all(...a)].flatMap((p) => (p.name !== 'iron_rod' ? [p] : others.map((k) => ({ ...p, from: p.from.map((x, i) => (i ? x : x - k)), rows: p.rows.map((x, i) => (i === 3 ? x - k : x)) }))));
   for (const k of [[0, 1], [0]]) { others = k; await t.look(); assert.equal(t.view.now.filter((g) => g.name === 'iron rod').length, k.length); }
 });
+test('of a secret with two models only the one that others have, too, gets their name', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g), placed = s.reader.placed.bind(s.reader);
+  s.g.senses = () => { const t = own(); t.things.push({ name: 'trap', at: [1, 1.5, -5], high: 0.4, state: '', secret: true, can: [] }); return t; };
+  const aside = (p, dx, name = p.name) => ({ ...p, name, from: p.from.map((x, i) => (i ? x : x + dx)), rows: p.rows.map((x, i) => (i === 3 ? x + dx : x)) });
+  s.reader.placed = (...a) => [...placed(...a)].flatMap((p) => (p.name !== 'iron_rod' ? [p] : [p, aside(p, 0.2, 'mimic_teeth'), aside(p, -1.5)]));
+  for (const look of ['first', 'second']) {
+    const said = JSON.stringify(await moment(s));
+    assert.ok(s.view.pic.things.some((t) => t.name === 'mimic_teeth' && t.points > 0), 'the teeth are drawn');
+    assert.equal(s.view.now.filter((g) => g.name === 'iron rod').length, 2, look);
+    for (const no of ['teeth', 'mimic', 'trap']) assert.ok(!said.includes(no), `${look}: ${no}`);
+  }
+});
 /** The room at its start, whose things say something else. */
 const other = async (say) => { const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g); s.g.senses = () => { const t = own(); say(t.things); return t; }; await s.look(); return s; };
 test('what walks and says nothing of itself is one, and not a new one at every metre', () => {

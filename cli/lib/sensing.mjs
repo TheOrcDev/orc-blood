@@ -45,7 +45,7 @@ export class Session {
     this.beat = () => Atomics.add(beat, 0, 1);
     this.seen = new Map();      // what was in sight so far, by name and place
     this.common = new Set();      // the models that something drew which is no secret
-    this.lone = new Map();      // for each secret with a model of its own, whether nothing else had that model when it was drawn first
+    this.lone = new Map();      // for each secret and each model of it, whether nothing else had that model when it was drawn first
     this.looked = [];
     this.looks = new Set(play.looks);
     this.heard = [];
@@ -130,8 +130,9 @@ export class Session {
     for (let [t, plain, own] of owned) {
       // A secret is what it looks like: a shape like any other, or a model like the others of its file. Has nothing else that file, its name may tell
       // the secret (mimic_chest.glb), and then it is a shape without a name. That is settled when it is drawn first: a name that changed would tell, too.
-      if (!plain && own?.secret && !this.lone.has(own.name)) this.lone.set(own.name, !this.common.has(t.name));
-      const lone = !plain && !!own?.secret && this.lone.get(own.name);
+      const which = !plain && own?.secret ? `${own.name}\n${t.name}` : null;      // it may have several models, and only one of them like others
+      if (which && !this.lone.has(which)) this.lone.set(which, !this.common.has(t.name));
+      const lone = !!which && this.lone.get(which);
       if (own?.secret && !lone) own = undefined;
       const name = lone ? 'model' : own ? own.name : plain ? t.name : plainName(t.name);
       let group = own && groups.find((x) => x.own === own);
