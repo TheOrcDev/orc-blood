@@ -11,6 +11,12 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `harm` on a `kit.Thing`: `kit.Harm { burnt, embers, wet, frost, from, reach }` makes any model or shape look burnt, wet or frozen, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Harm"). A game that uses it says `fn harms() -> bool { true }` in `impl kit.Game`; every other game sends the same drawing commands as before and has nothing of it to load. It only changes the look: when and where something burns or rains is the game's.
+- In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
+- `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens. Words and boxes stay clear.
+- Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces.
+- `s.muffle(.Sfx, 650.0)` cuts high frequencies on one channel for this step, in play and in films. Leave it out to hear the full range again.
+- `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
+- `Picture.screen` shows another camera on a monitor in the world.
 
 ### Mended
 

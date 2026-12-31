@@ -13,7 +13,7 @@ priv const HARM_MIRROR_GROUP: u32 = 175
 /// Chance to read instead of working it out, 256 by 256 of it.
 priv const HARM_TABLE: u32 = 176
 priv const TABLE_SIDE: u32 = 256
-/// One sided, both sides; the same two for the mirror.
+/// One sided, both sides; the same two for the mirror and the other cameras.
 priv const HARM_PIPELINES: u32 = 180
 priv const HARM_BYTES: u32 = 48
 /// More than this many parts of harmed things are drawn as they were made.
@@ -31,6 +31,8 @@ struct HarmRoom {
     shaders: u32 = 0
     room: u32 = 0
     count: u32 = 0
+    /// How many of the other cameras (views.blood) have a group for it.
+    target_groups: u64 = 0
 }
 
 /// Behind all that kit.Stuff has or may get: only harm knows it, as TUSK in harm.wgsl.
@@ -74,7 +76,7 @@ priv const HARM_CHANGES: [(str, str); 5] = [
 ]
 priv const HARM_HIGH: str = r#"  let harm = harms[p.harm];
   let up_here = vec3f(p.side_x.y, p.side_y.y, p.side_z.y);
-  let to_eye = normalize(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, in_mirror), 0.0) - p.place);
+  let to_eye = normalize(eye - p.place);
   let even_n = normalize(p.normal);
   let even_side = vec3f(dot(even_n, p.side_x), dot(even_n, p.side_y), dot(even_n, p.side_z));
   // how much of an edge it is. The softened normal leans away from the triangle's own towards each edge, evenly over all triangles of a flat
@@ -103,25 +105,27 @@ fn harm_in(move body: str) -> str {
     body
 }
 
-/// Which of its pipelines: in the light or in a wet floor's mirror, seen from the front alone or from both sides.
-fn harm_pipeline(in_mirror: bool, both: bool) -> u32 { (if in_mirror { 2 } else { 0 }) + if both { 1 } else { 0 } }
+/// Which of its pipelines: for the main eye, or `alone` in a wet floor's mirror and for a monitor's camera; seen from the front or from both sides.
+fn harm_pipeline(alone: bool, both: bool) -> u32 { (if alone { 2 } else { 0 }) + if both { 1 } else { 0 } }
 /// The page reads this line (cli/web/host.js): what stands for each pipeline and each group until the pipelines are there, in both lights.
 fn harm_meanwhile() -> str {
     let line = "// meanwhile:"
     for light in [0u32, OWN_LIGHT] {
         for (which, usual) in [(0u32, PIPELINES + THING), (1, BOTH + THING), (2, PIPELINES + THING_ALONE), (3, BOTH + THING_ALONE)] { line = "$line ${light + HARM_PIPELINES + which}>${light + usual}" }
     }
-    "$line $HARM_GROUP>$FRAME_GROUP $HARM_MIRROR_GROUP>$MIRROR_FRAME_GROUP\n"
+    line = "$line $HARM_GROUP>$FRAME_GROUP $HARM_MIRROR_GROUP>$MIRROR_FRAME_GROUP"
+    for i in 0..MAX_SCREENS.to_u32() { let id = SCREEN_TARGETS + i * VIEW_IDS ; line = "$line ${id + 6}>${id + 4}" }
+    "$line\n"
 }
 /// For a game that says `harms`, once, before its first picture.
 fn Painter.has_harms(mut p: Painter) { p.harm_room.text = "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$HARM_WGSL${harm_shader()}" }
 /// All that may be needed soon, by what has come so far.
-fn Painter.harm_ahead(p: Painter, mirrors: bool) -> u32 {
+fn Painter.harm_ahead(p: Painter, alone: bool) -> u32 {
     let all = 0u32
-    for m in 0..p.counts.len() { if p.counts[m] > 0 && p.takes_harm(m) { all |= p.harm_needs(m, mirrors) } }
+    for m in 0..p.counts.len() { if p.counts[m] > 0 && p.takes_harm(m) { all |= p.harm_needs(m, alone) } }
     all
 }
-fn Painter.harm_needs(p: Painter, mesh: u64, mirrors: bool) -> u32 { (1 << harm_pipeline(false, p.both[mesh])) | if mirrors { 1 << harm_pipeline(true, p.both[mesh]) } else { 0 } }
+fn Painter.harm_needs(p: Painter, mesh: u64, alone: bool) -> u32 { (1 << harm_pipeline(false, p.both[mesh])) | if alone { 1 << harm_pipeline(true, p.both[mesh]) } else { 0 } }
 /// Makes those of `wanted` (a bit for each) that aren't there yet. A card works on each for a good part of a second. So the first picture has
 /// made only what it shows, and all others are made beside the game from the second one on, before anything burns.
 fn Painter.harm_pipelines(mut p: Painter, wanted: u32) {
@@ -167,13 +171,18 @@ fn Painter.send_harms(mut p: Painter, rows: [u8]) {
     p.harm_room.count = rows.len().to_u32() / HARM_BYTES
     if rows.is_empty() { return }
     if p.harm_room.count > p.harm_room.room {
+        for i in 0..p.harm_room.target_groups { p.out.free(p.targets[i].id + 6) }
+        p.harm_room.target_groups = 0
         if p.harm_room.room > 0 { for id in [HARM_GROUP, HARM_MIRROR_GROUP, HARMS] { p.out.free(id) } }
         p.harm_room.room = std.num.max(p.harm_room.count * 3 / 2, 16)
         p.out.buffer(HARMS, (p.harm_room.room * HARM_BYTES).to_u64(), render.STORAGE)
-        for (id, frame) in [(HARM_GROUP, FRAME), (HARM_MIRROR_GROUP, MIRROR_FRAME)] { p.out.group(id, HARM_LAYOUT, [(.Uniform, frame), (.Storage, HARMS), (.Texture, HARM_TABLE), (.Sampler, REPEAT)]) }
+        for (id, frame) in [(HARM_GROUP, FRAME), (HARM_MIRROR_GROUP, MIRROR_FRAME)] { p.harm_group(id, frame) }
     }
+    for i in p.harm_room.target_groups..p.targets.len() { let id = p.targets[i].id ; p.harm_group(id + 6, id + 3) }
+    p.harm_room.target_groups = p.targets.len()
     p.out.write_buffer(HARMS, 0, rows)
 }
+fn Painter.harm_group(mut p: Painter, id: u32, frame: u32) { p.out.group(id, HARM_LAYOUT, [(.Uniform, frame), (.Storage, HARMS), (.Texture, HARM_TABLE), (.Sampler, REPEAT)]) }
 /// One row, as `Harm` in harm.wgsl. False: a number in it is none, and nothing was written.
 fn harm_bytes(mut b: std.bytes.Bytes, t: kit.Thing, stuff: u32) -> bool {
     let w = t.harm
@@ -187,13 +196,13 @@ fn harm_bytes(mut b: std.bytes.Bytes, t: kit.Thing, stuff: u32) -> bool {
 }
 /// Glass, cutouts and leaves with a year have shaders of their own.
 fn Painter.takes_harm(p: Painter, mesh: u64) -> bool { !p.glassy[mesh] && p.cuts[mesh].is_none() && !p.leafy[mesh] }
-/// One draw with the rows beside the frame. The next one gets the frame alone back.
-fn Painter.draw_harmed(mut p: Painter, d: Draw, in_mirror: bool) -> u32 {
+/// One draw with the rows beside the frame: `harm` is the group that has both. The next one gets the frame alone back.
+fn Painter.draw_harmed(mut p: Painter, d: Draw, alone: bool, frame: u32, harm: u32) -> u32 {
     let m = d.mesh.to_u64()
-    p.out.use_pipeline(p.lit_by(HARM_PIPELINES + harm_pipeline(in_mirror, p.both[m])))
-    p.out.use_group(0, if in_mirror { HARM_MIRROR_GROUP } else { HARM_GROUP })
+    p.out.use_pipeline(p.lit_by(HARM_PIPELINES + harm_pipeline(alone, p.both[m])))
+    p.out.use_group(0, harm)
     p.out.use_group(2, if p.sets_of[m] is .Some(set) { p.sets[set].group } else { NO_PICTURES })
     p.mesh_draw(d.mesh, d.count, d.first)
-    p.out.use_group(0, if in_mirror { MIRROR_FRAME_GROUP } else { FRAME_GROUP })
+    p.out.use_group(0, frame)
     0
 }

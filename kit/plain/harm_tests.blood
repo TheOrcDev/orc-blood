@@ -19,7 +19,7 @@ test "each place of the shader that harm changes is there exactly once" {
 }
 /// Its own numbers, of shaders, groups and pipelines.
 priv fn is_of_harm(id: u32) -> bool { let n = id % OWN_LIGHT ; n >= HARM_SHADERS && n < HARM_PIPELINES + 4 }
-priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884\n") }
+priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884 138>136 145>143 152>150 159>157\n") }
 test "a game that doesn't say `harms` has nothing of it, and hears what to write when a thing is harmed" {
     for level in 0..3u32 {
         let p = Painter.new(level)
@@ -78,6 +78,22 @@ test "each pipeline is made once, and the mirror's when there is a mirror" {
     assert makes(mut p, both_boxes()) == [0]
     assert makes(mut p, puddles) == [2] && lines(p) == 1
     assert makes(mut p, puddles).is_empty() && p.wrong.is_empty()
+}
+test "a monitor's camera sees harmed things too, with a pipeline and groups of its own" {
+    // the low level has no wet floor's mirror, so the second one is for the monitor alone
+    let p = ready_for_harm(0)
+    let q = both_boxes()
+    assert makes(mut p, q) == [0]
+    q.screen(kit.Screen { at: kit.vec3(0.0, 0.0, 4.0), camera: from_afar() })
+    assert makes(mut p, q) == [2] && lines(p) == 1 && p.targets.len() == 1
+    let all = painted(mut p, q, 640, 360)
+    assert ([c.words[0] for c in all if c.code == OP_USE_PIPELINE]).contains(HARM_PIPELINES + 2)
+    assert of(all, 14).any({ g => g[0] == 0 && g[1] == SCREEN_TARGETS + 6 })
+    // more rows than there was room for: every group is made anew, each only once
+    for i in 0..40u64 { q.add(harmed_box(kit.vec3(0.0, i.to_f32() * 0.1, 0.0))) }
+    let groups = [g[0] for g in of(painted(mut p, q, 640, 360), 10)]
+    for id in [HARM_GROUP, HARM_MIRROR_GROUP, SCREEN_TARGETS + 6] { assert [g for g in groups if g == id].len() == 1 }
+    assert of(painted(mut p, q, 640, 360), 10).is_empty() && p.wrong.is_empty()
 }
 test "a model that is seen from both sides has its own pipeline ready before it is harmed" {
     let p = ready_for_harm(1)
@@ -151,7 +167,7 @@ test "the relief of harm is worked out before anything is thrown away, from name
     let parts = light.split("if (hidden(p)) { return vec4f(0.0); }")
     assert parts.len() == 2 && parts[0].contains("harmed_by(harm") && parts[0].contains("dpdxFine(harmed.high)") && parts[1].contains("harmed.tint")
     let before = parts[0].split("let harm = harms[p.harm];")[0]
-    for name in ["let across =", "let down =", "let within_right =", "let within_down =", "let in_mirror =", "let more =", "let kind =", "let long =", "let near =", "let fine =", "let most =", "var n ="] { assert before.contains(name) || before.contains(name.replace("let ", "; let ")) }
+    for name in ["let across =", "let down =", "let within_right =", "let within_down =", "let eye =", "let in_mirror =", "let more =", "let kind =", "let long =", "let near =", "let fine =", "let most =", "var n ="] { assert before.contains(name) || before.contains(name.replace("let ", "; let ")) }
     assert parts[1].split("harmed.tint")[0].contains("var s: Surface;")
 }
 test "every number of a harm is looked at before it is cut to size" {
