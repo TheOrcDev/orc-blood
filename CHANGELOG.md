@@ -12,6 +12,17 @@ For those who change the engine: whoever changes something that a game notices w
 
 - The player may type to the people in a game. `p.words.field(..)` shows the line, `g.baker.typed()` gives the words, and `g.baker.ask_free("talk", words, "Say that again?")` hands them on whole; the card has a moment with `"free": true` and all that this person openly knows. The line is there only while somebody can answer, so not in a published game. Escape and a cross leave it, and on a phone it keeps above the keyboard. In a play: `type baker How old are you?` and `leave baker`.
 - `p.words.tap(..)` makes a place on the screen a button for an action, for a mouse and for a finger.
+- `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
+- In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
+- `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens. Words and boxes stay clear.
+- Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces.
+- `s.muffle(.Sfx, 650.0)` cuts high frequencies on one channel for this step, in play and in films. Leave it out to hear the full range again.
+- `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
+- `Picture.screen` shows another camera on a monitor in the world.
+
+### Mended
+
+- `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
 
 ## 0.10.0 (2026-12-31)
 
