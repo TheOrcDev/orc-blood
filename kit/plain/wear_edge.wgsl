@@ -63,7 +63,7 @@ fn bitten(t: f32, id: f32, kind: u32, how: f32, ends: f32, pixel: f32) -> f32 {
       c = rough + 0.004 * (1.0 - smoothstep(0.004, 0.018, from_joint)) + select(0.0, 0.010 + 0.034 * chance_of(row + 7.0, id) * (0.4 + b.x), own > 0.72);
       c = max(c, 0.013 * (1.0 - smoothstep(0.0045, 0.0075, from_joint)));
     }
-    case 1u, 12u, 15u: { c = rough * 1.6 + 0.014 * smoothstep(0.48, 0.66, a.x) + 0.050 * smoothstep(0.58, 0.70, a.y) * (0.5 + b.x); }
+    case 1u, 12u, 15u: { c = rough * 1.3 + 0.010 * smoothstep(0.58, 0.72, a.x) + 0.055 * smoothstep(0.62, 0.72, a.y) * (0.5 + b.x); }
     case 16u: { c = rough * 1.6 + 0.018 * smoothstep(0.47, 0.60, a.x) + 0.048 * smoothstep(0.55, 0.66, a.y) * (0.5 + b.x); }
     case 3u: { c = rough + 0.022 * smoothstep(0.58, 0.70, a.y); }
     case 4u: {

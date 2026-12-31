@@ -2785,6 +2785,7 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
 
   let n = broad(0, spot * vec2f(0.137, 0.149) + by, 8.0);
   drift_ = (broad(0, spot * 0.11 + by.yx + 0.7, 3.0).xy - 0.5) * 0.7;
+  if (kind == BRICK) { let c = course(spot, 0.0, 0.0).cell; drift_ += (lots(u32(c.x + 30000), u32(c.y + 90000)).xy - 0.5) * 9.0; }
   let g = askew(0, 0.61, by.yx + 0.17, drift_, 0.848, 0.530);
   let f = askew(0, 2.97, by + 0.43, drift_, 0.454, -0.891);
   let skinned = kind == 0u || kind == PLASTER || kind == METAL || kind == RUST;
@@ -2840,7 +2841,7 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
       let grime = smoothstep(0.40, 0.70, n.x * 0.5 + g.y * 0.35 + f.x * 0.15) * age;
       stone *= mix(vec3f(1.0), vec3f(0.48, 0.45, 0.40), grime * (1.0 - 0.7 * shell) * 0.85);
       let gone = select(0.0, 1.0, cut_.hit);
-      stone = mix(stone, own * vec3f(1.24, 1.15, 1.0) * (0.60 + 0.45 * f.y + 0.40 * f.z) + 0.025, gone * 0.85);
+      stone = mix(stone, own * vec3f(1.08, 1.03, 0.95) * (0.55 + 0.45 * f.y + 0.40 * f.z) + 0.010, gone * 0.70);
       stone *= (1.0 - 0.78 * split) * (1.0 - 0.55 * hole);
       let faced = (t.x - 0.5) * (0.0085 + 0.0060 * age) + (t.y - 0.5) * 0.0010 * near + (f.w - 0.5) * 0.0005 - shell * 0.0022 - second * 0.0022 - hole * 0.0030;
       c = Coat(stone, select(0.82, 0.88, pale), mix(faced, (f.x - 0.5) * 0.016 + (f.z - 0.5) * 0.007, gone) - split * 0.006, (1.0 - 0.55 * split) * (1.0 - 0.45 * hole), 0.0);
@@ -2908,7 +2909,10 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
     }
     // damp from below: it climbs in the joints first, leaves salt in grains where it dries, and green where it never does
     let climb = high - two.y;
-    let reach = one.w * old * max(1.75 * (n.x - 0.27) + 0.45 * (g.x - 0.5) + 0.26 * (f.x - 0.5) + 0.12 * (f.z - 0.5) + 0.10 * joint_ + select(0.0, 0.55 * (kin.y - 0.5), kind == WOOD || kind == STONE || kind == LIMESTONE), 0.0);
+    // by the place along the foot, not by the height: damp has to hang together with the ground
+    let along_foot = select(spot.x, spot.y, up_u);
+    let tide = broad(0, vec2f(along_foot * 0.137 + by.x, by.y + 0.37), 8.0).x;
+    let reach = one.w * old * max(1.75 * (tide - 0.27) + 0.20 * (g.x - 0.5) + 0.26 * (f.x - 0.5) + 0.12 * (f.z - 0.5) + 0.10 * joint_ + select(0.0, select(0.16, 0.45, kind == WOOD) * (kin.y - 0.5), kind == WOOD || kind == STONE || kind == LIMESTONE), 0.0);
     if (one.w > 0.0 && climb < 2.0 && kind != METAL && kind != RUST) {
       let much = steep * saturate(one.w * old * 2.0);
       let edge_ = select(0.0, 0.09, kind == WOOD);
@@ -2928,7 +2932,7 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
     let foot = exp(-max(climb, 0.0) * 9.0) * steep * old * step(-0.5, climb);
     c.color = mix(c.color, vec3f(0.105, 0.088, 0.066) * (0.6 + 0.8 * f.y), foot * smoothstep(0.42, 0.58, f.x * 0.40 + g.y * 0.35 + f.z * 0.25) * 0.85 * saturate(0.35 + one.w));
     // where two things meet it is never swept
-    let dust = l.seam * l.seam * old;
+    let dust = l.seam * l.seam * old * select(1.0, 0.35, kind == METAL || kind == RUST);
     let lies = saturate(dust * (0.45 + 1.1 * g.x) + 0.35 * dust * f.x);
     c.color = mix(c.color, mix(c.color * 0.30, vec3f(0.085, 0.072, 0.055), 0.45), lies * 0.85);
     c.rough = mix(c.rough, 0.95, lies);
@@ -3024,10 +3028,12 @@ fn plaster(own: vec3f, age: f32, knocks: f32, one: vec4f, l: Lie, n: vec4f, g: v
   var paint = mix(own, vec3f(gray) * vec3f(1.08, 1.02, 0.90), age * (0.12 + 0.30 * n.x)) * (0.86 + 0.16 * n.y + 0.14 * (g.x - 0.5) + 0.08 * (f.y - 0.5));
   let hair = (1.0 - smoothstep(0.03, 0.12, skin_.y)) * near * years * smoothstep(0.44, 0.62, g.y * 0.6 + n.x * 0.4);
   paint *= (0.95 + 0.10 * skin_.x) * (1.0 - 0.30 * hair) * (1.0 - 0.50 * skin_.w * years) * (1.0 + (f.w - 0.5) * 0.18 * near);
+  // dirt in clouds with a ragged rim, no stripes
+  paint *= 1.0 - years * 0.26 * smoothstep(0.46, 0.60, g.x * 0.5 + f.x * 0.3 + f.z * 0.2);
   // trowel marks: broad and flat
   let wave = (g.x - 0.5) * 0.0038 + (n.x - 0.5) * 0.004;
   let top = Coat(paint * (1.0 - 0.66 * crack), clamp(0.86 + (f.x - 0.5) * 0.14, 0.4, 1.0), step_ + thin * 0.5 + wave + (f.x - 0.5) * 0.0012 + (skin_.x - 0.5) * 0.0006 - hair * 0.0005 - crack * 0.0042, 1.0 - 0.4 * crack, 0.0);
-  let sandy = mix(vec3f(0.52, 0.480, 0.410), vec3f(0.35, 0.305, 0.240), smoothstep(0.34, 0.68, g.y * 0.6 + n.x * 0.4)) * (0.70 + 0.50 * f.y) * (1.0 + (f.w - 0.5) * 0.55 * near);
+  let sandy = mix(vec3f(0.52, 0.480, 0.410), vec3f(0.35, 0.305, 0.240), smoothstep(0.34, 0.68, g.y * 0.6 + n.x * 0.4)) * (0.58 + 0.42 * f.y + 0.34 * f.z) * (1.0 + (f.w - 0.5) * 0.75 * near);
   let coarse = Coat(sandy * (1.0 - 0.60 * crack), 0.95, step_ + wave + (f.x - 0.5) * 0.0036 + (f.w - 0.5) * 0.0010 * near - crack * 0.0042, 1.0 - 0.4 * crack, 0.0);
   var left = mixed(coarse, top, skin);
   // a loose plate stands off a little towards its edge
@@ -3087,6 +3093,7 @@ fn timber(own: vec3f, at: vec3f, side: vec3f, long: vec3f, u: vec3f, v: vec3f, h
   let single = dot(h, select(v, u, stands)) < 0.115;
   // boards that lie across the upright are wider: `wide` counts a metre there as 0.62
   let board_wide = 0.14 / dot(select(v, u, stands), vec3f(1.0, 0.62, 1.0));
+  let own_edge = dot(h, select(v, u, stands)) - abs(dot(at, select(v, u, stands)));
   let from_edge = select((0.5 - abs(fract(wide) - 0.5)) * board_wide, 0.07, single);
   let shift = own_.xy + by;
   // each board from another part of the tree, half of them mirrored; where the middle of this board lies, across the grain
@@ -3109,18 +3116,21 @@ fn timber(own: vec3f, at: vec3f, side: vec3f, long: vec3f, u: vec3f, v: vec3f, h
   let soft = max(0.0013, pixel * 0.8);
   let joint = 1.0 - (1.0 - smoothstep(-soft, soft, from_edge - gap * 0.8)) * min(gap * 1.5 / max(pixel, 0.0001), 1.0);
   var wood = own * mix(vec3f(1.12, 1.04, 0.94), vec3f(0.52, 0.42, 0.34), flame * 0.80) * (0.74 + 0.5 * own_.z) * (0.66 + 0.68 * fibre);
-  let silver = gray * mix(1.22, 0.46, flame * 0.85) * (0.72 + 0.55 * own_.z) * (0.46 + 1.08 * fibre) * mix(vec3f(1.04, 1.0, 0.94), vec3f(0.93, 0.99, 1.06), own_.y);
+  let silver = gray * mix(1.22, 0.46, flame * 0.85) * (0.72 + 0.55 * own_.z) * (0.24 + 1.52 * fibre) * mix(vec3f(1.04, 1.0, 0.94), vec3f(0.93, 0.99, 1.06), own_.y);
   wood = mix(wood, silver, faded);
   wood *= mix(vec3f(1.0), vec3f(0.50, 0.42, 0.35), knot * (0.50 + 0.50 * flame));
   // black where water stood: ends, around splits, in patches
   let black = saturate(smoothstep(0.54, 0.74, n.y * 0.5 + g.y * 0.5) + 0.7 * exp(-end * 11.0) * (0.4 + g.x)) * age;
   wood *= mix(1.0, 0.42, black * 0.8);
-  wood *= (1.0 - 0.86 * split) * (1.0 - 0.45 * hair) * mix(0.12, 1.0, joint);
+  wood *= (1.0 - 0.86 * split) * (1.0 - 0.60 * hair) * mix(0.12, 1.0, joint);
+  // one lies a little deeper than the next, and what is between them is dark
+  let groove = exp(-own_edge * (150.0 + 260.0 * own_.x)) * step(0.5, dot(h, select(v, u, stands)) * 40.0) * age;
+  wood *= 1.0 - 0.85 * groove;
   // corners worn round and pale
   let gone = select(0.0, 1.0, cut_.hit);
   wood = mix(wood, mix(own * vec3f(1.15, 1.0, 0.84), gray * 1.2, 0.5) * (0.6 + 0.7 * fibre), gone * 0.45);
   let ridge = flame * (0.0006 + 0.0022 * age) * near + knot * 0.0018;
-  return Coat(wood, clamp(0.72 + 0.22 * age - flame * 0.10, 0.0, 1.0), ridge + (fibre - 0.5) * (0.0022 + 0.0026 * age) - split * (0.006 + 0.006 * age) - hair * 0.0014 + joint * 0.005 * near + (own_.x - 0.5) * 0.004 * age - gone * (0.002 - 0.006 * (fibre - 0.5)) + age * 0.0018 * (from_edge / 0.07), mix(0.35, 1.0, joint) * (1.0 - 0.6 * split), 0.0);
+  return Coat(wood, clamp(0.80 + 0.20 * age - flame * 0.05, 0.0, 1.0), ridge - groove * 0.006 + (fibre - 0.5) * (0.0026 + 0.0040 * age) - split * (0.006 + 0.006 * age) - hair * 0.0014 + joint * 0.005 * near + (own_.x - 0.5) * 0.004 * age - gone * (0.002 - 0.006 * (fibre - 0.5)) + age * 0.0018 * (from_edge / 0.07), mix(0.35, 1.0, joint) * (1.0 - 0.6 * split), 0.0);
 }
 // A pattern of what runs lengthwise, along v or along u. `often` below 0 mirrors it.
 fn grain_at(layer: i32, stands: bool, often: vec2f, by: vec2f) -> vec4f {
@@ -3247,7 +3257,7 @@ fn bitten(t: f32, id: f32, kind: u32, how: f32, ends: f32, pixel: f32) -> f32 {
       c = rough + 0.004 * (1.0 - smoothstep(0.004, 0.018, from_joint)) + select(0.0, 0.010 + 0.034 * chance_of(row + 7.0, id) * (0.4 + b.x), own > 0.72);
       c = max(c, 0.013 * (1.0 - smoothstep(0.0045, 0.0075, from_joint)));
     }
-    case 1u, 12u, 15u: { c = rough * 1.6 + 0.014 * smoothstep(0.48, 0.66, a.x) + 0.050 * smoothstep(0.58, 0.70, a.y) * (0.5 + b.x); }
+    case 1u, 12u, 15u: { c = rough * 1.3 + 0.010 * smoothstep(0.58, 0.72, a.x) + 0.055 * smoothstep(0.62, 0.72, a.y) * (0.5 + b.x); }
     case 16u: { c = rough * 1.6 + 0.018 * smoothstep(0.47, 0.60, a.x) + 0.048 * smoothstep(0.55, 0.66, a.y) * (0.5 + b.x); }
     case 3u: { c = rough + 0.022 * smoothstep(0.58, 0.70, a.y); }
     case 4u: {
