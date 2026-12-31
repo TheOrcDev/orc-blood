@@ -184,8 +184,8 @@ test('four rooms start with two models, wait at the door and play the same with 
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const cli = path.join(import.meta.dirname, '../orc.mjs');
   const orc = (cwd, ...args) => {
-    const r = spawnSync(process.execPath, [cli, ...args, '--json'], { cwd, encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const r = spawnSync(process.execPath, [cli, ...args, '--json'], { cwd, encoding: 'utf8', timeout: 120000 });
+    assert.equal(r.status, 0, r.stdout + r.stderr + (r.error ?? ''));
     return r.stdout;
   };
   const rooms = path.join(root, 'rooms'), all = path.join(root, 'all');
@@ -232,7 +232,12 @@ impl kit.Game for Play {
   try {
     const at = await new Promise((done, fail) => {
       let out = '';
-      child.stdout.on('data', d => { out += d; try { done(JSON.parse(out).url); } catch { /* not all of it yet */ } });
+      child.stdout.on('data', d => {
+        out += d;
+        let said;
+        try { said = JSON.parse(out); } catch { return; }      // not all of it yet
+        if (said.url) done(said.url); else fail(Error(out));
+      });
       over.then(() => fail(Error(out)));
     });
     const asked = [], held = [];
@@ -249,8 +254,10 @@ impl kit.Game for Play {
     await page.goto(at);
     const words = () => page.locator('#words').innerText();
     const sign = page.locator('#coming');
-    const go = what => until(async () => { await page.clock.runFor(100); return what(); });
+    // The page's clock goes no faster than the real one, so that a slow computer isn't taken for a line that says nothing.
+    const go = what => until(async () => { await page.clock.runFor(50); return what(); }, 40000);
     assert.ok(await go(async () => !await page.locator('#loading').count() && /room 0 steps [1-9]/.test(await words())), 'the first room runs');
+    assert.ok(await page.evaluate(() => Date.now()) - 60000 < 15000, 'and not only because the page gave up waiting for the others');
     assert.ok(await go(() => held.length >= 3), 'three later files are on their way');
     assert.deepEqual(asked, later.slice(0, 3));
     assert.ok(await go(() => sign.isVisible()), 'the second room has to wait');

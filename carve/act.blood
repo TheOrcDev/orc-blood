@@ -614,7 +614,9 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
             if since is .Some(s) { if along != .Some(s.1) { if begun > s.0 + 0.001 { stays.push(Held { joint: wrist_of(r.rows[i]), from: s.0, to: begun, on: .Some(s.1), slide: true }) } ; since = .None } }
             if since is .None { if along is .Some(j) { since = .Some((begun, j)) } }
         }
-        if since is .Some(s) { if s.0 < 0.999 { stays.push(Held { joint: wrist_of(r.rows[i]), from: s.0, to: 1.0, on: .Some(s.1), slide: true }) } }
+        // after the last key it rests where it is, and that is a hold of its own
+        let ended = low(all[all.len() - 1].at / seconds, 1.0)
+        if since is .Some(s) { if ended > s.0 + 0.001 { stays.push(Held { joint: wrist_of(r.rows[i]), from: s.0, to: ended, on: .Some(s.1), slide: true }) } }
     }
     let count = moments.len()
     let (turns, by) = told(r, moments)

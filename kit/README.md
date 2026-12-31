@@ -341,7 +341,7 @@ let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
 
 ## People who talk
 
-A person has a written line for each answer, and that line is what the game stands on. A voice from outside may say it in other words. If there is none, or it is late, the written line is said, so every game with people can be played by everybody. A new game has a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A real one speaks only in `orc open`, on your own computer, see "A real voice" below. A published game has the written lines.
+A person has a written line for each answer, and that line is what the game stands on. A voice from outside, an AI model, may say it in other words. All of it is text for the screen, nothing is spoken aloud. If there is no voice, or it is late, the written line is said, so every game with people can be played by everybody. A new game has a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A real one speaks only in `orc open`, on your own computer, see "A real voice" below. A published game has the written lines.
 
 ```blood
 // in the game: `baker: kit.Talk`, and in `start`: `baker: kit.talk("baker")`
@@ -793,7 +793,7 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 
 **Painted light:** `p.painted_light = true` lights things as a painter lays it on: a warm side, a cool side and a soft edge between them. It pays where matt things fill the picture and the light costs the card most (`orc speed` says so), as in a meadow, a wood or a toy village, and what it costs is gloss, fine relief, the grain of plain paint and the darkest corners: between blades of grass and under animals it gets lighter. Leave it off for wet stone, leather and rooms that live from deep shade.
 - What is smooth, wet or metal keeps the usual light, and so do glass, water and sprites. Shadows, clouds and haze work as before. Lamps light painted things with their colour and shadow, but without the bright gleam on the ground below them.
-- It is off unless a game asks, may change from one picture to the next, and changes nothing but the picture. Compare both with `orc see` before you choose.
+- It is off unless a game asks, and changes nothing but the picture. It has shaders of its own. A game whose first picture asks for it opens with them. If a later picture is the first to ask, or the picture of a loaded save, they are made beside the game, which can take several seconds on somebody's first visit: until all are there it goes on in the light it had, and then it changes in one picture. After that it may change from one picture to the next. `orc see` and films always show the light that was asked for. Compare both with `orc see` before you choose.
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). It is only a picture: whoever falls in is the game's business.
 

@@ -232,6 +232,11 @@ test "a hand that slides along a shaft is told apart from one that rests on it" 
     // to the end, and no further
     let last = acted(r, "Slide", 0.7, [Key { at: 0.0, does: [at_haft(0.20)] }, Key { at: 0.7, does: [at_haft(0.32)] }])?
     for h in last.held { if h.joint == hand { assert h.slide && h.from == 0.0 && h.to == 1.0 } }
+    // a slide ends with the last key, and from there on the hand rests
+    let early = acted(r, "Slide", 1.0, [Key { at: 0.0, does: [at_haft(0.20)] }, Key { at: 0.5, does: [at_haft(0.32)] }])?
+    let ends: Vec<Held> = [h for h in early.held if h.joint == hand]
+    assert ends.len() == 2
+    for h in ends { assert if h.slide { h.from == 0.0 && (h.to - 0.5).abs() < 0.001 } else { (h.from - 0.5).abs() < 0.001 && h.to == 1.0 } }
     // from one thing to another it slides along neither
     let over = acted(r, "Over", 1.0, [Key { at: 0.0, does: [at_haft(0.20)] }, Key { at: 1.0, does: [.Hold("arm.L", "chest", (0.10, -0.10, 0.25))] }])?
     for h in over.held { assert h.joint != hand }

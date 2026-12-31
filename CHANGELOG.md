@@ -8,10 +8,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.10.0 (2026-12-31)
+
 ### New
 
-- `kit.Talk` is for people who talk. `g.baker.ask("bread", "Any bread left?", "One loaf.")` asks, `g.baker.says()` gives the answer. Each answer has a written line, and a voice from outside may say it in other words. For now that voice only pretends, in `orc open`, `orc play` and `orc see`, without a key, the net or money; a published game says the written lines. New in `kit.Game` are `told` and `asks`, in a play `voice silent` and `tell answer ..`, and in the contract `orc_tell` and `orc_asks` (`engine/kit/README.md`, "People who talk"). A game without them notices nothing.
-- In `orc open` the people in a game can speak with a real voice, on your own computer and with your own key. One line in `talk/settings.json` names gateway and model (`"voice": "neon/glm-5-4"`), a card in `talk/` says who somebody is and what they may tell. `orc talk` says what is missing, keeps a key outside every game, and holds a limit for the day over all games. `orc talk try` tries a voice once: it names what that costs, usually and at the very worst, asks, and only then lets this game speak with it (`engine/kit/README.md`, "A real voice"). Only Neon was ever used for real, the other gateways only against stand-ins. `orc publish` refuses a real voice for now.
+- `kit.Talk` is for people who talk. `g.baker.ask("bread", "Any bread left?", "One loaf.")` asks, `g.baker.says()` gives the answer. Each answer has a written line, and a voice from outside may say it in other words. In a new game that voice only pretends, in `orc open`, `orc play` and `orc see`, without a key, the net or money; a published game says the written lines. New in `kit.Game` are `told` and `asks`, in a play `voice silent` and `tell answer ..`, and in the contract `orc_tell` and `orc_asks` (`engine/kit/README.md`, "People who talk"). A game without them notices nothing.
+- In `orc open` the people in a game can speak with a real voice, on your own computer and with your own key: an AI model that finds the words. The answers are text, nothing is spoken aloud. One line in `talk/settings.json` names gateway and model (`"voice": "neon/glm-5-4"`), a card in `talk/` says who somebody is and what they may tell. `orc talk` says what is missing, keeps a key outside every game, and holds a limit for the day over all games. `orc talk try` tries a voice once: it names what that costs, usually and at the very worst, asks, and only then lets this game speak with it (`engine/kit/README.md`, "A real voice"). Only Neon was ever used for real, the other gateways only against stand-ins. `orc publish` refuses a real voice for now.
 - `Words.wrap` breaks text into lines. `Words.paragraph` draws a page and counts the lines in the whole text.
 - `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
 - `kit.Weather` blends six skies, wets the ground and gives a cue for thunder. `Picture.precipitation` draws rain or snow around a place.
@@ -37,14 +39,14 @@ For those who change the engine: whoever changes something that a game notices w
 - A walker who crouches on a ladder or a rappel stays on it.
 - `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter, by up to half. Noon looks the same. A game without `cloudy` looks as before.
 - The shadows of trees with a year cost the graphics card less than half as much in autumn and winter, and look the same.
-
-### Mended
-
 - `orc make` and `orc move` say so when a hand that slides along what it holds, such as the shaft of a hammer in a fast blow, leaves it between two moments of the clip. Before, only a hand that held on at one place was looked at.
+- `orc` works in a folder on a disk that has no hard links, such as an exFAT drive. Before, every command that builds stopped there with `EISDIR: illegal operation on a directory, link`.
+
+## 0.9.1 (2026-12-31)
 
 ### Mended
 
-- `orc` works in a folder on a disk that has no hard links, such as an exFAT drive. Before, every command that builds stopped there with `EISDIR: illegal operation on a directory, link`.
+- Painted light has shaders of its own. A game without `p.painted_light` pays nothing for it any more. One that asks in its first picture opens with them. If a later picture is the first to ask, they are made beside the game, which goes on in the light it had until all are there. `orc see` and films wait for them.
 
 ## 0.9.0 (2026-12-31)
 
@@ -303,7 +305,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## 0.2.0 (2026-12-29)
 
-With contributions from dnh33 ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and BriyanPatel ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
+With contributions from [dnh33](https://github.com/dnh33) ([#2](https://github.com/TheOrcDev/orc-blood/pull/2), [#3](https://github.com/TheOrcDev/orc-blood/pull/3)) and [BriyanPatel](https://github.com/BriyanPatel) ([#4](https://github.com/TheOrcDev/orc-blood/pull/4)).
 
 ### New
 

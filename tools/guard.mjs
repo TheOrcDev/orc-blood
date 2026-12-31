@@ -54,6 +54,14 @@ const SHOWN = { 'docs/readme/our-game.webp': 'only shown, no licence' };
 // Which address that is stands here nowhere: it is the author's of this commit, one of those merges. Where the commit isn't, nothing is passed over.
 // Only the address in that line, and only in a commit that GitHub made: the author's name, message, committer, files, tags and every other commit stay checked.
 const OWNER_WROTE = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', BY_GITHUB = /^committer GitHub <noreply@github\.com> \d+ [+-]\d{4}$/;
+// When GitHub makes one commit of a pull request, it writes the real address of whoever made that one into the author line and the co-author lines,
+// though their own commits hide it (31 December 2026). OrcDev lets that be, too: it is public then, and nobody rewrites what is out. So an address
+// passes in these lines, and only in a commit that GitHub itself made: its key, 968479A1AFF927E37D1A566BB5690EEEBB952194, has signed every byte of it.
+// Every private word still stops there, in the address, too.
+const GITHUB_KEY = 'MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAsjfuL4hUDOkEKCq9ANltKxnTKG0ycDmbKNkD6XsG8gbLi96zVuTph61sFwITyjalCMjs3avDKEsaE07qi5LKGoYsRC/19p8oTgcUfRpGM/6CPUd52HC0WhUKEiaFXzretaKZC1M21gHoaW4E/BCpZ/CbBDatPtJw5VkItIdkPaBpqpYFc7JMJlWfC3sr+DIO4TerMMme5qGX5JKQ+flO2dl1bqws5Ekn4OM29pTESyaLNnggHO+PRArF9LezgX7RfmKoIyF4sV7Jtka1Kr1OOzpDrWXgIbwGHp2wt6a/RYWuTcaAVBGvtdTCvVujnEYcL8VQlKzFEehU0mcgv/1aV007a0ZTqqVOcBjGz986Z/YHqjlwpfKxe/tYADxv6PkBUEwbFRK7sIuCVqIIkLkMjsACJRXv+3b2sVmRqb/8ltvi94Li+8WhyhVRrGsoZYrUEOV2vj9YkoCklw8kXgm1qLX6gHpqT8kiNuSx4d0nFyOjYHR0q0gWhaI8AH4MWz0xEOmnSLChwkKH65y6zWt1DnhgxojjitGmFd44hAxgKLmrZDX9qvORKLI9X/ZWgqgB92CyQ+3XEp3tYgoSuakUwcjLyMnkg9DWzZ1TBThqV8kslrSm9pXabvAFgUCbCbPRZmAXFgBgQNqafiMWgp+qwSByLFFRUTfDlWSrBLAZFssCAwEAAQ==';
+// An address as nearly everybody has it, without a sign that a page would show as another one. Any other is looked at as before.
+const PLAIN_ADDRESS = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,200}\.[A-Za-z]{2,24}$/;
+const CO_AUTHORS = /\n\n(?:Co-authored-by: [^<>\r\n]{1,200} <[^<>\s]{1,300}>(?:\n|$)){1,100}\n{0,9}$/i;
 const HIDDEN = /^(\d+\+)?[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$|^noreply@github\.com$/;
 const FINE = /@(users\.noreply\.github\.com|example\.(com|org|net|invalid))$|^(noreply|git)@github\.com$|@\d+(\.\d+)?x\.(png|jpe?g|webp|svg)$|@\d+\.\d+\.\d+[-.]/i;
 // Every repeat has an upper limit: without one a long line of letters takes hours.
@@ -750,6 +758,23 @@ if (has('--message')) {
   const memory = path.join(git('rev-parse', '--path-format=absolute', '--git-common-dir').toString().trim(), 'guard-clean'), sum = (...x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
   const owner = maybe('rev-parse', '-q', '--verify', `${OWNER_WROTE}^{commit}`)?.toString().trim() === OWNER_WROTE ? git('show', '-s', '--format=%ae', OWNER_WROTE).toString().trim() : '';
   const rules = sum(fs.readFileSync(import.meta.filename, 'utf8'), list, ownLines(), owner), before = new Set((fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '').split('\n')), clean = new Set();
+  /** Has GitHub's key signed this commit? Only as GitHub does it: one packet, RSA with SHA-256, and nothing in it that isn't signed, too. */
+  const signedByGitHub = (raw) => {
+    const all = raw.toString('latin1'), end = all.indexOf('\n\n'), head = end < 0 ? all : all.slice(0, end + 1);
+    const sig = /^gpgsig -----BEGIN PGP SIGNATURE-----\n \n((?: [A-Za-z0-9+/=]{1,64}\n){1,20}) =[A-Za-z0-9+/]{4}\n -----END PGP SIGNATURE-----\n(?: \n)?/m.exec(head);
+    if (!sig) return false;
+    const letters = sig[1].replace(/[ \n]/g, ''), b = Buffer.from(letters, 'base64');
+    // Letters behind the end of the packed bytes nobody has signed.
+    if (b.toString('base64') !== letters) return false;
+    // Kind and length, version 4, over a file, RSA, SHA-256, the signed notes, no unsigned ones, two bytes of the sum, the number.
+    if (b.length < 30 || b[0] !== 0xc2 || b[1] < 192 || b[1] > 223 || ((b[1] - 192) << 8) + b[2] + 192 !== b.length - 3 || b.readUInt32BE(3) !== 0x04000108) return false;
+    const notes = 9 + b.readUInt16BE(7);
+    if (notes + 6 > b.length || b.readUInt16BE(notes)) return false;
+    const number = b.subarray(notes + 6), last = Buffer.from([4, 255, 0, 0, 0, 0]);
+    if (number.length > 512 || number.length !== Math.ceil(b.readUInt16BE(notes + 4) / 8)) return false;
+    last.writeUInt32BE(notes - 3, 2);
+    return crypto.verify('sha256', Buffer.concat([Buffer.from(all.slice(0, sig.index) + all.slice(sig.index + sig[0].length), 'latin1'), b.subarray(3, notes), last]), crypto.createPublicKey({ key: Buffer.from(GITHUB_KEY, 'base64'), format: 'der', type: 'spki' }), Buffer.concat([Buffer.alloc(512 - number.length), number]));
+  };
   const todo = (key, look1) => { if (!before.has(key)) { const had = hits; look1(); if (hits !== had) return; } clean.add(key); };
   const news = commits.filter((c) => !before.has(sum(rules, c))), raws = batch(news);
   for (const c of commits) todo(sum(rules, c), () => {
@@ -757,9 +782,21 @@ if (has('--message')) {
     const raw = raws.get(c), end = raw.indexOf('\n\n'), head = (end < 0 ? raw : raw.subarray(0, end)).toString(), lineOf = (who) => new RegExp(`^${who} .*$`, 'm').exec(head)?.[0] ?? '';
     // The whole line has to be a name, one address and a time, so that nothing hides behind the address.
     const [line, name, mail, time] = /^author ([^<>]+) <([^<>]+)>( \d+ [+-]\d{4})$/.exec(lineOf('author')) ?? [], skip = Boolean(owner) && mail === owner && BY_GITHUB.test(lineOf('committer'));
-    const body = skip ? Buffer.concat([Buffer.from(head.replace(line, () => `author ${name} <>${time}`)), end < 0 ? Buffer.alloc(0) : raw.subarray(end)]) : raw;
+    const byGitHub = line && end >= 0 && BY_GITHUB.test(lineOf('committer')) && signedByGitHub(raw), theirs = !skip && byGitHub && PLAIN_ADDRESS.test(mail), passed = [];
+    // The address stays there without its sign: so its words are read, and it is no address.
+    const bare = (a) => { passed.push(a); return a.replace('@', ' '); };
+    let front = Buffer.from(head), rest = end < 0 ? Buffer.alloc(0) : raw.subarray(end);
+    if (skip || theirs) front = Buffer.from(head.replace(line, () => `author ${name} <${skip ? '' : bare(mail)}>${time}`));
+    if (byGitHub) {
+      const said = rest.toString('latin1'), last = CO_AUTHORS.exec(said);
+      // They are the last paragraph, nothing else is in it, and it isn't the first one.
+      if (last && /[^\n]/.test(said.slice(0, last.index))) rest = Buffer.from(said.slice(0, last.index) + last[0].replace(/<([^<>\n]+)>/g, (_, a) => `<${PLAIN_ADDRESS.test(a) ? bare(a) : a}>`), 'latin1');
+    }
+    const body = skip || byGitHub ? Buffer.concat([front, rest]) : raw;
     lookIn(`${c.slice(0, 8)} itself`, body, true);
-    for (const who of skip ? ['committer'] : ['author', 'committer']) address(`${c.slice(0, 8)} ${who}`, mailOf(lineOf(who)));
+    // And as they were written, for a line of the list that is an address.
+    for (const [n, re] of words) if (same(passed.join('\n')).search(re) >= 0) word(`${c.slice(0, 8)} itself`, n);
+    for (const who of skip || theirs ? ['committer'] : ['author', 'committer']) address(`${c.slice(0, 8)} ${who}`, mailOf(lineOf(who)));
   });
   const at = [...new Set([...seen.values()].map(([c]) => c))], lists = batch(at.flatMap((c) => [`${c}:${LIST}`, `${c}:${NOTICES}`]));
   const trees = new Map(at.map((c) => [c, treeOf(c, lists.get(`${c}:${LIST}`), lists.get(`${c}:${NOTICES}`))]));
