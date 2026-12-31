@@ -190,15 +190,15 @@ priv fn Vehicle.room_to_turn<G: Ground>(mut v: Vehicle, solids: [Solid], land: G
     false
 }
 
-// Whether something presses down on the edge of the roof.
-priv fn Vehicle.roof_meets<G: Ground>(v: Vehicle, solids: [Solid], land: G) -> bool {
+// Whether something would press down on the edge of the roof there.
+priv fn Vehicle.roof_meets<G: Ground>(v: Vehicle, at: Vec3, turn: Turn, solids: [Solid], land: G) -> bool {
     let radius = v.size.x.min(v.size.z).min(v.size.y) * 0.2
     let (x, z) = (v.size.x * 0.5 - radius, v.size.z * 0.5 - radius)
     let (across, along, _, _) = bumper_grid(v.size, radius)
     for sign in [-1.0f32, 1.0] {
         for i in 0..across + along {
-            let at = v.at.plus(v.prev_turn.apply(bumper_point(x, z, across, along, i, sign, v.size.y - radius)))
-            if slide_on(at, radius, Vec3 {}, Vec3 {}, solids, land).middle.y < at.y - 0.0001 { return true }
+            let edge = at.plus(turn.apply(bumper_point(x, z, across, along, i, sign, v.size.y - radius)))
+            if slide_on(edge, radius, Vec3 {}, Vec3 {}, solids, land).middle.y < edge.y - 0.002 { return true }
         }
     }
     false
@@ -269,7 +269,7 @@ pub fn Vehicle.step_on<G: Ground>(mut v: Vehicle, throttle: f32, steer: f32, han
     let old_yaw = v.yaw
     let up = v.road(solids, land)
     // A kerb under a low beam must not lift the roof into the beam.
-    if v.at.y > v.prev_at.y + 0.0001 && v.roof_meets(solids, land) { v.at.y = v.prev_at.y }
+    if v.at.y > v.prev_at.y + 0.0001 && v.roof_meets(v.at, v.prev_turn, solids, land) { v.at.y = v.prev_at.y }
     if v.grounded { v.drive(road_number(throttle).clamp(-1.0, 1.0), input, handbrake, up) }
     else { v.velocity.y -= v.gravity * STEP }
     let tilted = v.prev_turn.apply(UP).mix(up, 0.22).unit_or(UP)
@@ -309,6 +309,18 @@ pub fn Vehicle.step_on<G: Ground>(mut v: Vehicle, throttle: f32, steer: f32, han
     }
     v.at = motion.middle.minus(lift)
     if !v.grounded || motion.bumped { v.velocity = motion.velocity }
+    // Between a kerb and a low beam the springs give way: it goes on as low as it was, or stays where it was.
+    if (v.at.y > v.prev_at.y + 0.0001 || v.turn != v.prev_turn) && v.roof_meets(v.at, v.turn, solids, land) && !v.roof_meets(v.prev_at, v.prev_turn, solids, land) {
+        v.at.y = v.at.y.min(v.prev_at.y)
+        v.turn = v.prev_turn
+        v.yaw = old_yaw
+        if v.roof_meets(v.at, v.turn, solids, land) {
+            let speed = v.velocity.length()
+            hit = VehicleHit { bumped: true, impact_speed: speed, at: v.at.plus(v.turn.apply(UP.times(v.size.y))), normal: v.velocity.times(-1.0).unit_or(UP) }
+            v.at = v.prev_at
+            v.velocity = Vec3 {}
+        }
+    }
     v.forward_speed = v.velocity.dot(way_of(v.yaw, 0.0))
     v.wheel_spin = turn_between(0.0, road_number(v.wheel_spin) + v.forward_speed * STEP / 0.35)
     hit

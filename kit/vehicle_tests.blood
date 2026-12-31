@@ -226,13 +226,16 @@ test "vehicle on a kerb under a low beam keeps its roof out of the beam" {
     let kerb = block(vec3(0.0, 0.0, -10.0), vec3(12.0, 0.3, 4.0))
     let beam = block(vec3(0.0, 1.5, -10.0), vec3(12.0, 0.2, 1.0))
     let v = vehicle(Vec3 {}, vec3(1.9, 1.3, 4.2))
-    for _ in 0..300u32 {
-        let _ = v.step(0.4, 0.0, false, [test_track(), kerb, beam])
-        for z in [-2.0f32, -1.0, 0.0, 1.0, 2.0] {
+    for i in 0..600u32 {
+        let _ = v.step(if i < 300 { 0.4 } else { -0.4 }, 0.0, false, [test_track(), kerb, beam])
+        // over the middles of the balls that feel for the beam
+        for z in [-1.84f32, -0.92, 0.0, 0.92, 1.84] {
             let top = v.at.plus(v.turn.apply(vec3(0.0, 1.3, z)))
-            assert !(top.z > -10.45 && top.z < -9.55) || top.y < 1.42
+            assert !(top.z > -10.5 && top.z < -9.5) || top.y < 1.41
         }
     }
+    // and it is not caught there
+    assert v.at.z > -5.0 || v.at.z < -16.0
 }
 
 test "vehicle keeps its wheels within one turn and stands huge numbers" {
