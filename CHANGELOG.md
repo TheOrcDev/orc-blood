@@ -15,7 +15,13 @@ For those who change the engine: whoever changes something that a game notices w
 - A model may bring coarser forms of itself for far away: nodes called `form_0`, `form_28` and so on, from so many metres on. They share their pictures, and the kit shows the right one.
 - Models with pictures sway in the wind, too, if they say in `TEXCOORD_1` what a model without pictures says in `TEXCOORD_0`.
 - `p.shadow_reach` holds how far the sharpest shadows reach, for a game in which one walks through a wood or a town.
+- A painted sky in one line: `.sky("evening.jpg")` in `about` shows a picture that the game brings, and `p.haze` fades into its colours at the horizon. `p.painted` turns, exchanges, brightens or fades it. It doesn't change with `p.daylight` (`engine/kit/README.md`, "A painted sky"). A game without one looks the same, point for point.
 - `kit.HingeDoor` swings away from the visitor, takes a key or a kick and keeps the collision box on its hinge.
+
+### Mended
+
+- Every game loads faster: its program no longer carries a decoder for WebP that nothing could use. The arena's is 740 KB packed instead of 973. Models hold PNG and JPEG as before, with the same pictures to the byte, and one with WebP pictures is refused with the same words. A PNG inside a model takes about 7% longer to unpack and up to 9 MB more memory for a moment. `orc upgrade` brings it; nothing to change in `game/`.
+- A picture no longer asks the memory for a list for each thing in it. With 61 things it was about 184 requests a picture and is now 118, and with 600 boxes 147. The pictures stay the same. Nothing to change in `game/`.
 
 ## 0.7.0 (2026-12-31)
 

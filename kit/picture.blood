@@ -297,6 +297,8 @@ pub struct Picture {
     /// How far the sharpest shadows reach, metres. 0: by what stands near, in big steps. Somebody who walks through a wood would see them
     /// change; so a game like that says a number, 14 for example.
     pub shadow_reach: f32 = 0.0
+    /// The game's own sky, where `about` names a picture with `.sky(..)`: turned, exchanged, faded out.
+    pub painted: Painted = Painted {}
     /// Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })`. Without a sun there are none.
     pub cloud_shade: Option<CloudShade> = .None
     pub things: Vec<Thing>

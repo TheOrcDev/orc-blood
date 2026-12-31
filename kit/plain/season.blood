@@ -46,20 +46,21 @@ fn form_of(name: str) -> Option<f32> {
     for i in 5..name.len() { let c = name.byte(i) ; if c < 48 || c > 57 { return .None } ; n = n * 10 + (c - 48).to_u32() }
     .Some(n.to_f32())
 }
-/// The meshes of a thing as they are seen from the eye: of a file with forms only the one for this distance. A thing twice as large is changed twice as far away.
-fn Painter.meshes_near(p: Painter, t: kit.Thing, eye: kit.Vec3) -> Vec<u32> {
-    let all = p.meshes_of(t.shape)
-    if !(all.any { m => p.forms[m.to_u64()] is .Some(_) }) { return all }
-    let size = t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs()).max(0.0001)
-    let far = t.at.minus(eye).length() / size
+/// Which form of its file a thing shows from the eye, or -1 where the file has none. A thing twice as large is changed twice as far away.
+fn Painter.form_near(p: Painter, t: kit.Thing, eye: kit.Vec3) -> f32 {
     // the farthest that has begun, or the nearest there is
-    let (best, least) = (-1.0f32, 1.0e9f32)
-    for m in all { if p.forms[m.to_u64()] is .Some(from) { least = least.min(from) ; if from <= far { best = best.max(from) } } }
-    let shown = best.max(least)
-    let out: Vec<u32> = []
-    for m in all { if p.forms[m.to_u64()] is .Some(from) { if from == shown { out.push(m) } } else { out.push(m) } }
-    out
+    let (best, least, far) = (-1.0f32, 1.0e9f32, -1.0f32)
+    for k in 0..p.mesh_count(t.shape) {
+        if p.forms[p.mesh_at(t.shape, k).to_u64()] is .Some(from) {
+            if far < 0.0 { far = t.at.minus(eye).length() / t.size.x.abs().max(t.size.y.abs()).max(t.size.z.abs()).max(0.0001) }
+            least = least.min(from)
+            if from <= far { best = best.max(from) }
+        }
+    }
+    if far < 0.0 { -1.0 } else { best.max(least) }
 }
+/// Whether a mesh belongs to that form, or to all of them.
+fn Painter.is_shown(p: Painter, mesh: u64, form: f32) -> bool { match p.forms[mesh] { .Some(from) => from == form, .None => true } }
 
 /// The ordinary shaders with a leaf's look in place of the picture's colour. `holes`: whether it still has to find out where there is none.
 priv fn leaf_shader(code: str, holes: bool) -> str {

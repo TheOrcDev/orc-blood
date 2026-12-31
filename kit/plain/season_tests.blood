@@ -47,7 +47,7 @@ test "leaves with a year get shaders of their own, and nobody else pays for them
     let uses = [c.words[0] for c in painted(mut p, q, 640, 360) if c.code == 13]
     for pass in [FORM, THING, SHADE] { assert uses.contains(LEAVES + pass) }
     // it is known that the wind moves them, so their boxes are larger and a lamp's shadow of them is drawn anew
-    for m in p.meshes_of(.Model(0)) { if p.leafy[m.to_u64()] { assert p.blows[m.to_u64()] } }
+    for k in 0..p.mesh_count(.Model(0)) { let m = p.mesh_at(.Model(0), k).to_u64() ; if p.leafy[m] { assert p.blows[m] } }
 }
 test "a leaf's shader has taken every place that it changes" {
     for holes in [true, false] {
@@ -126,12 +126,11 @@ test "of a file with forms only the one for the distance is shown" {
     let p = Painter.new(1)
     p.prepare([])
     p.model(0, m)
-    let all = p.meshes_of(.Model(0))
-    assert all.len() == 3
+    assert p.mesh_count(.Model(0)) == 3
     let t = kit.Thing { shape: .Model(0), at: kit.Vec3 {} }
-    let seen: fn(Painter, kit.Thing, f32) -> Vec<u32> = { (p: Painter, t: kit.Thing, away: f32) -> Vec<u32> => p.meshes_near(t, kit.vec3(0.0, 0.0, away)) }
-    assert seen(p, t, 5.0) == [all[0], all[2]] && seen(p, t, 19.9) == [all[0], all[2]] && seen(p, t, 20.0) == [all[1], all[2]] && seen(p, t, 900.0) == [all[1], all[2]]
+    let seen: fn(Painter, kit.Thing, f32) -> Vec<u64> = { (p: Painter, t: kit.Thing, away: f32) -> Vec<u64> => let form = p.form_near(t, kit.vec3(0.0, 0.0, away)) ; [k for k in 0..p.mesh_count(t.shape) if p.is_shown(p.mesh_at(t.shape, k).to_u64(), form)] }
+    assert seen(p, t, 5.0) == [0, 2] && seen(p, t, 19.9) == [0, 2] && seen(p, t, 20.0) == [1, 2] && seen(p, t, 900.0) == [1, 2]
     // twice as large, twice as far
     t.size = kit.vec3(2.0, 2.0, 2.0)
-    assert seen(p, t, 39.0) == [all[0], all[2]] && seen(p, t, 41.0) == [all[1], all[2]]
+    assert seen(p, t, 39.0) == [0, 2] && seen(p, t, 41.0) == [1, 2]
 }

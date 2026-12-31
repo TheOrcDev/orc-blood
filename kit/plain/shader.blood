@@ -50,11 +50,25 @@ fn haze_at(place: vec3f) -> f32 {
   let far = length(place) * frame.more.y;
   return 1.0 - exp(-far * far - mist_to(place));
 }
+// Where a direction lies in the game's own sky, 0 to 1 from left to right.
+fn painted_round(way: vec3f) -> f32 { return fract(atan2(way.x, -way.z) / 6.2831853 + 0.5 + frame.painted[0].y); }
+// The colour of the air on that side, from the sixteen round its horizon.
+fn painted_air(way: vec3f) -> vec3f {
+  let x = painted_round(way) * 16.0 + 15.5;
+  let i = u32(x);
+  return mix(frame.painted[1u + (i & 15u)].rgb, frame.painted[1u + ((i + 1u) & 15u)].rgb, fract(x));
+}
+// What the distance fades into: the engine's own air, or that of the painted sky.
+fn air_color(way: vec3f) -> vec3f {
+  let own = haze_color(way);
+  if (frame.painted[0].x <= 0.0) { return own; }
+  return mix(own, painted_air(way), frame.painted[0].x);
+}
 fn in_haze(color: vec3f, place: vec3f) -> vec3f {
   // part: haze => return color;
   // nothing lies between the eye and itself
   if ((frame.more.y <= 0.0 && frame.ahead.w <= 0.0) || dot(place, place) < 1e-8) { return color; }
-  return mix(color, haze_color(normalize(place)) * clouded, haze_at(place));
+  return mix(color, air_color(normalize(place)) * clouded, haze_at(place));
   // end: haze
 }
 "#
@@ -791,6 +805,9 @@ struct Frame {
   eye: vec4f,
   // shadows of clouds: how far their pattern has moved, how many clouds go on a metre, how dark they are, 0 for none (air.wgsl)
   drift: vec4f,
+  // the game's own sky: how much of it, how turned, how bright, how much of its height a radian takes; then sixteen colours of its air, once
+  // round the horizon (air.wgsl, painted_sky.wgsl)
+  painted: array<vec4f, 17>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -1003,6 +1020,7 @@ fn heavens(way: vec3f, with_stars: bool) -> vec3f {
     light = with_streaks(light, way, smoothstep(0.0, 0.22, frame.tone.z) * (1.0 - night));
   }
   if (frame.tone.z > 0.0) { light = with_clouds(light, way, frame.tone.z); }
+  // painted sky here
   return light;
 }
 "#
@@ -1243,6 +1261,29 @@ struct LeafPoint {
 
 @fragment fn fs(p: LeafPoint) {
   if (leaf_look(p.uv, p.leaf).a < 0.5) { discard; }
+}
+"#
+
+pub const PAINTED_SKY_WGSL: str = r#"// The game's own sky (painted.blood), in place of what heavens.wgsl works out. Behind air.wgsl; stands before heavens.wgsl in the two
+// shaders that show it, with GROUP put in. After a change: node kit/plain/make-shader.mjs
+
+@group(GROUP) @binding(0) var sky_picture: texture_2d<f32>;
+@group(GROUP) @binding(1) var sky_look: sampler;
+
+// `fine`: for the eye, and not for what a mirror sees.
+fn painted_over(light: vec3f, way: vec3f, fine: bool) -> vec3f {
+  let wide = vec2f(textureDimensions(sky_picture));
+  // how many of its points go on one of the picture's, for its smaller sizes
+  let points = select(1.0 / 362.0, length(frame.up.xyz) * 2.0 * frame.size.w / 6.2831853, fine) * wide.x;
+  let level = min(log2(max(points, 1.0)), f32(textureNumLevels(sky_picture)) - 1.0);
+  let edge = 0.5 * exp2(ceil(level)) / wide.y;
+  let from_top = acos(clamp(way.y, -1.0, 1.0)) * frame.painted[0].w;
+  let uv = vec2f(painted_round(way), clamp(from_top, min(edge, 0.5), 1.0 - min(edge, 0.5)));
+  var seen = textureSampleLevel(sky_picture, sky_look, uv, level).rgb * frame.painted[0].z;
+  // the land fades into the air's colour, so just above the horizon the sky has it too. Below there is nothing painted
+  let hazy = frame.more.y > 0.0 || frame.ahead.w > 0.0;
+  seen = mix(painted_air(way), seen, smoothstep(-0.002, select(0.002, 0.07, hazy), way.y));
+  return mix(light, seen, frame.painted[0].x);
 }
 "#
 
