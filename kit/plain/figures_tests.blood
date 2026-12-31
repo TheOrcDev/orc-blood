@@ -805,8 +805,7 @@ test "a side of a lamp draws the figures that stand on it, and none of the other
     assert sides.contains((0, 1, 0)) && sides.contains((1, 2, 1))
     for (_, many, first) in sides { assert first + many <= 3 }
     // whoever walks away is gone from the side in the next picture, and then the side rests
-    q.actors[0].at.x = 90.0
-    q.actors[0].was.x = 90.0
+    q.actors[0] = post(2.0, kit.vec3(90.0, 0.0, 0.0))
     let _ = s.shows(q.clone())
     let rests = s.shows(q.clone())
     for c in rests { if c.code == 12 && c.words[0] == 0 && c.words[3] == LAMP_MAPS { assert c.words[4] != 0 } }
