@@ -1,0 +1,48 @@
+namespace kit
+
+/// Shards, splinters and chips: thin, light, under and on heavy things.
+@derive(Copy)
+priv struct SmallPile { sleeps: u32, low: f32, far: f32 }
+priv fn small_pile(many: u32, size: Vec3, dense: f32, heavy: bool, seed: u64) -> SmallPile {
+    let h = heap(many + 1)
+    h.fine = true
+    let r = dice(seed, "shards")
+    for k in 0..many {
+        let s = vec3(size.x * r.range_f32(0.5, 1.5), size.y, size.z * r.range_f32(0.5, 1.5))
+        let at = vec3((k % 5).to_f32() * size.x * 1.6 - size.x * 3.2 + r.range_f32(-0.01, 0.01), 0.25 + 0.12 * (k / 25).to_f32() + r.range_f32(0.0, 0.03), (k / 5 % 5).to_f32() * size.z * 1.6 - size.z * 3.2)
+        let p = h.add(at, turn_about(vec3(r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0), 0.3).unit_or(UP), r.range_f32(-2.0, 2.0)), s, dense)
+        let _ = h.free([p])
+    }
+    if heavy { let p = h.add(vec3(0.0, 1.6, 0.0), Turn {}, vec3(0.5, 0.4, 0.5), 2600.0) ; let _ = h.free([p]) }
+    let out = SmallPile { sleeps: 0, low: 99.0, far: 0.0 }
+    for n in 1..601u32 {
+        h.step()
+        for p in h.parts { out.low = out.low.min(p.mid.y) ; out.far = out.far.max(p.mid.level().length()) }
+        if h.awake() == 0 { out.sleeps = n ; break }
+    }
+    out
+}
+test "small and thin pieces come to rest, also under something heavy" {
+    // glass of 5 mm in two sizes, chips of 1 cm, splinters, clay
+    for (size, dense) in [(vec3(0.10, 0.005, 0.16), 2500.0f32), (vec3(0.03, 0.005, 0.03), 2500.0), (vec3(0.012, 0.010, 0.012), 1900.0), (vec3(0.012, 0.010, 0.16), 600.0), (vec3(0.07, 0.008, 0.06), 1900.0)] {
+        for heavy in [false, true] { for seed in [1u64, 2] {
+            let p = small_pile(40, size, dense, heavy, seed)
+            assert p.sleeps > 0
+            assert p.low > -0.004
+            assert p.far < 3.0
+        } }
+    }
+}
+/// How many steps until one piece lies still that was let go a little askew, or two of them on each other; 600 is never.
+priv fn small_alone(size: Vec3, many: u32) -> u32 {
+    let h = heap(4)
+    h.fine = true
+    for k in 0..many { let p = h.add(vec3(0.004 * k.to_f32(), 0.05 + 0.03 * k.to_f32() + size.y, 0.0), turn_about(vec3(0.6, 0.0, 0.8), 0.3), size, 1900.0) ; let _ = h.free([p]) }
+    for n in 0..600u32 { h.step() ; if h.awake() == 0 { return n } }
+    600
+}
+test "a piece thinner than the heap looks ahead rests on its lower corners" {
+    for size in [vec3(0.012, 0.010, 0.012), vec3(0.03, 0.005, 0.03), vec3(0.03, 0.012, 0.03), vec3(0.012, 0.010, 0.16), vec3(0.167, 0.012, 0.2), vec3(0.05, 0.05, 0.05), vec3(0.2, 0.2, 0.2)] {
+        for many in [1u32, 2] { assert small_alone(size, many) < 90 }
+    }
+}

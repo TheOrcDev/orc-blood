@@ -223,6 +223,10 @@ pub struct Heap {
     pub quiet: f32 = 0.6
     /// Metres a second, each second, downwards.
     pub falls: f32 = 9.81
+    /// For shards and splinters: what is small loses its spin sooner, and lies still as soon as it gets nowhere for a moment. Without it a heap of
+    /// chips trembles on, by less than one sees. What is as large as a crate stays as it is. Set it before the first step: a game that has it falls
+    /// otherwise than one without.
+    pub fine: bool = false
     floor: Option<f32> = .Some(0.0)
     /// The most by which something had to be put back onto the floor in one step so far. 0 unless something was pressed into it.
     pub lifted: f32 = 0.0
@@ -428,6 +432,49 @@ pub fn Heap.launch(mut h: Heap, body: u32, v: Vec3, spin: Vec3) {
     h.go[body].w = spin.at_most(HEAP_MOST_SPIN)
 }
 pub fn Heap.spin(h: Heap, body: u32) -> Vec3 { if body.to_u64() < h.go.len() { h.go[body].w } else { Vec3 {} } }
+/// It sleeps, and lies on nothing else that can move.
+fn Heap.lies_alone(h: Heap, body: u32) -> bool {
+    if !h.lives(body) || !h.bodies[body].asleep { return false }
+    for l in h.leans { if h.parts[l.a].body == body || h.parts[l.b].body == body { return false } }
+    true
+}
+/// For a save: puts a part that stands fast somewhere else, as it was turned there.
+fn Heap.lay(mut h: Heap, part: u32, mid: Vec3, way: Turn) {
+    if !h.knows(part) || h.parts[part].body != HEAP_WORLD { return }
+    h.parts[part].mid = mid
+    h.parts[part].way = way
+    h.parts[part].was_mid = mid
+    h.parts[part].was_way = way
+    h.parts[part].at = mid
+    h.parts[part].turn = way
+    h.parts[part].settle()
+}
+/// For a save: how a body moves, or that it sleeps.
+fn Heap.goes_on(mut h: Heap, body: u32, v: Vec3, spin: Vec3, asleep: bool) {
+    if !h.lives(body) { return }
+    if asleep { h.bodies[body].asleep = true ; h.go[body] = HeapGo {} } else { h.launch(body, v, spin) }
+}
+/// For a save, last of all: what sleeps lies on what it touches, and nothing is stirred by having been put there.
+fn Heap.lies_as_it_did(mut h: Heap) {
+    h.disturbed.clear()
+    h.leans.clear()
+    let meet = HeapMeet { n: UP, at: [Vec3 {}; 8], gap: [0.0; 8], many: 0 }
+    let n = h.parts.len().to_u32()
+    for a in 0..n {
+        let ba = h.parts[a].body
+        if ba == HEAP_WORLD || !h.parts[a].on || !h.bodies[ba].asleep { continue }
+        for b in a + 1..n {
+            let bb = h.parts[b].body
+            if bb == HEAP_WORLD || bb == ba || !h.parts[b].on || !h.bodies[bb].asleep { continue }
+            let (d, s) = (h.parts[a].mid.minus(h.parts[b].mid), h.parts[a].reach.plus(h.parts[b].reach))
+            if d.x.abs() > s.x + 0.002 || d.y.abs() > s.y + 0.002 || d.z.abs() > s.z + 0.002 { continue }
+            if !boxes_meet(h.parts[a], h.parts[b], mut meet) { continue }
+            let near = false
+            for k in 0..meet.many { if meet.gap[k] < 0.002 { near = true } }
+            if near { h.leans.push(HeapLean { a, b, at_a: h.parts[a].mid, at_b: h.parts[b].mid, way_a: h.parts[a].way, way_b: h.parts[b].way }) }
+        }
+    }
+}
 /// A body that lies still becomes part of the world where it is, and makes room for another. `free` loosens it again.
 pub fn Heap.settle(mut h: Heap, body: u32) {
     if !h.lives(body) || !h.bodies[body].asleep { return }
@@ -754,7 +801,13 @@ priv fn Heap.on_floor(mut h: Heap, a: u32, floor: f32, mut meet: HeapMeet) {
     meet.n = UP
     meet.many = 0
     let (x, y, z) = (p.x.times(p.half.x), p.y.times(p.half.y), p.z.times(p.half.z))
+    // all eight corners of a thin piece are near the floor, and the four that are kept may then be upper ones: it would tip over a corner that nothing
+    // holds, and never rest. So of each upright edge only the lower end counts
+    let (ex, ey, ez) = (p.x.y.abs(), p.y.y.abs(), p.z.y.abs())
+    let (edge, sinks) = if ex >= ey && ex >= ez { (1u32, p.x.y < 0.0) } else if ey >= ez { (2u32, p.y.y < 0.0) } else { (4u32, p.z.y < 0.0) }
     for k in 0..8u32 {
+        // a corner's bit is 0 where it lies towards the axis
+        if h.fine && (k & edge == 0) != sinks { continue }
         let c = p.mid.plus(if k & 1 == 0 { x } else { x.times(-1.0) }).plus(if k & 2 == 0 { y } else { y.times(-1.0) }).plus(if k & 4 == 0 { z } else { z.times(-1.0) })
         if c.y < floor + near { meet.at[meet.many] = c ; meet.gap[meet.many] = c.y - floor ; meet.many += 1 }
     }
@@ -1046,7 +1099,9 @@ priv fn Heap.finish(mut h: Heap) {
         if h.go[b].m <= 0.0 { continue }
         // the air, and what a tumbling thing loses in itself
         h.go[b].v = h.go[b].v.times(0.9995).at_most(HEAP_MOST_GO)
-        let w = h.go[b].w.times(0.997).at_most(HEAP_MOST_SPIN)
+        // how small it is, 1 as a chip, 0 from a crate on
+        let small = if h.fine { (1.0 - (h.bodies[b].heavy.xx + h.bodies[b].heavy.yy + h.bodies[b].heavy.zz).max(0.0).sqrt() / (0.35 * h.bodies[b].mass.sqrt())).clamp(0.0, 1.0) } else { 0.0 }
+        let w = h.go[b].w.times(0.997 - 0.04 * small).at_most(HEAP_MOST_SPIN)
         // no torque: what stays is the momentum of its turning, not the speed. It never gains by it
         let t = h.bodies[b].turn
         let (x, y) = (t.apply(RIGHT), t.apply(UP))
@@ -1060,8 +1115,8 @@ priv fn Heap.finish(mut h: Heap) {
         let (e0, e1) = (w.dot(was), q.dot(was))
         h.go[b].w = if e1 > e0 && e1 > 0.0 { q.times((e0 / e1).max(0.0).sqrt()) } else { q }
         let (go, spin) = (h.go[b].v.length(), h.go[b].w.length())
-        if h.bodies[b].at.minus(h.bodies[b].from).length() > HEAP_ANYWHERE || heap_angle(h.bodies[b].turn, h.bodies[b].from_turn) > HEAP_ROUND { h.bodies[b].from = h.bodies[b].at ; h.bodies[b].from_turn = h.bodies[b].turn ; h.bodies[b].slow = 0 } else { h.bodies[b].slow += 1 }
-        if h.bodies[b].slow > HEAP_LONG || (go < HEAP_REST_GO * light && spin < HEAP_REST_SPIN * light) { h.bodies[b].still += 1 } else { h.bodies[b].still = 0 }
+        if h.bodies[b].at.minus(h.bodies[b].from).length() > HEAP_ANYWHERE || heap_angle(h.bodies[b].turn, h.bodies[b].from_turn) > HEAP_ROUND * (1.0 + 3.0 * small) { h.bodies[b].from = h.bodies[b].at ; h.bodies[b].from_turn = h.bodies[b].turn ; h.bodies[b].slow = 0 } else { h.bodies[b].slow += 1 }
+        if h.bodies[b].slow.to_f32() > HEAP_LONG.to_f32() * (1.0 - 0.85 * small) || (go < HEAP_REST_GO * light && spin < HEAP_REST_SPIN * light) { h.bodies[b].still += 1 } else { h.bodies[b].still = 0 }
         if h.bodies[b].still < HEAP_REST_STEPS { let r = h.root_of(b.to_u32()) ; h.calm[r] = false }
     }
     for i in 0..h.parts.len() {
@@ -1076,10 +1131,12 @@ priv fn Heap.finish(mut h: Heap) {
     // the floor is absolute: what a pile pressed into it in one step comes back at once
     if h.floor is .Some(floor) {
         let lift = [0.0f32 for _ in 0..n]
+        // two centimetres are nothing for a brick, and four times a pane
+        let give: f32 = if h.fine { 0.003 } else { 0.02 }
         let any = false
         for p in h.parts {
             if p.body == HEAP_WORLD || h.go[p.body].m <= 0.0 { continue }
-            let up = floor - 0.02 - (p.mid.y - p.reach.y)
+            let up = floor - give - (p.mid.y - p.reach.y)
             if up > lift[p.body] { lift[p.body] = up ; any = true }
         }
         if any {
