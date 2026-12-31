@@ -45,8 +45,8 @@ priv fn comes_down(w: Way, pair: u64, pairs: u64, side: f32) -> f32 {
     if w.like == .Cat && w.gait == .Walk { return pair.to_f32() * 0.17 + (if side < 0.0 { 0.5 } else { 0.0 }) }
     lands(w.gait, pair, pairs, side)
 }
-/// The way of one that goes like a cat: what the body does by itself stays, the steps are as long as a cat's of its size at that speed.
-priv fn cats_way(w: Way) -> Way { Way { like: .Cat, steps: if w.gait == .Walk { 3.905 } else { 2.868 }, ..w } }
+/// The way of one that goes like a cat: the steps are as long as a cat's of its size at that speed, and the back stays far quieter than that of others: a walking cat's hardly bows.
+priv fn cats_way(w: Way) -> Way { if w.gait == .Walk { Way { like: .Cat, steps: 3.905, bob: 0.021, arch: 0.0, ..w } } else { Way { like: .Cat, steps: 2.868, bob: -0.025, arch: 0.0315, ..w } } }
 /// How far it can step, against what its legs reach by themselves: the longest step for which it crouches by no more than about a tenth. A cat has its legs bent at rest
 /// and hardly crouches for its full step; one that was carved with straight legs takes shorter and quicker ones.
 priv fn cats_reach(r: Rig, w: Way, far: f32, speed: f32, pace: f32) -> f32 {
@@ -109,8 +109,8 @@ priv fn blade_at(g: Gait, a: f32) -> (f32, V3) {
 @derive(Copy)
 priv struct Carriage { rise: f32, bob: (f32, f32), tilt: (f32, f32), roll: (f32, f32), sway: f32, nod: f32 }
 priv fn carriage_of(g: Gait) -> Carriage {
-    if g == .Walk { Carriage { rise: -0.020, bob: (0.020, 0.47), tilt: (0.0157, 0.30), roll: (0.0384, 0.30), sway: 0.010, nod: -0.0314 } }
-        else { Carriage { rise: -0.020, bob: (0.010, 0.47), tilt: (0.0052, 0.10), roll: (0.0279, 0.22), sway: 0.005, nod: -0.0209 } }
+    if g == .Walk { Carriage { rise: -0.020, bob: (0.017, 0.42), tilt: (0.0115, 0.30), roll: (0.0384, 0.30), sway: 0.010, nod: -0.0314 } }
+        else { Carriage { rise: -0.020, bob: (0.016, 0.47), tilt: (0.042, 0.0), roll: (0.0279, 0.22), sway: 0.005, nod: -0.0209 } }
 }
 /// The back's places `want`, bobbing and tilted about its middle.
 priv fn borne(g: Gait, want: Vec<V3>, t: f32, h: f32) -> Vec<V3> {
@@ -120,4 +120,4 @@ priv fn borne(g: Gait, want: Vec<V3>, t: f32, h: f32) -> Vec<V3> {
 }
 /// How the hips roll, less and less along the back: from its middle on nothing of it is left.
 priv fn rolls_at(g: Gait, u: f32, t: f32) -> Turn { let c = carriage_of(g) ; turn(0.0, 0.0, swung(c.roll, t) * high(1.0 - 1.9 * u, 0.0)) }
-priv fn nods(g: Gait, t: f32) -> f32 { let c = carriage_of(g) ; c.nod * (2.0 * TAU * (t - c.bob.1 - 0.06)).cos() }
+priv fn nods(g: Gait, t: f32) -> f32 { let c = carriage_of(g) ; c.nod * (2.0 * TAU * (t - 0.53)).cos() }
