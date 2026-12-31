@@ -610,7 +610,7 @@ if i.pressed(CLICK) && kit.over(i.now, sx, sy, 10.0, 10.0) { let _ = bag.select(
 if bought && bag.take(COIN, 5) { let _ = bag.add(POTION, 1, 10) }
 ```
 
-Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty.
+Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty. So does one with more slots than the bag has, with a stack above the last number or an item above the one before it: once somebody has saves of your game, never make the bag smaller and never lower those two.
 
 ## Saves
 

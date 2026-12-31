@@ -13,6 +13,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.SkillTree`: a save from before the game got more nodes keeps its ranks and points, and the new nodes begin at 0. Before, `load` threw all of it away. Add new nodes only at the end of the list.
 - `kit.SlowMo`: at full speed `between` is the picture's own share of a step. Before, it was always 0, and whoever drew with it was one step late and jerked on fast screens. In slow motion the picture no longer goes back or hops at an even speed, setting `rate` to 1 ends slow motion, and `ramp_steps` also holds after `rate` was changed. The guide says how a camera glides along, and where loops, `mix` and `muffle` belong.
 - `kit.Combo`: a press too many at the beginning no longer spoils the sequence: up, up, up, down, down, left, right fires for up, up, down, down, left, right. Of several actions pressed in one step, as by a key that two actions share, the wanted one counts. Before, that was a wrong press.
+- `kit.Inventory`: up and down stay in their column when the last row isn't full. The guide says which later changes to a bag make old saves come back empty.
 
 ## 0.11.0 (2026-12-31)
 
