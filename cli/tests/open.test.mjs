@@ -32,7 +32,7 @@ const ask = (url, more = {}) => new Promise((done, fail) => { const r = http.req
 const until = async (what, long = 60000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
 /** The game's words, once it has begun. They are there a little before that, behind the curtain, with the first picture, and what is pressed then is dropped. */
 const wordsOf = (page) => page.evaluate(() => (document.querySelector('#loading') ? '' : document.querySelector('#words').innerText)).catch(() => '');
-/** Waits until the game itself has written something. A full computer takes long to begin a page, and that is no fault of what the test looks at: so the short
+/** Waits until the page is there: the game has written something, or its notice stands. `told` says so. A full computer takes long to begin a page, and that is no fault of what the test looks at: so the short
  *  waits after it are for a key or a finger alone. It goes on at once when the game is there, and a page that never begins is red, with what stands on it. */
 const begins = async (page, told, long = 30000) => assert.ok(await until(async () => !!(await told()), long), `the game didn't begin in ${long / 1000} s. The page says: ${JSON.stringify((await page.locator('body').innerText().catch((e) => e.message)).trim().slice(0, 300))}`);
 /** In the page: a graphics card that takes a second for the first picture. */
@@ -193,18 +193,18 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
   try {
     const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage(), begun = () => page.evaluate(() => (window.orcTook?.between ?? 0) > 0);
     await page.goto(o.url);
-    assert.ok(await until(() => page.locator('#stop').isVisible(), 5000));
+    await begins(page, () => page.locator('#stop').isVisible());
     assert.match(await page.locator('#stop').innerText(), /needs a keyboard/);
     assert.equal(await begun(), false, 'nothing runs meanwhile');
     await page.touchscreen.tap(100, 100);
-    assert.ok(await until(begun, 10000));
+    await begins(page, begun);
     assert.equal(await page.locator('#stop').isVisible(), false);
 
     // The card is lost while the notice is there: that is what stays to be read, also after a tap.
     const lost = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
     await lost.addInitScript(() => { const own = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function device(...a) { const d = await own.apply(this, a); Object.defineProperty(d, 'lost', { value: new Promise((done) => { window.lose = () => done({ reason: 'unknown', message: 'gone' }); }) }); return d; }; });
     await lost.goto(o.url);
-    assert.ok(await until(async () => /keyboard/.test(await lost.locator('#stop').innerText()), 5000));
+    await begins(lost, async () => /keyboard/.test(await lost.locator('#stop').innerText()));
     await lost.evaluate(() => window.lose());
     assert.ok(await until(async () => /stopped responding/.test(await lost.locator('#stop').innerText()), 5000));
     await lost.touchscreen.tap(100, 100);
