@@ -28,7 +28,7 @@ test "ballistics hits a thin wall once and finds the nearer ground" {
 }
 
 test "ballistics scales look with the lens and gives back all the sway" {
-    let a = aim_scope(70.0, 16.0)
+    let a = kit.scope(70.0, 16.0)
     let b = a
     a.sway = 0.0
     let (x, y) = (0.0f32, 0.0f32)
@@ -58,7 +58,7 @@ test "ballistics handles bad numbers and the last step of life" {
     q.alive = true
     q.life = 0
     assert q.step(UP, []).is_none() && !q.alive && q.life == 0
-    let s = aim_scope(std.f32.INFINITY, std.f32.NAN)
+    let s = kit.scope(std.f32.INFINITY, std.f32.NAN)
     s.zoom = std.f32.NAN
     s.steady_scale = std.f32.INFINITY
     let (dx, dy) = s.step(true, false, std.f32.NAN, std.f32.INFINITY)

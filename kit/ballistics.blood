@@ -76,7 +76,7 @@ priv fn scope_lens(value: f32, usual: f32) -> f32 {
     if value.is_finite() { value.clamp(1.0, 170.0) } else { usual }
 }
 
-pub fn aim_scope(hip_lens: f32, zoom_lens: f32) -> Scope {
+pub fn scope(hip_lens: f32, zoom_lens: f32) -> Scope {
     let hip = scope_lens(hip_lens, 70.0)
     Scope { hip_lens: hip, zoom_lens: scope_lens(zoom_lens, 16.0), lens: hip }
 }
