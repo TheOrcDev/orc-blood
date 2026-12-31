@@ -63,6 +63,9 @@ async function record(some) {
     const at = fs.mkdtempSync(path.join(os.tmpdir(), '.orc-touched-')), copy = path.join(at, 'orc'), log = path.join(at, 'opened');
     try {
       execFileSync('git', ['clone', '-q', '--shared', root, copy]);
+      // In a folder this new Git reads every file again when `orc` asks it for changes. So they get an older date, and Git takes note of it.
+      for (const f of files) fs.lutimesSync(path.join(copy, f), 1e9, 1e9);
+      execFileSync('git', ['update-index', '-q', '--refresh'], { cwd: copy });
       const watch = spawn('inotifywait', ['-m', '-r', '-e', 'open', '--format', '%w%f', '--exclude', '/\\.git/', '-o', log, copy], { stdio: ['ignore', 'ignore', 'pipe'] });
       let said = '';
       await new Promise((done, fail) => { watch.stderr.on('data', (d) => { said += d; if (said.includes('established')) done(); }); watch.on('close', () => fail(Error(`inotifywait: ${said}`))); });
@@ -77,7 +80,7 @@ async function record(some) {
       for (const l of new Set(fs.readFileSync(log, 'utf8').split('\n'))) { const f = path.relative(copy, l); if (number.has(f)) opened.add(number.get(f)); else if (f && l.endsWith('/')) folders.add(f); }
       const mine = [...folders].filter((d) => files.some((f) => f.startsWith(`${d}/`)));
       got[name] = { files: [...opened].sort((a, b) => a - b), folders: mine.sort() };
-      console.log(`${name}: ${opened.size} of ${files.length} files, ${((performance.now() - from) / 1000).toFixed(1)} s${skipped ? `, ${skipped} SKIPPED: what they would open is missing` : ''}`);
+      console.log(`${name}: ${opened.size} of ${files.length} files, ${((performance.now() - from) / 1000).toFixed(1)} s${skipped ? `, ${skipped} skipped: what they open is missing here` : ''}`);
     } finally { fs.rmSync(at, { recursive: true, force: true }); }
   };
   await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); }));
