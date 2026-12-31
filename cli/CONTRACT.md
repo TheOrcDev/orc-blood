@@ -230,7 +230,7 @@ Every place has `far` (metres over the floor), `turn` (degrees to the right of w
 | `known` | `false`: the game draws in a way of its own, and nothing is known of what is in sight |
 | `inSight` | One for each name: `name`, `many`, and of the nearest of them `at`, `far`, `turn`, `up`, `hidden` (its share that something stands before, 0 up to a quarter), `behind` (names, two at most), `hiddenSure`, `runsOut` (of the picture), `underPanel` (its share under a panel of the screen). `share` is that of all of them in the picture, and `shareSure`. What says something of itself has `state` and `can`: `verb`, `action`, `reach`, `inReach` (measured from the places alone), `near` (the game's own word, if it has one: also looked at, nothing in between and no menu open), and `lacks` while something is missing; and `meant: true`, if the game says that the key acts on it now |
 | `small`, `shapes` | How many things are too small or far to be made out. `shapes` without a name: their `share`, and `kinds` with `name` and `share` |
-| `screen` | Words on the screen: `says`, `where` |
+| `screen` | Words on the screen: `says`, and `where` the middle of the text lies, about: `top left`, `top` .. `bottom right` |
 | `typing` | Only while a line to type into is there (`field` in `orc_words`): `who` one can type to, and the `hint` in it. The place of a button (`tap`) shows nothing, so nothing here says it |
 | `before` | Seen earlier and not in sight now: `name`, `at`, place, and `perhaps`: leaves or a figure alone stand before it, so it may be in sight |
 | `heard` | Sounds of the last second: `name`, and a place if they have one |
@@ -238,7 +238,7 @@ Every place has `far` (metres over the floor), `turn` (degrees to the right of w
 | `keys`, `mouse` | What the player can press |
 | `notSure`, `unknown` | Sentences: what isn't sure in this moment, and what can never be known from here. `unknown` is always there |
 | `did` | With `--do`, for each order: `order`, `done`, `note`, `seconds`, `changed` (`thing` and `state`, or `says`, or `heard` and `times`), `fresh` (names that came into sight). `written`: the play |
-| `found`, `map`, `tries` | With `--find`, `--map` and `--try` |
+| `found`, `map`, `tries` | With `--find`, `--map` and `--try`. A try has the `key`, what it `moves` and `turns`, what one would have `seen` or heard, and with `--all` the numbers that `changed` |
 | `everything` | With `--all`, and nowhere else: what no player could know. `numbers`, `things` with `secret`, `unread`, and `drawn` with `size`, `gap`, `over`, `sunk`, `hidden`, `behind`, `sure` |
 
 A `false` in a field that ends with `Sure`, or in `sure`, means that the number is a guess: at most so much, or about.
