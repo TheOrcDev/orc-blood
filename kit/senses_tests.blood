@@ -13,6 +13,15 @@ test "what the player isn't to know is marked" {
     s.thing(sensed("loose stone", Vec3 {}, 0.4).hidden())
     assert s.json().contains("\"secret\":true")
 }
+test "what is wrong with a secret is told without its name" {
+    for bad in [sensed("mimic", UP, 0.0f32 / 0.0), sensed("mimic", UP, 1.0).can("bite", 1, 0.0f32 / 0.0), sensed("chest", UP, 1.0)] {
+        let s = Senses.new()
+        s.thing(sensed("chest", Vec3 {}, 1.0))
+        s.thing(bad.clone().hidden())
+        let said = s.json()
+        assert said.starts_with("{\"wrong\":\"") && said.contains("a secret thing") && !said.contains("mimic") && !said.contains("bite")
+    }
+}
 test "a name twice, no name and a number that is none are told, and the thing is left out" {
     let nan = 0.0f32 / 0.0
     for (bad, why) in [
