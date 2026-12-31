@@ -137,11 +137,11 @@ fn touching(all: [Stood]) -> Vec<Found> {
         let up = a.turn.back().apply(kit.UP)
         let goes_on = false
         for k in 0..3u64 { if along(up, k).abs() < 0.7 && ((along(middle, k) + along(half, k) - along(a.half, k)).abs() < 0.004 || (along(middle, k) - along(half, k) + along(a.half, k)).abs() < 0.004) && along(half, k) < along(a.half, k) * 4.0 && along(a.half, k) < along(half, k) * 4.0 && b.worn { goes_on = true } }
-        if goes_on && a.turn.x == b.turn.x && a.turn.y == b.turn.y && a.turn.z == b.turn.z && a.turn.w == b.turn.w && a.stuff == b.stuff { walls.push((i, j)) }
+        if goes_on && a.turn.x == b.turn.x && a.turn.y == b.turn.y && a.turn.z == b.turn.z && a.turn.w == b.turn.w && a.stuff == b.stuff && gap < 0.002 { walls.push((i, j)) }
         if (high - own_low).abs() < TOUCH && goes_on { below[i] = .Some(j) }
         else if high > own_low - TOUCH && high < own_high - 0.02 && low < own_low + TOUCH && !goes_on && b.stands_on() > a.stands_on() * 0.8 { out[i].foot = if grounded[i] { out[i].foot.max(high) } else { high } ; grounded[i] = true }
         else if (low - own_high).abs() < TOUCH && goes_on { above[i] = .Some(j) }
-        else { hangs[i] = true }
+        else if own_low > low + 0.01 { hangs[i] = true }
     }
     // from piece to piece down to the ground and up to the top, at most so many
     for _ in 0..12u64 {
@@ -156,7 +156,7 @@ fn touching(all: [Stood]) -> Vec<Found> {
         }
     }
     for i in 0..all.len() { let f = out[i].first ; if f != i { out[i].moved = all[i].turn.back().apply(all[i].at.minus(all[f].at)) } }
-    // what only hangs on something has no damp from below
+    // what only hangs on something that reaches further down has no damp from below
     for i in 0..all.len() { if hangs[i] && !grounded[i] && below[i].is_none() { out[i].foot = -10000.0 } }
     out
 }
@@ -221,10 +221,12 @@ fn worn_shader() -> str {
         .replace("} else if (!painted_on) { made = made_of(", "} else if (aging(kind)) { made = aged(p, kind, side, long, within_right, within_down, pixel, painted_on);\n  } else if (!painted_on) { made = made_of(")
         .replace("shade *= cloud;", "shade *= cloud * sunk;")
         .replace("{ n = worn(p, n); }", "{ n = edged(p, n); }")
+        .replace("clamp(dpdx(made.high),", "clamp(dpdxFine(made.high),")
+        .replace("clamp(dpdy(made.high),", "clamp(dpdyFine(made.high),")
         .replace("i32(p.kind.z)", "seed_of(p)")
         .replace("p.kind.z > 0u", "seed_of(p) > 0")
 }
-/// Everything that never changes: the shaders, and the patterns, which the card draws here once.
+/// Everything that is made once: the patterns, which the card draws here, and the pipelines.
 fn Painter.prepare_worn(mut p: Painter) {
     if p.worn.ready { return }
     p.worn.ready = true
@@ -256,6 +258,10 @@ fn Painter.prepare_worn(mut p: Painter) {
             p.out.end_pass()
         }
     }
+    p.worn_pipelines()
+}
+/// What lights old things. By itself, so that it can be made anew without drawing the patterns again.
+fn Painter.worn_pipelines(mut p: Painter) {
     p.out.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_WGSL${worn_shader()}")
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
     let thing = render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4)] }

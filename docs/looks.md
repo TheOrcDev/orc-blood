@@ -63,6 +63,7 @@ Write each material once, as a function of `p` and `n`, in one file beside your 
 
 `kit.Mesh` and boxes stay for small parts and for what is far away. Give them a `stuff`, never only a colour:
 - `.Limestone` for pale stone, and with `old: true` on the thing it has stood outside for long: rain streaks, lichen, moss on top. Give the clean colour as a number, and bring models that came out browner or greyer together with the `color` on the thing (0xFFEFD6, 0xD6CBB6). `.Limestone` and `.Leaves` are real pictures that the engine brings; `seed: 1`, `seed: 2` and so on let equal things look different.
+- Nothing real is new all over. `p.wear = .Some(kit.worn(0.5))` ages all that has a `stuff`, by its shape: dirt in seams, streaks below sills, broken edges, rust round bolts, plaster off the wall (`.Plaster`). Give it something to follow: a sill, a coping, a plinth, bolts. See "Old and worn" in `engine/kit/README.md`.
 - Old brass: `color` 0xA57F45, `rough` 0.5, `metal` 1, `.Metal`. Bright, smooth brass everywhere looks like plastic.
 - An own shape can have a colour in each corner, `m.painted(..)`: darker below and in corners, paler on top.
 

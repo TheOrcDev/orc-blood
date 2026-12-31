@@ -103,6 +103,13 @@ test "a piece above a window has the foot of the wall, not that of the glass bel
     let found = touching([stands(t) for t in all])
     assert found[1].foot == 0.0 && found[2].foot == 0.0 && found[3].foot == 0.0 && found[3].first == 1 && found[2].first == 1
 }
+test "stones with a joint between them are stones, not one wall" {
+    let row = [stands(slab(kit.vec3(i.to_f32() * 0.606, 0.15, 0.0), kit.vec3(0.6, 0.3, 0.4), .Stone)) for i in 0..3u64]
+    let found = touching(row)
+    for i in 0..3u64 { assert found[i].first == i }
+    // they stand on the same ground all the same
+    assert found[1].foot == 0.0
+}
 test "a wall finds its foot wherever it stands and however it is turned" {
     for yaw in [0.0f32, 0.4, 1.5707964, 2.0] {
         let turn = kit.turn_about(kit.UP, yaw)
@@ -155,7 +162,7 @@ test "more than there is room for: the buffer grows, and its groups with it" {
 }
 test "the shader of old things takes the place of the other one in each of its lines" {
     // each of these lines is changed in worn_shader, so each has to be there, once
-    for line in ["let is_laid = !painted_on && picture_of.x > 0.0;", "shade *= cloud;", "{ n = worn(p, n); }", "i32(p.kind.z)", "p.kind.z > 0u"] {
+    for line in ["let is_laid = !painted_on && picture_of.x > 0.0;", "shade *= cloud;", "{ n = worn(p, n); }", "clamp(dpdx(made.high),", "clamp(dpdy(made.high),", "i32(p.kind.z)", "p.kind.z > 0u"] {
         assert THING_WGSL.split(line).len() == 2
         assert worn_shader().split(line).len() == 1
     }

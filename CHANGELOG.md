@@ -12,6 +12,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `orc move` takes a `.glb` without a skeleton, too: `points` in the lines, as in `orc make`, say where its joints go, and orc gives the skin its weights. It draws the model over a grid in metres to read the points from, and turns, scales and grounds it when `fn still` says so. See "A still file" in the models guide. Files with a skeleton come out as before, byte for byte.
 - `Picture.bar_at` places a bar over a point in the world and keeps it clear of names and other bars.
+- Old and worn surfaces in one line: `p.wear = .Some(kit.worn(0.6))` for everything in the picture, or `wear` on one thing, from 0 new to 1 a ruin, and where it comes from (`rain`, `touch`, `damp`, `knocks`). Dirt lies in the seams, water runs from the sills, edges are knocked off, and brick, stone, wood, metal, tiles, cloth and paint each age in their own way. `.Plaster` is a new stuff that comes off in plates and shows the brick behind. Nothing to download. A game that doesn't use it looks the same, point for point (`engine/kit/README.md`, "Old and worn").
 
 ### Mended
 
