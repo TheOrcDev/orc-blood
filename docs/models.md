@@ -235,7 +235,7 @@ A model that only stands there gets its skeleton, its skin weights and its movem
 1. **See where its body is.** `orc move wolf --onto art/source/wolf.glb`, with no `models/wolf.blood` yet, moves nothing and says so. It draws `.orc/see/points-wolf.png`: the model from its side, from the front and from above, over a grid with numbers.
 2. **Say how it stands**, if that isn't right: `faces` is where its front looks in the file (`"+z"`, `"-z"`, `"+x"` or `"-x"`), `tall` how many metres high it is to be. orc turns it, makes it larger or smaller evenly and stands it on the ground. **The points are metres after that**, so settle these two first, run `orc move` once more and read the points from the new picture. Whoever changes one of them later has to find all points anew.
 3. **Write the lines** and run the same command. The picture now shows every joint with a number, and orc lists their names and places. Points belong in the middle of the body, not on its skin; orc names those that lie outside, and refuses the figure when most of them do. Correct and run it again until each sits where the animal bends.
-4. **Look at the clip sheet**, not only at the verdict: orc can miss a torn skin.
+4. **Look at the clip sheet**, not only at the verdict. `orc` says FAIL to a figure that is torn to pieces, and names skin that is stretched, squeezed or folded. What only looks odd it can't see: the list below.
 
 ```blood still
 namespace models
@@ -266,6 +266,12 @@ impl carve.Moves for Wolf {
 - A skin with a hole is fine, such as one without eyeballs or with an open neck, and orc says how wide it is. A closed one does better: orc knows then what is inside, and a leg takes no skin across a gap.
 - It should stand on all its feet, legs a little apart, with nothing grown together that is to move apart: arms away from the body, mouth shut. A model in the middle of a stride keeps that stride in every movement.
 - Movements that the file had without a skeleton are left out, and orc says so. Shapes to blend in (morph targets) stay.
+
+**What only your eyes find.** Look at the walk from the side, larger: `orc model assets/wolf.glb --clip Walk`. Each of these passed every check on a cat of ours, and people saw it at once:
+- **A hump behind the head** when it walks: the whole neck bends at one joint. Share the bend: turn `neck.1` and `chest` by about half each, and turn the head back up so that it still looks ahead.
+- **Too much skin under the neck**, a bag from the chin to the breast: a neck drawn upright at rest is carried low and ahead in the walk, and the skin at its front has nowhere to go. Draw the neck's points as low as the animal carries it, or bend it less.
+- **Legs that look wrong though every paw stands:** put a film of the real animal beside it, from the side and at the same pace, and compare one moment after the other. Out of memory everybody draws them wrong.
+- **Shoulders and hips that stay still.** On four legs the shoulder blades rise over the leg that carries, but a little too much brings the hump back.
 
 ### Movements by hand
 
