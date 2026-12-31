@@ -49,7 +49,7 @@ pub struct How {
     pub late: f32 = 0.0
     /// Not for a loop: it goes after so many seconds. 0 lets it end by itself.
     pub long: f32 = 0.0
-    /// Only for a loop: whose it is. Two of one sound are told apart by it, whatever the order in which they are held.
+    /// Whose sound this is. Tells loops apart and lets hush end sounds begun with play.
     pub who: Option<u32> = .None
 }
 /// How different those that `scatter` strews are from each other.
@@ -98,6 +98,8 @@ fn Sound.clear(mut s: Sound) {
 }
 /// Once, from its beginning to its end.
 pub fn Sound.play(mut s: Sound, what: Like, how: How) { s.ask("play", what, how) }
+/// End earlier calls to play with this number, even in the same step. Loops and notes keep going.
+pub fn Sound.hush(mut s: Sound, who: u32) { s.push_line("hush $who\n") }
 /// A loop, in every step in which it is to be heard. Loudness and pitch may change with each.
 pub fn Sound.hold(mut s: Sound, what: Like, how: How) { s.ask("hold", what, how) }
 /// Once, like `play`, but each is heard, also three of one sound in one step: a chord, or grains. It is exactly as high as it says,
@@ -203,7 +205,7 @@ priv fn Sound.ask(mut s: Sound, order: str, what: Like, how: How) {
     let at = how.at ?? Vec3 {}
     // lines for the tools, which name the step; the page passes them over
     if goes_on != (order == "hold") { s.push_line("wrong $name $order\n") ; return }
-    if if goes_on { how.late != 0.0 || how.long != 0.0 } else { how.who is .Some(_) } { s.push_line("wrong $name extra\n") ; return }
+    if (goes_on && (how.late != 0.0 || how.long != 0.0)) || (order == "note" && how.who is .Some(_)) { s.push_line("wrong $name extra\n") ; return }
     let more = [how.side, how.below, how.above, how.ring, how.narrow, how.fade_in, how.fade_out, how.late, how.long]
     for x in more { if !whole(x) { s.push_line("wrong $name number\n") ; return } }
     if !(whole(how.loud) && whole(how.pitch) && whole(how.reach) && whole3(at)) { s.push_line("wrong $name number\n") ; return }
@@ -338,9 +340,16 @@ test "what is asked for besides stands behind the numbers, and nothing when it i
     s.clear()
     s.note(.Engine, How {})
     s.hold(.Engine, How { late: 0.01 })
-    s.play(.Hit, How { who: .Some(1) })
+    s.note(.Hit, How { who: .Some(1) })
     s.play(.Hit, How { ring: std.f32.NAN })
     assert s.lines() == "wrong engine note\nwrong engine extra\nwrong hit extra\nwrong hit number\n"
+    s.clear()
+    s.play(.Hit, How { who: .Some(0) })
+    s.mix(.Music, 0.5)
+    s.hush(0)
+    s.play(.Hit, How { who: .Some(4294967295u32) })
+    s.hush(4294967295u32)
+    assert s.lines() == "play hit 1 1 who=0\nhush 0\nplay hit 1 1 who=4294967295\nhush 4294967295\nmix music 0.5\n"
 }
 priv fn strew(a_second: f32, steps: u32) -> str {
     let (s, all) = (Sound.new(about("t")), "")
