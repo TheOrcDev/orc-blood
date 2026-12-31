@@ -25,6 +25,10 @@ const LIFECYCLE = new Set([1, 2, 4, 7, 8, 9, 10, 11, 20, 21, 22]);
 /** The first line of a shader whose pipelines nobody has to wait for: they are made beside the game, and until all of them are there each is drawn with the
  *  one whose number is so far from its own. That one is there already and has the same layouts, slots and targets. */
 const BESIDE = /^\/\/ beside: ([+-][1-9]\d*)\n/;
+/** The same for pipelines with a layout of their own: `256>30` says that pipeline 256 is drawn with 30 until it is there, and `253>3` that group 3 is
+ *  bound then where the game binds 253. */
+const MEANWHILE = /^\/\/ meanwhile:((?: \d+>\d+)+)\n/;
+const standsFor = (code) => { const all = MEANWHILE.exec(code)?.[1]; return all ? new Map(all.trim().split(' ').map((one) => one.split('>').map(Number))) : null; };
 const PART_BEGIN = /^\s*\/\/\s*part:(.*)$/;
 const PART_END = /^\s*\/\/\s*end:(.*)$/;
 
@@ -250,7 +254,7 @@ export class Host {
   shader(id, code) {
     if (this.older) code = this.older.olderShader(code);
     const module = this.device.createShaderModule({ code }), gen = this.runId;
-    this.put(id, { kind: 'shader', module, code, meanwhile: Number(BESIDE.exec(code)?.[1] ?? 0) });
+    this.put(id, { kind: 'shader', module, code, meanwhile: Number(BESIDE.exec(code)?.[1] ?? 0), stands: standsFor(code) });
     this.looking.push(module.getCompilationInfo().then(({ messages }) => {
       if (gen !== this.runId) return;
       for (const m of messages) if (m.type === 'error') this.onProblem({ kind: 'shader', text: m.message, line: m.lineNum, near: code.split('\n')[m.lineNum - 1]?.trim() ?? '' });
@@ -263,7 +267,7 @@ export class Host {
     const drawn = { passes: 0, draws: 0, instances: 0, triangles: 0, ...(skipBuffers ? { skipped: 0 } : {}) };
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2), f = new Float32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
     const encoder = device.createCommandEncoder();
-    let pass = null, screen = null, op = 0, skipDraw = false, hasSlot0 = false, passIndex = 0;
+    let pass = null, stands = null, screen = null, op = 0, skipDraw = false, hasSlot0 = false, passIndex = 0;
     const count = (vertices, instances) => { drawn.draws += 1; drawn.instances += instances; drawn.triangles += Math.floor(vertices / 3) * instances; };
     try {
       for (let p = 0; p < w.length;) {
@@ -323,8 +327,8 @@ export class Host {
             break;
           }
           case 11: {
-            const spec = w.subarray(a + 1, p), { meanwhile } = this.get(spec[0], 'shader');
-            if (meanwhile && this.beside) this.pipelineBeside(id, id + meanwhile, spec);
+            const spec = w.subarray(a + 1, p), { meanwhile, stands } = this.get(spec[0], 'shader'), instead = stands ? stands.get(id) : meanwhile && id + meanwhile;
+            if (instead && this.beside) this.pipelineBeside(id, instead, spec, stands);
             else this.put(id, { kind: 'pipeline', pipeline: this.pipeline(spec), ...(this.pricing && { spec: spec.slice(), shader: spec[0], slots: spec[11] }) });
             break;
           }
@@ -342,6 +346,7 @@ export class Host {
             pass = encoder.beginRenderPass({ colorAttachments, depthStencilAttachment, ...(timestampWrites && { timestampWrites }) });
             skipDraw = false;
             hasSlot0 = false;
+            stands = null;
             passIndex += 1;
             drawn.passes += 1;
             break;
@@ -349,10 +354,11 @@ export class Host {
           case 13: {
             const po = this.get(id, 'pipeline');
             hasSlot0 = (po.slots ?? 1) > 0;
+            stands = po.pipeline ? null : po.stands;
             pass.setPipeline(overrides?.get(id) ?? po.pipeline ?? po.instead);
             break;
           }
-          case 14: pass.setBindGroup(id, this.get(w[a + 1], 'group').group); break;
+          case 14: pass.setBindGroup(id, this.get(stands?.get(w[a + 1]) ?? w[a + 1], 'group').group); break;
           case 15:
             if (id === 0 && skipBuffers) skipDraw = skipBuffers.has(w[a + 1]);
             pass.setVertexBuffer(id, this.get(w[a + 1], 'buffer').buffer, w[a + 2]);
@@ -464,9 +470,10 @@ export class Host {
   }
   pipeline(w, overrideModule = null) { return this.device.createRenderPipeline(this.pipelineSpec(w, overrideModule)); }
   /** Has a pipeline made beside the game. Until all of these are there, each is drawn with the one numbered `instead`; then all change between two pictures. */
-  pipelineBeside(id, instead, w) {
-    const usual = this.get(instead, 'pipeline').pipeline ?? bad(`pipeline ${id} is to be drawn with ${instead} meanwhile, and that one isn't there yet either`);
-    const o = { kind: 'pipeline', pipeline: null, instead: usual };
+  pipelineBeside(id, instead, w, stands = null) {
+    // that one may still be on its way itself: then what stands for it stands for this one, too, with the groups that go with it
+    const other = this.get(instead, 'pipeline');
+    const o = { kind: 'pipeline', pipeline: null, instead: other.pipeline ?? other.instead, stands: stands ?? (other.pipeline ? null : other.stands) };
     this.put(id, o);
     const gen = this.runId;
     this.later.push(o);

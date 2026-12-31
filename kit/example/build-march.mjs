@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { assemble } from '../../cli/lib/new.mjs';
 
+const kinds = ['guard', 'shield', 'company', 'bearer', 'heavy', 'scout', 'veteran'];
 const root = path.resolve(import.meta.dirname, '../..');
 fs.mkdirSync(path.join(root, 'build'), { recursive: true });
 const folder = fs.mkdtempSync(path.join(root, 'build/march-'));
@@ -20,12 +21,7 @@ The ORC BLOOD contributors, under MIT or Apache-2.0.
 Nothing.
 
 ## What it began from
-- assets/company.glb: made with march/guard.mjs on the rig from figure/files/make.mjs, ORC BLOOD contributors, MIT or Apache-2.0
-- assets/shield.glb: made with march/guard.mjs on the rig from figure/files/make.mjs, ORC BLOOD contributors, MIT or Apache-2.0
-- assets/guard.glb: made with march/guard.mjs on the rig from figure/files/make.mjs, ORC BLOOD contributors, MIT or Apache-2.0
-`);
+${kinds.map(kind => `- assets/${kind}.glb: made with march/guard.mjs on the rig from figure/files/make.mjs, ORC BLOOD contributors, MIT or Apache-2.0\n`).join('')}`);
 fs.mkdirSync(path.join(game, 'assets'), { recursive: true });
-execFileSync(process.execPath, [path.join(import.meta.dirname, 'march/guard.mjs'), path.join(game, 'assets/guard.glb')]);
-execFileSync(process.execPath, [path.join(import.meta.dirname, 'march/guard.mjs'), path.join(game, 'assets/company.glb'), 'company']);
-execFileSync(process.execPath, [path.join(import.meta.dirname, 'march/guard.mjs'), path.join(game, 'assets/shield.glb'), 'shield']);
+for (const kind of kinds) execFileSync(process.execPath, [path.join(import.meta.dirname, 'march/guard.mjs'), path.join(game, `assets/${kind}.glb`), kind]);
 console.log(game);

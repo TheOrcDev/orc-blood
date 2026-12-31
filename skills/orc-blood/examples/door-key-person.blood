@@ -1,0 +1,217 @@
+/// The Cold Cellar: a locked door, a key under a cup, and Osk by the stove, who knows where it is. An example of `kit.Focus`: one list says what
+/// is here and what one can do with it, and the key, the hint and `orc sense` all go by it. `door-key-person.play` plays it.
+/// In the game's folder: `orc sense --do "talk osk"`, `orc sense --do "open door"`.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const AHEAD: u32 = 2
+const BACK: u32 = 3
+const USE: u32 = 4
+const LEAVE: u32 = 5
+const ASK: u32 = 6
+const AGAIN: u32 = 7
+
+const OSK: kit.Vec3 = kit.Vec3 { x: 1.9, y: 0.0, z: 1.0 }
+const CUP: kit.Vec3 = kit.Vec3 { x: -1.9, y: 0.78, z: 0.4 }
+/// Where the door stands in the list of walls.
+const DOOR: u64 = 0
+const WARM: kit.Color = kit.Color { r: 255, g: 168, b: 84 }
+const WHITE: kit.Color = kit.Color { r: 240, g: 232, b: 214 }
+
+pub struct Play {
+    hero: kit.Walker
+    eyes: kit.FirstPerson
+    level: Vec<kit.Solid>
+    door: kit.HingeDoor
+    osk: kit.Talk
+    focus: kit.Focus = kit.focus()
+    lifted: bool = false
+    has_key: bool = false
+    note: str = "There has to be a way down to the wine."
+    seed: u64
+    detail: u32
+}
+
+/// The one list: what is here, in which state, and what one can do with it now. What isn't in it can't be done.
+fn Play.things(g: Play) -> Vec<kit.Sensed> {
+    let osk = g.osk.sensed("osk", OSK, USE, .Some(LEAVE), 1.4)
+    let cup = kit.sensed("cup", CUP, 0.1)
+    let all = [g.door.sensed("door", USE, g.has_key), osk, if g.lifted { cup.is_now("lifted") } else { cup.is_now("upside down").can("lift", USE, 1.4) }]
+    // a thing to take is in the list as long as it lies there
+    if g.lifted && !g.has_key { all.push(kit.sensed("key", CUP, 0.02).can("take", USE, 1.4)) }
+    // while one talks with him the others are still there to be seen, only nothing can be done with them
+    if g.osk.is_open() { for t in mut all { if t.name != "osk" { t.cans = [] } } }
+    all
+}
+/// Last in each step, and after `start` and `load`.
+fn Play.looks(mut g: Play) {
+    g.level[DOOR] = g.door.solid()
+    g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Cold Cellar")
+            .mouse(.Look)
+            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"]).action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
+            .action("use", ["KeyE"]).action("leave", ["KeyQ"]).action("ask", ["Digit1"]).action("again", ["KeyR"])
+            .thumbs([USE, ASK, LEAVE])
+            .saves("cold-cellar", 1)
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [coat()] }
+    fn start(seed: u64, detail: u32) -> Self {
+        let door = kit.hinge_door(kit.vec3(-0.6, 0.0, -2.0), 1.2, 2.1, 0.07, 0.0).bolted()
+        let level: Vec<kit.Solid> = [door.solid(), kit.cylinder(OSK.plus(kit.vec3(0.0, 0.7, 0.0)), 0.3, 1.4), kit.block(kit.vec3(-2.0, 0.39, 0.4), kit.vec3(0.9, 0.78, 1.5))]
+        // floor, both rooms round about, and the wall between them with its opening
+        for (at, size) in [
+            (kit.vec3(0.0, -0.5, -1.1), kit.vec3(8.0, 1.0, 9.0)),
+            (kit.vec3(-2.6, 1.3, -1.1), kit.vec3(0.2, 2.6, 6.8)), (kit.vec3(2.6, 1.3, -1.1), kit.vec3(0.2, 2.6, 6.8)),
+            (kit.vec3(0.0, 1.3, 2.3), kit.vec3(5.4, 2.6, 0.2)), (kit.vec3(0.0, 1.3, -4.5), kit.vec3(5.4, 2.6, 0.2)),
+            (kit.vec3(-1.55, 1.3, -2.0), kit.vec3(1.9, 2.6, 0.2)), (kit.vec3(1.55, 1.3, -2.0), kit.vec3(1.9, 2.6, 0.2)), (kit.vec3(0.0, 2.35, -2.0), kit.vec3(1.2, 0.5, 0.2)),
+        ] { level.push(kit.block(at, size)) }
+        let hero = kit.walker(kit.vec3(0.0, 0.0, 1.2))
+        let eyes = kit.first_person(hero, level)
+        let g = Play { hero, eyes, level, door, osk: kit.talk("osk"), seed, detail }
+        g.looks()
+        g
+    }
+
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        if i.pressed(AGAIN) { g = Play.start(g.seed, g.detail) ; return }
+        if g.state() == .Won { return }
+        // first what the player does with the thing that the picture said is meant
+        match g.focus.deed(i) {
+            .Does(d) => {
+                s.play(.Step, kit.How { pitch: 1.3 })
+                if d.name == "door" { if g.door.use_by(g.hero.at, g.has_key) == .Locked { g.note = "Locked. Osk may know about the key." } }
+                if d.name == "cup" { g.lifted = true ; g.note = "" }
+                if d.name == "key" { g.has_key = true ; g.note = "" ; s.play(.Pass, kit.How {}) }
+                if d.name == "osk" && d.verb == "talk" { g.osk.meet() ; g.note = "" }
+            }
+            .Lacks(d) => { g.note = "It needs ${d.lacks}." ; s.play(.Hit, kit.How { loud: 0.4 }) }
+            .Nothing => {}
+        }
+        if g.osk.is_open() {
+            // also while one looks elsewhere
+            if i.pressed(LEAVE) { g.osk.end() ; g.note = "" }
+            if i.pressed(ASK) && !g.osk.waiting() { g.osk.ask("key", "Where is the key to that door?", "Under the cup. Mind the third step.") ; g.note = "" }
+        }
+        g.osk.step()
+        if g.osk.says() is .Some(line) { g.note = line }
+
+        let want = if g.osk.is_open() { kit.Vec3 {} } else { kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.eyes.yaw).times(0.4) }
+        g.hero.step(want, false, false, g.level)
+        g.eyes.step(g.hero, i.now.look_x, i.now.look_y, g.level)
+        if g.eyes.stepped { s.play(.Step, kit.How { loud: 0.3 }) }
+        let _ = g.door.step_by([g.hero])
+        if g.door.slammed { s.play(.Land, kit.How {}) }
+        g.looks()
+    }
+    fn told(mut g: Self, text: str) { g.osk.told(text) }
+    fn asks(g: Self) -> str { g.osk.question() }
+    fn senses(g: Self, mut s: kit.Senses) { s.me(g.hero.at, g.eyes.yaw) ; s.all(g.things(), g.focus) }
+
+    fn state(g: Self) -> kit.State { if g.hero.at.z < -3.0 { .Won } else { .Playing } }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.word("meant", if g.focus.on() is .Some(m) { m.name } else { "nothing" })
+        n.word("door", g.door.sensed("door", USE, g.has_key).state)
+        n.word("osk", g.osk.sensed("osk", OSK, USE).state)
+        n.flag("lifted", g.lifted)
+        n.flag("has_key", g.has_key)
+        n.place("hero", g.hero.at)
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+
+    fn save(g: Self, mut s: kit.Save) {
+        g.door.save("door", mut s)
+        g.osk.save("osk", mut s)
+        s.flag("lifted", g.lifted) ; s.flag("has_key", g.has_key)
+        s.place("hero", g.hero.at) ; s.number("yaw", g.eyes.yaw) ; s.number("tilt", g.eyes.tilt)
+    }
+    fn load(mut g: Self, s: kit.Saved) -> bool {
+        g.door.load("door", s)
+        g.osk.load("osk", s)
+        g.lifted = s.flag("lifted") ?? false
+        g.has_key = s.flag("has_key") ?? false
+        if s.place("hero", 10.0) is .Some(at) { g.hero = kit.walker(at) ; g.level[DOOR] = g.door.solid() ; g.eyes.jump_to(g.hero, g.level) }
+        g.eyes.yaw = s.number("yaw", -1000.0, 1000.0) ?? 0.0
+        g.eyes.tilt = s.number("tilt", -1.2, 1.2) ?? 0.0
+        g.looks()
+        true
+    }
+
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = g.eyes.seen(p.between, p.calm)
+        p.sun = kit.vec3(0.3, 0.8, 0.5)
+        p.sun_color = kit.rgb(0x1A2030)
+        p.sky = kit.rgb(0x141A24)
+        p.horizon = kit.rgb(0x1C2430)
+        // the walls as the rules know them, and a ceiling with its beams
+        for k in 3..g.level.len() {
+            let at = g.level[k]
+            let (low, high) = at.bounds()
+            p.add(kit.Thing { shape: .Box, at: at.middle, size: high.minus(low), color: kit.rgb(if k == 3 { 0x6B6259 } else { 0x8C7D6C }), stuff: if k == 3 { .Tile } else { .Stone }, rough: 0.95 })
+        }
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 2.7, -1.1), size: kit.vec3(5.4, 0.2, 7.0), color: kit.rgb(0x4C3A2B), stuff: .Wood })
+        for k in 0..6u32 { p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 2.52, 1.7 - k.to_f32() * 1.1), size: kit.vec3(5.2, 0.16, 0.18), color: kit.rgb(0x3E2D20), stuff: .Wood }) }
+        // the door: planks, two iron bands, a handle; all of it turns with the leaf
+        let leaf = g.door.solid()
+        let turn = kit.turn_about(kit.UP, leaf.yaw)
+        for k in 0..5u32 { p.add(kit.Thing { shape: .Box, at: leaf.middle.plus(turn.apply(kit.vec3(-0.48 + k.to_f32() * 0.24, 0.0, 0.0))), size: kit.vec3(0.232, 2.08, 0.06), turn, color: kit.rgb(if k % 2 == 0 { 0x6E4A2E } else { 0x7A5434 }), stuff: .Wood }) }
+        for y in [-0.7f32, 0.7] { p.add(kit.Thing { shape: .Box, at: leaf.middle.plus(turn.apply(kit.vec3(-0.08, y, 0.0))), size: kit.vec3(1.0, 0.07, 0.08), turn, color: kit.rgb(0x2E2C2C), stuff: .Metal, rough: 0.6 }) }
+        for z in [-0.06f32, 0.06] { p.add(kit.Thing { shape: .Ball, at: leaf.middle.plus(turn.apply(kit.vec3(0.46, -0.05, z))), size: kit.vec3(0.07, 0.07, 0.07), turn, color: kit.rgb(0xB08A46), metal: 0.9, rough: 0.35 }) }
+        // the table with the cup, and the key, when somebody has lifted it
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-2.0, 0.75, 0.4), size: kit.vec3(0.9, 0.06, 1.5), color: kit.rgb(0x7A5A3C), stuff: .Wood })
+        for (x, z) in [(-2.38f32, -0.28f32), (-1.62, -0.28), (-2.38, 1.08), (-1.62, 1.08)] { p.add(kit.Thing { shape: .Box, at: kit.vec3(x, 0.36, z), size: kit.vec3(0.08, 0.72, 0.08), color: kit.rgb(0x5E432C), stuff: .Wood }) }
+        let cup = if g.lifted { CUP.plus(kit.vec3(-0.22, 0.05, 0.2)) } else { CUP.plus(kit.vec3(0.0, 0.05, 0.0)) }
+        p.add(kit.Thing { shape: .Cylinder, at: cup, size: kit.vec3(0.09, 0.1, 0.09), color: kit.rgb(0x9FB7B4), rough: 0.3 })
+        if g.lifted && !g.has_key {
+            p.add(kit.Thing { shape: .Cylinder, at: CUP.plus(kit.vec3(0.0, 0.006, 0.0)), size: kit.vec3(0.04, 0.008, 0.04), color: kit.rgb(0xD9A945), metal: 1.0, rough: 0.3 })
+            p.add(kit.Thing { shape: .Box, at: CUP.plus(kit.vec3(0.05, 0.006, 0.0)), size: kit.vec3(0.08, 0.008, 0.012), color: kit.rgb(0xD9A945), metal: 1.0, rough: 0.3 })
+        }
+        // the stove, and Osk in his coat before it; he turns to whoever talks with him
+        p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(2.1, 0.5, 1.85), size: kit.vec3(0.62, 1.0, 0.62), color: kit.rgb(0x2B2A2C), stuff: .Metal, rough: 0.7 })
+        p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(2.1, 1.75, 1.85), size: kit.vec3(0.16, 1.6, 0.16), color: kit.rgb(0x2B2A2C), stuff: .Metal, rough: 0.7 })
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(1.9, 0.5, 1.58), size: kit.vec3(0.24, 0.16, 0.04), color: WARM, glow: 2.6, turn: kit.turn_about(kit.UP, 0.6) })
+        p.lamps.push(kit.Lamp { at: kit.vec3(1.5, 0.9, 1.45), color: WARM, reach: 6.0, bright: 1.7 + 0.1 * (p.time * 9.0).sin(), casts: true, clear: 0.2 })
+        p.lamp(kit.vec3(-1.4, 2.1, 0.2), kit.rgb(0xFFD9A0), 5.0, 1.1)
+        p.lamp(kit.vec3(0.0, 2.1, -3.4), kit.rgb(0xA8C4E8), 4.0, 0.9)
+        let faces = if g.osk.is_open() { kit.yaw_of(g.hero.at.minus(OSK)) } else { 1.2 }
+        let turned = kit.turn_about(kit.UP, faces)
+        p.add(kit.Thing { shape: .Own(0), at: OSK, turn: turned, color: kit.rgb(0x5B4A3A), stuff: .Cloth })
+        p.add(kit.Thing { shape: .Ball, at: OSK.plus(turned.apply(kit.vec3(0.0, 1.26, -0.05))), size: kit.vec3(0.21, 0.26, 0.23), color: kit.rgb(0xB98A6C), rough: 0.8 })
+        p.add(kit.Thing { shape: .Ball, at: OSK.plus(turned.apply(kit.vec3(0.0, 1.37, 0.0))), size: kit.vec3(0.27, 0.15, 0.28), color: kit.rgb(0x32404C), stuff: .Cloth })
+
+        if g.state() == .Won { p.words.text(.Middle, 0.0, -6.0, 9.0, WHITE, "The wine is safe.") ; p.words.text(.Middle, 0.0, 6.0, 4.5, WHITE, "R to begin again") ; return }
+        p.words.text(.Top, 0.0, 6.0, 4.5, WHITE, if g.osk.waiting() { ". . ." } else { g.note })
+        // the hint: its words come from the same list as what the key does
+        if g.osk.is_open() { if !g.osk.waiting() { p.words.text(.Bottom, 0.0, 10.0, 4.5, WHITE, "1  Where is the key?     Q  leave") } }
+        else if g.focus.on() is .Some(m) { p.words.text(.Bottom, 0.0, 10.0, 4.5, WHITE, m.words(24)) }
+        else { p.words.box(.Middle, 0.0, 0.0, 0.7, 0.7, 0.35, WHITE) }
+    }
+}
+
+/// Osk's coat, round about, in metres, from the floor to the neck.
+fn coat() -> kit.Mesh {
+    let rings: [(f32, f32); 8] = [(0.0, 0.30), (0.08, 0.31), (0.5, 0.25), (0.8, 0.22), (1.0, 0.225), (1.08, 0.19), (1.14, 0.10), (1.18, 0.07)]
+    let around: u32 = 40
+    let m = kit.Mesh.new()
+    for k in 0..8u64 {
+        let (low, high) = (rings[if k == 0 { 0 } else { k - 1 }], rings[if k == 7 { 7 } else { k + 1 }])
+        for i in 0..around {
+            let a = i.to_f32() * std.f32.TAU / around.to_f32()
+            let normal = kit.vec3(a.cos(), (low.1 - high.1) / (high.0 - low.0), a.sin()).unit()
+            let _ = m.corner(kit.vec3(a.cos() * rings[k].1, rings[k].0, a.sin() * rings[k].1 * 0.8), normal)
+        }
+    }
+    for k in 0..7u32 {
+        for i in 0..around {
+            let (here, next) = (k * around + i, k * around + (i + 1) % around)
+            m.join(here, here + around, next + around)
+            m.join(here, next + around, next)
+        }
+    }
+    m.called("osk")
+    m
+}

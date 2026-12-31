@@ -111,7 +111,7 @@ impl Moves for LongLineName {
 }
 
 @derive(Copy)
-priv struct CatWithBlades {}
+priv struct CatWithBlades { like: Like = .Plain }
 impl Moves for CatWithBlades {
     fn figure(f: Self) -> Option<Figure> {
         .Some(Figure {
@@ -123,12 +123,12 @@ impl Moves for CatWithBlades {
                 Line { name: "hind.R", does: .Leg, joints: ["HRUpper", "HRLower", "HRHeel", "HRPaw"] },
             ],
             moves: [.Go("Walk", .Walk, 0.55)],
+            like: f.like,
         })
     }
 }
-
-test "quadruped front legs drive explicit shoulder blade joints" {
-    let raw = rest_bytes_of([
+priv fn four_legged() -> std.bytes.Bytes {
+    rest_bytes_of([
         (-1, (0.0, 0.24, -0.13), "Spine0"),
         (0, (0.0, 0.24, 0.11), "Spine5"),
         (1, (0.035, 0.27, 0.105), "FLBlade"),
@@ -150,6 +150,10 @@ test "quadruped front legs drive explicit shoulder blade joints" {
         (17, (-0.039, 0.083, -0.156), "HRHeel"),
         (18, (-0.039, 0.015, -0.128), "HRPaw"),
     ])
+}
+
+test "quadruped front legs drive explicit shoulder blade joints" {
+    let raw = four_legged()
     let sk = read_rest(raw.view_of())?
     if (CatWithBlades {}).figure() is .Some(c) {
         let (r, _) = rig_onto(c, sk)?
