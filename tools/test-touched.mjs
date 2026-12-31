@@ -58,6 +58,10 @@ async function record(some) {
   if (spawnSync('inotifywait', ['--help']).error) stop('there is no inotifywait here. It is in the package inotify-tools');
   if (git('status', '--porcelain').some((l) => !l.endsWith(' tools/touched.json'))) stop('commit first: the copies are made of the last commit');
   const files = git('ls-files'), number = new Map(files.map((f, i) => [f, i])), queue = [...some], got = {}, bad = [];
+  // the old ones by today's numbers
+  let old; try { old = JSON.parse(fs.readFileSync(LIST, 'utf8')); } catch { old = { files: [], tests: {} }; }
+  for (const [name, t] of Object.entries(old.tests)) if (names().includes(name)) got[name] = { files: t.files.map((i) => number.get(old.files[i])).filter((i) => i !== undefined), folders: t.folders };
+  const row = (v) => JSON.stringify(v), write = () => fs.writeFileSync(LIST, `{\n"files": [\n${files.map(row).join(',\n')}\n],\n"tests": {\n${Object.keys(got).sort().map((n) => `${row(n)}: ${row(got[n])}`).join(',\n')}\n}\n}\n`);
   const one = async (name) => {
     // hidden, for whoever searches through all of /tmp just then opens files, too, and most searches leave hidden folders out
     const at = fs.mkdtempSync(path.join(os.tmpdir(), '.orc-touched-')), copy = path.join(at, 'orc'), log = path.join(at, 'opened');
@@ -75,22 +79,17 @@ async function record(some) {
       watch.removeAllListeners('close');
       watch.kill();
       const text = Buffer.concat(out).toString(), skipped = Number(/^. skipped (\d+)$/m.exec(text)?.[1] ?? 0);
-      if (code || /overflow/i.test(said)) bad.push(`${name}: ${code ? `it fails\n${text.slice(-1500)}` : 'more was opened at once than could be noted'}`);
+      if (code || /overflow/i.test(said)) { bad.push(`${name}: ${code ? `it fails\n${text.slice(-1500)}` : 'more was opened at once than could be noted'}`); return; }
       const opened = new Set(), folders = new Set();
       for (const l of new Set(fs.readFileSync(log, 'utf8').split('\n'))) { const f = path.relative(copy, l); if (number.has(f)) opened.add(number.get(f)); else if (f && l.endsWith('/')) folders.add(f); }
       const mine = [...folders].filter((d) => files.some((f) => f.startsWith(`${d}/`)));
       got[name] = { files: [...opened].sort((a, b) => a - b), folders: mine.sort() };
+      write();
       console.log(`${name}: ${opened.size} of ${files.length} files, ${((performance.now() - from) / 1000).toFixed(1)} s${skipped ? `, ${skipped} skipped: what they open is missing here` : ''}`);
     } finally { fs.rmSync(at, { recursive: true, force: true }); }
   };
   await Promise.all([0, 1].map(async () => { while (queue.length) await one(queue.shift()); }));
-  if (bad.length) stop(`the list stays as it was\n${bad.join('\n')}`);
-  let old = { files: [], tests: {} };
-  if (some.length < names().length) try { old = JSON.parse(fs.readFileSync(LIST, 'utf8')); } catch { /* the first list */ }
-  // the old ones by today's numbers
-  for (const [name, t] of Object.entries(old.tests)) if (!got[name] && names().includes(name)) got[name] = { files: t.files.map((i) => number.get(old.files[i])).filter((i) => i !== undefined), folders: t.folders };
-  const row = (v) => JSON.stringify(v);
-  fs.writeFileSync(LIST, `{\n"files": [\n${files.map(row).join(',\n')}\n],\n"tests": {\n${Object.keys(got).sort().map((n) => `${row(n)}: ${row(got[n])}`).join(',\n')}\n}\n}\n`);
+  if (bad.length) stop(`of these the list stays as it was\n${bad.join('\n')}`);
 }
 
 function run(base, only) {
