@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1664
+priv const FRAME_BYTES: u64 = 1712
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -131,8 +131,14 @@ struct Painter {
     reflections: Reflections = Reflections {}
     skies: Skies = Skies {}
     mirror: Mirror = Mirror {}
+    targets: Vec<Target> = []
+    screens_ready: bool = false
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
+    decal_room: bool = false
+    wear_room: WearRoom = WearRoom {}
+    /// What each mesh is made of by its material's name, for wear.
+    stuffs: Vec<u32> = []
     /// For each mesh the materials' pictures, by their place in `sets`.
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
@@ -321,6 +327,7 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.glassy.push(false)
     p.both.push(false)
     p.cuts.push(.None)
+    p.stuffs.push(0)
     p.leafy.push(false)
     p.forms.push(.None)
     if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; return n }
@@ -494,6 +501,7 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         p.forms[mesh.to_u64()] = piece.form
         if piece.season { p.leafy[mesh.to_u64()] = true ; p.season_pipelines() }
         let .Some(material) = piece.material else { continue }
+        p.stuffs[mesh.to_u64()] = wear_stuff(m.materials[material].name)
         p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets))
     }
 }
@@ -677,6 +685,16 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, drift_of(picture)[0..4])
     let sky = p.painted_group(picture)
     let _ = put(mut frame, p.painted_floats(picture, sky))
+    if picture.filter is .Some(f) {
+        let (edge, tint) = (f.vignette_color.light(), f.tint.light())
+        if !put(mut frame, [
+            f.vignette.clamp(0.0, 1.0), f.desaturate.clamp(0.0, 1.0), f.tint_mix.clamp(0.0, 1.0), f.night_vision.clamp(0.0, 1.0),
+            edge.x, edge.y, edge.z, f.raindrops.clamp(0.0, 1.0),
+            tint.x, tint.y, tint.z, if picture.calm { 1.0 } else { 0.0 },
+        ]) { p.says("Give the picture's `filter` finite strengths from 0 to 1.") ; return }
+    } else {
+        for _ in 0..12 { frame.push_u32_le(0) }
+    }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -707,41 +725,56 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let (blocks, whose): (Vec<Block>, Vec<u64>) = (Vec.with_capacity(sorted.len()), Vec.with_capacity(sorted.len()))
     let whose_mesh: Vec<u32> = []
     let any_slot = slots.any { s => s.is_some() }
+    let rows = std.bytes.Bytes.new()
     let first: u32 = 0
     for m in 0..p.counts.len() {
-        let (count, casting, opens) = (0u32, 0u32, false)
-        // those that throw a shadow first, so that they are one draw as well
-        for casts in [true, false] {
-            for i in sorted[begins[m]..begins[m + 1]] {
-                if picture.things[i].casts != casts { continue }
-                let thing = picture.things[i]
-                if p.glassy[m] { thing.opens = false }
-                if thing_bytes(mut bytes, thing, picture.camera.at) {
-                    if thing.opens && focus[3] > 0.0 { opens = true }
-                    let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
-                    let block = blown_block(picture.things[i], p.boxes[m], blown)
-                    if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block, blown > 0.0)) }
-                    blocks.push(block)
-                    whose.push(i)
-                    if p.want_inspect { whose_mesh.push(m.to_u32()) }
-                    count += 1
-                } else {
-                    p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
+        // those that are worn are drawn by themselves, after the others of the same shape
+        let some_worn = p.takes_wear(m) && (sorted[begins[m]..begins[m + 1]].any { i => picture.things[i].wear.shows() })
+        for worn in [false, true] {
+            if worn && !some_worn { continue }
+            let (count, casting, opens) = (0u32, 0u32, false)
+            // those that throw a shadow first, so that they are one draw as well
+            for casts in [true, false] {
+                for i in sorted[begins[m]..begins[m + 1]] {
+                    if picture.things[i].casts != casts || (some_worn && picture.things[i].wear.shows()) != worn { continue }
+                    let thing = picture.things[i]
+                    if p.glassy[m] { thing.opens = false }
+                    // the first row is empty, for those that have none
+                    if worn && rows.is_empty() { let _ = put(mut rows, [0.0; 24]) }
+                    let row = rows.len().to_u32() / WEAR_BYTES
+                    let marked = worn && row < MOST_WORN && wear_bytes(mut rows, thing, p.stuffs[m])
+                    if worn && !marked && row < MOST_WORN { p.says("The wear of thing number $i of the picture has a number that is infinite or none at all (NaN). Something was divided by 0.") }
+                    if thing_bytes_with(mut bytes, thing, picture.camera.at, if marked { row } else { 0 }) {
+                        if thing.opens && focus[3] > 0.0 { opens = true }
+                        let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
+                        let block = blown_block(picture.things[i], p.boxes[m], blown)
+                        if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block, blown > 0.0)) }
+                        blocks.push(block)
+                        whose.push(i)
+                        if p.want_inspect { whose_mesh.push(m.to_u32()) }
+                        count += 1
+                    } else {
+                        p.says("Thing number $i of the picture has a place, size, turn or glow that is infinite or none at all (NaN). Something was divided by 0.")
+                    }
                 }
+                if casts { casting = count }
             }
-            if casts { casting = count }
+            p.last_counts[m] += count
+            if count > 0 {
+                let d = Draw { mesh: m.to_u32(), count, casting, first, opens, worn }
+                if p.glassy[m] { panes.push(d) } else { draws.push(d) }
+            }
+            first += count
         }
-        p.last_counts[m] = count
-        if count > 0 {
-            let d = Draw { mesh: m.to_u32(), count, casting, first, opens }
-            if p.glassy[m] { panes.push(d) } else { draws.push(d) }
-        }
-        first += count
     }
     p.out.write_buffer(FRAME, 0, frame.view_of())
 
     let (smoke, sparks) = p.sprites(picture)
     let sign_quads = p.build_signs(picture)
+    let more = std.bytes.Bytes.new()
+    let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
+    let screens = p.screens(picture, camera, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more)
+    p.send_wears(rows.view_of())
     others.send(mut p)
 
     // where the sun doesn't come
@@ -751,8 +784,6 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     // a sun without light throws no shadow, and the shaders don't look for one then
     let dark = { let l = picture.sun_color.light() ; l.x <= 0.0 && l.y <= 0.0 && l.z <= 0.0 }
     // each look draws only what it can see. The lamps' shadows, and all that was asked of the picture before, go by the full list
-    let more = std.bytes.Bytes.new()
-    let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
     let seen = seen_among(camera, blocks)
     p.thing_count = count_things(seen, whose, picture.things.len())
     if p.want_inspect {
@@ -810,6 +841,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.out.end_pass()
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
+    for v in screens.1 { p.paint_view(others, v, sky) }
     if mirrors { p.paint_mirror(others, picture, frame.view_of(), in_floor, aspect, floor, sky) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
@@ -821,10 +853,12 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     }
     p.draw_things(shown, THING)
     others.light(camera, mut p)
+    if screens.0 > 0 { p.show_screens(screens.0) }
     // only where nothing else is
     p.paint_sky(sky)
     p.out.end_pass()
 
+    if !picture.decals.is_empty() { p.paint_decals(picture) }
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
@@ -881,7 +915,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
 }
 @derive(Copy)
 /// For a figure, mesh names a part of the crew and first counts from the start of that part.
-struct Draw { mesh: u32, count: u32, casting: u32, first: u32, role: Option<u64> = .None, opens: bool = false }
+struct Draw { mesh: u32, count: u32, casting: u32, first: u32, role: Option<u64> = .None, opens: bool = false, worn: bool = false }
 /// A sheet can show both sides in each view. Shadows already take both sides.
 priv const BOTH: u32 = 300
 priv fn Painter.side_pipelines(mut p: Painter, pass: u32, move spec: render.Pipeline) {
@@ -890,9 +924,15 @@ priv fn Painter.side_pipelines(mut p: Painter, pass: u32, move spec: render.Pipe
     p.pipeline(BOTH + pass, spec)
 }
 fn Painter.draw_things(mut p: Painter, draws: [Draw], pass: u32) {
+    p.draw_batch(draws, pass, FRAME_GROUP, WEAR_GROUP)
+}
+/// A worn mesh binds the wear rows alongside this camera's frame, then restores the frame alone.
+fn Painter.draw_batch(mut p: Painter, draws: [Draw], pass: u32, frame: u32, wear: u32) {
     let last = 0u32
     for d in draws {
-        last = p.draw_thing(d, pass, last)
+        last = if d.worn && (pass == THING || pass == THING_ALONE) {
+            p.draw_worn(d, pass == THING_ALONE, frame, wear)
+        } else { p.draw_thing(d, pass, last) }
     }
 }
 /// Keep consecutive draws on the same pipeline when they can share it.
@@ -1130,7 +1170,9 @@ priv fn shine_as(at: kit.Vec3, light: kit.Vec3, size: f32, source: u8, mut all: 
 priv const LAMP_LIGHT: f32 = 7.0
 priv const BRIGHTEST: f32 = 2000.0
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
-fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
+fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool { thing_bytes_with(mut b, t, eye, 0) }
+/// `row`: which of the worn it is. It stands in twos above the roughness, which is 1 at most.
+fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u32) -> bool {
     // nothing is quite flat, or its normals would have no length
     let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
     let turn = t.turn.tidy()
@@ -1144,7 +1186,7 @@ fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
     // its look, 0 to 31; 32 more when no shadow falls on it, 64 when it opens; from 128 on how far the wind takes it, in millimetres
     let last = (look_of(t) + (t.sway.clamp(0.0, 100.0) * 1000.0).to_u32() * 128).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })
     put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + year, last])
+        t.rough.clamp(0.0, 1.0) + (row * 2).to_f32(), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + year, last])
 }
 
 /// Shadows of clouds, or five zeros: a sun without light throws none.

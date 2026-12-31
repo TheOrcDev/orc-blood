@@ -5,7 +5,10 @@
 // cli/tests/sense.test.mjs holds the two against each other. What it can't read it names in `passed`, and never leaves out in silence.
 export const LIGHT = 51, THINGS = 7, CORNER_BYTES = 64, THING_BYTES = 80;
 /** The commands it reads, by their names and numbers in packages/render/commands.blood (OP_BUFFER ..). */
-export const OPS = { BUFFER: 1, FREE: 2, WRITE_BUFFER: 3, PIPELINE: 11, PASS: 12, USE_PIPELINE: 13, VERTICES: 15, INDICES: 16, DRAW_INDEXED: 18 };
+export const OPS = { BUFFER: 1, FREE: 2, WRITE_BUFFER: 3, PIPELINE: 11, PASS: 12, USE_PIPELINE: 13, VERTICES: 15, INDICES: 16, DRAW: 17, DRAW_INDEXED: 18 };
+/** What is laid over the picture and has no shape here: the numbers of its pipelines (screens.blood, decals.blood, signs.blood). */
+export const LAID = { SCREEN_PIPELINE: 130, DECAL_PIPELINE: 271, SIGN_PIPELINE: 244 };
+const LAID_AS = { [LAID.SCREEN_PIPELINE]: 'what a monitor shows', [LAID.DECAL_PIPELINE]: 'marks that lie on things', [LAID.SIGN_PIPELINE]: 'signs' };
 /** Where the pipelines of cut-out pictures begin (cut.blood, season.blood), 20 numbers each, and how much higher those with painted light are. */
 export const CUTS = { CUT: 340, CUT_BOTH: 360, LEAVES: 460 }, OWN_LIGHT = 90000;
 const loose = (id) => Object.values(CUTS).some((n) => id % OWN_LIGHT >= n && id % OWN_LIGHT < n + 20);
@@ -16,7 +19,7 @@ export const WIDE = 320, HIGH = 180;
 
 /** Keeps the buffers that matter, and what the last picture drew. Hand over every stream, in order. */
 export class Reader {
-  constructor() { this.buffers = new Map(); this.pipelines = new Map(); this.draws = []; this.passed = new Map(); this.known = false; }
+  constructor() { this.buffers = new Map(); this.pipelines = new Map(); this.draws = []; this.passed = new Map(); this.laid = new Set(); this.known = false; }
   feed(stream) {
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
     let light = false, pipeline = 0, corners = 0, indices = 0, things = false, begun = false;
@@ -30,11 +33,12 @@ export class Reader {
       else if (op === OPS.PASS) {
         light = false;
         for (let i = 0; i < w[a]; i++) if (w[a + 2 + i * 8] === LIGHT) light = true;
-        if (light && !begun) { begun = this.known = true; this.draws = []; this.passed = new Map(); }
+        if (light && !begun) { begun = this.known = true; this.draws = []; this.passed = new Map(); this.laid = new Set(); }
         corners = indices = 0; things = false;
       } else if (op === OPS.USE_PIPELINE) pipeline = w[a];
       else if (op === OPS.VERTICES) { if (w[a] === 0) corners = w[a + 1]; if (w[a] === 1) things = w[a + 1] === THINGS; }
       else if (op === OPS.INDICES) indices = w[a];
+      else if (op === OPS.DRAW && light && LAID_AS[pipeline % OWN_LIGHT]) this.laid.add(LAID_AS[pipeline % OWN_LIGHT]);
       else if (op === OPS.DRAW_INDEXED && light && corners) {
         // glass hides nothing, and figures have corners of another form
         const how = this.pipelines.get(pipeline);

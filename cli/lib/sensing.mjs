@@ -51,7 +51,9 @@ export class Session {
     if (why) throw Object.assign(new Undone(`the game says after ${this.g.steps} steps: ${why}`, 'That sentence comes from the game (orc_problem). Mend what it names.'), { ends: true });
     for (const l of this.g.heard.split('\n')) {
       const w = l.split(' ');
-      if (['play', 'hold', 'note'].includes(w[0])) this.heard.push({ step: this.g.steps, name: w[1], loud: Number(w[2]), at: w.length >= 8 && !w[4].includes('=') ? w.slice(4, 7).map(Number) : null });
+      // a sound that is ended in the step in which it began was never heard
+      if (w[0] === 'hush') this.heard = this.heard.filter((h) => h.step !== this.g.steps || h.who !== w[1] || h.what !== 'play');
+      if (['play', 'hold', 'note'].includes(w[0])) this.heard.push({ step: this.g.steps, what: w[0], who: /(?:^| )who=(\d+)/.exec(l)?.[1], name: w[1], loud: Number(w[2]), at: w.length >= 8 && !w[4].includes('=') ? w.slice(4, 7).map(Number) : null });
     }
     if (this.heard.length > 4000) this.heard.splice(0, 2000);
   }
@@ -233,7 +235,7 @@ function gather(s, near) {
   if (dark) notSure.push(dark);
   if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
   const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
-  if (glass || own) notSure.push(`what isn't in this text at all: ${[glass && 'glass', own && `a crowd or something else with a painter of its own (${own})`].filter(Boolean).join(', ')}`);
+  if (glass || own || s.reader.laid.size) notSure.push(`what isn't in this text at all: ${[glass && 'glass', ...s.reader.laid, own && `a crowd or something else with a painter of its own (${own})`].filter(Boolean).join(', ')}`);
   return {
     game: s.g.about.name, step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
     screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: w.says.trim(), where: CORNER[w.corner] })),
