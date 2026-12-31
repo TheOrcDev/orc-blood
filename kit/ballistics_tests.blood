@@ -1,0 +1,69 @@
+namespace kit
+
+test "ballistics falls half the gravity in a second and drifts with the wind" {
+    let a = projectile(Vec3 {}, AHEAD.times(10.0), 0.0)
+    let b = a
+    a.drag = 0.0
+    for _ in 0..60u32 {
+        let _ = a.step(RIGHT.times(8.0), [])
+        let _ = b.step(RIGHT.times(8.0), [])
+    }
+    assert (a.at.y + 4.905).abs() < 0.01 && a.at.x == 0.0
+    assert b.at.x > 0.0 && b.at.z > a.at.z
+    assert near3(a.seen(0.0), a.prev_at) && near3(a.seen(1.0), a.at)
+}
+
+test "ballistics hits a thin wall once and finds the nearer ground" {
+    let wall = block(AHEAD.times(2.0), vec3(2.0, 2.0, 0.05))
+    for radius in [0.0f32, 0.02] {
+        let p = projectile(Vec3 {}, AHEAD.times(250.0), radius)
+        let .Some(hit) = p.step(Vec3 {}, [wall]) else { assert false ; return }
+        assert !p.alive && p.at == hit.at && hit.far < 2.0
+        assert p.step(Vec3 {}, [wall]).is_none()
+    }
+    let .Some(land) = heightfield(Vec3 {}, 1.0, 2, 2, [0.0, 1.0, 0.0, 1.0], Surface { tag: 9 }) else { assert false ; return }
+    let p = projectile(vec3(0.25, 2.0, 0.75), DOWN.times(180.0), 0.0)
+    let .Some(h) = p.step_on(Vec3 {}, [block(DOWN, vec3(3.0, 2.0, 3.0))], land) else { assert false ; return }
+    assert h.surface.tag == 9 && near(h.at.y, 0.25)
+}
+
+test "ballistics scales look with the lens and gives back all the sway" {
+    let a = kit.scope(70.0, 16.0)
+    let b = a
+    a.sway = 0.0
+    let (x, y) = (0.0f32, 0.0f32)
+    for i in 0..90u32 {
+        let held = i >= 40 && i < 65
+        let (dx, dy) = b.step(i < 80, held, 0.0, 0.0)
+        x += dx
+        y += dy
+        if i >= 10 && i < 80 { assert dx.abs() < 0.002 && dy.abs() < 0.002 }
+        let limit = if held && i >= 49 { b.sway * b.steady_scale } else { b.sway }
+        assert x.abs() <= limit + 0.000001 && y.abs() <= limit * 0.5 + 0.000001
+        if i == 9 { assert b.zoom == 1.0 && b.lens == 16.0 }
+        if i == 39 { assert x.abs() > b.sway * 0.5 }
+    }
+    assert near(x, 0.0) && near(y, 0.0) && b.zoom == 0.0
+    for _ in 0..10u32 { let _ = a.step(true, false, 0.0, 0.0) }
+    let (dx, dy) = a.step(true, false, 1.0, -1.0)
+    assert near(dx, degrees(8.0).tan() / degrees(35.0).tan()) && dy == -dx
+}
+
+test "ballistics handles bad numbers and the last step of life" {
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    let p = projectile(UP, bad, 0.1)
+    assert p.step(Vec3 {}, []).is_none() && !p.alive
+    let q = projectile(UP, RIGHT, std.f32.NAN)
+    q.life = 1
+    assert q.step(bad, []).is_none() && q.at.is_finite() && !q.alive
+    q.alive = true
+    q.life = 0
+    assert q.step(UP, []).is_none() && !q.alive && q.life == 0
+    let s = kit.scope(std.f32.INFINITY, std.f32.NAN)
+    s.sway = 3.0e38
+    s.zoom = std.f32.NAN
+    s.steady_scale = std.f32.INFINITY
+    let (dx, dy) = s.step(true, false, std.f32.NAN, std.f32.INFINITY)
+    assert dx.is_finite() && dy.is_finite() && s.lens.is_finite()
+    assert dx.abs() < 0.5 && dy.abs() < 0.5
+}
