@@ -42,10 +42,10 @@ struct HarmRoom {
 priv const TUSK: u32 = 40
 /// How a material takes harm, by its name. Hide and tusk have no pattern of their own, and burn unlike wood.
 fn harm_stuff(name: str) -> u32 {
-    // whole words: there is a horn in hawthorn_wood, fur in furniture and a cord in a record
+    // not anywhere in a word: there is a horn in hawthorn_wood, fur in furniture and a cord in a record
     let words = words_of(name)
-    if has_one(words, ["hide", "leather", "skin", "fur", "rope", "cord"]) { return kit.Stuff.Cloth.code() }
-    if has_one(words, ["tusk", "bone", "horn", "ivory", "antler"]) { return TUSK }
+    if has_one(words, ["hide", "leather", "skin", "fur", "rope", "cord"]) || ends_in(words, ["hide", "leather", "skin"]) { return kit.Stuff.Cloth.code() }
+    if has_one(words, ["tusk", "bone", "horn", "ivory", "antler", "whalebone", "jawbone", "backbone", "oxhorn", "bullhorn"]) || ends_in(words, ["tusk"]) { return TUSK }
     if has_one(words, ["reed", "straw", "thatch"]) { return kit.Stuff.Leaves.code() }
     // it was in the fire once already
     if has_one(words, ["clay", "pottery", "granite"]) { return kit.Stuff.Stone.code() }
@@ -63,6 +63,11 @@ priv fn words_of(name: str) -> Vec<str> {
     }
     if !one.is_empty() { all.push(one) }
     all
+}
+/// `cowhide`, `sheepskins`: endings that no other word has.
+priv fn ends_in(words: [str], of: [str]) -> bool {
+    for w in words { for o in of { if w.ends_with(o) || w.ends_with("${o}s") { return true } } }
+    false
 }
 priv fn has_one(words: [str], of: [str]) -> bool {
     for w in words { for o in of { if w == o || w == "${o}s" { return true } } }

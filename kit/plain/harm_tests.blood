@@ -222,8 +222,8 @@ test "a fire that has reached nothing yet has a reach below 0, and one of 0 is e
 }
 test "a word within another word is no material" {
     for wood in ["hawthorn_wood", "furniture_wood", "Record_Wood", "europe_wood", "claymore_wood", "strawberry_wood"] { assert harm_stuff(wood) == kit.Stuff.Wood.code() }
-    for hide in ["OxHide.002", "ox-hide", "hides", "bear skin", "Ropes3"] { assert harm_stuff(hide) == kit.Stuff.Cloth.code() }
-    for tusk in ["TuskLeft", "tusks", "whale_bone"] { assert harm_stuff(tusk) == TUSK }
+    for hide in ["OxHide.002", "ox-hide", "hides", "bear skin", "Ropes3", "cowhide_strap", "rawhide", "oxhide", "Sheepskins", "buckskin"] { assert harm_stuff(hide) == kit.Stuff.Cloth.code() }
+    for tusk in ["TuskLeft", "tusks", "whale_bone", "whalebone", "jawbone", "mammothtusk"] { assert harm_stuff(tusk) == TUSK }
 }
 test "a material's name says how it burns" {
     assert harm_stuff("Larch_Wood") == 4 && harm_stuff("iron.002") == 5 && harm_stuff("hide") == 11 && harm_stuff("tusk") == TUSK && harm_stuff("Material") == 0
