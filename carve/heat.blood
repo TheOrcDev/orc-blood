@@ -146,12 +146,14 @@ priv fn nearest_on(p: V3, a: V3, b: V3) -> V3 {
 
 /// How low the ribs hang at the place `p` of a backbone: straight down to the belly, and up again by a share of the half width in the middle between the two.
 priv fn ribs_at(h: Hollow, p: V3) -> f32 {
+    // counted, not added up: far from the middle of the world a small step could vanish in the rounding, and the way would have no end
     let step = 0.5 * h.cell
-    let (belly, half) = (p.y, 0.0f32)
-    while !is_open(h, at3(p.x, belly - step, p.z)) { belly -= step }
+    let (down, out): (u64, u64) = (0, 0)
+    while down < 2 * h.ny && !is_open(h, at3(p.x, p.y - (down + 1).to_f32() * step, p.z)) { down += 1 }
+    let belly = p.y - down.to_f32() * step
     let mid = 0.5 * (p.y + belly)
-    while !is_open(h, at3(p.x + half + step, mid, p.z)) && !is_open(h, at3(p.x - half - step, mid, p.z)) { half += step }
-    low(p.y, belly + BRISKET * half)
+    while out < 2 * h.nx && !is_open(h, at3(p.x + (out + 1).to_f32() * step, mid, p.z)) && !is_open(h, at3(p.x - (out + 1).to_f32() * step, mid, p.z)) { out += 1 }
+    low(p.y, belly + BRISKET * out.to_f32() * step)
 }
 /// The place of a bone that is nearest to the skin at `p`, or none where this bone holds nothing. `ribs`: how low they hang at both its ends.
 priv fn nearest_of(p: V3, b: Bone, part: Part, ribs: (f32, f32)) -> Option<V3> {

@@ -409,8 +409,8 @@ priv fn quartered(p: V3, quarter: u64) -> V3 {
     match quarter { 1 => at3(p.z, p.y, -p.x), 2 => at3(-p.x, p.y, -p.z), 3 => at3(-p.z, p.y, p.x), _ => p }
 }
 
-/// What each bone of a body whose back lies is to the skin; nothing for all others, whose skin is found by the nearest bone. A shoulder blade lies on the bone of the back that its leg hangs on, or on the one before if that is the last:
-/// the chest is only the end of the back.
+/// What each bone of a body whose back lies is to the skin; nothing for all others, whose skin is found by the nearest bone. A shoulder blade lies on the bone of the back that its leg
+/// hangs on, or on the one before if that is the last: the chest is only the end of the back.
 priv fn parts_of(r: Rig) -> Vec<Part> {
     if r.upright || !(r.rows.any { row => row.does == .Back }) { return [] }
     let parts = Vec.filled<Part>(r.bones.len(), .Plain)

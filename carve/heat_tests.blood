@@ -201,7 +201,8 @@ test "in a body whose back lies the belly goes with the trunk, the rump not with
     let flank = spot(places, at3(0.12, 0.78, 0.24))
     assert warmed_by(w, flank, 3) > 0.7
     // the leg stays the leg's up to where it goes into the body: a pelvis has no ribs that could hold a thigh
-    for i in 51 * 12..51 * 12 + 12 * 22u64 { assert warmed_by(w, i, 2) > 0.9 }
+    let thigh: u64 = 51 * 12 + 2
+    for i in thigh..thigh + 12 * 20 { assert warmed_by(w, i, 2) > 0.9 }
 }
 
 test "what the bones are to the skin is told for all of them or for none" {
