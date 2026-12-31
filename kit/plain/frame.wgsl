@@ -42,6 +42,9 @@ struct Frame {
   eye: vec4f,
   // shadows of clouds: how far their pattern has moved, how many clouds go on a metre, how dark they are, 0 for none (air.wgsl)
   drift: vec4f,
+  // the game's own sky: how much of it, how turned, how bright, how much of its height a radian takes; then sixteen colours of its air, once
+  // round the horizon (air.wgsl, painted_sky.wgsl)
+  painted: array<vec4f, 17>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
