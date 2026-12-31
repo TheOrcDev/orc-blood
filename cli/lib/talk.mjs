@@ -51,9 +51,11 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
     if (p.why) throw stopped(p.why, p.by === 'hand' ? 'Look at the gateway\'s own page, and write: orc talk try --price IN,OUT, in dollars for a million tokens.' : 'Look at its list of models. The name stands behind the first / in talk/settings.json.');
     plans.push({ v, ...p, ...forecast(p) });
   }
-  const limit = purse.limit(), spent = purse.spent(), usual = plans.reduce((n, p) => n + p.usual, 0), most = plans.reduce((n, p) => n + p.most, 0), told = [
+  let limit, spent;
+  try { limit = purse.limit(); spent = purse.spent(); } catch { throw stopped('the book of voices can\'t be read, so nothing is asked', `Look into ${folder}.`); }
+  const usual = plans.reduce((n, p) => n + p.usual, 0), most = plans.reduce((n, p) => n + p.most, 0), told = [
     ...plans.map((p) => `${p.v.name}: ${p.price[0]} dollars for a million tokens in, ${p.price[1]} out (${p.from})`),
-    ...(plans.length ? [`Trying costs about ${money(usual)}. At the very worst ${money(most)}, if a model minds no limit at all; then it is refused.`] : []),
+    ...(plans.length ? [`Trying costs about ${money(usual)}. At the very worst ${money(most)}, if a model minds no limit at all; then it is refused.${spent + most > limit ? ` That worst case alone could go past your limit of ${limit} dollars for today: only a yes to this allows it.` : ''}`] : []),
     `Then this game may speak with ${paid.map((v) => v.name).join(' and ')} on this computer, for at most ${limit} dollars a day with all your games together (${spent.toFixed(4)} today so far). What a player types goes to that gateway.`];
   if (plans.length && spent + usual > limit) throw stopped(`today's limit of ${limit} dollars leaves no room for it`, 'Tomorrow there is room again, or: orc talk limit DOLLARS');
   if (!named.yes) {
@@ -64,8 +66,8 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
   }
   const lines = named.yes || !input.isTTY ? told : [], tried = [];
   for (const { v, ...p } of plans) {
-    const r = await tryVoice(v, keysOf(v, v.id, folder), p, { book: (d) => purse.more(d) });
-    if (!r.ok) return { verdict: 'fail', lines, spent: r.dollars, problems: [{ where: v.name, what: `it can't speak: ${WHYS[r.why]}`, fix: r.why === 'key' ? `Look at the key at the gateway, and run: orc talk key ${v.id}` : r.why === 'limit' || r.why === 'refused' ? 'Take another model.' : 'Try again a little later.' }] };
+    const r = await tryVoice(v, keysOf(v, v.id, folder), p, { take: (d) => purse.take(d), more: (d) => purse.more(d) });
+    if (!r.ok) return { verdict: 'fail', lines, spent: r.dollars, problems: [{ where: v.name, what: `it can't speak: ${WHYS[r.why]}`, fix: r.why === 'key' ? `Look at the key at the gateway, and run: orc talk key ${v.id}` : r.why === 'limit' || r.why === 'refused' ? 'Take another model.' : r.why === 'dear' ? 'Look at the gateway\'s own page for the price, and write: orc talk try --price IN,OUT' : r.why === 'day' ? 'Tomorrow there is room again, or: orc talk limit DOLLARS' : 'Try again a little later.' }] };
     keepKnown(v.name, r.what, folder);
     const ms = r.what.ms, each1 = r.answers.reduce((n, a) => n + a.dollars, 0) / r.answers.length;
     tried.push({ voice: v.name, ...r.what, dollars: r.dollars, answers: r.answers });
@@ -73,7 +75,7 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
     if (ms.at(-1) > 4000) lines.push('  That is slow: a call is given up after 5 s, and then the reserve or the written line speaks.');
   }
   letGame(game, settings, folder);
-  return { verdict: 'pass', lines: [...lines, 'This game may speak with it now: orc open'], tried, unchecked: ['whether the gateway charges what its list says: look at its own page now and then'] };
+  return { verdict: 'pass', lines: [...lines, 'This game may speak with it now: orc open. If that runs already, begin it anew.'], tried, unchecked: ['whether the gateway charges what its list says: look at its own page now and then'] };
 }
 /** One line from whoever sits there, without showing it; or the next line of what is handed in. */
 async function hidden(what, input, out) {

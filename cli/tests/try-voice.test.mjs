@@ -50,8 +50,9 @@ test('the price comes from the gateway\'s own list, without a key, or it isn\'t 
   assert.ok(g.seen.every((s) => !s.head.authorization && !s.head.cookie));
   for (const [name, why] of [['neon/nobody', /no model called nobody/], ['neon/constructor', /no model/], ['neon/free', /no price/], ['openai/m', /no price list/], ['anthropic/m', /no price list/]]) assert.match((await priceOf(voiceOf(name), g.address)).why, why, name);
   assert.match((await priceOf(voiceOf('neon/m'), 'http://127.0.0.1:1')).why, /can't be read/);
+  assert.match((await priceOf(voiceOf('neon/m'), 'http://example.com')).why, /isn't on this computer/);
   assert.deepEqual(readPrice('1.40, 4.40'), [1.4, 4.4]);
-  for (const bad of ['', '1', '0,4', '1,2,3', '-1,2', 'a,b', '1,Infinity', '1,99999']) assert.equal(readPrice(bad), null, bad);
+  for (const bad of ['', '1', '0,4', '0.0000000001,0.0000000001', '0.0009,1', '1,2,3', '-1,2', 'a,b', '1,Infinity', '1,99999']) assert.equal(readPrice(bad), null, bad);
 });
 test('it finds the setting with the least thinking and the room an answer needs', async (t) => {
   for (const [how, extra, most, calls] of [
@@ -60,10 +61,12 @@ test('it finds the setting with the least thinking and the room an answer needs'
     [{ refuses: ['none', 'low'] }, {}, 160, 6],
     [{ refuses: ['none'], thinks: 300 }, { reasoning_effort: 'low' }, 700, 6],
   ]) {
-    const g = await standIn(t, model(how)), booked = [], r = await tryVoice(voiceOf('neon/m', g.address), NEON, PRICE, { book: (d) => { booked.push(d); return true; } });
+    const g = await standIn(t, model(how)), booked = [], over = [], r = await tryVoice(voiceOf('neon/m', g.address), NEON, PRICE, { take: (d) => { booked.push(d); return true; }, more: (d) => { over.push(d); return true; } });
     assert.ok(r.ok, r.why);
     assert.deepEqual([r.what.extra, r.what.most, r.what.holds, g.calls(), r.answers.length], [extra, most, true, calls, 3], JSON.stringify(how));
-    assert.ok(Math.abs(booked.reduce((a, b) => a + b, 0) - r.dollars) < 1e-9);
+    // each call was booked before it was made, for more than it cost
+    assert.deepEqual([booked.length, over.length], [calls, 0]);
+    assert.ok(booked.reduce((a, b) => a + b, 0) > r.dollars);
     const f = forecast(PRICE);
     assert.ok(r.dollars < f.most && f.usual < f.most);
   }
@@ -76,6 +79,15 @@ test('a model that minds no limit is refused after its first answer, and within 
   const later = await standIn(t, (b) => (/round table/.test(b.messages[1].content) ? chat('', 40) : chat('On and on.', 1000))), l = await tryVoice(voiceOf('neon/m', later.address), NEON, PRICE);
   assert.deepEqual([l.ok, l.why, later.calls()], [false, 'limit', 2]);
   assert.ok(l.dollars <= forecast(PRICE).most);
+  // or hides it behind an answer with nothing in it
+  const hidden = await standIn(t, (b) => (/round table/.test(b.messages[1].content) ? chat('', 40) : b.max_tokens === 160 ? chat('', 1000) : chat('Morning.', 20))), h = await tryVoice(voiceOf('neon/m', hidden.address), NEON, PRICE);
+  assert.deepEqual([h.ok, h.why, hidden.calls()], [false, 'limit', 2]);
+  assert.ok(h.dollars <= forecast(PRICE).most);
+});
+test('an answer that is dearer than its length allows ends the trial at once, and all of it is written down', async (t) => {
+  const over = [], g = await standIn(t, () => [200, { choices: [{ message: { content: 'Morning.' } }], usage: { prompt_tokens: 100, completion_tokens: 15, cost: 0.5 } }]), r = await tryVoice(voiceOf('openrouter/m', g.address), { OPENROUTER_API_KEY: KEY }, PRICE, { more: (d) => { over.push(d); return true; } });
+  assert.deepEqual([r.ok, r.why, g.calls(), over.length], [false, 'dear', 1, 1]);
+  assert.ok(over[0] > 0.499 && over[0] < 0.5);
 });
 test('whatever fails, it stops, and says it in a word', async (t) => {
   for (const [how, why, calls] of [[() => [401], 'key', 1], [() => [429], 'full', 1], [() => [500], 'broken', 1], [() => [400], 'refused', 3], [() => [200, { choices: [] }], 'broken', 1]]) {
@@ -83,7 +95,10 @@ test('whatever fails, it stops, and says it in a word', async (t) => {
     assert.deepEqual([r.ok, r.why, g.calls()], [false, why, calls]);
   }
   const g = await standIn(t, model());
-  assert.equal((await tryVoice(voiceOf('neon/m', g.address), NEON, PRICE, { book: () => false })).why, 'book');
+  assert.equal((await tryVoice(voiceOf('neon/m', g.address), NEON, PRICE, { take: () => false })).why, 'day');
+  assert.equal(g.calls(), 0);
+  const dear = await standIn(t, () => chat('', 1000));
+  assert.equal((await tryVoice(voiceOf('neon/m', dear.address), NEON, PRICE, { more: () => false })).why, 'book');
 });
 
 /** The command itself, in a game's folder, as an agent calls it: nobody sits at a terminal. */
@@ -113,6 +128,20 @@ test('without a yes nothing is asked and nothing spent; with it the game may spe
   assert.equal((await orc(other, mine, g.address, 'talk', 'try', '--yes')).json.verdict, 'pass');
   assert.deepEqual([g.calls(), voiceIn(other, { folder: mine }).ready], [4, true]);
   for (const r of [asked, done]) assert.ok(!r.all.includes(KEY));
+});
+test('several at once hold the limit of the day together', async (t) => {
+  const g = await standIn(t, model()), mine = folder(), games = Array.from({ length: 6 }, () => gameWith({ voice: 'neon/m' })), purse = new Purse(mine);
+  keepKeys('neon', NEON, mine);
+  purse.setLimit(0.01);
+  const all = await Promise.all(games.map((game) => orc(game, mine, g.address, 'talk', 'try', '--yes')));
+  assert.ok(purse.spent() <= 0.01 && purse.spent() > 0, `${purse.spent()}`);
+  assert.ok(all.some((r) => r.json.verdict !== 'pass') && all.every((r) => r.json.verdict === 'pass' || /leaves no room/.test(r.json.problems[0].what)), JSON.stringify(all.map((r) => r.json.problems)));
+  // a book that can't be read: a sentence, and nobody is asked
+  const calls = g.calls();
+  fs.writeFileSync(path.join(mine, 'limit.json'), 'null');
+  const broken = await orc(gameWith({ voice: 'neon/other' }), mine, g.address, 'talk', 'try', '--yes', '--price', '1,4');
+  assert.deepEqual([broken.code, g.calls()], [2, calls]);
+  assert.match(broken.json.problems[0].what, /book of voices can't be read/);
 });
 test('a limit without room for it, and a price by hand where there is no list', async (t) => {
   const g = await standIn(t, (b) => model()({ ...b, max_tokens: b.max_completion_tokens })), mine = folder(), game = gameWith({ voice: 'openai/m' });

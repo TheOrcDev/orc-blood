@@ -2,7 +2,7 @@
 // worst, and asks. Then it finds out what no page of a gateway says for sure: whether the limit for an answer holds back a
 // model's thinking, too, how long an answer takes, and which setting keeps the thinking short.
 import { check, prompt, spoken } from './cards.mjs';
-import { ask, cost, worst } from './gateways.mjs';
+import { LOCAL, ask, cost, read, worst } from './gateways.mjs';
 
 /** Price lists that everybody may read, without a key. Nothing is sent along but the address. */
 const LISTS = {
@@ -13,19 +13,22 @@ const LISTS = {
 const own = (all, k) => (all && Object.hasOwn(all, k) ? all[k] : null);
 /** Tokens of an answer when nobody knows how many a model may give at most. */
 const UNKNOWN = 131072;
-const good = (p) => Array.isArray(p) && p.length === 2 && p.every((x) => Number.isFinite(x) && x > 0 && x < 10000);
+/** Between a thousandth of a dollar and ten thousand for a million tokens: anything else is a slip, or no price. */
+const good = (p) => Array.isArray(p) && p.length === 2 && p.every((x) => Number.isFinite(x) && x >= 0.001 && x < 10000);
 
 /** What the gateway's own list says of a model: { price: [in, out] for a million tokens, out, from }, or { why }. */
 export async function priceOf(v, instead = null) {
   const list = own(LISTS, v.id);
   if (!list) return { why: `${v.id} has no price list that can be read without a key`, by: 'hand' };
+  if (instead && !LOCAL.test(`${instead}/`)) return { why: 'the stand-in isn\'t on this computer' };
   try {
     const r = await fetch(instead ? `${instead}/prices/${v.id}` : list.at, { redirect: 'error', signal: AbortSignal.timeout(20000) });
     if (!r.ok) return { why: `the price list of ${v.id} doesn't come (${r.status})`, by: 'hand' };
-    const x = list.of(await r.json(), v.model);
+    const x = list.of(await read(r), v.model);
     if (!x) return { why: `${v.id} has no model called ${v.model}` };
-    if (!good(x.price)) return { why: `the list of ${v.id} has no price for ${v.model}, or says it costs nothing`, by: 'hand' };
-    return { price: x.price.map((p) => Number(p.toFixed(6))), out: Number.isInteger(x.out) && x.out > 0 ? x.out : UNKNOWN, from: list.at };
+    const price = x.price.map((p) => (Number.isFinite(p) ? Number(p.toFixed(6)) : NaN));
+    if (!good(price)) return { why: `the list of ${v.id} has no price for ${v.model}, or says it costs nothing`, by: 'hand' };
+    return { price, out: Number.isInteger(x.out) && x.out > 0 ? x.out : UNKNOWN, from: list.at };
   } catch { return { why: `the price list of ${v.id} can't be read`, by: 'hand' }; }
 }
 /** "1.40,4.40": dollars for a million tokens in and out, as the gateway's page has it. */
@@ -44,17 +47,28 @@ const bytes = (x) => Buffer.byteLength(x.system + x.said);
 export function forecast({ price, out }) {
   return { usual: worst(price, SMALL, bytes(HARD)) + worst(price, PLAIN, bytes(TALK)) * 3, most: worst(price, SMALL, bytes(HARD)) * 3 + worst(price, THINKS, bytes(TALK)) * 6 + worst(price, out, bytes(HARD)) };
 }
-/** Tries one voice: { ok, what: { price, most, extra, holds, on, from, ms }, dollars, answers, why }. `book(dollars)` is told each call's cost. */
-export async function tryVoice(v, keys, { price, from }, { book = () => true, now = Date.now(), wait = 20000 } = {}) {
+/** Tries one voice: { ok, what: { price, most, extra, holds, on, from, ms }, dollars, answers, why }. `take(dollars)` books the most that a call may cost
+ *  before it is made, and says no when the day has no room for it; `more(dollars)` is what one cost above that. After such a one nothing is asked any more. */
+export async function tryVoice(v, keys, { price, from }, { take = () => true, more = () => true, now = Date.now(), wait = 20000 } = {}) {
   let dollars = 0;
-  const one = async (question, most, extra) => { const a = await ask(v, keys, { ...question, most, extra }, { wait }), d = v.free ? 0 : cost(price, a); dollars += d; if (d && !book(d)) a.why = 'book'; return a; };
-  const no = (why, more = {}) => ({ ok: false, why, dollars, ...more });
+  const one = async (question, most, extra) => {
+    const may = worst(price, most, bytes(question));
+    if (!take(may)) return { why: 'day' };
+    const a = await ask(v, keys, { ...question, most, extra }, { wait }), d = cost(price, a);
+    dollars += d;
+    if (d > may && !more(d - may)) return { ...a, why: 'book' };
+    // before anything else, also for an answer with nothing in it: longer than it may be, or dearer than it can be
+    if (a.out > most + MORE) return { ...a, why: 'limit' };
+    if (d > may) return { ...a, why: 'dear' };
+    return a;
+  };
+  const no = (why, rest = {}) => ({ ok: false, why, dollars, ...rest });
+  if (v.free) throw Error('a voice that costs nothing needs no trial');
   let extra = null;
   for (const e of EXTRAS[v.speaks]) {
     const a = await one(HARD, SMALL, e);
     if (a.why === 'refused') continue;
-    if (a.why && a.why !== 'empty') return no(a.why);
-    if (a.out > SMALL + MORE) return no('limit', { out: a.out });
+    if (a.why && a.why !== 'empty') return no(a.why, { out: a.out });
     extra = e;
     break;
   }
@@ -64,12 +78,11 @@ export async function tryVoice(v, keys, { price, from }, { book = () => true, no
   for (let n = 0; n < 6 && answers.length < 3; n++) {
     const a = await one(TALK, most, extra);
     if (a.why === 'empty' && most === PLAIN) { most = THINKS; answers.length = 0; continue; }      // it thought until nothing was left
-    if (a.why) return no(a.why);
-    if (a.out > most + MORE) return no('limit', { out: a.out });
+    if (a.why) return no(a.why, { out: a.out });
     const text = spoken(a.text);
-    answers.push({ text, ms: a.ms, dollars: v.free ? 0 : cost(price, a), bad: check(text, MILLER, MILLER.moments.greet) });
+    answers.push({ text, ms: a.ms, dollars: cost(price, a), bad: check(text, MILLER, MILLER.moments.greet) });
   }
   const ms = answers.map((a) => a.ms).sort((a, b) => a - b);
   return { ok: true, dollars, answers, what: { price, most, extra, holds: true, on: new Date(now).toISOString().slice(0, 10), from, ms } };
 }
-export const WHYS = { key: 'the gateway doesn\'t take the key', full: 'the gateway says that it is too much, or that there is no money left there', refused: 'the gateway doesn\'t know this model, or takes no such request', slow: 'no answer in 20 seconds', broken: 'the gateway failed, or didn\'t say what it counted', leak: 'an answer had a key in it', empty: 'only empty answers came', limit: 'the model minds no limit: it went on past it, so nobody could say beforehand what an answer costs', book: 'the cost can\'t be written into your book' };
+export const WHYS = { key: 'the gateway doesn\'t take the key', full: 'the gateway says that it is too much, or that there is no money left there', refused: 'the gateway doesn\'t know this model, or takes no such request', slow: 'no answer in 20 seconds', broken: 'the gateway failed, or didn\'t say what it counted', leak: 'an answer had a key in it', empty: 'only empty answers came', limit: 'the model minds no limit: it went on past it, so nobody could say beforehand what an answer costs', dear: 'an answer cost more than its length and the price allow, so the price isn\'t the right one', day: 'your limit for today leaves no room for the next question', book: 'the cost can\'t be written into your book' };
