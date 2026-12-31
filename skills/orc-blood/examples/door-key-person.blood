@@ -25,7 +25,8 @@ pub struct Play {
     level: Vec<kit.Solid>
     door: kit.HingeDoor
     osk: kit.Talk
-    focus: kit.Focus = kit.focus()
+    /// Not wider than what a phone held upright shows.
+    focus: kit.Focus = kit.focus().within(kit.degrees(18.0))
     lifted: bool = false
     has_key: bool = false
     note: str = "There has to be a way down to the wine."
@@ -95,7 +96,7 @@ impl kit.Game for Play {
         if g.osk.is_open() {
             // also while one looks elsewhere
             if i.pressed(LEAVE) { g.osk.end() ; g.note = "" }
-            if i.pressed(ASK) && !g.osk.waiting() { g.osk.ask("key", "Where is the key to that door?", "Under the cup. Mind the third step.") ; g.note = "" }
+            else if i.pressed(ASK) && !g.osk.waiting() { g.osk.ask("key", "Where is the key to that door?", "Under the cup. Mind the third step.") ; g.note = "" }
         }
         g.osk.step()
         if g.osk.says() is .Some(line) { g.note = line }
@@ -128,15 +129,18 @@ impl kit.Game for Play {
         g.osk.save("osk", mut s)
         s.flag("lifted", g.lifted) ; s.flag("has_key", g.has_key)
         s.place("hero", g.hero.at) ; s.number("yaw", g.eyes.yaw) ; s.number("tilt", g.eyes.tilt)
+        s.text("note", g.note)
     }
     fn load(mut g: Self, s: kit.Saved) -> bool {
         g.door.load("door", s)
         g.osk.load("osk", s)
         g.lifted = s.flag("lifted") ?? false
         g.has_key = s.flag("has_key") ?? false
-        if s.place("hero", 10.0) is .Some(at) { g.hero = kit.walker(at) ; g.level[DOOR] = g.door.solid() ; g.eyes.jump_to(g.hero, g.level) }
+        g.note = s.text("note", 600) ?? ""
+        // the way they look first: `jump_to` puts the camera there at once
         g.eyes.yaw = s.number("yaw", -1000.0, 1000.0) ?? 0.0
         g.eyes.tilt = s.number("tilt", -1.2, 1.2) ?? 0.0
+        if s.place("hero", 10.0) is .Some(at) { g.hero = kit.walker(at) ; g.level[DOOR] = g.door.solid() ; g.eyes.jump_to(g.hero, g.level) }
         g.looks()
         true
     }
