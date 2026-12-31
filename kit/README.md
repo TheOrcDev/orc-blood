@@ -340,13 +340,15 @@ Two kinds of files in `talk/`, beside `game/`. They never go into the game, its 
 - `orc check` reads the cards, and looks whether every moment that your kept plays ask for is on them.
 - An answer that is too long, has stage directions, an address or a forbidden word, or falls out of its role is thrown away and asked for once more, and then the written line is said. No filter finds everything: what may never happen must not hang on it.
 
-**What a person has to do, and no agent for them:** make a key at the gateway, best one for this alone with a limit of its own and no automatic refill, and then, in a terminal:
+**What a person has to do, and no agent for them:** it is their key and their money. An agent asks before it runs `orc talk try --yes` or `orc talk limit`, shows the two sums that `orc talk try` names, the usual one and the very worst, and waits for the answer. It never gives that yes by itself.
+
+The person makes a key at the gateway, best one for this alone with a limit of its own and no automatic refill. Then, in a terminal:
 ```sh
 orc talk key neon      # asks for it, shows nothing and keeps it outside every game
 orc talk try           # says what trying costs, asks, and then says price, speed and whether the limit for an answer holds
 orc open               # and now they talk; each answer's cost stands in the terminal
 ```
-- `orc talk` shows what is missing. All games together may spend 1 dollar a day on voices; `orc talk limit 3` changes that. The dearest possible answer is counted before it is asked for, two calls at most for one question, and in doubt nobody is asked and the written line is said.
+- `orc talk` shows what is missing. All games together may spend 1 dollar a day on voices; `orc talk limit 3` changes that. The dearest possible answer is counted before it is asked for, two calls at most for one question, and in doubt nobody is asked and the written line is said. Every question carries the limit for its answer. A model that goes past it is cut off and not asked again; it then counts as much as it can have cost at most, for some gateways go on charging after one hangs up. That can be more than your limit for the day, and then no voice that costs money is asked any more that day.
 - Never ask a person for their key, never write one into a file of the game, and never behind a command.
 - A game from somebody else can't use your key before you said yes to it with `orc talk try`. It is asked anew when its voice changes, and when another folder takes its place. The yes holds for the folder: if you bring somebody else's changes into it, look at them first.
 - What a player types goes to the gateway and the maker of the model, and some keep it for up to 30 days. Say so before somebody else plays, say that an AI speaks (in the EU that is a duty), and look whether their terms allow your players' age. Gemini's don't allow a game that people under 18 are likely to play. Cloudflare keeps talks in its logs; orc asks it with each question not to.

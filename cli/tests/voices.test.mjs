@@ -47,16 +47,17 @@ const q = { system: 'You are a baker.', said: '<player>Hello</player>', most: 10
 // --- the adapters ---
 test('each gateway gets the form it speaks, its key where it belongs, and nothing that a model\'s settings smuggle in', async (t) => {
   const g = await standIn(t, (id) => [200, id === 'anthropic' ? { content: [{ type: 'thinking', thinking: 'hm' }, { type: 'text', text: 'Morning.' }], usage: { input_tokens: 20, output_tokens: 5, cache_creation_input_tokens: 3 } } : chat([{ type: 'reasoning', text: 'hm' }, { type: 'text', text: 'Morning.' }], { prompt_tokens: 23, completion_tokens: 5, cost: 0.001 })]);
-  const extra = { reasoning_effort: 'low', model: 'dear', max_tokens: 99999, max_completion_tokens: 99999, messages: [], system: 'x', tools: [{}], stream: true };
+  const extra = { reasoning_effort: 'low', model: 'dear', max_tokens: 99999, max_completion_tokens: 99999, messages: [], system: 'x', tools: [{}], stream: false };
   for (const id of Object.keys(GATEWAYS)) {
     const r = await ask(voiceOf(`${id}/a/model:7b`, g.address), KEYS, { ...q, extra }), { url, head, body } = g.seen.at(-1);
     assert.deepEqual([r.text, r.in, r.out, r.why], ['Morning.', 23, 5, undefined], id);
     const claude = id === 'anthropic', { most = 'max_tokens', free } = GATEWAYS[id];
     assert.equal(url, `/${id}/${claude ? 'messages' : 'chat/completions'}`);
     assert.equal(claude ? head['x-api-key'] : head.authorization, free ? undefined : claude ? KEY : `Bearer ${KEY}`, id);
-    assert.deepEqual(Object.keys(body).filter((k) => !['model', 'messages', 'reasoning_effort', most, ...(claude ? ['system'] : []), ...(id === 'openai' ? ['store'] : [])].includes(k)), [], id);
+    assert.deepEqual(Object.keys(body).filter((k) => !['model', 'messages', 'reasoning_effort', 'stream', ...(claude ? [] : ['stream_options']), most, ...(claude ? ['system'] : []), ...(id === 'openai' ? ['store'] : [])].includes(k)), [], id);
     assert.deepEqual([body.model, body[most], body.messages.at(-1)], ['a/model:7b', 100, { role: 'user', content: q.said }], id);
     assert.ok(!JSON.stringify([url, body]).includes(KEY));
+    assert.equal(body.stream, true);
   }
   assert.equal(g.seen.find((s) => s.id === 'cloudflare').head['cf-aig-collect-log-payload'], 'false');
   assert.equal(g.seen.find((s) => s.id === 'openai').body.store, false);
@@ -73,6 +74,58 @@ test('what goes wrong becomes one of our own words, and what came with it is cou
   }
   how = [200, chat('', { prompt_tokens: 20, completion_tokens: 100 })];
   assert.deepEqual([(await ask(v, KEYS, q)).out, (await ask(v, KEYS, q)).why], [100, 'empty']);
+});
+/** An answer bit by bit, as each form has it. `pieces`: texts, or { think } for thoughts. `endless`: it goes on until the other side hangs up. */
+const bits = (id, pieces, { usage = [200, 10], endless = false, end = true } = {}) => async (a) => {
+  const claude = id === 'anthropic', say = (j) => a.write(`${claude ? `event: ${j.type}\n` : ''}data: ${JSON.stringify(j)}\n\n`);
+  a.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+  const one = (p) => say(claude ? { type: 'content_block_delta', delta: typeof p === 'string' ? { type: 'text_delta', text: p } : { type: 'thinking_delta', thinking: p.think } } : { choices: [{ delta: typeof p === 'string' ? { content: p } : { reasoning_content: p.think } }] });
+  if (claude) say({ type: 'message_start', message: { content: [], usage: { input_tokens: usage[0], output_tokens: 1 } } });
+  let gone = false;
+  a.on('close', () => { gone = true; });
+  for (const p of pieces) one(p);
+  while (endless && !gone) { for (let i = 0; i < 20; i++) one(pieces.at(-1)); await new Promise((ok) => { setTimeout(ok, 5); }); }
+  if (gone) return;
+  if (end) { if (claude) { say({ type: 'message_delta', delta: {}, usage: { output_tokens: usage[1] } }); say({ type: 'message_stop' }); } else { say({ choices: [{ delta: {}, finish_reason: 'stop' }] }); say({ choices: [], usage: { prompt_tokens: usage[0], completion_tokens: usage[1] } }); a.write('data: [DONE]\n\n'); } }
+  a.end();
+};
+test('an answer comes bit by bit, and one that goes past its limit is cut off at once', async (t) => {
+  let how, closed = 0;
+  const s = http.createServer(async (r, a) => { for await (const _ of r) { /* all of it */ } a.on('close', () => { if (!a.writableFinished) closed += 1; }); await how(a); });
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  for (const id of ['openai', 'anthropic']) {
+    const v = voiceOf(`${id}/m`, `http://127.0.0.1:${s.address().port}`), go = (most = 100) => ask(v, KEYS, { ...q, most }, { wait: 4000 });
+    how = bits(id, [{ think: 'hm' }, 'One lo', 'af, für ', 'dich.']);
+    assert.deepEqual((({ text, in: i, out, why }) => [text, i, out, why])(await go()), ['One loaf, für dich.', 200, 10, undefined], id);
+    how = bits(id, ['Half an ans'], { end: false });
+    assert.equal((await go()).why, 'broken', `${id}: a line that breaks off is no answer`);
+    for (const piece of ['on and on ', { think: 'and on and on ' }]) {
+      how = bits(id, [piece], { endless: true });
+      closed = 0;
+      const from = performance.now(), r = await go(40);
+      assert.deepEqual([r.why, r.cut, r.text], ['endless', true, undefined], id);
+      assert.ok(performance.now() - from < 2000, 'long before its time is over');
+      for (let i = 0; i < 50 && !closed; i++) await new Promise((ok) => { setTimeout(ok, 20); });
+      assert.equal(closed, 1, 'and the line is hung up');
+      // nobody knows what is charged after that, so it counts as much as it can have cost
+      assert.equal(cost([1, 4], r, { bytes: 100, out: 1000 }), worst([1, 4], 1000, 100));
+    }
+  }
+});
+test('a voice that is cut off in play counts in full, isn\'t asked again, and the day is over when its limit is', async (t) => {
+  const s = http.createServer(async (r, a) => { for await (const _ of r) { /* all of it */ } asked += 1; await bits('openai', ['on and on '], { endless: true })(a); }), mine = folder(), purse = new Purse(mine);
+  let asked = 0;
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  const { door } = doorOf(`http://127.0.0.1:${s.address().port}`, { settings: { reserve: null }, known: { 'neon/a': { ...TRIED, out: 300000 } } });
+  door.purse = purse;
+  const r = await door.answer(said());
+  assert.deepEqual([r.why, asked], ['endless', 1]);
+  assert.ok(purse.spent() > 1.2 && Math.abs(purse.spent() - r.calls[0].dollars) < 2e-6, `${purse.spent()}: all that it can have cost, above the dollar of the day`);
+  assert.equal((await door.answer(said())).why, 'untried');
+  assert.equal(purse.take(0.0001), false);
+  assert.equal(asked, 1);
 });
 test('a key goes only to its own gateway, over https, and no gateway is one that a game names', () => {
   const neon = GATEWAYS.neon, to = (at) => way(neon, { NEON_AI_GATEWAY_TOKEN: KEY, NEON_AI_GATEWAY_BASE_URL: at });

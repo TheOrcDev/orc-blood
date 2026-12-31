@@ -51,14 +51,30 @@ const FORMS = {
   chat: {
     path: '/chat/completions',
     head: (token) => (token ? { authorization: `Bearer ${token}` } : {}),
-    body: (v, q) => ({ ...thinks(q.extra), ...v.also, model: v.model, [v.most ?? 'max_tokens']: q.most, messages: [{ role: 'system', content: q.system }, { role: 'user', content: q.said }] }),
+    body: (v, q) => ({ ...thinks(q.extra), ...v.also, stream: true, stream_options: { include_usage: true }, model: v.model, [v.most ?? 'max_tokens']: q.most, messages: [{ role: 'system', content: q.system }, { role: 'user', content: q.said }] }),
     read: (j) => ({ text: words(j.choices?.[0]?.message?.content), in: j.usage?.prompt_tokens, out: j.usage?.completion_tokens, dollars: j.usage?.cost, failed: !!(j.error || j.choices?.[0]?.error) }),
+    // one piece of an answer that comes bit by bit: `thought` is what one sees of the thinking
+    piece: (j, a) => {
+      const c = j.choices?.[0], d = c?.delta ?? {};
+      a.text += words(d.content);
+      a.thought += [d.reasoning, d.reasoning_content, d.thinking].find((x) => typeof x === 'string')?.length ?? 0;
+      if (j.usage) Object.assign(a, { in: j.usage.prompt_tokens, out: j.usage.completion_tokens, dollars: j.usage.cost });
+      if (j.error || c?.error) a.failed = true;
+      if (c?.finish_reason) a.ended = true;
+    },
   },
   messages: {
     path: '/messages',
     head: (token) => ({ 'x-api-key': token, 'anthropic-version': '2023-06-01' }),
-    body: (v, q) => ({ ...thinks(q.extra), model: v.model, max_tokens: q.most, system: q.system, messages: [{ role: 'user', content: q.said }] }),
+    body: (v, q) => ({ ...thinks(q.extra), stream: true, model: v.model, max_tokens: q.most, system: q.system, messages: [{ role: 'user', content: q.said }] }),
     read: (j) => ({ text: words(j.content), in: (j.usage?.input_tokens ?? NaN) + (j.usage?.cache_read_input_tokens ?? 0) + (j.usage?.cache_creation_input_tokens ?? 0), out: j.usage?.output_tokens, failed: !!j.error }),
+    piece: (j, a) => {
+      if (j.type === 'message_start') Object.assign(a, FORMS.messages.read(j.message ?? {}), { text: '', failed: false });
+      if (j.type === 'content_block_delta') { a.text += j.delta?.type === 'text_delta' ? j.delta.text ?? '' : ''; a.thought += j.delta?.thinking?.length ?? 0; }
+      if (j.type === 'message_delta' && j.usage?.output_tokens !== undefined) a.out = j.usage.output_tokens;
+      if (j.type === 'error') a.failed = true;
+      if (j.type === 'message_stop') a.ended = true;
+    },
   },
 };
 /** So long an answer may be as it comes over the line. */
@@ -70,20 +86,48 @@ export async function read(r) {
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
 
-/** One question to one model: { text, in, out, dollars, ms, why }. `why` is there when it didn't work, in one of our own words:
- *  key, full, refused (it can't take such a request), slow, broken, empty, leak. `q`: { system, said, most, extra }. */
+/** Letters after which an answer of so many tokens has surely gone past them. A token has four letters or so, and hardly ever more than eight. */
+const past = (most) => most * 8 + 200;
+/** An answer as it comes, bit by bit. One that goes past its length is cut off at once: { cut: true }. Whether the gateway then stops charging, no
+ *  page says for all of them. */
+async function listen(r, form, most, cut) {
+  const a = { text: '', thought: 0, failed: false, ended: false }, reader = new TextDecoder();
+  let rest = '', size = 0;
+  const line = (l) => { const m = /^data:\s?(.*)$/.exec(l); if (m && m[1] && m[1] !== '[DONE]') form.piece(JSON.parse(m[1]), a); if (m?.[1] === '[DONE]') a.ended = true; };
+  for await (const p of r.body ?? []) {
+    size += p.length;
+    const lines = (rest + reader.decode(p, { stream: true })).split(/\r?\n/);
+    rest = lines.pop();
+    lines.forEach(line);
+    if (a.text.length + a.thought > past(most) || a.out > most + SLACK || size > MOST_BYTES) { cut(); return { cut: true }; }
+  }
+  if (rest) line(rest);
+  if (!a.ended) a.failed = true;
+  return a;
+}
+/** Tokens above its limit that a gateway may count for an answer that kept it. */
+export const SLACK = 10;
+/** Tokens of an answer when nobody knows how many a model may give at most. */
+export const UNKNOWN = 131072;
+
+/** One question to one model, always with a limit for the answer: { text, in, out, dollars, ms, why }. `why` is there when it didn't work, in one of our own words:
+ *  key, full, refused (it can't take such a request), slow, broken, empty, leak, endless (cut off: it went past its limit). `q`: { system, said, most, extra }. */
 export async function ask(v, keys, q, { wait = 5000, stop = null } = {}) {
   const to = way(v, keys), form = FORMS[v.speaks], from = performance.now(), done = (more) => ({ ms: Math.round(performance.now() - from), ...more });
   if (!to) return done({ why: 'key' });
+  const hangup = new AbortController();
   try {
     // Node takes whole milliseconds only
-    const over = AbortSignal.timeout(Math.max(1, Math.floor(wait))), signal = stop ? AbortSignal.any([stop, over]) : over;
+    const over = AbortSignal.timeout(Math.max(1, Math.floor(wait))), signal = AbortSignal.any([over, hangup.signal, ...(stop ? [stop] : [])]);
     const r = await fetch(to.address + form.path, { method: 'POST', redirect: 'error', signal, headers: { 'content-type': 'application/json', ...form.head(to.token), ...v.head }, body: JSON.stringify(form.body(v, q)) });
     if (!r.ok) {
       await r.body?.cancel();
       return done({ why: r.status === 401 ? 'key' : [402, 403, 429, 529].includes(r.status) ? 'full' : [400, 404, 422].includes(r.status) ? 'refused' : 'broken' });
     }
-    const { failed, ...a } = form.read(await read(r)), counted = Number.isFinite(a.in) && Number.isFinite(a.out) && a.in >= 0 && a.out >= 0;
+    // one that can't come bit by bit comes whole
+    const all = /event-stream/i.test(r.headers.get('content-type') ?? '') ? await listen(r, form, q.most, () => hangup.abort()) : form.read(await read(r));
+    if (all.cut) return done({ why: 'endless', cut: true });
+    const { failed, thought, ended, ...a } = all, counted = Number.isFinite(a.in) && Number.isFinite(a.out) && a.in >= 0 && a.out >= 0;
     if (!counted) { delete a.in; delete a.out; }
     if (!(Number.isFinite(a.dollars) && a.dollars >= 0)) delete a.dollars;
     const no = (why) => done({ ...a, text: undefined, why });
@@ -93,7 +137,7 @@ export async function ask(v, keys, q, { wait = 5000, stop = null } = {}) {
     if (!v.free && !counted) return no('broken');
     if (!a.text.trim()) return no('empty');
     return done(a);
-  } catch (e) { return done({ why: e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'slow' : 'broken' }); }
+  } catch (e) { return done(hangup.signal.aborted ? { why: 'endless', cut: true } : { why: e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'slow' : 'broken' }); }
 }
 /** Whether a text holds one of these, plainly, turned round, or in a form that is easily read back. */
 export function holds(text, secrets) {
@@ -110,5 +154,6 @@ export function known(all, name, now = Date.now()) {
 /** The most that one answer can cost, in dollars. All text counts a token a byte: that is more than any model makes of it, with a third on top for
  *  what keeping a text for later may cost. */
 export const worst = (price, most, bytes) => ((bytes + 300) * 1.35 * price[0] + (most + 50) * price[1]) / 1e6;
-/** What it did cost. A gateway that tells dollars knows better than its price list. */
-export const cost = (price, a) => a.dollars ?? (a.in === undefined ? 0 : (a.in * price[0] + a.out * price[1]) / 1e6);
+/** What it did cost. A gateway that tells dollars knows better than its price list. One that was cut off counts as much as it can have cost at most, with all
+ *  `out` tokens that the model may give: some gateways go on charging after one hangs up. */
+export const cost = (price, a, { bytes = 0, out = UNKNOWN } = {}) => (a.cut ? worst(price, out, bytes) : a.dollars) ?? (a.in === undefined ? 0 : (a.in * price[0] + a.out * price[1]) / 1e6);
