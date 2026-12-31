@@ -55,6 +55,8 @@ priv const TURNED: f32 = 0.05
 /// So many poses are shared at most, or a crowd in a very long clip would only look for each other.
 priv const MOST_SHARED: u64 = 256
 struct Cast {
+    marches: Vec<March> = []
+    aspect: f32 = 1.7777778
     crew: figure.Crew
     roles: Vec<Role>
     looks: Vec<f32>
@@ -170,6 +172,9 @@ priv fn figure_buffers(m: model.Model) -> (std.bytes.Bytes, std.bytes.Bytes) {
 
 /// Every name that the picture's figures were ever asked for, held against their files. It paints nothing.
 fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
+    for group in picture.crowds {
+        if group.kind >= c.marches.len() { p.says("Name crowd number ${group.kind} in crowds(), counting from zero.") ; return }
+    }
     for a in picture.actors { c.knows(a, [], mut p) }
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
     for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
@@ -190,7 +195,7 @@ priv fn Cast.knows(c: Cast, a: kit.Actor, more: [str], mut p: Painter) {
         p.says("The shapes of assets/$file didn't fit on the graphics card (more than 64 MiB of morph targets). Use fewer targets or fewer corners.")
     }
 }
-priv fn Cast.role(c: Cast, file: str) -> Option<u64> { c.roles.view_of().find_index { r => r.file == file } }
+fn Cast.role(c: Cast, file: str) -> Option<u64> { c.roles.view_of().find_index { r => r.file == file } }
 
 /// Poses everybody in the picture, and puts what they hold among its things. One whose file isn't there yet isn't seen, nor what it holds.
 fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
@@ -204,6 +209,7 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.alone = false
     c.high = 2.0 * (picture.camera.lens * 0.5).tan()
     for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].shared.clear() } }
+    if !c.marches.is_empty() || !picture.crowds.is_empty() { c.march(mut picture, mut p) }
     // those that throw a shadow first, so that they are one draw as well
     for casts in [true, false] { for i in 0..picture.actors.len() { if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, mut p) } } }
     for h in picture.held {
@@ -469,6 +475,7 @@ priv fn Cast.bind_part(c: Cast, g: Guest, part: figure.Part, pass: u32, mut p: P
     p.out.indices(c.crew.indices(part.kind), 0)
 }
 priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, view: View, mut p: Painter) {
+    c.draw_crowds(pipeline, shadow, mut p)
     if c.crew.parts().is_empty() { return }
     p.out.use_group(0, if pipeline == 4 { FIGURE_MIRROR_GROUP } else { FIGURE_GROUP })
     if pipeline == 0 { p.out.use_group(3, if p.ease.corners { SEEN_GROUP } else { OPEN_GROUP }) }
@@ -561,8 +568,9 @@ struct DrawnFigure { file: str, buffer: u32, instances: u32, triangles: u64 }
 fn Cast.drawn_items(c: Cast) -> Vec<DrawnFigure> {
     let out: Vec<DrawnFigure> = []
     let parts = c.crew.parts()
-    if parts.is_empty() { return out }
-    for r in c.roles {
+    if parts.is_empty() && c.marches.is_empty() { return out }
+    for i in 0..c.roles.len() {
+        let r = c.roles[i]
         if r.guest.is_empty() { continue }
         let g = r.guest[0]
         let (instances, triangles) = (0u32, 0u64)
@@ -570,6 +578,11 @@ fn Cast.drawn_items(c: Cast) -> Vec<DrawnFigure> {
             if part.kind != g.kind || part.many == 0 { continue }
             if part.many > instances { instances = part.many }
             triangles += (part.count.to_u64() / 3) * part.many.to_u64()
+        }
+        for a in c.marches {
+            if a.role != i { continue }
+            instances += a.walkers
+            triangles += (a.count / 3).to_u64() * a.middle.to_u64() + 2 * a.far.to_u64()
         }
         if instances > 0 { out.push(DrawnFigure { file: r.file.clone(), buffer: g.corners, instances, triangles }) }
     }

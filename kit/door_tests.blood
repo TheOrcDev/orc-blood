@@ -1,0 +1,58 @@
+namespace kit
+
+test "hinge door keeps the jamb in place and the handle on the leaf" {
+    let d = hinge_door(vec3(-3.0, 1.0, 4.0), 1.25, 2.0, 0.1, 0.7)
+    for i in -15i32..=15 {
+        d.angle = i.to_f32() * 0.1
+        let leaf = d.solid()
+        let corner = leaf.middle.minus(vec3(0.625, 1.0, 0.0).turned(leaf.yaw))
+        assert corner.far_from(d.hinge) < 0.00001
+        assert leaf.holds(d.latch_at()) && (d.latch_at().y - 1.96).abs() < 0.00001
+    }
+}
+
+test "hinge door swings away unless a stop blocks that side and latches once" {
+    let d = hinge_door(Vec3 {}, 1.2, 2.2, 0.12, 2.0)
+    let visitor = AHEAD.turned(2.0)
+    d.locked = true
+    assert !d.toggle(visitor) && !d.force_open(visitor, 10.0, 99.0)
+    d.unlock()
+    assert !d.breached && d.toggle(visitor)
+    for _ in 0..30u32 { d.step() }
+    assert d.angle < 0.0 && d.is_open() && !d.slammed
+    assert d.toggle(visitor)
+    for _ in 0..30u32 { d.step() }
+    assert !d.is_open() && d.angle == 0.0 && d.slammed
+    d.step()
+    assert !d.slammed && d.toggle(visitor.times(-1.0))
+    d.step()
+    assert d.angle > 0.0
+    d.min_angle = 0.0
+    assert d.force_open(visitor, 4.0, 0.0) && d.spin > 0.0
+}
+
+test "hinge door lock breaks on the last blow and the stop rebounds" {
+    let d = hinge_door(Vec3 {}, 1.0, 2.0, 0.1, 0.0)
+    d.locked = true
+    d.lock_hp = 10.0
+    assert !d.force_open(AHEAD, 20.0, 7.0) && d.lock_hp == 3.0 && d.locked
+    assert d.force_open(AHEAD, 32.0, 5.0)
+    assert d.breached && !d.locked && d.lock_hp == 0.0 && d.spin == -20.0
+    for _ in 0..20u32 { d.step() ; if d.slammed { break } }
+    assert d.angle == d.min_angle && d.slammed && d.spin > 0.0
+    d.step()
+    assert !d.slammed && d.angle > d.min_angle
+}
+
+test "hinge door keeps bad places and impulses out of its solid" {
+    let bad = vec3(std.f32.NAN, 0.0, 1.0)
+    let d = hinge_door(bad, -1.0, std.f32.INFINITY, 0.0, std.f32.NAN)
+    assert d.wide == 0.05 && d.thick == 0.05 && d.high == 2.2
+    assert !d.toggle(bad) && !d.force_open(bad, 10.0, 1.0)
+    assert !d.force_open(AHEAD, std.f32.INFINITY, 0.0)
+    d.locked = true
+    d.lock_hp = 3.0
+    assert !d.force_open(AHEAD, 4.0, std.f32.NAN) && d.lock_hp == 3.0
+    d.step()
+    assert d.solid().middle.is_finite() && d.latch_at().is_finite()
+}

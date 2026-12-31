@@ -370,6 +370,10 @@ fn light_at(p: Point) -> vec4f {
   // part: sun shadow sampling => shade = 1.0;
   if (faces_sun && unshaded == 0u && any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, flat_, p.at.xy); }
   // end: sun shadow sampling
+  // by itself, for leaves let a part of the sun through whatever else shades them
+  var cloud = 1.0;
+  if (unshaded == 0u) { cloud = cloud_shade(p.place); }
+  shade *= cloud;
   let turn = select(dither(p.at.xy) * 6.2831853, -1.0, unshaded == 1u);
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk

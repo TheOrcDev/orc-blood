@@ -173,7 +173,7 @@ export function createStatsPanel(doc, beforeEl = null) {
   const el = doc.createElement('pre');
   el.id = 'orc-stats';
   el.setAttribute('aria-live', 'off');
-  el.style.cssText = 'position:fixed;top:10px;right:10px;max-width:min(360px,calc(100vw - 20px));box-sizing:border-box;margin:0;padding:8px 10px;border-radius:6px;background:#07080ccc;color:#d6dce6;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;pointer-events:none;user-select:none;white-space:pre-wrap;overflow-wrap:anywhere;overflow:hidden;z-index:8';
+  el.style.cssText = 'position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));max-width:min(360px,calc(100vw - 20px));box-sizing:border-box;margin:0;padding:8px 10px;border-radius:6px;background:#07080ccc;color:#d6dce6;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;pointer-events:none;user-select:none;white-space:pre-wrap;overflow-wrap:anywhere;overflow:hidden;z-index:8';
   if (beforeEl) beforeEl.before(el);
   else doc.body.appendChild(el);
   return el;

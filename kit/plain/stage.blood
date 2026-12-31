@@ -35,7 +35,12 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let about = G.about()
     painter.reflections_are(about.reflections())
     let cast: Vec<Cast> = []
-    if !G.figures().is_empty() { cast.push(cast_of(G.figures(), mut painter)) }
+    if !G.figures().is_empty() {
+        cast.push(cast_of(G.figures(), mut painter))
+        cast[0].prepare_crowds(G.crowds(), mut painter)
+    } else if !G.crowds().is_empty() {
+        painter.says("Name the crowd files in figures() too.")
+    }
     let run = kit.run<G>(seed, l)
     let files = about.models()
     let (figures, later) = (G.figures(), Vec.new<u64>())
@@ -56,7 +61,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
 fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f32) {
     if width > 0 && height > 0 { s.aspect = width.to_f32() / height.to_f32() }
     let p = s.run.picture(between)
-    let places = if s.painter.store.rooms.is_empty() && !s.order.open.contains(true) { Vec.new<u64>() } else { places_in(p, s.files.len(), G.figures()) }
+    let places = if s.painter.store.rooms.is_empty() && !s.order.open.contains(true) { Vec.new<u64>() } else { places_in(p, s.files.len(), G.figures(), G.crowds()) }
     s.order.shows(places)
     // It would have a hole. What came goes to the card all the same, and the page keeps the picture before.
     if !s.order.lacks.is_empty() { return }
@@ -76,17 +81,19 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
         s.painter.paint(p, width, height)
     } else {
         s.painter.held_from = .Some(p.things.len())
+        s.cast[0].aspect = s.aspect
         s.cast[0].pose(mut p, mut s.painter)
         s.painter.paint_with(mut s.cast[0], p, width, height)
     }
 }
 /// File numbers used by a picture, including figures that only lend a joint to something else.
-fn places_in(p: kit.Picture, models: u64, figures: [str]) -> Vec<u64> {
+fn places_in(p: kit.Picture, models: u64, figures: [str], crowds: [(str, str)]) -> Vec<u64> {
     let places: Vec<u64> = []
     for t in p.things { if t.shape is .Model(m) && m.to_u64() < models { places.push(m.to_u64()) } }
     for h in p.held { if h.thing.shape is .Model(m) && m.to_u64() < models { places.push(m.to_u64()) } }
     if figures.is_empty() { return places }
     let used: Vec<str> = []
+    for a in p.crowds { if a.kind < crowds.len() { used.push(crowds[a.kind].0.clone()) } }
     for a in p.actors { used.push(a.seen(1.0).file.clone()) }
     for h in p.held { used.push(h.by.seen(1.0).file.clone()) }
     for b in p.borne { used.push(b.by.seen(1.0).file.clone()) }
@@ -103,7 +110,7 @@ pub fn spare<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
     let w = std.json.Writer.new()
     w.begin_array()
     let figures = kit.Game.figures<G>()
-    let places = places_in(s.run.preview(1.0), s.files.len(), figures)
+    let places = places_in(s.run.preview(1.0), s.files.len(), figures, kit.Game.crowds<G>())
     let used = [s.file_name(n) for n in places]
     for n in 0..s.files.len() + figures.len() {
         let f = s.file_name(n)

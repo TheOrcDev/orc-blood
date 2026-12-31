@@ -43,6 +43,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 | `kit/`, `kit/plain/`, `figure/`, `carve/` | `node tools/test-packages.mjs kit plain figure carve`, or only the one. Needs clang 16 or newer |
 | Shaders of the kit | `node kit/plain/make-shader.mjs`, then the same with `--check` |
 | `cli/` | `node --test cli/tests/*.test.mjs` (two minutes) |
+| `cli/web/` (optional, Linux x86-64) | `orc doctor --install --engines` once, then `npm run test:engines --prefix cli` (Firefox and WebKit beside Chrome, without a window or GPU; or one part with `--part start\|input\|touch\|sound\|saves\|layout`) |
 | A starter, or what games build on | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |
 | `docs/blood.md` | `node docs/check-snippets.mjs` |
 | `tools/guard.mjs` | `node tools/guard-test.mjs` |
@@ -61,7 +62,7 @@ Tests draw in software. They say nothing about speed, and a green test says noth
 - Plain, short English in names, messages and comments. A comment says why, not what.
 
 ## Copies in `packages/`
-They are made elsewhere and only copied here by `tools/copy-packages.mjs`. The hooks refuse a change by hand, because the next copy would undo it. If something in there has to be different, open an issue with the smallest example that shows it, and work round it in `kit/` until then.
+They are made elsewhere and only copied here by `tools/copy-packages.mjs`. The hooks refuse a change by hand, because the next copy would undo it. If something in there has to be different, open an issue with the smallest example that shows it, and work round it in `kit/` until then. Only the owner of the repo may let a change go ahead of its home: `node tools/copy-packages.mjs --ahead NAME WHY WHO` tells it in `packages/ahead.json`, for exactly the bytes that are staged. Every check names it, and the next copy stops instead of undoing it.
 
 ## The guard
 What was once in a commit stays in its history, also after it was deleted. So `tools/guard.mjs` looks before every commit, at every message, and over the whole history before a push. No service looks again after that: what the guard on your computer lets through is through.

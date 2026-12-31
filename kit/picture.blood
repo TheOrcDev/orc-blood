@@ -89,6 +89,11 @@ pub struct Thing {
     pub lights: bool = true
 }
 
+/// A point on the thing, in the same space as `at`. For a held thing this is the joint's space.
+pub fn Thing.point(t: Thing, local: Vec3) -> Vec3 {
+    t.at.plus(t.turn.apply(local.stretched(t.size)))
+}
+
 /// A coloured light that reaches so many metres.
 @derive(Copy, Eq, Show)
 pub struct Lamp {
@@ -292,9 +297,12 @@ pub struct Picture {
     /// How far the sharpest shadows reach, metres. 0: by what stands near, in big steps. Somebody who walks through a wood would see them
     /// change; so a game like that says a number, 14 for example.
     pub shadow_reach: f32 = 0.0
+    /// Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })`. Without a sun there are none.
+    pub cloud_shade: Option<CloudShade> = .None
     pub things: Vec<Thing>
     /// Figures, what they hold, and the light that they carry.
     pub actors: Vec<Actor>
+    pub crowds: Vec<Crowd> = []
     pub held: Vec<Held>
     pub borne: Vec<Borne>
     /// Sprites and lines that go with figures' joints. Only the picture knows where a joint is.
