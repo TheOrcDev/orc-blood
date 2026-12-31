@@ -16,9 +16,12 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
 - `kit.pull_door` and `kit.pull_drawer` let a hand move a door or a drawer, a heavy one more slowly. A walker in the way stops it.
 - `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
+- `Follow.lift` lets a camera rise and look down in tight rooms, as far as the ceiling allows.
 - `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
+- `kit.Vehicle` drives, brakes, reverses and slides on roads and hills. A hit gives the speed into the wall.
 - `kit.Press` tells a tap from a hold or a pull on the same key.
 - `kit.Ledge` lets a walker catch a rim, move along it, jump away, pull up or vault a low fence.
+- `kit.inspect` turns and enlarges a thing in the hand. Weight changes how far it turns after letting go.
 - `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
 - `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
