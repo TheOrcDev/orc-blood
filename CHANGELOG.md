@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Changed
+
+- Painted light has shaders of its own. A game without `p.painted_light` pays nothing for it any more. One with it makes them at the first picture that asks, so ask from the opening on.
+
 ## 0.9.0 (2026-12-31)
 
 ### Breaks

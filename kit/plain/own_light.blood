@@ -1,0 +1,45 @@
+namespace plain
+
+/// Painted light has shaders of its own. A game that never asks for it has none of them on the card, and its own shaders say nothing of it.
+struct OwnLight {
+    /// Whether this picture has painted light.
+    on: bool = false
+    /// Whether its pipelines are there. They are made for the first picture that asks and stay.
+    there: bool = false
+    /// While they are made: `shader` and `pipeline` then make only what has light in it, under numbers of its own.
+    making: bool = false
+    shaders: Vec<u32> = []
+    pipelines: Vec<u32> = []
+}
+/// So much higher is the number of a shader or a pipeline with painted light.
+const OWN_LIGHT: u32 = 90000
+priv const USUAL: str = "const BRUSH = false;"
+
+/// Whoever writes a shader or a pipeline that may have light in it goes through these two, in a function that can be run again.
+fn Painter.shader(mut p: Painter, id: u32, text: str) {
+    if !p.own_light.making { p.out.shader(id, text) ; return }
+    if !text.contains(USUAL) { return }
+    p.out.shader(OWN_LIGHT + id, text.replace(USUAL, "const BRUSH = true;"))
+    p.own_light.shaders.push(id)
+}
+fn Painter.pipeline(mut p: Painter, id: u32, move spec: render.Pipeline) {
+    if !p.own_light.making { p.out.pipeline(id, spec) ; return }
+    if !p.own_light.shaders.contains(spec.shader) { return }
+    spec.shader += OWN_LIGHT
+    p.out.pipeline(OWN_LIGHT + id, spec)
+    p.own_light.pipelines.push(id)
+}
+/// The pipeline that this picture's light needs in place of the usual one.
+fn Painter.lit_by(p: Painter, id: u32) -> u32 { if p.own_light.on && p.own_light.pipelines.contains(id) { OWN_LIGHT + id } else { id } }
+
+/// Before the first pass of a picture.
+fn Painter.choose_light<O: Others>(mut p: Painter, others: O, on: bool) {
+    p.own_light.on = on
+    if !on || p.own_light.there { return }
+    p.own_light.there = true
+    p.own_light.making = true
+    p.light_pipelines()
+    if p.seasons { p.leaf_pipelines() }
+    others.pipelines(mut p)
+    p.own_light.making = false
+}
