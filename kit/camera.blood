@@ -107,6 +107,7 @@ pub struct Follow {
     /// In a tight room move over the shoulder, then rise this many metres and look down. Zero leaves it off.
     pub lift: f32 = 0.0
     priv offset: Vec3 = Vec3 {}
+    priv tip: f32 = 0.0
     priv aim: Vec3 = Vec3 {}
     priv out: f32 = 0.0
     priv before: Camera = Camera { at: Vec3 {} }
@@ -164,12 +165,13 @@ priv fn Follow.place_in(mut f: Follow, solids: [Solid], jump: bool) -> Camera {
     let base = f.place()
     if !f.lift.is_finite() || f.lift <= 0.0 || f.away <= 0.0 {
         f.offset = Vec3 {}
+        f.tip = 0.0
         return base
     }
     let tight = 1.0 - soft(0.3, 0.7, f.out / f.away)
     let high = f.lift.min(6.0)
     let want = high * (1.0 - soft(0.5, 1.8, f.out))
-    if tight == 0.0 && (jump || f.offset.length() < 0.0001) { f.offset = Vec3 {} ; return base }
+    if tight == 0.0 && (jump || f.offset.length() < 0.0001) { f.offset = Vec3 {} ; return f.tipped(base, 0.0, jump) }
     let side = base.right().times(0.42).minus(UP.times(0.12))
     let start = base.at.plus(base.ahead.times(0.002))
     let shoulder = moved(start, start.plus(side.times(tight)), solids)
@@ -177,7 +179,7 @@ priv fn Follow.place_in(mut f: Follow, solids: [Solid], jump: bool) -> Camera {
     // When a pillar comes between us, ease back to the plain view before it hides the hero.
     let goal = if tight == 0.0 || moved(f.aim, top, solids).far_from(top) > 0.001 { Vec3 {} } else { top.minus(base.at) }
     f.offset = if jump { goal } else { f.offset.towards(goal, 0.10) }
-    if f.offset.length() < 0.0001 { return base }
+    if f.offset.length() < 0.0001 { return f.tipped(base, 0.0, jump) }
     // Slide the eye from its last place. Casting from the shoulder each time
     // would pull it down at once when the shoulder passes the edge of a pillar.
     let eye = base.at.plus(f.offset)
@@ -187,7 +189,14 @@ priv fn Follow.place_in(mut f: Follow, solids: [Solid], jump: bool) -> Camera {
     if !can_see(f.aim, eye, solids) { eye = moved(f.aim, eye, solids) }
     f.offset = eye.minus(base.at)
     let rise = (eye.y - shoulder.y).max(0.0)
-    let tilt = f.tilt + (-1.16 - f.tilt).min(0.0) * (rise / high.min(1.5)).min(1.0)
-    looking(eye, way_of(f.yaw, tilt), base.lens)
+    let c = base
+    c.at = eye
+    f.tipped(c, (-1.16 - f.tilt).min(0.0) * (rise / high.min(1.5)).min(1.0), jump)
+}
+// The view turns down and up again over some steps, also where the eye has to move at once.
+priv fn Follow.tipped(mut f: Follow, c: Camera, want: f32, jump: bool) -> Camera {
+    f.tip = if jump { want } else { f.tip + (want - f.tip).clamp(-0.04, 0.04) }
+    if f.tip == 0.0 { return c }
+    looking(c.at, way_of(f.yaw, f.tilt + f.tip), c.lens)
 }
 pub fn Follow.seen(f: Follow, between: f32) -> Camera { f.before.mix(f.now, between.clamp(0.0, 1.0)) }

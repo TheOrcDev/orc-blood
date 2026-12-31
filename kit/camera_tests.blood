@@ -121,6 +121,7 @@ test "room lift keeps the hero in view with little headroom and passes a pillar 
         let now = f.seen(1.0)
         let step = plain.seen(1.0).at.far_from(plain.seen(0.0).at)
         assert now.at.far_from(f.seen(0.0).at) <= step + 0.25
+        assert now.ahead.dot(f.seen(0.0).ahead) >= 0.06f32.cos()
         assert free_of(now, level) && can_see(f.aim, now.at, level)
     }
 }
