@@ -11,12 +11,21 @@
 ///     fn asks(g: Self) -> str { g.baker.question() }
 ///
 /// No rule may hang on the words that come back: they are only how it is said.
+///
+/// Somebody one goes up to and leaves again, by `Focus` and seen by `orc sense`:
+///
+///     g.baker.sensed("the baker", BAKER, USE, .Some(LEAVE))      // in the game's list of things: talk, or leave
+///     .Does(d) => if d.verb == "talk" { g.baker.begin() }        // what the key of `focus.deed` does
+///     if i.pressed(LEAVE) { g.baker.end() }                      // also while one looks elsewhere
+///     if g.baker.ends_beyond(g.hero.at.far_from(BAKER), 3.0) { .. }     // who walks off has ended it
 namespace kit
 
 /// Steps before anybody answers, however quick the voice was: 0.7 s.
 priv const BREATH: u32 = 42
 /// Steps after which the written line comes, whatever is still under way: 9 s.
 priv const PATIENCE: u32 = 540
+/// Steps that a letter of a line takes to be said: 15 letters a second.
+priv const LETTER: u32 = 4
 /// Letters that the player may say, and that a line may have.
 priv const MOST_SAID: u64 = 200
 priv const MOST_LINE: u64 = 600
@@ -40,6 +49,10 @@ pub struct Talk {
     priv voiced: bool = false
     priv known: Vec<str> = []
     priv wrong: str = ""
+    /// Whether the player stands before them and talks, from `begin` to `end`.
+    priv open: bool = false
+    /// Steps that the last line still takes to be said. Only counted in such a talk.
+    priv sounds: u32 = 0
 }
 
 /// `who` is the name of the person's card: letters, digits, `_` and `.`.
@@ -77,10 +90,12 @@ pub fn Talk.ask(mut t: Talk, moment: str, said: str, line: str) {
     t.waits = true
     t.since = 0
     t.fresh = false
+    t.sounds = 0
 }
 /// Once in every step, after `ask`.
 pub fn Talk.step(mut t: Talk) {
     t.fresh = false
+    if t.sounds > 0 { t.sounds -= 1 }
     if !t.waits { return }
     t.since += 1
     if t.since < BREATH || (t.came.is_none() && t.since < PATIENCE) { return }
@@ -90,6 +105,7 @@ pub fn Talk.step(mut t: Talk) {
     t.came = .None
     t.waits = false
     t.fresh = true
+    if t.open { t.sounds = std.num.max(t.line.char_count().to_u32() * LETTER, 60) }
 }
 /// The answer, in the one step in which it comes.
 pub fn Talk.says(t: Talk) -> Option<str> { if t.fresh { .Some(t.line.clone()) } else { .None } }
@@ -99,6 +115,33 @@ pub fn Talk.line(t: Talk) -> str { t.line.clone() }
 pub fn Talk.waiting(t: Talk) -> bool { t.waits }
 /// Whether the last line came from a voice and isn't your own. For looking and for tests: no rule may hang on it.
 pub fn Talk.voiced(t: Talk) -> bool { t.voiced }
+/// The player begins to talk with them, and they listen from now on. One at a time: leave the others out of the list of things meanwhile.
+pub fn Talk.begin(mut t: Talk) { t.open = true }
+/// The talk is over. A question that has no answer yet was never asked, and a late answer to it is passed over.
+pub fn Talk.end(mut t: Talk) {
+    t.open = false
+    t.waits = false
+    t.came = .None
+    t.sounds = 0
+    t.fresh = false
+}
+/// Whether the player is in a talk with them.
+pub fn Talk.is_open(t: Talk) -> bool { t.open }
+/// Whether the last line is still being said, by its length. For a mouth and a hint, in a talk that has begun.
+pub fn Talk.speaking(t: Talk) -> bool { t.fresh || t.sounds > 0 }
+/// Ends it when the player is further away than `most`, and is true in that one step. Once in every step.
+pub fn Talk.ends_beyond(mut t: Talk, far: f32, most: f32) -> bool {
+    if !t.open || far <= most { return false }
+    t.end()
+    true
+}
+/// What they are to the player, for `Focus` and `orc sense`: "silent", in a talk "listening", "thinking" before an answer, "speaking". `at` is where
+/// they stand. `leave` is the action that ends a talk; without it nothing can be done with them during one.
+pub fn Talk.sensed(t: Talk, name: str, at: Vec3, action: u32, leave: Option<u32> = .None, high: f32 = 1.7) -> Sensed {
+    let s = sensed(name, at, high).broad(0.5).is_now(if t.speaking() { "speaking" } else if t.waits { "thinking" } else if t.open { "listening" } else { "silent" })
+    if !t.open { return if t.waits { s.cannot("talk", action, 1.6, "an answer first") } else { s.can("talk", action, 1.6) } }
+    if leave is .Some(a) { s.can("leave", a, 100.0) } else { s }
+}
 /// Something that this person remembers from now on, by its name on their card: `g.baker.remember("paid_twice")`. Eight at most.
 pub fn Talk.remember(mut t: Talk, what: str) {
     t.name(what)
@@ -151,6 +194,8 @@ pub fn Talk.save(t: Talk, prefix: str, mut out: Save) {
     let known = ""
     for k in t.known { if !known.is_empty() { known.push(" ") } ; known.push(k) }
     out.text("$prefix.knows", known)
+    // only there in a talk that has begun, so that the save of a game that knows no beginning stays as it was
+    if t.open { out.count("$prefix.sounds", t.sounds.to_i64()) }
 }
 /// The same back. What isn't whole changes nothing: the person begins as in `start`. A question that was under way is asked again.
 pub fn Talk.load(mut t: Talk, prefix: str, saved: Saved) {
@@ -179,6 +224,14 @@ pub fn Talk.load(mut t: Talk, prefix: str, saved: Saved) {
             known.push(k.clone())
         }
     }
+    let open = saved.fields.get_cloned("$prefix.sounds").is_some()
+    let sounds: i64 = 0
+    if open {
+        let .Some(n) = saved.count("$prefix.sounds", 0, (MOST_LINE * LETTER.to_u64()).to_i64()) else { return }
+        sounds = n
+    }
+    t.open = open
+    t.sounds = sounds.to_u32()
     t.id = id.to_u32()
     t.waits = waits
     t.since = since.to_u32()
