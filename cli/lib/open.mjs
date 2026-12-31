@@ -12,7 +12,7 @@ import { ofWindows } from './find.mjs';
 import { inLine } from './line.mjs';
 import { keyNameHints } from './names.mjs';
 import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
-import { options, print, stopped, tell } from './say.mjs';
+import { inOneLine, options, plainly, print, stopped, tell } from './say.mjs';
 export { me, quoted } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
 import { openDoor, voiceIn } from './voices.mjs';
@@ -192,7 +192,7 @@ export async function open(argv, { json = false } = {}) {
   hints.push(...speaker.hints);
   const lookLines = (list) => list.flatMap((h) => [`LOOK   ${h.where ? `${h.where}: ` : ''}${h.what}`, `       If it isn't meant so: ${h.fix}`]);
   if (json) print('open', { verdict: 'pass', url, name: about.name, ...(scene && { scene }), ...(voice.door && { voice: speaker.name }), keys, ...(hints.length && { hints }), browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
-  else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), ...(voice.door ? [`  Voice: ${speaker.name}. What each answer cost is said here, and what the player typed goes to it.`] : []), ...lookLines(hints), named.window ? 'A Chrome window of its own opens it, and reaches nothing but this computer. The bar in it warns of the switch for WebGPU.' : way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
+  else process.stdout.write(plainly(`${[`${inOneLine(about.name)}: ${url}`, ...(keys.length ? [`  ${inOneLine(keys.join(', '))}`] : []), ...(voice.door ? [`  Voice: ${speaker.name}. What each answer cost is said here, and what the player typed goes to it.`] : []), ...lookLines(hints), named.window ? 'A Chrome window of its own opens it, and reaches nothing but this computer. The bar in it warns of the switch for WebGPU.' : way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`));
   if (named.window) openOwn();
   else if (way.program) {
     const child = spawn(way.program, [...way.before ?? [], url], { stdio: 'ignore', detached: true });

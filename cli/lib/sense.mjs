@@ -6,7 +6,7 @@ import { readPlay, steps as readSteps } from '../web/play.js';
 import { inLine } from './line.mjs';
 import { badLines, loadPlay } from './play.mjs';
 import { build, findGame, short } from './project.mjs';
-import { options, stopped } from './say.mjs';
+import { noLink, options, stopped } from './say.mjs';
 import { UNKNOWN, looksOf } from './sensing.mjs';
 
 export const help = `orc sense [PLAY] [--at TIME] [--find NAME] [--map] [--try] [--near METRES] [--all] [--json]
@@ -36,6 +36,7 @@ const PATIENCE = 60;
 function target(game, play, write) {
   const file = write ? path.resolve(write) : play.fresh ?? path.resolve(game, play.name), name = short(game, file);
   if (!file.endsWith('.play')) throw stopped(`${name} is no name for a play`, 'It ends with .play: --write plays/walk.play');
+  noLink(game, file);
   if (fs.existsSync(file)) {
     if (!fs.statSync(file).isFile()) throw stopped(`${name} is a folder`, 'Name a file: --write plays/walk.play');
     if (!fs.readFileSync(file, 'utf8').startsWith(TITLE)) throw stopped(`${name} was not written by orc sense, and --do would change it`, 'Give what comes out a name of its own: --write plays/walk.play');
