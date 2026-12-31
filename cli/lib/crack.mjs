@@ -334,9 +334,9 @@ function panePieces(net, { seed }) {
   const whole = volumeOf(net.at, net.tris);
   if (whole < wide * high * thick * 0.97) throw no('it is flat, but no whole rectangle', 'A pane is a rectangle of one thickness. For any other glass thing take --as clay with a glass material.');
   const r = dice(seed * 7919 + 29), sets = [], pieces = [], joints = [], spot = (p, z) => { const o = [...mid]; o[ax] += p[0]; o[ay] += p[1]; o[thin] += z; return o; };
-  // spread so that no place of the pane, its edges and corners too, is further from one than 16 cm in a pane of 1 by 1.2 m; mirrored both ways here, so that
-  // the game knows nothing of mirrors
-  const centres = [[0.38, 0.07], [0.12, 0.27], [0.12, 0.43], [0.11, 0.08], [0.40, 0.43], [0.38, 0.24]].map(([x, y]) => [(x + (r() - 0.5) * 0.02) * wide, (y + (r() - 0.5) * 0.02) * high]);
+  // spread so that no place of a pane of 1 by 1.2 m, its edges and corners too, is further from one than 16 cm: about the best that six can do. So no chance in
+  // them; the rays have enough of it. Mirrored both ways here, so that the game knows nothing of mirrors
+  const centres = [[0.366, 0.056], [0.112, 0.283], [0.138, 0.443], [0.097, 0.089], [0.394, 0.401], [0.376, 0.211]].map(([x, y]) => [x * wide, y * high]);
   for (const c of centres) {
     const own = patternOf(wide, high, c, r, LIMITS.pieces).map((s) => s.poly), touching = [];
     // joined where an edge of one lies along an edge of the other
