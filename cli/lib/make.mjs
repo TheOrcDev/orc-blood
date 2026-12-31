@@ -79,7 +79,7 @@ export const isOurs = (file, generator = GENERATOR) => {
 /** Refuses symlinks on orc's own paths and refuses to overwrite a target .glb not made by this command. */
 export function ownTarget(game, name, { workDir = '.orc/make', generator = GENERATOR, command = 'orc make' } = {}) {
   const target = path.join(game, 'assets', `${name}.glb`);
-  for (const f of ['.orc', '.orc/line', workDir, '.orc/see', `.orc/see/model-${name}.png`, `.orc/see/model-${name}-clips.png`, 'assets', `assets/${name}.glb`, 'models', `models/${name}.blood`]) {
+  for (const f of ['.orc', '.orc/line', workDir, '.orc/see', `.orc/see/model-${name}.png`, `.orc/see/model-${name}-clips.png`, `.orc/see/points-${name}.png`, 'assets', `assets/${name}.glb`, 'models', `models/${name}.blood`]) {
     if (kindOf(path.join(game, f))?.isSymbolicLink()) throw stopped(`${f} is a link to somewhere else`, 'Put the folder or the file itself there.', f);
   }
   const old = kindOf(target);

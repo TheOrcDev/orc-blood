@@ -1,0 +1,78 @@
+namespace kit
+
+test "world bars follow the anchor in landscape and portrait and clamp the fill" {
+    for aspect in [16.0f32 / 9.0, 4.0 / 3.0, 9.0 / 16.0] {
+        let p = Picture.new()
+        p.camera = camera(Vec3 {}, AHEAD, 90.0)
+        let ink = rgb(0x996611)
+        let at = vec3(1.0, 1.0, -4.0)
+        p.bar_at(at, 8.0, 1.0, 2.0, ink)
+        p.bar_at(vec3(3.99 * aspect, -3.99, -4.0), 8.0, 2.0, -1.0, ink)
+        for bad in [UP, AHEAD.times(0.001), vec3(20.0, 0.0, -1.0), vec3(0.0, 9.0, -1.0), AHEAD.times(-1.0)] {
+            p.bar_at(bad, 8.0, 1.0, 1.0, ink)
+        }
+        p.bar_at(at, 0.0, 1.0, 1.0, ink)
+        p.bar_at(at, 5.0, 1.0, std.f32.NAN, ink)
+        p.place_world_hud(aspect)
+        let expected = Words.new()
+        let k = 12.5 / aspect.min(1.0)
+        expected.bar(.Middle, k, -k, 8.0, 1.0, 1.0, ink)
+        expected.bar(.Middle, 50.0 * aspect.max(1.0) - 5.0, 50.0 / aspect.min(1.0) - 2.0, 8.0, 2.0, 0.0, ink)
+        assert p.words.lines() == expected.lines() && p.bars.is_empty()
+    }
+}
+
+test "world bars leave room for labels or stay out if no room is left" {
+    let p = Picture.new()
+    p.camera = camera(Vec3 {}, AHEAD, 90.0)
+    let q = Picture.new()
+    q.camera = p.camera
+    let ink = rgb(0x993300)
+    p.label(AHEAD, 4.0, ink, "Gate")
+    q.label(AHEAD, 4.0, ink, "Gate")
+    p.place_labels(1.0)
+    q.place_world_hud(1.0)
+    assert p.words.lines() == q.words.lines()
+    q.words.clear()
+    q.label(AHEAD, 4.0, ink, "Gate")
+    q.bar_at(AHEAD, 8.0, 2.0, 0.5, ink)
+    q.bar_at(AHEAD, 98.0, 98.0, 1.0, ink)
+    q.place_world_hud(1.0)
+    p.words.bar(.Middle, 0.0, -4.5, 8.0, 2.0, 0.5, ink)
+    assert p.words.lines() == q.words.lines() && q.labels.is_empty() && q.bars.is_empty()
+}
+
+test "world bars take the nearest sixteen and keep call order in a half metre band" {
+    let p = Picture.new()
+    p.camera = camera(Vec3 {}, AHEAD, 90.0)
+    let ink = rgb(0x885533)
+    p.bar_at(AHEAD.times(20.0), 40.0, 1.0, 0.0, ink)
+    for i in 0..16u32 {
+        let far = if i == 0 { 3.1 } else { 3.0 }
+        p.bar_at(AHEAD.times(far), 5.0 + i.to_f32(), 1.0, 0.0, ink)
+    }
+    p.place_world_hud(1.0)
+    let expected = Words.new()
+    for i in 0..16u32 {
+        expected.bar(.Middle, 0.0, -1.6 * i.to_f32(), 5.0 + i.to_f32(), 1.0, 0.0, ink)
+    }
+    assert p.words.lines() == expected.lines()
+}
+
+test "the last bar of a high stack finds the room above it" {
+    let ink = rgb(0x885533)
+    let (p, q) = (Picture.new(), Picture.new())
+    p.camera = camera(Vec3 {}, AHEAD, 90.0)
+    q.camera = p.camera
+    // fifteen from the top down, close together
+    for i in 0..15u32 {
+        let at = vec3(0.0, 2.0 - i.to_f32() * 0.31, -10.0)
+        p.bar_at(at, 8.0, 1.0, 0.5, ink)
+        q.bar_at(at, 8.0, 1.0, 0.5, ink)
+    }
+    // and one more behind the lowest
+    p.bar_at(vec3(0.0, -2.34, -10.0), 8.0, 1.0, 0.5, ink)
+    p.place_world_hud(1.0)
+    q.place_world_hud(1.0)
+    assert p.words.lines().starts_with(q.words.lines()) && p.words.lines().len() > q.words.lines().len()
+}
