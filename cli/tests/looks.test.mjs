@@ -18,7 +18,7 @@ test('the usual names of a look lead to its call', () => {
     ['p.haze', ['ridge', 'ridges', 'fog', 'haze', 'aerial perspective', 'mountains']],
     ['p.mist', ['mist', 'ground fog']],
     ['at.edge', ['worn', 'patina', 'scratches', 'edge wear', 'grime']],
-    ['kit.Wear', ['burnt', 'charred', 'frozen', 'frost']],
+    ['kit.Harm', ['burnt', 'charred', 'frozen', 'frost']],
     ['rounded edges', ['armor', 'armour', 'bevel']],
     ['normal map', ['normal map', 'bump map']],
     ['p.sea', ['shallow', 'shallow water', 'foam', 'beach', 'coast', 'waves', 'caustics', 'underwater']],
@@ -59,6 +59,15 @@ test('no name stands in two rows, and every part that a row sends to is there', 
       if (f) { if (f.includes('/')) file = read(f.replace('engine/', '')); else assert.ok(file.includes(f), `${name}: ${f}`); }
       else assert.ok(new RegExp(`(^#+ (\\d+\\. )?|^(- )?\\*\\*)${part}`, 'm').test(file), `${name}: there is no part "${part}"`);
     }
+  }
+});
+
+test('what a row names is in the kit, and a part that a game has to ask for comes with its word', () => {
+  const kit = fs.readdirSync(path.join(repo, 'kit')).filter((f) => f.endsWith('.blood') && !f.endsWith('_tests.blood')).map((f) => read(`kit/${f}`)).join('\n');
+  const words = { 'kit.Harm': 'harms', 'p.decal(': 'decals', 'p.filter ': 'filters', 'p.update_mesh': 'meshes_change' };
+  for (const { names: [name], here } of readLooks()) {
+    for (const [, of, what] of here.matchAll(/\b(kit|p|hills)\.(\w+)/g)) assert.match(kit, new RegExp(of === 'kit' ? `pub (fn|struct|enum) ${what}\\b` : `fn (Picture|Heightfield)\\.${what}\\b|^ +pub ${what}:`, 'm'), `${name}: ${of}.${what}`);
+    for (const [part, word] of Object.entries(words)) if (here.includes(part)) assert.ok(here.includes(`fn ${word}() -> bool { true }`) && kit.includes(`fn ${word}() -> bool`), `${name}: ${part} without fn ${word}`);
   }
 });
 

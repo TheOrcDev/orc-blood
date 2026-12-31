@@ -8,11 +8,14 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `orc help` knows looks by the names that people give them: `orc help god rays`, `orc help wet asphalt` or `orc help patina` says what that is called here, which part of the guide to read, and what the engine doesn't have. The whole list stands in `engine/docs/looks.md`, "What it is called here".
+
 ## 0.11.0 (2026-12-31)
 
 ### New
 
-- `orc help` knows looks by the names that people give them: `orc help god rays`, `orc help wet asphalt` or `orc help patina` says what that is called here, which part of the guide to read, and what the engine doesn't have. The whole list stands in `engine/docs/looks.md`, "What it is called here".
 - `orc sense` says in words what the player has before them: what is in sight, how far, which way, behind what, what the screen says and what was heard. It needs no browser. `orc sense walk --do "go birch"` goes on with the player's own keys, says what changed and writes it into `plays/walk.play`, an ordinary play. It says where, what and in which state. Colour, light, surfaces, movement and beauty still need `orc see`.
 - `harm` on a `kit.Thing`: `kit.Harm { burnt, embers, wet, frost, from, reach }` makes a model or shape look burnt, wet or frozen, without a picture for it. Glass, cutouts, leaves with seasons and figures don't take it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Harm"). A game that uses it says `fn harms() -> bool { true }` in `impl kit.Game`. It only changes the look: when and where something burns or rains is the game's.
 - `fn senses` in `impl kit.Game` lets things say what they are, their state and what one can do with them: `s.thing(kit.sensed("cellar door", DOOR, 2.0).is_now("closed").can("open", USE, 1.5))`. Then `orc sense --do "open cellar door"` goes there and does it. A game without it plays as before. `game/web.blood` has one export more, `orc_senses`: `orc upgrade` shows it.
