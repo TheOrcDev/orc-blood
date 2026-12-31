@@ -106,8 +106,7 @@ pub struct Follow {
     pub soft: f32 = 6.0
     /// In a tight room move over the shoulder, then rise this many metres and look down. Zero leaves it off.
     pub lift: f32 = 0.0
-    priv shoulder: f32 = 0.0
-    priv rise: f32 = 0.0
+    priv offset: Vec3 = Vec3 {}
     priv aim: Vec3 = Vec3 {}
     priv out: f32 = 0.0
     priv before: Camera = Camera { at: Vec3 {} }
@@ -164,28 +163,31 @@ pub fn Follow.step(mut f: Follow, target: Vec3, look_x: f32, look_y: f32, solids
 priv fn Follow.place_in(mut f: Follow, solids: [Solid], jump: bool) -> Camera {
     let base = f.place()
     if !f.lift.is_finite() || f.lift <= 0.0 || f.away <= 0.0 {
-        f.shoulder = 0.0
-        f.rise = 0.0
+        f.offset = Vec3 {}
         return base
     }
     let tight = 1.0 - soft(0.3, 0.7, f.out / f.away)
     let high = f.lift.min(6.0)
     let want = high * (1.0 - soft(0.5, 1.8, f.out))
-    if jump { f.shoulder = tight } else { f.shoulder += (tight - f.shoulder) * 0.1 }
-    if f.shoulder < 0.0001 { f.shoulder = 0.0 }
+    if tight == 0.0 && (jump || f.offset.length() < 0.0001) { f.offset = Vec3 {} ; return base }
     let side = base.right().times(0.42).minus(UP.times(0.12))
-    let start = base.at.plus(base.ahead.times(0.002 * f.shoulder))
-    let shoulder = moved(start, start.plus(side.times(f.shoulder)), solids)
+    let start = base.at.plus(base.ahead.times(0.002))
+    let shoulder = moved(start, start.plus(side.times(tight)), solids)
     let top = moved(shoulder, shoulder.plus(UP.times(want)), solids)
-    let space = (top.y - shoulder.y).max(0.0)
-    // Duck under a low ceiling at once. Take time to rise again or to settle on leaving the room.
-    let ease = if space > f.rise { 0.16f32 } else { 0.09 }
-    f.rise = if jump { space } else { f.rise + (space - f.rise) * ease }
-    let eye = moved(shoulder, shoulder.plus(UP.times(f.rise)), solids)
-    f.rise = (eye.y - shoulder.y).max(0.0)
-    if f.rise < 0.0001 { f.rise = 0.0 }
-    if f.shoulder == 0.0 && f.rise == 0.0 { return base }
-    let tilt = f.tilt + (-1.16 - f.tilt).min(0.0) * (f.rise / high).min(1.0)
-    looking(moved(f.aim, eye, solids), way_of(f.yaw, tilt), base.lens)
+    // When a pillar comes between us, ease back to the plain view before it hides the hero.
+    let goal = if tight == 0.0 || moved(f.aim, top, solids).far_from(top) > 0.001 { Vec3 {} } else { top.minus(base.at) }
+    f.offset = if jump { goal } else { f.offset.towards(goal, 0.10) }
+    if f.offset.length() < 0.0001 { return base }
+    // Slide the eye from its last place. Casting from the shoulder each time
+    // would pull it down at once when the shoulder passes the edge of a pillar.
+    let eye = base.at.plus(f.offset)
+    if !jump { eye = slide(f.before.at, EYE, eye.minus(f.before.at), Vec3 {}, solids).middle }
+    // A new ceiling can put the old eye on the wrong side in a single step.
+    if !can_see(f.aim, eye, solids) { eye = moved(start, eye, solids) }
+    if !can_see(f.aim, eye, solids) { eye = moved(f.aim, eye, solids) }
+    f.offset = eye.minus(base.at)
+    let rise = (eye.y - shoulder.y).max(0.0)
+    let tilt = f.tilt + (-1.16 - f.tilt).min(0.0) * (rise / high.min(1.5)).min(1.0)
+    looking(eye, way_of(f.yaw, tilt), base.lens)
 }
 pub fn Follow.seen(f: Follow, between: f32) -> Camera { f.before.mix(f.now, between.clamp(0.0, 1.0)) }

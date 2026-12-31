@@ -101,3 +101,26 @@ test "room lift moves above a shoulder, ducks under a ceiling and eases back out
     f.jump_to(Vec3 {}, [wall, roof])
     assert free_of(f.seen(1.0), [wall, roof])
 }
+
+test "room lift keeps the hero in view with little headroom and passes a pillar gently" {
+    let wall = block(vec3(0.0, 2.0, 0.95), vec3(10.0, 4.0, 0.2))
+    let roof = block(UP.times(2.8), vec3(10.0, 0.4, 10.0))
+    let pillar = block(vec3(0.0, 1.0, 0.56), vec3(0.28, 2.0, 0.3))
+    let level = [wall, roof, pillar]
+    let start = RIGHT.times(-2.0)
+    let plain = follow(start, level)
+    let f = plain
+    f.lift = 6.0
+    f.jump_to(start, level)
+    let c = f.seen(1.0)
+    assert c.at.y > 2.3 && c.ahead.dot(start.plus(UP).minus(c.at).unit()) > degrees(25.0).cos()
+    for k in 0..100u32 {
+        let feet = start.plus(RIGHT.times(k.to_f32() * 0.04))
+        plain.step(feet, 0.0, 0.0, level)
+        f.step(feet, 0.0, 0.0, level)
+        let now = f.seen(1.0)
+        let step = plain.seen(1.0).at.far_from(plain.seen(0.0).at)
+        assert now.at.far_from(f.seen(0.0).at) <= step + 0.25
+        assert free_of(now, level) && can_see(f.aim, now.at, level)
+    }
+}
