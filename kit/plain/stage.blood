@@ -32,7 +32,10 @@ priv fn Stage.scan_first<G: kit.Game>(mut s: Stage<G>) {
 
 fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let l = std.num.min(level, 2)
+    let run = kit.run<G>(seed, l)
     let painter = Painter.new(l)
+    // shaders take seconds on a first visit: only those of the light that the game opens with
+    painter.own_light.first = run.preview(1.0).painted_light
     painter.prepare(G.meshes(l))
     let about = G.about()
     painter.reflections_are(about.reflections())
@@ -44,7 +47,6 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     } else if !G.crowds().is_empty() {
         painter.says("Name the crowd files in figures() too.")
     }
-    let run = kit.run<G>(seed, l)
     let files = about.models()
     let (figures, later) = (G.figures(), Vec.new<u64>())
     for f in about.may_come_later() {

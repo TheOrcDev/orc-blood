@@ -1,7 +1,7 @@
 namespace plain
 
 /// A twig with a colour picture and one that says when its leaves turn.
-priv fn a_twig() -> model.Model {
+fn a_twig() -> model.Model {
     let m = a_model()
     m.materials[1].name = "season_leaves_c98a2b"
     m.materials[1].alpha = .Mask { cutoff: 0.3 }
