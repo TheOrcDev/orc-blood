@@ -1,7 +1,7 @@
 // What stands behind orc.mjs, the one command of ORC BLOOD. Every answer is short text, or JSON with --json; the exit code is 0 for pass, 1 for fail
 // and 2 when nothing was judged.
 import { takeKeys } from './purse.mjs';
-import { print } from './say.mjs';
+import { plainly, print } from './say.mjs';
 
 // Before anything else: no program that orc starts gets to see a key for a voice.
 takeKeys();
@@ -56,7 +56,7 @@ else {
       else {
         // Not the game's fault and not the caller's.
         end(name, { ...nothing(`orc itself broke: ${e.message}`, 'Please report it with these lines.', `orc ${name}`), stack: e.stack.split('\n').slice(1, 6).map((l) => l.trim().replace(/\(?(file:\/\/)?\/.*\/cli\//, '(cli/')) });
-        if (!json) console.error(e.stack);
+        if (!json) console.error(plainly(String(e.stack)));
       }
     }
   }

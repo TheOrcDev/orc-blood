@@ -45,6 +45,28 @@ test "a game has figures only if it says so" {
     let p = r.picture(1.0)
     assert p.actors.is_empty() && p.held.is_empty() && r.problem().contains("fn figures() -> Vec<str>")
 }
+/// What the fox holds is burnt, and nobody has said that anything may be.
+struct Scorched { fox: Actor }
+impl Game for Scorched {
+    fn about() -> About { about("Scorched") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn figures() -> Vec<str> { ["fox.glb"] }
+    fn start(seed: u64, level: u32) -> Self { Scorched { fox: actor("fox.glb", 0.7, Vec3 {}) } }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) {
+        p.actor(g.fox)
+        p.held(g.fox, "hand.R", Thing { shape: .Ball, at: Vec3 {}, harm: Harm { burnt: 0.8 } })
+    }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+test "a held thing with harm stops no game that doesn't say `harms`" {
+    let r = run<Scorched>(1, 1)
+    r.step(Moves {})
+    let p = r.picture(1.0)
+    assert p.held.len() == 1 && r.problem().is_empty()
+}
 test "a figure and what it holds are in the picture as they are between two steps, and drawing changes nothing" {
     let r = run<Den>(1, 1)
     for _ in 0..10u64 { r.step(Moves {}) }

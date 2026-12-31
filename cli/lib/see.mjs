@@ -11,7 +11,7 @@ import { POINTS, areasOf, differences, figureOf, horizonOf, lookOf, lost, matchL
 import { move, removeFile } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
 import { build, findGame, onPage, short } from './project.mjs';
-import { options, stopped, tell } from './say.mjs';
+import { noLink, options, stopped, tell } from './say.mjs';
 import { Stage } from './stage.mjs';
 import { webm } from './webm.mjs';
 import { formatMemoryLine, heaviestModels, weighModels } from './weight.mjs';
@@ -222,6 +222,8 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
   if (film && (sound || soundEvents) && !await stage.do('listen', true)) return finish();
   if (eyes.length === 1 && eye && !await stage.do('look', ...eye)) return finish();
   const folder = path.join(game, '.orc/see'), file = out ? path.resolve(out) : path.join(folder, film ? 'film.webm' : count ? 'strip.png' : 'picture.png');
+  // the file itself, too, but for a comparison: that has a word of its own for it (compare.mjs)
+  noLink(game, comparePath || target ? path.dirname(file) : file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
 
   /** One picture in words, `last` being how it was drawn. */
@@ -257,6 +259,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
           const wr = target ? writeSafeOutput(to, outPng, [target.file], path.basename(to)) : writeSafeOutput(to, outPng, [comparePath], short(game, to));
           if (wr.error) throw stopped(target ? wr.error.replace(target.file, target.label) : wr.error, `Write the rendered picture to another regular file path with --out so the ${target ? 'target' : 'baseline'} stays untouched.`);
         } else {
+          noLink(game, to);
           fs.writeFileSync(to, outPng);
         }
         // The words are the same for every camera. One whose numbers run on is told once.
@@ -303,6 +306,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
           const passed = cmp.diffFraction <= threshold;
           let diffFile = null;
           if (diffOut && cmp.diffPng) {
+            noLink(game, path.dirname(diffOut));
             const wr = writeSafeOutput(diffOut, cmp.diffPng, [comparePath, file], short(game, diffOut));
             if (wr.error) {
               compareProblems.push({ where: short(game, diffOut), what: wr.error, fix: 'Choose another regular file path for --diff-out.' });
@@ -340,6 +344,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
       const first = known?.first ?? { distance, readable: now };
       delete views[key];      // the view of this run goes to the end, and of the older ones the latest nineteen stay
       try {
+        noLink(game, path.dirname(book));
         fs.mkdirSync(path.dirname(book), { recursive: true });
 // Beside it first and then in its place: so it is never half written, and a link there is replaced and not followed.
         removeFile(`${book}.new`);
@@ -357,7 +362,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
     const reel = film ? await stage.film({ width, height, rate: STEPS / 2 }) : null, coded = [], all = Math.floor((most - begin) / 2) + 1;
     // The film so far lies there whole at any time: a kill that nobody can hear leaves it, too.
     let kept = 0, saved = 0, halted = false, savedAudio = false, wholeSaved = false;
-    const save = (audio = null) => { fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS, audio })); move(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
+    const save = (audio = null) => { removeFile(`${file}.new`); fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS, audio })); move(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
     const cut = film && new Promise((done) => { ended(() => { if (coded.length) save(); halted = true; done('cut'); }); });
     let whole = most, expected = null;
     if (count && play) {
@@ -417,6 +422,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
           if (halted) return null;
           if (!rec) return finish();
           const target = path.resolve(soundEvents);
+          noLink(game, target);
           fs.mkdirSync(path.dirname(target), { recursive: true });
           fs.writeFileSync(target, `${JSON.stringify({ begin, end: step, stepRate: STEPS, clipBeginSeconds: round(begin / STEPS), clipDurationSeconds: round(duration), events: rec.events, ...(rec.clipped && { clipped: rec.clipped }) }, null, 2)}\n`);
           eventsFile = short(game, target);

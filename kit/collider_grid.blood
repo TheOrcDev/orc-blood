@@ -175,11 +175,14 @@ pub fn Heightfield.mesh(g: Heightfield, low_color: Color, high_color: Color) -> 
             let right = if i + 1 == g.cols { k } else { k + 1 }
             let back = if j == 0 { k } else { k - g.cols }
             let front = if j + 1 == g.rows { k } else { k + g.cols }
-            // Halve before subtracting so even two opposite high peaks fit.
-            let x = g.heights[left] * 0.5 - g.heights[right] * 0.5
-            let z = g.heights[back] * 0.5 - g.heights[front] * 0.5
-            let scale = x.abs().max(z.abs()).max(g.cell)
-            let normal = vec3(x / scale, g.cell / scale, z / scale).unit()
+            // Halve before subtracting so even two opposite high peaks fit. At the edge the neighbour is one cell away and not two.
+            let across = if left == k || right == k { 1.0f32 } else { 0.5 }
+            let along = if back == k || front == k { 1.0f32 } else { 0.5 }
+            let x = (g.heights[left] * 0.5 - g.heights[right] * 0.5) * across
+            let z = (g.heights[back] * 0.5 - g.heights[front] * 0.5) * along
+            let level = g.cell * 0.5
+            let scale = x.abs().max(z.abs()).max(level)
+            let normal = vec3(x / scale, level / scale, z / scale).unit()
             let paint = low.mix(high, (g.heights[k] * 2.0 + 1.0).clamp(0.0, 1.0))
             let corner = m.painted(grid_point(g, i, j), normal, paint)
             if i == 0 || j == 0 { continue }
