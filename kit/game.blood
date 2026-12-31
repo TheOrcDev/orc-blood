@@ -63,7 +63,7 @@ pub enum Made {
 }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Recipe(r) => r.loops } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv thumbs: Option<Vec<u32>> = .None, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv saves: Option<str> = .None, priv version: u32 = 0, priv link: bool = false }
+pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv thumbs: Option<Vec<u32>> = .None, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv skies: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv saves: Option<str> = .None, priv version: u32 = 0, priv link: bool = false }
 
 pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [], channels: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
@@ -109,6 +109,11 @@ pub fn About.may_come_later(a: About) -> Vec<str> { a.laters.clone() }
 /// makes it, ahead in its middle and straight up along its top. `p.reflect` chooses one by its number, in the order of these calls.
 pub fn About.reflection(move a: About, file: str) -> About { a.reflections.push(file.clone()) ; a }
 pub fn About.reflections(a: About) -> Vec<str> { a.reflections.clone() }
+/// A painted sky in place of the engine's own: `.sky("evening.jpg")`, a PNG or a JPEG below `assets/` that goes once round: four times as wide as it is
+/// high, from the horizon at its lower edge to straight up, or twice as wide, with the horizon in its middle. The haze takes its colours at the horizon.
+/// Four at most. `p.painted` turns, exchanges and fades it. See `kit.Painted`.
+pub fn About.sky(move a: About, file: str) -> About { a.skies.push(file.clone()) ; a }
+pub fn About.skies(a: About) -> Vec<str> { a.skies.clone() }
 /// A sound of the game's own, made from one of the kit's: `.sound("gate", kit.Tone { like: .Pass, pitch: 1.2 })`. The first is
 /// `.Own(0)`. Its name is for plays and tools: small letters, digits, _ and -, beginning with a letter.
 pub fn About.sound(move a: About, name: str, tone: Tone) -> About { a.sounds.push((name.clone(), Made.Tone(tone))) ; a }
