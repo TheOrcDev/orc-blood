@@ -452,3 +452,104 @@ test "at_height finds where a ray meets a horizontal plane, including far == 0 a
     // resulting x/z overflow beyond f32 returns None
     assert (Ray { from: vec3(0.0, 1.0e35, 0.0), way: vec3(1.0, -1.0e-5, 0.0) }).at_height(0.0).is_none()
 }
+test "all hits start with the same first as first, and stay in order" {
+    let level = some_solids()
+    let from = spots(11, 200)
+    let to = spots(12, 200)
+    for i in 0..200u64 {
+        let r = ray_to(from[i], to[i])
+        let most = 20.0
+        let first = r.first(level, most)
+        let all = r.all(level, most)
+        match first {
+            .Some(h) => {
+                assert all.len() >= 1 && all[0] == h
+                for k in 1..all.len() {
+                    assert all[k].far > all[k - 1].far || (all[k].far == all[k - 1].far && all[k].which > all[k - 1].which)
+                    assert all[k].far <= most
+                }
+            }
+            .None => assert all.len() == 0
+        }
+        let spans = r.all_spans(level, most)
+        assert spans.len() == all.len()
+        for k in 0..all.len() {
+            assert spans[k].hit == all[k]
+            assert spans[k].thick >= 0.0 && spans[k].exit_far >= spans[k].hit.far
+            assert near(spans[k].thick, spans[k].exit_far - spans[k].hit.far)
+            assert near3(spans[k].exit_at, r.point(spans[k].exit_far))
+        }
+        let balls = r.all_balls(0.2, level, most)
+        match r.first_ball(0.2, level, most) {
+            .Some(h) => assert balls.len() >= 1 && balls[0] == h
+            .None => assert balls.len() == 0
+        }
+    }
+}
+test "all_spans gives the thickness of a wall, a ball, a start inside, and tilted solids" {
+    let wall = block(vec3(0.0, 0.0, -5.0), vec3(10.0, 10.0, 2.0))
+    let r = ray(Vec3 {}, AHEAD)
+    let through = r.all_spans([wall], 50.0)
+    assert through.len() == 1 && near(through[0].thick, 2.0) && near(through[0].hit.far, 4.0) && near(through[0].exit_far, 6.0)
+    let b = ball(vec3(0.0, 0.0, -5.0), 1.0)
+    let ball_span = r.all_spans([b], 50.0)
+    assert ball_span.len() == 1 && near(ball_span[0].thick, 2.0)
+    let c = cylinder(vec3(0.0, 0.0, -5.0), 1.0, 2.0)
+    let cyl = r.all_spans([c], 50.0)
+    assert cyl.len() == 1 && near(cyl[0].thick, 2.0)
+    let cap = capsule(vec3(0.0, 0.0, -5.0), 0.5, 3.0)
+    let cap_span = r.all_spans([cap], 50.0)
+    assert cap_span.len() == 1 && near(cap_span[0].thick, 1.0)
+    let inside = block(Vec3 {}, vec3(2.0, 10.0, 10.0))
+    let out = ray(Vec3 {}, RIGHT).all_spans([inside], 50.0)
+    assert out.len() == 1 && out[0].hit.far == 0.0 && near(out[0].thick, 1.0)
+    let plate = block(Vec3 {}, vec3(2.0, 0.2, 8.0)).turned(turn_about(RIGHT, degrees(30.0)))
+    let up = vec3(0.0, 0.8660254, 0.5)
+    let tilt = ray(up.times(9.0), up.times(-1.0)).all_spans([plate], 50.0)
+    assert tilt.len() == 1 && near(tilt[0].thick, 0.2)
+    let slope = ramp(Vec3 {}, vec3(0.0, 0.0, -4.0), 3.0, 0.3)
+    let down = ray(vec3(0.0, 9.0, -2.0), UP.times(-1.0)).all_spans([slope], 50.0)
+    assert down.len() == 1 && near(down[0].thick, 0.3)
+}
+test "equal-distance hits come in list order, as first does" {
+    let a = ball(vec3(0.0, 0.0, -5.0), 1.0)
+    let b = ball(vec3(0.0, 0.0, -5.0), 1.0)
+    let r = ray(Vec3 {}, AHEAD)
+    let all = r.all([a, b], 50.0)
+    assert all.len() == 2 && all[0].which == 0 && all[1].which == 1 && all[0].far == all[1].far
+    let .Some(h) = r.first([a, b], 50.0) else { assert false ; return }
+    assert h.which == 0 && all[0] == h
+    let spans = r.all_spans([a, b], 50.0)
+    assert spans.len() == 2 && spans[0].hit.which == 0 && spans[1].hit.which == 1
+}
+test "all_balls hits lined-up solids in order, and matches first_ball" {
+    let level = [ball(vec3(0.0, 0.0, -5.0), 1.0), ball(vec3(0.0, 0.0, -10.0), 1.0), block(vec3(0.0, 0.0, -15.0), vec3(2.0, 2.0, 2.0))]
+    let r = ray(Vec3 {}, AHEAD)
+    let all = r.all_balls(0.1, level, 20.0)
+    assert all.len() == 3 && all[0].which == 0 && all[1].which == 1 && all[2].which == 2
+    assert all[0].far < all[1].far && all[1].far < all[2].far
+    let .Some(h) = r.first_ball(0.1, level, 20.0) else { assert false ; return }
+    assert all[0] == h
+    let thin = r.all(level, 100.0)
+    assert thin.len() == 3 && thin[0].which == 0 && thin[1].which == 1 && thin[2].which == 2
+    assert r.all(level, 3.9).len() == 0 && r.first(level, 3.9).is_none()
+    assert r.all(level, 4.0).len() == 1 && r.all(level, 4.0)[0].which == 0
+}
+test "all, all_spans and all_balls find nothing when the ray or the reach is none" {
+    let real = [ball(Vec3 {}, 1.0), block(Vec3 {}, vec3(2.0, 2.0, 2.0))]
+    let r = ray(vec3(0.0, 0.0, 5.0), AHEAD)
+    assert r.all([], 100.0).len() == 0 && r.all_spans([], 100.0).len() == 0 && r.all_balls(0.2, [], 100.0).len() == 0
+    assert ray(Vec3 {}, Vec3 {}).all(real, 100.0).len() == 0
+    assert ray(Vec3 {}, Vec3 {}).all_spans(real, 100.0).len() == 0
+    assert ray(Vec3 {}, Vec3 {}).all_balls(0.2, real, 100.0).len() == 0
+    for most in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY, -1.0] {
+        assert r.all(real, most).len() == 0 && r.all_spans(real, most).len() == 0 && r.all_balls(0.2, real, most).len() == 0
+    }
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        for ray_bad in [ray(vec3(bad, 0.0, 0.0), AHEAD), ray(vec3(0.0, bad, 5.0), AHEAD), ray(vec3(0.0, 0.0, bad), AHEAD), Ray { from: vec3(0.0, 0.0, 5.0), way: vec3(0.0, bad, -1.0) }] {
+            assert ray_bad.all(real, 100.0).len() == 0
+            assert ray_bad.all_spans(real, 100.0).len() == 0
+            assert ray_bad.all_balls(0.2, real, 100.0).len() == 0
+        }
+    }
+}
