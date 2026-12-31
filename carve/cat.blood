@@ -13,9 +13,10 @@ priv struct Paw { duty: f32, flat: f32, mid: f32, track: f32, out: f32, lift: f3
 priv struct Blade { turns: [f32; 10], up: [f32; 10], ahead: [f32; 10] }
 @derive(Copy)
 priv struct Legs { hind: Paw, front: Paw, blade: Blade }
+priv const STILL: (f32, f32) = (0.0, 0.0)
 /// What the body does on top of what it does in every walk: each as (how far, at which share of a round it is furthest). `bob`, `tilt` and `nod` go twice in a round.
 @derive(Copy)
-priv struct Carriage { rise: f32 = 0.0, bob: (f32, f32) = (0.0, 0.0), tilt: (f32, f32) = (0.0, 0.0), roll: (f32, f32) = (0.0, 0.0), sway: f32 = 0.0, nod: (f32, f32) = (0.0, 0.0) }
+priv struct Carriage { rise: f32 = 0.0, bob: (f32, f32) = STILL, tilt: (f32, f32) = STILL, roll: (f32, f32) = STILL, sway: f32 = 0.0, nod: (f32, f32) = STILL }
 /// One gait of one animal, all its numbers in one place. `lag`: how much of a round after the hind paw of its side the front paw comes down. `duty`, `steps`, `bob` and
 /// `arch` as in `Way`. `legs`: what was measured of them; without it they go the plain way, with these times and lengths.
 @derive(Copy)
