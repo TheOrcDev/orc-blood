@@ -63,7 +63,7 @@ pub enum Made {
 }
 pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true, .Recipe(r) => r.loops } }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv thumbs: Option<Vec<u32>> = .None, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv saves: Option<str> = .None, priv version: u32 = 0, priv link: bool = false }
+pub struct About { priv name: str, priv mouse: Mouse, priv even: bool = false, priv touch: bool = false, priv modifiers: bool = false, priv thumbs: Option<Vec<u32>> = .None, priv font: str, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv reflections: Vec<str> = [], priv laters: Vec<str> = [], priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)>, priv preloads: Vec<str>, priv channels: Vec<(str, Channel)> = [], priv priorities: Vec<(str, u8)> = [], priv saves: Option<str> = .None, priv version: u32 = 0, priv link: bool = false }
 
 pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, font: "", actions: [], models: [], sounds: [], tones: [], preloads: [], channels: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
@@ -143,6 +143,17 @@ pub fn About.sound_channel(a: About, name: str) -> Channel {
     for (n, c) in a.channels { if n == name { ch = c } }
     ch
 }
+/// A one-shot sound with higher priority keeps its place ahead of a louder one.
+/// Dialogue still comes before all other sounds. The last call for a name counts.
+pub fn About.priority(move a: About, name: str, priority: u8) -> About {
+    a.priorities.push((name.clone(), priority))
+    a
+}
+pub fn About.sound_priority(a: About, name: str) -> u8 {
+    let rank: u8 = 0
+    for (n, value) in a.priorities { if n == name { rank = value } }
+    rank
+}
 /// All that can be asked for: the kit's own, then the game's.
 pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     let out: Vec<(str, Made)> = []
@@ -155,9 +166,9 @@ pub fn About.all_sounds(a: About) -> Vec<(str, Made)> {
     for (name, made) in a.sounds { out.push((name.clone(), made.clone())) }
     out
 }
-/// What a `retune`, `preload` or `channel` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
+/// What a `retune`, `preload`, `channel` or `priority` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
 /// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`), `like` (its `like` is an
-/// `.Own`, and only the kit's can be built on), `preload` (no sound of that name) or `channel` (no sound of that name).
+/// `.Own`, and only the kit's can be built on), `preload` (no sound of that name), `channel` (no sound of that name), or `priority` (no one-shot of that name).
 pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for (what, tone) in a.tones {
@@ -176,6 +187,11 @@ pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
         let found = false
         for (known, _) in all { if known == name { found = true } }
         if !found { out.push((name.clone(), "channel")) }
+    }
+    for (name, _) in a.priorities {
+        let found = false
+        for (known, made) in all { if known == name && !made.goes_on() { found = true } }
+        if !found { out.push((name.clone(), "priority")) }
     }
     out
 }

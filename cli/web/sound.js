@@ -3,7 +3,7 @@
 // nothing here may throw or write to the console.
 import { readExtras } from './heard.js';
 export const RATE = 48000;
-/** At once, at most. The faintest one goes first. Notes have places of their own, so a pan full of them never cuts off a blow. */
+/** One-shot voices at once. Notes have places of their own, so a pan full of them never cuts off a blow. */
 export const MOST = 24, NOTES = 32;
 /** Seconds a change of loudness takes. A jump would be a click. */
 export const SOFT = 0.02, FADE = 0.09;
@@ -59,20 +59,16 @@ export function readHeard(text) {
   }
   return Object.assign(out, { mixes: [...mixes.entries()].map(([channel, loud]) => ({ channel, loud })) });
 }
-/** Chooses a voice to evict when at `MOST`, or null if the incoming voice finds no place.
- *  Always evicts the faintest non-dialogue voice first (even if incoming dialogue is fainter);
- *  only when all active voices are dialogue does a dialogue voice evict the faintest dialogue voice. */
-function pickEvict(voices, incomingChannel, incomingLevel) {
-  const incomingSpeech = incomingChannel === 'dialogue';
+// Dialogue ranks above even the highest priority (255) on the other channels.
+const rankOf = (sound, level, note) => (sound?.channel === 'dialogue' ? 256 : 0) + (!note && level > DUCK.floor ? sound?.priority ?? 0 : 0);
+
+/** At the cap, replace the faintest voice of the lowest rank, oldest first on a tie. */
+function pickEvict(voices, rank, level) {
   let victim = null;
   for (const v of voices) {
-    if (v.channel === 'dialogue') continue;
-    if (!victim || v.level < victim.level) victim = v;
+    if (!victim || v.rank < victim.rank || (v.rank === victim.rank && v.level < victim.level)) victim = v;
   }
-  if (victim) return incomingSpeech || incomingLevel >= victim.level ? victim : null;
-  if (!incomingSpeech) return null;
-  for (const v of voices) if (!victim || v.level < victim.level) victim = v;
-  return victim && incomingLevel >= victim.level ? victim : null;
+  return victim && (rank > victim.rank || (rank === victim.rank && level >= victim.level)) ? victim : null;
 }
 /** How a sound at a place comes to the camera's ears. Within a tenth of `reach` it is as loud as it was asked for, there a
  *  tenth, and at twice as far gone: { loud, side: -1 left to 1 right, open: Hz that still get through }. */
@@ -448,8 +444,9 @@ export class Sounds {
       this.late.set(a.name, { a, chance, since: this.ctx.currentTime, step });
       return true;
     }
-    const ch = this.channelOf(a.name), level = shaped(a, this.camera).gain, places = a.note ? this.notes : this.voices, full = places.size >= (a.note ? NOTES : MOST);
-    const victim = full ? pickEvict(places, ch, level) : null;
+    const level = shaped(a, this.camera).gain, rank = rankOf(this.byName.get(a.name), level, a.note);
+    const places = a.note ? this.notes : this.voices, full = places.size >= (a.note ? NOTES : MOST);
+    const victim = full ? pickEvict(places, rank, level) : null;
     if (full && !victim) { this.drop(a.name, 'capped', step); return true; }
     const v = this.begin(a.name, a.note ? a : { ...a, pitch: a.pitch * varied(chance, this.byName.get(a.name)?.vary ?? 0.03) }, false, (a.note ? this.onBeat(step) : 0) + (a.late ?? 0));
     if (!v) {
@@ -458,6 +455,7 @@ export class Sounds {
     }
     if (victim) { places.delete(victim); this.end(victim, 0.01); }
     this.count(a.name, 'started');
+    v.rank = rank;
     places.add(v);
     this.updateDuck();
     return true;
@@ -645,9 +643,10 @@ export async function mixOffline(clipped, { list, buffers, duration, rate = RATE
   for (const e of clipped.plays) {
     const buf = bufferOf(e.name);
     if (!buf) continue;
-    const t = Math.max(0, e.clipTime), ch = channelOf(byName.get(e.name)), active = places[e.note ? 'note' : 'play'], most = e.note ? NOTES : MOST;
+    const t = Math.max(0, e.clipTime), sound = byName.get(e.name), ch = channelOf(sound);
+    const rank = rankOf(sound, e.gain, e.note), active = places[e.note ? 'note' : 'play'], most = e.note ? NOTES : MOST;
     for (let i = active.length - 1; i >= 0; i--) if (active[i].endTime <= t) active.splice(i, 1);
-    const victim = active.length >= most ? pickEvict(active, ch, e.gain) : null;
+    const victim = active.length >= most ? pickEvict(active, rank, e.gain) : null;
     if (active.length >= most && !victim) continue;
     if (victim) {
       active.splice(active.indexOf(victim), 1);
@@ -667,7 +666,7 @@ export async function mixOffline(clipped, { list, buffers, duration, rate = RATE
     const endTime = at + Math.min(lasts, goes ? goes.at + goes.soft * 7 : lasts);
     const sp = ch === 'dialogue' ? { start: t, end: Math.min(duration, endTime), segments: [{ t, level: e.gain }] } : null;
     if (sp) speech.push(sp);
-    active.push({ ...v, channel: ch, level: e.gain, endTime, speech: sp });
+    active.push({ ...v, rank, level: e.gain, endTime, speech: sp });
   }
 
   for (const h of clipped.holds) {
