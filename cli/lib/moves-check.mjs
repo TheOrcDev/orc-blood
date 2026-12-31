@@ -142,6 +142,12 @@ function pose(bones, { tracks }, t, out) {
     if (cubic && s) { const s2 = s * s, s3 = s2 * s; for (let k = 0; k < 3; k++) out[o + k] = (2 * s3 - 3 * s2 + 1) * values[a + k] + (s3 - 2 * s2 + s) * gap * values[a + 3 + k] + (3 * s2 - 2 * s3) * values[b + k] + (s3 - s2) * gap * values[b - 3 + k]; } else for (let k = 0; k < 3; k++) out[o + k] = values[a + k] + (values[b + k] - values[a + k]) * s;
   }
 }
+/** How far the place `i` of a list lies beside the straight way from the one before it to the one after it. How far along that way it is doesn't matter. */
+function aside(places, i) {
+  const at = (n) => [0, 1, 2].map((k) => places[n * 3 + k]), [a, p, b] = [at(i - 1), at(i), at(i + 1)], way = b.map((x, k) => x - a[k]), to = p.map((x, k) => x - a[k]);
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2], long = dot(way, way), share = long > 1e-12 ? Math.max(0, Math.min(1, dot(to, way) / long)) : 0;
+  return Math.hypot(...to.map((x, k) => x - way[k] * share));
+}
 /** Halfway between two of them, as the engine blends. */
 function halfway(a, b, out) {
   for (let i = 0; i < a.length; i += 10) { for (const k of [0, 1, 2, 7, 8, 9]) out[i + k] = (a[i + k] + b[i + k]) / 2; slerp(a, i + 3, b, i + 3, 0.5, out, i + 3); }
@@ -175,8 +181,8 @@ function placed({ at, slotOf, share, corners }, m, out, list = null) {
 // --- what it is made of, at rest ---
 
 /** What is watched of the skin, in every clip: all of it, or of a very fine one an even sample. `which`: its corners, or null for all; and by their number among those `faces`
- *  (triangles), with their area, the way they look and how they lie at rest, and the joint that has most of each. */
-function sheet({ corners, order }, rest, holder) {
+ *  (triangles), with their area and how they lie at rest, the way they look in the file, and the joint that has most of each. */
+function sheet({ at, corners, order }, rest, holder) {
   const many = order.length / 3, by = many > MOST.faces ? many / MOST.some : 1, all = corners <= MOST.watched, place = new Map(), list = [];
   const of = (v) => { if (all) return v; let i = place.get(v); if (i === undefined) { i = list.length; place.set(v, i); list.push(v); } return i; };
   if (!all) for (let v = 0, step = corners / (MOST.watched / 2); v < corners; v += step) of(Math.floor(v));
@@ -188,6 +194,8 @@ function sheet({ corners, order }, rest, holder) {
     lying(rest, a * 3, b * 3, c * 3, lies, i * 3);
     normal(rest, a * 3, b * 3, c * 3, looks, i * 3);
     area[i] = Math.hypot(looks[i * 3], looks[i * 3 + 1], looks[i * 3 + 2]) / 2;
+    // its joints carry it from where it lies in the file, and there it may be turned and of another size
+    normal(at, a * 3, b * 3, c * 3, looks, i * 3);
     whole += area[i];
     joint[i] = holder[a];
     held.set(holder[a], (held.get(holder[a]) ?? 0) + area[i]);
@@ -203,7 +211,7 @@ function normal(p, a, b, c, out, o) {
   const x = p[b] - p[a], y = p[b + 1] - p[a + 1], z = p[b + 2] - p[a + 2], u = p[c] - p[a], v = p[c + 1] - p[a + 1], w = p[c + 2] - p[a + 2];
   out[o] = y * w - z * v; out[o + 1] = z * u - x * w; out[o + 2] = x * v - y * u;
 }
-/** Whether a triangle has been turned over: it looks another way (`n`) than its joints would carry it that way it looked at rest. */
+/** Whether a triangle has been turned over: it looks another way (`n`) than its joints would carry it from the way it looks in the file (`looks`). */
 function turnedOver({ slotOf, share }, m, v, looks, o, n) {
   let a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0, i = 0;
   for (let k = v * 4; k < v * 4 + 4; k++) { const w = share[k]; if (w === 0) continue; const s = slotOf[k] * 12; a += w * m[s]; b += w * m[s + 1]; c += w * m[s + 2]; d += w * m[s + 4]; e += w * m[s + 5]; f += w * m[s + 6]; g += w * m[s + 8]; h += w * m[s + 9]; i += w * m[s + 10]; }
@@ -395,14 +403,16 @@ function judged(it, clip, own) {
   }
 
   // feet that stand
-  for (const [g, { node: hand, on, from, to }] of grips.entries()) {
+  for (const [g, { node: hand, on, from, to, slide }] of grips.entries()) {
     let first = -1, most = 0, at = 0;
     const within = (i, lap) => { const s = when(i) / end + lap; return s >= from - NEAR && s <= to + NEAR; };
     // halfway to a moment in which it holds nothing yet, or no more, it is not there either
     for (const lap of isRound(own) ? [0, 1] : [0]) for (let i = lap; i < count; i++) {
       if (!within(i, lap) || (i % 2 !== 0 && !(within(i - 1, lap) && within(i + 1, lap)))) continue;
       if (first < 0) first = i;
-      const far = Math.hypot(...[0, 1, 2].map((k) => grip[g][i * 3 + k] - grip[g][first * 3 + k]));
+      // one that slides may be anywhere along what it holds: only between two moments it has to stay on the straight way from one to the other
+      if (slide && i % 2 === 0) continue;
+      const far = slide ? aside(grip[g], i) : Math.hypot(...[0, 1, 2].map((k) => grip[g][i * 3 + k] - grip[g][first * 3 + k]));
       if (far > most) [most, at] = [far, when(i)];
     }
     if (most > LIMIT.slips * tall) say('slips', hand, most, LIMIT.slips * tall, at, on);

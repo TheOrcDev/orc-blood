@@ -8,7 +8,7 @@ import { LEVELS, steps as readSteps } from '../web/play.js';
 import { inLine } from './line.mjs';
 import { badLines, loadPlay } from './play.mjs';
 import { measurePrices } from './prices.mjs';
-import { build, findGame } from './project.mjs';
+import { build, findGame, onPage } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { Stage } from './stage.mjs';
 
@@ -84,7 +84,7 @@ export async function measure(stage, { play, asked, least, seed, level, scene = 
   const card = await stage.do('card');
   if (!card) return failed();
   if (card.fallback || /swiftshader|llvmpipe/i.test(card.name)) throw stopped('the browser got no real graphics card here, only one worked out in software', 'Run it on a computer with a graphics card, outside of a sandbox or a virtual machine.', 'the graphics card');
-  const begin = () => stage.do('again', play ? { seed: String(play.seed), level: play.level, ...(scene && { scene }), orders: play.orders } : { seed: String(seed), level: LEVELS[level], ...(scene && { scene }) });
+  const begin = () => stage.do('again', play ? onPage(play, scene) : { seed: String(seed), level: LEVELS[level], ...(scene && { scene }) });
   let moments = [...new Set(asked)].sort((a, b) => a - b), here = 0;
   const go = async (n) => { for (let left = n; left > 0;) { const r = await stage.do('go', Math.min(600, left)); if (!r) return false; here += r.gone; left -= r.gone; if (r.over) break; } return true; };
   if (play) {

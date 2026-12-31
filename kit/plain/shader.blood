@@ -368,9 +368,6 @@ pub const CROWD_LIGHT_WGSL: str = r#"// Share the scene's sun, lamp selection, s
 fn crowd_light(p: MarchPoint) -> vec4f {
   let c = coat(p);
   if (!c.visible || (frame.wet.z > 1.5 && p.place.y < frame.wet.x + 0.004)) { return vec4f(-1.0); }
-  var shade = 1.0;
-  if (any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, c.normal, p.at.xy); }
-  shade *= cloud_shade(p.place);
   var s: Surface;
   s.albedo = c.color;
   s.roughness = 0.78;
@@ -383,7 +380,10 @@ fn crowd_light(p: MarchPoint) -> vec4f {
   s.normal = c.normal;
   s.occlusion = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
   let eye = vec3f(0.0, select(0.0, 2.0 * frame.wet.x, frame.wet.z > 1.5), 0.0);
-  let light = lit(s, vec4f(c.normal, 1.0), walk_unit(eye - p.place), p.place, shade, c.normal, 0.0);
+  var shade = 1.0;
+  if (any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow_by(p.place, c.normal, p.at.xy, sun_looks(s)); }
+  shade *= cloud_shade(p.place);
+  let light = light_on(s, vec4f(c.normal, 1.0), walk_unit(eye - p.place), p.place, shade, 1.0, c.normal, 0.0);
   return vec4f(min(in_haze(light, p.place), vec3f(20000.0)), 1.0);
 }
 
@@ -478,12 +478,12 @@ struct CutPoint {
   @location(0) mask: vec4f,
 }
 
-@vertex fn vs(@location(0) corner: vec3f, @location(2) uv: vec2f, @location(15) cut: vec2f,
+@vertex fn vs(@location(0) corner: vec3f, @location(2) uv: vec2f, @location(4) shine: vec4f, @location(15) cut: vec2f,
               @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f, @location(9) surface: vec4f) -> CutPoint {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  return CutPoint(shadow_place(still + swayed(corner, foot, still.y - foot.y, uv.y, sway_of(surface.w)).xyz), vec4f(uv, cut));
+  return CutPoint(shadow_place(still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w)).xyz), vec4f(uv, cut));
 }
 
 @fragment fn fs(p: CutPoint) {
@@ -730,12 +730,12 @@ struct Point {
 
 @vertex fn vs(
   // mask input
-  @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f,
+  @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(4) shine: vec4f,
   @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f, @location(9) surface: vec4f) -> Point {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  let wind = swayed(corner, foot, still.y - foot.y, uv.y, sway_of(surface.w));
+  let wind = swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w));
   let place = still + wind.xyz;
   let a = vec3f(x.x, y.x, z.x);
   let b = vec3f(x.y, y.y, z.y);
@@ -1121,6 +1121,198 @@ fn shadow_place(rel: vec3f) -> vec4f {
 }
 "#
 
+pub const LEAF_WGSL: str = r#"// Leaves that live through the year, for a cutout whose material is called season_leaves. Behind frame.wgsl and wind.wgsl, where the pictures are bound.
+// The same in the picture, in the depth before it and in the shadow. After a change: node kit/plain/make-shader.mjs
+//
+// Its pictures have the twig in summer in their upper half and the same twig in spring in the lower one. In the second picture blue says when the
+// turn of each leaf comes, 0 for wood and buds, and alpha how far along the leaf a point is. Both are smooth, so that small sizes stay right.
+
+// The year of a thing: 0 and 1 midwinter, 0.5 summer. It stands above the thing's kind and seed, and nothing there is summer (thing_bytes in plain.blood).
+fn year_of(kind: f32) -> f32 { return fract(f32(u32(kind) >> 12u) / 4096.0 + 0.5); }
+
+// A number from 0 to 1 for a point of one size of the picture, another one on each twig. In whole numbers, so that every card gets the same.
+fn leaf_edge_in(uv: vec2f, size: f32, wide: f32, card: f32) -> f32 {
+  let point = vec2u(vec2i(floor(uv * wide / exp2(size)))) + vec2u(u32(card * 4093.0), u32(size));
+  var h = point.x * 374761393u + point.y * 668265263u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return f32((h ^ (h >> 16u)) & 65535u) / 65535.0;
+}
+// Between two sizes it goes over from the one to the other, or a whole band of leaves would change at once while one walks. Two numbers mixed are more often
+// near the middle than one alone; what follows makes them even again (Wyman and McGuire 2017, hashed alpha testing).
+fn leaf_edge(uv: vec2f, size: f32, wide: f32, card: f32) -> f32 {
+  let low = floor(max(size, 0.0));
+  let share = max(size, 0.0) - low;
+  let z = mix(leaf_edge_in(uv, low, wide, card), leaf_edge_in(uv, low + 1.0, wide, card), share);
+  let m = min(share, 1.0 - share);
+  let d = max(2.0 * m * (1.0 - m), 0.000001);
+  if (z < m) { return z * z / d; }
+  if (z > 1.0 - m) { return 1.0 - (1.0 - z) * (1.0 - z) / d; }
+  return (z - 0.5 * m) / (1.0 - m);
+}
+
+// 0xRRGGBB as light.
+fn unpacked(c: f32) -> vec3f { let n = u32(max(c, 0.0)); return pow(vec3f(f32((n >> 16u) & 255u), f32((n >> 8u) & 255u), f32(n & 255u)) / 255.0, vec3f(2.2)); }
+
+// How light a point of a leaf is beside the rest of it: what is left of the green when its colour goes.
+fn drawn_on(green: vec3f) -> f32 { return clamp(dot(green, vec3f(0.3, 0.6, 0.1)) / 0.115, 0.45, 1.9); }
+// To yellow (0) or to red (1): each twig its own way, and its leaves a little apart.
+fn hue_of(own: f32, card: f32) -> f32 { return 0.5 + 0.5 * sin(own * 5.0 + card * 61.0); }
+const WITHERED = vec3f(0.42, 0.33, 0.36);
+// A brown leaf of last year, as it is at the end of autumn.
+fn withered(summer: vec3f, own: f32, leaf: vec3f, full: f32) -> vec4f {
+  let any = hue_of(own, leaf.x);
+  let base = unpacked(leaf.z) * drawn_on(summer);
+  return vec4f(mix(base * mix(vec3f(1.10, 1.48, 0.85), vec3f(0.88, 0.52, 0.50), any), base * WITHERED, 0.85), full);
+}
+
+// What one sees of a twig at a place in its pictures. `leaf`: the card's own turn 0 to 1, the year, the colour of autumn. In w how much covers: below a half it is a hole.
+fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f { return leaf_look_at(uv, leaf, dpdx(uv), dpdy(uv)); }
+fn leaf_look_at(uv: vec2f, leaf: vec3f, across: vec2f, down: vec2f) -> vec4f {
+  // a long bare shoot has its place in the lower half of the picture. While there are leaves it is hidden among them
+  let shoot = uv.y > 0.501;
+  if (shoot && leaf.y >= 0.34 + 0.08 * leaf.x && leaf.y < 0.72 + 0.10 * leaf.x) { return vec4f(0.0); }
+  let wide = f32(textureDimensions(color_picture).x);
+  let size = 0.5 * log2(max(max(dot(across, across), dot(down, down)) * wide * wide, 1.0));
+  // In a smaller size of the picture a point covers only a part. One edge for all would fill a spray or lose it, and a crown would be blocks: so far away
+  // each point has an edge of its own, by chance but always the same, and as many are left as are covered. It is tied to the leaf, not to the screen.
+  let edge_at = mix(0.5, 0.06 + 0.88 * leaf_edge(uv, size, wide, leaf.x), smoothstep(0.7, 2.2, size));
+  let shift = 0.5 - edge_at;
+  // a little sharper than the card would take it: a crown lives from the teeth at its edge
+  let summer = textureSampleGrad(color_picture, pictures, uv, across * 0.7, down * 0.7);
+  let full = summer.a + shift;
+  let year = leaf.y;
+  // most games stay here
+  if (year >= 0.46 && year < 0.62) { return vec4f(summer.rgb, full); }
+
+  let says = textureSampleGrad(surface_picture, pictures, uv, across, down);
+  let below = vec2f(uv.x, select(uv.y + 0.5, uv.y, shoot));
+  let spring = textureSampleGrad(color_picture, pictures, below, across * 0.6, down * 0.6);
+  let spring_says = textureSampleGrad(surface_picture, pictures, below, across, down);
+  let is_leaf = says.b > 0.04;
+  // when its turn comes: first by the card, then by the leaf on it, on every other card the other way round
+  var own = saturate(says.b * 1.0625);
+  if (fract(leaf.x * 97.0) > 0.5) { own = 1.0 - own; }
+  let turn = 0.62 * leaf.x + 0.38 * own;
+  let any = hue_of(own, leaf.x);
+  // the twig without leaves is the one of spring, and a leaf that is gone shows what was behind it
+  // in winter's light a twig is greyer than in the hand
+  let twig = mix(spring.rgb, vec3f(dot(spring.rgb, vec3f(0.3, 0.6, 0.1))), 0.75) * vec3f(0.66, 0.70, 1.15);
+  // A twig is a line. By chance for each point it would fall into dots, so here the chance is for the whole card: far away fewer of them are there, and on each the
+  // twigs are as wide as a point and hang together.
+  let texels = exp2(size);
+  let there = shoot || fract(leaf.x * 613.7) < clamp(1.4 / texels, 0.02, 1.0);
+  let line_at = clamp(2.3 / texels, 0.04, 0.5);
+  var bare = vec4f(twig, select(0.0, 0.5 + spring.a - line_at, there && spring_says.b <= 0.04));
+  if (shoot) { return bare; }
+
+  if (year >= 0.20 && year < 0.46) {
+    let opens = 0.25 + 0.11 * turn;
+    let grown = smoothstep(opens, opens + 0.055, year);
+    // the last brown ones hang on until the buds push them off
+    if (is_leaf && turn > 0.93 && year < opens - 0.02) { return select(bare, withered(summer.rgb, own, leaf, full), full >= 0.5); }
+    // on each twig by itself the wood of spring gives way to that of summer
+    if (!is_leaf && year > 0.40 + 0.06 * leaf.x) { return vec4f(summer.rgb, full); }
+    if (spring_says.b > 0.04 && year > opens - 0.04 && grown < 0.7) { bare = vec4f(spring.rgb, spring.a + shift); }
+    if (!is_leaf || grown <= 0.0 || says.a > grown * 1.02) { return bare; }
+    let fresh = 1.0 - smoothstep(opens + 0.05, 0.46, year);
+    let c = vec4f(summer.rgb * mix(vec3f(1.0), vec3f(1.75, 1.50, 0.80), fresh), full);
+    return select(bare, c, c.a >= 0.5);
+  }
+
+  // autumn and winter. A few brown ones hang on until the buds push them off, as on real oaks
+  let turns = 0.64 + 0.19 * turn;
+  let stays = turn > 0.93;
+  let falls = turns + 0.07 + 0.07 * any;
+  let winter = year < 0.20;
+  if (!is_leaf) { return select(bare, vec4f(summer.rgb, full), !winter && year < 0.72 + 0.10 * leaf.x && full >= 0.5); }
+  if ((winter || year > falls) && !stays) { return bare; }
+  if (winter) { return select(bare, withered(summer.rgb, own, leaf, full), full >= 0.5); }
+  let edge = 0.018 * (1.0 - says.a);
+  let gold = smoothstep(turns, turns + 0.065, year + edge);
+  let brown = smoothstep(turns + 0.05, turns + 0.17, year);
+  // its veins and spots stay, and each leaf leans to yellow or to red
+  let detail = drawn_on(summer.rgb);
+  let base = unpacked(leaf.z);
+  let bright = base * mix(vec3f(1.10, 1.48, 0.85), vec3f(0.88, 0.52, 0.50), any);
+  var c = mix(summer.rgb, bright * detail, gold);
+  c = mix(c, base * WITHERED * detail, brown * 0.85);
+  let a = full;
+  return select(bare, vec4f(c, a), a >= 0.5);
+}
+
+// Whether there is anything of a twig at a place: leaf_look(uv, leaf).a >= 0.5, with as few looks into the pictures as the time of year allows, for a pass that
+// asks for no colour. The depth before the picture has to say exactly what the picture says.
+fn leaf_covers(uv: vec2f, leaf: vec3f) -> bool { return leaf_is(uv, leaf, true); }
+// The same for a shadow, which may be a little coarser: not along the slope of the leaf, and without going over softly from one chance to the next. A point of the
+// sun's map covers the same piece of the world while one walks, and so does that of a lamp that stands. With a lamp one carries it changes, and the soft edge hides it.
+fn leaf_shades(uv: vec2f, leaf: vec3f) -> bool { return leaf_is(uv, leaf, false); }
+
+// One look into a picture: along the slope of the leaf, or as if it faced the map, which is cheaper.
+fn leaf_seen(picture: texture_2d<f32>, uv: vec2f, across: vec2f, down: vec2f, size: f32, exact: bool) -> vec4f {
+  if (exact) { return textureSampleGrad(picture, pictures, uv, across, down); }
+  return textureSampleLevel(picture, pictures, uv, size);
+}
+fn leaf_is(uv: vec2f, leaf: vec3f, exact: bool) -> bool {
+  // a card allows these two only before anything is decided
+  let across = dpdx(uv); let down = dpdy(uv);
+  let year = leaf.y;
+  // while buds open it takes all of the looks
+  if (year >= 0.20 && year < 0.46) { return leaf_look_at(uv, leaf, across, down).a >= 0.5; }
+  let shoot = uv.y > 0.501;
+  if (shoot && year >= 0.34 + 0.08 * leaf.x && year < 0.72 + 0.10 * leaf.x) { return false; }
+  let wide = f32(textureDimensions(color_picture).x);
+  let size = 0.5 * log2(max(max(dot(across, across), dot(down, down)) * wide * wide, 1.0));
+  let winter = year < 0.20;
+  // the first leaf of this card falls no earlier, its wood goes no earlier, and its last leaf falls no later
+  let whole = !winter && year < min(0.7099 + 0.1178 * leaf.x, 0.72 + 0.10 * leaf.x);
+  let over = (winter || year > 0.8523 + 0.1178 * leaf.x) && leaf.x < 0.887;
+  if (!shoot && !over) {
+    var chance = 0.0;
+    if (exact) { chance = leaf_edge(uv, size, wide, leaf.x); } else { chance = leaf_edge_in(uv, floor(size + 0.5), wide, leaf.x); }
+    let shift = 0.5 - mix(0.5, 0.06 + 0.88 * chance, smoothstep(0.7, 2.2, size));
+    if (leaf_seen(color_picture, uv, across * 0.7, down * 0.7, size, exact).a + shift >= 0.5) {
+      if (whole) { return true; }
+      let says = leaf_seen(surface_picture, uv, across, down, size, exact);
+      if (says.b > 0.04) {
+        var own = saturate(says.b * 1.0625);
+        if (fract(leaf.x * 97.0) > 0.5) { own = 1.0 - own; }
+        let turn = 0.62 * leaf.x + 0.38 * own;
+        if (turn > 0.93 || (!winter && year <= 0.64 + 0.19 * turn + 0.07 + 0.07 * hue_of(own, leaf.x))) { return true; }
+      } else if (!winter && year < 0.72 + 0.10 * leaf.x) { return true; }
+    } else if (year >= 0.46 && year < 0.62) { return false; }
+  }
+  // what is left is the bare twig, a line
+  let texels = exp2(size);
+  if (!shoot && fract(leaf.x * 613.7) >= clamp(1.4 / texels, 0.02, 1.0)) { return false; }
+  let below = vec2f(uv.x, select(uv.y + 0.5, uv.y, shoot));
+  if (0.5 + leaf_seen(color_picture, below, across * 0.6, down * 0.6, size, exact).a - clamp(2.3 / texels, 0.04, 0.5) < 0.5) { return false; }
+  return leaf_seen(surface_picture, below, across, down, size, exact).b <= 0.04;
+}
+"#
+
+pub const LEAF_SHADOW_WGSL: str = r#"// The shadow of leaves that live through the year: it sways with them and gets thin as they fall. Behind frame.wgsl, wind.wgsl, the sun's CAST_WGSL or
+// lamp_cast.wgsl, and leaf.wgsl. After a change: node kit/plain/make-shader.mjs
+
+struct LeafPoint {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) @interpolate(flat) leaf: vec3f,
+}
+
+@vertex fn vs(@location(0) corner: vec3f, @location(2) uv: vec2f, @location(4) shine: vec4f,
+              @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f, @location(9) surface: vec4f) -> LeafPoint {
+  let c = vec4f(corner, 1.0);
+  let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
+  let foot = vec3f(x.w, y.w, z.w);
+  let place = still + swayed(corner, foot, still.y - foot.y, shine.x, sway_of(surface.w)).xyz;
+  return LeafPoint(shadow_place(place), uv, vec3f(shine.y, year_of(surface.z), shine.z));
+}
+
+@fragment fn fs(p: LeafPoint) {
+  if (!leaf_shades(p.uv, p.leaf)) { discard; }
+}
+"#
+
 pub const PAINTED_SKY_WGSL: str = r#"// The game's own sky (painted.blood), in place of what heavens.wgsl works out. Behind air.wgsl; stands before heavens.wgsl in the two
 // shaders that show it, with GROUP put in. After a change: node kit/plain/make-shader.mjs
 
@@ -1292,11 +1484,11 @@ fn water_at(s: Spot) -> vec4f {
 pub const SHADE_WGSL: str = r#"// The shadow pass: only where the corners are. Behind frame.wgsl, wind.wgsl and the sun's CAST_WGSL or lamp_cast.wgsl. After a change:
 // node kit/plain/make-shader.mjs
 
-@vertex fn vs(@location(0) corner: vec3f, @location(2) uv: vec2f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f, @location(9) surface: vec4f) -> @builtin(position) vec4f {
+@vertex fn vs(@location(0) corner: vec3f, @location(2) uv: vec2f, @location(4) shine: vec4f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f, @location(9) surface: vec4f) -> @builtin(position) vec4f {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  return shadow_place(still + swayed(corner, foot, still.y - foot.y, uv.y, sway_of(surface.w)).xyz);
+  return shadow_place(still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w)).xyz);
 }
 "#
 
@@ -1899,6 +2091,8 @@ pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl, wind.wgsl, the 
 
 // Only for solids whose normal map is already on the card.
 const PAINTED = false;
+// painted light, in shaders of its own (own_light.blood)
+const BRUSH = false;
 
 @group(2) @binding(0) var color_picture: texture_2d<f32>;
 @group(2) @binding(1) var normal_picture: texture_2d<f32>;
@@ -1961,7 +2155,8 @@ struct Point {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  let wind = swayed(corner, foot, still.y - foot.y, uv.y, sway_of(surface.w));
+  let mark = mark_of(uv.y, shine.x);
+  let wind = swayed(corner, foot, still.y - foot.y, mark, sway_of(surface.w));
   let place = still + wind.xyz;
   // the thing's own sides; a normal is stretched the other way round than a place
   let a = vec3f(x.x, y.x, z.x);
@@ -1979,7 +2174,8 @@ struct Point {
   out.normal = n + vec3f(0.45, 0.0, 0.3) * (wind.w * length(n));
   out.color = paint.rgb * color.rgb;
   // a shape shines in its colour, a model where it was made to
-  out.glow = select(shine.rgb * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
+  let glowing = shine.rgb;
+  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
   // a mark for the wind is no place in a picture
   out.uv = select(uv, vec2f(uv.x, -1.0), uv.y <= WIND_MARK);
   out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
@@ -1987,7 +2183,7 @@ struct Point {
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, 32 when unshaded, 64 when it opens, and its sway from 128 on (thing_bytes in plain.blood)
-  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), u32(surface.z) >> 2u, (u32(surface.w) >> 5u) & 3u);
+  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), (u32(surface.z) >> 2u) & 1023u, (u32(surface.w) >> 5u) & 3u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -2116,6 +2312,49 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
 }
 
+// How much of the usual light a surface keeps with `painted_light`: all of it where it is glass, smooth, wet or metal, none where it is matt.
+fn keeps(s: Surface) -> f32 {
+  if (!BRUSH || s.metallic < 0.0) { return 1.0; }
+  return max(1.0 - smoothstep(0.35, 0.5, s.roughness), smoothstep(0.3, 0.6, s.metallic));
+}
+
+// Light as a painter lays it: a warm side, a cool side and a soft edge between them, and nothing that shines.
+fn brushed(s: Surface, place: vec3f, shade: f32, flat_: vec3f, turn: f32) -> vec3f {
+  let warm = smoothstep(-0.14, 0.92, dot(s.normal, sun.to_sun.xyz)) * shade;
+  // the edge of the light has a colour of its own, as where wet paint runs together
+  let edge = warm * (1.0 - warm) * 4.0;
+  let sunny = sun.sun_light.rgb / PI;
+  let cool = ambient_from(vec3f(0.0, 1.0, 0.0)) * mix(vec3f(0.84, 0.93, 1.22), vec3f(1.0), warm) * (0.80 + 0.20 * s.normal.y) * mix(0.62, 1.0, s.occlusion);
+  // lamps reach as far as in `lit`, with the same soft edge as the sun
+  var given = vec3f(0.0);
+  for (var i = 0u; i < u32(frame.nebula.w); i++) {
+    let lamp = frame.lamps[i * 2u];
+    let way = lamp.xyz - place;
+    if (dot(way, way) >= lamp.w * lamp.w) { continue; }
+    let far = length(way);
+    let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
+    let light = frame.lamps[i * 2u + 1u];
+    let side = smoothstep(-0.14, 0.92, dot(s.normal, way / max(far, 0.001)));
+    if (left > 0.0 && side > 0.0) { given += light.rgb * (left * left / (far * far + light.w * light.w + 0.15) * lamp_shadow(i, place, flat_, turn) * side / PI); }
+  }
+  // in `lit` much of a lamp's spot on matt ground is gloss. Here paint has to show it: twice the light, more of its colour, a higher end
+  given = mix(given, vec3f(dot(given, vec3f(0.33))), 0.15) * 2.0;
+  given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.8;
+  return s.albedo * (sunny * warm * 0.92 + cool * (1.0 - 0.25 * warm) + sunny * vec3f(1.05, 0.70, 0.52) * edge * 0.07 + given * mix(1.0, s.occlusion, 0.7));
+}
+
+// The light on a surface, painted or not. `nook`: how much of the sun a narrow corner leaves, finer than a shadow map can tell.
+fn light_on(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, nook: f32, flat_: vec3f, turn: f32) -> vec3f {
+  let keep = keeps(s);
+  if (keep >= 1.0) { return lit(s, even, view, place, shade * nook, flat_, turn); }
+  let soft = brushed(s, place, shade, flat_, turn);
+  if (keep <= 0.0) { return soft; }
+  return mix(soft, lit(s, even, view, place, shade * nook, flat_, turn), keep);
+}
+
+// Looks into the sun's shadow maps: four are enough for the broad edge of painted light.
+fn sun_looks(s: Surface) -> i32 { return select(i32(sun.maps.y), min(4, i32(sun.maps.y)), keeps(s) <= 0.0); }
+
 // Points are thrown away last, after everything is worked out: with a loop after a discard Safari can make NaN of what the shader
 // gives, which shows as bright dots. A hole in a cutout comes back with a negative alpha.
 @fragment fn fs(incoming: Point, @builtin(front_facing) front_face: bool) -> @location(0) vec4f {
@@ -2170,6 +2409,8 @@ fn light_at(p: Point) -> vec4f {
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
   var made = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
+  // painted light: matt things without relief, and without the grain that nothing but plain paint and single leaves have
+  let matt = BRUSH && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5;
   // a picture of its stuff, if there is one, or else a pattern
   let picture_of = frame.laid[min(kind, 15u)];
   let is_laid = !painted_on && picture_of.x > 0.0;
@@ -2186,7 +2427,7 @@ fn light_at(p: Point) -> vec4f {
     made.rough = on.rough - 0.6 + 0.4 * (1.0 - on.open);
     made.metal = select(1.0, on.metal, kind == METAL || kind == RUST);
     lean = on.lean;
-  } else if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x == BOX || p.kind.x == CYLINDER), near, fine, frame.right.w > 0.0); }
+  } else if (!painted_on && !(matt && (kind == 0u || kind == LEAF))) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x == BOX || p.kind.x == CYLINDER), near, fine, frame.right.w > 0.0); }
   // end: surface patterns
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
@@ -2198,7 +2439,7 @@ fn light_at(p: Point) -> vec4f {
   // `n` leans already where a picture has said how
   let even = vec4f(select(n, normalize(p.normal), painted_on), select(0.3, 1.4, kind == GRASS));
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
-  else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
+  else if (!painted_on && frame.right.w > 0.0 && !matt) { n = bumped(n, across, down, by_x, by_y); }
 
   // the last slope is taken, and the lamps needn't be worked out for what is thrown away
   // mask test
@@ -2263,7 +2504,7 @@ fn light_at(p: Point) -> vec4f {
   // A leaf also takes light from behind. Use the final slope, including any puddle.
   let faces_sun = kind == LEAF || dot(s.normal, sun.to_sun.xyz) > -0.24 * s.soft;
   // part: sun shadow sampling => shade = 1.0;
-  if (faces_sun && unshaded == 0u && any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow(p.place, flat_, p.at.xy); }
+  if (faces_sun && unshaded == 0u && any(sun.sun_light.rgb > vec3f(0.0))) { shade = sun_shadow_by(p.place, flat_, p.at.xy, sun_looks(s)); }
   // end: sun shadow sampling
   // by itself, for leaves let a part of the sun through whatever else shades them
   var cloud = 1.0;
@@ -2283,8 +2524,7 @@ fn light_at(p: Point) -> vec4f {
     let cover = tint + (1.0 - tint) * flat_on;
     return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
-  // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
-  var c = lit(s, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35), flat_, turn);
+  var c = light_on(s, even, view, p.place, shade, mix(1.0, s.occlusion, 0.35), flat_, turn);
   if (kind == LEAF) {
     // the sun shines through a leaf, warm and yellow green, most where one looks towards it
     let through = 0.55 * saturate(-dot(n, sun.to_sun.xyz)) + 0.75 * pow(saturate(-dot(view, sun.to_sun.xyz)), 5.0);
@@ -2775,6 +3015,8 @@ pub const WIND_WGSL: str = r#"// Wind in plants, worked out for each corner: the
 
 // How a corner moves stands in its uv.y, below this number, 23 bits: 7 bend, 6 loose, 6 cluster, 4 flutter (wind_mark in models.blood).
 const WIND_MARK = -4096.0;
+// What has pictures needs uv.y for them. Its mark stands where the red of its own light would be, which is never below 0 (leaf_shine in season.blood).
+fn mark_of(down: f32, red: f32) -> f32 { return select(down, red, red <= WIND_MARK); }
 
 // The last number of a thing: its look, 0 to 31, below; 32 when unshaded, 64 when it opens; from 128 on how far the wind takes it, in
 // millimetres (thing_bytes in plain.blood).

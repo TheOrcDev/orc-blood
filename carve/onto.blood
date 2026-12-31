@@ -1,13 +1,19 @@
-/// Movements onto a .glb that already has a skeleton of its own (`orc move NAME --onto FILE.glb`).
-/// orc reads the .glb once and writes only its resting joint numbers and names into rest.bin; nothing of the .glb ever stands in program text.
+/// Movements onto a .glb that is there already (`orc move NAME --onto FILE.glb`): one with a skeleton of its own, or a still one, which gets its skeleton here.
+/// orc reads the .glb once and hands on only numbers: of a skeleton its resting joints and their names, of a still model the places of its skin and its triangles.
+/// Nothing of the .glb ever stands in program text.
 namespace carve
 
-/// How a model from outside moves: the same `figure` function as `Shape`, with `joints: [..]` in place of `points`.
-/// `clips` and `pose` work just as in `Shape`, using the joint names of the file.
+/// How a still model stands in its file: `tall`, how many metres high it is to be, 0 leaves its size; `faces`, where its front looks there: "+z", "-z", "+x" or "-x".
+/// It grows evenly and turns by quarters. The points of its lines are metres after that: whoever changes one of the two has to find the points anew.
+pub struct Still { pub tall: f32 = 0.0, pub faces: str = "+z" }
+
+/// How a model from outside moves: the same `figure` function as `Shape`. A file with a skeleton: `joints: [..]` in place of `points`, and `clips` and `pose` use the
+/// joint names of the file. A still file: `points`, as in `Shape`, in metres in the model as orc writes it: on the ground, its front to +z, after what `still` says.
 pub trait Moves {
     fn figure(f: Self) -> Option<Figure> { .None }
     fn clips(f: Self) -> Vec<Clip> { [] }
     fn pose(f: Self, clip: str, joint: str, t: f32) -> Pose { Pose {} }
+    fn still(f: Self) -> Still { Still {} }
 }
 
 priv struct Skeleton { up: Vec<i32>, at: Vec<V3>, names: Vec<str> }
@@ -241,6 +247,8 @@ priv fn push_quat(mut b: std.bytes.Bytes, q: Turn) {
 /// Evaluates `f` against the external skeleton in `rest_bytes` and returns world-space clip tracks for skeleton.mjs.
 pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Bytes fails { Error } {
     let sk = read_rest(rest_bytes)?
+    let stands = f.still()
+    if stands.tall != 0.0 || stands.faces != "+z" { fail beyond("still says how tall it is or where it faces, and that is only for a file without a skeleton: this one has joints") }
     let clips = f.clips()
     if clips.len() > 100 { fail beyond("it has ${clips.len()} clips: at most 100") }
     for c in clips { named(c.name)? }
@@ -252,6 +260,11 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
         rig_opt = .Some(r)
         sk_map = m
     }
+    moves_told(f, sk, clips, tracks, sk_map, rig_opt)?
+}
+
+/// All its movements as numbers for skeleton.mjs, joint by joint in the world. `sk_map`: which joint of the file each joint of the rig is.
+priv fn moves_told<F: Moves + std.Copy>(f: F, sk: Skeleton, clips: Vec<Clip>, tracks: Vec<Track>, sk_map: Vec<u64>, rig_opt: Option<Rig>) -> std.bytes.Bytes fails { Error } {
     if tracks.len() + clips.len() == 0 { fail beyond("it has no moves and no clips: add moves in figure() or clips()") }
     if tracks.len() + clips.len() > 100 { fail beyond("it has ${tracks.len() + clips.len()} movements in all: at most 100") }
 
@@ -278,7 +291,7 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
                 b.push_u32_le(sk_map[h.joint].to_u32())
                 b.push_u32_le(h.from.to_bits())
                 b.push_u32_le(h.to.to_bits())
-                b.push_u32_le(if h.on is .Some(j) { sk_map[j].to_u32() + 1 } else { 0u32 })
+                b.push_u32_le(if h.on is .Some(j) { h.held_on(sk_map[j]) } else { 0u32 })
             }
             // Reconstruct world Stand per moment for every rig joint + any pose() overlay on any skeleton joint
             let active: Vec<bool> = [sk_to_rig[s].is_some() for s in 0..sk_n]
@@ -368,5 +381,103 @@ pub fn moved_onto<F: Moves + std.Copy>(f: F, rest_bytes: [u8]) -> std.bytes.Byte
         b.push_u32_le(arms.len().to_u32())
         for a in arms { for j in 0..3u64 { b.push_u32_le(sk_map[a + j].to_u32()) } }
     } else { b.push_u32_le(0u32) }
+    b
+}
+
+/// The skin of a still file as orc hands it on: how many places and how many corners, then the places and three corners for each triangle.
+priv fn read_skin(raw: [u8]) -> (Vec<V3>, Vec<u32>) fails { Error } {
+    let at: u64 = 0
+    let (n, m) = (read_u32(raw, mut at)?.to_u64(), read_u32(raw, mut at)?.to_u64())
+    if n > MOST_CORNERS || m > MOST_INDICES || raw.len() != 8 + n * 12 + m * 4 { fail beyond("the skin file is cut off") }
+    let (places, corners): (Vec<V3>, Vec<u32>) = (Vec.with_capacity<V3>(n), Vec.with_capacity<u32>(m))
+    for _ in 0..n { places.push(at3(read_f32(raw, mut at)?, read_f32(raw, mut at)?, read_f32(raw, mut at)?)) }
+    for _ in 0..m { corners.push(read_u32(raw, mut at)?) }
+    (places, corners)
+}
+
+/// A quarter turn about the upright, so many times, that brings the front of the file to +z.
+priv fn quarters(faces: str) -> u64 fails { Error } {
+    match faces {
+        "+z" => 0
+        "-x" => 1
+        "-z" => 2
+        "+x" => 3
+        _ => fail beyond("still says that it faces $faces: write \"+z\", \"-z\", \"+x\" or \"-x\"")
+    }
+}
+priv fn quartered(p: V3, quarter: u64) -> V3 {
+    match quarter { 1 => at3(p.z, p.y, -p.x), 2 => at3(-p.x, p.y, -p.z), 3 => at3(-p.z, p.y, p.x), _ => p }
+}
+
+/// A still model gets its skeleton, its weights and its movements. First how it was put up: quarter turns, size, how far it was lifted. Then its joints, as `read_rest`
+/// reads them, or none, and then nothing more, while its figure has no lines yet; which
+/// of them lie outside the body, how many of its pieces no joint sees, and whether its skin has a hole; for each place four joints and how much; and last the movements, as `moved_onto` tells them.
+pub fn moved_still<F: Moves + std.Copy>(f: F, skin: [u8]) -> std.bytes.Bytes fails { Error } {
+    let (raw, corners) = read_skin(skin)?
+    if raw.len() < 3 { fail beyond("it has no skin") }
+    let stands = f.still()
+    let quarter = quarters(stands.faces)?
+    let (floor, top): (f32, f32) = (1.0e30, -1.0e30)
+    for p in raw { floor = low(floor, p.y) ; top = high(top, p.y) }
+    if !(top > floor) { fail beyond("it is quite flat: its lowest and its highest place are the same") }
+    if !(stands.tall >= 0.0 && stands.tall <= 1000.0) { fail beyond("still says that it is ${stands.tall} m tall: 0 to 1000, and 0 leaves its size") }
+    let size = if stands.tall > 0.0 { stands.tall / (top - floor) } else { 1.0 }
+    let places: Vec<V3> = [quartered(at3(p.x, p.y - floor, p.z), quarter).mul(size) for p in raw]
+
+    let b = std.bytes.Bytes.with_capacity(places.len() * 20 + 4096)
+    b.push_u32_le(quarter.to_u32())
+    b.push_u32_le(size.to_bits())
+    b.push_u32_le((-floor * size).to_bits())
+    // whoever has only said how it stands gets it drawn that way, to read the points from
+    let fig = f.figure() ?? Figure { lines: [], moves: [] }
+    if fig.lines.len() == 0 { b.push_u32_le(0u32) ; return b }
+
+    // rig wants a thickness; the real one is measured
+    let thin = held(0.04 * size * (top - floor), 0.001, 50.0)
+    let (lines, bare): (Vec<Line>, Vec<str>) = ([], [])
+    for l in fig.lines {
+        if l.joints.len() > 0 { fail beyond("its line ${l.name} gives joints, and the file has no skeleton: give points, in metres") }
+        if l.zone != 0 { fail beyond("its line ${l.name} has a zone, and those are only for shapes that orc make carves") }
+        if l.thick == 0.0 { if l.both { bare.push("${l.name}.L") ; bare.push("${l.name}.R") } else { bare.push(l.name.clone()) } }
+        lines.push(if l.thick == 0.0 { Line { thick: thin, ..l.clone() } } else { l.clone() })
+    }
+    let r = rig(Figure { lines, ..fig.clone() })?
+    let clips = f.clips()
+    if clips.len() > 100 { fail beyond("it has ${clips.len()} clips: at most 100") }
+    for c in clips { named(c.name)? }
+    let tracks = all_moved(r, fig.moves.view_of())?
+    // what a line says of its thickness holds, and what it leaves out is measured
+    let wide: Vec<f32> = [x.r for x in r.bones]
+    // each line has a number, and a shoulder blade one of its own
+    let numbers: Vec<u64> = [r.rows.len() + j for j in 0..r.bones.len()]
+    for k in 0..r.rows.len() {
+        let row = r.rows[k].clone()
+        let measured = bare.any { n => row.name == n }
+        for j in row.first..row.first + joints_of(row) { numbers[j] = k ; if measured { wide[j] = 0.0 } }
+        if measured && row.blade is .Some(j) { wide[j] = 0.0 }
+    }
+    let w = worn_by_heat(places.view_of(), corners.view_of(), r.bones.view_of(), wide.view_of(), numbers.view_of())?
+
+    b.push_u32_le(r.bones.len().to_u32())
+    for j in 0..r.bones.len() {
+        b.push_u32_le((r.bones[j].up + 1).to_u32())
+        push3(mut b, v(r.bones[j].at))
+        push_text(mut b, r.names[j])
+    }
+    b.push_u32_le(w.outside.len().to_u32())
+    for j in w.outside { b.push_u32_le(j.to_u32()) }
+    b.push_u32_le(w.loose.to_u32())
+    b.push_u32_le(w.hole.to_bits())
+    b.push_u32_le(places.len().to_u32())
+    for i in 0..places.len() {
+        let four: u32 = 0
+        for k in 0..4u64 { four = four | (w.joints[i * 4 + k] << (k.to_u32() * 8)) }
+        b.push_u32_le(four)
+    }
+    for x in w.much { b.push_u32_le(x.to_bits()) }
+    let sk = Skeleton { up: [x.up for x in r.bones], at: [v(x.at) for x in r.bones], names: r.names.clone() }
+    let same: Vec<u64> = [j for j in 0..r.bones.len()]
+    let told = moves_told(f, sk, clips, tracks, same, .Some(r))?
+    b.push_bytes(told.view_of())
     b
 }

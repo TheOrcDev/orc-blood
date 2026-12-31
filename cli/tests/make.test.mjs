@@ -238,7 +238,7 @@ test('names, joints and movements that don\'t fit are told in words', async () =
     ['hips chest', [['\u001b[2J', 1, [[0], [0]]]], /a name has 1 to 64 plain letters/], ['hips chest', [good, good], /two of its clips are called Idle/],
     ['hips chest', [['Idle', 1, [[1, 0, 0, NaN, 0, 0, 0], [0]]]], /Idle gives hips a place that is no number/], ['hips chest', [['Idle', 1, [[1, 0, 0]]]], /.*/],
     ['hips chest', [['Idle', 1, [[4, 0, 0, 0, 0, 0, 0, 0, 1], [0]]]], /Idle gives hips a turn that is none/],
-    ['hips chest', [['Idle', 1, good[2], [[2, 0, 1]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0.5, 0.5]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0, 1, 3]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0, 1, 2]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, NaN, 1]]]], /holds a joint that can't be/],
+    ['hips chest', [['Idle', 1, good[2], [[2, 0, 1]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0.5, 0.5]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0, 1, 3]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0, 1, 2]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, NaN, 1]]]], /holds a joint that can't be/], ['hips chest', [['Idle', 1, good[2], [[1, 0, 1, 0x80000000]]]], /holds a joint that can't be/],
   ]) await assert.rejects(packed(part(names, clips)), what, names);
 });
 

@@ -1,5 +1,5 @@
 // Says at the end of a round which tests took longest, and warns of each that everybody waits for. It never makes a round fail.
-// For `node --test`, as a second reporter beside the usual one: tools/test-cli.mjs does it. And for what `blood test --slowest` says.
+// For tools/test-cli.mjs, and for what `blood test --slowest` says.
 /** Seconds after which one test is slow. One that has to be: split it, or let it do less of the same. */
 export const SLOW = 20;
 const MOST = 5;
@@ -19,13 +19,3 @@ export function fromBlood(text) {
 
 /** The same words without that list. Whatever stands after it stays. */
 export const withoutSlowest = (text) => text.replace(/^slowest tests .*\n?(?: +\d+(?:\.\d+)? (?:ms|s) +\S.*(?:\n|$))*/gm, '');
-
-/** The reporter. A file is told as a test of its own when nothing in it has a name: that is no test, and its time is the sum of others. */
-export default async function* report(source) {
-  const all = [];
-  for await (const { type, data } of source) {
-    if ((type === 'test:pass' || type === 'test:fail') && data.nesting === 0 && data.details?.type !== 'suite' && data.name !== data.file) all.push({ name: data.name, seconds: data.details.duration_ms / 1000, where: data.file?.split(/[\\/]/).at(-1) });
-  }
-  const lines = slowest(all);
-  if (lines.length) yield `\n${lines.join('\n')}\n`;
-}

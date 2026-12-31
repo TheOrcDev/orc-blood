@@ -227,7 +227,7 @@ function linearOf(w) {
 }
 
 /** Reads a .glb once, checks all structural/security bounds, and returns the parsed skeleton and original chunks. */
-export function readSkeleton(rawBytes) {
+export function readSkeleton(rawBytes, { still = false } = {}) {
   const b = Buffer.isBuffer(rawBytes) ? rawBytes : Buffer.from(rawBytes);
   if (b.length > MAX_GLB_BYTES) throw broken(`the file is ${(b.length / 1048576).toFixed(1)} MB, over the ${MAX_GLB_BYTES / 1048576} MB limit`, 'Make the model or its textures smaller.');
   if (b.length < 20 || b.toString('latin1', 0, 4) !== 'glTF') throw broken('it is no .glb file', 'Export the model as glTF binary (.glb).');
@@ -448,6 +448,8 @@ export function readSkeleton(rawBytes) {
 
   // Skins & joints
   const skins = json.skins ?? [];
+  // every check above has seen it, too: what is left is for joints only
+  if (skins.length === 0 && still) return { still: true, json, bin, bufLen, parent, order, worldMat };
   if (skins.length === 0) throw broken('the model has no skeleton', 'Export it with its armature and skinning switched on.');
   if (skins.length > MAX_SKINS) throw broken(`it has ${skins.length} skins: at most ${MAX_SKINS}`);
   const meshes = json.meshes ?? [];
@@ -582,11 +584,11 @@ export function decodeMoves(rawBytes, jointCount) {
     if (heldCount > MAX_HELD) throw Error(`the clip ${plainly(name)} holds more than ${MAX_HELD} joints`);
     const held = [];
     for (let h = 0; h < heldCount; h++) {
-      const joint = u32(), from = f32(), to = f32(), onRaw = u32(), on = onRaw === 0 ? -1 : onRaw - 1;
-      if (!(joint < jointCount && on < jointCount && on !== joint && from >= 0 && from <= 1 && to > from && to <= from + 1)) {
+      const joint = u32(), from = f32(), to = f32(), onRaw = u32(), slide = (onRaw & 0x80000000) !== 0, on = (onRaw & 0x7fffffff) - 1;
+      if ((slide && on < 0) || !(joint < jointCount && on < jointCount && on !== joint && from >= 0 && from <= 1 && to > from && to <= from + 1)) {
         throw Error(`the clip ${plainly(name)} holds a joint that can't be`);
       }
-      held.push({ joint, from, to, ...(on >= 0 ? { on } : {}) });
+      held.push({ joint, from, to, ...(on >= 0 ? { on } : {}), ...(slide ? { slide } : {}) });
     }
     const movedCount = u32();
     if (movedCount > jointCount) throw Error(`the clip ${plainly(name)} moves more joints than the skeleton has`);
@@ -800,7 +802,7 @@ export function applyMoves(skeleton, movesBytes) {
     moved[name] = movedNames;
     if (speed) speeds[name] = +speed.toFixed(3);
     told.push(`${name}: ${+seconds.toFixed(2)} s${speed ? `, made for ${+speed.toFixed(3)} metres a second` : ''}, moves ${movedNames.join(', ')}`);
-    const nodeHeld = held.map((h) => ({ node: joints[h.joint].node, from: h.from, to: h.to, ...(h.on !== undefined ? { on: joints[h.on].node } : {}) }));
+    const nodeHeld = held.map((h) => ({ node: joints[h.joint].node, from: h.from, to: h.to, ...(h.on !== undefined ? { on: joints[h.on].node } : {}), ...(h.slide ? { slide: true } : {}) }));
     clipMeta.push({ name, seconds, speed, lands, round: clip.round, held: nodeHeld });
     checkClips.push({ name, seconds, speed, lands, round: clip.round, held: nodeHeld });
   }
