@@ -138,3 +138,139 @@ test "handle pulled half way arrives there, an ordinary drawer soon and a very h
         assert slide.open() == 0.5
     }
 }
+
+const T_DOOR: u32 = 3
+fn t_door() -> HingeDoor { hinge_door(Vec3 {}, 1.2, 2.2, 0.06, 0.0) }
+fn t_verb(d: HingeDoor, key: bool) -> str { let s = d.sensed("door", T_DOOR, key) ; if s.cans.is_empty() { "" } else { s.cans[0].verb.clone() } }
+fn t_state(d: HingeDoor) -> str { d.sensed("door", T_DOOR, false).state }
+fn t_later(mut d: HingeDoor, steps: u32, people: [Walker]) { for _ in 0..steps { let _ = d.step_by(people) } }
+
+test "what a door says one can do is what the hand does, in each of its states" {
+    let (visitor, far) = (vec3(0.6, 0.0, 1.5), 60u32)
+    for (locked, tried, key) in [(false, false, false), (true, false, false), (true, false, true), (true, true, false), (true, true, true)] {
+        for moment in [0u32, 5, 60] {
+            for uses in 0..3u32 {
+                let d = HingeDoor { locked, tried, ..t_door() }
+                for _ in 0..uses { let _ = d.use_by(visitor, key) ; t_later(mut d, moment, []) }
+                let says = d.sensed("door", T_DOOR, key)
+                assert says.cans.len() == 1
+                let (can, was) = (says.cans[0].clone(), d)
+                let did = d.use_by(visitor, key)
+                if !can.lacks.is_empty() { assert did == .Locked && d == was ; continue }
+                // who doesn't know that it is locked can only try, and knows it then
+                if did == .Locked { assert can.verb == "open" && was.locked && !was.tried && d.tried && t_state(d) == "locked" ; continue }
+                assert did == if can.verb == "open" { DoorDid.Opens } else { DoorDid.Shuts }
+                assert t_state(d) == if can.verb == "open" { "opening" } else { "closing" }
+                t_later(mut d, far, [])
+                assert t_state(d) == if can.verb == "open" { "open" } else { "closed" }
+            }
+        }
+    }
+}
+test "a locked door is closed like any other until somebody has tried it, and again after it was opened" {
+    let d = HingeDoor { locked: true, ..t_door() }
+    assert t_state(d) == "closed" && t_verb(d, false) == "open" && d.sensed("door", T_DOOR, false).cans[0].lacks.is_empty()
+    assert d.use_by(AHEAD, false) == .Locked && t_state(d) == "locked" && d.sensed("door", T_DOOR, false).cans[0].lacks == "a key"
+    assert d.use_by(AHEAD, true) == .Opens && !d.locked
+    t_later(mut d, 60, [])
+    d.locked = true
+    // it stands open: the lock holds nothing yet
+    assert t_state(d) == "open" && d.use_by(AHEAD, false) == .Shuts
+    t_later(mut d, 60, [])
+    assert t_state(d) == "closed" && d.use_by(AHEAD, false) == .Locked
+}
+test "a door that is used while it moves turns round" {
+    let d = t_door()
+    assert d.use_by(AHEAD, false) == .Opens
+    t_later(mut d, 20, [])
+    assert t_state(d) == "opening" && d.is_open() && d.use_by(AHEAD, false) == .Shuts
+    t_later(mut d, 5, [])
+    assert t_state(d) == "closing" && d.is_open() && d.use_by(AHEAD, false) == .Opens
+    t_later(mut d, 60, [])
+    assert t_state(d) == "open"
+}
+test "a door never goes through anybody: it waits, and goes on when they are gone" {
+    for in_way in [vec3(0.6, 0.0, 0.0), vec3(1.0, 0.0, -0.3), vec3(0.4, 0.0, 0.2)] {
+        let d = t_door()
+        let _ = d.use_by(vec3(0.6, 0.0, 1.5), false)
+        t_later(mut d, 60, [])
+        assert d.use_by(vec3(0.6, 0.0, 1.5), false) == .Shuts
+        let somebody = walker(in_way)
+        let waited = false
+        for _ in 0..200u32 {
+            if d.step_by([somebody]) { waited = true }
+            assert d.solid().nearest(somebody.body().middle).far >= somebody.radius && !d.slammed
+        }
+        assert waited && d.held && t_state(d) == "blocked" && t_verb(d, false) == "open"
+        let shut = false
+        for _ in 0..60u32 { let _ = d.step_by([walker(vec3(0.6, 0.0, 3.0))]) ; if d.slammed { shut = true } }
+        assert shut && t_state(d) == "closed"
+    }
+}
+test "a kicked door doesn't go through anybody either, and one that already stands against it may leave" {
+    let d = t_door()
+    let behind = walker(vec3(0.9, 0.0, -0.8))
+    assert d.force_open(vec3(0.6, 0.0, 1.0), 20.0, 0.0) || d.angle == 0.0
+    for _ in 0..60u32 {
+        let _ = d.step_by([behind])
+        assert d.solid().nearest(behind.body().middle).far >= behind.radius
+    }
+    let close = t_door()
+    let _ = close.use_by(vec3(0.6, 0.0, 1.0), false)
+    // so near that they already touch: the leaf goes away from them
+    assert !close.step_by([walker(vec3(0.6, 0.0, 0.42))])
+}
+test "without anybody near, step_by is step, to the bit" {
+    for kick in [false, true] {
+        let (a, b) = (t_door(), t_door())
+        if kick { let _ = a.force_open(AHEAD, 9.0, 0.0) ; let _ = b.force_open(AHEAD, 9.0, 0.0) } else { let _ = a.toggle(AHEAD) ; let _ = b.toggle(AHEAD) }
+        for _ in 0..90u32 { a.step() ; let _ = b.step_by([walker(vec3(9.0, 0.0, 9.0))]) ; assert a == b }
+    }
+}
+test "a door on the player's way is meant, also when it stands in the list of walls, and nothing behind it is" {
+    let d = t_door()
+    let f = focus()
+    let key = sensed("key", vec3(0.6, 1.0, -0.5), 0.1).can("take", 9, 3.0)
+    let (at, look) = (vec3(0.6, 0.0, 1.0), ray(vec3(0.6, 1.6, 1.0), AHEAD))
+    f.look([key.clone(), d.sensed("door", T_DOOR, false)], at, look, [d.solid()])
+    let .Some(m) = f.on() else { assert false ; return }
+    assert m.name == "door" && m.words(24) == "open door"
+    // before its hinge, too
+    f.look([d.sensed("door", T_DOOR, false)], vec3(0.1, 0.0, 0.6), ray(vec3(0.1, 1.6, 0.6), AHEAD), [d.solid()])
+    assert f.on().is_some()
+    let _ = d.use_by(at, false)
+    t_later(mut d, 60, [])
+    f.look([key.clone()], at, look, [d.solid()])
+    assert f.on().is_some()
+}
+test "nailed up it offers nothing" {
+    let d = HingeDoor { min_angle: 0.0, max_angle: 0.0, ..t_door() }
+    assert t_verb(d, true).is_empty() && d.use_by(AHEAD, true) == .Nothing
+}
+fn t_door_from(text: str) -> HingeDoor {
+    let d = t_door()
+    if read_save(std.bytes.of_str(text), 1) is .Some(s) { d.load("cellar", s) }
+    d
+}
+fn t_door_text(d: HingeDoor) -> str { let s = Save.new(1) ; d.save("cellar", mut s) ; s.whole() }
+test "a door comes back from a save as it was, on its way and locked, and goes on the same" {
+    for (steps, locked, tried) in [(0u32, false, false), (12, false, false), (60, false, false), (0, true, true), (0, true, false)] {
+        let d = HingeDoor { locked, tried, lock_hp: 2.5, ..t_door() }
+        if !locked { let _ = d.use_by(AHEAD, false) }
+        t_later(mut d, steps, [])
+        let again = t_door_from(t_door_text(d))
+        assert again == d
+        t_later(mut d, 30, []) ; t_later(mut again, 30, [])
+        assert again == d
+    }
+}
+test "a door in a save that isn't whole stays as it began" {
+    let d = t_door()
+    let _ = d.use_by(AHEAD, false)
+    t_later(mut d, 9, [])
+    let text = t_door_text(d)
+    for (from, to) in [("cellar.angle", "cellar.angel"), ("cellar.goal -1", "cellar.goal -9"), ("cellar.goal -1", "cellar.goal x"), ("cellar.locked false", "cellar.locked no"), ("cellar.lock_hp 0", "cellar.lock_hp -1"), ("cellar.tried false", "cellar.tried 0")] {
+        assert text.contains(from)
+        assert t_door_from(std.text.replace(text, from, to)) == t_door()
+    }
+}
