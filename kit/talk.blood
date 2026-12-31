@@ -15,7 +15,7 @@
 /// Somebody one goes up to and leaves again, by `Focus` and seen by `orc sense`:
 ///
 ///     g.baker.sensed("the baker", BAKER, USE, .Some(LEAVE))      // in the game's list of things: talk, or leave
-///     .Does(d) => if d.verb == "talk" { g.baker.begin() }        // what the key of `focus.deed` does
+///     .Does(d) => if d.verb == "talk" { g.baker.meet() }        // what the key of `focus.deed` does
 ///     if i.pressed(LEAVE) { g.baker.end() }                      // also while one looks elsewhere
 ///     if g.baker.ends_beyond(g.hero.at.far_from(BAKER), 3.0) { .. }     // who walks off has ended it
 namespace kit
@@ -49,7 +49,7 @@ pub struct Talk {
     priv voiced: bool = false
     priv known: Vec<str> = []
     priv wrong: str = ""
-    /// Whether the player stands before them and talks, from `begin` to `end`.
+    /// Whether the player stands before them and talks, from `meet` to `end`.
     priv open: bool = false
     /// Steps that the last line still takes to be said. Only counted in such a talk.
     priv sounds: u32 = 0
@@ -116,7 +116,7 @@ pub fn Talk.waiting(t: Talk) -> bool { t.waits }
 /// Whether the last line came from a voice and isn't your own. For looking and for tests: no rule may hang on it.
 pub fn Talk.voiced(t: Talk) -> bool { t.voiced }
 /// The player begins to talk with them, and they listen from now on. One at a time: leave the others out of the list of things meanwhile.
-pub fn Talk.begin(mut t: Talk) { t.open = true }
+pub fn Talk.meet(mut t: Talk) { t.open = true }
 /// The talk is over. A question that has no answer yet was never asked, and a late answer to it is passed over.
 pub fn Talk.end(mut t: Talk) {
     t.open = false

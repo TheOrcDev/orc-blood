@@ -207,7 +207,7 @@ fn T_World.step(mut w: T_World, i: Input) {
     if w.focus.deed(i) is .Does(d) {
         if d.name == "door" { let _ = w.door.use_by(vec3(0.6, 0.0, 1.5), w.has_key) }
         if d.name == "key" { w.lies = false ; w.has_key = true }
-        if d.verb == "talk" { w.baker.begin() }
+        if d.verb == "talk" { w.baker.meet() }
         if d.verb == "leave" { w.baker.end() }
     }
     let _ = w.door.step_by(w.in_way)
@@ -228,7 +228,7 @@ fn t_worlds() -> Vec<T_World> {
                         for _ in 0..(if k == uses { steps } else { 60 }) { let _ = if blocked && k == uses { door.step_by(in_way) } else { door.step_by([]) } }
                     }
                     let baker = talk("baker")
-                    if talk_at > 0 && talk_at < 4 { baker.begin() }
+                    if talk_at > 0 && talk_at < 4 { baker.meet() }
                     if talk_at > 1 { baker.ask("bread", "Any?", "One loaf.") }
                     if talk_at == 3 { for _ in 0..541u32 { baker.step() } }
                     all.push(T_World { door, baker, has_key, lies: !has_key, in_way: if blocked { in_way.clone() } else { [] } })

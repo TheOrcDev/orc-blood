@@ -9,7 +9,7 @@ tap use
 expect door = locked
 tap use
 expect door = locked
-wait 30 look 142 0
+wait 30 look 126 0
 until meant = osk within 3s hold ahead
 expect osk = silent
 tap use
@@ -22,7 +22,8 @@ hold ahead 30
 expect meant = osk
 tap leave
 expect osk = silent
-wait 30 look 112 0
+# the cup stands low: one has to look at it
+wait 30 look 142 -25
 until meant = cup within 3s hold ahead
 tap use
 expect lifted = true
@@ -33,7 +34,7 @@ expect has_key = true
 expect meant = nothing
 # a second press takes nothing twice
 tap use
-wait 30 look 120 0
+wait 30 look 105 25
 until meant = door within 3s hold ahead
 tap use
 until door = open within 3s

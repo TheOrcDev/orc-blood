@@ -66,7 +66,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
-| `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.begin()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
+| `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
@@ -319,7 +319,7 @@ match g.focus.deed(i) {
     .Does(d) => {
         if d.name == "cellar door" { let _ = g.cellar.use_by(g.hero.at, g.has_key) }        // .Opens, .Shuts, .Locked
         if d.name == "brass key" { g.has_key = true }
-        if d.verb == "talk" { g.baker.begin() }
+        if d.verb == "talk" { g.baker.meet() }
     }
     .Lacks(d) => g.note = "It needs ${d.lacks}."
     .Nothing => {}
@@ -350,7 +350,7 @@ A whole small game with a door, a key under a cup and somebody who knows about i
 - **A thing to take** needs nothing of the kit: it is in the list as long as it lies there. Without room in the bag: `.cannot("take", USE, 1.4, "room in the bag")`.
 - **A secret** has `.hidden()`: nobody is told of it, no hint shows it, and `Focus` never chooses it. Take that away when it is found.
 - **Doors**, `kit.hinge_door(jamb, 1.0, 2.1, 0.06, 0.0).bolted()` for a locked one, are "closed", "opening", "open", "closing", "blocked" or "locked". A locked one says "closed" and that one can open it until `use_by` has tried it: nothing tells more than the player knows. One that is used while it moves turns round. `step_by` waits for whoever stands in its way, so it never goes through anybody. For people who aren't walkers give it `kit.walker(at)`. Draw the leaf from `door.solid()`, or as a model from `door.hinge`, and the frame as a thing of its own: then `orc sense` knows that the leaf is this door.
-- **People** are "silent", and in a talk "listening", "thinking" or "speaking". `begin` and `end` make a talk; `g.baker.ends_beyond(far, 3.0)` ends it when the player has walked off. Whoever leaves before the answer has asked nothing. What others overhear is `kit.Noise`, in `sense.blood`.
+- **People** are "silent", and in a talk "listening", "thinking" or "speaking". `meet` and `end` make a talk; `g.baker.ends_beyond(far, 3.0)` ends it when the player has walked off. Whoever leaves before the answer has asked nothing. What others overhear is `kit.Noise`, in `sense.blood`.
 - **Saves:** `g.cellar.save("cellar", mut s)` and `g.cellar.load("cellar", s)`, the same for `kit.Talk`. `Focus` needs none: call `look` at the end of `load`.
 - **The model, the sound and every rule of the story are yours.** `use_by` says what happened, `door.slammed` when it falls shut.
 
@@ -590,7 +590,7 @@ In each step compare `panel.step(aim, 3.0, level, press, prev, next)` with `.Som
 
 ## Several fingers
 
-`.thumbs([JUMP, FIRE])` puts a stick (when actions use the directions of the pad) and a key for each of these actions on a phone's screen, the first the largest, six at most. The stick takes every finger that comes down on the left half below the top. A game that aims there gives each of its directions a key, too, as `.thumbs([RIGHT, LEFT, FIRE])`: then no stick comes, and the whole picture beside the keys takes aim. A key shows its action's name, so call it `jump` and not `key_3`. With `.mouse(.Look)` a finger beside them turns the view. While the stick and keys are up, Controls sits on the right edge below the top corner. Keep words out of its way (18 to 30 units down) and out of the lower corners. Give `begin` (in a `.mouse(.Look)` title that begins on a click) and a restart a key, too. `.touch()` may stand beside it: a finger beside the stick and keys aims and is `Mouse0`, also while another thumb plays. `orc see` doesn't show the stick and the keys. The stick and a key were tried on one real phone, the finger that turns the view only in a browser that plays a phone.
+`.thumbs([JUMP, FIRE])` puts a stick (when actions use the directions of the pad) and a key for each of these actions on a phone's screen, the first the largest, six at most. The stick takes every finger that comes down on the left half below the top. A game that aims there gives each of its directions a key, too, as `.thumbs([RIGHT, LEFT, FIRE])`: then no stick comes, and the whole picture beside the keys takes aim. A key shows its action's name, so call it `jump` and not `key_3`. With `.mouse(.Look)` a finger beside them turns the view. While the stick and keys are up, Controls sits on the right edge below the top corner. Keep words out of its way (18 to 30 units down) and out of the lower corners. Give `meet` (in a `.mouse(.Look)` title that begins on a click) and a restart a key, too. `.touch()` may stand beside it: a finger beside the stick and keys aims and is `Mouse0`, also while another thumb plays. `orc see` doesn't show the stick and the keys. The stick and a key were tried on one real phone, the finger that turns the view only in a browser that plays a phone.
 
 ## A notch, a home bar and a crash
 

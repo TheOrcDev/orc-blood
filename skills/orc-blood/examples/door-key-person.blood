@@ -87,7 +87,7 @@ impl kit.Game for Play {
                 if d.name == "door" { if g.door.use_by(g.hero.at, g.has_key) == .Locked { g.note = "Locked. Osk may know about the key." } }
                 if d.name == "cup" { g.lifted = true ; g.note = "" }
                 if d.name == "key" { g.has_key = true ; g.note = "" ; s.play(.Pass, kit.How {}) }
-                if d.name == "osk" && d.verb == "talk" { g.osk.begin() ; g.note = "" }
+                if d.name == "osk" && d.verb == "talk" { g.osk.meet() ; g.note = "" }
             }
             .Lacks(d) => { g.note = "It needs ${d.lacks}." ; s.play(.Hit, kit.How { loud: 0.4 }) }
             .Nothing => {}
