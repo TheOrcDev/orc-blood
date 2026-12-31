@@ -919,10 +919,11 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     let walls: (u32, Vec<OtherView>) = if G.wall_mirrors() { p.walls(picture, camera, aspect, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more) } else { (0, []) }
     // harm makes a group for each camera that is there by now
     if G.harms() && harms {
-        if p.harm_room.opened { harm_wanted |= p.harm_ahead(alone) }
         p.harm_pipelines(harm_wanted)
-        p.send_harms(rows.view_of())
+        // what the first picture doesn't show is begun with it all the same, still behind the loading screen, and nobody waits for it
         p.harm_room.opened = true
+        p.harm_pipelines(p.harm_ahead(alone))
+        p.send_harms(rows.view_of())
     }
     if G.highlights() && !p.marked_figures && marked_actors(picture) { others.prepare_highlights(mut p) }
     others.send(mut p)

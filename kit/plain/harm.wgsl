@@ -9,18 +9,19 @@
 fn luck(cell: vec3i) -> f32 { return textureLoad(table, (cell.xy + vec2i(37, 113) * cell.z) & vec2i(255), 0).r; }
 fn four(cell: vec2i) -> vec4f { return textureGather(0, table, table_look, (vec2f(cell & vec2i(255)) + 1.0) / 256.0); }
 fn lucky(cell: vec3i) -> vec3f { return four(cell.xy * 2 + vec2i(37, 113) * cell.z).xyz; }
-fn between(v: vec4f, k: vec2f) -> f32 { return mix(mix(v.w, v.z, k.x), mix(v.x, v.y, k.x), k.y); }
+// Between four cells, `k` of the way: in x the sheet itself, in y the next one, which stands beside it in the table. So the card's own filter does the sums.
+fn between(low: vec2i, k: vec2f) -> vec2f { return textureSampleLevel(table, table_look, (vec2f(low & vec2i(255)) + 0.5 + k) / 256.0, 0.0).xy; }
 // `cloudy` and `pieces` of stuff.wgsl from it, and the first on a flat sheet as well.
 fn misty(p: vec3f) -> f32 {
   let c = vec3i(floor(p));
   let f = fract(p);
   let k = f * f * (3.0 - 2.0 * f);
-  let low = c.xy + vec2i(37, 113) * c.z;
-  return mix(between(four(low), k.xy), between(four(low + vec2i(37, 113)), k.xy), k.z);
+  let two = between(c.xy + vec2i(37, 113) * c.z, k.xy);
+  return mix(two.x, two.y, k.z);
 }
 fn misty_flat(p: vec2f, sheet: i32) -> f32 {
   let f = fract(p);
-  return between(four(vec2i(floor(p)) + vec2i(37, 113) * sheet), f * f * (3.0 - 2.0 * f));
+  return between(vec2i(floor(p)) + vec2i(37, 113) * sheet, f * f * (3.0 - 2.0 * f)).x;
 }
 fn shards(p: vec3f) -> vec3f {
   let c = vec3i(floor(p - 0.5));
@@ -68,7 +69,7 @@ fn rows(y: f32, seed: i32) -> vec2f {
 // one or the other is the larger: then it is the upright one, or the grain would jump about.
 fn grain_of(h: vec3f) -> vec3f { return select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x * 1.001 >= h.z), vec3f(0.0, 1.0, 0.0), h.y * 1.001 >= max(h.x, h.z)); }
 // Another number, another part of the pattern: two equal things don't burn alike.
-fn own_place(w: Harm, here: vec3f) -> vec3f { return here + lucky(vec3i(i32(w.what.y), 11, 5)) * 8.0 * step(0.5, w.what.y); }
+fn own_place(number: f32, here: vec3f) -> vec3f { return here + lucky(vec3i(i32(number), 11, 5)) * 8.0 * step(0.5, number); }
 // What lies over the surface, one layer after the other.
 struct Harmed {
   // so much of the colour below is left, and what comes on top of it
@@ -108,8 +109,13 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, fine: f32, many: bool) -> Coal {
   let eye = (square + 0.25 + 0.5 * any.xy) * vec2f(0.11, 0.19);
   let big = (0.0060 + 0.0105 * any.x) * step(0.74, any.z);
   let to = plain - eye;
-  let away = length(to * vec2f(1.0, 0.72)) + (misty_flat(plain * 150.0, 15) - 0.5) * 0.0060 + (misty_flat(plain * 520.0, 16) - 0.5) * 0.0018;
-  let uv = vec2f(plain.x - to.x * 0.80 * exp(-away * away / max(big * big * 7.0, 1e-7)) * step(0.0001, big), plain.y);
+  var away = 1.0;
+  var uv = plain;
+  // three of four squares have none
+  if (big > 0.0) {
+    away = length(to * vec2f(1.0, 0.72)) + (misty_flat(plain * 150.0, 15) - 0.5) * 0.0060 + (misty_flat(plain * 520.0, 16) - 0.5) * 0.0018;
+    uv.x -= to.x * 0.80 * exp(-away * away / (big * big * 7.0));
+  }
 
   // the years: 3 to 15 mm wide, each a slope with a drop at its end
   let year_at = uv.x / 0.0082 + 5.4 * misty_flat(uv * vec2f(21.0, 2.1), 41) + 0.55 * misty_flat(uv * vec2f(70.0, 19.0), 3) + 0.22 * misty_flat(uv * vec2f(160.0, 88.0), 9);
@@ -240,11 +246,14 @@ fn feathers(q: vec2f, seed: i32) -> vec2f {
   return best;
 }
 
-// `here`: metres in its own axes. `side`: its own normal. `up`: where the world's up is in its axes. `eye`: from the place to the
-// camera. `long`: along which axis its grain runs. `closed`: how closed in the place is already. `at_edge`: how much of an edge it is, 0 to 1. The rest as in `made_of`.
-fn harmed_by(w: Harm, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f, long: vec3f, metal: f32, closed: f32, at_edge: f32, near: f32, fine: f32, many: bool, time: f32) -> Harmed {
+// `row`: which of the harms. Each number of it is read where it is needed and not before: a small card works on fewer points side by side when
+// this shader holds more than 128 numbers at once, and it once held 129. So leave nothing lying about from the fire to the frost.
+// `here`: metres in its own axes. `side`: its own normal. `up`: where the world's up is in its axes. `facing`: how much that side looks at
+// the camera. `long`: along which axis its grain runs. `closed`: how closed in the place is already. `at_edge`: how much of an edge it is, 0 to 1. The rest as in `made_of`.
+fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: f32, long: vec3f, metal: f32, closed: f32, at_edge: f32, near: f32, fine: f32, many: bool, time: f32) -> Harmed {
   var o = Harmed(vec3f(1.0), vec3f(0.0), vec2f(1.0, 0.0), vec2f(1.0, 0.0), 1.0, 0.0, vec3f(0.0), 0.0, 0.0);
-  let at = own_place(w, here);
+  let number = harms[row].what.y;
+  let at = own_place(number, here);
   // a model that doesn't say what it is made of still says what is metal
   let kind = select(given, METAL, metal > 0.5);
   let is_metal = kind == METAL || kind == RUST;
@@ -268,19 +277,21 @@ fn harmed_by(w: Harm, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3
   let ragged = wide * 0.55 + mid * 0.30 + small * 0.15 - 0.5;
 
   // --- fire
-  if (w.much.x > 0.0) {
+  let burnt = harms[row].much.x;
+  if (burnt > 0.0) {
+    let start = harms[row].start;
     var far = 0.0;
     var climbs = 0.0;
-    if (w.start.w != 0.0) {
-      let way = here - w.start.xyz;
-      far = length(way) / max(w.start.w, 0.0001);
+    if (start.w != 0.0) {
+      let way = here - start.xyz;
+      far = length(way) / max(start.w, 0.0001);
       climbs = max(dot(way, up), 0.0) / max(length(way), 0.001);
     }
     // flames lick upwards, and soot goes further that way than the fire
     // (the last part: a fire that has only just begun has reached nothing yet)
-    var b = w.much.x * 1.9 - 0.2 - far * (1.0 - 0.32 * climbs) - ragged * 1.05 - 3.0 * (1.0 - smoothstep(0.0, 0.05, w.much.x));
-    let soot = smoothstep(-0.75 - 0.35 * climbs, 0.15, b + ragged * 0.5) * smoothstep(0.0, 0.12, w.much.x);
-    let hot = w.much.y;
+    var b = burnt * 1.9 - 0.2 - far * (1.0 - 0.32 * climbs) - ragged * 1.05 - 3.0 * (1.0 - smoothstep(0.0, 0.05, burnt));
+    let soot = smoothstep(-0.75 - 0.35 * climbs, 0.15, b + ragged * 0.5) * smoothstep(0.0, 0.12, burnt);
+    let hot = harms[row].much.y;
     if (burns) {
       // a tusk is thick and slow to burn, evenly, and first on the side the flames come from
       if (is_tusk) {
@@ -351,14 +362,14 @@ fn harmed_by(w: Harm, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3
       lay(&o, face, face_rough, 0.0, coal);
       // ash stays where it is rough and where an edge has burnt through; wind and falling take it off the rest
       let flakes = smoothstep(0.42, 0.66, small * 0.55 + mid * 0.45 + 0.16 * edge);
-      let ash = (ashen * (0.06 + 0.94 * flakes * flakes) * 0.42 * smoothstep(0.40, 0.66, wide) + coal * edge * flakes * 0.12 + coal * smoothstep(0.25, 0.75, dot(side, up)) * (0.35 + 0.5 * flakes)) * (1.0 - gap) * select(0.45, 1.0, is_wood) * (1.0 - 0.88 * smoothstep(0.15, 0.60, w.much.z));
+      let ash = (ashen * (0.06 + 0.94 * flakes * flakes) * 0.42 * smoothstep(0.40, 0.66, wide) + coal * edge * flakes * 0.12 + coal * smoothstep(0.25, 0.75, dot(side, up)) * (0.35 + 0.5 * flakes)) * (1.0 - gap) * select(0.45, 1.0, is_wood) * (1.0 - 0.88 * smoothstep(0.15, 0.60, harms[row].much.z));
       lay(&o, vec3f(0.36, 0.325, 0.285) * (0.70 + 0.5 * small), 0.93, 0.0, ash);
       lay(&o, vec3f(0.004), 0.95, 0.0, gap * coal * 0.92);
       o.open *= mix(1.0, 0.07, gap * coal) * (1.0 - 0.22 * edge * coal);
       if (hot > 0.0 && is_wood && coal > 0.0) {
         // Only wood goes on glowing. It does so in beds, where much has burnt and one piece warms the other: hottest deep in the cracks in
         // the middle of a bed, crimson at its rim, and out everywhere else
-        let bed = smoothstep(0.50, 0.84, misty(here * 5.5 + 41.0 + w.what.y) * 0.70 + misty(here.zxy * 15.0 + 5.0) * 0.30 + 0.10 * b + 0.20 * hot - 0.16);
+        let bed = smoothstep(0.50, 0.84, misty(here * 5.5 + 41.0 + number) * 0.70 + misty(here.zxy * 15.0 + 5.0) * 0.30 + 0.10 * b + 0.20 * hot - 0.16);
         var t = 0.0;
         if (bed > 0.0) {
           // what lies deep keeps its heat, and it breathes
@@ -401,8 +412,9 @@ fn harmed_by(w: Harm, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3
   }
 
   // --- rain
-  if (w.much.z > 0.0) {
-    let wet = saturate(w.much.z * 1.7 - 0.75 * (0.5 + ragged));
+  let rain = harms[row].much.z;
+  if (rain > 0.0) {
+    let wet = saturate(rain * 1.7 - 0.75 * (0.5 + ragged));
     let drinks = min(select(select(select(0.86, 0.74, is_hide), 0.30, is_tusk), 0.0, is_metal) * (0.50 + 0.72 * smoothstep(0.36, 0.60, misty_flat(vec2f(uv.x * 26.0, uv.y * 3.6), 109) * 0.62 + wide * 0.38 + 0.30 * closed)), 0.93);
     o.tint *= mix(1.0, 1.0 - drinks, wet);
     o.color *= mix(1.0, 1.0 - drinks * 0.6, wet);
@@ -425,7 +437,7 @@ fn harmed_by(w: Harm, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3
     let run = misty(c * 52.0 + up * (g * 1.5) + sways);
     if (is_tusk) { o.tint *= 1.0 - wet * (0.16 + 0.30 * smoothstep(0.25, 0.60, closed) + 0.22 * smoothstep(0.50, 0.68, misty_flat(vec2f(uv.x * 120.0, uv.y * 9.0), 113))); }
     let steep_ = 1.0 - smoothstep(0.55, 0.95, abs(dot(side, up)));
-    let thread = smoothstep(0.62, 0.72, run) * steep_ * smoothstep(0.35, 0.7, w.much.z) * select(1.0, 0.0, is_wood);
+    let thread = smoothstep(0.62, 0.72, run) * steep_ * smoothstep(0.35, 0.7, rain) * select(1.0, 0.0, is_wood);
     // it comes down in pulses
     let bead = smoothstep(0.50, 0.90, misty(c * 33.0 + up * (g * 23.0 + time * 3.1)));
     o.high += thread * (0.0007 + 0.0012 * bead) * wet;
@@ -443,7 +455,7 @@ fn harmed_by(w: Harm, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3
       // whatever else drinks what falls on it or lets it run; on iron and tusk drops hang, clear, dark above and bright below, where the light gathers in them
       if (is_tight) {
         let one = hanging(at * 122.0, up, time);
-        drop = (1.0 - smoothstep(0.80, 1.0, one.x)) * step(select(0.30, 0.55, is_tusk), one.w) * near * smoothstep(0.1, 0.5, w.much.z);
+        drop = (1.0 - smoothstep(0.80, 1.0, one.x)) * step(select(0.30, 0.55, is_tusk), one.w) * near * smoothstep(0.1, 0.5, rain);
         o.high += drop * sqrt(max(1.0 - one.x * one.x, 0.0)) * one.z * 0.0046;
         let gathers = falls(-0.75, 0.35, one.y) * (1.0 - smoothstep(0.55, 0.95, one.x));
         o.tint *= mix(1.0, mix(0.50, 1.30, gathers), drop);
@@ -452,7 +464,7 @@ fn harmed_by(w: Harm, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3
         o.color += (vec3f(0.20, 0.235, 0.27) * gathers + vec3f(0.75, 0.80, 0.86) * spot) * drop;
         // between them the fine ones that have not found each other yet
         let few = hanging(at * 330.0 + 5.0, up, 0.0);
-        let bead_ = (1.0 - smoothstep(0.75, 1.0, few.x)) * step(select(0.60, 0.74, is_tusk), few.w) * (1.0 - drop) * near * smoothstep(0.2, 0.6, w.much.z);
+        let bead_ = (1.0 - smoothstep(0.75, 1.0, few.x)) * step(select(0.60, 0.74, is_tusk), few.w) * (1.0 - drop) * near * smoothstep(0.2, 0.6, rain);
         o.high += bead_ * sqrt(max(1.0 - few.x * few.x, 0.0)) * few.z * 0.0015;
         o.color += (vec3f(0.16, 0.19, 0.22) * falls(-0.75, 0.35, few.y) + vec3f(0.50, 0.54, 0.58) * smoothstep(0.30, 0.42, few.y) * falls(0.40, 0.62, few.x)) * bead_;
         drop = max(drop, bead_);
@@ -464,32 +476,33 @@ fn harmed_by(w: Harm, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3
   }
 
   // --- frost
-  if (w.much.w > 0.0) {
+  let cold = harms[row].much.w;
+  if (cold > 0.0) {
     // it gathers where the air gets at a thing from more than one side: on edges, tips and whatever looks up, first on iron, last in the gaps
     let edge = at_edge * (0.12 + 1.10 * smoothstep(0.43, 0.62, wide * 0.40 + mid * 0.38 + small * 0.22)) * (0.62 + 0.38 * smoothstep(-0.6, 0.5, dot(side, up))) * select(1.0, 0.25 + 0.95 * smoothstep(0.46, 0.60, small * 0.6 + mid * 0.4), is_wood);
     let ridges = select(0.0, misty_flat(vec2f(uv.x * 230.0, uv.y * 8.0), 99) - 0.5, is_wood);
-    let c = w.much.w * 1.30 - 0.72 + 0.80 * edge + 0.50 * max(dot(side, up), 0.0) + select(select(0.0, 0.05, is_tusk), 0.06, is_metal) - 0.35 * closed + 0.30 * ridges - 0.85 * ragged
+    let c = cold * 1.30 - 0.72 + 0.80 * edge + 0.50 * max(dot(side, up), 0.0) + select(select(0.0, 0.05, is_tusk), 0.06, is_metal) - 0.35 * closed + 0.30 * ridges - 0.85 * ragged
       // it does not come everywhere at once: from places here and there it spreads, over cold iron before wood
-      + (1.0 - w.much.w) * (2.5 * (wide - 0.5) + 0.7 * (small - 0.5) + select(0.0, 0.26, is_metal));
+      + (1.0 - cold) * (2.5 * (wide - 0.5) + 0.7 * (small - 0.5) + select(0.0, 0.26, is_metal));
     // single crystals only where one can see them; from further off they are one soft white
     let dot_ = (1.0 - near) / 40.0;
     let sharp = 1.0 - smoothstep(0.00045, 0.0011, dot_);
     let dust = mix(0.5, misty(at * 460.0) * 0.6 + misty(at.zxy * 1100.0) * 0.4, sharp);
     // while it still grows it comes grain by grain, thin at first; an edge without grain would look like paint that flakes
-    let grows = c + (1.0 - w.much.w) * 1.3 * (dust - 0.5);
-    let begun = smoothstep(-0.25, 0.12 + 0.23 * w.much.w, grows) * smoothstep(0.0, 0.06, w.much.w);
-    let rime = smoothstep(0.06, 0.62 + 0.22 * w.much.w, grows);
+    let grows = c + (1.0 - cold) * 1.3 * (dust - 0.5);
+    let begun = smoothstep(-0.25, 0.12 + 0.23 * cold, grows) * smoothstep(0.0, 0.06, cold);
+    let rime = smoothstep(0.06, 0.62 + 0.22 * cold, grows);
     var one = vec2f(0.0);
     var two = vec2f(0.0);
     if (sharp > 0.0) {
       let a_ = abs(side);
-      let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + w.what.y * 0.37 + vec2f(mid, small) * 0.003;
+      let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + number * 0.37 + vec2f(mid, small) * 0.003;
       one = feathers(lies * 85.0, 3) * sharp;
       if (many) { two = feathers(lies * 210.0 + 7.0, 5) * sharp; }
     }
     let crystals = saturate(max(one.x, two.x * 0.8)) * smoothstep(0.05, 0.55, rime);
     // seen along the surface one looks through many of them, and they close to a white rim
-    let hem = pow(1.0 - saturate(dot(eye, side)), 3.0) * smoothstep(0.02, 0.45, rime);
+    let hem = pow(1.0 - saturate(facing), 3.0) * smoothstep(0.02, 0.45, rime);
     // black iron stays black between patches that are white: a thin even film on it would look like zinc, so there it is all or nothing
     let patch_ = smoothstep(0.42, 0.60, wide * 0.35 + mid * 0.40 + dust * 0.25 + 0.45 * min(rime, 0.36) - select(0.05, 0.155, is_metal) + 0.25 * edge);
     let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * (0.22 + 0.70 * dust) + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));

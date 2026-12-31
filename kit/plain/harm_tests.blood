@@ -53,11 +53,10 @@ test "a game that doesn't say `harms` has nothing of it, whatever its picture sh
     }
     assert p.harm_room.made == 0 && p.wrong.is_empty()
 }
-test "one that says it draws its first picture first, and has the shaders made beside the second" {
+test "one that says it draws its first picture first, and has the shaders begun beside it" {
     let p = ready_for_harm(1)
     assert times(p.out.bytes(), "harmed_by") == 0
-    for c in painted(mut p, a_picture(), 640, 360) { assert !(c.code < OP_PASS && is_of_harm(c.words[0])) }
-    assert p.harm_room.made == 0
+    // begun behind the loading screen, and with the line that says that nobody has to wait for it
     assert makes(mut p, a_picture()) == [0] && lines(p) == 1
     assert makes(mut p, a_picture()).is_empty() && lines(p) == 0
     // and so nothing is made any more when it burns
@@ -122,8 +121,8 @@ test "a model that is seen from both sides has its own pipeline ready before it 
     let m = a_model()
     for i in 0..m.materials.len() { m.materials[i].double_sided = true }
     p.model(0, m)
-    let _ = makes(mut p, a_picture())
-    assert makes(mut p, a_picture()) == [0, 1]
+    assert makes(mut p, a_picture()) == [0, 1] && lines(p) == 1
+    assert makes(mut p, a_picture()).is_empty()
 }
 test "leaves with a year keep their own shaders when their tree is harmed" {
     let p = ready_for_harm(1)
@@ -188,7 +187,7 @@ test "the relief of harm is worked out before anything is thrown away, from name
     let light = code.split("fn light_at(")[1]
     let parts = light.split("if (hidden(p)) { return vec4f(0.0); }")
     assert parts.len() == 2 && parts[0].contains("harmed_by(harm") && parts[0].contains("dpdxFine(harmed.high)") && parts[1].contains("harmed.tint")
-    let before = parts[0].split("let harm = harms[p.harm];")[0]
+    let before = parts[0].split("let harm = p.harm;")[0]
     for name in ["let across =", "let down =", "let within_right =", "let within_down =", "let eye =", "let in_mirror =", "let more =", "let kind =", "let long =", "let near =", "let fine =", "let most =", "var n ="] { assert before.contains(name) || before.contains(name.replace("let ", "; let ")) }
     assert parts[1].split("harmed.tint")[0].contains("var s: Surface;")
 }
@@ -218,7 +217,7 @@ test "a fire that has reached nothing yet has a reach below 0, and one of 0 is e
     }
     assert kit.Harm {}.reach == 0.0
     // only 0 itself leaves out how far a place is from the fire
-    assert HARM_WGSL.contains("if (w.start.w != 0.0) {") && HARM_WGSL.contains("far = length(way) / max(w.start.w, 0.0001);")
+    assert HARM_WGSL.contains("if (start.w != 0.0) {") && HARM_WGSL.contains("far = length(way) / max(start.w, 0.0001);")
 }
 test "a word within another word is no material" {
     for wood in ["hawthorn_wood", "furniture_wood", "Record_Wood", "europe_wood", "claymore_wood", "strawberry_wood"] { assert harm_stuff(wood) == kit.Stuff.Wood.code() }
@@ -256,6 +255,10 @@ test "a model's grain stays upright however it turns, and a board's lies along i
 test "the table of chance is the same every time, and no number comes much more often than another" {
     let t = harm_table()
     assert t.len() == 65536 && t == harm_table()
+    // and beside each the one that `misty` wants with it
+    let s = harm_sheets(t)
+    assert s.len() == 262144 && HARM_WGSL.contains("vec2i(37, 113) * c.z")
+    for (x, y) in [(0u64, 0u64), (3, 7), (230, 200), (255, 255)] { assert s[(y * 256 + x) * 4] == t[y * 256 + x] && s[(y * 256 + x) * 4 + 1] == t[(y + 113) % 256 * 256 + (x + 37) % 256] }
     let sum: u64 = 0
     for v in t { sum += v.to_u64() }
     assert sum / 65536 >= 126 && sum / 65536 <= 128
