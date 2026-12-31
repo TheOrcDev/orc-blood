@@ -9,6 +9,8 @@ test "room focus starts on demand, survives a resize and leaves no passes when o
     q.focus = 0.46
     let first = painted(mut p, q, 640, 360)
     assert of(first, OP_PASS_IS).len() == clear + 3
+    let frame = of_id(first, FRAME)
+    assert frame[3 + 331] == 0 && std.f32.from_bits(frame[3 + 1712 / 4]) == 0.46
     assert p.focus_size == (320u32, 180u32)
     let again = painted(mut p, q, 640, 360)
     for c in again {
@@ -21,7 +23,10 @@ test "room focus starts on demand, survives a resize and leaves no passes when o
     assert of(painted(mut p, q, 901, 801), OP_PASS_IS).len() == wide + 4
     assert p.focus_size == (451u32, 401u32)
     assert p.wrong.is_empty()
-    q.focus = std.f32.NAN
-    p.paint(q, 640, 360)
-    assert p.wrong.contains("focus")
+    for distance in [std.f32.NAN, std.f32.INFINITY, -1.0] {
+        q.focus = distance
+        let sharp = painted(mut p, q, 640, 360)
+        assert of(sharp, OP_PASS_IS).len() == clear && p.wrong.is_empty()
+        assert of_id(sharp, FRAME)[3 + 1712 / 4] == 0
+    }
 }

@@ -1,15 +1,15 @@
 /// Far side of the focal plane. Keep both half-size pictures for the next look.
 namespace plain
 
-priv const FOCUS_SHADER: u32 = 280
-priv const FOCUS_PASS: u32 = 281
-priv const FOCUS_ON: u32 = 282
-priv const FAR: u32 = 283
-priv const FAR_VIEW: u32 = 284
-priv const FAR_TOP: u32 = 285
-priv const FAR_GROUP: u32 = 286
-priv const SOFT: u32 = 287
-priv const SOFT_GROUP: u32 = 288
+priv const FOCUS_SHADER: u32 = 290
+priv const FOCUS_PASS: u32 = 291
+priv const FOCUS_ON: u32 = 292
+priv const FAR: u32 = 293
+priv const FAR_VIEW: u32 = 294
+priv const FAR_TOP: u32 = 295
+priv const FAR_GROUP: u32 = 296
+priv const SOFT: u32 = 297
+priv const SOFT_GROUP: u32 = 298
 
 priv fn Painter.fit_focus(mut p: Painter, size: (u32, u32), levels: u32) {
     if p.focus_size == size { return }

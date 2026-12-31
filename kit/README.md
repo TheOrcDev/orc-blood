@@ -297,7 +297,7 @@ A pull adds a share of the whole stroke. Use `handle.pull(1.0)` to open all the 
 
 ### Looking at a thing in the hand
 
-Set `p.focus = 0.46` in draw for a thing held 46 cm ahead of the camera. The room behind it goes soft. Use the distance along the view in metres, or 0 for a sharp view throughout. The effect uses the depth of solid surfaces. Glass and sparks have no depth of their own. Words stay clear.
+Set `p.focus = 0.46` in draw for a thing held 46 cm ahead of the camera. The room behind it goes soft. The first use builds the shader and can cause a hitch, so set `p.focus` above zero in the first picture to prepare it early. Use the distance along the view in metres, or 0 for a sharp view throughout. The effect uses the depth of solid surfaces. Glass and sparks have no depth of their own. Words stay clear.
 
 Keep `view: kit.Inspect` in the game. Start with `kit.inspect(0.5, true)`. Weight runs from 0 for light to 1 for heavy. Set the second argument for flat things to tip them a little away from the light. Call `g.view.step(i.now, i.holds(TURN), i.pressed(HOME))` each step. Use `.Look` for the mouse. Turn while held and use the wheel to zoom. Home puts it back by the short way. In draw, `let (turn, zoom) = g.view.seen(p.between, p.calm)` gives the turn relative to the camera and the scale from 0.5 to 2.6. Place the thing ahead of `p.camera.at` and turn it by `turn.then(p.camera.turned_as())`. While holding it, leave the look out of the camera's step or the room will turn too.
 

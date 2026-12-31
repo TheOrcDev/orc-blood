@@ -17,7 +17,7 @@ struct FocusPoint {
 // Reversed depth is near / distance. Leave the near side of the focal plane alone.
 fn circle(at: vec2i, reach: f32) -> f32 {
   let depth = textureLoad(depth_picture, at, 0);
-  return reach * max(0.0, 1.0 - frame.beams.w * depth / frame.matrix[3].z);
+  return reach * max(0.0, 1.0 - frame.focus.x * depth / frame.matrix[3].z);
 }
 
 @fragment fn fs(p: FocusPoint) -> @location(0) vec4f {

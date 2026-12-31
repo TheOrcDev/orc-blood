@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1712
+priv const FRAME_BYTES: u64 = 1728
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -676,12 +676,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, p.laid_floats(picture.pictured))
     let beams = has_beams(picture)
     p.fit_beams(beams)
-    if !picture.focus.is_finite() || picture.focus < 0.0 {
-        p.says("Give the picture's focus a distance in metres, or 0 to keep everything sharp.")
-        return
-    }
     let air = beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level })
-    air[3] = picture.focus
     let _ = put(mut frame, air)
     let focus = opening(picture)
     let _ = put(mut frame, focus)
@@ -699,6 +694,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     } else {
         for _ in 0..12 { frame.push_u32_le(0) }
     }
+    let distance = if picture.focus.is_finite() && picture.focus > 0.0 { picture.focus } else { 0.0 }
+    let _ = put(mut frame, [distance, 0.0, 0.0, 0.0])
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -903,7 +900,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         p.out.end_pass()
     }
 
-    if picture.focus > 0.0 { p.focus_room() }
+    if distance > 0.0 { p.focus_room() }
 
     // without glow one empty step is enough, so that there is nothing left of the picture before
     let glows = if picture.bloom > 0.0 { p.glows } else { 1 }

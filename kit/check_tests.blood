@@ -186,6 +186,19 @@ test "a sweep with a bad end is named and left out" {
     assert q.sweeps.len() == 1 && q.sweeps[0].joint == "arm"
 }
 
+test "room focus names a bad distance and quietly turns off for a negative one" {
+    let p = Picture.new()
+    let last = p.camera
+    for distance in [NONE, ENDLESS_FAR] {
+        p.focus = distance
+        assert p.mend(last).contains("focus") && p.focus == 0.0
+    }
+    p.focus = -1.0
+    assert p.mend(last).is_empty() && p.focus == 0.0
+    p.focus = 0.46
+    assert p.mend(last).is_empty() && p.focus == 0.46
+}
+
 test "one bad strength clears the whole screen filter" {
     let p = Picture.new()
     let last = p.camera
