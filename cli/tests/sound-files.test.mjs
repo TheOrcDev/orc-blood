@@ -192,7 +192,8 @@ test('orc sound names non-sfx channels in text and JSON, and reports unknown cha
   const list = [
     { name: 'theme', loops: true, vary: 0, file: 'theme.wav', channel: 'music' },
     { name: 'radio', loops: false, vary: 0, file: 'radio.wav', channel: 'dialogue' },
-    { name: 'ping', loops: false, vary: 0, file: 'radio.wav' },
+    { name: 'ping', loops: false, vary: 0, file: 'radio.wav', priority: 2 },
+    { name: 'theme', wrong: 'priority' },
     { name: 'missing', wrong: 'channel' },
   ];
   const src = `namespace game\n@export("orc_sounds")\npub fn c_sounds(mut out: [u8]) -> u32 { copy_out(mut out, std.bytes.of_str("${JSON.stringify(list).replaceAll('"', '\\"')}")) }\n@export("orc_sound")\npub fn c_sound(_i: u32, mut _out: [f32]) -> u32 { 0 }\n@export("orc_heard")\npub fn c_heard(_h: u64, mut _out: [u8]) -> u32 { 0 }\n`;
@@ -207,10 +208,13 @@ test('orc sound names non-sfx channels in text and JSON, and reports unknown cha
     const j = await g.orc('sound', '--json');
     assert.equal(j.json.verdict, 'fail', JSON.stringify(j.json));
     assert.ok(says(j.json, /missing/, /sets a channel/), JSON.stringify(j.json.problems));
+    assert.ok(says(j.json, /theme/, /asks for priority/));
+    assert.equal(j.json.sounds.find((s) => s.name === 'ping').priority, 2);
     assert.deepEqual(j.json.sounds.map((s) => [s.name, s.channel]), [['theme', 'music'], ['radio', 'dialogue'], ['ping', undefined]]);
     const t = await g.orc('sound');
     assert.match(t.text, /theme\s+.*\(loop\)\s+\(music\)/);
     assert.match(t.text, /radio\s+.*\(dialogue\)/);
+    assert.match(t.text, /ping\s+.*\(priority 2\)/);
     assert.doesNotMatch(t.text, /ping\s+.*\(sfx\)/);
   } finally { g.end(); }
 });

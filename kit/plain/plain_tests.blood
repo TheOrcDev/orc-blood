@@ -845,6 +845,15 @@ test "orc_sounds writes channel only when non-sfx, and reports an unknown channe
     assert j.contains("{\"name\":\"missing\",\"wrong\":\"channel\"}")
 }
 
+test "only a one-shot sound can ask for priority" {
+    let j = sounds_json(kit.about("t").priority("hit", 2).priority("hit", 7).priority("wind", 1).priority("missing", 3))
+    assert j.contains("\"priority\":7}") && !j.contains("\"priority\":2")
+    assert !j.contains("\"priority\":0") && !j.contains("\"priority\":1")
+    assert j.contains("{\"name\":\"wind\",\"wrong\":\"priority\"}")
+    assert j.contains("{\"name\":\"missing\",\"wrong\":\"priority\"}")
+    assert !sounds_json(kit.about("t")).contains("\"priority\"")
+}
+
 struct LampStatsGame {}
 impl kit.Game for LampStatsGame {
     fn about() -> kit.About { kit.about("Lamp Stats") }
