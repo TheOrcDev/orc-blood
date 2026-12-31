@@ -95,6 +95,15 @@ test('every typed sentence reaches the AI whole, and none of its keys the game',
 test('one leaves the line at any moment, no answer is none, and it goes when nobody hears', async () => {
   const { page, field, say } = await visit(COMPUTER);
   await page.keyboard.press('Enter');
+  // the Tab key goes on to the cross and stays there, and Escape leaves from there, too
+  await page.keyboard.press('Tab');
+  assert.ok(await until(async () => /What does it cost/.test(await words(page))), 'the line has the keys no more');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Leave');
+  await page.keyboard.press('Escape');
+  assert.ok(await until(async () => /Speak to Runa/.test(await words(page))), await words(page));
+  await page.keyboard.press('KeyE', { delay: 120 });
+  assert.ok(await until(async () => await field.count() === 1));
+  await page.keyboard.press('Enter');
   // Enter while she thinks sends nothing and keeps the words
   how = () => {};
   await say('Are you there?');
@@ -177,4 +186,14 @@ test('on an upright phone the keyboard covers neither the line nor the answer', 
   await phone.locator('#hands > button[aria-label^="What does it cost"]').tap();
   assert.ok(await until(async () => /I heard What does it cost/.test(await words(phone))), await words(phone));
   await phone.close();
+});
+test('a finger alone plays it to its end and begins again', async () => {
+  const { page } = await visit({ viewport: { width: 300, height: 480 }, hasTouch: true, isMobile: true });
+  for (const q of ['What does it cost', 'Why is there a lamp', 'And if the lamp', 'Here is my coin', 'Stand on the jetty']) {
+    const place = page.locator(`#hands > button[aria-label^="${q}"]`);
+    assert.ok(await until(async () => await place.count() === 1), `${q}: ${await words(page)}`);
+    await place.tap();
+  }
+  assert.ok(await until(async () => /Late for a walk/.test(await words(page))), await words(page));
+  await page.close();
 });

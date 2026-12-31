@@ -33,6 +33,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
+| `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
@@ -65,6 +66,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
+| `prompt.blood` | Ordered action sequences and timed press or mash-or-hold prompts | `kit.combo([UP, DOWN], 30)`, `kit.press_prompt(USE, 90, false)`, `kit.struggle(USE, 180, 0.14, 0.25, true)`, `combo.step(i)`, `grab.step(i)`, `grab.time_left()` |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
@@ -133,6 +135,17 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
   If a menu can also stop the action, save the game clock before the step and set `g.hit.stood = g.clock == before` afterwards, even when the rules return early. Call `g.hit.step(i)` each step so a menu can still read its keys. While `stood` is true, `seen` holds `p.between` at 1.
 
   What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. For a player who wants less motion the shake is left out by itself and the stop stays.
+
+- **Slow motion:** the world takes fewer steps, each still 1/60 s, so a jump is as high at quarter speed. Aim can stay at full speed: call the camera every host step, and only the walker or an enemy inside `.Some`. `slow: kit.slowmo(0.25, 12)` in the struct, and then
+  ```blood
+  if g.slow.step(i, want) is .Some(sim) {
+      g.hero.step(wish, sim.pressed(JUMP), sim.holds(JUMP), g.level)
+  }
+  let b = g.slow.between(p.between)
+  p.camera = g.eye.seen(b)
+  p.time = g.slow.time(p.between)
+  ```
+  What is pressed on a skipped tick is pressed on the next one that runs, as with a hit. `g.slow.pitch()` is 1 at full speed and 0.625 at quarter speed, for `kit.How`. Breath and who is slowed stay with the game.
 
 ## Ladders and lines
 
@@ -688,6 +701,21 @@ if g.dash.step(i.pressed(DASH), g.rest == 0, 4) { g.dash_now() }
 ```
 
 The dash can start on the press or in the next four steps. It starts only once. Another press starts the wait over. Use `pressed` so holding the key doesn't keep asking. Set `g.dash.left = 0` to forget the press.
+
+### Combos and timed prompts
+
+`kit.combo` watches for an ordered list of action indices, with at most that many steps between presses. `kit.press_prompt` waits for one press. `kit.struggle` fills a bar by mashing, or by holding when `hold_ok` is true. Draw the key and the bar yourself (`p.words.key`, `p.words.bar`); the kit only says `.Won`, `.Lost` or `.Active`.
+
+```blood
+let secret = kit.combo([UP, UP, DOWN, DOWN, LEFT, RIGHT], 30)
+let grab = kit.struggle(USE, 180, 0.14, 0.25, true)
+if g.secret.step(i) { g.god_mode = !g.god_mode }
+match g.grab.step(i) {
+    .Won => { g.grabbed = false }
+    .Lost => { g.grabbed = false }
+    .Active => {}
+}
+```
 
 ## Radar and hits
 

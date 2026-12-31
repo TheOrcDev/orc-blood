@@ -30,12 +30,15 @@ For those who change the engine: whoever changes something that a game notices w
 - `Picture.screen` shows another camera on a monitor in the world.
 - `Heightfield.set_height` and `Heightfield.dent` change the ground during play. `Heightfield.mesh` makes matching triangles.
 - `kit.SkillTree` spends points on a branching skill tree. Ranks, exclusions and refunds are checked, and a save that breaks those is refused.
+- `kit.SlowMo` skips world steps for slow motion, each still 1/60 s, so a jump is as high. What is pressed on a skipped tick is not lost.
+- `kit.Combo` matches an ordered sequence of actions. `kit.Prompt` is a timed press or a mash-or-hold struggle.
 - `Ray.all`, `Ray.all_spans` and `Ray.all_balls` hit every solid along a ray, nearest first. `all_spans` also gives how thick each solid is, so a shot can lose power as it goes through a wall.
 - `kit.Inventory` stacks items in a row of slots. `add` fills matching stacks then empty ones, `take` is all or nothing, and `step_cursor` wraps across a grid.
 - `kit.Prop` bounces, rolls and comes to rest. Hold it in the air, throw it or let it fall about a hinge. `kit.Vortex` draws things into a rising wind.
 
 ### Mended
 
+- A text with one of the two rare line-end signs in it (U+2028, U+2029), which pasted text can bring along, no longer stops the page. It becomes a space.
 - `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
 - `orc move --onto` with a still four-legged model: its belly now goes with the trunk and no longer with the thighs, the rump not with the thigh either, and the flank up to the withers with the shoulder blade. In a walk the skin tore out in points between the legs. Run the command once more for a model you made before. Upright figures, snakes and files with a skeleton stay as they are.
 

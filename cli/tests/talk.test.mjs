@@ -11,7 +11,8 @@ import { Stage } from '../lib/stage.mjs';
 import { Game, lacks } from '../web/game.js';
 import { readPlay } from '../web/play.js';
 import { SOON, Talks, VOICES, asking, plain, readAsks } from '../web/voice.js';
-import { above, under } from '../web/typing.js';
+import { above, lowOf, placed, under } from '../web/typing.js';
+import { readWords } from '../web/words.js';
 import { marketIn } from './market.mjs';
 
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-talk-'));
@@ -162,6 +163,31 @@ test('a new game is a new talk, and what won\'t pass by itself ends the asking',
   for (let id = 1; id <= 6; id++) { assert.ok(no.hears(), `${id}`); no({ who: 'a', id, moment: 'talk', said: 'x', knows: [] }); await new Promise((r) => { setTimeout(r, 5); }); }
   assert.ok(!no.hears());
 });
+test('whoever walks away from an answer that has come and isn\'t said yet never heard it, and the next question tells so', async () => {
+  const sent = [], g = toy(), t = new Talks(g, asking('t', async (_u, { body }) => { sent.push(JSON.parse(body)); return { json: async () => ({ text: 'Hm.' }) }; })), step = async () => { t.before(); t.after(); g.steps += 1; await new Promise((r) => { setTimeout(r, 2); }); };
+  const asks = async (id, more) => { g.want = `${ask({ id, ...more })}\n`; await step(); await step(); };
+  await asks(1, { free: true });
+  assert.ok(g.got.some((x) => x.startsWith('answer baker 1 Hm.')), 'it had come');
+  t.leave('baker');
+  g.want = '';
+  await step();
+  await asks(2, { free: true });
+  g.want = '';
+  await step();
+  // it was said: leaving afterwards takes nothing back, and a ready question goes on when somebody leaves
+  g.steps += 100;
+  t.leave('baker');
+  await asks(3);
+  t.leave('baker');
+  g.want = '';
+  await step();
+  await asks(4);
+  assert.deepEqual(sent.map((q) => [q.id, q.unsaid]), [[1, undefined], [2, 1], [3, undefined], [4, undefined]]);
+  assert.equal(new Set(sent.map((q) => q.visit)).size, 1);
+});
+test('no sign in a text, a hint or a button\'s words stops the page', () => {
+  for (const sign of ['\u2028', '\u2029', '\r', '\u0085']) assert.deepEqual(readWords(`text t 0 1 4 ffffffff a${sign}b\nfield b 0 4 90 4 baker a${sign}b\ntap b 0 4 90 4 3 a${sign}b\n`).map((w) => w.text ?? w.says), Array(3).fill(`a${sign}b`));
+});
 test('a play types and leaves', () => {
   const p = readPlay('type runa How old are  you? # a remark\nleave runa\n');
   assert.deepEqual([p.wrong, p.orders.map((o) => o.text)], [[], ['typed runa How old are you?', 'left runa']]);
@@ -174,6 +200,14 @@ test('the line goes above the page\'s own button where the two would meet', () =
   assert.equal(all({ left: 20, right: 371 }, { low: 90 }), 0, 'high enough by itself');
   assert.equal(all({ left: 20, right: 371 }, { button: { ...button, top: 70 } }), 0, 'the button is at the top, where the thumbs put it');
   for (const none of [undefined, { left: 0, right: 0, top: 0, height: 0 }]) assert.equal(all({ left: 20, right: 371 }, { button: none }), 0);
+  // from every corner, and with a notch: the line ends above the button, and looked at again it stays there
+  const width = 390, height = 844, unit = 3.9, wide = { left: 20, right: 371 };
+  for (const edges of [{ left: 0, top: 0, right: 0, bottom: 0 }, { left: 0, top: 47, right: 0, bottom: 34 }]) for (const [corner, y] of [['t', 9999], ['c', 9999], ['b', 4], ['b', 0], ['t', 4], ['c', 0]]) {
+    const at = { field: { corner, x: 0, y, w: 90, size: 4 }, unit, width, height }, ends = (e) => { const p = placed(at.field, { unit, width, height, edges: e }), n = p.y * unit; return corner === 'b' ? height - e.bottom - n : corner === 't' ? e.top + n + p.high : height / 2 + n + p.high / 2; };
+    const over = all(wide, { ...lowOf(at, edges) }), lifted = { ...edges, bottom: Math.max(edges.bottom, over) };
+    assert.ok(ends(lifted) <= 803, `${corner} ${y}: ${ends(lifted)}`);
+    if (ends(edges) <= 796) assert.equal(ends(lifted), ends(edges), `${corner} ${y} has no need to move`);
+  }
 });
 test('what a phone\'s keyboard covers', () => {
   const view = { top: 0, height: 844 };
