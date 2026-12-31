@@ -123,10 +123,17 @@ const say = (where, what, todo) => { hits += 1; found.add(`${covered(where)}: ${
 
 // As a browser reads it: `&#64;`, `&#x40;` and `&commat;` are an @ on the page, whatever stands in the file.
 const NAMED = { commat: '@', period: '.', sol: '/', bsol: '\\', lowbar: '_', hyphen: '-', dash: '-', plus: '+', percnt: '%', colon: ':', nbsp: ' ', amp: '&' };
-const asShown = (s) => s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{0,5});?|([a-z]{2,12});)/gi, (all, ten, sixteen, name) => {
-  const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
-  return name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
-});
+// `changed` gets the places where that is something else than the file has: [from, to] each.
+const asShown = (s, changed = []) => {
+  let shift = 0;
+  return s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{0,5});?|([a-z]{2,12});)/gi, (all, ten, sixteen, name, at) => {
+    const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
+    const out = name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
+    if (out !== all) changed.push([at + shift, at + shift + out.length]);
+    shift += out.length - all.length;
+    return out;
+  });
+};
 /** Where `s` stands in a text by itself and not as a part of a longer name or path: [from, to] each. */
 function alone(text, s) {
   const out = [];
@@ -454,12 +461,25 @@ function modelOf(b) {
 }
 // With so many letters before and behind the @ that chance doesn't write it.
 const PLAIN_MAIL = /[A-Za-z0-9._%+-]{4,64}@(?:[A-Za-z0-9-]{3,63}\.){1,8}[A-Za-z]{2,24}/g;
-function lookAtNoise(where, bytes) {
+/** Does a phrase of the list stand there? By `chance` one with four bytes in all doesn't count, but where a page shows something else than the file
+ *  has (`changed`). Each beginning is tried, for a longer one may begin within a short one. */
+function stands(s, re, chance, changed) {
+  if (!chance) return s.search(re) >= 0;
+  let there = false;
+  re.lastIndex = 0;
+  for (let m; !there && (m = re.exec(s)); re.lastIndex = m.index + 1) there = Buffer.byteLength(m[0]) > 4 || changed.some(([from, to]) => m.index < to && from < m.index + m[0].length);
+  re.lastIndex = 0;
+  return there;
+}
+/** `packed`: this is a whole gzip file, and what it unpacks to is searched for every word. Then a phrase that is met joined, with four bytes in all, is
+ *  passed over: in a megabyte chance writes one. Not where its head and its end are, not with two bytes a letter, and not where a page shows it. */
+function lookAtNoise(where, bytes, packed = false) {
+  if (packed) for (const end of [bytes.subarray(0, 34), bytes.subarray(-32)]) lookAtNoise(where, end);
   const ways = [bytes.toString('utf8'), bytes.toString('latin1')];
   for (const from of [0, 1]) { const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1))); ways.push(half.toString('utf16le'), half.swap16().toString('utf16le')); }
-  for (const s of ways.map(same).flatMap((t) => { const shown = asShown(t); return shown === t ? [t] : [t, shown]; })) {
+  for (const [s, chance, changed] of ways.map(same).flatMap((t, i) => { const there = [], shown = asShown(t, there), one = packed && i < 2; return [[t, one, []], ...(shown === t ? [] : [[shown, one, there]])]; })) {
     for (const [what, re, fine] of PATTERNS) for (const m of s.matchAll(what === MAIL ? PLAIN_MAIL : re)) if (!fine?.(m[0])) say(where, what, 'Take it out, or write a made-up one (example.com)');
-    for (const [n, re, short] of everywhere) if (!short && s.search(re) >= 0) word(where, n);
+    for (const [n, re, short] of everywhere) if (!short && stands(s, re, chance, changed)) word(where, n);
   }
 }
 /** Every private word, short ones too, written with two bytes a letter: either half first, beginning at an even or an odd place. */
@@ -482,9 +502,9 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
     const { pictures, numbers } = model ?? { pictures: [], numbers: [] };
     // Each picture as a file of its own, so that packed words in it are opened, too.
     for (const [from, to] of pictures) lookIn(where, whole.subarray(from, to), false, deep, [], '');
-    const noise = [...pointsOf(whole), ...packedOf(whole), ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
+    const packed = packedOf(whole), noise = [...pointsOf(whole), ...packed, ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
     // The whole file and not each piece: a word may lie across two of them.
-    if (noise.length) { lookAtNoise(where, whole); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
+    if (noise.length) { lookAtNoise(where, whole, packed.length > 0); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
     if (noise.some(([, , sound]) => sound)) lookForWords(where, whole);
     const s = bytes.toString('utf8');
     lookAmong(where, s);

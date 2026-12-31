@@ -8,7 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const guard = path.join(import.meta.dirname, 'guard.mjs'), hooks = path.join(import.meta.dirname, '../.githooks'), base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-test-'));
-const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox\nonly in texts: q8y\nOnly in text:quillfeather\nwq-4k';
+const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox\nonly in texts: q8y\nOnly in text:quillfeather\nwq-4k\nab-ab';
 let bad = 0, many = 0;
 // Windows links folders for everybody and files only with a special right. The mode of a file says nothing there, and so
 // the guard uses no private file with grants.
@@ -210,7 +210,15 @@ try {
     built('a short word behind the end of a packed file', { 'a.wasm': Buffer.concat([short, Buffer.from('\0Q7x\0')]) }, 1, 'line 4 of the list');
     built('a short word in the head of a second packed piece', { 'a.wasm': Buffer.concat([zlib.gzipSync('fine'), named]) }, 1, 'line 4 of the list');
     built('a short word among packed bytes that are broken', { 'a.wasm': short.subarray(0, -1) }, 1, 'line 4 of the list');
-    built('a long word among packed bytes', { 'a.wasm': holds(Buffer.from('zorgblatt')) }, 1, 'line 2 of the list'); }
+    built('a long word among packed bytes', { 'a.wasm': holds(Buffer.from('zorgblatt')) }, 1, 'line 2 of the list');
+    // A phrase of two short parts is met joined, too: four letters, which chance writes in a megabyte (31 December 2026, a game.wasm and a .glb).
+    // Here they stand between two pieces that aren't packed, far from the head and the end; the first is long, so that what follows may point far back.
+    const middle = (text, first = 40000, last = 40, said = '') => { const plain = (n) => { const b = Buffer.alloc(n + 4, 7); b.writeUInt16LE(n); b.writeUInt16LE(n ^ 0xffff, 2); return b; }, before = plain(first), behind = plain(last); if (said) before.write(said, 104, 'latin1'); for (;;) { const way = Buffer.concat([Buffer.from([0]), before, Buffer.from([any(1)[0] & 248 | 2]), any(4), text, any(3), behind]); way[way.length - behind.length - 1] &= 7; try { const { buffer, engine } = zlib.inflateRawSync(way, { info: true }); if (engine.bytesWritten === way.length && !buffer.includes(text)) { const end = Buffer.alloc(8); end.writeUInt32LE(zlib.crc32(buffer)); end.writeUInt32LE(buffer.length, 4); return Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 2, 3]), way, end]); } } catch { /* not a packed piece */ } } };
+    const joined = middle(Buffer.from('Wq4K')), called = Buffer.concat([joined.subarray(0, 10), Buffer.from('wq4k\0'), joined.subarray(10)]); called[3] = 8;
+    built('a joined phrase that chance writes among packed bytes', { 'a.wasm': joined, 'b.glb': joined }, 0); built('a joined phrase by chance, and far from it a mark that a page shows as another', { 'a.wasm': middle(Buffer.from('Wq4K'), 40000, 40, '&#7') }, 0);
+    built('a joined phrase and in it the beginning of the whole one', { 'a.wasm': middle(Buffer.from('abab-ab')) }, 1, 'line 9 of the list');
+    for (const [what, bytes] of [['as it stands in the list', middle(Buffer.from('wq-4k'))], ['with two bytes a letter', middle(Buffer.from('wq4k', 'utf16le'))], ['as a page shows it', middle(Buffer.from('w&#113;4k'))], ['close to the head', middle(Buffer.from('wq4k'), 4)], ['close to the end', middle(Buffer.from('wq4k'), 40000, 8)], ['close to both', holds(Buffer.from('wq4k'))], ['in bytes that are broken', joined.subarray(0, -1)], ['with something behind the end', Buffer.concat([joined, Buffer.from('fine')])], ['in the name of a packed file', called], ['behind the end', Buffer.concat([joined, Buffer.from('\0wq4k\0')])],
+      ['in what is packed', zlib.gzipSync(`${'fine\n'.repeat(60)}wq4k${'\nfine'.repeat(60)}`)], ['packed twice', zlib.gzipSync(zlib.gzipSync('it is wq4k\n'))], ['in a file that isn\'t packed', Buffer.concat([Buffer.alloc(60, 7), Buffer.from('wq4k'), Buffer.alloc(60, 7)])]]) built(`a joined phrase ${what}`, { 'a.wasm': bytes }, 1, 'line 8 of the list'); }
   built('a phrase over two lines, packed', { 'a.gz': zlib.gzipSync('red\nfox\n') }, 1, 'line 5 of the list');
   built('a phrase over two lines between other bytes', { 'a.wasm': Buffer.from('\0\x01red\nfox\0') }, 1, 'line 5 of the list');
   // found before those, and still
