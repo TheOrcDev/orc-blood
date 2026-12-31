@@ -233,6 +233,41 @@ test('a secret is not told by what it hides, nor by what stands on it', async ()
   const said = JSON.stringify(await moment(first));
   for (const no of ['iron rod', 'iron_rod', 'trap', 'something']) assert.ok(!said.includes(no), no);
 });
+test('a secret that is drawn before the others of its file is one of them at the first look, and not new at the second', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g), placed = s.reader.placed.bind(s.reader);
+  s.g.senses = () => { const t = own(); t.things.push({ name: 'trap', at: [1, 1.5, -5], high: 0.4, state: '', secret: true, can: [] }); return t; };
+  // two more of them, behind it in the list
+  s.reader.placed = (...a) => [...placed(...a)].flatMap((p) => (p.name !== 'iron_rod' ? [p] : [0, 1, 2].map((k) => ({ ...p, from: p.from.map((x, i) => (i ? x : x - k)), rows: p.rows.map((x, i) => (i === 3 ? x - k : x)) }))));
+  for (const look of ['first', 'second']) {
+    await s.look();
+    assert.equal(s.view.now.filter((g) => g.name === 'iron rod').length, 3, look);
+    assert.ok(!s.view.groups.some((g) => g.name === 'model'), look);
+    if (look === 'second') assert.deepEqual(s.view.fresh, []);
+  }
+});
+test('a secret keeps what it is called when another of its file is drawn later', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g), placed = s.reader.placed.bind(s.reader);
+  let many = [0];
+  s.g.senses = () => { const t = own(); t.things.push({ name: 'trap', at: [1, 1.5, -5], high: 0.4, state: '', secret: true, can: [] }); return t; };
+  s.reader.placed = (...a) => [...placed(...a)].flatMap((p) => (p.name !== 'iron_rod' ? [p] : many.map((k) => ({ ...p, from: p.from.map((x, i) => (i ? x : x - k)), rows: p.rows.map((x, i) => (i === 3 ? x - k : x)) }))));
+  const rods = () => s.view.now.filter((g) => g.name === 'iron rod').map((g) => Math.round(g.at[0])).sort();
+  await s.look();
+  assert.deepEqual(rods(), []);
+  // now two others come into sight. It stays a shape without a name, and only those two are new
+  many = [0, 1, 2];
+  await s.look();
+  assert.deepEqual(rods(), [-1, 0]);
+  assert.equal(s.view.fresh.length, 2);
+  many = [0];
+  await s.look();
+  assert.deepEqual(rods(), []);
+  // and the other way round: one of three at first, it keeps the name when it is alone
+  const t = new Session(room, module, { seed: 1 }), its = t.g.senses.bind(t.g), all = t.reader.placed.bind(t.reader);
+  let others = [0, 1];
+  t.g.senses = () => { const v = its(); v.things.push({ name: 'trap', at: [1, 1.5, -5], high: 0.4, state: '', secret: true, can: [] }); return v; };
+  t.reader.placed = (...a) => [...all(...a)].flatMap((p) => (p.name !== 'iron_rod' ? [p] : others.map((k) => ({ ...p, from: p.from.map((x, i) => (i ? x : x - k)), rows: p.rows.map((x, i) => (i === 3 ? x - k : x)) }))));
+  for (const k of [[0, 1], [0]]) { others = k; await t.look(); assert.equal(t.view.now.filter((g) => g.name === 'iron rod').length, k.length); }
+});
 /** The room at its start, whose things say something else. */
 const other = async (say) => { const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g); s.g.senses = () => { const t = own(); say(t.things); return t; }; await s.look(); return s; };
 test('what walks and says nothing of itself is one, and not a new one at every metre', () => {

@@ -45,6 +45,7 @@ export class Session {
     this.beat = () => Atomics.add(beat, 0, 1);
     this.seen = new Map();      // what was in sight so far, by name and place
     this.common = new Set();      // the models that something drew which is no secret
+    this.lone = new Map();      // for each secret with a model of its own, whether nothing else had that model when it was drawn first
     this.looked = [];
     this.looks = new Set(play.looks);
     this.heard = [];
@@ -107,7 +108,7 @@ export class Session {
     // the things that have a body: a shape within their reach, half as high as they are. What lies round such a one is something else, such as grass
     const bodies = new Set(), roomOf = (t) => { const { lo, hi } = t.room ??= measures(this.reader, t, [0, 0, 0]); return [lo, hi].map((c) => c.map((x, i) => x + camera.eye[i])); };
     for (const t of pic.things) if (nameless(t.name)) for (const s of told) if (!bodies.has(s)) { const [lo, hi] = roomOf(t); if (hi[1] - lo[1] >= s.high / 2 && (lo[1] + hi[1]) / 2 <= s.at[1] + s.high && belongs(lo, hi, s, true)) bodies.add(s); }
-    const groups = [];
+    const groups = [], owned = [];
     for (const t of pic.things) {
       // the thing that says it is this one: near enough for a shape without a name, and at the very same place for a model of its own
       const plain = nameless(t.name), away = (s) => Math.hypot(t.at[0] - s.at[0], t.at[2] - s.at[2]);
@@ -122,10 +123,15 @@ export class Session {
         const [lo, hi] = box(), mid = (i) => (lo[i] + hi[i]) / 2;
         return Math.hypot(mid(0) - s.at[0], mid(2) - s.at[2]) < 0.4 && Math.abs(lo[1] - s.at[1]) < 0.5 && hi[1] - lo[1] < s.high * 1.5 + 0.3;
       });
-      // A secret is what it looks like: a shape like any other, or a model like the others of its file. Has nothing else that file, its name may tell
-      // the secret (mimic_chest.glb), and then it is a shape without a name.
       if (!plain && !own?.secret) this.common.add(t.name);
-      const lone = !plain && !!own?.secret && !this.common.has(t.name);
+      owned.push([t, plain, own]);
+    }
+    // only now, for a secret may be drawn before the others of its file
+    for (let [t, plain, own] of owned) {
+      // A secret is what it looks like: a shape like any other, or a model like the others of its file. Has nothing else that file, its name may tell
+      // the secret (mimic_chest.glb), and then it is a shape without a name. That is settled when it is drawn first: a name that changed would tell, too.
+      if (!plain && own?.secret && !this.lone.has(own.name)) this.lone.set(own.name, !this.common.has(t.name));
+      const lone = !plain && !!own?.secret && this.lone.get(own.name);
       if (own?.secret && !lone) own = undefined;
       const name = lone ? 'model' : own ? own.name : plain ? t.name : plainName(t.name);
       let group = own && groups.find((x) => x.own === own);
