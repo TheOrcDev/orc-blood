@@ -18,7 +18,12 @@ after(() => throwAway(at));
 
 // --- without a game ---
 const ask = (more = {}) => JSON.stringify({ who: 'baker', id: 1, moment: 'bread', said: 'Any?', line: 'One.', knows: [], ...more });
-const toy = () => ({ steps: 0, want: '', got: [], asks() { return this.want; }, tell(t) { this.got.push(t); } });
+/** Like a game with the kit it takes its question back as soon as it has an answer to it. `deaf`: the answers don't get where they belong. */
+const toy = (deaf = false) => ({
+  steps: 0, want: '', got: [],
+  asks() { return this.want; },
+  tell(t) { this.got.push(t); const [, who, id] = t.split(' '); if (!deaf) this.want = this.want.split('\n').filter((l) => !(l && JSON.parse(l).who === who && `${JSON.parse(l).id}` === id)).join('\n'); },
+});
 
 test('a question is asked once, answered once, and let go when it is gone', () => {
   const g = toy(), begun = [], stopped = [], came = {};
@@ -35,7 +40,7 @@ test('a question is asked once, answered once, and let go when it is gone', () =
   // asked something else meanwhile: what still comes for the first reaches nobody
   g.want = `${ask({ id: 2 })}\n`;
   step();
-  assert.deepEqual([begun.at(-1), stopped], ['baker 2', ['baker 1', 'smith 4']]);
+  assert.deepEqual([begun.at(-1), stopped], ['baker 2', ['smith 4', 'baker 1']]);
   came.baker = '';
   step();
   assert.equal(g.got.at(-1), 'answer baker 2');
@@ -48,7 +53,7 @@ test('a question is asked once, answered once, and let go when it is gone', () =
 });
 test('a question that still stands there after its answer is asked once more, and then the tools say what is wrong', () => {
   for (const strict of [true, false]) {
-    const g = toy(), begun = [], t = new Talks(g, (a) => { begun.push(a.id); return { answer: () => 'One.' }; }, strict), step = () => { t.before(); t.after(); };
+    const g = toy(true), begun = [], t = new Talks(g, (a) => { begun.push(a.id); return { answer: () => 'One.' }; }, strict), step = () => { t.before(); t.after(); };
     g.want = `${ask()}\n`;
     step(); step();
     assert.deepEqual([begun, g.got.length], [[1, 1], 1], 'begun anew in that very step');

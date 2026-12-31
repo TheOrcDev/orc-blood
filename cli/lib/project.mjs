@@ -249,6 +249,6 @@ export const asProblem = (e, where) => ({ what: e.message, fix: e.fix ?? 'Look a
 export const isGameError = (e) => e?.name === 'GameError';
 
 /** The same play for the page (`start` and `again` in main.js). All that a play says at its top is in here, or orc see plays another game than orc play. */
-export const onPage = (play, scene = play.scene) => ({ seed: String(play.seed), level: play.level, ...(scene && { scene }), voice: play.voice, orders: play.orders });
+export const onPage = (play, scene = play.scene) => ({ seed: String(play.seed), level: play.level, ...(scene && { scene }), ...(play.voice && { voice: play.voice }), orders: play.orders });
 export const newGame = (module, play) => new Game(module, { seed: play.seed, level: play.level, scene: play.scene ?? null, voice: play.voice });
 export const sum = (bytes, letters) => crypto.createHash('sha256').update(bytes, letters).digest('hex');
