@@ -402,7 +402,7 @@ export class Host {
     await timer.readBuffer.mapAsync(GPUMapMode.READ, 0, bytes);
     try {
       const stamps = new BigUint64Array(timer.readBuffer.getMappedRange(0, bytes)).slice();
-      return { drawn, ...sumTimestamps(stamps, drawn.passes) };
+      return { drawn, ...sumTimestamps(stamps, drawn.passes), each: Array.from({ length: drawn.passes }, (_, i) => Number(stamps[i * 2 + 1] - stamps[i * 2]) / 1e6) };
     } finally {
       timer.readBuffer.unmap();
     }

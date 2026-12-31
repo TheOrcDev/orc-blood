@@ -243,7 +243,7 @@ test "what a map of the sun leaves out lies wholly beyond one side of it, and ne
                 for s in 0..5u64 { if out[s] { any = true } else { beyond_one[s] = false } }
                 if !any { within = true }
             }
-            let drawn = may_shade(k, block_of(t, room), eye)
+            let drawn = may_shade(chart_of(k, eye), block_of(t, room), eye)
             if !drawn { gone += 1 ; assert beyond_one[0] || beyond_one[1] || beyond_one[2] || beyond_one[3] || beyond_one[4] }
             if within { inside += 1 ; assert drawn }
         }
@@ -251,7 +251,7 @@ test "what a map of the sun leaves out lies wholly beyond one side of it, and ne
     assert gone > 200 && inside > 200
     // no number at all: it is drawn
     let k = sun.Cascade.aim(r3(kit.UP), r3(kit.Vec3 {}), 8.0, 1024, r3(kit.Vec3 {}))
-    assert may_shade(k, Block { middle: kit.vec3(std.f32.NAN, 0.0, 0.0), halves: [kit.UP, kit.UP, kit.UP] }, kit.Vec3 {})
+    assert may_shade(chart_of(k, kit.Vec3 {}), Block { middle: kit.vec3(std.f32.NAN, 0.0, 0.0), halves: [kit.UP, kit.UP, kit.UP] }, kit.Vec3 {})
 }
 /// How many things each of the sun's maps draws, near to far.
 priv fn in_maps(all: [Command]) -> Vec<u32> {
@@ -383,7 +383,7 @@ test "what a far map leaves to a nearer one throws no shade that the far map is 
         k.put(r3(eye), 0, mut bytes)
         let low = r.range_f32(-8.0, 0.0)
         let wide = beside(8.0 * near / 1536.0)
-        let inner = inner_of(bytes.view_of(), to_sun, low - eye.y)
+        let inner = inner_of(chart_of(k, eye), to_sun, low - eye.y)
         for _ in 0..50u32 {
             let t = some_thing(mut r, eye)
             t.size = t.size.times(0.3)

@@ -1063,7 +1063,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         if (timed) {
           const r = await host.runTimed(frozen.stream, opts);
           lastDrawn = r.drawn;
-          samples.push({ valid: r.valid, ms: r.ms, reason: r.reason ?? null });
+          samples.push({ valid: r.valid, ms: r.ms, reason: r.reason ?? null, each: r.each });
         } else {
           lastDrawn = host.run(frozen.stream, opts);
         }
@@ -1074,7 +1074,8 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
     /** What of the frozen picture nobody sees: unseen.js. */
     async unseen(opts = {}) {
       if (!frozen) throw Error('freeze() must be called before unseen()');
-      const { unseen } = await import('./unseen.js');
+      const { kindsOf, unseen } = await import('./unseen.js');
+      if (opts.kinds) return kindsOf(frozen.stream);
       return unseen(host, frozen.stream, opts);
     },
     /** Drops compiled price variants and paints the untouched frozen picture once. */

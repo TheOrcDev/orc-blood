@@ -87,19 +87,39 @@ fn Sight.in_shade_of(s: Sight, to_sun: kit.Vec3, wide: f32) -> Sight {
 /// step off the surface and the spread of its looks, and a texel more for the four that each look mixes.
 fn beside(texel: f32) -> f32 { texel * 3.8 + (texel * 2.2).max(0.03) }
 
-/// The middle of a nearer map of the sun. Every point in there asks that map and none behind it, so what throws its shade only in there
-/// needn't stand in the others. By the numbers that the card gets, for places seen from the eye.
+/// One of the sun's maps, by the numbers that the card gets for it (Cascade.put): for a place seen from the eye, how far to the right and up
+/// it lies, both from -1 to 1, and how deep, 0 near the sun and 1 at the far end.
 @derive(Copy)
-struct Inner { right: kit.Vec3, right_off: f32, up: kit.Vec3, up_off: f32, down: kit.Vec3, down_off: f32 }
-/// `bytes`: the map as the card gets it (Cascade.put). `low`: how high above the eye the lowest place is that shows any shade: below it no
-/// shadow is looked for. None under a sun that stands too low: its shadows may reach further than the map is deep.
-fn inner_of(bytes: [u8], to_sun: kit.Vec3, low: f32) -> Option<Inner> {
-    let v = [number_at(bytes, i * 4) for i in 0..12u64]
-    let depth = kit.vec3(v[8], v[9], v[10])
+struct Chart { right: kit.Vec3, right_off: f32, up: kit.Vec3, up_off: f32, deep: kit.Vec3, deep_off: f32 }
+fn chart_of(k: sun.Cascade, eye: kit.Vec3) -> Chart {
+    let b = std.bytes.Bytes.with_capacity(64)
+    k.put(r3(eye), 0, mut b)
+    let v = [number_at(b.view_of(), i * 4) for i in 0..12u64]
+    Chart { right: kit.vec3(v[0], v[1], v[2]), right_off: v[3], up: kit.vec3(v[4], v[5], v[6]), up_off: v[7], deep: kit.vec3(v[8], v[9], v[10]), deep_off: v[11] }
+}
+/// Whether some of it may throw a shadow into this map. What stands towards the sun always may, however far: also behind the camera. `eye`:
+/// the camera, from which the map counts. A number that is none compares as it may.
+fn may_shade(c: Chart, b: Block, eye: kit.Vec3) -> bool {
+    let from = b.middle.minus(eye)
+    // the card reckons a little differently in the last digits
+    let slack = 0.002 + 0.0001 * (from.length() + b.halves[0].length() + b.halves[1].length() + b.halves[2].length()) * c.right.length()
+    let nearest = c.deep_off - b.goes(from.times(-1.0), c.deep)
+    !(c.right.length() > 0.0) || !(b.least(from, c.right, c.right_off) > 1.0 + slack || b.least(from, c.up, c.up_off) > 1.0 + slack || nearest > 1.0 + slack)
+}
+/// How far from the middle of a map it stays at least.
+priv fn Block.least(b: Block, from: kit.Vec3, way: kit.Vec3, off: f32) -> f32 { (-b.goes(from, way) - off).max(off - b.goes(from.times(-1.0), way)) }
+
+/// The middle of a nearer map. Every point in there asks that map and none behind it, so what throws its shade only in there needn't stand
+/// in the others. `down`: how deep the shade of a place goes in all, down to the lowest place that anybody sees.
+@derive(Copy)
+struct Inner { chart: Chart, down: kit.Vec3, down_off: f32 }
+/// `low`: how high above the eye the lowest place is that shows any shade: below it no shadow is looked for. None under a sun that stands
+/// too low: its shadows may reach further than the map is deep.
+fn inner_of(c: Chart, to_sun: kit.Vec3, low: f32) -> Option<Inner> {
     if !(to_sun.y > 0.05) || !low.is_finite() { return .None }
     // so much of the map's depth a metre down is, on the way of the light
-    let fall = depth.length() / to_sun.y
-    .Some(Inner { right: kit.vec3(v[0], v[1], v[2]), right_off: v[3], up: kit.vec3(v[4], v[5], v[6]), up_off: v[7], down: depth.plus(kit.vec3(0.0, fall, 0.0)), down_off: v[11] - low * fall })
+    let fall = c.deep.length() / to_sun.y
+    .Some(Inner { chart: c, down: c.deep.plus(kit.vec3(0.0, fall, 0.0)), down_off: c.deep_off - low * fall })
 }
 /// How far from the middle of a map it goes at most, to either side.
 priv fn Block.across(b: Block, from: kit.Vec3, way: kit.Vec3, off: f32) -> f32 { (b.goes(from, way) + off).max(b.goes(from.times(-1.0), way) - off) }
@@ -107,25 +127,27 @@ priv fn Block.across(b: Block, from: kit.Vec3, way: kit.Vec3, off: f32) -> f32 {
 fn Inner.holds(n: Inner, b: Block, eye: kit.Vec3, wide: f32) -> bool {
     let from = b.middle.minus(eye)
     // the shader changes maps between 0.87 and 0.97 of the way out, and at 0.999 of the depth
-    let side = 0.865 - wide * n.right.length()
-    b.across(from, n.right, n.right_off) < side && b.across(from, n.up, n.up_off) < side && b.goes(from, n.down) + n.down_off < 0.99
+    let c = n.chart
+    let side = 0.865 - wide * c.right.length()
+    b.across(from, c.right, c.right_off) < side && b.across(from, c.up, c.up_off) < side && b.goes(from, n.down) + n.down_off < 0.99
 }
 /// One of the sun's maps in this picture: from which eye it counts, who looks at what it shades, and the nearer maps with how far beside
 /// itself a point looks in this one. Without looks nothing is known, and all counts.
-struct Shaded { map: sun.Cascade, eye: kit.Vec3, looks: Vec<Sight> = [], nearer: Vec<Inner> = [], wide: f32 = 0.0 }
+struct Shaded { map: Chart, eye: kit.Vec3, looks: Vec<Sight> = [], nearer: Vec<Inner> = [], wide: f32 = 0.0 }
 fn Shaded.takes(s: Shaded, b: Block) -> bool {
     may_shade(s.map, b, s.eye) && (s.looks.is_empty() || s.looks.any { l => l.sees(b) }) && !(s.nearer.any { n => n.holds(b, s.eye, s.wide) })
 }
 /// The lowest place of a box.
 fn Block.foot(b: Block) -> f32 { b.middle.y - b.halves[0].y.abs() - b.halves[1].y.abs() - b.halves[2].y.abs() }
 
-/// Each pass looks from a different place. Lamps keep their own test. A map of the sun takes what may throw a shadow into it that somebody
-/// sees and no nearer map has.
-enum View { Camera(Sight), Map(Shaded), Lamp }
+/// Each pass looks from a different place. A map of the sun takes what may throw a shadow into it that somebody sees and no nearer map has,
+/// and a side of a lamp what stands on it: which side, where the lamp is, and how far it reaches. Lamp: all of them.
+enum View { Camera(Sight), Map(Shaded), Side(u64, kit.Vec3, f32), Lamp }
 fn View.sees(v: View, b: Block) -> bool {
     match v {
         .Camera(s) => s.sees(b)
         .Map(s) => s.takes(b)
+        .Side(side, at, reach) => b.is_on(side, at, reach)
         .Lamp => true
     }
 }
@@ -136,16 +158,6 @@ fn seen_among(v: View, blocks: [Block]) -> Vec<bool> { [v.sees(b) for b in block
 /// What is left out, and by whose eyes. Only for looking: every picture that is played has the first.
 enum Leaves { Usual, By(kit.Camera), Nothing }
 
-/// Whether some of it may throw a shadow into one of the sun's maps. What stands towards the sun always may, however far: also behind the
-/// camera. `eye`: the camera, from which the map counts.
-fn may_shade(k: sun.Cascade, b: Block, eye: kit.Vec3) -> bool {
-    let from = b.middle.minus(eye)
-    // the ball round it, which stands in a cube of that half size
-    let round = (b.halves[0].dot(b.halves[0]) + b.halves[1].dot(b.halves[1]) + b.halves[2].dot(b.halves[2])).sqrt()
-    let wide = round + 0.001 + 0.0001 * (from.length() + round)
-    // `covers` takes a number that is none for a place outside
-    !wide.is_finite() || k.covers(r3(from), wide)
-}
 /// Those of the draws that throw a shadow: they stand first in each.
 fn casting_of(draws: [Draw]) -> Vec<Draw> { [Draw { count: d.casting, ..d } for d in draws if d.casting > 0] }
 

@@ -607,8 +607,9 @@ trait Others {
     fn send(mut o: Self, mut p: Painter)
     /// Each in a pass that has begun, with the groups of the things behind number 1 and up.
     fn shade(o: Self, view: View, mut p: Painter)
-    /// The same on a side of a lamp.
-    fn shade_lamp(o: Self, mut p: Painter)
+    /// The same on a side of a lamp, and whether any of them throws a shadow there.
+    fn shade_lamp(o: Self, view: View, mut p: Painter)
+    fn throws_on(o: Self, view: View) -> bool
     fn form(o: Self, view: View, mut p: Painter)
     fn light(o: Self, view: View, mut p: Painter)
     /// In the mirror of a wet floor.
@@ -626,7 +627,8 @@ impl Others for Nobody {
     fn lowest(o: Self) -> f32 { std.f32.INFINITY }
     fn send(mut o: Self, mut p: Painter) {}
     fn shade(o: Self, view: View, mut p: Painter) {}
-    fn shade_lamp(o: Self, mut p: Painter) {}
+    fn shade_lamp(o: Self, view: View, mut p: Painter) {}
+    fn throws_on(o: Self, view: View) -> bool { false }
     fn form(o: Self, view: View, mut p: Painter) {}
     fn light(o: Self, view: View, mut p: Painter) {}
     fn mirror(o: Self, view: View, mut p: Painter) {}
@@ -771,9 +773,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let casting = casting_of(draws)
     let shades: Vec<Vec<Draw>> = []
     let maps: Vec<View> = []
-    if all { for t in throws { maps.push(View.Map(Shaded { map: t.from, eye: picture.camera.at })) } } else {
+    if all { for t in throws { maps.push(View.Map(Shaded { map: chart_of(t.from, picture.camera.at), eye: picture.camera.at })) } } else {
         // the lowest place that anybody sees
-        let low = lowest_air(picture, by, aspect, beams).min(others.lowest())
+        let low = lowest_air(picture, by, beams).min(others.lowest())
         for k in 0..blocks.len() { if seen[k] || (mirrors && in_mirror[k]) { low = low.min(blocks[k].foot()) } }
         let to_sun = aside(picture.sun.unit_or(kit.UP))
         let nearer: Vec<Inner> = []
@@ -782,10 +784,9 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
             let looks: Vec<Sight> = []
             camera.add_shade(to_sun, wide, mut looks)
             floor.add_shade(to_sun, wide, mut looks)
-            maps.push(View.Map(Shaded { map: t.from, eye: picture.camera.at, looks, nearer: nearer.clone(), wide }))
-            let b = std.bytes.Bytes.with_capacity(64)
-            t.from.put(r3(picture.camera.at), 0, mut b)
-            if inner_of(b.view_of(), to_sun, low - picture.camera.at.y) is .Some(n) { nearer.push(n) }
+            let map = chart_of(t.from, picture.camera.at)
+            maps.push(View.Map(Shaded { map, eye: picture.camera.at, looks, nearer: nearer.clone(), wide }))
+            if inner_of(map, to_sun, low - picture.camera.at.y) is .Some(n) { nearer.push(n) }
         }
     }
     if !dark { for m in maps { shades.push(only_seen(casting, seen_among(m, blocks), bytes.view_of(), first, mut more)) } }
@@ -998,7 +999,7 @@ priv fn sun_of(level: u32, mut c: render.Commands) -> sun.Sun {
     sun.Sun.with(SUN, maps, looks, mut c)
 }
 /// The lowest place that shows shade without being a thing: the sea, and the dusty air, as far down as it is looked through.
-fn lowest_air(p: kit.Picture, by: kit.Camera, aspect: f32, beams: bool) -> f32 {
+fn lowest_air(p: kit.Picture, by: kit.Camera, beams: bool) -> f32 {
     let low = if p.sea is .Some(s) { s.level } else { std.f32.INFINITY }
     if beams { if p.beams is .Some(b) { low = low.min(by.at.y - b.reach.clamp(0.0, 1000.0)) } }
     low

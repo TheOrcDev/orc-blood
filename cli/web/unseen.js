@@ -260,6 +260,10 @@ function readOf(counter, passes, layers, pixels) {
   return { views, air };
 }
 
+const NORMALS = 58;
+const kindOf = (p) => (p.depth === SUN_MAPS ? 'sun' : p.depth === LAMP_MAPS ? 'lamp' : p.depth === MIRROR_DEPTH ? 'mirror' : p.depth === DEPTH ? 'picture' : 'other');
+/** What each pass is, in the order in which they are timed: the depth before the light has a name of its own. */
+export const kindsOf = (stream) => drawsOf(stream).map((p) => { const kind = kindOf(p); return kind === 'picture' ? (p.target === NORMALS ? 'depth' : 'light') : kind; });
 /** Everything about one frozen picture. */
 export async function unseen(host, stream, { triangles = true, every = 1 } = {}) {
   const passes = drawsOf(stream), counter = new Counter(host), out = [];
@@ -270,7 +274,7 @@ export async function unseen(host, stream, { triangles = true, every = 1 } = {})
     const once = new Set();
     for (const p of passes) {
       if (!p.depth || !p.draws.length) continue;
-      const kind = p.depth === SUN_MAPS ? 'sun' : p.depth === LAMP_MAPS ? 'lamp' : p.depth === MIRROR_DEPTH ? 'mirror' : p.depth === DEPTH ? 'picture' : 'other';
+      const kind = kindOf(p);
       const draws = p.draws.filter((d) => host.get(d.pipeline, 'pipeline').spec?.[1] && d.instances > 0 && d.count > 2 && (d.indexed || d.buffers[0]));
       const all = { things: draws.reduce((n, d) => n + d.instances, 0), triangles: draws.reduce((n, d) => n + Math.floor(d.count / 3) * d.instances, 0) };
       // the light goes over the same things as the depth before it: they are looked at once

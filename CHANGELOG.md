@@ -8,6 +8,16 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `orc see --unseen` counts the things and triangles that went to the graphics card and never became a point of the picture, for the picture and for the shadows apart.
+- `orc see --left-out --from .. --to ..` looks from outside at what the player's own camera keeps. `orc see --whole` leaves out nothing, for a comparison with `--compare`.
+
+### Mended
+
+- The sun's shadow maps leave out what throws no shade into the picture, and a far map what a nearer one already has. The picture is the same. The Sun Court starter sends a third fewer triangles.
+- A lamp that throws shadows draws only the figures that stand on that side of it, not all of them on every side where one stands.
+
 ## 0.10.0 (2026-12-31)
 
 ### New
