@@ -62,12 +62,12 @@ pub enum Deed {
     Lacks(Meant)
 }
 
-/// The words of the hint, at most so many letters: "open cellar door", or only "open" where that is too long. What is missing when it can't be
-/// done: "a key". 24 letters fit on a phone that is held upright. The name of the key isn't in it: a finger has none.
+/// The words of the hint, at most so many letters: "open cellar door", or only "open" where that is too long. When it can't be done, what is
+/// missing: "needs a key", or the state where that is too long. 24 letters fit on a phone that is held upright. The name of the key isn't in it: a finger has none.
 pub fn Meant.words(m: Meant, most: u64) -> str {
-    if !m.lacks.is_empty() { return if m.lacks.char_count() <= most || m.state.is_empty() { m.lacks.clone() } else { m.state.clone() } }
-    let whole = "${m.verb} ${m.name}"
-    if whole.char_count() <= most { whole } else { m.verb.clone() }
+    let whole = if m.lacks.is_empty() { "${m.verb} ${m.name}" } else { "needs ${m.lacks}" }
+    if !m.lacks.is_empty() && !m.state.is_empty() && whole.char_count() > most { return m.state.clone() }
+    if whole.char_count() <= most || !m.lacks.is_empty() { whole } else { m.verb.clone() }
 }
 
 /// From somebody between their feet and their eyes to a thing between its foot and its top. On level ground it is how far one would walk: a thing

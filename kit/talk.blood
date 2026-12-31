@@ -139,7 +139,7 @@ pub fn Talk.ends_beyond(mut t: Talk, far: f32, most: f32) -> bool {
 /// they stand. `leave` is the action that ends a talk; without it nothing can be done with them during one.
 pub fn Talk.sensed(t: Talk, name: str, at: Vec3, action: u32, leave: Option<u32> = .None, high: f32 = 1.7) -> Sensed {
     let s = sensed(name, at, high).broad(0.5).is_now(if t.speaking() { "speaking" } else if t.waits { "thinking" } else if t.open { "listening" } else { "silent" })
-    if !t.open { return if t.waits { s.cannot("talk", action, 1.6, "an answer first") } else { s.can("talk", action, 1.6) } }
+    if !t.open { return if t.waits { s.cannot("talk", action, 1.6, "an answer") } else { s.can("talk", action, 1.6) } }
     if leave is .Some(a) { s.can("leave", a, 100.0) } else { s }
 }
 /// Something that this person remembers from now on, by its name on their card: `g.baker.remember("paid_twice")`. Eight at most.

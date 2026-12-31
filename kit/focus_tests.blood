@@ -132,7 +132,7 @@ test "the key does what the hint says: what is missing is told, and a verb that 
     let at = vec3(0.0, 0.0, -1.0)
     f.look([sensed("cellar door", at, 2.0).is_now("locked").cannot("open", T_USE, 1.5, "a key")], Vec3 {}, t_look(0.0, 0.0), [])
     let .Some(m) = f.on() else { assert false ; return }
-    assert m.words(24) == "a key" && f.deed(Input {}) == .Nothing
+    assert m.words(24) == "needs a key" && m.words(8) == "locked" && f.deed(Input {}) == .Nothing
     let .Lacks(d) = f.deed(t_press(T_USE)) else { assert false ; return }
     assert d.name == "cellar door" && d.lacks == "a key"
     f.look([sensed("cellar door", at, 2.0).cannot("open", T_USE, 1.5, "a key").can("kick", T_USE, 1.5).can("listen", T_HEAR, 1.5).can("shout", 6, 0.5)], Vec3 {}, t_look(0.0, 0.0), [])

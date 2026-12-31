@@ -193,7 +193,7 @@ test "a voice and the written line give the same states" {
 }
 test "a game that knows no beginning has the same save as before, and says what it can" {
     let t = asked_baker()
-    assert t_says(t) == ("thinking", "talk/5/an answer first") && !save_of(t).contains("sounds")
+    assert t_says(t) == ("thinking", "talk/5/an answer") && !save_of(t).contains("sounds")
     let _ = t.runs(600)
     assert t_says(t).0 == "silent" && !save_of(t).contains("sounds")
 }

@@ -345,7 +345,7 @@ A whole small game with a door, a key under a cup and somebody who knows about i
 - **Several verbs:** each has its own key, `.can("open", USE, 1.5).can("listen", HEAR, 1.0)`. Of two on one key the first that can be done counts.
 - **Broad things:** `.broad(1.2)`, so that somebody who looks at the corner means them too. Doors have it already.
 - **Touch and gamepad** need nothing of their own: `.thumbs([USE])` gives a finger the key. If one can tap the hint itself, hand on what was tapped: `g.focus.deed(i, .Some(USE))`.
-- **The words:** `m.words(24)` is "open cellar door", or "open" where that is longer than 24 letters, or what is missing. 24 letters of size 4.5 fit on a phone held upright. Which key somebody has set for an action the game can't know, so say it once at the beginning, if at all.
+- **The words:** `m.words(24)` is "open cellar door", or "open" where that is longer than 24 letters, or "needs a key" from `.cannot("open", USE, 1.5, "a key")`: name what is missing, not a sentence. 24 letters of size 4.5 fit on a phone held upright. Which key somebody has set for an action the game can't know, so say it once at the beginning, if at all.
 - **While somebody reads or has a menu open** give `look` an empty list, and nothing is meant.
 - **A thing to take** needs nothing of the kit: it is in the list as long as it lies there. Without room in the bag: `.cannot("take", USE, 1.4, "room in the bag")`.
 - **A secret** has `.hidden()`: nobody is told of it, no hint shows it, and `Focus` never chooses it. Take that away when it is found.
