@@ -307,10 +307,10 @@ A game with a key for "use" says the same thing in three places: what the key do
 ```blood
 // in the game: `focus: kit.Focus = kit.focus()`, `cellar: kit.HingeDoor`, `baker: kit.Talk`, `has_key: bool`
 fn Play.things(g: Play) -> Vec<kit.Sensed> {
-    let baker = g.baker.sensed("baker", BAKER, USE, .Some(LEAVE))
-    if g.baker.is_open() { return [baker] }                                                 // in a talk nothing else is meant
-    let all = [g.cellar.sensed("cellar door", USE, g.has_key), baker]
+    let all = [g.cellar.sensed("cellar door", USE, g.has_key), g.baker.sensed("baker", BAKER, USE, .Some(LEAVE))]
     if !g.has_key { all.push(kit.sensed("brass key", KEY, 0.1).can("take", USE, 1.4)) }     // name, foot, height; verb, key, reach
+    // in a talk nothing else can be done, but all of it is still there to be seen
+    if g.baker.is_open() { for t in mut all { if t.name != "baker" { t.cans = [] } } }
     all
 }
 

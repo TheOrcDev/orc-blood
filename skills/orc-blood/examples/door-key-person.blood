@@ -36,12 +36,12 @@ pub struct Play {
 /// The one list: what is here, in which state, and what one can do with it now. What isn't in it can't be done.
 fn Play.things(g: Play) -> Vec<kit.Sensed> {
     let osk = g.osk.sensed("osk", OSK, USE, .Some(LEAVE), 1.4)
-    // as long as one talks with him nothing else is meant
-    if g.osk.is_open() { return [osk] }
     let cup = kit.sensed("cup", CUP, 0.1)
     let all = [g.door.sensed("door", USE, g.has_key), osk, if g.lifted { cup.is_now("lifted") } else { cup.is_now("upside down").can("lift", USE, 1.4) }]
     // a thing to take is in the list as long as it lies there
     if g.lifted && !g.has_key { all.push(kit.sensed("key", CUP, 0.02).can("take", USE, 1.4)) }
+    // while one talks with him the others are still there to be seen, only nothing can be done with them
+    if g.osk.is_open() { for t in mut all { if t.name != "osk" { t.cans = [] } } }
     all
 }
 /// Last in each step, and after `start` and `load`.

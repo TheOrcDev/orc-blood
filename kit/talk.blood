@@ -142,7 +142,7 @@ pub fn Talk.line(t: Talk) -> str { t.line.clone() }
 pub fn Talk.waiting(t: Talk) -> bool { t.waits }
 /// Whether the last line came from a voice and isn't your own. For looking and for tests: no rule may hang on it.
 pub fn Talk.voiced(t: Talk) -> bool { t.voiced }
-/// The player begins to talk with them, and they listen from now on. One at a time: leave the others out of the list of things meanwhile.
+/// The player begins to talk with them, and they listen from now on. One at a time: leave the verbs of all others out meanwhile, not the things.
 pub fn Talk.meet(mut t: Talk) { t.open = true }
 /// The talk is over. A question that has no answer yet was never asked, and a late answer to it is passed over.
 pub fn Talk.end(mut t: Talk) {
