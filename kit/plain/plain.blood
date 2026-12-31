@@ -118,6 +118,8 @@ struct Painter {
     own: u32 = 0
     /// A picture may be skipped while files load. Only the painter knows which versions it sent.
     mesh_versions: Vec<u64> = []
+    /// How often each own shape was sent anew. A lamp keeps the shadow of a thing that rests, but not of one whose shape is another.
+    mesh_sent: Vec<u32> = []
     /// The meshes of each model, once its file has come: one for all that has no pictures, and one for each material with some.
     models: Vec<Vec<u32>>
     /// What each model shines by itself.
@@ -300,6 +302,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         if broken { p.says("Shape ${i} of `meshes` has a corner whose colour is infinite or none at all (NaN).") }
         let _ = p.shape(own[i])
         p.mesh_versions.push(0)
+        p.mesh_sent.push(0)
     }
     p.own = own.len().to_u32()
 }
@@ -365,6 +368,11 @@ priv fn Painter.upload_mesh(mut p: Painter, slot: u32, corners: [u8], indices: [
     p.index_caps[n] = mesh_buffer(mut p.out, id + 1, render.INDEX, p.index_caps[n], b.view_of())
 }
 
+/// How often the shape of this mesh was sent anew.
+fn Painter.sent_anew(p: Painter, mesh: u64) -> u32 {
+    let own = BUILT_IN.to_u64()
+    if mesh >= own && mesh - own < p.mesh_sent.len() { p.mesh_sent[mesh - own] } else { 0 }
+}
 fn Painter.apply_mesh_updates(mut p: Painter, updates: [kit.MeshUpdate]) {
     if updates.is_empty() { return }
     for u in updates {
@@ -384,6 +392,7 @@ fn Painter.apply_mesh_updates(mut p: Painter, updates: [kit.MeshUpdate]) {
         let b = pack_shape(updates[i].mesh)
         p.upload_mesh(BUILT_IN + index, b.view_of(), updates[i].mesh.indices)
         p.mesh_versions[index.to_u64()] = version
+        p.mesh_sent[index.to_u64()] += 1
     }
 }
 
@@ -801,7 +810,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         if thing.opens && focus[3] > 0.0 { opens = true }
                         let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
                         let block = blown_block(picture.things[i], p.boxes[m], blown)
-                        if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block, blown > 0.0)) }
+                        if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), p.sent_anew(m), first + count, block, blown > 0.0)) }
                         blocks.push(block)
                         whose.push(i)
                         if p.want_inspect { whose_mesh.push(m.to_u32()) }
