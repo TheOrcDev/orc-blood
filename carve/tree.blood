@@ -46,7 +46,7 @@ pub struct Tree {
     pub cards: u32 = 13000
     pub card: f32 = 0.38
     /// How many long bare shoots stand out between them, as long as three twigs: the crown's edge in winter. Hidden while there are leaves.
-    pub shoots: u32 = 850
+    pub shoots: u32 = 1050
     /// How long one leaf is, metres.
     pub leaf: f32 = 0.12
     /// How much a twig hangs: 0 an oak's, that stand out, 1 a birch's.
@@ -534,7 +534,8 @@ priv fn under_the_others(t: Tree, mut twigs: Vec<Twig>, middle: V3) {
         let at = twigs[i].at
         let up = unit_or(TOP.add(unit_or(at.sub(middle), TOP).mul(0.45)), TOP)
         let above = 0.0f32
-        for k in 1..5u32 { above += full.get_view(cell_of(at.add(up.mul(cell * k.to_f32())), cell)) ?? 0.0 }
+        let own = cell_of(at, cell)
+        for k in 1..5u32 { let c = cell_of(at.add(up.mul(cell * k.to_f32())), cell) ; if c != own { above += full.get_view(c) ?? 0.0 } }
         twigs[i].open = 0.30 * twigs[i].open + 0.70 * std.f32.exp(-0.62 * above)
     }
 }

@@ -57,6 +57,12 @@ test "a leaf's shader has taken every place that it changes" {
     }
     assert leaf_form().contains("let gone = leaf_look(p.uv, p.leaf).a < 0.5;") && leaf_form().split("discard;").len() == 3 && leaf_form().split("leaf_look(p.uv")[0].split("discard;").len() == 1 && !leaf_form().contains("// mask")
 }
+test "clouds shade leaves too, and a bare shoot never has a leaf's colour" {
+    assert leaf_shader(THING_WGSL, true).contains("max(shade, 0.24 * cloud)") && THING_WGSL.contains("shade *= cloud;")
+    // before anything asks whether there is a leaf
+    let before = LEAF_WGSL.split("if (shoot) { return bare; }")
+    assert before.len() == 2 && !before[0].contains("withered(summer.rgb, own")
+}
 test "no function of a leaf's shader has a name that another part of the same shader has" {
     // the card refuses the whole shader then, and the picture is black: nothing but a picture would tell
     let light = "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${leaf_shader(THING_WGSL, true)}$LEAF_WGSL"

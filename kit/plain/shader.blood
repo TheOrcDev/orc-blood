@@ -1151,8 +1151,8 @@ fn withered(summer: vec3f, own: f32, leaf: vec3f, full: f32) -> vec4f {
 fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   let across = dpdx(uv); let down = dpdy(uv);
   // a long bare shoot has its place in the lower half of the picture. While there are leaves it is hidden among them
-  let shoot = uv.y > 0.5;
-  if (shoot && leaf.y >= 0.40 && leaf.y < 0.74) { return vec4f(0.0); }
+  let shoot = uv.y > 0.501;
+  if (shoot && leaf.y >= 0.34 + 0.08 * leaf.x && leaf.y < 0.72 + 0.10 * leaf.x) { return vec4f(0.0); }
   let wide = f32(textureDimensions(color_picture).x);
   let size = 0.5 * log2(max(max(dot(across, across), dot(down, down)) * wide * wide, 1.0));
   // In a smaller size of the picture a point covers only a part. One edge for all would fill a spray or lose it, and a crown would be blocks: so far away
@@ -1182,9 +1182,10 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   // A twig is a line. By chance for each point it would fall into dots, so here the chance is for the whole card: far away fewer of them are there, and on each the
   // twigs are as wide as a point and hang together.
   let texels = exp2(size);
-  let there = shoot || fract(leaf.x * 613.7) < clamp(2.4 / texels, 0.03, 1.0);
+  let there = shoot || fract(leaf.x * 613.7) < clamp(1.4 / texels, 0.02, 1.0);
   let line_at = clamp(2.3 / texels, 0.04, 0.5);
   var bare = vec4f(twig, select(0.0, 0.5 + spring.a - line_at, there && spring_says.b <= 0.04));
+  if (shoot) { return bare; }
 
   if (year >= 0.20 && year < 0.46) {
     let opens = 0.25 + 0.11 * turn;
