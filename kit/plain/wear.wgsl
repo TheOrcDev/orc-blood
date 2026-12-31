@@ -149,31 +149,6 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, fine: f32, many: bool) -> Coal {
   return c;
 }
 
-// Ice crystals that lie every which way over a side: each patch has its own direction, in which its needles grow. How high they stand here,
-// 0 to 1, and a chance for the needle.
-fn needles(q: vec2f, seed: i32) -> vec2f {
-  let c = floor(q - 0.5);
-  var best = vec2f(0.0);
-  for (var i = 0; i < 4; i++) {
-    let o = c + vec2f(f32(i & 1), f32(i >> 1));
-    let any = three(vec3i(vec2i(o), seed));
-    let d = q - (o + 0.2 + 0.6 * any.xy);
-    let turn = any.z * 6.2831853;
-    let way = vec2f(cos(turn), sin(turn));
-    let along = dot(d, way);
-    // a feather: side needles leave its rib at a slant, forwards on both sides
-    let beside = dot(d, vec2f(-way.y, way.x));
-    let n = (along - abs(beside) * 0.75) * 9.0 + any.x * 5.0;
-    let one = chance(vec3i(i32(floor(n)), i32(any.y * 999.0), select(0, 1, beside > 0.0)));
-    let long_ = 0.42 + 0.46 * one;
-    let blade = (1.0 - abs(fract(n) - 0.5) * 2.0) * smoothstep(long_, long_ * 0.55, abs(beside) + abs(along) * 0.55);
-    let rib = smoothstep(0.055, 0.0, abs(beside)) * smoothstep(0.85, 0.5, abs(along));
-    let h = max(blade * (0.55 + 0.45 * one), rib * 0.8);
-    if (h > best.x) { best = vec2f(h, one); }
-  }
-  return best;
-}
-
 // `here`: metres in its own axes. `side`: its own normal. `up`: where the world's up is in its axes. `eye`: from the place to the
 // camera. `long`: along which axis its grain runs. `closed`: how closed in the place is already. The rest as in `made_of`.
 fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f, long: vec3f, metal: f32, closed: f32, near: f32, fine: f32, many: bool, time: f32) -> Worn {
@@ -433,43 +408,27 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
     let c = w.much.w * 1.65 - 0.62 + cold - ragged * 1.05;
     let glaze = smoothstep(-0.35, 0.05, c);
     let rime = smoothstep(0.0, 0.62, c);
-    // seen flat from whichever side looks out most: a pattern that turned with the surface would tear on everything round
-    let out_ = abs(side);
-    // (ferns lie so only on what is smooth and cold, as on a window)
-    let is_smooth = is_metal || is_tusk;
-    let lies = select(select(here.xy, here.zy, out_.x > out_.z), here.xz, out_.y > max(out_.x, out_.z)) + w.what.y * 0.37;
-    var big_ = vec2f(0.45, 0.5);
-    var fine_ = vec2f(0.45, 0.5);
-    if (is_smooth && near > 0.0) { big_ = mix(big_, needles(lies * 47.0 + (mid - 0.5) * 0.5, 3), near); }
-    if (is_smooth && many && near > 0.0) { fine_ = mix(fine_, needles(lies * 128.0 + 7.0, 5), near); }
-    // a breath of it first, then feathers, and where it is thickest they stand on each other
-    var grown = saturate(big_.x * 0.80 + fine_.x * 0.60 * (1.0 - 0.5 * big_.x));
-    var covers = saturate(smoothstep(0.66 - 0.72 * rime, 0.82 - 0.56 * rime, grown) * smoothstep(0.02, 0.30, rime) + 0.30 * rime * rime);
-    var stands = big_.x * 0.0014 + fine_.x * 0.0008;
-    if (!is_smooth) {
-      // on what is rough it stands in single grains, two or three millimetres wide, and one sees the dark wood between them
-      let bent = vec3f(small, mid, small) * 1.3;
-      let one = pieces(at * 330.0 + bent);
-      let two = pieces(at * 720.0 + bent * 1.7);
-      let r1 = (0.10 + 0.52 * rime) * (0.55 + 0.75 * one.z);
-      let r2 = (0.06 + 0.46 * rime) * (0.45 + 0.75 * two.z);
-      let first = 1.0 - smoothstep(r1 * 0.72, r1, one.x);
-      let second = (1.0 - smoothstep(r2 * 0.70, r2, two.x)) * select(0.0, 1.0, many);
-      // each with flat sides of its own, some bright and some in their own shade
-      let lit_ = max(first * (0.42 + 0.58 * fract(one.z * 7.31)), second * (0.30 + 0.45 * fract(two.z * 5.17)));
-      grown = mix(0.55, lit_, near);
-      covers = mix(rime * 0.72, max(first, second * 0.85), near) * smoothstep(0.0, 0.10, rime);
-      stands = near * (first * sqrt(max(1.0 - one.x * one.x / max(r1 * r1, 1e-4), 0.0)) * 0.0021 + second * 0.0005);
-      big_.y = one.z;
-      fine_.y = two.z;
-    }
+    // it stands in grains shoulder to shoulder, one or two millimetres wide and none of them round, with a white breath on the surface between
+    // them; thickest on ridges and wherever it looks up
+    let bent = vec3f(small, mid, small) * 1.3;
+    let one = pieces(at * 470.0 + bent);
+    let two = pieces(at * 1050.0 + bent * 1.7);
+    let thick = saturate(rime * 1.25 + 0.30 * max(dot(side, up), 0.0) * rime);
+    // a grain is what is left of its cell inside the cracks round it: flat sides and corners
+    let first = smoothstep(0.03, 0.10, one.y) * smoothstep(1.02 - thick * 1.05, 1.10 - thick * 0.95, one.z);
+    let second = smoothstep(0.03, 0.12, two.y) * smoothstep(1.02 - thick * 1.15, 1.12 - thick, two.z) * select(0.0, 1.0, many);
+    let breath_ = smoothstep(0.0, 0.55, rime) * (0.30 + 0.34 * small);
+    let lit_ = max(max(first * (0.52 + 0.48 * fract(one.z * 7.31)), second * (0.38 + 0.42 * fract(two.z * 5.17))), breath_ * 0.42);
+    let grown = mix(0.52, lit_, near);
+    let covers = mix(rime * 0.78, max(max(first, second * 0.88), breath_), near) * smoothstep(0.0, 0.08, rime);
+    let stands = near * (first * (0.0009 + 0.0011 * one.z) + second * 0.0004);
     o.rough = mix(o.rough, vec2f(0.0, 0.22), glaze * 0.5);
-    o.tint *= 1.0 - 0.12 * glaze;
+    o.tint *= mix(vec3f(1.0), vec3f(0.70, 0.78, 0.88), glaze * 0.75);
     lay(&o, mix(vec3f(0.34, 0.43, 0.52), vec3f(0.82, 0.87, 0.92), saturate(0.15 + grown * 1.1)), mix(0.72, 0.38, grown), 0.0, max(covers * 0.93, glaze * 0.12));
     o.glow *= 1.0 - covers;
     o.high += rime * stands + covers * 0.0003 * (small - 0.5);
-    // single needles that catch the light
-    let glint = step(0.90, max(big_.y, fine_.y)) * covers * fine * smoothstep(0.5, 0.8, grown);
+    // single grains that catch the light
+    let glint = step(0.90, max(one.z, two.z)) * covers * fine * smoothstep(0.5, 0.8, grown);
     o.rough = mix(o.rough, vec2f(0.0, 0.10), glint);
     o.soft = covers * 0.8;
     o.open = mix(o.open, 0.55 + 0.45 * grown, covers);
