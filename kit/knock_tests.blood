@@ -1,0 +1,38 @@
+namespace kit
+
+test "knocks follow the speed into the surface and the weight of the body" {
+    let k = Knocks.new()
+    assert k.hit(1, UP, 0.329, 1.5).is_none()
+    assert k.hit(1, UP, std.f32.NAN, 1.5).is_none()
+    assert k.hit(1, UP, 2.0, -1.0).is_none()
+    assert k.hit(1, vec3(std.f32.NAN, 0.0, 0.0), 2.0, 0.0).is_none()
+    assert k.hit(1, UP, 2.0, 1.5, std.f32.INFINITY).is_none()
+    let .Some(light) = k.hit(1, UP, 0.33, 0.0) else { assert false ; return }
+    assert light.at == .Some(UP)
+    assert near(light.loud, 0.35 * (0.33f32 / 4.6).pow(1.25))
+    assert k.hit(1, UP, 0.4, 0.0).is_none()
+    let .Some(hard) = k.hit(1, UP, 1.0e9, 1.5) else { assert false ; return }
+    assert near(hard.loud, 0.48) && near(hard.pitch, 0.58) && near(hard.long, 0.266)
+    assert hard.pitch < light.pitch && hard.long > light.long
+    let s = Sound.new(about("knocks"))
+    s.note(.Hit, hard)
+    assert s.lines().contains("note hit ")
+}
+
+test "knocks in a falling heap share a sliding limit and keep their own times" {
+    let k = Knocks.new()
+    let .Some(a) = k.hit(1, UP, 5.0, 2.0) else { assert false ; return }
+    k.step()
+    let .Some(b) = k.hit(2, RIGHT, 5.0, 2.0) else { assert false ; return }
+    let .Some(c) = k.hit(3, AHEAD, 5.0, 2.0) else { assert false ; return }
+    assert near(a.loud, 0.6) && near(b.loud, 0.48) && near(c.loud, 0.384)
+    for _ in 0..6u64 { k.step() }
+    assert k.hit(4, UP, 5.0, 2.0).is_none()
+    k.step()
+    assert k.hit(2, UP, 5.0, 2.0).is_none()
+    let .Some(d) = k.hit(1, UP, 5.0, 2.0) else { assert false ; return }
+    assert near(d.loud, c.loud)
+    k.step()
+    let .Some(e) = k.hit(2, UP, 5.0, 2.0) else { assert false ; return }
+    assert near(e.loud, b.loud)
+}

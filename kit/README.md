@@ -51,6 +51,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
+| `knock.blood` | Sound from a collision | `kit.Knocks.new()`, `knocks.step()`, `knocks.hit(who, at, speed, kg)` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
@@ -645,6 +646,21 @@ Use at most four pairs, one list each per picture, at most 20,000 people in all.
 The painter samples each loop sixteen times and makes a sheet of views on the graphics card. Up close, up to 128 people use ordinary actors. Beyond them, the card moves the vertices for up to 1,536 people and blends into two triangles per distant person. How many heights fit in the picture decides where the rings meet. A packed crowd brings the boundaries closer. Only the two nearer rings throw shadows. The far silhouettes look a little wider and brighter and turn in steps. Below a sixty-fourth of the picture height they use the nearest of the sixteen poses. Check the transition at play size, particularly through a telescope. The limits bound work, without guaranteeing a frame rate.
 
 For passers-by on a level street call `kit.bystanders(mut g.people, camera, 2.4, 20.0, g.tick, g.seed)` in `step` with a persistent `Vec<kit.Person>`. This considers one person each step, by index. Someone out of sight behind or far away can reappear outside a side ahead and face inwards. Supply the game's camera, a fixed maximum width divided by height, the reach in metres, a step count and a seed. Keep walking them yourself. For wider screens, mirrors or long visible shadows, check the margin. Use this only for scenery, on clear ground, away from walls. See `kit/example/march` in the engine checkout.
+
+## Knocks
+
+Keep one `kit.Knocks.new()` in the game. Call `step` once per game step, even in silence. Give it the strongest hit of each body, with a stable number, a world position, the speed into the surface in metres per second and the mass in kilograms.
+
+```blood
+g.knocks.step()
+for hit in g.heap.hits {
+    if g.knocks.hit(hit.part, hit.at, hit.speed, 1.5) is .Some(how) {
+        s.note(.Hit, how)
+    }
+}
+```
+
+Use the sound of the material. An optional fifth argument to `hit` gives its length in seconds (0.19 by default). Heavy things sound lower and ring longer, up to 1.5 kg. A speed below 0.33 m/s or a bad number gives `.None`. For 120 ms the same body needs a 30% louder hit to sound again. Only three knocks fit in that time, the second at 80% and the third at 64%. Use `note` so two in the same step can both be heard.
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
