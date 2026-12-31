@@ -116,7 +116,10 @@ test "a weapon stays in both hands while it walks, runs and rests, and the feet 
     // the same in an act, where the one that is held is itself held
     let act = acted(r, "Lift", 0.6, [Key { at: 0.0, does: [.Hold("arm.L", "arm.R.hand", grip), .Hold("arm.R", "chest", (-0.10, -0.30, 0.28))] }, Key { at: 0.6, does: [.Hold("arm.R", "chest", (-0.10, 0.10, 0.30))] }])?
     // the first hand moves from one place to another at the chest, the second holds it through the whole act
-    for h in act.held { if h.joint == left { assert h.from == 0.0 && h.to == 1.0 && h.on == .Some(right) } ; assert h.joint != right }
+    for h in act.held {
+        if h.joint == left { assert h.from == 0.0 && h.to == 1.0 && h.on == .Some(right) && !h.slide }
+        if h.joint == right { assert h.from == 0.0 && h.to == 1.0 && h.on == .Some(chest) && h.slide }
+    }
     for k in 0..act.moments { let now = put_together(r, act, k) ; assert now[left].p.distance(now[right].p.add(now[right].q.of(v(grip)))) < 0.002 }
 }
 priv fn why_not_with(move d: Do) -> str { try { let _ = tracked(whole(person())?, "Walk", .Walk, 1.2, [d])? ; "" } catch { Error { detail, .. } => detail } }
@@ -209,6 +212,31 @@ test "a weapon goes with the hand until it is let go, and then lies where it was
     let grips: u64 = 0
     for h in t.held { if h.joint == haft { grips += 1 ; assert h.on == .Some(hand) && (h.to - 0.4).abs() < 0.001 } }
     assert grips == 1
+}
+
+priv fn at_haft(x: f32) -> Do { .Hold("arm.L", "haft", (x, 0.0, 0.0)) }
+test "a hand that slides along a shaft is told apart from one that rests on it" {
+    let lines = person()
+    lines.push(line("haft", .Stiff, [(-0.10, 1.10, 0.35), (0.40, 1.10, 0.35)], 0.02, false))
+    let r = whole(lines)?
+    let (haft, hand) = (index(r, "haft"), index(r, "arm.L.hand"))
+    // it rests, slides over two keys without a stop, and rests again
+    let t = acted(r, "Slide", 1.0, [Key { at: 0.0, does: [at_haft(0.20)] }, Key { at: 0.2, does: [at_haft(0.20)] }, Key { at: 0.5, does: [at_haft(0.26)] }, Key { at: 0.8, does: [at_haft(0.32)] }, Key { at: 1.0, does: [at_haft(0.32)] }])?
+    let seen: Vec<Held> = []
+    for h in t.held { if h.joint == hand { assert h.on == .Some(haft) ; seen.push(h) } }
+    assert seen.len() == 3
+    let (rests, slides): (Vec<Held>, Vec<Held>) = ([h for h in seen if !h.slide], [h for h in seen if h.slide])
+    assert rests.len() == 2 && slides.len() == 1
+    assert rests[0].from == 0.0 && (rests[0].to - 0.2).abs() < 0.001 && (rests[1].from - 0.8).abs() < 0.001 && rests[1].to == 1.0
+    assert (slides[0].from - 0.2).abs() < 0.001 && (slides[0].to - 0.8).abs() < 0.001
+    // to the end, and no further
+    let last = acted(r, "Slide", 0.7, [Key { at: 0.0, does: [at_haft(0.20)] }, Key { at: 0.7, does: [at_haft(0.32)] }])?
+    for h in last.held { if h.joint == hand { assert h.slide && h.from == 0.0 && h.to == 1.0 } }
+    // from one thing to another it slides along neither
+    let over = acted(r, "Over", 1.0, [Key { at: 0.0, does: [at_haft(0.20)] }, Key { at: 1.0, does: [.Hold("arm.L", "chest", (0.10, -0.10, 0.25))] }])?
+    for h in over.held { assert h.joint != hand }
+    // and the file says so in the highest bit
+    assert slides[0].held_on(haft) == (haft.to_u32() + 1 | 0x80000000u32) && rests[0].held_on(haft) == haft.to_u32() + 1
 }
 
 test "in a leap a foot goes where its key puts it, and only the others are drawn up" {
