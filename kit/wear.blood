@@ -26,6 +26,8 @@ pub struct Gash {
     /// Where the blade went in and where it left, metres from the thing's middle in its own axes. In the middle of what it hits is best.
     pub from: Vec3
     pub to: Vec3
+    /// Which way it struck, in the same axes: from the front of a model on. What lies far before or behind that line stays whole.
+    pub into: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 1.0 }
     pub wide: f32 = 0.016
     /// Metal takes only a scratch of it.
     pub deep: f32 = 0.014

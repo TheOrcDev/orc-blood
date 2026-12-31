@@ -10,7 +10,7 @@ priv const WEAR_GROUP: u32 = 253
 priv const WEAR_MIRROR_GROUP: u32 = 254
 /// One sided, both sides; the same two for the mirror.
 priv const WEAR_PIPELINES: u32 = 256
-priv const WEAR_BYTES: u32 = 80
+priv const WEAR_BYTES: u32 = 96
 /// More than this many parts of worn things are drawn as they were made.
 priv const MOST_WORN: u32 = 4096
 
@@ -91,14 +91,15 @@ fn Painter.send_wears(mut p: Painter, rows: [u8]) {
 /// One row, as `Wear` in wear.wgsl. False: a number in it is none, and nothing was written.
 fn wear_bytes(mut b: std.bytes.Bytes, t: kit.Thing, stuff: u32) -> bool {
     let w = t.wear
-    // the same spot of two equal things would burn alike
     let cut = w.cut ?? kit.Gash { from: kit.Vec3 {}, to: kit.Vec3 {}, wide: 0.0, deep: 0.0 }
+    let into = cut.into.unit_or(kit.vec3(0.0, 0.0, 1.0))
     put(mut b, [
         w.burnt.clamp(0.0, 1.0), w.embers.clamp(0.0, 1.0), w.wet.clamp(0.0, 1.0), w.frost.clamp(0.0, 1.0),
         w.from.x, w.from.y, w.from.z, w.reach.max(0.0),
         cut.from.x, cut.from.y, cut.from.z, cut.wide.clamp(0.0, 10.0),
         cut.to.x, cut.to.y, cut.to.z, cut.deep.clamp(0.0, 10.0),
         stuff.to_f32(), (t.seed % 1024).to_f32(), 0.0, 0.0,
+        into.x, into.y, into.z, 0.0,
     ])
 }
 /// Glass and cutouts have shaders of their own.

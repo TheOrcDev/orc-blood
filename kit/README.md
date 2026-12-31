@@ -347,7 +347,7 @@ p.add(kit.Thing { shape: .Model(0), at, wear: kit.Wear { burnt: g.burnt, embers:
 ```
 - `burnt` goes from 0 over brown and black to charcoal at 1, from the place `from` as far as `reach` metres, both in the thing's own axes; `reach: 0.0` is everywhere at once. `embers` lets what is burnt glow. It lights nothing: put a `kit.Lamp` beside it, and flames and smoke as sprites.
 - `wet` from 0 to 1 darkens, shines and runs down, and `frost` from 0 to 1 begins on metal. Rain that puts out a fire: `embers` down while `wet` goes up.
-- `cut: .Some(kit.Gash { from, to })` is one blow of a blade. It lies on every side near that line and is newer than the fire. The outline of the thing stays whole.
+- `cut: .Some(kit.Gash { from, to })` is one blow of a blade from the front (`into` for another way). It marks what the blade can have met near that line, and is newer than the fire. The outline of the thing stays whole.
 - **Name the materials** of a model: wood, iron or steel, hide or leather or cord, tusk or bone or horn, reed or straw, stone or clay. Each burns in its own way. Without a name, what the file says is metal takes it as metal and all else as wood, whose grain runs upwards in the file.
 - It is the look alone. Nothing spreads by itself, nothing in the game changes, and figures, glass and cutouts don't take it.
 - The first worn thing brings a shader of its own. If that must not happen in the middle of a fight, draw one worn thing in the first picture.

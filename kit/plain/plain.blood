@@ -682,7 +682,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                     let thing = picture.things[i]
                     if p.glassy[m] { thing.opens = false }
                     // the first row is empty, for those that have none
-                    if worn && rows.is_empty() { let _ = put(mut rows, [0.0; 20]) }
+                    if worn && rows.is_empty() { let _ = put(mut rows, [0.0; 24]) }
                     let row = rows.len().to_u32() / WEAR_BYTES
                     let marked = worn && row < MOST_WORN && wear_bytes(mut rows, thing, p.stuffs[m])
                     if worn && !marked && row < MOST_WORN { p.says("The wear of thing number $i of the picture has a number that is infinite or none at all (NaN). Something was divided by 0.") }

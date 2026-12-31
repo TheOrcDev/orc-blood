@@ -43,7 +43,7 @@ test "its row stands above its roughness, and the first row is empty" {
     let r = std.bytes.Bytes.new()
     let cut = kit.Gash { from: kit.vec3(1.0, 2.0, 3.0), to: kit.vec3(4.0, 5.0, 6.0) }
     assert wear_bytes(mut r, kit.Thing { shape: .Box, at: kit.Vec3 {}, wear: kit.Wear { burnt: 7.0, cut: .Some(cut) } }, 4) && r.len() == WEAR_BYTES.to_u64()
-    assert float(r.view_of(), 0) == 1.0 && float(r.view_of(), 8) == 1.0 && float(r.view_of(), 14) == 6.0 && float(r.view_of(), 16) == 4.0
+    assert float(r.view_of(), 0) == 1.0 && float(r.view_of(), 8) == 1.0 && float(r.view_of(), 14) == 6.0 && float(r.view_of(), 16) == 4.0 && float(r.view_of(), 22) == 1.0
 }
 test "the row takes no bit of the two packed numbers, which are full" {
     let t = kit.Thing { shape: .Box, at: kit.vec3(1.0, 2.0, 3.0), rough: 0.25, seed: 1023, stuff: .Wood, sway: 0.5, shaded: false, opens: true }
