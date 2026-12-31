@@ -11,6 +11,8 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `orc move` takes a `.glb` without a skeleton, too: `points` in the lines, as in `orc make`, say where its joints go, and orc gives the skin its weights. It draws the model over a grid in metres to read the points from, and turns, scales and grounds it when `fn still` says so. See "A still file" in the models guide. Files with a skeleton come out as before, byte for byte.
+- `orc see --match TARGET.jpg` says in numbers how far the mood of the game's picture is from a picture that you name, such as a photo or one picture of a film: brightness, shadows, contrast, warmth, colours, sky and what is far away, the biggest difference first, each with the setting that most likely moves it and a value to try. `--json` has all of it under `match`. It compares mood and not content, and it doesn't judge whether the picture looks good. The target is never copied, uploaded or packed ("A target look" in `engine/docs/looks.md`). For the present values of the settings a game needs the kit of this version; without them the hints only say which way.
+- `orc see --inspect --json` tells the settings of light and air, too, under `inspect.look`.
 - `Picture.bar_at` places a bar over a point in the world and keeps it clear of names and other bars.
 
 ### Mended

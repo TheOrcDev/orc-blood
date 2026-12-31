@@ -180,6 +180,30 @@ Take the column that is nearest, look, and change one number at a time.
 - **One strong colour,** and only on what matters in play: the way, the danger, the goal. The place itself stays quiet.
 - Nothing large is pure white or full strength.
 
+### A target look
+When the person has a picture of the mood they want, a photo, a painting or one picture of a film, let orc say in numbers how far the game is from it:
+
+```sh
+orc see win --at 9s --match ../target.jpg
+```
+
+It names what differs, the biggest first, with the number of both pictures and the setting that most likely moves it: `p.exposure`, `p.sun`, `p.sun_color`, `p.shade`, `p.sky`, `p.horizon`, `p.haze`, `p.clouds`, `p.vivid`. It knows what these are now and proposes the next value.
+
+1. **Choose a moment and a camera like the target's:** as much sky, as much ground, as much far away. Then keep both.
+2. Change the first one or two, run it again, and look at the picture each time. One setting moves several numbers, so never change all at once. A proposed value is a first guess and not the answer.
+3. Stop at "near enough", or when the number no longer falls. A game with other things in it doesn't get to 0, and doesn't need to.
+4. What sets the light may stand in more than one place: `p.daylight(..)` and a scene of its own set all of these at once. Change them where they are set last, or change the hour.
+
+How it looks: brightness goes from 0 black to 100 white. Warmth is below 0 for blue and above 0 for orange, tint below 0 for green and above 0 for pink. It takes the sky, what stands far away, the middle, the ground, the lit parts and the shaded parts each by themselves, for a target never shows the same scene. "Near" is as near as two cameras in one scene mostly are to each other. Words on top of the game's picture don't count, but words in the target do: cut them off.
+
+**What it can't do:**
+- **It compares mood, not content.** It doesn't know what is in the two pictures. A green wood and a grey street stay apart in colour whatever the light does; then the things' `color` is meant, or the target is the wrong one.
+- **A good number is no proof that it looks good.** Bare boxes can have the light of a masterpiece. A person's eye decides, and the list at the top still comes first.
+- It finds the sky by its looks: bright, smooth and joined to the top edge. By night, in thick fog and under a pale ceiling it may be wrong, and it says when only one of the two pictures has one. Where the sun stands it can only guess.
+- `--compare` is something else: it finds changed points between two pictures of the same view.
+
+The target stays where it is. orc reads it, and never copies it into the game, uploads it or packs it. So keep it outside of the game's folder, above all outside of `assets/`, for `orc publish` packs what lies there. Whose picture it is stays a question for the person: take the light from it, never what it shows.
+
 ## 5. Signs and words belong to the scene
 - Danger shows in the ground: a crack that glows, dust, a shadow that grows. The way shows as lights on the floor or an open gate. No drawn lines, and no flat rings but one: where a heavy blow is about to land (section 2). When it lands it throws up dust that rolls outwards, a little grit, and light for a moment.
 - What shines has little `glow` (0.45) and one or two soft `.Dust` sprites of its colour round it. A strong `glow` alone turns it into a white lamp, and on bright ground a glow hardly shows at all.

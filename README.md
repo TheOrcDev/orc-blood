@@ -102,7 +102,7 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 |---|---|
 | `new` | Begins a game from a starter: `space` is Slipstream, `arena` is Sun Court |
 | `check` | Types, files, shaders, sounds, unit tests, named scenes and every kept play (with `--quick`, `--tests`, and screenshot checks). Says what to do about each mistake, and what it did not check |
-| `see` | A picture, a strip of pictures or a film (with optional `--sound`), plus scene inspection (`--inspect`, `--debug`) and baseline diffs (`--compare`), without a window or a graphics card |
+| `see` | A picture, a strip of pictures or a film (with optional `--sound`), plus scene inspection (`--inspect`, `--debug`) baseline diffs (`--compare`) and how far its mood is from a picture you like (`--match`), without a window or a graphics card |
 | `play` | Plays written input, the same every time, tests saves, and says whether what you expect came true |
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
