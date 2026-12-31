@@ -175,8 +175,8 @@ function placed({ at, slotOf, share, corners }, m, out, list = null) {
 // --- what it is made of, at rest ---
 
 /** What is watched of the skin, in every clip: all of it, or of a very fine one an even sample. `which`: its corners, or null for all; and by their number among those `faces`
- *  (triangles), with their area, the way they look and how they lie at rest, and the joint that has most of each. */
-function sheet({ corners, order }, rest, holder) {
+ *  (triangles), with their area and how they lie at rest, the way they look in the file, and the joint that has most of each. */
+function sheet({ at, corners, order }, rest, holder) {
   const many = order.length / 3, by = many > MOST.faces ? many / MOST.some : 1, all = corners <= MOST.watched, place = new Map(), list = [];
   const of = (v) => { if (all) return v; let i = place.get(v); if (i === undefined) { i = list.length; place.set(v, i); list.push(v); } return i; };
   if (!all) for (let v = 0, step = corners / (MOST.watched / 2); v < corners; v += step) of(Math.floor(v));
@@ -188,6 +188,8 @@ function sheet({ corners, order }, rest, holder) {
     lying(rest, a * 3, b * 3, c * 3, lies, i * 3);
     normal(rest, a * 3, b * 3, c * 3, looks, i * 3);
     area[i] = Math.hypot(looks[i * 3], looks[i * 3 + 1], looks[i * 3 + 2]) / 2;
+    // its joints carry it from where it lies in the file, and there it may be turned and of another size
+    normal(at, a * 3, b * 3, c * 3, looks, i * 3);
     whole += area[i];
     joint[i] = holder[a];
     held.set(holder[a], (held.get(holder[a]) ?? 0) + area[i]);
@@ -203,7 +205,7 @@ function normal(p, a, b, c, out, o) {
   const x = p[b] - p[a], y = p[b + 1] - p[a + 1], z = p[b + 2] - p[a + 2], u = p[c] - p[a], v = p[c + 1] - p[a + 1], w = p[c + 2] - p[a + 2];
   out[o] = y * w - z * v; out[o + 1] = z * u - x * w; out[o + 2] = x * v - y * u;
 }
-/** Whether a triangle has been turned over: it looks another way (`n`) than its joints would carry it that way it looked at rest. */
+/** Whether a triangle has been turned over: it looks another way (`n`) than its joints would carry it from the way it looks in the file (`looks`). */
 function turnedOver({ slotOf, share }, m, v, looks, o, n) {
   let a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0, i = 0;
   for (let k = v * 4; k < v * 4 + 4; k++) { const w = share[k]; if (w === 0) continue; const s = slotOf[k] * 12; a += w * m[s]; b += w * m[s + 1]; c += w * m[s + 2]; d += w * m[s + 4]; e += w * m[s + 5]; f += w * m[s + 6]; g += w * m[s + 8]; h += w * m[s + 9]; i += w * m[s + 10]; }
