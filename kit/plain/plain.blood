@@ -116,6 +116,8 @@ struct Painter {
     /// Instances drawn of each mesh in the last picture, for `draw_stats`.
     last_counts: Vec<u32> = []
     own: u32 = 0
+    /// What the game calls its own shapes, for the tools.
+    own_names: Vec<str> = []
     /// A picture may be skipped while files load. Only the painter knows which versions it sent.
     mesh_versions: Vec<u64> = []
     /// How often each own shape was sent anew. A lamp keeps the shadow of a thing that rests, but not of one whose shape is another.
@@ -300,6 +302,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         let broken = false
         for c in own[i].paints { if !c.is_finite() { broken = true } }
         if broken { p.says("Shape ${i} of `meshes` has a corner whose colour is infinite or none at all (NaN).") }
+        p.own_names.push(own[i].name.clone())
         let _ = p.shape(own[i])
         p.mesh_versions.push(0)
         p.mesh_sent.push(0)
