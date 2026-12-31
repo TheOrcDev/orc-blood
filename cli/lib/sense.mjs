@@ -52,16 +52,21 @@ export async function sense(argv) {
   if (named.at !== undefined && at === null) throw stopped(`--at ${named.at} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.');
   if (named.at !== undefined && !plain.length) throw stopped('--at is a moment of a play, and it does not say which', 'For example: orc sense walk --at 6s');
   if (named.write !== undefined && !orders.length) throw stopped('--write goes only with --do', 'See: orc help sense');
-  // A play that isn't there yet is begun by --do.
-  const [asked] = plain, fresh = orders.length && asked && ![path.resolve(asked), ...['', 'plays/'].flatMap((d) => [asked, `${asked}.play`].map((f) => path.join(game, d, f)))].some((f) => fs.existsSync(f));
-  const play = asked && !fresh ? loadPlay(game, asked) : { ...readPlay('seed 1\n'), name: 'the start', text: 'seed 1\n', ...(fresh && { fresh: path.join(game, 'plays', `${path.basename(asked, '.play')}.play`) }) };
-  if (play.wrong.length) return { verdict: 'fail', problems: badLines(play), unknown: UNKNOWN, lines: [UNKNOWN] };
-  const to = orders.length && (asked || named.write) ? target(game, play, named.write) : null;
-  if (to && at !== null) throw stopped('--at and --do can\'t both be written down: what comes after that moment in the play would be lost', 'Leave --at away, or cut the play there first.');
+  // A play that isn't there yet is begun by --do. Read again when it is one's turn: an earlier call may have written it on.
+  const chosen = () => {
+    const [asked] = plain, fresh = orders.length && asked && ![path.resolve(asked), ...['', 'plays/'].flatMap((d) => [asked, `${asked}.play`].map((f) => path.join(game, d, f)))].some((f) => fs.existsSync(f));
+    const play = asked && !fresh ? loadPlay(game, asked) : { ...readPlay('seed 1\n'), name: 'the start', text: 'seed 1\n', ...(fresh && { fresh: path.join(game, 'plays', `${path.basename(asked, '.play')}.play`) }) };
+    return { play, to: !play.wrong.length && orders.length && (asked || named.write) ? target(game, play, named.write) : null };
+  };
+  const badly = (play) => ({ verdict: 'fail', problems: badLines(play), unknown: UNKNOWN, lines: [UNKNOWN] }), first = chosen();
+  if (first.play.wrong.length) return badly(first.play);
+  if (first.to && at !== null) throw stopped('--at and --do can\'t both be written down: what comes after that moment in the play would be lost', 'Leave --at away, or cut the play there first.');
 
   // whatever comes out, its last line says what nobody can know from here
   const last = (answer) => ({ ...answer, unknown: UNKNOWN, lines: [...answer.lines, UNKNOWN] });
   return last(await inLine(game, 'orc sense', async () => {
+    const { play, to } = chosen();
+    if (play.wrong.length) return badly(play);
     const { module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to tell.'] };
     const { wrote, ...answer } = await inThread({ game, module, play: { seed: play.seed, level: play.level, scene: play.scene, voice: play.voice, orders: play.orders, name: play.name, looks: looksOf(play.text) }, at, orders, near, all: !!named.all, map: !!named.map, tries: !!named.try, find: named.find });
