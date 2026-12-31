@@ -417,6 +417,12 @@ Set `look_yaw_limit` and `look_tilt_limit` on a shot in radians before playing i
 
 To follow a moving point call `director.chase("ride", eye, target, 45.0, 20)` instead each step. Keep the same name for a smooth move. Call `director.skip(20)` and resume `step` to glide back. In both cases draw with `director.seen(cam, p.between, p.calm)`.
 
+## Looking around during a shot
+
+Set `look_yaw_limit` and `look_tilt_limit` on a shot in radians before playing it. Use `director.step_looking(cam, anchor, i.now.look_x, i.now.look_y)` in place of `step`. Positive input looks right and up.
+
+To follow a moving point call `director.chase("ride", eye, target, 45.0, 20)` instead each step. Keep the same name for a smooth move. Call `director.skip(20)` and resume `step` to glide back. In both cases draw with `director.seen(cam, p.between, p.calm)`.
+
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
 ```blood
