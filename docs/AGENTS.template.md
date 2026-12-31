@@ -4,7 +4,7 @@ This is an **ORC BLOOD** game written in pure **Blood 0.0.26** (`caps: []`, sing
 
 Start in `game/game.blood` with `impl kit.Game for Play`, read `engine/kit/README.md`, and leave `game/web.blood` untouched.
 
-Read one file at a time. Many agents' tools show only the beginning of a long output, and several files in one `cat` are soon too long. Every guide in `engine/docs/` and `engine/kit/README.md` fits by itself; read a file above 30 KB, such as `engine/plain/shader.blood`, in parts (`wc -c` shows the size).
+Read one file at a time. Many agents' tools show only the beginning of a long output, and several files in one `cat` are soon too long. `engine/kit/README.md` is long: `grep -n '^## ' engine/kit/README.md` shows its parts, read the one you need. Read every other file above 30 KB, such as `engine/docs/models.md`, in parts too (`wc -c` shows the size).
 
 ## Commands
 
