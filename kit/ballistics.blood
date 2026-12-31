@@ -24,6 +24,8 @@ pub fn Projectile.step(mut p: Projectile, wind: Vec3, solids: [Solid]) -> Option
 pub fn Projectile.step_on<G: Ground>(mut p: Projectile, wind: Vec3, solids: [Solid], land: G) -> Option<Hit> {
     if !p.alive || p.life == 0 || !p.at.is_finite() || !p.velocity.is_finite() {
         p.alive = false
+        // an arrow in a wall stands still, also between two steps
+        p.prev_at = p.at
         return .None
     }
     let air = if wind.is_finite() { wind } else { Vec3 {} }
@@ -57,7 +59,7 @@ pub fn Projectile.step_on<G: Ground>(mut p: Projectile, wind: Vec3, solids: [Sol
     .None
 }
 
-pub fn Projectile.seen(p: Projectile, between: f32) -> Vec3 { p.prev_at.mix(p.at, between) }
+pub fn Projectile.seen(p: Projectile, between: f32) -> Vec3 { p.prev_at.mix(p.at, if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }) }
 
 @derive(Copy, Eq, Show)
 pub struct Scope {
