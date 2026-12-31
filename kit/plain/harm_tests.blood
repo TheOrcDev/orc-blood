@@ -211,11 +211,25 @@ test "a harm that is no number is told and does no harm" {
     let _ = painted(mut p, q, 640, 360)
     assert p.wrong.contains("harm of thing number 0")
 }
+test "a fire that has reached nothing yet has a reach below 0, and one of 0 is everywhere" {
+    for (reach, row) in [(-0.4f32, -0.4f32), (0.0, 0.0), (0.01, 0.01), (-7.0, -1.0)] {
+        let b = std.bytes.Bytes.new()
+        assert harm_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: kit.Harm { burnt: 1.0, reach } }, 0) && float(b.view_of(), 7) == row
+    }
+    assert kit.Harm {}.reach == 0.0
+    // only 0 itself leaves out how far a place is from the fire
+    assert HARM_WGSL.contains("if (w.start.w != 0.0) {") && HARM_WGSL.contains("far = length(way) / max(w.start.w, 0.0001);")
+}
+test "a word within another word is no material" {
+    for wood in ["hawthorn_wood", "furniture_wood", "Record_Wood", "europe_wood", "claymore_wood", "strawberry_wood"] { assert harm_stuff(wood) == kit.Stuff.Wood.code() }
+    for hide in ["OxHide.002", "ox-hide", "hides", "bear skin", "Ropes3", "cowhide_strap", "rawhide", "oxhide", "Sheepskins", "buckskin"] { assert harm_stuff(hide) == kit.Stuff.Cloth.code() }
+    for tusk in ["TuskLeft", "tusks", "whale_bone", "whalebone", "jawbone", "mammothtusk"] { assert harm_stuff(tusk) == TUSK }
+}
 test "a material's name says how it burns" {
     assert harm_stuff("Larch_Wood") == 4 && harm_stuff("iron.002") == 5 && harm_stuff("hide") == 11 && harm_stuff("tusk") == TUSK && harm_stuff("Material") == 0
     assert harm_stuff("cord") == 11 && harm_stuff("reed") == 13 && harm_stuff("clay") == 1 && harm_stuff("granite_stone") == 1
 }
-test "thousands of harmed things stay within their rows" {
+test "thousands of harmed things stay within their rows, and the game goes on" {
     let p = ready_for_harm(0)
     let q = kit.Picture.new() ; q.camera = from_afar()
     for i in 0..5000u64 { q.add(harmed_box(kit.vec3(0.0, 0.0, i.to_f32() * -0.01))) }

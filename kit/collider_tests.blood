@@ -281,3 +281,13 @@ test "heightfield dents outside the grid or with bad numbers leave it alone" {
     assert g.heights == [0.0, 0.0, 0.0, 0.0]
     assert g.dent(Vec3 {}, 1.0, 10.0, 0.0) && g.tall == 10.0
 }
+
+test "an even slope is lit evenly to the edge of the ground" {
+    // up by 1 for each metre to the right: 45 degrees
+    let .Some(g) = heightfield(Vec3 {}, 1.0, 4, 3, [(k % 4).to_f32() for k in 0..12u64], Surface {}) else { assert false ; return }
+    for v in g.mesh(rgb(0), rgb(0xFFFFFF)).corners { assert near(v[3], -(0.5f32).sqrt()) && near(v[4], (0.5f32).sqrt()) && near(v[5], 0.0) }
+    // two opposite peaks as high as numbers go still have a normal
+    let top = std.f32.MAX
+    let .Some(far) = heightfield(Vec3 {}, 1.0, 2, 2, [top, -top, -top, top], Surface {}) else { return }
+    for v in far.mesh(rgb(0), rgb(0xFFFFFF)).corners { assert near(vec3(v[3], v[4], v[5]).length(), 1.0) }
+}
