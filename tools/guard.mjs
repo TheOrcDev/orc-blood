@@ -123,10 +123,17 @@ const say = (where, what, todo) => { hits += 1; found.add(`${covered(where)}: ${
 
 // As a browser reads it: `&#64;`, `&#x40;` and `&commat;` are an @ on the page, whatever stands in the file.
 const NAMED = { commat: '@', period: '.', sol: '/', bsol: '\\', lowbar: '_', hyphen: '-', dash: '-', plus: '+', percnt: '%', colon: ':', nbsp: ' ', amp: '&' };
-const asShown = (s) => s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{0,5});?|([a-z]{2,12});)/gi, (all, ten, sixteen, name) => {
-  const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
-  return name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
-});
+// `changed` gets the places where that is something else than the file has: [from, to] each.
+const asShown = (s, changed = []) => {
+  let shift = 0;
+  return s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{0,5});?|([a-z]{2,12});)/gi, (all, ten, sixteen, name, at) => {
+    const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
+    const out = name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
+    if (out !== all) changed.push([at + shift, at + shift + out.length]);
+    shift += out.length - all.length;
+    return out;
+  });
+};
 /** Where `s` stands in a text by itself and not as a part of a longer name or path: [from, to] each. */
 function alone(text, s) {
   const out = [];
@@ -434,13 +441,31 @@ function modelOf(b) {
       known.set(key, ok);
       return ok;
     };
-    const shapes = [], moved = (n, name, corners) => {
+    // Who uses a piece of the second part, anywhere in the first one, and which numbers are used for anything else than a shape key.
+    const users = new Map(), elsewhere = new Set(), tried = new Set(), KEYS = ['POSITION', 'NORMAL'];
+    JSON.stringify(j, (k, x) => {
+      if (k === 'bufferView') users.set(x, (users.get(x) ?? 0) + 1);
+      else if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) elsewhere.add(x);
+      else if (k === 'attributes') Object.values(x ?? {}).forEach((n) => elsewhere.add(n));
+      else if (k === 'targets' && Array.isArray(x)) for (const shape of x) for (const [name, n] of Object.entries(shape ?? {})) if (!KEYS.includes(name)) elsewhere.add(n);
+      return x;
+    });
+    const moved = (n, name, corners) => {
+      if (tried.has(`${n} ${name}`)) return;
+      tried.add(`${n} ${name}`);
       let p;
-      try { const a = oneOf(j.accessors, n); p = a.type === 'VEC3' && a.componentType === 5126 && a.count === corners ? placeOf(a, 12, 34962) : null; } catch { return; }
-      const like = near(name === 'POSITION' ? 1e5 : 2.1);
-      if (!p || p.step !== p.one) return;
-      for (let i = p.from; i < p.to; i += 12) if (!like([0, 4, 8].map((k) => b.readFloatLE(i + k)))) return;
-      shapes.push([p.from, p.to]);
+      try {
+        const a = oneOf(j.accessors, n);
+        p = a.type === 'VEC3' && a.componentType === 5126 && a.count === corners ? placeOf(a, 12, 34962) : null;
+        if (!p || p.step !== p.one) return;
+        // Its bytes are nobody else's: whatever else reads them could be a text.
+        const own = viewOf(a.bufferView), apart = (i) => { const v = viewOf(i); return v.to <= own.from || v.from >= own.to; };
+        if (users.get(a.bufferView) !== 1 || elsewhere.has(n) || !j.bufferViews.every((_, i) => i === a.bufferView || apart(i))) return;
+      } catch { return; }
+      // Nothing, or far enough from it: letters of two bytes each are numbers under 1e-30.
+      const most = name === 'POSITION' ? 1e5 : 2.1;
+      for (let i = p.from; i < p.to; i += 4) { const x = Math.abs(b.readFloatLE(i)); if (!(x === 0 || (x >= 1e-30 && x <= most))) return; }
+      numbers.push([p.from, p.to]);
     };
     for (const p of listOf(j.meshes).flatMap((m) => listOf(thing(m).primitives))) {
       const all = Object.entries(thing(thing(p).attributes)), corners = Object.hasOwn(p.attributes, 'POSITION') ? oneOf(j.accessors, p.attributes.POSITION).count : null;
@@ -448,7 +473,7 @@ function modelOf(b) {
       for (const [name, n] of all) { need(corners === null || oneOf(j.accessors, n).count === corners); const ok = proven(n, name); if (name === 'POSITION') sure = ok; }
       // How far each corner moves in another shape of the same body (a shape key): as many as corners, and numbers like theirs. All else about
       // such a shape is read like everything else, and one that isn't built so is, too.
-      for (const shape of Array.isArray(p.targets) ? p.targets : []) for (const name of ['POSITION', 'NORMAL']) if (sure && shape && Object.hasOwn(shape, name)) moved(shape[name], name, corners);
+      for (const shape of Array.isArray(p.targets) ? p.targets : []) for (const name of KEYS) if (sure && shape && Object.hasOwn(shape, name)) moved(shape[name], name, corners);
       if (p.indices === undefined) continue;
       const a = oneOf(j.accessors, p.indices), one = { 5121: 1, 5123: 2, 5125: 4 }[a.componentType];
       need(a.type === 'SCALAR' && one);
@@ -459,23 +484,31 @@ function modelOf(b) {
       // Three for each triangle, and each one a corner that is really there.
       if (sure && (p.mode ?? 4) === 4 && a.count % 3 === 0) numbers.push([at.from, at.to]);
     }
-    // Not where a picture lies: that one is looked at as a file of its own.
-    for (const [from, to] of shapes) if (!pictures.some(([a, z]) => from < z && a < to)) numbers.push([from, to]);
     need(!pictures.some(([a, z]) => spans.some(([from, to]) => from < z && a < to)));
     return { pictures, numbers };
   } catch { return null; }
 }
 // With so many letters before and behind the @ that chance doesn't write it.
 const PLAIN_MAIL = /[A-Za-z0-9._%+-]{4,64}@(?:[A-Za-z0-9-]{3,63}\.){1,8}[A-Za-z]{2,24}/g;
+/** Does a phrase of the list stand there? By `chance` one with four bytes in all doesn't count, but where a page shows something else than the file
+ *  has (`changed`). Each beginning is tried, for a longer one may begin within a short one. */
+function stands(s, re, chance, changed) {
+  if (!chance) return s.search(re) >= 0;
+  let there = false;
+  re.lastIndex = 0;
+  for (let m; !there && (m = re.exec(s)); re.lastIndex = m.index + 1) there = Buffer.byteLength(m[0]) > 4 || changed.some(([from, to]) => m.index < to && from < m.index + m[0].length);
+  re.lastIndex = 0;
+  return there;
+}
 /** `packed`: this is a whole gzip file, and what it unpacks to is searched for every word. Then a phrase that is met joined, with four bytes in all, is
- *  passed over: in a megabyte chance writes one. Not where its head and its end are, not with two bytes a letter, and not as a page shows it. */
+ *  passed over: in a megabyte chance writes one. Not where its head and its end are, not with two bytes a letter, and not where a page shows it. */
 function lookAtNoise(where, bytes, packed = false) {
   if (packed) for (const end of [bytes.subarray(0, 34), bytes.subarray(-32)]) lookAtNoise(where, end);
   const ways = [bytes.toString('utf8'), bytes.toString('latin1')];
   for (const from of [0, 1]) { const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1))); ways.push(half.toString('utf16le'), half.swap16().toString('utf16le')); }
-  for (const [s, chance] of ways.map(same).flatMap((t, i) => { const shown = asShown(t); return [[t, packed && i < 2], ...(shown === t ? [] : [[shown, false]])]; })) {
+  for (const [s, chance, changed] of ways.map(same).flatMap((t, i) => { const there = [], shown = asShown(t, there), one = packed && i < 2; return [[t, one, []], ...(shown === t ? [] : [[shown, one, there]])]; })) {
     for (const [what, re, fine] of PATTERNS) for (const m of s.matchAll(what === MAIL ? PLAIN_MAIL : re)) if (!fine?.(m[0])) say(where, what, 'Take it out, or write a made-up one (example.com)');
-    for (const [n, re, short] of everywhere) if (!short && (chance ? [...s.matchAll(re)].some((m) => Buffer.byteLength(m[0]) > 4) : s.search(re) >= 0)) word(where, n);
+    for (const [n, re, short] of everywhere) if (!short && stands(s, re, chance, changed)) word(where, n);
   }
 }
 /** Every private word, short ones too, written with two bytes a letter: either half first, beginning at an even or an odd place. */
