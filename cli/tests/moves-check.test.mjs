@@ -208,6 +208,20 @@ test('how the skin lies in the file makes no difference: neither to what is well
   for (const [bytes, clips] of [[walk(), [WALK]], [arm(0.4, bend(80)), free('Bend')], [arm(0.24, bend(130), 0.2, 4), free('Bend')]]) assert.deepEqual(told(laidOtherwise(bytes), clips), told(bytes, clips));
 });
 
+test('a figure that orc made and that is torn to pieces is no figure: a problem, not a remark', () => {
+  // both feet fly off by metres, as when a movement lands on the wrong joint: the skin of the legs, a metre long, goes with them
+  const off = (way) => (t) => [way * 5 * Math.sin(Math.PI * t), 0, 5 * Math.sin(Math.PI * t)], torn = one('Scatter', { by: { 'leg.L.foot': off(1), 'leg.R.foot': off(-1) } });
+  const { problems } = movesCheck(torn, { clips: free('Scatter') });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0].what, /^it is torn: \d+ hundredths of its skin are stretched to more than 4 times their size at 0\.\d+ s$/);
+  // of a file from elsewhere nobody knows what it is meant to be: there it stays a remark
+  assert.deepEqual(movesCheck(torn).problems, []);
+  assert.deepEqual(movesCheck(walk(), { clips: [WALK] }).problems, []);
+  // legs drawn out to twice their length are bad, and still a figure: that is a remark
+  const long = (t) => [0, -Math.sin(Math.PI * t), 0];
+  assert.deepEqual(movesCheck(one('Long', { by: { 'leg.L.foot': long, 'leg.R.foot': long } }), { clips: free('Long') }).problems, []);
+});
+
 test('two parts that have grown together are both named, and not only the joint they hang on', () => {
   const skin = [], triangles = [];
   // a hand that touches a thigh; the hips have a larger share in the skin there than the hand
