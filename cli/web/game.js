@@ -524,9 +524,10 @@ export class Game {
     let v;
     try { v = JSON.parse(this.i.text('orc_senses', this.h)); } catch (e) { if (e instanceof GameError) throw e; throw new GameError(`orc_senses is not JSON: ${e.message}`, 'See CONTRACT.md for orc_senses.'); }
     if (v?.wrong) throw new GameError(`what the game says of its things: ${v.wrong}`, 'Look in fn senses of the game.');
-    const place = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite), said = (...all) => all.every((x) => typeof x === 'string');
+    const place = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite), said = (...all) => all.every((x) => typeof x === 'string'), maybe = (x) => x === undefined || typeof x === 'boolean';
     const good = Array.isArray(v?.things) && (v.me === undefined || (place(v.me) && Number.isFinite(v.yaw)))
-      && v.things.every((t) => said(t?.name, t?.state) && place(t.at) && Number.isFinite(t.high) && typeof t.secret === 'boolean' && Array.isArray(t.can) && t.can.every((c) => said(c?.verb, c?.lacks) && Number.isInteger(c.action) && Number.isFinite(c.reach)));
+      && v.things.every((t) => said(t?.name, t?.state) && place(t.at) && Number.isFinite(t.high) && typeof t.secret === 'boolean' && Array.isArray(t.can) && t.can.every((c) => said(c?.verb, c?.lacks) && Number.isInteger(c.action) && Number.isFinite(c.reach) && maybe(c.near)) && maybe(t.meant))
+      && v.things.filter((t) => t.meant).length < 2;
     if (!good) throw new GameError('orc_senses does not have the form of the contract', 'See CONTRACT.md for orc_senses.');
     for (const t of v.things) for (const c of t.can) if (!this.about.actions[c.action]) throw new GameError(`"${c.verb}" for "${t.name}" is action ${c.action}, and the game has ${this.about.actions.length}`, 'Give .can(..) the number the action has in about(), counted from 0.');
     return v;

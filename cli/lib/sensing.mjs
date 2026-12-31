@@ -1,0 +1,496 @@
+// What orc sense does, in a thread of its own so that a step that never ends can be stopped (sense.mjs): plays a game in Node, looks with the
+// picture of names (seen.mjs), and says in words what the player has before them.
+//
+// Two views, and they never mix: what the player could know, and with `all` everything. Whatever comes from the second stands under EVERYTHING,
+// or in --json under `everything`.
+//
+// Better one statement less than a false one: what isn't sure says so in its own sentence. Every statement is there as data, too, and the
+// text is made from that. `moment` gives it for one moment, for checks by machine. Its fields stay as they are (cli/CONTRACT.md, "What orc sense says").
+import { parentPort, workerData } from 'node:worker_threads';
+import { STEPS } from '../web/game.js';
+import { Player, readPlay } from '../web/play.js';
+import { readWords } from '../web/words.js';
+import { asProblem, isGameError, newGame, reader as filesOf } from './project.mjs';
+import { Reader, boxed, hidden, measures, picture, under } from './seen.mjs';
+
+/** So many points of the small picture a thing needs to get a name: 640 of one of 1280 x 720. What is smaller nobody knows by its look. */
+export const KNOWN = 40;
+/** The last line of every answer, so that nobody takes silence for "all is well". */
+export const UNKNOWN = 'Not known from here: colour, light, surfaces, movement, whether it is too dark to see, whether it looks right. For these: orc see.';
+const deg = (r) => r * 180 / Math.PI, wrap = (d) => ((d + 540) % 360) - 180, r1 = (x) => Number(x.toFixed(1)), r3 = (x) => Number(x.toFixed(3));
+const heading = (v) => deg(Math.atan2(v[0], -v[2]));
+/** An order that could not be done: the reason, and what to do instead. */
+export class Undone extends Error { constructor(what, fix) { super(what); this.fix = fix; } }
+const PLAIN = /^(hold|wait|tap|until|expect)\b/;
+
+/** birch_a_far.glb and birch_b.glb are both birch. */
+export const plainName = (n) => n.replace(/^.*\//, '').replace(/\.glb$/, '').replace(/_(far|near|low|high|lod\d)$/, '').replace(/(_[a-z]|_?\d+)$/, '').replaceAll('_', ' ') || n;
+const nameless = (n) => /^(shape|model) \d+$/.test(n) || ['box', 'ball', 'cylinder', 'plane'].includes(n);
+const NAMELESS = 'shapes without a name', called = (n) => (nameless(n) ? NAMELESS : plainName(n));
+
+/** One game that is played and looked at. `looks`: steps of an earlier call at which it looked, so that this one knows what that one knew. */
+export class Session {
+  constructor(game, module, play, beat = new Int32Array(1)) {
+    this.files = filesOf(game);
+    this.g = newGame(module, play);
+    this.reader = new Reader();
+    this.g.flush = (s) => this.reader.feed(s);
+    this.beat = () => Atomics.add(beat, 0, 1);
+    this.seen = new Map();      // what was in sight so far, by name and place
+    this.looked = [];
+    this.looks = new Set(play.looks);
+    this.heard = [];
+    this.point = [0, 0];
+  }
+  async settle() { await this.g.settle((f) => this.files.read(f)); }
+  async step(input) {
+    await this.settle();
+    this.beat();
+    this.g.step(input);
+    const why = this.g.problem();
+    if (why) throw Object.assign(new Undone(`the game says after ${this.g.steps} steps: ${why}`, 'That sentence comes from the game (orc_problem). Mend what it names.'), { ends: true });
+    for (const l of this.g.heard.split('\n')) {
+      const w = l.split(' ');
+      // a sound that is ended in the step in which it began was never heard
+      if (w[0] === 'hush') this.heard = this.heard.filter((h) => h.step !== this.g.steps || h.who !== w[1] || h.what !== 'play');
+      if (['play', 'hold', 'note'].includes(w[0])) this.heard.push({ step: this.g.steps, what: w[0], who: /(?:^| )who=(\d+)/.exec(l)?.[1], name: w[1], loud: Number(w[2]), at: w.length >= 8 && !w[4].includes('=') ? w.slice(4, 7).map(Number) : null });
+    }
+    if (this.heard.length > 4000) this.heard.splice(0, 2000);
+  }
+  /** Plays orders. `watch`: looks every so many steps, so that what was in sight on the way is known. */
+  async play(orders, { until = Infinity, watch = 2 * STEPS } = {}) {
+    const p = new Player(this.g, { orders });
+    p.point = this.point;
+    for (let i; this.g.steps < until && (i = p.input());) { await this.step(i); if (watch && (this.g.steps % watch === 0 || this.looks.has(this.g.steps))) await this.look(); }
+    this.point = p.point;
+    return p.judged.filter((j) => !j.ok);
+  }
+  async line(text, how) {
+    const { orders, wrong } = readPlay(text);
+    if (wrong.length) throw new Undone(`${wrong[0].what}: "${text}"`, wrong[0].fix);
+    return this.play(orders, how);
+  }
+  /** What the things say of themselves. `all`: also what the player isn't to know. */
+  told(all = false) { const t = this.g.senses(); return all ? t.things : t.things.filter((x) => !x.secret); }
+  me() {
+    const c = this.g.camera(), t = this.g.senses(), at = t.me ?? c.eye;
+    // from the feet to the eyes. A camera that hangs above somebody isn't theirs, and without `me` only the eyes are known.
+    const body = t.me ? [at[1], at[1] + Math.max(1, Math.min(2, c.eye[1] - at[1]))] : [c.eye[1] - 1.7, c.eye[1]];
+    return { at, eye: c.eye, body, way: heading(c.ahead), tilt: deg(Math.asin(Math.max(-1, Math.min(1, c.ahead[1])))) };
+  }
+  /** What is before the camera now, as numbers. */
+  async look() {
+    const { g } = this;
+    this.beat();
+    this.looked.push(g.steps);
+    g.setInspect(true);
+    for (let n = 0; ; n++) { this.reader.feed(g.draw(640, 360, 1)); await this.settle(); if (!g.lacks() || n > 50) break; }
+    const scene = g.inspect(), actors = (scene?.actors ?? []).filter((a) => a.seen), of = new Map();
+    g.setInspect(false);
+    for (const it of g.drawStats()?.items ?? []) for (const b of it.buffers) of.set(b, it.name);
+    const camera = g.camera(), told = this.told(true), me = this.me(), nameOf = (b) => of.get(b) ?? 'something';
+    const pic = picture(this.reader, camera, nameOf, { boxes: actors.map((a) => boxed(a.file, a.bounds, camera.eye)).filter(Boolean) });
+    this.beat();
+    const groups = [];
+    for (const t of pic.things) {
+      // the thing that says it is this one: near enough for a shape without a name, and at the very same place for a model of its own
+      const plain = nameless(t.name), away = (s) => Math.hypot(t.at[0] - s.at[0], t.at[2] - s.at[2]);
+      let own = told.filter((s) => away(s) < (plain ? Math.max(0.6, s.high) : 0.4) && t.at[1] > s.at[1] - 0.5 && t.at[1] < s.at[1] + s.high + 0.5).sort((a, b) => away(a) - away(b))[0];
+      if (plain && own?.secret) own = undefined;      // a shape like any other: that it is more than that would be told already
+      // a file may be called mimic_chest.glb: what the player isn't to know gets no name here
+      const name = own ? own.secret ? 'something' : own.name : plain ? t.name : plainName(t.name);
+      let group = own && groups.find((x) => x.own === own);
+      if (!group) groups.push(group = { name, own: own ?? null, told: own && !own.secret ? own : null, file: t.name, at: own?.at ?? t.at, parts: [], ks: new Set(), points: 0, box: null, plain: plain && !own, unsure: false });
+      group.parts.push(...t.parts);
+      group.ks.add(t.k);
+      group.points += t.points;
+      group.unsure ||= t.unsure;
+      if (t.box) group.box = group.box ? [Math.min(group.box[0], t.box[0]), Math.min(group.box[1], t.box[1]), Math.max(group.box[2], t.box[2]), Math.max(group.box[3], t.box[3])] : t.box;
+    }
+    for (const t of groups) Object.assign(t, bearing(me, t.at), { share: t.points / pic.who.length });
+    const named = groups.filter((t) => !t.plain), now = named.filter((t) => t.points >= KNOWN), fresh = [];
+    for (const t of now) {
+      // a name that the game gave is there once, so what moves is known again
+      const key = t.told ? t.name : `${t.name} ${t.at.map((x) => Math.round(x)).join(' ')}`;
+      if (!this.seen.has(key)) fresh.push(t);
+      this.seen.set(key, { name: t.name, at: t.at, step: g.steps, told: !!t.told });
+    }
+    // What can't be read. It may stand behind a wall, so the player gets no names of it.
+    const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
+    return this.view = { pic, groups, now, small: named.filter((t) => t.points >= 4 && t.points < KNOWN).length, me, camera, words: readWords(g.words()), step: g.steps, fresh, figures: actors.length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
+  }
+  /** The whole game as it is now, to try something and take it back. */
+  keep() {
+    const { g } = this, { begun, holding, heard, wanted, steps, talks } = g;
+    return { bytes: new Uint8Array(g.i.e.memory.buffer).slice(), g: { begun: { ...begun }, holding, heard, wanted, steps }, i: { room: g.i.room, out: g.i.out }, open: talks && new Map([...talks.open].map(([k, o]) => [k, { ...o }])), heard: [...this.heard], point: this.point };
+  }
+  back(k) {
+    const m = new Uint8Array(this.g.i.e.memory.buffer);
+    m.set(k.bytes);
+    m.fill(0, k.bytes.length);      // memory that has grown since stays, and is as new
+    Object.assign(this.g, k.g, { begun: { ...k.g.begun } });
+    Object.assign(this.g.i, k.i);
+    if (k.open) this.g.talks.open = new Map([...k.open].map(([line, o]) => [line, { ...o }]));
+    this.heard = [...k.heard];
+    this.point = k.point;
+  }
+}
+
+/** Where a place is for who stands there: metres, degrees to the right, metres up. */
+const bearing = (me, at) => { const d = at.map((x, i) => x - me.at[i]); return { far: Math.hypot(d[0], d[2]), turn: wrap(heading(d) - me.way), up: d[1] }; };
+const placed = ({ far, turn, up }) => ({ far: r1(far), turn: Math.round(turn), up: r1(up) });
+const where = (g) => `${r1(g.far)} m, ${Math.abs(g.turn) < 3 ? 'straight ahead' : Math.abs(g.turn) > 150 ? 'behind you' : `${Math.round(Math.abs(g.turn))} ${g.turn > 0 ? 'right' : 'left'}`}${g.up > 2.5 ? `, ${r1(g.up)} m up` : g.up < -2 ? `, ${r1(-g.up)} m down` : ''}`;
+const percent = (x) => (x < 0.001 ? 'tiny' : x < 0.01 ? `${(x * 100).toFixed(1)} %` : `${Math.round(x * 100)} %`);
+/** How far a thing is out of a body's reach: over the floor, and up or down as much as is missing between feet and eyes, foot and top. */
+const away = (me, t) => Math.hypot(t.at[0] - me.at[0], t.at[2] - me.at[2], Math.max(0, t.at[1] - me.body[1], me.body[0] - t.at[1] - t.high));
+/** Whether a verb can be done from here. The game's own word counts, if it says one. */
+const reaches = (me, t, can) => can.near ?? away(me, t) <= can.reach;
+const CORNER = { tl: 'top left', t: 'top', tr: 'top right', l: 'left', c: 'middle', r: 'right', bl: 'bottom left', b: 'bottom', br: 'bottom right' };
+const ANCHOR = { tl: [0, 0], t: [0.5, 0], tr: [1, 0], l: [0, 0.5], c: [0.5, 0.5], r: [1, 0.5], bl: [0, 1], b: [0.5, 1], br: [1, 1] };
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+/** The boxes of the words that hide what is behind them, in points of the picture of names. */
+const panels = (words, pic) => words.filter((w) => w.w && w.h && w.colour && parseInt(w.colour.slice(7, 9) || 'ff', 16) > 100 && w.w * w.h > 60).map((w) => {
+  const u = pic.high / 100, [ax, ay] = ANCHOR[w.corner];
+  const x = ax === 1 ? pic.wide - (w.x + w.w) * u : ax ? pic.wide / 2 + (w.x - w.w / 2) * u : w.x * u, y = ay === 1 ? pic.high - (w.y + w.h) * u : ay ? pic.high / 2 + (w.y - w.h / 2) * u : w.y * u;
+  return [x, y, x + w.w * u, y + w.h * u];
+});
+/** How far its lowest corner is over what lies below it. */
+function foot(s, g) {
+  const { pic } = s.view, m = g.m ??= measures(s.reader, g, pic.camera.eye);
+  const at = g.at[0] > m.lo[0] && g.at[0] < m.hi[0] && g.at[2] > m.lo[2] && g.at[2] < m.hi[2] ? g.at : [(m.lo[0] + m.hi[0]) / 2, 0, (m.lo[2] + m.hi[2]) / 2];
+  const low = under(s.reader, { ...pic, things: pic.things.filter((t) => !g.ks.has(t.k)) }, [at[0], m.lo[1] + 0.3 * (m.hi[1] - m.lo[1]), at[2]], null);
+  return { m, gap: low ? m.lo[1] - low.y : null, low: low ? called(low.name) : null, sure: !g.unsure && !low?.unsure };
+}
+/** What one can do with a thing, as data and in words. */
+const verbs = (s, t, me) => t.can.map((c) => ({ verb: c.verb, action: s.g.about.actions[c.action].name, reach: c.reach, inReach: reaches(me, t, c), ...(c.lacks && { lacks: c.lacks }) }));
+const doable = (all) => all.map((c) => `${c.verb}: ${c.lacks || `${c.action}, ${c.inReach ? 'in reach' : `from ${r1(c.reach)} m`}`}`);
+
+/** What stands before a thing that is in sight or would be: { hidden, behind, sure }, or null when that is too little to speak of. */
+function behind(s, g) {
+  const h = hidden(s.reader, s.view.pic, g);
+  if (!(h.share > 0.25 && h.whole > 20)) return { h, hidden: 0, behind: [], sure: true };
+  return { h, hidden: r3(h.share), behind: [...new Set(h.by.map(([n, k]) => [called(n), k]).filter(([, k]) => k > h.whole * 0.05).map(([n]) => n))].slice(0, 2), sure: !h.unsure && !g.unsure && !h.by.some(([n]) => nameless(n)) };
+}
+
+/** Under this a white wall is nearly black. */
+const DARK = 0.03;
+/** What to say when hardly any light comes from sun and sky: a sentence, or null. `look` and `lamps` come from orc_inspect, `things` have name, at and high.
+ *  It goes by the light that the game set. Shadows it doesn't know, so it never says that something is bright enough. */
+export function darkness(look, lamps, things) {
+  // a painted sky brings light of its own, which nothing says here
+  if (!look || look.painted) return null;
+  const light = (hex) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => { const c = parseInt(hex.slice(i * 2, i * 2 + 2), 16) / 255; return sum + part * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); }, 0);
+  // as `day` in kit/plain/plain.blood and `Day.put` in packages/sun/sun.blood
+  const shade = Math.max(0, Math.min(1, look.shade)), share = shade * (0.42 + 0.58 * shade * shade), sun = look.sun[1] > 0 ? 1.25 * light(look.sunColor) * (1 - share) : 0;
+  if (!(look.exposure * Math.max(sun, (0.4 * light(look.sky) + 0.6) * share) < DARK)) return null;
+  const lit = (t) => lamps.some((l) => l.selected && Math.hypot(t.at[0] - l.at[0], Math.max(0, t.at[1] - l.at[1], l.at[1] - t.at[1] - t.high), t.at[2] - l.at[2]) < l.reach);
+  const dark = [...new Set(things.filter((t) => !lit(t)).map((t) => t.name))];
+  if (!dark.length) return null;
+  return `whether one can see it: hardly any light comes from sun or sky, and no lamp reaches ${dark.slice(0, 6).join(', ')}${dark.length > 6 ? ` and ${dark.length - 6} more` : ''}`;
+}
+
+/** What the player has before them after the last look: every statement as data. The text says the same (`inWords`). */
+function gather(s, near) {
+  const v = s.view, { pic, now, me } = v, over = panels(v.words, pic), by = new Map(), known = s.reader.known;
+  for (const g of now) by.set(g.name, [...by.get(g.name) ?? [], g]);
+  const rows = [...by].map(([name, all]) => { all.sort((a, b) => a.far - b.far); return { name, all, first: all[0] }; });
+  // what one can do something with first, then by nearness
+  rows.sort((a, b) => !!b.first.told - !!a.first.told || a.first.far - b.first.far);
+  const inSight = rows.map(({ name, all, first }) => {
+    const b = behind(s, first), t = first.told, box = b.h.box;
+    let covered = 0;
+    if (first.box) for (const [x0, y0, x1, y1] of over) { const [l, u, r, d] = first.box; covered = Math.max(covered, Math.max(0, Math.min(r, x1) - Math.max(l, x0)) * Math.max(0, Math.min(d, y1) - Math.max(u, y0)) / Math.max(1, (r - l) * (d - u))); }
+    return {
+      name, many: all.length, at: first.at.map(r1), ...placed(first), share: r3(all.reduce((n, g) => n + g.share, 0) * 10) / 10, shareSure: !all.some((g) => g.unsure),
+      hidden: b.hidden, behind: b.behind, hiddenSure: b.sure,
+      runsOut: !!box && (box[0] === 0 || box[2] === pic.wide - 1 || box[1] === 0 || box[3] === pic.high - 1), underPanel: covered > 0.3 ? r3(Math.min(1, covered)) : 0,
+      ...(t && { state: t.state, can: verbs(s, t, me), ...(t.meant && { meant: true }) }),
+    };
+  });
+  const kinds = new Map();
+  for (const g of v.groups) if (g.plain && g.points) kinds.set(g.name, (kinds.get(g.name) ?? 0) + g.share);
+  const odd = [];
+  for (const g of now.filter((x) => x.far < near).sort((a, b) => a.far - b.far).slice(0, 80)) {
+    const { gap, low, sure } = foot(s, g);
+    if (gap > 0.3) odd.push({ what: 'nothing under it', name: g.name, ...placed(g), gap: r1(gap), over: low, sure });
+    if (g.far < 1.5 && g.share > 0.3) odd.push({ what: 'before the eyes', name: g.name, ...placed(g), share: r3(g.share), sure: !g.unsure });
+  }
+  const last = new Map();
+  for (const o of s.seen.values()) {
+    if (o.step === v.step || now.some((g) => g.name === o.name && Math.hypot(g.at[0] - o.at[0], g.at[2] - o.at[2]) < 1.5)) continue;
+    const g = { name: o.name, at: o.at, told: o.told, ...bearing(me, o.at) };
+    if ((g.told || !by.has(o.name)) && !(last.get(o.name)?.far <= g.far)) last.set(o.name, g);
+  }
+  const before = [...last.values()].sort((a, b) => !!b.told - !!a.told || a.far - b.far).map((o) => {
+    // Hidden by leaves alone it may well be in sight. Only of what is known already: anything else would tell what stands behind them.
+    const g = v.groups.find((x) => x.name === o.name && Math.hypot(x.at[0] - o.at[0], x.at[2] - o.at[2]) < 1.5), h = g && hidden(s.reader, pic, g);
+    return { name: o.name, at: o.at.map(r1), ...placed(o), perhaps: !!h && h.whole >= KNOWN && h.unsure };
+  });
+  const lately = new Map();
+  for (const h of s.heard) if (h.step > v.step - STEPS && h.loud > 0.02) lately.set(h.name, { name: h.name, ...(h.at && { at: h.at.map(r1), ...placed(bearing(me, h.at)) }) });
+  const notSure = [];
+  if (!known) notSure.push('everything that is to be seen: this game draws in a way of its own, and only what engine/plain draws can be read');
+  if (v.air > 0) notSure.push('whether haze or mist hides what is far away');
+  const dark = darkness(v.look, v.lamps, now.map((g) => ({ name: g.name, at: g.at, high: g.told?.high ?? 1 })));
+  if (dark) notSure.push(dark);
+  if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
+  const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
+  if (glass || own || s.reader.laid.size) notSure.push(`what isn't in this text at all: ${[glass && 'glass', ...s.reader.laid, own && `a crowd or something else with a painter of its own (${own})`].filter(Boolean).join(', ')}`);
+  return {
+    game: s.g.about.name, step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
+    screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: w.says.trim(), where: CORNER[w.corner] })),
+    known, inSight, small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
+    odd, before, heard: [...lately.values()], keys: s.g.about.actions.map((a) => a.name), mouse: s.g.about.mouse, notSure, unknown: UNKNOWN,
+  };
+}
+/** Looks, and gives every statement about this moment as data, without a word printed. For checks by machine; `near` in metres. */
+export async function moment(s, near = 25) { await s.look(); return gather(s, near); }
+
+/** The same as sentences. */
+export function inWords(d) {
+  const out = [], { you } = d;
+  out.push(`${d.game}, ${d.seconds.toFixed(1)} s, ${d.state}. You are at ${you.at.join(', ')}, looking ${COMPASS[Math.round(you.looking / 45) % 8]} (${you.looking})${Math.abs(you.tilt) > 8 ? `, ${Math.abs(you.tilt)} ${you.tilt > 0 ? 'up' : 'down'}` : ''}.`);
+  if (d.screen.length) out.push(`On the screen: ${d.screen.slice(0, 20).map((w) => `"${w.says}" (${w.where})`).join(', ')}${d.screen.length > 20 ? `, and ${d.screen.length - 20} more` : ''}`);
+  if (!d.known) out.push('What is in sight isn\'t known: this game draws in a way of its own.');
+  else out.push(d.inSight.length ? 'In sight, nearest first (metres, degrees from where you look, share of the picture):' : 'In sight: nothing with a name.');
+  for (const t of d.inSight.slice(0, 24)) {
+    const more = [...(t.state ? [t.state] : []), ...doable(t.can ?? []), ...(t.meant ? ['the key takes this one'] : [])];
+    if (t.hidden) more.push(t.hiddenSure ? `${percent(t.hidden)} of it behind ${t.behind.join(' and ')}` : `at most ${percent(t.hidden)} of it behind ${t.behind.join(' and ')}, not sure`);
+    if (t.runsOut) more.push('runs out of the picture');
+    if (t.underPanel) more.push(`about ${percent(t.underPanel)} of it lies under a panel of the screen`);
+    out.push(`  ${`${t.name}${t.many > 1 ? ` x${t.many}` : ''}`.padEnd(18)} ${where(t).padEnd(30)} ${`${t.shareSure ? '' : 'about '}${percent(t.share)}`.padStart(6)}${more.length ? `   ${more.join('; ')}` : ''}`);
+  }
+  if (d.inSight.length > 24) out.push(`  and ${d.inSight.length - 24} more kinds, further away`);
+  if (d.small) out.push(`  ${d.small} small or far things that one can't make out from here`);
+  const { kinds } = d.shapes;
+  if (kinds.length) out.push(`  ${NAMELESS}: ${kinds.length === 1 ? '1 kind' : `${kinds.length} kinds`}, ${percent(d.shapes.share)} of the picture (${kinds.slice(0, 4).map((k) => `${k.name} ${percent(k.share)}`).join(', ')})`);
+  if (d.odd.length) out.push(`Odd, unless it is meant so: ${d.odd.slice(0, 6).map((o) => (o.gap === undefined ? `${o.name} is right before your eyes and covers ${o.sure ? '' : 'about '}${percent(o.share)}` : `${o.name} (${where(o)}) has nothing under it for ${o.gap} m, then ${o.over}${o.sure ? '' : ' (not sure)'}`)).join('; ')}${d.odd.length > 6 ? `; and ${d.odd.length - 6} more` : ''}`);
+  if (d.before.length) out.push(`Not in sight now, but seen before: ${d.before.slice(0, 8).map((g) => `${g.name} (${where(g)}${g.perhaps ? '; not sure, it may show through leaves or beside a figure' : ''})`).join('; ')}${d.before.length > 8 ? `; and ${d.before.length - 8} more: --map` : ''}`);
+  if (d.heard.length) out.push(`Heard in the last second: ${d.heard.slice(0, 12).map((h) => (h.far === undefined ? h.name : `${h.name} (${where(h)})`)).join(', ')}${d.heard.length > 12 ? `, and ${d.heard.length - 12} more` : ''}`);
+  out.push(`Your keys: ${d.keys.join(' ')}${d.mouse === 'look' ? ', and the mouse turns the view' : d.mouse === 'point' ? ', and the mouse points' : ''}`);
+  if (d.notSure.length) out.push('Not sure here:', ...d.notSure.map((x) => `  - ${x}`));
+  return out;
+}
+
+/** The second view: whatever there is, also what no player could know. */
+function tellAll(s, near) {
+  const { pic, me, groups } = s.view, numbers = s.g.numbers(), things = s.told(true).map((t) => ({ name: t.name, at: t.at.map(r1), ...placed(bearing(me, t.at)), high: r1(t.high), state: t.state, secret: t.secret, can: verbs(s, t, me) }));
+  const out = ['', 'EVERYTHING. The player does not see or know this: it is for tests, and nothing that was found with it was found by looking.', `Numbers: ${Object.entries(numbers).map(([k, x]) => `${k} ${x}`).join(', ')}`];
+  if (things.length) out.push('What the things say of themselves:');
+  for (const t of things) out.push(`  ${t.name}${t.secret ? ' (secret)' : ''}: ${[t.state, where(t), ...doable(t.can)].filter(Boolean).join('; ')}`);
+  const unread = [...new Set(s.view.passed.map((x) => x.name))];
+  if (unread.length) out.push(`Drawn in ways that this text can't read: ${unread.join(', ')}`);
+  const close = groups.filter((g) => !g.plain && g.far < near).sort((a, b) => a.far - b.far);
+  out.push(`Drawn within ${near} m, also behind something: name, where, its foot over what lies below it, its size, how much is hidden`);
+  const drawn = close.map((g) => {
+    const { m, gap, low, sure } = foot(s, g), h = hidden(s.reader, pic, g), size = m.hi.map((x, i) => r1(x - m.lo[i])), tall = m.hi[1] - m.lo[1];
+    return { name: g.told?.name ?? plainName(g.file), file: g.file, at: g.at.map(r1), ...placed(g), size, gap: gap === null ? null : r1(gap), over: low, sunk: gap < -0.6 * tall ? r3(-gap / tall) : 0, hidden: h.whole ? r3(h.share) : null, behind: h.by.slice(0, 2).map(([n]) => called(n)), sure: sure && !h.unsure };
+  });
+  for (const d of drawn.slice(0, 60)) out.push(`  ${d.name.padEnd(18)} ${where(d).padEnd(30)} ${d.gap === null ? 'nothing below it' : d.gap > 0.12 ? `STANDS ${d.gap} m IN THE AIR over ${d.over}` : d.sunk ? `${percent(d.sunk)} sunk` : 'stands'}; ${d.size.join(' x ')} m; ${d.hidden === null ? 'not in the view' : d.hidden > 0.98 ? `hidden by ${d.behind.join(', ')}` : d.hidden > 0.25 ? `${percent(d.hidden)} hidden` : 'open'}${d.sure ? '' : ' (not sure)'}`);
+  if (drawn.length > 60) out.push(`  and ${drawn.length - 60} more: --near with fewer metres shows the nearest`);
+  return { lines: out, found: { numbers, things, unread, drawn } };
+}
+
+/** What was seen so far, from above, in letters. */
+function map(s, near) {
+  const v = s.view, W = 45, H = 23, row = Math.round(H * 0.72), cell = near * 2 / W, grid = Array.from({ length: H }, () => Array(W).fill(' ')), key = new Map(), a = v.me.way * Math.PI / 180, used = new Set();
+  const put = (at, c) => {
+    const dx = at[0] - v.me.at[0], dz = at[2] - v.me.at[2], x = Math.round((W - 1) / 2 + (dx * Math.cos(a) + dz * Math.sin(a)) / cell), y = Math.round(row - (dx * Math.sin(a) - dz * Math.cos(a)) / (cell * 2));
+    if (x >= 0 && x < W && y >= 0 && y < H && ' .'.includes(grid[y][x])) { grid[y][x] = c; return true; }
+    return false;
+  };
+  const half = Math.atan(Math.tan(v.camera.lens * Math.PI / 360) * 16 / 9);
+  for (const side of [-1, 1]) for (let d = 1; d < near; d += cell) put([v.me.at[0] + Math.sin(a + side * half) * d, 0, v.me.at[2] - Math.cos(a + side * half) * d], '.');
+  // only what is on it has a letter
+  const all = [...s.seen.values()].sort((x, y) => y.told - x.told).map((o) => {
+    const c = key.get(o.name) ?? [...`${o.name.toUpperCase()}1234567890`].find((x) => /[A-Z0-9]/.test(x) && !used.has(x)) ?? '?';
+    if (!put(o.at, c)) return null;
+    used.add(c);
+    key.set(o.name, c);
+    return { name: o.name, at: o.at.map(r1), letter: c };
+  }).filter(Boolean);
+  grid[row][(W - 1) / 2] = '@';
+  return { lines: ['', `Map of what was seen so far, up is where you look, ${r1(cell)} m a sign across and ${r1(cell * 2)} m down:`, ...grid.map((r) => `  |${r.join('')}|`), `  @ you, . edges of your view${[...key].map(([n, c]) => `, ${c} ${n}`).join('')}`], found: all };
+}
+
+function find(s, name) {
+  const seen = [...s.seen.values()].filter((o) => o.name.includes(name)).map((o) => ({ name: o.name, at: o.at.map(r1), ...placed(bearing(s.view.me, o.at)), inSight: o.step === s.view.step, last: r1(o.step / STEPS) })).sort((a, b) => a.far - b.far);
+  return { lines: ['', `Every "${name}" seen so far: ${seen.length}`, ...seen.slice(0, 30).map((o) => `  ${o.name} ${where(o)}; at ${o.at.join(', ')}; ${o.inSight ? 'in sight' : `last seen at ${o.last.toFixed(1)} s`}`), ...(seen.length > 30 ? [`  and ${seen.length - 30} more`] : [])], found: seen };
+}
+
+const byKey = (s, ...keys) => s.g.about.actions.find((a) => a.keys.some((k) => keys.includes(k)))?.name;
+/** Plays an order, by name or a line of a play. { done: the lines it was, note, fresh, missed: why it didn't come to what was asked }. */
+export async function act(s, text) {
+  const done = [], fresh = [], out = { done, fresh, note: null, missed: null };
+  const line = async (t) => { const bad = await s.line(t); done.push(t); return bad; };
+  const target = (name) => {
+    const at = /^(-?[\d.]+)[, ]\s*(-?[\d.]+)$/.exec(name);
+    if (at) return { name, at: [Number(at[1]), null, Number(at[2])], place: true };
+    const me = s.me().at, known = [...s.seen.values()].filter((o) => o.name === name).sort((a, b) => Math.hypot(a.at[0] - me[0], a.at[2] - me[2]) - Math.hypot(b.at[0] - me[0], b.at[2] - me[2]));
+    if (!known.length) throw new Undone(`you have not seen "${name}" yet`, `Seen so far: ${[...new Set([...s.seen.values()].map((o) => o.name))].join(', ') || 'nothing'}. Look round, or go on.`);
+    return { ...known[0], told: s.told().find((t) => t.name === name) };
+  };
+  const looks = () => { if (s.g.about.mouse !== 'look') throw new Undone('by name one goes and turns only in a game that looks with the mouse', 'Write the keys yourself, for example: --do "hold right 1s"'); };
+  const face = async (t, still = true) => {
+    const m = s.me(), d = [t.at[0] - m.eye[0], (t.at[1] ?? m.eye[1] - 0.3) + (t.told?.high ?? 0.6) / 2 - m.eye[1], t.at[2] - m.eye[2]];
+    const turn = wrap(heading(d) - m.way), tilt = Math.max(-60, Math.min(60, still ? deg(Math.atan2(d[1], Math.hypot(d[0], d[2]))) : 0)) - m.tilt;
+    if (Math.abs(turn) > 1 || Math.abs(tilt) > 2) await line(`wait ${Math.max(6, Math.ceil(Math.max(Math.abs(turn), Math.abs(tilt)) / 6))} look ${r3(turn)} ${r3(tilt)}`);
+  };
+  const far = (t) => { const m = s.me().at; return Math.hypot(t.at[0] - m[0], t.at[2] - m[2]); };
+  /** Walks there. Why it didn't get there, or null. */
+  const go = async (t, near) => {
+    const ahead = byKey(s, 'KeyW', 'ArrowUp'), began = s.g.steps;
+    if (!ahead) throw new Undone('no action of this game has the key W or the arrow up, so it isn\'t known how one goes ahead', 'Write the keys yourself, for example: --do "hold walk 1s"');
+    await face(t, false);
+    // metres a second: found out on the way
+    for (let pace = 1; far(t) > near;) {
+      if (s.g.steps - began > 90 * STEPS) return `after 90 s it is still ${r1(far(t))} m away`;
+      const m = s.me(), turn = wrap(heading([t.at[0] - m.at[0], 0, t.at[2] - m.at[2]]) - m.way), before = far(t), n = Math.max(6, Math.min(30, Math.round((before - near) / pace * STEPS)));
+      const step = `hold ${ahead} ${n}${Math.abs(turn) > 0.5 ? ` look ${r3(turn)} 0` : ''}`, kept = s.keep();
+      await s.line(step, { watch: 0 });
+      const came = before - far(t);
+      if (came > pace * n / STEPS * 0.3) { pace = Math.max(0.5, came / n * STEPS); done.push(step); if (done.length % 3 === 0) fresh.push(...(await s.look()).fresh); continue; }
+      // It stands in the way. Which way round brings one nearest? Each is tried for a second and a half and taken back.
+      let best = null;
+      for (const off of [35, -35, 70, -70, 105, -105, 140, -140]) {
+        s.back(kept);
+        const way = [`hold ${ahead} 45 look ${r3(turn + off)} 0`, `hold ${ahead} 50 look ${r3(-off)} 0`];
+        for (const w of way) await s.line(w, { watch: 0 });
+        const d = far(t);
+        if (!best || d < best.d - 0.05) best = { d, way };
+      }
+      s.back(kept);
+      if (best.d > before - 0.3) return `stopped ${r1(before)} m before it: something stands in the way, and no way round was found${s.g.numbers().state === 'menu' ? '. The game is still in its menu' : ''}`;
+      for (const w of best.way) await line(w);
+    }
+    await face(t);
+    return null;
+  };
+  /** Waits until the thing's state rests: the same for half a second, and "opening" or "closing" three seconds at the most, for "burning" stays. */
+  const rests = async (name) => {
+    const state = () => s.told().find((x) => x.name === name)?.state;
+    let was = state(), same = 0, n = 0;
+    while (n < 4 * STEPS && same < (/ing$/.test(was ?? '') ? 3 : 0.5) * STEPS) {
+      await s.line('wait 5', { watch: 0 });
+      n += 5;
+      const is = state();
+      same = is === was ? same + 5 : 0;
+      was = is;
+    }
+    done.push(`wait ${n}`);
+  };
+  let m;
+  if (text === 'look round') { looks(); for (let i = 0; i < 4; i++) { await line('wait 15 look 90 0'); fresh.push(...(await s.look()).fresh); } }
+  else if ((m = /^face (.+)$/.exec(text))) { looks(); await face(target(m[1])); }
+  else if ((m = /^go (?:to )?(.+)$/.exec(text))) { looks(); const t = target(m[1]); out.missed = await go(t, t.place ? 0.6 : (t.told?.can[0]?.reach ?? 2) * 0.85); }
+  else if (PLAIN.test(text)) {
+    const start = s.g.steps, [bad] = await line(text);
+    if (bad) {
+      out.missed = `it is ${bad.got}`;
+      // The play is to go on from here, and not to fail here for ever: what was held stays, and what was expected goes.
+      const [, held, rest] = /^until .*? within \S+(?: hold (\S+))?(.*)$/.exec(text) ?? [];
+      done.pop();
+      if (s.g.steps > start) done.push(`${held ? `hold ${held}` : 'wait'} ${s.g.steps - start}${rest ?? ''}`);
+    }
+  } else {
+    const [verb, ...rest] = text.split(' '), name = rest.join(' ');
+    if (!name) throw new Undone(`it isn't known what "${text}" means`, 'An order is a line of a play, or: look round, face NAME, go NAME, go X,Z, or what one can do with a thing, such as: open cellar door');
+    looks();
+    const t = target(name), now = () => s.told().find((x) => x.name === name), can = () => now()?.can.find((c) => c.verb === verb), first = can();
+    if (!first) throw new Undone(`one can't "${verb}" the ${name} now`, t.told ? `One can: ${t.told.can.map((c) => c.verb).join(', ') || 'nothing'}. It is ${t.told.state || 'as it was'}.` : 'It says nothing of what one can do with it. The game can: fn senses in game.blood, see engine/kit/README.md.');
+    if (first.lacks) throw new Undone(`one can't "${verb}" the ${name} now: ${first.lacks}`, 'See to that first.');
+    const there = () => { const x = now(), c = can(); return !!c && reaches(s.me(), x, c); };
+    // the second time nearer: the game may measure in another way
+    for (const part of [0.85, 0.5]) if (!there() && !out.missed) out.missed = await go(t, first.reach * part);
+    if (!out.missed) await face(t);
+    if (!out.missed && !there()) { const x = now(), up = x ? bearing(s.me(), x.at).up : 0; out.missed = `it is out of reach${up > 1 ? `, ${r1(up)} m up` : up < -1 ? `, ${r1(-up)} m down` : ''}`; }
+    const other = s.told().find((x) => x.meant && x.name !== name);
+    if (!out.missed && other) out.missed = `the key would take "${other.name}" instead, so it wasn't pressed`;
+    if (!out.missed) {
+      const was = now();
+      await line(`tap ${s.g.about.actions[first.action].name}`);
+      await rests(name);
+      const is = now(), state = (x) => x.state || 'as it was', then = can();
+      // what is gone, was taken
+      if (!is) out.note = `the ${name} is no longer there`;
+      else if (verb !== 'lock' && /\blocked\b/.test(is.state) && then?.lacks) out.missed = `it was tried, and the ${name} is ${is.state} now: ${then.lacks}`;
+      else if (is.state === was.state && JSON.stringify(is.can) === JSON.stringify(was.can)) out.missed = `the key was pressed, and nothing about the ${name} changed`;
+      else out.note = is.state === was.state ? 'done' : `the ${name} was ${state(was)}, and is ${state(is)} now`;
+    }
+  }
+  return out;
+}
+
+/** Presses each key in a copy for half a second, and says what came of it. */
+async function trials(s) {
+  const base = s.g.numbers(), kept = s.keep(), lines = ['', 'Tried and taken back, each key held for half a second:'], found = [], at0 = s.me();
+  const other = (a, b) => (typeof a === 'number' ? Math.abs(a - b) > Math.max(0.05, Math.abs(b) * 0.02) : a !== b);
+  for (const a of s.g.about.actions) {
+    await s.line(`hold ${a.name} 30`, { watch: 0 });
+    const b = bearing(at0, s.me().at), changed = Object.entries(s.g.numbers()).filter(([k, x]) => other(x, base[k])).map(([name, now]) => ({ name, was: base[name], now }));
+    found.push({ key: a.name, ...(b.far > 0.05 && { moves: placed(b) }), changed });
+    lines.push(`  ${a.name.padEnd(10)} ${[...(b.far > 0.05 ? [`moves ${r1(b.far)} m, ${Math.round(b.turn)} degrees from ahead`] : []), ...changed.slice(0, 6).map((c) => `${c.name} ${c.was} -> ${c.now}`), ...(changed.length > 6 ? [`and ${changed.length - 6} more numbers`] : [])].join('; ') || 'nothing changes'}`);
+    s.back(kept);
+  }
+  if (JSON.stringify(s.g.numbers()) !== JSON.stringify(base)) throw Error('a game that was tried and taken back is not as it was');
+  return { lines, found };
+}
+const change = (c) => (c.thing ? `${c.thing} is ${c.state || 'as it was at first'}` : c.says ? `the screen says "${c.says}"` : `heard ${c.heard}${c.times > 1 ? ` ${c.times} times` : ''}`);
+
+export async function senseHere({ game, module, play, beat, at, orders, near, all, map: wantsMap, tries, find: name }) {
+  const s = new Session(game, module, play, beat), problems = [], hints = [], lines = [], did = [], wrote = [];
+  await s.settle();
+  await s.look();      // what stands there at the start was seen, too
+  for (const j of await s.play(play.orders, { until: at ?? Infinity })) hints.push({ where: `${play.name}:${j.line}`, what: `${j.said}: it is ${j.got} after ${j.step} steps`, fix: 'orc play judges a play. Here it only leads to the place.' });
+  await s.look();
+  for (const [k, order] of orders.entries()) {
+    const were = new Map(s.told().map((x) => [x.name, x.state])), sounds = { ...s.g.begun }, start = s.g.steps, words = new Set(s.view.words.map((w) => w.says)), looked = s.looked.length - 1;      // with the look before it
+    let r;
+    try { r = await act(s, order); } catch (e) {
+      if (!(e instanceof Undone) || e.ends) throw e;
+      lines.push(`${order}: NOT DONE, ${e.message}.`);
+      problems.push({ where: `--do "${order}"`, what: `not done: ${e.message}`, fix: e.fix });
+      did.push({ order, done: false, note: e.message });
+    }
+    if (r) {
+      await s.look();
+      if (r.done.length && !PLAIN.test(order)) wrote.push(`# ${order}`);
+      wrote.push(...r.done);
+      // the next call looks at the same moments, or it wouldn't know what this one has seen
+      if (r.done.length) wrote.push(`${LOOKED}${[...new Set(s.looked.slice(looked))].filter((n) => n >= start).join(' ')}`);
+      // only of what they have seen: a door that opens far away is told when they see it
+      const known = new Set([...s.seen.values()].map((o) => o.name)), changed = [
+        ...s.told().filter((x) => known.has(x.name) && were.has(x.name) && were.get(x.name) !== x.state).map((x) => ({ thing: x.name, state: x.state })),
+        ...s.view.words.map((w) => w.says).filter((x) => x?.trim() && !words.has(x)).map((x) => ({ says: x.trim() })),
+        ...Object.entries(s.g.begun).filter(([x, n]) => n > sounds[x]).map(([x, n]) => ({ heard: x, times: n - sounds[x] }))];
+      const fresh = [...new Set([...r.fresh, ...s.view.fresh].map((g) => g.name))], seconds = r1((s.g.steps - start) / STEPS);
+      did.push({ order, done: !r.missed, note: r.missed ?? r.note, seconds, changed, fresh });
+      lines.push(`${order}: ${r.missed ? `NOT DONE, ${r.missed}` : r.note ?? 'done'}, ${seconds.toFixed(1)} s.${changed.length ? ` Changed: ${changed.slice(0, 12).map(change).join('; ')}${changed.length > 12 ? `; and ${changed.length - 12} more` : ''}.` : ''}${fresh.length ? ` Came into sight: ${fresh.slice(0, 10).join(', ')}${fresh.length > 10 ? `, and ${fresh.length - 10} more` : ''}.` : ''}`);
+      if (r.missed) problems.push({ where: `--do "${order}"`, what: `not done: ${r.missed}`, fix: PLAIN.test(order) ? 'Look at what is told above.' : 'You are where it ended. Look round there, or go on with places (go X,Z) or lines of a play.' });
+    }
+    if (!problems.length) continue;
+    const left = orders.slice(k + 1);
+    if (left.length) lines.push(`Not tried after that: ${left.map((x) => `"${x}"`).join(', ')}.`);
+    break;
+  }
+  if (lines.length) lines.push('');
+  const found = { ...gather(s, near), ...(orders.length && { did }) };
+  lines.push(...inWords(found));
+  const add = (key, a) => { lines.push(...a.lines); found[key] = a.found; };
+  if (name) add('found', find(s, name));
+  if (wantsMap) add('map', map(s, near));
+  if (tries) add('tries', await trials(s));
+  if (all) add('everything', tellAll(s, near));
+  problems.push(...s.files.problems());
+  return { verdict: problems.length ? 'fail' : 'pass', problems, hints, ...found, lines, wrote };
+}
+/** The line in a written play that says at which steps an order looked. */
+export const LOOKED = '# orc sense looked at steps ';
+export const looksOf = (text) => text.split('\n').filter((l) => l.startsWith(LOOKED)).flatMap((l) => l.slice(LOOKED.length).trim().split(' ').map(Number));
+
+if (workerData?.sense) {
+  try { parentPort.postMessage({ result: await senseHere(workerData.sense) }); } catch (e) {
+    if (!isGameError(e) && !(e instanceof Undone)) throw e;
+    parentPort.postMessage({ result: { verdict: 'fail', problems: [asProblem(e)], lines: [], wrote: [] } });
+  }
+}
