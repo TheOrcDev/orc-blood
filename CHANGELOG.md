@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 - A burnt thing in a figure's hand is an error, too, in a game that doesn't say `fn harms() -> bool { true }`. Before, it was drawn unharmed without a word.
 - More than 4,095 harmed parts in one picture are an error that says so. Before, the rest were drawn unharmed without a word.
 - `kit.Harm` goes by whole words in the names of materials: `hawthorn_wood` burns like wood, not like horn, and `furniture_oak` not like fur. Write `ox_hide` or `OxHide` where a name was `oxhide`.
+- `Picture.mend_meshes`, `mend_screens`, `mend_decals` and `mend_filter` are not for games, and their comments say so now. The kit alone calls them. They stop being public in 0.12.0, so please don't use them.
 
 ## 0.11.0 (2026-12-31)
 
