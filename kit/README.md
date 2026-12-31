@@ -553,7 +553,7 @@ eyes.lens = sight.lens
 eyes.step(hero, x, y, level)
 ```
 
-Start a moving shot with `kit.projectile(at, velocity, radius)`. Call `shot.step(wind, level)` or `shot.step_on(wind, level, land)` until it hits or runs out of life. Wind is in metres per second. Draw at `shot.seen(p.between)`.
+Start a moving shot with `kit.projectile(at, velocity, radius)`. Call `shot.step(wind, level)` or `shot.step_on(wind, level, land)` until it hits or runs out of life. Let it begin in the open, at the eyes rather than at a muzzle that may stick in a wall: with a radius it leaves a solid it begins in. Wind is in metres per second. Draw at `shot.seen(p.between)`.
 
 ## Guided flight
 
