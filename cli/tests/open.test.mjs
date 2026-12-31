@@ -1083,6 +1083,20 @@ test('thumbs: a stick, keys and the view for several fingers, and none of them i
       assert.ok(await until(async () => !(await page.locator('#thumbs').isVisible())), 'gone once keys play');
       await page.context().close();
     }
+    // Each direction has a key of its own: no stick, and a finger on the left half aims.
+    const page = await (await browser.newContext(phone)).newPage(), { begun, becomes } = hands(page), line = await page.context().newCDPSession(page);
+    await page.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); await r.fulfill({ response: a, body: text.replace('return a;', 'a.mouse = "point"; a.touch = true; a.thumbs = [5, 4, 2, 3]; return a;') }); });
+    await page.goto(o.url);
+    await begun();
+    const discs = await page.locator('#thumbs > div').evaluateAll((all) => all.filter((e) => e.style.display !== 'none').map((e) => { const r = e.getBoundingClientRect(); return { says: e.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
+    assert.deepEqual(discs.map((d) => d.says), ['east', 'left', 'ahead', 'back']);
+    await line.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 150, y: 250 }] });
+    await becomes((t) => t.held === 2 && Math.abs(t.point[0] - (150 / 422 - 1)) < 0.001, 'a finger where the stick would be aims');
+    await line.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await line.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: discs[1].x, y: discs[1].y }] });
+    await becomes((t) => t.held === 16, 'and left is a key');
+    await line.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.context().close();
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 

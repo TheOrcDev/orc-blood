@@ -78,7 +78,8 @@ pub fn About.even(move a: About) -> About { a.even = true ; a }
 /// Everything that matters in this game can be done with one finger. The finger is `Mouse0`, and with `.mouse(.Point)`
 /// `point_x`, `point_y` are where it is, from the first step of the touch on. It can't turn the view of a `.Look`.
 pub fn About.touch(move a: About) -> About { a.touch = true ; a }
-/// A stick and keys on a phone's screen. The stick follows the directions of the pad. Give up to six actions
+/// A stick and keys on a phone's screen. The stick follows the directions of the pad, and there is none when each of them has a
+/// key of its own here: then a finger on the left half aims, too. Give up to six actions
 /// a key with .thumbs([JUMP, FIRE]), the first the largest. With .mouse(.Look) another finger turns the view.
 pub fn About.thumbs(move a: About, actions: [u32]) -> About { a.thumbs = .Some([k for k in actions]) ; a }
 /// Let the page pass bound `ControlLeft`/`ControlRight` or `AltLeft`/`AltRight` keys (and bound keys held with them)
