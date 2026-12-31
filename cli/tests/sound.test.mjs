@@ -487,6 +487,21 @@ test('two loops with a number each stay whose they are, whatever their order', a
   s.hear('hold engine 0.5 3 who=2\n', 3, () => cam);
   assert.ok(one.stops && !two.stops, 'the one that is not held any more goes, and not the last');
 });
+test('a ring above what the device can carry begins and stays at its top', async () => {
+  const at = async (rate) => {
+    class Device extends Fake { sampleRate = rate; createBufferSource() { return Object.assign(super.createBufferSource(), { context: this }); } }
+    const s = await ready({ Context: Device }), seen = [];
+    s.wake();
+    const make = s.ctx.createBiquadFilter.bind(s.ctx);
+    s.ctx.createBiquadFilter = () => { const n = make(); let is = 0; Object.defineProperty(n.frequency, 'value', { get: () => is, set: (v) => { is = v; seen.push(v); } }); return n; };
+    s.hear('hold engine 1 1 ring=12000 narrow=8\n', 1, () => cam);
+    s.hear('hold engine 1 1 ring=12000 narrow=8\n', 2, () => cam);
+    const [v] = s.held.values();
+    return [Math.max(...seen), v.peak.frequency.to ?? v.peak.frequency.value];
+  };
+  assert.deepEqual(await at(16000), [7840, 7840]);
+  assert.equal((await at(48000))[1], 12000, 'and any other device rings where the game says');
+});
 test('each note is heard, as high as it says, and never takes the place of a blow', async () => {
   const s = await ready();
   s.wake();
