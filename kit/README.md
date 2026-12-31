@@ -46,7 +46,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `weather.blood` | Rain, snow, wind and storms | `kit.WeatherKind`, `kit.Weather`, `kit.weather(seed)`, `sky.set(kind, steps)`, `sky.step()`, `sky.apply(mut p, focus)` |
-| `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)` |
+| `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)`, `p.words.tap(.Bottom, 0.0, 6.0, 40.0, 10.0, ASK, "Ask")` for a button, `p.words.field(..)` for a line to type into |
 | `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
@@ -363,10 +363,42 @@ fn asks(g: Self) -> str { g.baker.question() }
 - `g.baker.line()` is the last answer until the next one comes, for a line that stays on the screen. Give it room: a voice may say more than you did.
 - `g.baker.remember("paid")` is something that the person knows from now on, eight things at most, and `forget` takes it back.
 - A whole small game with one person, her card and a play is `talking-person`. It lies in the engine's own repository, with the skill, among its `examples`; a game doesn't bring it along.
-- There is no line to type into yet. The player chooses among questions that you wrote, as in that example, each with a key or a button of its own.
 - **Several people:** each has a name and a `kit.Talk` of their own. Call `told` of each, and put what they ask one behind the other: `"${g.baker.question()}${g.smith.question()}"`.
 - **Saves:** `g.baker.save("baker", mut s)` and `g.baker.load("baker", s)`, also in the middle of a question, which is then asked again.
 - **Plays:** the pretended voice answers after a second, and so a play is the same every time. `voice silent` at the top of a play lets nobody answer, and then `tell answer baker 1 Two loaves today.` is the answer to the baker's first question, `tell answer baker 1` one without words. `voice none` gives the written lines after 0.7 seconds, as online. Try it with that, too: a game has to be good with the written lines alone. No rule may hang on `g.baker.voiced()`, which says whether the last line came from a voice.
+
+### A line to type into
+
+Beside your ready questions the player may ask anything in their own words, where somebody is there to answer:
+
+```blood
+// in `step`, before `g.baker.step()`; one question at a time, whether typed or ready
+if g.baker.left() { g.near = false }                       // Escape, or the cross beside the line
+if g.baker.typed() is .Some(words) {
+    g.baker.ask_free("talk", words, "Say that again?")
+} else if i.pressed(BREAD) && !g.baker.waiting() {
+    g.baker.ask("bread", "Any bread left?", "One loaf.")
+}
+
+// in `draw`
+p.words.field(.Bottom, 0.0, 4.0, 90.0, 4.0, g.baker, "Ask the baker anything")
+```
+
+The card needs a moment for it that is free. It has no `express`, for what the player says is answered and nothing of yours:
+```json
+"talk": { "free": true, "may": ["The shop is hers, and was her mother's before.", "She has a son, Tom, who drives the cart."] }
+```
+
+- **Hand `words` on as they are.** Don't sort them, don't count them as asked before, don't answer some yourself: somebody who gets a ready line for a real question feels unheard. Every sentence goes to the voice whole, 200 letters at most.
+- **`may` is all that this person openly knows**, up to 24 sentences: name, work, family, the place, what they like. What isn't there they don't know, so somebody without a son on the card has none. Several free moments are possible, `"talk"` and later `"talk_trusts"`, when they would say more by then.
+- **The third text is for when no answer comes**: "Say that again?", never something that could pass for one. `g.baker.lost()` is true then, so you can show it differently.
+- **Nothing in the game may hang on it**, neither on what was typed nor on what was answered. What has to happen hangs on a ready question.
+- `g.baker.hears()` says whether somebody is there. The line shows itself only then: in `orc open`, with a real voice or the pretended one. In a published game there is nobody, and no more in the middle of a game when the day's limit is reached; then the ready questions are all there is, so a game must be whole with them alone. The pretended voice can't answer what is typed, and says so.
+- **A way out, always:** Escape and the cross are the engine's. A typed question under way is let go by itself; a ready one goes on. Give a ready goodbye as well.
+- Draw the line also while the person thinks. Whoever types keeps it then, and Enter sends nothing until the answer was said. Enter goes into the line if the game has no action on it, and so does a click. While it has the keys the game gets none.
+- **On a phone** the keyboard takes half of the picture, and all that is fixed to the bottom moves up above it. `g.baker.typing()` is true meanwhile: leave out what isn't needed. We tried it in a browser that plays a phone, and on no real one.
+- Ready questions for a mouse and a finger: `p.words.tap(.Bottom, 0.0, 17.0, 90.0, 8.5, ASK, "Any bread left?")` makes that place a button for the action `ASK`; draw its text there yourself. Lay them lower when `g.baker.hears()` is false, or a published game has a gap where the line was. With `.touch()` in `about` the game can be played on a phone.
+- In a play: `type baker How old are you?` and `leave baker`.
 
 ### A real voice
 
@@ -397,6 +429,7 @@ Two kinds of files in `talk/`, beside `game/`. They never go into the game, its 
 - `express` is what your written line means: the voice has to get it across. `may` are the only facts it may add. `never` are words that must not come up yet: an answer with one of them is thrown away. `samples` show how this person talks, and in which language.
 - **What a person hides doesn't belong into a moment where it is still hidden.** A model can't be talked out of what it was never told. But it is no safe: whoever can program can ask for any moment of a card.
 - `orc check` reads the cards, and looks whether every moment that your kept plays ask for is on them.
+- They remember the last eight things that were said, as far as there is room, until the game begins anew or the page is loaded again. An answer that never came isn't among them.
 - An answer that is too long, has stage directions, an address or a forbidden word, or falls out of its role is thrown away and asked for once more, and then the written line is said. No filter finds everything: what may never happen must not hang on it.
 
 **What a person has to do, and no agent for them:** it is their key and their money. An agent asks before it runs `orc talk try --yes` or `orc talk limit`, shows the two sums that `orc talk try` names, the usual one and the very worst, and waits for the answer. It never gives that yes by itself.

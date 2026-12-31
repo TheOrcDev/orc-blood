@@ -10,7 +10,7 @@ const MINUTE = 20;
 /** Questions that may be under way at once. */
 const ONCE = 4;
 /** Lines of a talk that a person has in mind, and people and visits whose talks are kept. */
-const MIND = 3, TALKS = 64;
+const MIND = 8, TALKS = 64;
 const NAME = /^[A-Za-z0-9_.]{1,64}$/, VISIT = /^[a-z0-9]{8,40}$/;
 
 /** `settings`: { voice, reserve }. `cards()` gives { cards } as they are now. `purse`, `keysOf(gateway, id)`, `knownVoices()`: see purse.mjs. */
@@ -53,13 +53,18 @@ export class Door {
     if (!f) return { why: 'form' };
     if (this.shut) return { why: 'limit' };
     if (this.under >= ONCE || this.often()) return { why: 'often' };
-    const past = this.mind(`${f.visit} ${f.who}`), told = prompt(f.card, f.its, { said: f.said, knows: f.knows, past });
+    const past = this.mind(`${f.visit} ${f.who}`), of = (n) => prompt(f.card, f.its, { said: f.said, knows: f.knows, past: n ? past.slice(-n) : [] });
+    // what was said longest ago is forgotten first
+    let known = past.length, told = of(known);
+    while (known && tooMuch(told)) told = of(known -= 1);
     if (tooMuch(told)) return { why: 'card' };
     this.under += 1;
     let r;
     try { r = await this.speak(told, f, stop); } finally { this.under -= 1; }
-    // what the person said, or what their written line said for them: the page heard one of the two
-    past.push({ said: f.said, answer: r.text ?? f.its.express });
+    // What the person said, or what their written line said for them: the page heard one of the two. What was typed has no written line, so without an
+    // answer it was never said; and what the player walked away from wasn't either. It is paid for all the same.
+    const answer = r.text ?? f.its.express;
+    if (answer && !stop?.aborted) past.push({ said: f.said, answer });
     if (past.length > MIND) past.shift();
     return r;
   }

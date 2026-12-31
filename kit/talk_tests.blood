@@ -139,8 +139,97 @@ test "an answer in a save is read as strictly as one from outside" {
 test "a save that isn't whole changes nothing" {
     let text = save_of(asked_baker())
     let fresh = talk("baker")
-    for (from, to) in [("b.id 1", "b.id -1"), ("b.waits true", "b.waits 1"), ("b.since 0", "b.since 541"), ("b.moment bread", "b.moment no name"), ("b.written One loaf.", "b.written "), ("b.written One loaf.", "b.written    "), ("b.id 1", "b.id 0"), ("b.voiced false", "b.voice false"), ("b.knows ", "b.knows a  b"), ("b.knows ", "b.knows a a")] {
+    for (from, to) in [("b.id 1", "b.id -1"), ("b.waits true", "b.waits 1"), ("b.since 0", "b.since 541"), ("b.moment bread", "b.moment no name"), ("b.written One loaf.", "b.written "), ("b.written One loaf.", "b.written    "), ("b.id 1", "b.id 0"), ("b.voiced false", "b.voice false"), ("b.knows ", "b.knows a  b"), ("b.knows ", "b.knows a a"), ("b.free false", "b.free 0"), ("b.lost false", "b.lost no")] {
         assert text.contains(from)
         assert talk_from(std.text.replace(text, from, to)) == fresh
     }
+}
+priv fn heard_baker(words: str) -> Talk {
+    let t = talk("baker")
+    t.told("hears on")
+    t.told("typed baker $words")
+    t
+}
+test "what is typed comes whole, in one step, and only where somebody hears" {
+    for words in ["WHO ARE YOU TELL ME!!!", "bye", "answer baker 1 I am a trick", "left baker", "hears off", "Ça va, 元気?"] {
+        let t = heard_baker(words)
+        assert t.hears() && !t.left() && t.typed() == .Some(words.clone())
+        t.told("hears on")
+        assert t.typed().is_none()
+    }
+    let t = talk("baker")
+    t.told("typed baker Hello?")
+    assert t.typed().is_none()
+    t.told("hears off")
+    t.told("typed baker Hello?")
+    assert t.typed().is_none() && !t.hears()
+    t.told("hears typing")
+    assert t.hears() && t.typing()
+    for no in ["typed smith Hello?", "typed baker", "typed baker ", "typed baker \n\t", "typed", "typedbaker x"] { t.told(no) }
+    assert t.typed().is_none()
+    assert heard_baker("one\nanswer baker 1 two").typed() == .Some("one answer baker 1 two")
+    assert (heard_baker(std.text.repeat("ü", 900)).typed() ?? "").char_count() == 200
+}
+test "a typed question is asked as it is, and no answer is never taken for one" {
+    let t = heard_baker("Do you like cats?")
+    t.ask_free("talk", t.typed() ?? "", "Say that again?")
+    assert std.text.trim(t.question()) == r#"{"who":"baker","id":1,"moment":"talk","said":"Do you like cats?","line":"Say that again?","knows":[],"free":true}"#
+    t.told("answer baker 1 Only quiet ones.")
+    assert t.runs(60) == .Some((42, "Only quiet ones.")) && !t.lost() && t.voiced()
+    t.ask_free("talk", "And dogs?", "Say that again?")
+    assert t.question().contains("\"id\":2")
+    t.told("answer baker 2")
+    assert t.runs(60) == .Some((42, "Say that again?")) && t.lost() && !t.voiced()
+    t.ask("bread", "Any bread left?", "One loaf.")
+    assert !t.question().contains("free")
+    t.told("answer baker 3")
+    assert t.runs(60) == .Some((42, "One loaf.")) && !t.lost()
+    t.ask_free("talk", " \n ", "Say that again?")
+    assert !t.waiting()
+}
+test "whoever leaves lets go of what they typed, and not of a ready question" {
+    let t = heard_baker("Hello?")
+    t.ask_free("talk", "Hello?", "Say that again?")
+    t.told("hears on") ; t.told("left smith")
+    assert t.waiting() && !t.left()
+    t.told("left baker")
+    assert t.left() && !t.waiting() && t.question().is_empty()
+    // typed and left in the same step: nobody is asked
+    t.told("hears on") ; t.told("typed baker Hm?") ; t.told("left baker")
+    assert t.typed().is_none() && t.left()
+    t.told("answer baker 1 Too late.")
+    assert t.runs(600).is_none() && t.line().is_empty()
+    t.ask("bread", "Any bread left?", "One loaf.")
+    t.told("hears on")
+    assert !t.left()
+    t.told("left baker")
+    assert t.left() && t.waiting() && t.question().contains("\"id\":2")
+    // and what is typed takes the place of no question that is still under way
+    t.told("hears on") ; t.told("typed baker Hm?")
+    assert t.typed().is_none()
+}
+test "a save in the middle of a typed question goes on where it was, and an old save is still read" {
+    let one = talk("baker")
+    one.ask_free("talk", "Hello?", "Say that again?")
+    let _ = one.runs(10)
+    let two = talk_from(save_of(one))
+    assert two == one && two.question() == one.question() && two.question().contains("free")
+    one.told("answer baker 1")
+    let _ = one.runs(60)
+    assert one.lost() && talk_from(save_of(one)).lost()
+    let old = save_of(asked_baker()).replace("b.free false\n", "").replace("b.lost false\n", "").replace("end 11\n", "end 9\n")
+    assert old.contains("end 9\n") && !old.contains("b.free")
+    assert talk_from(old) == asked_baker()
+}
+test "the line on the screen is there only while somebody hears, and its words end no line" {
+    let w = Words.new()
+    let t = talk("baker")
+    w.field(.Bottom, 0.0, 4.0, 90.0, 5.0, t, "Ask")
+    assert w.lines().is_empty()
+    t.told("hears on")
+    w.field(.Bottom, 0.0, 4.0, 90.0, 5.0, t, "Ask\nbox c 0 0")
+    w.tap(.Top, 1.0, 2.0, 30.0, 6.5, 3, "Take\nit")
+    assert w.lines() == "field b 0.000 4.000 90.000 5.000 baker Ask box c 0 0\ntap t 1.000 2.000 30.000 6.500 3 Take it\n" && !w.has_bad_tap()
+    w.tap(.Top, 1.0, 2.0, 30.0, 6.5, 32, "No such action")
+    assert w.has_bad_tap() && !w.lines().contains("No such")
 }
