@@ -12,6 +12,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 - Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
 - `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
+- In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
+- `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens. Words and boxes stay clear.
+- Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces.
+- `s.muffle(.Sfx, 650.0)` cuts high frequencies on one channel for this step, in play and in films. Leave it out to hear the full range again.
+- `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
+- `Picture.screen` shows another camera on a monitor in the world.
 
 ### Mended
 

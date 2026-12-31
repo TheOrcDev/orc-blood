@@ -14,7 +14,7 @@ priv const WEAR_BYTES: u32 = 96
 /// More than this many parts of worn things are drawn as they were made.
 priv const MOST_WORN: u32 = 4096
 
-struct WearRoom { made: bool = false, room: u32 = 0, count: u32 = 0 }
+struct WearRoom { made: bool = false, room: u32 = 0, count: u32 = 0, target_groups: u64 = 0 }
 
 /// What a material's name says to wear. Hide and tusk have no pattern of their own, and burn unlike wood.
 fn wear_stuff(name: str) -> u32 {
@@ -39,7 +39,7 @@ priv const WEAR_CHANGES: [(str, str); 5] = [
 ]
 priv const WEAR_HIGH: str = r#"  let wear = wears[p.wear];
   let up_here = vec3f(p.side_x.y, p.side_y.y, p.side_z.y);
-  let to_eye = normalize(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, in_mirror), 0.0) - p.place);
+  let to_eye = normalize(eye - p.place);
   let even_n = normalize(p.normal);
   let even_side = vec3f(dot(even_n, p.side_x), dot(even_n, p.side_y), dot(even_n, p.side_z));
   // how much of an edge it is. The softened normal leans away from the triangle's own towards each edge, evenly over all triangles of a flat
@@ -94,11 +94,18 @@ fn Painter.send_wears(mut p: Painter, rows: [u8]) {
     if rows.is_empty() { return }
     p.wear_pipelines()
     if p.wear_room.count > p.wear_room.room {
+        for i in 0..p.wear_room.target_groups { p.out.free(p.targets[i].id + 6) }
+        p.wear_room.target_groups = 0
         if p.wear_room.room > 0 { for id in [WEAR_GROUP, WEAR_MIRROR_GROUP, WEARS] { p.out.free(id) } }
         p.wear_room.room = std.num.max(p.wear_room.count * 3 / 2, 16)
         p.out.buffer(WEARS, (p.wear_room.room * WEAR_BYTES).to_u64(), render.STORAGE)
         for (id, frame) in [(WEAR_GROUP, FRAME), (WEAR_MIRROR_GROUP, MIRROR_FRAME)] { p.out.group(id, WEAR_LAYOUT, [(.Uniform, frame), (.Storage, WEARS)]) }
     }
+    for i in p.wear_room.target_groups..p.targets.len() {
+        let id = p.targets[i].id
+        p.out.group(id + 6, WEAR_LAYOUT, [(.Uniform, id + 3), (.Storage, WEARS)])
+    }
+    p.wear_room.target_groups = p.targets.len()
     p.out.write_buffer(WEARS, 0, rows)
 }
 /// One row, as `Wear` in wear.wgsl. False: a number in it is none, and nothing was written.
@@ -120,12 +127,12 @@ fn wear_bytes(mut b: std.bytes.Bytes, t: kit.Thing, stuff: u32) -> bool {
 /// Glass and cutouts have shaders of their own.
 fn Painter.takes_wear(p: Painter, mesh: u64) -> bool { !p.glassy[mesh] && p.cuts[mesh].is_none() }
 /// One draw with the rows beside the frame. The next one gets the frame alone back.
-fn Painter.draw_worn(mut p: Painter, d: Draw, in_mirror: bool) -> u32 {
+fn Painter.draw_worn(mut p: Painter, d: Draw, alone: bool, frame: u32, wear: u32) -> u32 {
     let m = d.mesh.to_u64()
-    p.out.use_pipeline(WEAR_PIPELINES + if in_mirror { 2 } else { 0 } + if p.both[m] { 1 } else { 0 })
-    p.out.use_group(0, if in_mirror { WEAR_MIRROR_GROUP } else { WEAR_GROUP })
+    p.out.use_pipeline(WEAR_PIPELINES + if alone { 2 } else { 0 } + if p.both[m] { 1 } else { 0 })
+    p.out.use_group(0, wear)
     p.out.use_group(2, if p.sets_of[m] is .Some(set) { p.sets[set].group } else { NO_PICTURES })
     p.mesh_draw(d.mesh, d.count, d.first)
-    p.out.use_group(0, if in_mirror { MIRROR_FRAME_GROUP } else { FRAME_GROUP })
+    p.out.use_group(0, frame)
     0
 }
