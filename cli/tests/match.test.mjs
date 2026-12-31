@@ -111,6 +111,10 @@ test('match: the proposals fit together: each setting gets one, the sky is meant
   assert.ok(!dusk.differences.some((d) => d.settings.some((s) => s.name === 'p.sun_color' && /^brighter/.test(s.how))));
   // From a blue sky to an orange one: the way doesn't lead over green.
   const evening = compare({}, { sky: [0.9, 0.35, 0.08], horizon: [1, 0.5, 0.12], seed: 5 }, look).differences.find((d) => d.what === 'warmth of the sky').settings;
+  // What is further off goes first: high up or low down.
+  const firstOf = (other) => compare({}, { ...other, seed: 5 }, look).differences.find((d) => d.what === 'warmth of the sky').settings[0].name;
+  assert.equal(firstOf({ sky: [0.8, 0.35, 0.1] }), 'p.sky');
+  assert.equal(firstOf({ horizon: [1, 0.4, 0.08] }), 'p.horizon');
   for (const name of ['p.sky', 'p.horizon']) { const [red, green, blue] = parts(Number(evening.find((s) => s.name === name).try)); assert.ok(red > green && green > blue, `${name} ${[red, green, blue]}`); }
   for (const other of [{ sun: [0.4, 0.6, 1.2], sky: [0.7, 0.5, 0.2] }, { exposure: 0.4, sky: [0.6, 0.3, 0.1], shade: 0.7 }, { haze: 0.6, sun: [1.4, 0.7, 0.2] }]) {
     const tries = new Map();

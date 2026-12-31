@@ -182,7 +182,7 @@ export function differences(game, target, look = null) {
   ]);
   const [gb, tb] = [as(g.steps[5]), t.steps[5]];
   add('contrast', 'the brightest tenth', SPAN.lights, gb, tb, `Your lit parts stand out ${gb < tb ? 'less' : 'more'} once the brightness is even`, [
-    dark ? set('the lamps\' `bright`', gb < tb ? 'up, and fewer of them' : 'down') : both ? everywhere(gb < tb ? 'then the lit parts stand out more' : 'then the lit parts stand out less') : gb < tb && look?.sunColor && Math.max(...lightsOf(look.sunColor)) > 0.95 ? set('p.shade', 'down, for the sun is at its brightest; then p.exposure up a little', shade, r2(Math.max(0.02, shade * 0.6))) : set('p.sun_color', gb < tb ? 'brighter, with p.shade down: more sun against less sky light' : 'darker, with p.shade up: less sun against more sky light', look?.sunColor && hex(lightsOf(look.sunColor))),
+    dark ? set('the lamps\' `bright`', `${gb < tb ? 'up' : 'down'}, about ${r2(Math.min(3, Math.max(0.33, lightOf(tb) / Math.max(0.001, lightOf(gb)))))} times what it is${gb < tb ? ', and fewer of them' : ''}`) : both ? everywhere(gb < tb ? 'then the lit parts stand out more' : 'then the lit parts stand out less') : gb < tb && look?.sunColor && Math.max(...lightsOf(look.sunColor)) > 0.95 ? set('p.shade', 'down, for the sun is at its brightest; then p.exposure up a little', shade, r2(Math.max(0.02, shade * 0.6))) : set('p.sun_color', gb < tb ? 'brighter, with p.shade down: more sun against less sky light' : 'darker, with p.shade up: less sun against more sky light', look?.sunColor && hex(lightsOf(look.sunColor))),
   ]);
   /** A colour setting moved by as much as the light on the picture differs. `keep`: as bright as it was, for a sun or a lamp; if not, `already` is what the
    *  new exposure does. From a blue to an orange no ratio leads, it would end in green: the further apart the two are, the more the target's own hue counts. */
@@ -220,6 +220,9 @@ export function differences(game, target, look = null) {
     const settings = painted ? [set('p.painted', ds < 0 ? '`bright` up' : '`bright` down')] : [
       set('p.horizon', `the sky low down, the far haze and some light on everything${fresh}`, now(look?.horizon), toward(look?.horizon, G.low, T.low, false, lit)),
       set('p.sky', `the sky high up${fresh}`, now(look?.sky), toward(look?.sky, G.high, T.high, false, lit))];
+    // The part of the sky that is further off goes first.
+    const gap = (a, b) => Math.hypot(a.light - b.light, a.warmth - b.warmth, a.tint - b.tint);
+    if (!painted && gap(G.high, T.high) > gap(G.low, T.low)) settings.reverse();
     // Clouds are what makes a sky grey: a colour of its own would only be mixed into them.
     const grey = (a, b) => a.sky.colour < 10 && b.sky.colour > a.sky.colour + 8, clouded = painted || !(grey(T, G) || grey(G, T)) ? [] : [set('p.clouds', grey(T, G) ? 'more, the sky of the target is grey' : 'fewer, the sky of the target is no grey one', look?.clouds, look ? r2(Math.min(1, Math.max(0, look.clouds + (grey(T, G) ? 0.4 : -0.4)))) : null)];
     add('brightness of the sky', 'the sky', SPAN.skyLight, G.sky.light, T.sky.light, `Your sky is ${ds < 0 ? 'darker' : 'brighter'}`, settings);
@@ -279,8 +282,8 @@ export function matchLines(m) {
     lines.push(`  ${n + 1}. ${d.says}: ${d.what} ${signed(d)} in the target (${d.area}), ${d.off} times what is near`);
     for (const [k, s] of d.settings.entries()) lines.push(`     ${k ? 'or ' : 'try'} ${s.name} ${s.how}${s.now !== undefined ? ` (now ${s.now}${s.try !== undefined ? `, try ${s.try}` : ''})` : ''}${s.after ? `; ${s.after} moves it first` : ''}`);
   }
-  if (over.length > 6) lines.push(`  and ${over.length - 6} smaller ones: --json has all`);
-  const good = m.differences.filter((d) => d.off <= 1).map((d) => d.what);
+  if (over.length > 6) lines.push(`  and smaller: ${over.slice(6).map((d) => `${d.what} ${signed(d)}`).join(', ')}`);
+  const good = m.differences.filter((d) => d.off <= 1).map((d) => (d.off > 0.5 ? `${d.what} (${signed(d)})` : d.what));
   if (good.length) lines.push(`  near already: ${good.join(', ')}`);
   for (const n of m.notes) lines.push(`  ${n}`);
   lines.push(m.near ? '  It compares mood, not content. Now look at the picture: whether it looks good, only an eye can say.' : '  Change the first one or two, look at the picture, and run it again: one setting moves several of these.');
