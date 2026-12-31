@@ -18,8 +18,10 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `door.blood` | Hinged doors | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open` |
 | `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
+| `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
+| `stance.blood` | Crouch, crawl and squeeze through gaps | `kit.Posture`, `kit.Stance`, `kit.stance()`, `stance.fits`, `stance.fits_on`, `stance.step`, `stance.step_on`, `stance.eye_high()` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
@@ -35,7 +37,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, `p.wind.at(ears, p.time)` |
 | `clouds.blood` | Shadows of clouds that drift over the land | `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })` |
 | `painted.blood` | A painted sky that the game brings | `kit.about("Meadow").sky("evening.jpg")`, `p.painted.yaw = kit.yaw_of(p.sun)` |
-| `shots.blood` | Camera shot queue with cut or glide, a smooth path through all keys and jump-free hand-back | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.seen(cam, p.between, p.calm)` |
+| `shots.blood` | Cuts, glides, looking around and chasing a moving target | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.step_looking(cam, anchor, look_x, look_y)`, `director.chase(name, eye, target, lens, land_steps)`, `director.skip(20)`, `director.seen(cam, p.between, p.calm)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))`, `p.label(at, 3.0, gold, "Chest")`. For a lamp on a ship, `ship.point(socket)` stretches the local point by the ship's size, turns it and adds the ship's place. On a held thing the result is relative to the joint. |
 | `panel3d.blood` | Buttons on a sign | `kit.Panel3d`, `kit.PanelHit`, `kit.PanelButton`, `kit.panel3d(at, turn, wide, high)`, `panel.button`, `panel.set_label`, `panel.set_enabled`, `panel.hit`, `panel.step`, `panel.draw` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
@@ -170,6 +172,19 @@ They press on as long as that brings them nearer, then stand, and go again when 
 `from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
 
 The map samples the ground every half metre (down to a quarter for narrow walkers). A place needs 1.6 m of headroom. It keeps up to four floors per cell, the lowest first. A gap or a ledge finer than a cell can escape it. Keep using the walker's collisions. It looks at up to 4096 cells each way round the middle of the level, in patches of 16 by 16 as they come into reach.
+
+## Changing posture
+
+Start with `kit.stance()`. Before walking choose `.Stand`, `.Crouch`, `.Crawl` or `.Squeeze`. Use the resulting speed and height, even if the change was blocked.
+
+```blood
+let pace = stance.step(mut hero, want, level)
+hero.steer.speed = 6.0 * pace
+hero.step(wish, jump && stance.now == .Stand, held, level)
+eyes.high = stance.eye_high()
+```
+
+Use `step_on` with the same ground as the walker. A wider posture can move the walker a little away from a wall or up a slope. A crawler may get as far as a crouch under a low ceiling. In that case `stance.blocked` stays true.
 
 ## Ground and cover
 
@@ -316,6 +331,19 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
 
+## Fire and electricity
+
+Start with `kit.spread()`. Add up to 256 solids with `field.add(.Flammable, crate, 4.0)` (four seconds of fuel), `.Water` or `.Metal`. Keep the returned ids. A full field or bad bounds give `.None`. Removed nodes keep their slots with `active` false. So 256 is the most over the whole life of a field: start a new one with each level, and leave out of it what comes and goes all the time.
+
+```blood
+if spark { let _ = field.ignite(wood) }
+if live { let _ = field.charge(pool, 1) }
+let burnt = field.step()
+if field.shocked_at(feet) { hurt = true }
+```
+
+Fire takes `ignite_time` seconds to catch. Water puts it out. Electricity crosses all connected water and metal in one step. The default gap is 0.25 m. Use the burnt ids to clear obstacles.
+
 ## Timed effects
 
 Keep `fx: kit.Statuses` in the game, starting with `kit.statuses()`. In each step:
@@ -415,6 +443,12 @@ for c in crates {
 - `h.hits` is for sound and dust: what struck what (`kit.HEAP_FLOOR` is the floor), where, how fast and how hard. `h.presses()` tells what weighs on what, `h.ray(from, way, most)` which part a shot meets.
 - Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
 - A slab that leans less than two degrees past its edge may fall asleep there.
+
+## Looking around during a shot
+
+Set `look_yaw_limit` and `look_tilt_limit` on a shot in radians before playing it. Use `director.step_looking(cam, anchor, i.now.look_x, i.now.look_y)` in place of `step`. Positive input looks right and up.
+
+To follow a moving point call `director.chase("ride", eye, target, 45.0, 20)` instead each step. Keep the same name for a smooth move. When the ride is over go on with `step`: the camera glides back over the last number, here 20 steps. `director.skip(0)` cuts back at once. In both cases draw with `director.seen(cam, p.between, p.calm)`.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
@@ -633,6 +667,7 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 **What these two cost:** a wet floor paints all that stands on it a second time at half the size, and beams look for the sun many times for every fourth pixel. Together they can take a large part of a picture's time, most on a slow graphics card. So use them where they are seen, and not in every scene.
 
 **Memory in steady play:** a picture asks the memory for a fixed number of short lists, about 120 in a plain scene, however many things stand in it and however long somebody plays. It isn't none, and a test in `kit/plain` holds the limit. What your own `step` and `draw` ask for comes on top: a text put together for `p.words` is one request each, and a list that `step` only adds to grows until the game runs out of memory. Take out what is over.
+**Electric arcs.** `p.arc(g.seed, "wire", a, b, kit.Arc { forks: 2 })` joins two places with sparks. Set `rate` to zero to keep one shape. With `p.calm` there are at most two shapes a second. If bolts fill a large part of the picture, set `rate` to 3 or less. The game decides what gets a shock.
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
