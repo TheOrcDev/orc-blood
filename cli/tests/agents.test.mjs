@@ -69,7 +69,7 @@ test('the skill bundles references and examples, every link resolves, no file is
 });
 
 const missingTools = ['blood', 'llvm'].filter((p) => wrong(p));
-for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-sound'], ['talking-person', 'talking-person']]) test(`the bundled skill example ${example} compiles and its ${its}.play passes`, { skip: missingTools.length ? `needs orc doctor --install (${missingTools.join(', ')})` : false }, () => {
+for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-sound'], ['talking-person', 'talking-person'], ['door-key-person', 'door-key-person']]) test(`the bundled skill example ${example} compiles and its ${its}.play passes`, { skip: missingTools.length ? `needs orc doctor --install (${missingTools.join(', ')})` : false }, () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-skill-example-'));
   try {
     const mk = spawnSync(process.execPath, [ORC, 'new', at, '--from', 'space', '--json'], { cwd: repo, encoding: 'utf8' });
