@@ -34,3 +34,36 @@ test "press keeps signed travel, picks up before pulling and cancels on pause" {
     assert p.step(first, 1, std.f32.NAN).is_empty()
     assert p.step(first, 99).is_empty()
 }
+
+test "press can leave a tap alone while walking and looking round" {
+    let p = Press { after: 10, slack: 0.4 }
+    let first = Input { now: Moves { held: 1, look_x: degrees(120.0) / 60.0 } }
+    let down = Input { before: 1, ..first }
+    let up = Input { before: 1 }
+    for steps in [9u32, 10] {
+        assert p.step(first, 0, first.now.look_x).is_empty()
+        for _ in 1..9u32 { assert p.step(down, 0, down.now.look_x).is_empty() }
+        if steps == 9 { assert p.step(up, 0) == [PressEvent.Tap] }
+        else {
+            let events = p.step(down, 0, down.now.look_x)
+            assert events.len() == 2 && events[0] == PressEvent.Hold
+            assert p.step(up, 0) == [PressEvent.LetGo]
+        }
+    }
+    p.after = 0
+    assert p.step(first, 0) == [PressEvent.Hold]
+    assert p.step(up, 0) == [PressEvent.LetGo]
+    p.after = 4294967295
+    p.slack = 3.3e38
+    assert p.step(first, 0, 3.0e38).is_empty()
+    assert p.step(down, 0, 3.0e38).is_empty()
+    assert p.step(up, 0).is_empty()
+    for slack in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        p.slack = slack
+        assert p.step(first, 0).is_empty()
+        if !slack.is_finite() { assert p.step(down, 0, 0.001).is_empty() }
+        let events = p.step(down, 0, if slack.is_finite() { 0.001 } else { 0.01 })
+        assert events.len() == 2 && events[0] == PressEvent.Hold
+        assert p.step(up, 0) == [PressEvent.LetGo]
+    }
+}
