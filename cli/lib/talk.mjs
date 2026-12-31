@@ -57,7 +57,7 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
   const usual = plans.reduce((n, p) => n + p.usual, 0), most = plans.reduce((n, p) => n + p.most, 0), told = [
     ...plans.map((p) => `${p.v.name}: ${p.price[0]} dollars for a million tokens in, ${p.price[1]} out (${p.from})`),
     ...(plans.length ? [`Trying costs about ${money(usual)}. At the very worst ${money(most)}, if a model minds no limit at all; then it is refused.${spent + most > limit ? ` That worst case alone could go past your limit of ${limit} dollars for today: only a yes to this allows it.` : ''}`] : []),
-    `Then this game may speak with ${paid.map((v) => v.name).join(' and ')} on this computer, for at most ${limit} dollars a day with all your games together (${spent.toFixed(4)} today so far). What a player types goes to that gateway.`];
+    `Then this game may speak with ${paid.map((v) => v.name).join(' and ')} on this computer, for at most ${limit} dollars a day with all your games together (${spent.toFixed(4)} counted today so far). What a player types goes to that gateway.`];
   if (plans.length && spent + usual > limit) throw stopped(`today's limit of ${limit} dollars leaves no room for it`, 'Tomorrow there is room again, or: orc talk limit DOLLARS');
   if (!named.yes) {
     const ask = { verdict: 'void', lines: told, usual, most, problems: [{ where: 'orc talk try', what: 'nobody said yes, so nothing was asked and nothing spent', fix: 'Show both sums to the person whose key and money it is. Only when they have said yes to them: orc talk try --yes. That yes is never an agent\'s own.' }] };
@@ -67,7 +67,7 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
   }
   const lines = named.yes || !input.isTTY ? told : [], tried = [];
   /** What the book has now, with all that was booked, and what follows from it. */
-  const booked = () => { const sum = purse.spent(); return { booked: Number((sum - spent).toFixed(6)), today: Number(sum.toFixed(6)), limit, line: `Your book has ${sum.toFixed(4)} of ${limit} dollars for today now, ${(sum - spent).toFixed(4)} of them booked since this trial began.${sum >= limit ? ' That is your limit or more: no voice that costs money is asked any more today.' : ''}` }; };
+  const booked = () => { const sum = purse.spent(); return { booked: Number((sum - spent).toFixed(6)), today: Number(sum.toFixed(6)), limit, line: `Your book has ${sum.toFixed(4)} of ${limit} dollars for today now, ${(sum - spent).toFixed(4)} of them since this trial began. That is the dearest each question could have been; what you really pay is less.${sum >= limit ? ' That is your limit or more: no voice that costs money is asked any more today.' : ''}` }; };
   for (const { v, ...p } of plans) {
     const r = await tryVoice(v, keysOf(v, v.id, folder), p, { take: (d) => purse.take(d), more: (d) => purse.more(d) });
     if (!r.ok) { const { line, ...now } = booked(); return { verdict: 'fail', lines: [...lines, line], ...now, problems: [{ where: v.name, what: `it can't speak: ${WHYS[r.why]}`, fix: r.why === 'key' ? `Look at the key at the gateway, and run: orc talk key ${v.id}` : r.why === 'limit' || r.why === 'refused' ? 'Take another model.' : r.why === 'dear' ? 'Look at the gateway\'s own page for the price, and write: orc talk try --price IN,OUT' : r.why === 'day' ? 'Tomorrow there is room again, or: orc talk limit DOLLARS' : 'Try again a little later.' }] }; }
@@ -141,7 +141,7 @@ export async function talk(argv, more = {}) {
   const { voice, reserve } = v.settings;
   return {
     verdict: all.length ? 'fail' : 'pass', problems: all, voice, ...(reserve && { reserve }), ready: v.ready || voice === 'pretend', people, ...(spent !== null && { spent: Number(spent.toFixed(4)), limit }), hints: v.missing.map((m) => ({ where: voice, ...m })),
-    lines: [voice === 'pretend' ? 'The voice only pretends: no key, no net, no cost.' : `Voice: ${voice}${reserve ? `, and ${reserve} when it can't` : ''}. ${v.ready ? 'It may speak in orc open.' : 'It doesn\'t speak yet, and orc open pretends.'}`, `Cards in talk/: ${people.join(', ') || 'none'}`, ...(spent === null ? [] : [`Spent on voices today, all games together: ${spent.toFixed(4)} of ${limit} dollars`])],
+    lines: [voice === 'pretend' ? 'The voice only pretends: no key, no net, no cost.' : `Voice: ${voice}${reserve ? `, and ${reserve} when it can't` : ''}. ${v.ready ? 'It may speak in orc open.' : 'It doesn\'t speak yet, and orc open pretends.'}`, `Cards in talk/: ${people.join(', ') || 'none'}`, ...(spent === null ? [] : [`Counted for voices today, all games together: ${spent.toFixed(4)} of ${limit} dollars. Each answer counts as the dearest that it could have been, so you really pay less.`])],
     unchecked: voice === 'pretend' ? ['how a real voice would sound'] : ['whether the key is still good, and what the voice says: orc open shows it'],
   };
 }

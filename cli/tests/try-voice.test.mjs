@@ -88,7 +88,8 @@ test('a model that minds no limit is refused after its first answer, and within 
 test('an answer that is dearer than its length allows ends the trial at once, and all of it is written down', async (t) => {
   const over = [], g = await standIn(t, () => [200, { choices: [{ message: { content: 'Morning.' } }], usage: { prompt_tokens: 100, completion_tokens: 15, cost: 0.5 } }]), r = await tryVoice(voiceOf('openrouter/m', g.address), { OPENROUTER_API_KEY: KEY }, PRICE, { more: (d) => { over.push(d); return true; } });
   assert.deepEqual([r.ok, r.why, g.calls(), over.length], [false, 'dear', 1, 1]);
-  assert.ok(over[0] > 0.499 && over[0] < 0.5);
+  // what was booked before it, and what is written down after it, are together what it cost
+  assert.ok(over[0] > 0.49 && over[0] < 0.5 && Math.abs(r.dollars - 0.5) < 1e-9, `${over[0]}`);
 });
 test('each question carries its limit, and a model that runs on is cut off, counted in full, and ends the day', async (t) => {
   const asked = [];
@@ -158,7 +159,9 @@ test('without a yes nothing is asked and nothing spent; with it the game may spe
   const done = await orc(game, mine, g.address, 'talk', 'try', '--yes');
   assert.equal(done.json.verdict, 'pass', done.all);
   assert.equal(g.calls(), 4);
-  assert.ok(new Purse(mine).spent() > 0 && new Purse(mine).spent() < 0.01);
+  // the book keeps the dearest that each question could have been: just what was named as usual before the yes
+  assert.ok(Math.abs(new Purse(mine).spent() - asked.json.usual) < 1e-5, `${new Purse(mine).spent()} and ${asked.json.usual}`);
+  assert.ok(done.json.tried[0].dollars < asked.json.usual && done.json.booked === done.json.today);
   assert.ok(knownVoices(mine)['neon/m'].holds);
   assert.ok(voiceIn(game, { folder: mine }).ready && !voiceIn(other, { folder: mine }).ready);
   // another game with a voice that is known already: no call, only the user's word
