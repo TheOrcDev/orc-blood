@@ -19,7 +19,7 @@
   var cloak = 0u;
   if (index != number) {
     let extra = figure_looks[index + 1u];
-    if (extra.x < 0.999) { cloak = u32(round(extra.x * 65535.0)) << 8u; }
+    if (extra.x < 0.999) { cloak = u32(round(extra.x * 65535.0)) << 10u; }
     for (var i = 0u; i < u32(extra.y); i++) {
       let first = index + 2u + i * 2u;
       let span = figure_looks[first];

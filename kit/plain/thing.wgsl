@@ -425,8 +425,9 @@ fn light_at(p: Point) -> vec4f {
   let turn = select(dither(p.at.xy) * 6.2831853, -1.0, unshaded == 1u);
   var opacity = 1.0;
   var rim = 1.0;
-  if (p.kind.x == SKIN && (p.kind.w >> 8u) != 0u) {
-    opacity = f32(p.kind.w >> 8u) / 65535.0;
+  let cloak = (p.kind.w >> 10u) & 65535u;
+  if (p.kind.x == SKIN && cloak != 0u) {
+    opacity = f32(cloak) / 65535.0;
     rim += pow(1.0 - saturate(abs(dot(s.normal, view))), 3.0) * 0.35 * (1.0 - opacity);
   }
   if (p.surface.y < 0.0) {

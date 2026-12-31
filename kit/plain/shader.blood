@@ -691,7 +691,7 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
   var cloak = 0u;
   if (index != number) {
     let extra = figure_looks[index + 1u];
-    if (extra.x < 0.999) { cloak = u32(round(extra.x * 65535.0)) << 8u; }
+    if (extra.x < 0.999) { cloak = u32(round(extra.x * 65535.0)) << 10u; }
     for (var i = 0u; i < u32(extra.y); i++) {
       let first = index + 2u + i * 2u;
       let span = figure_looks[first];
@@ -2722,8 +2722,9 @@ fn light_at(p: Point) -> vec4f {
   let turn = select(dither(p.at.xy) * 6.2831853, -1.0, unshaded == 1u);
   var opacity = 1.0;
   var rim = 1.0;
-  if (p.kind.x == SKIN && (p.kind.w >> 8u) != 0u) {
-    opacity = f32(p.kind.w >> 8u) / 65535.0;
+  let cloak = (p.kind.w >> 10u) & 65535u;
+  if (p.kind.x == SKIN && cloak != 0u) {
+    opacity = f32(cloak) / 65535.0;
     rim += pow(1.0 - saturate(abs(dot(s.normal, view))), 3.0) * 0.35 * (1.0 - opacity);
   }
   if (p.surface.y < 0.0) {
