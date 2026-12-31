@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
-import { build } from '../lib/project.mjs';
+import { build, onPage } from '../lib/project.mjs';
 import { runPlay } from '../lib/run.mjs';
+import { Stage } from '../lib/stage.mjs';
 import { Game, lacks } from '../web/game.js';
 import { readPlay } from '../web/play.js';
 import { SOON, Talks, VOICES, readAsks } from '../web/voice.js';
@@ -45,6 +46,28 @@ test('a question is asked once, answered once, and let go when it is gone', () =
   t.end();
   assert.equal(stopped.at(-1), 'baker 2');
 });
+test('a question that still stands there after its answer is asked once more, and then the tools say what is wrong', () => {
+  for (const strict of [true, false]) {
+    const g = toy(), begun = [], t = new Talks(g, (a) => { begun.push(a.id); return { answer: () => 'One.' }; }, strict), step = () => { t.before(); t.after(); };
+    g.want = `${ask()}\n`;
+    step(); step();
+    assert.deepEqual([begun, g.got.length], [[1, 1], 1], 'begun anew in that very step');
+    if (strict) assert.throws(step, /baker asks, and the answers don't reach them/); else { step(); step(); }
+    assert.equal(begun.length, 2, 'and never a third time: a real voice costs money');
+    // gone and there again it is a new one
+    if (!strict) { g.want = ''; step(); g.want = `${ask()}\n`; step(); assert.equal(begun.length, 3); }
+  }
+});
+test('an answer that is too long is none, and the written line comes at once', () => {
+  const g = toy(), t = new Talks(g, () => ({ answer: () => `${'ü'.repeat(601)}` }));
+  g.want = `${ask()}\n`;
+  t.after(); t.before();
+  assert.deepEqual(g.got, ['answer baker 1']);
+  // and pretending makes none too long
+  const line = 'a'.repeat(595), one = VOICES.pretend({ line }, g);
+  g.steps = SOON;
+  assert.equal(one.answer(), line);
+});
 test('the pretended voice counts steps and nothing else, and none answers at once', () => {
   const g = toy(), one = VOICES.pretend({ line: 'One.' }, g), none = VOICES.none(), silent = VOICES.silent();
   g.steps = SOON - 1;
@@ -63,17 +86,17 @@ test('a play says who speaks, and an answer of its own needs a silent voice', ()
   assert.deepEqual(p.wrong, []);
   assert.deepEqual([p.voice, p.orders[1].text, p.orders[2].text], ['silent', 'answer baker 2 One  loaf.', 'answer baker 3']);
   assert.equal(readPlay('wait 1\n').voice, 'pretend');
-  for (const [text, what] of [['voice\n', /a voice is pretend, silent or none/], ['voice loud\n', /a voice is/], ['voice constructor\n', /a voice is/], ['wait 1\nvoice silent\n', /comes too late/], ['wait 1\ntell answer baker 2 Hm.\n', /pretended voice would answer, too/], ['voice silent\ntell baker hm\n', /can't read/], ['voice silent\ntell\n', /can't read/]]) assert.match(readPlay(text).wrong[0].what, what, text);
+  for (const [text, what] of [['voice\n', /a voice is pretend, silent or none/], ['voice loud\n', /a voice is/], ['voice constructor\n', /a voice is/], ['wait 1\nvoice silent\n', /comes too late/], ['wait 1\ntell answer baker 2 Hm.\n', /pretended voice would answer, too/], ['voice none\ntell answer baker 2 Hm.\n', /has its answer already/], ['voice silent\ntell baker hm\n', /can't read/], ['voice silent\ntell\n', /can't read/]]) assert.match(readPlay(text).wrong[0].what, what, text);
 });
 
 // --- a real game: see market.mjs ---
 let market = null;
-/** Built once for all of them: { game, module }. */
+/** Built once for all of them: { game, module, bytes }. */
 const made = () => (market ??= (async () => {
   const game = marketIn(at);
   const r = await build(game);
   assert.ok(r.module, JSON.stringify(r.problems));
-  return { game, module: r.module };
+  return { game, module: r.module, bytes: r.bytes };
 })());
 const NAMES = ['bread', 'iron', 'again', 'wrong'];
 const press = (g, name) => g.step({ held: 1 << NAMES.indexOf(name), look: [0, 0], point: [0, 0], wheel: 0 });
@@ -114,6 +137,31 @@ test('begun anew in the middle of a question: an old answer reaches nobody, and 
     press(g, 'iron'); on(g, 70);
     assert.deepEqual([numbers(g).heard, numbers(g).voiced], [10, voice === 'none' ? 0 : 10], voice);
     g.free();
+  }
+});
+test('begun anew with the same question, in the very step in which the old answer comes: it isn\'t waited for in vain', async () => {
+  const { module } = await made();
+  const g = new Game(module), handed = [], tell = g.tell.bind(g);
+  g.tell = (x) => { handed.push(g.steps); tell(x); };
+  press(g, 'bread'); on(g, SOON);
+  assert.deepEqual(handed, []);
+  g.step({ held: 1 << NAMES.indexOf('again') | 1 << NAMES.indexOf('bread'), look: [0, 0], point: [0, 0], wheel: 0 });
+  assert.equal(handed.length, 1, 'the old answer came in this step');
+  on(g, SOON + 10);
+  assert.deepEqual([numbers(g).heard, numbers(g).voiced, numbers(g).waits], [1, 1, false]);
+  g.free();
+});
+test('orc see and orc check play the same play as orc play: its voice goes along to the page', async () => {
+  const { game, bytes } = await made();
+  for (const text of ['voice silent\ntap bread\ntell answer baker 1 Two loaves today.\nwait 90\nexpect letters = 17\nexpect voiced = 1\ntap iron\nwait 90\nexpect waits = true\n', 'voice none\ntap bread\nwait 45\nexpect heard = 1\nexpect voiced = 0\n', 'tap bread\nwait 90\nexpect voiced = 1\nexpect letters = 21\n']) {
+    const p = readPlay(text), stage = await Stage.open(game, bytes, { width: 320, height: 180, seed: 1n, level: 'medium', card: false });
+    try {
+      for (const how of ['start', 'again']) {
+        assert.ok(await stage.do(how, onPage(p)), how);
+        const r = await stage.do('go', 1000);
+        assert.ok(r?.over && r.judged.length && r.judged.every((j) => j.ok), `${how}: ${text}${JSON.stringify(r)}${JSON.stringify(await stage.problems())}`);
+      }
+    } finally { await stage.close(); }
   }
 });
 test('a visitor who comes back in the middle of a question hears its answer', async () => {

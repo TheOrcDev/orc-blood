@@ -394,7 +394,7 @@ pub fn Run.told<G: Game>(mut r: Run<G>, bytes: [u8]) {
 pub fn Run.asks<G: Game>(mut r: Run<G>) -> str {
     let text = r.game.asks()
     if text.is_empty() { return text }
-    for line in text.split("\n") { if line.starts_with("wrong ") { r.note(std.text.replace(line, "wrong ", "")) ; return "" } }
+    for line in text.split("\n") { if line.starts_with("wrong ") { r.note(line[6..line.len()].clone()) ; return "" } }
     text
 }
 /// The first thing that went wrong counts, the others come from it.
