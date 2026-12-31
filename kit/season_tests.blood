@@ -62,10 +62,33 @@ test "a tree that stands alone may shed richly, and one that says nothing sheds 
     let (much, thick) = alone(6.0)
     assert air > 30 && ground > 20
     assert much > air * 4 && much <= 2000
-    assert thick > ground * 3 && thick <= ground * 4 + 40
+    // up to four times: at the edge, where it is thin, a layer that has just begun is a whole patch in both
+    assert thick * 2 > ground * 5 && thick <= ground * 4
     assert alone(0.0) == (0, 0) && alone(std.f32.NAN) == alone(1.0)
+    assert alone(-3.0) == (0, 0) && alone(20.0) == alone(500.0)
     let trees = wood(0.84)
     for t in trees { assert t.rich == 1.0 }
+}
+/// The patches near a tree of a wood at x = 0 that has another one beside it.
+priv fn beside(rich: f32, x: f32) -> u64 {
+    let p = autumn(0.95, 3.0)
+    let trees = [Shed { at: vec3(0.0, 0.0, -12.0), season: 0.95 }, Shed { at: vec3(x, 0.0, -12.0), season: 0.95, rich }]
+    p.leaves_lie(7, trees, LEAF, 2000, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    let n = 0u64
+    for t in p.things { if t.at.x < 1.0 { n += 1 } }
+    n
+}
+test "a rich tree lays its carpet as far as its own leaves go, and one that sheds nothing lays none" {
+    // the other one's last leaves just reach the place that is counted
+    let (none, wood, rich) = (beside(0.0, 10.0), beside(1.0, 10.0), beside(12.0, 10.0))
+    assert none > 20 && wood >= none && rich >= wood && rich < none * 2
+    assert beside(0.0, 0.0) == beside(0.0, 500.0)
+}
+test "however many trees and however rich, never more leaves than asked for" {
+    let p = autumn(0.84, 40.0)
+    p.wind = Wind { strong: 0.0 }
+    p.leaves_fall(7, [Shed { at: vec3(k.to_f32() * 0.5 - 5.0, 0.0, -12.0), season: 0.84, rich: 20.0 } for k in 0..20u32], LEAF, 100, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    assert p.things.len() > 50 && p.things.len() <= 100
 }
 test "nonsense makes no leaves" {
     let p = autumn(0.84, 40.0)

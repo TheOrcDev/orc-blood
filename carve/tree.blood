@@ -327,7 +327,7 @@ priv fn uneven(n: Noise, p: V3, thick: f32) -> f32 {
 }
 
 /// A tube through rows of places and thicknesses. `wet`: it begins in the ground.
-priv fn tube(t: Tree, mut s: Skin, rows: [(V3, f32, f32, f32)], sides: u64, is_foot: bool, tone: V3, lumps: [Lump]) {
+priv fn bark_tube(t: Tree, mut s: Skin, rows: [(V3, f32, f32, f32)], sides: u64, is_foot: bool, tone: V3, lumps: [Lump]) {
     if rows.len() < 2 || sides < 3 { return }
     let n = Noise { seed: t.seed + 23 }
     // metres of bark on one picture: finer on thin wood, where the furrows are small
@@ -422,7 +422,7 @@ priv fn wood(t: Tree, j: [Joint], form: u32) -> Skin {
             k = own.next.to_u64()
         }
         let pale = ramp(0.16, 0.02, j[i].thick)
-        tube(t, mut s, rows, sides, up == NOBODY, blend(t.trunk, t.branch, pale), lumps)
+        bark_tube(t, mut s, rows, sides, up == NOBODY, blend(t.trunk, t.branch, pale), lumps)
     }
     if form < 2 { root_tubes(t, mut s, form) }
     if form == 0 { stubs(t, mut s, j) }
@@ -443,7 +443,7 @@ priv fn stubs(t: Tree, mut s: Skin, j: [Joint]) {
         let (bend, loose) = windy(t, own, own.at)
         let end = own.at.add(way.mul(long)).add(any_way(mut r).mul(long * 0.12))
         let rows: [(V3, f32, f32, f32); 5] = [(own.at, thick * 1.5, bend, loose), (own.at.add(way.mul(own.thick)), thick * 1.35, bend, loose), (own.at.lerp(end, 0.7), thick, bend, loose), (end, thick * 0.80, bend, loose), (end.add(way.mul(thick * 0.25)), 0.004, bend, loose)]
-        tube(t, mut s, rows, 7, false, t.trunk, [])
+        bark_tube(t, mut s, rows, 7, false, t.trunk, [])
     }
 }
 /// How far from its joint a branch comes out of what carries it.
@@ -473,7 +473,7 @@ priv fn root_tubes(t: Tree, mut s: Skin, form: u32) {
             // the trunk's sides turn from +x towards +z, as `other` does in `tube`
             rows.push((at3(b.cos() * d, y, b.sin() * d), round, 0.0, 0.0))
         }
-        tube(t, mut s, rows, if form == 0 { if t.flat { 5u64 } else { 10 } } else { 4 }, false, t.trunk, [])
+        bark_tube(t, mut s, rows, if form == 0 { if t.flat { 5u64 } else { 10 } } else { 4 }, false, t.trunk, [])
     }
 }
 

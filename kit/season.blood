@@ -16,7 +16,7 @@ pub struct Shed {
     pub low: f32 = 3.0
     pub high: f32 = 11.0
     pub season: f32 = 0.5
-    /// How richly it sheds. 1: as one tree of a wood. One that stands alone in a meadow may have 12: so many times the leaves in the air, and up to four
+    /// How richly it sheds. 1: as one tree of a wood. One that stands alone in a meadow may have 12: up to so many times the leaves in the air, and up to four
     /// times the carpet. `many` still holds.
     pub rich: f32 = 1.0
 }
@@ -52,6 +52,7 @@ pub fn Picture.leaves_fall(mut p: Picture, seed: u64, trees: [Shed], leaf: Thing
     let each = (std.num.min(many, MOST_FALLING).to_f32() / all).min(34.0)
     let way = p.wind.way.level().unit_or(RIGHT)
     let blows = p.wind.strong.clamp(0.0, 4.0)
+    let full = p.things.len() + std.num.min(many, MOST_FALLING).to_u64()
     for k in 0..trees.len() {
         let t = trees[k]
         let count = shares[k] * each
@@ -99,6 +100,7 @@ pub fn Picture.leaves_fall(mut p: Picture, seed: u64, trees: [Shed], leaf: Thing
             // it comes and goes small, where nobody looks: in the crown, and among others on the ground
             let size = soft(0.0, 0.35, age) * (1.0 - soft(round - 1.2, round, age)) * r.range_f32(0.8, 1.15) * there
             if size < 0.03 { continue }
+            if p.things.len() >= full { return }
             p.add(Thing { at, turn, size: leaf.size.times(size), casts: false, season: 0.5, ..leaf })
         }
     }
@@ -126,15 +128,19 @@ pub fn Picture.leaves_lie(mut p: Picture, seed: u64, trees: [Shed], litter: Thin
         let d = vec3(x - eye.x, 0.0, z - eye.z)
         let ahead = p.camera.ahead.level()
         if ahead.length() > 0.5 && d.dot(ahead) < -LITTER_SIDE { continue }
-        let (much, rich) = (0.0f32, 0.0f32)
+        // what a wood lays, and what a tree that sheds richly lays on top: each only as far as its own leaves go
+        let (base, extra) = (0.0f32, 0.0f32)
         for t in near {
             let off = vec3(x - t.at.x - lee.x, 0.0, z - t.at.z - lee.z).length() / t.reach.max(0.5)
-            if off < 1.55 { much += lying(t.season) * (1.0 - soft(0.55, 1.55, off)) ; rich = rich.max(richness(t).min(4.0)) }
+            if off < 1.55 {
+                let (w, rich) = (lying(t.season) * (1.0 - soft(0.55, 1.55, off)), richness(t).min(4.0))
+                base += w * rich.min(1.0)
+                extra += w * (rich - 1.0).max(0.0)
+            }
         }
-        much = much.min(1.0) * r.range_f32(0.72, 1.0)
         // three layers in a wood, up to twelve under a tree that sheds richly
-        let layers = 3.0 * rich
-        if much * layers < 0.04 { continue }
+        let much = (base.min(1.0) + extra.min(3.0)) * r.range_f32(0.72, 1.0)
+        if much * 3.0 < 0.04 { continue }
         let h = ground(x, z)
         // it lies along the slope
         let (e, w, n, s) = (ground(x + 0.6, z), ground(x - 0.6, z), ground(x, z + 0.6), ground(x, z - 0.6))
@@ -143,7 +149,7 @@ pub fn Picture.leaves_lie(mut p: Picture, seed: u64, trees: [Shed], litter: Thin
         let lean = if axis.length() > 0.001 { turn_about(axis.unit(), up.dot(UP).clamp(-1.0, 1.0).acos()) } else { Turn {} }
         // over each other, each turned another way
         for layer in 0..12u32 {
-            let there = (much * layers - layer.to_f32()).clamp(0.0, 1.0)
+            let there = (much * 3.0 - layer.to_f32()).clamp(0.0, 1.0)
             let yaw = r.range_f32(0.0, std.f32.TAU)
             if there < 0.04 { break }
             if left == 0 { return }
