@@ -21,7 +21,7 @@ test "whatever has the usual light asks first whether it is painted" {
         assert text.contains("= light_on(s, ") && text.contains("sun_shadow_by(p.place, ") && text.contains("sun_looks(s))")
         assert !text.contains("= sun_shadow(p.place")
     }
-    assert THING_WGSL.contains("if (frame.eye.w < 0.5) { return 1.0; }") && THING_WGSL.contains("if (keep >= 1.0) { return lit(")
+    assert THING_WGSL.contains("if (frame.eye.w < 0.5 || s.metallic < 0.0) { return 1.0; }") && THING_WGSL.contains("if (keep >= 1.0) { return lit(")
     // lamps reach painted things, with their shadows
     let at = THING_WGSL.find("fn brushed(") ?? 0
     assert THING_WGSL[at..].contains("lamp_shadow(i, place, flat_, turn) * side")

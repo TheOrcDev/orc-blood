@@ -2117,10 +2117,10 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
 }
 
-// How much of the usual light a surface keeps with `painted_light`: all of it where it is smooth, wet or metal, none where it is matt.
+// How much of the usual light a surface keeps with `painted_light`: all of it where it is glass, smooth, wet or metal, none where it is matt.
 fn keeps(s: Surface) -> f32 {
-  if (frame.eye.w < 0.5) { return 1.0; }
-  return max(1.0 - smoothstep(0.35, 0.5, s.roughness), smoothstep(0.3, 0.6, abs(s.metallic)));
+  if (frame.eye.w < 0.5 || s.metallic < 0.0) { return 1.0; }
+  return max(1.0 - smoothstep(0.35, 0.5, s.roughness), smoothstep(0.3, 0.6, s.metallic));
 }
 
 // Light as a painter lays it: a warm side, a cool side and a soft edge between them, and nothing that shines.
@@ -2241,7 +2241,7 @@ fn light_at(p: Point) -> vec4f {
   // `n` leans already where a picture has said how
   let even = vec4f(select(n, normalize(p.normal), painted_on), select(0.3, 1.4, kind == GRASS));
   if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
-  else if (!painted_on && frame.right.w > 0.0 && !(frame.eye.w > 0.5 && p.surface.x > 0.5 && abs(p.surface.y) < 0.5)) { n = bumped(n, across, down, by_x, by_y); }
+  else if (!painted_on && frame.right.w > 0.0 && !(frame.eye.w > 0.5 && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5)) { n = bumped(n, across, down, by_x, by_y); }
 
   // the last slope is taken, and the lamps needn't be worked out for what is thrown away
   // mask test
