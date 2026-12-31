@@ -17,6 +17,14 @@ pub trait Game {
     fn crowds() -> Vec<(str, str)> { [] }
     /// Whether its things may look burnt, wet or frozen (`kit.Harm`). As with `figures`, a game that doesn't say so has nothing of it to load.
     fn harms() -> bool { false }
+    /// Whether shapes of its own change while it runs (`Picture.update_mesh`). As with `figures`, a game that doesn't say so has nothing of it to load. ...
+    fn meshes_change() -> bool { false }
+    /// ... The same for marks on whatever is there (`Picture.decal`), ...
+    fn decals() -> bool { false }
+    /// ... for other cameras on monitors (`Picture.screen`), ...
+    fn monitors() -> bool { false }
+    /// ... and for colours and drops over the whole picture (`Picture.filter`).
+    fn filters() -> bool { false }
     /// A new game. `level` is only for the picture: 0 low, 1 medium, 2 high.
     fn start(seed: u64, level: u32) -> Self
     /// 1/60 s of the game. `s` takes what is to be heard: `s.play(.Pass, kit.How {})`. It is empty when a step begins.
@@ -480,6 +488,8 @@ pub fn Run.preview<G: Game>(r: Run<G>, between: f32) -> Picture {
     r.game.draw(mut p)
     p
 }
+/// What a game hears that uses a part and doesn't say so: the part isn't in it then (`Game.decals` and its like).
+priv fn unsaid(what: str, word: str) -> str { "The picture $what, and the game doesn't say that it uses that. Write `fn $word() -> bool { true }` into its `impl kit.Game`." }
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
 pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = r.preview(between)
@@ -495,6 +505,11 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
         p.sweeps.clear()
         p.lines.clear()
     }
+    if G.meshes_change() { r.note(p.mend_meshes()) } else if !p.mesh_updates.is_empty() { r.note(unsaid("changes a shape", "meshes_change")) ; p.mesh_updates.clear() }
+    if G.decals() { r.note(p.mend_decals()) } else if !p.decals.is_empty() { r.note(unsaid("has a mark", "decals")) ; p.decals.clear() }
+    if G.monitors() { r.note(p.mend_screens()) } else if !p.screens.is_empty() { r.note(unsaid("has a monitor", "monitors")) ; p.screens.clear() }
+    if !G.harms() && (p.things.any { t => t.harm.shows() }) { r.note(unsaid("has a thing with `harm`", "harms")) ; for t in mut p.things { t.harm = Harm {} } }
+    if G.filters() { r.note(p.mend_filter()) } else if p.filter.is_some() { r.note(unsaid("has a filter", "filters")) ; p.filter = .None }
     r.camera = p.camera
     r.seen = r.steps + 1
     if r.free is .Some(c) { p.camera = c }
