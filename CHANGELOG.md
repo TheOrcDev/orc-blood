@@ -27,6 +27,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
 - `kit.heard` lowers a sound and takes off its high notes when there is a wall in the way. A door can let some through.
+- `orc see --match TARGET.jpg` says in numbers how far the mood of the game's picture is from a picture that you name, such as a photo or one picture of a film: brightness, shadows, contrast, warmth, colours, sky and what is far away, the biggest difference first, each with the setting that most likely moves it and a value to try. `--json` has all of it under `match`. It compares mood and not content, and it doesn't judge whether the picture looks good. It remembers the first picture of a view in a few numbers, and says LOST when near things have sunk into the dark, lie under haze or have lost their colour, or when the figure hardly stands out: then a readable picture matters more than a nearer one. The target is never copied, uploaded or packed ("A target look" in `engine/docs/looks.md`). For the present values of the settings a game needs the kit of this version; without them the hints only say which way.
+- `orc see --inspect --json` tells the settings of light and air, too, under `inspect.look`.
 
 ### Mended
 
