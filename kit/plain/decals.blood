@@ -1,9 +1,9 @@
 /// Marks laid on the opaque picture before water, glass and sparks.
 namespace plain
 
-priv const DECAL_SHADER: u32 = 250
-priv const DECAL_PIPELINE: u32 = 251
-priv const DECALS: u32 = 252
+priv const DECAL_SHADER: u32 = 270
+priv const DECAL_PIPELINE: u32 = 271
+priv const DECALS: u32 = 272
 priv const DECAL_BYTES: u32 = 128
 priv const MOST_DECALS: u64 = 2048
 
