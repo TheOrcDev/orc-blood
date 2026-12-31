@@ -31,16 +31,16 @@ pub struct Panel3d {
     pub glow: f32 = 1.1
     pub focused: Option<u32> = .None
     priv buttons: Vec<PanelButton> = []
-    priv by_keys: bool = false
+    priv by_ray: bool = false
 }
 
 pub fn panel3d(at: Vec3, turn: Turn, wide: f32, high: f32) -> Panel3d {
     Panel3d { at, turn, wide, high }
 }
 
-/// From the top left, as fractions of the board. Invalid or full returns std.u32.MAX.
+/// From the top left, as fractions of the board. Invalid or full returns std.u32.MAX. A hair over the edge is rounding: seven sevenths are more than 1.
 pub fn Panel3d.button(mut p: Panel3d, x: f32, y: f32, w: f32, h: f32, label: str) -> u32 {
-    if p.buttons.len() >= 32 || !(x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 && y + h <= 1.0) {
+    if p.buttons.len() >= 32 || !(x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0001 && y + h <= 1.0001) {
         return std.u32.MAX
     }
     let id = p.buttons.len().to_u32()
@@ -70,6 +70,8 @@ pub fn Panel3d.hit(p: Panel3d, ray: Ray, reach: f32, solids: [Solid]) -> Option<
     if !p.valid() || !ray.from.is_finite() || !ray.way.is_finite() || !reach.is_finite() || reach <= 0.0 { return .None }
     let turn = p.turn.tidy()
     let normal = turn.apply(vec3(0.0, 0.0, 1.0))
+    // whoever fills in a Ray by hand may have given it any length
+    let ray = Ray { from: ray.from, way: ray.way.unit() }
     let slope = ray.way.dot(normal)
     if slope >= -0.0001 { return .None }
     let far = p.at.minus(ray.from).dot(normal) / slope
@@ -97,7 +99,7 @@ priv fn Panel3d.cycle(p: Panel3d, forward: bool) -> Option<u32> {
 
 pub fn Panel3d.step(mut p: Panel3d, ray: Ray, reach: f32, solids: [Solid], press: bool, prev: bool, next: bool) -> Option<u32> {
     if p.hit(ray, reach, solids) is .Some(h) {
-        p.by_keys = false
+        p.by_ray = true
         p.focused = .None
         for b in p.buttons {
             if b.enabled && h.u >= b.x && h.u <= b.x + b.w && h.v >= b.y && h.v <= b.y + b.h {
@@ -106,10 +108,11 @@ pub fn Panel3d.step(mut p: Panel3d, ray: Ray, reach: f32, solids: [Solid], press
             }
         }
     } else if next != prev {
-        p.by_keys = true
+        p.by_ray = false
         p.focused = p.cycle(next)
-    } else if !p.by_keys {
-        // A missed ray can no longer press the last button it saw.
+    } else if p.by_ray {
+        // A missed ray can no longer press the last button it saw. What the keys or the game chose stays.
+        p.by_ray = false
         p.focused = .None
     }
     if press && p.focused is .Some(id) && id.to_u64() < p.buttons.len() && p.buttons[id.to_u64()].enabled {
