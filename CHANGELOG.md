@@ -20,6 +20,10 @@ For those who change the engine: whoever changes something that a game notices w
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
 - `kit.heard` lowers a sound and takes off its high notes when there is a wall in the way. A door can let some through.
 
+### Mended
+
+- A walker who crouches on a ladder or a rappel stays on it.
+
 ## 0.9.0 (2026-12-31)
 
 ### Breaks
