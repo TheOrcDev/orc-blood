@@ -3,12 +3,8 @@
 //
 // Two things come from here. First what the shape says: how far an edge that stands free is, whether another thing touches here, whether water
 // runs down from above, how high it is above the ground. Then each stuff makes its own of that. All chance comes from the patterns of
-// wear_make.wgsl, looked at in sizes that don't go into each other, so nothing is seen to come again.
-
-// four for each worn thing, then two for each box that touches one (wear_records in wear.blood)
-@group(0) @binding(1) var<storage, read> wears: array<vec4f>;
-@group(0) @binding(2) var patterns: texture_2d_array<f32>;
-@group(0) @binding(3) var pattern_sampler: sampler;
+// wear_make.wgsl, looked at in sizes that don't go into each other and turned another way for each side of each thing, so nothing is seen to
+// come again. How an outline breaks stands in wear_edge.wgsl.
 
 const PLASTER = 16u;
 // How much of the sun comes into a joint or below the edge of a plate.
@@ -17,9 +13,16 @@ var<private> sunk: f32 = 1.0;
 var<private> spot: vec2f;
 var<private> spot_x: vec2f;
 var<private> spot_y: vec2f;
+// How the patterns of this side are turned: cosine and sine.
+var<private> turned: vec2f = vec2f(1.0, 0.0);
+// Strokes, hair cracks, salt and specks of this place, and how much of it is mortar.
+var<private> skin_: vec4f;
+var<private> joint_: f32 = 0.0;
+var<private> cut_: Cut;
 
 fn aging(kind: u32) -> bool { return kind < 7u || kind == CLOTH || kind == LIMESTONE || kind == OLD_STONE || kind == PLASTER; }
-fn seed_of(p: Point) -> i32 { return i32(wears[p.kind.z * 4u + 1u].w); }
+// The game's own number; above it stands one for the size, so that two walls of one seed aren't alike.
+fn seed_of(p: Point) -> i32 { return i32(wears[p.kind.z * 4u + 1u].w) % 1024; }
 
 fn pattern_at(layer: i32, often: vec2f, by: vec2f, moved: vec2f) -> vec4f {
   return textureSampleGrad(patterns, pattern_sampler, (spot + moved) * often + by, layer, spot_x * often, spot_y * often);
@@ -27,7 +30,8 @@ fn pattern_at(layer: i32, often: vec2f, by: vec2f, moved: vec2f) -> vec4f {
 fn pattern(layer: i32, often: vec2f, by: vec2f) -> vec4f { return pattern_at(layer, often, by, vec2f(0.0)); }
 
 // The same, turned by an odd angle: a pattern that comes again beside itself, in line with a wall, is seen at once; askew it isn't.
-fn askew(layer: i32, often: f32, by: vec2f, moved: vec2f, c: f32, s: f32) -> vec4f {
+fn askew(layer: i32, often: f32, by: vec2f, moved: vec2f, c0: f32, s0: f32) -> vec4f {
+  let c = c0 * turned.x - s0 * turned.y; let s = s0 * turned.x + c0 * turned.y;
   let m = mat2x2f(c, s, -s, c) * often;
   return textureSampleGrad(patterns, pattern_sampler, m * (spot + moved) + by, layer, m * spot_x, m * spot_y);
 }
@@ -68,7 +72,7 @@ fn lie_of(p: Point, at: vec3f, h: vec3f, out: vec3f, up: vec3f, u: vec3f, v: vec
     let stands = dot(middle, out) + dot(half, abs(out)) - far_out;
     if (stands < 0.004) { continue; }
     let away = length(max(past, vec3f(0.0)));
-    l.seam = max(l.seam, 1.0 - smoothstep(0.0, 0.16, away));
+    l.seam = max(l.seam, 1.0 - smoothstep(0.0, clamp(stands * 3.0, 0.02, 0.16), away));
     // below something that stands out: water comes down from it, most at its ends
     let gap = dot(middle, up) - dot(half, abs(up)) - high;
     if (steep > 0.0 && gap > -0.004) {
@@ -164,6 +168,7 @@ fn brickwork(clay: vec3f, age: f32, knocks: f32, slant: vec2f, light: vec3f, by:
   let shade = smoothstep(-blur, blur, course(q + light.xy * deep, lost, rag).inside) * light.z * near;
   let under = mixed(side, mortar, down);
   sunk = mix(sunk, sunk * (1.0 - shade * 0.9), (1.0 - on_top) * down);
+  joint_ = 1.0 - on_top;
   return mixed(under, brick, on_top);
 }
 
@@ -187,7 +192,12 @@ fn edged(p: Point, n: vec3f) -> vec3f {
   if (!aging(p.kind.y)) { return worn(p, n); }
   look_round(p);
   if (p.kind.x != BOX) { return worn(p, n); }
-  let h = p.half_size; let b = min(0.014, 0.20 * min(h.x, min(h.y, h.z)));
+  // the mirror's eye is as far below the floor as the camera is above it
+  let way = normalize(p.place - vec3f(0.0, select(0.0, 2.0 * frame.wet.x, frame.wet.z > 1.5), 0.0));
+  let d = vec3f(dot(way, p.side_x), dot(way, p.side_y), dot(way, p.side_z));
+  cut_ = cut_at(p.within, p.half_size, d, face_.u, face_.v, face_.out, p.kind.z, p.kind.y, length(p.place) * 0.0011);
+  if (cut_.hit) { return normalize(p.side_x * cut_.out.x + p.side_y * cut_.out.y + p.side_z * cut_.out.z); }
+  let h = p.half_size; let b = min(0.006, 0.20 * min(h.x, min(h.y, h.z)));
   let bend = sign(p.within) * clamp((abs(p.within) - h + b) / b, vec3f(0.0), vec3f(1.0));
   let own = bend * (abs(face_.out) + face_.u * lie.free.x + face_.v * lie.free.y);
   let turned = p.side_x * own.x + p.side_y * own.y + p.side_z * own.z;
@@ -196,6 +206,7 @@ fn edged(p: Point, n: vec3f) -> vec3f {
   return normalize(mix(n, turned / size, clamp(1.6 - length(p.place) * 0.02, 0.0, 1.0)));
 }
 fn look_round(p: Point) {
+  cut_ = Cut(false, false, 0.0, vec3f(0.0));
   let r = p.kind.z * 4u;
   let list = wears[r + 2u];
   face_ = face_of(p);
@@ -219,7 +230,10 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
   let flat_up = smoothstep(0.60, 0.95, world.y);
   // another part of the patterns for each seed and each side
   let by = three(vec3i(i32(two.w), face_.which, 5)).xy;
-  let near = 1.0 - smoothstep(0.004, 0.016, pixel);
+  let near = 1.0 - smoothstep(0.005, 0.020, pixel);
+  let round_about = by.x * 41.0 + by.y * 17.0;
+  turned = vec2f(cos(round_about), sin(round_about));
+  skin_ = askew(6, 2.22, by.yx + 0.29, vec2f(0.0), 0.988, 0.156);
 
   let n = pattern(0, vec2f(0.137, 0.149), by);
   let g = askew(0, 0.61, by.yx + 0.17, vec2f(0.0), 0.848, 0.530);
@@ -236,42 +250,46 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
   let light = vec3f(vec2f(dot(sun.to_sun.xyz, axis_world(p, u)), dot(sun.to_sun.xyz, axis_world(p, v))) / max(sun_in, 0.18), smoothstep(0.02, 0.10, sun_in));
 
   // what is knocked off at the edges: many small bits, few large ones
-  let brittle = select(1.0, 1.7, kind == STONE || kind == LIMESTONE || kind == OLD_STONE || kind == PLASTER);
-  let bite = (0.0022 + 0.022 * smoothstep(0.50, 0.66, g.x * 0.6 + f.x * 0.4) + 0.075 * smoothstep(0.58, 0.72, g.y * 0.72 + f.x * 0.28) + 0.034 * smoothstep(0.10, 0.0, l.corner) * smoothstep(0.40, 0.62, g.z * 0.4 + g.y * 0.6)) * brittle;
-  // above 0 where a piece is gone, in metres; from something thin only little can break
-  let broken = age * (0.35 + 0.90 * knocks) * min(bite, 0.26 * min(dot(h, u), dot(h, v)) + 0.001) * (0.30 + 1.0 * f.x + 0.45 * f.z) * select(1.0, 0.0, knocks <= 0.0) - l.edge;
+  // only paint and metal are chipped without the shape giving way; elsewhere it is the cut that says so
+  let bite = 0.0020 + 0.020 * smoothstep(0.50, 0.66, g.x * 0.6 + f.x * 0.4) + 0.045 * smoothstep(0.60, 0.74, g.y * 0.72 + f.x * 0.28);
+  let scraped = age * (0.35 + 0.90 * knocks) * min(bite, 0.26 * min(dot(h, u), dot(h, v)) + 0.001) * (0.20 + 0.9 * f.x + 0.7 * f.z) * select(1.0, 0.0, knocks <= 0.0) - l.edge;
+  var broken = select(-1.0, scraped, kind == 0u || kind == METAL || kind == RUST || kind == TILE);
+  if (cut_.hit) { broken = max(0.02, cut_.deep); }
 
   let kin = three(vec3i(i32(two.w), 91, 3));
   var own = p.color;
   if (kind == STONE || kind == WOOD || kind == LIMESTONE || kind == OLD_STONE) { own *= mix(vec3f(1.0), (0.74 + 0.50 * kin.x) * mix(vec3f(1.07, 1.0, 0.90), vec3f(0.93, 1.0, 1.08), kin.y), min(age * 1.4, 1.0)); }
   var c = Coat(own, p.surface.x, 0.0, 1.0, 0.0);
-  // how dirt shows on it, and how much of the wet it drinks
-  var takes = 1.0;
   switch kind {
     case BRICK: {
       c = brickwork(own, age, knocks, slant, light, by, n, f, g, near);
       let gone = smoothstep(0.0, 0.0015 + pixel, broken);
-      let raw = Coat(mix(own * vec3f(1.35, 1.15, 1.0) + 0.03, LIME * 0.8, smoothstep(0.55, 0.65, g.y)) * (0.65 + 0.6 * f.y), 0.95, -min(broken * 0.7, 0.02) + (f.x - 0.5) * 0.006, 0.9, 0.0);
+      let raw = Coat(mix(own * vec3f(1.35, 1.15, 1.0) + 0.03, LIME * 0.85, max(joint_, smoothstep(0.55, 0.65, g.y))) * (0.50 + 0.55 * f.y + 0.40 * f.z), 0.95, (f.x - 0.5) * 0.010 + (f.z - 0.5) * 0.004, 0.9, 0.0);
       c = mixed(c, raw, gone);
     }
     case STONE, LIMESTONE, OLD_STONE: {
       let pale = kind != STONE;
-      let q = pattern(1, vec2f(0.83, 0.79), by);
-      let s = pattern(1, vec2f(2.7, 2.9), by.yx);
-      var stone = own * (0.72 + 0.30 * n.x + 0.42 * f.y - 0.10 * f.x) * mix(vec3f(1.05, 1.0, 0.92), vec3f(0.94, 0.99, 1.05), g.y);
-      stone *= 1.0 + (f.w - 0.5) * 0.35 * near + (s.z - 0.5) * 0.14;
-      let hole = s.w * smoothstep(0.35, 0.65, g.x + 0.25 * age) * (0.35 + 0.65 * age);
-      let split = (1.0 - smoothstep(0.010, 0.035 + 0.03 * f.x, q.y)) * smoothstep(0.60, 0.74, n.y + 0.13 * age) * age;
-      // the skin of it scales off in thin shells
-      let shell = smoothstep(0.0, 0.03, age * 0.50 - 0.30 + (g.x - 0.5) * 0.9 + (f.x - 0.5) * 0.25 + 0.25 * two.x * smoothstep(0.30, 0.0, l.edge));
-      let fresh = own * vec3f(1.16, 1.10, 1.0) * (0.78 + 0.45 * f.y) + 0.015;
-      stone = mix(stone, fresh, shell * 0.55);
-      let grime = smoothstep(0.40, 0.74, n.x * 0.5 + g.y * 0.35 + f.x * 0.15) * age;
-      stone *= mix(vec3f(1.0), vec3f(0.50, 0.47, 0.42), grime * (1.0 - 0.7 * shell) * 0.85);
-      let gone = smoothstep(0.0, 0.002 + pixel, broken);
-      stone = mix(stone, fresh * (0.92 + 0.36 * f.z), gone * 0.80);
-      stone *= (1.0 - 0.72 * split) * (1.0 - 0.45 * hole);
-      c = Coat(stone, select(0.80, 0.86, pale), (g.x - 0.5) * 0.011 * (0.4 + 0.6 * age) + (f.x - 0.5) * 0.0046 + (f.y - 0.5) * 0.0016 + (f.w - 0.5) * 0.0005 - shell * 0.0024 - gone * (min(broken * 0.9, 0.0035) + min(broken * 0.22, 0.008) + (f.x - 0.5) * 0.007 + (f.z - 0.5) * 0.003) - split * 0.007 - hole * 0.0026, (1.0 - 0.55 * split) * (1.0 - 0.35 * hole), 0.0);
+      let q = askew(1, 0.81, by, vec2f(0.0), 0.309, 0.951);
+      // the beds of a hewn stone lie level, or it stands on its end
+      let t = pattern(5, select(vec2f(1.11, 1.07), vec2f(-1.07, 1.11), kin.z > 0.5), by.yx);
+      var stone = own * (0.60 + 0.42 * t.x + 0.20 * n.x + 0.26 * (t.y - 0.5)) * mix(vec3f(1.06, 1.0, 0.90), vec3f(0.94, 0.99, 1.05), g.y);
+      stone *= 1.0 + (f.w - 0.5) * 0.40 * near;
+      let hole = t.z * (0.30 + 0.70 * age);
+      let split = (1.0 - smoothstep(0.004, 0.016 + 0.030 * f.x, q.y)) * smoothstep(0.52, 0.60, kin.y * 0.5 + n.y * 0.3 + 0.24 * age) * age;
+      // the skin of it scales off in thin shells, one below the other, and what comes out is paler
+      let left = t.w - 0.60 + age * 0.30 + 0.10 * (g.x - 0.5) + 0.10 * two.x * smoothstep(0.20, 0.0, l.edge);
+      let shell = smoothstep(0.0, 0.012 + pixel, left); let second = smoothstep(0.0, 0.012 + pixel, left - 0.085);
+      let fresh = own * vec3f(1.20, 1.12, 1.0) * (0.66 + 0.50 * t.x + 0.24 * (t.y - 0.5)) + 0.020;
+      stone = mix(stone, fresh, shell * 0.60);
+      let rim = smoothstep(0.030, 0.0, abs(left)) + smoothstep(0.030, 0.0, abs(left - 0.085));
+      stone *= 1.0 - 0.22 * rim * near;
+      let grime = smoothstep(0.40, 0.70, n.x * 0.5 + g.y * 0.35 + f.x * 0.15) * age;
+      stone *= mix(vec3f(1.0), vec3f(0.48, 0.45, 0.40), grime * (1.0 - 0.7 * shell) * 0.85);
+      let gone = select(0.0, 1.0, cut_.hit);
+      stone = mix(stone, own * vec3f(1.24, 1.15, 1.0) * (0.60 + 0.45 * f.y + 0.40 * f.z) + 0.025, gone * 0.85);
+      stone *= (1.0 - 0.78 * split) * (1.0 - 0.55 * hole);
+      let faced = (t.x - 0.5) * (0.0085 + 0.0060 * age) + (t.y - 0.5) * 0.0010 * near + (f.w - 0.5) * 0.0005 - shell * 0.0022 - second * 0.0022 - hole * 0.0030;
+      c = Coat(stone, select(0.82, 0.88, pale), mix(faced, (f.x - 0.5) * 0.016 + (f.z - 0.5) * 0.007, gone) - split * 0.006, (1.0 - 0.55 * split) * (1.0 - 0.45 * hole), 0.0);
       // lichen in round spots, pale grey and ochre
       let q3 = pattern(3, vec2f(1.9, 2.0), by + 0.6);
       let lichen = q3.w * smoothstep(0.54, 0.70, n.y * 0.7 + g.x * 0.3) * age * one.y;
@@ -319,29 +337,36 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
   // ---- what lies on all of them
   let old = saturate(age * 1.25);
   if (!painted || old > 0.0) {
-    // rain that ran down: dark threads from an edge, with clean ones between
-    let lanes = pattern(2, select(vec2f(0.53, 0.21), vec2f(0.21, 0.53), up_u), by);
-    let run = l.run * water * old;
-    let thread = smoothstep(0.60 - 0.34 * run, 0.84 - 0.30 * run, lanes.x + (n.y - 0.5) * 0.34) * saturate(run * 2.3);
-    let curtain = smoothstep(0.34, 0.66, n.x * 0.55 + g.y * 0.30 + lanes.x * 0.15 + 0.22 * run) * saturate(run * 1.9);
-    c.color *= mix(vec3f(1.0), vec3f(0.52, 0.49, 0.45), curtain * 0.75 * (1.0 - c.metal * 0.6));
-    let washed = select(vec3f(0.36, 0.33, 0.28), vec3f(0.50, 0.42, 0.33), kind == METAL || kind == RUST);
-    c.color *= mix(vec3f(1.0), washed, thread * 0.80 * (1.0 - c.metal * 0.6));
-    c.rough = mix(c.rough, 0.80, thread * 0.4);
-    // damp from below: darker, a pale line of salt at its upper end, green where it never dries
+    // rain that ran down: broad stains here and there, each as long as it likes, and a few runs of drops in them
+    let across = select(spot.x, spot.y, up_u);
+    let columns = textureSampleLevel(patterns, pattern_sampler, vec2f(across * 0.62 + by.x, by.y + high * 0.05), 0, f32(textureNumLevels(patterns)) - 6.0);
+    let lanes = pattern(2, select(vec2f(0.47, 0.31), vec2f(0.31, 0.47), up_u), by);
+    let run = pow(saturate(l.run), 0.55 + 2.6 * columns.y) * water * old;
+    let wet_way = smoothstep(0.46, 0.60, columns.x + 0.22 * (f.x - 0.5) + 0.10 * (lanes.x - 0.5) + 0.12 * run);
+    let stain_ = saturate(run * 1.9) * wet_way * (0.55 + 0.75 * f.x);
+    let drops = saturate(run * 2.4) * lanes.w * smoothstep(0.40, 0.56, columns.x) * (0.5 + f.x);
+    let washed = select(vec3f(0.40, 0.37, 0.32), vec3f(0.50, 0.42, 0.33), kind == METAL || kind == RUST);
+    c.color *= mix(vec3f(1.0), washed, saturate(stain_ * 0.85 + drops * 0.55) * (1.0 - c.metal * 0.6));
+    c.rough = mix(c.rough, 0.85, stain_ * 0.5);
+    // damp from below: it climbs in the joints first, leaves salt in grains where it dries, and green where it never does
     let climb = high - two.y;
-    let reach = one.w * old * (0.16 + 0.85 * n.x + 0.35 * (g.x - 0.5) + 0.10 * (f.x - 0.5));
+    let reach = one.w * old * (0.10 + 0.90 * n.x + 0.45 * (g.x - 0.5) + 0.26 * (f.x - 0.5) + 0.10 * (f.z - 0.5) + 0.10 * joint_);
     if (one.w > 0.0 && climb < 2.0 && kind != METAL && kind != RUST) {
-      let wet = smoothstep(reach + 0.05, reach - 0.10, climb) * steep * saturate(one.w * old * 2.0);
-      let salt = exp(-pow((climb - reach - 0.015) / (0.020 + 0.035 * g.y), 2.0)) * steep * saturate(one.w * old * 1.6) * smoothstep(0.38, 0.62, g.y + f.x * 0.2) * select(1.0, 0.0, kind == WOOD || kind == CLOTH);
-      c.color = mix(c.color * mix(vec3f(1.0), vec3f(0.50, 0.47, 0.43), wet), vec3f(0.62, 0.60, 0.55), salt * 0.45);
-      let green = wet * smoothstep(0.42, 0.10, climb) * smoothstep(0.42, 0.66, g.x * 0.5 + f.x * 0.2 + n.y * 0.3) * one.y;
-      c.color = mix(c.color, vec3f(0.050, 0.066, 0.022) * (0.6 + 0.9 * f.y), green * 0.72);
-      c.rough = mix(c.rough, 0.62, wet * 0.6);
+      let much = steep * saturate(one.w * old * 2.0);
+      let wet = (0.72 * smoothstep(reach + 0.010 + pixel, reach - 0.014 - pixel, climb) + 0.28 * smoothstep(reach, reach * 0.3, climb)) * much;
+      c.color *= mix(vec3f(1.0), vec3f(0.46, 0.43, 0.39) * (0.80 + 0.40 * f.x), wet);
+      let band = smoothstep(reach + 0.05 + 0.30 * g.y * g.y, reach + 0.02, climb) * smoothstep(reach - 0.10, reach - 0.01, climb);
+      let salt = saturate(band * skin_.z * (0.55 + 0.75 * joint_) * smoothstep(0.40, 0.54, g.y * 0.7 + n.y * 0.3) * 1.5) * saturate(one.w * old * 1.7) * steep * select(1.0, 0.0, kind == WOOD || kind == CLOTH);
+      c.color = mix(c.color, vec3f(0.68, 0.665, 0.62), salt * 0.80);
+      c.high += salt * 0.0010;
+      let green = wet * smoothstep(0.50, 0.06, climb + 0.30 * (f.x - 0.5)) * smoothstep(0.44, 0.56, g.x * 0.40 + f.x * 0.28 + f.z * 0.14 + n.y * 0.18) * one.y;
+      c.color = mix(c.color, vec3f(0.050, 0.064, 0.022) * (0.5 + 0.7 * f.y + 0.4 * f.z), green * 0.78);
+      c.high += green * 0.0012 * f.z;
+      c.rough = mix(c.rough, 0.66, wet * 0.6);
     }
     // splashes and kicks just above the ground
     let foot = exp(-max(climb, 0.0) * 9.0) * steep * old * step(-0.5, climb);
-    c.color = mix(c.color, vec3f(0.105, 0.088, 0.066) * (0.6 + 0.8 * f.y), foot * smoothstep(0.30, 0.62, f.x * 0.45 + g.y * 0.55) * 0.80 * saturate(0.35 + one.w));
+    c.color = mix(c.color, vec3f(0.105, 0.088, 0.066) * (0.6 + 0.8 * f.y), foot * smoothstep(0.42, 0.58, f.x * 0.40 + g.y * 0.35 + f.z * 0.25) * 0.85 * saturate(0.35 + one.w));
     // where two things meet it is never swept
     let dust = l.seam * l.seam * old;
     let lies = saturate(dust * (0.45 + 1.1 * g.x) + 0.35 * dust * f.x);
@@ -374,30 +399,39 @@ fn paintwork(own: vec3f, rough: f32, age: f32, one: vec4f, l: Lie, n: vec4f, g: 
   paint *= 0.86 + 0.20 * n.y + 0.12 * (g.x - 0.5) + 0.07 * (f.y - 0.5);
   let low = saturate(one.w * exp(-max(climb, 0.0) * 1.6)) * steep;
   let gone = age * (0.24 + 0.19 * age) + age * (0.16 * low + 0.20 * exp(-l.edge * 14.0) + 0.10 * l.seam + 0.10 * l.run * one.y);
-  let thick = 0.0014; let step_ = 0.0004;
+  let step_ = 0.0005;
   let here = coat(gone, vec2f(0.0), by, 0.16);
+  // a little further towards the sun: more paint there, and this place lies in its shade
+  let sunward = coat(gone, clamp(light.xy, vec2f(-1.6), vec2f(1.6)) * 0.0050, by, 0.16);
   let q = pattern(3, vec2f(1.31, 1.27), by + 0.2);
   // before it falls it lifts along the cracks
-  let nearly = smoothstep(0.16, 0.0, here) * smoothstep(0.25, 0.45, age);
+  let nearly = smoothstep(0.17, 0.0, here) * smoothstep(0.20, 0.45, age);
   let crack = (1.0 - smoothstep(0.015, 0.045, q.y)) * nearly * near;
-  let width = 0.004 + pixel * 0.8;
+  // old paint is crazed all over, in some places more
+  let hair = (1.0 - smoothstep(0.03, 0.13, skin_.y)) * near * smoothstep(0.25, 0.70, age) * smoothstep(0.40, 0.62, g.y * 0.6 + n.x * 0.4);
+  paint *= (0.90 + 0.20 * skin_.x) * (1.0 - 0.34 * hair) * (1.0 - 0.45 * skin_.w * age);
+  let width = 0.0025 + pixel * 0.7;
   let on = smoothstep(-width, width, here);
-  let stands = Coat(paint * (1.0 - 0.60 * crack), clamp(rough + 0.10 * age + (f.x - 0.5) * 0.16 + (g.y - 0.5) * 0.12, 0.08, 1.0), step_ + nearly * 0.0008 * smoothstep(0.05, 0.4, q.y) - crack * 0.0010 + (f.x - 0.5) * 0.0011 + (g.x - 0.5) * 0.0016, 1.0, 0.0);
+  // the lip of a flake: bright where it looks to the sun, dark where it looks away
+  let rim = smoothstep(0.045, 0.0, here) * on * near * age;
+  let lip = clamp((here - sunward) * 26.0, -1.0, 1.0) * light.z;
+  paint *= 1.0 + rim * select(0.62 * lip, 0.55 * lip, lip > 0.0);
+  let stands = Coat(paint * (1.0 - 0.60 * crack), clamp(rough + 0.12 * age + (skin_.x - 0.5) * 0.18 + (g.y - 0.5) * 0.14 + 0.15 * hair, 0.08, 1.0),
+    step_ + nearly * 0.0026 * smoothstep(0.02, 0.40, q.y) - crack * 0.0012 + (skin_.x - 0.5) * 0.0011 - hair * 0.0004 + (g.x - 0.5) * 0.0022 + (f.x - 0.5) * 0.0006, 1.0, 0.0);
   let filler = mix(vec3f(0.50, 0.475, 0.425), vec3f(0.36, 0.33, 0.285), smoothstep(0.35, 0.65, g.y)) * (0.78 + 0.40 * f.y);
   var behind = Coat(filler, 0.93, (f.x - 0.5) * 0.0030 + (f.w - 0.5) * 0.0006 * near, 1.0, 0.0);
   // a last breath of the paint in its pores
   behind.color = mix(behind.color, paint, 0.22 * step(0.52, f.x));
   var c = mixed(behind, stands, on);
   // the edge of a flake throws a thin shadow on what is behind it
-  if (near > 0.0 && on < 1.0) { sunk = mix(1.0, sunk, 0.0) * (1.0 - 0.75 * (1.0 - on) * light.z * smoothstep(0.0, 0.010, coat(gone, light.xy * thick * 2.2, by, 0.16))); }
-  c.color *= 1.0 - 0.30 * exp(-abs(here) * 60.0) * near * age;
+  if (near > 0.0 && on < 1.0) { sunk = 1.0 - 0.88 * (1.0 - on) * light.z * smoothstep(-0.004, 0.012, sunward); c.open *= 1.0 - 0.40 * (1.0 - on) * smoothstep(-0.06, 0.0, here); }
   let chip = smoothstep(0.0, 0.0012 + pixel, broken);
   return mixed(c, Coat(vec3f(0.47, 0.44, 0.39) * (0.66 + 0.6 * f.y), 0.95, -min(broken * 0.6, 0.010) + (f.x - 0.5) * 0.004, 0.92, 0.0), chip);
 }
 
 // Plaster in two coats over brick: a thin painted skin and a thick one of sand and lime. They come off in plates, one after the other.
 fn plaster(own: vec3f, age: f32, knocks: f32, one: vec4f, l: Lie, n: vec4f, g: vec4f, f: vec4f, near: f32, by: vec2f, slant: vec2f, light: vec3f, broken: f32, climb: f32, steep: f32, pixel: f32) -> Coat {
-  let thick = 0.017; let thin = 0.0022;
+  let thick = 0.021; let thin = 0.0022;
   // the step at a plate's edge has its own shadow and depth: in the relief it would be a cliff within one pixel
   let step_ = 0.0022;
   // what holds worst: the foot of a wall, below what drips, edges, seams
@@ -405,7 +439,7 @@ fn plaster(own: vec3f, age: f32, knocks: f32, one: vec4f, l: Lie, n: vec4f, g: v
   let weak = 0.34 * low + 0.24 * l.run * one.y + 0.22 * exp(-l.edge * 7.0) * knocks + 0.10 * l.seam;
   let years = smoothstep(0.12, 1.0, age);
   // below 0 while it is new: then nothing is gone anywhere
-  let gone = years * (0.46 + weak * 0.60) - (1.0 - smoothstep(0.0, 0.12, years)) * 0.8;
+  let gone = years * (0.40 + weak * 0.85) - (1.0 - smoothstep(0.0, 0.12, years)) * 0.8;
   let rag = 0.13;
   let here = coat(gone, vec2f(0.0), by, rag);
   let blur = 0.006 + pixel * 0.8;
@@ -419,23 +453,28 @@ fn plaster(own: vec3f, age: f32, knocks: f32, one: vec4f, l: Lie, n: vec4f, g: v
   let other = askew(3, 0.41, by.yx + 0.83, vec2f(0.0), 0.669, -0.743).x;
   let skin_left = min(here - 0.03, (other - 0.5) * 1.5 + (f.x - 0.5) * 0.12 + 0.44 - years * (0.50 + 0.70 * weak) + (1.0 - smoothstep(0.0, 0.12, years)));
   let skin = smoothstep(-0.004 - pixel * 0.5, 0.004 + pixel * 0.5, skin_left);
-  let q = pattern(1, vec2f(0.67, 0.71), by + 0.37);
+  let q = askew(1, 0.63, by + 0.37, vec2f(0.0), 0.891, -0.454);
   let k = pattern(3, vec2f(0.93, 0.97), by.yx + 0.11);
   // long cracks through all of it, and a net of fine ones where it is loose
-  let crack = max((1.0 - smoothstep(0.006, 0.020 + 0.018 * f.x, q.y)) * smoothstep(0.58, 0.72, n.y * 0.6 + g.x * 0.4 + 0.12 * age), (1.0 - smoothstep(0.012, 0.040, k.y)) * smoothstep(0.24, 0.06, here) * 0.8) * years;
+  let crack = max((1.0 - smoothstep(0.005, 0.014 + 0.034 * f.x * f.x, q.y)) * smoothstep(0.10, 0.40, age), (1.0 - smoothstep(0.012, 0.040, k.y)) * smoothstep(0.24, 0.06, here) * 0.8) * years;
 
   let gray = dot(own, vec3f(0.30, 0.50, 0.20));
   var paint = mix(own, vec3f(gray) * vec3f(1.08, 1.02, 0.90), age * (0.12 + 0.30 * n.x)) * (0.86 + 0.16 * n.y + 0.14 * (g.x - 0.5) + 0.08 * (f.y - 0.5));
+  let hair = (1.0 - smoothstep(0.03, 0.12, skin_.y)) * near * years * smoothstep(0.44, 0.62, g.y * 0.6 + n.x * 0.4);
+  paint *= (0.86 + 0.28 * skin_.x) * (1.0 - 0.30 * hair) * (1.0 - 0.50 * skin_.w * years) * (1.0 + (f.w - 0.5) * 0.18 * near);
   // trowel marks: broad and flat
   let wave = (g.x - 0.5) * 0.0038 + (n.x - 0.5) * 0.004;
-  let top = Coat(paint * (1.0 - 0.66 * crack), clamp(0.86 + (f.x - 0.5) * 0.14, 0.4, 1.0), step_ + thin * 0.5 + wave + (f.x - 0.5) * 0.0012 - crack * 0.0042, 1.0 - 0.4 * crack, 0.0);
+  let top = Coat(paint * (1.0 - 0.66 * crack), clamp(0.86 + (f.x - 0.5) * 0.14, 0.4, 1.0), step_ + thin * 0.5 + wave + (f.x - 0.5) * 0.0012 + (skin_.x - 0.5) * 0.0016 - hair * 0.0005 - crack * 0.0042, 1.0 - 0.4 * crack, 0.0);
   let sandy = mix(vec3f(0.52, 0.480, 0.410), vec3f(0.35, 0.305, 0.240), smoothstep(0.34, 0.68, g.y * 0.6 + n.x * 0.4)) * (0.70 + 0.50 * f.y) * (1.0 + (f.w - 0.5) * 0.55 * near);
   let coarse = Coat(sandy * (1.0 - 0.60 * crack), 0.95, step_ + wave + (f.x - 0.5) * 0.0036 + (f.w - 0.5) * 0.0010 * near - crack * 0.0042, 1.0 - 0.4 * crack, 0.0);
   var left = mixed(coarse, top, skin);
   // a loose plate stands off a little towards its edge
   left.high += 0.0035 * smoothstep(0.10, 0.0, here) * years;
-  // the edge of the skin throws a hair of shadow
-  if (near > 0.0) { left.color *= 1.0 - 0.38 * exp(-abs(skin_left) * 90.0) * (1.0 - skin) * years; }
+  // the edge of the skin throws a hair of shadow, and the plate's own edge catches the light or turns from it
+  if (near > 0.0) {
+    left.color *= 1.0 - 0.45 * exp(-abs(skin_left) * 80.0) * (1.0 - skin) * years;
+    if (here < 0.05) { let lip = clamp((here - coat(gone, clamp(light.xy, vec2f(-1.6), vec2f(1.6)) * 0.008, by, rag)) * 18.0, -1.0, 1.0) * light.z; left.color *= 1.0 + smoothstep(0.05, 0.0, here) * near * years * 0.55 * lip; }
+  }
 
   var c = left;
   if (on < 1.0) {
@@ -455,8 +494,8 @@ fn plaster(own: vec3f, age: f32, knocks: f32, one: vec4f, l: Lie, n: vec4f, g: v
     sunk = mix(sunk, was, max(on, 1.0 - floor_));
     c = mixed(hole, left, on);
   }
-  let chip = smoothstep(0.0, 0.0018 + pixel, broken) * on;
-  return mixed(c, Coat(sandy * 1.15, 0.96, step_ - min(broken * 0.7, 0.014) + (f.x - 0.5) * 0.005, 0.9, 0.0), chip);
+  let chip = smoothstep(0.0, 0.0018 + pixel, broken) * smoothstep(-0.10, 0.02, here);
+  return mixed(c, Coat(sandy * vec3f(1.16, 1.12, 1.04) * (0.70 + 0.60 * f.z), 0.96, (f.x - 0.5) * 0.012 + (f.z - 0.5) * 0.005, 0.9, 0.0), chip);
 }
 
 // Boards, as new ones lie, but grey: the soft wood between the rings is washed out, it splits along the grain, first at its ends.
@@ -486,46 +525,37 @@ fn timber(own: vec3f, at: vec3f, side: vec3f, long: vec3f, u: vec3f, v: vec3f, h
   let single = dot(h, select(v, u, stands)) < 0.115;
   let from_edge = select((0.5 - abs(fract(wide) - 0.5)) * 0.14, 0.07, single);
   let shift = own_.xy + by;
-  let often = vec2f(1.35, 0.42);
-  let q = pattern(2, select(often.yx, often, stands), shift);
-  var grain = q;
-  if (!stands) { grain = turned_pattern(often, shift); }
-  let fine = turned_or(stands, vec2f(3.1, 0.95), shift.yx);
-  let knots = pattern(3, select(vec2f(0.45, 1.15), vec2f(1.15, 0.45), stands), shift + 0.4);
-  let knot = knots.w * step(0.72, own_.x * 0.35 + knots.z * 0.65);
-  // from a small size of the pattern, which is smooth: from the full one rings would break up into specks
-  let trunk = textureSampleLevel(patterns, pattern_sampler, select(spot.yx, spot, stands) * vec2f(0.55, 0.24) + shift + 0.7, 2, f32(textureNumLevels(patterns)) - 6.5).x;
-  let ring = fract((trunk + 0.10 * knots.w + 0.012 * (grain.x - 0.5)) * 17.0 + own_.z * 5.0);
-  let line_ = smoothstep(0.25, 0.80, ring) * (1.0 - smoothstep(0.84, 1.0, ring));
-  let flame = mix(smoothstep(0.30, 0.72, fine.x * 0.55 + grain.x * 0.45), saturate(0.12 + line_ * 0.80 + (fine.x - 0.5) * 0.6), 0.75 * near);
-  let thread = turned_or(stands, vec2f(5.3, 0.8), shift.yx + 0.2).y;
-  let fibre = saturate((grain.y * 0.3 + fine.y * 0.35 + thread * 0.35 - 0.5) * 1.25 + 0.5);
+  // each board from another part of the tree, half of them mirrored
+  let tree = grain_at(4, stands, vec2f(select(-1.667, 1.667, own_.z > 0.5), 0.4167), shift);
+  let fine = grain_at(2, stands, vec2f(3.1, 0.95), shift.yx);
+  let knot = tree.w;
+  let flame = mix(0.45, tree.x, 0.35 + 0.65 * near);
+  let fibre = saturate(tree.y * 0.62 + fine.y * 0.38);
   // splits: long, thin, deep; more of them near the ends and on some boards
   let will = age * (0.30 + 0.55 * own_.z + 0.75 * exp(-end * 5.0));
-  let split = (1.0 - smoothstep(0.02, 0.05 + 0.09 * will, grain.z + 0.10 * (fine.y - 0.5))) * smoothstep(0.10, 0.45, will);
+  let split = (1.0 - smoothstep(0.02, 0.05 + 0.20 * will, tree.z + 0.10 * (fine.y - 0.5))) * smoothstep(0.10, 0.45, will);
   let hair = (1.0 - smoothstep(0.02, 0.12, fine.z)) * age * near;
   let gap = 0.0016 + age * (0.0030 + 0.004 * own_.x);
   let soft = max(0.0013, pixel * 0.8);
   let joint = 1.0 - (1.0 - smoothstep(-soft, soft, from_edge - gap * 0.8)) * min(gap * 1.5 / max(pixel, 0.0001), 1.0);
-  var wood = own * mix(vec3f(1.10, 1.02, 0.93), vec3f(0.60, 0.49, 0.40), flame * 0.75) * (0.74 + 0.5 * own_.z) * (0.78 + 0.44 * fibre);
-  let silver = gray * mix(1.18, 0.50, flame * 0.85) * (0.72 + 0.55 * own_.z) * (0.62 + 0.76 * fibre) * mix(vec3f(1.04, 1.0, 0.94), vec3f(0.93, 0.99, 1.06), own_.y);
+  var wood = own * mix(vec3f(1.12, 1.04, 0.94), vec3f(0.52, 0.42, 0.34), flame * 0.80) * (0.74 + 0.5 * own_.z) * (0.66 + 0.68 * fibre);
+  let silver = gray * mix(1.22, 0.46, flame * 0.85) * (0.72 + 0.55 * own_.z) * (0.46 + 1.08 * fibre) * mix(vec3f(1.04, 1.0, 0.94), vec3f(0.93, 0.99, 1.06), own_.y);
   wood = mix(wood, silver, faded);
-  wood *= mix(vec3f(1.0), vec3f(0.42, 0.36, 0.31), knot * (0.55 + 0.45 * line_));
+  wood *= mix(vec3f(1.0), vec3f(0.50, 0.42, 0.35), knot * (0.50 + 0.50 * flame));
   // black where water stood: ends, around splits, in patches
   let black = saturate(smoothstep(0.54, 0.74, n.y * 0.5 + g.y * 0.5) + 0.7 * exp(-end * 11.0) * (0.4 + g.x)) * age;
   wood *= mix(1.0, 0.42, black * 0.8);
   wood *= (1.0 - 0.86 * split) * (1.0 - 0.45 * hair) * mix(0.12, 1.0, joint);
   // corners worn round and pale
-  let gone = smoothstep(0.0, 0.004, broken * 0.7);
-  wood = mix(wood, mix(own * vec3f(1.15, 1.0, 0.84), gray * 1.2, 0.5) * (0.6 + 0.7 * fibre), gone * 0.6);
-  let ridge = flame * (0.0008 + 0.0018 * age) + knot * 0.0015;
-  return Coat(wood, clamp(0.72 + 0.22 * age - flame * 0.10, 0.0, 1.0), ridge + (fibre - 0.5) * (0.0022 + 0.0018 * age) - split * (0.006 + 0.006 * age) - hair * 0.0014 + joint * 0.005 * near + (own_.x - 0.5) * 0.004 * age - gone * 0.003 + age * 0.0018 * (from_edge / 0.07), mix(0.35, 1.0, joint) * (1.0 - 0.6 * split), 0.0);
+  let gone = select(0.0, 1.0, cut_.hit);
+  wood = mix(wood, mix(own * vec3f(1.15, 1.0, 0.84), gray * 1.2, 0.5) * (0.6 + 0.7 * fibre), gone * 0.45);
+  let ridge = flame * (0.0006 + 0.0022 * age) * near + knot * 0.0018;
+  return Coat(wood, clamp(0.72 + 0.22 * age - flame * 0.10, 0.0, 1.0), ridge + (fibre - 0.5) * (0.0022 + 0.0026 * age) - split * (0.006 + 0.006 * age) - hair * 0.0014 + joint * 0.005 * near + (own_.x - 0.5) * 0.004 * age - gone * (0.002 - 0.006 * (fibre - 0.5)) + age * 0.0018 * (from_edge / 0.07), mix(0.35, 1.0, joint) * (1.0 - 0.6 * split), 0.0);
 }
-// The patterns of what runs lengthwise, turned so that it runs along u.
-fn turned_pattern(often: vec2f, by: vec2f) -> vec4f { return textureSampleGrad(patterns, pattern_sampler, spot.yx * often + by, 2, spot_x.yx * often, spot_y.yx * often); }
-fn turned_or(stands: bool, often: vec2f, by: vec2f) -> vec4f {
-  if (stands) { return pattern(2, often, by); }
-  return turned_pattern(often, by);
+// A pattern of what runs lengthwise, along v or along u. `often` below 0 mirrors it.
+fn grain_at(layer: i32, stands: bool, often: vec2f, by: vec2f) -> vec4f {
+  let s = select(spot.yx, spot, stands); let x = select(spot_x.yx, spot_x, stands); let y = select(spot_y.yx, spot_y, stands);
+  return textureSampleGrad(patterns, pattern_sampler, s * often + by, layer, x * often, y * often);
 }
 
 // Iron and steel, bare or painted (`surface.y`, metal, is 0). Rust begins where water stays: at edges, in seams, round bolts, at the foot; it runs
@@ -534,8 +564,10 @@ fn iron(own: vec3f, surface: vec2f, rusty: bool, age_: f32, one: vec4f, l: Lie, 
   let age = select(age_, 0.35 + 0.65 * age_, rusty);
   let bare = smoothstep(0.2, 0.6, surface.y);
   let wetted = 0.34 * l.seam + 0.26 * exp(-l.edge * 16.0) + 0.24 * one.w * exp(-max(climb, 0.0) * 3.5) + 0.12 * l.run * one.y;
-  let gone = age * (0.26 + 0.17 * age) + age * wetted;
-  let here = coat(gone, vec2f(0.0), by, 0.20);
+  let gone = age * (0.15 + 0.14 * age) + age * wetted * 1.45;
+  let whole = coat(gone, vec2f(0.0), by, 0.20);
+  // small spots break through round a large one
+  let here = whole - 0.16 * smoothstep(0.60, 0.72, f.z * 0.6 + f.x * 0.4) * smoothstep(0.24, 0.03, whole) * age;
   let width = 0.004 + pixel * 0.8;
   let on = smoothstep(-width, width, here);
   // a brown breath round every spot, and long tears below it
@@ -547,11 +579,16 @@ fn iron(own: vec3f, surface: vec2f, rusty: bool, age_: f32, one: vec4f, l: Lie, 
   var skin = mix(own, vec3f(gray) * 1.08 + 0.01, age * (0.10 + 0.30 * n.x) * (1.0 - bare)) * (0.86 + 0.24 * n.y + 0.10 * (g.x - 0.5) + 0.06 * (f.y - 0.5));
   let net = pattern(3, vec2f(4.1, 4.3), by + 0.7);
   let crackle = (1.0 - smoothstep(0.02, 0.10, net.y)) * near * (1.0 - bare) * smoothstep(0.25, 0.60, age) * (0.35 + 0.65 * smoothstep(0.30, 0.0, here));
-  skin *= 1.0 - 0.42 * crackle;
+  skin *= (1.0 - 0.42 * crackle) * mix(0.93 + 0.14 * skin_.x, 1.0, bare) * (1.0 - 0.35 * skin_.w * age);
+  // it swells before it breaks
+  let blister = smoothstep(0.50, 0.66, f.x) * smoothstep(0.17, 0.02, here) * (1.0 - bare) * age;
+  let sunward = coat(gone, clamp(light.xy, vec2f(-1.6), vec2f(1.6)) * 0.0040, by, 0.20);
+  let lip = clamp((whole - sunward) * 26.0, -1.0, 1.0) * light.z * smoothstep(0.040, 0.0, here) * near * (1.0 - bare);
+  skin *= 1.0 + 0.55 * lip;
   let stain = saturate(halo * 0.75 + drops * 0.85);
   skin = mix(skin, vec3f(0.215, 0.092, 0.030) * (0.6 + 0.7 * f.y), stain * 0.80);
-  let plate = Coat(skin * (1.0 - 0.35 * scratch * (1.0 - bare)), clamp(surface.x + (g.y - 0.5) * 0.26 + (f.x - 0.5) * 0.12 + 0.16 * age + 0.35 * stain, 0.08, 1.0),
-    mix(0.0005, 0.0001, bare) + smoothstep(0.05, 0.0, here) * (1.0 - bare) * 0.0007 + (g.x - 0.5) * 0.0034 + (f.x - 0.5) * 0.0004 - scratch * 0.0004 - crackle * 0.0006, 1.0, bare * (1.0 - stain));
+  let plate = Coat(skin * (1.0 - 0.35 * scratch * (1.0 - bare)), clamp(surface.x * 0.85 + (g.y - 0.5) * 0.26 + (skin_.x - 0.5) * 0.14 + 0.10 * age + 0.40 * stain, 0.08, 1.0),
+    mix(0.0005, 0.0001, bare) + smoothstep(0.05, 0.0, here) * (1.0 - bare) * 0.0012 + blister * 0.0024 + (g.x - 0.5) * 0.0034 + (f.x - 0.5) * 0.0004 - scratch * 0.0004 - crackle * 0.0006, 1.0, bare * (1.0 - stain));
   // rust: orange dust at the rim, brown further in, nearly black scales in the middle
   let depth = saturate(-here * 3.2 + (f.x - 0.5) * 0.9 + (g.y - 0.5) * 0.7);
   let q = pattern(1, vec2f(3.7, 3.5), by);
@@ -561,8 +598,8 @@ fn iron(own: vec3f, surface: vec2f, rusty: bool, age_: f32, one: vec4f, l: Lie, 
   var ore = mix(mix(young, brown, smoothstep(0.05, 0.42, depth)), dark, smoothstep(0.50, 0.95, depth) * (0.35 + 0.65 * smoothstep(0.35, 0.65, g.x)));
   ore *= (0.78 + 0.44 * f.w * near + 0.22 * (1.0 - near)) * (1.0 - 0.35 * q.w);
   let scale = smoothstep(0.35, 0.75, depth) * smoothstep(0.42, 0.52, f.x * 0.6 + q.z * 0.4);
-  let eaten = Coat(ore, 0.94 - 0.10 * scale, -0.0002 + (f.x - 0.5) * 0.0032 + (f.y - 0.5) * 0.0018 + scale * 0.0016 - q.w * 0.0022 + (f.w - 0.5) * 0.0008 * near, 1.0 - 0.35 * q.w, 0.0);
-  if (near > 0.0 && on < 1.0) { sunk = 1.0 - 0.70 * (1.0 - on) * (1.0 - bare) * light.z * smoothstep(0.0, 0.010, coat(gone, light.xy * 0.004, by, 0.20)); }
+  let eaten = Coat(ore, 0.94 - 0.10 * scale, -0.0002 + (f.x - 0.5) * 0.0062 + (f.y - 0.5) * 0.0022 + (f.z - 0.5) * 0.0026 * near + scale * 0.0022 - q.w * 0.0026 + (f.w - 0.5) * 0.0008 * near, 1.0 - 0.35 * q.w, 0.0);
+  if (near > 0.0 && on < 1.0) { sunk = 1.0 - 0.80 * (1.0 - on) * (1.0 - bare) * light.z * smoothstep(-0.004, 0.012, sunward); }
   // under the paint lies a grey coat that holds a little longer in places
   let primer = smoothstep(-0.004, 0.004, here + 0.13 * smoothstep(0.46, 0.60, g.x * 0.6 + n.y * 0.4) + (f.x - 0.5) * 0.10) * (1.0 - bare);
   let coated = mixed(eaten, Coat(mix(vec3f(0.355, 0.330, 0.285), young, 0.30 * f.x + 0.25 * stain) * (0.80 + 0.35 * f.y), 0.85, 0.0004 + (f.x - 0.5) * 0.0010, 1.0, 0.0), primer);

@@ -139,6 +139,15 @@ test "what stands apart touches nothing, and what is none does no harm" {
     assert !p.wrong.is_empty()
     for v in p.worn.sent { assert v.is_finite() }
 }
+test "walls of another size have other spots without a seed, equal things have the same, and the seed stays readable" {
+    let a = slab(kit.Vec3 {}, kit.vec3(2.0, 1.0, 0.1), .Plain)
+    let b = slab(kit.vec3(5.0, 0.0, 0.0), kit.vec3(2.4, 1.0, 0.1), .Plain)
+    assert pattern_number(a) != pattern_number(b) && pattern_number(a) == pattern_number(kit.Thing { at: kit.vec3(9.0, 0.0, 0.0), ..a })
+    b.seed = 700
+    assert pattern_number(b).to_u32() % 1024 == 700 && pattern_number(b) < 4194304.0
+    b.size.x = std.f32.NAN
+    assert pattern_number(b).is_finite()
+}
 test "the same picture looks the same, whatever was before it" {
     let (a, b) = (Painter.new(1), Painter.new(1))
     a.prepare([])
@@ -169,7 +178,7 @@ test "more than there is room for: the buffer grows, and its groups with it" {
 }
 test "the shader of old things takes the place of the other one in each of its lines" {
     // each of these lines is changed in worn_shader, so each has to be there, once
-    for line in ["let is_laid = !painted_on && picture_of.x > 0.0;", "shade *= cloud;", "{ n = worn(p, n); }", "clamp(dpdx(made.high),", "clamp(dpdy(made.high),", "i32(p.kind.z)", "p.kind.z > 0u", "(u32(surface.z) >> 2u) & 1023u"] {
+    for line in ["let is_laid = !painted_on && picture_of.x > 0.0;", "shade *= cloud;", "{ n = worn(p, n); }", "clamp(dpdx(made.high),", "clamp(dpdy(made.high),", "if (hidden(p) || light.a < 0.0) { discard; }", "i32(p.kind.z)", "p.kind.z > 0u", "(u32(surface.z) >> 2u) & 1023u"] {
         assert THING_WGSL.split(line).len() == 2
         assert worn_shader().split(line).len() == 1
     }
@@ -179,6 +188,18 @@ test "the shader of old things takes the place of the other one in each of its l
     assert worn_shader().contains("} else if (aging(kind)) { made = aged(p, kind, side, long, within_right, within_down, pixel, painted_on);\n  $other")
     assert WEAR_WGSL.contains("fn aged(p: Point, kind: u32,")
     assert WEAR_MAKE_WGSL.split("const LAYER = 0u;").len() == 2 && WEAR_MAKE_WGSL.split("const SIDE = 1024.0;").len() == 2
+}
+test "the pass for the depth breaks the same edges: both ask one function, and each of its marks is there once" {
+    for mark in ["// mask varying", "// mask corner", "// mask test"] { assert open_form().split(mark).len() == 2 && worn_form().split(mark).len() == 1 }
+    assert WEAR_EDGE_WGSL.split("fn cut_at(").len() == 2 && WEAR_WGSL.contains("cut_at(p.within, p.half_size, d,") && BROKEN_OFF.contains("cut_at(p.within, p.half_size,")
+    // what is worn is drawn by it in both passes, and what isn't by neither
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.things[0].stuff = .Stone
+    q.things[0].wear = .Some(kit.worn(0.7))
+    let uses = [w[0] for w in of(painted(mut p, q, 640, 360), 13)]
+    for pass in [FORM, THING] { assert uses.contains(WORN + pass) && uses.contains(PIPELINES + pass) }
 }
 test "new names of stuffs leave the numbers of the others and the names of old materials alone" {
     assert kit.Stuff.Plaster.code() == 16 && kit.Stuff.Leaves.code() == 13

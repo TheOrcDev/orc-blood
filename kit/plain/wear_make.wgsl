@@ -1,9 +1,11 @@
-// The patterns of old surfaces, drawn once into a texture of four layers when the first worn thing comes (wear.blood). Each goes on without a
+// The patterns of old surfaces, drawn once into a texture of seven layers when the first worn thing comes (wear.blood). Each goes on without a
 // seam on every side, and wear.wgsl lays them over each other in sizes that never meet again. After a change: node kit/plain/make-shader.mjs
 //
 // 0 clouds: large, others as large, fine, single grains. 1 pieces: how far from the middle of a stone, how far from a crack, a chance for
 // each piece, pits. 2 what runs lengthwise (upwards in the picture): streaks, fibres, splits, drops that ran. 3 what comes off: in which
-// order, how far from a crack in the skin, a chance for each plate, round spots.
+// order, how far from a crack in the skin, a chance for each plate, round spots. 4 boards, 0.6 m across and 2.4 m along the grain: rings, fibres,
+// how far from a split, knots. 5 hewn stone, 0.9 m: how high, how light, pores, in which order it scales off. 6 paint, 0.45 m: strokes of the
+// brush, how far from a hair crack, crystals of salt, specks.
 const LAYER = 0u;
 // Pixels on a side.
 const SIDE = 1024.0;
@@ -56,6 +58,11 @@ fn pieces(at: vec2f, many: vec2i, seed: u32, loose: f32) -> vec4f {
   } }
   return vec4f(first, second, own);
 }
+// 0 on a line that wanders and never closes to a net.
+fn lines(at: vec2f, many: i32, seed: u32) -> f32 {
+  return abs(hills(at * f32(many), vec2i(many), seed) + 0.42 * hills(at * f32(many * 2), vec2i(many * 2), seed + 1u)
+    + 0.20 * hills(at * f32(many * 5), vec2i(many * 5), seed + 2u) + 0.08 * hills(at * f32(many * 13), vec2i(many * 13), seed + 3u));
+}
 fn bent(at: vec2f, many: i32, much: f32, seed: u32) -> vec2f {
   return at + much * vec2f(clouds(at, vec2i(many), 4, 0.55, seed) - 0.5, clouds(at, vec2i(many), 4, 0.55, seed + 40u) - 0.5);
 }
@@ -68,12 +75,15 @@ fn bent(at: vec2f, many: i32, much: f32, seed: u32) -> vec2f {
   if (LAYER == 1u) {
     let round = pieces(bent(at, 9, 0.030, 3u), vec2i(11), 5u, 0.9);
     let broken = pieces(bent(at, 6, 0.075, 7u), vec2i(5), 9u, 0.95);
-    let less = pieces(bent(at, 14, 0.040, 11u), vec2i(13), 13u, 0.95);
-    // small cracks only in some of the large pieces
-    let crack = min(broken.y - broken.x, (less.y - less.x) * 0.55 + 0.5 * step(broken.z, 0.55) + 0.03);
+    // a crack runs out where the clouds say so, and small ones leave it only close by
+    let w = bent(at, 5, 0.040, 11u);
+    let here = clouds(at, vec2i(3), 4, 0.55, 17u);
+    let main = lines(w, 2, 171u);
+    let twig = lines(w.yx + 0.31, 5, 175u) * 0.4 + 0.5 * smoothstep(0.0, 0.30, main);
+    let crack = min(main + 2.5 * saturate(0.50 - here), twig + 2.0 * saturate(0.56 - here));
     let pit = pieces(at, vec2i(54), 15u, 0.8);
     let hole = (1.0 - smoothstep(0.10, 0.22 + 0.25 * pit.w, pit.x)) * step(0.62, pit.z);
-    return vec4f(saturate(round.x), saturate(crack * 1.6), broken.z, hole);
+    return vec4f(saturate(round.x), saturate(crack * 5.0), broken.z, hole);
   }
   if (LAYER == 2u) {
     let sway = (clouds(at, vec2i(5), 4, 0.5, 71u) - 0.5) * 0.030;
@@ -90,6 +100,51 @@ fn bent(at: vec2f, many: i32, much: f32, seed: u32) -> vec2f {
     let thin = abs(fract(lane) - 0.5 + (clouds(at, vec2i(8), 3, 0.5, 89u) - 0.5) * 0.35);
     let drop = step(0.35, d.z) * (1.0 - smoothstep(0.05, 0.16 + 0.10 * d.z, thin)) * smoothstep(0.0, 0.02, far) * (1.0 - smoothstep(long * 0.7, long, far));
     return vec4f(streak, fibre, split, drop);
+  }
+  if (LAYER == 4u) {
+    // the grain goes round a knot as water round a stone
+    var g = at.x + (clouds(at, vec2i(2, 3), 3, 0.5, 111u) - 0.5) * 0.040;
+    var knot = 0.0; var inner = 9.0;
+    for (var i = 0; i < 9; i++) {
+      let a = dice(vec2i(i, 1), 113u); let b = dice(vec2i(i, 2), 113u);
+      let size = 0.008 + 0.017 * b.x * b.x;
+      var d = at - a.xy; d -= round(d);
+      let way = d * vec2f(0.6, 2.4);
+      let far = length(vec2f(way.x, way.y * (0.32 + 0.30 * b.y))) / size;
+      g -= d.x * min(1.0 / max(far * far, 0.0001), 1.0) * exp(-max(far - 1.0, 0.0) * 0.16);
+      knot = max(knot, 1.0 - smoothstep(0.80, 1.12, far));
+      inner = min(inner, far);
+    }
+    let ring = fract(g * 78.0 + (clouds(at, vec2i(3, 1), 3, 0.5, 115u) - 0.5) * 7.0);
+    let tone = smoothstep(0.08, 0.78, ring) * (1.0 - smoothstep(0.82, 1.0, ring));
+    let eye = 0.55 + 0.45 * sin(inner * 19.0);
+    let fibre = 0.5 + 0.55 * hills(vec2f(g * 230.0, at.y * 9.0), vec2i(230, 9), 117u) + 0.45 * hills(vec2f(g * 104.0, at.y * 5.0), vec2i(104, 5), 119u);
+    let split = abs(hills(vec2f(g * 7.0, at.y * 2.0), vec2i(7, 2), 121u) + 0.22 * hills(vec2f(g * 21.0, at.y * 9.0), vec2i(21, 9), 123u)) + 1.5 * saturate(0.52 - clouds(at, vec2i(5, 3), 3, 0.6, 125u));
+    return vec4f(mix(tone, eye, knot), saturate(fibre), saturate(split * 4.0), knot);
+  }
+  if (LAYER == 5u) {
+    // blows of the chisel in some places, beds in others, and what rain left between them
+    let blows = hills(bent(at, 7, 0.030, 131u) * vec2f(34.0, 9.0), vec2i(34, 9), 133u) * smoothstep(0.40, 0.62, clouds(at, vec2i(4), 3, 0.5, 137u));
+    let beds = hills(bent(at, 4, 0.030, 141u) * vec2f(4.0, 31.0), vec2i(4, 31), 143u) * smoothstep(0.60, 0.40, clouds(at, vec2i(4), 3, 0.5, 137u));
+    let high = clouds(at, vec2i(5), 8, 0.62, 135u) + 0.13 * blows + 0.10 * beds;
+    let crowd = clouds(at, vec2i(6), 5, 0.6, 145u);
+    var pore = 0.0;
+    for (var i = 0; i < 3; i++) {
+      let many = select(select(104, 43, i == 1), 17, i == 0);
+      let c = pieces(at, vec2i(many), 147u + u32(i), 0.9);
+      let size = 0.07 + 0.30 * c.w * c.w;
+      pore = max(pore, (1.0 - smoothstep(size * 0.55, size, c.x + 0.10 * (crowd - 0.5))) * step(0.93 - 0.62 * smoothstep(0.42, 0.68, crowd), c.z));
+    }
+    return vec4f(saturate(high), clouds(at, vec2i(84), 3, 0.85, 151u), pore, clouds(bent(at, 9, 0.060, 153u), vec2i(3), 8, 0.66, 155u));
+  }
+  if (LAYER == 6u) {
+    let stroke = 0.5 + 0.40 * hills(vec2f(at.x * 74.0 + 6.0 * hills(at * 3.0, vec2i(3), 159u), at.y * 7.0), vec2i(74, 7), 161u) + 0.32 * hills(at * 41.0, vec2i(41), 163u) + 0.18 * hills(at * 120.0, vec2i(120), 165u);
+    let net = pieces(bent(at, 16, 0.012, 167u), vec2i(42), 169u, 0.95);
+    let grain = pieces(at, vec2i(140), 181u, 0.9);
+    let heap = smoothstep(0.46, 0.62, clouds(at, vec2i(9), 7, 0.72, 183u));
+    let salt = heap * (0.30 + 0.70 * (1.0 - smoothstep(0.18, 0.46, grain.x)) * step(0.25, grain.z));
+    let speck = pieces(at, vec2i(31), 185u, 0.9);
+    return vec4f(saturate(stroke), saturate((net.y - net.x) * 1.6), salt, step(0.66, speck.z) * (1.0 - smoothstep(0.02, 0.04 + 0.13 * speck.w * speck.w, speck.x)));
   }
   let q = bent(at, 8, 0.045, 91u);
   let plate = pieces(q, vec2i(15), 93u, 0.95);

@@ -9,16 +9,17 @@ priv const WEAR_LAYOUT: u32 = 250
 priv const WEAR_GROUP: u32 = 251
 priv const WEAR_MIRROR_GROUP: u32 = 252
 priv const WEAR_SHADER: u32 = 253
-/// The patterns: four layers of four, drawn once.
+priv const WEAR_FORM: u32 = 256
+/// The patterns: seven layers of four, drawn once.
 priv const PATTERNS: u32 = 254
 priv const PATTERN_SAMPLER: u32 = 255
-/// Behind these the number of the pass: THING, THING_ALONE. WORN_BOTH shows both sides of a sheet.
+/// Behind these the number of the pass: THING, THING_ALONE, FORM. WORN_BOTH shows both sides of a sheet.
 priv const WORN: u32 = 260
 priv const WORN_BOTH: u32 = 280
 /// While the patterns are drawn: a shader and a pipeline for each layer, one for the smaller sizes, and what these read.
 priv const MAKE: u32 = 440
 priv const WEAR_RECORDS: u32 = 460
-priv const PATTERN_LAYERS: u32 = 4
+priv const PATTERN_LAYERS: u32 = 7
 /// A place on a wall is in the grip of this many others at most.
 priv const TOUCHING: u64 = 14
 /// Closer than this they touch, metres.
@@ -195,7 +196,7 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
             count += 1
         }
         let moved = p.worn.found[i].moved
-        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.found[i].foot - t.at.y, p.worn.found[i].top - t.at.y, (picture.things[p.worn.found[i].first].seed % 1024).to_f32(), (first / 4).to_f32(), count.to_f32(), t.rough.clamp(0.0, 1.0), 0.0, moved.x, moved.y, moved.z, 0.0] { head.push(place_number(v)) }
+        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.found[i].foot - t.at.y, p.worn.found[i].top - t.at.y, pattern_number(picture.things[p.worn.found[i].first]), (first / 4).to_f32(), count.to_f32(), t.rough.clamp(0.0, 1.0), 0.0, moved.x, moved.y, moved.z, 0.0] { head.push(place_number(v)) }
     }
     for v in tail { head.push(place_number(v)) }
     if head.len() > p.worn.room {
@@ -212,6 +213,10 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
         p.worn.sent = head
     }
 }
+/// Its seed, and above that a number for its size: two walls that nobody gave a seed show other spots, and equal things the same.
+fn pattern_number(t: kit.Thing) -> f32 { (t.seed % 1024 + (steps_of(t.size.x) * 7 + steps_of(t.size.y) * 131 + steps_of(t.size.z) * 977) % 4096 * 1024).to_f32() }
+/// In steps of 2 mm.
+priv fn steps_of(v: f32) -> u32 { if v.is_finite() { (v.abs().min(4000.0) * 500.0 + 0.5).to_u32() } else { 0 } }
 priv fn place_number(v: f32) -> f32 { if v.is_finite() { v } else { 0.0 } }
 
 /// Its shader stands behind that of all things and takes its place where that works out what they are made of.
@@ -225,9 +230,30 @@ fn worn_shader() -> str {
         .replace("{ n = worn(p, n); }", "{ n = edged(p, n); }")
         .replace("clamp(dpdx(made.high),", "clamp(dpdxFine(made.high),")
         .replace("clamp(dpdy(made.high),", "clamp(dpdyFine(made.high),")
+        .replace("if (hidden(p) || light.a < 0.0) { discard; }", "if (hidden(p) || light.a < 0.0 || cut_.gone) { discard; }")
         .replace("i32(p.kind.z)", "seed_of(p)")
         .replace("p.kind.z > 0u", "seed_of(p) > 0")
 }
+/// The pass for the depth before the light: where an edge has broken away nothing is drawn, so that the outline breaks, too.
+fn worn_form() -> str {
+    open_form()
+        .replace("// mask varying", "@location(2) within: vec3f, @location(3) @interpolate(flat) half_size: vec3f, @location(4) @interpolate(flat) side_x: vec3f, @location(5) @interpolate(flat) side_y: vec3f, @location(6) @interpolate(flat) side_z: vec3f, @location(7) place: vec3f, @location(8) @interpolate(flat) kind: vec3u,")
+        .replace("// mask corner", "let long = vec3f(length(a), length(b), length(d)); out.within = corner * long; out.half_size = long * 0.5; out.side_x = a / long.x; out.side_y = b / long.y; out.side_z = d / long.z; out.place = place; out.kind = vec3u(u32(surface.z) & 3u, u32(surface.w) & 31u, u32(surface.z) >> 2u);")
+        .replace("// mask test", "if (p.kind.x == 1u && broken_off(p)) { discard; }")
+}
+priv const BROKEN_OFF: str = r#"
+// The same question as in wear.wgsl, for a box.
+fn broken_off(p: Point) -> bool {
+  let world = normalize(p.normal);
+  let side = vec3f(dot(world, p.side_x), dot(world, p.side_y), dot(world, p.side_z));
+  let a = abs(side);
+  var u = vec3f(1.0, 0.0, 0.0); var v = vec3f(0.0, 1.0, 0.0);
+  if (a.y > max(a.x, a.z)) { v = vec3f(0.0, 0.0, 1.0); } else if (a.x > a.z) { u = vec3f(0.0, 0.0, 1.0); }
+  let axis = vec3f(1.0) - u - v;
+  let way = normalize(p.place);
+  return cut_at(p.within, p.half_size, vec3f(dot(way, p.side_x), dot(way, p.side_y), dot(way, p.side_z)), u, v, axis * select(1.0, -1.0, dot(side, axis) < 0.0), p.kind.z, p.kind.y, length(p.place) * 0.0011).gone;
+}
+"#
 /// Everything that is made once: the patterns, which the card draws here, and the pipelines.
 fn Painter.prepare_worn(mut p: Painter) {
     if p.worn.ready { return }
@@ -264,7 +290,14 @@ fn Painter.prepare_worn(mut p: Painter) {
 }
 /// What lights old things. By itself, so that it can be made anew without drawing the patterns again.
 fn Painter.worn_pipelines(mut p: Painter) {
-    p.out.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_WGSL${worn_shader()}")
+    p.out.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL$WEAR_WGSL${worn_shader()}")
+    if p.seen.is_some() {
+        p.out.shader(WEAR_FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$WEAR_EDGE_WGSL$BROKEN_OFF${worn_form()}")
+        let spec = render.Pipeline { shader: WEAR_FORM, layouts: [WEAR_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(.Greater) }
+        p.out.pipeline(WORN + FORM, spec)
+        spec.cull = 0
+        p.out.pipeline(WORN_BOTH + FORM, spec)
+    }
     let before = p.seen.is_some()
     for (pass, equal) in [(THING, before), (THING_ALONE, false)] {
         let spec = render.Pipeline { shader: WEAR_SHADER, layouts: [WEAR_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(if equal { .GreaterEqual } else { .Greater }), depth_write: !equal }

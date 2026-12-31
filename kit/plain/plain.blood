@@ -891,13 +891,13 @@ fn Painter.draw_things(mut p: Painter, draws: [Draw], pass: u32) {
 /// Keep consecutive draws on the same pipeline when they can share it.
 fn Painter.draw_thing(mut p: Painter, d: Draw, pass: u32, last: u32) -> u32 {
     let m = d.mesh.to_u64()
-    if d.worn && (pass == THING || pass == THING_ALONE) {
+    if d.worn && (pass == THING || pass == THING_ALONE || pass == FORM) {
         // only a mirror is painted without a pass for the depth before it, and it has a frame of its own
         p.out.use_pipeline((if p.both[m] { WORN_BOTH } else { WORN }) + pass)
-        p.out.use_group(0, if pass == THING { WEAR_GROUP } else { WEAR_MIRROR_GROUP })
-        p.out.use_group(2, NO_PICTURES)
+        p.out.use_group(0, if pass == THING_ALONE { WEAR_MIRROR_GROUP } else { WEAR_GROUP })
+        if pass != FORM { p.out.use_group(2, NO_PICTURES) }
         p.mesh_draw(d.mesh, d.count, d.first)
-        p.out.use_group(0, if pass == THING { FRAME_GROUP } else { MIRROR_FRAME_GROUP })
+        p.out.use_group(0, if pass == THING_ALONE { MIRROR_FRAME_GROUP } else { FRAME_GROUP })
         return 0
     }
     let shadow = pass == SHADE || pass == LAMP_SHADE
