@@ -8,6 +8,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.9.0 (2026-12-31)
+
+### Breaks
+
+- A model with pictures that has a second set of picture places (`TEXCOORD_1`) stood still in the wind, also with `sway` on its thing. Now that set says how it moves, as `TEXCOORD_0` does for a model without pictures. If yours holds something else, a second layout for example, leave `sway` out of the thing in `game/`. Things without `sway` and figures stay as they were.
+
 ### New
 
 - `orc make` grows trees out of numbers. `models/oak.blood` is one function, `pub fn oak() -> carve.Tree { carve.Tree { seed: 7, high: 13.0, wide: 16.0 } }`, and `orc make oak` writes the tree with roots, bark and leaves, one leaf that falls, and a patch of them for the ground. Another kind of tree is other numbers and other pictures (`engine/docs/models.md`, "A tree").
