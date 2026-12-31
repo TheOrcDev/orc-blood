@@ -25,8 +25,7 @@ pub struct Play {
     level: Vec<kit.Solid>
     door: kit.HingeDoor
     osk: kit.Talk
-    /// Not wider than what a phone held upright shows.
-    focus: kit.Focus = kit.focus().within(kit.degrees(18.0))
+    focus: kit.Focus
     lifted: bool = false
     has_key: bool = false
     note: str = "There has to be a way down to the wine."
@@ -73,7 +72,8 @@ impl kit.Game for Play {
         ] { level.push(kit.block(at, size)) }
         let hero = kit.walker(kit.vec3(0.0, 0.0, 1.2))
         let eyes = kit.first_person(hero, level)
-        let g = Play { hero, eyes, level, door, osk: kit.talk("osk"), seed, detail }
+        // what is meant lies no further to the side than a phone held upright shows
+        let g = Play { hero, eyes, level, door, osk: kit.talk("osk"), focus: kit.focus().within(kit.degrees(18.0)), seed, detail }
         g.looks()
         g
     }
