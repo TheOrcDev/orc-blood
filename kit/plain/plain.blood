@@ -1137,11 +1137,12 @@ fn drift_of(p: kit.Picture) -> [f32; 5] {
     if p.cloud_shade is .Some(c) && light.x + light.y + light.z > 0.0 { return c.drift(p.wind.way, p.camera.at, p.sun.unit_or(kit.UP), p.time) ?? [0.0, 0.0, 0.0, 0.0, 0.0] }
     [0.0, 0.0, 0.0, 0.0, 0.0]
 }
-/// The two rows before the clouds': which way the wind blows, how strong and how gusty, and where the camera is in the world.
+/// The two rows before the clouds': which way the wind blows, how strong and how gusty, where the camera is in the world, and whether the light is painted.
 fn wind_floats(p: kit.Picture) -> [f32; 8] {
     let (way, eye) = (p.wind.way.level().unit_or(kit.RIGHT), p.camera.at)
-    if !(way.is_finite() && p.wind.strong.is_finite() && p.wind.gusts.is_finite() && eye.is_finite()) { return [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
-    [way.x, way.z, p.wind.strong.clamp(0.0, 4.0), p.wind.gusts.clamp(0.0, 1.0), eye.x, eye.y, eye.z, 0.0]
+    let brush = if p.painted_light { 1.0f32 } else { 0.0 }
+    if !(way.is_finite() && p.wind.strong.is_finite() && p.wind.gusts.is_finite() && eye.is_finite()) { return [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, brush] }
+    [way.x, way.z, p.wind.strong.clamp(0.0, 4.0), p.wind.gusts.clamp(0.0, 1.0), eye.x, eye.y, eye.z, brush]
 }
 /// No corner goes further than this, metres: the largest that each part of `swayed` in wind.wgsl can be, all together.
 fn wind_reach(w: kit.Wind, sway: f32) -> f32 {
