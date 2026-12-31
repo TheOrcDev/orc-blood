@@ -163,9 +163,13 @@ pub fn Picture.debris(mut p: Picture, seed: u64, name: str, shape: Shape, middle
 
 @derive(Copy, Eq, Show)
 pub struct Arc {
+    /// Width in metres.
     pub width: f32 = 0.035
+    /// Bend as a share of the length, from 0 to 0.6.
     pub jagged: f32 = 0.22
+    /// Segments in the main bolt, from 2 to 32.
     pub steps: u32 = 10
+    /// Short branches, from 0 to 4. They need at least four segments in the main bolt.
     pub forks: u32 = 1
     /// Shapes per second. Zero keeps the same shape.
     pub rate: f32 = 12.0
