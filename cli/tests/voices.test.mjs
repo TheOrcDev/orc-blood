@@ -7,7 +7,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable, Writable } from 'node:stream';
+import { PassThrough, Readable, Writable } from 'node:stream';
 import { after, test } from 'node:test';
 import zlib from 'node:zlib';
 import { throwAway } from '../lib/cache.mjs';
@@ -355,6 +355,37 @@ test('orc talk key takes a key from a hand-in, never from behind the command, an
   assert.equal((await talk(['limit', '2.50'], { folder: mine })).limit, 2.5);
   assert.equal(new Purse(mine).limit(), 2.5);
   for (const bad of ['-1', '1e3', '101', 'x', '']) await assert.rejects(talk(['limit', bad], { folder: mine }), /number of dollars/);
+});
+
+/** Somebody at a terminal: what they type or paste, piece by piece, and what the terminal itself would show of it, which is all that comes while it isn't raw. */
+function person(pieces) {
+  const input = new PassThrough(), shown = [], raw = [];
+  let now = false;
+  input.isTTY = true;
+  input.setRawMode = (on) => { now = on; raw.push(on); };
+  const out = new Writable({ write(b, _e, d) { shown.push(String(b)); d(); } });
+  (async () => { for (const p of pieces) { await new Promise((ok) => { setTimeout(ok, 15); }); if (!now) shown.push(p); input.write(p); } })();
+  return { input, out, raw, screen: () => shown.join('') };
+}
+test('a key that is typed or pasted never stands on the screen, not between two values either', async () => {
+  const URL_ = 'https://ab.neon.tech';
+  for (const pieces of [
+    [`${URL_}\r`, `${KEY}\r`],
+    [`${URL_}\r\n${KEY}\r\n`],                                             // both at once
+    [...`${URL_}\r`, '\r', ...`x\u007f${KEY}`, '\r'],                       // sign by sign, an Enter too many, a sign taken back
+    [`${URL_}\n${KEY.slice(0, 9)}`, `${KEY.slice(9)}\n`],
+  ]) {
+    const mine = folder(), p = person(pieces), r = await talk(['key', 'neon'], { folder: mine, input: p.input, out: p.out });
+    assert.equal(r.verdict, 'pass');
+    assert.deepEqual(keysOf(GATEWAYS.neon, 'neon', mine), { NEON_AI_GATEWAY_BASE_URL: URL_, NEON_AI_GATEWAY_TOKEN: KEY });
+    assert.deepEqual(p.raw, [true, false], 'silent from the first question to the last answer');
+    assert.ok(!p.screen().includes(KEY.slice(0, 9)) && !p.screen().includes('ab.neon'), p.screen());
+    assert.match(p.screen(), /NEON_AI_GATEWAY_BASE_URL: \nNEON_AI_GATEWAY_TOKEN: \n$/);
+    assert.equal(p.input.destroyed, false, 'and the terminal can be read again');
+  }
+  const mine = folder(), p = person([`${URL_}\r`, `${KEY.slice(0, 9)}\u0003`]);
+  await assert.rejects(talk(['key', 'neon'], { folder: mine, input: p.input, out: p.out }), /nothing was kept/);
+  assert.deepEqual([p.raw, keysOf(GATEWAYS.neon, 'neon', mine), p.screen().includes(KEY.slice(0, 9))], [[true, false], {}, false]);
 });
 
 // --- the server part of orc open ---

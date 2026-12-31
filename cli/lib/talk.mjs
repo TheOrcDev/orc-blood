@@ -33,9 +33,9 @@ const money = (d) => (d >= 1 ? `${d.toFixed(2)} dollars` : d >= 0.01 ? `${(d * 1
 /** Yes only for a y: whoever just presses Enter has said no. */
 async function yes(question, { input, out }) {
   out.write(`${question} [y/N] `);
-  input.resume();
   input.setEncoding('utf8');
-  try { for await (const line of input) return /^y(es)?$/i.test(String(line).trim()); return false; } finally { input.pause(); }
+  const line = await new Promise((done) => { const end = (x) => { input.off('data', end); input.off('end', end); input.pause(); done(x ?? ''); }; input.on('data', end); input.on('end', end); input.resume(); });
+  return /^y(es)?$/i.test(String(line).trim());
 }
 async function attempt({ named, folder, purse, input = process.stdin, out = process.stderr, instead = standIn() }) {
   const game = findGame(), { settings, problems } = voiceIn(game, { folder });
@@ -81,33 +81,46 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
   const { line, ...now } = booked();
   return { verdict: 'pass', ...(plans.length && now), lines: [...lines, ...(plans.length ? [line] : []), 'This game may speak with it now: orc open. If that runs already, begin it anew.'], tried, unchecked: ['whether the gateway charges what its list says: look at its own page now and then'] };
 }
-/** One line from whoever sits there, without showing it; or the next line of what is handed in. */
-async function hidden(what, input, out) {
-  if (!input.isTTY) return null;
-  out.write(`${what}: `);
-  input.setRawMode(true);
-  input.resume();
-  input.setEncoding('utf8');
-  try {
-    let line = '';
-    for await (const some of input) {
+/** What somebody types or pastes, one line for each of `names`, without showing any of it: { NAME: line }. All of them in one go: the terminal shows nothing
+ *  from before the first question until after the last answer, also when several lines are pasted at once. */
+function hidden(names, input, out) {
+  const got = {};
+  let line = '';
+  return new Promise((done, fail) => {
+    const end = (then) => { input.off('data', on); input.off('end', gone); input.off('error', gone); input.setRawMode(false); input.pause(); then(); };
+    const stop = () => { out.write('\n'); end(() => fail(stopped('nothing was kept', 'Run it again when you have what it asks for.'))); };
+    const gone = () => stop(), ask = () => out.write(`${names[Object.keys(got).length]}: `);
+    const on = (some) => {
       for (const c of some) {
-        if (c === '\u0003') throw stopped('nothing was kept', 'Run it again when you have the key.');
-        if (c === '\r' || c === '\n') return line.trim();
-        line = c === '\u007f' || c === '\b' ? line.slice(0, -1) : line + c;
+        if (c === '\u0003' || c === '\u0004') return stop();
+        if (c === '\r' || c === '\n') {
+          // Enter alone, or the second sign of a line's end
+          if (!line.trim()) { line = ''; continue; }
+          got[names[Object.keys(got).length]] = line.trim();
+          line = '';
+          out.write('\n');
+          if (Object.keys(got).length === names.length) return end(() => done(got));
+          ask();
+        } else line = c === '\u007f' || c === '\b' ? line.slice(0, -1) : line + c;
       }
-    }
-    return line.trim();
-  } finally { input.setRawMode(false); input.pause(); out.write('\n'); }
+      return undefined;
+    };
+    input.setRawMode(true);
+    input.setEncoding('utf8');
+    input.on('data', on);
+    input.once('end', gone);
+    input.once('error', gone);
+    input.resume();
+    ask();
+  });
 }
 
 async function key(plain, forget, { input = process.stdin, out = process.stderr, folder = voicesFolder() } = {}) {
   const [id, ...more] = plain, g = gatewayOf(id);
   if (more.length) throw stopped('a key never goes behind a command: it would stay in the history of your terminal', `Make a new one at the gateway, since this one was written there, and run: orc talk key ${id}`);
   if (forget) return { verdict: 'pass', lines: [dropKeys(id, folder) ? `The key for ${id} is gone from this computer. At the gateway it still counts until you take it back there.` : `There was no key for ${id} here.`] };
-  const names = namesOf(g).reverse(), got = {};
-  if (input.isTTY) for (const n of names) got[n] = await hidden(n, input, out);
-  else {
+  const names = namesOf(g).reverse(), got = input.isTTY ? await hidden(names, input, out) : {};
+  if (!input.isTTY) {
     const parts = [];
     for await (const p of input) parts.push(p);
     const lines = Buffer.concat(parts.map((p) => Buffer.from(p))).toString('utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
