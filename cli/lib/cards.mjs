@@ -124,4 +124,4 @@ export function check(said, card, moment) {
   return null;
 }
 /** What came from a model, as it may be said: without its thoughts, marks and quotes around it. Thoughts that were cut off before their end are all there is. */
-export const spoken = (raw) => tidy(String(raw).replace(/^\s*<(think|thinking)>[\s\S]*?(<\/\1>|$)/i, ''), 4000).replace(/^["“„'](.*)["”“']$/, '$1').trim();
+export const spoken = (raw) => tidy(String(raw).replace(/^(\s*<(think|thinking)>[\s\S]*?(<\/\2>|$))+/i, ''), 4000).replace(/^["“„'](.*)["”“']$/, '$1').trim();

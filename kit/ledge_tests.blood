@@ -100,3 +100,34 @@ test "ledge refuses an empty level and bad directions" {
     l.step(mut h, 0.0, 0.0, false, false, [floor])
     assert !l.active() && h.at == RIGHT.times(4.0)
 }
+
+test "ledge goes on under an overhang and never vaults through a thin beam" {
+    let shelf = block(vec3(0.0, 1.0, -1.5), vec3(4.0, 2.0, 2.0))
+    let eaves = block(vec3(1.7, 2.5, -1.5), vec3(2.6, 0.2, 2.0))
+    let l = ledge()
+    let h = walker(UP.times(0.6))
+    assert l.try_grab(mut h, AHEAD, false, [shelf, eaves])
+    for _ in 0..50u32 { l.step(mut h, 1.0, 0.0, false, false, [shelf, eaves]) }
+    assert l.active() && l.grip_at.x > 1.2
+    let floor = block(DOWN.times(0.5), vec3(10.0, 1.0, 10.0))
+    let fence = block(vec3(0.0, 0.5, -0.65), vec3(4.0, 1.0, 0.3))
+    let beam = block(vec3(0.0, 2.0, -0.95), vec3(4.0, 0.02, 0.02))
+    for level in [[floor, fence, beam], [floor, fence, floor]] {
+        let quick = Ledge { vault_steps: 1 }
+        let runner = ledge_walk(Vec3 {})
+        assert quick.try_grab(mut runner, AHEAD, true, level) == (level[2] == floor)
+    }
+}
+
+test "ledge lets go of a hero without a size" {
+    let shelf = block(vec3(0.0, 1.0, -1.5), vec3(4.0, 2.0, 2.0))
+    for bad in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        let l = ledge()
+        let h = walker(UP.times(0.6))
+        assert l.try_grab(mut h, AHEAD, false, [shelf])
+        let was = h.at
+        h.radius = bad
+        l.step(mut h, 1.0, 0.0, false, false, [shelf])
+        assert !l.active() && h.at == was
+    }
+}

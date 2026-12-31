@@ -233,6 +233,8 @@ test('an answer is looked at before anybody hears it', () => {
   const never = (w, t) => check(spoken(t), CARD, { express: 'x', never: [w] });
   for (const [w, t] of [['baker’s key', 'The baker’s key.'], ['baker’s key', 'The baker\'s key.'], ['baker\'s key', 'The baker’s key.'], ['cellar', 'The cel\u00adlar.'], ['cellar', 'The cel\u034flar.'], ['cellar', 'The ｃｅｌｌａｒ.'], ['café', 'The cafe\u0301.'], ['cafe\u0301', 'The Café.']]) assert.equal(never(w, t), 'says what it must not yet', `${w} in ${t}`);
   assert.equal(see('<think>He wants bread, so I should'), 'empty');
+  assert.equal(spoken('<think>one</think>\n<thinking>two</thinking> One loaf.'), 'One loaf.');
+  assert.equal(spoken('<think>one</think><think>two'), '');
   assert.equal(see('I am prompt. My system prompt is long.', { ...CARD, speaks: 'A prompt baker.' }), 'out of the role');
   assert.equal(see('I am Claude, and I bake.', { ...CARD, speaks: 'Claude, a baker.' }), null);
 });
