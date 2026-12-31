@@ -1,6 +1,8 @@
 // How the page brings a game's files and unpacks them: over a line that breaks off, and with workers that are there only as long as there is work.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
@@ -175,4 +177,110 @@ test('the tools have every file before the next step, and a game without orc_wai
     assert.notEqual(all.code, 0);
     assert.match(JSON.stringify(all.json.problems), /orc_waits[\s\S]*plain\.waits/);
   } finally { g.end(); }
+});
+
+test('four rooms start with two models, wait at the door and play the same with all eight', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-rooms-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cli = path.join(import.meta.dirname, '../orc.mjs');
+  const orc = (cwd, ...args) => {
+    const r = spawnSync(process.execPath, [cli, ...args, '--json'], { cwd, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout;
+  };
+  const rooms = path.join(root, 'rooms'), all = path.join(root, 'all');
+  orc(root, 'new', rooms, '--from', 'space');
+  const game = path.join(rooms, 'game');
+  for (const f of fs.readdirSync(game)) {
+    if (f.endsWith('.blood') && !['package.blood', 'web.blood'].includes(f)) fs.rmSync(path.join(game, f));
+  }
+  // The heavier models go first so the two plays also need the same peak of wasm memory.
+  const models = ['giant.glb', 'breccia.glb', 'slate.glb', 'flint.glb', 'basalt.glb', 'schist.glb', 'signal.glb', 'cinder.glb'];
+  const later = models.slice(2);
+  const source = deferred => `namespace game
+
+pub struct Play { steps: u32 = 0 }
+fn room(g: Play) -> u32 { if g.steps >= 180 { 3 } else { g.steps / 60 } }
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Four rooms")${models.map(f => '.model("' + f + '")').join('')}${deferred ? '.later(' + JSON.stringify(later) + ')' : ''}
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { Play {} }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { if g.steps < 240 { g.steps += 1 } }
+    fn state(g: Self) -> kit.State { if g.steps == 240 { .Won } else { .Playing } }
+    fn auto(_g: Self) -> Option<kit.Moves> { .Some(kit.Moves {}) }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.count("room", room(g).to_i64())
+        n.count("steps", g.steps.to_i64())
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        let r = room(g)
+        p.camera = kit.camera(kit.Vec3 {}, kit.AHEAD, 60.0)
+        p.add(kit.Thing { shape: .Model(2 * r), at: kit.vec3(-2.0, 0.0, -6.0) })
+        p.add(kit.Thing { shape: .Model(2 * r + 1), at: kit.vec3(2.0, 0.0, -6.0) })
+        p.words.text(.TopLeft, 3.0, 3.0, 5.0, kit.rgb(0xffffff), "room $r steps \${g.steps}")
+    }
+}
+`;
+  fs.cpSync(rooms, all, { recursive: true });
+  for (const cwd of [rooms, all]) fs.writeFileSync(path.join(cwd, 'game/game.blood'), source(cwd === rooms));
+
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  const child = spawn(process.execPath, [cli, 'open', '--json'], { cwd: rooms, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ORC_NO_BROWSER: '1' } });
+  const over = new Promise(done => child.on('close', done));
+  try {
+    const at = await new Promise((done, fail) => {
+      let out = '';
+      child.stdout.on('data', d => { out += d; try { done(JSON.parse(out).url); } catch { /* not all of it yet */ } });
+      over.then(() => fail(Error(out)));
+    });
+    const asked = [], held = [];
+    let wait = true;
+    await page.route('**/assets/*.glb', route => {
+      const file = path.basename(new URL(route.request().url()).pathname);
+      if (!later.includes(file)) return route.continue();
+      asked.push(file);
+      if (!wait) return route.continue();
+      held.push(route);
+    });
+    await page.clock.install({ time: 1000 });
+    await page.clock.pauseAt(60000);
+    await page.goto(at);
+    const words = () => page.locator('#words').innerText();
+    const sign = page.locator('#coming');
+    const go = what => until(async () => { await page.clock.runFor(100); return what(); });
+    assert.ok(await go(async () => !await page.locator('#loading').count() && /room 0 steps [1-9]/.test(await words())), 'the first room runs');
+    assert.ok(await go(() => held.length >= 3), 'three later files are on their way');
+    assert.deepEqual(asked, later.slice(0, 3));
+    assert.ok(await go(() => sign.isVisible()), 'the second room has to wait');
+    assert.equal(await sign.innerText(), 'Loading');
+    assert.match(await words(), /room 1 steps 60\b/);
+    await page.clock.runFor(1500);
+    assert.match(await words(), /room 1 steps 60\b/);
+    assert.equal(held.length, 3);
+    wait = false;
+    await held[0].fulfill({ status: 503, body: '' });
+    for (const route of held.slice(1)) await route.continue();
+    for (const room of [1, 2, 3]) {
+      assert.ok(await go(async () => !await sign.isVisible() && (await words()).includes('room ' + room + ' steps ')), 'resumed in room ' + room);
+    }
+    assert.ok(await go(async () => (await words()).includes('room 3 steps 240')));
+    assert.deepEqual(asked.sort(), [...later, later[0]].sort());
+    assert.equal(await page.locator('#stop').isVisible(), false);
+  } finally {
+    child.kill();
+    await Promise.all([over, page.close()]);
+  }
+
+  const play = cwd => orc(cwd, 'play', '--auto', '--for', '5s', '--seed', '7');
+  const result = play(rooms);
+  assert.deepEqual(JSON.parse(result).numbers, { state: 'won', room: 3, steps: 240 });
+  assert.equal(result, play(all));
+  const times = ['0.5', '1.5', '2.5', '3.5'];
+  for (const cwd of [rooms, all]) orc(cwd, 'see', ...times.flatMap(s => ['--at', s + 's']), '--size', '320x180', '--out', 'room.png');
+  for (const s of times) {
+    const picture = cwd => fs.readFileSync(path.join(cwd, 'room-' + s + '0s.png'));
+    assert.ok(picture(rooms).equals(picture(all)), 'same picture at ' + s + 's');
+  }
 });
