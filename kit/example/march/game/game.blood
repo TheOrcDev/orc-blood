@@ -3,7 +3,7 @@ namespace game
 
 /// Metres in one round of the walk for a guard of 2.67 metres.
 const ROUND: f32 = 1.5
-/// Those who lead the column, drawn one by one: a crowd takes four files, and nobody up here should look like the next.
+/// Those who lead the column, drawn one by one: a crowd takes four pairs of file and clip, and nobody up here should look like the next.
 /// Their files and how high the top of each is, weapon included, for a body of 2.67 metres with its pike.
 const LEADERS: u64 = 6
 fn leader(kind: u64) -> (str, f32) {
@@ -251,7 +251,8 @@ fn army() -> Vec<Guard> {
             let shield = officer && r.unit_f32() < 0.45
             let leader = row == 0 && col == 78
             let leads: Option<u64> = .None
-            let colours = (row == 2 && col == 79) || (row == 5 && col == 80)
+            // One is enough: from a second one further back the cloth would hide the gate at the end of the shot.
+            let colours = row == 2 && col == 79
             // Among those who lead, three beside the captain carry one.
             let torch = (r.unit_f32() < 0.035 && (row > 7 || !centre)) || leader || (row == 1 && col == 81) || (row == 4 && col == 78) || (row == 6 && col == 81)
             let carried = torch && !leader && centre && row < 12 && torches < 3

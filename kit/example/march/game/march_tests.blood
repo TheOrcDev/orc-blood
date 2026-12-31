@@ -58,7 +58,7 @@ test "the leaders keep step with the road and no two neighbours are alike" {
     let kinds = 0u64
     for i in 0..LEADERS { if (led.any { a => a.leads == .Some(i) }) { kinds += 1 } }
     assert kinds == LEADERS
-    assert [a for a in led if a.colours].len() == 2
+    assert [a for a in led if a.colours].len() == 1
 }
 
 test "the lines keep their place, face the road and pass the salute on" {

@@ -22,7 +22,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- In the marching example the guards now plant their boots, hold their pikes as their arms swing and pass through the open gate. The troops beside the road salute in a wave.
+- In the marching example the guards now plant their boots, hold their pikes as their arms swing and pass through the open gate. The troops beside the road salute in a wave of fire. Six kinds of soldiers lead the column, their cloaks hang, and grass and stones cover the ground beside the road.
 
 ## 0.9.0 (2026-12-31)
 
