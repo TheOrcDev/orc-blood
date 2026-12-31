@@ -464,12 +464,13 @@ export class Host {
   /** Has a pipeline made beside the game. Until all of these are there, each is drawn with the one numbered `instead`; then all change between two pictures. */
   pipelineBeside(id, instead, w) {
     const usual = this.get(instead, 'pipeline').pipeline ?? bad(`pipeline ${id} is to be drawn with ${instead} meanwhile, and that one isn't there yet either`);
-    const o = { kind: 'pipeline', pipeline: null, instead: usual };
+    // what can be refused comes first, so that nothing is counted that never comes
+    const spec = this.pipelineSpec(w), o = { kind: 'pipeline', pipeline: null, instead: usual };
     this.put(id, o);
     const gen = this.runId;
     this.later.push(o);
     this.missing += 1;
-    this.device.createRenderPipelineAsync(this.pipelineSpec(w)).then((made) => { o.made = made; }, (e) => {
+    this.device.createRenderPipelineAsync(spec).then((made) => { o.made = made; }, (e) => {
       if (gen === this.runId) this.onProblem({ kind: 'card', text: e?.message || `pipeline ${id} could not be made` });
     }).then(() => {
       if (gen !== this.runId || --this.missing) return;

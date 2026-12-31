@@ -105,3 +105,12 @@ test('a pipeline that has nothing to be drawn with meanwhile is refused', () => 
   assert.throws(() => s.host.run(words(pipeline(30, 2))), /pipeline can't be followed: pipeline 30 .* 20 meanwhile/);
   assert.throws(() => s.host.run(words(pipeline(29, 2))), /it uses the pipeline 19, and there is none/);
 });
+test('one that is described wrongly is refused before anything waits for it', async () => {
+  const s = stage(true);
+  assert.throws(() => s.host.run(words(pipeline(12, 1), [11, 22, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 99])), /pipeline can't be followed/);
+  assert.equal(s.host.missing, 2);
+  assert.equal(s.host.objects.has(22), false);
+  for (const one of s.waits) one.ok();
+  await soon();
+  assert.deepEqual(s.draw(20, 21), ['beside', 'beside']);
+});
