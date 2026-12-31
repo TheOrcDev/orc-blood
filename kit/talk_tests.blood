@@ -144,6 +144,74 @@ test "a save that isn't whole changes nothing" {
         assert talk_from(std.text.replace(text, from, to)) == fresh
     }
 }
+fn t_says(t: Talk) -> (str, str) {
+    let s = t.sensed("the baker", UP, 5, .Some(6))
+    (s.state.clone(), if s.cans.is_empty() { "" } else { "${s.cans[0].verb}/${s.cans[0].action}/${s.cans[0].lacks}" })
+}
+test "a talk begins, thinks, speaks, listens and ends, and says so" {
+    let t = talk("baker")
+    assert t_says(t) == ("silent", "talk/5/") && !t.is_open()
+    t.meet()
+    assert t_says(t) == ("listening", "leave/6/") && t.is_open()
+    t.ask("bread", "Any?", "One loaf. It is yesterday's.")
+    assert t_says(t).0 == "thinking"
+    let _ = t.runs(540)
+    assert t.waiting() == false && t_says(t).0 == "speaking"
+    let steps = 0u32
+    while t.speaking() && steps < 999 { t.step() ; steps += 1 }
+    // 28 letters, 15 in a second
+    assert steps == 112 && t_says(t).0 == "listening"
+    t.end()
+    assert t_says(t) == ("silent", "talk/5/")
+    assert t.sensed("the baker", UP, 5).cans.len() == 1
+    t.meet()
+    assert t.sensed("the baker", UP, 5).cans.is_empty()
+}
+test "whoever leaves before the answer has asked nothing, and a late answer is passed over" {
+    let t = talk("baker")
+    t.meet()
+    t.ask("bread", "Any?", "One loaf.")
+    let _ = t.runs(10)
+    assert !t.ends_beyond(2.9, 3.0) && t.ends_beyond(3.1, 3.0) && !t.ends_beyond(3.1, 3.0)
+    assert !t.is_open() && t.question().is_empty()
+    t.told("answer baker 1 Here.")
+    assert t.runs(600).is_none() && t.line().is_empty()
+}
+test "a voice and the written line give the same states" {
+    let (mute, voiced) = (talk("baker"), talk("baker"))
+    mute.meet() ; voiced.meet()
+    mute.ask("bread", "Any?", "One loaf.") ; voiced.ask("bread", "Any?", "One loaf.")
+    voiced.told("answer baker 1 One loaf, dear.")
+    let (a, b): (Vec<str>, Vec<str>) = ([], [])
+    for _ in 0..900u32 {
+        mute.step() ; voiced.step()
+        let (x, y) = (t_says(mute).0, t_says(voiced).0)
+        if a.is_empty() || a[a.len() - 1] != x { a.push(x) }
+        if b.is_empty() || b[b.len() - 1] != y { b.push(y) }
+    }
+    assert a == b && a.len() == 3
+}
+test "a game that knows no beginning has the same save as before, and says what it can" {
+    let t = asked_baker()
+    assert t_says(t) == ("thinking", "talk/5/an answer") && !save_of(t).contains("sounds")
+    let _ = t.runs(600)
+    assert t_says(t).0 == "silent" && !save_of(t).contains("sounds")
+}
+test "a talk that has begun is in the save, in each of its states" {
+    for steps in [0u32, 100, 545, 700] {
+        let one = talk("baker")
+        one.meet()
+        one.ask("bread", "Any?", "One loaf. It is yesterday's.")
+        let _ = one.runs(steps)
+        // the one step in which a line comes isn't kept
+        one.step()
+        let two = talk_from(save_of(one))
+        assert two == one && t_says(two) == t_says(one)
+    }
+    let broken = talk("baker")
+    broken.meet()
+    assert talk_from(std.text.replace(save_of(broken), "b.sounds 0", "b.sounds -4")) == talk("baker")
+}
 priv fn heard_baker(words: str) -> Talk {
     let t = talk("baker")
     t.told("hears on")
@@ -230,6 +298,25 @@ test "the line on the screen is there only while somebody hears, and its words e
     w.field(.Bottom, 0.0, 4.0, 90.0, 5.0, t, "Ask\nbox c 0 0")
     w.tap(.Top, 1.0, 2.0, 30.0, 6.5, 3, "Take\nit")
     assert w.lines() == "field b 0.000 4.000 90.000 5.000 baker Ask box c 0 0\ntap t 1.000 2.000 30.000 6.500 3 Take it\n" && !w.has_bad_tap()
+    let ends = Words.new()
+    ends.text(.Top, 0.0, 0.0, 4.0, rgb(0xFFFFFF), "a\u{2028}b\u{2029}c\r\nd")
+    ends.tap(.Top, 0.0, 0.0, 4.0, 4.0, 1, "a\u{2028}b\u{2029}c")
+    assert ends.lines().contains(" a b c  d\n") && ends.lines().ends_with(" 1 a b c\n")
     w.tap(.Top, 1.0, 2.0, 30.0, 6.5, 32, "No such action")
     assert w.has_bad_tap() && !w.lines().contains("No such")
+}
+test "in a talk that has begun a typed question thinks and speaks like a ready one, and leaving lets go of what was typed" {
+    let t = talk("baker")
+    t.meet()
+    t.told("hears on")
+    t.told("typed baker Who are you?")
+    if t.typed() is .Some(words) { t.ask_free("talk", words, "Say that again?") }
+    assert t_says(t).0 == "thinking"
+    t.told("answer baker 1 The baker.")
+    let _ = t.runs(60)
+    assert t_says(t).0 == "speaking" && t.line() == "The baker." && !t.lost()
+    t.told("hears on")
+    t.told("typed baker And your name?")
+    t.end()
+    assert t.typed().is_none() && t_says(t).0 == "silent"
 }
