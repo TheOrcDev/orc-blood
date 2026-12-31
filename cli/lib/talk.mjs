@@ -31,6 +31,8 @@ const gatewayOf = (id) => {
   if (!GATEWAYS[id].key) throw stopped(`${id} runs on this computer and needs no key`, 'Start it, and write its model into talk/settings.json.');
   return GATEWAYS[id];
 };
+/** A limit in words: "1 dollar", "2.5 dollars". */
+const dollars = (n) => `${n} dollar${n === 1 ? '' : 's'}`;
 const money = (d) => (d >= 1 ? `${d.toFixed(2)} dollars` : d >= 0.01 ? `${(d * 100).toFixed(1)} cents` : 'less than a cent');
 /** Yes only for a y: whoever just presses Enter has said no. */
 async function yes(question, { input, out }) {
@@ -58,9 +60,9 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
   try { limit = purse.limit(); spent = purse.spent(); } catch { throw stopped('the book of voices can\'t be read, so nothing is asked', `Look into ${folder}.`); }
   const usual = plans.reduce((n, p) => n + p.usual, 0), most = plans.reduce((n, p) => n + p.most, 0), told = [
     ...plans.map((p) => `${p.v.name}: ${p.price[0]} dollars for a million tokens in, ${p.price[1]} out (${p.from})`),
-    ...(plans.length ? [`Trying costs about ${money(usual)}. At the very worst ${money(most)}, if a model minds no limit at all; then it is refused.${spent + most > limit ? ` That worst case alone could go past your limit of ${limit} dollars for today: only a yes to this allows it.` : ''}`] : []),
-    `Then this game may speak with ${paid.map((v) => v.name).join(' and ')} on this computer, for at most ${limit} dollars a day with all your games together (${spent.toFixed(4)} counted today so far). What a player types goes to that gateway.`];
-  if (plans.length && spent + usual > limit) throw stopped(`today's limit of ${limit} dollars leaves no room for it`, 'Tomorrow there is room again, or: orc talk limit DOLLARS');
+    ...(plans.length ? [`Trying costs about ${money(usual)}. At the very worst ${money(most)}, if a model minds no limit at all; then it is refused.${spent + most > limit ? ` That worst case alone could go past your limit of ${dollars(limit)} for today: only a yes to this allows it.` : ''}`] : []),
+    `Then this game may speak with ${paid.map((v) => v.name).join(' and ')} on this computer, for at most ${dollars(limit)} a day with all your games together (${spent.toFixed(4)} counted today so far). What a player types goes to that gateway.`];
+  if (plans.length && spent + usual > limit) throw stopped(`today's limit of ${dollars(limit)} leaves no room for it`, 'Tomorrow there is room again, or: orc talk limit DOLLARS');
   if (!named.yes) {
     const ask = { verdict: 'void', lines: told, usual, most, problems: [{ where: 'orc talk try', what: 'nobody said yes, so nothing was asked and nothing spent', fix: 'Show both sums to the person whose key and money it is. Only when they have said yes to them: orc talk try --yes. That yes is never an agent\'s own.' }] };
     if (!input.isTTY) return ask;
@@ -69,7 +71,7 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
   }
   const lines = named.yes || !input.isTTY ? told : [], tried = [];
   /** What the book has now, with all that was booked, and what follows from it. */
-  const booked = () => { let sum; try { sum = purse.spent(); } catch { return { line: `Your book can't be read any more, so nobody is asked for money until it can. Look into ${folder}.` }; } return { booked: Number((sum - spent).toFixed(6)), today: Number(sum.toFixed(6)), limit, line: `Your book has ${sum.toFixed(4)} of ${limit} dollars for today now, ${(sum - spent).toFixed(4)} of them since this trial began. That is the dearest each question could have been; what you really pay is less.${sum >= limit ? ' That is your limit or more: no voice that costs money is asked any more today.' : ''}` }; };
+  const booked = () => { let sum; try { sum = purse.spent(); } catch { return { line: `Your book can't be read any more, so nobody is asked for money until it can. Look into ${folder}.` }; } return { booked: Number((sum - spent).toFixed(6)), today: Number(sum.toFixed(6)), limit, line: `Your book has ${sum.toFixed(4)} of ${dollars(limit)} for today now, ${(sum - spent).toFixed(4)} of them since this trial began. That is the dearest each question could have been; what you really pay is less.${sum >= limit ? ' That is your limit or more: no voice that costs money is asked any more today.' : ''}` }; };
   for (const { v, ...p } of plans) {
     const r = await tryVoice(v, keysOf(v, v.id, folder), p, { take: (d) => purse.take(d), more: (d) => purse.more(d) });
     if (!r.ok) { const { line, ...now } = booked(); return { verdict: 'fail', lines: [...lines, line], ...now, problems: [{ where: v.name, what: `it can't speak: ${WHYS[r.why]}`, fix: r.why === 'key' ? `Look at the key at the gateway, and run: orc talk key ${v.id}` : r.why === 'limit' || r.why === 'refused' ? 'Take another model.' : r.why === 'dear' ? 'Look at the gateway\'s own page for the price, and write: orc talk try --price IN,OUT' : r.why === 'day' ? 'Tomorrow there is room again, or: orc talk limit DOLLARS' : 'Try again a little later.' }] }; }
@@ -144,10 +146,10 @@ export async function talk(argv, more = {}) {
   if (what === 'try') { if (rest.length) throw stopped('try takes no name', 'Which voice it is stands in talk/settings.json.'); return attempt({ ...more, named, folder, purse }); }
   if (what === 'key') return key(rest, !!named.forget, { ...more, folder });
   if (what === 'limit') {
-    const dollars = /^\d+(\.\d{1,2})?$/.test(rest[0] ?? '') ? Number(rest[0]) : NaN;
-    if (rest.length !== 1 || !(dollars <= 100)) throw stopped('a limit is a number of dollars from 0 to 100', 'For example: orc talk limit 2');
-    purse.setLimit(dollars);
-    return { verdict: 'pass', limit: dollars, lines: [`From now on all games together may spend ${dollars} dollars a day on voices on this computer. 0 is none at all.`] };
+    const most = /^\d+(\.\d{1,2})?$/.test(rest[0] ?? '') ? Number(rest[0]) : NaN;
+    if (rest.length !== 1 || !(most <= 100)) throw stopped('a limit is a number of dollars from 0 to 100', 'For example: orc talk limit 2');
+    purse.setLimit(most);
+    return { verdict: 'pass', limit: most, lines: [`From now on all games together may spend ${dollars(most)} a day on voices on this computer. 0 is none at all.`] };
   }
   if (what) throw stopped(`talk knows no "${what.slice(0, 40)}"`, 'There are: orc talk, orc talk try, orc talk key GATEWAY, orc talk limit DOLLARS. See: orc help talk');
   const game = findGame(), v = voiceIn(game, { folder }), { cards, problems } = cardsOf(game), people = Object.keys(cards), all = [...v.problems, ...problems];
@@ -156,7 +158,7 @@ export async function talk(argv, more = {}) {
   const { voice, reserve } = v.settings;
   return {
     verdict: all.length ? 'fail' : 'pass', problems: all, voice, ...(reserve && { reserve }), ready: v.ready || voice === 'pretend', people, ...(spent !== null && { spent: Number(spent.toFixed(4)), limit }), hints: v.missing.map((m) => ({ where: voice, ...m })),
-    lines: [voice === 'pretend' ? 'The voice only pretends: no key, no net, no cost.' : `Voice: ${voice}${reserve ? `, and ${reserve} when it can't` : ''}. ${v.ready ? 'It may speak in orc open.' : 'It doesn\'t speak yet, and orc open pretends.'}`, `Cards in talk/: ${people.join(', ') || 'none'}`, ...(spent === null ? [] : [`Counted for voices today, all games together: ${spent.toFixed(4)} of ${limit} dollars. Each answer counts as the dearest that it could have been, so you really pay less.`])],
+    lines: [voice === 'pretend' ? 'The voice only pretends: no key, no net, no cost.' : `Voice: ${voice}${reserve ? `, and ${reserve} when it can't` : ''}. ${v.ready ? 'It may speak in orc open.' : 'It doesn\'t speak yet, and orc open pretends.'}`, `Cards in talk/: ${people.join(', ') || 'none'}`, ...(spent === null ? [] : [`Counted for voices today, all games together: ${spent.toFixed(4)} of ${dollars(limit)}. Each answer counts as the dearest that it could have been, so you really pay less.`])],
     unchecked: voice === 'pretend' ? ['how a real voice would sound'] : ['whether the key is still good, and what the voice says: orc open shows it'],
   };
 }
