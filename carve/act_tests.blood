@@ -514,25 +514,27 @@ test "a free wrist trails both ways in a swing and comes to rest" {
     }
 }
 
-test "hands that take hold or are placed stay exactly as with an explicit turn of zero" {
+test "a hand that takes hold is left alone, and comes after its forearm again once it has let go" {
     let r = whole(person())?
-    let take: Vec<Do> = [.Put("arm.L", (0.1, 1.2, 0.3)), .Hold("arm.R", "chest", (-0.05, -0.10, 0.30))]
-    let bowing: Do = .Turn("chest", 20.0, 0.0, 0.0)
-    let a = acted(r, "Take", 1.2, [
-        Key { at: 0.3, does: [bowing.clone()] },
-        Key { at: 0.6, does: take.clone() },
-        Key { at: 1.0, does: [.Free("arm.L"), .Free("arm.R")] },
-    ])?
-    let b = acted(r, "Still", 1.2, [
-        Key { at: 0.3, does: [bowing.clone(), .Turn("arm.L.hand", 0.0, 0.0, 0.0), .Turn("arm.R.hand", 0.0, 0.0, 0.0)] },
-        Key { at: 0.6, does: take.clone() },
-        Key { at: 1.0, does: [.Free("arm.L"), .Free("arm.R")] },
-    ])?
+    let keys = [
+        Key { at: 0.3, does: [.Turn("arm.L.upper", 30.0, 0.0, 0.0), .Turn("arm.R.upper", 30.0, 0.0, 0.0)] },
+        Key { at: 0.7, does: [.Put("arm.L", (0.1, 1.2, 0.3)), .Hold("arm.R", "chest", (-0.05, -0.10, 0.30)), .Turn("chest", 20.0, 0.0, 0.0)] },
+        Key { at: 1.0, does: [.Free("arm.L"), .Free("arm.R"), .Turn("arm.L.upper", 0.0, 0.0, 0.0), .Turn("arm.R.upper", 0.0, 0.0, 0.0)] },
+        Key { at: 1.4, does: [.Turn("arm.L.upper", -70.0, 0.0, 0.0), .Turn("arm.R.upper", -70.0, 0.0, 0.0)] },
+    ]
+    let a = acted(r, "Take", 2.2, keys)?
+    // the same with both hands told to stay in line
+    keys[0].does.push(.Turn("arm.L.hand", 0.0, 0.0, 0.0)) ; keys[0].does.push(.Turn("arm.R.hand", 0.0, 0.0, 0.0))
+    let still = acted(r, "Still", 2.2, keys)?
     for j in [index(r, "arm.L.hand"), index(r, "arm.R.hand")] {
+        let (before, after): (f32, f32) = (0.0, 0.0)
         for k in 0..a.moments {
             let i = k * r.names.len() + j
-            assert same_turn(a.turns[i], b.turns[i]) && apart(a.turns[i], Turn {}) < 0.2
+            let much = apart(a.turns[i], Turn {})
+            if k < 10 { before = high(before, much) } else if k < 30 { assert same_turn(a.turns[i], still.turns[i]) } else { after = high(after, much) }
+            if k > 0 { assert apart(a.turns[i], a.turns[i - r.names.len()]) < if k < 11 { 2.0 } else { 6.0 } }
         }
+        assert before > 2.0 && after > 6.0 && apart(a.turns[(a.moments - 1) * r.names.len() + j], Turn {}) < 0.1
     }
 }
 

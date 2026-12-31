@@ -235,45 +235,54 @@ priv fn limb_of(r: Rig, name: str, limb: str) -> u64 fails { Error } {
     fail beyond("$name speaks of a limb $limb, and it has none of that name. Its arms, legs and stiff lines are: ${if all == "" { "none" } else { all }}")
 }
 
-/// A grip or a turn, even a turn of zero degrees, takes the hand for the whole clip.
-priv fn loose_hands(r: Rig) -> Vec<bool> {
+/// The hands of who goes on two legs that nobody tells how to lie: nothing hangs on them, nothing holds on to them, and no key turns them, not even by nothing.
+priv fn loose_hands(r: Rig, told: [Do]) -> Vec<bool> {
     let loose: Vec<bool> = [false for _ in 0..r.bones.len()]
-    if r.upright && r.pairs == 1 {
-        for l in r.rows { if l.does == .Arm { loose[l.first + 2] = true } }
-        for l in r.rows { if l.does == .Stiff { loose[l.on] = false } }
+    if !r.upright || r.pairs != 1 { return loose }
+    for l in r.rows { if l.does == .Arm { loose[l.first + 2] = true } }
+    for l in r.rows { loose[l.on] = false }
+    for d in told {
+        let who = match d { .Turn(joint, _, _, _) | .Swing(joint, _, _, _) | .Hold(_, joint, _) => joint, _ => "" }
+        for j in 0..loose.len() { if r.names[j] == who { loose[j] = false } }
     }
     loose
 }
-priv fn keep_hands(r: Rig, with: [Do], mut loose: Vec<bool>) {
-    for l in r.rows {
-        if l.does != .Arm { continue }
-        let j = l.first + 2
-        for d in with {
-            match d {
-                .Turn(joint, _, _, _) | .Swing(joint, _, _, _) => { if joint == r.names[j] { loose[j] = false } }
-                .Put(limb, _) => { if limb == l.name { loose[j] = false } }
-                .Hold(limb, joint, _) => { if limb == l.name || joint == r.names[j] { loose[j] = false } }
-                _ => {}
-            }
+/// A loose hand comes after its forearm. Two equal stages damp it, so it never bounces and lies in line again soon after the forearm rests.
+/// `free`: for each line and moment, whether its hand is empty. Before it takes hold it comes back into line, and while it holds nothing here touches it.
+/// `round`: the moments close, and the last is the first again.
+priv fn hands_trail(r: Rig, loose: [bool], free: [Vec<bool>], round: bool, mut moments: Vec<Vec<Stand>>) {
+    let count = if round { moments.len() - 1 } else { moments.len() }
+    for i in 0..r.rows.len() {
+        let row = r.rows[i]
+        let j = row.first + 2
+        if row.does != .Arm || !loose[j] { continue }
+        let bone = row.line[2].sub(row.line[1])
+        // across the forearm as it was carved, also when the arms stand out to the sides
+        let axis = aimed(at3(0.0, -1.0, 0.0), bone).of(at3(1.0, 0.0, 0.0))
+        let (first, by, was): (f32, f32, V3) = (0.0, 0.0, moments[if round { count - 1 } else { 0 }][j - 1].q.of(bone))
+        // a round is gone through twice before it counts, so that it begins as it ends
+        for k in 0..(if round { 3 * count } else { count }) {
+            let at = k % count
+            let fore = moments[at][j - 1].q
+            let now = fore.of(bone)
+            let goes = -2.0 * angle_about(fore.of(axis), was, now)
+            was = now
+            if !free[i][at] { first = 0.0 ; by = 0.0 ; continue }
+            // never as far as 0.24 radians, and nowhere cut off
+            first = mix(first, goes / std.f32.sqrt(1.0 + goes * goes / 0.0576), 0.5)
+            by = mix(by, first, 0.5)
+            if round && k < 2 * count { continue }
+            let left: u64 = 0
+            while left < 6 && at + left < count && free[i][at + left] { left += 1 }
+            let bend = by * if round || at + left == count { 1.0 } else { ramp(0.0, 6.0, left.to_f32()) }
+            if bend.abs() > 0.00001 { let a = axis.mul((0.5 * bend).sin()) ; moments[at][j].q = fore.after(Turn { x: a.x, y: a.y, z: a.z, w: (0.5 * bend).cos() }) }
         }
+        if round { moments[count][j].q = moments[0][j].q }
     }
 }
 
 /// What follows after, from moment to moment: where each joint of a tail begins and ends, and how fast the end goes.
-priv struct Trail { from: Vec<V3>, ends: Vec<V3>, goes: Vec<V3>, aims: Vec<V3>, fresh: bool, loose: Vec<bool> = [] }
-
-/// At 30 moments a second, two equal stages damp the turn since the last moment without a bounce.
-priv fn trailing(row: Row, fore: Turn, mut trail: Trail) -> Turn {
-    let (j, axis) = (row.first + 2, across_wrist(row))
-    let along = fore.of(row.line[2].sub(row.line[1]).unit())
-    let change = if trail.fresh { 0.0f32 } else { angle_about(fore.of(axis), trail.from[j], along) }
-    trail.from[j] = along
-    let want = held(-1.3 * change, -0.24, 0.24)
-    let speed = mix(trail.goes[j].x, want, 0.5)
-    let by = mix(trail.goes[j].y, speed, 0.5)
-    trail.goes[j] = at3(speed, by, 0.0)
-    if by.abs() < 0.00001 { fore } else { fore.after(bent_hand(axis, by)) }
-}
+priv struct Trail { from: Vec<V3>, ends: Vec<V3>, goes: Vec<V3>, aims: Vec<V3>, fresh: bool }
 
 /// Lines that stand where they are told in the world, whatever they hang on does: a weapon, while the body goes ahead of it. None of them: both empty.
 priv struct Kept { rows: Vec<bool>, stands: Vec<Stand> }
@@ -393,8 +402,7 @@ priv fn posed(r: Rig, one: Pose3, two: Pose3, s: f32, ways: [f32], turns: [V3], 
                 let (turned, fore) = (own(turns, first + 2), if free { lower } else { l })
                 all[first] = Stand { p: hung.p, q: if free { upper } else { u } }
                 all[first + 1] = Stand { p: if free { elbow } else { knee }, q: fore.after(half_twist(row, turned)) }
-                let hand = if free && trail.loose.len() > 0 && trail.loose[first + 2] { trailing(row, fore, mut trail) } else { fore.after(turned) }
-                all[first + 2] = Stand { p: if free { wrist } else { end }, q: hand }
+                all[first + 2] = Stand { p: if free { wrist } else { end }, q: fore.after(turned) }
             }
             .Leg => {
                 let rest = row.line[n - 1]
@@ -575,9 +583,7 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
     let pins = false
     for h in held_rows { if h { pins = true } }
     let (trail, moments): (Trail, Vec<Vec<Stand>>) = (trail_of(r), [])
-    let loose = loose_hands(r)
-    for k in keys { keep_hands(r, k.does.view_of(), mut loose) }
-    trail.loose = loose
+    let free: Vec<Vec<bool>> = [[] for _ in r.rows]
     // of each limb the moment at which it lacks most, and whether the body went ahead there
     let worst: Vec<(f32, f32, bool)> = [(0.0, 0.0, false) for _ in 0..r.rows.len()]
     for k in 0..steps.to_u64() + 1 {
@@ -609,6 +615,7 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
             }
         }
         let (now, short) = posed(r, from, into, s, ways.view_of(), turns.view_of(), along(all.view_of(), clocks[3], r.bones.len()), kept, mut trail)
+        for i in 0..r.rows.len() { free[i].push(from.aims[i] is .Free && into.aims[i] is .Free) }
         for i in 0..r.rows.len() { if short[i] > 0.02 * r.reach(i) && short[i] > worst[i].1 { worst[i] = (t, short[i], clocks[3] > t + 0.0001) } }
         moments.push(now)
     }
@@ -659,6 +666,9 @@ pub fn acted(r: Rig, name: str, seconds: f32, keys: [Key]) -> Track fails { Erro
         let ended = low(all[all.len() - 1].at / seconds, 1.0)
         if since is .Some(s) { if ended > s.0 + 0.001 { stays.push(Held { joint: wrist_of(r.rows[i]), from: s.0, to: ended, on: .Some(s.1), slide: true }) } }
     }
+    let says: Vec<Do> = []
+    for k in keys { for d in k.does { says.push(d.clone()) } }
+    hands_trail(r, loose_hands(r, says.view_of()).view_of(), free.view_of(), false, mut moments)
     let count = moments.len()
     let (turns, by) = told(r, moments)
     Track { name: name.clone(), round: false, seconds: steps / EACH, speed: 0.0, moments: count, sink: 0.0, held: stays, turns, by }

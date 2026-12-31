@@ -382,12 +382,6 @@ priv fn round_bone(bone: V3, from: V3, by: f32) -> V3 {
 }
 /// The same angle, told by as many whole rounds more or less as bring it nearest to `like`.
 priv fn told_like(angle: f32, like: f32) -> f32 { angle + TAU * ((like - angle) / TAU + 0.5).floor() }
-/// Across the forearm as carved, even when the arms stand out to the sides at rest.
-priv fn across_wrist(row: Row) -> V3 { aimed(at3(0.0, -1.0, 0.0), row.line[2].sub(row.line[1])).of(at3(1.0, 0.0, 0.0)) }
-priv fn bent_hand(axis: V3, by: f32) -> Turn {
-    let a = axis.mul((0.5 * by).sin())
-    Turn { x: a.x, y: a.y, z: a.z, w: (0.5 * by).cos() }
-}
 /// What a forearm takes of the turn of its hand, `hand` against the forearm: half of what goes about the forearm's own length, as the two bones in it do, or the skin
 /// at the wrist would be wrung alone. Close to half a turn it gives way again, for there nothing tells which way round it went.
 priv fn half_twist(row: Row, hand: Turn) -> Turn {
@@ -608,24 +602,12 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
         if first < 0.0 { first = part(comes_down(w, l.pair, r.pairs, l.side)) }
         for s in stays_of(w, l, r.pairs) { stays.push(s) }
     } }
-    let loose = loose_hands(r)
-    keep_hands(r, with.view_of(), mut loose)
     // the last moment is the first again
     let all: Vec<Vec<Stand>> = []
     let short: Vec<f32> = [0.0 for _ in with]
-    for k in 0..moments + 1 {
-        let t = (k % moments).to_f32() / steps
-        let (now, _) = stands(r, w, t, goes, sink, pace)
-        let pose = carried(r, name, now, with.view_of(), t, mut short)?
-        // Bend the wrist last, so carried never shares even a rounding error with the forearm.
-        for row in r.rows { if row.does == .Arm && loose[row.first + 2] {
-            let (j, m, at) = (row.first + 2, arms_of(w.gait, pace), if row.line[0].x < 0.0 { t - 0.5 } else { t })
-            // Trail the change in both the swing and the bend by about a twentieth of a round.
-            let rate = m.swing.1 * (TAU * (at - m.at)).sin() + m.bend.1 * (TAU * (at - m.folds)).sin()
-            pose[j].q = pose[j].q.after(bent_hand(across_wrist(row), held(-0.32 * rate, -0.28, 0.28)))
-        } }
-        all.push(pose)
-    }
+    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps, mut short)?) }
+    let free: Vec<Vec<bool>> = [[!with.any { d => d is .Hold(limb, _, _) && limb == l.name } for _ in 0..moments] for l in r.rows]
+    hands_trail(r, loose_hands(r, with.view_of()).view_of(), free.view_of(), true, mut all)
     enough(r, name, with.view_of(), short.view_of())?
     let (turns, by) = told(r, all)
     Track { name: name.clone(), round: true, seconds: steps / EACH, speed, lands: first, moments: moments + 1, sink, held: with_hands(r, stays, with.view_of()), turns, by }
