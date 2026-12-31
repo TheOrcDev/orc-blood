@@ -10,5 +10,5 @@
   let b = vec3f(x.y, y.y, z.y);
   let d = vec3f(x.z, y.z, z.z);
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
-  return Mark(frame.matrix * vec4f(place, 1.0), place, n, mark.rgb);
+  return Mark(frame.matrix * vec4f(place, 1.0), place, n, mark);
 }

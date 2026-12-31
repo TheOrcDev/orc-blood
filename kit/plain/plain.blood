@@ -137,6 +137,7 @@ struct Painter {
     targets: Vec<Target> = []
     screens_ready: bool = false
     mark_room: u32 = 0
+    mark_size: (u32, u32)
     marked_figures: bool = false
     marked_things: bool = false
     beam_room: BeamRoom = BeamRoom {}
@@ -204,7 +205,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), mark_size: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -670,7 +671,7 @@ trait Others {
     fn light(o: Self, view: View, mut p: Painter)
     /// Only a painter with figures needs the skinned silhouette.
     fn prepare_highlights(o: Self, mut p: Painter) {}
-    fn highlights(o: Self, view: View, actors: [kit.Actor], mut p: Painter) {}
+    fn marked_parts(o: Self, view: View, actors: [kit.Actor]) -> Vec<MarkedPart> { [] }
     /// In the mirror of a wet floor.
     fn mirror(o: Self, view: View, mut p: Painter)
     fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane>
@@ -796,14 +797,13 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                 for i in sorted[begins[m]..begins[m + 1]] {
                     if picture.things[i].casts != casts || (some_worn && picture.things[i].wear.shows()) != worn { continue }
                     let thing = picture.things[i]
-                    if picture.thermal <= 0.0 { thing.heat = 0.0 }
                     if p.glassy[m] { thing.opens = false }
                     // the first row is empty, for those that have none
                     if worn && rows.is_empty() { let _ = put(mut rows, [0.0; 24]) }
                     let row = rows.len().to_u32() / WEAR_BYTES
                     let marked = worn && row < MOST_WORN && wear_bytes(mut rows, thing, p.stuffs[m])
                     if worn && !marked && row < MOST_WORN { p.says("The wear of thing number $i of the picture has a number that is infinite or none at all (NaN). Something was divided by 0.") }
-                    if thing_bytes_with(mut bytes, thing, picture.camera.at, if marked { row } else { 0 }) {
+                    if thing_bytes_with(mut bytes, thing, picture.camera.at, if marked { row } else { 0 }, picture.thermal) {
                         if thing.opens && focus[3] > 0.0 { opens = true }
                         let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
                         let block = blown_block(picture.things[i], p.boxes[m], blown)
@@ -1230,9 +1230,9 @@ priv fn shine_as(at: kit.Vec3, light: kit.Vec3, size: f32, source: u8, mut all: 
 priv const LAMP_LIGHT: f32 = 7.0
 priv const BRIGHTEST: f32 = 2000.0
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
-fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool { thing_bytes_with(mut b, t, eye, 0) }
+fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool { thing_bytes_with(mut b, t, eye, 0, 0.0) }
 /// `row`: which of the worn it is. It stands in twos above the roughness, which is 1 at most.
-fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u32) -> bool {
+fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u32, thermal: f32) -> bool {
     // nothing is quite flat, or its normals would have no length
     let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
     let turn = t.turn.tidy()
@@ -1245,7 +1245,7 @@ fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u3
     let year = if t.season == 0.5 { 0.0f32 } else { ((std.f32.rem_euclid(t.season - 0.5, 1.0) * 4096.0 + 0.5).to_u32() % 4096 * 4096).to_f32() }
     // its look, 0 to 31; 32 more when no shadow falls on it, 64 when it opens; from 128 on how far the wind takes it, in millimetres
     let last = (look_of(t) + (t.sway.clamp(0.0, 100.0) * 1000.0).to_u32() * 128).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })
-    put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, warm_red(color.x, t.heat), color.y, color.z, t.glow.clamp(-1.0, 1000.0),
+    put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, if thermal > 0.0 { warm_red(color.x, t.heat) } else { color.x }, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
         t.rough.clamp(0.0, 1.0) + (row * 2).to_f32(), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + year, last])
 }
 

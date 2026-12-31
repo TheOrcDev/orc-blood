@@ -6,5 +6,5 @@
   let r = figure_rows(figure, joints, weights);
   let c = figure_corner(shape, vertex, corner, normal);
   let place = figure_place(r, c.place);
-  return Mark(frame.matrix * vec4f(place, 1.0), place, figure_normal(r, c.normal), mark.rgb);
+  return Mark(frame.matrix * vec4f(place, 1.0), place, figure_normal(r, c.normal), mark);
 }

@@ -1721,9 +1721,17 @@ test "only a marked thing and the parts of a marked actor show through walls" {
         let red = std.f32.from_bits(look[3 + 4])
         assert red >= (if marked { 510.0f32 } else { 0.0 }) && red <= (if marked { 511.0f32 } else { 1.0 })
         let (pipe, setups, balls, bodies) = (0u32, 0u32, 0u32, 0u32)
+        let (masks, masked, sampled) = (0u32, 0u32, false)
         for c in all {
             if c.code == OP_PASS { in_pass = true }
             if c.code == 19 { in_pass = false }
+            if c.code == 11 && (c.words[0] == MARK_MASK || c.words[0] == SKIN_MASK) {
+                // Only the visible surface writes a body number. It cannot change depth.
+                assert !in_pass && c.words[2] == 1 && c.words[3] == 3 && c.words[4] == 0
+                masks += 1
+            }
+            if c.code == OP_DRAW_INDEXED && (pipe == MARK_MASK || pipe == SKIN_MASK) { masked += 1 }
+            if c.code == 14 && c.words[0] == 1 && c.words[1] == MARK_GROUP { sampled = true }
             if c.code == 11 && (c.words[0] == XRAY || c.words[0] == XRAY_SKIN) {
                 assert !in_pass
                 // Compare Less with reversed depth, leaving the wall in the depth buffer.
@@ -1738,9 +1746,13 @@ test "only a marked thing and the parts of a marked actor show through walls" {
         }
         if marked {
             assert setups == 2 && balls == 1 && bodies == s.cast.crew.parts().len().to_u32() && bodies > 0
-            assert !of_id(all, MARKS).is_empty()
+            assert masks == 2 && masked == balls + bodies && sampled
+            let ids = of_id(all, MARKS)
+            assert std.f32.from_bits(ids[3 + 4 + 3]) == 2.0
+            assert std.f32.from_bits(ids[3 + 12 + 3]) == 4.0
         } else {
             assert setups == 0 && balls == 0 && bodies == 0 && of_id(all, MARKS).is_empty()
+            assert masks == 0 && masked == 0 && !sampled
         }
     }
 }

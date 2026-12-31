@@ -420,12 +420,10 @@ impl Others for Cast {
         if p.marked_figures { return }
         let skin = o.crew.skin_slots(SKIN_AT)
         p.marked_figures = true
-        p.out.shader(XRAY_SKIN_SHADER, "$FRAME_WGSL$XRAY_WGSL${figure.POSED_WGSL}$XRAY_SKIN_WGSL")
-        p.out.pipeline(XRAY_SKIN, render.Pipeline { shader: XRAY_SKIN_SHADER, layouts: [FIGURE_LAYOUT],
-            slots: [corner_slot(), skin[0].clone(), skin[1].clone(), mark_slot()], targets: [.Rgba16Float],
-            depth: .Some(.Less), depth_write: false, blend: 1, cull: 0 })
+        p.mark_pipelines("$FRAME_WGSL$XRAY_WGSL${figure.POSED_WGSL}$XRAY_SKIN_WGSL", FIGURE_LAYOUT,
+            [corner_slot(), skin[0].clone(), skin[1].clone(), mark_slot()], true)
     }
-    fn highlights(o: Self, view: View, actors: [kit.Actor], mut p: Painter) { o.xray_actors(view, actors, mut p) }
+    fn marked_parts(o: Self, view: View, actors: [kit.Actor]) -> Vec<MarkedPart> { o.xray_parts(view, actors) }
     fn mirror(o: Self, view: View, mut p: Painter) { o.draw(4, false, view, mut p) }
     fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane> {
         let out: Vec<Pane> = []
@@ -621,11 +619,10 @@ fn Cast.drawn_items(c: Cast) -> Vec<DrawnFigure> {
     out
 }
 
-priv fn Cast.xray_actors(c: Cast, view: View, actors: [kit.Actor], mut p: Painter) {
-    if c.crew.parts().is_empty() { return }
+priv fn Cast.xray_parts(c: Cast, view: View, actors: [kit.Actor]) -> Vec<MarkedPart> {
+    let out: Vec<MarkedPart> = []
+    if c.crew.parts().is_empty() || !actors.any({ a => a.highlight.is_some() }) { return out }
     let skin = c.crew.skin_slots(SKIN_AT)
-    p.out.use_pipeline(XRAY_SKIN)
-    p.out.use_group(0, FIGURE_GROUP)
     for part in c.crew.parts() {
         for role in c.roles {
             if role.guest.is_empty() || role.guest[0].kind != part.kind { continue }
@@ -634,13 +631,11 @@ priv fn Cast.xray_actors(c: Cast, view: View, actors: [kit.Actor], mut p: Painte
                 let index = g.actors[i.to_u64()].1
                 if index >= actors.len() || actors[index].highlight.is_none() { continue }
                 if g.boxes[i.to_u64()] is .Some(b) && !view.sees(b) { continue }
-                p.out.vertices(0, g.corners, 0)
-                p.out.vertices(1, c.crew.skin(part.kind), 0)
-                p.out.vertices(2, c.crew.list(), part.from + i * skin[1].stride)
-                p.out.vertices(3, MARKS, index.to_u32() * 16)
-                p.out.indices(c.crew.indices(part.kind), 0)
-                p.out.draw_indexed(part.count, 1, part.first_index, 0, 0)
+                out.push(MarkedPart { group: FIGURE_GROUP, corners: g.corners, skin: c.crew.skin(part.kind),
+                    list: c.crew.list(), offset: part.from + i * skin[1].stride, indices: c.crew.indices(part.kind),
+                    count: part.count, first: part.first_index, actor: index.to_u32() })
             }
         }
     }
+    out
 }
