@@ -1,25 +1,42 @@
 // One at a time: two Blood runs in one folder cancel each other, and agents call commands side by side. So whoever comes
 // waits in line, first come first served. The line is a folder: a numbered ticket for each that waits or works, and
 // `works` for the one whose turn it is. Every file gets there whole, by a link, so nobody ever reads half of one.
+// A disk without hard links, such as exFAT, gets it in one short write instead.
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { wholeGame } from './aside.mjs';
-import { patiently, remove } from './move.mjs';
+import { nap, patiently, remove } from './move.mjs';
 import { mayWrite, tell } from './say.mjs';
 
-const read = (file) => { try { return patiently(() => fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+/** What a file says, or null when there is none. On a disk without links one may be there a moment before its text: that is waited for. */
+const read = (file) => {
+  for (const end = Date.now() + 1000; ;) {
+    let text;
+    try { text = patiently(() => fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+    if (text !== '' || Date.now() >= end) return text;
+    nap(5);
+  }
+};
 /** Whether the process that wrote this still lives. An empty or broken file is nobody's. */
 const alive = (text) => {
   const pid = /^(\d+) /.exec(text ?? '')?.[1];
   if (!pid) return false;
   try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; }
 };
+/** What a disk without links answers: exFAT on Windows EISDIR, FAT on Linux EPERM, a shared folder in a virtual machine EXDEV. */
+const LINKLESS = ['EISDIR', 'EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EXDEV'];
 /** Makes a file with this text if there is none: true for the one who made it. */
 const claim = (file, text) => {
   const whole = path.join(path.dirname(file), `.${process.pid}-${Math.random().toString(36).slice(2)}`);
   fs.writeFileSync(whole, text);
-  try { patiently(() => fs.linkSync(whole, file)); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { remove(whole); }
+  try {
+    try { patiently(() => fs.linkSync(whole, file)); } catch (e) {
+      if (!LINKLESS.includes(e.code)) throw e;
+      patiently(() => fs.writeFileSync(file, text, { flag: 'wx' }));      // it, too, only makes a file that isn't there
+    }
+    return true;
+  } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { remove(whole); }
 };
 /** Clears away what a dead process left. Two may see it at the same time, and one of them may already have taken the
  *  place anew; so only who holds `clears` looks again and removes. */

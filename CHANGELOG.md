@@ -15,6 +15,10 @@ For those who change the engine: whoever changes something that a game notices w
 - `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
 
+### Mended
+
+- `orc` works in a folder on a disk that has no hard links, such as an exFAT drive. Before, every command that builds stopped there with `EISDIR: illegal operation on a directory, link`.
+
 ## 0.9.0 (2026-12-31)
 
 ### Breaks
