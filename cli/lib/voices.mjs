@@ -48,6 +48,8 @@ export function openDoor(game, settings, { folder = voicesFolder(), instead = st
       let size = 0, q;
       try {
         for await (const p of ask) { size += p.length; if (size > MOST) { end(413); return undefined; } parts.push(p); }
+        // cut off for being late, and the beginning alone is no question
+        if (res.headersSent) return undefined;
         q = JSON.parse(Buffer.concat(parts).toString('utf8'));
       } catch { return end(400); } finally { clearTimeout(late); }
       const gone = new AbortController();
