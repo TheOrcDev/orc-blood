@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `surf` on `kit.Sea`: waves break in the shallows, run up a beach and leave foam and dark sand: `p.sea = .Some(kit.Sea { level: 0.0, surf: 0.35 })`, in metres above `level`. Without it the sea looks as before, and nothing more is loaded.
+
 ## 0.11.0 (2026-12-31)
 
 ### New

@@ -177,6 +177,8 @@ pub struct Sea {
     pub clear: f32 = 2.0
     /// How much shore foam: 0 none (for a brook or pond), 1 normal sea foam, up to 2 heavy surf.
     pub foam: f32 = 1.0
+    /// How high the waves run up a beach, metres above `level`: 0 not at all, 0.3 on a quiet day, up to 3. It needs ground that rises gently out of the water.
+    pub surf: f32 = 0.0
 }
 
 /// Something that a figure holds, in the hand or on the head.

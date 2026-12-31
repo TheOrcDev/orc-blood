@@ -1,0 +1,42 @@
+namespace plain
+
+test "waves on a beach are made when a picture first has them, and a sea without them stays as it was" {
+    let p = ready([])
+    let q = a_picture()
+    q.camera = kit.camera(kit.vec3(0.0, 3.0, 9.0), kit.Vec3 {}, 50.0)
+    q.sea = .Some(kit.Sea { level: -1.0 })
+    let still = painted(mut p, q, 640, 360)
+    assert !p.surf_room && of(still, 13).any { w => w[0] == PIPELINES + SEA } && of(still, 13).all { w => w[0] != SURF }
+    q.sea = .Some(kit.Sea { level: -1.0, surf: 0.3 })
+    let first = painted(mut p, q, 640, 360)
+    assert p.surf_room && of(first, 13).any { w => w[0] == SURF } && of(first, 13).all { w => w[0] != PIPELINES + SEA }
+    assert of(first, OP_PASS).len() == of(still, OP_PASS).len()
+    // only once
+    assert painted(mut p, q, 640, 360).len() < first.len()
+    // back again
+    q.sea = .Some(kit.Sea { level: -1.0, surf: -2.0 })
+    assert of(painted(mut p, q, 640, 360), 13).all { w => w[0] != SURF } && p.wrong.is_empty()
+}
+
+test "every part of the waves finds its place in the sea's shader" {
+    let s = surf_sea()
+    for part in ["return swash(s, there); }", "let still = min(", "let deep = still + shore.x;", "var foam = saturate(", "shore.y * 0.42", "body *= 1.0 - 0.35 * shore.z;"] { assert s.contains(part) && !SEA_WGSL.contains(part) }
+    assert !s.contains("// surf:") && SEA_WGSL.split("// surf:").len() == 4
+    // Safari: nothing is thrown away before the end
+    assert !SURF_WGSL.contains("discard") && s.split("discard;").len() == 2
+}
+
+test "how high the waves run reaches the shader, 0 to 3 metres" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 5.0, 10.0), kit.Vec3 {}, 50.0)
+    for (asked, sent) in [(0.0f32, 0.0f32), (0.5, 0.5), (3.0, 3.0), (-1.0, 0.0), (9.0, 3.0)] {
+        q.sea = .Some(kit.Sea { surf: asked })
+        let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+        assert frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(b.view_of(), 65) == sent
+    }
+    for bad in [std.f32.NAN, std.f32.INFINITY] {
+        q.sea = .Some(kit.Sea { surf: bad })
+        let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+        assert !frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0)
+    }
+}
