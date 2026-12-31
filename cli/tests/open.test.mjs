@@ -32,6 +32,9 @@ const ask = (url, more = {}) => new Promise((done, fail) => { const r = http.req
 const until = async (what, long = 60000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
 /** The game's words, once it has begun. They are there a little before that, behind the curtain, with the first picture, and what is pressed then is dropped. */
 const wordsOf = (page) => page.evaluate(() => (document.querySelector('#loading') ? '' : document.querySelector('#words').innerText)).catch(() => '');
+/** Waits until the game itself has written something. A full computer takes long to begin a page, and that is no fault of what the test looks at: so the short
+ *  waits after it are for a key or a finger alone. It goes on at once when the game is there, and a page that never begins is red, with what stands on it. */
+const begins = async (page, told, long = 30000) => assert.ok(await until(async () => !!(await told()), long), `the game didn't begin in ${long / 1000} s. The page says: ${JSON.stringify((await page.locator('body').innerText().catch((e) => e.message)).trim().slice(0, 300))}`);
 /** In the page: a graphics card that takes a second for the first picture. */
 const slowCard = () => { const own = GPUQueue.prototype.onSubmittedWorkDone; let n = 0; GPUQueue.prototype.onSubmittedWorkDone = function done() { return n++ ? own.call(this) : own.call(this).then(() => new Promise((go) => { setTimeout(go, 1000); })); }; };
 
@@ -239,6 +242,7 @@ test('with touch a phone begins at once, a tap counts where it lands, and only t
     // A second finger, and one that the system takes away, can't be had from Playwright.
     const finger = (type, first, x, y) => page.evaluate(([type, isPrimary, clientX, clientY]) => document.querySelector('canvas').dispatchEvent(new PointerEvent(type, { pointerId: isPrimary ? 71 : 72, pointerType: 'touch', isPrimary, clientX, clientY, bubbles: true })), [type, first, x, y]);
     await page.goto(o.url);
+    await begins(page, told);
     await becomes((t) => t.taps === 0, 'it runs without a tap');
     assert.equal(await page.locator('#stop').isVisible(), false);
     await page.touchscreen.tap(100, 200);
@@ -334,6 +338,7 @@ async function buttons(browser) {
     const told = async () => /held (\d+) for (\d+) (\d+)\./.exec(await wordsOf(page))?.slice(1).map(Number);
     const holds = async (want, what) => assert.ok(await until(async () => (await told())?.[0] === want, 5000), `${what}: ${want} should be held, and it is ${await told()}`);
     const still = () => new Promise((done) => { setTimeout(done, 300); });
+    await begins(page, told);
     await holds(0, 'at the beginning');
     await page.mouse.move(300, 200);
     return { page, told, holds, still };
@@ -784,6 +789,7 @@ test('modifier keys: default mode keeps browser shortcuts and warns; opt-in capt
       const told = async () => { const m = /held (\d+) aim (\S+)/.exec(await wordsOf(page)); return m && { held: Number(m[1]), aim: Number(m[2]) }; };
       const holds = async (want, what) => assert.ok(await until(async () => (await told())?.held === want, 5000), `${what}: want ${want}, got ${JSON.stringify(await told())}`);
       const still = () => new Promise((done) => { setTimeout(done, 250); });
+      await begins(page, told);
       await holds(0, 'at start');
       return { page, told, holds, still };
     };
