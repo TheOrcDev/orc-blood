@@ -310,7 +310,7 @@ export class Host {
                 : k < 6 ? { texture: { sampleType: k & 1 ? 'depth' : 'float', viewDimension: k > 3 ? '2d-array' : '2d' } }
                 : k < 8 ? { sampler: { type: k === 6 ? 'filtering' : 'comparison' } } : bad(`there is no binding of kind ${k}`)),
             }));
-            this.put(id, { kind: 'layout', layout: device.createBindGroupLayout({ entries: this.older ? entries.map(this.older.olderEntry) : entries }) });
+            this.put(id, { kind: 'layout', layout: device.createBindGroupLayout({ entries: this.older ? entries.map((e) => this.older.olderEntry(e, device.limits)) : entries }) });
             break;
           }
           case 10: {

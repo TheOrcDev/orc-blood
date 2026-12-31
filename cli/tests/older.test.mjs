@@ -47,7 +47,7 @@ impl kit.Game for Play {
         p.camera = kit.camera(kit.vec3(0.0, 2.6, 7.0), kit.vec3(0.0, 1.0, -2.0), 60.0)
         p.time = g.clock.to_f32() * kit.STEP
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, -8.0), size: kit.vec3(16.0, 1.0, 24.0), color: kit.rgb(0x8C8478), stuff: .Brick })
-        p.add(kit.Thing { shape: .Box, at: kit.vec3(-3.4, 1.0, -1.0), size: kit.vec3(0.6, 2.0, 0.6), color: kit.rgb(0xB0A890), stuff: .Limestone })
+        p.add(kit.Thing { shape: .Box, at: kit.vec3(-3.4, 1.0, -1.0), size: kit.vec3(0.6, 2.0, 0.6), color: kit.rgb(0xB0A890), stuff: .Limestone, wear: kit.Wear { burnt: 0.6, embers: 0.5, wet: 0.4, frost: 0.3 } })
         p.add(kit.Thing { shape: .Ball, at: kit.vec3(3.4, 0.7, 0.4), size: kit.vec3(1.2, 1.2, 1.2), color: kit.rgb(0xD0D4DA), metal: 1.0, rough: 0.1 })
         p.add(kit.Thing { shape: .Model(0), at: kit.vec3(0.0, 1.2, -1.6) })
         p.add(kit.Thing { shape: .Model(1), at: kit.vec3(0.0, 0.8, 1.6) })
@@ -149,7 +149,7 @@ test('a chip that lacks what the figures need says so, and no page gets larger t
     await maker.goto(`${stage.address}/?level=low`);
     await maker.waitForFunction(() => !document.querySelector('#loading'), null, { timeout: 30000 });
     assert.ok(await maker.locator('#stop').isHidden());
-    assert.match(said.join('\n'), /storage/i);
+    assert.match(said.join('\n'), /storage|visib/i);
     await maker.close();
     const wide = await stage.browser.newPage({ viewport: { width: 2000, height: 40 }, deviceScaleFactor: 2 });
     await wide.addInitScript(onlyOlder, null);
@@ -159,9 +159,12 @@ test('a chip that lacks what the figures need says so, and no page gets larger t
   } finally { await stage.close(); }
 });
 
-test('a game without figures or crowds needs no storage there', async () => {
+test('a game without figures or crowds draws on a chip that has no storage for corners, wear and all', async () => {
   const game = path.join(at, 'space'), mk = await create([game, '--from', 'space']);
   assert.equal(mk.verdict, 'pass', JSON.stringify(mk));
+  const file = path.join(game, 'game/game.blood'), code = fs.readFileSync(file, 'utf8'), before = '        race(mut p, g)\n';
+  assert.equal(code.split(before).length, 2);
+  fs.writeFileSync(file, code.replace(before, `${before}        p.add(kit.Thing { shape: .Box, at: p.camera.at.plus(p.camera.ahead.times(3.0)), wear: kit.Wear { burnt: 0.5, frost: 0.4 } })\n`));
   const { bytes, problems } = await build(game);
   assert.deepEqual(problems, []);
   const stage = await Stage.open(game, bytes, { width: 320, height: 180, level: 'low' });
@@ -187,5 +190,8 @@ test('a shader keeps its meaning on the way there', () => {
   assert.equal(olderShader(plain), plain, 'what stands in a comment is no declaration');
   assert.deepEqual([undefined, 0, 1, 8].map((n) => olderLimits({ limits: { maxStorageBuffersInVertexStage: n } })?.requiredLimits.maxStorageBuffersInVertexStage), [undefined, undefined, 1, 2]);
   const depth = { binding: 0, texture: { sampleType: 'depth', viewDimension: '2d' } }, maps = { binding: 1, texture: { sampleType: 'depth', viewDimension: '2d-array' } };
-  assert.deepEqual([olderEntry(depth).texture.sampleType, olderEntry(maps)], ['unfilterable-float', maps]);
+  const some = { maxStorageBuffersInVertexStage: 2 }, none = { maxStorageBuffersInVertexStage: 0 }, rows = { binding: 1, visibility: 3, buffer: { type: 'read-only-storage' } }, frame = { binding: 0, visibility: 3, buffer: { type: 'uniform' } };
+  assert.deepEqual([olderEntry(depth, some).texture.sampleType, olderEntry(maps, some)], ['unfilterable-float', maps]);
+  globalThis.GPUShaderStage ??= { VERTEX: 1, FRAGMENT: 2 };
+  assert.deepEqual([olderEntry(rows, some).visibility, olderEntry(rows, none).visibility, olderEntry(frame, none).visibility], [3, 2, 3]);
 });

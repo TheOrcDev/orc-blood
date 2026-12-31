@@ -28,5 +28,9 @@ export function olderShader(code) {
   }
   return out;
 }
-/** One line of a layout for that mode: the depth that `olderShader` reads as a plain picture. */
-export const olderEntry = (entry) => (entry.texture?.sampleType === 'depth' && entry.texture.viewDimension === '2d' ? { ...entry, texture: { ...entry.texture, sampleType: 'unfilterable-float' } } : entry);
+/** One line of a layout for that mode: the depth that `olderShader` reads as a plain picture, and storage only for the colours of a picture
+ *  (`wear`) on a chip that has none for the corners. */
+export function olderEntry(entry, { maxStorageBuffersInVertexStage: n }) {
+  if (entry.texture?.sampleType === 'depth' && entry.texture.viewDimension === '2d') return { ...entry, texture: { ...entry.texture, sampleType: 'unfilterable-float' } };
+  return entry.buffer?.type === 'read-only-storage' && !n ? { ...entry, visibility: GPUShaderStage.FRAGMENT } : entry;
+}
