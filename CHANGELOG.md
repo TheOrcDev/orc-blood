@@ -16,6 +16,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.pull_door` and `kit.pull_drawer` let a hand move a door or a drawer, a heavy one more slowly. A walker in the way stops it.
 - `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
 - `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
+- `kit.Press` tells a tap from a hold or a pull on the same key.
 - `kit.Ledge` lets a walker catch a rim, move along it, jump away, pull up or vault a low fence.
 - `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
 - `kit.RailRider` moves a walker up ladders and ropes, down a rappel or zipline, or across an overhead bar.
