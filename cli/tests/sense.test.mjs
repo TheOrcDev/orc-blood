@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
-import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, THINGS, THING_BYTES } from '../lib/seen.mjs';
+import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES } from '../lib/seen.mjs';
 import { Session, act, darkness, inWords, moment, plainName } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
@@ -102,6 +102,22 @@ test('the drawing commands still lie as orc sense reads them', () => {
   for (const [name, n] of Object.entries(OPS)) assert.match(commands, new RegExp(`const OP_${name}: u32 = ${n}\\b`), `OP_${name} is another number in packages/render/commands.blood: change cli/lib/seen.mjs with it`);
 });
 
+test('marks, signs and what a monitor shows are named, for they can\'t be read', () => {
+  const words = (...all) => new Uint8Array(Uint32Array.from(all.flatMap(([op, ...more]) => [op, more.length, ...more])).buffer);
+  const pass = (texture) => [OPS.PASS, 1, 0, texture, 0, 0, 0, 0, 0, 0, 0, 0], marks = [[OPS.USE_PIPELINE, LAID.DECAL_PIPELINE], [OPS.DRAW, 36, 1, 0, 0]], r = new Reader();
+  r.feed(words(pass(LIGHT), ...marks, [OPS.USE_PIPELINE, LAID.SCREEN_PIPELINE], [OPS.DRAW, 6, 1, 0, 0], [OPS.USE_PIPELINE, 1], [OPS.DRAW, 3, 1, 0, 0]));
+  assert.deepEqual([...r.laid], ['marks that lie on things', 'what a monitor shows']);
+  // a picture of its own, such as a monitor's, isn't what the player has before them, and the next picture begins anew
+  r.feed(words(pass(LIGHT), pass(LIGHT + 1), ...marks));
+  assert.deepEqual([...r.laid], []);
+});
+test('a sound that is ended in the step in which it began was not heard', async () => {
+  const s = { heard: [], settle() {}, beat() {}, g: { steps: 0, heard: '', step() { this.steps += 1; }, problem: () => '' } }, hear = async (...lines) => { s.g.heard = lines.join('\n'); await Session.prototype.step.call(s, {}); };
+  await hear('play shot 1 1 who=3');
+  await hear('play shot 1 1 who=3', 'play shot 1 1 2 0 -4 20 who=4', 'play step 1 1', 'hush 3');
+  assert.deepEqual(s.heard.map((h) => [h.step, h.name, h.who, h.at]), [[1, 'shot', '3', null], [2, 'shot', '4', [2, 0, -4]], [2, 'step', undefined, null]]);
+});
+
 test('it tells what is in sight, its state and what one can do, and no secret', () => {
   const { code, text } = orc();
   assert.equal(code, 0, text);
@@ -183,7 +199,7 @@ test('every statement is there as data, for one moment and without a word printe
   assert.deepEqual(d.odd.map(({ what, name, gap, over, sure }) => ({ what, name, gap, over, sure })), [{ what: 'nothing under it', name: 'iron rod', gap: 1.3, over: 'shapes without a name', sure: true }]);
   // CONTRACT.md lists them
   const contract = fs.readFileSync(path.join(REPO, 'cli/CONTRACT.md'), 'utf8').split('## What `orc sense` says')[1].split('\n## ')[0];
-  for (const k of [...Object.keys(d), ...Object.keys(lever)]) assert.ok(contract.includes(`\`${k}\``), `CONTRACT.md doesn't name ${k}`);
+  for (const k of [...Object.keys(d), ...Object.keys(lever), 'verb', 'action', 'reach', 'inReach', 'near', 'lacks', 'meant: true']) assert.ok(contract.includes(`\`${k}\``), `CONTRACT.md doesn't name ${k}`);
 });
 test('the game\'s own word about near and meant counts, and none of it means that it isn\'t known', async () => {
   const fresh = async (say) => { const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g); s.g.senses = () => { const t = own(); for (const x of t.things) say(x); return t; }; await s.look(); return s; };
@@ -192,12 +208,52 @@ test('the game\'s own word about near and meant counts, and none of it means tha
   assert.equal(meant.g.numbers().uses, 0);
   assert.equal((await moment(meant)).inSight.find((t) => t.name === 'key').meant, true);
   // near without a step made, though it is 5 m away
-  const near = await fresh((x) => { for (const c of x.can) c.near = true; });
+  const near = await fresh((x) => { for (const c of x.can) c.near = true; if (x.name === 'rusty lever') x.meant = true; });
   await act(near, 'pull rusty lever');
   assert.equal(near.g.numbers()['hero.z'], 0);
   assert.equal(near.g.numbers().uses, 1);
-  const never = await fresh((x) => { for (const c of x.can) c.near = false; }), c = await act(never, 'pull rusty lever');
-  assert.match(c.missed, /out of reach/);
+  // It walks there and looks at it, and still the game says no: the reason, and no key pressed. The data has both, what is measured and what is said.
+  const never = await fresh((x) => { for (const c of x.can) c.near = false; }), c = await act(never, 'pull rusty lever'), d = await moment(never);
+  assert.equal(c.missed, 'it is in reach, but not looked at, something is in between, or a menu is open, so the key wasn\'t pressed');
+  assert.equal(never.g.numbers().uses, 0);
+  assert.deepEqual(d.inSight.find((t) => t.name === 'rusty lever').can, [{ verb: 'pull', action: 'use', reach: 1.5, inReach: true, near: false }]);
+  assert.match(inWords(d).join('\n'), /pull: use, in reach, but not looked at, something is in between, or a menu is open/);
+  const nothing = await fresh((x) => { for (const c of x.can) c.near = true; });
+  assert.match((await act(nothing, 'pull rusty lever')).missed, /the game doesn't mean it, so the key wasn't pressed/);
+  assert.equal(nothing.g.numbers().uses, 0);
+  // somebody stands in the door's way: it was tried, and isn't done
+  const held = await fresh((x) => { if (x.state === 'locked') { x.state = 'blocked'; x.can[0].lacks = ''; } });
+  assert.equal((await act(held, 'open cellar door')).missed, 'it was tried, and the cellar door is blocked now');
+  assert.equal(held.g.numbers().uses, 1);
+});
+test('near is asked after the turn: that nobody looked at it yet sends nobody nearer', async () => {
+  // as a kit.Focus says it: in reach and before the player, and the first such thing is meant
+  const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g);
+  s.g.senses = () => {
+    const t = own(), { ahead } = s.g.camera(), before = (x) => { const d = [x.at[0] - t.me[0], x.at[2] - t.me[2]], far = Math.hypot(...d); return (d[0] * ahead[0] + d[1] * ahead[2]) / far / Math.hypot(ahead[0], ahead[2]) > 0.9 ? far : Infinity; };
+    for (const x of t.things) for (const c of x.can) { c.near = before(x) <= c.reach; if (c.near && !t.things.some((o) => o.meant)) x.meant = true; }
+    return t;
+  };
+  const far = () => { const n = s.g.numbers(); return Math.hypot(3 - n['hero.x'], -4 - n['hero.z']); };
+  await s.look();
+  assert.equal((await act(s, 'go rusty lever')).missed, null);
+  await s.line('wait 30 look 180 0');
+  const stood = far(), r = await act(s, 'pull rusty lever');
+  assert.equal(r.missed, null);
+  assert.match(r.note, /was up, and is down now/);
+  assert.equal(s.g.numbers().uses, 1);
+  assert.ok(Math.abs(far() - stood) < 0.01, `it went from ${stood} m to ${far()} m, though it stood near enough`);
+});
+test('a leaf that has its origin at the hinge is the door, and a barn round the door is not', async () => {
+  const look = async (change) => {
+    const s = new Session(room, module, { seed: 1 }), placed = s.reader.placed.bind(s.reader);
+    s.reader.placed = (nameOf) => placed(nameOf).map((x) => (Math.hypot(x.from[0] + 4.5, x.from[2] + 6.4) < 0.01 ? { ...x, from: [x.from[0] - 0.5, -1.6, x.from[2]], ...change(x.rows) } : x));
+    return (await moment(s)).inSight.map((t) => t.name);
+  };
+  const leaf = await look(() => ({ name: 'oak_leaf.glb' }));
+  assert.ok(leaf.includes('cellar door') && !leaf.includes('oak leaf'), leaf.join());
+  const barn = await look((r) => ({ name: 'barn.glb', rows: [3, 0, 0, r[3], 0, 6, 0, 1.4, 0, 0, 0.2, r[11]] }));
+  assert.ok(barn.includes('barn') && !barn.includes('cellar door'), barn.join());
 });
 test('leaves are no wall: what stands behind them is told as not sure', async () => {
   // a bush of leaves before the key, made of the first box there is: `wide` hides half of it or all
