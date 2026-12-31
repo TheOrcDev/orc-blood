@@ -107,7 +107,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const wantPrices = tool && params.has('prices');
   let device;
   if (wantPrices && adapter.features.has('timestamp-query')) {
-    try { device = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] }); } catch { device = await adapter.requestDevice(); }
+    try { device = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'], ...older?.olderLimits(adapter) }); } catch { device = await adapter.requestDevice(older?.olderLimits(adapter)); }
   } else device = await adapter.requestDevice(older?.olderLimits(adapter));
   const code = await brought('game.wasm', 'game.wasm');
   coming.done.add('game.wasm');
@@ -142,10 +142,12 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
     }
   };
   const o = { live: null, lost: false, over: false, most: older?.MOST ?? Infinity };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
-  const host = new Host(device, canvas, (p) => { if (o.over) return; if (p.kind === 'card' && p.memory) return onCardMemory(p);
+  const host = new Host(device, canvas, (p) => {
+    if (o.over) return;
+    if (p.kind === 'card' && p.memory) return onCardMemory(p);
     note(p);
-    // What such a chip refuses it refuses in each picture: a player would sit before a black one.
-    if (older && !tool) { o.over = true; stop('This game can’t start here', cannotDraw({ ua, touch, none: false })); }
+    // What such a chip refuses it refuses in each picture: a player would sit before a black one. Whoever makes the game reads the fault itself.
+    if (older && !tool && !dev) { o.over = true; o.keep?.(); stop(ref.game.steps ? 'The game stopped' : 'This game can’t start here', cannotDraw({ ua, touch, none: false })); }
   }, older);
   if (wantPrices) host.enablePrices();
   game.flush = (stream) => host.run(stream);
@@ -550,6 +552,7 @@ function live(o, cover, again = false) {
   /** True when all that the game wants to keep is in the store now. */
   const keepNow = () => { if (here()) try { return !!keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } return false; };
   o.live = (screen) => { keepNow(); fall(screen); };
+  o.keep = keepNow;
   // A game that can't be brought back is not to be ended for a file that it can do without.
   parting = () => { const kept = keepNow(); return !game.steps || kept; };
   listen(window, 'pagehide', keepNow);

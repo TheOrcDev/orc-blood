@@ -7,17 +7,18 @@
 export const MOST = 2730;
 
 /** The way to such a chip, or null where the browser doesn't know the mode or finds no chip for it. */
-export const findOlder = (options) => navigator.gpu.requestAdapter({ ...options, featureLevel: 'compatibility' });
+export const findOlder = (options) => navigator.gpu.requestAdapter({ ...options, featureLevel: 'compatibility' }).catch(() => null);
 
 /** What the device is asked for beyond the mode's own limits: figures and crowds read their joints from storage in the vertex step.
  *  A chip that has none there draws only games without figures. */
-export const olderLimits = ({ limits }) => ({ requiredLimits: { maxStorageBuffersInVertexStage: Math.min(2, limits.maxStorageBuffersInVertexStage ?? 0) } });
+export const olderLimits = ({ limits: { maxStorageBuffersInVertexStage: n } }) => (n ? { requiredLimits: { maxStorageBuffersInVertexStage: Math.min(2, n) } } : undefined);
 
-/** The same shader for that mode: a flat value may come from any corner, and depth is read as a plain picture. */
+/** The same shader for that mode: a flat value may come from any corner, and depth is read as a plain picture. So a game's own shader may read a
+ *  `texture_depth_2d` with textureLoad, and compares only in a `texture_depth_2d_array`, as the engine's do; no comment inside a textureLoad(..). */
 export function olderShader(code) {
-  let out = code.replace(/@interpolate\(\s*flat\s*\)/g, '@interpolate(flat, either)');
-  for (const [, name] of [...out.matchAll(/\bvar\s+(\w+)\s*:\s*texture_depth_2d\s*;/g)]) {
-    out = out.replace(new RegExp(`(\\bvar\\s+${name}\\s*:\\s*)texture_depth_2d(\\s*;)`), '$1texture_2d<f32>$2');
+  let out = code.replace(/@interpolate\(\s*flat\s*(?:,\s*first\s*)?\)/g, '@interpolate(flat, either)');
+  for (const [, name] of [...out.matchAll(/(?<!\/\/[^\n]*)\bvar\s+(\w+)\s*:\s*texture_depth_2d\s*;/g)]) {
+    out = out.replace(new RegExp(`(\\bvar\\s+${name}\\s*:\\s*)texture_depth_2d(\\s*;)`, 'g'), '$1texture_2d<f32>$2');
     const read = new RegExp(`\\btextureLoad\\(\\s*${name}\\s*,`, 'g');
     for (let m; (m = read.exec(out));) {
       let end = out.indexOf('(', m.index), open = 0;

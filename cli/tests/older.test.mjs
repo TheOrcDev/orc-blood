@@ -10,7 +10,7 @@ import { create } from '../lib/new.mjs';
 import { png } from '../lib/png.mjs';
 import { build } from '../lib/project.mjs';
 import { Stage } from '../lib/stage.mjs';
-import { olderEntry, olderShader } from '../web/older.js';
+import { olderEntry, olderLimits, olderShader } from '../web/older.js';
 
 const REPO = path.join(import.meta.dirname, '../..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-older-'));
 after(() => throwAway(at));
@@ -95,17 +95,18 @@ const every = () => (made ??= (async () => {
 const onlyOlder = (storage) => {
   const ask = GPU.prototype.requestAdapter, make = GPUAdapter.prototype.requestDevice;
   window.asked = [];
-  window.sent = [];
   GPU.prototype.requestAdapter = async function requestAdapter(o) { return o?.featureLevel === 'compatibility' ? ask.call(this, o) : null; };
   GPUAdapter.prototype.requestDevice = async function requestDevice(o) { const d = await make.call(this, o); window.asked.push({ core: d.features.has('core-features-and-limits'), storage: d.limits.maxStorageBuffersInVertexStage, side: d.limits.maxTextureDimension2D }); return d; };
   if (storage !== null) Object.defineProperty(GPUSupportedLimits.prototype, 'maxStorageBuffersInVertexStage', { get: () => storage });
 };
 
+/** The page as orc publish hands it out, without the mark that it is on its maker's computer. */
+const asPublished = (page) => page.route((u) => u.pathname === '/', async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace('<meta name="orc-dev" content="1">', '') }); });
+
 test('every effect draws in the compatibility mode as it does everywhere', async (t) => {
   const { game, bytes } = await every(), stage = await Stage.open(game, bytes, { width: 320, height: 180, level: 'low' });
   try {
-    const loaded = [], page = await stage.browser.newPage({ viewport: { width: 320, height: 180 }, deviceScaleFactor: 1 });
-    stage.page.on('request', (r) => loaded.push(r.url()));
+    const page = await stage.browser.newPage({ viewport: { width: 320, height: 180 }, deviceScaleFactor: 1 });
     await page.addInitScript(onlyOlder, null);
     await page.goto(`${stage.address}/?tool&seed=1&level=low`);
     const both = (work, given) => Promise.all([stage.page, page].map((p) => p.evaluate(work, given)));
@@ -124,7 +125,9 @@ test('every effect draws in the compatibility mode as it does everywhere', async
       t.diagnostic(`level ${level}: ${apart} apart`);
       assert.ok(apart < 0.002, `level ${level}: ${apart} of the picture looks different`);
     }
-    assert.ok(!loaded.some((u) => /older\.js/.test(u)), 'who has all of WebGPU loads nothing for it');
+    const [usual, older] = await both(() => performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname));
+    assert.ok(usual.includes('/main.js') && !usual.includes('/older.js'), `who has all of WebGPU loads nothing for it: ${usual}`);
+    assert.ok(older.includes('/older.js'), `${older}`);
   } finally { await stage.close(); }
 });
 
@@ -133,10 +136,20 @@ test('a chip that lacks what the figures need says so, and no page gets larger t
   try {
     const page = await stage.browser.newPage({ viewport: { width: 320, height: 180 } });
     await page.addInitScript(onlyOlder, 0);
+    await asPublished(page);
     await page.goto(`${stage.address}/?level=low`);
     await page.locator('#stop').waitFor({ state: 'visible', timeout: 30000 });
-    assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), /can’t start here.*(graphics card|This device)/);
+    assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), /(can’t start here|The game stopped).*(graphics card|This device)/);
     await page.close();
+    // Whoever makes the game and has it open with orc open sees the fault itself and no such notice.
+    const maker = await stage.browser.newPage({ viewport: { width: 320, height: 180 } }), said = [];
+    maker.on('console', (m) => said.push(m.text()));
+    await maker.addInitScript(onlyOlder, 0);
+    await maker.goto(`${stage.address}/?level=low`);
+    await maker.waitForFunction(() => !document.querySelector('#loading'), null, { timeout: 30000 });
+    assert.ok(await maker.locator('#stop').isHidden());
+    assert.match(said.join('\n'), /storage/i);
+    await maker.close();
     const wide = await stage.browser.newPage({ viewport: { width: 2000, height: 40 }, deviceScaleFactor: 2 });
     await wide.addInitScript(onlyOlder, null);
     await wide.goto(`${stage.address}/?level=low`);
@@ -145,11 +158,33 @@ test('a chip that lacks what the figures need says so, and no page gets larger t
   } finally { await stage.close(); }
 });
 
+test('a game without figures or crowds needs no storage there', async () => {
+  const game = path.join(at, 'space'), mk = await create([game, '--from', 'space']);
+  assert.equal(mk.verdict, 'pass', JSON.stringify(mk));
+  const { bytes, problems } = await build(game);
+  assert.deepEqual(problems, []);
+  const stage = await Stage.open(game, bytes, { width: 320, height: 180, level: 'low' });
+  try {
+    const page = await stage.browser.newPage({ viewport: { width: 320, height: 180 }, deviceScaleFactor: 1 });
+    await page.addInitScript(onlyOlder, 0);
+    await page.goto(`${stage.address}/?tool&seed=1&level=low`);
+    assert.deepEqual(await page.evaluate(async () => { const o = await window.orc; if (o.wrong) return o.wrong; await o.go(30); const r = await o.draw(); return r.wrong ?? o.problems; }), []);
+    assert.deepEqual(await page.evaluate(() => window.asked.map((a) => a.core)), [false]);
+    await stage.do('go', 30);
+    await stage.do('draw');
+    assert.ok(await stage.differ(await stage.page.screenshot({ type: 'png' }), await page.screenshot({ type: 'png' })) < 0.002);
+  } finally { await stage.close(); }
+});
+
 test('a shader keeps its meaning on the way there', () => {
   const code = '@group(1) @binding(2) var depth: texture_depth_2d;\nvar maps: texture_depth_2d_array;\n@location(3) @interpolate(flat) kind: u32,\nlet d = textureLoad(depth, vec2i(min(p.xy, size(1))), 0) * 2.0;\nlet e = textureLoad( depth , q, 0);\nlet f = textureLoad(depths, q, 0);';
   const out = olderShader(code);
   assert.equal(out, code.replace('var depth: texture_depth_2d;', 'var depth: texture_2d<f32>;').replace('(flat)', '(flat, either)').replace('size(1))), 0)', 'size(1))), 0).x').replace('( depth , q, 0)', '( depth , q, 0).x'));
   assert.equal(olderShader('fn a() {}'), 'fn a() {}');
+  assert.equal(olderShader('@interpolate(flat, first) a: u32, @interpolate(flat, either) b: u32'), '@interpolate(flat, either) a: u32, @interpolate(flat, either) b: u32');
+  const plain = '// var depth: texture_depth_2d;\nvar depth: texture_2d<f32>;\nlet d = textureLoad(depth, q, 0);';
+  assert.equal(olderShader(plain), plain, 'what stands in a comment is no declaration');
+  assert.deepEqual([undefined, 0, 1, 8].map((n) => olderLimits({ limits: { maxStorageBuffersInVertexStage: n } })?.requiredLimits.maxStorageBuffersInVertexStage), [undefined, undefined, 1, 2]);
   const depth = { binding: 0, texture: { sampleType: 'depth', viewDimension: '2d' } }, maps = { binding: 1, texture: { sampleType: 'depth', viewDimension: '2d-array' } };
   assert.deepEqual([olderEntry(depth).texture.sampleType, olderEntry(maps)], ['unfilterable-float', maps]);
 });
