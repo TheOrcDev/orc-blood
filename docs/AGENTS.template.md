@@ -79,7 +79,7 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 - `models/` — with clang: one `NAME.blood` for each model of `orc make`, a figure's movements in it. No part of the game. `orc make` runs them as a program: not in a game that you don't trust.
 - `art/` — without clang: one `NAME.mjs` for each model, which writes `assets/NAME.glb` with `engine/art/sculpt.mjs`; also a safe place to keep downloaded source files for `orc move` separate from generated game assets (for example `art/source/Fox.glb` -> `assets/fox.glb`).
 - `assets/` — files loaded by the game.
-- `talk/` — only for people who talk with a real voice: `settings.json` and a card for each person. Never a key.
+- `talk/` — for people who talk with a real voice: `settings.json` and a card for each person. With your written lines alone, or the pretended voice, a game needs neither. Never a key.
 - `plays/` — deterministic `.play` scripts, and `kept.json`, orc's list of those that passed.
 - `CREDITS.md` — who made the game, and whose each file in `assets/` is; `orc publish` asks for it.
 - `CLAUDE.md`, `GEMINI.md` — only lead to this file.

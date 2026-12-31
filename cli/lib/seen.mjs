@@ -172,11 +172,17 @@ export function hidden(reader, pic, thing) {
 }
 
 /** Its measures in the world: lowest and highest corner. */
+/** From which corner to which a draw goes. A shape that is sent anew and has got smaller leaves its old corners behind it in the buffer. */
+function span({ indices }, draw) {
+  let from = Infinity, to = -1;
+  for (let k = draw.from; k < draw.from + draw.count; k++) { const c = indices[k] + draw.base; if (c < from) from = c; if (c > to) to = c; }
+  return [from, to];
+}
 export function measures(reader, thing, eye) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const { rows: r, draw } of thing.parts) {
-    const { corners } = reader.mesh(draw);
-    for (let k = 0; k + 2 < corners.length; k += CORNER) for (let a = 0; a < 3; a++) {
+    const shape = reader.mesh(draw), { corners } = shape, [from, to] = draw.span ??= span(shape, draw);
+    for (let k = from * CORNER; k <= to * CORNER; k += CORNER) for (let a = 0; a < 3; a++) {
       const x = r[a * 4] * corners[k] + r[a * 4 + 1] * corners[k + 1] + r[a * 4 + 2] * corners[k + 2] + r[a * 4 + 3] + eye[a];
       if (x < lo[a]) lo[a] = x;
       if (x > hi[a]) hi[a] = x;

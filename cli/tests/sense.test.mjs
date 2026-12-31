@@ -8,8 +8,8 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
-import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES } from '../lib/seen.mjs';
-import { Session, act, darkness, inWords, moment, plainName } from '../lib/sensing.mjs';
+import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, measures } from '../lib/seen.mjs';
+import { Session, act, darkness, inWords, moment, plainName, screenOf } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
 
@@ -77,11 +77,11 @@ impl kit.Game for Play {
         s.thing(if g.pulled { lever } else { lever.can("pull", USE, 1.5) })
         if !g.key { s.thing(kit.sensed("key", KEY, 1.0).can("take", USE, 1.5)) }
         let door = kit.sensed("cellar door", DOOR, 2.0).is_now(if g.tried { "locked" } else { "closed" })
-        s.thing(if g.tried { door.cannot("open", USE, 1.4, "a key is missing") } else { door.can("open", USE, 1.4) })
+        s.thing(if g.tried { door.cannot("open", USE, 1.4, "a key") } else { door.can("open", USE, 1.4) })
         s.thing(kit.sensed("bell", BELL, 0.6).can("ring", USE, 1.4))
         s.thing(kit.sensed("well", WELL, 1.0))
         s.thing(kit.sensed("mimic", STONE, 0.6).is_now("asleep").hidden())
-        s.thing(kit.sensed("lamp", LAMP, 1.0).is_now("lit").cannot("light", USE, 1.5, "it burns already"))
+        s.thing(kit.sensed("lamp", LAMP, 1.0).is_now("lit").cannot("light", USE, 1.5, "a match"))
     }
 }
 fn wall() -> kit.Solid { kit.block(kit.vec3(0.0, 2.0, -7.0), kit.vec3(12.0, 4.0, 0.5)) }
@@ -110,6 +110,23 @@ test('marks, signs and what a monitor shows are named, for they can\'t be read',
   // a picture of its own, such as a monitor's, isn't what the player has before them, and the next picture begins anew
   r.feed(words(pass(LIGHT), pass(LIGHT + 1), ...marks));
   assert.deepEqual([...r.laid], []);
+});
+test('the place of a button shows nothing, and one types only to who has a line on the screen', async () => {
+  const words = ['text tl 3 3 5 FFFFFFFF Ask for bread', 'tap b 0 4 90 6.5 3 Bread, please', 'field b 0 14 90 5 runa Ask Runa anything'].join('\n'), { words: shown, field } = screenOf(words);
+  assert.deepEqual(shown.map((w) => w.says), ['Ask for bread']);
+  assert.deepEqual([field.who, field.says], ['runa', 'Ask Runa anything']);
+  assert.equal(screenOf('').field, null);
+  const played = [], s = { view: { field }, g: { steps: 0 }, line: async (t) => { played.push(t); return []; } };
+  assert.equal((await act(s, 'type runa How old are you?')).missed, null);
+  await assert.rejects(act(s, 'type baker Hello'), /no line now in which one could type to baker/);
+  await assert.rejects(act({ ...s, view: { field: null } }, 'leave runa'), /no line now/);
+  assert.deepEqual(played, ['type runa How old are you?']);
+});
+test('old corners that a smaller shape left in its buffer don\'t count', () => {
+  const size = CORNER_BYTES / 4, corners = new Float32Array(4 * size), indices = new Uint32Array([0, 1, 2, 0, 0, 3]);
+  for (const [k, at] of [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 50, 0]].entries()) corners.set(at, k * size);
+  const thing = { parts: [{ rows: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], draw: { from: 0, count: 3, base: 0 } }] };
+  assert.deepEqual(measures({ mesh: () => ({ corners, indices }) }, thing, [0, 0, 0]).hi, [1, 1, 0]);
 });
 test('a sound that is ended in the step in which it began was not heard', async () => {
   const s = { heard: [], settle() {}, beat() {}, g: { steps: 0, heard: '', step() { this.steps += 1; }, problem: () => '' } }, hear = async (...lines) => { s.g.heard = lines.join('\n'); await Session.prototype.step.call(s, {}); };
@@ -170,11 +187,11 @@ test('what could not be done ends with 1, and nothing after it is tried', () => 
 test('a door that turns out to be locked was tried, and not opened', () => {
   const { code, text } = orc('door', '--do', 'open cellar door', '--do', 'wait 1s');
   assert.equal(code, 1, text);
-  assert.match(text, /NOT DONE, it was tried, and the cellar door is locked now: a key is missing/);
-  assert.match(text, /cellar door .*locked; open: a key is missing/);
+  assert.match(text, /NOT DONE, it was tried, and the cellar door is locked now: it needs a key/);
+  assert.match(text, /cellar door .*locked; open: needs a key/);
   const again = orc('door', '--do', 'open cellar door');
   assert.equal(again.code, 1);
-  assert.match(again.text, /can't "open" the cellar door now: a key is missing/);
+  assert.match(again.text, /can't "open" the cellar door now: it needs a key/);
 });
 test('a bell on a gallery is out of reach, however near one stands under it', () => {
   const r = asJson('--do', 'ring bell', '--all');

@@ -73,6 +73,7 @@ until state = won within 60s hold ahead # hold until condition holds or timeout
 expect state = won
 expect score >= 3
 expect sound.pass >= 3                  # how many times sound "pass" started
+type baker How old are you?             # the player types to somebody who talks; `leave baker`: Escape, or the cross beside the line
 tell answer baker 1 One loaf.           # with voice silent: the answer to the baker's first question
 see mid                                 # render checkpoint at this step during orc check
 see at 3s finish                        # render checkpoint at 3s during orc check
