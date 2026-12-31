@@ -49,7 +49,7 @@ fn ember(t: f32) -> vec3f { return vec3f(pow(t, 1.7) * 5.2, pow(t, 3.0) * 2.1, p
 // Charcoal, by what a photo of a burnt wall shows. The wood has shrunk along its grain, so the deep cracks go across it, winding through many
 // years of growth and dying out here and there. Between them the soft early wood of each year is burnt away further than the hard late wood,
 // which leaves low steps along the grain, and across these go ticks as fine as hairs.
-struct Coal { high: f32, crack: f32, heat: f32, groove: f32, tick: f32, top: f32, own: f32 }
+struct Coal { high: f32, crack: f32, heat: f32, groove: f32, tick: f32, top: f32, own: f32, knot: f32, ring: f32 }
 // How far the nearest of the uneven lines is, in cells, and which cell it is.
 fn rows(y: f32, seed: i32) -> vec2f {
   var r = i32(floor(y));
@@ -60,7 +60,16 @@ fn rows(y: f32, seed: i32) -> vec2f {
   return vec2f(min(y - low, top - y), f32(r));
 }
 // `uv`: metres across the grain and along it. `coal`: how far burnt, 0 to 1.
-fn coal_of(uv: vec2f, coal: f32, near: f32, fine: f32, many: bool) -> Coal {
+fn coal_of(plain: vec2f, coal: f32, near: f32, fine: f32, many: bool) -> Coal {
+  // here and there a knot, too hard to burn. The grain flows round it
+  let square = floor(plain / vec2f(0.11, 0.19));
+  let any = three(vec3i(vec2i(square), 97));
+  let eye = (square + 0.25 + 0.5 * any.xy) * vec2f(0.11, 0.19);
+  let big = (0.0070 + 0.0075 * any.x) * step(0.45, any.z);
+  let to = plain - eye;
+  let away = length(to * vec2f(1.0, 0.72)) + (cloudy(vec3f(plain * 190.0, 15.0)) - 0.5) * 0.0035;
+  let uv = vec2f(plain.x - to.x * 0.80 * exp(-away * away / max(big * big * 3.2, 1e-7)) * step(0.0001, big), plain.y);
+
   // the years: 3 to 15 mm wide, each a slope with a drop at its end
   let year_at = uv.x / 0.0082 + 5.4 * cloudy(vec3f(uv * vec2f(21.0, 2.1), 41.0)) + 0.55 * cloudy(vec3f(uv * vec2f(70.0, 19.0), 3.0)) + 0.22 * cloudy(vec3f(uv * vec2f(160.0, 88.0), 9.0));
   let year = floor(year_at);
@@ -81,6 +90,8 @@ fn coal_of(uv: vec2f, coal: f32, near: f32, fine: f32, many: bool) -> Coal {
   let second = rows(uv.y / 0.011 + 2.2 * wind + 3.0 * jump.z, 9);
   let short_ = step(0.62, chance(vec3i(i32(floor(year * 0.4)), i32(second.y), 77)));
   crack = max(crack, (1.0 - smoothstep(0.0002, 0.0008, second.x * 0.011)) * short_ * 0.75);
+  // no block lies quite as the next one does
+  let block = three(vec3i(i32(first.y), i32(floor(year / 3.0)), 33));
   // and long splits with the grain, a hand apart, open here and closed there
   let split = rows(uv.x / 0.046 + 0.9 * cloudy(vec3f(uv * vec2f(9.0, 3.0), 51.0)) + 0.16 * cloudy(vec3f(uv * vec2f(50.0, 34.0), 53.0)), 61);
   let gapes = 0.0030 * smoothstep(0.44, 0.74, cloudy(vec3f(split.y * 7.3, uv.y * 8.0, 57.0))) * (0.35 + 0.65 * coal);
@@ -91,20 +102,37 @@ fn coal_of(uv: vec2f, coal: f32, near: f32, fine: f32, many: bool) -> Coal {
   let groove = smoothstep(0.66, 0.90, slope) * (1.0 - smoothstep(0.97, 1.0, slope)) * strong;
   var tick = 0.0;
   var fibre = 0.5;
+  var crumb = 0.5;
+  var line_ = 0.0;
   if (many && near > 0.0) {
     let t = rows(uv.y / 0.0025 + 0.9 * cloudy(vec3f(uv * vec2f(420.0, 90.0), 6.0)) + 9.0 * jump.y, i32(year) + 40);
-    tick = (1.0 - smoothstep(0.05, 0.24, t.x)) * step(0.34, chance(vec3i(i32(year), i32(t.y), 3))) * near;
-    fibre = mix(0.5, cloudy(vec3f(uv * vec2f(1500.0, 70.0), 7.0)), fine);
+    tick = (1.0 - smoothstep(0.05, 0.24, t.x)) * smoothstep(0.35, 0.95, chance(vec3i(i32(year), i32(t.y), 3))) * near;
+    fibre = mix(0.5, cloudy(vec3f(uv * vec2f(1300.0, 95.0), 7.0)), fine);
+    // it is brittle, and falls to crumbs finer than a millimetre
+    crumb = mix(0.5, cloudy(vec3f(uv.x * 820.0 + uv.y * 310.0, uv.y * 560.0 - uv.x * 240.0, 9.0)) * 0.6 + cloudy(vec3f(uv * vec2f(1900.0, 1500.0), 12.0)) * 0.4, fine);
+    // dark lines between the fibres, none long, close together in some places and rare in others
+    let l = rows(uv.x / 0.0021 + 1.6 * cloudy(vec3f(uv * vec2f(60.0, 21.0), 21.0)) + 3.0 * block.y, 5);
+    let deep_ = smoothstep(0.40, 0.66, cloudy(vec3f(l.y * 3.1, uv.y * 62.0, 23.0 + first.y)));
+    line_ = (1.0 - smoothstep(0.06, 0.30, l.x)) * deep_ * near;
   }
   var c: Coal;
+  // cracks go round a knot, and only a thin one runs from its middle outwards
+  let hardly = smoothstep(big * 1.25, big * 0.9, away) * step(0.0001, big);
+  crack *= 1.0 - 0.9 * hardly;
+  let star = abs(dot(to, vec2f(any.y - 0.5, any.x + 0.2))) / max(length(to), 1e-5);
+  crack = max(crack, (1.0 - smoothstep(0.02, 0.10, star)) * hardly * 0.8);
   c.crack = crack;
   // what lies beside a hot crack is hot too
   c.heat = max(crack, (1.0 - smoothstep(0.0, 0.0055, d)) * lasts * 0.42);
-  c.groove = groove;
+  let inside = 1.0 - smoothstep(big * 0.86, big, away);
+  c.knot = inside * step(0.0001, big);
+  c.ring = smoothstep(big * 0.55, big * 0.92, away) * c.knot;
+  c.groove = max(groove, line_ * 0.85);
   c.tick = tick;
-  c.own = own;
-  c.top = saturate(0.25 + slope) * (1.0 - smoothstep(0.62, 0.88, slope)) * (1.0 - 0.7 * round_ * round_);
-  c.high = -0.0060 * crack - 0.0026 * round_ * round_ + 0.0026 * strong * (slope * (1.0 - smoothstep(0.70, 0.94, slope)) - 0.4) - 0.0005 * tick + 0.00025 * (fibre - 0.5) + (own - 0.5) * 0.0012;
+  c.own = block.z;
+  c.top = (0.55 + 0.45 * saturate(slope * 1.3)) * (1.0 - 0.8 * smoothstep(0.62, 0.90, slope) * strong) * (0.30 + 0.75 * smoothstep(0.28, 0.66, crumb * 0.6 + fibre * 0.4)) * (1.0 - 0.7 * round_ * round_);
+  c.high = -0.0060 * crack - 0.0026 * round_ * round_ + 0.0015 * strong * (slope * (1.0 - smoothstep(0.70, 0.94, slope)) - 0.4) - 0.0005 * tick + 0.00055 * (fibre - 0.5) + 0.00080 * (crumb - 0.5) - 0.0011 * line_ + (block.x - 0.5) * 0.0016 + (block.x - 0.5) * 0.16 * (uv.x - floor(uv.x / 0.024) * 0.024) + (block.y - 0.5) * 0.14 * (uv.y - floor(uv.y / 0.032) * 0.032);
+  c.high = mix(c.high, 0.0004 - 0.0016 * line_ - 0.004 * crack, c.knot);
   return c;
 }
 
@@ -172,11 +200,14 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
         own = c.own;
         edge = c.top;
         o.high += coal * c.high;
-        // grey-brown silk where it is whole, black where it goes down
-        let silk = 0.16 + 0.84 * smoothstep(0.32, 0.66, wide * 0.6 + mid * 0.4);
-        face = mix(vec3f(0.014, 0.012, 0.011), mix(vec3f(0.098, 0.072, 0.052), vec3f(0.158, 0.126, 0.098), own), c.top * silk) * (1.0 - 0.90 * c.groove) * (1.0 - 0.60 * c.tick);
-        face_rough = mix(0.72, 0.42, c.top * silk) + 0.10 * c.tick;
-        o.open *= 1.0 - coal * 0.45 * c.groove;
+        // brown silk where it is whole, black where it goes down
+        let silk = 0.22 + 0.78 * smoothstep(0.30, 0.64, wide * 0.5 + mid * 0.5);
+        face = mix(vec3f(0.010, 0.0085, 0.0075), mix(vec3f(0.150, 0.100, 0.064), vec3f(0.270, 0.200, 0.142), own * own), c.top * silk) * (1.0 - 0.93 * c.groove) * (1.0 - 0.62 * c.tick);
+        face_rough = 0.88 - 0.16 * c.top * silk * own;
+        // a knot is only singed: brown, with a pale rim that has burnt to ash
+        let hard = mix(vec3f(0.130, 0.066, 0.032), vec3f(0.460, 0.350, 0.230), c.ring * c.ring) * (0.30 + 0.9 * small * (0.5 + mid)) * (1.0 - 0.85 * c.groove);
+        face = mix(face, hard, c.knot);
+        o.open *= 1.0 - coal * (0.62 * c.groove + 0.25 * (1.0 - c.top));
       } else if (is_hide) {
         // hide shrivels, blisters and bakes to a crust
         let bent = vec3f(cloudy(at * 41.0 + 61.0), cloudy(at * 41.0 + 63.0), cloudy(at * 41.0 + 67.0)) * 1.5 + vec3f(small, mid, small) * 0.7;
@@ -186,8 +217,8 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
         edge = smoothstep(0.25, 0.75, crust.x);
         own = crust.z;
         o.high += toast * (wide - 0.5) * 0.006 + coal * ((0.7 - crust.x) * 0.0034 - 0.0020 * gap);
-        face = mix(vec3f(0.018, 0.014, 0.012), vec3f(0.036, 0.030, 0.027), own);
-        face_rough = mix(0.34, 0.78, smoothstep(0.3, 0.6, small));
+        face = mix(vec3f(0.014, 0.010, 0.008), vec3f(0.046, 0.030, 0.021), own);
+        face_rough = mix(0.50, 0.92, smoothstep(0.25, 0.55, small * 0.6 + mid * 0.4));
       } else if (is_tusk) {
         // bone goes brown, then black, and white where nothing is left to burn
         let bent = vec3f(cloudy(at * 33.0 + 61.0), cloudy(at * 33.0 + 63.0), cloudy(at * 33.0 + 67.0)) * 1.7;
@@ -203,8 +234,8 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
       lay(&o, face, face_rough, 0.0, coal);
       // ash stays where it is rough and where an edge has burnt through; wind and falling take it off the rest
       let flakes = smoothstep(0.42, 0.66, small * 0.55 + mid * 0.45 + 0.16 * edge);
-      let ash = (ashen * (0.20 + 0.80 * flakes) * 0.62 + coal * edge * flakes * 0.34) * (1.0 - gap);
-      lay(&o, vec3f(0.34, 0.325, 0.31) * (0.70 + 0.5 * small), 0.93, 0.0, ash);
+      let ash = (ashen * (0.06 + 0.94 * flakes * flakes) * 0.42 * smoothstep(0.40, 0.66, wide) + coal * edge * flakes * 0.12) * (1.0 - gap) * select(0.45, 1.0, is_wood);
+      lay(&o, vec3f(0.36, 0.325, 0.285) * (0.70 + 0.5 * small), 0.93, 0.0, ash);
       lay(&o, vec3f(0.004), 0.95, 0.0, gap * coal * 0.92);
       o.open *= mix(1.0, 0.16, gap * coal) * (1.0 - 0.22 * edge * coal);
       if (hot > 0.0) {
