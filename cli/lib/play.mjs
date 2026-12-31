@@ -28,6 +28,7 @@ What a play can say:
   expect sound.pass >= 3                  how often the game asked for a sound so far; --watch sound.pass shows it, too
   voice silent                            nobody answers for people who talk (before the first step; without it a pretended
                                           voice does, and voice none gives the written lines at once, as online)
+  type baker How old are you?             the player types to somebody who talks; leave baker: Escape, or the cross beside the line
   tell answer baker 2 One loaf.           with voice silent: the answer to the baker's second question
   see [LABEL]                             opt-in render checkpoint during orc check (also: see at TIME [LABEL])`;
 
