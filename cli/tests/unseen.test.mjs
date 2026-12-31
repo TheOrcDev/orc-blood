@@ -63,9 +63,10 @@ const ROOM = `
 namespace game
 pub struct Play { t: f32 }
 impl kit.Game for Play {
-    fn new(_seed: u64, _level: u32) -> Self { Play { t: 0.0 } }
     fn about() -> kit.About { kit.about("Left out") }
-    fn step(mut g: Self, _i: kit.Input) { g.t += 1.0 / 60.0 }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { Play { t: 0.0 } }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.t += 1.0 / 60.0 }
     fn draw(g: Self, mut p: kit.Picture) {
         p.camera = kit.camera(kit.vec3(0.0, 2.0, 10.0), kit.vec3(0.0, 1.0, 0.0), 50.0)
         p.sun = kit.vec3(0.4, 0.5, 1.0)
