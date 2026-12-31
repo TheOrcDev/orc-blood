@@ -42,7 +42,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 |---|---|
 | `kit/`, `kit/plain/`, `figure/`, `carve/` | `node tools/test-packages.mjs kit plain figure carve`, or only the one. Needs clang 16 or newer |
 | Shaders of the kit | `node kit/plain/make-shader.mjs`, then the same with `--check` |
-| `cli/` | `node --test cli/tests/*.test.mjs` (two minutes) |
+| `cli/` | `node tools/test-cli.mjs`, or with the files that belong to it. It says at the end which tests took longest |
 | `cli/web/` (optional, Linux x86-64) | `orc doctor --install --engines` once, then `npm run test:engines --prefix cli` (Firefox and WebKit beside Chrome, without a window or GPU; or one part with `--part start\|input\|touch\|sound\|saves\|layout`) |
 | A starter, or what games build on | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |
 | `docs/blood.md` | `node docs/check-snippets.mjs` |

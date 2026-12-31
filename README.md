@@ -30,7 +30,17 @@ The engine core and your game are pure Blood (`caps: []`): they write a portable
   <a href="docs/readme/sun-court.webp"><img src="docs/readme/sun-court.webp" width="400" alt="Sun Court: a fox in a blue coat runs over a tiled court by the sea, between two red beams"></a>
 </p>
 
-Two games come with the engine, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took their pictures.
+Two starters come with the engine (`--from space` and `--from arena`) to play and build on; `orc see` took their pictures above. Games made with ORC BLOOD, each with public source, also on [orcblood.dev/games](https://www.orcblood.dev/games). They need a computer with a keyboard and mouse and a current Chrome or Edge, and don't run on phones:
+
+| Game | What it is | Links |
+|---|---|---|
+| **Slipstream** *(starter: `space`)* | Fly through 24 gates between rocks and beat your best time | [Play](https://slipstream-e625f9daf0.vercel.app) · [Source](https://github.com/TheOrcDev/slipstream) |
+| **Bound in Blood** | Fight through a forest and its caves with two axes and face the Buried Stag | [Play](https://bound-in-blood-18ceb6cc24.vercel.app) · [Source](https://github.com/TheOrcDev/bound-in-blood) |
+| **Goldenwood** | Walk a loop through a forest in the last warm hour of the day | [Play](https://goldenwood-c7eb4b97b9.vercel.app) · [Source](https://github.com/TheOrcDev/goldenwood) |
+| **The Phial Line** | Throw potions into a moving train on a wizard's table before it reaches the cauldron | [Play](https://phial-line-f8921b122f.vercel.app) · [Source](https://github.com/TheOrcDev/phial-line) |
+| **The Hedge Warden** | Dodge a stone giant's burning lanes and rings, then jump into its heart | [Play](https://hedge-warden-d57b9189cc.vercel.app) · [Source](https://github.com/TheOrcDev/hedge-warden) |
+| **Sun Court** *(starter: `arena`)* | Jump sweeping beams and light four pads across four rounds | [Play](https://sun-court-366a0d0a0d.vercel.app) · [Source](https://github.com/TheOrcDev/sun-court) |
+| **Lamplight** | Turn a lighthouse lamp to guide boats through fog past the rocks | [Play](https://lamplight-3f73bcce09.vercel.app) · [Source](https://github.com/TheOrcDev/lamplight) |
 
 ## First prompt to give your agent
 In an empty folder, start your coding agent and paste this to set up Blood, ORC BLOOD, and Bloodshot before you say what to build:
@@ -81,37 +91,39 @@ orc open my-game                 # play it in your browser, Ctrl+C ends it
 
 ORC BLOOD comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo. If PowerShell says that running scripts is disabled, write `orc.cmd` instead of `orc`.
 
-`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play with the built-in browser runner (`orc open` or `orc publish`), you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried. Without WebGPU the page says what to do.
+`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play with the built-in browser runner (`orc open` or `orc publish`), you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried in a real game. Without WebGPU the page says what to do.
 
 Then start your agent in `my-game` and tell it what the game should become. It finds its rules in `AGENTS.md` there.
 
-A game keeps the engine it was made with. For a newer one, run `git pull` in `orc-blood`, then `orc upgrade` in the game's folder. [CHANGELOG.md](CHANGELOG.md) says what changed.
+A game keeps the engine it was made with. For a newer one, run `git pull` in `orc-blood`, then `orc upgrade` in the game's folder. [CHANGELOG.md](CHANGELOG.md) and [orcblood.dev/changelog](https://www.orcblood.dev/changelog) say what changed.
 
 ## What works
 | `orc` | What it does |
 |---|---|
 | `new` | Begins a game from a starter: `space` is Slipstream, `arena` is Sun Court |
-| `check` | Types, files, shaders, sounds, unit tests, and every play that passed once. Says what to do about each mistake, and what it did not check |
-| `see` | A picture, a strip of pictures or a film, without a window or a graphics card |
-| `play` | Plays written input, the same every time, and says whether what you expect came true |
+| `check` | Types, files, shaders, sounds, unit tests, named scenes and every kept play (with `--quick`, `--tests`, and screenshot checks). Says what to do about each mistake, and what it did not check |
+| `see` | A picture, a strip of pictures or a film (with optional `--sound`), plus scene inspection (`--inspect`, `--debug`) and baseline diffs (`--compare`), without a window or a graphics card |
+| `play` | Plays written input, the same every time, tests saves, and says whether what you expect came true |
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
-| `speed` | Pictures a second on this computer's own graphics card, and how much of the processor the game takes. On a Mac, leaves out what other programs disturbed |
-| `make` | A model, machine, or animated figure (`fn figure`) out of a shape written as formulas: triangles, baked pictures, joints and clips. Needs clang 16 or newer |
+| `speed` | Pictures a second on this computer's own graphics card, processor share, and per-part GPU cost (`--prices`). On a Mac, leaves out what other programs disturbed |
+| `make` | A model, machine, or animated figure (`fn figure`: bipeds, two- to eight-legged animals, snakes or wings) out of a shape written as formulas: triangles, baked pictures, joints and clips. Needs clang 16 or newer |
 | `move` | Puts movements written in `models/` onto an existing `.glb` with a skeleton, without overwriting the source file. Needs clang 16 or newer |
-| `model` | Measures a `.glb` model or figure, finds its faults (including movement checks for sliding or slipping feet or hands, hanging or sunk feet, stretched, squeezed, folded or coarse skin, arms that flip or are wrung, or loop jumps), and shows it from eight sides and its clips moment by moment |
-| `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
-| `publish` | The finished game as a plain folder with its licences, the game and its models packed. Asks whose each model, picture, sound and font is. You put it online yourself |
-| `doctor` | What is missing on this computer, and brings it. How much disk the builds take, and clears it |
-| `blood` | The guide to the language, for your agent |
+| `model` | Measures a `.glb` model or figure, checks mesh and clip faults (sliding or sunk feet, torn skin, flipped arms, loop jumps), and shows eight sides and clips moment by moment |
+| `upgrade` | Brings a newer engine into a game: shows first what would change, then `--yes` applies, checks and goes back if it fails |
+| `publish` | The finished game as a plain folder or one double-clickable HTML file (`--one-file`), with its licences and packed models. Asks whose each asset is. You put it online yourself |
+| `doctor` | What is missing on this computer, and brings it. Shows and clears Blood's build cache |
+| `blood` | The offline language guide and symbol lookup, for your agent |
 
-Games have models, figures that move by the clips in their file, light and shadows, also from lamps, wet floors that mirror, beams of light in dusty air, sounds, text and bars on the screen, walking and jumping, also on ramps and hills, a camera that follows, and solids to bump into. A game can save and go on later. On the live page, Controls lets the player choose keys and gamepad buttons and change how words look. On a phone a game can have a stick and action keys on the screen, `.thumbs([JUMP, FIRE])`: tried on one real phone, all but the finger that turns the view. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
+Games have baked and formula-built models, animated figures (foot-matched strides, limb layers, arm reach, morph targets, blade trails and held items), crowds drawn with shared GPU motion (`Picture.crowd`, `kit.ways`, `kit.herd`), sun and lamp shadows, wind in plants, drifting cloud shadows, daylight cycles, low mist, wet floors that mirror, interior reflections, beams in dusty air, in-world signs, world labels and HUD text, icons, images or custom `.ttf` fonts. Physics and kit building blocks cover walking, jumping, wall-jumping, tilted solids, ramps, capsules, heightfields, static mesh colliders and swept-sphere collision, along with procedural dungeons, first-person and queued cameras, hitstop, sight/hearing/tracks, timed statuses, lock-on missiles, locks, radar, grid bags, background asset loading (`.later`) and named scenes.
+
+For sound, the kit builds tones by numbers, live procedural recipes (`.recipe`) and tempo-synced music (`kit.tempo`), mixes channels with dialogue ducking, and plays `.wav` or `.mp3` files; both starters have sounds and music, and M mutes them. Games can save locally (two checksummed copies with multi-tab protection), copy progress as a `#` share link (`.save_link()`) that goes to no server, and recover automatically after a lost GPU or crash when published. On the live page, Controls lets the player rebind keys and standard gamepads and adjust text or reduced motion. On phones, `.touch()` and `.thumbs([JUMP, FIRE])` add single-finger or stick-and-button controls with notch and home-bar safe areas; the stick and a button were tried on one real phone, while look-touch, safe areas and silent-switch audio were not. `orc help` says more about each command.
 
 ## What doesn't, yet
 - **No native desktop runner ships in `orc` yet.** The engine core and game code are pure Blood and not tied to the browser, so a native runner is meant to read the same [`cli/CONTRACT.md`](cli/CONTRACT.md) stream without changing game code, but today `orc` ships only the WebGPU browser runner (`cli/web/`) and headless software rendering (`orc see`).
-- **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
-- **Speed is hardly measured.** Our tests draw in software and say nothing about it. The only real graphics chip we have tried is in an Apple M4. It drew both games and our figures, and 203 light figures at once at 60 pictures a second. Dense models, weaker chips and Safari are not measured; `orc speed` tells you about yours.
-- **We have tried it on one Mac only**, that one, with macOS 26, **and on one Windows computer only**, with Windows 11: there `orc doctor`, the tests and both games run in software, and Slipstream has been played in Brave on a real graphics card, where it ran smoothly. Its speed is not measured.
+- **One-sentence games still take iteration to look and play well.** An agent made Lamplight from nothing but the landing page and mended it after looking at its own pictures. Another made The Hedge Warden from one prompt; then we had its graphics rebuilt. Bound in Blood, Goldenwood and The Phial Line were made by teams of agents with OrcDev.
+- **Speed is barely measured across hardware.** Our tests draw in software and say nothing about frame rate on a real graphics card. Real-GPU runs so far are from a few machines (including an Apple M4); weaker chips, dense scenes and Safari are not measured. `orc speed` and `orc speed --prices` tell you about yours.
+- **Platform and phone coverage is thin.** We have tried it on one Mac (Apple M4, macOS 26) and one Windows 11 PC (where `orc doctor`, the tests and starters run in software, and Slipstream ran smoothly in Brave without speed numbers). Firefox is untried in a real game; on phones, only the `.thumbs` stick and a button have run on a real device, and silent-switch audio has not been tried on a real iPhone.
 - **A program can measure sounds, but whether they are beautiful takes ears.**
 - There is no endless landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
@@ -121,9 +133,11 @@ Games have models, figures that move by the clips in their file, light and shado
 - [docs/first-page.md](docs/first-page.md): what can't be guessed, such as which way is up and ahead
 - [docs/blood.md](docs/blood.md): the language, for those who know Rust or TypeScript
 - [docs/models.md](docs/models.md): how a shape written as formulas becomes a model or a figure
+- [docs/looks.md](docs/looks.md): how a game comes to look finished: sculpted models, light, ground and judging pictures
 - [kit/README.md](kit/README.md): what games are made of, with a whole game as an example
 - [docs/AGENTS.template.md](docs/AGENTS.template.md): the rules that every new game brings along for its agent
 - [cli/README.md](cli/README.md): the command itself
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to pick an issue and send a pull request
 - [AGENTS.md](AGENTS.md): for those who want to change the engine
 
 ## Licence

@@ -1,0 +1,83 @@
+namespace plain
+
+struct Outside { mix: f32 }
+impl kit.Game for Outside {
+    fn about() -> kit.About { kit.about("Outside").model("box.glb").reflection("hall.png").sky("evening.png").sky("noon.png") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Outside { mix: 1.0 } }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) { p.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF)) ; p.painted.mix = g.mix }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+priv fn with_sky(files: [str]) -> Painter { let p = ready([]) ; p.skies_are(files) ; p }
+/// The pipelines that a picture uses.
+priv fn used(mut p: Painter, q: kit.Picture) -> Vec<u32> { [c.words[0] for c in painted(mut p, q, 640, 360) if c.code == 13] }
+
+test "a game with one line shows its sky as soon as it is there, in the picture and in what mirrors see" {
+    let p = with_sky(["evening.png"])
+    let q = a_picture()
+    // before it has come there is the engine's own
+    assert p.painted_group(q).is_none() && p.wrong.is_empty()
+    p.sky_came(0, true, gray_png(64, 16), 0)
+    assert p.jobs.len() == 1 && p.picture(texture.run_job(p.jobs[0])) && p.wrong.is_empty()
+    let .Some(g) = p.painted_group(q) else { assert false ; return }
+    let f = p.painted_floats(q, .Some(g))
+    assert f.len() == 68 && f[0] == 1.0 && f[1] == 0.0 && f[2] == 1.0 && (f[3] - 0.63662).abs() < 0.0001
+    // one grey all round, as light
+    for k in 1..17u64 { assert f[k * 4] > 0.0 && f[k * 4] == f[4] && f[k * 4] == f[k * 4 + 1] }
+    let seen = used(mut p, q)
+    assert seen.contains(PAINTED_SKY) && seen.contains(PAINTED_AROUND) && !seen.contains(PIPELINES + SKY) && !seen.contains(PIPELINES + MIRROR) && p.wrong.is_empty()
+    // faded out it costs nothing
+    q.painted.mix = 0.0
+    let own = used(mut p, q)
+    assert own.contains(PIPELINES + SKY) && !own.contains(PAINTED_SKY)
+}
+test "turned, brighter, half there, and all round" {
+    let p = with_sky(["evening.png"])
+    p.sky_came(0, true, gray_png(64, 32), 0)
+    assert p.picture(texture.run_job(p.jobs[0])) && p.wrong.is_empty()
+    let q = a_picture()
+    q.painted = kit.Painted { mix: 0.5, bright: 2.0, yaw: -std.f32.HALF_PI }
+    let f = p.painted_floats(q, p.painted_group(q))
+    assert f[0] == 0.5 && (f[1] - 0.75).abs() < 0.0001 && f[2] == 2.0 && (f[3] - 0.31831).abs() < 0.0001
+    q.painted.bright = 1.0
+    let g = p.painted_floats(q, p.painted_group(q))
+    assert (f[4] - 2.0 * g[4]).abs() < 0.0001
+}
+test "the air has the colours of the picture's lowest row, each on its side" {
+    // 16 by 4 points: dark, and the lowest row from black to red
+    let bytes: Vec<u8> = Vec.filled(16 * 4 * 4, 10u8)
+    for x in 0..16u64 { bytes[(3 * 16 + x) * 4] = (x * 16).to_u8() ; bytes[(3 * 16 + x) * 4 + 1] = 0 ; bytes[(3 * 16 + x) * 4 + 2] = 0 }
+    let head = texture.Info { ticket: 0, format: 0, width: 16, height: 4, levels: [texture.Level { offset: 0, width: 16, height: 4 }], error: 0 }
+    let a = airs_of(head, bytes, true)
+    assert a.len() == 16 && a[0].x == 0.0 && a[15].y == 0.0
+    for k in 1..16u64 { assert a[k].x > a[k - 1].x }
+}
+test "what is wrong with a sky is said" {
+    let p = with_sky(["gone.png"])
+    p.sky_came(0, false, [], 0)
+    assert p.wrong.contains("assets/gone.png") && p.wrong.contains("didn't come")
+    let p = with_sky(["square.png"])
+    p.sky_came(0, true, gray_png(16, 16), 0)
+    assert p.picture(texture.run_job(p.jobs[0])) && p.wrong.contains("16 by 16") && p.wrong.contains("four times as wide")
+    let p = with_sky(["a.png"])
+    let q = a_picture()
+    q.painted.map = 3
+    assert p.painted_group(q).is_none() && p.wrong.contains("sky 3")
+    let p = with_sky(["a.png", "b.png", "c.png", "d.png", "e.png"])
+    assert p.wrong.contains("can have 4") && p.skies.files.len() == 4
+}
+test "skies come after the reflections, and a game without one asks for nothing" {
+    let s = open<Outside>(1, 1)
+    assert s.file_name(1) == "hall.png" && s.file_name(2) == "evening.png" && s.file_name(3) == "noon.png" && s.file_name(4) == ""
+    s.file(3, true, gray_png(64, 16))
+    assert s.painter.jobs.len() == 1 && s.painter.picture(texture.run_job(s.painter.jobs[0])) && s.painter.skies.pictures[1].is_some() && s.painter.skies.pictures[0].is_none()
+    s.draw(640, 360, 1.0)
+    assert s.painter.wrong.is_empty()
+    let p = ready([])
+    p.skies_are([])
+    for c in painted(mut p, a_picture(), 640, 360) { for w in c.words { assert !(w == PAINTED_SKY && c.code == 13) } }
+    assert HEAVENS_WGSL.contains("  // painted sky here\n") && !HEAVENS_WGSL.contains("painted_over") && AIR_WGSL.contains("if (frame.painted[0].x <= 0.0) { return own; }")
+}
