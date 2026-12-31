@@ -100,6 +100,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
         const other = two.auto();
         if (JSON.stringify(other) !== JSON.stringify(input)) { problems.push({ where: name, what: `it isn't the same every time: after ${one.steps} steps it wants something else in a second run`, fix: 'orc_auto may use only what the game knows and the seed, and must not change the game.' }); break; }
       }
+      for (const text of player.tells.splice(0)) two.tell(text);
       if (!input) break;
       inputs.push(input);
       one.step(input);
@@ -134,7 +135,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     }
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
-    return done(judged.length || auto ? 'pass' : 'void', { ...(order && { needed }), judged, look, sees: player.sees, numbers, memory: { began, ended: one.memory() } });
+    return done(judged.length || auto ? 'pass' : 'void', { ...(order && { needed }), judged, look, sees: player.sees, talks: [...one.talks?.asked ?? []], numbers, memory: { began, ended: one.memory() } });
   } catch (e) {
     if (!isGameError(e)) throw e;
     const line = e.line ?? player?.play.orders[player.order]?.line, held = input && one ? one.about.actions.filter((_, k) => input.held & (1 << k)).map((a) => a.name).join('+') : '';

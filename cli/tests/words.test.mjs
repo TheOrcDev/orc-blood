@@ -17,6 +17,7 @@ import { readWords } from '../web/words.js';
 /** A game in JavaScript: x goes right while `right` is held, and it has won at 5. */
 class Fake {
   constructor() { this.x = 0; this.steps = 0; this.turned = 0; this.log = []; this.about = { actions: [{ name: 'right' }, { name: 'jump' }] }; }
+  speaks(voice) { this.voice = voice; }
   held(names) { return names.reduce((b, n) => { const k = this.about.actions.findIndex((a) => a.name === n); if (k < 0) throw Object.assign(new Error(n), {}); return b | (1 << k); }, 0); }
   step(i) { this.steps += 1; this.x += i.held & 1; this.turned += i.look[0]; this.log.push(i); }
   numbersText() { return `state ${this.x >= 5 ? 'won' : 'playing'}\nx ${this.x}\n`; }
@@ -30,6 +31,7 @@ test('times: steps and seconds', () => {
 
 test('a play: hold, tap, look, until and expect', () => {
   const { g, p } = run('seed 7\nhold right 3 look 90 0   # turn\ntap right+jump\nexpect x = 4\nuntil state = won within 10 hold right\nexpect x >= 5\nexpect state != lost\n');
+  assert.equal(g.voice, 'pretend');
   assert.equal(g.x, 5);
   assert.ok(Math.abs(g.turned - Math.PI / 2) < 1e-9);
   assert.deepEqual(g.log.map((i) => i.held), [1, 1, 1, 3, 0, 1]);

@@ -58,8 +58,11 @@ priv struct Row { name: str, does: Does, first: u64, on: u64, blade: Option<u64>
 /// A skeleton with what the movements have to know of it. `tall`: how high its hips are over its feet. `upright`: its back stands.
 pub struct Rig { pub names: Vec<str>, pub bones: Vec<Bone>, rows: Vec<Row>, pairs: u64, pub tall: f32, upright: bool, like: Like = .Plain }
 /// A joint that stays at its place in the world, or beside the joint `on`, from one share of a clip to another; `to` lies above 1 where that goes over the seam of a round.
+/// `slide`: a hand that goes along `on` meanwhile, as along a shaft, and doesn't leave it.
 @derive(Copy)
-pub struct Held { pub joint: u64, pub from: f32, pub to: f32, pub on: Option<u64> = .None }
+pub struct Held { pub joint: u64, pub from: f32, pub to: f32, pub on: Option<u64> = .None, pub slide: bool = false }
+/// What `h` holds, as one number for whoever reads the file: 0 for nothing, else one more than the joint `on`, with the highest bit set if the hand slides along it.
+pub fn Held.held_on(h: Held, on: u64) -> u32 { (on.to_u32() + 1) | (if h.slide { 0x80000000u32 } else { 0u32 }) }
 /// One movement; `round`: it goes on from its end to its begin. Joint after joint within each moment: how it is turned against the one it hangs on, and how far it is from its place there.
 pub struct Track { pub name: str, pub round: bool, pub seconds: f32, pub speed: f32, pub lands: f32 = 0.0, pub moments: u64, pub sink: f32, pub held: Vec<Held>, pub turns: Vec<Turn>, pub by: Vec<V3> }
 
