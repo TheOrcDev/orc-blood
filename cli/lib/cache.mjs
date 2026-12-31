@@ -161,6 +161,8 @@ function take(store, cache, insist = false) {
 function sweep(cache) {
   living('going', cache);
   for (const f of list(beside(cache, 'gone'))) if (!lives(Number(f.split('-')[0]))) drop(beside(cache, 'gone', f));
+  // what put() had written and not yet moved into place. That of a living one is on its way there.
+  for (const kind of ['going', 'running', 'made', 'stores']) for (const f of list(beside(cache, kind))) { const [, pid] = /^\.(\d+)-\d+$/.exec(f) ?? []; if (pid && !lives(Number(pid))) drop(beside(cache, kind, f)); }
 }
 
 /** How orc's part of the cache stands: { bytes, stores: [{ key, at, folder, bytes, used, gone }], others, whole }. `others`:
