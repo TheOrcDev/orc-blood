@@ -15,6 +15,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
+| `door.blood` | Hinged doors | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open` |
 | `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
@@ -30,8 +31,10 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
 | `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, `p.wind.at(ears, p.time)` |
 | `clouds.blood` | Shadows of clouds that drift over the land | `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })` |
+| `painted.blood` | A painted sky that the game brings | `kit.about("Meadow").sky("evening.jpg")`, `p.painted.yaw = kit.yaw_of(p.sun)` |
 | `shots.blood` | Camera shot queue with cut or glide, a smooth path through all keys and jump-free hand-back | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.seen(cam, p.between, p.calm)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))`, `p.label(at, 3.0, gold, "Chest")`. For a lamp on a ship, `ship.point(socket)` stretches the local point by the ship's size, turns it and adds the ship's place. On a held thing the result is relative to the joint. |
+| `panel3d.blood` | Buttons on a sign | `kit.Panel3d`, `kit.PanelHit`, `kit.PanelButton`, `kit.panel3d(at, turn, wide, high)`, `panel.button`, `panel.set_label`, `panel.set_enabled`, `panel.hit`, `panel.step`, `panel.draw` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)` |
@@ -205,6 +208,19 @@ let moved = kit.slide_on(middle, radius, go, velocity, solids, cave)
 - A ray sees the front, as with `hits_triangle`. A swept ball sees either side. Hits at the same distance go to the triangle with the lower number. When walking or sliding, a solid wins a tie with a triangle. Keep the order of moving solids steady between steps.
 - On static ground, `hero.stands_on` and `moved.ground` count triangles starting at `solids.len()`. Read `hero.ground_surface` while on the ground to get the tag and grip without indexing the list of solids.
 
+## Hinged doors
+
+The hinge is at floor level. At zero yaw the door extends along +x. Start with `kit.hinge_door(jamb, 1.2, 2.2, 0.12, 0.0)`. In each step keep the same slot in the collision list.
+
+```blood
+if use_door { let _ = door.toggle(feet) }
+if kick { let _ = door.force_open(feet, 12.0, 5.0) }
+door.step()
+level[slot] = door.solid()
+```
+
+A locked door needs `unlock()` or enough damage to spend a positive `lock_hp`. A zero stop on one side lets it swing only the other way. `is_open()` means more than 0.25 radians from shut.
+
 ## Locks
 
 `kit.keypad`, `kit.dial_lock`, and `kit.pin_lock` are a 3x4 keypad, the dial of a safe, and a lockpick. They need no actions beyond the directions, use, and back. Step one and draw it only while it is open.
@@ -336,6 +352,17 @@ p.words.box(.Middle, x, y, 2.0, 2.0, 1.0, ink)
 ```
 
 `kit.damage_angle` gives the same direction in radians, positive right from ahead.
+
+## Buttons on a sign
+
+The front of a panel faces +z before turning. Buttons use fractions of the board, right and down from the top left. A bad rectangle or a 33rd button returns `std.u32.MAX`.
+
+```blood
+let panel = kit.panel3d(at, turn, 0.8, 0.5)
+let call = panel.button(0.1, 0.1, 0.8, 0.4, "Call")
+```
+
+In each step compare `panel.step(aim, 3.0, level, press, prev, next)` with `.Some(call)`. Aim with a ray from the eyes or `camera.ray_through`. When the ray misses, the keys move focus. Keys work at any distance, so call `step` only while the player stands at the panel. Draw with `panel.draw(mut p)`.
 
 ## Several fingers
 
@@ -518,6 +545,11 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Which mesh is which:** `.Own(3)` is the fourth in `meshes`: its number is its place. New ones go to the end, because one put in the middle moves all others. There may be hundreds, and one with nothing in it does no harm: it isn't drawn. What costs time is how many different ones are in one picture, for each is a draw of its own, and how many triangles they have.
 
+**A painted sky:** `.sky("evening.jpg")` in `about` shows a picture of your own in place of the engine's sky, and nothing else has to be done. It is a PNG or a JPEG below `assets/` that goes once round: four times as wide as it is high, from the horizon at its lower edge to straight up (4096 by 1024 is best), or twice as wide, with the horizon in its middle. Below the horizon only the colour of the air is shown, so the lower half of such a picture is never seen. Its left and right edges have to meet. It needs its line in CREDITS.md. What lies far off fades into the colours that the picture has at its horizon, on every side its own, so `p.haze` fits, and smooth things mirror it.
+- `p.painted.yaw = kit.yaw_of(p.sun)` puts the middle of the picture where the sun is. The engine draws no sun into it: paint it, or its glow, there.
+- **It is one hour of one day.** It doesn't follow `p.daylight`, and it lights nothing: choose `sun`, `sun_color`, `sky`, `horizon` and `shade` to go with it. Over a day fade it out, `p.painted.mix = d.day`, so that evening and night are the engine's own, or name up to four pictures and choose one with `p.painted.map`. While it is there one sees neither `clouds` nor `stars`.
+- `bright` 1 makes its white as bright as a white wall in the sun. On the card a picture of 4096 by 1024 takes 22 MB. Medium shows 2048 across, low 1024.
+
 **Shadows of clouds:** `p.cloud_shade = .Some(kit.CloudShade { much: 0.45, large: 70.0, fast: 5.0 })` lets them drift over ground, plants, figures, water and the haze. `much` is the share of the land in shade, `large` how wide a cloud is in metres, `fast` how many metres a second they go, and `dark` how much of the sun they keep away, 0.65 if you say nothing. They go where `p.wind` blows, or along `way`. They follow the sun, down slopes and up trees. They aren't the clouds that one sees in the sky, and no rule of the game knows of them. Things with `shaded: false` stay in the sun, and so does the light that a mirror shows.
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). It is only a picture: whoever falls in is the game's business.
@@ -539,6 +571,8 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 **Light beams:** `p.beams = .Some(kit.Beams { much: 0.15, reach: 18.0 })` makes the air dusty where the sun or the moon shines into it, so that beams stand below a hole in a roof, a window or treetops. `much` 0.1 is a clean hall, 0.15 one with a fire in it, 0.4 thick smoke. From 0.2 on a whole room looks as if milk were in it. `reach` is how far from the eye they are looked for: as short as the room is long, for the same few looks are spread over it. They follow `sun` and `sun_color`, and stand only where that light has something that throws a shadow round it: a roof of boxes with holes, never one large picture of a sky. Without sunlight there are none, and they cost nothing. The air outside the room is lit as well, so any gap shows as a bright blue line, mostly along the foot of a wall: lay a dark box under the floor that ends behind the walls. The light of lamps doesn't show in them, and they aren't mirrored in a wet floor.
 
 **What these two cost:** a wet floor paints all that stands on it a second time at half the size, and beams look for the sun many times for every fourth pixel. Together they can take a large part of a picture's time, most on a slow graphics card. So use them where they are seen, and not in every scene.
+
+**Memory in steady play:** a picture asks the memory for a fixed number of short lists, about 120 in a plain scene, however many things stand in it and however long somebody plays. It isn't none, and a test in `kit/plain` holds the limit. What your own `step` and `draw` ask for comes on top: a text put together for `p.words` is one request each, and a list that `step` only adds to grows until the game runs out of memory. Take out what is over.
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
