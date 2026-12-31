@@ -41,8 +41,8 @@ struct Worn {
 @derive(Copy, Eq)
 struct Stood { at: kit.Vec3, half: kit.Vec3, turn: kit.Turn, stuff: kit.Stuff, worn: bool, solid: bool }
 /// What a worn thing touches, as boxes along its own sides, and the heights in the world of the ground below it and of the top above it.
-/// `first`: the first piece of the wall that it belongs to, and `moved` how far it lies from there: their patterns go on from piece to piece.
-struct Found { near: Vec<(kit.Vec3, kit.Vec3)>, foot: f32, top: f32, first: u64, moved: kit.Vec3 = kit.Vec3 {} }
+/// `crown`: the top of the whole wall. `first`: the first piece of the wall that it belongs to, and `moved` how far it lies from there: their patterns go on from piece to piece.
+struct Found { near: Vec<(kit.Vec3, kit.Vec3)>, foot: f32, top: f32, crown: f32 = 0.0, first: u64, moved: kit.Vec3 = kit.Vec3 {} }
 
 /// Whether these are drawn old. What grows or lies loose doesn't age: earth, sand, grass, snow, leaves.
 fn ages(stuff: kit.Stuff) -> bool { match stuff { .Sand => false, .Earth => false, .Grass => false, .Snow => false, .Leaves => false, _ => true } }
@@ -156,6 +156,9 @@ fn touching(all: [Stood]) -> Vec<Found> {
             if grounded[j] && (!grounded[i] || out[j].foot < out[i].foot) { out[i].foot = out[j].foot ; grounded[i] = true }
         }
     }
+    let crowns = [f.top for f in out]
+    for i in 0..all.len() { crowns[out[i].first] = crowns[out[i].first].max(out[i].top) }
+    for i in 0..all.len() { out[i].crown = crowns[out[i].first] }
     for i in 0..all.len() { let f = out[i].first ; if f != i { out[i].moved = all[i].turn.back().apply(all[i].at.minus(all[f].at)) } }
     // what only hangs on something that reaches further down has no damp from below
     for i in 0..all.len() { if hangs[i] && !grounded[i] && below[i].is_none() { out[i].foot = -10000.0 } }
@@ -196,7 +199,7 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
             count += 1
         }
         let moved = p.worn.found[i].moved
-        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.found[i].foot - t.at.y, p.worn.found[i].top - t.at.y, pattern_number(picture.things[p.worn.found[i].first]), (first / 4).to_f32(), count.to_f32(), t.rough.clamp(0.0, 1.0), 0.0, moved.x, moved.y, moved.z, 0.0] { head.push(place_number(v)) }
+        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.found[i].foot - t.at.y, p.worn.found[i].top - t.at.y, pattern_number(picture.things[p.worn.found[i].first]), (first / 4).to_f32(), count.to_f32(), p.worn.found[i].crown - t.at.y, 0.0, moved.x, moved.y, moved.z, 0.0] { head.push(place_number(v)) }
     }
     for v in tail { head.push(place_number(v)) }
     if head.len() > p.worn.room {
@@ -237,21 +240,18 @@ fn worn_shader() -> str {
 /// The pass for the depth before the light: where an edge has broken away nothing is drawn, so that the outline breaks, too.
 fn worn_form() -> str {
     open_form()
-        .replace("// mask varying", "@location(2) within: vec3f, @location(3) @interpolate(flat) half_size: vec3f, @location(4) @interpolate(flat) side_x: vec3f, @location(5) @interpolate(flat) side_y: vec3f, @location(6) @interpolate(flat) side_z: vec3f, @location(7) place: vec3f, @location(8) @interpolate(flat) kind: vec3u,")
-        .replace("// mask corner", "let long = vec3f(length(a), length(b), length(d)); out.within = corner * long; out.half_size = long * 0.5; out.side_x = a / long.x; out.side_y = b / long.y; out.side_z = d / long.z; out.place = place; out.kind = vec3u(u32(surface.z) & 3u, u32(surface.w) & 31u, u32(surface.z) >> 2u);")
+        .replace("// mask varying", "@location(2) within: vec3f, @location(3) way: vec3f, @location(4) @interpolate(flat) half_size: vec3f, @location(5) @interpolate(flat) side: vec3f, @location(6) @interpolate(flat) kind: vec3u,")
+        .replace("// mask corner", "let long = vec3f(length(a), length(b), length(d)); out.within = corner * long; out.half_size = long * 0.5; out.way = vec3f(dot(place, a) / long.x, dot(place, b) / long.y, dot(place, d) / long.z); out.side = normal; out.kind = vec3u(u32(surface.z) & 3u, u32(surface.w) & 31u, u32(surface.z) >> 2u);")
         .replace("// mask test", "if (p.kind.x == 1u && broken_off(p)) { discard; }")
 }
 priv const BROKEN_OFF: str = r#"
 // The same question as in wear.wgsl, for a box.
 fn broken_off(p: Point) -> bool {
-  let world = normalize(p.normal);
-  let side = vec3f(dot(world, p.side_x), dot(world, p.side_y), dot(world, p.side_z));
-  let a = abs(side);
+  let a = abs(p.side);
   var u = vec3f(1.0, 0.0, 0.0); var v = vec3f(0.0, 1.0, 0.0);
   if (a.y > max(a.x, a.z)) { v = vec3f(0.0, 0.0, 1.0); } else if (a.x > a.z) { u = vec3f(0.0, 0.0, 1.0); }
   let axis = vec3f(1.0) - u - v;
-  let way = normalize(p.place);
-  return cut_at(p.within, p.half_size, vec3f(dot(way, p.side_x), dot(way, p.side_y), dot(way, p.side_z)), u, v, axis * select(1.0, -1.0, dot(side, axis) < 0.0), p.kind.z, p.kind.y, length(p.place) * 0.0011).gone;
+  return cut_at(p.within, p.half_size, normalize(p.way), u, v, axis * select(1.0, -1.0, dot(p.side, axis) < 0.0), vec2f(-1.0), p.kind.z, p.kind.y, length(p.way) * 0.0011).gone;
 }
 "#
 /// Everything that is made once: the patterns, which the card draws here, and the pipelines.
@@ -260,7 +260,7 @@ fn Painter.prepare_worn(mut p: Painter) {
     p.worn.ready = true
     let (side, sizes) = if p.level == 0 { (512u32, 10u32) } else { (1024u32, 11u32) }
     p.out.layout(WEAR_LAYOUT, [.Uniform, .Storage, .TextureArray, .Sampler])
-    p.out.sampler(PATTERN_SAMPLER, true, true, .None, if p.level == 0 { 1 } else { 4 })
+    p.out.sampler(PATTERN_SAMPLER, true, true, .None, if p.level == 2 { 4 } else { 1 })
     p.out.texture(PATTERNS, side, side, PATTERN_LAYERS, sizes, .Rgba8, render.SAMPLED | render.TARGET)
     let last = PATTERN_LAYERS
     for n in 0..PATTERN_LAYERS {

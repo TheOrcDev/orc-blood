@@ -109,6 +109,8 @@ test "a piece above a window has the foot of the wall, not that of the glass bel
     ]
     let found = touching([stands(t) for t in all])
     assert found[1].foot == 0.0 && found[2].foot == 0.0 && found[3].foot == 0.0 && found[3].first == 1 && found[2].first == 1
+    // water runs down from one top, whichever piece it runs over
+    for i in 1..4u64 { assert found[i].crown == 3.0 }
 }
 test "stones with a joint between them are stones, not one wall" {
     let row = [stands(slab(kit.vec3(i.to_f32() * 0.606, 0.15, 0.0), kit.vec3(0.6, 0.3, 0.4), .Stone)) for i in 0..3u64]

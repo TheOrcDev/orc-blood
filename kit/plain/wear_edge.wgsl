@@ -50,11 +50,13 @@ fn bitten(t: f32, id: f32, kind: u32, how: f32, ends: f32, pixel: f32) -> f32 {
     case 0u: { c = rough * 0.6 + 0.014 * smoothstep(0.58, 0.70, a.y); }
     default: {}
   }
-  return min(c * how, MOST_CUT);
+  // and a wall was never built along a ruler
+  return min((c * 1.35 + 0.010 * max(a.x - 0.42, 0.0)) * how, MOST_CUT);
 }
 
+// `known`: which edges stand free, along u and v, or below 0 if that has still to be found out.
 // `at`: metres from the middle; `d`: the eye's way, one metre long, both by the thing's own sides; `u`, `v`, `out`: its side here; `own`: its number.
-fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, number: u32, kind: u32, pixel: f32) -> Cut {
+fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, known: vec2f, number: u32, kind: u32, pixel: f32) -> Cut {
   var cut = Cut(false, false, 0.0, out);
   let one = wears[number * 4u]; let two = wears[number * 4u + 1u]; let list = wears[number * 4u + 2u]; let moved = wears[number * 4u + 3u].xyz;
   let how = one.x * (0.30 + 0.95 * two.x) * step(0.001, two.x);
@@ -65,9 +67,9 @@ fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, number:
   let most = 0.30 * min(h.x, min(h.y, h.z)) + 0.001;
   if (min(eu, ev) > min(MOST_CUT, most)) { return cut; }
   // an edge that another box goes on from isn't one
-  var free = vec2f(1.0);
+  var free = abs(known);
   let over_u = at - out * 0.012 + su * (eu + 0.003); let over_v = at - out * 0.012 + sv * (ev + 0.003);
-  for (var i = 0u; i < u32(list.y); i++) {
+  for (var i = 0u; i < u32(list.y) && known.x < 0.0; i++) {
     let middle = wears[u32(list.x) + i * 2u].xyz; let half = wears[u32(list.x) + i * 2u + 1u].xyz;
     if (all(abs(over_u - middle) < half + 0.001)) { free.x = 0.0; }
     if (all(abs(over_v - middle) < half + 0.001)) { free.y = 0.0; }
@@ -86,7 +88,7 @@ fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, number:
     let off = -dot(d, s); let into = max(-dot(d, out), 0.0001);
     let far = (c - e) / max(off + into, 0.0001);
     if (off + into <= 0.0001 || e + off * far < -0.0002) { cut.gone = true; return cut; }
-    if (c > cut.deep) { cut.hit = true; cut.deep = c; cut.out = normalize(out + s); }
+    if (c > cut.deep) { cut.hit = true; cut.deep = c; cut.out = normalize(out + 0.55 * s); }
   }
   return cut;
 }

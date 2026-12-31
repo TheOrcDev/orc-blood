@@ -58,7 +58,7 @@ fn pieces(at: vec2f, many: vec2i, seed: u32, loose: f32) -> vec4f {
   } }
   return vec4f(first, second, own);
 }
-// 0 on a line that wanders and never closes to a net.
+// 0 on a line that wanders and never closes to a net. A crack in something brittle has corners, so its small bends count much.
 fn lines(at: vec2f, many: i32, seed: u32) -> f32 {
   return abs(hills(at * f32(many), vec2i(many), seed) + 0.42 * hills(at * f32(many * 2), vec2i(many * 2), seed + 1u)
     + 0.20 * hills(at * f32(many * 5), vec2i(many * 5), seed + 2u) + 0.08 * hills(at * f32(many * 13), vec2i(many * 13), seed + 3u));
@@ -78,8 +78,11 @@ fn bent(at: vec2f, many: i32, much: f32, seed: u32) -> vec2f {
     // a crack runs out where the clouds say so, and small ones leave it only close by
     let w = bent(at, 5, 0.040, 11u);
     let here = clouds(at, vec2i(3), 4, 0.55, 17u);
-    let main = lines(w, 2, 171u);
-    let twig = lines(w.yx + 0.31, 5, 175u) * 0.4 + 0.5 * smoothstep(0.0, 0.30, main);
+    // along the borders of pieces, which meet in corners, but only some of them
+    let torn = pieces(bent(bent(at, 7, 0.050, 11u), 41, 0.012, 195u), vec2i(4), 9u, 0.95);
+    let main = (torn.y - torn.x) * 1.1;
+    let part = pieces(bent(at, 31, 0.016, 197u), vec2i(11), 13u, 0.95);
+    let twig = (part.y - part.x) * 0.5 + 0.5 * smoothstep(0.0, 0.30, main);
     let crack = min(main + 2.5 * saturate(0.50 - here), twig + 2.0 * saturate(0.56 - here));
     let pit = pieces(at, vec2i(54), 15u, 0.8);
     let hole = (1.0 - smoothstep(0.10, 0.22 + 0.25 * pit.w, pit.x)) * step(0.62, pit.z);
@@ -105,7 +108,7 @@ fn bent(at: vec2f, many: i32, much: f32, seed: u32) -> vec2f {
     // the grain goes round a knot as water round a stone
     var g = at.x + (clouds(at, vec2i(2, 3), 3, 0.5, 111u) - 0.5) * 0.040;
     var knot = 0.0; var inner = 9.0;
-    for (var i = 0; i < 9; i++) {
+    for (var i = 0; i < 4; i++) {
       let a = dice(vec2i(i, 1), 113u); let b = dice(vec2i(i, 2), 113u);
       let size = 0.008 + 0.017 * b.x * b.x;
       var d = at - a.xy; d -= round(d);
@@ -115,10 +118,11 @@ fn bent(at: vec2f, many: i32, much: f32, seed: u32) -> vec2f {
       knot = max(knot, 1.0 - smoothstep(0.80, 1.12, far));
       inner = min(inner, far);
     }
-    let ring = fract(g * 78.0 + (clouds(at, vec2i(3, 1), 3, 0.5, 115u) - 0.5) * 7.0);
+    let ring = fract(g * 78.0 + (clouds(at, vec2i(5, 1), 4, 0.6, 115u) - 0.5) * 22.0);
     let tone = smoothstep(0.08, 0.78, ring) * (1.0 - smoothstep(0.82, 1.0, ring));
-    let eye = 0.55 + 0.45 * sin(inner * 19.0);
-    let fibre = 0.5 + 0.55 * hills(vec2f(g * 230.0, at.y * 9.0), vec2i(230, 9), 117u) + 0.45 * hills(vec2f(g * 104.0, at.y * 5.0), vec2i(104, 5), 119u);
+    let eye = 0.55 + 0.35 * clouds(at, vec2i(37, 60), 3, 0.7, 187u);
+    let loose = 0.35 + 1.1 * clouds(at, vec2i(14, 3), 3, 0.6, 189u);
+    let fibre = 0.5 + loose * (0.50 * hills(vec2f(g * 230.0, at.y * 17.0), vec2i(230, 17), 117u) + 0.42 * hills(vec2f(g * 97.0, at.y * 7.0), vec2i(97, 7), 119u) + 0.25 * hills(vec2f(g * 31.0, at.y * 4.0), vec2i(31, 4), 191u));
     let split = abs(hills(vec2f(g * 7.0, at.y * 2.0), vec2i(7, 2), 121u) + 0.22 * hills(vec2f(g * 21.0, at.y * 9.0), vec2i(21, 9), 123u)) + 1.5 * saturate(0.52 - clouds(at, vec2i(5, 3), 3, 0.6, 125u));
     return vec4f(mix(tone, eye, knot), saturate(fibre), saturate(split * 4.0), knot);
   }
@@ -130,10 +134,10 @@ fn bent(at: vec2f, many: i32, much: f32, seed: u32) -> vec2f {
     let crowd = clouds(at, vec2i(6), 5, 0.6, 145u);
     var pore = 0.0;
     for (var i = 0; i < 3; i++) {
-      let many = select(select(104, 43, i == 1), 17, i == 0);
+      let many = select(select(118, 61, i == 1), 29, i == 0);
       let c = pieces(at, vec2i(many), 147u + u32(i), 0.9);
-      let size = 0.07 + 0.30 * c.w * c.w;
-      pore = max(pore, (1.0 - smoothstep(size * 0.55, size, c.x + 0.10 * (crowd - 0.5))) * step(0.93 - 0.62 * smoothstep(0.42, 0.68, crowd), c.z));
+      let size = 0.05 + 0.24 * c.w * c.w;
+      pore = max(pore, (1.0 - smoothstep(size * 0.55, size, c.x + 0.42 * (clouds(at, vec2i(47), 3, 0.7, 193u) - 0.5))) * step(0.93 - 0.62 * smoothstep(0.42, 0.68, crowd), c.z));
     }
     return vec4f(saturate(high), clouds(at, vec2i(84), 3, 0.85, 151u), pore, clouds(bent(at, 9, 0.060, 153u), vec2i(3), 8, 0.66, 155u));
   }
