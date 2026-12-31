@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- The marching example `kit/example/march` looks richer. Six kinds of soldiers lead the column, drawn one by one in front of the crowd. Their cloaks hang, grass and stones cover the ground beside the road, and the salute of the troops there runs down the lines as a wave of fire. This costs some speed: on a small graphics chip (Radeon 610M, 1920 x 1080, medium quality) it ran at 27 pictures a second over the army, 33 before, at 27 among the soldiers, 28 before, and at 36 at the gate, 35 before. At high quality it was 12 to 15.
 - `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
 - In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
 - `Picture.update_mesh` replaces a shape from `meshes` before shadows. Give its current shape in every `draw` after a change. A version number lets the painter skip repeated uploads.
