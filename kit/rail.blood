@@ -201,5 +201,9 @@ pub fn RailRider.step(mut r: RailRider, mut hero: Walker, along: f32, fast: bool
         r.speed = 0.0
     } else if (t == 0.0 && r.speed < 0.0) || (t == 1.0 && r.speed > 0.0 && (rail.kind == .Zipline || rail.kind == .Traverse)) {
         r.release()
+    } else if t == 1.0 && r.speed > 0.0 {
+        // at the top of a rope they hold on and stand still, for the figure too
+        r.speed = 0.0
+        hero.steer.velocity = Vec3 {}
     }
 }
