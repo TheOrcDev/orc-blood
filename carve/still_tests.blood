@@ -98,3 +98,9 @@ test "a still file goes like a cat when its figure says so" {
     let said = try { let _ = moved_still(Prowler { like: .Cat, gait: .Gallop }, skin.view_of())? ; "" } catch { Error { detail, .. } => detail }
     assert std.text.contains(said, "take `like` out")
 }
+
+test "a nearly flat file made tall would reach to the horizon, and that is said in words" {
+    let flat = skin_bytes([at3(0.0, 0.0, 0.0), at3(1000.0, 0.0, 0.0), at3(0.0, 0.001, 1000.0)], [0, 1, 2])
+    let said = try { let _ = moved_still(Post { tall: 1.0, way: 0, wrong: 1 }, flat.view_of())? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "nearly flat")
+}

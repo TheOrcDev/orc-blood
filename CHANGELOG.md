@@ -11,6 +11,11 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `carve.Figure { like: .Cat, .. }`: a figure on four legs walks and trots like a cat, with its steps, paws and shoulder blades. The legs of the walk were measured on films of real cats. Without the word every figure goes as before.
+- `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
+
+### Mended
+
+- `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
 
 ## 0.10.0 (2026-12-31)
 
