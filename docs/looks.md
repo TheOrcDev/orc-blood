@@ -187,7 +187,7 @@ When the person has a picture of the mood they want, a photo, a painting or one 
 orc see win --at 9s --match ../target.jpg
 ```
 
-It names what differs, the biggest first, with the number of both pictures and the setting that most likely moves it: `p.exposure`, `p.sun`, `p.sun_color`, `p.shade`, `p.sky`, `p.horizon`, `p.haze`, `p.clouds`, `p.vivid`. It knows what these are now and proposes the next value.
+It names what differs, the biggest first, with the number of both pictures and the setting that most likely moves it: `p.exposure`, `p.sun`, `p.sun_color`, `p.shade`, `p.sky`, `p.horizon`, `p.haze`, `p.clouds`, `p.vivid`. It knows what these are now and proposes the next value, one for each setting. Where two points want to move the same one, the bigger goes first. A colour for the sky is meant for the new exposure, where the exposure is to change, too.
 
 1. **Choose a moment and a camera like the target's:** as much sky, as much ground, as much far away. Then keep both.
 2. Change the first one or two, run it again, and look at the picture each time. One setting moves several numbers, so never change all at once. A proposed value is a first guess and not the answer.
@@ -199,7 +199,7 @@ How it looks: brightness goes from 0 black to 100 white. Warmth is below 0 for b
 **What it can't do:**
 - **It compares mood, not content.** It doesn't know what is in the two pictures. A green wood and a grey street stay apart in colour whatever the light does; then the things' `color` is meant, or the target is the wrong one.
 - **A good number is no proof that it looks good.** Bare boxes can have the light of a masterpiece. A person's eye decides, and the list at the top still comes first.
-- It finds the sky by its looks: bright, smooth and joined to the top edge. By night, in thick fog and under a pale ceiling it may be wrong, and it says when only one of the two pictures has one. Where the sun stands it can only guess.
+- It finds the sky by its looks: bright, smooth and joined to the top edge. By night, in thick fog and under a pale ceiling it may be wrong, and it says when only one of the two pictures has one. Where the sun stands it can only guess: from one side a high sun makes the ground brighter against the walls, from another darker. So for `p.sun` try two or three heights and look.
 - `--compare` is something else: it finds changed points between two pictures of the same view.
 
 The target stays where it is. orc reads it, and never copies it into the game, uploads it or packs it. So keep it outside of the game's folder, above all outside of `assets/`, for `orc publish` packs what lies there. Whose picture it is stays a question for the person: take the light from it, never what it shows.
