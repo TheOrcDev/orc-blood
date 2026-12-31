@@ -341,7 +341,7 @@ let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
 
 ## People who talk
 
-A person has a written line for each answer, and that line is what the game stands on. A voice from outside may say it in other words. If there is none, or it is late, the written line is said, so every game with people can be played by everybody. A new game has a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A real one speaks only in `orc open`, on your own computer, see "A real voice" below. A published game has the written lines.
+A person has a written line for each answer, and that line is what the game stands on. A voice from outside, an AI model, may say it in other words. All of it is text for the screen, nothing is spoken aloud. If there is no voice, or it is late, the written line is said, so every game with people can be played by everybody. A new game has a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A real one speaks only in `orc open`, on your own computer, see "A real voice" below. A published game has the written lines.
 
 ```blood
 // in the game: `baker: kit.Talk`, and in `start`: `baker: kit.talk("baker")`
