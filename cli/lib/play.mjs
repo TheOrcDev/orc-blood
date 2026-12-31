@@ -26,6 +26,9 @@ What a play can say:
   expect score >= 3                       # a remark
   expect open = true                      a flag is true or false, and never 1 or 0
   expect sound.pass >= 3                  how often the game asked for a sound so far; --watch sound.pass shows it, too
+  voice silent                            nobody answers for people who talk (before the first step; without it a pretended
+                                          voice does, and voice none gives the written lines at once, as online)
+  tell answer baker 2 One loaf.           with voice silent: the answer to the baker's second question
   see [LABEL]                             opt-in render checkpoint during orc check (also: see at TIME [LABEL])`;
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;

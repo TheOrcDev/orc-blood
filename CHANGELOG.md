@@ -10,8 +10,9 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `Words.wrap` breaks text into lines. `Words.paragraph` draws a page and counts the lines in the whole text.
+- `kit.Talk` is for people who talk. `g.baker.ask("bread", "Any bread left?", "One loaf.")` asks, `g.baker.says()` gives the answer. Each answer has a written line, and a voice from outside may say it in other words. For now that voice only pretends, in `orc open`, `orc play` and `orc see`, without a key, the net or money; a published game says the written lines. New in `kit.Game` are `told` and `asks`, in a play `voice silent` and `tell answer ..`, and in the contract `orc_tell` and `orc_asks` (`engine/kit/README.md`, "People who talk"). A game without them notices nothing.
 - In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
+- `Words.wrap` breaks text into lines. `Words.paragraph` draws a page and counts the lines in the whole text.
 - `kit.Stance` checks room above and beside a walker before standing up or coming out of a narrow gap.
 - `kit.Projectile` falls and drifts with the wind. `kit.Scope` changes the lens, look speed and sway together.
 - `kit.SpreadField` passes fire between flammable solids and carries a charge through water and metal. Water puts out fire.
