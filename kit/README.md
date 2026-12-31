@@ -18,21 +18,26 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `door.blood` | Hinged doors | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open` |
 | `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
+| `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
+| `stance.blood` | Crouch, crawl and squeeze through gaps | `kit.Posture`, `kit.Stance`, `kit.stance()`, `stance.fits`, `stance.fits_on`, `stance.step`, `stance.step_on`, `stance.eye_high()` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
+| `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
+| `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
+| `season.blood` | Leaves that come down from trees, and those that lie under them | `p.leaves_fall(..)`, `p.leaves_lie(..)`, `kit.falling(g.season)` |
 | `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, `p.wind.at(ears, p.time)` |
 | `clouds.blood` | Shadows of clouds that drift over the land | `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })` |
 | `painted.blood` | A painted sky that the game brings | `kit.about("Meadow").sky("evening.jpg")`, `p.painted.yaw = kit.yaw_of(p.sun)` |
-| `shots.blood` | Camera shot queue with cut or glide, a smooth path through all keys and jump-free hand-back | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.seen(cam, p.between, p.calm)` |
+| `shots.blood` | Cuts, glides, looking around and chasing a moving target | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.step_looking(cam, anchor, look_x, look_y)`, `director.chase(name, eye, target, lens, land_steps)`, `director.skip(20)`, `director.seen(cam, p.between, p.calm)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))`, `p.label(at, 3.0, gold, "Chest")`. For a lamp on a ship, `ship.point(socket)` stretches the local point by the ship's size, turns it and adds the ship's place. On a held thing the result is relative to the joint. |
 | `panel3d.blood` | Buttons on a sign | `kit.Panel3d`, `kit.PanelHit`, `kit.PanelButton`, `kit.panel3d(at, turn, wide, high)`, `panel.button`, `panel.set_label`, `panel.set_enabled`, `panel.hit`, `panel.step`, `panel.draw` |
 | `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
@@ -44,9 +49,11 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
+| `rail.blood` | Ladders, ropes and wires | `kit.Rail`, `kit.RailKind`, `kit.RailRider`, `kit.ladder`, `kit.rope`, `kit.rappel`, `kit.traverse_rail`, `kit.zipline`, `kit.rail_rider()`, `rider.grab_nearest`, `rider.active()`, `rider.rail_index()`, `rider.step`, `rider.release()` |
 | `status.blood` | Timed effects | `kit.Statuses`, `kit.statuses()`, `fx.apply(kit.Effect { tag: 1, left: 60 })`, `fx.step()`, `fx.save("fx", mut s)`, `fx.load("fx", saved, 16, 600, 5.0)` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `homing.blood` | Target lock and guided flight | `kit.LockOn`, `kit.lock_on(cone, range, seconds)`, `lock.step(aim, targets, level)`, `lock.clear()`, `kit.Missile`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(t)`, `shot.seen_turn(t)` |
+| `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
@@ -92,8 +99,10 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **Boxes** up to 3 high are bars and marks and get round ends; dark ones from 5 high are panels, with an edge and depth. Everything else stays as it is.
 - **Icons and images:** `p.words.icon(corner, x, y, size, color, path)` draws a one-colour SVG path on a 100 by 100 field (only `MLHVCSQTAZ`, digits, space, comma, point and minus, up to 1,500 signs). `p.words.image(corner, x, y, w, h, file, dim)` draws a `.webp`, `.jpg` or `.png` below `assets/` fitted into a `w` by `h` box (`dim` 1.0 is full brightness; e.g. 0.35 dims and desaturates an unavailable skill). Every image file needs its line in `CREDITS.md`, and `orc see` waits until images have decoded and tells when an icon or image runs out of the picture.
 - **Labels over places in the world:** `p.label(at, size, color, text)` places words over a 3D point on a fitted dark ground, nearest first, moved up so they never overlap, ten at most, none behind the camera or off-screen.
+- **Bars over places in the world**. `p.bar_at(at, 8.0, 1.2, health / limit, kit.rgb(0xDE623E))` puts a bar at a 3D point. The nearest sixteen make room for labels and each other. Like labels they show through walls, so check `kit.can_see` first if needed.
 - **Pointer over a box (`kit.over` / `kit.over_at`):** in `step`, `kit.over(i.now, x, y, w, h)` checks whether the arrow is on a `.Middle` box of that place and size, and `kit.over_at(i.now, corner, x, y, w, h)` checks `.Middle`, `.Top` or `.Bottom`. Needs `.mouse(.Point).even()` in `about()`, and matches `kit.placed` in landscape windows (`width >= height`, where the shorter side is the height); left/right corners depend on window width and return `false`.
 - **Text has size 4 or more**, 5 for what counts: 4 is 14 pixels in a picture 360 high. Few words, numbers first.
+- **Reading a page**. `p.words.wrap(4.0, 64.0, note)` keeps blank lines and breaks long words between letters. With a font of your own it guesses 0.62 times the size per letter. `let total = p.words.paragraph(.Middle, 0.0, -18.0, 64.0, 4.0, kit.rgb(0xEFE8D8), note, page * 8, 8)` draws up to eight lines and gives the count for the whole note. Count pages from zero. Leave out the last two numbers for the first 100 lines. For a very long text call `wrap` once, keep the lines and draw a page of them with `text`.
 - **Letters of your own**: `.font("NAME.ttf")` in `about`, one .ttf below `assets/`, for all of `p.words`. The kit's stand in for signs that it hasn't. `p.words.width` gives `.None` then, so give your boxes a width by hand. It needs its line in CREDITS.md, and many licences of fonts, the Open Font License too, want their whole text to go along: put it into CREDITS.md, which every published game shows. If its figures aren't equally wide, numbers that count jump. A file that is missing or broken is told by `orc see` and `orc check`, and the words are then in the kit's letters.
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
@@ -111,6 +120,19 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
   If a menu can also stop the action, save the game clock before the step and set `g.hit.stood = g.clock == before` afterwards, even when the rules return early. Call `g.hit.step(i)` each step so a menu can still read its keys. While `stood` is true, `seen` holds `p.between` at 1.
 
   What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. For a player who wants less motion the shake is left out by itself and the stop stays.
+
+## Ladders and lines
+
+Keep a `kit.rail_rider()` with a walker and a list such as `[kit.ladder(base, 4.0, normal), kit.zipline(top, end)]`. Call the rider every step, including the twelve steps after release when the hands cannot grab again.
+
+```blood
+if grab { let _ = rider.grab_nearest(mut hero, rails, 1.2) }
+let riding = rider.active()
+rider.step(mut hero, along, fast, jump_off, rails, level)
+if !riding { hero.step(wish, jump, held, level) }
+```
+
+Positive input climbs or moves towards the far end. A zipline always runs downhill. The rider moves into place over several steps and lets go if a wall blocks the way. On a rope set its `normal` to the way the rider faces before calling `step` to jump off. The rider checks the way along the rail and across the ladder top.
 
 ## Footprints
 
@@ -167,6 +189,19 @@ They press on as long as that brings them nearer, then stand, and go again when 
 
 The map samples the ground every half metre (down to a quarter for narrow walkers). A place needs 1.6 m of headroom. It keeps up to four floors per cell, the lowest first. A gap or a ledge finer than a cell can escape it. Keep using the walker's collisions. It looks at up to 4096 cells each way round the middle of the level, in patches of 16 by 16 as they come into reach.
 
+## Changing posture
+
+Start with `kit.stance()`. Before walking choose `.Stand`, `.Crouch`, `.Crawl` or `.Squeeze`. Use the resulting speed and height, even if the change was blocked.
+
+```blood
+let pace = stance.step(mut hero, want, level)
+hero.steer.speed = 6.0 * pace
+hero.step(wish, jump && stance.now == .Stand, held, level)
+eyes.high = stance.eye_high()
+```
+
+Use `step_on` with the same ground as the walker. A wider posture can move the walker a little away from a wall or up a slope. A crawler may get as far as a crouch under a low ceiling. In that case `stance.blocked` stays true.
+
 ## Ground and cover
 
 For a slide down a slope use `gravity.on_plane(normal)`. It takes away the part across the surface and keeps the speed along it. The normal can have either sign and need not be one metre long. With no direction the vector stays as it was.
@@ -187,6 +222,20 @@ if shot.first_ball(0.05, cover, far) is .Some(hit) {
 ```
 
 For a spring pad with tag 3, after stepping check `if hero.on_ground() && hero.ground_surface.tag == 3`. Set `hero.steer.velocity.y = 12.0` and `hero.stands_on = .None` to launch the walker.
+
+## Catching a ledge
+
+Keep a `kit.ledge()` with the walker. Try a vault before walking spends the jump. In the air, the same call catches a rim near the top of a jump or on the way down.
+
+```blood
+if ledge.active() {
+    ledge.step(mut hero, side, ahead, jump, drop, level)
+} else if !ledge.try_grab(mut hero, wish, jump, level) {
+    hero.step(wish, jump, held, level)
+}
+```
+
+Use `grip_at` for the hands and face away from `wall_normal`. The feet ease into place after a catch. A rim that moves or vanishes is let go. Press forward to climb, or jump sideways or back to leave the rim.
 
 ## Ground made of triangles
 
@@ -308,6 +357,19 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
 
+## Fire and electricity
+
+Start with `kit.spread()`. Add up to 256 solids with `field.add(.Flammable, crate, 4.0)` (four seconds of fuel), `.Water` or `.Metal`. Keep the returned ids. A full field or bad bounds give `.None`. Removed nodes keep their slots with `active` false. So 256 is the most over the whole life of a field: start a new one with each level, and leave out of it what comes and goes all the time.
+
+```blood
+if spark { let _ = field.ignite(wood) }
+if live { let _ = field.charge(pool, 1) }
+let burnt = field.step()
+if field.shocked_at(feet) { hurt = true }
+```
+
+Fire takes `ignite_time` seconds to catch. Water puts it out. Electricity crosses all connected water and metal in one step. The default gap is 0.25 m. Use the burnt ids to clear obstacles.
+
 ## Timed effects
 
 Keep `fx: kit.Statuses` in the game, starting with `kit.statuses()`. In each step:
@@ -374,8 +436,45 @@ The page sees to these, and a game does nothing for them. On a phone the picture
 
 A published game that crashes, or loses the graphics card, begins again by itself from its last save, twice in a row at most. So write `save` for a longer game: without one it begins at its beginning. `orc open` stops at the first crash and says why.
 
-## Not in it
-Things that fall and stack.
+## Things that fall and stack
+
+Boxes that fall, tip, slide, bump into each other, stack and come to rest: crates, bricks, rubble, a bridge that gives way. The same on every run. `kit.heap(300)` holds at most so many bodies that move at once.
+
+```blood
+// in `start`: 12 crates in three layers, 0.6 m wide, 120 kg a cubic metre. They stand fast until they are loosened
+let h = kit.heap(300)
+let crates: Vec<u32> = []
+for k in 0..12u32 {
+    let at = kit.vec3((k % 4).to_f32() * 0.62, 0.3 + 0.6 * (k / 4).to_f32(), -6.0)
+    crates.push(h.add(at, kit.Turn {}, kit.vec3(0.6, 0.6, 0.6), 120.0))
+}
+
+// in `step`, once in each: what happens to them, then the step, then what struck what
+if struck { for c in crates { if h.free([c]) is .Some(body) { h.push(body, shot, way.times(40.0)) } } }
+h.step()
+for hit in h.hits { if hit.push > 20.0 { s.play(.Hit, kit.How { loud: (hit.push / 200.0).min(1.0), at: .Some(hit.at) }) } }
+
+// in `draw`
+for c in crates {
+    let (at, turn) = h.pose(c, p.between)
+    p.add(kit.Thing { shape: .Box, at, turn, size: kit.vec3(0.6, 0.6, 0.6), color: kit.rgb(0x9A7448), stuff: .Wood })
+}
+```
+
+- **A part is one box; a body is one or several that move as one.** `add` puts a part into the world, where it stands fast and others land on it. `free([a, b])` makes one body of them. `free([b])` later breaks `b` out again, and both keep their speed. It gives `.None` when there is no room, or when the parts don't all belong to the same body.
+- **Keep parts, not bodies:** a part's number stays, `h.parts[c].body` is its body now, and `kit.HEAP_WORLD` means that it stands fast.
+- `push` is an impulse at a place, in newton seconds: 40 give a crate of 26 kg about 1.5 m/s. `launch` sets speed and spin. `feels(part, grip, bounce)` says how much it rubs and bounces.
+- The floor is level, at y = 0; `lay_floor(.Some(-3.0))` or `.None` changes that. Walls, tables and steps are parts that are never loosened. It knows nothing of `kit.Solid`, colliders or the walker: add boxes for what they should bump into, and give the walker solids of your own where a pile blocks the way.
+- What lies still falls asleep and costs next to nothing. It wakes when something strikes it or when what it lies on moves away. `take(part)` removes one, `settle(body)` makes a sleeping body part of the world.
+- `h.hits` is for sound and dust: what struck what (`kit.HEAP_FLOOR` is the floor), where, how fast and how hard. `h.presses()` tells what weighs on what, `h.ray(from, way, most)` which part a shot meets.
+- Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
+- A slab that leans less than two degrees past its edge may fall asleep there.
+
+## Looking around during a shot
+
+Set `look_yaw_limit` and `look_tilt_limit` on a shot in radians before playing it. Use `director.step_looking(cam, anchor, i.now.look_x, i.now.look_y)` in place of `step`. Positive input looks right and up.
+
+To follow a moving point call `director.chase("ride", eye, target, 45.0, 20)` instead each step. Keep the same name for a smooth move. When the ride is over go on with `step`: the camera glides back over the last number, here 20 steps. `director.skip(0)` cuts back at once. In both cases draw with `director.seen(cam, p.between, p.calm)`.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
@@ -473,6 +572,18 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 - The host sees to the rest: in the built-in browser runner, sound begins with the first key or click, is asked to be heard on an iPhone also with its switch on silent (never tried on a real one), a hidden page is silent, and M mutes once the game has asked for a sound, unless it uses M itself. For a critical cue that must not be dropped if it decodes late (such as spoken dialogue from a file), add `.preload("radio")` in `about`: the host loads and reads it behind the loading page. Keep preloaded sounds few so first load stays fast. On a live page, `window.orcSound.stats()` counts requested, started, late-dropped and unavailable cues.
 - **You can't hear it, so measure it:** `orc sound` lists every sound with its length, loudness and tones and finds faults, `orc sound hit` also draws it, and `orc check` makes them all once. In a play: `expect sound.hit >= 1`.
 
+## Flight and zoom
+
+Use `kit.scope(70.0, 16.0)` for a lens that narrows over ten steps. Pass the result of `breath.step(hold)` as `steady`. The sway settles and returns over ten steps. Aim from the eyes after they move.
+
+```blood
+let (x, y) = sight.step(aiming, steady, i.now.look_x, i.now.look_y)
+eyes.lens = sight.lens
+eyes.step(hero, x, y, level)
+```
+
+Start a moving shot with `kit.projectile(at, velocity, radius)`. Call `shot.step(wind, level)` or `shot.step_on(wind, level, land)` until it hits or runs out of life. Let it begin in the open, at the eyes rather than at a muzzle that may stick in a wall: with a radius it leaves a solid it begins in. Wind is in metres per second. Draw at `shot.seen(p.between)`.
+
 ## Guided flight
 
 Keep a `kit.LockOn {}` and stable target indices. A new candidate starts the timer. Losing sight drains it. In `step`:
@@ -533,9 +644,26 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 **Wind:** `p.wind = kit.Wind { way: kit.vec3(0.9, 0.0, -0.4), strong: 0.6 }` lets gusts run through everything that has a `sway`: so many metres its loosest twig goes when `strong` is 1. 0.1 to 0.15 for grass and ferns, 0.25 for an oak, 0.6 for a birch. Shadows of the sun and of lamps sway along. What sways little sways fast, as on real plants: grass 1.4 times a second, a tree with 0.25 half as often, one with 0.5 every three and a half seconds. Each plant and each branch has a time of its own, and the graphics card works it out, not the game. Which part moves how much stands in the shape:
 - `kit.tuft(..)` says it by itself. `kit.leaves_on(..)` and `kit.ivy_along(..)` don't: they stand still.
 - An own shape: `m.blown(corner, bend, loose, cluster, flutter)`. `bend` is how far the corner goes along when the whole plant leans, 0 at the ground and 1 at the farthest tip. `loose` is how much it swings with its own branch, 0 where that leaves the trunk; `cluster` is the branch's number, below 64. `flutter` is for the tips of leaves. All but the number go from 0 to 1.
-- A model **without pictures**: `TEXCOORD_0.x` is `bend`, `TEXCOORD_0.y` the cluster's number plus `loose` (up to 0.98), and the fourth of `COLOR_0` is 1 minus `flutter`. What hangs on something shares at least one corner with it exactly: the same place, and the same bend, looseness, cluster and flutter. A leaf that begins in the middle of a twig's triangle moves otherwise than the twig does there, and slips off it. A model with pictures stands still, for its channels say something else.
+- A model **without pictures**: `TEXCOORD_0.x` is `bend`, `TEXCOORD_0.y` the cluster's number plus `loose` (up to 0.98), and the fourth of `COLOR_0` is 1 minus `flutter`. What hangs on something shares at least one corner with it exactly: the same place, and the same bend, looseness, cluster and flutter. A leaf that begins in the middle of a twig's triangle moves otherwise than the twig does there, and slips off it. With pictures it says the first two in `TEXCOORD_1`, its leaves flutter by themselves, and one that shines stands still.
 - Leaves in a model: a material called `thin_leaves` lets the sun through and gets no pattern.
 - The game asks how strong it blows somewhere: `wind.at(place, p.time)`, for the sound of it or for leaves that fly. It never changes the rules by itself.
+
+**Trees and seasons:** `orc make` grows trees out of numbers (`docs/models.md`, "A tree"). One number from 0 to 1 is their year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again.
+```blood
+p.add(kit.Thing { shape: .Model(OAK), at: oak.at, sway: 0.25, season: g.season })
+let trees = [kit.Shed { at: oak.at, reach: 7.5, low: 2.5, high: 12.0, season: g.season }]     // where leaves come from
+p.leaves_fall(g.seed, trees, kit.Thing { shape: .Model(LEAF), at: kit.Vec3 {} }, 300, { (x: f32, z: f32) -> f32 => g.height(x, z) })
+p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }, 300, { (x: f32, z: f32) -> f32 => g.height(x, z) })
+```
+- Leaves turn one by one, the outer and upper ones first, come loose, turn and drift with the wind down to the ground, more of them when a gust goes through the crown. Under the tree a carpet grows, and in spring it is gone. All of it is worked out from `season`, `p.time` and the seed: the same play gives the same leaves, and nothing has to be kept.
+- Name all three files in `about`, `.model("oak.glb").model("oak_leaf.glb").model("oak_litter.glb")`, and give each its line in CREDITS.md. Without `p.wind = kit.Wind { strong: 0.5 }` nothing sways, and leaves fall straight.
+- Only the tree gets `season`. The leaf and the patch are autumn's already.
+- `season` is yours to move: a day a minute, one step for each level, or a place on the way. Move it slowly, a whole year in 20 seconds at the fastest. A thing that says nothing of it has summer, 0.5, and is what it always was.
+- The last numbers of both calls are the most leaves and patches in one picture. Trees further away than 48 metres shed none. Give all trees that shed in one list.
+- `rich` in `Shed` is how richly a tree sheds. 1, as one of a wood, is what it has without it. An oak that stands alone in a meadow looks thin so: give it `rich: 12.0` and let both calls have more, 1500 say. That is up to twelve times the leaves in the air and up to four times the carpet.
+- A file may have several forms of the same thing, one of them shown by distance: mesh nodes called `form_0`, `form_28` and `form_70`, from so many metres on. Trees have them already, and any other model may. A thing twice as large changes twice as far away.
+
+**Shadows while one walks:** how far the sharpest shadows reach is chosen by what stands near, in big steps, and in a wood one would see them change. `p.shadow_reach = 14.0` holds it, metres, 4 to 64.
 
 **Old stone:** `stuff: .Limestone` with `old: true` (or `p.old()` after `p.of(.Limestone)`) is pale stone that has stood outside for long, with rain streaks, lichen, dirt in its corners and moss on what looks up. Without `old` it is the same stone, kept clean. Old limestone is worked out by the shader and asks for no picture.
 
@@ -551,6 +679,10 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - `bright` 1 makes its white as bright as a white wall in the sun. On the card a picture of 4096 by 1024 takes 22 MB. Medium shows 2048 across, low 1024.
 
 **Shadows of clouds:** `p.cloud_shade = .Some(kit.CloudShade { much: 0.45, large: 70.0, fast: 5.0 })` lets them drift over ground, plants, figures, water and the haze. `much` is the share of the land in shade, `large` how wide a cloud is in metres, `fast` how many metres a second they go, and `dark` how much of the sun they keep away, 0.65 if you say nothing. They go where `p.wind` blows, or along `way`. They follow the sun, down slopes and up trees. They aren't the clouds that one sees in the sky, and no rule of the game knows of them. Things with `shaded: false` stay in the sun, and so does the light that a mirror shows.
+
+**Painted light:** `p.painted_light = true` lights things as a painter lays it on: a warm side, a cool side and a soft edge between them. It pays where matt things fill the picture and the light costs the card most (`orc speed` says so), as in a meadow, a wood or a toy village, and what it costs is gloss, fine relief, the grain of plain paint and the darkest corners: between blades of grass and under animals it gets lighter. Leave it off for wet stone, leather and rooms that live from deep shade.
+- What is smooth, wet or metal keeps the usual light, and so do glass, water and sprites. Shadows, clouds and haze work as before. Lamps light painted things with their colour and shadow, but without the bright gleam on the ground below them.
+- It is off unless a game asks, may change from one picture to the next, and changes nothing but the picture. Compare both with `orc see` before you choose.
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). It is only a picture: whoever falls in is the game's business.
 
@@ -573,6 +705,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 **What these two cost:** a wet floor paints all that stands on it a second time at half the size, and beams look for the sun many times for every fourth pixel. Together they can take a large part of a picture's time, most on a slow graphics card. So use them where they are seen, and not in every scene.
 
 **Memory in steady play:** a picture asks the memory for a fixed number of short lists, about 120 in a plain scene, however many things stand in it and however long somebody plays. It isn't none, and a test in `kit/plain` holds the limit. What your own `step` and `draw` ask for comes on top: a text put together for `p.words` is one request each, and a list that `step` only adds to grows until the game runs out of memory. Take out what is over.
+**Electric arcs.** `p.arc(g.seed, "wire", a, b, kit.Arc { forks: 2 })` joins two places with sparks. Set `rate` to zero to keep one shape. With `p.calm` there are at most two shapes a second. If bolts fill a large part of the picture, set `rate` to 3 or less. The game decides what gets a shock.
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
