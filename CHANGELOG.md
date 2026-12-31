@@ -16,6 +16,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- On a phone, `.thumbs` no longer brings a stick when each direction has a key of its own there. The stick took every finger on the left half of the screen, so a game that aims with one couldn't hit anything there. A game that wants stick and direction keys together leaves one direction out of `.thumbs`.
 - A sound with `ring` above what a headset can carry no longer starts its filter out of range there.
 - `orc model` and `orc move` no longer say that skin folds over where it doesn't: that came for figures whose skin lies turned in the file, as many programs write it, and a real fold could be missed there.
 
