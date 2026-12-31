@@ -41,7 +41,7 @@ const rounded = (b, from, count, step, parts) => { for (let i = 0; i < count; i+
 
 /** What stands behind a figure's corners, from `at` on: { joints, clips, arms }, an arm as the numbers of its upper arm, its forearm and its hand. A clip: { name, seconds, moves: [{ node, way, keys: [[x, y, z], ..] }] }, way 'turn' in degrees, 'by' in metres or 'quat', four numbers. `speed`: the metres a second that it is made for, or 0. `round`: true if it goes round and round, false if it plays once, undefined if nobody said.
  *  `held`: [{ node, from, to }], the joints that stay at their place in the world, from which share of the clip to which; `to` is above 1 where that goes over the seam;
- *  with `on`, the joint beside which it stays, it is a hand that holds something. */
+ *  with `on`, the joint beside which it stays, it is a hand that holds something, and with `slide` one that goes along it meanwhile. */
 function figureOf(b, at, bones) {
   const next = () => { at += 4; return b.readUInt32LE(at - 4); }, number = () => { at += 4; return b.readFloatLE(at - 4); };
   const text = () => { const n = next(), from = at; if (from + n > b.length) throw Error('its numbers are not whole'); at += n; return b.toString('utf8', from, at); };
@@ -60,9 +60,10 @@ function figureOf(b, at, bones) {
     const count = next(), held = [];
     if (count > 1000) throw Error(`the clip ${name} holds more than 1000 joints`);
     for (let i = 0; i < count; i++) {
-      const h = { node: next(), from: number(), to: number() }, on = next() - 1;
+      const h = { node: next(), from: number(), to: number() }, raw = next(), slide = (raw & 0x80000000) !== 0, on = (raw & 0x7fffffff) - 1;
       if (on >= 0) h.on = on;
-      if (!(h.node < bones && on < bones && on !== h.node && h.from >= 0 && h.from <= 1 && h.to > h.from && h.to <= h.from + 1)) throw Error(`the clip ${name} holds a joint that can't be`);
+      if (slide) h.slide = true;
+      if ((slide && on < 0) || !(h.node < bones && on < bones && on !== h.node && h.from >= 0 && h.from <= 1 && h.to > h.from && h.to <= h.from + 1)) throw Error(`the clip ${name} holds a joint that can't be`);
       held.push(h);
     }
     for (let node = 0; node < bones; node++) {

@@ -143,6 +143,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const o = { live: null, lost: false, over: false };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
   const host = new Host(device, canvas, (p) => { if (o.over) return; if (p.kind === 'card' && p.memory) onCardMemory(p); else note(p); });
   if (wantPrices) host.enablePrices();
+  host.beside = !tool;      // whoever plays doesn't wait for a second set of pipelines; the tools do, or a film would change from run to run
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => {
     if (reason === 'destroyed' || o.over) return;

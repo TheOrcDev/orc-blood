@@ -1,7 +1,7 @@
 namespace plain
 
 /// A twig with a colour picture and one that says when its leaves turn.
-priv fn a_twig() -> model.Model {
+fn a_twig() -> model.Model {
     let m = a_model()
     m.materials[1].name = "season_leaves_c98a2b"
     m.materials[1].alpha = .Mask { cutoff: 0.3 }
@@ -55,7 +55,14 @@ test "a leaf's shader has taken every place that it changes" {
         assert s.contains("leaf_look(p.uv, p.leaf)") && s.contains("out.face = 2u;") && s.contains("let glowing = vec3f(0.0);") && s.contains("s.roughness = max(s.roughness, 0.75);") && s.contains("const PAINTED = true;") && s.contains("max(through, 0.30)") && s.contains("hue_of(more.b * 1.7, p.leaf.x)") && s.contains("s.albedo *= mix(0.30, 1.0, more.r * more.r);") && !s.contains("kind == LEAF") && !s.contains("// mask")
         assert s.contains("if (paint.a < 0.5)") == holes
     }
-    assert leaf_form().contains("let gone = leaf_look(p.uv, p.leaf).a < 0.5;") && leaf_form().split("discard;").len() == 3 && leaf_form().split("leaf_look(p.uv")[0].split("discard;").len() == 1 && !leaf_form().contains("// mask")
+    assert leaf_form().contains("let gone = !leaf_covers(p.uv, p.leaf);") && leaf_form().split("discard;").len() == 3 && leaf_form().split("leaf_covers(p.uv")[0].split("discard;").len() == 1 && !leaf_form().contains("// mask")
+}
+test "depth asks exactly what the picture asks, a shadow the cheap way, and neither for a colour" {
+    assert leaf_form().contains("leaf_covers(p.uv, p.leaf)") && LEAF_SHADOW_WGSL.contains("if (!leaf_shades(p.uv, p.leaf)) { discard; }") && !LEAF_SHADOW_WGSL.contains("leaf_look")
+    assert LEAF_WGSL.contains("{ return leaf_is(uv, leaf, true); }") && LEAF_WGSL.contains("{ return leaf_is(uv, leaf, false); }")
+    // the slope of a place in a picture is taken before the first decision, or the card refuses the shader
+    let body = LEAF_WGSL.split("fn leaf_is(")[1].split("if (")
+    assert body[0].contains("dpdx(uv)") && body[0].contains("dpdy(uv)")
 }
 test "clouds shade leaves too, and a bare shoot never has a leaf's colour" {
     assert leaf_shader(THING_WGSL, true).contains("max(shade, 0.24 * cloud)") && THING_WGSL.contains("shade *= cloud;")

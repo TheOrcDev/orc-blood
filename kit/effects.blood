@@ -137,9 +137,9 @@ pub fn Picture.motes(mut p: Picture, seed: u64, name: str, middle: Vec3, room: V
 @derive(Copy, Eq, Show)
 pub enum FallKind { Rain, Snow }
 
-/// Falling drops or flakes in a box that follows the camera. Wind is horizontal, in metres per second.
+/// Falling drops or flakes in a box that follows the camera. Wind is horizontal, in metres per second, up to 100.
 pub fn Picture.precipitation(mut p: Picture, seed: u64, kind: FallKind, middle: Vec3, room: Vec3, count: u32, wind: Vec3, color: Color) {
-    let air = if wind.is_finite() { wind.level() } else { Vec3 {} }
+    let air = if wind.length().is_finite() { wind.level().at_most(100.0) } else { Vec3 {} }
     p.falling(seed, kind, middle, room, count, air, air.times(p.time), color)
 }
 

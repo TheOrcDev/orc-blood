@@ -22,7 +22,7 @@ pub fn moves_in_bytes<F: Shape + std.Copy>(f: F, names: str, tracks: [Track], ar
         b.push_u32_le(if t.round { 1u32 } else { 2u32 })
         b.push_u32_le(t.moments.to_u32())
         b.push_u32_le(t.held.len().to_u32())
-        for h in t.held { b.push_u32_le(h.joint.to_u32()) ; b.push_u32_le(h.from.to_bits()) ; b.push_u32_le(h.to.to_bits()) ; b.push_u32_le(if h.on is .Some(j) { j.to_u32() + 1 } else { 0 }) }
+        for h in t.held { b.push_u32_le(h.joint.to_u32()) ; b.push_u32_le(h.from.to_bits()) ; b.push_u32_le(h.to.to_bits()) ; b.push_u32_le(if h.on is .Some(j) { h.held_on(j) } else { 0 }) }
         for j in 0..joints.len() {
             let (turns, by): (Vec<Turn>, Vec<V3>) = ([], [])
             let (turned, goes) = (false, false)
