@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
 
 ## 0.9.0 (2026-12-31)
