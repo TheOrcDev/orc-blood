@@ -344,6 +344,12 @@ const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 /** From so many bytes on, what waits in a game for its next picture is handed over before. */
 export const WAITING = 24e6;
 
+export function soundWhere(name, why) {
+  if (why === 'form') return 'orc_heard';
+  const channel = /^(?:mix|muffle)\.(.*)$/.exec(name);
+  return channel ? `the channel ${channel[1]}` : `the sound ${name}`;
+}
+
 /** A running game. */
 export class Game {
   constructor(module, { seed = 1n, level = 1, scene = null } = {}) {
@@ -409,10 +415,11 @@ export class Game {
     for (const line of this.heard.split('\n')) {
       if (!line) continue;
       const w = line.split(' '), [what, name] = w;
-      if (what === 'mix') {
-        const loud = /^\d+(\.\d+)?$/.test(w[2] ?? '') ? Number(w[2]) : NaN;
-        const why = w.length !== 3 ? 'form' : !CHANNELS.includes(name) ? 'channel' : Number.isFinite(loud) && loud >= 0 && loud <= 1 ? null : 'number';
-        if (why) { const whose = why === 'form' ? line : `mix.${name}`; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); }
+      if (what === 'mix' || what === 'muffle') {
+        const value = /^\d+(\.\d+)?$/.test(w[2] ?? '') ? Number(w[2]) : NaN;
+        const valid = what === 'mix' ? value >= 0 && value <= 1 : value >= 200 && value <= 20000;
+        const why = w.length !== 3 ? 'form' : !CHANNELS.includes(name) ? 'channel' : valid ? null : 'number';
+        if (why) { const whose = why === 'form' ? line : `${what}.${name}`; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); }
         continue;
       }
       const sound = this.sounds.find((s) => s.name === name), extra = w.findIndex((x) => x.includes('=')), more = extra < 0 ? {} : readExtras(w.splice(extra));

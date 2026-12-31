@@ -1,6 +1,6 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, Instance, STEPS, makeSound, pointed } from './game.js';
+import { Game, Instance, STEPS, makeSound, pointed, soundWhere } from './game.js';
 import { controls } from './controls.js';
 import { Thumbs } from './thumbs.js';
 import { Host, streamInfo } from './host.js';
@@ -902,7 +902,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         }
       }
       for (const [whose, { step: badStep, why }] of game.unheard) {
-        audioHints.push({ where: why === 'form' ? 'orc_heard' : `the sound ${whose}`, what: `skipped in film audio at step ${badStep} (${why})`, fix: 'Run: orc check to see all sound faults.' });
+        audioHints.push({ where: soundWhere(whose, why), what: `skipped in film audio at step ${badStep} (${why})`, fix: 'Run: orc check to see all sound faults.' });
       }
       const rendered = await mixOffline(clipped, { list: game.sounds, buffers, duration, rate: RATE });
       const config = { codec: 'opus', sampleRate: RATE, numberOfChannels: 2, bitrate: 128000 };
