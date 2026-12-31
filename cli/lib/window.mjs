@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HOME } from './tools.mjs';
 
+/** Where that window keeps what a browser keeps. */
+export const PROFILE = path.join(HOME, 'window');
 const NAMES = ['google-chrome-stable', 'google-chrome', 'microsoft-edge-stable', 'microsoft-edge', 'chromium', 'chromium-browser'];
 const isFile = (f) => fs.statSync(f, { throwIfNoEntry: false })?.isFile() ?? false;
 
@@ -17,7 +19,7 @@ export function chromeHere({ env = process.env, platform = process.platform, has
 }
 
 /** What that Chrome is started with. */
-export const switches = (url, { profile = path.join(HOME, 'window'), platform = process.platform } = {}) => [
+export const switches = (url, { profile = PROFILE, platform = process.platform } = {}) => [
   `--user-data-dir=${profile}`, `--app=${url}`, '--no-first-run', '--no-default-browser-check',
   // the two switches that the stop page names
   '--enable-unsafe-webgpu', ...(platform === 'linux' ? ['--enable-features=Vulkan'] : []),

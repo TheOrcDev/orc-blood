@@ -17,9 +17,9 @@ const ORC = path.join(import.meta.dirname, '../orc.mjs'), running = new Set();
 const until = async (what, long = 60000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 50); }); } return false; };
 /** `orc open` at work, with a stand-in for Chrome that writes down what it was started with. */
 async function start(g, ...args) {
-  const fake = g.file('fake'), said = g.file('chrome-args');
+  const fake = g.file('fake'), said = g.file('chrome-args'), ends = fs.existsSync(g.file('chrome-ends')) ? fs.readFileSync(g.file('chrome-ends'), 'utf8') : '0';
   fs.mkdirSync(fake, { recursive: true });
-  fs.writeFileSync(path.join(fake, 'google-chrome-stable'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${said}'\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(fake, 'google-chrome-stable'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${said}'\nexit ${ends}\n`, { mode: 0o755 });
   const c = spawn(process.execPath, [ORC, 'open', ...args, '--json'], { cwd: g.at, ...APART, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: fake, DISPLAY: ':none', ORC_NO_BROWSER: '', CI: '', SSH_CONNECTION: '', SSH_TTY: '' } });
   running.add(c);
   let out = '', err = '';
@@ -137,7 +137,7 @@ test('without a card the page says what it found, has a button, and comes back o
     await page.clock.install();
     await page.addInitScript(noAtFirst, 1e9);
     await page.addInitScript(webGl, name);
-    await page.goto(o.url);
+    await page.goto(`${o.url}#save=somebody`);      // a link that holds progress has to be there still when the game can begin
     // The page's own clock goes on with the real one.
     const said = await stopText(page);
     assert.match(said, what);
@@ -154,6 +154,7 @@ test('without a card the page says what it found, has a button, and comes back o
     await page.clock.fastForward(LATER * 3);
     await new Promise((r) => { setTimeout(r, 300); });
     assert.equal(loads, 3, 'and doesn\'t go round for ever');
+    assert.equal(new URL(page.url()).hash, '#save=somebody');
     await page.close();
   }));
 });
@@ -194,6 +195,19 @@ test('orc open --window starts that Chrome with a profile of its own, for this g
   } finally { await mine.end(); }
   const both = await g.orc('open', '--window', '--no-browser', '--json');
   assert.equal(both.code, 2);
+});
+test('a window that gives up at once doesn\'t end in silence, and one that hands its page over is no fault', { skip: WINDOWS && 'the stand-in is a shell script' }, async () => {
+  for (const [code, says] of [['3', true], ['0', false]]) {
+    fs.writeFileSync(g.file('chrome-ends'), code);
+    fs.rmSync(g.file('chrome-args'), { force: true });
+    const mine = await start(g, '--window');
+    try {
+      assert.ok(await until(() => mine.started()?.length > 5));
+      if (says) assert.ok(await until(() => /The Chrome window ended by itself \(3\)\..*profile.*\n.*another browser: http:\/\/127/.test(mine.said()), 5000), mine.said());
+      else { await new Promise((r) => { setTimeout(r, 500); }); assert.doesNotMatch(mine.said(), /ended by itself/); }
+    } finally { await mine.end(); fs.rmSync(g.file('chrome-ends')); }
+    assert.equal((mine.said().match(/ended by itself/g) ?? []).length, says ? 1 : 0);
+  }
 });
 test('that window reaches this computer and nothing else', async () => {
   const server = http.createServer((_, a) => { a.setHeader('access-control-allow-origin', '*'); a.end('here'); });

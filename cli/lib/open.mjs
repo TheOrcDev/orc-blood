@@ -17,7 +17,7 @@ export { me, quoted } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
 import { openDoor, voiceIn } from './voices.mjs';
 import { weightsOf, weightsScript } from './weight.mjs';
-import { cannot, chromeHere, inWords, noWindow, switches } from './window.mjs';
+import { PROFILE, cannot, chromeHere, inWords, noWindow, switches } from './window.mjs';
 
 export const help = `orc open [FOLDER] [--scene NAME] [--no-browser | --window] [--port N] [--json]
   Play the game in your own browser: builds it, serves it on this computer only, and says its address.
@@ -162,6 +162,8 @@ export async function open(argv, { json = false } = {}) {
   const openOwn = () => {
     own = spawn(chrome, switches(`${url}${scene ? '&' : '?'}own-window`), { stdio: 'ignore' });
     own.on('error', (e) => tell(`the window didn't open: ${e.code ?? e.message}`));
+    // With 0 somebody closed it, or it handed the page to such a window that is open already.
+    own.on('exit', (code, signal) => { if (code !== 0 && !over) tell(`The Chrome window ended by itself (${signal ?? code}). ${chrome} may not be allowed to keep a profile in ${PROFILE}, as one from a snap.\nWith Google Chrome it should open: https://www.google.com/chrome. Or open the address in another browser: ${url}`); });
   };
   // Said once for each reason: a page that is loaded anew says it again.
   const told = new Set(), hears = (said) => {
