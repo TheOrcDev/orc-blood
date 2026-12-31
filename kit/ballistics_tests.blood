@@ -67,3 +67,10 @@ test "ballistics handles bad numbers and the last step of life" {
     assert dx.is_finite() && dy.is_finite() && s.lens.is_finite()
     assert dx.abs() < 0.5 && dy.abs() < 0.5
 }
+
+test "ballistics leaves an arrow still where it hit" {
+    let p = projectile(Vec3 {}, AHEAD.times(60.0), 0.0)
+    let wall = block(AHEAD.times(2.0), vec3(2.0, 2.0, 0.2))
+    for _ in 0..9u32 { let _ = p.step(Vec3 {}, [wall]) }
+    assert !p.alive && p.at.z < -1.8 && p.seen(0.0) == p.at && near3(p.seen(0.5), p.at)
+}

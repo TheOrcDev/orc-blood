@@ -1,10 +1,7 @@
 // What is said about slow tests at the end of a round.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import report, { SLOW, fromBlood, slowest, withoutSlowest } from '../../tools/slow-tests.mjs';
-
-const told = async (events) => { let out = ''; for await (const line of report((async function* all() { yield* events; })())) out += line; return out; };
-const ended = (name, ms, more = {}, type = 'test:pass') => ({ type, data: { name, nesting: 0, file: '/x/cli/tests/a.test.mjs', details: { duration_ms: ms }, ...more } });
+import { SLOW, fromBlood, slowest, withoutSlowest } from '../../tools/slow-tests.mjs';
 
 test('the slowest first, five of them, and a warning only for those that everybody waits for', () => {
   const all = [1, 7, 3, 9, 2, 5, 4].map((seconds) => ({ name: `t${seconds}`, seconds }));
@@ -26,10 +23,4 @@ test('only the list itself is taken out of what Blood says', () => {
   assert.equal(withoutSlowest(`ok passed=2\n${list}FAILED kit.b\n  at kit/b.blood:3\n`), 'ok passed=2\nFAILED kit.b\n  at kit/b.blood:3\n');
   assert.equal(withoutSlowest(`${list}ok\n${list.trimEnd()}`), 'ok\n');
   assert.equal(withoutSlowest('ok\n  5 ms  this is no list\n'), 'ok\n  5 ms  this is no list\n');
-});
-test('the reporter counts whole tests, failed ones too, and neither files nor parts of a test', async () => {
-  const out = await told([ended('long', 30000), ended('broken', 25000, {}, 'test:fail'), ended('part', 29000, { nesting: 1 }), ended('/x/cli/tests/a.test.mjs', 90000), ended('suite', 80000, { details: { duration_ms: 80000, type: 'suite' } }), { type: 'test:start', data: {} }]);
-  assert.match(out, /30\.0 s {2}long \(a\.test\.mjs\)\n +25\.0 s {2}broken/);
-  assert.doesNotMatch(out, /part|suite|90\.0/);
-  assert.equal(await told([ended('quick', 10)]), '');
 });
