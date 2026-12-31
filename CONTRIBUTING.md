@@ -33,7 +33,7 @@ Run every check that matches what you changed:
 | `kit/plain/*.wgsl` shaders | `node kit/plain/make-shader.mjs`, then `node kit/plain/make-shader.mjs --check` (checks only that the copy is up to date), plus `orc see` on a game outside the repo to verify the shader compiles and draws |
 | A starter, or what games build on (`kit/`, `kit/plain/`, `figure/`, shaders) | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |
 | What every game holds (`kit/`, `packages/`, `orc upgrade`) | `node tools/try-upgrade.mjs <last-tag>` with the latest release tag (for example `v0.6.0`) |
-| `cli/` | `node --test cli/tests/*.test.mjs` |
+| `cli/` | `node tools/test-cli.mjs`, or with the test files that belong to it. It fails if a test never ran |
 | `docs/blood.md` | `node docs/check-snippets.mjs` |
 | `tools/guard.mjs` | `node tools/guard-test.mjs` |
 | `tools/release.mjs` | `node tools/release-test.mjs` |

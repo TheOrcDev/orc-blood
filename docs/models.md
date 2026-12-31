@@ -105,6 +105,37 @@ Messages and what they mean:
 
 **Pieces that stand side by side,** such as walls and floors: give every one the same depth at its rim, and no joint of its stones closer to the rim than 5 cm, or two joints meet and make a dark band. Let every noise fade out there, `* carve.ramp(0.0, 0.05, edge)` with `edge` the distance to the rim. Draw them in two or three tints, `color` on the thing, and turned where they can be, so that nobody sees the repeat.
 
+## A tree
+
+A broad-leaved tree needs no shape, only numbers. `models/oak.blood` is one function, and `orc make oak` grows the tree:
+
+```blood tree
+/// An old oak that stands alone.
+namespace models
+pub fn oak() -> carve.Tree { carve.Tree { seed: 77, high: 13.0, wide: 16.0, thick: 1.05 } }
+```
+
+It writes three files. `assets/oak.glb` is the tree with its roots, in three forms, near, middle and far, that share their pictures: the kit shows the one for the distance by itself. `oak_leaf.glb` is one leaf that falls, and `oak_litter.glb` a patch of them on the ground.
+
+| | |
+|---|---|
+| `seed` | Another number, another tree of the same kind. Three seeds, turned and stretched a little, make a wood |
+| `high`, `wide`, `clear`, `thick` | Metres: to its top, across its crown, up to the first limbs, across the trunk at a person's chest. In a meadow about 1, 1.2, 0.17 and 0.08 times its height; in a dense wood it is narrow, and the first limbs are half way up |
+| `belly`, `heads`, `leader`, `lean` | Where the crown is widest (0 its foot, 1 its top), how much it falls into heads with sky between them, how far the trunk goes on into the crown, how many metres its top stands aside |
+| `limbs`, `crooked`, `rise`, `twigs` | Few limbs for an old tree, many for a young one; how crooked they are; how much they strive up; how finely they divide |
+| `cards`, `card`, `leaf`, `hang` | How many twigs with leaves and how long one is, metres; how long one fallen leaf is; 1 for a birch, whose twigs hang |
+| `shoots` | How many bare shoots stand out among the leaves, three twigs long: in winter they are the crown's edge. None with `flat` |
+| `roots`, `flare` | Roots that show, and how much the foot is wider |
+| `middle`, `far` | From how many metres on the coarser forms are shown |
+| `flat` | Few sides and flat facets, for a game that is made of them |
+| `trunk`, `branch`, `moss`, `autumn` | Colours. The first three are light, `carve.V3 { x: 0.95, y: 0.92, z: 0.88 }`, and are multiplied with the bark; with `flat: true` they are the wood's own colours, `carve.V3.srgb(116u8, 92u8, 70u8)`. `autumn: 0xBF7F2C` is what its leaves turn to |
+
+**Another kind of tree** is other numbers and other pictures. Those lie in `models/looks/NAME/`, or in `models/looks/` for all trees of the game; what isn't there is the engine's oak. `twig.png`, 1024 by 1024: two twigs in summer side by side, and below each the same twig in spring, entering at the middle of the lower edge of its quarter. `twig_turn.png`, the same places: red how open, green how rough, blue when the turn of each leaf comes (from 20 to 240, one value over the whole leaf; 0 for what stays all winter, wood and closed buds), alpha how far along the leaf. Paint blue and alpha a little beyond the leaves. `bark.jpg`, `bark_relief.jpg` and `bark_surface.jpg` repeat on all sides, a metre each way. `leaf.png` and `leaf_turn.png` are four fallen leaves.
+
+An oak as it comes, `carve.Tree {}`, is for looking at: some 67,000 triangles near and 8 MB. For a wood take fewer and larger twigs, such as `twigs: 1000, cards: 620, card: 1.05, shoots: 150`: some 16,000 triangles near, 3,600 from 28 metres on, and 3.5 MB.
+
+**In the game** it is a thing like any other, with `sway: 0.25` for the wind and `season` for the time of the year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again. More in `kit/README.md`, "Trees and seasons".
+
 ## A figure
 
 A shape with joints becomes a figure that the kit poses: one skin over a skeleton, all in one file. That is for guards in armour, beings of stone or metal, animals without fur (such as a viper), and machines; a bare face, skin and fur come out as a doll's, as [looks.md](looks.md) says in part 2.
@@ -235,7 +266,7 @@ A model that only stands there gets its skeleton, its skin weights and its movem
 1. **See where its body is.** `orc move wolf --onto art/source/wolf.glb`, with no `models/NAME.blood` for it yet, moves nothing and says so. It draws `.orc/see/points-wolf.png`: the model from its side, from the front and from above, over a grid with numbers.
 2. **Say how it stands**, if that isn't right: `faces` is where its front looks in the file (`"+z"`, `"-z"`, `"+x"` or `"-x"`), `tall` how many metres high it is to be. orc turns it, makes it larger or smaller evenly and stands it on the ground. **The points are metres after that**, so settle these two first, run `orc move` once more and read the points from the new picture. Whoever changes one of them later has to find all points anew.
 3. **Write the lines** and run the same command. The picture now shows every joint with a number, and orc lists their names and places. Points belong in the middle of the body, not on its skin; orc names those that lie outside, and refuses the figure when most of them do. Correct and run it again until each sits where the animal bends.
-4. **Look at the clip sheet**, not only at the verdict: orc can miss a torn skin.
+4. **Look at the clip sheet**, not only at the verdict. `orc` says FAIL to a figure that is torn to pieces, and names skin that is stretched, squeezed or folded. What only looks odd it can't see: the list below.
 
 ```blood still
 namespace models
@@ -266,6 +297,12 @@ impl carve.Moves for Wolf {
 - A skin with a hole is fine, such as one without eyeballs or with an open neck, and orc says how wide it is. A closed one does better: orc knows then what is inside, and a leg takes no skin across a gap.
 - It should stand on all its feet, legs a little apart, with nothing grown together that is to move apart: arms away from the body, mouth shut. A model in the middle of a stride keeps that stride in every movement.
 - Movements that the file had without a skeleton are left out, and orc says so. Shapes to blend in (morph targets) stay.
+
+**What only your eyes find.** Look at the walk from the side, larger: `orc model assets/wolf.glb --clip Walk`. Each of these passed every check on a cat of ours, and people saw it at once:
+- **A hump behind the head** when it walks: the whole neck bends at one joint. Share the bend: turn `neck.1` and `chest` by about half each, and turn the head back up so that it still looks ahead.
+- **Too much skin under the neck**, a bag from the chin to the breast: a neck drawn upright at rest is carried low and ahead in the walk, and the skin at its front has nowhere to go. Draw the neck's points as low as the animal carries it, or bend it less.
+- **Legs that look wrong though every paw stands:** put a film of the real animal beside it, from the side and at the same pace, and compare one moment after the other. Out of memory everybody draws them wrong.
+- **Shoulders and hips that stay still.** On four legs the shoulder blades rise over the leg that carries, but a little too much brings the hump back.
 
 ### Movements by hand
 

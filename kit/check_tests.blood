@@ -186,6 +186,17 @@ test "a sweep with a bad end is named and left out" {
     assert q.sweeps.len() == 1 && q.sweeps[0].joint == "arm"
 }
 
+test "one bad strength clears the whole screen filter" {
+    let p = Picture.new()
+    let last = p.camera
+    for f in [ScreenFilter { vignette: NONE }, ScreenFilter { desaturate: ENDLESS_FAR }, ScreenFilter { tint_mix: NONE }, ScreenFilter { night_vision: NONE }, ScreenFilter { raindrops: NONE }] {
+        p.filter = .Some(f)
+        assert p.mend(last).contains("filter") && p.filter.is_none()
+    }
+    p.filter = .Some(ScreenFilter { raindrops: 0.4 })
+    assert p.mend(last).is_empty() && p.filter.is_some()
+}
+
 test "only a finite point and a positive width can open a view" {
     let q = Picture.new()
     let last = q.camera
@@ -199,6 +210,38 @@ test "only a finite point and a positive width can open a view" {
     assert q.mend(last).is_empty() && q.see.is_some()
 }
 
+test "mesh updates with bad triangles or numbers never reach the card" {
+    let m = plane_mesh()
+    let p = Picture.new()
+    p.update_mesh(0, m)
+    m.indices.push(0)
+    p.update_mesh(1, m)
+    m = plane_mesh()
+    m.indices[2] = m.corners.len().to_u32()
+    p.update_mesh(2, m)
+    for k in [0u64, 4] {
+        m = plane_mesh()
+        m.corners[0][k] = NONE
+        p.update_mesh(3, m)
+    }
+    m = plane_mesh()
+    m.paints.push(vec3(0.0, ENDLESS_FAR, 0.0))
+    p.update_mesh(4, m)
+    m = plane_mesh()
+    m.blown(0, NONE, 1.0, 0, 1.0)
+    p.update_mesh(5, m)
+    let camera = p.camera
+    assert p.mend(camera).contains("shape 1")
+    assert p.mesh_updates.len() == 1 && p.mesh_updates[0].index == 0
+    m = Mesh.new()
+    for _ in 0..65536u64 { let _ = m.corner(Vec3 {}, UP) }
+    p.update_mesh(6, m)
+    let _ = m.corner(Vec3 {}, UP)
+    p.update_mesh(7, m)
+    assert p.mend(camera).contains("65536")
+    assert p.mesh_updates.len() == 2 && p.mend(camera).is_empty()
+}
+
 test "world bars report the first bad number and drop all bad bars" {
     let p = Picture.new()
     let cam = p.camera
@@ -210,4 +253,21 @@ test "world bars report the first bad number and drop all bad bars" {
         p.bars.push(WorldBar { at: AHEAD, full: bad })
     }
     assert p.mend(cam).contains("Bar 1") && p.bars.len() == 1 && p.mend(cam).is_empty()
+}
+
+test "a broken mark is named and leaves the other marks in order" {
+    let p = Picture.new()
+    p.decal(Decal { at: UP })
+    p.decal(Decal { at: vec3(NONE, 0.0, 0.0) })
+    p.decal(Decal { at: UP, fade: ENDLESS_FAR })
+    p.decal(Decal { at: UP, turn: Turn { w: NONE } })
+    p.decal(Decal { at: UP, size: vec3(NONE, 1.0, 1.0) })
+    p.decal(Decal { at: RIGHT })
+    let camera = p.camera
+    let why = p.mend(camera)
+    assert why.contains("Decal 1") && p.decals.len() == 2 && p.decals[0].at == UP && p.decals[1].at == RIGHT
+    p.decal(Decal { at: UP, size: vec3(0.0, 0.2, 1.0) })
+    p.decal(Decal { at: UP, size: vec3(1.0, -1.0, 1.0) })
+    p.decal(Decal { at: UP, size: vec3(1.0, 0.2, std.f32.from_bits(713624)) })
+    assert p.mend(camera).is_empty()
 }

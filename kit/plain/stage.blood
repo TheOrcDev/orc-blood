@@ -27,12 +27,16 @@ priv fn Stage.scan_first<G: kit.Game>(mut s: Stage<G>) {
     s.drawn_labels.clear()
     s.drawn_bars.clear()
     s.painter.wants_pictured(first.pictured)
+    if !first.decals.is_empty() && !s.painter.decal_room { s.painter.prepare_decals() }
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { s.painter.needs(t.stuff) } } }
 }
 
 fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let l = std.num.min(level, 2)
+    let run = kit.run<G>(seed, l)
     let painter = Painter.new(l)
+    // shaders take seconds on a first visit: only those of the light that the game opens with
+    painter.own_light.first = run.preview(1.0).painted_light
     painter.prepare(G.meshes(l))
     let about = G.about()
     painter.reflections_are(about.reflections())
@@ -44,7 +48,6 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     } else if !G.crowds().is_empty() {
         painter.says("Name the crowd files in figures() too.")
     }
-    let run = kit.run<G>(seed, l)
     let files = about.models()
     let (figures, later) = (G.figures(), Vec.new<u64>())
     for f in about.may_come_later() {
@@ -265,6 +268,19 @@ pub fn calm<G: kit.Game + std.Storable>(h: u64, on: u32) {
     let s = std.hot.box_take<Stage<G>>(h)
     s.run.calm(on != 0)
     std.hot.box_put(h, move s)
+}
+/// Words from outside, between two steps.
+pub fn tell<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.run.told(bytes)
+    std.hot.box_put(h, move s)
+}
+/// What the game wants from outside.
+pub fn asks<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let text = s.run.asks()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
 }
 /// How long the last picture took, for the page alone: see `Painter.took`.
 pub fn took<G: kit.Game + std.Storable>(h: u64, between: f32, work: f32) {

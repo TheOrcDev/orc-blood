@@ -227,6 +227,31 @@ test "heightfield edits move the surface under a walker, a ray and a swept ball"
     assert g.dent(Vec3 {}, 0.25, 0.12, 0.0) && g.height_at(9, 9) == .Some(-1.12)
 }
 
+test "walkers lifted onto a new crater rim stay on the ground" {
+    let .Some(hills) = heightfield(vec3(-5.0, 0.0, -5.0), 0.5, 21, 21, Vec.filled(441, 0.0f32), Surface {}) else { assert false ; return }
+    let heroes: Vec<Walker> = []
+    for i in 0..24u32 {
+        let a = i.to_f32() * std.f32.PI / 12.0
+        let hero = walker(vec3(2.5 * a.cos(), 0.0, 2.5 * a.sin()))
+        hero.step_on(Vec3 {}, false, false, [], hills)
+        assert hero.on_ground()
+        heroes.push(hero)
+    }
+    assert hills.dent(Vec3 {}, 3.0, 0.9, 0.6)
+    let above_radius = false
+    for hero in mut heroes {
+        if hills.sample(hero.at.x, hero.at.z) is .Some(s) && hero.at.y < s.at.y {
+            if s.at.y - hero.at.y > hero.radius { above_radius = true }
+            let start = s.at.plus(UP.times(2.0))
+            let .Some(hit) = hills.first_ball(ray(start, DOWN), hero.radius, 2.0) else { assert false ; return }
+            hero.at.y = start.y - hit.far - hero.radius
+        }
+        for _ in 0..90u32 { hero.step_on(Vec3 {}, false, false, [], hills) }
+        assert hero.on_ground()
+    }
+    assert above_radius
+}
+
 test "heightfield mesh has the same faces as collision and paints the bottom darker" {
     let .Some(g) = heightfield(vec3(2.0, 4.0, -1.0), 0.5, 3, 2, [0.0, -0.5, 0.0, -0.25, 0.0, 0.0], Surface {}) else { assert false ; return }
     let m = g.mesh(rgb(0), rgb(0xFFFFFF))

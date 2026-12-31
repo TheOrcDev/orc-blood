@@ -14,6 +14,7 @@ import { NOBODY } from './new.mjs';
 import { oneFileWithReport, SIGN } from './onefile.mjs';
 import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
+import { settingsOf } from './cards.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
@@ -22,7 +23,7 @@ import { weightsOf, weightsScript } from './weight.mjs';
 /** What a model's material may be called to be drawn with one of the engine's surfaces: Stuff.from_name in kit/picture.blood. */
 const WORDS = { limestone: ['limestone', 'sandstone'], leaves: ['leaves', 'foliage', 'hedge', 'shrub'] };
 /** What the materials of a model are called, in small letters, or null for a file that can't be read here. */
-const madeOf = (file) => { try { return (readGlb(fs.readFileSync(file)).json.materials ?? []).map((m) => String(m.name ?? '').toLowerCase()); } catch { return null; } };
+const madeOf = (file) => { try { return (readGlb(fs.readFileSync(file)).json.materials ?? []).filter((m) => !m.pbrMetallicRoughness?.baseColorTexture).map((m) => String(m.name ?? '').toLowerCase()); } catch { return null; } };
 
 export const help = `orc publish [--out FOLDER] [--json]
 orc publish --one-file [--out FILE.html]     the whole game as one page: publish.html
@@ -175,7 +176,7 @@ export async function publish(argv) {
   const game = findGame(), to = path.resolve(named.out ?? path.join(game, one ? 'publish.html' : 'publish')), stage = path.join(game, '.orc/publish'), record = path.join(game, '.orc/published.json');
   const inside = path.relative(game, to).split(path.sep), name = named.out ?? (one ? 'publish.html' : 'publish/'), another = 'Name another one with --out, or leave --out away.';
   if (inside.every((p) => p === '..' || p === '')) throw stopped(`${name} is the game's own folder, or one around it`, another);
-  if (inside[0] !== '..' && !path.isAbsolute(inside[0]) && (inside[0].startsWith('.') || ['game', 'engine', 'assets', 'plays'].includes(inside[0].toLowerCase()))) throw stopped(`${name} is a part of the game itself`, another);
+  if (inside[0] !== '..' && !path.isAbsolute(inside[0]) && (inside[0].startsWith('.') || ['game', 'engine', 'assets', 'plays', 'talk'].includes(inside[0].toLowerCase()))) throw stopped(`${name} is a part of the game itself`, another);
   const there = fs.lstatSync(to, { throwIfNoEntry: false });
   if (there?.isSymbolicLink()) throw stopped(`${name} is a link to somewhere else`, `Name the ${one ? 'file' : 'folder'} itself.`);
   if (one) {
@@ -184,6 +185,8 @@ export async function publish(argv) {
   }
   // Only a folder of our own is written into.
   if (!one && there && (!there.isDirectory() || (fs.readdirSync(to).length && !['index.html', 'game.wasm', 'licences.html'].every((f) => fs.existsSync(path.join(to, f)))))) throw stopped(`${name} is there and holds something else`, 'Name another folder with --out, or clear it yourself.');
+  const { voice } = settingsOf(game);
+  if (voice !== 'pretend') throw stopped(`this game speaks with ${voice}, and orc can't put a real voice online yet`, 'Write "voice": "pretend" into talk/settings.json: then everybody who plays hears your written lines.', 'talk/settings.json');
   return inLine(game, 'orc publish', async () => {
     const { answer, made, asked } = await judge(game, false, false, { anew: true });
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };
