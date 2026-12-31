@@ -1,4 +1,4 @@
-// What figures cost a game that has none. Needs what `orc doctor --install` brings, but no browser.
+// What figures and burnt things cost a game that has none. Needs what `orc doctor --install` brings, but no browser.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,9 +7,9 @@ import { after, test } from 'node:test';
 import zlib from 'node:zlib';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
-import { BLOOD } from '../lib/tools.mjs';
+import { kitGame } from './kit-game.mjs';
 
-const REPO = path.join(import.meta.dirname, '../..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-figures-'));
+const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-figures-'));
 after(() => throwAway(at));
 
 // The painter's figures.blood with the same heads and nothing in it. When a head changes there, this no longer builds: change it here too.
@@ -40,16 +40,7 @@ impl Others for Cast {
 `;
 /** The kit's example, which has no figures, as the browser gets it, and how large it is packed as a server sends it. */
 async function built(name, change = () => {}) {
-  const game = path.join(at, name), engine = path.join(game, 'engine');
-  const take = (from, to) => { fs.mkdirSync(to, { recursive: true }); for (const f of fs.readdirSync(from)) if (f.endsWith('.blood') && !f.endsWith('_tests.blood')) fs.copyFileSync(path.join(from, f), path.join(to, f)); };
-  for (const p of fs.readdirSync(path.join(REPO, 'packages'))) if (fs.existsSync(path.join(REPO, 'packages', p, 'package.blood'))) take(path.join(REPO, 'packages', p), path.join(engine, p));
-  take(path.join(REPO, 'kit'), path.join(engine, 'kit'));
-  take(path.join(REPO, 'kit/plain'), path.join(engine, 'plain'));
-  take(path.join(REPO, 'figure'), path.join(engine, 'figure'));
-  take(path.join(REPO, 'kit/example/game'), path.join(game, 'game'));
-  fs.copyFileSync(path.join(REPO, 'package.lock'), path.join(game, 'package.lock'));
-  fs.writeFileSync(path.join(game, 'workspace.blood'), `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["game", "engine/*"]\n}\n`);
-  change(engine);
+  const game = kitGame(at, name, change);
   const { bytes, problems } = await build(game);
   assert.deepEqual(problems, []);
   return { bytes, size: zlib.brotliCompressSync(bytes).length };
@@ -61,6 +52,8 @@ test('a game without figures is at most 8 KB larger for them, packed', async (t)
   const as = await built('as-it-is'), none = await built('none', (engine) => { fs.writeFileSync(path.join(engine, 'plain/figures.blood'), NONE); fs.rmSync(path.join(engine, 'plain/crowd.blood')); });      // only figures call the crowds
   t.diagnostic(`with figures=${as.size} without=${none.size} diff=${as.size - none.size} (limit 8192)`);
   assert.ok(!as.bytes.includes('figure_joints'), 'the shaders of figures are in a game that has none');
+  // The same with `G.harms()`: some 20 KB of shaders for things that burn.
+  assert.ok(!as.bytes.includes('harmed_by'), 'the shaders of burnt things are in a game that has none');
   // The start of a table that each decoder of WebP has. Models hold PNG and JPEG alone, so a game that carries one was asked for any format somewhere: 230 KB, packed.
   assert.ok(!as.bytes.includes(Buffer.from([189, 129, 242, 255, 227, 213, 255, 219])), 'a decoder of WebP is in the game, and nothing can use it');
   // The compiler alone makes it some KB more or less, by what it copies into what: 2 KB with Blood 0.0.23, 6 KB with 0.0.26, though the
