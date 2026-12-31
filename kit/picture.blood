@@ -253,6 +253,20 @@ pub struct See {
     pub wide: f32 = 2.8
 }
 
+/// Changes the world on the screen, before words and boxes. Each strength goes from 0 to 1.
+@derive(Copy, Eq, Show)
+pub struct ScreenFilter {
+    pub vignette: f32 = 0.0
+    pub vignette_color: Color = Color {}
+    pub desaturate: f32 = 0.0
+    pub tint_mix: f32 = 0.0
+    pub tint: Color = Color { r: 255, g: 255, b: 255 }
+    /// Amplify dim light and show it in one colour. A white tint gives green night vision.
+    pub night_vision: f32 = 0.0
+    /// Drops on the lens run with picture time. In calm mode they stay still.
+    pub raindrops: f32 = 0.0
+}
+
 pub struct Picture {
     pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
@@ -291,6 +305,7 @@ pub struct Picture {
     /// Darker darks and fuller colours, as in a film: 0 none of it, 1 all. Shade gets darker and bluer with it, dark skin and dark
     /// wood nearly black: so raise `shade` by about 0.1 and take a less blue `sky`.
     pub vivid: f32 = 0.0
+    pub filter: Option<ScreenFilter> = .None
     /// Seconds of the game. The picture's own movements, such as sparks and clouds, go by it.
     pub time: f32 = 0.0
     /// So far one sees before everything has faded into the horizon, metres. Half as far, half the colour is left.
