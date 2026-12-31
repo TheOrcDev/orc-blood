@@ -178,6 +178,19 @@ test('a joint that is torn off, and one that is turned over', () => {
   assert.deepEqual(told(arm(0.4, bend([0, 0, 1], 60)), free('Bend')), [], 'and a wrist may turn');
 });
 
+/** The same figure, but its skin lies in the file a quarter turned and in centimetres, and the matrices of its joints bring it back, as files from elsewhere often have it. */
+function laidOtherwise(bytes) {
+  const b = Buffer.from(bytes), json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString()), bin = 28 + b.readUInt32LE(12), from = (k) => bin + json.bufferViews[json.accessors[k].bufferView].byteOffset;
+  const places = json.meshes[0].primitives[0].attributes.POSITION, binds = json.skins[0].inverseBindMatrices;
+  for (let i = 0, o = from(places); i < json.accessors[places].count; i++, o += 12) { const [x, y, z] = [0, 4, 8].map((k) => b.readFloatLE(o + k)); [z * 100, y * 100, -x * 100].forEach((v, k) => b.writeFloatLE(v, o + k * 4)); }
+  for (let i = 0, o = from(binds); i < json.accessors[binds].count; i++, o += 64) [0, 0, 0.01, 0, 0, 0.01, 0, 0, -0.01, 0, 0, 0].forEach((v, k) => b.writeFloatLE(v, o + k * 4));
+  return b;
+}
+test('how the skin lies in the file makes no difference: neither to what is well nor to what folds', () => {
+  const bend = (most) => (t) => about(1, 0, 0, most * Math.sin(Math.PI * t));
+  for (const [bytes, clips] of [[walk(), [WALK]], [arm(0.4, bend(80)), free('Bend')], [arm(0.24, bend(130), 0.2, 4), free('Bend')]]) assert.deepEqual(told(laidOtherwise(bytes), clips), told(bytes, clips));
+});
+
 test('two parts that have grown together are both named, and not only the joint they hang on', () => {
   const skin = [], triangles = [];
   // a hand that touches a thigh; the hips have a larger share in the skin there than the hand
