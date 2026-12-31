@@ -209,3 +209,16 @@ test "only a finite point and a positive width can open a view" {
     q.see = .Some(See { at: UP })
     assert q.mend(last).is_empty() && q.see.is_some()
 }
+
+test "world bars report the first bad number and drop all bad bars" {
+    let p = Picture.new()
+    let cam = p.camera
+    p.bars.push(WorldBar { at: AHEAD })
+    for bad in [std.f32.INFINITY, std.f32.NAN] {
+        p.bars.push(WorldBar { at: vec3(0.0, 0.0, bad) })
+        p.bars.push(WorldBar { at: AHEAD, wide: bad })
+        p.bars.push(WorldBar { at: AHEAD, high: bad })
+        p.bars.push(WorldBar { at: AHEAD, full: bad })
+    }
+    assert p.mend(cam).contains("Bar 1") && p.bars.len() == 1 && p.mend(cam).is_empty()
+}

@@ -1,0 +1,99 @@
+namespace kit
+
+priv fn wood(season: f32) -> Vec<Shed> { [Shed { at: vec3(0.0, 0.0, -12.0), season }, Shed { at: vec3(14.0, 1.0, -20.0), season }] }
+priv fn autumn(season: f32, time: f32) -> Picture {
+    let p = Picture.new()
+    p.camera = camera(vec3(0.0, 1.7, 0.0), vec3(0.0, 1.7, -10.0), 55.0)
+    p.time = time
+    p.wind = Wind { way: vec3(1.0, 0.0, 0.0), strong: 0.5 }
+    p
+}
+priv const LEAF: Thing = Thing { shape: Shape.Own(1), at: Vec3 { x: 0.0, y: 0.0, z: 0.0 } }
+priv fn slope_at(x: f32, z: f32) -> f32 { 0.2 * x + 0.1 * z }
+priv fn fell(season: f32, time: f32) -> Vec<Thing> { let p = autumn(season, time) ; p.leaves_fall(7, wood(season), LEAF, 300, { (x: f32, z: f32) -> f32 => slope_at(x, z) }) ; p.things.clone() }
+priv fn lay(season: f32, many: u32) -> Vec<Thing> { let p = autumn(season, 3.0) ; p.leaves_lie(7, wood(season), LEAF, many, { (x: f32, z: f32) -> f32 => slope_at(x, z) }) ; p.things.clone() }
+
+test "in summer and in winter nothing falls, in autumn a lot, and never more than asked for" {
+    for season in [0.0f32, 0.3, 0.5, 0.69, 0.98] { assert fell(season, 40.0).is_empty() }
+    let many = fell(0.84, 40.0).len()
+    assert many > 80 && many <= 300
+    assert falling(0.84) == 1.0 && falling(0.74) > 0.0 && falling(0.74) < 1.0
+}
+test "the same moment gives the same leaves, and a moment later they have moved a little" {
+    let (a, b, c) = (fell(0.84, 40.0), fell(0.84, 40.0), fell(0.84, 40.0167))
+    assert a == b && a != c
+    // one step is less than 10 cm for all but those that begin anew
+    let far = 0u32
+    for i in 0..std.num.min(a.len(), c.len()) { if a[i].at.far_from(c[i].at) > 0.1 { far += 1 } }
+    assert far * 20 < a.len().to_u32() + 20
+}
+test "a leaf comes down to the ground of the game and no further" {
+    let low = 0u32
+    for k in 0..12u32 { for t in fell(0.84, 40.0 + k.to_f32() * 1.7) {
+        let over = t.at.y - slope_at(t.at.x, t.at.z)
+        assert over > 0.0 && over < 16.0 && !t.casts
+        if over < 0.02 { low += 1 }
+    } }
+    // some lie, and most are still on their way
+    assert low > 20
+}
+test "the carpet grows through autumn, lies along the slope and rots away in spring" {
+    assert lay(0.5, 500).is_empty() && lay(0.70, 500).is_empty()
+    let (some, more) = (lay(0.80, 500).len(), lay(0.95, 500).len())
+    assert some > 0 && more > some && lay(0.25, 500).len() < more && lay(0.37, 500).is_empty()
+    assert lay(0.95, 40).len() == 40
+    for t in lay(0.95, 500) {
+        assert (t.at.y - slope_at(t.at.x, t.at.z)).abs() < 0.085
+        let up = t.turn.apply(UP)
+        let slope = vec3(-0.2, 1.0, -0.1).unit()
+        assert up.dot(slope) > 0.999
+    }
+}
+/// One oak in a meadow: how many leaves are in the air, and how many patches lie.
+priv fn alone(rich: f32) -> (u64, u64) {
+    let trees = [Shed { at: vec3(0.0, 0.0, -12.0), reach: 6.6, season: 0.86, rich }]
+    let (air, ground) = (autumn(0.86, 40.0), autumn(0.86, 40.0))
+    air.leaves_fall(7, trees, LEAF, 2000, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    ground.leaves_lie(7, trees, LEAF, 2000, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    (air.things.len(), ground.things.len())
+}
+test "a tree that stands alone may shed richly, and one that says nothing sheds as in a wood" {
+    let (air, ground) = alone(1.0)
+    let (much, thick) = alone(6.0)
+    assert air > 30 && ground > 20
+    assert much > air * 4 && much <= 2000
+    // up to four times: at the edge, where it is thin, a layer that has just begun is a whole patch in both
+    assert thick * 2 > ground * 5 && thick <= ground * 4
+    assert alone(0.0) == (0, 0) && alone(std.f32.NAN) == alone(1.0)
+    assert alone(-3.0) == (0, 0) && alone(20.0) == alone(500.0)
+    let trees = wood(0.84)
+    for t in trees { assert t.rich == 1.0 }
+}
+/// The patches near a tree of a wood at x = 0 that has another one beside it.
+priv fn beside(rich: f32, x: f32) -> u64 {
+    let p = autumn(0.95, 3.0)
+    let trees = [Shed { at: vec3(0.0, 0.0, -12.0), season: 0.95 }, Shed { at: vec3(x, 0.0, -12.0), season: 0.95, rich }]
+    p.leaves_lie(7, trees, LEAF, 2000, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    let n = 0u64
+    for t in p.things { if t.at.x < 1.0 { n += 1 } }
+    n
+}
+test "a rich tree lays its carpet as far as its own leaves go, and one that sheds nothing lays none" {
+    // the other one's last leaves just reach the place that is counted
+    let (none, wood, rich) = (beside(0.0, 10.0), beside(1.0, 10.0), beside(12.0, 10.0))
+    assert none > 20 && wood >= none && rich >= wood && rich < none * 2
+    assert beside(0.0, 0.0) == beside(0.0, 500.0)
+}
+test "however many trees and however rich, never more leaves than asked for" {
+    let p = autumn(0.84, 40.0)
+    p.wind = Wind { strong: 0.0 }
+    p.leaves_fall(7, [Shed { at: vec3(k.to_f32() * 0.5 - 5.0, 0.0, -12.0), season: 0.84, rich: 20.0 } for k in 0..20u32], LEAF, 100, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    assert p.things.len() > 50 && p.things.len() <= 100
+}
+test "nonsense makes no leaves" {
+    let p = autumn(0.84, 40.0)
+    p.leaves_fall(1, [Shed { at: vec3(std.f32.NAN, 0.0, 0.0), season: 0.84 }], LEAF, 300, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    p.leaves_lie(1, [Shed { at: vec3(std.f32.NAN, 0.0, 0.0), season: 0.84 }], LEAF, 300, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    p.leaves_fall(1, [], LEAF, 300, { (_x: f32, _z: f32) -> f32 => 0.0 })
+    assert p.things.is_empty() && falling(std.f32.NAN) == 0.0 && lying(std.f32.INFINITY) == 0.0
+}

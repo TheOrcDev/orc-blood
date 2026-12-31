@@ -450,3 +450,140 @@ test "shots: for a player who wants less motion each shot stands still and every
     }
     assert !d.active()
 }
+
+test "shots: a look turns right and up within limits and lands with the camera" {
+    let d = shots()
+    let home = camera(Vec3 {}, AHEAD, 50.0)
+    let ride = shot_cut("ride", Vec3 {}, AHEAD, 50.0, 4)
+    ride.look_yaw_limit = 0.4
+    ride.look_tilt_limit = 0.2
+    d.play([ride])
+    assert d.step_looking(home, Vec3 {}, 2.0, 1.0)
+    let end = d.seen(home, 1.0, false)
+    assert near(end.ahead.x, 0.4f32.sin() * 0.2f32.cos()) && near(end.ahead.y, 0.2f32.sin())
+    assert near(d.seen(home, 0.5, false).ahead.y, 0.1f32.sin())
+    assert near3(d.seen(home, 0.0, true).ahead, end.ahead)
+    assert d.step_looking(home, Vec3 {}, std.f32.NAN, std.f32.INFINITY)
+    assert near3(d.seen(home, 1.0, false).ahead, end.ahead)
+    d.skip(4)
+    for i in 1..=4u32 {
+        let _ = d.step(home, Vec3 {})
+        assert near(d.seen(home, 1.0, false).ahead.y, (0.2 - 0.05 * i.to_f32()).sin())
+        assert d.seen(home, 0.5, true) == home
+    }
+    assert !d.active() && near3(d.seen(home, 1.0, false).ahead, home.ahead)
+}
+
+test "shots: a glide eases a look into tighter limits, whether queued or played" {
+    let cam = camera(Vec3 {}, AHEAD, 50.0)
+    for how in 0..3u32 {
+        let d = shots()
+        let left = shot_cut("left", Vec3 {}, AHEAD, 50.0, 1)
+        left.look_yaw_limit = 1.0
+        let straight = shot_cut("ahead", Vec3 {}, AHEAD, 50.0, 40)
+        straight.glide_in = 30
+        straight.look_yaw_limit = if how == 0 { 0.0 } else { 0.1 }
+        if how == 0 { d.play([left, straight.clone()]) } else { d.play([left]) }
+        assert d.step_looking(cam, Vec3 {}, -0.9, 0.0)
+        let last = d.seen(cam, 1.0, false).ahead
+        assert near(last.x, -0.9f32.sin())
+        if how == 1 { d.push(straight.clone()) }
+        if how == 2 { d.play([straight.clone()]) }
+        for _ in 0..30u32 {
+            assert d.step(cam, Vec3 {})
+            let now = d.seen(cam, 1.0, false).ahead
+            assert near3(d.seen(cam, 0.0, false).ahead, last)
+            assert now.far_from(last) < 0.031
+            last = now
+        }
+        assert near(last.x, -straight.look_yaw_limit.sin())
+    }
+}
+
+test "shots: locked axes ignore all input and keep the exact path" {
+    let a = shots()
+    let b = shots()
+    let cam = camera(RIGHT, Vec3 {}, 44.0)
+    let sh = shot_glide("go", shot_key(0, UP, AHEAD, 52.0), shot_key(5, RIGHT, AHEAD, 47.0), 5)
+    a.play([sh.clone()])
+    b.play([Shot { look_yaw_limit: std.f32.NAN, look_tilt_limit: std.f32.INFINITY, ..sh }])
+    for _ in 0..7u32 {
+        assert a.step(cam, UP) == b.step_looking(cam, UP, 1.0, -0.5)
+        for k in [0.0f32, 0.5, 1.0] { assert a.seen(cam, k, false) == b.seen(cam, k, false) }
+    }
+}
+
+test "shots: chase updates the pose between steps and skips back to a moving game" {
+    let d = shots()
+    let hero = RIGHT.times(8.0)
+    let cam = camera(hero.plus(UP), hero.plus(AHEAD), 50.0)
+    d.chase("run", Vec3 {}, AHEAD, 38.0, 20)
+    assert d.holding() && d.name() == "run"
+    d.chase("run", RIGHT.times(2.0), RIGHT, 42.0, 20)
+    let last = d.seen(cam, 1.0, false)
+    assert near3(last.ahead, RIGHT.times(-1.0))
+    assert near3(d.seen(cam, 0.5, false).at, RIGHT)
+    assert near3(d.seen(cam, 0.0, true).at, last.at)
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    d.chase("bad", bad, UP, 50.0, 2)
+    d.chase("bad", UP, bad, 50.0, 2)
+    d.chase("bad", UP, RIGHT, std.f32.INFINITY, 2)
+    assert d.seen(cam, 1.0, false) == last
+    d.skip(20)
+    assert d.step(cam, hero) && d.gliding()
+    assert near3(d.seen(cam, 0.0, false).at, last.at)
+    for _ in 1..20u32 { let _ = d.step(cam, hero) }
+    assert !d.active() && near3(d.seen(cam, 1.0, false).at, cam.at)
+}
+
+test "shots: looking aside from a camera that looks down keeps the horizon level" {
+    let d = shots()
+    let down = shot_cut("down", vec3(0.0, 5.77, 0.0), vec3(0.0, 0.0, -10.0), 50.0, 60)
+    down.look_yaw_limit = 1.0
+    d.play([down.clone()])
+    let cam = camera(UP, AHEAD, 50.0)
+    assert d.step_looking(cam, Vec3 {}, 0.87, 0.0)
+    let c = d.seen(cam, 1.0, false)
+    assert c.ahead.x > 0.7 && near(c.right().y, 0.0) && near(c.up.dot(c.ahead), 0.0) && near(c.up.length(), 1.0)
+}
+
+test "shots: limits as large as you like stay a look, and never turn the picture over" {
+    let d = shots()
+    let wide = shot_cut("wide", Vec3 {}, AHEAD, 50.0, 60)
+    wide.look_yaw_limit = 1000000000.0
+    wide.look_tilt_limit = 1000000000.0
+    d.play([wide.clone()])
+    let cam = camera(Vec3 {}, AHEAD, 50.0)
+    for _ in 0..9u32 { assert d.step_looking(cam, Vec3 {}, 100000000.0, 100000000.0) }
+    let c = d.seen(cam, 0.5, false)
+    assert c.ahead.is_finite() && c.up.is_finite() && c.up.y > 0.0
+}
+
+test "shots: a chase that nobody goes on with glides back by itself over its landing steps" {
+    let cam = camera(RIGHT.times(5.0), RIGHT.times(5.0).plus(AHEAD), 50.0)
+    for land in [0u32, 6] {
+        let d = shots()
+        for i in 0..9u32 {
+            // a game that calls both keeps its chase
+            if i % 3 == 2 { assert d.step(cam, Vec3 {}) && d.holding() }
+            d.chase("run", RIGHT.times(i.to_f32()), AHEAD, 40.0, land)
+        }
+        assert d.step(cam, Vec3 {}) && d.holding()
+        for _ in 0..land { assert d.step(cam, Vec3 {}) == d.gliding() }
+        let _ = d.step(cam, Vec3 {})
+        assert !d.active() && !d.holding() && d.seen(cam, 1.0, false) == cam
+    }
+}
+
+test "shots: a glide right after a chase begins at the game's camera of now" {
+    let d = shots()
+    let _ = d.step(camera(UP, AHEAD, 50.0), Vec3 {})
+    d.chase("run", RIGHT, AHEAD, 40.0, 0)
+    d.skip(0)
+    let now = camera(RIGHT.times(40.0), RIGHT.times(40.0).plus(AHEAD), 50.0)
+    let next = shot_cut("next", RIGHT.times(41.0), RIGHT.times(41.0).plus(AHEAD), 50.0, 40)
+    next.glide_in = 20
+    d.play([next.clone()])
+    let _ = d.step(now, Vec3 {})
+    assert near3(d.seen(now, 0.0, false).at, now.at)
+}
