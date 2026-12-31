@@ -9,12 +9,13 @@ import { wholeGame } from './aside.mjs';
 import { nap, patiently, remove } from './move.mjs';
 import { mayWrite, tell } from './say.mjs';
 
-/** What a file says, or null when there is none. On a disk without links one may be there a moment before its text: that is waited for. */
-const read = (file) => {
-  for (const end = Date.now() + 1000; ;) {
+/** What a file says, or null when there is none. On a disk without links one may be there a moment before its text, or with
+ *  half of the number that it begins with: that is waited for, `ms` at the most. */
+const read = (file, ms = 500) => {
+  for (const end = Date.now() + ms; ;) {
     let text;
     try { text = patiently(() => fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-    if (text !== '' || Date.now() >= end) return text;
+    if (/^\d+ /.test(text) || Date.now() >= end) return text;
     nap(5);
   }
 };
@@ -55,7 +56,7 @@ export async function inLine(folder, name, work) {
   let mine, me;
   do { mine = String(Number(tickets().at(-1) ?? 0) + 1); me = `${process.pid} ${mine} ${name}`; } while (!claim(path.join(line, mine), me));
   const ticket = path.join(line, mine);
-  const leave = () => { remove(ticket); if (read(works) === me) remove(works); };
+  const leave = () => { remove(ticket); if (read(works, 0) === me) remove(works); };      // whoever ends waits for nobody
   let first = null;
   const end = (code) => () => { const f = first; first = null; if (f) f(); else { leave(); process.exit(code); } };
   const on = { exit: leave, SIGINT: end(130), SIGTERM: end(143), SIGBREAK: end(149) };      // the last one comes only on Windows: Ctrl+Break, and what other programs send there
