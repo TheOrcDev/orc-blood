@@ -1248,9 +1248,9 @@ let ragged = wide * 0.55 + mid * 0.30 + small * 0.15 - 0.5;
 if (w.much.x > 0.0) {
 var far = 0.0;
 var climbs = 0.0;
-if (w.start.w > 0.0001) {
+if (w.start.w != 0.0) {
 let way = here - w.start.xyz;
-far = length(way) / w.start.w;
+far = length(way) / max(w.start.w, 0.0001);
 climbs = max(dot(way, up), 0.0) / max(length(way), 0.001);
 }
 var b = w.much.x * 1.9 - 0.2 - far * (1.0 - 0.32 * climbs) - ragged * 1.05 - 3.0 * (1.0 - smoothstep(0.0, 0.05, w.much.x));
