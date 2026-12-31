@@ -74,3 +74,70 @@ test "a camera glides from the middle to beside it" {
     let (a, b) = (camera(from, to, 50.0), camera_beside(from, to, 50.0, 0.5))
     assert a.placed(1.78) == a && a.mix(b, 0.0).aside == 0.0 && near(a.mix(b, 0.5).aside, 0.25) && a.mix(b, 1.0).aside == 0.5
 }
+
+test "room lift moves above a shoulder, ducks under a ceiling and eases back out" {
+    let wall = block(vec3(0.0, 2.0, 0.95), vec3(6.0, 4.0, 0.2))
+    let roof = block(vec3(0.0, 2.4, 0.0), vec3(8.0, 0.4, 8.0))
+    let f = follow(Vec3 {}, [wall])
+    let base = f.seen(1.0)
+    f.lift = 1.5
+    f.jump_to(Vec3 {}, [wall])
+    let raised = f.seen(0.0)
+    assert raised == f.seen(1.0) && raised.at.x > 0.2 && raised.at.y > base.at.y + 1.0
+    assert raised.ahead.y < -0.8 && free_of(raised, [wall])
+    f.step(Vec3 {}, 0.0, 0.0, [wall, roof])
+    let low = f.seen(1.0)
+    assert low.at.y <= 1.951 && low.at.y > base.at.y && free_of(low, [wall, roof])
+    f.step(Vec3 {}, 0.0, 0.0, [wall])
+    assert f.seen(1.0).at.y > low.at.y && f.seen(1.0).at.y < raised.at.y
+    for _ in 0..160u32 { f.step(Vec3 {}, 0.0, 0.0, []) }
+    assert near3(f.seen(1.0).at, follow(Vec3 {}, []).seen(1.0).at)
+    for lift in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        f.lift = lift
+        f.jump_to(Vec3 {}, [wall])
+        assert f.seen(1.0) == base
+    }
+    f.lift = 1.0e20
+    f.jump_to(Vec3 {}, [wall, roof])
+    assert free_of(f.seen(1.0), [wall, roof])
+}
+
+test "room lift keeps the hero in view with little headroom and passes a pillar gently" {
+    let wall = block(vec3(0.0, 2.0, 0.95), vec3(10.0, 4.0, 0.2))
+    let roof = block(UP.times(2.8), vec3(10.0, 0.4, 10.0))
+    let pillar = block(vec3(0.0, 1.0, 0.56), vec3(0.28, 2.0, 0.3))
+    let level = [wall, roof, pillar]
+    let start = RIGHT.times(-2.0)
+    let plain = follow(start, level)
+    let f = plain
+    f.lift = 6.0
+    f.jump_to(start, level)
+    let c = f.seen(1.0)
+    assert c.at.y > 2.3 && c.ahead.dot(start.plus(UP).minus(c.at).unit()) > degrees(25.0).cos()
+    for k in 0..100u32 {
+        let feet = start.plus(RIGHT.times(k.to_f32() * 0.04))
+        plain.step(feet, 0.0, 0.0, level)
+        f.step(feet, 0.0, 0.0, level)
+        let now = f.seen(1.0)
+        let step = plain.seen(1.0).at.far_from(plain.seen(0.0).at)
+        assert now.at.far_from(f.seen(0.0).at) <= step + 0.25
+        assert now.ahead.dot(f.seen(0.0).ahead) >= 0.06f32.cos()
+        assert free_of(now, level) && can_see(f.aim, now.at, level)
+    }
+}
+
+test "room lift keeps the horizon upright through a quick look down" {
+    let wall = block(vec3(0.0, 1.45, 1.6), vec3(3.0, 2.9, 0.2))
+    let roof = block(vec3(0.0, 3.0, 0.0), vec3(3.0, 0.2, 3.0))
+    for (start, drop, count) in [(-0.35f32, 0.95f32, 6u32), (0.0, 0.8, 8), (0.5, 1.8, 12)] {
+        let f = follow(Vec3 {}, [wall, roof])
+        f.tilt = start
+        f.lift = 1.5
+        f.jump_to(Vec3 {}, [wall, roof])
+        assert f.seen(1.0).ahead.y < way_of(0.0, start).y
+        for _ in 0..count {
+            f.step(Vec3 {}, 0.0, -drop / count.to_f32(), [wall, roof])
+            assert f.seen(1.0).right().x > 0.0
+        }
+    }
+}

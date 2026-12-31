@@ -1175,6 +1175,9 @@ test "inspect capture is opt-in, byte-identical on commands, read-only, retains 
     assert text1.contains("\"thingCount\":2") && text1.contains("\"lampCount\":143") && text1.contains("\"lampCap\":4") && text1.contains("\"lampsTruncated\":true")
     assert text1.contains("\"shadowSlot\":0") && text1.contains("\"shadowSlot\":1") && text1.contains("\"casts\":true,\"priority\":true,\"selected\":true,\"rejected\":false,\"shadowSlot\":null")
     assert text1.contains("\"solidCount\":4") && text1.contains("\"form\":\"capsule\"") && text1.contains("\"topTriangles\":[")
+    // Light and air are told as the game set them, here all as they come.
+    let plain_look = kit.Picture.new()
+    assert text1.contains("\"look\":{\"sun\":[") && text1.contains("\"sunColor\":\"${plain_look.sun_color.hex()}\",\"sky\":\"${plain_look.sky.hex()}\",\"horizon\":\"${plain_look.horizon.hex()}\"") && text1.contains("\"vivid\":0") && text1.contains("\"painted\":false")
     // Disarming clears cached JSON.
     assert inspect<InspectGame>(h2, 0, mut buf) == 0
     assert inspect<InspectGame>(h2, 2, mut buf) == 0

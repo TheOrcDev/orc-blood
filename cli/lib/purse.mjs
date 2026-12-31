@@ -36,8 +36,6 @@ const read = (file) => {
 export const DAY = 1;
 /** Millionths of a dollar, one at least: nothing that costs is counted as nothing. What is a hair above a whole one only by rounding is that one. */
 const millionths = (dollars) => (dollars > 0 ? Math.max(1, Math.ceil(dollars * 1e6 - 1e-6)) : 0);
-/** So many of the last files stay. */
-const KEEP = 40;
 
 export class Purse {
   constructor(folder = voicesFolder(), clock = Date.now) { this.folder = folder; this.clock = clock; }
@@ -49,7 +47,7 @@ export class Purse {
   last(day = this.today()) {
     let names;
     try { names = fs.readdirSync(day); } catch (e) { if (e.code === 'ENOENT') return { n: 0, sum: 0 }; throw e; }
-    const n = Math.max(0, ...names.filter((f) => /^\d+$/.test(f)).map(Number));
+    const n = names.filter((f) => /^\d+$/.test(f)).reduce((a, f) => Math.max(a, Number(f)), 0);
     if (!n) return { n, sum: 0 };
     const { sum } = read(path.join(day, String(n))) ?? {};
     if (!(Number.isSafeInteger(sum) && sum >= 0)) throw Error('the book can\'t be read');
@@ -64,7 +62,7 @@ export class Purse {
       const day = this.today(), { n, sum } = this.last(day);
       if (sum + more > most) return false;
       if (!put(path.join(day, String(n + 1)), JSON.stringify({ sum: sum + more }), true)) continue;
-      if (n > KEEP) fs.rmSync(path.join(day, String(n - KEEP)), { force: true });
+      // None of them is ever taken away: a program that looked in earlier would find its number free again, and what it books there counts nowhere
       return true;
     }
     return false;
