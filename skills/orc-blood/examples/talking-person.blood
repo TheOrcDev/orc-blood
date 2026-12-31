@@ -195,6 +195,7 @@ fn words(mut w: kit.Words, g: Play) {
         // in the sky, clear of the boat that rows away
         w.text(.Middle, 0.0, -34.0, 10.0, WHITE, "There is soup.")
         w.text(.Middle, 0.0, -24.0, 4.5, WHITE, "R to stand on the jetty again")
+        w.tap(.Middle, 0.0, -24.0, 90.0, 8.5, AGAIN, "Stand on the jetty again")
         return
     }
     let her = if g.runa.waiting() { ". . ." } else { g.her.clone() }
