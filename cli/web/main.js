@@ -9,9 +9,11 @@ import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
 import { Keeper } from './saves.js';
 import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
+import { asking } from './voice.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
 import { isLink, makeLink, readLink } from './link.js';
+import { cannotDraw } from './cannot.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
@@ -95,9 +97,10 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const no = (text) => Object.assign(new Error(text), { kind: 'card' });
   beside = false;
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
-  if (!navigator.gpu) throw no('This browser can’t draw the game: it has no WebGPU. Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.');
+  const { userAgent: ua, maxTouchPoints: touch } = navigator;
+  if (!navigator.gpu) throw no(cannotDraw({ ua, touch }));
   const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
-  if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
+  if (!adapter) throw no(cannotDraw({ ua, touch, none: false }));
   const wantPrices = tool && params.has('prices');
   let device;
   if (wantPrices && adapter.features.has('timestamp-query')) {
@@ -110,7 +113,9 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
   // Named scenes are only open to orc tools (Stage) and orc open; published pages ignore ?scene= even with ?tool.
   const scene = dev ? (params.get('scene') || null) : null;
-  const anew = () => new Game(module, { seed, level, scene });
+  // Online nobody speaks for a game's people yet, and they say their written lines. The tools never ask anybody.
+  const token = dev && !tool ? document.querySelector('meta[name="orc-voice"]')?.content : null;
+  const anew = () => new Game(module, { seed, level, scene, voice: token ? asking(token) : dev ? 'pretend' : 'none' });
   let game = anew();
   // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
   const { saves, link } = game.about;
