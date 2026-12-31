@@ -1,0 +1,27 @@
+namespace plain
+
+test "room focus starts on demand, survives a resize and leaves no passes when off" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = lit_room()
+    let clear = of(painted(mut p, q, 640, 360), OP_PASS_IS).len()
+    assert p.focus_size == (0u32, 0u32)
+    q.focus = 0.46
+    let first = painted(mut p, q, 640, 360)
+    assert of(first, OP_PASS_IS).len() == clear + 3
+    assert p.focus_size == (320u32, 180u32)
+    let again = painted(mut p, q, 640, 360)
+    for c in again {
+        if c.code == 4 { assert c.words[0] != FAR && c.words[0] != SOFT }
+    }
+    q.focus = 0.0
+    assert of(painted(mut p, q, 640, 360), OP_PASS_IS).len() == clear
+    let wide = of(painted(mut p, q, 901, 801), OP_PASS_IS).len()
+    q.focus = 0.46
+    assert of(painted(mut p, q, 901, 801), OP_PASS_IS).len() == wide + 4
+    assert p.focus_size == (451u32, 401u32)
+    assert p.wrong.is_empty()
+    q.focus = std.f32.NAN
+    p.paint(q, 640, 360)
+    assert p.wrong.contains("focus")
+}

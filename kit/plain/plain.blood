@@ -132,6 +132,7 @@ struct Painter {
     targets: Vec<Target> = []
     screens_ready: bool = false
     beam_room: BeamRoom = BeamRoom {}
+    focus_size: (u32, u32)
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
     wear_room: WearRoom = WearRoom {}
@@ -196,7 +197,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), focus_size: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -675,7 +676,13 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, p.laid_floats(picture.pictured))
     let beams = has_beams(picture)
     p.fit_beams(beams)
-    let _ = put(mut frame, beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level }))
+    if !picture.focus.is_finite() || picture.focus < 0.0 {
+        p.says("Give the picture's focus a distance in metres, or 0 to keep everything sharp.")
+        return
+    }
+    let air = beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level })
+    air[3] = picture.focus
+    let _ = put(mut frame, air)
     let focus = opening(picture)
     let _ = put(mut frame, focus)
     let _ = put(mut frame, wind_floats(picture))
@@ -895,6 +902,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         if sparks > 0 { p.out.use_pipeline(PIPELINES + SPARK) ; p.out.draw(6, sparks, 0, smoke) }
         p.out.end_pass()
     }
+
+    if picture.focus > 0.0 { p.focus_room() }
 
     // without glow one empty step is enough, so that there is nothing left of the picture before
     let glows = if picture.bloom > 0.0 { p.glows } else { 1 }
