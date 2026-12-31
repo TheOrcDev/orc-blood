@@ -74,9 +74,19 @@ priv fn cats_rump(r: Rig, w: Way, stride: f32, sink: f32, pace: f32) -> f32 {
 priv fn goes_like_a_cat(r: Rig, name: str, gait: Gait) fails { Error } {
     if r.pairs != 2 || r.upright { fail beyond("$name goes like .Cat, and that is for four legs under a level back") }
     if gait == .Gallop { fail beyond("$name goes like .Cat, which has a .Walk and a .Trot: take `like` out for a .Gallop") }
+    // behind and in front a left and a right one: two or three legs far enough apart count as two pairs, too
+    let (legs, placed): (u64, Vec<u64>) = (0, Vec.filled<u64>(4, 0))
     for l in r.rows {
         if l.does != .Leg { continue }
-        if l.line.len() != 4 || l.line[2].y - l.line[3].y < (l.line[3].z - l.line[2].z).abs() { fail beyond("$name goes like .Cat, and its leg ${l.name} doesn't: that needs four points, the third one above the paw and not flat behind it") }
+        legs += 1
+        if l.side != 0.0 && l.pair < 2 { placed[l.pair * 2 + (if l.side < 0.0 { 1 } else { 0 })] += 1 }
+    }
+    if legs != 4 || (placed.any { n => n != 1 }) { fail beyond("$name goes like .Cat, and that is for four legs, behind and in front a left and a right one") }
+    for l in r.rows {
+        if l.does != .Leg { continue }
+        let stands = false
+        if l.line.len() == 4 { let foot = l.line[2].sub(l.line[3]) ; stands = foot.y > std.f32.sqrt(foot.x * foot.x + foot.z * foot.z) }
+        if !stands { fail beyond("$name goes like .Cat, and its leg ${l.name} doesn't: that needs four points, the third one above the paw and not flat behind or beside it") }
     }
 }
 
