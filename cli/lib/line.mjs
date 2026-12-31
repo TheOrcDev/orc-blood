@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { wholeGame } from './aside.mjs';
 import { nap, patiently, remove } from './move.mjs';
-import { mayWrite, tell } from './say.mjs';
+import { mayWrite, noLink, tell } from './say.mjs';
 
 /** What a file says, or null when there is none. On a disk without links one may be there a moment before its text, or with
  *  half of the number that it begins with: that is waited for, `ms` at the most. */
@@ -51,6 +51,7 @@ const clear = (file) => {
  *  hands over is called at the first Ctrl+C or kill instead of the end, to save what is there. The second one ends at once. */
 export async function inLine(folder, name, work) {
   const line = path.join(folder, '.orc/line'), works = path.join(line, 'works');
+  noLink(folder, works);
   mayWrite(line);
   const tickets = () => fs.readdirSync(line).filter((f) => /^\d+$/.test(f)).sort((a, b) => a - b);
   let mine, me;

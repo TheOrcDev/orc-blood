@@ -1,5 +1,5 @@
 /// Things to which something has happened (kit.Harm). They are drawn once more apart from all others, with shaders of their own. A game that
-/// uses them says so in `harms`: without that the compiler leaves these shaders out, and every picture has the commands it always had.
+/// uses them says so in `harms`: without that the compiler leaves all of this out, for every way into it asks `G.harms()` (`paint_game` in plain.blood).
 namespace plain
 
 /// The first is made at once, for what the game's first picture shows harmed. The second is made beside the game, and until it is there the
@@ -16,12 +16,15 @@ priv const TABLE_SIDE: u32 = 256
 /// One sided, both sides; the same two for the mirror and the other cameras.
 priv const HARM_PIPELINES: u32 = 180
 priv const HARM_BYTES: u32 = 48
-/// More than this many parts of harmed things are drawn as they were made.
+/// So many rows there are, and the first is empty. What comes after them is drawn as it was made, and the game goes on.
 priv const MOST_HARMED: u32 = 4096
 
 struct HarmRoom {
-    /// The shader. Empty in a game that doesn't say `harms`.
+    /// The shader, and the usual one that draws harmed things until it is there. Both empty in a game that doesn't say `harms`.
     text: str = ""
+    thing: str = ""
+    /// How the materials of the model that comes next take harm: what has no pictures, then each material.
+    names: Vec<u32> = []
     /// Whether the game has shown its first picture.
     opened: bool = false
     /// A bit for each of its four pipelines: those that are made, and those of them that were made at once.
@@ -39,14 +42,36 @@ struct HarmRoom {
 priv const TUSK: u32 = 40
 /// How a material takes harm, by its name. Hide and tusk have no pattern of their own, and burn unlike wood.
 fn harm_stuff(name: str) -> u32 {
-    let low = ""
-    for c in name.chars() { std.text.push_scalar(mut low, if c >= 65 && c <= 90 { c + 32 } else { c }) }
-    for word in ["hide", "leather", "skin", "fur", "rope", "cord"] { if low.contains(word) { return kit.Stuff.Cloth.code() } }
-    for word in ["tusk", "bone", "horn", "ivory", "antler"] { if low.contains(word) { return TUSK } }
-    for word in ["reed", "straw", "thatch"] { if low.contains(word) { return kit.Stuff.Leaves.code() } }
+    // not anywhere in a word: there is a horn in hawthorn_wood, fur in furniture and a cord in a record
+    let words = words_of(name)
+    if has_one(words, ["hide", "leather", "skin", "fur", "rope", "cord"]) || ends_in(words, ["hide", "leather", "skin"]) { return kit.Stuff.Cloth.code() }
+    if has_one(words, ["tusk", "bone", "horn", "ivory", "antler", "whalebone", "jawbone", "backbone", "oxhorn", "bullhorn"]) || ends_in(words, ["tusk"]) { return TUSK }
+    if has_one(words, ["reed", "straw", "thatch"]) { return kit.Stuff.Leaves.code() }
     // it was in the fire once already
-    for word in ["clay", "pottery", "granite"] { if low.contains(word) { return kit.Stuff.Stone.code() } }
+    if has_one(words, ["clay", "pottery", "granite"]) { return kit.Stuff.Stone.code() }
     kit.Stuff.from_name(name).code()
+}
+/// `OxHide.002` is ox and hide.
+priv fn words_of(name: str) -> Vec<str> {
+    let (all, one, small) = (Vec.new<str>(), "", false)
+    for c in name.chars() {
+        let big = c >= 65 && c <= 90
+        let letter = big || (c >= 97 && c <= 122)
+        if (!letter || (big && small)) && !one.is_empty() { all.push(one.clone()) ; one = "" }
+        if letter { std.text.push_scalar(mut one, if big { c + 32 } else { c }) }
+        small = letter && !big
+    }
+    if !one.is_empty() { all.push(one) }
+    all
+}
+/// `cowhide`, `sheepskins`: endings that no other word has.
+priv fn ends_in(words: [str], of: [str]) -> bool {
+    for w in words { for o in of { if w.ends_with(o) || w.ends_with("${o}s") { return true } } }
+    false
+}
+priv fn has_one(words: [str], of: [str]) -> bool {
+    for w in words { for o in of { if w == o || w == "${o}s" { return true } } }
+    false
 }
 
 /// The same for what a model has without pictures, which is one piece whatever its materials are: what all their names say, or nothing.
@@ -64,7 +89,12 @@ fn harm_plain(m: model.Model) -> u32 {
 priv const ROW_AT: str = "select(vec2f(paint.a, shine.a), surface.xy, plain);"
 priv const ROW_OFF: str = "select(vec2f(paint.a, shine.a), vec2f(surface.x - 2.0 * floor(surface.x * 0.5), surface.y), plain);"
 /// The usual shader of things. In a game with harm it takes the row off the roughness, too: it draws what is harmed until the other one is there.
-fn Painter.thing_text(p: Painter) -> str { if p.harm_room.text.is_empty() { THING_WGSL.clone() } else { THING_WGSL.replace(ROW_AT, ROW_OFF) } }
+fn Painter.thing_text(p: Painter) -> str { if p.harm_room.thing.is_empty() { THING_WGSL.clone() } else { p.harm_room.thing.clone() } }
+/// Before `Painter.model` gets the same one.
+fn Painter.harm_names(mut p: Painter, m: model.Model) {
+    p.harm_room.names = [harm_plain(m)]
+    for of in m.materials { p.harm_room.names.push(harm_stuff(of.name)) }
+}
 /// thing.wgsl with the layer in it. Each place that is changed is there once: harm_tests.blood looks.
 priv const HARM_CHANGES: [(str, str); 5] = [
     ("// mask varying", "@location(13) @interpolate(flat) harm: u32,"),
@@ -118,7 +148,7 @@ fn harm_meanwhile() -> str {
     "$line\n"
 }
 /// For a game that says `harms`, once, before its first picture.
-fn Painter.has_harms(mut p: Painter) { p.harm_room.text = "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$HARM_WGSL${harm_shader()}" }
+fn Painter.has_harms(mut p: Painter) { p.harm_room.text = "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$HARM_WGSL${harm_shader()}" ; p.harm_room.thing = THING_WGSL.replace(ROW_AT, ROW_OFF) }
 /// All that may be needed soon, by what has come so far.
 fn Painter.harm_ahead(p: Painter, alone: bool) -> u32 {
     let all = 0u32
@@ -190,12 +220,17 @@ fn harm_bytes(mut b: std.bytes.Bytes, t: kit.Thing, stuff: u32) -> bool {
     if !w.is_finite() { return false }
     put(mut b, [
         w.burnt.clamp(0.0, 1.0), w.embers.clamp(0.0, 1.0), w.wet.clamp(0.0, 1.0), w.frost.clamp(0.0, 1.0),
-        w.from.x, w.from.y, w.from.z, w.reach.max(0.0),
+        w.from.x, w.from.y, w.from.z, w.reach.max(-1.0),
         (if stuff > 0 { stuff } else { look_of(t) }).to_f32(), (t.seed % 1024).to_f32(), 0.0, 0.0,
     ])
 }
 /// Glass, cutouts and leaves with a year have shaders of their own.
 fn Painter.takes_harm(p: Painter, mesh: u64) -> bool { !p.glassy[mesh] && p.cuts[mesh].is_none() && !p.leafy[mesh] }
+/// `draw_things` where some are harmed.
+fn Painter.light_harmed(mut p: Painter, draws: [Draw], pass: u32, frame: u32, harm: u32) {
+    let last = 0u32
+    for d in draws { last = if d.harmed { p.draw_harmed(d, pass == THING_ALONE, frame, harm) } else { p.draw_thing(d, pass, last) } }
+}
 /// One draw with the rows beside the frame: `harm` is the group that has both. The next one gets the frame alone back.
 fn Painter.draw_harmed(mut p: Painter, d: Draw, alone: bool, frame: u32, harm: u32) -> u32 {
     let m = d.mesh.to_u64()

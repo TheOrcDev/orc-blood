@@ -216,6 +216,7 @@ tap CORNER X Y W H ACTION what it does, to the end of the line
 The built-in browser runner sees to this by itself, and a game isn't told of it:
 
 - The picture has the size of its place on the page. It goes on behind a notch and the home bar, and words at an edge move in by as much; words fixed to a middle stay over the same point of the picture. In a game with `mouse` `point` or with `touch` the whole picture lies clear of them, so `point_x`, `point_y` and the words keep one measure.
+- A browser that has WebGPU and gives no graphics card is asked again for about five seconds before `orc_new` is called at all. Then the page says what it found, and loads itself once more after two minutes.
 - When the graphics card is lost, or the game ends in a trap or a problem after its first step, a published page calls `orc_new` again and gives the new game its save (`orc_load`), at most twice in a row; a minute of play clears the count. Without a save the game begins at its beginning. Then, or when the save itself is to blame, the page says that the game stopped. Under `orc open` it says so at once.
 - When a model, a font, a sound of the beginning or the game itself is gone (404 or 410) and the page that is now at the address names other files than this one, the page is loaded again, once for each upload. In the middle of play only when the game has a save that was kept.
 
@@ -230,7 +231,7 @@ Every place has `far` (metres over the floor), `turn` (degrees to the right of w
 | `known` | `false`: the game draws in a way of its own, and nothing is known of what is in sight |
 | `inSight` | One for each name: `name`, `many`, and of the nearest of them `at`, `far`, `turn`, `up`, `hidden` (its share that something stands before, 0 up to a quarter), `behind` (names, two at most), `hiddenSure`, `runsOut` (of the picture), `underPanel` (its share under a panel of the screen). `share` is that of all of them in the picture, and `shareSure`. What says something of itself has `state` and `can`: `verb`, `action`, `reach`, `inReach` (measured from the places alone), `near` (the game's own word, if it has one: also looked at, nothing in between and no menu open), and `lacks` while something is missing; and `meant: true`, if the game says that the key acts on it now |
 | `small`, `shapes` | How many things are too small or far to be made out. `shapes` without a name: their `share`, and `kinds` with `name` and `share` |
-| `screen` | Words on the screen: `says`, `where` |
+| `screen` | Words on the screen: `says`, and `where` the middle of the text lies, about: `top left`, `top` .. `bottom right` |
 | `typing` | Only while a line to type into is there (`field` in `orc_words`): `who` one can type to, and the `hint` in it. The place of a button (`tap`) shows nothing, so nothing here says it |
 | `before` | Seen earlier and not in sight now: `name`, `at`, place, and `perhaps`: leaves or a figure alone stand before it, so it may be in sight |
 | `heard` | Sounds of the last second: `name`, and a place if they have one |
@@ -238,7 +239,7 @@ Every place has `far` (metres over the floor), `turn` (degrees to the right of w
 | `keys`, `mouse` | What the player can press |
 | `notSure`, `unknown` | Sentences: what isn't sure in this moment, and what can never be known from here. `unknown` is always there |
 | `did` | With `--do`, for each order: `order`, `done`, `note`, `seconds`, `changed` (`thing` and `state`, or `says`, or `heard` and `times`), `fresh` (names that came into sight). `written`: the play |
-| `found`, `map`, `tries` | With `--find`, `--map` and `--try` |
+| `found`, `map`, `tries` | With `--find`, `--map` and `--try`. A try has the `key`, what it `moves` and `turns`, what one would have `seen` or heard, and with `--all` the numbers that `changed` |
 | `everything` | With `--all`, and nowhere else: what no player could know. `numbers`, `things` with `secret`, `unread`, and `drawn` with `size`, `gap`, `over`, `sunk`, `hidden`, `behind`, `sure` |
 
 A `false` in a field that ends with `Sure`, or in `sure`, means that the number is a guess: at most so much, or about.

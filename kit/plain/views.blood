@@ -79,14 +79,14 @@ fn Painter.other_view(mut p: Painter, id: u32, size: (u32, u32), frame: [u8], ma
     OtherView { id, view, draws: shown }
 }
 
-fn Painter.paint_view<O: Others>(mut p: Painter, others: O, v: OtherView, sky: Option<u32>) {
+fn paint_view<G: kit.Game, O: Others>(mut p: Painter, others: O, v: OtherView, sky: Option<u32>) {
     p.out.pass(1, [render.ColorTarget { texture: v.id, clear: .Some([0.0, 0.0, 0.0, 1.0]) }], .Some(render.DepthTarget { texture: v.id + 1, clear: .Some(0.0) }))
     p.out.use_group(0, v.id + 4)
     p.out.use_group(1, p.light.group())
     p.out.use_group(3, INNER_GROUP)
     if !v.draws.is_empty() {
         p.out.vertices(1, THINGS, 0)
-        p.draw_batch(v.draws, THING_ALONE, v.id + 4, v.id + 6)
+        light_things<G>(mut p, v.draws, THING_ALONE, v.id + 4, v.id + 6)
     }
     others.mirror(v.view, mut p)
     p.out.use_group(0, v.id + 4)

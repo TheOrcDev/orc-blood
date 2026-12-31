@@ -79,7 +79,9 @@ pub fn HingeDoor.use_by(mut d: HingeDoor, who: Vec3, has_key: bool) -> DoorDid {
         if !has_key { d.tried = true ; return .Locked }
         d.unlock()
     }
-    let goal = if d.will_open() { 0.0 } else { d.away(who) * 0.9 }
+    // one that is still falling shut opens again on the side where it is, whoever pulls it, and never swings through its frame
+    let stop = if d.angle > 0.0 { d.max_angle } else if d.angle < 0.0 { d.min_angle } else { d.away(who) }
+    let goal = if d.will_open() { 0.0 } else { stop * 0.9 }
     if goal == d.angle && d.target.is_none() { return .Nothing }
     d.spin = 0.0
     d.target = .Some(goal)
@@ -171,18 +173,25 @@ pub fn HingeDoor.step_by(mut d: HingeDoor, people: [Walker]) -> bool {
     let was = d
     d.step()
     d.held = false
-    if d.angle == was.angle { return false }
-    for person in people {
-        let at = person.body().middle
-        let gap = d.solid().nearest(at).far
-        if gap < person.radius && gap < was.solid().nearest(at).far {
-            d.angle = was.angle
-            d.target = was.target
-            d.spin = 0.0
-            d.slammed = false
-            d.held = true
-            return true
+    let turn = d.angle - was.angle
+    if turn == 0.0 { return false }
+    // A wide leaf that is kicked moves further in one step than somebody is thick: then the way there is looked at in pieces.
+    let thin: f32 = 0.4
+    for person in people { thin = thin.min(person.radius) }
+    let parts = (turn.abs() * door_length(d.wide, 1.2) / (thin.max(0.05) * 0.7)).ceil().clamp(1.0, 64.0).to_u32()
+    let free = was
+    for k in 1..=parts {
+        let next = HingeDoor { angle: if k == parts { d.angle } else { was.angle + turn * k.to_f32() / parts.to_f32() }, ..d }
+        for person in people {
+            let at = person.body().middle
+            let gap = next.solid().nearest(at).far
+            if gap < person.radius && gap < free.solid().nearest(at).far {
+                // the push stays in it, or a kicked door would stand still for ever
+                d = HingeDoor { angle: free.angle, target: was.target, spin: was.spin, slammed: false, held: true, ..d }
+                return true
+            }
         }
+        free = next
     }
     false
 }

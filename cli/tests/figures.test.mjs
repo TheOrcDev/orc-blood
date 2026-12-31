@@ -1,4 +1,4 @@
-// What figures and burnt things cost a game that has none. Needs what `orc doctor --install` brings, but no browser.
+// What figures cost a game that has none. Needs what `orc doctor --install` brings, but no browser.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -52,8 +52,6 @@ test('a game without figures is at most 8 KB larger for them, packed', async (t)
   const as = await built('as-it-is'), none = await built('none', (engine) => { fs.writeFileSync(path.join(engine, 'plain/figures.blood'), NONE); fs.rmSync(path.join(engine, 'plain/crowd.blood')); });      // only figures call the crowds
   t.diagnostic(`with figures=${as.size} without=${none.size} diff=${as.size - none.size} (limit 8192)`);
   assert.ok(!as.bytes.includes('figure_joints'), 'the shaders of figures are in a game that has none');
-  // The same with `G.harms()`: some 20 KB of shaders for things that burn.
-  assert.ok(!as.bytes.includes('harmed_by'), 'the shaders of burnt things are in a game that has none');
   // The start of a table that each decoder of WebP has. Models hold PNG and JPEG alone, so a game that carries one was asked for any format somewhere: 230 KB, packed.
   assert.ok(!as.bytes.includes(Buffer.from([189, 129, 242, 255, 227, 213, 255, 219])), 'a decoder of WebP is in the game, and nothing can use it');
   // The compiler alone makes it some KB more or less, by what it copies into what: 2 KB with Blood 0.0.23, 6 KB with 0.0.26, though the

@@ -139,11 +139,11 @@ priv fn odd_mesh(m: Mesh) -> str {
     ""
 }
 
-/// Leaves out what can't be drawn and keeps the last whole camera. Gives a sentence about the first thing it found, or
-/// nothing.
-pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
-    let why = odd_camera(p.camera)
-    if !why.is_empty() { p.camera = last }
+/// The parts that a game has to ask for (`Game.meshes_change`, `decals`, `monitors`, `filters`) are looked through by themselves, so that a game
+/// without them has nothing of it.
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_meshes(mut p: Picture) -> str {
+    let why = ""
     for update in p.mesh_updates {
         let odd = odd_mesh(update.mesh)
         if !odd.is_empty() {
@@ -152,6 +152,42 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         }
     }
     if !why.is_empty() { p.mesh_updates.retain { u => odd_mesh(u.mesh).is_empty() } }
+    why
+}
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_screens(mut p: Picture) -> str {
+    let why = ""
+    for i in 0..p.screens.len() {
+        if !valid_screen(p.screens[i]) { complain(mut why, "Screen $i needs a valid camera and finite numbers for its place, turn, size, reach and display.") }
+    }
+    p.screens.retain { s => valid_screen(s) && s.wide > 0.0 && s.high > 0.0 && s.reach > 0.0 }
+    why
+}
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_decals(mut p: Picture) -> str {
+    let why = ""
+    for i in 0..p.decals.len() {
+        if odd_decal(p.decals[i]) {
+            complain(mut why, "Decal $i needs a finite place, turn, size and fade.")
+        }
+    }
+    p.decals.retain { d => !odd_decal(d) }
+    why
+}
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_filter(mut p: Picture) -> str {
+    let why = ""
+    if p.filter is .Some(f) && !(whole(f.vignette) && whole(f.desaturate) && whole(f.tint_mix) && whole(f.night_vision) && whole(f.raindrops)) {
+        complain(mut why, "The picture's `filter` has a strength that is infinite or none at all (NaN). Give each a number from 0 to 1. $WHY")
+        p.filter = .None
+    }
+    why
+}
+/// Leaves out what can't be drawn and keeps the last whole camera. Gives a sentence about the first thing it found, or
+/// nothing.
+pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
+    let why = odd_camera(p.camera)
+    if !why.is_empty() { p.camera = last }
     let bad = 0u64
     for i in 0..p.things.len() {
         let odd = odd_thing(p.things[i])
@@ -176,21 +212,11 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     // one between two places in the world needs no figure
     for l in p.lines { if l.from.by.is_none() && l.to.by.is_none() { p.sprites.push(l.sprite(l.from.at, l.to.at)) } }
     p.lines.retain { l => l.from.by.is_some() || l.to.by.is_some() }
-    for i in 0..p.screens.len() {
-        if !valid_screen(p.screens[i]) { complain(mut why, "Screen $i needs a valid camera and finite numbers for its place, turn, size, reach and display.") }
-    }
-    p.screens.retain { s => valid_screen(s) && s.wide > 0.0 && s.high > 0.0 && s.reach > 0.0 }
     for i in 0..p.signs.len() {
         let s = p.signs[i]
         if odd_sign(s) { complain(mut why, "Sign $i in the picture stands at ${say(s.at)}, is ${s.wide} by ${s.high} m, size ${s.size} and glow ${s.glow}. $WHY") }
     }
     p.signs.retain { s => !odd_sign(s) }
-    for i in 0..p.decals.len() {
-        if odd_decal(p.decals[i]) {
-            complain(mut why, "Decal $i needs a finite place, turn, size and fade.")
-        }
-    }
-    p.decals.retain { d => !odd_decal(d) }
     for i in 0..p.labels.len() {
         let l = p.labels[i]
         if odd_label(l) { complain(mut why, "Label $i in the picture stands at ${say(l.at)} with size ${l.size}. $WHY") }
@@ -211,10 +237,6 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     p.time = mended(mut why, "time", p.time, 0.0)
     p.haze = mended(mut why, "haze", p.haze, 0.0)
     p.vivid = mended(mut why, "vivid", p.vivid, 0.0)
-    if p.filter is .Some(f) && !(whole(f.vignette) && whole(f.desaturate) && whole(f.tint_mix) && whole(f.night_vision) && whole(f.raindrops)) {
-        complain(mut why, "The picture's `filter` has a strength that is infinite or none at all (NaN). Give each a number from 0 to 1. $WHY")
-        p.filter = .None
-    }
     p.mist = mended(mut why, "mist", p.mist, 0.0)
     p.mist_level = mended(mut why, "mist_level", p.mist_level, 0.0)
     p.mist_high = mended(mut why, "mist_high", p.mist_high, 2.0)

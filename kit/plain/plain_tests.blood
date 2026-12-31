@@ -1539,8 +1539,9 @@ test "a screen filter with a broken strength is told and left out, and the pictu
 }
 
 test "drops on the lens take the picture's own tones, and nothing brighter than white goes into the filter" {
-    assert FINISH_WGSL.contains("+ toned(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)), frame.up.w)")
-    assert !FINISH_WGSL.contains("+ tone(") && FINISH_WGSL.contains("filtered(clamp(rgb, vec3f(0.0), vec3f(1.0)), off, p.at.xy)")
+    let finish = filtered_finish()
+    assert finish.contains("+ toned(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)), frame.up.w)")
+    assert !finish.contains("+ tone(") && finish.contains("filtered(clamp(rgb, vec3f(0.0), vec3f(1.0)), off, p.at.xy)")
 }
 
 test "the wind reaches the shader, and a broken one is none" {
