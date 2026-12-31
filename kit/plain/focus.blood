@@ -11,15 +11,21 @@ priv const FAR_GROUP: u32 = 296
 priv const SOFT: u32 = 297
 priv const SOFT_GROUP: u32 = 298
 
+/// Only this shader reads the extra row. Other games keep the same frame and shaders.
+fn Painter.prepare_with_focus(mut p: Painter, own: [kit.Mesh]) {
+    p.frame_bytes = FRAME_BYTES + 16
+    p.prepare(own)
+    let frame = FRAME_WGSL.replace("\n}\n@group(0)", "\n  focus: vec4f,\n}\n@group(0)")
+    p.out.shader(FOCUS_SHADER, "$frame$FOCUS_WGSL")
+    let pipeline = render.Pipeline { shader: FOCUS_SHADER, layouts: [FRAME_LAYOUT, ONE_LAYOUT, DEPTH_LAYOUT], targets: [.Rgba16Float], cull: 0 }
+    p.out.pipeline(FOCUS_PASS, pipeline)
+    pipeline.blend = 1
+    p.out.pipeline(FOCUS_ON, pipeline)
+}
+
 priv fn Painter.fit_focus(mut p: Painter, size: (u32, u32), levels: u32) {
     if p.focus_size == size { return }
-    if p.focus_size.0 == 0 {
-        p.out.shader(FOCUS_SHADER, "$FRAME_WGSL$FOCUS_WGSL")
-        let pipeline = render.Pipeline { shader: FOCUS_SHADER, layouts: [FRAME_LAYOUT, ONE_LAYOUT, DEPTH_LAYOUT], targets: [.Rgba16Float], cull: 0 }
-        p.out.pipeline(FOCUS_PASS, pipeline)
-        pipeline.blend = 1
-        p.out.pipeline(FOCUS_ON, pipeline)
-    } else {
+    if p.focus_size.0 != 0 {
         for id in [FAR_TOP, FAR_GROUP, SOFT_GROUP, FAR_VIEW, FAR, SOFT] { p.out.free(id) }
     }
     p.focus_size = size

@@ -1,8 +1,21 @@
 namespace plain
 
-test "room focus starts on demand, survives a resize and leaves no passes when off" {
+test "room focus without the word leaves every drawing command alone" {
+    let (a, b, nobody) = (Painter.new(1), Painter.new(1), Nobody {})
+    a.prepare([])
+    b.prepare([])
+    let q = lit_room()
+    paint_game<Unharmed, Nobody>(mut a, mut nobody, q, 640, 360)
+    q.focus = 0.46
+    paint_game<Unharmed, Nobody>(mut b, mut nobody, q, 640, 360)
+    assert times(b.out.bytes(), "struct FocusPoint") == 0
+    assert a.out.bytes() == b.out.bytes() && b.wrong.is_empty()
+}
+
+test "room focus prepares its shader before drawing, survives a resize and leaves no passes when off" {
     let p = Painter.new(1)
-    p.prepare([])
+    p.prepare_with_focus([])
+    assert times(p.out.bytes(), "struct FocusPoint") == 1 && times(p.out.bytes(), "focus: vec4f,") == 1
     let q = lit_room()
     let clear = of(painted(mut p, q, 640, 360), OP_PASS_IS).len()
     assert p.focus_size == (0u32, 0u32)
