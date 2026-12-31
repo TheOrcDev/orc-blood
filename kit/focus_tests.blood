@@ -187,3 +187,81 @@ test "the list for tools says what is in reach and which one is meant, and witho
     menu.all(things, f)
     assert menu.json().contains("\"near\":false") && !menu.json().contains("\"near\":true") && !menu.json().contains("meant")
 }
+
+/// A door, a key and a person in the smallest game there is: what `cans` of the check by machine does with whole games, here for every state.
+struct T_World { door: HingeDoor, baker: Talk, lies: bool, has_key: bool, focus: Focus = focus(), in_way: Vec<Walker> = [] }
+fn T_World.things(w: T_World) -> Vec<Sensed> {
+    let all = [w.door.sensed("door", T_USE, w.has_key), w.baker.sensed("baker", vec3(5.0, 0.0, 0.0), T_USE, .Some(T_HEAR))]
+    if w.lies { all.push(sensed("key", vec3(-5.0, 0.8, 0.0), 0.02).can("take", T_USE, 1.4)) }
+    all
+}
+/// Stands before the thing and looks at it.
+fn T_World.faces(mut w: T_World, name: str) {
+    for t in w.things() {
+        if t.name != name { continue }
+        let at = t.at.plus(vec3(0.0, -t.at.y, 1.2))
+        w.focus.look(w.things(), at, ray_to(at.plus(UP.times(T_EYE)), t.at.plus(UP.times(t.high * 0.5))), [w.door.solid()])
+    }
+}
+fn T_World.step(mut w: T_World, i: Input) {
+    if w.focus.deed(i) is .Does(d) {
+        if d.name == "door" { let _ = w.door.use_by(vec3(0.6, 0.0, 1.5), w.has_key) }
+        if d.name == "key" { w.lies = false ; w.has_key = true }
+        if d.verb == "talk" { w.baker.begin() }
+        if d.verb == "leave" { w.baker.end() }
+    }
+    let _ = w.door.step_by(w.in_way)
+    w.baker.step()
+}
+/// Every state a door and a person can be in, by the names they give them.
+fn t_worlds() -> Vec<T_World> {
+    let all: Vec<T_World> = []
+    for has_key in [false, true] {
+        for (locked, tried) in [(false, false), (true, false), (true, true)] {
+            for (uses, steps, blocked) in [(0u32, 0u32, false), (1, 5, false), (1, 60, false), (2, 5, false), (2, 60, false), (1, 60, true), (2, 60, true)] {
+                for talk_at in 0..5u32 {
+                    let door = HingeDoor { locked, tried, ..hinge_door(Vec3 {}, 1.2, 2.2, 0.06, 0.0) }
+                    // somebody in its way only for the last use, or it would never have opened
+                    let in_way = [walker(if uses == 1 { vec3(0.7, 0.0, -0.8) } else { vec3(0.6, 0.0, 0.0) })]
+                    for k in 1..=uses {
+                        let _ = door.use_by(vec3(0.6, 0.0, 1.5), has_key)
+                        for _ in 0..(if k == uses { steps } else { 60 }) { let _ = if blocked && k == uses { door.step_by(in_way) } else { door.step_by([]) } }
+                    }
+                    let baker = talk("baker")
+                    if talk_at > 0 && talk_at < 4 { baker.begin() }
+                    if talk_at > 1 { baker.ask("bread", "Any?", "One loaf.") }
+                    if talk_at == 3 { for _ in 0..541u32 { baker.step() } }
+                    all.push(T_World { door, baker, has_key, lies: !has_key, in_way: if blocked { in_way.clone() } else { [] } })
+                }
+            }
+        }
+    }
+    all
+}
+test "whatever a door, a key and a person say one can do happens, and what they say one can't doesn't, in each of their states" {
+    let states: Set<str> = Set.new<str>()
+    let (does, lacks, none) = (0u32, 0u32, 0u32)
+    for world in t_worlds() {
+        for t in world.things() {
+            states.insert("${t.name} ${t.state}")
+            let here = world.clone()
+            here.faces(t.name)
+            let .Some(m) = here.focus.on() else { assert t.cans.is_empty() ; continue }
+            assert m.name == t.name
+            for action in [T_USE, T_HEAR, 9u32] {
+                // the same moment twice: in one the key goes down, in the other time only goes on
+                let (pressed, waits) = (here.clone(), here.clone())
+                pressed.step(t_press(action))
+                waits.step(Input {})
+                let (changed, said) = (pressed.things() != waits.things(), here.focus.deed(t_press(action)))
+                match said {
+                    .Does(_) => { assert changed ; does += 1 }
+                    .Lacks(_) => { assert !changed ; lacks += 1 }
+                    .Nothing => { assert !changed ; none += 1 }
+                }
+            }
+        }
+    }
+    for s in ["door closed", "door opening", "door open", "door closing", "door blocked", "door locked", "baker silent", "baker listening", "baker thinking", "baker speaking", "key "] { assert states.contains(s) }
+    assert does > 0 && lacks > 0 && none > 0
+}
