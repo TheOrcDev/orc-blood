@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
+- `harm` on a `kit.Thing`: `kit.Harm { burnt, embers, wet, frost, from, reach }` makes any model or shape look burnt, wet or frozen, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Harm"). A game that uses it says `fn harms() -> bool { true }` in `impl kit.Game`; every other game sends the same drawing commands as before and has nothing of it to load. It only changes the look: when and where something burns or rains is the game's.
 
 ### Mended
 
