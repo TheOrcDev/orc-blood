@@ -45,7 +45,10 @@ pub fn HingeDoor.is_open(d: HingeDoor) -> bool { d.angle.abs() > 0.25 }
 pub fn HingeDoor.toggle(mut d: HingeDoor, actor_at: Vec3) -> bool {
     if d.locked || !actor_at.is_finite() { return false }
     d.stops()
-    let goal = if d.is_open() { 0.0 } else { d.away(actor_at) * 0.9 }
+    // a narrow stop is reached long before 0.25: there half of the way counts as open, or nobody could shut it again
+    let stop = if d.angle > 0.0 { d.max_angle } else { d.min_angle }
+    let open = d.is_open() || (d.angle != 0.0 && d.angle.abs() >= stop.abs() * 0.5)
+    let goal = if open { 0.0 } else { d.away(actor_at) * 0.9 }
     if goal == d.angle { return false }
     d.spin = 0.0
     d.target = .Some(goal)
@@ -54,21 +57,23 @@ pub fn HingeDoor.toggle(mut d: HingeDoor, actor_at: Vec3) -> bool {
 
 pub fn HingeDoor.unlock(mut d: HingeDoor) { d.locked = false }
 
-/// A kick adds to the motion already there. A key never counts as a breach.
+/// A kick adds to the motion already there. A key never counts as a breach. True when the door moves or its lock breaks.
 pub fn HingeDoor.force_open(mut d: HingeDoor, actor_at: Vec3, speed: f32, damage: f32) -> bool {
     if !actor_at.is_finite() { return false }
     d.stops()
     let stop = d.away(actor_at)
     if stop == 0.0 { return false }
+    let broke = false
     if d.locked {
         if !(d.lock_hp > 0.0 && d.lock_hp.is_finite()) || !damage.is_finite() { return false }
         d.lock_hp = (d.lock_hp - damage.max(0.0)).max(0.0)
         if d.lock_hp > 0.0 { return false }
         d.locked = false
         d.breached = true
+        broke = true
     }
     let kick = if speed.is_finite() { speed.clamp(0.0, 20.0) } else { 0.0 }
-    if kick == 0.0 { return false }
+    if kick == 0.0 { return broke }
     d.target = .None
     d.spin += (if stop > 0.0 { kick } else { -kick })
     true

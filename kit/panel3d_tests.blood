@@ -62,3 +62,32 @@ test "panel3d rejects bad bounds, rays and button numbers" {
     for i in 0..32u32 { assert p.button(0.0, 0.0, 0.1, 0.1, "A") == i }
     assert p.button(0.0, 0.0, 0.1, 0.1, "B") == std.u32.MAX
 }
+
+test "panel3d takes a row of equal buttons up to the edge" {
+    for many in 1..=16u32 {
+        let p = panel3d(AHEAD, Turn {}, 1.0, 1.0)
+        let w = 1.0 / many.to_f32()
+        for k in 0..many { assert p.button(k.to_f32() * w, 0.0, w, 1.0, "A") == k }
+        assert p.button(0.5, 0.0, 0.51, 1.0, "B") == std.u32.MAX
+    }
+}
+
+test "panel3d keeps the button a game chose until a ray has been on the board" {
+    let p = panel3d(AHEAD, Turn {}, 1.0, 1.0)
+    let first = p.button(0.0, 0.0, 0.4, 1.0, "A")
+    let _ = p.button(0.4, 0.0, 0.6, 1.0, "B")
+    let off = ray(Vec3 {}, UP)
+    p.focused = .Some(first)
+    assert p.step(off, 2.0, [], false, false, false).is_none() && p.focused == .Some(first)
+    assert p.step(off, 2.0, [], true, false, false) == .Some(first)
+    assert p.step(ray(Vec3 {}, AHEAD), 2.0, [], false, false, false).is_none() && p.focused == .Some(1)
+    assert p.step(off, 2.0, [], true, false, false).is_none() && p.focused.is_none()
+}
+
+test "panel3d measures in metres, however long the ray's way is" {
+    let p = panel3d(AHEAD, Turn {}, 1.0, 1.0)
+    let long = Ray { from: Vec3 {}, way: AHEAD.times(4.0) }
+    assert p.hit(long, 0.9, []).is_none()
+    let .Some(h) = p.hit(long, 1.1, []) else { assert false ; return }
+    assert near(h.far, 1.0) && near3(h.at, AHEAD)
+}

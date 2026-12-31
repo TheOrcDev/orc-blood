@@ -294,6 +294,8 @@ pub struct Picture {
     pub pictured: bool = true
     /// Moves everything that has `sway`, and its shadow.
     pub wind: Wind = Wind {}
+    /// The game's own sky, where `about` names a picture with `.sky(..)`: turned, exchanged, faded out.
+    pub painted: Painted = Painted {}
     /// Shadows of clouds that drift over the land: `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })`. Without a sun there are none.
     pub cloud_shade: Option<CloudShade> = .None
     pub things: Vec<Thing>
