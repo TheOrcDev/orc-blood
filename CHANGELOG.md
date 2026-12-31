@@ -10,6 +10,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc sense --do "face .."` and `go` look again after the turn, for a camera that goes round the hero moves with it. When the view can't be turned there, they say so instead of "done".
+- `orc sense`: what stands on narrow wheels or feet no longer has "nothing under it", and how much of a thing lies under a panel is counted point by point, with all panels together. When `face` or `go` comes to where a thing was seen and none is there now, it says "not sure".
+- `orc sense`: a secret drawn with a model of its own no longer stands out as "something". It is called like the others of its file, and without such others it is a shape without a name. No text about a mistake in the game names a secret either.
+- `orc sense --do`: small things can be taken by name when the game says that one stands before them; a thing's own verb goes before a line of a play that begins with the same word (`leave`); a key that rings a bell or opens a gate elsewhere is no longer "NOT DONE"; what went out of sight is looked for where it was seen.
+- `orc sense`: what walks and says nothing of itself is no longer new at every metre, and a picture that waited for a file is drawn again. `--find` looks for whole words. Two things with one name are refused.
 - Small files that an orc left beside Blood's cache when it was killed while writing them are cleared away by the next tidying.
 
 ## 0.11.1 (2026-12-31)

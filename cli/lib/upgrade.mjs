@@ -86,7 +86,7 @@ function plan(game, anyway) {
 function goBack(game) {
   const at = path.join(game, ASIDE), state = asideState(game), now = path.join(game, 'engine'), stays = [], AWAY = `${NEXT}/away`;
   // What lies there may have come with the game, from somebody else: nothing is touched before all of it is as an upgrade leaves it.
-  const odd = state.small && typeof state.small === 'object' && !Array.isArray(state.small) ? Object.keys(state.small).find((f) => !SMALL.includes(f)) : 'small';
+  const odd = state.small && typeof state.small === 'object' && !Array.isArray(state.small) ? Object.keys(state.small).find((f) => !SMALL.includes(f) || !state.small[f] || typeof state.small[f] !== 'object') : 'small';
   if (odd !== undefined) throw stopped(`${ASIDE}/state.json names something that no upgrade changes: ${odd}`, `orc upgrade didn't write it like that, and nothing was changed. Take ${ASIDE}/ away, and bring engine/ back from Git if it isn't whole.`, `${ASIDE}/state.json`);
   for (const f of [`${ASIDE}/state.json`, `${ASIDE}/engine`, AWAY, ...Object.keys(state.small).flatMap((x) => [path.posix.dirname(x), `${ASIDE}/small/${x}`])]) noLink(game, f);
   let had = null;

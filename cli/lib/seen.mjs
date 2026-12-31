@@ -222,21 +222,25 @@ function heights(reader, { rows: r, draw }, points, tell) {
 
 /** How far a thing is over what lies below it: { gap, name, k, unsure }, null when nothing does. Asked at many places of its underside, for it may stand on
  *  legs, on a slope or round a hole, and the nearest one counts. What cuts into its lower half carries it: then the gap is less than nothing. */
-const ACROSS = 7;
+const ACROSS = 7, FEET = 64;
 export function rests(reader, pic, thing, others) {
   const { lo, hi } = measures(reader, thing, [0, 0, 0]), middle = (lo[1] + hi[1]) / 2, points = [], own = [];
   for (let i = 0; i < ACROSS; i++) for (let k = 0; k < ACROSS; k++) points.push([lo[0] + (i + 0.5) / ACROSS * (hi[0] - lo[0]), lo[2] + (k + 0.5) / ACROSS * (hi[2] - lo[2])]);
   for (const part of thing.parts) heights(reader, part, points, (i, y) => { if (!(own[i] <= y)) own[i] = y; });
-  // its lowest corner, too: a leg may stand between those places
-  let foot = null;
+  // its lowest corners, too: legs and wheels may stand between those places
+  const feet = new Map(), low = lo[1] + Math.max(0.02, (hi[1] - lo[1]) * 0.05);
   for (const { rows: r, draw } of thing.parts) {
     const { corners } = reader.mesh(draw);
     for (const k of used(reader, draw)) {
       const [x, y, z] = [0, 4, 8].map((o) => r[o] * corners[k] + r[o + 1] * corners[k + 1] + r[o + 2] * corners[k + 2] + r[o + 3]);
-      if (!foot || y < foot[1]) foot = [x, y, z];
+      if (y > low) continue;
+      const place = `${Math.round(x * 20)} ${Math.round(z * 20)}`, had = feet.get(place);
+      if (!had || y < had[1]) feet.set(place, [x, y, z]);
     }
   }
-  if (foot) { own[points.length] = foot[1]; points.push([foot[0], foot[2]]); }
+  // of many the lowest first, and then others all over it
+  const all = [...feet.values()].sort((a, b) => a[1] - b[1]), every = Math.max(1, Math.ceil(all.length / FEET));
+  for (const [n, [x, y, z]] of all.entries()) if (n % every === 0) { own[points.length] = y; points.push([x, z]); }
   let best = null;
   for (const t of others) {
     const room = t.room ??= measures(reader, t, [0, 0, 0]);
@@ -246,6 +250,22 @@ export function rests(reader, pic, thing, others) {
       const gap = own[i] - y;
       if (!best || gap < best.gap) best = { gap, name: t.name, k: t.k, unsure: t.unsure };
     });
+  }
+  // Before it is said to hang: what carries it may be thin and stand between all those places, such as a wheel. So its own upper corners are asked, too.
+  if (!best || best.gap > 0.1) for (const t of others) {
+    const { room } = t, tops = [];
+    if (!room || room.hi[0] < lo[0] || room.lo[0] > hi[0] || room.hi[2] < lo[2] || room.lo[2] > hi[2] || room.lo[1] > middle || room.hi[1] < lo[1] - (best?.gap ?? Infinity)) continue;
+    for (const { rows: r, draw } of t.parts) {
+      const { corners } = reader.mesh(draw);
+      for (const k of used(reader, draw)) {
+        const [x, y, z] = [0, 4, 8].map((o) => r[o] * corners[k] + r[o + 1] * corners[k + 1] + r[o + 2] * corners[k + 2] + r[o + 3]);
+        if (x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && y <= middle) tops.push([x, y, z]);
+      }
+    }
+    tops.sort((a, b) => b[1] - a[1]).splice(256);
+    const under = [];
+    for (const part of thing.parts) heights(reader, part, tops.map(([x, , z]) => [x, z]), (i, y) => { if (!(under[i] <= y)) under[i] = y; });
+    for (const [i, [, y]] of tops.entries()) if (under[i] !== undefined && y <= Math.max(under[i] + 0.02, middle) && !(best?.gap <= under[i] - y)) best = { gap: under[i] - y, name: t.name, k: t.k, unsure: t.unsure };
   }
   return best;
 }
