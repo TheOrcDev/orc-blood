@@ -178,6 +178,7 @@ For people in a game who talk (`kit/talk.blood`). The game never reaches out its
 - An answer goes in just before a step, once: `orc_tell` with `answer WHO ID WORDS`, on one line. Without words there is nothing to say, and the game takes its own line. The game trusts none of it, and passes over what is late or not meant for it. In the kit the two are `kit.Game.asks` and `kit.Game.told`; `told()` in `cli/web/game.js` is something else, the numbers that plays read.
 - `wrong WHY` never comes to the host: the kit makes a sentence of it for `orc_problem`.
 - Who answers is the host's affair. The tools have a pretended voice, which answers 60 steps after the question with the game's own line and "(pretended)", so a play is the same every time. `voice silent` in a play lets nobody answer, and `tell answer WHO ID WORDS` is then an answer of its own. On a published page nobody speaks, and each question gets an answer without words at once.
+- Under `orc open` a real voice may answer. The page then sends `who`, `moment`, `said`, `knows` and a random name for this visit to `orc-talk` on the same address, with the token of this run in the head `x-orc-talk`, and gets `{"text": ".."}` or `{"why": ".."}`. Key, model, cards and limits stay in `orc`: `line` isn't sent, and nothing else that comes is read. The page waits 8.5 seconds, the server part ends after 7.5.
 
 ### Text, boxes, icons and images
 
@@ -213,6 +214,7 @@ workspace.blood    the compiler's version and the members
 game/              the package `game`: package.blood, game.blood, web.blood (the exports)
 engine/            copies of the engine's packages; `orc new` puts them there, nobody edits them
 assets/            files the game asks for
+talk/              who speaks for its people, and their cards; only for a real voice, and never published
 plays/             written plays, one FILE.play each
 AGENTS.md
 ```

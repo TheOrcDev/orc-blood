@@ -14,6 +14,7 @@ import { NOBODY } from './new.mjs';
 import { oneFileWithReport, SIGN } from './onefile.mjs';
 import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
+import { settingsOf } from './cards.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
@@ -184,6 +185,8 @@ export async function publish(argv) {
   }
   // Only a folder of our own is written into.
   if (!one && there && (!there.isDirectory() || (fs.readdirSync(to).length && !['index.html', 'game.wasm', 'licences.html'].every((f) => fs.existsSync(path.join(to, f)))))) throw stopped(`${name} is there and holds something else`, 'Name another folder with --out, or clear it yourself.');
+  const { voice } = settingsOf(game);
+  if (voice !== 'pretend') throw stopped(`this game speaks with ${voice}, and orc can't put a real voice online yet`, 'Write "voice": "pretend" into talk/settings.json: then everybody who plays hears your written lines.', 'talk/settings.json');
   return inLine(game, 'orc publish', async () => {
     const { answer, made, asked } = await judge(game, false, false, { anew: true });
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };

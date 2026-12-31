@@ -1,0 +1,112 @@
+// The gateways that can speak for people in a game, and one adapter for each form of request, not for each company.
+// `fetch` of Node and nothing else. Nothing is logged here, and what a gateway says when it fails is never handed on: it may
+// hold details of somebody's account. A key is handed in; nothing here reads a file or the environment.
+
+// `speaks`: the form of the request. `most`: what the field is called that holds an answer back. `key`: the name of the key, and in
+// `address` {NAME} is a part of the address that comes with it. `fits`: the only addresses that may get the key. `free`: a model on this computer.
+export const GATEWAYS = {
+  neon: { speaks: 'chat', address: '{NEON_AI_GATEWAY_BASE_URL}/v1', fits: /^https:\/\/[a-z0-9.-]+\.neon\.tech\/v1$/, key: 'NEON_AI_GATEWAY_TOKEN' },
+  vercel: { speaks: 'chat', address: 'https://ai-gateway.vercel.sh/v1', key: 'AI_GATEWAY_API_KEY' },
+  openrouter: { speaks: 'chat', address: 'https://openrouter.ai/api/v1', key: 'OPENROUTER_API_KEY' },
+  cloudflare: { speaks: 'chat', address: 'https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1', fits: /^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[0-9a-f]{32}\/ai\/v1$/, key: 'CLOUDFLARE_API_TOKEN', head: { 'cf-aig-gateway-id': 'default', 'cf-aig-collect-log-payload': 'false' } },
+  openai: { speaks: 'chat', address: 'https://api.openai.com/v1', key: 'OPENAI_API_KEY', most: 'max_completion_tokens', also: { store: false } },
+  anthropic: { speaks: 'messages', address: 'https://api.anthropic.com/v1', key: 'ANTHROPIC_API_KEY' },
+  gemini: { speaks: 'chat', address: 'https://generativelanguage.googleapis.com/v1beta/openai', key: 'GEMINI_API_KEY' },
+  ollama: { speaks: 'chat', address: 'http://127.0.0.1:11434/v1', free: true },
+  lmstudio: { speaks: 'chat', address: 'http://127.0.0.1:1234/v1', free: true },
+};
+const LOCAL = /^http:\/\/127\.0\.0\.1:\d+(\/|$)/;
+/** What belongs to a gateway's key: the key itself, and the parts of its address. */
+export const namesOf = (g) => [...(g.key ? [g.key] : []), ...[...g.address.matchAll(/\{(\w+)\}/g)].map((m) => m[1])];
+
+/** "neon/glm-5-4": the first word names the gateway, all behind it is the model as that gateway calls it. Throws a sentence.
+ *  `instead`: the address of a stand-in on this computer, for tests. Nothing else is taken for one. */
+export function voiceOf(name, instead = null) {
+  const at = String(name).indexOf('/'), id = String(name).slice(0, Math.max(at, 0)), model = String(name).slice(at + 1);
+  if (!Object.hasOwn(GATEWAYS, id)) throw Error(`"${String(name).slice(0, 80)}" names no gateway. A voice is written like neon/glm-5-4; there are ${Object.keys(GATEWAYS).join(', ')}, and "pretend"`);
+  if (!/^[\w@.:/+-]{1,120}$/.test(model)) throw Error(`"${String(name).slice(0, 80)}" names no model behind its gateway`);
+  const g = GATEWAYS[id];
+  // a local server hands these on to its maker's computers, for money and with the player's words
+  if (g.free && /cloud$/i.test(model)) throw Error(`${name} doesn't run on this computer but in a cloud, and here nobody would count what it costs`);
+  return { ...g, name: `${id}/${model}`, id, model, ...(instead && LOCAL.test(instead) && { address: `${instead.replace(/\/+$/, '')}/${id}`, fits: null, standIn: true }) };
+}
+
+/** Where to, and with what; null when a key is missing or the address isn't this gateway's. */
+export function way(v, keys) {
+  if (namesOf(v).some((n) => !keys[n])) return null;
+  const address = v.address.replace(/\{(\w+)\}/g, (_, n) => keys[n].replace(/\/+$/, '')), token = v.free ? '' : keys[v.key];
+  if (v.fits && !v.fits.test(address)) return null;
+  // a key never goes over an open line, and to this computer itself only for a test
+  if (v.free || v.standIn ? !LOCAL.test(address) : !address.startsWith('https://')) return null;
+  return { address, token };
+}
+
+/** Some give a string and some a list of pieces. What a model thought is no part of its answer. */
+const words = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((p) => p?.type === 'text' && typeof p.text === 'string').map((p) => p.text).join('') : '');
+/** The only settings of a model that go into a request, all about how much it thinks. They stand first, so they change nothing else. */
+const MAY = ['reasoning_effort', 'thinking', 'output_config'], thinks = (x) => Object.fromEntries(Object.entries(x ?? {}).filter(([k]) => MAY.includes(k)));
+const FORMS = {
+  chat: {
+    path: '/chat/completions',
+    head: (token) => (token ? { authorization: `Bearer ${token}` } : {}),
+    body: (v, q) => ({ ...thinks(q.extra), ...v.also, model: v.model, [v.most ?? 'max_tokens']: q.most, messages: [{ role: 'system', content: q.system }, { role: 'user', content: q.said }] }),
+    read: (j) => ({ text: words(j.choices?.[0]?.message?.content), in: j.usage?.prompt_tokens, out: j.usage?.completion_tokens, dollars: j.usage?.cost, failed: !!(j.error || j.choices?.[0]?.error) }),
+  },
+  messages: {
+    path: '/messages',
+    head: (token) => ({ 'x-api-key': token, 'anthropic-version': '2023-06-01' }),
+    body: (v, q) => ({ ...thinks(q.extra), model: v.model, max_tokens: q.most, system: q.system, messages: [{ role: 'user', content: q.said }] }),
+    read: (j) => ({ text: words(j.content), in: (j.usage?.input_tokens ?? NaN) + (j.usage?.cache_read_input_tokens ?? 0) + (j.usage?.cache_creation_input_tokens ?? 0), out: j.usage?.output_tokens, failed: !!j.error }),
+  },
+};
+/** So long an answer may be as it comes over the line. */
+const MOST_BYTES = 1 << 20;
+async function read(r) {
+  const parts = [];
+  let size = 0;
+  for await (const p of r.body ?? []) { size += p.length; if (size > MOST_BYTES) throw Error('too long'); parts.push(p); }
+  return JSON.parse(Buffer.concat(parts).toString('utf8'));
+}
+
+/** One question to one model: { text, in, out, dollars, ms, why }. `why` is there when it didn't work, in one of our own words:
+ *  key, full, refused (it can't take such a request), slow, broken, empty, leak. `q`: { system, said, most, extra }. */
+export async function ask(v, keys, q, { wait = 5000, stop = null } = {}) {
+  const to = way(v, keys), form = FORMS[v.speaks], from = performance.now(), done = (more) => ({ ms: Math.round(performance.now() - from), ...more });
+  if (!to) return done({ why: 'key' });
+  try {
+    // Node takes whole milliseconds only
+    const over = AbortSignal.timeout(Math.max(1, Math.floor(wait))), signal = stop ? AbortSignal.any([stop, over]) : over;
+    const r = await fetch(to.address + form.path, { method: 'POST', redirect: 'error', signal, headers: { 'content-type': 'application/json', ...form.head(to.token), ...v.head }, body: JSON.stringify(form.body(v, q)) });
+    if (!r.ok) {
+      await r.body?.cancel();
+      return done({ why: r.status === 401 ? 'key' : [402, 403, 429, 529].includes(r.status) ? 'full' : [400, 404, 422].includes(r.status) ? 'refused' : 'broken' });
+    }
+    const { failed, ...a } = form.read(await read(r)), counted = Number.isFinite(a.in) && Number.isFinite(a.out) && a.in >= 0 && a.out >= 0;
+    if (!counted) { delete a.in; delete a.out; }
+    if (!(Number.isFinite(a.dollars) && a.dollars >= 0)) delete a.dollars;
+    const no = (why) => done({ ...a, text: undefined, why });
+    if (failed) return no('broken');
+    if (holds(a.text, [to.token, ...(v.free ? [] : [new URL(to.address).host])])) return no('leak');
+    // What can't be counted can't be put into the book. This comes before `empty`, or an answer with nothing in it, not even a count, would pass for one that kept its limit
+    if (!v.free && !counted) return no('broken');
+    if (!a.text.trim()) return no('empty');
+    return done(a);
+  } catch (e) { return done({ why: e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'slow' : 'broken' }); }
+}
+/** Whether a text holds one of these, plainly, turned round, or in a form that is easily read back. */
+export function holds(text, secrets) {
+  return secrets.filter((s) => s && s.length >= 8).some((s) => [s, [...s].reverse().join(''), encodeURIComponent(s), ...['base64', 'base64url', 'hex'].map((f) => Buffer.from(s).toString(f).replace(/=+$/, ''))].some((x) => text.includes(x)));
+}
+
+const DAYS = 30;
+/** What `orc talk try` found out about a voice, if it is whole and not too old: { price: [in, out], most, extra, on }. */
+export function known(all, name, now = Date.now()) {
+  const k = Object.hasOwn(all ?? {}, name) ? all[name] : null, age = now - Date.parse(k?.on);
+  const good = k && Array.isArray(k.price) && k.price.length === 2 && k.price.every((p) => Number.isFinite(p) && p > 0) && k.holds === true && Number.isInteger(k.most) && k.most >= 40 && k.most <= 2000 && age > -864e5 && age < DAYS * 864e5;
+  return good ? k : null;
+}
+/** The most that one answer can cost, in dollars. All text counts a token a byte: that is more than any model makes of it, with a third on top for
+ *  what keeping a text for later may cost. */
+export const worst = (price, most, bytes) => ((bytes + 300) * 1.35 * price[0] + (most + 50) * price[1]) / 1e6;
+/** What it did cost. A gateway that tells dollars knows better than its price list. */
+export const cost = (price, a) => a.dollars ?? (a.in === undefined ? 0 : (a.in * price[0] + a.out * price[1]) / 1e6);

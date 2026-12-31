@@ -285,7 +285,7 @@ let outcome = g.pin.step(steer, i.holds(USE) || (i.holds(CLICK) && !on_track))
 
 ## People who talk
 
-A person has a written line for each answer, and that line is what the game stands on. A voice from outside may say it in other words. If there is none, or it is late, the written line is said, so every game with people can be played by everybody. Until now there is only a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A published game has the written lines.
+A person has a written line for each answer, and that line is what the game stands on. A voice from outside may say it in other words. If there is none, or it is late, the written line is said, so every game with people can be played by everybody. A new game has a pretended voice: `orc open`, `orc play` and `orc see` use it. It needs no key, no net and no money, and says the written line with "(pretended)" behind it. A real one speaks only in `orc open`, on your own computer, see "A real voice" below. A published game has the written lines.
 
 ```blood
 // in the game: `baker: kit.Talk`, and in `start`: `baker: kit.talk("baker")`
@@ -307,6 +307,49 @@ fn asks(g: Self) -> str { g.baker.question() }
 - **Several people:** each has a name and a `kit.Talk` of their own. Call `told` of each, and put what they ask one behind the other: `"${g.baker.question()}${g.smith.question()}"`.
 - **Saves:** `g.baker.save("baker", mut s)` and `g.baker.load("baker", s)`, also in the middle of a question, which is then asked again.
 - **Plays:** the pretended voice answers after a second, and so a play is the same every time. `voice silent` at the top of a play lets nobody answer, and then `tell answer baker 1 Two loaves today.` is the answer to the baker's first question, `tell answer baker 1` one without words. Try both: a game has to be good with the written lines alone. No rule may hang on `g.baker.voiced()`, which says whether the last line came from a voice.
+
+### A real voice
+
+Two kinds of files in `talk/`, beside `game/`. They never go into the game, its page or what `orc publish` makes.
+
+`talk/settings.json` says who speaks. This is the one line to change for another gateway or model: the first word is the gateway, the rest is the model as that gateway calls it.
+```json
+{"voice": "neon/glm-5-4", "reserve": "neon/glm-5-3-flash"}
+```
+`"pretend"` needs nothing. `neon`, `vercel`, `openrouter`, `cloudflare`, `openai`, `anthropic` and `gemini` need your own key, `ollama` and `lmstudio` are models on your own computer and cost nothing. `reserve` may be left out. **Only Neon was ever used for real, in another game of ours. The others are made after their public documentation and tried against stand-ins, never against the real thing:** `orc talk try` finds out in a minute.
+
+`talk/baker.json` is the card of `kit.talk("baker")`, with a moment for each that the game asks for:
+```json
+{
+  "speaks": "A baker, 60, up since three. Short sentences, friendly, a little deaf.",
+  "samples": ["Fresh at six, gone by eight."],
+  "moments": {
+    "bread": {
+      "express": "One loaf is left, and it is from yesterday.",
+      "may": ["It costs two coins."],
+      "never": ["cellar"],
+      "mood": "Glad of the company."
+    }
+  },
+  "remembers": {"paid": "The player paid twice for the bread."}
+}
+```
+- `express` is what your written line means: the voice has to get it across. `may` are the only facts it may add. `never` are words that must not come up yet: an answer with one of them is thrown away. `samples` show how this person talks, and in which language.
+- **What a person hides doesn't belong into a moment where it is still hidden.** A model can't be talked out of what it was never told. But it is no safe: whoever can program can ask for any moment of a card.
+- `orc check` reads the cards, and looks whether every moment that your kept plays ask for is on them.
+- An answer that is too long, has stage directions, an address or a forbidden word, or falls out of its role is thrown away and asked for once more, and then the written line is said. No filter finds everything: what may never happen must not hang on it.
+
+**What a person has to do, and no agent for them:** make a key at the gateway, best one for this alone with a limit of its own and no automatic refill, and then, in a terminal:
+```sh
+orc talk key neon      # asks for it, shows nothing and keeps it outside every game
+orc talk try           # says what trying costs, asks, and then says price, speed and whether the limit for an answer holds
+orc open               # and now they talk; each answer's cost stands in the terminal
+```
+- `orc talk` shows what is missing. All games together may spend 1 dollar a day on voices; `orc talk limit 3` changes that. The dearest possible answer is counted before it is asked for, two calls at most for one question, and in doubt nobody is asked and the written line is said.
+- Never ask a person for their key, never write one into a file of the game, and never behind a command.
+- A game from somebody else can't use your key before you said yes to it with `orc talk try`, and it is asked anew when its voice changes.
+- What a player types goes to the gateway and the maker of the model, and some keep it for up to 30 days. Say so before somebody else plays, say that an AI speaks (in the EU that is a duty), and look whether their terms allow your players' age. Gemini's don't allow a game that people under 18 are likely to play. Cloudflare keeps talks in its logs; orc asks it with each question not to.
+- `orc publish` refuses a game with a real voice for now. With `"voice": "pretend"` everybody hears your written lines.
 
 ## A bag with a grid
 

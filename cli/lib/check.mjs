@@ -13,6 +13,7 @@ import { badLines, kept, loadPlay } from './play.mjs';
 import { assetsOf, bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
 import { keyNameHints, strangers } from './names.mjs';
 import { runAbout, runPlay } from './run.mjs';
+import { cardsOf, settingsOf } from './cards.mjs';
 import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
 import { heardOf } from './sound.mjs';
@@ -346,7 +347,8 @@ async function unitTests(game) {
 /** Everything orc check does, for whoever is in line for the game: { answer, made }. */
 export async function judge(game, quick, onlyTests = false, { anew = false, saveShots = false, compareShots = null, threshold = 0, openStage = Stage.open } = {}) {
   const { problems, notes, fit } = rules(game, quick || onlyTests), p = plays(game), checks = [], lines = [];
-  problems.push(...p.problems);
+  const talk = { ...cardsOf(game), settings: settingsOf(game) };
+  problems.push(...p.problems, ...talk.problems, ...talk.settings.problems);
   const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
   add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
   if (fit) add('engine', [], fit.what);
@@ -443,6 +445,12 @@ export async function judge(game, quick, onlyTests = false, { anew = false, save
   if (unit) tested(unit); else notes.push(tests.length ? 'the game\'s unit tests: this computer has no clang 16 or newer' : 'unit tests: the game has none');
   // The same mistake shows in every play: say it once.
   const told = new Set(problems.map((x) => `${x.where} ${x.what}`));
+  // What the plays asked of people has to stand on their cards, or a real voice has nothing to go by. A game without any card has none on purpose.
+  if (Object.keys(talk.cards).length || talk.settings.voice !== 'pretend') {
+    const lost = lostOnCards(ran.flatMap((r) => r.talks ?? []), talk.cards);
+    if (!talk.problems.length) problems.push(...lost);
+    add('talk', [...talk.problems, ...lost], 'each moment that the kept plays ask for stands on a card');
+  }
   ran.forEach((r, i) => {
     for (const f of r.files ?? []) asked.add(f);
     if (r.verdict === 'void') r.problems[0].what += ', and it is one of those that passed once';
@@ -460,6 +468,18 @@ export async function judge(game, quick, onlyTests = false, { anew = false, save
     ? `shaders and errors outside the first second and the ${seen.checkpoints} checked replay ${seen.checkpoints === 1 ? 'checkpoint' : 'checkpoints'}`
     : 'shaders and errors that show only later in the game than the first second';
   return answer([later, ...never], { ...(saveShots && seen.shots?.length && { shots: seen.shots }), ...(compareShots && { comparisons: seen.comparisons ?? [] }) });
+}
+
+/** `asked`: what each question was, as text: [who, moment, knows]. */
+export function lostOnCards(asked, cards) {
+  const lost = new Map();
+  for (const [who, moment, knows] of asked.map((a) => JSON.parse(a))) {
+    const where = `talk/${who}.json`, card = Object.hasOwn(cards, who) ? cards[who] : null;
+    if (!card) lost.set(where, { where, what: `${who} talks in the game and has no card`, fix: 'Write one, see "People who talk" in engine/kit/README.md.' });
+    else if (!Object.hasOwn(card.moments, moment)) lost.set(`${where} ${moment}`, { where, what: `the game asks for the moment "${moment}", and it isn't on the card`, fix: `Add it to "moments", with what your written line means: "${moment}": {"express": ".."}` });
+    for (const k of card ? knows : []) if (!Object.hasOwn(card.remembers, k)) lost.set(`${where} knows ${k}`, { where, what: `${who} remembers "${k}" in the game, and the card doesn't say what that is`, fix: `Add it to "remembers": "${k}": "a sentence".` });
+  }
+  return [...lost.values()];
 }
 
 /** Measured on disk, before packing. Only files actually in this game count. */

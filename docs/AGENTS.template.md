@@ -25,6 +25,7 @@ orc model FILE.glb [--json]              # is this model or figure fit: its meas
 orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
 orc open [--no-browser]                  # for a person: play it in one's own browser, Ctrl+C ends it
+orc talk [key GATEWAY | try | limit N]   # who speaks for the people in the game; a real voice needs a person's own key and yes (engine/kit/README.md, "People who talk")
 orc publish [--one-file]                 # the finished game: publish/ for a web host, or all of it in one publish.html that opens by a double click
 orc upgrade [--yes]                      # bring a newer engine into this game: shows first what changes and what you have to change; --yes does it, checks, and goes back if that fails
 orc blood guide list                     # list Blood's built-in guide topics (std, language, traps, ...)
@@ -75,6 +76,7 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 - `models/` — with clang: one `NAME.blood` for each model of `orc make`, a figure's movements in it. No part of the game. `orc make` runs them as a program: not in a game that you don't trust.
 - `art/` — without clang: one `NAME.mjs` for each model, which writes `assets/NAME.glb` with `engine/art/sculpt.mjs`; also a safe place to keep downloaded source files for `orc move` separate from generated game assets (for example `art/source/Fox.glb` -> `assets/fox.glb`).
 - `assets/` — files loaded by the game.
+- `talk/` — only for people who talk with a real voice: `settings.json` and a card for each person. Never a key.
 - `plays/` — deterministic `.play` scripts, and `kept.json`, orc's list of those that passed.
 - `CREDITS.md` — who made the game, and whose each file in `assets/` is; `orc publish` asks for it.
 - `CLAUDE.md`, `GEMINI.md` — only lead to this file.
