@@ -132,7 +132,7 @@ pub fn Talk.lost(t: Talk) -> bool { t.lost }
 /// Whether somebody is there who can answer what a player types. Not in a published game, and no more when the day's limit is reached: then
 /// your ready questions are all there is.
 pub fn Talk.hears(t: Talk) -> bool { t.ears }
-/// What the player typed, in the one step in which it comes. Hand it to `ask_free` as it is.
+/// What the player typed, in the one step in which it comes, and never while this person still thinks. Hand it to `ask_free` as it is.
 pub fn Talk.typed(t: Talk) -> Option<str> { t.heard.clone() }
 /// Whether the player is typing just now. On a phone half the screen is a keyboard then: leave out what isn't needed.
 pub fn Talk.typing(t: Talk) -> bool { t.writes }
@@ -164,12 +164,13 @@ pub fn Talk.told(mut t: Talk, text: str) {
     let parts = std.text.splitn(text, " ", 4)
     if parts.len() >= 2 && parts[1] == t.who && parts[0] == "left" {
         t.gone = true
+        t.heard = .None
         if t.waits && t.free { t.waits = false ; t.came = .None }
         return
     }
     if parts.len() >= 3 && parts[1] == t.who && parts[0] == "typed" {
         let words = short(std.text.splitn(text, " ", 3)[2])
-        if t.ears && !words.is_empty() { t.heard = .Some(words) }
+        if t.ears && !t.waits && !words.is_empty() { t.heard = .Some(words) }
         return
     }
     if parts.len() < 3 || parts[0] != "answer" || parts[1] != t.who || parts[2] != "${t.id}" || !t.waits || t.came.is_some() { return }
@@ -236,6 +237,10 @@ pub fn Talk.load(mut t: Talk, prefix: str, saved: Saved) {
             came = .Some(tidy(words))
         }
     }
+    // a save from before there was a line to type into has neither
+    let free = saved.flag("$prefix.free") ?? false
+    let lost = saved.flag("$prefix.lost") ?? false
+    for name in ["free", "lost"] { if saved.fields.get_cloned("$prefix.$name").is_some() && saved.flag("$prefix.$name").is_none() { return } }
     let known: Vec<str> = []
     if !names.is_empty() {
         for k in names.split(" ") {
@@ -253,8 +258,7 @@ pub fn Talk.load(mut t: Talk, prefix: str, saved: Saved) {
     t.line = tidy(line)
     t.voiced = voiced
     t.known = move known
-    // a save from before there was a line to type into has neither
-    t.free = saved.flag("$prefix.free") ?? false
-    t.lost = saved.flag("$prefix.lost") ?? false
+    t.free = free
+    t.lost = lost
     t.fresh = false
 }

@@ -352,9 +352,13 @@ fn asks(g: Self) -> str { g.baker.question() }
 Beside your ready questions the player may ask anything in their own words, where somebody is there to answer:
 
 ```blood
-// in `step`; the order of these doesn't matter, only `ask_free` comes before `g.baker.step()`
-if g.baker.typed() is .Some(words) { g.baker.ask_free("talk", words, "Say that again?") }
+// in `step`, before `g.baker.step()`; one question at a time, whether typed or ready
 if g.baker.left() { g.near = false }                       // Escape, or the cross beside the line
+if g.baker.typed() is .Some(words) {
+    g.baker.ask_free("talk", words, "Say that again?")
+} else if i.pressed(BREAD) && !g.baker.waiting() {
+    g.baker.ask("bread", "Any bread left?", "One loaf.")
+}
 
 // in `draw`
 p.words.field(.Bottom, 0.0, 4.0, 90.0, 4.0, g.baker, "Ask the baker anything")
@@ -373,7 +377,7 @@ The card needs a moment for it that is free. It has no `express`, for what the p
 - **A way out, always:** Escape and the cross are the engine's. A typed question under way is let go by itself; a ready one goes on. Give a ready goodbye as well.
 - Draw the line also while the person thinks. Whoever types keeps it then, and Enter sends nothing until the answer was said. Enter goes into the line if the game has no action on it, and so does a click. While it has the keys the game gets none.
 - **On a phone** the keyboard takes half of the picture, and all that is fixed to the bottom moves up above it. `g.baker.typing()` is true meanwhile: leave out what isn't needed. We tried it in a browser that plays a phone, and on no real one.
-- Ready questions for a mouse and a finger: `p.words.tap(.Bottom, 0.0, 17.0, 90.0, 8.5, ASK, "Any bread left?")` makes that place a button for the action `ASK`; draw its text there yourself. With `.touch()` in `about` the game can be played on a phone.
+- Ready questions for a mouse and a finger: `p.words.tap(.Bottom, 0.0, 17.0, 90.0, 8.5, ASK, "Any bread left?")` makes that place a button for the action `ASK`; draw its text there yourself. Lay them lower when `g.baker.hears()` is false, or a published game has a gap where the line was. With `.touch()` in `about` the game can be played on a phone.
 - In a play: `type baker How old are you?` and `leave baker`.
 
 ### A real voice

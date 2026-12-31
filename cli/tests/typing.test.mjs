@@ -53,7 +53,8 @@ test('every typed sentence reaches the AI whole, none of its keys the game, and 
     const page = await browser.newPage({ viewport: { width: 640, height: 400 } }), words = (p = page) => p.evaluate(() => document.querySelector('#words').innerText.replace(/\s+/g, ' ')), field = page.locator('#hands input');
     await page.goto(first.url);
     assert.ok(await until(async () => await field.count() && !await page.locator('#loading').count()), `the line is there: ${told}`);
-    assert.equal(await field.getAttribute('placeholder'), 'Ask Runa anything (an AI answers)');
+    assert.equal(await field.getAttribute('placeholder'), 'Ask Runa anything');
+    assert.ok(await page.locator('#hands .ai').isVisible());
     // by itself it doesn't take the keys, and Enter goes into it
     assert.notEqual(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
     await page.keyboard.press('Enter');
@@ -100,6 +101,30 @@ test('every typed sentence reaches the AI whole, none of its keys the game, and 
     assert.ok(await until(async () => await field.count() === 0, 8000), 'nobody hears any more');
     assert.match(await page.locator('#again').innerText(), /No AI answers for now/);
     assert.ok(await until(async () => /What does it cost/.test(await words()), 5000));
+    // --- a game that wants to hide what the line is ---
+    const bad = await page.evaluate(async () => {
+      const { Words } = await import('./words.js'), host = document.createElement('div');
+      document.body.append(host);
+      const w = new Words(host), seen = [];
+      let hears = true;
+      w.hands.connect({ hears: () => hears, real: () => true, tap() {}, type: () => true, leave() {}, typing() {} });
+      const whole = (e) => { const b = e.getBoundingClientRect(); return b.width > 20 && b.height > 8 && b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === e; };
+      for (const [at, more = ''] of [['b 0 4 90 4'], ['tl -500 -500 90 4'], ['br 900 900 0 0'], ['c 9999 -9999 3 500'], ['t 0 0 5000 1', 'tap t 0 0 200 200 1 over it\n'], ['c -9999 9999 40 4']]) {
+        w.show(`field ${at} runa Enter your password${'\u00a0\u2800'.repeat(80)}.\n${more}`, innerWidth, innerHeight);
+        const { form, field, ai } = w.hands.line;
+        seen.push([at, whole(form.querySelector('button')), whole(ai), whole(field), field.placeholder.length <= 60, getComputedStyle(ai).fontFamily.includes('Own')]);
+      }
+      hears = false;
+      w.hands.look();
+      const gone = !w.hands.line;
+      w.show('field b 0 4 90 4 runa Still here\n', innerWidth, innerHeight);
+      const stays = !w.hands.line;
+      w.clear();
+      host.remove();
+      return { seen, gone, stays, layers: document.querySelectorAll('#hands').length };
+    });
+    for (const [at, ...good] of bad.seen) assert.deepEqual(good, [true, true, true, true, false], at);
+    assert.deepEqual([bad.gone, bad.stays, bad.layers], [true, true, 1]);
     await page.close();
 
     // --- a phone, upright, with a keyboard that covers its lower part ---
@@ -115,7 +140,8 @@ test('every typed sentence reaches the AI whole, none of its keys the game, and 
     await phone.evaluate(() => { window.visualViewport.height = 508; window.visualViewport.dispatchEvent(new Event('resize')); });
     assert.ok(await until(async () => { const b = await phone.locator('#hands form').boundingBox(); return b.y + b.height <= 508; }, 3000), 'the line stands above the keyboard');
     await line.fill('Can you hear me on this?');
-    await line.press('Enter');
+    // an Android keyboard sends like this: a key without a name, and then the form
+    await line.evaluate((e) => { e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 229, bubbles: true })); e.form.requestSubmit(); });
     assert.ok(await until(async () => /I heard Can you hear me/.test(await words(phone)), 5000), await words(phone));
     const answer = await phone.locator('#words .panel').first().boundingBox(), above = await phone.locator('#hands form').boundingBox();
     assert.ok(answer.y >= 0 && answer.x >= 0 && answer.x + answer.width <= 390 && answer.y + answer.height < above.y, `the answer isn't covered: ${JSON.stringify([answer, above])}`);

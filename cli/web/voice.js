@@ -24,17 +24,19 @@ export const VOICES = {
   none: Object.assign(() => ({ answer: () => '' }), { hears: () => false }),
 };
 /** What a player typed, as far as it may go anywhere: one line, nothing that can't be seen, 200 signs at most. */
-export const plain = (text) => [...String(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/ +/g, ' ').trim()].slice(0, 200).join('');
+export const plain = (text) => [...String(text).replace(/[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Z}\u2800]/gu, ' ').replace(/ +/g, ' ').trim()].slice(0, 200).join('');
 
 /** Reasons that don't pass by themselves: from then on nobody is asked, until the page is loaded anew. A game that goes on asking makes no call. */
 const OVER = ['limit', 'key', 'untried', 'voice', 'page'];
+/** A gateway may refuse one sentence. This many in a row, and it refuses the model: each was paid for in the day's limit. */
+const REFUSED = 3;
 /** So long the page waits for a voice, in milliseconds: a second longer than the server part needs at most, and less than the person's patience. */
 const LONG = 8500;
 /** A real voice, only under `orc open`: its server part holds the key, the cards and the limits. The page sends who is asked, at which moment, what the
  *  player said and what the person remembers, and nothing else. `token` is of this one run. */
 export function asking(token, get = (...a) => fetch(...a), over = () => {}) {
   const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => (b % 36).toString(36)).join(''), talks = new Map();
-  let off = false;
+  let off = false, refused = 0;
   const voice = ({ who, id, moment, said, knows }) => {
     if (off) return { answer: () => '' };
     // the numbers of a person's questions only grow: with a smaller one the game began anew, and nobody remembers the talk before
@@ -43,7 +45,7 @@ export function asking(token, get = (...a) => fetch(...a), over = () => {}) {
     const gone = new AbortController();
     let text;
     get('orc-talk', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orc-talk': token }, body: JSON.stringify({ who, moment, said, knows, visit }), signal: AbortSignal.any([gone.signal, AbortSignal.timeout(LONG)]) })
-      .then((r) => r.json()).then((j) => { text = typeof j.text === 'string' ? j.text : ''; if (OVER.includes(j.why) && !off) { off = true; over(j.why); } }).catch(() => { text = ''; });
+      .then((r) => r.json()).then((j) => { text = typeof j.text === 'string' ? j.text : ''; refused = j.why === 'refused' ? refused + 1 : 0; if ((OVER.includes(j.why) || refused >= REFUSED) && !off) { off = true; over(j.why); } }).catch(() => { text = ''; });
     return { answer: () => text, stop: () => gone.abort() };
   };
   return Object.assign(voice, { hears: () => !off, real: true });
@@ -81,7 +83,7 @@ export class Talks {
     return true;
   }
   /** The player left the line. */
-  leave(who) { if (isName(who)) { this.rests.delete(who); this.said.push(`left ${who}`); } }
+  leave(who) { if (isName(who)) { this.rests.delete(who); this.said = this.said.filter((s) => !s.startsWith(`typed ${who} `)); this.said.push(`left ${who}`); } }
   /** Whether an answer of this person is under way, or has just come and isn't said yet. */
   busy(who) { return this.game.steps < (this.rests.get(who) ?? 0) || [...this.open.values()].some((o) => o.ask.who === who && !o.told); }
   /** Just before a step: says who is there, and hands over what has come. */

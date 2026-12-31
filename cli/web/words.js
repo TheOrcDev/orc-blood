@@ -33,7 +33,7 @@ export function readWords(text) {
     if (m && finite(+m[2], +m[3], +m[4], +m[5]) && +m[6] < 32) return { hands: 'tap', corner: m[1], x: +m[2], y: +m[3], w: +m[4], h: +m[5], action: +m[6], says: m[7] };
     throw new GameError(
       `orc_words wrote a line that can't be read: ${JSON.stringify(line)}`,
-      'Write `box CORNER X Y W H ROUND RRGGBBAA`, `text CORNER X Y SIZE RRGGBBAA the words`, `icon CORNER X Y SIZE RRGGBBAA PATH` (MLHVCSQTAZ, digits, space, comma, point, minus, at most 1,500 signs), or `image CORNER X Y W H FILE [DIM]` (FILE matching [a-z0-9_/-]+.(webp|jpg|png), DIM 0 to 1).',
+      'Write `box CORNER X Y W H ROUND RRGGBBAA`, `text CORNER X Y SIZE RRGGBBAA the words`, `icon CORNER X Y SIZE RRGGBBAA PATH` (MLHVCSQTAZ, digits, space, comma, point, minus, at most 1,500 signs), `image CORNER X Y W H FILE [DIM]` (FILE matching [a-z0-9_/-]+.(webp|jpg|png), DIM 0 to 1), `field CORNER X Y W SIZE WHO the hint`, or `tap CORNER X Y W H ACTION what it does` (ACTION 0 to 31).',
     );
   });
 }
@@ -173,7 +173,7 @@ export class Words {
       if (down === 1) { s.top = ''; s.bottom = `${w.y * unit + bottom}px`; } else { s.bottom = ''; s.top = down ? `calc(50% + ${w.y * unit}px)` : `${w.y * unit + top}px`; }
       s.transform = `translate(${right === 0.5 ? -50 : 0}%, ${down === 0.5 ? -50 : 0}%)`;
     };
-    this.hands.lay(all.find((w) => w.hands === 'field') ?? null, all.filter((w) => w.hands === 'tap'), put, { unit, scale: this.scale });
+    this.hands.lay(all.find((w) => w.hands === 'field') ?? null, all.filter((w) => w.hands === 'tap'), put, { unit, scale: this.scale, width, height, edges: { left, top, right: rim, bottom } });
     for (const w of all) {
       if (w.hands) continue;
       const [right] = CORNERS[w.corner];

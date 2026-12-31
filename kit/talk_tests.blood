@@ -139,7 +139,7 @@ test "an answer in a save is read as strictly as one from outside" {
 test "a save that isn't whole changes nothing" {
     let text = save_of(asked_baker())
     let fresh = talk("baker")
-    for (from, to) in [("b.id 1", "b.id -1"), ("b.waits true", "b.waits 1"), ("b.since 0", "b.since 541"), ("b.moment bread", "b.moment no name"), ("b.written One loaf.", "b.written "), ("b.written One loaf.", "b.written    "), ("b.id 1", "b.id 0"), ("b.voiced false", "b.voice false"), ("b.knows ", "b.knows a  b"), ("b.knows ", "b.knows a a")] {
+    for (from, to) in [("b.id 1", "b.id -1"), ("b.waits true", "b.waits 1"), ("b.since 0", "b.since 541"), ("b.moment bread", "b.moment no name"), ("b.written One loaf.", "b.written "), ("b.written One loaf.", "b.written    "), ("b.id 1", "b.id 0"), ("b.voiced false", "b.voice false"), ("b.knows ", "b.knows a  b"), ("b.knows ", "b.knows a a"), ("b.free false", "b.free 0"), ("b.lost false", "b.lost no")] {
         assert text.contains(from)
         assert talk_from(std.text.replace(text, from, to)) == fresh
     }
@@ -194,6 +194,9 @@ test "whoever leaves lets go of what they typed, and not of a ready question" {
     assert t.waiting() && !t.left()
     t.told("left baker")
     assert t.left() && !t.waiting() && t.question().is_empty()
+    // typed and left in the same step: nobody is asked
+    t.told("hears on") ; t.told("typed baker Hm?") ; t.told("left baker")
+    assert t.typed().is_none() && t.left()
     t.told("answer baker 1 Too late.")
     assert t.runs(600).is_none() && t.line().is_empty()
     t.ask("bread", "Any bread left?", "One loaf.")
@@ -201,6 +204,9 @@ test "whoever leaves lets go of what they typed, and not of a ready question" {
     assert !t.left()
     t.told("left baker")
     assert t.left() && t.waiting() && t.question().contains("\"id\":2")
+    // and what is typed takes the place of no question that is still under way
+    t.told("hears on") ; t.told("typed baker Hm?")
+    assert t.typed().is_none()
 }
 test "a save in the middle of a typed question goes on where it was, and an old save is still read" {
     let one = talk("baker")
@@ -223,5 +229,7 @@ test "the line on the screen is there only while somebody hears, and its words e
     t.told("hears on")
     w.field(.Bottom, 0.0, 4.0, 90.0, 5.0, t, "Ask\nbox c 0 0")
     w.tap(.Top, 1.0, 2.0, 30.0, 6.5, 3, "Take\nit")
-    assert w.lines() == "field b 0.000 4.000 90.000 5.000 baker Ask box c 0 0\ntap t 1.000 2.000 30.000 6.500 3 Take it\n"
+    assert w.lines() == "field b 0.000 4.000 90.000 5.000 baker Ask box c 0 0\ntap t 1.000 2.000 30.000 6.500 3 Take it\n" && !w.has_bad_tap()
+    w.tap(.Top, 1.0, 2.0, 30.0, 6.5, 32, "No such action")
+    assert w.has_bad_tap() && !w.lines().contains("No such")
 }

@@ -1,9 +1,9 @@
 // What of a game's words is for the hands: places to tap, and the line in which a player types to somebody who talks (CONTRACT.md, "Text, boxes, icons and
-// images"). The game says where, and gets no more than an action or the words. The page alone owns the line: what it is for, that an AI answers, and
-// that none of its keys reach the game.
+// images"). The game says where, and gets no more than an action or the words. It may be anybody's, so the page alone owns the line: that it is there only
+// while somebody hears, can be seen wherever a game puts it, says that an AI answers, and that none of its keys reach the game.
 import { plain } from './voice.js';
 
-const FINGER = 44, READS = 16;      // pixels: what a finger finds, and letters below which an iPhone zooms into a line
+const FINGER = 44, READS = 16, NARROW = 240, HINT = 60;      // pixels: what a finger finds, and letters below which an iPhone zooms into a line
 
 /** How much of the picture a phone's keyboard covers, above and below. `view`: { top, height }, `eye`: the browser's visualViewport. One phone moves the
  *  page up under the keyboard, another makes the window smaller, and in a zoomed page it says nothing about keyboards. */
@@ -11,6 +11,15 @@ export function under({ top, height }, eye) {
   if (!eye || eye.scale > 1.05) return { top: 0, bottom: 0 };
   const px = (n) => Math.max(0, Math.round(n));
   return { top: px(eye.offsetTop - top), bottom: px(top + height - eye.offsetTop - eye.height) };
+}
+
+const between = (x, least, most) => Math.max(least, Math.min(x, Math.max(least, most)));
+/** The line where the game wants it, but whole on the picture and large enough to be read. All in pixels but the size; `edges`: what a notch or a keyboard covers. */
+export function placed(field, { unit, width, height, edges }) {
+  const size = between(field.size, 2, 8), wide = Math.min(Math.max(NARROW, field.w * unit), width - edges.left - edges.right - 16), high = Math.max(FINGER, size * 2 * unit), at = field.corner;
+  // from an edge inwards, or from the middle to both sides
+  const along = (v, near, far, whole, long, edge) => (edge ? between(v, 0, whole - near - far - long) : between(v, near + (long - whole) / 2, (whole - long) / 2 - far));
+  return { size, wide, high, x: along(field.x * unit, edges.left, edges.right, width, wide, /[lr]/.test(at)) / unit, y: along(field.y * unit, edges.top, edges.bottom, height, high, /^[tb]/.test(at)) / unit };
 }
 
 export class Hands {
@@ -24,10 +33,14 @@ export class Hands {
     this.on = null;
     this.typing = false;
   }
-  /** `on`: { tap(action), type(who, words), leave(who), typing(yes), real }. Without it all is only there to be seen, as in `orc see`. */
-  connect(on) { this.on = on; if (this.line) this.hint(this.line.hint); }
+  /** `on`: { tap(action), type(who, words), leave(who), typing(yes), hears(): whether anybody is there, real(): whether that is an AI }. Without it all is only there to be seen, as in `orc see`. */
+  connect(on) { this.on = on; this.look(); }
+  /** Asked after every picture: when nobody hears any more the line goes, whatever the game writes. */
+  look() { if (this.line && this.on) { if (!this.on.hears()) this.shut(); else this.line.ai.hidden = !this.on.real(); } }
   /** `put(style, w)` places something as the words are placed. */
-  lay(field, taps, put, { unit, scale = 1 }) {
+  lay(field, all, put, { unit, scale = 1, ...room }) {
+    const taps = all.slice(0, 32);
+    if (this.on && !this.on.hears()) field = null;
     if (!field && !taps.length && !this.place.isConnected) return;
     if (!this.place.isConnected) this.words.after(this.place);
     taps.forEach((t, i) => {
@@ -36,16 +49,19 @@ export class Hands {
       Object.assign(e.style, { width: `${t.w * unit}px`, height: `${t.h * unit}px` });
       e.does = t.action;
       if (e.getAttribute('aria-label') !== t.says) e.setAttribute('aria-label', t.says);
-      if (!e.isConnected) this.place.append(e);
+      // never over the line
+      if (!e.isConnected) this.place.insertBefore(e, this.line?.form ?? null);
     });
     for (const e of this.buttons.splice(taps.length)) e.remove();
     if (!field) { this.shut(); return; }
     // another person's line is another line: nothing half typed goes to them
     if (this.line && this.line.who !== field.who) this.shut();
     const l = this.line ??= this.open(field.who);
-    put(l.form.style, field);
-    Object.assign(l.form.style, { width: `${field.w * unit}px`, height: `${Math.max(FINGER, field.size * 2 * unit)}px`, fontSize: `${Math.max(READS, field.size * unit * scale)}px` });
+    const { size, wide, high, x, y } = placed(field, { unit, ...room });
+    put(l.form.style, { corner: field.corner, x, y });
+    Object.assign(l.form.style, { width: `${wide}px`, height: `${high}px`, fontSize: `${Math.max(READS, size * unit * scale)}px` });
     if (l.hint !== field.says) this.hint(field.says);
+    this.look();
   }
   button() {
     const e = document.createElement('button');
@@ -59,32 +75,37 @@ export class Hands {
   }
   hint(text) {
     this.line.hint = text;
-    // said by the page and not by the game, which may be anybody's
-    const says = `${plain(text)}${this.on?.real ? ' (an AI answers)' : ''}`.trim() || 'Say something';
+    const says = [...plain(text)].slice(0, HINT).join('') || 'Say something';
     this.line.field.placeholder = says;
     this.line.field.setAttribute('aria-label', says);
   }
   open(who) {
-    const form = document.createElement('form'), field = document.createElement('input'), cross = document.createElement('button');
+    const form = document.createElement('form'), field = document.createElement('input'), cross = document.createElement('button'), ai = document.createElement('span');
+    // Beside the words and not in the hint, which is the game's and goes with the first letter
+    ai.className = 'ai';
+    ai.textContent = 'AI answers';
+    ai.hidden = true;
     Object.assign(field, { type: 'text', maxLength: 200, autocomplete: 'off', spellcheck: false, enterKeyHint: 'send', name: 'words' });
     cross.type = 'button';
     cross.textContent = '×';
     cross.setAttribute('aria-label', 'Leave');
-    form.append(field, cross);
+    form.append(field, ai, cross);
     for (const e of ['keydown', 'keyup', 'keypress', 'pointerdown', 'click', 'wheel']) form.addEventListener(e, (x) => x.stopPropagation());
-    form.addEventListener('submit', (x) => { x.preventDefault(); });
+    const send = () => { if (this.on?.type(who, field.value)) field.value = ''; };
+    // an Android keyboard tells of its Send key only in this way: its keydown says nothing but 229
+    form.addEventListener('submit', (x) => { x.preventDefault(); send(); });
     field.addEventListener('keydown', (x) => {
       // an Enter that ends a word in Japanese or Chinese writing sends nothing
       if (x.isComposing || x.keyCode === 229) return;
-      if (x.key === 'Escape') { x.preventDefault(); this.leave(); } else if (x.key === 'Enter') { x.preventDefault(); if (!x.repeat && this.on?.type(who, field.value)) field.value = ''; }
+      if (x.key === 'Escape') { x.preventDefault(); this.leave(); } else if (x.key === 'Enter') { x.preventDefault(); if (!x.repeat) send(); }
     });
     field.addEventListener('focus', () => this.types(true));
     field.addEventListener('blur', () => this.types(false));
     // the line keeps the keys while a finger goes to the cross: else a phone's keyboard goes away, all moves, and the finger finds nothing
-    form.addEventListener('mousedown', (x) => { if (x.target !== field) x.preventDefault(); });
+    for (const e of ['pointerdown', 'mousedown']) form.addEventListener(e, (x) => { if (x.target !== field) x.preventDefault(); });
     cross.addEventListener('click', () => { cross.blur(); this.leave(); });
     this.place.append(form);
-    return { who, form, field, hint: null };
+    return { who, form, field, ai, hint: null };
   }
   types(yes) { if (yes !== this.typing) { this.typing = yes; this.on?.typing(yes); } }
   shut() { if (!this.line) return; const { form } = this.line; this.line = null; form.remove(); this.types(false); }

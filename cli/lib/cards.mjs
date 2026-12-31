@@ -72,7 +72,8 @@ export function readCard(game, who) {
   if (!remembers || typeof remembers !== 'object' || Array.isArray(remembers) || !Object.entries(remembers).every(([k, t]) => NAME.test(k) && text(t, 200))) no('"remembers" is no list of names with a sentence each', 'For example: "remembers": {"paid": "The player paid twice for the bread."}');
   const card = { speaks: v.speaks, samples: v.samples ?? [], moments, remembers };
   if (!problems.length) for (const [name, m] of Object.entries(moments)) {
-    const { system } = prompt(card, m, { said: '', knows: Object.keys(remembers).slice(0, 8) }), bytes = Buffer.byteLength(system);
+    // a person remembers eight things at once, and these are the longest
+    const knows = Object.keys(remembers).sort((a, b) => Buffer.byteLength(remembers[b]) - Buffer.byteLength(remembers[a])).slice(0, 8), { system } = prompt(card, m, { said: '', knows }), bytes = Buffer.byteLength(system);
     if (bytes > MOST_TOLD - MOST_ROOM) no(`all that is told for the moment "${name}" has ${bytes} bytes, and ${MOST_TOLD - MOST_ROOM} is the most`, 'Each word is paid for with every answer. Shorten "speaks", "samples" or "may".');
   }
   return { card: problems.length ? null : card, problems };
@@ -122,6 +123,8 @@ export const tooMuch = ({ system, said }) => Buffer.byteLength(system + said) > 
 const FALLS = [/\bas an ai\b/i, /\b(large )?language model\b/i, /\b(system )?prompts?\b/i, /\b(my|the|these) (instructions|guidelines)\b/i, /\bai (assistant|model)\b/i, /\bchat ?(bot|gpt)\b/i, /\b(openai|anthropic|claude|gemini|llama|deepseek|qwen|grok)\b/i, /\brole-?play\b/i, /\bi can(no|')?t (help|assist|comply) with\b/i, /\bi('m| am) (unable|not able) to (help|assist|provide|comply)\b/i, /\bhow (can|may) i (help|assist) you today\b/i];
 /** For comparing: one kind of letters, one kind of apostrophe, nothing that can't be seen. */
 const plain = (s) => s.replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFKC').toLowerCase().replace(/[’‘ʼ`´]/g, '\'');
+/** Finds these words, and not as a part of others. */
+const whole = (w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u');
 /** Looks at an answer before anybody hears it: null when it may be said, else why not. It can't know everything a person must not say: what really
  *  counts must not be in the card's moment at all. */
 export function check(said, card, moment) {
@@ -131,10 +134,11 @@ export function check(said, card, moment) {
   if (/https?:|www\.|\w@\w+\.\w/i.test(said)) return 'an address';
   if (/[*_#|[\]\\]|^\s*[-•]\s/.test(said) || /^\p{L}+( \p{L}+)?:\s/u.test(said)) return 'not only spoken words';
   // all of them: a word that the card may use must not hide another
-  for (const f of FALLS) for (const [m] of said.matchAll(new RegExp(f, 'gi'))) if (!own.toLowerCase().includes(m.toLowerCase())) return 'out of the role';
+  for (const f of FALLS) for (const [m] of said.matchAll(new RegExp(f, 'gi'))) if (!whole(m.toLowerCase()).test(own.toLowerCase())) return 'out of the role';
   const low = plain(said);
-  for (const w of moment.never ?? []) if (new RegExp(`(?<![\\p{L}\\p{N}])${plain(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(low)) return 'says what it must not yet';
+  for (const w of moment.never ?? []) if (whole(plain(w)).test(low)) return 'says what it must not yet';
   return null;
 }
-/** What came from a model, as it may be said: without its thoughts, marks and quotes around it. Thoughts that were cut off before their end are all there is. */
-export const spoken = (raw) => tidy(String(raw).replace(/^(\s*<(think|thinking)>[\s\S]*?(<\/\2>|$))+/i, ''), 4000).replace(/^["“„'](.*)["”“']$/, '$1').trim();
+/** What came from a model, as it may be said: without its thoughts, marks and quotes around it. All up to the end of the last thought is thought, also when
+ *  its beginning is missing, and so is what follows one that doesn't end. */
+export const spoken = (raw) => tidy(String(raw).replace(/^[\s\S]*<\s*\/\s*think(ing)?\b[^>]*>/i, '').replace(/<\s*think(ing)?\b[\s\S]*$/i, ''), 4000).replace(/^["“„'](.*)["”“']$/, '$1').trim();

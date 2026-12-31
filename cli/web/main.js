@@ -459,7 +459,7 @@ function live(o, cover, again = false) {
     press(e);
   });
   listen(window, 'mousemove', (e) => {
-    if (settings.open) return;
+    if (settings.open || words.hands.typing) return;
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
     near = true;
     if (!touch) aim(e);      // after a tap a phone sends this late, maybe when the next finger is down already
@@ -493,12 +493,13 @@ function live(o, cover, again = false) {
   const remeasure = () => { view = measured(); room(); thumbs?.resized(); };
   if (window.visualViewport) for (const e of ['resize', 'scroll']) listen(window.visualViewport, e, room);
   words.hands.connect({
-    real: !!game.talks?.voice.real,
+    hears: () => !!game.talks?.hears,
+    real: () => !!game.talks?.voice.real,
     tap: (k) => taps.add(`Tap${k}`),
     type: (who, text) => !!game.talks?.type(who, text),
     leave: (who) => game.talks?.leave(who),
     // what was held when the line took the keys is let go: nobody tells the game any more that it went up
-    typing: (yes) => { if (game.talks) game.talks.typing = yes; release(); room(); if (!yes && document.hasFocus()) canvas.focus(); },
+    typing: (yes) => { if (game.talks) game.talks.typing = yes; if (yes) release(); room(); if (!yes && document.hasFocus()) canvas.focus(); },
   });
   const looks = new ResizeObserver(remeasure);
   looks.observe(canvas);
@@ -656,6 +657,7 @@ function live(o, cover, again = false) {
     if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
     const drawn = host.run(stream);
     words.show(game.words(), view.width, view.height);
+    words.hands.look();
     return drawn;
   };
   // Since when a picture lacks a file that may come later, and the sign for it.

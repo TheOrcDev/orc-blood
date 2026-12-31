@@ -115,6 +115,13 @@ test('what is typed goes out whole, one at a time, behind the word who hears', (
   g.got.length = 0;
   step();
   assert.deepEqual(g.got.splice(0), ['hears typing', 'typed smith You?', 'left baker']);
+  // typed and left before the next step: it never goes out
+  g.steps += 100;
+  assert.equal(t.type('smith', 'Hm?'), true);
+  t.leave('smith');
+  g.got.length = 0;
+  step();
+  assert.deepEqual(g.got.splice(0), ['hears typing', 'left smith']);
   ears = false;
   step();
   assert.deepEqual([g.got, t.type('smith', 'x')], [['hears off'], false]);
@@ -150,6 +157,10 @@ test('a new game is a new talk, and what won\'t pass by itself ends the asking',
   assert.deepEqual([await say(2), voice.hears(), over, sent.length], ['', false, ['limit'], 5]);
   assert.deepEqual([await say(3), await say(1, 'smith'), sent.length], ['', '', 5], 'nobody is asked any more');
   assert.ok(!JSON.stringify(sent).includes('secret'));
+  // one sentence that a gateway refuses is no more than that, three in a row are the model
+  const gave = ['refused', 'refused', null, 'refused', 'refused', 'refused'], no = asking('t', async () => { const why = gave.shift(); return { json: async () => (why ? { why } : { text: 'x' }) }; });
+  for (let id = 1; id <= 6; id++) { assert.ok(no.hears(), `${id}`); no({ who: 'a', id, moment: 'talk', said: 'x', knows: [] }); await new Promise((r) => { setTimeout(r, 5); }); }
+  assert.ok(!no.hears());
 });
 test('a play types and leaves', () => {
   const p = readPlay('type runa How old are  you? # a remark\nleave runa\n');

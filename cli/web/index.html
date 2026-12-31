@@ -26,10 +26,12 @@
   #hands > * { position: absolute; box-sizing: border-box; pointer-events: auto; }
   #hands > button { padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
   #hands > button:hover { background: #ffffff14; }
-  #hands > form { display: flex; max-width: calc(100% - 16px); border-radius: 10px; background: #0a111be6; box-shadow: inset 0 0 0 1px #ffffff33; font-family: Own, Letters, system-ui, sans-serif; font-weight: 600; }
-  #hands input { flex: 1; min-width: 0; padding: 0 0.7em; border: 0; outline: 0; background: none; color: #f4efe2; font: inherit; user-select: text; -webkit-user-select: text; touch-action: auto; }
+  #hands > form { display: flex; max-width: calc(100% - 16px); border-radius: 10px; background: #0a111be6; box-shadow: inset 0 0 0 1px #ffffff33; font-family: Letters, system-ui, sans-serif; font-weight: 600; }      /* never the game's own letters: they could hide what stands there */
+  #hands .ai { flex: none; align-self: center; padding: 0 2px 0 6px; color: #ffdc84; font-size: 13px; white-space: nowrap; }
+  #hands .ai[hidden] { display: none; }
+  #hands input { flex: 1; text-overflow: ellipsis; min-width: 0; padding: 0 0.7em; border: 0; outline: 0; background: none; color: #f4efe2; font: inherit; user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; touch-action: auto; }
   #hands input::placeholder { color: #a9b6c6; opacity: 1; }
-  #hands form button { width: 44px; border: 0; background: none; color: #c6cfdf; font: inherit; cursor: pointer; }
+  #hands form button { flex: none; width: 44px; border: 0; background: none; color: #c6cfdf; font: inherit; cursor: pointer; }
   #hands > button:focus-visible, #hands form:focus-within, #hands form button:focus-visible { outline: 3px solid #ffdc84; outline-offset: 1px; }
   #words > .text { white-space: pre; line-height: 1; font-family: Own, Letters, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.015em; text-shadow: 0 0.05em 0.1em #000a, 0 0 0.45em #0006; }      /* small letters read on bright ground too */
   #words > .title { letter-spacing: -0.005em; }
