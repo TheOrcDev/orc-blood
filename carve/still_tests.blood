@@ -79,3 +79,22 @@ test "a file with a skeleton is no still one, and says so" {
     assert x.len() == y.len()
     for i in 0..x.len() { assert x[i] == y[i] }
 }
+
+@derive(Copy)
+priv struct Prowler { like: Like, gait: Gait }
+impl Moves for Prowler {
+    fn figure(f: Self) -> Option<Figure> { .Some(Figure { lines: beast(), moves: [.Go("Go", f.gait, 0.56)], like: f.like }) }
+}
+
+test "a still file goes like a cat when its figure says so" {
+    let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
+    tube(mut places, mut corners, at3(0.0, 0.0, 0.0), at3(0.0, 0.34, 0.0), 0.05, 13)
+    let skin = skin_bytes(places, corners)
+    let (plain, cat) = (moved_still(Prowler { like: .Plain, gait: .Walk }, skin.view_of())?, moved_still(Prowler { like: .Cat, gait: .Walk }, skin.view_of())?)
+    let (a, b, same) = (plain.view_of(), cat.view_of(), true)
+    if a.len() != b.len() { same = false } else { for i in 0..a.len() { if a[i] != b[i] { same = false ; break } } }
+    assert !same
+    // the word came along: only who goes like a cat is told that a cat has no gallop here
+    let said = try { let _ = moved_still(Prowler { like: .Cat, gait: .Gallop }, skin.view_of())? ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "take `like` out")
+}

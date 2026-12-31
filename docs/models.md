@@ -262,7 +262,7 @@ impl carve.Moves for Wolf {
 - `both: true` writes the other side as well, for a body that is alike left and right. One that stands with a paw ahead gets a line for each leg.
 - The joints are called as in `orc make`: `hips`, `back.1`, `chest`, `neck.1`, `head`, `hind.L.upper`, `.lower`, `.heel`, `.foot`, `tail.1`. Use those in `.Turn`, in keys and in `pose`.
 - `thick` can be left out: orc measures how broad each part is. Give it, in metres, where one part takes skin from another: more for the part that should have it. `zone` is only for shapes that orc carves.
-- **How fast, on four legs:** a calm walk goes about as many metres a second as the square root of the height of its hips in metres, for a cat of 0.24 m some 0.5, and a trot a good twice that. People walk at about 1.3.
+- **How fast, on four legs:** a calm walk goes about as many metres a second as the square root of the height of its hips in metres, for a cat of 0.24 m some 0.5, and a trot a good twice that. People walk at about 1.3. With `like: .Cat` in the figure it walks and trots as a cat does, see the list of gaits above; that needs its elbows bent at rest, or it crouches.
 - Several parts in one file are fine. What no joint sees from inside, such as an eye or a buckle, goes stiffly with the skin beside it, and orc says how many such pieces there are.
 - A skin with a hole is fine, such as one without eyeballs or with an open neck, and orc says how wide it is. A closed one does better: orc knows then what is inside, and a leg takes no skin across a gap.
 - It should stand on all its feet, legs a little apart, with nothing grown together that is to move apart: arms away from the body, mouth shut. A model in the middle of a stride keeps that stride in every movement.
