@@ -229,7 +229,7 @@ test('begun anew in the middle of a question: an old answer reaches nobody, and 
 test('begun anew with the same question, in the very step in which the old answer comes: it isn\'t waited for in vain', async () => {
   const { module } = await made();
   const g = new Game(module), handed = [], tell = g.tell.bind(g);
-  g.tell = (x) => { handed.push(g.steps); tell(x); };
+  g.tell = (x) => { if (x.startsWith('answer ')) handed.push(g.steps); tell(x); };
   press(g, 'bread'); on(g, SOON);
   assert.deepEqual(handed, []);
   g.step({ held: 1 << NAMES.indexOf('again') | 1 << NAMES.indexOf('bread'), look: [0, 0], point: [0, 0], wheel: 0 });
