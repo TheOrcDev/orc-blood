@@ -20,7 +20,7 @@ const CALLS = [
   [['joint', 'joint'], `\\.(point|reach)\\(${TEXT},\\s*${TEXT},`, true],
   [['joint', 'joint', 'joint'], `\\.(reach_on)\\(${TEXT},\\s*${TEXT},\\s*${TEXT},`, true],
   [['joint', 'joint', 'joint'], `\\.(reach_to)\\(${TEXT},\\s*${TEXT},\\s*[\\w.]+,\\s*${TEXT},`, true],
-  [['joint'], `\\.(held|hangs|lamp_on|lamp_held|sprite_on|sign_on|line_on|sweep|at_joint)\\([\\w.]+,\\s*${TEXT},`, true],
+  [['joint'], `\\.(held|hangs|actor_on|lamp_on|lamp_held|sprite_on|sign_on|line_on|sweep|at_joint)\\([\\w.]+,\\s*${TEXT},`, true],
   [['shape'], `\\.(shape)\\(${TEXT},`, true],
   [['shape'], `\\.(clear_shape)\\(${TEXT}\\)`, true],
 ];

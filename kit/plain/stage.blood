@@ -106,6 +106,10 @@ fn places_in(p: kit.Picture, models: u64, figures: [str], crowds: [(str, str)]) 
     let used: Vec<str> = []
     for a in p.crowds { if a.kind < crowds.len() { used.push(crowds[a.kind].0.clone()) } }
     for a in p.actors { used.push(a.seen(1.0).file.clone()) }
+    for h in p.actors_on {
+        used.push(h.by.seen(1.0).file.clone())
+        used.push(h.carried.seen(1.0).file.clone())
+    }
     for h in p.held { used.push(h.by.seen(1.0).file.clone()) }
     for b in p.borne { used.push(b.by.seen(1.0).file.clone()) }
     for s in p.signs_on { used.push(s.by.seen(1.0).file.clone()) }
