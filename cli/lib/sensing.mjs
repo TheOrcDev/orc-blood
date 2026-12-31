@@ -28,8 +28,8 @@ export function screenOf(text) {
   return { words: all.filter((w) => !w.hands), field: all.find((w) => w.hands === 'field') ?? null };
 }
 
-/** birch_a_far.glb and birch_b.glb are both birch. */
-export const plainName = (n) => n.replace(/^.*\//, '').replace(/\.glb$/, '').replace(/_(far|near|low|high|lod\d)$/, '').replace(/(_[a-z]|_?\d+)$/, '').replaceAll('_', ' ') || n;
+/** birch_a_far.glb and birch_b.glb are both birch. A name that the game gave (`mesh.called`) stays whole: gate 1 is not gate 2. */
+export const plainName = (n) => !n.endsWith('.glb') ? n.replaceAll('_', ' ') : n.replace(/^.*\//, '').replace(/\.glb$/, '').replace(/_(far|near|low|high|lod\d)$/, '').replace(/(_[a-z]|_?\d+)$/, '').replaceAll('_', ' ') || n;
 const nameless = (n) => /^(shape|model) \d+$/.test(n) || ['box', 'ball', 'cylinder', 'plane'].includes(n);
 const NAMELESS = 'shapes without a name', called = (n) => (nameless(n) ? NAMELESS : plainName(n));
 
@@ -38,6 +38,7 @@ export class Session {
   constructor(game, module, play, beat = new Int32Array(1)) {
     this.files = filesOf(game);
     this.g = newGame(module, play);
+    this.aside = [0, 0];
     this.reader = new Reader();
     this.g.flush = (s) => this.reader.feed(s);
     this.beat = () => Atomics.add(beat, 0, 1);
@@ -81,7 +82,9 @@ export class Session {
     const c = this.g.camera(), t = this.g.senses(), at = t.me ?? c.eye;
     // from the feet to the eyes. A camera that hangs above somebody isn't theirs, and without `me` only the eyes are known.
     const body = t.me ? [at[1], at[1] + Math.max(1, Math.min(2, c.eye[1] - at[1]))] : [c.eye[1] - 1.7, c.eye[1]];
-    return { at, eye: c.eye, body, way: heading(c.ahead), tilt: deg(Math.asin(Math.max(-1, Math.min(1, c.ahead[1])))) };
+    // `way`: where the picture looks, `on`: where one goes. They differ when what one looks at stands beside the middle (kit.camera_beside).
+    const on = heading(c.ahead), up = (a) => deg(Math.asin(Math.max(-1, Math.min(1, a[1]))));
+    return { at, eye: c.eye, body, way: wrap(on + this.aside[0]), on, tilt: up(c.ahead) + this.aside[1] };
   }
   /** What is before the camera now, as numbers. */
   async look() {
@@ -93,7 +96,10 @@ export class Session {
     const scene = g.inspect(), actors = (scene?.actors ?? []).filter((a) => a.seen), of = new Map();
     g.setInspect(false);
     for (const it of g.drawStats()?.items ?? []) for (const b of it.buffers) of.set(b, it.name);
-    const camera = g.camera(), told = this.told(true), me = this.me(), nameOf = (b) => of.get(b) ?? 'something';
+    // the drawing's own camera: `orc_camera` gives the one from before it was turned aside
+    const plainly = g.camera(), camera = scene?.camera ?? plainly, tilt = (c) => deg(Math.asin(Math.max(-1, Math.min(1, c.ahead[1]))));
+    this.aside = [wrap(heading(camera.ahead) - heading(plainly.ahead)), tilt(camera) - tilt(plainly)];
+    const told = this.told(true), me = this.me(), nameOf = (b) => of.get(b) ?? 'something';
     const pic = picture(this.reader, camera, nameOf, { boxes: actors.map((a) => boxed(a.file, a.bounds, camera.eye)).filter(Boolean) });
     this.beat();
     const groups = [];
@@ -133,7 +139,7 @@ export class Session {
     }
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
-    return this.view = { pic, groups, now, small: named.filter((t) => t.points >= 4 && t.points < KNOWN).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: actors.length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
+    return this.view = { pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && t.points < KNOWN).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: actors.length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
   }
   /** The whole game as it is now, to try something and take it back. */
   keep() {
@@ -275,6 +281,7 @@ function gather(s, near) {
   if (dark) notSure.push(dark);
   if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
   const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
+  if (!v.exact) notSure.push('directions, should the picture look past the middle: this game has no orc_inspect');
   if (glass || own || s.reader.laid.size) notSure.push(`what isn't in this text at all: ${[glass && 'glass', ...s.reader.laid, own && `a crowd or something else with a painter of its own (${own})`].filter(Boolean).join(', ')}`);
   return {
     game: s.g.about.name, step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
@@ -376,8 +383,8 @@ export async function act(s, text) {
   };
   const looks = () => { if (s.g.about.mouse !== 'look') throw new Undone('by name one goes and turns only in a game that looks with the mouse', 'Write the keys yourself, for example: --do "hold right 1s"'); };
   const face = async (t, still = true) => {
-    const m = s.me(), d = [t.at[0] - m.eye[0], (t.at[1] ?? m.eye[1] - 0.3) + (t.told?.high ?? 0.6) / 2 - m.eye[1], t.at[2] - m.eye[2]];
-    const turn = wrap(heading(d) - m.way), tilt = Math.max(-60, Math.min(60, still ? deg(Math.atan2(d[1], Math.hypot(d[0], d[2]))) : 0)) - m.tilt;
+    const m = s.me(), from = still ? m.way : m.on, d = [t.at[0] - m.eye[0], (t.at[1] ?? m.eye[1] - 0.3) + (t.told?.high ?? 0.6) / 2 - m.eye[1], t.at[2] - m.eye[2]];
+    const turn = wrap(heading(d) - from), tilt = Math.max(-60, Math.min(60, still ? deg(Math.atan2(d[1], Math.hypot(d[0], d[2]))) : 0)) - m.tilt;
     if (Math.abs(turn) > 1 || Math.abs(tilt) > 2) await line(`wait ${Math.max(6, Math.ceil(Math.max(Math.abs(turn), Math.abs(tilt)) / 6))} look ${r3(turn)} ${r3(tilt)}`);
   };
   const far = (t) => { const m = s.me().at; return Math.hypot(t.at[0] - m[0], t.at[2] - m[2]); };
@@ -389,7 +396,7 @@ export async function act(s, text) {
     // metres a second: found out on the way
     for (let pace = 1; far(t) > near;) {
       if (s.g.steps - began > 90 * STEPS) return `after 90 s it is still ${r1(far(t))} m away`;
-      const m = s.me(), turn = wrap(heading([t.at[0] - m.at[0], 0, t.at[2] - m.at[2]]) - m.way), before = far(t), n = Math.max(6, Math.min(30, Math.round((before - near) / pace * STEPS)));
+      const m = s.me(), turn = wrap(heading([t.at[0] - m.at[0], 0, t.at[2] - m.at[2]]) - m.on), before = far(t), n = Math.max(6, Math.min(30, Math.round((before - near) / pace * STEPS)));
       const step = `hold ${ahead} ${n}${Math.abs(turn) > 0.5 ? ` look ${r3(turn)} 0` : ''}`, kept = s.keep();
       await s.line(step, { watch: 0 });
       const came = before - far(t);

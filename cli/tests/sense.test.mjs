@@ -204,6 +204,17 @@ test('the wall beside a door, the floor and a rug are not the door, its planks a
   assert.ok(!is([3.1, 0, -3], [3.2, 0.7, -2.9]), 'the leg of a table');
   assert.ok(belongs([-0.7, 0, 8.3], [0.7, 1, 9.7], { at: [0, 0, 9], high: 1 }), 'a well, broader than high');
 });
+test('directions go by the picture, and steps by the game, when the camera looks past the middle', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.inspect.bind(s.g), a = 20 * Math.PI / 180;
+  const lever = async () => (await moment(s)).inSight.find((t) => t.name === 'rusty lever');
+  assert.equal((await lever()).turn, 37);
+  s.g.inspect = () => { const v = own(), [x, y, z] = s.g.camera().ahead; return { ...v, camera: { ...s.g.camera(), ahead: [x * Math.cos(a) - z * Math.sin(a), y, z * Math.cos(a) + x * Math.sin(a)] } }; };
+  const beside = await lever(), at = (t) => t.at.map((x) => Math.round(x));
+  assert.deepEqual([beside.turn, at(beside)], [17, [3, 0, -4]]);
+  assert.equal((await act(s, 'go rusty lever')).missed, null);
+  await s.look();
+  assert.ok(Math.abs((await lever()).turn) <= 2, 'and in the end one looks at it');
+});
 test('a secret is not told by what it hides, nor by what stands on it', async () => {
   const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g), rod = [1, 1.5, -5];
   await s.look();
@@ -467,5 +478,5 @@ test('wrong words from a game are told, and never passed on', () => {
   assert.throws(says({ things: [{ ...thing, can: [{ verb: 'open', action: 7, reach: 1, lacks: '' }] }] }), /is action 7, and the game has 1/);
 });
 test('a file\'s name becomes a word', () => {
-  for (const [file, word] of [['birch_a_far.glb', 'birch'], ['birch_b.glb', 'birch'], ['props/old_well.glb', 'old well'], ['crate_02.glb', 'crate'], ['a.glb', 'a']]) assert.equal(plainName(file), word);
+  for (const [file, word] of [['birch_a_far.glb', 'birch'], ['birch_b.glb', 'birch'], ['props/old_well.glb', 'old well'], ['crate_02.glb', 'crate'], ['a.glb', 'a'], ['gate 1', 'gate 1'], ['gate_2', 'gate 2'], ['iron_rod', 'iron rod']]) assert.equal(plainName(file), word);
 });
