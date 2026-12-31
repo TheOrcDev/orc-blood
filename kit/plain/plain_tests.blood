@@ -1700,3 +1700,37 @@ test "live screens see from their own eye, nearest four first and ties in order"
     q.painted_light = false
     assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
 }
+
+test "part visibility splits the camera draw but keeps a shadow, and cloaks join the glass" {
+    let s = a_stage(1)
+    let q = kit.Picture.new()
+    let a = post(1.8, kit.Vec3 {})
+    q.actor(a)
+    a.hide_camera("p")
+    q.actor(a)
+    a.show_part("p")
+    a.tint_part("p", kit.rgb(0xff0000))
+    q.actor(a)
+    a.opacity = 0.25
+    q.actor(a)
+    a.hide("p")
+    q.actor(a)
+    a.show_part("p")
+    a.opacity = 0.0
+    q.actor(a)
+    let (pipe, camera, panes, shadows) = (0u32, 0u32, 0u32, 0u32)
+    for cmd in s.shows(move q) {
+        if cmd.code == 13 { pipe = cmd.words[0] }
+        if cmd.code != OP_DRAW_INDEXED { continue }
+        if pipe == FIGURE_PIPELINES { assert cmd.words[1] == 1 ; camera += 1 }
+        if pipe == FIGURE_PIPELINES + 2 { assert cmd.words[1] == 4 ; shadows += 1 }
+        if pipe == FIGURE_PIPELINES + 5 { assert cmd.words[1] == 1 ; panes += 1 }
+    }
+    assert s.p.wrong.is_empty() && camera == 6 && panes == 3 && shadows >= 3
+    assert s.cast.looks[13] == 3.0 && s.cast.looks[20] == 1.0 && s.cast.looks[21] == 0.0
+    let bad = kit.Picture.new()
+    a.hide("Missing")
+    bad.actor(a)
+    s.cast.names(bad, mut s.p)
+    assert s.p.wrong.contains("Missing") && s.p.wrong.contains("post.glb") && s.p.wrong.contains("'p'")
+}

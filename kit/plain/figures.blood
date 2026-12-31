@@ -42,6 +42,9 @@ struct Guest {
     boxes: Vec<Option<Block>> = []
     /// Fallback place for sorting glass and the actor's original place in the picture.
     actors: Vec<(kit.Vec3, u64)> = []
+    /// One entry per instance only for a group with hidden or translucent parts.
+    covers: Vec<Cover> = []
+    cloaked: bool = false
     /// Poses of this picture that small figures share: the clip, its sixtieth of a second, whether it stays at its end.
     shared: Vec<(u64, u64, bool, figure.Stance)> = []
     /// The one that the figure stands in now.
@@ -61,7 +64,7 @@ struct Cast {
     crew: figure.Crew
     roles: Vec<Role>
     looks: Vec<f32>
-    /// So many figures the buffer of looks has room for.
+    /// So many rows the buffer of looks has room for.
     room: u32
     shining: Vec<Light>
     standing: Vec<(kit.Vec3, f32)>
@@ -195,9 +198,19 @@ priv fn Cast.knows(c: Cast, a: kit.Actor, more: [str], mut p: Painter) {
     if trouble.is_none() { trouble = c.roles[n].guest[0].body.lacks_names([], more, "assets/$file") }
     if trouble.is_none() { trouble = c.roles[n].guest[0].body.lacks_morphs(a.morph_names(), "assets/$file") }
     if trouble is .Some(t) { p.says("${t.what} ${t.fix}") ; return }
+    for (name, _) in a.hidden_parts() { c.material(n, name, mut p) }
+    for (name, _) in a.part_tints() { c.material(n, name, mut p) }
     if !a.morph_names().is_empty() && c.crew.dropped_shapes(c.roles[n].guest[0].kind) {
         p.says("The shapes of assets/$file didn't fit on the graphics card (more than 64 MiB of morph targets). Use fewer targets or fewer corners.")
     }
+}
+priv fn Cast.material(c: Cast, n: u64, name: str, mut p: Painter) {
+    let role = c.roles[n]
+    let all = role.guest[0].body.model.materials
+    for m in all { if m.name == name { return } }
+    let choices: str = ""
+    for m in all { choices.push(" '${m.name}'") }
+    p.says("There is no material '$name' in assets/${role.file}. Remove the override or use one of its materials:$choices")
 }
 fn Cast.role(c: Cast, file: str) -> Option<u64> { c.roles.view_of().find_index { r => r.file == file } }
 
@@ -212,7 +225,7 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.ahead = picture.camera.ahead
     c.alone = false
     c.high = 2.0 * (picture.camera.lens * 0.5).tan()
-    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].shared.clear() } }
+    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].covers.clear() ; c.roles[r].guest[0].cloaked = false ; c.roles[r].guest[0].shared.clear() } }
     if !c.marches.is_empty() || !picture.crowds.is_empty() { c.march(mut picture, mut p) }
     // those that throw a shadow first, so that they are one draw as well
     for casts in [true, false] { for i in 0..picture.actors.len() { if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, mut p) } } }
@@ -339,13 +352,59 @@ priv fn Guest.box_now(g: Guest) -> Option<Block> {
     .Some(Block { middle: lo.plus(h), halves: [kit.vec3(h.x, 0.0, 0.0), kit.vec3(0.0, h.y, 0.0), kit.vec3(0.0, 0.0, h.z)] })
 }
 
+struct Cover { hidden: Vec<(str, bool)> = [], cloak: bool = false }
+fn Guest.draws(g: Guest, part: figure.Part, i: u64, shadow: bool, glass: bool) -> bool {
+    if g.covers.is_empty() { return true }
+    let cover = g.covers[i]
+    if !shadow && !glass && cover.cloak { return false }
+    if part.material is .Some(k) {
+        for (name, casts) in cover.hidden {
+            if g.body.model.materials[k].name == name { return shadow && casts }
+        }
+    }
+    true
+}
+priv fn Guest.cover(mut g: Guest, a: kit.Actor, cloak: bool) {
+    if g.covers.is_empty() && a.hidden_parts().is_empty() && !cloak { return }
+    while g.covers.len() < g.actors.len() { g.covers.push(Cover {}) }
+    g.covers.push(Cover { cloak, hidden: [(name.clone(), casts) for (name, casts) in a.hidden_parts()] })
+    if cloak { g.cloaked = true }
+}
+/// The high bit of the seat number marks an extra row and pairs of rows for the tinted
+/// corner ranges. The ranges follow figure_buffers, so even tinted neighbours share a draw.
+priv fn extra_look(mut rows: Vec<f32>, a: kit.Actor, m: model.Model) {
+    let start = rows.len()
+    for x in [a.opacity.clamp(0.0, 1.0), 0.0, 0.0, 0.0] { rows.push(x) }
+    if a.part_tints().is_empty() { return }
+    let base = 0u64
+    for node in m.nodes {
+        let .Some(which) = node.mesh else { continue }
+        let mesh = m.meshes[which]
+        for part in mesh.primitives {
+            let .Some(k) = part.material else { continue }
+            for (name, color) in a.part_tints() {
+                if name != m.materials[k].name { continue }
+                let light = color.light()
+                let first = base + part.first_vertex
+                for x in [first.to_f32(), (first + part.vertex_count).to_f32(), 0.0, 0.0, light.x, light.y, light.z, 0.0] { rows.push(x) }
+                rows[start + 1] += 1.0
+            }
+        }
+        base += mesh.verts.len() / model.VERT_FLOATS
+    }
+}
+
 priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mut p: Painter) {
+    if !(a.opacity > 0.001) { return }
     let .Some(r) = c.stand_up(a, between) else { return }
-    let number = (c.looks.len() / 4).to_u32()
+    let cloak = a.opacity < 0.999
+    let extra = cloak || !a.part_tints().is_empty()
+    let number = (c.looks.len() / 4).to_u32() + if extra { 2147483648u32 } else { 0u32 }
     let g = c.roles[r].guest[0]
     if !c.crew.put(g.kind, g.body, g.figure, number) { p.says("There are more figures in the picture than a graphics card can hold.") ; return }
     let (tint, glow) = (a.color.light(), a.glow.clamp(-1.0, 1000.0))
     for x in [tint.x, tint.y, tint.z, glow] { c.looks.push(x) }
+    if extra { extra_look(mut c.looks, a, g.body.model) }
     let size = g.figure.size
     if a.casts { c.standing.push((kit.vec3(g.figure.at.x, g.figure.at.y + (g.low + g.tall * 0.5) * size, g.figure.at.z), g.tall * size)) }
     // with `lights: false` it glows all the same, by its looks
@@ -353,11 +412,12 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mut p: Pai
         if !a.lights { break }
         let at = g.figure.glows_at(w)
         // seen from any side it is about a quarter of its surface
-        let gain = w.area * size * size * 0.25 * MADE_TO_SHINE * (1.0 + glow)
+        let gain = w.area * size * size * 0.25 * MADE_TO_SHINE * (1.0 + glow) * a.opacity.clamp(0.0, 1.0)
         shine(kit.vec3(at.x, at.y, at.z), kit.vec3(w.light[0], w.light[1], w.light[2]).stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
     }
     let bounds = g.box_now()
     let place = kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z)
+    c.roles[r].guest[0].cover(a, cloak)
     c.roles[r].guest[0].actors.push((place, index))
     c.roles[r].guest[0].boxes.push(bounds)
     if a.casts { c.roles[r].guest[0].casting += 1 }
@@ -423,8 +483,11 @@ impl Others for Cast {
             for r in 0..o.roles.len() {
                 if o.roles[r].guest.is_empty() || o.roles[r].guest[0].kind != part.kind { continue }
                 let g = o.roles[r].guest[0]
-                if !g.glass_part(part) { continue }
+                let glass = g.glass_part(part)
+                if !glass && !g.cloaked { continue }
                 for i in 0..g.boxes.len() {
+                    if !glass && !g.covers[i].cloak { continue }
+                    if !g.draws(part, i, false, true) { continue }
                     let (at, index) = g.actors[i]
                     if g.boxes[i] is .Some(b) {
                         if !view.sees(b) { continue }
@@ -509,7 +572,8 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, view: View, mut p: Paint
             // Neighbours share a draw. The list starts at part.from, so count from zero for each part.
             let first = 0u32
             for i in 0..many {
-                if g.boxes[i.to_u64()] is .Some(b) && !view.sees(b) {
+                let outside = if g.boxes[i.to_u64()] is .Some(b) { !view.sees(b) } else { false }
+                if outside || !g.draws(part, i.to_u64(), shadow, false) {
                     if i > first { p.out.draw_indexed(part.count, i - first, part.first_index, 0, first) }
                     first = i + 1
                 }
@@ -567,7 +631,7 @@ priv fn figure_passes(mut p: Painter, slots: Vec<render.VertexSlot>) {
         p.shader(shader, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$colour")
         p.shader(shader + 1, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$depth")
         for pass in [0u32, 1, 4, 5] {
-            if (pass == 5 && mask) || (pass == 1 && !before) { continue }
+            if pass == 1 && !before { continue }
             let layouts: Vec<u32> = if pass == 1 { if mask { [FIGURE_LAYOUT, SURFACE_LAYOUT] } else { [FIGURE_LAYOUT] } } else { [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT] }
             let equal = pass == 0 && before
             p.pipeline(base + pass, render.Pipeline { shader: if pass == 1 { shader + 1 } else { shader }, layouts,
