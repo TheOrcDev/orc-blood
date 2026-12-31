@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1712
+priv const FRAME_BYTES: u64 = 2224
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -279,7 +279,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         let slot = render.VertexSlot { stride: SPRITE_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4)] }
         p.out.pipeline(PIPELINES + n, render.Pipeline { shader: SHADERS + SPARK, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], slots: [slot], targets: [.Rgba16Float], cull: 0, blend })
     }
-    p.out.pipeline(PIPELINES + BEAMS, render.Pipeline { shader: SHADERS + BEAMS, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], targets: [.Rgba16Float], cull: 0 })
+    p.out.pipeline(PIPELINES + BEAMS, render.Pipeline { shader: SHADERS + BEAMS, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT, SEEN_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + BEAMS_SOFT, render.Pipeline { shader: SHADERS + BEAMS_SOFT, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + BEAMS_ON, render.Pipeline { shader: SHADERS + BEAMS_ON, layouts: [FRAME_LAYOUT, ONE_LAYOUT, DEPTH_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 })
     p.out.pipeline(PIPELINES + BRIGHT, render.Pipeline { shader: SHADERS + BRIGHT, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
@@ -648,7 +648,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
     for i in 0..picture.lamps.len() {
         let l = picture.lamps[i]
-        if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.clear.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or `clear` that is infinite or none at all (NaN). Something was divided by 0.") }
+        if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.clear.is_finite() && l.way.is_finite() && l.cone.is_finite() && l.soft.is_finite() && l.beam.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness, `clear`, way, cone, soft or beam that is infinite or none at all (NaN). Something was divided by 0.") }
     }
     p.choose_light(others, picture.painted_light)
     let (lit_by, lamp_count, all_lights, light_order) = ranked_lights(picture, p.shines, others.lights(), p.ease.lamps, p.want_inspect)
@@ -673,9 +673,17 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, p.lamp_floats(lit_by, slots))
     let _ = put(mut frame, wet_floats(picture, if mirrors { 1.0 } else { 0.0 }))
     let _ = put(mut frame, p.laid_floats(picture.pictured))
-    let beams = has_beams(picture)
+    let shafts = false
+    for l in lit_by { if l.spot.beam > 0.0 { shafts = true ; break } }
+    let sunlight = has_beams(picture)
+    let beams = shafts || sunlight
     p.fit_beams(beams)
-    let _ = put(mut frame, beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level }))
+    let air = beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level })
+    if shafts {
+        if !sunlight { air[2] = 0.0 }
+        air[3] = 1.0
+    }
+    let _ = put(mut frame, air)
     let focus = opening(picture)
     let _ = put(mut frame, focus)
     let _ = put(mut frame, wind_floats(picture))
@@ -692,6 +700,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     } else {
         for _ in 0..12 { frame.push_u32_le(0) }
     }
+    put_cones(mut frame, lit_by)
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -1081,7 +1090,7 @@ fn frame_bytes_with(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: 
 }
 /// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is. `priority`: never
 /// left out for one without it. `source` tags origin for opt-in inspection.
-struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32, casts: bool = false, clear: f32 = 0.15, priority: bool = false, source: u8 = LIGHT_LAMP }
+struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32, casts: bool = false, clear: f32 = 0.15, priority: bool = false, source: u8 = LIGHT_LAMP, spot: Spot = Spot {} }
 /// How many lights a picture had, and how many of them the level had room for. Only for looking: nothing of the game reads it.
 @derive(Copy, Eq, Show)
 struct LampCount { cap: u64 = 0, total: u64 = 0, kept: u64 = 0, priority: u64 = 0, priority_kept: u64 = 0 }
@@ -1111,7 +1120,7 @@ fn ranked_lights(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64,
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 {
         let casts = l.casts && l.clear.is_finite()
-        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP })
+        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP, spot: spot_of(l) })
     } }
     for t in p.things { glowing(t, shines, mut all) }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, source: l.source }) }

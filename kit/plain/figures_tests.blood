@@ -244,7 +244,7 @@ test "a line goes from a joint to a place, or from one joint to another, and a l
     let q = kit.Picture.new()
     q.line_on(a, "hand", barrel, kit.vec3(10.0, 1.0, 2.0), 0.02, kit.rgb(0xFF3020), 4.0)
     q.tether(kit.at_joint(a, "hand", kit.Vec3 {}), kit.at_joint(b, "hand", kit.vec3(0.0, -0.1, 0.0)), 0.03, kit.rgb(0x80E0FF), 2.0)
-    q.lamp_held(a, "hand", kit.Lamp { at: barrel, color: kit.rgb(0xFFFFFF) })
+    q.lamp_held(a, "hand", kit.Lamp { at: barrel, way: kit.AHEAD, cone: 0.6, color: kit.rgb(0xFFFFFF) })
     q.lamp_on(a, "hand", kit.Lamp { at: barrel, color: kit.rgb(0xFFFFFF) })
     s.cast.pose(mut q, mut s.p)
     assert q.sprites.len() == 2 && q.lamps.len() == 2
@@ -253,6 +253,7 @@ test "a line goes from a joint to a place, or from one joint to another, and a l
     assert close_to(shot.tail, s.at_hand(a, barrel, false)) && shot.at == kit.vec3(10.0, 1.0, 2.0) && shot.size == 0.02 && shot.bright == 4.0 && shot.look == .Spark
     assert close_to(tie.tail, s.at_hand(a, kit.Vec3 {}, false)) && close_to(tie.at, s.at_hand(b, kit.vec3(0.0, -0.1, 0.0), false)) && tie.size == 0.03
     assert close_to(q.lamps[0].at, s.at_hand(a, barrel, false)) && close_to(q.lamps[1].at, s.at_hand(a, barrel, true)) && !close_to(q.lamps[0].at, q.lamps[1].at)
+    assert close_to(q.lamps[0].at.plus(q.lamps[0].way), s.at_hand(a, barrel.plus(kit.AHEAD), false))
     // one whose figure isn't there yet isn't drawn, nor anything at its joints
     let late = kit.Picture.new()
     let l = kit.actor("late.glb", 1.0, kit.Vec3 {})

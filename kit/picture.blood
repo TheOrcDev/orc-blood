@@ -111,6 +111,13 @@ pub struct Lamp {
     /// It is never left out for what only glows: a warning light, a beacon, the lamp over the goal. Of more such lamps than a level
     /// has room for, those that count most for what the camera sees are kept. A lamp that `casts` is one of them too.
     pub priority: bool = false
+    /// Direction in the world. With lamp_on it follows the figure, with lamp_held the hand. No direction or no angle lights all round.
+    pub way: Vec3 = Vec3 {}
+    /// Full angle in radians. Positive angles stay between 0.05 and 2.6.
+    pub cone: f32 = 0.0
+    /// How much of the cone fades at the rim, and how bright it is in the air. Both from 0 to 1.
+    pub soft: f32 = 0.25
+    pub beam: f32 = 0.0
 }
 
 /// A floor with water on it: what lies at this height and looks up mirrors all that stands on it, sharply in puddles and softly on damp
@@ -124,7 +131,7 @@ pub struct Wet {
 }
 
 /// Dust in the air that shows where the sun's or the moon's light goes: a beam below a hole in the roof, stripes between columns. Things
-/// that throw a shadow cut it. Lamps don't show in it.
+/// that throw a shadow cut it. A lamp has its own `beam`.
 @derive(Copy, Eq, Show)
 pub struct Beams {
     /// How dusty: 0 clear, 0.1 a clean hall, 0.4 thick.

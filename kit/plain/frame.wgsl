@@ -33,7 +33,7 @@ struct Frame {
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,
-  // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks (beams.wgsl)
+  // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks, whether any lamp has a beam (beams.wgsl)
   beams: vec4f,
   // point to keep in sight, relative to the eye, and radius there (zero when off). Negative radius gives a screen camera's offset
   see: vec4f,
@@ -49,6 +49,9 @@ struct Frame {
   filter_a: vec4f,
   filter_b: vec4f,
   filter_c: vec4f,
+  // Aim and cosine of the outer half angle (-2 for a point), inner cosine, beam, tangent of the outer half angle.
+  lamp_cones: array<vec4f, 16>,
+  lamp_soft: array<vec4f, 16>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -64,4 +67,17 @@ fn opens_here(place: vec3f, pixel: vec2f) -> bool {
   // Only the narrow rim is stippled. Keep its pattern fixed on the screen.
   let grain = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715))));
   return grain >= smoothstep(0.84, 0.98, away);
+}
+
+// Same axes as the spot's one shadow map (spots.blood).
+fn spot_place(i: u32, delta: vec3f) -> vec3f {
+  let aim = frame.lamp_cones[i].xyz;
+  let pole = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(aim.y) > 0.99);
+  let right = normalize(cross(aim, pole));
+  return vec3f(dot(delta, right), dot(delta, cross(right, aim)), dot(delta, aim));
+}
+
+fn spot_light(i: u32, way: vec3f) -> f32 {
+  let cone = frame.lamp_cones[i];
+  return smoothstep(cone.w, frame.lamp_soft[i].x, dot(way, cone.xyz));
 }
