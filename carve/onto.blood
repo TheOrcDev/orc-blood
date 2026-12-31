@@ -119,14 +119,21 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
         let (l, leg) = (c.lines[i].name.clone(), line_sk[i][0])
         let limb = if c.lines[i].does == .Arm { "arm" } else { "leg" }
         let hangs_on = if sk.up[leg] < 0 { "nothing" } else { sk.names[sk.up[leg].to_u64()].clone() }
-        if sk.up[leg] != bi.to_i32() { fail beyond("its line $l names blade ${sk.names[bi]}, but ${sk.names[leg]}, where that $limb begins, hangs on $hangs_on in the file: the blade is the joint that the $limb hangs on") }
-        if c.lines[i].does == .Arm && sk.at[bi].distance(sk.at[leg]) < 0.0001 { fail beyond("its line $l names blade ${sk.names[bi]}, which lies in the same place as ${sk.names[leg]}: a collarbone has a length") }
+        if sk.up[leg] != bi.to_i32() {
+            let bone = if c.lines[i].does == .Arm { "collarbone" } else { "shoulder blade" }
+            let fix = if sk.up[leg] < 0 { "leave out blade" } else { "name $hangs_on as blade if it is the $bone, or leave out blade" }
+            fail beyond("its line $l names blade ${sk.names[bi]}, but ${sk.names[leg]}, where that $limb begins, hangs on $hangs_on in the file: $fix")
+        }
+        if c.lines[i].does == .Arm && sk.at[bi].distance(sk.at[leg]) < 0.0001 { fail beyond("its line $l names blade ${sk.names[bi]}, which lies too close to ${sk.names[leg]}: a collarbone has a length of at least 0.0001 m. Move the joints apart in the model or leave out blade") }
         let (p, found) = (sk.up[bi], false)
         while p >= 0 && !found {
             for k in 0..c.lines.len() { if c.lines[k].does == .Back { for si in line_sk[k] { if si.to_i32() == p { found = true } } } }
             p = sk.up[p.to_u64()]
         }
-        if !found { fail beyond("its line $l names blade ${sk.names[bi]}, and that hangs on no joint of a .Back line in the file: a shoulder blade glides on the back, and a collarbone begins there") }
+        if !found {
+            let parent = if sk.up[bi] < 0 { "has no parent joint" } else { "hangs on ${sk.names[sk.up[bi].to_u64()]}" }
+            fail beyond("its line $l names blade ${sk.names[bi]}, which $parent and has no joint of a .Back line above it. Hang it below a .Back joint in the model or leave out blade")
+        }
     }
 
     let (names, bones, rows, rig_to_sk): (Vec<str>, Vec<Bone>, Vec<Row>, Vec<u64>) = ([], [], [], [])
