@@ -88,7 +88,13 @@ pub fn Weather.step(mut w: Weather) {
 
 /// After daylight, round the camera or another place in the world.
 pub fn Weather.apply(w: Weather, mut p: Picture, focus: Vec3) {
-    p.clouds = p.clouds.max(share_of_sky(w.cloudy))
+    let cloud = share_of_sky(w.cloudy)
+    p.clouds = p.clouds.max(cloud)
+    if cloud > 0.0 {
+        p.stars *= 1.0 - cloud
+        p.shade += (0.85 - p.shade).max(0.0) * cloud
+        p.sun_color = p.sun_color.mix(rgb(0x000000), 0.65 * cloud)
+    }
     if w.haze > 0.0 {
         let far = (1.0 / w.haze).min(1.0e12)
         if p.haze == 0.0 || p.haze > far { p.haze = far }
@@ -106,9 +112,10 @@ pub fn Weather.apply(w: Weather, mut p: Picture, focus: Vec3) {
     }
     let amount = if p.calm { 0.5f32 } else { 1.0 }
     let rain = (500.0 * share_of_sky(w.rain) * amount).to_u32()
-    let snow = (450.0 * share_of_sky(w.snow) * amount).to_u32()
-    let room = vec3(18.0, 12.0, 18.0)
+    // Above ordinary snow, thicken the blizzard as it comes in.
+    let flakes = share_of_sky(w.snow)
+    let snow = ((450.0 * flakes + 750.0 * (flakes * 2.5 - 1.5).max(0.0)) * amount).to_u32()
     let drift = w.drift.plus(wind.times((p.between - 1.0) * STEP))
-    if rain > 0 { p.falling(w.seed, .Rain, focus, room, rain, wind, drift, rgb(0xBECFE0)) }
-    if snow > 0 { p.falling(w.seed, .Snow, focus, room, snow, wind, drift, rgb(0xF2F7FF)) }
+    if rain > 0 { p.falling(w.seed, .Rain, focus, vec3(12.0, 10.0, 12.0), rain, wind, drift, rgb(0xBECFE0)) }
+    if snow > 0 { p.falling(w.seed, .Snow, focus, vec3(10.0, 8.0, 10.0), snow, wind, drift, rgb(0xF2F7FF)) }
 }

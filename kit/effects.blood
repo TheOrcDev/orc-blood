@@ -152,13 +152,18 @@ fn Picture.falling(mut p: Picture, seed: u64, kind: FallKind, middle: Vec3, room
     let gone = if rain { drift.plus(DOWN.times(16.0 * p.time)) } else { drift.times(0.6).plus(DOWN.times(1.8 * p.time)) }
     if !gone.is_finite() { return }
     let streak = wind.plus(DOWN.times(16.0)).times(0.045)
+    let along = if rain { streak.times(1.0 / streak.dot(streak)) } else { Vec3 {} }
     for _ in 0..std.num.min(count, 1200) {
         let (a, b, c) = (r.unit_f32(), r.unit_f32(), r.unit_f32())
         let sway = if rain { 0.0f32 } else { (p.time * 1.25 + b * std.f32.TAU).sin() * 0.22 }
         let at = vec3(floats_in(a, gone.x + sway, middle.x, room.x), floats_in(b, gone.y, middle.y, room.y), floats_in(c, gone.z, middle.z, room.z))
         if !at.is_finite() { continue }
         let edge = ((at.x - middle.x).abs() / room.x).max((at.y - middle.y).abs() / room.y).max((at.z - middle.z).abs() / room.z)
-        let fade = ((0.5 - edge) * 8.0).clamp(0.0, 1.0)
+        // A streak can cross the lens even when both ends are far enough away.
+        let eye = at.minus(p.camera.at)
+        let nearest = if rain { eye.minus(streak.times(eye.dot(along).clamp(0.0, 1.0))) } else { eye }
+        let clear = ((nearest.length() - 0.7) / 0.9).clamp(0.0, 1.0)
+        let fade = ((0.5 - edge) * 8.0).clamp(0.0, 1.0) * clear
         if rain {
             p.sprite(Sprite { look: .Spark, at, tail: at.minus(streak), size: 0.014, bright: 0.9, color, fade })
         } else {

@@ -39,6 +39,22 @@ test "weather gets the ground wet then dries it, keeping a nearer haze or a wet 
     assert w.wet == 0.0
 }
 
+test "weather leaves a clear sky alone and softens the sun under clouds" {
+    let p = Picture.new()
+    p.stars = 0.8
+    let w = weather(9)
+    let before = (p.stars, p.shade, p.sun_color)
+    w.apply(mut p, UP)
+    assert (p.stars, p.shade, p.sun_color) == before
+    let sun = p.sun_color
+    w.set(.Blizzard, 0)
+    w.apply(mut p, UP)
+    assert p.stars == 0.0 && near(p.shade, 0.85) && p.sun_color.r < sun.r
+    p.shade = 0.9
+    w.apply(mut p, UP)
+    assert p.shade == 0.9
+}
+
 test "weather strikes on the same steps and keeps calm pictures free of flashes" {
     let (w, other) = (weather(17), weather(17))
     w.set(.Storm, 0)

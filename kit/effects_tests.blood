@@ -60,6 +60,12 @@ test "weather keeps falling drops in their box and still in the world when the b
             if s.at.far_from(q.sprites[i].at) < 0.001 { same += 1 }
         }
         assert same > 1100
+        // Even the tail of a long streak must disappear as it crosses the lens.
+        let lens = Picture.new()
+        lens.time = p.time
+        lens.camera.at = p.sprites[0].tail
+        lens.precipitation(1, kind, Vec3 {}, room, 1, Vec3 {}, ink)
+        assert lens.sprites[0].fade == 0.0
     }
 }
 
