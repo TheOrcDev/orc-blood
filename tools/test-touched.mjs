@@ -28,14 +28,29 @@ export function reached({ changed, list, there, imports = {} }) {
     const found = changed.find((f) => {
       if (f === testFile(name) || now.has(f)) return true;
       if (number.has(f)) return opened.has(number.get(f));
-      // A new file: whoever looks through its folder may find it. In a new folder, through the one above.
-      let d = path.posix.dirname(f);
-      while (d !== '.' && !list.files.some((o) => o.startsWith(`${d}/`))) d = path.posix.dirname(d);
-      return folders.has(d);
+      return folders.has(folderOf(f, list.files));
     });
     if (found) why[name] = found;
   }
   return why;
+}
+
+/** Where a new file is found: whoever looks through its folder may find it. In a new folder, through the one above. */
+function folderOf(f, known) {
+  let d = path.posix.dirname(f);
+  while (d !== '.' && !known.some((o) => o.startsWith(`${d}/`))) d = path.posix.dirname(d);
+  return d;
+}
+
+/** The tests of an older list by the numbers of today's `files`. A file that is new since then counts as opened by whoever looks through its folder. */
+export function carried(old, files) {
+  const number = new Map(files.map((f, i) => [f, i])), before = new Set(old.files), all = {};
+  const added = files.filter((f) => !before.has(f)).map((f) => [number.get(f), folderOf(f, old.files)]);
+  for (const [name, t] of Object.entries(old.tests)) {
+    const folders = new Set(t.folders), its = [...t.files.map((i) => number.get(old.files[i])).filter((i) => i !== undefined), ...added.filter(([, d]) => folders.has(d)).map(([i]) => i)];
+    all[name] = { files: its.sort((a, b) => a - b), folders: t.folders };
+  }
+  return all;
 }
 
 /** All that a file imports by a relative path, and what that imports. */
@@ -57,10 +72,9 @@ const names = () => fs.readdirSync(path.join(root, TESTS)).filter((f) => f.endsW
 async function record(some) {
   if (spawnSync('inotifywait', ['--help']).error) stop('there is no inotifywait here. It is in the package inotify-tools');
   if (git('status', '--porcelain').some((l) => !l.endsWith(' tools/touched.json'))) stop('commit first: the copies are made of the last commit');
-  const files = git('ls-files'), number = new Map(files.map((f, i) => [f, i])), queue = [...some], got = {}, bad = [];
-  // the old ones by today's numbers
+  const files = git('ls-files'), number = new Map(files.map((f, i) => [f, i])), queue = [...some], bad = [];
   let old; try { old = JSON.parse(fs.readFileSync(LIST, 'utf8')); } catch { old = { files: [], tests: {} }; }
-  for (const [name, t] of Object.entries(old.tests)) if (names().includes(name)) got[name] = { files: t.files.map((i) => number.get(old.files[i])).filter((i) => i !== undefined), folders: t.folders };
+  const got = Object.fromEntries(Object.entries(carried(old, files)).filter(([name]) => names().includes(name)));
   const row = (v) => JSON.stringify(v), write = () => fs.writeFileSync(LIST, `{\n"files": [\n${files.map(row).join(',\n')}\n],\n"tests": {\n${Object.keys(got).sort().map((n) => `${row(n)}: ${row(got[n])}`).join(',\n')}\n}\n}\n`);
   const one = async (name) => {
     // hidden, for whoever searches through all of /tmp just then opens files, too, and most searches leave hidden folders out
