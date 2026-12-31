@@ -242,7 +242,7 @@ fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
     let name = s.files[i].clone()
     if !ok { s.painter.says("The model assets/$name didn't come. Put the file there, or take it out of `about`.") ; return }
     match try model.load(bytes, model.LoadOptions {}) {
-        .Ok(m) => { if too_large(m, "The model assets/$name") is .Some(why) { s.painter.says(why) } else { s.painter.model(i, m) } }
+        .Ok(m) => { if too_large(m, "The model assets/$name") is .Some(why) { s.painter.says(why) } else { if G.harms() { s.painter.harm_names(m) } ; s.painter.model(i, m) } }
         .Err(e) => s.painter.says("The model assets/$name can't be used: ${e.message()}")
     }
 }

@@ -25,7 +25,7 @@ async function built(word) {
 // The word, a name that only its shader has, and how many bytes (not packed) saying yes brings at least: about two thirds of what it was when
 // this was written. If every game carries the part, yes brings nothing any more, and this turns red: then somewhere a way into it
 // stands without the question `G.word()`, or the question is asked while the game runs. How to do it: `paint_game` in kit/plain/plain.blood.
-const PARTS = [['meshes_change', '', 1], ['decals', 'fn mask(', 1], ['monitors', 'p: Display', 1], ['filters', 'fn on_lens(', 1]];
+const PARTS = [['meshes_change', '', 1], ['decals', 'fn mask(', 1], ['monitors', 'p: Display', 1], ['filters', 'fn on_lens(', 1], ['harms', 'fn harmed_by(', 1]];
 const none = built('');
 for (const [word, name, least] of PARTS) {
   test(`a game that doesn't say \`${word}\` has nothing of it`, async (t) => {
