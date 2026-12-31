@@ -29,6 +29,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
 - `Picture.screen` shows another camera on a monitor in the world.
 - `Heightfield.set_height` and `Heightfield.dent` change the ground during play. `Heightfield.mesh` makes matching triangles.
+- `kit.Prop` bounces, rolls and comes to rest. Hold it in the air, throw it or let it fall about a hinge. `kit.Vortex` draws things into a rising wind.
 
 ### Mended
 

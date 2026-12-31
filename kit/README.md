@@ -15,6 +15,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
+| `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
 | `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.bolted()`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
 | `collider.blood` | Static triangles and editable heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `wear.blood` | What has happened to a thing: burnt, wet, frozen, cut | `wear: kit.Wear { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
@@ -297,6 +298,45 @@ if hills.sample(hero.at.x, hero.at.z) is .Some(s) && hero.at.y < s.at.y {
     }
 }
 ```
+
+## Loose objects
+
+Each prop meets the level as a ball. For boxes that stack, use `kit.heap`. For a crate made with `kit.prop(at, 0.35)`:
+
+```blood
+if holding {
+    crate.hold_toward(aim, 14.0, 0.82)
+    if throwing {
+        crate.launch(ahead.times(22.0))
+        holding = false
+    }
+}
+let hit = crate.step(level)
+```
+
+For a grip that feels the weight, set `crate.kg` above zero. A heavy object follows more slowly.
+Letting go right after picking it up drops it. Only `launch` gives it the full throw.
+`hit.impact_speed` is the hardest blow this step, in metres per second. Use `step_on` for hills.
+A held prop pressed against a wall reports only the first blow. Call `wake` when the floor
+moves or you change the speed. To ride a lift, move the prop with it in the game.
+To tip a standing log, call `topple` instead of `step` each step. Put the pivot half the log's
+thickness above the floor. Its centre stops level with the pivot.
+
+Move a vortex by its `base`. Apply the wind before stepping a loose prop:
+
+```blood
+let wind = kit.Vortex { base: centre }
+let push = wind.accel(crate.at)
+if push != (kit.Vec3 {}) {
+    crate.wake()
+    crate.velocity = crate.velocity.plus(push.times(kit.STEP))
+}
+```
+
+
+For debris that can fly past the eye, limit its size only in `draw`. At `at = crate.seen_at(p.between)`,
+use `let depth = at.minus(p.camera.at).dot(p.camera.ahead)`. Cap the drawing scale at
+`(depth - 0.12).max(0.0) / 0.95` and leave it out at zero. Its collision radius stays the same.
 
 ## Hinged doors
 
