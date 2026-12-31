@@ -5,10 +5,13 @@ const rig = fs.readFileSync(new URL('../../../figure/files/strider.glb', import.
 const end = 20 + rig.readUInt32LE(12);
 const doc = JSON.parse(rig.subarray(20, end));
 const parts = [rig.subarray(end + 8)];
-const shield = process.argv[3] === 'shield';
+// guard, shield and company fill the crowd. The others lead the column one by one.
+const kind = process.argv[3] ?? 'guard';
+const shield = kind === 'shield' || kind === 'veteran';
+const helmet = kind === 'guard' || kind === 'shield' || kind === 'bearer';
 const xyz = [], normal = [], rgba = [], joints = [], weights = [], indices = [];
 const iron = [0.19, 0.235, 0.30], mail = [0.087, 0.11, 0.16], dark = [0.026, 0.019, 0.024];
-const gold = [0.92, 0.52, 0.15], copper = [0.55, 0.24, 0.06], red = shield ? [0.055, 0.15, 0.24] : [0.48, 0.022, 0.014], wine = [0.19, 0.006, 0.008];
+const gold = [0.92, 0.52, 0.15], copper = [0.55, 0.24, 0.06], red = {shield:[0.055,0.15,0.24],scout:[0.10,0.15,0.055],heavy:[0.20,0.11,0.06],veteran:[0.30,0.26,0.20],bearer:[0.62,0.34,0.03]}[kind] ?? [0.48, 0.022, 0.014], wine = [0.19, 0.006, 0.008];
 const tint = (c, a) => c.map(x => x * a);
 // Rings of an oval, bottom to top. Each band has its own colour, so the polished edges can catch moonlight.
 function shell(joint, x, z, n, rings) {
@@ -36,12 +39,13 @@ function shell(joint, x, z, n, rings) {
 }
 // The cloak hangs on the shoulders. Two joints down its back carry the folds a
 // little later than the shoulders turn. Give both faces a hem and a gold stripe.
+const long = {heavy:0.42,scout:0.66,veteran:0.9}[kind] ?? 1;
 const cloth = (i,j) => {
-  const x = (i-5)/5, v = j/5, fold = Math.cos(i*Math.PI);
+  const x = (i-5)/5, v = long*j/5, fold = Math.cos(i*Math.PI);
   const scallop = j === 5 ? (i%3)*3+Math.abs(x)*9 : 0;
-  const point = [x*(26+6*v), 155-109*v+scallop, -16-55*v+7*x*x + fold*(2+3*v)];
+  const point = [x*(26+6*v), 155-109*v+scallop, -17-(kind === 'heavy' ? 16 : 0)-15*v+7*x*x + fold*(2+3*v)];
   const outward = [(i%2===0 ? -1 : 1)*0.46, -0.4, -0.79];
-  const color = j === 0 || j === 4 ? (process.argv[3] === 'company' ? wine : copper) : i === 1 || i === 8 ? gold : red;
+  const color = j === 0 || j === 4 ? (kind === 'company' ? wine : copper) : i === 1 || i === 8 ? gold : red;
   const index = xyz.length/3, a = Math.min(1,v*2), b = Math.max(0,2*v-1);
   xyz.push(...point);
   normal.push(...outward);
@@ -69,7 +73,7 @@ function company() {
     indices.push(a,b,c, a,c,d, a,c,b, a,d,c);
   }
 }
-if (process.argv[3] === 'company') company();
+if (kind === 'company') company();
 else parade();
 
 function parade() {
@@ -92,24 +96,25 @@ function parade() {
     indices.push(a,b,c, a,c,d, a,c,b, a,d,c);
   }
   // Two bronze cheek plates framing the slit under the brow.
-  for (const sign of [-1,1]) {
+  if (helmet) for (const sign of [-1,1]) {
     shell(3,sign*7.7,19,4,[[160,0,0],[165,4.7,3.8,copper],[171,5,3.1,iron],[173,0,0,mail]]);
   }
   // Raised rivets, a brow above the eye slit and a vertical ridge on the cuirass.
   shell(1,0,18,5,[[108,0,0],[129,4,4,copper,4],[147,2,3,gold],[151,0,0,copper]]);
-  shell(3,0,7,10,[[173,14,17],[175,16,19,gold],[177,14,17,copper]]);
+  if (helmet) shell(3,0,7,10,[[173,14,17],[175,16,19,gold],[177,14,17,copper]]);
   for (const s of [1,-1]) {
     const arm = s===1 ? 4 : 7, shin = s===1 ? 11 : 13;
     shell(arm,s*32,0,7,[[132,14,15],[134,15,16,copper],[140,12,15,iron],[148,9,9,mail]]);
     shell(arm+2,s*25,8,5,[[84,0,0],[87,4,4,copper],[95,3,3,iron],[96,0,0,gold]]);
     shell(shin,s*11,10,6,[[39,0,0],[47,9,5,copper],[55,6,3,iron],[59,0,0,gold]]);
-    shell(3,s*10,13,5,[[155,0,0],[161,5,7,copper],[172,5,6,iron],[173,0,0,gold]]);
+    if (helmet) shell(3,s*10,13,5,[[155,0,0],[161,5,7,copper],[172,5,6,iron],[173,0,0,gold]]);
     shell(1,s*18,16,6,[[138,0,0],[144,5,5,gold],[150,0,0,copper]]);
   }
-  shell(3,0,5,14,[[154,6,10],[160,11,14,mail],[168,13,17,iron],[173,12,15,dark],[177,14,17,iron],[181,13,16,mail],[189,9,11,iron],[198,0,0,iron]]);
-  shell(3,0,20,5,[[160,0,0],[179,3,3,gold],[188,0,0,copper]]);
+  if (helmet) shell(3,0,5,14,[[154,6,10],[160,11,14,mail],[168,13,17,iron],[173,12,15,dark],[177,14,17,iron],[181,13,16,mail],[189,9,11,iron],[198,0,0,iron]]);
+  if (helmet) shell(3,0,20,5,[[160,0,0],[179,3,3,gold],[188,0,0,copper]]);
+  if (!helmet) head();
   if (shield) {
-    shell(3,0,4,8,[[190,8,8],[197,5,5,gold],[206,0,0,iron]]);
+    if (helmet) shell(3,0,4,8,[[190,8,8],[197,5,5,gold],[206,0,0,iron]]);
     // Drawn down to a point below its boss. Turn its axis from up to outward.
     const start = xyz.length;
     shell(6,0,0,16,[[-4,0,0],[-3,33,33,dark],[1,34,34,gold],[3,30,30,copper],[6,9,9,red],[11,7,7,gold],[14,0,0,copper]]);
@@ -118,17 +123,53 @@ function parade() {
       xyz.splice(k,3, 39+y,91-x*(x>0 ? 1.41 : 0.96),3+z*(x>0 ? 1-0.017*x : 0.88));
       [normal[k],normal[k+1]]=[normal[k+1],-normal[k]];
     }
-  } else {
+  } else if (helmet) {
     shell(3,0,2,8,[[187,5,12],[201,4,19,red,-4],[211,3,14,red,-14],[218,0,0,red,-27]]);
   }
   // Both the spear and glove belong to the wrist. The local shaft goes through its pivot.
+  if (!helmet) return weapon();
   shell(9,-29,3,6,[[12,1.5,1.5],[228,1.5,1.5,dark],[233,3,3,gold],[238,2,2,copper],[244,5,3,iron],[267,0,0,[0.65,0.72,0.81]]]);
   shell(9,-29,3,6,[[207,2,2],[228,2,2,red]]);
+}
+// A great helm with horns, a hood, or a bare head with a grey beard.
+function head() {
+  const skin = [0.42,0.23,0.14], grey = [0.40,0.39,0.37], horn = [0.55,0.46,0.31], hide = [0.13,0.075,0.04];
+  if (kind === 'heavy') {
+    shell(3,0,5,10,[[152,10,12],[160,15,17,mail],[176,16,18,iron],[180,17,19,copper],[194,15,16,iron],[197,0,0,dark]]);
+    shell(3,0,20,6,[[172,0,0],[174,11,4,dark],[177,0,0,dark]]);
+    for (const s of [1,-1]) shell(3,s*19,5,6,[[180,6,6],[190,5,5,horn],[204,3.4,3.4,horn],[218,0,0,horn]]);
+    // Fur across the shoulders makes this one the widest.
+    shell(1,0,-2,11,[[138,30,20],[146,37,24,hide],[154,30,20,tint(hide,1.6)],[163,14,12,hide]]);
+  } else if (kind === 'scout') {
+    shell(3,0,8,9,[[155,7,9],[163,11,13,skin],[176,11,13,skin],[184,0,0,skin]]);
+    shell(3,0,3,10,[[150,17,15],[160,16,16,red,-3],[178,15,16,red,-3],[191,10,13,tint(red,1.3),-6],[200,0,0,red,-16]]);
+    // A quiver across the back.
+    shell(1,9,-23,7,[[104,6,6],[108,7,7,copper],[146,8,8,hide],[150,8,8,gold]]);
+    for (const a of [-3,0,3]) shell(1,9+a,-23+a*0.6,4,[[146,1,1],[163,1,1,dark],[165,3,3,[0.7,0.66,0.55]],[176,0,0,[0.7,0.66,0.55]]]);
+  } else {
+    shell(3,0,6,10,[[154,8,9],[162,12,13,skin],[176,13,15,skin],[186,11,13,skin],[195,0,0,skin]]);
+    shell(3,0,3,10,[[172,14,14],[182,14.5,15,grey,-2],[192,11,12,grey,-2],[200,0,0,grey,-3]]);
+    shell(3,0,14,8,[[143,0,0],[150,7,5,grey],[162,11,8,grey],[169,9,6,grey],[172,0,0,grey]]);
+  }
+}
+// An axe as tall as its bearer, a short spear, or a drawn sword held upright.
+function weapon() {
+  const steel = [0.62,0.69,0.78];
+  if (kind === 'heavy') {
+    shell(9,-29,3,6,[[14,2.2,2.2],[222,2.2,2.2,dark],[228,0,0,gold]]);
+    for (const s of [1,-1]) shell(9,-29,3+s*13,6,[[180,0,0],[184,1.6,5,steel,s*6],[199,2.4,12,steel],[214,1.6,5,steel,s*6],[218,0,0,steel]]);
+    shell(9,-29,3,6,[[190,3.4,3.4],[208,3.4,3.4,gold]]);
+  } else if (kind === 'scout') {
+    shell(9,-29,3,6,[[32,1.4,1.4],[196,1.4,1.4,dark],[199,2.4,2.4,copper],[208,1.4,5,steel],[226,0,0,steel]]);
+  } else {
+    shell(9,-29,3,6,[[74,3,3],[79,2,2,gold],[93,1.8,1.8,dark],[94,3,13,gold],[97,3,13,gold]]);
+    shell(9,-29,3,4,[[97,1.2,4.6],[165,1.2,3.8,steel],[178,0,0,steel]]);
+  }
 }
 if (indices.length > 6000 || xyz.length > 18000) throw Error('Guard exceeds the crowd mesh budget');
 // Shape each armour plate across the body. A tapered skirt, pointed visor,
 // swept pauldrons and flutes give the guards a different outline from each side.
-if (process.argv[3] !== 'company') {
+if (kind !== 'company') {
   for (let k=0; k<xyz.length/3; k++) {
     const j = joints[4*k], n = 3*k;
     const x = xyz[n], y = xyz[n+1], z = xyz[n+2];
@@ -138,7 +179,7 @@ if (process.argv[3] !== 'company') {
       xyz[n+1] -= 8*centre*Math.max(0,z/20);
       xyz[n+2] += 4*centre*Math.max(0,z/20);
     }
-    if (j === 3 && y < 198) {
+    if (j === 3 && helmet && y < 198) {
       xyz[n] *= 0.8;
       if (y > 177) xyz[n+1] += (y-177)*0.26;
       if (y < 174 && z > 14) xyz[n+2] += 5*centre;
@@ -147,7 +188,7 @@ if (process.argv[3] !== 'company') {
     }
     if (j === 4 || j === 7) {
       const axle = Math.sign(x)*29;
-      xyz[n] = axle + 0.75*(x-axle);
+      xyz[n] = axle + ({heavy:1,scout:0.55}[kind] ?? 0.75)*(x-axle);
       xyz[n+1] += Math.max(0,Math.abs(x)-28)*(y<146 ? -0.65 : 0.29);
       xyz[n+2] *= 0.77;
     }
@@ -163,6 +204,9 @@ if (process.argv[3] !== 'company') {
       if (j===14 || j===15) xyz[n+1] *= 1-0.24*Math.max(0,z/23);
       if (j===10 || j===12) xyz[n+1] -= 6*Math.max(0,z/14)*Math.max(0,1-Math.abs(y-67)/18);
     }
+    // One is built like a door, another like a lath.
+    const wide = {heavy:1.17,scout:0.86}[kind];
+    if (wide && (j < 2 || j === 10 || j === 12) && !joints[k*4+1]) { xyz[n] *= wide; xyz[n+2] *= wide; }
   }
 }
 let offset = parts[0].length;
@@ -186,11 +230,11 @@ for (const [ankle, knee, x] of [[14,11,11],[15,13,-11]]) {
 const body = doc.nodes.pop();
 doc.nodes[1].children.push(16);
 doc.nodes.push({name:'cloak',translation:[0,34,-16],children:[17]},
-  {name:'hem',translation:[0,-52,-27]},body);
+  {name:'hem',translation:[0,-52,-7]},body);
 doc.scenes[0].nodes = [0,18];
 const matrices = new Float32Array(18*16);
 for (let i=0; i<16*16; i++) matrices[i] = parts[0].readFloatLE(base+4*i);
-for (const [k,y,z] of [[16,152,-16],[17,100,-43]]) {
+for (const [k,y,z] of [[16,152,-16],[17,100,-23]]) {
   doc.skins[0].joints.push(k);
   matrices.set([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,-y,-z,1],16*k);
 }
@@ -259,8 +303,13 @@ track(1,'rotation',frames.map(t=>{
 turn(6,1,t=>shield ? -0.39+0.22*Math.sin(t*2*Math.PI) : 0.04*beat(t));
 turn(3,1,t=>-0.22*beat(t)+0.06*Math.sin(t*2*Math.PI));
 turn(2,0,t=>0.055*Math.sin(t*4*Math.PI)-0.18);
-turn(16,2,t=>0.23*Math.sin(t*2*Math.PI-0.6));
-turn(17,0,t=>0.24*Math.sin(t*4*Math.PI-1.6)+0.1);
+// The cloak hangs from leaning shoulders, so it turns back by their lean. It swings
+// to the side with each round and to the back with each step, the hem a little later.
+track(16,'rotation',frames.map(t=>{
+  const x=(-0.13+0.05*Math.sin(t*4*Math.PI-0.9))/2, z=0.13*Math.sin(t*2*Math.PI-0.6)/2;
+  return [Math.sin(x)*Math.cos(z),-Math.sin(x)*Math.sin(z),Math.cos(x)*Math.sin(z),Math.cos(x)*Math.cos(z)];
+}));
+turn(17,0,t=>0.10+0.15*Math.sin(t*4*Math.PI-1.9));
 turn(4,0,t=>(shield?0.39:0.62)*beat(t));
 turn(5,0,t=>(shield?-0.59:-0.23)+0.08*beat(t));
 const upper=t=>-0.09-0.21*beat(t);
@@ -269,9 +318,9 @@ turn(7,0,upper);
 turn(8,0,lower);
 turn(9,0,t=>-upper(t)-lower(t)+0.075+0.135*beat(t));
 doc.animations=[{name:'Walk',samplers:samplers.splice(0),channels:channels.splice(0)}];
-if (process.argv[3] === 'company') doc.animations.push(salute());
+if (kind === 'company') doc.animations.push(salute());
 // The troops beside the road. The first half of the clip moves the weight, shoulders
-// and gaze from one side to the other. The second half lowers the raised pike towards the road and stamps,
+// and gaze from one side to the other. The second half thrusts the pike high above the head and stamps,
 // and ends where the first began. The game runs to and fro in the first half and
 // all the way round when the salute passes.
 function salute() {
@@ -292,10 +341,10 @@ function salute() {
   turn(17,0,t=>0.1+0.2*up(t));
   turn(4,0,t=>-0.05-0.35*up(t));
   turn(5,0,t=>-0.2-1.25*up(t));
-  const upper = t => -0.09-1.3*up(t), lower = t => -1.04+0.1*up(t);
+  const upper = t => -0.09-2.5*up(t), lower = t => -1.04+0.86*up(t);
   turn(7,0,upper);
   turn(8,0,lower);
-  turn(9,0,t=>-upper(t)-lower(t)+0.05+0.8*up(t));
+  turn(9,0,t=>-upper(t)-lower(t)+0.05+0.1*up(t));
   return {name:'Salute',samplers:samplers.splice(0),channels:channels.splice(0)};
 }
 const range = f => [0,1,2].map(k=>f(...xyz.filter((_,i)=>i%3===k)));

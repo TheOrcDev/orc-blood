@@ -15,8 +15,9 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)` |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
+| `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
 | `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
-| `collider.blood` | Static triangles and heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
+| `collider.blood` | Static triangles and editable heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `wear.blood` | What has happened to a thing: burnt, wet, frozen, cut | `wear: kit.Wear { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
@@ -273,8 +274,67 @@ let moved = kit.slide_on(middle, radius, go, velocity, solids, cave)
 
 - A mesh collider keeps the triangle numbers in the order of the mesh's indices. A tree of boxes skips whole groups of triangles at once. Set the surface of one triangle with `cave.set_surface(i, ice)`. It returns false for a missing triangle. The coordinates and indices must be valid. A triangle with no area is left out.
 - In a heightfield, `cols` and `rows` count vertices. Both must be at least two. The heights go from left to right along +x, then to the next row along +z. They are relative to the origin's height. The spacing in both directions must be positive. Each cell has a diagonal from its corner with least x and z to the one with greatest x and z. A sample gives the point on the triangle and the normal there, or nothing outside the grid.
+- `hills.cols()` and `hills.rows()` count vertices. `hills.height_at(col, row)` reads a height relative to the origin. `hills.set_height(col, row, height)` returns false for a missing vertex or a bad height.
+- In `step`, `hills.dent(at, 3.0, 0.9, 0.15)` lowers the centre 0.9 m and raises a lip up to 0.15 m in the outer quarter of a 3 m radius. It uses x and z and returns true if any height changed. For footprints, use cells no wider than the print's radius. Repeated dents add up, so check `height_at` before digging deeper.
+- `hills.mesh(low, high)` builds the same triangles in world coordinates. Draw at the origin with unit scale. Colours blend from low at half a metre below the origin to high from the origin up. Keep the mesh in the game. Rebuild it in `step` when `dent` returns true or a height changes. For a shape in `.Own(0)`, call `p.update_mesh(0, mesh)` in every `draw` after the first change, even if some frames are skipped. See **Changing a mesh** for the size limit.
 - A ray sees the front, as with `hits_triangle`. A swept ball sees either side. Hits at the same distance go to the triangle with the lower number. When walking or sliding, a solid wins a tie with a triangle. Keep the order of moving solids steady between steps.
 - On static ground, `hero.stands_on` and `moved.ground` count triangles starting at `solids.len()`. Read `hero.ground_surface` while on the ground to get the tag and grip without indexing the list of solids.
+
+Ground that rises under a walker by more than `hero.radius` (0.4 m by default) can leave the walker below the surface. After `dent` or `set_height`, lift any buried feet before the next `step_on`. On flat ground this is enough.
+
+```blood
+if hills.sample(hero.at.x, hero.at.z) is .Some(s) && hero.at.y < s.at.y { hero.at = s.at }
+```
+
+On a steep rim, part of the walker's ball can still be inside the slope. Instead, lower the ball from clear air above the new surface. Here 2 m clears the lip and the walker's radius.
+
+```blood
+if hills.sample(hero.at.x, hero.at.z) is .Some(s) && hero.at.y < s.at.y {
+    let start = s.at.plus(kit.UP.times(2.0))
+    if hills.first_ball(kit.ray(start, kit.UP.times(-1.0)), hero.radius, 2.0) is .Some(hit) {
+        hero.at.y = start.y - hit.far - hero.radius
+    }
+}
+```
+
+## Loose objects
+
+Each prop meets the level as a ball. For boxes that stack, use `kit.heap`. For a crate made with `kit.prop(at, 0.35)`:
+
+```blood
+if holding {
+    crate.hold_toward(aim, 14.0, 0.82)
+    if throwing {
+        crate.launch(ahead.times(22.0))
+        holding = false
+    }
+}
+let hit = crate.step(level)
+```
+
+For a grip that feels the weight, set `crate.kg` above zero. A heavy object follows more slowly.
+Letting go right after picking it up drops it. Only `launch` gives it the full throw.
+`hit.impact_speed` is the hardest blow this step, in metres per second. Use `step_on` for hills.
+A held prop pressed against a wall reports only the first blow. Call `wake` when the floor
+moves or you change the speed. To ride a lift, move the prop with it in the game.
+To tip a standing log, call `topple` instead of `step` each step. Put the pivot half the log's
+thickness above the floor. Its centre stops level with the pivot.
+
+Move a vortex by its `base`. Apply the wind before stepping a loose prop:
+
+```blood
+let wind = kit.Vortex { base: centre }
+let push = wind.accel(crate.at)
+if push != (kit.Vec3 {}) {
+    crate.wake()
+    crate.velocity = crate.velocity.plus(push.times(kit.STEP))
+}
+```
+
+
+For debris that can fly past the eye, limit its size only in `draw`. At `at = crate.seen_at(p.between)`,
+use `let depth = at.minus(p.camera.at).dot(p.camera.ahead)`. Cap the drawing scale at
+`(depth - 0.12).max(0.0) / 0.95` and leave it out at zero. Its collision radius stays the same.
 
 ## Hinged doors
 
@@ -800,6 +860,12 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 **A corner's own colour:** `m.painted(at, normal, kit.rgb(0x4F7233).light())` instead of `m.corner(at, normal)`; it is multiplied with the thing's `color`.
 
 **A helper for an own shape** is a `fn` beside the one that builds it, not a closure in a `let`, which cannot use the local values of the function around it: `priv fn at(first: u32, wide: u64, row: u64, col: u64) -> u32 { first + (row * wide + col).to_u32() }`, called as `m.join(at(first, wide, r, c), ..)`. More in `../docs/blood.md`, point 14.
+
+**Changing a mesh:** Reserve a place in `meshes` (an empty `kit.Mesh.new()` works). Once a shape changes, give its current mesh in **every** `draw`, even if it goes back to its starting shape. Steps can pass without a draw, and a picture may be skipped while a file loads. Keep the mesh in the game and change collision in `step`.
+
+`p.update_mesh(0, m)` replaces `.Own(0)` before shadows and reflections. The last change in a picture wins. An empty mesh hides it. To skip sending the same bytes to the card again, use `p.update_mesh(0, m, version)`. Give each different shape at that index a different nonzero `u64` number, including after a restart. Zero or no number always sends it.
+
+Keep meshes small (65536 corners at most). In one WebAssembly run, building a moving grid of 4096 corners and writing the drawing commands took 5 ms on average over 30 draws, 39 ms on the first draw. This excludes the graphics card.
 
 **Which mesh is which:** `.Own(3)` is the fourth in `meshes`: its number is its place. New ones go to the end, because one put in the middle moves all others. There may be hundreds, and one with nothing in it does no harm: it isn't drawn. What costs time is how many different ones are in one picture, for each is a draw of its own, and how many triangles they have.
 
