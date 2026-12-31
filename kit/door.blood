@@ -201,7 +201,8 @@ pub fn Handle.step(mut h: Handle, people: [Walker]) -> bool {
     for _ in 0..4u32 {
         let left = h.goal - h.value
         if left == 0.0 && h.speed == 0.0 { break }
-        let land = if h.goal == 1.0 { h.open_speed } else if h.goal == 0.0 { h.shut_speed } else { 0.0 }
+        // Part way, too, it arrives with a little speed, or a heavy one would creep for ever.
+        let land = if h.goal == 1.0 { h.open_speed } else if h.goal == 0.0 { h.shut_speed } else { h.open_speed * 0.2 }
         // Ease off early by the distance the weight will carry it.
         let free = (left.abs() - h.speed.abs() * h.inertia).max(0.0)
         let speed = h.pace.min((land * land + 2.0 * h.brake * free).sqrt())
