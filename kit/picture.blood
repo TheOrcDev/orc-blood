@@ -18,6 +18,8 @@ pub enum Shape {
     Own(u32)
     /// The game's own, from a .glb file: its number in `about`, in the order of `.model(..)`.
     Model(u32)
+    /// A piece of a model that `orc crack` prepared: the model's number and the piece's. `p.wreck` draws them.
+    Part(u32, u32)
 }
 
 /// What a thing is made of. The pattern is worked out from numbers, in metres, so it is as large on a small thing as on a
@@ -312,6 +314,8 @@ pub fn Picture.update_mesh(mut p: Picture, index: u32, mesh: Mesh, version: u64 
 
 pub struct Picture {
     pub mesh_updates: Vec<MeshUpdate> = []
+    /// `p.wreck` was called: the game has to have said `breaks`.
+    broken: bool = false
     pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.

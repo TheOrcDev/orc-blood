@@ -8,8 +8,14 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- An exhaustive match on `kit.Shape` needs a case for `.Part(u32, u32)`, a piece of a model that `p.wreck` draws. The one line to add, last in the `match`: `_ => {}`, or the value that your `match` gives for a shape it doesn't care about.
+
 ### New
 
+- `orc crack NAME --as clay|stone|wood|glass` prepares the pieces of any solid model, and `kit.wreck` breaks it where it is struck: a vase, a pane in its frame, a rock, a door along its grain. Cracks show before anything breaks, pieces fall and come to rest, `news` tells what happened for sound and dust, and saves keep all of it. A game that has such things says `fn breaks() -> bool { true }` in its `impl kit.Game` (`engine/kit/README.md`, "Things that break").
+- `fine` on a `kit.Heap` brings chips, splinters and thin panes to rest. Without it nothing changes.
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
 
 ### Mended

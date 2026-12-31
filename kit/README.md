@@ -31,6 +31,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
+| `wreck.blood` | Things that crack and break where they are struck: clay, glass, stone, wood | `let w = kit.wreck(200)`, `let vases = w.kind(vase_bits(), .File(0))`, `w.stand(vases, at, kit.Turn {}, .Floor)`, `w.strike(at, way, 40.0)`, `w.step()`, `w.news`, `p.wreck(w)`; pieces from `orc crack` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
@@ -795,6 +796,51 @@ for c in crates {
 - `h.hits` is for sound and dust: what struck what (`kit.HEAP_FLOOR` is the floor), where, how fast and how hard. `h.presses()` tells what weighs on what, `h.ray(from, way, most)` which part a shot meets.
 - Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
 - A slab that leans less than two degrees past its edge may fall asleep there.
+- **Small or thin things,** chips, splinters, anything under 2 cm: set `h.fine = true` right after `kit.heap(..)`, or they tremble for ever. It changes how things fall, so set it before the first step and leave it.
+
+## Things that break
+
+A vase, a pane, a rock, a door that break where they are struck. `orc crack` prepares the pieces once, from any solid `.glb`; nothing is cut while the game runs.
+
+```sh
+orc crack vase --as clay                      # assets/vase.glb -> assets/vase_bits.glb to see, game/vase_bits.blood for the rules
+orc crack pane --as glass                     # a flat rectangle of glass: 24 patterns of rays
+orc crack door --as wood --grain y            # y: its boards stand upright
+orc crack rock --as stone --pieces 24
+```
+```blood
+// in `impl kit.Game for Play`: this word, or nothing of it is loaded
+fn breaks() -> bool { true }
+// in `about`: .model("vase_bits.glb").model("pane_bits.glb"); in the struct `w: kit.Wreck`. In `start`
+let w = kit.wreck(200)                                                            // at most so many loose bodies
+let _ = w.block(kit.vec3(0.0, 0.4, 0.0), kit.vec3(0.9, 0.8, 0.6))                  // a table that pieces land on, and so every wall
+let vases = w.kind(vase_bits(), .File(0))                                         // once for each kind; 0: the first model of `about`
+let panes = w.kind(pane_bits(), .File(1))
+let _ = w.stand(vases, kit.vec3(0.0, 0.8, 0.0), kit.Turn {}, .Floor)               // as many of them as you like
+let _ = w.stand(panes, kit.vec3(1.5, 1.5, 0.0), kit.Turn {}, .Frame)
+
+// in `step`
+if struck { let ray = g.eyes.ray() ; if g.w.aim(ray.from, ray.way, 2.0) is .Some(hit) { let _ = g.w.strike(hit.at, ray.way, 40.0) } }
+g.w.step()
+for e in g.w.news { if e.what == .Break { s.play(.Break, kit.How { loud: e.much, at: .Some(e.at) }) } }
+
+// in `draw`
+p.wreck(g.w)
+```
+- **`strike(at, way, joules)`:** a tap is 2 joules, a hammer 40, a sledge 100. Weak blows leave a mark (`.Mark`) or a crack that one sees, and the next blow finds it weaker. A harder one opens the same joints and more.
+- **Each stuff breaks in its own way.** Clay: a hole at the spot, the harder the larger. Stone: it splits in two, or a crack runs across it. Wood: along its grain. Glass: a tap shows a star; from 4 joules on it goes, long shards hang in the frame, and some of them drop soon after.
+- **`strike` gives back where the blow landed.** A pane is struck in the middle of the nearest of its patterns: in one of 1 by 1.2 m mostly some 8 cm beside the place you gave, at most 16. Put the hammer, the sound and the dust there.
+- **Strike, then `step`, then read `news`,** each once in a step of the game: `news` has the blows since the last `step` and what fell in this one, each told once.
+- **What holds:** `.Floor` nothing, and the thing stands on its lowest point. `.Frame` the shards at the edge of a pane. `.Within(low, high)` all pieces that touch this box, in the thing's own space: a door's hinges.
+- **What stands can be hit as well,** by a falling rock as by a hammer. A thing with `.Floor` that stands on another one falls when that breaks. On a `w.block` it stays.
+- What comes loose together falls as one body and may break again where it lands. `news` has `.Mark`, `.Crack`, `.Chip`, `.Break` and `.Land` of the last step, with `stuff`, `at`, `much` (0 to 1) and `kg`: for sound and dust.
+- **Saves:** `g.w.save(mut s, "wreck")` in `save`, `g.w.load(s, "wreck")` in `load`, after `start` has put the things up. What lay lies there again, what flew flies on. A thing is known again by its cut and its place, so new things and another order do no harm; one that was cut anew or moved stands whole, and `w.missing` counts it. `load` is false only when the save itself is damaged. Whole things cost nothing, a broken one some 2 KB of the 200 that a save may have.
+- **Only what is closed can break.** `--close` shuts flat holes, such as an open bottom; `--thick 0.005` gives a sheet a back. A file of many solids is cut one by one, and those that touch hold together there.
+- At most 60 pieces a thing, and none ever gets smaller than it was prepared. Crumbs and dust are yours, from `news`. A thing is of one stuff: a door with iron bands is a door and bands.
+- The pieces know nothing of `kit.Solid` and the walker: he walks through what lies there. Put a solid where a whole thing stands, and take it away when it broke, `!w.whole(thing)`. A crack alone breaks nothing.
+- `w.piece(thing, piece, p.between)` says where the thing's own space went with one piece, for something that sticks to it.
+- **Shapes that the game makes itself** in place of a file: `w.kind(bits, .Own(5))`, and in `meshes` from number 5 on the whole thing, then its pieces in their order, all in the thing's own space. Fill `kit.Bits` in code for that.
+- For a new room begin a new `kit.wreck`: broken things keep their numbers for ever, and each piece in sight is drawn by itself. Some twenty broken things in one place are fine, two hundred aren't.
 
 ## Looking around during a shot
 

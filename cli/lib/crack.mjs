@@ -1,0 +1,564 @@
+// orc crack: prepares the pieces of a thing that can break. Nothing is cut while a game runs: it happens here, once.
+// The solid is clipped by the planes between seeds. Every cut is closed at once, corner by corner, so a closed solid gives closed pieces.
+import fs from 'node:fs';
+import path from 'node:path';
+import { numbers, readGlb } from './glb.mjs';
+import { filesIn, findGame, sum } from './project.mjs';
+import { options, stopped, tell } from './say.mjs';
+
+export const KINDS = {
+  // kg a cubic metre; what its inside looks like. The words `stone` and `wood` in a name give the kit's own pattern
+  clay: { dense: 1900, pieces: 26, inside: { name: 'clay inside', color: [0.30, 0.15, 0.09], rough: 0.95 } },
+  stone: { dense: 2600, pieces: 22, inside: { name: 'broken stone', color: [0.30, 0.29, 0.27], rough: 0.95 } },
+  wood: { dense: 600, pieces: 28, inside: { name: 'split wood', color: [0.52, 0.34, 0.18], rough: 0.9 } },
+  glass: { dense: 2500, pieces: 40, inside: { name: 'glass edge', color: [0.35, 0.62, 0.55], rough: 0.1 } },
+};
+const LIMITS = { triangles: 60000, pieces: 60 };
+const no = (what, fix) => Object.assign(stopped(what, fix), { what });
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a) => Math.hypot(a[0], a[1], a[2]);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const mixed = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+export const dice = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+// ---- reading: every triangle where its node puts it. at: the places, joined where they are the same. A triangle: { v: three of them, n, uv, m: material, cut: -1 }
+const times = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+const matrixOf = ({ matrix, translation: t = [0, 0, 0], rotation: [x, y, z, w] = [0, 0, 0, 1], scale: s = [1, 1, 1] }) => matrix ?? [
+  (1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0, 2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0,
+  2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0, t[0], t[1], t[2], 1];
+function solidOf(glb) {
+  const { json } = glb, packed = (json.extensionsRequired ?? []).filter((e) => /draco|meshopt/i.test(String(e)));
+  if (packed.length) throw no(`its triangles are packed (${packed.join(', ')})`, 'Export it without compression.');
+  if (json.skins?.length) throw no('it has a skeleton', 'Only things that stand stiff can be cracked: export it without its skeleton.');
+  const raw = [], seen = new Set(), first = json.scenes?.[json.scene ?? 0]?.nodes ?? (json.nodes ?? []).map((_, i) => i);
+  const walk = (i, up) => {
+    const node = json.nodes?.[i];
+    if (!node || seen.has(i)) return;
+    seen.add(i);
+    const w = times(up, matrixOf(node)), [a, b, c] = [w.slice(0, 3), w.slice(4, 7), w.slice(8, 11)], mirrored = dot(a, cross(b, c)) < 0, bend = [cross(b, c), cross(c, a), cross(a, b)].map((v) => v.map((x) => (mirrored ? -x : x)));
+    for (const p of json.meshes?.[node.mesh]?.primitives ?? []) {
+      if ((p.mode ?? 4) !== 4) throw no('a part of it is made of lines, points or strips', 'Export it as plain triangles.');
+      const at = numbers(glb, p.attributes.POSITION, 'its places').out, n = p.attributes.NORMAL === undefined ? null : numbers(glb, p.attributes.NORMAL, 'its normals').out, uv = p.attributes.TEXCOORD_0 === undefined ? null : numbers(glb, p.attributes.TEXCOORD_0, 'its picture places').out;
+      const order = p.indices === undefined ? Array.from({ length: at.length / 3 }, (_, k) => k) : numbers(glb, p.indices, 'its triangles').out;
+      for (let t = 0; t + 2 < order.length; t += 3) {
+        const own = mirrored ? [order[t], order[t + 2], order[t + 1]] : [order[t], order[t + 1], order[t + 2]];
+        if (own.some((k) => !(k * 3 + 2 < at.length))) throw no('a triangle names a corner that isn\'t there', 'Export the file again.');
+        const places = own.map((k) => [0, 1, 2].map((r) => w[r] * at[k * 3] + w[4 + r] * at[k * 3 + 1] + w[8 + r] * at[k * 3 + 2] + w[12 + r])), flat = unit(cross(sub(places[1], places[0]), sub(places[2], places[0])));
+        if (places.flat().some((x) => !Number.isFinite(x))) throw no('one of its corners is no number', 'Export the file again.');
+        raw.push({ places, n: own.map((k) => (n ? unit([0, 1, 2].map((r) => bend[0][r] * n[k * 3] + bend[1][r] * n[k * 3 + 1] + bend[2][r] * n[k * 3 + 2])) : flat)), uv: own.map((k) => (uv ? [uv[k * 2], uv[k * 2 + 1]] : [0, 0])), m: p.material ?? -1 });
+      }
+    }
+    for (const k of node.children ?? []) walk(k, w);
+  };
+  for (const i of first) walk(i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  if (!raw.length) throw no('there is nothing to see in it', 'Export the model with its mesh.');
+  if (raw.length > LIMITS.triangles) throw no(`it has ${raw.length} triangles`, `At most ${LIMITS.triangles}: 5000 are plenty for a thing that breaks.`);
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const t of raw) for (const p of t.places) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+  const size = Math.max(...sub(hi, lo)), grid = size * 1e-5, known = new Map(), at = [];
+  // a seam of the pictures has its corners twice, at the same place: here they are one
+  const idOf = (p) => { const key = p.map((x) => Math.round(x / grid)).join(); let i = known.get(key); if (i === undefined) { i = at.length; known.set(key, i); at.push(p); } return i; };
+  const tris = raw.map((t) => ({ v: t.places.map(idOf), n: t.n, uv: t.uv, m: t.m, cut: -1 })).filter(({ v: [a, b, c] }) => a !== b && b !== c && c !== a);
+  return { at, tris, lo, hi, size };
+}
+
+// ---- closed or not. An edge is right when as many triangles go along it one way as the other
+function openEdges(tris) {
+  const n = new Map();
+  for (const { v } of tris) for (let k = 0; k < 3; k++) { const x = v[k], y = v[(k + 1) % 3], key = x < y ? `${x},${y}` : `${y},${x}`; n.set(key, (n.get(key) ?? 0) + (x < y ? 1 : -1)); }
+  const out = [];
+  for (const [key, many] of n) for (let i = 0; i < Math.abs(many); i++) { const [x, y] = key.split(',').map(Number); out.push(many > 0 ? [x, y] : [y, x]); }
+  return out;
+}
+const volumeOf = (at, tris) => { let v = 0; for (const { v: [a, b, c] } of tris) v += dot(at[a], cross(at[b], at[c])); return v / 6; };
+
+/** Loops out of steps from corner to corner. As many come in as go out everywhere, so it always closes. */
+function loopsOf(steps) {
+  const out = new Map(), all = [];
+  for (const [a, b] of steps) { if (!out.has(a)) out.set(a, []); out.get(a).push(b); }
+  for (const [first, list] of out) while (list.length) {
+    const loop = [];
+    let at = first;
+    do { loop.push(at); const next = out.get(at); if (!next?.length) return null; at = next.pop(); } while (at !== first);
+    all.push(loop);
+  }
+  return all;
+}
+const side2 = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+/** Triangles over loops that lie flat, with holes. A corner stays who it is, so the rim fits the net, however the triangles inside turn out. */
+function covered(rings, flat) {
+  const area = (l) => { let s = 0; for (let i = 0; i < l.length; i++) { const p = flat(l[i]), q = flat(l[(i + 1) % l.length]); s += p[0] * q[1] - p[1] * q[0]; } return s / 2; };
+  const within = (p, l) => { let odd = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const a = flat(l[i]), b = flat(l[j]); if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) odd = !odd; } return odd; };
+  const outer = [], holes = [], out = [];
+  for (const l of rings) if (l.length > 2) { const a = area(l); (a >= 0 ? outer : holes).push({ l, a, holes: [] }); }
+  for (const h of holes) { const own = outer.filter((o) => within(flat(h.l[0]), o.l)).sort((x, y) => x.a - y.a)[0]; if (own) own.holes.push(h.l); else outer.push(h); }
+  for (const o of outer) {
+    let l = [...o.l];
+    for (const h of o.holes) {
+      // joined by the shortest bridge that crosses nothing
+      const pairs = [];
+      for (let i = 0; i < l.length; i++) for (let j = 0; j < h.length; j++) { const p = flat(l[i]), q = flat(h[j]); pairs.push([(p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, i, j]); }
+      pairs.sort((x, y) => x[0] - y[0]);
+      const crosses = (a, b, ring) => { const p = flat(a), q = flat(b); for (let i = 0; i < ring.length; i++) { const c = ring[i], d = ring[(i + 1) % ring.length]; if (c === a || c === b || d === a || d === b) continue; const r = flat(c), s = flat(d); if (side2(p, q, r) * side2(p, q, s) < 0 && side2(r, s, p) * side2(r, s, q) < 0) return true; } return false; };
+      const [, i, j] = pairs.slice(0, 500).find(([, x, y]) => !crosses(l[x], h[y], l) && !o.holes.some((k) => crosses(l[x], h[y], k))) ?? pairs[0];
+      l = [...l.slice(0, i + 1), ...h.slice(j), ...h.slice(0, j + 1), ...l.slice(i)];
+    }
+    while (l.length > 3) {
+      let pick = 0, most = -Infinity;
+      for (let i = 0; i < l.length; i++) {
+        const a = l[(i + l.length - 1) % l.length], b = l[i], c = l[(i + 1) % l.length], p = flat(a), q = flat(b), r = flat(c), t = side2(p, q, r);
+        if (t < 0 || l.some((k) => { if (k === a || k === b || k === c) return false; const x = flat(k); return side2(p, q, x) >= 0 && side2(q, r, x) >= 0 && side2(r, p, x) >= 0; })) continue;
+        const long = Math.max((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, (q[0] - r[0]) ** 2 + (q[1] - r[1]) ** 2, (r[0] - p[0]) ** 2 + (r[1] - p[1]) ** 2) || 1e-30;
+        if (t / long > most) { most = t / long; pick = i; }
+      }
+      out.push([l[(pick + l.length - 1) % l.length], l[pick], l[(pick + 1) % l.length]]);
+      l.splice(pick, 1);
+    }
+    out.push(l);
+  }
+  return out.filter(([a, b, c]) => a !== b && b !== c && c !== a);
+}
+
+/** Keeps one side of a plane and closes the cut. `q`: the places in the space where the cut is straight, `at` the same ones in metres: both go halfway together.
+ *  `low`: this side belongs to the seed with the smaller number; what lies right on the plane is the other's. So two neighbours never both have it, nor neither. */
+function clipped(piece, n, d, low, cut) {
+  const { at, q, tris } = piece, far = new Map(), s = (v) => { let x = far.get(v); if (x === undefined) { x = dot(q[v], n) - d; far.set(v, x); } return x; };
+  const keep = (v) => (low ? s(v) < 0 : s(v) >= 0), made = new Map(), out = [], steps = [];
+  const share = (a, b) => { const [x, y] = a < b ? [a, b] : [b, a], t = s(x) / (s(x) - s(y)); return a < b ? t : 1 - t; };
+  const between = (a, b) => { const [x, y] = a < b ? [a, b] : [b, a], k = `${x},${y}`; let i = made.get(k); if (i === undefined) { const t = share(x, y); i = at.length; made.set(k, i); at.push(mixed(at[x], at[y], t)); q.push(mixed(q[x], q[y], t)); } return i; };
+  for (const t of tris) {
+    const k = t.v.map(keep), many = k.filter(Boolean).length;
+    if (many === 3) { out.push(t); continue; }
+    if (!many) continue;
+    const i = many === 1 ? k.indexOf(true) : k.indexOf(false), [a, b, c] = [i, (i + 1) % 3, (i + 2) % 3], [x, y] = [between(t.v[a], t.v[b]), between(t.v[a], t.v[c])];
+    const tb = share(t.v[a], t.v[b]), tc = share(t.v[a], t.v[c]), corner = (e) => ({ v: t.v[e], n: t.n[e], uv: t.uv[e] }), X = { v: x, n: mixed(t.n[a], t.n[b], tb), uv: mixed(t.uv[a], t.uv[b], tb) }, Y = { v: y, n: mixed(t.n[a], t.n[c], tc), uv: mixed(t.uv[a], t.uv[c], tc) };
+    const put = (...l) => out.push({ v: l.map((e) => e.v), n: l.map((e) => e.n), uv: l.map((e) => e.uv), m: t.m, cut: t.cut });
+    if (many === 1) { put(corner(a), X, Y); steps.push([y, x]); } else { put(X, corner(b), corner(c)); put(X, corner(c), Y); steps.push([x, y]); }
+  }
+  if (!steps.length) return { at, q, tris: out };
+  const rings = loopsOf(steps);
+  if (!rings) throw no('a cut through it doesn\'t close', 'Its triangles run into each other. Take another --seed, or export it as one clean solid.');
+  const up = unit(low ? n : n.map((x) => -x)), u = unit(cross(Math.abs(up[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], up)), w = cross(up, u);
+  for (const v of covered(rings, (i) => [dot(q[i], u), dot(q[i], w)])) {
+    const face = unit(cross(sub(at[v[1]], at[v[0]]), sub(at[v[2]], at[v[0]]))), side = len(face) > 0.5 ? face : up;
+    // laid by place, in metres
+    const a = unit(cross(Math.abs(side[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], side)), b = cross(side, a);
+    out.push({ v, n: [side, side, side], uv: v.map((i) => [dot(at[i], a), dot(at[i], b)]), m: -2, cut });
+  }
+  return { at, q, tris: out };
+}
+
+/** A piece falls into as many as aren't joined with each other. */
+function apart(tris) {
+  const up = new Map(), root = (x) => { while (up.get(x) !== x) { up.set(x, up.get(up.get(x))); x = up.get(x); } return x; };
+  for (const { v } of tris) for (const x of v) if (!up.has(x)) up.set(x, x);
+  for (const { v: [a, b, c] } of tris) { up.set(root(a), root(b)); up.set(root(b), root(c)); }
+  const all = new Map();
+  for (const t of tris) { const r = root(t.v[0]); if (!all.has(r)) all.set(r, []); all.get(r).push(t); }
+  return [...all.values()];
+}
+
+/** The box round some places that lies along them: its middle, half its size, and how it is turned (x, y, z, w). */
+export function boxOf(points) {
+  const n = points.length, mid = [0, 1, 2].map((k) => points.reduce((s, p) => s + p[k], 0) / n), c = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of points) { const d = sub(p, mid); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) c[i][j] += d[i] * d[j]; }
+  // Jacobi's turns: the ways along which the places are strewn
+  const w = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let round = 0; round < 24; round++) for (const [i, j] of [[0, 1], [0, 2], [1, 2]]) {
+    if (Math.abs(c[i][j]) < 1e-18) continue;
+    const a = 0.5 * Math.atan2(2 * c[i][j], c[i][i] - c[j][j]), [co, si] = [Math.cos(a), Math.sin(a)];
+    for (let k = 0; k < 3; k++) { const [x, y] = [c[k][i], c[k][j]]; c[k][i] = co * x + si * y; c[k][j] = co * y - si * x; }
+    for (let k = 0; k < 3; k++) { const [x, y] = [c[i][k], c[j][k]]; c[i][k] = co * x + si * y; c[j][k] = co * y - si * x; }
+    for (let k = 0; k < 3; k++) { const [x, y] = [w[i][k], w[j][k]]; w[i][k] = co * x + si * y; w[j][k] = co * y - si * x; }
+  }
+  const spread = (axes) => { const lo = axes.map((a) => Math.min(...points.map((p) => dot(p, a)))), hi = axes.map((a) => Math.max(...points.map((p) => dot(p, a)))); return { axes, lo, hi, room: hi.reduce((s, x, i) => s * Math.max(1e-6, x - lo[i]), 1) }; };
+  let [x, y] = [unit(w[0]), unit(w[1])];
+  const own = spread([x, y, cross(x, y)]), plain = spread([[1, 0, 0], [0, 1, 0], [0, 0, 1]]), { axes, lo, hi } = plain.room <= own.room * 1.02 ? plain : own;
+  const at = [0, 1, 2].map((k) => axes.reduce((s, a, i) => s + a[k] * (lo[i] + hi[i]) / 2, 0));
+  return { mid: at, half: hi.map((h, i) => (h - lo[i]) / 2), turn: turnOf(axes) };
+}
+function turnOf([x, y, z]) {
+  const t = x[0] + y[1] + z[2];
+  let q;
+  if (t > 0) { const s = Math.sqrt(t + 1) * 2; q = [(y[2] - z[1]) / s, (z[0] - x[2]) / s, (x[1] - y[0]) / s, s / 4]; }
+  else if (x[0] > y[1] && x[0] > z[2]) { const s = Math.sqrt(1 + x[0] - y[1] - z[2]) * 2; q = [s / 4, (y[0] + x[1]) / s, (z[0] + x[2]) / s, (y[2] - z[1]) / s]; }
+  else if (y[1] > z[2]) { const s = Math.sqrt(1 + y[1] - x[0] - z[2]) * 2; q = [(y[0] + x[1]) / s, s / 4, (z[1] + y[2]) / s, (z[0] - x[2]) / s]; }
+  else { const s = Math.sqrt(1 + z[2] - x[0] - y[1]) * 2; q = [(z[0] + x[2]) / s, (z[1] + y[2]) / s, s / 4, (x[1] - y[0]) / s]; }
+  const l = Math.hypot(...q);
+  return q.map((v) => v / l);
+}
+
+/** The solids of a file, each cut by itself: a lid, a handle. A shell that looks inwards is a hollow, and belongs to the smallest solid round it. */
+function solidsOf(net) {
+  const all = apart(net.tris).map((tris) => { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (const { v } of tris) for (const i of v) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], net.at[i][k]); hi[k] = Math.max(hi[k], net.at[i][k]); } return { tris, lo, hi, volume: volumeOf(net.at, tris) }; });
+  const solids = all.filter((s) => s.volume > 0).sort((a, b) => b.volume - a.volume);
+  for (const h of all) if (h.volume <= 0) {
+    const round = solids.filter((s) => s.volume > -h.volume && [0, 1, 2].every((k) => s.lo[k] <= h.lo[k] && s.hi[k] >= h.hi[k])).at(-1);
+    if (!round) throw no('a part of it looks inwards', 'Turn its faces outwards in the program that made it.');
+    round.tris = [...round.tris, ...h.tris];
+  }
+  return solids.map((s) => s.tris);
+}
+/** Solids that touch each other hold together there, as a handle on its door: one joint between the two pieces that are nearest. What stands apart stays apart. */
+function glued(pieces, joints, size) {
+  const many = 1 + Math.max(...pieces.map((p) => p.parts[0].solid)), corners = pieces.map((p) => { const seen = new Map(); for (const c of p.parts) for (const t of c.tris) for (const v of t.v) seen.set(c.at[v].join(), c.at[v]); return [...seen.values()]; });
+  for (let s = 1; s < many; s++) {
+    let best = null;
+    for (const [i, p] of pieces.entries()) if (p.parts[0].solid === s) for (const [j, q] of pieces.entries()) if (q.parts[0].solid < s) for (const x of corners[i]) for (const y of corners[j]) { const d = len(sub(x, y)); if (!best || d < best.d) best = { d, i, j, x, y }; }
+    if (!best || best.d > size * 0.03) continue;
+    const [a, b] = [best.i, best.j].sort((x, y) => x - y), area = Math.min(...[best.i, best.j].map((k) => pieces[k].volume ** (2 / 3))) * 0.5, way = sub(boxOf(corners[b]).mid, boxOf(corners[a]).mid);
+    joints.push({ a, b, at: mixed(best.x, best.y, 0.5), normal: len(way) > 1e-9 ? unit(way) : [0, 1, 0], area });
+  }
+  return joints.sort((x, y) => x.a - y.a || x.b - y.b);
+}
+// ---- seeds: on the skin for what is hollow or thin, all through it for what is solid
+function seedsOf(q, tris, many, r, solid) {
+  const areas = tris.map(({ v: [a, b, c] }) => len(cross(sub(q[b], q[a]), sub(q[c], q[a])))), sum = areas.reduce((x, y) => x + y, 0);
+  const onSkin = () => { let x = r() * sum, i = 0; while (i < areas.length - 1 && (x -= areas[i]) > 0) i++; let [u, v] = [r(), r()]; if (u + v > 1) [u, v] = [1 - u, 1 - v]; const [a, b, c] = tris[i].v.map((k) => q[k]); return [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * u + (c[k] - a[k]) * v); };
+  // halfway between two places on the skin that see each other through the solid is near enough to inside: seeds may lie anywhere
+  const spot = solid ? () => mixed(onSkin(), onSkin(), 0.3 + 0.4 * r()) : onSkin;
+  const seeds = [spot()];
+  // the fewer it chooses from, the more uneven they lie: some pieces large, some small
+  while (seeds.length < many) { let best = null, far = -1; for (let i = 0; i < 5; i++) { const p = spot(), d = Math.min(...seeds.map((s) => len(sub(p, s)))); if (d > far) { far = d; best = p; } } seeds.push(best); }
+  return seeds;
+}
+
+/** All pieces of a solid: [{ at, tris }], each closed, `cut` of a triangle saying through which other piece's side it was made. */
+function solidPieces(net, { as, pieces: many, grain, seed }) {
+  const r = dice(seed * 7919 + 17), axis = { x: 0, y: 1, z: 2 }[grain], spread = sub(net.hi, net.lo), bends = as === 'stone' || as === 'wood';
+  const waves = bends ? Array.from({ length: 5 }, () => { const k = [0, 1, 2].map(() => (r() - 0.5) * 22 / net.size); return { k, f: r() * 6.283, way: [0, 1, 2].map(() => (r() - 0.5) * 0.5 / (len(k) * 5 || 1) * (as === 'wood' ? 0.25 : 1)) }; }) : [];
+  // along the grain everything is squeezed, so pieces come out long; cut there, and measured here
+  const straight = (p) => { const o = [...p]; for (const w of waves) { const h = Math.sin(dot(p, w.k) + w.f); for (let k = 0; k < 3; k++) o[k] += w.way[k] * h; } if (as === 'wood') o[axis] /= Math.max(3, spread[axis] / Math.max(...spread.filter((_, k) => k !== axis)) * 5); return o; };
+  const q = net.at.map(straight), seeds = seedsOf(q, net.tris, many, r, as === 'stone'), cells = [], solids = solidsOf(net);
+  for (let i = 0; i < seeds.length; i++) for (const [solid, own] of solids.entries()) {
+    let piece = { at: [...net.at], q: [...q], tris: own };
+    const others = seeds.map((_, k) => k).filter((k) => k !== i).sort((a, b) => len(sub(seeds[a], seeds[i])) - len(sub(seeds[b], seeds[i])) || a - b);
+    for (const j of others) {
+      let reach = 0;
+      for (const t of piece.tris) for (const v of t.v) reach = Math.max(reach, len(sub(piece.q[v], seeds[i])));
+      if (len(sub(seeds[j], seeds[i])) / 2 > reach) break;
+      const [a, b] = i < j ? [i, j] : [j, i];
+      piece = clipped(piece, sub(seeds[b], seeds[a]), (dot(seeds[b], seeds[b]) - dot(seeds[a], seeds[a])) / 2, i < j, j);
+      if (!piece.tris.length) break;
+    }
+    for (const tris of piece.tris.length ? apart(piece.tris) : []) cells.push({ cell: i, solid, at: piece.at, tris });
+  }
+  return cells;
+}
+/** Which pieces lie against each other, and how much. Two of one cell never do; two cells that touch at several places have each piece's own share. */
+function jointsOf(cells) {
+  const out = new Map(), faces = cells.map((c, i) => c.tris.filter((t) => t.cut >= 0).map((t) => { const [a, b, d] = t.v.map((v) => c.at[v]), n = cross(sub(b, a), sub(d, a)); return { i, cut: t.cut, mid: [0, 1, 2].map((k) => (a[k] + b[k] + d[k]) / 3), n, area: len(n) / 2 }; }));
+  for (let i = 0; i < cells.length; i++) for (const f of faces[i]) {
+    if (cells[i].cell > f.cut || f.area <= 0) continue;
+    // the other side: of that cell's pieces the one with a face right here
+    let best = -1, near = Infinity;
+    for (let j = 0; j < cells.length; j++) if (cells[j].cell === f.cut && cells[j].solid === cells[i].solid) for (const g of faces[j]) if (g.cut === cells[i].cell) { const d = len(sub(g.mid, f.mid)); if (d < near) { near = d; best = j; } }
+    if (best < 0) continue;
+    const key = i < best ? `${i},${best}` : `${best},${i}`, o = out.get(key) ?? { a: Math.min(i, best), b: Math.max(i, best), at: [0, 0, 0], normal: [0, 0, 0], area: 0 };
+    for (let k = 0; k < 3; k++) { o.at[k] += f.mid[k] * f.area; o.normal[k] += (i < best ? f.n[k] : -f.n[k]); }
+    o.area += f.area;
+    out.set(key, o);
+  }
+  return [...out.values()].map((o) => ({ ...o, at: o.at.map((x) => x / o.area), normal: unit(o.normal) })).sort((x, y) => x.a - y.a || x.b - y.b);
+}
+/** Slivers join the neighbour that they touch most. */
+function together(cells, smallest) {
+  const list = cells.map((c) => ({ ...c, volume: volumeOf(c.at, c.tris), cells: [c] })), joints = jointsOf(cells), to = list.map((_, i) => i), root = (i) => { while (to[i] !== i) i = to[i]; return i; };
+  for (const i of list.map((_, k) => k).sort((a, b) => list[a].volume - list[b].volume || a - b)) {
+    if (list[root(i)].volume >= smallest) continue;
+    const near = new Map();
+    for (const j of joints) { const [a, b] = [root(j.a), root(j.b)]; if (a !== b && (a === root(i) || b === root(i))) { const o = a === root(i) ? b : a; near.set(o, (near.get(o) ?? 0) + j.area); } }
+    const best = [...near].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0]?.[0];
+    if (best === undefined) continue;
+    list[best].volume += list[root(i)].volume;
+    to[root(i)] = best;
+  }
+  const kept = [...new Set(list.map((_, i) => root(i)))].sort((a, b) => a - b), number = new Map(kept.map((k, i) => [k, i])), pieces = kept.map((k) => ({ volume: list[k].volume, parts: list.filter((_, i) => root(i) === k) })), sums = new Map();
+  for (const j of joints) {
+    const [x, y] = [number.get(root(j.a)), number.get(root(j.b))];
+    if (x === y) continue;
+    const [a, b, sign] = x < y ? [x, y, 1] : [y, x, -1], key = `${a},${b}`, o = sums.get(key) ?? { a, b, at: [0, 0, 0], normal: [0, 0, 0], area: 0 };
+    for (let k = 0; k < 3; k++) { o.at[k] += j.at[k] * j.area; o.normal[k] += sign * j.normal[k] * j.area; }
+    o.area += j.area;
+    sums.set(key, o);
+  }
+  return { pieces, joints: [...sums.values()].map((o) => ({ ...o, at: o.at.map((x) => x / o.area), normal: unit(o.normal) })).sort((x, y) => x.a - y.a || x.b - y.b) };
+}
+/** The dark line along the outer edge of each joint: a ribbon that lies on the skin. */
+function linesOf(pieces, joints, wide) {
+  const cellOf = new Map(), lines = joints.map(() => []);
+  pieces.forEach((p, i) => p.parts.forEach((c) => { if (!cellOf.has(c.cell)) cellOf.set(c.cell, new Set()); cellOf.get(c.cell).add(i); }));
+  const which = new Map(joints.map((j, k) => [`${j.a},${j.b}`, k]));
+  pieces.forEach((p, i) => p.parts.forEach((c) => {
+    const skin = new Map();
+    for (const t of c.tris) if (t.cut < 0) for (let k = 0; k < 3; k++) skin.set(`${t.v[(k + 1) % 3]},${t.v[k]}`, { t, k });
+    for (const t of c.tris) if (t.cut > c.cell) for (let k = 0; k < 3; k++) {
+      const s = skin.get(`${t.v[k]},${t.v[(k + 1) % 3]}`);
+      if (!s) continue;
+      const others = [...cellOf.get(t.cut) ?? []].filter((o) => o !== i), j = others.map((o) => which.get(i < o ? `${i},${o}` : `${o},${i}`)).filter((x) => x !== undefined);
+      if (!j.length) continue;
+      const a = c.at[t.v[k]], b = c.at[t.v[(k + 1) % 3]], best = j.sort((x, y) => len(sub(joints[x].at, a)) - len(sub(joints[y].at, a)))[0], n = unit(mixed(s.t.n[s.k], s.t.n[(s.k + 1) % 3], 0.5)), along = sub(b, a);
+      if (len(along) < 1e-7) continue;
+      const out = unit(cross(n, along)).map((x) => x * wide / 2), up = n.map((x) => x * wide * 0.25), corner = (p, sign) => [0, 1, 2].map((e) => p[e] + sign * out[e] + up[e]);
+      lines[best].push({ places: [corner(a, -1), corner(b, -1), corner(b, 1)], n }, { places: [corner(a, -1), corner(b, 1), corner(a, 1)], n });
+    }
+  }));
+  return lines;
+}
+
+// ---- a pane: rays and rings round a point, cut to its rectangle here and not in the game
+const clip2 = (poly, n, d) => { const out = []; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], x = a[0] * n[0] + a[1] * n[1] - d, y = b[0] * n[0] + b[1] * n[1] - d; if (x <= 0) out.push(a); if ((x < 0 && y > 0) || (x > 0 && y < 0)) out.push(mixed(a, b, x / (x - y))); } return out; };
+const area2 = (p) => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - a[1] * b[0]; } return s / 2; };
+function patternOf(wide, high, [cx, cy], r, most) {
+  const rays = 11 + Math.floor(r() * 4), turn = r() * 6.283, angles = Array.from({ length: rays }, (_, i) => turn + (i + (r() - 0.5) * 0.55) / rays * 6.283185), far = Math.hypot(wide, high) * 1.6, small = Math.min(wide, high), rings = [0, small * 0.035, small * 0.13, small * 0.36, far];
+  const place = (ray, ring) => { const a = angles[ray % rays], l = rings[ring] * (ring && ring < rings.length - 1 ? 1 + 0.35 * Math.sin(ray % rays * 2.4 + ring * 1.7) : 1); return [cx + Math.cos(a) * l, cy + Math.sin(a) * l]; };
+  const shards = [], add = (poly, ray) => { for (const [n, d] of [[[1, 0], wide / 2], [[-1, 0], wide / 2], [[0, 1], high / 2], [[0, -1], high / 2]]) poly = clip2(poly, n, d); poly = poly.filter((p, i) => Math.hypot(p[0] - poly[(i + 1) % poly.length][0], p[1] - poly[(i + 1) % poly.length][1]) > 1e-6); if (poly.length > 2 && area2(poly) > small * small * 2e-5) shards.push({ poly, ray }); };
+  for (let i = 0; i < rays; i++) {
+    // some rays run on without a ring across: those are the long shards
+    const joined = r() < 0.55;
+    let ring = 0;
+    while (ring + 1 < rings.length) {
+      const next = joined && ring === 2 ? ring + 2 : ring + 1, outer = [], inner = [];
+      outer.push(place(i, next), place(i + 1, next));
+      inner.push(place(i + 1, ring));
+      if (ring) inner.push(place(i, ring));
+      // the last ring lies outside the pane, so its far corners may be anywhere out there
+      add([...outer, ...inner], i);
+      ring = next;
+    }
+  }
+  return shards.slice(0, most);
+}
+function panePieces(net, { seed }) {
+  const spread = sub(net.hi, net.lo), thin = spread.indexOf(Math.min(...spread)), [ax, ay] = [[2, 1], [0, 2], [0, 1]][thin], wide = spread[ax], high = spread[ay], thick = spread[thin], mid = [0, 1, 2].map((k) => (net.lo[k] + net.hi[k]) / 2);
+  const whole = volumeOf(net.at, net.tris);
+  if (whole < wide * high * thick * 0.97) throw no('it is flat, but no whole rectangle', 'A pane is a rectangle of one thickness. For any other glass thing take --as clay with a glass material.');
+  const r = dice(seed * 7919 + 29), sets = [], pieces = [], joints = [], spot = (p, z) => { const o = [...mid]; o[ax] += p[0]; o[ay] += p[1]; o[thin] += z; return o; };
+  // spread so that no place of the pane, its edges and corners too, is further from one than 16 cm in a pane of 1 by 1.2 m; mirrored both ways here, so that
+  // the game knows nothing of mirrors
+  const centres = [[0.38, 0.07], [0.12, 0.27], [0.12, 0.43], [0.11, 0.08], [0.40, 0.43], [0.38, 0.24]].map(([x, y]) => [(x + (r() - 0.5) * 0.02) * wide, (y + (r() - 0.5) * 0.02) * high]);
+  for (const c of centres) {
+    const own = patternOf(wide, high, c, r, LIMITS.pieces).map((s) => s.poly), touching = [];
+    // joined where an edge of one lies along an edge of the other
+    for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) for (let i = 0; i < own[a].length; i++) for (let j = 0; j < own[b].length; j++) {
+      const [p, q] = [own[a][i], own[a][(i + 1) % own[a].length]], [s, t] = [own[b][j], own[b][(j + 1) % own[b].length]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], away = (x) => Math.abs((x[0] - p[0]) * e[1] - (x[1] - p[1]) * e[0]), along = (x) => (x[0] - p[0]) * e[0] + (x[1] - p[1]) * e[1];
+      if (away(s) > 1e-5 || away(t) > 1e-5) continue;
+      const [lo, hi] = [Math.max(0, Math.min(along(s), along(t))), Math.min(l, Math.max(along(s), along(t)))];
+      if (hi - lo > 1e-4) touching.push({ a, b, ends: [lo, hi].map((x) => [p[0] + e[0] * x, p[1] + e[1] * x]), out: [e[1], -e[0]], long: hi - lo });
+    }
+    const base = [pieces.length, joints.length];
+    for (const m of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const from = pieces.length, first = joints.length, turned = ([x, y]) => [x * m[0], y * m[1]], like = m[0] > 0 && m[1] > 0 ? null : m;
+      own.forEach((o, i) => {
+        const poly = o.map(turned);
+        if (m[0] * m[1] < 0) poly.reverse();
+        pieces.push({ poly, like: like && { of: base[0] + i, mirror: like }, volume: area2(poly) * thick, held: poly.some((p, k) => { const q = poly[(k + 1) % poly.length], on = (x, half) => Math.abs(Math.abs(p[x]) - half) < 1e-6 && Math.abs(p[x] - q[x]) < 1e-6; return on(0, wide / 2) || on(1, high / 2); }) });
+      });
+      touching.forEach(({ a, b, ends, out, long }, i) => { const e = ends.map(turned), o = turned(out), normal = [0, 0, 0]; normal[ax] = o[0]; normal[ay] = o[1]; joints.push({ a: from + a, b: from + b, at: spot(mixed(e[0], e[1], 0.5), 0), normal, area: long * thick, ends: e, like: like && { of: base[1] + i, mirror: like } }); });
+      sets.push({ at: spot(turned(c), 0), pieces: [from, pieces.length], joints: [first, joints.length] });
+    }
+  }
+  const flip = (ax + 1) % 3 !== ay, m = net.tris[0].m, axis = (s) => { const n = [0, 0, 0]; n[thin] = s; return n; };
+  const face = (list, n, mat) => list.map((v) => ({ places: flip ? [v[0], v[2], v[1]] : v, n: [n, n, n], uv: [[0, 0], [0, 0], [0, 0]], m: mat }));
+  const wideLine = Math.max(0.0012, Math.min(wide, high) * 0.0022);
+  return {
+    sets, joints,
+    // where a mirrored piece of the file goes: about the pane's middle
+    placed: (l) => { const scale = [1, 1, 1], translation = [0, 0, 0]; for (const [k, axis] of [ax, ay].entries()) if (l.mirror[k] < 0) { scale[axis] = -1; translation[axis] = 2 * mid[axis]; } return { of: l.of, scale, translation }; },
+    pieces: pieces.map((p) => {
+      const tris = [], n = p.poly.length;
+      for (let i = 1; i + 1 < n; i++) tris.push(...face([[spot(p.poly[0], thick / 2), spot(p.poly[i], thick / 2), spot(p.poly[i + 1], thick / 2)]], axis(1), m), ...face([[spot(p.poly[0], -thick / 2), spot(p.poly[i + 1], -thick / 2), spot(p.poly[i], -thick / 2)]], axis(-1), m));
+      for (let i = 0; i < n; i++) { const a = p.poly[i], b = p.poly[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]), out = [0, 0, 0]; out[ax] = (b[1] - a[1]) / l; out[ay] = (a[0] - b[0]) / l; tris.push(...face([[spot(a, -thick / 2), spot(b, -thick / 2), spot(b, thick / 2)], [spot(a, -thick / 2), spot(b, thick / 2), spot(a, thick / 2)]], out, -2)); }
+      return { ...p, tris };
+    }),
+    lines: joints.map(({ ends: [a, b] }) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), o = [(b[1] - a[1]) / l * wideLine / 2, (a[0] - b[0]) / l * wideLine / 2], e = (p, s, z) => spot([p[0] + o[0] * s, p[1] + o[1] * s], z); return [1, -1].flatMap((z) => { const h = z * (thick / 2 + 0.0004), q = [e(a, 1, h), e(b, 1, h), e(b, -1, h), e(a, -1, h)], t = [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]; return t.map((v) => { const n = cross(sub(v[1], v[0]), sub(v[2], v[0])); return { places: n[thin] * z > 0 ? v : [v[0], v[2], v[1]], n: axis(z) }; }); }); }),
+  };
+}
+
+// ---- writing: the file as it was, with other meshes
+function written(glb, whole, bits, lines, kind, same = { bits: [], lines: [] }) {
+  const { json, bin } = glb, chunks = [Buffer.from(bin)], views = [], accessors = [];
+  let long = bin.length;
+  const put = (buffer) => { const pad = -long & 3; if (pad) { chunks.push(Buffer.alloc(pad)); long += pad; } const from = long; chunks.push(buffer); long += buffer.length; return from; };
+  // only the pictures of the old file are kept
+  const kept = (json.images ?? []).map((i) => i.bufferView).filter((x) => x !== undefined), viewOf = new Map();
+  chunks.length = 0; long = 0;
+  for (const v of kept) if (!viewOf.has(v)) { const old = json.bufferViews[v], from = put(Buffer.from(bin.subarray(old.byteOffset ?? 0, (old.byteOffset ?? 0) + old.byteLength))); viewOf.set(v, views.length); views.push({ buffer: 0, byteOffset: from, byteLength: old.byteLength }); }
+  const materials = [...(json.materials ?? [])], own = materials.length, dark = own + 1, plainOne = own + 2, { inside } = KINDS[kind];
+  materials.push({ name: inside.name, pbrMetallicRoughness: { baseColorFactor: [...inside.color, 1], roughnessFactor: inside.rough, metallicFactor: 0 } });
+  materials.push(kind === 'glass' ? { name: 'crack', pbrMetallicRoughness: { baseColorFactor: [0.8, 0.9, 0.88, 1], roughnessFactor: 0.4, metallicFactor: 0 } } : { name: 'crack', pbrMetallicRoughness: { baseColorFactor: [0.015, 0.012, 0.01, 1], roughnessFactor: 1, metallicFactor: 0 } });
+  materials.push({ name: 'plain', pbrMetallicRoughness: { baseColorFactor: [0.7, 0.7, 0.7, 1], roughnessFactor: 0.7, metallicFactor: 0 } });
+  const cornerRows = [], orders = [], cornerView = views.length, orderView = views.length + 1;
+  let cornersLong = 0, ordersLong = 0;
+  views.push(null, null);
+  const meshOf = (tris) => {
+    const by = new Map();
+    for (const t of tris) { const m = t.m === -2 ? own : t.m === -3 ? dark : t.m < 0 ? plainOne : t.m; if (!by.has(m)) by.set(m, []); by.get(m).push(t); }
+    return { primitives: [...by].sort((a, b) => a[0] - b[0]).map(([material, list]) => {
+      const known = new Map(), rows = [], order = [];
+      for (const t of list) for (let k = 0; k < 3; k++) { const row = [...t.places[k], ...unit(t.n[k]), ...t.uv[k]].map(Math.fround), key = row.join(); let i = known.get(key); if (i === undefined) { i = rows.length; known.set(key, i); rows.push(row); } order.push(i); }
+      const lo = [0, 1, 2].map((c) => Math.min(...rows.map((x) => x[c]))), hi = [0, 1, 2].map((c) => Math.max(...rows.map((x) => x[c])));
+      const add = (from, type, more = {}) => { accessors.push({ bufferView: cornerView, byteOffset: cornersLong + from, componentType: 5126, count: rows.length, type, ...more }); return accessors.length - 1; };
+      const attributes = { POSITION: add(0, 'VEC3', { min: lo, max: hi }), NORMAL: add(12, 'VEC3'), TEXCOORD_0: add(24, 'VEC2') }, small = rows.length < 65535, raw = Buffer.from((small ? new Uint16Array(order) : new Uint32Array(order)).buffer);
+      cornerRows.push(Buffer.from(new Float32Array(rows.flat()).buffer)); cornersLong += rows.length * 32;
+      accessors.push({ bufferView: orderView, byteOffset: ordersLong, componentType: small ? 5123 : 5125, count: order.length, type: 'SCALAR' });
+      const b = Buffer.concat([raw, Buffer.alloc(-raw.length & 3)]);
+      orders.push(b); ordersLong += b.length;
+      return { attributes, indices: accessors.length - 1, material };
+    }) };
+  };
+  const named = [['whole', whole], ...bits.map((t, i) => [`bit.${i}`, t]), ...lines.map((t, i) => [`crack.${i}`, t.map((x) => ({ places: x.places, n: [x.n, x.n, x.n], uv: [[0, 0], [0, 0], [0, 0]], m: -3 }))])].filter(([, t]) => t.length), meshAt = new Map(), meshes = [];
+  // three of four patterns of a pane are mirrored ones: a node of their own, and the same triangles
+  const likeOf = (name) => { const [word, n] = name.split('.'); return word === 'bit' ? same.bits[n] : word === 'crack' ? same.lines[n] : null; };
+  const nodes = named.map(([name, t]) => { const l = likeOf(name), of = l && meshAt.get(`${name.split('.')[0]}.${l.of}`); if (of !== undefined && of !== null) return { name, mesh: of, scale: l.scale, translation: l.translation }; meshAt.set(name, meshes.length); meshes.push(meshOf(t)); return { name, mesh: meshes.length - 1 }; });
+  { const b = Buffer.concat(cornerRows), c = Buffer.concat(orders); views[cornerView] = { buffer: 0, byteOffset: put(b), byteLength: b.length, byteStride: 32, target: 34962 }; views[orderView] = { buffer: 0, byteOffset: put(c), byteLength: c.length, target: 34963 }; }
+  const out = { asset: { ...json.asset, version: '2.0', generator: 'ORC BLOOD, orc crack' }, scene: 0, scenes: [{ nodes: named.map((_, i) => i) }], nodes, meshes, materials, accessors, bufferViews: views };
+  for (const k of ['textures', 'samplers', 'extensionsUsed']) if (json[k]) out[k] = json[k];
+  if (json.images) out.images = json.images.map((i) => (i.bufferView === undefined ? i : { ...i, bufferView: viewOf.get(i.bufferView) }));
+  const body = Buffer.concat(chunks), rest = Buffer.concat([body, Buffer.alloc(-body.length & 3)]);
+  out.buffers = [{ byteLength: rest.length }];
+  const text = Buffer.from(JSON.stringify(out)), words = Buffer.concat([text, Buffer.alloc(-text.length & 3, 32)]), head = Buffer.alloc(20), second = Buffer.alloc(8);
+  head.write('glTF', 0, 'latin1'); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + words.length + rest.length, 8); head.writeUInt32LE(words.length, 12); head.writeUInt32LE(0x4e4f534a, 16);
+  second.writeUInt32LE(rest.length, 0); second.writeUInt32LE(0x004e4942, 4);
+  return Buffer.concat([head, words, second, rest]);
+}
+
+/** Closes flat holes, such as an open bottom. A hole that isn't flat stays. */
+function closedFlat(net) {
+  const rings = loopsOf(openEdges(net.tris).map(([a, b]) => [b, a]));
+  for (const l of rings ?? []) {
+    let n = [0, 0, 0];
+    for (let i = 0; i < l.length; i++) n = n.map((x, k) => x + cross(net.at[l[i]], net.at[l[(i + 1) % l.length]])[k]);
+    n = unit(n);
+    const d = l.map((v) => dot(net.at[v], n));
+    // flat for its own size: a hole in a bulging side isn't, however small it is beside the whole
+    const reach = Math.max(...[0, 1, 2].map((k) => Math.max(...l.map((v) => net.at[v][k])) - Math.min(...l.map((v) => net.at[v][k]))));
+    if (Math.max(...d) - Math.min(...d) > reach * 0.01) continue;
+    const u = unit(cross(Math.abs(n[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], n)), w = cross(n, u);
+    for (const v of covered([l], (i) => [dot(net.at[i], u), dot(net.at[i], w)])) net.tris.push({ v, n: [n, n, n], uv: v.map((i) => [dot(net.at[i], u), dot(net.at[i], w)]), m: -2, cut: -1 });
+  }
+}
+/** A sheet becomes as thick as this: its other side lies behind it, and its edge is closed. */
+function thickened(net, thick) {
+  const lean = net.at.map(() => [0, 0, 0]), many = net.at.length, rim = openEdges(net.tris);
+  for (const t of net.tris) { const [a, b, c] = t.v.map((v) => net.at[v]), n = cross(sub(b, a), sub(c, a)); for (const v of t.v) lean[v] = lean[v].map((x, k) => x + n[k]); }
+  for (let i = 0; i < many; i++) net.at.push(net.at[i].map((x, k) => x - unit(lean[i])[k] * thick));
+  net.tris.push(...net.tris.map((t) => ({ v: [t.v[0], t.v[2], t.v[1]].map((v) => v + many), n: [t.n[0], t.n[2], t.n[1]].map((n) => n.map((x) => -x)), uv: [t.uv[0], t.uv[2], t.uv[1]], m: t.m, cut: -1 })));
+  for (const [a, b] of rim) for (const v of [[b, a, a + many], [b, a + many, b + many]]) { const [p, q, r] = v.map((i) => net.at[i]), n = unit(cross(sub(q, p), sub(r, p))); net.tris.push({ v, n: [n, n, n], uv: [[0, 0], [0, 0], [0, 0]], m: -2, cut: -1 }); }
+  for (let k = 0; k < 3; k++) { net.lo[k] = Math.min(...net.at.map((p) => p[k])); net.hi[k] = Math.max(...net.at.map((p) => p[k])); }
+}
+
+/** The pieces of a .glb: { glb, bits: { kind, pieces, joints, sets }, said }. Throws with what is wrong and what to do. */
+export function cracked(bytes, { as, pieces, grain = 'y', seed = 1, close = false, thick = 0 } = {}) {
+  if (!KINDS[as]) throw no(`${as ?? 'nothing'} is no kind of stuff that breaks`, `--as ${Object.keys(KINDS).join(', --as ')}`);
+  const glb = readGlb(bytes), net = solidOf(glb), many = pieces ?? KINDS[as].pieces, said = [];
+  if (!Number.isInteger(many) || many < 2 || many > LIMITS.pieces) throw no('--pieces is a whole number from 2 to 60', 'For example: --pieces 26');
+  if (thick > 0) thickened(net, thick);
+  if (close) closedFlat(net);
+  const open = openEdges(net.tris);
+  if (open.length) {
+    const at = net.at[open[0][0]].map((x) => x.toFixed(3)).join(', ');
+    throw no(`it isn't closed: ${open.length} edges are open, one of them at ${at}`, 'Only something solid can break. --close shuts flat holes, such as an open bottom; --thick 0.005 makes a sheet 5 mm thick; else close it in the program that made it.');
+  }
+  const whole = volumeOf(net.at, net.tris);
+  if (!(whole > 0)) throw no(whole < 0 ? 'its triangles look inwards' : 'it has no inside', 'Turn its faces outwards in the program that made it.');
+  const drawn = (at, t) => ({ places: t.v.map((v) => at[v]), n: t.n, uv: t.uv, m: t.m }), spread = sub(net.hi, net.lo), flat = as === 'glass' && Math.min(...spread) < Math.max(...spread) * 0.05;
+  let made, joints, sets, lines, kg, same;
+  if (flat) {
+    const p = panePieces(net, { seed });
+    ({ joints, sets, lines } = p);
+    const placed = (l) => (l ? p.placed(l) : null);
+    same = { bits: p.pieces.map((x) => placed(x.like)), lines: joints.map((x) => placed(x.like)) };
+    made = p.pieces.map((x) => ({ tris: x.tris, volume: x.volume, held: x.held }));
+  } else {
+    const t = together(solidPieces(net, { as, pieces: many, grain, seed }), whole * 0.0015);
+    for (const [i, p] of t.pieces.entries()) for (const c of p.parts) if (openEdges(c.tris).length) throw no(`piece ${i} isn't closed`, 'Take another --seed.');
+    const all = t.pieces.reduce((s, p) => s + p.volume, 0);
+    if (as !== 'stone' && as !== 'wood' && Math.abs(all / whole - 1) > 0.001 || Math.abs(all / whole - 1) > 0.05) throw no(`its pieces have ${(all / whole * 100).toFixed(1)} % of its volume`, 'Its triangles run into each other. Take another --seed, or export it as one clean solid.');
+    if (t.pieces.length > LIMITS.pieces) throw no(`it falls into ${t.pieces.length} pieces, and a thing has at most ${LIMITS.pieces}`, `It is made of many solids, or cut too finely. Take fewer, --pieces ${Math.max(2, Math.floor(many * LIMITS.pieces / t.pieces.length * 0.8))}, or split the model into several things.`);
+    joints = glued(t.pieces, t.joints, net.size);
+    lines = linesOf(t.pieces, joints, Math.max(0.0012, net.size * 0.006));
+    made = t.pieces.map((p) => ({ tris: p.parts.flatMap((c) => c.tris.map((x) => drawn(c.at, x))), volume: p.volume, held: false }));
+    sets = [{ at: [0, 1, 2].map((k) => (net.lo[k] + net.hi[k]) / 2), pieces: [0, made.length], joints: [0, joints.length] }];
+  }
+  kg = KINDS[as].dense;
+  const bits = { kind: as, grain: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[grain], lo: net.lo, hi: net.hi, sets, joints: joints.map(({ a, b, at, normal, area }) => ({ a, b, at, normal, area })), pieces: made.map((p) => ({ ...boxOf(p.tris.flatMap((t) => t.places)), kg: p.volume * kg, held: p.held })) };
+  const out = written(glb, net.tris.map((t) => drawn(net.at, t)), made.map((p) => p.tris), lines, as, same);
+  said.push(`${made.length} pieces${sets.length > 1 ? ` in ${sets.length} patterns` : ''}, ${joints.length} joints, ${made.reduce((s, p) => s + p.tris.length, 0)} triangles, ${(out.length / 1024).toFixed(0)} KB, ${(whole * kg).toFixed(1)} kg`);
+  return { glb: out, bits, said };
+}
+
+/** What is wrong with the pairs of a game: the rules in game/NAME_bits.blood and the model in assets/NAME_bits.glb have to come from one run, or pieces are seen where the rules have none. */
+export function strays(game) {
+  const out = [];
+  for (const f of filesIn(path.join(game, 'game')).filter((f) => /^[a-z][a-z0-9_]*_bits\.blood$/.test(f))) {
+    const text = fs.readFileSync(path.join(game, 'game', f), 'utf8'), name = f.slice(0, -'_bits.blood'.length), model = `assets/${name}_bits.glb`, at = path.join(game, model);
+    if (!text.startsWith('/// Written by orc crack')) continue;
+    const again = `Run orc crack ${name} again, with the same options as before: it writes both files.`;
+    if (!fs.existsSync(at)) { out.push({ where: model, what: `it isn't there, and game/${f} belongs to it`, fix: again }); continue; }
+    if (/^\/\/\/ Its model: ([0-9a-f]{16})$/m.exec(text)?.[1] !== sum(fs.readFileSync(at)).slice(0, 16)) out.push({ where: `game/${f}`, what: `it isn't from the same run of orc crack as ${model}, so pieces would be seen where the rules have none`, fix: again });
+    const made = /^\/\/\/ Made from (assets\/[a-z0-9_]+\.glb): ([0-9a-f]{16})$/m.exec(text), source = made && path.join(game, made[1]);
+    if (made && fs.existsSync(source) && sum(fs.readFileSync(source)).slice(0, 16) !== made[2]) out.push({ where: made[1], what: `it was changed after orc crack made the pieces, so the game shows and breaks the old one`, fix: again });
+  }
+  return out;
+}
+
+// ---- the command
+const round = (x) => { const s = String(Number(x.toPrecision(6))); return /[.e]/.test(s) ? s.replace(/^(-?\d+)e/, '$1.0e') : `${s}.0`; };
+/** The rules' half, as a file of the game: plain numbers, so that a game never waits for the model to know how its things break. */
+export function rulesOf(name, bits, glb, source = null) {
+  const v = (p) => `kit.vec3(${p.map(round).join(', ')})`, rows = (all) => all.map((r) => `    ${r.map(round).join(', ')},`).join('\n');
+  const pieces = bits.pieces.map((p) => [...p.mid, ...p.half, ...p.turn, p.kg, p.held ? 1 : 0]), joints = bits.joints.map((j) => [j.a, j.b, ...j.at, ...j.normal, j.area]), sets = bits.sets.map((s) => [...s.at, ...s.pieces, ...s.joints]), big = name.toUpperCase();
+  return `/// Written by orc crack, together with assets/${name}_bits.glb: how ${name} breaks. Don't change it by hand; run orc crack again.
+/// Its model: ${sum(glb).slice(0, 16)}
+${source ? `/// Made from assets/${name}.glb: ${sum(source).slice(0, 16)}
+` : ''}namespace game
+
+pub fn ${name}_bits() -> kit.Bits { kit.bits_of(1, .${bits.kind[0].toUpperCase()}${bits.kind.slice(1)}, ${v(bits.grain)}, ${v(bits.lo)}, ${v(bits.hi)}, ${big}_PIECES, ${big}_JOINTS, ${big}_SETS) }
+
+priv const ${big}_PIECES: [f32; ${pieces.flat().length}] = [
+${rows(pieces)}
+]
+priv const ${big}_JOINTS: [f32; ${joints.flat().length}] = [
+${rows(joints)}
+]
+priv const ${big}_SETS: [f32; ${sets.flat().length}] = [
+${rows(sets)}
+]
+`;
+}
+export const help = `orc crack NAME --as clay|stone|wood|glass [--from FILE.glb] [--pieces 26] [--grain x|y|z] [--seed 1] [--close] [--thick 0.005] [--json]
+  Prepares the pieces of a thing that can break: assets/NAME_bits.glb to look at, and game/NAME_bits.blood for the rules.
+  It reads assets/NAME.glb, or FILE.glb, and never changes it. Any solid model will do, whoever made it.
+  --as       how it breaks: clay in shards, stone in few lumps, wood along its grain, a flat rectangle of glass in rays from where it is struck
+  --pieces   2 to 60. A pane has its own number
+  --grain    which way the wood runs, y (upright) if you don't say
+  --seed     another number, other pieces
+  --close    shuts flat holes, such as an open bottom
+  --thick    makes a sheet without a back so many metres thick
+  Then: kit.wreck in engine/kit/README.md, "Things that break".`;
+export async function crack(argv) {
+  const { named, plain } = options(argv, { as: true, from: true, pieces: true, grain: true, seed: true, close: false, thick: true }), game = findGame(), [name] = plain;
+  if (plain.length !== 1 || !/^[a-z][a-z0-9_]{0,40}$/.test(name) || /__|_$/.test(name)) throw no('it needs the name of one thing, in small letters', 'For example: orc crack vase --as clay');
+  if (named.grain !== undefined && !['x', 'y', 'z'].includes(named.grain)) throw no(`--grain ${named.grain} is no direction`, 'x, y or z');
+  const number = (k, whole) => { if (named[k] === undefined) return undefined; const x = Number(named[k]); if (!Number.isFinite(x) || x < 0 || (whole && !Number.isInteger(x))) throw no(`--${k} is a ${whole ? 'whole ' : ''}number, 0 or more`, `For example: --${k} ${whole ? 3 : 0.005}`); return x; };
+  const from = named.from ?? path.join(game, 'assets', `${name}.glb`);
+  if (!fs.existsSync(from)) throw no(`there is no ${named.from ?? `assets/${name}.glb`}`, 'Make it with orc make, or name another file with --from FILE.glb.');
+  const files = [path.join(game, 'assets', `${name}_bits.glb`), path.join(game, 'game', `${name}_bits.blood`)];
+  for (const [i, f] of files.entries()) {
+    const kind = fs.lstatSync(f, { throwIfNoEntry: false });
+    if (kind && !kind.isFile()) throw no(`${path.relative(game, f)} is no ordinary file`, 'Move it elsewhere.');
+    const ours = !kind || (i ? fs.readFileSync(f, 'utf8').startsWith('/// Written by orc crack') : (() => { try { return readGlb(fs.readFileSync(f)).json.asset.generator === 'ORC BLOOD, orc crack'; } catch { return false; } })());
+    if (!ours) throw no(`${path.relative(game, f)} is there already, and orc crack didn't make it`, 'Give the thing another name, or move that file elsewhere.');
+  }
+  let made;
+  try { made = cracked(fs.readFileSync(from), { as: named.as, pieces: number('pieces', true), grain: named.grain, seed: number('seed', true) ?? 1, close: !!named.close, thick: number('thick', false) ?? 0 }); } catch (e) {
+    if (e.name !== 'Stopped') throw e;
+    return { verdict: 'fail', problems: [{ where: named.from ?? `assets/${name}.glb`, what: e.message, fix: e.fix }], lines: [] };
+  }
+  fs.mkdirSync(path.dirname(files[0]), { recursive: true });
+  fs.writeFileSync(files[0], made.glb);
+  fs.writeFileSync(files[1], rulesOf(name, made.bits, made.glb, named.from ? null : fs.readFileSync(from)));
+  tell(`made assets/${name}_bits.glb and game/${name}_bits.blood`);
+  return { verdict: 'pass', problems: [], file: `assets/${name}_bits.glb`, pieces: made.bits.pieces.length, joints: made.bits.joints.length, patterns: made.bits.sets.length, lines: [...made.said, `In the game: fn breaks() -> bool { true }, .model("${name}_bits.glb") in about, let k = w.kind(${name}_bits(), .File(NUMBER)) and w.stand(k, at, kit.Turn {}, .Floor)`], unchecked: ['nobody has looked at its pieces: strike it in the game and look with orc see'] };
+}

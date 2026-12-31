@@ -1,0 +1,85 @@
+namespace plain
+
+/// A file as `orc crack` writes one: the whole thing, two pieces and the line between them, each with the same two triangles, at places of their own.
+priv fn cracked_file() -> model.Model {
+    let m = a_model()
+    let nodes: Vec<model.Node> = []
+    for (name, x) in [("whole", 0.0f32), ("bit.0", 0.0), ("bit.1", 5.0), ("crack.0", 9.0)] {
+        nodes.push(model.Node { name: name.clone(), parent: .None, rest: model.Trs { move_by: model.Vec3 { x, y: 0.0, z: 0.0 } }, mesh: .Some(0), skin: .None, first_morph: 0, extras: "" })
+    }
+    m.nodes = nodes
+    m
+}
+test "the name of a node says whether it is a piece or a line" {
+    assert role_of("bit.0") == .Bit(0) && role_of("bit.1019") == .Bit(1019) && role_of("crack.17") == .Crack(17)
+    for name in ["whole", "bit", "bit.", "bit.x", "bit.-1", "bit.12345", "bit.4096", "rabbit.3", "crack"] { assert role_of(name) == .Whole }
+}
+test "a file with pieces shows the whole thing as a model, and each piece by its number" {
+    let p = Painter.new(0)
+    p.prepare([])
+    p.model_in_parts(0, cracked_file())
+    // only the whole thing, not all of it on top of each other
+    assert p.mesh_count(.Model(0)) == 1
+    // two pieces, then one line; what isn't there is nothing
+    for k in 0..3u32 { assert p.mesh_count(.Part(0, k)) == 1 }
+    assert p.mesh_count(.Part(0, 3)) == 0 && p.mesh_count(.Part(7, 0)) == 0
+    // all pieces lie in one place on the card, one behind the other, and each has its own box
+    let (a, b) = (p.mesh_at(.Part(0, 0), 0).to_u64(), p.mesh_at(.Part(0, 1), 0).to_u64())
+    assert p.homes[a].0 == p.homes[b].0 && p.homes[a].1 == 0 && p.homes[b].1 == 6
+    assert p.counts[a] == 6 && p.counts[b] == 6
+    assert p.boxes[a].1.x < 2.0 && p.boxes[b].0.x >= 5.0
+}
+test "a picture draws only the pieces it asks for, each from its own stretch" {
+    let p = Painter.new(0)
+    p.prepare([])
+    p.model_in_parts(0, cracked_file())
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.add(kit.Thing { shape: .Part(0, 1), at: kit.Vec3 {} })
+    let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
+    assert !draws.is_empty() && p.wrong.is_empty()
+    // the third number is the first index
+    for d in draws { assert d[0] == 6 && d[2] == 6 }
+}
+test "an ordinary file has no pieces" {
+    let p = Painter.new(0)
+    p.prepare([])
+    p.model_in_parts(0, a_model())
+    assert p.mesh_count(.Model(0)) > 0 && p.mesh_count(.Part(0, 0)) == 0
+}
+test "the pieces have the pictures of the whole thing, and each is unpacked once" {
+    let m = with_picture()
+    // the second one has the shape
+    let node = m.nodes[1].clone()
+    let nodes: Vec<model.Node> = []
+    for name in ["whole", "bit.0", "bit.1"] { let one = node.clone() ; one.name = name.clone() ; one.parent = .None ; nodes.push(one) }
+    let alone = Painter.new(1)
+    alone.prepare([])
+    alone.model(0, with_picture())
+    m.nodes = nodes
+    let p = Painter.new(1)
+    p.prepare([])
+    p.model_in_parts(0, m)
+    assert p.jobs.len() == alone.jobs.len()
+    // one of its two materials has a picture
+    let sets_in: fn(Painter, kit.Shape) -> Vec<u64> = { (p: Painter, s: kit.Shape) -> Vec<u64> => let out: Vec<u64> = [] ; for k in 0..p.mesh_count(s) { if p.sets_of[p.mesh_at(s, k).to_u64()] is .Some(n) { out.push(n) } } ; out }
+    let whole = sets_in(p, .Model(0))
+    assert whole.len() == 1
+    assert sets_in(p, .Part(0, 0)) == whole && sets_in(p, .Part(0, 1)) == whole
+}
+test "pieces of a model that has none are told, with the file's name" {
+    let p = Painter.new(0)
+    p.prepare([])
+    let one: Vec<kit.Thing> = [kit.Thing { shape: .Part(0, 2), at: kit.Vec3 {} }]
+    // it hasn't come yet
+    p.misses_pieces(one, ["pot.glb"])
+    assert p.wrong.is_empty()
+    p.model_in_parts(0, a_model())
+    p.misses_pieces(one, ["pot.glb"])
+    assert p.wrong.contains("pot.glb") && p.wrong.contains("w.kind")
+    let q = Painter.new(0)
+    q.prepare([])
+    q.model_in_parts(0, cracked_file())
+    q.misses_pieces(one, ["pot_bits.glb"])
+    assert q.wrong.is_empty()
+}
