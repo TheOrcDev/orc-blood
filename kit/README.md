@@ -60,6 +60,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
 | `rail.blood` | Ladders, ropes and wires | `kit.Rail`, `kit.RailKind`, `kit.RailRider`, `kit.ladder`, `kit.rope`, `kit.rappel`, `kit.traverse_rail`, `kit.zipline`, `kit.rail_rider()`, `rider.grab_nearest`, `rider.active()`, `rider.rail_index()`, `rider.step`, `rider.release()` |
 | `status.blood` | Timed effects | `kit.Statuses`, `kit.statuses()`, `fx.apply(kit.Effect { tag: 1, left: 60 })`, `fx.step()`, `fx.save("fx", mut s)`, `fx.load("fx", saved, 16, 600, 5.0)` |
+| `skills.blood` | Skill and perk trees | `kit.SkillTree`, `kit.skill_tree(nodes)`, `tree.grant`, `tree.unlock`, `tree.rank`, `tree.refund`, `tree.reset_all`, `tree.save("tree", mut s)`, `tree.load("tree", saved, 99)` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `homing.blood` | Target lock and guided flight | `kit.LockOn`, `kit.lock_on(cone, range, seconds)`, `lock.step(aim, targets, level)`, `lock.clear()`, `kit.Missile`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(t)`, `shot.seen_turn(t)` |
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
@@ -661,6 +662,23 @@ if ended.contains(cold) { g.warm = true }
 ```
 
 `.Refresh` keeps the longer time and stronger effect, `.Stack` adds both up to the new limits, and `.Ignore` leaves a running effect alone. Up to 64 tags can run together. Save with `g.fx.save("fx", mut s)`, restore with `g.fx.load("fx", s, 64, 90, 1.0)` for at most 64 tags, 90 steps and strength 1. A prefix is a field name up to 52 bytes long.
+
+## Skill trees
+
+Keep `tree: kit.SkillTree` in the game, made once in `start` from the nodes that never change. Spend points, then ask whether a node can unlock:
+
+```blood
+let tree = kit.skill_tree([
+    kit.SkillNode { id: SWIFT, cost: 1, max_rank: 3 },
+    kit.SkillNode { id: DASH, cost: 2, need: [SWIFT] },
+    kit.SkillNode { id: BLINK, cost: 3, need: [DASH] },
+])
+tree.grant(4)
+if i.pressed(UNLOCK) && tree.unlock(g.cursor_node) { s.play(.Pass, kit.How {}) }
+let speed_bonus = 1.0 + tree.rank(SWIFT).to_f32() * 0.1
+```
+
+A node needs every `need` id already unlocked, and every `excludes` id still at rank 0. `refund` gives the cost back unless a child would be left without its parent. `reset_all` returns every spent point. At most 256 nodes, first id wins if two share one. Save with `tree.save("tree", mut s)` and restore with `tree.load("tree", saved, 99)`. A save that unlocks a child without its parent, two peers that shut each other out, a rank above `max_rank`, or the wrong number of ranks is thrown away.
 
 ## Controls on the live page
 
