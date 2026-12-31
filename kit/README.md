@@ -23,12 +23,14 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
+| `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
+| `season.blood` | Leaves that come down from trees, and those that lie under them | `p.leaves_fall(..)`, `p.leaves_lie(..)`, `kit.falling(g.season)` |
 | `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, `p.wind.at(ears, p.time)` |
 | `clouds.blood` | Shadows of clouds that drift over the land | `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })` |
 | `painted.blood` | A painted sky that the game brings | `kit.about("Meadow").sky("evening.jpg")`, `p.painted.yaw = kit.yaw_of(p.sun)` |
@@ -375,8 +377,39 @@ The page sees to these, and a game does nothing for them. On a phone the picture
 
 A published game that crashes, or loses the graphics card, begins again by itself from its last save, twice in a row at most. So write `save` for a longer game: without one it begins at its beginning. `orc open` stops at the first crash and says why.
 
-## Not in it
-Things that fall and stack.
+## Things that fall and stack
+
+Boxes that fall, tip, slide, bump into each other, stack and come to rest: crates, bricks, rubble, a bridge that gives way. The same on every run. `kit.heap(300)` holds at most so many bodies that move at once.
+
+```blood
+// in `start`: 12 crates in three layers, 0.6 m wide, 120 kg a cubic metre. They stand fast until they are loosened
+let h = kit.heap(300)
+let crates: Vec<u32> = []
+for k in 0..12u32 {
+    let at = kit.vec3((k % 4).to_f32() * 0.62, 0.3 + 0.6 * (k / 4).to_f32(), -6.0)
+    crates.push(h.add(at, kit.Turn {}, kit.vec3(0.6, 0.6, 0.6), 120.0))
+}
+
+// in `step`, once in each: what happens to them, then the step, then what struck what
+if struck { for c in crates { if h.free([c]) is .Some(body) { h.push(body, shot, way.times(40.0)) } } }
+h.step()
+for hit in h.hits { if hit.push > 20.0 { s.play(.Hit, kit.How { loud: (hit.push / 200.0).min(1.0), at: .Some(hit.at) }) } }
+
+// in `draw`
+for c in crates {
+    let (at, turn) = h.pose(c, p.between)
+    p.add(kit.Thing { shape: .Box, at, turn, size: kit.vec3(0.6, 0.6, 0.6), color: kit.rgb(0x9A7448), stuff: .Wood })
+}
+```
+
+- **A part is one box; a body is one or several that move as one.** `add` puts a part into the world, where it stands fast and others land on it. `free([a, b])` makes one body of them. `free([b])` later breaks `b` out again, and both keep their speed. It gives `.None` when there is no room, or when the parts don't all belong to the same body.
+- **Keep parts, not bodies:** a part's number stays, `h.parts[c].body` is its body now, and `kit.HEAP_WORLD` means that it stands fast.
+- `push` is an impulse at a place, in newton seconds: 40 give a crate of 26 kg about 1.5 m/s. `launch` sets speed and spin. `feels(part, grip, bounce)` says how much it rubs and bounces.
+- The floor is level, at y = 0; `lay_floor(.Some(-3.0))` or `.None` changes that. Walls, tables and steps are parts that are never loosened. It knows nothing of `kit.Solid`, colliders or the walker: add boxes for what they should bump into, and give the walker solids of your own where a pile blocks the way.
+- What lies still falls asleep and costs next to nothing. It wakes when something strikes it or when what it lies on moves away. `take(part)` removes one, `settle(body)` makes a sleeping body part of the world.
+- `h.hits` is for sound and dust: what struck what (`kit.HEAP_FLOOR` is the floor), where, how fast and how hard. `h.presses()` tells what weighs on what, `h.ray(from, way, most)` which part a shot meets.
+- Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
+- A slab that leans less than two degrees past its edge may fall asleep there.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
@@ -534,9 +567,26 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 **Wind:** `p.wind = kit.Wind { way: kit.vec3(0.9, 0.0, -0.4), strong: 0.6 }` lets gusts run through everything that has a `sway`: so many metres its loosest twig goes when `strong` is 1. 0.1 to 0.15 for grass and ferns, 0.25 for an oak, 0.6 for a birch. Shadows of the sun and of lamps sway along. What sways little sways fast, as on real plants: grass 1.4 times a second, a tree with 0.25 half as often, one with 0.5 every three and a half seconds. Each plant and each branch has a time of its own, and the graphics card works it out, not the game. Which part moves how much stands in the shape:
 - `kit.tuft(..)` says it by itself. `kit.leaves_on(..)` and `kit.ivy_along(..)` don't: they stand still.
 - An own shape: `m.blown(corner, bend, loose, cluster, flutter)`. `bend` is how far the corner goes along when the whole plant leans, 0 at the ground and 1 at the farthest tip. `loose` is how much it swings with its own branch, 0 where that leaves the trunk; `cluster` is the branch's number, below 64. `flutter` is for the tips of leaves. All but the number go from 0 to 1.
-- A model **without pictures**: `TEXCOORD_0.x` is `bend`, `TEXCOORD_0.y` the cluster's number plus `loose` (up to 0.98), and the fourth of `COLOR_0` is 1 minus `flutter`. What hangs on something shares at least one corner with it exactly: the same place, and the same bend, looseness, cluster and flutter. A leaf that begins in the middle of a twig's triangle moves otherwise than the twig does there, and slips off it. A model with pictures stands still, for its channels say something else.
+- A model **without pictures**: `TEXCOORD_0.x` is `bend`, `TEXCOORD_0.y` the cluster's number plus `loose` (up to 0.98), and the fourth of `COLOR_0` is 1 minus `flutter`. What hangs on something shares at least one corner with it exactly: the same place, and the same bend, looseness, cluster and flutter. A leaf that begins in the middle of a twig's triangle moves otherwise than the twig does there, and slips off it. With pictures it says the first two in `TEXCOORD_1`, its leaves flutter by themselves, and one that shines stands still.
 - Leaves in a model: a material called `thin_leaves` lets the sun through and gets no pattern.
 - The game asks how strong it blows somewhere: `wind.at(place, p.time)`, for the sound of it or for leaves that fly. It never changes the rules by itself.
+
+**Trees and seasons:** `orc make` grows trees out of numbers (`docs/models.md`, "A tree"). One number from 0 to 1 is their year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again.
+```blood
+p.add(kit.Thing { shape: .Model(OAK), at: oak.at, sway: 0.25, season: g.season })
+let trees = [kit.Shed { at: oak.at, reach: 7.5, low: 2.5, high: 12.0, season: g.season }]     // where leaves come from
+p.leaves_fall(g.seed, trees, kit.Thing { shape: .Model(LEAF), at: kit.Vec3 {} }, 300, { (x: f32, z: f32) -> f32 => g.height(x, z) })
+p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }, 300, { (x: f32, z: f32) -> f32 => g.height(x, z) })
+```
+- Leaves turn one by one, the outer and upper ones first, come loose, turn and drift with the wind down to the ground, more of them when a gust goes through the crown. Under the tree a carpet grows, and in spring it is gone. All of it is worked out from `season`, `p.time` and the seed: the same play gives the same leaves, and nothing has to be kept.
+- Name all three files in `about`, `.model("oak.glb").model("oak_leaf.glb").model("oak_litter.glb")`, and give each its line in CREDITS.md. Without `p.wind = kit.Wind { strong: 0.5 }` nothing sways, and leaves fall straight.
+- Only the tree gets `season`. The leaf and the patch are autumn's already.
+- `season` is yours to move: a day a minute, one step for each level, or a place on the way. Move it slowly, a whole year in 20 seconds at the fastest. A thing that says nothing of it has summer, 0.5, and is what it always was.
+- The last numbers of both calls are the most leaves and patches in one picture. Trees further away than 48 metres shed none. Give all trees that shed in one list.
+- `rich` in `Shed` is how richly a tree sheds. 1, as one of a wood, is what it has without it. An oak that stands alone in a meadow looks thin so: give it `rich: 12.0` and let both calls have more, 1500 say. That is up to twelve times the leaves in the air and up to four times the carpet.
+- A file may have several forms of the same thing, one of them shown by distance: mesh nodes called `form_0`, `form_28` and `form_70`, from so many metres on. Trees have them already, and any other model may. A thing twice as large changes twice as far away.
+
+**Shadows while one walks:** how far the sharpest shadows reach is chosen by what stands near, in big steps, and in a wood one would see them change. `p.shadow_reach = 14.0` holds it, metres, 4 to 64.
 
 **Old stone:** `stuff: .Limestone` with `old: true` (or `p.old()` after `p.of(.Limestone)`) is pale stone that has stood outside for long, with rain streaks, lichen, dirt in its corners and moss on what looks up. Without `old` it is the same stone, kept clean. Old limestone is worked out by the shader and asks for no picture.
 
@@ -552,6 +602,10 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - `bright` 1 makes its white as bright as a white wall in the sun. On the card a picture of 4096 by 1024 takes 22 MB. Medium shows 2048 across, low 1024.
 
 **Shadows of clouds:** `p.cloud_shade = .Some(kit.CloudShade { much: 0.45, large: 70.0, fast: 5.0 })` lets them drift over ground, plants, figures, water and the haze. `much` is the share of the land in shade, `large` how wide a cloud is in metres, `fast` how many metres a second they go, and `dark` how much of the sun they keep away, 0.65 if you say nothing. They go where `p.wind` blows, or along `way`. They follow the sun, down slopes and up trees. They aren't the clouds that one sees in the sky, and no rule of the game knows of them. Things with `shaded: false` stay in the sun, and so does the light that a mirror shows.
+
+**Painted light:** `p.painted_light = true` lights things as a painter lays it on: a warm side, a cool side and a soft edge between them. It pays where matt things fill the picture and the light costs the card most (`orc speed` says so), as in a meadow, a wood or a toy village, and what it costs is gloss, fine relief, the grain of plain paint and the darkest corners: between blades of grass and under animals it gets lighter. Leave it off for wet stone, leather and rooms that live from deep shade.
+- What is smooth, wet or metal keeps the usual light, and so do glass, water and sprites. Shadows, clouds and haze work as before. Lamps light painted things with their colour and shadow, but without the bright gleam on the ground below them.
+- It is off unless a game asks, and changes nothing but the picture. It has shaders of its own. A game whose first picture asks for it opens with them. If a later picture is the first to ask, or the picture of a loaded save, they are made beside the game, which can take several seconds on somebody's first visit: until all are there it goes on in the light it had, and then it changes in one picture. After that it may change from one picture to the next. `orc see` and films always show the light that was asked for. Compare both with `orc see` before you choose.
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). It is only a picture: whoever falls in is the game's business.
 
@@ -577,7 +631,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
-**Live monitors.** `p.screen(kit.Screen { at: kit.vec3(0.0, 1.5, -3.0), camera: kit.camera(kit.vec3(8.0, 3.0, 0.0), kit.vec3(8.0, 1.0, -4.0), 50.0), scanlines: 0.25 })` shows opaque things, figures and sky, without other screens. Place it like a sign. The camera uses `wide / high` (0.8 by 0.45 metres by default). Set `tint` and `glow` for a coloured or brighter display. The nearest four facing you within `reach` (25 m) and in view are drawn, in picture order for a tie. Each costs another view at 256, 384 or 512 pixels per side.
+**Live monitors.** `p.screen(kit.Screen { at: kit.vec3(0.0, 1.5, -3.0), camera: kit.camera(kit.vec3(8.0, 3.0, 0.0), kit.vec3(8.0, 1.0, -4.0), 50.0), scanlines: 0.25 })` shows opaque things, figures and sky, without other screens. Place it like a sign. The camera uses `wide / high` (0.8 by 0.45 metres by default). Set `tint` and `glow` for a coloured or brighter display. The nearest four facing you within `reach` (25 m) and in view are drawn, in picture order for a tie. Each costs another view at 256, 384 or 512 pixels per side. Its camera shares the main view's lamps (up to 16), sun shadows and level of detail. A distant room can lose lamps and lie beyond the sun's shadow maps. Set `p.shadow_reach` (4 to 64 metres) to extend their reach. Glass, signs, particles and distant crowd cards stay out of the feed. To prepare the shader before play, put a screen in the first picture, even out of view.
 
 **In-world text:** `p.sign(kit.Sign { at, turn, wide: 0.6, high: 0.2, color: kit.rgb(0xE6F5FF), back: .Some(kit.rgb(0x0B1520)), glow: 1.2, text: "101.3 kPa" })` puts a depth-tested text surface in 3D space, for cockpit gauges, airlock readouts and panel labels. At rest (`Turn {}`) it stands upright facing `+z` with right along `+x` and up along `+y`; set `at` a few millimetres in front of its panel. Opaque geometry in front of it occludes it cleanly, and every character uses the same tabular advance width so live numeric readouts never jitter. `size: 0.0` fits the text inside `wide` and `high`. Printable ASCII (32..126), newlines and `°` are drawn; any other character shows as `?`. More than 16,000 letters and panels in one picture stops the game. `back` isn't lit by the room's light, so a pale one shines in a dark hall; a sign below the sea's surface is drawn over the water without its colour, and signs aren't mirrored in a wet floor.
 

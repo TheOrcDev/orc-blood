@@ -215,9 +215,14 @@ test "world bars report the first bad number and drop all bad bars" {
 test "a bad screen is named and left out" {
     let p = Picture.new()
     let s = Screen { at: Vec3 {}, camera: p.camera }
-    for bad in [Screen { wide: 0.0, ..s }, Screen { high: -1.0, ..s }, Screen { reach: ENDLESS_FAR, ..s },
+    p.screen(Screen { wide: 0.0, ..s })
+    p.screen(Screen { high: -1.0, ..s })
+    p.screen(Screen { reach: 0.0, ..s })
+    let camera = p.camera
+    assert p.mend(camera).is_empty() && p.screens.is_empty()
+    for bad in [Screen { wide: NONE, ..s }, Screen { high: ENDLESS_FAR, ..s }, Screen { reach: ENDLESS_FAR, ..s },
         Screen { turn: Turn { x: NONE }, ..s }, Screen { at: vec3(1.0e30, 0.0, 0.0), ..s },
-        Screen { glow: NONE, ..s }, Screen { scanlines: 1.1, ..s }, Screen { camera: Camera { near: NONE, ..s.camera }, ..s }] {
+        Screen { glow: NONE, ..s }, Screen { scanlines: NONE, ..s }, Screen { camera: Camera { near: NONE, ..s.camera }, ..s }] {
         p.screen(bad)
         p.screen(s)
         let last = p.camera

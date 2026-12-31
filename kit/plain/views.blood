@@ -13,6 +13,7 @@ struct Face {
     distance: f32
 }
 fn nearest(mut faces: Vec<Face>, limit: u64, view: View, eye: kit.Vec3, index: u64, at: kit.Vec3, turn: kit.Turn, wide: f32, high: f32, reach: f32, front: f32) {
+    if wide <= 0.0 || high <= 0.0 || reach <= 0.0 { return }
     let to = eye.minus(at)
     let distance = to.dot(to)
     let t = turn.tidy()
@@ -51,7 +52,7 @@ fn Painter.fit_target(mut p: Painter, id: u32, size: (u32, u32)) {
 }
 
 struct OtherView { id: u32, view: View, draws: Vec<Draw> }
-fn Painter.other_view(mut p: Painter, id: u32, size: (u32, u32), frame: [u8], matrix: [f32; 16], eye: kit.Vec3, right: kit.Vec3, up: kit.Vec3, ahead: kit.Vec3, wet: [f32; 4], see: [f32; 4], draws: [Draw], blocks: [Block], bytes: [u8], first: u32, mut more: std.bytes.Bytes) -> OtherView {
+fn Painter.other_view(mut p: Painter, id: u32, size: (u32, u32), frame: [u8], matrix: [f32; 16], eye: kit.Vec3, rise: f32, right: kit.Vec3, up: kit.Vec3, ahead: kit.Vec3, wet: [f32; 4], see: [f32; 4], draws: [Draw], blocks: [Block], bytes: [u8], first: u32, mut more: std.bytes.Bytes) -> OtherView {
     p.fit_target(id, size)
     let (w, h) = (size.0.to_f32(), size.1.to_f32())
     let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
@@ -59,7 +60,10 @@ fn Painter.other_view(mut p: Painter, id: u32, size: (u32, u32), frame: [u8], ma
     let _ = put(mut b, matrix) && put(mut b, [right.x, right.y, right.z, 0.0, up.x, up.y, up.z])
     b.push_bytes(frame[92..96])
     let _ = put(mut b, [ahead.x, ahead.y, ahead.z])
-    b.push_bytes(frame[108..FRAME_SIZE_AT.to_u64()])
+    b.push_bytes(frame[108..124])
+    // The mist level in sun.w is measured from the eye that sees it.
+    let _ = put(mut b, [number_at(frame, 124) - rise])
+    b.push_bytes(frame[128..FRAME_SIZE_AT.to_u64()])
     let _ = put(mut b, [w, h, 1.0 / w, 1.0 / h])
     b.push_bytes(frame[240..FRAME_WET_AT.to_u64()])
     let _ = put(mut b, wet)
