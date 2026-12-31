@@ -16,7 +16,7 @@ priv const TABLE_SIDE: u32 = 256
 /// One sided, both sides; the same two for the mirror and the other cameras.
 priv const HARM_PIPELINES: u32 = 180
 priv const HARM_BYTES: u32 = 48
-/// More than this many parts of harmed things are drawn as they were made.
+/// So many rows there are, and the first is empty. What comes after them is drawn as it was made, and the game goes on.
 priv const MOST_HARMED: u32 = 4096
 
 struct HarmRoom {
@@ -42,14 +42,36 @@ struct HarmRoom {
 priv const TUSK: u32 = 40
 /// How a material takes harm, by its name. Hide and tusk have no pattern of their own, and burn unlike wood.
 fn harm_stuff(name: str) -> u32 {
-    let low = ""
-    for c in name.chars() { std.text.push_scalar(mut low, if c >= 65 && c <= 90 { c + 32 } else { c }) }
-    for word in ["hide", "leather", "skin", "fur", "rope", "cord"] { if low.contains(word) { return kit.Stuff.Cloth.code() } }
-    for word in ["tusk", "bone", "horn", "ivory", "antler"] { if low.contains(word) { return TUSK } }
-    for word in ["reed", "straw", "thatch"] { if low.contains(word) { return kit.Stuff.Leaves.code() } }
+    // not anywhere in a word: there is a horn in hawthorn_wood, fur in furniture and a cord in a record
+    let words = words_of(name)
+    if has_one(words, ["hide", "leather", "skin", "fur", "rope", "cord"]) || ends_in(words, ["hide", "leather", "skin"]) { return kit.Stuff.Cloth.code() }
+    if has_one(words, ["tusk", "bone", "horn", "ivory", "antler", "whalebone", "jawbone", "backbone", "oxhorn", "bullhorn"]) || ends_in(words, ["tusk"]) { return TUSK }
+    if has_one(words, ["reed", "straw", "thatch"]) { return kit.Stuff.Leaves.code() }
     // it was in the fire once already
-    for word in ["clay", "pottery", "granite"] { if low.contains(word) { return kit.Stuff.Stone.code() } }
+    if has_one(words, ["clay", "pottery", "granite"]) { return kit.Stuff.Stone.code() }
     kit.Stuff.from_name(name).code()
+}
+/// `OxHide.002` is ox and hide.
+priv fn words_of(name: str) -> Vec<str> {
+    let (all, one, small) = (Vec.new<str>(), "", false)
+    for c in name.chars() {
+        let big = c >= 65 && c <= 90
+        let letter = big || (c >= 97 && c <= 122)
+        if (!letter || (big && small)) && !one.is_empty() { all.push(one.clone()) ; one = "" }
+        if letter { std.text.push_scalar(mut one, if big { c + 32 } else { c }) }
+        small = letter && !big
+    }
+    if !one.is_empty() { all.push(one) }
+    all
+}
+/// `cowhide`, `sheepskins`: endings that no other word has.
+priv fn ends_in(words: [str], of: [str]) -> bool {
+    for w in words { for o in of { if w.ends_with(o) || w.ends_with("${o}s") { return true } } }
+    false
+}
+priv fn has_one(words: [str], of: [str]) -> bool {
+    for w in words { for o in of { if w == o || w == "${o}s" { return true } } }
+    false
 }
 
 /// The same for what a model has without pictures, which is one piece whatever its materials are: what all their names say, or nothing.
@@ -198,7 +220,7 @@ fn harm_bytes(mut b: std.bytes.Bytes, t: kit.Thing, stuff: u32) -> bool {
     if !w.is_finite() { return false }
     put(mut b, [
         w.burnt.clamp(0.0, 1.0), w.embers.clamp(0.0, 1.0), w.wet.clamp(0.0, 1.0), w.frost.clamp(0.0, 1.0),
-        w.from.x, w.from.y, w.from.z, w.reach.max(0.0),
+        w.from.x, w.from.y, w.from.z, w.reach.max(-1.0),
         (if stuff > 0 { stuff } else { look_of(t) }).to_f32(), (t.seed % 1024).to_f32(), 0.0, 0.0,
     ])
 }
