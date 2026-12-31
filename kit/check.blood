@@ -31,6 +31,7 @@ priv fn odd_thing(t: Thing) -> str {
     if !(whole(t.turn.x) && whole(t.turn.y) && whole(t.turn.z) && whole(t.turn.w)) { return "has a turn of (${t.turn.x}, ${t.turn.y}, ${t.turn.z}, ${t.turn.w})" }
     if !(whole(t.glow) && whole(t.rough) && whole(t.metal)) { return "has a glow of ${t.glow}, rough ${t.rough} and metal ${t.metal}" }
     if !whole(t.sway) { return "has a sway of ${t.sway}" }
+    if !whole(t.season) { return "has a season of ${t.season}" }
     ""
 }
 /// The same for a figure: where it stands, and what it is painted with.
@@ -176,6 +177,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     p.mist = mended(mut why, "mist", p.mist, 0.0)
     p.mist_level = mended(mut why, "mist_level", p.mist_level, 0.0)
     p.mist_high = mended(mut why, "mist_high", p.mist_high, 2.0)
+    p.shadow_reach = mended(mut why, "shadow_reach", p.shadow_reach, 0.0)
     if p.see is .Some(s) && !(whole3(s.at) && whole(s.wide) && s.wide > 0.0) {
         complain(mut why, "The picture's `see` is at ${say(s.at)} and ${s.wide} metres wide. Give it a finite place and a width above zero.")
         p.see = .None
