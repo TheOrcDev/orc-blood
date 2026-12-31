@@ -8,6 +8,22 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+## 0.11.1 (2026-12-31)
+
+### Mended
+
+- `orc sense --do` writes only inside the game's own folder, also when a file there is a link. The same goes for every other command that writes into a game: `check`, `play`, `see`, `sound`, `model`, `publish`, `upgrade`. A path that you name yourself with `--out` or `--write` may lie anywhere, as before.
+- `orc upgrade --back` puts back only what an upgrade changes, and stops when the notes of the last one name anything else.
+- Control signs in a game's names and words are shown as `?` in the terminal.
+- `kit.SkillTree`: a save from before the game got more nodes keeps its ranks and points, and the new nodes begin at 0. Before, `load` threw all of it away. Add new nodes only at the end of the list.
+- `kit.SlowMo`: at full speed `between` is the picture's own share of a step. Before, it was always 0, and whoever drew with it was one step late and jerked on fast screens. In slow motion the picture no longer goes back or hops at an even speed, setting `rate` to 1 ends slow motion, and `ramp_steps` also holds after `rate` was changed. The guide says how a camera glides along, and where loops, `mix` and `muffle` belong.
+- `kit.Combo`: a press too many at the beginning no longer spoils the sequence: up, up, up, down, down, left, right fires for up, up, down, down, left, right. Of several actions pressed in one step, as by a key that two actions share, the wanted one counts. Before, that was a wrong press.
+- `kit.Inventory`: up and down stay in their column when the last row isn't full. The guide says which later changes to a bag make old saves come back empty.
+- `Heightfield.mesh`: the outermost points of a slope are lit like the rest. Before, they had half its steepness, and the ground had a seam of light round its edge.
+- `kit.Harm`: a `reach` below 0 means the fire has reached nothing yet, so one that spreads can start there. 0 is still everywhere at once, so let it go on from 0.01, or the whole thing is burnt for one picture. In 0.11.0 all below 0.0001 was everywhere.
+- `hawthorn_wood` burns like wood, not like horn, and `furniture_oak` not like fur: `kit.Harm` no longer finds hide, horn, bone, cord and the like in the middle of another word in a material's name.
+- `Picture.mend_meshes`, `mend_screens`, `mend_decals` and `mend_filter` are not for games, and their comments say so now. The kit alone calls them. They stop being public in 0.12.0, so please don't use them.
+
 ## 0.11.0 (2026-12-31)
 
 ### New

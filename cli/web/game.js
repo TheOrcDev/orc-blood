@@ -532,6 +532,7 @@ export class Game {
       && v.things.every((t) => said(t?.name, t?.state) && place(t.at) && Number.isFinite(t.high) && typeof t.secret === 'boolean' && Array.isArray(t.can) && t.can.every((c) => said(c?.verb, c?.lacks) && Number.isInteger(c.action) && Number.isFinite(c.reach) && maybe(c.near)) && maybe(t.meant))
       && v.things.filter((t) => t.meant).length < 2;
     if (!good) throw new GameError('orc_senses does not have the form of the contract', 'See CONTRACT.md for orc_senses.');
+    if (v.things.some((t) => [t.name, t.state, ...t.can.flatMap((c) => [c.verb, c.lacks])].some((x) => /[\0-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(x)))) throw new GameError('orc_senses has a word with a control sign or a line end in it', 'Names, states and verbs are plain words.');
     for (const t of v.things) for (const c of t.can) if (!this.about.actions[c.action]) throw new GameError(`"${c.verb}" for "${t.name}" is action ${c.action}, and the game has ${this.about.actions.length}`, 'Give .can(..) the number the action has in about(), counted from 0.');
     return v;
   }
