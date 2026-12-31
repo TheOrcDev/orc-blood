@@ -77,6 +77,12 @@ test "weather tolerates bad shares and a long transition" {
     let p = Picture.new()
     w.apply(mut p, UP)
     assert w.wind.is_finite() && p.clouds <= 1.0 && p.sprites.len() <= 450
+    w.wind = RIGHT.times(1.0e18)
+    w.step()
+    assert w.wind.length() <= 100.001
+    w.wind = RIGHT
+    w.step()
+    assert near(w.wind.x, 1.0)
     let cam = p.camera
     assert p.mend(cam).is_empty()
 }

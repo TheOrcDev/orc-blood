@@ -11,7 +11,7 @@ pub struct Weather {
     pub rain: f32 = 0.0
     pub snow: f32 = 0.0
     pub wet: f32 = 0.0
-    /// Metres per second along the ground.
+    /// Metres per second along the ground, up to 100.
     pub wind: Vec3 = Vec3 {}
     pub flash: f32 = 0.0
     /// True just on the step of a strike.
@@ -34,6 +34,11 @@ pub fn weather(seed: u64) -> Weather { Weather { seed, storm_seed: seed, bolt_in
 
 priv fn share_of_sky(v: f32) -> f32 { if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 } }
 
+// One very large gust would otherwise leave the distance too large to add another step.
+priv fn Weather.breeze(w: Weather) -> Vec3 {
+    if w.wind.length().is_finite() { w.wind.level().at_most(100.0) } else { Vec3 {} }
+}
+
 priv fn Weather.blend(mut w: Weather, k: f32) {
     // Haze is inverse distance, so it can fade all the way to a clear sky.
     let (cloud, rain, snow, haze, wind): (f32, f32, f32, f32, Vec3) = match w.kind {
@@ -48,7 +53,7 @@ priv fn Weather.blend(mut w: Weather, k: f32) {
     w.rain = share_of_sky(w.rain) * (1.0 - k) + rain * k
     w.snow = share_of_sky(w.snow) * (1.0 - k) + snow * k
     w.haze = w.haze * (1.0 - k) + haze * k
-    let before = if w.wind.length().is_finite() { w.wind.level() } else { Vec3 {} }
+    let before = w.breeze()
     w.wind = before.times(1.0 - k).plus(wind.times(k))
 }
 
@@ -70,7 +75,8 @@ pub fn Weather.step(mut w: Weather) {
     let change = if rain > 0.2 { 0.06f32 } else { -0.02 }
     w.wet = (share_of_sky(w.wet) + STEP * change).clamp(0.0, 0.75)
     // Accumulate the wind. A change of speed must not move every drop by a whole game's worth of wind.
-    if w.wind.length().is_finite() { w.drift = w.drift.plus(w.wind.level().times(STEP)) }
+    w.wind = w.breeze()
+    w.drift = w.drift.plus(w.wind.times(STEP))
     if w.kind == .Storm && rain > 0.6 {
         if w.bolt_in > 1 { w.bolt_in -= 1 ; return }
         w.thunder = true
@@ -87,7 +93,7 @@ pub fn Weather.apply(w: Weather, mut p: Picture, focus: Vec3) {
         let far = (1.0 / w.haze).min(1.0e12)
         if p.haze == 0.0 || p.haze > far { p.haze = far }
     }
-    let wind = if w.wind.length().is_finite() { w.wind.level() } else { Vec3 {} }
+    let wind = w.breeze()
     if p.wind.strong == 0.0 && wind.length() > 0.0 { p.wind = Wind { way: wind, strong: (wind.length() / 10.0).min(1.0) } }
     let wet = share_of_sky(w.wet).min(0.75)
     if wet > 0.02 && p.wet.is_none() && w.ground_level.is_finite() { p.wet = .Some(Wet { level: w.ground_level, much: wet }) }
