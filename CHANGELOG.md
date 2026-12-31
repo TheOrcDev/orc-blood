@@ -10,6 +10,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc make` grows trees out of numbers. `models/oak.blood` is one function, `pub fn oak() -> carve.Tree { carve.Tree { seed: 7, high: 13.0, wide: 16.0 } }`, and `orc make oak` writes the tree with roots, bark and leaves, one leaf that falls, and a patch of them for the ground. Another kind of tree is other numbers and other pictures (`engine/docs/models.md`, "A tree").
+- Trees have a year: `season` on a thing goes from 0, midwinter, over 0.25, buds, and 0.5, summer, to 0.8, the height of autumn. Leaves turn and come loose one by one. `p.leaves_fall` lets them drift down with the wind to the game's own ground, more of them in a gust, and `p.leaves_lie` lets a carpet grow (`engine/kit/README.md`, "Trees and seasons"). `rich` in `kit.Shed` lets a tree that stands alone shed more. The same play gives the same leaves. A thing that says nothing of it has summer and is the same as before, to the byte.
+- A model may bring coarser forms of itself for far away: nodes called `form_0`, `form_28` and so on, from so many metres on. They share their pictures, and the kit shows the right one.
+- Models with pictures sway in the wind, too, if they say in `TEXCOORD_1` what a model without pictures says in `TEXCOORD_0`.
+- `p.shadow_reach` holds how far the sharpest shadows reach, for a game in which one walks through a wood or a town.
 - `kit.heap` lets boxes fall, tip, slide, bump into each other, stack and come to rest, the same on every run: crates, bricks, a bridge that gives way. Several boxes can move as one body and break apart later. `h.hits` tells what struck what, for sound and dust (`engine/kit/README.md`, "Things that fall and stack").
 - `orc move` takes a `.glb` without a skeleton, too: `points` in the lines, as in `orc make`, say where its joints go, and orc gives the skin its weights. It draws the model over a grid in metres to read the points from, and turns, scales and grounds it when `fn still` says so. See "A still file" in the models guide. Files with a skeleton come out as before, byte for byte.
 - `Picture.bar_at` places a bar over a point in the world and keeps it clear of names and other bars.
