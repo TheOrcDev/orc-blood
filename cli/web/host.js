@@ -288,7 +288,7 @@ export class Host {
             const maxMips = Math.floor(Math.log2(Math.max(width, height))) + 1;
             if (mips > maxMips) bad(`texture ${id} asks for ${mips} sizes, and ${width} x ${height} can have at most ${maxMips}`, 'A texture has at most floor(log2(max(width, height))) + 1 mip levels.');
             const fmt = this.format(format);
-            const texture = device.createTexture({ size: [width, height, layers], mipLevelCount: mips, format: fmt, usage: usage | GPUTextureUsage.COPY_DST });
+            const texture = device.createTexture({ size: [width, height, layers], mipLevelCount: mips, format: fmt, usage: usage | GPUTextureUsage.COPY_DST | (this.pricing ? GPUTextureUsage.TEXTURE_BINDING : 0) });
             // Textures drawn into (GPUTextureUsage.RENDER_ATTACHMENT = 0x10: depth, shadows, glow, reflections) count in screenBytes.
             this.put(id, { kind: 'texture', texture, own: true, screen: !!(usage & 0x10), view: texture.createView({ dimension: layers > 1 ? '2d-array' : '2d' }), bytes: mipBytes(width, height, layers, mips, fmt) });
             break;

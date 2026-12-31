@@ -64,6 +64,8 @@ struct Cast {
     room: u32
     shining: Vec<Light>
     standing: Vec<(kit.Vec3, f32)>
+    /// The lowest foot of a crowd.
+    low: f32 = 0.0
     /// Where this picture is seen from, and how high a thing at one metre may be to fill it.
     eye: kit.Vec3 = kit.Vec3 {}
     ahead: kit.Vec3 = kit.AHEAD
@@ -206,6 +208,7 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.looks.clear()
     c.shining.clear()
     c.standing.clear()
+    c.low = std.f32.INFINITY
     c.crew.clear(m3(picture.camera.at))
     c.eye = picture.camera.at
     c.ahead = picture.camera.ahead
@@ -386,6 +389,11 @@ impl Others for Cast {
     }
     fn lights(o: Self) -> Vec<Light> { [Light { at: l.at, reach: l.reach, light: l.light, size: l.size, source: l.source } for l in o.shining] }
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { o.standing.clone() }
+    fn lowest(o: Self) -> f32 {
+        let low = o.low
+        for r in o.roles { if !r.guest.is_empty() { for b in r.guest[0].boxes { low = if b is .Some(k) { low.min(k.foot()) } else { std.f32.NEG_INFINITY } } } }
+        low
+    }
     fn send(mut o: Self, mut p: Painter) {
         let many = (o.looks.len() / 4).to_u32()
         let anew = o.crew.grows() || many > o.room
