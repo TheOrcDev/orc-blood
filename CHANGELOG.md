@@ -31,6 +31,10 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc sense`: what walks and says nothing of itself is no longer new at every metre, and a picture that waited for a file is drawn again. `--find` looks for whole words. Two things with one name are refused.
 - `kit.Weather` takes light away at every height of the sun. Clouds, rain and snow made the ground up to 2.7 times lighter at sunset, and more by night. Around noon it looks as before.
 
+### Breaks
+
+- `Picture.mend_meshes`, `mend_screens`, `mend_decals` and `mend_filter` are no longer public, as 0.11.1 said. The kit calls them itself for every picture. If your game calls one, take the line out.
+
 ## 0.11.1 (2026-12-31)
 
 ### Mended
