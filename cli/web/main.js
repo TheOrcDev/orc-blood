@@ -9,6 +9,7 @@ import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
 import { Keeper } from './saves.js';
 import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
+import { under } from './typing.js';
 import { asking } from './voice.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
@@ -115,7 +116,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const scene = dev ? (params.get('scene') || null) : null;
   // Online nobody speaks for a game's people yet, and they say their written lines. The tools never ask anybody.
   const token = dev && !tool ? document.querySelector('meta[name="orc-voice"]')?.content : null;
-  const anew = () => new Game(module, { seed, level, scene, voice: token ? asking(token) : dev ? 'pretend' : 'none' });
+  const anew = () => new Game(module, { seed, level, scene, voice: token ? asking(token, undefined, () => told('No AI answers for now. The ready questions still work.')) : dev ? 'pretend' : 'none' });
   let game = anew();
   // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
   const { saves, link } = game.about;
@@ -381,6 +382,7 @@ function live(o, cover, again = false) {
   const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); thumbs?.none(); };
   listen(window, 'keydown', (e) => {
     if (settings.open || (e.target.id === 'controls' && ['Enter', 'Space'].includes(e.code))) return;
+    if (words.hands.key(e, settings.actions.some((a) => a.keys.includes('Enter')))) return;
     const known = new Set(settings.actions.flatMap((a) => a.keys));
     const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
     const ownAlt = modifiers === true && (known.has('AltLeft') || known.has('AltRight'));
@@ -486,12 +488,23 @@ function live(o, cover, again = false) {
     back: keeper?.hasBefore() ? () => { keepNow(); if (keeper.look()) return true; if (!keeper.back()) return false; keeper.gone = true; location.reload(); return true; } : null,
   });
   const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal, () => measured().free) : null;
-  const remeasure = () => { view = measured(); words.edges = view.edges; thumbs?.resized(); };
+  // While somebody types on a phone its keyboard lies over the picture, and the words keep to what is left of it.
+  const room = () => { const { top, bottom } = words.hands.typing ? under(view, window.visualViewport) : { top: 0, bottom: 0 }, e = view.edges; words.edges = { ...e, top: Math.max(e.top, top), bottom: Math.max(e.bottom, bottom) }; };
+  const remeasure = () => { view = measured(); room(); thumbs?.resized(); };
+  if (window.visualViewport) for (const e of ['resize', 'scroll']) listen(window.visualViewport, e, room);
+  words.hands.connect({
+    real: !!game.talks?.voice.real,
+    tap: (k) => taps.add(`Tap${k}`),
+    type: (who, text) => !!game.talks?.type(who, text),
+    leave: (who) => game.talks?.leave(who),
+    // what was held when the line took the keys is let go: nobody tells the game any more that it went up
+    typing: (yes) => { if (game.talks) game.talks.typing = yes; release(); room(); if (!yes && document.hasFocus()) canvas.focus(); },
+  });
   const looks = new ResizeObserver(remeasure);
   looks.observe(canvas);
   looks.observe(safe);
   listen(window, 'resize', remeasure);
-  words.edges = view.edges;
+  room();
   sound = sounds({ game, module, settings }, listen, here);
   /** Takes away all that this game has on the page, and gives its memory and its graphics card back. */
   const end = () => {
@@ -687,7 +700,7 @@ function live(o, cover, again = false) {
       const stepFrom = performance.now();
       while (!still && owed >= 1) {
         let held = settings.step();
-        settings.actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || clicked.has(c) || taps.has(c))) held |= 1 << k; });
+        settings.actions.forEach((a, k) => { if (taps.has(`Tap${k}`) || a.keys.some((c) => keys.has(c) || clicked.has(c) || taps.has(c))) held |= 1 << k; });
         const bound = mouse === 'look' ? { look: [look[0] + settings.look[0], look[1] + settings.look[1]], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
         if (thumbs) {
           held |= thumbs.held();

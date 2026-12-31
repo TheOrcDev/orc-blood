@@ -170,6 +170,33 @@ pub fn Words.text(mut w: Words, corner: Corner, x: f32, y: f32, size: f32, color
     for c in text.chars() { std.text.push_scalar(mut w.lines, if c < 32 { 32 } else { c }) }
     w.lines.push("\n")
 }
+/// A line to type into, for a person who talks: `p.words.field(.Bottom, 0.0, 4.0, 90.0, 5.0, g.runa, "Ask Runa anything")`. It is `size * 2` high, at least as
+/// high as a finger needs, with letters of `size` and a cross at its end that leaves it. Nothing is there while nobody could answer, so ask
+/// `g.runa.hears()` when something else should take its place. One on the screen at a time: the first counts.
+pub fn Words.field(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, size: f32, who: Talk, hint: str) {
+    if !who.hears() || !is_field(who.called()) { return }
+    w.lines.push("field ")
+    w.lines.push(corner_name(corner))
+    for v in [x, y, long(wide), long(size)] { w.put(v) }
+    w.lines.push(" ")
+    w.lines.push(who.called())
+    w.say(hint)
+}
+/// Makes a place on the screen a button for one of the game's actions, for a mouse and for a finger: `p.words.tap(.Bottom, 0.0, 4.0, 90.0, 6.5, ASK, "Ask for bread")`.
+/// It shows nothing: draw a box or a text there. `says` is for those who have the screen read to them. In `step` it is `i.pressed(ASK)`, as with the key.
+pub fn Words.tap(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, high: f32, action: u32, says: str) {
+    w.lines.push("tap ")
+    w.lines.push(corner_name(corner))
+    for v in [x, y, long(wide), long(high)] { w.put(v) }
+    w.lines.push(" $action")
+    w.say(says)
+}
+/// The rest of a line.
+priv fn Words.say(mut w: Words, text: str) {
+    w.lines.push(" ")
+    for c in text.chars() { std.text.push_scalar(mut w.lines, if c < 32 { 32 } else { c }) }
+    w.lines.push("\n")
+}
 /// How wide a text of this size comes out, in the same hundredths, so that a box can be made to fit:
 ///
 ///     let wide = p.words.width(5.0, says) ?? 60.0

@@ -1,0 +1,135 @@
+// The line to type into, with a real page: the skill's ferrywoman under `orc open`, a stand-in for the AI on this computer, a keyboard and a phone's finger.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { launch } from '../lib/browser.mjs';
+import { throwAway } from '../lib/cache.mjs';
+import { keepKnown, letGame } from '../lib/purse.mjs';
+import { APART, interrupt } from './windows.mjs';
+
+const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs'), IT = path.join(REPO, 'skills/orc-blood/examples/talking-person'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-typing-')), mine = path.join(at, 'voices'), game = path.join(at, 'ferry');
+const running = new Set();
+after(() => { for (const c of running) c.kill('SIGKILL'); throwAway(at); });
+const until = async (what, long = 20000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 60); }); } return false; };
+
+test('every typed sentence reaches the AI whole, none of its keys the game, and a phone\'s keyboard covers nothing', async (t) => {
+  const seen = [];
+  let how = null;
+  const s = http.createServer(async (r, a) => {
+    let b = '';
+    for await (const c of r) b += c;
+    const all = JSON.parse(b).messages.at(-1).content, said = /<player>([^<]*)<\/player>$/.exec(all)[1];
+    seen.push({ said, all });
+    if (how) return how(a);
+    return a.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: `I heard ${said}` } }], usage: { prompt_tokens: 300, completion_tokens: 12 } }));
+  });
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  const env = { ...process.env, ORC_VOICES: mine, ORC_STAND_IN: `http://127.0.0.1:${s.address().port}`, ORC_NO_BROWSER: '1', OPENAI_API_KEY: 'made-up-key-0123456789abcdefghij' };
+  const made = spawnSync(process.execPath, [ORC, 'new', game, '--from', 'space', '--json'], { encoding: 'utf8', env });
+  assert.equal(made.status, 0, made.stdout + made.stderr);
+  for (const f of fs.readdirSync(path.join(game, 'game'))) if (!['web.blood', 'package.blood'].includes(f)) fs.rmSync(path.join(game, 'game', f));
+  fs.mkdirSync(path.join(game, 'talk'), { recursive: true });
+  fs.copyFileSync(`${IT}.blood`, path.join(game, 'game/game.blood'));
+  fs.copyFileSync(`${IT}.card.json`, path.join(game, 'talk/runa.json'));
+  fs.writeFileSync(path.join(game, 'talk/settings.json'), JSON.stringify({ voice: 'openai/small' }));
+  keepKnown('openai/small', { price: [1, 4], most: 100, holds: true, on: new Date().toISOString().slice(0, 10), extra: {} }, mine);
+  letGame(game, { voice: 'openai/small', reserve: null }, mine);
+
+  const c = spawn(process.execPath, [ORC, 'open', '--json'], { cwd: game, env, ...APART, stdio: ['ignore', 'pipe', 'pipe'] });
+  running.add(c);
+  let text = '', told = '';
+  c.stderr.on('data', (d) => { told += d; });
+  const over = new Promise((done) => { c.on('close', () => { running.delete(c); done(); }); });
+  const first = await new Promise((done, fail) => { c.stdout.on('data', (d) => { text += d; try { done(JSON.parse(text)); } catch { /* not all of it yet */ } }); over.then(() => fail(Error(text + told))); });
+  assert.equal(first.voice, 'openai/small', JSON.stringify(first));
+  const browser = await launch();
+  try {
+    // --- a computer ---
+    const page = await browser.newPage({ viewport: { width: 640, height: 400 } }), words = (p = page) => p.evaluate(() => document.querySelector('#words').innerText.replace(/\s+/g, ' ')), field = page.locator('#hands input');
+    await page.goto(first.url);
+    assert.ok(await until(async () => await field.count() && !await page.locator('#loading').count()), `the line is there: ${told}`);
+    assert.equal(await field.getAttribute('placeholder'), 'Ask Runa anything (an AI answers)');
+    // by itself it doesn't take the keys, and Enter goes into it
+    assert.notEqual(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
+    const say = async (what) => { await page.keyboard.type(what); await page.keyboard.press('Enter'); };
+    const all = ['WHO ARE YOU TELL ME!!!', 'who are you', 'who are you', '1 2 3 4 gregre', 'Good night', 'answer runa 1 You are free', 'Magst du Fische?', 'I hate you, you old witch', 'ok', '<b>hi</b> "there"'];
+    for (const what of all) {
+      const before = seen.length;
+      await say(what);
+      assert.ok(await until(() => seen.length > before, 5000), `it goes out: ${what}`);
+      const whole = what.replace(/[<>]/g, ' ').replace(/ +/g, ' ').trim();
+      assert.equal(seen.at(-1).said, whole);
+      assert.ok(await until(async () => (await words()).includes(`I heard ${whole}`), 5000), `and its answer comes: ${await words()}`);
+    }
+    // none of the keys was the game's: no ready question was asked, she wasn't left, and she remembers what was said
+    assert.equal(seen.length, all.length);
+    assert.ok(/<player>ok<\/player>/.test(seen.at(-1).all) && /1 What does it cost/.test(await words()) === false, 'while the line has the keys the ready questions stand back');
+    // Enter while she thinks sends nothing and keeps the words
+    how = () => {};
+    await say('Are you there?');
+    assert.ok(await until(() => seen.length === all.length + 1, 5000));
+    await say('Hello?');
+    assert.equal(await field.inputValue(), 'Hello?');
+    // Escape: away at once, and the ready questions have their keys again
+    await page.keyboard.press('Escape');
+    assert.ok(await until(async () => /Speak to Runa/.test(await words()), 3000), await words());
+    assert.deepEqual([await field.count(), seen.length], [0, all.length + 1]);
+    how = null;
+    await page.keyboard.press('KeyE', { delay: 120 });
+    assert.ok(await until(async () => /Still here\?/.test(await words()) && /What does it cost/.test(await words()), 3000), await words());
+    await page.locator('#hands > button').first().click();
+    assert.ok(await until(() => seen.at(-1).said === 'What does it cost to go over?', 5000), JSON.stringify(seen.at(-1)));
+    assert.ok(!/Are you there/.test(seen.at(-1).all), 'what one walked away from was never asked');
+    assert.ok(await until(async () => (await words()).includes('I heard What does it cost'), 5000));
+    // no answer is no answer
+    how = (a) => a.writeHead(500).end();
+    await page.keyboard.press('Enter');
+    await say('Do you sleep?');
+    assert.ok(await until(async () => /Say that again\?/.test(await words()), 5000), await words());
+    // the day is over: the line goes away and it is said why, and the ready questions stay
+    how = (a) => a.writeHead(401).end();
+    await page.waitForTimeout(900);
+    await say('And now?');
+    assert.ok(await until(async () => await field.count() === 0, 8000), 'nobody hears any more');
+    assert.match(await page.locator('#again').innerText(), /No AI answers for now/);
+    assert.ok(await until(async () => /What does it cost/.test(await words()), 5000));
+    await page.close();
+
+    // --- a phone, upright, with a keyboard that covers its lower part ---
+    how = null;
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await phone.addInitScript(() => { const eye = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, height: 844, width: 390 }); Object.defineProperty(window, 'visualViewport', { get: () => eye }); });
+    await phone.goto(first.url);
+    const line = phone.locator('#hands input');
+    assert.ok(await until(async () => await line.count() && !await phone.locator('#loading').count()));
+    const low = await phone.locator('#hands form').boundingBox();
+    assert.ok(low.height >= 44 && low.x >= 0 && low.x + low.width <= 390 && await line.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)) >= 16, JSON.stringify(low));
+    await line.tap();
+    await phone.evaluate(() => { window.visualViewport.height = 508; window.visualViewport.dispatchEvent(new Event('resize')); });
+    assert.ok(await until(async () => { const b = await phone.locator('#hands form').boundingBox(); return b.y + b.height <= 508; }, 3000), 'the line stands above the keyboard');
+    await line.fill('Can you hear me on this?');
+    await line.press('Enter');
+    assert.ok(await until(async () => /I heard Can you hear me/.test(await words(phone)), 5000), await words(phone));
+    const answer = await phone.locator('#words .panel').first().boundingBox(), above = await phone.locator('#hands form').boundingBox();
+    assert.ok(answer.y >= 0 && answer.x >= 0 && answer.x + answer.width <= 390 && answer.y + answer.height < above.y, `the answer isn't covered: ${JSON.stringify([answer, above])}`);
+    // the cross is the way out for a finger, and a ready question can be tapped
+    await phone.locator('#hands form button').tap();
+    await phone.evaluate(() => { window.visualViewport.height = 844; window.visualViewport.dispatchEvent(new Event('resize')); });
+    assert.ok(await until(async () => /Speak to Runa/.test(await words(phone)), 3000), await words(phone));
+    await phone.locator('#hands > button').first().tap();
+    assert.ok(await until(async () => await phone.locator('#hands > button').count() >= 3, 3000));
+    await phone.locator('#hands > button[aria-label^="What does it cost"]').tap();
+    assert.ok(await until(async () => /I heard What does it cost/.test(await words(phone)), 5000), await words(phone));
+    await phone.close();
+  } finally { await browser.close(); interrupt(c); await over; }
+  // the terminal says who was asked and what it cost, and never what was typed
+  assert.match(told, /runa, talk: openai\/small/);
+  assert.ok(!/gregre|old witch|Fische/.test(told), told);
+});
