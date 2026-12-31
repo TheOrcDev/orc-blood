@@ -72,6 +72,8 @@ pub struct Words {
     priv odd: bool = false
     /// Whether an icon had a path that isn't allowed and was left out; `Picture.mend` tells of it.
     priv bad_icon: bool = false
+    /// Whether a place to tap was for something that is no action; `Picture.mend` tells of it.
+    priv bad_tap: bool = false
     /// Whether an image had a file name that isn't allowed and was left out; `Picture.mend` tells of it.
     priv bad_image: bool = false
     /// The game writes with a font of its own, so the measures below don't hold. It is set once and stays.
@@ -83,9 +85,11 @@ pub fn Words.new() -> Words { Words { lines: "" } }
 pub fn Words.is_odd(w: Words) -> bool { w.odd }
 /// Whether an icon had a path that isn't allowed.
 pub fn Words.has_bad_icon(w: Words) -> bool { w.bad_icon }
+/// Whether a place to tap was for something that is no action.
+pub fn Words.has_bad_tap(w: Words) -> bool { w.bad_tap }
 /// Whether an image had a file name that isn't allowed.
 pub fn Words.has_bad_image(w: Words) -> bool { w.bad_image }
-pub fn Words.clear(mut w: Words) { w.lines = "" ; w.odd = false ; w.bad_icon = false ; w.bad_image = false }
+pub fn Words.clear(mut w: Words) { w.lines = "" ; w.odd = false ; w.bad_icon = false ; w.bad_image = false ; w.bad_tap = false }
 pub fn Words.lines(w: Words) -> view str from { w } { w.lines }
 
 /// Numbers for the host: at most three decimals, and 0 for what is none.
@@ -166,6 +170,34 @@ pub fn Words.text(mut w: Words, corner: Corner, x: f32, y: f32, size: f32, color
     for v in [x, y, long(size)] { w.put(v) }
     w.lines.push(" ")
     w.lines.push(color.hex())
+    w.lines.push(" ")
+    for c in text.chars() { std.text.push_scalar(mut w.lines, if c < 32 { 32 } else { c }) }
+    w.lines.push("\n")
+}
+/// A line to type into, for a person who talks: `p.words.field(.Bottom, 0.0, 4.0, 90.0, 5.0, g.runa, "Ask Runa anything")`. It is `size * 2` high, at least as
+/// high as a finger needs, with letters of `size` and a cross at its end that leaves it. Nothing is there while nobody could answer, so ask
+/// `g.runa.hears()` when something else should take its place. One on the screen at a time: the first counts.
+pub fn Words.field(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, size: f32, who: Talk, hint: str) {
+    if !who.hears() || !is_field(who.called()) { return }
+    w.lines.push("field ")
+    w.lines.push(corner_name(corner))
+    for v in [x, y, long(wide), long(size)] { w.put(v) }
+    w.lines.push(" ")
+    w.lines.push(who.called())
+    w.say(hint)
+}
+/// Makes a place on the screen a button for one of the game's actions, for a mouse and for a finger: `p.words.tap(.Bottom, 0.0, 4.0, 90.0, 6.5, ASK, "Ask for bread")`.
+/// It shows nothing: draw a box or a text there. `says` is for those who have the screen read to them. In `step` it is `i.pressed(ASK)`, as with the key.
+pub fn Words.tap(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, high: f32, action: u32, says: str) {
+    if action >= 32 { w.bad_tap = true ; return }
+    w.lines.push("tap ")
+    w.lines.push(corner_name(corner))
+    for v in [x, y, long(wide), long(high)] { w.put(v) }
+    w.lines.push(" $action")
+    w.say(says)
+}
+/// The rest of a line.
+priv fn Words.say(mut w: Words, text: str) {
     w.lines.push(" ")
     for c in text.chars() { std.text.push_scalar(mut w.lines, if c < 32 { 32 } else { c }) }
     w.lines.push("\n")
