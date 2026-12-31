@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Panel3d` draws buttons on a sign and lets a player aim at them or move focus with keys.
 - A painted sky in one line: `.sky("evening.jpg")` in `about` shows a picture that the game brings, and `p.haze` fades into its colours at the horizon. `p.painted` turns, exchanges, brightens or fades it. It doesn't change with `p.daylight` (`engine/kit/README.md`, "A painted sky"). A game without one looks the same, point for point.
 - `kit.HingeDoor` swings away from the visitor, takes a key or a kick and keeps the collision box on its hinge.
 
