@@ -167,7 +167,7 @@ async function look(stage, { game, play, scene = null, eyes, width, height, leve
     last = await stage.do('draw', wantInspect || target ? { inspect: true } : undefined);
     if (!last) return null;
     // For --match only the settings of light and air are read; a game without them is told so in the answer.
-    settings = target ? lookOf(last.inspect?.look) : null;
+    settings = target ? lookOf(last.inspect?.look, last.inspect?.lamps) : null;
     if (!wantInspect) { delete last.inspect; delete last.hasInspect; }
     if (last.drawn?.memory) {
       const files = last.files ?? [], key = files.join('\0');

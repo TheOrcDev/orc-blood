@@ -58,7 +58,7 @@ test('match: the same mood is near although the pictures differ, and one changed
   assert.ok(same.distance < 0.6);
   const first = (r) => r.differences[0], of = (r, what) => r.differences.find((d) => d.what === what);
 
-  const dark = compare({ exposure: 0.35 }, { seed: 5 }, { exposure: 1.2, shade: 0.4, vivid: 0, haze: 0, mist: 0, clouds: 0.3, sunColor: 0xffeed2, sky: 0x306cbc, horizon: 0xb8d2e2, sunHeight: 40 });
+  const dark = compare({ exposure: 0.35 }, { seed: 5 }, { exposure: 1.2000000476837158, shade: 0.4, vivid: 0, haze: 0, mist: 0, clouds: 0.3, sunColor: 0xffeed2, sky: 0x306cbc, horizon: 0xb8d2e2, sunHeight: 40 });
   assert.equal(dark.near, false);
   assert.match(of(dark, 'brightness').says, /darker/);
   const exposure = of(dark, 'brightness').settings[0];
@@ -96,12 +96,45 @@ test('match: the same mood is near although the pictures differ, and one changed
   for (const r of [dark, cold, sky, fog, flat]) for (let i = 1; i < r.differences.length; i++) assert.ok(r.differences[i - 1].off >= r.differences[i].off, 'the biggest first');
 });
 
+test('match: the proposals fit together: each setting gets one, the sky is meant for the new exposure, a first step is said to be one', () => {
+  const look = { exposure: 1, shade: 0.4, vivid: 0, haze: 0, mist: 0, clouds: 0.2, sunColor: 0xffeed2, sky: 0x306cbc, horizon: 0xb8d2e2, sunHeight: 40 };
+  const parts = (c) => [c >> 16, (c >> 8) & 255, c & 255], apart = (a, b) => Math.max(...parts(Number(a)).map((v, i) => Math.abs(v - parts(b)[i])));
+  // Only the exposure is another one: then the colours of the sky stay as they are.
+  const dark = compare({}, { exposure: 0.45, seed: 5 }, look), sky = dark.differences.find((d) => d.what === 'brightness of the sky').settings;
+  assert.ok(apart(sky.find((s) => s.name === 'p.horizon').try, look.horizon) < 14 && sky.every((s) => /meant for the new p\.exposure/.test(s.how)), JSON.stringify(sky));
+  const night = compare({}, { exposure: 0.05, seed: 5 }, look).differences.find((d) => d.what === 'brightness').settings.at(-1);
+  assert.equal(night.name, 'p.exposure');
+  assert.match(night.how, /a first step/);
+  // Darker, and the lit parts stand out more: one setting does both, and no two points pull the sun both ways.
+  const dusk = compare({ shade: 0.9 }, { shade: 0.02, sun: [0.7, 0.6, 0.5], seed: 5 }, look), of = (what) => dusk.differences.find((d) => d.what === what).settings;
+  assert.ok(of('contrast').some((s) => s.name === 'p.shade' && /^down/.test(s.how)), JSON.stringify(of('contrast')));
+  assert.ok(!dusk.differences.some((d) => d.settings.some((s) => s.name === 'p.sun_color' && /^brighter/.test(s.how))));
+  // From a blue sky to an orange one: the way doesn't lead over green.
+  const evening = compare({}, { sky: [0.9, 0.35, 0.08], horizon: [1, 0.5, 0.12], seed: 5 }, look).differences.find((d) => d.what === 'warmth of the sky').settings;
+  for (const name of ['p.sky', 'p.horizon']) { const [red, green, blue] = parts(Number(evening.find((s) => s.name === name).try)); assert.ok(red > green && green > blue, `${name} ${[red, green, blue]}`); }
+  for (const other of [{ sun: [0.4, 0.6, 1.2], sky: [0.7, 0.5, 0.2] }, { exposure: 0.4, sky: [0.6, 0.3, 0.1], shade: 0.7 }, { haze: 0.6, sun: [1.4, 0.7, 0.2] }]) {
+    const tries = new Map();
+    for (const s of compare({}, { ...other, seed: 5 }, look).differences.flatMap((d) => d.settings)) {
+      if (s.try === undefined) continue;
+      assert.equal(tries.get(s.name) ?? s.try, s.try, `${s.name} is proposed twice`);
+      tries.set(s.name, s.try);
+    }
+  }
+});
+
 test('match: a setting that has no room left is not named, a closed hall gets its lamps, and a sky on one side only is said', () => {
   const look = { exposure: 1, shade: 0.4, vivid: 1, haze: 0, mist: 0, clouds: 0, sunColor: 0, sky: 0x16110d, horizon: 0x1e1610 };
   const r = differences(measure(scene({ sun: [0.5, 0.5, 0.5], open: false }), W, H, { horizon: 0 }), mood({ sun: [1.4, 0.7, 0.2] }), look);
   const names = r.differences.flatMap((d) => d.settings.map((s) => s.name));
   assert.ok(!names.includes('p.sun_color') && !names.includes('p.sun'), 'no sun shines in there');
   assert.ok(names.includes('the lamps\' `color`'));
+  // Its strongest lamp says where the colour is now, and what is warmer.
+  const told = { sun: [0, 1, 0], sunColor: '000000FF', sky: '16110DFF', horizon: '1E1610FF', shade: 0.4, vivid: 1, exposure: 1, clouds: 0, stars: 0, haze: 0, mist: 0, painted: false };
+  const lit = lookOf(told, [{ source: 'glow', selected: true, color: [1, 0, 0] }, { source: 'lamp', selected: true, color: [1, 1, 1] }]);
+  assert.equal(lit.lamp, 0xffffff);
+  assert.equal(lookOf(told).lamp, undefined);
+  const warmer = differences(measure(scene({ sun: [0.5, 0.5, 0.5], open: false }), W, H, { horizon: 0 }), mood({ sun: [1.4, 0.7, 0.2] }), lit).differences.find((d) => d.what === 'warmth of the light').settings[0], c = Number(warmer.try);
+  assert.ok(warmer.now === '0xFFFFFF' && (c >> 16) > (c & 255) + 40, JSON.stringify(warmer));
   assert.ok(!r.differences.some((d) => d.what === 'fullness of colour' && d.settings.some((s) => s.name === 'p.vivid' && /up/.test(s.how))));
   assert.ok(!r.differences.some((d) => /sky/.test(d.what)));
   assert.match(r.notes.join(' '), /The target shows a sky and yours shows none/);
