@@ -14,7 +14,8 @@ orc talk key GATEWAY --forget          takes it away again
 orc talk try [--yes] [--price IN,OUT]  tries this game's voice once, and lets this game speak with it
   Needed once after "voice" or "reserve" changed, and every 30 days. It looks up the price, says what trying costs, usually and at the very worst, and
   asks. Then it asks the voice up to nine small questions of its own, nothing out of your game, and says what an answer costs, how long it takes, and
-  whether the limit for an answer holds. --yes answers for you. --price 1.40,4.40 is dollars for a million tokens in and out, for a gateway
+  whether the limit for an answer holds. --yes is the yes of the person whose money it is, given before:
+  an agent asks them first, with both sums, and never gives it by itself. --price 1.40,4.40 is dollars for a million tokens in and out, for a gateway
   without a public price list: look at its own page.
 orc talk limit DOLLARS                 the most that all games together may spend on voices in a day; 1 until you say otherwise
   Which voice it is stands in the game, in talk/settings.json: {"voice": "neon/glm-5-4", "reserve": "neon/glm-5-3-flash"}.
@@ -59,15 +60,17 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
     `Then this game may speak with ${paid.map((v) => v.name).join(' and ')} on this computer, for at most ${limit} dollars a day with all your games together (${spent.toFixed(4)} today so far). What a player types goes to that gateway.`];
   if (plans.length && spent + usual > limit) throw stopped(`today's limit of ${limit} dollars leaves no room for it`, 'Tomorrow there is room again, or: orc talk limit DOLLARS');
   if (!named.yes) {
-    const ask = { verdict: 'void', lines: told, usual, most, problems: [{ where: 'orc talk try', what: 'nobody said yes, so nothing was asked and nothing spent', fix: 'If a person agrees to this: orc talk try --yes' }] };
+    const ask = { verdict: 'void', lines: told, usual, most, problems: [{ where: 'orc talk try', what: 'nobody said yes, so nothing was asked and nothing spent', fix: 'Show both sums to the person whose key and money it is. Only when they have said yes to them: orc talk try --yes. That yes is never an agent\'s own.' }] };
     if (!input.isTTY) return ask;
     out.write(`${told.join('\n')}\n`);
     if (!await yes('Shall it?', { input, out })) return { ...ask, lines: [] };
   }
   const lines = named.yes || !input.isTTY ? told : [], tried = [];
+  /** What the book has now, with all that was booked, and what follows from it. */
+  const booked = () => { const sum = purse.spent(); return { booked: Number((sum - spent).toFixed(6)), today: Number(sum.toFixed(6)), limit, line: `Your book has ${sum.toFixed(4)} of ${limit} dollars for today now, ${(sum - spent).toFixed(4)} of them booked since this trial began.${sum >= limit ? ' That is your limit or more: no voice that costs money is asked any more today.' : ''}` }; };
   for (const { v, ...p } of plans) {
     const r = await tryVoice(v, keysOf(v, v.id, folder), p, { take: (d) => purse.take(d), more: (d) => purse.more(d) });
-    if (!r.ok) return { verdict: 'fail', lines, spent: r.dollars, problems: [{ where: v.name, what: `it can't speak: ${WHYS[r.why]}`, fix: r.why === 'key' ? `Look at the key at the gateway, and run: orc talk key ${v.id}` : r.why === 'limit' || r.why === 'refused' ? 'Take another model.' : r.why === 'dear' ? 'Look at the gateway\'s own page for the price, and write: orc talk try --price IN,OUT' : r.why === 'day' ? 'Tomorrow there is room again, or: orc talk limit DOLLARS' : 'Try again a little later.' }] };
+    if (!r.ok) { const { line, ...now } = booked(); return { verdict: 'fail', lines: [...lines, line], ...now, problems: [{ where: v.name, what: `it can't speak: ${WHYS[r.why]}`, fix: r.why === 'key' ? `Look at the key at the gateway, and run: orc talk key ${v.id}` : r.why === 'limit' || r.why === 'refused' ? 'Take another model.' : r.why === 'dear' ? 'Look at the gateway\'s own page for the price, and write: orc talk try --price IN,OUT' : r.why === 'day' ? 'Tomorrow there is room again, or: orc talk limit DOLLARS' : 'Try again a little later.' }] }; }
     keepKnown(v.name, r.what, folder);
     const ms = r.what.ms, each1 = r.answers.reduce((n, a) => n + a.dollars, 0) / r.answers.length;
     tried.push({ voice: v.name, ...r.what, dollars: r.dollars, answers: r.answers });
@@ -75,7 +78,8 @@ async function attempt({ named, folder, purse, input = process.stdin, out = proc
     if (ms.at(-1) > 4000) lines.push('  That is slow: a call is given up after 5 s, and then the reserve or the written line speaks.');
   }
   letGame(game, settings, folder);
-  return { verdict: 'pass', lines: [...lines, 'This game may speak with it now: orc open. If that runs already, begin it anew.'], tried, unchecked: ['whether the gateway charges what its list says: look at its own page now and then'] };
+  const { line, ...now } = booked();
+  return { verdict: 'pass', ...(plans.length && now), lines: [...lines, ...(plans.length ? [line] : []), 'This game may speak with it now: orc open. If that runs already, begin it anew.'], tried, unchecked: ['whether the gateway charges what its list says: look at its own page now and then'] };
 }
 /** One line from whoever sits there, without showing it; or the next line of what is handed in. */
 async function hidden(what, input, out) {

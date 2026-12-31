@@ -29,6 +29,7 @@ async function standIn(t, how) {
     if (list) { seen.push({ list: list[1], head: r.headers }); a.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(LISTS[list[1]])); return; }
     const body = JSON.parse(b), x = how(body);
     seen.push({ body });
+    if (!x) return;      // it never answers
     a.writeHead(x[0], { 'content-type': 'application/json' }).end(JSON.stringify(x[1] ?? {}));
   });
   await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
@@ -88,6 +89,44 @@ test('an answer that is dearer than its length allows ends the trial at once, an
   const over = [], g = await standIn(t, () => [200, { choices: [{ message: { content: 'Morning.' } }], usage: { prompt_tokens: 100, completion_tokens: 15, cost: 0.5 } }]), r = await tryVoice(voiceOf('openrouter/m', g.address), { OPENROUTER_API_KEY: KEY }, PRICE, { more: (d) => { over.push(d); return true; } });
   assert.deepEqual([r.ok, r.why, g.calls(), over.length], [false, 'dear', 1, 1]);
   assert.ok(over[0] > 0.499 && over[0] < 0.5);
+});
+test('each question carries its limit, and a model that runs on is cut off, counted in full, and ends the day', async (t) => {
+  const asked = [];
+  let closed = 0;
+  const s = http.createServer(async (r, a) => {
+    let b = '';
+    for await (const c of r) b += c;
+    if (/^\/prices/.test(r.url)) { a.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ neon: { models: { m: { cost: { input: 1.4, output: 4.4 }, limit: { output: 500000 } } } } })); return; }
+    asked.push(JSON.parse(b));
+    a.on('close', () => { closed += 1; });
+    a.writeHead(200, { 'content-type': 'text/event-stream' });
+    while (!a.destroyed) { a.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'and on and on '.repeat(10) } }] })}\n\n`); await new Promise((ok) => { setTimeout(ok, 5); }); }
+  });
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  t.after(() => { s.closeAllConnections(); s.close(); });
+  const address = `http://127.0.0.1:${s.address().port}`, mine = folder(), game = gameWith({ voice: 'neon/m' }), purse = new Purse(mine);
+  keepKeys('neon', NEON, mine);
+  const before = await orc(game, mine, address, 'talk', 'try');
+  assert.ok(before.json.most > 2 && before.json.usual < 0.1 && asked.length === 0);
+  assert.match(before.json.problems[0].fix, /person whose key and money.*never an agent's own/);
+  const r = await orc(game, mine, address, 'talk', 'try', '--yes');
+  assert.equal(r.json.verdict, 'fail');
+  assert.match(r.json.problems[0].what, /minds no limit.*cut off/);
+  assert.deepEqual([asked.length, asked[0].max_tokens, asked[0].stream], [1, 40, true]);
+  assert.ok(closed >= 1, 'the line is hung up');
+  // shown as it was booked, above the dollar of the day and not above the worst that was named
+  assert.ok(r.json.today > 2 && r.json.today === Number(purse.spent().toFixed(6)) && r.json.booked <= before.json.most && r.json.limit === 1, JSON.stringify(r.json));
+  // and the next question of this day is refused, whoever asks it
+  const next = await orc(game, mine, address, 'talk', 'try', '--yes');
+  assert.match(next.json.problems[0].what, /leaves no room/);
+  assert.deepEqual([asked.length, purse.take(0.000001)], [1, false]);
+});
+test('a long silence before the limit has shown itself counts in full, and after that only as it was booked', async (t) => {
+  const over = [], quiet = await standIn(t, () => null), a = await tryVoice(voiceOf('neon/m', quiet.address), NEON, PRICE, { wait: 300, more: (d) => { over.push(d); return true; } });
+  assert.deepEqual([a.ok, a.why, over.length], [false, 'slow', 1]);
+  assert.ok(a.dollars <= forecast(PRICE).most && a.dollars > 0.0044, `${a.dollars}`);
+  const later = await standIn(t, (b) => (/round table/.test(b.messages[1].content) ? chat('', 40) : null)), more = [], b = await tryVoice(voiceOf('neon/m', later.address), NEON, PRICE, { wait: 300, more: (d) => { more.push(d); return true; } });
+  assert.deepEqual([b.ok, b.why, more.length], [false, 'slow', 0]);
 });
 test('whatever fails, it stops, and says it in a word', async (t) => {
   for (const [how, why, calls] of [[() => [401], 'key', 1], [() => [429], 'full', 1], [() => [500], 'broken', 1], [() => [400], 'refused', 3], [() => [200, { choices: [] }], 'broken', 1]]) {
