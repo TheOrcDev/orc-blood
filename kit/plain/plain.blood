@@ -110,9 +110,16 @@ struct Painter {
     level: u32
     /// Indices in each mesh: the built-in ones, then the game's own, then its models.
     counts: Vec<u32>
+    /// Bytes kept even when a shape shrinks or disappears.
+    vertex_caps: Vec<u64> = []
+    index_caps: Vec<u64> = []
     /// Instances drawn of each mesh in the last picture, for `draw_stats`.
     last_counts: Vec<u32> = []
     own: u32 = 0
+    /// A picture may be skipped while files load. Only the painter knows which versions it sent.
+    mesh_versions: Vec<u64> = []
+    /// How often each own shape was sent anew. A lamp keeps the shadow of a thing that rests, but not of one whose shape is another.
+    mesh_sent: Vec<u32> = []
     /// The meshes of each model, once its file has come: one for all that has no pictures, and one for each material with some.
     models: Vec<Vec<u32>>
     /// What each model shines by itself.
@@ -294,11 +301,18 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         for c in own[i].paints { if !c.is_finite() { broken = true } }
         if broken { p.says("Shape ${i} of `meshes` has a corner whose colour is infinite or none at all (NaN).") }
         let _ = p.shape(own[i])
+        p.mesh_versions.push(0)
+        p.mesh_sent.push(0)
     }
     p.own = own.len().to_u32()
 }
 /// A shape without a surface of its own.
 priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
+    let b = pack_shape(m)
+    p.mesh(b.view_of(), m.indices)
+}
+
+priv fn pack_shape(m: kit.Mesh) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(m.corners.len() * CORNER_BYTES.to_u64())
     for i in 0..m.corners.len() {
         for v in m.corners[i] { b.push_u32_le(v.to_bits()) }
@@ -308,7 +322,7 @@ priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
         let mark = if i < m.winds.len() { wind_mark(m.winds[i]) } else { 0.0 }
         for v in [if mark < 0.0 { -1.0f32 } else { 0.0 }, mark, own.x, own.y, own.z, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
     }
-    p.mesh(b.view_of(), m.indices)
+    b
 }
 fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
     p.out.group(id, SURFACE_LAYOUT, [(.Texture, pictures[0]), (.Texture, pictures[1]), (.Texture, pictures[2]), (.Texture, pictures[3]), (.Sampler, REPEAT)])
@@ -316,10 +330,11 @@ fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
 /// Gives it to the card and says which one it is.
 priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     let n = p.counts.len().to_u32()
-    let id = MESHES + n * 2
-    p.counts.push(indices.len().to_u32())
-    p.boxes.push(box_round(corners))
-    p.blows.push(has_marks(corners))
+    p.counts.push(0)
+    p.vertex_caps.push(0)
+    p.index_caps.push(0)
+    p.boxes.push((kit.Vec3 {}, kit.Vec3 {}))
+    p.blows.push(false)
     p.sets_of.push(.None)
     p.glassy.push(false)
     p.both.push(false)
@@ -327,14 +342,58 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.stuffs.push(0)
     p.leafy.push(false)
     p.forms.push(.None)
-    if corners.is_empty() || indices.is_empty() { p.counts[n.to_u64()] = 0 ; return n }
+    p.upload_mesh(n, corners, indices)
+    n
+}
+
+priv fn mesh_buffer(mut out: render.Commands, id: u32, uses: u32, cap: u64, bytes: [u8]) -> u64 {
+    if bytes.len() > cap {
+        if cap > 0 { out.free(id) }
+        out.buffer(id, bytes.len(), uses)
+    }
+    out.write_buffer(id, 0, bytes)
+    std.num.max(cap, bytes.len())
+}
+
+priv fn Painter.upload_mesh(mut p: Painter, slot: u32, corners: [u8], indices: [u32]) {
+    let n = slot.to_u64()
+    p.boxes[n] = box_round(corners)
+    p.blows[n] = has_marks(corners)
+    if corners.is_empty() || indices.is_empty() { p.counts[n] = 0 ; return }
+    p.counts[n] = indices.len().to_u32()
+    let id = MESHES + slot * 2
     let b = std.bytes.Bytes.with_capacity(indices.len() * 4)
     for i in indices { b.push_u32_le(i) }
-    p.out.buffer(id, corners.len(), render.VERTEX)
-    p.out.write_buffer(id, 0, corners)
-    p.out.buffer(id + 1, b.len(), render.INDEX)
-    p.out.write_buffer(id + 1, 0, b.view_of())
-    n
+    p.vertex_caps[n] = mesh_buffer(mut p.out, id, render.VERTEX, p.vertex_caps[n], corners)
+    p.index_caps[n] = mesh_buffer(mut p.out, id + 1, render.INDEX, p.index_caps[n], b.view_of())
+}
+
+/// How often the shape of this mesh was sent anew.
+fn Painter.sent_anew(p: Painter, mesh: u64) -> u32 {
+    let own = BUILT_IN.to_u64()
+    if mesh >= own && mesh - own < p.mesh_sent.len() { p.mesh_sent[mesh - own] } else { 0 }
+}
+fn Painter.apply_mesh_updates(mut p: Painter, updates: [kit.MeshUpdate]) {
+    if updates.is_empty() { return }
+    for u in updates {
+        if u.index >= p.own {
+            p.says("Picture.update_mesh asked for own shape ${u.index}, but meshes only gave ${p.own}. Declare it in Game.meshes first.")
+            return
+        }
+    }
+    // Walk backwards so the last change to each shape wins without sending the others.
+    let seen = Set.new<u32>()
+    let i = updates.len()
+    while i > 0 {
+        i -= 1
+        let (index, version) = (updates[i].index, updates[i].version)
+        if !seen.insert(index) { continue }
+        if version != 0 && p.mesh_versions[index.to_u64()] == version { continue }
+        let b = pack_shape(updates[i].mesh)
+        p.upload_mesh(BUILT_IN + index, b.view_of(), updates[i].mesh.indices)
+        p.mesh_versions[index.to_u64()] = version
+        p.mesh_sent[index.to_u64()] += 1
+    }
 }
 
 priv fn number_at(b: [u8], i: u64) -> f32 { std.f32.from_bits(b[i].to_u32() | b[i + 1].to_u32() << 8 | b[i + 2].to_u32() << 16 | b[i + 3].to_u32() << 24) }
@@ -645,6 +704,7 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
 fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, width: u32, height: u32) {
     let level = p.level
     if width == 0 || height == 0 { return }
+    p.apply_mesh_updates(picture.mesh_updates)
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
     for i in 0..picture.lamps.len() {
         let l = picture.lamps[i]
@@ -682,13 +742,18 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, drift_of(picture)[0..4])
     let sky = p.painted_group(picture)
     let _ = put(mut frame, p.painted_floats(picture, sky))
-    if picture.filter is .Some(f) {
+    let filter = picture.filter
+    if filter is .Some(f) && !(f.vignette.is_finite() && f.desaturate.is_finite() && f.tint_mix.is_finite() && f.night_vision.is_finite() && f.raindrops.is_finite()) {
+        p.says("Give the picture's `filter` finite strengths from 0 to 1.")
+        filter = .None
+    }
+    if filter is .Some(f) {
         let (edge, tint) = (f.vignette_color.light(), f.tint.light())
-        if !put(mut frame, [
+        let _ = put(mut frame, [
             f.vignette.clamp(0.0, 1.0), f.desaturate.clamp(0.0, 1.0), f.tint_mix.clamp(0.0, 1.0), f.night_vision.clamp(0.0, 1.0),
             edge.x, edge.y, edge.z, f.raindrops.clamp(0.0, 1.0),
             tint.x, tint.y, tint.z, if picture.calm { 1.0 } else { 0.0 },
-        ]) { p.says("Give the picture's `filter` finite strengths from 0 to 1.") ; return }
+        ])
     } else {
         for _ in 0..12 { frame.push_u32_le(0) }
     }
@@ -750,7 +815,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
                         if thing.opens && focus[3] > 0.0 { opens = true }
                         let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
                         let block = blown_block(picture.things[i], p.boxes[m], blown)
-                        if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), first + count, block, blown > 0.0)) }
+                        if casts && any_slot && !p.glassy[m] { casters.push(caster_of(picture.things[i], m.to_u32(), p.sent_anew(m), first + count, block, blown > 0.0)) }
                         blocks.push(block)
                         whose.push(i)
                         if p.want_inspect { whose_mesh.push(m.to_u32()) }
@@ -866,7 +931,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.paint_sky(sky)
     p.out.end_pass()
 
-    if !picture.decals.is_empty() { p.paint_decals(picture) }
+    if !picture.decals.is_empty() { p.paint_decals(picture, camera) }
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)

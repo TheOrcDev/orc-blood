@@ -494,6 +494,8 @@ struct CutPoint {
 pub const DECAL_WGSL: str = r#"// Only the back of the box is drawn, even with the eye inside.
 // Read the solid already at that pixel, never the depth of the box.
 @group(2) @binding(0) var depth_picture: texture_depth_2d;
+// painted light, in shaders of its own (own_light.blood)
+const BRUSH = false;
 
 struct Mark {
   @builtin(position) at: vec4f,
@@ -567,12 +569,34 @@ fn mask(kind: u32, uv: vec2f, seed: f32, pixel: f32) -> f32 {
   let normal = face * inverseSqrt(max(dot(face, face), 1e-20));
   let kind = u32(m.center.w);
   let seed = f32((m.seed * 2654435761u) >> 8u) * (6.2831853 / 16777216.0);
-  var cover = mask(kind, local.xz, seed, pixel) * m.color.a;
-  // A print on a stair tread would stretch into a stripe on the riser.
-  if (kind == 0u || kind == 1u || kind == 2u || kind == 5u) {
-    cover *= smoothstep(0.15, 0.55, dot(normal, normalize(m.y)));
+  // Most of a box shows no mark: the sky, what lies behind it, the gaps in a print. Only where one shows is there any light to work out.
+  var cover = 0.0;
+  if (depth > 0.0 && all(abs(local) <= vec3f(0.5))) {
+    cover = mask(kind, local.xz, seed, pixel) * m.color.a;
+    // A print on a stair tread would stretch into a stripe on the riser.
+    if (kind == 0u || kind == 1u || kind == 2u || kind == 5u) {
+      cover *= smoothstep(0.15, 0.55, dot(normal, normalize(m.y)));
+    }
   }
-  let shade = sun_shadow(place, normal, m.at.xy) * cloud_shade(place);
+  var color = vec3f(0.0);
+  if (cover > 0.0) { color = in_haze(marked(m, kind, seed, local.xz, pixel, normal, way, place), place); }
+  // last, or Safari can make NaN of what a loop after it gives
+  if (cover <= 0.0) { discard; }
+  return vec4f(color, cover);
+}
+
+// The light on a mark. Painted light lays it as on the matt ground below (`brushed` in thing.wgsl); a puddle is wet and shines in both.
+fn marked(m: Mark, kind: u32, seed: f32, spot: vec2f, pixel: f32, normal: vec3f, way: vec3f, place: vec3f) -> vec3f {
+  let matt = BRUSH && kind != 5u;
+  var shade = cloud_shade(place);
+  if (any(sun.sun_light.rgb > vec3f(0.0))) { shade *= sun_shadow_by(place, normal, m.at.xy, select(i32(sun.maps.y), min(4, i32(sun.maps.y)), matt)); }
+  if (matt) {
+    let warm = smoothstep(-0.14, 0.92, dot(normal, sun.to_sun.xyz)) * shade;
+    let edge = warm * (1.0 - warm) * 4.0;
+    let sunny = sun.sun_light.rgb / PI;
+    let cool = ambient_from(vec3f(0.0, 1.0, 0.0)) * mix(vec3f(0.84, 0.93, 1.22), vec3f(1.0), warm) * (0.80 + 0.20 * normal.y);
+    return m.color.rgb * (sunny * warm * 0.92 + cool * (1.0 - 0.25 * warm) + sunny * vec3f(1.05, 0.70, 0.52) * edge * 0.07);
+  }
   let day = sun.sun_light.rgb * shade * saturate(dot(normal, sun.to_sun.xyz)) / PI;
   var color = m.color.rgb * (ambient_from(normal) + day);
   if (kind == 5u) {
@@ -580,11 +604,10 @@ fn mask(kind: u32, uv: vec2f, seed: f32, pixel: f32) -> f32 {
     let ray = reflect(view, normal);
     let shine = pow(saturate(dot(ray, sun.to_sun.xyz)), 90.0);
     let fresnel = 0.06 + 0.94 * pow(1.0 - saturate(dot(-view, normal)), 5.0);
-    let bank = 1.0 - mask(kind, local.xz * 1.05, seed, pixel);
+    let bank = 1.0 - mask(kind, spot * 1.05, seed, pixel);
     color = mix(color, ambient_from(ray), fresnel) + sun.sun_light.rgb * shade * (shine * 0.6 + bank * 0.09);
   }
-  if (depth <= 0.0 || any(abs(local) > vec3f(0.5)) || cover <= 0.0) { discard; }
-  return vec4f(in_haze(color, place), cover);
+  return color;
 }
 "#
 
@@ -865,9 +888,10 @@ fn filtered(light_rgb: vec3f, off: vec2f, pixel: vec2f) -> vec3f {
   }
   var rgb = c * 0.25;
   if (any(bead_light > vec4f(0.0))) {
-    rgb = rgb * (1.0 - bead_light.w) + tone(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)));
+    rgb = rgb * (1.0 - bead_light.w) + toned(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)), frame.up.w);
   }
-  if (any(frame.filter_a > vec4f(0.0))) { rgb = filtered(rgb, off, p.at.xy); }
+  // a bright drop over a bright place must not shine through the tint and the edges
+  if (any(frame.filter_a > vec4f(0.0))) { rgb = filtered(clamp(rgb, vec3f(0.0), vec3f(1.0)), off, p.at.xy); }
   let s = on_screen(clamp(rgb, vec3f(0.0), vec3f(1.0)));
   // half a step of the screen's 256, in a fixed pattern, or wide skies show bands
   let at = vec2u(p.at.xy);

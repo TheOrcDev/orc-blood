@@ -11,7 +11,10 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `harm` on a `kit.Thing`: `kit.Harm { burnt, embers, wet, frost, from, reach }` makes any model or shape look burnt, wet or frozen, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Harm"). A game that uses it says `fn harms() -> bool { true }` in `impl kit.Game`; every other game sends the same drawing commands as before and has nothing of it to load. It only changes the look: when and where something burns or rains is the game's.
+- The player may type to the people in a game. `p.words.field(..)` shows the line, `g.baker.typed()` gives the words, and `g.baker.ask_free("talk", words, "Say that again?")` hands them on whole; the card has a moment with `"free": true` and all that this person openly knows. The line is there only while somebody can answer, so not in a published game. Escape and a cross leave it, and on a phone it keeps above the keyboard. In a play: `type baker How old are you?` and `leave baker`.
+- `p.words.tap(..)` makes a place on the screen a button for an action, for a mouse and for a finger.
 - In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
+- `Picture.update_mesh` replaces a shape from `meshes` before shadows. Give its current shape in every `draw` after a change. A version number lets the painter skip repeated uploads.
 - `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens. Words and boxes stay clear.
 - Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces.
 - `s.muffle(.Sfx, 650.0)` cuts high frequencies on one channel for this step, in play and in films. Leave it out to hear the full range again.
