@@ -1,6 +1,6 @@
 /// A door pivots around the bottom of one jamb. Its closed leaf runs along local +x.
 ///
-///     // in `start`: `cellar: kit.HingeDoor { locked: true, ..kit.hinge_door(at, 1.0, 2.1, 0.06, 0.0) }`
+///     // in `start`: `cellar: kit.hinge_door(at, 1.0, 2.1, 0.06, 0.0).bolted()`
 ///     // in the game's list of things (focus.blood)
 ///     g.cellar.sensed("cellar door", USE, g.has_key)
 ///     // when the player means it and presses the key
@@ -45,6 +45,9 @@ pub fn hinge_door(hinge: Vec3, wide: f32, high: f32, thick: f32, closed_yaw: f32
         closed_yaw: if closed_yaw.is_finite() { closed_yaw } else { 0.0 }
     }
 }
+
+/// The same, locked: `kit.hinge_door(at, 1.0, 2.1, 0.06, 0.0).bolted()`. Without `lock_hp` only a key helps.
+pub fn HingeDoor.bolted(d: HingeDoor) -> HingeDoor { HingeDoor { locked: true, tried: false, ..d } }
 
 priv fn HingeDoor.stops(mut d: HingeDoor) {
     d.min_angle = if d.min_angle.is_finite() { d.min_angle.min(0.0) } else { -1.75 }

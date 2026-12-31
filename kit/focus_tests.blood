@@ -100,11 +100,19 @@ test "a hero seen from outside means what stands before them, however low it lie
     let f = focus()
     f.look(low, Vec3 {}, t_look(0.0, 0.0), [])
     assert f.on().is_none()
-    f.flat = true
+    f = focus().from_outside()
     f.look(low, Vec3 {}, t_look(0.0, 0.0), [])
     assert t_on(f) == "coin"
     f.look(low, Vec3 {}, t_look(1.0, 0.0), [])
     assert f.on().is_none()
+}
+test "a narrow view means less" {
+    let jar = [t_thing("jar", 0.0, -1.5)]
+    for (wide, seen) in [(0.6f32, true), (0.2, false)] {
+        let f = focus().within(wide)
+        f.look(jar, Vec3 {}, t_look(0.3, 0.0), [])
+        assert f.on().is_some() == seen
+    }
 }
 test "a secret is never meant, and nothing with a number that is none" {
     let nan = 0.0f32 / 0.0

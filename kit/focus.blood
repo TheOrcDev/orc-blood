@@ -33,6 +33,10 @@ pub struct Focus {
     priv around: Vec<(str, f32)> = []
 }
 pub fn focus() -> Focus { Focus {} }
+/// Narrower or wider than 35 degrees, in radians: `kit.focus().within(kit.degrees(15.0))`.
+pub fn Focus.within(move f: Focus, wide: f32) -> Focus { f.wide = wide ; f }
+/// For a hero who is seen from outside: see `flat`.
+pub fn Focus.from_outside(move f: Focus) -> Focus { f.flat = true ; f }
 
 /// The thing that is meant, and what the key does with it.
 @derive(Eq, Show)
@@ -98,7 +102,7 @@ priv fn is_hidden(t: Sensed, from: Vec3, spot: Vec3, solids: [Solid]) -> bool {
 }
 
 /// Chooses, once a step, when everything has moved. `at` is where the player's feet are, `look` begins in their eyes: `g.eye.ray()`, or for a hero
-/// seen from outside `kit.ray(g.hero.at.plus(kit.UP.times(1.5)), kit.way_of(g.hero_yaw, 0.0))` and `flat`. `solids` are the walls, doors too.
+/// seen from outside `kit.ray(g.hero.at.plus(kit.UP.times(1.5)), kit.way_of(g.hero_yaw, 0.0))`. `solids` are the walls, doors too.
 /// While one reads, talks or has a menu open, give it `[]`, and nothing is meant.
 pub fn Focus.look(mut f: Focus, things: [Sensed], at: Vec3, look: Ray, solids: [Solid]) {
     let was = if f.chosen is .Some(m) { m.name.clone() } else { "" }

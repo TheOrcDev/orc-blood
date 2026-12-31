@@ -168,7 +168,7 @@ test "what a door says one can do is what the hand does, in each of its states" 
     }
 }
 test "a locked door is closed like any other until somebody has tried it, and again after it was opened" {
-    let d = HingeDoor { locked: true, ..t_door() }
+    let d = t_door().bolted()
     assert t_state(d) == "closed" && t_verb(d, false) == "open" && d.sensed("door", T_DOOR, false).cans[0].lacks.is_empty()
     assert d.use_by(AHEAD, false) == .Locked && t_state(d) == "locked" && d.sensed("door", T_DOOR, false).cans[0].lacks == "a key"
     assert d.use_by(AHEAD, true) == .Opens && !d.locked
