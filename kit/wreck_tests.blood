@@ -446,3 +446,16 @@ test "when room runs out, what lies still goes before what flies" {
     let _ = old
     for q in w.things[fresh].shards { assert !q.gone }
 }
+test "a blow on a loose piece goes on into what stands behind it" {
+    let w = wreck(100)
+    let t = put(mut w, pot(), Vec3 {}, Turn {}, .Floor)
+    let at = vec3(0.02, 0.2, 0.015)
+    // lightly, until the piece under the hammer hangs on nothing any more, though it still stands where it was
+    for _ in 0..40u32 { if w.pieces(t) == 0 || w.group_of(t, w.nearest(t, at).to_u32()).len() > 1 { let _ = w.strike(at, HERE, 1.5) } }
+    assert w.group_of(t, w.nearest(t, at).to_u32()).len() == 1
+    let closed: fn(Wreck) -> u32 = { (w: Wreck) -> u32 => let n: u32 = 0 ; for j in w.things[0].joints { if !j.open { n += 1 } } ; n }
+    let before = closed(w)
+    assert before > 0
+    let _ = w.strike(at, HERE, 60.0)
+    assert closed(w) < before
+}

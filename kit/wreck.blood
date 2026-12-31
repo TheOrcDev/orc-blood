@@ -273,16 +273,32 @@ pub fn Wreck.strike(mut w: Wreck, at: Vec3, way: Vec3, joules: f32) -> Option<Ve
         place = w.begin(thing, at)
     }
     if !w.blow(thing, place, go, joules) {
-        // nothing gave way: a loose piece is pushed all the same, and one hears it
+        // it met a loose piece, which is pushed; and what still holds together right behind it gets the blow through that
         let part = w.things[thing].shards[w.nearest(thing, place)].part
+        let next = w.behind(thing, place, go)
         if w.heap.moves(part) {
             let body = w.heap.parts[part].body
             w.heap.push(body, place, go.times(((2.0 * joules).sqrt() * WRECK_HANDS_ON).min(w.heap.bodies[body].mass * WRECK_FAST * 0.5)))
         }
+        if next is .Some(q) && w.blow(thing, w.place_of(thing, q), go, joules * 0.8) { return .Some(place) }
         let stuff = w.cut(thing).stuff
         w.tell(.Mark, stuff, place, (joules / 20.0).clamp(0.1, 1.0), 0.0)
     }
     .Some(place)
+}
+/// The piece next to a place, ahead of the blow, that is still joined to another one. No further than a hammer's head is long.
+priv fn Wreck.behind(w: Wreck, thing: u32, at: Vec3, way: Vec3) -> Option<u32> {
+    let (best, near) = (Option<u32>.None, 0.12f32)
+    for q in 0..w.things[thing].shards.len().to_u32() {
+        if w.things[thing].shards[q].gone { continue }
+        let joined = false
+        for j in w.things[thing].joins[q] { if !w.things[thing].joints[j].open { joined = true } }
+        let p = w.heap.parts[w.things[thing].shards[q].part]
+        if !joined || p.mid.minus(at).dot(way) < 0.0 { continue }
+        let d = p.away(at)
+        if d < near { near = d ; best = .Some(q) }
+    }
+    best
 }
 /// How far a place lies from a box, 0 inside.
 priv fn HeapPart.away(p: HeapPart, at: Vec3) -> f32 {
@@ -321,6 +337,11 @@ priv fn Wreck.opens(mut w: Wreck, thing: u32, set: u32) {
         let part = w.heap.add(home.plus(turn.apply(b.mid)), turn.then_of(b.turn), size, b.kg.max(0.002) / (size.x * size.y * size.z))
         let (grip, bounce) = match w.cut(thing).stuff { .Clay => (0.45f32, 0.18f32), .Stone => (0.6f32, 0.08f32), .Wood => (0.5f32, 0.15f32), .Glass => (0.35f32, 0.12f32) }
         w.heap.feels(part, grip, bounce)
+        // a shard is bent: its box is thicker than its wall, and stands where the shard itself would fall over
+        let (thin, long) = (b.half.x.min(b.half.y).min(b.half.z), b.half.x.max(b.half.y).max(b.half.z))
+        let wide = b.half.x + b.half.y + b.half.z - thin - long
+        let brittle = match w.cut(thing).stuff { .Clay => true, .Glass => true, _ => false }
+        if brittle && thin < wide * 0.7 { w.heap.bends(part) }
         w.own(part, .Some((thing, k - s.bits.0)))
         w.things[thing].shards.push(Shard { part, gone: false })
         w.things[thing].joins.push([])
@@ -494,7 +515,7 @@ priv fn Wreck.splits(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32)
     (opened, hurt)
 }
 /// All pieces that are still joined with this one.
-priv fn Wreck.group_of(w: Wreck, thing: u32, shard: u32) -> Vec<u32> {
+fn Wreck.group_of(w: Wreck, thing: u32, shard: u32) -> Vec<u32> {
     let seen: Vec<bool> = Vec.filled(w.things[thing].shards.len(), false)
     let group: Vec<u32> = [shard]
     seen[shard] = true
@@ -519,7 +540,7 @@ priv fn Wreck.joint_at(w: Wreck, thing: u32, k: u32) -> Vec3 {
 }
 priv fn Wreck.tell(mut w: Wreck, what: Told, stuff: Brittle, at: Vec3, much: f32, kg: f32) { w.news.push(WreckNews { what, stuff, at, much, kg }) }
 fn Wreck.place_of(w: Wreck, thing: u32, shard: u32) -> Vec3 { w.heap.parts[w.things[thing].shards[shard].part].mid }
-priv fn Wreck.nearest(w: Wreck, thing: u32, at: Vec3) -> u64 {
+fn Wreck.nearest(w: Wreck, thing: u32, at: Vec3) -> u64 {
     let (best, near) = (0u64, 1.0e9f32)
     for k in 0..w.things[thing].shards.len() {
         let s = w.things[thing].shards[k]

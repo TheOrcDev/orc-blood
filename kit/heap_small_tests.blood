@@ -46,3 +46,32 @@ test "a piece thinner than the heap looks ahead rests on its lower corners" {
         for many in [1u32, 2] { assert small_alone(size, many) < 90 }
     }
 }
+test "a shard doesn't stay on its edge, and a box of the same size does" {
+    for bent in [false, true] {
+        let h = heap(4)
+        h.fine = true
+        // 10 by 8 cm and 3.5 thick, on its long edge, leaning by two degrees as after a fall
+        let p = h.add(vec3(0.0, 0.0405, 0.0), turn_about(RIGHT, 0.035), vec3(0.10, 0.08, 0.035), 700.0)
+        if bent { h.bends(p) }
+        let _ = h.free([p])
+        for _ in 0..240u32 { h.step() }
+        assert h.awake() == 0
+        // its thin side looks up when it lies
+        assert (h.parts[p].z.y.abs() > 0.9) == bent
+    }
+}
+test "a shard that lies stays where it is, and one that leans on a wall may lean" {
+    let h = heap(4)
+    h.fine = true
+    let p = h.add(vec3(0.0, 0.0175, 0.0), Turn {}, vec3(0.10, 0.035, 0.08), 700.0)
+    h.bends(p)
+    let _ = h.free([p])
+    for _ in 0..200u32 { h.step() }
+    assert h.awake() == 0 && h.parts[p].mid.minus(vec3(0.0, 0.0175, 0.0)).length() < 0.004
+    let _ = h.add(vec3(1.0, 0.2, 0.0), Turn {}, vec3(0.1, 0.4, 0.6), 2000.0)
+    let q = h.add(vec3(0.90, 0.055, 0.0), turn_about(vec3(0.0, 0.0, 1.0), -0.35), vec3(0.03, 0.10, 0.08), 700.0)
+    h.bends(q)
+    let _ = h.free([q])
+    for _ in 0..300u32 { h.step() }
+    assert h.awake() == 0 && h.lifted < 0.02
+}

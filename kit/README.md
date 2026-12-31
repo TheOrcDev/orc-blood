@@ -827,7 +827,7 @@ for e in g.w.news { if e.what == .Break { s.play(.Break, kit.How { loud: e.much,
 // in `draw`
 p.wreck(g.w)
 ```
-- **`strike(at, way, joules)`:** a tap is 2 joules, a hammer 40, a sledge 100. Weak blows leave a mark (`.Mark`) or a crack that one sees, and the next blow finds it weaker. A harder one opens the same joints and more.
+- **`strike(at, way, joules)`:** a tap is 2 joules, a hammer 40, a sledge 100. Weak blows leave a mark (`.Mark`) or a crack that one sees, and the next blow finds it weaker. A harder one opens the same joints and more. A piece that is loose already is pushed, and the blow goes on into what stands behind it.
 - **Each stuff breaks in its own way.** Clay: a hole at the spot, the harder the larger. Stone: it splits in two, or a crack runs across it. Wood: along its grain. Glass: a tap shows a star; from 4 joules on it goes, long shards hang in the frame, and some of them drop soon after.
 - **`strike` gives back where the blow landed.** A pane is struck in the middle of the nearest of its patterns: in one of 1 by 1.2 m mostly some 8 cm beside the place you gave, at most 16. Put the hammer, the sound and the dust there.
 - **Strike, then `step`, then read `news`,** each once in a step of the game: `news` has the blows since the last `step` and what fell in this one, each told once.

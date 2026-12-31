@@ -94,6 +94,8 @@ pub struct HeapPart {
     z: Vec3
     /// Half the size of the upright box around it.
     pub reach: Vec3
+    /// A shard: its box is thicker than it is itself.
+    curved: bool = false
 }
 
 @derive(Copy)
@@ -286,6 +288,15 @@ pub fn Heap.feels(mut h: Heap, part: u32, grip: f32, bounce: f32) {
     if !h.knows(part) { return }
     h.parts[part].grip = grip.max(0.0)
     h.parts[part].bounce = bounce.clamp(0.0, 1.0)
+}
+/// A bent or very thin piece, such as a shard of a pot: it doesn't stand on its edge or its tip as its box would, but falls over and lies.
+pub fn Heap.bends(mut h: Heap, part: u32) { if h.knows(part) { h.parts[part].curved = true } }
+/// Where a shard is touched. Flat on something, its rim carries it all round, as a box. Upright only a line below its middle does, for there is no more of it.
+priv fn HeapPart.carried(p: HeapPart, mut meet: HeapMeet) {
+    let thin = if p.half.x <= p.half.y && p.half.x <= p.half.z { p.x } else if p.half.y <= p.half.z { p.y } else { p.z }
+    let flat = thin.dot(meet.n)
+    let much = 0.85 * (1.0 - flat * flat).max(0.0)
+    for k in 0..meet.many { meet.at[k] = meet.at[k].minus(thin.times(meet.at[k].minus(p.mid).dot(thin) * much)) }
 }
 fn HeapPart.settle(mut p: HeapPart) {
     p.x = p.way.apply(RIGHT)
@@ -816,6 +827,8 @@ priv fn Heap.on_floor(mut h: Heap, a: u32, floor: f32, mut meet: HeapMeet) {
 
 /// Puts a touch down with its best four places.
 priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
+    if a != HEAP_FLOOR && h.parts[a].curved { h.parts[a].carried(mut meet) }
+    if h.parts[b].curved { h.parts[b].carried(mut meet) }
     if a != HEAP_FLOOR && !h.mates.is_empty() {
         for m in mut h.mates {
             if m.a != a || m.b != b { continue }
