@@ -76,8 +76,8 @@ pub struct Thing {
     /// How many metres its loosest corner goes in the strongest wind of the picture, for shapes that say how each corner moves: `kit.tuft`,
     /// `Mesh.blown`, or a model with its marks (README.md, "Wind"). 0.1 for grass, 0.5 for a tree.
     pub sway: f32 = 0.0
-    /// What has happened to it: burnt, wet, frozen, cut (wear.blood). Not on glass, on cutouts, or on what a figure is made of.
-    pub wear: Wear = Wear {}
+    /// What has happened to it: burnt, wet, frozen (harm.blood). Not on glass, on cutouts, or on what a figure is made of.
+    pub harm: Harm = Harm {}
     /// The time of the year for a tree out of `orc make` (docs/models.md, "A tree"): 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again.
     pub season: f32 = 0.5
     /// Whether it throws a shadow. Not for flames, or for rocks far out in space.
@@ -316,7 +316,20 @@ pub struct ScreenFilter {
     pub raindrops: f32 = 0.0
 }
 
+/// A replacement for one shape from Game.meshes.
+pub struct MeshUpdate {
+    pub index: u32
+    pub version: u64 = 0
+    pub mesh: Mesh
+}
+
+/// Give the current shape in every draw. A nonzero version may skip a repeated upload.
+pub fn Picture.update_mesh(mut p: Picture, index: u32, mesh: Mesh, version: u64 = 0) {
+    p.mesh_updates.push(MeshUpdate { index, version, mesh: mesh.clone() })
+}
+
 pub struct Picture {
+    pub mesh_updates: Vec<MeshUpdate> = []
     pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.

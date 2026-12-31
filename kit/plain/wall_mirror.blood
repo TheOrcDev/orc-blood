@@ -4,7 +4,8 @@ namespace plain
 priv const WALL_SHADER: u32 = 160
 priv const WALL_PIPELINE: u32 = 161
 priv const WALLS: u32 = 162
-priv const WALL_TARGETS: u32 = 163
+/// Seven numbers for each of the two (VIEW_IDS), so up to 197.
+priv const WALL_TARGETS: u32 = 184
 priv const MAX_WALLS: u64 = 2
 
 /// The cross product for Camera.right reverses X, keeping the winding of triangles.

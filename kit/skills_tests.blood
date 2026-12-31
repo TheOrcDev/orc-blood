@@ -1,0 +1,181 @@
+namespace kit
+
+priv fn sample() -> SkillTree {
+    skill_tree([
+        SkillNode { id: 0, cost: 1, max_rank: 3 },
+        SkillNode { id: 1, cost: 2, need: [0u32] },
+        SkillNode { id: 2, cost: 3, need: [1u32] },
+        SkillNode { id: 3, cost: 1, excludes: [0u32] },
+    ])
+}
+
+test "skill tree unlocks roots, ranks, prerequisites, exclusions and refuses a short purse" {
+    let t = sample()
+    assert !t.has(0) && t.rank(0) == 0 && t.points() == 0
+    assert !t.unlock(0)
+    t.grant(1)
+    assert t.unlock(0) && t.rank(0) == 1 && t.has(0) && t.points() == 0
+    assert !t.can_unlock(1)
+    t.grant(1)
+    assert !t.unlock(1) && t.rank(1) == 0 && t.points() == 1
+    t.grant(1)
+    assert t.unlock(1) && t.rank(1) == 1 && t.points() == 0
+    t.grant(10)
+    assert t.unlock(0) && t.unlock(0) && t.rank(0) == 3
+    assert !t.unlock(0)
+    assert !t.can_unlock(3)
+    assert t.unlock(2) && t.rank(2) == 1 && t.points() == 5
+}
+
+test "skill tree refunds a parent only when no child would be orphaned, and reset_all keeps the purse" {
+    let t = skill_tree([
+        SkillNode { id: 0, cost: 1, max_rank: 3 },
+        SkillNode { id: 1, cost: 2, need: [0u32] },
+    ])
+    t.grant(5)
+    assert t.unlock(0) && t.unlock(1)
+    assert !t.can_refund(0) && !t.refund(0) && t.rank(0) == 1
+    assert t.refund(1) && t.rank(1) == 0 && t.points() == 4
+    assert t.refund(0) && t.rank(0) == 0 && t.points() == 5
+    assert t.unlock(0) && t.unlock(0) && t.unlock(1)
+    assert t.can_refund(0) && t.refund(0) && t.rank(0) == 1 && t.has(1)
+    assert !t.can_refund(0)
+    t.reset_all()
+    assert t.rank(0) == 0 && t.rank(1) == 0 && t.points() == 5
+}
+
+test "skill tree has_cycle finds a self-loop, a 3-node cycle and a missing prerequisite" {
+    assert skill_tree([SkillNode { id: 0, need: [0u32] }]).has_cycle()
+    assert skill_tree([
+        SkillNode { id: 0, need: [2u32] },
+        SkillNode { id: 1, need: [0u32] },
+        SkillNode { id: 2, need: [1u32] },
+    ]).has_cycle()
+    assert skill_tree([SkillNode { id: 0, need: [9u32] }]).has_cycle()
+    assert !sample().has_cycle()
+    assert !skill_tree([]).has_cycle()
+}
+
+test "skill tree save round-trips and load refuses a tampered tree" {
+    let t = sample()
+    t.grant(4)
+    assert t.unlock(0) && t.unlock(0) && t.unlock(1)
+    let out = Save.new(1)
+    for prefix in ["", "bad name", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijx"] {
+        let bad = Save.new(1)
+        bad.count("level", 3)
+        t.save(prefix, mut bad)
+        assert bad.whole() == "wrong - name\n"
+    }
+    t.save("tree", mut out)
+    let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+    let copy = sample()
+    copy.load("tree", saved, 4)
+    assert copy.rank(0) == 2 && copy.rank(1) == 1 && copy.rank(2) == 0 && copy.points() == 0
+
+    let child = Save.new(1)
+    child.count("tree.pts", 0)
+    child.counts("tree.r", [0, 1, 0, 0])
+    let .Some(s1) = read_save(std.bytes.of_str(child.whole()), 1) else { assert false ; return }
+    copy.load("tree", s1, 10)
+    assert copy.rank(0) == 0 && copy.rank(1) == 0 && copy.points() == 0
+
+    let peers = Save.new(1)
+    peers.count("tree.pts", 0)
+    peers.counts("tree.r", [1, 0, 0, 1])
+    let .Some(s2) = read_save(std.bytes.of_str(peers.whole()), 1) else { assert false ; return }
+    t.load("tree", s2, 10)
+    assert t.rank(0) == 0 && t.rank(3) == 0 && t.points() == 0
+
+    let high = Save.new(1)
+    high.count("tree.pts", 0)
+    high.counts("tree.r", [4, 0, 0, 0])
+    let .Some(s3) = read_save(std.bytes.of_str(high.whole()), 1) else { assert false ; return }
+    copy.load("tree", s3, 10)
+    assert copy.rank(0) == 0
+
+    let long = Save.new(1)
+    long.count("tree.pts", 0)
+    long.counts("tree.r", [1, 0, 0, 0, 0])
+    let .Some(s4) = read_save(std.bytes.of_str(long.whole()), 1) else { assert false ; return }
+    copy.load("tree", s4, 10)
+    assert copy.rank(0) == 0 && copy.points() == 0
+}
+
+test "skill tree skips duplicate ids, ignores unknown ids, stays empty, and saturates grant" {
+    let dups = skill_tree([
+        SkillNode { id: 1, cost: 2 },
+        SkillNode { id: 1, cost: 9, max_rank: 5 },
+    ])
+    dups.grant(2)
+    assert dups.unlock(1) && dups.rank(1) == 1
+    assert !dups.unlock(1)
+
+    let t = skill_tree([SkillNode { id: 0, cost: 0, max_rank: 0 }])
+    t.grant(1)
+    assert t.unlock(0) && t.rank(0) == 1 && !t.unlock(0)
+    assert t.rank(99) == 0 && !t.has(99) && !t.can_unlock(99) && !t.unlock(99)
+    assert !t.can_refund(99) && !t.refund(99)
+
+    let empty = skill_tree([])
+    empty.grant(3)
+    assert empty.points() == 3 && !empty.has_cycle() && !empty.unlock(0)
+    empty.reset_all()
+    assert empty.points() == 3
+
+    let cap = skill_tree([SkillNode { id: 0 }])
+    cap.grant(std.u32.MAX)
+    cap.grant(1)
+    assert cap.points() == std.u32.MAX
+    cap.grant(std.u32.MAX)
+    assert cap.points() == std.u32.MAX
+
+    let fat = skill_tree([SkillNode { id: 0, cost: std.u32.MAX, max_rank: 2 }])
+    fat.grant(std.u32.MAX)
+    assert fat.unlock(0)
+    fat.grant(std.u32.MAX)
+    assert fat.unlock(0)
+    fat.reset_all()
+    assert fat.points() == std.u32.MAX && fat.rank(0) == 0
+
+    let nodes: Vec<SkillNode> = []
+    for i in 0..300u32 { nodes.push(SkillNode { id: i }) }
+    let many = skill_tree(nodes.view_of())
+    many.grant(1)
+    assert many.unlock(255) && !many.unlock(256) && many.rank(256) == 0
+}
+
+test "skill tree: a save of an older game with fewer nodes keeps its ranks and points" {
+    let old = skill_tree([SkillNode { id: 7, cost: 1, max_rank: 3 }, SkillNode { id: 3, cost: 2, need: [7u32] }, SkillNode { id: 9, cost: 3, need: [3u32] }])
+    old.grant(6)
+    assert old.unlock(7) && old.unlock(7) && old.unlock(7) && old.unlock(3)
+    let out = Save.new(1)
+    old.save("tree", mut out)
+    let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+    // the next version of the game has two nodes more, at the end
+    let now = skill_tree([
+        SkillNode { id: 7, cost: 1, max_rank: 3 }, SkillNode { id: 3, cost: 2, need: [7u32] }, SkillNode { id: 9, cost: 3, need: [3u32] },
+        SkillNode { id: 4, need: [7u32] }, SkillNode { id: 5, excludes: [7u32] },
+    ])
+    now.grant(50)
+    now.load("tree", saved, 99)
+    assert now.rank(7) == 3 && now.rank(3) == 1 && now.rank(9) == 0 && now.points() == 1
+    assert now.rank(4) == 0 && now.rank(5) == 0 && now.unlock(4) && !now.can_unlock(5)
+    // and what the same game saved loads as it was
+    let same = skill_tree([SkillNode { id: 7, cost: 1, max_rank: 3 }, SkillNode { id: 3, cost: 2, need: [7u32] }, SkillNode { id: 9, cost: 3, need: [3u32] }])
+    same.load("tree", saved, 99)
+    assert same == old
+}
+
+test "skill tree: a save with fewer nodes is still held to the rules, and one with more is thrown away" {
+    let sets: Vec<Vec<i64>> = [[0, 1], [4], [1, 0, 0, 0, 0]]
+    for ranks in sets {
+        let out = Save.new(1)
+        out.count("tree.pts", 5)
+        out.counts("tree.r", ranks)
+        let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+        let t = sample()
+        t.load("tree", saved, 10)
+        assert t.points() == 0 && t.rank(0) == 0 && t.rank(1) == 0
+    }
+}
