@@ -1,0 +1,31 @@
+namespace plain
+
+/// The numbers of the frame that a picture writes.
+priv fn frame_of(q: kit.Picture) -> Vec<f32> {
+    let p = Painter.new(1)
+    p.prepare([])
+    for c in painted(mut p, q, 640, 360) { if c.code == 3 && c.words[0] == FRAME { return [std.f32.from_bits(w) for w in c.words[3..c.words.len()]] } }
+    []
+}
+test "clouds write five numbers, and without them or without a sun these are zeros" {
+    let q = a_picture()
+    q.time = 12.0
+    let none = frame_of(q)
+    let last = none.len()
+    assert last * 4 == FRAME_BYTES
+    for k in last - 4..last { assert none[k] == 0.0 }
+    q.cloud_shade = .Some(kit.CloudShade { much: 0.5, large: 40.0, dark: 0.6 })
+    let some = frame_of(q)
+    assert (some[last - 2] - 0.025).abs() < 0.00001 && (some[last - 1] - 0.6).abs() < 0.00001
+    // nothing else changes but how thick a cloud has to be
+    let changed = 0u32
+    for k in 0..last - 4 { if none[k] != some[k] { changed += 1 ; assert (some[k] - 0.48).abs() < 0.00001 } }
+    assert changed == 1
+    q.sun_color = kit.rgb(0x000000)
+    let dark = frame_of(q)
+    assert dark[last - 1] == 0.0
+}
+test "everything that the sun lights asks the clouds, once" {
+    for text in [THING_WGSL, SEA_WGSL, SPRITE_WGSL, BEAMS_WGSL, CROWD_LIGHT_WGSL] { assert text.contains("cloud_shade(") }
+    assert AIR_WGSL.contains("if (frame.drift.w <= 0.0) { return 1.0; }") && AIR_WGSL.contains("haze_color(normalize(place)) * clouded")
+}

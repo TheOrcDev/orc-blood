@@ -1,0 +1,19 @@
+# What `examples/live-sound.blood` lets one hear, one thing after the other, and then all of it.
+seed 1
+wait 5s
+hold throttle 2s
+wait 1s
+hold throttle 2.5s
+wait 3s
+hold heat 5s
+wait 1.5s
+hold pour 4s
+wait 1.5s
+hold throttle+heat 3s
+expect sound.motor >= 2
+expect sound.pan >= 1
+expect sound.stone >= 10
+expect sound.spit >= 20
+expect sound.stream = 1
+expect sound.pluck >= 50
+expect bars >= 8

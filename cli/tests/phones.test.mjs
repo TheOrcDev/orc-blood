@@ -248,7 +248,7 @@ test('a save that crashes the game twice at once is not put aside behind the pla
     }
     assert.ok(await until(v.stopped), 'the second time it says so');
     assert.equal(await v.page.locator('#again').count(), 0, 'and not that it goes on');
-    assert.ok(await v.page.evaluate((key) => localStorage.getItem(key) !== null, key), 'and the save is still in its place');
+    assert.ok(await v.page.evaluate((key) => localStorage.getItem(`${key} a`) !== null || localStorage.getItem(`${key} b`) !== null, key), 'and the save is still in its place');
   } finally { await v.close(); }
 });
 

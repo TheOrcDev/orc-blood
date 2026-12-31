@@ -271,7 +271,7 @@ test('measurePrices refuses unsupported timestamp-query, handles absent stats, m
 });
 
 test('software WebGPU: every kit/plain WGSL part compiles cleanly and changes pixels, and slot-0 item skip keeps non-target draws alive', async () => {
-  // Scaffold a real kit/plain game via orc new and draw a picture exercising all 10 WGSL markers and multiple shapes sharing passes.
+  // Scaffold a real kit/plain game via orc new and draw a picture exercising all WGSL markers and multiple shapes sharing passes.
   const src = `namespace game
 pub struct Play { t: f32 = 0.0 }
 impl kit.Game for Play {
@@ -291,6 +291,7 @@ impl kit.Game for Play {
         p.wet = .Some(kit.Wet { level: 0.0, much: 0.85 })
         p.sea = .Some(kit.Sea { level: -0.35, color: kit.rgb(0x164B60), waves: 0.7, clear: 2.0 })
         p.beams = .Some(kit.Beams { much: 0.65, reach: 20.0 })
+        p.cloud_shade = .Some(kit.CloudShade { much: 0.5, large: 3.0, dark: 0.5 })
         // wet stone floor in foreground
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.25, 2.5), size: kit.vec3(9.0, 0.5, 7.0), color: kit.rgb(0x88847B), stuff: .Stone, rough: 0.45 })
         // shadow-casting pillar, glowing box, ball and cylinder sharing the same passes
@@ -325,7 +326,7 @@ impl kit.Game for Play {
       assert.equal(card.timestamps, false);
     } finally { await plainStage.close(); }
 
-    // Prices page freezes one steady picture and verifies all 10 WGSL parts + slot-0 item skip
+    // Prices page freezes one steady picture and verifies all WGSL parts + slot-0 item skip
     const stage = await Stage.open(at, made.bytes, { width: 320, height: 180, seed: 1n, level: 'high', card: false, prices: true });
     try {
       const frozen = await stage.do('freeze');

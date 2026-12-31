@@ -1,6 +1,7 @@
 // A game's module, called by the rules of ../CONTRACT.md. No page and no files in here: the start page, its workers
 // and `orc play` in Node all use this one file.
 import { standard } from './controls.js';
+import { readExtras } from './heard.js';
 import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 
 export const ABI = 1;
@@ -149,15 +150,15 @@ export function readNumbers(text) {
 
 const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
 
-/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, thumbs?, modifiers?, font?, later?, saves? }. */
+/** What a game says of itself in orc_about: { name, mouse, actions, even?, touch?, thumbs?, modifiers?, font?, later?, saves?, link? }. */
 export function readAbout(instance) {
   const text = instance.text('orc_about');
   let a;
   try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
   const shape = a && typeof a === 'object' && typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse)
     && Array.isArray(a.actions) && a.actions.every((x) => x && typeof x.name === 'string' && Array.isArray(x.keys))
-    && [a.even, a.touch, a.modifiers, a.later].every((x) => [undefined, true, false].includes(x));
-  if (!shape) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, `touch`, `modifiers` and `later`, if they are there, are true or false.');
+    && [a.even, a.touch, a.modifiers, a.later, a.link].every((x) => [undefined, true, false].includes(x));
+  if (!shape) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, `touch`, `modifiers`, `later` and `link`, if they are there, are true or false.');
   if (a.actions.length > 24) {
     const more = a.actions.length - 25;
     throw new GameError(
@@ -179,6 +180,7 @@ export function readAbout(instance) {
   if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
   if (a.saves !== undefined && !(typeof a.saves === 'string' && /^[a-z0-9-]{1,64}$/.test(a.saves))) throw new GameError(`the game's save is called ${JSON.stringify(a.saves)}`, 'Its name has 1 to 64 small letters, digits and -, and its version is 1 or more: .saves("three-moons", 1).');
   if (a.saves && !instance.has('orc_save')) throw new GameError('the game says that it saves, and does not export orc_save', 'Add orc_save and orc_load to game/web.blood. A new game has that file complete: compare with `orc new`.');
+  if (a.link && !a.saves) throw new GameError('the game\'s progress is to go into a link, and it keeps none', 'Put .saves("three-moons", 1) into about, with `save` and `load` in the game, or take .save_link() out.');
   if (a.scenes !== undefined) {
     if (!Array.isArray(a.scenes)) throw new GameError('orc_about scenes is not a list', 'Return a Vec<str> from fn scenes().');
     if (a.scenes.length > 32) throw new GameError(`the game has ${a.scenes.length} scenes, and at most 32 are allowed`, 'Keep at most 32 scenes in fn scenes().');
@@ -193,8 +195,8 @@ export function readAbout(instance) {
   }
   return a;
 }
-/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel }], `file` only for one that comes from a file, `from` and `long`,
- *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page, `channel` one of sfx/music/dialogue/ambient. Empty for a game without any.
+/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long, preload, channel, rate }], `file` only for one that comes from a file, `from` and `long`,
+ *  in seconds, only for a loop that is a part of one, `preload` true to load behind the loading page, `channel` one of sfx/music/dialogue/ambient, `rate` for one with fewer numbers a second than 48,000. Empty for a game without any.
  *  `odd` beside them: what its `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
 export function readSounds(instance) {
   if (!instance.has('orc_sounds')) return Object.assign([], { odd: [] });
@@ -203,7 +205,7 @@ export function readSounds(instance) {
   if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
   const odd = list.filter((s) => s.wrong), seen = new Set();
   list = list.filter((s) => !s.wrong);
-  for (const { name, loops, file, from, long, preload, channel } of list) {
+  for (const { name, loops, file, from, long, preload, channel, rate } of list) {
     if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
     if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the game\'s own, in `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`, another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
@@ -212,6 +214,7 @@ export function readSounds(instance) {
     if ((from !== undefined || long !== undefined) && !(file && loops && Number.isFinite(from) && from >= 0 && Number.isFinite(long) && long >= 0.2)) throw new GameError(`the part of ${name} that goes round begins at ${from} s and is ${long} s long`, 'Both are seconds in a file: .loop_part("music", "music.mp3", 0.12, 55.38) goes round from 0.12 to 55.5. It is for long loops, 0.2 s at least: a shorter one is a .wav with .loop_file.');
     if (preload !== undefined && typeof preload !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} is preloaded`, 'Give it `preload`: true or false, or leave it out.');
     if (channel !== undefined && (typeof channel !== 'string' || !CHANNELS.includes(channel))) throw new GameError(`the sound ${name} is on channel ${JSON.stringify(channel)}`, `A channel is ${CHANNELS.join(', ')}, or leave it out for sfx.`);
+    if (rate !== undefined && !(Number.isInteger(rate) && rate >= 8000 && rate <= 48000 && !file)) throw new GameError(`the sound ${name} has ${rate} numbers a second`, 'A whole number from 8000 to 48000, or leave `rate` out for 48000. A file has its own.');
     seen.add(name);
   }
   return Object.assign(list, { odd });
@@ -412,14 +415,15 @@ export class Game {
         if (why) { const whose = why === 'form' ? line : `mix.${name}`; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); }
         continue;
       }
-      const sound = this.sounds.find((s) => s.name === name);
-      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold'].includes(what) || ![4, 8].includes(w.length) ? 'form' : !sound ? 'unknown'
+      const sound = this.sounds.find((s) => s.name === name), extra = w.findIndex((x) => x.includes('=')), more = extra < 0 ? {} : readExtras(w.splice(extra));
+      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold', 'note'].includes(what) || ![4, 8].includes(w.length) || !more ? 'form' : !sound ? 'unknown'
         : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
-      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else holding.set(name, (holding.get(name) ?? 0) + 1);
+      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else if (what === 'note') this.begun[name] += 1;
+      else { const whose = more.who === undefined ? name : `${name}#${more.who}`, had = holding.get(whose); holding.set(whose, { name, n: (had?.n ?? 0) + 1 }); }
     }
-    // As the page plays it: the same twice in a step is heard once, and a loop is begun when there are more of it than before.
+    // As the page plays it: the same twice in a step is heard once, each note by itself, and a loop is begun when there are more of it than before.
     for (const name of once) this.begun[name] += 1;
-    for (const [name, n] of holding) this.begun[name] += Math.max(0, n - (were.get(name) ?? 0));
+    for (const [whose, { name, n }] of holding) this.begun[name] += Math.max(0, n - (were.get(whose)?.n ?? 0));
   }
   /** The commands for one picture, as a copy. */
   draw(width, height, between = 1) {
