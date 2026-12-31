@@ -24,7 +24,7 @@ priv const FIRM_FAR: f32 = 0.1
 
 @derive(Eq, Show)
 pub struct Focus {
-    /// So far beside the middle of the view a thing may be, radians.
+    /// So far beside the middle of the view a thing may be, radians. A phone held upright shows only some 18 degrees to each side.
     pub wide: f32 = 0.6108652
     /// For a hero who is seen from outside: only the side counts, not up and down.
     pub flat: bool = false
@@ -64,12 +64,20 @@ pub enum Deed {
     Lacks(Meant)
 }
 
-/// The words of the hint, at most so many letters: "open cellar door", or only "open" where that is too long. When it can't be done, what is
-/// missing: "needs a key", or the state where that is too long. 24 letters fit on a phone that is held upright. The name of the key isn't in it: a finger has none.
+/// The words of the hint, never more than so many letters: "open cellar door", "talk to the baker", or only "open" where that is too long. When it
+/// can't be done, what is missing: "needs a key", or the state where that is too long. 24 letters fit on a phone that is held upright. The name of
+/// the key isn't in it: a finger has none.
 pub fn Meant.words(m: Meant, most: u64) -> str {
-    let whole = if m.lacks.is_empty() { "${m.verb} ${m.name}" } else { "needs ${m.lacks}" }
-    if !m.lacks.is_empty() && !m.state.is_empty() && whole.char_count() > most { return m.state.clone() }
-    if whole.char_count() <= most || !m.lacks.is_empty() { whole } else { m.verb.clone() }
+    // a verb is one word, and some of them want another before the name
+    let small = if m.verb == "talk" || m.verb == "listen" { " to" } else if m.verb == "look" { " at" } else { "" }
+    let all: Vec<str> = []
+    if m.lacks.is_empty() { all.push("${m.verb}$small ${m.name}") ; all.push(m.verb.clone()) } else { all.push("needs ${m.lacks}") ; all.push(m.state.clone()) ; all.push("not now") }
+    for words in all { if !words.is_empty() && words.char_count() <= most { return words.clone() } }
+    // not even one word fits
+    let cut = ""
+    let n: u64 = 0
+    for c in all[all.len() - 1].chars() { if n < most { std.text.push_scalar(mut cut, c) } ; n += 1 }
+    cut
 }
 
 /// From somebody between their feet and their eyes to a thing between its foot and its top. On level ground it is how far one would walk: a thing

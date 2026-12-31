@@ -1,15 +1,15 @@
 // What the player has before them, in words: in a small game that says what its things are. (One that says nothing: sense-silent.test.mjs.)
 // Needs what `orc doctor --install` brings, but no browser.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
-import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, measures } from '../lib/seen.mjs';
-import { Session, act, darkness, inWords, moment, plainName, screenOf } from '../lib/sensing.mjs';
+import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, measures, rests } from '../lib/seen.mjs';
+import { Session, act, belongs, calledHere, darkness, inWords, lies, moment, plainName, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
 
@@ -93,7 +93,7 @@ before(async () => { room = kitGame(at, 'room', (_, game) => fs.writeFileSync(pa
 
 test('the drawing commands still lie as orc sense reads them', () => {
   const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8'), plain = read('kit/plain/plain.blood'), commands = read('packages/render/commands.blood');
-  for (const [name, n] of Object.entries({ LIGHT, THINGS, CORNER_BYTES, THING_BYTES })) assert.match(plain, new RegExp(`const ${name}: u32 = ${n}\\b`), `${name} is another number in kit/plain/plain.blood: change cli/lib/seen.mjs with it`);
+  for (const [name, n] of Object.entries({ LIGHT, THINGS, CORNER_BYTES, THING_BYTES, PIPELINES, ...AIR })) assert.match(plain, new RegExp(`const ${name}: u32 = ${n}\\b`), `${name} is another number in kit/plain/plain.blood: change cli/lib/seen.mjs with it`);
   assert.ok(plain.includes(`if t.opens { ${OPENS}.0 }`), 'a thing says in another way that it opens: change cli/lib/seen.mjs with it');
   const cut = read('kit/plain/cut.blood') + read('kit/plain/season.blood') + read('kit/plain/own_light.blood');
   for (const [name, n] of Object.entries({ ...CUTS, OWN_LIGHT })) assert.match(cut, new RegExp(`const ${name}: u32 = ${n}\\b`), `the pipelines ${name} begin elsewhere: change cli/lib/seen.mjs with it`);
@@ -127,6 +127,130 @@ test('old corners that a smaller shape left in its buffer don\'t count', () => {
   for (const [k, at] of [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 50, 0]].entries()) corners.set(at, k * size);
   const thing = { parts: [{ rows: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], draw: { from: 0, count: 3, base: 0 } }] };
   assert.deepEqual(measures({ mesh: () => ({ corners, indices }) }, thing, [0, 0, 0]).hi, [1, 1, 0]);
+  // nor does one between them that no triangle has
+  const odd = { parts: [{ ...thing.parts[0], draw: { from: 0, count: 3, base: 0 } }] };
+  corners.set([0, 50, 0], size);
+  corners.set([2, 0, 0], 3 * size);
+  assert.deepEqual(measures({ mesh: () => ({ corners, indices: new Uint32Array([0, 2, 3]) }) }, odd, [0, 0, 0]).hi, [2, 1, 0]);
+});
+test('a shape whose triangles are sent anew is measured anew', () => {
+  const size = CORNER_BYTES / 4, corners = new Float32Array(4 * size), feed = (r, ...all) => r.feed(new Uint8Array(Uint32Array.from(all.flatMap(([op, ...more]) => [op, more.length, ...more])).buffer));
+  for (const [k, at] of [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 7, 0]].entries()) corners.set(at, k * size);
+  const r = new Reader(), high = () => measures(r, { parts: [{ rows: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], draw: { corners: 90, indices: 91, from: 0, count: 3, base: 0 } }] }, [0, 0, 0]).hi[1];
+  feed(r, [OPS.BUFFER, 90, corners.byteLength], [OPS.BUFFER, 91, 12], [OPS.WRITE_BUFFER, 90, 0, corners.byteLength, ...new Uint32Array(corners.buffer)], [OPS.WRITE_BUFFER, 91, 0, 12, 0, 1, 2]);
+  assert.deepEqual([high(), high()], [1, 1]);
+  feed(r, [OPS.WRITE_BUFFER, 91, 0, 12, 0, 1, 3]);
+  assert.equal(high(), 7);
+});
+test('smoke, fire, open water and beams of light are named, for they can\'t be read', () => {
+  const words = (...all) => new Uint8Array(Uint32Array.from(all.flatMap(([op, ...more]) => [op, more.length, ...more])).buffer), r = new Reader();
+  r.feed(words([OPS.PASS, 1, 0, LIGHT, 0, 0, 0, 0, 0, 0, 0, 0], ...['SEA', 'BEAMS_ON', 'SMOKE', 'SPARK'].flatMap((n) => [[OPS.USE_PIPELINE, PIPELINES + AIR[n]], [OPS.DRAW, 6, 1, 0, 0]])));
+  assert.deepEqual([...r.laid], ['open water', 'beams of light', 'smoke', 'fire and sparks']);
+});
+test('what stands in, round, on legs or on a slope of something has it under it, and what hangs has not', () => {
+  const size = CORNER_BYTES / 4, corners = new Float32Array(8 * size), faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
+  for (let k = 0; k < 8; k++) corners.set([k & 1, k >> 1 & 1, k >> 2 & 1], k * size);
+  const cube = { corners, indices: new Uint32Array(faces.flatMap(([a, b, c, d]) => [a, b, c, a, c, d])) }, reader = { mesh: () => cube };
+  // boxes from their lowest to their highest corner; `lean` lets the top and the bottom rise with x
+  const part = ([x, y, z], [X, Y, Z], lean = 0) => ({ rows: [X - x, 0, 0, x, lean * (X - x), Y - y, 0, y + lean * x, 0, 0, Z - z, z], draw: { from: 0, count: 36, base: 0 } });
+  const thing = (name, ...parts) => ({ name, parts, unsure: false }), gap = (one, ...others) => { const low = rests(reader, null, one, others); return low && [Math.round(low.gap * 100) / 100, low.name]; };
+  const floor = thing('floor', part([-9, -1, -9], [9, 0, 9])), box = thing('box', part([0, 2, 0], [1, 3, 1]));
+  assert.deepEqual(gap(box, floor), [2, 'floor']);
+  assert.equal(gap(box), null);
+  // set a quarter into its plinth, and nearly half
+  assert.deepEqual(gap(box, floor, thing('plinth', part([-1, 0, -1], [2, 2.25, 2]))), [-0.25, 'plinth']);
+  assert.deepEqual(gap(box, floor, thing('plinth', part([-1, 0, -1], [2, 2.45, 2]))), [-0.45, 'plinth']);
+  // round a hole that goes down to the floor
+  assert.deepEqual(gap(box, floor, thing('collar', part([-1, 1, -1], [0.2, 2.05, 2]), part([0.8, 1, -1], [2, 2.05, 2]))), [-0.05, 'collar']);
+  // a table on thin legs, and one that stands on a single leg
+  const table = (short) => thing('table', part([0, 1, 0], [2, 1.1, 1]), ...[[0, 0], [1.96, 0], [0, 0.96], [1.96, 0.96]].map(([x, z], i) => part([x, i ? short : 0, z], [x + 0.04, 1, z + 0.04])));
+  assert.deepEqual(gap(table(0), floor), [0, 'floor']);
+  assert.deepEqual(gap(table(0.5), floor), [0, 'floor']);
+  // on a slope its upper edge touches
+  assert.equal(gap(box, thing('hill', part([-3, 0, -3], [3, 1.6, 3], 0.5)))[0] < 0, true);
+  // what it hangs from, and what stands beside it, carry nothing from below
+  assert.deepEqual(gap(box, floor, thing('ceiling', part([-1, 2.9, -1], [2, 4, 2]))), [2, 'floor']);
+  assert.deepEqual(gap(box, floor, thing('wall', part([1, 0, -1], [2, 4, 2]))), [2, 'floor']);
+});
+test('go and face take the one in sight, though another one from before is nearer', async () => {
+  const at = (x, z, step) => ({ name: 'birch', at: [x, 0, z], step, told: false }), orders = [];
+  const s = { seen: new Map([['a', at(0, 3, 10)], ['b', at(0, -40, 90)], ['c', at(9, -40, 90)]]), view: { step: 90 }, told: () => [], me: () => ({ at: [0, 0, 0], eye: [0, 1.6, 0], way: 0, tilt: 0 }), g: { steps: 90, about: { mouse: 'look', actions: [] } }, line: async (t) => { orders.push(t); return []; }, look: async () => ({ fresh: [] }) };
+  await act(s, 'face birch');
+  assert.ok(orders.every((o) => /look -?0 /.test(o)), orders.join());
+  // none is in sight: the nearest from before, behind one's back
+  s.view.step = 91;
+  orders.length = 0;
+  await act(s, 'face birch');
+  assert.match(orders.join(), /look -?(180|3) /);
+});
+test('where a text stands is where one sees it, and not from where it is measured', () => {
+  const at = (corner, x, y, size, says) => lies({ corner, x, y, size, says });
+  assert.equal(at('tl', 3, 3, 5, 'Find the lever'), 'top left');
+  assert.equal(at('l', 6, 26, 4, 'Press any of these keys to begin'), 'bottom left');
+  assert.equal(at('l', 72, 13, 4, 'Jump'), 'middle');
+  assert.equal(at('t', 0, 6, 5, 'Coins 3'), 'top');
+  assert.equal(at('br', 3, 3, 5, 'R to begin again'), 'bottom right');
+  assert.equal(at('c', 0, -40, 9, 'You won'), 'top');
+});
+test('the wall beside a door, the floor and a rug are not the door, its planks are', () => {
+  const door = { at: [2, 0, -4], high: 2 }, is = (lo, hi) => belongs(lo, hi, door);
+  for (let k = 0; k < 5; k++) assert.ok(is([1.4 + k * 0.24, 0, -4.03], [1.64 + k * 0.24, 2.05, -3.97]), `plank ${k}`);
+  assert.ok(is([1.5, 0.5, -4.05], [2.5, 0.6, -3.95]), 'an iron band');
+  assert.ok(!is([2.6, 0, -4.2], [4, 2.5, -3.8]), 'the wall on its right');
+  assert.ok(!is([-3, 0, -4.2], [1.4, 2.5, -3.8]), 'the wall on its left');
+  assert.ok(!is([1.4, 2.1, -4.2], [2.6, 4, -3.8]), 'what is over it');
+  assert.ok(!is([-9, -1, -9], [9, 0, 9]), 'the floor');
+  assert.ok(!is([-1, 0, -7], [5, 0.02, -1]), 'a rug');
+  assert.ok(!is([3.1, 0, -3], [3.2, 0.7, -2.9]), 'the leg of a table');
+  assert.ok(belongs([-0.7, 0, 8.3], [0.7, 1, 9.7], { at: [0, 0, 9], high: 1 }), 'a well, broader than high');
+});
+test('directions go by the picture, and steps by the game, when the camera looks past the middle', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.inspect.bind(s.g), a = 20 * Math.PI / 180;
+  const lever = async () => (await moment(s)).inSight.find((t) => t.name === 'rusty lever');
+  assert.equal((await lever()).turn, 37);
+  s.g.inspect = () => { const v = own(), [x, y, z] = s.g.camera().ahead; return { ...v, camera: { ...s.g.camera(), ahead: [x * Math.cos(a) - z * Math.sin(a), y, z * Math.cos(a) + x * Math.sin(a)] } }; };
+  const beside = await lever(), at = (t) => t.at.map((x) => Math.round(x));
+  assert.deepEqual([beside.turn, at(beside)], [17, [3, 0, -4]]);
+  assert.equal((await act(s, 'go rusty lever')).missed, null);
+  await s.look();
+  assert.ok(Math.abs((await lever()).turn) <= 2, 'and in the end one looks at it');
+});
+test('a secret is not told by what it hides, nor by what stands on it', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g), rod = [1, 1.5, -5];
+  await s.look();
+  const k = () => s.view.pic.things.find((t) => t.name === 'iron_rod').k;
+  assert.equal(calledHere(s, k()), 'iron rod');
+  s.g.senses = () => { const t = own(); t.things.push({ name: 'trap', at: rod, high: 0.4, state: '', secret: true, can: [] }); return t; };
+  await s.look();
+  assert.equal(calledHere(s, k()), 'shapes without a name');
+  assert.ok(!JSON.stringify(await moment(s)).includes('iron rod'));
+});
+test('of two verbs on one key only the first is done, so the second is not said to be', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g);
+  let first = '';
+  s.g.senses = () => { const t = own(), lever = t.things.find((x) => x.name === 'rusty lever'); if (lever.can.length) lever.can.unshift({ verb: 'oil', action: lever.can[0].action, reach: 1.5, lacks: first }); return t; };
+  await s.look();
+  assert.match((await act(s, 'pull rusty lever')).missed, /the same key would "oil" the rusty lever instead, so it wasn't pressed/);
+  assert.equal(s.g.numbers().uses, 0);
+  // what can't be done now leaves the key to the next
+  first = 'a can';
+  assert.equal((await act(s, 'pull rusty lever')).missed, null);
+});
+test('a place that is no number is no place', async () => {
+  const s = { seen: new Map(), view: { step: 0 }, me: () => ({ at: [0, 0, 0] }), told: () => [], g: { about: { mouse: 'look', actions: [] } } };
+  for (const order of ['go .,0', 'go 1.2.3,0', 'go -,-']) await assert.rejects(act(s, order), /have not seen/, order);
+});
+test('a model is where one sees it, though its origin lies elsewhere', () => {
+  assert.deepEqual(seat([1, 0, 1], [0, 0, 0], [4, 2, 2]), [1, 0, 1]);
+  assert.deepEqual(seat([0, 0, 0], [5, 0.5, -1], [7, 2, 1]), [6, 0.5, 0]);
+});
+test('two calls at once lose nothing of each other', async () => {
+  const go = (order) => new Promise((done) => { const p = spawn(process.execPath, [path.join(REPO, 'cli/orc.mjs'), 'sense', 'both', '--do', order], { cwd: room }); let text = ''; for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { text += d; }); p.on('close', (code) => done({ code, text })); });
+  for (const { code, text } of await Promise.all([go('wait 7'), go('wait 9')])) assert.equal(code, 0, text);
+  const play = fs.readFileSync(path.join(room, 'plays/both.play'), 'utf8');
+  assert.match(play, /^wait 7$/m);
+  assert.match(play, /^wait 9$/m);
+  assert.equal(play.match(/^seed/mg).length, 1);
 });
 test('a sound that is ended in the step in which it began was not heard', async () => {
   const s = { heard: [], settle() {}, beat() {}, g: { steps: 0, heard: '', step() { this.steps += 1; }, problem: () => '' } }, hear = async (...lines) => { s.g.heard = lines.join('\n'); await Session.prototype.step.call(s, {}); };
@@ -314,7 +438,9 @@ test('--try says what each key does, and takes it back', () => {
   const { code, text } = orc('--try');
   assert.equal(code, 0, text);
   assert.match(text, /ahead +moves [\d.]+ m, 0 degrees from ahead/);
-  assert.match(text, /use +uses 0 -> 1/);
+  assert.match(text, /use +nothing that one would notice/);
+  assert.ok(!/uses/.test(text), 'a number of the game is told only with --all');
+  assert.match(orc('--try', '--all').text, /use +uses 0 -> 1/);
 });
 test('--find and --map know only what was seen', () => {
   assert.match(orc('--find', 'lever').text, /Every "lever" seen so far: 1/);
@@ -352,5 +478,5 @@ test('wrong words from a game are told, and never passed on', () => {
   assert.throws(says({ things: [{ ...thing, can: [{ verb: 'open', action: 7, reach: 1, lacks: '' }] }] }), /is action 7, and the game has 1/);
 });
 test('a file\'s name becomes a word', () => {
-  for (const [file, word] of [['birch_a_far.glb', 'birch'], ['birch_b.glb', 'birch'], ['props/old_well.glb', 'old well'], ['crate_02.glb', 'crate'], ['a.glb', 'a']]) assert.equal(plainName(file), word);
+  for (const [file, word] of [['birch_a_far.glb', 'birch'], ['birch_b.glb', 'birch'], ['props/old_well.glb', 'old well'], ['crate_02.glb', 'crate'], ['a.glb', 'a'], ['gate 1', 'gate 1'], ['gate_2', 'gate 2'], ['iron_rod', 'iron rod']]) assert.equal(plainName(file), word);
 });
