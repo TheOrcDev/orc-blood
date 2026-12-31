@@ -23,6 +23,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
+| `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
@@ -376,8 +377,39 @@ The page sees to these, and a game does nothing for them. On a phone the picture
 
 A published game that crashes, or loses the graphics card, begins again by itself from its last save, twice in a row at most. So write `save` for a longer game: without one it begins at its beginning. `orc open` stops at the first crash and says why.
 
-## Not in it
-Things that fall and stack.
+## Things that fall and stack
+
+Boxes that fall, tip, slide, bump into each other, stack and come to rest: crates, bricks, rubble, a bridge that gives way. The same on every run. `kit.heap(300)` holds at most so many bodies that move at once.
+
+```blood
+// in `start`: 12 crates in three layers, 0.6 m wide, 120 kg a cubic metre. They stand fast until they are loosened
+let h = kit.heap(300)
+let crates: Vec<u32> = []
+for k in 0..12u32 {
+    let at = kit.vec3((k % 4).to_f32() * 0.62, 0.3 + 0.6 * (k / 4).to_f32(), -6.0)
+    crates.push(h.add(at, kit.Turn {}, kit.vec3(0.6, 0.6, 0.6), 120.0))
+}
+
+// in `step`, once in each: what happens to them, then the step, then what struck what
+if struck { for c in crates { if h.free([c]) is .Some(body) { h.push(body, shot, way.times(40.0)) } } }
+h.step()
+for hit in h.hits { if hit.push > 20.0 { s.play(.Hit, kit.How { loud: (hit.push / 200.0).min(1.0), at: .Some(hit.at) }) } }
+
+// in `draw`
+for c in crates {
+    let (at, turn) = h.pose(c, p.between)
+    p.add(kit.Thing { shape: .Box, at, turn, size: kit.vec3(0.6, 0.6, 0.6), color: kit.rgb(0x9A7448), stuff: .Wood })
+}
+```
+
+- **A part is one box; a body is one or several that move as one.** `add` puts a part into the world, where it stands fast and others land on it. `free([a, b])` makes one body of them. `free([b])` later breaks `b` out again, and both keep their speed. It gives `.None` when there is no room, or when the parts don't all belong to the same body.
+- **Keep parts, not bodies:** a part's number stays, `h.parts[c].body` is its body now, and `kit.HEAP_WORLD` means that it stands fast.
+- `push` is an impulse at a place, in newton seconds: 40 give a crate of 26 kg about 1.5 m/s. `launch` sets speed and spin. `feels(part, grip, bounce)` says how much it rubs and bounces.
+- The floor is level, at y = 0; `lay_floor(.Some(-3.0))` or `.None` changes that. Walls, tables and steps are parts that are never loosened. It knows nothing of `kit.Solid`, colliders or the walker: add boxes for what they should bump into, and give the walker solids of your own where a pile blocks the way.
+- What lies still falls asleep and costs next to nothing. It wakes when something strikes it or when what it lies on moves away. `take(part)` removes one, `settle(body)` makes a sleeping body part of the world.
+- `h.hits` is for sound and dust: what struck what (`kit.HEAP_FLOOR` is the floor), where, how fast and how hard. `h.presses()` tells what weighs on what, `h.ray(from, way, most)` which part a shot meets.
+- Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
+- A slab that leans less than two degrees past its edge may fall asleep there.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. What is stiff in itself, a golem or a robot, needs none: it is models that hang on each other, see "An opponent of stone or metal" in `docs/looks.md` of the engine. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
