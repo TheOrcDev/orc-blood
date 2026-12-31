@@ -171,6 +171,14 @@ test('without a yes nothing is asked and nothing spent; with it the game may spe
   assert.deepEqual([g.calls(), voiceIn(other, { folder: mine }).ready], [4, true]);
   for (const r of [asked, done]) assert.ok(!r.all.includes(KEY));
 });
+test('a book that breaks in the middle of a trial ends it with a sentence, and gives no permission', async (t) => {
+  const mine = folder(), game = gameWith({ voice: 'neon/m' }), g = await standIn(t, () => { const p = new Purse(mine), day = p.today(), n = p.last().n; fs.writeFileSync(path.join(day, String(n + 1)), 'broken'); return chat('', 1000); });
+  keepKeys('neon', NEON, mine);
+  const r = await orc(game, mine, g.address, 'talk', 'try', '--yes');
+  assert.deepEqual([r.code, r.json.verdict, g.calls()], [1, 'fail', 1]);
+  assert.match(r.json.problems[0].what, /can't be written into your book/);
+  assert.ok(!voiceIn(game, { folder: mine }).ready);
+});
 test('several at once hold the limit of the day together', async (t) => {
   const g = await standIn(t, model()), mine = folder(), purse = new Purse(mine), limit = forecast(PRICE).usual * 2.5;
   keepKeys('neon', NEON, mine);
