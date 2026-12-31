@@ -95,8 +95,9 @@ export function cardsOf(game) {
   return { cards, problems };
 }
 
-/** Without signs that can't be seen, that begin something in a prompt, or that turn the writing direction. */
-export const tidy = (s, most) => String(s).replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>`{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, most);
+/** Without signs that can't be seen, that begin something in a prompt, or that turn the writing direction. `most` counts whole signs, as the page and the kit do:
+ *  a cut through the middle of an emoji leaves half a sign. */
+export const tidy = (s, most) => [...String(s).replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>`{}]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, most).join('');
 
 /** What a model is told: { system, said }. Only what this person may say now; what they still hide isn't in it, so nobody can talk them out of it.
  *  `past`: [{ said, answer }], what was said before. The player's words are always data, between marks. */

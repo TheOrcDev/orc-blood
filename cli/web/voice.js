@@ -40,13 +40,14 @@ export function asking(token, get = (...a) => fetch(...a), over = () => {}) {
   const voice = ({ who, id, moment, said, knows }) => {
     if (off) return { answer: () => '' };
     // the numbers of a person's questions only grow: with a smaller one the game began anew, and nobody remembers the talk before
-    const had = talks.get(who), visit = had && id > had.id ? had.visit : fresh();
-    talks.set(who, { id, visit });
+    const had = talks.get(who), goes = had && id > had.id, visit = goes ? had.visit : fresh(), unsaid = goes ? had.unsaid : undefined, now = { id, visit };
+    talks.set(who, now);
     const gone = new AbortController();
     let text;
-    get('orc-talk', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orc-talk': token }, body: JSON.stringify({ who, moment, said, knows, visit }), signal: AbortSignal.any([gone.signal, AbortSignal.timeout(LONG)]) })
+    get('orc-talk', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orc-talk': token }, body: JSON.stringify({ who, moment, said, knows, visit, id, unsaid }), signal: AbortSignal.any([gone.signal, AbortSignal.timeout(LONG)]) })
       .then((r) => r.json()).then((j) => { text = typeof j.text === 'string' ? j.text : ''; refused = j.why === 'refused' ? refused + 1 : 0; if ((OVER.includes(j.why) || refused >= REFUSED) && !off) { off = true; over(j.why); } }).catch(() => { text = ''; });
-    return { answer: () => text, stop: () => gone.abort() };
+    // Hanging up is not enough: the answer may have come already and not be said yet. So the next question tells which one was let go.
+    return { answer: () => text, stop: () => gone.abort(), letGo: () => { now.unsaid = id; } };
   };
   return Object.assign(voice, { hears: () => !off, real: true });
 }
@@ -71,7 +72,7 @@ export function readAsks(text) {
  *  began anew, is let go, and what still comes for it reaches nobody. One that still stands there after its answer was handed over is asked once more:
  *  the game began anew in that very step. After that the answers surely don't get where they belong, and `strict`, for the tools, says so. */
 export class Talks {
-  constructor(game, voice, strict = false) { this.game = game; this.voice = voice; this.strict = strict; this.open = new Map(); this.asked = new Set(); this.said = []; this.rests = new Map(); this.typing = false; }
+  constructor(game, voice, strict = false) { this.game = game; this.voice = voice; this.strict = strict; this.open = new Map(); this.asked = new Set(); this.said = []; this.rests = new Map(); this.came = new Map(); this.typing = false; }
   /** Whether anybody is there who can answer what is typed. */
   get hears() { return this.voice.hears?.() ?? true; }
   /** The player typed something for `who`: false when it can't go out now, and then it stays in the line. One question at a time: each costs money. */
@@ -83,7 +84,15 @@ export class Talks {
     return true;
   }
   /** The player left the line. */
-  leave(who) { if (isName(who)) { this.rests.delete(who); this.said = this.said.filter((s) => !s.startsWith(`typed ${who} `)); this.said.push(`left ${who}`); } }
+  leave(who) {
+    if (!isName(who)) return;
+    // The kit lets go of what was typed, and not of a ready question. It takes its question back as soon as an answer has come, and says it a little later.
+    const came = this.came.get(who);
+    for (const o of [...this.open.values(), ...(came && this.game.steps < this.rests.get(who) ? [came] : [])]) if (o.ask.who === who && o.ask.free) o.from.letGo?.();
+    this.rests.delete(who);
+    this.said = this.said.filter((s) => !s.startsWith(`typed ${who} `));
+    this.said.push(`left ${who}`);
+  }
   /** Whether an answer of this person is under way, or has just come and isn't said yet. */
   busy(who) { return this.game.steps < (this.rests.get(who) ?? 0) || [...this.open.values()].some((o) => o.ask.who === who && !o.told); }
   /** Just before a step: says who is there, and hands over what has come. */
@@ -98,6 +107,7 @@ export class Talks {
       const text = came.replace(/\s+/g, ' ').trim();
       o.told = true;
       // the kit says it when the person has drawn breath since the question, and at once if that is over: then the line is free again
+      this.came.set(o.ask.who, o);
       this.rests.set(o.ask.who, Math.max(o.begun + BREATH - 1, this.game.steps + 1));
       this.game.tell(`answer ${o.ask.who} ${o.ask.id}${text && !long(text) ? ` ${text}` : ''}`);
     }
