@@ -281,6 +281,9 @@ test "a shoulder blade that doesn't carry its leg, or glides on no back, is refu
         assert std.text.contains(said, if n == 1 { "names blade Loose" } else { "names blade Hips" })
         assert std.text.contains(said, "Upper, where that leg begins, hangs on Blade")
     }
+    // named although the back has it, as happens where the file has no blade
+    let taken = why_onto(OneBlade { back: true, blade: 2 }, raw.view_of())
+    assert std.text.contains(taken, "names blade Hips") && std.text.contains(taken, "leave out blade")
     let said = why_onto(OneBlade { back: false, blade: 0 }, raw.view_of())
     assert std.text.contains(said, "names blade Blade")
     assert std.text.contains(said, "no joint of a .Back line")
