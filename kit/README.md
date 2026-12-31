@@ -521,6 +521,10 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - What a hand holds is a thing like any other, with its own size in metres.
 - However many figures there are of one file, each of its parts, a mesh with one material, is one draw. Each figure is posed anew in every picture, so a crowd costs the processor and not only the graphics card. Small ones, lower than about 7 % of the picture, share a pose if they only play the same clip at the same moment: a far crowd costs less than half.
 
+**Marks on solids.** Try `p.decal(kit.Decal { at: kit.Vec3 {}, kind: .Footprint, size: kit.vec3(0.22, 0.25, 0.34), color: kit.rgb(0x453224) })`. The box projects onto opaque surfaces inside it. Footprints, treads and puddles fade on steep sides. Give the whole width, depth of projection and length in metres. Turn its up towards the surface normal with `turn`. Keep the depth small to avoid marking the other side of a wall. A mark still shows with the eye inside the box.
+
+Choose `.Splat`, `.Footprint`, `.Tread`, `.Scorch`, `.Crack` or `.Puddle`. Set `seed` for variation and `fade` from 1 to 0 as a mark wears away. Keep and age marks in the game. Draw at most 2048 per picture, oldest first.
+
 **Surfaces** of a thing without a file: `rough` (0 a mirror, 1 chalk), `metal`, and `glow` (1 is as bright as white in the sun, from 3 on it spills over). In a model `glow` is for its glowing parts: 0 as made, 1 twice as bright, -1 off. `casts: false` for what throws no shadow, such as a flame. `shaded: false` for what no shadow of others falls on: clouds made as a shape, for with sharp shadows on it a sea of clouds looks like snow. A coloured glow keeps its colour up to about 2; then it gets paler, as a real light does, and with 6 red is pink. 0.5 to 1 for a sign or a stone that shines, 1.4 to 2 for embers and lamps, 3 and more for what is to dazzle.
 
 **Many small round things:** a `p.ball` has 224, 960 or 2,208 triangles on low, medium and high. For a hundred apples put `kit.ball_mesh(10)` into `meshes` and draw it as `.Own(0)`: 80 triangles each.

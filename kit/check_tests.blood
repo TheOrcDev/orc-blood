@@ -211,3 +211,16 @@ test "world bars report the first bad number and drop all bad bars" {
     }
     assert p.mend(cam).contains("Bar 1") && p.bars.len() == 1 && p.mend(cam).is_empty()
 }
+
+test "a broken mark is named and leaves the other marks in order" {
+    let p = Picture.new()
+    p.decal(Decal { at: UP })
+    p.decal(Decal { at: vec3(NONE, 0.0, 0.0) })
+    p.decal(Decal { at: UP, fade: ENDLESS_FAR })
+    p.decal(Decal { at: UP, turn: Turn { w: NONE } })
+    p.decal(Decal { at: UP, size: vec3(-1.0, 1.0, 0.0) })
+    p.decal(Decal { at: RIGHT })
+    let camera = p.camera
+    let why = p.mend(camera)
+    assert why.contains("Decal 1") && p.decals.len() == 2 && p.decals[0].at == UP && p.decals[1].at == RIGHT
+}

@@ -50,6 +50,10 @@ priv fn odd_held(h: Held) -> str {
 }
 priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear)) }
 priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind)) }
+priv fn odd_decal(d: Decal) -> bool {
+    !(whole3(d.at) && whole3(d.size) && d.size.x > 0.0 && d.size.y > 0.0 && d.size.z > 0.0
+        && whole(d.turn.x) && whole(d.turn.y) && whole(d.turn.z) && whole(d.turn.w) && whole(d.fade))
+}
 priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
 priv fn odd_bar(b: WorldBar) -> bool { !(whole3(b.at) && whole(b.wide) && whole(b.high) && whole(b.full)) }
 priv fn odd_label(l: Label) -> bool { !(whole3(l.at) && whole(l.size)) }
@@ -143,6 +147,12 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         if odd_sign(s) { complain(mut why, "Sign $i in the picture stands at ${say(s.at)}, is ${s.wide} by ${s.high} m, size ${s.size} and glow ${s.glow}. $WHY") }
     }
     p.signs.retain { s => !odd_sign(s) }
+    for i in 0..p.decals.len() {
+        if odd_decal(p.decals[i]) {
+            complain(mut why, "Decal $i needs a finite place, turn, size and fade and three positive sizes.")
+        }
+    }
+    p.decals.retain { d => !odd_decal(d) }
     for i in 0..p.labels.len() {
         let l = p.labels[i]
         if odd_label(l) { complain(mut why, "Label $i in the picture stands at ${say(l.at)} with size ${l.size}. $WHY") }

@@ -1,0 +1,66 @@
+/// Marks laid on the opaque picture before water, glass and sparks.
+namespace plain
+
+priv const DECAL_SHADER: u32 = 250
+priv const DECAL_PIPELINE: u32 = 251
+priv const DECALS: u32 = 252
+priv const DECAL_BYTES: u32 = 128
+priv const MOST_DECALS: u64 = 2048
+
+/// Nothing to allocate or compile until the first mark.
+priv fn Painter.prepare_decals(mut p: Painter) {
+    p.decal_room = true
+    p.out.shader(DECAL_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$DECAL_WGSL")
+    let box_slot = render.VertexSlot { stride: DECAL_BYTES, per_instance: true, attrs: [
+        (0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4),
+        (4, 64, .F32x4), (5, 80, .F32x4), (6, 96, .F32x4), (7, 112, .F32x4)] }
+    p.out.pipeline(DECAL_PIPELINE, render.Pipeline { shader: DECAL_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], slots: [box_slot], targets: [.Rgba16Float], cull: 2, blend: 1 })
+    p.out.buffer(DECALS, MOST_DECALS * DECAL_BYTES.to_u64(), render.VERTEX)
+}
+
+/// Three full edges to draw the box, three reciprocal axes to put the depth sample back inside it.
+/// Keep both halves of the seed exact in floats.
+fn decal_bytes(mut b: std.bytes.Bytes, d: kit.Decal, eye: kit.Vec3) -> bool {
+    let turn = d.turn.tidy()
+    let x = turn.apply(kit.RIGHT)
+    let y = turn.apply(kit.UP)
+    let z = turn.apply(kit.vec3(0.0, 0.0, 1.0))
+    let at = d.at.minus(eye)
+    let color = d.color.light()
+    let kind: f32 = match d.kind { .Splat => 0.0, .Footprint => 1.0, .Tread => 2.0, .Scorch => 3.0, .Crack => 4.0, .Puddle => 5.0 }
+    let s = d.size
+    if !(s.x > 0.0 && s.y > 0.0 && s.z > 0.0) { return false }
+    put(mut b, [
+        at.x, at.y, at.z, kind,
+        x.x * s.x, x.y * s.x, x.z * s.x, (d.seed & 65535).to_f32(),
+        y.x * s.y, y.y * s.y, y.z * s.y, (d.seed >> 16).to_f32(),
+        z.x * s.z, z.y * s.z, z.z * s.z, 0.0,
+        x.x / s.x, x.y / s.x, x.z / s.x, 0.0,
+        y.x / s.y, y.y / s.y, y.z / s.y, 0.0,
+        z.x / s.z, z.y / s.z, z.z / s.z, 0.0,
+        color.x, color.y, color.z, d.fade.clamp(0.0, 1.0),
+    ])
+}
+
+fn Painter.paint_decals(mut p: Painter, picture: kit.Picture) {
+    if picture.decals.is_empty() { return }
+    let count = std.num.min(picture.decals.len(), MOST_DECALS)
+    if count < picture.decals.len() { p.says("More than $MOST_DECALS marks in the picture. Leave out the oldest or farthest decals.") }
+    let b = std.bytes.Bytes.with_capacity(count * DECAL_BYTES.to_u64())
+    for i in 0..count {
+        if !decal_bytes(mut b, picture.decals[i], picture.camera.at) {
+            p.says("Decal $i needs finite numbers and three positive sizes.")
+            return
+        }
+    }
+    if !p.decal_room { p.prepare_decals() }
+    p.out.write_buffer(DECALS, 0, b.view_of())
+    p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
+    p.out.use_pipeline(DECAL_PIPELINE)
+    p.out.use_group(0, FRAME_GROUP)
+    p.out.use_group(1, p.light.group())
+    p.out.use_group(2, DEPTH_GROUP)
+    p.out.vertices(0, DECALS, 0)
+    p.out.draw(36, count.to_u32(), 0, 0)
+    p.out.end_pass()
+}
