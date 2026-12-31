@@ -201,7 +201,7 @@ turns.push(.Body(x, 0.0, z))
 
 ### A file with a skeleton of its own: orc move
 
-A `.glb` that already has a skeleton (such as a person made elsewhere) gets its movements from the same `figure` function, in `impl carve.Moves` instead of `Shape`, with `joints` from the file in place of `points`. Keep the downloaded original outside `assets/` — for example `art/source/Fox.glb`, separate from the generated `assets/fox.glb`. Run `orc model art/source/Fox.glb` first to see its joint names and compare its reported height (in the file's own units) against expected metres (`kit.actor`'s `tall` only sizes playback; `orc move` needs a metre-scale source before writing gaits or raising `.Go` speed), then write `models/NAME.blood` and run `orc move fox --onto art/source/Fox.glb`. Separate example with `NAME` = `hero` (`orc move hero --onto art/source/Hero.glb`):
+A `.glb` that already has a skeleton (such as a person made elsewhere; one without is [below](#a-still-file-from-a-glb-without-a-skeleton-to-a-walk)) gets its movements from the same `figure` function, in `impl carve.Moves` instead of `Shape`, with `joints` from the file in place of `points`. Keep the downloaded original outside `assets/` — for example `art/source/Fox.glb`, separate from the generated `assets/fox.glb`. Run `orc model art/source/Fox.glb` first to see its joint names and compare its reported height (in the file's own units) against expected metres (`kit.actor`'s `tall` only sizes playback; `orc move` needs a metre-scale source before writing gaits or raising `.Go` speed), then write `models/NAME.blood` and run `orc move fox --onto art/source/Fox.glb`. Separate example with `NAME` = `hero` (`orc move hero --onto art/source/Hero.glb`):
 
 ```blood move
 namespace models
@@ -227,6 +227,45 @@ impl carve.Moves for Hero {
 - `orc move` reads `FILE.glb` once itself, checks its bounds and tree, writes only `assets/NAME.glb` (never over `FILE.glb`), keeps the file's own animations (replacing any of the same name and saying so), keeps what `asset` says of copyright, author and licence (`copyright`, `extras`, `extensions`), tells the `stride` line for the game also for figures with no feet, and runs `orc model` with the movement checks on the new file. Name the finished figure in `fn figures() -> Vec<str>`, create it with `kit.actor(..)`, step it, and draw it with `p.actor(..)` (`kit/README.md`, "Figures") — `.model(..)` leaves it standing stiff.
 - The file has to be in metres and to look to +z, as it stands in the scene: an armature scaled by 0.01 is all right. Compare the height `orc model` reports (in the file's own units) against expected metres before increasing `.Go` speed: a wrong scale can make `orc move` reject a speed meant for metres. One that is stretched unevenly above its joints, 1.15, 1, 1.15 for example, is refused, for its feet would slide: apply the scale in the program that made it. Affine node matrices (such as a uniform Z-up rotation) are converted to translation, rotation and scale before animating; a matrix combined with translation/rotation/scale, slant/shear, perspective, singular/tiny or invalid values is refused.
 - It runs `models/` with the same limits as `orc make`: no files, programs or network, and no names from `FILE.glb` ever enter program text. Still, don't call it in a game you don't trust.
+
+### A still file: from a `.glb` without a skeleton to a walk
+
+A model that only stands there gets its skeleton, its skin weights and its movements from one file, and no other program is needed. The lines are those of `orc make`, with `points`.
+
+1. **See where its body is.** `orc move wolf --onto art/source/wolf.glb`, with no `models/wolf.blood` yet, moves nothing and says so. It draws `.orc/see/points-wolf.png`: the model from its side, from the front and from above, over a grid with numbers.
+2. **Say how it stands**, if that isn't right: `faces` is where its front looks in the file (`"+z"`, `"-z"`, `"+x"` or `"-x"`), `tall` how many metres high it is to be. orc turns it, makes it larger or smaller evenly and stands it on the ground. **The points are metres after that**, so settle these two first, run `orc move` once more and read the points from the new picture. Whoever changes one of them later has to find all points anew.
+3. **Write the lines** and run the same command. The picture now shows every joint with a number, and orc lists their names and places. Points belong in the middle of the body, not on its skin; orc names those that lie outside, and refuses the figure when most of them do. Correct and run it again until each sits where the animal bends.
+4. **Look at the clip sheet**, not only at the verdict: orc can miss a torn skin.
+
+```blood still
+namespace models
+@derive(Copy)
+pub struct Wolf {}
+impl carve.Moves for Wolf {
+    fn still(f: Self) -> carve.Still { carve.Still { tall: 0.85, faces: "+x" } }
+    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {
+        lines: [
+            carve.Line { name: "back", does: .Back, points: [(0.0, 0.62, -0.38), (0.0, 0.65, -0.12), (0.0, 0.63, 0.14), (0.0, 0.60, 0.34)] },
+            carve.Line { name: "neck", does: .Neck, points: [(0.0, 0.66, 0.42), (0.0, 0.76, 0.56), (0.0, 0.73, 0.74)] },
+            carve.Line { name: "hind", does: .Leg, both: true, points: [(0.09, 0.60, -0.38), (0.09, 0.40, -0.28), (0.09, 0.22, -0.46), (0.09, 0.03, -0.38)] },
+            carve.Line { name: "front", does: .Leg, both: true, points: [(0.09, 0.55, 0.32), (0.09, 0.36, 0.26), (0.09, 0.14, 0.31), (0.09, 0.03, 0.33)] },
+            carve.Line { name: "tail", does: .Follow, points: [(0.0, 0.62, -0.46), (0.0, 0.52, -0.58), (0.0, 0.38, -0.66), (0.0, 0.26, -0.70)] },
+        ]
+        moves: [.Rest("Idle"), .Go("Walk", .Walk, 0.9), .Go("Trot", .Trot, 2.0)]
+    }) }
+}
+```
+
+- **Four legs:** front and hind ones are all `.Leg`, four points each. Hind: hip, knee, heel, ball of the paw. Front: shoulder, elbow, wrist, ball of the paw. orc adds the shoulder blades. **Two legs:** `.Leg` for hip, knee, ankle and ball of the foot, `.Arm` for shoulder, elbow and wrist, and a `.Back` that stands upright.
+- **Knees and elbows bent**, as the bones are, also where the leg looks straight: a leg drawn as a straight stick makes the body crouch deeper for the same step.
+- `both: true` writes the other side as well, for a body that is alike left and right. One that stands with a paw ahead gets a line for each leg.
+- The joints are called as in `orc make`: `hips`, `back.1`, `chest`, `neck.1`, `head`, `hind.L.upper`, `.lower`, `.heel`, `.foot`, `tail.1`. Use those in `.Turn`, in keys and in `pose`.
+- `thick` can be left out: orc measures how broad each part is. Give it, in metres, where one part takes skin from another: more for the part that should have it. `zone` is only for shapes that orc carves.
+- **How fast, on four legs:** a calm walk goes about as many metres a second as the square root of the height of its hips in metres, for a cat of 0.24 m some 0.5, and a trot a good twice that. People walk at about 1.3.
+- Several parts in one file are fine. What no joint sees from inside, such as an eye or a buckle, goes stiffly with the skin beside it, and orc says how many such pieces there are.
+- A skin with a hole is fine, such as one without eyeballs or with an open neck, and orc says how wide it is. A closed one does better: orc knows then what is inside, and a leg takes no skin across a gap.
+- It should stand on all its feet, legs a little apart, with nothing grown together that is to move apart: arms away from the body, mouth shut. A model in the middle of a stride keeps that stride in every movement.
+- Movements that the file had without a skeleton are left out, and orc says so. Shapes to blend in (morph targets) stay.
 
 ### Movements by hand
 
