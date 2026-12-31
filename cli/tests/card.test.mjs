@@ -158,6 +158,18 @@ test('without a card the page says what it found, has a button, and comes back o
   }));
 });
 
+test('a game that is drawn in software beside a card says that it is slow, and why', async () => {
+  for (const [name, slow] of [['ANGLE (AMD, AMD Radeon 610M (radeonsi), OpenGL 4.6)', true], [null, false]]) {
+    const page = await browser.newPage();
+    await page.addInitScript(webGl, name);
+    await page.goto(o.url);
+    assert.ok(await begun(page));
+    assert.equal(await page.locator('#again').count(), slow ? 1 : 0);
+    if (slow) assert.match(await page.locator('#again').innerText(), /without the graphics card, so it is slow.*close the browser completely/);
+    await page.close();
+  }
+});
+
 test('orc open tells whoever makes the game, and offers the window without opening it', async () => {
   // The pages before have said it; each reason stands there once.
   assert.ok(await until(() => /it sees the graphics card \(AMD Radeon 610M\)/.test(o.said())), o.said());

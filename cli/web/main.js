@@ -375,14 +375,14 @@ function covered(name) {
   return { ...cover, end: () => { clearInterval(moves); cover.end(); } };
 }
 /** One sentence over the game, for a few seconds. */
-function told(text) {
+function told(text, long = 5000) {
   document.querySelector('#again')?.remove();
   const e = document.createElement('div');
   e.id = 'again';
   e.setAttribute('role', 'status');
   e.textContent = text;
   stopped.before(e);
-  setTimeout(() => e.remove(), 5000);
+  setTimeout(() => e.remove(), long);
 }
 const SOON = 400;       // milliseconds that a game stands still for a file before it says so
 const REST = 10000;      // milliseconds without a job after which the workers end
@@ -831,7 +831,9 @@ function live(o, cover, again = false) {
     cover.end();
     settings.show();
     if (!again && guest !== null) told('You are looking at somebody’s progress. Nothing of it is kept.');
-    if (again) told(keeper?.loaded ? 'The game had stopped. It goes on from your last save.' : 'The game had stopped and has begun again.');
+    // After some crashes Chrome lets a page draw in software only, although WebGL still has the card. On a computer without one that is as it should be.
+    if (o.card.fallback && lookedFor().seen === 'held') told('Your browser draws this game without the graphics card, so it is slow. After a crash it helps to close the browser completely and open it again.', 12000);
+    else if (again) told(keeper?.loaded ? 'The game had stopped. It goes on from your last save.' : 'The game had stopped and has begun again.');
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
     release();
