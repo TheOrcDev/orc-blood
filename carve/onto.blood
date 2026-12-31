@@ -93,8 +93,13 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
             let found_b: Option<u64> = .None
             for si in 0..sk.names.len() { if sk.names[si] == l.blade { found_b = .Some(si) ; break } }
             let .Some(bi) = found_b else { fail beyond("its line ${l.name} names blade ${l.blade}, which is not in the file. It has: ${join_names(sk.names.view_of())}") }
-            // most files have no joint of their own for it, and then it is often the chest that is named here
-            if used[bi] || (c.lines.any { o => o.joints.any { j => j == l.blade } }) { fail beyond("its line ${l.name} names blade ${l.blade}, and another line has that joint already: if the file has no ${blade_of(l.does)} between the back and the limb, leave out blade") }
+            let holder = ""
+            for o in c.lines { if (o.joints.any { j => j == l.blade }) { holder = o.name.clone() ; break } }
+            let bone = blade_of(l.does)
+            if holder == l.name { fail beyond("its line ${l.name} names blade ${l.blade}, which is one of its own joints, too: take it out of joints if it is the $bone, or leave out blade") }
+            // most files have no such bone, and then it is often the chest that is named here
+            if holder != "" { fail beyond("its line ${l.name} names blade ${l.blade}, which is already a joint of its line $holder: if the file has no $bone between the back and the limb, leave out blade") }
+            if used[bi] { fail beyond("its line ${l.name} names blade ${l.blade}, and another line names it as blade, too: each limb has a $bone of its own") }
             used[bi] = true
             b_idx = .Some(bi)
         }
