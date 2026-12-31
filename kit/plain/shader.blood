@@ -706,7 +706,7 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm
   out.within = corner * long;
   out.half_size = long * 0.5;
-  out.kind = vec4u(SKIN, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u, warmth << 16u);
+  out.kind = vec4u(SKIN, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u, warmth << 2u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -880,10 +880,10 @@ fn heat_colour(t: f32) -> vec3f {
   }
   if (any(frame.filter_a > vec4f(0.0))) { rgb = filtered(rgb, off, p.at.xy); }
   var s = on_screen(clamp(rgb, vec3f(0.0), vec3f(1.0)));
-  if (frame.beams.w > 0.0) {
+  if (frame.thermal.x > 0.0) {
     let heat = clamp(textureSampleLevel(light, smooth_, uv, 0.0).a - 1.0, 0.0, 1.0);
     let luma = dot(s, vec3f(0.299, 0.587, 0.114));
-    s = mix(s, heat_colour(luma * 0.18 + heat * 0.82), frame.beams.w);
+    s = mix(s, heat_colour(luma * 0.18 + heat * 0.82), frame.thermal.x);
   }
   // half a step of the screen's 256, in a fixed pattern, or wide skies show bands
   let at = vec2u(p.at.xy);
@@ -975,7 +975,7 @@ struct Frame {
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)
   laid: array<vec4f, 16>,
-  // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks (beams.wgsl), then the share of thermal vision
+  // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks (beams.wgsl)
   beams: vec4f,
   // point to keep in sight, relative to the eye, and radius there (zero when off). Negative radius gives a screen camera's offset
   see: vec4f,
@@ -991,6 +991,8 @@ struct Frame {
   filter_a: vec4f,
   filter_b: vec4f,
   filter_c: vec4f,
+  // Share of thermal vision in x.
+  thermal: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -2395,7 +2397,7 @@ struct Point {
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, 32 when unshaded, 64 when it opens, and its sway from 128 on (thing_bytes in plain.blood)
-  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), (u32(surface.z) >> 2u) & 1023u, ((u32(surface.w) >> 5u) & 3u) | (warmth << 16u));
+  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), (u32(surface.z) >> 2u) & 1023u, ((u32(surface.w) >> 5u) & 3u) | (warmth << 2u));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -2746,7 +2748,7 @@ fn light_at(p: Point) -> vec4f {
   // brighter than this the card has no number for
   // LIGHT is floating point. The part above one in opaque alpha carries heat to the finish.
   var alpha = 1.0;
-  if (frame.beams.w > 0.0) { alpha += f32((p.kind.w >> 16u) & 255u) / 255.0; }
+  if (frame.thermal.x > 0.0) { alpha += f32((p.kind.w >> 2u) & 255u) / 255.0; }
   return vec4f(min(in_haze(c + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), alpha);
 }
 "#

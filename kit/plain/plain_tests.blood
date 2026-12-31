@@ -1718,6 +1718,9 @@ test "only a marked thing and the parts of a marked actor show through walls" {
         let all = s.shows(move q)
         let in_pass = false
         let look = of_id(all, LOOKS)
+        let frame = of_id(all, FRAME)
+        assert frame.len() == 3 + FRAME_BYTES / 4
+        assert std.f32.from_bits(frame[frame.len() - 4]) == (if marked { 0.75f32 } else { 0.0 })
         let red = std.f32.from_bits(look[3 + 4])
         assert red >= (if marked { 510.0f32 } else { 0.0 }) && red <= (if marked { 511.0f32 } else { 1.0 })
         let (pipe, setups, balls, bodies) = (0u32, 0u32, 0u32, 0u32)
@@ -1775,8 +1778,10 @@ test "a marked thing keeps its heat beside wear, decals and a live screen" {
     }
     assert made.contains(XRAY) && made.contains(WEAR_PIPELINES) && made.contains(DECAL_PIPELINE)
     assert made.contains(SCREEN_PIPELINE) && p.wrong.is_empty()
-    // The fourth component of beams comes just before the sight line.
-    assert std.f32.from_bits(of_id(all, FRAME)[3 + 331]) == 1.0
+    // Heat has its own last row. It must leave the beam flag alone.
+    let frame = of_id(all, FRAME)
+    assert frame[3 + 331] == 0
+    assert std.f32.from_bits(frame[frame.len() - 4]) == 1.0
     let data = of_id(all, THINGS)
     assert std.f32.from_bits(data[3 + 12]) <= 1.0
     assert std.f32.from_bits(data[3 + 20 + 12]) >= 510.0

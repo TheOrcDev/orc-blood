@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1712
+priv const FRAME_BYTES: u64 = 1728
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -733,9 +733,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     let _ = put(mut frame, p.laid_floats(picture.pictured))
     let beams = has_beams(picture)
     p.fit_beams(beams)
-    let air = beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level })
-    air[3] = picture.thermal.clamp(0.0, 1.0)
-    let _ = put(mut frame, air)
+    let _ = put(mut frame, beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level }))
     let focus = opening(picture)
     let _ = put(mut frame, focus)
     let _ = put(mut frame, wind_floats(picture))
@@ -752,6 +750,8 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     } else {
         for _ in 0..12 { frame.push_u32_le(0) }
     }
+    let heat = if picture.thermal.is_finite() { picture.thermal.clamp(0.0, 1.0) } else { 0.0 }
+    let _ = put(mut frame, [heat, 0.0, 0.0, 0.0])
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 

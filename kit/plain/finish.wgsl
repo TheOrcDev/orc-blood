@@ -117,10 +117,10 @@ fn heat_colour(t: f32) -> vec3f {
   }
   if (any(frame.filter_a > vec4f(0.0))) { rgb = filtered(rgb, off, p.at.xy); }
   var s = on_screen(clamp(rgb, vec3f(0.0), vec3f(1.0)));
-  if (frame.beams.w > 0.0) {
+  if (frame.thermal.x > 0.0) {
     let heat = clamp(textureSampleLevel(light, smooth_, uv, 0.0).a - 1.0, 0.0, 1.0);
     let luma = dot(s, vec3f(0.299, 0.587, 0.114));
-    s = mix(s, heat_colour(luma * 0.18 + heat * 0.82), frame.beams.w);
+    s = mix(s, heat_colour(luma * 0.18 + heat * 0.82), frame.thermal.x);
   }
   // half a step of the screen's 256, in a fixed pattern, or wide skies show bands
   let at = vec2u(p.at.xy);

@@ -96,7 +96,7 @@ struct Point {
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
   // surface.w: what it is made of, 0 to 31, 32 when unshaded, 64 when it opens, and its sway from 128 on (thing_bytes in plain.blood)
-  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), (u32(surface.z) >> 2u) & 1023u, ((u32(surface.w) >> 5u) & 3u) | (warmth << 16u));
+  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), (u32(surface.z) >> 2u) & 1023u, ((u32(surface.w) >> 5u) & 3u) | (warmth << 2u));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -447,6 +447,6 @@ fn light_at(p: Point) -> vec4f {
   // brighter than this the card has no number for
   // LIGHT is floating point. The part above one in opaque alpha carries heat to the finish.
   var alpha = 1.0;
-  if (frame.beams.w > 0.0) { alpha += f32((p.kind.w >> 16u) & 255u) / 255.0; }
+  if (frame.thermal.x > 0.0) { alpha += f32((p.kind.w >> 2u) & 255u) / 255.0; }
   return vec4f(min(in_haze(c + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), alpha);
 }
