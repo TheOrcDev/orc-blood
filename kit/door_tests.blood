@@ -189,6 +189,32 @@ test "a door that is used while it moves turns round" {
     t_later(mut d, 60, [])
     assert t_state(d) == "open"
 }
+test "a door that falls shut opens again on its own side, from whichever side it is used" {
+    for (first, then) in [(1.5f32, 1.5f32), (1.5, -1.5), (-1.5, 1.5), (-1.5, -1.5)] {
+        let d = t_door()
+        let _ = d.use_by(vec3(0.6, 0.0, first), false)
+        t_later(mut d, 60, [])
+        let side = d.angle > 0.0
+        assert d.use_by(vec3(0.6, 0.0, first), false) == .Shuts
+        t_later(mut d, 10, [])
+        assert d.use_by(vec3(0.6, 0.0, then), false) == .Opens
+        for _ in 0..60u32 { let was = d.angle.abs() ; t_later(mut d, 1, []) ; assert d.angle.abs() >= was && (d.angle > 0.0) == side }
+        assert t_state(d) == "open"
+    }
+}
+test "a wide door that is kicked doesn't jump over anybody, and flies on when they are gone" {
+    let d = hinge_door(Vec3 {}, 4.0, 2.2, 0.06, 0.0)
+    // 9.5 degrees along its way, and one step of the kick is 19
+    let there = walker(vec3(3.550116, 0.0, -0.597226))
+    assert d.force_open(vec3(0.6, 0.0, 1.0), 20.0, 0.0)
+    for _ in 0..90u32 {
+        let _ = d.step_by([there])
+        assert d.angle >= 0.0 && d.angle < 0.1668 && d.solid().nearest(there.body().middle).far >= there.radius
+    }
+    assert d.held && t_state(d) == "blocked"
+    for _ in 0..90u32 { let _ = d.step_by([]) }
+    assert !d.held && d.angle > 0.5
+}
 test "a door never goes through anybody: it waits, and goes on when they are gone" {
     for in_way in [vec3(0.6, 0.0, 0.0), vec3(1.0, 0.0, -0.3), vec3(0.4, 0.0, 0.2)] {
         let d = t_door()

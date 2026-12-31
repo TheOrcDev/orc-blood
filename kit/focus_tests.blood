@@ -106,6 +106,21 @@ test "a hero seen from outside means what stands before them, however low it lie
     f.look(low, Vec3 {}, t_look(1.0, 0.0), [])
     assert f.on().is_none()
 }
+test "the hint is a sentence that one would say, and never longer than asked" {
+    let f = focus()
+    for (verb, says) in [("talk", "talk to baker"), ("listen", "listen to baker"), ("look", "look at baker"), ("wake", "wake baker")] {
+        f.look([sensed("baker", vec3(0.0, 0.0, -1.0), 1.7).can(verb, T_USE, 1.6)], Vec3 {}, t_look(0.0, 0.0), [])
+        let .Some(m) = f.on() else { assert false ; return }
+        assert m.words(24) == says && m.words(6) == verb && m.words(3).char_count() == 3 && m.words(0).is_empty()
+    }
+    let crate = sensed("crate", vec3(0.0, 0.0, -1.0), 1.7).cannot("take", T_USE, 1.6, "a spare inventory slot")
+    for (state, short) in [("", "not now"), ("shut", "shut"), ("nailed down and frozen over", "not now")] {
+        f.look([crate.clone().is_now(state)], Vec3 {}, t_look(0.0, 0.0), [])
+        let .Some(m) = f.on() else { assert false ; return }
+        assert m.words(40) == "needs a spare inventory slot" && m.words(24) == short
+        for most in 0..40u64 { assert m.words(most).char_count() <= most }
+    }
+}
 test "a narrow view means less" {
     let jar = [t_thing("jar", 0.0, -1.5)]
     for (wide, seen) in [(0.6f32, true), (0.2, false)] {
