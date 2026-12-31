@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
+
 ### Mended
 
 - Empty-hand walk and run on two legs swing the upper arms further, so they no longer hang when the same-side leg steps ahead, and the chest rolls a little more against the hips.
