@@ -16,6 +16,10 @@ For those who change the engine: whoever changes something that a game notices w
 - `Picture.arc` draws a bolt between two points with up to four forks. It changes more slowly in calm pictures.
 - `Shots.step_looking` lets the player look around within a shot. `Shots.chase` tracks a moving subject until the game takes the camera back.
 
+### Mended
+
+- `orc make` and `orc move` say so when a hand that slides along what it holds, such as the shaft of a hammer in a fast blow, leaves it between two moments of the clip. Before, only a hand that held on at one place was looked at.
+
 ## 0.9.0 (2026-12-31)
 
 ### Breaks
