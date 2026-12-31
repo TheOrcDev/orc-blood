@@ -33,11 +33,12 @@ test "ballistics scales look with the lens and gives back all the sway" {
     a.sway = 0.0
     let (x, y) = (0.0f32, 0.0f32)
     for i in 0..90u32 {
-        let held = i >= 40
+        let held = i >= 40 && i < 65
         let (dx, dy) = b.step(i < 80, held, 0.0, 0.0)
         x += dx
         y += dy
-        let limit = if held { b.sway * b.steady_scale } else { b.sway }
+        if i >= 10 && i < 80 { assert dx.abs() < 0.002 && dy.abs() < 0.002 }
+        let limit = if held && i >= 49 { b.sway * b.steady_scale } else { b.sway }
         assert x.abs() <= limit + 0.000001 && y.abs() <= limit * 0.5 + 0.000001
         if i == 9 { assert b.zoom == 1.0 && b.lens == 16.0 }
         if i == 39 { assert x.abs() > b.sway * 0.5 }
@@ -59,8 +60,10 @@ test "ballistics handles bad numbers and the last step of life" {
     q.life = 0
     assert q.step(UP, []).is_none() && !q.alive && q.life == 0
     let s = kit.scope(std.f32.INFINITY, std.f32.NAN)
+    s.sway = 3.0e38
     s.zoom = std.f32.NAN
     s.steady_scale = std.f32.INFINITY
     let (dx, dy) = s.step(true, false, std.f32.NAN, std.f32.INFINITY)
     assert dx.is_finite() && dy.is_finite() && s.lens.is_finite()
+    assert dx.abs() < 0.5 && dy.abs() < 0.5
 }

@@ -68,6 +68,7 @@ pub struct Scope {
     pub sway: f32 = 0.012
     pub steady_scale: f32 = 0.12
     priv phase: f32 = 0.0
+    priv breath: f32 = 0.0
     priv prev_off_x: f32 = 0.0
     priv prev_off_y: f32 = 0.0
 }
@@ -90,9 +91,11 @@ pub fn Scope.step(mut s: Scope, aiming: bool, steady: bool, look_x: f32, look_y:
     s.lens = s.hip_lens + (s.zoom_lens - s.hip_lens) * Ease.Smooth.at(s.zoom)
     let scale = (degrees(s.lens) * 0.5).tan() / (degrees(s.hip_lens) * 0.5).tan()
     s.phase = std.f32.rem_euclid(s.phase + STEP * 1.4, std.f32.TAU * 2.0)
-    let sway = if s.sway.is_finite() { s.sway.max(0.0) } else { 0.0 }
-    let hold = if steady && s.steady_scale.is_finite() { s.steady_scale.clamp(0.0, 1.0) } else { 1.0 }
-    let amp = sway * s.zoom * hold
+    let sway = if s.sway.is_finite() { s.sway.clamp(0.0, 0.5) } else { 0.0 }
+    // Ease both ends of the hold, or the sight jumps just when the player wants to fire.
+    s.breath = if steady { (s.breath + 6.0 * STEP).min(1.0) } else { (s.breath - 6.0 * STEP).max(0.0) }
+    let scale_at_rest = if s.steady_scale.is_finite() { s.steady_scale.clamp(0.0, 1.0) } else { 1.0 }
+    let amp = sway * s.zoom * (1.0 - s.breath * (1.0 - scale_at_rest))
     let (x, y) = (s.phase.sin() * amp, (s.phase * 2.0).sin() * 0.5 * amp)
     let dx = if look_x.is_finite() { look_x * scale } else { 0.0 }
     let dy = if look_y.is_finite() { look_y * scale } else { 0.0 }

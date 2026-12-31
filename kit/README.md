@@ -449,7 +449,7 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 
 ## Flight and zoom
 
-Use `kit.scope(70.0, 16.0)` for a lens that narrows over ten steps. Pass the result of `breath.step(hold)` as `steady`. Aim from the eyes after they move.
+Use `kit.scope(70.0, 16.0)` for a lens that narrows over ten steps. Pass the result of `breath.step(hold)` as `steady`. The sway settles and returns over ten steps. Aim from the eyes after they move.
 
 ```blood
 let (x, y) = sight.step(aiming, steady, i.now.look_x, i.now.look_y)
