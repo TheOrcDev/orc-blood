@@ -38,6 +38,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `orc make` and `orc move` say so when a hand that slides along what it holds, such as the shaft of a hammer in a fast blow, leaves it between two moments of the clip. Before, only a hand that held on at one place was looked at.
 
+### Mended
+
+- `orc` works in a folder on a disk that has no hard links, such as an exFAT drive. Before, every command that builds stopped there with `EISDIR: illegal operation on a directory, link`.
+
 ## 0.9.0 (2026-12-31)
 
 ### Breaks

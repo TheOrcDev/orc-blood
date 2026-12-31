@@ -86,8 +86,9 @@ test('doctor on a computer without Git: said with the way to get it, and the res
 });
 
 const waiter = `import { inLine } from ${importable(path.join(CLI, 'lib/line.mjs'))}; import fs from 'node:fs'; import { setTimeout as wait } from 'node:timers/promises';
-const [, folder, name, ms] = process.argv; await inLine(folder, name, async () => { fs.appendFileSync(folder + '/log', '(' ); await wait(+ms); fs.appendFileSync(folder + '/log', ')'); });`;
-const run = (folder, name, ms) => { const c = spawn(process.execPath, ['--input-type=module', '-e', waiter, folder, name, String(ms)], { ...APART, stdio: ['ignore', 'ignore', 'pipe'] }); c.err = ''; c.stderr.on('data', (d) => { c.err += d; }); c.over = new Promise((r) => c.on('close', r)); return c; };
+const [, folder, name, ms, code] = process.argv; if (code) fs.linkSync = () => { throw Object.assign(new Error('no links here'), { code }); };
+await inLine(folder, name, async () => { fs.appendFileSync(folder + '/log', '(' ); await wait(+ms); fs.appendFileSync(folder + '/log', ')'); });`;
+const run = (folder, name, ms, code = '') => { const c = spawn(process.execPath, ['--input-type=module', '-e', waiter, folder, name, String(ms), code], { ...APART, stdio: ['ignore', 'ignore', 'pipe'] }); c.err = ''; c.stderr.on('data', (d) => { c.err += d; }); c.over = new Promise((r) => c.on('close', r)); return c; };
 
 test('what to run is called as one calls it here: without an installed orc, node and the file', () => {
   const home = temp(), env = { ...process.env, ORC_HOME: home, PATH: home }, text = orc(['doctor'], { env }).stdout, short = JSON.parse(orc(['doctor', '--json'], { env }).stdout);
@@ -127,6 +128,21 @@ test('the line: an empty file and many dead ones hold nobody up, and still one a
   assert.equal(fs.readFileSync(path.join(folder, 'log'), 'utf8'), '()()()()()');
   assert.deepEqual(fs.readdirSync(line), []);
   fs.rmSync(folder, { recursive: true });
+});
+
+test('the line: a disk without links, such as exFAT, takes many at once, a killed one and empty files, and still one at a time', async () => {
+  for (const code of ['EISDIR', 'EPERM']) {
+    const folder = temp(), line = path.join(folder, '.orc/line'), dead = spawnSync(process.execPath, ['-e', '']).pid;
+    fs.mkdirSync(line, { recursive: true });
+    for (const [f, t] of [['works', ''], ['1', ''], ['2', `${dead} 2 gone`], ['clears', `${dead} 0.5`]]) fs.writeFileSync(path.join(line, f), t);
+    // On Windows a refusal is tried again for five seconds, and there it is EISDIR that a disk without links says.
+    if (WINDOWS && code === 'EPERM') { fs.rmSync(folder, { recursive: true }); continue; }
+    const all = Array.from({ length: 8 }, (_, i) => run(folder, `job ${i}`, 30, code));
+    assert.deepEqual(await Promise.all(all.map((c) => c.over)), Array(8).fill(0), all.map((c) => c.err).join(''));
+    assert.equal(fs.readFileSync(path.join(folder, 'log'), 'utf8'), '()'.repeat(8));
+    assert.deepEqual(fs.readdirSync(line), []);
+    fs.rmSync(folder, { recursive: true });
+  }
 });
 
 test('the line: ended from outside it leaves, with the code everybody expects', async () => {
