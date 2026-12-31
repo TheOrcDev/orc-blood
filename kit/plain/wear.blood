@@ -42,7 +42,13 @@ priv const WEAR_HIGH: str = r#"  let wear = wears[p.wear];
   let to_eye = -normalize(p.place);
   let even_n = normalize(p.normal);
   let even_side = vec3f(dot(even_n, p.side_x), dot(even_n, p.side_y), dot(even_n, p.side_z));
-  let worn = worn_by(wear, select(p.kind.y, u32(wear.what.x), wear.what.x > 0.0), p.within, even_side, up_here, vec3f(dot(to_eye, p.side_x), dot(to_eye, p.side_y), dot(to_eye, p.side_z)), long, p.surface.y * more.b, 1.0 - more.r, near, fine, frame.right.w > 0.0, frame.more.w);
+  // how much of an edge it is. The softened normal leans away from the triangle's own towards each edge, evenly over all triangles of a flat
+  // side; and where it turns within millimetres it is one in any case
+  let bend = length(vec2f(length(dpdx(even_side)), length(dpdy(even_side)))) / max(length(vec2f(length(within_right), length(within_down))), 1e-6);
+  let leans = 1.0 - abs(dot(normalize(cross(across, down) + vec3f(1e-20)), even_n));
+  let rim_here = max(smoothstep(110.0, 230.0, bend), 0.85 * smoothstep(0.022, 0.16, leans));
+  let worn = worn_by(wear, select(p.kind.y, u32(wear.what.x), wear.what.x > 0.0), p.within, even_side, up_here, vec3f(dot(to_eye, p.side_x), dot(to_eye, p.side_y), dot(to_eye, p.side_z)), long, p.surface.y * more.b, 1.0 - more.r, rim_here, near, fine, frame.right.w > 0.0, frame.more.w);
+  if (worn.level > 0.0) { n = normalize(mix(n, even_n, worn.level)); }
   if (frame.right.w > 0.0) { n = bumped(n, across, down, clamp(dpdxFine(worn.high), -most * 2.2, most * 2.2), clamp(dpdyFine(worn.high), -most * 2.2, most * 2.2)); }
   if (worn.face.w > 0.0) { n = normalize(mix(n, p.side_x * worn.face.x + p.side_y * worn.face.y + p.side_z * worn.face.z, worn.face.w)); }
 "#

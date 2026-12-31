@@ -2102,6 +2102,7 @@ high: f32,
 glow: vec3f,
 soft: f32,
 face: vec4f,
+level: f32,
 }
 fn lay(w: ptr<function, Worn>, color: vec3f, rough: f32, metal: f32, much: f32) {
 let a = saturate(much);
@@ -2227,8 +2228,8 @@ if (h > best.x) { best = vec2f(h, one); }
 }
 return best;
 }
-fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f, long: vec3f, metal: f32, closed: f32, near: f32, fine: f32, many: bool, time: f32) -> Worn {
-var o = Worn(vec3f(1.0), vec3f(0.0), vec2f(1.0, 0.0), vec2f(1.0, 0.0), 1.0, 0.0, vec3f(0.0), 0.0, vec4f(0.0));
+fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f, long: vec3f, metal: f32, closed: f32, at_edge: f32, near: f32, fine: f32, many: bool, time: f32) -> Worn {
+var o = Worn(vec3f(1.0), vec3f(0.0), vec2f(1.0, 0.0), vec2f(1.0, 0.0), 1.0, 0.0, vec3f(0.0), 0.0, vec4f(0.0), 0.0);
 let at = here + three(vec3i(i32(w.what.y), 11, 5)) * 8.0 * step(0.5, w.what.y);
 let kind = select(given, METAL, metal > 0.5);
 let is_metal = kind == METAL || kind == RUST;
@@ -2435,33 +2436,42 @@ if (!is_metal) { lay(&o, vec3f(0.40, 0.255, 0.135), 0.80, 0.0, lip * smoothstep(
 }
 if (w.much.z > 0.0) {
 let wet = saturate(w.much.z * 1.7 - 0.75 * (0.5 + ragged));
-let drinks = min(select(select(select(0.80, 0.60, is_hide), 0.30, is_tusk), 0.0, is_metal) * (0.72 + 0.56 * smoothstep(0.35, 0.65, wide * 0.6 + mid * 0.4)), 0.90);
+let drinks = min(select(select(select(0.80, 0.60, is_hide), 0.30, is_tusk), 0.0, is_metal) * (0.50 + 0.72 * smoothstep(0.36, 0.60, cloudy(vec3f(uv.x * 26.0, uv.y * 3.6, 109.0)) * 0.62 + wide * 0.38 + 0.30 * closed)), 0.93);
 o.tint *= mix(1.0, 1.0 - drinks, wet);
 o.color *= mix(1.0, 1.0 - drinks * 0.6, wet);
 let is_tight = is_metal || is_tusk;
 let seam = smoothstep(0.40, 0.75, closed) * wet;
 let streak = smoothstep(0.42, 0.62, cloudy(vec3f(uv.x * 62.0, uv.y * 2.4, 95.0)) * 0.7 + 0.3 * mid);
-o.tint *= select(1.0 - 0.30 * streak * wet - 0.30 * seam, 1.0 - 0.15 * seam, is_tight);
-let film = select(mix(0.46, mix(0.36, 0.16, max(streak, seam)), saturate(o.tint.y * 2.5)), 0.10, is_tight);
-o.rough = mix(o.rough, vec2f(0.0, film), wet * 0.82);
+o.tint *= select(1.0 - 0.42 * streak * wet - 0.40 * seam, 1.0 - 0.15 * seam, is_tight);
+let film = select(mix(0.46, mix(0.50, 0.30, max(streak, seam)), saturate(o.tint.y * 2.5)), select(0.17, 0.09, is_tusk), is_tight);
+o.rough = mix(o.rough, vec2f(0.0, film), wet * 0.90);
+o.level = wet * select(select(select(0.0, 0.42, is_wood), 0.62, is_metal), 0.35, is_tusk);
 let g = dot(at, up);
 let c = at - up * g;
 let sways = 0.7 * cloudy(c * 19.0 + up * (g * 9.0)) + 0.35 * cloudy(c * 60.0 + up * (g * 31.0));
 let run = cloudy(c * 52.0 + up * (g * 1.5) + sways);
+if (is_tusk) { o.tint *= 1.0 - wet * (0.16 + 0.30 * smoothstep(0.25, 0.60, closed) + 0.22 * smoothstep(0.50, 0.68, cloudy(vec3f(uv.x * 120.0, uv.y * 9.0, 113.0)))); }
 let steep_ = 1.0 - smoothstep(0.55, 0.95, abs(dot(side, up)));
-let thread = smoothstep(0.62, 0.72, run) * steep_ * smoothstep(0.35, 0.7, w.much.z);
+let thread = smoothstep(0.62, 0.72, run) * steep_ * smoothstep(0.35, 0.7, w.much.z) * select(1.0, 0.0, is_wood);
 let bead = smoothstep(0.50, 0.90, cloudy(c * 33.0 + up * (g * 23.0 + time * 3.1)));
 o.high += thread * (0.0007 + 0.0012 * bead) * wet;
 o.tint *= 1.0 - 0.22 * thread * wet;
+let furrow = cloudy(vec3f(uv.x * 300.0, uv.y * 3.0, 103.0));
+let fills = select(0.0, smoothstep(0.56, 0.68, furrow) * smoothstep(0.34, 0.62, cloudy(vec3f(uv.x * 90.0, uv.y * 7.0 + time * 0.35, 107.0))), is_wood) * steep_ * wet;
+o.high *= 1.0 - 0.7 * fills;
+o.high += fills * 0.00035;
+o.tint *= 1.0 - 0.30 * fills;
+o.rough = mix(o.rough, vec2f(0.0, 0.07), fills * 0.9);
 var drop = 0.0;
 if (many && near > 0.0) {
-if (is_tight || is_hide) {
-let one = hanging(at * select(150.0, 190.0, is_hide), up);
-drop = (1.0 - smoothstep(0.80, 1.0, one.x)) * step(select(0.30, 0.62, is_hide), one.w) * near * smoothstep(0.1, 0.5, w.much.z);
-o.high += drop * sqrt(max(1.0 - one.x * one.x, 0.0)) * one.z * 0.0038;
+if (is_tight) {
+let one = hanging(at * 122.0, up);
+drop = (1.0 - smoothstep(0.80, 1.0, one.x)) * step(select(0.30, 0.55, is_tusk), one.w) * near * smoothstep(0.1, 0.5, w.much.z);
+o.high += drop * sqrt(max(1.0 - one.x * one.x, 0.0)) * one.z * 0.0046;
 let gathers = smoothstep(0.35, -0.75, one.y) * (1.0 - smoothstep(0.55, 0.95, one.x));
-o.tint *= mix(1.0, mix(0.62, 1.30, gathers), drop);
-o.color += vec3f(0.10, 0.115, 0.13) * gathers * drop;
+o.tint *= mix(1.0, mix(0.50, 1.30, gathers), drop);
+let spot = smoothstep(0.30, 0.42, one.y) * smoothstep(0.72, 0.58, one.y) * smoothstep(0.62, 0.40, one.x);
+o.color += (vec3f(0.20, 0.235, 0.27) * gathers + vec3f(0.75, 0.80, 0.86) * spot) * drop;
 }
 }
 let smooth_ = max(thread * wet, drop);
@@ -2469,33 +2479,35 @@ o.rough = mix(o.rough, vec2f(0.0, 0.055), smooth_ * 0.92);
 o.metal = mix(o.metal, vec2f(0.0, 0.0), smooth_ * select(0.0, 0.45, is_metal));
 }
 if (w.much.w > 0.0) {
-let cold = select(select(0.0, 0.10, is_tusk), 0.26, is_metal) - closed * 0.45 + 0.55 * max(dot(side, up), 0.0) - 0.20 * max(-dot(side, up), 0.0);
-let bare = 1.0 - closed;
+let edge = at_edge * (0.70 + 0.60 * mid);
 let ridges = select(0.0, cloudy(vec3f(uv.x * 230.0, uv.y * 8.0, 99.0)) - 0.5, is_wood);
-let c = w.much.w * 1.45 - 0.82 + cold * 0.8 + 1.5 * (bare - 0.58) + 0.45 * ridges - ragged * 0.95;
-let glaze = smoothstep(-0.35, 0.05, c);
-let rime = smoothstep(0.0, 0.62, c);
+let c = w.much.w * 1.30 - 0.72 + 0.80 * edge + 0.50 * max(dot(side, up), 0.0) + select(select(0.0, 0.05, is_tusk), 0.16, is_metal) - 0.35 * closed + 0.30 * ridges - 0.85 * ragged;
+let begun = smoothstep(-0.45, 0.35, c) * smoothstep(0.0, 0.06, w.much.w);
+let rime = smoothstep(0.0, 0.80, c);
+let dot_ = (1.0 - near) / 40.0;
+let sharp = 1.0 - smoothstep(0.00045, 0.0011, dot_);
+let dust = mix(0.5, cloudy(at * 460.0) * 0.6 + cloudy(at.zxy * 1100.0) * 0.4, sharp);
+var one = vec2f(0.0);
+var two = vec2f(0.0);
+if (sharp > 0.0) {
 let a_ = abs(side);
-let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + w.what.y * 0.37 + vec2f(mid, small) * 0.0016;
-var big_ = vec2f(0.4, 0.5);
-var fine_ = vec2f(0.4, 0.5);
-if (near > 0.0) { big_ = mix(big_, feathers(lies * 105.0, 3), near); }
-if (many && near > 0.0) { fine_ = mix(fine_, feathers(lies * 270.0 + 7.0, 5), near); }
-let grown = saturate(max(big_.x, fine_.x * 0.85));
-let shows = smoothstep(0.80 - 0.85 * rime, 1.0 - 0.72 * rime, grown + 0.30 * rime) * smoothstep(0.0, 0.12, rime);
-let along_it = 1.0 - saturate(dot(eye, side));
-let hem = pow(along_it, 3.0) * smoothstep(0.02, 0.45, rime);
-let covers = saturate(shows * 0.74 + hem * 0.80 + 0.16 * rime);
-o.rough = mix(o.rough, vec2f(0.0, 0.30), glaze * 0.45);
-o.tint *= mix(vec3f(1.0), vec3f(0.76, 0.83, 0.92), glaze * 0.7);
-lay(&o, mix(vec3f(0.52, 0.64, 0.76), vec3f(0.90, 0.94, 0.97), saturate(grown * 1.2 + hem)), mix(0.62, 0.34, grown), 0.0, covers);
+let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + w.what.y * 0.37 + vec2f(mid, small) * 0.003;
+one = feathers(lies * 85.0, 3) * sharp;
+if (many) { two = feathers(lies * 210.0 + 7.0, 5) * sharp; }
+}
+let crystals = saturate(max(one.x, two.x * 0.8)) * smoothstep(0.05, 0.55, rime);
+let hem = pow(1.0 - saturate(dot(eye, side)), 3.0) * smoothstep(0.02, 0.45, rime);
+let covers = saturate(begun * (0.05 + 0.24 * dust) + rime * (0.22 + 0.70 * dust) + crystals * 0.45 + hem * 0.5);
+o.rough = mix(o.rough, vec2f(0.0, 0.34), begun * 0.45);
+o.tint *= mix(vec3f(1.0), vec3f(0.80, 0.87, 0.95), begun * 0.7);
+lay(&o, mix(vec3f(0.56, 0.67, 0.78), vec3f(0.92, 0.95, 0.98), saturate(rime * 0.7 + 0.5 * (dust - 0.3) + crystals * 0.6 + hem)), mix(0.68, 0.40, crystals), 0.0, covers * 0.94);
 o.glow *= 1.0 - covers;
-o.high += rime * near * (big_.x * 0.0008 + fine_.x * 0.0004);
-let spark = step(0.955, chance(vec3i(floor(at * 900.0)))) * smoothstep(0.10, 0.45, rime) * fine;
+o.high += near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007);
+let spark = step(0.965, chance(vec3i(floor(at * 900.0)))) * smoothstep(0.10, 0.45, rime) * sharp;
 o.rough = mix(o.rough, vec2f(0.0, 0.06), spark);
 o.color += vec3f(0.55, 0.62, 0.70) * spark * 0.7;
 o.soft = covers * 0.85;
-o.open = mix(o.open, 0.80 + 0.20 * grown, covers);
+o.open = mix(o.open, 1.0, covers * 0.6);
 }
 return o;
 }

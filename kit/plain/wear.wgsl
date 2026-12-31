@@ -36,6 +36,8 @@ struct Worn {
   soft: f32,
   // a side of its own, in the thing's axes, and how much of it shows
   face: vec4f,
+  // how much of the relief below lies under something level
+  level: f32,
 }
 fn lay(w: ptr<function, Worn>, color: vec3f, rough: f32, metal: f32, much: f32) {
   let a = saturate(much);
@@ -193,9 +195,9 @@ fn feathers(q: vec2f, seed: i32) -> vec2f {
 }
 
 // `here`: metres in its own axes. `side`: its own normal. `up`: where the world's up is in its axes. `eye`: from the place to the
-// camera. `long`: along which axis its grain runs. `closed`: how closed in the place is already. The rest as in `made_of`.
-fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f, long: vec3f, metal: f32, closed: f32, near: f32, fine: f32, many: bool, time: f32) -> Worn {
-  var o = Worn(vec3f(1.0), vec3f(0.0), vec2f(1.0, 0.0), vec2f(1.0, 0.0), 1.0, 0.0, vec3f(0.0), 0.0, vec4f(0.0));
+// camera. `long`: along which axis its grain runs. `closed`: how closed in the place is already. `at_edge`: how much of an edge it is, 0 to 1. The rest as in `made_of`.
+fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f, long: vec3f, metal: f32, closed: f32, at_edge: f32, near: f32, fine: f32, many: bool, time: f32) -> Worn {
+  var o = Worn(vec3f(1.0), vec3f(0.0), vec2f(1.0, 0.0), vec2f(1.0, 0.0), 1.0, 0.0, vec3f(0.0), 0.0, vec4f(0.0), 0.0);
   // another number, another part of the pattern: two equal things don't burn alike
   let at = here + three(vec3i(i32(w.what.y), 11, 5)) * 8.0 * step(0.5, w.what.y);
   // a model that doesn't say what it is made of still says what is metal
@@ -443,7 +445,7 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
   // --- rain
   if (w.much.z > 0.0) {
     let wet = saturate(w.much.z * 1.7 - 0.75 * (0.5 + ragged));
-    let drinks = min(select(select(select(0.80, 0.60, is_hide), 0.30, is_tusk), 0.0, is_metal) * (0.72 + 0.56 * smoothstep(0.35, 0.65, wide * 0.6 + mid * 0.4)), 0.90);
+    let drinks = min(select(select(select(0.80, 0.60, is_hide), 0.30, is_tusk), 0.0, is_metal) * (0.50 + 0.72 * smoothstep(0.36, 0.60, cloudy(vec3f(uv.x * 26.0, uv.y * 3.6, 109.0)) * 0.62 + wide * 0.38 + 0.30 * closed)), 0.93);
     o.tint *= mix(1.0, 1.0 - drinks, wet);
     o.color *= mix(1.0, 1.0 - drinks * 0.6, wet);
     // black crumbs are too rough to shine as one, and would only glitter
@@ -451,30 +453,43 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
     // water stands in seams and below whatever sticks out
     let seam = smoothstep(0.40, 0.75, closed) * wet;
     let streak = smoothstep(0.42, 0.62, cloudy(vec3f(uv.x * 62.0, uv.y * 2.4, 95.0)) * 0.7 + 0.3 * mid);
-    o.tint *= select(1.0 - 0.30 * streak * wet - 0.30 * seam, 1.0 - 0.15 * seam, is_tight);
-    let film = select(mix(0.46, mix(0.36, 0.16, max(streak, seam)), saturate(o.tint.y * 2.5)), 0.10, is_tight);
-    o.rough = mix(o.rough, vec2f(0.0, film), wet * 0.82);
+    o.tint *= select(1.0 - 0.42 * streak * wet - 0.40 * seam, 1.0 - 0.15 * seam, is_tight);
+    let film = select(mix(0.46, mix(0.50, 0.30, max(streak, seam)), saturate(o.tint.y * 2.5)), select(0.17, 0.09, is_tusk), is_tight);
+    o.rough = mix(o.rough, vec2f(0.0, film), wet * 0.90);
+    // a film of water lies level over dents and tool marks: without this each of them would mirror another piece of sky
+    o.level = wet * select(select(select(0.0, 0.42, is_wood), 0.62, is_metal), 0.35, is_tusk);
     // it runs down in threads that find each other
     let g = dot(at, up);
     let c = at - up * g;
     let sways = 0.7 * cloudy(c * 19.0 + up * (g * 9.0)) + 0.35 * cloudy(c * 60.0 + up * (g * 31.0));
     let run = cloudy(c * 52.0 + up * (g * 1.5) + sways);
+    if (is_tusk) { o.tint *= 1.0 - wet * (0.16 + 0.30 * smoothstep(0.25, 0.60, closed) + 0.22 * smoothstep(0.50, 0.68, cloudy(vec3f(uv.x * 120.0, uv.y * 9.0, 113.0)))); }
     let steep_ = 1.0 - smoothstep(0.55, 0.95, abs(dot(side, up)));
-    let thread = smoothstep(0.62, 0.72, run) * steep_ * smoothstep(0.35, 0.7, w.much.z);
+    let thread = smoothstep(0.62, 0.72, run) * steep_ * smoothstep(0.35, 0.7, w.much.z) * select(1.0, 0.0, is_wood);
     // it comes down in pulses
     let bead = smoothstep(0.50, 0.90, cloudy(c * 33.0 + up * (g * 23.0 + time * 3.1)));
     o.high += thread * (0.0007 + 0.0012 * bead) * wet;
     o.tint *= 1.0 - 0.22 * thread * wet;
+    // on wood it follows the furrows of the grain: thin runs that fill them, broken off and going on further down, and all of it slowly moving
+    let furrow = cloudy(vec3f(uv.x * 300.0, uv.y * 3.0, 103.0));
+    let fills = select(0.0, smoothstep(0.56, 0.68, furrow) * smoothstep(0.34, 0.62, cloudy(vec3f(uv.x * 90.0, uv.y * 7.0 + time * 0.35, 107.0))), is_wood) * steep_ * wet;
+    // the relief is under water there: smooth and level
+    o.high *= 1.0 - 0.7 * fills;
+    o.high += fills * 0.00035;
+    o.tint *= 1.0 - 0.30 * fills;
+    o.rough = mix(o.rough, vec2f(0.0, 0.07), fills * 0.9);
     var drop = 0.0;
     if (many && near > 0.0) {
-      // raw wood drinks whatever falls on it; on iron and tusk drops hang, clear, dark above and bright below, where the light gathers in them
-      if (is_tight || is_hide) {
-        let one = hanging(at * select(150.0, 190.0, is_hide), up);
-        drop = (1.0 - smoothstep(0.80, 1.0, one.x)) * step(select(0.30, 0.62, is_hide), one.w) * near * smoothstep(0.1, 0.5, w.much.z);
-        o.high += drop * sqrt(max(1.0 - one.x * one.x, 0.0)) * one.z * 0.0038;
+      // whatever else drinks what falls on it or lets it run; on iron and tusk drops hang, clear, dark above and bright below, where the light gathers in them
+      if (is_tight) {
+        let one = hanging(at * 122.0, up);
+        drop = (1.0 - smoothstep(0.80, 1.0, one.x)) * step(select(0.30, 0.55, is_tusk), one.w) * near * smoothstep(0.1, 0.5, w.much.z);
+        o.high += drop * sqrt(max(1.0 - one.x * one.x, 0.0)) * one.z * 0.0046;
         let gathers = smoothstep(0.35, -0.75, one.y) * (1.0 - smoothstep(0.55, 0.95, one.x));
-        o.tint *= mix(1.0, mix(0.62, 1.30, gathers), drop);
-        o.color += vec3f(0.10, 0.115, 0.13) * gathers * drop;
+        o.tint *= mix(1.0, mix(0.50, 1.30, gathers), drop);
+        // the sky once more in its lower half, and one small bright spot above
+        let spot = smoothstep(0.30, 0.42, one.y) * smoothstep(0.72, 0.58, one.y) * smoothstep(0.62, 0.40, one.x);
+        o.color += (vec3f(0.20, 0.235, 0.27) * gathers + vec3f(0.75, 0.80, 0.86) * spot) * drop;
       }
     }
     let smooth_ = max(thread * wet, drop);
@@ -484,38 +499,39 @@ fn worn_by(w: Wear, given: u32, here: vec3f, side: vec3f, up: vec3f, eye: vec3f,
 
   // --- frost
   if (w.much.w > 0.0) {
-    // it comes first on iron and on whatever sticks out into the cold air, and last in the gaps
-    let cold = select(select(0.0, 0.10, is_tusk), 0.26, is_metal) - closed * 0.45 + 0.55 * max(dot(side, up), 0.0) - 0.20 * max(-dot(side, up), 0.0);
-    // it hugs edges, tips and ridges, where the air gets at a thing from more sides
-    let bare = 1.0 - closed;
+    // it gathers where the air gets at a thing from more than one side: on edges, tips and whatever looks up, first on iron, last in the gaps
+    let edge = at_edge * (0.70 + 0.60 * mid);
     let ridges = select(0.0, cloudy(vec3f(uv.x * 230.0, uv.y * 8.0, 99.0)) - 0.5, is_wood);
-    let c = w.much.w * 1.45 - 0.82 + cold * 0.8 + 1.5 * (bare - 0.58) + 0.45 * ridges - ragged * 0.95;
-    let glaze = smoothstep(-0.35, 0.05, c);
-    let rime = smoothstep(0.0, 0.62, c);
-    // small feathers of ice, thin enough to see through, that stand closer the longer it froze
-    let a_ = abs(side);
-    let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + w.what.y * 0.37 + vec2f(mid, small) * 0.0016;
-    var big_ = vec2f(0.4, 0.5);
-    var fine_ = vec2f(0.4, 0.5);
-    if (near > 0.0) { big_ = mix(big_, feathers(lies * 105.0, 3), near); }
-    if (many && near > 0.0) { fine_ = mix(fine_, feathers(lies * 270.0 + 7.0, 5), near); }
-    let grown = saturate(max(big_.x, fine_.x * 0.85));
-    let shows = smoothstep(0.80 - 0.85 * rime, 1.0 - 0.72 * rime, grown + 0.30 * rime) * smoothstep(0.0, 0.12, rime);
+    let c = w.much.w * 1.30 - 0.72 + 0.80 * edge + 0.50 * max(dot(side, up), 0.0) + select(select(0.0, 0.05, is_tusk), 0.16, is_metal) - 0.35 * closed + 0.30 * ridges - 0.85 * ragged;
+    let begun = smoothstep(-0.45, 0.35, c) * smoothstep(0.0, 0.06, w.much.w);
+    let rime = smoothstep(0.0, 0.80, c);
+    // single crystals only where one can see them; from further off they are one soft white
+    let dot_ = (1.0 - near) / 40.0;
+    let sharp = 1.0 - smoothstep(0.00045, 0.0011, dot_);
+    let dust = mix(0.5, cloudy(at * 460.0) * 0.6 + cloudy(at.zxy * 1100.0) * 0.4, sharp);
+    var one = vec2f(0.0);
+    var two = vec2f(0.0);
+    if (sharp > 0.0) {
+      let a_ = abs(side);
+      let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + w.what.y * 0.37 + vec2f(mid, small) * 0.003;
+      one = feathers(lies * 85.0, 3) * sharp;
+      if (many) { two = feathers(lies * 210.0 + 7.0, 5) * sharp; }
+    }
+    let crystals = saturate(max(one.x, two.x * 0.8)) * smoothstep(0.05, 0.55, rime);
     // seen along the surface one looks through many of them, and they close to a white rim
-    let along_it = 1.0 - saturate(dot(eye, side));
-    let hem = pow(along_it, 3.0) * smoothstep(0.02, 0.45, rime);
-    let covers = saturate(shows * 0.74 + hem * 0.80 + 0.16 * rime);
-    o.rough = mix(o.rough, vec2f(0.0, 0.30), glaze * 0.45);
-    o.tint *= mix(vec3f(1.0), vec3f(0.76, 0.83, 0.92), glaze * 0.7);
-    lay(&o, mix(vec3f(0.52, 0.64, 0.76), vec3f(0.90, 0.94, 0.97), saturate(grown * 1.2 + hem)), mix(0.62, 0.34, grown), 0.0, covers);
+    let hem = pow(1.0 - saturate(dot(eye, side)), 3.0) * smoothstep(0.02, 0.45, rime);
+    let covers = saturate(begun * (0.05 + 0.24 * dust) + rime * (0.22 + 0.70 * dust) + crystals * 0.45 + hem * 0.5);
+    o.rough = mix(o.rough, vec2f(0.0, 0.34), begun * 0.45);
+    o.tint *= mix(vec3f(1.0), vec3f(0.80, 0.87, 0.95), begun * 0.7);
+    lay(&o, mix(vec3f(0.56, 0.67, 0.78), vec3f(0.92, 0.95, 0.98), saturate(rime * 0.7 + 0.5 * (dust - 0.3) + crystals * 0.6 + hem)), mix(0.68, 0.40, crystals), 0.0, covers * 0.94);
     o.glow *= 1.0 - covers;
-    o.high += rime * near * (big_.x * 0.0008 + fine_.x * 0.0004);
+    o.high += near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007);
     // here and there a side of ice throws the light straight back
-    let spark = step(0.955, chance(vec3i(floor(at * 900.0)))) * smoothstep(0.10, 0.45, rime) * fine;
+    let spark = step(0.965, chance(vec3i(floor(at * 900.0)))) * smoothstep(0.10, 0.45, rime) * sharp;
     o.rough = mix(o.rough, vec2f(0.0, 0.06), spark);
     o.color += vec3f(0.55, 0.62, 0.70) * spark * 0.7;
     o.soft = covers * 0.85;
-    o.open = mix(o.open, 0.80 + 0.20 * grown, covers);
+    o.open = mix(o.open, 1.0, covers * 0.6);
   }
   return o;
 }
