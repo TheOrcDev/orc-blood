@@ -220,7 +220,7 @@ The built-in browser runner sees to this by itself, and a game isn't told of it:
 - When a model, a font, a sound of the beginning or the game itself is gone (404 or 410) and the page that is now at the address names other files than this one, the page is loaded again, once for each upload. In the middle of play only when the game has a save that was kept.
 
 ## What `orc sense` says
-`orc sense --json` has every statement of its text as data, for programs that use or check it. These names stay. `moment(session, metres)` in `lib/sensing.mjs` gives the same for one moment, after a `Session` of the same file has played to it, and prints nothing.
+`orc sense --json` has every statement of its text as data, for programs that use or check it. These names stay.
 
 Every place has `far` (metres over the floor), `turn` (degrees to the right of where one looks) and `up` (metres above the feet). Shares are of 1.
 
