@@ -131,6 +131,7 @@ struct Painter {
     mirror: Mirror = Mirror {}
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
+    decal_room: bool = false
     wear_room: WearRoom = WearRoom {}
     /// What each mesh is made of by its material's name, for wear.
     stuffs: Vec<u32> = []
@@ -849,6 +850,7 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
     p.paint_sky(sky)
     p.out.end_pass()
 
+    if !picture.decals.is_empty() { p.paint_decals(picture) }
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
