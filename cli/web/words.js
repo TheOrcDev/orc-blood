@@ -4,12 +4,13 @@ import { Hands } from './typing.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const CORNERS = { tl: [0, 0], t: [0.5, 0], tr: [1, 0], l: [0, 0.5], c: [0.5, 0.5], r: [1, 0.5], bl: [0, 1], b: [0.5, 1], br: [1, 1] };
+// Each line was cut at its line end already, so with `s` a point stands for every sign that is left.
 const BOX = /^box (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([0-9a-fA-F]{8})$/;
-const TEXT = /^text (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([0-9a-fA-F]{8}) (.*)$/;
+const TEXT = /^text (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([0-9a-fA-F]{8}) (.*)$/s;
 const ICON = /^icon (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([0-9a-fA-F]{8}) ([MLHVCSQTAZmlhvcsqtaz0-9 ,.-]{1,1500})$/;
 const IMAGE = /^image (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) ([a-z0-9_/-]+\.(?:webp|jpg|png))(?: ([\d.]+))?$/;
-const FIELD = /^field (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) ([A-Za-z0-9_.]{1,64}) (.*)$/;
-const TAP = /^tap (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) (\d{1,2}) (.*)$/;
+const FIELD = /^field (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) ([A-Za-z0-9_.]{1,64}) (.*)$/s;
+const TAP = /^tap (tl|tr|bl|br|[tlcrb]) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) (\d{1,2}) (.*)$/s;
 const finite = (...ns) => ns.every(Number.isFinite);
 
 export function readWords(text) {
