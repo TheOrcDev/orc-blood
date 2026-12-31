@@ -115,3 +115,20 @@ test "rail ignores empty or bad segments and leaves a missing one" {
     fresh.step(mut h, 1.0, false, false, [], [])
     assert !fresh.active()
 }
+
+test "rail keeps a walker on the wall while changing stance" {
+    let wall = block(vec3(-0.5, 2.0, 0.0), vec3(1.0, 4.0, 3.0))
+    for rail in [ladder(Vec3 {}, 4.0, RIGHT), rappel(Vec3 {}, UP.times(4.0), RIGHT)] {
+        let h = walker(vec3(0.45, 1.0, 0.0))
+        let r = rail_rider()
+        let s = stance()
+        assert r.grab_nearest(mut h, [rail], 1.0).is_some()
+        for _ in 0..4u32 { r.step(mut h, 0.0, false, false, [rail], [wall]) }
+        for want in [Posture.Crouch, .Crawl, .Stand] {
+            let _ = s.step(mut h, want, [wall])
+            assert s.now == want
+            r.step(mut h, 0.0, false, false, [rail], [wall])
+            assert r.active() && near(h.at.x, h.radius + 0.05)
+        }
+    }
+}
