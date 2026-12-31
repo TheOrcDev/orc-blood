@@ -93,11 +93,12 @@ pub fn Weather.step(mut w: Weather) {
 priv fn light_on_ground(p: Picture, shade: f32) -> f32 {
     let (eye, sky) = (vec3(0.2126, 0.7152, 0.0722), p.sky.light())
     let bright = sky.dot(vec3(0.3, 0.5, 0.2)).max(0.004)
-    let above = |v: f32| (0.4 * v + 0.6) * (0.38 + 0.62 * v / bright).min(1.9)
     let around = shade * (0.42 + 0.58 * shade * shade)
     let straight = 1.25 * p.sun_color.light().dot(eye) * p.sun.unit_or(UP).y.max(0.0)
-    straight * (1.0 - around) + vec3(above(sky.x), above(sky.y), above(sky.z)).dot(eye) * around
+    straight * (1.0 - around) + vec3(sky_light_up(sky.x, bright), sky_light_up(sky.y, bright), sky_light_up(sky.z, bright)).dot(eye) * around
 }
+/// One colour of the light from everywhere on what looks up, for a sky of that much of it.
+priv fn sky_light_up(v: f32, bright: f32) -> f32 { (0.4 * v + 0.6) * (0.38 + 0.62 * v / bright).min(1.9) }
 /// The shade under clouds: `wanted`, or as much of it as leaves the ground no lighter than `most`. Under a low sun and at night a
 /// high shade would make it lighter than it is without clouds. Never less than the game's own.
 priv fn shade_under(p: Picture, wanted: f32, most: f32) -> f32 {
