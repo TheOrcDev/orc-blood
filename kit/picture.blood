@@ -391,7 +391,8 @@ pub fn Picture.place_labels(mut p: Picture, aspect: f32) {
     if !p.labels.is_empty() { p.place_rows(aspect, false, mut taken) }
 }
 
-/// The stage places labels first, then bars, so a bar never covers a name.
+/// The stage calls this once it knows the window shape. Leave it to the stage when drawing a game.
+/// Place labels first, then bars, so a bar never covers a name.
 pub fn Picture.place_world_hud(mut p: Picture, aspect: f32) {
     if p.labels.is_empty() && p.bars.is_empty() { return }
     let taken: Vec<(f32, f32, f32, f32)> = []
