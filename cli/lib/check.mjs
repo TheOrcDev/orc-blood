@@ -10,7 +10,7 @@ import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
-import { assetsOf, bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
+import { assetsOf, bringPackages, build, filesIn, findGame, fromBlood, isGameError, onPage, short, sum } from './project.mjs';
 import { keyNameHints, strangers } from './names.mjs';
 import { runAbout, runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
@@ -216,7 +216,7 @@ async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShot
       if (!points.length) continue;
       cpPlays += 1;
       const levelName = Object.keys(LEVELS)[play.level];
-      if (!await stage.reset({ seed: String(play.seed), level: play.level, ...(play.scene && { scene: play.scene }), orders: play.orders })) {
+      if (!await stage.reset(onPage(play))) {
         const found = await stage.problems();
         const tag = `${play.name} (level ${levelName})`;
         const list = found.length ? found : [{ what: 'the page could not start this play from the beginning', fix: `Reproduce with: orc see ${play.name} --at ${points[0].step} --level ${levelName}` }];

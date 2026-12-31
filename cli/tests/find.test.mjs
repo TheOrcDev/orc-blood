@@ -22,7 +22,7 @@ test('the first on the path counts, and no folder that depends on where one stan
   assert.equal(ofWindows('tar', {}), 'C:\\Windows\\System32\\tar.exe');
 });
 
-test('a git.exe and a clang.exe in the folder one stands in are not run', { skip: !WINDOWS }, () => {
+test('a git.exe and a clang.exe in the folder one stands in are not run', { skip: !WINDOWS && 'only for Windows' }, () => {
   // whoami stands for a program that somebody put there: it doesn't know what it is asked and says so.
   for (const f of ['git', 'clang']) fs.copyFileSync(ofWindows('whoami'), path.join(at, `${f}.exe`));
   const text = `import { spawnSync } from 'node:child_process'; import { program } from ${importable(path.join(import.meta.dirname, '../lib/find.mjs'))};
