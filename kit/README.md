@@ -66,7 +66,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
-| `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.nearest`, `slots.put`, `slots.home` |
+| `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -422,14 +422,20 @@ Keep the thing in its old place while carrying it. A place has a position, a wid
 ```blood
 let places = kit.Slots.new()
 let first = places.add(kit.Slot { at: kit.RIGHT, kinds: 1, width: 0.4 })
-let next = places.add(kit.Slot { at: kit.AHEAD, kinds: 3, width: 0.5 })
+let _ = places.add(kit.Slot { at: kit.AHEAD, kinds: 3, width: 0.5 })
 let stocked = places.stock(first, 42, 1, 0.3)
-let moved = places.put(first, next)
-let back = places.home(next)
+let eye = kit.camera(kit.Vec3 {}, kit.AHEAD, 90.0)
+if places.nearest(first, eye, 1280, 720) is .Some(target) {
+    let moved = places.put(first, target)
+    if moved == .Fits { let back = places.home(target) }
+}
 ```
 
 - `stock` records the thing's number, kind and width. Its first place stays its home. `get(index)` gives the number there, if any.
-- `nearest(first, eye, width, height)` looks within 34 pixels of the centre. Optionally pass the radius in pixels and a list of solid obstacles. Leave out the thing in hand and the targets. Ties go to the earlier place.
+- When a key is used up or a bottle breaks, `take(index)` frees the place and gives back the number. You can stock that number again. An empty or missing place gives `.None`.
+- Give `nearest(first, eye, width, height)` a fixed picture size such as 1280 by 720. Never use the window size. The same play must choose the same place on every screen. The default radius is 34 pixels in that fixed picture.
+- If `nearest` gives back the thing's own place, put it back. A distant place in the centre beats a nearer one to the side, so close places out of reach or check the distance.
+- You can pass a radius in pixels and a list of solid obstacles after the height. Leave out the thing in hand and the targets. Ties go to the earlier place.
 - Use `change(index, slot)` when a place moves or closes. Set `open: false` to keep hands out. Changing the place leaves its contents alone.
 - `fits(from, to)` previews the move. `put` checks again before swapping. Both things must fit. `home` never swaps. On success these calls return `.Fits`. On refusal they return the reason, such as `.Closed`, `.TooWide` or `.NoSwap`, and leave both places alone.
 

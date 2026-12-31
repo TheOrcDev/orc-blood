@@ -21,6 +21,10 @@ test "world slots swap only when both things fit and go home only to a free plac
     assert s.home(b) == .TooWide && s.get(b) == .Some(42)
     assert s.change(a, shelf) && s.home(b) == .Fits && s.home(c) == .Fits
     assert s.get(a) == .Some(42) && s.get(b) == .Some(9) && s.get(c).is_none()
+    assert s.take(b) == .Some(9) && s.get(b).is_none()
+    assert s.take(b).is_none() && s.take(std.u64.MAX).is_none()
+    assert s.put(a, b) == .Fits && s.get(b) == .Some(42)
+    assert s.stock(c, 9, 2, 0.2) == .Fits && s.get(c) == .Some(9)
 }
 
 test "world slots take the nearest visible fit and check again at release" {

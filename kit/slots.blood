@@ -49,6 +49,13 @@ pub fn Slots.get(s: Slots, index: u64) -> Option<u32> {
     .None
 }
 
+/// Free the place when a thing leaves the game, even if the place has closed.
+pub fn Slots.take(mut s: Slots, index: u64) -> Option<u32> {
+    let id = s.get(index)
+    if id.is_some() { s.places[index].item = .None }
+    id
+}
+
 priv fn Slot.takes(slot: Slot, item: SlotItem) -> SlotFit {
     if !slot.open { return .Closed }
     if !slot.at.is_finite() || !slot.width.is_finite() || slot.width <= 0.0 ||
