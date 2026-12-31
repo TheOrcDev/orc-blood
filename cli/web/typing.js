@@ -22,11 +22,20 @@ export function placed(field, { unit, width, height, edges }) {
   return { size, wide, high, x: along(field.x * unit, edges.left, edges.right, width, wide, /[lr]/.test(at)) / unit, y: along(field.y * unit, edges.top, edges.bottom, height, high, /^[tb]/.test(at)) / unit };
 }
 
-/** How far all that is fixed to the bottom has to go up, so that the page's own Controls button doesn't lie on the line and its cross. `low`: how high the line
- *  stands by itself; `form`, `button`: where the two are now; `floor`: the lower end of the picture. All in pixels. */
-export function above({ low, form, button, floor, height }) {
+/** How high the line stands by itself, in pixels: { low, fixed }. `fixed` to the bottom it goes up with it, and `low` counts from there; any other is only kept
+ *  whole on the picture, and `low` counts from the picture's lower end. `edges`: what a notch or a keyboard covers, without what `above` adds, or it would swing. */
+export function lowOf({ field, unit, width, height }, edges) {
+  const { y, high } = placed(field, { unit, width, height, edges });
+  if (/^b/.test(field.corner)) return { low: y * unit, fixed: true };
+  return { low: /^t/.test(field.corner) ? height - edges.top - y * unit - high : height / 2 - y * unit - high / 2, fixed: false };
+}
+/** How far the lower edge has to go up, so that the page's own Controls button doesn't lie on the line and its cross. `form`, `button`: where the two are now;
+ *  `floor`: the lower end of the picture. All in pixels. */
+export function above({ low, fixed = true, form, button, floor, height }) {
   const beside = !button?.height || form.right + 6 <= button.left || form.left >= button.right + 6;
-  return beside || button.top < floor - height / 2 ? 0 : Math.max(0, Math.round(floor - button.top + 6 - low));
+  if (beside || button.top < floor - height / 2) return 0;
+  const need = Math.round(floor - button.top + 6);
+  return low >= need ? 0 : fixed ? Math.round(need - low) : need;
 }
 
 export class Hands {
@@ -41,12 +50,12 @@ export class Hands {
     this.typing = false;
     this.moved = false;      // whether the line came, went or changed its place since somebody looked
   }
-  /** `on`: { tap(action), type(who, words), leave(who), typing(yes), hears(): whether anybody is there, real(): whether that is an AI }. Without it all is only there to be seen, as in `orc see`. */
+  /** `on`: { tap(action), type(who, words), leave(who), typing(yes, to), `to` is what takes the keys instead, hears(): whether anybody is there, real(): whether that is an AI }. Without it all is only there to be seen, as in `orc see`. */
   connect(on) { this.on = on; this.look(); }
   /** Asked after every picture: when nobody hears any more the line goes, whatever the game writes. */
   look() { if (this.line && this.on) { if (!this.on.hears()) this.shut(); else this.line.ai.hidden = !this.on.real(); } }
   /** `put(style, w)` places something as the words are placed. */
-  lay(field, all, put, { unit, scale = 1, ...room }) {
+  lay(field, all, put, { unit, scale = 1, width, height, edges }) {
     const taps = all.slice(0, 32);
     if (this.on && !this.on.hears()) field = null;
     if (!field && !taps.length && !this.place.isConnected) return;
@@ -65,11 +74,11 @@ export class Hands {
     // another person's line is another line: nothing half typed goes to them
     if (this.line && this.line.who !== field.who) this.shut();
     const l = this.line ??= this.open(field.who);
-    const { size, wide, high, x, y } = placed(field, { unit, ...room });
+    const { size, wide, high, x, y } = placed(field, { unit, width, height, edges });
     put(l.form.style, { corner: field.corner, x, y });
     Object.assign(l.form.style, { width: `${wide}px`, height: `${high}px`, fontSize: `${Math.max(READS, size * unit * scale)}px` });
-    // a line at the bottom may stand where the page has a button of its own
-    l.low = /^b/.test(field.corner) ? y * unit : null;
+    // it may stand where the page has a button of its own
+    l.at = { field, unit, width, height };
     this.moved = true;
     if (l.hint !== field.says) this.hint(field.says);
     this.look();
@@ -108,22 +117,24 @@ export class Hands {
     field.addEventListener('keydown', (x) => {
       // an Enter that ends a word in Japanese or Chinese writing sends nothing
       if (x.isComposing || x.keyCode === 229) return;
-      if (x.key === 'Escape') { x.preventDefault(); this.leave(); } else if (x.key === 'Enter') { x.preventDefault(); if (!x.repeat) send(); }
+      if (x.key === 'Enter') { x.preventDefault(); if (!x.repeat) send(); }
     });
+    // on its cross, too
+    form.addEventListener('keydown', (x) => { if (x.key === 'Escape' && !x.isComposing && x.keyCode !== 229) { x.preventDefault(); this.leave(); } });
     field.addEventListener('focus', () => this.types(true));
-    field.addEventListener('blur', () => this.types(false));
+    field.addEventListener('blur', (x) => this.types(false, x.relatedTarget));
     // the line keeps the keys while a finger goes to the cross: else a phone's keyboard goes away, all moves, and the finger finds nothing
     for (const e of ['pointerdown', 'mousedown']) form.addEventListener(e, (x) => { if (x.target !== field) x.preventDefault(); });
     cross.addEventListener('click', () => { cross.blur(); this.leave(); });
     this.place.append(form);
     return { who, form, field, ai, hint: null };
   }
-  types(yes) { if (yes !== this.typing) { this.typing = yes; this.on?.typing(yes); } }
+  types(yes, to = null) { if (yes !== this.typing) { this.typing = yes; this.on?.typing(yes, to); } }
   shut() { if (!this.line) return; const { form } = this.line; this.line = null; this.moved = true; form.remove(); this.types(false); }
   leave() {
     if (!this.line) return;
     this.line.field.value = '';
-    this.line.field.blur();
+    if (this.line.form.contains(document.activeElement)) document.activeElement.blur();
     this.on?.leave(this.line.who);
   }
   /** A key that the line doesn't have: Escape leaves it all the same, and Enter goes into it if the game has no use for Enter. True when it was meant for the line. */

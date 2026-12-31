@@ -438,7 +438,7 @@ test "free arms go against the leg of their side, further back than ahead, and t
                     assert at3(wrist[i].x - hips[i].x, 0.0, wrist[i].z - hips[i].z).length() > 0.15 * r.tall
                     assert inside[i] > 0.10
                 }
-                assert if runs { ahead - back > 40.0 && ahead - back < 70.0 } else { ahead - back > 24.0 && ahead - back < 48.0 }
+                assert if runs { ahead - back > 50.0 && ahead - back < 85.0 } else { ahead - back > 28.0 && ahead - back < 58.0 }
                 assert back.abs() > ahead.abs()
                 assert if runs { fold > 75.0 && fold < 115.0 } else { fold > 25.0 && fold < 50.0 }
                 assert together(swing, leg) < -0.6
@@ -469,34 +469,41 @@ test "who holds something with both hands runs without throwing it from side to 
     assert (turns_of(r, tracked(r, "Walk", .Walk, 1.3, two)?, "chest", false).0 - walks).abs() < 0.1
 }
 
-/// Degrees of upper-arm pitch from hanging down: negative is back (-z of the clip), positive is ahead (+z).
+/// Upper-arm pitch from vertical, in degrees: 0 hanging, + ahead (figure +z), − back.
 priv fn arm_pitch(top: V3, elbow: V3) -> f32 { std.f32.atan2(elbow.z - top.z, top.y - elbow.y) * 57.29578 }
-test "empty-hand walk and run swing the upper arm ahead of hanging, against the same-side leg, and keep left and right alike" {
+/// Empty-hand walk and run: the forward arm is clearly ahead of vertical, it goes against its own-side leg, left and right match half a round apart, and the chest rolls against the hips.
+test "empty-hand walk and run swing the upper arms ahead of hanging, against the same-side leg, and the chest rolls" {
     let r = rig(Figure { lines: person(), moves: [] })?
-    let (lu, ll, lh, ru, rl, rh) = (at_name(r, "arm.L.upper"), at_name(r, "arm.L.lower"), at_name(r, "arm.L.hand"), at_name(r, "arm.R.upper"), at_name(r, "arm.R.lower"), at_name(r, "arm.R.hand"))
-    let (lf, hips) = (at_name(r, "leg.L.foot"), at_name(r, "hips"))
-    for (gait, speed, least_ahead) in [(Gait.Walk, 0.8f32, 6.0f32), (Gait.Walk, 1.4, 12.0), (Gait.Trot, 3.6, 8.0)] {
+    for (gait, speed, least_fwd, most_back, least_range, most_range, least_dy, least_chest) in [
+        (Gait.Walk, 0.8f32, 8.0f32, -12.0f32, 22.0f32, 35.0f32, 0.008f32, 3.0f32),
+        (Gait.Walk, 1.4, 16.0, -20.0, 38.0, 55.0, 0.012, 4.0),
+        (Gait.Trot, 3.6, 12.0, -40.0, 55.0, 85.0, 0.008, 2.5),
+    ] {
         let t = tracked(r, "Go", gait, speed)?
         let n = t.moments - 1
-        let (lmin, lmax, rmin, rmax, dy, mirror): (f32, f32, f32, f32, f32, f32) = (1.0e9, -1.0e9, 1.0e9, -1.0e9, 0.0, 0.0)
-        let (swing, legz): (Vec<f32>, Vec<f32>) = ([], [])
-        for k in 0..n {
-            let all = put_together(r, t, k)
-            let lp = arm_pitch(all[lu].p, all[ll].p)
-            let rp = arm_pitch(all[ru].p, all[rl].p)
-            lmin = low(lmin, lp) ; lmax = high(lmax, lp) ; rmin = low(rmin, rp) ; rmax = high(rmax, rp)
-            dy = high(dy, (all[lu].p.y - all[ru].p.y).abs())
-            swing.push(lp) ; legz.push(all[lf].p.z - all[hips].p.z)
-            let other = put_together(r, t, (k + n / 2) % n)
-            mirror = high(mirror, at3(-all[lh].p.x, all[lh].p.y, all[lh].p.z).distance(other[rh].p))
-            mirror = high(mirror, at3(-all[lu].p.x, all[lu].p.y, all[lu].p.z).distance(other[ru].p))
+        assert n % 2 == 0
+        let (l_top, l_elb, r_top, r_elb, l_heel, hips) = (way_through(r, t, "arm.L.upper"), way_through(r, t, "arm.L.lower"), way_through(r, t, "arm.R.upper"), way_through(r, t, "arm.R.lower"), way_through(r, t, "leg.L.heel"), way_through(r, t, "hips"))
+        let (fwd, back, dy_most, mirror): (f32, f32, f32, f32) = (-1.0e9, 1.0e9, 0.0, 0.0)
+        let (swing, leg): (Vec<f32>, Vec<f32>) = ([], [])
+        for i in 0..n {
+            let pitch = arm_pitch(l_top[i], l_elb[i])
+            swing.push(pitch) ; fwd = high(fwd, pitch) ; back = low(back, pitch)
+            leg.push(l_heel[i].z - hips[i].z)
+            dy_most = high(dy_most, (l_top[i].y - r_top[i].y).abs())
+            let j = (i + n / 2) % n
+            mirror = high(mirror, at3(-l_top[i].x, l_top[i].y, l_top[i].z).distance(r_top[j]))
+            mirror = high(mirror, at3(-l_elb[i].x, l_elb[i].y, l_elb[i].z).distance(r_elb[j]))
         }
-        // the upper arm goes in front of the body, still further back than ahead
-        assert lmax > least_ahead && rmax > least_ahead
-        assert lmin.abs() > lmax.abs() && rmin.abs() > rmax.abs()
-        assert (lmin - rmin).abs() < 0.05 && (lmax - rmax).abs() < 0.05
-        assert together(swing, legz) < -0.6
+        let strike = 0
+        let opposite = n / 2
+        // same-side heel strike: that arm is back, not hanging; the other foot's strike brings it clearly ahead
+        assert arm_pitch(l_top[strike], l_elb[strike]) < most_back * 0.7
+        assert arm_pitch(l_top[opposite], l_elb[opposite]) > least_fwd * 0.7
+        assert fwd > least_fwd && back < most_back
+        assert fwd - back > least_range && fwd - back < most_range
+        assert together(swing, leg) < -0.6
         assert mirror < 0.002
-        assert dy > 0.009
+        assert dy_most > least_dy
+        assert turns_of(r, t, "chest", true).0 > least_chest
     }
 }
