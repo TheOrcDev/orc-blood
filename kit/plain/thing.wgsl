@@ -2,6 +2,8 @@
 
 // Only for solids whose normal map is already on the card.
 const PAINTED = false;
+// painted light, in shaders of its own (own_light.blood)
+const BRUSH = false;
 
 @group(2) @binding(0) var color_picture: texture_2d<f32>;
 @group(2) @binding(1) var normal_picture: texture_2d<f32>;
@@ -223,7 +225,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
 
 // How much of the usual light a surface keeps with `painted_light`: all of it where it is glass, smooth, wet or metal, none where it is matt.
 fn keeps(s: Surface) -> f32 {
-  if (frame.eye.w < 0.5 || s.metallic < 0.0) { return 1.0; }
+  if (!BRUSH || s.metallic < 0.0) { return 1.0; }
   return max(1.0 - smoothstep(0.35, 0.5, s.roughness), smoothstep(0.3, 0.6, s.metallic));
 }
 
@@ -319,7 +321,7 @@ fn light_at(p: Point) -> vec4f {
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
   var made = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
   // painted light: matt things without relief, and without the grain that nothing but plain paint and single leaves have
-  let matt = frame.eye.w > 0.5 && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5;
+  let matt = BRUSH && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5;
   // a picture of its stuff, if there is one, or else a pattern
   let picture_of = frame.laid[min(kind, 15u)];
   let is_laid = !painted_on && picture_of.x > 0.0;

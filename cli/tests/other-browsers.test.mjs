@@ -53,7 +53,7 @@ function fakeCoreHome() {
   return at;
 }
 
-test('unzip: relative in-tree symlinks allowed only with links: true, and escaping links are always refused', { skip: WINDOWS }, async () => {
+test('unzip: relative in-tree symlinks allowed only with links: true, and escaping links are always refused', { skip: WINDOWS && 'links need rights there' }, async () => {
   const at = temp(), goodZip = path.join(at, 'good.zip'), out = path.join(at, 'out');
   fs.writeFileSync(goodZip, buildZip([
     { name: 'lib/libdemo.so.1.0', data: 'real-lib', mode: 0o100644 },

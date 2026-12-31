@@ -2,6 +2,7 @@
 // Gives the guard things that it has to refuse and things that it has to let through, in throwaway repos.
 // Usage: node tools/guard-test.mjs
 import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -475,6 +476,26 @@ try {
     }
     found('films of another kind are read whole', 'a.webm', Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), chance]));
     for (const [what, word, says] of CODED) { found(`${what} in the points of a JPEG`, 'a.jpg', jpeg({ points: word }), says); found(`${what} in the points of a model's picture`, 'a.glb', glb({ picture: jpeg({ points: word }) }), says); }
+    // The points of a WebP (31 December 2026, a still of an autumn wood): there, too, a short word or a strange address stands by chance.
+    {
+      const one = (kind, d) => { const h = Buffer.alloc(8); h.write(kind, 'latin1'); h.writeUInt32LE(d.length, 4); return Buffer.concat([h, d, Buffer.alloc(d.length & 1)]); };
+      const HEAD = Buffer.from([0x10, 0, 0, 0x9d, 1, 0x2a, 8, 0, 8, 0]), big = (...change) => { const x = Buffer.from([0x10, 0, 0, 0, 7, 0, 0, 7, 0, 0]); for (const [at, n] of change) x[at] = n; return one('VP8X', x); }, X = big(), PLAIN = big([0, 0]), CLEAR = one('ALPH', seven(9));
+      const webp = ({ points = chance, last = seven(40), head = HEAD, before = [], behind = [], after = Buffer.alloc(0), grow = 0, kind = 'VP8 ' } = {}) => { const all = Buffer.concat([...before, one(kind, Buffer.concat([head, points, last])), ...behind]), h = Buffer.from('RIFF\0\0\0\0WEBP', 'latin1'); h.writeUInt32LE(all.length + 4 + grow, 4); return Buffer.concat([h, all, after]); };
+      passes('chance in the points of a WebP', 'a.webp', webp()); passes('and in one with a see-through part', 'a.webp', webp({ before: [X, CLEAR] })); passes('and in one with a head of its own and nothing to see through', 'a.webp', webp({ before: [PLAIN] })); found('a model with a WebP in it is refused as before', 'a.glb', glb({ picture: webp({ points: seven(20) }) }), odd);
+      for (const [what, word, says] of [['a longer word', long, 'line 2 of the list'], ['an address in plain letters', real, 'a mail address'], ['a longer word, two bytes a letter', Buffer.from('zorgblatt', 'utf16le'), 'line 2 of the list'], ['a short word, two bytes a letter', Buffer.from('\0Q7x\0', 'utf16le')], ['a folder', Buffer.from(folder), 'a folder of somebody'],
+        ['a text with a short word', Buffer.from('one can read this here, Q7x is in it')], ['any address in a text', Buffer.from(`one can read this, ${at('jo', 'x.de')} is in it`), 'a mail address'], ...CODED]) found(`${what} in the points of a WebP`, 'a.webp', webp({ points: Buffer.concat([seven(9), word, seven(9)]) }), says);
+      for (const [what, more] of [['its frame\'s head', { points: seven(20), head: Buffer.from([0x10, 0, 0, 0x9d, 1, 0x2a, 0x51, 0x37, 0x78, 0]) }], ['the last 32 bytes', { points: seven(20), last: Buffer.concat([seven(20), short, seven(20)]) }], ['its see-through part', { points: seven(20), before: [X, one('ALPH', Buffer.concat([seven(20), short, seven(40)]))] }],
+        ['camera data', { points: seven(20), before: [PLAIN], behind: [one('EXIF', short)] }], ['points beside camera data', { before: [PLAIN], behind: [one('EXIF', seven(9))] }], ['a part nobody knows', { points: seven(20), behind: [one('quux', short)] }], ['behind its end', { points: seven(20), after: short }], ['points with bytes behind its end', { after: seven(4) }],
+        ['points of one cut short', { grow: 4 }], ['points without a frame', { head: seven(10) }], ['points of a lossless one', { kind: 'VP8L', head: Buffer.from([0x2f, 7, 0, 0, 0, 7, 7, 7, 7, 7]) }], ['points of a lossless one with a head of its own', { before: [big([4, 7], [7, 0])], kind: 'VP8L', head: Buffer.from([0x2f, 7, 0, 0, 0, 7, 7, 7, 7, 7]) }],
+        ['half in its frame\'s head', { points: Buffer.from('x\0'), head: Buffer.from([0x10, 0, 0, 0x9d, 1, 0x2a, 8, 0, 0x51, 0x37]) }], ['a text across the beginning of its points', { points: Buffer.concat([Buffer.from(': Q7x is written right!'), seven(40)]), head: Buffer.from('\x10\0\0\x9d\x01*read', 'latin1') }],
+        ['a text across the end of its points', { points: Buffer.concat([seven(60), Buffer.from('one can read: Q7x here ')]), last: Buffer.from('and this continues to the end!!!') }],
+        ['points of a frame that isn\'t shown', { head: Buffer.from([0, 0, 0, 0x9d, 1, 0x2a, 8, 0, 8, 0]) }], ['points of a kind that there isn\'t', { head: Buffer.from([0x18, 0, 0, 0x9d, 1, 0x2a, 8, 0, 8, 0]) }], ['points before other points', { behind: [one('VP8 ', Buffer.concat([HEAD, seven(40)]))] }], ['points behind other points', { before: [one('VP8 ', Buffer.concat([HEAD, seven(40)]))] }],
+        ...[['keeps something free', [2, 1]], ['speaks of camera data', [0, 0x18]], ['says that one can\'t see through it', [0, 0]], ['is wider', [4, 8]], ['is higher', [7, 8]]].map(([what, change]) => [`its head ${what}`, { before: [big(change), CLEAR] }]), ['its head says that one can see through it', { before: [X] }], ['its head speaks of notes that aren\'t there', { before: [big([0, 4])] }]]) found(`a short word in a WebP: ${what}`, 'a.webp', webp(more));
+      found('an address in a text across the end of a WebP\'s points', 'a.webp', webp({ points: Buffer.concat([seven(60), Buffer.from(`mail me at ${at('jo', 'x.de')} now `)]), last: Buffer.from('and this continues to the end!!!') }), 'a mail address');
+      { const b = webp({ points: Buffer.concat([chance, seven(chance.length % 2)]), last: seven(41) }); if (b.at(-1)) throw Error('no byte that only fills up'); b[b.length - 1] = 1; found('a short word in a WebP: something in the byte that only fills it up', 'a.webp', b); }
+      const css = (more) => `.a{background:url(data:image/webp;base64,${webp(more).toString('base64')})}\n`;
+      passes('chance in the points of a WebP in a text', 'a.css', css({})); found('a short word in the last 32 bytes of a WebP in a text', 'a.css', css({ points: seven(20), last: Buffer.concat([seven(20), short, seven(20)]) })); found('a short word in the see-through part of a WebP in a text', 'a.css', css({ points: seven(20), before: [X, one('ALPH', short)] }));
+    }
     const bones = (bytes) => Buffer.concat([bytes, Buffer.alloc(65 - bytes.length)]);
     for (const [what, more] of [['comment', { head: [part(0xfe, short)] }], ['camera data', { head: [part(0xe1, Buffer.concat([Buffer.from('Exif\0\0'), short]))] }], ['XMP', { head: [part(0xe1, Buffer.concat([Buffer.from('http://ns.adobe.com/xap/1.0/\0<a>'), short]))] }], ['colour profile', { head: [part(0xe2, Buffer.concat([Buffer.from('ICC_PROFILE\0\x01\x01'), short]))] }],
       ['its tables', { tables: [part(0xdb, bones(short)), TABLES[1]] }], ['comment between two rounds of points', { between: [part(0xfe, short)] }], ['bytes behind its end', { after: short }], ['points without a frame', { frame: null }], ['points without an end', { end: Buffer.alloc(0) }], ['points without tables', { tables: [] }],
@@ -522,8 +543,10 @@ try {
       ['a picture of another kind than it says', { change: (j) => { j.images[0].mimeType = 'image/png'; } }], ['a picture that is none', { picture: Buffer.concat([Buffer.from('text'), text]) }], ['shapes that are no list', { change: (j) => { j.meshes = { length: 1 }; } }], ['its bytes elsewhere', { change: (j) => { j.buffers[0].uri = 'a.bin'; } }]]) found(`a model with ${what} is refused`, 'a.glb', glb(how), odd);
   }
   // GitHub's own merges may carry the owner's address in their author line, and nothing else may carry it anywhere.
+  // What GitHub's key has signed may carry any address there and in its co-author lines. Here another key stands for GitHub's.
   {
     const FROM = '5f6628431b7f1181eedaf0a163d006b29fa4d3aa', src = fs.readFileSync(guard, 'utf8'), owner = at('zorgblatt', 'home.example-company.com'), other = at('somebody', 'home.example-company.com'), HUB = 'noreply@github.com';
+    const PAIR = crypto.generateKeyPairSync('rsa', { modulusLength: 4096 }), STRANGER = crypto.generateKeyPairSync('rsa', { modulusLength: 4096 }), PUBLIC = PAIR.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
     // One repo with the merge that says which address it is, and behind it one more commit or tag. The guard there names that merge.
     const behind = (then, { known = true, look = [], env = {} } = {}) => {
       const dir = fs.mkdtempSync(path.join(base, 'a')), git = (who, ...a) => {
@@ -535,9 +558,10 @@ try {
       git({}, 'init', '-q', '-b', 'main');
       commit({ author: owner }, 'a.md', 'fine');
       const first = git({}, 'rev-parse', 'HEAD'), copy = path.join(fs.mkdtempSync(path.join(base, 'g')), 'guard.mjs');
-      then?.(commit, git);
+      then?.(commit, git, dir);
       if (src.split(FROM).length !== 2) throw Error('the guard has to name that merge exactly once');
-      fs.writeFileSync(copy, known ? src.replace(FROM, first) : src);
+      if (src.split('const GITHUB_KEY = \'').length !== 2) throw Error('the guard has to name GitHub\'s key exactly once');
+      fs.writeFileSync(copy, (known ? src.replace(FROM, first) : src).replace(/(?<=const GITHUB_KEY = ')[^']+/, PUBLIC));
       return spawnSync('node', [copy, ...look, '--need-words'], { cwd: dir, env: { ...process.env, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS, ...env }, encoding: 'utf8' });
     };
     want('the merge that says which address it is passes', behind(), 0);
@@ -557,6 +581,30 @@ try {
     want('that address in the author\'s name, too, is caught', behind((commit) => commit({ author: owner, as: `a ${owner}` }, 'b.md', 'fine')), 1, 'a mail address');
     want('whoever commits here as GitHub with that author is caught', behind(null, { look: ['--staged'], env: { GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: owner, GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: HUB } }), 1, 'hidden one');
     want('a private word in the message of a merge by GitHub is caught', behind((commit) => commit({ author: owner }, 'b.md', 'fine', 'mentions zorgblatt')), 1, 'line 2 of the list');
+    /** One commit as GitHub makes it, signed. `change`: what somebody makes of it afterwards. */
+    const signed = ({ author = other, as = 'a', message = 'one (#1)', file = 'fine', committer = `GitHub <${HUB}>`, key = PAIR, kind = 0, unsigned = '', lie = 0, behind: more = '', change = (x) => x } = {}) => (commit, git, dir) => {
+      fs.writeFileSync(path.join(dir, 'b.md'), file); git({}, 'add', '-A');
+      const text = `tree ${git({}, 'write-tree')}\nparent ${git({}, 'rev-parse', 'HEAD')}\nauthor ${as} <${author}> 1798730631 +0000\ncommitter ${committer} 1798730631 +0100\n\n${message}\n`;
+      const front = Buffer.from([4, kind, 1, 8, 0, 6, 5, 2, 0x6b, 0x36, 0x73, 0x87]), number = crypto.sign('sha256', Buffer.concat([Buffer.from(text), front, Buffer.from([4, 255, 0, 0, 0, front.length])]), key.privateKey), zeros = number.findIndex(Boolean), short = number.subarray(zeros);
+      const bits = Buffer.alloc(2); bits.writeUInt16BE((short.length - 1) * 8 + 32 - Math.clz32(short[0]));
+      const body = Buffer.concat([front, Buffer.from([0, unsigned.length + lie]), Buffer.from(unsigned), Buffer.alloc(2), bits, short, Buffer.from(more)]), long = body.length - 192;
+      const letters = Buffer.concat([Buffer.from([0xc2, (long >> 8) + 192, long & 255]), body]).toString('base64').match(/.{1,64}/g).map((l) => ` ${l}\n`).join('');
+      const raw = change(text.replace('\n\n', () => `\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n${letters} =AAAA\n -----END PGP SIGNATURE-----\n \n\n`));
+      git({}, 'update-ref', 'HEAD', execFileSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: dir, input: raw, stdio: 'pipe' }).toString().trim());
+    };
+    const fox = at('redfox', 'home.example-company.com'), co = (mail) => `Co-authored-by: b <${mail}>`;
+    want('any author in a commit that GitHub signed passes', behind(signed()), 0); want('and the owner\'s merge without a signature doesn\'t with it', behind(signed(), { known: false }), 1, 'hidden one');
+    want('co-authors in a commit that GitHub signed pass', behind(signed({ message: `one (#1)\n\n* fine\n\n---------\n\n${co(other)}\n${co(ME)}\n${co(at('b', 'mail.example-company.com'))}` })), 0);
+    for (const [what, how, says] of [['a signature by another key', { key: STRANGER }, 'hidden one'], ['another author than was signed', { change: (x) => x.replace('author a <', 'author c <') }, 'hidden one'], ['another message than was signed', { change: (x) => `${x}more\n` }, 'hidden one'], ['no signature', { change: (x) => x.replace(/\ngpgsig[^]*?SIGNATURE-----\n [^]*?SIGNATURE-----\n \n/, '\n') }, 'hidden one'],
+      ['something unsigned in the signature', { unsigned: 'abc' }, 'hidden one'], ['a signature that speaks of something unsigned', { lie: 3 }, 'hidden one'], ['something behind the signature', { behind: 'abc' }, 'hidden one'], ['a signature of another kind', { kind: 1 }, 'hidden one'], ['another committer', { committer: `GitHub <${ME}>` }, 'hidden one'],
+      ['an address elsewhere in the message', { message: `one\n\nby ${other}` }, 'a mail address'], ['an address in the first line', { message: `${co(other)} and more\n\nfine` }, 'a mail address'], ['a co-author line that isn\'t at the end', { message: `one\n\n${co(other)}\n\nmore` }, 'a mail address'], ['a co-author line as the whole message', { message: co(other) }, 'a mail address'], ['words behind the co-author\'s line', { message: `one\n\n${co(other)}\nby the way` }, 'a mail address'], ['words before the co-author\'s line', { message: `one\n\nby the way\n${co(other)}` }, 'a mail address'], ['a paragraph behind it with other line ends', { message: `one\n\n${co(other)}\r\n\r\nmore` }, 'a mail address'], ['a paragraph behind it after a space', { message: `one\n\n${co(other)}\n \nmore` }, 'a mail address'],
+      ['letters behind the end of the signature', { change: (x) => { const y = x.replace(/=\n =AAAA/, '=\n QUJD\n =AAAA'); if (x === y) throw Error('the signature has no end'); return y; } }, 'hidden one'], ['an author\'s address with a coded letter', { author: at('some&#98;ody', 'home.example-company.com') }, 'hidden one'], ['an author\'s address with a letter coded otherwise', { author: at('some%62ody', 'home.example-company.com') }, 'hidden one'], ['a word in a co-author\'s name with other letters', { message: `one\n\nCo-authored-by: z\u00f6rgbl\u00e4tt <${other}>` }, 'line 3 of the list'],
+      ['more behind the co-author', { message: `one\n\n${co(other)} ${other}` }, 'a mail address'], ['an address as the co-author\'s name', { message: `one\n\nCo-authored-by: ${other} <${ME}>` }, 'a mail address'],
+      ['an address in the author\'s name', { as: `a ${other}` }, 'a mail address'], ['an address in a file', { file: `by ${other}` }, 'a mail address'], ['a private word in the author\'s name', { as: 'red fox' }, 'line 5 of the list'], ['a private word in the author\'s address', { author: fox }, 'line 5 of the list'], ['a private word in a co-author\'s address', { message: `one\n\n${co(fox)}` }, 'line 5 of the list'], ['a private word in the message', { message: 'mentions zorgblatt' }, 'line 2 of the list']])
+      want(`in a commit that GitHub signed: ${what} is caught`, behind(signed(how)), 1, says);
+    want('the owner\'s own, signed by GitHub, with a co-author passes', behind(signed({ author: owner, message: `one\n\n${co(other)}` })), 0); want('and without a signature the co-author is caught', behind(signed({ author: owner, message: `one\n\n${co(other)}`, key: STRANGER })), 1, 'a mail address');
+    const listed = { env: { ORC_BLOOD_PRIVATE_WORDS: `zorgblatt quest\n${other}` } };
+    want('in a commit that GitHub signed: an author\'s address that is in the list is caught', behind(signed(), listed), 1, 'line 2 of the list'); want('in a commit that GitHub signed: a co-author\'s address that is in the list is caught', behind(signed({ author: ME, message: `one\n\n${co(other)}` }), listed), 1, 'line 2 of the list');
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);
