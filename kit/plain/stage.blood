@@ -38,6 +38,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let painter = Painter.new(l)
     // shaders take seconds on a first visit: only those of the light that the game opens with
     painter.own_light.first = run.preview(1.0).painted_light
+    if G.harms() { painter.has_harms() }
     if G.filters() { painter.has_filters() }
     painter.prepare(G.meshes(l))
     let about = G.about()
