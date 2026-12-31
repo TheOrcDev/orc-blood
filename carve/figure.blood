@@ -221,9 +221,9 @@ priv fn arms_in(r: Rig) -> Vec<u64> { [l.first for l in r.rows if l.does == .Arm
 priv fn joints_of(r: Row) -> u64 { if r.does == .Back || r.does == .Leg || r.does == .Arm && r.line.len() == 3 { r.line.len() } else { r.line.len() - 1 } }
 
 /// How a gait goes: which part of a round a foot stands, how high it is lifted against `tall`, how the body answers, and how far the arms swing and bend.
-/// `like`: whose legs they are, and `reach`: how much further than its legs alone it can step. `steps`: how long they are. `push`: how far the heel is up when the foot leaves. `behind`: how much further behind the body than ahead of it a foot stands.
+/// `like`: whose legs they are, `reach`: how much further than its legs alone it can step, and `rump`: how much of what the chest goes down the hips go down, too. `steps`: how long they are. `push`: how far the heel is up when the foot leaves. `behind`: how much further behind the body than ahead of it a foot stands.
 @derive(Copy)
-priv struct Way { braced: bool = false, like: Like = .Plain, reach: f32 = 1.0, gait: Gait, duty: f32, lift: f32, sway: f32, bob: f32, arch: f32, lean: f32 = 0.0, swing: f32 = 0.0, crook: f32 = 0.0, tiptoe: f32 = 0.0, steps: f32 = 3.2, push: f32 = 0.55, behind: f32 = 0.0 }
+priv struct Way { braced: bool = false, like: Like = .Plain, reach: f32 = 1.0, rump: f32 = 1.0, gait: Gait, duty: f32, lift: f32, sway: f32, bob: f32, arch: f32, lean: f32 = 0.0, swing: f32 = 0.0, crook: f32 = 0.0, tiptoe: f32 = 0.0, steps: f32 = 3.2, push: f32 = 0.55, behind: f32 = 0.0 }
 priv fn way_of(g: Gait, pairs: u64) -> Way {
     match g {
         // walking, the body goes over the leg that stands, as over a stilt: highest in the middle
@@ -425,7 +425,7 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
     // where each end of the body is in its round: 0 when its stance is at the middle
     let lead = if w.gait == .Gallop { 0.06f32 } else { 0.0f32 }
     let (rear, front) = (TAU * (t - lands(w.gait, 0, r.pairs, 1.0) - lead - w.duty * 0.5), TAU * (t - lands(w.gait, r.pairs - 1, r.pairs, 1.0) - lead - w.duty * 0.5))
-    let (from, to) = (over_feet(w, h, rear, sink), over_feet(w, h, front, sink))
+    let (from, to) = (over_feet(w, h, rear, sink * w.rump), over_feet(w, h, front, sink))
     let short: f32 = 0.0
     for row in r.rows {
         let (n, first) = (row.line.len(), row.first)
@@ -592,6 +592,7 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
         if worst <= 0.0002 * h { break }
     }
     if !(worst <= 0.0002 * h) { fail beyond("in $name a leg is ${brief(worst)} m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
+    if w.like == .Cat { w = Way { rump: cats_rump(r, w, goes, sink, pace), ..w } }
     let stays: Vec<Held> = []
     let first: f32 = -1.0
     for l in r.rows { if l.does == .Leg {

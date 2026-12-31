@@ -72,3 +72,19 @@ test "without the word nothing changes, and who can't go like a cat is told why"
     flat[4].points = [(0.039, 0.238, -0.135), (0.039, 0.155, -0.077), (0.039, 0.03, -0.19), (0.039, 0.012, -0.128)]
     assert std.text.contains(refused(Figure { lines: flat, moves: [], like: .Cat }, .Walk), "hind")
 }
+
+test "one with straight legs crouches with its chest, and its hips stay up, so that the hind legs don't fold" {
+    let lines = beast()
+    lines[3].points = [(0.035, 0.226, 0.135), (0.035, 0.136, 0.115), (0.035, 0.051, 0.130), (0.035, 0.012, 0.134)]
+    let r = catlike(lines)?
+    let t = tracked(r, "Go", .Walk, 0.56)?
+    let (hips, chest) = (at_name(r, "hips"), at_name(r, "chest"))
+    let (rear, front): (f32, f32) = (0.0, 0.0)
+    for k in 0..t.moments - 1 {
+        let all = put_together(r, t, k)
+        rear += (r.bones[hips].at.1 - all[hips].p.y) / (t.moments - 1).to_f32()
+        front += (r.bones[chest].at.1 - all[chest].p.y) / (t.moments - 1).to_f32()
+    }
+    assert t.sink > 0.04 * r.tall
+    assert front > rear + 0.01 * r.tall
+}
