@@ -46,7 +46,7 @@ pub struct Tree {
     pub cards: u32 = 13000
     pub card: f32 = 0.38
     /// How many long bare shoots stand out between them, as long as three twigs: the crown's edge in winter. Hidden while there are leaves.
-    pub shoots: u32 = 1200
+    pub shoots: u32 = 850
     /// How long one leaf is, metres.
     pub leaf: f32 = 0.12
     /// How much a twig hangs: 0 an oak's, that stand out, 1 a birch's.
@@ -367,8 +367,9 @@ priv fn tube(t: Tree, mut s: Skin, rows: [(V3, f32, f32, f32)], sides: u64, is_f
             // lichen in pale blooms, rain-dark streaks between them, and dark where the trunk meets the ground
             if !t.flat {
                 let bloom = ramp(-0.02, 0.26, n.perlin3(p.x * 2.3 + 5.0, p.y * 1.5, p.z * 2.3).value + 0.4 * n.perlin3(p.x * 6.1, p.y * 4.0, p.z * 6.1).value) * ramp(0.05, 0.16, thick)
+                c = c.mul(1.0 - 0.24 * ramp(0.05, 0.16, thick))
                 let wet = ramp(0.12, 0.45, n.perlin3(p.x * 3.4, p.y * 0.35 + 41.0, p.z * 3.4).value) * ramp(0.05, 0.16, thick)
-                c = blend(blend(c, at3(c.x * 0.52, c.y * 0.54, c.z * 0.56), wet), at3(low(c.x * 1.30 + 0.16, 1.0), low(c.y * 1.42 + 0.17, 1.0), low(c.z * 1.10 + 0.07, 1.0)), bloom * 0.9)
+                c = blend(blend(c, at3(c.x * 0.52, c.y * 0.54, c.z * 0.56), wet), at3(low(tone.x * 1.05, 1.0), low(tone.y * 1.10, 1.0), tone.z * 0.88), bloom)
             }
             c = c.mul(0.62 + 0.38 * ramp(-0.05, 0.35, p.y))
             s.corners.push(Corner { at: p, out, u, v: along + 0.22 * up_, bend, loose, r: held(c.x, 0.0, 1.0), g: held(c.y, 0.0, 1.0), b: held(c.z, 0.0, 1.0), a: 1.0 })

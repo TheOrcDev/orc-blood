@@ -52,7 +52,7 @@ test('a tree of facets has no picture on its wood and says the wind where one wo
 });
 test('numbers that make no tree are told with words, and nothing is written', { skip }, async () => {
   const { json } = await g.orc('make', 'nothing', '--json');
-  assert.ok(says(json, /nothing/, /its tree has high 0: it goes from 1 to 60/), JSON.stringify(json.problems));
+  assert.ok(says(json, /nothing/, /its tree has high 0\.0: it goes from 1\.0 to 60\.0/), JSON.stringify(json.problems));
   assert.ok(!fs.existsSync(g.file('assets/nothing.glb')));
   assert.ok(says((await g.orc('make', 'oak', '--draft', '--json')).json, null, /for shapes/));
 });

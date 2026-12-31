@@ -975,7 +975,7 @@ fn leaf_look(uv: vec2f, leaf: vec3f) -> vec4f {
   // twigs are as wide as a point and hang together.
   let texels = exp2(size);
   let there = shoot || fract(leaf.x * 613.7) < clamp(2.4 / texels, 0.03, 1.0);
-  let line_at = clamp(1.9 / texels, 0.04, 0.5);
+  let line_at = clamp(2.3 / texels, 0.04, 0.5);
   var bare = vec4f(twig, select(0.0, 0.5 + spring.a - line_at, there && spring_says.b <= 0.04));
 
   if (year >= 0.20 && year < 0.46) {
