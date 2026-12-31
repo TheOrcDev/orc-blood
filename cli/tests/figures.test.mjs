@@ -14,6 +14,7 @@ after(() => throwAway(at));
 
 // The painter's figures.blood with the same heads and nothing in it. When a head changes there, this no longer builds: change it here too.
 const NONE = `namespace plain
+const FIGURE_MIRROR_GROUP: u32 = 646
 struct Cast { aspect: f32 = 1.0 }
 struct DrawnFigure { file: str, buffer: u32, instances: u32, triangles: u64 }
 fn cast_of(_files: [str], mut _p: Painter) -> Cast { Cast {} }
