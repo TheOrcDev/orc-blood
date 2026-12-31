@@ -21,6 +21,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter. Noon with the usual `peak` looks the same; where the sun stays lower, a cloudy noon is darker now. A game without `cloudy` looks as before.
+- `kit.Weather` takes light away at every height of the sun. Clouds, rain and snow made the ground up to 2.7 times lighter at sunset, and more by night. Around noon it looks as before.
 - `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
 
 ## 0.10.0 (2026-12-31)
