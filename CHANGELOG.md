@@ -8,6 +8,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `orc sense --do` writes only inside the game's own folder, also when a file there is a link. The same goes for every other command that writes into a game: `check`, `play`, `see`, `sound`, `model`, `publish`, `upgrade`. A path that you name yourself with `--out` or `--write` may lie anywhere, as before.
+- `orc upgrade --back` puts back only what an upgrade changes, and stops when the notes of the last one name anything else.
+- Control signs in a game's names and words are shown as `?` in the terminal.
+
 ## 0.11.0 (2026-12-31)
 
 ### New
