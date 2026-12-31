@@ -112,3 +112,44 @@ test "a ring closes, and faces the way it is turned" {
     assert p.sprites.len() == 48 && p.sprites[47].at.far_from(p.sprites[0].tail) < 0.001
     for s in p.sprites { assert near(s.at.far_from(vec3(1.0, 2.0, 3.0)), 3.0) && near(s.at.x, 1.0) }
 }
+
+priv fn electric_arc(time: f32, calm: bool, arc: Arc) -> Vec<Sprite> {
+    let p = Picture.new()
+    p.time = time
+    p.calm = calm
+    p.arc(3, "wire", UP, DOWN, arc)
+    p.sprites.clone()
+}
+
+test "electric arc attaches both ends and slows down in calm pictures" {
+    let arc = Arc { forks: 2 }
+    let a = electric_arc(0.0, false, arc)
+    assert a.len() == 16 && a[0].tail == UP && a[9].at == DOWN
+    for i in 1..10u64 { assert a[i].tail == a[i - 1].at }
+    for k in [10u64, 13] {
+        let joined = false
+        for i in 0..9u64 { if a[k].tail == a[i].at { joined = true } }
+        assert joined && a[k].size < a[0].size && a[k].fade > a[k + 2].fade
+    }
+    assert a == electric_arc(0.0, false, arc) && a != electric_arc(0.1, false, arc)
+    assert a == electric_arc(0.2, true, arc) && a != electric_arc(0.5, true, arc)
+    arc.rate = 0.0
+    assert a == electric_arc(100.0, false, arc)
+}
+
+test "electric arc bounds both counts and leaves out bad bolts" {
+    let arc = Arc { steps: 0, forks: std.u32.MAX }
+    assert electric_arc(0.0, false, arc).len() == 2
+    arc.steps = std.u32.MAX
+    let a = electric_arc(0.0, false, arc)
+    assert a.len() == 44
+    for s in a { assert s.at.is_finite() && s.tail.is_finite() && s.look == .Spark }
+    let p = Picture.new()
+    p.arc(0, "wire", UP, UP, arc)
+    p.arc(0, "wire", vec3(std.f32.NAN, 0.0, 0.0), UP, arc)
+    assert p.sprites.is_empty()
+    assert electric_arc(std.f32.NAN, false, arc).is_empty()
+    arc.jagged = std.f32.NAN
+    assert electric_arc(0.0, false, arc).is_empty()
+    assert electric_arc(0.0, false, Arc { fade: 0.0 }).is_empty()
+}

@@ -10,6 +10,7 @@ import { launch } from '../lib/browser.mjs';
 import { me, opener, quoted } from '../lib/open.mjs';
 import { game, narrow } from './kit.mjs';
 import { APART, WINDOWS, interrupt, link } from './windows.mjs';
+import { cannotDraw } from '../web/cannot.js';
 
 const ORC = path.join(import.meta.dirname, '../orc.mjs'), running = new Set();
 after(() => { for (const c of running) c.kill('SIGKILL'); });
@@ -27,7 +28,8 @@ async function start(g, ...args) {
   return { first, url: first.url, said: () => err, end: (signal) => { interrupt(c, signal); return over; } };
 }
 const ask = (url, more = {}) => new Promise((done, fail) => { const r = http.request(url, more, (a) => { let t = ''; a.on('data', (d) => { t += d; }); a.on('end', () => done({ code: a.statusCode, text: t, type: a.headers['content-type'] })); }); r.on('error', fail); r.end(); });
-const until = async (what, long = 20000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
+// a build among many others may take more than 20 s; what is there sooner is taken sooner
+const until = async (what, long = 60000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
 /** The game's words, once it has begun. They are there a little before that, behind the curtain, with the first picture, and what is pressed then is dropped. */
 const wordsOf = (page) => page.evaluate(() => (document.querySelector('#loading') ? '' : document.querySelector('#words').innerText)).catch(() => '');
 /** In the page: a graphics card that takes a second for the first picture. */
@@ -118,7 +120,7 @@ test('assets/ that is a link itself: nothing behind it is served, and the game i
   } finally { await o.end(); g.end(); }
 });
 
-test('at a terminal it hands the address to the system\'s browser, once', { skip: process.platform !== 'linux' || !fs.existsSync('/usr/bin/script') }, async () => {
+test('at a terminal it hands the address to the system\'s browser, once', { skip: (process.platform !== 'linux' || !fs.existsSync('/usr/bin/script')) && 'needs Linux with /usr/bin/script' }, async () => {
   const g = game();
   try {
     fs.mkdirSync(g.file('fake'));
@@ -626,12 +628,24 @@ test('the game begins when its files are there and what is made of them, and wha
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+const UA = {
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0.7339.101 Mobile/15E148 Safari/604.1',
+  ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15',
+  android: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
+  firefoxAndroid: 'Mozilla/5.0 (Android 14; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0',
+  windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36',
+  linux: 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
+  quest: 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/40.0.0.0 Chrome/138.0.0.0 VR Safari/537.36',
+  questMobile: 'Mozilla/5.0 (Linux; Android 14; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/40.0.0.0 Chrome/138.0.0.0 Mobile VR Safari/537.36',
+  chromebook: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+};
+const NO_GPU = () => Object.defineProperty(Navigator.prototype, 'gpu', { value: undefined }), NO_CARD = () => { GPU.prototype.requestAdapter = async () => null; };
 test('without WebGPU the page says in plain words what to do', async () => {
   const g = game(), browser = await launch(), o = await start(g);
   try {
     for (const [what, how] of [
-      [/no WebGPU.*current Chrome or Edge/, () => Object.defineProperty(Navigator.prototype, 'gpu', { value: undefined })],
-      [/no graphics card.*hardware acceleration/, () => { GPU.prototype.requestAdapter = async () => null; }],
+      [/no WebGPU.*current Chrome or Edge/, NO_GPU],
+      [/no graphics card.*hardware acceleration/, NO_CARD],
       [/only from a safe address.*https/, () => Object.defineProperty(globalThis, 'isSecureContext', { value: false })],
     ]) {
       const page = await browser.newPage();
@@ -640,6 +654,44 @@ test('without WebGPU the page says in plain words what to do', async () => {
       assert.ok(await until(() => page.locator('#stop').isVisible(), 5000), String(what));
       assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), what);
       await page.close();
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('each device gets the advice that is true for it', () => {
+  const none = (ua, touch = 0) => cannotDraw({ ua, touch }), card = (ua, touch = 0) => cannotDraw({ ua, touch, none: false });
+  // Chrome on an iPhone or iPad draws with the system's engine, so it would be no help.
+  for (const text of [none(UA.iphone, 5), none(UA.ipad, 5)]) assert.doesNotMatch(text, /Chrome|Safari|macOS/);
+  assert.match(none(UA.ipad), /Chrome or Edge, or in Safari on macOS 26 or newer/, 'the same name without touch is a Mac');
+  assert.match(none(UA.windows), /Chrome or Edge, on Windows 10 or newer/);
+  assert.match(none(UA.linux), /Chrome or Edge\.$/);
+  // Nobody can bring a phone's driver up to date or open a graphics setting there.
+  for (const text of [card(UA.iphone, 5), card(UA.ipad, 5), card(UA.android, 5)]) assert.doesNotMatch(text, /driver|settings|Linux/);
+  assert.match(card(UA.linux), /chrome:\/\/flags/);
+  assert.doesNotMatch(card(UA.windows), /Linux|flags/);
+  // On a Mac and a Chromebook the driver comes with the system, and a headset has neither another browser nor flags to set.
+  assert.match(card(UA.ipad), /bring macOS up to date/);
+  assert.match(card(UA.chromebook), /bring ChromeOS up to date/);
+  assert.match(none(UA.chromebook), /bring ChromeOS up to date/);
+  assert.doesNotMatch(none(UA.chromebook), /Edge/);
+  for (const ua of [UA.quest, UA.questMobile]) for (const text of [none(ua, 5), card(ua, 5)]) { assert.match(text, /on a computer\.$/); assert.doesNotMatch(text, /Chrome|Edge|flags|driver/); }
+  // One sentence on a phone.
+  for (const text of [none(UA.iphone, 5), none(UA.ipad, 5), none(UA.android, 5), card(UA.android, 5)]) assert.equal(text.match(/[.!?]/g).length, 1, text);
+  assert.ok(none('').length > 20);
+});
+test('on a phone it says what helps on that phone, and all of it stands on the screen', async () => {
+  const g = game(), browser = await launch(), o = await start(g);
+  try {
+    for (const [ua, how, what] of [[UA.iphone, NO_GPU, /iOS 26 or newer.*Software Update/], [UA.ipad, NO_GPU, /iPadOS 26 or newer/], [UA.firefoxAndroid, NO_GPU, /newest Chrome/], [UA.android, NO_CARD, /This device can’t run the game yet/]]) {
+      const context = await browser.newContext({ userAgent: ua, hasTouch: true, viewport: { width: 320, height: 568 } }), page = await context.newPage();
+      await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { value: 5 }));
+      await page.addInitScript(how);
+      await page.goto(o.url);
+      assert.ok(await until(() => page.locator('#stop').isVisible(), 5000), String(what));
+      assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), what);
+      const { x, y, width, height } = await page.locator('#stop p').boundingBox();
+      assert.ok(x >= 0 && y >= 0 && x + width <= 320 && y + height <= 568, JSON.stringify({ what: String(what), x, y, width, height }));
+      await context.close();
     }
   } finally { await browser.close(); await o.end(); g.end(); }
 });
@@ -664,7 +716,7 @@ test('without JavaScript the page says so, in the middle, and otherwise nobody s
   try {
     const off = await (await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 700 } })).newPage(), on = await browser.newPage();
     await off.goto(page);
-    assert.match(await off.locator('body').innerText(), /can’t start here\s+It needs JavaScript.*Safari 26 or newer/s);
+    assert.match(await off.locator('body').innerText(), /can’t start here\s+It needs JavaScript.*version 26 or newer/s);
     const { x, y, width, height } = await off.locator('noscript h1').boundingBox();
     assert.ok(Math.abs(x + width / 2 - 195) < 3 && y > 200 && y + height < 500, JSON.stringify({ x, y, width, height }));
     await on.goto(page);
@@ -1195,10 +1247,15 @@ pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\
     await ready();
     await page.keyboard.press('KeyM');
     assert.equal(await mute(), 'off');
+    // the sign goes away again after 1.5 s, and a slow computer may look later than that: so the page itself writes down what could be seen of it
+    await page.addInitScript(() => {
+      window.signs = [];
+      new MutationObserver(() => { const sign = document.querySelector('#sound'); if (sign?.checkVisibility() && sign.innerText && signs.at(-1) !== sign.innerText) signs.push(sign.innerText); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
     await page.reload();
     await ready();
-    await page.locator('#sound').waitFor();
-    assert.match(await page.locator('#sound').innerText(), /Sound off/);
+    await page.waitForFunction(() => signs.length);
+    assert.match(await page.evaluate(() => signs[0]), /Sound off/);
     await page.locator('#controls').click();
     await page.getByRole('button', { name: /^right keys/ }).click();
     await page.keyboard.press('KeyM');

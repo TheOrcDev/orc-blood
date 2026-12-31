@@ -1,0 +1,117 @@
+namespace kit
+
+test "rail ladder exits onto the platform and slides back down" {
+    let h = walker(Vec3 {})
+    let r = rail_rider()
+    let rails = [ladder(Vec3 {}, 3.0, RIGHT)]
+    let platform = block(vec3(-1.0, 2.8, 0.0), vec3(2.0, 0.4, 2.0))
+    assert r.grab_nearest(mut h, rails, 1.0) == .Some(0)
+    for _ in 0..72u32 {
+        let was = h.at
+        r.step(mut h, 1.0, false, false, rails, [platform])
+        assert h.at.far_from(was) <= 0.2
+    }
+    assert !r.active() && near3(h.at, vec3(-0.55, 3.0, 0.0))
+    for _ in 0..12u32 { r.step(mut h, 0.0, false, false, rails, []) }
+    assert r.grab_nearest(mut h, rails, 1.0) == .Some(0)
+    for _ in 0..7u32 { r.step(mut h, 0.0, true, false, rails, [platform]) }
+    assert r.sliding && r.speed < 0.0
+    for _ in 0..40u32 { r.step(mut h, -1.0, true, false, rails, [platform]) }
+    assert !r.active() && near(h.at.y, 0.0)
+}
+
+test "rail ladder cannot cross a ceiling or get through a closed hatch" {
+    let h = walker(Vec3 {})
+    let r = rail_rider()
+    let rails = [ladder(Vec3 {}, 3.0, RIGHT)]
+    let roof = block(vec3(0.45, 2.0, 0.0), vec3(2.0, 0.2, 2.0))
+    let _ = r.grab_nearest(mut h, rails, 1.0)
+    for _ in 0..60u32 { r.step(mut h, 1.0, false, false, rails, [roof]) }
+    assert r.active() && h.at.y < 1.11 && r.t < 0.4
+    let hatch = block(vec3(-0.6, 3.4, 0.0), vec3(0.4, 0.8, 1.0))
+    for _ in 0..60u32 { r.step(mut h, 1.0, false, false, rails, [hatch]) }
+    assert r.active() && r.t == 1.0 && h.at.x > 0.4
+    for _ in 0..7u32 { r.step(mut h, 1.0, false, false, rails, []) }
+    assert !r.active() && h.at.x < 0.0
+    let wall = block(UP.times(2.0), vec3(0.2, 4.0, 4.0))
+    let other = walker(RIGHT.times(-0.65))
+    let grab = rail_rider()
+    assert grab.grab_nearest(mut other, rails, 1.2).is_some() && other.at.x == -0.65
+    for _ in 0..9u32 { grab.step(mut other, 1.0, false, false, rails, [wall]) }
+    assert !grab.active() && other.at.x <= -0.49
+}
+
+test "rail zipline starts high and keeps its speed on release" {
+    let rails = [zipline(vec3(5.0, 2.0, 0.0), UP.times(5.0))]
+    for jump in [true, false] {
+        let r = rail_rider()
+        let h = walker(UP.times(2.8))
+        assert r.grab_nearest(mut h, rails, 0.5) == .Some(0)
+        for _ in 0..20u32 { r.step(mut h, 0.0, false, false, rails, []) }
+        assert r.sliding && r.speed > 2.0 && r.t > 0.0
+        for _ in 0..120u32 { r.step(mut h, 0.0, false, jump, rails, []) ; if !r.active() { break } }
+        assert !r.active() && !r.sliding && h.steer.velocity.x > 1.0 && h.steer.velocity.y < 0.0
+        assert r.grab_nearest(mut h, rails, 3.0).is_none()
+    }
+}
+
+test "rail rope, rappel and traverse use the nearest segment and the right exit" {
+    let h = walker(UP)
+    let r = rail_rider()
+    let a = [rope(Vec3 {}, UP.times(5.0))]
+    assert r.grab_nearest(mut h, a, 0.5) == .Some(0)
+    for _ in 0..4u32 { r.step(mut h, 1.0, false, false, a, []) }
+    assert h.at.y > 1.4
+    for way in [RIGHT, AHEAD] {
+        let ride = r
+        let actor = h
+        let cord = a[0]
+        cord.normal = way
+        ride.step(mut actor, 0.0, false, true, [cord], [])
+        assert actor.steer.velocity == way.times(4.5).plus(UP.times(5.0))
+    }
+    r.release()
+    for _ in 0..12u32 { r.step(mut h, 0.0, false, false, a, []) }
+    let b = [a[0], rappel(RIGHT, RIGHT.plus(UP.times(5.0)), AHEAD)]
+    h.at = RIGHT.plus(UP.times(3.0))
+    assert r.grab_nearest(mut h, b, 2.0) == .Some(1)
+    for _ in 0..5u32 { r.step(mut h, -1.0, true, false, b, []) }
+    assert r.speed == -9.0
+    r.step(mut h, 0.0, false, true, b, [])
+    assert h.steer.velocity == vec3(0.0, 5.0, -4.5)
+    let bar = [traverse_rail(UP.times(2.0), vec3(3.0, 2.0, 0.0), 1.8)]
+    let ride = rail_rider()
+    h.at = Vec3 {}
+    assert ride.grab_nearest(mut h, bar, 0.5) == .Some(0)
+    for _ in 0..64u32 { ride.step(mut h, 1.0, false, false, bar, []) }
+    assert near3(h.at, vec3(3.0, 0.2, 0.0)) && !ride.active()
+}
+
+test "rail ignores empty or bad segments and leaves a missing one" {
+    let r = rail_rider()
+    let h = walker(Vec3 {})
+    assert r.grab_nearest(mut h, [], 2.0).is_none()
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    assert r.grab_nearest(mut h, [rope(UP, UP), rope(bad, UP)], 2.0).is_none()
+    let rails = [rope(Vec3 {}, UP)]
+    assert r.grab_nearest(mut h, rails, std.f32.NAN).is_none()
+    assert r.grab_nearest(mut h, rails, 1.0).is_some()
+    r.step(mut h, std.f32.NAN, false, false, rails, [])
+    assert h.at.is_finite() && r.rail_index() == .Some(0)
+    let riding = r
+    let changed_rope = rails[0]
+    changed_rope.normal = vec3(std.f32.INFINITY, 0.0, 0.0)
+    riding.step(mut h, 0.0, false, true, [changed_rope], [])
+    assert !riding.active() && h.steer.velocity.is_finite()
+    r.t = std.f32.NAN
+    r.step(mut h, 1.0, false, false, rails, [])
+    assert !r.active() && h.at.is_finite()
+    let fresh = rail_rider()
+    assert fresh.grab_nearest(mut h, rails, 1.0).is_some()
+    let changed = fresh
+    let at = h.at
+    changed.step(mut h, 1.0, false, false, [rope(RIGHT, RIGHT.plus(UP))], [])
+    assert !changed.active() && at == h.at
+    fresh.step(mut h, 1.0, false, false, [], [])
+    assert !fresh.active()
+}
