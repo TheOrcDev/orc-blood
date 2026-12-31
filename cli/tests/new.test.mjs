@@ -154,7 +154,7 @@ test('a folder may be called in any language', () => {
   for (const name of ['a\nb', '-x', 'x.', 'a"b', 'a$b']) assert.equal(orc(name, '--from', 'tiny').code, 2, name);
 });
 
-test('names that Windows keeps for itself', { skip: !WINDOWS }, () => {
+test('names that Windows keeps for itself', { skip: !WINDOWS && 'only for Windows' }, () => {
   for (const name of ['con', 'NUL', 'com1', 'aux.game']) { const r = orc(name, '--from', 'tiny'); assert.equal(r.code, 2, name); assert.match(r.json.problems[0].what, /for itself/); }
 });
 
