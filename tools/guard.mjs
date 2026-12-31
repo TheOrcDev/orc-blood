@@ -17,7 +17,7 @@
 // The packed points of a JPEG, a PNG or an .mp4 film (H.264), the samples of a .wav or an .mp3, the packed bytes of a gzip file that is opened and read here, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
 // a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
 // is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
-// and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture or film that isn't built as it has to be is read whole, and such a .glb is refused.
+// and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture, film or sound that isn't built as it has to be is read whole, and such a .glb is refused.
 // A picture written into a text file as `data:image/webp;base64,...` (or png, or jpeg) is opened and searched like any other. In its letters, which are
 // only its bytes written another way, four of them write a short word by chance: so there, and only there, a private word met with four characters or
 // fewer is passed over. Only when they are a whole picture of the kind they name, with nothing behind its end. Everything else counts there, too.
@@ -164,9 +164,13 @@ const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join
 const word = (where, n) => say(where, `private word, line ${n} of the list`, 'Say it another way');
 function lookAmong(where, s) {
   look(where, pieces(s), false, [], everywhere);
+  wordsAmong(where, s);
+}
+function wordsAmong(where, s, all = false) {
+  const text = all ? same(pieces(s)) : '';
   // Besides: a phrase over several short lines, and a short word with nothing readable around it.
   const lines = same((s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} \t\n\r]{4,}/gu) ?? []).join('\0')), whole = same(s);
-  for (const [n, re, alone] of everywhere) if (lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
+  for (const [n, re, alone] of everywhere) if (text.search(re) >= 0 || lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
 }
 function lookText(where, bytes, allowed, places, inText) {
   look(where, bytes.toString('utf8'), true, allowed, words, places, inText);
@@ -230,21 +234,15 @@ function pointsOfFilm(b) {
     return READABLE.test(Buffer.concat(out.map(([from, to]) => b.subarray(from, to))).toString('latin1')) ? [] : out;
   } catch { return []; }
 }
-/** Samples without what can be read in them: 24 letters in a row, line ends too, with 32 bytes before and behind. In one byte a letter, or in more,
- *  that isn't chance, and it is read as everywhere. With two bytes each a quiet sound looks the same: there every private word counts, the short ones
- *  too, and an address as in other noise. `out`: [from, to] each, in their order. Gives [from, to, whether words count there]. */
+/** Samples without what can be read in them: 24 letters in a row, line ends too, in one byte or in more, isn't chance. Such a stretch is read as
+ *  everywhere, with 32 bytes before and behind it. With two bytes a letter a quiet sound looks like a text everywhere, so there it isn't asked: `true`
+ *  says that every word of the list, the short ones too, is looked for in the whole file that way. `out`: [from, to] each, in their order. */
 function samples(b, out) {
-  const all = Buffer.concat(out.map(([from, to]) => b.subarray(from, to))).toString('latin1');      // so that a text cut into many small pieces is seen, too
-  const places = (re) => [...all.matchAll(re)].map((m) => [m.index - 32, m.index + m[0].length + 32]);
-  const text = places(/(?:[\t\n\r -~]|[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}){24,}/g);
-  const wide = [...places(/(?:[^\0-\x08][\0-\x05]){24,}/g), ...places(/(?:[\0-\x05][^\0-\x08]){24,}/g)];
-  // 0: chance, 1: only words count, 2: read as everywhere.
-  const how = new Uint8Array(all.length), found = [];
-  for (const [from, to] of wide) how.fill(1, Math.max(0, from), to);
-  for (const [from, to] of text) how.fill(2, Math.max(0, from), to);
+  const all = Buffer.concat(out.map(([from, to]) => b.subarray(from, to))).toString('latin1'), read = new Uint8Array(all.length), found = [];      // together, so that a text cut into many small pieces is seen, too
+  for (const m of all.matchAll(/(?:[\t\n\r -~]|[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}){24,}/g)) read.fill(1, Math.max(0, m.index - 32), m.index + m[0].length + 32);
   let base = 0;
   for (const [from, to] of out) {
-    for (let at = 0; at < to - from;) { const is = how[base + at], start = at; while (at < to - from && how[base + at] === is) at++; if (is < 2) found.push([from + start, from + at, is === 1]); }
+    for (let at = 0; at < to - from;) { const is = read[base + at], start = at; while (at < to - from && read[base + at] === is) at++; if (!is) found.push([from + start, from + at, true]); }
     base += to - from;
   }
   return found;
@@ -270,7 +268,7 @@ function samplesOfWav(b) {
   return data ? samples(b, [data]) : [];
 }
 /** The packed samples of an .mp3 (layer III): frames that follow one another without a gap to its end, all of one kind. Read as everywhere are the tag
- *  before them, one of 128 bytes behind them, each frame's head, and the frame that holds no sound but what the packer says of itself. */
+ *  before them, one of 128 bytes behind them, each frame's head, and a frame that holds no sound but what the packer says of itself. */
 function samplesOfMp3(b) {
   let at = 0, end = b.length, kind;
   if (b.toString('latin1', 0, 3) === 'ID3') {
@@ -288,7 +286,7 @@ function samplesOfMp3(b) {
     const kilo = (first ? [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320] : [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[speed - 1];
     const next = at + Math.floor((first ? 144000 : 72000) * kilo / rate) + (b[at + 2] >> 1 & 1);
     if (next > end) return [];
-    const says = out.length ? '' : b.toString('latin1', at + 4, Math.min(next, at + 48));
+    const says = b.toString('latin1', at + 4, Math.min(next, at + 48));
     if (!/Xing|Info|VBRI/.test(says)) out.push([at + 4, next]);
     at = next;
   }
@@ -464,11 +462,11 @@ function lookAtNoise(where, bytes) {
     for (const [n, re, short] of everywhere) if (!short && s.search(re) >= 0) word(where, n);
   }
 }
-/** Private words, short ones too, written with two bytes a letter, either half first, beginning at an even or an odd place. */
+/** Every private word, short ones too, written with two bytes a letter: either half first, beginning at an even or an odd place. */
 function lookForWords(where, bytes) {
   for (const from of [0, 1]) {
     const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1)));
-    for (const s of [half.toString('utf16le'), half.swap16().toString('utf16le')]) { const text = same(pieces(s)), whole = same(s); for (const [n, re, alone] of everywhere) if (text.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n); }
+    for (const given of [half.toString('utf16le'), half.swap16().toString('utf16le')]) for (const s of new Set([given, asShown(given)])) wordsAmong(where, s, true);
   }
 }
 // `name`: what the file is called without the endings of what was unpacked already.
@@ -486,7 +484,8 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
     for (const [from, to] of pictures) lookIn(where, whole.subarray(from, to), false, deep, [], '');
     const noise = [...pointsOf(whole), ...packedOf(whole), ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
     // The whole file and not each piece: a word may lie across two of them.
-    if (noise.length) { lookAtNoise(where, whole); bytes = Buffer.from(whole); for (const [from, to, words] of noise) { if (words) lookForWords(where, whole.subarray(from, to)); bytes.fill(0, from, to); } }
+    if (noise.length) { lookAtNoise(where, whole); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
+    if (noise.some(([, , sound]) => sound)) lookForWords(where, whole);
     const s = bytes.toString('utf8');
     lookAmong(where, s);
     // One byte a letter. Only the longer words: whatever has only English letters was found above, and here noise is full of letters.
