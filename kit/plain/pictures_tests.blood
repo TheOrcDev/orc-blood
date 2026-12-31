@@ -1,0 +1,16 @@
+/// Pictures that aren't PNG or JPEG: they are told, whatever they say of themselves. A model with such pictures is refused where it is
+/// read (packages/model/load.blood); this is the last door behind it, for a picture that comes by itself.
+namespace plain
+
+/// One point each: a WebP with loss, and one without.
+priv const LOSSY: [u8; 42] = [82, 73, 70, 70, 34, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 32, 22, 0, 0, 0, 48, 1, 0, 157, 1, 42, 1, 0, 1, 0, 14, 192, 254, 37, 164, 0, 3, 112, 0, 0, 0, 0]
+priv const LOSSLESS: [u8; 34] = [82, 73, 70, 70, 26, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 13, 0, 0, 0, 47, 0, 0, 0, 16, 7, 16, 17, 17, 136, 136, 254, 7, 0]
+
+test "a WebP is told as a picture that can't be used" {
+    for side in [0u32, 512] {
+        let .Some(a) = texture.read_head(texture.run_job(texture.job(3, LOSSY, .Color, side))) else { assert false; return }
+        let .Some(b) = texture.read_head(texture.run_job(texture.job(4, LOSSLESS, .Data, side))) else { assert false; return }
+        assert a.ticket == 3 && a.error == texture.BAD_IMAGE && a.levels.is_empty()
+        assert b.ticket == 4 && b.error == texture.BAD_IMAGE && b.levels.is_empty()
+    }
+}
