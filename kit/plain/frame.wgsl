@@ -35,7 +35,7 @@ struct Frame {
   laid: array<vec4f, 16>,
   // light in dusty air: how much of it a metre scatters, how far one looks, in how many looks (beams.wgsl)
   beams: vec4f,
-  // point to keep in sight, relative to the eye, and radius there (zero when off)
+  // point to keep in sight, relative to the eye, and radius there (zero when off). Negative radius gives a screen camera's offset
   see: vec4f,
   // which way the wind blows (x, z), how strong, and how much of that comes in gusts; where the camera is in the world (wind.wgsl)
   wind: vec4f,

@@ -1,7 +1,7 @@
 // A game's module, called by the rules of ../CONTRACT.md. No page and no files in here: the start page, its workers
 // and `orc play` in Node all use this one file.
 import { standard } from './controls.js';
-import { readExtras } from './heard.js';
+import { playKey, readExtras, readWho } from './heard.js';
 import { WASM_MEMORY_HIGH, memoryFix } from './memory.js';
 import { Talks, VOICES } from './voice.js';
 
@@ -418,11 +418,18 @@ export class Game {
   hearAgain() { return this.i.has('orc_heard') ? this.i.text('orc_heard', this.h) : ''; }
   // After every step, for the page may take several for one picture.
   listen() {
-    const were = this.holding ?? new Map(), once = new Set(), holding = this.holding = new Map();
+    const were = this.holding ?? new Map(), once = new Map(), holding = this.holding = new Map();
     this.heard = this.i.text('orc_heard', this.h);
     for (const line of this.heard.split('\n')) {
       if (!line) continue;
       const w = line.split(' '), [what, name] = w;
+      if (what === 'hush') {
+        const who = w.length === 2 ? readWho(name) : null;
+        if (who === null) {
+          if (!this.unheard.has(line)) this.unheard.set(line, { step: this.steps, why: 'form' });
+        } else for (const [key, one] of once) if (one.who === who) once.delete(key);
+        continue;
+      }
       if (what === 'mix' || what === 'muffle') {
         const value = /^\d+(\.\d+)?$/.test(w[2] ?? '') ? Number(w[2]) : NaN;
         const valid = what === 'mix' ? value >= 0 && value <= 1 : value >= 200 && value <= 20000;
@@ -432,12 +439,12 @@ export class Game {
       }
       const sound = this.sounds.find((s) => s.name === name), extra = w.findIndex((x) => x.includes('=')), more = extra < 0 ? {} : readExtras(w.splice(extra));
       const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold', 'note'].includes(what) || ![4, 8].includes(w.length) || !more ? 'form' : !sound ? 'unknown'
-        : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
-      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else if (what === 'note') this.begun[name] += 1;
+        : what === 'note' && more.who !== undefined ? 'extra' : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
+      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.set(playKey(name, more.who), { name, who: more.who }); else if (what === 'note') this.begun[name] += 1;
       else { const whose = more.who === undefined ? name : `${name}#${more.who}`, had = holding.get(whose); holding.set(whose, { name, n: (had?.n ?? 0) + 1 }); }
     }
     // As the page plays it: the same twice in a step is heard once, each note by itself, and a loop is begun when there are more of it than before.
-    for (const name of once) this.begun[name] += 1;
+    for (const { name } of once.values()) this.begun[name] += 1;
     for (const [whose, { name, n }] of holding) this.begun[name] += Math.max(0, n - (were.get(whose)?.n ?? 0));
   }
   /** The commands for one picture, as a copy. */
