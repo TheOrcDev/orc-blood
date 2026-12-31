@@ -22,11 +22,12 @@ fn Painter.shader(mut p: Painter, id: u32, text: str) {
     p.out.shader(OWN_LIGHT + id, text.replace(USUAL, "const BRUSH = true;"))
     p.own_light.shaders.push(id)
 }
-fn Painter.pipeline(mut p: Painter, id: u32, move spec: render.Pipeline) {
+fn Painter.pipeline(mut p: Painter, id: u32, spec: render.Pipeline) {
     if !p.own_light.making { p.out.pipeline(id, spec) ; return }
     if !p.own_light.shaders.contains(spec.shader) { return }
-    spec.shader += OWN_LIGHT
-    p.out.pipeline(OWN_LIGHT + id, spec)
+    let own = spec.clone()
+    own.shader += OWN_LIGHT
+    p.out.pipeline(OWN_LIGHT + id, own)
     p.own_light.pipelines.push(id)
 }
 /// The pipeline that this picture's light needs in place of the usual one.
