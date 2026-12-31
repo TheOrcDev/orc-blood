@@ -239,7 +239,19 @@ pub struct See {
     pub wide: f32 = 2.8
 }
 
+/// A replacement for one shape from Game.meshes.
+pub struct MeshUpdate {
+    pub index: u32
+    pub mesh: Mesh
+}
+
+/// Replace .Own(index) for this picture and the ones after it, until it changes again.
+pub fn Picture.update_mesh(mut p: Picture, index: u32, mesh: Mesh) {
+    p.mesh_updates.push(MeshUpdate { index, mesh: mesh.clone() })
+}
+
 pub struct Picture {
+    pub mesh_updates: Vec<MeshUpdate> = []
     pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.

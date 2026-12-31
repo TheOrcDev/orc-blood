@@ -198,3 +198,35 @@ test "only a finite point and a positive width can open a view" {
     q.see = .Some(See { at: UP })
     assert q.mend(last).is_empty() && q.see.is_some()
 }
+
+test "mesh updates with bad triangles or numbers never reach the card" {
+    let m = plane_mesh()
+    let p = Picture.new()
+    p.update_mesh(0, m)
+    m.indices.push(0)
+    p.update_mesh(1, m)
+    m = plane_mesh()
+    m.indices[2] = m.corners.len().to_u32()
+    p.update_mesh(2, m)
+    for k in [0u64, 4] {
+        m = plane_mesh()
+        m.corners[0][k] = NONE
+        p.update_mesh(3, m)
+    }
+    m = plane_mesh()
+    m.paints.push(vec3(0.0, ENDLESS_FAR, 0.0))
+    p.update_mesh(4, m)
+    m = plane_mesh()
+    m.blown(0, NONE, 1.0, 0, 1.0)
+    p.update_mesh(5, m)
+    let camera = p.camera
+    assert p.mend(camera).contains("shape 1")
+    assert p.mesh_updates.len() == 1 && p.mesh_updates[0].index == 0
+    m = Mesh.new()
+    for _ in 0..65536u64 { let _ = m.corner(Vec3 {}, UP) }
+    p.update_mesh(6, m)
+    let _ = m.corner(Vec3 {}, UP)
+    p.update_mesh(7, m)
+    assert p.mend(camera).contains("65536")
+    assert p.mesh_updates.len() == 2 && p.mend(camera).is_empty()
+}

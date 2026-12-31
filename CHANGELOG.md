@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `Picture.update_mesh` replaces a shape from `meshes` during play, including its shadows.
+
 ## 0.8.0 (2026-12-31)
 
 ### New
