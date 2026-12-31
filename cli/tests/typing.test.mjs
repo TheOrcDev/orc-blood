@@ -191,7 +191,8 @@ test('a finger alone plays it to its end and begins again', async () => {
   const { page } = await visit({ viewport: { width: 300, height: 480 }, hasTouch: true, isMobile: true });
   for (const q of ['What does it cost', 'Why is there a lamp', 'And if the lamp', 'Here is my coin', 'Stand on the jetty']) {
     const place = page.locator(`#hands > button[aria-label^="${q}"]`);
-    assert.ok(await until(async () => await place.count() === 1), `${q}: ${await words(page)}`);
+    // before the last one the boat rows for 241 steps, and a page plays 6 at most for each picture: on a slow computer that draws in software it takes long
+    assert.ok(await until(async () => await place.count() === 1, q.startsWith('Stand') ? 120000 : 25000), `${q}: ${await words(page)}`);
     await place.tap();
   }
   assert.ok(await until(async () => /Late for a walk/.test(await words(page))), await words(page));
