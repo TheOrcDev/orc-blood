@@ -22,12 +22,13 @@ For those who change the engine: whoever changes something that a game notices w
 - The marching example `kit/example/march` looks richer. Six kinds of soldiers lead the column, drawn one by one in front of the crowd. Their cloaks hang, grass and stones cover the ground beside the road, and the salute of the troops there runs down the lines as a wave of fire. This costs some speed: on a small graphics chip (Radeon 610M, 1920 x 1080, medium quality) it ran at 27 pictures a second over the army, 33 before, at 27 among the soldiers, 28 before, and at 36 at the gate, 35 before. At high quality it was 12 to 15.
 - `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
 - In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
-- `Picture.update_mesh` replaces a shape from `meshes` before shadows. Give its current shape in every `draw` after a change. A version number lets the painter skip repeated uploads.
-- `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens. Words and boxes stay clear.
-- Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces.
+- `Picture.update_mesh` replaces a shape from `meshes` before shadows, in a game that says `fn meshes_change() -> bool { true }`. Give its current shape in every `draw` after a change. A version number lets the painter skip repeated uploads.
+- `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens, in a game that says `fn filters() -> bool { true }`. Words and boxes stay clear.
+- Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces, in a game that says `fn decals() -> bool { true }`.
 - `s.muffle(.Sfx, 650.0)` cuts high frequencies on one channel for this step, in play and in films. Leave it out to hear the full range again.
 - `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
-- `Picture.screen` shows another camera on a monitor in the world.
+- `Picture.screen` shows another camera on a monitor in the world, in a game that says `fn monitors() -> bool { true }`.
+- A game carries only the parts it asks for. Without one of these four words its part isn't in the game at all, and a picture that uses it anyway says which line to write.
 - `Heightfield.set_height` and `Heightfield.dent` change the ground during play. `Heightfield.mesh` makes matching triangles.
 
 ### Mended
