@@ -311,7 +311,7 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 
 ## Fire and electricity
 
-Start with `kit.spread()`. Add up to 256 solids with `field.add(.Flammable, crate, 4.0)` (four seconds of fuel), `.Water` or `.Metal`. Keep the returned ids. A full field or bad bounds give `.None`. Removed nodes keep their slots with `active` false.
+Start with `kit.spread()`. Add up to 256 solids with `field.add(.Flammable, crate, 4.0)` (four seconds of fuel), `.Water` or `.Metal`. Keep the returned ids. A full field or bad bounds give `.None`. Removed nodes keep their slots with `active` false. So 256 is the most over the whole life of a field: start a new one with each level, and leave out of it what comes and goes all the time.
 
 ```blood
 if spark { let _ = field.ignite(wood) }
