@@ -1,0 +1,36 @@
+namespace kit
+
+test "press tells a tap from fourteen steps down and lets go once" {
+    let p = Press {}
+    let first = Input { now: Moves { held: 1 } }
+    let down = Input { before: 1, ..first }
+    let up = Input { before: 1 }
+    for steps in [13u32, 14] {
+        assert p.step(first, 0).is_empty()
+        for _ in 1..13u32 { assert p.step(down, 0).is_empty() }
+        if steps == 13 { assert p.step(up, 0) == [PressEvent.Tap] }
+        else {
+            assert p.step(down, 0) == [PressEvent.Hold]
+            assert p.step(down, 0).is_empty()
+            assert p.step(up, 0) == [PressEvent.LetGo]
+        }
+        assert p.step(Input {}, 0).is_empty()
+    }
+}
+
+test "press keeps signed travel, picks up before pulling and cancels on pause" {
+    let p = Press {}
+    let first = Input { now: Moves { held: 2 } }
+    let down = Input { before: 2, ..first }
+    assert p.step(first, 1, 0.006).is_empty()
+    assert p.step(down, 1, -0.006).is_empty()
+    assert p.step(down, 1, -0.005).is_empty()
+    assert p.step(down, 1, -0.005) == [PressEvent.Hold, PressEvent.Pull(-0.01)]
+    assert p.step(down, 1, 0.002) == [PressEvent.Pull(0.002)]
+    assert p.step(down, 1, 0.0, true) == [PressEvent.LetGo]
+    assert p.step(down, 1, 1.0).is_empty()
+    assert p.step(first, 1).is_empty()
+    assert p.step(Input { before: 2 }, 1, 0.0, true).is_empty()
+    assert p.step(first, 1, std.f32.NAN).is_empty()
+    assert p.step(first, 99).is_empty()
+}

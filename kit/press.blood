@@ -1,0 +1,39 @@
+/// One key can tap a drawer, take hold of it or pull it.
+namespace kit
+
+@derive(Copy, Eq, Show)
+pub enum PressEvent { Tap, Hold, Pull(f32), LetGo }
+
+@derive(Copy, Eq, Show)
+pub struct Press {
+    priv steps: u32 = 0
+    priv travel: f32 = 0.0
+    priv held: bool = false
+}
+
+/// Once per step for one action. A pull is signed travel this step in radians,
+/// for example i.now.look_x. A quick pull gives Hold and then Pull in the same step.
+pub fn Press.step(mut p: Press, i: Input, action: u32, pull: f32 = 0.0, paused: bool = false) -> Vec<PressEvent> {
+    let events: Vec<PressEvent> = []
+    if paused || !i.holds(action) || !pull.is_finite() {
+        if p.held { events.push(.LetGo) }
+        else if !paused && p.steps > 0 && i.let_go(action) && pull.is_finite() { events.push(.Tap) }
+        p = Press {}
+        return events
+    }
+    // Coming back from a pause with the key down must not pick the thing up again.
+    if p.steps == 0 && !i.pressed(action) { return events }
+    let much = pull
+    if !p.held {
+        p.steps += 1
+        p.travel += pull
+        // Four pixels at the usual turn of the mouse. Keep smaller motions until they add up.
+        if p.steps < 14 && p.travel.abs() < 0.0088 { return events }
+        p.held = true
+        events.push(.Hold)
+        much = p.travel
+        p.travel = 0.0
+    }
+    if much != 0.0 { events.push(.Pull(much)) }
+    events
+}
