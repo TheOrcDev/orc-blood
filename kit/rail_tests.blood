@@ -132,3 +132,15 @@ test "rail keeps a walker on the wall while changing stance" {
         }
     }
 }
+
+test "rail at the top of a rope or rappel the climber holds on and stands still" {
+    for line in [rope(Vec3 {}, UP.times(3.0)), rappel(Vec3 {}, UP.times(3.0), RIGHT)] {
+        let h = walker(UP)
+        let r = rail_rider()
+        assert r.grab_nearest(mut h, [line], 1.0) == .Some(0)
+        for _ in 0..80u32 { r.step(mut h, 1.0, false, false, [line], []) }
+        assert r.active() && r.t == 1.0 && r.speed == 0.0 && h.steer.velocity == (Vec3 {})
+        r.step(mut h, -1.0, false, false, [line], [])
+        assert r.active() && r.t < 1.0 && r.speed < 0.0
+    }
+}
