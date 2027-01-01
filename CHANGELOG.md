@@ -10,6 +10,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc play --auto --seeds 1,7,42` checks many seeds in one go, after one build, and says which of them the game's own player can win.
+- `Vec3.bounce_off` is the way on after hitting a surface: what goes into it comes back `bounce` times as fast, what runs along it stays. What already leads away stays as it is.
+- `orc publish --max-bytes N` stops if the published folder or page is larger than N bytes. Exactly N passes. The last version stays. `--json` has `maxBytes` when the option is given.
+- `kit.pick` chooses an entry by weight: `kit.pick(mut g.loot, [70, 28, 2])`. `but` skips that one when another has a weight, so a line is never the same twice.
+- `window.orcStats({ slowFrames: true })` says how long the slowest pictures took: the last 600 that counted, how long 95 of 100 took no more than, and the longest. Without the option the answer is as before. For looking, may change.
 - `kit.States` says in a table when a figure goes from one state to the next. One change a step, from the first rule that fits.
 - `kit.Patrol` walks a list of stops and waits at each. `back` turns around at the end instead of looping to the first. `skip` gives up a stop with no way, `resume` picks the nearest after a chase. One `Ways` leads to one goal, so each guard needs its own, or walk straight in the open.
 - `Ray.first_where` is the first solid along a ray that a rule says yes to, so a shot can go through leaves and stop at a wall without a second list. `which` still counts in the whole list.
@@ -32,6 +37,9 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc see --unseen` counts the things and triangles that went to the graphics card and never became a point of the picture, for the picture and for the shadows apart.
 - `orc see --left-out --from .. --to ..` looks from outside at what the player's own camera keeps. `orc see --whole` leaves out nothing, for a comparison with `--compare`.
 - `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
+- `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
+- `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
+- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
 
 ### Mended
 
@@ -46,6 +54,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc sense`: a secret drawn with a model of its own no longer stands out as "something". It is called like the others of its file, and without such others it is a shape without a name. No text about a mistake in the game names a secret either.
 - `orc sense --do`: small things can be taken by name when the game says that one stands before them; a thing's own verb goes before a line of a play that begins with the same word (`leave`); a key that rings a bell or opens a gate elsewhere is no longer "NOT DONE"; what went out of sight is looked for where it was seen.
 - `orc sense`: what walks and says nothing of itself is no longer new at every metre, and a picture that waited for a file is drawn again. `--find` looks for whole words. Two things with one name are refused.
+- `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 
 ## 0.11.1 (2026-12-31)
 
