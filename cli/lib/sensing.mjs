@@ -129,9 +129,9 @@ export class Session {
     // what stands beside a thing without touching it is not a part of it, such as a box on the shelf over a chest
     for (const s of told) {
       const its = owned.filter(([, , own]) => own === s);
-      if (!its.some(([, plain]) => plain)) continue;
       const loose = apart(its.map(([t, plain]) => ({ box: roomOf(t), plain })), s);
-      for (const [i, one] of its.entries()) if (loose.has(i)) one[2] = undefined;
+      // a model beside a secret keeps quiet: its file's name could tell the secret
+      for (const [i, one] of its.entries()) if (loose.has(i) && (one[1] || !s.secret)) one[2] = undefined;
     }
     // only now, for a secret may be drawn before the others of its file
     for (let [t, plain, own] of owned) {
@@ -173,9 +173,10 @@ export class Session {
   /** The whole game as it is now, to try something and take it back. */
   keep() {
     const { g } = this, { begun, holding, heard, wanted, steps, talks } = g;
-    return { talk: talks && { said: [...talks.said], rests: new Map(talks.rests), asked: new Set(talks.asked) }, bytes: new Uint8Array(g.i.e.memory.buffer).slice(), g: { begun: { ...begun }, holding, heard, wanted, steps }, i: { room: g.i.room, out: g.i.out }, open: talks && new Map([...talks.open].map(([k, o]) => [k, { ...o }])), heard: [...this.heard], point: this.point };
+    return { talk: talks && { said: [...talks.said], rests: new Map(talks.rests), asked: new Set(talks.asked) }, bytes: new Uint8Array(g.i.e.memory.buffer).slice(), g: { begun: { ...begun }, holding, heard, wanted, steps }, i: { room: g.i.room, out: g.i.out }, open: talks && new Map([...talks.open].map(([k, o]) => [k, { ...o }])), heard: [...this.heard], point: this.point, missing: this.files.missing.length };
   }
-  back(k) {
+  /** `tell`: a file that was asked for since then and isn't there stays known. Else it is told when the game really asks for it: it asks again. */
+  back(k, tell = false) {
     const m = new Uint8Array(this.g.i.e.memory.buffer);
     m.set(k.bytes);
     m.fill(0, k.bytes.length);      // memory that has grown since stays, and is as new
@@ -185,6 +186,7 @@ export class Session {
     if (k.talk) Object.assign(this.g.talks, { said: [...k.talk.said], rests: new Map(k.talk.rests), asked: new Set(k.talk.asked) });
     this.heard = [...k.heard];
     this.point = k.point;
+    if (!tell) this.files.missing.length = Math.min(this.files.missing.length, k.missing);
   }
 }
 
@@ -228,16 +230,17 @@ function standing(eye, way, { back, side }) {
   return [eye[0] + back * Math.sin(r) - side * Math.cos(r), eye[1], eye[2] - back * Math.cos(r) - side * Math.sin(r)];
 }
 /** Which of these parts, { box: [lowest, highest corner], plain: without a name }, have nothing to do with the thing: no chain of parts that touch leads to its
- *  body. That is its own model, or else the shapes at its very place. A thing without a body at its place keeps them all. */
+ *  body. That is what begins in the lower half of its height: a model of its own, or a shape at its very place. So what hangs over it is never its body,
+ *  and a thing of which no body is drawn keeps them all. */
 const TOUCH = 0.1;
 export function apart(parts, s) {
   const left = new Set(parts.keys()), here = ([lo, hi]) => [0, 2].every((i) => lo[i] <= s.at[i] + 0.05 && hi[i] >= s.at[i] - 0.05);
   const touch = ([a, A], [b, B]) => [0, 1, 2].every((i) => a[i] <= B[i] + TOUCH && b[i] <= A[i] + TOUCH);
-  const body = parts.some((p) => !p.plain) ? (p) => !p.plain : (p) => here(p.box), next = [...left].filter((i) => body(parts[i]));
+  const low = ([lo, hi]) => lo[1] <= s.at[1] + Math.max(0.1, s.high / 2) && hi[1] >= s.at[1] - TOUCH, next = [...left].filter((i) => low(parts[i].box) && (!parts[i].plain || here(parts[i].box)));
   if (!next.length) return new Set();
   for (const i of next) left.delete(i);
   for (const i of next) for (const k of left) if (touch(parts[i].box, parts[k].box)) { left.delete(k); next.push(k); }
-  return new Set([...left].filter((i) => parts[i].plain));
+  return left;
 }
 /** Under which key of `seen` this one was at the look before, when it says nothing of itself and has moved since: one of its name that was in sight then,
  *  no farther off than it can have gone, and whose place is in view now and empty. Null when it is a new one. */
@@ -489,6 +492,15 @@ export async function act(s, text) {
     const found = middleOf(looks);
     return found && { ...found, step: s.g.steps };
   };
+  /** Before one says that one is there: the waiting that tells it is really done, and where one stands then counts. Else something that carries one along, or a
+   *  blow, would be known from a time that was taken back. */
+  const settled = async () => {
+    const from = s.g.steps;
+    await quiet();
+    if (s.g.steps > from) done.push(`wait ${s.g.steps - from}`);
+    ring = await middle();
+    if (ring) { const m = s.me(); ring.at = standing(m.eye, m.on, ring); }
+  };
   /** A view that follows lags behind while one walks. So it gets the time to come, and that is taken back, too. */
   const catchUp = async () => {
     if (!ring) return;
@@ -508,17 +520,23 @@ export async function act(s, text) {
     if (!s.view.now.some((g) => g.name === t.name && !!g.told === !!t.told && Math.hypot(g.at[0] - t.at[0], g.at[2] - t.at[2]) < 1.5)) out.note = `not sure: this is where the ${t.name} was seen, and none is in sight there now`;
   };
   let askew = null, swung = null;      // why what one went to isn't ahead at the end, or one isn't near it any more. Who means to do something there tries on
-  /** Walks there. Why it didn't get there, or null. */
+  /** Walks there. Why it didn't get there, or null. That the game went to another state on the way is told in any case, wherever one stands then. */
+  let turned = null;
   const go = async (t, near) => {
+    const state = () => s.g.numbers().state, was = turned?.was ?? state(), missed = await walk(t, near), is = state();
+    turned = is === was ? null : { was, is };
+    return missed;
+  };
+  const walk = async (t, near) => {
     const ahead = byKey(s, 'KeyW', 'ArrowUp'), began = s.g.steps, state = s.g.numbers().state;
     if (!ahead) throw new Undone('no action of this game has the key W or the arrow up, so it isn\'t known how one goes ahead', 'Write the keys yourself, for example: --do "hold walk 1s"');
     await face(t, false);
     ring = await middle();
     // metres a second: found out on the way. Where one stands is measured once more at the end
-    for (let pace = 1, sure = !ring; ;) {
+    for (let pace = 1, top = 0, sure = !ring; ;) {
       if (far(t) <= near) {
         if (sure) break;
-        ring = await middle();
+        await settled();
         sure = true;
         continue;
       }
@@ -531,12 +549,15 @@ export async function act(s, text) {
       const came = before - far(t), is = stand(), went = Math.hypot(is[0] - at[0], is[2] - at[2]);
       // by the way one went, and not by how much nearer one came: after a sharp turn, or past it, that is less
       const enough = came > pace * n / STEPS * 0.3;
-      if (went > 0.3) pace = Math.max(0.5, went / n * STEPS);
+      // a step that something held up tells nothing of how fast one is
+      const speed = went / n * STEPS;
+      top = Math.max(top, speed);
+      if (enough || speed > pace) pace = Math.max(0.5, speed, pace / 2);
       if (enough) { done.push(step); if (done.length % 3 === 0) fresh.push(...(await s.look()).fresh); continue; }
       // Something stands in the way, or one was held up, as by a blow. Which way brings one nearest: straight on again, or round it? Each is tried for a second and
       // a half and taken back; near to it also for no longer than the way that is left, or each would lead past it.
       let best = null;
-      const left = before / pace * STEPS * 1.2, sizes = pace > 1 && left < 95 ? [Math.max(0.1, left / 95), 1] : [1];
+      const sizes = [...new Set([top, pace].map((v) => (v > 0.3 ? Math.max(0.1, Math.min(1, before / v * STEPS * 1.2 / 95)) : 1))), 1];
       for (const size of sizes) for (const off of [0, 35, -35, 70, -70, 105, -105, 140, -140]) {
         s.back(kept);
         const way = [`hold ${ahead} ${Math.round(45 * size)} look ${r3(turn + off)} 0`, `hold ${ahead} ${Math.round(50 * size)} look ${r3(-off)} 0`];
@@ -551,10 +572,11 @@ export async function act(s, text) {
       await catchUp();
     }
     askew = await face(t);
-    ring = await middle();
+    if (!ring) ring = await middle();
+    if (ring) await settled();
     // a view that goes round who plays is somewhere else after that turn
     const is = s.g.numbers().state;
-    swung = far(t) <= near + 0.5 ? null : is !== state && !s.g.senses?.().me ? `on the way the game went from "${state}" to "${is}", and where one stands now can't be measured for sure` : `after turning to it one is ${r1(far(t))} m from it: this game's view goes round who plays, and the game doesn't say where they stand ("me" in fn senses)`;
+    swung = far(t) <= near + 0.5 ? null : is !== state && !s.g.senses?.().me ? 'where one stands now can\'t be measured for sure' : `after turning to it one is ${r1(far(t))} m from it: this game's view goes round who plays, and the game doesn't say where they stand ("me" in fn senses)`;
     return null;
   };
   /** Waits until the thing's state rests: the same for half a second, and "opening" or "closing" three seconds at the most, for "burning" stays. */
@@ -626,6 +648,10 @@ export async function act(s, text) {
       else out.note = is.state === was.state ? 'done' : `the ${name} was ${state(was)}, and is ${state(is)} now`;
     }
   }
+  if (turned) {
+    const how = `on the way the game went from "${turned.was}" to "${turned.is}"`;
+    if (out.missed) out.missed += `; ${how}`; else out.note = out.note && out.note !== 'done' ? `${out.note}; ${how}` : `done, and ${how}`;
+  }
   return out;
 }
 
@@ -647,7 +673,7 @@ async function trials(s, all) {
       ...Object.entries(s.g.begun).filter(([x, n]) => n > (sounds[x] ?? 0)).map(([x, n]) => ({ heard: x, times: n - (sounds[x] ?? 0) }))];
     found.push({ key: a.name, ...(b.far > 0.05 && { moves: placed(b) }), ...(turned && { turns: turned }), seen, ...(all && { changed: numbers }) });
     lines.push(`  ${a.name.padEnd(10)} ${[...(b.far > 0.05 ? [`moves ${r1(b.far)} m, ${Math.round(b.turn)} degrees from ahead`] : []), ...(turned ? [`turns ${turned} degrees`] : []), ...seen.slice(0, 6).map(change), ...numbers.slice(0, 6).map((c) => `${c.name} ${c.was} -> ${c.now}`), ...(numbers.length > 6 ? [`and ${numbers.length - 6} more numbers`] : [])].join('; ') || 'nothing that one would notice'}`);
-    s.back(kept);
+    s.back(kept, true);
   }
   if (JSON.stringify(s.g.numbers()) !== JSON.stringify(base)) throw Error('a game that was tried and taken back is not as it was');
   return { lines, found };
