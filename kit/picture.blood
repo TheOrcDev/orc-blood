@@ -208,6 +208,8 @@ pub struct Sea {
     pub caustics: f32 = 0.0
     /// See the water from below. Leave it off for dry tunnels under the sea.
     pub below: bool = false
+    /// How high the waves run up a beach, metres above `level`: 0 not at all, 0.3 on a quiet day, up to 3. Needs ground that rises gently out of the water.
+    pub surf: f32 = 0.0
 }
 
 /// A horizontal patch of water, lava or acid. The game decides what happens inside it.

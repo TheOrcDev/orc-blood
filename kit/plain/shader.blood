@@ -1168,7 +1168,7 @@ struct Frame {
   beams: vec4f,
   // point to keep in sight, relative to the eye, and radius there (zero when off). Negative radius gives a screen camera's offset
   see: vec4f,
-  // which way the wind blows (x, z), how strong, and how much of that comes in gusts; where the camera is in the world (wind.wgsl)
+  // which way the wind blows (x, z), how strong, and how much of that comes in gusts; where the camera is in the world (wind.wgsl). eye.w: how high waves run up a beach (surf.wgsl)
   wind: vec4f,
   eye: vec4f,
   // shadows of clouds: how far their pattern has moved, how many clouds go on a metre, how dark they are, 0 for none (air.wgsl)
@@ -2416,6 +2416,7 @@ fn water_at(s: Spot) -> vec4f {
   let to_water = frame.sea_at.x / min(s.way.y, -0.00001);
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(s.at.xy), 0), 0.0000001);
   if (frame.sea_at.x > 0.0) { return below(s, there); }
+  // surf: beside the water
   // a pixel that shows none stops here, or the chip would work out all of the water below for nothing
   if (s.way.y >= -0.00001 || to_water <= 0.0 || to_water >= there) { return vec4f(0.0, 0.0, 0.0, -1.0); }
   // part: sea shading => return vec4f(frame.sea.rgb, 0.7);
@@ -2431,6 +2432,7 @@ fn water_at(s: Spot) -> vec4f {
 
   // how much water one looks through, straight down
   let deep = min((there - to_water) * length(s.way) * view.y, 1000.0);
+  // surf: in the shallows
   let clear = max(frame.sea_at.z, 0.05);
   let cover = 1.0 - exp(-deep / clear * 1.6);
 
@@ -2476,6 +2478,7 @@ fn water_at(s: Spot) -> vec4f {
   // bubbles in clumps, thick at the shore and torn into lace further out
   let foam = saturate(smoothstep(0.62, 0.86, torn + edge * 0.30) * saturate(edge * 2.5) * (1.0 - saturate(pixel * 5.0)) * 0.9 * frame.sea_at.w);
 
+  // surf: breaking
   var c = mix(body, sky, mirrored) + sun.sun_light.rgb * glitter * risen;
   c = mix(c, vec3f(0.85) * day, foam);
   return vec4f(min(in_haze(c, place), vec3f(20000.0)), max(max(cover, mirrored), foam));
@@ -3224,6 +3227,96 @@ fn bumped(n: vec3f, across: vec3f, down: vec3f, by_x: f32, by_y: f32) -> vec3f {
   if (abs(area) < 1e-12) { return n; }
   let v = abs(area) * n - (r1 * by_x + r2 * by_y) * sign(area);
   return v / max(length(v), 1e-20);
+}
+"#
+
+pub const SURF_WGSL: str = r#"const TURN = 6.0;
+struct Wash {
+run: f32,
+damp: f32,
+part: f32,
+}
+fn wave_at(world: vec2f) -> f32 { return frame.more.w / TURN - cloudy(vec3f(world * 0.09, 57.0)) * 1.4; }
+fn height_of(world: vec2f, wave: f32) -> f32 {
+let tongue = smoothstep(0.15, 0.85, cloudy(vec3f(world * 0.32, wave * 7.3)));
+return frame.eye.w * (0.30 + 0.70 * tongue) * (0.70 + 0.30 * chance(vec3i(i32(wave), 3, 1), 5u));
+}
+fn wash_at(world: vec2f) -> Wash {
+let t = wave_at(world);
+let wave = floor(t);
+let part = t - wave;
+let up = height_of(world, wave) * smoothstep(0.0, 0.32, part);
+return Wash(up * (1.0 - smoothstep(0.34, 0.97, part)), max(up, max(height_of(world, wave - 1.0) * (1.0 - 0.5 * part), height_of(world, wave - 2.0) * 0.5 * (1.0 - part))), part);
+}
+fn torn_at(world: vec2f) -> f32 {
+let t = frame.more.w;
+return cloudy(vec3f(world * 3.7, t * 0.3)) * 0.55 + cloudy(vec3f(world * 11.0, t * 0.5)) * 0.3 + cloudy(vec3f(world * 29.0, t * 0.8)) * 0.15;
+}
+fn froth(world: vec2f, pixel: f32) -> vec3f {
+let t = frame.more.w * 0.4;
+let to = sun.to_sun.xz * 0.05;
+let big = cloudy(vec3f(world * 9.0, t)) - cloudy(vec3f((world + to) * 9.0, t));
+let small = cloudy(vec3f(world * 31.0, t)) - cloudy(vec3f((world + to * 0.35) * 31.0, t));
+let heaps = big * 0.9 * (1.0 - saturate(pixel * 9.0)) + small * 0.7 * (1.0 - saturate(pixel * 28.0));
+return vec3f(0.84, 0.90, 0.95) * clamp(1.0 + heaps, 0.55, 1.3);
+}
+fn shore_at(world: vec2f, still: f32) -> vec3f {
+let surf = frame.eye.w;
+if (still > surf * 5.0) { return vec3f(0.0); }
+let q = wave_at(world) + sqrt(max(still, 0.0)) * 1.5 + (cloudy(vec3f(world * 0.6, 71.0)) - 0.5) * 0.14;
+let behind = fract(q);
+let strong = (1.0 - smoothstep(surf * 1.5, surf * 5.0, still)) * (0.35 + 0.65 * cloudy(vec3f(world * 0.22, floor(q) * 5.1)));
+let front = smoothstep(0.80, 0.97, behind) * (1.0 - smoothstep(0.97, 1.0, behind));
+return vec3f(wash_at(world).run * exp(-still / surf), strong * smoothstep(0.0, 0.015, behind) * exp(-behind * 8.0), strong * front);
+}
+fn thing_at(pixel: vec2f) -> vec3f {
+let at = floor(clamp(pixel, vec2f(0.0), frame.size.xy - 1.0));
+let uv = (at + 0.5) * frame.size.zw * 2.0 - 1.0;
+return (frame.ahead.xyz + frame.right.xyz * uv.x - frame.up.xyz * uv.y) * (frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(at), 0), 0.0000001));
+}
+fn looks_up(pixel: vec2f, place: vec3f) -> f32 {
+let l = place - thing_at(pixel - vec2f(1.0, 0.0));
+let r = thing_at(pixel + vec2f(1.0, 0.0)) - place;
+let o = place - thing_at(pixel - vec2f(0.0, 1.0));
+let u = thing_at(pixel + vec2f(0.0, 1.0)) - place;
+let n = cross(select(r, l, dot(l, l) < dot(r, r)), select(u, o, dot(o, o) < dot(u, u)));
+return abs(n.y) / max(length(n), 1e-9);
+}
+fn swash(s: Spot, there: f32) -> vec4f {
+let place = s.way * there;
+let high = max(place.y - frame.sea_at.x, 0.0);
+if (high >= frame.eye.w) { return vec4f(0.0, 0.0, 0.0, -1.0); }
+let world = place.xz + sun.eye.xz;
+let wash = wash_at(world);
+let lies = smoothstep(0.92, 0.97, looks_up(s.at.xy, place));
+let damp = smoothstep(0.0, 0.05 + 0.12 * frame.eye.w, wash.damp - high) * lies;
+if (damp <= 0.0) { return vec4f(0.0, 0.0, 0.0, -1.0); }
+let view = normalize(-place);
+let pixel = length(place) * length(frame.up.xyz) * 2.0 * frame.size.w / max(view.y, 0.03);
+let film = wash.run - high;
+let water = smoothstep(0.0, 0.012, film);
+let day = sun.sun_light.rgb / PI * max(sun.to_sun.y, 0.05) * sun_shadow(place, vec3f(0.0, 1.0, 0.0), s.at.xy) * cloud_shade(place) + ambient_from(vec3f(0.0, 1.0, 0.0));
+var a = mix(0.30, 0.10, water) * damp;
+var c = vec3f(0.0);
+let slope = slope_at(world, pixel * 0.5) * water;
+let n = normalize(vec3f(-slope.x, 1.0, -slope.y));
+var r = reflect(-view, n);
+r.y = abs(r.y) + 0.01;
+let q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
+let mirrored = (0.02 + 0.98 * pow(1.0 - saturate(dot(n, view)), 5.0)) * mix(0.85 * damp, 1.0 - 0.45 * frame.sea.w, water);
+let sky = textureSampleLevel(around, soft_, q * 0.5 + 0.5, mix(2.0, clamp(log2(1.0 + pixel * 3.0) * 0.5, 0.0, 2.5), water)).rgb;
+let body = (frame.sea.rgb * 3.35 + vec3f(0.0, 0.05, 0.045)) * day * (0.8 + 0.9 * saturate(slope.x * 2.0 + slope.y));
+c = mix(c, mix(sky, mix(body, sky, mirrored), water), mirrored);
+a = mix(a, 1.0, mirrored);
+let torn = torn_at(world);
+let rim = (1.0 - smoothstep(0.0, 0.02 + 0.16 * frame.eye.w, film)) * (0.55 + 0.75 * cloudy(vec3f(world * 1.3, frame.more.w * 0.2)));
+let coming = 1.0 - smoothstep(0.30, 0.80, wash.part);
+let thick = torn + rim * mix(0.12, 0.38, coming) + coming * 0.06;
+let lace = max(smoothstep(0.50, 0.74, thick), 0.35 * smoothstep(0.36, 0.56, thick));
+let foam = saturate(lace * water * mix(0.55, 0.95, coming) * (1.0 - 0.6 * saturate(pixel * 5.0)) * frame.sea_at.w);
+if (foam > 0.0) { c = mix(c, froth(world, pixel) * day, foam); }
+a = mix(a, 1.0, foam);
+return vec4f(min(in_haze(c / max(a, 1e-4), place), vec3f(20000.0)), a);
 }
 "#
 

@@ -15,9 +15,11 @@ For those who change the engine: whoever changes something that a game notices w
   - `Vec.filled(n, x)` in a function of your own for any type `T` needs to know that `T` can be copied: write `<T: std.Clone>`. With a type that has a name nothing changes.
   - Did you call `blood` yourself in the game's folder? Blood 0.0.29 refuses a folder made for an older one. `orc blood` always takes the right one.
 - An exhaustive match on `kit.Shape` needs a case for `.Part(u32, u32)`, a piece of a model that `p.wreck` draws. The one line to add, last in the `match`: `_ => {}`, or the value that your `match` gives for a shape it doesn't care about.
+- Does your game put a weapon or a tool itself into the hand of a two-legged figure? Once its model is made again, that hand comes a little after the forearm, and what it carries moves along. Write `.Turn("arm.R.hand", 0.0, 0.0, 0.0)` in `.GoWith`, and in a key of each `.Act`, before you make it again. A finished `.glb` stays as it is, and so does a hand on which `carve` hangs something.
 
 ### New
 
+- `surf` on `kit.Sea`: waves break in the shallows, run up a beach and leave foam and dark sand: `p.sea = .Some(kit.Sea { level: 0.0, surf: 0.35 })`, in metres above `level`, in a game that says `fn pools() -> bool { true }`. Without `surf` the sea looks as before.
 - `orc crack NAME --as clay|stone|wood|glass` prepares the pieces of any solid model, and `kit.wreck` breaks it where it is struck: a vase, a pane in its frame, a rock, a door along its grain. Cracks show before anything breaks, pieces fall and come to rest, `news` tells what happened for sound and dust, and saves keep all of it. A game that has such things says `fn breaks() -> bool { true }` in its `impl kit.Game` (`engine/kit/README.md`, "Things that break").
 - `fine` on a `kit.Heap` brings chips, splinters and thin panes to rest. Without it nothing changes.
 - `h.corners` tells a `kit.Heap` the real corners of a piece that is no box. Floors, tables, their edges and walls then carry those: a shard neither hovers nor sinks in, and a round stone rocks to rest.
