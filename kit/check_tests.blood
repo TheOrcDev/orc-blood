@@ -343,6 +343,30 @@ test "bad cone numbers leave the other lamps alone" {
     assert p.borne.is_empty() && why.contains("Lamp 1") && why.contains("way") && p.lamps.len() == 1 && p.lamps[0].cone == 0.0
 }
 
+test "bending the view ignores empty patches and reports numbers that are not finite" {
+    let p = Picture.new()
+    let cam = p.camera
+    let w = Warp { at: AHEAD }
+    p.warp(Warp { radius: 0.0, ..w })
+    p.warp(Warp { tall: -1.0, ..w })
+    p.warp(Warp { strength: -0.01, ..w })
+    p.add(Thing { shape: .Box, at: AHEAD, refract: 1.1 })
+    assert p.mend(cam).is_empty() && p.mend_warps().is_empty() && p.warps.is_empty() && p.things.len() == 1
+    p.things.clear()
+    for v in [NONE, ENDLESS_FAR] {
+        p.add(Thing { shape: .Box, at: AHEAD, refract: v })
+        assert p.mend(cam).contains("refract") && p.things.is_empty()
+        p.warp(Warp { strength: v, ..w })
+    }
+    p.warp(Warp { radius: NONE, ..w })
+    p.warp(Warp { tall: ENDLESS_FAR, ..w })
+    p.warp(Warp { at: vec3(NONE, 0.0, 0.0), ..w })
+    p.warp(Warp { speed: ENDLESS_FAR, ..w })
+    p.warp(w)
+    assert p.mend_warps().contains("Warp 0") && p.warps.len() == 1 && p.warps[0] == w
+    assert p.mend_warps().is_empty()
+}
+
 /// Something of every part that a game has to ask for.
 priv fn all_parts(mut p: Picture) {
     p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), way: AHEAD, cone: 0.6 })
@@ -352,7 +376,8 @@ priv fn all_parts(mut p: Picture) {
     p.screen(Screen { at: UP, camera: camera(UP, Vec3 {}, 50.0) })
     p.mirror(WallMirror { at: UP })
     p.filter = .Some(ScreenFilter { vignette: 0.4 })
-    p.add(Thing { shape: .Box, at: UP, harm: Harm { burnt: 0.5 } })
+    p.warp(Warp { at: UP })
+    p.add(Thing { shape: .Box, at: UP, refract: 0.5, harm: Harm { burnt: 0.5 } })
 }
 struct Silent {}
 impl Game for Silent {
@@ -361,6 +386,19 @@ impl Game for Silent {
     fn start(seed: u64, level: u32) -> Self { Silent {} }
     fn step(mut g: Self, i: Input, mut s: Sound) {}
     fn draw(g: Self, mut p: Picture) { all_parts(mut p) }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+/// The only glass is in somebody's hand.
+struct Reading {}
+impl Game for Reading {
+    fn about() -> About { about("reading") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn figures() -> Vec<str> { ["fox.glb"] }
+    fn start(seed: u64, level: u32) -> Self { Reading {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) { p.held(actor("fox.glb", 1.0, UP), "hand.R", Thing { shape: .Ball, at: UP, refract: 0.5 }) }
     fn state(g: Self) -> State { .Playing }
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
@@ -399,6 +437,7 @@ impl Game for Saying {
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
     fn depth_of_field() -> bool { true }
+    fn refracts() -> bool { true }
     fn filters() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Saying {} }
     fn step(mut g: Self, i: Input, mut s: Sound) {}
@@ -410,20 +449,22 @@ impl Game for Saying {
 test "a part that the game doesn't say it uses is left out and told, and stays when it says so" {
     let r = run<Silent>(1, 1)
     let p = r.picture(1.0)
-    assert p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.filter.is_none()
+    assert p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.warps.is_empty() && p.filter.is_none()
     assert p.lamps.len() == 1
     assert r.problem().contains("fn cones() -> bool { true }")
     assert p.sharp_at == 0.0
     // the thing stays, as it was made
-    assert p.things.len() == 1 && !p.things[0].harm.shows()
+    assert p.things.len() == 1 && !p.things[0].harm.shows() && p.things[0].refract == 0.0
     let r = run<Burning>(1, 1)
     assert !r.picture(1.0).things[0].harm.shows() && r.problem().contains("fn harms() -> bool { true }")
     let r = run<Blurring>(1, 1)
     assert r.picture(1.0).sharp_at == 0.0 && r.problem().contains("fn depth_of_field() -> bool { true }")
+    let r = run<Reading>(1, 1)
+    assert r.picture(1.0).held[0].thing.refract == 0.0 && r.problem().contains("fn refracts() -> bool { true }")
     let r = run<Saying>(1, 1)
     let p = r.picture(1.0)
     assert p.lamps.len() == 1 && p.lamps[0].cone == 0.6
-    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46
+    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46 && p.things[0].refract == 0.5
     assert r.problem().is_empty()
 }
 

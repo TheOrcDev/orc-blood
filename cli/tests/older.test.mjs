@@ -35,6 +35,7 @@ impl kit.Game for Play {
     fn cones() -> bool { true }
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
+    fn refracts() -> bool { true }
     fn filters() -> bool { true }
     fn depth_of_field() -> bool { true }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
@@ -77,6 +78,9 @@ impl kit.Game for Play {
         p.screen(kit.Screen { at: kit.vec3(2.2, 2.7, 2.0), wide: 1.6, high: 0.9, camera: kit.camera(kit.vec3(-4.0, 2.0, 4.0), kit.vec3(0.0, 0.6, -1.0), 60.0), scanlines: 0.25 })
         p.mirror(kit.WallMirror { at: kit.vec3(-2.2, 2.9, 2.0), turn: kit.turn_about(kit.RIGHT, 0.7), wide: 1.4, high: 1.0, rough: 0.2, crack: 0.7 })
         p.decal(kit.Decal { at: kit.vec3(-0.6, 0.0, 3.0), size: kit.vec3(1.6, 0.3, 1.6), color: kit.rgb(0x8A1010) })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.9, 1.6, 3.4), size: kit.vec3(0.9, 0.9, 0.9), color: kit.rgb(0xDDF2FF), refract: 0.35 })
+        p.warp(kit.Warp { at: kit.vec3(-0.8, 2.0, 3.6), kind: .Lens, radius: 0.35, strength: 0.8 })
+        p.warp(kit.Warp { at: kit.vec3(-2.4, 1.2, 1.4), radius: 0.5, tall: 1.8 })
         p.filter = .Some(kit.ScreenFilter { vignette: 0.6, vignette_color: kit.rgb(0x901818), desaturate: 0.2, raindrops: 0.5 })
         p.actor(g.walker)
         p.actor(g.holes)

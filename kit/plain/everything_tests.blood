@@ -12,6 +12,7 @@ impl kit.Game for Everything {
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
     fn depth_of_field() -> bool { true }
+    fn refracts() -> bool { true }
     fn filters() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Everything {} }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}

@@ -1993,3 +1993,73 @@ test "a carried figure takes its hat and passenger along in either order" {
     other.cast.pose(mut twice, mut other.p)
     assert other.p.wrong.contains("passengers") && other.cast.looks.is_empty()
 }
+
+test "only bending glass or a warp copies the lit picture, once for all 64" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.sun_color = kit.rgb(0)
+    q.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+    let off = painted(mut p, q, 640, 360)
+    assert !off.any { c => (c.code == 4 && c.words[0] == BACKDROP) || (c.code == OP_PASS && c.words[2] == BACKDROP) }
+    q.warp(kit.Warp { at: kit.vec3(0.0, 0.0, 22.0) })
+    q.warp(kit.Warp { at: kit.vec3(100.0, 0.0, 0.0) })
+    assert of(painted(mut p, q, 640, 360), OP_PASS).len() == of(off, OP_PASS).len()
+    assert !p.glass_ready
+    q.things[0].refract = 1.1
+    let glass = painted(mut p, q, 640, 360)
+    assert of(glass, OP_PASS).len() == of(off, OP_PASS).len() + 2
+    assert of(glass, OP_DRAW_INDEXED).len() == 1
+    assert p.glass_ready && of(glass, 11).any({ w => w[0] == BEND_GLASS })
+    let on = [c.words[0] for c in glass if c.code == 13]
+    assert on.contains(BEND_GLASS) && !on.contains(PIPELINES + THING)
+    for _ in 0..64u32 { q.warp(kit.Warp { at: kit.Vec3 {} }) }
+    let full = painted(mut p, q, 640, 360)
+    assert p.wrong.is_empty() && of_id(full, PATCHES).len() == 3 + 64 * 8
+    q.warp(kit.Warp { at: kit.vec3(0.0, 0.0, 2.0), strength: 1.1 })
+    let all = painted(mut p, q, 640, 360)
+    let data = of_id(all, PATCHES)
+    assert p.wrong.is_empty()
+    assert std.f32.from_bits(data[3 + 63 * 8 + 2]) == -18.0 && std.f32.from_bits(data[3 + 63 * 8 + 5]) == 1.0
+    assert !all.any { c => c.code == 4 && c.words[0] == BACKDROP }
+    assert [c.words[2] for c in all if c.code == OP_PASS && c.words[2] == BACKDROP].len() == 1
+    assert all.any { c => c.code == 17 && c.words[0] == 6 && c.words[1] == 64 }
+    // it is the game that is asked, whatever its picture shows
+    let (other, nobody) = (ready([]), Nobody {})
+    paint_game<Unharmed, Nobody>(mut other, mut nobody, q, 640, 360)
+    assert !other.glass_ready && other.wrong.is_empty()
+    q.things.clear()
+    let wide = painted(mut p, q, 960, 360)
+    assert wide.any { c => c.code == 4 && c.words[0] == BACKDROP && c.words[1] == 960 }
+    q.warps.clear()
+    let gone = painted(mut p, q, 960, 360)
+    assert !gone.any { c => c.code == OP_PASS && c.words[2] == BACKDROP }
+}
+
+test "bending glass and a lens change the light from behind them and leave the haze before them alone" {
+    // in fog that hides everything one saw a darker disc and a bright ring
+    assert BEND_GLASS_WGSL.contains("mix(haze_before(through, p.place), through, mix(vec3f(1.0), p.tint.rgb, 0.32))")
+    assert WARP_WGSL.contains("seen + (seen - haze_before(seen, p.place)) * rim")
+    let p = ready([])
+    let air = times(p.out.bytes(), "fn in_haze(")
+    p.prepare_glass()
+    assert times(p.out.bytes(), "fn haze_before(") == 2 && times(p.out.bytes(), "fn in_haze(") == air + 2
+}
+
+test "bending glass prepared at the start shares no number with harm, marks or screens" {
+    let p = ready_for_harm(1)
+    p.prepare_glass()
+    let q = both_boxes()
+    q.things[0].refract = 0.5
+    q.warp(kit.Warp { at: kit.UP })
+    q.decal(kit.Decal { at: kit.UP })
+    q.screen(kit.Screen { at: kit.Vec3 {}, camera: q.camera })
+    p.paint(q, 640, 360)
+    let made = Set.new<u32>()
+    for c in read(p.out.bytes()) {
+        if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+        if c.code == OP_FREE { assert made.remove(c.words[0]) }
+    }
+    assert made.contains(BACKDROP) && made.contains(HARM_PIPELINES) && made.contains(DECAL_PIPELINE)
+    assert made.contains(SCREEN_PIPELINE) && p.wrong.is_empty()
+}

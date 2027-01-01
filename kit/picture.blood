@@ -64,6 +64,8 @@ pub struct Thing {
     pub rough: f32 = 0.6
     /// 1 for bare metal, 0 for everything else.
     pub metal: f32 = 0.0
+    /// From 0 (the ordinary finish) to 1. Above 0 the shape becomes glass that bends the view.
+    pub refract: f32 = 0.0
     /// What it is made of. A model says that by the names of its materials.
     pub stuff: Stuff = Stuff.Plain
     /// For `Limestone` that has stood outside for long: rain streaks, lichen, dirt in its corners, moss on what looks up.
@@ -337,6 +339,22 @@ pub struct ScreenFilter {
     pub raindrops: f32 = 0.0
 }
 
+@derive(Copy, Eq, Show)
+pub enum WarpKind { Heat, Lens }
+
+/// A patch facing the eye. Heat ripples upwards. A lens brings what is behind it closer.
+@derive(Copy, Eq, Show)
+pub struct Warp {
+    pub at: Vec3
+    pub kind: WarpKind = WarpKind.Heat
+    /// Half the width in metres. Multiply by tall for half the height.
+    pub radius: f32 = 1.0
+    pub tall: f32 = 1.0
+    pub strength: f32 = 0.5
+    /// Cycles a second, for heat. Zero holds the air still.
+    pub speed: f32 = 1.8
+}
+
 /// A replacement for one shape from Game.meshes.
 pub struct MeshUpdate {
     pub index: u32
@@ -351,6 +369,7 @@ pub fn Picture.update_mesh(mut p: Picture, index: u32, mesh: Mesh, version: u64 
 
 pub struct Picture {
     pub mesh_updates: Vec<MeshUpdate> = []
+    pub warps: Vec<Warp> = []
     pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.
@@ -454,6 +473,9 @@ pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], bo
 pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 
 pub fn Picture.add(mut p: Picture, thing: Thing) { p.things.push(thing) }
+
+/// The nearest 64 patches in view, in picture order for a tie.
+pub fn Picture.warp(mut p: Picture, warp: Warp) { p.warps.push(warp) }
 /// A figure, as it is between the last two steps. Its file has to be in the game's `figures`.
 pub fn Picture.actor(mut p: Picture, a: Actor) { p.actors.push(a.clone()) }
 /// Show the carried figure. Draw the carrier with actor if it too should be seen.
