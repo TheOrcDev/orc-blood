@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc model --measure --max-triangles N` fails a file that has more triangles than N. Exactly N passes. A file with bones is not compared. `--json` has `maxTriangles` when the option is given.
 - `kit.Spacing` gives places at even distances along the way of something. `kit.spacing(0.5)` then `for at in g.dust.step(g.cart.at)`. A cart that stands still leaves none; one that jumps uses `jump_to`.
 - `kit.Hint` says when to show a short explanation for what the player rests on. `kit.hint()` then `g.hint.step(over)` and `g.hint.shown()`. `hide` sends it away until they go elsewhere. Drawing stays with the game.
 - `kit.Frames` says which of some pictures is due: `kit.frames([90, 3, 5])` then `f.at(g.steps)`. A picture with 0 steps is never due. Without `again` the last one stays.
