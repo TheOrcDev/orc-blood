@@ -284,15 +284,17 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.find_hands(picture, mut p)
     if !picture.actors_on.is_empty() { c.carry(picture, mut p) }
     // those that throw a shadow first, so that they are one draw as well
+    // only shaders with heat in them take it off the red again
+    let thermal = if p.heat_changes.is_empty() { 0.0 } else { picture.thermal }
     for casts in [true, false] {
         for i in 0..picture.actors.len() {
-            if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, .None, mut p) }
+            if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, .None, thermal, mut p) }
         }
         for i in 0..picture.actors_on.len() {
             let h = picture.actors_on[i]
             if h.carried.casts != casts { continue }
             let .Some(mount) = c.mounts[i].pose else { continue }
-            c.put(h.carried, picture.actors.len() + i, picture.between, .Some(mount), mut p)
+            c.put(h.carried, picture.actors.len() + i, picture.between, .Some(mount), thermal, mut p)
         }
     }
     for h in picture.held {
@@ -636,7 +638,7 @@ priv fn extra_look(mut rows: Vec<f32>, a: kit.Actor, m: model.Model) {
     }
 }
 
-priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Option<(kit.Vec3, kit.Turn)>, mut p: Painter) {
+priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Option<(kit.Vec3, kit.Turn)>, thermal: f32, mut p: Painter) {
     if !(a.opacity > 0.001) { return }
     let .Some(r) = c.pose_at(a, between, mount) else { return }
     let cloak = a.opacity < 0.999
@@ -645,7 +647,8 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Opt
     let g = c.roles[r].guest[0]
     if !c.crew.put(g.kind, g.body, g.figure, number) { p.says("There are more figures in the picture than a graphics card can hold.") ; return }
     let (tint, glow) = (a.color.light(), a.glow.clamp(-1.0, 1000.0))
-    for x in [tint.x, tint.y, tint.z, glow] { c.looks.push(x) }
+    let red = if thermal > 0.0 { warm_red(tint.x, a.heat) } else { tint.x }
+    for x in [red, tint.y, tint.z, glow] { c.looks.push(x) }
     if extra { extra_look(mut c.looks, a, g.body.model) }
     let size = g.figure.size
     let place = kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z)
@@ -738,6 +741,14 @@ impl Others for Cast {
     }
     fn form(o: Self, view: View, mut p: Painter) { o.draw(1, false, view, mut p) }
     fn light(o: Self, view: View, mut p: Painter) { o.draw(0, false, view, mut p) }
+    fn prepare_highlights(o: Self, mut p: Painter) {
+        if p.marked_figures { return }
+        let skin = o.crew.skin_slots(SKIN_AT)
+        p.marked_figures = true
+        p.mark_pipelines("$FRAME_WGSL$XRAY_WGSL${figure.POSED_WGSL}$XRAY_SKIN_WGSL", FIGURE_LAYOUT,
+            [corner_slot(), skin[0].clone(), skin[1].clone(), mark_slot()], true)
+    }
+    fn marked_parts(o: Self, view: View, picture: kit.Picture) -> Vec<MarkedPart> { o.xray_parts(view, picture) }
     fn mirror(o: Self, view: View, mut p: Painter) { o.draw(4, false, view, mut p) }
     fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane> {
         let out: Vec<Pane> = []
@@ -941,6 +952,30 @@ fn Cast.drawn_items(c: Cast) -> Vec<DrawnFigure> {
             triangles += (a.count / 3).to_u64() * a.middle.to_u64() + 2 * a.far.to_u64()
         }
         if instances > 0 { out.push(DrawnFigure { file: r.file.clone(), buffer: g.corners, instances, triangles }) }
+    }
+    out
+}
+
+priv fn Cast.xray_parts(c: Cast, view: View, picture: kit.Picture) -> Vec<MarkedPart> {
+    let out: Vec<MarkedPart> = []
+    if c.crew.parts().is_empty() || !marked_actors(picture) { return out }
+    let skin = c.crew.skin_slots(SKIN_AT)
+    let own = picture.actors.len()
+    for part in c.crew.parts() {
+        for role in c.roles {
+            if role.guest.is_empty() || role.guest[0].kind != part.kind { continue }
+            let g = role.guest[0]
+            for i in 0..part.many {
+                let index = g.actors[i.to_u64()].1
+                let mark = if index < own { picture.actors[index].highlight } else { picture.actors_on[index - own].carried.highlight }
+                // what is hidden has no shape either, and a cloak does
+                if mark.is_none() || !g.draws(part, i.to_u64(), false, true) { continue }
+                if g.boxes[i.to_u64()] is .Some(b) && !view.sees(b) { continue }
+                out.push(MarkedPart { group: FIGURE_GROUP, corners: g.corners, skin: c.crew.skin(part.kind),
+                    list: c.crew.list(), offset: part.from + i * skin[1].stride, indices: c.crew.indices(part.kind),
+                    count: part.count, first: part.first_index, actor: index.to_u32() })
+            }
+        }
     }
     out
 }

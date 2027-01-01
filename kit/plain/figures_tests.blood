@@ -27,8 +27,10 @@ fn a_guest() -> model.Model {
     }
 }
 struct Set2 { p: Painter, cast: Cast }
-fn a_stage(level: u32) -> Set2 {
-    let p = Painter.new(level)
+fn a_stage(level: u32) -> Set2 { stage_with(Painter.new(level)) }
+/// The same for a game that says `highlights`.
+fn a_warm_stage(level: u32) -> Set2 { let p = Painter.new(level) ; p.has_heat() ; stage_with(move p) }
+priv fn stage_with(move p: Painter) -> Set2 {
     p.prepare([])
     let cast = cast_of(["post.glb", "late.glb"], mut p)
     match try figure.of(a_guest()) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(t) => p.says("${t.what} ${t.fix}") }
@@ -904,6 +906,25 @@ test "a joint sign follows a jolted arm even when the actor itself is not drawn"
     assert close_to(q.signs[0].turn.apply(kit.RIGHT), turn.apply(kit.RIGHT))
 }
 
+test "a marked thing and actor outside the view add no passes or colour writes" {
+    // Use the figure with joint bounds so the camera can cull its pose.
+    let s = posts(false)
+    let passes = 0u64
+    for marked in [false, true] {
+        let q = kit.Picture.new()
+        q.camera = from_afar()
+        q.sun_color = kit.rgb(0)
+        let behind = kit.vec3(0.0, 0.0, 26.0)
+        let a = post(2.0, behind)
+        if marked { a.highlight = .Some(kit.rgb(0xFF4422)) }
+        q.add(kit.Thing { shape: .Box, at: behind, highlight: a.highlight })
+        q.actor(a)
+        let all = s.shows(move q)
+        if !marked { passes = of(all, OP_PASS).len() }
+        assert of(all, OP_PASS).len() == passes && of_id(all, MARKS).is_empty()
+        assert !of(all, 4).any({ w => w[0] == MARK_IDS })
+    }
+}
 test "a side of a lamp draws the figures that stand on it, and none of the others" {
     let s = posts(false)
     let q = kit.Picture.new()

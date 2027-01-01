@@ -347,16 +347,31 @@ test "bending the view ignores empty patches and reports numbers that are not fi
     assert p.mend_warps().is_empty()
 }
 
+test "heat and the share of thermal vision stay in range" {
+    let q = Picture.new()
+    let eye = q.camera
+    for bad in [NONE, ENDLESS_FAR] {
+        q.thermal = bad
+        assert q.mend(eye).contains("thermal") && q.thermal == 0.0
+        q.add(Thing { shape: .Ball, at: AHEAD, heat: bad })
+        assert q.mend(eye).contains("heat") && q.things.is_empty()
+    }
+    q.thermal = 1.1
+    q.add(Thing { shape: .Ball, at: AHEAD, heat: -0.1 })
+    assert q.mend(eye).is_empty() && q.things.len() == 1 && q.thermal == 1.0
+}
+
 /// Something of every part that a game has to ask for.
 priv fn all_parts(mut p: Picture) {
     p.sharp_at = 0.46
+    p.thermal = 0.5
     p.update_mesh(0, plane_mesh())
     p.decal(Decal { at: UP })
     p.screen(Screen { at: UP, camera: camera(UP, Vec3 {}, 50.0) })
     p.mirror(WallMirror { at: UP })
     p.filter = .Some(ScreenFilter { vignette: 0.4 })
     p.warp(Warp { at: UP })
-    p.add(Thing { shape: .Box, at: UP, refract: 0.5, harm: Harm { burnt: 0.5 } })
+    p.add(Thing { shape: .Box, at: UP, refract: 0.5, highlight: .Some(rgb(0xFFA060)), harm: Harm { burnt: 0.5 } })
 }
 struct Silent {}
 impl Game for Silent {
@@ -377,7 +392,13 @@ impl Game for Reading {
     fn figures() -> Vec<str> { ["fox.glb"] }
     fn start(seed: u64, level: u32) -> Self { Reading {} }
     fn step(mut g: Self, i: Input, mut s: Sound) {}
-    fn draw(g: Self, mut p: Picture) { p.held(actor("fox.glb", 1.0, UP), "hand.R", Thing { shape: .Ball, at: UP, refract: 0.5 }) }
+    fn draw(g: Self, mut p: Picture) {
+        let fox = actor("fox.glb", 1.0, UP)
+        p.held(fox, "hand.R", Thing { shape: .Ball, at: UP, refract: 0.5 })
+        let cub = fox.clone()
+        cub.highlight = .Some(rgb(0xFFA060))
+        p.actor_on(fox, "hand.L", cub, UP, Turn {})
+    }
     fn state(g: Self) -> State { .Playing }
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
@@ -405,6 +426,7 @@ impl Game for Saying {
     fn depth_of_field() -> bool { true }
     fn wall_mirrors() -> bool { true }
     fn refracts() -> bool { true }
+    fn highlights() -> bool { true }
     fn filters() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Saying {} }
     fn step(mut g: Self, i: Input, mut s: Sound) {}
@@ -419,14 +441,15 @@ test "a part that the game doesn't say it uses is left out and told, and stays w
     assert p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.warps.is_empty() && p.filter.is_none() && p.sharp_at == 0.0
     assert r.problem().contains("() -> bool { true }")
     // the thing stays, as it was made
-    assert p.things.len() == 1 && !p.things[0].harm.shows() && p.things[0].refract == 0.0
+    assert p.things.len() == 1 && !p.things[0].harm.shows() && p.things[0].refract == 0.0 && p.things[0].highlight.is_none() && p.thermal == 0.0
     let r = run<Burning>(1, 1)
     assert !r.picture(1.0).things[0].harm.shows() && r.problem().contains("fn harms() -> bool { true }")
     let r = run<Reading>(1, 1)
-    assert r.picture(1.0).held[0].thing.refract == 0.0 && r.problem().contains("fn refracts() -> bool { true }")
+    let p = r.picture(1.0)
+    assert p.held[0].thing.refract == 0.0 && p.actors_on[0].carried.highlight.is_none() && r.problem().contains("fn refracts() -> bool { true }")
     let r = run<Saying>(1, 1)
     let p = r.picture(1.0)
-    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46 && p.things[0].refract == 0.5
+    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46 && p.things[0].refract == 0.5 && p.things[0].highlight.is_some() && p.thermal == 0.5
     assert r.problem().is_empty()
 }
 

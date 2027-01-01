@@ -3,7 +3,8 @@
 @group(2) @binding(0) var depth: texture_depth_2d;
 
 // Reversed depth. Keep even the neighbours of the filtered sample from pulling a nearer object into the glass.
-fn behind(at: vec4f, towards: vec2f) -> vec3f {
+// Its alpha goes along, for that is how warm it is there (heat.blood).
+fn behind(at: vec4f, towards: vec2f) -> vec4f {
   let here = at.xy * frame.size.zw;
   var uv = clamp(towards, 0.5 * frame.size.zw, vec2f(1.0) - 0.5 * frame.size.zw);
   let pixel = vec2i(floor(uv * frame.size.xy - 0.5));
@@ -13,5 +14,5 @@ fn behind(at: vec4f, towards: vec2f) -> vec3f {
       if (textureLoad(depth, clamp(pixel + vec2i(x, y), vec2i(0), end), 0) > at.z) { uv = here; }
     }
   }
-  return textureSampleLevel(backdrop, smooth_back, uv, 0.0).rgb;
+  return textureSampleLevel(backdrop, smooth_back, uv, 0.0);
 }

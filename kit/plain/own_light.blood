@@ -24,6 +24,7 @@ priv const USUAL: str = "const BRUSH = false;"
 fn Painter.shader(mut p: Painter, id: u32, text: str) {
     let again = p.own_light.again
     if !text.contains(USUAL) { if !again { p.out.shader(id, text) } ; return }
+    let text = p.warmed(text)
     if !again { p.own_light.shaders.push(id) }
     let painted = p.own_light.first != again
     // the page reads this line (cli/web/host.js): made beside the game, and until then drawn with the pipeline whose number is so far from its own

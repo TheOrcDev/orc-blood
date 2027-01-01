@@ -34,5 +34,5 @@ struct Glass {
   if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
   let sky = textureSampleLevel(reflected_sky, smooth_back, q * 0.5 + 0.5, 0.0).rgb;
   let shine = 0.04 + 0.96 * pow(1.0 - clamp(dot(-ray, n), 0.0, 1.0), 5.0);
-  return vec4f(mix(through * mix(vec3f(1.0), p.tint.rgb, 0.32), in_haze(sky, p.place), shine), 1.0);
+  return vec4f(mix(through.rgb * mix(vec3f(1.0), p.tint.rgb, 0.32), in_haze(sky, p.place), shine), mix(through.a, 1.0, shine));
 }

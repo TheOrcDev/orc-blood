@@ -94,6 +94,10 @@ fn open_form() -> str {
 }
 
 priv const FRAME_BYTES: u64 = 1712
+/// One row more behind all others, for a game that says `depth_of_field` or `highlights`: how far away it is sharp, and how much of thermal vision
+/// there is. Before `prepare`. Whichever shader reads it gets its text from `with_last_row`.
+fn Painter.has_last_row(mut p: Painter) { p.frame_bytes = FRAME_BYTES + 16 }
+fn with_last_row(code: str) -> str { code.replace("\n}\n@group(0) @binding(0) var<uniform> frame: Frame;", "\n  focus: vec4f,\n}\n@group(0) @binding(0) var<uniform> frame: Frame;") }
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -146,6 +150,12 @@ struct Painter {
     backdrop_high: u32 = 0
     /// The last shader with the filter in it (filter.blood). Empty for a game that has none.
     finish: str = ""
+    /// What heat changes in the shaders (heat.blood). Empty for a game that has none.
+    heat_changes: Vec<(str, str)> = []
+    mark_room: u32 = 0
+    mark_size: (u32, u32)
+    marked_figures: bool = false
+    marked_things: bool = false
     beam_room: BeamRoom = BeamRoom {}
     frame_bytes: u64 = FRAME_BYTES
     focus_size: (u32, u32)
@@ -215,7 +225,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), focus_size: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), focus_size: (0, 0), mark_size: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -271,7 +281,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, p.warmed("$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}")), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     p.light_pipelines()
@@ -690,6 +700,9 @@ trait Others {
     fn throws_on(o: Self, view: View) -> bool
     fn form(o: Self, view: View, mut p: Painter)
     fn light(o: Self, view: View, mut p: Painter)
+    /// Only a painter with figures needs the skinned silhouette.
+    fn prepare_highlights(o: Self, mut p: Painter) {}
+    fn marked_parts(o: Self, view: View, picture: kit.Picture) -> Vec<MarkedPart> { [] }
     /// In the mirror of a wet floor.
     fn mirror(o: Self, view: View, mut p: Painter)
     fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane>
@@ -777,7 +790,10 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         for _ in 0..12 { frame.push_u32_le(0) }
     }
     let distance = if G.depth_of_field() && picture.sharp_at.is_finite() && picture.sharp_at > 0.0 { picture.sharp_at } else { 0.0 }
-    if G.depth_of_field() && p.frame_bytes > FRAME_BYTES { let _ = put(mut frame, [distance, 0.0, 0.0, 0.0]) }
+    let thermal = if G.highlights() && !p.heat_changes.is_empty() && picture.thermal.is_finite() { picture.thermal.clamp(0.0, 1.0) } else { 0.0 }
+    // it is sharp throughout then (heat.blood)
+    if thermal >= 1.0 { distance = 0.0 }
+    if (G.depth_of_field() || G.highlights()) && p.frame_bytes > FRAME_BYTES { let _ = put(mut frame, [distance, thermal, 0.0, 0.0]) }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -833,7 +849,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
                     let row = rows.len().to_u32() / HARM_BYTES
                     let marked = G.harms() && harmed && row < MOST_HARMED && harm_bytes(mut rows, thing, p.stuffs[m])
                     if G.harms() && harmed && !marked && row < MOST_HARMED { p.says("The harm of thing number $i of the picture has a number that is infinite or none at all (NaN). Something was divided by 0.") }
-                    if thing_bytes_with(mut bytes, thing, picture.camera.at, if marked { row } else { 0 }) {
+                    if thing_bytes_with(mut bytes, thing, picture.camera.at, if marked { row } else { 0 }, thermal) {
                         if thing.opens && focus[3] > 0.0 { opens = true }
                         let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
                         let block = blown_block(picture.things[i], p.boxes[m], blown)
@@ -880,6 +896,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         p.send_harms(rows.view_of())
         p.harm_room.opened = true
     }
+    if G.highlights() && !p.marked_figures && marked_actors(picture) { others.prepare_highlights(mut p) }
     others.send(mut p)
 
     // where the sun doesn't come
@@ -993,6 +1010,10 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     // only where nothing else is
     p.paint_sky(sky)
     p.out.end_pass()
+    if G.highlights() {
+        let marked = picture.things.any { t => t.highlight.is_some() }
+        if marked || p.marked_figures { p.xray(others, picture, camera, draws, panes, lenses, seen, whose, marked) }
+    }
 
     if G.decals() && !picture.decals.is_empty() { p.paint_decals(picture, camera) }
     if picture.sea is .Some(s) && s.level < picture.camera.at.y {
@@ -1318,9 +1339,10 @@ priv fn shine_as(at: kit.Vec3, light: kit.Vec3, size: f32, source: u8, mut all: 
 priv const LAMP_LIGHT: f32 = 7.0
 priv const BRIGHTEST: f32 = 2000.0
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
-fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool { thing_bytes_with(mut b, t, eye, 0) }
-/// `row`: which of the harmed it is. It stands in twos above the roughness, which is 1 at most.
-fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u32) -> bool {
+fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool { thing_bytes_with(mut b, t, eye, 0, 0.0) }
+/// `row`: which of the harmed it is. It stands in twos above the roughness, which is 1 at most. With `thermal` above 0 its heat stands above
+/// the red in the same way.
+fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u32, thermal: f32) -> bool {
     // nothing is quite flat, or its normals would have no length
     let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
     let turn = t.turn.tidy()
@@ -1333,7 +1355,7 @@ fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u3
     let year = if t.season == 0.5 { 0.0f32 } else { ((std.f32.rem_euclid(t.season - 0.5, 1.0) * 4096.0 + 0.5).to_u32() % 4096 * 4096).to_f32() }
     // its look, 0 to 31; 32 more when no shadow falls on it, 64 when it opens; from 128 on how far the wind takes it, in millimetres
     let last = (look_of(t) + (t.sway.clamp(0.0, 100.0) * 1000.0).to_u32() * 128).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })
-    put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
+    put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, if thermal > 0.0 { warm_red(color.x, t.heat) } else { color.x }, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
         t.rough.clamp(0.0, 1.0) + (row * 2).to_f32(), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0 + year, last])
 }
 

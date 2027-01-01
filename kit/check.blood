@@ -26,6 +26,7 @@ priv fn odd_camera(c: Camera) -> str {
 }
 /// The name of its first part that isn't a number, and the part.
 priv fn odd_thing(t: Thing) -> str {
+    if !t.heat.is_finite() { return "needs a finite heat" }
     if !whole3(t.at) { return "stands at ${say(t.at)}" }
     if !whole3(t.size) { return "has the size ${say(t.size)}" }
     if !(whole(t.turn.x) && whole(t.turn.y) && whole(t.turn.z) && whole(t.turn.w)) { return "has a turn of (${t.turn.x}, ${t.turn.y}, ${t.turn.z}, ${t.turn.w})" }
@@ -285,6 +286,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     p.haze = mended(mut why, "haze", p.haze, 0.0)
     p.vivid = mended(mut why, "vivid", p.vivid, 0.0)
     p.sharp_at = mended(mut why, "sharp_at", p.sharp_at, 0.0).max(0.0)
+    p.thermal = mended(mut why, "thermal", p.thermal, 0.0).clamp(0.0, 1.0)
     p.mist = mended(mut why, "mist", p.mist, 0.0)
     p.mist_level = mended(mut why, "mist_level", p.mist_level, 0.0)
     p.mist_high = mended(mut why, "mist_high", p.mist_high, 2.0)
