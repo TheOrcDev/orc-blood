@@ -8,7 +8,8 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
-import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, boxed, measures, rests } from '../lib/seen.mjs';
+import { covers } from '../lib/leaves.mjs';
+import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, boxed, measures, picture, rests } from '../lib/seen.mjs';
 import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
@@ -100,6 +101,26 @@ test('the drawing commands still lie as orc sense reads them', () => {
   const laid = ['screens', 'decals', 'signs', 'surf'].map((f) => read(`kit/plain/${f}.blood`)).join('\n');
   for (const [name, n] of Object.entries(LAID)) assert.match(laid, new RegExp(`const ${name}: u32 = ${n}\\b`), `${name} is another number: change cli/lib/seen.mjs with it`);
   for (const [name, n] of Object.entries(OPS)) assert.match(commands, new RegExp(`const OP_${name}: u32 = ${n}\\b`), `OP_${name} is another number in packages/render/commands.blood: change cli/lib/seen.mjs with it`);
+});
+
+test('leaves have holes: what is behind them is in sight, as far as the card shows it', () => {
+  // the rules that leaves.mjs repeats stand in the shader word for word
+  const wgsl = fs.readFileSync(path.join(REPO, 'kit/plain/leaf.wgsl'), 'utf8');
+  for (const rule of ['uv.y > 0.501', 'leaf.y >= 0.34 + 0.08 * leaf.x && leaf.y < 0.72 + 0.10 * leaf.x', 'mix(0.5, 0.06 + 0.88 * leaf_edge(uv, size, wide, leaf.x), smoothstep(0.7, 2.2, size))', 'year >= 0.46 && year < 0.62', 'saturate(says.b * 1.0625)', 'fract(leaf.x * 97.0) > 0.5', '0.62 * leaf.x + 0.38 * own',
+    'fract(leaf.x * 613.7) < clamp(1.4 / texels, 0.02, 1.0)', 'clamp(2.3 / texels, 0.04, 0.5)', 'let opens = 0.25 + 0.11 * turn', 'smoothstep(opens, opens + 0.055, year)', 'turn > 0.93', 'year > 0.40 + 0.06 * leaf.x', 'let turns = 0.64 + 0.19 * turn', 'let falls = turns + 0.07 + 0.07 * any', 'year < 0.20', '0.5 + 0.5 * sin(own * 5.0 + card * 61.0)', '374761393u', '668265263u', '1274126177u', 'vec2u(u32(card * 4093.0), u32(size))'])
+    assert.ok(wgsl.includes(rule), `kit/plain/leaf.wgsl says it in another way now: ${rule}. Change cli/lib/leaves.mjs with it`);
+  // a card of 2 x 2 m, 4 m ahead, whose picture is there on its left half only; a wall stands behind it
+  const card = (x) => { const c = new Float32Array(4 * 16); [[-1, -1, 0, 1], [1, -1, 1, 1], [1, 1, 1, 0], [-1, 1, 0, 0]].forEach(([a, b, u, v], k) => { c.set([a, b, 0, 0, 0, 1, u, v], k * 16); c[k * 16 + 13] = x; }); return { corners: c, indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }; };
+  const one = (name, z, wide, loose, year = 0.5) => ({ name, from: [0, 0, z], rows: [wide, 0, 0, 0, 0, wide, 0, 0, 0, 0, 1, z], year, draw: { mesh: undefined, from: 0, count: 6, base: 0, cull: 0, loose, corners: 1, indices: 1 } });
+  const half = { wide: 8, high: 8, of: Float32Array.from({ length: 64 }, (_, p) => (p % 8 < 4 ? 1 : 0)) }, camera = { eye: [0, 0, 0], ahead: [0, 0, -1], up: [0, 1, 0], lens: 50, near: 0.1 };
+  const look = (holes, year) => { const r = new Reader(); r.mesh = () => card(0.5); r.placed = () => [one('wall', -8, 1, false), one('twig', -4, 1, true, year)]; const pic = picture(r, camera, (n) => n, { holesOf: () => holes }); return { twig: pic.things[1].points, wall: pic.things[0].points, unsure: pic.things[1].unsure }; };
+  const closed = look(null), open = look({ wide: 8, high: 8, alpha: [half], turn: null, least: 0.5 });
+  assert.ok(closed.unsure && closed.wall === 0, 'a card whose picture can\'t be read counts as closed, and that isn\'t sure');
+  assert.ok(!open.unsure && Math.abs(open.twig / closed.twig - 0.5) < 0.03, `half of the card has to be there: ${open.twig} of ${closed.twig}`);
+  assert.ok(open.wall > 0.1 * closed.twig, `the wall has to be in sight through the other half: ${open.wall}`);
+  // the same twig in summer and in deep winter: blue says that each point of it is a leaf; below lies the bare one, which has nothing here
+  const leaf = { wide: 8, high: 8, of: new Float32Array(64).fill(0.5) }, above = { wide: 8, high: 8, of: Float32Array.from({ length: 64 }, (_, p) => (p < 32 ? 1 : 0)) }, year = { wide: 8, high: 8, alpha: [above], turn: [leaf], least: 0.5 };
+  assert.ok(covers(year, 0.3, 0.2, 0, 0.5, 0.5) && !covers(year, 0.3, 0.2, 0, 0.5, 0.05) && !covers(year, 0.3, 0.2, 0, 0.5, 0.95), 'leaves are there in summer and gone in winter');
 });
 
 test('marks, signs and what a monitor shows are named, for they can\'t be read', () => {

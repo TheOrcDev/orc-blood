@@ -19,6 +19,9 @@ const loose = (id) => Object.values(CUTS).some((n) => id % OWN_LIGHT >= n && id 
 export const OPENS = 64;
 const CORNER = CORNER_BYTES / 4, THING = THING_BYTES / 4;
 export const WIDE = 320, HIGH = 180;
+/** So many dots wide is the screen whose leaves are seen. */
+const SCREEN = 1280;
+import { covers } from './leaves.mjs';
 
 /** Keeps the buffers that matter, and what the last picture drew. Hand over every stream, in order. */
 export class Reader {
@@ -58,7 +61,7 @@ export class Reader {
     const f = new Float32Array(bytes.buffer);
     for (const d of this.draws) for (let i = 0; i < d.many; i++) {
       const o = (d.first + i) * THING;
-      all.push({ draw: d, name: nameOf(d.corners), rows: f.subarray(o, o + 12), from: [f[o + 3], f[o + 7], f[o + 11]], opens: (f[o + 19] & OPENS) !== 0 });
+      all.push({ draw: d, name: nameOf(d.corners), rows: f.subarray(o, o + 12), from: [f[o + 3], f[o + 7], f[o + 11]], opens: (f[o + 19] & OPENS) !== 0, year: d.loose ? ((f[o + 18] >>> 12) / 4096 + 0.5) % 1 : 0 });
     }
     return all;
   }
@@ -90,6 +93,7 @@ export function boxed(name, [lo, hi], eye) {
 /** Paints one placed shape. `depth` holds 1 / distance (larger is nearer), `put(point, nearness)` is told of each point it covers in front. */
 let room = new Float32Array(3 * 4096);
 export function paint(reader, one, v, put) {
+  const holes = one.holes ?? null;
   const { corners, indices } = reader.mesh(one.draw), { rows: r, draw } = one, many = corners.length / CORNER | 0, { ahead: h, right: g, up: u, fx, near, wide, high } = v;
   if (room.length < many * 3) room = new Float32Array(many * 4);
   const c = room;
@@ -99,6 +103,9 @@ export function paint(reader, one, v, put) {
     c[k * 3] = a * g[0] + b * g[1] + d * g[2]; c[k * 3 + 1] = a * u[0] + b * u[1] + d * u[2]; c[k * 3 + 2] = a * h[0] + b * h[1] + d * h[2];
   }
   const cx = wide / 2, cy = high / 2;
+  // the three corners in the picture of a cut-out, each divided by how far it is: so they can be mixed on the screen
+  const on = new Float64Array(6);
+  let card = 0;
   const flat = (x0, y0, w0, x1, y1, w1, x2, y2, w2) => {
     // clockwise on a screen whose y goes down is against the clock seen from the front
     const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
@@ -107,11 +114,19 @@ export function paint(reader, one, v, put) {
     const top = Math.max(0, Math.ceil(Math.min(y0, y1, y2) - 0.5)), end = Math.min(high - 1, Math.floor(Math.max(y0, y1, y2) - 0.5));
     if (lo > hi || top > end) return;
     const s = 1 / area;
+    let size = 0;
+    if (holes) {
+      // how many of its dots lie on one of the real screen's, in the middle of this piece
+      const w = (w0 + w1 + w2) / 3, mix = (o, i, j, k) => on[o] * i + on[o + 2] * j + on[o + 4] * k, u = mix(0, 1, 1, 1) / 3 / w, q = mix(1, 1, 1, 1) / 3 / w, step = (i, j, k) => { const d = (w0 * i + w1 * j + w2 * k); return Math.hypot((mix(0, i, j, k) - u * d) * holes.wide, (mix(1, i, j, k) - q * d) * holes.high) / w; };
+      size = Math.log2(Math.max(step((y1 - y2) * s, (y2 - y0) * s, (y0 - y1) * s), step((x2 - x1) * s, (x0 - x2) * s, (x1 - x0) * s)) * wide / SCREEN || 1);
+    }
     for (let y = top; y <= end; y++) for (let x = lo; x <= hi; x++) {
       const px = x + 0.5, py = y + 0.5;
       const b0 = ((x1 - px) * (y2 - py) - (x2 - px) * (y1 - py)) * s, b1 = ((x2 - px) * (y0 - py) - (x0 - px) * (y2 - py)) * s, b2 = 1 - b0 - b1;
       if (b0 < 0 || b1 < 0 || b2 < 0) continue;
-      put(y * wide + x, b0 * w0 + b1 * w1 + b2 * w2);
+      const w = b0 * w0 + b1 * w1 + b2 * w2;
+      if (holes && !covers(holes, (b0 * on[0] + b1 * on[2] + b2 * on[4]) / w, (b0 * on[1] + b1 * on[3] + b2 * on[5]) / w, size, card, one.year)) continue;
+      put(y * wide + x, w);
     }
   };
   const poly = [];
@@ -123,31 +138,39 @@ export function paint(reader, one, v, put) {
     if (z[0] >= near && z[1] >= near && z[2] >= near) {
       const [A, B, C] = t.map((i) => to(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]));
       if (Math.max(A[0], B[0], C[0]) < 0 || Math.min(A[0], B[0], C[0]) > wide || Math.max(A[1], B[1], C[1]) < 0 || Math.min(A[1], B[1], C[1]) > high) continue;
+      if (holes) { for (let n = 0; n < 3; n++) { on[n * 2] = corners[t[n] * CORNER + 6] / z[n]; on[n * 2 + 1] = corners[t[n] * CORNER + 7] / z[n]; } card = corners[t[0] * CORNER + 13]; }
       flat(...A, ...B, ...C);
       continue;
     }
+    if (holes) card = corners[t[0] * CORNER + 13];
     // cut at the near plane
     poly.length = 0;
     for (let i = 0; i < 3; i++) {
       const p = t[i] * 3, q = t[(i + 1) % 3] * 3, zp = c[p + 2], zq = c[q + 2];
-      if (zp >= near) poly.push(to(c[p], c[p + 1], zp));
-      if ((zp >= near) !== (zq >= near)) { const m = (near - zp) / (zq - zp); poly.push(to(c[p] + (c[q] - c[p]) * m, c[p + 1] + (c[q + 1] - c[p + 1]) * m, near)); }
+      const P = t[i] * CORNER + 6, Q = t[(i + 1) % 3] * CORNER + 6;
+      if (zp >= near) poly.push([...to(c[p], c[p + 1], zp), corners[P] / zp, corners[P + 1] / zp]);
+      if ((zp >= near) !== (zq >= near)) { const m = (near - zp) / (zq - zp); poly.push([...to(c[p] + (c[q] - c[p]) * m, c[p + 1] + (c[q + 1] - c[p + 1]) * m, near), (corners[P] + (corners[Q] - corners[P]) * m) / near, (corners[P + 1] + (corners[Q + 1] - corners[P + 1]) * m) / near]); }
     }
-    for (let i = 1; i + 1 < poly.length; i++) flat(...poly[0], ...poly[i], ...poly[i + 1]);
+    for (let i = 1; i + 1 < poly.length; i++) {
+      const three = [poly[0], poly[i], poly[i + 1]];
+      if (holes) for (let n = 0; n < 3; n++) { on[n * 2] = three[n][3]; on[n * 2 + 1] = three[n][4]; }
+      flat(...three[0].slice(0, 3), ...three[1].slice(0, 3), ...three[2].slice(0, 3));
+    }
   }
 }
 
 /** The picture of names: { who: number of the thing at each point or -1, near, things: [{ name, at, points, box, ... }] }. */
-export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high = HIGH } = {}) {
+export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high = HIGH, holesOf = () => null } = {}) {
   const v = view(camera, wide, high), near = new Float32Array(wide * high), who = new Int32Array(wide * high).fill(-1), placed = [...reader.placed(nameOf), ...boxes];
   const things = [], byPlace = new Map();
   for (const one of placed) {
     const at = one.from.map((x, i) => x + camera.eye[i]), key = `${one.name} ${at.map((x) => x.toFixed(2)).join(' ')}`;
     let k = byPlace.get(key);
     if (k === undefined) { k = things.length; byPlace.set(key, k); things.push({ k, name: one.name, at, parts: [], points: 0, unsure: false }); }
+    one.holes = one.draw.loose ? holesOf(one.name) : null;
     things[k].parts.push(one);
     // leaves have holes that nobody sees here, a wall may open for the camera, and a figure is a box
-    if (one.draw.loose || one.opens || one.draw.mesh) things[k].unsure = true;
+    if (one.draw.loose && !one.holes || one.opens || one.draw.mesh) things[k].unsure = true;
     paint(reader, one, v, (p, d) => { if (d > near[p]) { near[p] = d; who[p] = k; } });
   }
   for (let p = 0; p < who.length; p++) {
