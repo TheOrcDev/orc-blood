@@ -91,7 +91,7 @@ orc open my-game                 # play it in your browser, Ctrl+C ends it
 
 ORC BLOOD comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo. If PowerShell says that running scripts is disabled, write `orc.cmd` instead of `orc`.
 
-`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play with the built-in browser runner (`orc open` or `orc publish`), you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried in a real game. Without WebGPU the page says what to do.
+`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play with the built-in browser runner (`orc open` or `orc publish`), you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried in a real game. Without WebGPU the page says what to do. When the browser has it and gives no graphics card, as for a moment after a crash, the page asks again and then says what it found; `orc open --window` opens the game in a Chrome window of its own, beside your browser.
 
 Then start your agent in `my-game` and tell it what the game should become. It finds its rules in `AGENTS.md` there.
 
