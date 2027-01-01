@@ -26,9 +26,11 @@ fn list_of(number: u32, which: i32) -> vec2u {
   let code = u32(codes[which]);
   return vec2u(code >> 3u, code & 7u);
 }
-// Whether the edges that `over_u` and `over_v` lie just beyond stand free there.
-fn free_of(list: vec2u, over_u: vec2f, over_v: vec2f) -> vec2f {
+// Whether the edges that `over_u` and `over_v` lie just beyond stand free there. An edge that another box goes on from isn't one, but boards lie side by
+// side and stay boards. Only here, because the depth and every light have to come to the same answer.
+fn free_of(kind: u32, list: vec2u, over_u: vec2f, over_v: vec2f) -> vec2f {
   var free = vec2f(1.0);
+  if (kind == 4u) { return free; }
   for (var i = 0u; i < list.y; i++) {
     // those come first in the list
     if (wears[list.x + i * 2u + 1u].y <= 0.0) { break; }
@@ -99,11 +101,10 @@ fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, known: 
   let most = 0.30 * min(h.x, min(h.y, h.z)) + 0.001;
   if (min(eu, ev) > min(MOST_CUT, most)) { return cut; }
   let moved = wears[number * RECORD + 3u].xyz;
-  // an edge that another box goes on from isn't one; boards lie side by side and stay boards
-  var free = abs(known);
-  if (known.x < 0.0 && kind != 4u) {
+  var free = known;
+  if (known.x < 0.0) {
     let here = vec2f(dot(at, u), dot(at, v));
-    free = free_of(list_of(number, which), here + vec2f(dot(su, u) * (eu + 0.003), 0.0), here + vec2f(0.0, dot(sv, v) * (ev + 0.003)));
+    free = free_of(kind, list_of(number, which), here + vec2f(dot(su, u) * (eu + 0.003), 0.0), here + vec2f(0.0, dot(sv, v) * (ev + 0.003)));
   }
   // wood: along its longest side runs the grain
   let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));

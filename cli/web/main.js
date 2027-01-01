@@ -796,10 +796,13 @@ function live(o, cover, again = false) {
     let all = await settled();
     // The first picture takes long, because all shaders are made for it. It is made behind the curtain, and neither the
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
-    // Whoever has waited in vain once doesn't wait a second time.
+    // Whoever has waited in vain once doesn't wait a second time. What is otherwise drawn bit by bit over several pictures (old surfaces) is finished
+    // here too, where nobody sees how long it takes.
     for (let i = 0; here() && i < 8; i++) {
       keeper?.enter();
-      const drawn = paint(0);
+      game.finished(true);
+      let drawn;
+      try { drawn = paint(0); } finally { game.finished(false); }
       keeper?.leave();
       stats.recordFrame({ valid: false, drawn, level: ref?.level ?? level });
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
