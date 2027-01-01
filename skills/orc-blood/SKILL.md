@@ -1,12 +1,12 @@
 ---
 name: orc-blood
-description: Build, change, check, see, play and publish 3D games with ORC BLOOD, a game engine in Blood 0.0.26 worked from files with one command, orc (pure Blood core, ships with a WebGPU browser runner and headless software rendering). Use when somebody wants a new 3D game made with ORC BLOOD, or when a folder has workspace.blood, game/game.blood, engine/kit or plays/*.play. Not for other engines, 2D pages or games for several players.
+description: Build, change, check, see, play and publish 3D games with ORC BLOOD, a game engine in Blood 0.0.29 worked from files with one command, orc (pure Blood core, ships with a WebGPU browser runner and headless software rendering). Use when somebody wants a new 3D game made with ORC BLOOD, or when a folder has workspace.blood, game/game.blood, engine/kit or plays/*.play. Not for other engines, 2D pages or games for several players.
 license: MIT OR Apache-2.0
 ---
 
 # ORC BLOOD
 
-You write the game in pure **Blood 0.0.26** (`caps: []`, portable drawing command stream and WGSL shaders), look at pictures of it, play it and check it, all from files and with one command, `orc`. Today `orc` ships with a built-in WebGPU browser runner (`orc open`, `orc publish`) and headless software rendering (`orc see`), so a person plays in their browser and says what should be different. The engine core and game code are not tied to the browser (no native desktop runner ships yet).
+You write the game in pure **Blood 0.0.29** (`caps: []`, portable drawing command stream and WGSL shaders), look at pictures of it, play it and check it, all from files and with one command, `orc`. Today `orc` ships with a built-in WebGPU browser runner (`orc open`, `orc publish`) and headless software rendering (`orc see`), so a person plays in their browser and says what should be different. The engine core and game code are not tied to the browser (no native desktop runner ships yet).
 
 **Inside a game, its own `AGENTS.md` comes first.** It matches the engine vendored into that game. This skill gets you from nothing to a finished game and carries offline references for first-time work.
 
@@ -117,7 +117,7 @@ No native desktop runner ships yet (today `orc` runs games in its WebGPU browser
 ## Where to read next
 | Need | Read |
 |---|---|
-| Blood 0.0.26 syntax, traps and fixes | [references/blood-traps.md](references/blood-traps.md) (in-game: `engine/docs/blood.md`, `orc blood guide list`) |
+| Blood 0.0.29 syntax, traps and fixes | [references/blood-traps.md](references/blood-traps.md) (in-game: `engine/docs/blood.md`, `orc blood guide list`) |
 | Coordinates, determinism, `kit` API, figures, sound | [references/kit-and-conventions.md](references/kit-and-conventions.md) (in-game: `engine/docs/first-page.md`, `engine/kit/README.md`) |
 | All `orc` flags, `.play` syntax, `CREDITS.md`, starter cleanup | [references/workflow-and-cli.md](references/workflow-and-cli.md) (in-game: `AGENTS.md`, `orc help COMMAND`) |
 | Visual quality bar, `orc make`, `orc move`, `sculpt.mjs`, lighting presets | [references/looks.md](references/looks.md) (in-game: `engine/docs/looks.md`, and `engine/docs/models.md` for `orc make` and `orc move`) |
@@ -125,4 +125,5 @@ No native desktop runner ships yet (today `orc` runs games in its WebGPU browser
 | Sounds made in code: a motor, a pan, a bowl that fills, music that follows | [examples/live-sound.blood](examples/live-sound.blood), played by [examples/live-sound.play](examples/live-sound.play) |
 | A person who talks, with a card of her own: a ferrywoman at night, three questions and what follows from them, and a line to ask her anything where an AI answers | [examples/talking-person.blood](examples/talking-person.blood), her card [examples/talking-person.card.json](examples/talking-person.card.json), played by [examples/talking-person.play](examples/talking-person.play). In a game the card lies in `talk/runa.json` (in-game: `engine/kit/README.md`, "People who talk") |
 | A door that is locked, a key to find and somebody to ask, all with one key | [examples/door-key-person.blood](examples/door-key-person.blood), played by [examples/door-key-person.play](examples/door-key-person.play) (in-game: `engine/kit/README.md`, "Doors, things to take, people") |
+| A pause that really stops the game: the world's own steps, and the key that closed the menu | [examples/pause.blood](examples/pause.blood), played by [examples/pause.play](examples/pause.play) (in-game: `engine/kit/README.md`, "A pause of the game's own") |
 | Example `.play` script | [examples/win.play](examples/win.play) (`orc help play`) |

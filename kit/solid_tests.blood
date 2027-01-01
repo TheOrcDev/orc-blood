@@ -452,6 +452,108 @@ test "at_height finds where a ray meets a horizontal plane, including far == 0 a
     // resulting x/z overflow beyond f32 returns None
     assert (Ray { from: vec3(0.0, 1.0e35, 0.0), way: vec3(1.0, -1.0e-5, 0.0) }).at_height(0.0).is_none()
 }
+test "at_plane on a level plane is at_height, within 0.001 m up to 100 m" {
+    let r = ray(vec3(1.0, 4.0, 2.0), vec3(1.0, -2.0, -1.0))
+    let .Some(a) = r.at_height(0.0) else { assert false ; return }
+    let .Some(b) = r.at_plane(Vec3 {}, UP) else { assert false ; return }
+    assert a.far_from(b) < 0.001
+    let .Some(high) = ray(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, -1.0)).at_height(3.5) else { assert false ; return }
+    let .Some(plane) = ray(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, -1.0)).at_plane(vec3(0.0, 3.5, 0.0), UP) else { assert false ; return }
+    assert high.far_from(plane) < 0.001
+    let rng = dice(372, "level")
+    let compared = 0u64
+    for _ in 0..200u64 {
+        let from = vec3(rng.range_f32(-20.0, 20.0), rng.range_f32(1.0, 30.0), rng.range_f32(-20.0, 20.0))
+        let y = rng.range_f32(-2.0, 2.0)
+        let r = ray(from, vec3(rng.range_f32(-2.0, 2.0), rng.range_f32(-3.0, -0.2), rng.range_f32(-2.0, 2.0)))
+        let a = r.at_height(y)
+        let b = r.at_plane(vec3(0.0, y, 0.0), UP)
+        assert a.is_none() == b.is_none()
+        if a is .Some(ha) {
+            let .Some(hb) = b else { assert false ; continue }
+            if ha.far_from(from) <= 100.0 {
+                assert ha.far_from(hb) < 0.001
+                compared += 1
+            }
+        }
+    }
+    assert compared > 20
+}
+test "at_plane is the same when the normal is turned round or not 1 long" {
+    let r = ray(vec3(0.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0))
+    let .Some(up) = r.at_plane(Vec3 {}, UP) else { assert false ; return }
+    let .Some(down) = r.at_plane(Vec3 {}, UP.times(-1.0)) else { assert false ; return }
+    let .Some(long) = r.at_plane(Vec3 {}, UP.times(4.0)) else { assert false ; return }
+    assert up.far_from(down) < 0.001 && up.far_from(long) < 0.001
+    let slope = ray(vec3(0.0, 4.0, 2.0), AHEAD)
+    let n = turn_about(RIGHT, degrees(30.0)).apply(UP)
+    let .Some(a) = slope.at_plane(Vec3 {}, n) else { assert false ; return }
+    let .Some(b) = slope.at_plane(Vec3 {}, n.times(-2.5)) else { assert false ; return }
+    assert a.far_from(b) < 0.001
+}
+test "at_plane is none when the normal has no direction, the ray runs along the plane, or the plane lies behind" {
+    assert ray(vec3(0.0, 2.0, 0.0), AHEAD).at_plane(Vec3 {}, Vec3 {}).is_none()
+    assert ray(vec3(0.0, 2.0, 0.0), AHEAD).at_plane(Vec3 {}, vec3(1.0e-8, 0.0, 0.0)).is_none()
+    // along, off the plane, and along inside it
+    assert ray(vec3(0.0, 2.0, 0.0), AHEAD).at_plane(Vec3 {}, UP).is_none()
+    assert ray(vec3(1.0, 0.0, 0.0), AHEAD).at_plane(Vec3 {}, UP).is_none()
+    assert ray(vec3(1.0, 0.0, 0.0), RIGHT).at_plane(Vec3 {}, UP).is_none()
+    assert ray(vec3(0.0, 0.0, 0.0), AHEAD).at_plane(vec3(4.0, 0.0, 0.0), RIGHT).is_none()
+    // the same 1e-7 limit as at_height: way along the unit normal
+    assert (Ray { from: vec3(0.0, 1.0, 0.0), way: vec3(0.0, -1.0e-8, -1.0).unit() }).at_plane(Vec3 {}, UP).is_none()
+    assert ray(vec3(0.0, 2.0, 0.0), UP).at_plane(Vec3 {}, UP).is_none()
+    assert ray(vec3(0.0, 0.0, 0.0), AHEAD).at_plane(vec3(0.0, 0.0, 5.0), AHEAD).is_none()
+}
+test "at_plane is the start when the ray begins on the plane and leads away" {
+    let .Some(here) = ray(vec3(2.0, 1.5, -3.0), vec3(0.0, -1.0, 0.0)).at_plane(vec3(0.0, 1.5, 0.0), UP) else { assert false ; return }
+    assert near3(here, vec3(2.0, 1.5, -3.0))
+    let .Some(wall) = ray(vec3(0.0, 1.0, -5.0), vec3(0.0, 0.0, 1.0)).at_plane(vec3(0.0, 0.0, -5.0), AHEAD) else { assert false ; return }
+    assert near3(wall, vec3(0.0, 1.0, -5.0))
+}
+test "at_plane finds a far place on a nearly flat view, and none for NaN or infinity" {
+    let r = Ray { from: vec3(0.0, 1.0, 0.0), way: vec3(0.0, -1.0e-6, -1.0).unit() }
+    let .Some(far) = r.at_plane(Vec3 {}, UP) else { assert false ; return }
+    assert far.y.abs() < 0.001 && r.from.far_from(far) > 1000.0
+    assert ray(vec3(0.0, 2.0, 0.0), Vec3 {}).at_plane(Vec3 {}, UP).is_none()
+    assert ray(vec3(0.0, 2.0, 0.0), vec3(0.0, -1.0, 0.0)).at_plane(vec3(std.f32.NAN, 0.0, 0.0), UP).is_none()
+    assert ray(vec3(0.0, 2.0, 0.0), vec3(0.0, -1.0, 0.0)).at_plane(Vec3 {}, vec3(std.f32.NAN, 1.0, 0.0)).is_none()
+    assert (Ray { from: vec3(0.0, 2.0, 0.0), way: vec3(0.0, std.f32.NAN, -1.0) }).at_plane(Vec3 {}, UP).is_none()
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        assert ray(vec3(bad, 2.0, 0.0), vec3(0.0, -1.0, 0.0)).at_plane(Vec3 {}, UP).is_none()
+        assert ray(vec3(0.0, 2.0, 0.0), vec3(0.0, -1.0, 0.0)).at_plane(vec3(0.0, bad, 0.0), UP).is_none()
+        assert ray(vec3(0.0, 2.0, 0.0), vec3(0.0, -1.0, 0.0)).at_plane(Vec3 {}, vec3(0.0, bad, 0.0)).is_none()
+    }
+    assert (Ray { from: vec3(0.0, 1.0e35, 0.0), way: vec3(1.0, -1.0e-5, 0.0) }).at_plane(Vec3 {}, UP).is_none()
+}
+test "at_plane on a 30 degree slope and an upright wall, by hand" {
+    // roof through the origin, 30 degrees up ahead: normal is UP turned about RIGHT
+    let n = turn_about(RIGHT, degrees(30.0)).apply(UP)
+    let r = ray(vec3(0.0, 2.0, 2.0), AHEAD)
+    let .Some(hit) = r.at_plane(Vec3 {}, n) else { assert false ; return }
+    // t = 2(√3+1), place (0, 2, -2√3)
+    assert hit.far_from(vec3(0.0, 2.0, -2.0 * 3.0f32.sqrt())) < 0.001
+    assert hit.minus(Vec3 {}).dot(n.unit()).abs() < 0.001
+    let .Some(wall) = ray(Vec3 {}, AHEAD).at_plane(vec3(0.0, 1.0, -5.0), AHEAD) else { assert false ; return }
+    assert wall.far_from(vec3(0.0, 0.0, -5.0)) < 0.001
+    let .Some(side) = ray(Vec3 {}, RIGHT).at_plane(vec3(4.0, 2.0, -1.0), RIGHT) else { assert false ; return }
+    assert side.far_from(vec3(4.0, 0.0, 0.0)) < 0.001
+}
+test "at_plane of 100 rays from a seed lies on the plane within 0.001 m" {
+    let rng = dice(372, "at_plane")
+    for _ in 0..100u64 {
+        let point = vec3(rng.range_f32(-8.0, 8.0), rng.range_f32(-5.0, 7.0), rng.range_f32(-8.0, 8.0))
+        let n = way_of(rng.range_f32(-3.0, 3.0), rng.range_f32(-1.2, 1.2))
+        let on = point.plus(vec3(rng.range_f32(-4.0, 4.0), rng.range_f32(-4.0, 4.0), rng.range_f32(-4.0, 4.0)).on_plane(n))
+        let k = rng.range_f32(0.5, 12.0)
+        let offset = vec3(rng.range_f32(-8.0, 8.0), rng.range_f32(-8.0, 8.0), rng.range_f32(-8.0, 8.0))
+        if offset.dot(n).abs() < 0.3 { offset = n.times(k) }
+        let from = on.plus(offset)
+        let r = ray_to(from, on)
+        let .Some(place) = r.at_plane(point, n) else { assert false ; continue }
+        assert place.minus(point).dot(n.unit()).abs() < 0.001
+        assert place.far_from(on) < 0.001
+    }
+}
 test "all hits start with the same first as first, and stay in order" {
     let level = some_solids()
     let from = spots(11, 200)
@@ -534,6 +636,68 @@ test "all_balls hits lined-up solids in order, and matches first_ball" {
     assert thin.len() == 3 && thin[0].which == 0 && thin[1].which == 1 && thin[2].which == 2
     assert r.all(level, 3.9).len() == 0 && r.first(level, 3.9).is_none()
     assert r.all(level, 4.0).len() == 1 && r.all(level, 4.0)[0].which == 0
+}
+test "first_where with yes is first, to the bit, also when two are equally near" {
+    let a = ball(vec3(0.0, 0.0, -5.0), 1.0)
+    let b = ball(vec3(0.0, 0.0, -5.0), 1.0)
+    let r = ray(Vec3 {}, AHEAD)
+    assert r.first([a, b], 50.0) == r.first_where([a, b], 50.0, { (_k: u64, _s: Solid) -> bool => true })
+    let .Some(h) = r.first([a, b], 50.0) else { assert false ; return }
+    assert h.which == 0
+    let level = [block(vec3(0.0, 0.0, -10.0), vec3(1.0, 1.0, 1.0)), ball(vec3(0.0, 0.0, -5.0), 1.0), ball(vec3(0.0, 0.0, 5.0), 1.0)]
+    assert r.first(level, 100.0) == r.first_where(level, 100.0, { (_k: u64, _s: Solid) -> bool => true })
+    assert r.first(level, 3.9) == r.first_where(level, 3.9, { (_k: u64, _s: Solid) -> bool => true })
+}
+test "first_where with no, or an empty list, finds none" {
+    let level = [ball(vec3(0.0, 0.0, -5.0), 1.0), block(vec3(0.0, 0.0, -10.0), vec3(2.0, 2.0, 2.0))]
+    let r = ray(Vec3 {}, AHEAD)
+    assert r.first_where(level, 100.0, { (_k: u64, _s: Solid) -> bool => false }).is_none()
+    assert r.first_where([], 100.0, { (_k: u64, _s: Solid) -> bool => true }).is_none()
+}
+test "first_where goes through what the rule leaves out, and which counts in the whole list" {
+    let bush = ball(vec3(0.0, 0.0, -5.0), 1.0).of(Surface { tag: 2 })
+    let wall = block(vec3(0.0, 0.0, -10.0), vec3(4.0, 4.0, 1.0))
+    let r = ray(Vec3 {}, AHEAD)
+    let .Some(through) = r.first([bush, wall], 50.0) else { assert false ; return }
+    assert through.which == 0
+    let skip: u64 = 0
+    let .Some(h) = r.first_where([bush, wall], 50.0, { (k: u64, s: Solid) -> bool => k != skip && s.surface.tag != 2 }) else { assert false ; return }
+    assert h.which == 1 && h.far > through.far
+}
+test "first_where skips a start inside a solid that is left out" {
+    let bush = ball(Vec3 {}, 2.0).of(Surface { tag: 2 })
+    let wall = ball(vec3(0.0, 0.0, -8.0), 1.0)
+    let r = ray(Vec3 {}, AHEAD)
+    let .Some(inside) = r.first([bush, wall], 50.0) else { assert false ; return }
+    assert inside.which == 0 && inside.far == 0.0
+    let .Some(h) = r.first_where([bush, wall], 50.0, { (_k: u64, s: Solid) -> bool => s.surface.tag != 2 }) else { assert false ; return }
+    assert h.which == 1 && h.far > 0.0
+}
+test "first_where with most none, or no direction, is as first" {
+    let real = [ball(Vec3 {}, 1.0), block(Vec3 {}, vec3(2.0, 2.0, 2.0))]
+    let r = ray(vec3(0.0, 0.0, 5.0), AHEAD)
+    for most in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        assert r.first(real, most) == r.first_where(real, most, { (_k: u64, _s: Solid) -> bool => true })
+    }
+    assert ray(Vec3 {}, Vec3 {}).first(real, 100.0) == ray(Vec3 {}, Vec3 {}).first_where(real, 100.0, { (_k: u64, _s: Solid) -> bool => true })
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        for ray_bad in [ray(vec3(bad, 0.0, 0.0), AHEAD), ray(vec3(0.0, bad, 5.0), AHEAD), ray(vec3(0.0, 0.0, bad), AHEAD), Ray { from: vec3(0.0, 0.0, 5.0), way: vec3(0.0, bad, -1.0) }] {
+            assert ray_bad.first(real, 100.0) == ray_bad.first_where(real, 100.0, { (_k: u64, _s: Solid) -> bool => true })
+        }
+    }
+}
+test "first_where matches first for 200 rays through 60 mixed solids" {
+    let rng = dice(368, "first_where")
+    let level: Vec<Solid> = []
+    for i in 0..60u64 {
+        let s = any_tilted(mut rng, 8.0)
+        level.push(s.of(Surface { tag: (i % 5).to_u32() }))
+    }
+    for _ in 0..200u64 {
+        let r = ray(vec3(rng.range_f32(-8.0, 8.0), rng.range_f32(-5.0, 7.0), rng.range_f32(-8.0, 8.0)), way_of(rng.range_f32(-3.0, 3.0), rng.range_f32(-1.0, 1.0)))
+        let most = rng.range_f32(0.0, 30.0)
+        assert r.first(level, most) == r.first_where(level, most, { (_k: u64, _s: Solid) -> bool => true })
+    }
 }
 test "all, all_spans and all_balls find nothing when the ray or the reach is none" {
     let real = [ball(Vec3 {}, 1.0), block(Vec3 {}, vec3(2.0, 2.0, 2.0))]

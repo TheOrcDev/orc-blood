@@ -1,0 +1,74 @@
+namespace kit
+
+priv fn held_at(mut k: KeyRepeat, way: i32, steps: u32) -> Vec<u32> {
+    let at: Vec<u32> = []
+    for i in 1..=steps {
+        if k.step(way) != 0 { at.push(i) }
+    }
+    at
+}
+
+test "key repeat of sixty held steps moves at 1, 25, 31, 37, 43, 49, 55" {
+    assert key_repeat() == KeyRepeat {}
+    assert held_at(mut KeyRepeat {}, 1, 60) == [1u32, 25, 31, 37, 43, 49, 55]
+}
+
+test "key repeat: a press of one step is one move" {
+    let k = KeyRepeat {}
+    assert k.step(1) == 1 && k.step(0) == 0
+    assert k.step(1) == 1 && k.step(0) == 0
+}
+
+test "key repeat: held to the step before the second move is still one move" {
+    assert held_at(mut KeyRepeat {}, 1, 24) == [1u32]
+}
+
+test "key repeat: left to right without a step between moves right at once" {
+    let k = KeyRepeat {}
+    assert k.step(-1) == -1
+    assert k.step(1) == 1
+    for _ in 0..23u32 { assert k.step(1) == 0 }
+    assert k.step(1) == 1
+}
+
+test "key repeat: both held is no move, then the other moves at once" {
+    let k = KeyRepeat {}
+    assert k.step(1) == 1
+    assert k.step(0) == 0
+    assert k.step(-1) == -1
+}
+
+test "key repeat: every 0 is only the first move" {
+    assert held_at(mut KeyRepeat { every: 0 }, 1, 60) == [1u32]
+}
+
+test "key repeat: delay 0, the second move comes after every steps" {
+    assert held_at(mut KeyRepeat { delay: 0 }, 1, 20) == [1u32, 7, 13, 19]
+}
+
+test "key repeat: delay or every changed while held counts from the next move on" {
+    let k = KeyRepeat {}
+    assert k.step(1) == 1
+    k.delay = 2
+    k.every = 3
+    for _ in 0..23u32 { assert k.step(1) == 0 }
+    assert k.step(1) == 1
+    assert k.step(1) == 0 && k.step(1) == 0 && k.step(1) == 1
+}
+
+test "key repeat: wait while held, no move until way was 0 once" {
+    let k = KeyRepeat {}
+    assert k.step(1) == 1
+    k.wait()
+    assert k.step(1) == 0 && k.step(1) == 0
+    assert k.step(0) == 0
+    assert k.step(1) == 1
+}
+
+test "key repeat: held long counts down, so nothing overflows" {
+    let k = KeyRepeat { delay: 0, every: 1 }
+    let n: u32 = 0
+    for _ in 0..10000u32 { if k.step(1) != 0 { n += 1 } }
+    assert n == 10000
+    assert held_at(mut KeyRepeat { every: 0 }, 1, 10000) == [1u32]
+}

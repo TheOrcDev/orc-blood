@@ -1,0 +1,143 @@
+/// A pause that really stops the game: a ball rolls, a clock counts down, one key throws a light.
+/// P opens a menu. Escape belongs to the browser, so it is not the pause key. `pause.play` plays it.
+/// In a new game, place this in `game/game.blood` and leave `game/web.blood` untouched.
+namespace game
+
+const PAUSE: u32 = 0
+const THROW: u32 = 1
+const UP: u32 = 2
+const DOWN: u32 = 3
+
+const SECONDS: f32 = 6.0
+const WHITE: kit.Color = kit.Color { r: 246, g: 240, b: 228 }
+const DIM: kit.Color = kit.Color { r: 140, g: 138, b: 128 }
+const WARM: kit.Color = kit.Color { r: 255, g: 196, b: 92 }
+
+pub struct Play {
+    seed: u64
+    detail: u32
+    state: kit.State
+    steps: u64
+    paused: bool
+    /// Keep the last pose through the step that closes the menu.
+    still: bool
+    pick: u32
+    left: f32
+    thrown: u64
+    shot: Option<kit.Projectile>
+}
+
+fn floor() -> kit.Solid { kit.block(kit.vec3(0.0, -0.5, -2.0), kit.vec3(16.0, 1.0, 16.0)) }
+
+fn part_of(paused: bool, between: f32) -> f32 { if paused { 1.0 } else { between } }
+
+fn ball_at(steps: u64, part: f32) -> kit.Vec3 {
+    let t = (steps.to_f32() - 1.0 + part).max(0.0) * kit.STEP
+    kit.vec3(3.0 * (t * 1.1).sin(), 0.45, -3.0)
+}
+
+fn Play.menu_step(mut g: Play, i: kit.Input) {
+    if i.pressed(DOWN) { g.pick = 1 }
+    if i.pressed(UP) { g.pick = 0 }
+    if i.pressed(THROW) {
+        if g.pick == 0 {
+            g.paused = false
+        } else {
+            g = Play.start(g.seed, g.detail)
+        }
+    }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Pause")
+            .action("pause", ["KeyP"])
+            .action("throw", ["Space"])
+            .action("up", ["ArrowUp", "KeyW"])
+            .action("down", ["ArrowDown", "KeyS"])
+    }
+
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+
+    fn start(seed: u64, detail: u32) -> Self {
+        Play { seed, detail, state: .Playing, steps: 0, paused: false, still: false, pick: 0, left: SECONDS, thrown: 0, shot: .None }
+    }
+
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        // One way out at the top: the menu gets its step, then `step` returns before anything else.
+        if i.pressed(PAUSE) && g.state == .Playing {
+            g.paused = !g.paused
+            g.still = true
+            if g.paused { g.pick = 0 }
+            return
+        }
+        if g.paused {
+            g.menu_step(i)
+            return
+        }
+        if g.state != .Playing { return }
+        // The world counts its own steps. Loops end by themselves: they are asked for only after this.
+        g.steps += 1
+        g.still = false
+        // A held menu key has no new press.
+        if i.pressed(THROW) {
+            g.shot = .Some(kit.projectile(kit.vec3(0.0, 1.4, 4.0), kit.vec3(0.0, 3.0, -10.0), 0.12))
+            g.thrown += 1
+            s.play(.Hit, kit.How {})
+        }
+        if g.shot is .Some(s) {
+            let shot = s
+            let _ = shot.step(kit.Vec3 {}, [floor()])
+            g.shot = if shot.alive { .Some(shot) } else { .None }
+        }
+        s.hold(.Wind, kit.How { loud: 0.25 })
+        g.left = (g.left - kit.STEP).max(0.0)
+        if g.left == 0.0 {
+            g.state = .Won
+            s.play(.Win, kit.How {})
+        }
+    }
+
+    fn draw(g: Self, mut p: kit.Picture) {
+        let part = part_of(g.still, p.between)
+        p.camera = kit.camera(kit.vec3(0.0, 3.2, 8.5), kit.vec3(0.0, 0.4, -3.0), 45.0)
+        p.sky = kit.rgb(0x87B5D8)
+        p.haze = 40.0
+        p.time = (g.steps.to_f32() - 1.0 + part).max(0.0) * kit.STEP
+        p.solid(floor(), kit.rgb(0x6F9A57))
+        p.of(.Grass)
+        let at = ball_at(g.steps, part)
+        p.ball(at, 0.45, kit.rgb(0xD8483A))
+        p.lamp(at.plus(kit.vec3(0.0, 0.6, 0.0)), WARM, 4.0, 0.35)
+        if g.shot is .Some(shot) {
+            let here = shot.seen(part)
+            p.add(kit.Thing { shape: .Ball, at: here, size: kit.vec3(0.24, 0.24, 0.24), color: WARM, glow: 0.8 })
+            p.lamp(here, WARM, 5.0, 1.2)
+        }
+        p.words.text(.TopLeft, 3.0, 3.0, 5.0, WHITE, "P pause")
+        p.words.bar(.TopRight, 3.0, 4.0, 35.0, 2.5, g.left / SECONDS, WARM)
+        if g.state == .Won { p.words.text(.Middle, 0.0, -4.0, 10.0, WHITE, "Lasted") }
+        if g.paused {
+            p.words.box(.Middle, 0.0, 0.0, 46.0, 28.0, 1.2, kit.rgb(0x101418).faded(0.78))
+            p.words.text(.Middle, 0.0, -10.0, 6.0, WHITE, "Paused")
+            p.words.text(.Middle, 0.0, -2.0, 5.0, if g.pick == 0 { WHITE } else { DIM }, "Go on")
+            p.words.text(.Middle, 0.0, 6.0, 5.0, if g.pick == 1 { WHITE } else { DIM }, "Begin again")
+        }
+    }
+
+    fn state(g: Self) -> kit.State { g.state }
+
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.flag("paused", g.paused)
+        n.count("steps", g.steps.to_i64())
+        n.number("left", g.left)
+        n.count("thrown", g.thrown.to_i64())
+        n.count("pick", g.pick.to_i64())
+        n.place("ball", ball_at(g.steps, part_of(g.paused, 1.0)))
+    }
+
+    fn auto(g: Self) -> Option<kit.Moves> {
+        if g.state != .Playing { return .Some(kit.Moves {}) }
+        .Some(kit.Moves {})
+    }
+}

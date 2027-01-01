@@ -1,0 +1,93 @@
+namespace kit
+
+test "kit.timer(1) ends on the first step, kit.timer(60) on the 60th" {
+    let t = timer(1)
+    assert t.running() && t.left == 1 && t.part() == 0.0
+    assert t.step() && t.left == 0 && !t.running()
+    let s = timer(60)
+    for _ in 0..59u32 { assert !s.step() }
+    assert s.left == 1 && s.running()
+    assert s.step() && s.left == 0
+}
+
+test "a repeating timer ends every every steps, none lost or twice" {
+    let t = timer(60, true)
+    let ends: Vec<u32> = []
+    for n in 1..=180u32 { if t.step() { ends.push(n) } }
+    assert ends == [60u32, 120, 180] && t.left == 60 && t.running()
+}
+
+test "length 0 never runs and never ends, also when it repeats" {
+    let once = timer(0)
+    let many = timer(0, true)
+    assert !once.running() && once.left == 0 && once.part() == 1.0
+    assert !many.running() && many.part() == 1.0
+    for _ in 0..8u32 {
+        assert !once.step() && once.left == 0 && !once.running()
+        assert !many.step() && many.left == 0 && !many.running()
+    }
+}
+
+test "paused: step is false and left stays; after 59 of 60 the next step ends it" {
+    let t = timer(60)
+    for _ in 0..59u32 { assert !t.step() }
+    assert t.left == 1
+    t.paused = true
+    for _ in 0..12u32 { assert !t.step() && t.left == 1 && !t.running() }
+    t.paused = false
+    assert t.running() && t.step() && t.left == 0
+}
+
+test "stop sets left to 0 and no end is still to come" {
+    let t = timer(60)
+    for _ in 0..10u32 { assert !t.step() }
+    t.stop()
+    assert t.left == 0 && !t.running() && t.part() == 1.0
+    for _ in 0..8u32 { assert !t.step() && t.left == 0 }
+    t.restart()
+    assert t.left == 60 && !t.paused && t.running() && t.part() == 0.0
+}
+
+test "every changed while it runs: this round keeps its left, the next takes the new length" {
+    let t = timer(10, true)
+    for _ in 0..5u32 { assert !t.step() }
+    assert t.left == 5
+    t.every = 3
+    for _ in 0..4u32 { assert !t.step() }
+    assert t.step() && t.left == 3
+    assert !t.step() && !t.step()
+    assert t.step() && t.left == 3
+}
+
+test "left set above every counts all of it, and part stays at 0 until then" {
+    let t = timer(10)
+    t.left = 15
+    assert t.part() == 0.0
+    for _ in 0..5u32 { assert !t.step() && t.part() == 0.0 }
+    assert t.left == 10 && t.part() == 0.0
+    assert !t.step() && t.left == 9 && near(t.part(), 0.1)
+}
+
+test "over and not repeating: step is false from then on, and part is 1" {
+    let t = timer(2)
+    assert !t.step() && t.step()
+    assert t.left == 0 && t.part() == 1.0 && !t.running()
+    for _ in 0..8u32 { assert !t.step() && t.part() == 1.0 && t.left == 0 }
+}
+
+test "part with every 0 is 1, never a division by 0" {
+    assert timer(0).part() == 1.0
+    let t = Timer { every: 0, left: 5 }
+    assert t.part() == 1.0
+    assert t.running() && !t.step() && t.left == 4 && t.part() == 1.0
+    t.left = 1
+    assert t.step() && t.left == 0 && t.part() == 1.0
+}
+
+test "600 steps with every 7 end 85 times at the right steps" {
+    let t = timer(7, true)
+    let ends: Vec<u32> = []
+    for n in 1..=600u32 { if t.step() { ends.push(n) } }
+    assert ends.len() == 85 && ends[0] == 7 && ends[84] == 595
+    for k in 0..85u64 { assert ends[k] == (k + 1).to_u32() * 7 }
+}

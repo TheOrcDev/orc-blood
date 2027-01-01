@@ -1,0 +1,95 @@
+namespace carve
+
+priv fn blank_side(k: u64, by: f32) -> Side {
+    let yaw = k.to_f32() * 0.7853982
+    Side { w: 100, h: 100, sn: yaw.sin(), cs: yaw.cos(), yaw, cx: 50.0, top: 4.0, low: 96.0, s: 46.0, crown: 2.0, eye: 1.4, by, d: [], hue: [], wash: [], way: [], z: [], lift: [], open: [], rim: 9.0 }
+}
+test "a dot leads back to the place it was seen at, from near and from endlessly far" {
+    for k in 0..8u64 { for by in [0.0f32, 0.15] {
+        let c = blank_side(k, by)
+        for p in [at3(0.3, 0.1, 0.2), at3(-0.5, 1.4, -0.1), at3(0.0, 1.9, 0.4)] {
+            let q = c.see(p)
+            assert c.back(q.x, q.y, q.z).sub(p).length() < 0.0005
+        }
+    } }
+}
+test "of two feet on the ground the nearer one stands lower on the sheet, and what is as high as the eye stays where it is" {
+    let c = blank_side(0, 0.15)
+    assert c.see(at3(0.0, 0.0, 0.3)).y > c.see(at3(0.0, 0.0, -0.3)).y + 2.0
+    assert (c.see(at3(0.0, 1.4, 0.3)).y - c.see(at3(0.0, 1.4, -0.3)).y).abs() < 0.001
+}
+test "how far each dot is from the outline, exactly" {
+    let on: Vec<bool> = [i % 9 == 4 && i / 9 == 3 for i in 0..63u64]
+    let d = far_from(on.view_of(), 9, 7)
+    for i in 0..63u64 { let (x, y) = ((i % 9).to_f32() - 4.0, (i / 9).to_f32() - 3.0) ; assert (d[i] - std.f32.sqrt(x * x + y * y)).abs() < 0.001 }
+}
+test "a speck in the backdrop is no figure" {
+    let on: Vec<bool> = [i < 6 || i == 20 for i in 0..25u64]
+    let kept = largest(on, 5, 5)
+    assert kept[0] && kept[5] && !kept[20]
+}
+test "a hand has its fingers beyond the palm, each with a nail, and the thumb on its own side" {
+    let h = Hand { curl: 0.0 }
+    let (many, was) = (0u32, false)
+    // across the fingers there is air between them
+    for i in 0..200u64 { let on = h.at(at3(0.72, 0.0, i.to_f32() * 0.003 - 0.3)).d < 0.0 ; if on && !was { many += 1 } ; was = on }
+    assert many == 4
+    assert h.at(at3(0.25, 0.0, 0.0)).d < 0.0 && h.at(at3(0.25, 0.0, 0.0)).finger == 0
+    assert h.at(at3(0.34, -0.075, 0.26)).finger == 9
+}
+test "sheets that are no drawings are refused with words" {
+    let few: Vec<u8> = Vec.filled(300, 0u8)
+    let said = try { let _ = provide { std.tasks.PoolTasks } { seen(Drawn { tall: 1.8 }, [Sheet { name: "body", wide: 10, high: 10, dots: move few }])? } ; "" } catch { Error { detail, .. } => detail }
+    assert std.text.contains(said, "too small")
+}
+test "the box of a figure leaves specks out" {
+    let on: Vec<bool> = [i % 40 >= 5 && i % 40 < 25 && i / 40 >= 8 && i / 40 < 30 || i == 39 for i in 0..1600u64]
+    assert box_of(on.view_of(), 40, 40) is .Some(b) && b.0 == 5.0 && b.1 == 24.0 && b.2 == 8.0 && b.3 == 29.0
+    assert !(box_of([false for _ in 0..1600u64].view_of(), 40, 40) is .Some(_))
+}
+test "scraps in the empty air go, and what hangs together stays" {
+    let r = Room.empty(at3(0.0, 0.0, 0.0), at3(0.7, 0.7, 0.7), 0.1)
+    let v = r.v.clone()
+    let slab = r.nx * r.ny
+    for o in [0u64, 1, 2, r.nx, slab] { v[o] = -0.1 }
+    v[5 * slab + 5] = -0.1
+    one_piece(mut v, r)
+    assert v[0] < 0.0 && v[slab] < 0.0 && v[5 * slab + 5] > 0.0
+}
+priv fn ball(tall: f32) -> Room needs { std.tasks.Tasks } {
+    let d: Vec<f32> = [std.f32.sqrt(((i % 100).to_f32() - 50.0) * ((i % 100).to_f32() - 50.0) + ((i / 100).to_f32() - 50.0) * ((i / 100).to_f32() - 50.0)) - 30.0 for i in 0..10000u64]
+    let sides: Vec<Side> = [Side { s: 92.0 / tall, crown: tall, eye: 0.7 * tall, d: d.clone(), ..blank_side(k, 0.0) } for k in 0..8u64]
+    body_in(sides, at3(-0.4 * tall, 0.1 * tall, -0.4 * tall), at3(0.4 * tall, 0.9 * tall, 0.4 * tall), tall / 40.3, tall * 0.008, tall * 0.03)
+}
+test "a figure ten times as tall is the same figure" {
+    let (one, ten) = provide { std.tasks.PoolTasks } { (ball(2.05), ball(20.5)) }
+    assert one.v.len() == ten.v.len()
+    let most: f32 = 0.0
+    for o in 0..one.v.len() { most = high(most, (one.v[o] / 2.05 - ten.v[o] / 20.5).abs()) }
+    assert most < 0.0005
+}
+priv fn coat(half: f32) -> Side { Side { d: [((i % 100).to_f32() - 50.0).abs() - half * 46.0 for i in 0..10000u64], ..blank_side(0, 0.0) } }
+/// Arms straight out, as in a drawing.
+priv fn arms_out() -> Vec<Line> { [Line { name: "arm", does: .Arm, points: [(0.2, 1.5, 0.0), (0.5, 1.5, 0.0), (0.75, 1.5, 0.0), (0.9, 1.5, 0.0)], thick: 0.06, both: true }] }
+test "a broad coat holds the arms further off, a narrow one leaves the walk as it was, and words of its own stay" {
+    let asked: Vec<Move> = [.Rest("Idle"), .Go("Walk", .Walk, 1.2), .GoWith("Carry", .Walk, 1.2, [])]
+    let narrow = beside(coat(0.15), arms_out(), asked, 2.0)
+    assert narrow[0] is .Rest(_) && narrow[1] is .Go(_, _, _)
+    let broad = beside(coat(0.35), arms_out(), asked, 2.0)
+    assert broad[0] is .RestWith(_, a) && a.len() == 2
+    assert broad[1] is .GoWith(_, _, _, b) && b.len() == 2 && b[0] is .Turn(_, _, _, left) && left > 10.0 && left < 36.0
+    assert broad[2] is .GoWith(_, _, _, c) && c.len() == 0
+}
+test "with a broad coat both hands hang further out, at every moment of the walk and at rest" {
+    let r = whole(person())?
+    let (left, right) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"))
+    let asked: Vec<Move> = [.Go("Walk", .Walk, 1.2), .Rest("Idle")]
+    let broad = beside(coat(0.35), arms_out(), asked, 2.0)
+    for i in 0..2u64 {
+        let (was, now) = (moved(r, asked[i])?, moved(r, broad[i])?)
+        for k in 0..now.moments {
+            let (a, b) = (put_together(r, was, k), put_together(r, now, k))
+            assert b[left].p.x > a[left].p.x + 0.05 && b[right].p.x < a[right].p.x - 0.05
+        }
+    }
+}
