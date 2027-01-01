@@ -40,6 +40,8 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
+| `fluid.blood` | Water, mud and streams as the rules see them | `kit.Fluid`, `kit.water_plane(0.0, current)`, `kit.water_pool(basin, surface_y)`, `kit.swamp_pool(pit, surface_y, 3.0)`, `kit.fluid_at(fluids, at)` |
+| `swim.blood` | Wade, swim, dive, climb out, sink in a bog | `kit.Swim`, `kit.swim()`, `swim.step(mut hero, want, rise, fluids, level)`, `swim.step_on(mut hero, want, rise, fluids, level, hills)`, `swim.pace()`, `swim.leap(mut hero, 0.6)` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
@@ -494,6 +496,33 @@ if ledge.active() {
 ```
 
 Use `grip_at` for the hands and face away from `wall_normal`. The feet ease into place after a catch. A rim that moves or vanishes is let go. Press forward to climb, or jump sideways or back to leave the rim.
+
+## Water, mud and swimming
+
+Say where the water is once in `start`, and keep a `kit.swim()` with the walker. `lake: kit.water_plane(0.0, kit.Vec3 {})` is everywhere below y = 0, as high as `kit.Sea { level: 0.0 }` draws it.
+
+```blood
+g.hero.steer.speed = 6.0 * g.swim.pace()
+if !g.swim.step(mut g.hero, want, i.axis(DIVE, JUMP), [g.lake], g.level) {
+    g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), g.level)
+}
+let _ = g.air.step(g.swim.underwater)
+if g.air.left <= 0.0 { g.hp -= 12.0 * kit.STEP }
+```
+
+Call it in every step, on land too. Up to the chest the walker wades and `step` is false. Deeper it floats and swims at up to 3.8 m/s. A `rise` of -1 dives, 1 comes up, and at 0 it drifts up by itself. `want` counts on the level only: to swim where one looks, give the height of that way as `rise`.
+
+At an edge or a jetty up to `climb` (0.6 m) above the water, swim towards it and hold up to get out. `swim.leap(mut g.hero, 0.6)` before `step` jumps out of open water.
+
+- **Basins:** `kit.water_pool(basin, 1.2)` fills a solid up to y = 1.2. Change `surface_y` while the game runs to flood or drain it. The fluid doesn't hold anybody: walls and a floor are solids of the level.
+- **Streams:** `current` in metres a second carries whoever swims, not who wades.
+- **Bogs:** `kit.swamp_pool(pit, 0.0, 3.0)` holds from the first step on and pulls down at 3 / 11 m/s. Holding up alone does not help. Until the chest is under, one can still get out at the edge. For a struggle let each press give a `leap` of 0.3.
+- **Heavier:** a `buoyancy` below the walker's gravity (24) sinks whoever doesn't swim.
+- **To draw them:** a `kit.Fluid` shows nothing. Draw a lake with `p.sea`, a basin, stream or bog with `p.pool`, as high as `surface_y` and with `flow: river.current`.
+- **For the eye and ear:** `splashed` and `splash_speed` for spray and sound, `depth` and `in_fluid` for the figure's clip, `climbed` for the jump out.
+- **For boats and floating things:** `kit.fluid_at(fluids, at)` gives the fluid at a place, with `surface_y` and `current`. Ask a little below what floats.
+
+As when walking, the body is a ball at the feet. In a tunnel under water the head needs room of its own, and after moving somebody elsewhere start with a fresh `kit.swim()`.
 
 ## Driving
 

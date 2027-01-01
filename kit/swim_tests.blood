@@ -1,0 +1,252 @@
+namespace kit
+
+fn swim_lake() -> Fluid { water_plane(0.0, Vec3 {}) }
+fn swim_bed(y: f32) -> Solid { block(vec3(0.0, y - 0.5, 0.0), vec3(200.0, 1.0, 200.0)) }
+/// One step as a game does it. Says whether it swam.
+fn swim_or_walk(mut s: Swim, mut w: Walker, want: Vec3, rise: f32, fluids: [Fluid], level: [Solid]) -> bool {
+    let swam = s.step(mut w, want, rise, fluids, level)
+    if !swam { w.step(want, false, rise > 0.5, level) }
+    swam
+}
+/// Floating at rest in deep water.
+fn swim_afloat(fluids: [Fluid], level: [Solid]) -> (Swim, Walker) {
+    let (s, w) = (swim(), walker(vec3(0.0, -1.2, 0.0)))
+    for _ in 0..300u32 { let _ = swim_or_walk(mut s, mut w, Vec3 {}, 0.0, fluids, level) }
+    (s, w)
+}
+
+test "swim: dry land and shallow water leave the walking alone" {
+    let level = [swim_bed(-0.5)]
+    let (s, w) = (swim(), walker(vec3(0.0, -0.5, 0.0)))
+    assert !s.step(mut w, AHEAD, 1.0, [], level)
+    assert s.depth == 0.0 && !s.in_fluid && !s.splashed && s.pace() == 1.0
+    let pond = Fluid { tag: 7, ..swim_lake() }
+    let same = w
+    assert !s.step(mut w, AHEAD, 1.0, [pond], level)
+    assert w == same && s.splashed && s.splash_speed == 0.0 && s.fluid_tag == 7
+    assert (s.depth - 0.5 / 1.65).abs() < 0.001 && s.pace() < 0.9 && s.pace() > 0.6
+    assert !s.step(mut w, AHEAD, 1.0, [pond], level) && !s.splashed
+    assert !s.step(mut w, AHEAD, 1.0, [], level) && s.splashed && s.fluid_tag == 0
+}
+test "swim: floats at the line and then doesn't stir" {
+    let (s, w) = swim_afloat([swim_lake()], [])
+    assert s.in_fluid && !s.underwater && (w.at.y + 1.65 * 0.65).abs() < 0.002
+    let at = w.at
+    for _ in 0..600u32 {
+        assert s.step(mut w, Vec3 {}, 0.0, [swim_lake()], [])
+        assert w.at == at && w.steer.velocity == (Vec3 {})
+    }
+}
+test "swim: after a fall it comes up by itself, bobs a little and stays in" {
+    let (s, w) = (swim(), walker(vec3(0.0, 3.0, 0.0)))
+    let (splashes, hard, deepest, high) = (0u32, 0.0f32, 0.0f32, -9.0f32)
+    for i in 0..900u32 {
+        let was = s.in_fluid
+        let swam = swim_or_walk(mut s, mut w, Vec3 {}, 0.0, [swim_lake()], [])
+        if s.splashed { splashes += 1 ; hard = s.splash_speed }
+        assert !was || swam
+        deepest = deepest.min(w.at.y)
+        if swam && i > 300 { high = high.max(w.at.y) }
+    }
+    assert splashes == 1 && hard > 10.0 && hard < 13.0
+    assert deepest < -2.0 && deepest > -5.0
+    assert high < -0.95 && w.steer.velocity == (Vec3 {}) && !s.underwater
+}
+test "swim: dives, goes level under water and comes up without leaving it" {
+    let level = [swim_bed(-12.0)]
+    let (s, w) = swim_afloat([swim_lake()], level)
+    for _ in 0..90u32 { assert s.step(mut w, Vec3 {}, -1.0, [swim_lake()], level) }
+    assert s.underwater && s.depth == 1.0 && w.at.y < -4.0
+    let from = w.at
+    for _ in 0..60u32 { let _ = s.step(mut w, AHEAD, 0.0, [swim_lake()], level) }
+    assert (w.at.z - from.z + 3.8).abs() < 0.9
+    for _ in 0..240u32 { assert s.step(mut w, AHEAD, 1.0, [swim_lake()], level) && !s.splashed }
+    assert !s.underwater && (w.at.y + 1.0725).abs() < 0.1
+    // up and ahead together isn't faster than either
+    for _ in 0..90u32 { let _ = s.step(mut w, AHEAD, -1.0, [swim_lake()], level) }
+    assert w.steer.velocity.length() < 3.9
+}
+test "swim: a stream carries along who floats and whom it pulls under, but not who wades" {
+    let river = water_plane(0.0, vec3(1.5, 0.0, 0.0))
+    let (s, w) = swim_afloat([river], [])
+    let from = w.at.x
+    for _ in 0..60u32 { let _ = s.step(mut w, Vec3 {}, 0.0, [river], []) }
+    assert (w.at.x - from - 1.5).abs() < 0.001
+    for _ in 0..90u32 { let _ = s.step(mut w, RIGHT.times(-1.0), 0.0, [river], []) }
+    assert (w.steer.velocity.x + 2.3).abs() < 0.01
+    let hole = water_plane(0.0, vec3(0.0, -2.0, 0.0))
+    for _ in 0..120u32 { let _ = s.step(mut w, Vec3 {}, 0.0, [hole], []) }
+    assert w.at.y < -3.0
+    // a spring from below lifts nobody out
+    let spring = water_plane(0.0, vec3(0.0, 9.0, 0.0))
+    for _ in 0..600u32 { assert s.step(mut w, Vec3 {}, 0.0, [spring], []) }
+    let level = [swim_bed(-0.6)]
+    let (t, feet) = (swim(), walker(vec3(0.0, -0.6, 0.0)))
+    for _ in 0..60u32 { assert !swim_or_walk(mut t, mut feet, Vec3 {}, 0.0, [river], level) }
+    assert feet.at.x == 0.0 && feet.on_ground()
+}
+test "swim: a bog pulls down evenly to its floor, holding up doesn't help, a kick does" {
+    let pit = block(vec3(0.0, -1.5, 0.0), vec3(6.0, 3.0, 6.0))
+    let bog = swamp_pool(pit, 0.0, 3.0)
+    let level = [swim_bed(-3.0)]
+    let (s, w) = (swim(), walker(vec3(0.0, -0.01, 0.0)))
+    for _ in 0..30u32 { assert s.step(mut w, Vec3 {}, 1.0, [bog], level) }
+    for _ in 0..90u32 {
+        let y = w.at.y
+        assert s.step(mut w, Vec3 {}, 1.0, [bog], level)
+        assert (y - w.at.y - 3.0 / 11.0 / 60.0).abs() < 0.0005
+    }
+    let y = w.at.y
+    s.leap(mut w, 0.5)
+    for _ in 0..30u32 { let _ = swim_or_walk(mut s, mut w, Vec3 {}, 0.0, [bog], level) }
+    assert w.at.y > y + 0.3 && w.at.y < y + 0.6
+    for _ in 0..900u32 { assert s.step(mut w, Vec3 {}, 0.0, [bog], level) }
+    assert w.at.y.abs() > 2.99 && w.at.y.abs() < 3.001 && s.underwater && w.steer.velocity.y == 0.0
+}
+test "swim: gets out on a low edge, not on a high one, and not without room" {
+    let shore = block(vec3(0.0, -2.0, -22.0), vec3(40.0, 4.8, 40.0))
+    let level = [swim_bed(-5.0), shore]
+    let (s, w) = swim_afloat([swim_lake()], level)
+    let climbs = 0u32
+    for _ in 0..180u32 {
+        let _ = swim_or_walk(mut s, mut w, AHEAD, 1.0, [swim_lake()], level)
+        if s.climbed { climbs += 1 }
+    }
+    assert climbs == 1 && w.on_ground() && (w.at.y - 0.4).abs() < 0.01 && !s.in_fluid && s.depth == 0.0
+    let roof = block(vec3(0.0, 0.9, -22.0), vec3(40.0, 0.02, 60.0))
+    for more in [block(vec3(0.0, 0.0, -22.0), vec3(40.0, 2.0, 40.0)), roof] {
+        let level = [swim_bed(-5.0), shore, more]
+        let (s, w) = swim_afloat([swim_lake()], level)
+        for _ in 0..240u32 {
+            assert swim_or_walk(mut s, mut w, AHEAD, 1.0, [swim_lake()], level) && !s.climbed
+        }
+    }
+    let (s, w) = swim_afloat([swim_lake()], level)
+    for _ in 0..240u32 { let _ = swim_or_walk(mut s, mut w, AHEAD, 0.0, [swim_lake()], level) }
+    assert s.in_fluid && w.bumped
+}
+test "swim: gets onto a thin jetty on posts, also fast and at a slant" {
+    let level = [swim_bed(-5.0), block(vec3(0.0, 0.3, -22.0), vec3(200.0, 0.02, 40.0))]
+    for turn in [0.0f32, 1.0] {
+        let lake = water_plane(0.0, vec3(0.0, 0.0, -1.5))
+        let (s, w) = (swim(), walker(vec3(0.0, -1.1, 0.0)))
+        for _ in 0..240u32 { let _ = swim_or_walk(mut s, mut w, AHEAD.turned(turn), 1.0, [lake], level) }
+        assert w.on_ground() && (w.at.y - 0.31).abs() < 0.01
+    }
+}
+test "swim: a stream into a corner, a lift from below and a new size move nobody through anything" {
+    let corner = [block(vec3(0.0, -2.0, -3.0), vec3(20.0, 8.0, 0.02)), block(vec3(3.0, -2.0, 0.0), vec3(0.02, 8.0, 20.0))]
+    let rapids = water_plane(0.0, vec3(6.0, 0.0, -6.0))
+    let (s, w) = (swim(), walker(vec3(0.0, -1.1, 0.0)))
+    for _ in 0..300u32 { let _ = s.step(mut w, Vec3 {}, 0.0, [rapids], corner) }
+    let at = w.at
+    for i in 0..120u32 {
+        w.radius = if i % 20 < 10 { 0.24 } else { 0.4 }
+        let _ = s.step(mut w, Vec3 {}, 0.0, [rapids], corner)
+        assert w.at.far_from(at) < 0.3 && w.at.x < 2.8 && w.at.z > -2.8
+    }
+    let (s, w) = swim_afloat([swim_lake()], [])
+    for i in 0..240u32 {
+        let y = w.at.y
+        let _ = swim_or_walk(mut s, mut w, Vec3 {}, 0.0, [swim_lake()], [block(vec3(0.0, -2.5 + i.to_f32() * 0.01, 0.0), vec3(3.0, 0.2, 3.0))])
+        assert (w.at.y - y).abs() < 0.06
+    }
+    assert !s.in_fluid && w.on_ground() && s.depth < 0.9
+}
+test "swim: down a beach and back up, one change each way and no jolt" {
+    let level = [ramp(vec3(0.0, 2.0, 8.0), vec3(0.0, -6.0, -24.0), 20.0, 1.0)]
+    let (s, w) = (swim(), walker(vec3(0.0, 1.0, 4.0)))
+    for way in [AHEAD, AHEAD.times(-1.0)] {
+        let (changes, splashes) = (0u32, 0u32)
+        for _ in 0..420u32 {
+            let (was, y) = (s.in_fluid, w.at.y)
+            w.steer.speed = 6.0 * s.pace()
+            let _ = swim_or_walk(mut s, mut w, way, 0.0, [swim_lake()], level)
+            if s.in_fluid != was { changes += 1 }
+            if s.splashed { splashes += 1 ; assert s.splash_speed < 2.0 }
+            assert (w.at.y - y).abs() < 0.05
+        }
+        assert changes == 1 && splashes == 1
+    }
+    assert w.at.y > 0.3 && w.on_ground()
+}
+test "swim: slides along walls and over a river bed of triangles, through nothing" {
+    let heights: Vec<f32> = []
+    for row in 0..21u64 { for col in 0..21u64 { heights.push(if (row + col) % 3 == 0 { 0.8 } else { 0.0 }) } }
+    let .Some(bed) = heightfield(vec3(-20.0, -4.0, -20.0), 2.0, 21, 21, heights, Surface {}) else { assert false ; return }
+    let level = [block(vec3(0.0, -2.0, -8.0), vec3(30.0, 8.0, 0.01))]
+    let (s, w) = (swim(), walker(vec3(0.0, -2.0, 0.0)))
+    for _ in 0..600u32 {
+        assert s.step_on(mut w, vec3(0.5, 0.0, -1.0), -1.0, [Fluid { swim_speed: 20.0, ..swim_lake() }], level, bed)
+        assert w.at.z > -7.61
+        if w.at.x > 12.0 { w.at.x = -12.0 }
+        if bed.sample(w.at.x, w.at.z) is .Some(floor) { assert w.at.y > floor.at.y - 0.01 }
+    }
+}
+test "swim: a basin ends where it ends, and the highest fluid counts" {
+    let tank = water_pool(block(vec3(0.0, 1.0, 0.0), vec3(4.0, 2.0, 4.0)), 50.0)
+    assert fluid_at([tank], vec3(0.0, 1.0, 0.0)) is .Some(f) && f.surface_y == 2.0
+    assert fluid_at([tank], vec3(0.0, 2.1, 0.0)).is_none() && fluid_at([tank], vec3(2.1, 1.0, 0.0)).is_none()
+    assert fluid_at([tank], vec3(0.0, -0.1, 0.0)).is_none() && fluid_at([], Vec3 {}).is_none()
+    let half = Fluid { tag: 3, ..water_pool(block(vec3(0.0, 1.0, 0.0), vec3(4.0, 2.0, 4.0)), 1.0) }
+    let sea = Fluid { tag: 9, ..water_plane(0.5, Vec3 {}) }
+    for both in [[half, sea], [sea, half]] {
+        assert fluid_at(both, vec3(0.0, 0.2, 0.0)) is .Some(f) && f.tag == 3
+        assert fluid_at(both, vec3(9.0, 0.2, 0.0)) is .Some(f) && f.tag == 9
+        assert fluid_at(both, vec3(0.0, 1.2, 0.0)).is_none()
+    }
+    // feet on its floor count as in it, and it can rise round them
+    let (s, w) = (swim(), walker(Vec3 {}))
+    let level = [swim_bed(0.0)]
+    for i in 0..600u32 {
+        let water = Fluid { surface_y: (i.to_f32() * 0.005).min(1.9), ..tank }
+        let _ = swim_or_walk(mut s, mut w, Vec3 {}, 0.0, [water], level)
+        if i > 0 { assert s.depth > 0.0 }
+    }
+    assert s.in_fluid && (w.at.y - 1.9 + 1.0725).abs() < 0.01
+    // drained in one step
+    for _ in 0..90u32 { let _ = swim_or_walk(mut s, mut w, Vec3 {}, 0.0, [], level) }
+    assert !s.in_fluid && w.on_ground()
+}
+test "swim: who is too heavy sinks, and has to swim to stay up" {
+    let level = [swim_bed(-8.0)]
+    let mail = Fluid { buoyancy: 20.0, ..swim_lake() }
+    let (s, w) = (swim(), walker(vec3(0.0, -1.2, 0.0)))
+    for _ in 0..900u32 { let _ = swim_or_walk(mut s, mut w, Vec3 {}, 0.0, [mail], level) }
+    assert (w.at.y + 8.0).abs() < 0.01 && s.in_fluid
+    for _ in 0..300u32 { assert s.step(mut w, Vec3 {}, 1.0, [mail], level) }
+    assert !s.underwater && w.steer.velocity.length() < 0.01
+}
+test "swim: bad numbers never leave a place that is none" {
+    let bad = [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY, 1.0e30, -1.0e30, 0.0, -1.0]
+    let level = [swim_bed(-5.0)]
+    for x in bad {
+        let fluids = [
+            Fluid { surface_y: x, ..swim_lake() }
+            Fluid { current: vec3(x, x, x), ..swim_lake() }
+            Fluid { buoyancy: x, ..swim_lake() }
+            Fluid { drag: x, ..swim_lake() }
+            Fluid { sink_pull: x, ..swim_lake() }
+            Fluid { swim_speed: x, ..swim_lake() }
+            Fluid { bounds: .Some(ball(vec3(x, 0.0, 0.0), x)), ..swim_lake() }
+        ]
+        for f in fluids {
+            let (s, w) = (swim(), walker(vec3(0.0, -2.0, 0.0)))
+            for _ in 0..8u32 { let _ = s.step(mut w, AHEAD, 1.0, [f], level) }
+            assert w.at.is_finite() && w.steer.velocity.is_finite() && s.depth >= 0.0 && s.depth <= 1.0
+        }
+        for k in 0..7u32 {
+            let (s, w) = (swim(), walker(vec3(0.0, -2.0, 0.0)))
+            if k == 0 { s.tall = x }
+            if k == 1 { s.float_at = x }
+            if k == 2 { s.climb = x }
+            if k == 3 { w.steer.gravity = x }
+            if k == 4 { s.depth = x }
+            if k == 5 { s.leap(mut w, x) }
+            if k == 6 { w.radius = x }
+            let want = if k == 4 { vec3(x, 0.0, x) } else { AHEAD }
+            for _ in 0..8u32 { let _ = s.step(mut w, want, if k == 2 { x } else { 1.0 }, [swim_lake()], level) }
+            assert w.at.is_finite() && w.steer.velocity.is_finite() && s.pace() >= 0.6 && s.pace() <= 1.0
+        }
+    }
+}
