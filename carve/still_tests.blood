@@ -58,7 +58,7 @@ test "a figure without lines yet tells only how the file was put up, so that it 
 }
 
 test "an animal without lines yet gets those that were found, and which points its shape shows" {
-    let (places, corners, lines) = standing_beast(false, 0.16)
+    let (places, corners, lines) = standing_beast(false, 0.16, 0.05)
     let (out, at) = (moved_still(Post { tall: 0.0, way: 0, wrong: 1 }, skin_bytes(places, corners).view_of())?, 0u64)
     let raw = out.view_of()
     for _ in 0..3 { let _ = read_u32(raw, mut at)? }

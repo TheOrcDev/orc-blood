@@ -127,6 +127,18 @@ priv fn is_pair(h: Hollow, leg: Vec<Level>, foot: u64) -> bool {
     false
 }
 
+/// The hock of a hoofed hind leg: it juts out at the back edge, while the middle of so thin a leg hardly bends there.
+priv fn hock_of(leg: Vec<Level>, floor: f32, size: f32) -> Option<V3> {
+    let (sole, top) = (leg[1].clone(), leg[leg.len() - 2].clone())
+    let (out, most): (Option<V3>, f32) = (.None, 1.0e9)
+    for s in leg {
+        if s.y < floor + 0.40 * size || s.y > floor + 0.56 * size { continue }
+        let bend = s.z0 - mix(sole.z0, top.z0, (s.y - sole.y) / (top.y - sole.y))
+        if bend < most { most = bend ; out = .Some(at3(s.x, s.y - 0.02 * size, low(s.z, s.z0 + 0.06 * size))) }
+    }
+    out
+}
+
 /// The height of the skin over the middle line at the depth `z`.
 priv fn top_at(h: Hollow, floor: f32, top: f32, z: f32) -> f32 {
     let (best, y) = (floor, floor)
@@ -226,13 +238,17 @@ priv fn stood_ahead(places: [V3], h: Hollow, lo: V3, hi: V3) -> Stood {
     while rear > lo.z && top_at(h, floor, hi.y, rear - c) - floor > 0.85 * tall { rear -= c }
     let hips = at3(0.0, floor + size, held(rear + 0.34 * size, feet - 0.15 * size, feet + 0.15 * size))
 
+    // how high both hocks are on average; one that isn't seen changes nothing about hip and knee
+    let hocks: f32 = 0.0
+    for l in [left[0].clone(), right[0].clone()] { hocks += 0.5 * (if hock_of(l, floor, size) is .Some(h) { h.y - floor } else { 0.48 * size }) }
+
     let (legs, seen): (Vec<Line>, Vec<(str, u64)>) = ([], [])
     for k in 0..2u64 {
         for (side, l) in [("L", left[k].clone()), ("R", right[k].clone())] {
             let name = if k == 1 { "front.$side" } else { "hind.$side" }
             let (sole, top) = (l[1].clone(), l[l.len() - 2].clone())
             // the heel or the wrist is where the leg lies furthest behind its own straight line, and only where such a joint can be: further down is the bend over the toes
-            let (from, to, share): (f32, f32, f32) = if k == 1 { if hoofed { (0.30, 0.42, 0.36) } else { (0.13, 0.28, 0.18) } } else { if hoofed { (0.38, 0.52, 0.45) } else { (0.20, 0.38, 0.28) } }
+            let (from, to, share): (f32, f32, f32) = if k == 1 { if hoofed { (0.30, 0.42, 0.36) } else { (0.13, 0.28, 0.18) } } else { if hoofed { (0.40, 0.56, 0.46) } else { (0.20, 0.38, 0.28) } }
             let (heel, most, shown) = (at3(top.x, floor + share * size, top.z), 1.0e9f32, false)
             for s in l {
                 if s.y < floor + from * size || s.y > floor + to * size { continue }
@@ -245,9 +261,14 @@ priv fn stood_ahead(places: [V3], h: Hollow, lo: V3, hi: V3) -> Stood {
                 for i in 0..(0.7 * l.len().to_f32()).to_u64() { if l[i].n < l[thin].n { thin = i } }
                 for i in thin..l.len() { if l[i].n > 2.0 * l[thin].n && l[i].y >= floor + from * size && l[i].y <= floor + to * size { heel = at3(l[i].x, l[i].y, l[i].z) ; shown = true ; break } }
             }
+            if k == 0 && hoofed { if hock_of(l, floor, size) is .Some(h) { heel = h ; shown = true } }
             let ball = at3(sole.x, floor + 0.05 * size, sole.z)
             let (root, knee) = if k == 1 {
                 (at3(top.x, floor + 0.85 * size, top.z + 0.06 * size), at3(top.x, floor + held(top.y - floor + 0.05 * size, 0.56 * size, 0.68 * size), top.z - 0.04 * size))
+            } else if hoofed {
+                // measured on horse, deer, stag, donkey, alpaca, cow and bull: the knee is high up in the flank and ahead of the hip, and the shin is longer than the thigh. Under a deep body on
+                // short legs the hocks lie low, and then hip and knee do as well. The hips are one bone: both legs begin at the same place, also where one foot stands far behind the other
+                (at3(top.x, floor + low(0.98 * size, hocks + 0.50 * size), hips.z), at3(top.x, floor + low(0.715 * size, hocks + 0.26 * size), hips.z + 0.085 * size + 0.2 * (sole.z - feet)))
             } else {
                 (at3(top.x, floor + 0.95 * size, halfway(sole.z, hips.z)), at3(top.x, floor + 0.62 * size, high(top.z, halfway(sole.z, hips.z)) + 0.09 * size))
             }
