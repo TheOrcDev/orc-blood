@@ -82,7 +82,7 @@ priv fn valid_screen(s: Screen) -> bool {
         && odd_camera(s.camera).is_empty() && whole(1.0 / (s.camera.lens * 0.5).tan())
         && (s.wide <= 0.0 || s.high <= 0.0 || (whole(s.wide / s.high) && whole(s.high / s.wide)))
 }
-priv fn odd_pool(s: Pool) -> bool {
+priv fn odd_pool(s: Liquid) -> bool {
     !(whole3(s.at) && whole3(s.size) && whole(s.yaw)
         && whole(s.glow) && whole(s.waves) && whole3(s.flow))
 }

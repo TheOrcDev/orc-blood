@@ -418,7 +418,7 @@ test "a picture that lies in the near map alone sends nothing to the far one, an
     assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
     p.leaves = .Usual
     // a pool is no thing, and reads the maps all the same
-    q.pool(kit.Pool { at: kit.vec3(0.0, -300.0, 0.0), size: kit.vec3(900.0, 0.0, 900.0) })
+    q.pool(kit.Liquid { at: kit.vec3(0.0, -300.0, 0.0), size: kit.vec3(900.0, 0.0, 900.0) })
     assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
     q.pools.clear()
     assert in_maps(painted(mut p, q, 640, 360)) == [2, 0]
