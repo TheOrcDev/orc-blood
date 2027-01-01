@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 2224
+priv const FRAME_BYTES: u64 = 2272
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -154,6 +154,8 @@ struct Painter {
     /// The same for sunlight that water throws, and for the sea from below (pools.blood).
     caustics: str = NO_CAUSTICS
     below: str = NO_BELOW
+    /// The same for reflections that fit a room (reflections.blood).
+    room_text: str = NO_ROOM
     beam_room: BeamRoom = BeamRoom {}
     frame_bytes: u64 = FRAME_BYTES
     focus_size: (u32, u32)
@@ -801,6 +803,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     }
     // Later rows and the copies for monitors have the same offsets in every game.
     if G.cones() { put_cones(mut frame, lit_by) } else { for _ in 0..128 { frame.push_u32_le(0) } }
+    if G.rooms() { p.put_room(mut frame, picture, around_floats[0]) } else { frame.push_bytes([0u8; 48]) }
     let distance = if G.depth_of_field() && picture.sharp_at.is_finite() && picture.sharp_at > 0.0 { picture.sharp_at } else { 0.0 }
     if G.depth_of_field() && p.frame_bytes > FRAME_BYTES { let _ = put(mut frame, [distance, 0.0, 0.0, 0.0]) }
     p.wants_pictured(picture.pictured)

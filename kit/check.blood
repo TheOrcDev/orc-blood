@@ -64,6 +64,12 @@ priv fn odd_held(h: Held) -> str {
     let by = odd_actor(h.by)
     if by.is_empty() { "" } else { "is held by a figure that $by" }
 }
+/// The picture must be inside the walls so a ray always has a direction from it.
+pub fn ReflectionRoom.valid(r: ReflectionRoom) -> bool {
+    whole3(r.low) && whole3(r.high) && whole3(r.at)
+        && r.low.x < r.at.x && r.at.x < r.high.x && r.low.y < r.at.y && r.at.y < r.high.y
+        && r.low.z < r.at.z && r.at.z < r.high.z
+}
 priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear)) }
 priv fn odd_cone(l: Lamp) -> bool { !(whole3(l.way) && whole(l.cone) && whole(l.soft) && whole(l.beam)) }
 priv fn valid_warp(w: Warp) -> bool {
@@ -210,6 +216,15 @@ fn Picture.mend_soft(mut p: Picture) -> str {
     }
     p.lamps.retain { l => whole(l.size) }
     p.borne.retain { b => whole(b.lamp.size) }
+    why
+}
+fn Picture.has_room(p: Picture) -> bool { if p.reflect is .Some(r) { r.room.is_some() } else { false } }
+fn Picture.mend_room(mut p: Picture) -> str {
+    let why = ""
+    if p.reflect is .Some(r) && r.room is .Some(room) && !room.valid() {
+        complain(mut why, "The picture's `reflect.room` needs a finite `at` strictly between `low` and `high` on each axis.")
+        p.reflect = .None
+    }
     why
 }
 fn Picture.has_pools(p: Picture) -> bool { let s = p.sea ?? Sea {} ; !p.pools.is_empty() || s.below || s.caustics != 0.0 }

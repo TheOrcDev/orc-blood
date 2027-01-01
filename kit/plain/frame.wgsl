@@ -52,6 +52,10 @@ struct Frame {
   // Aim and cosine of the outer half angle (-2 for a point), inner cosine, beam, tangent of the outer half angle.
   lamp_cones: array<vec4f, 16>,
   lamp_soft: array<vec4f, 16>,
+  // Corners of the room and the place of the panorama, relative to the camera. low.w is its share, high.w its mean light.
+  room_low: vec4f,
+  room_high: vec4f,
+  room_at: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

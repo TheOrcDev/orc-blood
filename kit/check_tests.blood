@@ -346,6 +346,17 @@ test "bad cone numbers leave the other lamps alone" {
     assert p.borne.is_empty() && why.contains("Lamp 1") && why.contains("way") && p.lamps.len() == 1 && p.lamps[0].cone == 0.0
 }
 
+test "a room that its picture wasn't taken in is left out and told" {
+    let room = ReflectionRoom { low: vec3(-4.0, 0.0, -5.0), high: vec3(4.0, 3.0, 5.0), at: vec3(0.0, 1.5, 0.0) }
+    let p = Picture.new()
+    p.reflect = .Some(Reflect { room: .Some(room) })
+    assert p.mend_room().is_empty() && p.has_room()
+    for bad in [ReflectionRoom { at: room.low, ..room }, ReflectionRoom { low: room.high, ..room }, ReflectionRoom { high: vec3(NONE, 3.0, 5.0), ..room }] {
+        p.reflect = .Some(Reflect { room: .Some(bad) })
+        assert p.mend_room().contains("reflect.room") && p.reflect.is_none()
+    }
+}
+
 test "bending the view ignores empty patches and reports numbers that are not finite" {
     let p = Picture.new()
     let cam = p.camera
@@ -374,6 +385,7 @@ test "bending the view ignores empty patches and reports numbers that are not fi
 priv fn all_parts(mut p: Picture) {
     p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), way: AHEAD, cone: 0.6, size: 0.2 })
     p.pool(Liquid { at: UP })
+    p.reflect = .Some(Reflect { room: .Some(ReflectionRoom { low: vec3(-1.0, -1.0, -1.0), high: vec3(1.0, 1.0, 1.0), at: Vec3 {} }) })
     p.sharp_at = 0.46
     p.update_mesh(0, plane_mesh())
     p.decal(Decal { at: UP })
@@ -403,6 +415,22 @@ impl Game for Reading {
     fn start(seed: u64, level: u32) -> Self { Reading {} }
     fn step(mut g: Self, i: Input, mut s: Sound) {}
     fn draw(g: Self, mut p: Picture) { p.held(actor("fox.glb", 1.0, UP), "hand.R", Thing { shape: .Ball, at: UP, refract: 0.5 }) }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+/// One part of the light in each run, by its seed, as a game keeps only its first complaint.
+struct Shining { part: u64 }
+impl Game for Shining {
+    fn about() -> About { about("shining").reflection("hall.png") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Shining { part: seed } }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) {
+        if g.part == 1 { p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), reach: 5.0, bright: 1.0, casts: true, size: 0.3 }) }
+        if g.part == 2 { p.pool(Liquid { at: UP }) }
+        if g.part == 3 { p.reflect = .Some(Reflect { room: .Some(ReflectionRoom { low: vec3(-1.0, -1.0, -1.0), high: vec3(1.0, 1.0, 1.0), at: Vec3 {} }) }) }
+    }
     fn state(g: Self) -> State { .Playing }
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
@@ -440,6 +468,7 @@ impl Game for Saying {
     fn cones() -> bool { true }
     fn soft_shadows() -> bool { true }
     fn pools() -> bool { true }
+    fn rooms() -> bool { true }
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
     fn depth_of_field() -> bool { true }
@@ -452,10 +481,21 @@ impl Game for Saying {
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
 }
+test "soft shadows, pools and rooms each tell the line to write" {
+    for (part, word) in [(1u64, "soft_shadows"), (2, "pools"), (3, "rooms")] {
+        let r = run<Shining>(part, 1)
+        let p = r.picture(1.0)
+        assert r.problem().contains("fn $word() -> bool { true }") && p.pools.is_empty() && !p.has_room()
+    }
+    // and nothing is said where nothing of it is used
+    let r = run<Shining>(4, 1)
+    let _ = r.picture(1.0)
+    assert r.problem().is_empty()
+}
 test "a part that the game doesn't say it uses is left out and told, and stays when it says so" {
     let r = run<Silent>(1, 1)
     let p = r.picture(1.0)
-    assert p.pools.is_empty() && p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.warps.is_empty() && p.filter.is_none()
+    assert !p.has_room() && p.reflect.is_some() && p.pools.is_empty() && p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.warps.is_empty() && p.filter.is_none()
     assert p.lamps.len() == 1
     assert r.problem().contains("fn cones() -> bool { true }")
     assert p.sharp_at == 0.0
@@ -470,7 +510,7 @@ test "a part that the game doesn't say it uses is left out and told, and stays w
     let r = run<Saying>(1, 1)
     let p = r.picture(1.0)
     assert p.lamps.len() == 1 && p.lamps[0].cone == 0.6
-    assert p.pools.len() == 1 && p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46 && p.things[0].refract == 0.5
+    assert p.has_room() && p.pools.len() == 1 && p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46 && p.things[0].refract == 0.5
     assert r.problem().is_empty()
 }
 
