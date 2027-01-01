@@ -113,6 +113,16 @@ test "a door splits along its grain at the lock, and its hinges hold" {
     // the upper corner at the hinge
     assert !w.heap.moves(w.things[t].shards[18].part)
 }
+test "a hard blow in the middle of a door knocks a hole into it, and the door stays" {
+    let w = wreck(100)
+    let t = put(mut w, door(), Vec3 {}, Turn {}, .Within(vec3(-0.41, 0.0, -1.0), vec3(-0.39, 2.0, 1.0)))
+    let _ = w.strike(vec3(0.05, 1.2, 0.022), HERE, 70.0)
+    let out: u32 = 0
+    for s in w.things[t].shards { if w.heap.moves(s.part) { out += 1 } }
+    assert out >= 1 && out <= 6
+    // the corners on both sides still hang on it
+    for q in [0u32, 5, 18, 23] { assert !w.heap.moves(w.things[t].shards[q].part) }
+}
 test "a tap on glass only cracks it; harder, and the frame keeps what it holds, but not all of it for ever" {
     let w = wreck(100)
     let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
@@ -127,6 +137,116 @@ test "a tap on glass only cracks it; harder, and the frame keeps what it holds, 
     assert later < first && later > 0
     let _ = w.strike(vec3(0.45, 0.9, 0.0), HERE, 25.0)
     assert hangs(w) < later
+}
+test "what the frame can't hold slips first, seen and heard, and then falls, one at a time" {
+    let w = wreck(100)
+    let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 18.0)
+    let many = w.things[t].drops.len()
+    assert many > 1
+    let hung = [w.heap.parts[s.part].mid for s in w.things[t].shards]
+    let heard: u32 = 0
+    for _ in 0..240u32 {
+        let before = [w.heap.moves(s.part) for s in w.things[t].shards]
+        w.step()
+        for e in w.news { if e.what == .Crack { heard += 1 } }
+        let fell: u32 = 0
+        for q in 0..before.len() {
+            let part = w.things[t].shards[q].part
+            if w.things[t].shards[q].gone || before[q] || !w.heap.moves(part) { continue }
+            fell += 1
+            // it had slipped, and now it tips
+            assert hung[q].minus(w.heap.parts[part].mid).length() > 0.008
+            assert w.heap.spin(w.heap.parts[part].body).length() > 0.8
+        }
+        assert fell <= 1
+    }
+    assert w.things[t].drops.is_empty() && heard >= many.to_u32()
+}
+/// Blows all over one pane, `apart` steps one after the other, and then time for everything to fall.
+priv fn many_blows(blows: u32, apart: u32) -> Wreck {
+    let w = wreck(200)
+    let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let hits = [vec3(-0.48, 0.6, 0.0), vec3(0.45, 0.9, 0.0), vec3(-0.45, 1.1, 0.0), vec3(0.45, 0.1, 0.0), vec3(0.0, 1.15, 0.0), vec3(0.0, 0.05, 0.0), vec3(0.45, 0.5, 0.0), vec3(-0.45, 0.2, 0.0)]
+    let times: Vec<u32> = [0 for _ in w.things[t].shards]
+    for step in 0..blows * apart + 400 {
+        if step < blows * apart && step % apart == 0 { let _ = w.strike(hits[(step / apart).to_u64()], HERE, 18.0) }
+        // the pane falls into shards with the first blow
+        if times.len() != w.things[t].shards.len() { times = [0 for _ in w.things[t].shards] }
+        let hung = [!s.gone && !w.heap.moves(s.part) for s in w.things[t].shards]
+        let was = [w.slipping(t, q) for q in 0..hung.len().to_u32()]
+        w.step()
+        let (fell, begins, told) = (0u32, 0u32, 0u32)
+        for q in 0..hung.len().to_u32() {
+            let waits: u32 = 0
+            for (k, _) in w.things[t].drops { if k == q { waits += 1 } }
+            assert waits <= 1
+            if w.slipping(t, q) && !was[q] { begins += 1 ; times[q] += 1 ; assert hung[q] }
+            if hung[q] && was[q] && w.heap.moves(w.things[t].shards[q].part) { fell += 1 }
+        }
+        // the crack of a shard that slips is heard for just those that do
+        for e in w.news { if e.what == .Crack && e.much == 0.25 { told += 1 } }
+        assert fell <= 1 && begins <= 1 && told == begins
+    }
+    assert w.things[t].drops.is_empty()
+    let many: u32 = 0
+    for k in times { assert k <= 1 ; many += k }
+    assert many > 2
+    w
+}
+test "after several blows on one pane each shard waits once, falls once and is told once" { let _ = many_blows(2, 20) ; let _ = many_blows(6, 20) }
+test "after eight quick blows on one pane, too, and the save of it is taken" {
+    let w = many_blows(8, 6)
+    let v = wreck(200)
+    let t = put(mut v, window(), Vec3 {}, Turn {}, .Frame)
+    let .Some(s) = read_save(std.bytes.of_str(saved(w)), 1) else { assert false ; return }
+    assert v.load(s, "wreck") && v.things[t].set.is_some()
+}
+test "a slipped shard is drawn where it slipped to, and its neighbours stay where they were" {
+    let w = wreck(100)
+    let k = w.kind(window(), .Own(5))
+    let t = w.stand(k, Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 18.0)
+    let (slipped, sits) = (0u32, 0u32)
+    for _ in 0..40u32 {
+        w.step()
+        let p = Picture.new()
+        p.wreck(w)
+        for s in p.things {
+            let .Own(shape) = s.shape else { continue }
+            let q = shape - 6
+            if w.things[t].shards[q].gone || w.heap.moves(w.things[t].shards[q].part) { continue }
+            if w.slipping(t, q) { slipped += 1 ; assert s.at.length() > 0.005 } else { sits += 1 ; assert s.at.length() < 0.00001 }
+        }
+    }
+    assert slipped >= 10 && sits > 100
+}
+test "a loose shard of glass takes the lines along its broken sides with it" {
+    let w = wreck(100)
+    let k = w.kind(window(), .File(3))
+    let t = w.stand(k, Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 18.0)
+    for _ in 0..30u32 { w.step() }
+    let p = Picture.new()
+    p.wreck(w)
+    let bits = w.cut(t).bits.len().to_u32()
+    let (shards, lines): (Vec<(Vec3, Turn)>, u32) = ([], 0)
+    for s in p.things { if s.shape is .Part(_, n) && n < bits { shards.push((s.at, s.turn)) } }
+    for s in p.things {
+        if s.shape is .Part(_, n) && n >= bits {
+            lines += 1
+            assert !s.casts && shards.view_of().find_index { o => o.0 == s.at && o.1 == s.turn } is .Some(_)
+        }
+    }
+    assert lines >= 8
+}
+test "a shard that gets loose tips out of the pane at once" {
+    let w = wreck(100)
+    let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 18.0)
+    let loose: u32 = 0
+    for s in w.things[t].shards { if !s.gone && w.heap.moves(s.part) { loose += 1 ; assert w.heap.spin(w.heap.parts[s.part].body).length() > 0.8 } }
+    assert loose >= 4
 }
 test "all rests in the end, nothing under the floor, and few things are told in a step" {
     let w = wreck(200)
@@ -221,6 +341,18 @@ test "what flies flies on after loading, and the same way each time" {
     let .Some(v) = loaded(text) else { assert false ; return }
     assert v.heap.awake() == w.heap.awake() && saved(v) == text
     assert run(text) != 0 && run(text) == run(text)
+}
+test "a shard that slipped in its frame falls after loading as it would have without" {
+    let w = four_struck(12)
+    let slipped: fn(Wreck) -> Vec<u32> = { (w: Wreck) -> Vec<u32> => [q for q in 0..w.things[3].shards.len().to_u32() if w.slipping(3, q)] }
+    let hangs: fn(Wreck) -> Vec<bool> = { (w: Wreck) -> Vec<bool> => [!w.heap.moves(s.part) for s in w.things[3].shards] }
+    assert slipped(w).len() == 1
+    let .Some(v) = loaded(saved(w)) else { assert false ; return }
+    assert slipped(v) == slipped(w) && hangs(v) == hangs(w)
+    let one = slipped(w)[0]
+    // it hangs as long as the other, to the step, and then it falls
+    for _ in 0..16u32 { w.step() ; v.step() ; assert hangs(v)[one] == hangs(w)[one] }
+    assert !hangs(v)[one]
 }
 test "a save goes only into a wreck that is new" {
     let text = saved(four_struck(60))
@@ -529,4 +661,25 @@ test "a thing that somebody described without any pieces comes loose whole, and 
     let p = Picture.new()
     p.wreck(w)
     assert p.things.len() == 1 && p.things[0].at.is_finite()
+}
+test "a blow through a loose strip of wood breaks what is behind it where the hammer is, not in the middle of the board" {
+    let tried: u32 = 0
+    for k in 0..12u32 {
+        let w = wreck(100)
+        let t = put(mut w, door(), Vec3 {}, Turn {}, .Within(vec3(-0.41, -1.1, -0.1), vec3(-0.36, 2.1, 0.1)))
+        let at = vec3(-0.15 + 0.1 * (k % 4).to_f32(), 0.6 + 0.35 * (k / 4).to_f32(), 0.0)
+        let _ = w.strike(at, HERE, 60.0)
+        for _ in 0..3u32 { w.step() }
+        let first = w.things[t].shards[w.nearest(t, at)].part
+        if !w.heap.moves(first) { continue }
+        let before = w.news.len()
+        let .Some(hit) = w.strike(at, HERE, 60.0) else { continue }
+        for e in w.news.view_of()[before..] {
+            if e.what != .Break && e.what != .Crack { continue }
+            tried += 1
+            // no further than a hammer's head is long
+            assert e.at.minus(hit).length() <= 0.121
+        }
+    }
+    assert tried >= 2
 }
