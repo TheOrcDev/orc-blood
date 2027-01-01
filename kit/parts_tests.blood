@@ -10,6 +10,76 @@ test "colours are read as they are written" {
     assert near(rgb(0x0A0000).light().x, 10.0 / 255.0 / 12.92) && near(rgb(0x00BC00).light().y, 0.5028865) && near(rgb(0x000020).light().z, 0.0144438)
     assert rgb(0x000000).mix(rgb(0xFFFFFF), 0.5).r == 128
 }
+fn byte_off(a: u8, b: u8) -> u8 { if a >= b { a - b } else { b - a } }
+test "hsv: red yellow green cyan blue magenta" {
+    for (c, want) in [(rgb(0xFF0000), 0.0f32), (rgb(0xFFFF00), 1.0 / 6.0), (rgb(0x00FF00), 2.0 / 6.0), (rgb(0x00FFFF), 3.0 / 6.0), (rgb(0x0000FF), 4.0 / 6.0), (rgb(0xFF00FF), 5.0 / 6.0)] {
+        let (h, s, v) = c.hsv()
+        assert near(h, want) && near(s, 1.0) && near(v, 1.0)
+        let back = hsv(want, 1.0, 1.0)
+        assert byte_off(back.r, c.r) <= 1 && byte_off(back.g, c.g) <= 1 && byte_off(back.b, c.b) <= 1 && back.a == 255
+    }
+}
+test "hsv: grey white black have no strength, and turning the hue changes nothing" {
+    for c in [rgb(0x000000), rgb(0x808080), rgb(0xFFFFFF), rgb(0x111111)] {
+        let (h, s, _) = c.hsv()
+        assert h == 0.0 && s == 0.0
+        assert c.shifted(0.25) == c && c.shifted(0.5, 2.0) == c
+    }
+}
+test "hsv: there and back each byte is at most 1 off" {
+    for i in 0..=17u32 {
+        for j in 0..=17u32 {
+            for k in 0..=17u32 {
+                let c = Color { r: (i * 15).to_u8(), g: (j * 15).to_u8(), b: (k * 15).to_u8() }
+                let (h, s, v) = c.hsv()
+                let back = hsv(h, s, v)
+                assert byte_off(back.r, c.r) <= 1 && byte_off(back.g, c.g) <= 1 && byte_off(back.b, c.b) <= 1
+                assert back.a == 255
+            }
+        }
+    }
+}
+test "hsv: hue beyond 0 to 1 goes round" {
+    assert hsv(-0.25, 1.0, 1.0) == hsv(0.75, 1.0, 1.0)
+    assert hsv(1.25, 1.0, 1.0) == hsv(0.25, 1.0, 1.0)
+    assert hsv(2.0, 1.0, 1.0) == hsv(0.0, 1.0, 1.0)
+    let (h, _, _) = hsv(-0.25, 1.0, 1.0).hsv()
+    let (same, _, _) = hsv(0.75, 1.0, 1.0).hsv()
+    assert h == same && (h - 0.75).abs() < 0.002
+}
+test "hsv: strength and brightness beyond 0 to 1 are held, also after shifted" {
+    assert hsv(0.0, 2.0, 1.0) == hsv(0.0, 1.0, 1.0)
+    assert hsv(0.0, -1.0, 1.0) == hsv(0.0, 0.0, 1.0)
+    assert hsv(0.0, 1.0, 2.0) == hsv(0.0, 1.0, 1.0)
+    assert hsv(0.0, 1.0, -1.0) == hsv(0.0, 1.0, 0.0)
+    let coat = rgb(0xC03028)
+    let (h, s, v) = coat.hsv()
+    assert coat.shifted(0.0, 3.0) == hsv(h, 1.0, v)
+    assert coat.shifted(0.0, 1.0, 3.0) == hsv(h, s, 1.0)
+    assert coat.shifted(0.0, -1.0) == hsv(h, 0.0, v)
+    assert coat.shifted(0.0, 1.0, -1.0) == hsv(h, s, 0.0)
+}
+test "hsv: a number that is none" {
+    assert hsv(std.f32.NAN, 1.0, 1.0) == hsv(0.0, 1.0, 1.0)
+    assert hsv(0.0, std.f32.NAN, 1.0) == hsv(0.0, 0.0, 1.0)
+    assert hsv(0.0, 1.0, std.f32.NAN) == hsv(0.0, 1.0, 0.0)
+    let coat = rgb(0xC03028)
+    assert coat.shifted(std.f32.NAN) == coat
+    assert coat.shifted(0.25, std.f32.NAN) == coat.shifted(0.25)
+    assert coat.shifted(0.25, 1.0, std.f32.NAN) == coat.shifted(0.25)
+}
+test "hsv: kit.hsv is full, shifted keeps a" {
+    assert hsv(0.0, 1.0, 1.0).a == 255
+    let faded = rgb(0xC03028).faded(0.5)
+    assert faded.shifted(0.5).a == faded.a && faded.shifted(0.0).a == faded.a
+}
+test "hsv: shifted(0.0) is the same colour to the byte" {
+    for c in [rgb(0xC03028), rgb(0x000000), rgb(0xFFFFFF), rgb(0x010203).faded(0.3), rgb(0x808080)] {
+        assert c.shifted(0.0) == c
+    }
+    let tired = rgb(0xC03028).shifted(0.0, 0.6)
+    assert tired != rgb(0xC03028) && tired.shifted(0.0) == tired
+}
 test "words come out as the page reads them" {
     let w = Words.new()
     w.text(.TopLeft, 3.0, 2.5, 5.0, rgb(0xFFFFFF), "Lamps 3\nof 5: 50% \"ok\"")
