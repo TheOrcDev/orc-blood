@@ -95,6 +95,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `together.blood` | Several actions at once as one command | `kit.Together`, `kit.together([BLOCK, STRIKE])`, `throw.held(i)`, `throw.pressed(i)`, `throw.let_go(i)` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
+| `menu.blood` | A list cursor for keys or a pad | `kit.Menu`, `kit.menu(cols, enabled)`, `kit.MenuKeys`, `kit.MenuPick`, `m.step`, `m.select`, `m.selected()` |
 
 For many copies of one walking figure, declare `fn crowds() -> Vec<(str, str)> { [("guard.glb", "Walk")] }` alongside `figures()`, then `p.crowd(0, move people)` with a `Vec<kit.Person>`. Phase counts whole cycles. Check the mesh limits and the level-street helper `kit.bystanders` in “Thousands of walkers” in `engine/kit/README.md`. Keep actors for individual actions.
 
