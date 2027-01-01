@@ -35,7 +35,7 @@ const laid = after.split('\n').filter((l) => /^\s*(let |o\.high )/.test(l)).join
 function frost(given) {
   const o = { high: 0 };
   const spark = run(`let ice_a, ice_b, grown = 0.0; let inside; {${kept}; inside = spark; } {${laid}\n return [inside, spark]; }`,
-    { o, near: 1, sharp: 1, glint: 0, begun: 1, white: 0.5, film: 0.5, hem: 0, patch_: 1, is_hide: false, is_metal: false, ...given });
+    { o, near: 1, sharp: 1, glint: 0, begun: 1, white: 0.5, film: 0.5, hem: 0, patch_: 1, afar: 0.5, grain: 0.5, is_hide: false, is_metal: false, ...given });
   return { high: o.high, inside: spark[0], spark: spark[1] };
 }
 
