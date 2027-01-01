@@ -494,12 +494,14 @@ export async function act(s, text) {
   };
   /** Before one says that one is there: the waiting that tells it is really done, and where one stands then counts. Else something that carries one along, or a
    *  blow, would be known from a time that was taken back. */
+  let sureAt = -1;
   const settled = async () => {
     const from = s.g.steps;
+    if (ring && from === sureAt) return;      // nothing was played since
     await quiet();
     if (s.g.steps > from) done.push(`wait ${s.g.steps - from}`);
     ring = await middle();
-    if (ring) { const m = s.me(); ring.at = standing(m.eye, m.on, ring); }
+    if (ring) { const m = s.me(); ring.at = standing(m.eye, m.on, ring); sureAt = s.g.steps; }
   };
   /** A view that follows lags behind while one walks. So it gets the time to come, and that is taken back, too. */
   const catchUp = async () => {
@@ -557,10 +559,14 @@ export async function act(s, text) {
       // Something stands in the way, or one was held up, as by a blow. Which way brings one nearest: straight on again, or round it? Each is tried for a second and
       // a half and taken back; near to it also for no longer than the way that is left, or each would lead past it.
       let best = null;
-      const sizes = [...new Set([top, pace].map((v) => (v > 0.3 ? Math.max(0.1, Math.min(1, before / v * STEPS * 1.2 / 95)) : 1))), 1];
-      for (const size of sizes) for (const off of [0, 35, -35, 70, -70, 105, -105, 140, -140]) {
+      const sizes = [...new Set([...[top, pace].map((v) => (v > 0.3 ? Math.max(0.1, Math.min(1, before / v * STEPS * 1.2 / 95)) : 1)), 1])];
+      // straight on longer and longer, for nobody knows how long one is held up
+      const least = Math.ceil(95 * Math.min(...sizes)), ways = [];
+      for (let n = least; n < 95; n += Math.ceil(least / 2)) ways.push([`hold ${ahead} ${n} look ${r3(turn)} 0`]);
+      ways.push([`hold ${ahead} 95 look ${r3(turn)} 0`]);
+      for (const size of sizes) for (const off of [35, -35, 70, -70, 105, -105, 140, -140]) ways.push([`hold ${ahead} ${Math.round(45 * size)} look ${r3(turn + off)} 0`, `hold ${ahead} ${Math.round(50 * size)} look ${r3(-off)} 0`]);
+      for (const way of ways) {
         s.back(kept);
-        const way = [`hold ${ahead} ${Math.round(45 * size)} look ${r3(turn + off)} 0`, `hold ${ahead} ${Math.round(50 * size)} look ${r3(-off)} 0`];
         for (const w of way) await s.line(w, { watch: 0 });
         await catchUp();
         const d = far(t);

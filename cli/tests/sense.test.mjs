@@ -436,11 +436,16 @@ test('who is carried along is there only when that time is really played', async
   assert.ok(again.real().every((x, i) => Math.abs(x - s.real()[i]) < 1e-3), `${again.real()} and not ${s.real()}`);
 });
 test('what holds one up for a moment in a passage is no wall', async () => {
-  const s = passage({ slow: (step, { way }) => (Math.abs(way) > 5 || step >= 30 && step < 46 ? 0 : 1) });
-  assert.equal((await act(s, 'go 0,-4')).missed, null);
-  assert.ok(Math.abs(s.real()[2] + 4) <= 0.6, `it stands at ${s.real()}`);
+  for (const until of [46, 66, 80, 100]) {
+    const s = passage({ slow: (step, { way }) => (Math.abs(way) > 5 || step >= 30 && step < until ? 0 : 1) });
+    assert.equal((await act(s, 'go 0,-4')).missed, null, `held up until ${until}`);
+    assert.ok(Math.abs(s.real()[2] + 4) <= 0.6, `held up until ${until} it stands at ${s.real()}`);
+  }
   const walled = passage({ slow: (step) => (step < 30 ? 1 : 0) });
+  const tried = [], play = walled.line;
+  walled.line = (l) => { tried.push(`${walled.g.steps} ${l}`); return play(l); };
   assert.match((await act(walled, 'go 0,-4')).missed, /^stopped 2 m before it/);
+  assert.equal(new Set(tried).size, tried.length, 'at a wall nothing is tried twice');
 });
 test('a game that goes to another state on the way is told of wherever one stands', async () => {
   const says = (step) => (step < 30 ? 'play' : 'lost'), how = 'on the way the game went from "play" to "lost"';
@@ -452,6 +457,9 @@ test('a game that goes to another state on the way is told of wherever one stand
     assert.ok(early.missed.endsWith(`; ${how}`), early.missed);
   }
   assert.equal((await act(passage(), 'go 0,-4')).note, null);
+  // who stands there already waits once to be sure, and not a second time
+  const there = passage({ me: false, back: 2, says: (step) => (step < 15 ? 'play' : 'lost') });
+  assert.deepEqual([(await act(there, 'go 0,-0.4')).note, there.g.steps], [null, 10]);
 });
 test('a file that only a look to the side asks for is no fault of the game, until the game really asks', async () => {
   const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g), line = s.line.bind(s);
