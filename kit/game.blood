@@ -514,7 +514,7 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     if G.decals() { r.note(p.mend_decals()) } else if !p.decals.is_empty() { r.note(unsaid("has a mark", "decals")) ; p.decals.clear() }
     if G.monitors() { r.note(p.mend_screens()) } else if !p.screens.is_empty() { r.note(unsaid("has a monitor", "monitors")) ; p.screens.clear() }
     if !G.harms() && (p.things.any { t => t.harm.shows() }) { r.note(unsaid("has a thing with `harm`", "harms")) ; for t in mut p.things { t.harm = Harm {} } }
-    if !G.wears() && p.has_wear() { r.note(unsaid("has something with `wear` or made of .Plaster", "wears")) ; p.leave_new() }
+    if !G.wears() && p.leave_new() { r.note(unsaid("has something old or of .Plaster", "wears")) }
     if G.filters() { r.note(p.mend_filter()) } else if p.filter.is_some() { r.note(unsaid("has a filter", "filters")) ; p.filter = .None }
     r.camera = p.camera
     r.seen = r.steps + 1

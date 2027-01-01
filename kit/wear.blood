@@ -42,8 +42,15 @@ pub fn Picture.has_wear(p: Picture) -> bool {
     for t in p.things { if t.wear.is_some() || t.stuff == .Plaster { return true } }
     false
 }
-/// For a game that doesn't say `wears`: all of it is new, and plaster is plain.
-fn Picture.leave_new(mut p: Picture) {
+/// For a game that doesn't say `wears`: all of it is new, and plaster is plain. Whether there was anything.
+fn Picture.leave_new(mut p: Picture) -> bool {
+    let any = p.wear.is_some()
     p.wear = .None
-    for t in mut p.things { t.wear = .None ; if t.stuff == .Plaster { t.stuff = .Plain } }
+    for t in mut p.things {
+        if t.wear.is_none() && t.stuff != .Plaster { continue }
+        any = true
+        t.wear = .None
+        if t.stuff == .Plaster { t.stuff = .Plain }
+    }
+    any
 }
