@@ -260,7 +260,7 @@ export function bloodEnv({ wasm = false } = {}, from = process.env) {
   if (wasm) {
     env.BLOOD_WASM_LD = programOf('llvm', exe('bin/wasm-ld'));
     env.BLOOD_CC = programOf('llvm', exe('bin/clang'));
-    // Blood's SIMD builds for WebAssembly get some 16-bit shifts wrong, 0.0.26 too: github.com/anomalyco/blood/issues/4424.
+    // Blood's SIMD builds for WebAssembly get some 16-bit shifts wrong, 0.0.29 too: github.com/anomalyco/blood/issues/4424.
     // Only here: a build for this computer refuses the option.
     env.BLOOD_CPU = '-mno-simd128';
   }
