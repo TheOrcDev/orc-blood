@@ -13,12 +13,15 @@ priv const WEAR_FORM: u32 = 256
 /// The patterns: seven layers of four, drawn once.
 priv const PATTERNS: u32 = 254
 priv const PATTERN_SAMPLER: u32 = 255
-/// Behind these the number of the pass: THING, THING_ALONE, FORM. WORN_BOTH shows both sides of a sheet.
+/// Behind these `worn_pass`. WORN_BOTH shows both sides of a sheet, WORN_READ takes a box from the store.
 priv const WORN: u32 = 260
-priv const WORN_BOTH: u32 = 280
+priv const WORN_BOTH: u32 = 263
+priv const WORN_READ: u32 = 266
+fn worn_pass(pass: u32) -> u32 { if pass == FORM { 2 } else if pass == THING_ALONE { 1 } else { 0 } }
 /// While the patterns are drawn: a shader and a pipeline for each layer, one for the smaller sizes, and what these read.
-/// 0 to 7 shaders, 8 to 15 pipelines; the first of them comes from the numbers that grow (`Painter.next`).
-priv const MAKING: u32 = 16
+/// 0 to 7 shaders, 8 to 15 pipelines, 16 what makes the next smaller size; the first of them comes from the numbers that grow (`Painter.next`).
+priv const MAKING: u32 = 17
+priv const HALVES: u32 = 16
 priv const WEAR_RECORDS: u32 = 257
 priv const PATTERN_LAYERS: u32 = 7
 /// Closer than this they touch, metres.
@@ -37,6 +40,8 @@ struct Worn {
     records: Vec<u32> = []
     /// How many of the other cameras (views.blood) have a group for it.
     target_groups: u64 = 0
+    /// The first number of what draws the patterns.
+    make: u32 = 0
 }
 /// Where something stands: all that decides what it touches.
 @derive(Copy, Eq)
@@ -226,6 +231,7 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
         p.worn.found = touching(stood)
         p.worn.stood = stood
     }
+    if p.stores() { p.lay_sheets(picture, wears) }
     let head: Vec<f32> = Vec.with_capacity(many * RECORD)
     let tail: Vec<f32> = []
     for i in 0..picture.things.len() {
@@ -241,16 +247,21 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
         }
         while lists.len() < 6 { lists.push(0.0) }
         let moved = p.worn.found[i].moved
-        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.found[i].foot - t.at.y, p.worn.found[i].top - t.at.y, pattern_number(picture.things[p.worn.found[i].first]), p.worn.found[i].crown - t.at.y, lists[0], lists[1], lists[2], moved.x, moved.y, moved.z, lists[3], lists[4], lists[5], 0.0, 0.0] { head.push(place_number(v)) }
+        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.found[i].foot - t.at.y, p.worn.found[i].top - t.at.y, pattern_number(picture.things[p.worn.found[i].first]), p.worn.found[i].crown - t.at.y, lists[0], lists[1], lists[2], moved.x, moved.y, moved.z, lists[3], lists[4], lists[5], if p.stores() { p.stored.begins[i].to_f32() } else { 0.0 }, 0.0] { head.push(place_number(v)) }
     }
     for v in tail { head.push(place_number(v)) }
     if head.len() > p.worn.room {
         for i in 0..p.worn.target_groups { p.out.free(p.targets[i].id + 7) }
         p.worn.target_groups = 0
-        if p.worn.room > 0 { for id in [WEAR_GROUP, WEAR_MIRROR_GROUP, WEAR_RECORDS] { p.out.free(id) } }
+        if p.worn.room > 0 { for id in [WEAR_GROUP, WEAR_MIRROR_GROUP, WEAR_RECORDS] { p.out.free(id) } ; if p.stores() { p.out.free(FILL_GROUP) } }
         p.worn.room = std.num.max(head.len() * 3 / 2, 256)
         p.out.buffer(WEAR_RECORDS, p.worn.room * 4, render.STORAGE)
         for (id, frame) in [(WEAR_GROUP, FRAME), (WEAR_MIRROR_GROUP, MIRROR_FRAME)] { p.wear_group(id, frame) }
+        if p.stores() {
+            let fill: Vec<(render.Binding, u32)> = [(.Uniform, FRAME), (.Storage, WEAR_RECORDS), (.TextureArray, PATTERNS), (.Sampler, PATTERN_SAMPLER)]
+            if p.level == 1 { fill.push((.Texture, CRACKS)) }
+            p.out.group(FILL_GROUP, FILL_LAYOUT, fill)
+        }
         p.worn.sent.clear()
     }
     if head != p.worn.sent {
@@ -260,7 +271,11 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
         p.worn.sent = head
     }
 }
-fn Painter.wear_group(mut p: Painter, id: u32, frame: u32) { p.out.group(id, WEAR_LAYOUT, [(.Uniform, frame), (.Storage, WEAR_RECORDS), (.TextureArray, PATTERNS), (.Sampler, PATTERN_SAMPLER)]) }
+fn Painter.wear_group(mut p: Painter, id: u32, frame: u32) {
+    let all: Vec<(render.Binding, u32)> = [(.Uniform, frame), (.Storage, WEAR_RECORDS), (.TextureArray, PATTERNS), (.Sampler, PATTERN_SAMPLER)]
+    if p.stores() { all.push((.Storage, STORE_TABLE)) ; all.push((.Texture, STORE_A)) ; all.push((.Texture, STORE_B)) ; all.push((.Sampler, STORE_SAMPLER)) }
+    p.out.group(id, WEAR_LAYOUT, all)
+}
 /// A group for each of the other cameras that has none yet. Before the first pass, and after `Painter.screens`, which makes them.
 fn Painter.wear_views(mut p: Painter) {
     for i in p.worn.target_groups..p.targets.len() { let id = p.targets[i].id ; p.wear_group(id + 7, id + 3) }
@@ -307,59 +322,74 @@ fn broken_off(p: Point) -> bool {
   return cut_at(p.within, p.half_size, d, u, v, axis * select(1.0, -1.0, dot(p.side, axis) < 0.0), vec2f(-1.0), which + select(0, 3, dot(p.side, axis) < 0.0), p.kind.z, p.kind.y, length(p.sight.xyz) * 0.0011, 0.0).gone;
 }
 "#
-/// Everything that is made once: the patterns, which the card draws here, and the pipelines.
+/// Everything that is made once: the patterns, which the card draws here, and the pipelines. Where there is a store the patterns are smaller and
+/// come bit by bit (store_fill.blood).
 fn Painter.prepare_worn(mut p: Painter) {
     if p.worn.ready { return }
     p.worn.ready = true
-    let (side, sizes) = if p.level == 0 { (512u32, 10u32) } else { (1024u32, 11u32) }
-    p.out.layout(WEAR_LAYOUT, [.Uniform, .Storage, .TextureArray, .Sampler])
+    let (side, sizes) = if p.stores() { (512u32, 10u32) } else { (1024u32, 11u32) }
+    let kinds: Vec<render.Binding> = [.Uniform, .Storage, .TextureArray, .Sampler]
+    if p.stores() { kinds.push(.Storage) ; kinds.push(.Texture) ; kinds.push(.Texture) ; kinds.push(.Sampler) }
+    p.out.layout(WEAR_LAYOUT, kinds)
     p.out.sampler(PATTERN_SAMPLER, true, true, .None, if p.level == 2 { 4 } else { 1 })
     p.out.texture(PATTERNS, side, side, PATTERN_LAYERS, sizes, .Rgba8, render.SAMPLED | render.TARGET)
-    let last = PATTERN_LAYERS
-    let make = p.next
+    p.worn.make = p.next
     p.next += MAKING
     for n in 0..PATTERN_LAYERS {
-        p.out.shader(make + n, WEAR_MAKE_WGSL.replace("const LAYER = 0u;", "const LAYER = ${n}u;").replace("const SIDE = 1024.0;", "const SIDE = ${side}.0;"))
-        p.out.pipeline(make + 8 + n, render.Pipeline { shader: make + n, layouts: [], targets: [.Rgba8], cull: 0 })
+        p.out.shader(p.worn.make + n, WEAR_MAKE_WGSL.replace("const LAYER = 0u;", "const LAYER = ${n}u;").replace("const SIDE = 1024.0;", "const SIDE = ${side}.0;"))
+        p.out.pipeline(p.worn.make + 8 + n, render.Pipeline { shader: p.worn.make + n, layouts: [], targets: [.Rgba8], cull: 0 })
     }
-    p.out.shader(make + last, WEAR_HALF_WGSL)
-    p.out.pipeline(make + 8 + last, render.Pipeline { shader: make + last, layouts: [ONE_LAYOUT], targets: [.Rgba8], cull: 0 })
-    for layer in 0..PATTERN_LAYERS {
-        p.out.pass(2, [render.ColorTarget { texture: PATTERNS, layer, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
-        p.out.use_pipeline(make + 8 + layer)
-        p.out.draw(3, 1, 0, 0)
-        p.out.end_pass()
-        for mip in 1..sizes {
-            let (view, group) = (p.next, p.next + 1)
-            p.next += 2
-            p.out.view(view, PATTERNS, mip - 1, layer)
-            p.out.group(group, ONE_LAYOUT, [(.Texture, view), (.Sampler, SMOOTH)])
-            p.out.pass(2, [render.ColorTarget { texture: PATTERNS, layer, mip, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
-            p.out.use_pipeline(make + 8 + last)
-            p.out.use_group(0, group)
-            p.out.draw(3, 1, 0, 0)
-            p.out.end_pass()
-        }
-    }
+    let half = p.next
+    p.next += 1
+    p.out.shader(half, WEAR_HALF_WGSL)
+    p.out.pipeline(p.worn.make + HALVES, render.Pipeline { shader: half, layouts: [ONE_LAYOUT], targets: [.Rgba8], cull: 0 })
+    if p.stores() { p.prepare_store() } else { for layer in 0..PATTERN_LAYERS { p.make_pattern(layer, sizes) } }
     p.worn_pipelines()
     if p.own_light.both { p.own_light.again = true ; p.worn_pipelines() ; p.own_light.again = false }
+}
+/// One layer of the patterns, in all its sizes.
+fn Painter.make_pattern(mut p: Painter, layer: u32, sizes: u32) {
+    p.out.pass(2, [render.ColorTarget { texture: PATTERNS, layer, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
+    p.out.use_pipeline(p.worn.make + 8 + layer)
+    p.out.draw(3, 1, 0, 0)
+    p.out.end_pass()
+    p.smaller(PATTERNS, layer, sizes)
+}
+fn Painter.smaller(mut p: Painter, texture: u32, layer: u32, sizes: u32) {
+    for mip in 1..sizes {
+        let (view, group) = (p.next, p.next + 1)
+        p.next += 2
+        p.out.view(view, texture, mip - 1, layer)
+        p.out.group(group, ONE_LAYOUT, [(.Texture, view), (.Sampler, SMOOTH)])
+        p.out.pass(2, [render.ColorTarget { texture, layer, mip, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
+        p.out.use_pipeline(p.worn.make + HALVES)
+        p.out.use_group(0, group)
+        p.out.draw(3, 1, 0, 0)
+        p.out.end_pass()
+    }
 }
 /// What lights old things. By itself, so that it can be run again for painted light (own_light.blood).
 fn Painter.worn_pipelines(mut p: Painter) {
     p.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL${if p.level == 2 { WEAR_WGSL.clone() } else { WEAR_WGSL.replace("const FINE = true;", "const FINE = false;") }}${worn_shader()}")
+    if p.stores() { p.shader(READ_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL$WEAR_READ_WGSL${worn_shader().replace("else if (!painted_on && frame.right.w > 0.0 && !matt)", "else if (is_kept) { n = normalize(n - kept_lean); } else if (!painted_on && frame.right.w > 0.0 && !matt)")}") }
     if p.seen.is_some() {
         p.shader(WEAR_FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$WEAR_EDGE_WGSL$BROKEN_OFF${worn_form()}")
         let spec = render.Pipeline { shader: WEAR_FORM, layouts: [WEAR_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(.Greater) }
-        p.pipeline(WORN + FORM, spec)
+        p.pipeline(WORN + worn_pass(FORM), spec)
         spec.cull = 0
-        p.pipeline(WORN_BOTH + FORM, spec)
+        p.pipeline(WORN_BOTH + worn_pass(FORM), spec)
     }
     let before = p.seen.is_some()
     for (pass, equal) in [(THING, before), (THING_ALONE, false)] {
         let spec = render.Pipeline { shader: WEAR_SHADER, layouts: [WEAR_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(if equal { .GreaterEqual } else { .Greater }), depth_write: !equal }
-        p.pipeline(WORN + pass, spec)
+        p.pipeline(WORN + worn_pass(pass), spec)
+        if p.stores() {
+            let read = spec.clone()
+            read.shader = READ_SHADER
+            p.pipeline(WORN_READ + worn_pass(pass), read)
+        }
         spec.cull = 0
-        p.pipeline(WORN_BOTH + pass, spec)
+        p.pipeline(WORN_BOTH + worn_pass(pass), spec)
     }
 }
 /// Before the things are written: what they touch. The first time also shaders and patterns.
@@ -384,7 +414,11 @@ fn Painter.form_worn(mut p: Painter, draws: [Draw]) {
 }
 /// One draw with the records beside the frame: `wear` is the group that has both. The next one gets the frame alone back.
 fn Painter.draw_worn(mut p: Painter, d: Draw, pass: u32, frame: u32, wear: u32) -> u32 {
-    p.out.use_pipeline(p.lit_by((if p.both[d.mesh.to_u64()] { WORN_BOTH } else { WORN }) + pass))
+    let stored = p.stores() && pass != FORM
+    let boxes = stored && d.mesh == p.mesh_at(.Box, 0)
+    // the patterns are on their way: until then it is as new
+    if stored && !boxes && p.stored.made < 9 && p.level == 1 || stored && !boxes && p.stored.made < 4 { return p.draw_thing(d, pass, 0) }
+    p.out.use_pipeline(p.lit_by((if boxes { WORN_READ } else if p.both[d.mesh.to_u64()] { WORN_BOTH } else { WORN }) + worn_pass(pass)))
     p.out.use_group(0, wear)
     if pass != FORM { p.out.use_group(2, NO_PICTURES) }
     p.mesh_draw(d.mesh, d.count, d.first)

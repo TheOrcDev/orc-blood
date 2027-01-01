@@ -144,6 +144,7 @@ struct Painter {
     finish: str = ""
     beam_room: BeamRoom = BeamRoom {}
     worn: Worn = Worn {}
+    stored: Stored
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
     harm_room: HarmRoom = HarmRoom {}
@@ -210,7 +211,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), stored: Stored.new(level), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -935,6 +936,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
 
     p.lamp_passes(others, lit_by, slots, casters, picture.camera.at)
 
+    if G.wears() && any_worn { p.fill_store(picture, aspect, inner.1) }
     let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
     if p.seen is .Some(o) {
         p.out.pass(1, [render.ColorTarget { texture: NORMALS, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))

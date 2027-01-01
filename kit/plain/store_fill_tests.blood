@@ -1,0 +1,100 @@
+/// The store on the card: how much it takes, how much is drawn into it in one picture, and that it rests when nothing changes.
+namespace plain
+
+priv fn wall(x: f32, z: f32, wide: f32, stuff: kit.Stuff) -> kit.Thing { kit.Thing { shape: .Box, at: kit.vec3(x, 1.6, z), size: kit.vec3(wide, 3.2, 0.3), stuff, color: kit.rgb(0x9C5A44) } }
+priv fn old_room() -> kit.Picture {
+    let p = kit.Picture.new()
+    p.camera = kit.camera(kit.vec3(2.0, 1.6, 2.0), kit.vec3(-1.0, 1.3, -2.8), 60.0)
+    p.wear = .Some(kit.worn(0.6))
+    for (x, z, stuff) in [(-2.0f32, -3.0f32, kit.Stuff.Brick), (2.0, -3.0, .Plaster), (0.0, 3.0, .Stone)] { p.add(wall(x, z, 4.0, stuff)) }
+    p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.1, 0.0), size: kit.vec3(8.0, 0.2, 6.3), stuff: .Tile })
+    p.add(kit.Thing { shape: .Cylinder, at: kit.vec3(-1.0, 1.6, -2.0), size: kit.vec3(0.4, 3.2, 0.4), stuff: .Stone })
+    p
+}
+/// Bytes of a texture with its smaller sizes, four for each point.
+priv fn bytes_of(w: [u32]) -> u64 {
+    let all = 0u64
+    for mip in 0..w[4] { all += (std.num.max(w[1] >> mip, 1) * std.num.max(w[2] >> mip, 1) * w[3] * 4).to_u64() }
+    all
+}
+/// How many tiles this picture draws.
+priv fn filled(made: [Command]) -> u32 {
+    let (many, filling) = (0u32, false)
+    for c in made { if c.code == 13 { filling = c.words[0] == FILL_PIPELINE } ; if c.code == 17 && filling { many += c.words[1] } }
+    many
+}
+
+test "the store and all that fills it stay under 32 MB on the medium level and under 16 on the low one, and the high one has none" {
+    for (level, most) in [(0u32, 16u64), (1, 32)] {
+        let p = Painter.new(level)
+        p.prepare([])
+        let all = 0u64
+        for _ in 0..20u32 { for c in painted(mut p, old_room(), 1536, 864) {
+            if c.code == 4 && c.words[0] >= WEAR_LAYOUT && c.words[0] < WEAR_LAYOUT + 50 { all += bytes_of(c.words) }
+            if c.code == OP_BUFFER && c.words[0] >= WEAR_LAYOUT && c.words[0] < WEAR_LAYOUT + 50 { all += c.words[1].to_u64() }
+        } }
+        assert all > 4 * 1048576 && all <= most * 1048576
+        assert p.wrong.is_empty()
+    }
+    let p = Painter.new(2)
+    p.prepare([])
+    let made = painted(mut p, old_room(), 1536, 864)
+    for c in made { if c.code == 13 { assert !one_of(c.words[0], [FILL_PIPELINE, WORN_READ, WORN_READ + 1]) } ; if c.code == 4 { assert c.words[0] != STORE_A } }
+    assert [w[0] for w in of(made, 13)].contains(WORN + worn_pass(THING))
+}
+test "no picture draws more than its share into the store, and when nobody moves it rests" {
+    for (level, most) in [(0u32, 16u32), (1, 32)] {
+        let p = Painter.new(level)
+        p.prepare([])
+        let q = old_room()
+        // the patterns come bit by bit as well: in no picture more than two layers
+        let drawn = 0u32
+        for n in 0..40u32 {
+            let made = painted(mut p, q, 1536, 864)
+            let many = filled(made)
+            assert many <= most
+            if n < 4 { assert many == 0 && [w[0] for w in of(made, 13) if w[0] >= p.worn.make + 8 && w[0] < p.worn.make + 16].len() <= 2 }
+            drawn += many
+        }
+        assert drawn > 40 && !p.stored.tiles.busy
+        let quiet = painted(mut p, q, 1536, 864)
+        assert filled(quiet) == 0
+        for c in quiet { assert c.code != OP_WRITE_BUFFER || c.words[0] != STORE_TABLE }
+        // somebody turns round at once, and back: what was there is still there
+        let back = q.clone()
+        q.camera = kit.camera(kit.vec3(2.0, 1.6, 2.0), kit.vec3(2.0, 1.3, 2.8), 60.0)
+        for _ in 0..20u32 { assert filled(painted(mut p, q, 1536, 864)) <= most }
+        let again = 0u32
+        for _ in 0..20u32 { again += filled(painted(mut p, back, 1536, 864)) }
+        assert again < drawn
+        assert p.wrong.is_empty()
+    }
+}
+test "the card is told only what has changed in the table" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = old_room()
+    let all: Vec<u32> = Vec.filled(p.stored.tiles.all.len() * 256 + MOST_ENTRIES, 0u32)
+    for n in 0..30u32 {
+        q.camera.at.x = 2.0 - n.to_f32() * 0.1
+        for c in painted(mut p, q, 1536, 864) { if c.code == OP_WRITE_BUFFER && c.words[0] == STORE_TABLE { for k in 0..(c.words[2] / 4).to_u64() { all[(c.words[1] / 4).to_u64() + k] = c.words[3 + k] } } }
+        for k in 0..p.stored.sent.len() { assert all[k] == p.stored.sent[k] }
+    }
+}
+test "each thing finds its part of the table, and what has none is plain" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = old_room()
+    let _ = painted(mut p, q, 640, 360)
+    for i in 0..q.things.len() {
+        let record = (p.worn.records[i] - 1).to_u64()
+        assert p.worn.sent[record * RECORD + 18] == p.stored.begins[i].to_f32()
+        assert (p.stored.begins[i] > 0) == (q.things[i].shape == .Box)
+    }
+}
+test "the filling asks the same text as the high level, and its marks are there" {
+    assert worn_shader().split("// Light from everywhere.").len() == 2 && WEAR_FILL_WGSL.split("// Filling begins here.").len() == 2
+    assert worn_shader().split("else if (!painted_on && frame.right.w > 0.0 && !matt)").len() == 2
+    assert WEAR_KEEP_WGSL.contains("const LOOKS = 1;") && WEAR_KEEP_WGSL.contains("const HIGH = 21.0;")
+    assert WEAR_WGSL.split("textureSampleGrad(patterns, pattern_sampler, ").len() > 3
+}

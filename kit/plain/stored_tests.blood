@@ -1,0 +1,144 @@
+/// The store for old surfaces: what is chosen fits, what is shown is never a hole while something finer is on its way, and the table says where it lies.
+namespace plain
+
+priv fn sheet(slot: u64, at: kit.Vec3, size: kit.Vec3) -> Sheet { Sheet { thing: slot - 1, slot, at, turn: kit.Turn {}, half: size.times(0.5), content: slot, cell: CELL } }
+/// 1536 by 864 through a lens of 52 degrees.
+priv const PIXELS: f32 = 885.0
+priv fn from_to(at: kit.Vec3, to: kit.Vec3) -> Sight { sight_of(kit.camera(at, to, 52.0).matrix(16.0 / 9.0), at) }
+/// A room of 7 by 6 m, 3.2 high, with forty bolts on a wall.
+priv fn a_room() -> Vec<Sheet> {
+    let out: Vec<Sheet> = [
+        sheet(1, kit.vec3(0.0, -0.1, 0.0), kit.vec3(7.6, 0.2, 6.2)), sheet(2, kit.vec3(0.0, 3.3, 0.0), kit.vec3(7.6, 0.2, 6.2))
+        sheet(3, kit.vec3(0.0, 1.6, -2.9), kit.vec3(7.0, 3.2, 0.3)), sheet(4, kit.vec3(0.0, 1.6, 2.9), kit.vec3(7.0, 3.2, 0.3))
+        sheet(5, kit.vec3(-3.6, 1.6, 0.0), kit.vec3(0.3, 3.2, 5.5)), sheet(6, kit.vec3(3.6, 1.6, 0.0), kit.vec3(0.3, 3.2, 5.5))
+    ]
+    for i in 0..40u64 { out.push(sheet(7 + i, kit.vec3(-3.0 + 0.15 * i.to_f32(), 1.0, -2.73), kit.vec3(0.05, 0.05, 0.04))) }
+    let _ = lay_out(mut out, 336)
+    out
+}
+/// As the shader does it: which tile shows a place of a side, `u` and `v` from its corner.
+priv fn shown_at(table: [u32], s: Sheet, which: u64, u: f32, v: f32) -> Option<(u64, u64)> {
+    let (many, wide) = (table[s.first] , table[s.first + 1])
+    let (x, y, z) = (many & 0xFFFF, many >> 16, wide & 0xFFFF)
+    let fine = CELL / 16.0 * (1u32 << (wide >> 16)).to_f32()
+    assert (x.to_u64(), y.to_u64(), z.to_u64()) == s.cells()
+    let (cols, _, begins) = s.side(which)
+    let (i, j) = ((u / fine).to_u64(), (v / fine).to_u64())
+    let e = table[begins + j / 16 * cols + i / 16]
+    if (e & FINER) != 0 { e = table[(e ^ FINER).to_u64() + j % 16 * 16 + i % 16] }
+    if e == 0 { .None } else { .Some(((e & 1023).to_u64() - 1, (e >> 10).to_u64())) }
+}
+
+test "a piece and its number are the same thing" {
+    for p in [Patch { slot: 1, side: 0, level: 0, i: 0, j: 0 }, Patch { slot: 0x7FFFF, side: 5, level: 9, i: 0x7FFFF, j: 77 }, Patch { slot: 300, side: 3, level: 4, i: 12, j: 0x7FFFF }] { assert piece_of(p.key()) == p && p.key() != 0 }
+}
+test "what is chosen fits into the room, covers each side once, and near walls get the finest" {
+    let sheets = a_room()
+    for (at, to) in [(kit.vec3(2.5, 1.6, 2.5), kit.vec3(-1.3, 1.2, -2.0)), (kit.vec3(0.0, 1.6, -2.05), kit.vec3(0.0, 1.6, -2.75)), (kit.vec3(0.0, 1.6, -2.45), kit.vec3(0.4, 1.6, -2.75))] { for room in [40u64, 90, 294] {
+        let wants = choose(sheets, from_to(at, to), PIXELS, room)
+        assert wants.len() <= room
+        // no piece lies in another one
+        let keys = Set.new<u64>()
+        for w in wants { assert !keys.contains(w.piece.key()) ; keys.insert(w.piece.key()) }
+        for w in wants { for by in 1..=(COARSEST - w.piece.level) { assert !keys.contains(w.piece.above(by).key()) } }
+        // the wall in front is there, as fine as it is seen
+        if room == 294 { for w in wants { if w.piece.slot == 3 && w.piece.side == 2 && w.points > 30.0 { assert w.points <= ENOUGH * 1.9 } } }
+    } }
+}
+test "small things out of view take nothing from the wall in front" {
+    let sheets = a_room()
+    // the forty bolts hang on the wall behind the eye, then before it
+    for w in choose(sheets, from_to(kit.vec3(0.0, 1.2, 0.0), kit.vec3(0.0, 1.2, 2.0)), PIXELS, 294) { assert w.sheet < 6 }
+    assert choose(sheets, from_to(kit.vec3(0.0, 1.2, 0.0), kit.vec3(0.0, 1.2, -2.0)), PIXELS, 294).any { w => w.sheet >= 6 }
+}
+test "with little room the far ones get coarse first and the near ones last" {
+    let sheets: Vec<Sheet> = [sheet(1, kit.vec3(0.0, 0.0, -1.0), kit.vec3(4.0, 4.0, 0.2)), sheet(2, kit.vec3(6.0, 0.0, -9.0), kit.vec3(4.0, 4.0, 0.2))]
+    let _ = lay_out(mut sheets, 336)
+    let sight = from_to(kit.Vec3 {}, kit.vec3(0.3, 0.0, -1.0))
+    for room in [20u64, 60, 200] {
+        let lack = [0.0f32, 0.0]
+        for w in choose(sheets, sight, PIXELS, room) { lack[w.sheet] = lack[w.sheet].max(w.points) }
+        // nobody lacks much more than another, whatever the distance
+        assert lack[1] <= ENOUGH || lack[1] < lack[0] * 2.1
+    }
+}
+test "filling never leaves a hole where something was, and ends with all that is wanted" {
+    let sheets = a_room()
+    let t = Tiles.new(336)
+    let sun = kit.vec3(0.3, 0.9, 0.2).unit()
+    let entries = lay_out(mut sheets, 336)
+    for (at, to) in [(kit.vec3(2.5, 1.6, 2.5), kit.vec3(-1.3, 1.2, -2.0)), (kit.vec3(0.0, 1.6, -2.05), kit.vec3(0.0, 1.6, -2.75)), (kit.vec3(0.0, 1.6, -2.05), kit.vec3(0.0, 1.6, 2.75)), (kit.vec3(0.0, 1.6, 0.0), kit.vec3(3.0, 0.5, 0.0))] {
+        let wants = choose(sheets, from_to(at, to), PIXELS, t.room())
+        let pictures = 0u32
+        loop {
+            let fills = t.step(wants, sheets, sun, 32, 8)
+            assert fills.len() <= 32
+            pictures += 1
+            let table = t.table(sheets, entries)
+            // after the third picture there is something everywhere in view
+            if pictures >= 3 { for w in wants {
+                let s = sheets[w.sheet]
+                let (hu, hv, _) = s.face(w.piece.side)
+                let wide = s.wide(w.piece.level)
+                let (u, v) = ((w.piece.i.to_f32() + 0.3) * wide, (w.piece.j.to_f32() + 0.3) * wide)
+                if u < hu * 2.0 && v < hv * 2.0 { assert shown_at(table, s, w.piece.side, u, v).is_some() }
+            } }
+            if !t.busy { break }
+            assert pictures < 20
+        }
+        // and then it is the wanted piece itself
+        let _ = t.step(wants, sheets, sun, 32, 8)
+        let table = t.table(sheets, entries)
+        for w in wants {
+            let wide = sheets[w.sheet].wide(w.piece.level)
+            let .Some((tile, level)) = shown_at(table, sheets[w.sheet], w.piece.side, (w.piece.i.to_f32() + 0.01) * wide, (w.piece.j.to_f32() + 0.01) * wide) else { assert false ; return }
+            assert level == w.piece.level && t.all[tile].key == w.piece.key()
+        }
+    }
+}
+test "another sun draws them again, a few in each picture, and the same sun none" {
+    let sheets = a_room()
+    let t = Tiles.new(336)
+    let wants = choose(sheets, from_to(kit.vec3(2.5, 1.6, 2.5), kit.vec3(-1.3, 1.2, -2.0)), PIXELS, t.room())
+    let sun = kit.vec3(0.3, 0.9, 0.2).unit()
+    for _ in 0..20u32 { let _ = t.step(wants, sheets, sun, 32, 8) }
+    assert !t.busy && t.step(wants, sheets, sun, 32, 8).is_empty()
+    assert t.step(wants, sheets, kit.vec3(0.3, 0.9, 0.21).unit(), 32, 8).is_empty()
+    let later = kit.vec3(0.6, 0.7, 0.2).unit()
+    let (drawn, pictures) = (0u64, 0u32)
+    while t.busy || pictures == 0 { let n = t.step(wants, sheets, later, 32, 8).len() ; assert n <= 8 ; drawn += n ; pictures += 1 }
+    assert drawn == wants.len()
+    // a thing whose neighbour moved
+    sheets[2].content += 1
+    let its = [w for w in wants if w.sheet == 2].len()
+    drawn = 0
+    for _ in 0..40u32 { drawn += t.step(wants, sheets, later, 32, 8).len() }
+    assert drawn == its && its > 0
+}
+priv fn along_x(x: f32) -> kit.Vec3 { kit.vec3(x, 0.0, 0.0) }
+test "a thing keeps its number when it moves, when others come before it, and no two share one" {
+    let s = Slots {}
+    let first = s.name([(5, along_x(0.0)), (5, along_x(1.0)), (9, along_x(2.0))])
+    assert first[0] != first[1] && first[1] != first[2]
+    // all stand still, or one moves
+    assert s.name([(5, along_x(0.0)), (5, along_x(1.0)), (9, along_x(2.0))]) == first
+    assert s.name([(5, along_x(0.3)), (5, along_x(1.0)), (9, along_x(2.0))]) == first
+    // one more before the others
+    let more = s.name([(7, along_x(8.0)), (5, along_x(0.3)), (5, along_x(1.0)), (9, along_x(2.0))])
+    assert more[1] == first[0] && more[2] == first[1] && more[3] == first[2] && !first.contains(more[0])
+    // another colour: another thing
+    let other = s.name([(7, along_x(8.0)), (6, along_x(0.3)), (5, along_x(1.0)), (9, along_x(2.0))])
+    assert !more.contains(other[1]) && other[2] == more[2]
+}
+test "a hall of a hundred metres and a thousand things still have a table, and what is no more has none" {
+    let sheets: Vec<Sheet> = [sheet(1, kit.vec3(0.0, -0.5, 0.0), kit.vec3(200.0, 1.0, 200.0))]
+    for i in 0..1000u64 { sheets.push(sheet(2 + i, kit.vec3(i.to_f32(), 1.0, 0.0), kit.vec3(1.0, 2.0, 0.3))) }
+    let many = lay_out(mut sheets, 336)
+    assert many <= MOST_ENTRIES && sheets.len() > 900 && sheets[0].cell > CELL
+    for s in sheets { let (x, y, z) = s.cells() ; assert x < 65536 && y < 65536 && z < 65536 && s.first >= 336 * 256 && s.first + s.entries() <= 336 * 256 + many }
+    let t = Tiles.new(336)
+    let wants = choose(sheets, from_to(kit.vec3(0.0, 1.7, 5.0), kit.vec3(3.0, 1.0, 0.0)), PIXELS, t.room())
+    for _ in 0..12u32 { let _ = t.step(wants, sheets, kit.UP, 32, 8) }
+    let table = t.table([sheets[3], sheets[1]], many)
+    assert table.len() == 336 * 256 + many
+}

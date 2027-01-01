@@ -1,0 +1,201 @@
+/// The store for old surfaces on the card (stored.blood chooses what lies in it): two textures of tiles, drawn by wear_fill.wgsl and read by
+/// wear_read.wgsl. What is drawn in one picture is limited, so nobody waits for it when somebody turns round or comes through a door.
+///
+/// On the card at most, with the patterns: 32 MB on the medium level, 16 on the low one. The high level has no store: it works everything out anew.
+namespace plain
+
+priv const STORE_TABLE: u32 = 258
+priv const STORE_SAMPLER: u32 = 259
+priv const READ_SHADER: u32 = 268
+priv const FILL_SHADER: u32 = 269
+priv const FILL_LAYOUT: u32 = 273
+priv const FILL_GROUP: u32 = 274
+priv const FILL_PIPELINE: u32 = 275
+/// The thin parts of the patterns, sharp.
+priv const CRACKS: u32 = 276
+priv const FRESH_A: u32 = 277
+priv const FRESH_B: u32 = 278
+priv const STORE_A: u32 = 279
+priv const STORE_B: u32 = 280
+priv const KEEP_GROUP: u32 = 281
+priv const FILLS: u32 = 282
+/// One for each size.
+priv const KEEP_SHADERS: u32 = 283
+priv const KEEP_PIPELINES: u32 = 286
+priv const STORE_SIZES: u32 = 3
+/// Tiles drawn beside each other before they go to their places, and how often that is done in one picture.
+priv const FILLS_AT_ONCE: u64 = 16
+priv const FILL_BYTES: u32 = 112
+/// Of what is there already, so many are drawn anew in one picture when the sun or a neighbour has moved.
+priv const ANEW: u64 = 6
+
+struct Stored {
+    tiles: Tiles
+    sheets: Vec<Sheet> = []
+    slots: Slots = Slots {}
+    /// For each thing of the picture where its part of the table begins, 0 for none.
+    begins: Vec<u32> = []
+    entries: u64 = 0
+    /// What the card has of the table.
+    sent: Vec<u32> = []
+    /// From where and what was looked at when it was filled last.
+    seen: u64 = 0
+    /// How many steps of the patterns are done, and the first number of what draws them.
+    made: u32 = 0
+    make: u32 = 0
+}
+fn Painter.stores(p: Painter) -> bool { p.level < 2 }
+priv fn rows_of(level: u32) -> u32 { if level == 0 { 6 } else { 21 } }
+fn Stored.new(level: u32) -> Stored { Stored { tiles: Tiles.new(if level < 2 { (TILES_WIDE * rows_of(level)).to_u64() } else { 0 }) } }
+
+priv fn fill_slot(move attrs: Vec<(u32, u32, render.Attr)>) -> Vec<render.VertexSlot> { [render.VertexSlot { stride: FILL_BYTES, per_instance: true, attrs }] }
+/// Everything but the patterns and what lights things.
+fn Painter.prepare_store(mut p: Painter) {
+    let many = p.stored.tiles.all.len()
+    p.out.buffer(STORE_TABLE, (many * 256 + MOST_ENTRIES) * 4, render.STORAGE)
+    p.out.sampler(STORE_SAMPLER, true, false, .None, 4)
+    let (wide, high) = (TILES_WIDE * TILE, rows_of(p.level) * TILE)
+    for id in [STORE_A, STORE_B] { p.out.texture(id, wide, high, 1, STORE_SIZES, .Rgba8, render.SAMPLED | render.TARGET) }
+    for id in [FRESH_A, FRESH_B] { p.out.texture(id, TILE * 8, TILE * 8, 1, 1, .Rgba8, render.SAMPLED | render.TARGET) }
+    // phones have no room for it: there the patterns themselves are looked at, and the thinnest cracks are missing
+    if p.level == 1 { p.out.texture(CRACKS, 1024, 1024, 1, 11, .Rgba8, render.SAMPLED | render.TARGET) }
+    p.out.buffer(FILLS, FILLS_AT_ONCE * 2 * FILL_BYTES.to_u64(), render.VERTEX)
+    let kinds: Vec<render.Binding> = [.Uniform, .Storage, .TextureArray, .Sampler]
+    if p.level == 1 { kinds.push(.Texture) }
+    p.out.layout(FILL_LAYOUT, kinds)
+    let wear = if p.level == 1 { WEAR_WGSL.replace("textureSampleGrad(patterns, pattern_sampler, ", "sharp(") } else { WEAR_WGSL.clone() }
+    let fill = if p.level == 1 { WEAR_FILL_WGSL.clone() } else { WEAR_FILL_WGSL.split("// Filling begins here.")[1].clone() }
+    // of the things' own text only what comes before the light
+    let things = worn_shader().split("// Light from everywhere.")[0].replace("@vertex fn vs(", "@vertex fn vs_things(")
+    p.out.shader(FILL_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL$wear$things$fill")
+    p.out.pipeline(FILL_PIPELINE, render.Pipeline { shader: FILL_SHADER, layouts: [FILL_LAYOUT, p.light.layout()], slots: fill_slot([(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4), (10, 80, .F32x4), (11, 96, .F32x4)]), targets: [.Rgba8, .Rgba8], cull: 0 })
+    p.out.group(KEEP_GROUP, FINISH_LAYOUT, [(.Texture, FRESH_A), (.Texture, FRESH_B), (.Sampler, SMOOTH)])
+    for n in 0..STORE_SIZES {
+        p.out.shader(KEEP_SHADERS + n, WEAR_KEEP_WGSL.replace("const LOOKS = 1;", "const LOOKS = ${1u32 << n};").replace("const HIGH = 21.0;", "const HIGH = ${rows_of(p.level)}.0;"))
+        p.out.pipeline(KEEP_PIPELINES + n, render.Pipeline { shader: KEEP_SHADERS + n, layouts: [FINISH_LAYOUT], slots: fill_slot([(11, 96, .F32x4)]), targets: [.Rgba8, .Rgba8], cull: 0 })
+    }
+}
+/// In steps of 5 mm.
+priv fn rounded(numbers: [f32]) -> Vec<f32> { [(v * 200.0).round() for v in numbers] }
+/// The worn boxes of this picture, and where each has its part of the table.
+fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.Wear>]) {
+    p.stored.begins = Vec.filled(picture.things.len(), 0u32)
+    let (whose, looks): (Vec<u64>, Vec<(u64, kit.Vec3)>) = ([], [])
+    for i in 0..picture.things.len() {
+        let .Some(w) = wears[i] else { continue }
+        let t = picture.things[i]
+        if t.shape != .Box || !p.worn.stood[i].worn { continue }
+        let c = t.color.light()
+        looks.push((marked(MARK, [t.size.x, t.size.y, t.size.z, c.x, c.y, c.z, t.rough, t.metal, t.stuff.code().to_f32(), (t.seed % 1024).to_f32(), w.age, w.rain, w.touch, w.damp, w.knocks]), t.at))
+        whose.push(i)
+    }
+    let names = p.stored.slots.name(looks)
+    let sheets: Vec<Sheet> = Vec.with_capacity(whose.len())
+    for n in 0..whose.len() {
+        let (i, stood) = (whose[n], p.worn.stood[whose[n]])
+        let f = p.worn.found[i]
+        // in steps of some millimetres: what only trembles stays as it is
+        let content = marked(looks[n].0, rounded([f.foot - stood.at.y, f.top - stood.at.y, f.crown - stood.at.y, pattern_number(picture.things[f.first])]))
+        content = marked(content, rounded([f.moved.x, f.moved.y, f.moved.z]))
+        for side in f.sides { for b in side { content = marked(content, rounded([b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }])) } ; content = marked(content, [side.len().to_f32()]) }
+        sheets.push(Sheet { thing: i, slot: names[n], at: stood.at, turn: stood.turn, half: stood.half, content, cell: CELL })
+    }
+    p.stored.entries = lay_out(mut sheets, p.stored.tiles.all.len())
+    for s in sheets { p.stored.begins[s.thing] = s.first.to_u32() }
+    p.stored.sheets = sheets
+}
+/// Before the first pass that shows things. `high`: how many pixels high the picture is.
+fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u32) {
+    if !p.stores() || !p.make_patterns() { return }
+    let c = picture.camera
+    let (matrix, sunny) = (c.matrix(aspect), picture.sun.unit_or(kit.UP))
+    let pixels = high.to_f32() * 0.5 / (c.lens * 0.5).tan()
+    let seen = marked(marked(MARK, matrix), [c.at.x, c.at.y, c.at.z, pixels, sunny.x, sunny.y, sunny.z])
+    for s in p.stored.sheets { seen = marked(seen, [s.slot.to_f32(), s.at.x, s.at.y, s.at.z, s.turn.x, s.turn.y, s.turn.z, s.turn.w]) ^ s.content }
+    if seen == p.stored.seen && !p.stored.tiles.busy { return }
+    p.stored.seen = seen
+    let sheets = p.stored.sheets.clone()
+    let wants = choose(sheets, sight_of(matrix, c.at), pixels, p.stored.tiles.room())
+    let rounds = if p.level == 0 { 1u64 } else { 2 }
+    let fills = p.stored.tiles.step(wants, sheets, sunny, FILLS_AT_ONCE * rounds, ANEW)
+    p.send_table(p.stored.tiles.table(sheets, p.stored.entries))
+    if fills.is_empty() { return }
+    let b = std.bytes.Bytes.with_capacity(fills.len() * FILL_BYTES.to_u64())
+    for n in 0..fills.len() {
+        let (f, s) = (fills[n], sheets[fills[n].sheet])
+        let t = picture.things[s.thing]
+        let _ = thing_bytes_with(mut b, t, t.at, 0, p.worn.records[s.thing])
+        let (wide, (hu, hv, _), at) = (s.wide(f.piece.level), s.face(f.piece.side), n % FILLS_AT_ONCE)
+        let _ = put(mut b, [f.piece.side.to_f32(), f.piece.i.to_f32() * wide - hu, f.piece.j.to_f32() * wide - hv, wide, (at % 4).to_f32(), (at / 4).to_f32(), (f.tile % TILES_WIDE.to_u64()).to_f32(), (f.tile / TILES_WIDE.to_u64()).to_f32()])
+    }
+    p.out.write_buffer(FILLS, 0, b.view_of())
+    let done = 0u64
+    while done < fills.len() {
+        let many = std.num.min(fills.len() - done, FILLS_AT_ONCE).to_u32()
+        let from = done.to_u32() * FILL_BYTES
+        p.out.pass(2, [render.ColorTarget { texture: FRESH_A, clear: .Some([0.0, 0.0, 0.0, 0.0]) }, render.ColorTarget { texture: FRESH_B, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
+        p.out.use_pipeline(FILL_PIPELINE)
+        p.out.use_group(0, FILL_GROUP)
+        p.out.use_group(1, p.light.group())
+        p.out.vertices(0, FILLS, from)
+        p.out.draw(6, many, 0, 0)
+        p.out.end_pass()
+        for mip in 0..STORE_SIZES {
+            p.out.pass(2, [render.ColorTarget { texture: STORE_A, mip }, render.ColorTarget { texture: STORE_B, mip }], .None)
+            p.out.use_pipeline(KEEP_PIPELINES + mip)
+            p.out.use_group(0, KEEP_GROUP)
+            p.out.vertices(0, FILLS, from)
+            p.out.draw(6, many, 0, 0)
+            p.out.end_pass()
+        }
+        done += many.to_u64()
+    }
+}
+/// Only what has changed, in pieces of 256 entries.
+priv fn Painter.send_table(mut p: Painter, move table: Vec<u32>) {
+    // what it doesn't have yet is 0 there, and what was there and is gone has to be 0 again
+    while table.len() < p.stored.sent.len() { table.push(0) }
+    while p.stored.sent.len() < table.len() { p.stored.sent.push(0) }
+    let (at, all) = (0u64, table.len())
+    while at < table.len() {
+        let (from, same) = (at, true)
+        while at < table.len() {
+            let end = std.num.min(at + 256, all)
+            let other = false
+            for k in at..end { if p.stored.sent[k] != table[k] { other = true ; break } }
+            if !other { break }
+            same = false
+            at = end
+        }
+        if same { at = std.num.min(at + 256, all) ; continue }
+        let b = std.bytes.Bytes.with_capacity((at - from) * 4)
+        for k in from..at { b.push_u32_le(table[k]) }
+        p.out.write_buffer(STORE_TABLE, (from * 4).to_u32(), b.view_of())
+    }
+    p.stored.sent = table
+}
+/// The patterns, a part of them in each picture, so that the first one doesn't wait for all. First those that broken edges need. Whether all were there already: nothing else is
+/// drawn in the same picture.
+priv fn Painter.make_patterns(mut p: Painter) -> bool {
+    let (made, all) = (p.stored.made, if p.level == 1 { 9u32 } else { 4 })
+    if made >= all { return true }
+    p.stored.made += 1
+    if made < 4 {
+        for (step, layer) in [(0u32, 0u32), (0, 4), (1, 1), (1, 2), (2, 3), (2, 5), (3, 6)] { if step == made { p.make_pattern(layer, 10) } }
+        return false
+    }
+    let make = p.worn.make
+    if made == 4 {
+        p.out.shader(make + 7, WEAR_MAKE_WGSL.replace("const LAYER = 0u;", "const LAYER = 9u;"))
+        p.out.pipeline(make + 15, render.Pipeline { shader: make + 7, layouts: [], targets: [.Rgba8], cull: 0 })
+    }
+    if made < 8 {
+        p.out.pass(2, [render.ColorTarget { texture: CRACKS, clear: if made == 4 { .Some([0.0, 0.0, 0.0, 0.0]) } else { .None } }], .None)
+        p.out.use_pipeline(make + 15)
+        p.out.draw(6, 1, (made - 4) * 6, 0)
+        p.out.end_pass()
+        return false
+    }
+    p.smaller(CRACKS, 0, 11)
+    false
+}
