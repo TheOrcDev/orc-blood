@@ -3163,7 +3163,7 @@ let t = wave_at(world);
 let wave = floor(t);
 let part = t - wave;
 let up = height_of(world, wave) * smoothstep(0.0, 0.32, part);
-return Wash(up * (1.0 - smoothstep(0.34, 0.97, part)), max(up, height_of(world, wave - 1.0) * (1.0 - part)), part);
+return Wash(up * (1.0 - smoothstep(0.34, 0.97, part)), max(up, max(height_of(world, wave - 1.0) * (1.0 - 0.5 * part), height_of(world, wave - 2.0) * 0.5 * (1.0 - part))), part);
 }
 fn torn_at(world: vec2f) -> f32 {
 let t = frame.more.w;
@@ -3205,7 +3205,7 @@ let pixel = length(place) * length(frame.up.xyz) * 2.0 * frame.size.w / max(view
 let film = wash.run - high;
 let water = smoothstep(0.0, 0.012, film);
 let day = sun.sun_light.rgb / PI * max(sun.to_sun.y, 0.05) * sun_shadow(place, vec3f(0.0, 1.0, 0.0), s.at.xy) * cloud_shade(place) + ambient_from(vec3f(0.0, 1.0, 0.0));
-var a = mix(0.38, 0.10, water) * damp;
+var a = mix(0.30, 0.10, water) * damp;
 var c = vec3f(0.0);
 let tint = water * 0.06;
 c = mix(c, (frame.sea.rgb * 1.6 + vec3f(0.0, 0.05, 0.045)) * day, tint);
@@ -3215,7 +3215,7 @@ let n = normalize(vec3f(-slope.x, 1.0, -slope.y));
 var r = reflect(-view, n);
 r.y = abs(r.y) + 0.01;
 let q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
-let mirrored = (0.02 + 0.98 * pow(1.0 - saturate(dot(n, view)), 5.0)) * mix(0.45 * damp, 1.0 - 0.45 * frame.sea.w, water);
+let mirrored = (0.02 + 0.98 * pow(1.0 - saturate(dot(n, view)), 5.0)) * mix(0.85 * damp, 1.0 - 0.45 * frame.sea.w, water);
 let sky = textureSampleLevel(around, soft_, q * 0.5 + 0.5, mix(2.0, clamp(log2(1.0 + pixel * 3.0) * 0.5, 0.0, 2.5), water)).rgb;
 c = mix(c, sky, mirrored);
 a = mix(a, 1.0, mirrored);

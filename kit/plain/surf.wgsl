@@ -8,7 +8,7 @@ const TURN = 6.0;
 struct Wash {
   // how high the wave stands on the beach here, metres above still water
   run: f32,
-  // how high the sand is still dark from this one and the one before
+  // how high the sand is still wet: it dries over two waves
   damp: f32,
   // 0 when the wave comes to the shore, 1 when the next one does
   part: f32,
@@ -29,7 +29,7 @@ fn wash_at(world: vec2f) -> Wash {
   let part = t - wave;
   // up in two seconds, and back more slowly
   let up = height_of(world, wave) * smoothstep(0.0, 0.32, part);
-  return Wash(up * (1.0 - smoothstep(0.34, 0.97, part)), max(up, height_of(world, wave - 1.0) * (1.0 - part)), part);
+  return Wash(up * (1.0 - smoothstep(0.34, 0.97, part)), max(up, max(height_of(world, wave - 1.0) * (1.0 - 0.5 * part), height_of(world, wave - 2.0) * 0.5 * (1.0 - part))), part);
 }
 
 fn torn_at(world: vec2f) -> f32 {
@@ -85,7 +85,7 @@ fn swash(s: Spot, there: f32) -> vec4f {
   let day = sun.sun_light.rgb / PI * max(sun.to_sun.y, 0.05) * sun_shadow(place, vec3f(0.0, 1.0, 0.0), s.at.xy) * cloud_shade(place) + ambient_from(vec3f(0.0, 1.0, 0.0));
   // layers, from below: dark sand, water, the sky in it, foam
   // under water the sand is hardly darker: beside it lie the shallows, whose ground knows nothing of being wet
-  var a = mix(0.38, 0.10, water) * damp;
+  var a = mix(0.30, 0.10, water) * damp;
   var c = vec3f(0.0);
   let tint = water * 0.06;
   c = mix(c, (frame.sea.rgb * 1.6 + vec3f(0.0, 0.05, 0.045)) * day, tint);
@@ -96,7 +96,7 @@ fn swash(s: Spot, there: f32) -> vec4f {
   var r = reflect(-view, n);
   r.y = abs(r.y) + 0.01;
   let q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
-  let mirrored = (0.02 + 0.98 * pow(1.0 - saturate(dot(n, view)), 5.0)) * mix(0.45 * damp, 1.0 - 0.45 * frame.sea.w, water);
+  let mirrored = (0.02 + 0.98 * pow(1.0 - saturate(dot(n, view)), 5.0)) * mix(0.85 * damp, 1.0 - 0.45 * frame.sea.w, water);
   let sky = textureSampleLevel(around, soft_, q * 0.5 + 0.5, mix(2.0, clamp(log2(1.0 + pixel * 3.0) * 0.5, 0.0, 2.5), water)).rgb;
   c = mix(c, sky, mirrored);
   a = mix(a, 1.0, mirrored);
