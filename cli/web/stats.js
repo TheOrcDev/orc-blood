@@ -2,6 +2,7 @@
 
 export const STATS_CADENCE = 250;
 export const STATS_WINDOW = 30;
+export const STATS_SLOW_WINDOW = 600;
 const LEVEL_NAMES = ['low', 'medium', 'high'];
 const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : 0);
 const mb1 = (n) => ((n || 0) / 1e6).toFixed(1);
@@ -49,6 +50,9 @@ export class Stats {
     this.windowSize = Math.max(1, windowSize);
     this.intervals = [];
     this.intervalSum = 0;
+    this.slow = new Float32Array(STATS_SLOW_WINDOW);
+    this.slowCount = 0;
+    this.slowAt = 0;
     this.between = 0;
     this.work = 0;
     this.stepMs = 0;
@@ -80,6 +84,9 @@ export class Stats {
       this.intervals.push(between);
       this.intervalSum += between;
       if (this.intervals.length > this.windowSize) this.intervalSum -= this.intervals.shift();
+      this.slow[this.slowAt] = between;
+      this.slowAt = (this.slowAt + 1) % STATS_SLOW_WINDOW;
+      if (this.slowCount < STATS_SLOW_WINDOW) this.slowCount += 1;
       this.between = r2(between);
       this.work = r2(work);
     }
@@ -111,15 +118,27 @@ export class Stats {
     if (!this.intervals.length || !(this.intervalSum > 0)) return 0;
     return Math.round((1000 * this.intervals.length / this.intervalSum) * 10) / 10;
   }
+  /** Last 600 counted pictures: nearest-rank p95 and longest interval. A copy; the ring keeps its order. */
+  slowFrames() {
+    const frames = this.slowCount;
+    if (!frames) return { frames: 0, p95: null, worst: null };
+    const copy = this.slow.slice(0, frames);
+    copy.sort();
+    return {
+      frames,
+      p95: r2(copy[Math.ceil(0.95 * frames) - 1]),
+      worst: r2(copy[frames - 1]),
+    };
+  }
   /** True when at least `cadence` ms have elapsed since the last panel render. */
   due(now, cadence = STATS_CADENCE) {
     if (now - this.lastPanelAt < cadence) return false;
     this.lastPanelAt = now;
     return true;
   }
-  /** Detached snapshot safe for external callers to mutate freely. */
-  snapshot() {
-    return {
+  /** Detached snapshot safe for external callers to mutate freely. `{ slowFrames: true }` adds the 600-picture spread. */
+  snapshot(options) {
+    const out = {
       fps: this.fps(),
       between: this.between,
       work: this.work,
@@ -140,6 +159,8 @@ export class Stats {
         heaviestModels: this.cachedHeavy.map((m) => ({ ...m })),
       },
     };
+    if (options && options.slowFrames === true) out.slowFrames = this.slowFrames();
+    return out;
   }
 }
 
