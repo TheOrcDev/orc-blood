@@ -36,7 +36,7 @@ import { markOf, swaying } from './wind.mjs';
 
 /** Keeps the buffers that matter, and what the last picture drew. Hand over every stream, in order. */
 export class Reader {
-  constructor() { this.shapes = new Map(); this.balls = new Map(); this.buffers = new Map(); this.textures = new Map(); this.surfaces = new Map(); this.pipelines = new Map(); this.draws = []; this.people = []; this.casts = new Map(); this.passed = new Map(); this.laid = new Set(); this.known = false; }
+  constructor() { this.shapes = new Map(); this.balls = new Map(); this.written = new Map(); this.buffers = new Map(); this.textures = new Map(); this.surfaces = new Map(); this.pipelines = new Map(); this.draws = []; this.people = []; this.casts = new Map(); this.passed = new Map(); this.laid = new Set(); this.known = false; }
   feed(stream) {
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
     const casts = new Map();
@@ -44,7 +44,7 @@ export class Reader {
     for (let p = 0; p < w.length;) {
       const op = w[p], n = w[p + 1], a = p + 2;
       p = a + n;
-      if (op <= OPS.WRITE_BUFFER) { this.shapes.delete(w[a]); this.balls.delete(w[a]); }
+      if (op <= OPS.WRITE_BUFFER) { this.shapes.delete(w[a]); this.balls.delete(w[a]); this.written.set(w[a], (this.written.get(w[a]) ?? 0) + 1); }
       if (op === OPS.BUFFER) this.buffers.set(w[a], new Uint8Array(w[a + 1]));
       else if (op === OPS.FREE) { this.buffers.delete(w[a]); this.textures.delete(w[a]); this.surfaces.delete(w[a]); }
       else if (op === OPS.WRITE_BUFFER) this.buffers.get(w[a])?.set(stream.subarray((a + 3) * 4, (a + 3) * 4 + w[a + 2]), w[a + 1]);

@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { covers } from '../lib/leaves.mjs';
-import { IN_LIGHT, IN_SUN, SUN, lightOf, sunAt } from '../lib/light.mjs';
+import { IN_LIGHT, IN_SUN, SUN, lightOf, standsOut, sunAt } from '../lib/light.mjs';
 import { markOf, swaying } from '../lib/wind.mjs';
 import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, FRAME, IN_FRAME, CREW, CUT_FIGURES, LOOKS, SHADES, boxed, hidden, measures, people, picture, rests } from '../lib/seen.mjs';
 import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
@@ -992,7 +992,7 @@ test('the light stands where orc sense reads it, and is counted as the card does
   const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8'), numbers = { mat4x4f: 16, vec4f: 4 };
   const places = (text, name) => { const at = {}; let n = 0; for (const [, field, kind, each, many] of text.split(`struct ${name} {`)[1].split('\n}')[0].matchAll(/^  (\w+): (?:(vec4f|mat4x4f)|array<(vec4f|Cascade), (\d+)>),/gm)) { at[field] = n; n += kind ? numbers[kind] : many * (each === 'Cascade' ? 16 : 4); } return at; };
   const frame = places(read('kit/plain/frame.wgsl'), 'Frame'), sun = places(read('packages/sun/head.wgsl'), 'Sun');
-  for (const [name, k] of Object.entries(IN_LIGHT)) assert.equal(k, frame[{ sunColor: 'sun_color', cones: 'lamp_cones', soft: 'lamp_soft' }[name] ?? name], `${name} stands elsewhere in kit/plain/frame.wgsl: change cli/lib/light.mjs with it`);
+  for (const [name, k] of Object.entries(IN_LIGHT)) assert.equal(k, frame[{ sunColor: 'sun_color', filter: 'filter_a', cones: 'lamp_cones', soft: 'lamp_soft', room: 'room_at' }[name] ?? name], `${name} stands elsewhere in kit/plain/frame.wgsl: change cli/lib/light.mjs with it`);
   const called = { to: 'to_sun', light: 'sun_light', up: 'ambient_up', down: 'ambient_down', toward: 'ambient_sun', far: 'ambient_far', side: 'ambient_side', cool: 'fog_cool', warm: 'fog_warm' };
   for (const [name, k] of Object.entries(IN_SUN)) assert.equal(k, sun[called[name] ?? name], `${name} stands elsewhere in packages/sun/head.wgsl: change cli/lib/light.mjs with it`);
   assert.match(read('kit/plain/figures.blood'), new RegExp(`const LOOKS: u32 = ${LOOKS}\\b`));
@@ -1004,6 +1004,9 @@ test('the light stands where orc sense reads it, and is counted as the card does
     'kit/plain/thing.wgsl': ['(far * far + light.w * light.w + 0.15)', 'given = mix(given, vec3f(dot(given, vec3f(0.33))), 0.42);', 'given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.34;'],
     'packages/sun/light.wgsl': ['let side = max(1.0 - n.y * n.y - s * s, 0.0);', 'select(sun.ambient_down.rgb, sun.ambient_up.rgb, n.y > 0.0) * q.y'],
     'packages/sun/shadow.wgsl': ['let p = rel + normal * k.size.x * (0.8 + 2.0 * slope);', 'let z = q.z - k.size.x * 0.6 / k.size.y;'],
+    'kit/plain/filter.blood': ['gain *= 1.0 + 9.0 * frame.filter_a.w;'],
+    'kit/plain/filter.wgsl': ['let edge = smoothstep(0.055, 0.38, dot(off, off));', 'all(tint == vec3f(1.0))', 'c = mix(c, vec3f(dot(c, luma)), strength.y);', 'return mix(c, frame.filter_b.rgb, edge * strength.x);'],
+    'kit/plain/plain.blood': ['put(mut frame, [distance, thermal, 0.0, 0.0])', 't.rough.clamp(0.0, 1.0) + (row * 2).to_f32()'],
   })) for (const rule of rules) assert.ok(read(file).includes(rule), `${file} no longer says "${rule}": change cli/lib/light.mjs with it`);
 });
 // the same game in another light: `change` gets the numbers of sun and frame after each picture
@@ -1024,15 +1027,89 @@ test('what is too dark to make out is never told as seen, nor its name', async (
   assert.match(text, /\n {2}Too dark to make out, or too like what is behind it: \d+ things, the nearest \d/);
   for (const name of ['key', 'rusty lever', 'cellar door', 'bell']) assert.doesNotMatch(text, new RegExp(`\\b${name}\\b`));
   await assert.rejects(act(s, 'face key'), /you have not seen "key" yet/);
-  // by day it is known, and in the next night it stands there still
+  // by day it is known; whether it still stands there in the next night nobody can see
   night = false;
   await s.line('wait 1');
   assert.ok((await moment(s)).inSight.some((t) => t.name === 'key'));
   night = true;
   await s.line('wait 1');
   const again = await moment(s);
-  assert.equal(again.before.find((t) => t.name === 'key')?.dark, true, JSON.stringify(again.before));
-  assert.match(inWords(again).join('\n'), /key \([^;)]*; too dark there now, or too like what is behind it\)/);
+  const there = again.before.find((t) => t.name === 'key');
+  assert.deepEqual(Object.keys(there).toSorted(), ['at', 'far', 'name', 'perhaps', 'turn', 'up']);
+  // the same when somebody took it
+  s.view.dim = s.view.dim.filter((g) => g.name !== 'key');
+  s.view.groups = s.view.groups.filter((g) => g.name !== 'key');
+  assert.deepEqual(gather(s).before.find((t) => t.name === 'key'), there);
+});
+test('no row, nothing in front and nothing below gives away the name of what is too dark', async () => {
+  const s = inLight(() => {});
+  await moment(s);
+  const lever = s.view.now.find((g) => g.name === 'rusty lever'), other = s.view.now.find((g) => g.name === 'key');
+  assert.ok(!gather(s).inSight.some((t) => t.manySure === false));
+  for (const g of [lever, other]) {
+    // one more of that name, in the dark
+    s.view.dim = [{ ...g, ks: new Set() }];
+    const d = gather(s), text = inWords(d).join('\n');
+    assert.ok(d.inSight.length > 1 && d.inSight.every((t) => t.manySure === false && !t.shareSure), JSON.stringify(d.inSight));
+    assert.doesNotMatch(text, /or more/);
+    assert.match(text, /Too dark to make out, or too like what is behind it: something .*So there may be more of each name above/);
+  }
+  const [k] = lever.ks;
+  s.view.dim = [];
+  assert.equal(calledHere(s, k), 'rusty lever');
+  s.view.dim = [lever];
+  assert.equal(calledHere(s, k), 'something too dark to make out');
+});
+test('night vision lights the dark, and the heat view judges nobody by light', async () => {
+  const low = 0.004, dim = (sun) => { for (let i = IN_SUN.light; i < IN_SUN.maps; i++) sun[i] *= low; };
+  const without = await moment(inLight(dim)), goggles = await moment(inLight((sun, frame) => { dim(sun); frame[IN_LIGHT.filter + 3] = 1; }));
+  assert.ok(without.dim.length > 0 && !without.inSight.some((t) => t.name === 'key'), JSON.stringify(without.inSight));
+  assert.ok(goggles.inSight.some((t) => t.name === 'key') && goggles.dim.length < without.dim.length, inWords(goggles).join('\n'));
+  // a tint over everything leaves nothing to see
+  const fog = await moment(inLight((sun, frame) => { frame[IN_LIGHT.filter + 2] = 1; }));
+  assert.deepEqual(fog.inSight, []);
+  const s = new Session(room, module, { seed: 1 });
+  await s.look();
+  assert.ok(lightOf(s.reader));
+  const was = s.reader.buffers.get(FRAME), long = new Uint8Array((IN_LIGHT.room + 8) * 4);
+  long.set(was.subarray(0, (IN_LIGHT.room + 4) * 4));
+  s.reader.buffers.set(FRAME, long);
+  assert.ok(lightOf(s.reader));
+  new Float32Array(long.buffer)[IN_LIGHT.room + 5] = 0.5;
+  assert.equal(lightOf(s.reader), null);
+});
+test('what is burnt may glow, and is never said to be surely dark', async () => {
+  const s = inLight((sun) => sun.fill(0, IN_SUN.light, IN_SUN.maps));
+  await s.look();
+  const thing = s.view.dim.find((g) => g.parts.every((one) => !one.draw.body)), ask = () => standsOut(s.reader, s.view.pic, lightOf(s.reader), [thing], s.view.nameOf, (n) => s.holesOf(n))[0];
+  assert.equal(ask(), 'dark');
+  for (const one of s.view.pic.parts) if (one && !one.draw.body) { one.look = one.look.slice(); one.look[4] += 2; }
+  assert.equal(ask(), 'unsure');
+});
+test('what one call saw the next one knows, though it only glances along the way', async () => {
+  const sky = (sun) => { for (let i = IN_SUN.up; i < IN_SUN.maps; i++) sun[i] *= 0.01; }, first = inLight(sky), glance = inLight(sky), next = inLight(sky);
+  const names = (s) => [...new Set([...s.seen.values()].map((o) => o.name))].toSorted();
+  await first.line('wait 30');
+  await first.look();
+  const step = first.g.steps;
+  next.looks.add(step);
+  await next.line('wait 60');
+  await glance.line('wait 30');
+  await glance.look(true);
+  assert.ok(names(glance).length < names(first).length, 'in this light a glance sees less, or this test says nothing');
+  assert.deepEqual(names(next).filter((n) => names(first).includes(n)), names(first));
+});
+test('a shape whose corners are written anew has another ball', async () => {
+  const s = new Session(room, module, { seed: 1 });
+  await s.look();
+  const [indices, kept] = [...s.reader.balls][0], [key, was] = [...kept][0], corners = Number(key.split(' ')[0]);
+  assert.ok(indices > 0 && was.length === 3);
+  const again = () => { sunAt(s.reader, lightOf(s.reader), [{ place: [0, -1, -3], n: [0, 1, 0] }], s.view.nameOf, (n) => s.holesOf(n)); return s.reader.balls.get(indices).get(key); };
+  assert.equal(again(), was);
+  s.reader.written.set(corners, (s.reader.written.get(corners) ?? 0) + 1);
+  for (const c of s.reader.casts.values()) c.all = null;
+  const now = again();
+  assert.ok(now !== was && now[2] !== was[2]);
 });
 test('as the light goes, each thing is told in one place only', async () => {
   let much = 1, unsure = 0;
