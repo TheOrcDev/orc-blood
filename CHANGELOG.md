@@ -47,7 +47,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
 - `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
 - `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
-- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
+- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once. A hand can follow another held by `reach_on` in either drawing order.
 
 ### Mended
 

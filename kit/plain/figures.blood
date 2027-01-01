@@ -284,6 +284,11 @@ priv fn moves_joint(g: Guest, root: str, name: str) -> bool {
     false
 }
 
+priv fn moves_any(g: Guest, root: str, names: [str]) -> bool {
+    for name in names { if moves_joint(g, root, name) { return true } }
+    false
+}
+
 /// Resolve only the joints each arm can move. This also lets two figures
 /// reach for each other's shoulders in either drawing order.
 fn Cast.find_hands(mut c: Cast, picture: kit.Picture, mut p: Painter) {
@@ -305,12 +310,28 @@ fn Cast.find_hands(mut c: Cast, picture: kit.Picture, mut p: Painter) {
         let by = picture.actors[j]
         let wants = by.reach_targets()
         if wants.is_empty() { continue }
-        let .Some(r) = c.role(by.seen(picture.between).file) else { continue }
+        let seen = by.seen(picture.between)
+        let .Some(r) = c.role(seen.file) else { continue }
         if c.roles[r].guest.is_empty() { continue }
+        // Figure.reaching solves local grips last, in order. Trace them back once
+        // to find every joint whose pose fed the one we want.
+        let linked: Vec<str> = []
+        let n = seen.reaches.len()
+        for step in 0..n {
+            let grip = seen.reaches[n - 1 - step]
+            if grip.other.is_some() || grip.much <= 0.0 { continue }
+            let .Some(on) = grip.on else { continue }
+            if moves_joint(c.roles[r].guest[0], grip.root, on) { continue }
+            if moves_joint(c.roles[r].guest[0], grip.root, c.targets[i].joint) || moves_any(c.roles[r].guest[0], grip.root, linked) {
+                linked.push(on.clone())
+            }
+        }
         for (other, name, root, letting_go) in wants {
-            if !moves_joint(c.roles[r].guest[0], root, c.targets[i].joint) { continue }
+            let direct = moves_joint(c.roles[r].guest[0], root, c.targets[i].joint)
+            if !direct && !moves_any(c.roles[r].guest[0], root, linked) { continue }
             if c.targets.view_of().find_index({ t => t.id == other && t.joint == name }) is .Some(k) {
-                c.targets[i].needs_pose.push((k, letting_go))
+                // A loop through a local grip used to draw. Keep the clip as its fallback.
+                c.targets[i].needs_pose.push((k, letting_go || !direct))
             }
         }
     }
@@ -321,8 +342,8 @@ fn Cast.find_hands(mut c: Cast, picture: kit.Picture, mut p: Painter) {
         for i in 0..c.targets.len() {
             if c.targets[i].ready { continue }
             let waits = false
-            for (k, letting_go) in c.targets[i].needs_pose {
-                if !c.targets[k].ready && !(release && letting_go) { waits = true }
+            for (k, can_release) in c.targets[i].needs_pose {
+                if !c.targets[k].ready && !(release && can_release) { waits = true }
             }
             if waits { continue }
             if c.targets[i].owner is .Some(j) {
@@ -334,7 +355,7 @@ fn Cast.find_hands(mut c: Cast, picture: kit.Picture, mut p: Painter) {
             left -= 1
         }
         if before == left {
-            // If one hand just let go, take its clip as the new hand's target.
+            // Use the clip for a hand letting go or a loop through a local grip.
             if !release { release = true ; continue }
             p.says("The figures reach for each other in a loop. Use reach to give one hand a place in the world.")
             return
