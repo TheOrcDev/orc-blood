@@ -188,7 +188,7 @@ pub fn Prop.step_on<G: Ground>(mut p: Prop, solids: [Solid], land: G) -> PropHit
 /// Water under a loose thing. Call it in every step before `step` or `step_on`. `weight` is against as much water: 0.2 is a
 /// beach ball, 0.5 wood that lies half under, 0.9 ice, and above 1 it sinks. Says how much of it is under, 0 to 1.
 ///
-/// A stream takes it along. In the hand it isn't moved. In a bog only what is heavy sinks, slowly.
+/// A stream takes it along. In a bog only what is heavy sinks, slowly. In the hand it isn't moved: call it after `hold_toward`.
 pub fn Prop.float_in(mut p: Prop, fluids: [Fluid], weight: f32) -> f32 {
     p.prepare()
     let .Some(f) = fluid_round(fluids, p.at.minus(UP.times(p.radius)), p.radius) else { return 0.0 }
@@ -204,10 +204,10 @@ pub fn Prop.float_in(mut p: Prop, fluids: [Fluid], weight: f32) -> f32 {
     let rate = prop_number(f.drag, 4.5).clamp(2.0, 60.0) * under / heavy
     let flow = prop_vector(f.current)
     if p.sleeping {
-        // a stone on the ground stays where it is, unless the stream is stronger than its hold
-        if lift <= p.gravity && flow.level().length() * rate <= p.friction { return under }
+        // A stone on the ground stays where it is, unless the stream can keep it going at the speed that it wakes with. Slower
+        // than that it would fall asleep again and again, and creep in jerks.
+        if lift <= p.gravity && (flow.level().length() - 0.25) * rate <= p.friction { return under }
         p.sleeping = false
-        // slower than this it would fall asleep again in the same step
         p.velocity = flow.level().at_most(0.25)
     }
     // Less than 1 however strong the drag is, or a light ball would stand still half way up.
