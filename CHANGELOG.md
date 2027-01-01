@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.
+
 ## 0.13.0 (2027-01-01)
 
 ### Breaks
