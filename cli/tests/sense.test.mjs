@@ -9,7 +9,8 @@ import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { covers } from '../lib/leaves.mjs';
-import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, CREW, CUT_FIGURES, boxed, measures, people, picture, rests } from '../lib/seen.mjs';
+import { markOf, swaying } from '../lib/wind.mjs';
+import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, FRAME, IN_FRAME, CREW, CUT_FIGURES, boxed, measures, people, picture, rests } from '../lib/seen.mjs';
 import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
@@ -133,6 +134,47 @@ test('leaves have holes: what is behind them is in sight, as far as the card sho
   assert.ok(covers(year, 0.3, 0.2, 0, 0.5, 0.5) && !covers(year, 0.3, 0.2, 0, 0.5, 0.05) && !covers(year, 0.3, 0.2, 0, 0.5, 0.95), 'leaves are there in summer and gone in winter');
 });
 
+test('branches stand where the wind has them, as on the card', () => {
+  const read = (f) => fs.readFileSync(path.join(REPO, 'kit/plain', f), 'utf8'), wgsl = read('wind.wgsl');
+  // where the three values stand in the frame, counted from its text
+  const numbers = { mat4x4f: 16, vec4f: 4 }, at = {}; let n = 0;
+  for (const [, name, many, kind, one] of read('frame.wgsl').split('struct Frame {')[1].split('\n}')[0].matchAll(/^  (\w+): (?:array<vec4f, (\d+)>|(vec4f|mat4x4f))(,)/gm)) { at[name] = n; n += many ? many * 4 : numbers[kind]; assert.ok(one); }
+  for (const [name, k] of Object.entries(IN_FRAME)) assert.equal(k, at[name], `frame.${name} stands elsewhere in kit/plain/frame.wgsl: change cli/lib/seen.mjs with it`);
+  assert.match(read('plain.blood'), new RegExp(`const FRAME: u32 = ${FRAME}\\b`));
+  // the text of the shader itself is worked out here, as far as JavaScript can read it, and both have to say the same
+  const body = (name) => wgsl.split(`fn ${name}(`)[1].split(' {\n').slice(1).join(' {\n').split('\n}')[0], vec = (...v) => v;
+  const plus = (a, b) => (Array.isArray(a) ? a.map((x, i) => x + b[i]) : a + b), times = (a, b) => (Array.isArray(a) ? a.map((x, i) => x * (Array.isArray(b) ? b[i] : b)) : Array.isArray(b) ? times(b, a) : a * b);
+  for (const rule of ['let long = sin(along * 0.105 - t * 0.62 + 0.9 * sin(across * 0.061 + t * 0.083));', 'let short = sin(along * 0.29 - t * 1.31 + across * 0.117 + 1.3);', 'let lull = sin(t * 0.171 + 0.6) * sin(t * 0.097 + 2.1);',
+    'let gust = smoothstep(-0.75, 1.25, long * 0.72 + short * 0.33 + lull * 0.45);', 'return frame.wind.z * mix(1.0, gust, frame.wind.w);']) assert.ok(body('wind_at').includes(rule), `wind.wgsl says it in another way now: ${rule}. Change cli/lib/wind.mjs with it`);
+  for (const rule of ['let bend = f32(n & 127u) / 127.0;', 'let loose = f32((n >> 7u) & 63u) / 63.0;', 'let cluster = f32((n >> 13u) & 63u);', 'let flutter = f32((n >> 19u) & 15u) / 15.0;', 'let at = foot.xz + frame.eye.xz;', 'let own = at.x * 0.731 + at.y * 1.193;', 'let branch = own + cluster * 2.39996;',
+    'let often = clamp(0.9 / max(sway, 0.001), 1.5, 8.6) * (1.0 + 0.15 * sin(own * 3.7));', 'let swing = (0.25 + 0.75 * blow) * min(blow * 4.0, 1.0);', 'var go = way * (blow * 0.62 + swing * 0.26 * sin(t * often + own)) + side * (swing * 0.15 * sin(t * often * 0.77 + own * 1.7));', 'go *= bend * sway;',
+    'go.y -= dot(go, go) * 0.5 / (abs(high) + 0.3);', 'go += (way * (0.30 * sin(beat * 1.63 + branch)) + side * (0.24 * sin(beat * 2.21 + branch * 1.31)) + vec3f(0.0, 0.42 * sin(beat * 1.87 + branch * 0.83 + 1.0), 0.0)) * (loose * sway * swing);',
+    'let quick = sin(t * (7.0 + 2.0 * sin(branch)) + branch * 3.1 + dot(corner, vec3f(5.3, 3.7, 6.1))) * flutter * (0.12 + 0.88 * blow) * min(blow * 4.0, 1.0);', 'go += (vec3f(0.0, 0.028, 0.0) + side * 0.016) * quick;']) assert.ok(body('swayed').includes(rule), `wind.wgsl says it in another way now: ${rule}. Change cli/lib/wind.mjs with it`);
+  // and the numbers: worked out a second time straight from those lines
+  const air = { way: [0.6, 0.8], strong: 0.7, gusts: 0.5, eye: [12, -7], seconds: 8.4 }, foot = [-3, -1.5, 2], mark = -4096 - (90 + 40 * 128 + 21 * 8192 + 9 * 524288), corner = [0.4, 3, -0.2], high = 2.9, sway = 0.45, last = 4 + 450 * 128, { sin } = Math;
+  const way = vec(0.6, 0, 0.8), side = vec(-0.8, 0, 0.6), ax = 9, az = -5, t = 8.4, along = ax * 0.6 + az * 0.8, across = -ax * 0.8 + az * 0.6, mixed = sin(along * 0.105 - t * 0.62 + 0.9 * sin(across * 0.061 + t * 0.083)) * 0.72 + sin(along * 0.29 - t * 1.31 + across * 0.117 + 1.3) * 0.33 + sin(t * 0.171 + 0.6) * sin(t * 0.097 + 2.1) * 0.45;
+  const s = Math.min(1, Math.max(0, (mixed + 0.75) / 2)), blow = 0.7 * (0.5 + 0.5 * s * s * (3 - 2 * s)), own = ax * 0.731 + az * 1.193, branch = own + 21 * 2.39996, often = 2 * (1 + 0.15 * sin(own * 3.7)), swing = (0.25 + 0.75 * blow) * Math.min(blow * 4, 1), beat = t * often;
+  let go = times(plus(times(way, blow * 0.62 + swing * 0.26 * sin(beat + own)), times(side, swing * 0.15 * sin(beat * 0.77 + own * 1.7))), 90 / 127 * sway);
+  go[1] -= go.reduce((a, x) => a + x * x, 0) * 0.5 / (high + 0.3);
+  go = plus(go, times(plus(plus(times(way, 0.3 * sin(beat * 1.63 + branch)), times(side, 0.24 * sin(beat * 2.21 + branch * 1.31))), vec(0, 0.42 * sin(beat * 1.87 + branch * 0.83 + 1), 0)), 40 / 63 * sway * swing));
+  go = plus(go, times(plus(vec(0, 0.028, 0), times(side, 0.016)), sin(t * (7 + 2 * sin(branch)) + branch * 3.1 + 0.4 * 5.3 + 3 * 3.7 - 0.2 * 6.1) * 9 / 15 * (0.12 + 0.88 * blow) * Math.min(blow * 4, 1)));
+  const out = [0, 0, 0]; swaying(air, foot, last)(...corner, high, mark, out);
+  go.forEach((x, i) => assert.ok(Math.abs(x - out[i]) < 1e-9, `${go} and ${out}`));
+  assert.ok(Math.hypot(...out) > 0.05, 'it goes somewhere');
+  assert.deepEqual([markOf(mark, 0.5), markOf(0.3, mark), markOf(0.3, 0.5), markOf(-1, 0)], [mark, mark, 0, 0]);
+  assert.deepEqual([swaying(air, foot, 4), swaying({ ...air, strong: 0 }, foot, last), swaying(null, foot, last)], [null, null, null], 'what is stiff, and still air');
+  // a board whose upper edge the wind takes, read from the stream
+  const bytes = (...all) => Buffer.concat(all.map((x) => Buffer.from(x.buffer, x.byteOffset, x.byteLength))), said = (op, ...more) => bytes(new Uint32Array([op, more.length, ...more])), sent = (id, b) => bytes(said(OPS.BUFFER, id, b.length), new Uint32Array([OPS.WRITE_BUFFER, 3 + b.length / 4, id, 0, b.length]), b);
+  const corners = new Float32Array(4 * CORNER_BYTES / 4), frame = new Float32Array(n), one = new Float32Array(THING_BYTES / 4), full = -4096 - 127; [[-0.2, 0], [0.2, 0], [0.2, 2], [-0.2, 2]].forEach(([x, y], k) => corners.set([x, y, 0, 0, 0, 1, -1, y ? full : -1], k * CORNER_BYTES / 4));
+  one.set([1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1, -4]); one[19] = 1000 * 128;
+  const shown = (strong) => {
+    frame.set([1, 0, strong, 0], IN_FRAME.wind); const r = new Reader(), camera = { eye: [0, 0, 0], ahead: [0, 0, -1], up: [0, 1, 0], lens: 50, near: 0.1 };
+    r.feed(new Uint8Array(bytes(sent(FRAME, bytes(frame)), sent(THINGS, bytes(one)), sent(900, bytes(corners)), sent(901, bytes(new Uint32Array([0, 1, 2, 0, 2, 3]))), said(OPS.PASS, 1, 0, LIGHT, 0, 0, 0, 0, 0, 0, 0, 0), said(OPS.USE_PIPELINE, PIPELINES), said(OPS.VERTICES, 0, 900, 0), said(OPS.VERTICES, 1, THINGS, 0), said(OPS.INDICES, 901, 0), said(OPS.DRAW_INDEXED, 6, 1, 0, 0, 0))));
+    const { v, who, wide, high } = picture(r, camera, () => 'reed'), row = (y) => { const from = Math.floor(high / 2 - y / 4 * v.fx) * wide, all = [...Array(wide).keys()].filter((x) => who[from + x] === 0); return ((all[0] + all.at(-1) + 1) / 2 - wide / 2) / v.fx * 4; }; return [row(-0.9), row(0.7)];
+  };
+  const [still, blown] = [shown(0), shown(1)];
+  assert.ok(Math.abs(still[1]) < 0.03 && Math.abs(blown[0]) < 0.08 && blown[1] > 0.3, `it leans the way the wind blows, and its foot stays: ${still} and ${blown}`);
+});
 test('a figure is as its joints bend it, and a box only where no drawing shows it', () => {
   // the sums that seen.mjs repeats stand in the shader word for word, and so do the numbers and the lines of the list
   const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8'), crew = read('figure/crew.blood'), cast = read('kit/plain/figures.blood');

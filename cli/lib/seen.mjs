@@ -16,6 +16,8 @@ const LAID_AS = { [LAID.SCREEN_PIPELINE]: 'what a monitor shows', [LAID.DECAL_PI
 export const CREW = 500, CUT_FIGURES = 410;
 /** Where the pipelines of cut-out pictures begin (cut.blood, season.blood), 20 numbers each, and how much higher those with painted light are. */
 export const CUTS = { CUT: 340, CUT_BOTH: 360, LEAVES: 460 }, OWN_LIGHT = 90000;
+/** The buffer with what every step of a picture knows, and where in it, in numbers, stand the seconds, the wind and the eye (frame.wgsl). */
+export const FRAME = 2, IN_FRAME = { more: 44, wind: 336, eye: 340 };
 const loose = (id) => Object.values(CUTS).some((n) => id % OWN_LIGHT >= n && id % OWN_LIGHT < n + 20);
 /** In the last number of a thing: it opens where it stands before Picture.see. */
 export const OPENS = 64;
@@ -24,6 +26,7 @@ export const WIDE = 320, HIGH = 180;
 /** So many dots wide is the screen whose leaves are seen. */
 const SCREEN = 1280;
 import { covers } from './leaves.mjs';
+import { markOf, swaying } from './wind.mjs';
 
 /** Keeps the buffers that matter, and what the last picture drew. Hand over every stream, in order. */
 export class Reader {
@@ -61,12 +64,19 @@ export class Reader {
   placed(nameOf) {
     const bytes = this.buffers.get(THINGS), all = [];
     if (!bytes) return all;
-    const f = new Float32Array(bytes.buffer);
+    const f = new Float32Array(bytes.buffer), air = this.air();
     for (const d of this.draws) for (let i = 0; i < d.many; i++) {
       const o = (d.first + i) * THING;
-      all.push({ draw: d, name: nameOf(d.corners), rows: f.subarray(o, o + 12), from: [f[o + 3], f[o + 7], f[o + 11]], opens: (f[o + 19] & OPENS) !== 0, year: d.loose ? ((f[o + 18] >>> 12) / 4096 + 0.5) % 1 : 0 });
+      all.push({ draw: d, name: nameOf(d.corners), rows: f.subarray(o, o + 12), from: [f[o + 3], f[o + 7], f[o + 11]], opens: (f[o + 19] & OPENS) !== 0, sway: swaying(air, [f[o + 3], f[o + 7], f[o + 11]], f[o + 19]), year: d.loose ? ((f[o + 18] >>> 12) / 4096 + 0.5) % 1 : 0 });
     }
     return all;
+  }
+  /** The wind of the last picture. */
+  air() {
+    const bytes = this.buffers.get(FRAME), { more, wind, eye } = IN_FRAME;
+    if (!bytes || bytes.length < (eye + 4) * 4) return null;
+    const f = new Float32Array(bytes.buffer);
+    return { way: [f[wind], f[wind + 1]], strong: f[wind + 2], gusts: f[wind + 3], eye: [f[eye], f[eye + 2]], seconds: f[more + 3] };
   }
   mesh(d) {
     if (d.mesh) return d.mesh;
@@ -159,10 +169,12 @@ export function paint(reader, one, v, put) {
   const holes = one.holes ?? null, cut = holes && !holes.turn ? reader.buffers?.get(one.draw.cuts) : undefined, there = cut && new Float32Array(cut.buffer);
   const { corners, indices } = reader.mesh(one.draw), { rows: r, draw } = one, many = corners.length / CORNER | 0, { ahead: h, right: g, up: u, fx, near, wide, high } = v;
   if (room.length < many * 3) room = new Float32Array(many * 4);
-  const c = room;
+  const c = room, go = [0, 0, 0], sway = one.sway;
   for (let k = 0; k < many; k++) {
     const x = corners[k * CORNER], y = corners[k * CORNER + 1], z = corners[k * CORNER + 2];
-    const a = r[0] * x + r[1] * y + r[2] * z + r[3], b = r[4] * x + r[5] * y + r[6] * z + r[7], d = r[8] * x + r[9] * y + r[10] * z + r[11];
+    let a = r[0] * x + r[1] * y + r[2] * z + r[3], b = r[4] * x + r[5] * y + r[6] * z + r[7], d = r[8] * x + r[9] * y + r[10] * z + r[11];
+    const mark = sway ? markOf(corners[k * CORNER + 7], corners[k * CORNER + 12]) : 0;
+    if (mark) { sway(x, y, z, b - r[7], mark, go); a += go[0]; b += go[1]; d += go[2]; }
     c[k * 3] = a * g[0] + b * g[1] + d * g[2]; c[k * 3 + 1] = a * u[0] + b * u[1] + d * u[2]; c[k * 3 + 2] = a * h[0] + b * h[1] + d * h[2];
   }
   const cx = wide / 2, cy = high / 2;
