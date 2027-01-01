@@ -85,7 +85,7 @@ pub fn record(mut hits: Map<str, u64>, move lane: str) {
 
 ### 4. Methods are `Type.name(x: Type, ...)`; traits use `impl Trait for Type`; `self` is reserved
 
-There is no inherent `impl Type { fn ...(&self) }` block. Free methods take the type first (`Type.method`). Trait implementations use `impl Trait for Type` with `Self`.
+There is no inherent `impl Type { fn ...(&self) }` block. Free methods take the type first (`Type.method`). Trait implementations use `impl Trait for Type` with `Self`, without `pub` or `priv` before `impl` or its `fn`.
 
 Write:
 ```blood ok

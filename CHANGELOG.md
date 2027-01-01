@@ -10,7 +10,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Breaks
 
-- **Blood 0.0.29 instead of 0.0.26.** Run `orc doctor --install` once, then `orc upgrade --yes` in the game's folder: it changes `workspace.blood` and `package.lock` by itself. TRAPS
+- **Blood 0.0.29 instead of 0.0.26.** Run `orc doctor --install` once, then `orc upgrade --yes` in the game's folder: it changes `workspace.blood` and `package.lock` by itself. Most games need nothing else. In `game/`, change only what is there of these:
+  - `pub impl` and `priv impl` are refused, and so is `pub fn` inside an `impl`. Write `impl` and `fn` alone. `priv impl` stays only where the trait or the type is `priv` itself.
+  - `Vec.filled(n, x)` in a function of your own for any type `T` needs to know that `T` can be copied: write `<T: std.Clone>`. With a type that has a name nothing changes.
+  - Did you call `blood` yourself in the game's folder? Blood 0.0.29 refuses a folder made for an older one. `orc blood` always takes the right one.
 
 ### New
 
