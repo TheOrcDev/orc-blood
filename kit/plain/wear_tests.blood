@@ -359,6 +359,50 @@ test "a game that doesn't say `wears` has nothing of it, whatever its picture sh
         assert !p.worn.ready && p.wrong.is_empty()
     }
 }
+/// Another place and another size for each `x`.
+priv fn ball(x: f32) -> kit.Thing { kit.Thing { shape: .Ball, at: kit.vec3(x, 1.0, 0.0), size: kit.vec3(x, 1.0, 1.0), stuff: .Stone } }
+test "what is neither old nor solid may move as it likes: nothing is worked out anew for it, and it can still grow old" {
+    let room = (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))
+    assert stood_of(ball(1.0), false, room) == stood_of(ball(3.0), false, room)
+    // old it counts, and so does a box, old or not
+    assert stood_of(ball(1.0), true, room) != stood_of(ball(3.0), true, room)
+    assert stood_of(slab(kit.UP, kit.UP, .Stone), false, room) != stood_of(slab(kit.Vec3 {}, kit.UP, .Stone), false, room)
+    // and in the picture in which it gets old it isn't taken for one that has changed its size
+    assert !runs(stood_of(ball(0.5), true, room), stood_of(ball(0.5), false, room), false)
+}
+test "a picture for a tool is finished at once, and doesn't depend on what was looked at before it" {
+    for level in 0..2u32 {
+        let (p, o) = (Painter.new(level), Painter.new(level))
+        p.prepare([])
+        o.prepare([])
+        p.stored.finish = true
+        o.stored.finish = true
+        let (here, there) = (a_picture(), a_picture())
+        for q in [0u32, 1] {
+            let things = corner_of_a_yard()
+            if q == 0 { things.push(slab(kit.vec3(2.0, 1.0, 1.0), kit.vec3(1.0, 3.0, 0.3), .Stone)) ; there.things = things } else { here.things = things }
+        }
+        here.wear = .Some(kit.worn(0.8))
+        there.wear = .Some(kit.worn(0.8))
+        here.time = 5.0
+        there.time = 1.0
+        let _ = painted(mut o, there, 640, 360)
+        for one in [0u32, 1] {
+            if one == 0 { let _ = painted(mut p, here, 640, 360) } else { let _ = painted(mut o, here, 640, 360) }
+        }
+        for made in [p.patterns_done(), o.patterns_done(), !p.stored.tiles.busy, !o.stored.tiles.busy] { assert made }
+        assert p.stored.tiles.all.any { t => t.key != 0 }
+        // the other table was longer once, and what was there has to be 0 now
+        assert o.stored.sent.len() >= p.stored.sent.len()
+        for k in 0..o.stored.sent.len() { assert o.stored.sent[k] == if k < p.stored.sent.len() { p.stored.sent[k] } else { 0 } }
+        assert p.worn.sent == o.worn.sent
+        // the same moment once more: nothing is left to be drawn into the store
+        let table = p.stored.sent.clone()
+        let tiles = [t.made for t in p.stored.tiles.all]
+        let _ = painted(mut p, here, 640, 360)
+        assert p.stored.sent == table && [t.made for t in p.stored.tiles.all] == tiles && p.wrong.is_empty()
+    }
+}
 test "a game that doesn't say `wears` draws the same pictures, byte for byte, whatever its things say of wear" {
     for level in 0..3u32 {
         let (p, o, nobody, no_one) = (Painter.new(level), Painter.new(level), Nobody {}, Nobody {})

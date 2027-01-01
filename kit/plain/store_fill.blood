@@ -47,6 +47,10 @@ struct Stored {
     seen: u64 = 0
     /// How many steps of the patterns are done.
     made: u32 = 0
+    /// A tool looks (`orc see`): it draws one picture of a moment and not many one after another, so that one has to be finished.
+    finish: bool = false
+    /// The game's time when a tool looked last.
+    looked: f32 = 0.0
 }
 fn Painter.stores(p: Painter) -> bool { p.level < 2 }
 priv fn rows_of(level: u32) -> u32 { if level == 0 { 10 } else { 34 } }
@@ -64,7 +68,8 @@ fn Painter.prepare_store(mut p: Painter) {
     for id in [FRESH_A, FRESH_B] { p.out.texture(id, TILE * 8, TILE * 8, 1, 1, .Rgba8, render.SAMPLED | render.TARGET) }
     // phones have no room for it: there the patterns themselves are looked at, and the thinnest cracks are missing
     if p.level == 1 { p.out.texture(CRACKS, 1024, 1024, 1, 11, .Rgba8, render.SAMPLED | render.TARGET) }
-    p.out.buffer(FILLS, FILLS_AT_ONCE * FILL_BYTES.to_u64(), render.VERTEX)
+    // room for all tiles, 61 KB at most: a tool has them drawn in one picture, and the card writes a picture's buffers before its first pass
+    p.out.buffer(FILLS, many * FILL_BYTES.to_u64(), render.VERTEX)
     let kinds: Vec<render.Binding> = [.Uniform, .Storage, .TextureArray, .Sampler]
     if p.level == 1 { kinds.push(.Texture) }
     p.out.layout(FILL_LAYOUT, kinds)
@@ -82,6 +87,19 @@ fn Painter.prepare_store(mut p: Painter) {
         p.out.shader(KEEP_SHADERS + n, WEAR_KEEP_WGSL.replace("const LOOKS = 1;", "const LOOKS = ${looks};").replace("const TINT = false;", "const TINT = ${word};").replace("const HIGH = 21.0;", "const HIGH = ${rows_of(p.level)}.0;"))
         p.out.pipeline(KEEP_PIPELINES + n, render.Pipeline { shader: KEEP_SHADERS + n, layouts: [FINISH_LAYOUT], slots: fill_slot([(11, 96, .F32x4)]), targets: [.Rgba8], cull: 0 })
     }
+}
+/// A tool may go to quite another moment. Then nothing of the last one counts, or a picture would depend on those that were looked at before it.
+fn Painter.look_afresh(mut p: Painter, time: f32) {
+    if !p.stored.finish { return }
+    if !((time - p.stored.looked).abs() < 0.15) {
+        p.worn.stood.clear()
+        p.worn.plain.clear()
+        p.stored.sheets.clear()
+        p.stored.slots = Slots {}
+        p.stored.tiles = Tiles.new(p.stored.tiles.all.len())
+        p.stored.seen = 0
+    }
+    p.stored.looked = time
 }
 /// In steps of 5 mm.
 priv fn rounded(numbers: [f32]) -> Vec<f32> { [(v * 200.0).round() for v in numbers] }
@@ -124,6 +142,11 @@ fn watches(eye: kit.Vec3, screens: [OtherView], walls: [OtherView]) -> Vec<Watch
 /// Before the first pass that shows things. `high`: how many pixels high the picture is. `others`: who else looks.
 fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u32, others: [Watch]) {
     if !p.stores() { return }
+    let whole = p.stored.finish
+    if whole {
+        while p.stored.made < SOFT_STEPS { p.soft_patterns() }
+        while !p.patterns_done() { p.sharp_patterns() }
+    }
     if p.stored.made < SOFT_STEPS { return p.soft_patterns() }
     let early = !p.patterns_done()
     let c = picture.camera
@@ -143,7 +166,8 @@ fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u
     let wants = choose_for(sheets, all, p.stored.tiles.room())
     // somebody who walks wants a few new tiles all the time: then the patterns have every other picture, or they would never be done
     let strip = early && p.stored.made > SOFT_STEPS && p.stored.tiles.now % 2 == 0
-    let fills = p.stored.tiles.step(wants, sheets, sunny, if strip { 0 } else { fills_of(p.level) }, ANEW)
+    let tiles = p.stored.tiles.all.len()
+    let fills = p.stored.tiles.step(wants, sheets, sunny, if whole { tiles } else if strip { 0 } else { fills_of(p.level) }, if whole { tiles } else { ANEW })
     p.send_table(p.stored.tiles.table(sheets, p.stored.entries))
     // either tiles or a strip of the patterns, never both in one picture
     if fills.is_empty() { if early { p.sharp_patterns() } ; return }

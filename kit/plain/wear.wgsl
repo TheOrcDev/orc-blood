@@ -415,7 +415,9 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
     c.color = mix(c.color, mix(vec3f(0.045, 0.060, 0.018), vec3f(0.14, 0.16, 0.05), f.y), moss * 0.75);
     c.high += moss * (0.003 + 0.007 * f.x);
     // hands: at the height of one, at an edge that one takes hold of; feet: in the middle of the way
-    let hand = steep * exp(-pow((climb - 1.12) / 0.30, 2.0)) * (0.25 + 0.75 * smoothstep(0.30, 0.02, l.edge)) * one.z * old;
+    // as a product: a card may do what it likes with pow of something below 0
+    let off = (climb - 1.12) / 0.30;
+    let hand = steep * exp(-off * off) * (0.25 + 0.75 * smoothstep(0.30, 0.02, l.edge)) * one.z * old;
     c.color *= mix(vec3f(1.0), vec3f(0.44, 0.38, 0.31), hand * smoothstep(0.34, 0.62, g.y * 0.6 + f.x * 0.4) * 0.75);
     c.rough = mix(c.rough, min(c.rough, 0.42), hand * 0.6);
     let feet = flat_up * one.z * old * (1.0 - l.seam) * smoothstep(0.36, 0.62, n.x * 0.75 + g.x * 0.25);

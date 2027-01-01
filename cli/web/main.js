@@ -1014,6 +1014,8 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
       const wantInspect = Boolean(opts?.inspect);
       if (wantInspect) game.setInspect(true);
+      // one look has to show what somebody who plays sees after a moment
+      game.finished(true);
       try {
         // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
         let drawn = host.run(game.draw(width, height, 1));
@@ -1027,6 +1029,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         const memory = { textureBytes: mem.textureBytes, screenBytes: mem.screenBytes, bufferBytes: mem.bufferBytes, wasmBytes: game.memory(), peakWaitingBytes: mem.peakWaitingBytes };
         return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, ...(wantInspect && { inspect, hasInspect: game.hasInspect() }), files: [...game.files], numbers: game.numbers(), problem: game.problem() };
       } finally {
+        game.finished(false);
         if (wantInspect) game.setInspect(false);
       }
     },
@@ -1035,6 +1038,8 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       host.enablePrices();
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
       await settle();
+      // what is steady is the picture after everything has come, and until then each one makes something new on the card
+      game.finished(true);
       host.run(game.draw(width, height, 1));
       for (let i = 0; i < 8 && await settle(); i++) host.run(game.draw(width, height, 1));
       words.show(game.words(), width, height);
@@ -1051,6 +1056,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         if (await settle()) continue;
         if (!meta.lifecycleOps.length) { stream = candidate; info = meta; break; }
       }
+      game.finished(false);
       if (!stream) throw Object.assign(new Error('this game creates or frees graphics objects in every picture, so one steady picture can\'t be replayed'), { kind: 'card', fix: 'Keep GPU buffers, textures and pipelines alive across frames instead of recreating them every draw.' });
       words.show(game.words(), width, height);
       const why = game.problem();

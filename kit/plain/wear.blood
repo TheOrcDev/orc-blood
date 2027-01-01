@@ -99,8 +99,9 @@ fn wear_of(t: kit.Thing, all: Option<kit.Wear>) -> Option<kit.Wear> {
 fn stood_of(t: kit.Thing, worn: bool, room: (kit.Vec3, kit.Vec3)) -> Stood {
     // a thing with a number that is none isn't drawn, and nobody touches it: the painter says so where it writes the things
     let good = t.at.is_finite() && t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()
-    if !good { return Stood { at: kit.Vec3 {}, half: kit.Vec3 {}, turn: kit.Turn {}, stuff: t.stuff, worn: false, solid: false } }
     let solid = match t.shape { .Box => true, .Cylinder => true, .Plane => true, _ => false }
+    // and what is neither old nor solid touches nobody: always the same answer, or each step of somebody who walks would have all of it worked out anew
+    if !good || !worn && !solid { return Stood { at: kit.Vec3 {}, half: kit.Vec3 {}, turn: kit.Turn {}, stuff: t.stuff, worn: false, solid: false } }
     let size = kit.vec3(t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
     // a model's middle is where its file has it: the box counts from there to its further side
     let half = if solid { size.times(0.5) } else { kit.vec3(room.0.x.abs().max(room.1.x.abs()), room.0.y.abs().max(room.1.y.abs()), room.0.z.abs().max(room.1.z.abs())).stretched(size) }
@@ -238,12 +239,14 @@ fn touching(all: [Stood]) -> Vec<Found> {
 /// Whether its pattern would run over it: one goes by the size, and streaks by what is upwards. A box in the store keeps what is drawn (`stand_still`), so for
 /// that only the size counts. Another thing may stand in the same place of the list: then it is made of something else or far away.
 fn runs(now: Stood, before: Stood, keeps: bool) -> bool {
-    now.stuff == before.stuff && now.at.minus(before.at).length() < 2.0 && (now.half != before.half || !keeps && tilted(now.turn, before.turn))
+    // nothing is known of how large it was while it was neither old nor solid
+    (before.worn || before.solid) && now.stuff == before.stuff && now.at.minus(before.at).length() < 2.0 && (now.half != before.half || !keeps && tilted(now.turn, before.turn))
 }
 /// Twenty numbers for each worn thing, then eight for each box that a side of it has to know of; wear_edge.wgsl says which is which.
 priv const RECORD: u64 = 20
 priv const MOST_PLACES: u64 = 2097152
 fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
+    p.look_afresh(picture.time)
     let stood: Vec<Stood> = Vec.with_capacity(picture.things.len())
     let wears: Vec<Option<kit.Wear>> = Vec.with_capacity(picture.things.len())
     let many: u64 = 0

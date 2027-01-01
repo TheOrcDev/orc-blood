@@ -182,3 +182,17 @@ test "what only a mirror or a monitor sees is wanted, too, and nobody gets less 
     // and with little room it is no more than that
     assert choose_for(sheets, [Watch { sight: from_to(kit.vec3(0.0, 1.6, 2.0), kit.vec3(0.0, 1.4, -2.0)), pixels: PIXELS }, Watch { sight: from_to(kit.vec3(0.0, 1.6, -2.0), kit.vec3(0.0, 1.4, 2.0)), pixels: PIXELS }], 140).len() <= 140
 }
+
+test "with leave to draw as many as there are, all that is wanted is there after one picture" {
+    let sheets = a_room()
+    let t = Tiles.new(544)
+    let entries = lay_out(mut sheets, 544)
+    let sun = kit.vec3(0.3, 0.9, 0.2).unit()
+    for to in [kit.vec3(-1.3, 1.2, -2.0), kit.vec3(0.0, 1.4, 2.0)] {
+        let wants = choose(sheets, from_to(kit.vec3(0.5, 1.6, 0.5), to), PIXELS, t.room())
+        let fills = t.step(wants, sheets, sun, 544, 544)
+        assert !t.busy && fills.len() <= wants.len()
+        for w in wants { assert t.all.any { a => a.key == w.piece.key() && a.used == t.now } }
+    }
+    assert entries > 0
+}

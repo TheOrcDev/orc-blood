@@ -53,7 +53,8 @@ fn stand_still(mut sheets: Vec<Sheet>, before: [Sheet]) {
 fn tilted(a: kit.Turn, b: kit.Turn) -> bool { a.back().apply(kit.UP).minus(b.back().apply(kit.UP)).length() > 0.0003 }
 /// How many cells lie along x, y and z.
 fn Sheet.cells(s: Sheet) -> (u64, u64, u64) { (cells_in(s.half.x, s.cell), cells_in(s.half.y, s.cell), cells_in(s.half.z, s.cell)) }
-priv fn cells_in(half: f32, cell: f32) -> u64 { std.num.max((half * 2.0 / cell - 0.0137).ceil().to_u64(), 1) }
+/// A million at most, so that three of them multiplied stay a number: what is longer than that gets wider cells in `lay_out`.
+priv fn cells_in(half: f32, cell: f32) -> u64 { (half * 2.0 / cell - 0.0137).ceil().clamp(1.0, 1000000.0).to_u64() }
 /// Two that say how many, then all cells of its six sides.
 fn Sheet.entries(s: Sheet) -> u64 { let (x, y, z) = s.cells() ; 2 + 2 * (x * y + y * z + z * x) }
 /// How many cells a side has along its two ways, and where its part begins. The sides as in `side_lists`: across x, y and z, then the far ones.
@@ -204,7 +205,9 @@ fn Tiles.step(mut t: Tiles, wants: [Want], sheets: [Sheet], sun: kit.Vec3, most:
     for n in 0..wants.len() { if place.lookup(wants[n].piece.key()) is .Some(at) { t.all[at].used = t.now } else { missing.push(n) } }
     let fills: Vec<Fill> = []
     let covers: Vec<(Patch, u64)> = []
+    // where all of them are drawn now nothing coarse has to stand in for them
     for n in missing {
+        if most >= t.all.len() { break }
         let w = wants[n]
         let root = std.num.max(sheets[w.sheet].root(w.piece.side), w.piece.level)
         let covered = false
