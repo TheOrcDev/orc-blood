@@ -21,6 +21,9 @@
 // A picture written into a text file as `data:image/webp;base64,...` (or png, or jpeg) is opened and searched like any other. In its letters, which are
 // only its bytes written another way, four of them write a short word by chance: so there, and only there, a private word met with four characters or
 // fewer is passed over. Only when they are a whole picture of the kind they name, with nothing behind its end. Everything else counts there, too.
+// Each file that `orc publish --one-file` writes into its page (<script type="text/plain" data-file="...">) is opened and searched as what its name says.
+// In its letters every word counts, as in any text.
+// A file that stands in a page (.html) in any other way, so that the guard can't open it, is refused.
 // A grant is for a page of ours that has to say one of those words, and never for what goes into a repo. It stands in a private file of its own,
 // ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json (chmod 600, or it is refused), and nothing uses it that doesn't name it:
 //   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
@@ -31,7 +34,7 @@
 //   { "repo": { "first": "the full hash of this repo's first commit", "README.md": ["the whole line, letter for letter"] } }
 // One of these lines, once in each version of README.md: more than one only because older versions stay in the history. A second
 // time, in another file, as a part of a longer line, in a message or a name, it is refused as everywhere.
-// It can't see what is drawn in a picture, spoken in a sound, encrypted, or written in base64 (but for such a picture). A person or an agent looks.
+// It can't see what is drawn in a picture, spoken in a sound, encrypted, or written in base64 (but for such a picture or file). A person or an agent looks.
 // Exit code: 0 clean, 1 something found, 2 it couldn't look.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -164,7 +167,7 @@ function look(where, given, isText = true, allowed = [], list = words, places = 
   const shown = same(out);
   if (shown !== text) lookOnce(where, shown, isText, allowed, list, shown === out ? still.filter(([from, to]) => alone(out, out.slice(from, to)).some(([f]) => f === from)) : [], inText);
 }
-/** `free`: the places where a private word may stand. Gives how many did. `inText`: the pictures that stand in this text, see `picturesInText`. */
+/** `free`: the places where a private word may stand. Gives how many did. `inText`: the pictures that stand in this text, see `dataInText`. */
 function lookOnce(where, given, isText, allowed, list, free, inText = []) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
   for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
@@ -369,12 +372,30 @@ function pointsOfPng(b) {
   return [];
 }
 const DATA_PICTURE = /data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/]+={0,2})/g;
-/** The pictures written into a text: `address`, all of it as it stands there, and their `bytes`. Only whole ones of the kind they name. */
-function picturesInText(text) {
-  return [...text.matchAll(DATA_PICTURE)].flatMap(([address, kind, letters]) => {
-    const bytes = Buffer.from(letters, 'base64');
-    return bytes.toString('base64') === letters && { webp: wholeWebp, png: wholePng, jpeg: wholeJpeg }[kind](bytes) ? [{ address, bytes }] : [];
-  });
+// A file as `orc publish --one-file` writes it into its page (cli/lib/onefile.mjs).
+const DATA_FILE = /<script type="text\/plain" data-file="([^"]*)"( data-packed)?>([A-Za-z0-9+/]+={0,2})(?=<\/script>)/g;
+/** What is written into a text in base64, pictures and the files of a one-file page: `address`, all of it as it stands there, and its `bytes`.
+ *  Of pictures only whole ones of the kind they name. Of a file also its `name`, and `packed` when it is a whole gzip file with nothing beside it. */
+function dataInText(text) {
+  const inside = (letters) => { const bytes = Buffer.from(letters, 'base64'); return bytes.toString('base64') === letters ? bytes : null; };
+  return [...[...text.matchAll(DATA_PICTURE)].flatMap(([address, kind, letters]) => {
+    const bytes = inside(letters);
+    return bytes && { webp: wholeWebp, png: wholePng, jpeg: wholeJpeg }[kind](bytes) ? [{ address, bytes, what: 'a picture' }] : [];
+  }), ...[...text.matchAll(DATA_FILE)].flatMap(({ 0: address, 1: name, 2: packed, 3: letters, index }) => {
+    const bytes = inside(letters);
+    return bytes ? [{ address, bytes, index, name: name.replace(/&quot;/g, '"').replace(/&amp;/g, '&'), packed: !!packed && packedOf(bytes).length > 0, what: 'a file' }] : [];
+  })];
+}
+/** Where a page has a file that `dataInText` didn't open, written another way than `orc publish` does: a browser may read it all the same. */
+function shutInPage(text, opened) {
+  const open = new Set(opened.map((p) => p.index));
+  return [...text.matchAll(/<script\b/gi)].filter((m) => {
+    if (open.has(m.index)) return false;
+    // To the first > and to the one outside of quotes: whichever a browser takes.
+    const near = text.slice(m.index, (text.indexOf('>', m.index) + 1 || text.length + 1) - 1), quoted = /<script\b(?:[^"'>]|"[^"]*"|'[^']*')*>/iy;
+    quoted.lastIndex = m.index;
+    return /data-file/i.test(near) || /data-file/i.test(quoted.exec(text)?.[0] ?? '');
+  }).map((m) => m.index);
 }
 /** One still picture and what belongs to its points, each part as long as it says, to the last byte. No camera data, notes or colour profile. */
 function wholeWebp(b) {
@@ -544,9 +565,18 @@ function lookForWords(where, bytes) {
 function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, places = undefined) {
   const asItCame = bytes;
   if (isText) {
-    const inText = picturesInText(bytes.toString('utf8'));
-    lookText(where, bytes, allowed, places, inText);
-    for (const p of inText) lookIn(`${where} (a picture in it)`, p.bytes, false, deep + 1, [], '');
+    const text = bytes.toString('utf8'), inText = dataInText(text);
+    lookText(where, bytes, allowed, places, inText.filter((p) => p.name === undefined));
+    for (const { what, bytes: b, name: called, packed } of inText) {
+      const inside = `${where} (${what} in it)`;
+      if (called === undefined || packed) lookIn(inside, b, false, deep + 1, [], '');
+      if (called === undefined) continue;
+      // And as the file that it is, by its name: a text as a text.
+      let file = b;
+      if (packed) try { file = zlib.gunzipSync(b, { maxOutputLength: UNPACKED }); } catch { continue; /* said above */ }
+      lookIn(`${inside} (unpacked)`, file, readAsText(called, file), deep + 1, [], called);
+    }
+    if (/\.html?$/i.test(name)) for (const at of shutInPage(text, inText)) say(`${where}:${text.slice(0, at).split('\n').length}`, 'a file in the page that the guard can\'t open', 'Let orc publish write it');
   } else {
     const whole = bytes, model = whole.toString('latin1', 0, 4) === 'glTF' ? modelOf(whole) : { pictures: [], numbers: [] };
     if (!model) say(where, 'a model that isn\'t built as a .glb has to be', 'Make it again');
@@ -594,6 +624,8 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
 }
 
 const isText = (name, bytes) => (TEXT.has(path.extname(name)) || BARE.has(name)) && !bytes.includes(0);
+/** What is searched as a text: also a.JSON and a.htm, which `kind` still wants in the list like any file it doesn't know. */
+const readAsText = (name, bytes) => isText(name, bytes) || (/\.htm$/i.test(name) || TEXT.has(path.extname(name).toLowerCase())) && !bytes.includes(0);
 // The notices name a file by its whole path: `banana.png` says nothing about `a.png`.
 const noticed = (tree, name) => alone(tree.notices, name).length > 0;
 // `tree`: the list and the notices that go with this file.
@@ -611,7 +643,7 @@ function kind(name, mode, tree, where, bytes) {
 function file(name, bytes, mode, tree, where = name) {
   look(`name of ${where}`, name, false);
   if (!kind(name, mode, tree, where, bytes)) return;
-  const text = isText(name, bytes), entry = tree.known[name];
+  const text = readAsText(name, bytes), entry = tree.known[name];
   // Addresses that a licence wants kept, one by one in the list.
   const kept = name === LIST ? Object.values(tree.known).flatMap((e) => e?.addresses ?? []) : entry?.addresses;
   lookIn(where, bytes, text, 0, Array.isArray(kept) ? kept : [], where, name === 'README.md' ? oneLineOf(ownLines()) : undefined);
@@ -699,7 +731,7 @@ if (has('--message')) {
     look(`name of ${name}`, name, false, [], words, placesOf(grant.names.includes(name) ? { [name]: 1 } : {}));
     if (!e.isFile()) { say(name, 'a link, or no file at all', 'Put the file itself here'); continue; }
     const bytes = fs.readFileSync(f);
-    lookIn(name, bytes, isText(name, bytes), 0, ofLicences(name) ? kept : [], name, placesOf(Object.hasOwn(grant.texts, name) ? grant.texts[name] : {}));
+    lookIn(name, bytes, readAsText(name, bytes), 0, ofLicences(name) ? kept : [], name, placesOf(Object.hasOwn(grant.texts, name) ? grant.texts[name] : {}));
   }
   what = `${all.length} built files${has('--grant') ? `, ${granted} finds covered by the grant` : ''}`;
 } else if (has('--staged')) {
