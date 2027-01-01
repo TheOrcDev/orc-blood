@@ -873,9 +873,9 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
                     if G.refracts() && thing.refract > 0.0 { bending.push((i, m.to_u32())) ; continue }
                     if p.glassy[m] { thing.opens = false }
                     // the first row is empty, for those that have none
-                    if G.harms() && harmed && rows.is_empty() { let _ = put(mut rows, [0.0; 12]) }
+                    if G.harms() && harmed && rows.is_empty() { let _ = put(mut rows, [0.0; 16]) }
                     let row = rows.len().to_u32() / HARM_BYTES
-                    let marked = G.harms() && harmed && row < MOST_HARMED && harm_bytes(mut rows, thing, p.stuffs[m])
+                    let marked = G.harms() && harmed && row < MOST_HARMED && harm_bytes(mut rows, thing, p.stuffs[m], p.harm_room.chance)
                     if G.harms() && harmed && !marked && row < MOST_HARMED { p.says("The harm of thing number $i of the picture has a number that is infinite or none at all (NaN). Something was divided by 0.") }
                     if thing_bytes_with(mut bytes, thing, picture.camera.at, if marked { row } else { 0 }, thermal) {
                         if thing.opens && focus[3] > 0.0 { opens = true }
