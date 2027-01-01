@@ -27,7 +27,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `harm.blood` | What has happened to a thing: burnt, wet, frozen | `harm: kit.Harm { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `outline.blood` | Whether a point lies inside a shape with corners | `kit.in_outline((g.hero.at.x, g.hero.at.z), SWAMP)`. A swamp, or which country on a map. |
-| `focus.blood` | Which thing the key means: looked at, in reach, nothing in between | `kit.Focus`, `kit.focus()`, `.within(wide)`, `.from_outside()`, `g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)`, `g.focus.deed(i)`, `g.focus.on()`, `meant.words(24)`, `s.all(g.things(), g.focus)` |
+| `focus.blood` | Which thing the key means: looked at, in reach, nothing in between | `kit.Focus`, `kit.focus()`, `kit.focus_within(13.0)`, `kit.focus_outside()`, `g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)`, `g.focus.deed(i)`, `g.focus.on()`, `meant.words(24)`, `s.all(g.things(), g.focus)` |
 | `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `senses.blood` | What things say of themselves to `orc sense`: name, state, what one can do | `kit.Senses`, `kit.Sensed`, `kit.sensed("cellar door", at, high)`, `.is_now("closed")`, `.can("open", USE, 1.5)` |
@@ -42,12 +42,14 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `flight.blood` | Bursts in the air, a jet with fuel, a parachute, a wingsuit and a drone | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()`, `kit.Glider`, `kit.parachute()`, `kit.wingsuit()`, `wings.step(mut hero, steer, pull, wind, level)`, `wings.step_on`, `wings.seen_turn(between)`, `kit.Drone`, `kit.drone(at)`, `eye.step(right, ahead, rise, look_x, look_y, level)`, `eye.step_on`, `eye.camera(between, 60.0)`, `eye.out_of_range` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
+| `wreck.blood` | Things that crack and break where they are struck: clay, glass, stone, wood | `let w = kit.wreck(200)`, `let vases = w.kind(vase_bits(), .File(0))`, `w.stand(vases, at, kit.Turn {}, .Floor)`, `w.strike(at, way, 40.0)`, `w.step()`, `w.news`, `p.wreck(w)`; pieces from `orc crack` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `fluid.blood` | Water, mud and streams as the rules see them | `kit.Fluid`, `kit.water_plane(0.0, current)`, `kit.water_pool(basin, surface_y)`, `kit.swamp_pool(pit, surface_y, 3.0)`, `kit.fluid_at(fluids, at)` |
 | `swim.blood` | Wade, swim, dive, climb out, sink in a bog | `kit.Swim`, `kit.swim()`, `swim.step(mut hero, want, rise, fluids, level)`, `swim.step_on(mut hero, want, rise, fluids, level, hills)`, `swim.pace()`, `swim.leap(mut hero, 0.6)` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
+| `shoulder_camera.blood` | A camera with weight over the shoulder: late, breathing, kicked by heavy blows | `kit.ShoulderCamera`, `kit.shoulder_camera(hero.at, level)`, `eye.side = -0.6`, `eye.heavy = 0.8`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)`, `eye.struck(giant.at, 1.0)`, `eye.jump_to(feet, level)`, `eye.seen(p.between, p.calm)` |
 | `dead_zone.blood` | A box in which its target moves without being followed | `kit.dead_zone(hero.at, 2.0, 1.5)`, `g.calm.step(hero.at, kit.RIGHT, kit.UP, [])`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
@@ -601,6 +603,23 @@ At an edge or a jetty up to `climb` (0.6 m) above the water, swim towards it and
 
 As when walking, the body is a ball at the feet. In a tunnel under water the head needs room of its own, and after moving somebody elsewhere start with a fresh `kit.swim()`.
 
+## A camera with weight
+
+`kit.follow` stays behind the back. `kit.ShoulderCamera` looks over the shoulder, nearer, and it weighs something. It starts late when the hero runs, swings out a little when they stop, breathes as if held by hand, and a heavy blow kicks it. Good for one hero against something great; for a fast game or one seen from above take `kit.follow`.
+
+```blood
+let eye = kit.shoulder_camera(hero.at, level)                                // in `new`
+g.eye.step(g.hero.at, i.now.look_x, i.now.look_y, g.level)              // every step, after the hero
+if g.giant.lands { g.eye.struck(g.giant.at, 1.0) }                      // 0.3 a step of the giant, 1 its great blow
+p.camera = g.eye.seen(p.between, p.calm)                                // in `draw`
+```
+
+- Kick it only where something heavy lands. If every small hit does it, none feels heavy.
+- `heavy` goes from 0 to 1. The mouse turns it at once all the same. `side = -0.6` looks over the left shoulder, `breath = 0.0` holds it still. After changing `away`, `above` or `side` at the start call `jump_to`.
+- Walk by `g.eye.yaw`. Breath and kicks are only in the picture, so the way one really looks is `g.eye.seen(1.0, true)`: take its `ray_through(0.0, 0.0, 1.0)` for a shot at the middle of the picture.
+- With `kit.Impact`, which stops time, draw `g.eye.seen(g.hit.between(p), p.calm)`. Use either its shake or this kick for one blow, not both.
+- `p.calm` leaves out breath and kicks.
+
 ## On the water
 
 `kit.boat(at, yaw, radius)` is a raft, `radius` half its width. A longer boat gets a `length` as well, and both its ends are round. The game says how high the water is where the boat is, and where it flows:
@@ -792,9 +811,9 @@ fn senses(g: Self, mut s: kit.Senses) { s.me(g.hero.at, g.eyes.yaw) ; s.all(g.th
 
 A whole small game with a door, a key under a cup and somebody who knows about it is `door-key-person`. It lies in the engine's own repository, with the skill, among its `examples`; a game doesn't bring it along.
 
-- **Which one is meant:** in reach, at most 35 degrees beside the middle of the view, nothing in between, and of those the one nearest to the middle. The chosen one stays until another is 5 degrees nearer, so the hint doesn't tremble. `kit.focus().within(kit.degrees(18.0))`, set in `start`, is stricter: take that when the game is played on a phone held upright too, for its picture shows no more to each side, and a hint shouldn't speak of somebody who isn't in it.
+- **Which one is meant:** in reach, at most 35 degrees beside the middle of the view, nothing in between, and of those the one nearest to the middle. The chosen one stays until another is 5 degrees nearer, so the hint doesn't tremble. `focus: kit.Focus = kit.focus_within(13.0)` is stricter, in degrees: take that when the game is played on a phone held upright too. Its picture shows some 18 degrees to each side, the chosen one may lie 5 further out before it's let go, and a hint shouldn't speak of somebody who isn't in the picture.
 - **Give it all walls that hide, doors too.** The solid that a thing is made of doesn't hide it. So the place of a notice is on the wall and not in it. Ground made of triangles and hills aren't looked at.
-- **Seen from outside:** `kit.focus().from_outside()` and `kit.ray(g.hero.at.plus(kit.UP.times(1.5)), kit.way_of(g.hero_yaw, 0.0))`. Then the way the hero faces counts, not the camera, and not how high or low a thing lies.
+- **Seen from outside:** `kit.focus_outside()` and `kit.ray(g.hero.at.plus(kit.UP.times(1.5)), kit.way_of(g.hero_yaw, 0.0))`. Then the way the hero faces counts, not the camera, and not how high or low a thing lies. Narrow as well: `kit.focus_within(13.0).from_outside()`, set in `start`, because a chain can't be the default of a field.
 - **Reach** is measured as one stands, from the feet to the eyes: a coin on the floor before you is near, a bell on the gallery isn't.
 - **Several verbs:** each has its own key, `.can("open", USE, 1.5).can("listen", HEAR, 1.0)`. Of two on one key the first that can be done counts.
 - **Broad things:** `.broad(1.2)`, so that somebody who looks at the corner means them too. Doors have it already.
@@ -1287,6 +1306,52 @@ for c in crates {
 - `h.hits` is for sound and dust: what struck what (`kit.HEAP_FLOOR` is the floor), where, how fast and how hard. `h.presses()` tells what weighs on what, `h.ray(from, way, most)` which part a shot meets.
 - Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
 - A slab that leans less than two degrees past its edge may fall asleep there.
+- **Small or thin things,** chips, splinters, anything under 2 cm: set `h.fine = true` right after `kit.heap(..)`, or they tremble for ever. It changes how things fall, so set it before the first step and leave it.
+- **What is no box,** a shard, a broken stone: `h.corners(part, list, 0.5)` right after `h.add(..)` names its real corners, from its middle and along its own axes, some thirty that stand out most, and how much of its box it fills. Floors, tables and walls then carry those, so it neither hovers nor sinks in, and falls over where a box would stand. Pieces meet each other as boxes all the same. `kit.wreck` does it by itself.
+
+## Things that break
+
+A vase, a pane, a rock, a door that break where they are struck. `orc crack` prepares the pieces once, from any solid `.glb`; nothing is cut while the game runs.
+
+```sh
+orc crack vase --as clay                      # assets/vase.glb -> assets/vase_bits.glb to see, game/vase_bits.blood for the rules
+orc crack pane --as glass                     # a flat rectangle of glass: 24 patterns of rays
+orc crack door --as wood --grain y            # y: its boards stand upright
+orc crack rock --as stone --pieces 24
+```
+```blood
+// in `impl kit.Game for Play`: this word, or nothing of it is loaded
+fn breaks() -> bool { true }
+// in `about`: .model("vase_bits.glb").model("pane_bits.glb"); in the struct `w: kit.Wreck`. In `start`
+let w = kit.wreck(200)                                                            // at most so many loose bodies
+let _ = w.block(kit.vec3(0.0, 0.4, 0.0), kit.vec3(0.9, 0.8, 0.6))                  // a table that pieces land on, and so every wall
+let vases = w.kind(vase_bits(), .File(0))                                         // once for each kind; 0: the first model of `about`
+let panes = w.kind(pane_bits(), .File(1))
+let _ = w.stand(vases, kit.vec3(0.0, 0.8, 0.0), kit.Turn {}, .Floor)               // as many of them as you like
+let _ = w.stand(panes, kit.vec3(1.5, 1.5, 0.0), kit.Turn {}, .Frame)
+
+// in `step`
+if struck { let ray = g.eyes.ray() ; if g.w.aim(ray.from, ray.way, 2.0) is .Some(hit) { let _ = g.w.strike(hit.at, ray.way, 40.0) } }
+g.w.step()
+for e in g.w.news { if e.what == .Break { s.play(.Break, kit.How { loud: e.much, at: .Some(e.at) }) } }
+
+// in `draw`
+p.wreck(g.w)
+```
+- **`strike(at, way, joules)`:** a tap is 2 joules, a hammer 40, a sledge 100. Weak blows leave a mark (`.Mark`) or a crack that one sees, and the next blow finds it weaker. A harder one opens the same joints and more. A piece that is loose already is pushed, and the blow goes on into what stands behind it.
+- **Each stuff breaks in its own way.** Clay: a hole at the spot, the harder the larger. Stone: it splits in two, or a crack runs across it. Wood: along its grain. Glass: a tap shows a star; from 4 joules on it goes, long shards hang in the frame, and some of them drop soon after.
+- **`strike` gives back where the blow landed.** A pane is struck in the middle of the nearest of its patterns: in one of 1 by 1.2 m mostly some 8 cm beside the place you gave, at most 16. Put the hammer, the sound and the dust there.
+- **Strike, then `step`, then read `news`,** each once in a step of the game: `news` has the blows since the last `step` and what fell in this one, each told once.
+- **What holds:** `.Floor` nothing, and the thing stands on its lowest point. `.Frame` the shards at the edge of a pane. `.Within(low, high)` all pieces that touch this box, in the thing's own space: a door's hinges.
+- **What stands can be hit as well,** by a falling rock as by a hammer. A thing with `.Floor` that stands on another one falls when that breaks. On a `w.block` it stays.
+- What comes loose together falls as one body and may break again where it lands. `news` has `.Mark`, `.Crack`, `.Chip`, `.Break` and `.Land` of the last step, with `stuff`, `at`, `much` (0 to 1) and `kg`: for sound and dust.
+- **Saves:** `g.w.save(mut s, "wreck")` in `save`, `g.w.load(s, "wreck")` in `load`, after `start` has put the things up. What lay lies there again, what flew flies on. A thing is known again by its cut and its place, so new things and another order do no harm; one that was cut anew or moved stands whole, and `w.missing` counts it. `load` is false only when the save itself is damaged. Whole things cost nothing, a broken one some 2 KB of the 200 that a save may have.
+- **Only what is closed can break.** `--close` shuts flat holes, such as an open bottom; `--thick 0.005` gives a sheet a back. A file of many solids is cut one by one, and those that touch hold together there.
+- At most 60 pieces a thing, and none ever gets smaller than it was prepared. Crumbs and dust are yours, from `news`. A thing is of one stuff: a door with iron bands is a door and bands.
+- The pieces know nothing of `kit.Solid` and the walker: he walks through what lies there. Put a solid where a whole thing stands, and take it away when it broke, `!w.whole(thing)`. A crack alone breaks nothing.
+- `w.piece(thing, piece, p.between)` says where the thing's own space went with one piece, for something that sticks to it.
+- **Shapes that the game makes itself** in place of a file: `w.kind(bits, .Own(5))`, and in `meshes` from number 5 on the whole thing, then its pieces in their order, all in the thing's own space. Fill `kit.Bits` in code for that, with `corners`, 32 of the real corners of each piece, or none and its boxes do.
+- For a new room begin a new `kit.wreck`: broken things keep their numbers for ever, and each piece in sight is drawn by itself. Some twenty broken things in one place are fine, two hundred aren't.
 
 ## Looking around during a shot
 
@@ -1532,7 +1597,7 @@ p.add(kit.Thing { shape: .Model(0), at, harm: kit.Harm { burnt: g.burnt, embers:
 - `wet` from 0 to 1 soaks into wood and hide, runs down in the grain and hangs in drops on metal and tusk; `frost` from 0 to 1 begins on edges, on tips and on what looks up. Rain that puts out a fire: `embers` down while `wet` goes up.
 - **Name the materials** of a model: wood, iron or steel, hide or leather or cord, tusk or bone or horn, reed or straw, stone or clay. Each burns in its own way. Without a name, what the file says is metal takes it as metal and all else as wood, whose grain runs upwards in the file. In a material without any picture only the names of `stuff` count (wood, metal, stone, cloth and so on); hide and tusk burn like wood there.
 - It is the look alone. Nothing spreads by itself, nothing in the game changes, and figures, glass and cutouts don't take it.
-- Its shaders are made beside the game, from the second picture on, so the game doesn't wait for them when the first thing burns. In the first second or two a thing may still be drawn unharmed; what the very first picture shows harmed is waited for. Without `harms` a game has nothing of all this to load, and a thing with `harm` is an error that says what to write. What a figure holds is drawn unharmed then, without that error.
+- Its shaders are begun with the first picture, behind the loading screen, and made beside the game, so the game doesn't wait for them when the first thing burns. In the first second or two a thing may still be drawn unharmed; what the very first picture shows harmed is waited for. Without `harms` a game has nothing of all this to load, and a thing with `harm` is an error that says what to write. What a figure holds is drawn unharmed then, without that error.
 - With `p.painted_light` it is lit like everything else. Leaves of trees with seasons don't take it.
 - One picture shows at most about 4,000 harmed parts; more than that are drawn unharmed. A model has a part for each material with pictures.
 
@@ -1568,6 +1633,24 @@ p.leaves_lie(g.seed, trees, kit.Thing { shape: .Model(LITTER), at: kit.Vec3 {} }
 
 **Old stone:** `stuff: .Limestone` with `old: true` (or `p.old()` after `p.of(.Limestone)`) is pale stone that has stood outside for long, with rain streaks, lichen, dirt in its corners and moss on what looks up. Without `old` it is the same stone, kept clean. Old limestone is worked out by the shader and asks for no picture.
 
+**Old and worn:** a room or a street looks lived in, with nothing to download:
+
+```blood
+fn wears() -> bool { true }                                    // once, in the game's `impl kit.Game`: without it a game carries nothing of this
+p.wear = .Some(kit.worn(0.6))                                  // everything that is made of a stuff: 0 new, 0.3 used, 0.6 old, 1 a ruin
+p.add(kit.Thing { .., stuff: .Brick, wear: .Some(kit.worn(0.9)) })     // one thing by itself; kit.worn(0.0) stays new in an old room
+```
+
+- Where it comes from, each 0 to 1: `kit.Wear { age: 0.7, rain: 0.8, touch: 0.3, damp: 0.6, knocks: 0.5 }`. `rain` runs down below ledges, sills and tops and brings moss, so take little of it inside; `touch` is hands and feet; `damp` climbs from the ground; `knocks` break edges and corners.
+- It follows the shape. So build it: a sill as a box that stands out of the wall, a coping on top, bolts as small cylinders on a plate. The kit sees what touches what (boxes, cylinders, planes), puts dirt in the seams, streaks below what stands out, rust round the bolts, and leaves the joints alone where a wall is made of several boxes in one plane. Edges of boxes that stand free really break away, 7.5 cm at most, and one sees what stands behind: a hollow wall needs a core. Only the picture does that: shadows and collisions stay as they are. Metal and cloth keep their outline. Each side of a thing knows of seven others at most, the largest: put twenty bolts on two plates rather than on one.
+- Each `stuff` ages in its own way: `.Brick` loses mortar and corners, `.Stone` and `.Limestone` chip, crack and grow lichen, `.Metal` and `.Rust` rust from edges, seams and bolts (with `metal: 0.0` it is painted and the paint comes off), `.Tile` cracks, `.Cloth` fades, `.Plain` is paint that flakes. `.Wood` greys and splits along its grain; it is the weakest of them and looks best at low amounts (up to about 0.4) and from some distance. Earth, sand, grass, snow and leaves don't age.
+- `.Plaster` is a wall of plaster in the thing's `color`. New it is smooth; old it comes off in plates with a thickness and shows the brick behind.
+- Things of the same size and `seed` have the same spots: give each stone and each board of a row its own `seed`.
+- Plain stone and old stone look different: plain `.Stone` has large dark cracks, and old stone is rough and has none of them, from the smallest age on. So where both stand side by side give the plain one a small age too, such as `wear: .Some(kit.worn(0.2))`, and let a wall that grows old slowly begin there and not at 0.
+- What it costs: on the low and the medium level what boxes show is drawn once and kept on the card, 32 MB at most (16 on the low level), so build rooms of boxes there. It comes in small portions: in the first second of a game old walls are soft and then get sharp. Measured on a Radeon 610M, a small card built into a desktop's processor, at 1920x1080, on a walk through an old room beside the same walk with everything new: on medium about 1.1 ms more for a picture in the middle and 4.03 ms in the worst of 2,400, on low about the same in the middle and 4.05 ms more in the worst of 1,200. Both worst ones came in the first second. Everything that isn't a box, and all of it on the high level, is worked out in each picture: on high the same walk took 31 ms more for a picture, 77 instead of 46, and the first one 173 ms more, so a card like that should stay on medium. The patterns for it take 39 MB there. No phone was measured. The processor works out what touches what, and does all of it again in each picture in which a box moves: among 500 old boxes that is nothing one would notice, among 2,000 it took a desktop's processor about 2.5 ms more than without wear. What is neither old nor a box, a cylinder or a plane moves for nothing.
+- What moves keeps its spots. What changes its size is plain until it has stayed the same for ten pictures, and on the low and the medium level so is what rolls or tumbles without being a box. What is old and harmed (`harm`) shows only the harm.
+- Not yet: glass, cutouts, figures, crowds, and models with pictures of their own stay as they are. Balls, cylinders, models and own shapes get all but the broken outline. The finest looks, such as brush strokes and the lip of each flake, are left to the high level.
+
 **A corner's own colour:** `m.painted(at, normal, kit.rgb(0x4F7233).light())` instead of `m.corner(at, normal)`; it is multiplied with the thing's `color`.
 
 **A helper for an own shape** is a `fn` beside the one that builds it, not a closure in a `let`, which cannot use the local values of the function around it: `priv fn at(first: u32, wide: u64, row: u64, col: u64) -> u32 { first + (row * wide + col).to_u32() }`, called as `m.join(at(first, wide, r, c), ..)`. More in `../docs/blood.md`, point 14.
@@ -1591,9 +1674,9 @@ Keep meshes small (65536 corners at most). In one WebAssembly run, building a mo
 - What is smooth, wet or metal keeps the usual light, and so do glass, water and sprites. Shadows, clouds and haze work as before. Lamps light painted things with their colour and shadow, but without the bright gleam on the ground below them.
 - It is off unless a game asks, and changes nothing but the picture. It has shaders of its own. A game whose first picture asks for it opens with them. If a later picture is the first to ask, or the picture of a loaded save, they are made beside the game, which can take several seconds on somebody's first visit: until all are there it goes on in the light it had, and then it changes in one picture. After that it may change from one picture to the next. `orc see` and films always show the light that was asked for. Compare both with `orc see` before you choose.
 
-**Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). It is only a picture: whoever falls in is the game's business.
+**Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). `surf: 0.35` lets waves break in the shallows and run up the beach, so many metres above `level`, and leave dark sand and lace behind; without it the shore is still. The ground has to rise gently out of the water, one metre in five to twelve: on a slope of one in eight 0.35 is nearly three metres of beach. Walls, legs and steep rocks get none. It is only a picture: whoever falls in is the game's business.
 
-Pools, `below` and `caustics` need `fn pools() -> bool { true }` in `impl kit.Game`.
+Pools, `below`, `caustics` and `surf` need `fn pools() -> bool { true }` in `impl kit.Game`.
 
 Set `below: true` to see the sea from below. Distant things fade into the water colour. Through a rippling window overhead you see the sky alone. Signs, sparks, glass and pools are drawn afterwards and keep their colours. Leave `below` off in a dry tunnel.
 

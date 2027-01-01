@@ -6,11 +6,11 @@
 export const LIGHT = 51, THINGS = 7, CORNER_BYTES = 64, THING_BYTES = 80;
 /** The commands it reads, by their names and numbers in packages/render/commands.blood (OP_BUFFER ..). */
 export const OPS = { BUFFER: 1, FREE: 2, WRITE_BUFFER: 3, PIPELINE: 11, PASS: 12, USE_PIPELINE: 13, VERTICES: 15, INDICES: 16, DRAW: 17, DRAW_INDEXED: 18 };
-/** What is laid over the picture and has no shape here: the numbers of its pipelines (screens.blood, decals.blood, signs.blood). */
-export const LAID = { SCREEN_PIPELINE: 130, DECAL_PIPELINE: 271, SIGN_PIPELINE: 244 };
+/** What is laid over the picture and has no shape here: the numbers of its pipelines (screens.blood, decals.blood, signs.blood, surf.blood). */
+export const LAID = { SCREEN_PIPELINE: 130, DECAL_PIPELINE: 271, SIGN_PIPELINE: 244, SURF: 126 };
 /** The painter's own (plain.blood), counted from PIPELINES. */
 export const PIPELINES = 30, AIR = { SMOKE: 8, SPARK: 9, SEA: 13, BEAMS_ON: 18 };
-const LAID_AS = { [LAID.SCREEN_PIPELINE]: 'what a monitor shows', [LAID.DECAL_PIPELINE]: 'marks that lie on things', [LAID.SIGN_PIPELINE]: 'signs',
+const LAID_AS = { [LAID.SCREEN_PIPELINE]: 'what a monitor shows', [LAID.DECAL_PIPELINE]: 'marks that lie on things', [LAID.SIGN_PIPELINE]: 'signs', [LAID.SURF]: 'open water',
   [PIPELINES + AIR.SMOKE]: 'smoke', [PIPELINES + AIR.SPARK]: 'fire and sparks', [PIPELINES + AIR.SEA]: 'open water', [PIPELINES + AIR.BEAMS_ON]: 'beams of light' };
 /** Where the pipelines of cut-out pictures begin (cut.blood, season.blood), 20 numbers each, and how much higher those with painted light are. */
 export const CUTS = { CUT: 340, CUT_BOTH: 360, LEAVES: 460 }, OWN_LIGHT = 90000;
@@ -199,7 +199,7 @@ export function measures(reader, thing, eye) {
   return { lo, hi };
 }
 
-/** Tells of each triangle of a part that lies over or below one of the points (x, z, from the eye), and how high it is there. */
+/** Tells of each triangle of a part that lies over or below one of the points (x, z, from the eye), how high it is there, and which corners it has. */
 function heights(reader, { rows: r, draw }, points, tell) {
   const { corners, indices } = reader.mesh(draw), at = (i) => {
     const k = (indices[i] + draw.base) * CORNER, x = corners[k], y = corners[k + 1], z = corners[k + 2];
@@ -215,13 +215,48 @@ function heights(reader, { rows: r, draw }, points, tell) {
     for (let i = 0; i < points.length; i++) {
       const [px, pz] = points[i];
       const u = ((b[0] - px) * (c[2] - pz) - (c[0] - px) * (b[2] - pz)) / area, w = ((c[0] - px) * (a[2] - pz) - (a[0] - px) * (c[2] - pz)) / area, q = 1 - u - w;
-      if (u >= 0 && w >= 0 && q >= 0) tell(i, u * a[1] + w * b[1] + q * c[1]);
+      if (u >= 0 && w >= 0 && q >= 0) tell(i, u * a[1] + w * b[1] + q * c[1], k);
     }
   }
 }
 
+/** How far up a part's corner faces, from -1 to 1, by its normal. Null when it has none. */
+function facing(r, corners, k) {
+  const n = [3, 4, 5].map((i) => corners[k + i]), turned = (a, b) => (r[a + 1] * r[b + 2] - r[a + 2] * r[b + 1]) * n[0] + (r[a + 2] * r[b] - r[a] * r[b + 2]) * n[1] + (r[a] * r[b + 1] - r[a + 1] * r[b]) * n[2];
+  // as the picture turns it: a part that is stretched or mirrored turns its normals in another way than its corners
+  const to = [turned(4, 8), turned(8, 0), turned(0, 4)], mirrored = r[0] * (r[5] * r[10] - r[6] * r[9]) - r[1] * (r[4] * r[10] - r[6] * r[8]) + r[2] * (r[4] * r[9] - r[5] * r[8]) < 0, long = Math.hypot(...to);
+  return long > 0 ? to[1] / long * (mirrored ? -1 : 1) : null;
+}
+/** The pieces of a thing, each { lo, hi } from the eye: what hangs together by its triangles, or touches. For each part of it, which piece a corner is of. So a
+ *  board high up that is drawn with a post says nothing of the post. */
+const MOST = 400;
+function pieces(reader, t) {
+  if (t.pieces) return t.pieces;
+  const all = [], root = (a) => { while (all[a].in !== a) a = all[a].in = all[all[a].in].in; return a; }, join = (a, b) => { a = root(a); b = root(b); if (a !== b) all[b].in = a; };
+  const parts = t.parts.map(({ rows: r, draw }) => {
+    const { corners, indices } = reader.mesh(draw), places = new Map(), of = new Map(), its = (i) => {
+      const k = (indices[i] + draw.base) * CORNER;
+      if (!of.has(k)) {
+        // corners at one place are one, for an edge that is hard is drawn with several
+        const key = `${corners[k]} ${corners[k + 1]} ${corners[k + 2]}`;
+        if (!places.has(key)) { const at = [0, 4, 8].map((o) => r[o] * corners[k] + r[o + 1] * corners[k + 1] + r[o + 2] * corners[k + 2] + r[o + 3]); places.set(key, all.length); all.push({ in: all.length, lo: at, hi: at }); }
+        of.set(k, places.get(key));
+      }
+      return of.get(k);
+    };
+    for (let i = draw.from; i + 2 < draw.from + draw.count; i += 3) { const a = its(i); join(a, its(i + 1)); join(a, its(i + 2)); }
+    return of;
+  });
+  const roots = () => { const by = new Map(); for (const [a, { lo, hi }] of all.entries()) { const k = root(a), b = by.get(k); if (b) for (let i = 0; i < 3; i++) { b.lo[i] = Math.min(b.lo[i], lo[i]); b.hi[i] = Math.max(b.hi[i], hi[i]); } else by.set(k, { k, lo: [...lo], hi: [...hi] }); } return by; };
+  const loose = [...roots().values()].sort((a, b) => a.lo[0] - b.lo[0]), many = loose.length > MOST;
+  for (const [n, a] of loose.entries()) for (let m = n + 1; m < loose.length && (many || loose[m].lo[0] <= a.hi[0] + 0.02); m++) { const b = loose[m]; if (many || [1, 2].every((i) => a.lo[i] <= b.hi[i] + 0.02 && b.lo[i] <= a.hi[i] + 0.02)) join(a.k, b.k); if (many) break; }
+  const by = roots();
+  return (t.pieces = parts.map((of) => (k) => by.get(root(of.get(k)))));
+}
 /** How far a thing is over what lies below it: { gap, name, k, unsure }, null when nothing does. Asked at many places of its underside, for it may stand on
- *  legs, on a slope or round a hole, and the nearest one counts. What cuts into its lower half carries it: then the gap is less than nothing. */
+ *  legs, on a slope or round a hole, and the nearest one counts. What cuts into its lower half carries it: then the gap is less than nothing. But nothing
+ *  stands on an underside, such as that of the thigh over a boot in a leap, nor on what comes from higher up and touches only its upper half, such as
+ *  the tail of a coat. A stand that is higher than the hat on it comes from below. */
 const ACROSS = 7, FEET = 64;
 export function rests(reader, pic, thing, others) {
   const { lo, hi } = measures(reader, thing, [0, 0, 0]), middle = (lo[1] + hi[1]) / 2, points = [], own = [];
@@ -241,25 +276,47 @@ export function rests(reader, pic, thing, others) {
   // of many the lowest first, and then others all over it
   const all = [...feet.values()].sort((a, b) => a[1] - b[1]), every = Math.max(1, Math.ceil(all.length / FEET));
   for (const [n, [x, y, z]] of all.entries()) if (n % every === 0) { own[points.length] = y; points.push([x, z]); }
+  // whether a piece comes from below: it has a corner under the thing, lower than it, or a side right under the place where they touch. A broad post has all its
+  // corners beside the thing
+  const beneath = new Map(), under = (t, piece, i) => {
+    if (!beneath.has(t)) {
+      const all = new Set();
+      for (const [n, part] of t.parts.entries()) { const { indices } = reader.mesh(part.draw); heights(reader, part, points, (at, y, k) => { if (y < lo[1] - 0.02) all.add(`${pieces(reader, t)[n]((indices[k] + part.draw.base) * CORNER).k} ${at}`); }); }
+      beneath.set(t, all);
+    }
+    return beneath.get(t).has(`${piece.k} ${i}`);
+  };
+  const rises = (t, piece, i) => under(t, piece, i) || cornered(t, piece), cornered = (t, piece) => piece.rises?.get(thing) ?? (piece.rises ??= new Map()).set(thing, t.parts.some(({ rows: r, draw }, n) => {
+    const { corners } = reader.mesh(draw);
+    return used(reader, draw).some((k) => {
+      const [x, y, z] = [0, 4, 8].map((o) => r[o] * corners[k] + r[o + 1] * corners[k + 1] + r[o + 2] * corners[k + 2] + r[o + 3]);
+      return y < lo[1] - 0.02 && x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && pieces(reader, t)[n](k) === piece;
+    });
+  })).get(thing);
   let best = null;
   for (const t of others) {
     const room = t.room ??= measures(reader, t, [0, 0, 0]);
     if (room.hi[0] < lo[0] || room.lo[0] > hi[0] || room.hi[2] < lo[2] || room.lo[2] > hi[2] || room.lo[1] > Math.max(middle, hi[1])) continue;
-    for (const part of t.parts) heights(reader, part, points, (i, y) => {
-      if (own[i] === undefined || y > Math.max(own[i] + 0.02, middle)) return;
-      const gap = own[i] - y;
-      if (!best || gap < best.gap) best = { gap, name: t.name, k: t.k, unsure: t.unsure };
-    });
+    for (const part of t.parts) {
+      const { rows, draw } = part, { corners, indices } = reader.mesh(draw), piece = (k) => pieces(reader, t)[t.parts.indexOf(part)]((indices[k] + draw.base) * CORNER), up = (k) => { const n = [0, 1, 2].map((i) => facing(rows, corners, (indices[k + i] + draw.base) * CORNER)); return n.includes(null) ? 1 : (n[0] + n[1] + n[2]) / 3; };
+      heights(reader, part, points, (i, y, k) => {
+        if (own[i] === undefined || y > Math.max(own[i] + 0.02, middle)) return;
+        const gap = own[i] - y;
+        if (best && gap >= best.gap || y > middle && room.hi[1] > hi[1] && piece(k).hi[1] > hi[1] && !rises(t, piece(k), i) || gap < 0.1 && room.hi[1] > middle && piece(k).hi[1] > middle && up(k) < -0.05) return;
+        best = { gap, name: t.name, k: t.k, unsure: t.unsure };
+      });
+    }
   }
   // Before it is said to hang: what carries it may be thin and stand between all those places, such as a wheel. So its own upper corners are asked, too.
   if (!best || best.gap > 0.1) for (const t of others) {
     const { room } = t, tops = [];
     if (!room || room.hi[0] < lo[0] || room.lo[0] > hi[0] || room.hi[2] < lo[2] || room.lo[2] > hi[2] || room.lo[1] > middle || room.hi[1] < lo[1] - (best?.gap ?? Infinity)) continue;
-    for (const { rows: r, draw } of t.parts) {
+    for (const [n, { rows: r, draw }] of t.parts.entries()) {
       const { corners } = reader.mesh(draw);
       for (const k of used(reader, draw)) {
         const [x, y, z] = [0, 4, 8].map((o) => r[o] * corners[k] + r[o + 1] * corners[k + 1] + r[o + 2] * corners[k + 2] + r[o + 3]);
-        if (x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && y <= middle) tops.push([x, y, z]);
+        // the lower end of what comes down from above is no top
+        if (x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && y <= middle && !(room.hi[1] > middle && (facing(r, corners, k) ?? 1) < 0.05 && pieces(reader, t)[n](k).hi[1] > middle)) tops.push([x, y, z]);
       }
     }
     tops.sort((a, b) => b[1] - a[1]).splice(256);

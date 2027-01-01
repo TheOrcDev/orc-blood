@@ -190,7 +190,7 @@ test('a sheet with one side: from behind nothing is to be seen, and that is said
   fs.writeFileSync(path.join(at, 'one.glb'), glb([{ ...block([-1, 0, 0], [1, 1, 0]), triangles: [[0, 2, 1], [0, 3, 2]] }]));
   const { json } = orc('one.glb');
   assert.ok(has(json.hints, /^the views$/, /nothing of it is to be seen from .*"back"/), JSON.stringify(json.hints));
-  assert.ok(!json.hints.some((h) => /"front"/.test(h.what)));
+  assert.ok(!(json.hints ?? []).some((h) => /"front"/.test(h.what)));
 });
 
 test('a broken engine is not the model\'s fault and no pass either', () => {
