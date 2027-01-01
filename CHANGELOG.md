@@ -19,6 +19,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `surf` on `kit.Sea`: waves break in the shallows, run up a beach and leave foam and dark sand: `p.sea = .Some(kit.Sea { level: 0.0, surf: 0.35 })`, in metres above `level`, in a game that says `fn pools() -> bool { true }`. Without `surf` the sea looks as before.
 - `orc crack NAME --as clay|stone|wood|glass` prepares the pieces of any solid model, and `kit.wreck` breaks it where it is struck: a vase, a pane in its frame, a rock, a door along its grain. Cracks show before anything breaks, pieces fall and come to rest, `news` tells what happened for sound and dust, and saves keep all of it. A game that has such things says `fn breaks() -> bool { true }` in its `impl kit.Game` (`engine/kit/README.md`, "Things that break").
 - `fine` on a `kit.Heap` brings chips, splinters and thin panes to rest. Without it nothing changes.
 - `h.corners` tells a `kit.Heap` the real corners of a piece that is no box. Floors, tables, their edges and walls then carry those: a shard neither hovers nor sinks in, and a round stone rocks to rest.
