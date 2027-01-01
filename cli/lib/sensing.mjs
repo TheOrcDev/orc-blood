@@ -259,7 +259,7 @@ export function crossing(looks, share = 0.75) {
   const tops = rough.filter((one, n) => !rough.slice(0, n).some((o) => Math.abs(o.by - one.by) < 1.5 && apart(o, one) < 0.1 + o.far * 0.03));
   let best = null;
   for (let one of tops) {
-    // finer and finer, and always the one at this place. Only the last time CLOSE is CLOSE. It never gets more looks by that: who has too few to contradict is left out
+    // finer and finer, and always the one at this place. Only the last time CLOSE is CLOSE. As a rule it gets no more looks by that, so who has too few to contradict is left out: a shortcut and no proof, for another angle may bring other looks together
     if (best && one.many <= best.many * share) break;
     for (const [fine, loose] of [[0.2, 0.15], [0.04, 0.03], [0.01, 0]]) {
       const mid = one, near = [];

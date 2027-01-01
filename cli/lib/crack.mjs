@@ -260,7 +260,10 @@ function solidPieces(net, { as, pieces: many, grain, seed }) {
   const r = dice(seed * 7919 + 17), axis = { x: 0, y: 1, z: 2 }[grain], spread = sub(net.hi, net.lo), bends = as === 'stone' || as === 'wood';
   const waves = bends ? Array.from({ length: 5 }, () => { const k = [0, 1, 2].map(() => (r() - 0.5) * 22 / net.size); return { k, f: r() * 6.283, way: [0, 1, 2].map(() => (r() - 0.5) * 0.5 / (len(k) * 5 || 1) * (as === 'wood' ? 0.25 : 1)) }; }) : [];
   // along the grain everything is squeezed, so pieces come out long; cut there, and measured here
-  const straight = (p) => { const o = [...p]; for (const w of waves) { const h = Math.sin(dot(p, w.k) + w.f); for (let k = 0; k < 3; k++) o[k] += w.way[k] * h; } if (as === 'wood') o[axis] /= Math.max(3, spread[axis] / Math.max(...spread.filter((_, k) => k !== axis)) * 5); return o; };
+  const bent = (p) => { const o = [0, 0, 0]; for (const w of waves) { const h = Math.sin(dot(p, w.k) + w.f); for (let k = 0; k < 3; k++) o[k] += w.way[k] * h; } return o; }, squeezed = as === 'wood' ? Math.max(3, spread[axis] / Math.max(...spread.filter((_, k) => k !== axis)) * 5) : 1;
+  const straight = (p) => { const o = bent(p).map((x, k) => x + p[k]); o[axis] /= squeezed; return o; };
+  // the way back to the real place: what the waves add is small and gentle, so taking it off again and again closes in on it
+  const back = (q) => { const o = [...q]; o[axis] *= squeezed; let p = o; for (let i = 0; i < 40; i++) p = sub(o, bent(p)); return p; };
   const order = [0, 1, 2].sort((a, b) => spread[a] - spread[b]), flat = spread[order[0]] < 0.2 * spread[order[1]] ? { axis: order[0], mid: (net.lo[order[0]] + net.hi[order[0]]) / 2 } : null;
   const q = net.at.map(straight), seeds = seedsOf(q, net.tris, many, r, as === 'stone', flat), cells = [], solids = solidsOf(net);
   for (let i = 0; i < seeds.length; i++) for (const [solid, own] of solids.entries()) {
@@ -276,11 +279,11 @@ function solidPieces(net, { as, pieces: many, grain, seed }) {
     }
     for (const tris of piece.tris.length ? apart(piece.tris) : []) cells.push({ cell: i, solid, at: piece.at, q: piece.q, tris });
   }
-  return meeting(cells, net.size);
+  return meeting(cells, net.size, back);
 }
 /** Neighbours get the same corners. Each piece came to its places by its own way: where a cut is bent they differ by up to a tenth of a millimetre, and often one has a
  *  corner where the other's edge runs on. Both are pinholes between pieces that still sit together. In `q`, where every cut is straight, they do agree: so that decides. */
-function meeting(cells, size) {
+function meeting(cells, size, back) {
   const close = size * 1e-7, wide = size / 32, spots = [], fine = new Map(), coarse = new Map(), into = (map, k, i) => { const l = map.get(k); if (l) l.push(i); else map.set(k, [i]); };
   const spotOf = (q, at, solid) => {
     const c = q.map((x) => Math.round(x / close / 4));
@@ -330,19 +333,58 @@ function meeting(cells, size) {
         if (l.length === 3) out.push({ ...t, v: l.map((e) => e.v), n: l.map((e) => e.n), uv: l.map((e) => e.uv) });
       }
     }
-    // each broken face once more as a whole: by now its rim is the same from both sides, so its triangles are, too, and neither pokes through the other
-    const faces = new Map(), kept = [];
-    for (const t of out) if (t.cut >= 0) { if (!faces.has(t.cut)) faces.set(t.cut, []); faces.get(t.cut).push(t.v); } else kept.push(t);
-    for (const [cut, list] of faces) {
+    c.tris = out;
+  }
+  // Where two broken faces meet they have far more corners than their bend needs, and every one of them makes a sliver of a triangle that stands across its face: a pixel that
+  // is lit from anywhere. Only those stay without which the rim would move by more than `bend`; for all cells at once, so they still fit.
+  const bend = size * 4e-4, beside = new Map(), fixed = new Set();
+  // the net rim of some triangles, as steps: what goes there and back again is none, and so triangles without a surface don't count
+  const rimOf = (list, now = (x) => x) => {
+    const sum = new Map(), steps = [];
+    for (const v of list) for (let k = 0; k < 3; k++) { const a = now(v[k]), b = now(v[(k + 1) % 3]), e = a < b ? `${a},${b}` : `${b},${a}`; if (a !== b) sum.set(e, (sum.get(e) ?? 0) + (a < b ? 1 : -1)); }
+    for (const [e, many] of sum) { const [a, b] = e.split(',').map(Number); for (let k = 0; k < Math.abs(many); k++) steps.push(many > 0 ? [a, b] : [b, a]); }
+    return steps;
+  };
+  for (const c of cells) {
+    c.faces = new Map();
+    for (const { v, cut } of c.tris) if (cut >= 0) { if (!c.faces.has(cut)) c.faces.set(cut, []); c.faces.get(cut).push(v); } else for (const x of v) fixed.add(x);
+    for (const list of c.faces.values()) for (const [a, b] of rimOf(list)) for (const [x, y] of [[a, b], [b, a]]) { if (!beside.has(x)) beside.set(x, new Set()); beside.get(x).add(y); }
+  }
+  const ends = (x) => fixed.has(x) || beside.get(x).size !== 2, goes = new Map(), walkedOn = new Set();
+  const off = (x, a, b) => { const way = sub(at[b], at[a]), long = dot(way, way), share = long > 0 ? Math.min(1, Math.max(0, dot(sub(at[x], at[a]), way) / long)) : 0; return len(sub(sub(at[x], at[a]), way.map((e) => e * share))); };
+  const thin = (l, from, to) => {
+    let far = 0, pick = -1;
+    for (let k = from + 1; k < to; k++) { const d = off(l[k], l[from], l[to]); if (d > far) { far = d; pick = k; } }
+    if (far > bend) { thin(l, from, pick); thin(l, pick, to); return; }
+    for (let k = from + 1; k < to; k++) goes.set(l[k], len(sub(at[l[k]], at[l[from]])) <= len(sub(at[l[k]], at[l[to]])) ? l[from] : l[to]);
+  };
+  for (const [x, near] of beside) if (ends(x)) for (const y of near) {
+    if (ends(y) || walkedOn.has(y)) continue;
+    const l = [x, y];
+    while (!ends(l.at(-1))) { walkedOn.add(l.at(-1)); l.push([...beside.get(l.at(-1))].find((e) => e !== l.at(-2))); }
+    if (l.at(-1) === x) continue;
+    // one gentle wave from end to end: until here each corner was bent by the way on which its piece came to it, and they jumped by millimetres from one to the next
+    const [from, to] = [x, l.at(-1)], way = sub(spots[to].q, spots[from].q), wave = l.map((e) => back(spots[e].q)), [a, b] = [sub(at[from], wave[0]), sub(at[to], wave.at(-1))];
+    for (let k = 1; k < l.length - 1; k++) at[l[k]] = [0, 1, 2].map((e) => wave[k][e] + mixed(a, b, dot(sub(spots[l[k]].q, spots[from].q), way) / dot(way, way))[e]);
+    thin(l, 0, l.length - 1);
+  }
+  for (const c of cells) {
+    // each broken face once more as a whole, from its rim: that is the same from both sides, so its triangles are, too, and neither pokes through the other
+    const kept = c.tris.filter((t) => !(t.cut >= 0));
+    for (const [cut, list] of c.faces) {
       let up = [0, 0, 0];
       for (const [x, y, z] of list) { const n = cross(sub(spots[y].q, spots[x].q), sub(spots[z].q, spots[x].q)); up = up.map((e, k) => e + n[k]); }
       up = unit(up);
-      const u = unit(cross(Math.abs(up[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], up)), w = cross(up, u);
-      kept.push(...brokenFace(plump(list, (i) => [dot(spots[i].q, u), dot(spots[i].q, w)]), at, cut));
+      const u = unit(cross(Math.abs(up[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], up)), w = cross(up, u), flat = (i) => [dot(spots[i].q, u), dot(spots[i].q, w)], steps = rimOf(list, (x) => goes.get(x) ?? x);
+      if (!steps.length) continue;
+      const rings = loopsOf(steps);
+      if (!rings) throw no('a broken face doesn\'t close', 'Take another --seed.');
+      kept.push(...brokenFace(covered(rings, flat), at, cut));
     }
     c.tris = kept;
     c.at = at;
     delete c.q;
+    delete c.faces;
   }
   return cells.filter((c) => c.tris.length);
 }

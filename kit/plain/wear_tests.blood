@@ -370,6 +370,21 @@ test "what is neither old nor solid may move as it likes: nothing is worked out 
     // and in the picture in which it gets old it isn't taken for one that has changed its size
     assert !runs(stood_of(ball(0.5), true, room), stood_of(ball(0.5), false, room), false)
 }
+test "on every level an old box stands in the depth before the light, with its broken edges, and is lit only there" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let made = read(p.out.bytes())
+        p.out.clear()
+        let q = a_picture()
+        q.things = corner_of_a_yard()
+        q.wear = .Some(kit.worn(0.8))
+        // what draws old things is made in the first picture that has one
+        let all = painted(mut p, q, 640, 360)
+        let first = before_the_light(made, all)
+        assert first.contains(WORN + worn_pass(FORM)) && !first.contains(WORN + worn_pass(THING)) && p.wrong.is_empty()
+    }
+}
 test "a picture for a tool is finished at once, and doesn't depend on what was looked at before it" {
     for level in 0..2u32 {
         let (p, o) = (Painter.new(level), Painter.new(level))

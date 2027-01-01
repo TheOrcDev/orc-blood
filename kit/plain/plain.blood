@@ -265,14 +265,15 @@ fn Painter.light_pipelines(mut p: Painter) {
     p.shader(SHADERS + THING, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${p.thing_text()}")
     p.shader(PAINTED_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${painted_shader()}")
     let (corner, thing) = (corner_slot(), thing_slot())
-    // where a pass before it has made the depth, only what is really seen is lit
-    let before = p.seen.is_some()
+    // a pass before it has made the depth, so only what is really seen is lit
     p.cut_pipelines(corner, thing)
-    p.side_pipelines(THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
-    p.pipeline(PAINTED, render.Pipeline { shader: PAINTED_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before })
+    p.side_pipelines(THING, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.GreaterEqual), depth_write: false })
+    p.pipeline(PAINTED, render.Pipeline { shader: PAINTED_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.GreaterEqual), depth_write: false })
     p.side_pipelines(THING_ALONE, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) })
     p.side_pipelines(GLASS, render.Pipeline { shader: SHADERS + THING, layouts: [FRAME_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1 })
 }
+/// What the pass for the depth before the light paints besides: the directions of the surfaces, which only the corners read.
+fn Painter.form_targets(p: Painter) -> Vec<render.Format> { if p.seen.is_some() { [.Rgba16Float] } else { [] } }
 /// What stays the same from picture to picture.
 fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     let level = p.level
@@ -304,18 +305,15 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     }
     p.light_pipelines()
     let (corner, thing) = (corner_slot(), thing_slot())
-    let before = p.seen.is_some()
-    if before {
-        let form = render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: [.Rgba16Float], depth: .Some(.Greater) }
-        p.out.shader(OPEN_SHADER, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}${open_form()}")
-        p.out.pipeline(PIPELINES + FORM, form)
-        form.shader = OPEN_SHADER
-        p.out.pipeline(OPEN_FORM, form)
-        form.cull = 0
-        p.out.pipeline(OPEN_BOTH, form)
-        form.shader = SHADERS + FORM
-        p.out.pipeline(BOTH + FORM, form)
-    }
+    let form = render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: p.form_targets(), depth: .Some(.Greater) }
+    p.out.shader(OPEN_SHADER, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}${open_form()}")
+    p.out.pipeline(PIPELINES + FORM, form)
+    form.shader = OPEN_SHADER
+    p.out.pipeline(OPEN_FORM, form)
+    form.cull = 0
+    p.out.pipeline(OPEN_BOTH, form)
+    form.shader = SHADERS + FORM
+    p.out.pipeline(BOTH + FORM, form)
     p.out.pipeline(PIPELINES + SKY, render.Pipeline { shader: SHADERS + SKY, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], depth: .Some(.Equal), depth_write: false, cull: 0 })
     p.out.pipeline(PIPELINES + SHADE, render.Pipeline { shader: SHADERS + SHADE, layouts: [FRAME_LAYOUT, p.light.cast_layout()], slots: [corner.clone(), thing.clone()], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + LAMP_SHADE, render.Pipeline { shader: SHADERS + LAMP_SHADE, layouts: [FRAME_LAYOUT, FRAME_LAYOUT], slots: [corner, thing], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
@@ -1022,13 +1020,14 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
 
     if G.wears() && any_worn { p.fill_store(picture, aspect, inner.1, watches(picture.camera.at, screens.1, walls.1)) }
     let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
+    let ways: Vec<render.ColorTarget> = if p.seen.is_some() { [render.ColorTarget { texture: NORMALS, clear: black }] } else { [] }
+    p.out.pass(1, ways, .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))
+    p.out.use_group(0, FRAME_GROUP)
+    if !shown.is_empty() { p.out.vertices(1, THINGS, 0) }
+    if G.wears() { p.form_worn(shown) } else { p.draw_things(shown, FORM) }
+    others.form(camera, mut p)
+    p.out.end_pass()
     if p.seen is .Some(o) {
-        p.out.pass(1, [render.ColorTarget { texture: NORMALS, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))
-        p.out.use_group(0, FRAME_GROUP)
-        if !shown.is_empty() { p.out.vertices(1, THINGS, 0) }
-        if G.wears() { p.form_worn(shown) } else { p.draw_things(shown, FORM) }
-        others.form(camera, mut p)
-        p.out.end_pass()
         let c = picture.camera
         let edge = (c.lens * 0.5).tan()
         let looks = lens.View { right: r3(c.right().times(edge * width.to_f32() / height.to_f32())), up: r3(c.up.times(edge)), ahead: r3(c.ahead), near: c.near }
@@ -1050,7 +1049,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     if G.wall_mirrors() { for v in walls.1 { paint_view<G, O>(mut p, others, v, sky) } }
     if mirrors { paint_mirror<G, O>(mut p, others, picture, frame.view_of(), in_floor, aspect, floor, sky) }
 
-    p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
+    p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH }))
     p.out.use_group(0, FRAME_GROUP)
     p.out.use_group(1, p.light.group())
     if !shown.is_empty() {

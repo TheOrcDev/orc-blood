@@ -769,3 +769,22 @@ test('16. A whole thing shows none of its broken faces: nothing of raw wood in t
     }
   }
 });
+
+test('17. No thin triangle stands across a broken face, or single pixels along every rim would be lit from anywhere', () => {
+  for (const [as, sub] of [['stone', 6], ['stone', 1], ['wood', 6], ['wood', 1]]) {
+    const size = as === 'wood' ? [0.9, 2, 0.05] : [0.6, 0.5, 0.7], { json, bin } = parseGlb(cracked(buildGlb({ meshes: [makeBox('thing', 0, 0, 0, ...size, { sub })], nodes: [{ name: 'thing', mesh: 0 }] }), { as, pieces: 22 }).glb);
+    let across = 0, outside = 0;
+    for (const node of json.nodes) if (/^bit\./.test(node.name)) for (const part of json.meshes[node.mesh].primitives) {
+      const at = readAccessor(json, bin, part.attributes.POSITION), ways = readAccessor(json, bin, part.attributes.NORMAL), order = readAccessor(json, bin, part.indices), three = (l, i) => [l[3 * i], l[3 * i + 1], l[3 * i + 2]];
+      for (let i = 0; i < at.length; i++) outside = Math.max(outside, Math.abs(at[i]) - size[i % 3] / 2);
+      if (part.material < json.materials.length - 3) continue;
+      for (let i = 0; i < order.length; i += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => three(at, order[i + k])), way = [0, 1, 2].map((k) => three(ways, order[i])[k] + three(ways, order[i + 1])[k] + three(ways, order[i + 2])[k]), [u, v] = [b.map((x, k) => x - a[k]), c.map((x, k) => x - a[k])];
+        const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], long = Math.max(Math.hypot(...u), Math.hypot(...v), Math.hypot(...c.map((x, k) => x - b[k])));
+        if (Math.hypot(...n) / long > 1e-5 && (n[0] * way[0] + n[1] * way[1] + n[2] * way[2]) / Math.hypot(...n) / Math.hypot(...way) < 0.5) across += long;
+      }
+    }
+    assert.ok(across < 0.5, `${as}, ${sub}: ${across.toFixed(2)} metres of thin triangles stand across their face`);
+    assert.ok(outside < 1e-4, `${as}, ${sub}: a corner lies ${(outside * 1000).toFixed(2)} mm outside of the thing`);
+  }
+});

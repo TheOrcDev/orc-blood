@@ -414,15 +414,13 @@ fn Painter.resized(mut p: Painter, texture: u32, layer: u32, out_of: u32, mip: u
 fn Painter.worn_pipelines(mut p: Painter) {
     p.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL${if p.level == 2 { WEAR_WGSL.clone() } else { WEAR_WGSL.replace("const FINE = true;", "const FINE = false;") }}${worn_shader()}")
     if p.stores() { p.shader(READ_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL$WEAR_READ_WGSL${worn_shader().replace("else if (!painted_on && frame.right.w > 0.0 && !matt)", "else if (is_kept) { n = normalize(n - kept_lean); } else if (!painted_on && frame.right.w > 0.0 && !matt)")}") }
-    if p.seen.is_some() {
-        p.shader(WEAR_FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$WEAR_EDGE_WGSL$BROKEN_OFF${worn_form()}")
-        let spec = render.Pipeline { shader: WEAR_FORM, layouts: [WEAR_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(.Greater) }
-        p.pipeline(WORN + worn_pass(FORM), spec)
-        spec.cull = 0
-        p.pipeline(WORN_BOTH + worn_pass(FORM), spec)
-    }
-    let before = p.seen.is_some()
-    for (pass, equal) in [(THING, before), (THING_ALONE, false)] {
+    // on every level what is solid stands in the depth before the light, and the light asks for the same depth there
+    p.shader(WEAR_FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$WEAR_EDGE_WGSL$BROKEN_OFF${worn_form()}")
+    let spec = render.Pipeline { shader: WEAR_FORM, layouts: [WEAR_LAYOUT], slots: [corner_slot(), thing_slot()], targets: p.form_targets(), depth: .Some(.Greater) }
+    p.pipeline(WORN + worn_pass(FORM), spec)
+    spec.cull = 0
+    p.pipeline(WORN_BOTH + worn_pass(FORM), spec)
+    for (pass, equal) in [(THING, true), (THING_ALONE, false)] {
         let spec = render.Pipeline { shader: WEAR_SHADER, layouts: [WEAR_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth: .Some(if equal { .GreaterEqual } else { .Greater }), depth_write: !equal }
         p.pipeline(WORN + worn_pass(pass), spec)
         if p.stores() {

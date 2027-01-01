@@ -12,6 +12,18 @@ priv fn both_boxes() -> kit.Picture {
     q.add(harmed_box(kit.vec3(1.0, 0.0, 0.0)))
     q
 }
+test "what is burnt is in the depth before the light on every level, and its light leaves that depth as it is" {
+    for level in 0..3u32 {
+        let p = ready_for_harm(level)
+        let made = read(p.out.bytes())
+        let all = painted(mut p, both_boxes(), 640, 360)
+        assert before_the_light(made, all).contains(PIPELINES + FORM) && p.wrong.is_empty()
+        // number, shader, whether there is depth, how it is compared, whether it is written
+        let light = [w.clone() for w in of(all, OP_PIPELINE) if w[0] == HARM_PIPELINES]
+        assert light.len() == 1 && light[0][2] == 1 && light[0][4] == 0
+        assert ([c.words[0] for c in all if c.code == OP_USE_PIPELINE]).contains(HARM_PIPELINES)
+    }
+}
 test "each place of the shader that harm changes is there exactly once" {
     for (at, _) in HARM_CHANGES { assert THING_WGSL.split(at).len() == 2 }
     let code = harm_shader()

@@ -195,3 +195,21 @@ test "the top of an arm has the colour that front and back show by its outline, 
     let it = told_by(sides, at3(0.86, 1.52, 0.0), at3(0.15, 0.989, 0.0), true).hue
     assert it.distance(arm) < 0.02
 }
+test "the edge of a jaw climbs to both sides, and the chin in the middle and the neck behind stay" {
+    let r = Room.empty(at3(-0.14, 1.5, -0.16), at3(0.14, 1.9, 0.16), 0.01)
+    for o in 0..r.v.len() { let p = r.spot(o % r.nx, o / r.nx % r.ny, o / (r.nx * r.ny)) ; r.v[o] = high(high(p.x.abs() - 0.10, p.z.abs() - 0.12), 1.60 - p.y) }
+    jawed(mut r, 0.10, 1.60, 0.10, 0.04, -0.03, 0.01)
+    assert r.at(at3(0.0, 1.62, 0.10)) < 0.0
+    assert r.at(at3(0.09, 1.62, 0.10)) > 0.0 && r.at(at3(-0.09, 1.62, 0.10)) > 0.0
+    assert r.at(at3(0.09, 1.72, 0.10)) < 0.0
+    assert r.at(at3(0.09, 1.62, -0.08)) < 0.0
+}
+/// The front of a head: `up` is half as broad as it is at the row 30, `low_down` at the row 70, in dots.
+priv fn head_front(up: f32, low_down: f32) -> Side { Side { d: [((i % 100).to_f32() - 50.0).abs() - mix(up, low_down, held(((i / 100).to_f32() - 30.0) / 40.0, 0.0, 1.0)) for i in 0..10000u64], ..blank_side(0, 0.0) } }
+test "cheeks beside a slim neck are told from a jaw before a broad one" {
+    // rows are counted from the crown, which lies at the row 4
+    assert head_front(30.0, 15.0).widens(66.0, 26.0) > 1.8
+    assert head_front(20.0, 16.0).widens(66.0, 26.0) > 1.15
+    assert head_front(20.0, 20.0).widens(66.0, 26.0) < 1.06
+    assert head_front(20.0, 35.0).widens(66.0, 26.0) < 1.06
+}
