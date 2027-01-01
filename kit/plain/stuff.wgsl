@@ -132,7 +132,9 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       m.tint = vec3f(0.86 + 0.26 * blocks.z + spots * 0.5 + (flakes.z - 0.5) * 0.16) * mix(vec3f(1.05, 1.0, 0.93), vec3f(0.95, 0.99, 1.06), big);
       m.tint *= (1.0 - 0.72 * crack) * (1.0 - 0.45 * dark) * (1.0 + 0.5 * light) * (0.94 + 0.12 * small);
       m.rough = 0.14 + spots * 0.2 - 0.25 * light;
-      m.high = blocks.z * 0.020 - blocks.x * 0.010 + (flakes.z * 0.0022 - flakes.x * 0.004) - crack * 0.014 + (small - 0.5) * 0.004;
+      // No height of its own for each block: where two meet it would jump, and the slope is taken between pairs of pixels, so
+      // that every other pixel along the seam would be lit from anywhere.
+      m.high = (small - 0.5) * 0.004 - blocks.x * 0.010 - flakes.x * 0.004 - crack * 0.014;
       m.open = (1.0 - 0.6 * crack) * (1.0 - 0.12 * chip);
     }
     case BRICK, TILE: {
@@ -339,7 +341,8 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       let damp = smoothstep(0.55, 0.95, side.y) * smoothstep(0.60, 0.84, big * 0.35 + middle * 0.30 + small * 0.35 + (wide - 0.5) * 0.45);
       m.over = vec4f(mix(vec3f(0.055, 0.075, 0.022), vec3f(0.16, 0.19, 0.055), small * 0.6 + grit * 0.4), damp * 0.62);
       m.rough = 0.22 + (small - 0.5) * 0.16 + 0.1 * grime;
-      m.high = (cloud_ - 0.5) * 0.020 + (chip.z - 0.5) * 0.007 * near + (small - 0.5) * 0.0055 + (grit - 0.5) * 0.0008 - crack * 0.009 - pit * 0.0045 + lichen * 0.0014 + damp * (0.004 + 0.006 * small);
+      // Chips differ in colour, not in height: it would jump from one to the next, as it did in STONE.
+      m.high = (cloud_ - 0.5) * 0.020 + (small - 0.5) * 0.0055 + (grit - 0.5) * 0.0008 - crack * 0.009 - pit * 0.0045 + lichen * 0.0014 + damp * (0.004 + 0.006 * small);
       m.open = (1.0 - 0.5 * crack) * (1.0 - 0.35 * pit);
     }
     case LEAF: {
