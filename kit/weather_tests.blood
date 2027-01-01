@@ -124,3 +124,25 @@ test "weather still drifts gently after hours of a very strong wind" {
         assert moved > 0.55 && moved < 0.65
     }
 }
+
+test "weather never makes the ground lighter, whatever the height of the sun" {
+    for hour in 0..96u32 {
+        for cloudy in [0.1f32, 0.3, 0.6, 1.0] {
+            let p = Picture.new()
+            p.daylight(hour.to_f32() * 0.25, Day {})
+            let clear = Daylight { sun_color: p.sun_color, shade: p.shade, ..daylight(hour.to_f32() * 0.25, Day {}) }
+            let w = weather(9)
+            w.cloudy = cloudy
+            w.apply(mut p, UP)
+            let under = Daylight { sun_color: p.sun_color, shade: p.shade, ..clear }
+            // a hundredth for colours in whole numbers
+            assert dl_ground(under) <= dl_ground(clear) * 1.01
+            assert p.shade >= clear.shade
+            // by day a closed cover takes a good part of it, and no sun gleams through
+            if cloudy == 1.0 && clear.sun_dir.y > 0.1 {
+                assert dl_ground(under) < dl_ground(clear) * 0.8
+                assert dl_straight(under) < dl_straight(clear) * 0.12
+            }
+        }
+    }
+}
