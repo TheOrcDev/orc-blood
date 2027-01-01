@@ -15,6 +15,12 @@ priv const SHOULDER: carve.V3 = carve.V3 { x: 0.205, y: 1.375, z: 0.0 }
 priv const ELBOW: carve.V3 = carve.V3 { x: 0.300, y: 1.120, z: -0.035 }
 priv const WRIST: carve.V3 = carve.V3 { x: 0.345, y: 0.880, z: 0.045 }
 
+/// The arms are carved 32 degrees out from the body, so that sleeve and smock are never one piece of cloth; `orc make` lets them hang. All of an arm is
+/// measured as if it hung: this takes a place beside the body there.
+priv fn hanging(q: carve.V3) -> carve.V3 {
+    let (x, y) = (q.x - SHOULDER.x, q.y - SHOULDER.y)
+    carve.at3(SHOULDER.x + 0.848 * x + 0.530 * y, SHOULDER.y - 0.530 * x + 0.848 * y, q.z)
+}
 priv fn side_of(p: carve.V3) -> carve.V3 { carve.at3(p.x.abs(), p.y, p.z) }
 
 priv fn smock(p: carve.V3) -> f32 {
@@ -39,12 +45,18 @@ priv fn head(p: carve.V3) -> f32 {
     let dips = 0.018 * carve.ramp(0.14, 0.28, (p.x * p.x + p.z * p.z).sqrt()) * (around * 2.0).cos()
     let hat = carve.sdf_lathe(carve.at3(p.x, p.y - dips, p.z), HAT) * 0.9 - 0.006
     let band = carve.sdf_torus(carve.at3(p.x, (p.y - 1.757) * 0.5, p.z), 0.118, 0.0105)
-    let scarf = carve.sdf_torus(carve.at3(p.x, p.y - 1.392 + 0.008 * (around * 3.0).sin(), p.z * 1.02), 0.142, 0.022)
+    carve.low(carve.low(veil, hat), band)
+}
+/// It is tied over the smock and stays there when she turns her head, so it is no part of `head`.
+priv fn scarf(p: carve.V3) -> f32 {
+    let around = std.f32.atan2(p.z, p.x)
+    let ring = carve.sdf_torus(carve.at3(p.x, p.y - 1.392 + 0.008 * (around * 3.0).sin(), p.z * 1.02), 0.142, 0.022)
     let knot = carve.sdf_ellipsoid(p.sub(carve.at3(0.045, 1.392, 0.170)), carve.at3(0.032, 0.026, 0.024))
     let end = carve.sdf_capsule(p, carve.at3(0.052, 1.38, 0.178), carve.at3(0.070, 1.290, 0.182), 0.015)
-    carve.low(carve.low(carve.low(veil, hat), band), carve.low(scarf, carve.sdf_smin_cubic(knot, end, 0.015)))
+    carve.low(ring, carve.sdf_smin_cubic(knot, end, 0.015))
 }
-priv fn arm(q: carve.V3) -> f32 {
+priv fn arm(beside: carve.V3) -> f32 {
+    let q = hanging(beside)
     // the sleeve is wide and ends in the glove's long cuff
     let wrinkle = 0.0045 * ((q.y + q.z * 0.5) * 95.0).sin() * carve.ramp(0.13, 0.05, (q.y - 1.12).abs())
     let upper = carve.sdf_capsule(q, SHOULDER, ELBOW, 0.068)
@@ -84,15 +96,16 @@ priv fn spot(p: carve.V3, x: f32, y: f32, wide: f32, high: f32) -> f32 {
 }
 
 impl carve.Shape for Person {
-    fn room(f: Self) -> (carve.V3, carve.V3) { (carve.at3(-0.47, -0.03, -0.34), carve.at3(0.47, 1.93, 0.34)) }
+    fn room(f: Self) -> (carve.V3, carve.V3) { (carve.at3(-0.78, -0.03, -0.34), carve.at3(0.78, 1.93, 0.34)) }
     fn grain(f: Self) -> f32 { 0.0065 }
     fn body(f: Self, p: carve.V3) -> f32 {
         let q = side_of(p)
-        carve.low(carve.low(smock(p), head(p)), carve.low(arm(q), leg(q)))
+        carve.low(carve.low(smock(p), carve.low(head(p), scarf(p))), carve.low(arm(q), leg(q)))
     }
     fn zone(f: Self, p: carve.V3) -> u32 {
         let q = side_of(p)
         let (s, h, a, l) = (smock(p), head(p), arm(q), leg(q))
+        if scarf(p) < carve.low(s, carve.low(h, a)) { return 0 }
         if h <= s && h <= a && p.y > 1.27 { return 1 }
         if a < s && a < l { return 3 }
         if l < s && p.y < 0.80 { return 2 }
@@ -106,7 +119,10 @@ impl carve.Shape for Person {
         let straw = if p.y > 1.725 || (p.y > 1.655 && out > 0.186) { 0.0011 * ((out + p.y) * 640.0).sin() } else { 0.0 }
         f.body(p) + 0.0011 * creases + 0.0003 * weave + straw
     }
-    fn finer(f: Self, p: carve.V3) -> f32 { if p.y > 1.42 { 1.6 } else if p.y < 0.90 && p.y > 0.66 && p.x.abs() > 0.27 { 1.9 } else { 1.0 } }
+    fn finer(f: Self, p: carve.V3) -> f32 {
+        let h = hanging(side_of(p))
+        if h.y < 0.90 && h.x > 0.27 && p.y > 0.75 { 1.9 } else if p.y > 1.42 { 1.6 } else { 1.0 }
+    }
     fn paint(f: Self, at: carve.Place) -> carve.Paint {
         let (p, z, q) = (at.p, f.zone(at.p), side_of(at.p))
         let out = (p.x * p.x + p.z * p.z).sqrt()
@@ -115,12 +131,7 @@ impl carve.Shape for Person {
         let leather = carve.V3.srgb(150u8, 99u8, 52u8)
         let (c, rough) = (linen, 0.92f32)
         if z == 1 {
-            let scarf = p.y < 1.40 || carve.sdf_ellipsoid(p.sub(carve.at3(0.045, 1.392, 0.176)), carve.at3(0.040, 0.034, 0.034)) < 0.0
-            if scarf {
-                // small white dots on ochre
-                let dots = (around * 22.0).sin() * ((p.y - 1.4) * 260.0).sin()
-                c = if dots > 0.72 { carve.V3.srgb(236u8, 222u8, 190u8) } else { carve.V3.srgb(186u8, 104u8, 34u8) }
-            } else if (p.y - 1.757).abs() < 0.024 && out < 0.137 && p.y > 1.735 {
+            if (p.y - 1.757).abs() < 0.024 && out < 0.137 && p.y > 1.735 {
                 c = carve.V3.srgb(74u8, 52u8, 38u8)
             } else if p.y > 1.725 || (p.y > 1.655 && out > 0.186) {
                 let ring = 0.5 + 0.5 * ((out + p.y) * 640.0).sin()
@@ -137,10 +148,15 @@ impl carve.Shape for Person {
                 rough = 0.95
             }
         } else if z == 3 {
-            if q.y < 1.035 && carve.sdf_cylinder(q, carve.at3(0.316, 1.030, -0.006), carve.at3(0.350, 0.70, 0.10), 0.082) < 0.0 { c = leather ; rough = 0.62 }
+            let h = hanging(q)
+            if h.y < 1.035 && carve.sdf_cylinder(h, carve.at3(0.316, 1.030, -0.006), carve.at3(0.350, 0.70, 0.10), 0.082) < 0.0 { c = leather ; rough = 0.62 }
         } else if z == 2 {
             if q.y < 0.446 { c = carve.V3.srgb(46u8, 66u8, 46u8) ; rough = 0.42 } else { c = carve.V3.srgb(92u8, 82u8, 66u8) }
             if q.y < 0.03 { c = carve.V3.srgb(58u8, 44u8, 32u8) ; rough = 0.8 }
+        } else if scarf(p) < smock(p) {
+            // small white dots on ochre
+            let dots = (around * 22.0).sin() * ((p.y - 1.4) * 260.0).sin()
+            c = if dots > 0.72 { carve.V3.srgb(236u8, 222u8, 190u8) } else { carve.V3.srgb(186u8, 104u8, 34u8) }
         } else if (p.y - 1.012).abs() < 0.026 {
             c = if p.x.abs() < 0.03 && p.z > 0.12 { carve.V3.srgb(196u8, 152u8, 78u8) } else { carve.V3.srgb(96u8, 60u8, 34u8) }
             rough = 0.6
@@ -159,8 +175,8 @@ impl carve.Shape for Person {
         .Some(carve.Figure {
             lines: [
                 carve.Line { name: "back", does: .Back, points: [(0.0, 0.88, 0.0), (0.0, 1.08, 0.0), (0.0, 1.32, 0.0)], thick: 0.15 },
-                carve.Line { name: "neck", does: .Neck, points: [(0.0, 1.43, 0.0), (0.0, 1.52, 0.0), (0.0, 1.78, 0.0)], thick: 0.12, zone: 1 },
-                carve.Line { name: "arm", does: .Arm, both: true, points: [(0.205, 1.375, 0.0), (0.300, 1.120, -0.035), (0.345, 0.880, 0.045), (0.350, 0.74, 0.09)], thick: 0.06, zone: 3 },
+                carve.Line { name: "neck", does: .Neck, points: [(0.0, 1.43, 0.0), (0.0, 1.53, 0.0), (0.0, 1.78, 0.0)], thick: 0.07, zone: 1 },
+                carve.Line { name: "arm", does: .Arm, both: true, points: [(0.205, 1.375, 0.0), (0.421, 1.209, -0.035), (0.586, 1.029, 0.045), (0.665, 0.913, 0.09)], thick: 0.06, zone: 3 },
                 carve.Line { name: "leg", does: .Leg, both: true, points: [(0.098, 0.84, 0.0), (0.105, 0.46, 0.014), (0.107, 0.075, -0.030), (0.110, 0.02, 0.115)], thick: 0.07, zone: 2 },
             ]
             moves: [
@@ -177,8 +193,8 @@ impl carve.Shape for Person {
                 // she stops, looks up into the tree, and then the hand goes there, too
                 .Act("Point", 5.2, [
                     carve.Key { at: 0.60, does: [.Late("head", 0.05), .Body(0.015, 0.0, 0.0), .Turn("chest", -2.0, 8.0, 0.0), .Turn("head", -9.0, 24.0, 4.0)] },
-                    carve.Key { at: 1.35, does: [.Body(0.030, 0.006, -0.010), .Turn("chest", -5.0, 16.0, -3.0), .Turn("head", -14.0, 28.0, 6.0), .Put("arm.L", (0.58, 1.50, 0.18))] },
-                    carve.Key { at: 2.60, does: [.Put("arm.L", (0.57, 1.53, 0.20)), .Turn("head", -11.0, 24.0, 4.0)] },
+                    carve.Key { at: 1.35, does: [.Body(0.030, 0.006, -0.010), .Turn("chest", -5.0, 16.0, -3.0), .Turn("head", -14.0, 28.0, 6.0), .Put("arm.L", (0.57, 1.45, 0.22))] },
+                    carve.Key { at: 2.60, does: [.Put("arm.L", (0.56, 1.48, 0.24)), .Turn("head", -11.0, 24.0, 4.0)] },
                     carve.Key { at: 3.50, does: [.Body(0.0, -0.008, 0.012), .Turn("chest", 5.0, -3.0, 0.0), .Turn("head", 8.0, -4.0, 0.0), .Put("arm.L", (0.36, 1.10, 0.27))] },
                     carve.Key { at: 5.05, does: [.Stand] },
                 ]),

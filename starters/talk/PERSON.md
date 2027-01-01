@@ -15,7 +15,7 @@ This game is one place with one person in it. It is made to be changed: who she 
 | What her answers change in the game | beside `g.her.ask(..)` in `game/game.blood` |
 
 **What keeps its name, whoever stands there:** the actions `talk`, `how`, `one`, `two`, `bye`, `again`, the moments `how`, `one`, `two`, `bye`, `talk` on the
-card, the card's file `talk/person.json`, and the figure's clips `Idle`, `Talk` and `Think`. The plays go by these names, so they pass with another person, too.
+card, the card's file `talk/person.json`, and the figure's clips `Idle`, `Talk`, `Think`, `Point` and `Ease`. The plays go by these names, so they pass with another person, too.
 `her`, `HER` and `she` in the code and the plays can stay as well: no player sees them.
 
 ## Step by step
@@ -25,6 +25,8 @@ card, the card's file `talk/person.json`, and the figure's clips `Idle`, `Talk` 
 2. **`game/person.blood`:** `NAME`, `MOOD`, `MOOD_AFTER`, `GREETING`, `HINT`, `ENDING`, `ANYTHING`, `AGAIN_PLEASE`, then the four questions. Leave `action`,
    `key` and `moment` as they are. `verb` is one word for `orc sense`. `HINT` stands under the title and says whom to ask about what: mind "her" in it.
    - `line` is the whole answer for everybody who plays without an AI, and online that is everybody. Read each one alone: does it answer the question?
+   - `clip` is the movement that goes with the answer: `"Point"` shows up into the tree on the player's right, `"Ease"` is a deep breath with a hand on the
+     chest. Does it still suit the new answer? Without this line it is `"Talk"`, and that suits every answer.
    - Up to 200 letters fit well on a phone, 600 are the limit. A question fits in one row with up to 34 letters,
      `HINT` and `ENDING` with up to 48.
 3. **`talk/person.json`:** the same person for an AI. `speaks` says in two or three sentences who this is and how they talk, `samples` shows it.
@@ -80,8 +82,10 @@ In `talk/person.json` the moment `one` then says: `"express": "A boat has to com
   pretended voice says that it can't really answer, or with an AI of your own. In a published game there are only the four ready questions.
 - **An AI for her** needs a key and money of a person's own, never yours: `engine/kit/README.md`, "A real voice". Say then that an AI answers.
 - **Nothing hangs on what was typed or answered.** The game is won by the two ready questions. Keep it that way: an answer may be anything.
+- **After the ending** one can go on talking, and nothing else comes: here your own game begins. Both things are told once `g.done` is true in `step`, and what
+  happens then belongs there: a swarm to find in the tree, a gate that opens, the next person. `state` says when the game is won: move that to your own ending.
 - **More questions:** an action in `about()`, a constant for it, a `Question`, a moment on the card. The screen makes room for six.
 - **Another figure:** a bare face comes out of `orc make` as a doll's, so Maren wears a veil. A hood, a helmet, a mask or a scarf does the same. Or take a
-  `.glb` with a skeleton that you may use, call its clips in `step`, and give it its line in `CREDITS.md`.
+  `.glb` with a skeleton that you may use, call its clips in `step` and in each `clip` of `questions()`, and give it its line in `CREDITS.md`.
 - **Another tree:** `orc make oak` also writes `assets/oak_leaf.glb` and `assets/oak_litter.glb`. This game uses neither: delete them, or `orc publish` asks
   whose they are.

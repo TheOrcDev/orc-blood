@@ -173,6 +173,7 @@ impl kit.Game for Play {
         g.was_near = g.near
         g.leaving = if g.her.is_open() { (s.count("leaving", 0, 181) ?? 0).to_u32() } else { 0 }
         g.you = s.text("you", 200) ?? ""
+        for q in questions() { if q.said == g.you { g.clip = q.clip.clone() } }
         g.line = s.text("line", 600) ?? GREETING
         true
     }
