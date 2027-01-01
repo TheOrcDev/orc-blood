@@ -74,7 +74,7 @@ pub fn Swim.step_on<G: Ground>(mut s: Swim, mut hero: Walker, want: Vec3, rise: 
         if s.edge(hero.at, radius, push.unit(), f.surface_y, solids, land) is .Some(high) {
             // straight up first, or a fast swimmer is under the planks before they are high enough
             hero.steer.velocity = Vec3 {}
-            s.leap(mut hero, high + 0.2)
+            s.push_off(mut hero, high + 0.2)
             s.climbed = true
             return false
         }
@@ -114,8 +114,11 @@ pub fn Swim.step_on<G: Ground>(mut s: Swim, mut hero: Walker, want: Vec3, rise: 
 pub fn Swim.pace(s: Swim) -> f32 { 1.0 - 0.4 * (prop_number(s.depth, 0.0) / prop_number(s.float_at, 0.65).clamp(0.1, 0.85)).clamp(0.0, 1.0) }
 
 /// Jumps `high` metres up out of the fluid, which doesn't hold it back on the way. Call it before `step`: for a leap in open
-/// water, or for a kick that frees from a bog.
-pub fn Swim.leap(mut s: Swim, mut hero: Walker, high: f32) {
+/// water, or for a kick that frees from a bog. Only who swims or is held has something to push off from: on land, when wading
+/// and in the air it does nothing, however often it is asked.
+pub fn Swim.leap(mut s: Swim, mut hero: Walker, high: f32) { if s.in_fluid { s.push_off(mut hero, high) } }
+
+priv fn Swim.push_off(mut s: Swim, mut hero: Walker, high: f32) {
     let g = long(prop_number(hero.steer.gravity, 24.0))
     let speed = (2.0 * g * long(prop_number(high, 0.0))).sqrt()
     if !(speed > 0.0 && speed.is_finite()) { return }
