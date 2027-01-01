@@ -138,7 +138,7 @@ An oak as it comes, `carve.Tree {}`, is for looking at: some 67,000 triangles ne
 
 ## A figure out of drawings
 
-Instead of formulas, `orc make` can take pictures of one character from eight sides, as an image maker or a person draws them. It cuts the body out of the outlines, presses the relief in, lays the drawings on as paint, finds the joints and makes it walk. `models/orc.blood` is one function:
+Instead of formulas, `orc make` can take pictures of one character from eight sides, as an image maker or a person draws them. It cuts the body out of the outlines, presses the relief in, lays the drawings on as paint, finds the joints and makes it walk. `models/NAME.blood` is one function, here with `orc` for NAME:
 
 ```blood drawn
 /// An orc warrior out of eight drawings.
@@ -146,7 +146,7 @@ namespace models
 pub fn orc() -> carve.Drawn { carve.Drawn { tall: 2.05, moves: [.Rest("Idle"), .Go("Walk", .Walk, 1.2)] } }
 ```
 
-The drawings lie in `models/looks/orc/`, as PNG in colour:
+The drawings lie in `models/looks/NAME/`, as PNG in colour:
 
 | | |
 |---|---|
