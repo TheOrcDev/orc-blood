@@ -47,6 +47,10 @@ struct Stored {
     seen: u64 = 0
     /// How many steps of the patterns are done.
     made: u32 = 0
+    /// For how many pictures something old has had nothing to show.
+    waited: u32 = 0
+    /// Which way the last picture looked.
+    ahead: kit.Vec3 = kit.Vec3 {}
     /// A tool looks (`orc see`): it draws one picture of a moment and not many one after another, so that one has to be finished.
     finish: bool = false
     /// The game's time when a tool looked last.
@@ -104,7 +108,7 @@ fn Painter.look_afresh(mut p: Painter, time: f32) {
 /// In steps of 5 mm.
 priv fn rounded(numbers: [f32]) -> Vec<f32> { [(v * 200.0).round() for v in numbers] }
 /// The worn boxes of this picture, and where each has its part of the table.
-fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.Wear>]) {
+fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.Wear>], plain: [bool]) {
     p.stored.begins = Vec.filled(picture.things.len(), 0u32)
     let (whose, looks): (Vec<u64>, Vec<(u64, kit.Vec3)>) = ([], [])
     for i in 0..picture.things.len() {
@@ -126,7 +130,7 @@ fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.W
         for which in 0..6u64 { let (from, to) = p.worn.side(i, which) ; for k in from..to { let b = p.worn.beside[k] ; content = marked(content, rounded([b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }])) } ; content = marked(content, [(to - from).to_f32()]) }
         sheets.push(Sheet { thing: i, slot: names[n], at: stood.at, turn: stood.turn, half: stood.half, content, cell: CELL })
     }
-    stand_still(mut sheets, p.stored.sheets)
+    stand_still(mut sheets, p.stored.sheets, plain)
     p.stored.entries = lay_out(mut sheets, p.stored.tiles.all.len())
     for s in sheets { p.stored.begins[s.thing] = s.first.to_u32() }
     p.stored.sheets = sheets
@@ -150,6 +154,9 @@ fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u
     if p.stored.made < SOFT_STEPS { return p.soft_patterns() }
     let early = !p.patterns_done()
     let c = picture.camera
+    // more than a degree since the last picture
+    p.stored.tiles.hurry = c.ahead.dot(p.stored.ahead) < 0.99985
+    p.stored.ahead = c.ahead
     let (matrix, sunny) = (c.matrix(aspect), picture.sun.unit_or(kit.UP))
     let pixels = high.to_f32() * 0.5 / (c.lens * 0.5).tan()
     let seen = marked(marked(MARK, matrix), [c.at.x, c.at.y, c.at.z, pixels, sunny.x, sunny.y, sunny.z])
@@ -168,6 +175,13 @@ fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u
     let strip = early && p.stored.made > SOFT_STEPS && p.stored.tiles.now % 2 == 0
     let tiles = p.stored.tiles.all.len()
     let fills = p.stored.tiles.step(wants, sheets, sunny, if whole { tiles } else if strip { 0 } else { fills_of(p.level) }, if whole { tiles } else { ANEW })
+    // Age comes in softly, for all at once: it waits until each has something to show, but not for ever, for whoever walks always finds something new.
+    if p.stored.tiles.bare { p.stored.waited += 1 } else { p.stored.waited = 0 }
+    for s in mut sheets { if s.there < FADE {
+        if whole { s.there = FADE } else if !p.stored.tiles.bare || p.stored.waited > 20 { s.there += 1 }
+        if s.there < FADE { p.stored.tiles.busy = true }
+    } }
+    for n in 0..sheets.len() { p.stored.sheets[n].there = sheets[n].there }
     p.send_table(p.stored.tiles.table(sheets, p.stored.entries))
     // either tiles or a strip of the patterns, never both in one picture
     if fills.is_empty() { if early { p.sharp_patterns() } ; return }
