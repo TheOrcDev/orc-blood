@@ -3187,7 +3187,8 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       let damp = smoothstep(0.55, 0.95, side.y) * smoothstep(0.60, 0.84, big * 0.35 + middle * 0.30 + small * 0.35 + (wide - 0.5) * 0.45);
       m.over = vec4f(mix(vec3f(0.055, 0.075, 0.022), vec3f(0.16, 0.19, 0.055), small * 0.6 + grit * 0.4), damp * 0.62);
       m.rough = 0.22 + (small - 0.5) * 0.16 + 0.1 * grime;
-      m.high = (cloud_ - 0.5) * 0.020 + (chip.z - 0.5) * 0.007 * near + (small - 0.5) * 0.0055 + (grit - 0.5) * 0.0008 - crack * 0.009 - pit * 0.0045 + lichen * 0.0014 + damp * (0.004 + 0.006 * small);
+      // Chips differ in colour, not in height: it would jump from one to the next, as it did in STONE.
+      m.high = (cloud_ - 0.5) * 0.020 + (small - 0.5) * 0.0055 + (grit - 0.5) * 0.0008 - crack * 0.009 - pit * 0.0045 + lichen * 0.0014 + damp * (0.004 + 0.006 * small);
       m.open = (1.0 - 0.5 * crack) * (1.0 - 0.35 * pit);
     }
     case LEAF: {
