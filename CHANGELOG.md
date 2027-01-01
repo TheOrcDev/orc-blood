@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc help` knows looks by the names that people give them: `orc help god rays`, `orc help wet asphalt` or `orc help patina` says what that is called here, which part of the guide to read, and what the engine doesn't have. The whole list stands in `engine/docs/looks.md`, "What it is called here".
 - `kit.decibels(db)` is the loudness for so many decibels: 0 as it was made, -6 about half the swing, -80 and below silence. `loud: kit.decibels(-12.0)`.
 - `kit.turn_to_eye(at, camera)` is the turn that shows a thing's front to the camera, top up. `upright` (the usual) turns only about the vertical, like a tree; `false` also leans, like a name plate seen from above. Only for drawing.
 - `Heightfield.flatten` makes the ground level in a box, as high as `at`, and runs out softly at the edge. `hills.flatten(at, 8.0, 6.0, 3.0)`. Rebuild the mesh as for `dent`.
