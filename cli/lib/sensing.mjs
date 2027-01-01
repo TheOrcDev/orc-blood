@@ -202,7 +202,9 @@ export function belongs(lo, hi, s, body = false) {
   if (mid < s.at[1] - 0.5 || mid > s.at[1] + s.high + 0.5 || hi[1] - lo[1] > s.high * 1.5 + 0.6) return false;
   // moss and grass at its foot
   if (hi[1] - lo[1] < 0.3 * s.high && hi[1] < s.at[1] + 0.3 * s.high && Math.max(hi[0] - lo[0], hi[2] - lo[2]) > 0.5) return false;
-  return flat((i) => lo[i] >= s.at[i] - r && hi[i] <= s.at[i] + r) || !body && flat((i) => lo[i] <= s.at[i] && hi[i] >= s.at[i] && hi[i] - lo[i] <= 3 * r);
+  // what begins higher up on it may reach a little farther out, such as the open lid of a chest
+  const out = lo[1] > s.at[1] + 0.3 * s.high && lo[1] < s.at[1] + s.high ? Math.max(0.85, r) : r;
+  return flat((i) => lo[i] >= s.at[i] - out && hi[i] <= s.at[i] + out) || !body && flat((i) => lo[i] <= s.at[i] && hi[i] >= s.at[i] && hi[i] - lo[i] <= 3 * r);
 }
 /** Under which key of `seen` this one was at the look before, when it says nothing of itself and has moved since: one of its name that was in sight then,
  *  no farther off than it can have gone, and whose place is in view now and empty. Null when it is a new one. */
@@ -447,7 +449,7 @@ export async function act(s, text) {
     fresh.push(...(await s.look()).fresh);
     if (!s.view.now.some((g) => g.name === t.name && !!g.told === !!t.told && Math.hypot(g.at[0] - t.at[0], g.at[2] - t.at[2]) < 1.5)) out.note = `not sure: this is where the ${t.name} was seen, and none is in sight there now`;
   };
-  let askew = null;      // why what one went to isn't ahead at the end
+  let askew = null, swung = null;      // why what one went to isn't ahead at the end, or one isn't near it any more. Who means to do something there tries on
   /** Walks there. Why it didn't get there, or null. */
   const go = async (t, near) => {
     const ahead = byKey(s, 'KeyW', 'ArrowUp'), began = s.g.steps;
@@ -475,6 +477,8 @@ export async function act(s, text) {
       for (const w of best.way) await line(w);
     }
     askew = await face(t);
+    // a view that goes round who plays is somewhere else after that turn
+    swung = far(t) <= near + 0.5 ? null : `after turning to it one is ${r1(far(t))} m from it: this game's view goes round who plays, and the game doesn't say where they stand ("me" in fn senses)`;
     return null;
   };
   /** Waits until the thing's state rests: the same for half a second, and "opening" or "closing" three seconds at the most, for "burning" stays. */
@@ -495,7 +499,7 @@ export async function act(s, text) {
   let m;
   if (text === 'look round') { looks(); for (let i = 0; i < 4; i++) { await line('wait 15 look 90 0'); fresh.push(...(await s.look()).fresh); } }
   else if ((m = /^face (.+)$/.exec(text))) { looks(); const t = target(m[1]); out.missed = await face(t); if (!out.missed) await there(t); }
-  else if ((m = /^go (?:to )?(.+)$/.exec(text))) { looks(); const t = target(m[1]); out.missed = await go(t, t.place ? 0.6 : (t.told?.can[0]?.reach ?? 2) * 0.85) ?? (t.place ? null : askew); if (!out.missed) await there(t); }
+  else if ((m = /^go (?:to )?(.+)$/.exec(text))) { looks(); const t = target(m[1]); out.missed = await go(t, t.place ? 0.6 : (t.told?.can[0]?.reach ?? 2) * 0.85) ?? swung ?? (t.place ? null : askew); if (!out.missed) await there(t); }
   else if (PLAIN.test(text) && !own) {
     const [, talk, who] = /^(type|leave)\s+(\S+)/.exec(text) ?? [], open = s.view.field;
     if (talk && open?.who !== who) throw new Undone(`there is no line now in which one could type to ${who}`, open ? `There is one for ${open.who}.` : 'Go to them first: the game shows the line when they hear.');

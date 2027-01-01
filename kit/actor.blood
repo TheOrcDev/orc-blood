@@ -48,6 +48,10 @@ pub struct Actor {
     priv hidden: Vec<(str, bool)> = []
     priv tints: Vec<(str, Color)> = []
     priv too_many_parts: bool = false
+    /// A coloured silhouette behind solid cover. None leaves it hidden.
+    pub highlight: Option<Color> = .None
+    /// How warm it looks in thermal vision, from 0 (cold) to 1 (hottest).
+    pub heat: f32 = 0.0
     pub casts: bool = true
     /// Whether what glows on it lights what is near it. false: it still glows, and takes none of the picture's lamps.
     pub lights: bool = true
@@ -521,6 +525,7 @@ pub fn Actor.odd(a: Actor) -> str {
     for j in a.jolts {
         if !j.axis.is_finite() || !j.angle.is_finite() { return "has a jolt that is infinite or no number" }
     }
+    if !a.heat.is_finite() { return "needs a finite heat" }
     if a.bad_ground { return "needs finite ground and at most four slopes pointing up" }
     for r in a.grips {
         if !r.to.is_finite() || !r.now.is_finite() || !r.was.is_finite() { return "reaches for a place that is infinite or no number" }
