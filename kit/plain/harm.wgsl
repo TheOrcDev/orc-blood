@@ -361,14 +361,6 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     let sharp = 1.0 - smoothstep(0.00045, 0.0011, dot_);
     var dust = 0.5;
     if (sharp > 0.0) { dust = mix(0.5, misty(at * 460.0) * 0.6 + misty(at.zxy * 1100.0) * 0.4, sharp); }
-    // on iron it is grain wherever one stands. Where the fine one is long smaller than a pixel a coarser one takes over: a soft white without
-    // any looks there like something that mirrors in the metal. (`dot_` is a pixel's width and height together, 1.4 to 2 times its side.)
-    let afar = select(0.0, smoothstep(0.0009, 0.0015, dot_), is_metal);
-    var grain = dust;
-    if (afar > 0.0) {
-      let turned = askew(at);
-      grain = mix(dust, mix(0.5, misty(turned * 430.0) * 0.55 + misty(turned.yxz * 205.0 + 7.0) * 0.45, 1.0 - smoothstep(0.0013, 0.0026, dot_)), afar);
-    }
     var stars = 0.0;
     if (sharp > 0.0) {
       let a_ = abs(side);
@@ -391,10 +383,20 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     let crystals = saturate(stars) * smoothstep(0.05, 0.55, rime);
     // seen along the surface one looks through many of them, and they close to a white rim
     let hem = pow(1.0 - saturate(facing), 3.0) * smoothstep(0.02, 0.45, rime);
-    // black iron stays black between grains that are white: a thin even film on it would look like zinc
-    let gathers = wide * 0.35 + mid * 0.40 + 0.45 * min(rime, 0.36) + select(0.075, -0.03 - 0.03 * afar, is_metal);
-    let patch_ = smoothstep(0.42 - 0.06 * afar, 0.60 + 0.06 * afar, gathers + (0.25 + 1.45 * afar) * (grain - 0.5) + (0.25 + 0.13 * afar) * edge);
-    let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * (0.22 + 0.28 * afar + (0.70 + 0.05 * afar) * grain) + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
+    // black iron stays black between patches that are white: a thin even film on it would look like zinc, so there it is all or nothing
+    let gathers = wide * 0.35 + mid * 0.40 + 0.45 * min(rime, 0.36);
+    var patch_ = smoothstep(0.42, 0.60, gathers + dust * 0.25 - select(0.05, 0.155, is_metal) + 0.25 * edge);
+    var white_ = 0.22 + 0.70 * dust;
+    // And it is grain wherever one stands. Where the fine one is long smaller than a pixel a coarser one takes over: a soft white without any
+    // looks there like something that mirrors in the metal. By a pixel's shorter side, or what one sees at a slant would have it near by, too
+    let afar = select(0.0, smoothstep(4.2e-7, 9.0e-7, min(dot(across, across), dot(down, down))), is_metal);
+    if (afar > 0.0) {
+      let turned = askew(at);
+      let grain = mix(0.5, misty(turned * 430.0) * 0.55 + misty(turned.yxz * 205.0 + 7.0) * 0.45, 1.0 - smoothstep(0.0013, 0.0026, dot_));
+      patch_ = mix(patch_, smoothstep(0.36, 0.66, gathers - 0.06 + 1.7 * (grain - 0.5) + 0.38 * edge), afar);
+      white_ = mix(white_, 0.50 + 0.75 * grain, afar);
+    }
+    let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * white_ + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
     let spark = glint * smoothstep(0.10, 0.45, rime) * sharp;
     // thirteen numbers are kept as three, or the rain and the fire would have to hold them all
     let film = begun * select(select(0.45, 0.90, is_hide), 0.85 * patch_, is_metal);
