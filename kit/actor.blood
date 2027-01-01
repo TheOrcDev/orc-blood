@@ -43,6 +43,11 @@ pub struct Actor {
     /// A tint, as for a model.
     pub color: Color = Color { r: 255, g: 255, b: 255 }
     pub glow: f32 = 0.0
+    /// 0 disappears, 1 is solid. In between it draws with the glass.
+    pub opacity: f32 = 1.0
+    priv hidden: Vec<(str, bool)> = []
+    priv tints: Vec<(str, Color)> = []
+    priv too_many_parts: bool = false
     pub casts: bool = true
     /// Whether what glows on it lights what is near it. false: it still glows, and takes none of the picture's lamps.
     pub lights: bool = true
@@ -98,6 +103,27 @@ pub fn Actor.jolt(mut a: Actor, joint: str, axis: Vec3, angle: f32, decay_steps:
     if a.jolts.len() >= 16 { a.too_many_jolts = true ; return }
     a.jolts.push(move hit)
 }
+
+/// Hide every part made of this material, including its shadow.
+pub fn Actor.hide(mut a: Actor, material: str) { a.cover(material, false) }
+/// Hide it from the camera and mirrors, but keep its shadow.
+pub fn Actor.hide_camera(mut a: Actor, material: str) { a.cover(material, true) }
+priv fn Actor.cover(mut a: Actor, material: str, casts: bool) {
+    for h in mut a.hidden { if h.0 == material { h.1 = casts ; return } }
+    if a.hidden.len() >= 16 { a.too_many_parts = true ; return }
+    a.hidden.push((material.clone(), casts))
+}
+pub fn Actor.show_part(mut a: Actor, material: str) { a.hidden.retain { h => h.0 != material } }
+/// Multiply the whole figure's tint by this one on the named material.
+pub fn Actor.tint_part(mut a: Actor, material: str, color: Color) {
+    for t in mut a.tints { if t.0 == material { t.1 = color ; return } }
+    if a.tints.len() >= 16 { a.too_many_parts = true ; return }
+    a.tints.push((material.clone(), color))
+}
+pub fn Actor.clear_tint(mut a: Actor, material: str) { a.tints.retain { t => t.0 != material } }
+/// The flag says whether a hidden part still casts a shadow.
+pub fn Actor.hidden_parts(a: Actor) -> [(str, bool)] from { a } { a.hidden.view_of() }
+pub fn Actor.part_tints(a: Actor) -> [(str, Color)] from { a } { a.tints.view_of() }
 
 /// Plays a clip that repeats, on the whole body. Call it in every step: the same one goes on, another fades in. Of several
 /// calls in one step the last one counts, whichever they are.
@@ -453,7 +479,7 @@ pub struct SeenLook { pub joint: str, pub tip: Option<str> = .None, pub to: Vec3
 pub struct SeenBend { pub joint: str, pub turn: Turn }
 pub struct SeenMorph { pub name: str, pub weight: f32 }
 /// What an actor does at one moment between two steps.
-pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub bends: Vec<SeenBend> = [], pub reaches: Vec<SeenReach> = [], pub floors: Vec<Solid> = [], pub slopes: Vec<Slope> = [], pub morphs: Vec<SeenMorph> = [], pub fade: f32 }
+pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub bends: Vec<SeenBend> = [], pub reaches: Vec<SeenReach> = [], pub floors: Vec<Solid> = [], pub slopes: Vec<Slope> = [], pub morphs: Vec<SeenMorph> = [], pub opacity: f32 = 1.0, pub fade: f32 }
 /// All the names it was asked for so far: `figure.Body.lacks_names` and `lacks_morphs` tell of the first that the file doesn't have.
 pub fn Actor.clip_names(a: Actor) -> [str] from { a } { a.clips.view_of() }
 pub fn Actor.joint_names(a: Actor) -> [str] from { a } { a.joints.view_of() }
@@ -470,6 +496,7 @@ pub fn Actor.seen(a: Actor, between: f32) -> Seen {
         limbs: [SeenLimb { joint: l.joint.clone(), clips: l.voices.seen(k, 0.0), shows: mid(l.was_shows, l.shows, k) } for l in a.limbs]
         looks: [SeenLook { joint: l.joint.clone(), tip: l.tip.clone(), to: l.was.mix(l.now, k), much: mid(l.was_much, l.much, k) } for l in a.looks]
         reaches: [SeenReach { other: r.other, root: r.root.clone(), tip: r.tip.clone(), on: r.on.clone(), pole: r.pole, to: r.was.mix(r.now, k), much: mid(r.was_much, r.much, k) } for r in a.grips if !r.tip.is_empty()]
+        opacity: a.opacity.clamp(0.0, 1.0)
         floors: a.floors.clone()
         slopes: a.slopes.clone()
         bends: [SeenBend { joint: j.joint.clone(), turn: j.was.mix(j.now, k) } for j in a.jolts]
@@ -500,6 +527,8 @@ pub fn Actor.odd(a: Actor) -> str {
         if r.pole is .Some(p) { if !p.is_finite() { return "bends towards a direction that is infinite or no number" } }
     }
     if !(a.at.is_finite() && a.was_at.is_finite()) { return "stands at a place that is infinite or no number" }
+    if !a.opacity.is_finite() { return "has an `opacity` that is infinite or no number" }
+    if a.too_many_parts { return "has more than 16 hidden materials or 16 part tints. Clear one before adding another" }
     if !a.glow.is_finite() { return "has a `glow` that is infinite or no number" }
     if !a.front.is_finite() || a.front.level().length() < 0.001 { return "has a `front` that points nowhere on the ground" }
     if a.too_many_morphs { return "has more than $MOST_NAMES shapes at once" }
