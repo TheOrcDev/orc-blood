@@ -31,13 +31,13 @@ For those who change the engine: whoever changes something that a game notices w
 - `Picture.arrow_to` puts a small arrow at the edge of the picture towards a place that isn't in it. Behind the camera it still points the right way. Nothing shows while the place itself is in the picture.
 - `p.debug_ray(shot, most, hit)` and `orc see --debug rays`: a game hands its rays over for looking. A picture shows each as a line, with the place it met and the direction of the surface there. The player never sees any of it.
 - `kit.Damp` comes after a number softly and stops without swinging past. `kit.damp(0.0)` then `d.step(goal, 0.3)`. From rest it has gone nine tenths of the way after that many seconds. A yaw: `d.step(d.value + kit.turn_between(d.value, want), 0.3)`.
-- `kit.Checkpoints` keeps up to 16 places to begin again, with place, direction and stage, in the game's own save. `reach` lights one, `last` is where to begin after a death. A broken save changes nothing.
+- `kit.Checkpoints` keeps up to 16 places to begin again, with place, direction and stage, in the game's own save. `reach` lights one, `last` is where to begin after a death. A broken save changes nothing. An older save may list fewer spots, but at least one must be listed.
 - `kit.tile_fit` says which of six path pieces fits, and how far to turn it, from whether the four neighbours belong to the same net. Ahead is -z, right is +x. Six models and one line.
 - `kit.Tiles` is a floor plan of squares the game can change. `kit.tiles(corner, cols, rows, size)`, then `cell_at`, `middle`, `get` and `set`. Row 0 is farthest ahead.
 - `kit.Route` is a line of points measured in metres. `g.round.at(g.far)` is the place and the way there, so a platform or a train goes at an even speed.
 - `kit.Captions` shows a short line for what one would hear, a few at a time. The same tag renews the line; when there is no room, the oldest of the lowest rank goes.
 - `Ray.at_plane(point, normal)` is where a ray meets a roof or a wall, not only level ground. None when it runs along the plane or the plane lies behind. Limit the distance: a nearly flat view can give a place far away.
-- `orc play --auto --seeds 1,7,42` checks many seeds in one go, after one build, and says which of them the game's own player can win.
+- `orc play --auto --seeds 1,7,42` checks many seeds in one go, after one build, and says which of them the game's own player can win. It leaves kept plays alone. Use `--forget` separately.
 - `Vec3.bounce_off` is the way on after hitting a surface: what goes into it comes back `bounce` times as fast, what runs along it stays. What already leads away stays as it is.
 - `orc publish --max-bytes N` stops if the published folder or page is larger than N bytes. Exactly N passes. The last version stays. `--json` has `maxBytes` when the option is given.
 - `kit.pick` chooses an entry by weight: `kit.pick(mut g.loot, [70, 28, 2])`. `but` skips that one when another has a weight, so a line is never the same twice.
@@ -48,11 +48,11 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.overlaps` finds every solid a ball touches, and how far the surface is, so a blast or a magnet can fade with distance.
 - `kit.Together` counts several actions as one command when they are all held. `pressed` fires in the step the last of them goes down.
 - `kit.KeyRepeat` turns a held direction into single moves through a list: one at once, a wait, then one after the other, the same on every computer.
-- `kit.Latch`: hold a key or tap it, for aiming, running or crouching. The game's options choose. `g.aim.step(i, AIM)` is true while it is on.
+- `kit.Latch`: hold a key or tap it, for aiming, running or crouching. The game's options choose. `g.aim.step(i, AIM)` is true while it is on. A fresh press counts even on the first step after `clear()` or a change of mode.
 - `kit.Pose`: build a group once around its own middle and place it anywhere, turned as you like (`pose`, `point`, `unpoint`, `child`, `mix`). It has no size.
 - `kit.Timer` counts steps down, once or for ever, and can pause. `kit.timer(kit.steps_of(3.0))` then `t.step()` is true in the last step. A length of 0 never runs. `part` is 0 to 1 for a bar.
 - `kit.Phrases` keeps a game's texts in several languages. `t.say("menu.play")` gives the line in the language that is chosen, `t.wrong()` names a missing or doubled one, and `s.text("lang", t.lang())` keeps the choice. A game without it stays as it is.
-- `kit.Tween` goes from 0 to 1 in so many steps, and back if you like. Mix with `from.mix(to, g.lift.at(p.between))`. A lift people stand on moves its solid in `step` with `at(1.0)`.
+- `kit.Tween` goes from 0 to 1 in so many steps, and back if you like. Mix with `from.mix(to, g.lift.at(p.between))`. A lift people stand on moves its solid in `step` with `at(1.0)`. `reverse()` turns it round where it is. Endless runs take the same number of steps in either direction.
 - `kit.Track` draws a value along a timeline with a few points. `kit.track([kit.TrackKey { at: 0, value: 0.2 }, kit.TrackKey { at: 60, value: 1.0 }]).at(step)` holds before the first and after the last.
 - `kit.Menu` moves through a list with keys or a pad: wrapping, disabled entries, accept and cancel. The game keeps the texts and draws them.
 - `kit.Layout` lays out boxes of one size in rows. `cell` gives the place of each, `over` the one under the pointer, so drawing and the mouse share the same numbers.
@@ -61,7 +61,6 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
 - `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
 - `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
-- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
 - `Actor.jolt` turns a joint for a hit and lets it ease back. `Picture.sign_on` puts a sign on a moving joint.
 - `Actor.hide` and `hide_camera` hide a material with or without its shadow. `tint_part` colours it and `opacity` cloaks the whole figure and dims its light.
 - `p.actor_on` lets a figure carry another on a joint. `orc check` flags unknown joint names in these calls. `kit.Drag` pulls a body along the ground, over steps and around walls.
@@ -74,6 +73,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Say `fn pools() -> bool { true }` in `impl kit.Game` to draw ponds, lava or acid with `Picture.pool`, see the sea from below with `Sea.below` and cast moving sunlight with `Sea.caustics`.
 - Say `fn rooms() -> bool { true }` in `impl kit.Game` and set `kit.Reflect.room` to fit a panorama to the walls of a room. Rough reflections follow the light nearby.
 - `highlight` on a `Thing` or an `Actor` shows its coloured shape behind walls, and `heat` with `Picture.thermal` shows warm bodies in a cold room, both in a game that says `fn highlights() -> bool { true }`.
+- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once. A hand can follow another held by `reach_on` in either drawing order.
 
 ### Mended
 

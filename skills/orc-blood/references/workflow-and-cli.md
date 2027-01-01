@@ -55,7 +55,7 @@ Says in words what the player has before them, with no browser and no picture: e
 
 ### `orc play FILE... [--watch NAMES] [--every TIME] [--json]`
 Runs `.play` scripts twice to verify determinism and checks every `expect` line. Passing plays are added to `plays/kept.json` and re-run by `orc check`.
-- `orc play --auto [--for TIME] [--seed N] [--seeds N,N,...] [--level ...] [--write FILE]`: drives the game via `auto()` and optionally writes a `.play` file (preserving trailing `expect` and `wait` lines on re-record). `--seeds 1,7,42` checks each seed in turn after one build; not with `--seed` or `--write`. Use it when a level is made from a seed, so one command finds the seed that cannot be won.
+- `orc play --auto [--for TIME] [--seed N] [--seeds N,N,...] [--level ...] [--write FILE]`: drives the game via `auto()` and optionally writes a `.play` file (preserving trailing `expect` and `wait` lines on re-record). `--seeds 1,7,42` checks each seed in turn after one build. Leave out `--seed`, `--write` and `--forget`. Use it when a level is made from a seed, so one command finds the seed that cannot be won.
 - `orc play --forget FILE...`: removes plays from `plays/kept.json`.
 - `--watch score,hero.x,sound.pass`: prints tracked `numbers` and sound start counts every second (or `--every`).
 
