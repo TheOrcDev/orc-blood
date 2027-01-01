@@ -141,3 +141,16 @@ test "room lift keeps the horizon upright through a quick look down" {
         }
     }
 }
+test "four kilometres from the middle of the world the camera follows as in the middle, and doesn't tremble" {
+    let places: Vec<Vec3> = []
+    for from in [Vec3 {}, vec3(4000.0, 50.0, 4000.0)] {
+        let level = [block(from.minus(UP.times(0.5)), vec3(60.0, 1.0, 60.0)), block(from.plus(vec3(0.0, 2.0, 3.0)), vec3(60.0, 4.0, 1.0))]
+        let f = follow(from, level)
+        for i in 0..120u32 { f.step(from, if i < 30 { 0.02 } else { 0.0 }, 0.0, level) }
+        let at = f.seen(1.0).at
+        for _ in 0..120u32 { f.step(from, 0.0, 0.0, level) ; assert f.seen(1.0).at.far_from(at) < 0.005 && f.seen(0.5).at.far_from(at) < 0.005 }
+        for s in level { assert !s.holds(at) }
+        places.push(at.minus(from))
+    }
+    assert places[0].far_from(places[1]) < 0.02
+}
