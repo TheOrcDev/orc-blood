@@ -17,7 +17,7 @@ const GATE: kit.Vec3 = kit.Vec3 { x: 0.9, y: 0.0, z: 3.6 }
 const BESIDE: kit.Vec3 = kit.Vec3 { x: 0.55, y: 0.0, z: 0.95 }
 /// Steps on the way between the two.
 const WAY: u32 = 70
-/// What she does in turn when she says nothing, also while one waits for her answer: a quiet breath, a look over to her hives, her weight on the other leg.
+/// What she does in turn when the movement of her answer is over, also while one waits for the next answer: a quiet breath, a look over to her hives, her weight on the other leg.
 const QUIET: [str; 3] = ["Idle", "Think", "Sway"]
 /// How long each movement is, in seconds, as `orc model assets/person.glb` tells it.
 fn long(clip: str) -> f32 { if clip == "Talk" { 4.4 } else if clip == "Point" { 5.2 } else if clip == "Ease" { 5.0 } else { 4.0 } }
@@ -137,7 +137,7 @@ impl kit.Game for Play {
         g.was_near = g.near
         if g.her.is_open() { g.near = std.num.min(g.near + 1, WAY) } else if g.near > 0 { g.near -= 1 }
         // she turns to whoever comes. Only an answer breaks in on what she does: everything else is played to its end, so that no hand drops
-        let next = if g.her.says().is_some() { g.clip.clone() } else if !g.body.done_once(g.does, long(g.does)) { "" } else if g.her.is_open() && g.her.speaking() { "Talk" } else {
+        let next = if g.her.says().is_some() { g.clip.clone() } else if !g.body.done_once(g.does, long(g.does)) { "" } else {
             g.quiet += 1
             QUIET[g.quiet % 3].clone()
         }
