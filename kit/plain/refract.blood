@@ -88,10 +88,12 @@ fn Painter.refract(mut p: Painter, picture: kit.Picture, camera: View, lenses: [
         }
         near[spot] = (distance, i)
     }
+    // Paint from far to near without reversing ties.
+    near.sort_by { (a: (f32, u64), b: (f32, u64)) -> std.Ordering =>
+        if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
     let count = 0u32
-    for j in 0..near.len() {
-        // Like panes of glass the nearer ones cover the farther ones.
-        let w = picture.warps[near[near.len() - 1 - j].1]
+    for (_, index) in near {
+        let w = picture.warps[index]
         let at = w.at.minus(picture.camera.at)
         let phase = w.speed * picture.time * (if picture.calm { 0.2 } else { 1.0 })
         if !put(mut patches, [at.x, at.y, at.z, w.radius, w.tall, w.strength.clamp(0.0, 1.0), phase, if w.kind == kit.WarpKind.Lens { 1.0 } else { 0.0 }]) {

@@ -2258,3 +2258,13 @@ test "two identical posts with different numbers keep their own hands" {
     assert close_to(q.things[0].at, kit.UP.times(2.0))
     assert q.things[1].at.y > 3.0
 }
+
+test "warps at the same distance are painted in picture order" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.warp(kit.Warp { at: kit.Vec3 {}, kind: .Lens })
+    q.warp(kit.Warp { at: kit.Vec3 {}, kind: .Heat })
+    let data = of_id(painted(mut p, q, 640, 360), PATCHES)
+    assert std.f32.from_bits(data[3 + 7]) == 1.0 && std.f32.from_bits(data[3 + 8 + 7]) == 0.0
+}
