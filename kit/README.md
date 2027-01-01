@@ -380,7 +380,9 @@ if g.gliding {
 if i.pressed(DRONE) {
     g.piloting = !g.piloting
     if g.piloting {
-        g.scout = kit.drone(g.hero.at.plus(kit.vec3(0.0, 2.0, 0.0)))
+        // up from the hero's middle, so that it stops below a low roof
+        let up = kit.slide(g.hero.at.plus(kit.UP.times(0.4)), 0.25, kit.UP.times(1.6), kit.Vec3 {}, g.level)
+        g.scout = kit.drone(up.middle)
         g.scout.yaw = g.eye.yaw
     }
 }
@@ -395,6 +397,7 @@ if g.piloting { p.camera = g.scout.camera(p.between, 60.0) }
 
 - It flies where it looks. With `g.scout.level = true` ahead stays level, which is easier for somebody who looks down at a yard.
 - `g.scout.out_of_range` is true while the range holds it back: fade the picture, or say so. If the hero walks away from it, it follows at its own speed.
+- Whoever draws the drone between `prev_at` and `at` after its pilot let go of it keeps calling its `step`, with zeros. Otherwise it trembles between its last two places.
 - What it has seen is the game's business: `kit.can_see(g.scout.at, guard, g.level)` and `p.label`.
 
 ## Ropes and cloth
