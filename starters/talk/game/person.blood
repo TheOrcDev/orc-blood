@@ -9,7 +9,7 @@ const MOOD_AFTER: str = "relieved"
 /// Before anybody has asked her anything.
 const GREETING: str = "Mind the grass, please. I'm listening for a swarm."
 /// Under the title, before one goes to her.
-const ABOUT_HER: str = "The beekeeper has lost a swarm. Ask her about it."
+const HINT: str = "The beekeeper has lost a swarm. Ask her about it."
 /// When both things are told.
 const ENDING: str = "Now you know where to look, and when to hurry."
 /// In the empty line for the player's own words. The line is there only where an AI can answer.
@@ -34,7 +34,7 @@ fn questions() -> Vec<Question> {
         Question {
             action: HOW, key: "1", moment: "how", verb: "greet",
             said: "How are you today?",
-            line: "Worried. Half of my oldest hive flew off at noon, and an empty box is a sad thing to look at.",
+            line: "Worried. Half of my oldest hive flew off at noon, and an empty box is a sad sight.",
         },
         Question {
             action: ONE, key: "2", moment: "one", verb: "swarm",
