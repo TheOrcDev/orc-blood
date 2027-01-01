@@ -964,6 +964,7 @@ priv fn Wreck.takes(mut w: Wreck, s: Saved, name: str) -> bool {
     let marks = [t.mark(w.kinds[t.kind].bits) for t in w.things]
     let taken: Vec<bool> = Vec.filled(marks.len(), false)
     w.missing = 0
+    let anew: Vec<(i64, u32, u32, Vec<i64>)> = []
     for n in 0..all[1] {
         let .Some(mark) = s.count("$name.mark.$n", 0, std.i64.MAX) else { return false }
         let .Some(shards) = s.counts("$name.pieces.$n", 100000, -3, bodies.len().to_i64()) else { return false }
@@ -985,7 +986,8 @@ priv fn Wreck.takes(mut w: Wreck, s: Saved, name: str) -> bool {
             }
             let .Some((k, c)) = old else { w.missing += 1 ; continue }
             taken[k] = true
-            if !w.takes_anew(s, name, n, k, c, shards, moves) { return false }
+            // those come last: they may need more bodies than they had, and must not take them from the things that lie there as they did
+            anew.push((n, k, c, shards.view_of().to_vec()))
             continue
         }
         taken[i] = true
@@ -1003,6 +1005,10 @@ priv fn Wreck.takes(mut w: Wreck, s: Saved, name: str) -> bool {
     }
     for (body, v, spin, asleep) in made { w.heap.goes_on(body, v, spin, asleep) }
     w.heap.lies_as_it_did()
+    if !anew.is_empty() {
+        for (n, k, c, shards) in anew { if !w.takes_anew(s, name, n, k, c, shards, moves) { return false } }
+        w.heap.lies_as_it_did()
+    }
     w.throws = all[2].to_u64()
     true
 }
@@ -1038,7 +1044,7 @@ priv fn Wreck.takes_one(mut w: Wreck, s: Saved, name: str, n: i64, i: u32, shard
         let code = shards[k]
         // a whole one is somewhere, and nothing else
         if joints[0] < 0 && code != -2 && code <= 0 { return false }
-        if code == 0 { if joints[0] >= 0 && !w.things[i].holds[first + k] { w.things[i].holds[first + k] = true ; w.things[i].lent.push(k) } ; continue }
+        if code == 0 { if joints[0] >= 0 && !w.things[i].floor && !w.things[i].holds[first + k] { w.things[i].holds[first + k] = true ; w.things[i].lent.push(k) } ; continue }
         if code == -3 { w.things[i].holds[first + k] = false ; continue }
         if code == -1 { w.things[i].shards[k].gone = true ; w.heap.take(parts[k]) ; continue }
         if at + 7 > places.len() { return false }
@@ -1088,7 +1094,12 @@ priv fn Wreck.takes_anew(mut w: Wreck, s: Saved, name: str, n: i64, i: u32, cut:
         let .Some((mid, way)) = lies[0] else { return false }
         w.things[i].fell = true
         w.heap.lay(w.things[i].whole, mid, way)
-        if shards[0] > 0 && w.heap.free([w.things[i].whole]) is .Some(b) { w.goes_as(b, shards[0], moves) }
+        if shards[0] <= 0 { return true }
+        if w.heap.room() == 0 { w.make_room() }
+        if w.heap.free([w.things[i].whole]) is .Some(b) { w.goes_as(b, shards[0], moves) ; return true }
+        // no room for it even so: it is dust, as in `make_room`, and doesn't hang in the air
+        w.opens(i, 0)
+        for q in 0..w.things[i].shards.len().to_u32() { w.goes_to_dust(i, q) }
         return true
     }
     // the pattern whose middle lies nearest to that of the old one
@@ -1142,9 +1153,17 @@ priv fn Wreck.takes_anew(mut w: Wreck, s: Saved, name: str, n: i64, i: u32, cut:
             continue
         }
         if w.heap.room() == 0 { w.make_room() }
-        if w.heap.free([w.things[i].shards[k].part for k in group]) is .Some(b) { w.goes_as(b, shards[goes[q] - 1], moves) }
+        if w.heap.free([w.things[i].shards[k].part for k in group]) is .Some(b) { w.goes_as(b, shards[goes[q] - 1], moves) ; continue }
+        // no room for it even so: it is dust, as in `make_room`, and doesn't hang in the air
+        for k in group { w.goes_to_dust(i, k) }
     }
     true
+}
+/// This piece is gone, and what joined it to others is open.
+priv fn Wreck.goes_to_dust(mut w: Wreck, thing: u32, q: u32) {
+    w.heap.take(w.things[thing].shards[q].part)
+    w.things[thing].shards[q].gone = true
+    for j in w.things[thing].joins[q].clone() { w.things[thing].joints[j].open = true }
 }
 /// A body goes on as body `code` of a save did, counted from 1; 0 or less: it was none, and only falls. It stays awake, for its shape is new and has to find its rest.
 priv fn Wreck.goes_as(mut w: Wreck, body: u32, code: i64, moves: [f32]) {

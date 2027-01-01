@@ -867,3 +867,55 @@ test "a save that 0.13.0 wrote loads into the same cut and into a new one, and t
         for y in [0.75f32, 1.25, 1.75] { assert (p.mid.x - 0.067).abs() > p.half.x || (p.mid.y - y).abs() > p.half.y }
     }
 }
+/// The old door and a pot, both broken, in a heap for so few bodies that what lay on the floor had to become a part of it.
+priv fn full(most: u32, b: Bits) -> Wreck {
+    let v = wreck(most)
+    let _ = put(mut v, b.clone(), vec3(2.0, 0.0, 1.0), Turn { x: 0.0, y: 0.6, z: 0.0, w: 0.8 }, HINGES)
+    let _ = put(mut v, pot(), vec3(-2.0, 0.0, 0.0), Turn {}, .Floor)
+    v
+}
+test "a save from a heap that was full loads into a new cut as well, and takes nothing from the other things" {
+    let turn = Turn { x: 0.0, y: 0.6, z: 0.0, w: 0.8 }
+    for most in [2u32, 4, 8, 20] {
+        let w = full(most, door())
+        for at in [vec3(0.05, 1.1, 0.0), vec3(0.2, 0.7, 0.0), vec3(0.2, 1.3, 0.0), vec3(0.05, 1.7, 0.0)] { let _ = w.strike(vec3(2.0, 0.0, 1.0).plus(turn.apply(at)), turn.apply(HERE), 70.0) }
+        for _ in 0..400u32 { w.step() }
+        let _ = w.strike(vec3(-1.98, 0.2, 0.015), HERE, 60.0)
+        for _ in 0..20u32 { w.step() }
+        let .Some(s) = read_save(std.bytes.of_str(saved(w)), 1) else { assert false ; return }
+        let v = full(most, door_anew())
+        assert v.load(s, "wreck") && v.missing == 0
+        assert !v.whole(0) && !v.whole(1) && v.heap.loose <= most
+        for _ in 0..900u32 { v.step() }
+        assert v.heap.awake() == 0
+    }
+}
+priv fn door_alone() -> Wreck {
+    let w = wreck(200)
+    let way = Turn { x: 0.0, y: 0.6, z: 0.0, w: 0.8 }
+    let _ = put(mut w, door(), vec3(2.0, 0.0, 1.0), way, HINGES)
+    for at in [vec3(0.05, 1.1, 0.0), vec3(0.2, 0.7, 0.0)] { let _ = w.strike(vec3(2.0, 0.0, 1.0).plus(way.apply(at)), way.apply(HERE), 70.0) }
+    for _ in 0..12u32 { w.step() }
+    w
+}
+test "where there is no room at all, what had fallen is gone as dust and hangs nowhere" {
+    let v = full(3, door_anew())
+    // three boxes of the game's own, which are never taken: no room is left, and none can be made
+    for k in 0..3u32 { let p = v.heap.add(vec3(9.0 + k.to_f32(), 0.5, 9.0), Turn {}, vec3(0.3, 0.3, 0.3), 500.0) ; assert v.heap.free([p]) is .Some(_) }
+    let .Some(door_only) = read_save(std.bytes.of_str(saved(door_alone())), 1) else { assert false ; return }
+    assert v.load(door_only, "wreck") && v.missing == 0 && v.heap.loose == 3
+    let gone: u32 = 0
+    for q in v.things[0].shards { if q.gone { gone += 1 } }
+    // each piece stands where it was put up, or it is gone
+    assert gone > 0 && gone + stands(v) == v.pieces(0)
+}
+test "a hold is lent to nothing that stands on the floor" {
+    let w = wreck(200)
+    let _ = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(0.0, 0.6, 0.0), HERE, 20.0)
+    for _ in 0..400u32 { w.step() }
+    let v = wreck(200)
+    let _ = put(mut v, window(), Vec3 {}, Turn {}, .Floor)
+    let .Some(s) = read_save(std.bytes.of_str(saved(w)), 1) else { assert false ; return }
+    if v.load(s, "wreck") { assert v.things[0].lent.is_empty() }
+}

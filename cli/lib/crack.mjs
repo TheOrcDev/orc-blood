@@ -683,8 +683,10 @@ function together(cells, smallest) {
   return { pieces, joints: [...sums.values()].map((o) => ({ ...o, at: o.at.map((x) => x / o.area), normal: unit(o.normal) })).sort((x, y) => x.a - y.a || x.b - y.b) };
 }
 /** The dark line along the outer edge of each joint: a ribbon that lies on the skin. Wood splits along its grain (`axis`): there the line opens and closes again on its way, and where a
- *  strip ends across the grain it is no more than a hair, or the wood would look like a drawing of its pieces. */
+ *  strip ends across the grain it is only fine, or the wood would look like a drawing of its pieces. */
 function linesOf(pieces, joints, wide, axis = -1) {
+  // it is shut, or wide enough to be seen: in between it would be less than a pixel, and come apart into dashes
+  const gape = (x) => (x < 0.25 ? 0 : Math.min(1, 0.5 + 0.65 * (x - 0.25)));
   const cellOf = new Map(), lines = joints.map(() => []);
   pieces.forEach((p, i) => p.parts.forEach((c) => { if (!cellOf.has(c.cell)) cellOf.set(c.cell, new Set()); cellOf.get(c.cell).add(i); }));
   const which = new Map(joints.map((j, k) => [`${j.a},${j.b}`, k]));
@@ -701,10 +703,12 @@ function linesOf(pieces, joints, wide, axis = -1) {
       const a = c.at[t.v[k]], b = c.at[t.v[(k + 1) % 3]], best = j.sort((x, y) => len(sub(joints[x].at, a)) - len(sub(joints[y].at, a)))[0], n = unit(mixed(s.t.n[s.k], s.t.n[(s.k + 1) % 3], 0.5)), along = sub(b, a);
       if (len(along) < 1e-7) continue;
       const out = unit(cross(n, along)).map((x) => x * wide / 2), up = n.map((x) => x * wide * 0.25), split = axis < 0 || Math.abs(along[axis]) > 0.94 * len(along);
-      const open = (p) => (axis < 0 ? 1 : split ? Math.min(1, Math.max(0.16, 0.5 + 0.9 * wavy(p.map((x, e) => x / (e === axis ? 0.13 : 0.05)), 7))) : 0.16), corner = (p, sign) => { const o = open(p); return [0, 1, 2].map((e) => p[e] + sign * out[e] * o + up[e]); };
+      const open = (p) => (axis < 0 ? 1 : split ? gape(0.5 + 0.9 * wavy(p.map((x, e) => x / (e === axis ? 0.13 : 0.05)), 7)) : 0.42), corner = (p, sign) => { const o = open(p); return [0, 1, 2].map((e) => p[e] + sign * out[e] * o + up[e]); };
       for (let many = axis < 0 || !split ? 1 : Math.ceil(len(along) / 0.045), k = 0; k < many; k++) {
         const [x, y] = many === 1 ? [a, b] : [mixed(a, b, k / many), mixed(a, b, (k + 1) / many)];
-        lines[best].push({ places: [corner(x, -1), corner(y, -1), corner(y, 1)], n }, { places: [corner(x, -1), corner(y, 1), corner(x, 1)], n });
+        // where it is shut at an end, that end has no width, and nothing to draw
+        if (open(y) > 0) lines[best].push({ places: [corner(x, -1), corner(y, -1), corner(y, 1)], n });
+        if (open(x) > 0) lines[best].push({ places: [corner(x, -1), corner(y, 1), corner(x, 1)], n });
       }
     }
   }));
@@ -930,8 +934,8 @@ export function cornersOf(points, many = CORNERS) {
 const round = (x) => { const s = String(Number(x.toPrecision(6))); return /[.e]/.test(s) ? s.replace(/^(-?\d+)e/, '$1.0e') : `${s}.0`; };
 /** The rules' half, as a file of the game: plain numbers, so that a game never waits for the model to know how its things break. */
 /** The cuts that a rules file knows, the oldest first and its own last: their rows as they stand there, sign for sign, for a save knows a thing again by every digit of them. */
-export function cutsIn(text, name) {
-  const big = name.toUpperCase(), rows = (what) => text.match(new RegExp(`^priv const ${big}_${what}: \\[f32; (\\d+)\\] = \\[\\n([^\\]]*)\\n\\]$`, 'm')), out = [];
+export function cutsIn(file, name) {
+  const text = file.replaceAll('\r\n', '\n'), big = name.toUpperCase(), rows = (what) => text.match(new RegExp(`^priv const ${big}_${what}: \\[f32; (\\d+)\\] = \\[\\n([^\\]]*)\\n\\]$`, 'm')), out = [];
   for (let k = 1; ; k++) {
     const [p, j, s] = ['PIECES', 'JOINTS', 'SETS'].map((x) => rows(`WAS${k}_${x}`) ?? null);
     if (!p || !j || !s) break;
