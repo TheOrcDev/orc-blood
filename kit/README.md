@@ -38,7 +38,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
-| `flight.blood` | Bursts in the air, a jet with fuel, a parachute and a wingsuit | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()`, `kit.Glider`, `kit.parachute()`, `kit.wingsuit()`, `wings.step(mut hero, steer, pull, wind, level)`, `wings.step_on`, `wings.seen_turn(between)` |
+| `flight.blood` | Bursts in the air, a jet with fuel, a parachute, a wingsuit and a drone | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()`, `kit.Glider`, `kit.parachute()`, `kit.wingsuit()`, `wings.step(mut hero, steer, pull, wind, level)`, `wings.step_on`, `wings.seen_turn(between)`, `kit.Drone`, `kit.drone(at)`, `eye.step(right, ahead, rise, look_x, look_y, level)`, `eye.step_on`, `eye.camera(between, 60.0)`, `eye.out_of_range` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
@@ -371,6 +371,34 @@ if g.gliding {
 - How hard it landed, say by `g.hero.steer.velocity` from before the step.
 - Draw the body with `turn: g.wings.seen_turn(p.between)`: along its nose and tipped into the turn.
 - Over a mesh or a heightfield use `g.wings.step_on(.., g.level, hills)`.
+
+## A drone for looking around
+
+`kit.drone(at)` is a small flying eye. It goes every way, stops when nobody steers, slides along walls and stays within `max_range` of its `origin`. Steer it instead of the hero, and let the hero's own step go on with no wish, so that a lift still carries them.
+
+```blood
+if i.pressed(DRONE) {
+    g.piloting = !g.piloting
+    if g.piloting {
+        // up from the hero's middle, so that it stops below a low roof
+        let up = kit.slide(g.hero.at.plus(kit.UP.times(0.4)), 0.25, kit.UP.times(1.6), kit.Vec3 {}, g.level)
+        g.scout = kit.drone(up.middle)
+        g.scout.yaw = g.eye.yaw
+    }
+}
+if g.piloting {
+    g.hero.step(kit.Vec3 {}, false, false, g.level)
+    g.scout.origin = g.hero.at
+    g.scout.step(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), i.axis(DOWN, UP), i.now.look_x, i.now.look_y, g.level)
+}
+// in `draw`:
+if g.piloting { p.camera = g.scout.camera(p.between, 60.0) }
+```
+
+- It flies where it looks. With `g.scout.level = true` ahead stays level, which is easier for somebody who looks down at a yard.
+- `g.scout.out_of_range` is true while the range holds it back: fade the picture, or say so. If the hero walks away from it, it follows at its own speed.
+- Whoever draws the drone between `prev_at` and `at` after its pilot let go of it keeps calling its `step`, with zeros. Otherwise it trembles between its last two places.
+- What it has seen is the game's business: `kit.can_see(g.scout.at, guard, g.level)` and `p.label`.
 
 ## Ropes and cloth
 
