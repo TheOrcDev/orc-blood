@@ -11,6 +11,11 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Captions` shows a short line for what one would hear, a few at a time. The same tag renews the line; when there is no room, the oldest of the lowest rank goes.
+- `orc play --auto --seeds 1,7,42` checks many seeds in one go, after one build, and says which of them the game's own player can win.
+- `Vec3.bounce_off` is the way on after hitting a surface: what goes into it comes back `bounce` times as fast, what runs along it stays. What already leads away stays as it is.
+- `orc publish --max-bytes N` stops if the published folder or page is larger than N bytes. Exactly N passes. The last version stays. `--json` has `maxBytes` when the option is given.
+- `kit.pick` chooses an entry by weight: `kit.pick(mut g.loot, [70, 28, 2])`. `but` skips that one when another has a weight, so a line is never the same twice.
+- `window.orcStats({ slowFrames: true })` says how long the slowest pictures took: the last 600 that counted, how long 95 of 100 took no more than, and the longest. Without the option the answer is as before. For looking, may change.
 - `kit.States` says in a table when a figure goes from one state to the next. One change a step, from the first rule that fits.
 - `kit.Patrol` walks a list of stops and waits at each. `back` turns around at the end instead of looping to the first. `skip` gives up a stop with no way, `resume` picks the nearest after a chase. One `Ways` leads to one goal, so each guard needs its own, or walk straight in the open.
 - `Ray.first_where` is the first solid along a ray that a rule says yes to, so a shot can go through leaves and stop at a wall without a second list. `which` still counts in the whole list.
@@ -33,6 +38,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc see --left-out --from .. --to ..` looks from outside at what the player's own camera keeps. `orc see --whole` leaves out nothing, for a comparison with `--compare`.
 - `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
 - `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
+- `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
+- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
 
 ### Mended
 
