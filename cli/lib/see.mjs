@@ -17,7 +17,7 @@ import { byKind, unseenLines } from './unseen.mjs';
 import { webm } from './webm.mjs';
 import { formatMemoryLine, heaviestModels, weighModels } from './weight.mjs';
 
-export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--inspect] [--debug lights,bounds,solids|all] [--left-out|--whole] [--unseen] [--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]] [--match TARGET.jpg] [--json]
+export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--inspect] [--debug lights,bounds,solids,rays|all] [--left-out|--whole] [--unseen] [--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]] [--match TARGET.jpg] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
 orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
                                                      a film, 30 pictures a second (.webm), silent unless --sound is given.
@@ -29,8 +29,8 @@ orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
   --sound        with --film: mix synchronized game audio offline (Opus track) on the replay clock (mixed at the end; a film ended early has no sound)
   --sound-events with --film: write the timestamped sound-event log (plays, loops, and channel mix changes) as JSON to FILE (written at the end)
-  --inspect      capture a read-only scene snapshot (placed camera + ground footprint, flags, things, animated actors, ranked lights + shadow slots, debug solids, top triangles)
-  --debug MODES  draw 3D-projected X-ray debug wireframes onto the PNG (comma-separated: lights, bounds, solids, or all); emptiness and --compare check the clean rendered pixels before the overlay
+  --inspect      capture a read-only scene snapshot (placed camera + ground footprint, flags, things, animated actors, ranked lights + shadow slots, debug solids, debug rays, top triangles)
+  --debug MODES  draw 3D-projected X-ray debug wireframes onto the PNG (comma-separated: lights, bounds, solids, rays, or all); emptiness and --compare check the clean rendered pixels before the overlay
   --compare FILE compare a single rendered picture against a baseline PNG; fails if pixel diff fraction exceeds --threshold (default 0)
   --diff-out FILE with --compare: write an amplified visual diff PNG highlighting changed pixels
   --threshold N  with --compare: allowed changed-pixel fraction from 0 to 1 (default 0)
