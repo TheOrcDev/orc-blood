@@ -288,14 +288,43 @@ test "on every level depth comes first, and the light keeps it" {
         p.prepare([])
         let all = painted(mut p, a_picture(), 640, 360)
         let passes = of(all, OP_PASS)
-        // depth and normals, then the light, which neither clears nor changes that depth
-        let form = [w.clone() for w in passes if w[2] == NORMALS]
-        let light = [w.clone() for w in passes if w[2] == LIGHT]
-        assert form.len() == 1 && light.len() == 1
+        // depth, then the light, which neither clears nor changes it
         let depth: fn(Vec<u32>) -> u64 = { w => w.len() - 5 }
-        assert form[0][depth(form[0]) + 1] == DEPTH && form[0][depth(form[0]) + 3] == 1
+        let form = [w.clone() for w in passes if w[depth(w) + 1] == DEPTH && w[depth(w) + 3] == 1]
+        let light = [w.clone() for w in passes if w[0] == 1 && w[2] == LIGHT]
+        assert form.len() == 1 && light.len() == 1
         assert light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
+        // the directions of the surfaces are for the corners alone: on low there is no picture of them, and nothing of package lens
+        let made = [w[0] for w in of(all, 4)]
+        assert made.contains(NORMALS) == (level > 0) && made.contains(LENS + 8) == (level > 0)
+        assert if level == 0 { form[0][0] == 0 } else { form[0][0] == 1 && form[0][2] == NORMALS }
     }
+}
+test "low makes no picture of the screen's size but these four, for it is where a page goes when the card's memory ran out" {
+    let p = Painter.new(0)
+    p.prepare([])
+    let made = [w.clone() for w in of(painted(mut p, a_picture(), 640, 360), 4) if w[6] & render.TARGET != 0]
+    for w in made { assert one_of(w[0], [COLORS, DEPTH, LIGHT, GLOW]) }
+    assert made.len() == 4
+}
+/// Which pipelines draw into the depth before the light. Each pipeline has to paint into as many pictures as its pass has, or the card refuses it.
+fn before_the_light(made: Vec<Command>, all: Vec<Command>) -> Set<u32> {
+    let pictures: Map<u32, u32> = Map.new()
+    for list in [made.clone(), all.clone()] { for c in list { if c.code == 11 { let _ = pictures.insert(c.words[0], c.words[11]) } } }
+    let used = Set.new<u32>()
+    let (many, first) = (0u32, false)
+    for c in all {
+        if c.code == OP_PASS {
+            let n = c.words.len()
+            many = c.words[0]
+            first = n > 5 && c.words[n - 4] == DEPTH && c.words[n - 2] == 1
+        }
+        if c.code == 13 {
+            assert (pictures.get(c.words[0]) ?? 99) == many
+            if first { let _ = used.insert(c.words[0]) }
+        }
+    }
+    used
 }
 
 test "on the high level the light is larger than the screen, and the colours are not" {
