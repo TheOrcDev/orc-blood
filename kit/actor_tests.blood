@@ -193,6 +193,12 @@ test "after a jump the look is there too, and round and round it grows no larger
     a.look("neck", far.plus(vec3(0.0, 1.0, -3.0)))
     a.step(far, AHEAD)
     assert a.seen(0.0).looks[0].to.far_from(far.plus(vec3(0.0, 1.0, -3.0))) < 0.001 && a.seen(0.0).at == far
+    for bad in [std.f32.NAN, std.f32.INFINITY] {
+        a.heat = bad
+        assert a.odd().contains("heat")
+    }
+    a.heat = 1.1
+    assert a.odd().is_empty()
     a.glow = std.f32.NAN
     assert a.odd().contains("glow")
 }
