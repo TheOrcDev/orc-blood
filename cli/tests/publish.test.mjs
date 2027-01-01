@@ -26,7 +26,7 @@ test('a game without a fault: the folder, its licences, and what others put ther
     link(g.file('elsewhere'), g.file('assets/linked'));      // what is behind a link never goes along
     const { code, json } = await g.orc('publish', '--json');
     assert.equal(code, 0, JSON.stringify(json.problems));
-    const web = fs.readdirSync(path.join(import.meta.dirname, '../web'));
+    const web = fs.readdirSync(path.join(import.meta.dirname, '../web')).filter((f) => f !== 'unseen.js');      // that one is for the tools
     assert.deepEqual(files(g), [...web, 'game.wasm', 'licences.html', 'assets/colours.txt', 'assets/extra.txt'].sort());
     const page = g.read('publish/index.html').toString(), licences = g.read('publish/licences.html').toString();
     assert.match(page, /<title>Test &lt;square&gt; &amp; more<\/title>/);
