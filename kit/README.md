@@ -33,7 +33,9 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `senses.blood` | What things say of themselves to `orc sense`: name, state, what one can do | `kit.Senses`, `kit.Sensed`, `kit.sensed("cellar door", at, high)`, `.is_now("closed")`, `.can("open", USE, 1.5)` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `stance.blood` | Crouch, crawl and squeeze through gaps | `kit.Posture`, `kit.Stance`, `kit.stance()`, `stance.fits`, `stance.fits_on`, `stance.step`, `stance.step_on`, `stance.eye_high()` |
+| `boat.blood` | Boats and rafts that float, drive, drift and slide along rocks | `kit.Boat`, `kit.boat(at, yaw, radius)`, `raft.length = 4.0`, `raft.step(throttle, steer, water_level, current, rocks)`, `raft.step_on(throttle, steer, water_level, current, rocks, hills)`, `raft.seen_at(p.between)`, `raft.seen_turn(p.between)` |
 | `vehicle.blood` | Driving on roads and hills | `kit.Vehicle`, `kit.VehicleHit`, `kit.vehicle(at, size)`, `car.step`, `car.step_on`, `car.body()`, `car.wheels()`, `car.seen_at`, `car.seen_turn` |
+| `mount.blood` | A gun on a stand, or the upper body of a walking machine: aim within an arc, turn only so fast, kick | `kit.Mount`, `kit.mount(at, base_yaw, yaw_limit, min_tilt, max_tilt)`, `gun.step(i.now.look_x, i.now.look_y)`, `gun.aim_ray(0.9)`, `gun.kick(0.025, 0.008)`, `gun.follow_base(hips, legs_yaw)`, `gun.step_to(hero.at)`, `gun.world_yaw()`, `gun.seen_at(p.between)`, `gun.seen_turn(p.between)`, `gun.seen_camera(eye, 60.0, p.between)` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
@@ -599,6 +601,25 @@ At an edge or a jetty up to `climb` (0.6 m) above the water, swim towards it and
 
 As when walking, the body is a ball at the feet. In a tunnel under water the head needs room of its own, and after moving somebody elsewhere start with a fresh `kit.swim()`.
 
+## On the water
+
+`kit.boat(at, yaw, radius)` is a raft, `radius` half its width. A longer boat gets a `length` as well, and both its ends are round. The game says how high the water is where the boat is, and where it flows:
+
+```blood
+let hit = g.raft.step_on(i.axis(BACK, AHEAD), i.axis(LEFT, RIGHT), height, flow, g.rocks, g.banks)
+if hit > 1.5 { s.play(.Hit, kit.How {}) }
+```
+
+- `flow` is in metres a second, so a boat that only drifts goes exactly as fast as the water. Full speed through the water is `thrust / drag`.
+- Without triangles or heights for banks, `step` takes the solids alone.
+- It touches only what reaches the water: it goes over what lies deeper than a third of its radius, and under every bridge. Whoever sits in it needs a test of their own.
+- On a beach it runs up, slower and slower, and slides back where it is steeper than about 17 degrees. `hit` is small there: only what leads into the ground.
+- Where the water ends lower, as behind a waterfall, it falls. Where there is none it lies on the ground. With the throttle open it still creeps along at a walking pace, on the level or downhill. In a dry hollow it stays until the water is back.
+- Held from two sides, as between two closing gates, it doesn't follow the water up or down.
+- `bank` and `pitch` are only in the picture. A camera that turns with them rolls the horizon: take `seen_at` and the `yaw`.
+- With one end up a bank it is seen tipped, until the other end is down on the water or the ground, and `seen_at` is lower than `at`. So whatever is on the boat goes by `seen_at(1.0)` and `seen_turn(1.0)`, also a gun on its deck.
+- To stand on the deck, put `kit.block(g.raft.seen_at(1.0), size).turned(g.raft.seen_turn(1.0))` into the walker's list after the boat's step, and never into the boat's own.
+
 ## Driving
 
 Start with `let car = kit.vehicle(at, kit.vec3(1.9, 1.3, 4.2))`. The place is under the middle of the chassis. The size gives width, height and length in metres. Brake to a stop and keep braking to reverse. The handbrake lets the tyres slide. Grip affects braking and sideways slip. A lift carries a car up, but a moving deck does not carry it sideways. The suspension can climb a low kerb, up to about half a metre for this car. A lower car needs a lower kerb. To stop this car, make a barrier at least 0.6 m high.
@@ -609,6 +630,25 @@ if hit.bumped && hit.impact_speed > 6.0 { crashed = true }
 ```
 
 For a mesh or heightfield add it last with `car.step_on`. Use `car.wheels()` to lay tracks. Draw a model with its origin at the bottom, at `car.seen_at(p.between)` with `car.seen_turn(p.between)`.
+
+## At a gun
+
+```blood
+// in `start`: a stand 1.4 m high that looks ahead, 55 degrees to each side, and from -0.35 to 0.55 radians up
+gun: kit.mount(kit.vec3(0.0, 1.4, 0.0), 0.0, kit.degrees(55.0), -0.35, 0.55)
+// every step, and with `0.0, 0.0` while nobody is at it
+g.gun.step(i.now.look_x, i.now.look_y)
+if g.wait > 0 { g.wait -= 1 }
+if i.holds(FIRE) && g.wait == 0 {
+    let shot = g.gun.aim_ray(0.9)
+    g.gun.kick(0.025, 0.008)
+    g.wait = 6
+}
+```
+
+The kick is in the aim as well as in the picture, so the next shot goes where the barrel points. It comes back by itself and never moves what the player has aimed at. A gun that turns slower than the hand comes after it for a quarter of a second; lower `turn_rate` for a heavy one. Who may sit down at it, where they get off, and how often it shoots stay with the game.
+
+For a walking machine or a gun on a car take `yaw_limit: 0.0` and call `g.body.follow_base(hips, legs_yaw)` before `step`. The aim is kept relative to the legs. The gun itself stays level on a slope. An enemy's gun takes `g.gun.step_to(hero.at)` in place of `step`: true as soon as it points there.
 
 ## Ground made of triangles
 

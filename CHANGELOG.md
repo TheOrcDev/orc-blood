@@ -86,6 +86,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Glider` is a parachute or a wingsuit for a walker: `kit.parachute()`, `kit.wingsuit()`. It trades height for the way ahead and speed for height, lands on solids, meshes and hills, and never gains more than it gives. Its `step` takes the place of the hero's while it is open.
 - `kit.Drone` is a small flying eye for scouting: `kit.drone(at)`. It goes every way, slides along walls, stays within `max_range` of its `origin`, and `camera` is what it sees.
 - `kit.Swim` lets a walker wade, swim, dive and climb out, and `kit.Fluid` says where water, a stream or a bog is. `if !g.swim.step(mut g.hero, want, i.axis(DIVE, JUMP), [g.lake], g.level) { g.hero.step(..) }`. `underwater` goes with `kit.Breath`, `splashed` with a sound.
+- `kit.Mount` is a gun on its stand or the upper body of a walking machine. `kit.mount(at, yaw, arc, lowest, highest)`, then `gun.step(look_x, look_y)`, `gun.aim_ray(0.9)` and `gun.kick(0.025, 0.008)`. An arc of 0 turns all the way round, `follow_base` carries it along, `step_to` aims by itself.
+- `kit.Boat` floats, drives, drifts with the water and slides along rocks and banks. `kit.boat(at, yaw, radius)`, then `raft.step(throttle, steer, water_level, current, rocks)` every step. It gives how hard it ran into something.
 - `Prop.float_in` lets a loose thing float, drift with a stream or sink. `let under = barrel.float_in([g.lake], 0.5)` before `barrel.step(g.level)`. 0.5 is wood that lies half under, above 1 it sinks.
 
 ### Mended
