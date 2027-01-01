@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `orc check` has a hint when a picture shows `harm` otherwise than it will have been meant: something that a figure holds has `harm` and the game doesn't say `harms`, or more than 4,095 parts have it. Both are drawn whole, as before, and the game still passes.
+
 ### Mended
 
 - Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.
