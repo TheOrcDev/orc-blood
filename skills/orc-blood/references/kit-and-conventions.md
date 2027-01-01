@@ -35,6 +35,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | File | Purpose | Key calls |
 |---|---|---|
 | `vec.blood` | Vectors, rotations, easing | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `a.on_plane(normal)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.turn_from_to(from, to)`, `kit.soft(from, to, x)` |
+| `pose.blood` | Place and turn of a group, with no size | `kit.Pose`, `kit.pose(at, turn)`, `here.point(local)`, `here.unpoint(world)`, `here.child(part)`, `a.mix(b, k)` |
 | `solid.blood` | Collisions, rays, swept-sphere CCD | `kit.block`, `kit.ball`, `kit.cylinder`, `kit.capsule(at, radius, whole_height)`, `kit.ramp(from, to, wide, thick)`, `.turned(turn)`, `.facing(yaw)`, `.of(kit.Surface { tag: 1, grip: 0.1 })`, `hit.surface.bounce`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.all(...)`, `.all_spans(...)`, `.at_height(y)`, `.first_ball(...)`, `.all_balls(...)`, `kit.walls(...)`, `kit.room(...)` |
 | `overlaps.blood` | All solids a ball touches, with how far | `kit.Overlap`, `kit.overlaps(middle, radius, solids)` |
 | `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
@@ -55,8 +56,10 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)`, `g.slow.pitch()` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `status.blood` | Timed effects | `kit.Statuses`, `kit.statuses()`, `fx.apply(kit.Effect { tag: 1, left: 60 })`, `fx.step()`, `fx.has(tag)`, `fx.left(tag)`, `fx.strength(tag)`, `fx.active()`, `fx.clear(tag)`, `fx.clear_all()`, `fx.save("fx", mut s)`, `fx.load("fx", saved, 16, 600, 5.0)` |
+| `timer.blood` | Count down, pause and repeat | `kit.Timer`, `kit.timer(kit.steps_of(3.0))`, `t.step()`, `t.restart()`, `t.stop()`, `t.running()`, `t.part()`. One number: a door, a fuse, a shot. `Statuses` for effects on somebody, `Cues` for a scene. |
 | `skills.blood` | Skill and perk trees | `kit.SkillTree`, `kit.SkillNode`, `kit.skill_tree(nodes)`, `tree.grant`, `tree.unlock`, `tree.rank`, `tree.has`, `tree.can_unlock`, `tree.refund`, `tree.reset_all`, `tree.has_cycle`, `tree.save("tree", mut s)`, `tree.load("tree", saved, 99)` |
 | `camera.blood` | Static, offset, follow cameras | `kit.camera(from, to, 50.0)`, `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(feet, level)`, `eye.step(...)`, `eye.jump_to(...)`, `eye.lift` |
+| `dead_zone.blood` | A box in which its target moves without being followed | `kit.DeadZone`, `kit.dead_zone(hero.at, 2.0, 1.5)`, `z.step(target, right, up, solids)`, `z.jump_to(target)`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
 | `shots.blood` | Cuts, glides, looking around and chasing a moving target | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.step_looking(cam, anchor, look_x, look_y)`, `director.chase(name, eye, target, lens, land_steps)`, `director.skip(20)`, `director.seen(cam, p.between, p.calm)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `mesh.blood` | Custom triangle meshes | `m.quad(a, b, c, d)`, `m.corner`, `m.painted`, `kit.ball_mesh(10)` |
