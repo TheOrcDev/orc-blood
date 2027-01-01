@@ -359,13 +359,15 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     // single crystals only where one can see them; from further off they are one soft white
     let dot_ = (1.0 - near) / 40.0;
     let sharp = 1.0 - smoothstep(0.00045, 0.0011, dot_);
-    let dust = mix(0.5, misty(at * 460.0) * 0.6 + misty(at.zxy * 1100.0) * 0.4, sharp);
+    var dust = 0.5;
+    if (sharp > 0.0) { dust = mix(0.5, misty(at * 460.0) * 0.6 + misty(at.zxy * 1100.0) * 0.4, sharp); }
     // on iron it is grain wherever one stands. Where the fine one is smaller than a pixel a coarser one takes over: a soft white without any
     // looks there like something that mirrors in the metal
+    let afar = select(0.0, 1.0 - sharp, is_metal);
     var grain = dust;
-    if (is_metal && sharp < 1.0) {
+    if (afar > 0.0) {
       let turned = askew(at);
-      grain = mix(mix(0.5, misty(turned * 430.0) * 0.55 + misty(turned.yxz * 205.0 + 7.0) * 0.45, 1.0 - smoothstep(0.0013, 0.0026, dot_)), dust, sharp);
+      grain = mix(dust, mix(0.5, misty(turned * 430.0) * 0.55 + misty(turned.yxz * 205.0 + 7.0) * 0.45, 1.0 - smoothstep(0.0016, 0.0032, dot_)), afar);
     }
     var stars = 0.0;
     if (sharp > 0.0) {
@@ -390,15 +392,15 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     // seen along the surface one looks through many of them, and they close to a white rim
     let hem = pow(1.0 - saturate(facing), 3.0) * smoothstep(0.02, 0.45, rime);
     // black iron stays black between grains that are white: a thin even film on it would look like zinc
-    let gathers = wide * 0.35 + mid * 0.40 + 0.45 * min(rime, 0.36);
-    let patch_ = select(smoothstep(0.42, 0.60, gathers + dust * 0.25 - 0.05 + 0.25 * edge), smoothstep(0.36, 0.66, gathers - 0.06 + 1.7 * (grain - 0.5) + 0.38 * edge), is_metal);
-    let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * select(0.22 + 0.70 * dust, 0.50 + 0.75 * grain, is_metal) + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
+    let gathers = wide * 0.35 + mid * 0.40 + 0.45 * min(rime, 0.36) + select(0.075, -0.03 - 0.03 * afar, is_metal);
+    let patch_ = smoothstep(0.42 - 0.06 * afar, 0.60 + 0.06 * afar, gathers + (0.25 + 1.45 * afar) * (grain - 0.5) + (0.25 + 0.13 * afar) * edge);
+    let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * (0.22 + 0.28 * afar + (0.70 + 0.05 * afar) * grain) + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
     let spark = glint * smoothstep(0.10, 0.45, rime) * sharp;
-    // twelve numbers are kept as three, or the rain and the fire would have to hold them all
+    // thirteen numbers are kept as three, or the rain and the fire would have to hold them all
     let film = begun * select(select(0.45, 0.90, is_hide), 0.85 * patch_, is_metal);
     let white = rime * 0.7 + 0.5 * (dust - 0.3) + crystals * 0.6 + hem;
     ice_a = pack4x8unorm(vec4f(film, begun, white, crystals));
-    ice_b = pack4x8unorm(vec4f(covers, covers * select(0.94, 0.66 + 0.40 * smoothstep(0.35, 0.60, dust), is_metal), spark, 0.0));
+    ice_b = pack4x8unorm(vec4f(covers, covers * select(0.94, 0.66 + 0.40 * smoothstep(0.35, 0.60, dust), is_metal), spark, afar));
     grown = near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007);
   }
 
@@ -617,7 +619,7 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     let ice = unpack4x8unorm(ice_a);
     let covers = unpack4x8unorm(ice_b);
     let spark = covers.z;
-    o.rough = mix(o.rough, vec2f(0.0, select(select(0.34, 0.92, is_hide), 0.85, is_metal)), ice.x);
+    o.rough = mix(o.rough, vec2f(0.0, select(select(0.34, 0.92, is_hide), 0.62 + 0.23 * covers.w, is_metal)), ice.x);
     o.tint *= mix(vec3f(1.0), vec3f(0.80, 0.87, 0.95), ice.y * 0.7);
     lay(&o, mix(vec3f(0.56, 0.67, 0.78), vec3f(0.92, 0.95, 0.98), ice.z), mix(0.68, 0.40, ice.w), 0.0, covers.y);
     o.glow *= 1.0 - covers.x;
