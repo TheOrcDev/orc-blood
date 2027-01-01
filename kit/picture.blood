@@ -188,6 +188,26 @@ pub struct Sea {
     pub clear: f32 = 2.0
     /// How much shore foam: 0 none (for a brook or pond), 1 normal sea foam, up to 2 heavy surf.
     pub foam: f32 = 1.0
+    /// Moving nets of sunlight on the bottom and nearby walls, from 0 to 1.
+    pub caustics: f32 = 0.0
+    /// See the water from below. Leave it off for dry tunnels under the sea.
+    pub below: bool = false
+}
+
+/// A horizontal patch of water, lava or acid. The game decides what happens inside it.
+@derive(Copy, Eq, Show)
+pub struct Liquid {
+    pub at: Vec3
+    /// Whole width and length in metres. Height is ignored.
+    pub size: Vec3 = Vec3 { x: 4.0, y: 0.0, z: 4.0 }
+    pub yaw: f32 = 0.0
+    /// An ellipse instead of a rectangle.
+    pub round: bool = false
+    pub color: Color = Color { r: 24, g: 130, b: 84 }
+    pub glow: f32 = 0.0
+    pub waves: f32 = 0.35
+    /// Metres per second in the world, along x and z.
+    pub flow: Vec3 = Vec3 {}
 }
 
 /// A posed figure on a joint. The offset goes from the joint to its feet in
@@ -391,6 +411,7 @@ pub struct Picture {
     pub stars: f32 = 0.0
     /// Water all round: `p.sea = .Some(kit.Sea { level: -1.0 })`.
     pub sea: Option<Sea> = .None
+    pub pools: Vec<Liquid> = []
     /// A wet floor that mirrors: `p.wet = .Some(kit.Wet { level: 0.0, much: 0.4 })`.
     pub wet: Option<Wet> = .None
     /// Beams of sunlight or moonlight in the air: `p.beams = .Some(kit.Beams { much: 0.15 })`.
@@ -514,6 +535,8 @@ pub fn Picture.screen(mut p: Picture, s: Screen) { p.screens.push(s) }
 /// Draw one of the two nearest visible mirrors.
 pub fn Picture.mirror(mut p: Picture, s: WallMirror) { p.mirrors.push(s) }
 
+/// The 64 nearest, drawn from far to near after the sea and before glass.
+pub fn Picture.pool(mut p: Picture, pool: Liquid) { p.pools.push(pool) }
 /// A depth-tested text surface in 3D space: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
 pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
 /// A sign that turns with the joint, like a thing in the hand.

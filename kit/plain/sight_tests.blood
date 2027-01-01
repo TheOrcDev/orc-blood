@@ -417,6 +417,11 @@ test "a picture that lies in the near map alone sends nothing to the far one, an
     p.leaves = .Nothing
     assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
     p.leaves = .Usual
+    // a pool is no thing, and reads the maps all the same
+    q.pool(kit.Liquid { at: kit.vec3(0.0, -300.0, 0.0), size: kit.vec3(900.0, 0.0, 900.0) })
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
+    q.pools.clear()
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 0]
     // the ground of a gorge far below: the near map doesn't reach down there
     q.box(kit.vec3(0.0, -300.0, 0.0), kit.vec3(900.0, 1.0, 900.0), kit.rgb(0x808080))
     q.things[2].casts = false

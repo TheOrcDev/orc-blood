@@ -10,6 +10,7 @@ impl kit.Game for Everything {
     fn decals() -> bool { true }
     fn cones() -> bool { true }
     fn soft_shadows() -> bool { true }
+    fn pools() -> bool { true }
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
     fn depth_of_field() -> bool { true }

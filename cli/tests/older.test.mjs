@@ -34,6 +34,7 @@ impl kit.Game for Play {
     fn decals() -> bool { true }
     fn cones() -> bool { true }
     fn soft_shadows() -> bool { true }
+    fn pools() -> bool { true }
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
     fn refracts() -> bool { true }
@@ -67,7 +68,8 @@ impl kit.Game for Play {
         p.cloud_shade = .Some(kit.CloudShade { much: 0.45 })
         // after half a second in the light that a game may ask for
         p.painted_light = g.clock > 30
-        p.sea = .Some(kit.Sea { level: -0.4 })
+        p.sea = .Some(kit.Sea { level: -0.4, below: true, caustics: 0.5 })
+        p.pool(kit.Liquid { at: kit.vec3(1.1, 0.02, 2.0), color: kit.rgb(0x296A70) })
         p.wet = .Some(kit.Wet { level: 0.0, much: 0.45 })
         p.beams = .Some(kit.Beams { much: 0.04, reach: 18.0 })
         p.reflect = .Some(kit.Reflect { map: 0 })

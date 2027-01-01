@@ -151,6 +151,9 @@ struct Painter {
     shafts: str = NO_SHAFTS
     /// The same for lamps with a size.
     soft: str = NO_SOFT
+    /// The same for sunlight that water throws, and for the sea from below (pools.blood).
+    caustics: str = NO_CAUSTICS
+    below: str = NO_BELOW
     beam_room: BeamRoom = BeamRoom {}
     frame_bytes: u64 = FRAME_BYTES
     focus_size: (u32, u32)
@@ -159,6 +162,7 @@ struct Painter {
     harm_room: HarmRoom = HarmRoom {}
     /// What each mesh is made of by its material's name, for harm.
     stuffs: Vec<u32> = []
+    pool_room: bool = false
     /// For each mesh the materials' pictures, by their place in `sets`.
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
@@ -276,7 +280,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL${p.shafts}"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL${p.below}"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL${p.shafts}"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     p.light_pipelines()
@@ -741,14 +745,20 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     let inner = p.ease.size(width, height)
     let (around, around_floats) = p.reflection_of(picture)
     let (detail, aspect) = (p.ease.detail, width.to_f32() / height.to_f32())
-    if !frame_bytes_with(mut frame, picture, detail, p.glows, lamps, aspect, inner.0.to_f32(), inner.1.to_f32(), around_floats[0]) {
+    let surface = picture.sea
+    if !G.pools() { if surface is .Some(s) { surface = .Some(kit.Sea { caustics: 0.0, ..s }) } }
+    if surface is .Some(s) && !finite_sea(s) {
+        p.says("Give the sea finite numbers for level, waves, clear, foam and caustics. One is infinite or not a number (NaN).")
+        surface = .None
+    }
+    if !frame_bytes_with(mut frame, picture, detail, p.glows, lamps, aspect, inner.0.to_f32(), inner.1.to_f32(), around_floats[0], surface) {
         p.says("The camera, the light or a setting of the picture is infinite or none at all (NaN). Something was divided by 0 in `draw` or in what it reads.")
         return
     }
     if width != p.wide || height != p.high || inner != p.inner {
         p.resize(width, height, inner)
         frame.clear()
-        let _ = frame_bytes_with(mut frame, picture, detail, p.glows, lamps, aspect, inner.0.to_f32(), inner.1.to_f32(), around_floats[0])
+        let _ = frame_bytes_with(mut frame, picture, detail, p.glows, lamps, aspect, inner.0.to_f32(), inner.1.to_f32(), around_floats[0], surface)
     }
 
     let mirrors = p.has_mirror(picture)
@@ -921,6 +931,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     if all { for t in throws { maps.push(View.Map(Shaded { map: chart_of(t.from, picture.camera.at), eye: picture.camera.at })) } } else {
         // the lowest place that anybody sees
         let low = lowest_air(picture, by, sunlight).min(others.lowest())
+        if G.pools() { for s in picture.pools { low = low.min(s.at.y) } }
         for k in 0..blocks.len() { if seen[k] || (mirrors && in_mirror[k]) { low = low.min(blocks[k].foot()) } }
         // a monitor's camera and the eye behind a mirror read the same maps
         for v in screens.1 {
@@ -1010,7 +1021,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     p.out.end_pass()
 
     if G.decals() && !picture.decals.is_empty() { p.paint_decals(picture, camera) }
-    if picture.sea is .Some(s) && s.level < picture.camera.at.y {
+    if surface is .Some(s) && (s.level < picture.camera.at.y || (G.pools() && s.below && s.level > picture.camera.at.y)) {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_pipeline(PIPELINES + SEA)
         p.out.use_group(0, FRAME_GROUP)
@@ -1020,6 +1031,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         p.out.draw(3, 1, 0, 0)
         p.out.end_pass()
     }
+    if G.pools() && !picture.pools.is_empty() { p.paint_pools(picture, camera) }
     if sign_quads > 0 { p.paint_signs(sign_quads) }
     if beams { p.paint_beams() }
     if G.refracts() && (!lenses.is_empty() || !picture.warps.is_empty()) {
@@ -1216,10 +1228,13 @@ fn sprite_bytes(mut b: std.bytes.Bytes, s: kit.Sprite, eye: kit.Vec3) -> bool {
 }
 /// The struct `Frame` of the shaders.
 fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: u32, lamps: [f32], aspect: f32, wide: f32, high: f32) -> bool {
-    frame_bytes_with(mut b, p, detail, glows, lamps, aspect, wide, high, 0.0)
+    frame_bytes_with(mut b, p, detail, glows, lamps, aspect, wide, high, 0.0, p.sea)
+}
+priv fn finite_sea(s: kit.Sea) -> bool {
+    s.level.is_finite() && s.waves.is_finite() && s.clear.is_finite() && s.foam.is_finite() && s.caustics.is_finite()
 }
 /// The same with the active share of the game's reflection picture in `sky.w`.
-fn frame_bytes_with(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: u32, lamps: [f32], aspect: f32, wide: f32, high: f32, reflect_mix: f32) -> bool {
+fn frame_bytes_with(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: u32, lamps: [f32], aspect: f32, wide: f32, high: f32, reflect_mix: f32, surface: Option<kit.Sea>) -> bool {
     let c = p.camera
     // what follows would hide some of these
     if !(p.vivid.is_finite() && p.mist.is_finite() && p.mist_level.is_finite() && p.mist_high.is_finite()) { return false }
@@ -1228,9 +1243,9 @@ fn frame_bytes_with(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: 
     let (r, u) = (c.right().times(edge * aspect), c.up.times(edge))
     let (sun, tint, sky, horizon, nebula) = (p.sun.unit_or(kit.UP), p.sun_color.light(), p.sky.light(), p.horizon.light(), p.nebula_color.light())
     let stars = p.stars.clamp(0.0, 1.0)
-    let sea = p.sea ?? kit.Sea {}
+    let sea = surface ?? kit.Sea {}
+    if !finite_sea(sea) { return false }
     let water = sea.color.light()
-    if !(sea.level.is_finite() && sea.waves.is_finite() && sea.clear.is_finite() && sea.foam.is_finite()) { return false }
     // a twentieth of the colour is left at that distance
     let haze = if p.haze > 0.0 { 1.7320508 / p.haze } else { 0.0 }
     // each size of the glow adds its own; together they count the same on every level
@@ -1242,7 +1257,7 @@ fn frame_bytes_with(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: 
         p.exposure.clamp(0.0, 100.0), glow, p.clouds.clamp(0.0, 1.0) * (1.0 - stars), p.nebula.clamp(0.0, 1.0),
         nebula.x, nebula.y, nebula.z, (lamps.len() / 8).to_f32(),
         wide, high, 1.0 / wide, 1.0 / high,
-        water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if p.sea.is_some() { 1.0 } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), if p.sea.is_some() { sea.foam.clamp(0.0, 2.0) } else { 0.0 },
+        water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if surface.is_some() { 1.0 + sea.caustics.clamp(0.0, 1.0) } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), if surface.is_some() { sea.foam.clamp(0.0, 2.0) } else { 0.0 },
     ]) && put(mut b, lamps) && put(mut b, Vec.filled(LAMPS * 8 - lamps.len(), 0.0f32))
 }
 /// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is. `priority`: never

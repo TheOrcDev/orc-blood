@@ -373,6 +373,7 @@ test "bending the view ignores empty patches and reports numbers that are not fi
 /// Something of every part that a game has to ask for.
 priv fn all_parts(mut p: Picture) {
     p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), way: AHEAD, cone: 0.6, size: 0.2 })
+    p.pool(Liquid { at: UP })
     p.sharp_at = 0.46
     p.update_mesh(0, plane_mesh())
     p.decal(Decal { at: UP })
@@ -438,6 +439,7 @@ impl Game for Saying {
     fn decals() -> bool { true }
     fn cones() -> bool { true }
     fn soft_shadows() -> bool { true }
+    fn pools() -> bool { true }
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
     fn depth_of_field() -> bool { true }
@@ -453,7 +455,7 @@ impl Game for Saying {
 test "a part that the game doesn't say it uses is left out and told, and stays when it says so" {
     let r = run<Silent>(1, 1)
     let p = r.picture(1.0)
-    assert p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.warps.is_empty() && p.filter.is_none()
+    assert p.pools.is_empty() && p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.warps.is_empty() && p.filter.is_none()
     assert p.lamps.len() == 1
     assert r.problem().contains("fn cones() -> bool { true }")
     assert p.sharp_at == 0.0
@@ -468,8 +470,23 @@ test "a part that the game doesn't say it uses is left out and told, and stays w
     let r = run<Saying>(1, 1)
     let p = r.picture(1.0)
     assert p.lamps.len() == 1 && p.lamps[0].cone == 0.6
-    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46 && p.things[0].refract == 0.5
+    assert p.pools.len() == 1 && p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46 && p.things[0].refract == 0.5
     assert r.problem().is_empty()
+}
+
+test "bad water leaves the other pools in order" {
+    let p = Picture.new()
+    p.sea = .Some(Sea { caustics: NONE })
+    assert p.mend_pools().contains("caustics") && p.sea.is_none()
+    p.pool(Liquid { at: UP })
+    p.pool(Liquid { at: RIGHT, size: vec3(NONE, 1.0, 1.0) })
+    p.pool(Liquid { at: RIGHT, flow: vec3(NONE, 0.0, 0.0) })
+    p.pool(Liquid { at: AHEAD, glow: ENDLESS_FAR })
+    p.pool(Liquid { at: RIGHT })
+    assert p.mend_pools().contains("Pool 1") && p.pools.len() == 2 && p.pools[1].at == RIGHT
+    p.pool(Liquid { at: RIGHT, size: Vec3 {} })
+    p.pool(Liquid { at: RIGHT, size: vec3(-1.0, 1.0, 2.0) })
+    assert p.mend_pools().is_empty()
 }
 
 test "a joint sign needs a sound sign and actor" {
