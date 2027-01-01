@@ -15,6 +15,7 @@ pub struct Play { mode: u64 = 0 }
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("Helpers Probe") }
     fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn pools() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Play { mode: seed } }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
     fn draw(g: Self, mut p: kit.Picture) {

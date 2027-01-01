@@ -16,11 +16,11 @@ const CALLS = [
   [['joint', 'clip'], `\\.(play_on|play_on_once)\\(${TEXT},\\s*${TEXT}\\)`, true],
   [['joint', 'clip'], `\\.(passes_on|done_on_once)\\(${TEXT},\\s*${TEXT},`, false],
   [['joint'], `\\.(stop_on|look_away|stop_point|stop_reach)\\(${TEXT}\\)`, true],
-  [['joint'], `\\.(look|bend)\\(${TEXT},`, true],
+  [['joint'], `\\.(look|bend|jolt)\\(${TEXT},`, true],
   [['joint', 'joint'], `\\.(point|reach)\\(${TEXT},\\s*${TEXT},`, true],
   [['joint', 'joint', 'joint'], `\\.(reach_on)\\(${TEXT},\\s*${TEXT},\\s*${TEXT},`, true],
   [['joint', 'joint', 'joint'], `\\.(reach_to)\\(${TEXT},\\s*${TEXT},\\s*[\\w.]+,\\s*${TEXT},`, true],
-  [['joint'], `\\.(held|hangs|lamp_on|lamp_held|sprite_on|line_on|sweep|at_joint)\\([\\w.]+,\\s*${TEXT},`, true],
+  [['joint'], `\\.(held|hangs|actor_on|lamp_on|lamp_held|sprite_on|sign_on|line_on|sweep|at_joint)\\([\\w.]+,\\s*${TEXT},`, true],
   [['shape'], `\\.(shape)\\(${TEXT},`, true],
   [['shape'], `\\.(clear_shape)\\(${TEXT}\\)`, true],
 ];

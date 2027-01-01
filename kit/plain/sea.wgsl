@@ -76,6 +76,7 @@ fn water_at(s: Spot) -> vec4f {
   // the middle of the picture is one metre ahead, so this counts metres ahead and not along the ray
   let to_water = frame.sea_at.x / min(s.way.y, -0.00001);
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(s.at.xy), 0), 0.0000001);
+  if (frame.sea_at.x > 0.0) { return below(s, there); }
   // surf: beside the water
   // a pixel that shows none stops here, or the chip would work out all of the water below for nothing
   if (s.way.y >= -0.00001 || to_water <= 0.0 || to_water >= there) { return vec4f(0.0, 0.0, 0.0, -1.0); }

@@ -11,9 +11,11 @@ fn surf_sea() -> str {
         .replace("let foam = saturate(", "var foam = saturate(")
         .replace("// surf: breaking", "foam = max(foam, smoothstep(0.50, 0.76, torn + shore.y * 0.42) * saturate(shore.y * 2.5) * (1.0 - 0.6 * saturate(pixel * 5.0)) * 0.95 * min(frame.sea_at.w, 1.0));\n  body *= 1.0 - 0.35 * shore.z;")
 }
+/// How high they run, metres. 0 for none.
+fn surf_of(sea: Option<kit.Sea>) -> f32 { if sea is .Some(s) { s.surf.clamp(0.0, 3.0) } else { 0.0 } }
 /// Nothing to compile until a picture has such waves.
 fn Painter.prepare_surf(mut p: Painter) {
     p.surf_room = true
-    p.out.shader(SURF_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SURF_WGSL${surf_sea()}")
+    p.out.shader(SURF_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SURF_WGSL${surf_sea()}${p.below}")
     p.out.pipeline(SURF, render.Pipeline { shader: SURF_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT, SEEN_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 1 })
 }

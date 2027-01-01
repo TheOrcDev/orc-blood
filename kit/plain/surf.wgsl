@@ -20,7 +20,7 @@ fn wave_at(world: vec2f) -> f32 { return frame.more.w / TURN - cloudy(vec3f(worl
 // How high this wave gets here. Each comes in tongues of its own, and not all are as strong.
 fn height_of(world: vec2f, wave: f32) -> f32 {
   let tongue = smoothstep(0.15, 0.85, cloudy(vec3f(world * 0.32, wave * 7.3)));
-  return frame.sea_at.y * (0.30 + 0.70 * tongue) * (0.70 + 0.30 * chance(vec3i(i32(wave), 3, 1), 5u));
+  return frame.eye.w * (0.30 + 0.70 * tongue) * (0.70 + 0.30 * chance(vec3i(i32(wave), 3, 1), 5u));
 }
 
 fn wash_at(world: vec2f) -> Wash {
@@ -40,7 +40,7 @@ fn torn_at(world: vec2f) -> f32 {
 // In the water: by how much it stands higher, how much foam a breaking wave has here, and how dark its steep front is. A wave gets
 // slower where it is shallow, so the way to the shore counts by the root of the depth: the lines bend with the coast by themselves.
 fn shore_at(world: vec2f, still: f32) -> vec3f {
-  let surf = frame.sea_at.y;
+  let surf = frame.eye.w;
   if (still > surf * 5.0) { return vec3f(0.0); }
   let q = wave_at(world) + sqrt(max(still, 0.0)) * 1.5 + (cloudy(vec3f(world * 0.6, 71.0)) - 0.5) * 0.14;
   let behind = fract(q);
@@ -71,12 +71,12 @@ fn looks_up(pixel: vec2f, place: vec3f) -> f32 {
 fn swash(s: Spot, there: f32) -> vec4f {
   let place = s.way * there;
   let high = max(place.y - frame.sea_at.x, 0.0);
-  if (high >= frame.sea_at.y) { return vec4f(0.0, 0.0, 0.0, -1.0); }
+  if (high >= frame.eye.w) { return vec4f(0.0, 0.0, 0.0, -1.0); }
   let world = place.xz + sun.eye.xz;
   let wash = wash_at(world);
   // nothing that stands gets a film of water, only what lies
   let lies = smoothstep(0.80, 0.92, looks_up(s.at.xy, place));
-  let damp = smoothstep(0.0, 0.05 + 0.12 * frame.sea_at.y, wash.damp - high) * lies;
+  let damp = smoothstep(0.0, 0.05 + 0.12 * frame.eye.w, wash.damp - high) * lies;
   if (damp <= 0.0) { return vec4f(0.0, 0.0, 0.0, -1.0); }
   let view = normalize(-place);
   let pixel = length(place) * length(frame.up.xyz) * 2.0 * frame.size.w / max(view.y, 0.03);
@@ -84,7 +84,8 @@ fn swash(s: Spot, there: f32) -> vec4f {
   let water = smoothstep(0.0, 0.012, film);
   let day = sun.sun_light.rgb / PI * max(sun.to_sun.y, 0.05) * sun_shadow(place, vec3f(0.0, 1.0, 0.0), s.at.xy) * cloud_shade(place) + ambient_from(vec3f(0.0, 1.0, 0.0));
   // layers, from below: dark sand, water, the sky in it, foam
-  var a = 0.38 * damp;
+  // under water the sand is hardly darker: beside it lie the shallows, whose ground knows nothing of being wet
+  var a = mix(0.38, 0.10, water) * damp;
   var c = vec3f(0.0);
   let tint = water * 0.22;
   c = mix(c, (frame.sea.rgb * 1.6 + vec3f(0.0, 0.05, 0.045)) * day, tint);
@@ -96,7 +97,7 @@ fn swash(s: Spot, there: f32) -> vec4f {
   c = mix(c, textureSampleLevel(around, soft_, q * 0.5 + 0.5, mix(2.0, 0.6, water)).rgb, mirrored);
   a = mix(a, 1.0, mirrored);
   let torn = torn_at(world);
-  let rim = 1.0 - smoothstep(0.0, 0.02 + 0.16 * frame.sea_at.y, film);
+  let rim = 1.0 - smoothstep(0.0, 0.02 + 0.16 * frame.eye.w, film);
   let coming = 1.0 - smoothstep(0.30, 0.80, wash.part);
   let lace = smoothstep(0.50, 0.74, torn + rim * mix(0.12, 0.38, coming) + coming * 0.06);
   let foam = saturate(lace * water * mix(0.55, 0.95, coming) * (1.0 - 0.6 * saturate(pixel * 5.0)) * frame.sea_at.w);
