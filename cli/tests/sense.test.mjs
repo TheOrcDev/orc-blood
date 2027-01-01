@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, measures, rests } from '../lib/seen.mjs';
-import { Session, act, belongs, calledHere, darkness, inWords, lies, moment, plainName, screenOf, seat } from '../lib/sensing.mjs';
+import { Session, act, belongs, calledHere, darkness, gather, inWords, lies, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
 
@@ -116,7 +116,7 @@ test('the place of a button shows nothing, and one types only to who has a line 
   assert.deepEqual(shown.map((w) => w.says), ['Ask for bread']);
   assert.deepEqual([field.who, field.says], ['runa', 'Ask Runa anything']);
   assert.equal(screenOf('').field, null);
-  const played = [], s = { view: { field }, g: { steps: 0 }, line: async (t) => { played.push(t); return []; } };
+  const played = [], s = { view: { field }, told: () => [], g: { steps: 0 }, line: async (t) => { played.push(t); return []; } };
   assert.equal((await act(s, 'type runa How old are you?')).missed, null);
   await assert.rejects(act(s, 'type baker Hello'), /no line now in which one could type to baker/);
   await assert.rejects(act({ ...s, view: { field: null } }, 'leave runa'), /no line now/);
@@ -166,6 +166,8 @@ test('what stands in, round, on legs or on a slope of something has it under it,
   const table = (short) => thing('table', part([0, 1, 0], [2, 1.1, 1]), ...[[0, 0], [1.96, 0], [0, 0.96], [1.96, 0.96]].map(([x, z], i) => part([x, i ? short : 0, z], [x + 0.04, 1, z + 0.04])));
   assert.deepEqual(gap(table(0), floor), [0, 'floor']);
   assert.deepEqual(gap(table(0.5), floor), [0, 'floor']);
+  // on narrow wheels, which stand between all places where one asks
+  assert.deepEqual(gap(box, floor, thing('wheels', part([0.13, 0, 0.13], [0.15, 2.05, 0.15]), part([0.85, 0, 0.85], [0.87, 2.05, 0.87]))), [-0.05, 'wheels']);
   // on a slope its upper edge touches
   assert.equal(gap(box, thing('hill', part([-3, 0, -3], [3, 1.6, 3], 0.5)))[0] < 0, true);
   // what it hangs from, and what stands beside it, carry nothing from below
@@ -174,7 +176,7 @@ test('what stands in, round, on legs or on a slope of something has it under it,
 });
 test('go and face take the one in sight, though another one from before is nearer', async () => {
   const at = (x, z, step) => ({ name: 'birch', at: [x, 0, z], step, told: false }), orders = [];
-  const s = { seen: new Map([['a', at(0, 3, 10)], ['b', at(0, -40, 90)], ['c', at(9, -40, 90)]]), view: { step: 90 }, told: () => [], me: () => ({ at: [0, 0, 0], eye: [0, 1.6, 0], way: 0, tilt: 0 }), g: { steps: 90, about: { mouse: 'look', actions: [] } }, line: async (t) => { orders.push(t); return []; }, look: async () => ({ fresh: [] }) };
+  const s = { seen: new Map([['a', at(0, 3, 10)], ['b', at(0, -40, 90)], ['c', at(9, -40, 90)]]), view: { step: 90, now: [] }, told: () => [], me: () => ({ at: [0, 0, 0], eye: [0, 1.6, 0], way: 0, tilt: 0 }), g: { steps: 90, about: { mouse: 'look', actions: [] } }, line: async (t) => { orders.push(t); return []; }, look: async () => ({ fresh: [] }) };
   await act(s, 'face birch');
   assert.ok(orders.every((o) => /look -?0 /.test(o)), orders.join());
   // none is in sight: the nearest from before, behind one's back
@@ -222,8 +224,158 @@ test('a secret is not told by what it hides, nor by what stands on it', async ()
   assert.equal(calledHere(s, k()), 'iron rod');
   s.g.senses = () => { const t = own(); t.things.push({ name: 'trap', at: rod, high: 0.4, state: '', secret: true, can: [] }); return t; };
   await s.look();
-  assert.equal(calledHere(s, k()), 'shapes without a name');
-  assert.ok(!JSON.stringify(await moment(s)).includes('iron rod'));
+  // others have the same file, or had it: then it is one of them, and nothing marks it
+  assert.equal(calledHere(s, k()), 'iron rod');
+  const first = new Session(room, module, { seed: 1 }), its = first.g.senses.bind(first.g);
+  first.g.senses = () => { const t = its(); t.things.push({ name: 'trap', at: rod, high: 0.4, state: '', secret: true, can: [] }); return t; };
+  await first.look();
+  assert.equal(calledHere(first, first.view.pic.things.find((t) => t.name === 'iron_rod').k), 'shapes without a name');
+  const said = JSON.stringify(await moment(first));
+  for (const no of ['iron rod', 'iron_rod', 'trap', 'something']) assert.ok(!said.includes(no), no);
+});
+test('a secret that is drawn before the others of its file is one of them at the first look, and not new at the second', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g), placed = s.reader.placed.bind(s.reader);
+  s.g.senses = () => { const t = own(); t.things.push({ name: 'trap', at: [1, 1.5, -5], high: 0.4, state: '', secret: true, can: [] }); return t; };
+  // two more of them, behind it in the list
+  s.reader.placed = (...a) => [...placed(...a)].flatMap((p) => (p.name !== 'iron_rod' ? [p] : [0, 1, 2].map((k) => ({ ...p, from: p.from.map((x, i) => (i ? x : x - k)), rows: p.rows.map((x, i) => (i === 3 ? x - k : x)) }))));
+  for (const look of ['first', 'second']) {
+    await s.look();
+    assert.equal(s.view.now.filter((g) => g.name === 'iron rod').length, 3, look);
+    assert.ok(!s.view.groups.some((g) => g.name === 'model'), look);
+    if (look === 'second') assert.deepEqual(s.view.fresh, []);
+  }
+});
+test('a secret keeps what it is called when another of its file is drawn later', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g), placed = s.reader.placed.bind(s.reader);
+  let many = [0];
+  s.g.senses = () => { const t = own(); t.things.push({ name: 'trap', at: [1, 1.5, -5], high: 0.4, state: '', secret: true, can: [] }); return t; };
+  s.reader.placed = (...a) => [...placed(...a)].flatMap((p) => (p.name !== 'iron_rod' ? [p] : many.map((k) => ({ ...p, from: p.from.map((x, i) => (i ? x : x - k)), rows: p.rows.map((x, i) => (i === 3 ? x - k : x)) }))));
+  const rods = () => s.view.now.filter((g) => g.name === 'iron rod').map((g) => Math.round(g.at[0])).sort();
+  await s.look();
+  assert.deepEqual(rods(), []);
+  // now two others come into sight. It stays a shape without a name, and only those two are new
+  many = [0, 1, 2];
+  await s.look();
+  assert.deepEqual(rods(), [-1, 0]);
+  assert.equal(s.view.fresh.length, 2);
+  many = [0];
+  await s.look();
+  assert.deepEqual(rods(), []);
+  // and the other way round: one of three at first, it keeps the name when it is alone
+  const t = new Session(room, module, { seed: 1 }), its = t.g.senses.bind(t.g), all = t.reader.placed.bind(t.reader);
+  let others = [0, 1];
+  t.g.senses = () => { const v = its(); v.things.push({ name: 'trap', at: [1, 1.5, -5], high: 0.4, state: '', secret: true, can: [] }); return v; };
+  t.reader.placed = (...a) => [...all(...a)].flatMap((p) => (p.name !== 'iron_rod' ? [p] : others.map((k) => ({ ...p, from: p.from.map((x, i) => (i ? x : x - k)), rows: p.rows.map((x, i) => (i === 3 ? x - k : x)) }))));
+  for (const k of [[0, 1], [0]]) { others = k; await t.look(); assert.equal(t.view.now.filter((g) => g.name === 'iron rod').length, k.length); }
+});
+test('of a secret with two models only the one that others have, too, gets their name', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g), placed = s.reader.placed.bind(s.reader);
+  s.g.senses = () => { const t = own(); t.things.push({ name: 'trap', at: [1, 1.5, -5], high: 0.4, state: '', secret: true, can: [] }); return t; };
+  const aside = (p, dx, name = p.name) => ({ ...p, name, from: p.from.map((x, i) => (i ? x : x + dx)), rows: p.rows.map((x, i) => (i === 3 ? x + dx : x)) });
+  s.reader.placed = (...a) => [...placed(...a)].flatMap((p) => (p.name !== 'iron_rod' ? [p] : [p, aside(p, 0.2, 'mimic_teeth'), aside(p, -1.5)]));
+  for (const look of ['first', 'second']) {
+    const said = JSON.stringify(await moment(s));
+    assert.ok(s.view.pic.things.some((t) => t.name === 'mimic_teeth' && t.points > 0), 'the teeth are drawn');
+    assert.equal(s.view.now.filter((g) => g.name === 'iron rod').length, 2, look);
+    for (const no of ['teeth', 'mimic', 'trap']) assert.ok(!said.includes(no), `${look}: ${no}`);
+  }
+});
+/** The room at its start, whose things say something else. */
+const other = async (say) => { const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g); s.g.senses = () => { const t = own(); say(t.things); return t; }; await s.look(); return s; };
+test('what walks and says nothing of itself is one, and not a new one at every metre', () => {
+  const it = (x, step) => ({ name: 'guard', at: [x, 0, -5], step, told: false }), t = { name: 'guard', at: [1.4, 0, -5] }, all = () => true;
+  assert.equal(sameAs(new Map([['a', it(0, 60)]]), t, [t], 60, 120, all), 'a');
+  assert.equal(sameAs(new Map([['a', it(-9, 60)]]), t, [t], 60, 120, all), null, 'too far for a second');
+  assert.equal(sameAs(new Map([['a', it(0, 0)]]), t, [t], 60, 120, all), null, 'it was gone before');
+  assert.equal(sameAs(new Map([['a', it(0, 60)]]), t, [t, { name: 'guard', at: [0, 0, -5] }], 60, 120, all), null, 'the other one stands there still');
+  assert.equal(sameAs(new Map([['a', it(0, 60)]]), t, [t], 60, 120, () => false), null, 'nobody sees whether it stands there still');
+});
+test('a thing\'s own verb goes before a line of a play that begins with the same word', async () => {
+  const s = await other((all) => { for (const x of all) if (x.name === 'rusty lever' && x.can.length) x.can[0].verb = 'leave'; });
+  assert.equal((await act(s, 'leave rusty lever')).missed, null);
+  assert.equal(s.g.numbers().uses, 1);
+});
+test('a key whose effect is elsewhere was no failure, and one without any was', async () => {
+  const s = await other((all) => { for (const x of all) if (x.name === 'rusty lever') Object.assign(x, { state: '', can: [{ verb: 'pull', action: 2, reach: 1.5, lacks: '' }] }); });
+  const pulled = await act(s, 'pull rusty lever');
+  assert.equal(pulled.missed, null);
+  assert.equal(pulled.note, 'the key was pressed; the rusty lever itself shows no change');
+  assert.match((await act(s, 'pull rusty lever')).missed, /nothing about the rusty lever changed/);
+});
+test('what went out of sight is looked for where it was seen, and its new place isn\'t told', async () => {
+  let gone = false;
+  const s = await other((all) => { if (gone) all.find((x) => x.name === 'rusty lever').at = [19, 0, -4]; });
+  gone = true;
+  assert.match((await act(s, 'pull rusty lever')).missed, /out of reach/);
+  const { eye, way } = s.me(), to = Math.atan2(3 - eye[0], 4 + eye[2]) * 180 / Math.PI;
+  assert.ok(Math.abs(way - to) < 5, `it looks ${way}, and the lever was at ${to}`);
+});
+test('with a camera that goes round the hero, face looks again, and says so when the view holds still', async () => {
+  const s = new Session(room, module, { seed: 1 }), own = s.g.camera.bind(s.g), inspect = s.g.inspect.bind(s.g);
+  await s.look();
+  const behind = (c) => c && { ...c, eye: c.eye.map((x, i) => x - 4 * c.ahead[i]) };
+  s.g.camera = () => behind(own());
+  s.g.inspect = () => { const v = inspect(); return v && { ...v, camera: behind(v.camera) }; };
+  assert.equal((await act(s, 'face key')).missed, null);
+  const m = s.me(), to = Math.atan2(-3 - m.eye[0], 3 + m.eye[2]) * 180 / Math.PI;
+  assert.ok(Math.abs(m.way - to) <= 1.5, `it looks ${m.way}, and the key is at ${to}`);
+  const held = new Session(room, module, { seed: 1 }), first = held.g.camera();
+  await held.look();
+  held.g.camera = () => first;
+  assert.match((await act(held, 'face key')).missed, /the view is still \d+ degrees beside it/);
+});
+test('what is no longer where it was seen is told as not sure', async () => {
+  const s = new Session(room, module, { seed: 1 });
+  await s.look();
+  s.seen.set('ghost', { name: 'ghost', at: [2, 0, -4], step: 0, told: false });
+  for (const order of ['face ghost', 'go ghost']) { const r = await act(s, order); assert.equal(r.missed, null); assert.match(r.note, /not sure: this is where the ghost was seen, and none is in sight there now/); }
+  assert.equal((await act(s, 'face rusty lever')).note, null);
+});
+test('a panel covers what lies under it, point by point, and two panels are added', async () => {
+  const s = new Session(room, module, { seed: 1 });
+  await s.look();
+  const lever = s.view.now.find((g) => g.name === 'rusty lever'), [l, u, r, d] = lever.box, { pic } = s.view, m = 100 / pic.high, half = (l + r + 1) / 2 + 0.25;      // not on the middle of a point
+  const panel = (x0, x1) => ({ corner: 'tl', x: x0 * m, y: (u - 1) * m, w: (x1 - x0) * m, h: (d - u + 3) * m, colour: '#000000ff', says: undefined });
+  const share = async (...panels) => { s.view.words = panels.map((p) => ({ ...p, w: Math.max(p.w, 0), h: p.h })); return gather(s, 25).inSight.find((t) => t.name === 'rusty lever').underPanel; };
+  // wide enough to count as panels, and only their edge matters
+  const left = await share(panel(half - 80, half)), both = await share(panel(half - 80, half), panel(half, half + 80));
+  assert.ok(left > 0.35 && left < 0.65, `${left}`);
+  assert.ok(both > 0.98, `${both}`);
+});
+test('grass and moss round a chest are not the chest, and a ring round a well without a body is the well', () => {
+  const chest = { at: [0, 0, 0], high: 0.55 }, wide = (x, y, z, up = 0, aside = 0) => [[aside - x / 2, up, aside - z / 2], [aside + x / 2, up + y, aside + z / 2]];
+  assert.ok(belongs(...wide(1.04, 0.4, 0.94), chest, true), 'its largest box');
+  assert.ok(belongs(...wide(0.2, 0.05, 0.1, 0.3), chest, true), 'its lock');
+  assert.ok(!belongs(...wide(1.3, 0.44, 1.33, 0, 0.1), chest, true), 'high grass');
+  for (const body of [true, false]) assert.ok(!belongs(...wide(0.8, 0.11, 0.95), chest, body), 'moss');
+  assert.ok(belongs(...wide(1.4, 1, 1.4), { at: [0, 0, 0], high: 1 }), 'the ring of a well');
+});
+test('a small thing is told when the game says that one stands before it', async () => {
+  for (const meant of [false, true]) {
+    const s = await other((all) => all.push({ name: 'coin', at: [1, 1.5, -5], high: 0.4, state: '', secret: false, can: [], meant }));
+    await s.line('hold back 180');
+    await s.look();
+    const { points } = s.view.groups.find((g) => g.name === 'coin');
+    assert.ok(points > 0 && points < 40, `${points} points`);
+    assert.equal(s.view.now.some((g) => g.name === 'coin'), meant);
+  }
+});
+test('of two things at one place a model is the one that is as high', async () => {
+  for (const turn of [false, true]) {
+    const two = [['bowl', 0.4], ['ring', 0.02]].map(([name, high]) => ({ name, at: [1, 1.5, -5], high, state: '', secret: false, can: [] }));
+    const s = await other((all) => all.push(...(turn ? two.reverse() : two)));
+    assert.ok(s.view.groups.some((g) => g.name === 'bowl') && !s.view.groups.some((g) => g.name === 'ring'));
+    if (turn) two.reverse();
+  }
+});
+test('a picture that waited for a file is drawn again', async () => {
+  const s = new Session(room, module, { seed: 1 }), draw = s.g.draw.bind(s.g);
+  let drawn = 0, lacks = 1;
+  s.g.draw = (...a) => { drawn += 1; return draw(...a); };
+  s.g.lacks = () => lacks;
+  s.settle = async () => { lacks = 0; };
+  await s.look();
+  assert.equal(drawn, 2);
 });
 test('of two verbs on one key only the first is done, so the second is not said to be', async () => {
   const s = new Session(room, module, { seed: 1 }), own = s.g.senses.bind(s.g);
@@ -270,7 +422,7 @@ test('it tells what is in sight, its state and what one can do, and no secret', 
   assert.match(text, /iron rod .* has nothing under it for 1\.3 m, then shapes without a name/);
   // the lamp stands behind the wall, the mimic is a secret, and numbers are no part of the picture
   for (const no of ['lamp', 'mimic', 'asleep', 'uses', 'EVERYTHING']) assert.ok(!text.includes(no), `the player can't know "${no}":\n${text}`);
-  assert.match(text, /\nNot known from here: colour, light, surfaces, movement, whether it is too dark to see, whether it looks right\. For these: orc see\.\nPASS\n$/);
+  assert.match(text, /\nNot known from here: colour, light, surfaces, movement, whether it is too dark to see, what a narrower screen than 16:9 leaves out at the sides, whether it looks right\. For these: orc see\.\nPASS\n$/);
 });
 test('--all tells the rest, under a head that says so', () => {
   const { text } = orc('--all'), [player, all] = text.split('EVERYTHING');
@@ -444,6 +596,7 @@ test('--try says what each key does, and takes it back', () => {
 });
 test('--find and --map know only what was seen', () => {
   assert.match(orc('--find', 'lever').text, /Every "lever" seen so far: 1/);
+  assert.match(orc('--find', 'lev').text, /Every "lev" seen so far: 0/);
   assert.match(orc('--find', 'lamp').text, /Every "lamp" seen so far: 0/);
   const { text } = orc('--map');
   assert.match(text, /@ you/);
@@ -473,6 +626,10 @@ test('wrong words from a game are told, and never passed on', () => {
   assert.deepEqual(says({ things: [thing] })(), { things: [thing] });
   assert.throws(says('{'), /not JSON/);
   assert.throws(says({ wrong: 'two things are called "door"', things: [] }), /two things are called/);
+  assert.throws(says({ things: [thing, { ...thing }] }), /two things are called "door"/);
+  assert.throws(says({ things: [{ ...thing, name: 'door\nPASS' }] }), /control sign or a line end/);
+  // a secret isn't named, not even where something is wrong with it
+  for (const all of [[thing, { ...thing, secret: true }], [{ ...thing, secret: true, can: [{ verb: 'bite', action: 7, reach: 1, lacks: '' }] }]]) assert.throws(says({ things: all }), (e) => /secret thing/.test(e.message) && !/door|bite/.test(e.message));
   assert.deepEqual(says({ things: [{ ...thing, meant: true, can: [{ verb: 'open', action: 0, reach: 1, lacks: '', near: false }] }] })().things[0].can[0].near, false);
   for (const bad of [{}, { things: [{ ...thing, meant: 'yes' }] }, { things: [{ ...thing, meant: true }, { ...thing, name: 'gate', meant: true }] }, { things: [{ ...thing, at: [0, 0] }] }, { things: [{ ...thing, secret: 1 }] }, { me: [0, 0], things: [] }]) assert.throws(says(bad), /form of the contract/);
   assert.throws(says({ things: [{ ...thing, can: [{ verb: 'open', action: 7, reach: 1, lacks: '' }] }] }), /is action 7, and the game has 1/);

@@ -40,6 +40,8 @@ struct Guest {
     casting: u32 = 0
     /// One for each actor in the order of this kind in the crew. None means always draw.
     boxes: Vec<Option<Block>> = []
+    /// The same for a lamp's sides, where one without a box has a wide one, by its height.
+    round: Vec<Block> = []
     /// Fallback place for sorting glass and the actor's original place in the picture.
     actors: Vec<(kit.Vec3, u64)> = []
     /// Poses of this picture that small figures share: the clip, its sixtieth of a second, whether it stays at its end.
@@ -65,6 +67,10 @@ struct Cast {
     room: u32
     shining: Vec<Light>
     standing: Vec<(kit.Vec3, f32)>
+    /// So many of those that stand come from crowds, and they are the first.
+    marching: u64 = 0
+    /// The lowest foot of a crowd.
+    low: f32 = 0.0
     /// Where this picture is seen from, and how high a thing at one metre may be to fill it.
     eye: kit.Vec3 = kit.Vec3 {}
     ahead: kit.Vec3 = kit.AHEAD
@@ -207,13 +213,15 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.looks.clear()
     c.shining.clear()
     c.standing.clear()
+    c.low = std.f32.INFINITY
     c.crew.clear(m3(picture.camera.at))
     c.eye = picture.camera.at
     c.ahead = picture.camera.ahead
     c.alone = false
     c.high = 2.0 * (picture.camera.lens * 0.5).tan()
-    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].shared.clear() } }
+    for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].round.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].shared.clear() } }
     if !c.marches.is_empty() || !picture.crowds.is_empty() { c.march(mut picture, mut p) }
+    c.marching = c.standing.len()
     // those that throw a shadow first, so that they are one draw as well
     for casts in [true, false] { for i in 0..picture.actors.len() { if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, mut p) } } }
     for h in picture.held {
@@ -359,10 +367,14 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mut p: Pai
     }
     let bounds = g.box_now()
     let place = kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z)
+    let round = if bounds is .Some(b) { b } else { body_round(kit.vec3(place.x, place.y + (g.low + g.tall * 0.5) * size, place.z), g.tall * size) }
     c.roles[r].guest[0].actors.push((place, index))
+    c.roles[r].guest[0].round.push(round)
     c.roles[r].guest[0].boxes.push(bounds)
     if a.casts { c.roles[r].guest[0].casting += 1 }
 }
+/// Wide enough for whoever is so tall, whatever they do.
+priv fn body_round(middle: kit.Vec3, tall: f32) -> Block { Block { middle, halves: [kit.vec3(tall * 0.6, 0.0, 0.0), kit.vec3(0.0, tall * 0.6, 0.0), kit.vec3(0.0, 0.0, tall * 0.6)] } }
 priv fn m3(v: kit.Vec3) -> model.Vec3 { model.Vec3 { x: v.x, y: v.y, z: v.z } }
 /// From the kit's axes, where ahead is -z, to those of a file whose front is `front`.
 priv fn file_way(front: kit.Vec3) -> kit.Turn { let f = front.level().unit_or(kit.vec3(0.0, 0.0, 1.0)) ; kit.turn_about(kit.UP, std.f32.atan2(-f.x, -f.z)) }
@@ -388,6 +400,11 @@ impl Others for Cast {
     }
     fn lights(o: Self) -> Vec<Light> { [Light { at: l.at, reach: l.reach, light: l.light, size: l.size, source: l.source } for l in o.shining] }
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { o.standing.clone() }
+    fn lowest(o: Self) -> f32 {
+        let low = o.low
+        for r in o.roles { if !r.guest.is_empty() { for b in r.guest[0].boxes { low = if b is .Some(k) { low.min(k.foot()) } else { std.f32.NEG_INFINITY } } } }
+        low
+    }
     fn send(mut o: Self, mut p: Painter) {
         let many = (o.looks.len() / 4).to_u32()
         let anew = o.crew.grows() || many > o.room
@@ -412,7 +429,12 @@ impl Others for Cast {
         p.out.write_buffer(LOOKS, 0, b.view_of())
     }
     fn shade(o: Self, view: View, mut p: Painter) { o.draw(2, true, view, mut p) }
-    fn shade_lamp(o: Self, mut p: Painter) { o.draw(3, true, View.Lamp, mut p) }
+    fn shade_lamp(o: Self, view: View, mut p: Painter) { o.draw(3, true, view, mut p) }
+    fn throws_on(o: Self, view: View) -> bool {
+        for (at, size) in o.standing[0..o.marching] { if view.sees(body_round(at, size)) { return true } }
+        for r in o.roles { if !r.guest.is_empty() { for k in 0..r.guest[0].casting.to_u64() { if view.sees(r.guest[0].round[k]) { return true } } } }
+        false
+    }
     fn form(o: Self, view: View, mut p: Painter) { o.draw(1, false, view, mut p) }
     fn light(o: Self, view: View, mut p: Painter) { o.draw(0, false, view, mut p) }
     fn mirror(o: Self, view: View, mut p: Painter) { o.draw(4, false, view, mut p) }
@@ -510,7 +532,8 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, view: View, mut p: Paint
             // Neighbours share a draw. The list starts at part.from, so count from zero for each part.
             let first = 0u32
             for i in 0..many {
-                if g.boxes[i.to_u64()] is .Some(b) && !view.sees(b) {
+                let gone = if view is .Side(_, _, _, _) { !view.sees(g.round[i.to_u64()]) } else if g.boxes[i.to_u64()] is .Some(b) { !view.sees(b) } else { false }
+                if gone {
                     if i > first { p.out.draw_indexed(part.count, i - first, part.first_index, 0, first) }
                     first = i + 1
                 }

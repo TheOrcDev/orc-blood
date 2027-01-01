@@ -1,0 +1,111 @@
+namespace kit
+
+priv fn on7() -> Vec<bool> { [true, true, true, true, true, true, true] }
+priv fn press_down() -> MenuKeys { MenuKeys { dy: 1 } }
+priv fn press_up() -> MenuKeys { MenuKeys { dy: -1 } }
+priv fn press_right() -> MenuKeys { MenuKeys { dx: 1 } }
+priv fn press_left() -> MenuKeys { MenuKeys { dx: -1 } }
+
+test "menu begins on the first enabled entry and cols 0 counts as one column" {
+    let on = [true, false, true]
+    let m = menu(3, on)
+    assert m.selected() == .Some(0) && m.cols == 3
+    assert menu(1, [false, true]).selected() == .Some(1)
+    let one = menu(0, [true, true])
+    assert one.cols == 1 && one.selected() == .Some(0)
+    assert one.step([true, true], press_right()) == .Nothing && one.selected() == .Some(0)
+    assert one.step([true, true], press_down()) == .Moved && one.selected() == .Some(1)
+}
+
+test "menu dy stays in its column, wraps, and passes over a short last row" {
+    let on = on7()
+    let m = menu(3, on)
+    assert m.step(on, press_down()) == .Moved && m.selected() == .Some(3)
+    assert m.step(on, press_down()) == .Moved && m.selected() == .Some(6)
+    assert m.step(on, press_down()) == .Moved && m.selected() == .Some(0)
+    assert m.select(on, 1) && m.step(on, press_down()) == .Moved && m.selected() == .Some(4)
+    assert m.step(on, press_down()) == .Moved && m.selected() == .Some(1)
+    assert m.step(on, press_up()) == .Moved && m.selected() == .Some(4)
+    assert m.select(on, 6) && m.step(on, press_up()) == .Moved && m.selected() == .Some(3)
+    assert m.select(on, 2) && m.step(on, press_down()) == .Moved && m.selected() == .Some(5)
+    assert m.step(on, press_down()) == .Moved && m.selected() == .Some(2)
+    assert m.step(on, MenuKeys { dy: 5 }) == .Moved && m.selected() == .Some(5)
+}
+
+test "menu dx walks reading order when there is more than one column, and does nothing in one column" {
+    let on = on7()
+    let m = menu(3, on)
+    assert m.select(on, 6)
+    assert m.step(on, press_right()) == .Moved && m.selected() == .Some(0)
+    assert m.step(on, press_left()) == .Moved && m.selected() == .Some(6)
+    assert m.select(on, 4) && m.step(on, press_right()) == .Moved && m.selected() == .Some(5)
+    assert m.step(on, press_left()) == .Moved && m.selected() == .Some(4)
+    let col = menu(1, on)
+    let kept = col.selected()
+    assert col.step(on, press_right()) == .Nothing && col.selected() == kept
+    assert col.step(on, press_left()) == .Nothing && col.selected() == kept
+}
+
+test "menu dy counts when dx and dy come in one step, and only the sign of each counts" {
+    let on = on7()
+    let m = menu(3, on)
+    assert m.step(on, MenuKeys { dx: 1, dy: 1 }) == .Moved && m.selected() == .Some(3)
+    assert m.select(on, 0) && m.step(on, MenuKeys { dx: -4, dy: -9 }) == .Moved && m.selected() == .Some(6)
+}
+
+test "menu accept with a direction takes the lit entry and does not move" {
+    let on = on7()
+    let m = menu(3, on)
+    assert m.step(on, MenuKeys { dy: 1, accept: true }) == .Chosen(0) && m.selected() == .Some(0)
+    assert m.step(on, MenuKeys { dx: 1, accept: true }) == .Chosen(0) && m.selected() == .Some(0)
+}
+
+test "menu cancel wins over accept, and cancel still works when nothing is lit" {
+    let on = on7()
+    let m = menu(3, on)
+    assert m.step(on, MenuKeys { accept: true, cancel: true }) == .Cancelled && m.selected() == .Some(0)
+    let none = menu(1, [false, false])
+    assert none.selected().is_none()
+    assert none.step([false, false], MenuKeys { cancel: true }) == .Cancelled
+    assert none.step([false, false], MenuKeys { accept: true }) == .Nothing && none.selected().is_none()
+    assert menu(3, []).selected().is_none()
+    let empty = menu(2, [])
+    assert empty.step([], MenuKeys { accept: true }) == .Nothing
+    assert empty.step([], MenuKeys { cancel: true }) == .Cancelled
+}
+
+test "menu skips a disabled entry in the middle, and stays when that way has no other enabled entry" {
+    let on = [true, false, true, true, true, true, true]
+    let m = menu(3, on)
+    assert m.selected() == .Some(0)
+    assert m.step(on, press_right()) == .Moved && m.selected() == .Some(2)
+    assert m.step(on, press_left()) == .Moved && m.selected() == .Some(0)
+    assert !m.select(on, 1) && m.selected() == .Some(0)
+    assert m.select(on, 2)
+    let only = [false, false, true, false, false, false, false]
+    assert m.step(only, press_down()) == .Nothing && m.selected() == .Some(2)
+    assert m.step(only, press_right()) == .Nothing && m.selected() == .Some(2)
+}
+
+test "menu lights the next enabled entry when the lit one is disabled or the list is shorter, and accept that step does nothing" {
+    let on = on7()
+    let m = menu(3, on)
+    assert m.select(on, 1)
+    let cut = [true, false, true]
+    assert m.step(cut, MenuKeys {}) == .Nothing && m.selected() == .Some(2)
+    assert m.select(on, 1)
+    assert m.step(cut, MenuKeys { accept: true }) == .Nothing && m.selected() == .Some(2)
+    assert m.select(on, 5)
+    let short = [true, true, true]
+    assert m.step(short, MenuKeys { accept: true, dy: 1 }) == .Nothing && m.selected() == .Some(0)
+    assert m.step(short, MenuKeys { accept: true }) == .Chosen(0)
+}
+
+test "menu select lights an enabled entry and refuses a missing or disabled one" {
+    let on = [true, false, true]
+    let m = menu(1, on)
+    assert m.select(on, 2) && m.selected() == .Some(2)
+    assert !m.select(on, 1) && m.selected() == .Some(2)
+    assert !m.select(on, 9) && m.selected() == .Some(2)
+    assert m.step(on, MenuKeys { accept: true }) == .Chosen(2)
+}

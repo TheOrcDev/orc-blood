@@ -615,9 +615,9 @@ test "actors of one kind have their own boxes, even at the edge, and keep their 
     for i in 0..q.actors.len() { q.actors[i].glow = 12.0 }
     let all = s.shows(move q)
     for pass in [0u32, 1] { assert post_draws(all, pass) == [(1, 0), (2, 2), (1, 0), (2, 2), (1, 0), (2, 2)] }
-    // Both maps also keep the one behind the eye, and the light of all six hats is counted.
+    // The near map also keeps the one behind the eye, and holds all their shade, so the far map gets none. The light of all six hats is counted.
     let shade = post_draws(all, 2)
-    assert shade.len() == 18 && shade[2] == (1, 5) && shade[17] == (1, 5)
+    assert shade.len() == 9 && shade[2] == (1, 5) && shade[8] == (1, 5)
     assert s.p.lamp_count.total == 6
 }
 test "a figure above the picture can stand in its reflection alone" {
@@ -785,4 +785,52 @@ test "a small figure that turns on its foot is posed by itself, and shares again
         shares.push(!s.cast.roles[0].guest[0].shared.is_empty())
     }
     assert shares[15] && !shares[30] && shares[89]
+}
+test "a side of a lamp draws the figures that stand on it, and none of the others" {
+    let s = posts(false)
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 6.0, 14.0), kit.vec3(0.0, 1.0, 0.0), 60.0)
+    q.sun_color = kit.rgb(0x000000)
+    // the lamp in the middle: one to its right, two to its left, one far beyond its reach
+    for x in [4.0f32, -4.0, -5.0, 90.0] { q.actor(post(2.0, kit.vec3(x, 0.0, 0.0))) }
+    q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 1.0, 0.0), color: kit.rgb(0xFFA040), reach: 8.0, casts: true })
+    let all = s.shows(q.clone())
+    let (layer, sides): (u32, Vec<(u32, u32, u32)>) = (99, [])
+    let pipeline = 0u32
+    for c in all {
+        if c.code == 12 { layer = if c.words[0] == 0 && c.words[3] == LAMP_MAPS { c.words[4] } else { 99 } }
+        if c.code == 13 { pipeline = c.words[0] }
+        if c.code == OP_DRAW_INDEXED && layer < 99 && pipeline == FIGURE_PIPELINES + 3 { if !sides.contains((layer, c.words[1], c.words[4])) { sides.push((layer, c.words[1], c.words[4])) } }
+    }
+    // to its right the first, to its left the second and third
+    assert sides.contains((0, 1, 0)) && sides.contains((1, 2, 1))
+    for (_, many, first) in sides { assert first + many <= 3 }
+    // whoever walks away is gone from the side in the next picture, and then the side rests
+    q.actors[0] = post(2.0, kit.vec3(90.0, 0.0, 0.0))
+    let _ = s.shows(q.clone())
+    let rests = s.shows(q.clone())
+    for c in rests { if c.code == 12 && c.words[0] == 0 && c.words[3] == LAMP_MAPS { assert c.words[4] != 0 } }
+}
+test "a cone draws the figures that stand in it, wherever it points, and none behind the lamp" {
+    let s = posts(false)
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 6.0, 14.0), kit.vec3(0.0, 1.0, 0.0), 60.0)
+    q.sun_color = kit.rgb(0x000000)
+    for at in [kit.vec3(-3.0, 0.0, -3.0), kit.vec3(3.0, 0.0, 3.0)] { q.actor(post(2.0, at)) }
+    q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 3.0, 0.0), way: kit.vec3(-1.0, -0.7, -1.0), cone: 0.8, color: kit.rgb(0xFFA040), reach: 9.0, casts: true })
+    let (layer, pipeline): (u32, u32) = (99, 0)
+    let drawn: Vec<(u32, u32, u32)> = []
+    for c in s.shows(q.clone()) {
+        if c.code == 12 { layer = if c.words[0] == 0 && c.words[3] == LAMP_MAPS { c.words[4] } else { 99 } }
+        if c.code == 13 { pipeline = c.words[0] }
+        if c.code == OP_DRAW_INDEXED && layer < 99 && pipeline == FIGURE_PIPELINES + 3 { drawn.push((layer, c.words[1], c.words[4])) }
+    }
+    assert !drawn.is_empty()
+    for d in drawn { assert d == (0, 1, 0) }
+    // with nobody in the beam the map is cleared once and then rests
+    let behind = q.actors[1].clone()
+    q.actors.clear()
+    q.actor(behind)
+    let _ = s.shows(q.clone())
+    for c in s.shows(q.clone()) { if c.code == 12 && c.words[0] == 0 { assert c.words[3] != LAMP_MAPS } }
 }

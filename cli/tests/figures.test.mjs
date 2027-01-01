@@ -26,9 +26,11 @@ fn Cast.prepare_crowds(mut _c: Cast, _names: [(str, str)], mut _p: Painter) {}
 impl Others for Cast {
     fn lights(_o: Self) -> Vec<Light> { [] }
     fn stand(_o: Self) -> Vec<(kit.Vec3, f32)> { [] }
+    fn lowest(_o: Self) -> f32 { std.f32.INFINITY }
     fn send(mut _o: Self, mut _p: Painter) {}
     fn shade(_o: Self, _view: View, mut _p: Painter) {}
-    fn shade_lamp(_o: Self, mut _p: Painter) {}
+    fn shade_lamp(_o: Self, _view: View, mut _p: Painter) {}
+    fn throws_on(_o: Self, _view: View) -> bool { false }
     fn form(_o: Self, _view: View, mut _p: Painter) {}
     fn light(_o: Self, _view: View, mut _p: Painter) {}
     fn mirror(_o: Self, _view: View, mut _p: Painter) {}

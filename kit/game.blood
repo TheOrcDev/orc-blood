@@ -480,6 +480,8 @@ pub fn Run.eye<G: Game>(mut r: Run<G>) -> Camera {
     if r.seen != r.steps + 1 { r.picture(1.0) }
     r.free ?? r.camera
 }
+/// The game's own camera in the last picture, also while a free one looks. Only for tools.
+pub fn Run.own_camera<G: Game>(r: Run<G>) -> Camera { r.camera }
 /// Whether the player wants less motion: `p.calm` from the next picture on. The steps never hear of it.
 pub fn Run.calm<G: Game>(mut r: Run<G>, on: bool) {
     r.calm = on
