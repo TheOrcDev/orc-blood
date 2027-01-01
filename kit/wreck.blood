@@ -511,7 +511,7 @@ priv fn Wreck.stars(mut w: Wreck, thing: u32, at: Vec3, joules: f32) -> (u32, f3
     for q in w.group_of(thing, w.nearest(thing, at).to_u32()) { for j in w.things[thing].joins[q].clone() { if !w.things[thing].joints[j].open { w.things[thing].joints[j].open = true ; opened += 1 } } }
     // one after the other, never two at once: after another blow they fall behind those that wait already
     let next: u32 = WRECK_SLIPS + 6
-    for (_, after) in w.things[thing].drops { next = next.max(after + 9) }
+    for (_, after) in w.things[thing].drops { next = std.num.max(next, after + 9) }
     for q in 0..w.things[thing].shards.len() {
         if w.things[thing].shards[q].gone || !w.things[thing].holds[first.to_u64() + q] || w.heap.moves(w.things[thing].shards[q].part) { continue }
         let d = w.heap.parts[w.things[thing].shards[q].part].away(at)

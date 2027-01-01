@@ -163,31 +163,44 @@ test "what the frame can't hold slips first, seen and heard, and then falls, one
     }
     assert w.things[t].drops.is_empty() && heard >= many.to_u32()
 }
-test "after several quick blows each shard waits once, falls once and is told once" {
+/// Blows all over one pane, `apart` steps one after the other, and then time for everything to fall.
+priv fn many_blows(blows: u32, apart: u32) -> Wreck {
     let w = wreck(200)
     let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
-    let slipped: Vec<u32> = [0 for _ in w.things[t].shards]
-    for step in 0..400u32 {
-        if step < 120 && step % 20 == 0 { let _ = w.strike(vec3(-0.48 + 0.18 * (step / 20).to_f32(), 0.6, 0.0), HERE, 18.0) }
+    let hits = [vec3(-0.48, 0.6, 0.0), vec3(0.45, 0.9, 0.0), vec3(-0.45, 1.1, 0.0), vec3(0.45, 0.1, 0.0), vec3(0.0, 1.15, 0.0), vec3(0.0, 0.05, 0.0), vec3(0.45, 0.5, 0.0), vec3(-0.45, 0.2, 0.0)]
+    let times: Vec<u32> = [0 for _ in w.things[t].shards]
+    for step in 0..blows * apart + 400 {
+        if step < blows * apart && step % apart == 0 { let _ = w.strike(hits[(step / apart).to_u64()], HERE, 18.0) }
+        // the pane falls into shards with the first blow
+        if times.len() != w.things[t].shards.len() { times = [0 for _ in w.things[t].shards] }
         let hung = [!s.gone && !w.heap.moves(s.part) for s in w.things[t].shards]
         let was = [w.slipping(t, q) for q in 0..hung.len().to_u32()]
         w.step()
-        let fell: u32 = 0
-        let begins: u32 = 0
+        let (fell, begins, told) = (0u32, 0u32, 0u32)
         for q in 0..hung.len().to_u32() {
-            let times: u32 = 0
-            for (k, _) in w.things[t].drops { if k == q { times += 1 } }
-            assert times <= 1
-            // what has fallen waits no longer, and nothing slips that doesn't hang
-            if w.slipping(t, q) && !was[q] { begins += 1 ; slipped[q] += 1 ; assert hung[q] }
+            let waits: u32 = 0
+            for (k, _) in w.things[t].drops { if k == q { waits += 1 } }
+            assert waits <= 1
+            if w.slipping(t, q) && !was[q] { begins += 1 ; times[q] += 1 ; assert hung[q] }
             if hung[q] && was[q] && w.heap.moves(w.things[t].shards[q].part) { fell += 1 }
         }
-        assert fell <= 1 && begins <= 1
+        // the crack of a shard that slips is heard for just those that do
+        for e in w.news { if e.what == .Crack && e.much == 0.25 { told += 1 } }
+        assert fell <= 1 && begins <= 1 && told == begins
     }
     assert w.things[t].drops.is_empty()
     let many: u32 = 0
-    for k in slipped { assert k <= 1 ; many += k }
+    for k in times { assert k <= 1 ; many += k }
     assert many > 2
+    w
+}
+test "after several blows on one pane each shard waits once, falls once and is told once" { let _ = many_blows(2, 20) ; let _ = many_blows(6, 20) }
+test "after eight quick blows on one pane, too, and the save of it is taken" {
+    let w = many_blows(8, 6)
+    let v = wreck(200)
+    let t = put(mut v, window(), Vec3 {}, Turn {}, .Frame)
+    let .Some(s) = read_save(std.bytes.of_str(saved(w)), 1) else { assert false ; return }
+    assert v.load(s, "wreck") && v.things[t].set.is_some()
 }
 test "a slipped shard is drawn where it slipped to, and its neighbours stay where they were" {
     let w = wreck(100)
