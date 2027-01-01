@@ -48,6 +48,15 @@ priv fn odd_actor(a: Actor) -> str {
     if !whole(a.glow) { return "has a glow of ${a.glow}" }
     ""
 }
+priv fn odd_carry(h: ActorOn) -> str {
+    if h.joint.is_empty() { return "needs the name of a joint on its carrier" }
+    if !whole3(h.at) { return "has a bad offset from the joint" }
+    let t = h.turn
+    if !(whole(t.x) && whole(t.y) && whole(t.z) && whole(t.w)) { return "has a bad turn at the joint" }
+    let by = odd_actor(h.by)
+    if !by.is_empty() { return "has a carrier that $by" }
+    odd_actor(h.carried)
+}
 priv fn odd_held(h: Held) -> str {
     let odd = odd_thing(h.thing)
     if !odd.is_empty() { return odd }
@@ -95,6 +104,11 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         if !odd.is_empty() { complain(mut why, "Figure $i in the picture, ${p.actors[i].seen(1.0).file}, $odd. ${if odd.contains("`front`") && p.actors[i].front.is_finite() { "Give it the way its feet point in the file; `orc model` tells it." } else { WHY }}") }
     }
     p.actors.retain { a => odd_actor(a).is_empty() }
+    for h in p.actors_on {
+        let odd = odd_carry(h)
+        if !odd.is_empty() { complain(mut why, "The figure carried at \"${h.joint}\" $odd. $WHY") }
+    }
+    p.actors_on.retain { h => odd_carry(h).is_empty() }
     for h in p.held {
         let odd = odd_held(h)
         if !odd.is_empty() { complain(mut why, "What is held at \"${h.joint}\" in the picture, a ${h.thing.shape}, $odd. $WHY") }
