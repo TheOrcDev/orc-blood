@@ -887,7 +887,7 @@ priv fn beside(front: Side, lines: Vec<Line>, moves: Vec<Move>, tall: f32, curl:
 
 /// The lower edge of a jaw climbs from the chin to the ears. No outline shows it, for the neck stands behind it in every drawing, and so the chin would go on to both sides as a shelf.
 /// `wide`: half as broad as the jaw, `chin`: how high it stands, `climb`: how much higher the jaw ends. `front` and `mid`: where the neck's front and its middle lie; what stands
-/// ahead of that round neck and below the edge goes.
+/// ahead of that round neck and below the edge goes. Only for a head whose jaw no outline shows, see `Side.widens`.
 fn jawed(mut r: Room, wide: f32, chin: f32, climb: f32, front: f32, mid: f32, soft: f32) {
     if wide <= 0.0 || front <= mid { return }
     for k in 0..r.nz { for j in 0..r.ny { for i in 0..r.nx {
@@ -967,8 +967,10 @@ pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fail
         let r = ears + f.tall * 0.03
         settled(mut face, r, high(flare, neck) + f.tall * 0.004, f.tall * 0.99)
         let h = body_in(face, at3(-r, neck - f.tall * 0.03, -r), at3(r, f.tall * 1.04, r), f.tall / 900.0, f.tall * 0.014, f.tall * 0.0032)
-        if most > 0.02 * high_p {
-            jawed(mut h, jaw, f.tall - chin / size, 0.28 * low(high_c, high_p) / size, throat, pith, f.tall * 0.006)
+        // cheeks that stand out beside a slimmer neck, a beard too, have their edge in the outline: there is nothing to guess
+        let hidden = ramp(1.14, 1.06, face[0].widens(chin, chin - 0.25 * low(high_c, high_p)))
+        if most > 0.02 * high_p && hidden > 0.0 {
+            jawed(mut h, jaw, f.tall - chin / size, 0.28 * hidden * low(high_c, high_p) / size, throat, pith, f.tall * 0.006)
         }
         reliefs(mut face, h, r, 34.0, f.relief, f.tall * 0.0055)
         skull = .Some(move h)
@@ -1050,6 +1052,12 @@ priv fn lifted(r: Room, s: Seen) -> Room needs { std.tasks.Tasks } {
 }
 /// How wide the figure is in a row, from its first dot to its last, and the middle between them.
 priv fn Side.across(c: Side, row: f32) -> f32 { let (a, b) = c.ends(row) ; high(b - a, 0.0) }
+/// How many times as broad as further down a side gets on its way up, between two rows below its crown, the lower one first. 1: it gets no broader.
+fn Side.widens(c: Side, below: f32, above: f32) -> f32 {
+    let (least, most) = (1.0e9f32, 1.0f32)
+    for j in 0..40u64 { let w = c.across(c.top + mix(below, above, j.to_f32() / 39.0)) ; if w > 0.0 { least = low(least, w) ; most = high(most, w / least) } }
+    most
+}
 /// How far below its crown a side is narrowest, between two shares of its height. Rows with nothing in them don't count.
 fn Side.slimmest(c: Side, from: f32, to: f32) -> f32 {
     let (least, at) = (1.0e9f32, 0.0f32)
