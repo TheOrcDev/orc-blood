@@ -89,6 +89,27 @@ function loopsOf(steps) {
   return all;
 }
 const side2 = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+/** The same surface with its inner edges turned until no triangle is thinner than it has to be (Delaunay). A cut is bent in the end: three neighbouring corners of its rim would
+ *  lie in the surface of the piece beside it there, and a flap of broken stuff would show through paint that nobody has hit. */
+function plump(tris, flat) {
+  const over = new Map(), name = (a, b) => `${a},${b}`, place = (t, i) => { for (let k = 0; k < 3; k++) over.set(name(t[k], t[(k + 1) % 3]), i); }, left = [];
+  tris.forEach(place);
+  for (const t of tris) for (let k = 0; k < 3; k++) if (t[k] < t[(k + 1) % 3]) left.push([t[k], t[(k + 1) % 3]]);
+  const angle = (o, a, b) => { const [p, q, r] = [flat(o), flat(a), flat(b)]; return Math.atan2(Math.abs(side2(p, q, r)), (q[0] - p[0]) * (r[0] - p[0]) + (q[1] - p[1]) * (r[1] - p[1])); };
+  for (let turns = 40 * tris.length; left.length && turns > 0; turns--) {
+    const [a, b] = left.pop(), i = over.get(name(a, b)), j = over.get(name(b, a));
+    if (i === undefined || j === undefined || i === j) continue;
+    const c = tris[i].find((x) => x !== a && x !== b), d = tris[j].find((x) => x !== a && x !== b);
+    if (c === d || over.has(name(c, d)) || over.has(name(d, c)) || angle(c, a, b) + angle(d, a, b) < Math.PI + 1e-9) continue;
+    const [A, B, C, D] = [a, b, c, d].map(flat);
+    if (!(side2(C, A, D) > 0 && side2(D, B, C) > 0)) continue;
+    over.delete(name(a, b)); over.delete(name(b, a));
+    tris[i] = [c, a, d]; tris[j] = [d, b, c];
+    place(tris[i], i); place(tris[j], j);
+    left.push([a, d], [d, b], [b, c], [c, a]);
+  }
+  return tris;
+}
 /** Triangles over loops that lie flat, with holes. A corner stays who it is, so the rim fits the net, however the triangles inside turn out. */
 function covered(rings, flat) {
   const area = (l) => { let s = 0; for (let i = 0; i < l.length; i++) { const p = flat(l[i]), q = flat(l[(i + 1) % l.length]); s += p[0] * q[1] - p[1] * q[0]; } return s / 2; };
@@ -120,9 +141,19 @@ function covered(rings, flat) {
     }
     out.push(l);
   }
-  return out.filter(([a, b, c]) => a !== b && b !== c && c !== a);
+  return plump(out.filter(([a, b, c]) => a !== b && b !== c && c !== a), flat);
 }
 
+/** A broken face from its triangles: smooth within itself, for a cut is one gentle wave, and its stuff laid by place, in metres. So its triangles share their corners. */
+function brokenFace(list, at, cut) {
+  const ways = new Map(), flats = list.map(([x, y, z]) => cross(sub(at[y], at[x]), sub(at[z], at[x])));
+  let all = [0, 0, 0];
+  list.forEach((v, i) => { all = all.map((e, k) => e + flats[i][k]); for (const x of v) ways.set(x, (ways.get(x) ?? [0, 0, 0]).map((e, k) => e + flats[i][k])); });
+  all = unit(all);
+  for (const [x, n] of ways) ways.set(x, len(n) > 0 ? unit(n) : all);
+  const a = unit(cross(Math.abs(all[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], all)), b = cross(all, a), laid = (i) => [dot(at[i], a), dot(at[i], b)];
+  return list.map((v) => ({ v, n: v.map((x) => ways.get(x)), uv: v.map(laid), m: -2, cut }));
+}
 /** Keeps one side of a plane and closes the cut. `q`: the places in the space where the cut is straight, `at` the same ones in metres: both go halfway together.
  *  `low`: this side belongs to the seed with the smaller number; what lies right on the plane is the other's. So two neighbours never both have it, nor neither. */
 function clipped(piece, n, d, low, cut) {
@@ -143,12 +174,7 @@ function clipped(piece, n, d, low, cut) {
   const rings = loopsOf(steps);
   if (!rings) throw no('a cut through it doesn\'t close', 'Its triangles run into each other. Take another --seed, or export it as one clean solid.');
   const up = unit(low ? n : n.map((x) => -x)), u = unit(cross(Math.abs(up[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], up)), w = cross(up, u);
-  for (const v of covered(rings, (i) => [dot(q[i], u), dot(q[i], w)])) {
-    const face = unit(cross(sub(at[v[1]], at[v[0]]), sub(at[v[2]], at[v[0]]))), side = len(face) > 0.5 ? face : up;
-    // laid by place, in metres
-    const a = unit(cross(Math.abs(side[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], side)), b = cross(side, a);
-    out.push({ v, n: [side, side, side], uv: v.map((i) => [dot(at[i], a), dot(at[i], b)]), m: -2, cut });
-  }
+  out.push(...brokenFace(covered(rings, (i) => [dot(q[i], u), dot(q[i], w)]), at, cut));
   return { at, q, tris: out };
 }
 
@@ -304,7 +330,17 @@ function meeting(cells, size) {
         if (l.length === 3) out.push({ ...t, v: l.map((e) => e.v), n: l.map((e) => e.n), uv: l.map((e) => e.uv) });
       }
     }
-    c.tris = out;
+    // each broken face once more as a whole: by now its rim is the same from both sides, so its triangles are, too, and neither pokes through the other
+    const faces = new Map(), kept = [];
+    for (const t of out) if (t.cut >= 0) { if (!faces.has(t.cut)) faces.set(t.cut, []); faces.get(t.cut).push(t.v); } else kept.push(t);
+    for (const [cut, list] of faces) {
+      let up = [0, 0, 0];
+      for (const [x, y, z] of list) { const n = cross(sub(spots[y].q, spots[x].q), sub(spots[z].q, spots[x].q)); up = up.map((e, k) => e + n[k]); }
+      up = unit(up);
+      const u = unit(cross(Math.abs(up[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], up)), w = cross(up, u);
+      kept.push(...brokenFace(plump(list, (i) => [dot(spots[i].q, u), dot(spots[i].q, w)]), at, cut));
+    }
+    c.tris = kept;
     c.at = at;
     delete c.q;
   }
