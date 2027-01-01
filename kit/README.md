@@ -57,6 +57,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
+| `mix_scene.blood` | Fade the four mix channels together | `kit.mix_fade(CALM)`, `g.mix.go(FIGHT, 45)`, `g.mix.step(mut s)` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
@@ -927,7 +928,15 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 - The whole of it in one file, with a motor, a pan, a bowl and a band: `live-sound.blood` among the examples of the skill `orc-blood`.
 - **A signal in a crowd.** In `about`, give a one-shot sound priority with `.priority("bell", 2)`. At 24 voices, dialogue comes first, then higher priorities (0 to 255, default 0), then louder sounds. Priority counts only above 0.02 loudness after distance falloff. A tie goes to the newer sound. Loops take none of these places.
 - **Muffled sound.** In each step under water, call `s.muffle(.Sfx, 650.0)` and `s.muffle(.Ambient, 500.0)` to soften high sounds and keep speech clear. The cutoff is in Hz, from 200 to 20000. The last call per channel counts. Leave it out to open the channel again.
-- **Mixer channels, speech priority and ducking:** assign any sound in `about` with `.channel("music", .Music)`, `.channel("radio", .Dialogue)` or `.channel("rain", .Ambient)` (default `.Sfx`; works for kit sounds too, in any order). Set a channel's loudness in `step` with `s.mix(.Music, g.music)` (`0.0` to `1.0`): like `hold`, it applies to the step that calls it, and a step without one means `1.0`, so restarting a game leaves no channel turned down. Voices on `.Dialogue` are never cut off by other channels at the 24-voice cap, and while any `.Dialogue` voice is audible (`level * dialogue_mix > 0.02`), `music` and `ambient` smoothly step back and recover once speech ends, identically in live playback and `orc see --film --sound`.
+- **Mixer channels, speech priority and ducking:** assign any sound in `about` with `.channel("music", .Music)`, `.channel("radio", .Dialogue)` or `.channel("rain", .Ambient)` (default `.Sfx`; works for kit sounds too, in any order). Set a channel's loudness in `step` with `s.mix(.Music, g.music)` (`0.0` to `1.0`): like `hold`, it applies to the step that calls it, and a step without one means `1.0`, so restarting a game leaves no channel turned down. Named mixes fade together with `kit.MixFade`. Keep `mix: kit.mix_fade(CALM)` on the game, and in every step, also while paused:
+  ```blood
+  const CALM: kit.MixScene = kit.MixScene { music: 0.4 }
+  const FIGHT: kit.MixScene = kit.MixScene { ambient: 0.2 }
+  const PAUSED: kit.MixScene = kit.MixScene { sfx: 0.0, dialogue: 0.0, ambient: 0.0 }
+  let _ = g.mix.go(if g.paused { PAUSED } else if g.fight { FIGHT } else { CALM }, 45)
+  g.mix.step(mut s)
+  ```
+  A change halfway goes on from what one hears, without a jump. A step without `g.mix.step` leaves every channel at 1, as a step without `s.mix` does. `s.mix` after `g.mix.step` is the call that counts. Voices on `.Dialogue` are never cut off by other channels at the 24-voice cap, and while any `.Dialogue` voice is audible (`level * dialogue_mix > 0.02`), `music` and `ambient` smoothly step back and recover once speech ends, identically in live playback and `orc see --film --sound`.
 - The host sees to the rest: in the built-in browser runner, sound begins with the first key or click, is asked to be heard on an iPhone also with its switch on silent (never tried on a real one), a hidden page is silent, and M mutes once the game has asked for a sound, unless it uses M itself. For a critical cue that must not be dropped if it decodes late (such as spoken dialogue from a file), add `.preload("radio")` in `about`: the host loads and reads it behind the loading page. Keep preloaded sounds few so first load stays fast. On a live page, `window.orcSound.stats()` counts requested, started, late-dropped and unavailable cues.
 - **You can't hear it, so measure it:** `orc sound` lists every sound with its length, loudness and tones and finds faults, `orc sound hit` also draws it, and `orc check` makes them all once. In a play: `expect sound.hit >= 1`.
 
