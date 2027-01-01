@@ -342,3 +342,17 @@ test "nobody lies beside itself, and grip and bounce stay sensible" {
     for _ in 0..200u32 { h.step() }
     assert h.parts[b].mid.is_finite() && h.awake() == 0
 }
+test "what slept on something that goes while a save is loaded wakes and falls, and nothing else stirs" {
+    let h = heap(10)
+    let (low, high, far) = (h.add(vec3(0.0, 0.25, 0.0), Turn {}, vec3(0.25, 0.25, 0.25), 500.0), h.add(vec3(0.0, 0.75, 0.0), Turn {}, vec3(0.25, 0.25, 0.25), 500.0), h.add(vec3(3.0, 0.25, 0.0), Turn {}, vec3(0.25, 0.25, 0.25), 500.0))
+    for p in [low, high, far] { let _ = h.free([p]) }
+    for _ in 0..400u32 { h.step() }
+    assert h.awake() == 0
+    let quiet = h.stirred()
+    h.take(low)
+    h.wakes_since(quiet)
+    h.lies_as_it_did()
+    assert h.awake() == 1
+    for _ in 0..300u32 { h.step() }
+    assert h.parts[high].mid.y < 0.3 && h.awake() == 0
+}

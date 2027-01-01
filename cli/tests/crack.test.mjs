@@ -834,6 +834,8 @@ test('20. Cut anew, a thing keeps the numbers of its earlier cuts to the last di
   assert.equal(cutsIn(c, 'box').length, 3);
   assert.deepEqual(cutsIn(c, 'box').slice(0, 2), [cutsIn(a, 'box')[0], cutsIn(b, 'box')[1]]);
   assert.match(c, /\.before\(BOX_WAS1_PIECES, BOX_WAS1_JOINTS, BOX_WAS1_SETS\)\.before\(BOX_WAS2_PIECES/);
+  // a file with the line ends of Windows has them too
+  assert.deepEqual(cutsIn(c.replaceAll('\n', '\r\n'), 'box'), cutsIn(c, 'box'));
   // back to the first cut: that is the present one now, and the others stay
   const d = rulesOf('box', one.bits, one.glb, null, cutsIn(c, 'box'));
   assert.equal(cutsIn(d, 'box').length, 3);

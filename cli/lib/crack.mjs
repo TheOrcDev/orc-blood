@@ -741,8 +741,9 @@ function patternOf(wide, high, [cx, cy], r, most) {
   const edges = [[[1, 0], wide / 2], [[-1, 0], wide / 2], [[0, 1], high / 2], [[0, -1], high / 2]];
   return shards.slice(0, most).flatMap((s) => {
     const on = edges.map(([n, d]) => s.poly.flatMap((p, i) => { const q = s.poly[(i + 1) % s.poly.length], at = (x) => Math.abs(x[0] * n[0] + x[1] * n[1] - d) < 1e-6; return at(p) && at(q) ? [{ n, p, q, l: Math.hypot(q[0] - p[0], q[1] - p[1]) }] : []; })).flat().sort((a, b) => b.l - a.l)[0], [often, where, deep, side, askew] = [r(), r(), r(), r(), r()];
-    if (!on || on.l < small * 0.05 || often < 0.2 || many >= most) return [s];
-    const lean = (side < 0.5 ? -1 : 1) * (0.2 + 0.55 * askew), n = [on.n[0] * Math.cos(lean) - on.n[1] * Math.sin(lean), on.n[0] * Math.sin(lean) + on.n[1] * Math.cos(lean)], mid = mixed(on.p, on.q, 0.3 + 0.4 * where), far = small * (0.035 + 0.085 * deep), d = (mid[0] - on.n[0] * far) * n[0] + (mid[1] - on.n[1] * far) * n[1];
+    if (!on || on.l < small * 0.05 || often < 0.1 || many >= most) return [s];
+    // flat along a long side, so that the tooth is a narrow wedge there and not half the shard
+    const far = small * (0.035 + 0.085 * deep), lean = (side < 0.5 ? -1 : 1) * Math.min(0.2 + 0.55 * askew, Math.atan(2.6 * far / on.l)), n = [on.n[0] * Math.cos(lean) - on.n[1] * Math.sin(lean), on.n[0] * Math.sin(lean) + on.n[1] * Math.cos(lean)], mid = mixed(on.p, on.q, 0.3 + 0.4 * where), d = (mid[0] - on.n[0] * far) * n[0] + (mid[1] - on.n[1] * far) * n[1];
     const rest = clip2(s.poly, n, d), tooth = clip2(s.poly, [-n[0], -n[1]], -d);
     if (rest.length < 3 || tooth.length < 3 || area2(rest) < small * small * 4e-4 || area2(tooth) < small * small * 4e-4) return [s];
     many++;
@@ -780,7 +781,7 @@ function panePieces(net, { seed }) {
   }
   const flip = (ax + 1) % 3 !== ay, m = net.tris[0].m, axis = (s) => { const n = [0, 0, 0]; n[thin] = s; return n; };
   const face = (list, n, mat) => list.map((v) => ({ places: flip ? [v[0], v[2], v[1]] : v, n: [n, n, n], uv: [[0, 0], [0, 0], [0, 0]], m: mat }));
-  const wideLine = Math.max(0.0015, Math.min(wide, high) * 0.0044);
+  const wideLine = Math.max(0.0015, Math.min(wide, high) * 0.0038);
   return {
     sets, joints,
     // where a mirrored piece of the file goes: about the pane's middle
@@ -810,8 +811,8 @@ function written(glb, whole, bits, lines, kind, same = { bits: [], lines: [] }) 
   for (const v of kept) if (!viewOf.has(v)) { const old = json.bufferViews[v], from = put(Buffer.from(bin.subarray(old.byteOffset ?? 0, (old.byteOffset ?? 0) + old.byteLength))); viewOf.set(v, views.length); views.push({ buffer: 0, byteOffset: from, byteLength: old.byteLength }); }
   const materials = [...(json.materials ?? [])], own = materials.length, dark = own + 1, plainOne = own + 2, { inside } = KINDS[kind];
   materials.push({ name: inside.name, pbrMetallicRoughness: { baseColorFactor: [...inside.color, 1], roughnessFactor: inside.rough, metallicFactor: 0 } });
-  // In glass it is a cut edge, which mirrors the sky at one turn of the shard and nothing at the next. And it is see-through, so that it is drawn among the panes: a solid line would lie half behind the glass of its own shard, darkened by it, and half beside it
-  materials.push(kind === 'glass' ? { name: 'crack', alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [0.92, 1, 0.97, 0.6], roughnessFactor: 0.14, metallicFactor: 0.9 } } : { name: 'crack', pbrMetallicRoughness: { baseColorFactor: [0.015, 0.012, 0.01, 1], roughnessFactor: 1, metallicFactor: 0 } });
+  // In glass it is a cut edge, which mirrors the sky at one turn of the shard and little at the next; the light that runs inside the glass comes out there, too, so it is never dark. And it is see-through, so that it is drawn among the panes: a solid line would lie half behind the glass of its own shard, darkened by it, and half beside it
+  materials.push(kind === 'glass' ? { name: 'crack', alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [0.92, 1, 0.97, 0.5], roughnessFactor: 0.14, metallicFactor: 0.9 }, emissiveFactor: [0.085, 0.105, 0.1] } : { name: 'crack', pbrMetallicRoughness: { baseColorFactor: [0.015, 0.012, 0.01, 1], roughnessFactor: 1, metallicFactor: 0 } });
   materials.push({ name: 'plain', pbrMetallicRoughness: { baseColorFactor: [0.7, 0.7, 0.7, 1], roughnessFactor: 0.7, metallicFactor: 0 } });
   const cornerRows = [], orders = [], cornerView = views.length, orderView = views.length + 1;
   let cornersLong = 0, ordersLong = 0;
@@ -944,8 +945,8 @@ export function cornersOf(points, many = CORNERS) {
 // ---- the command
 const round = (x) => { const s = String(Number(x.toPrecision(6))); return /[.e]/.test(s) ? s.replace(/^(-?\d+)e/, '$1.0e') : `${s}.0`; };
 /** The cuts that a rules file knows, the oldest first and its own last: their rows as they stand there, sign for sign, for a save knows a thing again by every digit of them. */
-export function cutsIn(text, name) {
-  const big = name.toUpperCase(), rows = (what) => text.match(new RegExp(`^priv const ${big}_${what}: \\[f32; (\\d+)\\] = \\[\\n([^\\]]*)\\n\\]$`, 'm')), out = [];
+export function cutsIn(file, name) {
+  const text = file.replaceAll('\r\n', '\n'), big = name.toUpperCase(), rows = (what) => text.match(new RegExp(`^priv const ${big}_${what}: \\[f32; (\\d+)\\] = \\[\\n([^\\]]*)\\n\\]$`, 'm')), out = [];
   for (let k = 1; ; k++) {
     const [p, j, s] = ['PIECES', 'JOINTS', 'SETS'].map((x) => rows(`WAS${k}_${x}`) ?? null);
     if (!p || !j || !s) break;

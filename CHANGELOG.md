@@ -15,6 +15,7 @@ For those who change the engine: whoever changes something that a game notices w
 - The guide in every new game points to free models, pictures, sounds and music that people gave for such games: `docs/resources.md`.
 - `orc crack --as wood`: wood tears as real wood does, in strips with straight sides along the grain. Each ends at another height, with small teeth and single fibres, and the cracks run along the grain. Run `orc crack NAME --as wood` again to get it.
 - `orc crack` and saves: a thing that is cut anew keeps the numbers of its earlier cuts, and a save from then opens it where it was open; what had fallen lies about where it lay. Until now it stood whole again. Nothing to do for it: run `orc crack NAME` with the old `game/NAME_bits.blood` still there. `--forget` drops the old cuts.
+- `orc crack --as glass` and `kit.wreck`: a pane no longer sinks as one sheet. Its long shards come away one after the other from the blow outwards, small ones whirl and big ones turn slowly, narrow teeth stay in the frame, and the edges catch the light instead of being dark all round. The falling is new for every pane, the rest comes with the next `orc crack`. A kept play that breaks a pane may end otherwise than before.
 
 ### Mended
 
