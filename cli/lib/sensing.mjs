@@ -176,7 +176,7 @@ export class Session {
     this.last = g.steps;
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
-    return this.view = { pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && !counts(t)).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: figures.filter((f) => !f.draw.body).length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
+    return this.view = { nameOf, pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && !counts(t)).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: figures.filter((f) => !f.draw.body).length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
   }
   /** The whole game as it is now, to try something and take it back. */
   keep() {

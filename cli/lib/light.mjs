@@ -1,11 +1,11 @@
 // How light a point of the picture is, worked out from the game's own drawing commands: sun, sky, lamps, haze, exposure and the tone curve, by the sums of
 // kit/plain (thing.wgsl, air.wgsl, spot.wgsl, finish.wgsl) and packages/sun (light.wgsl). Left out is what only a graphics card has: shadows, relief, gloss,
 // pictures on a surface and glow. So it is a guess with a known error, and never more than that.
-import { CORNER_BYTES, FRAME } from './seen.mjs';
+import { CORNER_BYTES, FRAME, paint, posed } from './seen.mjs';
 
 /** The buffer with sun and sky (plain.blood), and where in it and in the frame, in numbers, stands what is needed here. */
 export const SUN = 900;
-export const IN_SUN = { to: 0, light: 4, up: 8, down: 12, toward: 16, far: 20, side: 24, cool: 32, warm: 36 };
+export const IN_SUN = { to: 0, light: 4, up: 8, down: 12, toward: 16, far: 20, side: 24, cool: 32, warm: 36, maps: 52, cascades: 56 };
 export const IN_LIGHT = { up: 20, ahead: 24, sun: 28, sunColor: 32, sky: 36, more: 44, tone: 48, nebula: 52, lamps: 68, painted: 348, cones: 428, soft: 492 };
 
 const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
@@ -30,7 +30,8 @@ export function lightOf(reader) {
   const sky = three(f, I.sky), bright = 0.3 * sky[0] + 0.5 * sky[1] + 0.2 * sky[2], cool = sky.map((x) => Math.min(1 + (x / Math.max(bright, 0.004) - 1) * 0.62, 1.9));
   const to = three(s, S.to), flat = Math.hypot(to[0], to[2]) || 1, lamps = [];
   for (let i = 0; i < Math.min(f[I.nebula + 3], 16); i++) lamps.push({ at: three(f, I.lamps + i * 8), reach: f[I.lamps + i * 8 + 3], light: three(f, I.lamps + i * 8 + 4), size: f[I.lamps + i * 8 + 7], aim: three(f, I.cones + i * 4), outer: f[I.cones + i * 4 + 3], inner: f[I.soft + i * 4] });
-  return { to, sun: three(s, S.light), up: three(s, S.up), down: three(s, S.down), toward: three(s, S.toward), far: three(s, S.far), side: three(s, S.side), flat: [to[0] / flat, to[2] / flat], cool, lamps,
+  const maps = Array.from({ length: Math.min(s[S.maps], 8) }, (_, c) => ({ rows: Array.from(s.subarray(S.cascades + c * 16, S.cascades + c * 16 + 12)), texel: s[S.cascades + c * 16 + 12], layer: s[S.cascades + c * 16 + 14] }));
+  return { maps, to, sun: three(s, S.light), up: three(s, S.up), down: three(s, S.down), toward: three(s, S.toward), far: three(s, S.far), side: three(s, S.side), flat: [to[0] / flat, to[2] / flat], cool, lamps,
     haze: f[I.more + 1], mist: f[I.ahead + 3], mistAt: f[I.sun + 3], mistThins: f[I.sunColor + 3], air: [three(s, S.cool), three(s, S.warm), s[S.warm + 3]], painted: f[I.painted] > 0, exposure: f[I.tone], vivid: f[I.up + 3], ahead: three(f, I.ahead) };
 }
 
@@ -99,12 +100,47 @@ export function labOf(c) {
 }
 const shown = (light, s, sunny) => labOf(onScreen(light, s.place, seenFrom(light, s.place, s.n, s.paint, sunny).map((c, i) => c + s.glow[i]), s.edge));
 /** At each point of these things what is seen there, and what would be seen without them: [front, behind], in Lab. `behind` is null where there is only the sky. */
-export function against(reader, pic, light, ks, sunny = 1) {
-  const all = [];
+export function against(reader, pic, light, ks, sunny = 1, sun = null) {
+  const all = [], both = [];
   for (let p = 0; p < pic.who.length; p++) {
     if (!ks.has(pic.who[p])) continue;
     const a = surfaceAt(reader, pic, p), b = surfaceAt(reader, pic, p, pic.back.near[p], pic.parts[pic.back.part[p]], pic.back.from[p]);
-    if (a) all.push([shown(light, a, sunny), b && shown(light, b, sunny)]);
+    if (a) both.push([a, b]);
   }
+  // `sun` works out how much of it reaches each place; what it can't say is taken as `sunny`
+  const lit = sun?.(both.flat().filter(Boolean)) ?? [];
+  let i = 0;
+  for (const [a, b] of both) all.push([shown(light, a, lit[i++] ?? sunny), b && shown(light, b, lit[i++] ?? sunny)]);
   return all;
+}
+
+// The sun's shade is worked out as the card does it, from what the game draws into the sun's maps, but only round the points that are asked for.
+const AWAY = 4000, SHADE = 192, SOFT = [[0, 0], [1, 0.4], [-0.4, 1], [-1, -0.4], [0.4, -1]];
+/** How much of the sun reaches each of these places, 0 to 1: [{ place, n }]. Null where this picture doesn't say it. */
+export function sunAt(reader, light, points, nameOf, holesOf) {
+  const out = new Array(points.length).fill(1), { to } = light, by = new Map();
+  if (Math.max(...light.sun) <= 0) return out;
+  // the nearest map that knows the place; beyond all of them it is light (sun_shadow_by in shadow.wgsl)
+  points.forEach((p, i) => { const k = light.maps.findIndex(({ rows: r }) => [0, 4, 8].every((o) => { const q = p.place[0] * r[o] + p.place[1] * r[o + 1] + p.place[2] * r[o + 2] + r[o + 3]; return o === 8 ? q < 0.999 : Math.abs(q) < 0.92; })); if (k >= 0) by.set(k, [...by.get(k) ?? [], i]); });
+  const right = (() => { const x = Math.abs(to[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0], r = [x[1] * to[2] - x[2] * to[1], x[2] * to[0] - x[0] * to[2], x[0] * to[1] - x[1] * to[0]], l = Math.hypot(...r); return r.map((q) => q / l); })();
+  const up = [to[1] * right[2] - to[2] * right[1], to[2] * right[0] - to[0] * right[2], to[0] * right[1] - to[1] * right[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (const [k, mine] of by) {
+    const map = light.maps[k], cast = reader.casts.get(map.layer);
+    if (!cast) { for (const i of mine) out[i] = null; continue; }
+    const at = mine.map((i) => { const { place, n } = points[i], lift = map.texel * (0.8 + 2 * (1 - clamp(dot(n, to)))); return place.map((q, a) => q + n[a] * lift); }), x = at.map((q) => dot(q, right)), y = at.map((q) => dot(q, up));
+    const mid = [(Math.min(...x) + Math.max(...x)) / 2, (Math.min(...y) + Math.max(...y)) / 2], half = Math.max(Math.max(...x) - mid[0], Math.max(...y) - mid[1], 0.5) + 0.3, eye = [0, 1, 2].map((a) => right[a] * mid[0] + up[a] * mid[1] + to[a] * AWAY);
+    const v = { ahead: to.map((q) => -q), right: right.map((q) => -q), up, fx: SHADE / 2 / half * AWAY, near: 1, wide: SHADE, high: SHADE }, near = new Float64Array(SHADE * SHADE);
+    const all = [...reader.placed(nameOf, cast.draws).map((one) => (one.draw.loose ? { ...one, holes: holesOf(one.name) } : one)), ...posed(reader, nameOf, cast.people).map((p) => ({ rows: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], draw: p.draw }))];
+    for (const one of all) { const r = Array.from(one.rows); for (let a = 0; a < 3; a++) r[a * 4 + 3] -= eye[a]; paint(reader, { ...one, rows: r, sway: null, opens: false }, v, (p, d) => { if (d > near[p]) near[p] = d; }); }
+    const size = 2 * half / SHADE, soft = Math.max(1, 2.2 * map.texel / size / 1.5);
+    mine.forEach((i, j) => {
+      const q = at[j], deep = AWAY - dot(q, to) - 0.6 * map.texel;
+      // the picture's right is the other way round, as it looks along the light
+      const px = SHADE / 2 - (x[j] - mid[0]) / size, py = SHADE / 2 - (y[j] - mid[1]) / size;
+      let lit = 0;
+      for (const [a, b] of SOFT) { const u = Math.floor(px + a * soft), w = Math.floor(py + b * soft), d = u >= 0 && w >= 0 && u < SHADE && w < SHADE ? near[w * SHADE + u] : 0; if (!d || 1 / d >= deep - 0.02) lit += 1 / SOFT.length; }
+      out[i] = lit;
+    });
+  }
+  return out;
 }

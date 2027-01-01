@@ -14,6 +14,8 @@ const LAID_AS = { [LAID.SCREEN_PIPELINE]: 'what a monitor shows', [LAID.DECAL_PI
   [PIPELINES + AIR.SMOKE]: 'smoke', [PIPELINES + AIR.SPARK]: 'fire and sparks', [PIPELINES + AIR.SEA]: 'open water', [PIPELINES + AIR.BEAMS_ON]: 'beams of light' };
 /** The numbers of the crew of figures (figures.blood): its joints are one behind it, its list three. Figures with cut-outs begin at the other. */
 export const CREW = 500, CUT_FIGURES = 410;
+/** The sun's shadow maps (packages/sun, SUN + 1): what is drawn into them is what throws shade. */
+export const SHADES = 901;
 /** What each figure is tinted with, and its glow (figures.blood). */
 export const LOOKS = 632;
 /** Where the pipelines of cut-out pictures begin (cut.blood, season.blood), 20 numbers each, and how much higher those with painted light are. */
@@ -34,10 +36,11 @@ import { markOf, swaying } from './wind.mjs';
 
 /** Keeps the buffers that matter, and what the last picture drew. Hand over every stream, in order. */
 export class Reader {
-  constructor() { this.shapes = new Map(); this.buffers = new Map(); this.textures = new Map(); this.surfaces = new Map(); this.pipelines = new Map(); this.draws = []; this.people = []; this.passed = new Map(); this.laid = new Set(); this.known = false; }
+  constructor() { this.shapes = new Map(); this.buffers = new Map(); this.textures = new Map(); this.surfaces = new Map(); this.pipelines = new Map(); this.draws = []; this.people = []; this.casts = new Map(); this.passed = new Map(); this.laid = new Set(); this.known = false; }
   feed(stream) {
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
-    let light = false, pipeline = 0, corners = 0, indices = 0, things = false, begun = false, skin = 0, list = -1, cuts = [], surface = 0;
+    const casts = new Map();
+    let light = false, cast = null, pipeline = 0, corners = 0, indices = 0, things = false, begun = false, skin = 0, list = -1, cuts = [], surface = 0;
     for (let p = 0; p < w.length;) {
       const op = w[p], n = w[p + 1], a = p + 2;
       p = a + n;
@@ -55,13 +58,19 @@ export class Reader {
       else if (op === OPS.PASS) {
         light = false;
         for (let i = 0; i < w[a]; i++) if (w[a + 2 + i * 8] === LIGHT) light = true;
-        if (light && !begun) { begun = this.known = true; this.draws = []; this.people = []; this.passed = new Map(); this.laid = new Set(); }
+        // no colour, a timer, and the sun's map for the depth: kind, texture, layer
+        cast = w[a] === 0 && w[a + 2] === 1 && w[a + 3] === SHADES ? { draws: [], people: [] } : null;
+        if (cast) casts.set(w[a + 4], cast);
+        if (light && !begun) { this.casts = casts; begun = this.known = true; this.draws = []; this.people = []; this.passed = new Map(); this.laid = new Set(); }
         corners = indices = skin = 0; things = false; list = -1; cuts = []; surface = 0;
       } else if (op === OPS.USE_PIPELINE) pipeline = w[a];
       else if (op === OPS.VERTICES) { if (w[a] === 0) corners = w[a + 1]; if (w[a] === 1) { things = w[a + 1] === THINGS; skin = w[a + 1]; } if (w[a] > 1) cuts[w[a]] = w[a + 1]; if (w[a] === 2) list = w[a + 1] === CREW + 3 ? w[a + 2] : -1; }
       else if (op === OPS.INDICES) indices = w[a];
       else if (op === OPS.DRAW && light && LAID_AS[pipeline % OWN_LIGHT]) this.laid.add(LAID_AS[pipeline % OWN_LIGHT]);
-      else if (op === OPS.DRAW_INDEXED && light && corners) {
+      else if (op === OPS.DRAW_INDEXED && cast && corners) {
+        if (things) cast.draws.push({ surface, corners, indices, count: w[a], many: w[a + 1], from: w[a + 2], base: w[a + 3] | 0, first: w[a + 4], cull: 0, cuts: cuts[2], loose: loose(pipeline) || !!cuts[2] });
+        else if (list >= 0) cast.people.push({ surface, corners, skin, indices, count: w[a], many: w[a + 1], from: w[a + 2], first: list / 12 + w[a + 4], cull: 0, cuts: cuts[3], loose: false });
+      } else if (op === OPS.DRAW_INDEXED && light && corners) {
         // glass hides nothing, and figures have corners of another form
         const how = this.pipelines.get(pipeline);
         if (!things && !how?.blend && list >= 0) this.people.push({ surface, corners, skin, indices, count: w[a], many: w[a + 1], from: w[a + 2], first: list / 12 + w[a + 4], cull: how?.cull ?? 1, cuts: cuts[3], loose: pipeline % OWN_LIGHT >= CUT_FIGURES && pipeline % OWN_LIGHT < CUT_FIGURES + 20 });
@@ -71,11 +80,11 @@ export class Reader {
     }
   }
   /** Each placed shape of the last picture: { mesh, at (from the eye), rows, draw }. Two shapes at one place with one name are one thing. */
-  placed(nameOf) {
+  placed(nameOf, draws = this.draws) {
     const bytes = this.buffers.get(THINGS), all = [];
     if (!bytes) return all;
     const f = new Float32Array(bytes.buffer), air = this.air();
-    for (const d of this.draws) for (let i = 0; i < d.many; i++) {
+    for (const d of draws) for (let i = 0; i < d.many; i++) {
       const o = (d.first + i) * THING;
       all.push({ draw: d, name: nameOf(d.corners), rows: f.subarray(o, o + 12), look: f.subarray(o + 12, o + 20), from: [f[o + 3], f[o + 7], f[o + 11]], opens: (f[o + 19] & OPENS) !== 0, sway: swaying(air, [f[o + 3], f[o + 7], f[o + 11]], f[o + 19]), year: d.loose ? ((f[o + 18] >>> 12) / 4096 + 0.5) % 1 : 0 });
     }
@@ -121,12 +130,12 @@ export function boxed(name, [lo, hi], eye) {
 }
 
 /** The figures of the last picture as they stand there, each bent by its joints: [{ name, draw, lo, hi }], from the eye. The sums are those of POSED_WGSL in figure/crew.blood. */
-export function posed(reader, nameOf) {
+export function posed(reader, nameOf, people = reader.people) {
   const joints = reader.buffers.get(CREW + 1), list = reader.buffers.get(CREW + 3), out = [], kept = new Map();
   if (!joints || !list) return out;
   const rows = new Float32Array(joints.buffer, joints.byteOffset, joints.byteLength >> 2), lines = new Uint32Array(list.buffer, list.byteOffset, list.byteLength >> 2);
   const looks = reader.buffers.get(LOOKS), tints = looks && new Float32Array(looks.buffer, looks.byteOffset, looks.byteLength >> 2);
-  for (const d of reader.people) {
+  for (const d of people) {
     const made = reader.buffers.get(d.corners), skin = reader.buffers.get(d.skin), indices = reader.buffers.get(d.indices);
     if (!made || !skin || !indices) continue;
     const from = new Float32Array(made.buffer), tied = new DataView(skin.buffer, skin.byteOffset, skin.byteLength), all = new Uint32Array(indices.buffer), many = Math.min(from.length / CORNER, skin.byteLength / 12) | 0;
