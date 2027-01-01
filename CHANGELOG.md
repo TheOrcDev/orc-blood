@@ -11,9 +11,6 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `orc help` knows looks by the names that people give them: `orc help god rays`, `orc help wet asphalt` or `orc help patina` says what that is called here, which part of the guide to read, and what the engine doesn't have. The whole list stands in `engine/docs/looks.md`, "What it is called here".
-- Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
-- `orc open --window` opens the game in a Chrome window of its own, for when it can't start in your browser: WebGPU is switched on there also where Chrome holds it back, as it often does on Linux. It has its own profile, reaches nothing but this computer, and your browser stays as it is. When a game can't start, `orc open` says why and offers it.
-- Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
 - `kit.decibels(db)` is the loudness for so many decibels: 0 as it was made, -6 about half the swing, -80 and below silence. `loud: kit.decibels(-12.0)`.
 - `kit.turn_to_eye(at, camera)` is the turn that shows a thing's front to the camera, top up. `upright` (the usual) turns only about the vertical, like a tree; `false` also leans, like a name plate seen from above. Only for drawing.
 - `Heightfield.flatten` makes the ground level in a box, as high as `at`, and runs out softly at the edge. `hills.flatten(at, 8.0, 6.0, 3.0)`. Rebuild the mesh as for `dent`.
