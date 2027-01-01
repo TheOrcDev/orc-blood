@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- **Blood 0.0.29 instead of 0.0.26.** Run `orc doctor --install` once, then `orc upgrade --yes` in the game's folder: it changes `workspace.blood` and `package.lock` by itself. TRAPS
+
 ### New
 
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
