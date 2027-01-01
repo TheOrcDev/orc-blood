@@ -516,9 +516,14 @@ test('orc see --tile-threshold: 20x20 block vs even spread, both limits, JSON, l
         }, { b64: g.read('clean.png').toString('base64'), paint });
         return Buffer.from(b64, 'base64');
       };
+      fs.writeFileSync(g.file('pixel.png'), await encodePainted({ block: { x: 8, y: 8, w: 1, h: 1, r: 200, g: 10, b: 10 } }));
       fs.writeFileSync(g.file('block.png'), await encodePainted({ block: { x: 8, y: 8, w: 20, h: 20, r: 200, g: 10, b: 10 } }));
       fs.writeFileSync(g.file('even.png'), await encodePainted({ even: { n: 400, r: 200, g: 10, b: 10 } }));
     } finally { await stage.close(); }
+
+    const pixel = await g.orc('see', '--size', '1280x720', '--no-words', '--compare', 'pixel.png', '--threshold', '1', '--tile-threshold', '0');
+    assert.equal(pixel.code, 1, pixel.text);
+    assert.match(pixel.text, /worst square: 0\.0244% at 0,0 \(64 x 64\), above 0%/);
 
     // Without --tile-threshold, JSON, the line, and the diff picture are as before.
     const plainJson = await g.orc('see', '--size', '1280x720', '--no-words', '--out', 'plain.png', '--compare', 'clean.png', '--diff-out', 'diff-plain.png', '--json');

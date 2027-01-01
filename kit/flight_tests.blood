@@ -1,0 +1,164 @@
+namespace kit
+
+fn open_floor() -> Vec<Solid> { [block(vec3(0.0, -0.5, 0.0), vec3(400.0, 1.0, 400.0))] }
+/// Jumps with the key held, and bursts in the steps of `when`. How high the feet get.
+fn burst_height(when: [u64], charges: u32) -> f32 {
+    let floor = open_floor()
+    let (hero, b) = (walker(Vec3 {}), boost_pack(charges))
+    hero.step(Vec3 {}, false, false, floor)
+    let _ = b.step(mut hero, false, Vec3 {})
+    let top = 0.0f32
+    for i in 0..200u64 {
+        hero.step(Vec3 {}, i == 0, true, floor)
+        let now = false
+        for w in when { if w == i { now = true } }
+        let _ = b.step(mut hero, now, Vec3 {})
+        top = top.max(hero.at.y)
+    }
+    top
+}
+test "flight: a burst costs a charge, none are left at 0, and landing fills them" {
+    let floor = open_floor()
+    let (hero, b) = (walker(Vec3 {}), boost_pack(2))
+    hero.step(Vec3 {}, false, false, floor)
+    // on the ground a press is the walker's
+    assert !b.step(mut hero, true, Vec3 {}) && b.charges == 2
+    hero.step(Vec3 {}, true, true, floor)
+    assert hero.steer.jumped && !b.step(mut hero, true, Vec3 {}) && b.charges == 2
+    for left in [1u32, 0] {
+        hero.step(Vec3 {}, false, true, floor)
+        assert b.step(mut hero, true, Vec3 {}) && b.boosted && b.charges == left
+    }
+    hero.step(Vec3 {}, false, true, floor)
+    let before = hero
+    assert !b.step(mut hero, true, Vec3 {}) && !b.boosted && hero == before
+    let steps = 0u64
+    while !hero.on_ground() && steps < 400 { hero.step(Vec3 {}, false, false, floor) ; let _ = b.step(mut hero, false, Vec3 {}) ; steps += 1 }
+    assert hero.on_ground() && b.charges == 2
+    // more than it holds were found: landing leaves them
+    b.charges = 5
+    let _ = b.step(mut hero, false, Vec3 {})
+    assert b.charges == 5
+}
+test "flight: a burst lifts by the same height whenever it comes on the way up, and quick presses gain nothing" {
+    let (jump, late) = (burst_height([], 2), burst_height([18], 2))
+    assert (jump - 1.3).abs() < 0.01
+    for at in [1u64, 6, 12] { assert (burst_height([at], 2) - late).abs() < 0.01 }
+    assert (late - jump - 1.6875).abs() < 0.01
+    assert (burst_height([1, 2], 2) - burst_height([10, 20], 2)).abs() < 0.01
+}
+test "flight: a burst ends a fall, goes where the stick points and isn't cut short by letting go" {
+    let (hero, b) = (walker(vec3(0.0, 50.0, 0.0)), boost_pack(1))
+    hero.steer.velocity = vec3(6.0, -20.0, 0.0)
+    assert b.step(mut hero, true, AHEAD)
+    assert near(hero.steer.velocity.x, 0.0) && near(hero.steer.velocity.z, -7.0) && near(hero.steer.velocity.y, 9.0)
+    let high = hero.steer.velocity.y
+    hero.step(AHEAD, false, false, [])
+    assert near(hero.steer.velocity.y, high - 24.0 * STEP)
+    // without a wish it keeps the way it goes, and nobody faster is slowed down
+    hero.steer.velocity = vec3(12.0, 0.0, 3.0)
+    b.charges = 2
+    assert b.step(mut hero, true, Vec3 {}) && near(hero.steer.velocity.x, 12.0) && near(hero.steer.velocity.z, 3.0)
+    assert b.step(mut hero, true, RIGHT) && near(hero.steer.velocity.x, 12.0) && near(hero.steer.velocity.z, 0.0)
+}
+test "flight: a press used for a burst makes no jump at the landing" {
+    let floor = open_floor()
+    let (hero, b) = (walker(vec3(0.0, 0.05, 0.0)), boost_pack(1))
+    b.up_speed = 0.0
+    hero.steer.velocity.y = -3.0
+    hero.step(Vec3 {}, true, true, [])
+    assert b.step(mut hero, true, Vec3 {})
+    for _ in 0..20u64 { hero.step(Vec3 {}, false, true, floor) ; assert !hero.steer.jumped }
+    assert hero.on_ground()
+}
+test "flight: a jetpack takes off, rises as fast as it says and falls when it is dry" {
+    let floor = open_floor()
+    let (hero, j) = (walker(Vec3 {}), jetpack(2.0))
+    let (burnt, ended, fastest, fell) = (0u64, 0u64, 0.0f32, false)
+    for i in 0..400u64 {
+        let from = hero.at.y
+        hero.step(Vec3 {}, false, false, floor)
+        fastest = fastest.max((hero.at.y - from) / STEP)
+        if j.step(mut hero, true, Vec3 {}) { burnt += 1 ; assert !hero.on_ground() }
+        if j.fuel.ran_out { ended += 1 }
+        // the key stays down: in the air nothing comes back
+        if i > 130 && !hero.on_ground() && ended == 1 { assert j.fuel.left == 0.0 && !j.thrusting }
+        if ended == 1 && hero.on_ground() { fell = true ; break }
+    }
+    assert burnt >= 119 && burnt <= 121 && ended == 1 && fell
+    assert (fastest - 8.5).abs() < 0.02
+    // on the ground it fills, and goes again at 35%
+    let waits = 0u64
+    while !j.step(mut hero, true, Vec3 {}) && waits < 1000 { hero.step(Vec3 {}, false, false, floor) ; waits += 1 }
+    assert waits > 160 && waits < 175
+}
+test "flight: with no rise a jetpack hovers on the spot, also after a fall" {
+    let (hero, j) = (walker(vec3(0.0, 40.0, 0.0)), jetpack(20.0))
+    j.max_rise = 0.0
+    hero.steer.velocity.y = -6.0
+    for _ in 0..60u64 { hero.step(Vec3 {}, false, false, []) ; let _ = j.step(mut hero, true, Vec3 {}) }
+    let high = hero.at.y
+    assert high > 37.0 && high < 40.0
+    for _ in 0..600u64 { hero.step(Vec3 {}, false, false, []) ; let _ = j.step(mut hero, true, Vec3 {}) ; assert (hero.at.y - high).abs() < 0.001 }
+}
+test "flight: a jet too weak to lift leaves the walker standing and makes a fall slower" {
+    let floor = open_floor()
+    let (hero, j) = (walker(Vec3 {}), jetpack(9.0))
+    j.thrust = 20.0
+    for _ in 0..30u64 { hero.step(RIGHT, false, false, floor) ; assert j.step(mut hero, true, RIGHT) && hero.on_ground() }
+    assert near(hero.steer.velocity.x, 6.0)
+    let (slow, free) = (walker(vec3(0.0, 90.0, 0.0)), walker(vec3(0.0, 90.0, 0.0)))
+    for _ in 0..60u64 { slow.step(Vec3 {}, false, false, []) ; let _ = j.step(mut slow, true, Vec3 {}) ; free.step(Vec3 {}, false, false, []) }
+    assert near(free.steer.velocity.y, -24.0) && (slow.steer.velocity.y + 4.0).abs() < 0.01
+}
+test "flight: a jetpack flies up to its own speed, stops under a roof and leaves a rising lift" {
+    let (hero, j) = (walker(vec3(0.0, 5.0, 0.0)), jetpack(60.0))
+    for _ in 0..120u64 { hero.step(AHEAD, false, false, []) ; let _ = j.step(mut hero, true, AHEAD) }
+    assert near(hero.steer.velocity.z, -9.0) && near(hero.steer.velocity.x, 0.0)
+    let level = [block(vec3(0.0, 8.0, 0.0), vec3(40.0, 0.02, 40.0)), block(vec3(2.0, 4.0, 0.0), vec3(0.02, 9.0, 40.0))]
+    let inside = walker(Vec3 {})
+    for _ in 0..240u64 {
+        inside.step(RIGHT, false, false, level)
+        let _ = j.step(mut inside, true, RIGHT)
+        assert inside.at.y + 0.8 < 8.0 && inside.at.x + 0.4 < 2.0
+    }
+    assert inside.at.y + 0.8 > 7.9 && inside.at.x + 0.4 > 1.9
+    let (rider, high) = (walker(Vec3 {}), -0.5f32)
+    for i in 0..90u64 {
+        high += 3.0 * STEP
+        let lift = [block(vec3(0.0, high, 0.0), vec3(4.0, 1.0, 4.0))]
+        rider.step(Vec3 {}, false, false, lift)
+        if i > 30 { let _ = j.step(mut rider, true, Vec3 {}) }
+        assert rider.at.y > high + 0.499
+    }
+    assert rider.at.y > high + 1.5
+}
+test "flight: fuel comes back in the air only where the game says so" {
+    for refills in [false, true] {
+        let (hero, j) = (walker(vec3(0.0, 90.0, 0.0)), jetpack(4.0))
+        j.air_refill = refills
+        for i in 0..240u64 { hero.step(Vec3 {}, false, false, []) ; let _ = j.step(mut hero, i < 120, Vec3 {}) }
+        assert near(j.fuel.share(), if refills { 1.0 } else { 0.5 })
+    }
+}
+test "flight: numbers that are none do no harm" {
+    let bad = [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY, -5.0, 0.0, 1.0e30]
+    for x in bad {
+        for way in [Vec3 {}, vec3(x, 0.0, -1.0), vec3(0.0, x, x)] {
+            let (hero, b, j) = (walker(vec3(0.0, 9.0, 0.0)), boost_pack(3), jetpack(x))
+            b.up_speed = x
+            b.forward_speed = x
+            j = Jetpack { thrust: x, max_rise: x, air_accel: x, air_speed: x, ..j }
+            for i in 0..40u64 {
+                hero.step(way.level().at_most(1.0), false, false, [])
+                let _ = b.step(mut hero, i % 9 == 0, way)
+                if i == 20 { j.fuel = breath(5.0) }
+                let _ = j.step(mut hero, true, way)
+                if way.is_finite() { assert hero.at.is_finite() && hero.steer.velocity.is_finite() }
+            }
+            assert j.fuel.share() >= 0.0 && j.fuel.share() <= 1.0
+        }
+    }
+    let (hero, none) = (walker(vec3(0.0, 9.0, 0.0)), boost_pack(0))
+    assert !none.step(mut hero, true, AHEAD)
+}
