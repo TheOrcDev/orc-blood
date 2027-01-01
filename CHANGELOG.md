@@ -45,6 +45,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc sense`: a secret drawn with a model of its own no longer stands out as "something". It is called like the others of its file, and without such others it is a shape without a name. No text about a mistake in the game names a secret either.
 - `orc sense --do`: small things can be taken by name when the game says that one stands before them; a thing's own verb goes before a line of a play that begins with the same word (`leave`); a key that rings a bell or opens a gate elsewhere is no longer "NOT DONE"; what went out of sight is looked for where it was seen.
 - `orc sense`: what walks and says nothing of itself is no longer new at every metre, and a picture that waited for a file is drawn again. `--find` looks for whole words. Two things with one name are refused.
+- `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 
 ## 0.11.1 (2026-12-31)
 
