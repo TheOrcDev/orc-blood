@@ -512,6 +512,35 @@ test "free arms go against the leg of their side, further back than ahead, and t
         }
     }
 }
+/// How near two limbs come to each other, from the middle of the one to the middle of the other.
+priv fn limbs_apart(a: V3, b: V3, c: V3, d: V3) -> f32 {
+    let (best, along) = (1.0e9f32, d.sub(c))
+    for i in 0..41u64 { let p = a.lerp(b, i.to_f32() / 40.0) ; best = low(best, p.distance(c.add(along.mul(held(p.sub(c).dot(along) / along.dot(along), 0.0, 1.0))))) }
+    best
+}
+test "a walking hand passes its own thigh and doesn't go into it, also where the thigh is broad, and who has the room keeps the arms as they were" {
+    let broad: Vec<Line> = [if l.does == .Leg { Line { thick: 0.13, points: [(p.0 * 1.5, p.1, p.2) for p in l.points], ..l.clone() } } else if l.does == .Arm { Line { thick: 0.08, points: [(p.0 + 0.10, p.1, p.2) for p in l.points], ..l.clone() } } else { l.clone() } for l in person()]
+    for (lines, glove, thigh) in [(person(), 0.045f32, 0.07f32), (broad, 0.08, 0.13)] {
+        let r = rig(Figure { lines: lines.clone(), moves: [] })?
+        for speed in [0.8f32, 1.2, 1.6] {
+            let t = tracked(r, "Walk", .Walk, speed)?
+            for (own, side) in [("L", 1.0f32), ("R", -1.0)] {
+                let (hip, knee, elbow, hand) = (way_through(r, t, "leg.$own.upper"), way_through(r, t, "leg.$own.lower"), way_through(r, t, "arm.$own.lower"), way_through(r, t, "arm.$own.hand"))
+                for row in r.rows {
+                    if row.does != .Arm || row.side * side < 0.0 { continue }
+                    for i in 0..hand.len() {
+                        let tip = hand[i].add(put_together(r, t, i)[row.first + 2].q.of(row.line[3].sub(row.line[2])))
+                        assert low(limbs_apart(elbow[i], hand[i], hip[i], knee[i]), limbs_apart(hand[i], tip, hip[i], knee[i])) > glove + thigh
+                    }
+                }
+            }
+        }
+    }
+    // shoulders far out over narrow hips
+    let wide: Vec<Line> = [if l.does == .Arm { Line { points: [(p.0 + 0.15, p.1, p.2) for p in l.points], ..l.clone() } } else { l.clone() } for l in person()]
+    let r = rig(Figure { lines: wide, moves: [] })?
+    for row in r.rows { if row.does == .Arm { assert clear_of(r, row, 0.13) == 0.13 } }
+}
 test "which joints are arms is told by its lines, from the upper arm to the hand" {
     let r = whole(person())?
     assert [r.names[a + 2].clone() for a in arms_in(r)] == ["arm.L.hand", "arm.R.hand"]
