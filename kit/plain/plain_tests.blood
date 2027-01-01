@@ -2091,6 +2091,16 @@ test "only bending glass or a warp copies the lit picture, once for all 64" {
     assert !gone.any { c => c.code == OP_PASS && c.words[2] == BACKDROP }
 }
 
+test "bending glass and a lens change the light from behind them and leave the haze before them alone" {
+    // in fog that hides everything one saw a darker disc and a bright ring
+    assert BEND_GLASS_WGSL.contains("mix(haze_before(through, p.place), through, mix(vec3f(1.0), p.tint.rgb, 0.32))")
+    assert WARP_WGSL.contains("seen + (seen - haze_before(seen, p.place)) * rim")
+    let p = ready([])
+    let air = times(p.out.bytes(), "fn in_haze(")
+    p.prepare_glass()
+    assert times(p.out.bytes(), "fn haze_before(") == 2 && times(p.out.bytes(), "fn in_haze(") == air + 2
+}
+
 test "bending glass prepared at the start shares no number with harm, marks or screens" {
     let p = ready_for_harm(1)
     p.prepare_glass()

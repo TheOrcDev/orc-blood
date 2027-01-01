@@ -15,3 +15,6 @@ fn behind(at: vec4f, towards: vec2f) -> vec3f {
   }
   return textureSampleLevel(backdrop, smooth_back, uv, 0.0).rgb;
 }
+// The haze between the eye and the glass. Glass changes only the light from behind it, or one would still see it in the thickest fog.
+// Never more than all that is seen there: clouds darken the haze, and the sky has none.
+fn haze_before(seen: vec3f, place: vec3f) -> vec3f { return min(in_haze(vec3f(0.0), place), seen); }
