@@ -9,9 +9,11 @@ impl kit.Game for Everything {
     fn meshes_change() -> bool { true }
     fn decals() -> bool { true }
     fn cones() -> bool { true }
+    fn soft_shadows() -> bool { true }
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
     fn depth_of_field() -> bool { true }
+    fn refracts() -> bool { true }
     fn filters() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Everything {} }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}

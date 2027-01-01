@@ -33,8 +33,10 @@ impl kit.Game for Play {
     fn harms() -> bool { true }
     fn decals() -> bool { true }
     fn cones() -> bool { true }
+    fn soft_shadows() -> bool { true }
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
+    fn refracts() -> bool { true }
     fn filters() -> bool { true }
     fn depth_of_field() -> bool { true }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
@@ -70,13 +72,16 @@ impl kit.Game for Play {
         p.beams = .Some(kit.Beams { much: 0.04, reach: 18.0 })
         p.reflect = .Some(kit.Reflect { map: 0 })
         p.lamps.push(kit.Lamp { at: kit.vec3(-2.4, 1.8, 0.8), color: kit.rgb(0xFFA048), reach: 5.0, bright: 1.5, casts: true })
-        p.lamps.push(kit.Lamp { at: kit.vec3(2.0, 2.8, 1.0), way: kit.vec3(-0.5, -0.8, -1.0), cone: 1.0, beam: 0.3, color: kit.rgb(0xFFE7C4), reach: 6.0, bright: 1.2, casts: true })
+        p.lamps.push(kit.Lamp { at: kit.vec3(2.0, 2.8, 1.0), way: kit.vec3(-0.5, -0.8, -1.0), cone: 1.0, beam: 0.3, size: 0.2, color: kit.rgb(0xFFE7C4), reach: 6.0, bright: 1.2, casts: true })
         p.stream(3, "smoke", kit.vec3(2.4, 0.1, -1.0), kit.Burst { look: .Smoke, size: 0.5, falls: -0.6, bright: 1.0 })
         p.stream(4, "sparks", kit.vec3(-2.4, 0.4, 0.6), kit.Burst {})
         p.sign(kit.Sign { at: kit.vec3(0.0, 2.6, -1.0), wide: 1.6, high: 0.4, back: .Some(kit.rgb(0x0B1520)), text: "101.3 kPa" })
         p.screen(kit.Screen { at: kit.vec3(2.2, 2.7, 2.0), wide: 1.6, high: 0.9, camera: kit.camera(kit.vec3(-4.0, 2.0, 4.0), kit.vec3(0.0, 0.6, -1.0), 60.0), scanlines: 0.25 })
         p.mirror(kit.WallMirror { at: kit.vec3(-2.2, 2.9, 2.0), turn: kit.turn_about(kit.RIGHT, 0.7), wide: 1.4, high: 1.0, rough: 0.2, crack: 0.7 })
         p.decal(kit.Decal { at: kit.vec3(-0.6, 0.0, 3.0), size: kit.vec3(1.6, 0.3, 1.6), color: kit.rgb(0x8A1010) })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.9, 1.6, 3.4), size: kit.vec3(0.9, 0.9, 0.9), color: kit.rgb(0xDDF2FF), refract: 0.35 })
+        p.warp(kit.Warp { at: kit.vec3(-0.8, 2.0, 3.6), kind: .Lens, radius: 0.35, strength: 0.8 })
+        p.warp(kit.Warp { at: kit.vec3(-2.4, 1.2, 1.4), radius: 0.5, tall: 1.8 })
         p.filter = .Some(kit.ScreenFilter { vignette: 0.6, vignette_color: kit.rgb(0x901818), desaturate: 0.2, raindrops: 0.5 })
         p.actor(g.walker)
         p.actor(g.holes)

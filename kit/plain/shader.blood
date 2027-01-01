@@ -265,6 +265,47 @@ pub const BEAMS_SOFT_WGSL: str = r#"// The mean of sixteen neighbours, which beg
 }
 "#
 
+pub const BEND_GLASS_WGSL: str = r#"@group(3) @binding(2) var reflected_sky: texture_2d<f32>;
+
+struct Glass {
+  @builtin(position) at: vec4f,
+  @location(0) place: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) @interpolate(flat) tint: vec4f,
+}
+
+@vertex fn vs(@location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(4) shine: vec4f,
+              @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f,
+              @location(8) colour: vec4f, @location(9) surface: vec4f) -> Glass {
+  let c = vec4f(corner, 1.0);
+  let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
+  let foot = vec3f(x.w, y.w, z.w);
+  let place = still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w)).xyz;
+  let a = vec3f(x.x, y.x, z.x);
+  let b = vec3f(x.y, y.y, z.y);
+  let d = vec3f(x.z, y.z, z.z);
+  let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  return Glass(frame.matrix * vec4f(place, 1.0), place, n, vec4f(colour.rgb, surface.y));
+}
+
+@fragment fn fs(p: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  if (textureLoad(depth, vec2i(p.at.xy), 0) >= p.at.z) { discard; }
+  let n = normalize(p.normal) * select(-1.0, 1.0, front);
+  let way = vec2f(dot(n, normalize(frame.right.xyz)), -dot(n, normalize(frame.up.xyz)));
+  // Project a bend in metres. The same pane takes up fewer pixels farther away.
+  let scale = 0.5 * p.at.w / vec2f(length(frame.right.xyz), length(frame.up.xyz));
+  let through = behind(p.at, p.at.xy * frame.size.zw + way * (0.15 * p.tint.w) * scale);
+  let ray = normalize(p.place);
+  let r = reflect(ray, n);
+  var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
+  if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
+  let sky = textureSampleLevel(reflected_sky, smooth_back, q * 0.5 + 0.5, 0.0).rgb;
+  let shine = 0.04 + 0.96 * pow(1.0 - clamp(dot(-ray, n), 0.0, 1.0), 5.0);
+  let tinted = mix(haze_before(through, p.place), through, mix(vec3f(1.0), p.tint.rgb, 0.32));
+  return vec4f(mix(tinted, in_haze(sky, p.place), shine), 1.0);
+}
+"#
+
 pub const BRIGHT_WGSL: str = r#"// Glow, the first step: what is brighter than white, in half the size. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -293,6 +334,19 @@ fn part(uv: vec2f) -> vec4f {
   let one = 1.0 / vec2f(textureDimensions(picture));
   let sum = part(p.uv + one * vec2f(-1.0, -1.0)) + part(p.uv + one * vec2f(1.0, -1.0)) + part(p.uv + one * vec2f(-1.0, 1.0)) + part(p.uv + one);
   return vec4f(sum.rgb / sum.a, 1.0);
+}
+"#
+
+pub const COPY_LIGHT_WGSL: str = r#"@group(0) @binding(0) var light: texture_2d<f32>;
+@group(0) @binding(1) var smooth_light: sampler;
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  return textureSampleLevel(light, smooth_light, at.xy / vec2f(textureDimensions(light)), 0.0);
 }
 "#
 
@@ -2012,6 +2066,28 @@ fn painted_over(light: vec3f, way: vec3f, fine: bool) -> vec3f {
 }
 "#
 
+pub const REFRACT_WGSL: str = r#"@group(3) @binding(0) var backdrop: texture_2d<f32>;
+@group(3) @binding(1) var smooth_back: sampler;
+@group(2) @binding(0) var depth: texture_depth_2d;
+
+// Reversed depth. Keep even the neighbours of the filtered sample from pulling a nearer object into the glass.
+fn behind(at: vec4f, towards: vec2f) -> vec3f {
+  let here = at.xy * frame.size.zw;
+  var uv = clamp(towards, 0.5 * frame.size.zw, vec2f(1.0) - 0.5 * frame.size.zw);
+  let pixel = vec2i(floor(uv * frame.size.xy - 0.5));
+  let end = vec2i(frame.size.xy) - 1;
+  for (var y = 0; y <= 1; y++) {
+    for (var x = 0; x <= 1; x++) {
+      if (textureLoad(depth, clamp(pixel + vec2i(x, y), vec2i(0), end), 0) > at.z) { uv = here; }
+    }
+  }
+  return textureSampleLevel(backdrop, smooth_back, uv, 0.0).rgb;
+}
+// The haze between the eye and the glass. Glass changes only the light from behind it, or one would still see it in the thickest fog.
+// Never more than all that is seen there: clouds darken the haze, and the sky has none.
+fn haze_before(seen: vec3f, place: vec3f) -> vec3f { return min(in_haze(vec3f(0.0), place), seen); }
+"#
+
 pub const SCREEN_WGSL: str = r#"struct Display {
   @builtin(position) at: vec4f,
   @location(0) uv: vec2f,
@@ -2357,6 +2433,48 @@ struct Sky {
 }
 
 @fragment fn fs(p: Sky) -> @location(0) vec4f { return vec4f(heavens(normalize(p.way), true), 1.0); }
+"#
+
+pub const SOFT_WGSL: str = r#"// A fixed disk in the lamp's map keeps the edge still when the eye moves.
+const LAMP_DISK = array<vec2f, 12>(
+  vec2f(0.20412, 0.00000), vec2f(-0.26071, 0.23881), vec2f(0.03994, -0.45468),
+  vec2f(0.32855, 0.42863), vec2f(-0.60300, -0.10675), vec2f(0.57129, -0.36326),
+  vec2f(-0.19122, 0.71070), vec2f(-0.36420, -0.70168), vec2f(0.79047, 0.28894),
+  vec2f(-0.82255, 0.33922), vec2f(0.39678, -0.84709), vec2f(0.29260, 0.93419));
+
+// Older phones can only compare against a lamp map. Depth is linear in reciprocal distance,
+// so each step towards the lamp adds the same width to the edge of the shadow.
+fn soft_lamp(uv: vec2f, layer: i32, how: vec4f, near: f32, slope: f32, size: f32, texel: f32, narrow: f32) -> f32 {
+  let deep = how.y + how.z / max(near - (0.0007 + 0.0016 * slope), 0.001);
+  let least = 1.15 + 2.45 * smoothstep(0.03, 0.36, slope);
+  let width = (9.0 - least) * 0.5;
+  let per_pixel = -how.z * 2.0 * texel / max(size * narrow, 0.000001);
+  var sum = 0.0;
+  var hits = 0.0;
+  for (var k = 0u; k < 8u; k++) {
+    // as far as the widest edge, or its rim would end too soon
+    let at = clamp(uv + LAMP_DISK[k] * (12.6 * texel), vec2f(texel), vec2f(1.0 - texel));
+    hits += 1.0 - textureSampleCompareLevel(lamp_maps, lamp_look, at, layer, deep);
+    // Stagger the two probes across the disk so the edge widens without large steps.
+    let first = least + width * (f32(k) + 0.5) / 8.0;
+    sum += 1.0 - textureSampleCompareLevel(lamp_maps, lamp_look, at, layer, deep - per_pixel * first);
+    sum += 1.0 - textureSampleCompareLevel(lamp_maps, lamp_look, at, layer, deep - per_pixel * (first + width));
+  }
+  let radius = least + width * (sum / max(hits, 1.0)) * smoothstep(0.0, 1.5, hits);
+  var open = 0.0;
+  for (var k = 0u; k < 12u; k++) {
+    open += textureSampleCompareLevel(lamp_maps, lamp_look, uv + LAMP_DISK[k] * (radius * texel), layer, deep);
+  }
+  // Where the edge is wide these lie more than a point of the map apart, and each would show as a band.
+  // The same looks turned halfway round fall between them.
+  let wide = smoothstep(2.5, 4.0, radius);
+  if (wide <= 0.0) { return open / 12.0; }
+  var more = 0.0;
+  for (var k = 0u; k < 12u; k++) {
+    more += textureSampleCompareLevel(lamp_maps, lamp_look, uv - LAMP_DISK[k] * (radius * texel), layer, deep);
+  }
+  return mix(open / 12.0, (open + more) / 24.0, wide);
+}
 "#
 
 pub const SPOT_WGSL: str = r#"// Same axes as the spot's one shadow map (spots.blood).
@@ -3061,6 +3179,8 @@ fn lamp_shadow(i: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
   let uv = q.xy / max(q.z, 0.0001) * narrow * vec2f(0.5, -0.5) + 0.5;
   // a hair nearer to the lamp, in metres, whatever the distance
   let near = max(q.z - q.z * texel * 2.0 - 0.002, 0.001);
+  let size = frame.lamps[i * 2u + 1u].w;
+  if (size > 0.0) { return soft_lamp(uv, i32(how.x + side), how, near, grazed, size, texel, narrow); }
   let deep = how.y + how.z / near;
   var open = 0.0;
   var way = vec2f(cos(turn), sin(turn));
@@ -3485,6 +3605,43 @@ fn env_uv(r: vec3f) -> vec2f {
   // scratches on the surface and the sky map need the path to the glass.
   if (frame.right.w == 0.0) { return vec4f(in_haze(glass + glint, p.place), 1.0); }
   return vec4f(glass + glint * (1.0 - haze_at(p.place)), 1.0);
+}
+"#
+
+pub const WARP_WGSL: str = r#"struct Patch {
+  @builtin(position) at: vec4f,
+  @location(0) local: vec2f,
+  @location(1) @interpolate(flat) middle: vec2f,
+  @location(2) @interpolate(flat) kind: vec3f,
+  @location(3) @interpolate(flat) radius: vec2f,
+  @location(4) place: vec3f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) origin: vec4f, @location(1) how: vec4f) -> Patch {
+  let x = select(-1.0, 1.0, i == 1u || i == 2u || i == 4u);
+  let y = select(1.0, -1.0, i == 0u || i == 1u || i == 3u);
+  let place = origin.xyz + origin.w * (normalize(frame.right.xyz) * x + normalize(frame.up.xyz) * (y * how.x));
+  let center = frame.matrix * vec4f(origin.xyz, 1.0);
+  let uv = center.xy / max(0.00001, center.w) * vec2f(0.5, -0.5) + 0.5;
+  let radius = 0.5 * origin.w / (max(0.00001, center.w) * vec2f(length(frame.right.xyz), length(frame.up.xyz)));
+  return Patch(frame.matrix * vec4f(place, 1.0), vec2f(x, y), uv, how.yzw, radius, place);
+}
+
+@fragment fn fs(p: Patch) -> @location(0) vec4f {
+  let r2 = dot(p.local, p.local);
+  if (r2 >= 1.0 || textureLoad(depth, vec2i(p.at.xy), 0) >= p.at.z) { discard; }
+  let here = p.at.xy * frame.size.zw;
+  let strength = p.kind.x;
+  if (p.kind.z > 0.5) {
+    let uv = p.middle + (here - p.middle) / (1.0 + 1.2 * strength * (1.0 - r2));
+    let rim = smoothstep(0.80, 0.98, r2) * strength;
+    let seen = behind(p.at, uv);
+    return vec4f(seen + (seen - haze_before(seen, p.place)) * rim * vec3f(0.35, 0.4, 0.45), 1.0);
+  }
+  let t = p.local.y * 14.0 - p.kind.y * 6.2831853;
+  let ripple = vec2f(sin(t + sin(p.local.x * 8.0)), 0.4 * sin(1.7 * t + p.local.x * 13.0));
+  let drift = ripple * p.radius * (0.065 * strength * (1.0 - r2) * (1.0 - r2));
+  return vec4f(behind(p.at, here + drift), 1.0);
 }
 "#
 

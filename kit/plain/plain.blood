@@ -141,11 +141,16 @@ struct Painter {
     targets: Vec<Target> = []
     screens_ready: bool = false
     walls_ready: bool = false
+    glass_ready: bool = false
+    backdrop_wide: u32 = 0
+    backdrop_high: u32 = 0
     /// The last shader with the filter in it (filter.blood). Empty for a game that has none.
     finish: str = ""
     /// What lamps with a cone do in the shader of things and in that of beams. Empty functions in a game that has none (spots.blood).
     spots: str = NO_SPOTS
     shafts: str = NO_SHAFTS
+    /// The same for lamps with a size.
+    soft: str = NO_SOFT
     beam_room: BeamRoom = BeamRoom {}
     frame_bytes: u64 = FRAME_BYTES
     focus_size: (u32, u32)
@@ -816,6 +821,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     let bytes = std.bytes.Bytes.with_capacity(picture.things.len() * THING_BYTES.to_u64())
     let draws: Vec<Draw> = []
     let panes: Vec<Draw> = []
+    let bending: Vec<(u64, u32)> = []
     let casters: Vec<Caster> = []
     // for each on the card where it is, and which thing of the picture
     let (blocks, whose): (Vec<Block>, Vec<u64>) = (Vec.with_capacity(sorted.len()), Vec.with_capacity(sorted.len()))
@@ -835,6 +841,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
                 for i in sorted[begins[m]..begins[m + 1]] {
                     if picture.things[i].casts != casts || (some_harmed && picture.things[i].harm.shows()) != harmed { continue }
                     let thing = picture.things[i]
+                    if G.refracts() && thing.refract > 0.0 { bending.push((i, m.to_u32())) ; continue }
                     if p.glassy[m] { thing.opens = false }
                     // the first row is empty, for those that have none
                     if G.harms() && harmed && rows.is_empty() { let _ = put(mut rows, [0.0; 12]) }
@@ -864,6 +871,11 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
             }
             first += count
         }
+    }
+    let lenses: Vec<Draw> = []
+    if G.refracts() && !bending.is_empty() {
+        lenses = p.lenses(picture, bending, first, mut bytes, mut blocks, mut whose, mut whose_mesh)
+        first += lenses.len().to_u32()
     }
     p.out.write_buffer(FRAME, 0, frame.view_of())
 
@@ -1010,6 +1022,10 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     }
     if sign_quads > 0 { p.paint_signs(sign_quads) }
     if beams { p.paint_beams() }
+    if G.refracts() && (!lenses.is_empty() || !picture.warps.is_empty()) {
+        let through = glass_in_order(lenses, seen, blocks, whose, picture.camera, [])
+        p.refract(picture, camera, through)
+    }
     if !shown_panes.is_empty() {
         // glass after all that is solid and after the water, for one sees them through it
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .Some(render.DepthTarget { texture: DEPTH }))
@@ -1250,7 +1266,8 @@ fn ranked_lights<G: kit.Game>(p: kit.Picture, shines: [Vec<Shine>], more: [Light
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 {
         let casts = l.casts && l.clear.is_finite()
-        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP, spot: if G.cones() { spot_of(l) } else { Spot {} } })
+        let size = if G.soft_shadows() && casts && l.size.is_finite() { l.size.clamp(0.0, l.reach) } else { 0.0 }
+        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP, spot: if G.cones() { spot_of(l) } else { Spot {} } })
     } }
     for t in p.things { glowing(t, shines, mut all) }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, source: l.source }) }
