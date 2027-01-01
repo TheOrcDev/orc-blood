@@ -71,6 +71,7 @@ struct HandTarget {
 // Picture attachments hold copies. Identify the passenger before placing it.
 @derive(Eq)
 priv struct Passenger {
+    id: Option<u64>
     file: str
     tall: f32
     at: kit.Vec3
@@ -80,7 +81,7 @@ priv struct Passenger {
 
 priv fn passenger(a: kit.Actor) -> Passenger {
     let s = a.seen(1.0)
-    Passenger { file: s.file.clone(), tall: s.tall, at: s.at, yaw: s.yaw, tint: a.color }
+    Passenger { id: a.reach_id, file: s.file.clone(), tall: s.tall, at: s.at, yaw: s.yaw, tint: a.color }
 }
 
 priv struct Mount {
