@@ -157,7 +157,9 @@ export class Host {
     this.beside = false;           // whether pipelines are made beside the game if their shader allows it; without it at once, so that the tools get the same picture every time
     this.later = [];               // the pipelines that are being made beside the game, and how many of them are still to come
     this.missing = 0;
-    this.together = null;          // a list as long as nothing is drawn yet: the pipelines that are being made all at once, until `ahead`
+    this.together = null;          // a list as long as nothing is drawn yet: the pipelines that are being made side by side, until `ahead`
+    this.places = older ? 4 : Infinity;      // how many more of these may be under way. Each takes room as long, and a page that an older phone closes for want of it can't mend itself
+    this.line = [];                // those that wait for a place
     this.textureBytes = 0;
     this.screenBytes = 0;
     this.bufferBytes = 0;
@@ -336,7 +338,7 @@ export class Host {
             else {
               const o = { kind: 'pipeline', pipeline: this.together ? null : this.pipeline(spec), ...(this.pricing && { spec: spec.slice(), shader: spec[0], slots: spec[11] }) };
               this.put(id, o);
-              if (this.together) this.together.push(this.pipelineSoon(o, spec));
+              if (this.together) { o.soon = this.pipelineSpec(spec); this.together.push(this.pipelineSoon(o)); }
             }
             break;
           }
@@ -477,14 +479,17 @@ export class Host {
     return { ok: errors.length === 0, overrides, swappedPipelines: overrides.size, swappedShaders, errors };
   }
   pipeline(w, overrideModule = null) { return this.device.createRenderPipeline(this.pipelineSpec(w, overrideModule)); }
-  /** One of those that are made all at once. If the browser refuses it, it is asked again in the usual way, and says what is wrong as it always does. */
-  pipelineSoon(o, w) {
-    o.soon = this.pipelineSpec(w);
-    return this.device.createRenderPipelineAsync(o.soon).then((made) => { o.pipeline ??= made; }, () => { this.usable(o); });
+  /** One of those that are made side by side, when there is a place for it. If the browser refuses it, it is asked again in the usual way, and says what is wrong as it always does. */
+  async pipelineSoon(o) {
+    const gen = this.runId;
+    if (this.places) this.places -= 1; else await new Promise((free) => { this.line.push(free); });
+    try {
+      if (gen === this.runId && !o.pipeline) await this.device.createRenderPipelineAsync(o.soon).then((made) => { o.pipeline ??= made; }, () => { this.usable(o); });
+    } finally { if (this.line.length) this.line.shift()(); else this.places += 1; }
   }
   /** What a pass draws with. One that is still on its way has another in its place, or else is made at once, for a pass can't wait. */
   usable(o) { return o.pipeline ?? (o.instead ? this.usable(o.instead) : (o.pipeline = this.device.createRenderPipeline(o.soon))); }
-  /** For a picture that can wait: has the pipelines of its stream made all at once, and waits for these and for those that were asked for before. Then the stream
+  /** For a picture that can wait: has the pipelines of its stream made side by side, and waits for these and for those that were asked for before. Then the stream
    *  is for `run`, with what this gives back, so that each command is followed once. From then on a pipeline is made when it is asked for. */
   async ahead(stream) {
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2), made = new Set(), freed = new Set();

@@ -26,7 +26,7 @@ let guest = null;
 let running = true, workers = [], sound = null, maker = null;
 /** Whether a file or the graphics card failed this game since it last began: then what it stops on may not be its save's fault. */
 let beside = false;
-/** Pipelines that are made side by side take the browser more room. A card that goes before the first step may have had too little, so from then on they are made one after the other. */
+/** Pipelines that are made side by side take the browser more room. A card that goes before the first step, or has no room for the first picture, may have had too little for that: from then on they are made one after the other. */
 let oneByOne = false;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
@@ -837,6 +837,7 @@ function live(o, cover, again = false) {
       }
       console.warn('The graphics card ran out of memory before the first picture. Trying once at low quality.');
       end();
+      oneByOne = true;
       let next;
       try { next = await open(0); } catch (e) { cantStart(e); return; }      // the old game is over, and `wrong` speaks only for it
       if (running) live(next, cover, again);

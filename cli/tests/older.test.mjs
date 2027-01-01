@@ -162,7 +162,7 @@ for (const name of ['low', 'medium', 'high']) for (const [light, steps] of [['us
   } finally { await stage.close(); }
 });
 
-test('a chip that lacks what the figures need says so, no page gets larger than such a chip takes, and its pipelines are made all at once', async () => {
+test('a chip that lacks what the figures need says so, no page gets larger than such a chip takes, and its pipelines are made side by side', async () => {
   const { game, bytes } = await every(), stage = await Stage.open(game, bytes, { width: 320, height: 180, level: 'low' });
   try {
     const page = await stage.browser.newPage({ viewport: { width: 320, height: 180 } });

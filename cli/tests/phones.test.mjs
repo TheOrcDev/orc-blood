@@ -298,12 +298,19 @@ test('no second card for the lower quality, and one that is lost while the game 
     await v.begun();
     assert.equal(await v.stopped(), false);
   } finally { await v.close(); }
-  // The first one goes while pipelines are made side by side. There may have been too little room for that, so with the next one they are made one after the other.
-  const full = await visit({ before: async (page) => { await cardsOf(page); await page.addInitScript(() => { const D = GPUDevice.prototype; window.made = []; for (const name of ['createRenderPipeline', 'createRenderPipelineAsync']) { const own = D[name]; D[name] = function made(d) { window.made.push(`${name} ${window.cards}`); if (window.cards === 1) window.lose(); return own.call(this, d); }; } }); } });
-  try {
-    await full.begun();
-    assert.deepEqual([...new Set(await full.page.evaluate(() => window.made))], ['createRenderPipelineAsync 1', 'createRenderPipeline 2']);
-  } finally { await full.close(); }
+  // Too little room while pipelines are made side by side, whether the card goes or says so itself: with the next one they are made one after the other.
+  for (const goes of [true, false]) {
+    const full = await visit({ before: async (page) => { await cardsOf(page); await page.addInitScript((goes) => {
+      const D = GPUDevice.prototype, pop = D.popErrorScope;
+      window.made = [];
+      for (const name of ['createRenderPipeline', 'createRenderPipelineAsync']) { const own = D[name]; D[name] = function made(d) { window.made.push(`${name} ${window.cards}`); if (goes && window.cards === 1) window.lose(); return own.call(this, d); }; }
+      if (!goes) D.popErrorScope = async function own() { const first = window.cards === 1, said = await pop.call(this); return first ? new GPUOutOfMemoryError('out of space') : said; };
+    }, goes); } });
+    try {
+      await full.begun();
+      assert.deepEqual([...new Set(await full.page.evaluate(() => window.made))], ['createRenderPipelineAsync 1', 'createRenderPipeline 2'], goes ? 'it goes' : 'it says so');
+    } finally { await full.close(); }
+  }
 });
 
 test('whoever makes the game reads at once why it crashed, and what fails before the first step isn\'t tried again', async () => {
