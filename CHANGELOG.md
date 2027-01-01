@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Hint` says when to show a short explanation for what the player rests on. `kit.hint()` then `g.hint.step(over)` and `g.hint.shown()`. `hide` sends it away until they go elsewhere. Drawing stays with the game.
+- `Vec3.snapped` pulls a place to the nearest grid, and `kit.snap_yaw` a yaw to a whole multiple of a step. A distance of 0 leaves that direction as it is. Halfway goes up, also below 0.
 - `kit.LookFeel` is how a player wants looking around to feel. `let i = i.felt(g.feel)` once at the top of `step` scales and turns the look; everything else in the game sees the same numbers.
 - `kit.Gradient` keeps colours at places from 0 to 1 and gives the right one for any moment. `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, ..])` then `g.fire.at(age)`. Mixes as `Color.mix` does.
 - `orc open --seed N` begins that world in the browser and comes back to it after a change. Nothing of a save is loaded or kept.
