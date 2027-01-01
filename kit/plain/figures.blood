@@ -233,6 +233,7 @@ fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
         c.knows(h.by, [h.joint.clone()], mut p)
         c.knows(h.carried, [], mut p)
     }
+    for l in picture.limbs { c.knows(l.limb.figure, [], mut p) }
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
     for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
     for s in picture.sweeps { c.knows(s.by, [s.joint.clone()], mut p) }
@@ -295,6 +296,9 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
             if h.carried.casts != casts { continue }
             let .Some(mount) = c.mounts[i].pose else { continue }
             c.put(h.carried, picture.actors.len() + i, picture.between, .Some(mount), thermal, mut p)
+        }
+        for i in 0..picture.limbs.len() {
+            if picture.limbs[i].limb.figure.casts == casts { c.put_limb(picture.limbs[i], picture.actors.len() + picture.actors_on.len() + i, thermal, mut p) }
         }
     }
     for h in picture.held {
@@ -482,7 +486,8 @@ priv fn Cast.hand_at(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between
     let .Some(r) = c.pose_at(by, between, mount) else { return .None }
     let g = c.roles[r].guest[0]
     let joint = g.body.joint(name)
-    if !joint.is_there() { return .None }
+    // what a lost hand held is gone with it
+    if !joint.is_there() || g.figure.lacks(joint) { return .None }
     let m = g.figure.holds(g.body, joint).m
     // the hand's axes are the figure's at rest; ahead is -z in the kit, and the file's front there
     // what hangs has the figure's way and is upright
@@ -540,7 +545,7 @@ priv fn Cast.pose_at(mut c: Cast, a: kit.Actor, between: f32, mount: Option<(kit
     }
     let straight = if print is .Some(f) { f.much <= 0.0 || kit.turn_between(f.yaw, s.yaw).abs() < TURNED } else { true }
     // not every number is one: only a clear yes makes it small
-    if mount.is_none() && !c.alone && straight && tall * size < s.at.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && c.roles[r].guest[0].shares(s) { return .Some(r) }
+    if mount.is_none() && !c.alone && straight && tall * size < s.at.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && c.roles[r].guest[0].shares(s) { c.roles[r].guest[0].cut(s) ; return .Some(r) }
     let axes = file_way(a.front)
     let act = figure.Act {
         bends: [figure.ActBend { joint: j.joint.clone(), turn: in_file(axes, j.turn) } for j in s.bends]
@@ -556,11 +561,12 @@ priv fn Cast.pose_at(mut c: Cast, a: kit.Actor, between: f32, mount: Option<(kit
         morphs: [figure.Morph { name: m.name.clone(), weight: m.weight } for m in s.morphs]
     }
     c.roles[r].guest[0].pose(act, print)
+    c.roles[r].guest[0].cut(s)
     .Some(r)
 }
 /// Stands as others do in this moment, if it only plays one clip. The first of them works the pose out.
 priv fn Guest.shares(mut g: Guest, s: kit.Seen) -> bool {
-    if !s.bends.is_empty() || s.clips.len() != 1 || !s.limbs.is_empty() || !s.looks.is_empty() || !s.reaches.is_empty() || !s.floors.is_empty() || !s.slopes.is_empty() || !s.morphs.is_empty() || g.body.model.morph_count > 0 { return false }
+    if !s.lost.is_empty() || s.alone.is_some() || !s.bends.is_empty() || s.clips.len() != 1 || !s.limbs.is_empty() || !s.looks.is_empty() || !s.reaches.is_empty() || !s.floors.is_empty() || !s.slopes.is_empty() || !s.morphs.is_empty() || g.body.model.morph_count > 0 { return false }
     let q = s.clips[0]
     let .Some(clip) = g.body.model.find_clip(q.clip) else { return false }
     let long = g.body.model.clips[clip].length
@@ -585,6 +591,7 @@ priv fn Guest.pose(mut g: Guest, act: figure.Act, print: Option<kit.Print>) {
     let turn = figure.facing(m3(kit.way_of(p.yaw, 0.0))).times(figure.facing(g.figure.front).inverse())
     g.figure.stride(g.body, act, feet, figure.Act { cues: cues_of(p.clips) }, m3(p.at), turn, p.much)
 }
+priv fn Guest.cut(mut g: Guest, s: kit.Seen) { g.figure.cut(g.body, s.lost, s.alone) }
 /// Capture this pose before the next actor uses the same figure. The box need not cover a change of shape,
 /// whether from the game, a clip, or the weights at rest.
 priv fn Guest.box_now(g: Guest) -> Option<Block> {
@@ -642,6 +649,28 @@ priv fn extra_look(mut rows: Vec<f32>, a: kit.Actor, m: model.Model) {
 priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Option<(kit.Vec3, kit.Turn)>, thermal: f32, mut p: Painter) {
     if !(a.opacity > 0.001) { return }
     let .Some(r) = c.pose_at(a, between, mount) else { return }
+    let g = c.roles[r].guest[0]
+    let place = kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z)
+    // whoever is carried may lie
+    let centre = kit.UP.times((g.low + g.tall * 0.5) * g.figure.size)
+    let middle = place.plus(if mount is .Some((_, turn)) { turn.apply(centre) } else { centre })
+    c.put_posed(r, a, index, place, middle, g.tall * g.figure.size, thermal, mut p)
+}
+/// What came off a figure: posed as the figure was then, and brought to where the heap has it.
+priv fn Cast.put_limb(mut c: Cast, l: kit.LostLimbSeen, index: u64, thermal: f32, mut p: Painter) {
+    if !(l.limb.figure.opacity > 0.001) { return }
+    let .Some(r) = c.pose_at(l.limb.figure, 1.0, .None) else { return }
+    let g = c.roles[r].guest[0]
+    let .Some((middle, way)) = g.figure.part_at(g.body, g.body.joint(l.limb.joint)) else { return }
+    let was = kit.vec3(middle.x, middle.y, middle.z)
+    let (turn, to) = l.lies(was, kit.vec3(way.x, way.y, way.z))
+    let at = to.plus(turn.apply(kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z).minus(was)))
+    let way_there = model.Quat { x: turn.x, y: turn.y, z: turn.z, w: turn.w }.times(g.figure.turn)
+    c.roles[r].guest[0].figure.at = m3(at)
+    c.roles[r].guest[0].figure.turn = way_there
+    c.put_posed(r, l.limb.figure, index, to, to, l.limb.size.length(), thermal, mut p)
+}
+priv fn Cast.put_posed(mut c: Cast, r: u64, a: kit.Actor, index: u64, place: kit.Vec3, middle: kit.Vec3, tall: f32, thermal: f32, mut p: Painter) {
     let cloak = a.opacity < 0.999
     let extra = cloak || !a.part_tints().is_empty()
     let number = (c.looks.len() / 4).to_u32() + if extra { 2147483648u32 } else { 0u32 }
@@ -652,21 +681,18 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Opt
     for x in [red, tint.y, tint.z, glow] { c.looks.push(x) }
     if extra { extra_look(mut c.looks, a, g.body.model) }
     let size = g.figure.size
-    let place = kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z)
-    // whoever is carried may lie
-    let centre = kit.UP.times((g.low + g.tall * 0.5) * size)
-    let middle = place.plus(if mount is .Some((_, turn)) { turn.apply(centre) } else { centre })
-    if a.casts { c.standing.push((middle, g.tall * size)) }
+    if a.casts { c.standing.push((middle, tall)) }
     // with `lights: false` it glows all the same, by its looks
     for w in g.glows {
         if !a.lights { break }
+        if g.figure.lacks(w.joint) { continue }
         let at = g.figure.glows_at(w)
         // seen from any side it is about a quarter of its surface
         let gain = w.area * size * size * 0.25 * MADE_TO_SHINE * (1.0 + glow) * a.opacity.clamp(0.0, 1.0)
         shine(kit.vec3(at.x, at.y, at.z), kit.vec3(w.light[0], w.light[1], w.light[2]).stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
     }
     let bounds = g.box_now()
-    let round = if bounds is .Some(b) { b } else { body_round(middle, g.tall * size) }
+    let round = if bounds is .Some(b) { b } else { body_round(middle, tall) }
     c.roles[r].guest[0].cover(a, cloak)
     c.roles[r].guest[0].actors.push((place, index))
     c.roles[r].guest[0].round.push(round)
@@ -968,6 +994,8 @@ priv fn Cast.xray_parts(c: Cast, view: View, picture: kit.Picture) -> Vec<Marked
             let g = role.guest[0]
             for i in 0..part.many {
                 let index = g.actors[i.to_u64()].1
+                // a limb has no mark
+                if index >= own + picture.actors_on.len() { continue }
                 let mark = if index < own { picture.actors[index].highlight } else { picture.actors_on[index - own].carried.highlight }
                 // what is hidden has no shape either, and a cloak does
                 if mark.is_none() || !g.draws(part, i.to_u64(), false, true) { continue }
