@@ -297,9 +297,10 @@ export function validateInspect(v) {
   for (const k of ['thingCount', 'actorCount', 'lampCount', 'lampCap', 'solidCount']) {
     if (!isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
   }
-  for (const k of ['seenThingCount', 'selectedLampCount']) {
+  for (const k of ['seenThingCount', 'selectedLampCount', 'rayCount']) {
     if (v[k] !== undefined && !isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
   }
+  if (v.raysTruncated !== undefined && typeof v.raysTruncated !== 'boolean') bad('raysTruncated must be a boolean');
   const checkList = (name, maxLen, checkItem) => {
     const arr = v[name];
     if (!Array.isArray(arr)) bad(`${name} must be an array`);
@@ -326,6 +327,13 @@ export function validateInspect(v) {
   checkList('topTriangles', 64, (b, i) => {
     if (typeof b.name !== 'string' || typeof b.kind !== 'string' || !isNonNegInt(b.instances) || !isNonNegInt(b.triangles)) bad(`topTriangles[${i}] needs name, kind, instances, and triangles`);
   });
+  if (v.rays !== undefined) {
+    checkList('rays', 4096, (r, i) => {
+      if (!isVec3(r.from) || !isVec3(r.to) || typeof r.met !== 'boolean') bad(`rays[${i}] needs finite from, to, and boolean met`);
+      if (r.met && (!isVec3(r.normal) || !isNonNegInt(r.which))) bad(`rays[${i}] that met something needs finite normal and which`);
+      if (r.end !== undefined && !isVec3(r.end)) bad(`rays[${i}].end must be a finite 3-number vector`);
+    });
+  }
   return v;
 }
 

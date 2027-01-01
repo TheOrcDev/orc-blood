@@ -1,0 +1,180 @@
+/// Several places to begin again: each row of the issue, and a save there and back.
+namespace kit
+
+priv fn camp(x: f32, stage: u32) -> Checkpoint { Checkpoint { at: vec3(x, 1.0, -2.0), yaw: 0.5, stage } }
+
+priv fn written(c: Checkpoints) -> str {
+    let out = Save.new(1)
+    c.save("cp", mut out)
+    out.whole()
+}
+
+priv fn cp_saved(text: str) -> Option<Saved> { read_save(std.bytes.of_str(text), 1) }
+
+priv fn drop_field(text: str, name: str) -> str {
+    let keep: Vec<str> = []
+    for line in text.split("\n") {
+        if line.is_empty() || line.starts_with("end ") || line.starts_with("${name} ") { continue }
+        keep.push(line.clone())
+    }
+    let fields = keep.len() - 1
+    let out = ""
+    for line in keep { out.push("${line}\n") }
+    out.push("end $fields\n")
+    out
+}
+
+test "checkpoints: room is 1 to 16, all empty, and a number that is not there is refused" {
+    let a = checkpoints(0)
+    let b = checkpoints(1)
+    let full = checkpoints(16)
+    let over = checkpoints(100)
+    assert a.get(0).is_none() && a.last().is_none() && a.get(1).is_none()
+    assert !a.reach(1, camp(1.0, 0)) && a == b
+    assert full.reach(15, camp(3.0, 1)) && full.get(15) == .Some(camp(3.0, 1))
+    assert !full.reach(16, camp(1.0, 0)) && over.get(15).is_none() && over.get(16).is_none()
+    let c = checkpoints(3)
+    assert !c.reach(3, camp(1.0, 0)) && c.get(3).is_none()
+    c.forget(9)
+    assert c.last().is_none() && c.get(0).is_none()
+}
+
+test "checkpoints: the same number again takes the new spot, and it is last" {
+    let c = checkpoints(4)
+    assert c.reach(1, camp(1.0, 2)) && c.get(1) == .Some(camp(1.0, 2)) && c.last() == .Some(camp(1.0, 2))
+    assert c.reach(1, camp(9.0, 7)) && c.get(1) == .Some(camp(9.0, 7)) && c.last() == .Some(camp(9.0, 7))
+    assert c.get(0).is_none()
+}
+
+test "checkpoints: forget the last one leaves last none, and does not jump to another" {
+    let c = checkpoints(4)
+    assert c.reach(0, camp(1.0, 1)) && c.reach(2, camp(4.0, 3))
+    assert c.last() == .Some(camp(4.0, 3))
+    c.forget(2)
+    assert c.last().is_none() && c.get(0) == .Some(camp(1.0, 1)) && c.get(2).is_none()
+    c.forget(0)
+    assert c.last().is_none() && c.get(0).is_none()
+}
+
+test "checkpoints: a place that is not real is refused, and the list stays" {
+    let c = checkpoints(2)
+    let before = c.clone()
+    assert !c.reach(0, Checkpoint { at: vec3(std.f32.NAN, 0.0, 0.0) }) && c == before
+    assert !c.reach(0, Checkpoint { at: vec3(0.0, 0.0, 0.0), yaw: std.f32.INFINITY }) && c == before
+    assert c.reach(0, camp(1.0, 0))
+}
+
+test "checkpoints: nothing reached yet is written, and loading gives true" {
+    let c = checkpoints(3)
+    let text = written(c)
+    assert text.contains("cp.last -1\n") && text.contains("cp.has 0 0 0\n") && !text.contains(".at ")
+    let copy = checkpoints(3)
+    let .Some(saved) = cp_saved(text) else { assert false ; return }
+    assert copy.load("cp", saved, 50.0, 9) && copy == c && copy.last().is_none()
+}
+
+test "checkpoints: way there and back with 1 and 16 spots" {
+    let one = checkpoints(1)
+    assert one.reach(0, camp(2.0, 4))
+    let .Some(saved) = cp_saved(written(one)) else { assert false ; return }
+    let copy = checkpoints(1)
+    assert copy.load("cp", saved, 50.0, 9) && copy == one && copy.last() == .Some(camp(2.0, 4))
+    let many = checkpoints(16)
+    for i in 0..16u64 { assert many.reach(i, camp(i.to_f32(), i.to_u32())) }
+    let .Some(all) = cp_saved(written(many)) else { assert false ; return }
+    let back = checkpoints(16)
+    assert back.load("cp", all, 50.0, 16) && back == many
+    assert back.get(0) == .Some(camp(0.0, 0)) && back.get(15) == .Some(camp(15.0, 15)) && back.last() == .Some(camp(15.0, 15))
+}
+
+test "checkpoints: loaded with room for more than were saved, the rest is empty" {
+    let small = checkpoints(2)
+    assert small.reach(0, camp(3.0, 1))
+    let .Some(saved) = cp_saved(written(small)) else { assert false ; return }
+    let big = checkpoints(8)
+    assert big.load("cp", saved, 50.0, 9)
+    assert big.get(0) == .Some(camp(3.0, 1)) && big.last() == .Some(camp(3.0, 1))
+    assert big.get(1).is_none() && big.get(7).is_none()
+}
+
+test "checkpoints: loaded with room for fewer is false, and spots would be lost in silence" {
+    let big = checkpoints(8)
+    assert big.reach(0, camp(3.0, 1))
+    let .Some(saved) = cp_saved(written(big)) else { assert false ; return }
+    let small = checkpoints(2)
+    let before = small.clone()
+    assert !small.load("cp", saved, 50.0, 9) && small == before
+}
+
+test "checkpoints: last that names an empty number is false, and a save from before is missing the fields" {
+    let c = checkpoints(3)
+    assert c.reach(0, camp(1.0, 1))
+    let before = c.clone()
+    let odd = Save.new(1)
+    odd.count("cp.last", 1)
+    odd.counts("cp.has", [1, 0, 0])
+    odd.place("cp.0.at", camp(1.0, 1).at)
+    odd.number("cp.0.yaw", 0.5)
+    odd.count("cp.0.stage", 1)
+    let .Some(empty_last) = cp_saved(odd.whole()) else { assert false ; return }
+    assert !c.load("cp", empty_last, 50.0, 9) && c == before
+    let old = Save.new(1)
+    old.count("level", 3)
+    let .Some(none) = cp_saved(old.whole()) else { assert false ; return }
+    assert !c.load("cp", none, 50.0, 9) && c == before
+}
+
+test "checkpoints: a prefix that is empty, too long or has other signs writes nothing, and the save is told as wrong" {
+    let c = checkpoints(2)
+    assert c.reach(0, camp(1.0, 1))
+    for prefix in ["", "bad name", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzx"] {
+        let bad = Save.new(1)
+        bad.count("level", 3)
+        c.save(prefix, mut bad)
+        assert bad.whole() == "wrong - name\n"
+    }
+    let keep = checkpoints(2)
+    keep.reach(1, camp(4.0, 2))
+    let before = keep.clone()
+    let .Some(saved) = cp_saved(written(c)) else { assert false ; return }
+    assert !keep.load("", saved, 50.0, 9) && keep == before
+}
+
+test "checkpoints: one field missing or a wrong value leaves the old list the same" {
+    let c = checkpoints(4)
+    assert c.reach(0, camp(1.0, 1)) && c.reach(2, camp(5.0, 3))
+    let text = written(c)
+    let before = c.clone()
+    for line in text.split("\n") {
+        if line.is_empty() || line.starts_with("orc-save ") || line.starts_with("end ") { continue }
+        let .Ok(sp) = try line.find(" ") else { assert false ; return }
+        let name = line[0..sp].clone()
+        let copy = before.clone()
+        let .Some(dropped) = cp_saved(drop_field(text, name)) else { assert false ; return }
+        assert !copy.load("cp", dropped, 50.0, 9) && copy == before
+        let copy2 = before.clone()
+        let .Some(wrong) = cp_saved(text.replace(line, "${name} word")) else { assert false ; return }
+        assert !copy2.load("cp", wrong, 50.0, 9) && copy2 == before
+    }
+}
+
+test "checkpoints: a place outside reach or a stage above most_stage is false" {
+    let c = checkpoints(2)
+    assert c.reach(0, camp(8.0, 5))
+    let text = written(c)
+    let .Some(saved) = cp_saved(text) else { assert false ; return }
+    let copy = checkpoints(2)
+    let before = copy.clone()
+    assert !copy.load("cp", saved, 7.0, 9) && copy == before
+    assert !copy.load("cp", saved, 50.0, 4) && copy == before
+    assert copy.load("cp", saved, 50.0, 5) && copy == c
+}
+
+test "checkpoints: an empty row cannot clear progress" {
+    let c = checkpoints(2)
+    assert c.reach(1, camp(4.0, 2))
+    let before = c.clone()
+    let text = written(checkpoints(1)).replace("cp.has 0\n", "cp.has \n")
+    let .Some(saved) = cp_saved(text) else { assert false ; return }
+    assert !c.load("cp", saved, 50.0, 9) && c == before
+}

@@ -151,6 +151,90 @@ test('--auto wins, and what it writes down wins again', async () => {
   assert.equal((await g.orc('play', '--auto', '--write', 'plays')).code, 2, 'a folder is no file');
 });
 
+test('--seeds with --forget leaves kept plays alone', async () => {
+  assert.equal((await g.orc('play', 'plays/win.play')).code, 0);
+  const kept = g.read('plays/kept.json');
+  const mixed = await g.orc('play', '--auto', '--seeds', '1,7', '--forget', 'win', '--json');
+  assert.equal(mixed.code, 2, JSON.stringify(mixed.json));
+  assert.match(mixed.json.problems[0].what, /--seeds.*--forget/);
+  assert.deepEqual(g.read('plays/kept.json'), kept);
+});
+
+test('--auto --seeds wins in the order given, same steps and numbers as single runs, and does not touch plays/', async () => {
+  const keptPath = g.file('plays/kept.json'), before = fs.existsSync(keptPath) ? fs.readFileSync(keptPath) : null, plays = fs.readdirSync(g.file('plays')).sort();
+  const list = await g.orc('play', '--auto', '--seeds', '1,7,42', '--json');
+  assert.equal(list.code, 0, JSON.stringify(list.json));
+  assert.deepEqual(list.json.seeds.map((s) => s.seed), ['1', '7', '42']);
+  assert.ok(list.json.seeds.every((s) => s.verdict === 'pass'), JSON.stringify(list.json.seeds));
+  for (const n of ['1', '7', '42']) {
+    const one = await g.orc('play', '--auto', '--seed', n, '--json');
+    const row = list.json.seeds.find((s) => s.seed === n);
+    assert.equal(row.steps, one.json.steps, n);
+    assert.equal(row.seconds, one.json.seconds, n);
+    assert.deepEqual(row.numbers, one.json.numbers, n);
+  }
+  assert.deepEqual(fs.existsSync(keptPath) ? fs.readFileSync(keptPath) : null, before);
+  assert.deepEqual(fs.readdirSync(g.file('plays')).sort(), plays);
+});
+
+test('--auto --seeds judges every seed when one in the middle fails, and the printed command fails the same way', async () => {
+  const h = game(({ swap }) => {
+    swap('game/game.blood', '    pub x: f32 = 0.0\n', '    pub seed: u64 = 1\n    pub x: f32 = 0.0\n');
+    swap('game/game.blood', 'pub fn Game.new() -> Game { Game { wants: ["colours.txt"], out: std.bytes.Bytes.new() } }', 'pub fn Game.new(seed: u64) -> Game { Game { seed, wants: ["colours.txt"], out: std.bytes.Bytes.new() } }');
+    swap('game/web.blood', 'pub fn c_new(_seed: u64, _level: u32) -> u64 { std.hot.box_new(Game.new()) }', 'pub fn c_new(seed: u64, _level: u32) -> u64 { std.hot.box_new(Game.new(seed)) }');
+    swap('game/web.blood', '@export("orc_auto")\npub fn c_auto(_h: u64, mut out: [f32]) -> u32 {\n    for i in 0..std.num.min(out.len(), 6u64) { out[i] = 0.0 }\n    if out.len() > 0 { out[0] = 1.0 }\n    6\n}', `@export("orc_auto")\npub fn c_auto(h: u64, mut out: [f32]) -> u32 {\n    let g = std.hot.box_take<Game>(h)\n    let hold = if g.seed == 7 { 2.0 } else { 1.0 }\n    std.hot.box_put(h, move g)\n    for i in 0..std.num.min(out.len(), 6u64) { out[i] = 0.0 }\n    if out.len() > 0 { out[0] = hold }\n    6\n}`);
+  });
+  try {
+    const list = await h.orc('play', '--auto', '--seeds', '1,7,42', '--for', '5s', '--json');
+    assert.equal(list.code, 1, JSON.stringify(list.json));
+    assert.deepEqual(list.json.seeds.map((s) => [s.seed, s.verdict]), [['1', 'pass'], ['7', 'fail'], ['42', 'pass']]);
+    assert.ok(list.json.problems.some((p) => p.where === 'seed 7'), JSON.stringify(list.json.problems));
+    assert.equal(list.json.seeds[1].again, 'orc play --auto --seed 7 --for 5s');
+    const replay = await h.orc('play', '--auto', '--seed', '7', '--for', '5s', '--json');
+    assert.equal(replay.code, 1);
+    assert.equal(replay.json.numbers.state, list.json.seeds[1].numbers.state);
+    assert.equal(replay.json.steps, list.json.seeds[1].steps);
+  } finally { h.end(); }
+});
+
+test('--auto --seeds refuses a bad list before the game is built', async () => {
+  const h = game(({ write }) => write('game/broken.blood', 'namespace game\npub fn no( {\n'));
+  try {
+    const early = await h.orc('play', '--auto', '--seeds', '1,,2', '--json');
+    assert.equal(early.code, 2);
+    assert.match(JSON.stringify(early.json), /empty place/);
+    assert.doesNotMatch(JSON.stringify(early.json), /doesn't build|broken|Blood|parse/);
+  } finally { h.end(); }
+});
+
+test('--auto --seeds refuses empty, doubled, too many, too large, and signs', async () => {
+  for (const [list, what] of [
+    [' ', /empty/],
+    ['1,,2', /empty place/],
+    ['-1', /-1 is no seed/],
+    ['1.5', /1\.5 is no seed/],
+    ['7,007', /7 stands there twice/],
+    [Array.from({ length: 17 }, (_, i) => i + 1).join(','), /17 seeds/],
+    ['18446744073709551616', /18446744073709551616 is too large/],
+  ]) {
+    const r = await g.orc('play', '--auto', '--seeds', list, '--json');
+    assert.equal(r.code, 2, list);
+    assert.match(JSON.stringify(r.json), what, JSON.stringify({ list, json: r.json }));
+  }
+});
+
+test('--seeds does not go with --seed, --write, or without --auto', async () => {
+  for (const [args, what] of [
+    [['--auto', '--seeds', '1', '--seed', '7'], /does not go with --seed/],
+    [['--auto', '--seeds', '1', '--write', 'plays/x.play'], /does not go with --write/],
+    [['--seeds', '1'], /--seeds goes only with --auto/],
+  ]) {
+    const r = await g.orc('play', ...args, '--json');
+    assert.equal(r.code, 2, args.join(' '));
+    assert.match(JSON.stringify(r.json), what, JSON.stringify({ args, json: r.json }));
+  }
+});
+
 test('a step that never ends is stopped', async () => {
   const h = game(({ swap, write }) => {
     swap('game/game.blood', 'if held & CRASH != 0 { g.over = g.wants[7].len().to_u32() }', 'if held & CRASH != 0 { while g.steps > 0 { g.got = g.got ^ g.steps } }');

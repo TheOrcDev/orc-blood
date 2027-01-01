@@ -105,7 +105,7 @@ test "a size below 0 has its box where the card draws it" {
     let b = block_of(kit.Thing { shape: .Box, at: kit.Vec3 {}, size: kit.vec3(-1.0, 1.0, 1.0) }, room)
     assert (b.middle.x - 2.5).abs() < 0.0001
     // to the right of a lamp and not to its left
-    assert b.is_on(0, kit.Vec3 {}, 8.0) && !b.is_on(1, kit.Vec3 {}, 8.0)
+    assert b.in_light(SIDE_WAYS[0], kit.Vec3 {}, 8.0, LAMP_NARROW) && !b.in_light(SIDE_WAYS[1], kit.Vec3 {}, 8.0, LAMP_NARROW)
 }
 
 /// The draws of things into the light, as the card gets them: how many of a mesh, and which is the first.
@@ -417,6 +417,11 @@ test "a picture that lies in the near map alone sends nothing to the far one, an
     p.leaves = .Nothing
     assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
     p.leaves = .Usual
+    // a pool is no thing, and reads the maps all the same
+    q.pool(kit.Liquid { at: kit.vec3(0.0, -300.0, 0.0), size: kit.vec3(900.0, 0.0, 900.0) })
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
+    q.pools.clear()
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 0]
     // the ground of a gorge far below: the near map doesn't reach down there
     q.box(kit.vec3(0.0, -300.0, 0.0), kit.vec3(900.0, 1.0, 900.0), kit.rgb(0x808080))
     q.things[2].casts = false
@@ -446,4 +451,33 @@ test "a monitor's camera keeps the shadows that it alone sees" {
     let all = painted(mut p, q, 640, 360)
     p.leaves = .Usual
     assert lit_draws(all) == [(3, 0)]
+}
+
+test "a mirror keeps the shadows that it alone shows, and the deep place that it alone looks down to" {
+    let p = Painter.new(1)
+    p.prepare([])
+    // low from the right: of the three only the right pillar throws its shadow into the player's picture
+    let q = pillars(kit.vec3(1.0, 0.1, 0.3))
+    let alone = in_maps(painted(mut p, q, 640, 360))
+    let glass = kit.WallMirror { at: kit.vec3(0.0, 1.8, -6.0), wide: 4.0, high: 3.0 }
+    q.mirror(glass)
+    let watched = in_maps(painted(mut p, q, 640, 360))
+    assert watched[0] + watched[1] > alone[0] + alone[1]
+    // one that nobody can see asks for nothing
+    q.mirrors[0].at = kit.vec3(0.0, 1.8, 600.0)
+    assert in_maps(painted(mut p, q, 640, 360)) == alone
+    // two boxes that the near map holds alone, and the ground of a gorge far below behind the player
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 3.0, 6.0), kit.vec3(0.0, 0.0, 0.0), 40.0)
+    q.sun = kit.vec3(0.3, 1.0, 0.2)
+    q.box(kit.vec3(0.0, 1.0, 0.0), kit.vec3(1.0, 2.0, 1.0), kit.rgb(0xFFFFFF))
+    q.box(kit.vec3(1.6, 0.5, 0.6), kit.vec3(0.6, 1.0, 0.6), kit.rgb(0xFFFFFF))
+    q.box(kit.vec3(0.0, -300.0, 400.0), kit.vec3(300.0, 1.0, 300.0), kit.rgb(0x808080))
+    q.things[2].casts = false
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 0]
+    q.mirror(kit.WallMirror { at: kit.vec3(0.0, 2.0, -4.0), ..glass })
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
+    // without the gorge the near map is enough for the mirror, too
+    q.things.truncate(2)
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 0]
 }

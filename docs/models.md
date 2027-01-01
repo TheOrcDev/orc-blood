@@ -136,6 +136,34 @@ An oak as it comes, `carve.Tree {}`, is for looking at: some 67,000 triangles ne
 
 **In the game** it is a thing like any other, with `sway: 0.25` for the wind and `season` for the time of the year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again. More in `kit/README.md`, "Trees and seasons".
 
+## A figure out of drawings
+
+Instead of formulas, `orc make` can take pictures of one character from eight sides, as an image maker or a person draws them. It cuts the body out of the outlines, presses the relief in, lays the drawings on as paint, finds the joints and makes it walk. `models/NAME.blood` is one function, here with `orc` for NAME:
+
+```blood drawn
+/// An orc warrior out of eight drawings.
+namespace models
+pub fn orc() -> carve.Drawn { carve.Drawn { tall: 2.05, moves: [.Rest("Idle"), .Go("Walk", .Walk, 1.2)] } }
+```
+
+The drawings lie in `models/looks/NAME/`, as PNG in colour:
+
+| | |
+|---|---|
+| `body.png` | The whole figure eight times, four cells above and four below, all equally large. It stands still and the eye goes round it by an eighth each time: front, front turned to the left of the picture, profile facing left, back three-quarter; straight back, the other back three-quarter, profile facing right, front turned to the right |
+| `body_relief.png` | The same sheet, dot over dot, painted as a normal map: red to the right, green up, blue towards the eye, the backdrop (128, 128, 255). Without it the body is smooth |
+| `head.png`, `head_relief.png` | The same for the head and neck alone, as large as the cells allow. Without them the face has only the few dots that the body's sheet gives it |
+
+- **One pose in all eight:** upright, legs apart with backdrop between them, feet ahead, both arms straight out to the sides, palms down, nothing in the hands. Cloaks, long hair and skirts to the ground hide the outline and come out as one lump.
+- **A plain backdrop** in one strong colour that the figure doesn't have, no shadow on the ground, even light from everywhere, and clear margin round every view. A shadow that is painted in stays there for good.
+- **Draw it once from the front with the arms straight out, and order the sheets from that picture.** An image maker that is given a picture with hanging arms draws them hanging again. Order each relief as a copy of its sheet in which only the colouring changes.
+- **Eyes:** ask for the openings between the lids in one flat pure magenta (255, 0, 255) on `head.png`, without eyeballs, and `orc` sets glossy ones behind them. `eyes: carve.Eyes { iris: carve.V3.srgb(200u8, 140u8, 30u8), slit: false }` colours them. Eyes that are painted into the drawing stay as they are, flat.
+- `orc` works out how far each side is really turned and from where it was seen, and fits each relief to the outline of its drawing, for drawings are never exact.
+
+In `carve.Drawn`: `tall` in metres from the soles to the crown; `moves` and `lines` as in a figure, below, and without `lines` it finds the joints itself, and holds the arms further off in `.Rest` and `.Go` where a broad coat would swallow the hands (`.RestWith` and `.GoWith` stay as you write them); `relief`, 1 as drawn; `rough`, 0 to 1; `hand: .Some(carve.Hand { fingers: 4, broad: 1.3, claws: 0.0 })` for the hands, which are made of formulas in the colour of the drawn ones, because a hand held out edge-on shows no fingers. `hand: .None` leaves them as drawn.
+
+Such a figure is for a distance, as part of a crowd or somebody in the background: from near, its face and hands don't hold up. Pictures from an image maker belong in the game's `CREDITS.md`.
+
 ## A figure
 
 A shape with joints becomes a figure that the kit poses: one skin over a skeleton, all in one file. That is for guards in armour, beings of stone or metal, animals without fur (such as a viper), and machines; a bare face, skin and fur come out as a doll's, as [looks.md](looks.md) says in part 2.
@@ -254,7 +282,9 @@ impl carve.Moves for Hero {
 }
 ```
 
-- List the left and right sides as two lines with their real joint names from the file (not `both: true`). `.Turn`, `.Hold` and `pose` use those joint names too; `.Put`, `.Hold` and `.Free` name the limb by its line's `name` (`"arm.R"`, `"leg.L"`). For a four-legged figure whose skeleton has shoulder blade joints, name one on each front `.Leg` line with `blade: "FLBlade"`: the joint that the leg's first one hangs on in the file, and that hangs on the back itself. On an `.Arm` line `blade` names the collarbone, such as `blade: "LeftShoulder"`: it goes along when the hand reaches ahead or up, and without it the shoulder stays where it is.
+- List the left and right sides as two lines with their real joint names from the file (not `both: true`). `.Turn`, `.Hold` and `pose` use those joint names too; `.Put`, `.Hold` and `.Free` name the limb by its line's `name` (`"arm.R"`, `"leg.L"`).
+- On a front `.Leg` of a four-legged figure, `blade: "FLBlade"` names the shoulder blade. On an `.Arm`, `blade: "LeftShoulder"` names the collarbone. It turns when the hand reaches ahead or up.
+- Use the parent **joint** of the first joint on the limb. A helper outside the skin does not count. Some joint above the blade must be on a `.Back` line. For example, `Chest → UpperChest → LeftShoulder → LeftArm` works with `Chest` on the back, even if you leave `UpperChest` out. If a twist joint separates the collarbone from the arm, or the collarbone and upper arm start less than 0.0001 m apart, change the skeleton or leave out `blade`. Without it the shoulder stays in place on the chest.
 - `.Swim` lines work in `orc move` too, with at least two joints (2 to 23 joints; `orc move` adds the tip beyond the last joint). As in `orc make`, a `.Swim` line runs along `z` or along `x`: one that stands upright is refused (use `.Follow` for what hangs down).
 - `orc move` reads `FILE.glb` once itself, checks its bounds and tree, writes only `assets/NAME.glb` (never over `FILE.glb`), keeps the file's own animations (replacing any of the same name and saying so), keeps what `asset` says of copyright, author and licence (`copyright`, `extras`, `extensions`), tells the `stride` line for the game also for figures with no feet, and runs `orc model` with the movement checks on the new file. Name the finished figure in `fn figures() -> Vec<str>`, create it with `kit.actor(..)`, step it, and draw it with `p.actor(..)` (`kit/README.md`, "Figures") — `.model(..)` leaves it standing stiff.
 - The file has to be in metres and to look to +z, as it stands in the scene: an armature scaled by 0.01 is all right. Compare the height `orc model` reports (in the file's own units) against expected metres before increasing `.Go` speed: a wrong scale can make `orc move` reject a speed meant for metres. One that is stretched unevenly above its joints, 1.15, 1, 1.15 for example, is refused, for its feet would slide: apply the scale in the program that made it. Affine node matrices (such as a uniform Z-up rotation) are converted to translation, rotation and scale before animating; a matrix combined with translation/rotation/scale, slant/shear, perspective, singular/tiny or invalid values is refused.

@@ -1,0 +1,161 @@
+/// A value that goes from 0 to 1 in so many whole steps, for keys and the mouse.
+namespace kit
+
+priv fn slider_now(px: f32, py: f32) -> Moves { Moves { point_x: px, point_y: py } }
+/// On a `.Middle` bar at (0, 10), 50 by 8: share 0 is the left, 1 the right.
+priv fn slider_on(share: f32) -> Moves { slider_now(-0.5 + share, -0.2) }
+
+test "slider: the button goes down on the bar, the value jumps to the nearest place, and the bar is grabbed" {
+    let s = slider(10, 0)
+    assert s.drag(slider_on(0.3), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 3 && near(s.share(), 0.3)
+    // still grabbed: up and down no longer matter
+    assert s.drag(slider_now(0.1, 5.0), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 6
+}
+
+test "slider: dragged beyond the bar while the button is down stays grabbed at 0 or 1, and up and down do not matter" {
+    let s = slider(10, 5)
+    assert s.drag(slider_on(0.5), true, .Middle, 0.0, 10.0, 50.0, 8.0) == false
+    assert s.at == 5
+    assert s.drag(slider_now(-2.0, 5.0), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 0 && s.share() == 0.0
+    assert s.drag(slider_now(2.0, -5.0), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 10 && s.share() == 1.0
+}
+
+test "slider: the button went down elsewhere and is moved onto the bar, so one drag moves one slider" {
+    let s = slider(10, 4)
+    assert !s.drag(slider_now(0.0, 5.0), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 4
+    assert !s.drag(slider_on(0.9), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 4
+}
+
+test "slider: the button is let go and the value stays" {
+    let s = slider(10, 0)
+    assert s.drag(slider_on(0.8), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 8
+    assert !s.drag(slider_on(0.8), false, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 8
+    assert !s.drag(slider_on(0.2), false, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 8
+}
+
+test "slider: exactly between two places is the higher one" {
+    let s = slider(10, 0)
+    assert s.drag(slider_on(0.05), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 1
+    let _ = s.drag(slider_on(0.05), false, .Middle, 0.0, 10.0, 50.0, 8.0)
+    s = slider(10, 0)
+    assert s.drag(slider_on(0.15), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 2
+    let _ = s.drag(slider_on(0.15), false, .Middle, 0.0, 10.0, 50.0, 8.0)
+    s = slider(4, 0)
+    assert s.drag(slider_on(0.125), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert s.at == 1
+}
+
+test "slider: move_by beyond the end stops there, and is false if it was there already" {
+    let s = slider(10, 0)
+    assert !s.move_by(0) && s.at == 0
+    assert s.move_by(-1) == false && s.at == 0
+    assert s.move_by(3) && s.at == 3
+    assert s.move_by(100) && s.at == 10 && s.share() == 1.0
+    assert !s.move_by(1) && s.at == 10
+    assert !s.move_by(std.i32.MAX) && s.at == 10
+    assert s.move_by(-3) && s.at == 7
+    assert s.move_by(std.i32.MIN) && s.at == 0
+}
+
+test "slider: the same value again is false, so a click sound does not rattle" {
+    let s = slider(10, 5)
+    assert !s.move_by(0) && s.at == 5
+    assert !s.drag(slider_on(0.5), true, .Middle, 0.0, 10.0, 50.0, 8.0) && s.at == 5
+    assert !s.drag(slider_on(0.5), true, .Middle, 0.0, 10.0, 50.0, 8.0) && s.at == 5
+    let _ = s.drag(slider_on(0.5), false, .Middle, 0.0, 10.0, 50.0, 8.0)
+    assert !s.drag(slider_on(0.5), true, .Middle, 0.0, 10.0, 50.0, 8.0) && s.at == 5
+}
+
+test "slider: steps 0 or above 1000, and at above steps, are held to the limits" {
+    let a = slider(0, 0)
+    assert a.at == 0 && a.share() == 0.0
+    assert a.move_by(1) && a.at == 1 && a.share() == 1.0
+    assert !a.move_by(1) && a.at == 1
+    let b = slider(0, 99)
+    assert b.at == 1 && b.share() == 1.0
+    let c = slider(2000, 0)
+    assert c.at == 0
+    assert c.move_by(std.i32.MAX) && c.at == 1000 && c.share() == 1.0
+    let d = slider(2000, 2000)
+    assert d.at == 1000 && d.share() == 1.0
+    let e = slider(10, 99)
+    assert e.at == 10 && e.share() == 1.0
+}
+
+test "slider: at set by the game or by a save counts at once, and share holds it to 1" {
+    let s = slider(10, 3)
+    s.at = 7
+    assert near(s.share(), 0.7) && s.at == 7
+    s.at = 0
+    assert s.share() == 0.0
+    s.at = 999
+    assert s.share() == 1.0 && s.at == 999
+    assert !s.move_by(1) && s.at == 10 && s.share() == 1.0
+    s.at = 999
+    assert s.move_by(-1) && s.at == 9
+}
+
+test "slider: a left or right corner, drag is false, as over_at is" {
+    let s = slider(10, 4)
+    for c in [Corner.TopLeft, .TopRight, .Left, .Right, .BottomLeft, .BottomRight] {
+        assert !s.drag(slider_on(0.8), true, c, 0.0, 10.0, 50.0, 8.0)
+        assert s.at == 4
+        let _ = s.drag(slider_on(0.8), false, c, 0.0, 10.0, 50.0, 8.0)
+    }
+}
+
+priv fn slider_stays(wide: f32, high: f32, x: f32, y: f32, now: Moves) {
+    let s = slider(10, 2)
+    assert !s.drag(now, true, .Middle, x, y, wide, high) && s.at == 2
+    assert !s.drag(slider_on(0.9), true, .Middle, 0.0, 10.0, 50.0, 8.0) && s.at == 2
+}
+
+test "slider: a width or height not above 0, or a number that is none, drag is false and nothing is grabbed" {
+    let s = slider(10, 2)
+    let nan = std.f32.NAN
+    let inf = std.f32.INFINITY
+    assert s.drag(slider_on(0.4), true, .Middle, 0.0, 10.0, 50.0, 8.0) && s.at == 4
+    assert !s.drag(slider_on(0.9), true, .Middle, 0.0, 10.0, 0.0, 8.0) && s.at == 4
+    // still held, but nothing is grabbed: a later valid place does not move it
+    assert !s.drag(slider_on(0.9), true, .Middle, 0.0, 10.0, 50.0, 8.0) && s.at == 4
+    let _ = s.drag(slider_on(0.9), false, .Middle, 0.0, 10.0, 50.0, 8.0)
+    slider_stays(0.0, 8.0, 0.0, 10.0, slider_on(0.5))
+    slider_stays(50.0, 0.0, 0.0, 10.0, slider_on(0.5))
+    slider_stays(50.0, -1.0, 0.0, 10.0, slider_on(0.5))
+    slider_stays(50.0, 8.0, nan, 10.0, slider_on(0.5))
+    slider_stays(50.0, 8.0, 0.0, inf, slider_on(0.5))
+    slider_stays(nan, 8.0, 0.0, 10.0, slider_on(0.5))
+    slider_stays(50.0, 8.0, 0.0, 10.0, Moves { point_x: nan, point_y: -0.2 })
+    slider_stays(50.0, 8.0, 0.0, 10.0, Moves { point_x: 0.0, point_y: inf })
+}
+
+test "slider: pointing at the place that share gives, for all places of 7 steps, leaves the value as it is" {
+    for k in 0..=7u32 {
+        let s = slider(7, k)
+        let share = s.share()
+        assert !s.drag(slider_on(share), true, .Middle, 0.0, 10.0, 50.0, 8.0)
+        assert s.at == k
+        let _ = s.drag(slider_on(share), false, .Middle, 0.0, 10.0, 50.0, 8.0)
+        // .Top and .Bottom use the same x
+        let top = Moves { point_x: -0.5 + share, point_y: 0.8 }
+        s = slider(7, k)
+        assert over_at(top, .Top, 0.0, 8.0, 50.0, 8.0)
+        assert !s.drag(top, true, .Top, 0.0, 8.0, 50.0, 8.0) && s.at == k
+        let _ = s.drag(top, false, .Top, 0.0, 8.0, 50.0, 8.0)
+        let bottom = Moves { point_x: -0.5 + share, point_y: -0.8 }
+        s = slider(7, k)
+        assert over_at(bottom, .Bottom, 0.0, 8.0, 50.0, 8.0)
+        assert !s.drag(bottom, true, .Bottom, 0.0, 8.0, 50.0, 8.0) && s.at == k
+    }
+}

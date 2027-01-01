@@ -1,0 +1,104 @@
+namespace kit
+
+priv fn menu_texts() -> Phrases {
+    phrases("en", [
+        Phrase { key: "menu.play", lang: "en", text: "Play" },
+        Phrase { key: "menu.play", lang: "es", text: "Jugar" },
+        Phrase { key: "menu.again", lang: "en", text: "Again" },
+        Phrase { key: "menu.again", lang: "es", text: "¿Otra vez?" },
+    ])
+}
+
+test "a missing key in the chosen language is none, and say shows the key in brackets" {
+    let t = menu_texts()
+    assert t.find("menu.stop").is_none() && t.say("menu.stop") == "[menu.stop]"
+    assert t.find("menu.play") == .Some("Play") && t.say("menu.play") == "Play"
+    assert t.speak("es") && t.find("menu.stop").is_none() && t.say("menu.play") == "Jugar"
+}
+
+test "the first of two lines with the same key and language counts, and wrong names it" {
+    let t = phrases("en", [
+        Phrase { key: "a", lang: "en", text: "first" },
+        Phrase { key: "a", lang: "en", text: "second" },
+    ])
+    assert t.say("a") == "first"
+    assert t.wrong() == ["Key \"a\" is there twice in language \"en\"."]
+}
+
+test "wrong names a key that is missing in one language, in table order" {
+    let t = phrases("en", [
+        Phrase { key: "b", lang: "es", text: "B" },
+        Phrase { key: "a", lang: "en", text: "A" },
+    ])
+    assert t.langs() == ["es", "en"]
+    assert t.wrong() == [
+        "Key \"b\" has no text in language \"en\".",
+        "Key \"a\" has no text in language \"es\".",
+    ]
+}
+
+test "an empty key or language is never found, and wrong says so" {
+    let no_key = phrases("en", [
+        Phrase { key: "", lang: "en", text: "x" },
+        Phrase { key: "a", lang: "en", text: "A" },
+    ])
+    assert no_key.find("").is_none() && no_key.say("") == "[]" && no_key.say("a") == "A"
+    assert no_key.wrong() == ["A line has no key."]
+    let no_lang = phrases("en", [
+        Phrase { key: "a", lang: "", text: "x" },
+        Phrase { key: "a", lang: "en", text: "A" },
+    ])
+    assert no_lang.find("a") == .Some("A") && no_lang.langs() == ["en"]
+    assert no_lang.wrong() == ["A line has no language."]
+    assert !no_lang.speak("") && no_lang.lang() == "en"
+}
+
+test "an empty text is a text" {
+    let t = phrases("en", [Phrase { key: "quiet", lang: "en", text: "" }])
+    assert t.find("quiet") == .Some("") && t.say("quiet") == "" && t.wrong().is_empty()
+}
+
+test "an empty table has no langs and nothing wrong" {
+    let t = phrases("en", [])
+    assert t.lang() == "en" && t.say("menu.play") == "[menu.play]" && t.find("menu.play").is_none()
+    assert t.langs().is_empty() && t.wrong().is_empty()
+    assert !t.speak("en") && t.lang() == "en"
+}
+
+test "ES and es are two languages" {
+    let t = phrases("es", [
+        Phrase { key: "a", lang: "es", text: "jugar" },
+        Phrase { key: "a", lang: "ES", text: "JUGAR" },
+    ])
+    assert t.langs() == ["es", "ES"] && t.say("a") == "jugar"
+    assert t.speak("ES") && t.lang() == "ES" && t.say("a") == "JUGAR"
+    assert t.wrong().is_empty()
+}
+
+test "speak stays as it was when no line has that language" {
+    let t = menu_texts()
+    assert !t.speak("fr") && t.lang() == "en" && t.say("menu.play") == "Play"
+    assert t.speak("es") && t.lang() == "es"
+    assert !t.speak("fr") && t.lang() == "es" && t.say("menu.play") == "Jugar"
+}
+
+test "accents come back as they were written" {
+    let t = phrases("es", [
+        Phrase { key: "again", lang: "es", text: "¿Otra vez?" },
+        Phrase { key: "size", lang: "de", text: "Größe" },
+    ])
+    assert t.say("again") == "¿Otra vez?"
+    assert t.speak("de") && t.say("size") == "Größe"
+}
+
+test "speak changes the language, and a save keeps it" {
+    let t = menu_texts()
+    assert t.langs() == ["en", "es"] && t.wrong().is_empty()
+    assert t.speak("es") && t.lang() == "es" && t.say("menu.again") == "¿Otra vez?"
+    let out = Save.new(1)
+    out.text("lang", t.lang())
+    let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+    let copy = menu_texts()
+    if saved.text("lang", 16) is .Some(lang) { let _ = copy.speak(lang) }
+    assert copy.lang() == "es" && copy.say("menu.play") == "Jugar" && copy.say("menu.again") == "¿Otra vez?"
+}

@@ -8,7 +8,15 @@ impl kit.Game for Everything {
     fn harms() -> bool { true }
     fn meshes_change() -> bool { true }
     fn decals() -> bool { true }
+    fn cones() -> bool { true }
+    fn soft_shadows() -> bool { true }
+    fn pools() -> bool { true }
+    fn rooms() -> bool { true }
     fn monitors() -> bool { true }
+    fn wall_mirrors() -> bool { true }
+    fn depth_of_field() -> bool { true }
+    fn refracts() -> bool { true }
+    fn highlights() -> bool { true }
     fn filters() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Everything {} }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
@@ -19,3 +27,15 @@ impl kit.Game for Everything {
 }
 fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) { let nobody = Nobody {} ; p.paint_with(mut nobody, picture, width, height) }
 fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, width: u32, height: u32) { paint_game<Everything, O>(mut p, mut others, picture, width, height) }
+
+/// The lamps that count most for what the camera sees, eight numbers each: place and reach, light and size. What glows is a
+/// lamp too, whether the game says so or not.
+fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> { lamps_of(p, shines, [], most) }
+/// `more`: the lights of others.
+fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<f32> { floats_of(lights_of(p, shines, more, most), p.camera.at) }
+fn lights_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<Light> { counted_lights(p, shines, more, most).0 }
+/// The same, and how many there were.
+fn counted_lights(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> (Vec<Light>, LampCount) {
+    let (lit_by, count, _, _) = ranked_lights<Everything>(p, shines, more, most, false)
+    (lit_by, count)
+}
