@@ -91,7 +91,9 @@ priv fn snap_one(a: f32, step: f32, from: f32) -> f32 {
     if !step.is_finite() || step <= 0.0 { return a }
     let n = (a - from) / step
     if !n.is_finite() || n.abs() > 8.0e6 { return a }
-    (n + 0.5).floor() * step + from
+    let low = n.floor()
+    let nearest = if n - low < 0.5 { low } else { low + 1.0 }
+    nearest * step + from
 }
 
 /// The way somebody looks: `yaw` 0 is ahead (-z), positive turns left; `tilt` positive is up. Radians.

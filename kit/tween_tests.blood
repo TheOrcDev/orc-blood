@@ -233,3 +233,12 @@ test "tween: a repeating run in reverse jumps straight from its first step to it
         assert !t.step() && near(t.at(0.5), 1.0) && near(t.at(1.0), 1.0)
     }
 }
+
+test "tween: the first step after a round trip draws from zero" {
+    let t = tween(4, Ease.Linear)
+    t.back = true
+    t.runs = 0
+    t = after(t, 8)
+    assert !t.step()
+    assert near(t.at(0.0), 0.0) && near(t.at(0.5), 0.125) && near(t.at(1.0), 0.25)
+}
