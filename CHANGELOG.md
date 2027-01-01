@@ -10,7 +10,9 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- Painted light switched on in the middle of a game no longer makes the picture stand still while the card takes in its shaders, and neither does the first thing that burns, freezes or gets wet: the page hands over one shader in each picture instead of all in one. So the new look comes up to as many pictures later as it has shaders (painted light: about 24), and until then the old one stays. What a game asks for with its first picture is still begun behind the loading page.
+- Painted light switched on in the middle of a game no longer makes the picture stand still while the card takes in its shaders: the page begins one of their pipelines in each picture instead of all in one. So the new light comes up to about 24 pictures later than before, and until then the old one stays. Shaders for burnt, wet and frozen things that are asked for in the middle of a game come the same way. What a game asks for with its first picture is begun behind the loading page, as before.
+- Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.
+- `kit.wreck`: a blow that goes through a loose strip into the board behind it is told where the hammer is. Dust and sound came from the middle of that board, up to half its length away. What breaks stays the same.
 
 ## 0.13.0 (2027-01-01)
 
