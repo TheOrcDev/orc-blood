@@ -2448,7 +2448,15 @@ fn soft_lamp(uv: vec2f, layer: i32, how: vec4f, near: f32, slope: f32, size: f32
   for (var k = 0u; k < 12u; k++) {
     open += textureSampleCompareLevel(lamp_maps, lamp_look, uv + LAMP_DISK[k] * (radius * texel), layer, deep);
   }
-  return open / 12.0;
+  // Where the edge is wide these lie more than a point of the map apart, and each would show as a band.
+  // The same looks turned halfway round fall between them.
+  let wide = smoothstep(2.5, 4.0, radius);
+  if (wide <= 0.0) { return open / 12.0; }
+  var more = 0.0;
+  for (var k = 0u; k < 12u; k++) {
+    more += textureSampleCompareLevel(lamp_maps, lamp_look, uv - LAMP_DISK[k] * (radius * texel), layer, deep);
+  }
+  return mix(open / 12.0, (open + more) / 24.0, wide);
 }
 "#
 
