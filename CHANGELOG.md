@@ -102,9 +102,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- Frost on metal is white in grains from wherever one looks. From about a metre away it was a soft white that looked like a blurry reflection in the iron. Pictures of frosted metal kept for `--compare` have to be made again.
 - With a larger text size (Controls), a centred line breaks only when it is wider than the window. It broke at half of that before, and its second half ran into other words.
-- Frost on metal is white in grains from wherever one looks. From about a metre away it was a soft white that looked like a blurry reflection in the iron.
+- Frost on metal is white from wherever one looks: clumps with frayed edges that stay on the metal while one walks up to it. From about a metre away it was a soft white that looked like a blurry reflection in the iron. Near by, frost costs a good 1 ms less on a small card (1920x1080, medium). Pictures of frosted metal kept for `--compare` have to be made again.
 - A page that says why a game doesn't run, such as "This game needs a keyboard" on a phone, is solid now. The game's name while it loads, and its bar, no longer shine through the words.
 - `orc move NAME --onto FILE.glb` of an animal on four legs: when a front leg reaches out, the shoulder takes the side of the breast along. In 0.11.0 the breast stayed behind and looked cut away. Run the command once more for a model that you already have.
 - `orc sense --do "go .."` arrives in games whose camera goes round the hero and that don't say where they stand (`me` in `fn senses`): it finds their place by turning once to each side, which is taken back.
