@@ -331,6 +331,13 @@ test "the corners lie in the crew's order with their materials, and what glows i
     s.cast.pose(mut q, mut s.p)
     let lights = s.cast.lights()
     assert lights.len() == 1 && lights[0].at.minus(kit.vec3(0.0, 20.0, 0.0)).length() < 0.5 && lights[0].light.z == 0.0
+    let faint = post(20.0, kit.Vec3 {})
+    faint.opacity = 0.25
+    let faded = kit.Picture.new()
+    faded.actor(faint)
+    s.cast.pose(mut faded, mut s.p)
+    let dim = s.cast.lights()
+    assert dim.len() == 1 && lights[0].light.length() > 0.0 && dim[0].light == lights[0].light.times(0.25)
     let dark = post(20.0, kit.Vec3 {})
     dark.glow = -1.0
     let w = kit.Picture.new()
@@ -874,6 +881,27 @@ test "a hand reaches a shorter actor by number even when it is drawn first" {
     looped.actor(b)
     s.cast.pose(mut looped, mut s.p)
     assert s.p.wrong.contains("loop")
+}
+
+test "a joint sign follows a jolted arm even when the actor itself is not drawn" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    a.jolt("arm", kit.UP, 1.0, 10)
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    let q = kit.Picture.new()
+    q.between = 1.0
+    q.camera = kit.camera(kit.vec3(0.0, 1.1, 5.0), kit.vec3(0.0, 1.1, 0.0), 50.0)
+    q.sign_on(a, "hand", kit.Sign { at: kit.UP, text: "gone", color: kit.rgb(0).faded(0.0) })
+    let side = kit.RIGHT.times(5.0)
+    q.sign_on(a, "root", kit.Sign { at: side, text: "away" })
+    q.sign_on(a, "hand", kit.Sign { at: kit.RIGHT.times(0.1), text: "12" })
+    // The last panel is out of sight too, but the first letter reaches into view.
+    q.sign_on(a, "root", kit.Sign { at: side, size: 1.0, text: "edge" })
+    s.cast.pose(mut q, mut s.p)
+    let turn = kit.turn_about(kit.UP, 1.0)
+    assert s.p.wrong.is_empty() && q.signs.len() == 2 && q.signs[0].text == "12" && q.signs[1].text == "edge"
+    assert close_to(q.signs[0].at, kit.UP.times(1.1).plus(turn.apply(kit.RIGHT.times(0.6))))
+    assert close_to(q.signs[0].turn.apply(kit.RIGHT), turn.apply(kit.RIGHT))
 }
 
 test "a side of a lamp draws the figures that stand on it, and none of the others" {
