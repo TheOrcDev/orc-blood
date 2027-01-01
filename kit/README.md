@@ -67,6 +67,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
 | `prompt.blood` | Ordered action sequences and timed press or mash-or-hold prompts | `kit.combo([UP, DOWN], 30)`, `kit.press_prompt(USE, 90, false)`, `kit.struggle(USE, 180, 0.14, 0.25, true)`, `combo.step(i)`, `grab.step(i)`, `grab.time_left()` |
+| `together.blood` | Two actions at once as one command | `kit.together([BLOCK, STRIKE])`, `if throw.pressed(i) { g.throw_now() } else if i.pressed(BLOCK) { g.block() }` |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
@@ -726,6 +727,18 @@ match g.grab.step(i) {
     .Active => {}
 }
 ```
+
+### Two keys at once
+
+Block and strike together for a throw. Ask for the pair first, so a lone block still works.
+
+```blood
+let throw = kit.together([BLOCK, STRIKE])
+if throw.pressed(i) { g.throw_now() }
+else if i.pressed(BLOCK) { g.block() }
+```
+
+`pressed` is the step in which the last of them goes down. Nobody hits two keys in the same 1/60 s. An empty list or an action from 32 on never fires.
 
 ## Radar and hits
 
