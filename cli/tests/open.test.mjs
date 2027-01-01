@@ -32,6 +32,9 @@ const ask = (url, more = {}) => new Promise((done, fail) => { const r = http.req
 const until = async (what, long = 60000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
 /** The game's words, once it has begun. They are there a little before that, behind the curtain, with the first picture, and what is pressed then is dropped. */
 const wordsOf = (page) => page.evaluate(() => (document.querySelector('#loading') ? '' : document.querySelector('#words').innerText)).catch(() => '');
+/** Waits until the page is there: the game has written something, or its notice stands. `told` says so. A full computer takes long to begin a page, and that is no fault of what the test looks at: so the short
+ *  waits after it are for a key or a finger alone. It goes on at once when the game is there, and a page that never begins is red, with what stands on it. */
+const comesUp = async (page, told, long = 30000) => assert.ok(await until(async () => !!(await told()), long), `the page didn't come up in ${long / 1000} s. The page says: ${JSON.stringify((await page.locator('body').innerText().catch((e) => e.message)).trim().slice(0, 300))}`);
 /** In the page: a graphics card that takes a second for the first picture. */
 const slowCard = () => { const own = GPUQueue.prototype.onSubmittedWorkDone; let n = 0; GPUQueue.prototype.onSubmittedWorkDone = function done() { return n++ ? own.call(this) : own.call(this).then(() => new Promise((go) => { setTimeout(go, 1000); })); }; };
 
@@ -190,18 +193,18 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
   try {
     const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage(), begun = () => page.evaluate(() => (window.orcTook?.between ?? 0) > 0);
     await page.goto(o.url);
-    assert.ok(await until(() => page.locator('#stop').isVisible(), 5000));
+    await comesUp(page, () => page.locator('#stop').isVisible());
     assert.match(await page.locator('#stop').innerText(), /needs a keyboard/);
     assert.equal(await begun(), false, 'nothing runs meanwhile');
     await page.touchscreen.tap(100, 100);
-    assert.ok(await until(begun, 10000));
+    await comesUp(page, begun);
     assert.equal(await page.locator('#stop').isVisible(), false);
 
     // The card is lost while the notice is there: that is what stays to be read, also after a tap.
     const lost = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
     await lost.addInitScript(() => { const own = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function device(...a) { const d = await own.apply(this, a); Object.defineProperty(d, 'lost', { value: new Promise((done) => { window.lose = () => done({ reason: 'unknown', message: 'gone' }); }) }); return d; }; });
     await lost.goto(o.url);
-    assert.ok(await until(async () => /keyboard/.test(await lost.locator('#stop').innerText()), 5000));
+    await comesUp(lost, async () => /keyboard/.test(await lost.locator('#stop').innerText()));
     await lost.evaluate(() => window.lose());
     assert.ok(await until(async () => /stopped responding/.test(await lost.locator('#stop').innerText()), 5000));
     await lost.touchscreen.tap(100, 100);
@@ -239,6 +242,7 @@ test('with touch a phone begins at once, a tap counts where it lands, and only t
     // A second finger, and one that the system takes away, can't be had from Playwright.
     const finger = (type, first, x, y) => page.evaluate(([type, isPrimary, clientX, clientY]) => document.querySelector('canvas').dispatchEvent(new PointerEvent(type, { pointerId: isPrimary ? 71 : 72, pointerType: 'touch', isPrimary, clientX, clientY, bubbles: true })), [type, first, x, y]);
     await page.goto(o.url);
+    await comesUp(page, told);
     await becomes((t) => t.taps === 0, 'it runs without a tap');
     assert.equal(await page.locator('#stop').isVisible(), false);
     await page.touchscreen.tap(100, 200);
@@ -334,6 +338,7 @@ async function buttons(browser) {
     const told = async () => /held (\d+) for (\d+) (\d+)\./.exec(await wordsOf(page))?.slice(1).map(Number);
     const holds = async (want, what) => assert.ok(await until(async () => (await told())?.[0] === want, 5000), `${what}: ${want} should be held, and it is ${await told()}`);
     const still = () => new Promise((done) => { setTimeout(done, 300); });
+    await comesUp(page, told);
     await holds(0, 'at the beginning');
     await page.mouse.move(300, 200);
     return { page, told, holds, still };
@@ -447,7 +452,7 @@ test('each button of the mouse is held for as long as it is down, whatever the o
     await mouse.down({ button: 'right' }); await begins.still();
     assert.deepEqual(await begins.told(), [0, 0, 0], 'the button that begins nothing only takes the mouse');
     await mouse.up({ button: 'right' });
-    await begins.page.reload(); await begins.holds(0, 'loaded anew'); await mouse.move(320, 200);
+    await begins.page.reload(); await comesUp(begins.page, begins.told); await begins.holds(0, 'loaded anew'); await mouse.move(320, 200);
     await mouse.down(); await begins.holds(LEFT, 'the first click begins'); await mouse.up(); await begins.holds(0, 'and up');
     await begins.page.close();
     const without = await open({ look: true, begin: true, refuse: true });
@@ -575,7 +580,7 @@ test('the game begins when its files are there and what is made of them, and wha
     let go;
     await page.route('**/assets/**', async (r) => { await new Promise((done) => { go = done; }); await r.continue(); });
     await page.goto(o.url);
-    assert.ok(await until(() => page.locator('#loading').isVisible(), 5000));
+    await comesUp(page, () => page.locator('#loading').isVisible());
     assert.equal((await page.locator('#loading').innerText()).trim(), 'Test square');
     await page.keyboard.down('ArrowRight');
     await new Promise((done) => { setTimeout(done, 700); });
@@ -645,7 +650,7 @@ test('the game begins when its files are there and what is made of them, and wha
     const early = await browser.newPage({ viewport: { width: 640, height: 360 } });
     await early.route('**/game.wasm', () => {});
     await early.goto(o.url);
-    assert.ok(await until(async () => (await early.locator('#loading').innerText().catch(() => '')).trim() === 'Test square', 5000));
+    await comesUp(early, async () => (await early.locator('#loading').innerText().catch(() => '')).trim() === 'Test square');
     await early.close();
 
     // A file that fails is an answer; one that never comes, not a byte of it, holds the game up for 20 seconds and no longer.
@@ -655,7 +660,7 @@ test('the game begins when its files are there and what is made of them, and wha
       if (wait) await other.clock.install();
       await other.route('**/assets/**', how);
       await other.goto(o.url);
-      if (wait) { assert.ok(await until(() => other.locator('#loading').isVisible(), 5000)); await other.clock.runFor(19000); assert.equal(await other.evaluate(() => window.first ?? null), null); await other.clock.runFor(2500); }
+      if (wait) { await comesUp(other, () => other.locator('#loading').isVisible()); await other.clock.runFor(19000); assert.equal(await other.evaluate(() => window.first ?? null), null); await other.clock.runFor(2500); }
       assert.match(await first(other) ?? '', /files 0/);
       // Well under another 20 seconds: nobody waits twice for the same file.
       assert.ok(await until(async () => await other.locator('#loading').count() === 0, 8000), 'the curtain is gone, too');
@@ -681,13 +686,13 @@ test('without WebGPU the page says in plain words what to do', async () => {
   try {
     for (const [what, how] of [
       [/no WebGPU.*current Chrome or Edge/, NO_GPU],
-      [/no graphics card.*hardware acceleration/, NO_CARD],
+      [/without the graphics card.*hardware acceleration/, NO_CARD],
       [/only from a safe address.*https/, () => Object.defineProperty(globalThis, 'isSecureContext', { value: false })],
     ]) {
       const page = await browser.newPage();
       await page.addInitScript(how);
       await page.goto(o.url);
-      assert.ok(await until(() => page.locator('#stop').isVisible(), 5000), String(what));
+      assert.ok(await until(() => page.locator('#stop').isVisible(), 30000), String(what));      // about five seconds of them it asks again
       assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), what);
       await page.close();
     }
@@ -723,7 +728,7 @@ test('on a phone it says what helps on that phone, and all of it stands on the s
       await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { value: 5 }));
       await page.addInitScript(how);
       await page.goto(o.url);
-      assert.ok(await until(() => page.locator('#stop').isVisible(), 5000), String(what));
+      assert.ok(await until(() => page.locator('#stop').isVisible(), 30000), String(what));      // about five seconds of them it asks again
       assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), what);
       const { x, y, width, height } = await page.locator('#stop p').boundingBox();
       assert.ok(x >= 0 && y >= 0 && x + width <= 320 && y + height <= 568, JSON.stringify({ what: String(what), x, y, width, height }));
@@ -784,6 +789,7 @@ test('modifier keys: default mode keeps browser shortcuts and warns; opt-in capt
       const told = async () => { const m = /held (\d+) aim (\S+)/.exec(await wordsOf(page)); return m && { held: Number(m[1]), aim: Number(m[2]) }; };
       const holds = async (want, what) => assert.ok(await until(async () => (await told())?.held === want, 5000), `${what}: want ${want}, got ${JSON.stringify(await told())}`);
       const still = () => new Promise((done) => { setTimeout(done, 250); });
+      await comesUp(page, told);
       await holds(0, 'at start');
       return { page, told, holds, still };
     };
@@ -887,7 +893,7 @@ test('icons and images reuse DOM elements across text/order/type updates, handle
       if (document.querySelector('#loading')) return false;
       const imgs = [...document.querySelectorAll('#words > img.image')];
       return imgs.length === 2 && imgs.every((i) => i.complete && i.naturalWidth === 1) && document.querySelectorAll('#words > svg.icon path').length === 1;
-    }), 10000), 'valid images and icon loaded while missing and corrupt ones were removed');
+    }), 30000), 'valid images and icon loaded while missing and corrupt ones were removed');
 
     const info = await page.evaluate(() => {
       const box = document.querySelector('#words > div.panel, #words > div.box');
@@ -983,7 +989,7 @@ test('icons and images reuse DOM elements across text/order/type updates, handle
     try {
       const page = await b2.newPage({ viewport: { width: 640, height: 360 } });
       await page.goto(o2.url);
-      assert.ok(await until(() => page.locator('#stop').isVisible(), 10000), `bad line stops cleanly: ${badLine}`);
+      assert.ok(await until(() => page.locator('#stop').isVisible(), 30000), `bad line stops cleanly: ${badLine}`);
       assert.match(await page.locator('#stop').innerText(), /can't be read/);
       await page.close();
     } finally { await b2.close(); await o2.end(); bad.end(); }
@@ -1235,6 +1241,7 @@ test('live controls: the game hears of reduced motion, first from the system and
     const told = async (...want) => assert.ok(await until(async () => (await wordsOf(page)).includes(`calm ${want[0]} told ${want[1]}`), 10000), `${want} and not ${await wordsOf(page)}`);
     const button = page.getByRole('button', { name: 'Reduce motion' }), open = () => page.locator('#controls').click(), escape = () => page.keyboard.press('Escape');
     await page.goto(o.url);
+    await comesUp(page, () => wordsOf(page));
     await told(1, 1);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await told(0, 2);
@@ -1251,6 +1258,7 @@ test('live controls: the game hears of reduced motion, first from the system and
     await escape();
     await told(0, 4);
     await page.reload();
+    await comesUp(page, () => wordsOf(page));
     await told(0, 0);
     await open();
     await page.getByText('Reset defaults').click();
@@ -1266,6 +1274,7 @@ test('live controls: the game hears of reduced motion, first from the system and
     await late.addInitScript(() => { MediaQueryList.prototype.addEventListener = () => {}; });
     await late.goto(o.url);
     const knows = (n) => until(async () => (await wordsOf(late)).includes(`calm ${n} `), 10000);
+    await comesUp(late, () => wordsOf(late));
     assert.ok(await knows(1), await wordsOf(late));
     await late.emulateMedia({ reducedMotion: 'no-preference' });
     assert.ok(await knows(0), await wordsOf(late));
