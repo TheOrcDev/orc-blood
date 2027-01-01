@@ -45,7 +45,7 @@ fn Painter.prepare_glass(mut p: Painter) {
     p.out.pipeline(BEND_GLASS, spec)
     spec.cull = 0
     p.out.pipeline(BEND_BOTH, spec)
-    p.out.shader(WARP_SHADER, "$FRAME_WGSL$REFRACT_WGSL$WARP_WGSL")
+    p.out.shader(WARP_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$REFRACT_WGSL$WARP_WGSL")
     let patch = render.VertexSlot { stride: 32, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4)] }
     p.out.pipeline(WARP, render.Pipeline { shader: WARP_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT, BACKDROP_LAYOUT], slots: [patch], targets: [.Rgba16Float], cull: 0, depth_write: false })
 }
