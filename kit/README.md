@@ -132,7 +132,7 @@ if i.pressed(USE) && g.floor.cell_at(g.hero.at) is .Some((c, r)) {
 }
 ```
 
-A floor of pieces from the mouse. `snapped` pulls each to the grid; `snap_yaw` turns it in quarters; `Solid.touches` says whether there is room.
+A floor of pieces from the mouse. `snapped` pulls each to the grid; `snap_yaw` turns it in quarters; `Solid.touches` says whether there is room. An exact half step goes to the higher number.
 
 ```blood
 if i.pressed(USE) && g.eye.seen(0.0).ray_through(i.now.point_x, i.now.point_y, 1.0).at_height(0.0) is .Some(ground) {
