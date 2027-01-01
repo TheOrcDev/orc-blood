@@ -7,6 +7,7 @@ import { inLine } from './line.mjs';
 import { build, findGame, newGame, short, sum } from './project.mjs';
 import { runPlay } from './run.mjs';
 import { noLink, options, quoted, stopped } from './say.mjs';
+import { readSeed } from './seed.mjs';
 
 export const help = `orc play FILE... [--watch NAMES] [--every TIME] [--json]
 orc play --auto [--for TIME] [--seed N] [--seeds N,N,...] [--level low|medium|high] [--scene NAME] [--write FILE]
@@ -34,7 +35,6 @@ What a play can say:
   see [LABEL]                             opt-in render checkpoint during orc check (also: see at TIME [LABEL])`;
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
-const MAX_SEED = (1n << 64n) - 1n;
 
 /** Whole numbers from 0 to 2^64-1, 1 to 16 of them, none twice. 007 is 7. */
 export function readSeeds(text) {
@@ -45,9 +45,7 @@ export function readSeeds(text) {
   for (const raw of parts) {
     const word = raw.trim();
     if (!word) throw stopped('--seeds has an empty place', 'Write whole numbers with commas between them, for example: --seeds 1,7,42.');
-    if (!/^\d+$/.test(word)) throw stopped(`${word} is no seed`, 'A seed is a whole number from 0 to 18446744073709551615, for example: --seeds 1,7,42.');
-    const n = BigInt(word);
-    if (n > MAX_SEED) throw stopped(`${word} is too large for a seed`, 'A seed is a whole number from 0 to 18446744073709551615.');
+    const n = readSeed(word, '--seeds 1,7,42');
     if (seen.has(n)) throw stopped(`${n} stands there twice`, 'Each seed only once. 007 is 7.');
     seen.add(n);
     out.push(n);
