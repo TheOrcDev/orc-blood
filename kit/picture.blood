@@ -411,8 +411,12 @@ pub struct Picture {
     /// Screen-space labels over points in the world, placed into `words` by the stage.
     pub labels: Vec<Label> = []
     pub bars: Vec<WorldBar> = []
+    /// Screen-space arrows at the edge towards a place that isn't in the picture, placed into `words` by the stage.
+    pub arrows: Vec<ArrowTo> = []
     /// Optional invisible collision solids to visualize in `orc see --debug solids` and `--inspect`. Ignored in normal rendering.
     pub debug_solids: Vec<Solid> = []
+    /// Optional rays to visualize in `orc see --debug rays` and `--inspect`. Ignored in normal rendering.
+    pub debug_rays: Vec<DebugRay> = []
     pub words: Words
 }
 
@@ -469,6 +473,20 @@ pub fn Picture.debug_solid(mut p: Picture, s: Solid) { p.debug_solids.push(s) }
 /// Several invisible collision solids to visualize in `orc see --debug solids` and `--inspect`.
 pub fn Picture.debug_solids(mut p: Picture, list: [Solid]) { for s in list { p.debug_solids.push(s) } }
 
+/// A ray to look at in `orc see --debug rays` and `--inspect`. How far it was to go, and what it met. Ignored in normal rendering.
+@derive(Copy, Eq, Show)
+pub struct DebugRay {
+    pub ray: Ray
+    pub most: f32
+    pub hit: Option<Hit> = .None
+}
+
+/// A ray to look at in `orc see --debug rays` and `--inspect`: how far it was to go, and what it met. Ignored in normal rendering.
+/// `draw` never casts the ray again: one wants to see what the game decided by.
+pub fn Picture.debug_ray(mut p: Picture, ray: Ray, most: f32, hit: Option<Hit> = .None) {
+    p.debug_rays.push(DebugRay { ray, most, hit })
+}
+
 /// Words over a place in the world, on a dark ground that fits, never covering each other:
 /// `p.label(chest.plus(kit.UP), 3.0, kit.rgb(0xE8C87A), "Old Mask")`.
 /// Nearest first, moved up to avoid overlap, at most ten, none behind the camera.
@@ -495,12 +513,13 @@ pub fn Picture.place_labels(mut p: Picture, aspect: f32) {
 }
 
 /// The stage calls this once it knows the window shape. Leave it to the stage when drawing a game.
-/// Place labels first, then bars, so a bar never covers a name.
+/// Place labels first, then bars, so a bar never covers a name, then arrows at the edge.
 pub fn Picture.place_world_hud(mut p: Picture, aspect: f32) {
-    if p.labels.is_empty() && p.bars.is_empty() { return }
+    if p.labels.is_empty() && p.bars.is_empty() && p.arrows.is_empty() { return }
     let taken: Vec<(f32, f32, f32, f32)> = []
     if !p.labels.is_empty() { p.place_rows(aspect, false, mut taken) }
     if !p.bars.is_empty() { p.place_rows(aspect, true, mut taken) }
+    if !p.arrows.is_empty() { p.place_arrows(aspect) }
 }
 
 priv fn Picture.place_rows(mut p: Picture, aspect: f32, bars: bool, mut taken: Vec<(f32, f32, f32, f32)>) {

@@ -1,0 +1,127 @@
+/// A line through some points, measured in metres from its beginning.
+namespace kit
+
+priv fn close(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
+priv fn close3(a: Vec3, b: Vec3) -> bool { a.far_from(b) < 0.001 }
+priv fn unit_way(w: Vec3) -> bool { close(w.length(), 1.0) }
+
+priv fn a() -> Vec3 { vec3(0.0, 0.0, 0.0) }
+priv fn b() -> Vec3 { vec3(2.0, 0.0, 0.0) }
+priv fn c() -> Vec3 { vec3(2.0, 0.0, -3.0) }
+priv fn open() -> Route { route([a(), b(), c()]) }
+priv fn looped() -> Route { route([a(), b(), c()], true) }
+
+/// Pieces of 1, 7 and 0.3 metres.
+priv fn uneven() -> Route { route([vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(8.0, 0.0, 0.0), vec3(8.3, 0.0, 0.0)]) }
+
+priv fn piece_of(far: f32) -> u64 {
+    if far < 1.0 { 0 } else if far < 8.0 { 1 } else { 2 }
+}
+
+test "far 0 is the first point, with the first piece's way" {
+    let r = open()
+    let o = r.at(0.0)
+    assert close3(o.at, a())
+    assert close3(o.way, RIGHT) && unit_way(o.way)
+}
+
+test "exactly on a corner: the corner, with the way of the piece that begins there" {
+    let r = open()
+    let o = r.at(2.0)
+    assert close3(o.at, b())
+    assert close3(o.way, AHEAD) && unit_way(o.way)
+}
+
+test "open: far below 0 or beyond the end holds at the first or last point" {
+    let r = open()
+    let low = r.at(-4.0)
+    assert close3(low.at, a()) && close3(low.way, RIGHT) && unit_way(low.way)
+    let high = r.at(40.0)
+    assert close3(high.at, c()) && close3(high.way, AHEAD) && unit_way(high.way)
+    assert close3(r.at(r.long()).at, c())
+}
+
+test "closed: far below 0 or beyond one round goes on round, both ways" {
+    let r = looped()
+    let long = r.long()
+    assert long > 5.0
+    assert close3(r.at(-1.0).at, r.at(long - 1.0).at)
+    assert close(r.at(-1.0).at.far_from(r.at(0.0).at), 1.0)
+    assert close3(r.at(long + 0.5).at, r.at(0.5).at)
+    assert close3(r.at(-1.0).way, r.at(long - 1.0).way)
+}
+
+test "the same point twice in a row counts once" {
+    let r = route([a(), a(), b(), b(), b(), c()])
+    assert close(r.long(), 5.0)
+    assert close3(r.at(0.0).at, a())
+    assert close3(r.at(2.0).at, b())
+    assert close3(r.at(5.0).at, c())
+}
+
+test "a closed route whose last point is the first again: the doubled point counts once" {
+    let r = route([a(), b(), c(), a()], true)
+    let s = looped()
+    assert close(r.long(), s.long())
+    assert close3(r.at(0.0).at, s.at(0.0).at)
+    assert close3(r.at(2.0).at, s.at(2.0).at)
+    assert close3(r.at(r.long() - 0.1).at, s.at(s.long() - 0.1).at)
+}
+
+test "a point that is no real place is left out" {
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    let inf = vec3(0.0, std.f32.INFINITY, 0.0)
+    let r = route([bad, a(), inf, b(), vec3(0.0, 0.0, std.f32.NAN), c()])
+    assert close(r.long(), 5.0)
+    assert close3(r.at(0.0).at, a()) && close3(r.at(2.0).at, b()) && close3(r.at(5.0).at, c())
+}
+
+test "one point, or all the same: long is 0, at is that point, way is nothing" {
+    let one = route([b()])
+    assert one.long() == 0.0
+    assert one.at(0.0).at == b() && one.at(0.0).way == Vec3 {}
+    assert one.at(3.0).at == b() && one.at(-1.0).way == Vec3 {}
+    let same = route([b(), b(), b()], true)
+    assert same.long() == 0.0 && same.at(1.0).at == b() && same.at(1.0).way == Vec3 {}
+}
+
+test "no points: long is 0, at is nothing" {
+    let r = route([])
+    assert r.long() == 0.0
+    assert r.at(0.0).at == Vec3 {} && r.at(0.0).way == Vec3 {}
+    assert r.at(4.0).at == Vec3 {} && r.at(std.f32.NAN).way == Vec3 {}
+    let closed = route([], true)
+    assert closed.long() == 0.0 && closed.at(-1.0).at == Vec3 {}
+}
+
+test "far that is NaN or infinite is as 0" {
+    let r = open()
+    let zero = r.at(0.0)
+    assert close3(r.at(std.f32.NAN).at, zero.at) && close3(r.at(std.f32.NAN).way, zero.way)
+    assert close3(r.at(std.f32.INFINITY).at, zero.at) && close3(r.at(-std.f32.INFINITY).at, zero.at)
+}
+
+test "200 places the same way apart: along one piece it is always as far" {
+    let r = uneven()
+    assert close(r.long(), 8.3)
+    let n = 200u64
+    let step = r.long() / (n - 1).to_f32()
+    for i in 1..n {
+        let from = (i - 1).to_f32() * step
+        let to = i.to_f32() * step
+        if piece_of(from) != piece_of(to) { continue }
+        let d = r.at(from).at.far_from(r.at(to).at)
+        assert close(d, step)
+    }
+}
+
+test "closed: at(far) and at(far + long) give the same place" {
+    let r = looped()
+    let long = r.long()
+    for k in 0..12u64 {
+        let far = k.to_f32() * 0.7
+        assert close3(r.at(far).at, r.at(far + long).at)
+        assert close3(r.at(far).way, r.at(far + long).way)
+        assert close3(r.at(far + long * 3.0).at, r.at(far).at)
+    }
+}
