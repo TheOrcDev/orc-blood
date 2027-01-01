@@ -142,6 +142,14 @@ pub struct Beams {
     pub reach: f32 = 30.0
 }
 
+/// World-space corners and the place where the reflection picture was taken.
+@derive(Copy, Eq, Show)
+pub struct ReflectionRoom {
+    pub low: Vec3
+    pub high: Vec3
+    pub at: Vec3
+}
+
 /// What smooth metal and glass mirror: a picture of all round from `.reflection(..)` in `about`, in place of the sky and the ground.
 /// For inside, where they would mirror a sky that isn't there.
 @derive(Copy, Eq, Show)
@@ -154,6 +162,8 @@ pub struct Reflect {
     pub bright: f32 = 1.0
     /// Turns it round, radians: positive to the left, as a yaw.
     pub yaw: f32 = 0.0
+    /// Fit the picture to these walls. Without them the view is far away.
+    pub room: Option<ReflectionRoom> = .None
 }
 
 @derive(Copy, Eq, Show)

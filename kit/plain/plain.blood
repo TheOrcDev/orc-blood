@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 2224
+priv const FRAME_BYTES: u64 = 2272
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -150,6 +150,8 @@ struct Painter {
     /// The same for sunlight that water throws, and for the sea from below (pools.blood).
     caustics: str = NO_CAUSTICS
     below: str = NO_BELOW
+    /// The same for reflections that fit a room (reflections.blood).
+    walls: str = NO_ROOM
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
@@ -788,6 +790,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     }
     // Later rows and the copies for monitors have the same offsets in every game.
     if G.cones() { put_cones(mut frame, lit_by) } else { for _ in 0..128 { frame.push_u32_le(0) } }
+    if G.rooms() { put_room(mut frame, picture, around_floats[0], around_floats[6]) } else { for _ in 0..12 { frame.push_u32_le(0) } }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 

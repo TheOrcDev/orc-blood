@@ -41,10 +41,33 @@ test "a reflection picture loads through jobs, mixes only when chosen, and reset
     // painting with the loaded map binds the new group and makes no broken commands
     let _ = painted(mut p, q, 640, 360)
     assert p.wrong.is_empty()
+    let room = kit.ReflectionRoom { low: kit.vec3(-4.0, 0.0, -5.0), high: kit.vec3(4.0, 3.0, 5.0), at: kit.vec3(0.0, 1.5, 0.0) }
+    q.camera.at = kit.vec3(1.0, 1.5, 2.0)
+    q.reflect = .Some(kit.Reflect { room: .Some(room) })
+    let found = false
+    for c in painted(mut p, q, 640, 360) {
+        if c.code == 3 && c.words[0] == FRAME {
+            let at = c.words.len() - 12
+            assert std.f32.from_bits(c.words[at]) == -5.0 && std.f32.from_bits(c.words[at + 3]) == 1.0
+            assert std.f32.from_bits(c.words[at + 7]) > 0.0
+            assert std.f32.from_bits(c.words[at + 6]) == 3.0 && std.f32.from_bits(c.words[at + 8]) == -1.0
+            found = true
+        }
+    }
+    assert found && p.wrong.is_empty()
     // switching back to None returns cleanly to the sky group
     q.reflect = .None
     let (g3, f3) = p.reflection_of(q)
     assert g3 == REFLECT_GROUPS && f3[0] == 0.0
+    for c in painted(mut p, q, 640, 360) {
+        if c.code == 3 && c.words[0] == FRAME { assert c.words[c.words.len() - 9] == 0 }
+    }
+    for bad in [kit.ReflectionRoom { at: room.low, ..room }, kit.ReflectionRoom { low: room.high, ..room },
+        kit.ReflectionRoom { high: kit.vec3(std.f32.NAN, 3.0, 5.0), ..room }] {
+        q.reflect = .Some(kit.Reflect { room: .Some(bad) })
+        p.wrong = ""
+        assert p.reflection_of(q).0 == REFLECT_GROUPS && p.wrong.contains("reflect.room")
+    }
 }
 
 test "missing, corrupt, wrong-aspect, out-of-range and too-many reflection maps are reported" {
@@ -166,7 +189,7 @@ test "a 2:1 reflection picture whose odd height loses one row when halved is acc
         p.reflection_came(0, true, gray_png(w, h), 0)
         let decoded = texture.run_job(p.jobs[0])
         assert p.picture(decoded) && p.wrong.is_empty()
-        let .Some((_, rw, rh, _)) = p.reflections.pictures[0] else { assert false ; return }
+        let .Some((_, rw, rh, _, _)) = p.reflections.pictures[0] else { assert false ; return }
         assert rw == ew && rh == eh
     }
     // a non-2:1 picture is still refused
