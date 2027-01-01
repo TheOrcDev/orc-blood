@@ -70,6 +70,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
 | `rail.blood` | Ladders, ropes and wires | `kit.Rail`, `kit.RailKind`, `kit.RailRider`, `kit.ladder`, `kit.rope`, `kit.rappel`, `kit.traverse_rail`, `kit.zipline`, `kit.rail_rider()`, `rider.grab_nearest`, `rider.active()`, `rider.rail_index()`, `rider.step`, `rider.release()` |
+| `route.blood` | A line of points, in metres, at an even speed | `kit.route([a, b, c], true)`, `g.round.long()`, `g.round.at(g.far)`. A platform people stand on moves its solid in `step`. |
 | `status.blood` | Timed effects | `kit.Statuses`, `kit.statuses()`, `fx.apply(kit.Effect { tag: 1, left: 60 })`, `fx.step()`, `fx.save("fx", mut s)`, `fx.load("fx", saved, 16, 600, 5.0)` |
 | `skills.blood` | Skill and perk trees | `kit.SkillTree`, `kit.skill_tree(nodes)`, `tree.grant`, `tree.unlock`, `tree.rank`, `tree.refund`, `tree.reset_all`, `tree.save("tree", mut s)`, `tree.load("tree", saved, 99)` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
