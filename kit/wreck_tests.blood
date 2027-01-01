@@ -662,3 +662,24 @@ test "a thing that somebody described without any pieces comes loose whole, and 
     p.wreck(w)
     assert p.things.len() == 1 && p.things[0].at.is_finite()
 }
+test "a blow through a loose strip of wood breaks what is behind it where the hammer is, not in the middle of the board" {
+    let tried: u32 = 0
+    for k in 0..12u32 {
+        let w = wreck(100)
+        let t = put(mut w, door(), Vec3 {}, Turn {}, .Within(vec3(-0.41, -1.1, -0.1), vec3(-0.36, 2.1, 0.1)))
+        let at = vec3(-0.15 + 0.1 * (k % 4).to_f32(), 0.6 + 0.35 * (k / 4).to_f32(), 0.0)
+        let _ = w.strike(at, HERE, 60.0)
+        for _ in 0..3u32 { w.step() }
+        let first = w.things[t].shards[w.nearest(t, at)].part
+        if !w.heap.moves(first) { continue }
+        let before = w.news.len()
+        let .Some(hit) = w.strike(at, HERE, 60.0) else { continue }
+        for e in w.news.view_of()[before..] {
+            if e.what != .Break && e.what != .Crack { continue }
+            tried += 1
+            // no further than a hammer's head is long
+            assert e.at.minus(hit).length() <= 0.121
+        }
+    }
+    assert tried >= 2
+}
