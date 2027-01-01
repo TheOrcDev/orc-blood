@@ -67,7 +67,8 @@ pub fn Vec3.mix(a: Vec3, b: Vec3, k: f32) -> Vec3 { a.plus(b.minus(a).times(k)) 
 /// No longer than `most`.
 pub fn Vec3.at_most(a: Vec3, most: f32) -> Vec3 {
     let l = a.length()
-    if l > most { a.times(most / l) } else { a }
+    // nothing stays nothing, also for a `most` below 0
+    if l > most && l > 0.0 { a.times(most / l) } else { a }
 }
 /// Moves towards `b`, by `most` metres and never past it.
 pub fn Vec3.towards(a: Vec3, b: Vec3, most: f32) -> Vec3 { a.plus(b.minus(a).at_most(most)) }

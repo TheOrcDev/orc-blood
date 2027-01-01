@@ -241,3 +241,10 @@ test "snapping distinguishes half a step from the float just below it" {
     assert snap_yaw(0.5, 1.0) == 1.0
     assert vec3(below, 0.5, -0.5).snapped(vec3(1.0, 1.0, 1.0)) == UP
 }
+
+test "a length below nothing makes no place out of no numbers" {
+    for most in [-0.5f32, 0.0, std.f32.NAN] {
+        assert Vec3 {}.at_most(most) == Vec3 {}
+        assert AHEAD.towards(AHEAD, most) == AHEAD
+    }
+}

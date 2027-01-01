@@ -24,6 +24,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.HingeDoor`: a door whose `lock_hp` is endless (`std.f32.INFINITY`) can be saved, and is as endless afterwards. Before, the whole save was refused because of it.
 - `kit.Missile`: one that has hit stands still in the picture when the game goes on stepping it. Before, `seen_at` and `seen_turn` went to and fro between its last two places.
 - `kit.Shots`: `left()` holds at the largest number. Before, a shot as long as `std.u32.MAX` with another behind it stopped the game that asked.
+- `Vec3.at_most` and `towards` with a length below 0 leave nothing as nothing. Before, it became a place that is no number.
 
 ## 0.13.0 (2027-01-01)
 
