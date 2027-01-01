@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- `kit.SkillTree`: `excludes` holds both ways. Where node 3 has `excludes: [0]` and node 0 says nothing, a player who had 3 could still take 0. Now `can_unlock(0)` and `unlock(0)` are false then, as the other way round. Nothing to change where two nodes name each other, or where the pair was meant to shut each other out. Shall a player be able to have both, take the id out of `excludes`. A save that has both already keeps them, and they can be raised as before.
+
 ### New
 
 - `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
