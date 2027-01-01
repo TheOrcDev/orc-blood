@@ -80,6 +80,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
+- `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
 
 ## 0.12.0 (2027-01-01)
 
