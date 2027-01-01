@@ -155,7 +155,7 @@ struct Painter {
     caustics: str = NO_CAUSTICS
     below: str = NO_BELOW
     /// The same for reflections that fit a room (reflections.blood).
-    walls: str = NO_ROOM
+    room_text: str = NO_ROOM
     beam_room: BeamRoom = BeamRoom {}
     frame_bytes: u64 = FRAME_BYTES
     focus_size: (u32, u32)

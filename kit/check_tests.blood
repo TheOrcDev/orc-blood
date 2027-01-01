@@ -419,6 +419,22 @@ impl Game for Reading {
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
 }
+/// One part of the light in each run, by its seed, as a game keeps only its first complaint.
+struct Shining { part: u64 }
+impl Game for Shining {
+    fn about() -> About { about("shining").reflection("hall.png") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Shining { part: seed } }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) {
+        if g.part == 1 { p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), reach: 5.0, bright: 1.0, casts: true, size: 0.3 }) }
+        if g.part == 2 { p.pool(Liquid { at: UP }) }
+        if g.part == 3 { p.reflect = .Some(Reflect { room: .Some(ReflectionRoom { low: vec3(-1.0, -1.0, -1.0), high: vec3(1.0, 1.0, 1.0), at: Vec3 {} }) }) }
+    }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
 /// Something burns, and nobody has said that anything may.
 struct Burning {}
 impl Game for Burning {
@@ -464,6 +480,17 @@ impl Game for Saying {
     fn state(g: Self) -> State { .Playing }
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
+}
+test "soft shadows, pools and rooms each tell the line to write" {
+    for (part, word) in [(1u64, "soft_shadows"), (2, "pools"), (3, "rooms")] {
+        let r = run<Shining>(part, 1)
+        let p = r.picture(1.0)
+        assert r.problem().contains("fn $word() -> bool { true }") && p.pools.is_empty() && !p.has_room()
+    }
+    // and nothing is said where nothing of it is used
+    let r = run<Shining>(4, 1)
+    let _ = r.picture(1.0)
+    assert r.problem().is_empty()
 }
 test "a part that the game doesn't say it uses is left out and told, and stays when it says so" {
     let r = run<Silent>(1, 1)
