@@ -491,10 +491,37 @@ test('an arm that was measured before is never vouched for', async () => {
   assert.equal((await act(told, 'go 0,-4')).missed, null);
   assert.ok(off(told, [0, -4]) <= 0.7, `it stands at ${told.real()}`);
 });
+test('where one is going to stand is not where one stands: what moves only in a wait that is taken back', async () => {
+  // a platform that sets off a moment after one has come to rest on it, early, late, and far
+  for (const [from, far] of [[40, 1.6], [40, -1.6], [45, 1.6], [50, 1], [60, 1.6], [70, 0.5], [90, 2]]) {
+    const game = () => passage({ me: false, back: 2, carried: (n) => -far * Math.max(0, Math.min(1, (n - from) / 10)) }), s = game(), { missed, done } = await act(s, 'go 0,-4'), again = game();
+    assert.equal(missed, null, `from ${from}, ${far} m`);
+    assert.ok(Math.abs(s.real()[2] + 4) <= 0.7, `from ${from}, ${far} m: it stands at ${s.real()}`);
+    // and who plays the same lines stands in the same place
+    for (const l of done) await again.line(l);
+    assert.ok(Math.hypot(again.real()[0] - s.real()[0], again.real()[2] - s.real()[2]) < 0.01, `played again it stands at ${again.real()}, and not at ${s.real()}`);
+  }
+  // one that never rests: it may say that it can't tell, but never that one is there when one isn't
+  for (const pace of [0.01, 0.03, 0.06]) {
+    const s = passage({ me: false, back: 2, carried: (n) => pace * n }), { missed } = await act(s, 'go 0,-4');
+    if (!missed) assert.ok(Math.abs(s.real()[2] + 4) <= 1, `carried off at ${pace}, it stands at ${s.real()}`);
+  }
+});
 test('what was measured in a try is taken back with it', async () => {
   // one can't go ahead at all, and only the tries last until the view goes wild: where one stands is known, and how far it is
   const s = passage({ me: false, back: 2, slow: () => 0, beside: (way) => (s.g.steps >= 100 ? 1.5 * Math.sin(way * 3.7 + 1) : 0) }), { missed } = await act(s, 'go 0,-4');
   assert.match(missed, /^stopped 4 m before it: something stands in the way/);
+});
+test('no distance is told from a place that was not measured where one stands', async () => {
+  const told = async (s, goal) => { const { missed } = await act(s, `go ${goal}`), far = Math.hypot(s.real()[0] - goal[0], s.real()[2] - goal[1]); assert.ok(Math.abs(Number(/^stopped ([\d.]+) m/.exec(missed)?.[1]) - far) < 0.3, `${missed}, and it is ${far}`); };
+  // the camera was in the head when one set out, and has gone back since
+  await told(passage({ me: false, back: (_, h) => (h.z < -1 ? 1 : 0.1), slow: (n) => (n < 30 ? 1 : 0) }), [0, -4]);
+  // the camera stays as far to the side as before when it's pushed nearer, and each way by another length
+  await told(passage({ me: false, back: (way) => (way < 0 ? 0.4 - way / 60 : 2), beside: () => -0.6, slow: (n) => (n < 28 ? 1 : 0), glides: 0.93 }), [-1.96, -3.85]);
+  // the game says only for a while where one stands, and that while is over, or has not come
+  const s = passage({ me: false, back: (_, h) => (h.z < -0.78 ? 2 : 3.6), slow: (n) => (n < 50 ? 1 : 0), glides: 0.93 }), by = s.me, me = () => (s.g.steps >= 54 && s.g.steps < 104 ? s.real() : undefined);
+  s.g.senses = () => ({ me: me(), things: [] }); s.me = () => ({ ...by(), at: me() ?? by().eye });
+  await told(s, [-1.08, -5.72]);
 });
 test('a try that gets there counts before one that only gets nearer', async () => {
   const s = passage({ slow: (n, { way }) => (Math.abs(way) > 5 || n < 40 || n >= 61 ? 0 : 0.15) }), { missed } = await act(s, 'go 0,-0.8');

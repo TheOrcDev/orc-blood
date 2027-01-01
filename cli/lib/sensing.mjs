@@ -224,7 +224,7 @@ export function middleOf([a, b, c]) {
   const p = [0, 1].map((i) => A.on[i] - B.on[i]), q = [0, 1].map((i) => B.right[i] - A.right[i]), d = [b.eye[0] - a.eye[0], b.eye[2] - a.eye[2]], by = p[0] * q[1] - p[1] * q[0];
   if (Math.abs(by) < 0.02) return null;
   const back = (d[0] * q[1] - d[1] * q[0]) / by, side = (p[0] * d[1] - p[1] * d[0]) / by, from = ({ eye, way }) => standing(eye, way, { back, side }), at = from(a), other = from(c);
-  return back > 0.3 && Math.hypot(at[0] - other[0], at[2] - other[2]) < 0.1 + 0.02 * back ? { at, back, side } : null;
+  return back > -0.05 && Math.hypot(back, side) > 0.3 && Math.hypot(at[0] - other[0], at[2] - other[2]) < 0.03 + 0.005 * back ? { at, back, side } : null;
 }
 /** In how many directions these looks really go: a view that got to its stop looks the same way again, and that tells nothing new. */
 const directions = (looks) => looks.reduce((l, { way }) => (l.some((w) => Math.abs(wrap(w - way)) < 5) ? l : [...l, way]), []).length;
@@ -257,6 +257,27 @@ export function crossing(looks) {
     for (const [fine, loose] of [[0.2, 0.15], [0.04, 0.03], [0.01, 0]]) { const mid = one.by; one = null; for (let k = -4; k <= 4; k++) { const o = ask(mid + k * fine, loose); if (o) one = better(o, one); } if (!one) break; }
     if (one) best = better(one, best);
   }
+  // the other kind of camera: pushed nearer it stays as far to the side as before. Then all lines pass who plays at the same distance
+  const plain = lines(0), beside = (l, { at, by }) => Math.abs(l.n[0] * (at[0] - l.x) + l.n[1] * (at[1] - l.z) - by);
+  const round = (l) => {
+    // least squares for the place and that distance: three equations
+    const m = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+    for (const { x, z, n } of l) { const v = [n[0], n[1], -1], d = n[0] * x + n[1] * z; for (let i = 0; i < 3; i++) { for (let k = 0; k < 3; k++) m[i][k] += v[i] * v[k]; m[i][3] += v[i] * d; } }
+    const det = (a, b, c) => m[0][a] * (m[1][b] * m[2][c] - m[1][c] * m[2][b]) - m[0][b] * (m[1][a] * m[2][c] - m[1][c] * m[2][a]) + m[0][c] * (m[1][a] * m[2][b] - m[1][b] * m[2][a]), all = det(0, 1, 2);
+    return Math.abs(all) < 0.01 ? null : { at: [det(3, 1, 2) / all, det(0, 3, 2) / all], by: det(0, 1, 3) / all };
+  };
+  let other = null;
+  for (let i = 0; i < plain.length; i++) for (let j = i + 1; j < plain.length; j++) for (let k = j + 1; k < plain.length; k++) {
+    let one = round([plain[i], plain[j], plain[k]]);
+    let mine = one && plain.filter((l) => beside(l, one) < 0.08 && ahead(l, one.at));
+    if (!mine || directions(mine) < 6 || !(one = round(mine))) continue;
+    mine = plain.filter((l) => beside(l, one) < 0.04 && ahead(l, one.at));
+    const many = directions(mine);
+    if (many >= 6) other = better({ at: one.at, many, worst: Math.max(...mine.map((l) => beside(l, one))) }, other);
+  }
+  // both are possible and say different places: then nobody knows
+  if (best && other && best.many === other.many && Math.hypot(best.at[0] - other.at[0], best.at[1] - other.at[1]) > 0.2) return null;
+  best = other && (!best || other.many > best.many) ? other : best;
   if (!best) return null;
   const { eye, way } = looks[0], r = way * Math.PI / 180, x = best.at[0] - eye[0], z = best.at[1] - eye[2];
   return { at: [best.at[0], eye[1], best.at[1]], back: x * Math.sin(r) - z * Math.cos(r), side: -(x * Math.cos(r) + z * Math.sin(r)) };
@@ -531,7 +552,21 @@ export async function act(s, text) {
   const measure = async () => {
     if (says()) { ring = null; blind = false; return; }
     const kept = s.keep(), looks = [];
-    const from = async (...turns) => { for (const turn of turns) { if (turn) await s.line(`wait 10 look ${turn} 0`, { watch: 0 }); await quiet(); const m = s.me(); looks.push({ eye: m.eye, way: m.on }); s.back(kept); } };
+    // all of them as long as the longest: what sets off between two looks would else pass for a part of the turn
+    const look = async (turn, least = 0) => {
+      const from = s.g.steps, spent = () => s.g.steps - from;
+      await s.line(`wait 10 look ${turn} 0`, { watch: 0 });
+      await quiet();
+      if (spent() < least) await s.line(`wait ${least - spent()}`, { watch: 0 });
+      const m = s.me(), seen = { eye: m.eye, way: m.on, turn, spent: spent() };
+      s.back(kept);
+      return seen;
+    };
+    const from = async (...turns) => {
+      for (const turn of turns) looks.push(await look(turn));
+      const most = Math.max(...looks.map((l) => l.spent));
+      for (const [n, l] of looks.entries()) if (l.spent < most) looks[n] = await look(l.turn, most);
+    };
     await from(0, 40, -40);
     let found = middleOf(looks);
     // a camera that hardly moves is in the head of who plays, or a wall has pushed it there. After a view that went round them this has to be shown, too
@@ -548,22 +583,32 @@ export async function act(s, text) {
     if (from === sureAt) return;      // nothing was played since
     if (!ring || says()) await measure();
     if (ring || blind) {
-      await quiet();
+      // measuring plays a little of what comes and takes it back. So one stands where the view is now, and not where it was seen then. If it isn't the same place,
+      // something has set off in between: that gets its time, too, and is measured again
+      for (let n = 0; n < 4; n++) {
+        await quiet();
+        await measure();
+        if (blind || !ring) { if (!ring && !blind) break; continue; }
+        const m = s.me(), at = standing(m.eye, m.on, ring), moved = Math.hypot(at[0] - ring.at[0], at[2] - ring.at[2]);
+        ring = { ...ring, at, step: s.g.steps };
+        if (moved < 0.1) break;
+        blind = true;
+      }
       if (s.g.steps > from) done.push(`wait ${s.g.steps - from}`);
-      await measure();
     }
     sureAt = blind ? -1 : s.g.steps;
   };
   /** A view that follows lags behind while one walks. So it gets the time to come, and that is taken back, too. */
   const catchUp = async () => {
-    if (!ring && !blind) return;
-    const kept = s.keep();
+    if (says() || !ring && !blind) return;
+    const kept = keep();
     await quiet();
     // measured each time, for a wall may push the camera nearer now. Where that can't be done: as far from the camera as before, to walk on by
     await measure();
-    const m = s.me(), at = ring && (blind ? standing(m.eye, m.on, ring) : ring.at);
-    s.back(kept);
-    if (ring) ring = { ...ring, at, step: s.g.steps };
+    const m = s.me(), now = { ring: ring ?? kept.ring, blind, orbit }, at = says() ? m.at : ring && (blind ? standing(m.eye, m.on, ring) : ring.at);
+    back(kept);
+    ({ ring, blind, orbit } = now);
+    if (ring && at) ring = { ...ring, at, step: s.g.steps };
   };
   /** Where one stands: as the game says, by the view that goes round one, or where the eyes are. */
   const stand = () => { const m = s.me(); return !ring || says() ? m.at : ring.step === s.g.steps ? ring.at : standing(m.eye, m.on, ring); };
@@ -597,7 +642,12 @@ export async function act(s, text) {
         continue;
       }
       sure = false;
-      if (s.g.steps - began > 90 * STEPS) return blind ? UNKNOWN : `after 90 s it is still ${r1(far(t))} m away`;
+      if (s.g.steps - began > 90 * STEPS) {
+        await settled();
+        if (blind) return UNKNOWN;
+        if (far(t) <= near) break;
+        return `after 90 s it is still ${r1(far(t))} m away`;
+      }
       const at = stand(), turn = wrap(heading([t.at[0] - at[0], 0, t.at[2] - at[2]]) - s.me().on), before = far(t), n = Math.max(6, Math.min(30, Math.round((before - near) / pace * STEPS)));
       const step = `hold ${ahead} ${n}${Math.abs(turn) > 0.5 ? ` look ${r3(turn)} 0` : ''}`, kept = keep();
       await s.line(step, { watch: 0 });
@@ -610,8 +660,9 @@ export async function act(s, text) {
       top = Math.max(top, speed);
       if (enough || speed > pace) pace = Math.max(0.5, speed, pace / 2);
       if (enough) { rested = false; done.push(step); if (done.length % 3 === 0) fresh.push(...(await s.look()).fresh); continue; }
-      // who still glides on from the step before gets nowhere near with a short one: first they come to rest
-      if (ring && !rested) { back(kept); rested = true; await settled(); continue; }
+      // who still glides on from the step before gets nowhere near with a short one: first they come to rest. And no distance is told from a place that wasn't measured
+      // here: a camera that was in the head when one set out may have gone back since
+      if (!rested) { back(kept); rested = true; if (!says()) { await settled(); continue; } }
       // Something stands in the way, or one was held up, as by a blow. Which way brings one nearest: straight on again, or round it? Each is tried for a second and
       // a half and taken back; near to it also for no longer than the way that is left, or each would lead past it.
       let best = null;
