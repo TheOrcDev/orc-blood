@@ -46,6 +46,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `cloth.blood` | Ropes, sheets and swings | `kit.Rope`, `kit.loose_rope(from, to, links)`, `r.carry(by)`, `r.pin`, `r.unpin`, `r.impulse`, `r.step`, `r.points()`, `r.sample(t)`, `kit.tether_constrain(anchor, length, at, speed)`, `kit.Cloth`, `kit.cloth(origin, right, down, cols, rows)`, `c.carry(by)`, `c.pin`, `c.unpin`, `c.pin_top()`, `c.pin_left()`, `c.step`, `c.to_mesh()` |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
+| `spacing.blood` | Places at even distances along the way | `kit.spacing(0.5)`, `g.dust.step(g.cart.at)`, `g.dust.jump_to(at)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
 | `season.blood` | Leaves that come down from trees, and those that lie under them | `p.leaves_fall(..)`, `p.leaves_lie(..)`, `kit.falling(g.season)` |
@@ -342,6 +343,14 @@ if g.tracks.seen_by(g.guard_eyes, g.guard_at, g.guard_yaw, g.level) is .Some(mar
 ```
 
 Draw `g.tracks.marks()` oldest first. `strength` fades both with age and with each stamp of the coat. After four stamps the ground tag returns. `clear()` wipes the prints and the coat.
+
+A mark every half metre, however fast the cart goes:
+
+```blood
+for at in g.dust.step(g.cart.at) { let _ = g.marks.stamp(at, g.cart.velocity, DUST, false) }
+```
+
+Hand in the same place while it rests, or trembling adds up. After a jump, `g.dust.jump_to(g.cart.at)`. Dust with `Picture.burst`: keep place and step in a list, and draw each by its age.
 
 ## Finding a way
 
