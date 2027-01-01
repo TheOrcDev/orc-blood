@@ -1,4 +1,4 @@
-// Shared helpers visual checks: Sea.foam 0/1/2 (with default == 1.0) and Words.key overrun checks across all 9 corners.
+// Shared helpers visual checks: Sea.foam 0/1/2 (with default == 1.0), Sea.surf and Words.key overrun checks across all 9 corners.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,6 +15,7 @@ pub struct Play { mode: u64 = 0 }
 impl kit.Game for Play {
     fn about() -> kit.About { kit.about("Helpers Probe") }
     fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn pools() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Play { mode: seed } }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
     fn draw(g: Self, mut p: kit.Picture) {
@@ -31,8 +32,10 @@ impl kit.Game for Play {
             1 => .Some(kit.Sea { level: 0.0, waves: 0.4, clear: 2.0 })
             2 => .Some(kit.Sea { level: 0.0, waves: 0.4, clear: 2.0, foam: 1.0 })
             3 => .Some(kit.Sea { level: 0.0, waves: 0.4, clear: 2.0, foam: 0.0 })
+            5 | 6 => .Some(kit.Sea { level: 0.0, waves: 0.4, clear: 2.0, surf: 0.3 })
             _ => .Some(kit.Sea { level: 0.0, waves: 0.4, clear: 2.0, foam: 2.0 })
         }
+        if g.mode == 6 { p.time = 3.5 }
         p.words.key(.TopLeft, 3.0, 3.0, 4.0, "Q")
         p.words.key(.Top, 0.0, 3.0, 4.0, "Space")
         p.words.key(.TopRight, 3.0, 3.0, 4.0, "Esc")
@@ -73,6 +76,10 @@ impl kit.Game for Play {
       assert.ok(defPng.equals(onePng), 'default Sea {} must match Sea { foam: 1.0 } pixel-for-pixel');
       assert.ok((await stage.differ(zeroPng, onePng)) > 0, 'foam 0.0 must visibly differ from foam 1.0');
       assert.ok((await stage.differ(onePng, twoPng)) > 0, 'foam 2.0 must visibly differ from foam 1.0');
+      const surfPng = await render(5), laterPng = await render(6);
+      assert.ok((await stage.differ(onePng, surfPng)) > 0, 'waves on the beach must be seen');
+      assert.ok((await stage.differ(surfPng, laterPng)) > 0, 'and they must move');
+      assert.ok((await render(1)).equals(defPng), 'after them a sea without waves on the beach is the same as before, pixel for pixel');
     } finally { await stage.close(); }
   } finally {
     throwAway(at);

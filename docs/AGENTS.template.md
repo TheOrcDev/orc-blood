@@ -22,6 +22,7 @@ orc sense [win] [--at 6s] [--map] [--find NAME]  # in words, without a browser: 
 orc sense walk --do "look round" --do "go birch" --do "open cellar door"  # goes on with the player's own keys, says what changed, and writes it down as plays/walk.play
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
+orc crack NAME --as clay                 # the pieces of a thing that can break, from assets/NAME.glb; engine/kit/README.md, "Things that break"
 orc make NAME [--draft]                  # models/NAME.blood, a shape as formulas -> assets/NAME.glb, and orc model on it; never on a stranger's game; engine/docs/models.md
 orc move NAME --onto FILE.glb            # models/NAME.blood onto an existing FILE.glb, rigged or still -> assets/NAME.glb, never overwrites FILE.glb; never on a stranger's game
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/

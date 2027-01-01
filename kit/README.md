@@ -33,16 +33,23 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `senses.blood` | What things say of themselves to `orc sense`: name, state, what one can do | `kit.Senses`, `kit.Sensed`, `kit.sensed("cellar door", at, high)`, `.is_now("closed")`, `.can("open", USE, 1.5)` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `stance.blood` | Crouch, crawl and squeeze through gaps | `kit.Posture`, `kit.Stance`, `kit.stance()`, `stance.fits`, `stance.fits_on`, `stance.step`, `stance.step_on`, `stance.eye_high()` |
+| `boat.blood` | Boats and rafts that float, drive, drift and slide along rocks | `kit.Boat`, `kit.boat(at, yaw, radius)`, `raft.length = 4.0`, `raft.step(throttle, steer, water_level, current, rocks)`, `raft.step_on(throttle, steer, water_level, current, rocks, hills)`, `raft.seen_at(p.between)`, `raft.seen_turn(p.between)` |
 | `vehicle.blood` | Driving on roads and hills | `kit.Vehicle`, `kit.VehicleHit`, `kit.vehicle(at, size)`, `car.step`, `car.step_on`, `car.body()`, `car.wheels()`, `car.seen_at`, `car.seen_turn` |
+| `mount.blood` | A gun on a stand, or the upper body of a walking machine: aim within an arc, turn only so fast, kick | `kit.Mount`, `kit.mount(at, base_yaw, yaw_limit, min_tilt, max_tilt)`, `gun.step(i.now.look_x, i.now.look_y)`, `gun.aim_ray(0.9)`, `gun.kick(0.025, 0.008)`, `gun.follow_base(hips, legs_yaw)`, `gun.step_to(hero.at)`, `gun.world_yaw()`, `gun.seen_at(p.between)`, `gun.seen_turn(p.between)`, `gun.seen_camera(eye, 60.0, p.between)` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
+| `flight.blood` | Bursts in the air, a jet with fuel, a parachute, a wingsuit and a drone | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()`, `kit.Glider`, `kit.parachute()`, `kit.wingsuit()`, `wings.step(mut hero, steer, pull, wind, level)`, `wings.step_on`, `wings.seen_turn(between)`, `kit.Drone`, `kit.drone(at)`, `eye.step(right, ahead, rise, look_x, look_y, level)`, `eye.step_on`, `eye.camera(between, 60.0)`, `eye.out_of_range` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
+| `wreck.blood` | Things that crack and break where they are struck: clay, glass, stone, wood | `let w = kit.wreck(200)`, `let vases = w.kind(vase_bits(), .File(0))`, `w.stand(vases, at, kit.Turn {}, .Floor)`, `w.strike(at, way, 40.0)`, `w.step()`, `w.news`, `p.wreck(w)`; pieces from `orc crack` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
+| `fluid.blood` | Water, mud and streams as the rules see them | `kit.Fluid`, `kit.water_plane(0.0, current)`, `kit.water_pool(basin, surface_y)`, `kit.swamp_pool(pit, surface_y, 3.0)`, `kit.fluid_at(fluids, at)` |
+| `swim.blood` | Wade, swim, dive, climb out, sink in a bog | `kit.Swim`, `kit.swim()`, `swim.step(mut hero, want, rise, fluids, level)`, `swim.step_on(mut hero, want, rise, fluids, level, hills)`, `swim.pace()`, `swim.leap(mut hero, 0.6)` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
+| `shoulder_camera.blood` | A camera with weight over the shoulder: late, breathing, kicked by heavy blows | `kit.ShoulderCamera`, `kit.shoulder_camera(hero.at, level)`, `eye.side = -0.6`, `eye.heavy = 0.8`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)`, `eye.struck(giant.at, 1.0)`, `eye.jump_to(feet, level)`, `eye.seen(p.between, p.calm)` |
 | `dead_zone.blood` | A box in which its target moves without being followed | `kit.dead_zone(hero.at, 2.0, 1.5)`, `g.calm.step(hero.at, kit.RIGHT, kit.UP, [])`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
@@ -326,6 +333,79 @@ if !riding { hero.step(wish, jump, held, level) }
 
 Positive input climbs or moves towards the far end. A zipline always runs downhill. The rider moves into place over several steps and lets go if a wall blocks the way. On a rope set its `normal` to the way the rider faces before calling `step` to jump off. The rider checks the way along the rail and across the ladder top.
 
+## Packs for flying
+
+Keep `boost: kit.boost_pack(2)` for two bursts in the air and `pack: kit.jetpack(3.5)` for 3.5 seconds of thrust. Call them right after the hero's step, with the same `want`. They only change the speed, so the hero meets walls, roofs and the ground as always.
+
+```blood
+g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), g.level)
+if g.boost.step(mut g.hero, i.pressed(JUMP), want) { s.play(.Jump, kit.How {}) }
+if g.pack.step(mut g.hero, i.holds(BOOST), want) { s.hold(.Wind, kit.How { loud: 0.6 }) }
+```
+
+- The jump and the burst may share a key. The press that makes the hero jump makes no burst. Landing fills the charges up again.
+- A burst lifts by the same height at any moment of the way up: 1.7 m with the usual numbers. A jump and two bursts reach 4.7 m at most, however quickly one presses. So you know which ledges are out of reach.
+- For a dash set `g.boost.up_speed = 2.0` and `g.boost.forward_speed = 16.0`.
+- To hover set `g.pack.max_rise = 0.0`; 8.5 rises again.
+- Fuel comes back on the ground. `g.pack.air_refill = true` fills it in the air too, and short puffs may then keep the hero up for ever. After running dry the jet starts again with 35%.
+- While the hero holds on to a ladder or a ledge, leave both steps out.
+- Draw the flame while `g.pack.thrusting`, and the fuel with `p.words.bar` and `g.pack.fuel.share()`.
+
+## Parachutes and wingsuits
+
+Keep a `kit.Glider` and whether it is open. While it is open, its step takes the place of the hero's. `kit.parachute()` is slow and ends any fall within some two metres. `kit.wingsuit()` is fast and needs about 15 metres of falling before it carries.
+
+```blood
+if g.gliding {
+    g.wings.step(mut g.hero, i.axis(LEFT, RIGHT), i.axis(AHEAD, BACK), wind, g.level)
+    g.eye.yaw = kit.turn_towards(g.eye.yaw, g.wings.yaw, 0.03)
+    if g.hero.on_ground() { g.gliding = false }
+} else {
+    g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), g.level)
+    if i.pressed(JUMP) && !g.hero.on_ground() && !g.hero.steer.jumped {
+        g.wings = kit.wingsuit()
+        g.wings.yaw = g.eye.yaw
+        g.gliding = true
+    }
+}
+```
+
+- The fourth number is the nose: 1 pulls it up, -1 dives. Here the key for back pulls, as in an aeroplane. `i.axis(BACK, AHEAD)` turns that round.
+- With hands off it flies at `cruise` and sinks by `sink`. A wingsuit gets five metres ahead for each metre down, a parachute two and a half. Place the rings and the landing by that.
+- A dive makes it fast, and a pull turns the speed into height again, but never into more than it gave. Only a `wind` that blows upwards lifts it for good.
+- Too slow, or in a tight turn, the wings carry less and it drops. A parachute doesn't. A pull in the last half second before the ground makes its landing soft.
+- How hard it landed, say by `g.hero.steer.velocity` from before the step.
+- Draw the body with `turn: g.wings.seen_turn(p.between)`: along its nose and tipped into the turn.
+- Over a mesh or a heightfield use `g.wings.step_on(.., g.level, hills)`.
+
+## A drone for looking around
+
+`kit.drone(at)` is a small flying eye. It goes every way, stops when nobody steers, slides along walls and stays within `max_range` of its `origin`. Steer it instead of the hero, and let the hero's own step go on with no wish, so that a lift still carries them.
+
+```blood
+if i.pressed(DRONE) {
+    g.piloting = !g.piloting
+    if g.piloting {
+        // up from the hero's middle, so that it stops below a low roof
+        let up = kit.slide(g.hero.at.plus(kit.UP.times(0.4)), 0.25, kit.UP.times(1.6), kit.Vec3 {}, g.level)
+        g.scout = kit.drone(up.middle)
+        g.scout.yaw = g.eye.yaw
+    }
+}
+if g.piloting {
+    g.hero.step(kit.Vec3 {}, false, false, g.level)
+    g.scout.origin = g.hero.at
+    g.scout.step(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), i.axis(DOWN, UP), i.now.look_x, i.now.look_y, g.level)
+}
+// in `draw`:
+if g.piloting { p.camera = g.scout.camera(p.between, 60.0) }
+```
+
+- It flies where it looks. With `g.scout.level = true` ahead stays level, which is easier for somebody who looks down at a yard.
+- `g.scout.out_of_range` is true while the range holds it back: fade the picture, or say so. If the hero walks away from it, it follows at its own speed.
+- Whoever draws the drone between `prev_at` and `at` after its pilot let go of it keeps calling its `step`, with zeros. Otherwise it trembles between its last two places.
+- What it has seen is the game's business: `kit.can_see(g.scout.at, guard, g.level)` and `p.label`.
+
 ## Ropes and cloth
 
 Keep the rope or sheet in the game. A rope starts pinned at point 0. A sheet starts loose. Its shape changes in play, so say that in `impl kit.Game` and reserve mesh 0 for the flag.
@@ -495,6 +575,69 @@ if ledge.active() {
 
 Use `grip_at` for the hands and face away from `wall_normal`. The feet ease into place after a catch. A rim that moves or vanishes is let go. Press forward to climb, or jump sideways or back to leave the rim.
 
+## Water, mud and swimming
+
+Say where the water is once in `start`, and keep a `kit.swim()` with the walker. `lake: kit.water_plane(0.0, kit.Vec3 {})` is everywhere below y = 0, as high as `kit.Sea { level: 0.0 }` draws it.
+
+```blood
+g.hero.steer.speed = 6.0 * g.swim.pace()
+if !g.swim.step(mut g.hero, want, i.axis(DIVE, JUMP), [g.lake], g.level) {
+    g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), g.level)
+}
+let _ = g.air.step(g.swim.underwater)
+if g.air.left <= 0.0 { g.hp -= 12.0 * kit.STEP }
+```
+
+Call it in every step, on land too. Up to the chest the walker wades and `step` is false. Deeper it floats and swims at up to 3.8 m/s. A `rise` of -1 dives, 1 comes up, and at 0 it drifts up by itself. `want` counts on the level only: to swim where one looks, give the height of that way as `rise`.
+
+At an edge or a jetty up to `climb` (0.6 m) above the water, swim towards it and hold up to get out. `swim.leap(mut g.hero, 0.6)` before `step` jumps out of open water. Who wades, stands on land or is in the air has nothing to push off from, and there it does nothing.
+
+- **Basins:** `kit.water_pool(basin, 1.2)` fills a solid up to y = 1.2. Change `surface_y` while the game runs to flood or drain it. The fluid doesn't hold anybody: walls and a floor are solids of the level.
+- **Streams:** `current` in metres a second carries whoever swims, not who wades.
+- **Bogs:** `kit.swamp_pool(pit, 0.0, 3.0)` holds from the first step on and pulls down at 3 / 11 m/s. Holding up alone does not help. Until the chest is under, one can still get out at the edge. For a struggle let each press give a `leap` of 0.3. It lifts by that much, and at its top the bog has hold again. So from 2 m deep four presses a second bring one up in 2 seconds and ten in 1.4, but never higher than one leap above the mud. Kicking alone gets nobody out: push towards the edge as well. A smaller leap makes it harder, and with `!g.swim.underwater` in the question the bog has won once the eyes are under.
+- **Heavier:** a `buoyancy` below the walker's gravity (24) sinks whoever doesn't swim.
+- **To draw them:** a `kit.Fluid` shows nothing. Draw a lake with `p.sea`, a basin, stream or bog with `p.pool`, as high as `surface_y` and with `flow: river.current`.
+- **For the eye and ear:** `splashed` and `splash_speed` for spray and sound, `depth` and `in_fluid` for the figure's clip, `climbed` for the jump out.
+- **For boats and floating things:** `kit.fluid_at(fluids, at)` gives the fluid at a place, with `surface_y` and `current`. Ask a little below what floats.
+
+As when walking, the body is a ball at the feet. In a tunnel under water the head needs room of its own, and after moving somebody elsewhere start with a fresh `kit.swim()`.
+
+## A camera with weight
+
+`kit.follow` stays behind the back. `kit.ShoulderCamera` looks over the shoulder, nearer, and it weighs something. It starts late when the hero runs, swings out a little when they stop, breathes as if held by hand, and a heavy blow kicks it. Good for one hero against something great; for a fast game or one seen from above take `kit.follow`.
+
+```blood
+let eye = kit.shoulder_camera(hero.at, level)                                // in `new`
+g.eye.step(g.hero.at, i.now.look_x, i.now.look_y, g.level)              // every step, after the hero
+if g.giant.lands { g.eye.struck(g.giant.at, 1.0) }                      // 0.3 a step of the giant, 1 its great blow
+p.camera = g.eye.seen(p.between, p.calm)                                // in `draw`
+```
+
+- Kick it only where something heavy lands. If every small hit does it, none feels heavy.
+- `heavy` goes from 0 to 1. The mouse turns it at once all the same. `side = -0.6` looks over the left shoulder, `breath = 0.0` holds it still. After changing `away`, `above` or `side` at the start call `jump_to`.
+- Walk by `g.eye.yaw`. Breath and kicks are only in the picture, so the way one really looks is `g.eye.seen(1.0, true)`: take its `ray_through(0.0, 0.0, 1.0)` for a shot at the middle of the picture.
+- With `kit.Impact`, which stops time, draw `g.eye.seen(g.hit.between(p), p.calm)`. Use either its shake or this kick for one blow, not both.
+- `p.calm` leaves out breath and kicks.
+
+## On the water
+
+`kit.boat(at, yaw, radius)` is a raft, `radius` half its width. A longer boat gets a `length` as well, and both its ends are round. The game says how high the water is where the boat is, and where it flows:
+
+```blood
+let hit = g.raft.step_on(i.axis(BACK, AHEAD), i.axis(LEFT, RIGHT), height, flow, g.rocks, g.banks)
+if hit > 1.5 { s.play(.Hit, kit.How {}) }
+```
+
+- `flow` is in metres a second, so a boat that only drifts goes exactly as fast as the water. Full speed through the water is `thrust / drag`.
+- Without triangles or heights for banks, `step` takes the solids alone.
+- It touches only what reaches the water: it goes over what lies deeper than a third of its radius, and under every bridge. Whoever sits in it needs a test of their own.
+- On a beach it runs up, slower and slower, and slides back where it is steeper than about 17 degrees. `hit` is small there: only what leads into the ground.
+- Where the water ends lower, as behind a waterfall, it falls. Where there is none it lies on the ground. With the throttle open it still creeps along at a walking pace, on the level or downhill. In a dry hollow it stays until the water is back.
+- Held from two sides, as between two closing gates, it doesn't follow the water up or down.
+- `bank` and `pitch` are only in the picture. A camera that turns with them rolls the horizon: take `seen_at` and the `yaw`.
+- With one end up a bank it is seen tipped, until the other end is down on the water or the ground, and `seen_at` is lower than `at`. So whatever is on the boat goes by `seen_at(1.0)` and `seen_turn(1.0)`, also a gun on its deck.
+- To stand on the deck, put `kit.block(g.raft.seen_at(1.0), size).turned(g.raft.seen_turn(1.0))` into the walker's list after the boat's step, and never into the boat's own.
+
 ## Driving
 
 Start with `let car = kit.vehicle(at, kit.vec3(1.9, 1.3, 4.2))`. The place is under the middle of the chassis. The size gives width, height and length in metres. Brake to a stop and keep braking to reverse. The handbrake lets the tyres slide. Grip affects braking and sideways slip. A lift carries a car up, but a moving deck does not carry it sideways. The suspension can climb a low kerb, up to about half a metre for this car. A lower car needs a lower kerb. To stop this car, make a barrier at least 0.6 m high.
@@ -505,6 +648,25 @@ if hit.bumped && hit.impact_speed > 6.0 { crashed = true }
 ```
 
 For a mesh or heightfield add it last with `car.step_on`. Use `car.wheels()` to lay tracks. Draw a model with its origin at the bottom, at `car.seen_at(p.between)` with `car.seen_turn(p.between)`.
+
+## At a gun
+
+```blood
+// in `start`: a stand 1.4 m high that looks ahead, 55 degrees to each side, and from -0.35 to 0.55 radians up
+gun: kit.mount(kit.vec3(0.0, 1.4, 0.0), 0.0, kit.degrees(55.0), -0.35, 0.55)
+// every step, and with `0.0, 0.0` while nobody is at it
+g.gun.step(i.now.look_x, i.now.look_y)
+if g.wait > 0 { g.wait -= 1 }
+if i.holds(FIRE) && g.wait == 0 {
+    let shot = g.gun.aim_ray(0.9)
+    g.gun.kick(0.025, 0.008)
+    g.wait = 6
+}
+```
+
+The kick is in the aim as well as in the picture, so the next shot goes where the barrel points. It comes back by itself and never moves what the player has aimed at. A gun that turns slower than the hand comes after it for a quarter of a second; lower `turn_rate` for a heavy one. Who may sit down at it, where they get off, and how often it shoots stay with the game.
+
+For a walking machine or a gun on a car take `yaw_limit: 0.0` and call `g.body.follow_base(hips, legs_yaw)` before `step`. The aim is kept relative to the legs. The gun itself stays level on a slope. An enemy's gun takes `g.gun.step_to(hero.at)` in place of `step`: true as soon as it points there.
 
 ## Ground made of triangles
 
@@ -1143,6 +1305,52 @@ for c in crates {
 - `h.hits` is for sound and dust: what struck what (`kit.HEAP_FLOOR` is the floor), where, how fast and how hard. `h.presses()` tells what weighs on what, `h.ray(from, way, most)` which part a shot meets.
 - Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
 - A slab that leans less than two degrees past its edge may fall asleep there.
+- **Small or thin things,** chips, splinters, anything under 2 cm: set `h.fine = true` right after `kit.heap(..)`, or they tremble for ever. It changes how things fall, so set it before the first step and leave it.
+- **What is no box,** a shard, a broken stone: `h.corners(part, list, 0.5)` right after `h.add(..)` names its real corners, from its middle and along its own axes, some thirty that stand out most, and how much of its box it fills. Floors, tables and walls then carry those, so it neither hovers nor sinks in, and falls over where a box would stand. Pieces meet each other as boxes all the same. `kit.wreck` does it by itself.
+
+## Things that break
+
+A vase, a pane, a rock, a door that break where they are struck. `orc crack` prepares the pieces once, from any solid `.glb`; nothing is cut while the game runs.
+
+```sh
+orc crack vase --as clay                      # assets/vase.glb -> assets/vase_bits.glb to see, game/vase_bits.blood for the rules
+orc crack pane --as glass                     # a flat rectangle of glass: 24 patterns of rays
+orc crack door --as wood --grain y            # y: its boards stand upright
+orc crack rock --as stone --pieces 24
+```
+```blood
+// in `impl kit.Game for Play`: this word, or nothing of it is loaded
+fn breaks() -> bool { true }
+// in `about`: .model("vase_bits.glb").model("pane_bits.glb"); in the struct `w: kit.Wreck`. In `start`
+let w = kit.wreck(200)                                                            // at most so many loose bodies
+let _ = w.block(kit.vec3(0.0, 0.4, 0.0), kit.vec3(0.9, 0.8, 0.6))                  // a table that pieces land on, and so every wall
+let vases = w.kind(vase_bits(), .File(0))                                         // once for each kind; 0: the first model of `about`
+let panes = w.kind(pane_bits(), .File(1))
+let _ = w.stand(vases, kit.vec3(0.0, 0.8, 0.0), kit.Turn {}, .Floor)               // as many of them as you like
+let _ = w.stand(panes, kit.vec3(1.5, 1.5, 0.0), kit.Turn {}, .Frame)
+
+// in `step`
+if struck { let ray = g.eyes.ray() ; if g.w.aim(ray.from, ray.way, 2.0) is .Some(hit) { let _ = g.w.strike(hit.at, ray.way, 40.0) } }
+g.w.step()
+for e in g.w.news { if e.what == .Break { s.play(.Break, kit.How { loud: e.much, at: .Some(e.at) }) } }
+
+// in `draw`
+p.wreck(g.w)
+```
+- **`strike(at, way, joules)`:** a tap is 2 joules, a hammer 40, a sledge 100. Weak blows leave a mark (`.Mark`) or a crack that one sees, and the next blow finds it weaker. A harder one opens the same joints and more. A piece that is loose already is pushed, and the blow goes on into what stands behind it.
+- **Each stuff breaks in its own way.** Clay: a hole at the spot, the harder the larger. Stone: it splits in two, or a crack runs across it. Wood: along its grain. Glass: a tap shows a star; from 4 joules on it goes, long shards hang in the frame, and some of them drop soon after.
+- **`strike` gives back where the blow landed.** A pane is struck in the middle of the nearest of its patterns: in one of 1 by 1.2 m mostly some 8 cm beside the place you gave, at most 16. Put the hammer, the sound and the dust there.
+- **Strike, then `step`, then read `news`,** each once in a step of the game: `news` has the blows since the last `step` and what fell in this one, each told once.
+- **What holds:** `.Floor` nothing, and the thing stands on its lowest point. `.Frame` the shards at the edge of a pane. `.Within(low, high)` all pieces that touch this box, in the thing's own space: a door's hinges.
+- **What stands can be hit as well,** by a falling rock as by a hammer. A thing with `.Floor` that stands on another one falls when that breaks. On a `w.block` it stays.
+- What comes loose together falls as one body and may break again where it lands. `news` has `.Mark`, `.Crack`, `.Chip`, `.Break` and `.Land` of the last step, with `stuff`, `at`, `much` (0 to 1) and `kg`: for sound and dust.
+- **Saves:** `g.w.save(mut s, "wreck")` in `save`, `g.w.load(s, "wreck")` in `load`, after `start` has put the things up. What lay lies there again, what flew flies on. A thing is known again by its cut and its place, so new things and another order do no harm; one that was cut anew or moved stands whole, and `w.missing` counts it. `load` is false only when the save itself is damaged. Whole things cost nothing, a broken one some 2 KB of the 200 that a save may have.
+- **Only what is closed can break.** `--close` shuts flat holes, such as an open bottom; `--thick 0.005` gives a sheet a back. A file of many solids is cut one by one, and those that touch hold together there.
+- At most 60 pieces a thing, and none ever gets smaller than it was prepared. Crumbs and dust are yours, from `news`. A thing is of one stuff: a door with iron bands is a door and bands.
+- The pieces know nothing of `kit.Solid` and the walker: he walks through what lies there. Put a solid where a whole thing stands, and take it away when it broke, `!w.whole(thing)`. A crack alone breaks nothing.
+- `w.piece(thing, piece, p.between)` says where the thing's own space went with one piece, for something that sticks to it.
+- **Shapes that the game makes itself** in place of a file: `w.kind(bits, .Own(5))`, and in `meshes` from number 5 on the whole thing, then its pieces in their order, all in the thing's own space. Fill `kit.Bits` in code for that, with `corners`, 32 of the real corners of each piece, or none and its boxes do.
+- For a new room begin a new `kit.wreck`: broken things keep their numbers for ever, and each piece in sight is drawn by itself. Some twenty broken things in one place are fine, two hundred aren't.
 
 ## Looking around during a shot
 
@@ -1447,9 +1655,9 @@ Keep meshes small (65536 corners at most). In one WebAssembly run, building a mo
 - What is smooth, wet or metal keeps the usual light, and so do glass, water and sprites. Shadows, clouds and haze work as before. Lamps light painted things with their colour and shadow, but without the bright gleam on the ground below them.
 - It is off unless a game asks, and changes nothing but the picture. It has shaders of its own. A game whose first picture asks for it opens with them. If a later picture is the first to ask, or the picture of a loaded save, they are made beside the game, which can take several seconds on somebody's first visit: until all are there it goes on in the light it had, and then it changes in one picture. After that it may change from one picture to the next. `orc see` and films always show the light that was asked for. Compare both with `orc see` before you choose.
 
-**Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). It is only a picture: whoever falls in is the game's business.
+**Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground, and `foam` (0 to 2, default 1.0) controls shore foam (`0.0` for a calm brook or pond). `surf: 0.35` lets waves break in the shallows and run up the beach, so many metres above `level`, and leave dark sand and lace behind; without it the shore is still. The ground has to rise gently out of the water, one metre in five to twelve: on a slope of one in eight 0.35 is nearly three metres of beach. Walls, legs and steep rocks get none. It is only a picture: whoever falls in is the game's business.
 
-Pools, `below` and `caustics` need `fn pools() -> bool { true }` in `impl kit.Game`.
+Pools, `below`, `caustics` and `surf` need `fn pools() -> bool { true }` in `impl kit.Game`.
 
 Set `below: true` to see the sea from below. Distant things fade into the water colour. Through a rippling window overhead you see the sky alone. Signs, sparks, glass and pools are drawn afterwards and keep their colours. Leave `below` off in a dry tunnel.
 
