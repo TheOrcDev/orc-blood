@@ -74,9 +74,21 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
+| `states.blood` | When a figure goes from one state to the next | `kit.States`, `kit.states(start, rules)`, `kit.StateRule`, `mind.step(signals)`, `mind.put(state)` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 Each file begins with a short example.
+
+Below about four states Blood's `enum` and `match` are enough. For more, `kit.States` is a table: from which state, on which signal, to which. One change a step, the first rule that fits. Ask `done_once` only in that clip's own state: it stays true at the end of the clip, so a walk that asked it would never leave.
+
+```blood
+let signals: Vec<u32> = []
+if i.pressed(HIT) { signals.push(ON_HIT) }
+if g.mind.now == STRIKE && g.fox.done_once("strike", 0.7) { signals.push(ON_DONE) }
+let change = g.mind.step(signals)
+if change is .Some(c) && c.to == STRIKE { g.fox.again("strike") }
+match g.mind.now { STRIKE => g.fox.play_once("strike"), WALK => g.fox.play("walk"), _ => g.fox.play("stand") }
+```
 
 ## Sight in the dark
 
