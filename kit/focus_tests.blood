@@ -121,12 +121,24 @@ test "the hint is a sentence that one would say, and never longer than asked" {
         for most in 0..40u64 { assert m.words(most).char_count() <= most }
     }
 }
+struct T_Holds { usual: Focus = focus(), narrow: Focus = focus_within(13.0), outside: Focus = focus_outside() }
+test "each of the three can be the default of a field" {
+    let h = T_Holds {}
+    assert h.usual == Focus {} && h.narrow == focus().within(degrees(13.0)) && h.outside == focus().from_outside()
+}
 test "a narrow view means less" {
     let jar = [t_thing("jar", 0.0, -1.5)]
     for (wide, seen) in [(0.6f32, true), (0.2, false)] {
         let f = focus().within(wide)
         f.look(jar, Vec3 {}, t_look(0.3, 0.0), [])
         assert f.on().is_some() == seen
+    }
+}
+test "with 13 degrees nobody is meant who is out of a phone's picture, also while one turns away" {
+    let f = focus_within(13.0)
+    for turned in 0..30u32 {
+        f.look([t_thing("jar", 0.0, -1.5)], Vec3 {}, t_look(degrees(turned.to_f32() + 0.5), 0.0), [])
+        assert f.on().is_some() == (turned < 18)
     }
 }
 test "a secret is never meant, and nothing with a number that is none" {
