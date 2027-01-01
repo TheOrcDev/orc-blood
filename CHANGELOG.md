@@ -71,6 +71,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `Actor.hide` and `hide_camera` hide a material with or without its shadow. `tint_part` colours it and `opacity` cloaks the whole figure and dims its light.
 - `p.actor_on` lets a figure carry another on a joint. `orc check` flags unknown joint names in these calls. `kit.Drag` pulls a body along the ground, over steps and around walls.
 - Say `fn depth_of_field() -> bool { true }` in `impl kit.Game` and set `p.sharp_at` to the distance in metres of a thing in the hand to soften the room behind it. Leave the distance at 0 for the usual picture.
+- Say `fn cones() -> bool { true }` in `impl kit.Game`. A `kit.Lamp` with `way` and `cone` lights a cone, uses one map for shadows and can show a beam in the air.
 
 ### Mended
 

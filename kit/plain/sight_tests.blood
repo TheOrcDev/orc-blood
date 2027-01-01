@@ -105,7 +105,7 @@ test "a size below 0 has its box where the card draws it" {
     let b = block_of(kit.Thing { shape: .Box, at: kit.Vec3 {}, size: kit.vec3(-1.0, 1.0, 1.0) }, room)
     assert (b.middle.x - 2.5).abs() < 0.0001
     // to the right of a lamp and not to its left
-    assert b.is_on(0, kit.Vec3 {}, 8.0) && !b.is_on(1, kit.Vec3 {}, 8.0)
+    assert b.in_light(SIDE_WAYS[0], kit.Vec3 {}, 8.0, LAMP_NARROW) && !b.in_light(SIDE_WAYS[1], kit.Vec3 {}, 8.0, LAMP_NARROW)
 }
 
 /// The draws of things into the light, as the card gets them: how many of a mesh, and which is the first.

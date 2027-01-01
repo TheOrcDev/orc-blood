@@ -306,6 +306,7 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
         let .Some((place, turn)) = c.hand(b.by, b.joint, b.hangs, picture.between) else { continue }
         let l = b.lamp
         l.at = place.plus(turn.apply(b.lamp.at))
+        if l.cone > 0.0 { l.way = turn.apply(b.lamp.way) }
         picture.lamps.push(l)
     }
     let between = picture.between
@@ -835,7 +836,7 @@ priv fn Cast.draw(c: Cast, pipeline: u32, shadow: bool, view: View, mut p: Paint
             // Neighbours share a draw. The list starts at part.from, so count from zero for each part.
             let first = 0u32
             for i in 0..many {
-                let gone = if view is .Side(_, _, _) { !view.sees(g.round[i.to_u64()]) } else if g.boxes[i.to_u64()] is .Some(b) { !view.sees(b) } else { false }
+                let gone = if view is .Side(_, _, _, _) { !view.sees(g.round[i.to_u64()]) } else if g.boxes[i.to_u64()] is .Some(b) { !view.sees(b) } else { false }
                 if gone || !g.draws(part, i.to_u64(), shadow, false) {
                     if i > first { p.out.draw_indexed(part.count, i - first, part.first_index, 0, first) }
                     first = i + 1

@@ -244,7 +244,7 @@ test "a line goes from a joint to a place, or from one joint to another, and a l
     let q = kit.Picture.new()
     q.line_on(a, "hand", barrel, kit.vec3(10.0, 1.0, 2.0), 0.02, kit.rgb(0xFF3020), 4.0)
     q.tether(kit.at_joint(a, "hand", kit.Vec3 {}), kit.at_joint(b, "hand", kit.vec3(0.0, -0.1, 0.0)), 0.03, kit.rgb(0x80E0FF), 2.0)
-    q.lamp_held(a, "hand", kit.Lamp { at: barrel, color: kit.rgb(0xFFFFFF) })
+    q.lamp_held(a, "hand", kit.Lamp { at: barrel, way: kit.AHEAD, cone: 0.6, color: kit.rgb(0xFFFFFF) })
     q.lamp_on(a, "hand", kit.Lamp { at: barrel, color: kit.rgb(0xFFFFFF) })
     s.cast.pose(mut q, mut s.p)
     assert q.sprites.len() == 2 && q.lamps.len() == 2
@@ -253,6 +253,7 @@ test "a line goes from a joint to a place, or from one joint to another, and a l
     assert close_to(shot.tail, s.at_hand(a, barrel, false)) && shot.at == kit.vec3(10.0, 1.0, 2.0) && shot.size == 0.02 && shot.bright == 4.0 && shot.look == .Spark
     assert close_to(tie.tail, s.at_hand(a, kit.Vec3 {}, false)) && close_to(tie.at, s.at_hand(b, kit.vec3(0.0, -0.1, 0.0), false)) && tie.size == 0.03
     assert close_to(q.lamps[0].at, s.at_hand(a, barrel, false)) && close_to(q.lamps[1].at, s.at_hand(a, barrel, true)) && !close_to(q.lamps[0].at, q.lamps[1].at)
+    assert close_to(q.lamps[0].at.plus(q.lamps[0].way), s.at_hand(a, barrel.plus(kit.AHEAD), false))
     // one whose figure isn't there yet isn't drawn, nor anything at its joints
     let late = kit.Picture.new()
     let l = kit.actor("late.glb", 1.0, kit.Vec3 {})
@@ -928,4 +929,27 @@ test "a side of a lamp draws the figures that stand on it, and none of the other
     let _ = s.shows(q.clone())
     let rests = s.shows(q.clone())
     for c in rests { if c.code == 12 && c.words[0] == 0 && c.words[3] == LAMP_MAPS { assert c.words[4] != 0 } }
+}
+test "a cone draws the figures that stand in it, wherever it points, and none behind the lamp" {
+    let s = posts(false)
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 6.0, 14.0), kit.vec3(0.0, 1.0, 0.0), 60.0)
+    q.sun_color = kit.rgb(0x000000)
+    for at in [kit.vec3(-3.0, 0.0, -3.0), kit.vec3(3.0, 0.0, 3.0)] { q.actor(post(2.0, at)) }
+    q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 3.0, 0.0), way: kit.vec3(-1.0, -0.7, -1.0), cone: 0.8, color: kit.rgb(0xFFA040), reach: 9.0, casts: true })
+    let (layer, pipeline): (u32, u32) = (99, 0)
+    let drawn: Vec<(u32, u32, u32)> = []
+    for c in s.shows(q.clone()) {
+        if c.code == 12 { layer = if c.words[0] == 0 && c.words[3] == LAMP_MAPS { c.words[4] } else { 99 } }
+        if c.code == 13 { pipeline = c.words[0] }
+        if c.code == OP_DRAW_INDEXED && layer < 99 && pipeline == FIGURE_PIPELINES + 3 { drawn.push((layer, c.words[1], c.words[4])) }
+    }
+    assert !drawn.is_empty()
+    for d in drawn { assert d == (0, 1, 0) }
+    // with nobody in the beam the map is cleared once and then rests
+    let behind = q.actors[1].clone()
+    q.actors.clear()
+    q.actor(behind)
+    let _ = s.shows(q.clone())
+    for c in s.shows(q.clone()) { if c.code == 12 && c.words[0] == 0 { assert c.words[3] != LAMP_MAPS } }
 }

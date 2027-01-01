@@ -163,10 +163,14 @@ fn lamp_shadow(i: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
   let a = abs(p);
   var q: vec3f;
   var side = 0.0;
-  if (a.x >= a.y && a.x >= a.z) { q = vec3f(p.z, p.y, a.x); side = select(0.0, 1.0, p.x < 0.0); }
+  var narrow = LAMP_NARROW;
+  // a cone has one map (spots.blood)
+  let spot = spot_map(i, p);
+  if (spot.w > 0.0) { q = spot.xyz; narrow /= spot.w; }
+  else if (a.x >= a.y && a.x >= a.z) { q = vec3f(p.z, p.y, a.x); side = select(0.0, 1.0, p.x < 0.0); }
   else if (a.y >= a.z) { q = vec3f(p.x, p.z, a.y); side = select(2.0, 3.0, p.y < 0.0); }
   else { q = vec3f(p.x, p.y, a.z); side = select(4.0, 5.0, p.z < 0.0); }
-  let uv = q.xy / max(q.z, 0.0001) * LAMP_NARROW * vec2f(0.5, -0.5) + 0.5;
+  let uv = q.xy / max(q.z, 0.0001) * narrow * vec2f(0.5, -0.5) + 0.5;
   // a hair nearer to the lamp, in metres, whatever the distance
   let near = max(q.z - q.z * texel * 2.0 - 0.002, 0.001);
   let deep = how.y + how.z / near;
@@ -199,7 +203,9 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
     let far = length(way);
     // it ends softly at its reach
     let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
-    let light = frame.lamps[i * 2u + 1u];
+    let weight = spot_weight(i, -way / max(far, 0.001));
+    if (weight <= 0.0) { continue; }
+    let light = frame.lamps[i * 2u + 1u] * vec4f(vec3f(weight), 1.0);
     // a big one is never nearer than its own size
     let to_lamp = way / max(far, 0.001);
     // a lamp behind both the even face and the relief gives nothing, so its shadow needn't be looked up
@@ -245,7 +251,8 @@ fn brushed(s: Surface, place: vec3f, shade: f32, flat_: vec3f, turn: f32) -> vec
     let far = length(way);
     let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
     let light = frame.lamps[i * 2u + 1u];
-    let side = smoothstep(-0.14, 0.92, dot(s.normal, way / max(far, 0.001)));
+    let to_lamp = way / max(far, 0.001);
+    let side = smoothstep(-0.14, 0.92, dot(s.normal, to_lamp)) * spot_weight(i, -to_lamp);
     if (left > 0.0 && side > 0.0) { given += light.rgb * (left * left / (far * far + light.w * light.w + 0.15) * lamp_shadow(i, place, flat_, turn) * side / PI); }
   }
   // in `lit` much of a lamp's spot on matt ground is gloss. Here paint has to show it: twice the light, more of its colour, a higher end

@@ -1865,7 +1865,7 @@ test "a carried figure turns about its feet and casts before one that does not" 
     assert g.actors.len() == 2 && g.casting == 1
     assert g.actors[0].1 == 1 && g.actors[1].1 == 0 && s.p.wrong.is_empty()
     // It lies along +z and has no box. A lamp beyond its head has it on the side that looks back, though its feet are out of reach.
-    assert g.boxes[0].is_none() && [i for i in 0..6u64 if s.cast.throws_on(View.Side(i, kit.vec3(0.5, 1.3, 2.0), 1.0))] == [5u64]
+    assert g.boxes[0].is_none() && [i for i in 0..6u64 if s.cast.throws_on(View.Side(SIDE_WAYS[i], kit.vec3(0.5, 1.3, 2.0), 1.0, LAMP_NARROW))] == [5u64]
 }
 
 test "a carried figure takes its hat and passenger along in either order" {
