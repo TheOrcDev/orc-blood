@@ -27,7 +27,7 @@ struct Question {
     verb: str
     said: str
     line: str
-    /// Which of her movements goes with the answer: "Talk", "Point" up into the tree, or "Ease", when a worry goes and she looks over to the hives. They are made in `models/person.blood`.
+    /// Which of her movements goes with the answer: "Talk", "Grieve" with the head down, "Point" up into the tree, "Ease", when she turns to the hives and a worry goes, or "Wave". They are made in `models/person.blood`.
     clip: str = "Talk"
 }
 /// How she is, the two things she knows, and goodbye. They stand on the screen in this order.
@@ -37,6 +37,7 @@ fn questions() -> Vec<Question> {
             action: HOW, key: "1", moment: "how", verb: "greet",
             said: "How are you today?",
             line: "Worried. Half of my oldest hive flew off at noon, and an empty box is a sad sight.",
+            clip: "Grieve",
         },
         Question {
             action: ONE, key: "2", moment: "one", verb: "swarm",
@@ -54,6 +55,7 @@ fn questions() -> Vec<Question> {
             action: BYE, key: "4", moment: "bye", verb: "leave",
             said: "Goodbye, Maren.",
             line: "Go well. And if you hear a tree hum, call me.",
+            clip: "Wave",
         },
     ]
 }

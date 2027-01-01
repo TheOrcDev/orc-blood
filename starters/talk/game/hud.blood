@@ -42,7 +42,8 @@ fn talk(mut w: kit.Words, g: Play) {
     if !g.you.is_empty() { let _ = w.paragraph(.TopLeft, 7.0, 10.6, 86.0, 3.6, FAINT, g.you) }
     // no answer isn't one, and looks different
     let _ = w.paragraph(.TopLeft, 7.0, 10.6 + asked, 86.0, 4.4, if g.her.lost() { FAINT } else { INK }, hers)
-    if g.leaving > 0 { return }
+    // on the way to her the picture still moves: there is nothing to choose before one stands beside her
+    if g.leaving > 0 || g.near < WAY { return }
 
     // the line stays while she thinks, so that whoever types keeps it. It shows itself only where an AI can answer
     w.field(.BottomLeft, 3.0, 4.0, 94.0, 4.0, g.her, ANYTHING)

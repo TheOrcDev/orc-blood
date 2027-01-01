@@ -15,7 +15,7 @@ This game is one place with one person in it. It is made to be changed: who she 
 | What her answers change in the game | beside `g.her.ask(..)` in `game/game.blood` |
 
 **What keeps its name, whoever stands there:** the actions `talk`, `how`, `one`, `two`, `bye`, `again`, the moments `how`, `one`, `two`, `bye`, `talk` on the
-card, the card's file `talk/person.json`, and the figure's clips `Idle`, `Talk`, `Think`, `Sway`, `Point` and `Ease`. The plays go by these names, so they pass with another person, too.
+card, the card's file `talk/person.json`, and the figure's clips `Idle`, `Talk`, `Think`, `Sway`, `Grieve`, `Point`, `Ease` and `Wave`. The plays go by these names, so they pass with another person, too.
 `her`, `HER` and `she` in the code and the plays can stay as well: no player sees them.
 
 ## Step by step
@@ -25,8 +25,9 @@ card, the card's file `talk/person.json`, and the figure's clips `Idle`, `Talk`,
 2. **`game/person.blood`:** `NAME`, `MOOD`, `MOOD_AFTER`, `GREETING`, `HINT`, `ENDING`, `ANYTHING`, `AGAIN_PLEASE`, then the four questions. Leave `action`,
    `key` and `moment` as they are. `verb` is one word for `orc sense`. `HINT` stands under the title and says whom to ask about what: mind "her" in it.
    - `line` is the whole answer for everybody who plays without an AI, and online that is everybody. Read each one alone: does it answer the question?
-   - `clip` is the movement that goes with the answer: `"Point"` shows up into the tree on the player's right, `"Ease"` is a deep breath with a hand on the
-     chest and then a look over to the hives. Does it still suit the new answer? Without this line it is `"Talk"`, and that suits every answer.
+   - `clip` is the movement that goes with the answer: `"Talk"`, and without this line it is that, suits every answer. `"Grieve"`: the head goes down, a hand to
+     the chest. `"Point"` shows up into the tree on the player's right. `"Ease"`: turns round to the yellow hive, a hand follows the bees that fly home, and
+     then the shoulders come down. `"Wave"` is for a goodbye. Does each still suit its new answer? `"Ease"` makes sense only with something to look at there.
    - Up to 200 letters fit well on a phone, 600 are the limit. A question fits in one row with up to 34 letters,
      `HINT` and `ENDING` with up to 48.
 3. **`talk/person.json`:** the same person for an AI. `speaks` says in two or three sentences who this is and how they talk, `samples` shows it.
@@ -85,7 +86,10 @@ In `talk/person.json` the moment `one` then says: `"express": "A boat has to com
 - **After the ending** one can go on talking, and nothing else comes: here your own game begins. Both things are told once `g.done` is true in `step`, and what
   happens then belongs there: a swarm to find in the tree, a gate that opens, the next person. `state` says when the game is won: move that to your own ending.
 - **More questions:** an action in `about()`, a constant for it, a `Question`, a moment on the card. The screen makes room for six.
-- **Another figure:** a bare face comes out of `orc make` as a doll's, so Maren wears a veil. A hood, a helmet, a mask or a scarf does the same. Or take a
-  `.glb` with a skeleton that you may use, name its clips in `QUIET`, in `long` with their seconds, in `step` and in each `clip` of `questions()`, and give it its line in `CREDITS.md`.
+- **Another figure:** the face is made in `models/person.blood` by `face`, its colours, brows, eyes and mouth in `complexion`. It holds up under a brim and from
+  three steps away. Nearer, or in full light, a bare face out of `orc make` soon looks like a doll's: then give it a hood, a mask or a veil. Or take a `.glb` with a
+  skeleton that you may use, name its clips in `QUIET`, in `long` with their seconds, in `step` and in each `clip` of `questions()`, and give it its line in `CREDITS.md`.
+- **Where she looks in `"Ease"`:** how far she turns and when is `TO_HIVES` and `TURNS` in `game/game.blood`, her steps and her hand are in `models/person.blood`, and
+  the bees are `flies_home` in `game/picture.blood`. Change one, and look at all three. On a phone one sees only a narrow strip beside her: `NEAREST` stands in it.
 - **Another tree:** `orc make oak` also writes `assets/oak_leaf.glb` and `assets/oak_litter.glb`. This game uses neither: delete them, or `orc publish` asks
   whose they are.
