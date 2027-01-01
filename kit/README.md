@@ -1537,7 +1537,7 @@ Then `orc sense walk --do "open cellar door"` walks there, turns to it, presses 
 - The verb is one word, and the last number is from how near it works, in metres: over the floor, and up or down only what is missing between feet and eyes, foot and top. So a bell on a gallery is out of reach. Use the same rule in `step`, best in one function that both ask, or the text says what isn't so.
 - Say what matters for the rules, and not each stone. Nobody asks in a step or for a picture, so it costs a player nothing, and it can't change the game.
 - It is for whoever builds and tests the game. For somebody IN the game who sees and hears, take `kit.Eyes` and `kit.Noise` in `sense.blood`.
-- Glass, crowds, signs, marks on things, what a monitor shows and what has a painter of its own aren't told, and a figure counts as a slim box. `orc sense` says so each time under "Not sure here". Leaves count as closed: of what stands behind a bush it says "at most 60 % of it behind birch, not sure".
+- Glass, crowds, signs, marks on things, what a monitor shows and what has a painter of its own aren't told. `orc sense` says so each time under "Not sure here". Figures are as their joints bend them, and leaves let through what one sees between them. Only where no drawing shows a figure, as in a crowd, it counts as a slim box, and only where a model's picture can't be read its leaves count as closed: then it says of what stands behind a bush "at most 60 % of it behind birch, not sure".
 
 ## Checks
 ```sh
