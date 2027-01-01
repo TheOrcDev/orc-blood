@@ -14,7 +14,7 @@ for (const arg of args) {
   }
 }
 if (args.includes('--help')) {
-  console.log(usage + '\n  --fast  Leave out snippets and browser tests. Run packages if Blood and clang 16+ are ready.\n  --list  Print the checks in order without running them.');
+  console.log(usage + '\n  --fast  Leave out the snippets and all tests of cli/, also those that need no browser. Run packages if Blood and clang 16+ are ready.\n  --list  Print the checks in order without running them.');
   process.exit(0);
 }
 
