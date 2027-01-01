@@ -177,3 +177,35 @@ test "a fast turn of the view is known as one, and a slow one is not" {
         assert p.stored.tiles.hurry == fast
     }
 }
+test "what a game leaves out for a while comes back old, and so does what was never there" {
+    for away in [0u32, 1, 30] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let q = old_room()
+        let gone = old_room()
+        // without the floor, or with one wall fewer at first
+        gone.things.truncate(3)
+        if away > 0 { for _ in 0..90u32 { let _ = painted(mut p, q, 1280, 720) } ; for s in p.stored.sheets { assert s.there == FADE } }
+        for _ in 0..(if away > 0 { away } else { 90 }) { let _ = painted(mut p, gone, 1280, 720) }
+        let few = p.stored.sheets.len()
+        let _ = painted(mut p, q, 1280, 720)
+        assert p.stored.sheets.len() > few
+        for s in p.stored.sheets { assert s.there == FADE }
+    }
+}
+test "among old things only the one that stood there without age turns old bit by bit" {
+    for more in [false, true] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let q = old_room()
+        q.things[1].wear = .Some(kit.worn(0.0))
+        for _ in 0..90u32 { let _ = painted(mut p, q, 1280, 720) }
+        q.things[1].wear = .None
+        // in the same picture somebody else comes, and the list gets longer
+        if more { let all: Vec<kit.Thing> = [wall(3.0, 1.0, 1.0, .Stone)] ; for x in q.things { all.push(x) } ; q.things = all }
+        let _ = painted(mut p, q, 1280, 720)
+        let (fading, old) = (0u32, 0u32)
+        for s in p.stored.sheets { if s.there < FADE { fading += 1 } else { old += 1 } }
+        assert fading == 1 && old == (if more { 4 } else { 3 })
+    }
+}

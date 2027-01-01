@@ -39,7 +39,8 @@ struct Sheet { thing: u64, slot: u64, at: kit.Vec3, turn: kit.Turn, half: kit.Ve
 /// Who turns old while one looks does so in so many pictures: half a second at sixty a second.
 const FADE: u32 = 30
 /// Counts for each how long it has been still. What is new here counts as still: nothing of it is drawn yet.
-fn stand_still(mut sheets: Vec<Sheet>, before: [Sheet]) {
+/// `plain`: who stood there in the last picture without age. Only they turn old bit by bit, whoever comes into the picture is old at once.
+fn stand_still(mut sheets: Vec<Sheet>, before: [Sheet], plain: [bool]) {
     let places: Map<u64, u64> = Map.new()
     let known = false
     for n in 0..sheets.len() {
@@ -49,7 +50,7 @@ fn stand_still(mut sheets: Vec<Sheet>, before: [Sheet]) {
             if !known { known = true ; for i in 0..before.len() { places.insert(before[i].slot, i) } }
             was = places.lookup(s.slot)
         }
-        if was is .Some(i) { sheets[n].there = before[i].there ; sheets[n].still = if before[i].content == s.content && !tilted(s.turn, before[i].turn) { std.num.min(before[i].still + 1, STILL) } else { 0 } }
+        if was is .Some(i) { sheets[n].there = before[i].there ; sheets[n].still = if before[i].content == s.content && !tilted(s.turn, before[i].turn) { std.num.min(before[i].still + 1, STILL) } else { 0 } } else if s.thing < plain.len() && !plain[s.thing] { sheets[n].there = FADE }
     }
 }
 /// Whether what was upwards for a thing is no longer so. Turned about the upright it still is.

@@ -128,18 +128,18 @@ test "while something falls or slides nothing is drawn again, and once it lies s
     for n in 0..40u32 {
         let before = sheets.clone()
         if n % 2 == 0 { sheets[2].content += 1 ; sheets[2].turn = kit.turn_about(kit.vec3(1.0, 0.0, 0.0), n.to_f32() * 0.05) }
-        stand_still(mut sheets, before)
+        stand_still(mut sheets, before, [])
         assert sheets[2].still < STILL && sheets[1].still == STILL
         assert t.step(wants, sheets, sun, 32, 8).is_empty() && t.busy
     }
     let drawn = 0u64
-    for _ in 0..60u32 { let before = sheets.clone() ; stand_still(mut sheets, before) ; drawn += t.step(wants, sheets, sun, 32, 8).len() }
+    for _ in 0..60u32 { let before = sheets.clone() ; stand_still(mut sheets, before, []) ; drawn += t.step(wants, sheets, sun, 32, 8).len() }
     assert drawn == its && its > 0 && !t.busy
     // turned about the upright it doesn't run, and it is found wherever it stands in the list
     let before = sheets.clone()
     before.reverse()
     sheets[2].turn = sheets[2].turn.then(kit.turn_about(kit.UP, 0.4))
-    stand_still(mut sheets, before)
+    stand_still(mut sheets, before, [])
     for s in sheets { assert s.still == STILL }
 }
 priv fn along_x(x: f32) -> kit.Vec3 { kit.vec3(x, 0.0, 0.0) }

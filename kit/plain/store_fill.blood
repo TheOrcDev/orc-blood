@@ -108,7 +108,7 @@ fn Painter.look_afresh(mut p: Painter, time: f32) {
 /// In steps of 5 mm.
 priv fn rounded(numbers: [f32]) -> Vec<f32> { [(v * 200.0).round() for v in numbers] }
 /// The worn boxes of this picture, and where each has its part of the table.
-fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.Wear>]) {
+fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.Wear>], plain: [bool]) {
     p.stored.begins = Vec.filled(picture.things.len(), 0u32)
     let (whose, looks): (Vec<u64>, Vec<(u64, kit.Vec3)>) = ([], [])
     for i in 0..picture.things.len() {
@@ -130,7 +130,7 @@ fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.W
         for which in 0..6u64 { let (from, to) = p.worn.side(i, which) ; for k in from..to { let b = p.worn.beside[k] ; content = marked(content, rounded([b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }])) } ; content = marked(content, [(to - from).to_f32()]) }
         sheets.push(Sheet { thing: i, slot: names[n], at: stood.at, turn: stood.turn, half: stood.half, content, cell: CELL })
     }
-    stand_still(mut sheets, p.stored.sheets)
+    stand_still(mut sheets, p.stored.sheets, plain)
     p.stored.entries = lay_out(mut sheets, p.stored.tiles.all.len())
     for s in sheets { p.stored.begins[s.thing] = s.first.to_u32() }
     p.stored.sheets = sheets
