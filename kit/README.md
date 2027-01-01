@@ -74,6 +74,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
+| `menu.blood` | A list cursor for keys or a pad | `kit.Menu`, `kit.menu(cols, enabled)`, `kit.MenuKeys`, `kit.MenuPick`, `m.step`, `m.select`, `m.selected()` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 Each file begins with a short example.
@@ -611,6 +612,28 @@ if bought && bag.take(COIN, 5) { let _ = bag.add(POTION, 1, 10) }
 ```
 
 Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty. So does one with more slots than the bag has, with a stack above the last number or an item above the one before it: once somebody has saves of your game, never make the bag smaller and never lower those two.
+
+## A menu of keys
+
+`kit.menu(cols, enabled)` lights the first enabled entry. The menu holds only numbers: the game keeps the texts and draws them. Give `step` edges (`i.pressed`), not held keys, so a key still down from the screen before cannot choose.
+
+```blood
+let on = [true, g.has_save, true]
+match g.menu.step(on, kit.MenuKeys {
+    dx: if i.pressed(RIGHT) { 1 } else if i.pressed(LEFT) { -1 } else { 0 },
+    dy: if i.pressed(DOWN) { 1 } else if i.pressed(UP) { -1 } else { 0 },
+    accept: i.pressed(USE),
+    cancel: i.pressed(BACK),
+}) {
+    .Chosen(k) => g.pick(k)
+    .Cancelled => g.paused = false
+    .Moved => s.play(.Click, kit.How {})
+    .Nothing => {}
+}
+p.words.text(.Middle, 0.0, 0.0, 5.0, kit.rgb(0xFFC928), "Resume")
+```
+
+Down and up stay in the column and wrap, passing over a short last row. Left and right walk in reading order when there is more than one column, so every enabled entry can be reached; with one column they do nothing, and stay free for a slider. Accept takes the entry that was lit, cancel leaves, and a click or a tap can `select` an enabled entry.
 
 ## Saves
 
