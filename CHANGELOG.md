@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.decibels(db)` is the loudness for so many decibels: 0 as it was made, -6 about half the swing, -80 and below silence. `loud: kit.decibels(-12.0)`.
 - `kit.turn_to_eye(at, camera)` is the turn that shows a thing's front to the camera, top up. `upright` (the usual) turns only about the vertical, like a tree; `false` also leans, like a name plate seen from above. Only for drawing.
 - `Heightfield.flatten` makes the ground level in a box, as high as `at`, and runs out softly at the edge. `hills.flatten(at, 8.0, 6.0, 3.0)`. Rebuild the mesh as for `dent`.
 - `orc model --measure --max-triangles N` fails a file that has more triangles than N. Exactly N passes. A file with bones is not compared. `--json` has `maxTriangles` when the option is given.
@@ -50,7 +51,6 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Latch`: hold a key or tap it, for aiming, running or crouching. The game's options choose. `g.aim.step(i, AIM)` is true while it is on.
 - `kit.Pose`: build a group once around its own middle and place it anywhere, turned as you like (`pose`, `point`, `unpoint`, `child`, `mix`). It has no size.
 - `kit.Timer` counts steps down, once or for ever, and can pause. `kit.timer(kit.steps_of(3.0))` then `t.step()` is true in the last step. A length of 0 never runs. `part` is 0 to 1 for a bar.
-- `highlight` on a `Thing` or an `Actor` shows its coloured shape behind walls, and `heat` with `Picture.thermal` shows warm bodies in a cold room, both in a game that says `fn highlights() -> bool { true }`.
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
 - `orc open --window` opens the game in a Chrome window of its own, for when it can't start in your browser: WebGPU is switched on there also where Chrome holds it back, as it often does on Linux. It has its own profile, reaches nothing but this computer, and your browser stays as it is. When a game can't start, `orc open` says why and offers it.
 - Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
@@ -75,9 +75,10 @@ For those who change the engine: whoever changes something that a game notices w
 - `Picture.mirror` reflects the room in a tilted or upright mirror, whole or cracked, in a game that says `fn wall_mirrors() -> bool { true }`.
 - `Thing.refract` bends the view through glass. `Picture.warp` adds a magnifying lens or shimmering hot air. Both are for a game that says `fn refracts() -> bool { true }`.
 - Say `fn soft_shadows() -> bool { true }` in `impl kit.Game`. A lamp with `casts: true` and `size: 0.2` has a radius of 20 cm then, and its shadows soften away from the things that throw them.
+- Say `fn pools() -> bool { true }` in `impl kit.Game` to draw ponds, lava or acid with `Picture.pool` and `kit.Liquid`, see the sea from below with `Sea.below` and cast moving sunlight with `Sea.caustics`.
 - Say `fn pools() -> bool { true }` in `impl kit.Game` to draw ponds, lava or acid with `Picture.pool`, see the sea from below with `Sea.below` and cast moving sunlight with `Sea.caustics`.
 - Say `fn rooms() -> bool { true }` in `impl kit.Game` and set `kit.Reflect.room` to fit a panorama to the walls of a room. Rough reflections follow the light nearby.
-- Say `fn pools() -> bool { true }` in `impl kit.Game` to draw ponds, lava or acid with `Picture.pool` and `kit.Liquid`, see the sea from below with `Sea.below` and cast moving sunlight with `Sea.caustics`.
+- `highlight` on a `Thing` or an `Actor` shows its coloured shape behind walls, and `heat` with `Picture.thermal` shows warm bodies in a cold room, both in a game that says `fn highlights() -> bool { true }`.
 
 ### Mended
 
