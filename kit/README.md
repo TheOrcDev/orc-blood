@@ -12,7 +12,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 
 | File | What | In short |
 |---|---|---|
-| `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `a.bounce_off(normal, bounce)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
+| `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `a.snapped(step)`, `kit.snap_yaw(yaw, kit.degrees(90.0))`, `a.bounce_off(normal, bounce)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. To build on a floor: the place from the mouse, `snapped`, `snap_yaw` in quarters, then `Solid.touches` whether there is room. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.first_where(level, 50.0, { (k, s) => s.surface.tag != 2 })`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `pose.blood` | Place and turn of a group, with no size | `kit.pose(at, turn)`, `here.point(local)`, `here.unpoint(world)`, `here.child(part)`, `a.mix(b, k)`. Write the parts once around their own middle and put the group wherever you want. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
@@ -71,6 +71,8 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `mix_scene.blood` | Fade the four mix channels together | `kit.mix_fade(CALM)`, `g.mix.go(FIGHT, 45)`, `g.mix.step(mut s)` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.hsv(0.0, 1.0, 1.0)`, `c.hsv()`, `c.shifted(0.5)`. A coat: `let coat = kit.rgb(0xC03028)`, `coat.shifted(0.5)` another team, `coat.shifted(0.0, 0.6)` tired. `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
+| `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
+| `gradient.blood` | A colour that changes in several stages | `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, kit.ColorStop { at: 1.0, color: kit.rgb(0x401008).faded(0.0) }])`, `g.fire.at(age)` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
 | `rail.blood` | Ladders, ropes and wires | `kit.Rail`, `kit.RailKind`, `kit.RailRider`, `kit.ladder`, `kit.rope`, `kit.rappel`, `kit.traverse_rail`, `kit.zipline`, `kit.rail_rider()`, `rider.grab_nearest`, `rider.active()`, `rider.rail_index()`, `rider.step`, `rider.release()` |
 | `route.blood` | A line of points, in metres, at an even speed | `kit.route([a, b, c], true)`, `g.round.long()`, `g.round.at(g.far)`. A platform people stand on moves its solid in `step`. |
@@ -80,6 +82,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `homing.blood` | Target lock and guided flight | `kit.LockOn`, `kit.lock_on(cone, range, seconds)`, `lock.step(aim, targets, level)`, `lock.clear()`, `kit.Missile`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(t)`, `shot.seen_turn(t)` |
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
+| `look_feel.blood` | How a player wants looking around to feel | `let i = i.felt(g.feel)` once at the top of `step`. `s.number("look.across", g.feel.across)`, `s.number("look.up", g.feel.up)`, `s.flag("look.flip_across", g.feel.flip_across)`, `s.flag("look.flip_up", g.feel.flip_up)`; read `saved.number("look.across", 0.1, 10.0) ?? 1.0`. |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
 | `key_repeat.blood` | Hold a key to go on through a list | `kit.key_repeat()`, `let across = g.side.step(i.axis(LEFT, RIGHT).to_i32())` then `g.bag.step_cursor(6, across, 0)`. One `KeyRepeat` for across and one for down. |
 | `latch.blood` | Hold a key or tap it | `kit.latch(false)`, `g.aim.step(i, AIM)`, `g.aim.is_on()`, `g.aim.clear()`, `g.aim.toggle` |
@@ -119,6 +122,19 @@ if i.pressed(USE) && g.floor.cell_at(g.hero.at) is .Some((c, r)) {
             let _ = g.ways.remove_solid(g.slot)
         }
     }
+}
+```
+
+A floor of pieces from the mouse. `snapped` pulls each to the grid; `snap_yaw` turns it in quarters; `Solid.touches` says whether there is room.
+
+```blood
+if i.pressed(USE) && g.eye.seen(0.0).ray_through(i.now.point_x, i.now.point_y, 1.0).at_height(0.0) is .Some(ground) {
+    let here = ground.snapped(kit.vec3(2.0, 0.0, 2.0))
+    let yaw = kit.snap_yaw(g.eye.yaw, kit.degrees(90.0))
+    let piece = kit.block(here.plus(kit.vec3(0.0, 0.1, 0.0)), kit.vec3(2.0, 0.2, 2.0)).facing(yaw)
+    let room = true
+    for s in g.level { if piece.touches(s) { room = false } }
+    if room { g.level.push(piece) }
 }
 ```
 
@@ -183,6 +199,18 @@ lamp: kit.track([
 ])
 let glow = g.lamp.at(g.steps.to_f32() + p.between)
 p.lamp(at, kit.rgb(0xFFB040), 6.0, glow)
+```
+
+A puff of smoke whose colour comes from its age:
+
+```blood
+fire: kit.gradient([
+    kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) },
+    kit.ColorStop { at: 0.3, color: kit.rgb(0xFFB030) },
+    kit.ColorStop { at: 1.0, color: kit.rgb(0x401008).faded(0.0) },
+])
+let color = g.fire.at(g.age / 1.5)
+p.sprite(kit.Sprite { look: .Smoke, at: g.at, tail: g.at, size: 0.4, color })
 ```
 
 A caption says what it is and where it comes from. Keep it for at least two seconds (`left: 120`). The game draws the lines; five fit on a dark box at the bottom:
