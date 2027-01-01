@@ -1034,6 +1034,21 @@ test('what is too dark to make out is never told as seen, nor its name', async (
   assert.equal(again.before.find((t) => t.name === 'key')?.dark, true, JSON.stringify(again.before));
   assert.match(inWords(again).join('\n'), /key \([^;)]*; too dark there now, or too like what is behind it\)/);
 });
+test('as the light goes, each thing is told in one place only', async () => {
+  let much = 1, unsure = 0;
+  const s = inLight((sun) => { for (let i = IN_SUN.light; i < IN_SUN.maps; i++) sun[i] *= much; });
+  await moment(s);
+  for (much of [0.3, 0.1, 0.05, 0.03, 0.02, 0.014, 0.01, 0.007, 0.005, 0.003, 0.002, 0.001, 0]) {
+    await s.line('wait 1');
+    const d = await moment(s), asked = d.notSure.find((x) => x.startsWith('whether one can make out')) ?? '';
+    for (const name of ['key', 'rusty lever', 'cellar door', 'bell']) {
+      const places = [d.inSight.some((t) => t.name === name), d.before.some((t) => t.name === name), asked.includes(`${name} (`)].filter(Boolean).length;
+      assert.ok(places <= 1, `${name} at ${much}: ${inWords(d).join('\n')}`);
+      if (asked.includes(`${name} (`)) unsure += 1;
+    }
+  }
+  assert.ok(unsure > 0, 'between seen and dark there is a light in which it is not sure');
+});
 test('the shade of a wall lies where the sun puts it', async () => {
   const s = new Session(room, module, { seed: 1 });
   await s.look();

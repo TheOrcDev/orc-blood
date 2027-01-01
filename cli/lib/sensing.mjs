@@ -427,13 +427,14 @@ export function gather(s, near) {
   }
   const last = new Map();
   for (const o of s.seen.values()) {
-    if (o.step === v.step || now.some((g) => g.name === o.name && Math.hypot(g.at[0] - o.at[0], g.at[2] - o.at[2]) < 1.5)) continue;
+    // what may be made out is told under "not sure", and only there
+    if (o.step === v.step || [...now, ...v.faint].some((g) => g.name === o.name && Math.hypot(g.at[0] - o.at[0], g.at[2] - o.at[2]) < 1.5)) continue;
     const g = { name: o.name, at: o.at, told: o.told, ...bearing(me, o.at) };
     if ((g.told || !(by.has(`0${o.name}`) || by.has(`1${o.name}`))) && !(last.get(o.name)?.far <= g.far)) last.set(o.name, g);
   }
   const before = [...last.values()].sort((a, b) => !!b.told - !!a.told || a.far - b.far).map((o) => {
     // Hidden by leaves alone it may well be in sight. Only of what is known already: anything else would tell what stands behind them.
-    const here = (x) => x.name === o.name && Math.hypot(x.at[0] - o.at[0], x.at[2] - o.at[2]) < 1.5, g = v.groups.find(here), h = g && hidden(s.reader, pic, g), dark = v.dim.some(here) || v.faint.some(here);
+    const here = (x) => x.name === o.name && Math.hypot(x.at[0] - o.at[0], x.at[2] - o.at[2]) < 1.5, g = v.groups.find(here), h = g && hidden(s.reader, pic, g), dark = v.dim.some(here);
     return { name: o.name, at: o.at.map(r1), ...placed(o), perhaps: !dark && !!h && h.whole >= KNOWN && h.unsure, ...(dark && { dark }) };
   });
   const lately = new Map();
@@ -444,7 +445,9 @@ export function gather(s, near) {
   // for what could not be worked out by its points
   const dark = darkness(v.look, v.lamps, now.filter((g) => g.stands === null).map((g) => ({ name: g.name, at: g.at, high: g.told?.high ?? 1 })));
   if (dark) notSure.push(dark);
-  if (v.faint.length) notSure.push(`whether one can make out ${[...new Map(v.faint.sort((a, b) => a.far - b.far).map((g) => [g.name, g])).values()].slice(0, 6).map((g) => `${g.name} (${where(placed(g))})`).join(', ')}: little of it stands out from what is behind it`);
+  // of each name the nearest
+  const faint = [...new Map([...v.faint].sort((a, b) => b.far - a.far).map((g) => [g.name, g])).values()].sort((a, b) => a.far - b.far);
+  if (faint.length) notSure.push(`whether one can make out ${faint.slice(0, 6).map((g) => `${g.name} (${where(placed(g))})`).join(', ')}${faint.length > 6 ? ` and ${faint.length - 6} more` : ''}: little of it stands out from what is behind it`);
   if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
   const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
   if (!v.exact) notSure.push('directions, should the picture look past the middle: this game has no orc_inspect');
