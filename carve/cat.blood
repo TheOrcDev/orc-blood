@@ -40,13 +40,13 @@ priv const CAT_WALK: Goes = Goes {
 }
 /// Two paws across from each other come down together.
 priv const CAT_TROT: Goes = Goes {
-    lag: 0.5, duty: 0.44, steps: 2.868, bob: -0.025, arch: 0.0315,
-    body: Carriage { rise: -0.020, bob: (0.016, 0.47), tilt: (0.042, 0.0), roll: (0.0279, 0.22), sway: 0.005, nod: (-0.0209, 0.53) },
+    lag: 0.5, duty: 0.47, steps: 2.868, bob: -0.025, arch: 0.0315,
+    body: Carriage { rise: -0.020, bob: (0.030, 0.47), roll: (0.0279, 0.22), sway: 0.005, nod: (-0.0209, 0.53) },
     legs: .Some(Legs {
-        hind: Paw { duty: 0.44, flat: 0.20, mid: -0.145, track: 0.34, out: 0.051, lift: 0.172, top: 0.38,
+        hind: Paw { duty: 0.47, flat: 0.20, mid: -0.030, track: 0.34, out: 0.051, lift: 0.172, top: 0.38,
         steep: [38.8, 50.6, 60.1, 74.3, 96.6, 103.0, 94.4, 63.6, 47.7, 41.8],
         toes: [0.0, 0.0, 0.0, 0.3, 10.7, 24.2, 25.7, 11.8, 3.9, 0.0] },
-        front: Paw { duty: 0.44, flat: 0.30, mid: -0.168, track: 0.375, out: 0.061, lift: 0.212, top: 0.38,
+        front: Paw { duty: 0.46, flat: 0.30, mid: -0.168, track: 0.375, out: 0.061, lift: 0.212, top: 0.38,
         steep: [43.4, 43.7, 53.5, 80.1, 104.8, 135.9, 138.2, 109.7, 77.6, 52.0],
         toes: [0.0, 0.0, 0.0, 0.0, 8.2, 36.7, 36.3, 24.3, 8.9, 1.3] },
         blade: Blade { turns: [-9.3, -8.7, -6.2, 0.9, 11.1, 15.3, 19.4, 18.5, 9.6, -1.8],
