@@ -30,7 +30,7 @@ test "a game without anything old sends what it always sent: no shader, no patte
     }
 }
 /// Until the patterns are drawn and all that is in view lies in the store.
-fn settle(mut p: Painter, q: kit.Picture) { for _ in 0..40u32 { let _ = painted(mut p, q, 640, 360) } ; assert !p.stored.tiles.busy }
+fn settle(mut p: Painter, q: kit.Picture) { for _ in 0..140u32 { let _ = painted(mut p, q, 640, 360) } ; assert !p.stored.tiles.busy }
 test "one old thing among new ones is a draw of its own, and the others stay where they were" {
     let p = Painter.new(1)
     p.prepare([])

@@ -13,8 +13,8 @@ priv const CELL: f32 = 0.5
 priv const FINEST: u64 = 4
 /// A piece is never more than so many times the finest, doubled as often: 16 m.
 priv const COARSEST: u64 = 9
-/// Points of the store for each pixel. They are drawn twice as fine and averaged, so that this looks as sharp as one for each (tried by eye).
-priv const FINENESS: f32 = 0.6
+/// Points of the store for each pixel, where there is room for them. With 0.6 the joints of a brick wall were gone from 3 m on (tried by eye).
+priv const FINENESS: f32 = 1.0
 /// A piece that needs more points than this along a side is halved.
 priv const ENOUGH: f32 = 72.0
 /// So much of it counts for what is out of view: if somebody turns round, it is there, only less fine.
@@ -22,8 +22,8 @@ priv const BEHIND: f32 = 0.125
 priv const SLANTED: f32 = 1.5
 /// What needs fewer points (some 13 pixels) is a speck and keeps its plain colour; what is out of view has to be larger, or a handful of bolts behind somebody's back
 /// would take the tiles of the wall in front.
-priv const SPECK: f32 = 8.0
-priv const SPECK_BEHIND: f32 = 24.0
+priv const SPECK: f32 = 13.0
+priv const SPECK_BEHIND: f32 = 40.0
 /// Entries of the table for one thing, and for all.
 priv const MOST_CELLS: u64 = 16384
 priv const MOST_ENTRIES: u64 = 65536

@@ -11,10 +11,11 @@ const LAYER = 0u;
 // Pixels on a side.
 const SIDE = 1024.0;
 
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  // a quarter at a time: this one takes longest, and no picture should have to wait for all of it
-  if (LAYER == 9u) { let c = vec2f(f32((0x1Au >> (i % 6u)) & 1u), f32((0x34u >> (i % 6u)) & 1u)); return vec4f(c.x * 2.0 - 1.0, 1.0 - (f32(i / 6u) + c.y) * 0.5, 0.0, 1.0); }
-  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+struct Drawn { @builtin(position) at: vec4f, @location(0) @interpolate(flat) side: f32 }
+// In sixteen strips, for no picture should have to wait for all of them. Instance 1 draws it small, 128 pixels on a side.
+@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) small: u32) -> Drawn {
+  let c = vec2f(f32((0x1Au >> (i % 6u)) & 1u), f32((0x34u >> (i % 6u)) & 1u));
+  return Drawn(vec4f(c.x * 2.0 - 1.0, 1.0 - (f32(i / 6u) + c.y) * 0.125, 0.0, 1.0), select(SIDE, 128.0, small == 1u));
 }
 
 fn round_(c: vec2i, many: vec2i) -> vec2i { return ((c % many) + many) % many; }
@@ -163,8 +164,8 @@ fn made(layer: u32, at: vec2f) -> vec4f {
   let size = 0.16 + 0.30 * spot.w;
   return vec4f(order, saturate((skin.y - skin.x) * 1.6), skin.z, step(0.45, spot.z) * (1.0 - smoothstep(size * 0.75, size, spot.x)));
 }
-@fragment fn fs(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
-  let at = pixel.xy / SIDE;
+@fragment fn fs(drawn: Drawn) -> @location(0) vec4f {
+  let at = drawn.at.xy / drawn.side;
   if (LAYER == 9u) { return vec4f(made(1u, at).y, made(3u, at).y, made(6u, at).y, made(4u, at).z); }
   return made(LAYER, at);
 }

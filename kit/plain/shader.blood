@@ -4044,46 +4044,65 @@ struct Kept { @location(0) a: vec4f, @location(1) b: vec4f }
 }
 "#
 
-pub const WEAR_HALF_WGSL: str = r#"// The next smaller size of the patterns of old surfaces: four become one. After a change: node kit/plain/make-shader.mjs
+pub const WEAR_HALF_WGSL: str = r#"// The next smaller size of the patterns of old surfaces: four become one. Or the next larger one, for as long as the real one isn't drawn yet.
+// After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var smooth_: sampler;
 
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+struct Way { @builtin(position) at: vec4f, @location(0) from_: vec2f }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Way {
+  let c = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Way(vec4f(c * 2.0 - 1.0, 0.0, 1.0), vec2f(c.x, 1.0 - c.y));
 }
-@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+@fragment fn fs(way: Way) -> @location(0) vec4f {
   // right between four pixels, so that the sampler takes their mean
-  return textureSampleLevel(picture, smooth_, at.xy * 2.0 / vec2f(textureDimensions(picture)), 0.0);
+  return textureSampleLevel(picture, smooth_, way.from_, 0.0);
 }
 "#
 
-pub const WEAR_KEEP_WGSL: str = r#"// From where a tile was drawn into its place in the store, each of its three sizes as the mean of what it covers (store_fill.blood). After a change:
-// node kit/plain/make-shader.mjs
+pub const WEAR_KEEP_WGSL: str = r#"// From where a tile was drawn into its place in the store, in all its sizes, each point as the mean of what it covers (store_fill.blood). The eye
+// sees brightness finer than tint, as in a photograph's file: how bright it is and how it leans are kept at full size, tint, roughness and metal at
+// half of it. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(0) var fresh_a: texture_2d<f32>;
 @group(0) @binding(1) var fresh_b: texture_2d<f32>;
 @group(0) @binding(2) var smooth_: sampler;
 // How many looks along each side, each at four points: 1, 2 or 4.
 const LOOKS = 1;
+// Whether it is the tint.
+const TINT = false;
 // How many tiles the store has below each other.
 const HIGH = 21.0;
+// What is laid on so that it looks as crisp as it was: reading between the points makes it softer again.
+const CRISP = 0.5;
 
-struct Way { @builtin(position) at: vec4f, @location(0) from_: vec2f }
+struct Way { @builtin(position) at: vec4f, @location(0) from_: vec2f, @location(1) @interpolate(flat) tile: vec2f }
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(11) spot: vec4f) -> Way {
   let c = vec2f(f32((0x1Au >> i) & 1u), f32((0x34u >> i) & 1u));
   let to = (spot.zw + c) / vec2f(16.0, HIGH);
-  return Way(vec4f(to.x * 2.0 - 1.0, 1.0 - to.y * 2.0, 0.0, 1.0), (spot.xy + c) * 0.25);
+  return Way(vec4f(to.x * 2.0 - 1.0, 1.0 - to.y * 2.0, 0.0, 1.0), (spot.xy + c) * 0.25, spot.xy * 0.25);
 }
-struct Kept { @location(0) a: vec4f, @location(1) b: vec4f }
-@fragment fn fs(way: Way) -> Kept {
-  var out = Kept(vec4f(0.0), vec4f(0.0));
+fn bright(c: vec3f) -> f32 { return (c.r + 2.0 * c.g + c.b) * 0.25; }
+// How bright and how it leans, here.
+fn look(way: Way, aside: vec2f) -> vec3f {
+  let edge = 1.0 / vec2f(textureDimensions(fresh_a));
+  let at = clamp(way.from_ + aside * 2.0 * edge, way.tile + edge, way.tile + 0.25 - edge);
+  return vec3f(bright(textureSampleLevel(fresh_a, smooth_, at, 0.0).rgb), textureSampleLevel(fresh_b, smooth_, at, 0.0).xy);
+}
+@fragment fn fs(way: Way) -> @location(0) vec4f {
+  var a = vec4f(0.0); var b = vec4f(0.0);
   let step_ = 2.0 / vec2f(textureDimensions(fresh_a));
   for (var y = 0; y < LOOKS; y++) { for (var x = 0; x < LOOKS; x++) {
     let at = way.from_ + (vec2f(f32(x), f32(y)) - f32(LOOKS - 1) * 0.5) * step_;
-    out.a += textureSampleLevel(fresh_a, smooth_, at, 0.0); out.b += textureSampleLevel(fresh_b, smooth_, at, 0.0);
+    a += textureSampleLevel(fresh_a, smooth_, at, 0.0); b += textureSampleLevel(fresh_b, smooth_, at, 0.0);
   } }
-  return Kept(out.a / f32(LOOKS * LOOKS), out.b / f32(LOOKS * LOOKS));
+  a /= f32(LOOKS * LOOKS); b /= f32(LOOKS * LOOKS);
+  // 128 of 255 is none
+  if (TINT) { return vec4f((a.r - a.b) * 0.5 + 128.0 / 255.0, (2.0 * a.g - a.r - a.b) * 0.25 + 128.0 / 255.0, a.a, b.w); }
+  var fine = vec3f(bright(a.rgb), b.xy);
+  if (LOOKS == 1) { fine += (fine - (look(way, vec2f(1.0, 0.0)) + look(way, vec2f(-1.0, 0.0)) + look(way, vec2f(0.0, 1.0)) + look(way, vec2f(0.0, -1.0))) * 0.25) * CRISP; }
+  return vec4f(saturate(fine), b.z);
 }
 "#
 
@@ -4100,10 +4119,11 @@ const LAYER = 0u;
 // Pixels on a side.
 const SIDE = 1024.0;
 
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  // a quarter at a time: this one takes longest, and no picture should have to wait for all of it
-  if (LAYER == 9u) { let c = vec2f(f32((0x1Au >> (i % 6u)) & 1u), f32((0x34u >> (i % 6u)) & 1u)); return vec4f(c.x * 2.0 - 1.0, 1.0 - (f32(i / 6u) + c.y) * 0.5, 0.0, 1.0); }
-  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+struct Drawn { @builtin(position) at: vec4f, @location(0) @interpolate(flat) side: f32 }
+// In sixteen strips, for no picture should have to wait for all of them. Instance 1 draws it small, 128 pixels on a side.
+@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) small: u32) -> Drawn {
+  let c = vec2f(f32((0x1Au >> (i % 6u)) & 1u), f32((0x34u >> (i % 6u)) & 1u));
+  return Drawn(vec4f(c.x * 2.0 - 1.0, 1.0 - (f32(i / 6u) + c.y) * 0.125, 0.0, 1.0), select(SIDE, 128.0, small == 1u));
 }
 
 fn round_(c: vec2i, many: vec2i) -> vec2i { return ((c % many) + many) % many; }
@@ -4252,8 +4272,8 @@ fn made(layer: u32, at: vec2f) -> vec4f {
   let size = 0.16 + 0.30 * spot.w;
   return vec4f(order, saturate((skin.y - skin.x) * 1.6), skin.z, step(0.45, spot.z) * (1.0 - smoothstep(size * 0.75, size, spot.x)));
 }
-@fragment fn fs(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
-  let at = pixel.xy / SIDE;
+@fragment fn fs(drawn: Drawn) -> @location(0) vec4f {
+  let at = drawn.at.xy / drawn.side;
   if (LAYER == 9u) { return vec4f(made(1u, at).y, made(3u, at).y, made(6u, at).y, made(4u, at).z); }
   return made(LAYER, at);
 }
@@ -4263,7 +4283,7 @@ pub const WEAR_READ_WGSL: str = r#"// Old boxes on the low and the medium level:
 // read. Stands where wear.wgsl stands otherwise, behind wear_edge.wgsl. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(4) var<storage, read> table: array<u32>;
-// colour and roughness; how it leans, how open it is, how much sun comes in and how much of it is bare metal
+// how bright it is, how it leans and how open it is; at half the size its tint, how rough it is, how much sun comes in and how much is bare metal
 @group(0) @binding(5) var kept_a: texture_2d<f32>;
 @group(0) @binding(6) var kept_b: texture_2d<f32>;
 @group(0) @binding(7) var kept_look: sampler;
@@ -4339,11 +4359,13 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
   let to = TILE_NET / (fine * wide) / size;
   let to_x = vec2f(dot(right, u), dot(right, v)) * to; let to_y = vec2f(dot(down, u), dot(down, v)) * to;
   let a = textureSampleGrad(kept_a, kept_look, q, to_x, to_y); let b = textureSampleGrad(kept_b, kept_look, q, to_x, to_y);
-  let lean = b.xy * 2.0 - 1.0;
+  let lean = a.yz * 2.0 - 1.0;
+  let tint = b.xy - 128.0 / 255.0;
+  let color = max(vec3f(a.x - tint.y + tint.x, a.x + tint.y, a.x - tint.y - tint.x), vec3f(0.0));
   kept_lean = (p.side_x * u.x + p.side_y * u.y + p.side_z * u.z) * lean.x + (p.side_x * v.x + p.side_y * v.y + p.side_z * v.z) * lean.y;
   is_kept = true;
   sunk = min(b.w * 2.0, 1.0);
-  return Made(vec3f(1.0), vec4f(a.rgb * a.rgb, 1.0), a.a - p.surface.x, max(b.w * 2.0 - 1.0, 0.0), 0.0, b.z);
+  return Made(vec3f(1.0), vec4f(color * color, 1.0), b.z - p.surface.x, max(b.w * 2.0 - 1.0, 0.0), 0.0, a.w);
 }
 "#
 

@@ -22,6 +22,8 @@ fn worn_pass(pass: u32) -> u32 { if pass == FORM { 2 } else if pass == THING_ALO
 /// 0 to 7 shaders, 8 to 15 pipelines, 16 what makes the next smaller size; the first of them comes from the numbers that grow (`Painter.next`).
 priv const MAKING: u32 = 17
 priv const HALVES: u32 = 16
+/// A pattern is drawn in so many strips (wear_make.wgsl).
+priv const STRIPS: u32 = 16
 priv const WEAR_RECORDS: u32 = 257
 priv const PATTERN_LAYERS: u32 = 7
 /// Closer than this they touch, metres.
@@ -351,22 +353,23 @@ fn Painter.prepare_worn(mut p: Painter) {
 fn Painter.make_pattern(mut p: Painter, layer: u32, sizes: u32) {
     p.out.pass(2, [render.ColorTarget { texture: PATTERNS, layer, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
     p.out.use_pipeline(p.worn.make + 8 + layer)
+    p.out.draw(6 * STRIPS, 1, 0, 0)
+    p.out.end_pass()
+    p.smaller(PATTERNS, layer, 1, sizes)
+}
+/// Each size from `from` on out of the one before.
+fn Painter.smaller(mut p: Painter, texture: u32, layer: u32, from: u32, sizes: u32) { for mip in from..sizes { p.resized(texture, layer, mip - 1, mip) } }
+/// One size out of another, half as large or twice.
+fn Painter.resized(mut p: Painter, texture: u32, layer: u32, out_of: u32, mip: u32) {
+    let (view, group) = (p.next, p.next + 1)
+    p.next += 2
+    p.out.view(view, texture, out_of, layer)
+    p.out.group(group, ONE_LAYOUT, [(.Texture, view), (.Sampler, SMOOTH)])
+    p.out.pass(2, [render.ColorTarget { texture, layer, mip, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
+    p.out.use_pipeline(p.worn.make + HALVES)
+    p.out.use_group(0, group)
     p.out.draw(3, 1, 0, 0)
     p.out.end_pass()
-    p.smaller(PATTERNS, layer, sizes)
-}
-fn Painter.smaller(mut p: Painter, texture: u32, layer: u32, sizes: u32) {
-    for mip in 1..sizes {
-        let (view, group) = (p.next, p.next + 1)
-        p.next += 2
-        p.out.view(view, texture, mip - 1, layer)
-        p.out.group(group, ONE_LAYOUT, [(.Texture, view), (.Sampler, SMOOTH)])
-        p.out.pass(2, [render.ColorTarget { texture, layer, mip, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
-        p.out.use_pipeline(p.worn.make + HALVES)
-        p.out.use_group(0, group)
-        p.out.draw(3, 1, 0, 0)
-        p.out.end_pass()
-    }
 }
 /// What lights old things. By itself, so that it can be run again for painted light (own_light.blood).
 fn Painter.worn_pipelines(mut p: Painter) {
@@ -417,7 +420,7 @@ fn Painter.draw_worn(mut p: Painter, d: Draw, pass: u32, frame: u32, wear: u32) 
     let stored = p.stores() && pass != FORM
     let boxes = stored && d.mesh == p.mesh_at(.Box, 0)
     // the patterns are on their way: until then it is as new
-    if stored && !boxes && p.stored.made < 9 && p.level == 1 || stored && !boxes && p.stored.made < 4 { return p.draw_thing(d, pass, 0) }
+    if stored && !boxes && p.stored.made < SOFT_STEPS { return p.draw_thing(d, pass, 0) }
     p.out.use_pipeline(p.lit_by((if boxes { WORN_READ } else if p.both[d.mesh.to_u64()] { WORN_BOTH } else { WORN }) + worn_pass(pass)))
     p.out.use_group(0, wear)
     if pass != FORM { p.out.use_group(2, NO_PICTURES) }

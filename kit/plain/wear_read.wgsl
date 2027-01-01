@@ -2,7 +2,7 @@
 // read. Stands where wear.wgsl stands otherwise, behind wear_edge.wgsl. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(4) var<storage, read> table: array<u32>;
-// colour and roughness; how it leans, how open it is, how much sun comes in and how much of it is bare metal
+// how bright it is, how it leans and how open it is; at half the size its tint, how rough it is, how much sun comes in and how much is bare metal
 @group(0) @binding(5) var kept_a: texture_2d<f32>;
 @group(0) @binding(6) var kept_b: texture_2d<f32>;
 @group(0) @binding(7) var kept_look: sampler;
@@ -78,9 +78,11 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
   let to = TILE_NET / (fine * wide) / size;
   let to_x = vec2f(dot(right, u), dot(right, v)) * to; let to_y = vec2f(dot(down, u), dot(down, v)) * to;
   let a = textureSampleGrad(kept_a, kept_look, q, to_x, to_y); let b = textureSampleGrad(kept_b, kept_look, q, to_x, to_y);
-  let lean = b.xy * 2.0 - 1.0;
+  let lean = a.yz * 2.0 - 1.0;
+  let tint = b.xy - 128.0 / 255.0;
+  let color = max(vec3f(a.x - tint.y + tint.x, a.x + tint.y, a.x - tint.y - tint.x), vec3f(0.0));
   kept_lean = (p.side_x * u.x + p.side_y * u.y + p.side_z * u.z) * lean.x + (p.side_x * v.x + p.side_y * v.y + p.side_z * v.z) * lean.y;
   is_kept = true;
   sunk = min(b.w * 2.0, 1.0);
-  return Made(vec3f(1.0), vec4f(a.rgb * a.rgb, 1.0), a.a - p.surface.x, max(b.w * 2.0 - 1.0, 0.0), 0.0, b.z);
+  return Made(vec3f(1.0), vec4f(color * color, 1.0), b.z - p.surface.x, max(b.w * 2.0 - 1.0, 0.0), 0.0, a.w);
 }

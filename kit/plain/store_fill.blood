@@ -1,4 +1,5 @@
-/// The store for old surfaces on the card (stored.blood chooses what lies in it): two textures of tiles, drawn by wear_fill.wgsl and read by
+/// The store for old surfaces on the card (stored.blood chooses what lies in it): two textures of tiles, the one with the tint
+/// at half the size of the other, drawn by wear_fill.wgsl and read by
 /// wear_read.wgsl. What is drawn in one picture is limited, so nobody waits for it when somebody turns round or comes through a door.
 ///
 /// On the card at most, with the patterns: 32 MB on the medium level, 16 on the low one. The high level has no store: it works everything out anew.
@@ -19,11 +20,12 @@ priv const STORE_A: u32 = 279
 priv const STORE_B: u32 = 280
 priv const KEEP_GROUP: u32 = 281
 priv const FILLS: u32 = 282
-/// One for each size.
+/// One for each size, first those of the brightness, then those of the tint.
 priv const KEEP_SHADERS: u32 = 283
-priv const KEEP_PIPELINES: u32 = 286
+priv const KEEP_PIPELINES: u32 = 288
 priv const STORE_SIZES: u32 = 3
-/// Tiles drawn beside each other before they go to their places, and how often that is done in one picture.
+priv const TINT_SIZES: u32 = 2
+/// Tiles drawn beside each other before they go to their places: so many in one picture at most, half as many on the low level.
 priv const FILLS_AT_ONCE: u64 = 16
 priv const FILL_BYTES: u32 = 112
 /// Of what is there already, so many are drawn anew in one picture when the sun or a neighbour has moved.
@@ -40,12 +42,11 @@ struct Stored {
     sent: Vec<u32> = []
     /// From where and what was looked at when it was filled last.
     seen: u64 = 0
-    /// How many steps of the patterns are done, and the first number of what draws them.
+    /// How many steps of the patterns are done.
     made: u32 = 0
-    make: u32 = 0
 }
 fn Painter.stores(p: Painter) -> bool { p.level < 2 }
-priv fn rows_of(level: u32) -> u32 { if level == 0 { 6 } else { 21 } }
+priv fn rows_of(level: u32) -> u32 { if level == 0 { 10 } else { 34 } }
 fn Stored.new(level: u32) -> Stored { Stored { tiles: Tiles.new(if level < 2 { (TILES_WIDE * rows_of(level)).to_u64() } else { 0 }) } }
 
 priv fn fill_slot(move attrs: Vec<(u32, u32, render.Attr)>) -> Vec<render.VertexSlot> { [render.VertexSlot { stride: FILL_BYTES, per_instance: true, attrs }] }
@@ -55,11 +56,12 @@ fn Painter.prepare_store(mut p: Painter) {
     p.out.buffer(STORE_TABLE, (many * 256 + MOST_ENTRIES) * 4, render.STORAGE)
     p.out.sampler(STORE_SAMPLER, true, false, .None, 4)
     let (wide, high) = (TILES_WIDE * TILE, rows_of(p.level) * TILE)
-    for id in [STORE_A, STORE_B] { p.out.texture(id, wide, high, 1, STORE_SIZES, .Rgba8, render.SAMPLED | render.TARGET) }
+    p.out.texture(STORE_A, wide, high, 1, STORE_SIZES, .Rgba8, render.SAMPLED | render.TARGET)
+    p.out.texture(STORE_B, wide / 2, high / 2, 1, TINT_SIZES, .Rgba8, render.SAMPLED | render.TARGET)
     for id in [FRESH_A, FRESH_B] { p.out.texture(id, TILE * 8, TILE * 8, 1, 1, .Rgba8, render.SAMPLED | render.TARGET) }
     // phones have no room for it: there the patterns themselves are looked at, and the thinnest cracks are missing
     if p.level == 1 { p.out.texture(CRACKS, 1024, 1024, 1, 11, .Rgba8, render.SAMPLED | render.TARGET) }
-    p.out.buffer(FILLS, FILLS_AT_ONCE * 2 * FILL_BYTES.to_u64(), render.VERTEX)
+    p.out.buffer(FILLS, FILLS_AT_ONCE * FILL_BYTES.to_u64(), render.VERTEX)
     let kinds: Vec<render.Binding> = [.Uniform, .Storage, .TextureArray, .Sampler]
     if p.level == 1 { kinds.push(.Texture) }
     p.out.layout(FILL_LAYOUT, kinds)
@@ -70,9 +72,12 @@ fn Painter.prepare_store(mut p: Painter) {
     p.out.shader(FILL_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL$wear$things$fill")
     p.out.pipeline(FILL_PIPELINE, render.Pipeline { shader: FILL_SHADER, layouts: [FILL_LAYOUT, p.light.layout()], slots: fill_slot([(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4), (10, 80, .F32x4), (11, 96, .F32x4)]), targets: [.Rgba8, .Rgba8], cull: 0 })
     p.out.group(KEEP_GROUP, FINISH_LAYOUT, [(.Texture, FRESH_A), (.Texture, FRESH_B), (.Sampler, SMOOTH)])
-    for n in 0..STORE_SIZES {
-        p.out.shader(KEEP_SHADERS + n, WEAR_KEEP_WGSL.replace("const LOOKS = 1;", "const LOOKS = ${1u32 << n};").replace("const HIGH = 21.0;", "const HIGH = ${rows_of(p.level)}.0;"))
-        p.out.pipeline(KEEP_PIPELINES + n, render.Pipeline { shader: KEEP_SHADERS + n, layouts: [FINISH_LAYOUT], slots: fill_slot([(11, 96, .F32x4)]), targets: [.Rgba8, .Rgba8], cull: 0 })
+    for n in 0..STORE_SIZES + TINT_SIZES {
+        let tint = n >= STORE_SIZES
+        let word = if tint { "true" } else { "false" }
+        let looks = 1u32 << (if tint { n - STORE_SIZES + 1 } else { n })
+        p.out.shader(KEEP_SHADERS + n, WEAR_KEEP_WGSL.replace("const LOOKS = 1;", "const LOOKS = ${looks};").replace("const TINT = false;", "const TINT = ${word};").replace("const HIGH = 21.0;", "const HIGH = ${rows_of(p.level)}.0;"))
+        p.out.pipeline(KEEP_PIPELINES + n, render.Pipeline { shader: KEEP_SHADERS + n, layouts: [FINISH_LAYOUT], slots: fill_slot([(11, 96, .F32x4)]), targets: [.Rgba8], cull: 0 })
     }
 }
 /// In steps of 5 mm.
@@ -106,20 +111,26 @@ fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.W
 }
 /// Before the first pass that shows things. `high`: how many pixels high the picture is.
 fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u32) {
-    if !p.stores() || !p.make_patterns() { return }
+    if !p.stores() { return }
+    if p.stored.made < SOFT_STEPS { return p.soft_patterns() }
+    let early = !p.patterns_done()
     let c = picture.camera
     let (matrix, sunny) = (c.matrix(aspect), picture.sun.unit_or(kit.UP))
     let pixels = high.to_f32() * 0.5 / (c.lens * 0.5).tan()
     let seen = marked(marked(MARK, matrix), [c.at.x, c.at.y, c.at.z, pixels, sunny.x, sunny.y, sunny.z])
     for s in p.stored.sheets { seen = marked(seen, [s.slot.to_f32(), s.at.x, s.at.y, s.at.z, s.turn.x, s.turn.y, s.turn.z, s.turn.w]) ^ s.content }
-    if seen == p.stored.seen && !p.stored.tiles.busy { return }
+    if seen == p.stored.seen && !p.stored.tiles.busy && !early { return }
     p.stored.seen = seen
     let sheets = p.stored.sheets.clone()
-    let wants = choose(sheets, sight_of(matrix, c.at), pixels, p.stored.tiles.room())
-    let rounds = if p.level == 0 { 1u64 } else { 2 }
-    let fills = p.stored.tiles.step(wants, sheets, sunny, FILLS_AT_ONCE * rounds, ANEW)
+    // while the patterns are soft a quarter as fine will do, and all of it is drawn again afterwards
+    if early { for s in mut sheets { s.content = s.content ^ MARK } }
+    let wants = choose(sheets, sight_of(matrix, c.at), if early { pixels * 0.25 } else { pixels }, p.stored.tiles.room())
+    // somebody who walks wants a few new tiles all the time: then the patterns have every other picture, or they would never be done
+    let strip = early && p.stored.made > SOFT_STEPS && p.stored.tiles.now % 2 == 0
+    let fills = p.stored.tiles.step(wants, sheets, sunny, if strip { 0 } else if p.level == 0 { FILLS_AT_ONCE / 2 } else { FILLS_AT_ONCE }, ANEW)
     p.send_table(p.stored.tiles.table(sheets, p.stored.entries))
-    if fills.is_empty() { return }
+    // either tiles or a strip of the patterns, never both in one picture
+    if fills.is_empty() { if early { p.sharp_patterns() } ; return }
     let b = std.bytes.Bytes.with_capacity(fills.len() * FILL_BYTES.to_u64())
     for n in 0..fills.len() {
         let (f, s) = (fills[n], sheets[fills[n].sheet])
@@ -140,9 +151,9 @@ fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u
         p.out.vertices(0, FILLS, from)
         p.out.draw(6, many, 0, 0)
         p.out.end_pass()
-        for mip in 0..STORE_SIZES {
-            p.out.pass(2, [render.ColorTarget { texture: STORE_A, mip }, render.ColorTarget { texture: STORE_B, mip }], .None)
-            p.out.use_pipeline(KEEP_PIPELINES + mip)
+        for n in 0..STORE_SIZES + TINT_SIZES {
+            p.out.pass(2, [if n < STORE_SIZES { render.ColorTarget { texture: STORE_A, mip: n } } else { render.ColorTarget { texture: STORE_B, mip: n - STORE_SIZES } }], .None)
+            p.out.use_pipeline(KEEP_PIPELINES + n)
             p.out.use_group(0, KEEP_GROUP)
             p.out.vertices(0, FILLS, from)
             p.out.draw(6, many, 0, 0)
@@ -174,28 +185,51 @@ priv fn Painter.send_table(mut p: Painter, move table: Vec<u32>) {
     }
     p.stored.sent = table
 }
-/// The patterns, a part of them in each picture, so that the first one doesn't wait for all. First those that broken edges need. Whether all were there already: nothing else is
-/// drawn in the same picture.
-priv fn Painter.make_patterns(mut p: Painter) -> bool {
-    let (made, all) = (p.stored.made, if p.level == 1 { 9u32 } else { 4 })
-    if made >= all { return true }
+/// How many pictures it takes until all patterns are there, soft.
+priv const SOFT_STEPS: u32 = 4
+/// What is drawn of the patterns in one picture once they are there softly: of which layer, from which strip on, how many. Measured on a small card:
+/// each of these takes it about 2 ms.
+priv fn strips(level: u32) -> Vec<(u32, u32, u32)> {
+    let out: Vec<(u32, u32, u32)> = []
+    for (layer, most) in [(0u32, 6u32), (4, 6), (1, 6), (2, 6), (6, 6), (3, 2), (5, 2), (THIN, 1)] {
+        if layer == THIN && level != 1 { continue }
+        let from = 0u32
+        while from < STRIPS { let many = std.num.min(most, STRIPS - from) ; out.push((layer, from, many)) ; from += many }
+    }
+    out
+}
+/// The layer with the thin parts of four others, which goes into CRACKS.
+priv const THIN: u32 = 9
+fn Painter.patterns_done(p: Painter) -> bool { p.stored.made >= SOFT_STEPS && (p.stored.made - SOFT_STEPS).to_u64() >= strips(p.level).len() }
+/// All patterns small and blown up, in a few pictures: so an old wall is old at once, only softly.
+priv fn Painter.soft_patterns(mut p: Painter) {
+    let made = p.stored.made
     p.stored.made += 1
-    if made < 4 {
-        for (step, layer) in [(0u32, 0u32), (0, 4), (1, 1), (1, 2), (2, 3), (2, 5), (3, 6)] { if step == made { p.make_pattern(layer, 10) } }
-        return false
-    }
-    let make = p.worn.make
-    if made == 4 {
-        p.out.shader(make + 7, WEAR_MAKE_WGSL.replace("const LAYER = 0u;", "const LAYER = 9u;"))
-        p.out.pipeline(make + 15, render.Pipeline { shader: make + 7, layouts: [], targets: [.Rgba8], cull: 0 })
-    }
-    if made < 8 {
-        p.out.pass(2, [render.ColorTarget { texture: CRACKS, clear: if made == 4 { .Some([0.0, 0.0, 0.0, 0.0]) } else { .None } }], .None)
-        p.out.use_pipeline(make + 15)
-        p.out.draw(6, 1, (made - 4) * 6, 0)
+    for (step, layer) in [(0u32, 0u32), (0, 4), (1, 1), (1, 2), (1, 6), (2, 3), (2, 5), (3, THIN)] {
+        if step != made || layer == THIN && p.level != 1 { continue }
+        let (texture, at, small, sizes) = if layer == THIN { (CRACKS, 0u32, 3u32, 11u32) } else { (PATTERNS, layer, 2u32, 10u32) }
+        if layer == THIN {
+            p.out.shader(p.worn.make + 7, WEAR_MAKE_WGSL.replace("const LAYER = 0u;", "const LAYER = 9u;"))
+            p.out.pipeline(p.worn.make + 15, render.Pipeline { shader: p.worn.make + 7, layouts: [], targets: [.Rgba8], cull: 0 })
+        }
+        p.out.pass(2, [render.ColorTarget { texture, layer: at, mip: small, clear: .Some([0.0, 0.0, 0.0, 0.0]) }], .None)
+        p.out.use_pipeline(p.worn.make + 8 + std.num.min(layer, 7))
+        p.out.draw(6 * STRIPS, 1, 0, 1)
         p.out.end_pass()
-        return false
+        p.smaller(texture, at, small + 1, sizes)
+        for up in 0..small { p.resized(texture, at, small - up, small - up - 1) }
     }
-    p.smaller(CRACKS, 0, 11)
-    false
+}
+/// The next strip of them as they should be.
+priv fn Painter.sharp_patterns(mut p: Painter) {
+    let (layer, from, many) = strips(p.level)[(p.stored.made - SOFT_STEPS).to_u64()]
+    p.stored.made += 1
+    // also when nobody moves it has to look again afterwards, or the walls would stay soft
+    p.stored.seen = 0
+    let (texture, at, sizes) = if layer == THIN { (CRACKS, 0u32, 11u32) } else { (PATTERNS, layer, 10u32) }
+    p.out.pass(2, [render.ColorTarget { texture, layer: at }], .None)
+    p.out.use_pipeline(p.worn.make + 8 + std.num.min(layer, 7))
+    p.out.draw(6 * many, 1, 6 * from, 0)
+    p.out.end_pass()
+    if from + many == STRIPS { p.smaller(texture, at, 1, sizes) }
 }
