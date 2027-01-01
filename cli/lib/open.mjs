@@ -5,23 +5,32 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import readline from 'node:readline';
 import { Game, keyHints } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { ofWindows } from './find.mjs';
 import { inLine } from './line.mjs';
 import { keyNameHints } from './names.mjs';
 import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
-import { options, print, stopped, tell } from './say.mjs';
+import { inOneLine, options, plainly, print, stopped, tell } from './say.mjs';
+import { readSeed } from './seed.mjs';
 export { me, quoted } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
 import { openDoor, voiceIn } from './voices.mjs';
 import { weightsOf, weightsScript } from './weight.mjs';
+import { PROFILE, cannot, chromeHere, inWords, noWindow, switches } from './window.mjs';
 
-export const help = `orc open [FOLDER] [--scene NAME] [--no-browser] [--port N] [--json]
+export const help = `orc open [FOLDER] [--seed N] [--scene NAME] [--no-browser | --window] [--port N] [--json]
   Play the game in your own browser: builds it, serves it on this computer only, and says its address.
+  --seed N       begin that world, and come back to it after a change; nothing of a save is loaded or kept
   --scene NAME   open in one of the game's named scenes (only here, never on a published page)
   At a terminal it also opens the browser. It doesn't when an agent or a script runs it, over SSH, with --json or
   --no-browser, or with ORC_NO_BROWSER set: then open the address yourself.
+  --window       in a Chrome window of orc's own, for when the game can't start in your browser. WebGPU is switched
+                 on there also where Chrome holds it back. It has a profile of its own, shows only this game and reaches
+                 nothing but this computer; your own browser stays as it is. Chrome calls that switch one for one's own
+                 development, so an agent asks its person first. When a game can't start, orc offers this by itself.
+                 It needs Chrome, Edge or Chromium, and the computer whose screen you see: not over SSH.
   The game's sounds begin with the first key or click, and M turns them off and on, if it
   has any and doesn't use M itself.
   When a file of the game changes, it is built again and the page begins anew. A change that doesn't build is told here and
@@ -56,7 +65,7 @@ from.addEventListener('broken', (e) => {
 `;
 
 /** Serves the game as it is at the moment: `now` has { wasm }. Gives { server, say }. */
-function serve(game, now, port, voice) {
+function serve(game, now, port, voice, hears) {
   const web = path.join(CLI, 'web'), listeners = new Set();
   // Cache header-estimated .glb weights across HTTP requests; refresh only when .glb paths/sizes/mtimes change.
   let cachedWeightsKey = null, cachedWeightsTag = '';
@@ -81,6 +90,14 @@ function serve(game, now, port, voice) {
     if ((ask.headers.origin && ask.headers.origin !== `http://${ask.headers.host}`) || (from && !['same-origin', 'none'].includes(from) && !visits)) return send(403, 'text/plain', 'only for the game\'s own page');
     // the only thing that isn't reading, and only while a real voice speaks
     if (voice.door && ask.url === '/orc-talk') return void voice.door.answer(ask, answer, head);
+    // The page says that it can't start, and why. Browsers name where a POST comes from, and above only this page's own came through.
+    if (ask.method === 'POST' && ask.url === '/orc-cannot' && ask.headers.origin) {
+      let text = '';
+      ask.setEncoding('utf8');
+      ask.on('data', (d) => { text += d; if (text.length > 500) ask.destroy(); });
+      ask.on('end', () => { const said = cannot(text); send(said ? 200 : 400, 'text/plain', ''); if (said) hears(said); });
+      return undefined;
+    }
     if (ask.method !== 'GET' && ask.method !== 'HEAD') return send(405, 'text/plain', 'only for reading');
     let name;
     try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { return send(400, 'text/plain', 'no address'); }
@@ -116,32 +133,66 @@ function serve(game, now, port, voice) {
 /** What the game is made of, as it lies there: a text that changes when any of it does. */
 const state = (game, folders) => ['workspace.blood', 'package.lock', ...folders.flatMap((d) => filesIn(path.join(game, d)).map((f) => `${d}/${f}`))].map((f) => { const s = fs.statSync(path.join(game, f), { throwIfNoEntry: false }); return `${f} ${s?.size} ${s?.mtimeMs}`; }).join('\n');
 
+/** Address of the page: scene, seed and own-window as query, in that order. own-window has no value, as before. */
+export function pageAddress(port, { scene = null, seed = null, ownWindow = false } = {}) {
+  const q = new URLSearchParams();
+  if (scene) q.set('scene', scene);
+  if (seed !== null) q.set('seed', String(seed));
+  let rest = q.toString();
+  if (ownWindow) rest = rest ? `${rest}&own-window` : 'own-window';
+  return `http://127.0.0.1:${port}/${rest ? `?${rest}` : ''}`;
+}
+
 export async function open(argv, { json = false } = {}) {
-  const { named, plain } = options(argv, { 'no-browser': false, port: true, scene: true });
+  const { named, plain } = options(argv, { 'no-browser': false, window: false, port: true, scene: true, seed: true });
   if (plain.length > 1) throw stopped('it opens one game at a time', 'Name one folder, or none inside the game.');
   const port = named.port === undefined ? null : Number(named.port);
   if (port !== null && !(Number.isInteger(port) && port >= 1024 && port <= 65535)) throw stopped(`--port ${named.port} is no port`, 'Use a number from 1024 to 65535, or leave it away.');
+  if (named.window && named['no-browser']) throw stopped('--window and --no-browser don\'t go together', 'Take one of them.');
+  const seed = named.seed !== undefined ? readSeed(named.seed) : null;
+  const chrome = chromeHere(), blocked = noWindow() ?? (chrome ? null : 'Chrome, Edge or Chromium is not installed here');
+  if (named.window && blocked) throw stopped(`no window can be opened: ${blocked}`, chrome ? 'Run it at the computer whose screen you see.' : 'Install Chrome: https://www.google.com/chrome');
   const game = findGame(plain[0]), code = ['game', 'engine'], everything = [...code, 'assets', 'talk'], scene = named.scene ?? null;
   /** Builds it and lets it begin once: a game that can't even begin must not take the place of one that runs. */
   const make = async (checkScene = null) => {
     const r = await inLine(game, 'orc open', () => build(game));
     if (!r.module) return r;
-    try { const g = new Game(r.module, { scene: checkScene }); try { g.numbers(); } finally { g.free(); } return { ...r, about: g.about }; } catch (e) { if (!isGameError(e)) throw e; return { problems: [asProblem(e, 'the game\'s beginning')] }; }
+    try { const g = new Game(r.module, { scene: checkScene, ...(seed !== null && { seed }) }); try { g.numbers(); } finally { g.free(); } return { ...r, about: g.about }; } catch (e) { if (!isGameError(e)) throw e; return { problems: [asProblem(e, 'the game\'s beginning')] }; }
   };
 
   // From the first moment on, Ctrl+C ends it and leaves nothing behind.
-  let server = null, over = false, end;
-  const ended = new Promise((done) => { end = done; }), leave = () => { if (over) return; over = true; server?.close(); server?.closeAllConnections(); tell('\nstopped'); end(); process.exit(0); };
+  let server = null, over = false, end, own = null;
+  const ended = new Promise((done) => { end = done; }), leave = () => { if (over) return; over = true; own?.kill(); server?.close(); server?.closeAllConnections(); tell('\nstopped'); end(); process.exit(0); };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.prependListener(signal, leave);
 
   tell('building');
   let seen = state(game, everything), built = state(game, code);
   const first = await make(scene);
   if (!first.module) return { verdict: 'fail', problems: first.problems, lines: ['The game doesn\'t build or doesn\'t begin, so there is nothing to play yet.'] };
-  const { about } = first, now = { wasm: first.bytes, name: about.name }, voice = { door: null }, made = await serve(game, now, port, voice);
+  const { about } = first, now = { wasm: first.bytes, name: about.name }, voice = { door: null }, made = await serve(game, now, port, voice, (said) => hears(said));
   ({ server } = made);
-  const url = `http://127.0.0.1:${server.address().port}/${scene ? `?scene=${encodeURIComponent(scene)}` : ''}`, way = opener({ json, asked: named['no-browser'], tty: !!process.stdout.isTTY, env: process.env, platform: process.platform });
+  const at = (ownWindow = false) => pageAddress(server.address().port, { scene, seed, ownWindow }), url = at(), way = named.window ? { program: chrome } : opener({ json, asked: named['no-browser'], tty: !!process.stdout.isTTY, env: process.env, platform: process.platform });
   const keys = about.actions.filter((a) => a.keys.length).map((a) => `${a.name}: ${a.keys.join(' or ')}`);
+  const openOwn = () => {
+    own = spawn(chrome, switches(at(true)), { stdio: 'ignore' });
+    own.on('error', (e) => tell(`the window didn't open: ${e.code ?? e.message}`));
+    // With 0 somebody closed it, or it handed the page to such a window that is open already.
+    own.on('exit', (code, signal) => { if (code !== 0 && !over) tell(`The Chrome window ended by itself (${signal ?? code}). ${chrome} may not be allowed to keep a profile in ${PROFILE}, as one from a snap.\nWith Google Chrome it should open: https://www.google.com/chrome. Or open the address in another browser: ${url}`); });
+  };
+  // Said once for each reason: a page that is loaded anew says it again.
+  const told = new Set(), hears = (said) => {
+    const key = `${said.own} ${said.seen}`;
+    if (told.has(key)) return;
+    told.add(key);
+    if (said.own) { tell(`The game can't start in its own window either: ${inWords(said)}. The page there says what helps.`); return; }
+    tell(`The game can't start in that browser: ${inWords(said)}. The page there says what helps.`);
+    if (own || blocked) return;
+    const offer = 'orc can open it in a Chrome window of its own, with WebGPU switched on for this game only. Your own browser stays as it is.\nChrome shows a bar there that warns of this switch: it is meant for one\'s own development, and the window reaches nothing but this computer.';
+    if (json || !process.stdin.isTTY || !process.stdout.isTTY) { tell(`${offer}\nAsk the person at this computer. After a yes, end this and run: orc open --window`); return; }
+    const line = readline.createInterface({ input: process.stdin, output: process.stderr });
+    line.on('SIGINT', leave);
+    line.question(`${offer}\nOpen it? [y/N] `, (answer) => { line.close(); if (/^y(es)?$/i.test(answer.trim()) && !own) openOwn(); });
+  };
   let hints = [...keyNameHints(about), ...keyHints(about)];
   /** Who speaks now, as talk/settings.json has it. When something is missing the voice pretends, and it is said why. */
   const speaks = () => {
@@ -154,9 +205,10 @@ export async function open(argv, { json = false } = {}) {
   let speaker = speaks();
   hints.push(...speaker.hints);
   const lookLines = (list) => list.flatMap((h) => [`LOOK   ${h.where ? `${h.where}: ` : ''}${h.what}`, `       If it isn't meant so: ${h.fix}`]);
-  if (json) print('open', { verdict: 'pass', url, name: about.name, ...(scene && { scene }), ...(voice.door && { voice: speaker.name }), keys, ...(hints.length && { hints }), browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
-  else process.stdout.write(`${[`${about.name}: ${url}`, ...(keys.length ? [`  ${keys.join(', ')}`] : []), ...(voice.door ? [`  Voice: ${speaker.name}. What each answer cost is said here, and what the player typed goes to it.`] : []), ...lookLines(hints), way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`);
-  if (way.program) {
+  if (json) print('open', { verdict: 'pass', url, name: about.name, ...(scene && { scene }), ...(seed !== null && { seed: String(seed) }), ...(voice.door && { voice: speaker.name }), keys, ...(hints.length && { hints }), browser: way.program ? 'opened' : `not opened: ${way.why}` }, true);
+  else process.stdout.write(plainly(`${[`${inOneLine(about.name)}: ${url}`, ...(seed !== null ? [`Seed ${seed}: progress is neither loaded nor kept.`] : []), ...(keys.length ? [`  ${inOneLine(keys.join(', '))}`] : []), ...(voice.door ? [`  Voice: ${speaker.name}. What each answer cost is said here, and what the player typed goes to it.`] : []), ...lookLines(hints), named.window ? 'A Chrome window of its own opens it, and reaches nothing but this computer. The bar in it warns of the switch for WebGPU.' : way.program ? 'Your browser opens it.' : `Open this address in your browser (it isn't opened by itself: ${way.why}).`, 'A change to a file builds it again. Ctrl+C ends it.'].join('\n')}\n`));
+  if (named.window) openOwn();
+  else if (way.program) {
     const child = spawn(way.program, [...way.before ?? [], url], { stdio: 'ignore', detached: true });
     child.on('error', () => tell(`${way.program} is not here. Open the address yourself: ${url}`));
     child.unref();

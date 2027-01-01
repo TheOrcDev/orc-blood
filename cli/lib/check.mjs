@@ -6,6 +6,7 @@ import { STEPS, keyHints } from '../web/game.js';
 import { LEVELS } from '../web/play.js';
 import { asideState, setAside, unjudged } from './aside.mjs';
 import { checkpointShotName, indexBaselines, parseThreshold, readValidatedPng, samePath, writeSafeOutput } from './compare.mjs';
+import { strays } from './crack.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
@@ -14,7 +15,7 @@ import { assetsOf, bringPackages, build, filesIn, findGame, fromBlood, isGameErr
 import { keyNameHints, strangers } from './names.mjs';
 import { runAbout, runPlay } from './run.mjs';
 import { cardsOf, settingsOf } from './cards.mjs';
-import { options, stopped } from './say.mjs';
+import { noLink, options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
 import { heardOf } from './sound.mjs';
 import { Stage } from './stage.mjs';
@@ -255,6 +256,7 @@ async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShot
           const shotName = checkpointShotName(play.name, cp.step, cp.label);
           const diffName = `diff-${shotName}`;
           const dir = path.join(game, '.orc/check');
+          noLink(game, dir);
           const shotPath = path.join(dir, shotName);
           const diffPath = path.join(dir, diffName);
           const wantNames = [...(saveShots ? [shotName] : []), ...(compareShots ? [diffName] : [])];
@@ -348,7 +350,7 @@ async function unitTests(game) {
 export async function judge(game, quick, onlyTests = false, { anew = false, saveShots = false, compareShots = null, threshold = 0, openStage = Stage.open } = {}) {
   const { problems, notes, fit } = rules(game, quick || onlyTests), p = plays(game), checks = [], lines = [];
   const talk = { ...cardsOf(game), settings: settingsOf(game) };
-  problems.push(...p.problems, ...talk.problems, ...talk.settings.problems);
+  problems.push(...p.problems, ...talk.problems, ...talk.settings.problems, ...strays(game));
   const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
   add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
   if (fit) add('engine', [], fit.what);
@@ -470,13 +472,14 @@ export async function judge(game, quick, onlyTests = false, { anew = false, save
   return answer([later, ...never], { ...(saveShots && seen.shots?.length && { shots: seen.shots }), ...(compareShots && { comparisons: seen.comparisons ?? [] }) });
 }
 
-/** `asked`: what each question was, as text: [who, moment, knows]. */
+/** `asked`: what each question was, as text: [who, moment, knows, whether it was typed]. */
 export function lostOnCards(asked, cards) {
   const lost = new Map();
-  for (const [who, moment, knows] of asked.map((a) => JSON.parse(a))) {
+  for (const [who, moment, knows, free = false] of asked.map((a) => JSON.parse(a))) {
     const where = `talk/${who}.json`, card = Object.hasOwn(cards, who) ? cards[who] : null;
     if (!card) lost.set(where, { where, what: `${who} talks in the game and has no card`, fix: 'Write one, see "People who talk" in engine/kit/README.md.' });
-    else if (!Object.hasOwn(card.moments, moment)) lost.set(`${where} ${moment}`, { where, what: `the game asks for the moment "${moment}", and it isn't on the card`, fix: `Add it to "moments", with what your written line means: "${moment}": {"express": ".."}` });
+    else if (!Object.hasOwn(card.moments, moment)) lost.set(`${where} ${moment}`, { where, what: `the game asks for the moment "${moment}", and it isn't on the card`, fix: `Add it to "moments", ${free ? `for what a player types: "${moment}": {"free": true, "may": ["what this person openly knows"]}` : `with what your written line means: "${moment}": {"express": ".."}`}` });
+    else if (free !== (card.moments[moment].free === true)) lost.set(`${where} ${moment}`, { where, what: free ? `the game asks what a player typed at the moment "${moment}", and that one is for a ready question` : `the game asks a ready question at the moment "${moment}", and that one is free`, fix: free ? `Give ${who} a moment of its own for it: {"free": true, "may": [..]}` : 'Take a moment with an "express" for it: a free one is only for `ask_free`.' });
     for (const k of card ? knows : []) if (!Object.hasOwn(card.remembers, k)) lost.set(`${where} knows ${k}`, { where, what: `${who} remembers "${k}" in the game, and the card doesn't say what that is`, fix: `Add it to "remembers": "${k}": "a sentence".` });
   }
   return [...lost.values()];

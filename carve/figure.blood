@@ -261,9 +261,9 @@ priv fn trunk_of(g: Gait, pace: f32, braced: bool) -> Trunk {
 priv struct Arms { swing: (f32, f32), at: f32, bend: (f32, f32), folds: f32, inward: (f32, f32), out: f32, glide: f32 }
 priv fn arms_of(g: Gait, pace: f32) -> Arms {
     // measured on people: an arm goes further back than ahead, and the hand is furthest ahead just before the other foot comes down
-    if g == .Walk { let k = held(pace / 0.374, 0.4, 1.5) ; return Arms { swing: (-0.11, 0.17 * k), at: 0.427, bend: (0.45 + 0.19 * low(k, 1.2), 0.21 * low(k, 1.2)), folds: 0.435, inward: (0.20, 0.12), out: 0.13, glide: 0.04 } }
+    if g == .Walk { let k = held(pace / 0.374, 0.4, 1.5) ; return Arms { swing: (-0.04, 0.32 * k), at: 0.427, bend: (0.45 + 0.19 * low(k, 1.2), 0.21 * low(k, 1.2)), folds: 0.435, inward: (0.20, 0.12), out: 0.13, glide: 0.04 } }
     let k = held(pace / 1.22, 0.5, 1.15)
-    Arms { swing: (-0.56 * k, 0.42 * k), at: 0.418, bend: (1.62, 0.30), folds: 0.385, inward: (0.04, 0.11), out: 0.26, glide: 0.088 }
+    Arms { swing: (-0.30 * k, 0.58 * k), at: 0.418, bend: (1.62, 0.30), folds: 0.385, inward: (0.04, 0.11), out: 0.26, glide: 0.088 }
 }
 /// How far such a movement is at the moment `t`.
 priv fn swung(a: (f32, f32), t: f32) -> f32 { a.0 * (TAU * (t - a.1)).cos() }
@@ -448,7 +448,7 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
                     let u = i.to_f32() / (n - 1).to_f32()
                     let k = if i + 1 < n { i } else { i - 1 }
                     // upright, hips and chest turn each in its own time, and the back between them shares what is between the two
-                    let own = if trunk is .Some(b) { turn((1.0 - u) * b.tilt.0 * (2.0 * TAU * (t - b.tilt.1)).cos(), -mix(swung(b.hips, t), swung(b.chest, t), u), (1.0 - 1.35 * u) * swung(b.roll, t)) }
+                    let own = if trunk is .Some(b) { turn((1.0 - u) * b.tilt.0 * (2.0 * TAU * (t - b.tilt.1)).cos(), -mix(swung(b.hips, t), swung(b.chest, t), u), (1.0 - 1.70 * u) * swung(b.roll, t)) }
                         else if r.upright { turn(0.0, 0.10 * (1.0 - 2.0 * u) * rear.sin(), (0.045 - 0.07 * u) * rear.cos()) } else { turn(0.0, -0.085 * (rear + 2.0 * u).sin(), 0.105 * (rear + 2.0 * u).cos()) }
                     if animal is .Some(g) { own = rolls_at(g.body, u, t).after(own) }
                     let p = if i == 0 { want[0] } else { all[first + i - 1].p.add(all[first + i - 1].q.of(row.line[i].sub(row.line[i - 1]))) }
@@ -617,6 +617,8 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     let all: Vec<Vec<Stand>> = []
     let short: Vec<f32> = [0.0 for _ in with]
     for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps, mut short)?) }
+    let free: Vec<Vec<bool>> = [[!with.any { d => d is .Hold(limb, _, _) && limb == l.name } for _ in 0..moments] for l in r.rows]
+    hands_trail(r, loose_hands(r, with.view_of()).view_of(), free.view_of(), true, mut all)
     enough(r, name, with.view_of(), short.view_of())?
     let (turns, by) = told(r, all)
     Track { name: name.clone(), round: true, seconds: steps / EACH, speed, lands: first, moments: moments + 1, sink, held: with_hands(r, stays, with.view_of()), turns, by }

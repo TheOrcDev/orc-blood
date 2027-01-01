@@ -1,11 +1,11 @@
-// Pipelines that are made beside the game (their shader says `// beside: -N` or `+N`), with a pretended card. Needs no tools.
+// Pipelines that are made beside the game (their shader says `// beside: -N` or `+N`, or names each in `// meanwhile: N>M`), with a pretended card. Needs no tools.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Host } from '../web/host.js';
 
 const kept = {};
 before(() => {
-  for (const [name, value] of Object.entries({ navigator: { gpu: { getPreferredCanvasFormat: () => 'bgra8unorm' } }, GPUTextureUsage: { COPY_DST: 2 } })) {
+  for (const [name, value] of Object.entries({ navigator: { gpu: { getPreferredCanvasFormat: () => 'bgra8unorm' } }, GPUTextureUsage: { COPY_DST: 2 }, GPUShaderStage: { VERTEX: 1, FRAGMENT: 2 } })) {
     kept[name] = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { value, configurable: true });
   }
@@ -20,15 +20,18 @@ const target = [4, 50, 8, 8, 1, 1, 1, 0x10], picture = (...ids) => [[12, 1, 0, 5
 
 /** A host whose card makes pipelines beside the game only when the test says so. */
 function stage(beside) {
-  const s = { used: [], waits: [], told: [] };
+  const s = { used: [], bound: [], waits: [], told: [] };
+  let layouts = 0;
   const device = {
     addEventListener() {},
     createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
     createTexture: () => ({ depthOrArrayLayers: 1, mipLevelCount: 1, createView: () => ({}), destroy() {} }),
     createPipelineLayout: () => ({}),
+    createBindGroupLayout: () => ({ n: ++layouts }),
+    createBindGroup: ({ layout }) => ({ layout }),
     createRenderPipeline: ({ vertex }) => ({ at: 'once', module: vertex.module }),
     createRenderPipelineAsync: () => new Promise((ok, no) => { s.waits.push({ ok: () => ok({ at: 'beside', n: s.waits.length }), no }); }),
-    createCommandEncoder: () => ({ beginRenderPass: () => ({ setPipeline: (p) => s.used.push(p.at), end() {} }), finish: () => ({}) }),
+    createCommandEncoder: () => ({ beginRenderPass: () => ({ setPipeline: (p) => s.used.push(p.at), setBindGroup: (_, g) => s.bound.push(g.layout.n), end() {} }), finish: () => ({}) }),
     queue: { submit() {} },
   };
   s.host = new Host(device, null, (p) => s.told.push(p));
@@ -102,6 +105,22 @@ test('only the first line of a shader counts', () => {
 });
 test('a pipeline that has nothing to be drawn with meanwhile is refused', () => {
   const s = stage(true);
-  assert.throws(() => s.host.run(words(pipeline(30, 2))), /pipeline can't be followed: pipeline 30 .* 20 meanwhile/);
   assert.throws(() => s.host.run(words(pipeline(29, 2))), /it uses the pipeline 19, and there is none/);
+});
+test('one with a layout of its own names what stands for it, and its group is exchanged as long', async () => {
+  const s = stage(true);
+  const layout = (id) => [9, id, 0], group = (id, of) => [10, id, of], bind = (id) => [14, 0, id];
+  const draw = (...what) => { s.used = []; s.bound = []; const [begin, end] = picture(); s.host.run(words(begin, ...what, end)); return [s.used, s.bound]; };
+  s.host.run(words(layout(60), layout(61), group(62, 60), group(63, 61), shader(5, '// meanwhile: 40>10 63>62\n'), pipeline(40, 5), pipeline(41, 5)));
+  // the first with its stand-in and that one's group; the second isn't named, so it is made at once
+  assert.deepEqual(draw([13, 40], bind(63), [13, 41], bind(63), [13, 10], bind(62)), [['once', 'once', 'once'], [1, 2, 1]]);
+  // one that is to be drawn with 40 meanwhile gets what stands for 40, and the group with it
+  s.host.run(words(shader(6, '// beside: +10\n'), pipeline(30, 6)));
+  assert.deepEqual(draw([13, 30], bind(63)), [['once'], [1]]);
+  // no pass goes on with what the one before exchanged
+  assert.deepEqual(draw(bind(63)), [[], [2]]);
+  for (const one of s.waits) one.ok();
+  await soon();
+  assert.deepEqual(draw([13, 40], bind(63), [13, 30], bind(63)), [['beside', 'beside'], [2, 2]]);
+  assert.deepEqual(s.told, []);
 });

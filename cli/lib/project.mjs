@@ -88,6 +88,9 @@ export function fromBlood(game, r) {
   });
   if (!problems.length && r.code !== 0) {
     const tail = (said || r.err || r.out).trim().split('\n').slice(-6).join('\n').slice(0, 1200);
+    // Blood 0.0.29 looks for the names of C before all else, and then says in a sentence without a place that the right has to be written down. Neither a game nor a shape may have it.
+    const c = /a package that names C symbols? (\S+).*?\(named in ([^\s)]+)\) must declare the `ffi`/.exec(tail);
+    if (c) return [{ where: short(game, c[2]), what: `it names the C function ${c[1]}, and code in C is not for games or shapes`, fix: 'Leave it out. They only reckon, in Blood, and ask the computer for nothing.' }];
     problems.push({ what: `Blood stopped: ${tail}`, fix: /nesting exceeds maximum resolve depth/i.test(tail) ? DEPTH_FIX : 'Read its message. If it speaks of a missing tool, run: orc doctor' });
   }
   return causesFirst(problems);
