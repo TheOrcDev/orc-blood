@@ -36,7 +36,15 @@ test "a lamp with shadows draws each side once, and then only where something is
     assert layers == [0, 1, 2, 3, 4, 5]
     // each of the two that are near stands on one side
     assert things == 2
-    // from another place nothing in the maps is another
+    // The radius changes how a map is read, never what is in it.
+    assert lights_of(q, [], [], 4)[0].size == 0.0
+    q.lamps[0].size = -1.0
+    assert lights_of(q, [], [], 4)[0].size == 0.0
+    q.lamps[0].size = 1.0e9
+    assert lights_of(q, [], [], 4)[0].size == 6.0
+    q.lamps[0].size = 0.35
+    assert lights_of(q, [], [], 4)[0].size == 0.35
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
     q.camera.at.x = 1.0
     assert sides(painted(mut p, q, 640, 360)).0.is_empty()
     // the box to the right goes up a little
@@ -130,7 +138,7 @@ test "a lamp that reaches a few centimetres has a depth as well" {
     let _ = painted(mut p, q, 640, 360)
     assert p.wrong.contains("`clear`")
 }
-priv fn sides_of(t: kit.Thing) -> Vec<u64> { let c = block_of(t, (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))) ; [s for s in 0..6u64 if c.is_on(s, kit.Vec3 {}, 8.0)] }
+priv fn sides_of(t: kit.Thing) -> Vec<u64> { let c = block_of(t, (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))) ; [s for s in 0..6u64 if c.in_light(SIDE_WAYS[s], kit.Vec3 {}, 8.0, LAMP_NARROW)] }
 test "a thing is on every side that it reaches over, however it is turned, and on no other" {
     let long = kit.Thing { shape: .Box, at: kit.vec3(2.0, 0.0, 0.0), size: kit.vec3(0.2, 0.2, 9.0) }
     assert sides_of(long) == [0, 4, 5]
@@ -291,4 +299,40 @@ test "lamps wholly behind the camera leave their priority places to what is seen
     near.lamps.push(kit.Lamp { at: kit.vec3(0.0, 1.5, 11.0), color: kit.rgb(0xFF8800), reach: 5.0, bright: 1.5, casts: true })
     let (lights3, count3) = counted_lights(near, [], [], 4)
     assert lights3[0].casts && count3.priority == 1 && count3.priority_kept == 1
+}
+
+test "a searchlight turns one shadow map, and its beam works at night" {
+    let p = ready([])
+    let q = a_lamp(true)
+    q.sun_color = kit.rgb(0)
+    let lamp = q.lamps[0]
+    lamp.cone = 0.5
+    lamp.beam = 2.0
+    lamp.soft = 0.0
+    q.lamps[0] = lamp
+    let point = painted(mut p, q, 640, 360)
+    assert sides(point).0.len() == 6 && p.beam_room.wide == 0
+    let b = std.bytes.Bytes.with_capacity(512)
+    put_cones(mut b, lights_of(q, [], [], 4))
+    assert float(b.view_of(), 3) == -2.0
+    for size in [1.0e-12f32, 3.0, 1.0e30] {
+        q.lamps[0].way = kit.AHEAD.times(size)
+        assert spot_of(q.lamps[0]).way == kit.AHEAD
+    }
+    let data = std.bytes.Bytes.with_capacity(512)
+    put_cones(mut data, lights_of(q, [], [], 4))
+    assert float(data.view_of(), 2) == -1.0 && float(data.view_of(), 3) < float(data.view_of(), 64) && float(data.view_of(), 65) == 1.0
+    let first = painted(mut p, q, 640, 360)
+    assert sides(first) == ([0u32], 1u32) && p.beam_room.wide > 0
+    let still = painted(mut p, q, 640, 360)
+    assert sides(still).0.is_empty()
+    q.lamps[0].way.x = 0.05
+    assert sides(painted(mut p, q, 640, 360)) == ([0u32], 1u32)
+    q.lamps[0].cone = 0.7
+    assert sides(painted(mut p, q, 640, 360)) == ([0u32], 1u32)
+    q.lamps[0].way = kit.UP
+    assert sides(painted(mut p, q, 640, 360)) == ([0u32], 0u32)
+    q.lamps[0].beam = 0.0
+    assert of(painted(mut p, q, 640, 360), OP_PASS_).len() + 3 == of(still, OP_PASS_).len()
+    assert p.wrong.is_empty()
 }

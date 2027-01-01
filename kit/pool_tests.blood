@@ -1,0 +1,162 @@
+/// Places for things that come and go, without mixing up old and new.
+namespace kit
+
+priv fn pool_agrees(p: Pool, want: Vec<Option<u32>>) {
+    let ids: Vec<PoolId> = []
+    for i in 0..want.len() {
+        if want[i] is .Some(life) {
+            let id = PoolId { place: i, life }
+            ids.push(id)
+            assert p.has(id)
+        }
+    }
+    assert p.count() == ids.len()
+    assert p.all() == ids
+}
+
+test "the first takes are places 0, 1, 2" {
+    let p = pool(4)
+    assert p.count() == 0 && p.all().is_empty()
+    let .Some(a) = p.take() else { assert false ; return }
+    let .Some(b) = p.take() else { assert false ; return }
+    let .Some(c) = p.take() else { assert false ; return }
+    assert a.place == 0 && b.place == 1 && c.place == 2
+    assert p.has(a) && p.has(b) && p.has(c)
+    assert p.count() == 3
+    assert p.all() == [a, b, c]
+}
+
+test "the one given back last comes first" {
+    let p = pool(4)
+    let .Some(a) = p.take() else { assert false ; return }
+    let .Some(b) = p.take() else { assert false ; return }
+    let .Some(c) = p.take() else { assert false ; return }
+    assert a.place == 0 && b.place == 1 && c.place == 2
+    assert p.give(b)
+    assert p.give(a)
+    let .Some(d) = p.take() else { assert false ; return }
+    let .Some(e) = p.take() else { assert false ; return }
+    assert d.place == 0 && e.place == 1
+    assert d.life != a.life && e.life != b.life
+    let q = pool(4)
+    let .Some(a2) = q.take() else { assert false ; return }
+    let .Some(b2) = q.take() else { assert false ; return }
+    let .Some(_) = q.take() else { assert false ; return }
+    assert q.give(b2)
+    assert q.give(a2)
+    let .Some(d2) = q.take() else { assert false ; return }
+    let .Some(e2) = q.take() else { assert false ; return }
+    assert d2 == d && e2 == e
+}
+
+test "when all are taken, take is none" {
+    let p = pool(3)
+    let .Some(a) = p.take() else { assert false ; return }
+    let .Some(b) = p.take() else { assert false ; return }
+    let .Some(c) = p.take() else { assert false ; return }
+    assert p.take().is_none()
+    assert p.count() == 3 && p.has(a) && p.has(b) && p.has(c)
+    assert p.take().is_none()
+    assert p.count() == 3
+}
+
+test "the same id given back twice is false the second time" {
+    let p = pool(2)
+    let .Some(a) = p.take() else { assert false ; return }
+    let .Some(b) = p.take() else { assert false ; return }
+    assert p.give(a)
+    assert !p.give(a)
+    assert p.count() == 1 && p.has(b) && !p.has(a)
+    assert p.all() == [b]
+}
+
+test "an old id is false after that place has a new tenant" {
+    let p = pool(2)
+    let .Some(a) = p.take() else { assert false ; return }
+    assert p.give(a)
+    let .Some(b) = p.take() else { assert false ; return }
+    assert a.place == b.place && a.life != b.life
+    assert !p.has(a) && p.has(b)
+    assert !p.give(a)
+    assert p.has(b) && p.count() == 1
+}
+
+test "an id from another pool, or one made up, is false when it doesn't fit" {
+    let p = pool(2)
+    let q = pool(4)
+    assert !p.has(PoolId { place: 9, life: 1 })
+    assert !p.give(PoolId { place: 9, life: 1 })
+    assert !p.has(PoolId { place: 0, life: 99 })
+    assert !p.give(PoolId { place: 0, life: 99 })
+    let .Some(far) = q.take() else { assert false ; return }
+    let .Some(_) = q.take() else { assert false ; return }
+    let .Some(_) = q.take() else { assert false ; return }
+    let .Some(wide) = q.take() else { assert false ; return }
+    assert wide.place == 3
+    assert !p.has(wide) && !p.give(wide)
+    let r = pool(2)
+    let .Some(mine) = p.take() else { assert false ; return }
+    let .Some(other) = r.take() else { assert false ; return }
+    assert mine == other && mine.place == far.place
+    assert p.has(other) && r.has(mine)
+}
+
+test "a place that has had 4,294,967,295 lives isn't used again" {
+    let p = pool(2)
+    let .Some(a) = p.take() else { assert false ; return }
+    let .Some(b) = p.take() else { assert false ; return }
+    assert a.place == 0 && b.place == 1
+    assert p.give(a)
+    pool_set_life(mut p, 0, std.u32.MAX - 2)
+    let .Some(c) = p.take() else { assert false ; return }
+    assert c.place == 0 && c.life == std.u32.MAX - 1
+    assert p.give(c)
+    let .Some(d) = p.take() else { assert false ; return }
+    assert d.place == 0 && d.life == std.u32.MAX
+    assert p.give(d)
+    assert !p.has(d) && !p.give(d)
+    assert p.take().is_none()
+    assert p.count() == 1 && p.has(b) && p.all() == [b]
+}
+
+test "most 0 is held to 1, and above 4096 to 4096" {
+    let one = pool(0)
+    let .Some(a) = one.take() else { assert false ; return }
+    assert a.place == 0
+    assert one.take().is_none()
+    assert one.count() == 1
+    let big = pool(5000)
+    let n: u64 = 0
+    while big.take().is_some() { n += 1 }
+    assert n == 4096
+    assert big.take().is_none() && big.count() == 4096
+}
+
+test "all is a list of its own, so giving back while going through it leaves nothing out" {
+    let p = pool(5)
+    let .Some(a) = p.take() else { assert false ; return }
+    let .Some(b) = p.take() else { assert false ; return }
+    let .Some(c) = p.take() else { assert false ; return }
+    let ids = p.all()
+    assert ids == [a, b, c]
+    for id in ids { assert p.give(id) }
+    assert p.count() == 0 && p.all().is_empty()
+    assert !p.has(a) && !p.has(b) && !p.has(c)
+}
+
+test "5,000 takes and gives from a seed agree with a list of what should be there" {
+    let p = pool(8)
+    let want: Vec<Option<u32>> = [Option<u32>.None for _ in 0..8u64]
+    let r = dice(3, "pool")
+    for _ in 0..5000u32 {
+        let live = p.all()
+        if live.len() == 0 || r.below(2) == 0 {
+            if p.take() is .Some(id) { want[id.place] = .Some(id.life) }
+        } else {
+            let id = live[r.below(live.len())]
+            assert p.give(id)
+            want[id.place] = .None
+        }
+        pool_agrees(p, want)
+    }
+}
