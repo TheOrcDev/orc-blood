@@ -1,0 +1,125 @@
+/// When to show a hint for what the player rests on.
+namespace kit
+
+priv fn hint_rest(mut h: Hint, over: Option<u64>, n: u32) -> Option<u64> {
+    let last: Option<u64> = .None
+    for _ in 0..n { last = h.step(over) }
+    last
+}
+
+test "hint delay 30: the 30th step in a row with the same number gives it" {
+    assert hint() == Hint {}
+    let h = Hint {}
+    assert h.delay == 30 && h.shown() is .None
+    for _ in 0..29u32 {
+        assert h.step(.Some(3)) is .None
+        assert h.shown() is .None
+    }
+    assert h.step(.Some(3)) == .Some(3)
+    assert h.shown() == .Some(3)
+    assert h.step(.Some(3)) == .Some(3)
+}
+
+test "hint delay 0 or 1: the first step gives it" {
+    for delay in [0u32, 1] {
+        let h = Hint { delay }
+        assert h.step(.Some(7)) == .Some(7)
+        assert h.shown() == .Some(7)
+        assert h.step(.Some(7)) == .Some(7)
+    }
+}
+
+test "hint: another number, the old hint goes at once and the count begins again" {
+    let h = Hint { delay: 3 }
+    assert hint_rest(mut h, .Some(1), 3) == .Some(1)
+    assert h.step(.Some(2)) is .None
+    assert h.shown() is .None
+    assert h.step(.Some(2)) is .None
+    assert h.step(.Some(2)) == .Some(2)
+}
+
+test "hint: None, the hint goes at once and what was sent away may come again" {
+    let h = Hint { delay: 2 }
+    assert hint_rest(mut h, .Some(4), 2) == .Some(4)
+    h.hide()
+    assert h.shown() is .None
+    assert h.step(.Some(4)) is .None
+    assert h.step(.None) is .None
+    assert h.shown() is .None
+    assert h.step(.Some(4)) is .None
+    assert h.step(.Some(4)) == .Some(4)
+}
+
+test "hint hide while it is there: it goes and stays away for as long as the number is the same" {
+    let h = Hint { delay: 1 }
+    assert h.step(.Some(5)) == .Some(5)
+    h.hide()
+    assert h.shown() is .None
+    for _ in 0..8u32 {
+        assert h.step(.Some(5)) is .None
+        assert h.shown() is .None
+    }
+    assert h.step(.Some(6)) == .Some(6)
+}
+
+test "hint hide before it came: it doesn't come until the player has been elsewhere" {
+    let h = Hint { delay: 5 }
+    assert h.step(.Some(1)) is .None
+    h.hide()
+    for _ in 0..20u32 { assert h.step(.Some(1)) is .None }
+    assert h.shown() is .None
+    assert h.step(.Some(2)) is .None
+    assert h.step(.Some(2)) is .None
+    assert h.step(.Some(2)) is .None
+    assert h.step(.Some(2)) is .None
+    assert h.step(.Some(2)) == .Some(2)
+}
+
+test "hint: delay made shorter in play counts at once" {
+    let h = Hint { delay: 30 }
+    assert hint_rest(mut h, .Some(1), 20) is .None
+    h.delay = 15
+    assert h.shown() == .Some(1)
+    assert h.step(.Some(1)) == .Some(1)
+}
+
+test "hint: resting for hours, the count stops at the delay so nothing overflows" {
+    let h = Hint { delay: 30 }
+    for _ in 0..10000u32 { let _ = h.step(.Some(7)) }
+    assert h.shown() == .Some(7)
+    assert h.step(.Some(7)) == .Some(7)
+}
+
+test "hint: 60 steps with changing numbers match the expected answers" {
+    let h = Hint { delay: 3 }
+    let over: [Option<u64>] = [
+        .Some(0), .Some(0), .Some(0), .Some(0), .Some(0), .Some(0), .Some(0), .Some(0), .Some(0), .Some(0),
+        .Some(1), .Some(1), .Some(1), .Some(1), .Some(1),
+        .None, .None, .None,
+        .Some(1), .Some(1), .Some(1), .Some(1), .Some(1), .Some(1), .Some(1), .Some(1),
+        .Some(2), .Some(2), .Some(2), .Some(2),
+        .Some(0), .Some(0), .Some(0), .Some(0), .Some(0), .Some(0),
+        .None, .None, .None, .None, .None, .None, .None, .None,
+        .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7),
+        .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7),
+    ]
+    let want: [Option<u64>] = [
+        .None, .None, .Some(0), .Some(0), .Some(0), .Some(0), .Some(0), .Some(0), .Some(0), .Some(0),
+        .None, .None, .Some(1), .Some(1), .Some(1),
+        .None, .None, .None,
+        .None, .None, .Some(1), .Some(1), .Some(1), .Some(1), .Some(1), .Some(1),
+        .None, .None, .Some(2), .Some(2),
+        .None, .None, .Some(0), .Some(0), .Some(0), .Some(0),
+        .None, .None, .None, .None, .None, .None, .None, .None,
+        .None, .None, .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7),
+        .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7), .Some(7),
+    ]
+    assert over.len() == 60 && want.len() == 60
+    let got: Vec<Option<u64>> = []
+    for i in 0..60u64 {
+        let now = h.step(over[i])
+        assert now == h.shown()
+        got.push(now)
+    }
+    assert got == want
+}
