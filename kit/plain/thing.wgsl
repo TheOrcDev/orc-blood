@@ -173,6 +173,8 @@ fn lamp_shadow(i: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
   let uv = q.xy / max(q.z, 0.0001) * narrow * vec2f(0.5, -0.5) + 0.5;
   // a hair nearer to the lamp, in metres, whatever the distance
   let near = max(q.z - q.z * texel * 2.0 - 0.002, 0.001);
+  let size = frame.lamps[i * 2u + 1u].w;
+  if (size > 0.0) { return soft_lamp(uv, i32(how.x + side), how, near, grazed, size, texel, narrow); }
   let deep = how.y + how.z / near;
   var open = 0.0;
   var way = vec2f(cos(turn), sin(turn));

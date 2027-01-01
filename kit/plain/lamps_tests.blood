@@ -36,7 +36,15 @@ test "a lamp with shadows draws each side once, and then only where something is
     assert layers == [0, 1, 2, 3, 4, 5]
     // each of the two that are near stands on one side
     assert things == 2
-    // from another place nothing in the maps is another
+    // The radius changes how a map is read, never what is in it.
+    assert lights_of(q, [], [], 4)[0].size == 0.0
+    q.lamps[0].size = -1.0
+    assert lights_of(q, [], [], 4)[0].size == 0.0
+    q.lamps[0].size = 1.0e9
+    assert lights_of(q, [], [], 4)[0].size == 6.0
+    q.lamps[0].size = 0.35
+    assert lights_of(q, [], [], 4)[0].size == 0.35
+    assert sides(painted(mut p, q, 640, 360)).0.is_empty()
     q.camera.at.x = 1.0
     assert sides(painted(mut p, q, 640, 360)).0.is_empty()
     // the box to the right goes up a little

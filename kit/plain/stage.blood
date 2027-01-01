@@ -45,6 +45,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     // shaders take seconds on a first visit: only those of the light that the game opens with
     painter.own_light.first = run.preview(1.0).painted_light
     if G.cones() { painter.has_cones() }
+    if G.soft_shadows() { painter.soft = SOFT_WGSL.clone() }
     if G.harms() { painter.has_harms() }
     if G.filters() { painter.has_filters() }
     if G.depth_of_field() { painter.prepare_with_focus(G.meshes(l)) } else { painter.prepare(G.meshes(l)) }
