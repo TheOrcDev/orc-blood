@@ -2403,14 +2403,15 @@ fn soft_lamp(uv: vec2f, layer: i32, how: vec4f, near: f32, slope: f32, size: f32
   var sum = 0.0;
   var hits = 0.0;
   for (var k = 0u; k < 8u; k++) {
-    let at = clamp(uv + LAMP_DISK[k] * (10.0 * texel), vec2f(texel), vec2f(1.0 - texel));
+    // as far as the widest edge, or its rim would end too soon
+    let at = clamp(uv + LAMP_DISK[k] * (12.6 * texel), vec2f(texel), vec2f(1.0 - texel));
     hits += 1.0 - textureSampleCompareLevel(lamp_maps, lamp_look, at, layer, deep);
     // Stagger the two probes across the disk so the edge widens without large steps.
     let first = least + width * (f32(k) + 0.5) / 8.0;
     sum += 1.0 - textureSampleCompareLevel(lamp_maps, lamp_look, at, layer, deep - per_pixel * first);
     sum += 1.0 - textureSampleCompareLevel(lamp_maps, lamp_look, at, layer, deep - per_pixel * (first + width));
   }
-  let radius = least + width * (sum / max(hits, 1.0)) * smoothstep(0.0, 3.0, hits);
+  let radius = least + width * (sum / max(hits, 1.0)) * smoothstep(0.0, 1.5, hits);
   var open = 0.0;
   for (var k = 0u; k < 12u; k++) {
     open += textureSampleCompareLevel(lamp_maps, lamp_look, uv + LAMP_DISK[k] * (radius * texel), layer, deep);
