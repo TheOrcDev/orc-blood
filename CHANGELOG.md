@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `Ray.at_plane(point, normal)` is where a ray meets a roof or a wall, not only level ground. None when it runs along the plane or the plane lies behind. Limit the distance: a nearly flat view can give a place far away.
+- `orc play --auto --seeds 1,7,42` checks many seeds in one go, after one build, and says which of them the game's own player can win.
 - `Vec3.bounce_off` is the way on after hitting a surface: what goes into it comes back `bounce` times as fast, what runs along it stays. What already leads away stays as it is.
 - `orc publish --max-bytes N` stops if the published folder or page is larger than N bytes. Exactly N passes. The last version stays. `--json` has `maxBytes` when the option is given.
 - `kit.pick` chooses an entry by weight: `kit.pick(mut g.loot, [70, 28, 2])`. `but` skips that one when another has a weight, so a line is never the same twice.
@@ -38,6 +39,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
 - `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
 - `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
+- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
 
 ### Mended
 
