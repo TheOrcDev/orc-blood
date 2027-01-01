@@ -75,6 +75,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Say `fn rooms() -> bool { true }` in `impl kit.Game` and set `kit.Reflect.room` to fit a panorama to the walls of a room. Rough reflections follow the light nearby.
 - `highlight` on a `Thing` or an `Actor` shows its coloured shape behind walls, and `heat` with `Picture.thermal` shows warm bodies in a cold room, both in a game that says `fn highlights() -> bool { true }`.
 - `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once. A hand can follow another held by `reach_on` in either drawing order.
+- Empty hands of a two-legged figure come a little after the forearm in a walk, a run and an act, once its model is made again. A hand that holds, is placed or is turned stays as it was. Does your game put a weapon in a hand that `carve` doesn't know of? `.Turn("arm.R.hand", 0.0, 0.0, 0.0)` in `.GoWith` keeps it in line.
 
 ### Mended
 
@@ -144,10 +145,6 @@ For those who change the engine: whoever changes something that a game notices w
 - `carve.Figure { like: .Cat, .. }`: a figure on four legs walks and trots like a cat, with its steps, paws and shoulder blades. The legs of the walk were measured on films of real cats. Without the word every figure goes as before.
 - The marching example `kit/example/march` looks richer. Six kinds of soldiers lead the column, drawn one by one in front of the crowd. Their cloaks hang, grass and stones cover the ground beside the road, and the salute of the troops there runs down the lines as a wave of fire. This costs some speed: on an integrated graphics chip (Radeon 610M, 1920 x 1080, medium quality) it ran at 27 pictures a second over the army, 33 before, at 27 among the soldiers, 28 before, and at 36 at the gate, 35 before. At high quality it was 12 to 15.
 - In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
-- `Picture.update_mesh` replaces a shape from `meshes` before shadows. Give its current shape in every `draw` after a change. A version number lets the painter skip repeated uploads.
-- `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens. Words and boxes stay clear.
-- Empty hands of a two-legged figure come a little after the forearm in a walk, a run and an act, once its model is made again. A hand that holds, is placed or is turned stays as it was. Does your game put a weapon in a hand that `carve` doesn't know of? `.Turn("arm.R.hand", 0.0, 0.0, 0.0)` in `.GoWith` keeps it in line.
-- Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces.
 - `Picture.update_mesh` replaces a shape from `meshes` before shadows, in a game that says `fn meshes_change() -> bool { true }`. Give its current shape in every `draw` after a change. A version number lets the painter skip repeated uploads.
 - `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens, in a game that says `fn filters() -> bool { true }`. Words and boxes stay clear.
 - Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces, in a game that says `fn decals() -> bool { true }`.
