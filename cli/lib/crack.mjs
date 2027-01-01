@@ -484,7 +484,7 @@ export function cracked(bytes, { as, pieces, grain = 'y', seed = 1, close = fals
     sets = [{ at: [0, 1, 2].map((k) => (net.lo[k] + net.hi[k]) / 2), pieces: [0, made.length], joints: [0, joints.length] }];
   }
   kg = KINDS[as].dense;
-  const bits = { kind: as, grain: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[grain], lo: net.lo, hi: net.hi, sets, joints: joints.map(({ a, b, at, normal, area }) => ({ a, b, at, normal, area })), pieces: made.map((p) => ({ ...boxOf(p.tris.flatMap((t) => t.places)), kg: p.volume * kg, held: p.held })) };
+  const bits = { kind: as, grain: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[grain], lo: net.lo, hi: net.hi, sets, joints: joints.map(({ a, b, at, normal, area }) => ({ a, b, at, normal, area })), pieces: made.map((p) => { const places = p.tris.flatMap((t) => t.places); return { ...boxOf(places), kg: p.volume * kg, held: p.held, ...(!flat && { corners: cornersOf(places) }) }; }) };
   const out = written(glb, net.tris.map((t) => drawn(net.at, t)), made.map((p) => p.tris), lines, as, same);
   said.push(`${made.length} pieces${sets.length > 1 ? ` in ${sets.length} patterns` : ''}, ${joints.length} joints, ${made.reduce((s, p) => s + p.tris.length, 0)} triangles, ${(out.length / 1024).toFixed(0)} KB, ${(whole * kg).toFixed(1)} kg`);
   return { glb: out, bits, said };
@@ -505,18 +505,28 @@ export function strays(game) {
   return out;
 }
 
+/** Twenty real corners of a piece, spread over all of it: what it lies on, where its box would hover or stick in the ground. */
+const AROUND = Array.from({ length: 240 }, (_, i) => { const y = 1 - (i + 0.5) / 120, r = Math.sqrt(1 - y * y), a = i * 2.399963229728653; return [Math.cos(a) * r, y, Math.sin(a) * r]; });
+export function cornersOf(points, many = 20) {
+  // only what stands out some way or other can ever be lain on
+  const out = [...new Set([...[[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], ...AROUND].map((d) => { let best = 0, far = -Infinity; for (let i = 0; i < points.length; i++) { const x = dot(points[i], d); if (x > far) { far = x; best = i; } } return best; }))].map((i) => points[i]);
+  const kept = out.slice(0, 1), near = out.map((p) => len(sub(p, out[0])));
+  while (kept.length < many) { let k = 0; for (let i = 1; i < out.length; i++) if (near[i] > near[k]) k = i; kept.push(out[k]); for (let i = 0; i < out.length; i++) near[i] = Math.min(near[i], len(sub(out[i], out[k]))); }
+  return kept;
+}
+
 // ---- the command
 const round = (x) => { const s = String(Number(x.toPrecision(6))); return /[.e]/.test(s) ? s.replace(/^(-?\d+)e/, '$1.0e') : `${s}.0`; };
 /** The rules' half, as a file of the game: plain numbers, so that a game never waits for the model to know how its things break. */
 export function rulesOf(name, bits, glb, source = null) {
   const v = (p) => `kit.vec3(${p.map(round).join(', ')})`, rows = (all) => all.map((r) => `    ${r.map(round).join(', ')},`).join('\n');
-  const pieces = bits.pieces.map((p) => [...p.mid, ...p.half, ...p.turn, p.kg, p.held ? 1 : 0]), joints = bits.joints.map((j) => [j.a, j.b, ...j.at, ...j.normal, j.area]), sets = bits.sets.map((s) => [...s.at, ...s.pieces, ...s.joints]), big = name.toUpperCase();
+  const pieces = bits.pieces.map((p) => [...p.mid, ...p.half, ...p.turn, p.kg, p.held ? 1 : 0]), joints = bits.joints.map((j) => [j.a, j.b, ...j.at, ...j.normal, j.area]), sets = bits.sets.map((s) => [...s.at, ...s.pieces, ...s.joints]), big = name.toUpperCase(), corners = bits.pieces.map((p) => (p.corners ?? []).flat());
   return `/// Written by orc crack, together with assets/${name}_bits.glb: how ${name} breaks. Don't change it by hand; run orc crack again.
 /// Its model: ${sum(glb).slice(0, 16)}
 ${source ? `/// Made from assets/${name}.glb: ${sum(source).slice(0, 16)}
 ` : ''}namespace game
 
-pub fn ${name}_bits() -> kit.Bits { kit.bits_of(1, .${bits.kind[0].toUpperCase()}${bits.kind.slice(1)}, ${v(bits.grain)}, ${v(bits.lo)}, ${v(bits.hi)}, ${big}_PIECES, ${big}_JOINTS, ${big}_SETS) }
+pub fn ${name}_bits() -> kit.Bits { kit.bits_of(1, .${bits.kind[0].toUpperCase()}${bits.kind.slice(1)}, ${v(bits.grain)}, ${v(bits.lo)}, ${v(bits.hi)}, ${big}_PIECES, ${big}_JOINTS, ${big}_SETS, ${corners.flat().length ? `${big}_CORNERS` : '[]'}) }
 
 priv const ${big}_PIECES: [f32; ${pieces.flat().length}] = [
 ${rows(pieces)}
@@ -527,7 +537,10 @@ ${rows(joints)}
 priv const ${big}_SETS: [f32; ${sets.flat().length}] = [
 ${rows(sets)}
 ]
-`;
+${corners.flat().length ? `priv const ${big}_CORNERS: [f32; ${corners.flat().length}] = [
+${rows(corners)}
+]
+` : ''}`;
 }
 export const help = `orc crack NAME --as clay|stone|wood|glass [--from FILE.glb] [--pieces 26] [--grain x|y|z] [--seed 1] [--close] [--thick 0.005] [--json]
   Prepares the pieces of a thing that can break: assets/NAME_bits.glb to look at, and game/NAME_bits.blood for the rules.

@@ -26,11 +26,16 @@ pub struct BitJoint { pub a: u32, pub b: u32, pub at: Vec3, pub normal: Vec3, pu
 @derive(Copy)
 pub struct BitSet { pub at: Vec3, pub bits: (u32, u32), pub joints: (u32, u32) }
 /// What `orc crack` writes into game/NAME_bits.blood.
-pub struct Bits { pub stuff: Brittle, pub grain: Vec3, pub lo: Vec3, pub hi: Vec3, pub bits: Vec<Bit>, pub joints: Vec<BitJoint>, pub sets: Vec<BitSet> }
+pub struct Bits { pub stuff: Brittle, pub grain: Vec3, pub lo: Vec3, pub hi: Vec3, pub bits: Vec<Bit>, pub joints: Vec<BitJoint>, pub sets: Vec<BitSet>,
+    /// Twenty of the real corners of each piece, one piece after the other, from the thing's own origin. None: its boxes do.
+    pub corners: Vec<Vec3> = [],
+}
+/// So many real corners has a piece.
+const WRECK_CORNERS: u32 = 20
 
-/// Out of rows of plain numbers, as they stand in the file: 12 for a piece, 9 for a joint, 7 for a pattern. `format` is 1; when the rows get more in them,
+/// Out of rows of plain numbers, as they stand in the file: 12 for a piece, 9 for a joint, 7 for a pattern, 60 for the corners of a piece. `format` is 1; when the rows get more in them,
 /// it is another number, and files that were written before go on being read.
-pub fn bits_of(_format: u32, stuff: Brittle, grain: Vec3, lo: Vec3, hi: Vec3, bits: [f32], joints: [f32], sets: [f32]) -> Bits {
+pub fn bits_of(_format: u32, stuff: Brittle, grain: Vec3, lo: Vec3, hi: Vec3, bits: [f32], joints: [f32], sets: [f32], corners: [f32]) -> Bits {
     let b = Bits { stuff, grain, lo, hi, bits: [], joints: [], sets: [] }
     for k in 0..bits.len() / 12 {
         let r = bits[k * 12..k * 12 + 12]
@@ -44,6 +49,7 @@ pub fn bits_of(_format: u32, stuff: Brittle, grain: Vec3, lo: Vec3, hi: Vec3, bi
         let r = sets[k * 7..k * 7 + 7]
         b.sets.push(BitSet { at: vec3(r[0], r[1], r[2]), bits: (r[3].to_u32(), r[4].to_u32()), joints: (r[5].to_u32(), r[6].to_u32()) })
     }
+    for k in 0..corners.len() / 3 { b.corners.push(vec3(corners[k * 3], corners[k * 3 + 1], corners[k * 3 + 2])) }
     b
 }
 
@@ -125,6 +131,8 @@ pub fn wreck(most: u32) -> Wreck {
     Wreck { heap: move h, kinds: [], things: [], news: [], owners: [], throws: 0 }
 }
 
+/// Kilos in a cubic metre, as `orc crack` weighs it.
+priv fn Brittle.dense(s: Brittle) -> f32 { match s { .Clay => 1900.0, .Stone => 2600.0, .Wood => 600.0, .Glass => 2500.0 } }
 /// Joules for a square metre of new crack. Not measured in a laboratory: so that a hammer of 40 J does what one expects of it.
 priv fn Brittle.price(s: Brittle) -> f32 { match s { .Clay => 750.0, .Stone => 75.0, .Wood => 200.0, .Glass => 60.0 } }
 /// Below this a blow leaves a mark and nothing else.
@@ -188,6 +196,12 @@ pub fn Wreck.stand(mut w: Wreck, kind: u32, place: Vec3, turn: Turn, stays: Stay
     let mid = lo.plus(hi).times(0.5)
     let whole = w.heap.add(at.plus(turn.apply(mid)), turn, size, kg / (size.x * size.y * size.z).max(1.0e-6))
     w.own(whole, .Some((n, 0)))
+    // should it fall in one piece, it lies on its real corners as well
+    let c = WRECK_CORNERS.to_u64()
+    if w.kinds[kind].bits.corners.len() >= first.1.to_u64() * c {
+        let own = [v.minus(mid) for v in w.kinds[kind].bits.corners[first.0.to_u64() * c..first.1.to_u64() * c]]
+        w.heap.corners(whole, own, 1.0)
+    }
     let holds: Vec<bool> = []
     for b in w.kinds[kind].bits.bits {
         holds.push(match stays {
@@ -341,7 +355,12 @@ priv fn Wreck.opens(mut w: Wreck, thing: u32, set: u32) {
         let (thin, long) = (b.half.x.min(b.half.y).min(b.half.z), b.half.x.max(b.half.y).max(b.half.z))
         let wide = b.half.x + b.half.y + b.half.z - thin - long
         let brittle = match w.cut(thing).stuff { .Clay => true, .Glass => true, _ => false }
-        if brittle && thin < wide * 0.7 { w.heap.bends(part) }
+        let at = k.to_u64() * WRECK_CORNERS.to_u64()
+        if at + WRECK_CORNERS.to_u64() <= w.cut(thing).corners.len() {
+            let own = [b.turn.back().apply(c.minus(b.mid)) for c in w.cut(thing).corners[at..at + WRECK_CORNERS.to_u64()]]
+            let fills = b.kg / (w.cut(thing).stuff.dense() * 8.0 * b.half.x * b.half.y * b.half.z).max(1.0e-9)
+            w.heap.corners(part, own, fills)
+        } else if brittle && thin < wide * 0.7 { w.heap.bends(part) }
         w.own(part, .Some((thing, k - s.bits.0)))
         w.things[thing].shards.push(Shard { part, gone: false })
         w.things[thing].joins.push([])

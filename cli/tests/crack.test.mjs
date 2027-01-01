@@ -4,7 +4,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cracked, rulesOf, strays } from '../lib/crack.mjs';
+import { cornersOf, cracked, rulesOf, strays } from '../lib/crack.mjs';
 
 // ============================================================================
 // Minimal binary glTF 2.0 (.glb) builder (self-contained, zero deps)
@@ -704,4 +704,17 @@ test('13. A model just below the limit of triangles, every corner its own, is cu
   const ball = buildGlb({ meshes: [{ name: 'ball', positions: new Float32Array(positions), normals: new Float32Array(normals), uvs: new Float32Array(indices.length * 2), indices: new Uint32Array(indices) }], nodes: [{ name: 'ball', mesh: 0 }] });
   assert.ok(indices.length > 170000 && indices.length / 3 < 60000);
   assert.equal(cracked(ball, { as: 'stone', pieces: 2 }).bits.pieces.length >= 2, true);
+});
+
+test('14. The corners that a piece lies on are real ones, and none of it is left out by more than a little', () => {
+  const ball = []; for (let i = 0; i < 900; i++) { const y = 1 - (i + 0.5) / 450, r = Math.sqrt(1 - y * y), a = i * 2.4; if (Math.cos(a) * r > 0.4) ball.push([Math.cos(a) * r * 0.3, y * 0.3, Math.sin(a) * r * 0.3]); }
+  const kept = cornersOf(ball), high = (l, d) => Math.max(...l.map((p) => p[0] * d[0] + p[1] * d[1] + p[2] * d[2]));
+  assert.equal(kept.length, 20);
+  for (const p of kept) assert.ok(ball.includes(p));
+  for (let i = 0; i < 200; i++) { const y = 1 - (i + 0.5) / 100, r = Math.sqrt(1 - y * y), d = [Math.cos(i) * r, y, Math.sin(i) * r]; assert.ok(high(ball, d) - high(kept, d) < 0.016, `${d}`); }
+  // and they stand in the rules, twenty for each piece; a flat pane has none
+  const made = cracked(buildGlb({ meshes: [makeBox('box', 0, 0, 0, 0.4, 0.4, 0.4)], nodes: [{ name: 'box', mesh: 0 }] }), { as: 'stone', pieces: 8 }), text = rulesOf('box', made.bits, made.glb);
+  assert.match(text, new RegExp(`BOX_CORNERS: \\[f32; ${made.bits.pieces.length * 60}\\]`));
+  const pane = cracked(buildGlb({ meshes: [makeBox('pane', 0, 0, 0, 1.0, 1.2, 0.005)], nodes: [{ name: 'pane', mesh: 0 }] }), { as: 'glass' });
+  assert.match(rulesOf('pane', pane.bits, pane.glb), /PANE_SETS, \[\]\)/);
 });

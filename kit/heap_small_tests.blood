@@ -90,3 +90,45 @@ test "a piece whose box reached into the table lies on it once it has turned ove
     assert h.awake() == 0
     assert h.parts[p].mid.y - h.parts[p].reach.y > 0.80 - 0.004
 }
+/// The eight corners of a wedge that fills only the upper half of its box at one end.
+priv fn wedge(x: f32, y: f32, z: f32) -> Vec<Vec3> { [vec3(-x, -y, -z), vec3(-x, -y, z), vec3(-x, y, -z), vec3(-x, y, z), vec3(x, 0.0, -z), vec3(x, 0.0, z), vec3(x, y, -z), vec3(x, y, z)] }
+test "a piece lies on its real corners, on the floor and on a table, and isn't lifted for its box" {
+    for table in [false, true] {
+        let h = heap(4)
+        h.fine = true
+        let top: f32 = if table { 0.8 } else { 0.0 }
+        if table { let _ = h.add(vec3(0.0, 0.4, 0.0), Turn {}, vec3(1.0, 0.8, 1.0), 2000.0) }
+        // its box is turned and reaches 3 cm lower than any corner that it has
+        let p = h.add(vec3(0.0, top + 0.07, 0.0), Turn {}, vec3(0.2, 0.2, 0.2), 1500.0)
+        h.corners(p, [vec3(-0.1, -0.07, -0.1), vec3(0.1, -0.07, -0.1), vec3(-0.1, -0.07, 0.1), vec3(0.1, -0.07, 0.1), vec3(0.0, 0.1, 0.0)], 0.4)
+        let _ = h.free([p])
+        for _ in 0..120u32 { h.step() }
+        assert h.awake() == 0
+        assert (h.parts[p].mid.y - top - 0.07).abs() < 0.003
+    }
+}
+test "a piece tips onto the side where it has no corner" {
+    let h = heap(4)
+    h.fine = true
+    let p = h.add(vec3(0.0, 0.05, 0.0), Turn {}, vec3(0.2, 0.1, 0.1), 1500.0)
+    h.corners(p, wedge(0.1, 0.05, 0.05), 0.75)
+    let _ = h.free([p])
+    for _ in 0..240u32 { h.step() }
+    assert h.awake() == 0
+    // the empty end has come down: the lowest corners of both ends lie on the floor
+    let b = h.parts[p]
+    assert b.place(vec3(0.1, 0.0, 0.05)).y < 0.004 && b.place(vec3(0.1, 0.0, -0.05)).y < 0.004
+}
+test "a long shard on its end falls over" {
+    let h = heap(4)
+    h.fine = true
+    let _ = h.add(vec3(0.0, 0.4, 0.0), Turn {}, vec3(1.0, 0.8, 1.0), 2000.0)
+    // bent like a piece of a pot, 14 cm long, its box 7 cm thick
+    let list: Vec<Vec3> = []
+    for k in 0..5u32 { let t = k.to_f32() / 2.0 - 1.0 ; for z in [-0.03f32, 0.03] { for thick in [0.0f32, 0.006] { list.push(vec3(0.030 - 0.060 * t * t + thick, 0.07 * t, z)) } } }
+    let p = h.add(vec3(0.0, 0.872, 0.0), Turn {}, vec3(0.07, 0.14, 0.06), 700.0)
+    h.corners(p, list, 0.3)
+    let _ = h.free([p])
+    for _ in 0..300u32 { h.step() }
+    assert h.awake() == 0 && h.parts[p].y.y.abs() < 0.6
+}

@@ -96,6 +96,11 @@ pub struct HeapPart {
     pub reach: Vec3
     /// A shard: its box is thicker than it is itself.
     curved: bool = false
+    /// Its real corners, in `Heap.tips`: from which one on, and how many. 0: it is a box.
+    tip: u32 = 0
+    tips: u32 = 0
+    /// How much of its box it fills, each way: 1 all of it.
+    full: f32 = 1.0
 }
 
 @derive(Copy)
@@ -234,6 +239,8 @@ pub struct Heap {
     /// chips trembles on, by less than one sees. What is as large as a crate stays as it is. Set it before the first step: a game that has it falls
     /// otherwise than one without.
     pub fine: bool = false
+    /// The real corners of pieces that are no boxes, one after the other.
+    tips: Vec<Vec3> = []
     floor: Option<f32> = .Some(0.0)
     /// The most by which something had to be put back onto the floor in one step so far. 0 unless something was pressed into it.
     pub lifted: f32 = 0.0
@@ -293,6 +300,78 @@ pub fn Heap.feels(mut h: Heap, part: u32, grip: f32, bounce: f32) {
     if !h.knows(part) { return }
     h.parts[part].grip = grip.max(0.0)
     h.parts[part].bounce = bounce.clamp(0.0, 1.0)
+}
+/// A piece that is no box: its real corners, from its middle and along its own axes, and how much of its box it fills, 0 to 1. Floors, tables and walls then
+/// carry its corners and not those of the box, so it neither hovers nor sinks in, and falls over where the real one would. Twenty corners are plenty.
+pub fn Heap.corners(mut h: Heap, part: u32, list: [Vec3], fills: f32) {
+    if !h.knows(part) || list.is_empty() { return }
+    h.parts[part].tip = h.tips.len().to_u32()
+    h.parts[part].tips = list.len().to_u32()
+    h.parts[part].full = fills.clamp(0.1, 1.0).pow(1.0 / 3.0)
+    for c in list { h.tips.push(c) }
+}
+/// How low it reaches.
+priv fn Heap.lowest(h: Heap, part: u32) -> f32 {
+    let p = h.parts[part]
+    if p.tips == 0 { return p.mid.y - p.reach.y }
+    let low: f32 = 1.0e9
+    for k in p.tip..p.tip + p.tips { let c = h.tips[k] ; low = low.min(c.x * p.x.y + c.y * p.y.y + c.z * p.z.y) }
+    p.mid.y + low
+}
+/// Two parts that are near each other. `meet.n` goes from the first to the second.
+priv fn Heap.meets(h: Heap, a: u32, b: u32, mut meet: HeapMeet) -> bool {
+    let (p, q) = (h.parts[a], h.parts[b])
+    if p.tips == 0 && q.tips == 0 { return boxes_meet(p, q, mut meet) }
+    // a wall or a table and a piece
+    if p.tips == 0 && p.body == HEAP_WORLD { return h.stands_on(p, q, 1.0, mut meet) }
+    if q.tips == 0 && q.body == HEAP_WORLD { return h.stands_on(q, p, -1.0, mut meet) }
+    // two pieces: boxes as large as they are themselves
+    p.half = p.half.times(p.full)
+    q.half = q.half.times(q.full)
+    boxes_meet(p, q, mut meet)
+}
+/// The real corners of `p` against the box `q` that stands fast. `sign` is 1 when `q` is the first of the two.
+priv fn Heap.stands_on(h: Heap, q: HeapPart, p: HeapPart, sign: f32, mut meet: HeapMeet) -> bool {
+    meet.many = 0
+    let to = p.mid.minus(q.mid)
+    // the side of the box on which it lies: where its corners are furthest out, or least deep in
+    let (best, axis, out) = (-1.0e9f32, 0u32, 1.0f32)
+    for k in 0..3u32 {
+        let n = q.axis(k)
+        let side = if to.dot(n) < 0.0 { -1.0f32 } else { 1.0f32 }
+        let low: f32 = 1.0e9
+        for i in p.tip..p.tip + p.tips { low = low.min(p.place(h.tips[i]).minus(q.mid).dot(n) * side) }
+        let gap = low - along_axis(q.half, k)
+        if gap > meet.near { return false }
+        if gap > best { best = gap ; axis = k ; out = side }
+    }
+    let n = q.axis(axis).times(out)
+    let (u, v) = (q.axis((axis + 1) % 3), q.axis((axis + 2) % 3))
+    let (wide, high, deep) = (along_axis(q.half, (axis + 1) % 3), along_axis(q.half, (axis + 2) % 3), along_axis(q.half, axis))
+    for i in p.tip..p.tip + p.tips {
+        let c = p.place(h.tips[i])
+        let r = c.minus(q.mid)
+        let gap = r.dot(n) - deep
+        if gap > meet.near || r.dot(u).abs() > wide || r.dot(v).abs() > high { continue }
+        meet.takes(c.minus(n.times(gap * 0.5)), gap)
+    }
+    meet.n = n.times(sign)
+    if meet.many > 0 { return true }
+    // it lies across something narrower than itself: no corner is over it, but its middle is
+    if to.dot(u).abs() > wide || to.dot(v).abs() > high { return false }
+    let b = p
+    b.half = b.half.times(b.full)
+    if sign > 0.0 { boxes_meet(q, b, mut meet) } else { boxes_meet(b, q, mut meet) }
+}
+/// A corner of it in the world.
+@inline
+fn HeapPart.place(p: HeapPart, c: Vec3) -> Vec3 { p.mid.plus(p.x.times(c.x)).plus(p.y.times(c.y)).plus(p.z.times(c.z)) }
+/// One more place, and of more than eight the deepest.
+priv fn HeapMeet.takes(mut m: HeapMeet, at: Vec3, gap: f32) {
+    if m.many < 8 { m.at[m.many] = at ; m.gap[m.many] = gap ; m.many += 1 ; return }
+    let (worst, high) = (0u64, -1.0e9f32)
+    for k in 0..8u64 { if m.gap[k] > high { high = m.gap[k] ; worst = k } }
+    if gap < high { m.at[worst] = at ; m.gap[worst] = gap }
 }
 /// A bent or very thin piece, such as a shard of a pot: it doesn't stand on its edge or its tip as its box would, but falls over and lies.
 pub fn Heap.bends(mut h: Heap, part: u32) { if h.knows(part) { h.parts[part].curved = true } }
@@ -484,7 +563,7 @@ fn Heap.lies_as_it_did(mut h: Heap) {
             if bb == HEAP_WORLD || bb == ba || !h.parts[b].on || !h.bodies[bb].asleep { continue }
             let (d, s) = (h.parts[a].mid.minus(h.parts[b].mid), h.parts[a].reach.plus(h.parts[b].reach))
             if d.x.abs() > s.x + 0.002 || d.y.abs() > s.y + 0.002 || d.z.abs() > s.z + 0.002 { continue }
-            if !boxes_meet(h.parts[a], h.parts[b], mut meet) { continue }
+            if !h.meets(a, b, mut meet) { continue }
             let near = false
             for k in 0..meet.many { if meet.gap[k] < 0.002 { near = true } }
             if near { h.leans.push(HeapLean { a, b, at_a: h.parts[a].mid, at_b: h.parts[b].mid, way_a: h.parts[a].way, way_b: h.parts[b].way }) }
@@ -508,7 +587,7 @@ priv fn Heap.pair_up(mut h: Heap, list: [u32], own: Vec<bool>, from: u32) {
             let (d, s) = (h.parts[q].mid.minus(m), h.parts[q].reach.plus(r))
             if d.x.abs() >= s.x || d.y.abs() >= s.y || d.z.abs() >= s.z || own[q] { continue }
             let (a, b) = if p < q { (p, q) } else { (q, p) }
-            if !boxes_meet(h.parts[a], h.parts[b], mut meet) { continue }
+            if !h.meets(a, b, mut meet) { continue }
             let deep: f32 = 0.0
             for k in 0..meet.many { deep = deep.max(-meet.gap[k]) }
             if deep < 0.002 { continue }
@@ -792,7 +871,7 @@ priv fn Heap.look(mut h: Heap) {
             meet.near = near
             // always the lower number first, so that a touch is known again whichever lies further left
             let (p, q) = if a < b { (a, b) } else { (b, a) }
-            if boxes_meet(h.parts[p], h.parts[q], mut meet) { h.touch(p, q, mut meet) }
+            if h.meets(p, q, mut meet) { h.touch(p, q, mut meet) }
         }
     }
     // the floor last: whatever presses from above, it has the last word
@@ -816,6 +895,11 @@ priv fn Heap.on_floor(mut h: Heap, a: u32, floor: f32, mut meet: HeapMeet) {
     let near = HEAP_NEAR + h.ahead(a)
     meet.n = UP
     meet.many = 0
+    if p.tips > 0 {
+        for k in p.tip..p.tip + p.tips { let c = p.place(h.tips[k]) ; if c.y < floor + near { meet.takes(c, c.y - floor) } }
+        if meet.many > 0 { h.touch(HEAP_FLOOR, a, mut meet) }
+        return
+    }
     let (x, y, z) = (p.x.times(p.half.x), p.y.times(p.half.y), p.z.times(p.half.z))
     // all eight corners of a thin piece are near the floor, and the four that are kept may then be upper ones: it would tip over a corner that nothing
     // holds, and never rest. So of each upright edge only the lower end counts
@@ -1156,10 +1240,11 @@ priv fn Heap.finish(mut h: Heap) {
         // two centimetres are nothing for a brick, and four times a pane
         let give: f32 = if h.fine { 0.003 } else { 0.02 }
         let any = false
-        for p in h.parts {
-            if p.body == HEAP_WORLD || h.go[p.body].m <= 0.0 { continue }
-            let up = floor - give - (p.mid.y - p.reach.y)
-            if up > lift[p.body] { lift[p.body] = up ; any = true }
+        for k in 0..h.parts.len().to_u32() {
+            let body = h.parts[k].body
+            if body == HEAP_WORLD || h.go[body].m <= 0.0 || h.parts[k].mid.y - h.parts[k].reach.y > floor { continue }
+            let up = floor - give - h.lowest(k)
+            if up > lift[body] { lift[body] = up ; any = true }
         }
         if any {
             for b in 1..n {
