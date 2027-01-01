@@ -24,6 +24,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
 | `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.bolted()`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
 | `sliding.blood` | Doors that slide into the wall, by hand, with a key or by themselves | `let d = kit.slide_door(kit.block(at, kit.vec3(1.6, 2.2, 0.08))).shuts_after(2.0)`, `d.let_in([hero], 2.0)`, `d.use_by(has_key)`, `d.step_by([hero])`, `d.solids()`, `d.seen(p.between)`, `d.sensed(name, USE, has_key)`, `d.save`, `d.load` |
+| `lift.blood` | A lift with floors, calls and doors | `let l = kit.lift(slab, [0.0, 4.0, 8.0]).doored(door)`, `l.call(2)`, `l.step_by([hero])`, `l.came`, `l.solids()`, `l.seen(p.between)`, `l.button(2, name, at, USE)`, `l.is_called(2)`, `l.goes()`, `l.floor_now()`, `l.save`, `l.load` |
 | `collider.blood` | Static triangles and editable heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `harm.blood` | What has happened to a thing: burnt, wet, frozen | `harm: kit.Harm { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
@@ -187,7 +188,7 @@ table(mut p, kit.pose(kit.vec3(-2.0, 0.0, -4.0), kit.Turn {}))
 table(mut p, kit.pose(kit.vec3(2.0, 0.0, -4.0), kit.turn_about(kit.UP, kit.degrees(90.0))))
 ```
 
-A lift people stand on moves its solid in `step`, with `at(1.0)`:
+A platform people stand on moves its solid in `step`, with `at(1.0)`. For a lift with floors and doors take `kit.lift`:
 
 ```blood
 let from = kit.vec3(0.0, 0.25, -6.0)
@@ -619,6 +620,32 @@ for leaf in g.hall.seen(p.between) { p.solid(leaf, kit.rgb(0x8A9298)) }
 ```
 
 By hand leave `let_in` out: `g.hall.use_by(g.has_key)` opens and shuts it, and answers as a hinged door does. Add `.bolted()` for a lock. `kit.slide_door(gap, 1)` has one leaf, which slides to the block's own +x; turn the block half round for the other side. `.sensed(..)` is for `kit.Focus`.
+
+### A lift
+
+Give the slab people stand on and how high one stands on each floor. It comes when it is called, stops for every call on its way, and opens its door only where it stands.
+
+```blood
+// in the struct `lift: kit.Lift`, and in `start`: three floors, and a door like this one on each
+lift: kit.lift(kit.block(kit.vec3(0.0, 0.0, -6.2), kit.vec3(2.0, 0.2, 2.0)), [0.0, 4.0, 8.0])
+    .doored(kit.slide_door(kit.block(kit.vec3(0.0, 1.1, -5.06), kit.vec3(1.4, 2.2, 0.08)))),
+
+// in `step`, before the hero's own step. The button of a floor and the one inside the lift are the same call
+if i.pressed(USE) && g.lift.call(2) { s.play(.Click, kit.How {}) }
+let _ = g.lift.step_by([g.hero])
+if g.lift.came.is_some() { s.play(.Pass, kit.How { loud: 0.5 }) }
+g.level = walls()
+for part in g.lift.solids() { g.level.push(part) }
+
+// in `draw`: the slab, then the doors of all floors
+for part in g.lift.seen(p.between) { p.solid(part, kit.rgb(0x9AA4AA)) }
+p.words.text(.Top, 0.0, 4.0, 5.0, kit.rgb(0xFFFFFF), "${g.lift.floor_now() + 1}")
+```
+
+- **Build the level in the same order in every step.** A walker goes along with the solid of its number.
+- **The shaft is the game's own, and inside it has to be smooth:** put the doors flush with its wall. On a ledge, whoever leans on the door is left hanging when the lift goes down.
+- It waits for who stands under it, and for who stands in its door. `lift.stays` is how long the door is open, `fast` and `soft` how it goes.
+- For a floor that needs a key set `lift.doors[2].locked = true`. `lift.button(2, "third floor", at, USE)` is a button for `kit.Focus`; `is_called` lights its lamp, `goes()` is the arrow: 1 up, -1 down.
 
 ### Moving it by hand
 
