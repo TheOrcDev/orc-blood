@@ -67,13 +67,16 @@ fn thing_at(pixel: vec2f) -> vec3f {
   return (frame.ahead.xyz + frame.right.xyz * uv.x - frame.up.xyz * uv.y) * (frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(at), 0), 0.0000001));
 }
 
-// How much the thing at a pixel looks up. Of two neighbours the nearer one counts, or every edge would look like a wall.
+// How much the thing at a pixel looks up. Of two neighbours the nearer one counts, or every edge would look like a wall. At the
+// picture's rim one of them isn't there, and the other counts.
 fn looks_up(pixel: vec2f, place: vec3f) -> f32 {
   let l = place - thing_at(pixel - vec2f(1.0, 0.0));
   let r = thing_at(pixel + vec2f(1.0, 0.0)) - place;
   let o = place - thing_at(pixel - vec2f(0.0, 1.0));
   let u = thing_at(pixel + vec2f(0.0, 1.0)) - place;
-  let n = cross(select(r, l, dot(l, l) < dot(r, r)), select(u, o, dot(o, o) < dot(u, u)));
+  let first = pixel < vec2f(1.0);
+  let last = pixel > frame.size.xy - 1.0;
+  let n = cross(select(r, l, last.x || (!first.x && dot(l, l) < dot(r, r))), select(u, o, last.y || (!first.y && dot(o, o) < dot(u, u))));
   return abs(n.y) / max(length(n), 1e-9);
 }
 

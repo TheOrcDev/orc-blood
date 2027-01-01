@@ -27,7 +27,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `harm.blood` | What has happened to a thing: burnt, wet, frozen | `harm: kit.Harm { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `outline.blood` | Whether a point lies inside a shape with corners | `kit.in_outline((g.hero.at.x, g.hero.at.z), SWAMP)`. A swamp, or which country on a map. |
-| `focus.blood` | Which thing the key means: looked at, in reach, nothing in between | `kit.Focus`, `kit.focus()`, `.within(wide)`, `.from_outside()`, `g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)`, `g.focus.deed(i)`, `g.focus.on()`, `meant.words(24)`, `s.all(g.things(), g.focus)` |
+| `focus.blood` | Which thing the key means: looked at, in reach, nothing in between | `kit.Focus`, `kit.focus()`, `kit.focus_within(13.0)`, `kit.focus_outside()`, `g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)`, `g.focus.deed(i)`, `g.focus.on()`, `meant.words(24)`, `s.all(g.things(), g.focus)` |
 | `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `senses.blood` | What things say of themselves to `orc sense`: name, state, what one can do | `kit.Senses`, `kit.Sensed`, `kit.sensed("cellar door", at, high)`, `.is_now("closed")`, `.can("open", USE, 1.5)` |
@@ -49,6 +49,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
+| `shoulder_camera.blood` | A camera with weight over the shoulder: late, breathing, kicked by heavy blows | `kit.ShoulderCamera`, `kit.shoulder_camera(hero.at, level)`, `eye.side = -0.6`, `eye.heavy = 0.8`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)`, `eye.struck(giant.at, 1.0)`, `eye.jump_to(feet, level)`, `eye.seen(p.between, p.calm)` |
 | `dead_zone.blood` | A box in which its target moves without being followed | `kit.dead_zone(hero.at, 2.0, 1.5)`, `g.calm.step(hero.at, kit.RIGHT, kit.UP, [])`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
@@ -601,6 +602,23 @@ At an edge or a jetty up to `climb` (0.6 m) above the water, swim towards it and
 
 As when walking, the body is a ball at the feet. In a tunnel under water the head needs room of its own, and after moving somebody elsewhere start with a fresh `kit.swim()`.
 
+## A camera with weight
+
+`kit.follow` stays behind the back. `kit.ShoulderCamera` looks over the shoulder, nearer, and it weighs something. It starts late when the hero runs, swings out a little when they stop, breathes as if held by hand, and a heavy blow kicks it. Good for one hero against something great; for a fast game or one seen from above take `kit.follow`.
+
+```blood
+let eye = kit.shoulder_camera(hero.at, level)                                // in `new`
+g.eye.step(g.hero.at, i.now.look_x, i.now.look_y, g.level)              // every step, after the hero
+if g.giant.lands { g.eye.struck(g.giant.at, 1.0) }                      // 0.3 a step of the giant, 1 its great blow
+p.camera = g.eye.seen(p.between, p.calm)                                // in `draw`
+```
+
+- Kick it only where something heavy lands. If every small hit does it, none feels heavy.
+- `heavy` goes from 0 to 1. The mouse turns it at once all the same. `side = -0.6` looks over the left shoulder, `breath = 0.0` holds it still. After changing `away`, `above` or `side` at the start call `jump_to`.
+- Walk by `g.eye.yaw`. Breath and kicks are only in the picture, so the way one really looks is `g.eye.seen(1.0, true)`: take its `ray_through(0.0, 0.0, 1.0)` for a shot at the middle of the picture.
+- With `kit.Impact`, which stops time, draw `g.eye.seen(g.hit.between(p), p.calm)`. Use either its shake or this kick for one blow, not both.
+- `p.calm` leaves out breath and kicks.
+
 ## On the water
 
 `kit.boat(at, yaw, radius)` is a raft, `radius` half its width. A longer boat gets a `length` as well, and both its ends are round. The game says how high the water is where the boat is, and where it flows:
@@ -792,9 +810,9 @@ fn senses(g: Self, mut s: kit.Senses) { s.me(g.hero.at, g.eyes.yaw) ; s.all(g.th
 
 A whole small game with a door, a key under a cup and somebody who knows about it is `door-key-person`. It lies in the engine's own repository, with the skill, among its `examples`; a game doesn't bring it along.
 
-- **Which one is meant:** in reach, at most 35 degrees beside the middle of the view, nothing in between, and of those the one nearest to the middle. The chosen one stays until another is 5 degrees nearer, so the hint doesn't tremble. `kit.focus().within(kit.degrees(18.0))`, set in `start`, is stricter: take that when the game is played on a phone held upright too, for its picture shows no more to each side, and a hint shouldn't speak of somebody who isn't in it.
+- **Which one is meant:** in reach, at most 35 degrees beside the middle of the view, nothing in between, and of those the one nearest to the middle. The chosen one stays until another is 5 degrees nearer, so the hint doesn't tremble. `focus: kit.Focus = kit.focus_within(13.0)` is stricter, in degrees: take that when the game is played on a phone held upright too. Its picture shows some 18 degrees to each side, the chosen one may lie 5 further out before it's let go, and a hint shouldn't speak of somebody who isn't in the picture.
 - **Give it all walls that hide, doors too.** The solid that a thing is made of doesn't hide it. So the place of a notice is on the wall and not in it. Ground made of triangles and hills aren't looked at.
-- **Seen from outside:** `kit.focus().from_outside()` and `kit.ray(g.hero.at.plus(kit.UP.times(1.5)), kit.way_of(g.hero_yaw, 0.0))`. Then the way the hero faces counts, not the camera, and not how high or low a thing lies.
+- **Seen from outside:** `kit.focus_outside()` and `kit.ray(g.hero.at.plus(kit.UP.times(1.5)), kit.way_of(g.hero_yaw, 0.0))`. Then the way the hero faces counts, not the camera, and not how high or low a thing lies.
 - **Reach** is measured as one stands, from the feet to the eyes: a coin on the floor before you is near, a bell on the gallery isn't.
 - **Several verbs:** each has its own key, `.can("open", USE, 1.5).can("listen", HEAR, 1.0)`. Of two on one key the first that can be done counts.
 - **Broad things:** `.broad(1.2)`, so that somebody who looks at the corner means them too. Doors have it already.
@@ -1578,7 +1596,7 @@ p.add(kit.Thing { shape: .Model(0), at, harm: kit.Harm { burnt: g.burnt, embers:
 - `wet` from 0 to 1 soaks into wood and hide, runs down in the grain and hangs in drops on metal and tusk; `frost` from 0 to 1 begins on edges, on tips and on what looks up. Rain that puts out a fire: `embers` down while `wet` goes up.
 - **Name the materials** of a model: wood, iron or steel, hide or leather or cord, tusk or bone or horn, reed or straw, stone or clay. Each burns in its own way. Without a name, what the file says is metal takes it as metal and all else as wood, whose grain runs upwards in the file. In a material without any picture only the names of `stuff` count (wood, metal, stone, cloth and so on); hide and tusk burn like wood there.
 - It is the look alone. Nothing spreads by itself, nothing in the game changes, and figures, glass and cutouts don't take it.
-- Its shaders are made beside the game, from the second picture on, so the game doesn't wait for them when the first thing burns. In the first second or two a thing may still be drawn unharmed; what the very first picture shows harmed is waited for. Without `harms` a game has nothing of all this to load, and a thing with `harm` is an error that says what to write. What a figure holds is drawn unharmed then, without that error.
+- Its shaders are begun with the first picture, behind the loading screen, and made beside the game, so the game doesn't wait for them when the first thing burns. In the first second or two a thing may still be drawn unharmed; what the very first picture shows harmed is waited for. Without `harms` a game has nothing of all this to load, and a thing with `harm` is an error that says what to write. What a figure holds is drawn unharmed then, without that error.
 - With `p.painted_light` it is lit like everything else. Leaves of trees with seasons don't take it.
 - One picture shows at most about 4,000 harmed parts; more than that are drawn unharmed. A model has a part for each material with pictures.
 
