@@ -1,6 +1,6 @@
-# Blood 0.0.26 traps for ORC BLOOD
+# Blood 0.0.29 traps for ORC BLOOD
 
-ORC BLOOD pins **Blood 0.0.26**. Statements go one per line (`;` is optional, or separates statements on one line), comments are `//` and `///` only (no `/* */`), and there are no imports.
+ORC BLOOD pins **Blood 0.0.29**. Statements go one per line (`;` is optional, or separates statements on one line), comments are `//` and `///` only (no `/* */`), and there are no imports.
 
 Inside a game folder, ask the compiler before guessing:
 
@@ -11,7 +11,7 @@ orc blood map --sig 'kit.*'           # list signatures in kit or std (e.g. 'std
 orc blood show --docs std.Vec.retain  # docs, signature (--sig), or callers (--callers)
 ```
 
-In-game canonical source (every snippet verified against Blood 0.0.26): `engine/docs/blood.md`.
+In-game canonical source (every snippet verified against Blood 0.0.29): `engine/docs/blood.md`.
 
 ## Rules that catch first-time agents
 
