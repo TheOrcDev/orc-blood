@@ -803,6 +803,7 @@ function live(o, cover, again = false) {
       game.finished(true);
       let drawn;
       try { drawn = paint(0); } finally { game.finished(false); }
+      host.beginAll();      // what the game asks for with its first picture, so that nothing of it is left for the first ones that are seen
       keeper?.leave();
       stats.recordFrame({ valid: false, drawn, level: ref?.level ?? level });
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
