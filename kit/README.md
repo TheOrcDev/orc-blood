@@ -797,6 +797,7 @@ for c in crates {
 - Some hundred bodies in one place, not a whole level. Only boxes: a barrel is a box here, or two turned by 45 degrees in one body, each with half the weight. Nothing is joined by hinges or ropes. Two thin plates that meet faster than about 12 m/s may pass through each other.
 - A slab that leans less than two degrees past its edge may fall asleep there.
 - **Small or thin things,** chips, splinters, anything under 2 cm: set `h.fine = true` right after `kit.heap(..)`, or they tremble for ever. It changes how things fall, so set it before the first step and leave it.
+- **What is no box,** a shard, a broken stone: `h.corners(part, list, 0.5)` right after `h.add(..)` names its real corners, from its middle and along its own axes, some twenty that stand out, and how much of its box it fills. Floors, tables and walls then carry those, so it neither hovers nor sinks in, and falls over where a box would stand. Pieces meet each other as boxes all the same. `kit.wreck` does it by itself.
 
 ## Things that break
 
@@ -839,7 +840,7 @@ p.wreck(g.w)
 - At most 60 pieces a thing, and none ever gets smaller than it was prepared. Crumbs and dust are yours, from `news`. A thing is of one stuff: a door with iron bands is a door and bands.
 - The pieces know nothing of `kit.Solid` and the walker: he walks through what lies there. Put a solid where a whole thing stands, and take it away when it broke, `!w.whole(thing)`. A crack alone breaks nothing.
 - `w.piece(thing, piece, p.between)` says where the thing's own space went with one piece, for something that sticks to it.
-- **Shapes that the game makes itself** in place of a file: `w.kind(bits, .Own(5))`, and in `meshes` from number 5 on the whole thing, then its pieces in their order, all in the thing's own space. Fill `kit.Bits` in code for that.
+- **Shapes that the game makes itself** in place of a file: `w.kind(bits, .Own(5))`, and in `meshes` from number 5 on the whole thing, then its pieces in their order, all in the thing's own space. Fill `kit.Bits` in code for that, with `corners`, twenty of the real corners of each piece, or none and its boxes do.
 - For a new room begin a new `kit.wreck`: broken things keep their numbers for ever, and each piece in sight is drawn by itself. Some twenty broken things in one place are fine, two hundred aren't.
 
 ## Looking around during a shot
