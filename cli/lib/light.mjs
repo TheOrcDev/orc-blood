@@ -1,6 +1,7 @@
 // How light a point of the picture is, worked out from the game's own drawing commands: sun, sky, lamps, haze, exposure and the tone curve, by the sums of
-// kit/plain (thing.wgsl, air.wgsl, spot.wgsl, finish.wgsl) and packages/sun (light.wgsl). Left out is what only a graphics card has: shadows, relief, gloss,
-// pictures on a surface and glow. So it is a guess with a known error, and never more than that.
+// kit/plain (thing.wgsl, air.wgsl, spot.wgsl, finish.wgsl) and packages/sun (light.wgsl). The sun's shadows are worked out
+// from what the game draws into its maps, a surface has the colour of its picture. Left out are the shadows of lamps, relief, gloss and the glow round bright things.
+// So it is a guess with an error, and is only asked whether a thing stands out from what is behind it.
 import { CORNER_BYTES, FRAME, paint, posed } from './seen.mjs';
 
 /** The buffer with sun and sky (plain.blood), and where in it and in the frame, in numbers, stands what is needed here. */

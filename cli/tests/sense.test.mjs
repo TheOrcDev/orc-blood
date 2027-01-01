@@ -9,8 +9,9 @@ import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { covers } from '../lib/leaves.mjs';
+import { IN_LIGHT, IN_SUN, SUN, lightOf, sunAt } from '../lib/light.mjs';
 import { markOf, swaying } from '../lib/wind.mjs';
-import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, FRAME, IN_FRAME, CREW, CUT_FIGURES, boxed, hidden, measures, people, picture, rests } from '../lib/seen.mjs';
+import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, FRAME, IN_FRAME, CREW, CUT_FIGURES, LOOKS, SHADES, boxed, hidden, measures, people, picture, rests } from '../lib/seen.mjs';
 import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
@@ -833,7 +834,7 @@ test('it tells what is in sight, its state and what one can do, and no secret', 
   assert.match(text, /iron rod .* has nothing under it for 1\.3 m, then shapes without a name/);
   // the lamp stands behind the wall, the mimic is a secret, and numbers are no part of the picture
   for (const no of ['lamp', 'mimic', 'asleep', 'uses', 'EVERYTHING']) assert.ok(!text.includes(no), `the player can't know "${no}":\n${text}`);
-  assert.match(text, /\nNot known from here: colour, light, surfaces, movement, whether it is too dark to see, what a narrower screen than 16:9 leaves out at the sides, whether it looks right\. For these: orc see\.\nPASS\n$/);
+  assert.match(text, /\nNot known from here: colour, surfaces, movement, how bright it is, what a narrower screen than 16:9 leaves out at the sides, whether it looks right\. For these: orc see\.\nPASS\n$/);
 });
 test('--all tells the rest, under a head that says so', () => {
   const { text } = orc('--all'), [player, all] = text.split('EVERYTHING');
@@ -986,6 +987,60 @@ test('when hardly any light comes from sun and sky, it names what no lamp reache
   // the room lies in the sun
   const d = await moment(new Session(room, module, { seed: 1 }));
   assert.ok(!d.notSure.some((x) => x.includes('hardly any light')), d.notSure.join());
+});
+test('the light stands where orc sense reads it, and is counted as the card does', () => {
+  const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8'), numbers = { mat4x4f: 16, vec4f: 4 };
+  const places = (text, name) => { const at = {}; let n = 0; for (const [, field, kind, each, many] of text.split(`struct ${name} {`)[1].split('\n}')[0].matchAll(/^  (\w+): (?:(vec4f|mat4x4f)|array<(vec4f|Cascade), (\d+)>),/gm)) { at[field] = n; n += kind ? numbers[kind] : many * (each === 'Cascade' ? 16 : 4); } return at; };
+  const frame = places(read('kit/plain/frame.wgsl'), 'Frame'), sun = places(read('packages/sun/head.wgsl'), 'Sun');
+  for (const [name, k] of Object.entries(IN_LIGHT)) assert.equal(k, frame[{ sunColor: 'sun_color', cones: 'lamp_cones', soft: 'lamp_soft' }[name] ?? name], `${name} stands elsewhere in kit/plain/frame.wgsl: change cli/lib/light.mjs with it`);
+  const called = { to: 'to_sun', light: 'sun_light', up: 'ambient_up', down: 'ambient_down', toward: 'ambient_sun', far: 'ambient_far', side: 'ambient_side', cool: 'fog_cool', warm: 'fog_warm' };
+  for (const [name, k] of Object.entries(IN_SUN)) assert.equal(k, sun[called[name] ?? name], `${name} stands elsewhere in packages/sun/head.wgsl: change cli/lib/light.mjs with it`);
+  assert.match(read('kit/plain/figures.blood'), new RegExp(`const LOOKS: u32 = ${LOOKS}\\b`));
+  assert.equal(SHADES, SUN + 1);
+  // the sums that light.mjs repeats stand in the shaders word for word
+  for (const [file, rules] of Object.entries({
+    'kit/plain/finish.wgsl': ['frame.tone.x * (1.0 - 0.45 * dot(off, off))'],
+    'kit/plain/tone.wgsl': ['let knee = 0.76;', '1.0 - exp(-0.16 * over * over / (over + 4.0))', 'select(0.04, least - 6.25 * least * least, least < 0.08)'],
+    'kit/plain/thing.wgsl': ['(far * far + light.w * light.w + 0.15)', 'given = mix(given, vec3f(dot(given, vec3f(0.33))), 0.42);', 'given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.34;'],
+    'packages/sun/light.wgsl': ['let side = max(1.0 - n.y * n.y - s * s, 0.0);', 'select(sun.ambient_down.rgb, sun.ambient_up.rgb, n.y > 0.0) * q.y'],
+    'packages/sun/shadow.wgsl': ['let p = rel + normal * k.size.x * (0.8 + 2.0 * slope);', 'let z = q.z - k.size.x * 0.6 / k.size.y;'],
+  })) for (const rule of rules) assert.ok(read(file).includes(rule), `${file} no longer says "${rule}": change cli/lib/light.mjs with it`);
+});
+// the same game in another light: `change` gets the numbers of sun and frame after each picture
+const inLight = (change) => {
+  const s = new Session(room, module, { seed: 1 }), feed = s.reader.feed.bind(s.reader), of = (id) => { const b = s.reader.buffers.get(id); return new Float32Array(b.buffer, b.byteOffset, b.byteLength >> 2); };
+  s.reader.feed = (b) => { feed(b); if (s.reader.buffers.has(SUN)) change(of(SUN), of(FRAME)); };
+  return s;
+};
+test('what is too dark to make out is never told as seen, nor its name', async () => {
+  const day = await moment(inLight(() => {})), names = day.inSight.map((t) => t.name);
+  assert.deepEqual(day.dim, []);
+  for (const name of ['key', 'rusty lever', 'cellar door']) assert.ok(names.includes(name), names.join());
+  // neither sun nor sky, and no lamp
+  let night = true;
+  const s = inLight((sun) => { if (night) sun.fill(0, IN_SUN.light, IN_SUN.maps); }), dark = await moment(s), text = inWords(dark).join('\n');
+  assert.deepEqual(dark.inSight, [], JSON.stringify(dark.inSight));
+  assert.ok(dark.dim.length >= 3 && dark.dim.every((t) => Object.keys(t).join() === 'at,far,turn,up'), JSON.stringify(dark.dim));
+  assert.match(text, /\n {2}Too dark to make out, or too like what is behind it: \d+ things, the nearest \d/);
+  for (const name of ['key', 'rusty lever', 'cellar door', 'bell']) assert.doesNotMatch(text, new RegExp(`\\b${name}\\b`));
+  await assert.rejects(act(s, 'face key'), /you have not seen "key" yet/);
+  // by day it is known, and in the next night it stands there still
+  night = false;
+  await s.line('wait 1');
+  assert.ok((await moment(s)).inSight.some((t) => t.name === 'key'));
+  night = true;
+  await s.line('wait 1');
+  const again = await moment(s);
+  assert.equal(again.before.find((t) => t.name === 'key')?.dark, true, JSON.stringify(again.before));
+  assert.match(inWords(again).join('\n'), /key \([^;)]*; too dark there now, or too like what is behind it\)/);
+});
+test('the shade of a wall lies where the sun puts it', async () => {
+  const s = new Session(room, module, { seed: 1 });
+  await s.look();
+  const light = lightOf(s.reader), { eye } = s.view.camera, [x, , z] = light.to, way = z < 0 ? 1 : -1, ground = (past) => ({ place: [0 - eye[0], 0.01 - eye[1], -7 + past * way - eye[2]], n: [0, 1, 0] });
+  assert.ok(light.to[1] > 0.1 && Math.abs(z) > 0.05, `the sun of this game stands at ${light.to}`);
+  // close behind the wall, seen from the sun, and as close before it
+  assert.deepEqual(sunAt(s.reader, light, [ground(0.35), ground(-0.6)], s.view.nameOf, (n) => s.holesOf(n)), [0, 1], `sun ${x} ${z}`);
 });
 test('a play that somebody wrote is never changed', () => {
   const file = path.join(room, 'plays/mine.play');
