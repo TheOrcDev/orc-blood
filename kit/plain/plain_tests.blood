@@ -578,7 +578,7 @@ test "a broken lamp, spark or glowing thing is told of, and the rest is drawn" {
     }
 }
 
-test "the sea is one step over the picture, and only from above" {
+test "the sea is one pass from above and only on request from below" {
     let p = ready([])
     let q = a_picture()
     q.camera = kit.camera(kit.vec3(0.0, 3.0, 9.0), kit.Vec3 {}, 50.0)
@@ -587,9 +587,19 @@ test "the sea is one step over the picture, and only from above" {
     assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before + 1
     q.sea = .Some(kit.Sea { level: 5.0 })
     assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before
-    q.sea = .Some(kit.Sea { level: std.f32.NAN })
-    let _ = painted(mut p, q, 640, 360)
-    assert p.wrong.contains("NaN")
+    q.sea = .Some(kit.Sea { level: 5.0, below: true, caustics: 12.0 })
+    assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before + 1
+    let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(b.view_of(), 64) == 2.0 && float(b.view_of(), 65) == 2.0
+    q.sea = .Some(kit.Sea { level: 3.0, below: true })
+    assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before
+    for bad in [kit.Sea { level: std.f32.NAN }, kit.Sea { level: -1.0, caustics: std.f32.INFINITY }] {
+        p.wrong = ""
+        q.sea = .Some(bad)
+        let dry = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("NaN") && of(dry, OP_PASS).len() == before
+        assert of_id(dry, FRAME)[3 + 65] == 0
+    }
 }
 
 // `discard` only throws the result away, and the graphics chip still works out the rest of the shader for that pixel. On an
@@ -1751,4 +1761,49 @@ test "live screens see from their own eye, nearest four first and ties in order"
     assert of(opening, 13).any({ w => w[0] == OWN_LIGHT + PIPELINES + THING_ALONE })
     q.painted_light = false
     assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
+}
+
+test "pools take one draw for the nearest 64 and none when empty" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    p.out.clear()
+    p.paint_pools(q, View.Lamp)
+    assert p.out.bytes().is_empty() && !p.pool_room
+    q.camera.at = kit.UP
+    q.pool(kit.Pool { at: kit.RIGHT })
+    q.pool(kit.Pool { at: kit.UP, size: kit.Vec3 {} })
+    q.pool(kit.Pool { at: kit.vec3(2.0, 4.0, 1.0), round: true, color: kit.rgb(0xFF0000), glow: 2.0, waves: 3.0, flow: kit.AHEAD })
+    p.paint_pools(q, View.Lamp)
+    let data = of(read(p.out.bytes()), 3)
+    assert data.len() == 1 && data[0][0] == POOLS && data[0][2] == 128
+    let a = [std.f32.from_bits(data[0][i]) for i in 3u64..35u64]
+    assert a[0] == 2.0 && a[1] == 3.0 && a[3] == 1.0 && a[4] == 4.0 && a[6] == 1.0
+    assert a[8] == 1.0 && a[11] == 2.0 && a[13] == -1.0 && a[14] == 1.0 && a[16] == 1.0
+    assert p.wrong.is_empty()
+    p.out.clear()
+    for _ in 0..63u32 { q.pool(kit.Pool { at: kit.UP }) }
+    p.paint_pools(q, View.Lamp)
+    let last = read(p.out.bytes())
+    let draws = of(last, 17)
+    assert draws.len() == 1 && draws[0][1] == 64 && p.wrong.is_empty()
+    let kept = of(last, 3)
+    assert std.f32.from_bits(kept[0][3]) == 1.0 && std.f32.from_bits(kept[0][19]) == 0.0
+    let other = ready([])
+    other.out.clear()
+    let hidden = kit.Picture.new()
+    hidden.camera = kit.camera(kit.UP, kit.UP.plus(kit.AHEAD), 60.0)
+    let view = View.Camera(sight_of(hidden.camera.matrix(1.5), hidden.camera.at))
+    for _ in 0..64u32 { hidden.pool(kit.Pool { at: kit.vec3(0.0, 0.0, 4.0) }) }
+    other.paint_pools(hidden, view)
+    assert other.out.bytes().is_empty() && !other.pool_room
+    hidden.pool(kit.Pool { at: kit.vec3(0.0, 0.0, -10.0) })
+    other.paint_pools(hidden, view)
+    let visible = of(read(other.out.bytes()), 17)
+    assert visible.len() == 1 && visible[0][1] == 1 && other.wrong.is_empty()
+    other.out.clear()
+    let mixed = kit.Picture.new()
+    mixed.pool(kit.Pool { at: kit.UP, yaw: std.f32.NAN })
+    mixed.pool(kit.Pool { at: kit.RIGHT })
+    other.paint_pools(mixed, View.Lamp)
+    assert other.wrong.contains("Pool 0") && of(read(other.out.bytes()), 17)[0][1] == 1
 }

@@ -446,6 +446,10 @@ fn light_at(p: Point) -> vec4f {
     return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
   var c = light_on(s, even, view, p.place, shade, mix(1.0, s.occlusion, 0.35), flat_, turn);
+  if (frame.sea_at.y > 1.0 && shade > 0.0) {
+    let ripple = caustic(p.place, s.normal) * (frame.sea_at.y - 1.0) * shade;
+    c += s.albedo * sun.sun_light.rgb * ripple;
+  }
   if (kind == LEAF) {
     // the sun shines through a leaf, warm and yellow green, most where one looks towards it
     let through = 0.55 * saturate(-dot(n, sun.to_sun.xyz)) + 0.75 * pow(saturate(-dot(view, sun.to_sun.xyz)), 5.0);

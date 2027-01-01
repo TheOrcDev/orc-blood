@@ -318,6 +318,7 @@ test "bad cone numbers leave the other lamps alone" {
 /// Something of every part that a game has to ask for.
 priv fn all_parts(mut p: Picture) {
     p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), way: AHEAD, cone: 0.6, size: 0.2 })
+    p.pool(Pool { at: UP })
     p.update_mesh(0, plane_mesh())
     p.decal(Decal { at: UP })
     p.screen(Screen { at: UP, camera: camera(UP, Vec3 {}, 50.0) })
@@ -356,6 +357,7 @@ impl Game for Saying {
     fn decals() -> bool { true }
     fn cones() -> bool { true }
     fn soft_shadows() -> bool { true }
+    fn pools() -> bool { true }
     fn monitors() -> bool { true }
     fn filters() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Saying {} }
@@ -368,7 +370,7 @@ impl Game for Saying {
 test "a part that the game doesn't say it uses is left out and told, and stays when it says so" {
     let r = run<Silent>(1, 1)
     let p = r.picture(1.0)
-    assert p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.filter.is_none()
+    assert p.pools.is_empty() && p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.filter.is_none()
     assert p.lamps.len() == 1
     assert r.problem().contains("fn cones() -> bool { true }")
     // the thing stays, as it was made
@@ -378,6 +380,21 @@ test "a part that the game doesn't say it uses is left out and told, and stays w
     let r = run<Saying>(1, 1)
     let p = r.picture(1.0)
     assert p.lamps.len() == 1 && p.lamps[0].cone == 0.6
-    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.filter.is_some() && p.things[0].harm.shows()
+    assert p.pools.len() == 1 && p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.filter.is_some() && p.things[0].harm.shows()
     assert r.problem().is_empty()
+}
+
+test "bad water leaves the other pools in order" {
+    let p = Picture.new()
+    p.sea = .Some(Sea { caustics: NONE })
+    assert p.mend_pools().contains("caustics") && p.sea.is_none()
+    p.pool(Pool { at: UP })
+    p.pool(Pool { at: RIGHT, size: vec3(NONE, 1.0, 1.0) })
+    p.pool(Pool { at: RIGHT, flow: vec3(NONE, 0.0, 0.0) })
+    p.pool(Pool { at: AHEAD, glow: ENDLESS_FAR })
+    p.pool(Pool { at: RIGHT })
+    assert p.mend_pools().contains("Pool 1") && p.pools.len() == 2 && p.pools[1].at == RIGHT
+    p.pool(Pool { at: RIGHT, size: Vec3 {} })
+    p.pool(Pool { at: RIGHT, size: vec3(-1.0, 1.0, 2.0) })
+    assert p.mend_pools().is_empty()
 }

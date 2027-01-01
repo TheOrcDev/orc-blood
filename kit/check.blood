@@ -69,6 +69,10 @@ priv fn valid_screen(s: Screen) -> bool {
         && odd_camera(s.camera).is_empty() && whole(1.0 / (s.camera.lens * 0.5).tan())
         && (s.wide <= 0.0 || s.high <= 0.0 || (whole(s.wide / s.high) && whole(s.high / s.wide)))
 }
+priv fn odd_pool(s: Pool) -> bool {
+    !(whole3(s.at) && whole3(s.size) && whole(s.yaw)
+        && whole(s.glow) && whole(s.waves) && whole3(s.flow))
+}
 priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
 priv fn odd_bar(b: WorldBar) -> bool { !(whole3(b.at) && whole(b.wide) && whole(b.high) && whole(b.full)) }
 priv fn odd_label(l: Label) -> bool { !(whole3(l.at) && whole(l.size)) }
@@ -174,6 +178,16 @@ fn Picture.mend_soft(mut p: Picture) -> str {
     }
     p.lamps.retain { l => whole(l.size) }
     p.borne.retain { b => whole(b.lamp.size) }
+    why
+}
+fn Picture.has_pools(p: Picture) -> bool { let s = p.sea ?? Sea {} ; !p.pools.is_empty() || s.below || s.caustics != 0.0 }
+fn Picture.mend_pools(mut p: Picture) -> str {
+    let why = ""
+    for i in 0..p.pools.len() {
+        if odd_pool(p.pools[i]) { complain(mut why, "Pool $i needs finite numbers. Check at, size, yaw, glow, waves and flow.") }
+    }
+    p.pools.retain { s => !odd_pool(s) }
+    if p.sea is .Some(s) && !whole(s.caustics) { complain(mut why, "The picture's `sea` has `caustics` ${s.caustics}. $WHY") ; p.sea = .None }
     why
 }
 fn Picture.mend_cones(mut p: Picture) -> str {

@@ -180,8 +180,8 @@ test "reflections mix in the sky map and the light uses that map only once" {
     let q = a_picture()
     let (plain_b, with_zero, with_one) = (std.bytes.Bytes.with_capacity(FRAME_BYTES), std.bytes.Bytes.with_capacity(FRAME_BYTES), std.bytes.Bytes.with_capacity(FRAME_BYTES))
     assert frame_bytes(mut plain_b, q, 0.0, 4, [], 1.5, 300.0, 200.0)
-    assert frame_bytes_with(mut with_zero, q, 0.0, 4, [], 1.5, 300.0, 200.0, 0.0)
-    assert frame_bytes_with(mut with_one, q, 0.0, 4, [], 1.5, 300.0, 200.0, 1.0)
+    assert frame_bytes_with(mut with_zero, q, 0.0, 4, [], 1.5, 300.0, 200.0, 0.0, q.sea)
+    assert frame_bytes_with(mut with_one, q, 0.0, 4, [], 1.5, 300.0, 200.0, 1.0, q.sea)
     assert same(plain_b.view_of(), with_zero.view_of())
     assert float(with_zero.view_of(), 39) == 0.0 && float(with_one.view_of(), 39) == 1.0
     assert !THING_WGSL.contains("sky_color(r)") && !THING_WGSL.contains("ambient_light(s, view)")
