@@ -97,7 +97,8 @@ function writeFolder(game, to, bytes, about, whole) {
   const put = (f, b) => { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.writeFileSync(path.join(to, f), b); }, web = path.join(CLI, 'web'), hints = [];
   // The game and its models go packed, for few hosts pack a .glb on the way. The page knows a packed file by its first two bytes (pieces in main.js).
   const small = (b) => { const z = whole ? b : zlib.gzipSync(b, { level: 9 }); return z.length < b.length * 0.95 ? z : b; }, sizes = sizesOf(game, bytes);
-  for (const f of filesIn(web)) if (f !== 'index.html') put(f, fs.readFileSync(path.join(web, f)));
+  // unseen.js counts for the tools alone: no player needs it
+  for (const f of filesIn(web)) if (f !== 'index.html' && f !== 'unseen.js') put(f, fs.readFileSync(path.join(web, f)));
   // All of the engine's surfaces, too: which of them a later level wants, nobody here can know, and a visitor loads only what is asked for.
   const assetEntries = [...assetsOf(game)];
   for (const [f, b] of [['game.wasm', () => bytes], ...assetEntries.map(([f, at]) => [`assets/${f}`, () => fs.readFileSync(at)])]) { const goes = /\.(wasm|glb)$/.test(f) ? small(b()) : b(); put(f, goes); sizes[f] = goes.length; }
