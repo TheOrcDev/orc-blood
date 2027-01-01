@@ -962,6 +962,10 @@ A node needs every `need` id already unlocked, and every `excludes` id still at 
 
 Once somebody has saves of your game, **add new nodes only at the end of the list**. An older save then keeps its ranks and points, and the new nodes begin at 0. Ranks are kept by place, so never reorder nodes or take one out, and don't lower a `max_rank` or add a `need` or `excludes` to an old node: a rank would go to another node, or the whole save be thrown away.
 
+## A pause of the game's own
+
+When the game pauses, return at the top of `step` once the menu has had its step, so nothing added later still runs. The key that closed the menu counts again only after it was let go. A whole small game is `pause` among the skill's `examples`.
+
 ## Controls on the live page
 
 Open **Controls** in the bottom right corner with a click, Tab and Enter, or Select on a standard gamepad. Play pauses. Choose a key or button beside an action and press its replacement. A key replaces the whole list for that action. Two actions can share a key. Escape cancels a change or closes the panel. On a pad, move with the directions, choose with South and go back with East. Reset restores the game's choices. The button lies over the game's display, and `orc see` doesn't show it: keep the outermost place in `.BottomRight` free.
