@@ -48,8 +48,6 @@ fn sunny(place: vec3f) -> f32 {
   return 1.0;
 }
 
-// cone: shaft
-
 @fragment fn fs(p: Ray) -> @location(0) vec4f {
   // the one of the four pixels here that is farthest; the edges are put right when it is laid over the picture
   let at = vec2i(p.at.xy) * 2;
@@ -77,8 +75,7 @@ fn sunny(place: vec3f) -> f32 {
   // dust throws most of the light on, less to the side and back (Henyey and Greenstein, 0.45)
   let c = dot(way, sun.to_sun.xyz);
   let thrown = 0.0635 / pow(1.2025 - 0.9 * c, 1.5) + 0.02;
-  var light = sun.sun_light.rgb * (sum / f32(max(looks, 1)) * far * frame.beams.x * thrown);
-  // cone: scatter
-  return vec4f(light, ahead);
+  let light = sun.sun_light.rgb * (sum / f32(max(looks, 1)) * far * frame.beams.x * thrown);
+  return vec4f(light + shafts(way, ahead * long, first), ahead);
   // end: light beams
 }

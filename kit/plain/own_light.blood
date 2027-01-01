@@ -20,27 +20,16 @@ struct OwnLight {
 const OWN_LIGHT: u32 = 90000
 priv const USUAL: str = "const BRUSH = false;"
 
-/// The same marks appear in the ordinary shader and its painted, cut and animated forms.
-fn Painter.with_cones(p: Painter, move out: str) -> str {
-    out = out.replace("// cone: axes\n", p.cones[0])
-    if out.contains("// cone: shaft") {
-        out = out.replace("// cone: shaft\n", p.cones[1]).replace("  // cone: scatter\n", p.cones[2])
-    } else {
-        out = out.replace("  // cone: map\n  ", p.cones[3]).replace("    // cone: light\n", p.cones[4]).replace("    // cone: paint\n", p.cones[5])
-    }
-    out
-}
-
 /// Whoever writes a shader or a pipeline that may have light in it goes through these two, in a function that can be run again.
-fn Painter.shader(mut p: Painter, id: u32, source: str) {
-    let text = if p.cones.is_empty() { source } else { p.with_cones(source.clone()) }
+fn Painter.shader(mut p: Painter, id: u32, text: str) {
     let again = p.own_light.again
     if !text.contains(USUAL) { if !again { p.out.shader(id, text) } ; return }
     if !again { p.own_light.shaders.push(id) }
     let painted = p.own_light.first != again
     // the page reads this line (cli/web/host.js): made beside the game, and until then drawn with the pipeline whose number is so far from its own
     let beside = if !again { "" } else if painted { "// beside: -$OWN_LIGHT\n" } else { "// beside: +$OWN_LIGHT\n" }
-    if painted { p.out.shader(OWN_LIGHT + id, "$beside${text.replace(USUAL, "const BRUSH = true;")}") } else { p.out.shader(id, "$beside$text") }
+    let whole = "$beside$text${p.spots}"
+    if painted { p.out.shader(OWN_LIGHT + id, whole.replace(USUAL, "const BRUSH = true;")) } else { p.out.shader(id, whole) }
 }
 fn Painter.pipeline(mut p: Painter, id: u32, spec: render.Pipeline) {
     let again = p.own_light.again

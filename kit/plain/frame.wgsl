@@ -68,5 +68,3 @@ fn opens_here(place: vec3f, pixel: vec2f) -> bool {
   let grain = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715))));
   return grain >= smoothstep(0.84, 0.98, away);
 }
-
-// cone: axes

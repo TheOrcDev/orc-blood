@@ -57,3 +57,13 @@ fn shaft(i: u32, ray: vec3f, end: f32, first: f32) -> vec3f {
   let scatter = mix(0.035, 0.0007, back);
   return frame.lamps[2u * i + 1u].rgb * (sum * step_size * frame.lamp_soft[i].y * scatter);
 }
+
+fn shafts(way: vec3f, end: f32, first: f32) -> vec3f {
+  var light = vec3f(0.0);
+  if (frame.beams.w > 0.0) {
+    for (var i = 0u; i < u32(frame.nebula.w); i++) {
+      if (frame.lamp_soft[i].y > 0.0) { light += shaft(i, way, end, first); }
+    }
+  }
+  return light;
+}

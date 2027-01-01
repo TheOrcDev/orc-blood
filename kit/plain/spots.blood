@@ -40,27 +40,9 @@ fn put_cones(mut frame: std.bytes.Bytes, lamps: [Light]) {
     }
 }
 
-/// Only games that say `cones` carry the additions to the two shaders.
-priv const CONE_SCATTER: str = r#"  if (frame.beams.w > 0.0) {
-    for (var i = 0u; i < u32(frame.nebula.w); i++) {
-      if (frame.lamp_soft[i].y > 0.0) { light += shaft(i, way, ahead * long, first); }
-    }
-  }
-"#
-priv const CONE_MAP: str = r#"  if (frame.lamp_cones[i].w > -1.5) {
-    q = spot_place(i, p);
-    narrow /= frame.lamp_soft[i].z;
-  }
-  else "#
-priv const CONE_LIGHT: str = r#"    if (frame.lamp_cones[i].w > -1.5) {
-      let weight = spot_light(i, -to_lamp);
-      if (weight <= 0.0) { continue; }
-      light = vec4f(light.rgb * weight, light.w);
-    }
-"#
-priv const CONE_PAINT: str = r#"    if (frame.lamp_cones[i].w > -1.5) { side *= spot_light(i, -to_lamp); }
-"#
+/// What the two shaders call in a game without `cones`. WGSL doesn't mind where a function stands, so these or the real ones go at the end.
+const NO_SPOTS: str = "fn spot_map(i: u32, p: vec3f) -> vec4f { return vec4f(0.0); }\nfn spot_weight(i: u32, way: vec3f) -> f32 { return 1.0; }\n"
+const NO_SHAFTS: str = "fn shafts(way: vec3f, end: f32, first: f32) -> vec3f { return vec3f(0.0); }\n"
 
-fn Painter.has_cones(mut p: Painter) {
-    p.cones = [SPOT_WGSL, SHAFT_WGSL, CONE_SCATTER, CONE_MAP, CONE_LIGHT, CONE_PAINT]
-}
+/// Before the first shader.
+fn Painter.has_cones(mut p: Painter) { p.spots = SPOT_WGSL.clone() ; p.shafts = "$SPOT_WGSL$SHAFT_WGSL" }
