@@ -810,3 +810,17 @@ test('18. Broken stone and split wood are rough inside, and the two sides of a c
     assert.ok(alone <= corners.size * 0.01, `${as}: ${alone} of ${corners.size} corners of broken faces have none on the other side`);
   }
 });
+
+test('19. A shard is glass all round, and so is the line along its edge: what is solid there is darkened in part by its own shadow or by the glass, and flickers in flight', () => {
+  const thick = 0.006, { json, bin } = parseGlb(cracked(buildGlb({ meshes: [makeBox('pane', 0, 0, 0, 0.9, 1.1, thick)], nodes: [{ name: 'pane', mesh: 0 }] }), { as: 'glass' }).glb);
+  const named = (i) => json.materials[i].name, shards = json.meshes.filter((m) => m.primitives.every((p) => named(p.material) !== 'crack'));
+  assert.ok(shards.length > 40, `${shards.length} shards`);
+  assert.equal(json.materials.find((m) => m.name === 'crack').alphaMode, 'BLEND');
+  let sides = 0;
+  for (const { primitives } of shards) {
+    assert.deepEqual(primitives.map((p) => named(p.material)).filter((n) => n === 'glass edge'), []);
+    for (const part of primitives) { const ways = readAccessor(json, bin, part.attributes.NORMAL); for (let i = 0; i < ways.length; i += 3) if (Math.abs(ways[i + 2]) < 0.1) sides++; }
+  }
+  // they are still there: two triangles for each side of each shard, and no shard has less than three
+  assert.ok(sides >= shards.length * 3 * 4, `${sides} corners of broken sides at ${shards.length} shards`);
+});

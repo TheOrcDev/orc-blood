@@ -636,7 +636,11 @@ function panePieces(net, { seed }) {
     pieces: pieces.map((p) => {
       const tris = [], n = p.poly.length;
       for (let i = 1; i + 1 < n; i++) tris.push(...face([[spot(p.poly[0], thick / 2), spot(p.poly[i], thick / 2), spot(p.poly[i + 1], thick / 2)]], axis(1), m), ...face([[spot(p.poly[0], -thick / 2), spot(p.poly[i + 1], -thick / 2), spot(p.poly[i], -thick / 2)]], axis(-1), m));
-      for (let i = 0; i < n; i++) { const a = p.poly[i], b = p.poly[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]), out = [0, 0, 0]; out[ax] = (b[1] - a[1]) / l; out[ay] = (a[0] - b[0]) / l; tris.push(...face([[spot(a, -thick / 2), spot(b, -thick / 2), spot(b, thick / 2)], [spot(a, -thick / 2), spot(b, thick / 2), spot(a, thick / 2)]], out, -2)); }
+      for (let i = 0; i < n; i++) { const a = p.poly[i], b = p.poly[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]), out = [0, 0, 0]; out[ax] = (b[1] - a[1]) / l; out[ay] = (a[0] - b[0]) / l;
+        // Of the same glass as the pane, not of a stuff of its own: that would be solid, and its shadow on itself and on the bright line beside it, all of them thinner than a
+        // pixel, made dashes along the edge of a flying shard that changed all the time. So a shard is one part, too
+        tris.push(...face([[spot(a, -thick / 2), spot(b, -thick / 2), spot(b, thick / 2)], [spot(a, -thick / 2), spot(b, thick / 2), spot(a, thick / 2)]], out, m));
+      }
       return { ...p, tris };
     }),
     lines: joints.map(({ ends: [a, b] }) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), o = [(b[1] - a[1]) / l * wideLine / 2, (a[0] - b[0]) / l * wideLine / 2], e = (p, s, z) => spot([p[0] + o[0] * s, p[1] + o[1] * s], z); return [1, -1].flatMap((z) => { const h = z * (thick / 2 + 0.0004), q = [e(a, 1, h), e(b, 1, h), e(b, -1, h), e(a, -1, h)], t = [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]; return t.map((v) => { const n = cross(sub(v[1], v[0]), sub(v[2], v[0])); return { places: n[thin] * z > 0 ? v : [v[0], v[2], v[1]], n: axis(z) }; }); }); }),
@@ -654,7 +658,8 @@ function written(glb, whole, bits, lines, kind, same = { bits: [], lines: [] }) 
   for (const v of kept) if (!viewOf.has(v)) { const old = json.bufferViews[v], from = put(Buffer.from(bin.subarray(old.byteOffset ?? 0, (old.byteOffset ?? 0) + old.byteLength))); viewOf.set(v, views.length); views.push({ buffer: 0, byteOffset: from, byteLength: old.byteLength }); }
   const materials = [...(json.materials ?? [])], own = materials.length, dark = own + 1, plainOne = own + 2, { inside } = KINDS[kind];
   materials.push({ name: inside.name, pbrMetallicRoughness: { baseColorFactor: [...inside.color, 1], roughnessFactor: inside.rough, metallicFactor: 0 } });
-  materials.push(kind === 'glass' ? { name: 'crack', pbrMetallicRoughness: { baseColorFactor: [0.8, 0.9, 0.88, 1], roughnessFactor: 0.4, metallicFactor: 0 } } : { name: 'crack', pbrMetallicRoughness: { baseColorFactor: [0.015, 0.012, 0.01, 1], roughnessFactor: 1, metallicFactor: 0 } });
+  // In glass it is see-through, so that it is drawn among the panes: a solid line would lie half behind the glass of its own shard, darkened by it, and half beside it
+  materials.push(kind === 'glass' ? { name: 'crack', alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [0.8, 0.9, 0.88, 0.85], roughnessFactor: 0.4, metallicFactor: 0 } } : { name: 'crack', pbrMetallicRoughness: { baseColorFactor: [0.015, 0.012, 0.01, 1], roughnessFactor: 1, metallicFactor: 0 } });
   materials.push({ name: 'plain', pbrMetallicRoughness: { baseColorFactor: [0.7, 0.7, 0.7, 1], roughnessFactor: 0.7, metallicFactor: 0 } });
   const cornerRows = [], orders = [], cornerView = views.length, orderView = views.length + 1;
   let cornersLong = 0, ordersLong = 0;
