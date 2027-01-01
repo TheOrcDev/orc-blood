@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, boxed, measures, rests } from '../lib/seen.mjs';
-import { Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
+import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
 
@@ -409,17 +409,17 @@ for (const wall of [true, false]) test(`who means to do something with a thing g
   assert.ok(Math.hypot(h.x - C[0], h.z - C[2]) <= 1.5, `it stands at ${h.x}, ${h.z}`);
 });
 /** Who plays in a passage, in a game that is only these rules: 4 m a second, one's way in degrees. `slow(step)`: how much of a step one gets on; `says(step)`: its state. */
-const passage = ({ me = true, back = 0, slow = () => 1, says = () => 'play', carried = () => 0 } = {}) => {
+const passage = ({ me = true, back = 0, slow = () => 1, says = () => 'play', carried = () => 0, glides = 0, beside = () => 0 } = {}) => {
   const rad = Math.PI / 180, g = { steps: 0, about: { mouse: 'look', actions: [{ name: 'ahead', keys: ['KeyW'] }] }, numbers: () => ({ state: says(g.steps) }) };
   let h = { x: 0, z: 0, way: 0, tilt: 0 };
-  const real = () => [h.x, 0, h.z + carried(g.steps)], eye = () => { const [x, , z] = real(); return [x - Math.sin(h.way * rad) * back, 1.6, z + Math.cos(h.way * rad) * back]; };
+  const real = () => [h.x, 0, h.z + carried(g.steps)], eye = () => { const [x, , z] = real(), far = typeof back === 'function' ? back(h.way, h) : back, by = beside(h.way); return [x - Math.sin(h.way * rad) * far + Math.cos(h.way * rad) * by, 1.6, z + Math.cos(h.way * rad) * far + Math.sin(h.way * rad) * by]; };
   if (me) g.senses = () => ({ me: real(), things: [] });
   const s = { g, real, told: () => [], seen: new Map(), view: { step: 0, now: [], words: [], field: null }, look: async () => ({ fresh: [] }), keep: () => JSON.stringify([h, g.steps]), back: (k) => { [h, g.steps] = JSON.parse(k); },
     me: () => ({ at: me ? real() : eye(), eye: eye(), body: [0, 1.6], way: h.way, on: h.way, tilt: h.tilt }),
     line: async (l) => {
       const [what, a, b] = l.split(' '), [, turn, tilt] = / look (\S+) (\S+)/.exec(l) ?? [0, 0, 0];
       h.way = (h.way + Number(turn) + 540) % 360 - 180; h.tilt += Number(tilt);
-      for (let n = Number(what === 'hold' ? b : a); n > 0; n--) { if (what === 'hold') { const m = 4 / 60 * slow(g.steps, h); h.x += Math.sin(h.way * rad) * m; h.z -= Math.cos(h.way * rad) * m; } g.steps += 1; }
+      for (let n = Number(what === 'hold' ? b : a); n > 0; n--) { if (what === 'hold') { const m = 4 / 60 * slow(g.steps, h); h.x += Math.sin(h.way * rad) * m; h.z -= Math.cos(h.way * rad) * m; h.runs = [Math.sin(h.way * rad) * m, -Math.cos(h.way * rad) * m]; } else if (h.runs) { h.runs = h.runs.map((v) => v * glides); h.x += h.runs[0]; h.z += h.runs[1]; } g.steps += 1; }
       return [];
     } };
   return s;
@@ -446,6 +446,25 @@ test('what holds one up for a moment in a passage is no wall', async () => {
   walled.line = (l) => { tried.push(`${walled.g.steps} ${l}`); return play(l); };
   assert.match((await act(walled, 'go 0,-4')).missed, /^stopped 2 m before it/);
   assert.equal(new Set(tried).size, tried.length, 'at a wall nothing is tried twice');
+});
+test('where one stands is found though walls push the camera nearer, each way by another length', async () => {
+  // what it looks past who plays stands 9 degrees beside them, and two of the looks go wrong
+  const at = [5, 7], looks = (wrong, arm = (i) => 0.5 + (i * 7 % 5) * 0.7) => [0, 40, -40, 80, -80, 20, -20, 120, -120].map((turn, i) => { const way = 30 + turn, r = (way + 9 + (wrong.includes(i) ? 15 : 0)) * Math.PI / 180; return { way, eye: [at[0] - arm(i) * Math.sin(r), 2, at[1] + arm(i) * Math.cos(r)] }; });
+  for (const wrong of [[], [0], [2, 5]]) { const found = crossing(looks(wrong)); assert.ok(found && Math.hypot(found.at[0] - at[0], found.at[2] - at[1]) < 0.03, `${wrong}: ${found?.at}`); }
+  // and where they tell nothing, it says nothing
+  assert.equal(crossing(looks([0, 1, 2, 3, 4, 5, 6, 7, 8].filter((i) => i % 2)).map((l, i) => ({ ...l, eye: [i * i % 7, 2, i * 5 % 9] }))), null);
+  // a wall on its right, and a hero that glides on: one gets there, and there it's true
+  const wall = (way, { x }) => Math.max(0.4, Math.min(3.6, way < 0 && way > -180 ? (1.2 - x) / Math.max(0.05, Math.sin(-way * Math.PI / 180)) : 3.6));
+  for (const goal of [[0, -4], [0.3, -9], [-2, -3], [0.5, 2]]) {
+    const s = passage({ me: false, back: wall, glides: 0.9 }), { missed } = await act(s, `go ${goal}`);
+    assert.equal(missed, null, `${goal}`);
+    assert.ok(Math.hypot(s.real()[0] - goal[0], s.real()[2] - goal[1]) <= 0.7, `to ${goal}, and it stands at ${s.real()}`);
+  }
+  // who glides on for long comes to rest first, and then goes the little that is left
+  for (const goal of [[0, -2], [1, -2]]) assert.equal((await act(passage({ me: false, back: 3, glides: 0.93 }), `go ${goal}`)).missed, null, `gliding to ${goal}`);
+  // a view that tells nothing of it: then it says so, and names no distance
+  const lost = await act(passage({ me: false, back: 2, beside: (way) => 1.5 * Math.sin(way * way) }), 'go 0,-4');
+  assert.match(lost.missed, /^where one stands can't be measured here/);
 });
 test('a game that goes to another state on the way is told of wherever one stands', async () => {
   const says = (step) => (step < 30 ? 'play' : 'lost'), how = 'on the way the game went from "play" to "lost"';
