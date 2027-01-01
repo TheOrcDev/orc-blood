@@ -303,7 +303,15 @@ pub fn Wreck.strike(mut w: Wreck, at: Vec3, way: Vec3, joules: f32) -> Option<Ve
             let body = w.heap.parts[part].body
             w.heap.push(body, place, go.times(((2.0 * joules).sqrt() * WRECK_HANDS_ON).min(w.heap.bodies[body].mass * WRECK_FAST * 0.5)))
         }
-        if next is .Some(q) && w.blow(thing, w.place_of(thing, q), go, joules * 0.8) { return .Some(place) }
+        if next is .Some(q) {
+            let (middle, before) = (w.place_of(thing, q), w.news.len())
+            // what gives way is worked out from the middle of the piece, but dust and sound come from where it was struck: that middle can lie half a board away
+            let there = w.heap.parts[w.things[thing].shards[q].part].nearest_to(place)
+            if w.blow(thing, middle, go, joules * 0.8) {
+                for k in before..w.news.len() { if w.news[k].at == middle { w.news[k].at = there } }
+                return .Some(place)
+            }
+        }
         let stuff = w.cut(thing).stuff
         w.tell(.Mark, stuff, place, (joules / 20.0).clamp(0.1, 1.0), 0.0)
     }
@@ -327,6 +335,12 @@ priv fn Wreck.behind(w: Wreck, thing: u32, at: Vec3, way: Vec3) -> Option<u32> {
 priv fn HeapPart.away(p: HeapPart, at: Vec3) -> f32 {
     let l = p.way.back().apply(at.minus(p.mid))
     vec3((l.x.abs() - p.half.x).max(0.0), (l.y.abs() - p.half.y).max(0.0), (l.z.abs() - p.half.z).max(0.0)).length()
+}
+
+/// The place in a box that lies nearest to another one.
+priv fn HeapPart.nearest_to(p: HeapPart, at: Vec3) -> Vec3 {
+    let l = p.way.back().apply(at.minus(p.mid))
+    p.mid.plus(p.way.apply(vec3(l.x.clamp(-p.half.x, p.half.x), l.y.clamp(-p.half.y, p.half.y), l.z.clamp(-p.half.z, p.half.z))))
 }
 
 /// From now on it is pieces: they stand where they were, each a part of the heap, or go on falling as one. Gives where the blow lands.
