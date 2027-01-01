@@ -12,7 +12,8 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 
 | File | What | In short |
 |---|---|---|
-| `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `a.bounce_off(normal, bounce)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
+| `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `a.snapped(step)`, `kit.snap_yaw(yaw, kit.degrees(90.0))`, `a.bounce_off(normal, bounce)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. To build on a floor: the place from the mouse, `snapped`, `snap_yaw` in quarters, then `Solid.touches` whether there is room. |
+| `turn_to_eye.blood` | The turn that shows a thing's front to the camera | `kit.turn_to_eye(at, p.camera)` for a tree, `kit.turn_to_eye(at, p.camera, false)` for a name plate seen from above. Only for drawing. For a flat thing, `casts: false`. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.first_where(level, 50.0, { (k, s) => s.surface.tag != 2 })`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `pose.blood` | Place and turn of a group, with no size | `kit.pose(at, turn)`, `here.point(local)`, `here.unpoint(world)`, `here.child(part)`, `a.mix(b, k)`. Write the parts once around their own middle and put the group wherever you want. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
@@ -25,6 +26,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `collider.blood` | Static triangles and editable heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `harm.blood` | What has happened to a thing: burnt, wet, frozen | `harm: kit.Harm { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
+| `outline.blood` | Whether a point lies inside a shape with corners | `kit.in_outline((g.hero.at.x, g.hero.at.z), SWAMP)`. A swamp, or which country on a map. |
 | `focus.blood` | Which thing the key means: looked at, in reach, nothing in between | `kit.Focus`, `kit.focus()`, `.within(wide)`, `.from_outside()`, `g.focus.look(g.things(), g.hero.at, g.eyes.ray(), g.level)`, `g.focus.deed(i)`, `g.focus.on()`, `meant.words(24)`, `s.all(g.things(), g.focus)` |
 | `spread.blood` | Fire and electricity | `kit.SpreadField`, `kit.spread()`, `kit.NodeKind`, `kit.SpreadNode`, `field.add`, `field.ignite`, `field.extinguish`, `field.charge`, `field.remove`, `field.step`, `field.get`, `field.burning_at`, `field.shocked_at`, `field.all` |
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
@@ -46,6 +48,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `cloth.blood` | Ropes, sheets and swings | `kit.Rope`, `kit.loose_rope(from, to, links)`, `r.carry(by)`, `r.pin`, `r.unpin`, `r.impulse`, `r.step`, `r.points()`, `r.sample(t)`, `kit.tether_constrain(anchor, length, at, speed)`, `kit.Cloth`, `kit.cloth(origin, right, down, cols, rows)`, `c.carry(by)`, `c.pin`, `c.unpin`, `c.pin_top()`, `c.pin_left()`, `c.step`, `c.to_mesh()` |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
+| `spacing.blood` | Places at even distances along the way | `kit.spacing(0.5)`, `g.dust.step(g.cart.at)`, `g.dust.jump_to(at)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
 | `season.blood` | Leaves that come down from trees, and those that lie under them | `p.leaves_fall(..)`, `p.leaves_lie(..)`, `kit.falling(g.season)` |
@@ -64,6 +67,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words, `fit(size, max_wide, text)` to shorten a name | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `p.words.fit(4.0, 40.0, name)`, `kit.over(i.now, x, y, 11.4, 11.4)`, `p.words.tap(.Bottom, 0.0, 6.0, 40.0, 10.0, ASK, "Ask")` for a button, `p.words.field(..)` for a line to type into |
 | `phrases.blood` | A game's texts in several languages | `kit.phrases("en", [kit.Phrase { key: "menu.play", lang: "en", text: "Play" }])`, `t.say("menu.play")`, `t.speak("es")`, `t.langs()`, `t.find`, `t.wrong()`, `t.lang()` |
 | `layout.blood` | Boxes of one size in rows, for the picture and the mouse alike | `kit.Layout`, `kit.Cell`, `shop.cell(k)`, `shop.size()`, `shop.over(i.now)` |
+| `hint.blood` | When to show a hint for what the player rests on | `kit.hint()`, `g.hint.step(over)`, `g.hint.hide()`, and when `g.hint.shown() is .Some(k)`, `p.words.text(.Bottom, 0.0, 6.0, 3.5, white, text)`. Draw the words away from the thing, not over it. |
 | `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
@@ -71,7 +75,9 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `knock.blood` | Sound from a collision | `kit.Knocks.new()`, `knocks.step()`, `knocks.hit(who, at, speed, kg)`, `s.play(.Hit, kit.How { who: .Some(who), ..how })` |
 | `mix_scene.blood` | Fade the four mix channels together | `kit.mix_fade(CALM)`, `g.mix.go(FIGHT, 45)`, `g.mix.step(mut s)` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
+| `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.hsv(0.0, 1.0, 1.0)`, `c.hsv()`, `c.shifted(0.5)`. A coat: `let coat = kit.rgb(0xC03028)`, `coat.shifted(0.5)` another team, `coat.shifted(0.0, 0.6)` tired. `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
+| `gradient.blood` | A colour that changes in several stages | `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, kit.ColorStop { at: 1.0, color: kit.rgb(0x401008).faded(0.0) }])`, `g.fire.at(age)` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
 | `rail.blood` | Ladders, ropes and wires | `kit.Rail`, `kit.RailKind`, `kit.RailRider`, `kit.ladder`, `kit.rope`, `kit.rappel`, `kit.traverse_rail`, `kit.zipline`, `kit.rail_rider()`, `rider.grab_nearest`, `rider.active()`, `rider.rail_index()`, `rider.step`, `rider.release()` |
 | `route.blood` | A line of points, in metres, at an even speed | `kit.route([a, b, c], true)`, `g.round.long()`, `g.round.at(g.far)`. A platform people stand on moves its solid in `step`. |
@@ -81,6 +87,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `homing.blood` | Target lock and guided flight | `kit.LockOn`, `kit.lock_on(cone, range, seconds)`, `lock.step(aim, targets, level)`, `lock.clear()`, `kit.Missile`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(t)`, `shot.seen_turn(t)` |
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
+| `look_feel.blood` | How a player wants looking around to feel | `let i = i.felt(g.feel)` once at the top of `step`. `s.number("look.across", g.feel.across)`, `s.number("look.up", g.feel.up)`, `s.flag("look.flip_across", g.feel.flip_across)`, `s.flag("look.flip_up", g.feel.flip_up)`; read `saved.number("look.across", 0.1, 10.0) ?? 1.0`. |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
 | `key_repeat.blood` | Hold a key to go on through a list | `kit.key_repeat()`, `let across = g.side.step(i.axis(LEFT, RIGHT).to_i32())` then `g.bag.step_cursor(6, across, 0)`. One `KeyRepeat` for across and one for down. |
 | `latch.blood` | Hold a key or tap it | `kit.latch(false)`, `g.aim.step(i, AIM)`, `g.aim.is_on()`, `g.aim.clear()`, `g.aim.toggle` |
@@ -92,6 +99,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `damp.blood` | A number that comes after another one, softly and without swinging past | `kit.damp(0.0)`, `g.needle.step(want, 0.3)`. A yaw: `d.step(d.value + kit.turn_between(d.value, want), 0.3)` |
 | `track.blood` | A value along a few points in time | `kit.track([kit.TrackKey { at: 0, value: 0.2 }, kit.TrackKey { at: 60, value: 1.0 }])`, `g.lamp.at(g.steps.to_f32() + p.between)`. `Track` for a value with several points, `Cues` for things that happen, `Ease.span` for one way. |
 | `timer.blood` | Count down, pause and repeat | `kit.timer(kit.steps_of(3.0))`, `t.step()`, `t.restart()`, `t.stop()`, `t.running()`, `t.part()`. One number: a door, a fuse, a shot. `Statuses` for effects on somebody, `Cues` for a scene. |
+| `frames.blood` | How long each of some pictures stays | `kit.frames([90, 3, 5])`, `EYES[g.blink.at(g.steps)]`, `f.long()`. Draw every picture once at the start, under a box that covers it, so that none is missing when its turn comes. All of a row have to have the same size. |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `captions.blood` | Short lines for what one would hear | `kit.captions(5)`, `g.heard.show(kit.Caption { tag, text, left })`, `g.heard.step()`, `g.heard.lines()` |
@@ -100,8 +108,10 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home`, `slots.save`, `slots.load` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
+| `pool.blood` | Places for things that come and go, without mixing up old and new | `kit.pool(16)`, `g.slots.take()`, `g.slots.has(id)`, `g.wolves[id.place]`. A rocket keeps `id`; after that wolf is gone, `has` is false, also when a new one has the same place. |
 | `states.blood` | When a figure goes from one state to the next | `kit.States`, `kit.states(start, rules)`, `kit.StateRule`, `mind.step(signals)`, `mind.put(state)` |
 | `menu.blood` | A list cursor for keys or a pad | `kit.Menu`, `kit.menu(cols, enabled)`, `kit.MenuKeys`, `kit.MenuPick`, `m.step`, `m.select`, `m.selected()` |
+| `slider.blood` | A value from 0 to 1 in whole steps, for keys and the mouse | `kit.slider(10, 5)`, `g.music.move_by(by)`, `g.music.drag(i.now, i.holds(CLICK), .Middle, 0.0, 10.0, 50.0, 5.0)`, `p.words.bar(..., g.music.share(), ...)` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 A wall that is built and taken away with a key:
@@ -119,6 +129,19 @@ if i.pressed(USE) && g.floor.cell_at(g.hero.at) is .Some((c, r)) {
             let _ = g.ways.remove_solid(g.slot)
         }
     }
+}
+```
+
+A floor of pieces from the mouse. `snapped` pulls each to the grid; `snap_yaw` turns it in quarters; `Solid.touches` says whether there is room.
+
+```blood
+if i.pressed(USE) && g.eye.seen(0.0).ray_through(i.now.point_x, i.now.point_y, 1.0).at_height(0.0) is .Some(ground) {
+    let here = ground.snapped(kit.vec3(2.0, 0.0, 2.0))
+    let yaw = kit.snap_yaw(g.eye.yaw, kit.degrees(90.0))
+    let piece = kit.block(here.plus(kit.vec3(0.0, 0.1, 0.0)), kit.vec3(2.0, 0.2, 2.0)).facing(yaw)
+    let room = true
+    for s in g.level { if piece.touches(s) { room = false } }
+    if room { g.level.push(piece) }
 }
 ```
 
@@ -183,6 +206,18 @@ lamp: kit.track([
 ])
 let glow = g.lamp.at(g.steps.to_f32() + p.between)
 p.lamp(at, kit.rgb(0xFFB040), 6.0, glow)
+```
+
+A puff of smoke whose colour comes from its age:
+
+```blood
+fire: kit.gradient([
+    kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) },
+    kit.ColorStop { at: 0.3, color: kit.rgb(0xFFB030) },
+    kit.ColorStop { at: 1.0, color: kit.rgb(0x401008).faded(0.0) },
+])
+let color = g.fire.at(g.age / 1.5)
+p.sprite(kit.Sprite { look: .Smoke, at: g.at, tail: g.at, size: 0.4, color })
 ```
 
 A caption says what it is and where it comes from. Keep it for at least two seconds (`left: 120`). The game draws the lines; five fit on a dark box at the bottom:
@@ -344,6 +379,14 @@ if g.tracks.seen_by(g.guard_eyes, g.guard_at, g.guard_yaw, g.level) is .Some(mar
 
 Draw `g.tracks.marks()` oldest first. `strength` fades both with age and with each stamp of the coat. After four stamps the ground tag returns. `clear()` wipes the prints and the coat.
 
+A mark every half metre, however fast the cart goes:
+
+```blood
+for at in g.dust.step(g.cart.at) { let _ = g.marks.stamp(at, g.cart.velocity, DUST, false) }
+```
+
+Hand in the same place while it rests, or trembling adds up. After a jump, `g.dust.jump_to(g.cart.at)`. Dust with `Picture.burst`: keep place and step in a list, and draw each by its age.
+
 ## Finding a way
 
 Give a crowd one `kit.Ways`. In `start`, make it with `kit.ways(level, 0.4)` from the fixed solids and the walkers' radius in metres. In each step, take all the places before moving anybody, so the first and the last see the same crowd.
@@ -482,6 +525,7 @@ let moved = kit.slide_on(middle, radius, go, velocity, solids, cave)
 - In a heightfield, `cols` and `rows` count vertices. Both must be at least two. The heights go from left to right along +x, then to the next row along +z. They are relative to the origin's height. The spacing in both directions must be positive. Each cell has a diagonal from its corner with least x and z to the one with greatest x and z. A sample gives the point on the triangle and the normal there, or nothing outside the grid.
 - `hills.cols()` and `hills.rows()` count vertices. `hills.height_at(col, row)` reads a height relative to the origin. `hills.set_height(col, row, height)` returns false for a missing vertex or a bad height.
 - In `step`, `hills.dent(at, 3.0, 0.9, 0.15)` lowers the centre 0.9 m and raises a lip up to 0.15 m in the outer quarter of a 3 m radius. It uses x and z and returns true if any height changed. For footprints, use cells no wider than the print's radius. Repeated dents add up, so check `height_at` before digging deeper.
+- `hills.flatten(at, 8.0, 6.0, 3.0)` makes the ground level as high as `at` in a box of 8 by 6 metres, then runs out to the old ground in 3 m. True if a height changed. Rebuild the mesh as for `dent`.
 - `hills.mesh(low, high)` builds the same triangles in world coordinates. Draw at the origin with unit scale. Colours blend from low at half a metre below the origin to high from the origin up. Keep the mesh in the game. Rebuild it in `step` when `dent` returns true or a height changes. For a shape in `.Own(0)`, call `p.update_mesh(0, mesh)` in every `draw` after the first change, even if some frames are skipped. See **Changing a mesh** for the size limit and the word the game has to say.
 - A ray sees the front, as with `hits_triangle`. A swept ball sees either side. Hits at the same distance go to the triangle with the lower number. When walking or sliding, a solid wins a tie with a triangle. Keep the order of moving solids steady between steps.
 - On static ground, `hero.stands_on` and `moved.ground` count triangles starting at `solids.len()`. Read `hero.ground_surface` while on the ground to get the tag and grip without indexing the list of solids.
@@ -961,6 +1005,10 @@ let speed_bonus = 1.0 + tree.rank(SWIFT).to_f32() * 0.1
 A node needs every `need` id already unlocked, and every `excludes` id still at rank 0. `refund` gives the cost back unless a child would be left without its parent. `reset_all` returns every spent point. At most 256 nodes, first id wins if two share one. Save with `tree.save("tree", mut s)` and restore with `tree.load("tree", saved, 99)`. A save that unlocks a child without its parent, two peers that shut each other out, a rank above `max_rank`, or more ranks than there are nodes is thrown away: ranks and points are 0 then.
 
 Once somebody has saves of your game, **add new nodes only at the end of the list**. An older save then keeps its ranks and points, and the new nodes begin at 0. Ranks are kept by place, so never reorder nodes or take one out, and don't lower a `max_rank` or add a `need` or `excludes` to an old node: a rank would go to another node, or the whole save be thrown away.
+
+## A pause of the game's own
+
+When the game pauses, return at the top of `step` once the menu has had its step, so nothing added later still runs. The key that closed the menu counts again only after it was let go. A whole small game is `pause` among the skill's `examples`.
 
 ## Controls on the live page
 
