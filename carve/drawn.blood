@@ -18,7 +18,7 @@ pub struct Sheet { pub name: str, pub wide: u64, pub high: u64, pub dots: Vec<u8
 pub struct Drawn { pub tall: f32, pub moves: Vec<Move> = [], pub lines: Vec<Line> = [], pub relief: f32 = 1.0, pub rough: f32 = 0.78, pub grain: f32 = 0.0, pub hand: Option<Hand> = .Some(Hand {}), pub eyes: Eyes = Eyes {} }
 /// Colours of the eyeballs. `pupil`: 1 as people's; `slit` makes it upright, as a cat's.
 @derive(Copy)
-pub struct Eyes { pub iris: V3 = V3 { x: 0.66, y: 0.25, z: 0.02 }, pub white: V3 = V3 { x: 0.46, y: 0.40, z: 0.29 }, pub pupil: f32 = 1.0, pub slit: bool = false }
+pub struct Eyes { pub iris: V3 = V3 { x: 0.66, y: 0.25, z: 0.02 }, pub white: V3 = V3 { x: 0.60, y: 0.54, z: 0.42 }, pub pupil: f32 = 1.0, pub slit: bool = false }
 
 /// One side: its outline, colours and relief, and where its dots lie. A place (x, y, z) is seen `s` dots a metre right of column `cx` and below row `top`.
 /// Who draws stands somewhere: `eye` is how high, `by` one over how far away; what is nearer is drawn larger. 0 is as from endlessly far.
@@ -699,7 +699,7 @@ priv fn Seen.open(s: Seen, p: V3) -> f32 { let c: view Side = s.face[0] ; let q 
 priv fn Seen.eye_paint(s: Seen, p: V3) -> Option<Paint> {
     for e in s.eyes {
         let q = p.sub(e.at).mul(1.0 / e.r)
-        if q.length() > 1.12 || q.z < 0.0 { continue }
+        if q.x.abs() > 1.2 || q.y.abs() > 1.0 || q.z < -0.5 { continue }
         let m = s.open(p)
         if m > 0.0004 * s.tall { continue }
         let off = std.f32.sqrt(q.x * q.x + q.y * q.y)
@@ -709,13 +709,13 @@ priv fn Seen.eye_paint(s: Seen, p: V3) -> Option<Paint> {
         let threads = layers(at3(q.x / high(off, 0.02) * 5.0, q.y / high(off, 0.02) * 5.0, off * 1.5), 5u32, 3u32)
         let iris = s.look.iris.mul((0.75 + 0.9 * threads) * mix(1.25, 0.55, ramp(0.22, 0.52, off)))
         let veins = high(layers(p.mul(420.0 / s.tall), 23u32, 3u32), 0.0)
-        let c = blend(s.look.white, V3 { x: 0.42, y: 0.10, z: 0.06 }, held((veins * 1.1 + 0.15) * ramp(0.55, 1.0, off), 0.0, 0.7))
+        let c = blend(s.look.white, V3 { x: 0.42, y: 0.10, z: 0.06 }, held((veins * 0.7 + 0.08) * ramp(0.55, 0.9, off), 0.0, 0.5))
         c = blend(c, iris, ramp(0.56, 0.51, off))
         c = c.mul(1.0 - 0.75 * ramp(0.07, 0.0, (off - 0.53).abs()))
         c = blend(c, V3 { x: 0.006, y: 0.005, z: 0.005 }, ramp(hole + 0.03, hole, pupil))
         // the lids lie over it, the upper one more
         let under = ramp(0.0, 0.0022 * s.tall * (if q.y > 0.0 { 1.6 } else { 0.7 }), -m)
-        return .Some(Paint { color: c.mul(mix(0.22, 1.0, under)), rough: 0.12 })
+        return .Some(Paint { color: c.mul(mix(0.38, 1.0, under)), rough: 0.12 })
     }
     .None
 }
@@ -761,7 +761,7 @@ impl Shape for Figured {
     // an arm that hangs beside the body gets pieces of picture of its own
     fn zone(f: Self, p: V3) -> u32 { for w in f.of.wrists { if w.own(p).x > 0.0 { return if w.side > 0.0 { 1 } else { 2 } } } ; 0 }
     fn grain(f: Self) -> f32 { f.of.grain }
-    fn finer(f: Self, p: V3) -> f32 { for e in f.of.eyes { if p.sub(e.at).length() < e.r * 1.5 { return 3.4 } } ; if f.of.face.len() > 0 && f.of.top(p) > 0.5 { return 2.2 } ; for w in f.of.wrists { if w.own(p).x > 0.0 { return 1.5 } } ; 1.0 }
+    fn finer(f: Self, p: V3) -> f32 { for e in f.of.eyes { if p.sub(e.at).length() < e.r * 1.5 { return 5.0 } } ; if f.of.face.len() > 0 && f.of.top(p) > 0.5 { return 2.2 } ; for w in f.of.wrists { if w.own(p).x > 0.0 { return 1.5 } } ; 1.0 }
     fn figure(f: Self) -> Option<Figure> { f.of.bones.clone() }
 }
 
@@ -876,7 +876,7 @@ pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fail
         for c in face { let (a, b) = c.between(0.0, at / (c.low - c.top)) ; ears = high(ears, high(b - c.cx, c.cx - a) / size) }
         let r = ears + f.tall * 0.03
         settled(mut face, r, high(flare, neck) + f.tall * 0.004, f.tall * 0.99)
-        let h = body_in(face, at3(-r, neck - f.tall * 0.03, -r), at3(r, f.tall * 1.04, r), f.tall / 900.0, f.tall * 0.003, f.tall * 0.005)
+        let h = body_in(face, at3(-r, neck - f.tall * 0.03, -r), at3(r, f.tall * 1.04, r), f.tall / 900.0, f.tall * 0.014, f.tall * 0.0032)
         reliefs(mut face, h, r, 34.0, f.relief, f.tall * 0.0055)
         skull = .Some(move h)
     }
@@ -901,7 +901,7 @@ priv fn eyes_of(s: Seen) -> Vec<Eyeball> {
             if c.open[o] > 0.0 || (x.to_f32() > c.cx) != right || c.z[o] == HIDDEN { continue }
             a = low(a, x.to_f32()) ; b = high(b, x.to_f32() + 1.0) ; down += y.to_f32() ; deep += c.z[o] + (if c.lift.len() > 0 { c.lift[o] } else { 0.0 }) ; many += 1.0
         } }
-        let r = (b - a) / c.s * 0.56
+        let r = (b - a) / c.s * 0.60
         // a speck is no eye, and neither is half a face
         if many < 10.0 || r < 0.003 * s.tall || r > 0.03 * s.tall { continue }
         out.push(Eyeball { at: c.back((a + b) * 0.5, down / many, deep / many - r * 1.03), r })
