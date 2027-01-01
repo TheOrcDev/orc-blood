@@ -898,8 +898,8 @@ test('what one call has seen, the next one on the same play knows', () => {
 });
 test('every statement is there as data, for one moment and without a word printed', async () => {
   const s = new Session(room, module, { seed: 1 }), d = await moment(s), lever = d.inSight.find((t) => t.name === 'rusty lever');
-  assert.deepEqual(Object.keys(d).toSorted(), ['before', 'game', 'heard', 'inSight', 'keys', 'known', 'mouse', 'notSure', 'odd', 'screen', 'seconds', 'shapes', 'small', 'state', 'step', 'unknown', 'you']);
-  assert.deepEqual(Object.keys(lever).toSorted(), ['at', 'behind', 'can', 'far', 'hidden', 'hiddenSure', 'many', 'name', 'runsOut', 'share', 'shareSure', 'state', 'turn', 'underPanel', 'up']);
+  assert.deepEqual(Object.keys(d).toSorted(), ['before', 'dim', 'game', 'heard', 'inSight', 'keys', 'known', 'mouse', 'notSure', 'odd', 'screen', 'seconds', 'shapes', 'small', 'state', 'step', 'unknown', 'you']);
+  assert.deepEqual(Object.keys(lever).toSorted(), ['at', 'behind', 'can', 'far', 'hidden', 'hiddenSure', 'many', 'manySure', 'name', 'runsOut', 'share', 'shareSure', 'state', 'turn', 'underPanel', 'up']);
   assert.deepEqual([lever.at, lever.far, lever.turn, lever.state, lever.can], [[3, 0, -4], 5, 37, 'up', [{ verb: 'pull', action: 'use', reach: 1.5, inReach: false }]]);
   assert.deepEqual(d.odd.map(({ what, name, gap, over, sure }) => ({ what, name, gap, over, sure })), [{ what: 'nothing under it', name: 'iron rod', gap: 1.3, over: 'shapes without a name', sure: true }, { what: 'nothing under it', name: 'bell', gap: 4.6, over: 'shapes without a name', sure: true }]);
   // CONTRACT.md lists them
@@ -1095,6 +1095,7 @@ test('to ask changes nothing: numbers and drawing commands stay the same to the 
   assert.equal(games[0].numbersText(), games[1].numbersText());
 });
 test('a game that doesn\'t build, and a play that can\'t be read, end with the same last line', () => {
+  fs.mkdirSync(path.join(room, 'plays'), { recursive: true });
   fs.writeFileSync(path.join(room, 'plays/bad.play'), 'seed 1\njump high\n');
   const { code, text } = orc('bad'), j = asJson('bad');
   assert.equal(code, 1);
