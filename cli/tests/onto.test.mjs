@@ -14,7 +14,7 @@ const GUIDE = fs.readFileSync(path.join(import.meta.dirname, '../../docs/models.
 
 /** Builds a real, closed, properly skinned 2-legged figure .glb with cm armature scale, non-identity bone rest rotations,
  *  an intermediate clavicle node, a copyright string, and an old animation that orc move must replace. */
-export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName = 'Upper lidL', withAnims = true } = {}) {
+export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName = 'Upper lidL', withAnims = true, collars = false } = {}) {
   const s45 = Math.SQRT1_2;
   // Skeleton joints in metres (world space, +y up, +z front, +x left)
   const specs = [
@@ -39,7 +39,12 @@ export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName =
     { name: 'RightFoot', up: 17, p: [-0.10, 0.05, -0.03] },
     { name: 'RightToeBase', up: 18, p: [-0.10, 0.02, 0.10] },
   ];
-  // Node 0: Armature (scale 0.01 cm -> m, +90° X rotation); Node 1..20: joints; Node 21: Clavicle.L non-joint helper; Node 22: mesh
+  // The left collarbone hangs directly on Chest. On the right an extra skin joint lies between.
+  if (collars) {
+    specs[6].up = specs.push({ name: 'LeftShoulder', up: 2, p: [0.04, 1.40, -0.01] }) - 1;
+    const chest = specs.push({ name: 'UpperChest', up: 2, p: [0, 1.38, 0] }) - 1;
+    specs[9].up = specs.push({ name: 'RightShoulder', up: chest, p: [-0.04, 1.40, -0.01] }) - 1;
+  }
   // Compute each joint's local TRS so that its world position equals specs[i].p exactly despite Armature scale 0.01 & non-identity rotations!
   const qMul = (a, b) => [
     a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
@@ -69,26 +74,26 @@ export function buildTwoLegGlb({ copyright = 'CC0 Test Figure', extraJointName =
 
   const nodes = [{ name: 'Armature', scale: [armScale, armScale, armScale], rotation: armQ, children: [1] }];
   const childrenOf = Array.from({ length: specs.length }, () => []);
-  // Insert a non-joint helper node (index 21) between Chest (spec 2, node 3) and LeftArm (spec 6, node 7)
+  // The original rig has a non-joint helper in place of the left collarbone.
+  const helper = (i) => !collars && i === 6;
   const helperIdx = specs.length + 1;
   const helperP = [0.09, 1.40, 0], helperQ = [0, 0, s45, s45];
   specs.forEach((sp, i) => {
-    if (i === 6) childrenOf[2].push(helperIdx);
+    if (helper(i)) childrenOf[2].push(helperIdx);
     else if (sp.up >= 0) childrenOf[sp.up].push(i + 1);
   });
 
   for (let i = 0; i < specs.length; i++) {
     const sp = specs[i];
-    const pPos = i === 6 ? helperP : sp.up < 0 ? [0, 0, 0] : specs[sp.up].p;
-    const pQ = i === 6 ? helperQ : sp.up < 0 ? armQ : boneWorldQ[sp.up];
+    const pPos = helper(i) ? helperP : sp.up < 0 ? [0, 0, 0] : specs[sp.up].p;
+    const pQ = helper(i) ? helperQ : sp.up < 0 ? armQ : boneWorldQ[sp.up];
     const dWorld = [sp.p[0] - pPos[0], sp.p[1] - pPos[1], sp.p[2] - pPos[2]];
     const tLocal = qRot(qConj(pQ), dWorld).map((v) => v / armScale);
     const rLocal = qMul(qConj(pQ), boneWorldQ[i]);
     nodes.push({ name: sp.name, translation: tLocal, rotation: rLocal, ...(childrenOf[i].length ? { children: childrenOf[i] } : {}) });
   }
-  // Helper node (index 21): child of Chest (spec 2), parent of LeftArm (node 7)
   const hD = [helperP[0] - specs[2].p[0], helperP[1] - specs[2].p[1], helperP[2] - specs[2].p[2]];
-  nodes.push({
+  if (!collars) nodes.push({
     name: 'ClavicleHelper',
     translation: qRot(qConj(boneWorldQ[2]), hD).map((v) => v / armScale),
     rotation: qMul(qConj(boneWorldQ[2]), helperQ),
@@ -293,6 +298,16 @@ impl carve.Moves for Walker {
 }
 `;
 
+const HERO = /```blood move\n([^]*?)```/.exec(GUIDE)[1];
+const REACH = HERO.replaceAll('Hero', 'Reach')
+  .replace('"LeftHand"]', '"LeftHand"], blade: "LeftShoulder"')
+  .replace('"RightHand"]', '"RightHand"], blade: "RightShoulder"')
+  .replace('.Go("Walk", .Walk, 1.3)', `.Go("Walk", .Walk, 1.3), .Go("Run", .Trot, 3.2),
+            .Act("Reach", 1.0, [
+                carve.Key { at: 0.5, does: [.Put("arm.L", (0.19, 1.91, 0.14)), .Put("arm.R", (-0.19, 1.91, 0.14))] },
+                carve.Key { at: 1.0, does: [.Stand] },
+            ])`);
+
 /** A worm without a skeleton, in centimetres, lying along x with its head at +x and 5 cm under the ground: a closed tube with rounded ends. */
 function wormGlb(thick = 5) {
   const places = [], normals = [], corners = [], rings = 60, round = 16;
@@ -322,8 +337,9 @@ impl carve.Moves for ${name[0].toUpperCase()}${name.slice(1)} {
 `;
 
 const g = game(({ write }) => {
+  write('models/reach.blood', REACH);
   write('models/walker.blood', WALKER_BLOOD);
-  write('models/hero.blood', /```blood move\n([^]*?)```/.exec(GUIDE)[1]);
+  write('models/hero.blood', HERO);
   write('models/strider_wave.blood', `namespace models\n@derive(Copy)\npub struct StriderWave {}\nimpl carve.Moves for StriderWave {\n    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {\n        lines: [\n            carve.Line { name: "back", does: .Back, joints: ["hips", "chest"] },\n            carve.Line { name: "arm.L", does: .Arm, joints: ["shoulder.L", "elbow.L", "hand.L"] },\n        ],\n        moves: [.Act("Wave", 0.8, [carve.Key { at: 0.4, does: [.Put("arm.L", (36.0, 168.0, 20.0))] }, carve.Key { at: 0.8, does: [.Stand] }])],
     }) }\n}\n`);
   write('models/flapper.blood', 'namespace models\n@derive(Copy)\npub struct Flapper {}\nimpl carve.Moves for Flapper {\n    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure { lines: [carve.Line { name: "wing", does: .Swim, joints: ["LeftArm", "LeftForeArm", "LeftHand"] }], moves: [.Go("Beat", .Walk, 2.0)] }) }\n}\n');
@@ -468,6 +484,50 @@ for (const [scale, speed] of [[1, 'slow'], [0.0003, 'fast']]) {
     } finally { model.end(); }
   });
 }
+
+test('the shoulders turn on a centimetre rig, even across an unlisted UpperChest', { skip }, async () => {
+  const source = buildTwoLegGlb({ collars: true, withAnims: false });
+  fs.writeFileSync(g.file('raw/shoulders.glb'), source);
+  const { code, json } = await g.orc('move', 'reach', '--onto', 'raw/shoulders.glb', '--json');
+  assert.equal(code, 0, JSON.stringify(json));
+  assert.deepEqual(json.hints.filter((h) => h.where !== 'clang'), []);
+  const out = fs.readFileSync(g.file('assets/reach.glb'));
+  const glb = readGlb(out), doc = glb.json;
+  const { byName } = evalClipAt(out, 'Reach', 15);
+  for (const side of ['Left', 'Right']) {
+    const name = side + 'Shoulder', node = doc.nodes.findIndex((n) => n.name === name);
+    for (const clip of ['Walk', 'Run', 'Reach']) {
+      const animation = doc.animations.find((a) => a.name === clip);
+      const channel = animation.channels.find((c) => c.target.node === node && c.target.path === 'rotation');
+      assert.ok(channel, name + ' in ' + clip);
+      const { out: q } = numbers(glb, animation.samplers[channel.sampler].output, name);
+      assert.ok(q.some((x, i) => Math.abs(x - q[i % 4]) > 0.001), name + ' stays still in ' + clip);
+    }
+    const hand = byName.get(side + 'Hand').p;
+    assert.ok(Math.hypot(hand[0] - (side === 'Left' ? 0.19 : -0.19), hand[1] - 1.91, hand[2] - 0.14) < 0.001);
+  }
+});
+
+test('a bad collarbone names the joint and says what to change', { skip }, async () => {
+  const source = buildTwoLegGlb({ collars: true, withAnims: false });
+  for (const [change, problem] of [
+    [(n) => { n.LeftArm.translation = [0, 0, 0]; }, /LeftShoulder.*LeftArm.*leave out blade/],
+    [(n) => { n.LeftShoulder.name = 'Helper'; n.UpperChest.name = 'LeftShoulder'; }, /LeftShoulder.*LeftArm.*Helper.*name Helper as blade/],
+    [(n, nodes) => {
+      const i = nodes.indexOf(n.LeftShoulder);
+      n.Chest.children = n.Chest.children.filter((j) => j !== i);
+      n.Armature.children.push(i);
+    }, /LeftShoulder.*no parent.*\.Back/],
+    [(n) => { n.Armature.scale[1] = 0.02; }, /Armature.*0.01, 0.02, 0.01.*Apply the scale/],
+  ]) {
+    const { json, bin } = readGlb(source);
+    change(Object.fromEntries(json.nodes.map((n) => [n.name, n])), json.nodes);
+    fs.writeFileSync(g.file('raw/bad-shoulder.glb'), makeGlb(json, bin));
+    const r = await g.orc('move', 'reach', '--onto', 'raw/bad-shoulder.glb', '--json');
+    assert.equal(r.code, 1, JSON.stringify(r.json));
+    assert.match(JSON.stringify(r.json.problems), problem);
+  }
+});
 
 test('two-legged figure walks, idles and strikes onto a non-plain .glb, keeps copyright, and proves motion numerically', { skip }, async () => {
   const srcBefore = fs.readFileSync(g.file('raw/walker_raw.glb'));
