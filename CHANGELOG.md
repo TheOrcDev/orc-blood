@@ -29,6 +29,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.DeadZone` is a box in which its target moves without being followed. Inside it the picture stays still; only what lies beyond the edge moves the camera. `kit.dead_zone(target, wide, high)`, then `z.step(target, right, up, solids)` each step. `jump_to` puts the target in the middle again after a cut.
 - `orc see --unseen` counts the things and triangles that went to the graphics card and never became a point of the picture, for the picture and for the shadows apart.
 - `orc see --left-out --from .. --to ..` looks from outside at what the player's own camera keeps. `orc see --whole` leaves out nothing, for a comparison with `--compare`.
+- `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
 
 ### Mended
 

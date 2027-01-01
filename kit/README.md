@@ -42,6 +42,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `dead_zone.blood` | A box in which its target moves without being followed | `kit.dead_zone(hero.at, 2.0, 1.5)`, `g.calm.step(hero.at, kit.RIGHT, kit.UP, [])`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
+| `cloth.blood` | Ropes, sheets and swings | `kit.Rope`, `kit.loose_rope(from, to, links)`, `r.carry(by)`, `r.pin`, `r.unpin`, `r.impulse`, `r.step`, `r.points()`, `r.sample(t)`, `kit.tether_constrain(anchor, length, at, speed)`, `kit.Cloth`, `kit.cloth(origin, right, down, cols, rows)`, `c.carry(by)`, `c.pin`, `c.unpin`, `c.pin_top()`, `c.pin_left()`, `c.step`, `c.to_mesh()` |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
@@ -202,6 +203,42 @@ if !riding { hero.step(wish, jump, held, level) }
 ```
 
 Positive input climbs or moves towards the far end. A zipline always runs downhill. The rider moves into place over several steps and lets go if a wall blocks the way. On a rope set its `normal` to the way the rider faces before calling `step` to jump off. The rider checks the way along the rail and across the ladder top.
+
+## Ropes and cloth
+
+Keep the rope or sheet in the game. A rope starts pinned at point 0. A sheet starts loose. Its shape changes in play, so say that in `impl kit.Game` and reserve mesh 0 for the flag.
+
+```blood
+fn meshes_change() -> bool { true }
+fn meshes(_level: u32) -> Vec<kit.Mesh> { [kit.Mesh.new()] }
+```
+
+```blood
+let r = kit.loose_rope(top, top.minus(kit.UP.times(6.0)), 12)
+let flag = kit.cloth(top, kit.RIGHT.times(1.8), kit.UP.times(-1.1), 8, 5)
+flag.pin_left()
+// In step, after moving the pins:
+r.step(wind, solids)
+flag.step(wind, solids)
+// In every draw:
+p.update_mesh(0, flag.to_mesh())
+p.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {}, color: kit.rgb(0xD73F27) })
+let points = r.points()
+for i in 1..points.len() {
+    let a = points[i - 1]
+    let b = points[i]
+    let span = b.minus(a)
+    p.add(kit.Thing { shape: .Cylinder, at: a.mix(b, 0.5), turn: kit.turn_from_to(kit.UP, span),
+        size: kit.vec3(0.04, span.length(), 0.04), color: kit.rgb(0x472B12) })
+}
+```
+
+- The rope and sheet show the latest step, 60 times a second. They do not interpolate with `p.between`.
+- When the bearer jumps to a new place, call `r.carry(by)` or `flag.carry(by)` before setting the new pins. Use the change in position for `by`. This moves every point without changing its speed.
+- Each step takes wind as acceleration in metres per second squared. A sheet catches what blows across its surface normal. Pass only nearby solids. Each free point checks every solid for a 3 cm gap at the end of the step. Long links can straddle small obstacles and fast points can pass through thin walls.
+- A rope has 2 to 64 links. Call `r.pin(index, at)` to move an anchor and `r.unpin(index)` to let go. A released pin starts at rest. To keep the hand's speed, call `r.impulse(index, speed)` after `unpin`. Climb with `r.sample(t)`, from 0 to 1. For a swing, `kit.tether_constrain(anchor, length, at, speed)` gives back position and speed, keeping sideways motion at full reach. The swing loses height over time.
+- A sheet has 2 to 16 points each way. Use `flag.pin(col, row, at)`, `flag.unpin(col, row)` or pin the whole top with `flag.pin_top()`. `flag.to_mesh()` gives both sides in world coordinates. Bad pin positions and missing points leave the pins as they were.
+- `gravity` pulls down, `damping` keeps a fraction of each step's speed (0.5 to 1). More `iterations` keep links closer to their length, from 1 to 16 for ropes and 1 to 12 for sheets. Long ropes stretch under their own weight. Use fewer links or more iterations to reduce it.
 
 ## Footprints
 
