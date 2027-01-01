@@ -216,11 +216,13 @@ function glued(pieces, joints, size) {
   return joints.sort((x, y) => x.a - y.a || x.b - y.b);
 }
 // ---- seeds: on the skin for what is hollow or thin, all through it for what is solid
-function seedsOf(q, tris, many, r, solid) {
+function seedsOf(q, tris, many, r, solid, flat = null) {
   const areas = tris.map(({ v: [a, b, c] }) => len(cross(sub(q[b], q[a]), sub(q[c], q[a])))), sum = areas.reduce((x, y) => x + y, 0);
   const onSkin = () => { let x = r() * sum, i = 0; while (i < areas.length - 1 && (x -= areas[i]) > 0) i++; let [u, v] = [r(), r()]; if (u + v > 1) [u, v] = [1 - u, 1 - v]; const [a, b, c] = tris[i].v.map((k) => q[k]); return [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * u + (c[k] - a[k]) * v); };
   // halfway between two places on the skin that see each other through the solid is near enough to inside: seeds may lie anywhere
-  const spot = solid ? () => mixed(onSkin(), onSkin(), 0.3 + 0.4 * r()) : onSkin;
+  const any = solid ? () => mixed(onSkin(), onSkin(), 0.3 + 0.4 * r()) : onSkin;
+  // a board or a tile breaks right through: with one seed on its front and the next on its back it would be split into two thin boards
+  const spot = flat ? () => { const p = any(); p[flat.axis] = flat.mid + (p[flat.axis] - flat.mid) * 0.15; return p; } : any;
   const seeds = [spot()];
   // the fewer it chooses from, the more uneven they lie: some pieces large, some small
   while (seeds.length < many) { let best = null, far = -1; for (let i = 0; i < 5; i++) { const p = spot(), d = Math.min(...seeds.map((s) => len(sub(p, s)))); if (d > far) { far = d; best = p; } } seeds.push(best); }
@@ -233,7 +235,8 @@ function solidPieces(net, { as, pieces: many, grain, seed }) {
   const waves = bends ? Array.from({ length: 5 }, () => { const k = [0, 1, 2].map(() => (r() - 0.5) * 22 / net.size); return { k, f: r() * 6.283, way: [0, 1, 2].map(() => (r() - 0.5) * 0.5 / (len(k) * 5 || 1) * (as === 'wood' ? 0.25 : 1)) }; }) : [];
   // along the grain everything is squeezed, so pieces come out long; cut there, and measured here
   const straight = (p) => { const o = [...p]; for (const w of waves) { const h = Math.sin(dot(p, w.k) + w.f); for (let k = 0; k < 3; k++) o[k] += w.way[k] * h; } if (as === 'wood') o[axis] /= Math.max(3, spread[axis] / Math.max(...spread.filter((_, k) => k !== axis)) * 5); return o; };
-  const q = net.at.map(straight), seeds = seedsOf(q, net.tris, many, r, as === 'stone'), cells = [], solids = solidsOf(net);
+  const order = [0, 1, 2].sort((a, b) => spread[a] - spread[b]), flat = spread[order[0]] < 0.2 * spread[order[1]] ? { axis: order[0], mid: (net.lo[order[0]] + net.hi[order[0]]) / 2 } : null;
+  const q = net.at.map(straight), seeds = seedsOf(q, net.tris, many, r, as === 'stone', flat), cells = [], solids = solidsOf(net);
   for (let i = 0; i < seeds.length; i++) for (const [solid, own] of solids.entries()) {
     let piece = { at: [...net.at], q: [...q], tris: own };
     const others = seeds.map((_, k) => k).filter((k) => k !== i).sort((a, b) => len(sub(seeds[a], seeds[i])) - len(sub(seeds[b], seeds[i])) || a - b);

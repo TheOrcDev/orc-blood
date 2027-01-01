@@ -920,12 +920,24 @@ pub fn Picture.wreck(mut p: Picture, w: Wreck) {
             continue
         }
         let s = w.cut(n).sets[set]
+        // pieces that still sit together get one place, to the last digit: worked out for each by itself there would be pinholes between them
+        let places: Vec<(u32, Vec3, Turn)> = []
+        let whose: Vec<u32> = []
         for k in 0..w.things[n].shards.len().to_u32() {
             let q = w.things[n].shards[k]
+            whose.push(0)
             if q.gone { continue }
             let number = s.bits.0 + k
             let b = w.cut(n).bits[number]
-            let (at, turn) = b.shown(w.heap, q.part, p.between)
+            let body = w.heap.parts[q.part].body
+            let found = false
+            for i in 0..places.len() { if places[i].0 == body { whose[k] = i.to_u32() ; found = true } }
+            if !found {
+                let (at, turn) = b.shown(w.heap, q.part, p.between)
+                whose[k] = places.len().to_u32()
+                places.push((body, at, turn))
+            }
+            let (_, at, turn) = places[whose[k]]
             p.add(Thing { shape: match look { .File(m) => .Part(m, number), .Own(m) => .Own(m + 1 + number) }, at, turn, casts: b.half.length() > 0.025 })
         }
         let .File(m) = look else { continue }
@@ -935,7 +947,7 @@ pub fn Picture.wreck(mut p: Picture, w: Wreck) {
             let (a, b) = (w.things[n].shards[j.a], w.things[n].shards[j.b])
             // the line is seen as long as both sides are where they were to each other
             if a.gone || b.gone || w.heap.parts[a.part].body != w.heap.parts[b.part].body { continue }
-            let (at, turn) = w.cut(n).bits[s.bits.0 + j.a].shown(w.heap, a.part, p.between)
+            let (_, at, turn) = places[whose[j.a]]
             p.add(Thing { shape: .Part(m, w.cut(n).bits.len().to_u32() + s.joints.0 + k), at, turn, casts: false })
         }
     }

@@ -499,3 +499,23 @@ test "pieces lie on their real corners, after loading too" {
     }
     assert sums[0] == sums[1]
 }
+test "pieces that still sit together are drawn in one place, to the last digit" {
+    let w = wreck(100)
+    let k = w.kind(rock(), .Own(5))
+    let t = w.stand(k, Vec3 {}, turn_about(UP, 0.7), .Floor)
+    let _ = w.strike(vec3(0.02, 0.5, 0.01), vec3(0.1, -1.0, 0.0), 60.0)
+    for _ in 0..12u32 { w.step() }
+    let p = Picture.new()
+    // halfway between two steps, where each piece would go its own straight way
+    p.between = 0.5
+    p.wreck(w)
+    let n: u64 = 0
+    let (pairs, apart) = (0u32, 0u32)
+    for a in 0..w.things[t].shards.len() {
+        for b in 0..a {
+            if w.heap.parts[w.things[t].shards[a].part].body == w.heap.parts[w.things[t].shards[b].part].body { pairs += 1 ; assert p.things[a].at == p.things[b].at && p.things[a].turn == p.things[b].turn } else { apart += 1 }
+        }
+        n += 1
+    }
+    assert n == p.things.len() && pairs > 0 && apart > 0
+}

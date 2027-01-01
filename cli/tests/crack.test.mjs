@@ -634,6 +634,10 @@ test('9. Wood door with grain axis (y and x): elongated splinters along grain an
   }
   assert.ok(sumY / sumX > 2.0, `Wood grain:y splinters not elongated along y (mean y/x = ${(sumY / sumX).toFixed(2)})`);
 
+  // It breaks right through: next to nothing of the break looks out of its front or back, as if it were two thin doors
+  const inDepth = a.bits.joints.reduce((s, j) => s + (Math.abs(vec(j.normal, 3)[2]) > 0.7 ? j.area : 0), 0), broken = a.bits.joints.reduce((s, j) => s + j.area, 0);
+  assert.ok(inDepth < 0.02 * broken, `${(100 * inDepth / broken).toFixed(1)} % of the break splits the door in its depth`);
+
   // Determinism: identical GLB bytes and identical bits metadata
   assert.ok(a.glb.equals(b.glb), 'cracked() GLB output is not deterministic');
   assert.deepEqual(a.bits, b.bits, 'cracked() bits output is not deterministic');
