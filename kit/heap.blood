@@ -207,6 +207,8 @@ priv struct HeapTouch {
     ft: f32
     fu: f32
     fn_: f32
+    /// A table or a wall under a piece with real corners: as the floor, it doesn't give.
+    hard: bool = false
 }
 priv const NO_HEAP_SPOT: HeapSpot = HeapSpot { own: Vec3 {}, gap: 0.0, came: 0.0, push: 0.0, most: 0.0, an: Vec3 {}, bn: Vec3 {}, ia: Vec3 {}, ib: Vec3 {}, k: 0.0 }
 
@@ -311,13 +313,16 @@ pub fn Heap.corners(mut h: Heap, part: u32, list: [Vec3], fills: f32) {
     for c in list { h.tips.push(c) }
 }
 /// How low it reaches.
-priv fn Heap.lowest(h: Heap, part: u32) -> f32 {
+fn Heap.lowest(h: Heap, part: u32) -> f32 {
     let p = h.parts[part]
     if p.tips == 0 { return p.mid.y - p.reach.y }
     let low: f32 = 1.0e9
     for k in p.tip..p.tip + p.tips { let c = h.tips[k] ; low = low.min(c.x * p.x.y + c.y * p.y.y + c.z * p.z.y) }
     p.mid.y + low
 }
+/// A box that stands fast, and a piece with real corners.
+@inline
+priv fn Heap.carries(h: Heap, a: u32, b: u32) -> bool { h.parts[a].body == HEAP_WORLD && h.parts[a].tips == 0 && h.parts[b].tips > 0 }
 /// Two parts that are near each other. `meet.n` goes from the first to the second.
 priv fn Heap.meets(h: Heap, a: u32, b: u32, mut meet: HeapMeet) -> bool {
     let (p, q) = (h.parts[a], h.parts[b])
@@ -849,6 +854,7 @@ priv fn Heap.key(h: Heap, v: Vec3) -> f32 { if h.along_z { v.z } else { v.x } }
 priv fn Heap.look(mut h: Heap) {
     h.pairs = 0
     for m in mut h.mates { m.seen = false }
+    let last: Vec<(u32, u32, f32)> = []
     let meet = HeapMeet { n: UP, at: [Vec3 {}; 8], gap: [0.0; 8], many: 0 }
     let n = h.row.len()
     for i in 0..n {
@@ -871,8 +877,14 @@ priv fn Heap.look(mut h: Heap) {
             meet.near = near
             // always the lower number first, so that a touch is known again whichever lies further left
             let (p, q) = if a < b { (a, b) } else { (b, a) }
+            if h.carries(p, q) || h.carries(q, p) { last.push((p, q, near)) ; continue }
             if h.meets(p, q, mut meet) { h.touch(p, q, mut meet) }
         }
+    }
+    // then what carries a piece on its real corners: else it would be pressed into the table by half of what is over it
+    for (p, q, near) in last {
+        meet.near = near
+        if h.meets(p, q, mut meet) { h.touch(p, q, mut meet) }
     }
     // the floor last: whatever presses from above, it has the last word
     let .Some(floor) = h.floor else { return }
@@ -943,6 +955,7 @@ priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
         a, b, ba, bb: pb.body, n: meet.n, t: Vec3 {}, u: Vec3 {}, first: h.spots.len().to_u32(), many: meet.many.to_u32(), grip, bounce,
         ra: Vec3 {}, rb: Vec3 {}, wide: 0.0, kt: 0.0, ku: 0.0, kn: 0.0, ft: 0.0, fu: 0.0, fn_: 0.0,
     }
+    t.hard = !floor && (h.carries(a, b) || h.carries(b, a))
     // which directions friction goes by: any two across, but the same ones for the same normal
     t.t = (if meet.n.x.abs() < 0.7 { RIGHT } else { UP }).cross(meet.n).unit()
     t.u = meet.n.cross(t.t)
@@ -1129,7 +1142,7 @@ priv fn Heap.solve(mut h: Heap, apart: bool, back: bool) {
             let (bias, mk, pk) = (0.0f32, 1.0f32, 0.0f32)
             let gap = q.gap + HEAP_SLOP
             // the street doesn't give; two stones do, a hair, or a pile would tremble
-            if gap > 0.0 { bias = gap / HEAP_H } else if apart && t.a == HEAP_FLOOR { bias = (0.25 * gap / HEAP_H).max(-HEAP_APART) } else if apart { bias = (rate * gap).max(-HEAP_APART) ; mk = soft_m ; pk = soft_p }
+            if gap > 0.0 { bias = gap / HEAP_H } else if apart && (t.a == HEAP_FLOOR || t.hard) { bias = (0.25 * gap / HEAP_H).max(-HEAP_APART) } else if apart { bias = (rate * gap).max(-HEAP_APART) ; mk = soft_m ; pk = soft_p }
             let j = -q.k * mk * (v + bias) - pk * q.push
             let now = (q.push + j).max(0.0)
             j = now - q.push
