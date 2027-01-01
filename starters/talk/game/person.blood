@@ -23,7 +23,7 @@ struct Question {
     action: u32
     key: str
     moment: str
-    /// One word for it, for `orc sense`: `orc sense --do "talk maren" --do "swarm maren"`.
+    /// One word for it, for `orc sense`: `orc sense --do "talk Maren" --do "swarm Maren"`.
     verb: str
     said: str
     line: str

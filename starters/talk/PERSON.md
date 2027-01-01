@@ -23,7 +23,8 @@ card, the card's file `talk/person.json`, and the figure's clips `Idle`, `Talk` 
 2. **`game/person.blood`:** `NAME`, `MOOD`, `MOOD_AFTER`, `GREETING`, `ABOUT_HER`, `ENDING`, `ANYTHING`, `AGAIN_PLEASE`, then the four questions. Leave `action`,
    `key` and `moment` as they are. `verb` is one word for `orc sense`. For a man or somebody else, mind "her" in `ABOUT_HER`.
    - `line` is the whole answer for everybody who plays without an AI, and online that is everybody. Read each one alone: does it answer the question?
-   - Up to 200 letters fit well on a phone, 600 are the limit. A question fits in one row with up to 34 letters.
+   - Up to 200 letters fit well on a phone, 600 are the limit. A question fits in one row with up to 34 letters,
+     `ABOUT_HER` and `ENDING` with up to 48.
 3. **`talk/person.json`:** the same person for an AI. `speaks` says in two or three sentences who this is and how they talk, `samples` shows it.
    - `express` in `how`, `one`, `two` and `bye` says the same as the written line. `may` are the only facts that may be added.
    - `may` in `talk` is all that this person knows when the player types something of their own, 24 sentences at most: name, age, work, family, the place, both
@@ -34,7 +35,7 @@ card, the card's file `talk/person.json`, and the figure's clips `Idle`, `Talk` 
 ```sh
 orc check --quick
 orc play win typed again              # they need no change
-orc sense --do "talk NAME"            # what is here, and what one can ask; then --do "VERB NAME"
+orc sense --do "talk NAME"            # what is here, and what one can ask; then --do "VERB NAME", the name as it stands there
 orc see win --at 1s --at 5s           # look at the pictures: is any line cut off?
 orc see win --at 5s --size 390x844    # and on a phone
 orc open                              # play it, and type something of your own
