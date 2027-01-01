@@ -85,6 +85,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
 | `tween.blood` | A number from 0 to 1 in so many steps, and back | `kit.tween(60, .Smooth)`, `g.lift.step()`, `from.mix(to, g.lift.at(p.between))` |
+| `track.blood` | A value along a few points in time | `kit.track([kit.TrackKey { at: 0, value: 0.2 }, kit.TrackKey { at: 60, value: 1.0 }])`, `g.lamp.at(g.steps.to_f32() + p.between)`. `Track` for a value with several points, `Cues` for things that happen, `Ease.span` for one way. |
 | `timer.blood` | Count down, pause and repeat | `kit.timer(kit.steps_of(3.0))`, `t.step()`, `t.restart()`, `t.stop()`, `t.running()`, `t.part()`. One number: a door, a fuse, a shot. `Statuses` for effects on somebody, `Cues` for a scene. |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
@@ -129,6 +130,16 @@ g.level[1] = kit.block(from.mix(to, g.lift.at(1.0)), kit.vec3(3.0, 0.5, 3.0))
 p.solid(kit.block(from.mix(to, g.lift.at(p.between)), kit.vec3(3.0, 0.5, 3.0)), kit.rgb(0xC98B4A))
 ```
 
+A lamp that flickers up, holds and dies away: `kit.Track` for a value with several points, `Cues` for things that happen, `Ease.span` for one way.
+
+```blood
+lamp: kit.track([
+    kit.TrackKey { at: 0, value: 0.2 },
+    kit.TrackKey { at: 60, value: 1.0, ease: .Linear },
+    kit.TrackKey { at: 180, value: 0.0 },
+])
+let glow = g.lamp.at(g.steps.to_f32() + p.between)
+p.lamp(at, kit.rgb(0xFFB040), 6.0, glow)
 A caption says what it is and where it comes from. Keep it for at least two seconds (`left: 120`). The game draws the lines; five fit on a dark box at the bottom:
 
 ```blood
