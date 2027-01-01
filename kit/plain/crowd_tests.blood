@@ -1,7 +1,8 @@
 namespace plain
 
-fn march_stage() -> Set2 {
-    let p = Painter.new(1)
+fn march_stage() -> Set2 { march_stage_on(1) }
+fn march_stage_on(level: u32) -> Set2 {
+    let p = Painter.new(level)
     p.prepare([])
     let cast = cast_of(["post.glb"], mut p)
     cast.prepare_crowds([("post.glb", "Raise")], mut p)
@@ -15,6 +16,16 @@ fn march_stage() -> Set2 {
     Set2 { p, cast }
 }
 
+test "a crowd is in the depth before the light on every level" {
+    for level in 0..3u32 {
+        let s = march_stage_on(level)
+        let made = read(s.p.out.bytes())
+        let q = kit.Picture.new()
+        q.camera = kit.Camera { at: kit.UP }
+        q.crowd(0, [kit.Person { at: kit.vec3(0.0, 0.0, z), phase: -0.125 } for z in [-2.0f32, -30.0, -100.0]])
+        assert before_the_light(made, s.shows(move q)).contains(WALK_PASSES + 1) && s.p.wrong.is_empty()
+    }
+}
 test "one bake, all three rings, moving lamp shadows and an empty picture after" {
     let s = march_stage()
     let q = kit.Picture.new()
