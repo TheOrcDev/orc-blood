@@ -193,6 +193,12 @@ test "after a jump the look is there too, and round and round it grows no larger
     a.look("neck", far.plus(vec3(0.0, 1.0, -3.0)))
     a.step(far, AHEAD)
     assert a.seen(0.0).looks[0].to.far_from(far.plus(vec3(0.0, 1.0, -3.0))) < 0.001 && a.seen(0.0).at == far
+    for bad in [std.f32.NAN, std.f32.INFINITY] {
+        a.heat = bad
+        assert a.odd().contains("heat")
+    }
+    a.heat = 1.1
+    assert a.odd().is_empty()
     a.glow = std.f32.NAN
     assert a.odd().contains("glow")
 }
@@ -646,4 +652,52 @@ test "a pair keeps its frame and pauses at contact and release without a second 
         before.step(false)
         assert !before.hits() && !before.holding()
     }
+}
+
+test "a joint jolt peaks at the next step, blends between steps and wears off" {
+    let a = actor("fox.glb", 1.0, HOME)
+    a.jolt("head", RIGHT, std.f32.NAN, 8)
+    a.jolt("tail", Vec3 {}, 1.0, 8)
+    assert a.seen(1.0).bends.is_empty()
+    // A blow from the front takes the head behind the chest.
+    a.jolt("chest", RIGHT, 0.35, 14)
+    a.step(HOME, AHEAD)
+    assert a.seen(0.0).bends[0].turn == (Turn {})
+    let back = a.seen(1.0).bends[0].turn
+    assert (back.apply(UP).z - 0.35f32.sin()).abs() < 0.0001
+    a.jolt("chest", RIGHT, 3.0, 2)
+    a.step(HOME, AHEAD)
+    let full = a.seen(1.0).bends[0].turn
+    assert (full.x - 0.7f32.sin()).abs() < 0.0001
+    assert a.seen(0.0).bends[0].turn == back
+    a.step(HOME, AHEAD)
+    let half = a.seen(1.0).bends[0].turn
+    assert (half.x - 0.35f32.sin()).abs() < 0.0001
+    a.jolt("chest", UP, -0.7, 0)
+    a.step(HOME, AHEAD)
+    assert a.seen(0.0).bends[0].turn == half && a.seen(1.0).bends[0].turn.y < 0.0
+    a.step(HOME, AHEAD)
+    assert a.seen(0.5).bends[0].turn.y < 0.0
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).bends.is_empty() && a.odd().is_empty()
+}
+
+test "a part keeps its tint while hidden and the two limits count names, not calls" {
+    let a = actor("fox.glb", 1.0, HOME)
+    for i in 0..16u64 { a.hide("part$i") ; a.tint_part("part$i", rgb(0)) }
+    a.hide_camera("part1")
+    a.tint_part("part1", rgb(123))
+    assert a.odd().is_empty() && a.hidden_parts()[1].1 && a.part_tints()[1].1 == rgb(123)
+    a.show_part("part1")
+    assert a.hidden_parts().len() == 15 && a.part_tints().len() == 16
+    a.clear_tint("part1")
+    assert a.part_tints().len() == 15
+    for i in 16..18u64 { a.hide("part$i") ; a.tint_part("part$i", rgb(0)) }
+    assert a.hidden_parts().len() == 16 && a.part_tints().len() == 16 && a.odd().contains("16")
+    a.opacity = -1.0
+    assert a.seen(0.0).opacity == 0.0
+    a.opacity = 2.0
+    assert a.seen(1.0).opacity == 1.0
+    a.opacity = std.f32.NAN
+    assert a.odd().contains("opacity")
 }

@@ -162,7 +162,7 @@ The drawings lie in `models/looks/orc/`, as PNG in colour:
 
 In `carve.Drawn`: `tall` in metres from the soles to the crown; `moves` and `lines` as in a figure, below, and without `lines` it finds the joints itself, and holds the arms further off in `.Rest` and `.Go` where a broad coat would swallow the hands (`.RestWith` and `.GoWith` stay as you write them); `relief`, 1 as drawn; `rough`, 0 to 1; `hand: .Some(carve.Hand { fingers: 4, broad: 1.3, claws: 0.0 })` for the hands, which are made of formulas in the colour of the drawn ones, because a hand held out edge-on shows no fingers. `hand: .None` leaves them as drawn.
 
-Look at the face and the hands from near before you use one as somebody the player stands in front of. Pictures from an image maker belong in the game's `CREDITS.md`.
+Such a figure is for a distance, as part of a crowd or somebody in the background: from near, its face and hands don't hold up. Pictures from an image maker belong in the game's `CREDITS.md`.
 
 ## A figure
 
