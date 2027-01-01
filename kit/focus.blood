@@ -34,7 +34,9 @@ pub struct Focus {
     /// Whether the last `look` could look at all. Until then nobody knows what is in reach.
     priv looked: bool = false
 }
-pub fn focus() -> Focus { Focus {} }
+/// `beside`: so many degrees beside the middle of the view a thing may be, and `outside` for a hero who is seen from outside. All in one call, so it can
+/// stand as the default of a field: `focus: kit.Focus = kit.focus(18.0)`. A chain such as `kit.focus().within(..)` can't.
+pub fn focus(beside: f32 = 35.0, outside: bool = false) -> Focus { Focus { wide: degrees(beside), flat: outside } }
 /// Narrower or wider than 35 degrees, in radians: `kit.focus().within(kit.degrees(15.0))`.
 pub fn Focus.within(move f: Focus, wide: f32) -> Focus { f.wide = wide ; f }
 /// For a hero who is seen from outside: see `flat`.
