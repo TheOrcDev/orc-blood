@@ -103,6 +103,15 @@ priv fn far_from(on: [bool], w: u64, h: u64) -> Vec<f32> {
     for y in 0..h { for x in 0..w { line[x] = out[y * w + x] } ; spread_along(mut line, w) ; for x in 0..w { out[y * w + x] = std.f32.sqrt(line[x]) } }
     out
 }
+/// Each number softened with its neighbours, a quarter from each side, `times` over.
+priv fn unstepped(d: Vec<f32>, w: u64, h: u64, times: u64) -> Vec<f32> {
+    let now = d.clone()
+    for _ in 0..times { for step in [1u64, w] {
+        let was = now.clone()
+        for y in 1..h - 1 { for x in 1..w - 1 { let o = y * w + x ; now[o] = was[o] * 0.5 + (was[o - step] + was[o + step]) * 0.25 } }
+    } }
+    now
+}
 /// Only the largest piece that hangs together: a speck in the backdrop is no figure.
 priv fn largest(on: Vec<bool>, w: u64, h: u64) -> Vec<bool> {
     let of: Vec<u32> = Vec.filled(on.len(), 0)
@@ -168,6 +177,7 @@ priv fn side_of_sheet(s: Sheet, relief: Option<view Sheet>, k: u64, back: (i32, 
         c.push(V3.srgb(s.dots[o], s.dots[o + 1], s.dots[o + 2]))
     } }
     let mask = largest(on, w, h)
+    let px = high(h.to_f32() / 378.0, 1.0)
     // a head is cut off somewhere below the neck, on each side at another height: that edge is no outline, so what stands just above it goes on to the foot of the cell
     let as_drawn = mask.clone()
     let cut = h
@@ -204,14 +214,14 @@ priv fn side_of_sheet(s: Sheet, relief: Option<view Sheet>, k: u64, back: (i32, 
         }
     }
     let (out, inn) = (far_from(mask, w, h), far_from([!x for x in mask], w, h))
-    let d: Vec<f32> = [if mask[i] { 0.5 - inn[i] } else { out[i] - 0.5 } for i in 0..mask.len()]
+    // an outline of dots is a flight of stairs, and where one side alone sets the form each stair would show
+    let d = unstepped([if mask[i] { 0.5 - inn[i] } else { out[i] - 0.5 } for i in 0..mask.len()], w, h, (2.0 * px + 0.5).to_u64())
     let (top, low): (u64, u64) = (h, 0)
     for y in 0..h { for x in 0..w { if as_drawn[y * w + x] { top = std.num.min(top, y) ; low = std.num.max(low, y) } } }
     if low <= top + 20 { fail wrong_sheet("${s.name}: there is no figure on its side ${k + 1}") }
     for y in 0..h { if mask[y * w] || mask[y * w + w - 1] { fail wrong_sheet("${s.name}: the figure on its side ${k + 1} runs over the edge of its cell") } }
     // the rim of a figure has the backdrop in it: the colour comes from three dots further in
     let clean = c.clone()
-    let px = high(h.to_f32() / 378.0, 1.0)
     for y in 1..h - 1 { for x in 1..w - 1 {
         let o = y * w + x
         if d[o] < -3.0 * px || d[o] > 4.0 * px { continue }
@@ -495,13 +505,16 @@ priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32, soft: f
     }
     one_piece(mut v, r)
     // a blur that is sharpened by its own loss takes the corners off and leaves the body as thick as it was; what is thinner than the blur stays
+    // how much body there is round a place, looked at widely: a step on a thick skull is levelled, the tip of an ear is not
+    let deep = blurred(r, [high(-x, 0.0) for x in v], high(2.0 * soft, step * 1.2) / step)
     for wide in [1.0f32, 0.67, 0.45] {
         let w = high(wide * soft, step * 1.2) / step
         let one = blurred(r, v, w)
         let two = blurred(r, one, w)
-        let thick = blurred(r, [high(-x, 0.0) for x in v], w)
-        for o in 0..v.len() { if v[o] < 0.08 { v[o] = high(mix(v[o], 2.0 * one[o] - two[o], ramp(0.1, 0.4, thick[o] / (w * step))), bound.v[o]) } }
+        for o in 0..v.len() { if v[o] < 0.08 { v[o] = high(mix(v[o], 2.0 * one[o] - two[o], ramp(0.2, 0.5, deep[o] / soft)), bound.v[o]) } }
     }
+    // it may have parted a fine tip from what it stood on
+    one_piece(mut v, r)
     Room { v: move v, lo, step, nx: r.nx, ny: r.ny, nz: r.nz }
 }
 
@@ -524,16 +537,18 @@ priv fn reliefs(mut sides: Vec<Side>, body: Room, half: f32, broad: f32, much: f
         let lift: Vec<f32> = Vec.filled(c.d.len(), 0.0)
         if c.way.len() > 0 && much > 0.0 {
             let one = 1.0 / c.s
-            // between each dot and its right and lower neighbour: how much the sheet's slope says more than the body's. A jump in depth is no slope.
+            // between each dot and its right and lower neighbour: how much the sheet's slope says more than the body's.
             let (dx, dy, on): (Vec<f32>, Vec<f32>, Vec<u8>) = (Vec.filled(z.len(), 0.0), Vec.filled(z.len(), 0.0), Vec.filled(z.len(), 0u8))
             for y in 0..c.h - 1 { for x in 0..c.w - 1 {
                 let o = y * c.w + x
                 if z[o] == HIDDEN { continue }
                 for (to, right) in [(o + 1, true), (o + c.w, false)] {
-                    if z[to] == HIDDEN || (z[to] - z[o]).abs() > 5.0 * one * c.px() { continue }
+                    let deep = (z[to] - z[o]).abs()
+                    if z[to] == HIDDEN || deep > 60.0 * one * c.px() { continue }
                     let n = c.way[o].add(c.way[to]).unit()
                     let slope = held(if right { -n.x } else { n.y } / high(n.z, 0.25), -2.0, 2.0) * one
-                    let more = held(slope - (z[to] - z[o]), -1.5 * one, 1.5 * one)
+                    // on skin that runs away from the eye the sheet says little, so the height only goes on there; left unjoined, each row would stand by itself, as a step
+                    let more = held(slope - (z[to] - z[o]), -1.5 * one, 1.5 * one) * ramp(5.0, 2.5, deep / (one * c.px()))
                     if right { dx[o] = more ; on[o] = on[o] | 1u8 } else { dy[o] = more ; on[o] = on[o] | 2u8 }
                 }
             } }
@@ -550,7 +565,14 @@ priv fn reliefs(mut sides: Vec<Side>, body: Room, half: f32, broad: f32, much: f
                 if many > 0.0 { lift[o] += 1.8 * (sum / (many + spring * 4.0) - lift[o]) }
             } } }
             // towards the rim it fades: there the outline knows better
-            for o in 0..lift.len() { lift[o] = held(lift[o] * much, -most, most) * ramp(0.0, -4.0 * c.px(), c.d[o]) }
+            // and what is thin behind the dot, such as the tip of an ear, has no room for a relief: it would be torn
+            let thick: Vec<f32> = Vec.filled(z.len(), 0.0)
+            for o in 0..z.len() {
+                if z[o] == HIDDEN { continue }
+                for i in 1..9u64 { if body.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), z[o] - i.to_f32() * 0.002 * c.crown)) >= 0.0 { break } ; thick[o] = i.to_f32() / 8.0 }
+            }
+            let fits = unstepped(thick, c.w, c.h, (6.0 * c.px()).to_u64())
+            for o in 0..lift.len() { lift[o] = held(lift[o] * much, -most, most) * ramp(0.0, -4.0 * c.px(), c.d[o]) * ramp(0.2, 0.9, fits[o]) }
         }
         (move z, move lift)
     }
@@ -613,7 +635,7 @@ priv fn told_by(sides: Vec<Side>, p: V3, n: V3, colour: bool) -> Known {
         sure += a
     } }
     // nor does any side look down on a crown or up under a chin: from row to row it would come out as steps
-    if sure > 0.0 { lift *= ramp(0.15, 0.5, best) * ramp(0.85, 0.50, n.y.abs()) / sure }
+    if sure > 0.0 { lift *= ramp(0.3, 0.7, best) * ramp(0.85, 0.50, n.y.abs()) / sure }
     if !colour { return Known { lift, hue: at3(0.0, 0.0, 0.0) } }
     let (soft, hard, broad, fine) = (0.0f32, 0.0f32, at3(0.0, 0.0, 0.0), at3(0.0, 0.0, 0.0))
     for k in 0..sides.len() {
