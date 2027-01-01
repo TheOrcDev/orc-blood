@@ -18,6 +18,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `overlaps.blood` | All solids that a ball touches, and how far | `for o in kit.overlaps(bomb.at, 5.0, g.crates) { let much = 1.0 - (o.far / 5.0).clamp(0.0, 1.0) ; g.hurt(o.which, much * 80.0) }`. One pass through the list, for a bang or a few magnets. Walls don't shield: cast a `kit.ray` to `o.at`. |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
+| `tile_fit.blood` | Which piece of a path fits its neighbours | `kit.tile_fit(ahead, right, back, left)`, `kit.TileForm`, `kit.TileFit`. Six models, one line. |
 | `tiles.blood` | A floor plan of squares the game can change | `kit.tiles(corner, cols, rows, size)`, `plan.cell_at(at)`, `plan.middle(col, row)`, `plan.get`, `plan.set` |
 | `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
 | `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.bolted()`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
@@ -92,6 +93,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `captions.blood` | Short lines for what one would hear | `kit.captions(5)`, `g.heard.show(kit.Caption { tag, text, left })`, `g.heard.step()`, `g.heard.lines()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
+| `checkpoints.blood` | Several places to begin again, kept in the save | `kit.checkpoints(8)`, `g.fires.reach(1, kit.Checkpoint { at, yaw, stage: 2 })`, `g.fires.last()`, `g.fires.save("fires", mut s)`, `g.fires.load("fires", saved, 200.0, 9)` |
 | `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home`, `slots.save`, `slots.load` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
@@ -118,6 +120,25 @@ if i.pressed(USE) && g.floor.cell_at(g.hero.at) is .Some((c, r)) {
 ```
 
 Each file begins with a short example.
+
+A path of squares uses six pieces. `kit.tile_fit` says which piece and how far to turn it, from whether the four neighbours belong to the same net. Ahead is -z, right is +x. A positive yaw turns to the left. Models have to be made so:
+
+| Piece | Open to, at yaw 0 |
+|---|---|
+| `Alone` | nothing |
+| `End` | ahead |
+| `Straight` | ahead and back |
+| `Corner` | ahead and right |
+| `Tee` | ahead, right and left |
+| `Cross` | all four |
+
+```blood
+let same = [g.is_path(c, r - 1), g.is_path(c + 1, r), g.is_path(c, r + 1), g.is_path(c - 1, r)]
+let fit = kit.tile_fit(same[0], same[1], same[2], same[3])
+thing.turn = kit.turn_about(kit.UP, fit.yaw)
+```
+
+The game says what counts as a neighbour. Beside the plan it is up to the game, too: false gives a dead end, true a path that seems to go on.
 
 Below about four states Blood's `enum` and `match` are enough. For more, `kit.States` is a table: from which state, on which signal, to which. One change a step, the first rule that fits. Ask `done_once` only in that clip's own state: it stays true at the end of the clip, so a walk that asked it would never leave.
 
@@ -159,6 +180,8 @@ lamp: kit.track([
 ])
 let glow = g.lamp.at(g.steps.to_f32() + p.between)
 p.lamp(at, kit.rgb(0xFFB040), 6.0, glow)
+```
+
 A caption says what it is and where it comes from. Keep it for at least two seconds (`left: 120`). The game draws the lines; five fit on a dark box at the bottom:
 
 ```blood
@@ -878,6 +901,17 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - **Progress as a link:** `.saves("three-moons", 1).save_link()` gives Controls a button that copies all of the save as one link, for another device, as a copy, or to show somebody. Whoever opens it looks at it or takes it over, and their own progress stays beside it. No server sees it. Keep the save short (a few hundred letters fit into any chat, 30,000 signs are the most), and nothing in it that isn't for others. A stranger can write such a link by hand, so the limits in `load` matter twice.
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
+
+Up to 16 places to begin again, inside that one save. `reach` lights one; `last` is where to begin after a death.
+
+```blood
+if near { let _ = g.fires.reach(1, kit.Checkpoint { at: g.hero.at, yaw: g.eye.yaw, stage: 2 }) }
+fn save(g: Self, mut s: kit.Save) { g.fires.save("fires", mut s) }
+fn load(mut g: Self, s: kit.Saved) -> bool { g.fires.load("fires", s, 200.0, 9) }
+if g.fires.last() is .Some(spot) { g.hero.at = spot.at }
+```
+
+Load is all or nothing. A prefix uses the signs of a save field, 52 at most. A save from before the game had them is missing the fields: begin empty, or look at `s.version()`.
 
 ## Fire and electricity
 
