@@ -1018,3 +1018,37 @@ test "a hand follows a local grip on a third figure in either drawing order" {
     cast.pose(mut looped, mut p)
     assert p.wrong.is_empty()
 }
+
+test "hidden and tinted materials change the light on their joint alone" {
+    let m = a_guest()
+    m.materials[1].name = "lamp"
+    m.materials[0].name = "post"
+    // The same joint carries a second light, blue and independent of the lamp.
+    let blue = paint([0.0, 0.0, 1.0], 0.5, 0.0, [0.0, 0.0, 1.0])
+    blue.name = "blue"
+    m.materials.push(blue)
+    m.meshes[1].primitives.push(part(0, 2))
+    let p = Painter.new(0)
+    p.prepare([])
+    let cast = cast_of(["post.glb"], mut p)
+    match try figure.of(move m) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(_) => { assert false ; return } }
+    let a = post(20.0, kit.Vec3 {})
+    a.hide("lamp")
+    let one = kit.Picture.new()
+    one.actor(a)
+    cast.pose(mut one, mut p)
+    let rest = cast.lights()
+    assert rest.len() == 1 && rest[0].light.x == 0.0 && rest[0].light.z > 0.0
+    a.hide("blue")
+    let q = kit.Picture.new()
+    q.actor(a)
+    cast.pose(mut q, mut p)
+    assert p.wrong.is_empty() && cast.lights().is_empty()
+    a.show_part("lamp")
+    a.tint_part("lamp", kit.rgb(0xFF0000))
+    let lit = kit.Picture.new()
+    lit.actor(a)
+    cast.pose(mut lit, mut p)
+    let lights = cast.lights()
+    assert lights.len() == 1 && lights[0].light.x > 0.0 && lights[0].light.y == 0.0
+}

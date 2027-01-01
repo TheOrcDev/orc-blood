@@ -36,6 +36,7 @@ struct Guest {
     /// For each material its pictures, by their place in the painter's `sets`.
     sets: Vec<Option<u64>>
     glows: Vec<figure.Glow>
+    glow_parts: Vec<Vec<(u64, [f32; 3])>>
     /// Those that throw a shadow in this picture; they are put in first.
     casting: u32 = 0
     /// One for each actor in the order of this kind in the crew. None means always draw.
@@ -183,8 +184,8 @@ fn Cast.enters(mut c: Cast, n: u64, move b: figure.Body, asker: u64, mut p: Pain
     for i in 0..b.model.materials.len() { if !has_pictures(b.model, i) && !is_thin(b.model.materials[i].name) { p.brings(kit.Stuff.from_name(b.model.materials[i].name)) } }
     let rest = b.at_rest()
     let pose = figure.Figure.new(b)
-    let glows = b.glows()
-    c.roles[n].guest.push(Guest { body: move b, figure: move pose, low: rest.lo.y, tall: rest.hi.y - rest.lo.y, kind, corners: id, cuts: mask, sets, glows })
+    let (glows, glow_parts) = b.glows_by_material()
+    c.roles[n].guest.push(Guest { body: move b, figure: move pose, low: rest.lo.y, tall: rest.hi.y - rest.lo.y, kind, corners: id, cuts: mask, sets, glows, glow_parts })
 }
 /// All corners in the crew's order: for every node with a mesh all of that mesh's, as they were made, with their material.
 fn corners_of(m: model.Model) -> std.bytes.Bytes { figure_buffers(m).0 }
@@ -680,12 +681,25 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Opt
     let middle = place.plus(if mount is .Some((_, turn)) { turn.apply(centre) } else { centre })
     if a.casts { c.standing.push((middle, g.tall * size)) }
     // with `lights: false` it glows all the same, by its looks
-    for w in g.glows {
+    for i in 0..g.glows.len() {
         if !a.lights { break }
+        let w = g.glows[i]
+        let light = kit.vec3(w.light[0], w.light[1], w.light[2])
+        if !a.hidden_parts().is_empty() || !a.part_tints().is_empty() {
+            light = kit.Vec3 {}
+            for (material, rgb) in g.glow_parts[i] {
+                let name = g.body.model.materials[material].name
+                let part = kit.vec3(rgb[0], rgb[1], rgb[2])
+                for (hidden, _) in a.hidden_parts() { if hidden == name { part = kit.Vec3 {} } }
+                for (paint, color) in a.part_tints() { if paint == name { part = part.stretched(color.light()) } }
+                light = light.plus(part)
+            }
+            light = light.times(1.0 / w.area)
+        }
         let at = g.figure.glows_at(w)
         // seen from any side it is about a quarter of its surface
         let gain = w.area * size * size * 0.25 * MADE_TO_SHINE * (1.0 + glow) * a.opacity.clamp(0.0, 1.0)
-        shine(kit.vec3(at.x, at.y, at.z), kit.vec3(w.light[0], w.light[1], w.light[2]).stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
+        shine(kit.vec3(at.x, at.y, at.z), light.stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
     }
     let bounds = g.box_now()
     let round = if bounds is .Some(b) { b } else { body_round(middle, g.tall * size) }
