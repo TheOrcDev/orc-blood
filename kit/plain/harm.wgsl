@@ -387,14 +387,17 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     let gathers = wide * 0.35 + mid * 0.40 + 0.45 * min(rime, 0.36);
     var patch_ = smoothstep(0.42, 0.60, gathers + dust * 0.25 - select(0.05, 0.155, is_metal) + 0.25 * edge);
     var white_ = 0.22 + 0.70 * dust;
-    // And it is grain wherever one stands. Where the fine one is long smaller than a pixel a coarser one takes over: a soft white without any
-    // looks there like something that mirrors in the metal. By a pixel's shorter side, or what one sees at a slant would have it near by, too
-    let afar = select(0.0, smoothstep(4.2e-7, 9.0e-7, min(dot(across, across), dot(down, down))), is_metal);
+    // And it is grain wherever one stands. Where the fine one gets smaller than a pixel another takes over whose cells stay a good two pixels wide, or
+    // it would be a soft white that looks like something mirrored in the metal. By a pixel's shorter side: what is near but at a slant keeps the fine one
+    let afar = select(0.0, smoothstep(3.0e-7, 5.2e-7, min(dot(across, across), dot(down, down))), is_metal);
     if (afar > 0.0) {
-      let turned = askew(at);
-      let grain = mix(0.5, misty(turned * 430.0) * 0.55 + misty(turned.yxz * 205.0 + 7.0) * 0.45, 1.0 - smoothstep(0.0013, 0.0026, dot_));
-      patch_ = mix(patch_, smoothstep(0.36, 0.66, gathers - 0.06 + 1.7 * (grain - 0.5) + 0.38 * edge), afar);
-      white_ = mix(white_, 0.50 + 0.75 * grain, afar);
+      let level = -log2(max(dot_, 0.0003) * 1.50);
+      let t = fract(level);
+      let turned = askew(at) * exp2(floor(level));
+      // two sizes, one twice the other, and what the mixing takes from the strength is given back
+      let grain = (mix(misty(turned), misty(turned * 2.0), t) - 0.5) * inverseSqrt(t * t + (1.0 - t) * (1.0 - t)) * (1.0 - smoothstep(0.004, 0.010, dot_));
+      patch_ = mix(patch_, smoothstep(0.39, 0.73, gathers + 0.50 * grain + 0.38 * edge), afar);
+      white_ = mix(white_, 0.82 + 0.75 * grain, afar);
     }
     let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * white_ + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
     let spark = glint * smoothstep(0.10, 0.45, rime) * sharp;
