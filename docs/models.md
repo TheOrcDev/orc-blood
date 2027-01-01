@@ -136,6 +136,34 @@ An oak as it comes, `carve.Tree {}`, is for looking at: some 67,000 triangles ne
 
 **In the game** it is a thing like any other, with `sway: 0.25` for the wind and `season` for the time of the year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again. More in `kit/README.md`, "Trees and seasons".
 
+## A figure out of drawings
+
+Instead of formulas, `orc make` can take pictures of one character from eight sides, as an image maker or a person draws them. It cuts the body out of the outlines, presses the relief in, lays the drawings on as paint, finds the joints and makes it walk. `models/NAME.blood` is one function, here with `orc` for NAME:
+
+```blood drawn
+/// An orc warrior out of eight drawings.
+namespace models
+pub fn orc() -> carve.Drawn { carve.Drawn { tall: 2.05, moves: [.Rest("Idle"), .Go("Walk", .Walk, 1.2)] } }
+```
+
+The drawings lie in `models/looks/NAME/`, as PNG in colour:
+
+| | |
+|---|---|
+| `body.png` | The whole figure eight times, four cells above and four below, all equally large. It stands still and the eye goes round it by an eighth each time: front, front turned to the left of the picture, profile facing left, back three-quarter; straight back, the other back three-quarter, profile facing right, front turned to the right |
+| `body_relief.png` | The same sheet, dot over dot, painted as a normal map: red to the right, green up, blue towards the eye, the backdrop (128, 128, 255). Without it the body is smooth |
+| `head.png`, `head_relief.png` | The same for the head and neck alone, as large as the cells allow. Without them the face has only the few dots that the body's sheet gives it |
+
+- **One pose in all eight:** upright, legs apart with backdrop between them, feet ahead, both arms straight out to the sides, palms down, nothing in the hands. Cloaks, long hair and skirts to the ground hide the outline and come out as one lump.
+- **A plain backdrop** in one strong colour that the figure doesn't have, no shadow on the ground, even light from everywhere, and clear margin round every view. A shadow that is painted in stays there for good.
+- **Draw it once from the front with the arms straight out, and order the sheets from that picture.** An image maker that is given a picture with hanging arms draws them hanging again. Order each relief as a copy of its sheet in which only the colouring changes.
+- **Eyes:** ask for the openings between the lids in one flat pure magenta (255, 0, 255) on `head.png`, without eyeballs, and `orc` sets glossy ones behind them. `eyes: carve.Eyes { iris: carve.V3.srgb(200u8, 140u8, 30u8), slit: false }` colours them. Eyes that are painted into the drawing stay as they are, flat.
+- `orc` works out how far each side is really turned and from where it was seen, and fits each relief to the outline of its drawing, for drawings are never exact.
+
+In `carve.Drawn`: `tall` in metres from the soles to the crown; `moves` and `lines` as in a figure, below, and without `lines` it finds the joints itself, and holds the arms further off in `.Rest` and `.Go` where a broad coat would swallow the hands (`.RestWith` and `.GoWith` stay as you write them); `relief`, 1 as drawn; `rough`, 0 to 1; `hand: .Some(carve.Hand { fingers: 4, broad: 1.3, claws: 0.0 })` for the hands, which are made of formulas in the colour of the drawn ones, because a hand held out edge-on shows no fingers. `hand: .None` leaves them as drawn.
+
+Such a figure is for a distance, as part of a crowd or somebody in the background: from near, its face and hands don't hold up. Pictures from an image maker belong in the game's `CREDITS.md`.
+
 ## A figure
 
 A shape with joints becomes a figure that the kit poses: one skin over a skeleton, all in one file. That is for guards in armour, beings of stone or metal, animals without fur (such as a viper), and machines; a bare face, skin and fur come out as a doll's, as [looks.md](looks.md) says in part 2.
