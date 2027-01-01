@@ -324,7 +324,7 @@ for (const [kind, [steal, more = '']] of Object.entries(THIEVES)) for (const whe
     const { code, json } = await its.orc('make', 'thief', '--draft', '--json');
     assert.equal(code, 1, JSON.stringify(json));
     // refused for the missing right, not for something else that is wrong with it
-    assert.ok(json.problems.some((p) => /models\/thief\.blood/.test(p.where) && /capabilit(y|ies) `|`needs|only a program root|may use only @derive|of the namespace models/.test(p.what)), JSON.stringify(json.problems));
+    assert.ok(json.problems.some((p) => /models\/thief\.blood/.test(p.where) && /capabilit(y|ies) `|`needs|only a program root|names the C function getpid,|may use only @derive|of the namespace models/.test(p.what)), JSON.stringify(json.problems));
     for (const f of ['shape', 'shape.exe', 'stolen']) assert.ok(!fs.existsSync(its.file(`.orc/make/${f}`)), f);
     assert.ok(!fs.existsSync(its.file('stolen')) && !fs.existsSync(its.file('assets/thief.glb')));
     if (process.env.ORC_SHOW) console.log(kind, where, json.problems[0].what);

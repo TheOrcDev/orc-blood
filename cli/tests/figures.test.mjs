@@ -36,7 +36,7 @@ impl Others for Cast {
     fn mirror(_o: Self, _view: View, mut _p: Painter) {}
     fn panes(_o: Self, _view: View, _camera: kit.Camera, _base: u64) -> Vec<Pane> { [] }
     fn glass(_o: Self, _role: u64, _d: Draw, mut _p: Painter) {}
-    fn inspect_actors(_o: Self, _actors: [kit.Actor], _between: f32, _view: View) -> Vec<InspectedActor> { [] }
+    fn inspect_actors(_o: Self, _picture: kit.Picture, _view: View) -> Vec<InspectedActor> { [] }
     fn pipelines(_o: Self, mut _p: Painter) {}
 }
 `;
@@ -56,7 +56,7 @@ test('a game without figures is at most 8 KB larger for them, packed', async (t)
   assert.ok(!as.bytes.includes('figure_joints'), 'the shaders of figures are in a game that has none');
   // The start of a table that each decoder of WebP has. Models hold PNG and JPEG alone, so a game that carries one was asked for any format somewhere: 230 KB, packed.
   assert.ok(!as.bytes.includes(Buffer.from([189, 129, 242, 255, 227, 213, 255, 219])), 'a decoder of WebP is in the game, and nothing can use it');
-  // The compiler alone makes it some KB more or less, by what it copies into what: 2 KB with Blood 0.0.23, 6 KB with 0.0.26, though the
-  // game itself got smaller. The painter itself is some 30 KB.
+  // The compiler alone makes it some KB more or less, by what it copies into what: 2 KB with Blood 0.0.23, 6 KB with 0.0.26 though the
+  // game itself got smaller, and 1 KB with 0.0.29. The painter itself is some 30 KB.
   assert.ok(as.size - none.size <= 8192, `${as.size} bytes with the painter of figures, ${none.size} without it: ${as.size - none.size} more, and 8192 may be`);
 });

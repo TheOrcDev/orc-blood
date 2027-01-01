@@ -169,3 +169,12 @@ test "checkpoints: a place outside reach or a stage above most_stage is false" {
     assert !copy.load("cp", saved, 50.0, 4) && copy == before
     assert copy.load("cp", saved, 50.0, 5) && copy == c
 }
+
+test "checkpoints: an empty row cannot clear progress" {
+    let c = checkpoints(2)
+    assert c.reach(1, camp(4.0, 2))
+    let before = c.clone()
+    let text = written(checkpoints(1)).replace("cp.has 0\n", "cp.has \n")
+    let .Some(saved) = cp_saved(text) else { assert false ; return }
+    assert !c.load("cp", saved, 50.0, 9) && c == before
+}
