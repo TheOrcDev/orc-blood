@@ -148,7 +148,8 @@ fn lamp_passes<G: kit.Game, O: Others>(mut p: Painter, others: O, lamps: [Light]
             let (here, sways): (Vec<Caster>, bool) = ([], false)
             let mark = marked(MARK, [l.reach, l.clear])
             if cone { mark = marked(mark, [spot.way.x, spot.way.y, spot.way.z, narrow]) }
-            for c in casters { if view.sees(c.block) { here.push(c) ; mark = mark_both(mark, c.mark) ; if c.sways { sways = true } } }
+            // the same question as the view's, which would bring the camera's and the sun's into this loop: 1 KB in every game
+            for c in casters { if c.block.in_light(axes, l.at, l.reach, narrow) { here.push(c) ; mark = mark_both(mark, c.mark) ; if c.sways { sways = true } } }
             // 0 says that it has to be drawn
             if mark == 0 { mark = 1 }
             if !alive && !sways && p.lamp_maps.slots[s].drawn[side] == mark { continue }
