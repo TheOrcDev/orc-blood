@@ -474,10 +474,14 @@ priv fn Wreck.tips_to(w: Wreck, part: u32, way: Vec3) -> Vec3 {
 /// A shard in the frame gives way a little, and leans out of it.
 priv fn Wreck.slips(mut w: Wreck, thing: u32, q: u32) {
     let part = w.things[thing].shards[q].part
-    if w.things[thing].shards[q].gone || w.heap.moves(part) { return }
     let to = w.tips_to(part, Vec3 {})
     let (mid, way) = (w.heap.parts[part].mid, w.heap.parts[part].way)
     w.heap.lay(part, mid.plus(to.times(0.008)).minus(UP.times(0.010)), way.then(turn_about(UP.cross(to).unit_or(RIGHT), 0.07)).tidy())
+}
+/// It hangs in the frame, and its time to fall is set.
+priv fn Wreck.waits(w: Wreck, thing: u32, q: u32) -> bool {
+    for (k, _) in w.things[thing].drops { if k == q { return true } }
+    false
 }
 /// It has slipped and is about to fall.
 fn Wreck.slipping(w: Wreck, thing: u32, q: u32) -> bool {
@@ -505,19 +509,18 @@ priv fn Wreck.stars(mut w: Wreck, thing: u32, at: Vec3, joules: f32) -> (u32, f3
     let first = w.cut(thing).sets[w.things[thing].set ?? 0].bits.0
     // only what still hangs together with the struck piece: a shard that lies on the floor breaks by itself
     for q in w.group_of(thing, w.nearest(thing, at).to_u32()) { for j in w.things[thing].joins[q].clone() { if !w.things[thing].joints[j].open { w.things[thing].joints[j].open = true ; opened += 1 } } }
-    // one after the other, never two at once
+    // one after the other, never two at once: after another blow they fall behind those that wait already
     let next: u32 = WRECK_SLIPS + 6
+    for (_, after) in w.things[thing].drops { next = next.max(after + 9) }
     for q in 0..w.things[thing].shards.len() {
         if w.things[thing].shards[q].gone || !w.things[thing].holds[first.to_u64() + q] || w.heap.moves(w.things[thing].shards[q].part) { continue }
         let d = w.heap.parts[w.things[thing].shards[q].part].away(at)
         // near the blow nothing hangs on, however it is held
         if d < 0.05 + 0.004 * joules { w.things[thing].holds[first.to_u64() + q] = false ; opened += 1 ; continue }
-        if opened > 0 && rand.unit_f32() < 0.35 { w.things[thing].drops.push((q.to_u32(), next)) ; next += rand.range_f32(9.0, 34.0).to_u32() }
+        if opened > 0 && !w.waits(thing, q.to_u32()) && rand.unit_f32() < 0.35 { w.things[thing].drops.push((q.to_u32(), next)) ; next += rand.range_f32(9.0, 34.0).to_u32() }
     }
     (opened, hurt)
 }
-/// Stone and wood split: along a plane through the spot and along the blow, in wood along its grain as well. All joints between the two sides are paid
-/// together, or all are hurt alike: then a crack runs across, and the next blow finds it.
 /// What it takes to knock this piece out of the wood round it: `.None` when a blow of `joules` can't, or when it has wood on one side only and splits off.
 priv fn Wreck.through(w: Wreck, thing: u32, q: u32, grain: Vec3, side: Vec3, joules: f32) -> Option<f32> {
     let along = UP.dot(grain).abs() > 0.5
@@ -534,6 +537,8 @@ priv fn Wreck.through(w: Wreck, thing: u32, q: u32, grain: Vec3, side: Vec3, jou
     }
     if left && right && price > 0.0 && price <= joules { .Some(price) } else { .None }
 }
+/// Stone and wood split: along a plane through the spot and along the blow, in wood along its grain as well. All joints between the two sides are paid
+/// together, or all are hurt alike: then a crack runs across, and the next blow finds it.
 priv fn Wreck.splits(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32) -> (u32, f32) {
     let (stuff, from, left) = (w.cut(thing).stuff, w.nearest(thing, at), joules)
     let (opened, hurt) = (0u32, 0.0f32)
@@ -758,6 +763,10 @@ pub fn Wreck.step(mut w: Wreck) {
     for t in 0..w.things.len().to_u32() {
         if w.things[t].drops.is_empty() { continue }
         let first = w.cut(t).sets[w.things[t].set ?? 0].bits.0
+        // what another blow has knocked down in the meantime waits no longer
+        let hang: Vec<(u32, u32)> = []
+        for (q, after) in w.things[t].drops { let s = w.things[t].shards[q] ; if !s.gone && !w.heap.moves(s.part) { hang.push((q, after)) } }
+        w.things[t].drops = move hang
         let (later, due): (Vec<(u32, u32)>, bool) = ([], false)
         for (q, after) in w.things[t].drops.clone() {
             if after != WRECK_SLIPS + 1 { continue }

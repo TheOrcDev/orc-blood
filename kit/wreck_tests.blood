@@ -163,6 +163,32 @@ test "what the frame can't hold slips first, seen and heard, and then falls, one
     }
     assert w.things[t].drops.is_empty() && heard >= many.to_u32()
 }
+test "after several quick blows each shard waits once, falls once and is told once" {
+    let w = wreck(200)
+    let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let slipped: Vec<u32> = [0 for _ in w.things[t].shards]
+    for step in 0..400u32 {
+        if step < 120 && step % 20 == 0 { let _ = w.strike(vec3(-0.48 + 0.18 * (step / 20).to_f32(), 0.6, 0.0), HERE, 18.0) }
+        let hung = [!s.gone && !w.heap.moves(s.part) for s in w.things[t].shards]
+        let was = [w.slipping(t, q) for q in 0..hung.len().to_u32()]
+        w.step()
+        let fell: u32 = 0
+        let begins: u32 = 0
+        for q in 0..hung.len().to_u32() {
+            let times: u32 = 0
+            for (k, _) in w.things[t].drops { if k == q { times += 1 } }
+            assert times <= 1
+            // what has fallen waits no longer, and nothing slips that doesn't hang
+            if w.slipping(t, q) && !was[q] { begins += 1 ; slipped[q] += 1 ; assert hung[q] }
+            if hung[q] && was[q] && w.heap.moves(w.things[t].shards[q].part) { fell += 1 }
+        }
+        assert fell <= 1 && begins <= 1
+    }
+    assert w.things[t].drops.is_empty()
+    let many: u32 = 0
+    for k in slipped { assert k <= 1 ; many += k }
+    assert many > 2
+}
 test "a slipped shard is drawn where it slipped to, and its neighbours stay where they were" {
     let w = wreck(100)
     let k = w.kind(window(), .Own(5))
