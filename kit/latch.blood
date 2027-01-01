@@ -27,7 +27,7 @@ pub fn Latch.step(mut l: Latch, i: Input, action: u32) -> bool {
     if l.toggle != l.was_toggle { l.clear() }
     l.was_toggle = l.toggle
     if l.waits {
-        if i.holds(action) { return false }
+        if i.holds(action) && !i.pressed(action) { return false }
         l.waits = false
     }
     if l.toggle {
