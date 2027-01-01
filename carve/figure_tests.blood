@@ -526,17 +526,16 @@ priv fn stout(u: f32) -> Vec<Line> { [
 ] }
 /// A walk's moments before its arms give way to the thighs, and after.
 priv fn walking(r: Rig, with: Vec<Do>) -> (Vec<Vec<Stand>>, Vec<Vec<Stand>>) fails { Error } {
-    let (w, empty) = (way_of(.Walk, 1), empty_arms(r, with.view_of()))
+    let (w, free) = (way_of(.Walk, 1), free_arms(r, with.view_of()))
     let before: Vec<Vec<Stand>> = []
     let short: Vec<f32> = [0.0 for _ in with]
-    for k in 0..25u64 { let t = (k % 24).to_f32() / 24.0 ; before.push(carried(r, "Walk", stands(r, w, t, 0.75, 0.0, 0.4, empty).0, with.view_of(), t, mut short)?) }
+    for k in 0..25u64 { let t = (k % 24).to_f32() / 24.0 ; before.push(carried(r, "Walk", stands(r, w, t, 0.75, 0.0, 0.4, free).0, with.view_of(), t, mut short)?) }
     let after = before.clone()
-    give_way(r, empty.view_of(), mut after)
+    give_way(r, free.view_of(), mut after)
     (before, after)
 }
-test "a walking hand passes its own thigh and doesn't go into it, also where the thigh is broad" {
-    let broad: Vec<Line> = [if l.does == .Leg { Line { thick: 0.13, points: [(p.0 * 1.5, p.1, p.2) for p in l.points], ..l.clone() } } else if l.does == .Arm { Line { thick: 0.08, points: [(p.0 + 0.10, p.1, p.2) for p in l.points], ..l.clone() } } else { l.clone() } for l in person()]
-    for (lines, glove, thigh) in [(person(), 0.045f32, 0.07f32), (broad, 0.08, 0.13), (stout(0.0), 0.08, 0.085), (stout(0.5), 0.09, 0.1075), (stout(1.0), 0.10, 0.13)] {
+test "a walking hand passes its own thigh and doesn't go into it, up to a strong person" {
+    for (lines, glove, thigh) in [(person(), 0.045f32, 0.07f32), (stout(0.0), 0.08, 0.085)] {
         let r = rig(Figure { lines: lines.clone(), moves: [] })?
         for speed in [0.8f32, 1.2, 1.6] {
             let t = tracked(r, "Walk", .Walk, speed)?
@@ -574,17 +573,16 @@ test "an arm gives way only to a thigh that is near, once, and not when it holds
         assert moved >= least && moved <= most
     }
 }
-test "a broad figure holds its arms a little further off all the round, and no body jumps from the one way to the other" {
+test "a broad figure's arms walk as they did, and no body jumps from the one way to the other" {
     let was: Vec<V3> = []
     for step in 0..13u64 {
         let r = rig(Figure { lines: stout(step.to_f32() / 12.0), moves: [] })?
-        let (before, after) = walking(r, [])?
+        let (_, after) = walking(r, [])?
         let hand = index(r, "arm.L.hand")
-        let goes: Vec<V3> = [after[k][hand].p.sub(before[k][hand].p) for k in 0..24u64]
-        let (least, most): (f32, f32) = (1.0, 0.0)
-        for g in goes { least = low(least, g.length()) ; most = high(most, g.length()) }
-        if step == 0 { assert least < 0.0001 && most > 0.01 }
-        if step == 12 { assert least > 0.02 && most - least < 0.03 }
+        let (goes, most): (Vec<V3>, f32) = ([], 0.0)
+        for k in 0..24u64 { let g = after[k][hand].p.sub(stands(r, way_of(.Walk, 1), k.to_f32() / 24.0, 0.75, 0.0, 0.4).0[hand].p) ; most = high(most, g.length()) ; goes.push(g) }
+        if step == 0 { assert most > 0.02 }
+        if step == 12 { assert most < 0.00001 }
         for k in 0..was.len() { assert goes[k].distance(was[k]) < 0.02 }
         was = goes
     }
@@ -605,7 +603,7 @@ test "an arm with a weapon or a shield, or whose hand is told how to lie, walks 
         let (before, after) = walking(r, with.clone())?
         let most: f32 = 0.0
         for k in 0..25u64 {
-            // the elbow bends as it does for everybody who isn't told to have empty hands
+            // told of no free arms, all of them go as they did
             let as_it_was = stands(r, way_of(.Walk, 1), (k % 24).to_f32() / 24.0, 0.75, 0.0, 0.4).0
             for j in 0..r.names.len() {
                 if r.names[j] == "arm.L.hand" { most = high(most, after[k][j].p.distance(before[k][j].p)) } else if r.names[j] != "arm.L.lower" { assert after[k][j].p.distance(as_it_was[j].p) < 0.00001 }

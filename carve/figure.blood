@@ -259,10 +259,10 @@ priv fn trunk_of(g: Gait, pace: f32, braced: bool) -> Trunk {
 /// `out`: how far the elbow stands off. `glide`: how far the shoulder goes ahead and back on the chest, against the length of its collarbone.
 @derive(Copy)
 priv struct Arms { swing: (f32, f32), at: f32, bend: (f32, f32), folds: f32, inward: (f32, f32), out: f32, glide: f32 }
-/// `empty`: nothing is in the hand, and it hangs by itself. Then the elbow bends less and follows the arm a little later.
-priv fn arms_of(g: Gait, pace: f32, empty: bool) -> Arms {
+/// `free`: see `free_arms`. The elbow of a free arm bends less and follows the arm a little later.
+priv fn arms_of(g: Gait, pace: f32, free: f32) -> Arms {
     // measured on people: an arm goes further back than ahead, and the hand is furthest ahead just before the other foot comes down
-    if g == .Walk { let k = held(pace / 0.374, 0.4, 1.5) ; return Arms { swing: (-0.04, 0.32 * k), at: 0.427, bend: if empty { (0.36 + 0.15 * low(k, 1.2), 0.16 * low(k, 1.2)) } else { (0.45 + 0.19 * low(k, 1.2), 0.21 * low(k, 1.2)) }, folds: if empty { 0.465 } else { 0.435 }, inward: (0.20, 0.12), out: 0.13, glide: 0.04 } }
+    if g == .Walk { let (k, kept) = (held(pace / 0.374, 0.4, 1.5), 1.0 - free) ; return Arms { swing: (-0.04, 0.32 * k), at: 0.427, bend: ((0.45 + 0.19 * low(k, 1.2)) * kept + (0.36 + 0.15 * low(k, 1.2)) * free, 0.21 * low(k, 1.2) * kept + 0.16 * low(k, 1.2) * free), folds: 0.435 * kept + 0.465 * free, inward: (0.20, 0.12), out: 0.13, glide: 0.04 } }
     let k = held(pace / 1.22, 0.5, 1.15)
     Arms { swing: (-0.30 * k, 0.58 * k), at: 0.418, bend: (1.62, 0.30), folds: 0.385, inward: (0.04, 0.11), out: 0.26, glide: 0.088 }
 }
@@ -420,8 +420,8 @@ priv fn bent(rest: [V3], top: V3, end: V3, more: f32, flat: bool) -> (V3, V3, f3
     (knee, heel, high(off, high(far - (a + b), (a - b).abs() - far)))
 }
 
-/// Every joint in the world at the moment `t` of a round, and by how much the worst leg is too short. `sink`: how much lower than at rest the body goes. `empty`: see `empty_arms`.
-priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32, empty: Vec<bool> = []) -> (Vec<Stand>, f32) {
+/// Every joint in the world at the moment `t` of a round, and by how much the worst leg is too short. `sink`: how much lower than at rest the body goes. `free`: see `free_arms`.
+priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32, free: Vec<f32> = []) -> (Vec<Stand>, f32) {
     let h = r.tall
     let two = r.upright && r.pairs == 1
     let animal = row_of(w.like, w.gait)
@@ -502,7 +502,7 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32, empty:
             .Swim => { swim_row(row, hung, w.gait, t, stride, true, mut all) }
             .Arm => {
                 if two {
-                    let (m, side, now) = (arms_of(w.gait, pace, first + 2 < empty.len() && empty[first + 2]), if row.line[0].x < 0.0 { -1.0f32 } else { 1.0f32 }, if row.line[0].x < 0.0 { t - 0.5 } else { t })
+                    let (m, side, now) = (arms_of(w.gait, pace, if first + 2 < free.len() { free[first + 2] } else { 0.0 }), if row.line[0].x < 0.0 { -1.0f32 } else { 1.0f32 }, if row.line[0].x < 0.0 { t - 0.5 } else { t })
                     let ahead = swung((1.0, m.at), now)
                     let bend = m.bend.0 + swung((m.bend.1, m.folds), now)
                     // the whole arm turns about its own length, so the bent forearm goes across the body in front and away from it behind
@@ -617,9 +617,9 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     // the last moment is the first again
     let all: Vec<Vec<Stand>> = []
     let short: Vec<f32> = [0.0 for _ in with]
-    let empty = empty_arms(r, with.view_of())
-    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace, empty) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps, mut short)?) }
-    if gait == .Walk { give_way(r, empty.view_of(), mut all) }
+    let loose = free_arms(r, with.view_of())
+    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace, loose) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps, mut short)?) }
+    if gait == .Walk { give_way(r, loose.view_of(), mut all) }
     let free: Vec<Vec<bool>> = [[!with.any { d => d is .Hold(limb, _, _) && limb == l.name } for _ in 0..moments] for l in r.rows]
     hands_trail(r, loose_hands(r, with.view_of()).view_of(), free.view_of(), true, mut all)
     enough(r, name, with.view_of(), short.view_of())?
@@ -644,76 +644,49 @@ priv fn given(r: Rig, row: Row, all: [Stand], gives: f32) -> (Turn, Turn) {
     let whole = spun(all[row.on].q.of(at3(0.0, 0.0, 1.0)), side * 0.15 * gives).after(spun(along, -side * gives))
     (whole, spun(whole.of(along.cross(unit_or(wrist.sub(elbow), along))), 0.3 * gives))
 }
-/// The room from forearm and hand to a thigh, with elbow and wrist there; below 0 they are in it.
-priv fn room_to(r: Rig, row: Row, leg: Row, all: [Stand], elbow: V3, wrist: V3) -> f32 {
-    // the hand counts as straight on from the forearm: turned about its own length it must not move the wrist
-    let long = if row.line.len() > 3 { 1.0 + row.line[3].distance(row.line[2]) / row.line[2].distance(row.line[1]) } else { 1.0 }
-    limbs_near(elbow, elbow.add(wrist.sub(elbow).mul(long)), all[leg.first].p, all[leg.first + 1].p) - r.bones[leg.first].r - r.bones[row.first].r
-}
-/// That room once the arm has given way by `gives`.
+/// The room from forearm and hand to a thigh once the arm has given way by `gives`; below 0 they are in it.
 priv fn room_given(r: Rig, row: Row, leg: Row, all: [Stand], gives: f32) -> f32 {
     let (whole, fore) = given(r, row, all, gives)
     let (top, at) = (all[row.first].p, all[row.first + 1].p)
     let elbow = top.add(whole.of(at.sub(top)))
-    room_to(r, row, leg, all, elbow, elbow.add(fore.of(whole.of(all[row.first + 2].p.sub(at)))))
+    // the hand counts as straight on from the forearm: turned about its own length it must not move the wrist
+    let long = if row.line.len() > 3 { 1.0 + row.line[3].distance(row.line[2]) / row.line[2].distance(row.line[1]) } else { 1.0 }
+    let end = elbow.add(fore.of(whole.of(all[row.first + 2].p.sub(at))).mul(long))
+    limbs_near(elbow, end, all[leg.first].p, all[leg.first + 1].p) - r.bones[leg.first].r - r.bones[row.first].r
 }
-/// An arm held `by` radians further off to its side, whether it is ahead or behind just then.
-priv fn held_off(row: Row, all: [Stand], by: f32) -> Turn {
-    let along = all[row.first + 1].p.sub(all[row.first].p)
-    spun(unit_or(along.cross(all[row.on].q.of(at3(if row.line[0].x < 0.0 { -1.0 } else { 1.0 }, 0.0, 0.0))), at3(0.0, 0.0, 0.0)), by)
-}
-/// How broad a figure is where its arms go by: 0 up to a strong person, 1 where arm and thigh together are thicker than a quarter of the height of its hips.
-priv fn broad(r: Rig, row: Row, leg: Row) -> f32 { ramp(0.205, 0.265, (r.bones[leg.first].r + r.bones[row.first].r) / r.tall) }
-/// How many radians further off an arm has to be held all the round, so that it passes the thigh without giving way.
-priv fn steadily(r: Rig, row: Row, leg: Row, moments: [Vec<Stand>]) -> f32 {
-    let (by, most) = (0.0f32, 0.31f32)
-    for _ in 0..12u64 {
-        let half = 0.5 * (by + most)
-        let least: f32 = 1.0e9
-        for all in moments {
-            let (off, top) = (held_off(row, all.view_of(), half), all[row.first].p)
-            least = low(least, room_to(r, row, leg, all.view_of(), top.add(off.of(all[row.first + 1].p.sub(top))), top.add(off.of(all[row.first + 2].p.sub(top)))))
-        }
-        if least < ROOM * r.tall { by = half } else { most = half }
-    }
-    if most < 0.0002 { 0.0 } else { by }
-}
-/// The room that an arm wants beside a thigh, for the skin may lie a little further out than `thick` says, and how softly it comes to that. Both against the height of the hips.
-priv const ROOM: f32 = 0.022
-priv const SOFT: f32 = 0.010
-/// The arms of who goes on two legs that carry nothing and hang by themselves, each told of at its hand: no line hangs on them, they hold nothing and nothing holds on to them, and no key turns the hand.
-/// The others stay as they are, for a long blade would swing far aside with them.
-priv fn empty_arms(r: Rig, with: [Do]) -> Vec<bool> {
-    let empty = loose_hands(r, with)
+/// How free the arms of who walks on two legs are, each told of at its hand. 0: it stays as it is. So does one that carries something, for a long blade would swing far aside with it: a line hangs on it,
+/// it holds something or is held on to, or a key turns the hand. And so does a broad figure's, where arm and thigh together are thicker than a quarter of the height of its hips: it would have to
+/// go so far out that it looks worse than a hand at the thigh. 1: up to a strong person. In between some of both, so that no body jumps from the one to the other.
+priv fn free_arms(r: Rig, with: [Do]) -> Vec<f32> {
+    let (loose, free): (Vec<bool>, Vec<f32>) = (loose_hands(r, with), [0.0 for _ in 0..r.bones.len()])
     for row in r.rows {
-        if row.does != .Arm { continue }
-        for l in r.rows { if hangs(r, l.on, row.first) { empty[row.first + 2] = false } }
+        if row.does != .Arm || !loose[row.first + 2] { continue }
+        let busy = false
+        for l in r.rows { if hangs(r, l.on, row.first) { busy = true } }
         for d in with { if d is .Hold(limb, joint, _) {
-            if limb == row.name { empty[row.first + 2] = false }
-            for j in 0..r.names.len() { if r.names[j] == joint && hangs(r, j, row.first) { empty[row.first + 2] = false } }
+            if limb == row.name { busy = true }
+            for j in 0..r.names.len() { if r.names[j] == joint && hangs(r, j, row.first) { busy = true } }
         } }
+        if busy { continue }
+        for l in r.rows { if l.does == .Leg && l.side * row.side > 0.0 { free[row.first + 2] = 1.0 - ramp(0.205, 0.265, (r.bones[l.first].r + r.bones[row.first].r) / r.tall) } }
     }
-    empty
+    free
 }
-/// Walking, an empty arm passes the thigh of its side and doesn't go into it. A broad figure holds it a little further off all the round. A slim one's gives way: only in the moments in which forearm
-/// or hand would come into the thigh, only as far as it has to, and softly. In between it's some of both, so no body jumps from the one to the other.
-/// It looks at the moments as they are, with whatever the figure turns by itself, so who holds the arms further out keeps them so.
-priv fn give_way(r: Rig, empty: [bool], mut moments: Vec<Vec<Stand>>) {
+/// Walking, a free arm gives way to the thigh of its side: only in the moments in which forearm or hand would come into it, only as far as it has to, and softly.
+/// It looks at each moment as it is, with whatever the figure turns by itself, so who holds the arms further out keeps them so.
+priv fn give_way(r: Rig, free: [f32], mut moments: Vec<Vec<Stand>>) {
     for row in r.rows {
-        if row.does != .Arm || !empty[row.first + 2] { continue }
+        if row.does != .Arm || free[row.first + 2] <= 0.0 { continue }
         for l in r.rows {
             if l.does != .Leg || l.side * row.side <= 0.0 { continue }
-            let much = broad(r, row, l)
-            let by = if much > 0.0 { much * steadily(r, row, l, moments.view_of()) } else { 0.0 }
             for k in 0..moments.len() {
-                if by > 0.0 { let off = held_off(row, moments[k].view_of(), by) ; turn_arm(r, row, off, Turn {}, mut moments[k]) }
                 // the skin may lie a little further out than `thick` says
-                let (is, wants, soft) = (room_given(r, row, l, moments[k].view_of(), 0.0), ROOM * r.tall, SOFT * r.tall)
+                let (is, wants, soft) = (room_given(r, row, l, moments[k].view_of(), 0.0), 0.022 * r.tall, 0.010 * r.tall)
                 if is > wants + 6.0 * soft { continue }
                 let goal = is + soft * std.f32.ln(1.0 + std.f32.exp((wants - is) / soft))
                 let (gives, most) = (0.0f32, 0.8f32)
                 for _ in 0..14u64 { let half = 0.5 * (gives + most) ; if room_given(r, row, l, moments[k].view_of(), half) < goal { gives = half } else { most = half } }
-                let (whole, fore) = given(r, row, moments[k].view_of(), gives)
+                let (whole, fore) = given(r, row, moments[k].view_of(), gives * free[row.first + 2])
                 turn_arm(r, row, whole, fore, mut moments[k])
             }
         }
