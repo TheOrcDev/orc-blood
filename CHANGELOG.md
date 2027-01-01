@@ -12,10 +12,15 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `Thing.refract` bends the view through glass. `Picture.warp` adds a magnifying lens or shimmering hot air. Both are for a game that says `fn refracts() -> bool { true }`.
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
+- `orc open --window` opens the game in a Chrome window of its own, for when it can't start in your browser: WebGPU is switched on there also where Chrome holds it back, as it often does on Linux. It has its own profile, reaches nothing but this computer, and your browser stays as it is. When a game can't start, `orc open` says why and offers it.
+- Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
 
 ### Mended
 
-- Empty-hand walk and run on two legs swing the upper arms further, so they no longer hang when the same-side leg steps ahead, and the chest rolls a little more against the hips.
+- A game no longer gives up when the browser has no graphics card for a moment, as after a crash. The page asks again for about five seconds, says which of three things it found (the browser keeps the card to itself, draws without it, or finds none) and what helps, has a button, and tries once more by itself after two minutes. When the browser then draws the game in software only, a line over the game says why it is slow. A game that is already online gets this with its next `orc publish`.
+- Empty-hand walk and run on two legs swing the upper arms further, so they no longer hang when the same-side leg steps ahead. The chest of every two-legged figure rolls a little more against the hips, also when it holds something. A figure that you made before moves as it did until you run `orc make` or `orc move` for it again.
+- Small files that an orc left beside Blood's cache when it was killed while writing them are cleared away by the next tidying.
+- `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter. Noon with the usual `peak` looks the same; where the sun stays lower, a cloudy noon is darker now. A game without `cloudy` looks as before.
 
 ## 0.11.1 (2026-12-31)
 

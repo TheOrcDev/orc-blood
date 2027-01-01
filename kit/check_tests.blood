@@ -336,6 +336,19 @@ impl Game for Silent {
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
 }
+/// The only glass is in somebody's hand.
+struct Reading {}
+impl Game for Reading {
+    fn about() -> About { about("reading") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn figures() -> Vec<str> { ["fox.glb"] }
+    fn start(seed: u64, level: u32) -> Self { Reading {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) { p.held(actor("fox.glb", 1.0, UP), "hand.R", Thing { shape: .Ball, at: UP, refract: 0.5 }) }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
 /// Something burns, and nobody has said that anything may.
 struct Burning {}
 impl Game for Burning {
@@ -374,6 +387,8 @@ test "a part that the game doesn't say it uses is left out and told, and stays w
     assert p.things.len() == 1 && !p.things[0].harm.shows() && p.things[0].refract == 0.0
     let r = run<Burning>(1, 1)
     assert !r.picture(1.0).things[0].harm.shows() && r.problem().contains("fn harms() -> bool { true }")
+    let r = run<Reading>(1, 1)
+    assert r.picture(1.0).held[0].thing.refract == 0.0 && r.problem().contains("fn refracts() -> bool { true }")
     let r = run<Saying>(1, 1)
     let p = r.picture(1.0)
     assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.things[0].refract == 0.5
