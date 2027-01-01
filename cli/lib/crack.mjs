@@ -9,9 +9,9 @@ import { options, stopped, tell } from './say.mjs';
 export const KINDS = {
   // kg a cubic metre; what its inside looks like. The words `stone` and `wood` in a name give the kit's own pattern
   clay: { dense: 1900, pieces: 26, inside: { name: 'clay inside', color: [0.30, 0.15, 0.09], rough: 0.95 } },
-  stone: { dense: 2600, pieces: 22, inside: { name: 'broken stone', color: [0.30, 0.29, 0.27], rough: 0.95 } },
+  stone: { dense: 2600, pieces: 22, inside: { name: 'broken stone', color: [0.36, 0.33, 0.28], rough: 0.95 } },
   wood: { dense: 600, pieces: 28, inside: { name: 'split wood', color: [0.52, 0.34, 0.18], rough: 0.9 } },
-  glass: { dense: 2500, pieces: 40, inside: { name: 'glass edge', color: [0.35, 0.62, 0.55], rough: 0.1 } },
+  glass: { dense: 2500, pieces: 40, inside: { name: 'glass edge', color: [0.60, 0.85, 0.78], rough: 0.1 } },
 };
 const LIMITS = { triangles: 60000, pieces: 60 };
 // so many real corners of each piece stand in the rules: WRECK_CORNERS in kit/wreck.blood
@@ -24,6 +24,26 @@ const mixed = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 // one by one, for a list of 100,000 is too long for one call of Math.min
 const lowest = (l) => l.reduce((a, b) => Math.min(a, b), Infinity), highest = (l) => l.reduce((a, b) => Math.max(a, b), -Infinity);
 export const dice = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+/** From -1 to 1, by chance, the same for the same three whole numbers. */
+function wavyAt([x, y, z], own) { let h = Math.imul(x, 0x2c1b3c6d) ^ Math.imul(y, 0x297a2d39) ^ Math.imul(z + own * 101, 0x1b56c4e9); h = Math.imul(h ^ (h >>> 15), 0x35a7bd43); h ^= h >>> 13; return (h & 0xffff) / 32767.5 - 1; }
+/** From -1 to 1, smooth, and a little over one wave for each whole step of a place. */
+function wavy(p, own = 0) {
+  const c = p.map(Math.floor), f = p.map((x, k) => { const d = x - c[k]; return d * d * (3 - 2 * d); });
+  let all = 0;
+  for (let i = 0; i < 8; i++) { const o = [i & 1, (i >> 1) & 1, i >> 2]; all += o.reduce((s, x, k) => s * (x ? f[k] : 1 - f[k]), 1) * wavyAt([c[0] + o[0], c[1] + o[1], c[2] + o[2]], own); }
+  return all;
+}
+
+/** How high a broken stone stands at a place, from -1 to 1 or so: small flat bits, each tilted its own way, with an edge where two meet. */
+function ledges(p, own) {
+  const c = p.map(Math.floor), chance = (q, k) => wavyAt(q, own * 8 + k);
+  let best = Infinity, high = 0;
+  for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) {
+    const q = [c[0] + x, c[1] + y, c[2] + z], d = q.map((e, k) => p[k] - e - 0.5 - 0.42 * chance(q, k)), far = dot(d, d);
+    if (far < best) { best = far; high = 0.45 * chance(q, 3) + 1.3 * (d[0] * chance(q, 4) + d[1] * chance(q, 5) + d[2] * chance(q, 6)); }
+  }
+  return high;
+}
 
 // ---- reading: every triangle where its node puts it. at: the places, joined where they are the same. A triangle: { v: three of them, n, uv, m: material, cut: -1 }
 const times = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
@@ -107,6 +127,37 @@ function plump(tris, flat) {
     tris[i] = [c, a, d]; tris[j] = [d, b, c];
     place(tris[i], i); place(tris[j], j);
     left.push([a, d], [d, b], [b, c], [c, a]);
+  }
+  return tris;
+}
+/** After `plump`, which sees wood with its grain shortened: there a hair along a rim may look well shaped. This one goes by what a triangle is in metres. An edge is turned only when the
+ *  thinner one of its two triangles gets thicker by it, so it comes to an end; and the thinnest goes first, by its place, so both sides of a crack do the same. */
+function thicker(tris, flat, at, thin) {
+  const over = new Map(), name = (a, b) => `${a},${b}`, place = (t, i) => { for (let k = 0; k < 3; k++) over.set(name(t[k], t[(k + 1) % 3]), i); };
+  const high = ([a, b, c]) => { const [u, v, w] = [sub(at[b], at[a]), sub(at[c], at[b]), sub(at[a], at[c])]; return len(cross(u, v)) / (Math.max(len(u), len(v), len(w)) || 1); };
+  const spot = (t) => t.map((i) => at[i].map((x) => Math.round(x * 1e6)).join()).sort().join(' ');
+  tris.forEach(place);
+  for (let turn = 0, more = true; more && turn < 30; turn++) {
+    more = false;
+    const list = tris.map((t, i) => ({ i, t, h: Math.round(high(t) * 1e8) })).filter((x) => x.h < thin * 1e8).map((x) => ({ ...x, s: spot(x.t) })).sort((x, y) => x.h - y.h || (x.s < y.s ? -1 : x.s > y.s ? 1 : 0));
+    for (const { i, t } of list) {
+      if (tris[i] !== t) continue;
+      let best = null;
+      for (let k = 0; k < 3; k++) {
+        const [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]], j = over.get(name(b, a));
+        if (j === undefined || j === i) continue;
+        const d = tris[j].find((x) => x !== a && x !== b), [A, B, C, D] = [a, b, c, d].map(flat);
+        if (c === d || over.has(name(c, d)) || over.has(name(d, c)) || !(side2(C, A, D) > 0 && side2(D, B, C) > 0)) continue;
+        const now = Math.min(high(t), high(tris[j])), then = Math.min(high([c, a, d]), high([d, b, c]));
+        if (then > now * 1.01 + 1e-9 && then > (best?.then ?? 0)) best = { a, b, c, d, j, then };
+      }
+      if (!best) continue;
+      const { a, b, c, d, j } = best;
+      over.delete(name(a, b)); over.delete(name(b, a));
+      tris[i] = [c, a, d]; tris[j] = [d, b, c];
+      place(tris[i], i); place(tris[j], j);
+      more = true;
+    }
   }
   return tris;
 }
@@ -261,9 +312,13 @@ function solidPieces(net, { as, pieces: many, grain, seed }) {
   const waves = bends ? Array.from({ length: 5 }, () => { const k = [0, 1, 2].map(() => (r() - 0.5) * 22 / net.size); return { k, f: r() * 6.283, way: [0, 1, 2].map(() => (r() - 0.5) * 0.5 / (len(k) * 5 || 1) * (as === 'wood' ? 0.25 : 1)) }; }) : [];
   // along the grain everything is squeezed, so pieces come out long; cut there, and measured here
   const bent = (p) => { const o = [0, 0, 0]; for (const w of waves) { const h = Math.sin(dot(p, w.k) + w.f); for (let k = 0; k < 3; k++) o[k] += w.way[k] * h; } return o; }, squeezed = as === 'wood' ? Math.max(3, spread[axis] / Math.max(...spread.filter((_, k) => k !== axis)) * 5) : 1;
-  const straight = (p) => { const o = bent(p).map((x, k) => x + p[k]); o[axis] /= squeezed; return o; };
+  // stone breaks in a rough line, too. Each of the three numbers of a place is shifted by where it lies by the other two, one after the other: so the way back is exact
+  const jag = (o, k) => { const a = o.map((x, e) => (e === k ? 0 : x / net.size)); return net.size * (0.011 * wavy(a.map((x) => x / 0.075), 11 + k) + 0.006 * wavy(a.map((x) => x / 0.032), 14 + k)); };
+  // wood tears: fibre beside fibre it gives way at another height. That only shifts a place along the grain, by where it is across it, so the way back is exact
+  const teeth = Math.min(0.035, spread[axis] * 0.021), torn = (o) => { if (as !== 'wood') return 0; const a = o.map((x, k) => (k === axis ? 0 : x)); return teeth * (0.75 * wavy(a.map((x) => x / 0.034), 1) + 0.45 * wavy(a.map((x) => x / 0.092), 2)); };
+  const straight = (p) => { const o = bent(p).map((x, k) => x + p[k]); if (as === 'stone') for (let k = 0; k < 3; k++) o[k] += jag(o, k); o[axis] = (o[axis] + torn(o)) / squeezed; return o; };
   // the way back to the real place: what the waves add is small and gentle, so taking it off again and again closes in on it
-  const back = (q) => { const o = [...q]; o[axis] *= squeezed; let p = o; for (let i = 0; i < 40; i++) p = sub(o, bent(p)); return p; };
+  const back = (q) => { const o = [...q]; o[axis] = o[axis] * squeezed - torn(o); if (as === 'stone') for (let k = 2; k >= 0; k--) o[k] -= jag(o, k); let p = o; for (let i = 0; i < 40; i++) p = sub(o, bent(p)); return p; };
   const order = [0, 1, 2].sort((a, b) => spread[a] - spread[b]), flat = spread[order[0]] < 0.2 * spread[order[1]] ? { axis: order[0], mid: (net.lo[order[0]] + net.hi[order[0]]) / 2 } : null;
   const q = net.at.map(straight), seeds = seedsOf(q, net.tris, many, r, as === 'stone', flat), cells = [], solids = solidsOf(net);
   for (let i = 0; i < seeds.length; i++) for (const [solid, own] of solids.entries()) {
@@ -279,11 +334,11 @@ function solidPieces(net, { as, pieces: many, grain, seed }) {
     }
     for (const tris of piece.tris.length ? apart(piece.tris) : []) cells.push({ cell: i, solid, at: piece.at, q: piece.q, tris });
   }
-  return meeting(cells, net.size, back);
+  return meeting(cells, net, back).map((c) => ({ ...c, back, axis, squeezed, least: net.lo, most: net.hi }));
 }
 /** Neighbours get the same corners. Each piece came to its places by its own way: where a cut is bent they differ by up to a tenth of a millimetre, and often one has a
  *  corner where the other's edge runs on. Both are pinholes between pieces that still sit together. In `q`, where every cut is straight, they do agree: so that decides. */
-function meeting(cells, size, back) {
+function meeting(cells, { size, lo: least, hi: most }, back) {
   const close = size * 1e-7, wide = size / 32, spots = [], fine = new Map(), coarse = new Map(), into = (map, k, i) => { const l = map.get(k); if (l) l.push(i); else map.set(k, [i]); };
   const spotOf = (q, at, solid) => {
     const c = q.map((x) => Math.round(x / close / 4));
@@ -365,7 +420,7 @@ function meeting(cells, size, back) {
     if (l.at(-1) === x) continue;
     // one gentle wave from end to end: until here each corner was bent by the way on which its piece came to it, and they jumped by millimetres from one to the next
     const [from, to] = [x, l.at(-1)], way = sub(spots[to].q, spots[from].q), wave = l.map((e) => back(spots[e].q)), [a, b] = [sub(at[from], wave[0]), sub(at[to], wave.at(-1))];
-    for (let k = 1; k < l.length - 1; k++) at[l[k]] = [0, 1, 2].map((e) => wave[k][e] + mixed(a, b, dot(sub(spots[l[k]].q, spots[from].q), way) / dot(way, way))[e]);
+    for (let k = 1; k < l.length - 1; k++) at[l[k]] = [0, 1, 2].map((e) => Math.min(most[e], Math.max(least[e], wave[k][e] + mixed(a, b, dot(sub(spots[l[k]].q, spots[from].q), way) / dot(way, way))[e])));
     thin(l, 0, l.length - 1);
   }
   for (const c of cells) {
@@ -383,12 +438,82 @@ function meeting(cells, size, back) {
     }
     c.tris = kept;
     c.at = at;
-    delete c.q;
+    c.q = (i) => spots[i].q;
     delete c.faces;
   }
   return cells.filter((c) => c.tris.length);
 }
+/** Lit as it is: where the surface bends by more than `least` (a cosine) there is an edge, and elsewhere none. What is thinner than `thin` has no light of its own: it would be a
+ *  single bright pixel in the rim. */
+function edged(list, at, least, thin) {
+  const flats = list.map(({ v: [x, y, z] }) => cross(sub(at[y], at[x]), sub(at[z], at[x]))), ways = flats.map((n) => (len(n) > 0 ? unit(n) : null)), round = new Map();
+  list.forEach((t, i) => { for (const x of t.v) { if (!round.has(x)) round.set(x, []); round.get(x).push(i); } });
+  const own = list.map(({ v: [x, y, z] }, i) => ways[i] && len(flats[i]) / Math.max(len(sub(at[y], at[x])), len(sub(at[z], at[y])), len(sub(at[x], at[z]))) > thin);
+  const lit = (i) => list[i].v.map((x) => unit(round.get(x).reduce((s, k) => (ways[k] && dot(ways[k], ways[i]) > least ? s.map((e, q) => e + flats[k][q]) : s), [0, 0, 0])));
+  return list.map((t, i) => (own[i] ? { ...t, n: lit(i) } : t));
+}
+/** How far apart the corners of the broken faces are: as fine as it takes, but never so many that the file grows out of hand. */
+function fineness(parts, as, size) {
+  let all = 0;
+  for (const c of parts) for (const { v: [x, y, z], cut } of c.tris) if (cut >= 0) all += len(cross(sub(c.at[y], c.at[x]), sub(c.at[z], c.at[x]))) / 2;
+  return as === 'wood' ? Math.max(0.006, size / 330, Math.sqrt(all / 0.433 / 8 / 3500)) : Math.max(size / 40, Math.sqrt(all / 0.433 / 8500));
+}
+/** The broken faces of a piece as they are seen: with the relief of broken stone or torn wood, and smooth ones nowhere. Their rims stay, so nothing opens; and both pieces beside a
+ *  crack work it out from the same places, so they still fit. Only for the picture: what a piece weighs, what it lies on and what holds it is worked out before. */
+function rough(c, as, size, wide) {
+  const at = [...c.at], qOf = new Map(), q0 = c.q, faces = new Map(), out = c.tris.filter((t) => !(t.cut >= 0)), wood = as === 'wood';
+  // Wood is laid out as it really is across the grain, and only along it without its teeth. In the bent space of the cut a rim that lies in the skin would be an arc, and a filling
+  // from corner to corner of an arc is a sliver that lies in the skin
+  const laid = (q, real) => (wood ? q.map((x, k) => (k === c.axis ? x : real[k])) : q);
+  const metres = (q) => q.map((x, k) => (k === c.axis ? x * c.squeezed : x)), known = new Map(), qAt = (i) => qOf.get(i) ?? q0(i), here = (i) => { let m = known.get(i); if (!m) { m = laid(metres(qAt(i)), c.at[i]); known.set(i, m); } return m; };
+  for (const t of c.tris) if (t.cut >= 0) { if (!faces.has(t.cut)) faces.set(t.cut, []); faces.get(t.cut).push(t.v); }
+  for (const [cut, list] of faces) {
+    let up = [0, 0, 0];
+    for (const [x, y, z] of list) { const n = cross(sub(here(y), here(x)), sub(here(z), here(x))); up = up.map((e, k) => e + n[k]); }
+    if (!(len(up) > 0)) { out.push(...brokenFace(list, at, cut)); continue; }
+    up = unit(up);
+    // from both sides the same way up
+    const turned = up[[0, 1, 2].sort((a, b) => Math.abs(up[b]) - Math.abs(up[a]) || a - b)[0]] < 0, way = turned ? up.map((x) => -x) : up;
+    const along = [0, 1, 2].map((k) => (k === c.axis ? 1 : 0) - way[c.axis] * way[k]), split = wood && len(along) > 0.5;
+    const u = split ? unit(along) : unit(cross(Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], way)), w = cross(way, u);
+    // so far apart are its new corners; along the fibres eight times as far
+    const long = split ? 8 : 1, places = new Map(), flat = (i) => { let p = places.get(i); if (!p) { p = [dot(here(i), u) / long, dot(here(i), w)]; places.set(i, p); } return p; };
+    // how far a corner of the rim lies from where its cut would have it: nothing at a new one
+    const offs = new Map(), offOf = (i) => { if (qOf.has(i)) return [0, 0, 0]; let o = offs.get(i); if (!o) { o = sub(at[i], c.back(q0(i))); offs.set(i, o); } return o; };
+    let tris = list.map((v) => (turned ? [v[0], v[2], v[1]] : [...v]));
+    const ways = new Map();
+    for (const v of tris) for (let k = 0; k < 3; k++) { const [a, b] = [v[k], v[(k + 1) % 3]], e = a < b ? `${a},${b}` : `${b},${a}`; ways.set(e, (ways.get(e) ?? 0) + 1); }
+    const rim = [...ways].filter(([, many]) => many === 1).map(([e]) => e.split(',').map((x) => flat(Number(x))));
+    const fromRim = (p) => { let near = Infinity; for (const [a, b] of rim) { const d = [b[0] - a[0], b[1] - a[1]], l = d[0] * d[0] + d[1] * d[1], s = l > 0 ? Math.min(1, Math.max(0, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l)) : 0; near = Math.min(near, Math.hypot(p[0] - a[0] - d[0] * s, p[1] - a[1] - d[1] * s)); } return near; };
+    const all = [...new Set(tris.flat())].map(flat), lo = [0, 1].map((k) => lowest(all.map((p) => p[k]))), hi = [0, 1].map((k) => highest(all.map((p) => p[k])));
+    const put = (p, least) => {
+      const inside = tris.findIndex(([a, b, d]) => { const [x, y, z] = [flat(a), flat(b), flat(d)]; return side2(x, y, p) > 0 && side2(y, z, p) > 0 && side2(z, x, p) > 0; });
+      if (inside < 0) return;
+      const far = fromRim(p);
+      if (far < least) return;
+      const v = tris[inside], [x, y, z] = v.map(flat), whole = side2(x, y, z), share = [side2(y, z, p) / whole, side2(z, x, p) / whole, side2(x, y, p) / whole], sum3 = (f) => [0, 1, 2].map((k) => share.reduce((s, e, n) => s + e * f(v[n])[k], 0));
+      const q = sum3(qAt), real = c.back(q), off = sum3((n) => offOf(n)), place = real.map((e, k) => e + off[k]), deep = Math.min(1, far / wide / 1.6);
+      // stone: ledges and hollows, each step smaller than the one before; split wood: fibres that stand up; torn wood: single ones that reach out
+      const a = place.map((e, k) => (k === c.axis ? e / 10 : e));
+      const high = wood ? (split ? 0.0030 * wavy(a.map((e) => e / 0.011), 5) : 0.35 * 0.03 * Math.max(0, wavy(a.map((e) => e / 0.012), 6))) : size * (0.030 * ledges(place.map((e) => e / size / 0.15), 1) + 0.010 * ledges(place.map((e) => e / size / 0.055), 2));
+      const n = at.length, m = wood ? sum3(here) : metres(q);
+      // never further from the flat face than a part of what it is from the rim: so it stays within the thing, whose skin begins there
+      // Torn wood goes on behind its rim as it was torn there, or there would be a step at each tooth
+      const plain = wood ? place.map((e, k) => Math.min(c.most[k], Math.max(c.least[k], e))) : sum3((i) => at[i]), goes = place.map((e, k) => (wood ? 0 : e - plain[k]) + way[k] * high * deep), most = (wood ? 0.25 : 0.35) * far, much = Math.min(1, most / (len(goes) || 1));
+      at.push(plain.map((e, k) => e + goes[k] * much));
+      known.set(n, m); places.set(n, p); qOf.set(n, q);
+      tris.splice(inside, 1, [v[0], v[1], n], [v[1], v[2], n], [v[2], v[0], n]);
+    };
+    for (let j = Math.floor(lo[1] / wide / 0.866); j * wide * 0.866 <= hi[1]; j++) for (let i = Math.floor(lo[0] / wide) - 1; i * wide <= hi[0]; i++) put([(i + (j & 1) / 2 + 0.3 * wavy([i + 0.5, j + 0.5, 3.5])) * wide, (j * 0.866 + 0.3 * wavy([i + 0.5, j + 0.5, 9.5])) * wide], wide * 0.45);
+    tris = plump(tris, flat);
+    if (wood) tris = thicker(tris, flat, at, wide * 0.1);
+    if (turned) tris = tris.map(([a, b, d]) => [a, d, b]);
+    out.push(...edged(brokenFace(tris, at, cut), at, wood ? 0.7 : 0.94, wide * 0.1));
+  }
+  return { ...c, at, tris: out };
+}
 /** Which pieces lie against each other, and how much. Two of one cell never do; two cells that touch at several places have each piece's own share. */
+// The area is that of the plain cut: torn wood has several times as much surface there, and holds no better for it.
 function jointsOf(cells) {
   const out = new Map(), faces = cells.map((c, i) => c.tris.filter((t) => t.cut >= 0).map((t) => { const [a, b, d] = t.v.map((v) => c.at[v]), n = cross(sub(b, a), sub(d, a)); return { i, cut: t.cut, mid: [0, 1, 2].map((k) => (a[k] + b[k] + d[k]) / 3), n, area: len(n) / 2 }; }));
   for (let i = 0; i < cells.length; i++) for (const f of faces[i]) {
@@ -402,7 +527,7 @@ function jointsOf(cells) {
     o.area += f.area;
     out.set(key, o);
   }
-  return [...out.values()].map((o) => ({ ...o, at: o.at.map((x) => x / o.area), normal: unit(o.normal) })).sort((x, y) => x.a - y.a || x.b - y.b);
+  return [...out.values()].map((o) => ({ ...o, at: o.at.map((x) => x / o.area), normal: unit(o.normal), area: Math.max(len(o.normal) / 2, o.area * 0.3) })).sort((x, y) => x.a - y.a || x.b - y.b);
 }
 /** Slivers join the neighbour that they touch most. */
 function together(cells, smallest) {
@@ -503,7 +628,7 @@ function panePieces(net, { seed }) {
   }
   const flip = (ax + 1) % 3 !== ay, m = net.tris[0].m, axis = (s) => { const n = [0, 0, 0]; n[thin] = s; return n; };
   const face = (list, n, mat) => list.map((v) => ({ places: flip ? [v[0], v[2], v[1]] : v, n: [n, n, n], uv: [[0, 0], [0, 0], [0, 0]], m: mat }));
-  const wideLine = Math.max(0.0012, Math.min(wide, high) * 0.0022);
+  const wideLine = Math.max(0.0015, Math.min(wide, high) * 0.0036);
   return {
     sets, joints,
     // where a mirrored piece of the file goes: about the pane's middle
@@ -620,12 +745,13 @@ export function cracked(bytes, { as, pieces, grain = 'y', seed = 1, close = fals
     if (as !== 'stone' && as !== 'wood' && Math.abs(all / whole - 1) > 0.001 || Math.abs(all / whole - 1) > 0.05) throw no(`its pieces have ${(all / whole * 100).toFixed(1)} % of its volume`, 'Its triangles run into each other. Take another --seed, or export it as one clean solid.');
     if (t.pieces.length > LIMITS.pieces) throw no(`it falls into ${t.pieces.length} pieces, and a thing has at most ${LIMITS.pieces}`, `It is made of many solids, or cut too finely. Take fewer, --pieces ${Math.max(2, Math.floor(many * LIMITS.pieces / t.pieces.length * 0.8))}, or split the model into several things.`);
     joints = glued(t.pieces, t.joints, net.size);
-    lines = linesOf(t.pieces, joints, Math.max(0.0012, net.size * 0.006));
-    made = t.pieces.map((p) => ({ tris: p.parts.flatMap((c) => c.tris.map((x) => drawn(c.at, x))), volume: p.volume, held: false }));
+    lines = linesOf(t.pieces, joints, Math.max(0.0012, net.size * (as === 'wood' ? 0.0015 : 0.006)));
+    const wide = fineness(t.pieces.flatMap((p) => p.parts), as, net.size), seen = (c) => (as === 'stone' || as === 'wood' ? rough(c, as, net.size, wide) : c), tris = (c) => c.tris.map((x) => drawn(c.at, x));
+    made = t.pieces.map((p) => ({ tris: p.parts.flatMap((c) => tris(seen(c))), solid: p.parts.flatMap(tris), volume: p.volume, held: false }));
     sets = [{ at: [0, 1, 2].map((k) => (net.lo[k] + net.hi[k]) / 2), pieces: [0, made.length], joints: [0, joints.length] }];
   }
   kg = KINDS[as].dense;
-  const bits = { kind: as, grain: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[grain], lo: net.lo, hi: net.hi, sets, joints: joints.map(({ a, b, at, normal, area }) => ({ a, b, at, normal, area })), pieces: made.map((p) => { const places = p.tris.flatMap((t) => t.places); return { ...boxOf(places), kg: p.volume * kg, held: p.held, ...(!flat && { corners: cornersOf(places) }) }; }) };
+  const bits = { kind: as, grain: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[grain], lo: net.lo, hi: net.hi, sets, joints: joints.map(({ a, b, at, normal, area }) => ({ a, b, at, normal, area })), pieces: made.map((p) => { const places = (p.solid ?? p.tris).flatMap((t) => t.places); return { ...boxOf(places), kg: p.volume * kg, held: p.held, ...(!flat && { corners: cornersOf(places) }) }; }) };
   const out = written(glb, net.tris.map((t) => drawn(net.at, t)), made.map((p) => p.tris), lines, as, same);
   said.push(`${made.length} pieces${sets.length > 1 ? ` in ${sets.length} patterns` : ''}, ${joints.length} joints, ${made.reduce((s, p) => s + p.tris.length, 0)} triangles, ${(out.length / 1024).toFixed(0)} KB, ${(whole * kg).toFixed(1)} kg`);
   return { glb: out, bits, said };
