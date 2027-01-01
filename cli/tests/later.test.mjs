@@ -1,4 +1,5 @@
-// Pipelines that are made beside the game (their shader says `// beside: -N` or `+N`, or names each in `// meanwhile: N>M`), with a pretended card. Needs no tools.
+// Pipelines that are made beside the game (their shader says `// beside: -N` or `+N`, or names each in `// meanwhile: N>M`), and those that are made
+// all at once before the first picture, with a pretended card. Needs no tools.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Host } from '../web/host.js';
@@ -123,4 +124,79 @@ test('one with a layout of its own names what stands for it, and its group is ex
   await soon();
   assert.deepEqual(draw([13, 40], bind(63), [13, 30], bind(63)), [['beside', 'beside'], [2, 2]]);
   assert.deepEqual(s.told, []);
+});
+
+/** The same card, and a game that asks for two pipelines before its first picture, which wants a third. */
+function early() {
+  const s = stage(true);
+  s.host.clear();
+  s.waits.length = 0;
+  s.host.together = [];
+  s.host.run(words(target, shader(1), pipeline(10, 1), pipeline(11, 1)));
+  const [begin, end] = picture();
+  s.first = words(begin, [13, 10], end, shader(3), pipeline(12, 3), begin, [13, 11], [13, 12], end);
+  s.show = async (stream = s.first) => { const left = await s.host.ahead(stream); s.used = []; s.host.run(stream, left); return s.used; };
+  return s;
+}
+test('before the first picture all are asked for at once, its own as well, and it waits for the last', async () => {
+  const s = early();
+  let seen = null;
+  const shown = s.show().then((used) => { seen = used; });
+  assert.equal(s.waits.length, 3, 'none waits for another');
+  s.waits[2].ok();
+  s.waits[1].ok();
+  await soon();
+  assert.equal(seen, null);
+  s.waits[0].ok();
+  await shown;
+  assert.deepEqual(seen, ['beside', 'beside', 'beside']);
+  // a later picture can't wait
+  s.host.run(words(pipeline(13, 1)));
+  assert.equal(s.waits.length, 3);
+  assert.deepEqual(s.draw(13), ['once']);
+});
+test('one that is refused then is made in the usual way, so the browser says what is wrong with it, and the page goes on', async () => {
+  const s = early(), shown = s.show();
+  s.waits[0].no(new Error('no such entry point'));
+  s.waits[1].ok();
+  s.waits[2].ok();
+  assert.deepEqual(await shown, ['once', 'beside', 'beside']);
+  assert.deepEqual(s.told, []);
+});
+test('a pass that comes before they are there is drawn all the same', async () => {
+  const s = early();
+  assert.deepEqual(s.draw(10), ['once']);
+  const shown = s.show();
+  for (const one of s.waits) one.ok();
+  assert.deepEqual(await shown, ['once', 'beside', 'beside'], 'it is not exchanged once more');
+});
+test('a number that the first picture frees and gives anew stays in its order', async () => {
+  const s = early(), [begin, end] = picture(), shown = s.show(words(begin, [13, 10], end, [2, 10], pipeline(10, 1), begin, [13, 10], [13, 11], end));
+  for (const one of s.waits) one.ok();
+  assert.deepEqual(await shown, ['beside', 'once', 'beside']);
+});
+test('what stands in for a pipeline beside the game may itself be one of those', async () => {
+  const s = early();
+  s.host.run(words(shader(2, '// beside: -10\n'), pipeline(20, 2), shader(4, '// beside: +10\n'), pipeline(9, 1), pipeline(21, 2)));
+  assert.equal(s.waits.length, 5);
+  const shown = s.show();
+  for (const i of [0, 1, 3, 5]) s.waits[i].ok();
+  await shown;
+  assert.deepEqual(s.draw(20, 21), ['beside', 'beside']);
+  const late = s.host.objects.get(20);
+  assert.equal(late.pipeline, null, 'it is on its way still');
+  assert.equal(late.instead.pipeline, s.host.objects.get(10).pipeline);
+  s.waits[2].ok();
+  s.waits[4].ok();
+  await soon();
+  assert.notEqual(late.pipeline, null);
+  assert.deepEqual(s.told, []);
+});
+test('a game that ends meanwhile leaves the next one alone', async () => {
+  const s = early(), old = s.waits.slice();
+  s.host.clear();
+  s.host.run(words(target, shader(1), pipeline(10, 1)));
+  for (const one of old) one.ok();
+  await soon();
+  assert.deepEqual(s.draw(10), ['once']);
 });
