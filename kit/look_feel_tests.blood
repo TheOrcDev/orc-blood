@@ -1,0 +1,85 @@
+/// How a player wants looking around to feel.
+namespace kit
+
+priv fn look_feel_neg_zero() -> f32 { std.f32.from_bits(0x80000000) }
+
+test "felt: defaults leave the input the same, to the bit" {
+    let r = dice(1, "look feel defaults")
+    for n in 0..50u32 {
+        let i = Input {
+            now: Moves {
+                held: r.below(1000).to_u32(),
+                look_x: if n == 0 { look_feel_neg_zero() } else { r.range_f32(-2.0, 2.0) },
+                look_y: if n == 0 { look_feel_neg_zero() } else { r.range_f32(-2.0, 2.0) },
+                point_x: r.range_f32(-1.0, 1.0),
+                point_y: r.range_f32(-1.0, 1.0),
+                wheel: r.range_f32(-5.0, 5.0),
+            },
+            before: r.below(1000).to_u32(),
+        }
+        assert i.felt(LookFeel {}) == i
+    }
+}
+
+test "felt: across 2 is twice look_x and look_y stays" {
+    let i = Input { now: Moves { look_x: 0.4, look_y: -0.3, held: 5, point_x: 0.2, point_y: -0.1, wheel: 1.5 }, before: 2 }
+    let o = i.felt(LookFeel { across: 2.0 })
+    assert o.now.look_x == 0.8 && o.now.look_y == -0.3
+    assert o.now.held == 5 && o.before == 2 && o.now.point_x == 0.2 && o.now.point_y == -0.1 && o.now.wheel == 1.5
+}
+
+test "felt: flip_up changes the sign of look_y" {
+    let i = Input { now: Moves { look_x: 0.4, look_y: -0.3 } }
+    let o = i.felt(LookFeel { flip_up: true })
+    assert o.now.look_x == 0.4 && o.now.look_y == 0.3
+    let up = Input { now: Moves { look_y: 0.3 } }
+    assert up.felt(LookFeel { flip_up: true }).now.look_y == -0.3
+}
+
+test "felt: a number below 0.1 or above 10 is held to those limits" {
+    let i = Input { now: Moves { look_x: 1.0, look_y: 1.0 } }
+    assert i.felt(LookFeel { across: 0.0 }).now.look_x == 0.1
+    assert i.felt(LookFeel { across: 0.05 }).now.look_x == 0.1
+    assert i.felt(LookFeel { across: 100.0 }).now.look_x == 10.0
+    assert i.felt(LookFeel { across: -5.0 }).now.look_x == 0.1
+    assert i.felt(LookFeel { up: 20.0 }).now.look_y == 10.0
+    assert i.felt(LookFeel { up: -1.0 }).now.look_y == 0.1
+    assert i.felt(LookFeel { across: std.f32.INFINITY }).now.look_x == 10.0
+    assert i.felt(LookFeel { up: -std.f32.INFINITY }).now.look_y == 0.1
+}
+
+test "felt: a number that is none is as 1" {
+    let i = Input { now: Moves { look_x: 0.5, look_y: -0.2, held: 3, point_x: 0.1, wheel: 2.0 }, before: 1 }
+    assert i.felt(LookFeel { across: std.f32.NAN }) == i
+    assert i.felt(LookFeel { up: std.f32.NAN }) == i
+    assert i.felt(LookFeel { across: std.f32.NAN, up: std.f32.NAN }) == i
+}
+
+test "felt: actions, pointer, wheel and before stay to the bit" {
+    let i = Input {
+        now: Moves {
+            held: 13,
+            look_x: 0.5,
+            look_y: -0.25,
+            point_x: look_feel_neg_zero(),
+            point_y: 0.75,
+            wheel: -3.0,
+        },
+        before: 7,
+    }
+    let o = i.felt(LookFeel { across: 2.0, up: 3.0, flip_across: true, flip_up: true })
+    assert o.now.held == 13 && o.before == 7
+    assert o.now.point_x.to_bits() == i.now.point_x.to_bits() && o.now.point_y == 0.75 && o.now.wheel == -3.0
+    assert o.now.look_x == -1.0 && o.now.look_y == 0.75
+}
+
+test "felt: called twice it counts twice" {
+    let i = Input { now: Moves { look_x: 0.5, look_y: -0.2 } }
+    let once = i.felt(LookFeel { across: 2.0, up: 2.0 })
+    let twice = once.felt(LookFeel { across: 2.0, up: 2.0 })
+    assert once.now.look_x == 1.0 && once.now.look_y == -0.4
+    assert twice.now.look_x == 2.0 && twice.now.look_y == -0.8
+    let flipped = i.felt(LookFeel { flip_up: true })
+    assert flipped.now.look_y == 0.2
+    assert flipped.felt(LookFeel { flip_up: true }) == i
+}
