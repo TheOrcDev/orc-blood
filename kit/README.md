@@ -101,6 +101,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
 | `states.blood` | When a figure goes from one state to the next | `kit.States`, `kit.states(start, rules)`, `kit.StateRule`, `mind.step(signals)`, `mind.put(state)` |
 | `menu.blood` | A list cursor for keys or a pad | `kit.Menu`, `kit.menu(cols, enabled)`, `kit.MenuKeys`, `kit.MenuPick`, `m.step`, `m.select`, `m.selected()` |
+| `slider.blood` | A value from 0 to 1 in whole steps, for keys and the mouse | `kit.slider(10, 5)`, `g.music.move_by(by)`, `g.music.drag(i.now, i.holds(CLICK), .Middle, 0.0, 10.0, 50.0, 5.0)`, `p.words.bar(..., g.music.share(), ...)` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 A wall that is built and taken away with a key:

@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Slider` is a value from 0 to 1 in whole steps, for an options screen. Keys use `move_by`, the mouse uses `drag` with the box of the bar, and `share` is what `p.words.bar` draws. The same value again is false, so a click sound does not rattle.
 - `Picture.arrow_to` puts a small arrow at the edge of the picture towards a place that isn't in it. Behind the camera it still points the right way. Nothing shows while the place itself is in the picture.
 - `p.debug_ray(shot, most, hit)` and `orc see --debug rays`: a game hands its rays over for looking. A picture shows each as a line, with the place it met and the direction of the surface there. The player never sees any of it.
 - `kit.Damp` comes after a number softly and stops without swinging past. `kit.damp(0.0)` then `d.step(goal, 0.3)`. From rest it has gone nine tenths of the way after that many seconds. A yaw: `d.step(d.value + kit.turn_between(d.value, want), 0.3)`.

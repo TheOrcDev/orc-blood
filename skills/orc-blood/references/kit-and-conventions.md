@@ -113,6 +113,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `checkpoints.blood` | Several places to begin again, kept in the save | `kit.Checkpoints`, `kit.Checkpoint`, `kit.checkpoints(8)`, `g.fires.reach(1, kit.Checkpoint { at: camp, yaw: 0.0, stage: 2 })`, `g.fires.last()`, `g.fires.save("fires", mut s)`, `g.fires.load("fires", saved, 200.0, 9)` |
 | `states.blood` | When a figure goes from one state to the next | `kit.States`, `kit.states(start, rules)`, `kit.StateRule`, `mind.step(signals)`, `mind.put(state)` |
 | `menu.blood` | A list cursor for keys or a pad | `kit.Menu`, `kit.menu(cols, enabled)`, `kit.MenuKeys`, `kit.MenuPick`, `m.step`, `m.select`, `m.selected()` |
+| `slider.blood` | A value from 0 to 1 in whole steps, for keys and the mouse | `kit.Slider`, `kit.slider(10, 5)`, `s.share()`, `s.move_by(by)`, `s.drag(i.now, i.holds(CLICK), .Middle, 0.0, 10.0, 50.0, 5.0)` |
 
 For many copies of one walking figure, declare `fn crowds() -> Vec<(str, str)> { [("guard.glb", "Walk")] }` alongside `figures()`, then `p.crowd(0, move people)` with a `Vec<kit.Person>`. Phase counts whole cycles. Check the mesh limits and the level-street helper `kit.bystanders` in “Thousands of walkers” in `engine/kit/README.md`. Keep actors for individual actions.
 
