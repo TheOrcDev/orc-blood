@@ -688,13 +688,15 @@ function linesOf(pieces, joints, wide, axis = -1) {
   const cellOf = new Map(), lines = joints.map(() => []);
   pieces.forEach((p, i) => p.parts.forEach((c) => { if (!cellOf.has(c.cell)) cellOf.set(c.cell, new Set()); cellOf.get(c.cell).add(i); }));
   const which = new Map(joints.map((j, k) => [`${j.a},${j.b}`, k]));
+  // a cell can have fallen into several pieces: the one on the other side is that which has both ends of the edge as well
+  const spot = (x) => x.map((e) => Math.round(e * 1e6)).join(','), corners = pieces.map((p) => { const all = new Set(); for (const c of p.parts) for (const t of c.tris) if (t.cut >= 0) for (const v of t.v) all.add(spot(c.at[v])); return all; });
   pieces.forEach((p, i) => p.parts.forEach((c) => {
     const skin = new Map();
     for (const t of c.tris) if (t.cut < 0) for (let k = 0; k < 3; k++) skin.set(`${t.v[(k + 1) % 3]},${t.v[k]}`, { t, k });
     for (const t of c.tris) if (t.cut > c.cell) for (let k = 0; k < 3; k++) {
       const s = skin.get(`${t.v[k]},${t.v[(k + 1) % 3]}`);
       if (!s) continue;
-      const others = [...cellOf.get(t.cut) ?? []].filter((o) => o !== i), j = others.map((o) => which.get(i < o ? `${i},${o}` : `${o},${i}`)).filter((x) => x !== undefined);
+      const ends = [spot(c.at[t.v[k]]), spot(c.at[t.v[(k + 1) % 3]])], beside = [...cellOf.get(t.cut) ?? []].filter((o) => o !== i), meets = beside.filter((o) => ends.every((e) => corners[o].has(e))), others = meets.length ? meets : beside, j = others.map((o) => which.get(i < o ? `${i},${o}` : `${o},${i}`)).filter((x) => x !== undefined);
       if (!j.length) continue;
       const a = c.at[t.v[k]], b = c.at[t.v[(k + 1) % 3]], best = j.sort((x, y) => len(sub(joints[x].at, a)) - len(sub(joints[y].at, a)))[0], n = unit(mixed(s.t.n[s.k], s.t.n[(s.k + 1) % 3], 0.5)), along = sub(b, a);
       if (len(along) < 1e-7) continue;

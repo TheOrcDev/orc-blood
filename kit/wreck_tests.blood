@@ -845,3 +845,25 @@ test "what stood stands after loading, also when what joined it to its hinges ha
         assert d.things[0].lent.is_empty() && d.heap.moves(d.things[0].shards[2].part)
     }
 }
+/// A save that the released 0.13.0 wrote itself: `door()` at the origin, one strip struck out at three heights, and all at rest. Never write it anew.
+const SAVE_0_13: str = "orc-save 1 1\nwreck.mark.0 285677279470185\nwreck.joints.0 0 0 0 0 0 0 0 1053024312 0 1057222162 0 -1 -1 -1 0 1056367985 0 0 1053024312 0 1057222162 0 -1 -1 -1 0 1056367985 0 0 1053024312 0 1057222162 0 -1 -1 -1 0 1056367985 0\nwreck.pieces.0 0 -3 -3 -3 -3 -3 0 -3 -3 1 -3 -3 0 -3 -3 2 -3 -3 0 -3 -3 3 -3 -3\nwreck.places.0 Nx5W-0352iy0tJy4_26pwB_28NgB-2ENgB-2xowB_0JkNR-0gGDJz0J4HI_2E2v5_088fXz2sDVn-0ln3D_0DT4P-2032iy0Y_TW_2Bf1Fz0UCAD_2TCAD_0Af1Fz0\nwreck.drops.0 \nwreck.moves 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\nwreck.sleeps 1 1 1\nwreck.all 1 1 3\nend 8\n"
+test "a save that 0.13.0 wrote loads into the same cut and into a new one, and the game goes on" {
+    let .Some(s) = read_save(std.bytes.of_str(SAVE_0_13), 1) else { assert false ; return }
+    let same = wreck(200)
+    let _ = put(mut same, door(), Vec3 {}, Turn {}, HINGES)
+    assert same.load(s, "wreck") && same.missing == 0
+    assert stands(same) == 21 && saved(same) == SAVE_0_13
+    let anew = wreck(200)
+    let _ = put(mut anew, door_anew(), Vec3 {}, Turn {}, HINGES)
+    assert anew.load(s, "wreck") && anew.missing == 0
+    let stood = stands(anew)
+    assert !anew.whole(0) && stood >= 20 && stood < 35
+    for _ in 0..900u32 { same.step() ; anew.step() }
+    assert anew.heap.awake() == 0 && stands(anew) == stood && stands(same) == 21
+    // where 0.13.0 had its opening nothing stands
+    for q in anew.things[0].shards {
+        let p = anew.heap.parts[q.part]
+        if q.gone || anew.heap.moves(q.part) || p.mid.y < 0.25 { continue }
+        for y in [0.75f32, 1.25, 1.75] { assert (p.mid.x - 0.067).abs() > p.half.x || (p.mid.y - y).abs() > p.half.y }
+    }
+}
