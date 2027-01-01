@@ -179,8 +179,8 @@ pub fn Prop.step_on<G: Ground>(mut p: Prop, solids: [Solid], land: G) -> PropHit
     hit
 }
 
-/// Water under a loose thing. Call it in every step before `step` or `step_on`. `weight` is against as much water: 0.2 is a beach ball, 0.5 wood that lies
-/// half under, 0.9 ice, and above 1 it sinks. Says how much of it is under, 0 to 1.
+/// Water under a loose thing. Call it in every step before `step` or `step_on`. `weight` is against as much water: 0.2 is a
+/// beach ball, 0.5 wood that lies half under, 0.9 ice, and above 1 it sinks. Says how much of it is under, 0 to 1.
 ///
 /// A stream takes it along. In the hand it isn't moved. In a bog only what is heavy sinks, slowly.
 pub fn Prop.float_in(mut p: Prop, fluids: [Fluid], weight: f32) -> f32 {
