@@ -195,3 +195,12 @@ test "the top of an arm has the colour that front and back show by its outline, 
     let it = told_by(sides, at3(0.86, 1.52, 0.0), at3(0.15, 0.989, 0.0), true).hue
     assert it.distance(arm) < 0.02
 }
+test "the edge of a jaw climbs to both sides, and the chin in the middle and the neck behind stay" {
+    let r = Room.empty(at3(-0.14, 1.5, -0.16), at3(0.14, 1.9, 0.16), 0.01)
+    for o in 0..r.v.len() { let p = r.spot(o % r.nx, o / r.nx % r.ny, o / (r.nx * r.ny)) ; r.v[o] = high(high(p.x.abs() - 0.10, p.z.abs() - 0.12), 1.60 - p.y) }
+    jawed(mut r, 0.10, 1.60, 0.10, 0.04, -0.03, 0.01)
+    assert r.at(at3(0.0, 1.62, 0.10)) < 0.0
+    assert r.at(at3(0.09, 1.62, 0.10)) > 0.0 && r.at(at3(-0.09, 1.62, 0.10)) > 0.0
+    assert r.at(at3(0.09, 1.72, 0.10)) < 0.0
+    assert r.at(at3(0.09, 1.62, -0.08)) < 0.0
+}

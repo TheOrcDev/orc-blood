@@ -547,7 +547,9 @@ test('two strong answers that say different places are no answer, however many l
   const all = [0, 40, -40, 80, -80, 20, -20, 120, -120, 60, -60, 100, -100, 140, -140].map((way) => ({ way, eye: [-Math.sin(way * r) * arm(way) + Math.cos(way * r) * by(way), 1.6, Math.cos(way * r) * arm(way) + Math.sin(way * r) * by(way)] }));
   assert.equal(crossing(all), null);
   const s = passage({ me: false, back: arm, beside: by, slow: () => 0 });
-  assert.ok((await act(s, 'go -0.35,-1.3')).missed, 'it says that it is there, and it is 1.3 m away');
+  const { missed } = await act(s, 'go -0.35,-1.3'), far = Math.hypot(s.real()[0] + 0.35, s.real()[2] + 1.3), told = /^stopped ([\d.]+) m/.exec(missed ?? '');
+  assert.ok(missed, `it says that it is there, and it is ${far} m away`);
+  assert.ok(told ? Math.abs(told[1] - far) < 0.3 : /^where one stands can't be measured here/.test(missed), `${missed}, and it is ${far}`);
 });
 test('a try that gets there counts before one that only gets nearer', async () => {
   const s = passage({ slow: (n, { way }) => (Math.abs(way) > 5 || n < 40 || n >= 61 ? 0 : 0.15) }), { missed } = await act(s, 'go 0,-0.8');
