@@ -300,3 +300,21 @@ test "a door in a save that isn't whole stays as it began" {
         assert t_door_from(std.text.replace(text, from, to)) == t_door()
     }
 }
+test "a door with an endless lock doesn't spoil the save, and its lock is endless again afterwards" {
+    let d = HingeDoor { locked: true, tried: true, lock_hp: std.f32.INFINITY, ..t_door() }
+    let text = t_door_text(d)
+    assert text.starts_with("orc-save")
+    let again = t_door_from(text)
+    assert again == d && again.lock_hp == std.f32.INFINITY
+    assert !again.force_open(AHEAD, 10.0, 1000.0) && again.locked
+    // what isn't whole changes nothing
+    assert t_door_from(std.text.replace(text, "cellar.endless true", "cellar.endless maybe")) == t_door()
+}
+test "a door whose lock can break writes the same save as in 0.13.0" {
+    let d = HingeDoor { angle: 0.5, spin: 1.5, locked: true, lock_hp: 5.5, ..t_door() }
+    assert t_door_text(d) == "orc-save 1 1\ncellar.angle 0.5\ncellar.spin 1.5\ncellar.locked true\ncellar.lock_hp 5.5\ncellar.breached false\ncellar.tried false\nend 6\n"
+    for hp in [0.0f32, 5.0, 1.0e9] {
+        let plain = HingeDoor { locked: true, lock_hp: hp, ..t_door() }
+        assert !t_door_text(plain).contains("endless") && t_door_from(t_door_text(plain)) == plain
+    }
+}
