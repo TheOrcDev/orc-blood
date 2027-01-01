@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Pose`: build a group once around its own middle and place it anywhere, turned as you like (`pose`, `point`, `unpoint`, `child`, `mix`). It has no size.
 - `kit.Timer` counts steps down, once or for ever, and can pause. `kit.timer(kit.steps_of(3.0))` then `t.step()` is true in the last step. A length of 0 never runs. `part` is 0 to 1 for a bar.
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
 - `orc open --window` opens the game in a Chrome window of its own, for when it can't start in your browser: WebGPU is switched on there also where Chrome holds it back, as it often does on Linux. It has its own profile, reaches nothing but this computer, and your browser stays as it is. When a game can't start, `orc open` says why and offers it.
