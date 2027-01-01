@@ -26,10 +26,10 @@ struct Patch {
     let uv = p.middle + (here - p.middle) / (1.0 + 1.2 * strength * (1.0 - r2));
     let rim = smoothstep(0.80, 0.98, r2) * strength;
     let seen = behind(p.at, uv);
-    return vec4f(seen + (seen - haze_before(seen, p.place)) * rim * vec3f(0.35, 0.4, 0.45), 1.0);
+    return vec4f(seen.rgb + (seen.rgb - haze_before(seen.rgb, p.place)) * rim * vec3f(0.35, 0.4, 0.45), seen.a);
   }
   let t = p.local.y * 14.0 - p.kind.y * 6.2831853;
   let ripple = vec2f(sin(t + sin(p.local.x * 8.0)), 0.4 * sin(1.7 * t + p.local.x * 13.0));
   let drift = ripple * p.radius * (0.065 * strength * (1.0 - r2) * (1.0 - r2));
-  return vec4f(behind(p.at, here + drift), 1.0);
+  return behind(p.at, here + drift);
 }
