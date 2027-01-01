@@ -1,0 +1,998 @@
+/// A figure out of drawings: one character, drawn from eight sides on a plain backdrop, becomes a `Shape` like any other. The outlines say how far
+/// a place is from the skin, a second sheet that shows which way the skin looks gives the relief, and the drawings are the paint. So orc make thins,
+/// unwraps, bakes and moves it as it does with a shape out of formulas.
+/// After Bloodlathe (MIT, Copyright (c) 2026 the Bloodlathe authors; see THIRD-PARTY-NOTICES.md), its studio/bloodlathe/spin: the sides round an upright axis and how they are
+/// settled against each other, the round forms blown up inside the outlines, the blur that keeps the body thick, one drawing that owns each spot, and broad colour
+/// mixed softly beside fine colour that hardly is. Written anew for carve's `Shape`; the relief as a height behind each drawing, the joints and the head's seat are ours.
+namespace carve
+
+/// One sheet: four sides above, four below. The figure stands still and the eye goes round it by an eighth each time, first to the figure's own left: front, front
+/// and left, left, back and left; back, back and right, right, front and right. `dots` are red, green and blue, a byte each.
+pub struct Sheet { pub name: str, pub wide: u64, pub high: u64, pub dots: Vec<u8> }
+
+/// What `models/NAME.blood` says of it: `pub fn orc() -> carve.Drawn { carve.Drawn { tall: 2.05, moves: [.Rest("Idle"), .Go("Walk", .Walk, 1.2)] } }`.
+/// `hand`: hands out of formulas in the drawing's colour, for one that is held out edge-on shows no fingers; `.None` leaves them as drawn.
+/// `eyes`: where the openings between the lids are drawn in plain magenta, orc sets eyeballs into them; painted ones stay as they are.
+/// `tall`: metres from the soles to the crown. `lines`: where its joints are, as in a `Figure`; without them orc finds those of somebody who stands
+/// upright with the arms straight out. `relief`: how much of the relief it gets, 1 as drawn. `rough`: its skin and cloth, 0 to 1.
+pub struct Drawn { pub tall: f32, pub moves: Vec<Move> = [], pub lines: Vec<Line> = [], pub relief: f32 = 1.0, pub rough: f32 = 0.78, pub grain: f32 = 0.0, pub hand: Option<Hand> = .Some(Hand {}), pub eyes: Eyes = Eyes {} }
+/// Colours of the eyeballs. `pupil`: 1 as people's; `slit` makes it upright, as a cat's.
+@derive(Copy)
+pub struct Eyes { pub iris: V3 = V3 { x: 0.66, y: 0.25, z: 0.02 }, pub white: V3 = V3 { x: 0.60, y: 0.54, z: 0.42 }, pub pupil: f32 = 1.0, pub slit: bool = false }
+
+/// One side: its outline, colours and relief, and where its dots lie. A place (x, y, z) is seen `s` dots a metre right of column `cx` and below row `top`.
+/// Who draws stands somewhere: `eye` is how high, `by` one over how far away; what is nearer is drawn larger. 0 is as from endlessly far.
+struct Side {
+    w: u64, h: u64, sn: f32, cs: f32, yaw: f32
+    cx: f32, top: f32, low: f32, s: f32, crown: f32, eye: f32, by: f32
+    d: Vec<f32>, hue: Vec<V3>, wash: Vec<V3>, way: Vec<V3>, z: Vec<f32>, lift: Vec<f32>, open: Vec<f32>, rim: f32
+}
+/// Numbers in a block of small cubes: how far the skin is, below 0 inside.
+struct Room { lo: V3, step: f32, nx: u64, ny: u64, nz: u64, v: Vec<f32> }
+priv const FAR: f32 = 0.5
+/// What a length of a few centimetres on somebody 2.05 m tall is on this one.
+priv fn Side.of_it(c: Side, metres: f32) -> f32 { metres * (c.crown / 2.05) }
+priv const HIDDEN: f32 = -9.0
+
+/// Column, row, and how near to the eye.
+@inline fn Side.see(c: Side, p: V3) -> V3 {
+    let z = c.sn * p.x + c.cs * p.z
+    let f = 1.0 / (1.0 - z * c.by)
+    at3(c.cx + c.s * f * (c.cs * p.x - c.sn * p.z), c.top + c.s * (c.crown - c.eye + f * (c.eye - p.y)), z)
+}
+fn Side.back(c: Side, u: f32, v: f32, near: f32) -> V3 {
+    let f = 1.0 - near * c.by
+    let a = (u - c.cx) / c.s * f
+    at3(c.cs * a + c.sn * near, c.eye - ((v - c.top) / c.s - c.crown + c.eye) * f, c.cs * near - c.sn * a)
+}
+/// How many dots stand where a cell 378 high has one.
+priv fn Side.px(c: Side) -> f32 { high(c.h.to_f32() / 378.0, 1.0) }
+priv fn Side.straight(c: Side) -> bool { (c.sn * c.cs).abs() < 0.17 }
+
+priv fn four(w: u64, h: u64, x: f32, y: f32) -> (u64, f32, f32) {
+    let (a, b) = (held(x, 0.0, w.to_f32() - 1.01), held(y, 0.0, h.to_f32() - 1.01))
+    let (i, j) = (a.to_u64(), b.to_u64())
+    (j * w + i, a - i.to_f32(), b - j.to_f32())
+}
+priv fn num(v: [f32], w: u64, h: u64, x: f32, y: f32) -> f32 {
+    let (o, s, t) = four(w, h, x, y)
+    mix(mix(v[o], v[o + 1], s), mix(v[o + w], v[o + w + 1], s), t)
+}
+priv fn hue(v: [V3], w: u64, h: u64, x: f32, y: f32) -> V3 {
+    let (o, s, t) = four(w, h, x, y)
+    blend(blend(v[o], v[o + 1], s), blend(v[o + w], v[o + w + 1], s), t)
+}
+
+priv fn Room.spot(r: Room, i: u64, j: u64, k: u64) -> V3 { r.lo.add(at3(i.to_f32(), j.to_f32(), k.to_f32()).mul(r.step)) }
+priv fn Room.at(r: Room, p: V3) -> f32 {
+    let q = p.sub(r.lo).mul(1.0 / r.step)
+    let c = at3(held(q.x, 0.0, r.nx.to_f32() - 1.01), held(q.y, 0.0, r.ny.to_f32() - 1.01), held(q.z, 0.0, r.nz.to_f32() - 1.01))
+    let (i, j, k) = (c.x.to_u64(), c.y.to_u64(), c.z.to_u64())
+    let (a, b, t) = (c.x - i.to_f32(), c.y - j.to_f32(), c.z - k.to_f32())
+    let (o, up, on) = ((k * r.ny + j) * r.nx + i, r.nx, r.nx * r.ny)
+    let near = mix(mix(r.v[o], r.v[o + 1], a), mix(r.v[o + up], r.v[o + up + 1], a), b)
+    let far = mix(mix(r.v[o + on], r.v[o + on + 1], a), mix(r.v[o + on + up], r.v[o + on + up + 1], a), b)
+    mix(near, far, t) + q.sub(c).length() * r.step
+}
+
+// ---- the drawings
+
+/// Squares of the distance to the nearest place where `f` is 0, along one line (Felzenszwalb and Huttenlocher).
+priv fn spread_along(mut f: Vec<f32>, n: u64) {
+    let (v, z, d): (Vec<u64>, Vec<f32>, Vec<f32>) = (Vec.filled(n, 0), Vec.filled(n + 1, 0.0), Vec.filled(n, 0.0))
+    let k: u64 = 0
+    z[0] = -1.0e20
+    z[1] = 1.0e20
+    for q in 1..n {
+        let fq = f[q] + (q * q).to_f32()
+        let s = (fq - f[v[k]] - (v[k] * v[k]).to_f32()) / (2.0 * (q.to_f32() - v[k].to_f32()))
+        while s <= z[k] && k > 0 { k -= 1 ; s = (fq - f[v[k]] - (v[k] * v[k]).to_f32()) / (2.0 * (q.to_f32() - v[k].to_f32())) }
+        if s <= z[k] { v[k] = q ; z[k + 1] = 1.0e20 } else { k += 1 ; v[k] = q ; z[k] = s ; z[k + 1] = 1.0e20 }
+    }
+    k = 0
+    for q in 0..n {
+        while z[k + 1] < q.to_f32() { k += 1 }
+        let a = q.to_f32() - v[k].to_f32()
+        d[q] = a * a + f[v[k]]
+    }
+    for q in 0..n { f[q] = d[q] }
+}
+priv fn far_from(on: [bool], w: u64, h: u64) -> Vec<f32> {
+    let out: Vec<f32> = [if x { 0.0f32 } else { 1.0e8 } for x in on]
+    let line: Vec<f32> = Vec.filled(h, 0.0)
+    for x in 0..w { for y in 0..h { line[y] = out[y * w + x] } ; spread_along(mut line, h) ; for y in 0..h { out[y * w + x] = line[y] } }
+    line = Vec.filled(w, 0.0)
+    for y in 0..h { for x in 0..w { line[x] = out[y * w + x] } ; spread_along(mut line, w) ; for x in 0..w { out[y * w + x] = std.f32.sqrt(line[x]) } }
+    out
+}
+/// Each number softened with its neighbours, a quarter from each side, `times` over.
+priv fn unstepped(d: Vec<f32>, w: u64, h: u64, times: u64) -> Vec<f32> {
+    let now = d.clone()
+    for _ in 0..times { for step in [1u64, w] {
+        let was = now.clone()
+        for y in 1..h - 1 { for x in 1..w - 1 { let o = y * w + x ; now[o] = was[o] * 0.5 + (was[o - step] + was[o + step]) * 0.25 } }
+    } }
+    now
+}
+/// Only the largest piece that hangs together: a speck in the backdrop is no figure.
+priv fn largest(on: Vec<bool>, w: u64, h: u64) -> Vec<bool> {
+    let of: Vec<u32> = Vec.filled(on.len(), 0)
+    let (next, best, most): (u32, u32, u64) = (0, 0, 0)
+    for s in 0..on.len() {
+        if !on[s] || of[s] != 0 { continue }
+        next += 1
+        let heap: Vec<u64> = [s]
+        let many: u64 = 0
+        of[s] = next
+        while many < heap.len() {
+            let o = heap[many]
+            many += 1
+            let (x, y) = (o % w, o / w)
+            for (go, to) in [(x > 0, o - std.num.min<u64>(o, 1)), (x + 1 < w, o + 1), (y > 0, o - std.num.min<u64>(o, w)), (y + 1 < h, o + w)] {
+                if go && on[to] && of[to] == 0 { of[to] = next ; heap.push(to) }
+            }
+        }
+        if many > most { most = many ; best = next }
+    }
+    [best != 0 && x == best for x in of]
+}
+/// A bell-shaped blur of what lies inside the outline alone; outside it goes on as at the nearest edge.
+priv fn washed(c: [V3], d: [f32], w: u64, h: u64, wide: f32) -> Vec<V3> {
+    let r = (wide * 2.2).to_u64() + 1
+    let bell: Vec<f32> = [std.f32.exp(-0.5 * (t.to_f32() / wide) * (t.to_f32() / wide)) for t in 0..r + 1]
+    let (now, sure): (Vec<V3>, Vec<f32>) = ([if d[i] < 0.0 { c[i] } else { at3(0.0, 0.0, 0.0) } for i in 0..c.len()], [if x < 0.0 { 1.0f32 } else { 0.0 } for x in d])
+    for turn in 0..2u32 {
+        let (to, more): (Vec<V3>, Vec<f32>) = (Vec.filled(c.len(), at3(0.0, 0.0, 0.0)), Vec.filled(c.len(), 0.0))
+        let (n, step) = if turn == 0 { (w, 1u64) } else { (h, w) }
+        for y in 0..h { for x in 0..w {
+            let (o, k) = (y * w + x, if turn == 0 { x } else { y })
+            let (sum, all) = (now[o].mul(bell[0]), sure[o] * bell[0])
+            for t in 1..r + 1 {
+                if k >= t { sum = sum.add(now[o - t * step].mul(bell[t])) ; all += sure[o - t * step] * bell[t] }
+                if k + t < n { sum = sum.add(now[o + t * step].mul(bell[t])) ; all += sure[o + t * step] * bell[t] }
+            }
+            to[o] = sum
+            more[o] = all
+        } }
+        now = move to
+        sure = move more
+    }
+    [if sure[i] > 1.0e-6 { now[i].mul(1.0 / sure[i]) } else { c[i] } for i in 0..c.len()]
+}
+
+/// One cell of a sheet and of its relief. The backdrop is what the rim of the sheet shows most.
+priv fn side_of_sheet(s: Sheet, relief: Option<view Sheet>, k: u64, back: (i32, i32, i32), bust: bool) -> Side fails { Error } {
+    let (w, h) = (s.wide / 4, s.high / 2)
+    if w < 64 || h < 64 || s.dots.len() != s.wide * s.high * 3 { fail wrong_sheet("${s.name}: it is too small, or not whole: at least 256 dots wide and 128 high") }
+    if relief is .Some(n) { if n.dots.len() != s.dots.len() { fail wrong_sheet("${n.name}: it isn't whole") } }
+    let (x0, y0) = (k % 4 * w, k / 4 * h)
+    let on: Vec<bool> = Vec.with_capacity(w * h)
+    let c: Vec<V3> = Vec.with_capacity(w * h)
+    let (hole, fringe): (Vec<bool>, Vec<bool>) = (Vec.with_capacity(w * h), Vec.with_capacity(w * h))
+    for y in 0..h { for x in 0..w {
+        let o = ((y0 + y) * s.wide + x0 + x) * 3
+        let (red, green, blue) = (s.dots[o].to_i32(), s.dots[o + 1].to_i32(), s.dots[o + 2].to_i32())
+        hole.push(red > 150 && blue > 130 && green < 110 && (red - blue).abs() < 90)
+        fringe.push(std.num.min(red, blue) > green + 22)
+        let (r, g, b) = (s.dots[o].to_i32() - back.0, s.dots[o + 1].to_i32() - back.1, s.dots[o + 2].to_i32() - back.2)
+        on.push(r * r + g * g + b * b > 70 * 70)
+        c.push(V3.srgb(s.dots[o], s.dots[o + 1], s.dots[o + 2]))
+    } }
+    let mask = largest(on, w, h)
+    let px = high(h.to_f32() / 378.0, 1.0)
+    // a head is cut off somewhere below the neck, on each side at another height: that edge is no outline, so what stands just above it goes on to the foot of the cell
+    let as_drawn = mask.clone()
+    let cut = h
+    if bust {
+        // (its rows from `cut` on are copies)
+        let last = 0u64
+        for y in 0..h { for x in 0..w { if mask[y * w + x] { last = y } } }
+        let up = (7.0 * h.to_f32() / 378.0).to_u64()
+        if last > up && last + 1 < h {
+            cut = last - up
+            for y in cut..h { for x in 1..w - 1 { mask[y * w + x] = mask[(cut - 1) * w + x] ; c[y * w + x] = c[(cut - 1) * w + x] } }
+        }
+    }
+    // the openings between the lids: how far each dot is from them, and beneath them the dark colour of the lids' rims
+    let many = 0u64
+    for x in hole { if x { many += 1 } }
+    let eyes: Vec<f32> = []
+    if many * 40000 > w * h {
+        let (away, within) = (far_from(hole.view_of(), w, h), far_from([!x for x in hole].view_of(), w, h))
+        eyes = [if hole[i] { 0.5 - within[i] } else { away[i] - 0.5 } for i in 0..hole.len()]
+        let near = 3.0 * h.to_f32() / 378.0
+        let bare: Vec<bool> = [hole[i] || eyes[i] < near && fringe[i] for i in 0..hole.len()]
+        for _ in 0..w / 3 {
+            let was = bare.clone()
+            let left = false
+            for y in 1..h - 1 { for x in 1..w - 1 {
+                let o = y * w + x
+                if !was[o] { continue }
+                let (sum, all) = (at3(0.0, 0.0, 0.0), 0.0f32)
+                for to in [o - 1, o + 1, o - w, o + w] { if !was[to] { sum = sum.add(c[to]) ; all += 1.0 } }
+                if all > 0.0 { c[o] = sum.mul(0.94 / all) ; bare[o] = false } else { left = true }
+            } }
+            if !left { break }
+        }
+    }
+    let (out, inn) = (far_from(mask, w, h), far_from([!x for x in mask], w, h))
+    // an outline of dots is a flight of stairs, and where one side alone sets the form each stair would show
+    let d = unstepped([if mask[i] { 0.5 - inn[i] } else { out[i] - 0.5 } for i in 0..mask.len()], w, h, (2.0 * px + 0.5).to_u64())
+    let (top, low): (u64, u64) = (h, 0)
+    for y in 0..h { for x in 0..w { if as_drawn[y * w + x] { top = std.num.min(top, y) ; low = std.num.max(low, y) } } }
+    if low <= top + 20 { fail wrong_sheet("${s.name}: there is no figure on its side ${k + 1}") }
+    for y in 0..h { if mask[y * w] || mask[y * w + w - 1] { fail wrong_sheet("${s.name}: the figure on its side ${k + 1} runs over the edge of its cell") } }
+    // the rim of a figure has the backdrop in it: the colour comes from three dots further in
+    let clean = c.clone()
+    for y in 1..h - 1 { for x in 1..w - 1 {
+        let o = y * w + x
+        if d[o] < -3.0 * px || d[o] > 4.0 * px { continue }
+        let (gx, gy) = ((d[o + 1] - d[o - 1]) * 0.5, (d[o + w] - d[o - w]) * 0.5)
+        let long = std.f32.sqrt(gx * gx + gy * gy)
+        if long < 0.2 { continue }
+        let by = d[o] + 3.0 * px
+        clean[o] = hue(c.view_of(), w, h, x.to_f32() - gx / long * by, y.to_f32() - gy / long * by)
+    } }
+    let way: Vec<V3> = []
+    if relief is .Some(n) { for y in 0..h { for x in 0..w {
+        let o = ((y0 + y) * n.wide + x0 + x) * 3
+        way.push(at3(n.dots[o].to_f32() - 128.0, n.dots[o + 1].to_f32() - 128.0, high(n.dots[o + 2].to_f32() - 128.0, 20.0)).unit())
+    } }
+        // whoever draws a sheet again seldom hits every outline: each view is stretched until it fills the same box as its drawing
+        let behind = backdrop(n)
+        let there: Vec<bool> = Vec.with_capacity(w * h)
+        for y in 0..h { for x in 0..w {
+            let o = ((y0 + y) * n.wide + x0 + x) * 3
+            let (r, g, b) = (n.dots[o].to_i32() - behind.0, n.dots[o + 1].to_i32() - behind.1, n.dots[o + 2].to_i32() - behind.2)
+            there.push(r * r + g * g + b * b > 60 * 60)
+        } }
+        if box_of(as_drawn.view_of(), w, h) is .Some(a) { if box_of(there.view_of(), w, h) is .Some(b) {
+            let (u, v) = ((b.1 - b.0) / (a.1 - a.0), (b.3 - b.2) / (a.3 - a.2))
+            if (u - 1.0).abs() > 0.25 || (v - 1.0).abs() > 0.25 { fail wrong_sheet("${n.name}: the figure on its side ${k + 1} isn't as large as on ${s.name}, and has to lie over it") }
+            way = [hue(way.view_of(), w, h, b.0 + ((i % w).to_f32() - a.0) * u, b.2 + ((i / w).to_f32() - a.2) * v).unit() for i in 0..w * h]
+        } }
+    }
+    let yaw = k.to_f32() * 0.7853982
+    let wash = washed(clean.view_of(), d.view_of(), w, h, h.to_f32() * 0.03)
+    Side { w, h, sn: yaw.sin(), cs: yaw.cos(), yaw, cx: 0.0, top: top.to_f32(), low: low.to_f32() + 1.0, s: 1.0, crown: 0.0, eye: 0.0, by: 0.0, d: move d, hue: move clean, wash: move wash, way: move way, z: [], lift: [], open: move eyes, rim: if bust { 24.0 } else { 9.0 } }
+}
+priv fn ends_of(v: [u32]) -> (f32, f32) {
+    let (a, b) = (v.len(), 0u64)
+    for i in 0..v.len() { if v[i] > 2 { a = std.num.min(a, i) ; b = i } }
+    (a.to_f32(), b.to_f32())
+}
+/// The box that a figure fills: first and last column, first and last row, of those that have more than a speck in them.
+priv fn box_of(on: [bool], w: u64, h: u64) -> Option<(f32, f32, f32, f32)> {
+    let (across, down): (Vec<u32>, Vec<u32>) = (Vec.filled(w, 0u32), Vec.filled(h, 0u32))
+    for y in 0..h { for x in 0..w { if on[y * w + x] { across[x] += 1 ; down[y] += 1 } } }
+    let ((a, b), (c, d)) = (ends_of(across.view_of()), ends_of(down.view_of()))
+    if b <= a + 8.0 || d <= c + 8.0 { .None } else { .Some((a, b, c, d)) }
+}
+priv fn wrong_sheet(detail: str) -> Error { err(ErrorKind.InvalidInput, detail) }
+
+/// The columns a side fills between two heights, as shares of its own height from its crown: the first and the last.
+priv fn Side.between(c: Side, from: f32, to: f32) -> (f32, f32) {
+    let (a, b) = (c.w.to_f32(), 0.0f32)
+    let tall = c.low - c.top
+    for y in (c.top + tall * from).to_u64()..std.num.min((c.top + tall * to).to_u64() + 1, c.h) { for x in 0..c.w { if c.d[y * c.w + x] < 0.0 { a = low(a, x.to_f32()) ; b = high(b, x.to_f32() + 1.0) } } }
+    (a, b)
+}
+
+/// Which share of the drawings no one body can fill: the outlines cut against each other in thin slices. The axes and turns that make it least are the true ones.
+priv fn unfilled(sides: Vec<Side>, half: f32, from: f32, to: f32) -> f32 needs { std.tasks.Tasks } {
+    let rows: Vec<u64> = [r for r in 0..40u64]
+    let step = half / 36.0
+    let sums = std.tasks.par_map(rows.view_of()) { r =>
+        let y = mix(from, to, (r.to_f32() + 0.5) / 40.0)
+        let hits: Vec<bool> = Vec.filled(8 * 80, false)
+        for i in 0..72u64 { for j in 0..72u64 {
+            let p = at3((i.to_f32() + 0.5) * step - half, y, (j.to_f32() + 0.5) * step - half)
+            let on = true
+            for c in sides { let q = c.see(p) ; if num(c.d.view_of(), c.w, c.h, q.x, q.y) > 0.5 { on = false ; break } }
+            if !on { continue }
+            for k in 0..sides.len() { let q = (sides[k].see(p).x - sides[k].cx) / sides[k].s ; let e = held((q + half) / step, 0.0, 71.0).to_u64() + 2 ; hits[k * 80 + e] = true ; hits[k * 80 + e - 1] = true ; hits[k * 80 + e + 1] = true }
+        } }
+        let (gone, all) = (0.0f32, 0.0f32)
+        for k in 0..sides.len() { for e in 0..72u64 {
+            let c: view Side = sides[k]
+            let a = (e.to_f32() + 0.5) * step - half
+            if num(c.d.view_of(), c.w, c.h, c.cx + c.s * a, c.top + c.s * (c.crown - y)) < -1.0 { all += 1.0 ; if !hits[k * 80 + e + 2] { gone += 1.0 } }
+        } }
+        (gone, all)
+    }
+    let (gone, all) = (0.0f32, 0.0f32)
+    for x in sums { gone += x.0 ; all += x.1 }
+    gone / high(all, 1.0)
+}
+/// Moves one axis after the other, and turns the slanted sides, as long as that lets one body fill more of all drawings. Front stays, and the left side's axis.
+priv fn settled(mut sides: Vec<Side>, half: f32, from: f32, to: f32) -> f32 needs { std.tasks.Tasks } {
+    let best = unfilled(sides, half, from, to)
+    for size in [8.0f32, 4.0, 2.0, 1.0] { for k in [4u64, 6, 1, 3, 5, 7] { for what in 0..2u32 {
+        if what == 1 && k % 2 == 0 { continue }
+        for way in [1.0f32, -1.0] { for _ in 0..8u64 {
+            let (cx, yaw) = (sides[k].cx, sides[k].yaw)
+            if what == 0 { sides[k].cx = cx + way * size * sides[k].h.to_f32() / 400.0 } else {
+                let to = yaw + way * size * 0.0174533
+                if (to - k.to_f32() * 0.7853982).abs() > 0.4 { break }
+                sides[k].yaw = to ; sides[k].sn = to.sin() ; sides[k].cs = to.cos()
+            }
+            let now = unfilled(sides, half, from, to)
+            if now < best - 0.00002 { best = now } else { sides[k].cx = cx ; sides[k].yaw = yaw ; sides[k].sn = yaw.sin() ; sides[k].cs = yaw.cos() ; break }
+        } }
+    } } }
+    best
+}
+/// The middle column and the lowest row of the foot, or with `arm` the middle row of the arm near its end, left or right of the axis.
+priv fn Side.limb(c: Side, right: bool, arm: bool) -> (f32, f32) {
+    let (a, b) = c.between(0.0, 1.0)
+    let (from, to) = if arm { let out = (b - a) * 0.10 ; if right { (b - out, b - out * 0.4) } else { (a + out * 0.4, a + out) } } else if right { (c.cx, b) } else { (a, c.cx) }
+    let (sum, down, many, lowest) = (0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let tall = c.low - c.top
+    // two slanted feet can overlap in the middle: only the outer ones of their columns say how low each stands
+    let (f0, f1) = c.between(0.94, 1.0)
+    let (y0, y1) = if arm { (c.top, c.top + tall * 0.5) } else { (c.top + tall * 0.94, c.low) }
+    for y in y0.to_u64()..std.num.min(y1.to_u64() + 1, c.h) { for x in from.to_u64()..std.num.min(to.to_u64(), c.w) { if c.d[y * c.w + x] < 0.0 { sum += x.to_f32() ; down += y.to_f32() ; many += 1.0 ; if (if right { x.to_f32() > f1 - 0.4 * (f1 - f0) } else { x.to_f32() < f0 + 0.4 * (f1 - f0) }) { lowest = high(lowest, y.to_f32()) } } } }
+    if many < 1.0 { (0.0, 0.0) } else { (sum / many, if arm { down / many } else { lowest }) }
+}
+/// Where the drawings were seen from. In a slanted side the nearer foot stands lower on the sheet than the farther one, while two arms at the height of the eye
+/// lie level: the two differences give the eye's height and how far away it was. Without this the far foot's sole would cut off the near one's.
+priv fn from_where(mut sides: Vec<Side>, tall: f32) {
+    let (l, r) = (sides[0].limb(false, false), sides[0].limb(true, false))
+    if l.1 == 0.0 || r.1 == 0.0 { return }
+    let feet = (r.0 - l.0) / sides[0].s
+    let (a, b) = sides[0].between(0.0, 1.0)
+    let arms = (b - a) * 0.93 / sides[0].s
+    let (down, level, all) = (0.0f32, 0.0f32, 0.0f32)
+    for k in [1u64, 3, 5, 7] {
+        let c: view Side = sides[k]
+        // how much nearer what lies right of the axis is than what lies left
+        let near = if c.cs > 0.0 { c.sn } else { -c.sn }
+        let (fl, fr, al, ar) = (c.limb(false, false), c.limb(true, false), c.limb(false, true), c.limb(true, true))
+        if fl.1 == 0.0 || fr.1 == 0.0 { return }
+        down += (fr.1 - fl.1) / c.s * near
+        level += (ar.1 - al.1) / c.s * near
+        all += near * near
+    }
+    let foot = down / (all * high(feet, 0.01 * tall))
+    if foot < 0.01 { return }
+    let straight = arms > 0.75 * tall
+    let up = tall * 0.77
+    let by = held(if straight { (foot - level / (all * arms)) / up } else { foot / (0.6 * tall) }, 0.0, 0.4 / tall)
+    if by <= 0.0 { return }
+    let eye = held(foot / by, 0.3 * tall, 1.1 * tall)
+    let sole = sides[2].between(0.97, 1.0)
+    let (toes, heel) = ((sides[2].cx - sole.0) / sides[2].s, (sides[2].cx - sole.1) / sides[2].s)
+    for c in mut sides {
+        let near: f32 = -tall
+        for x in [feet * 0.5, -feet * 0.5] { for z in [toes, heel] { near = high(near, c.sn * x + c.cs * z) } }
+        c.by = by
+        c.eye = eye
+        c.s = (c.low - c.top) / (tall - eye + eye / (1.0 - near * by))
+    }
+}
+
+// ---- the body
+
+/// How thick the part is that each dot belongs to: the largest circle inside the outline that covers it. Large on a belly, small on an arm.
+priv fn thick_of(c: Side) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(c.d.len(), 0.0)
+    for y in 1..c.h - 1 { for x in 1..c.w - 1 {
+        let o = y * c.w + x
+        let r = -c.d[o]
+        if r < 0.4 { continue }
+        let (gx, gy) = ((c.d[o + 1] - c.d[o - 1]) * 0.5, (c.d[o + c.w] - c.d[o - c.w]) * 0.5)
+        // the middles of the circles are where the distance has its crest
+        if r > 2.5 && gx * gx + gy * gy > 0.8 { continue }
+        let n = r.to_u64() + 1
+        for b in y - std.num.min(y, n)..std.num.min(y + n + 1, c.h) { for a in x - std.num.min(x, n)..std.num.min(x + n + 1, c.w) {
+            let (u, v) = (a.to_f32() - x.to_f32(), b.to_f32() - y.to_f32())
+            if u * u + v * v <= (r + 0.7) * (r + 0.7) && out[b * c.w + a] < r { out[b * c.w + a] = r }
+        } }
+    } }
+    // where one circle takes over from the next the form flows
+    let soft = washed([at3(x, 0.0, 0.0) for x in out].view_of(), c.d.view_of(), c.w, c.h, c.h.to_f32() * 0.012)
+    [x.x for x in soft]
+}
+
+fn Room.empty(lo: V3, hi: V3, step: f32) -> Room {
+    let n = hi.sub(lo).mul(1.0 / step)
+    let (nx, ny, nz) = (n.x.to_u64() + 2, n.y.to_u64() + 2, n.z.to_u64() + 2)
+    Room { lo, step, nx, ny, nz, v: Vec.filled(nx * ny * nz, FAR) }
+}
+priv fn blurred(r: Room, v: Vec<f32>, wide: f32) -> Vec<f32> needs { std.tasks.Tasks } {
+    let n = (wide * 2.5).to_u64() + 1
+    let bell: Vec<f32> = [std.f32.exp(-0.5 * (t.to_f32() / wide) * (t.to_f32() / wide)) for t in 0..n + 1]
+    let all: f32 = -bell[0]
+    for b in bell { all += 2.0 * b }
+    for b in mut bell { b = b / all }
+    let slab = r.nx * r.ny
+    let now = v.clone()
+    for axis in 0..3u32 {
+        let to: Vec<f32> = Vec.filled(now.len(), 0.0)
+        std.tasks.par_for_chunks_mut(mut to.slice_mut(0, now.len()), slab) { k, mut out =>
+            for o in 0..out.len {
+                let (at, all) = (k * slab + o, k * slab + o)
+                let (i, many, step) = if axis == 0 { (o % r.nx, r.nx, 1u64) } else if axis == 1 { (o / r.nx, r.ny, r.nx) } else { (k, r.nz, slab) }
+                let sum = now[all] * bell[0]
+                for t in 1..n + 1 { sum += bell[t] * (now[at - std.num.min(t, i) * step] + now[at + std.num.min(t, many - 1 - i) * step]) }
+                out[o] = sum
+            }
+        }
+        now = move to
+    }
+    now
+}
+
+/// Only what hangs together stays: here and there all outlines agree on a place in the empty air, and scraps would float before the chest.
+priv fn one_piece(mut v: Vec<f32>, r: Room) {
+    let of: Vec<u32> = Vec.filled(v.len(), 0u32)
+    let (next, best, most): (u32, u32, u64) = (0, 0, 0)
+    let slab = r.nx * r.ny
+    for s in 0..v.len() {
+        if v[s] >= 0.0 || of[s] != 0 { continue }
+        next += 1
+        let heap: Vec<u64> = [s]
+        let many: u64 = 0
+        of[s] = next
+        while many < heap.len() {
+            let o = heap[many]
+            many += 1
+            let (x, y, z) = (o % r.nx, o % slab / r.nx, o / slab)
+            for (go, to) in [(x > 0, o - std.num.min<u64>(o, 1)), (x + 1 < r.nx, o + 1), (y > 0, o - std.num.min<u64>(o, r.nx)), (y + 1 < r.ny, o + r.nx), (z > 0, o - std.num.min<u64>(o, slab)), (z + 1 < r.nz, o + slab)] {
+                if go && v[to] < 0.0 && of[to] == 0 { of[to] = next ; heap.push(to) }
+            }
+        }
+        if many > most { most = many ; best = next }
+    }
+    for o in 0..v.len() { if of[o] != 0 && of[o] != best { v[o] = r.step } }
+}
+/// The body that the outlines leave, round where they say nothing. `soft`: metres; a ridge narrower than that, which only one outline allows, is levelled.
+/// `slack`: how far beyond a slanted outline it may reach, in metres: those are drawn least truly.
+priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32, soft: f32) -> Room needs { std.tasks.Tasks } {
+    let r = Room.empty(lo, hi, step)
+    let slab = r.nx * r.ny
+    let half = high(hi.x, hi.z)
+    let (all, off, near) = (sides[0].of_it(FAR), sides[0].of_it(0.06), sides[0].of_it(0.08))
+    let hull = r.v.clone()
+    std.tasks.par_for_chunks_mut(mut hull.slice_mut(0, r.v.len()), slab) { k, mut out =>
+        for o in 0..out.len {
+            let p = r.spot(o % r.nx, o / r.nx, k)
+            let most: f32 = -all
+            for c in sides { let q = c.see(p) ; most = high(most, num(c.d.view_of(), c.w, c.h, q.x, q.y) / c.s - (if c.straight() { 0.0 } else { slack })) }
+            out[o] = most
+        }
+    }
+    let bound = Room { v: move hull, lo, step, nx: r.nx, ny: r.ny, nz: r.nz }
+    // behind each straight drawing the body swells to a full form: as deep as the others allow, but not much deeper than it is thick
+    let fronts: Vec<u64> = [k for k in 0..sides.len() if sides[k].straight()]
+    let forms = std.tasks.par_map(fronts.view_of()) { k =>
+        let c: view Side = sides[k]
+        let (thick, deep, mid) = (thick_of(c), Vec.filled(c.d.len(), 0.0f32), Vec.filled(c.d.len(), 0.0f32))
+        for o in 0..c.d.len() {
+            if c.d[o] > 0.0 { continue }
+            // two legs behind each other are two parts: only the one round the deepest place counts, never the air between them
+            let (least, at, z): (f32, f32, f32) = (0.0, 0.0, -half)
+            while z < half { let d = bound.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), z)) ; if d < least { least = d ; at = z } ; z += step }
+            if least >= 0.0 { continue }
+            let (a, b) = (at, at)
+            while a > -half && bound.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), a - step)) < 0.0 { a -= step }
+            while b < half && bound.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), b + step)) < 0.0 { b += step }
+            deep[o] = (b - a + step) * 0.5
+            mid[o] = (a + b) * 0.5
+        }
+        let there: Vec<f32> = [if x > 0.0 { -1.0f32 } else { 1.0 } for x in deep]
+        let soft = washed([at3(deep[o], mid[o], 0.0) for o in 0..deep.len()].view_of(), there.view_of(), c.w, c.h, c.h.to_f32() * 0.010)
+        (move thick, [if deep[o] > 0.0 { soft[o].x } else { 0.0 } for o in 0..deep.len()], [x.y for x in soft])
+    }
+    let v = bound.v.clone()
+    std.tasks.par_for_chunks_mut(mut v.slice_mut(0, r.v.len()), slab) { k, mut out =>
+        for o in 0..out.len {
+            if out[o] > off { continue }
+            let p = r.spot(o % r.nx, o / r.nx, k)
+            // away from every form it is outside, also where the outlines alone would leave something
+            let least: f32 = off
+            for i in 0..fronts.len() {
+                let c: view Side = sides[fronts[i]]
+                let q = c.see(p)
+                if q.x < 1.0 || q.y < 1.0 || q.x > c.w.to_f32() - 2.0 || q.y > c.h.to_f32() - 2.0 { continue }
+                let f: view (Vec<f32>, Vec<f32>, Vec<f32>) = forms[i]
+                let j = (q.y + 0.5).to_u64() * c.w + (q.x + 0.5).to_u64()
+                let t = f.0[j] / c.s
+                if t <= c.of_it(0.001) || f.1[j] <= 0.0 { continue }
+                let a = low(f.1[j], t * 1.25)
+                let (u, w) = (high(1.0 + num(c.d.view_of(), c.w, c.h, q.x, q.y) / c.s / t, 0.0), (q.z - f.2[j]) / a)
+                least = low(least, (std.f32.sqrt(u * u + w * w) - 1.0) * low(a, t))
+            }
+            out[o] = high(out[o], least)
+        }
+    }
+    one_piece(mut v, r)
+    // a blur that is sharpened by its own loss takes the corners off and leaves the body as thick as it was; what is thinner than the blur stays
+    // how much body there is round a place, looked at widely: a step on a thick skull is levelled, the tip of an ear is not
+    let deep = blurred(r, [high(-x, 0.0) for x in v], high(2.0 * soft, step * 1.2) / step)
+    for wide in [1.0f32, 0.67, 0.45] {
+        let w = high(wide * soft, step * 1.2) / step
+        let one = blurred(r, v, w)
+        let two = blurred(r, one, w)
+        for o in 0..v.len() { if v[o] < near { v[o] = high(mix(v[o], 2.0 * one[o] - two[o], ramp(0.2, 0.5, deep[o] / soft)), bound.v[o]) } }
+    }
+    // it may have parted a fine tip from what it stood on
+    one_piece(mut v, r)
+    Room { v: move v, lo, step, nx: r.nx, ny: r.ny, nz: r.nz }
+}
+
+/// How near the skin is behind each dot, and how far the relief lifts it: the height whose slopes are those of the relief sheet, held to the round body by a soft
+/// spring, so that the great forms stay the outlines' and only what is finer than about `broad` dots comes from the sheet.
+priv fn reliefs(mut sides: Vec<Side>, body: Room, half: f32, broad: f32, much: f32, most: f32) needs { std.tasks.Tasks } {
+    let all: Vec<u64> = [k for k in 0..sides.len()]
+    let made = std.tasks.par_map(all.view_of()) { k =>
+        let c: view Side = sides[k]
+        let z: Vec<f32> = Vec.filled(c.d.len(), HIDDEN)
+        for o in 0..c.d.len() {
+            if c.d[o] > 0.0 { continue }
+            let near = half
+            while near > -half {
+                let d = body.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), near))
+                if d < c.of_it(0.0005) { z[o] = near ; break }
+                near -= high(d * 0.7, c.of_it(0.001))
+            }
+        }
+        let lift: Vec<f32> = Vec.filled(c.d.len(), 0.0)
+        if c.way.len() > 0 && much > 0.0 {
+            let one = 1.0 / c.s
+            // between each dot and its right and lower neighbour: how much the sheet's slope says more than the body's.
+            let (dx, dy, on): (Vec<f32>, Vec<f32>, Vec<u8>) = (Vec.filled(z.len(), 0.0), Vec.filled(z.len(), 0.0), Vec.filled(z.len(), 0u8))
+            for y in 0..c.h - 1 { for x in 0..c.w - 1 {
+                let o = y * c.w + x
+                if z[o] == HIDDEN { continue }
+                for (to, right) in [(o + 1, true), (o + c.w, false)] {
+                    let deep = (z[to] - z[o]).abs()
+                    if z[to] == HIDDEN || deep > 60.0 * one * c.px() { continue }
+                    let n = c.way[o].add(c.way[to]).unit()
+                    let slope = held(if right { -n.x } else { n.y } / high(n.z, 0.25), -2.0, 2.0) * one
+                    // on skin that runs away from the eye the sheet says little, so the height only goes on there; left unjoined, each row would stand by itself, as a step
+                    let more = held(slope - (z[to] - z[o]), -1.5 * one, 1.5 * one) * ramp(5.0, 2.5, deep / (one * c.px()))
+                    if right { dx[o] = more ; on[o] = on[o] | 1u8 } else { dy[o] = more ; on[o] = on[o] | 2u8 }
+                }
+            } }
+            let wide = broad * c.px()
+            let spring = 1.0 / (wide * wide)
+            for turn in 0..(220.0 * low(c.px(), 2.0)).to_u64() { for y in 1..c.h - 1 { for x in 1..c.w - 1 {
+                let o = y * c.w + x
+                if (x + y + turn) % 2 == 1 || z[o] == HIDDEN { continue }
+                let (sum, many) = (0.0f32, 0.0f32)
+                if on[o] & 1u8 != 0u8 { sum += lift[o + 1] - dx[o] ; many += 1.0 }
+                if on[o - 1] & 1u8 != 0u8 { sum += lift[o - 1] + dx[o - 1] ; many += 1.0 }
+                if on[o] & 2u8 != 0u8 { sum += lift[o + c.w] - dy[o] ; many += 1.0 }
+                if on[o - c.w] & 2u8 != 0u8 { sum += lift[o - c.w] + dy[o - c.w] ; many += 1.0 }
+                if many > 0.0 { lift[o] += 1.8 * (sum / (many + spring * 4.0) - lift[o]) }
+            } } }
+            // towards the rim it fades: there the outline knows better
+            // and what is thin behind the dot, such as the tip of an ear, has no room for a relief: it would be torn
+            let thick: Vec<f32> = Vec.filled(z.len(), 0.0)
+            for o in 0..z.len() {
+                if z[o] == HIDDEN { continue }
+                for i in 1..9u64 { if body.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), z[o] - i.to_f32() * 0.002 * c.crown)) >= 0.0 { break } ; thick[o] = i.to_f32() / 8.0 }
+            }
+            let fits = unstepped(thick, c.w, c.h, (6.0 * c.px()).to_u64())
+            for o in 0..lift.len() { lift[o] = held(lift[o] * much, -most, most) * ramp(0.0, -4.0 * c.px(), c.d[o]) * ramp(0.2, 0.9, fits[o]) }
+        }
+        (move z, move lift)
+    }
+    for k in 0..sides.len() { sides[k].z = made[k].0.clone() ; sides[k].lift = made[k].1.clone() }
+}
+
+// ---- both sheets together
+
+/// All that is known of a drawn figure. `head`: a second set of sides, larger, for what lies above `neck`.
+pub struct Seen { tall: f32, half: f32, eye: (f32, f32), rough: f32, grain: f32, body: Room, skin: Room, sides: Vec<Side>, face: Vec<Side>, skull: Option<Room>, scalp: Option<Room>, neck: f32, flare: f32, jaw: f32, ears: f32, lo: V3, hi: V3, bones: Option<Figure>, wrists: Vec<Wrist>, eyes: Vec<Eyeball>, look: Eyes }
+/// An eyeball: its middle and its radius.
+@derive(Copy)
+priv struct Eyeball { at: V3, r: f32 }
+/// Where a hand begins: `side` 1 on its left, -1 on its right; `long` metres to the longest tip.
+priv struct Wrist { at: V3, side: f32, long: f32, hand: Hand, skin: V3 }
+priv fn Wrist.own(w: Wrist, p: V3) -> V3 { let q = p.sub(w.at).mul(1.0 / w.long) ; at3(q.x * w.side, q.y, q.z) }
+
+priv struct Known { lift: f32, hue: V3 }
+/// What the sides know about a place whose skin looks to `n` at large. One side owns each spot: two drawings never agree to the dot, and their mean shows everything
+/// twice. So the fine part of the colour goes almost all to the one that sees it best, and only the broad part is mixed, that no edge shows between two.
+priv fn told_by(sides: Vec<Side>, p: V3, n: V3, colour: bool) -> Known {
+    let share: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    // no side looks down on a shoulder or up under an arm: there the drawing goes on over the edge, mirrored in it, as far as the place lies behind the edge
+    let (over, seen) = (share, share)
+    let flat = ramp(0.78, 0.94, n.y.abs())
+    let best: f32 = 0.0
+    let most: f32 = 0.0
+    for k in 0..sides.len() {
+        let c: view Side = sides[k]
+        let q = c.see(p)
+        let facing = high(n.x * c.sn + n.z * c.cs, 0.0)
+        let edge: f32 = 0.0
+        if flat > 0.0 {
+            let (e, _, _) = four(c.w, c.h, q.x + 0.5, q.y + 0.5 + (if n.y > 0.0 { 2.0 } else { -2.0 }))
+            let behind = c.z[e] - q.z
+            if c.z[e] != HIDDEN && behind < 0.04 * c.crown {
+                over[k] = flat * high(behind, 0.0) * c.s * (if n.y > 0.0 { 1.0 } else { -1.0 })
+                edge = flat * (1.0 - high(behind, 0.0) / (0.04 * c.crown))
+            }
+        }
+        // the straight sides are drawn most truly, the front before all
+        let rank = if k == 0 { 1.25f32 } else if c.straight() { 1.0 } else { 0.72 }
+        let (o, _, _) = four(c.w, c.h, q.x + 0.5, q.y + 0.5)
+        let clear = if q.x < 0.0 || q.y < 0.0 || q.x >= c.w.to_f32() || q.y >= c.h.to_f32() || c.z[o] == HIDDEN { 0.0f32 } else { ramp(c.of_it(0.045), c.of_it(0.012), c.z[o] - q.z) }
+        // a rim is drawn slantwise and shines: whoever sees the place more in his middle knows it better
+        let inner = mix(0.45, 1.0, ramp(0.0, -c.rim * c.px(), num(c.d.view_of(), c.w, c.h, q.x, q.y)))
+        seen[k] = facing * rank * inner * clear
+        best = high(best, seen[k])
+        share[k] = inner * high(facing, high(0.35 * edge, 0.02)) * rank * mix(0.05, 1.0, high(clear, edge))
+        most = high(most, share[k])
+    }
+    // the relief goes over from one drawing to the next softly, or the skin would have a step there; where no side sees well it would only be a guess
+    let (lift, sure) = (0.0f32, 0.0f32)
+    if best > 0.05 { for k in 0..sides.len() {
+        let c: view Side = sides[k]
+        let t = seen[k] / best
+        if c.lift.len() == 0 || t < 0.2 { continue }
+        let (q, a) = (c.see(p), t * t * t * ramp(0.2, 0.5, t))
+        lift += a * num(c.lift.view_of(), c.w, c.h, q.x, q.y) * high(n.x * c.sn + n.z * c.cs, 0.0)
+        sure += a
+    } }
+    // nor does any side look down on a crown or up under a chin: from row to row it would come out as steps
+    if sure > 0.0 { lift *= ramp(0.3, 0.7, best) * ramp(0.85, 0.50, n.y.abs()) / sure }
+    if !colour { return Known { lift, hue: at3(0.0, 0.0, 0.0) } }
+    let (soft, hard, broad, fine) = (0.0f32, 0.0f32, at3(0.0, 0.0, 0.0), at3(0.0, 0.0, 0.0))
+    for k in 0..sides.len() {
+        let t = share[k] / most
+        if t < 0.3 { continue }
+        let c: view Side = sides[k]
+        let e = ramp(0.3, 0.45, t)
+        let a = t * t * t * t * e
+        let b = a * a * a * a * a * a
+        let q = c.see(p)
+        soft += a
+        hard += b
+        let y = if over[k] != 0.0 && num(c.d.view_of(), c.w, c.h, q.x, q.y + over[k]) < -1.0 { q.y + over[k] } else { q.y }
+        let w = hue(c.wash.view_of(), c.w, c.h, q.x, y)
+        broad = broad.add(w.mul(a))
+        fine = fine.add(hue(c.hue.view_of(), c.w, c.h, q.x, y).sub(w).mul(b))
+    }
+    // what no side looks at shows each dot as a long streak: there only a little of the fine colour is left
+    Known { lift, hue: broad.mul(1.0 / soft).add(fine.mul((1.0 - 0.75 * ramp(0.62, 0.92, n.y.abs())) / hard)).max(at3(0.0, 0.0, 0.0)) }
+}
+
+/// The figure as orc make takes it: it only looks at what is known, so it can be handed about freely.
+@derive(Copy)
+pub struct Figured { of: view Seen }
+
+/// How much a place is the head's: above the chin, and beside the jaw only as far out as the jaw goes, for shoulders can stand higher than a chin.
+priv fn Seen.top(s: Seen, p: V3) -> f32 {
+    let t = ramp(s.neck - 0.014 * s.tall, s.neck + 0.014 * s.tall, p.y)
+    if t <= 0.0 { return 0.0 }
+    let wide = mix(s.jaw, s.ears, ramp(s.flare - 0.006 * s.tall, s.flare + 0.006 * s.tall, p.y))
+    t * ramp(wide + 0.018 * s.tall, wide, p.x.abs())
+}
+priv fn Seen.plain(s: Seen, p: V3) -> f32 { s.both(s.body, s.skull, p) }
+priv fn Seen.both(s: Seen, low: Room, top: Option<Room>, p: V3) -> f32 {
+    let d = low.at(p)
+    if top is .Some(h) { let t = s.top(p) ; if t > 0.0 { d = mix(d, h.at(p), t) } }
+    d
+}
+/// The relief lies on the skin and is gone a little way off, softly: a step there would be a skin of its own.
+/// With the hands set in: what was drawn beyond the wrist goes.
+priv fn Seen.handed(s: Seen, d: f32, p: V3) -> f32 {
+    for w in s.wrists {
+        let q = w.own(p)
+        if q.x < -0.5 { continue }
+        return sdf_smin_cubic(high(d, (q.x - 0.02) * w.long), w.hand.at(q).d * w.long, 0.012 * w.long)
+    }
+    d
+}
+/// With the eyeballs set in: the skin is open where the drawing is, and through it one sees the ball.
+priv fn Seen.eyed(s: Seen, d: f32, p: V3) -> f32 {
+    for e in s.eyes {
+        let q = p.sub(e.at)
+        if q.length() > e.r * 2.0 { continue }
+        let m = s.open(p)
+        return low(high(d, -high(m, -q.z)), high(q.length() - e.r, m - 0.0015 * s.tall))
+    }
+    d
+}
+/// How far a place is from the opening of an eye as the front shows it, in metres.
+priv fn Seen.open(s: Seen, p: V3) -> f32 { let c: view Side = s.face[0] ; let q = c.see(p) ; num(c.open.view_of(), c.w, c.h, q.x, q.y) / c.s }
+priv fn Seen.eye_paint(s: Seen, p: V3) -> Option<Paint> {
+    for e in s.eyes {
+        let q = p.sub(e.at).mul(1.0 / e.r)
+        if q.x.abs() > 1.2 || q.y.abs() > 1.0 || q.z < -0.5 { continue }
+        let m = s.open(p)
+        if m > 0.0004 * s.tall { continue }
+        let off = std.f32.sqrt(q.x * q.x + q.y * q.y)
+        let hole = 0.20 * s.look.pupil
+        let pupil = if s.look.slit { std.f32.sqrt(q.x * q.x * 6.0 + q.y * q.y * 0.35) } else { off }
+        // threads run out from the pupil, a dark ring closes them, and the white is yellowed and has veins towards the corners
+        let threads = layers(at3(q.x / high(off, 0.02) * 5.0, q.y / high(off, 0.02) * 5.0, off * 1.5), 5u32, 3u32)
+        let iris = s.look.iris.mul((0.75 + 0.9 * threads) * mix(1.25, 0.55, ramp(0.22, 0.52, off)))
+        let veins = high(layers(p.mul(420.0 / s.tall), 23u32, 3u32), 0.0)
+        let c = blend(s.look.white, V3 { x: 0.42, y: 0.10, z: 0.06 }, held((veins * 0.7 + 0.08) * ramp(0.55, 0.9, off), 0.0, 0.5))
+        c = blend(c, iris, ramp(0.56, 0.51, off))
+        c = c.mul(1.0 - 0.75 * ramp(0.07, 0.0, (off - 0.53).abs()))
+        c = blend(c, V3 { x: 0.006, y: 0.005, z: 0.005 }, ramp(hole + 0.03, hole, pupil))
+        // the lids lie over it, the upper one more
+        let under = ramp(0.0, 0.0022 * s.tall * (if q.y > 0.0 { 1.6 } else { 0.7 }), -m)
+        return .Some(Paint { color: c.mul(mix(0.38, 1.0, under)), rough: 0.12 })
+    }
+    .None
+}
+priv fn Seen.near(s: Seen, d: f32) -> f32 { ramp(0.05 * s.tall, 0.02 * s.tall, d.abs()) }
+priv fn Seen.way(s: Seen, p: V3, e: f32) -> V3 {
+    let g = at3(0.0, 0.0, 0.0)
+    for w in [at3(1.0, -1.0, -1.0), at3(-1.0, -1.0, 1.0), at3(-1.0, 1.0, -1.0), at3(1.0, 1.0, 1.0)] { g = g.add(w.mul(s.plain(p.add(w.mul(e))))) }
+    g.unit()
+}
+priv fn Seen.told(s: Seen, p: V3, colour: bool) -> Known {
+    let n = s.way(p, s.tall * 0.012)
+    let t = if s.face.len() > 0 { s.top(p) } else { 0.0 }
+    if t <= 0.0 { return told_by(s.sides, p, n, colour) }
+    let near = told_by(s.face, p, n, colour)
+    if t >= 1.0 { return near }
+    let far = told_by(s.sides, p, n, colour)
+    Known { lift: mix(far.lift, near.lift, t), hue: blend(far.hue, near.hue, t) }
+}
+
+impl Shape for Figured {
+    fn room(f: Self) -> (V3, V3) { (f.of.lo, f.of.hi) }
+    // without the eyes: between two lids there is hardly room for one look of the mesh, so they are for dist alone, and the skin is closed beneath them
+    fn body(f: Self, p: V3) -> f32 { f.of.handed(f.of.both(f.of.skin, f.of.scalp, p), p) }
+    // the relief anew at every look, for between two cubes it would be flat
+    fn dist(f: Self, p: V3) -> f32 { let d = f.of.plain(p) ; let t = f.of.near(d) ; f.of.eyed(f.of.handed(if t <= 0.0 { d } else { d - f.of.told(p, false).lift * t }, p), p) }
+    fn paint(f: Self, at: Place) -> Paint {
+        if f.of.eye_paint(at.p) is .Some(it) { return it }
+        for w in f.of.wrists {
+            let q = w.own(at.p)
+            if q.x < 0.0 { continue }
+            let t = w.hand.at(q)
+            // large patches and pores, darker where skin folds, warmer on the knuckles
+            let patch = layers(at.p.mul(9.0 / f.of.tall), 11u32, 3u32)
+            let c = w.skin.mul((0.94 + 0.34 * patch) * mix(0.62, 1.06, ramp(0.25, 0.85, at.open)))
+            c = blend(c, V3 { x: c.x * 1.22, y: c.y * 0.92, z: c.z * 0.90 }, t.knuckle * 0.6)
+            c = blend(c, w.hand.nails, t.nail * 0.85)
+            let edge = ramp(0.0, 0.05, q.x)
+            if edge < 1.0 { c = blend(f.of.told(at.p, true).hue, c, edge) }
+            return Paint { color: c, rough: mix(0.68, 0.42, t.nail) }
+        }
+        Paint { color: f.of.told(at.p, true).hue, rough: f.of.rough }
+    }
+    // an arm that hangs beside the body gets pieces of picture of its own
+    fn zone(f: Self, p: V3) -> u32 { for w in f.of.wrists { if w.own(p).x > 0.0 { return if w.side > 0.0 { 1 } else { 2 } } } ; 0 }
+    fn grain(f: Self) -> f32 { f.of.grain }
+    fn finer(f: Self, p: V3) -> f32 { for e in f.of.eyes { if p.sub(e.at).length() < e.r * 1.5 { return 5.0 } } ; if f.of.face.len() > 0 && f.of.top(p) > 0.5 { return 2.2 } ; for w in f.of.wrists { if w.own(p).x > 0.0 { return 1.5 } } ; 1.0 }
+    fn figure(f: Self) -> Option<Figure> { f.of.bones.clone() }
+}
+
+priv fn backdrop(s: Sheet) -> (i32, i32, i32) {
+    let sums: [Vec<u32>; 3] = [Vec.filled(256, 0u32), Vec.filled(256, 0u32), Vec.filled(256, 0u32)]
+    let many: u32 = 0
+    for x in 0..s.wide { for y in [0u64, 1, s.high - 2, s.high - 1] { for c in 0..3u64 { sums[c][s.dots[(y * s.wide + x) * 3 + c].to_u64()] += 1 } ; many += 1 } }
+    let mids: [i32; 3] = [0, 0, 0]
+    for c in 0..3u64 { let sum: u32 = 0 ; for v in 0..256u64 { sum += sums[c][v] ; if sum * 2 >= many { mids[c] = v.to_i32() ; break } } }
+    (mids[0], mids[1], mids[2])
+}
+priv fn sheet_named(sheets: Vec<Sheet>, name: str) -> Option<view Sheet> from { sheets } { for s in sheets { if s.name == name { return .Some(s) } } ; .None }
+priv fn drawn_sides(sheets: Vec<Sheet>, name: str) -> Vec<Side> needs { std.tasks.Tasks } fails { Error } {
+    let .Some(s) = sheet_named(sheets, name) else { return [] }
+    if s.high < 4 || s.dots.len() != s.wide * s.high * 3 { fail wrong_sheet("$name: it isn't whole") }
+    let back = backdrop(s)
+    let relief = sheet_named(sheets, "${name}_relief")
+    if relief is .Some(r) { if r.wide != s.wide || r.high != s.high { fail wrong_sheet("${name}_relief: it isn't as large as $name, and has to lie exactly over it") } }
+    let out: Vec<Side> = []
+    for k in 0..8u64 { out.push(side_of_sheet(s, relief, k, back, name == "head")?) }
+    out
+}
+
+priv fn Side.row(c: Side, y: f32) -> u64 { (c.top + (c.crown - y) * c.s).to_u64() }
+/// Where the joints of somebody are who stands upright, the arms straight out: read off the front and the left side.
+priv fn standing(front: Side, left: Side, tall: f32, neck: f32) -> Vec<Line> {
+    let (a, b) = front.between(0.0, 1.0)
+    let reach = (b - a) * 0.5 / front.s
+    // the height of the arm two thirds of the way out, on his left
+    let (u, up, down) = ((front.cx + reach * 0.66 * front.s).to_u64(), front.h, 0u64)
+    for y in 0..front.h { if front.d[y * front.w + std.num.min(u, front.w - 1)] < 0.0 { up = std.num.min(up, y) ; down = std.num.max(down, y) } }
+    let arm = front.crown - ((up + down).to_f32() * 0.5 - front.top) / front.s
+    // the legs part where the backdrop first shows between them
+    let fork: f32 = tall * 0.45
+    for y in front.row(tall * 0.60)..front.row(tall * 0.2) { if front.d[y * front.w + front.cx.to_u64()] > 0.0 { fork = front.crown - (y.to_f32() - front.top) / front.s ; break } }
+    let (chest, _) = front.between(1.0 - (arm - tall * 0.13) / tall, 1.0 - (arm - tall * 0.15) / tall)
+    let wide = (front.cx - chest) / front.s
+    let (foot, _) = front.between(0.93, 0.95)
+    let heel = left.between(0.97, 1.0)
+    let toes = (left.cx - heel.0) / left.s
+    let back_of = (left.cx - heel.1) / left.s
+    let hip = low(fork + tall * 0.045, tall * 0.54)
+    let x_foot = (front.cx - foot) / front.s * 0.72
+    let ankle = tall * 0.045
+    let hand = tall * 0.115
+    [
+        Line { name: "back", does: .Back, points: [(0.0, hip, 0.0), (0.0, mix(hip, arm, 0.36), 0.0), (0.0, mix(hip, arm, 0.78), 0.0)], thick: wide * 0.8 },
+        Line { name: "neck", does: .Neck, points: [(0.0, arm + tall * 0.012, -0.004 * tall), (0.0, neck, 0.0), (0.0, tall * 0.985, 0.0)], thick: tall * 0.05 },
+        Line { name: "arm", does: .Arm, points: [(wide * 0.86, arm, 0.0), (mix(wide * 0.86, reach - hand, 0.52), arm, -0.012 * tall), (reach - hand, arm, 0.0), (reach - hand * 0.2, arm, 0.0)], thick: tall * 0.03, both: true },
+        Line { name: "leg", does: .Leg, points: [(mix(x_foot, wide * 0.42, 0.7), hip, 0.0), (mix(x_foot, wide * 0.42, 0.35), hip * 0.54, 0.008 * tall), (x_foot, ankle, mix(back_of, toes, 0.24)), (x_foot, tall * 0.015, mix(back_of, toes, 0.72))], thick: tall * 0.045, both: true },
+    ]
+}
+
+/// A gait holds the arms a hand's breadth off, as people's are, and a broad coat swallows the hands. So whoever is broader than that holds them further off: by so many
+/// degrees more as the front drawing asks for, from the elbow down to the fingers' ends. What `moves` says with words of its own (`.GoWith`, `.RestWith`) stays as it is.
+priv fn beside(front: Side, lines: Vec<Line>, moves: Vec<Move>, tall: f32) -> Vec<Move> {
+    let out: f32 = 0.0
+    for l in lines { if l.does == .Arm {
+        let (x, y, long) = (l.points[0].0, l.points[0].1, l.points[l.points.len() - 1].0 - l.points[0].0)
+        for i in 0..30u64 {
+            let down = long * mix(0.45, 1.12, i.to_f32() / 29.0)
+            let at = (tall - y + down) / tall
+            if at > 0.97 { break }
+            let (a, b) = front.between(at, at)
+            // from the middle of the arm to its skin, and some air: most at the hand, for its fingers are bent and a gait turns the forearm inward
+            let skin = high(b - front.cx, front.cx - a) / front.s + mix(0.030, 0.090, i.to_f32() / 29.0) * tall
+            out = high(out, std.f32.atan2(skin - x, down))
+        }
+    } }
+    let more = low((out - 0.13) * 57.29578, 35.0)
+    // so little is the gait's own business: a slim figure keeps its walk
+    if more < 4.0 { return moves.clone() }
+    // an arm hangs from its top: tipped to the right, its hand goes to the left
+    let off: Vec<Do> = [.Turn("arm.L.upper", 0.0, 0.0, more), .Turn("arm.R.upper", 0.0, 0.0, -more)]
+    [match m { .Go(name, gait, speed) => Move.GoWith(name.clone(), gait, speed, off.clone()), .Rest(name) => Move.RestWith(name.clone(), off.clone()), _ => m.clone() } for m in moves]
+}
+
+/// From the sheets to all that is known. The sheets: `body`, and where there are any `body_relief`, `head` and `head_relief`.
+pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fails { Error } {
+    if !(f.tall > 0.02 && f.tall < 100.0) { fail wrong_sheet("tall has to be metres from its soles to its crown, 0.02 to 100") }
+    let sides = drawn_sides(sheets, "body")?
+    if sides.len() == 0 { fail wrong_sheet("it has no sheet named body") }
+    for c in mut sides { c.crown = f.tall ; c.s = (c.low - c.top) / f.tall }
+    // the axis: from the front midway between the feet, from the sides through the middle of the hips, for there the back stands on them, and toes reach further than heels
+    for k in 0..8u64 { let (a, b) = if k == 2 || k == 6 { sides[k].between(0.42, 0.52) } else { sides[k].between(0.93, 1.0) } ; sides[k].cx = (a + b) * 0.5 }
+    let (a, b) = sides[0].between(0.45, 0.62)
+    let half = high((b - a) * 0.75 / sides[0].s, f.tall * 0.12)
+    settled(mut sides, half, f.tall * 0.06, f.tall * 0.66)
+    from_where(mut sides, f.tall)
+    let left = settled(mut sides, half, f.tall * 0.06, f.tall * 0.66)
+    let (x0, x1) = sides[0].between(0.0, 1.0)
+    let reach = high(x1 - sides[0].cx, sides[0].cx - x0) / sides[0].s + f.tall * 0.04
+    let (z0, z1) = sides[2].between(0.0, 1.0)
+    let deep = high(z1 - sides[2].cx, sides[2].cx - z0) / sides[2].s + f.tall * 0.04
+    let (lo, hi) = (at3(-reach, -0.04 * f.tall, -deep), at3(reach, 1.04 * f.tall, deep))
+    let body = body_in(sides, lo, hi, f.tall / 300.0, f.tall * 0.008, f.tall * 0.007)
+    reliefs(mut sides, body, high(reach, deep), 9.0, f.relief, f.tall * 0.007)
+    let (flare, jaw, ears): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    let (neck, face, skull): (f32, Vec<Side>, Option<Room>) = (f.tall * 0.86, drawn_sides(sheets, "head")?, .None)
+    if face.len() > 0 {
+        // as large as makes both fronts equally wide from the crown down to the jaw
+        let (best, size) = (1.0e9f32, 1.0f32)
+        for i in 0..90u64 {
+            let s = (face[0].low - face[0].top) / (f.tall * (0.10 + 0.003 * i.to_f32()))
+            let off: f32 = 0.0
+            for j in 1..14u64 {
+                let y = j.to_f32() * f.tall * 0.0085
+                for k in [0u64, 4] {
+                    let (p, q) = (sides[k].across(sides[k].top + y * sides[k].s) / sides[k].s, face[k].across(face[k].top + y * s) / s)
+                    off += (p - q).abs()
+                }
+            }
+            if off < best { best = off ; size = s }
+        }
+        for c in mut face { c.s = size ; c.crown = f.tall }
+        // the head's axis is the body's: the sides stand where the body's do at the height of the brow
+        for k in 0..8u64 {
+            let y = f.tall * 0.05
+            let (u, v) = (sides[k].middle(sides[k].top + y * sides[k].s), face[k].middle(face[k].top + y * size))
+            face[k].cx = v - (u - sides[k].cx) / sides[k].s * size
+        }
+        // the jaw: where the front is narrowest below the ears. The chin: where the profile, which looks to the left, falls back most
+        let (c, p): (view Side, view Side) = (face[0], face[2])
+        let (high_c, high_p) = (c.low - c.top, p.low - p.top)
+        let (least, at): (f32, f32) = (1.0e9, 0.0)
+        for j in 0..60u64 { let y = high_c * mix(0.40, 0.92, j.to_f32() / 59.0) ; let w = c.across(c.top + y) ; if w < least { least = w ; at = y } }
+        let (most, chin): (f32, f32) = (0.02 * high_p, 0.0)
+        for j in 0..60u64 {
+            let y = high_p * mix(0.50, 0.93, j.to_f32() / 59.0)
+            let back = p.ends(p.top + y + 0.05 * high_p).0 - p.ends(p.top + y).0
+            if back > most { most = back ; chin = y + 0.025 * high_p }
+        }
+        jaw = least * 0.5 / size
+        flare = f.tall - at / size
+        neck = high(f.tall - (if chin > at { chin } else { at }) / size - f.tall * 0.030, f.tall - low(high_c, high_p) / size + f.tall * 0.006)
+        for c in face { let (a, b) = c.between(0.0, at / (c.low - c.top)) ; ears = high(ears, high(b - c.cx, c.cx - a) / size) }
+        let r = ears + f.tall * 0.03
+        settled(mut face, r, high(flare, neck) + f.tall * 0.004, f.tall * 0.99)
+        let h = body_in(face, at3(-r, neck - f.tall * 0.03, -r), at3(r, f.tall * 1.04, r), f.tall / 900.0, f.tall * 0.014, f.tall * 0.0032)
+        reliefs(mut face, h, r, 34.0, f.relief, f.tall * 0.0055)
+        skull = .Some(move h)
+    }
+    let lines = if f.lines.len() > 0 { f.lines.clone() } else { standing(sides[0], sides[2], f.tall, neck) }
+    let moves = if f.lines.len() > 0 { f.moves.clone() } else { beside(sides[0], lines, f.moves, f.tall) }
+    let it = Seen { tall: f.tall, half: left, eye: (sides[0].eye, sides[0].by), rough: f.rough, grain: if f.grain > 0.0 { f.grain } else { f.tall / 420.0 }, skin: body.clone(), body: move body, sides: move sides, face: move face, scalp: .None, skull: move skull, neck, flare, jaw, ears, lo, hi, wrists: [], eyes: [], look: f.eyes, bones: if f.moves.len() > 0 { .Some(Figure { lines: move lines, moves: move moves }) } else { .None } }
+    if f.hand is .Some(h) { let w = wrists_of(it, h, x1, x0) ; it.wrists = move w }
+    let balls = eyes_of(it)
+    it.eyes = move balls
+    it.skin = lifted(it.body, it)
+    if it.skull is .Some(h) { let l = lifted(h, it) ; it.scalp = .Some(move l) }
+    it
+}
+/// One ball behind each opening of the front drawing: a little wider than the opening, its front hardly behind the skin round it.
+priv fn eyes_of(s: Seen) -> Vec<Eyeball> {
+    let out: Vec<Eyeball> = []
+    if s.face.len() == 0 || s.face[0].open.len() == 0 { return out }
+    let c: view Side = s.face[0]
+    for right in [false, true] {
+        let (a, b, down, deep, many) = (c.w.to_f32(), 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        for y in 0..c.h { for x in 0..c.w {
+            let o = y * c.w + x
+            if c.open[o] > 0.0 || (x.to_f32() > c.cx) != right || c.z[o] == HIDDEN { continue }
+            a = low(a, x.to_f32()) ; b = high(b, x.to_f32() + 1.0) ; down += y.to_f32() ; deep += c.z[o] + (if c.lift.len() > 0 { c.lift[o] } else { 0.0 }) ; many += 1.0
+        } }
+        let r = (b - a) / c.s * 0.60
+        // a speck is no eye, and neither is half a face
+        if many < 10.0 || r < 0.003 * s.tall || r > 0.03 * s.tall { continue }
+        out.push(Eyeball { at: c.back((a + b) * 0.5, down / many, deep / many - r * 1.03), r })
+    }
+    out
+}
+/// Where the arms are thinnest near their ends, on both sides; the hand is as long as what is drawn beyond, within what hands can be.
+priv fn wrists_of(s: Seen, h: Hand, x1: f32, x0: f32) -> Vec<Wrist> {
+    let c: view Side = s.sides[0]
+    let out: Vec<Wrist> = []
+    for side in [1.0f32, -1.0] {
+        let reach = (if side > 0.0 { x1 - c.cx } else { c.cx - x0 }) / c.s
+        let (least, at): (f32, f32) = (1.0e9, 0.0)
+        for i in 0..24u64 {
+            let x = reach - s.tall * (0.075 + 0.003 * i.to_f32())
+            let (up, down) = (c.h, 0u64)
+            for y in 0..c.h { if num(c.d.view_of(), c.w, c.h, c.cx + side * x * c.s, y.to_f32()) < 0.0 { up = std.num.min(up, y) ; down = std.num.max(down, y) } }
+            if down <= up { continue }
+            // of two that are equally thin, the one where hands usually begin
+            let wide = (down - up).to_f32() / c.s + 0.10 * (reach - x - s.tall * 0.112).abs()
+            if wide < least { least = wide ; at = x }
+        }
+        if at <= 0.0 { continue }
+        // the middle of the arm there, out of the body itself
+        let (sum, many) = (at3(0.0, 0.0, 0.0), 0.0f32)
+        for k in 0..s.body.nz { for j in 0..s.body.ny { let p = s.body.spot(0, j, k) ; let q = at3(side * at, p.y, p.z) ; if s.body.at(q) < 0.0 { sum = sum.add(q) ; many += 1.0 } } }
+        if many < 4.0 { continue }
+        let mid = sum.mul(1.0 / many)
+        let (skin, dots) = (at3(0.0, 0.0, 0.0), 0.0f32)
+        for k in [0u64, 4] {
+            let v: view Side = s.sides[k]
+            for i in 0..40u64 { for j in 0..24u64 {
+                let q = v.see(at3(side * mix(mix(at, reach, 0.35), reach, i.to_f32() / 40.0), mid.y + (j.to_f32() / 12.0 - 1.0) * 0.05 * s.tall, 0.0))
+                if num(v.d.view_of(), v.w, v.h, q.x, q.y) < -2.0 { skin = skin.add(hue(v.hue.view_of(), v.w, v.h, q.x, q.y)) ; dots += 1.0 }
+            } }
+        }
+        let long = if h.long > 0.0 { h.long * s.tall } else { held(reach - at, s.tall * 0.095, s.tall * 0.135) }
+        out.push(Wrist { at: mid, side, long, hand: h, skin: if dots > 0.0 { skin.mul(1.0 / dots) } else { at3(0.3, 0.2, 0.15) } })
+    }
+    out
+}
+/// The block with the relief in it, for all that has to look often.
+priv fn lifted(r: Room, s: Seen) -> Room needs { std.tasks.Tasks } {
+    let v = r.v.clone()
+    std.tasks.par_for_chunks_mut(mut v.slice_mut(0, r.v.len()), r.nx * r.ny) { k, mut out =>
+        for o in 0..out.len { let t = s.near(out[o]) ; out[o] = if t > 0.0 { s.told(r.spot(o % r.nx, o / r.nx, k), false).lift * t } else { 0.0 } }
+    }
+    let soft = blurred(r, v, 1.3)
+    for o in 0..v.len() { v[o] = r.v[o] - soft[o] }
+    Room { v: move v, lo: r.lo, step: r.step, nx: r.nx, ny: r.ny, nz: r.nz }
+}
+/// How wide the figure is in a row, from its first dot to its last, and the middle between them.
+priv fn Side.across(c: Side, row: f32) -> f32 { let (a, b) = c.ends(row) ; high(b - a, 0.0) }
+priv fn Side.middle(c: Side, row: f32) -> f32 { let (a, b) = c.ends(row) ; (a + b) * 0.5 }
+priv fn Side.ends(c: Side, row: f32) -> (f32, f32) {
+    let (y, a, b) = (held(row, 0.0, c.h.to_f32() - 1.0).to_u64(), c.w.to_f32(), 0.0f32)
+    for x in 0..c.w { if c.d[y * c.w + x] < 0.0 { a = low(a, x.to_f32()) ; b = high(b, x.to_f32() + 1.0) } }
+    (a, b)
+}
+
+/// The whole way from drawings to the numbers for pack.mjs, as `made` goes from a formula.
+pub fn drawn(f: Drawn, sheets: Vec<Sheet>, size: u64, many: u32) -> Made needs { std.tasks.Tasks } fails { Error } {
+    let s = seen(f, sheets)?
+    let m = made(Figured { of: s }, size, many)?
+    Made { part: move m.part, said: "${m.said}; ${std.f32.round(s.half * 1000.0) / 10.0} % of the drawings fit no common body; ${if s.face.len() > 0 { "the head from ${brief(s.neck)} m on; " } else { "" }}${if s.eye.1 > 0.0 { "seen from ${std.f32.round(10.0 / s.eye.1) / 10.0} m away, ${std.f32.round(s.eye.0 * 100.0) / 100.0} m high" } else { "seen from far away" }}" }
+}
