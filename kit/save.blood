@@ -100,7 +100,6 @@ pub struct Saved { priv version: u32, priv fields: Map<str, str> }
 /// The version that `about` had when it was written: the game's own now, or an older one.
 pub fn Saved.version(s: Saved) -> u32 { s.version }
 /// A whole number from `least` to `most`: `s.count("level", 1, 9) ?? 1`.
-fn Saved.has(s: Saved, name: str) -> bool { s.fields.contains(name) }
 pub fn Saved.count(s: Saved, name: str, least: i64, most: i64) -> Option<i64> {
     let .Some(word) = s.fields.get_cloned(name.clone()) else { return .None }
     whole_number(word, least, most)
