@@ -198,6 +198,9 @@ pub struct Borne { pub by: Actor, pub joint: str, pub lamp: Lamp, pub hangs: boo
 /// the axes of `p.held`, and turn with it. `hangs`: by those of `p.hangs`, upright.
 pub struct SpriteOn { pub by: Actor, pub joint: str, pub sprite: Sprite, pub hangs: bool = false }
 
+/// A sign whose centre is in metres from the joint, as for `held`.
+pub struct SignOn { pub by: Actor, pub joint: str, pub sign: Sign, pub hangs: bool = false }
+
 /// One end of a line: a place in the world, or with `by` a place by a figure's joint, in metres from it by the axes of `p.held`.
 /// `kit.End { at }` or `kit.at_joint(g.man, "hand.R", kit.vec3(0.0, 0.0, -0.6))`.
 pub struct End {
@@ -383,6 +386,7 @@ pub struct Picture {
     pub held: Vec<Held>
     pub borne: Vec<Borne>
     /// Sprites and lines that go with figures' joints. Only the picture knows where a joint is.
+    pub signs_on: Vec<SignOn> = []
     pub sprites_on: Vec<SpriteOn> = []
     pub sweeps: Vec<Sweep> = []
     pub lines: Vec<Line> = []
@@ -442,6 +446,10 @@ pub fn Picture.screen(mut p: Picture, s: Screen) { p.screens.push(s) }
 
 /// A depth-tested text surface in 3D space: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
 pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
+/// A sign that turns with the joint, like a thing in the hand.
+pub fn Picture.sign_on(mut p: Picture, by: Actor, joint: str, sign: Sign) {
+    p.signs_on.push(SignOn { by: by.clone(), joint: joint.clone(), sign: sign.clone() })
+}
 /// Up to 2048 marks, drawn in the order given.
 pub fn Picture.decal(mut p: Picture, d: Decal) { p.decals.push(d) }
 /// An invisible collision solid to visualize in `orc see --debug solids` and `--inspect`. Ignored in normal rendering.

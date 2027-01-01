@@ -26,7 +26,11 @@ priv struct Glance { joint: str, tip: Option<str> = .None, yaw: f32, tilt: f32, 
 /// A morph target weight: interpolated between steps once set; fresh weights start at full weight immediately.
 priv struct Morph { name: str, was: f32, now: f32, to: f32, fresh: bool = true }
 
+priv struct Jolt { joint: str, axis: Vec3, angle: f32, steps: u32, left: u32, was: Turn = Turn {}, now: Turn = Turn {} }
+
 pub struct Actor {
+    priv jolts: Vec<Jolt> = []
+    priv too_many_jolts: bool = false
     /// So long a clip takes to fade into the next, seconds.
     pub fade: f32 = 0.2
     /// How fast the clips of `play` and `act` go, for feet that keep up with the ground: `speed / (goes * tall)`, where
@@ -74,6 +78,26 @@ pub struct Actor {
 /// `file`: one of those in the game's `figures`. `tall`: metres from its feet to its top at rest, whatever the file's units are; 0 leaves it as large, and
 /// its origin where, the file has it. `place`: where its feet are.
 pub fn actor(file: str, tall: f32, place: Vec3) -> Actor { Actor { file: file.clone(), tall: if tall > 0.0 && tall.is_finite() { tall } else { 0.0 }, at: place, was_at: place } }
+
+/// Turn a joint at the next step, in radians about the actor's own axes. A second
+/// hit on the same joint replaces the first and starts at the turn already seen.
+pub fn Actor.jolt(mut a: Actor, joint: str, axis: Vec3, angle: f32, decay_steps: u32) {
+    if !axis.is_finite() || !angle.is_finite() { return }
+    let direction = axis.unit()
+    if !(direction.length() > 0.0) { return }
+    note(mut a.joints, joint)
+    let steps = if decay_steps < 1 { 1u32 } else if decay_steps > 180 { 180u32 } else { decay_steps }
+    let hit = Jolt { joint: joint.clone(), axis: direction, angle: angle.clamp(-1.4, 1.4), steps, left: steps }
+    for i in 0..a.jolts.len() {
+        if a.jolts[i].joint != joint { continue }
+        hit.was = a.jolts[i].was
+        hit.now = a.jolts[i].now
+        a.jolts[i] = move hit
+        return
+    }
+    if a.jolts.len() >= 16 { a.too_many_jolts = true ; return }
+    a.jolts.push(move hit)
+}
 
 /// Plays a clip that repeats, on the whole body. Call it in every step: the same one goes on, another fades in. Of several
 /// calls in one step the last one counts, whichever they are.
@@ -249,6 +273,12 @@ pub fn Actor.step(mut a: Actor, place: Vec3, way: Vec3) {
     }
     let put = a.fresh
     a.step_grips(put)
+    for j in mut a.jolts {
+        j.was = j.now
+        j.now = turn_about(j.axis, j.angle * (j.left.to_f32() / j.steps.to_f32()))
+        if j.left > 0 { j.left -= 1 }
+    }
+    a.jolts.retain { j => j.left > 0 || j.was != (Turn {}) || j.now != (Turn {}) }
     a.fresh = false
     let share: f32 = if a.fade > 0.0 { dt / a.fade } else { 1.0 }
     a.body.step(share, paced(a.pace), 1.0, if ground.is_finite() { ground.to_f64() } else { 0.0 })
@@ -420,9 +450,10 @@ pub fn Actor.footprint(a: Actor, between: f32) -> Option<Print> {
 pub struct SeenClip { pub clip: str, pub at: f64, pub share: f32, pub once: bool }
 pub struct SeenLimb { pub joint: str, pub clips: Vec<SeenClip>, pub shows: f32 }
 pub struct SeenLook { pub joint: str, pub tip: Option<str> = .None, pub to: Vec3, pub much: f32 }
+pub struct SeenBend { pub joint: str, pub turn: Turn }
 pub struct SeenMorph { pub name: str, pub weight: f32 }
 /// What an actor does at one moment between two steps.
-pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub reaches: Vec<SeenReach> = [], pub floors: Vec<Solid> = [], pub slopes: Vec<Slope> = [], pub morphs: Vec<SeenMorph> = [], pub fade: f32 }
+pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub bends: Vec<SeenBend> = [], pub reaches: Vec<SeenReach> = [], pub floors: Vec<Solid> = [], pub slopes: Vec<Slope> = [], pub morphs: Vec<SeenMorph> = [], pub fade: f32 }
 /// All the names it was asked for so far: `figure.Body.lacks_names` and `lacks_morphs` tell of the first that the file doesn't have.
 pub fn Actor.clip_names(a: Actor) -> [str] from { a } { a.clips.view_of() }
 pub fn Actor.joint_names(a: Actor) -> [str] from { a } { a.joints.view_of() }
@@ -441,6 +472,7 @@ pub fn Actor.seen(a: Actor, between: f32) -> Seen {
         reaches: [SeenReach { other: r.other, root: r.root.clone(), tip: r.tip.clone(), on: r.on.clone(), pole: r.pole, to: r.was.mix(r.now, k), much: mid(r.was_much, r.much, k) } for r in a.grips if !r.tip.is_empty()]
         floors: a.floors.clone()
         slopes: a.slopes.clone()
+        bends: [SeenBend { joint: j.joint.clone(), turn: j.was.mix(j.now, k) } for j in a.jolts]
         morphs: [SeenMorph { name: m.name.clone(), weight: mid(m.was, m.now, k) } for m in a.morphs]
     }
 }
@@ -458,6 +490,10 @@ priv fn tell(mut out: Vec<SeenClip>, clip: str, at: f64, other: Option<f64>, sha
 }
 /// What can't be drawn in it, in the words of `check.blood`, or nothing.
 pub fn Actor.odd(a: Actor) -> str {
+    if a.too_many_jolts { return "has more than 16 joints jolted at once" }
+    for j in a.jolts {
+        if !j.axis.is_finite() || !j.angle.is_finite() { return "has a jolt that is infinite or no number" }
+    }
     if a.bad_ground { return "needs finite ground and at most four slopes pointing up" }
     for r in a.grips {
         if !r.to.is_finite() || !r.now.is_finite() || !r.was.is_finite() { return "reaches for a place that is infinite or no number" }
