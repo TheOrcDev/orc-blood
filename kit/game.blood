@@ -13,6 +13,8 @@ pub trait Game {
     /// The files of its figures, .glb with a skeleton, below `assets/`: `["fox.glb"]`. A function of its own and not a part of `about`, because the
     /// compiler then leaves all that draws figures out of a game that has none.
     fn figures() -> Vec<str> { [] }
+    /// Whether it has things from `orc crack` that break (`kit.wreck`). As with `figures`, a game that doesn't say so has nothing of it to load.
+    fn breaks() -> bool { false }
     /// Up to four (file from figures, repeating clip) pairs for Picture.crowd.
     fn crowds() -> Vec<(str, str)> { [] }
     /// Whether its things may look burnt, wet or frozen (`kit.Harm`). As with `figures`, a game that doesn't say so has nothing of it to load.
@@ -512,6 +514,7 @@ priv fn unsaid(what: str, word: str) -> str { "The picture $what, and the game d
 pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = r.preview(between)
     r.note(p.mend(r.camera))
+    if !G.breaks() && p.broken { r.note("The picture has a thing that breaks, and the game doesn't say so. Write fn breaks() -> bool { true } into its impl kit.Game.") }
     // asked like this the compiler leaves all of it out where there are none
     if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.crowds.len() + p.actors.len() + p.actors_on.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.signs_on.len() + p.sweeps.len() + p.lines.len() > 0 {
         r.note("The picture has a figure, and the game's `figures` names none. Name its file there: fn figures() -> Vec<str> { [\"fox.glb\"] }.")
