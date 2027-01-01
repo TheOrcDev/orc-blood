@@ -18,7 +18,7 @@ pub struct Sheet { pub name: str, pub wide: u64, pub high: u64, pub dots: Vec<u8
 pub struct Drawn { pub tall: f32, pub moves: Vec<Move> = [], pub lines: Vec<Line> = [], pub relief: f32 = 1.0, pub rough: f32 = 0.78, pub grain: f32 = 0.0, pub hand: Option<Hand> = .Some(Hand {}), pub eyes: Eyes = Eyes {} }
 /// Colours of the eyeballs. `pupil`: 1 as people's; `slit` makes it upright, as a cat's.
 @derive(Copy)
-pub struct Eyes { pub iris: V3 = V3 { x: 0.66, y: 0.25, z: 0.02 }, pub white: V3 = V3 { x: 0.60, y: 0.54, z: 0.42 }, pub pupil: f32 = 1.0, pub slit: bool = false }
+pub struct Eyes { pub iris: V3 = V3 { x: 0.66, y: 0.25, z: 0.02 }, pub white: V3 = V3 { x: 0.76, y: 0.70, z: 0.58 }, pub pupil: f32 = 1.0, pub slit: bool = false }
 
 /// One side: its outline, colours and relief, and where its dots lie. A place (x, y, z) is seen `s` dots a metre right of column `cx` and below row `top`.
 /// Who draws stands somewhere: `eye` is how high, `by` one over how far away; what is nearer is drawn larger. 0 is as from endlessly far.
@@ -753,7 +753,7 @@ priv fn Seen.eye_paint(s: Seen, p: V3) -> Option<Paint> {
         let pupil = if s.look.slit { std.f32.sqrt(q.x * q.x * 6.0 + q.y * q.y * 0.35) } else { off }
         // threads run out from the pupil, a dark ring closes them, and the white is yellowed and has veins towards the corners
         let threads = layers(at3(q.x / high(off, 0.02) * 5.0, q.y / high(off, 0.02) * 5.0, off * 1.5), 5u32, 3u32)
-        let iris = s.look.iris.mul((0.75 + 0.9 * threads) * mix(1.25, 0.55, ramp(0.4 * ring, ring, off)))
+        let iris = s.look.iris.mul((0.75 + 0.9 * threads) * mix(1.50, 0.75, ramp(0.4 * ring, ring, off)))
         let veins = high(layers(p.mul(420.0 / s.tall), 23u32, 3u32), 0.0)
         let c = blend(s.look.white, V3 { x: 0.42, y: 0.10, z: 0.06 }, held((veins * 0.7 + 0.08) * ramp(ring, 0.9, off), 0.0, 0.5))
         c = blend(c, iris, ramp(ring + 0.03, ring - 0.02, off))
@@ -761,7 +761,7 @@ priv fn Seen.eye_paint(s: Seen, p: V3) -> Option<Paint> {
         c = blend(c, V3 { x: 0.006, y: 0.005, z: 0.005 }, ramp(hole + 0.03, hole, pupil))
         // the lids lie over it, the upper one more
         let under = ramp(0.0, 0.0010 * s.tall * (if q.y > 0.0 { 1.6 } else { 0.7 }), -m)
-        return .Some(Paint { color: c.mul(mix(0.38, 1.0, under)), rough: 0.12 })
+        return .Some(Paint { color: c.mul(mix(0.55, 1.0, under)), rough: 0.12 })
     }
     .None
 }
@@ -885,6 +885,21 @@ priv fn beside(front: Side, lines: Vec<Line>, moves: Vec<Move>, tall: f32, curl:
     [match m { .Go(name, gait, speed) => Move.GoWith(name.clone(), gait, speed, off.clone()), .Rest(name) => Move.RestWith(name.clone(), off.clone()), _ => m.clone() } for m in moves]
 }
 
+/// The lower edge of a jaw climbs from the chin to the ears. No outline shows it, for the neck stands behind it in every drawing, and so the chin would go on to both sides as a shelf.
+/// `wide`: half as broad as the jaw, `chin`: how high it stands, `climb`: how much higher the jaw ends. `front` and `mid`: where the neck's front and its middle lie; what stands
+/// ahead of that round neck and below the edge goes.
+fn jawed(mut r: Room, wide: f32, chin: f32, climb: f32, front: f32, mid: f32, soft: f32) {
+    if wide <= 0.0 || front <= mid { return }
+    for k in 0..r.nz { for j in 0..r.ny { for i in 0..r.nx {
+        let p = r.spot(i, j, k)
+        if p.y > chin + climb || p.y < chin - soft * 4.0 { continue }
+        let u = low(p.x.abs() / (wide * 1.05), 1.0)
+        let round = std.f32.sqrt(1.0 - u * u)
+        let gone = low(chin + climb * (1.0 - round) - p.y, p.z - mix(mid, front, round))
+        let o = (k * r.ny + j) * r.nx + i
+        r.v[o] = sdf_smax_cubic(r.v[o], gone, soft)
+    } } }
+}
 /// From the sheets to all that is known. The sheets: `body`, and where there are any `body_relief`, `head` and `head_relief`.
 pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fails { Error } {
     if !(f.tall > 0.02 && f.tall < 100.0) { fail wrong_sheet("tall has to be metres from its soles to its crown, 0.02 to 100") }
@@ -940,6 +955,9 @@ pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fail
             let back = p.ends(p.top + y + 0.05 * high_p).0 - p.ends(p.top + y).0
             if back > most { most = back ; chin = y + 0.025 * high_p }
         }
+        // the neck's front and its middle, out of the profile just below the chin
+        let (front, back) = p.ends(p.top + chin + 0.05 * high_p)
+        let (throat, pith) = (p.back(front, p.top + chin, 0.0).z, p.back((front + back) * 0.5, p.top + chin, 0.0).z)
         jaw = least * 0.5 / size
         flare = f.tall - at / size
         neck = high(f.tall - (if chin > at { chin } else { at }) / size - f.tall * 0.030, f.tall - low(high_c, high_p) / size + f.tall * 0.006)
@@ -949,6 +967,9 @@ pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fail
         let r = ears + f.tall * 0.03
         settled(mut face, r, high(flare, neck) + f.tall * 0.004, f.tall * 0.99)
         let h = body_in(face, at3(-r, neck - f.tall * 0.03, -r), at3(r, f.tall * 1.04, r), f.tall / 900.0, f.tall * 0.014, f.tall * 0.0032)
+        if most > 0.02 * high_p {
+            jawed(mut h, jaw, f.tall - chin / size, 0.28 * low(high_c, high_p) / size, throat, pith, f.tall * 0.006)
+        }
         reliefs(mut face, h, r, 34.0, f.relief, f.tall * 0.0055)
         skull = .Some(move h)
     }
