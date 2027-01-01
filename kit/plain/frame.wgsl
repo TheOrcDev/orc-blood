@@ -21,7 +21,7 @@ struct Frame {
   nebula: vec4f,
   // width and height of the light, which may be larger than the screen, and one divided by each
   size: vec4f,
-  // the water's colour, and how high its waves go; its height above the camera, whether there is any, how clear it is, and shore foam (0..2)
+  // the water's colour, and how high its waves go; its height above the camera, 0 without water or 1 plus caustics, how clear it is, and shore foam (0..2)
   sea: vec4f,
   sea_at: vec4f,
   // two for each lamp: its place and reach, its light and how big it is
@@ -52,6 +52,10 @@ struct Frame {
   // Aim and cosine of the outer half angle (-2 for a point), inner cosine, beam, tangent of the outer half angle.
   lamp_cones: array<vec4f, 16>,
   lamp_soft: array<vec4f, 16>,
+  // Corners of the room and the place of the panorama, relative to the camera. low.w is its share, high.w its mean light.
+  room_low: vec4f,
+  room_high: vec4f,
+  room_at: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

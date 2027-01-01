@@ -193,6 +193,12 @@ test "after a jump the look is there too, and round and round it grows no larger
     a.look("neck", far.plus(vec3(0.0, 1.0, -3.0)))
     a.step(far, AHEAD)
     assert a.seen(0.0).looks[0].to.far_from(far.plus(vec3(0.0, 1.0, -3.0))) < 0.001 && a.seen(0.0).at == far
+    for bad in [std.f32.NAN, std.f32.INFINITY] {
+        a.heat = bad
+        assert a.odd().contains("heat")
+    }
+    a.heat = 1.1
+    assert a.odd().is_empty()
     a.glow = std.f32.NAN
     assert a.odd().contains("glow")
 }
@@ -687,11 +693,32 @@ test "a part keeps its tint while hidden and the two limits count names, not cal
     a.clear_tint("part1")
     assert a.part_tints().len() == 15
     for i in 16..18u64 { a.hide("part$i") ; a.tint_part("part$i", rgb(0)) }
-    assert a.hidden_parts().len() == 16 && a.part_tints().len() == 16 && a.odd().contains("16")
+    assert a.hidden_parts().len() == 16 && a.part_tints().len() == 16 && a.odd().is_empty()
     a.opacity = -1.0
     assert a.seen(0.0).opacity == 0.0
     a.opacity = 2.0
     assert a.seen(1.0).opacity == 1.0
     a.opacity = std.f32.NAN
     assert a.odd().contains("opacity")
+}
+
+test "a full row of jolts or materials leaves the actor usable" {
+    let a = actor("fox.glb", 1.0, HOME)
+    for i in 0..17u64 {
+        a.jolt("joint$i", UP, 0.4, 1)
+        a.hide("part$i")
+        a.tint_part("part$i", rgb(1))
+    }
+    assert a.odd().is_empty() && a.joint_names().len() == 16
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).bends.len() == 16
+    a.show_part("part0")
+    a.clear_tint("part0")
+    a.hide("new")
+    a.tint_part("new", rgb(2))
+    assert a.hidden_parts()[15].0 == "new" && a.part_tints()[15].0 == "new"
+    for _ in 0..3u32 { a.step(HOME, AHEAD) }
+    a.jolt("new", UP, 0.3, 1)
+    a.step(HOME, AHEAD)
+    assert a.odd().is_empty() && a.seen(1.0).bends.len() == 1
 }

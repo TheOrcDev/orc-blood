@@ -125,20 +125,23 @@ fn worn(p: Point, n: vec3f) -> vec3f {
 
 // Light from everywhere. Package sun gives it for the plain sky; here it takes the sky's own colour more, so that shade is
 // cool beside warm sunlight, and what is smooth mirrors all that is really there (around.wgsl).
-fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
+fn from_everywhere(s: Surface, view: vec3f, place: vec3f, shade: f32, given: vec3f) -> vec3f {
   // part: light from around => return s.albedo * 0.1;
   let bright = dot(frame.sky.rgb, vec3f(0.3, 0.5, 0.2));
   let cool = min(mix(vec3f(1.0), frame.sky.rgb / max(bright, 0.004), 0.62), vec3f(1.9));
-  let r = reflect(-view, s.normal);
+  // in a room as its walls are seen from where the picture was taken (reflections.blood)
+  let room = room_ray(place, reflect(-view, s.normal));
+  let r = room.xyz;
   var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
   if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
-  let there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb * (1.0 - mirrored.a) + mirrored.rgb * mirrored.a;
+  var there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb * (1.0 - mirrored.a) + mirrored.rgb * mirrored.a;
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
   // The actual reflection already contains the sky or the game's reflection map.
   // Mixing a second sky in and taking it away after tinting leaves blue on metal.
   let rough = s.roughness;
   let diffuse = ambient_from(s.normal);
+  if (room.w > 0.0) { there *= room_gain(s, place, shade, given, diffuse); }
   let mirror = mix(there, diffuse, rough * rough);
   // Same bounce in hollows as ambient_light in package sun.
   let ao = vec3f(s.occlusion);
@@ -228,7 +231,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   glint /= 1.0 + max(glint.r, max(glint.g, glint.b)) / 2.5;
   let lamps = s.albedo * (1.0 - s.metallic) * given * mix(1.0, s.occlusion, 0.7) + glint;
   // end: lamps
-  return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
+  return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view, place, shade, given) + lamps;
 }
 
 // How much of the usual light a surface keeps with `painted_light`: all of it where it is glass, smooth, wet or metal, none where it is matt.
@@ -456,6 +459,10 @@ fn light_at(p: Point) -> vec4f {
     return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover * rim + shine_of_its_own, p.place), vec3f(20000.0)), cover * opacity);
   }
   var c = light_on(s, even, view, p.place, shade, mix(1.0, s.occlusion, 0.35), flat_, turn);
+  if (frame.sea_at.y > 1.0 && shade > 0.0) {
+    let ripple = caustic(p.place, s.normal) * (frame.sea_at.y - 1.0) * shade;
+    c += s.albedo * sun.sun_light.rgb * ripple;
+  }
   if (kind == LEAF) {
     // the sun shines through a leaf, warm and yellow green, most where one looks towards it
     let through = 0.55 * saturate(-dot(n, sun.to_sun.xyz)) + 0.75 * pow(saturate(-dot(view, sun.to_sun.xyz)), 5.0);
