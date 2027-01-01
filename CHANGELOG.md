@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Tiles` is a floor plan of squares the game can change. `kit.tiles(corner, cols, rows, size)`, then `cell_at`, `middle`, `get` and `set`. Row 0 is farthest ahead.
+- `kit.Route` is a line of points measured in metres. `g.round.at(g.far)` is the place and the way there, so a platform or a train goes at an even speed.
 - `kit.Captions` shows a short line for what one would hear, a few at a time. The same tag renews the line; when there is no room, the oldest of the lowest rank goes.
 - `Ray.at_plane(point, normal)` is where a ray meets a roof or a wall, not only level ground. None when it runs along the plane or the plane lies behind. Limit the distance: a nearly flat view can give a place far away.
 - `orc play --auto --seeds 1,7,42` checks many seeds in one go, after one build, and says which of them the game's own player can win.
