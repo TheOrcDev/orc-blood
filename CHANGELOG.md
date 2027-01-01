@@ -111,6 +111,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 - The soft shade in corners costs about half as much on the medium and high level, and looks the same. On a small graphics card that is 1.5 to 2.6 ms less for a picture on medium and 8 to 13 ms less on high.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
+- Plain stone (`stuff: .Stone`, and models whose material is called stone, rock, marble or concrete) no longer has dotted lines where two of its blocks meet. Colours and cracks stay; the blocks no longer stand at different heights, so all plain stone looks slightly different. No game has to change anything. Pictures that you keep for comparison have to be made again.
 
 ## 0.12.0 (2027-01-01)
 
