@@ -663,7 +663,7 @@ p.words.text(.Top, 0.0, 4.0, 5.0, kit.rgb(0xFFFFFF), "${g.lift.floor_now() + 1}"
 
 - **Build the level in the same order in every step.** A walker goes along with the solid of its number.
 - **The shaft is the game's own, and inside it has to be smooth:** put the doors flush with its wall. On a ledge, whoever leans on the door is left hanging when the lift goes down.
-- It waits for who stands under it, and for who stands in its door. `lift.stays` is how long the door is open, `fast` and `soft` how it goes.
+- It waits for who stands in its door, and for who stands under it, 1.9 m over their feet: `lift.clear`. `lift.stays` is how long the door is open, `fast` and `soft` how it goes.
 - For a floor that needs a key set `lift.doors[2].locked = true`. `lift.button(2, "third floor", at, USE)` is a button for `kit.Focus`; `is_called` lights its lamp, `goes()` is the arrow: 1 up, -1 down.
 
 ### Moving it by hand

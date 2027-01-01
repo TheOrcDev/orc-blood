@@ -24,6 +24,8 @@ pub struct Lift {
     pub soft: f32 = 1.2
     /// Seconds it stands at a floor with its door open.
     pub stays: f32 = 3.0
+    /// Going down it leaves so much room over the feet of who stands under it, metres.
+    pub clear: f32 = 1.9
     /// Somebody stood under it in the last step.
     pub held: bool = false
     /// Only in the step in which it came to a floor: which.
@@ -89,6 +91,15 @@ priv fn Lift.next(l: Lift, way: f32, least: f32) -> Option<u32> {
     }
     best
 }
+/// Whether the slab, once it is here, would leave somebody under it too little room.
+priv fn Lift.would_hit(l: Lift, slab: Solid, who: Walker) -> bool {
+    let (feet, body) = (who.at, who.body().middle)
+    let (low, high) = slab.bounds()
+    // the ball at the feet, for the walker is no taller for the solids
+    let room = (if l.clear.is_finite() && l.clear >= 0.0 { l.clear } else { 1.9 }).max(who.radius * 2.0)
+    if body.y >= l.solid().bounds().0.y { return false }
+    low.y < feet.y + room && slab.nearest(vec3(body.x, (low.y + high.y) * 0.5, body.z)).far < who.radius - 0.001
+}
 /// Once in every step. True while somebody stands under it, and it waits for them to go.
 pub fn Lift.step_by(mut l: Lift, people: [Walker]) -> bool {
     l.came = .None
@@ -119,13 +130,8 @@ pub fn Lift.step_by(mut l: Lift, people: [Walker]) -> bool {
     let goal = l.floors[to]
     let (high, speed) = glide_to(l.high, l.speed, goal, fast, soft)
     if high < l.high {
-        let (here, there) = (l.solid(), l.at_height(high))
-        let low = here.bounds().0.y
-        for person in people {
-            let body = person.body().middle
-            let gap = there.nearest(body).far
-            if body.y < low && gap < person.radius && gap < here.nearest(body).far { l.held = true ; l.speed = 0.0 ; return true }
-        }
+        let slab = l.at_height(high)
+        if (people.any { who => l.would_hit(slab, who) }) { l.held = true ; l.speed = 0.0 ; return true }
     }
     l.high = high
     l.speed = speed
@@ -201,8 +207,8 @@ pub fn Lift.load(mut l: Lift, prefix: str, saved: Saved) {
     // one that stands does so at its floor, and one that goes was called
     if to < 0 && high != n.floors[floor.to_u64()] || to >= 0 && !n.calls[to.to_u64()] { return }
     for k in 0..n.doors.len() {
-        if saved.fields.get_cloned("$prefix.door$k.open").is_none() { return }
-        n.doors[k].load("$prefix.door$k", saved)
+        let .Some(door) = n.doors[k].read_back("$prefix.door$k", saved) else { return }
+        n.doors[k] = door
     }
     n.high = high ; n.was = high ; n.speed = speed ; n.way = way ; n.floor = floor.to_u32() ; n.waits = waits.to_u32()
     n.to = if to < 0 { .None } else { .Some(to.to_u32()) }

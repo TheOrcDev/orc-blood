@@ -167,12 +167,14 @@ pub fn SlideDoor.save(d: SlideDoor, prefix: str, mut out: Save) {
     out.flag("$prefix.tried", d.tried)
 }
 /// The same back. What isn't whole changes nothing: the door stays as in `start`.
-pub fn SlideDoor.load(mut d: SlideDoor, prefix: str, saved: Saved) {
-    let .Some(open) = saved.number("$prefix.open", 0.0, 1.0) else { return }
-    let .Some(speed) = saved.number("$prefix.speed", -15.0, 15.0) else { return }
-    let .Some(wants) = saved.flag("$prefix.wants") else { return }
-    let .Some(waits) = saved.count("$prefix.waits", 0, 1000000000) else { return }
-    let .Some(locked) = saved.flag("$prefix.locked") else { return }
-    let .Some(tried) = saved.flag("$prefix.tried") else { return }
-    d = SlideDoor { open, was: open, speed, wants, waits: waits.to_u32(), locked, tried, held: false, arrived: false, ..d }
+pub fn SlideDoor.load(mut d: SlideDoor, prefix: str, saved: Saved) { if d.read_back(prefix, saved) is .Some(door) { d = door } }
+/// As it was, or none if a part of it is missing or can't be.
+fn SlideDoor.read_back(d: SlideDoor, prefix: str, saved: Saved) -> Option<SlideDoor> {
+    let .Some(open) = saved.number("$prefix.open", 0.0, 1.0) else { return .None }
+    let .Some(speed) = saved.number("$prefix.speed", -15.0, 15.0) else { return .None }
+    let .Some(wants) = saved.flag("$prefix.wants") else { return .None }
+    let .Some(waits) = saved.count("$prefix.waits", 0, 1000000000) else { return .None }
+    let .Some(locked) = saved.flag("$prefix.locked") else { return .None }
+    let .Some(tried) = saved.flag("$prefix.tried") else { return .None }
+    .Some(SlideDoor { open, was: open, speed, wants, waits: waits.to_u32(), locked, tried, held: false, arrived: false, ..d })
 }
