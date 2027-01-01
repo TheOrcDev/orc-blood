@@ -40,6 +40,9 @@ pub struct Boat {
     pub prev_bank: f32 = 0.0
     pub pitch: f32 = 0.0
     pub prev_pitch: f32 = 0.0
+    /// With one end up a bank its middle is seen so much lower, metres.
+    priv sinks: f32 = 0.0
+    priv prev_sinks: f32 = 0.0
     /// Radians a second now: a hull takes a moment to begin a turn and to end it.
     priv turning: f32 = 0.0
     priv bob_phase: f32 = 0.0
@@ -59,6 +62,8 @@ priv const LONGEST: f32 = 30.0
 /// With its whole weight on the ground it loses so much speed in a second, and can push itself along at this speed.
 priv const GRINDS: f32 = 7.0
 priv const CREEPS: f32 = 1.0
+/// It is never seen leaning more than this, radians.
+priv const TIPS: f32 = 0.35
 
 /// What holds the boat in this step.
 @derive(Copy, Eq, Show)
@@ -97,12 +102,14 @@ pub fn Boat.step_on<G: Ground>(mut b: Boat, throttle: f32, steer: f32, water_lev
     b.prev_yaw = b.yaw
     b.prev_bank = b.bank
     b.prev_pitch = b.pitch
+    b.prev_sinks = b.sinks
     let gas = road_number(throttle).clamp(-1.0, 1.0)
     let rudder = road_number(steer).clamp(-1.0, 1.0)
     let level = if water_level.is_finite() { water_level } else { b.at.y }
     let flow = vec3(road_number(current.x), 0.0, road_number(current.z))
 
-    let near = b.close_to(solids, level)
+    let all = solids
+    let near = b.close_to(solids, level, 0.0)
     let solids = near.view_of()
     // in open water there is nothing to ask about
     let alone = near.is_empty() && b.far_from_land(land)
@@ -135,11 +142,69 @@ pub fn Boat.step_on<G: Ground>(mut b: Boat, throttle: f32, steer: f32, water_lev
     b.velocity = vec3(flat.x, b.velocity.y, flat.z)
     let hit = b.glides(rim, held.bed, solids, land)
 
-    let lean = b.turning * speed * 0.014 + slip * 0.03 + (b.bob_phase * 0.5).sin() * b.bob * 0.25
-    let rise = (speed - was.dot(ahead)) / STEP * 0.011 + (b.bob_phase + 1.0).sin() * b.bob * 0.2
-    b.bank += (lean.clamp(-0.32, 0.32) - b.bank) * closes_in(4.0)
-    b.pitch += (rise.clamp(-0.2, 0.2) - b.pitch) * closes_in(4.0)
+    // from here on only what is seen. With some of its weight on the ground, water and throttle no longer rock it.
+    let free = (1.0 - held.load * 5.0).max(0.0)
+    let lean = (b.turning * speed * 0.014 + slip * 0.03 + (b.bob_phase * 0.5).sin() * b.bob * 0.25) * free
+    let rise = ((speed - was.dot(ahead)) / STEP * 0.011 + (b.bob_phase + 1.0).sin() * b.bob * 0.2) * free
+    let tip = Tip {}
+    if held.bed.is_some() {
+        let deep = b.at.y - level - b.bob_phase.sin() * b.bob
+        let under = b.close_to(all, level, 0.4 * b.length)
+        tip = b.tips(rim, deep, under, land)
+    }
+    let soon = closes_in(4.0)
+    b.bank += ((lean.clamp(-0.32, 0.32) + tip.up.dot(right)).clamp(-TIPS, TIPS) - b.bank) * soon
+    b.pitch += ((rise.clamp(-0.2, 0.2) + tip.up.dot(ahead)).clamp(-TIPS, TIPS) - b.pitch) * soon
+    b.sinks += (tip.sinks - b.sinks) * soon
+    if b.sinks.abs() < 0.00001 { b.sinks = 0.0 }
     hit
+}
+
+/// How it lies with some of its weight on the ground.
+@derive(Copy, Eq, Show)
+priv struct Tip {
+    /// The level way to the end that is up, as long as it leans, radians.
+    up: Vec3 = Vec3 {}
+    sinks: f32 = 0.0
+}
+
+/// It tips about the place that it lies on, until something else holds it, too: ground, or the water `deep` under it.
+priv fn Boat.tips<G: Ground>(b: Boat, rim: Vec<Vec3>, deep: f32, solids: [Solid], land: G) -> Tip {
+    let edge = b.edge()
+    let most = deep.min(0.4 * b.length)
+    if !(most > 0.0) { return Tip {} }
+    let gaps: Vec<f32> = []
+    let least = most
+    for p in rim {
+        let gap = most
+        if road_hit(ray(b.at.plus(p), DOWN), edge, most, solids, land) is .Some(h) {
+            if h.normal.y > GROUND_NORMAL { gap = h.far }
+        }
+        least = least.min(gap)
+        gaps.push(gap)
+    }
+    // the middle of all that touches: a raft along a bank lies on its whole side, and one on a flat bed on all of it
+    let (spot, low, weight) = (Vec3 {}, 0.0f32, 0.0f32)
+    for k in 0..gaps.len() {
+        let w = (1.0 - (gaps[k] - least) / (edge * 0.1)).max(0.0)
+        spot = spot.plus(rim[k].times(w))
+        low += gaps[k] * w
+        weight += w
+    }
+    spot = spot.times(1.0 / weight)
+    low = low / weight
+    let arm = spot.length()
+    if arm < 0.001 { return Tip {} }
+    let way = spot.times(1.0 / arm)
+    let slope = TIPS
+    for k in 0..gaps.len() {
+        let reach = arm - rim[k].dot(way)
+        if reach > arm { slope = slope.min((gaps[k] - low) / reach) }
+    }
+    // on a rock under its middle it stays level
+    let sure = (arm / (edge * 2.0)).min(1.0)
+    let much = slope.max(0.0) * sure
+    Tip { up: way.times(much.atan()), sinks: low * sure + much * arm }
 }
 
 /// A game may write anything into the open fields.
@@ -195,8 +260,8 @@ priv fn Boat.rim(b: Boat) -> Vec<Vec3> {
     out
 }
 
-/// Only what it can reach in this step, in the same order.
-priv fn Boat.close_to(b: Boat, solids: [Solid], level: f32) -> Vec<Solid> {
+/// Only what it can reach in this step, or lies so much `deeper`, in the same order.
+priv fn Boat.close_to(b: Boat, solids: [Solid], level: f32, deeper: f32) -> Vec<Solid> {
     let pushes = b.thrust.max(b.reverse_thrust) * STEP
     let side = b.length + (b.velocity.level().length() + pushes) * 2.0 * STEP + 1.0
     let high = b.radius + (b.velocity.y.abs() + (level - b.at.y).abs().min(2.0) * LIFTS) * STEP + 1.0
@@ -204,7 +269,7 @@ priv fn Boat.close_to(b: Boat, solids: [Solid], level: f32) -> Vec<Solid> {
     for s in solids {
         let (low, top) = s.bounds()
         if low.x > b.at.x + side || top.x < b.at.x - side || low.z > b.at.z + side || top.z < b.at.z - side { continue }
-        if low.y > b.at.y + high || top.y < b.at.y - high { continue }
+        if low.y > b.at.y + high || top.y < b.at.y - high - deeper { continue }
         close.push(s)
     }
     close
@@ -380,8 +445,13 @@ priv fn Boat.glides<G: Ground>(mut b: Boat, rim: Vec<Vec3>, lies_on: Option<Vec3
     knock
 }
 
-pub fn Boat.seen_at(b: Boat, between: f32) -> Vec3 { b.prev_at.mix(b.at, road_number(between).clamp(0.0, 1.0)) }
-/// How it is turned, for the picture and for a deck to stand on: `kit.block(g.raft.at, size).turned(g.raft.seen_turn(1.0))`.
+/// Lower than `at` where it lies with one end up a bank and the other in the water.
+pub fn Boat.seen_at(b: Boat, between: f32) -> Vec3 {
+    let k = road_number(between).clamp(0.0, 1.0)
+    b.prev_at.mix(b.at, k).minus(UP.times(b.prev_sinks + (b.sinks - b.prev_sinks) * k))
+}
+/// How it is turned, for the picture, and for what is on it: a deck to stand on is
+/// `kit.block(g.raft.seen_at(1.0), size).turned(g.raft.seen_turn(1.0))`.
 pub fn Boat.seen_turn(b: Boat, between: f32) -> Turn {
     let k = road_number(between).clamp(0.0, 1.0)
     let yaw = b.prev_yaw + turn_between(b.prev_yaw, b.yaw) * k

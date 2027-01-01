@@ -512,7 +512,8 @@ if hit > 1.5 { s.play(.Hit, kit.How {}) }
 - Where the water ends lower, as behind a waterfall, it falls. Where there is none it lies on the ground. With the throttle open it still creeps along at a walking pace, on the level or downhill. In a dry hollow it stays until the water is back.
 - Held from two sides, as between two closing gates, it doesn't follow the water up or down.
 - `bank` and `pitch` are only in the picture. A camera that turns with them rolls the horizon: take `seen_at` and the `yaw`.
-- To stand on the deck, put `kit.block(g.raft.at, size).turned(g.raft.seen_turn(1.0))` into the walker's list after the boat's step, and never into the boat's own.
+- With one end up a bank it is seen tipped, until the other end is down on the water or the ground, and `seen_at` is lower than `at`. So whatever is on the boat goes by `seen_at(1.0)` and `seen_turn(1.0)`, also a gun on its deck.
+- To stand on the deck, put `kit.block(g.raft.seen_at(1.0), size).turned(g.raft.seen_turn(1.0))` into the walker's list after the boat's step, and never into the boat's own.
 
 ## Driving
 
