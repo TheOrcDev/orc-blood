@@ -62,7 +62,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
 - `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
 - `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
-- `Actor.jolt` turns a joint for a hit and lets it ease back. `Picture.sign_on` puts a sign on a moving joint.
+- `Actor.jolt` turns a joint for a hit and lets it ease back. `Picture.sign_on` puts a sign on a moving joint. At 16 active joints, hidden names or tints, extra names in that list are ignored and the actor stays visible.
 - `Actor.hide` and `hide_camera` hide a material with or without its shadow. `tint_part` colours it and `opacity` cloaks the whole figure and dims its light. Hidden materials give no light and tints colour their light.
 - `p.actor_on` lets a figure carry another on a joint. `orc check` flags unknown joint names in these calls. `kit.Drag` pulls a body along the ground, over steps and around walls. Distinct `reach_id` numbers tell identical passengers apart.
 - Say `fn depth_of_field() -> bool { true }` in `impl kit.Game` and set `p.sharp_at` to the distance in metres of a thing in the hand to soften the room behind it. Leave the distance at 0 for the usual picture.
