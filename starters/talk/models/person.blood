@@ -51,15 +51,21 @@ priv fn arm(q: carve.V3) -> f32 {
     let lower = carve.sdf_capsule(q, ELBOW, WRIST, 0.055)
     let sleeve = carve.sdf_smin_cubic(upper, lower, 0.03) - wrinkle
     let cuff = carve.sdf_cylinder(q, carve.at3(0.318, 1.025, -0.004), carve.at3(0.338, 0.915, 0.034), 0.063) - 0.006
-    let palm = carve.sdf_ellipsoid(q.sub(carve.at3(0.352, 0.822, 0.062)), carve.at3(0.033, 0.056, 0.046))
-    let hand = palm
-    for k in 0..4u64 {
-        let n = k.to_f32()
-        let root = carve.at3(0.356, 0.785 + 0.004 * n, 0.094 - 0.021 * n)
-        hand = carve.sdf_smin_cubic(hand, carve.sdf_capsule(q, root, root.add(carve.at3(-0.010, -0.052 + 0.004 * n, 0.012)), 0.0125), 0.010)
+    carve.low(carve.low(sleeve, cuff), hand(q))
+}
+/// Measured from the middle of the palm, and turned with its back half to the front, as hands hang: from ahead one sees all the fingers.
+priv fn hand(q: carve.V3) -> f32 {
+    let (x, y, z) = (q.x - 0.352, q.y - 0.822, q.z - 0.062)
+    let h = carve.at3(0.68 * x + 0.73 * z, y, -0.73 * x + 0.68 * z)
+    let d = carve.sdf_ellipsoid(h, carve.at3(0.031, 0.056, 0.050))
+    for (k, long) in [(0.0f32, 0.070f32), (1.0, 0.080), (2.0, 0.074), (3.0, 0.058)] {
+        let root = carve.at3(0.004, -0.032 + 0.003 * k, 0.038 - 0.0250 * k)
+        let knuckle = root.add(carve.at3(0.002, -0.55 * long, 0.004 - 0.003 * k))
+        let finger = carve.low(carve.sdf_capsule(h, root, knuckle, 0.0125), carve.sdf_capsule(h, knuckle, knuckle.add(carve.at3(-0.014, -0.45 * long, 0.002 - 0.002 * k)), 0.0115))
+        d = carve.sdf_smin_cubic(d, finger, 0.006)
     }
-    let thumb = carve.sdf_capsule(q, carve.at3(0.338, 0.835, 0.092), carve.at3(0.318, 0.785, 0.118), 0.0135)
-    carve.low(carve.low(sleeve, cuff), carve.sdf_smin_cubic(hand, thumb, 0.014))
+    let thumb = carve.low(carve.sdf_capsule(h, carve.at3(-0.010, 0.018, 0.034), carve.at3(-0.024, -0.018, 0.066), 0.0145), carve.sdf_capsule(h, carve.at3(-0.024, -0.018, 0.066), carve.at3(-0.026, -0.048, 0.074), 0.0125))
+    carve.sdf_smin_cubic(d, thumb, 0.010)
 }
 priv fn leg(q: carve.V3) -> f32 {
     let trouser = carve.sdf_capsule(q, carve.at3(0.098, 0.80, 0.0), carve.at3(0.105, 0.40, 0.012), 0.078)
@@ -69,6 +75,12 @@ priv fn leg(q: carve.V3) -> f32 {
     let sole = carve.sdf_round_box(q.sub(carve.at3(0.110, 0.016, 0.045)), carve.at3(0.056, 0.016, 0.140), 0.014)
     let boot = carve.low(carve.sdf_smin_cubic(shaft, carve.high(foot, 0.004 - q.y), 0.035), sole)
     carve.low(trouser, carve.low(boot, rim))
+}
+
+/// A soft dark place in the face, the same on both sides: how much of it is here.
+priv fn spot(p: carve.V3, x: f32, y: f32, wide: f32, high: f32) -> f32 {
+    let (a, b) = ((p.x.abs() - x) / wide, (p.y - y) / high)
+    carve.ramp(1.0, 0.25, (a * a + b * b).sqrt())
 }
 
 impl carve.Shape for Person {
@@ -94,7 +106,7 @@ impl carve.Shape for Person {
         let straw = if p.y > 1.725 || (p.y > 1.655 && out > 0.186) { 0.0011 * ((out + p.y) * 640.0).sin() } else { 0.0 }
         f.body(p) + 0.0011 * creases + 0.0003 * weave + straw
     }
-    fn finer(f: Self, p: carve.V3) -> f32 { if p.y > 1.42 { 1.6 } else { 1.0 } }
+    fn finer(f: Self, p: carve.V3) -> f32 { if p.y > 1.42 { 1.6 } else if p.y < 0.90 && p.y > 0.66 && p.x.abs() > 0.27 { 1.9 } else { 1.0 } }
     fn paint(f: Self, at: carve.Place) -> carve.Paint {
         let (p, z, q) = (at.p, f.zone(at.p), side_of(at.p))
         let out = (p.x * p.x + p.z * p.z).sqrt()
@@ -115,10 +127,12 @@ impl carve.Shape for Person {
                 c = carve.blend(carve.V3.srgb(170u8, 128u8, 66u8), carve.V3.srgb(222u8, 186u8, 116u8), ring)
                 rough = 0.8
             } else {
-                // the net: dark, with the shade of a face behind it, no features
+                // the net: dark, with a face behind it: only the shade of eyes, nose and mouth, for more of it comes out as a doll's
                 let net = carve.held((around * 150.0).sin() * (p.y * 820.0).sin() * 0.5 + 0.5, 0.0, 1.0)
                 let face = carve.ramp(1.0, 0.2, ((p.x / 0.115) * (p.x / 0.115) + ((p.y - 1.565) / 0.125) * ((p.y - 1.565) / 0.125)).sqrt()) * carve.ramp(0.02, 0.10, p.z)
-                let behind = carve.blend(carve.V3.srgb(142u8, 143u8, 128u8), carve.V3.srgb(206u8, 154u8, 120u8), face * 0.8)
+                let shade = carve.high(carve.high(spot(p, 0.041, 1.598, 0.030, 0.017), 0.45 * spot(p, 0.016, 1.548, 0.014, 0.012)), 0.6 * spot(p, 0.0, 1.512, 0.036, 0.010)) * carve.ramp(0.02, 0.10, p.z)
+                let skin = carve.blend(carve.V3.srgb(206u8, 154u8, 120u8), carve.V3.srgb(66u8, 44u8, 34u8), shade * 0.8)
+                let behind = carve.blend(carve.V3.srgb(142u8, 143u8, 128u8), skin, face * 0.8)
                 c = carve.blend(behind, carve.V3.srgb(84u8, 85u8, 77u8), net * 0.55)
                 rough = 0.95
             }
@@ -151,13 +165,30 @@ impl carve.Shape for Person {
             ]
             moves: [
                 .RestWith("Idle", easy),
-                // one hand opens, then both, and the head goes along; it ends as it began, so that it can go round
-                .Act("Talk", 3.6, [
-                    carve.Key { at: 0.55, does: [.Put("arm.R", (-0.30, 1.08, 0.30)), .Turn("head", 6.0, -7.0, 0.0), .Turn("chest", 2.0, -5.0, 0.0)] },
-                    carve.Key { at: 1.25, does: [.Put("arm.R", (-0.38, 1.16, 0.27)), .Turn("head", -3.0, 5.0, 3.0)] },
-                    carve.Key { at: 1.95, does: [.Put("arm.R", (-0.27, 1.05, 0.31)), .Put("arm.L", (0.29, 1.06, 0.30)), .Turn("head", 5.0, 0.0, -2.0), .Turn("chest", 2.0, 3.0, 0.0)] },
-                    carve.Key { at: 2.65, does: [.Put("arm.R", (-0.39, 1.09, 0.25)), .Put("arm.L", (0.40, 1.10, 0.24)), .Turn("head", 0.0, 4.0, 0.0)] },
-                    carve.Key { at: 3.60, does: [.Stand] },
+                // she leans to one side and opens that hand, then shrugs with both, and the whole body goes along, the head a little late. Each of these
+                // acts ends as it began, so that it can go round
+                .Act("Talk", 4.4, [
+                    carve.Key { at: 0.70, does: [.Late("head", 0.12), .Body(-0.030, -0.012, 0.015), .Turn("chest", 6.0, -12.0, 3.0), .Turn("head", 9.0, -4.0, 6.0), .Put("arm.R", (-0.31, 1.09, 0.30))] },
+                    carve.Key { at: 1.45, does: [.Body(-0.020, -0.004, 0.0), .Turn("chest", 1.0, -5.0, 1.0), .Turn("head", -4.0, 6.0, 2.0), .Put("arm.R", (-0.40, 1.15, 0.25))] },
+                    carve.Key { at: 2.30, does: [.Body(0.028, -0.012, 0.010), .Turn("chest", 5.0, 9.0, -3.0), .Turn("head", 8.0, 2.0, -7.0), .Put("arm.R", (-0.28, 1.05, 0.31)), .Put("arm.L", (0.30, 1.07, 0.31))] },
+                    carve.Key { at: 3.10, does: [.Body(0.012, 0.0, -0.008), .Turn("chest", -3.0, 3.0, 0.0), .Turn("head", 2.0, -5.0, -3.0), .Put("arm.R", (-0.40, 1.10, 0.24)), .Put("arm.L", (0.41, 1.12, 0.24))] },
+                    carve.Key { at: 4.25, does: [.Stand] },
+                ]),
+                // she stops, looks up into the tree, and then the hand goes there, too
+                .Act("Point", 5.2, [
+                    carve.Key { at: 0.60, does: [.Late("head", 0.05), .Body(0.015, 0.0, 0.0), .Turn("chest", -2.0, 8.0, 0.0), .Turn("head", -9.0, 24.0, 4.0)] },
+                    carve.Key { at: 1.35, does: [.Body(0.030, 0.006, -0.010), .Turn("chest", -5.0, 16.0, -3.0), .Turn("head", -14.0, 28.0, 6.0), .Put("arm.L", (0.46, 1.77, 0.10))] },
+                    carve.Key { at: 2.60, does: [.Put("arm.L", (0.47, 1.75, 0.13)), .Turn("head", -11.0, 24.0, 4.0)] },
+                    carve.Key { at: 3.50, does: [.Body(0.0, -0.008, 0.012), .Turn("chest", 5.0, -3.0, 0.0), .Turn("head", 8.0, -4.0, 0.0), .Put("arm.L", (0.36, 1.10, 0.27))] },
+                    carve.Key { at: 5.05, does: [.Stand] },
+                ]),
+                // a deep breath, a hand on the chest, and the shoulders come down: the worry goes
+                .Act("Ease", 5.0, [
+                    carve.Key { at: 0.90, does: [.Late("head", 0.10), .Body(0.0, 0.008, -0.010), .Turn("chest", -6.0, 0.0, 0.0), .Turn("head", -8.0, 0.0, 0.0), .Put("arm.R", (-0.10, 1.20, 0.27))] },
+                    carve.Key { at: 2.00, does: [.Body(0.012, -0.020, 0.012), .Turn("chest", 8.0, 3.0, 0.0), .Turn("head", 15.0, 4.0, 5.0), .Put("arm.R", (-0.08, 1.16, 0.26))] },
+                    carve.Key { at: 2.90, does: [.Turn("chest", 2.0, -3.0, 0.0), .Turn("head", 2.0, -4.0, 7.0)] },
+                    carve.Key { at: 3.50, does: [.Turn("head", 11.0, -3.0, 5.0), .Put("arm.R", (-0.33, 1.06, 0.29))] },
+                    carve.Key { at: 4.85, does: [.Stand] },
                 ]),
                 // a hand comes up before her, and she looks over to the hives
                 .Act("Think", 3.2, [

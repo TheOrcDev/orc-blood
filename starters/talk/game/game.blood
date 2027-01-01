@@ -36,6 +36,8 @@ pub struct Play {
     leaving: u32 = 0
     you: str = ""
     line: str = GREETING
+    /// How she moves while she says it.
+    clip: str = "Talk"
 }
 
 /// What is here and what one can do with it now. The keys, the words on the screen and `orc sense` all go by it.
@@ -96,6 +98,7 @@ impl kit.Game for Play {
             if g.her.typed() is .Some(words) {
                 g.her.ask_free("talk", words, AGAIN_PLEASE)
                 g.you = words
+                g.clip = "Talk"
             } else {
                 for q in questions() {
                     if !i.pressed(q.action) { continue }
@@ -105,6 +108,7 @@ impl kit.Game for Play {
                     if q.action == BYE { g.leaving = 1 }
                     g.her.ask(q.moment, q.said, q.line)
                     g.you = q.said.clone()
+                    g.clip = q.clip.clone()
                     s.play(.Step, kit.How {})
                     // two keys at once are one question, the first
                     break
@@ -124,8 +128,8 @@ impl kit.Game for Play {
 
         g.was_near = g.near
         if g.her.is_open() { g.near = std.num.min(g.near + 1, WAY) } else if g.near > 0 { g.near -= 1 }
-        // she turns to whoever comes, looks over to her hives while she thinks, and moves her hands when she speaks
-        g.body.play(if g.her.waiting() { "Think" } else if g.her.is_open() && g.her.speaking() { "Talk" } else { "Idle" })
+        // she turns to whoever comes, looks over to her hives while she thinks, and each answer has a movement of its own
+        g.body.play(if g.her.waiting() { "Think" } else if g.her.is_open() && g.her.speaking() { g.clip.clone() } else { "Idle" })
         g.body.step(HER, g.place().minus(HER))
     }
     fn told(mut g: Self, text: str) { g.her.told(text) }
