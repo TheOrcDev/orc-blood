@@ -14,6 +14,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc check` has a hint when a picture shows `harm` otherwise than it will have been meant: something that a figure holds has `harm` and the game doesn't say `harms`, or more than 4,095 parts have it. Both are drawn whole, as before, and the game still passes.
 - `orc sense` no longer names what is too dark to make out, or looks just like what is behind it. It works out sun, shade, lamps and haze from the game's own drawing and then says "in sight", "not sure" or only "too dark to make out" with the place. Night vision counts as light, and with the heat view nothing is judged by light. What fire, signs and monitors light up it can't tell. `--json` has `dim` and `manySure` for it. An answer takes up to a quarter of a second longer, and a minute of play one to two seconds.
 - The guide in every new game points to free models, pictures, sounds and music that people gave for such games: `docs/resources.md`.
+- `orc crack --as wood`: wood tears as real wood does, in strips with straight sides along the grain. Each ends at another height, with small teeth and single fibres, and the cracks run along the grain. Run `orc crack NAME --as wood` again to get it.
+- `orc crack` and saves: a thing that is cut anew keeps the numbers of its earlier cuts, and a save from then opens it where it was open; what had fallen lies about where it lay. Until now it stood whole again. Nothing to do for it: run `orc crack NAME` with the old `game/NAME_bits.blood` still there. `--forget` drops the old cuts.
 
 ### Mended
 
