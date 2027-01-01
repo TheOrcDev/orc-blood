@@ -72,6 +72,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `mix_scene.blood` | Fade the four mix channels together | `kit.mix_fade(CALM)`, `g.mix.go(FIGHT, 45)`, `g.mix.step(mut s)` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
+| `gradient.blood` | A colour that changes in several stages | `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, kit.ColorStop { at: 1.0, color: kit.rgb(0x401008).faded(0.0) }])`, `g.fire.at(age)` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
 | `rail.blood` | Ladders, ropes and wires | `kit.Rail`, `kit.RailKind`, `kit.RailRider`, `kit.ladder`, `kit.rope`, `kit.rappel`, `kit.traverse_rail`, `kit.zipline`, `kit.rail_rider()`, `rider.grab_nearest`, `rider.active()`, `rider.rail_index()`, `rider.step`, `rider.release()` |
 | `route.blood` | A line of points, in metres, at an even speed | `kit.route([a, b, c], true)`, `g.round.long()`, `g.round.at(g.far)`. A platform people stand on moves its solid in `step`. |
@@ -81,6 +82,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `homing.blood` | Target lock and guided flight | `kit.LockOn`, `kit.lock_on(cone, range, seconds)`, `lock.step(aim, targets, level)`, `lock.clear()`, `kit.Missile`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(t)`, `shot.seen_turn(t)` |
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
+| `look_feel.blood` | How a player wants looking around to feel | `let i = i.felt(g.feel)` once at the top of `step`. `s.number("look.across", g.feel.across)`, `s.number("look.up", g.feel.up)`, `s.flag("look.flip_across", g.feel.flip_across)`, `s.flag("look.flip_up", g.feel.flip_up)`; read `saved.number("look.across", 0.1, 10.0) ?? 1.0`. |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
 | `key_repeat.blood` | Hold a key to go on through a list | `kit.key_repeat()`, `let across = g.side.step(i.axis(LEFT, RIGHT).to_i32())` then `g.bag.step_cursor(6, across, 0)`. One `KeyRepeat` for across and one for down. |
 | `latch.blood` | Hold a key or tap it | `kit.latch(false)`, `g.aim.step(i, AIM)`, `g.aim.is_on()`, `g.aim.clear()`, `g.aim.toggle` |
@@ -184,6 +186,18 @@ lamp: kit.track([
 ])
 let glow = g.lamp.at(g.steps.to_f32() + p.between)
 p.lamp(at, kit.rgb(0xFFB040), 6.0, glow)
+```
+
+A puff of smoke whose colour comes from its age:
+
+```blood
+fire: kit.gradient([
+    kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) },
+    kit.ColorStop { at: 0.3, color: kit.rgb(0xFFB030) },
+    kit.ColorStop { at: 1.0, color: kit.rgb(0x401008).faded(0.0) },
+])
+let color = g.fire.at(g.age / 1.5)
+p.sprite(kit.Sprite { look: .Smoke, at: g.at, tail: g.at, size: 0.4, color })
 ```
 
 A caption says what it is and where it comes from. Keep it for at least two seconds (`left: 120`). The game draws the lines; five fit on a dark box at the bottom:
