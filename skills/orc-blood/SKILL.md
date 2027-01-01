@@ -40,7 +40,7 @@ You write the game in pure **Blood 0.0.29** (`caps: []`, portable drawing comman
 Full language traps: [references/blood-traps.md](references/blood-traps.md).
 
 ## What it needs
-- Linux on x86-64, a Mac with Apple silicon, or Windows on x86-64.
+- Linux on x86-64, a Mac with Apple silicon, or Windows on x86-64 (tried with version 0.1.1 on one Windows 11 PC; later versions and Windows 10 are untried).
 - Node 22 or newer, and Git.
 - To play with the built-in browser runner: a browser with WebGPU, such as a current Chrome or Edge.
 

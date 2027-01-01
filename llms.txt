@@ -2,7 +2,7 @@
 
 > A game engine for coding agents, in the language Blood. An agent writes a 3D game for one player in pure Blood (`caps: []`, portable drawing command stream and WGSL shaders), looks at pictures of it, plays it and checks it, all from files and with one command, `orc`. Today `orc` ships with a built-in WebGPU browser runner (`cli/web/`) and headless software rendering (`orc see`); another host (such as a native desktop runner, none shipped yet) is meant to read the same `cli/CONTRACT.md` stream without changing game code. MIT or Apache 2.0.
 
-To make a game, on Linux x86-64, a Mac with Apple silicon or Windows x86-64, with Node 22 or newer and Git:
+To make a game, on Linux x86-64, a Mac with Apple silicon or Windows x86-64 (tried with version 0.1.1 on one Windows 11 PC; later versions and Windows 10 are untried), with Node 22 or newer and Git:
 
 - `git clone https://github.com/TheOrcDev/orc-blood`
 - `node orc-blood/cli/orc.mjs doctor --install` (brings what is missing: 480 MB to download the first time, about 1 GB on the disk; on Windows 950 MB and 1.2 GB)
