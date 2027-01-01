@@ -158,3 +158,12 @@ test "spacing: the same crooked way at 1 m/s and at 20 m/s" {
         }
     }
 }
+
+test "shorter spacing counts the remaining distance only once" {
+    let s = spacing(1.0)
+    let _ = s.step(spacing_origin())
+    assert s.step(spacing_along_x(0.875)).is_empty()
+    s.every = 0.25
+    let hit = s.step(spacing_along_x(1.0))
+    assert hit.len() == 1 && hit[0] == spacing_along_x(1.0)
+}

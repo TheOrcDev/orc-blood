@@ -126,7 +126,7 @@ pub fn Tween.step(mut t: Tween) -> bool {
     }
     if t.runs == 0 && period > 0 && next > period {
         t.at = 1
-        t.before = 1
+        t.before = if t.back { 0 } else { 1 }
         return false
     }
     t.before = t.at
