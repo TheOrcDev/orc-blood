@@ -6,8 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { judge } from '../lib/check.mjs';
+import zlib from 'node:zlib';
 import {
   MAX_PNG_DIM,
+  TILE,
   checkOutputTarget,
   checkpointShotName,
   compareRgba,
@@ -15,8 +17,11 @@ import {
   readValidatedPng,
   samePath,
   validatePngBuffer,
+  worstTile,
 } from '../lib/compare.mjs';
+import { build } from '../lib/project.mjs';
 import { stopped } from '../lib/say.mjs';
+import { Stage } from '../lib/stage.mjs';
 import { game } from './kit.mjs';
 import { WINDOWS, link } from './windows.mjs';
 
@@ -49,6 +54,7 @@ test('compare.mjs: validates PNG headers/dimensions, thresholds, unrounded diffF
   assert.equal(parseThreshold('1'), 1);
   for (const bad of ['', '   ', '-0.01', '1.01', 'NaN', 'Infinity', 'abc']) {
     assert.throws(() => parseThreshold(bad), (e) => e.name === 'Stopped', JSON.stringify(bad));
+    assert.throws(() => parseThreshold(bad, 'tile-threshold'), (e) => e.name === 'Stopped' && /--tile-threshold/.test(e.message), JSON.stringify(bad));
   }
 
   // Exact unrounded diffFraction and amplified diff RGBA.
@@ -166,7 +172,9 @@ test('orc see --compare: identical pass, changed fail with diff.png, exact bound
     for (const [args, why] of [
       [['--diff-out', 'd.png'], /only with --compare/],
       [['--threshold', '0.01'], /only with --compare/],
+      [['--tile-threshold', '0.2'], /only with --compare/],
       [['--compare', 'baselines/start.png', '--threshold', '2'], /out of range/],
+      [['--compare', 'baselines/start.png', '--tile-threshold', '2'], /out of range/],
       [['--compare', 'baselines/start.png', '--strip', '3'], /one picture at a time/],
       [['--compare', '.orc/see/picture.png'], /same file/],
       [['--compare', 'baselines/start.png', '--out', 'baselines/start.png'], /same file/],
@@ -319,5 +327,271 @@ test('orc check --compare-shots: rejects .orc/check alias, reports zero comparis
     const plainNoBrowser = await judge(g.at, false, false, { openStage: noBrowser });
     assert.equal(plainNoBrowser.answer.verdict, 'pass', 'ordinary orc check keeps unchecked fallback when browser is unavailable');
     assert.ok(plainNoBrowser.answer.unchecked.some((u) => /no browser installed/.test(u)));
+  } finally { g.end(); }
+});
+
+const fillRgba = (w, h, r, g, b, a = 255) => {
+  const u = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < u.length; i += 4) { u[i] = r; u[i + 1] = g; u[i + 2] = b; u[i + 3] = a; }
+  return u;
+};
+const paintBlock = (u, w, x, y, bw, bh, r, g, b) => {
+  for (let py = y; py < y + bh; py++) {
+    for (let px = x; px < x + bw; px++) {
+      const i = (py * w + px) * 4;
+      u[i] = r; u[i + 1] = g; u[i + 2] = b;
+    }
+  }
+};
+const paintEven = (u, w, h, n, r, g, b) => {
+  const total = w * h;
+  for (let k = 0; k < n; k++) {
+    const i = Math.floor(k * total / n) * 4;
+    u[i] = r; u[i + 1] = g; u[i + 2] = b;
+  }
+};
+const pngRgba = (width, height, rgba) => {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 4 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < width * 4; x++) raw[row + 1 + x] = rgba[y * width * 4 + x];
+  }
+  const chunk = (type, data) => {
+    const b = Buffer.alloc(data.length + 12);
+    b.writeUInt32BE(data.length, 0);
+    b.write(type, 4, 'ascii');
+    data.copy(b, 8);
+    b.writeUInt32BE(zlib.crc32(b.subarray(4, data.length + 8)), data.length + 8);
+    return b;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+};
+
+test('worstTile: 1x1, 1280x720 grid, unchanged first square, exact N, 20x20 block vs even spread', () => {
+  // 1 by 1: one square of 1 by 1.
+  const a1 = fillRgba(1, 1, 10, 10, 10), b1 = fillRgba(1, 1, 10, 10, 10);
+  const same1 = compareRgba(a1, b1, 1, 1, { tiles: true });
+  assert.deepEqual(same1.tileCounts, [0]);
+  assert.deepEqual(worstTile(same1.tileCounts, 1, 1), { x: 0, y: 0, width: 1, height: 1, changedPixels: 0, diffFraction: 0 });
+  b1[0] = 200;
+  const diff1 = compareRgba(a1, b1, 1, 1, { tiles: true });
+  assert.deepEqual(worstTile(diff1.tileCounts, 1, 1), { x: 0, y: 0, width: 1, height: 1, changedPixels: 1, diffFraction: 1 });
+
+  // 1280 by 720: 20 by 12 squares, the lowest row 16 high. Of equal shares, the first, row by row from the top.
+  const counts = new Array(20 * 12).fill(0);
+  const first = worstTile(counts, 1280, 720);
+  assert.deepEqual(first, { x: 0, y: 0, width: TILE, height: TILE, changedPixels: 0, diffFraction: 0 });
+  counts[19] = 1;
+  const lastTop = worstTile(counts, 1280, 720);
+  assert.equal(lastTop.x, 1216);
+  assert.equal(lastTop.y, 0);
+  assert.equal(lastTop.width, 64);
+  assert.equal(lastTop.height, 64);
+  counts[20 * 11 + 19] = 2;
+  const lastBottom = worstTile(counts, 1280, 720);
+  assert.equal(lastBottom.x, 1216);
+  assert.equal(lastBottom.y, 704);
+  assert.equal(lastBottom.width, 64);
+  assert.equal(lastBottom.height, 16);
+  assert.equal(lastBottom.changedPixels, 2);
+  assert.equal(lastBottom.diffFraction, 2 / (64 * 16));
+
+  // A share of exactly N passes, as with --threshold.
+  const exactA = fillRgba(64, 64, 10, 10, 10), exactB = fillRgba(64, 64, 10, 10, 10);
+  paintBlock(exactB, 64, 0, 0, 32, 32, 200, 10, 10);
+  const exact = compareRgba(exactA, exactB, 64, 64, { tiles: true });
+  const exactWorst = worstTile(exact.tileCounts, 64, 64);
+  assert.equal(exact.changedPixels, 1024);
+  assert.equal(exactWorst.diffFraction, 0.25);
+  assert.equal(exact.diffFraction <= 0.25, true);
+  assert.equal(exactWorst.diffFraction <= 0.25, true);
+  assert.equal(exact.diffFraction > 0.25 - 1e-15, true);
+
+  // 20 by 20 changed points inside one square of 1280 by 720: whole picture under 1%, that square above 5%.
+  const w = 1280, h = 720;
+  const base = fillRgba(w, h, 10, 10, 10);
+  const block = fillRgba(w, h, 10, 10, 10);
+  paintBlock(block, w, 8, 8, 20, 20, 200, 10, 10);
+  const blocked = compareRgba(base, block, w, h, { tiles: true, writeDiff: true });
+  const blockedWorst = worstTile(blocked.tileCounts, w, h);
+  assert.equal(blocked.changedPixels, 400);
+  assert.ok(blocked.diffFraction <= 0.01, blocked.diffFraction);
+  assert.ok(blockedWorst.diffFraction > 0.05, blockedWorst.diffFraction);
+  assert.equal(blockedWorst.x, 0);
+  assert.equal(blockedWorst.y, 0);
+  assert.equal(blockedWorst.width, 64);
+  assert.equal(blockedWorst.height, 64);
+
+  // The same number of changed points spread evenly: both limits hold.
+  const spread = fillRgba(w, h, 10, 10, 10);
+  paintEven(spread, w, h, 400, 200, 10, 10);
+  const even = compareRgba(base, spread, w, h, { tiles: true });
+  const evenWorst = worstTile(even.tileCounts, w, h);
+  assert.equal(even.changedPixels, 400);
+  assert.ok(even.diffFraction <= 0.01, even.diffFraction);
+  assert.ok(evenWorst.diffFraction <= 0.05, evenWorst.diffFraction);
+
+  // Without tiles: true there is no list, and the rest of the answer is as before.
+  const plain = compareRgba(base, block, w, h, { writeDiff: true });
+  assert.equal(plain.tileCounts, undefined);
+  assert.equal(plain.changedPixels, blocked.changedPixels);
+  assert.equal(plain.diffFraction, blocked.diffFraction);
+  assert.deepEqual(plain.diffRgba, blocked.diffRgba);
+});
+
+test('compareRgba and Stage.compare give the same tile counts for the same two pictures', async () => {
+  const g = game();
+  try {
+    const made = await build(g.at);
+    assert.ok(made.bytes, JSON.stringify(made.problems));
+    const stage = await Stage.open(g.at, made.bytes, { width: 64, height: 64, seed: 1n, level: 'low', card: false });
+    try {
+      for (const { w, h, paint } of [
+        { w: 1, h: 1, paint: (u) => { u[0] = 200; } },
+        { w: 128, h: 80, paint: (u) => paintBlock(u, 128, 4, 4, 20, 20, 200, 0, 0) },
+        { w: 1280, h: 720, paint: (u) => paintBlock(u, 1280, 8, 8, 20, 20, 200, 0, 0) },
+      ]) {
+        const a = fillRgba(w, h, 10, 10, 10), b = fillRgba(w, h, 10, 10, 10);
+        paint(b);
+        const viaRgba = compareRgba(a, b, w, h, { tiles: true, writeDiff: true });
+        const viaStage = await stage.compare(pngRgba(w, h, a), pngRgba(w, h, b), { writeDiff: true });
+        assert.deepEqual([...viaStage.tileCounts], viaRgba.tileCounts, `${w}x${h} tileCounts`);
+        assert.equal(viaStage.changedPixels, viaRgba.changedPixels, `${w}x${h} changedPixels`);
+        assert.equal(viaStage.diffFraction, viaRgba.diffFraction, `${w}x${h} diffFraction`);
+        assert.deepEqual(worstTile(viaStage.tileCounts, w, h), worstTile(viaRgba.tileCounts, w, h), `${w}x${h} worstTile`);
+      }
+    } finally { await stage.close(); }
+  } finally { g.end(); }
+});
+
+test('orc see --tile-threshold: 20x20 block vs even spread, both limits, JSON, lines, and no new fields without the option', async () => {
+  const g = game();
+  try {
+    const clean = await g.orc('see', '--size', '1280x720', '--no-words', '--out', 'clean.png', '--json');
+    assert.equal(clean.code, 0, JSON.stringify(clean.json));
+    const made = await build(g.at);
+    assert.ok(made.bytes, JSON.stringify(made.problems));
+    const stage = await Stage.open(g.at, made.bytes, { width: 64, height: 64, seed: 1n, level: 'low', card: false });
+    let untouchedDiff;
+    try {
+      const encodePainted = async (paint) => {
+        const b64 = await (await stage.desk()).evaluate(async ({ b64, paint }) => {
+          const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          const img = await createImageBitmap(new Blob([bin], { type: 'image/png' }));
+          const canvas = new OffscreenCanvas(img.width, img.height), ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          img.close?.();
+          const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          if (paint.block) {
+            const { x, y, w, h, r, g, b } = paint.block;
+            for (let py = y; py < y + h; py++) {
+              for (let px = x; px < x + w; px++) {
+                const i = (py * canvas.width + px) * 4;
+                data.data[i] = r; data.data[i + 1] = g; data.data[i + 2] = b;
+              }
+            }
+          } else {
+            const { n, r, g, b } = paint.even, total = canvas.width * canvas.height;
+            for (let k = 0; k < n; k++) {
+              const i = Math.floor(k * total / n) * 4;
+              data.data[i] = r; data.data[i + 1] = g; data.data[i + 2] = b;
+            }
+          }
+          ctx.putImageData(data, 0, 0);
+          const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+          let s = '';
+          for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+          return btoa(s);
+        }, { b64: g.read('clean.png').toString('base64'), paint });
+        return Buffer.from(b64, 'base64');
+      };
+      fs.writeFileSync(g.file('pixel.png'), await encodePainted({ block: { x: 8, y: 8, w: 1, h: 1, r: 200, g: 10, b: 10 } }));
+      fs.writeFileSync(g.file('block.png'), await encodePainted({ block: { x: 8, y: 8, w: 20, h: 20, r: 200, g: 10, b: 10 } }));
+      fs.writeFileSync(g.file('even.png'), await encodePainted({ even: { n: 400, r: 200, g: 10, b: 10 } }));
+    } finally { await stage.close(); }
+
+    const pixel = await g.orc('see', '--size', '1280x720', '--no-words', '--compare', 'pixel.png', '--threshold', '1', '--tile-threshold', '0');
+    assert.equal(pixel.code, 1, pixel.text);
+    assert.match(pixel.text, /worst square: 0\.0244% at 0,0 \(64 x 64\), above 0%/);
+
+    // Without --tile-threshold, JSON, the line, and the diff picture are as before.
+    const plainJson = await g.orc('see', '--size', '1280x720', '--no-words', '--out', 'plain.png', '--compare', 'clean.png', '--diff-out', 'diff-plain.png', '--json');
+    assert.equal(plainJson.code, 0, JSON.stringify(plainJson.json));
+    assert.deepEqual(Object.keys(plainJson.json.compare).sort(), ['baseline', 'changedPixels', 'diffFile', 'diffFraction', 'maxChannelDelta', 'passed', 'threshold', 'totalPixels'].sort());
+    assert.equal(plainJson.json.compare.tileThreshold, undefined);
+    assert.equal(plainJson.json.compare.worstTile, undefined);
+    const plainText = await g.orc('see', '--size', '1280x720', '--no-words', '--compare', 'clean.png', '--diff-out', 'diff-plain-text.png');
+    assert.equal(plainText.code, 0, plainText.text);
+    assert.match(plainText.text, /compare: 0\.00% pixels differ/);
+    assert.doesNotMatch(plainText.text, /worst square/);
+    untouchedDiff = g.read('diff-plain.png');
+
+    // 20 by 20 inside one square: passes with --threshold 0.01 alone, fails with --tile-threshold 0.05 added.
+    const whole = await g.orc('see', '--size', '1280x720', '--no-words', '--compare', 'block.png', '--threshold', '0.01', '--diff-out', 'diff-block-whole.png', '--json');
+    assert.equal(whole.code, 0, JSON.stringify(whole.json));
+    assert.equal(whole.json.compare.passed, true);
+    assert.ok(whole.json.compare.diffFraction <= 0.01, JSON.stringify(whole.json.compare));
+    assert.equal(whole.json.compare.tileThreshold, undefined);
+    const tiled = await g.orc('see', '--size', '1280x720', '--no-words', '--compare', 'block.png', '--threshold', '0.01', '--tile-threshold', '0.05', '--diff-out', 'diff-block-tile.png', '--json');
+    assert.equal(tiled.code, 1, JSON.stringify(tiled.json));
+    assert.equal(tiled.json.compare.passed, false);
+    assert.equal(tiled.json.compare.tileThreshold, 0.05);
+    assert.equal(tiled.json.compare.worstTile.x, 0);
+    assert.equal(tiled.json.compare.worstTile.y, 0);
+    assert.equal(tiled.json.compare.worstTile.width, 64);
+    assert.equal(tiled.json.compare.worstTile.height, 64);
+    assert.ok(tiled.json.compare.worstTile.diffFraction > 0.05, JSON.stringify(tiled.json.compare.worstTile));
+    assert.match(tiled.json.problems[0].what, /worst square: .* at 0,0 \(64 x 64\), above 5%/);
+    const tiledText = await g.orc('see', '--size', '1280x720', '--no-words', '--compare', 'block.png', '--threshold', '0.01', '--tile-threshold', '0.05');
+    assert.equal(tiledText.code, 1, tiledText.text);
+    assert.match(tiledText.text, /worst square: [\d.]+% at 0,0 \(64 x 64\), above 5%/);
+    assert.match(tiledText.text, /FAIL/);
+    assert.doesNotMatch(tiledText.text, /above threshold 1\.00%/);
+    assert.ok(g.read('diff-block-whole.png').equals(g.read('diff-block-tile.png')), 'diff picture is the same to the byte with or without --tile-threshold');
+
+    // As many changed points spread evenly: both limits hold.
+    const spread = await g.orc('see', '--size', '1280x720', '--no-words', '--compare', 'even.png', '--threshold', '0.01', '--tile-threshold', '0.05', '--json');
+    assert.equal(spread.code, 0, JSON.stringify(spread.json));
+    assert.equal(spread.json.compare.passed, true);
+    assert.ok(spread.json.compare.worstTile.diffFraction <= 0.05, JSON.stringify(spread.json.compare.worstTile));
+
+    // Nothing changed: the worst square is the first, with 0.
+    const none = await g.orc('see', '--size', '1280x720', '--no-words', '--compare', 'clean.png', '--tile-threshold', '0.2', '--json');
+    assert.equal(none.code, 0, JSON.stringify(none.json));
+    assert.deepEqual(none.json.compare.worstTile, { x: 0, y: 0, width: 64, height: 64, changedPixels: 0, diffFraction: 0 });
+    assert.equal(none.json.compare.tileThreshold, 0.2);
+
+    // Both limits broken: one problem that names both.
+    const moved = await g.orc('see', '--size', '1280x720', '--no-words', '--from', '1,0,5', '--to', '1,0,0', '--compare', 'clean.png', '--threshold', '0.01', '--tile-threshold', '0.05', '--json');
+    assert.equal(moved.code, 1, JSON.stringify(moved.json));
+    assert.equal(moved.json.problems.filter((p) => /differs from/.test(p.what)).length, 1);
+    assert.match(moved.json.problems[0].what, /above threshold 1\.00%/);
+    assert.match(moved.json.problems[0].what, /worst square: .* above 5%/);
+
+    // Different sizes, a bad or missing baseline: as today. Nothing is said about squares.
+    const mismatch = await g.orc('see', '--size', '160x90', '--out', 'small.png', '--compare', 'clean.png', '--tile-threshold', '0.2', '--json');
+    assert.equal(mismatch.code, 1);
+    assert.equal(mismatch.json.compare.tileThreshold, undefined);
+    assert.equal(mismatch.json.compare.worstTile, undefined);
+    assert.ok(mismatch.json.compare.sizeMismatch);
+    const missing = await g.orc('see', '--size', '1280x720', '--no-words', '--compare', 'nope.png', '--tile-threshold', '0.2', '--json');
+    assert.equal(missing.code, 1);
+    assert.match(missing.json.compare.error, /does not exist/);
+    assert.equal(missing.json.compare.tileThreshold, undefined);
+    assert.equal(missing.json.compare.worstTile, undefined);
+
+    // The no-option diff picture stayed as it was when written.
+    assert.ok(g.read('diff-plain.png').equals(untouchedDiff));
   } finally { g.end(); }
 });

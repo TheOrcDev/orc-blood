@@ -75,7 +75,7 @@ export class Instance {
       throw this.dead;
     }
   }
-  // Blood 0.0.26 leaves its last trap in memory. The first 32-bit word is its code; read directly from linear memory
+  // Blood 0.0.29 leaves its last trap in memory. The first 32-bit word is its code; read directly from linear memory
   // using the pointer cached at init so no WASM export is invoked after a trap.
   trapCode() {
     try {
@@ -297,9 +297,10 @@ export function validateInspect(v) {
   for (const k of ['thingCount', 'actorCount', 'lampCount', 'lampCap', 'solidCount']) {
     if (!isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
   }
-  for (const k of ['seenThingCount', 'selectedLampCount']) {
+  for (const k of ['seenThingCount', 'selectedLampCount', 'rayCount']) {
     if (v[k] !== undefined && !isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
   }
+  if (v.raysTruncated !== undefined && typeof v.raysTruncated !== 'boolean') bad('raysTruncated must be a boolean');
   const checkList = (name, maxLen, checkItem) => {
     const arr = v[name];
     if (!Array.isArray(arr)) bad(`${name} must be an array`);
@@ -326,6 +327,13 @@ export function validateInspect(v) {
   checkList('topTriangles', 64, (b, i) => {
     if (typeof b.name !== 'string' || typeof b.kind !== 'string' || !isNonNegInt(b.instances) || !isNonNegInt(b.triangles)) bad(`topTriangles[${i}] needs name, kind, instances, and triangles`);
   });
+  if (v.rays !== undefined) {
+    checkList('rays', 4096, (r, i) => {
+      if (!isVec3(r.from) || !isVec3(r.to) || typeof r.met !== 'boolean') bad(`rays[${i}] needs finite from, to, and boolean met`);
+      if (r.met && (!isVec3(r.normal) || !isNonNegInt(r.which))) bad(`rays[${i}] that met something needs finite normal and which`);
+      if (r.end !== undefined && !isVec3(r.end)) bad(`rays[${i}].end must be a finite 3-number vector`);
+    });
+  }
   return v;
 }
 
@@ -517,6 +525,8 @@ export class Game {
     const n = this.i.has('orc_inspect') ? this.i.call('orc_inspect', this.h, mode, 0, 0) >>> 0 : 0;
     if (n !== 1) throw new GameError('this game can\'t be asked to leave out nothing, or what its own camera doesn\'t see', 'Run orc upgrade, or export orc_inspect (CONTRACT.md).');
   }
+  /** Whether each picture is finished at once, whatever the game draws bit by bit over many while it is played. A game without such, or an older one, says nothing to it. */
+  finished(on) { if (this.i.has('orc_inspect')) this.i.call('orc_inspect', this.h, on ? 6 : 7, 0, 0); }
   /** Reads and validates the read-only JSON scene snapshot captured during the last armed `orc_draw`, or null when absent/empty. */
   inspect() {
     if (!this.i.has('orc_inspect')) return null;

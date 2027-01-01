@@ -23,7 +23,7 @@ import { HOME, PARTS, wrong } from './tools.mjs';
 const fault = (what) => Object.assign(stopped(what, 'This is a fault of the engine and not of the model. Bring its repository up to date.', 'the engine'), { engine: true });
 
 export const help = `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png] [--json]
-orc model --measure FILE.glb [FILE.glb ...] [--json]      only the measures, of many at once, in a moment
+orc model --measure FILE.glb [FILE.glb ...] [--max-triangles N] [--json]      only the measures, of many at once, in a moment
   Measures a model and says what is wrong with it and what to do: size in metres, which way up and forward, triangles and
   their order, holes, thin faces, normals, colours, pictures and parts. Then one sheet shows it from eight sides, drawn by
   the engine, and its outline in black from four. Look at the sheet: front has to be the front.
@@ -42,6 +42,8 @@ orc model --measure FILE.glb [FILE.glb ...] [--json]      only the measures, of 
   picture takes a while.
   --measure builds nothing and draws nothing: size, triangles, holes and the like, for trying things out. Nobody has seen
   the model then, and the engine hasn't loaded it. A file with bones it can't measure: only the engine reads those.
+  --max-triangles N  with --measure, fail a file that has more triangles than N. Exactly N passes. A file with bones is
+                     not compared. --json has maxTriangles when the option is given.
   WRONG makes it fail. LOOK may be meant so.`;
 
 // Where the eye is, seen from the model's middle. The front looks to -z, so the eye that sees it stands there.
@@ -151,8 +153,32 @@ const measures = (file, { size: { x, y, z }, ...facts }) => [
   `${file}: ${x} m wide (x), ${y} m high (y), ${z} m deep (z), its lowest place at y ${facts.lowest}`,
   `${facts.triangles} triangles, ${facts.materials} materials${facts.paintedCorners ? ', painted corners' : ''}, ${facts.pictures.length} pictures, ${facts.openEdges} open edges, left and right ${Math.round(facts.alike['left and right'] * 100)}% alike`,
 ];
+const MOST_TRIANGLES = 9007199254740991n;
+
+/** N is a whole number of triangles from 1 to 9007199254740991. Anything else stops before a file is read. */
+function readMaxTriangles(word) {
+  const n = /^\d+$/.test(word) ? BigInt(word) : -1n;
+  if (n < 1n || n > MOST_TRIANGLES) throw stopped(`--max-triangles ${word} is no number of triangles`, 'A whole number from 1: --max-triangles 20000');
+  return Number(n);
+}
+
+/** The problem when a file has more triangles than the limit, or null. Exactly `limit` triangles pass. */
+function tooMany(facts, limit, where) {
+  const n = facts.triangles ?? 0;
+  if (n <= limit) return null;
+  const named = (facts.parts ?? []).filter((p) => p.name)
+    .sort((a, b) => b.triangles - a.triangles || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .slice(0, 3);
+  const extra = named.length ? ` Its heaviest parts: ${named.map((p) => `${p.name} ${p.triangles}`).join(', ')}.` : '';
+  return {
+    where,
+    what: `it has ${n} triangles, and --max-triangles allows ${limit}`,
+    fix: `Use a simpler one, or thin it out in the program it was made in.${extra}`,
+  };
+}
+
 /** Many files, measured and not drawn: neither the engine nor a browser is asked. */
-function onlyMeasure(files) {
+function onlyMeasure(files, maxTriangles = null) {
   const lines = [], problems = [], hints = [], bones = [], models = files.map(({ name, file }) => {
     const at = (list) => list.map((p) => ({ ...p, where: `${name}${p.where && p.where !== name ? `, ${p.where}` : ''}` }));
     let found;
@@ -165,14 +191,16 @@ function onlyMeasure(files) {
       problems.push({ where: name, what: e.message, fix: e.fix });
       return { file: name, verdict: 'fail' };
     }
+    const over = maxTriangles !== null && tooMany(found.facts, maxTriangles, name);
+    if (over) found.problems.push(over);
     if (found.facts.size) lines.push(...measures(name, found.facts).map((l, i) => (i ? `  ${l}` : l)));
     problems.push(...at(found.problems));
     hints.push(...at(found.hints));
     return { file: name, verdict: found.problems.length ? 'fail' : 'pass', ...found.facts };
   });
   const unchecked = [`how ${files.length === 1 ? 'it looks' : 'they look'}, and whether the engine loads ${files.length === 1 ? 'it' : 'them'}: with --measure nobody has seen ${files.length === 1 ? 'it' : 'them'}. Before you use one: orc model FILE.glb, and look at its sheet`];
-  if (bones.length) unchecked.push(`${bones.join(', ')}: with bones, and only the engine reads those. Without --measure it is looked at`);
-  return { verdict: problems.length ? 'fail' : bones.length === files.length ? 'void' : 'pass', models, problems, hints, unchecked, lines };
+  if (bones.length) unchecked.push(`${bones.join(', ')}: with bones, and only the engine reads those. Without --measure it is looked at${maxTriangles !== null ? '. Its triangles weren\'t compared' : ''}`);
+  return { verdict: problems.length ? 'fail' : bones.length === files.length ? 'void' : 'pass', models, problems, hints, unchecked, lines, ...(maxTriangles !== null && { maxTriangles }) };
 }
 
 // Keep the file's clip numbers for the viewer. Replacements can be anywhere among the old clips.
@@ -198,8 +226,10 @@ function sheetClips(figure, names, own, single) {
 
 /** `clips`: what orc make or orc move knows of the movements it has just written. */
 export async function model(argv, { clips: own = null } = {}) {
-  const { named, plain } = options(argv, { out: true, clip: true, quick: false, measure: false }), alone = named.clip !== undefined;
+  const { named, plain } = options(argv, { out: true, clip: true, quick: false, measure: false, 'max-triangles': true }), alone = named.clip !== undefined;
   if (named.measure) for (const k of ['clip', 'quick', 'out']) if (named[k]) throw stopped(`--measure and --${k} don't go together`, '--measure draws nothing, so there is no sheet.');
+  if (named['max-triangles'] !== undefined && !named.measure) throw stopped('--max-triangles goes only with --measure', 'For example: orc model --measure --max-triangles 20000 FILE.glb');
+  const maxTriangles = named['max-triangles'] === undefined ? null : readMaxTriangles(named['max-triangles']);
   if (alone && named.quick) throw stopped('--clip and --quick don\'t go together', 'Use one of them.');
   if (named.measure ? !plain.length : plain.length !== 1) throw stopped(named.measure ? 'it needs a file' : 'it needs one file', plain.length > 1 ? 'One after the other, or only their measures: orc model --measure FILE.glb FILE.glb' : 'For example: orc model assets/ship.glb');
   let game = null;
@@ -210,7 +240,7 @@ export async function model(argv, { clips: own = null } = {}) {
     if (!is(file)) throw stopped(`there is no file ${name}`, 'Models are .glb files, in a game below assets/.');
     return file;
   };
-  if (named.measure) return onlyMeasure(plain.map((name) => ({ name, file: find(name) })));
+  if (named.measure) return onlyMeasure(plain.map((name) => ({ name, file: find(name) })), maxTriangles);
   const file = find(plain[0]);
   const bytes = fs.readFileSync(file), name = path.basename(file).replace(/\.glb$/i, '');
   const missing = Object.keys(PARTS).map((p) => [PARTS[p].name, wrong(p)]).filter(([, w]) => w).map((x) => x.join(' ')).join(', ');

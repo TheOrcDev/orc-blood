@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
-import { me, opener, quoted } from '../lib/open.mjs';
+import { throwAway } from '../lib/cache.mjs';
+import { me, opener, pageAddress, quoted } from '../lib/open.mjs';
+import { kitGame } from './kit-game.mjs';
 import { game, narrow } from './kit.mjs';
 import { APART, WINDOWS, interrupt, link } from './windows.mjs';
 import { cannotDraw } from '../web/cannot.js';
@@ -37,6 +40,19 @@ const wordsOf = (page) => page.evaluate(() => (document.querySelector('#loading'
 const comesUp = async (page, told, long = 30000) => assert.ok(await until(async () => !!(await told()), long), `the page didn't come up in ${long / 1000} s. The page says: ${JSON.stringify((await page.locator('body').innerText().catch((e) => e.message)).trim().slice(0, 300))}`);
 /** In the page: a graphics card that takes a second for the first picture. */
 const slowCard = () => { const own = GPUQueue.prototype.onSubmittedWorkDone; let n = 0; GPUQueue.prototype.onSubmittedWorkDone = function done() { return n++ ? own.call(this) : own.call(this).then(() => new Promise((go) => { setTimeout(go, 1000); })); }; };
+
+test('the address joins scene, seed and own-window', () => {
+  assert.equal(pageAddress(4710, {}), 'http://127.0.0.1:4710/');
+  assert.equal(pageAddress(4710, { seed: 0n }), 'http://127.0.0.1:4710/?seed=0');
+  assert.equal(pageAddress(4710, { seed: 42n }), 'http://127.0.0.1:4710/?seed=42');
+  assert.equal(pageAddress(4710, { scene: 'moved', seed: 42n }), 'http://127.0.0.1:4710/?scene=moved&seed=42');
+  assert.equal(pageAddress(4710, { ownWindow: true }), 'http://127.0.0.1:4710/?own-window');
+  assert.equal(pageAddress(4710, { scene: 'moved', ownWindow: true }), 'http://127.0.0.1:4710/?scene=moved&own-window');
+  assert.equal(pageAddress(4710, { seed: 42n, ownWindow: true }), 'http://127.0.0.1:4710/?seed=42&own-window');
+  const bag = new URL(pageAddress(4710, { scene: 'full bag', seed: 42n }));
+  assert.equal(bag.searchParams.get('scene'), 'full bag');
+  assert.equal(bag.searchParams.get('seed'), '42');
+});
 
 test('a window only for a person who sits there', () => {
   const at = { asked: false, tty: true, env: { DISPLAY: ':0' }, platform: 'linux' };
@@ -196,6 +212,10 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
     await comesUp(page, () => page.locator('#stop').isVisible());
     assert.match(await page.locator('#stop').innerText(), /needs a keyboard/);
     assert.equal(await begun(), false, 'nothing runs meanwhile');
+    // Behind the notice the page still loads. Nothing of that shines through and crosses its words: it looks the same without it.
+    const notice = await page.screenshot();
+    await page.evaluate(() => { document.querySelector('#loading').style.visibility = 'hidden'; });
+    assert.ok(notice.equals(await page.screenshot()), 'the loading name or its bar is seen through the notice');
     await page.touchscreen.tap(100, 100);
     await comesUp(page, begun);
     assert.equal(await page.locator('#stop').isVisible(), false);
@@ -752,6 +772,130 @@ test('a game that doesn\'t build is not opened', async () => {
   } finally { g.end(); }
 });
 
+/** A game that keeps the seed it was begun with, and writes it in its words. */
+const usesSeed = ({ swap }) => {
+  swap('game/game.blood', '    pub x: f32 = 0.0\n', '    pub seed: u64 = 1\n    pub x: f32 = 0.0\n');
+  swap('game/game.blood', 'pub fn Game.new() -> Game { Game { wants: ["colours.txt"], out: std.bytes.Bytes.new() } }', 'pub fn Game.new(seed: u64) -> Game { Game { seed, wants: ["colours.txt"], out: std.bytes.Bytes.new() } }');
+  swap('game/web.blood', 'pub fn c_new(_seed: u64, _level: u32) -> u64 { std.hot.box_new(Game.new()) }', 'pub fn c_new(seed: u64, _level: u32) -> u64 { std.hot.box_new(Game.new(seed)) }');
+  swap('game/web.blood', 'place ${g.x}', 'place ${g.x} seed ${g.seed}');
+};
+
+test('--seed 0, 42, 007 and the largest give the address and JSON; without it the address is as before', async () => {
+  const g = game();
+  try {
+    const none = await start(g);
+    assert.match(none.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    assert.equal(none.first.seed, undefined);
+    await none.end();
+    for (const [given, want] of [['0', '0'], ['42', '42'], ['007', '7'], ['18446744073709551615', '18446744073709551615']]) {
+      const o = await start(g, '--seed', given);
+      try {
+        const u = new URL(o.url);
+        assert.equal(u.searchParams.get('seed'), want, given);
+        assert.equal(o.first.seed, want, given);
+        assert.equal(typeof o.first.seed, 'string', given);
+      } finally { await o.end(); }
+    }
+  } finally { g.end(); }
+});
+
+test('--seed says that progress is neither loaded nor kept', async () => {
+  const g = game();
+  const c = spawn(process.execPath, [ORC, 'open', '--seed', '42', '--no-browser'], { cwd: g.at, ...APART, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DISPLAY: ':none', ORC_NO_BROWSER: '1', CI: '1', SSH_CONNECTION: 'x' } });
+  running.add(c);
+  let out = '';
+  c.stdout.on('data', (d) => { out += d; });
+  try {
+    assert.ok(await until(() => /Seed 42: progress is neither loaded nor kept\./.test(out)), out);
+    assert.match(out, /http:\/\/127\.0\.0\.1:\d+\/\?seed=42/);
+  } finally {
+    interrupt(c);
+    await new Promise((done) => { c.on('close', done); });
+    running.delete(c);
+    g.end();
+  }
+});
+
+test('--seed refuses a sign, a fraction, letters, empty text and a number that is too large, before the build', async () => {
+  const h = game(({ write }) => write('game/broken.blood', 'namespace game\npub fn no( {\n'));
+  try {
+    for (const [value, what] of [
+      ['-1', /-1 is no seed/],
+      ['1.5', /1\.5 is no seed/],
+      ['abc', /abc is no seed/],
+      ['', /needs a value|whole number|no seed/],
+      ['18446744073709551616', /18446744073709551616 is too large/],
+    ]) {
+      const r = await h.orc('open', '--seed', value, '--json');
+      assert.equal(r.code, 2, value);
+      assert.match(JSON.stringify(r.json), what, JSON.stringify({ value, json: r.json }));
+      if (value) assert.match(JSON.stringify(r.json), /--seed 42/, value);
+      assert.doesNotMatch(JSON.stringify(r.json), /doesn't build|broken|Blood|parse/);
+    }
+  } finally { h.end(); }
+});
+
+test('--scene and --seed together, with a scene name that needs to be encoded', async () => {
+  const g = game(({ swap, write }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "none", "scenes": ["moved", "full bag"]');
+    swap('game/game.blood', 'pub fn Game.step(mut g: Game, held: u32) {', 'pub fn Game.scene(mut g: Game, name: str) {\n    if name == "moved" { g.x = 2.0 ; g.before = 2.0 }\n    if name == "full bag" { g.x = -1.5 ; g.before = -1.5 }\n}\npub fn Game.step(mut g: Game, held: u32) {');
+    swap('game/web.blood', '@export("orc_free")', '@export("orc_scene")\npub fn c_scene(h: u64, name: [u8]) {\n    let g = std.hot.box_take<Game>(h)\n    if (try std.text.from_utf8_slice(name)) is .Ok(text) { g.scene(text.clone()) }\n    std.hot.box_put(h, move g)\n}\n@export("orc_free")');
+    write('CREDITS.md', '# Credits\n\n## Who made this game\nTest author\n\n## What is by others\n- assets/colours.txt: test, CC0\n');
+  });
+  const o = await start(g, '--scene', 'full bag', '--seed', '42');
+  try {
+    const u = new URL(o.url);
+    assert.equal(u.searchParams.get('scene'), 'full bag');
+    assert.equal(u.searchParams.get('seed'), '42');
+    assert.equal(o.first.scene, 'full bag');
+    assert.equal(o.first.seed, '42');
+  } finally { await o.end(); g.end(); }
+});
+
+test('on a live page --seed begins that world, and again after a change', async () => {
+  const g = game(usesSeed), browser = await launch(), o = await start(g, '--seed', '42');
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await page.goto(o.url);
+    assert.ok(await until(async () => /seed 42\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'begins with seed 42');
+    fs.writeFileSync(g.file('game/game.blood'), g.read('game/game.blood').toString().replace('"Test square"', '"Seed world"'));
+    assert.ok(await until(async () => await page.title().catch(() => '') === 'Seed world'), o.said());
+    assert.ok(await until(async () => /seed 42\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'still seed 42 after a change');
+    assert.match(page.url(), /[?&]seed=42\b/);
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('--seed neither loads nor overwrites a saved game on the live page', async () => {
+  const g = game((o) => {
+    usesSeed(o);
+    o.swap('game/game.blood', '"mouse": "none"', '"mouse": "none", "saves": "seed-save"');
+    o.swap('game/web.blood', '@export("orc_free")',
+      '@export("orc_save")\npub fn c_save(_h: u64, mut out: [u8]) -> u32 {\n'
+      + '    let bytes = std.bytes.of_str("orc-save 1 1\\nx 20\\nend 1\\n")\n'
+      + '    if bytes.len() <= out.len() { for i in 0..bytes.len() { out[i] = bytes[i] } }\n'
+      + '    bytes.len().to_u32()\n}\n'
+      + '@export("orc_load")\npub fn c_load(h: u64, _data: [u8]) -> u32 {\n'
+      + '    let g = std.hot.box_take<Game>(h)\n'
+      + '    g.x = 7.0 ; g.before = 7.0\n'
+      + '    std.hot.box_put(h, move g)\n'
+      + '    1\n}\n'
+      + '@export("orc_free")');
+  });
+  const browser = await launch(), o = await start(g, '--seed', '42');
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } }), originUrl = o.url.split('?')[0];
+    await page.goto(originUrl);
+    await page.evaluate(() => { localStorage.setItem('orc save seed-save', 'orc-save 1 1\nx 70\nend 1\n'); });
+    await page.goto(o.url);
+    assert.ok(await until(async () => /place 0\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'seed skips stored save');
+    await new Promise((r) => setTimeout(r, 1200));
+    const kept = await page.evaluate(() => localStorage.getItem('orc save seed-save'));
+    assert.equal(kept, 'orc-save 1 1\nx 70\nend 1\n', 'seed never overwrites stored save');
+    await page.goto(originUrl);
+    assert.ok(await until(async () => /place 7\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'normal page loads stored save');
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 test('without JavaScript the page says so, in the middle, and otherwise nobody sees it', async () => {
   const browser = await launch(), page = new URL('../web/index.html', import.meta.url).href;
   try {
@@ -874,6 +1018,53 @@ test('modifier keys: default mode keeps browser shortcuts and warns; opt-in capt
 
 // Tiny valid 1x1 red PNG for HUD image tests.
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+
+test('at a larger text size a centred line has the whole window, and one that fits stands where it always stood', async () => {
+  const browser = await launch(), web = path.join(import.meta.dirname, '../web');
+  try {
+    for (const [width, height] of [[390, 844], [1280, 720]]) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      // The page's own style, letters and words, without a game behind them.
+      await page.route('http://words.test/**', (r) => {
+        const name = new URL(r.request().url()).pathname.slice(1), body = fs.readFileSync(path.join(web, name));
+        return r.fulfill({ contentType: { html: 'text/html', js: 'text/javascript', ttf: 'font/ttf' }[name.split('.').pop()], body: name === 'index.html' ? body.toString().replace(/<script.*<\/script>/, '') : body });
+      });
+      await page.goto('http://words.test/index.html');
+      const told = await page.evaluate(async ({ width, height }) => {
+        const { Words } = await import('./words.js'), place = document.querySelector('#words'), w = new Words(place), told = [];
+        await document.fonts.load('600 20px Letters');
+        const show = (scale, line) => { w.scale = scale; w.show(line, width, height); return place.firstElementChild; };
+        const at = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+        const says = 'Space to try the afternoon again, R for a new game', one = at(show(1, `text t 0 20 4 ffffffff ${says}`))[2] / 4;      // its width for each bit of its size
+        for (const scale of [1, 1.25, 1.5]) {
+          for (const corner of ['t', 'c', 'b']) for (const x of [0, 5, -5]) {
+            // Letters of the same height in the usual size, where no line ever breaks: it has to lie just like that.
+            const size = (width * 0.75) / one / scale, whole = at(show(1, `text ${corner} ${x} 20 ${size * scale} ffffffff ${says}`)), now = at(show(scale, `text ${corner} ${x} 20 ${size} ffffffff ${says}`));
+            if (whole[2] < width * 0.6 || now.some((n, i) => Math.abs(n - whole[i]) > 0.5)) told.push(`${scale}x ${corner} ${x}: lies at ${now.map(Math.round)} and not at ${whole.map(Math.round)}`);
+          }
+          for (const corner of ['tl', 't', 'tr', 'l', 'c', 'r', 'bl', 'b', 'br']) {
+            const e = show(scale, `text ${corner} 6 20 4 ffffffff Best 1:07.52`), now = at(e);
+            Object.assign(e.style, { width: '', textAlign: '' });      // as the page lays out a line by itself
+            if (`${now}` !== `${at(e)}`) told.push(`${scale}x ${corner}: one that fits stands at ${now} and not at ${at(e)}`);
+            w.clear();
+          }
+          if (scale === 1) continue;      // there a line never breaks
+          const rowsOf = (e) => { const all = document.createRange(); all.selectNodeContents(e); return [...all.getClientRects()].filter((r) => r.width > 20); };      // without the space at which it breaks
+          const long = `${(width * 1.4) / one / scale} ffffffff ${says}`, seen = rowsOf(show(scale, `text t 0 20 ${long}`));
+          if (seen.length !== 2 || seen.some((r) => r.left < 0 || r.right > width || Math.abs((r.left + r.right) / 2 - width / 2) > 8)) told.push(`${scale}x: the rows of one that is too long go ${seen.map((r) => `from ${Math.round(r.left)} to ${Math.round(r.right)}`).join(', ')}`);
+          for (const [left, right] of [[50, 0], [0, 50]]) for (const x of [0, 5, -5]) {      // a phone held sideways has its notch on one side
+            w.edges = { left, top: 0, right, bottom: 0 };
+            for (const r of rowsOf(show(scale, `text t ${x} 20 ${long}`))) if (r.left < left - 0.5 || r.right > width - right + 0.5) told.push(`${scale}x ${x}: a row from ${Math.round(r.left)} to ${Math.round(r.right)} lies under the notch of ${left || right} ${left ? 'left' : 'right'}`);
+          }
+          w.edges = null;
+        }
+        return told;
+      }, { width, height });
+      assert.deepEqual(told, [], `${width}x${height}`);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
 
 test('icons and images reuse DOM elements across text/order/type updates, handle dim, missing/broken files once, and ignore stale loads after reset', async () => {
   const g = game(({ swap }) => {
@@ -1328,6 +1519,46 @@ pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\
     await page.keyboard.press('KeyM');
     assert.equal(await mute(), 'on');
   } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+// What the kit's example draws into on low, in bytes, in a window of 640 x 360. Low is where a page goes when the card's memory ran out, by itself or by the link: whoever makes this more takes
+// the way back from somebody. It was the same before low drew its depth first. Less is welcome: then write the new number.
+const LOW_SCREENS = 12697736;
+test('low needs no more memory for its pictures than it did, by hand, by the page itself and by the link', async () => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-low-')), at = kitGame(top, 'low'), g = { at, file: (n) => path.join(at, n) }, browser = await launch();
+  let o;
+  try {
+    o = await start(g);
+    const open = async (query, failures) => {
+      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      await page.addInitScript((times) => {
+        const pop = GPUDevice.prototype.popErrorScope, end = GPUDevice.prototype.destroy;
+        let left = location.search.includes('level=low') ? 0 : times;
+        window.ended = 0;
+        GPUDevice.prototype.popErrorScope = async function () { const error = await pop.call(this); return left-- > 0 ? new GPUOutOfMemoryError('out of space') : error; };
+        GPUDevice.prototype.destroy = function () { window.ended += 1; return end.call(this); };
+      }, failures);
+      await page.goto(o.url + query);
+      return page;
+    };
+    const taken = async (page) => {
+      assert.ok(await until(() => page.evaluate(() => !document.querySelector('#loading') && !!window.orcStats)), await page.locator('body').innerText());
+      return page.evaluate(() => ({ screens: window.orcStats().memory.screenBytes, size: `${document.querySelector('canvas').width} x ${document.querySelector('canvas').height}`, ended: window.ended, stopped: !document.querySelector('#stop').hidden }));
+    };
+    const good = { screens: LOW_SCREENS, size: '640 x 360', ended: 0, stopped: false };
+    const hand = await open('?level=low', 0);
+    assert.deepEqual(await taken(hand), good, 'low by hand');
+    await hand.close();
+    // the card of the first try has to be given back before the second one begins
+    const own = await open('', 1);
+    assert.deepEqual(await taken(own), { ...good, ended: 1 }, 'the page\'s own second try');
+    await own.close();
+    const asked = await open('?level=medium', 1), link = asked.locator('#stop a', { hasText: 'Open in lower quality' });
+    await link.waitFor({ timeout: 60000 });
+    await link.click();
+    await asked.waitForURL(/level=low/);
+    assert.deepEqual(await taken(asked), good, 'low by the link');
+  } finally { await browser.close(); await o?.end(); throwAway(top); }
 });
 
 test('only an unrequested level may fall back, once, before the first step', async () => {

@@ -28,13 +28,16 @@ pub struct Worn { pub joints: Vec<u32>, pub much: Vec<f32>, pub outside: Vec<u64
 
 /// What a bone is to the skin around it, in a body whose back lies. By the nearest bone alone a belly goes with the thighs that hang beside it, for the backbone runs high above it.
 /// `.Trunk`: from the bone the ribs hang down to a little above the belly, and the skin is as near to them as to the bone. `.Top`: the first bone of a leg or an arm, that holds nothing
-/// above its own joint: there is rump. `.Blade(t)`: a shoulder blade on the ribs of the bone `t`. It holds the whole flank over it, up to the withers, and nothing below the shoulder.
+/// above its own joint: there is rump. `.Blade(t)`: a shoulder blade on the ribs of the bone `t`. It holds the whole flank over it, up to the withers, and nothing below the shoulder,
+/// but for the breast ahead of it: of that it holds the side and pushes it along when the leg reaches out, and the middle stays with the trunk.
 @derive(Copy, Eq)
 pub enum Part { Plain, Trunk, Top, Blade(u64) }
 /// How far above the belly the ribs end, as a share of half the trunk's width there.
 priv const BRISKET: f32 = 0.6
 /// How much broader than the trunk below it a shoulder blade counts when it is asked who holds the skin.
 priv const OVER_RIBS: f32 = 1.8
+/// Ahead of the shoulder a blade holds the skin from here outwards, as a share of the way from the trunk's middle to the shoulder.
+priv const SIDE: f32 = 0.5
 /// How firmly a place goes with its joint right where two lines meet, such as trunk and leg, against 1 further away and within a line: an armpit is a long soft fold, a knee isn't.
 priv const FOLD: f64 = 0.08
 
@@ -155,8 +158,9 @@ priv fn ribs_at(h: Hollow, p: V3) -> f32 {
     while out < 2 * h.nx && !is_open(h, at3(p.x + (out + 1).to_f32() * step, mid, p.z)) && !is_open(h, at3(p.x - (out + 1).to_f32() * step, mid, p.z)) { out += 1 }
     low(p.y, belly + BRISKET * out.to_f32() * step)
 }
-/// The place of a bone that is nearest to the skin at `p`, or none where this bone holds nothing. `ribs`: how low they hang at both its ends.
-priv fn nearest_of(p: V3, b: Bone, part: Part, ribs: (f32, f32)) -> Option<V3> {
+/// The place of a bone that is nearest to the skin at `p`, or none where this bone holds nothing. `ribs`: how low they hang at both its ends. `mid`: where the trunk's middle is,
+/// from side to side, for a shoulder blade.
+priv fn nearest_of(p: V3, b: Bone, part: Part, ribs: (f32, f32), mid: f32) -> Option<V3> {
     let (from, to) = (v(b.a), v(b.b))
     let (d, q) = (to.sub(from), nearest_on(p, from, to))
     let along = p.sub(from).dot(d)
@@ -164,7 +168,11 @@ priv fn nearest_of(p: V3, b: Bone, part: Part, ribs: (f32, f32)) -> Option<V3> {
         .Plain => .Some(q)
         // a thigh leans ahead: behind it there is skin beyond its end and still below the hip, and that is its own
         .Top => if along < 0.0 && p.y > from.y { .None } else { .Some(q) }
-        .Blade(_) => if along > d.dot(d) { .None } else { .Some(q) }
+        .Blade(_) => {
+            let out = to.x - mid
+            let holds = if p.z > to.z { (p.x - mid) * out >= SIDE * out * out } else { along <= d.dot(d) }
+            if holds { .Some(q) } else { .None }
+        }
         .Trunk => {
             let t = if d.z.abs() > 1.0e-9 { held((p.z - from.z) / d.z, 0.0, 1.0) } else { 0.0 }
             let bone = from.lerp(to, t)
@@ -298,7 +306,7 @@ pub fn worn_by_heat(places: [V3], corners: [u32], bones: [Bone], wide: [f32], li
     }
     let far: Vec<f32> = Vec.with_capacity<f32>(n * many)
     for p in one.reps {
-        for j in 0..many { far.push(if nearest_of(p, bones[j], what[j], ribs[j]) is .Some(q) { if sees(h, p, q) { p.distance(q) } else { -1.0 } } else { -1.0 }) }
+        for j in 0..many { far.push(if nearest_of(p, bones[j], what[j], ribs[j], if what[j] is .Blade(t) { bones[t].b.0 } else { 0.0 }) is .Some(q) { if sees(h, p, q) { p.distance(q) } else { -1.0 } } else { -1.0 }) }
     }
     let broad = breadths(one.reps.view_of(), far.view_of(), bones, wide, lines, what.view_of())
     let counts = counted(broad.view_of(), what.view_of())

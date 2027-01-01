@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Compiles every Blood code block in docs/blood.md with Blood 0.0.26.
+// Compiles every Blood code block in docs/blood.md with Blood 0.0.29.
 // `blood` / `blood ok` blocks must pass `blood check`.
 // `blood fail <expected>` blocks must fail `blood check` with a diagnostic containing `<expected>`.
-// Set BLOOD=/path/to/blood if Blood 0.0.26 is not on PATH or in ORC_HOME.
+// Set BLOOD=/path/to/blood if Blood 0.0.29 is not on PATH or in ORC_HOME.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
