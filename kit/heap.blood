@@ -320,6 +320,19 @@ fn Heap.lowest(h: Heap, part: u32) -> f32 {
     for k in p.tip..p.tip + p.tips { let c = h.tips[k] ; low = low.min(c.x * p.x.y + c.y * p.y.y + c.z * p.z.y) }
     p.mid.y + low
 }
+/// How deep a piece lies in the top of a table, 0 if it doesn't. What hangs over its edge doesn't count.
+fn Heap.sunk_in(h: Heap, table: u32, piece: u32) -> f32 {
+    let (q, p) = (h.parts[table], h.parts[piece])
+    if q.y.y < 0.999 { return 0.0 }
+    let deep: f32 = 0.0
+    for k in p.tip..p.tip + p.tips {
+        let r = p.place(h.tips[k]).minus(q.mid)
+        if r.dot(q.x).abs() > q.half.x || r.dot(q.z).abs() > q.half.z { continue }
+        deep = deep.max(q.half.y - r.y)
+    }
+    // from below its middle it isn't the top any more
+    if deep > q.half.y { 0.0 } else { deep }
+}
 /// A box that stands fast, and a piece with real corners.
 @inline
 priv fn Heap.carries(h: Heap, a: u32, b: u32) -> bool { h.parts[a].body == HEAP_WORLD && h.parts[a].tips == 0 && h.parts[b].tips > 0 }
@@ -1247,27 +1260,35 @@ priv fn Heap.finish(mut h: Heap) {
         h.parts[i].way = h.parts[i].turn.then(t).tidy()
         h.parts[i].settle()
     }
-    // the floor is absolute: what a pile pressed into it in one step comes back at once
+    // the floor is absolute, and so is a table under a piece with real corners: what a pile pressed into it in one step comes back at once
+    let lift = [0.0f32 for _ in 0..n]
+    // two centimetres are nothing for a brick, and four times a pane
+    let give: f32 = if h.fine { 0.003 } else { 0.02 }
+    let any = false
     if h.floor is .Some(floor) {
-        let lift = [0.0f32 for _ in 0..n]
-        // two centimetres are nothing for a brick, and four times a pane
-        let give: f32 = if h.fine { 0.003 } else { 0.02 }
-        let any = false
         for k in 0..h.parts.len().to_u32() {
             let body = h.parts[k].body
             if body == HEAP_WORLD || h.go[body].m <= 0.0 || h.parts[k].mid.y - h.parts[k].reach.y > floor { continue }
             let up = floor - give - h.lowest(k)
             if up > lift[body] { lift[body] = up ; any = true }
         }
-        if any {
-            for b in 1..n {
-                if lift[b] <= 0.0 { continue }
-                h.lifted = h.lifted.max(lift[b])
-                h.bodies[b].at.y = h.bodies[b].at.y + lift[b]
-                h.go[b].v.y = h.go[b].v.y.max(0.0)
-            }
-            for p in mut h.parts { if p.body != HEAP_WORLD { p.mid.y = p.mid.y + lift[p.body] } }
+    }
+    for t in h.touches {
+        if !t.hard { continue }
+        let (table, piece, n) = if h.parts[t.b].tips > 0 { (t.a, t.b, t.n.y) } else { (t.b, t.a, -t.n.y) }
+        let body = h.parts[piece].body
+        if n < 0.95 || body == HEAP_WORLD || h.go[body].m <= 0.0 { continue }
+        let up = h.sunk_in(table, piece) - give
+        if up > lift[body] { lift[body] = up ; any = true }
+    }
+    if any {
+        for b in 1..n {
+            if lift[b] <= 0.0 { continue }
+            h.lifted = h.lifted.max(lift[b])
+            h.bodies[b].at.y = h.bodies[b].at.y + lift[b]
+            h.go[b].v.y = h.go[b].v.y.max(0.0)
         }
+        for p in mut h.parts { if p.body != HEAP_WORLD { p.mid.y = p.mid.y + lift[p.body] } }
     }
     let slept = [false for _ in 0..n]
     for b in 1..n {
