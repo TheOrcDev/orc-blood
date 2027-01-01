@@ -51,6 +51,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `weather.blood` | Rain, snow, wind and storms | `kit.WeatherKind`, `kit.Weather`, `kit.weather(seed)`, `sky.set(kind, steps)`, `sky.step()`, `sky.apply(mut p, focus)` |
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)`, `p.words.tap(.Bottom, 0.0, 6.0, 40.0, 10.0, ASK, "Ask")` for a button, `p.words.field(..)` for a line to type into |
+| `layout.blood` | Boxes of one size in rows, for the picture and the mouse alike | `kit.Layout`, `kit.Cell`, `shop.cell(k)`, `shop.size()`, `shop.over(i.now)` |
 | `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
@@ -611,6 +612,20 @@ if bought && bag.take(COIN, 5) { let _ = bag.add(POTION, 1, 10) }
 ```
 
 Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty. So does one with more slots than the bag has, with a stack above the last number or an item above the one before it: once somebody has saves of your game, never make the bag smaller and never lower those two.
+
+## Boxes in rows
+
+A shop with many goods: say how many columns, the size and the gap, and ask for the place of each. Number 0 is top left as the player sees it.
+
+```blood
+let shop = kit.Layout { corner: .Middle, x: 0.0, y: 0.0, many: 6, cols: 3, wide: 20.0, high: 12.0 }
+for k in 0..6u64 {
+    let .Some(c) = shop.cell(k) else { continue }
+    p.words.box(c.corner, c.x, c.y, c.wide, c.high, 1.0, kit.rgb(0x303030))
+}
+```
+
+`shop.over(i.now)` is the box under the pointer, for `.Middle`, `.Top` and `.Bottom`, as `kit.over_at`. Drawing and the mouse share the same numbers.
 
 ## Saves
 
