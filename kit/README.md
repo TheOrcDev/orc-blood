@@ -88,6 +88,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `timer.blood` | Count down, pause and repeat | `kit.timer(kit.steps_of(3.0))`, `t.step()`, `t.restart()`, `t.stop()`, `t.running()`, `t.part()`. One number: a door, a fuse, a shot. `Statuses` for effects on somebody, `Cues` for a scene. |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
+| `captions.blood` | Short lines for what one would hear | `kit.captions(5)`, `g.heard.show(kit.Caption { tag, text, left })`, `g.heard.step()`, `g.heard.lines()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home`, `slots.save`, `slots.load` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
@@ -144,6 +145,20 @@ let to = kit.vec3(0.0, 3.0, -6.0)
 let _ = g.lift.step()
 g.level[1] = kit.block(from.mix(to, g.lift.at(1.0)), kit.vec3(3.0, 0.5, 3.0))
 p.solid(kit.block(from.mix(to, g.lift.at(p.between)), kit.vec3(3.0, 0.5, 3.0)), kit.rgb(0xC98B4A))
+```
+
+A caption says what it is and where it comes from. Keep it for at least two seconds (`left: 120`). The game draws the lines; five fit on a dark box at the bottom:
+
+```blood
+s.play(.Own(GLASS), kit.How {})
+let _ = g.heard.show(kit.Caption { tag: GLASS, text: "[Glass breaks behind you]", left: 150 })
+g.heard.step()
+p.words.box(.Bottom, 0.0, 4.0, 80.0, 22.0, 1.0, kit.rgb(0x000000).faded(0.65))
+let y = 6.0
+for line in g.heard.lines() {
+    p.words.paragraph(.Bottom, 0.0, y, 76.0, 4.0, kit.rgb(0xEFE8D8), line.text)
+    y += 4.5
+}
 ```
 
 ## Sight in the dark
