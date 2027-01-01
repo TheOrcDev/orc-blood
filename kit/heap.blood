@@ -993,7 +993,7 @@ priv fn Heap.on_floor(mut h: Heap, a: u32, floor: f32, mut meet: HeapMeet) {
     if meet.many > 0 { h.touch(HEAP_FLOOR, a, mut meet) }
 }
 
-/// Puts a touch down with its best four places.
+/// Puts a touch down with its best four places; a piece that lies on the ground on its real corners keeps all eight, for with four its rim drops in between.
 priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
     if a != HEAP_FLOOR && h.parts[a].curved { h.parts[a].carried(mut meet) }
     if h.parts[b].curved { h.parts[b].carried(mut meet) }
@@ -1011,8 +1011,9 @@ priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
             for k in 0..meet.many { meet.gap[k] = meet.gap[k] + m.give }
         }
     }
-    if meet.many > 4 { heap_best_four(mut meet) }
     let floor = a == HEAP_FLOOR
+    let lies = if floor { h.parts[b].tips > 0 } else { h.carries(a, b) || h.carries(b, a) }
+    if meet.many > 4 && !lies { heap_best_four(mut meet) }
     let pb = h.parts[b]
     let (ba, grip, bounce, mid) = if floor { (HEAP_WORLD, pb.grip, pb.bounce, Vec3 {}) } else {
         let pa = h.parts[a]
@@ -1022,7 +1023,7 @@ priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
         a, b, ba, bb: pb.body, n: meet.n, t: Vec3 {}, u: Vec3 {}, first: h.spots.len().to_u32(), many: meet.many.to_u32(), grip, bounce,
         ra: Vec3 {}, rb: Vec3 {}, wide: 0.0, kt: 0.0, ku: 0.0, kn: 0.0, ft: 0.0, fu: 0.0, fn_: 0.0,
     }
-    t.hard = !floor && (h.carries(a, b) || h.carries(b, a))
+    t.hard = !floor && lies
     // which directions friction goes by: any two across, but the same ones for the same normal
     t.t = (if meet.n.x.abs() < 0.7 { RIGHT } else { UP }).cross(meet.n).unit()
     t.u = meet.n.cross(t.t)
@@ -1034,8 +1035,6 @@ priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
         t.fu = f.dot(t.u)
         t.fn_ = o.fn_
     }
-    // the corners of a shard lie close together: each force of the last step goes to one of them only, or it would count twice and throw the shard about
-    let once = pb.tips > 0 || (!floor && h.parts[a].tips > 0)
     for k in 0..meet.many {
         let own = if floor { pb.way.back().apply(meet.at[k].minus(pb.mid)) } else { h.parts[a].way.back().apply(meet.at[k].minus(mid)) }
         let s = HeapSpot { own, gap: meet.gap[k], ..NO_HEAP_SPOT }
@@ -1043,13 +1042,11 @@ priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
         s.an = meet.at[k]
         if old is .Some(o) {
             let best: f32 = 0.0016
-            let from = o.first + o.many
             for q in o.first..o.first + o.many {
                 let d = h.old_spots[q].own.minus(own)
                 let far = d.dot(d)
-                if far < best { best = far ; s.push = h.old_spots[q].push ; from = q }
+                if far < best { best = far ; s.push = h.old_spots[q].push }
             }
-            if once && from < o.first + o.many { h.old_spots[from].push = 0.0 }
         }
         h.spots.push(s)
     }
