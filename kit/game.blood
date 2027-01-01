@@ -23,6 +23,8 @@ pub trait Game {
     fn decals() -> bool { false }
     /// ... for lamps that shine in one direction (`Lamp.cone`), ...
     fn cones() -> bool { false }
+    /// ... for lamps whose shadows soften (`Lamp.size`), ...
+    fn soft_shadows() -> bool { false }
     /// ... for other cameras on monitors (`Picture.screen`), ...
     fn monitors() -> bool { false }
     /// ... and for colours and drops over the whole picture (`Picture.filter`).
@@ -509,6 +511,7 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     }
     // without the word the painter never reads a cone: such a lamp shines all round
     if G.cones() { r.note(p.mend_cones()) } else if (p.lamps.any { l => l.cone != 0.0 }) || !G.figures().is_empty() && (p.borne.any { b => b.lamp.cone != 0.0 }) { r.note(unsaid("has a lamp with a cone", "cones")) }
+    if G.soft_shadows() { r.note(p.mend_soft()) } else if (p.lamps.any { l => l.size != 0.0 }) || !G.figures().is_empty() && (p.borne.any { b => b.lamp.size != 0.0 }) { r.note(unsaid("has a lamp with a `size`", "soft_shadows")) }
     if G.meshes_change() { r.note(p.mend_meshes()) } else if !p.mesh_updates.is_empty() { r.note(unsaid("changes a shape", "meshes_change")) ; p.mesh_updates.clear() }
     if G.decals() { r.note(p.mend_decals()) } else if !p.decals.is_empty() { r.note(unsaid("has a mark", "decals")) ; p.decals.clear() }
     if G.monitors() { r.note(p.mend_screens()) } else if !p.screens.is_empty() { r.note(unsaid("has a monitor", "monitors")) ; p.screens.clear() }

@@ -33,6 +33,7 @@ impl kit.Game for Play {
     fn harms() -> bool { true }
     fn decals() -> bool { true }
     fn cones() -> bool { true }
+    fn soft_shadows() -> bool { true }
     fn monitors() -> bool { true }
     fn filters() -> bool { true }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
@@ -67,7 +68,7 @@ impl kit.Game for Play {
         p.beams = .Some(kit.Beams { much: 0.04, reach: 18.0 })
         p.reflect = .Some(kit.Reflect { map: 0 })
         p.lamps.push(kit.Lamp { at: kit.vec3(-2.4, 1.8, 0.8), color: kit.rgb(0xFFA048), reach: 5.0, bright: 1.5, casts: true })
-        p.lamps.push(kit.Lamp { at: kit.vec3(2.0, 2.8, 1.0), way: kit.vec3(-0.5, -0.8, -1.0), cone: 1.0, beam: 0.3, color: kit.rgb(0xFFE7C4), reach: 6.0, bright: 1.2, casts: true })
+        p.lamps.push(kit.Lamp { at: kit.vec3(2.0, 2.8, 1.0), way: kit.vec3(-0.5, -0.8, -1.0), cone: 1.0, beam: 0.3, size: 0.2, color: kit.rgb(0xFFE7C4), reach: 6.0, bright: 1.2, casts: true })
         p.stream(3, "smoke", kit.vec3(2.4, 0.1, -1.0), kit.Burst { look: .Smoke, size: 0.5, falls: -0.6, bright: 1.0 })
         p.stream(4, "sparks", kit.vec3(-2.4, 0.4, 0.6), kit.Burst {})
         p.sign(kit.Sign { at: kit.vec3(0.0, 2.6, -1.0), wide: 1.6, high: 0.4, back: .Some(kit.rgb(0x0B1520)), text: "101.3 kPa" })

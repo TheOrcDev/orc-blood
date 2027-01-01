@@ -145,6 +145,8 @@ struct Painter {
     /// What lamps with a cone do in the shader of things and in that of beams. Empty functions in a game that has none (spots.blood).
     spots: str = NO_SPOTS
     shafts: str = NO_SHAFTS
+    /// The same for lamps with a size.
+    soft: str = NO_SOFT
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
@@ -1190,7 +1192,8 @@ fn ranked_lights<G: kit.Game>(p: kit.Picture, shines: [Vec<Shine>], more: [Light
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 {
         let casts = l.casts && l.clear.is_finite()
-        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP, spot: if G.cones() { spot_of(l) } else { Spot {} } })
+        let size = if G.soft_shadows() && casts && l.size.is_finite() { l.size.clamp(0.0, l.reach) } else { 0.0 }
+        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP, spot: if G.cones() { spot_of(l) } else { Spot {} } })
     } }
     for t in p.things { glowing(t, shines, mut all) }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, source: l.source }) }
