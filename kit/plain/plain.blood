@@ -143,6 +143,8 @@ struct Painter {
     /// The last shader with the filter in it (filter.blood). Empty for a game that has none.
     finish: str = ""
     beam_room: BeamRoom = BeamRoom {}
+    frame_bytes: u64 = FRAME_BYTES
+    focus_size: (u32, u32)
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
     harm_room: HarmRoom = HarmRoom {}
@@ -209,7 +211,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), focus_size: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -246,7 +248,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.layout(ONE_LAYOUT, [.Texture, .Sampler])
     p.out.layout(FINISH_LAYOUT, [.Texture, .Texture, .Sampler])
     p.out.sampler(SMOOTH, true, false, .None, 1)
-    p.out.buffer(FRAME, FRAME_BYTES, render.UNIFORM)
+    p.out.buffer(FRAME, p.frame_bytes, render.UNIFORM)
     p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME)])
     p.out.layout(SURFACE_LAYOUT, [.Texture, .Texture, .Texture, .Texture, .Sampler])
     p.out.sampler(REPEAT, true, true, .None, if level == 0 { 2 } else { 8 })
@@ -718,7 +720,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     let level = p.level
     if width == 0 || height == 0 { return }
     if G.meshes_change() { p.apply_mesh_updates(picture.mesh_updates) }
-    let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    let frame = std.bytes.Bytes.with_capacity(p.frame_bytes)
     for i in 0..picture.lamps.len() {
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.clear.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or `clear` that is infinite or none at all (NaN). Something was divided by 0.") }
@@ -770,6 +772,8 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     } else {
         for _ in 0..12 { frame.push_u32_le(0) }
     }
+    let distance = if G.depth_of_field() && picture.sharp_at.is_finite() && picture.sharp_at > 0.0 { picture.sharp_at } else { 0.0 }
+    if G.depth_of_field() && p.frame_bytes > FRAME_BYTES { let _ = put(mut frame, [distance, 0.0, 0.0, 0.0]) }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -1010,6 +1014,8 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         if sparks > 0 { p.out.use_pipeline(PIPELINES + SPARK) ; p.out.draw(6, sparks, 0, smoke) }
         p.out.end_pass()
     }
+
+    if G.depth_of_field() && distance > 0.0 { p.focus_room() }
 
     // without glow one empty step is enough, so that there is nothing left of the picture before
     let glows = if picture.bloom > 0.0 { p.glows } else { 1 }
