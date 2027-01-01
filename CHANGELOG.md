@@ -102,8 +102,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- With a larger text size (Controls), a centred line breaks only when it is wider than the window. It broke at half of that before, and its second half ran into other words.
 - Frost on metal is white in grains from wherever one looks. From about a metre away it was a soft white that looked like a blurry reflection in the iron.
 - A page that says why a game doesn't run, such as "This game needs a keyboard" on a phone, is solid now. The game's name while it loads, and its bar, no longer shine through the words.
+- `orc move NAME --onto FILE.glb` of an animal on four legs: when a front leg reaches out, the shoulder takes the side of the breast along. In 0.11.0 the breast stayed behind and looked cut away. Run the command once more for a model that you already have.
 - `orc sense --do "go .."` arrives in games whose camera goes round the hero and that don't say where they stand (`me` in `fn senses`): it finds their place by turning once to each side, which is taken back.
 - `orc sense --do "go .."` also finds the hero close to walls and pillars, where the camera is pushed nearer. Where that can't be done it says that the place can't be measured, and names no distance.
 - `orc sense --do "go .."` no longer runs past a goal that is near when something holds it up there, and it says when the game went to another state on the way, such as `lost`.
