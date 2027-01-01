@@ -37,6 +37,8 @@ pub trait Game {
     fn depth_of_field() -> bool { false }
     /// ... for glass, lenses and hot air that bend the view (`refract` on a thing and `Picture.warp`), ...
     fn refracts() -> bool { false }
+    /// ... for coloured shapes behind walls and for thermal vision (`highlight` and `heat` on a thing or an actor, `Picture.thermal`), ...
+    fn highlights() -> bool { false }
     /// ... and for colours and drops over the whole picture (`Picture.filter`).
     fn filters() -> bool { false }
     /// A new game. `level` is only for the picture: 0 low, 1 medium, 2 high.
@@ -538,6 +540,14 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
         p.warps.clear()
         for t in mut p.things { t.refract = 0.0 }
         for h in mut p.held { h.thing.refract = 0.0 }
+    }
+    if !G.highlights() && (p.thermal > 0.0 || (p.things.any { t => t.highlight.is_some() }) || (p.actors.any { a => a.highlight.is_some() }) || (p.actors_on.any { h => h.carried.highlight.is_some() }) || (p.held.any { h => h.thing.highlight.is_some() })) {
+        r.note(unsaid("uses `highlight` or `thermal`", "highlights"))
+        p.thermal = 0.0
+        for t in mut p.things { t.highlight = .None }
+        for a in mut p.actors { a.highlight = .None }
+        for h in mut p.actors_on { h.carried.highlight = .None }
+        for h in mut p.held { h.thing.highlight = .None }
     }
     if !G.harms() && (p.things.any { t => t.harm.shows() }) { r.note(unsaid("has a thing with `harm`", "harms")) ; for t in mut p.things { t.harm = Harm {} } }
     if G.filters() { r.note(p.mend_filter()) } else if p.filter.is_some() { r.note(unsaid("has a filter", "filters")) ; p.filter = .None }
