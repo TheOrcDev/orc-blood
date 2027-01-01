@@ -85,6 +85,7 @@ test "whatever stands there is in the depth before the light on every level" {
         q.camera = kit.camera(kit.vec3(0.0, 1.0, 20.0), kit.Vec3 {}, 50.0)
         q.box(kit.Vec3 {}, kit.UP, kit.rgb(0xFF0000))
         q.add(kit.Thing { shape: .Box, at: kit.RIGHT, opens: true })
+        q.see = .Some(kit.See { at: kit.Vec3 {} })
         for i in 0..2u32 { q.add(kit.Thing { shape: .Model(i), at: kit.Vec3 {} }) }
         q.actor(post(1.8, kit.Vec3 {}))
         let used = before_the_light(made, s.shows(move q))
