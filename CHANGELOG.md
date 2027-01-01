@@ -10,10 +10,23 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `Ray.first_where` is the first solid along a ray that a rule says yes to, so a shot can go through leaves and stop at a wall without a second list. `which` still counts in the whole list.
+- `kit.overlaps` finds every solid a ball touches, and how far the surface is, so a blast or a magnet can fade with distance.
+- `kit.Together` counts several actions as one command when they are all held. `pressed` fires in the step the last of them goes down.
+- `kit.KeyRepeat` turns a held direction into single moves through a list: one at once, a wait, then one after the other, the same on every computer.
+- `kit.Latch`: hold a key or tap it, for aiming, running or crouching. The game's options choose. `g.aim.step(i, AIM)` is true while it is on.
+- `kit.Pose`: build a group once around its own middle and place it anywhere, turned as you like (`pose`, `point`, `unpoint`, `child`, `mix`). It has no size.
+- `kit.Timer` counts steps down, once or for ever, and can pause. `kit.timer(kit.steps_of(3.0))` then `t.step()` is true in the last step. A length of 0 never runs. `part` is 0 to 1 for a bar.
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
 - `orc open --window` opens the game in a Chrome window of its own, for when it can't start in your browser: WebGPU is switched on there also where Chrome holds it back, as it often does on Linux. It has its own profile, reaches nothing but this computer, and your browser stays as it is. When a game can't start, `orc open` says why and offers it.
 - Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
 - `kit.Tween` goes from 0 to 1 in so many steps, and back if you like. Mix with `from.mix(to, g.lift.at(p.between))`. A lift people stand on moves its solid in `step` with `at(1.0)`.
+- `kit.Menu` moves through a list with keys or a pad: wrapping, disabled entries, accept and cancel. The game keeps the texts and draws them.
+- `kit.Layout` lays out boxes of one size in rows. `cell` gives the place of each, `over` the one under the pointer, so drawing and the mouse share the same numbers.
+- `kit.MixFade` fades the four sound channels from one named mix to another.
+- `kit.DeadZone` is a box in which its target moves without being followed. Inside it the picture stays still; only what lies beyond the edge moves the camera. `kit.dead_zone(target, wide, high)`, then `z.step(target, right, up, solids)` each step. `jump_to` puts the target in the middle again after a cut.
+- `orc see --unseen` counts the things and triangles that went to the graphics card and never became a point of the picture, for the picture and for the shadows apart.
+- `orc see --left-out --from .. --to ..` looks from outside at what the player's own camera keeps. `orc see --whole` leaves out nothing, for a comparison with `--compare`.
 
 ### Mended
 
@@ -21,6 +34,13 @@ For those who change the engine: whoever changes something that a game notices w
 - Empty-hand walk and run on two legs swing the upper arms further, so they no longer hang when the same-side leg steps ahead. The chest of every two-legged figure rolls a little more against the hips, also when it holds something. A figure that you made before moves as it did until you run `orc make` or `orc move` for it again.
 - Small files that an orc left beside Blood's cache when it was killed while writing them are cleared away by the next tidying.
 - `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter. Noon with the usual `peak` looks the same; where the sun stays lower, a cloudy noon is darker now. A game without `cloudy` looks as before.
+- The sun's shadow maps leave out what throws no shade into the picture, and a far map what a nearer one already has. The picture is the same. The Sun Court starter sends a third fewer triangles.
+- A lamp that throws shadows draws only the figures that stand on that side of it, not all of them on every side where one stands.
+- `orc sense --do "face .."` and `go` look again after the turn, for a camera that goes round the hero moves with it. When the view can't be turned there, they say so instead of "done".
+- `orc sense`: what stands on narrow wheels or feet no longer has "nothing under it", and how much of a thing lies under a panel is counted point by point, with all panels together. When `face` or `go` comes to where a thing was seen and none is there now, it says "not sure".
+- `orc sense`: a secret drawn with a model of its own no longer stands out as "something". It is called like the others of its file, and without such others it is a shape without a name. No text about a mistake in the game names a secret either.
+- `orc sense --do`: small things can be taken by name when the game says that one stands before them; a thing's own verb goes before a line of a play that begins with the same word (`leave`); a key that rings a bell or opens a gate elsewhere is no longer "NOT DONE"; what went out of sight is looked for where it was seen.
+- `orc sense`: what walks and says nothing of itself is no longer new at every metre, and a picture that waited for a file is drawn again. `--find` looks for whole words. Two things with one name are refused.
 
 ## 0.11.1 (2026-12-31)
 
