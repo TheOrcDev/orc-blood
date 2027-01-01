@@ -512,6 +512,11 @@ export class Game {
   hasInspect() { return this.i.has('orc_inspect'); }
   /** Arms (`on=true`) or disarms and clears (`on=false`) opt-in scene capture during `orc_draw`. */
   setInspect(on) { if (this.i.has('orc_inspect')) this.i.call('orc_inspect', this.h, on ? 1 : 0, 0, 0); }
+  /** What a picture leaves out: 3 what the game's own camera doesn't see, also while a free one looks, 4 nothing, 5 as usual. */
+  leaves(mode) {
+    const n = this.i.has('orc_inspect') ? this.i.call('orc_inspect', this.h, mode, 0, 0) >>> 0 : 0;
+    if (n !== 1) throw new GameError('this game can\'t be asked to leave out nothing, or what its own camera doesn\'t see', 'Run orc upgrade, or export orc_inspect (CONTRACT.md).');
+  }
   /** Reads and validates the read-only JSON scene snapshot captured during the last armed `orc_draw`, or null when absent/empty. */
   inspect() {
     if (!this.i.has('orc_inspect')) return null;
