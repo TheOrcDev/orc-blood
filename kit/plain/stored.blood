@@ -117,15 +117,16 @@ priv fn points_and_seen(s: Sheet, look: Look, p: Patch, pixels: f32) -> (f32, bo
 }
 /// Somebody who looks: the main camera, a monitor's or that of a mirror on a wall. `pixels`: how many for a metre one metre away.
 struct Watch { sight: Sight, pixels: f32 }
-/// As many points as the one needs who sees it best, and whether anybody sees it. `looks`: one for each of `eyes`, for this sheet.
+/// As many points as the one needs who sees it best, and whether it is more than a speck for anybody. `looks`: one for each of `eyes`, for this sheet.
 priv fn points_for_all(s: Sheet, looks: [Look], eyes: [Watch], p: Patch) -> (f32, bool) {
-    let (most, any) = (0.0f32, false)
+    let (most, counts) = (0.0f32, false)
     for k in 0..looks.len() {
         let (full, seen) = points_and_seen(s, looks[k], p, eyes[k].pixels)
         let points = if seen { full } else { full * BEHIND }
-        if seen && !any { any = true ; most = points } else if seen == any { most = most.max(points) }
+        most = most.max(points)
+        if points >= (if seen { SPECK } else { SPECK_BEHIND }) { counts = true }
     }
-    (most, any)
+    (most, counts)
 }
 /// For one who looks alone.
 fn choose(sheets: [Sheet], sight: Sight, pixels: f32, room: u64) -> Vec<Want> { choose_for(sheets, [Watch { sight: Sight { eye: sight.eye, bounds: sight.bounds.clone() }, pixels }], room) }
@@ -145,8 +146,8 @@ fn choose_for(sheets: [Sheet], eyes: [Watch], room: u64) -> Vec<Want> {
             let wide = sheets[n].wide(root)
             for i in 0..std.num.max((hu * 2.0 / wide - 0.001).ceil().to_u64(), 1) { for j in 0..std.num.max((hv * 2.0 / wide - 0.001).ceil().to_u64(), 1) {
                 let piece = Patch { slot: sheets[n].slot, side, level: root, i, j }
-                let (points, seen) = points_for_all(sheets[n], looks[n], eyes, piece)
-                if points >= if seen { SPECK } else { SPECK_BEHIND } { heaps[heap_of(points)].push(Want { piece, sheet: n, points }) ; many += 1 }
+                let (points, counts) = points_for_all(sheets[n], looks[n], eyes, piece)
+                if counts { heaps[heap_of(points)].push(Want { piece, sheet: n, points }) ; many += 1 }
             } }
         }
     }

@@ -424,7 +424,6 @@ impl Game for Aged {
 test "old things in a game that doesn't say `wears` are new, plaster is plain, and the game is told" {
     let r = run<Aged>(1, 1)
     let p = r.picture(1.0)
-    assert p.things[0].stuff == .Plain
     assert r.problem().contains("fn wears() -> bool { true }")
 }
 struct Silent {}

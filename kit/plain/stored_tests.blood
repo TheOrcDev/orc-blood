@@ -171,13 +171,13 @@ test "a hall of a hundred metres and a thousand things still have a table, and w
 
 test "what only a mirror or a monitor sees is wanted, too, and nobody gets less than alone" {
     let sheets = a_room()
-    let (front, back) = (from_to(kit.vec3(0.0, 1.6, 2.0), kit.vec3(0.0, 1.4, -2.0)), from_to(kit.vec3(0.0, 1.6, -2.0), kit.vec3(0.0, 1.4, 2.0)))
+    let (front, back) = (from_to(kit.vec3(0.0, 1.6, 2.0), kit.vec3(0.0, 1.4, -2.0)), from_to(kit.vec3(0.0, 1.6, 0.0), kit.vec3(0.0, 1.4, 2.0)))
     let alone = choose(sheets, front, PIXELS, 2000)
-    let other = choose(sheets, back, PIXELS * 0.5, 2000)
-    let both = choose_for(sheets, [Watch { sight: front, pixels: PIXELS }, Watch { sight: back, pixels: PIXELS * 0.5 }], 2000)
+    let other = choose(sheets, back, PIXELS, 2000)
+    let both = choose_for(sheets, [Watch { sight: front, pixels: PIXELS }, Watch { sight: back, pixels: PIXELS }], 2000)
     assert both.len() > alone.len()
     // each piece that one of them wants is there, or finer ones in its place
-    for one in [alone, other] { for w in one { assert both.any { b => b.sheet == w.sheet && b.piece.side == w.piece.side && b.piece.level <= w.piece.level && b.piece.above(w.piece.level - b.piece.level) == w.piece } } }
+    for one in [alone.clone(), other.clone()] { for w in one { assert both.any { b => b.sheet == w.sheet && b.piece.side == w.piece.side && b.piece.level <= w.piece.level && b.piece.above(w.piece.level - b.piece.level) == w.piece } } }
     assert other.any { w => !(alone.any { a => a.sheet == w.sheet && a.piece.side == w.piece.side && a.piece.level <= w.piece.level }) }
     // and with little room it is no more than that
     assert choose_for(sheets, [Watch { sight: from_to(kit.vec3(0.0, 1.6, 2.0), kit.vec3(0.0, 1.4, -2.0)), pixels: PIXELS }, Watch { sight: from_to(kit.vec3(0.0, 1.6, -2.0), kit.vec3(0.0, 1.4, 2.0)), pixels: PIXELS }], 140).len() <= 140

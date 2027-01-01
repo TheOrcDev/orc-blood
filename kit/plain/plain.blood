@@ -1404,7 +1404,7 @@ fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u3
     // the year in 4096 steps, counted from summer: a thing that says nothing of it is what it always was
     let year = if t.season == 0.5 { 0.0f32 } else { ((std.f32.rem_euclid(t.season - 0.5, 1.0) * 4096.0 + 0.5).to_u32() % 4096 * 4096).to_f32() }
     // its look, 0 to 31; 32 more when no shadow falls on it, 64 when it opens; from 128 on how far the wind takes it, in millimetres
-    let last = (look_of(t) + (t.sway.clamp(0.0, 100.0) * 1000.0).to_u32() * 128).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })
+    let last = ((if record > 0 && t.stuff == .Plaster { 16 } else { look_of(t) }) + (t.sway.clamp(0.0, 100.0) * 1000.0).to_u32() * 128).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })
     put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, if thermal > 0.0 { warm_red(color.x, t.heat) } else { color.x }, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
         t.rough.clamp(0.0, 1.0) + (row * 2).to_f32(), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (if record > 0 { (record - 1).to_f32() * 4.0 } else { (t.seed % 1024).to_f32() * 4.0 + year }), last])
 }

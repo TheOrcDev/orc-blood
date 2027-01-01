@@ -321,8 +321,13 @@ test "the pass for the depth breaks the same edges: both ask one function, and e
 }
 test "new names of stuffs leave the numbers of the others and the names of old materials alone" {
     assert kit.Stuff.Plaster.code() == 14 && kit.Stuff.Leaves.code() == 13
-    // thin leaves have had 14 for shaders all along, so plaster is another one there
-    assert look_of(kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Plaster }) == 16
+    // thin leaves have had 14 for shaders all along, so plaster is another one there, and paint for all shaders but that of old things
+    let t = kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Plaster }
+    for (record, look) in [(0u32, 0.0f32), (5, 16.0)] {
+        let b = std.bytes.Bytes.new()
+        assert thing_bytes_with(mut b, t, kit.Vec3 {}, 0, 0.0, record) && float(b.view_of(), 19) == look
+    }
+    assert look_of(t) == 0
     // a model whose file says plaster has looked like paint so far, and goes on to
     assert kit.Stuff.from_name("plaster_wall") == .Plain
 }
@@ -352,6 +357,27 @@ test "a game that doesn't say `wears` has nothing of it, whatever its picture sh
             for c in read(p.out.bytes()) { if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 13]) { let n = c.words[0] % OWN_LIGHT ; assert !(n >= WEAR_LAYOUT && n < WEAR_LAYOUT + 50) } }
         }
         assert !p.worn.ready && p.wrong.is_empty()
+    }
+}
+test "a game that doesn't say `wears` draws the same pictures, byte for byte, whatever its things say of wear" {
+    for level in 0..3u32 {
+        let (p, o, nobody, no_one) = (Painter.new(level), Painter.new(level), Nobody {}, Nobody {})
+        p.prepare([])
+        o.prepare([])
+        for n in 0..4u32 {
+            let (plain, old) = (a_picture(), a_picture())
+            for q in [0u32, 1] {
+                let things = corner_of_a_yard()
+                things.push(slab(kit.vec3(2.0, 1.0, 1.0), kit.vec3(1.0, 1.0 + n.to_f32(), 0.3), if q == 0 { .Plain } else { .Plaster }))
+                if q == 0 { plain.things = things } else { for t in mut things { t.wear = .Some(kit.worn(0.8)) } ; old.things = things ; old.wear = .Some(kit.worn(0.6)) }
+            }
+            p.out.clear()
+            o.out.clear()
+            paint_game<New, Nobody>(mut p, mut nobody, plain, 640, 360)
+            paint_game<New, Nobody>(mut o, mut no_one, old, 640, 360)
+            assert p.out.bytes().len() > 1000 && p.out.bytes() == o.out.bytes()
+        }
+        assert p.wrong.is_empty() && o.wrong.is_empty()
     }
 }
 test "a monitor's camera sees old things as old, with a group of its own that is made anew with the records" {

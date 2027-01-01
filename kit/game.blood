@@ -556,7 +556,8 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
         for h in mut p.held { h.thing.highlight = .None }
     }
     if !G.harms() && (p.things.any { t => t.harm.shows() }) { r.note(unsaid("has a thing with `harm`", "harms")) ; for t in mut p.things { t.harm = Harm {} } }
-    if !G.wears() && p.leave_new() { r.note(unsaid("has something old or of .Plaster", "wears")) }
+    // nothing has to be taken out: the painter doesn't look at it then, and draws plaster as paint
+    if !G.wears() && p.has_wear() { r.note(unsaid("has something old or of .Plaster", "wears")) }
     if G.filters() { r.note(p.mend_filter()) } else if p.filter.is_some() { r.note(unsaid("has a filter", "filters")) ; p.filter = .None }
     r.camera = p.camera
     r.seen = r.steps + 1
