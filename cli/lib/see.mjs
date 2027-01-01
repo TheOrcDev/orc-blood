@@ -80,8 +80,17 @@ const limitPct = (n) => {
 
 /** Second half of the compare line: the worst 64 by 64 square, and "above N%" when that square fails. */
 function worstPhrase(worst, tileThreshold) {
-  const pct = (worst.diffFraction * 100).toFixed(1);
-  const over = worst.diffFraction > tileThreshold ? `, above ${limitPct(tileThreshold)}%` : '';
+  const changed = worst.diffFraction * 100, limit = tileThreshold * 100;
+  let pct = changed.toFixed(1), threshold = limitPct(tileThreshold);
+  if (changed > 0 && (+pct === 0 || (changed > limit && +pct <= +threshold))) {
+    pct = changed.toFixed(4);
+    threshold = String(+limit.toFixed(4));
+    if (changed > limit && +pct <= +threshold) {
+      pct = String(changed);
+      threshold = String(limit);
+    }
+  }
+  const over = worst.diffFraction > tileThreshold ? `, above ${threshold}%` : '';
   return `worst square: ${pct}% at ${worst.x},${worst.y} (${worst.width} x ${worst.height})${over}`;
 }
 

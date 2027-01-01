@@ -1,0 +1,119 @@
+/// Packs that push a walker about in the air: short bursts, and a jet that lasts as long as its fuel.
+///
+///     // in the struct `boost: kit.BoostPack, pack: kit.Jetpack`, and in `start`:
+///     boost: kit.boost_pack(2), pack: kit.jetpack(3.5)          // two bursts in the air, 3.5 seconds of thrust
+///     // every step, right after the hero's, with the same `want` and the same press:
+///     g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), g.level)
+///     if g.boost.step(mut g.hero, i.pressed(JUMP), want) { s.play(.Jump, kit.How {}) }
+///     let _ = g.pack.step(mut g.hero, i.holds(BOOST), want)
+///     // in `draw`: `g.pack.thrusting` for the flame, `g.pack.fuel.share()` for the bar
+///
+/// Both only change the speed of the walker. Its own step moves it, so it meets walls, roofs and the ground as always.
+/// Leave them out of a step in which something else holds the walker: a ladder, a ledge, a seat.
+namespace kit
+
+/// Bursts in the air, so many until it lands again: a second jump, or a dash.
+@derive(Copy, Eq, Show)
+pub struct BoostPack {
+    /// How many are left. Landing fills them up to `max_charges`, and never takes away more that were found.
+    pub charges: u32 = 2
+    pub max_charges: u32 = 2
+    /// Metres a second. A burst lifts by the same height at every moment of the way up, so quick presses gain nothing:
+    /// 9 is 1.7 m with a gravity of 24. A fall it ends first.
+    pub up_speed: f32 = 9.0
+    /// At least so fast where `wish` points. 16 is a dash.
+    pub forward_speed: f32 = 7.0
+    /// Whether a burst began in this step.
+    pub boosted: bool = false
+}
+
+pub fn boost_pack(max_charges: u32) -> BoostPack { BoostPack { charges: max_charges, max_charges } }
+
+/// One step, right after the walker's. Says whether a burst began. `pressed`: newly, in this step; it may be the key of the
+/// jump, because a press that made the walker jump makes no burst. Without a `wish` it goes straight up.
+pub fn BoostPack.step(mut b: BoostPack, mut hero: Walker, pressed: bool, wish: Vec3) -> bool {
+    b.boosted = false
+    if hero.on_ground() {
+        b.charges = std.num.max(b.charges, b.max_charges)
+        return false
+    }
+    if !pressed || hero.steer.jumped || b.charges == 0 { return false }
+    let go = air_wish(wish)
+    let much = go.length()
+    let level = hero.steer.velocity.level()
+    if much > 0.0 {
+        // where the stick points, and there no slower than before
+        let way = go.unit()
+        let along = level.dot(way)
+        let aside = level.minus(way.times(along))
+        level = way.times(along.max(air_number(b.forward_speed) * much)).plus(aside.times(1.0 - much))
+    }
+    let (rises, up) = (hero.steer.velocity.y.max(0.0), air_number(b.up_speed))
+    hero.steer.velocity = vec3(level.x, (rises * rises + up * up).sqrt(), level.z)
+    hero.in_flight()
+    // the press isn't kept for the next landing, and a late jump would only make it slower
+    hero.steer.since_press = LONG_AGO
+    hero.steer.since_ground = LONG_AGO
+    b.charges -= 1
+    b.boosted = true
+    true
+}
+
+/// A jet on the back: it lifts as long as the key is held and there is fuel.
+@derive(Copy, Eq, Show)
+pub struct Jetpack {
+    /// Seconds of thrust, see `kit.Breath`. After running dry it starts again with 35%. `ran_out` is for its last cough.
+    pub fuel: Breath
+    /// Metres a second, each second. Only what is more than the gravity of the walker lifts; less makes a fall slower.
+    pub thrust: f32 = 34.0
+    /// It rises at most so fast, metres a second. With 0 it hovers.
+    pub max_rise: f32 = 8.5
+    /// How fast it gets faster where `wish` points, and up to which speed. The walker's own `steer.air_grip` slows down
+    /// whoever is faster than `steer.speed`, so it takes more than that to fly faster than one runs.
+    pub air_accel: f32 = 24.0
+    pub air_speed: f32 = 9.0
+    /// Whether fuel comes back in the air too. Then short puffs may keep it up for ever.
+    pub air_refill: bool = false
+    /// Whether it burns in this step: for the flame and the sound.
+    pub thrusting: bool = false
+}
+
+pub fn jetpack(fuel_seconds: f32) -> Jetpack { Jetpack { fuel: breath(air_number(fuel_seconds)) } }
+
+/// One step, right after the walker's. Says whether it burns. It takes off from the ground by itself.
+pub fn Jetpack.step(mut j: Jetpack, mut hero: Walker, holds_thrust: bool, wish: Vec3) -> bool {
+    let grounded = hero.on_ground()
+    let burns = holds_thrust && !j.fuel.spent && j.fuel.left > 0.0
+    if burns || grounded || j.air_refill {
+        j.thrusting = j.fuel.step(holds_thrust)
+    } else {
+        j.thrusting = false
+        j.fuel.ran_out = false
+    }
+    if !j.thrusting { return false }
+    let pull = air_number(hero.steer.gravity) * STEP
+    // The walker moves by the mean of its speed before and after gravity. With half of that on top it rises as fast as
+    // `max_rise` says, and hovers without sinking.
+    let most = air_number(j.max_rise) + pull * 0.5
+    let now = hero.steer.velocity
+    let up = if now.y < most { (now.y + air_number(j.thrust) * STEP).min(most) } else { now.y }
+    // too weak to lift: it stays standing
+    if grounded && !(up > pull) { return true }
+    let go = air_wish(wish)
+    let level = now.level()
+    let limit = level.length().max(air_number(j.air_speed) * go.length())
+    level = level.plus(go.times(air_number(j.air_accel) * STEP)).at_most(limit)
+    hero.steer.velocity = vec3(level.x, up, level.z)
+    hero.in_flight()
+    true
+}
+
+/// Off the ground, and letting go of the jump key no longer cuts its speed in half.
+priv fn Walker.in_flight(mut hero: Walker) {
+    hero.stands_on = .None
+    hero.steer.rising = false
+}
+
+/// What a game may set to anything: none and below 0 count as 0, and nothing is faster than 10 km a second.
+priv fn air_number(x: f32) -> f32 { if x.is_nan() { 0.0 } else { x.clamp(0.0, 10000.0) } }
+priv fn air_wish(wish: Vec3) -> Vec3 { if wish.is_finite() { wish.level().at_most(1.0) } else { Vec3 {} } }

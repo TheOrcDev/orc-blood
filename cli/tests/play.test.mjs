@@ -151,6 +151,15 @@ test('--auto wins, and what it writes down wins again', async () => {
   assert.equal((await g.orc('play', '--auto', '--write', 'plays')).code, 2, 'a folder is no file');
 });
 
+test('--seeds with --forget leaves kept plays alone', async () => {
+  assert.equal((await g.orc('play', 'plays/win.play')).code, 0);
+  const kept = g.read('plays/kept.json');
+  const mixed = await g.orc('play', '--auto', '--seeds', '1,7', '--forget', 'win', '--json');
+  assert.equal(mixed.code, 2, JSON.stringify(mixed.json));
+  assert.match(mixed.json.problems[0].what, /--seeds.*--forget/);
+  assert.deepEqual(g.read('plays/kept.json'), kept);
+});
+
 test('--auto --seeds wins in the order given, same steps and numbers as single runs, and does not touch plays/', async () => {
   const keptPath = g.file('plays/kept.json'), before = fs.existsSync(keptPath) ? fs.readFileSync(keptPath) : null, plays = fs.readdirSync(g.file('plays')).sort();
   const list = await g.orc('play', '--auto', '--seeds', '1,7,42', '--json');

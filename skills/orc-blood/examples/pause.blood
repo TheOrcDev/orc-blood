@@ -19,8 +19,8 @@ pub struct Play {
     state: kit.State
     steps: u64
     paused: bool
-    /// The throwing key counts again only after it was let go, so "Go on" does not throw.
-    quiet: bool
+    /// Keep the last pose through the step that closes the menu.
+    still: bool
     pick: u32
     left: f32
     thrown: u64
@@ -42,7 +42,6 @@ fn Play.menu_step(mut g: Play, i: kit.Input) {
     if i.pressed(THROW) {
         if g.pick == 0 {
             g.paused = false
-            g.quiet = true
         } else {
             g = Play.start(g.seed, g.detail)
         }
@@ -61,14 +60,14 @@ impl kit.Game for Play {
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
 
     fn start(seed: u64, detail: u32) -> Self {
-        Play { seed, detail, state: .Playing, steps: 0, paused: false, quiet: false, pick: 0, left: SECONDS, thrown: 0, shot: .None }
+        Play { seed, detail, state: .Playing, steps: 0, paused: false, still: false, pick: 0, left: SECONDS, thrown: 0, shot: .None }
     }
 
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
         // One way out at the top: the menu gets its step, then `step` returns before anything else.
         if i.pressed(PAUSE) && g.state == .Playing {
             g.paused = !g.paused
-            g.quiet = true
+            g.still = true
             if g.paused { g.pick = 0 }
             return
         }
@@ -79,8 +78,9 @@ impl kit.Game for Play {
         if g.state != .Playing { return }
         // The world counts its own steps. Loops end by themselves: they are asked for only after this.
         g.steps += 1
-        if !i.holds(THROW) { g.quiet = false }
-        if i.pressed(THROW) && !g.quiet {
+        g.still = false
+        // A held menu key has no new press.
+        if i.pressed(THROW) {
             g.shot = .Some(kit.projectile(kit.vec3(0.0, 1.4, 4.0), kit.vec3(0.0, 3.0, -10.0), 0.12))
             g.thrown += 1
             s.play(.Hit, kit.How {})
@@ -99,7 +99,7 @@ impl kit.Game for Play {
     }
 
     fn draw(g: Self, mut p: kit.Picture) {
-        let part = part_of(g.paused, p.between)
+        let part = part_of(g.still, p.between)
         p.camera = kit.camera(kit.vec3(0.0, 3.2, 8.5), kit.vec3(0.0, 0.4, -3.0), 45.0)
         p.sky = kit.rgb(0x87B5D8)
         p.haze = 40.0
