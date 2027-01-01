@@ -2984,7 +2984,9 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       m.tint = vec3f(0.86 + 0.26 * blocks.z + spots * 0.5 + (flakes.z - 0.5) * 0.16) * mix(vec3f(1.05, 1.0, 0.93), vec3f(0.95, 0.99, 1.06), big);
       m.tint *= (1.0 - 0.72 * crack) * (1.0 - 0.45 * dark) * (1.0 + 0.5 * light) * (0.94 + 0.12 * small);
       m.rough = 0.14 + spots * 0.2 - 0.25 * light;
-      m.high = blocks.z * 0.020 - blocks.x * 0.010 + (flakes.z * 0.0022 - flakes.x * 0.004) - crack * 0.014 + (small - 0.5) * 0.004;
+      // No height of its own for each block: where two meet it would jump, and the slope is taken between pairs of pixels, so
+      // that every other pixel along the seam would be lit from anywhere.
+      m.high = (small - 0.5) * 0.004 - blocks.x * 0.010 - flakes.x * 0.004 - crack * 0.014;
       m.open = (1.0 - 0.6 * crack) * (1.0 - 0.12 * chip);
     }
     case BRICK, TILE: {
