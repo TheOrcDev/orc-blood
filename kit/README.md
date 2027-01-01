@@ -23,6 +23,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `tiles.blood` | A floor plan of squares the game can change | `kit.tiles(corner, cols, rows, size)`, `plan.cell_at(at)`, `plan.middle(col, row)`, `plan.get`, `plan.set` |
 | `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
 | `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.bolted()`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
+| `sliding.blood` | Doors that slide into the wall, by hand, with a key or by themselves | `let d = kit.slide_door(kit.block(at, kit.vec3(1.6, 2.2, 0.08))).shuts_after(2.0)`, `d.let_in([hero], 2.0)`, `d.use_by(has_key)`, `d.step_by([hero])`, `d.solids()`, `d.seen(p.between)`, `d.sensed(name, USE, has_key)`, `d.save`, `d.load` |
 | `collider.blood` | Static triangles and editable heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `harm.blood` | What has happened to a thing: burnt, wet, frozen | `harm: kit.Harm { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
@@ -598,6 +599,26 @@ level[slot] = door.solid()
 ```
 
 A locked door needs `unlock()` or enough damage to spend a positive `lock_hp`. A zero stop on one side lets it swing only the other way. `is_open()` means more than 0.25 radians from shut.
+
+### Doors that slide
+
+One leaf, or two that part in the middle. Give the block that fills the doorway. It opens by itself for who is near, and opens again when somebody stands between its leaves.
+
+```blood
+// in the struct `hall: kit.SlideDoor`, and in `start`: shut again two seconds after the last one went
+hall: kit.slide_door(kit.block(kit.vec3(0.0, 1.1, -3.0), kit.vec3(1.6, 2.2, 0.08))).shuts_after(2.0),
+
+// in `step`
+if g.hall.let_in([g.hero], 2.0) { s.play(.Click, kit.How { loud: 0.3 }) }
+let _ = g.hall.step_by([g.hero])
+g.level = walls()
+for leaf in g.hall.solids() { g.level.push(leaf) }
+
+// in `draw`
+for leaf in g.hall.seen(p.between) { p.solid(leaf, kit.rgb(0x8A9298)) }
+```
+
+By hand leave `let_in` out: `g.hall.use_by(g.has_key)` opens and shuts it, and answers as a hinged door does. Add `.bolted()` for a lock. `kit.slide_door(gap, 1)` has one leaf, which slides to the block's own +x; turn the block half round for the other side. `.sensed(..)` is for `kit.Focus`.
 
 ### Moving it by hand
 
