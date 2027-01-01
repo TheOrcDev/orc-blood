@@ -29,6 +29,6 @@ Optional browser-host checks in Firefox and WebKit (Safari's engine) on Linux x8
 
 What Blood keeps of its builds there, 80 to 330 MB for each folder it works in, stays below 5 GB: after a build, `orc` removes first what belongs to deleted folders and then what was not used for longest. `ORC_CACHE_GB` sets another limit in GB, or `off`; one line in `~/.config/orc-blood/cache-gb` does the same for all your shells. Only what `orc` had made ever goes: Blood used without it keeps its cache elsewhere, and is left alone also if it works in this one. `orc doctor` says how much it is and what could go; `orc doctor --clean` removes that at once. Whatever goes comes back with the next build of its game, which is slower that once.
 
-Linux on x86-64, Macs with Apple silicon, and Windows on x86-64.
+Linux on x86-64, Macs with Apple silicon, and Windows on x86-64. We tried Windows with version 0.1.1, on one Windows 11 PC; what came after it, and Windows 10, we have not tried.
 
 On Windows `orc make`, `orc move` and a game's own unit tests need two things that `orc` doesn't bring: clang 16 or newer (`winget install LLVM.LLVM`) and "Desktop development with C++" from Visual Studio's installer. All else works without them. `lib/move.mjs` says what is different there with files that several programs use, and `tests/windows.mjs` what a test has to do differently.
