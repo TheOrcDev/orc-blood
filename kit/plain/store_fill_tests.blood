@@ -142,3 +142,38 @@ test "another window, another place and a picture with nothing old need nothing 
     }
     assert p.wrong.is_empty()
 }
+test "what turns old while one looks does so bit by bit and all together, and for a tool or behind the curtain at once" {
+    for at_once in [false, true] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let q = old_room()
+        let plain = old_room()
+        plain.wear = .None
+        plain.things[1].stuff = .Stone
+        for _ in 0..40u32 { let _ = painted(mut p, plain, 1280, 720) }
+        p.stored.finish = at_once
+        let last = 0u32
+        for n in 0..70u32 {
+            let _ = painted(mut p, q, 1280, 720)
+            let first = p.stored.sheets[0].there
+            for s in p.stored.sheets { assert s.there == first }
+            assert first >= last && first <= last + (if at_once { FADE } else { 1 })
+            if at_once { assert first == FADE }
+            last = first
+        }
+        assert last == FADE
+    }
+}
+test "a fast turn of the view is known as one, and a slow one is not" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = old_room()
+    for _ in 0..20u32 { let _ = painted(mut p, q, 1280, 720) }
+    assert !p.stored.tiles.hurry
+    for (degrees, fast) in [(0.5f32, false), (3.0, true), (0.5, false), (0.0, false)] {
+        let (a, side) = (degrees * 0.0174533, q.camera.right())
+        q.camera.ahead = q.camera.ahead.times(a.cos()).plus(side.times(a.sin())).unit_or(kit.UP)
+        let _ = painted(mut p, q, 1280, 720)
+        assert p.stored.tiles.hurry == fast
+    }
+}
