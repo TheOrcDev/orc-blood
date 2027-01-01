@@ -79,6 +79,7 @@ pub fn Checkpoints.load(mut c: Checkpoints, prefix: str, saved: Saved, reach: f3
     let many = c.spots.len()
     let .Some(last_n) = saved.count("${prefix}.last", -1, (MOST_SPOTS - 1).to_i64()) else { return false }
     let .Some(has) = saved.counts("${prefix}.has", many, 0, 1) else { return false }
+    if has.is_empty() { return false }
     let next = checkpoints(many)
     for i in 0..has.len() {
         if has[i] == 0 { continue }

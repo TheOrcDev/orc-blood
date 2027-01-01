@@ -102,3 +102,16 @@ test "latch a key already held counts as held, and a tap needs a new press" {
     assert !far_hold.step(aim_idle(), 99)
     assert !far_tap.step(aim_down(), 99)
 }
+
+test "latch takes a new press just after clear or a change of mode" {
+    for toggle in [false, true] {
+        let l = latch(toggle)
+        assert !l.step(aim_idle(), 0)
+        l.clear()
+        assert l.step(aim_down(), 0)
+        assert l.step(aim_held(), 0)
+        let _ = l.step(aim_up(), 0)
+        l.toggle = !toggle
+        assert l.step(aim_down(), 0)
+    }
+}

@@ -1,5 +1,5 @@
 /// Bench: a motor that answers the throttle, a pan that sizzles, a bowl that fills, and music that follows all of it.
-/// Every sound is a recipe in `about`; there is no recording. Complete `impl kit.Game for Play` (Blood 0.0.26, pure `caps: []`).
+/// Every sound is a recipe in `about`; there is no recording. Complete `impl kit.Game for Play` (Blood 0.0.29, pure `caps: []`).
 /// In a new game, place this in `game/game.blood` and leave `game/web.blood` untouched.
 namespace game
 
