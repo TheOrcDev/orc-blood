@@ -156,7 +156,7 @@ export class Host {
     this.looking = [];             // answers of the shader compiler that are still to come
     this.runId = 0;
     this.beside = false;           // whether pipelines are made beside the game if their shader allows it; without it at once, so that the tools get the same picture every time
-    this.queue = [];               // what hasn't been begun yet of them: one in each picture, for the card's process would stand still for all at once
+    this.queue = [];               // what hasn't been begun yet of them: one in each picture (`run`), for the picture would stand still if all were begun at once
     this.later = [];               // the pipelines that are being made beside the game, and how many of them are still to come
     this.missing = 0;
     this.textureBytes = 0;
@@ -504,6 +504,8 @@ export class Host {
       });
     });
   }
+  /** Begins all that wait to be made beside the game, for a moment in which nobody sees the picture stand still. */
+  beginAll() { for (const begin of this.queue.splice(0)) begin(); }
   pipelineSpec(w, overrideModule = null) {
     const [shader, depthOn, compare, depthWrite, bias, cull, clockwise, blend, fragment, layouts, targets, slots] = w;
     let p = 12;

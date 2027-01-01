@@ -159,6 +159,12 @@ test('each picture begins only one of them, and the card reads a shader only for
   for (const one of s.waits) one.ok();
   await soon();
   assert.deepEqual(s.draw(34, 35), ['beside', 'beside']);
+  // behind the loading page all at once
+  s.host.run(words(...[51, 52, 53, 54, 55].flatMap((id) => [pipeline(id - 10, 1), pipeline(id, 7)])));
+  assert.equal(s.waits.length, had + 3);
+  s.host.beginAll();
+  assert.equal(s.waits.length, had + 7);
+  assert.equal(s.host.queue.length, 0);
   // what a game that is over hadn't begun yet is never begun
   s.host.run(words(pipeline(26, 1), pipeline(36, 7), pipeline(27, 1), pipeline(37, 7)));
   s.host.clear();

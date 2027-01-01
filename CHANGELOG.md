@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- Painted light switched on in the middle of a game no longer makes the picture stand still while the card takes in its shaders: the page hands over one in each picture instead of all in one. With a full shader store the new light comes up to half a second later than before, and until then the old one stays.
+- Painted light switched on in the middle of a game no longer makes the picture stand still while the card takes in its shaders, and neither does the first thing that burns, freezes or gets wet: the page hands over one shader in each picture instead of all in one. So the new look comes up to as many pictures later as it has shaders (painted light: about 24), and until then the old one stays. What a game asks for with its first picture is still begun behind the loading page.
 
 ## 0.13.0 (2027-01-01)
 
