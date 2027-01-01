@@ -15,6 +15,7 @@ For those who change the engine: whoever changes something that a game notices w
   - `Vec.filled(n, x)` in a function of your own for any type `T` needs to know that `T` can be copied: write `<T: std.Clone>`. With a type that has a name nothing changes.
   - Did you call `blood` yourself in the game's folder? Blood 0.0.29 refuses a folder made for an older one. `orc blood` always takes the right one.
 - An exhaustive match on `kit.Shape` needs a case for `.Part(u32, u32)`, a piece of a model that `p.wreck` draws. The one line to add, last in the `match`: `_ => {}`, or the value that your `match` gives for a shape it doesn't care about.
+- Does your game put a weapon or a tool itself into the hand of a two-legged figure? Once its model is made again, that hand comes a little after the forearm, and what it carries moves along. Write `.Turn("arm.R.hand", 0.0, 0.0, 0.0)` in `.GoWith`, and in a key of each `.Act`, before you make it again. A finished `.glb` stays as it is, and so does a hand on which `carve` hangs something.
 
 ### New
 
