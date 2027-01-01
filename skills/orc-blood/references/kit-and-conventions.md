@@ -34,6 +34,8 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 
 | File | Purpose | Key calls |
 |---|---|---|
+| `vec.blood` | Vectors, rotations, easing | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `a.on_plane(normal)`, `a.bounce_off(normal, bounce)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.turn_from_to(from, to)`, `kit.soft(from, to, x)` |
+| `color.blood` | Colours by red-green-blue or by hue, strength and brightness | `kit.rgb(0xC03028)`, `kit.hsv(0.0, 1.0, 1.0)`, `c.hsv()`, `c.shifted(0.5)` |
 | `vec.blood` | Vectors, rotations, easing | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `a.snapped(step)`, `kit.snap_yaw(yaw, kit.degrees(90.0))`, `a.on_plane(normal)`, `a.bounce_off(normal, bounce)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.turn_from_to(from, to)`, `kit.soft(from, to, x)` |
 | `dice.blood` | Chance with a name, pick by weight | `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)` |
 | `gradient.blood` | A colour that changes in several stages | `kit.Gradient`, `kit.ColorStop`, `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }])`, `g.fire.at(age)` |
