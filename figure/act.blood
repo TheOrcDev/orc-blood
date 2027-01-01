@@ -17,7 +17,10 @@ pub struct Gaze { pub joint: str, pub tip: Option<str> = .None, pub to: model.Ve
 pub struct Morph { pub name: str, pub weight: f32 }
 
 /// What a figure does in one picture. The shares of `cues` add up to 1.
-pub struct Act { pub cues: Vec<Cue>, pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [], pub reaches: Vec<Reach> = [], pub floors: Vec<Floor> = [], pub morphs: Vec<Morph> = [] }
+pub struct Act { pub cues: Vec<Cue>, pub bends: Vec<ActBend> = [], pub over: Vec<Over> = [], pub gazes: Vec<Gaze> = [], pub reaches: Vec<Reach> = [], pub floors: Vec<Floor> = [], pub morphs: Vec<Morph> = [] }
+
+/// A turn about the figure's axes for just this pose.
+pub struct ActBend { pub joint: str, pub turn: model.Quat }
 
 /// Poses it. `at`, `turn` and `size` are the figure's, as ever. What isn't in the file is left out: `Body.lacks` says what.
 pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
@@ -27,6 +30,14 @@ pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
     f.reaching(b, a.reaches)
 }
 fn Figure.clips_of(mut f: Figure, b: Body, a: Act) {
+    if a.bends.is_empty() { f.clips_and_aims(b, a) ; return }
+    // A game may already have set persistent turns with Figure.bend.
+    let kept = f.bends.clone()
+    for x in a.bends { f.bend(b.joint(x.joint), x.turn) }
+    f.clips_and_aims(b, a)
+    f.bends = move kept
+}
+priv fn Figure.clips_and_aims(mut f: Figure, b: Body, a: Act) {
     f.mix.clear(b.model)
     for q in a.cues { f.cue(b, q, part(q.share)) }
     // what hangs further out is laid on later
