@@ -606,6 +606,8 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     let all: Vec<Vec<Stand>> = []
     let short: Vec<f32> = [0.0 for _ in with]
     for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps, mut short)?) }
+    let free: Vec<Vec<bool>> = [[!with.any { d => d is .Hold(limb, _, _) && limb == l.name } for _ in 0..moments] for l in r.rows]
+    hands_trail(r, loose_hands(r, with.view_of()).view_of(), free.view_of(), true, mut all)
     enough(r, name, with.view_of(), short.view_of())?
     let (turns, by) = told(r, all)
     Track { name: name.clone(), round: true, seconds: steps / EACH, speed, lands: first, moments: moments + 1, sink, held: with_hands(r, stays, with.view_of()), turns, by }

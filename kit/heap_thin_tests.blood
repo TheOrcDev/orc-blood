@@ -1,0 +1,142 @@
+/// More of the same, worked out by hand beforehand: what a thin or light piece could do wrong.
+namespace kit
+
+const GLASS_DENSE: f32 = 2500.0
+const STONE_DENSE: f32 = 2400.0
+
+test "thin 12mm glass shard pile sleeps cleanly without sinking or shooting away" {
+    // 20 thin flat shards (0.18 x 0.012 x 0.12 m, ~0.04 kg true mass via scaled density ~154 kg/m3)
+    // dropped in a loose column onto the floor.
+    let h = heap(32)
+    h.fine = true
+    let r = dice(11, "glass_pile")
+    let shards: Vec<u32> = []
+    for k in 0..20u32 {
+        let size = vec3(r.range_f32(0.08, 0.20), 0.012, r.range_f32(0.06, 0.16))
+        // true glass sheet is 5 mm thick, collided as 12 mm -> effective density 5/12 * 2500 = 1042 kg/m3
+        let at = vec3(r.range_f32(-0.15, 0.15), 0.04 + k.to_f32() * 0.03, r.range_f32(-0.15, 0.15))
+        let turn = turn_about(UP, r.range_f32(-3.14, 3.14)).then(turn_about(RIGHT, r.range_f32(-0.3, 0.3)))
+        let p = h.add(at, turn, size, GLASS_DENSE * (5.0 / 12.0))
+        h.feels(p, 0.45, 0.05)
+        let _ = h.free([p])
+        shards.push(p)
+    }
+    let worst_low: f32 = 0.0
+    let worst_speed: f32 = 0.0
+    for _ in 0..600u32 {
+        h.step()
+        for p in shards {
+            worst_low = worst_low.min(h.parts[p].mid.y - h.parts[p].reach.y)
+            let b = h.parts[p].body
+            if b != HEAP_WORLD { worst_speed = worst_speed.max(h.speed_at(b, h.parts[p].mid).length()) }
+        }
+    }
+    // Must never disappear 2 cm below floor (heap.blood's -0.02 lift is 4x a 5mm glass shard's thickness!)
+    assert worst_low > -0.010
+    assert worst_speed < 12.0
+    assert h.awake() == 0
+}
+
+test "a 20 kg stone dropped onto a 20 g glass shard never buries it underground or launches it" {
+    // 1000:1 mass ratio: tests the exact Gauss-Seidel squeeze trap worked out from kit/heap.blood.
+    // Note: once kit.wreck crushes shards under >50x heavier bodies to crumbs, this checks raw heap survival.
+    let h = heap(4)
+    h.fine = true
+    // ~20 g shard (0.10 x 0.012 x 0.08 m, effective density ~208 kg/m3 -> ~0.020 kg)
+    let shard = h.add(vec3(0.0, 0.006, 0.0), Turn {}, vec3(0.10, 0.012, 0.08), 208.0)
+    let _ = h.free([shard])
+    for _ in 0..60u32 { h.step() }
+    assert h.awake() == 0
+
+    // ~21.6 kg stone dropped from 0.8 m right onto the shard
+    let stone = h.add(vec3(0.0, 0.8, 0.0), Turn {}, vec3(0.25, 0.18, 0.20), STONE_DENSE)
+    let _ = h.free([stone])
+    let worst_low: f32 = 0.0
+    let worst_v: f32 = 0.0
+    for _ in 0..240u32 {
+        h.step()
+        worst_low = worst_low.min(h.parts[shard].mid.y - h.parts[shard].reach.y)
+        let b = h.parts[shard].body
+        if b != HEAP_WORLD { worst_v = worst_v.max(h.speed_at(b, h.parts[shard].mid).length()) }
+    }
+    assert h.parts[shard].mid.is_finite()
+    assert worst_low > -0.012
+    assert worst_v < 15.0
+    assert h.awake() == 0
+}
+
+test "a 30 g chip resting on a 20 kg sleeping stone sleeps without jitter or waking the stone" {
+    let h = heap(4)
+    h.fine = true
+    let stone = h.add(vec3(0.0, 0.10, 0.0), Turn {}, vec3(0.25, 0.20, 0.20), STONE_DENSE)
+    let _ = h.free([stone])
+    for _ in 0..90u32 { h.step() }
+    assert h.awake() == 0
+
+    let chip = h.add(vec3(0.0, 0.24, 0.0), Turn {}, vec3(0.06, 0.012, 0.05), 833.0) // ~0.030 kg
+    let _ = h.free([chip])
+    let woke_stone: u32 = 0
+    for _ in 0..180u32 {
+        h.step()
+        if !h.bodies[h.parts[stone].body].asleep { woke_stone += 1 }
+    }
+    assert woke_stone == 0
+    assert h.awake() == 0
+    assert h.parts[chip].mid.y > 0.195
+}
+
+test "a fast shard at the 7 m/s cap does not tunnel through a 5 cm wall" {
+    // 7 m/s * (1/60 s) = 0.1167 m < 0.12 m cap in Heap.far; 0.029 m per substep.
+    let h = heap(4)
+    h.fine = true
+    let wall = h.add(vec3(0.0, 1.0, 0.0), Turn {}, vec3(0.05, 2.0, 2.0), STONE_DENSE)
+    let _ = wall
+    let shard = h.add(vec3(-0.30, 1.0, 0.0), Turn {}, vec3(0.012, 0.10, 0.10), GLASS_DENSE * (5.0 / 12.0))
+    let .Some(b) = h.free([shard]) else { assert false ; return }
+    h.launch(b, vec3(7.0, 0.0, 0.0), Vec3 {})
+    for _ in 0..30u32 { h.step() }
+    // Must stay on the negative-x side of the wall, never pass through to x > +0.025
+    assert h.parts[shard].mid.x < 0.025
+}
+
+test "settling only floor-resting bodies never leaves rubble floating when a table disappears" {
+    // Reproduces the floating-rubble trap if settle() were called on a body sleeping at y = 0.8 m on a table.
+    let h = heap(4)
+    h.fine = true
+    let table = h.add(vec3(0.0, 0.40, 0.0), Turn {}, vec3(1.2, 0.80, 0.8), 600.0)
+    let on_table = h.add(vec3(0.0, 0.85, 0.0), Turn {}, vec3(0.15, 0.08, 0.12), 1800.0)
+    let on_floor = h.add(vec3(1.5, 0.05, 0.0), Turn {}, vec3(0.15, 0.08, 0.12), 1800.0)
+    let _ = h.free([on_table])
+    let _ = h.free([on_floor])
+    for _ in 0..90u32 { h.step() }
+    assert h.awake() == 0
+    // Floor-only rule (mid.y - reach.y <= 0.03): settles on_floor, refuses to settle on_table.
+    for p in [on_table, on_floor] {
+        let b = h.parts[p].body
+        if b != HEAP_WORLD && h.bodies[b].asleep && h.parts[p].mid.y - h.parts[p].reach.y <= 0.03 {
+            h.settle(b)
+        }
+    }
+    assert h.parts[on_floor].body == HEAP_WORLD
+    assert h.parts[on_table].body != HEAP_WORLD
+    // Take table away: shard on table MUST fall to floor.
+    h.take(table)
+    for _ in 0..120u32 { h.step() }
+    assert h.parts[on_table].mid.y < 0.10
+}
+
+test "true piece mass via scaled density gives realistic momentum (not 6x OBB mass)" {
+    // Two identical OBBs (0.2 x 0.2 x 0.2 m): thin hollow clay sherd (0.08 kg) vs solid stone (19.2 kg).
+    let h = heap(4)
+    h.fine = true
+    let sherd = h.add(vec3(-0.5, 0.10, 0.0), Turn {}, vec3(0.2, 0.2, 0.2), 10.0) // 0.008 m3 * 10 = 0.08 kg
+    let stone = h.add(vec3(0.0, 0.10, 0.0), Turn {}, vec3(0.2, 0.2, 0.2), STONE_DENSE) // 19.2 kg
+    let .Some(bs) = h.free([sherd]) else { assert false ; return }
+    let .Some(br) = h.free([stone]) else { assert false ; return }
+    h.feels(sherd, 0.0, 0.5)
+    h.feels(stone, 0.0, 0.5)
+    h.launch(bs, vec3(4.0, 0.0, 0.0), Vec3 {})
+    for _ in 0..20u32 { h.step() }
+    // A 0.08 kg sherd hitting a 19.2 kg stone must barely budge the stone (< 0.05 m/s)
+    assert h.speed_at(br, h.bodies[br].at).length() < 0.05
+}
