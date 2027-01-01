@@ -653,7 +653,7 @@ function live(o, cover, again = false) {
   const weights = readWeights(document.querySelector('#orc-weights')?.textContent ?? '');
   const stats = new Stats({ level: ref?.level ?? level, weights });
   const statsPanel = params.has('stats') ? createStatsPanel(document, stopped) : null;
-  window.orcStats = () => {
+  window.orcStats = (options) => {
     const alive = here() && !game.i.dead;
     const lv = ref?.level ?? level;
     stats.updateMemory({
@@ -664,7 +664,7 @@ function live(o, cover, again = false) {
       ...(alive && { lights: game.drawStats()?.lights ?? null }),
       ...(alive && !statsPanel && { waitingBytes: game.waits() }),
     });
-    return stats.snapshot();
+    return stats.snapshot(options);
   };
   const measure = (between) => {
     // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
