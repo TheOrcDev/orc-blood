@@ -18,7 +18,7 @@ pub struct Sheet { pub name: str, pub wide: u64, pub high: u64, pub dots: Vec<u8
 pub struct Drawn { pub tall: f32, pub moves: Vec<Move> = [], pub lines: Vec<Line> = [], pub relief: f32 = 1.0, pub rough: f32 = 0.78, pub grain: f32 = 0.0, pub hand: Option<Hand> = .Some(Hand {}), pub eyes: Eyes = Eyes {} }
 /// Colours of the eyeballs. `pupil`: 1 as people's; `slit` makes it upright, as a cat's.
 @derive(Copy)
-pub struct Eyes { pub iris: V3 = V3 { x: 0.62, y: 0.27, z: 0.03 }, pub white: V3 = V3 { x: 0.62, y: 0.56, z: 0.42 }, pub pupil: f32 = 1.0, pub slit: bool = false }
+pub struct Eyes { pub iris: V3 = V3 { x: 0.66, y: 0.25, z: 0.02 }, pub white: V3 = V3 { x: 0.46, y: 0.40, z: 0.29 }, pub pupil: f32 = 1.0, pub slit: bool = false }
 
 /// One side: its outline, colours and relief, and where its dots lie. A place (x, y, z) is seen `s` dots a metre right of column `cx` and below row `top`.
 /// Who draws stands somewhere: `eye` is how high, `by` one over how far away; what is nearer is drawn larger. 0 is as from endlessly far.
@@ -434,8 +434,9 @@ priv fn one_piece(mut v: Vec<f32>, r: Room) {
     }
     for o in 0..v.len() { if of[o] != 0 && of[o] != best { v[o] = r.step } }
 }
-/// The body that the outlines leave, round where they say nothing. `slack`: how far beyond a slanted outline it may reach, in metres: those are drawn least truly.
-priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32) -> Room needs { std.tasks.Tasks } {
+/// The body that the outlines leave, round where they say nothing. `soft`: metres; a ridge narrower than that, which only one outline allows, is levelled.
+/// `slack`: how far beyond a slanted outline it may reach, in metres: those are drawn least truly.
+priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32, soft: f32) -> Room needs { std.tasks.Tasks } {
     let r = Room.empty(lo, hi, step)
     let slab = r.nx * r.ny
     let half = high(hi.x, hi.z)
@@ -494,8 +495,8 @@ priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32) -> Room
     }
     one_piece(mut v, r)
     // a blur that is sharpened by its own loss takes the corners off and leaves the body as thick as it was; what is thinner than the blur stays
-    for wide in [0.0135f32, 0.0090, 0.0060] {
-        let w = high(wide * half / 1.0, step * 1.2) / step
+    for wide in [1.0f32, 0.67, 0.45] {
+        let w = high(wide * soft, step * 1.2) / step
         let one = blurred(r, v, w)
         let two = blurred(r, one, w)
         let thick = blurred(r, [high(-x, 0.0) for x in v], w)
@@ -611,7 +612,8 @@ priv fn told_by(sides: Vec<Side>, p: V3, n: V3, colour: bool) -> Known {
         lift += a * num(c.lift.view_of(), c.w, c.h, q.x, q.y) * high(n.x * c.sn + n.z * c.cs, 0.0)
         sure += a
     } }
-    if sure > 0.0 { lift *= ramp(0.15, 0.5, best) / sure }
+    // nor does any side look down on a crown or up under a chin: from row to row it would come out as steps
+    if sure > 0.0 { lift *= ramp(0.15, 0.5, best) * ramp(0.85, 0.50, n.y.abs()) / sure }
     if !colour { return Known { lift, hue: at3(0.0, 0.0, 0.0) } }
     let (soft, hard, broad, fine) = (0.0f32, 0.0f32, at3(0.0, 0.0, 0.0), at3(0.0, 0.0, 0.0))
     for k in 0..sides.len() {
@@ -639,7 +641,7 @@ pub struct Figured { of: view Seen }
 
 /// How much a place is the head's: above the chin, and beside the jaw only as far out as the jaw goes, for shoulders can stand higher than a chin.
 priv fn Seen.top(s: Seen, p: V3) -> f32 {
-    let t = ramp(s.neck - 0.010 * s.tall, s.neck + 0.010 * s.tall, p.y)
+    let t = ramp(s.neck - 0.014 * s.tall, s.neck + 0.014 * s.tall, p.y)
     if t <= 0.0 { return 0.0 }
     let wide = mix(s.jaw, s.ears, ramp(s.flare - 0.006 * s.tall, s.flare + 0.006 * s.tall, p.y))
     t * ramp(wide + 0.018 * s.tall, wide, p.x.abs())
@@ -679,15 +681,15 @@ priv fn Seen.eye_paint(s: Seen, p: V3) -> Option<Paint> {
         let m = s.open(p)
         if m > 0.0004 * s.tall { continue }
         let off = std.f32.sqrt(q.x * q.x + q.y * q.y)
-        let hole = 0.17 * s.look.pupil
+        let hole = 0.20 * s.look.pupil
         let pupil = if s.look.slit { std.f32.sqrt(q.x * q.x * 6.0 + q.y * q.y * 0.35) } else { off }
         // threads run out from the pupil, a dark ring closes them, and the white is yellowed and has veins towards the corners
         let threads = layers(at3(q.x / high(off, 0.02) * 5.0, q.y / high(off, 0.02) * 5.0, off * 1.5), 5u32, 3u32)
-        let iris = s.look.iris.mul((0.75 + 0.9 * threads) * mix(1.25, 0.55, ramp(0.20, 0.46, off)))
+        let iris = s.look.iris.mul((0.75 + 0.9 * threads) * mix(1.25, 0.55, ramp(0.22, 0.52, off)))
         let veins = high(layers(p.mul(420.0 / s.tall), 23u32, 3u32), 0.0)
-        let c = blend(s.look.white, V3 { x: 0.42, y: 0.10, z: 0.06 }, held((veins * 1.1 + 0.15) * ramp(0.5, 1.0, off), 0.0, 0.7))
-        c = blend(c, iris, ramp(0.50, 0.45, off))
-        c = c.mul(1.0 - 0.75 * ramp(0.07, 0.0, (off - 0.47).abs()))
+        let c = blend(s.look.white, V3 { x: 0.42, y: 0.10, z: 0.06 }, held((veins * 1.1 + 0.15) * ramp(0.55, 1.0, off), 0.0, 0.7))
+        c = blend(c, iris, ramp(0.56, 0.51, off))
+        c = c.mul(1.0 - 0.75 * ramp(0.07, 0.0, (off - 0.53).abs()))
         c = blend(c, V3 { x: 0.006, y: 0.005, z: 0.005 }, ramp(hole + 0.03, hole, pupil))
         // the lids lie over it, the upper one more
         let under = ramp(0.0, 0.0022 * s.tall * (if q.y > 0.0 { 1.6 } else { 0.7 }), -m)
@@ -713,7 +715,8 @@ priv fn Seen.told(s: Seen, p: V3, colour: bool) -> Known {
 
 impl Shape for Figured {
     fn room(f: Self) -> (V3, V3) { (f.of.lo, f.of.hi) }
-    fn body(f: Self, p: V3) -> f32 { f.of.eyed(f.of.handed(f.of.both(f.of.skin, f.of.scalp, p), p), p) }
+    // without the eyes: between two lids there is hardly room for one look of the mesh, so they are for dist alone, and the skin is closed beneath them
+    fn body(f: Self, p: V3) -> f32 { f.of.handed(f.of.both(f.of.skin, f.of.scalp, p), p) }
     // the relief anew at every look, for between two cubes it would be flat
     fn dist(f: Self, p: V3) -> f32 { let d = f.of.plain(p) ; let t = f.of.near(d) ; f.of.eyed(f.of.handed(if t <= 0.0 { d } else { d - f.of.told(p, false).lift * t }, p), p) }
     fn paint(f: Self, at: Place) -> Paint {
@@ -808,7 +811,7 @@ pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fail
     let (z0, z1) = sides[2].between(0.0, 1.0)
     let deep = high(z1 - sides[2].cx, sides[2].cx - z0) / sides[2].s + f.tall * 0.04
     let (lo, hi) = (at3(-reach, -0.04 * f.tall, -deep), at3(reach, 1.04 * f.tall, deep))
-    let body = body_in(sides, lo, hi, f.tall / 300.0, f.tall * 0.008)
+    let body = body_in(sides, lo, hi, f.tall / 300.0, f.tall * 0.008, f.tall * 0.007)
     reliefs(mut sides, body, high(reach, deep), 9.0, f.relief, f.tall * 0.007)
     let (flare, jaw, ears): (f32, f32, f32) = (0.0, 0.0, 0.0)
     let (neck, face, skull): (f32, Vec<Side>, Option<Room>) = (f.tall * 0.86, drawn_sides(sheets, "head")?, .None)
@@ -847,11 +850,11 @@ pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fail
         }
         jaw = least * 0.5 / size
         flare = f.tall - at / size
-        neck = high(f.tall - (if chin > at { chin } else { at }) / size - f.tall * 0.018, f.tall - low(high_c, high_p) / size + f.tall * 0.02)
+        neck = high(f.tall - (if chin > at { chin } else { at }) / size - f.tall * 0.030, f.tall - low(high_c, high_p) / size + f.tall * 0.006)
         for c in face { let (a, b) = c.between(0.0, at / (c.low - c.top)) ; ears = high(ears, high(b - c.cx, c.cx - a) / size) }
         let r = ears + f.tall * 0.03
         settled(mut face, r, high(flare, neck) + f.tall * 0.004, f.tall * 0.99)
-        let h = body_in(face, at3(-r, neck - f.tall * 0.03, -r), at3(r, f.tall * 1.04, r), f.tall / 900.0, f.tall * 0.003)
+        let h = body_in(face, at3(-r, neck - f.tall * 0.03, -r), at3(r, f.tall * 1.04, r), f.tall / 900.0, f.tall * 0.003, f.tall * 0.005)
         reliefs(mut face, h, r, 34.0, f.relief, f.tall * 0.0055)
         skull = .Some(move h)
     }
@@ -864,7 +867,7 @@ pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fail
     if it.skull is .Some(h) { let l = lifted(h, it) ; it.scalp = .Some(move l) }
     it
 }
-/// One ball behind each opening of the front drawing: a little wider than the opening, and a little behind the skin round it.
+/// One ball behind each opening of the front drawing: a little wider than the opening, its front hardly behind the skin round it.
 priv fn eyes_of(s: Seen) -> Vec<Eyeball> {
     let out: Vec<Eyeball> = []
     if s.face.len() == 0 || s.face[0].open.len() == 0 { return out }
@@ -879,7 +882,7 @@ priv fn eyes_of(s: Seen) -> Vec<Eyeball> {
         let r = (b - a) / c.s * 0.56
         // a speck is no eye, and neither is half a face
         if many < 10.0 || r < 0.003 * s.tall || r > 0.03 * s.tall { continue }
-        out.push(Eyeball { at: c.back((a + b) * 0.5, down / many, deep / many - r * 1.12), r })
+        out.push(Eyeball { at: c.back((a + b) * 0.5, down / many, deep / many - r * 1.03), r })
     }
     out
 }
