@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- A pause that really stops the game: `examples/pause.blood`. P opens a menu. The world's own steps stop, and the key that closed the menu throws nothing until it is let go.
 - `orc see --compare` takes `--tile-threshold N`: each 64 by 64 square of the picture has to stay at or under N, as well as the whole picture under `--threshold`. Scattered specks still pass; a missing heart does not.
 - `Words.fit` shortens a name that is too long for its row, with "..." at the end. A short name stays as it is. `p.words.fit(4.0, 40.0, name)`.
 - `Picture.arrow_to` puts a small arrow at the edge of the picture towards a place that isn't in it. Behind the camera it still points the right way. Nothing shows while the place itself is in the picture.
