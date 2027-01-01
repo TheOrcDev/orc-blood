@@ -361,13 +361,13 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     let sharp = 1.0 - smoothstep(0.00045, 0.0011, dot_);
     var dust = 0.5;
     if (sharp > 0.0) { dust = mix(0.5, misty(at * 460.0) * 0.6 + misty(at.zxy * 1100.0) * 0.4, sharp); }
-    // on iron it is grain wherever one stands. Where the fine one is smaller than a pixel a coarser one takes over: a soft white without any
-    // looks there like something that mirrors in the metal
-    let afar = select(0.0, 1.0 - sharp, is_metal);
+    // on iron it is grain wherever one stands. Where the fine one is long smaller than a pixel a coarser one takes over: a soft white without
+    // any looks there like something that mirrors in the metal. (`dot_` is a pixel's width and height together, 1.4 to 2 times its side.)
+    let afar = select(0.0, smoothstep(0.0009, 0.0015, dot_), is_metal);
     var grain = dust;
     if (afar > 0.0) {
       let turned = askew(at);
-      grain = mix(dust, mix(0.5, misty(turned * 430.0) * 0.55 + misty(turned.yxz * 205.0 + 7.0) * 0.45, 1.0 - smoothstep(0.0016, 0.0032, dot_)), afar);
+      grain = mix(dust, mix(0.5, misty(turned * 430.0) * 0.55 + misty(turned.yxz * 205.0 + 7.0) * 0.45, 1.0 - smoothstep(0.0013, 0.0026, dot_)), afar);
     }
     var stars = 0.0;
     if (sharp > 0.0) {
