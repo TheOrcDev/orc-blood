@@ -63,6 +63,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
+| `knock.blood` | Sound from a collision | `kit.Knocks.new()`, `knocks.step()`, `knocks.hit(who, at, speed, kg)`, `s.play(.Hit, kit.How { who: .Some(who), ..how })` |
 | `mix_scene.blood` | Fade the four mix channels together | `kit.mix_fade(CALM)`, `g.mix.go(FIGHT, 45)`, `g.mix.step(mut s)` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
@@ -87,6 +88,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
+| `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home`, `slots.save`, `slots.load` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
 | `states.blood` | When a figure goes from one state to the next | `kit.States`, `kit.states(start, rules)`, `kit.StateRule`, `mind.step(signals)`, `mind.put(state)` |
@@ -690,6 +692,33 @@ orc open               # and now they talk; each answer's cost stands in the ter
 - What a player types goes to the gateway and the maker of the model, and some keep it for up to 30 days. Say so before somebody else plays, say that an AI speaks (in the EU that is a duty), and look whether their terms allow your players' age. Gemini's don't allow a game that people under 18 are likely to play. Cloudflare keeps talks in its logs; orc asks it with each question not to.
 - `orc publish` refuses a game with a real voice for now. With `"voice": "pretend"` everybody hears your written lines.
 
+## Places for things
+
+For counts in a menu use `kit.Inventory`, for shapes in a grid `kit.pack_grid`. `kit.Focus` says which thing the key takes, `nearest` says where it goes.
+
+Keep the thing in its old place while carrying it. A place has a position, a width in metres and a set of kinds it takes. Give each kind a bit. For example a place with `kinds: 3` takes both 1 and 2. Use the width the thing will have when turned to fit that place.
+
+```blood
+let places = kit.Slots.new()
+let first = places.add(kit.Slot { at: kit.RIGHT, kinds: 1, width: 0.4 })
+let _ = places.add(kit.Slot { at: kit.AHEAD, kinds: 3, width: 0.5 })
+let stocked = places.stock(first, 42, 1, 0.3)
+let eye = kit.camera(kit.Vec3 {}, kit.AHEAD, 90.0)
+if places.nearest(first, eye, 1280, 720) is .Some(target) {
+    let moved = places.put(first, target)
+    if moved == .Fits { let back = places.home(target) }
+}
+```
+
+- `stock` records the thing's number, kind and width. Its first place stays its home. `get(index)` gives the number there, if any.
+- `places.save("shelf", mut out)` writes one field. Stock the original things before `places.load("shelf", saved)` so they keep their kind, width and home. Things left out are gone. A different number of places or an unknown or repeated thing gives `false` and leaves everything alone.
+- When a key is used up or a bottle breaks, `take(index)` frees the place and gives back the number. You can stock that number again. An empty or missing place gives `.None`.
+- Give `nearest(first, eye, width, height)` a fixed picture size such as 1280 by 720. Never use the window size. The same play must choose the same place on every screen. The default radius is 34 pixels in that fixed picture.
+- If `nearest` gives back the thing's own place, put it back. A distant place in the centre beats a nearer one to the side, so close places out of reach or check the distance.
+- You can pass a radius in pixels and a list of solid obstacles after the height. Leave out the thing in hand and the targets. Ties go to the earlier place.
+- Use `change(index, slot)` when a place moves or closes. Set `open: false` to keep hands out. Changing the place leaves its contents alone.
+- `fits(from, to)` previews the move. `put` checks again before swapping. Both things must fit. `home` never swaps. On success these calls return `.Fits`. On refusal they return the reason, such as `.Closed`, `.TooWide` or `.NoSwap`, and leave both places alone.
+
 ## A bag with a grid
 
 Start with `kit.pack_grid(8, 5)`. Each side holds 1 to 16 cells. The bag holds up to 128 items. A pointer or cursor picks a cell starting at (0, 0) in the top left.
@@ -1048,6 +1077,21 @@ Use at most four pairs, one list each per picture, at most 20,000 people in all.
 The painter samples each loop sixteen times and makes a sheet of views on the graphics card. Up close, up to 128 people use ordinary actors. Beyond them, the card moves the vertices for up to 1,536 people and blends into two triangles per distant person. How many heights fit in the picture decides where the rings meet. A packed crowd brings the boundaries closer. Only the two nearer rings throw shadows. The far silhouettes look a little wider and brighter and turn in steps. Below a sixty-fourth of the picture height they use the nearest of the sixteen poses. Check the transition at play size, particularly through a telescope. The limits bound work, without guaranteeing a frame rate.
 
 For passers-by on a level street call `kit.bystanders(mut g.people, camera, 2.4, 20.0, g.tick, g.seed)` in `step` with a persistent `Vec<kit.Person>`. This considers one person each step, by index. Someone out of sight behind or far away can reappear outside a side ahead and face inwards. Supply the game's camera, a fixed maximum width divided by height, the reach in metres, a step count and a seed. Keep walking them yourself. For wider screens, mirrors or long visible shadows, check the margin. Use this only for scenery, on clear ground, away from walls. See `kit/example/march` in the engine checkout.
+
+## Knocks
+
+Keep one `kit.Knocks.new()` in the game. Call `step` once per game step, even in silence. Give it the strongest hit of each body, with a stable number, a world position, the speed into the surface in metres per second and the mass in kilograms.
+
+```blood
+g.knocks.step()
+for hit in g.heap.hits {
+    if g.knocks.hit(hit.part, hit.at, hit.speed, 1.5) is .Some(how) {
+        s.play(.Hit, kit.How { who: .Some(hit.part), ..how })
+    }
+}
+```
+
+Use the sound of the material. An optional fifth argument to `hit` gives its length in seconds (0.19 by default). Heavy things sound lower and ring longer, up to 1.5 kg. A speed below 0.33 m/s or a bad number gives `.None`. For 120 ms the same body needs a 30% louder hit to sound again. The second knock sounds at 80% and the third at 64%. After three, a hit must be at least 30% louder than every hit still in that window. It sounds at its full level. Give `play` the body's number so different bodies can be heard in the same step.
 
 ## Sound
 `step` has a third argument, `mut s: kit.Sound`. One line where it happens:
