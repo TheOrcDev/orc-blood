@@ -519,3 +519,14 @@ test "pieces that still sit together are drawn in one place, to the last digit" 
     }
     assert n == p.things.len() && pairs > 0 && apart > 0
 }
+test "a thing that somebody described without any pieces comes loose whole, and stops nothing" {
+    let w = wreck(20)
+    let k = w.kind(Bits { stuff: .Clay, grain: UP, lo: vec3(-0.1, 0.0, -0.1), hi: vec3(0.1, 0.3, 0.1), bits: [], joints: [], sets: [] }, .Own(5))
+    let t = w.stand(k, Vec3 {}, Turn {}, .Floor)
+    assert w.strike(vec3(0.0, 0.2, 0.1), HERE, 60.0) is .Some(_)
+    for _ in 0..240u32 { w.step() }
+    assert w.pieces(t) == 1
+    let p = Picture.new()
+    p.wreck(w)
+    assert p.things.len() == 1 && p.things[0].at.is_finite()
+}
