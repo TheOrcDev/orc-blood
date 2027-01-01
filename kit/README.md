@@ -255,7 +255,7 @@ if shot.first_ball(0.05, cover, far) is .Some(hit) {
 }
 ```
 
-A second list is still right for a level that doesn't change. When a crate moves or a bush is broken, `first_where` keeps one list and says which solids count for this ray. `which` counts in the whole list.
+A second list is still right for a level that doesn't change, and for a ball that flies (`first_ball`). When a crate moves or a bush is broken, `first_where` keeps one list for a thin ray. `which` counts in the whole list. A shot with a radius has no such call yet: keep the second list.
 
 ```blood
 if shot.first_where(level, far, { (_k: u64, s: kit.Solid) -> bool => s.surface.tag != 2 }) is .Some(hit) {
