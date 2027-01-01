@@ -1,0 +1,123 @@
+/// A floor plan of squares: each row of the issue, and every square of a 7 by 5 plan.
+namespace kit
+
+priv fn close(a: f32, b: f32) -> bool { (a - b).abs() < 0.0001 }
+
+priv fn plan() -> Tiles { tiles(vec3(-3.3, 0.0, -9.1), 7, 5, 0.7) }
+
+test "tiles: cols and rows 0 or above 256 are held to 1 to 256, as PackGrid holds its sides" {
+    let a = tiles(Vec3 {}, 0, 300, 1.0)
+    assert a.cols() == 1 && a.rows() == 256 && a.get(0, 0) == .Some(0) && a.get(0, 255) == .Some(0)
+    assert a.get(1, 0).is_none() && a.get(0, 256).is_none()
+    let b = tiles(Vec3 {}, 257, 0, 2.0, 4)
+    assert b.cols() == 256 && b.rows() == 1 && b.get(255, 0) == .Some(4) && b.get(256, 0).is_none()
+}
+
+test "tiles: size 0, below 0 or no number counts as 1" {
+    for size in [0.0f32, -2.0, std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        let t = tiles(Vec3 {}, 2, 2, size)
+        assert close(t.size, 1.0)
+        assert t.cell_at(t.middle(0, 0)) == .Some((0u64, 0u64))
+        assert t.cell_at(t.middle(1, 1)) == .Some((1u64, 1u64))
+    }
+}
+
+test "tiles: cell_at of every middle of a 7 by 5 plan, and a thousandth of a metre before and behind each line" {
+    let t = plan()
+    assert t.cols() == 7 && t.rows() == 5
+    for r in 0..5u64 {
+        for c in 0..7u64 {
+            assert t.cell_at(t.middle(c, r)) == .Some((c, r))
+            let m = t.middle(c, r)
+            assert t.cell_at(vec3(m.x, 12.0, m.z)) == .Some((c, r))
+        }
+    }
+    let z = t.middle(0, 2).z
+    for n in 0..=7u64 {
+        let x = t.corner.x + n.to_f32() * t.size
+        let before = t.cell_at(vec3(x - 0.001, 0.0, z))
+        let behind = t.cell_at(vec3(x + 0.001, 0.0, z))
+        if n == 0 {
+            assert t.cell_at(vec3(x, 0.0, z)) == .Some((0u64, 2)) && before.is_none() && behind == .Some((0, 2))
+        } else if n == 7 {
+            assert t.cell_at(vec3(x, 0.0, z)).is_none() && before == .Some((6u64, 2)) && behind.is_none()
+        } else {
+            assert before == .Some((n - 1, 2u64)) && behind == .Some((n, 2))
+        }
+    }
+    let x = t.middle(3, 0).x
+    for n in 0..=5u64 {
+        let z = t.corner.z + n.to_f32() * t.size
+        let before = t.cell_at(vec3(x, 0.0, z - 0.001))
+        let behind = t.cell_at(vec3(x, 0.0, z + 0.001))
+        if n == 0 {
+            assert t.cell_at(vec3(x, 0.0, z)) == .Some((3u64, 0)) && before.is_none() && behind == .Some((3, 0))
+        } else if n == 5 {
+            assert t.cell_at(vec3(x, 0.0, z)).is_none() && before == .Some((3u64, 4)) && behind.is_none()
+        } else {
+            assert before == .Some((3u64, n - 1)) && behind == .Some((3, n))
+        }
+    }
+}
+
+test "tiles: exactly on the line between two squares belongs to the higher column or row" {
+    // 0.5 and -4 are exact in f32, so the line is the integer it should be
+    let t = tiles(vec3(-4.0, 0.0, -8.0), 4, 4, 0.5)
+    assert t.cell_at(vec3(-3.5, 0.0, -7.75)) == .Some((1u64, 0))
+    assert t.cell_at(vec3(-3.75, 0.0, -7.5)) == .Some((0u64, 1))
+    assert t.cell_at(vec3(-4.0 + 0.5, 1.0, -8.0 + 0.25)) == .Some((1u64, 0))
+}
+
+test "tiles: on the outer edge at the high side is beside the plan; the low side belongs to square 0" {
+    let t = plan()
+    let z = t.middle(0, 0).z
+    let x = t.middle(0, 0).x
+    assert t.cell_at(vec3(t.corner.x, 0.0, z)) == .Some((0u64, 0))
+    assert t.cell_at(vec3(t.corner.x + 7.0 * t.size, 0.0, z)).is_none()
+    assert t.cell_at(vec3(x, 0.0, t.corner.z)) == .Some((0u64, 0))
+    assert t.cell_at(vec3(x, 0.0, t.corner.z + 5.0 * t.size)).is_none()
+}
+
+test "tiles: places left of or ahead of the world's middle round down and not towards 0" {
+    let t = plan()
+    let left = t.middle(4, 2)
+    assert left.x < 0.0 && left.z < 0.0 && t.cell_at(left) == .Some((4u64, 2))
+    // trunc towards 0 of a hair left of the low edge would say square 0
+    assert t.cell_at(vec3(t.corner.x - 0.001, 0.0, t.middle(0, 2).z)).is_none()
+    assert t.cell_at(vec3(t.middle(3, 0).x, 0.0, t.corner.z - 0.001)).is_none()
+    let origin = tiles(Vec3 {}, 3, 3, 1.0)
+    assert origin.cell_at(vec3(-0.001, 0.0, 0.5)).is_none()
+    assert origin.cell_at(vec3(0.5, 0.0, -0.001)).is_none()
+    assert origin.cell_at(vec3(0.0, 0.0, 0.0)) == .Some((0u64, 0))
+}
+
+test "tiles: a place with NaN is none" {
+    let t = plan()
+    let m = t.middle(1, 1)
+    assert t.cell_at(vec3(std.f32.NAN, m.y, m.z)).is_none()
+    assert t.cell_at(vec3(m.x, std.f32.NAN, m.z)).is_none()
+    assert t.cell_at(vec3(m.x, m.y, std.f32.NAN)).is_none()
+}
+
+test "tiles: middle of a square that isn't there is still the place where it would be" {
+    let t = plan()
+    let at = t.middle(10, 20)
+    assert close(at.x, t.corner.x + 10.5 * t.size) && close(at.y, t.corner.y) && close(at.z, t.corner.z + 20.5 * t.size)
+    assert t.cell_at(at).is_none() && t.get(10, 20).is_none() && !t.set(10, 20, 1)
+}
+
+test "tiles: set is true only when the number changes; get and fill; cells stay when the plan moves" {
+    let t = tiles(vec3(-3.3, 0.0, -9.1), 7, 5, 0.7, 2)
+    assert t.get(0, 0) == .Some(2) && t.get(6, 4) == .Some(2) && t.get(7, 0).is_none()
+    assert !t.set(0, 0, 2) && t.get(0, 0) == .Some(2)
+    assert t.set(0, 0, 9) && t.get(0, 0) == .Some(9) && t.get(1, 0) == .Some(2)
+    assert !t.set(0, 0, 9) && !t.set(7, 0, 1) && !t.set(0, 5, 1)
+    t.corner = vec3(10.0, 4.0, 20.0)
+    t.size = 2.0
+    assert t.get(0, 0) == .Some(9) && t.get(1, 0) == .Some(2)
+    assert t.cell_at(t.middle(0, 0)) == .Some((0u64, 0))
+    assert t.cell_at(vec3(-3.3 + 0.35, 0.0, -9.1 + 0.35)).is_none()
+    t.size = 0.0
+    assert t.cell_at(t.middle(1, 1)) == .Some((1u64, 1))
+    assert close(t.middle(0, 0).x, t.corner.x + 0.5)
+}
