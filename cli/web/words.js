@@ -216,7 +216,11 @@ export class Words {
           fontSize: `${w.size * unit * (this.scale ?? 1)}px`,
           color: this.contrast ? '#fff' : w.colour,
           backgroundColor: this.contrast ? '#111' : '',
-          maxWidth: this.scale > 1 ? `${Math.max(1, width - left - rim - Math.abs(w.x * unit) * (right === 0.5 ? 2 : 1))}px` : '',
+          // By itself a line gets only the room to the right of where it stands, and a centred one stands in the middle: that would be half of it.
+          // A centred one has twice what is free on its narrower side, so that it never lies under a notch there.
+          width: this.scale > 1 ? 'max-content' : '',
+          textAlign: this.scale > 1 && right === 0.5 ? 'center' : '',
+          maxWidth: this.scale > 1 ? `${Math.max(1, right === 0.5 ? width - 2 * Math.max(left - w.x * unit, rim + w.x * unit) : width - left - rim - Math.abs(w.x * unit))}px` : '',
           whiteSpace: this.scale > 1 ? 'pre-wrap' : '',
           overflowWrap: this.scale > 1 ? 'anywhere' : '',
         });
