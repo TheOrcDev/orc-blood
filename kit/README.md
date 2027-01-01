@@ -38,7 +38,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
-| `flight.blood` | Bursts in the air and a jet with fuel | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()` |
+| `flight.blood` | Bursts in the air, a jet with fuel, a parachute and a wingsuit | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()`, `kit.Glider`, `kit.parachute()`, `kit.wingsuit()`, `wings.step(mut hero, steer, pull, wind, level)`, `wings.step_on`, `wings.seen_turn(between)` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
@@ -344,6 +344,33 @@ if g.pack.step(mut g.hero, i.holds(BOOST), want) { s.hold(.Wind, kit.How { loud:
 - Fuel comes back on the ground. `g.pack.air_refill = true` fills it in the air too, and short puffs may then keep the hero up for ever. After running dry the jet starts again with 35%.
 - While the hero holds on to a ladder or a ledge, leave both steps out.
 - Draw the flame while `g.pack.thrusting`, and the fuel with `p.words.bar` and `g.pack.fuel.share()`.
+
+## Parachutes and wingsuits
+
+Keep a `kit.Glider` and whether it is open. While it is open, its step takes the place of the hero's. `kit.parachute()` is slow and ends any fall within some two metres. `kit.wingsuit()` is fast and needs about 15 metres of falling before it carries.
+
+```blood
+if g.gliding {
+    g.wings.step(mut g.hero, i.axis(LEFT, RIGHT), i.axis(AHEAD, BACK), wind, g.level)
+    g.eye.yaw = kit.turn_towards(g.eye.yaw, g.wings.yaw, 0.03)
+    if g.hero.on_ground() { g.gliding = false }
+} else {
+    g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), g.level)
+    if i.pressed(JUMP) && !g.hero.on_ground() && !g.hero.steer.jumped {
+        g.wings = kit.wingsuit()
+        g.wings.yaw = g.eye.yaw
+        g.gliding = true
+    }
+}
+```
+
+- The fourth number is the nose: 1 pulls it up, -1 dives. Here the key for back pulls, as in an aeroplane. `i.axis(BACK, AHEAD)` turns that round.
+- With hands off it flies at `cruise` and sinks by `sink`. A wingsuit gets five metres ahead for each metre down, a parachute two and a half. Place the rings and the landing by that.
+- A dive makes it fast, and a pull turns the speed into height again, but never into more than it gave. Only a `wind` that blows upwards lifts it for good.
+- Too slow, or in a tight turn, the wings carry less and it drops. A parachute doesn't. A pull in the last half second before the ground makes its landing soft.
+- How hard it landed, say by `g.hero.steer.velocity` from before the step.
+- Draw the body with `turn: g.wings.seen_turn(p.between)`: along its nose and tipped into the turn.
+- Over a mesh or a heightfield use `g.wings.step_on(.., g.level, hills)`.
 
 ## Ropes and cloth
 
