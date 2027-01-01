@@ -10,7 +10,7 @@ import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { covers } from '../lib/leaves.mjs';
 import { markOf, swaying } from '../lib/wind.mjs';
-import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, FRAME, IN_FRAME, CREW, CUT_FIGURES, boxed, measures, people, picture, rests } from '../lib/seen.mjs';
+import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, FRAME, IN_FRAME, CREW, CUT_FIGURES, boxed, hidden, measures, people, picture, rests } from '../lib/seen.mjs';
 import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
@@ -174,6 +174,28 @@ test('branches stand where the wind has them, as on the card', () => {
   };
   const [still, blown] = [shown(0), shown(1)];
   assert.ok(Math.abs(still[1]) < 0.03 && Math.abs(blown[0]) < 0.08 && blown[1] > 0.3, `it leans the way the wind blows, and its foot stays: ${still} and ${blown}`);
+});
+test('a wall that opens for who stands behind it is open in the picture of names too', () => {
+  const frame = fs.readFileSync(path.join(REPO, 'kit/plain/frame.wgsl'), 'utf8'), plain = fs.readFileSync(path.join(REPO, 'kit/plain/plain.blood'), 'utf8');
+  for (const rule of ['let front = dot(place, frame.ahead.xyz);', 'let target_depth = dot(frame.see.xyz, frame.ahead.xyz);', 'if (front <= 0.0 || front >= target_depth) { return false; }', 'let away = length(place * (target_depth / front) - frame.see.xyz) / frame.see.w;', 'return grain >= smoothstep(0.84, 0.98, away);'])
+    assert.ok(frame.includes(rule), `kit/plain/frame.wgsl says it in another way now: ${rule}. Change opensHere in cli/lib/seen.mjs with it`);
+  assert.ok(plain.includes('s.wide * 0.5]'), 'the frame holds half of how wide it opens');
+  // a wall of 8 x 8 m 4 m ahead, behind it another 9 m ahead; who plays stands 6 m ahead and 0.5 m to the right
+  const camera = { eye: [0, 0, 0], ahead: [0, 0, -1], up: [0, 1, 0], lens: 50, near: 0.1 }, corners = new Float32Array(4 * CORNER_BYTES / 4); [[-4, -4], [4, -4], [4, 4], [-4, 4]].forEach(([x, y], k) => corners.set([x, y, 0], k * CORNER_BYTES / 4));
+  const wall = (name, z, opens) => ({ name, from: [0, 0, z], rows: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, z], opens, draw: { from: 0, count: 6, base: 0, cull: 1, loose: false } });
+  const shown = (see, far = -4) => {
+    const r = new Reader(), f = new Float32Array(568); if (see) { f.set(see, IN_FRAME.see); r.buffers.set(FRAME, new Uint8Array(f.buffer)); }
+    r.mesh = () => ({ corners, indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }); r.placed = () => [wall('wall', far, true), wall('lamp', -9, false)]; const pic = picture(r, camera, (n) => n);
+    return { pic, r, at: (x, y) => pic.things[pic.who[Math.floor(pic.high / 2 - y / 6 * pic.v.fx) * pic.wide + Math.floor(pic.wide / 2 + x / 6 * pic.v.fx)]].name };
+  };
+  const open = shown([0.5, 0, -6, 1]);
+  assert.deepEqual([open.at(0.5, 0), open.at(1.3, 0), open.at(-0.3, 0), open.at(0.5, 0.8), open.at(1.6, 0), open.at(-0.6, 0), open.at(0.5, 1.1)], ['lamp', 'lamp', 'lamp', 'lamp', 'wall', 'wall', 'wall'], 'a round hole, 1 m far in the plane of who plays');
+  assert.deepEqual(open.pic.things.map((t) => t.unsure), [false, false]);
+  const own = hidden(open.r, open.pic, { parts: [open.r.placed()[0]], ks: new Set([0]) });
+  assert.equal(own.share, 0, 'what one sees through the hole hides nothing of the wall');
+  assert.equal(shown([0.5, 0, -6, 1], -7).at(0.5, 0), 'wall', 'a wall behind who plays stays closed');
+  const none = shown([0, 0, 0, 0]); assert.deepEqual([none.at(0.5, 0), none.pic.things[0].unsure], ['wall', false], 'it opens for nobody');
+  assert.equal(shown(null).pic.things[0].unsure, true, 'where nothing says it');
 });
 test('a figure is as its joints bend it, and a box only where no drawing shows it', () => {
   // the sums that seen.mjs repeats stand in the shader word for word, and so do the numbers and the lines of the list

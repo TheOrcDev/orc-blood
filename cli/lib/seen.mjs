@@ -16,8 +16,8 @@ const LAID_AS = { [LAID.SCREEN_PIPELINE]: 'what a monitor shows', [LAID.DECAL_PI
 export const CREW = 500, CUT_FIGURES = 410;
 /** Where the pipelines of cut-out pictures begin (cut.blood, season.blood), 20 numbers each, and how much higher those with painted light are. */
 export const CUTS = { CUT: 340, CUT_BOTH: 360, LEAVES: 460 }, OWN_LIGHT = 90000;
-/** The buffer with what every step of a picture knows, and where in it, in numbers, stand the seconds, the wind and the eye (frame.wgsl). */
-export const FRAME = 2, IN_FRAME = { more: 44, wind: 336, eye: 340 };
+/** The buffer with what every step of a picture knows, and where in it, in numbers, stand the seconds, for whom walls open, the wind and the eye (frame.wgsl). */
+export const FRAME = 2, IN_FRAME = { more: 44, see: 332, wind: 336, eye: 340 };
 const loose = (id) => Object.values(CUTS).some((n) => id % OWN_LIGHT >= n && id % OWN_LIGHT < n + 20);
 /** In the last number of a thing: it opens where it stands before Picture.see. */
 export const OPENS = 64;
@@ -77,6 +77,13 @@ export class Reader {
     if (!bytes || bytes.length < (eye + 4) * 4) return null;
     const f = new Float32Array(bytes.buffer);
     return { way: [f[wind], f[wind + 1]], strong: f[wind + 2], gusts: f[wind + 3], eye: [f[eye], f[eye + 2]], seconds: f[more + 3] };
+  }
+  /** For whom walls open in the last picture (Picture.see): { at: from the eye, wide: half of it in metres, 0 when for nobody }. Null where no picture said it. */
+  opening() {
+    const bytes = this.buffers.get(FRAME), k = IN_FRAME.see;
+    if (!bytes || bytes.length < (k + 4) * 4) return null;
+    const f = new Float32Array(bytes.buffer);
+    return { at: [f[k], f[k + 1], f[k + 2]], wide: Math.max(0, f[k + 3]) };
   }
   mesh(d) {
     if (d.mesh) return d.mesh;
@@ -177,7 +184,7 @@ export function paint(reader, one, v, put) {
     if (mark) { sway(x, y, z, b - r[7], mark, go); a += go[0]; b += go[1]; d += go[2]; }
     c[k * 3] = a * g[0] + b * g[1] + d * g[2]; c[k * 3 + 1] = a * u[0] + b * u[1] + d * u[2]; c[k * 3 + 2] = a * h[0] + b * h[1] + d * h[2];
   }
-  const cx = wide / 2, cy = high / 2;
+  const cx = wide / 2, cy = high / 2, open = one.opens && !draw.loose && v.opening?.wide > 0;
   // the three corners in the picture of a cut-out, each divided by how far it is: so they can be mixed on the screen
   const on = new Float64Array(6), solid = [1, 1, 1];
   let card = 0, least = holes?.least;
@@ -202,6 +209,7 @@ export function paint(reader, one, v, put) {
       if (b0 < 0 || b1 < 0 || b2 < 0) continue;
       const w = b0 * w0 + b1 * w1 + b2 * w2;
       if (holes && !covers(holes, (b0 * on[0] + b1 * on[2] + b2 * on[4]) / w, (b0 * on[1] + b1 * on[3] + b2 * on[5]) / w, size, card, one.year, there ? least * w / (b0 * solid[0] + b1 * solid[1] + b2 * solid[2]) : least)) continue;
+      if (open && opensHere(v, v.opening, y * wide + x, w)) continue;
       put(y * wide + x, w);
     }
   };
@@ -235,9 +243,17 @@ export function paint(reader, one, v, put) {
   }
 }
 
+/** Whether a wall is open at this point of the picture, `nearness` away: as opens_here in frame.wgsl has it, a round hole for who stands behind. Its rim is stippled from 0.84
+ *  to 0.98 of the way out; here it ends in the middle of that. */
+export function opensHere(v, { at, wide: half }, point, nearness) {
+  const far = at[0] * v.ahead[0] + at[1] * v.ahead[1] + at[2] * v.ahead[2];
+  if (half <= 0 || nearness * far <= 1) return false;
+  const x = (point % v.wide + 0.5 - v.wide / 2) / v.fx, y = (v.high / 2 - (Math.floor(point / v.wide) + 0.5)) / v.fx;
+  return Math.hypot(...[0, 1, 2].map((i) => far * (v.ahead[i] + x * v.right[i] + y * v.up[i]) - at[i])) < 0.91 * half;
+}
 /** The picture of names: { who: number of the thing at each point or -1, near, things: [{ name, at, points, box, ... }] }. */
 export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high = HIGH, holesOf = () => null } = {}) {
-  const v = view(camera, wide, high), near = new Float32Array(wide * high), who = new Int32Array(wide * high).fill(-1), placed = [...reader.placed(nameOf), ...boxes];
+  const opening = reader.opening?.() ?? null, v = { ...view(camera, wide, high), opening }, near = new Float32Array(wide * high), who = new Int32Array(wide * high).fill(-1), placed = [...reader.placed(nameOf), ...boxes];
   const things = [], byPlace = new Map();
   for (const one of placed) {
     const at = one.from.map((x, i) => x + camera.eye[i]), key = `${one.name} ${at.map((x) => x.toFixed(2)).join(' ')}`;
@@ -246,7 +262,7 @@ export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high 
     one.holes = one.draw.loose ? holesOf(one.name) : null;
     things[k].parts.push(one);
     // leaves whose holes nobody knows, a wall that may open for the camera, and a figure that is only a box
-    if (one.draw.loose && !one.holes || one.opens || one.draw.mesh && !one.draw.body) things[k].unsure = true;
+    if (one.draw.loose && !one.holes || one.opens && (!opening || one.draw.loose) || one.draw.mesh && !one.draw.body) things[k].unsure = true;
     paint(reader, one, v, (p, d) => { if (d > near[p]) { near[p] = d; who[p] = k; } });
   }
   for (let p = 0; p < who.length; p++) {
