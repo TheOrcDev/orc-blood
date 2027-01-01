@@ -34,6 +34,10 @@ test('a flat game, a menu and an end have nothing to show, and a short moment is
   assert.equal(hint.what, 'from 5.0s to 15.0s none of the 9 things of the game is in view, only the background, and so it is 2 times more');
   assert.match(hint.fix, /^The camera is at 1, -88\.6[23], 420 and looks along 0, 0, -1\. .* orc see plays\/win\.play --at 600\. If nothing is to be seen there on purpose, leave it\.$/);
   assert.equal(nothingHint('x', [], () => ''), null);
+  // a camera that can't be had costs the remark and nothing else
+  const blind = new Nothing(), at = (step) => blind.at(step, true, { total: 9 }, () => { throw Error('orc_camera gave 0 numbers'); });
+  for (let step = 0; step <= 2 * MOMENT; step += 5) try { at(step); } catch { /* as run.mjs does */ }
+  assert.equal(nothingHint('x', blind.told(), () => ''), null);
   assert.equal(nothingInPictures('strip.png', 1, { eye: [0, 0, 0], ahead: [0, 0, 1] }, 3, 12).what, 'the one thing of the game isn\'t in view in 3 of the 12 pictures, only the background');
 });
 

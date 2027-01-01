@@ -16,7 +16,8 @@ export class Nothing {
     this.now.to = step;
     if (!this.now.camera && step - this.now.from >= MOMENT) this.now.camera = camera();
   }
-  told() { return this.all.filter((s) => s.to - s.from >= MOMENT); }
+  /** Without the camera's place there is nothing to go by, so a stretch whose camera can't be had is left out. */
+  told() { return this.all.filter((s) => s.camera && s.to - s.from >= MOMENT); }
 }
 
 const seconds = (steps) => `${(steps / STEPS).toFixed(1)}s`, place = (v) => v.map((x) => Math.round(x * 100) / 100).join(', ');
