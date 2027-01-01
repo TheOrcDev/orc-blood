@@ -11,6 +11,8 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Checkpoints` keeps up to 16 places to begin again, with place, direction and stage, in the game's own save. `reach` lights one, `last` is where to begin after a death. A broken save changes nothing.
+- `kit.Route` is a line of points measured in metres. `g.round.at(g.far)` is the place and the way there, so a platform or a train goes at an even speed.
+- `kit.Captions` shows a short line for what one would hear, a few at a time. The same tag renews the line; when there is no room, the oldest of the lowest rank goes.
 - `Ray.at_plane(point, normal)` is where a ray meets a roof or a wall, not only level ground. None when it runs along the plane or the plane lies behind. Limit the distance: a nearly flat view can give a place far away.
 - `orc play --auto --seeds 1,7,42` checks many seeds in one go, after one build, and says which of them the game's own player can win.
 - `Vec3.bounce_off` is the way on after hitting a surface: what goes into it comes back `bounce` times as fast, what runs along it stays. What already leads away stays as it is.

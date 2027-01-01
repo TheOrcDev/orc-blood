@@ -70,6 +70,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
 | `rail.blood` | Ladders, ropes and wires | `kit.Rail`, `kit.RailKind`, `kit.RailRider`, `kit.ladder`, `kit.rope`, `kit.rappel`, `kit.traverse_rail`, `kit.zipline`, `kit.rail_rider()`, `rider.grab_nearest`, `rider.active()`, `rider.rail_index()`, `rider.step`, `rider.release()` |
+| `route.blood` | A line of points, in metres, at an even speed | `kit.route([a, b, c], true)`, `g.round.long()`, `g.round.at(g.far)`. A platform people stand on moves its solid in `step`. |
 | `status.blood` | Timed effects | `kit.Statuses`, `kit.statuses()`, `fx.apply(kit.Effect { tag: 1, left: 60 })`, `fx.step()`, `fx.save("fx", mut s)`, `fx.load("fx", saved, 16, 600, 5.0)` |
 | `skills.blood` | Skill and perk trees | `kit.SkillTree`, `kit.skill_tree(nodes)`, `tree.grant`, `tree.unlock`, `tree.rank`, `tree.refund`, `tree.reset_all`, `tree.save("tree", mut s)`, `tree.load("tree", saved, 99)` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
@@ -87,6 +88,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `timer.blood` | Count down, pause and repeat | `kit.timer(kit.steps_of(3.0))`, `t.step()`, `t.restart()`, `t.stop()`, `t.running()`, `t.part()`. One number: a door, a fuse, a shot. `Statuses` for effects on somebody, `Cues` for a scene. |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
+| `captions.blood` | Short lines for what one would hear | `kit.captions(5)`, `g.heard.show(kit.Caption { tag, text, left })`, `g.heard.step()`, `g.heard.lines()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
 | `checkpoints.blood` | Several places to begin again, kept in the save | `kit.checkpoints(8)`, `g.fires.reach(1, kit.Checkpoint { at, yaw, stage: 2 })`, `g.fires.last()`, `g.fires.save("fires", mut s)`, `g.fires.load("fires", saved, 200.0, 9)` |
 | `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home`, `slots.save`, `slots.load` |
@@ -126,6 +128,20 @@ let to = kit.vec3(0.0, 3.0, -6.0)
 let _ = g.lift.step()
 g.level[1] = kit.block(from.mix(to, g.lift.at(1.0)), kit.vec3(3.0, 0.5, 3.0))
 p.solid(kit.block(from.mix(to, g.lift.at(p.between)), kit.vec3(3.0, 0.5, 3.0)), kit.rgb(0xC98B4A))
+```
+
+A caption says what it is and where it comes from. Keep it for at least two seconds (`left: 120`). The game draws the lines; five fit on a dark box at the bottom:
+
+```blood
+s.play(.Own(GLASS), kit.How {})
+let _ = g.heard.show(kit.Caption { tag: GLASS, text: "[Glass breaks behind you]", left: 150 })
+g.heard.step()
+p.words.box(.Bottom, 0.0, 4.0, 80.0, 22.0, 1.0, kit.rgb(0x000000).faded(0.65))
+let y = 6.0
+for line in g.heard.lines() {
+    p.words.paragraph(.Bottom, 0.0, y, 76.0, 4.0, kit.rgb(0xEFE8D8), line.text)
+    y += 4.5
+}
 ```
 
 ## Sight in the dark
