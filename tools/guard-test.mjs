@@ -224,6 +224,40 @@ try {
   built('a phrase over two lines between other bytes', { 'a.wasm': Buffer.from('\0\x01red\nfox\0') }, 1, 'line 5 of the list');
   // found before those, and still
   built('a phrase with blank lines and an indent', { 'a.wasm': Buffer.from('\0\x01secret\r\n\r\n\r\n castle\0') }, 1, 'line 1 of the list');
+  // A page of `orc publish --one-file`: each file is opened, and in its letters every word counts (1 January 2027).
+  {
+    const page = (bytes, { packed = true, name = 'a.glb', letters = bytes.toString('base64'), end = '</script>' } = {}) => ({ 'index.html': `<p>fine</p>\n<script type="text/plain" data-file="${name}"${packed ? ' data-packed' : ''}>${letters}${end}\n` });
+    // Not packed any smaller, so that these letters stand in the page as they are: behind 15 bytes, and three bytes are four letters.
+    const spelt = (letters) => zlib.gzipSync(Buffer.from(letters, 'base64'), { level: 0 }), by = spelt('AAA/Q7x+AAAA'), whole = (b) => b.toString('base64');
+    if (!whole(by).includes('/Q7x+') || Buffer.from('AAA/Q7x+AAAA', 'base64').includes('Q7x')) throw Error('the short word has to stand in the letters alone');
+    built('one-file page: a short word in the letters of a packed file', page(by), 1, 'line 4 of the list');
+    // Each file as what its name says, and none that the guard passes by without a word (the second reader, 1 January 2027).
+    const shut = 'a file in the page that the guard can\'t open', fine = Buffer.from('fine\n').toString('base64');
+    for (const packed of [true, false]) for (const [what, name, text, code, says] of [['a word only for texts, in a text', 'assets/a.json', '"q8y"', 1, 'line 6 of the list'], ['a word only for texts, in no text', 'assets/a.bin', '"q8y"', 0, ''], ['a word in a file with > in its name', 'assets/a>b.json', 'zorgblatt', 1, 'line 2 of the list'], ['a word in a file with < in its name', 'assets/a<b.json', 'zorgblatt', 1, 'line 2 of the list'], ['a word only for texts, & in the name', 'a&amp;b.json', 'q8y', 1, 'line 6 of the list']])
+      built(`one-file page: ${what}, ${packed ? 'packed' : 'not packed'}`, page(packed ? zlib.gzipSync(text) : Buffer.from(text), { name, packed }), code, says);
+    for (const [what, tag] of [['a line end in the letters', `<script type="text/plain" data-file="a">${fine.slice(0, 4)}\n${fine.slice(4)}</script>`], ['no = at the end', `<script type="text/plain" data-file="a">${fine.replace(/=+$/, '')}</script>`], ['another order', `<script data-file="a" type="text/plain">${fine}</script>`], ['single quotes', `<script type='text/plain' data-file='a'>${fine}</script>`],
+      ['a mark with a value', `<script type="text/plain" data-file="a" data-packed="">${fine}</script>`], ['capitals', `<SCRIPT type="text/plain" DATA-FILE="a">${fine}</SCRIPT>`], ['a > in another attribute', `<script title=">" data-file="a">${fine}</script>`], ['a quote that isn\'t one', `<script title=x" data-file=a>${fine}</script>`], ['over two lines', `<script\n data-file="a">${fine}</script>`], ['no end', `<script type="text/plain" data-file="a">${fine}`]]) built(`one-file page, written another way: ${what}`, { 'index.html': `<p>fine</p>\n${tag}\n` }, 1, shut);
+    for (const n of ['game.htm', 'game.HTML', 'game.Htm']) { built(`one-file page called ${n}: a word in a packed file`, { [n]: page(zlib.gzipSync('zorgblatt'))['index.html'] }, 1, 'line 2 of the list'); built(`one-file page called ${n}: written another way`, { [n]: `<script data-file="a">${fine}</script>` }, 1, shut); built(`one-file page called ${n}: clean`, { [n]: page(zlib.gzipSync('fine'))['index.html'] }, 0); }
+    built('a word only for texts, in a .JSON', { 'a.JSON': 'q8y' }, 1, 'line 6 of the list'); built('a word only for texts, in a .JSON in a page', page(zlib.gzipSync('q8y'), { name: 'a.JSON' }), 1, 'line 6 of the list');
+    { const zero = 'a page with a zero byte in it', whole = page(zlib.gzipSync('zorgblatt'))['index.html'];
+      for (const [what, bytes] of [['at its end', `${whole}\0`], ['in a comment', `<!-- \0 -->${whole}`], ['and nothing else wrong', '<p>fine</p>\0'], ['two bytes a letter', Buffer.from(`\ufeff${whole}`, 'utf16le')], ['two bytes a letter, the other way', swap(`\ufeff${whole}`)]]) for (const n of ['index.html', 'a.HTM']) built(`a page with a zero byte called ${n}: ${what}`, { [n]: bytes }, 1, zero);
+      built('a page with a zero byte in a page', page(zlib.gzipSync('<p>fine</p>\0'), { name: 'b.html' }), 1, zero); built('a zero byte in a file that is no page', { 'a.bin': '<p>fine</p>\0' }, 0); }
+    both('a .htm in a repo still needs its line in the list', { 'a.htm': 'fine\n' }, 1, 'not a kind of text file we know');
+    built('a page that only speaks of such files', { 'index.html': '<script>for (const e of document.querySelectorAll("script[data-file]")) e.remove();</script>\n' }, 0);
+    // Five letters, with the capitals as chance has them, and as somebody writes them. A list of its own, for no word above has five.
+    { const five = (name, letters, code, more = {}) => { const d = fs.mkdtempSync(path.join(base, 'f')); fs.mkdirSync(path.join(d, 'out')); fs.writeFileSync(path.join(d, 'out/index.html'), page(more.bytes ?? spelt(letters), more)['index.html']);
+        want(`one-file page, five letters: ${name}`, spawnSync('node', [guard, '--built', path.join(d, 'out')], { cwd: r.dir, env: { ...r.env, ORC_BLOOD_PRIVATE_WORDS: 'zorgb' }, encoding: 'utf8' }), code, code ? 'line 1 of the list' : ''); };
+      five('capitals as chance has them', 'AAA/zOrGb/AA', 1); five('small ones', 'AAA/zorgb/AA', 1); five('a capital in front', 'AAA/Zorgb/AA', 1); five('capitals only', 'AAA/ZORGB/AA', 1);
+      five('as chance has them, in a file that isn\'t packed', 'AAA/zOrGb/AA', 1, { packed: false }); five('as chance has them, in what is packed', '', 1, { bytes: zlib.gzipSync('a zOrGb b') }); five('as chance has them, beside the letters', 'AAAA', 1, { end: '</script> zOrGb' }); }
+    built('one-file page: clean, packed and not', { ...page(zlib.gzipSync('fine\n')), ...Object.fromEntries(Object.entries(page(Buffer.from('fine\n'), { packed: false })).map(([, c]) => ['b.html', c])) }, 0);
+    for (const [what, file, says] of [['a longer word in a packed file', page(zlib.gzipSync('zorgblatt')), 'line 2 of the list'], ['a short word in a packed file', page(zlib.gzipSync('Q7x\n')), 'line 4 of the list'], ['a word in a file packed twice', page(zlib.gzipSync(zlib.gzipSync('zorgblatt'))), 'line 2 of the list'],
+      ['a mail address in a packed file', page(zlib.gzipSync(`by ${at('jo', 'x.de')}\n`))], ['a folder in a packed file', page(zlib.gzipSync(folder)), 'a folder of somebody'], ['a key in a packed file', page(zlib.gzipSync(key))],
+      ['a longer word in a file that isn\'t packed', page(Buffer.from('zorgblatt'), { packed: false }), 'line 2 of the list'], ['a short word in a file that isn\'t packed', page(Buffer.from('Q7x\n'), { packed: false }), 'line 4 of the list'], ['a word in a packed file that isn\'t called so', page(zlib.gzipSync('zorgblatt'), { packed: false }), 'line 2 of the list'],
+      ['a longer word in the letters', page(spelt('AAA/zorgblatt/AA')), 'line 2 of the list'], ['a short word in the letters of a file that isn\'t packed', page(Buffer.from('AAA/Q7x+AAAA', 'base64'), { packed: false }), 'line 4 of the list'], ['a short word in the letters of a packed file that isn\'t called so', page(by, { packed: false }), 'line 4 of the list'],
+      ['a short word in letters that are no gzip file', page(Buffer.from('AAA/Q7x+AAAA', 'base64')), 'line 4 of the list'], ['a short word in letters with something behind the file', page(Buffer.concat([by, Buffer.alloc(3)])), 'line 4 of the list'], ['a short word in letters without an end', page(by, { end: '' }), 'line 4 of the list'],
+      ['a short word in the letters of a file with a name in its head', page((() => { const b = Buffer.concat([by.subarray(0, 10), Buffer.from('ab\0'), by.subarray(10)]); b[3] = 8; return b; })()), 'line 4 of the list'], ['a short word beside the letters', page(by, { end: '</script> Q7x' }), 'line 4 of the list'], ['a short word as the file\'s name', page(by, { name: 'Q7x' }), 'line 4 of the list'],
+      ['a packed file whose sum is wrong', page((() => { const b = Buffer.from(by); b[b.length - 8] ^= 1; return b; })()), 'can\'t be opened']]) built(`one-file page: ${what}`, file, 1, says);
+  }
   built('a phrase with a bit between', { 'a.gz': zlib.gzipSync('my secret\nab\ncastle\n') }, 1, 'line 1 of the list');
   built('what only looks like a short one', { 'a.wasm': Buffer.from('\0aQ7xb\0q7x\0\x04Q7xb\0\x05Q7\0x\0') }, 0);
   // a list or notices that change count for files that don't
@@ -509,6 +543,15 @@ try {
     }
     found('a short word in a model: a name', 'a.glb', glb({ name: 'Q7x' })); found('between its parts', 'a.glb', glb({ gap: short })); found('in a part nobody knows', 'a.glb', glb({ chunks: [['quux', short]] })); found('behind its end', 'a.glb', glb({ after: short }), odd);
     found('beside the corners, where nothing is read', 'a.glb', glb({ stride: 16, corner: (() => { const b = Buffer.alloc(800); short.copy(b, 11); return b; })(), index: Buffer.alloc(600) }));
+    // The same as a file in a page of `orc publish --one-file`, not packed: it is opened, and its letters count.
+    {
+      const page = (b, more = '') => `<script type="text/plain" data-file="a.glb">${b.toString('base64')}</script>${more}\n`, here = '/Q7x+';
+      const by = [0, 1, 2].map((n) => glb({ corner: corners(Buffer.from('AAA/Q7x+AAAA', 'base64'), 300 + n) })).find((b) => b.toString('base64').includes(here));
+      if (!by) throw Error('the short word has to stand in the letters');
+      passes('one-file page: a clean model', 'index.html', page(glb({ corner: corners(Buffer.alloc(8)) }))); found('one-file page: a short word in the letters of a whole model', 'index.html', page(by));
+      found('one-file page: a short word inside a model', 'index.html', page(glb({ name: 'Q7x' }))); found('one-file page: a longer word inside a model', 'index.html', page(glb({ name: 'zorgblatt' })), 'line 2 of the list');
+      found('one-file page: a short word in the letters of a model cut short', 'index.html', page(by.subarray(0, -3))); found('one-file page: a short word in the letters of a model with something behind it', 'index.html', page(Buffer.concat([by, Buffer.alloc(3)]))); found('one-file page: a short word beside a model', 'index.html', page(by, ' Q7x'));
+    }
     passes('corners with room between them', 'a.glb', glb({ stride: 16, corner: Buffer.alloc(800), index: Buffer.alloc(600) }));
     found('a longer word, half in the triangles and half in the corners', 'a.glb', glb({ index: (() => { const b = Buffer.alloc(600); long.copy(b, 596, 0, 4); return b; })(), corner: corners(long.subarray(4), 0) }), 'line 2 of the list');
     // What calls itself numbers and is a text (the second review, 27 December 2026). `more` is a further list of numbers.

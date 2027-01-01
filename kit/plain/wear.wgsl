@@ -80,7 +80,7 @@ fn lie_of(p: Point, at: vec3f, h: vec3f, out: vec3f, up: vec3f, u: vec3f, v: vec
   let here = vec2f(dot(at, u), dot(at, v)); let up2 = vec2f(dot(up, u), dot(up, v));
   var free = vec2f(1.0);
   // further in nobody asks for it
-  if (is_box && p.kind.y != WOOD && min(eu, ev) < 0.40) { free = free_of(list, here + vec2f(dot(su, u) * (eu + 0.003), 0.0), here + vec2f(0.0, dot(sv, v) * (ev + 0.003))); }
+  if (is_box && min(eu, ev) < 0.40) { free = free_of(p.kind.y, list, here + vec2f(dot(su, u) * (eu + 0.003), 0.0), here + vec2f(0.0, dot(sv, v) * (ev + 0.003))); }
   // along the ground on this side
   let level = select(vec2f(1.0, 0.0), vec2f(0.0, 1.0), abs(up2.y) < abs(up2.x));
   for (var i = 0u; i < list.y; i++) {
