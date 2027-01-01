@@ -42,6 +42,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `dead_zone.blood` | A box in which its target moves without being followed | `kit.dead_zone(hero.at, 2.0, 1.5)`, `g.calm.step(hero.at, kit.RIGHT, kit.UP, [])`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
+| `cloth.blood` | Ropes, sheets and swings | `kit.Rope`, `kit.loose_rope(from, to, links)`, `r.carry(by)`, `r.pin`, `r.unpin`, `r.impulse`, `r.step`, `r.points()`, `r.sample(t)`, `kit.tether_constrain(anchor, length, at, speed)`, `kit.Cloth`, `kit.cloth(origin, right, down, cols, rows)`, `c.carry(by)`, `c.pin`, `c.unpin`, `c.pin_top()`, `c.pin_left()`, `c.step`, `c.to_mesh()` |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
@@ -56,6 +57,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `weather.blood` | Rain, snow, wind and storms | `kit.WeatherKind`, `kit.Weather`, `kit.weather(seed)`, `sky.set(kind, steps)`, `sky.step()`, `sky.apply(mut p, focus)` |
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)`, `p.words.tap(.Bottom, 0.0, 6.0, 40.0, 10.0, ASK, "Ask")` for a button, `p.words.field(..)` for a line to type into |
+| `phrases.blood` | A game's texts in several languages | `kit.phrases("en", [kit.Phrase { key: "menu.play", lang: "en", text: "Play" }])`, `t.say("menu.play")`, `t.speak("es")`, `t.langs()`, `t.find`, `t.wrong()`, `t.lang()` |
 | `layout.blood` | Boxes of one size in rows, for the picture and the mouse alike | `kit.Layout`, `kit.Cell`, `shop.cell(k)`, `shop.size()`, `shop.over(i.now)` |
 | `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
@@ -87,11 +89,21 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home`, `slots.save`, `slots.load` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
+| `states.blood` | When a figure goes from one state to the next | `kit.States`, `kit.states(start, rules)`, `kit.StateRule`, `mind.step(signals)`, `mind.put(state)` |
 | `menu.blood` | A list cursor for keys or a pad | `kit.Menu`, `kit.menu(cols, enabled)`, `kit.MenuKeys`, `kit.MenuPick`, `m.step`, `m.select`, `m.selected()` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 Each file begins with a short example.
 
+Below about four states Blood's `enum` and `match` are enough. For more, `kit.States` is a table: from which state, on which signal, to which. One change a step, the first rule that fits. Ask `done_once` only in that clip's own state: it stays true at the end of the clip, so a walk that asked it would never leave.
+
+```blood
+let signals: Vec<u32> = []
+if i.pressed(HIT) { signals.push(ON_HIT) }
+if g.mind.now == STRIKE && g.fox.done_once("strike", 0.7) { signals.push(ON_DONE) }
+let change = g.mind.step(signals)
+if change is .Some(c) && c.to == STRIKE { g.fox.again("strike") }
+match g.mind.now { STRIKE => g.fox.play_once("strike"), WALK => g.fox.play("walk"), _ => g.fox.play("stand") }
 A `kit.Pose` is only a place and a turn. Size stays on each thing. Write a table once, then stand it twice, a quarter turn apart:
 
 ```blood
@@ -202,6 +214,42 @@ if !riding { hero.step(wish, jump, held, level) }
 ```
 
 Positive input climbs or moves towards the far end. A zipline always runs downhill. The rider moves into place over several steps and lets go if a wall blocks the way. On a rope set its `normal` to the way the rider faces before calling `step` to jump off. The rider checks the way along the rail and across the ladder top.
+
+## Ropes and cloth
+
+Keep the rope or sheet in the game. A rope starts pinned at point 0. A sheet starts loose. Its shape changes in play, so say that in `impl kit.Game` and reserve mesh 0 for the flag.
+
+```blood
+fn meshes_change() -> bool { true }
+fn meshes(_level: u32) -> Vec<kit.Mesh> { [kit.Mesh.new()] }
+```
+
+```blood
+let r = kit.loose_rope(top, top.minus(kit.UP.times(6.0)), 12)
+let flag = kit.cloth(top, kit.RIGHT.times(1.8), kit.UP.times(-1.1), 8, 5)
+flag.pin_left()
+// In step, after moving the pins:
+r.step(wind, solids)
+flag.step(wind, solids)
+// In every draw:
+p.update_mesh(0, flag.to_mesh())
+p.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {}, color: kit.rgb(0xD73F27) })
+let points = r.points()
+for i in 1..points.len() {
+    let a = points[i - 1]
+    let b = points[i]
+    let span = b.minus(a)
+    p.add(kit.Thing { shape: .Cylinder, at: a.mix(b, 0.5), turn: kit.turn_from_to(kit.UP, span),
+        size: kit.vec3(0.04, span.length(), 0.04), color: kit.rgb(0x472B12) })
+}
+```
+
+- The rope and sheet show the latest step, 60 times a second. They do not interpolate with `p.between`.
+- When the bearer jumps to a new place, call `r.carry(by)` or `flag.carry(by)` before setting the new pins. Use the change in position for `by`. This moves every point without changing its speed.
+- Each step takes wind as acceleration in metres per second squared. A sheet catches what blows across its surface normal. Pass only nearby solids. Each free point checks every solid for a 3 cm gap at the end of the step. Long links can straddle small obstacles and fast points can pass through thin walls.
+- A rope has 2 to 64 links. Call `r.pin(index, at)` to move an anchor and `r.unpin(index)` to let go. A released pin starts at rest. To keep the hand's speed, call `r.impulse(index, speed)` after `unpin`. Climb with `r.sample(t)`, from 0 to 1. For a swing, `kit.tether_constrain(anchor, length, at, speed)` gives back position and speed, keeping sideways motion at full reach. The swing loses height over time.
+- A sheet has 2 to 16 points each way. Use `flag.pin(col, row, at)`, `flag.unpin(col, row)` or pin the whole top with `flag.pin_top()`. `flag.to_mesh()` gives both sides in world coordinates. Bad pin positions and missing points leave the pins as they were.
+- `gravity` pulls down, `damping` keeps a fraction of each step's speed (0.5 to 1). More `iterations` keep links closer to their length, from 1 to 16 for ropes and 1 to 12 for sheets. Long ropes stretch under their own weight. Use fewer links or more iterations to reduce it.
 
 ## Footprints
 
@@ -695,6 +743,24 @@ if bought && bag.take(COIN, 5) { let _ = bag.add(POTION, 1, 10) }
 ```
 
 Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty. So does one with more slots than the bag has, with a stack above the last number or an item above the one before it: once somebody has saves of your game, never make the bag smaller and never lower those two.
+
+## Texts in several languages
+
+Keep every line in one table. The game asks for a key, never for a finished sentence in one language. Write `{n}` in the text and use `.replace("{n}", "$n")`, so that each language can put the number where it belongs.
+
+```blood
+let t = kit.phrases("en", [
+    kit.Phrase { key: "menu.play", lang: "en", text: "Play" },
+    kit.Phrase { key: "menu.play", lang: "es", text: "Jugar" },
+    kit.Phrase { key: "coins", lang: "en", text: "{n} left" },
+    kit.Phrase { key: "coins", lang: "es", text: "Quedan {n}" },
+])
+p.words.text(.Middle, 0.0, 0.0, 5.0, kit.rgb(0xFFFFFF), g.t.say("menu.play"))
+let n: u64 = 3
+p.words.text(.TopLeft, 3.0, 3.0, 5.0, kit.rgb(0xFFFFFF), g.t.say("coins").replace("{n}", "$n"))
+```
+
+`t.speak("es")` is false when no line has that language, and the one from before stays. `t.wrong()` names a missing or doubled line; empty means every key has one text in every language, so a unit test can `assert texts().wrong().is_empty()`. Keep the choice with `s.text("lang", g.t.lang())` and `saved.text("lang", 16)` into `speak`. It is not read from the browser: the same seed and the same keys have to give the same game.
 
 ## A menu of keys
 
