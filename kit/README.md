@@ -48,6 +48,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
+| `shoulder_camera.blood` | A camera with weight over the shoulder: late, breathing, kicked by heavy blows | `kit.ShoulderCamera`, `kit.shoulder_camera(hero.at, level)`, `eye.side = -0.6`, `eye.heavy = 0.8`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)`, `eye.struck(giant.at, 1.0)`, `eye.jump_to(feet, level)`, `eye.seen(p.between, p.calm)` |
 | `dead_zone.blood` | A box in which its target moves without being followed | `kit.dead_zone(hero.at, 2.0, 1.5)`, `g.calm.step(hero.at, kit.RIGHT, kit.UP, [])`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
@@ -599,6 +600,23 @@ At an edge or a jetty up to `climb` (0.6 m) above the water, swim towards it and
 - **For boats and floating things:** `kit.fluid_at(fluids, at)` gives the fluid at a place, with `surface_y` and `current`. Ask a little below what floats.
 
 As when walking, the body is a ball at the feet. In a tunnel under water the head needs room of its own, and after moving somebody elsewhere start with a fresh `kit.swim()`.
+
+## A camera with weight
+
+`kit.follow` stays behind the back. `kit.ShoulderCamera` looks over the shoulder, nearer, and it weighs something. It starts late when the hero runs, swings out a little when they stop, breathes as if held by hand, and a heavy blow kicks it. Good for one hero against something great; for a fast game or one seen from above take `kit.follow`.
+
+```blood
+let eye = kit.shoulder_camera(hero.at, level)                                // in `new`
+g.eye.step(g.hero.at, i.now.look_x, i.now.look_y, g.level)              // every step, after the hero
+if g.giant.lands { g.eye.struck(g.giant.at, 1.0) }                      // 0.3 a step of the giant, 1 its great blow
+p.camera = g.eye.seen(p.between, p.calm)                                // in `draw`
+```
+
+- Kick it only where something heavy lands. If every small hit does it, none feels heavy.
+- `heavy` goes from 0 to 1. The mouse turns it at once all the same. `side = -0.6` looks over the left shoulder, `breath = 0.0` holds it still. After changing `away`, `above` or `side` at the start call `jump_to`.
+- Walk by `g.eye.yaw`. Breath and kicks are only in the picture, so the way one really looks is `g.eye.seen(1.0, true)`: take its `ray_through(0.0, 0.0, 1.0)` for a shot at the middle of the picture.
+- With `kit.Impact`, which stops time, draw `g.eye.seen(g.hit.between(p), p.calm)`. Use either its shake or this kick for one blow, not both.
+- `p.calm` leaves out breath and kicks.
 
 ## On the water
 
