@@ -384,7 +384,7 @@ test "bending the view ignores empty patches and reports numbers that are not fi
 /// Something of every part that a game has to ask for.
 priv fn all_parts(mut p: Picture) {
     p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), way: AHEAD, cone: 0.6, size: 0.2 })
-    p.pool(Pool { at: UP })
+    p.pool(Liquid { at: UP })
     p.reflect = .Some(Reflect { room: .Some(ReflectionRoom { low: vec3(-1.0, -1.0, -1.0), high: vec3(1.0, 1.0, 1.0), at: Vec3 {} }) })
     p.sharp_at = 0.46
     p.update_mesh(0, plane_mesh())
@@ -491,14 +491,14 @@ test "bad water leaves the other pools in order" {
     let p = Picture.new()
     p.sea = .Some(Sea { caustics: NONE })
     assert p.mend_pools().contains("caustics") && p.sea.is_none()
-    p.pool(Pool { at: UP })
-    p.pool(Pool { at: RIGHT, size: vec3(NONE, 1.0, 1.0) })
-    p.pool(Pool { at: RIGHT, flow: vec3(NONE, 0.0, 0.0) })
-    p.pool(Pool { at: AHEAD, glow: ENDLESS_FAR })
-    p.pool(Pool { at: RIGHT })
+    p.pool(Liquid { at: UP })
+    p.pool(Liquid { at: RIGHT, size: vec3(NONE, 1.0, 1.0) })
+    p.pool(Liquid { at: RIGHT, flow: vec3(NONE, 0.0, 0.0) })
+    p.pool(Liquid { at: AHEAD, glow: ENDLESS_FAR })
+    p.pool(Liquid { at: RIGHT })
     assert p.mend_pools().contains("Pool 1") && p.pools.len() == 2 && p.pools[1].at == RIGHT
-    p.pool(Pool { at: RIGHT, size: Vec3 {} })
-    p.pool(Pool { at: RIGHT, size: vec3(-1.0, 1.0, 2.0) })
+    p.pool(Liquid { at: RIGHT, size: Vec3 {} })
+    p.pool(Liquid { at: RIGHT, size: vec3(-1.0, 1.0, 2.0) })
     assert p.mend_pools().is_empty()
 }
 

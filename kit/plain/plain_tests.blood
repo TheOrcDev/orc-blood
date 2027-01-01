@@ -1803,9 +1803,9 @@ test "pools take one draw for the nearest 64 and none when empty" {
     p.paint_pools(q, View.Lamp)
     assert p.out.bytes().is_empty() && !p.pool_room
     q.camera.at = kit.UP
-    q.pool(kit.Pool { at: kit.RIGHT })
-    q.pool(kit.Pool { at: kit.UP, size: kit.Vec3 {} })
-    q.pool(kit.Pool { at: kit.vec3(2.0, 4.0, 1.0), round: true, color: kit.rgb(0xFF0000), glow: 2.0, waves: 3.0, flow: kit.AHEAD })
+    q.pool(kit.Liquid { at: kit.RIGHT })
+    q.pool(kit.Liquid { at: kit.UP, size: kit.Vec3 {} })
+    q.pool(kit.Liquid { at: kit.vec3(2.0, 4.0, 1.0), round: true, color: kit.rgb(0xFF0000), glow: 2.0, waves: 3.0, flow: kit.AHEAD })
     p.paint_pools(q, View.Lamp)
     let data = of(read(p.out.bytes()), 3)
     assert data.len() == 1 && data[0][0] == POOLS && data[0][2] == 128
@@ -1814,7 +1814,7 @@ test "pools take one draw for the nearest 64 and none when empty" {
     assert a[8] == 1.0 && a[11] == 2.0 && a[13] == -1.0 && a[14] == 1.0 && a[16] == 1.0
     assert p.wrong.is_empty()
     p.out.clear()
-    for _ in 0..63u32 { q.pool(kit.Pool { at: kit.UP }) }
+    for _ in 0..63u32 { q.pool(kit.Liquid { at: kit.UP }) }
     p.paint_pools(q, View.Lamp)
     let last = read(p.out.bytes())
     let draws = of(last, 17)
@@ -1826,17 +1826,17 @@ test "pools take one draw for the nearest 64 and none when empty" {
     let hidden = kit.Picture.new()
     hidden.camera = kit.camera(kit.UP, kit.UP.plus(kit.AHEAD), 60.0)
     let view = View.Camera(sight_of(hidden.camera.matrix(1.5), hidden.camera.at))
-    for _ in 0..64u32 { hidden.pool(kit.Pool { at: kit.vec3(0.0, 0.0, 4.0) }) }
+    for _ in 0..64u32 { hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, 4.0) }) }
     other.paint_pools(hidden, view)
     assert other.out.bytes().is_empty() && !other.pool_room
-    hidden.pool(kit.Pool { at: kit.vec3(0.0, 0.0, -10.0) })
+    hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, -10.0) })
     other.paint_pools(hidden, view)
     let visible = of(read(other.out.bytes()), 17)
     assert visible.len() == 1 && visible[0][1] == 1 && other.wrong.is_empty()
     other.out.clear()
     let mixed = kit.Picture.new()
-    mixed.pool(kit.Pool { at: kit.UP, yaw: std.f32.NAN })
-    mixed.pool(kit.Pool { at: kit.RIGHT })
+    mixed.pool(kit.Liquid { at: kit.UP, yaw: std.f32.NAN })
+    mixed.pool(kit.Liquid { at: kit.RIGHT })
     other.paint_pools(mixed, View.Lamp)
     assert other.wrong.contains("Pool 0") && of(read(other.out.bytes()), 17)[0][1] == 1
 }
