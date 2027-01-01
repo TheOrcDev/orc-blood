@@ -105,13 +105,34 @@ export function writeSafeOutput(target, bytes, baselines = [], label = target) {
   return { ok: true };
 }
 
-/** Parses `--threshold N` as a finite fraction in [0, 1]. Default is 0 (exact within per-pixel tolerance). */
-export function parseThreshold(raw) {
+/** Parses `--threshold N` (or another flag, such as `--tile-threshold`) as a finite fraction in [0, 1]. Default is 0. */
+export function parseThreshold(raw, name = 'threshold') {
   if (raw === undefined) return 0;
-  if (typeof raw !== 'string' || !raw.trim()) throw stopped('--threshold needs a number from 0 to 1', 'For example: --threshold 0.01');
+  if (typeof raw !== 'string' || !raw.trim()) throw stopped(`--${name} needs a number from 0 to 1`, `For example: --${name} 0.01`);
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0 || n > 1) throw stopped(`--threshold ${raw} is out of range`, 'Use a number from 0 to 1, for example: --threshold 0.01');
+  if (!Number.isFinite(n) || n < 0 || n > 1) throw stopped(`--${name} ${raw} is out of range`, `Use a number from 0 to 1, for example: --${name} 0.01`);
   return n;
+}
+
+/** Side of each compare square, in points. Right and bottom squares may be smaller. */
+export const TILE = 64;
+
+/** The square with the largest share of changed points. Of equal ones, the first, row by row from the top. */
+export function worstTile(counts, width, height) {
+  const cols = Math.ceil(width / TILE), rows = Math.ceil(height / TILE);
+  let worst = null;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = c * TILE, y = r * TILE;
+      const tw = Math.min(TILE, width - x), th = Math.min(TILE, height - y);
+      const total = tw * th, changedPixels = counts[r * cols + c] ?? 0;
+      const diffFraction = total > 0 ? changedPixels / total : 0;
+      if (!worst || diffFraction > worst.diffFraction) {
+        worst = { x, y, width: tw, height: th, changedPixels, diffFraction };
+      }
+    }
+  }
+  return worst;
 }
 
 /** Shared checkpoint screenshot filename for both `--save-shots` and `--compare-shots`. */
@@ -181,14 +202,16 @@ export function readValidatedPng(filePath, label = filePath) {
   return { bytes: read.bytes, width: hdr.width, height: hdr.height };
 }
 
-/** Compares two RGBA8 pixel buffers of equal size. Uses unrounded `changedPixels / totalPixels` and optional amplified diff RGBA. */
-export function compareRgba(rendered, baseline, width, height, { writeDiff = false } = {}) {
+/** Compares two RGBA8 pixel buffers of equal size. Uses unrounded `changedPixels / totalPixels` and optional amplified diff RGBA. `tiles: true` fills a list of changed-point counts, one 64 by 64 square, row by row. */
+export function compareRgba(rendered, baseline, width, height, { writeDiff = false, tiles = false } = {}) {
   const totalPixels = width * height;
   if (rendered.length !== totalPixels * 4 || baseline.length !== totalPixels * 4) {
     return { error: 'decoded image buffer length did not match dimensions' };
   }
   let changedPixels = 0, maxChannelDelta = 0;
   const diffRgba = writeDiff ? new Uint8ClampedArray(rendered.length) : null;
+  const cols = Math.ceil(width / TILE);
+  const tileCounts = tiles ? new Array(cols * Math.ceil(height / TILE)).fill(0) : null;
   for (let i = 0; i < rendered.length; i += 4) {
     const dr = Math.abs(rendered[i] - baseline[i]);
     const dg = Math.abs(rendered[i + 1] - baseline[i + 1]);
@@ -197,7 +220,13 @@ export function compareRgba(rendered, baseline, width, height, { writeDiff = fal
     const chMax = Math.max(dr, dg, db, da);
     if (chMax > maxChannelDelta) maxChannelDelta = chMax;
     const changed = dr + dg + db > PIXEL_TOLERANCE;
-    if (changed) changedPixels += 1;
+    if (changed) {
+      changedPixels += 1;
+      if (tileCounts) {
+        const p = i / 4;
+        tileCounts[Math.floor(Math.floor(p / width) / TILE) * cols + Math.floor((p % width) / TILE)] += 1;
+      }
+    }
     if (diffRgba) {
       if (changed) {
         const amp = Math.min(255, 110 + Math.max(dr, dg, db) * 2);
@@ -215,5 +244,5 @@ export function compareRgba(rendered, baseline, width, height, { writeDiff = fal
     }
   }
   const diffFraction = totalPixels > 0 ? changedPixels / totalPixels : 0;
-  return { width, height, diffFraction, changedPixels, totalPixels, maxChannelDelta, ...(diffRgba && { diffRgba }) };
+  return { width, height, diffFraction, changedPixels, totalPixels, maxChannelDelta, ...(diffRgba && { diffRgba }), ...(tileCounts && { tileCounts }) };
 }
