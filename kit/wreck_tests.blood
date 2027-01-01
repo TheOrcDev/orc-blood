@@ -1,0 +1,521 @@
+namespace kit
+
+/// A block of pieces on a grid, each joined with its neighbours: what `orc crack` gives, only square.
+priv fn lump(stuff: Brittle, many: (u32, u32, u32), size: Vec3, dense: f32, held: fn(Vec3) -> bool) -> Bits {
+    let (nx, ny, nz) = many
+    let s = vec3(size.x / nx.to_f32(), size.y / ny.to_f32(), size.z / nz.to_f32())
+    let b = Bits { stuff, grain: UP, lo: vec3(-size.x * 0.5, 0.0, -size.z * 0.5), hi: vec3(size.x * 0.5, size.y, size.z * 0.5), bits: [], joints: [], sets: [] }
+    for y in 0..ny { for z in 0..nz { for x in 0..nx {
+        let mid = vec3((x.to_f32() + 0.5) * s.x - size.x * 0.5, (y.to_f32() + 0.5) * s.y, (z.to_f32() + 0.5) * s.z - size.z * 0.5)
+        let n = b.bits.len().to_u32()
+        b.bits.push(Bit { mid, half: s.times(0.5), turn: Turn {}, kg: s.x * s.y * s.z * dense, held: held(mid) })
+        if x > 0 { b.joints.push(BitJoint { a: n - 1, b: n, at: mid.minus(vec3(s.x * 0.5, 0.0, 0.0)), normal: RIGHT, area: s.y * s.z }) }
+        if z > 0 { b.joints.push(BitJoint { a: n - nx, b: n, at: mid.minus(vec3(0.0, 0.0, s.z * 0.5)), normal: vec3(0.0, 0.0, 1.0), area: s.x * s.y }) }
+        if y > 0 { b.joints.push(BitJoint { a: n - nx * nz, b: n, at: mid.minus(vec3(0.0, s.y * 0.5, 0.0)), normal: UP, area: s.x * s.z }) }
+    } } }
+    b.sets.push(BitSet { at: vec3(0.0, size.y * 0.5, 0.0), bits: (0, b.bits.len().to_u32()), joints: (0, b.joints.len().to_u32()) })
+    b
+}
+priv fn nobody(_: Vec3) -> bool { false }
+priv fn pot() -> Bits { lump(.Clay, (4, 5, 1), vec3(0.20, 0.32, 0.03), 1900.0, nobody) }
+priv fn rock() -> Bits { lump(.Stone, (3, 3, 3), vec3(0.6, 0.5, 0.5), 2600.0, nobody) }
+/// Planks of a door, five wide and four high, held on its left.
+priv fn door() -> Bits { lump(.Wood, (6, 4, 1), vec3(0.8, 2.0, 0.045), 600.0, nobody) }
+priv fn window() -> Bits { lump(.Glass, (6, 6, 1), vec3(1.0, 1.2, 0.005), 2500.0, { (p: Vec3) -> bool => p.x.abs() > 0.4 || p.y < 0.15 || p.y > 1.05 }) }
+/// A thing of a kind of its own.
+priv fn put(mut w: Wreck, move bits: Bits, at: Vec3, turn: Turn, stays: Stays) -> u32 { let k = w.kind(bits, .File(0)) ; w.stand(k, at, turn, stays) }
+/// By number, for a list can't hold functions.
+priv fn made(k: u32) -> Bits { match k { 0 => pot(), 1 => rock(), 2 => door(), 3 => window(), _ => pot() } }
+priv fn open_in(w: Wreck, t: u32) -> Vec<bool> { [j.open for j in w.things[t].joints] }
+priv fn hurt_in(w: Wreck, t: u32) -> f32 { let s: f32 = 0.0 ; for j in w.things[t].joints { s += j.hurt } ; s }
+priv fn wreck_sum(w: Wreck) -> u64 {
+    let s: u64 = 17
+    for p in w.heap.parts { for x in [p.mid.x, p.mid.y, p.mid.z, p.way.x, p.way.y, p.way.z, p.way.w] { s = std.rand.splitmix_mix(s ^ x.to_bits().to_u64()) } }
+    for t in w.things { for j in t.joints { s = std.rand.splitmix_mix(s ^ j.hurt.to_bits().to_u64() ^ (if j.open { 1u64 << 40 } else { 0 })) } }
+    s
+}
+priv fn lowest_of(w: Wreck) -> f32 { let low: f32 = 9.0 ; for p in w.heap.parts { if p.on && p.body != HEAP_WORLD { low = low.min(p.mid.y - p.reach.y) } } ; low }
+const HERE: Vec3 = Vec3 { x: 0.0, y: 0.0, z: -1.0 }
+
+test "a harder blow opens the same joints and more" {
+    for (kind, at) in [(0u32, vec3(0.02, 0.2, 0.015)), (1, vec3(0.02, 0.5, 0.01)), (2, vec3(0.33, 1.0, 0.022))] {
+        let before: Vec<bool> = []
+        for joules in [2.0f32, 5.0, 8.0, 12.0, 16.0, 21.0, 30.0, 45.0, 60.0] {
+            let w = wreck(100)
+            let t = put(mut w, made(kind), Vec3 {}, Turn {}, .Floor)
+            let _ = w.strike(at, if at.y == 0.5 { vec3(0.0, -1.0, 0.0) } else { HERE }, joules)
+            let now = open_in(w, t)
+            for k in 0..std.num.min(before.len(), now.len()) { assert !(before[k] && !now[k]) }
+            if !now.is_empty() { before = now }
+        }
+        assert before.any { o => o }
+    }
+}
+test "a blow that breaks only a part throws what comes loose, along its way" {
+    let w = wreck(100)
+    let _ = put(mut w, pot(), Vec3 {}, Turn {}, .Within(vec3(-1.0, -0.1, -1.0), vec3(1.0, 0.01, 1.0)))
+    let _ = w.strike(vec3(0.02, 0.2, 0.015), HERE, 12.0)
+    let (fast, along) = (0.0f32, 0.0f32)
+    for b in 1..w.heap.bodies.len() { if w.heap.bodies[b].on { let v = w.heap.speed_at(b.to_u32(), w.heap.bodies[b].at) ; fast = fast.max(v.length()) ; along += v.dot(HERE) } }
+    assert w.heap.loose > 0
+    assert fast > 0.25 && fast <= 7.0
+    assert along > 0.0
+}
+test "taps add up: a crack first, and then it opens" {
+    let w = wreck(100)
+    let t = put(mut w, pot(), Vec3 {}, Turn {}, .Floor)
+    let (loose_at, before) = (0u32, 0.0f32)
+    for n in 1..30u32 {
+        let _ = w.strike(vec3(0.09, 0.30, 0.015), HERE, 1.0)
+        if w.heap.loose > 0 { loose_at = n ; break }
+        assert hurt_in(w, t) > before || (open_in(w, t).any { o => o })
+        before = hurt_in(w, t)
+        w.step()
+    }
+    assert loose_at > 1
+}
+test "below its least a thing gets only a mark" {
+    let w = wreck(100)
+    let t = put(mut w, rock(), Vec3 {}, Turn {}, .Floor)
+    let _ = w.strike(vec3(0.0, 0.5, 0.0), vec3(0.0, -1.0, 0.0), 3.0)
+    assert w.things[t].set is .None
+    assert w.news.len() == 1
+}
+test "a rock splits in two, and a weaker blow leaves a crack across it that the next one opens" {
+    let down = vec3(0.0, -1.0, 0.0)
+    let halves: fn(Wreck) -> f32 = { (w: Wreck) -> f32 =>
+        let (all, second, first) = (0.0f32, 0.0f32, 0.0f32)
+        for b in 1..w.heap.bodies.len() { if w.heap.bodies[b].on { let m = w.heap.bodies[b].mass ; all += m ; if m > first { second = first ; first = m } else { second = second.max(m) } } }
+        if all > 0.0 { second / all } else { 0.0 }
+    }
+    let w = wreck(100)
+    let _ = put(mut w, rock(), Vec3 {}, Turn {}, .Floor)
+    let _ = w.strike(vec3(0.02, 0.5, 0.01), down, 45.0)
+    assert halves(w) >= 0.25
+    let v = wreck(100)
+    let t = put(mut v, rock(), Vec3 {}, Turn {}, .Floor)
+    let _ = v.strike(vec3(0.02, 0.5, 0.01), down, 14.0)
+    assert v.heap.loose == 0 && hurt_in(v, t) > 0.0
+    let many: u32 = 0
+    for j in v.things[t].joints { if j.hurt > 0.0 { many += 1 } }
+    assert many >= 6
+    let _ = v.strike(vec3(0.02, 0.5, 0.01), down, 30.0)
+    assert halves(v) >= 0.25
+}
+test "a door splits along its grain at the lock, and its hinges hold" {
+    let w = wreck(100)
+    let t = put(mut w, door(), Vec3 {}, Turn {}, .Within(vec3(-0.41, 0.0, -1.0), vec3(-0.39, 2.0, 1.0)))
+    let _ = w.strike(vec3(0.35, 1.0, 0.022), HERE, 35.0)
+    let (along, across) = (0u32, 0u32)
+    for k in 0..w.things[t].joints.len() { if w.things[t].joints[k].open { if w.joint(t, k.to_u32()).normal.y.abs() < 0.5 { along += 1 } else { across += 1 } } }
+    assert along >= 3 && along >= across * 2
+    assert w.heap.loose > 0
+    // the upper corner at the hinge
+    assert !w.heap.moves(w.things[t].shards[18].part)
+}
+test "a tap on glass only cracks it; harder, and the frame keeps what it holds, but not all of it for ever" {
+    let w = wreck(100)
+    let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 1.5)
+    assert w.heap.loose == 0 && hurt_in(w, t) > 0.0
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 18.0)
+    let hangs: fn(Wreck) -> u32 = { (w: Wreck) -> u32 => let n: u32 = 0 ; for s in w.things[0].shards { if !s.gone && !w.heap.moves(s.part) { n += 1 } } ; n }
+    let first = hangs(w)
+    assert first >= 4 && w.heap.loose >= 4
+    for _ in 0..130u32 { w.step() }
+    let later = hangs(w)
+    assert later < first && later > 0
+    let _ = w.strike(vec3(0.45, 0.9, 0.0), HERE, 25.0)
+    assert hangs(w) < later
+}
+test "all rests in the end, nothing under the floor, and few things are told in a step" {
+    let w = wreck(200)
+    for k in 0..5u32 { let _ = put(mut w, made(k), vec3(k.to_f32() * 1.5, if k == 1 { 0.0 } else { 0.6 }, 0.0), Turn {}, .Floor) }
+    for k in 0..5u32 { let _ = w.strike(vec3(k.to_f32() * 1.5 + 0.02, 0.8, 0.02).minus(vec3(0.0, if k == 1 { 0.4 } else { 0.0 }, 0.0)), HERE, 40.0) }
+    let most: u64 = 0
+    for _ in 0..900u32 { w.step() ; most = std.num.max(most, w.news.len()) ; assert w.heap.loose <= 200 ; if w.heap.awake() == 0 { break } }
+    assert w.heap.awake() == 0
+    assert lowest_of(w) > -0.015
+    assert most < 60
+}
+test "the same blows give the same fall, to the bit" {
+    let run: fn() -> u64 = { () -> u64 =>
+        let w = wreck(200)
+        for k in 0..4u32 { let _ = put(mut w, made(k), vec3(k.to_f32() * 1.5, 0.3, 0.0), Turn {}, .Floor) }
+        for k in 0..4u32 { let _ = w.strike(vec3(k.to_f32() * 1.5 + 0.02, 0.6, 0.02), HERE, 30.0) ; for _ in 0..20u32 { w.step() } }
+        for _ in 0..200u32 { w.step() }
+        wreck_sum(w)
+    }
+    assert run() == run()
+}
+test "a shard under a stone is crushed" {
+    let w = wreck(20)
+    let t = put(mut w, window(), Vec3 {}, Turn {}, .Floor)
+    let _ = w.strike(vec3(0.0, 0.6, 0.0), HERE, 20.0)
+    for _ in 0..200u32 { w.step() }
+    let _ = put(mut w, rock(), vec3(0.0, 1.2, -0.3), Turn {}, .Floor)
+    let _ = w.strike(vec3(0.0, 1.7, -0.3), vec3(0.0, -1.0, 0.0), 45.0)
+    for _ in 0..300u32 { w.step() }
+    let gone: u32 = 0
+    for s in w.things[t].shards { if s.gone { gone += 1 } }
+    assert gone > 0
+    assert lowest_of(w) > -0.02
+}
+
+test "a piece tells where the thing's own space went" {
+    let w = wreck(100)
+    let home = vec3(1.0, 0.5, 0.0)
+    let t = put(mut w, pot(), home, Turn {}, .Floor)
+    assert w.pieces(t) == 0 && w.piece(t, 0, 1.0).is_none()
+    let _ = w.strike(vec3(1.02, 0.7, 0.015), HERE, 60.0)
+    assert w.pieces(t) == 20
+    // nothing has moved yet, so every piece still has the thing's own place
+    for k in 0..w.pieces(t) { if w.piece(t, k, 1.0) is .Some((at, turn)) { assert at.minus(home).length() < 0.001 && turn.w.abs() > 0.9999 } }
+    for _ in 0..30u32 { w.step() }
+    // and then it goes where its piece goes
+    for k in 0..w.pieces(t) {
+        let .Some((at, turn)) = w.piece(t, k, 1.0) else { continue }
+        assert at.plus(turn.apply(w.cut(t).bits[k].mid)).minus(w.place_of(t, k)).length() < 0.001
+    }
+}
+/// Everything of it as a save has it, and back out of that text.
+priv fn saved(w: Wreck) -> str { let s = Save.new(1) ; w.save(mut s, "wreck") ; s.whole() }
+/// Four things put up anew, and the save read into them. `.None`: it was refused.
+priv fn loaded(text: str) -> Option<Wreck> {
+    let .Some(s) = read_save(std.bytes.of_str(text), 1) else { return .None }
+    let v = four()
+    if v.load(s, "wreck") { .Some(v) } else { .None }
+}
+priv fn four() -> Wreck {
+    let w = wreck(200)
+    for k in 0..4u32 { let _ = put(mut w, made(k), vec3(k.to_f32() * 1.5, 0.3, 0.0), Turn {}, if k == 3 { .Frame } else { .Floor }) }
+    w
+}
+priv fn four_struck(after: u32) -> Wreck {
+    let w = four()
+    for k in 0..4u32 { let _ = w.strike(vec3(k.to_f32() * 1.5 + 0.02, 0.6, 0.02), HERE, 30.0) }
+    for _ in 0..after { w.step() }
+    w
+}
+test "what lies still lies there after loading, to the bit, and nothing stirs" {
+    let w = four_struck(900)
+    assert w.heap.awake() == 0
+    let text = saved(w)
+    assert !text.starts_with("wrong") && text.len() < 60000
+    let .Some(v) = loaded(text) else { assert false ; return }
+    assert wreck_sum(v) != 0 && v.heap.loose == w.heap.loose && v.heap.awake() == 0
+    assert saved(v) == text
+    for _ in 0..120u32 { v.step() }
+    assert v.heap.awake() == 0
+    assert saved(v) == text
+}
+test "what flies flies on after loading, and the same way each time" {
+    let w = four_struck(12)
+    assert w.heap.awake() > 0
+    let text = saved(w)
+    let run: fn(str) -> u64 = { (text: str) -> u64 =>
+        let .Some(v) = loaded(text) else { return 0 }
+        for _ in 0..200u32 { v.step() }
+        wreck_sum(v)
+    }
+    let .Some(v) = loaded(text) else { assert false ; return }
+    assert v.heap.awake() == w.heap.awake() && saved(v) == text
+    assert run(text) != 0 && run(text) == run(text)
+}
+test "a save goes only into a wreck that is new" {
+    let text = saved(four_struck(60))
+    let late = four_struck(5)
+    let before = wreck_sum(late)
+    let .Some(s) = read_save(std.bytes.of_str(text), 1) else { assert false ; return }
+    assert !late.load(s, "wreck") && wreck_sum(late) == before
+}
+/// The same save with one field written anew.
+priv fn with_field(text: str, name: str, value: str) -> str {
+    let out = ""
+    let lines = text.split("\n")
+    for i in 0..lines.len() { if i > 0 { out.push("\n") } ; if lines[i].starts_with("$name ") { out.push("$name $value") } else { out.push(lines[i]) } }
+    out
+}
+test "a damaged save is refused and stops nothing" {
+    let text = saved(four_struck(60))
+    assert loaded(text).is_some()
+    for (name, value) in [("wreck.all", "4"), ("wreck.all", "2 4 1"), ("wreck.all", "1 9 1"), ("wreck.mark.0", "word"), ("wreck.joints.0", "9"), ("wreck.joints.0", "0 1 2"), ("wreck.joints.3", "word"), ("wreck.pieces.0", "99999"), ("wreck.pieces.1", "1"),
+        ("wreck.places.0", ""), ("wreck.places.0", "00000"), ("wreck.places.1", "!!!!!!"), ("wreck.places.1", "______"), ("wreck.moves", "000000"), ("wreck.moves", ""), ("wreck.sleeps", "7"), ("wreck.drops.3", "999 5"), ("wreck.drops.3", "1")] {
+        let bad = with_field(text, name, value)
+        assert bad != text
+        assert loaded(bad).is_none()
+    }
+}
+test "a thing on the floor stands on its lowest point, wherever its file has its origin" {
+    let b = rock()
+    // as if made to sit half in the ground
+    for q in mut b.bits { q.mid.y -= 0.25 }
+    for j in mut b.joints { j.at.y -= 0.25 }
+    b.lo.y -= 0.25
+    b.hi.y -= 0.25
+    let w = wreck(50)
+    let _ = put(mut w, b, Vec3 {}, Turn {}, .Floor)
+    let _ = w.strike(vec3(0.02, 0.5, 0.01), vec3(0.0, -1.0, 0.0), 45.0)
+    assert w.heap.loose > 1
+    let high: f32 = 0.0
+    for _ in 0..60u32 { w.step() ; for p in w.heap.parts { if p.on { high = high.max(p.mid.y + p.reach.y) } } }
+    // nothing jumps out of the ground
+    assert high < 0.56
+}
+/// A vase of boxes: a broad belly and a thin neck, so that the box round it is mostly air at the top.
+priv fn flask() -> Bits {
+    let b = Bits { stuff: .Clay, grain: UP, lo: vec3(-0.15, 0.0, -0.15), hi: vec3(0.15, 0.5, 0.15), bits: [], joints: [], sets: [] }
+    b.bits.push(Bit { mid: vec3(0.0, 0.15, 0.0), half: vec3(0.15, 0.15, 0.15), turn: Turn {}, kg: 3.0, held: false })
+    b.bits.push(Bit { mid: vec3(0.0, 0.40, 0.0), half: vec3(0.04, 0.10, 0.04), turn: Turn {}, kg: 0.5, held: false })
+    b.joints.push(BitJoint { a: 0, b: 1, at: vec3(0.0, 0.3, 0.0), normal: UP, area: 0.0016 })
+    b
+}
+test "a box of the game's own in the heap stops nothing and is never taken away" {
+    let w = wreck(6)
+    let t = put(mut w, pot(), Vec3 {}, Turn {}, .Floor)
+    let crate = w.heap.add(vec3(1.0, 0.2, 0.0), Turn {}, vec3(0.1, 0.1, 0.1), 100.0)
+    let _ = w.heap.free([crate])
+    assert w.aim(vec3(1.0, 0.2, 2.0), HERE, 5.0) is .None
+    // more pieces than there is room for: the lightest go, and the crate is lighter than any
+    let _ = w.strike(vec3(0.02, 0.2, 0.015), HERE, 60.0)
+    for _ in 0..200u32 { w.step() }
+    assert w.heap.knows(crate) && !w.whole(t)
+}
+test "a crack doesn't break a thing, and `whole` says so" {
+    let w = wreck(100)
+    let t = put(mut w, door(), Vec3 {}, Turn {}, .Within(vec3(-0.41, 0.0, -1.0), vec3(-0.39, 2.0, 1.0)))
+    let _ = w.strike(vec3(0.33, 1.0, 0.022), HERE, 5.0)
+    assert w.pieces(t) > 0 && w.whole(t)
+    let _ = w.strike(vec3(0.33, 1.0, 0.022), HERE, 45.0)
+    assert !w.whole(t)
+}
+test "strike, step, read: the blow itself is told, and once" {
+    let w = wreck(100)
+    let _ = put(mut w, pot(), Vec3 {}, Turn {}, .Floor)
+    let breaks: u32 = 0
+    for k in 0..40u32 {
+        if k == 3 { let _ = w.strike(vec3(0.02, 0.2, 0.015), HERE, 20.0) }
+        w.step()
+        for e in w.news { if e.what == .Break && k == 3 { breaks += 1 } }
+        if k == 4 { for e in w.news { assert e.what != .Break || e.much < 0.5 || e.at.y < 0.1 } }
+    }
+    assert breaks == 1
+}
+/// The lowest middle of what is left of a thing.
+priv fn lowest_in(w: Wreck, thing: u32) -> f32 {
+    let low: f32 = 9.0
+    for p in 0..w.heap.parts.len().to_u32() { if w.heap.knows(p) && w.owner_of(p) is .Some((t, _)) && t == thing { low = low.min(w.heap.parts[p].mid.y) } }
+    low
+}
+test "what stands on a thing is loose when that breaks" {
+    let w = wreck(100)
+    let low = put(mut w, rock(), Vec3 {}, Turn {}, .Floor)
+    let high = put(mut w, pot(), vec3(0.0, 0.5, 0.0), Turn {}, .Floor)
+    let aside = put(mut w, pot(), vec3(3.0, 0.5, 0.0), Turn {}, .Floor)
+    let _ = w.strike(vec3(0.02, 0.25, 0.24), HERE, 90.0)
+    assert !w.whole(low)
+    // the halves only part, so it may come to lie on them; but nothing holds it any more
+    assert w.things[high].fell || !w.whole(high)
+    assert w.whole(aside) && !w.things[aside].fell
+}
+test "and falls when nothing is left under it" {
+    let w = wreck(100)
+    let low = put(mut w, lump(.Clay, (3, 3, 3), vec3(0.4, 0.4, 0.4), 1900.0, nobody), Vec3 {}, Turn {}, .Floor)
+    let high = put(mut w, pot(), vec3(0.0, 0.4, 0.0), Turn {}, .Floor)
+    let before = lowest_in(w, high)
+    let _ = w.strike(vec3(0.0, 0.2, 0.19), HERE, 2000.0)
+    // heavy pieces stay stacked by themselves: here they are swept away, so that nothing is left under it
+    for q in w.things[low].shards { if !q.gone && w.heap.moves(q.part) { let mid = w.heap.parts[q.part].mid ; w.heap.launch(w.heap.parts[q.part].body, vec3(mid.x, 0.0, mid.z).unit_or(RIGHT).times(5.0), Vec3 {}) } }
+    for _ in 0..400u32 { w.step() }
+    assert !w.whole(low)
+    assert lowest_in(w, high) < before - 0.1
+}
+test "what flies breaks what stands in its way" {
+    let w = wreck(100)
+    let pane = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let stone = put(mut w, rock(), vec3(0.0, 0.3, 1.2), Turn {}, .Floor)
+    let _ = stone
+    // half of it thrown at the pane
+    let _ = w.strike(vec3(0.02, 0.8, 1.21), vec3(0.0, -1.0, 0.0), 90.0)
+    for b in 1..w.heap.bodies.len().to_u32() { if w.heap.lives(b) { w.heap.launch(b, vec3(0.0, 1.0, -5.0), Vec3 {}) } }
+    for _ in 0..60u32 { w.step() }
+    assert !w.whole(pane)
+}
+test "a loose piece is pushed by a blow that can't break it" {
+    let w = wreck(100)
+    let t = put(mut w, pot(), Vec3 {}, Turn {}, .Floor)
+    let _ = w.strike(vec3(0.02, 0.2, 0.015), HERE, 70.0)
+    for _ in 0..400u32 { w.step() }
+    assert w.heap.awake() == 0
+    let piece = w.things[t].shards[0].part
+    let from = w.heap.parts[piece].mid
+    let .Some(_) = w.strike(from, vec3(1.0, 0.2, 0.0), 8.0) else { assert false ; return }
+    let told = false
+    for e in w.news { if e.what == .Mark || e.what == .Crack || e.what == .Break { told = true } }
+    assert told
+    for _ in 0..30u32 { w.step() }
+    assert w.heap.parts[piece].mid.minus(from).length() > 0.01
+}
+test "a look beside the neck of a vase meets nothing, and goes on to what is behind it" {
+    let w = wreck(20)
+    let a = put(mut w, flask(), Vec3 {}, Turn {}, .Floor)
+    let b = put(mut w, rock(), vec3(0.0, 0.0, -2.0), Turn {}, .Floor)
+    assert w.aim(vec3(0.0, 0.42, 1.0), HERE, 5.0) is .Some(neck) && neck.thing == a
+    assert w.aim(vec3(0.10, 0.42, 1.0), HERE, 1.5) is .None
+    assert w.aim(vec3(0.10, 0.42, 1.0), HERE, 5.0) is .Some(far) && far.thing == b
+    // and a wall before it hides both
+    let _ = w.block(vec3(0.0, 0.5, 0.5), vec3(2.0, 1.0, 0.1))
+    assert w.aim(vec3(0.0, 0.42, 1.0), HERE, 5.0) is .None
+}
+test "taps on glass add up" {
+    let w = wreck(100)
+    let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(0.0, 0.6, 0.0), HERE, 2.0)
+    assert w.whole(t)
+    for _ in 0..6u32 { let _ = w.strike(vec3(0.0, 0.6, 0.0), HERE, 2.0) }
+    assert !w.whole(t)
+}
+test "when all bodies are used up nothing stays hanging in the air" {
+    let w = wreck(4)
+    let _ = w.block(vec3(0.0, 0.5, 0.0), vec3(3.0, 0.1, 2.0))
+    for k in 0..3u32 { let _ = put(mut w, pot(), vec3(k.to_f32() - 1.0, 0.55, 0.0), Turn {}, .Floor) }
+    for k in 0..3u32 { let _ = w.strike(vec3(k.to_f32() - 0.98, 0.75, 0.015), HERE, 60.0) ; for _ in 0..240u32 { w.step() } }
+    for p in 0..w.heap.parts.len().to_u32() {
+        if !w.heap.knows(p) || w.heap.moves(p) || w.owner_of(p) is .None { continue }
+        // on the table or on the floor, as low as a piece can lie or stand
+        let low = w.heap.parts[p].mid.y - w.heap.parts[p].reach.y
+        assert (low - 0.55).abs() < 0.02 || low < 0.02
+    }
+}
+test "a save finds its things again when others were put before them, and passes over what was cut anew" {
+    let w = wreck(100)
+    let t = put(mut w, pot(), vec3(1.0, 0.0, 0.0), Turn {}, .Floor)
+    let _ = w.strike(vec3(1.02, 0.2, 0.015), HERE, 60.0)
+    for _ in 0..200u32 { w.step() }
+    let .Some(s) = read_save(std.bytes.of_str(saved(w)), 1) else { assert false ; return }
+    let v = wreck(100)
+    let fresh = put(mut v, pot(), vec3(-1.0, 0.0, 0.0), Turn {}, .Floor)
+    let same = put(mut v, pot(), vec3(1.0, 0.0, 0.0), Turn {}, .Floor)
+    assert v.load(s, "wreck") && v.missing == 0
+    assert v.whole(fresh) && !v.whole(same) && v.heap.loose == w.heap.loose
+    let _ = t
+    // the pot cut another way: it stands whole, and all else of the save is good
+    let u = wreck(100)
+    let other = put(mut u, lump(.Clay, (5, 5, 1), vec3(0.20, 0.32, 0.03), 1900.0, nobody), vec3(1.0, 0.0, 0.0), Turn {}, .Floor)
+    assert u.load(s, "wreck") && u.missing == 1 && u.whole(other) && u.heap.loose == 0
+}
+test "a whole thing that fell is saved where it lies" {
+    let make: fn() -> Wreck = { () -> Wreck => let w = wreck(100) ; let _ = put(mut w, rock(), Vec3 {}, Turn {}, .Floor) ; let _ = put(mut w, lump(.Wood, (2, 2, 2), vec3(0.2, 0.2, 0.2), 500.0, nobody), vec3(0.0, 0.5, 0.0), Turn {}, .Floor) ; w }
+    let w = make()
+    let _ = w.strike(vec3(0.02, 0.25, 0.24), HERE, 90.0)
+    for _ in 0..400u32 { w.step() }
+    assert w.things[1].fell && w.whole(1)
+    let text = saved(w)
+    let .Some(s) = read_save(std.bytes.of_str(text), 1) else { assert false ; return }
+    let v = make()
+    assert v.load(s, "wreck") && v.things[1].fell
+    assert saved(v) == text
+}
+test "many things of one kind share how they break, and each breaks by itself" {
+    let w = wreck(100)
+    let pots = w.kind(pot(), .File(3))
+    let (a, b) = (w.stand(pots, Vec3 {}, Turn {}, .Floor), w.stand(pots, vec3(2.0, 0.0, 0.0), Turn {}, .Floor))
+    assert w.kinds.len() == 1
+    let _ = w.strike(vec3(0.02, 0.2, 0.015), HERE, 60.0)
+    assert !w.whole(a) && w.whole(b)
+}
+test "a kind can be drawn with shapes of the game's own: the whole one, then its pieces" {
+    let w = wreck(100)
+    let k = w.kind(pot(), .Own(5))
+    let _ = w.stand(k, Vec3 {}, Turn {}, .Floor)
+    let p = Picture.new()
+    p.wreck(w)
+    assert p.things.len() == 1 && p.things[0].shape == .Own(5) && !p.broken
+    let _ = w.strike(vec3(0.02, 0.2, 0.015), HERE, 60.0)
+    let q = Picture.new()
+    q.wreck(w)
+    assert q.things.len() == 20 && q.things[0].shape == .Own(6) && q.things[19].shape == .Own(25)
+}
+test "when room runs out, what lies still goes before what flies" {
+    let w = wreck(20)
+    let old = put(mut w, pot(), Vec3 {}, Turn {}, .Floor)
+    let fresh = put(mut w, pot(), vec3(3.0, 1.0, 0.0), Turn {}, .Floor)
+    let _ = w.strike(vec3(0.02, 0.2, 0.015), HERE, 70.0)
+    for _ in 0..400u32 { w.step() }
+    let _ = w.strike(vec3(3.02, 1.2, 0.015), HERE, 70.0)
+    let _ = old
+    for q in w.things[fresh].shards { assert !q.gone }
+}
+test "a blow on a loose piece goes on into what stands behind it" {
+    let w = wreck(100)
+    let t = put(mut w, pot(), Vec3 {}, Turn {}, .Floor)
+    let at = vec3(0.02, 0.2, 0.015)
+    // lightly, until the piece under the hammer hangs on nothing any more, though it still stands where it was
+    for _ in 0..40u32 { if w.pieces(t) == 0 || w.group_of(t, w.nearest(t, at).to_u32()).len() > 1 { let _ = w.strike(at, HERE, 1.5) } }
+    assert w.group_of(t, w.nearest(t, at).to_u32()).len() == 1
+    let closed: fn(Wreck) -> u32 = { (w: Wreck) -> u32 => let n: u32 = 0 ; for j in w.things[0].joints { if !j.open { n += 1 } } ; n }
+    let before = closed(w)
+    assert before > 0
+    let _ = w.strike(at, HERE, 60.0)
+    assert closed(w) < before
+}
+/// The rock again, each piece with its real corners: eight of its box drawn in, so that it is a blunt diamond.
+priv fn blunt_rock() -> Bits {
+    let b = rock()
+    for q in mut b.bits {
+        q.kg *= 0.6
+        for k in 0..WRECK_CORNERS {
+            let n = k % 14
+            let c = if n < 8 { vec3(if n & 1 == 0 { -0.7 } else { 0.7 }, if n & 2 == 0 { -0.7 } else { 0.7 }, if n & 4 == 0 { -0.7 } else { 0.7 }) } else { let s = if n % 2 == 0 { -1.0f32 } else { 1.0f32 } ; match (n - 8) / 2 { 0 => vec3(s, 0.0, 0.0), 1 => vec3(0.0, s, 0.0), _ => vec3(0.0, 0.0, s) } }
+            b.corners.push(q.mid.plus(vec3(c.x * q.half.x, c.y * q.half.y, c.z * q.half.z)))
+        }
+    }
+    b
+}
+test "pieces lie on their real corners, after loading too" {
+    let w = wreck(100)
+    let t = put(mut w, blunt_rock(), Vec3 {}, Turn {}, .Floor)
+    let _ = w.strike(vec3(0.02, 0.5, 0.01), vec3(0.0, -1.0, 0.0), 70.0)
+    for _ in 0..20u32 { w.step() }
+    assert !w.whole(t) && w.heap.awake() > 0
+    let sums: Vec<u64> = []
+    for _ in 0..2u32 {
+        let v = wreck(100)
+        let _ = put(mut v, blunt_rock(), Vec3 {}, Turn {}, .Floor)
+        let .Some(s) = read_save(std.bytes.of_str(saved(w)), 1) else { assert false ; return }
+        assert v.load(s, "wreck")
+        for _ in 0..600u32 { v.step() }
+        assert v.heap.awake() == 0
+        let down: u32 = 0
+        for k in 0..v.heap.parts.len().to_u32() {
+            if !v.heap.parts[k].on { continue }
+            assert v.heap.parts[k].tips >= WRECK_CORNERS
+            let low = v.heap.lowest(k)
+            assert low > -0.0045
+            if low < 0.002 { down += 1 }
+        }
+        assert down >= 2
+        sums.push(wreck_sum(v))
+    }
+    assert sums[0] == sums[1]
+}
+test "pieces that still sit together are drawn in one place, to the last digit" {
+    let w = wreck(100)
+    let k = w.kind(rock(), .Own(5))
+    let t = w.stand(k, Vec3 {}, turn_about(UP, 0.7), .Floor)
+    let _ = w.strike(vec3(0.02, 0.5, 0.01), vec3(0.1, -1.0, 0.0), 60.0)
+    for _ in 0..12u32 { w.step() }
+    let p = Picture.new()
+    // halfway between two steps, where each piece would go its own straight way
+    p.between = 0.5
+    p.wreck(w)
+    let n: u64 = 0
+    let (pairs, apart) = (0u32, 0u32)
+    for a in 0..w.things[t].shards.len() {
+        for b in 0..a {
+            if w.heap.parts[w.things[t].shards[a].part].body == w.heap.parts[w.things[t].shards[b].part].body { pairs += 1 ; assert p.things[a].at == p.things[b].at && p.things[a].turn == p.things[b].turn } else { apart += 1 }
+        }
+        n += 1
+    }
+    assert n == p.things.len() && pairs > 0 && apart > 0
+}

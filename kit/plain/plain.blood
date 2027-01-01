@@ -128,6 +128,10 @@ struct Painter {
     mesh_sent: Vec<u32> = []
     /// The meshes of each model, once its file has come: one for all that has no pictures, and one for each material with some.
     models: Vec<Vec<u32>>
+    /// The meshes of each part of each model (parts.blood). Empty in a game without `breaks`.
+    parts: Vec<Vec<Vec<u32>>> = []
+    /// Where a mesh lies: in which mesh's buffers, and from which index on.
+    homes: Vec<(u32, u32)> = []
     /// What each model shines by itself.
     shines: Vec<Vec<Shine>>
     /// The corners of a box round each mesh.
@@ -362,13 +366,20 @@ fn Painter.surface_group(mut p: Painter, id: u32, pictures: [u32; 4]) {
     p.out.group(id, SURFACE_LAYOUT, [(.Texture, pictures[0]), (.Texture, pictures[1]), (.Texture, pictures[2]), (.Texture, pictures[3]), (.Sampler, REPEAT)])
 }
 /// Gives it to the card and says which one it is.
-priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
+fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     let n = p.counts.len().to_u32()
-    p.counts.push(0)
+    p.enters(n, 0, 0, [])
+    p.upload_mesh(n, corners, indices)
+    n
+}
+/// A line in every list that has one for each mesh.
+fn Painter.enters(mut p: Painter, home: u32, first: u32, many: u32, corners: [u8]) {
+    p.homes.push((home, first))
+    p.counts.push(many)
     p.vertex_caps.push(0)
     p.index_caps.push(0)
-    p.boxes.push((kit.Vec3 {}, kit.Vec3 {}))
-    p.blows.push(false)
+    p.boxes.push(box_round(corners))
+    p.blows.push(has_marks(corners))
     p.sets_of.push(.None)
     p.glassy.push(false)
     p.both.push(false)
@@ -376,8 +387,6 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     p.stuffs.push(0)
     p.leafy.push(false)
     p.forms.push(.None)
-    p.upload_mesh(n, corners, indices)
-    n
 }
 
 priv fn mesh_buffer(mut out: render.Commands, id: u32, uses: u32, cap: u64, bytes: [u8]) -> u64 {
@@ -568,10 +577,11 @@ fn Painter.mesh_count(p: Painter, s: kit.Shape) -> u64 {
         .Box => 1, .Ball => 1, .Cylinder => 1, .Plane => 1
         .Own(n) => if n < p.own { 1 } else { 0 }
         .Model(n) => if n.to_u64() < p.models.len() { p.models[n.to_u64()].len() } else { 0 }
+        .Part(n, k) => if n.to_u64() < p.parts.len() && k.to_u64() < p.parts[n.to_u64()].len() { p.parts[n.to_u64()][k.to_u64()].len() } else { 0 }
     }
 }
 fn Painter.mesh_at(p: Painter, s: kit.Shape, k: u64) -> u32 {
-    match s { .Box => 0, .Ball => 1, .Cylinder => 2, .Plane => 3, .Own(n) => BUILT_IN + n, .Model(n) => p.models[n.to_u64()][k] }
+    match s { .Box => 0, .Ball => 1, .Cylinder => 2, .Plane => 3, .Own(n) => BUILT_IN + n, .Model(n) => p.models[n.to_u64()][k], .Part(n, part) => p.parts[n.to_u64()][part.to_u64()][k] }
 }
 
 /// The model with this number has come. Its pictures become jobs; until they are done it shows its plain colours.
@@ -1141,9 +1151,10 @@ fn Painter.draw_thing(mut p: Painter, d: Draw, pass: u32, last: u32) -> u32 {
     pipeline
 }
 fn Painter.mesh_draw(mut p: Painter, mesh: u32, count: u32, first: u32) {
-    p.out.vertices(0, MESHES + mesh * 2, 0)
-    p.out.indices(MESHES + mesh * 2 + 1, 0)
-    p.out.draw_indexed(p.counts[mesh.to_u64()], count, 0, 0, first)
+    let (home, from) = p.homes[mesh.to_u64()]
+    p.out.vertices(0, MESHES + home * 2, 0)
+    p.out.indices(MESHES + home * 2 + 1, 0)
+    p.out.draw_indexed(p.counts[mesh.to_u64()], count, from, 0, first)
 }
 /// Hands over the sprites, smoke first and from far to near. How many of it there are, and how many that shine.
 priv fn Painter.sprites(mut p: Painter, picture: kit.Picture) -> (u32, u32) {
