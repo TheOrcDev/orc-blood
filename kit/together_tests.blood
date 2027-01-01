@@ -1,0 +1,80 @@
+namespace kit
+
+priv fn at(now: u32, before: u32) -> Input { Input { now: Moves { held: now }, before } }
+
+test "together: first A, ten steps later B fires once on B" {
+    let t = together([0u32, 1])
+    let a = at(1, 0)
+    assert !t.held(a) && !t.pressed(a) && !t.let_go(a)
+    let still = at(1, 1)
+    for _ in 0..9u32 { assert !t.held(still) && !t.pressed(still) }
+    let last = at(3, 1)
+    assert t.held(last) && t.pressed(last) && !t.let_go(last)
+    assert t.held(at(3, 3)) && !t.pressed(at(3, 3))
+}
+
+test "together: both in one step fires once" {
+    let t = together([0u32, 1])
+    let down = at(3, 0)
+    assert t.held(down) && t.pressed(down) && !t.let_go(down)
+    assert t.held(at(3, 3)) && !t.pressed(at(3, 3))
+}
+
+test "together: A let go and pressed again while B stays down fires again" {
+    let t = together([0u32, 1])
+    assert t.pressed(at(3, 0))
+    assert t.held(at(3, 3)) && !t.pressed(at(3, 3))
+    let a_up = at(2, 3)
+    assert !t.held(a_up) && t.let_go(a_up)
+    let a_again = at(3, 2)
+    assert t.held(a_again) && t.pressed(a_again)
+}
+
+test "together: no action at all never fires" {
+    let t = together([])
+    assert !t.held(Input {}) && !t.pressed(Input {}) && !t.let_go(Input {})
+    assert !t.held(at(1, 0)) && !t.pressed(at(1, 0)) && !t.let_go(at(0, 1))
+}
+
+test "together: an action from 32 on never fires" {
+    let t = together([0u32, 32])
+    assert !t.held(at(1, 0)) && !t.pressed(at(1, 0)) && !t.let_go(at(0, 1))
+    let none = together([99u32])
+    assert !none.held(at(1u32 << 31, 0)) && !none.pressed(at(1u32 << 31, 0))
+    let only = together([0u32])
+    assert only.pressed(at(1, 0))
+}
+
+test "together: the same action twice counts once" {
+    let t = together([0u32, 0])
+    assert t.pressed(at(1, 0)) && t.held(at(1, 1)) && t.let_go(at(0, 1))
+    assert !t.pressed(at(1, 1)) && !t.held(at(2, 0))
+}
+
+test "together: one action is the same as Input.pressed" {
+    let t = together([2u32])
+    for (now, before) in [(0u32, 0u32), (4, 0), (4, 4), (0, 4), (5, 1)] {
+        let i = at(now, before)
+        assert t.held(i) == i.holds(2)
+        assert t.pressed(i) == i.pressed(2)
+        assert t.let_go(i) == i.let_go(2)
+    }
+}
+
+test "together: all 16 ways two actions can be held before and now" {
+    let t = together([0u32, 1])
+    // bit 0 A before, bit 1 A now, bit 2 B before, bit 3 B now
+    let held_want = [false, false, false, false, false, false, false, false, false, false, true, true, false, false, true, true]
+    let pressed_want = [false, false, false, false, false, false, false, false, false, false, true, true, false, false, true, false]
+    let let_go_want = [false, false, false, false, false, true, false, true, false, false, false, false, false, true, false, false]
+    for n in 0..16u32 {
+        let a_before = n & 1
+        let a_now = (n >> 1) & 1
+        let b_before = (n >> 2) & 1
+        let b_now = (n >> 3) & 1
+        let i = at(a_now | (b_now << 1), a_before | (b_before << 1))
+        assert t.held(i) == held_want[n]
+        assert t.pressed(i) == pressed_want[n]
+        assert t.let_go(i) == let_go_want[n]
+    }
+}
