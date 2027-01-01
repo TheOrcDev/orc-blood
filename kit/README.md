@@ -66,6 +66,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
+| `key_repeat.blood` | Hold a key to go on through a list | `kit.key_repeat()`, `let across = g.side.step(i.axis(LEFT, RIGHT).to_i32())` then `g.bag.step_cursor(6, across, 0)`. One `KeyRepeat` for across and one for down. |
 | `prompt.blood` | Ordered action sequences and timed press or mash-or-hold prompts | `kit.combo([UP, DOWN], 30)`, `kit.press_prompt(USE, 90, false)`, `kit.struggle(USE, 180, 0.14, 0.25, true)`, `combo.step(i)`, `grab.step(i)`, `grab.time_left()` |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
