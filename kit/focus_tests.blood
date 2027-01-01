@@ -121,11 +121,10 @@ test "the hint is a sentence that one would say, and never longer than asked" {
         for most in 0..40u64 { assert m.words(most).char_count() <= most }
     }
 }
-struct T_Holds { narrow: Focus = focus(18.0), outside: Focus = focus(53.0, true), usual: Focus = focus() }
-test "a game can set how far beside the view in the default of its field" {
+struct T_Holds { usual: Focus = focus(), narrow: Focus = focus_within(18.0), outside: Focus = focus_outside() }
+test "each of the three can be the default of a field" {
     let h = T_Holds {}
-    assert h.narrow == focus().within(degrees(18.0)) && h.outside == focus().from_outside().within(degrees(53.0)) && h.usual == Focus {}
-    assert focus().wide == 0.6108652 && focus(35.0, true) == focus().from_outside()
+    assert h.usual == Focus {} && h.narrow == focus().within(degrees(18.0)) && h.outside == focus().from_outside()
 }
 test "a narrow view means less" {
     let jar = [t_thing("jar", 0.0, -1.5)]

@@ -17,7 +17,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `kit.focus(18.0)` says in degrees how far beside the middle of the view a thing may be, and `kit.focus(35.0, true)` is for a hero who is seen from outside. It may stand as the default of a field, where `kit.focus().within(..)` doesn't compile. `kit.focus()` stays as it was.
+- `kit.focus_within(18.0)` means only what lies at most 18 degrees beside the middle of the view, and `kit.focus_outside()` is for a hero who is seen from outside. Both can be the default of a field, `focus: kit.Focus = kit.focus_within(18.0)`, where the chain `kit.focus().within(..)` doesn't compile. `kit.focus()` stays as it was.
 - `orc make` makes a figure out of drawings, for figures seen from a distance, not for close-ups: pictures of one character from eight sides in `models/looks/NAME/` and one line in `models/NAME.blood`, `pub fn orc() -> carve.Drawn`. It cuts out the body, lays the drawings on as paint, sets in hands, finds the joints and gives it its walk (`engine/docs/models.md`, "A figure out of drawings"). The way was learned from Bloodlathe (MIT).
 - `orc help` knows looks by the names that people give them: `orc help god rays`, `orc help wet asphalt` or `orc help patina` says what that is called here, which part of the guide to read, and what the engine doesn't have. The whole list stands in `engine/docs/looks.md`, "What it is called here".
 - `kit.decibels(db)` is the loudness for so many decibels: 0 as it was made, -6 about half the swing, -80 and below silence. `loud: kit.decibels(-12.0)`.

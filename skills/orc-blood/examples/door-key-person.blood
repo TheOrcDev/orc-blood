@@ -26,7 +26,7 @@ pub struct Play {
     door: kit.HingeDoor
     osk: kit.Talk
     /// What is meant lies no further to the side than a phone held upright shows, in degrees.
-    focus: kit.Focus = kit.focus(18.0)
+    focus: kit.Focus = kit.focus_within(18.0)
     lifted: bool = false
     has_key: bool = false
     note: str = "There has to be a way down to the wine."
