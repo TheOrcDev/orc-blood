@@ -128,6 +128,58 @@ test "a tap on glass only cracks it; harder, and the frame keeps what it holds, 
     let _ = w.strike(vec3(0.45, 0.9, 0.0), HERE, 25.0)
     assert hangs(w) < later
 }
+test "what the frame can't hold slips first, seen and heard, and then falls, one at a time" {
+    let w = wreck(100)
+    let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 18.0)
+    let many = w.things[t].drops.len()
+    assert many > 1
+    let hung = [w.heap.parts[s.part].mid for s in w.things[t].shards]
+    let heard: u32 = 0
+    for _ in 0..240u32 {
+        let before = [w.heap.moves(s.part) for s in w.things[t].shards]
+        w.step()
+        for e in w.news { if e.what == .Crack { heard += 1 } }
+        let fell: u32 = 0
+        for q in 0..before.len() {
+            let part = w.things[t].shards[q].part
+            if w.things[t].shards[q].gone || before[q] || !w.heap.moves(part) { continue }
+            fell += 1
+            // it had slipped, and now it tips
+            assert hung[q].minus(w.heap.parts[part].mid).length() > 0.008
+            assert w.heap.spin(w.heap.parts[part].body).length() > 0.8
+        }
+        assert fell <= 1
+    }
+    assert w.things[t].drops.is_empty() && heard >= many.to_u32()
+}
+test "a slipped shard is drawn where it slipped to, and its neighbours stay where they were" {
+    let w = wreck(100)
+    let k = w.kind(window(), .Own(5))
+    let t = w.stand(k, Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 18.0)
+    let (slipped, sits) = (0u32, 0u32)
+    for _ in 0..40u32 {
+        w.step()
+        let p = Picture.new()
+        p.wreck(w)
+        for s in p.things {
+            let .Own(shape) = s.shape else { continue }
+            let q = shape - 6
+            if w.things[t].shards[q].gone || w.heap.moves(w.things[t].shards[q].part) { continue }
+            if w.slipping(t, q) { slipped += 1 ; assert s.at.length() > 0.005 } else { sits += 1 ; assert s.at.length() < 0.00001 }
+        }
+    }
+    assert slipped >= 10 && sits > 100
+}
+test "a shard that gets loose tips out of the pane at once" {
+    let w = wreck(100)
+    let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 18.0)
+    let loose: u32 = 0
+    for s in w.things[t].shards { if !s.gone && w.heap.moves(s.part) { loose += 1 ; assert w.heap.spin(w.heap.parts[s.part].body).length() > 0.8 } }
+    assert loose >= 4
+}
 test "all rests in the end, nothing under the floor, and few things are told in a step" {
     let w = wreck(200)
     for k in 0..5u32 { let _ = put(mut w, made(k), vec3(k.to_f32() * 1.5, if k == 1 { 0.0 } else { 0.6 }, 0.0), Turn {}, .Floor) }
@@ -221,6 +273,18 @@ test "what flies flies on after loading, and the same way each time" {
     let .Some(v) = loaded(text) else { assert false ; return }
     assert v.heap.awake() == w.heap.awake() && saved(v) == text
     assert run(text) != 0 && run(text) == run(text)
+}
+test "a shard that slipped in its frame falls after loading as it would have without" {
+    let w = four_struck(12)
+    let slipped: fn(Wreck) -> Vec<u32> = { (w: Wreck) -> Vec<u32> => [q for q in 0..w.things[3].shards.len().to_u32() if w.slipping(3, q)] }
+    let hangs: fn(Wreck) -> Vec<bool> = { (w: Wreck) -> Vec<bool> => [!w.heap.moves(s.part) for s in w.things[3].shards] }
+    assert slipped(w).len() == 1
+    let .Some(v) = loaded(saved(w)) else { assert false ; return }
+    assert slipped(v) == slipped(w) && hangs(v) == hangs(w)
+    let one = slipped(w)[0]
+    // it hangs as long as the other, to the step, and then it falls
+    for _ in 0..16u32 { w.step() ; v.step() ; assert hangs(v)[one] == hangs(w)[one] }
+    assert !hangs(v)[one]
 }
 test "a save goes only into a wreck that is new" {
     let text = saved(four_struck(60))
