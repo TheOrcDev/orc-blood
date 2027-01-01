@@ -212,6 +212,10 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
     await comesUp(page, () => page.locator('#stop').isVisible());
     assert.match(await page.locator('#stop').innerText(), /needs a keyboard/);
     assert.equal(await begun(), false, 'nothing runs meanwhile');
+    // Behind the notice the page still loads. Nothing of that shines through and crosses its words: it looks the same without it.
+    const notice = await page.screenshot();
+    await page.evaluate(() => { document.querySelector('#loading').style.visibility = 'hidden'; });
+    assert.ok(notice.equals(await page.screenshot()), 'the loading name or its bar is seen through the notice');
     await page.touchscreen.tap(100, 100);
     await comesUp(page, begun);
     assert.equal(await page.locator('#stop').isVisible(), false);
