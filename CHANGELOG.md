@@ -32,6 +32,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc see --left-out --from .. --to ..` looks from outside at what the player's own camera keeps. `orc see --whole` leaves out nothing, for a comparison with `--compare`.
 - `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
 - `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
+- `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
 
 ### Mended
 
