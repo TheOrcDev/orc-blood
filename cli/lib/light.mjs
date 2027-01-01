@@ -10,11 +10,6 @@ export const IN_SUN = { to: 0, light: 4, up: 8, down: 12, toward: 16, far: 20, s
 export const IN_LIGHT = { up: 20, ahead: 24, sun: 28, sunColor: 32, sky: 36, more: 44, tone: 48, nebula: 52, lamps: 68, painted: 348, cones: 428, soft: 492 };
 
 const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
-/** How light a colour of the screen is to the eye, 0 to 100 (the L of Lab). `c`: linear red, green, blue. */
-export function lightness(c) {
-  const y = 0.2126 * clamp(c[0]) + 0.7152 * clamp(c[1]) + 0.0722 * clamp(c[2]);
-  return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
-}
 function tone(c, vivid) {
   const bend = (v, top, bent) => { const over = top - bent, white = 1 - Math.exp(-0.16 * over * over / (over + 4)); return v.map((x) => x * bent / top * (1 - white) + bent * white); };
   const first = Math.max(...c), knee = 0.76, a = first <= knee ? c : bend(c, first, 1 - (1 - knee) * Math.exp((knee - first) / (1 - knee)));
@@ -37,7 +32,7 @@ export function lightOf(reader) {
 }
 
 /** What comes back to the eye from a matt surface: linear, before the exposure. `place` from the eye, `n` its normal, `paint` its colour. `sunny`: how much of the sun and the lamps gets there. */
-export function seenFrom(light, place, n, paint, sunny = 1, lampy = 1, open = 1) {
+function seenFrom(light, place, n, paint, sunny = 1, lampy = 1, open = 1) {
   const { to, up, down, toward, far, side, flat, cool } = light, s = n[0] * flat[0] + n[2] * flat[1], ny = n[1] * n[1], across = Math.max(1 - ny - s * s, 0), face = Math.max(n[0] * to[0] + n[1] * to[1] + n[2] * to[2], 0);
   const given = [0, 0, 0];
   for (const l of light.lamps) {
@@ -67,7 +62,7 @@ function airAt(light, way) {
   return own.map((c, k) => c + (round[i & 15][k] * (1 - m) + round[(i + 1) & 15][k] * m - c) * much);
 }
 /** The same through the air between, as the screen shows it. */
-export function onScreen(light, place, c, edge = 1) {
+function onScreen(light, place, c, edge = 1) {
   const long = Math.hypot(...place), far = long * light.haze;
   let mist = 0;
   if (light.mist > 0) { const rise = Math.abs(place[1]) * light.mistThins, low = Math.exp(Math.min((light.mistAt - Math.min(place[1], 0)) * light.mistThins, 3)); mist = Math.min(light.mist * low * (rise < 0.001 ? 1 : (1 - Math.exp(-rise)) / rise) * long, 20); }
@@ -77,7 +72,7 @@ export function onScreen(light, place, c, edge = 1) {
 
 const CORNER = CORNER_BYTES / 4, LINEAR = Array.from({ length: 256 }, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
 /** What one sees at a point of the picture of names: { place, n, paint, glow }, from the eye, or null where there is nothing. */
-export function surfaceAt(reader, pic, p, near = pic.near[p], one = pic.parts[pic.part[p]], k = pic.from[p]) {
+function surfaceAt(reader, pic, p, near = pic.near[p], one = pic.parts[pic.part[p]], k = pic.from[p]) {
   if (!one || !near) return null;
   const { v } = pic, x = (p % v.wide + 0.5 - v.wide / 2) / v.fx / near, y = (v.high / 2 - (Math.floor(p / v.wide) + 0.5)) / v.fx / near, place = [0, 1, 2].map((i) => v.right[i] * x + v.up[i] * y + v.ahead[i] / near);
   const faces = one.faces ??= new Map();
@@ -101,17 +96,15 @@ export function surfaceAt(reader, pic, p, near = pic.near[p], one = pic.parts[pi
   const off = ((p % v.wide + 0.5) / v.wide - 0.5) ** 2 + ((Math.floor(p / v.wide) + 0.5) / v.high - 0.5) ** 2;
   return { edge: 1 - 0.45 * off, place, n: back ? face.n.map((q) => -q) : face.n, paint: c ? face.paint.map((q, i) => q * LINEAR[c[i]]) : face.paint, glow: g ? face.glow.map((q, i) => q * LINEAR[g[i]]) : face.glow, open: l ? l[0] / 255 : 1 };
 }
-/** How light the picture is there, 0 to 100, as far as its commands say it. */
-export function lightAt(light, s, lampy = 1, sunny = 1) { return lightness(onScreen(light, s.place, seenFrom(light, s.place, s.n, s.paint, sunny, lampy, s.open).map((c, i) => c + s.glow[i]), s.edge)); }
 /** The colour of the screen there, in the eye's own measure (Lab): two colours that are 5 apart can be told from each other. */
-export function labOf(c) {
+function labOf(c) {
   const f = (x) => (x > 0.008856 ? Math.cbrt(x) : 7.787 * x + 16 / 116), x = f((0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047), y = f(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]), z = f((0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883);
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
 const shown = (light, s, sunny) => labOf(onScreen(light, s.place, seenFrom(light, s.place, s.n, s.paint, sunny, 1, s.open).map((c, i) => c + s.glow[i]), s.edge));
 /** At each point of these things what is seen there, and what would be seen without them: [front, behind], in Lab. `behind` is null where there is only the sky. */
 /** The colour of the open sky that way, on the screen: without its clouds and stars. */
-export function skyAt(light, way, edge) {
+function skyAt(light, way, edge) {
   const low = airAt(light, way), k = clamp((way[1] / Math.hypot(...way) - 0.02) / 0.58), high = light.painted ? 0 : k * k * (3 - 2 * k);
   return labOf(onScreen({ ...light, haze: 0, mist: 0 }, way, low.map((c, i) => c + (light.top[i] - c) * high), edge));
 }
@@ -120,8 +113,8 @@ const APART = 5, ALIKE = 2;
 /** So many points of a thing are looked at, and no more. */
 const LOOKS_AT = 160;
 /** For each of these things whether it stands out from what is behind it: 'seen', 'dark' (hardly a point of it does, even with the error that the sums have) or 'unsure' between the two.
- *  Null where the commands don't say what light there is. `raw`: the colours themselves, front and behind, to measure the error. */
-export function standsOut(reader, pic, light, things, nameOf, holesOf, raw = false) {
+ *  Null where the commands don't say what light there is. */
+export function standsOut(reader, pic, light, things, nameOf, holesOf) {
   const asked = things.map((t) => {
     // who is only a box here has no surface that one could look at
     if (!light || t.parts.some((one) => one.draw.mesh && !one.draw.body)) return null;
@@ -138,28 +131,12 @@ export function standsOut(reader, pic, light, things, nameOf, holesOf, raw = fal
     const count = (sunny) => { const far = pairs(sunny).map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])), many = (least) => far.filter((d) => d >= least).length / both.length * points; return [many(APART), many(ALIKE)]; };
     // where it is plain in the sun and in the shade, nobody has to know which of them it is
     const least = Math.min(count(() => 1)[0], count(() => 0)[0]);
-    return { pairs, count, points: t.points, at: [least, least], sure: !raw && least >= 2 * ENOUGH, places: both.flat().filter(Boolean) };
+    return { count, points: t.points, at: [least, least], sure: least >= 2 * ENOUGH, places: both.flat().filter(Boolean) };
   });
   const open = asked.filter((x) => x && !x.sure), lit = open.length ? sunAt(reader, light, open.flatMap((x) => x.places), nameOf, holesOf) : [];
   let from = 0;
-  for (const x of open) { const at = from; from += x.places.length; const sunny = (i) => lit[at + i] ?? 0; if (raw) x.all = x.pairs(sunny).map(([a, b]) => [...a, ...b]); else x.at = x.count(sunny); }
-  if (raw) return asked;
+  for (const x of open) { const at = from; from += x.places.length; const sunny = (i) => lit[at + i] ?? 0; x.at = x.count(sunny); }
   return asked.map((x) => x && (x.at[0] >= Math.min(ENOUGH, x.points * 0.6) ? 'seen' : x.at[1] < Math.min(HARDLY, x.points * 0.4) ? 'dark' : 'unsure'));
-}
-/** So many points of the picture of names have to stand out for a thing to be made out: 640 on a screen of 1280 x 720. */
-const ENOUGH = 40, HARDLY = 25;
-export function against(reader, pic, light, ks, sunny = 1, sun = null) {
-  const all = [], both = [];
-  for (let p = 0; p < pic.who.length; p++) {
-    if (!ks.has(pic.who[p])) continue;
-    const a = surfaceAt(reader, pic, p), b = surfaceAt(reader, pic, p, pic.back.near[p], pic.parts[pic.back.part[p]], pic.back.from[p]);
-    if (a) both.push([a, b]);
-  }
-  // `sun` works out how much of it reaches each place; what it can't say is taken as `sunny`
-  const lit = sun?.(both.flat().filter(Boolean)) ?? [];
-  let i = 0;
-  for (const [a, b] of both) all.push([shown(light, a, lit[i++] ?? sunny), b && shown(light, b, lit[i++] ?? sunny)]);
-  return all;
 }
 
 // The sun's shade is worked out as the card does it, from what the game draws into the sun's maps, but only round the points that are asked for.
