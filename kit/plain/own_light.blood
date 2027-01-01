@@ -28,7 +28,9 @@ fn Painter.shader(mut p: Painter, id: u32, text: str) {
     let painted = p.own_light.first != again
     // the page reads this line (cli/web/host.js): made beside the game, and until then drawn with the pipeline whose number is so far from its own
     let beside = if !again { "" } else if painted { "// beside: -$OWN_LIGHT\n" } else { "// beside: +$OWN_LIGHT\n" }
-    let whole = "$beside$text${p.spots}${p.soft}"
+    // what the lamps of a thing call. A mark has light in it and no lamps, and the soft shadows read maps that it doesn't have
+    let more = if text.contains("fn lamp_shadow(") { "${p.spots}${p.soft}" } else { "" }
+    let whole = "$beside$text$more"
     if painted { p.out.shader(OWN_LIGHT + id, whole.replace(USUAL, "const BRUSH = true;")) } else { p.out.shader(id, whole) }
 }
 fn Painter.pipeline(mut p: Painter, id: u32, spec: render.Pipeline) {

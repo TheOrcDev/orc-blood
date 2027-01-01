@@ -105,3 +105,27 @@ test "a mark works out its light only where it shows, and as the ground below it
         assert DECAL_WGSL.contains(line) && THING_WGSL.contains(line)
     }
 }
+test "only a shader with lamps gets what lamps call, in both lights, and a mark's has none" {
+    let p = Painter.new(1)
+    p.soft = SOFT_WGSL.clone()
+    p.prepare([])
+    let q = a_picture()
+    q.decal(kit.Decal { at: kit.Vec3 {} })
+    p.paint(q, 640, 360)
+    q.painted_light = true
+    p.paint(q, 640, 360)
+    let (marks, things): (Vec<u32>, Vec<u32>) = ([], [])
+    for c in read(p.out.bytes()) {
+        // a shader: its number, how many bytes, and its text
+        if c.code != 8 { continue }
+        let b = std.bytes.Bytes.new()
+        for w in c.words[2..c.words.len()] { b.push_u32_le(w) }
+        let all = b.view_of()
+        let text = as_text(all[0..c.words[1].to_u64()])
+        assert !text.is_empty() && text.contains("fn soft_lamp(") == text.contains("fn lamp_shadow(")
+        if text.contains("fn marked(") { marks.push(c.words[0]) }
+        if text.contains("fn lamp_shadow(") { things.push(c.words[0]) }
+    }
+    for all in [marks, things] { assert all.any { id => id < OWN_LIGHT } && all.any { id => id >= OWN_LIGHT } }
+    assert p.wrong.is_empty()
+}
