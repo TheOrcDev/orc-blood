@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.decibels(db)` is the loudness for so many decibels: 0 as it was made, -6 about half the swing, -80 and below silence. `loud: kit.decibels(-12.0)`.
 - `kit.turn_to_eye(at, camera)` is the turn that shows a thing's front to the camera, top up. `upright` (the usual) turns only about the vertical, like a tree; `false` also leans, like a name plate seen from above. Only for drawing.
 - `Heightfield.flatten` makes the ground level in a box, as high as `at`, and runs out softly at the edge. `hills.flatten(at, 8.0, 6.0, 3.0)`. Rebuild the mesh as for `dent`.
 - `orc model --measure --max-triangles N` fails a file that has more triangles than N. Exactly N passes. A file with bones is not compared. `--json` has `maxTriangles` when the option is given.
@@ -74,9 +75,9 @@ For those who change the engine: whoever changes something that a game notices w
 - `Picture.mirror` reflects the room in a tilted or upright mirror, whole or cracked, in a game that says `fn wall_mirrors() -> bool { true }`.
 - `Thing.refract` bends the view through glass. `Picture.warp` adds a magnifying lens or shimmering hot air. Both are for a game that says `fn refracts() -> bool { true }`.
 - Say `fn soft_shadows() -> bool { true }` in `impl kit.Game`. A lamp with `casts: true` and `size: 0.2` has a radius of 20 cm then, and its shadows soften away from the things that throw them.
+- Say `fn pools() -> bool { true }` in `impl kit.Game` to draw ponds, lava or acid with `Picture.pool` and `kit.Liquid`, see the sea from below with `Sea.below` and cast moving sunlight with `Sea.caustics`.
 - Say `fn pools() -> bool { true }` in `impl kit.Game` to draw ponds, lava or acid with `Picture.pool`, see the sea from below with `Sea.below` and cast moving sunlight with `Sea.caustics`.
 - Say `fn rooms() -> bool { true }` in `impl kit.Game` and set `kit.Reflect.room` to fit a panorama to the walls of a room. Rough reflections follow the light nearby.
-- Say `fn pools() -> bool { true }` in `impl kit.Game` to draw ponds, lava or acid with `Picture.pool` and `kit.Liquid`, see the sea from below with `Sea.below` and cast moving sunlight with `Sea.caustics`.
 
 ### Mended
 
