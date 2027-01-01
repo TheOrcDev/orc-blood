@@ -35,6 +35,8 @@ struct Worn {
     found: Vec<Found> = []
     /// For each thing of the picture its record and one more, 0 for none.
     records: Vec<u32> = []
+    /// How many of the other cameras (views.blood) have a group for it.
+    target_groups: u64 = 0
 }
 /// Where something stands: all that decides what it touches.
 @derive(Copy, Eq)
@@ -243,10 +245,12 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
     }
     for v in tail { head.push(place_number(v)) }
     if head.len() > p.worn.room {
+        for i in 0..p.worn.target_groups { p.out.free(p.targets[i].id + 7) }
+        p.worn.target_groups = 0
         if p.worn.room > 0 { for id in [WEAR_GROUP, WEAR_MIRROR_GROUP, WEAR_RECORDS] { p.out.free(id) } }
         p.worn.room = std.num.max(head.len() * 3 / 2, 256)
         p.out.buffer(WEAR_RECORDS, p.worn.room * 4, render.STORAGE)
-        for (id, frame) in [(WEAR_GROUP, FRAME), (WEAR_MIRROR_GROUP, MIRROR_FRAME)] { p.out.group(id, WEAR_LAYOUT, [(.Uniform, frame), (.Storage, WEAR_RECORDS), (.TextureArray, PATTERNS), (.Sampler, PATTERN_SAMPLER)]) }
+        for (id, frame) in [(WEAR_GROUP, FRAME), (WEAR_MIRROR_GROUP, MIRROR_FRAME)] { p.wear_group(id, frame) }
         p.worn.sent.clear()
     }
     if head != p.worn.sent {
@@ -255,6 +259,12 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
         p.out.write_buffer(WEAR_RECORDS, 0, b.view_of())
         p.worn.sent = head
     }
+}
+fn Painter.wear_group(mut p: Painter, id: u32, frame: u32) { p.out.group(id, WEAR_LAYOUT, [(.Uniform, frame), (.Storage, WEAR_RECORDS), (.TextureArray, PATTERNS), (.Sampler, PATTERN_SAMPLER)]) }
+/// A group for each of the other cameras that has none yet. Before the first pass, and after `Painter.screens`, which makes them.
+fn Painter.wear_views(mut p: Painter) {
+    for i in p.worn.target_groups..p.targets.len() { let id = p.targets[i].id ; p.wear_group(id + 7, id + 3) }
+    p.worn.target_groups = p.targets.len()
 }
 /// Its seed, and above that a number for its size: two walls that nobody gave a seed show other spots, and equal things the same.
 fn pattern_number(t: kit.Thing) -> f32 { (t.seed % 1024 + (steps_of(t.size.x) * 7 + steps_of(t.size.y) * 131 + steps_of(t.size.z) * 977) % 4096 * 1024).to_f32() }
@@ -361,3 +371,23 @@ fn Painter.wear(mut p: Painter, picture: kit.Picture) -> bool {
 }
 /// Glass, cutouts and shapes with pictures of their own stay as they are.
 fn Painter.can_wear(p: Painter, mesh: u64) -> bool { !p.glassy[mesh] && p.cuts[mesh].is_none() && !p.leafy[mesh] && p.sets_of[mesh].is_none() }
+/// `light_things` where some look old, and some may be harmed. What is harmed is drawn by harm alone.
+fn light_worn<G: kit.Game>(mut p: Painter, draws: [Draw], pass: u32, frame: u32, harm: u32) {
+    let wear = if frame == FRAME_GROUP { WEAR_GROUP } else if frame == MIRROR_FRAME_GROUP { WEAR_MIRROR_GROUP } else { frame + 3 }
+    let last = 0u32
+    for d in draws { last = if d.worn { p.draw_worn(d, pass, frame, wear) } else if G.harms() && d.harmed { p.draw_harmed(d, pass == THING_ALONE, frame, harm) } else { p.draw_thing(d, pass, last) } }
+}
+/// The pass for the depth before the light, where old edges have broken away.
+fn Painter.form_worn(mut p: Painter, draws: [Draw]) {
+    let last = 0u32
+    for d in draws { last = if d.worn { p.draw_worn(d, FORM, FRAME_GROUP, WEAR_GROUP) } else { p.draw_thing(d, FORM, last) } }
+}
+/// One draw with the records beside the frame: `wear` is the group that has both. The next one gets the frame alone back.
+fn Painter.draw_worn(mut p: Painter, d: Draw, pass: u32, frame: u32, wear: u32) -> u32 {
+    p.out.use_pipeline(p.lit_by((if p.both[d.mesh.to_u64()] { WORN_BOTH } else { WORN }) + pass))
+    p.out.use_group(0, wear)
+    if pass != FORM { p.out.use_group(2, NO_PICTURES) }
+    p.mesh_draw(d.mesh, d.count, d.first)
+    p.out.use_group(0, frame)
+    0
+}

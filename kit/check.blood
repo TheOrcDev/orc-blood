@@ -31,6 +31,11 @@ priv fn odd_thing(t: Thing) -> str {
     if !(whole(t.turn.x) && whole(t.turn.y) && whole(t.turn.z) && whole(t.turn.w)) { return "has a turn of (${t.turn.x}, ${t.turn.y}, ${t.turn.z}, ${t.turn.w})" }
     if !(whole(t.glow) && whole(t.rough) && whole(t.metal)) { return "has a glow of ${t.glow}, rough ${t.rough} and metal ${t.metal}" }
     if !whole(t.sway) { return "has a sway of ${t.sway}" }
+    if t.harm.shows() {
+        let w = t.harm
+        if !(whole(w.burnt) && whole(w.embers) && whole(w.wet) && whole(w.frost)) { return "has a harm of burnt ${w.burnt}, embers ${w.embers}, wet ${w.wet} and frost ${w.frost}" }
+        if !whole3(w.from) || !whole(w.reach) { return "has a harm that burns from ${say(w.from)} as far as ${w.reach}" }
+    }
     if !whole(t.season) { return "has a season of ${t.season}" }
     ""
 }
@@ -51,6 +56,18 @@ priv fn odd_held(h: Held) -> str {
 }
 priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear)) }
 priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind)) }
+priv fn odd_decal(d: Decal) -> bool {
+    !(whole3(d.at) && whole3(d.size)
+        && whole(d.turn.x) && whole(d.turn.y) && whole(d.turn.z) && whole(d.turn.w) && whole(d.fade))
+}
+
+priv fn valid_screen(s: Screen) -> bool {
+    whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w)
+        && whole(s.wide) && whole(s.high) && whole(s.reach)
+        && whole(s.glow) && whole(s.scanlines)
+        && odd_camera(s.camera).is_empty() && whole(1.0 / (s.camera.lens * 0.5).tan())
+        && (s.wide <= 0.0 || s.high <= 0.0 || (whole(s.wide / s.high) && whole(s.high / s.wide)))
+}
 priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
 priv fn odd_bar(b: WorldBar) -> bool { !(whole3(b.at) && whole(b.wide) && whole(b.high) && whole(b.full)) }
 priv fn odd_label(l: Label) -> bool { !(whole3(l.at) && whole(l.size)) }
@@ -110,6 +127,62 @@ fn Picture.mend_figures(mut p: Picture) -> str {
     why
 }
 
+priv fn odd_mesh(m: Mesh) -> str {
+    if m.corners.len() > 65536 { return "has more than 65536 corners. Split it into smaller shapes." }
+    if m.indices.len() % 3 != 0 { return "needs three indices for each triangle." }
+    for i in m.indices {
+        if i.to_u64() >= m.corners.len() { return "uses corner $i, but has only ${m.corners.len()} corners. Count from zero." }
+    }
+    for c in m.corners { for x in c { if !whole(x) { return "has a bad place or normal. $WHY" } } }
+    for c in m.paints { if !whole3(c) { return "has a bad colour. $WHY" } }
+    for w in m.winds { for x in w { if !whole(x) { return "has a bad wind mark. $WHY" } } }
+    ""
+}
+
+/// The parts that a game has to ask for (`Game.meshes_change`, `decals`, `monitors`, `filters`) are looked through by themselves, so that a game
+/// without them has nothing of it.
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_meshes(mut p: Picture) -> str {
+    let why = ""
+    for update in p.mesh_updates {
+        let odd = odd_mesh(update.mesh)
+        if !odd.is_empty() {
+            complain(mut why, "Picture.update_mesh for shape ${update.index} $odd")
+            break
+        }
+    }
+    if !why.is_empty() { p.mesh_updates.retain { u => odd_mesh(u.mesh).is_empty() } }
+    why
+}
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_screens(mut p: Picture) -> str {
+    let why = ""
+    for i in 0..p.screens.len() {
+        if !valid_screen(p.screens[i]) { complain(mut why, "Screen $i needs a valid camera and finite numbers for its place, turn, size, reach and display.") }
+    }
+    p.screens.retain { s => valid_screen(s) && s.wide > 0.0 && s.high > 0.0 && s.reach > 0.0 }
+    why
+}
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_decals(mut p: Picture) -> str {
+    let why = ""
+    for i in 0..p.decals.len() {
+        if odd_decal(p.decals[i]) {
+            complain(mut why, "Decal $i needs a finite place, turn, size and fade.")
+        }
+    }
+    p.decals.retain { d => !odd_decal(d) }
+    why
+}
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_filter(mut p: Picture) -> str {
+    let why = ""
+    if p.filter is .Some(f) && !(whole(f.vignette) && whole(f.desaturate) && whole(f.tint_mix) && whole(f.night_vision) && whole(f.raindrops)) {
+        complain(mut why, "The picture's `filter` has a strength that is infinite or none at all (NaN). Give each a number from 0 to 1. $WHY")
+        p.filter = .None
+    }
+    why
+}
 /// Leaves out what can't be drawn and keeps the last whole camera. Gives a sentence about the first thing it found, or
 /// nothing.
 pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
@@ -183,6 +256,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     if p.words.is_odd() { complain(mut why, "A text, a box or a bar (or an icon or image) in the picture has a place or a size that is infinite or no number. $WHY") }
     if p.words.has_bad_icon() { complain(mut why, "An icon in the picture has a path that isn't allowed. Use only MLHVCSQTAZ (upper or lower), digits, space, comma, point and minus, at most 1,500 signs.") }
     if p.words.has_bad_image() { complain(mut why, "An image in the picture has a file name that isn't allowed. Use a path below assets/ with only small letters, digits, _, - and /, ending in .webp, .jpg or .png.") }
+    if p.words.has_bad_tap() { complain(mut why, "A `p.words.tap` in the picture is for an action that doesn't exist. Give it the number of one in `about`, counted from 0.") }
     why
 }
 

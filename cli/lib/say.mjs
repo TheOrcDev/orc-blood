@@ -18,6 +18,22 @@ export class Stopped extends Error {
 }
 export const stopped = (what, fix, where) => new Stopped(what, fix, where);
 
+/** Every command asks this before it writes into a game: nothing below the game's folder that is a link is followed. `file` is a path from there or a
+ *  whole one. What lies outside was named by whoever runs orc, and is theirs to choose. */
+export function noLink(game, file) {
+  const real = (at) => { try { return fs.realpathSync.native(at); } catch { return null; } }, whole = path.resolve(game, file), own = real(game);
+  // the game's folder on the way there, by whatever way it was named
+  let top = null;
+  for (let at = whole; ; at = path.dirname(at)) { if (own && real(at) === own) top = at; if (at === path.dirname(at)) break; }
+  if (!top) return;
+  const parts = path.relative(top, whole).split(path.sep).filter(Boolean);
+  for (let k = 1; k <= parts.length; k++) {
+    const it = fs.lstatSync(path.join(top, ...parts.slice(0, k)), { throwIfNoEntry: false }), name = parts.slice(0, k).join('/');
+    if (!it) return;
+    if (it.isSymbolicLink()) throw stopped(`${name} is a link to somewhere else, and orc writes through none`, 'Put the folder or the file itself there, or take the link away.', name);
+  }
+}
+
 /** Makes a folder and looks whether something can be written there, by writing: a sandbox often says yes and then refuses.
  *  An agent mostly works in one that lets it write only into the game's folder, and orc has a folder of its own elsewhere. */
 export function mayWrite(folder) {
@@ -60,22 +76,29 @@ export function me(env = process.env) {
 /** Whoever copies "Run: orc doctor" gets nowhere when no `orc` is installed. In --json it stays the short name. */
 const callable = (fix) => fix?.replace(/: orc (?=[a-z])/g, () => `: ${me()} `);
 
+/** Text for a terminal: a sign that would steer it, from a name or a word of a game, is shown as ?. */
+export const plainly = (text) => text.replaceAll('\r\n', '\n').replace(/[\0-\x08\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, '?');
+/** A name or a word of a game that has to stay on its line. */
+export const inOneLine = (word) => word.replace(/[\0-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, '?');
+/** JSON leaves some of them as they are. */
+const plainJson = (it) => JSON.stringify(it, null, 1).replace(/[\x7f-\x9f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`);
+
 export function print(command, answer, json) {
   const { verdict, lines = [], problems = [], hints = [], unchecked = [], ...more } = answer;
-  if (json) process.stdout.write(`${JSON.stringify({ command, verdict, exit: CODES[verdict], problems, ...(hints.length && { hints }), ...(unchecked.length && { unchecked }), ...more }, null, 1)}\n`);
+  if (json) process.stdout.write(`${plainJson({ command, verdict, exit: CODES[verdict], problems, ...(hints.length && { hints }), ...(unchecked.length && { unchecked }), ...more })}\n`);
   else {
     const out = [...lines];
     for (const p of problems) out.push(`WRONG  ${p.where ? `${p.where}: ` : ''}${p.what}`, `       Do: ${callable(p.fix)}`);
     for (const p of hints) out.push(`LOOK   ${p.where ? `${p.where}: ` : ''}${p.what}`, `       If it isn't meant so: ${callable(p.fix)}`);
     if (unchecked.length) out.push('Not checked:', ...unchecked.map((u) => `  - ${u}`));
     out.push({ pass: 'PASS', fail: `FAIL, ${problems.length === 1 ? '1 problem' : `${problems.length} problems`}`, void: 'DOESN\'T COUNT, nothing was judged' }[verdict]);
-    process.stdout.write(`${out.join('\n')}\n`);
+    process.stdout.write(`${plainly(out.join('\n'))}\n`);
   }
   return CODES[verdict];
 }
 
 /** News while it works, on standard error, so that --json stays clean. */
-export const tell = (line) => process.stderr.write(`${line}\n`);
+export const tell = (line) => process.stderr.write(`${plainly(line)}\n`);
 
 /** Reads `--name value`, `--name=value` and `--name`. `known`: { name: true for a value, false for a switch, 'many' for a list of values }. */
 export function options(argv, known) {

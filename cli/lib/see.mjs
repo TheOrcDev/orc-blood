@@ -11,12 +11,13 @@ import { POINTS, areasOf, differences, figureOf, horizonOf, lookOf, lost, matchL
 import { move, removeFile } from './move.mjs';
 import { badLines, loadPlay } from './play.mjs';
 import { build, findGame, onPage, short } from './project.mjs';
-import { options, stopped, tell } from './say.mjs';
+import { noLink, options, stopped, tell } from './say.mjs';
 import { Stage } from './stage.mjs';
+import { byKind, unseenLines } from './unseen.mjs';
 import { webm } from './webm.mjs';
 import { formatMemoryLine, heaviestModels, weighModels } from './weight.mjs';
 
-export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--inspect] [--debug lights,bounds,solids|all] [--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]] [--match TARGET.jpg] [--json]
+export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--inspect] [--debug lights,bounds,solids|all] [--left-out|--whole] [--unseen] [--compare BASELINE.png [--diff-out DIFF.png] [--threshold N]] [--match TARGET.jpg] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
 orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
                                                      a film, 30 pictures a second (.webm), silent unless --sound is given.
@@ -40,6 +41,11 @@ orc see [PLAY] --film [--sound] [--sound-events FILE] [--at TIME] [--for TIME]
                  The target stays where it is: orc never copies, uploads or packs it
   --from, --to   a free camera there that looks there; without them the player's own eyes. It moves only the camera: what draw()
                  leaves out because the player can't see it is missing here, and the player's own hand hangs in the air
+  --left-out     with --from: the free camera looks, and the player's own eyes still decide what is painted. So one sees from outside what
+                 the engine leaves out, and that nothing is missing where the player looks
+  --whole        leaves out nothing, for a comparison: orc see --out a.png, then orc see --whole --compare a.png has to say 0.00%
+  --unseen       counts what went to the graphics card and never became a point of the picture: things and triangles, for the picture and for
+                 the shadows. One picture; it takes from half a minute to some minutes
   --no-words     leaves out what the game writes over its picture
   --level low|medium|high   also with a play; low is the quickest
   --seed N       only without a play, which says its own
@@ -77,7 +83,7 @@ export function cameras({ from = [], to = [], lens = [] }) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, scene: true, 'no-words': false, inspect: false, debug: true, compare: true, 'diff-out': true, threshold: true, match: true });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, sound: false, 'sound-events': true, for: true, seed: true, level: true, scene: true, 'no-words': false, 'left-out': false, whole: false, unseen: false, inspect: false, debug: true, compare: true, 'diff-out': true, threshold: true, match: true });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
@@ -100,6 +106,9 @@ export async function see(argv) {
   if (many && (eyes.length > 1 || moments.length > 1)) throw stopped(`a ${named.film ? 'film' : 'strip'} has one beginning and one camera`, 'Several --at or --from are for single pictures: leave --strip or --film away.');
   if (many && (named.inspect || debugModes)) throw stopped('--inspect and --debug are for single pictures', 'Leave --strip and --film away.');
   const pictures = eyes.length * Math.max(1, moments.length);
+  if (named['left-out'] && named.whole) throw stopped('--left-out and --whole don\'t go together', 'Use one of them.');
+  if (named['left-out'] && !eyes.some(Boolean)) throw stopped('--left-out needs a camera beside the player\'s own', 'For example from above: --left-out --from 0,60,0.1 --to 0,0,0');
+  if (named.unseen && (many || pictures > 1)) throw stopped('--unseen counts one picture at a time', 'Leave --strip, --film and several --at or --from away.');
   if (pictures > 60) throw stopped(`that is ${pictures} pictures`, 'At most 60 in one run.');
   const comparePath = named.compare !== undefined ? path.resolve(named.compare) : null;
   const diffOut = named['diff-out'] !== undefined ? path.resolve(named['diff-out']) : null;
@@ -128,8 +137,8 @@ export async function see(argv) {
     const { bytes, module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium', scene = play?.scene ?? named.scene ?? null;
-    const stage = await Stage.open(game, bytes, { width, height, seed, level, scene, ownEnd: named.film });
-    try { return await look(stage, { game, play, scene, seed, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, inspect: named.inspect, debugModes, comparePath, diffOut, threshold, target, ended }); } finally { await stage.close(); }
+    const stage = await Stage.open(game, bytes, { width, height, seed, level, scene, ownEnd: named.film, prices: !!named.unseen });
+    try { return await look(stage, { game, play, scene, seed, eyes, width, height, level, count, film: named.film, sound: named.sound, soundEvents: named['sound-events'], plain: named['no-words'], moments, long: time('for', named.for), out: named.out, inspect: named.inspect, leaves: named['left-out'] ? 3 : named.whole ? 4 : 0, unseen: !!named.unseen, debugModes, comparePath, diffOut, threshold, target, ended }); } finally { await stage.close(); }
   });
 }
 
@@ -151,7 +160,7 @@ function targetOf(game, named, several) {
   return { file, label, bytes: read.bytes, type: kind.type, packed: inside.startsWith('..') || path.isAbsolute(inside) ? null : `assets/${inside.split(path.sep).join('/')}` };
 }
 
-async function look(stage, { game, play, scene = null, seed = 1, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, target = null, ended }) {
+async function look(stage, { game, play, scene = null, seed = 1, eyes, width, height, level = 'medium', count, film, sound = false, soundEvents = undefined, plain, moments, long, out, inspect = false, leaves = 0, unseen = false, debugModes = null, comparePath = null, diffOut = null, threshold = 0, target = null, ended }) {
   const taken = [], lines = [], empties = [], hints = [], inspectProblems = [], [eye] = eyes, at = moments[0] ?? null;
   const wantInspect = Boolean(inspect || debugModes);
   let last = null, step = 0, over = false, judged = [], cachedKey = null, cachedHeavy = [], missingInspectTold = false, settings = null, figure = null;
@@ -219,9 +228,12 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
   };
   if (!stage.stands) return finish();
   if (play && !await stage.do('start', onPage(play))) return finish();
+  if (leaves && !await stage.do('leaves', leaves)) return finish();
   if (film && (sound || soundEvents) && !await stage.do('listen', true)) return finish();
   if (eyes.length === 1 && eye && !await stage.do('look', ...eye)) return finish();
   const folder = path.join(game, '.orc/see'), file = out ? path.resolve(out) : path.join(folder, film ? 'film.webm' : count ? 'strip.png' : 'picture.png');
+  // the file itself, too, but for a comparison: that has a word of its own for it (compare.mjs)
+  noLink(game, comparePath || target ? path.dirname(file) : file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
 
   /** One picture in words, `last` being how it was drawn. */
@@ -257,6 +269,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
           const wr = target ? writeSafeOutput(to, outPng, [target.file], path.basename(to)) : writeSafeOutput(to, outPng, [comparePath], short(game, to));
           if (wr.error) throw stopped(target ? wr.error.replace(target.file, target.label) : wr.error, `Write the rendered picture to another regular file path with --out so the ${target ? 'target' : 'baseline'} stays untouched.`);
         } else {
+          noLink(game, to);
           fs.writeFileSync(to, outPng);
         }
         // The words are the same for every camera. One whose numbers run on is told once.
@@ -277,6 +290,15 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
         // The game's numbers are the same for every camera.
         tellOf(to, look, undefined, i === eyes.length - 1);
       }
+    }
+    let seenOf = null;
+    if (unseen) {
+      tell('counting what nobody sees');
+      if (!await stage.do('freeze')) return finish();
+      const counted = await stage.do('unseen', {});
+      if (!counted) return finish();
+      seenOf = byKind(counted.passes);
+      lines.push(...unseenLines(seenOf));
     }
     missing();
     let compareInfo = null, matchInfo = null;
@@ -303,6 +325,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
           const passed = cmp.diffFraction <= threshold;
           let diffFile = null;
           if (diffOut && cmp.diffPng) {
+            noLink(game, path.dirname(diffOut));
             const wr = writeSafeOutput(diffOut, cmp.diffPng, [comparePath, file], short(game, diffOut));
             if (wr.error) {
               compareProblems.push({ where: short(game, diffOut), what: wr.error, fix: 'Choose another regular file path for --diff-out.' });
@@ -340,6 +363,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
       const first = known?.first ?? { distance, readable: now };
       delete views[key];      // the view of this run goes to the end, and of the older ones the latest nineteen stay
       try {
+        noLink(game, path.dirname(book));
         fs.mkdirSync(path.dirname(book), { recursive: true });
 // Beside it first and then in its place: so it is never half written, and a link there is replaced and not followed.
         removeFile(`${book}.new`);
@@ -350,14 +374,14 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
       lines.push(...matchLines(matchInfo));
       if (target.packed) hints.push({ where: target.packed, what: 'the target lies in the game\'s assets/, and orc publish packs what lies there', fix: 'Put it outside of the game\'s folder and name it there: orc see --match ../target.jpg' });
     } else if (target) lines.push('match: not compared, for there is nothing to see in the game\'s picture');
-    return finish({ ...(several ? { looks } : looks[0]), width, height, pictures: looks.length, ...(compareInfo && { compare: compareInfo }), ...(matchInfo && { match: matchInfo }), problems: [...empties, ...compareProblems], drawnIn: 'software' });
+    return finish({ ...(several ? { looks } : looks[0]), width, height, pictures: looks.length, ...(seenOf && { unseen: seenOf }), ...(compareInfo && { compare: compareInfo }), ...(matchInfo && { match: matchInfo }), problems: [...empties, ...compareProblems], drawnIn: 'software' });
   } else {
     // How long it is shows only at its end: a play may wait for something. So a strip takes too many and drops some.
     const begin = at ?? 0, most = Math.min(begin + (long ?? Infinity), play ? longest(play) : begin + (long ?? 5 * STEPS));
     const reel = film ? await stage.film({ width, height, rate: STEPS / 2 }) : null, coded = [], all = Math.floor((most - begin) / 2) + 1;
     // The film so far lies there whole at any time: a kill that nobody can hear leaves it, too.
     let kept = 0, saved = 0, halted = false, savedAudio = false, wholeSaved = false;
-    const save = (audio = null) => { fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS, audio })); move(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
+    const save = (audio = null) => { removeFile(`${file}.new`); fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS, audio })); move(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
     const cut = film && new Promise((done) => { ended(() => { if (coded.length) save(); halted = true; done('cut'); }); });
     let whole = most, expected = null;
     if (count && play) {
@@ -366,6 +390,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
       whole = step;
       expected = judged;      // the second time ends before the lines after the last step
       if (!await stage.do('again', onPage(play, scene))) return finish();
+      if (leaves && !await stage.do('leaves', leaves)) return finish();
       if (eye && !await stage.do('look', ...eye)) return finish();
       [step, over] = [0, false];
     }
@@ -417,6 +442,7 @@ async function look(stage, { game, play, scene = null, seed = 1, eyes, width, he
           if (halted) return null;
           if (!rec) return finish();
           const target = path.resolve(soundEvents);
+          noLink(game, target);
           fs.mkdirSync(path.dirname(target), { recursive: true });
           fs.writeFileSync(target, `${JSON.stringify({ begin, end: step, stepRate: STEPS, clipBeginSeconds: round(begin / STEPS), clipDurationSeconds: round(duration), events: rec.events, ...(rec.clipped && { clipped: rec.clipped }) }, null, 2)}\n`);
           eventsFile = short(game, target);
