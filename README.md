@@ -91,7 +91,7 @@ orc open my-game                 # play it in your browser, Ctrl+C ends it
 
 ORC BLOOD comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo. If PowerShell says that running scripts is disabled, write `orc.cmd` instead of `orc`.
 
-`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play with the built-in browser runner (`orc open` or `orc publish`), you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried in a real game. Without WebGPU the page says what to do. When the browser has it and gives no graphics card, as for a moment after a crash, the page asks again and then says what it found; `orc open --window` opens the game in a Chrome window of its own, beside your browser.
+`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play with the built-in browser runner (`orc open` or `orc publish`), you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried in a real game. Without WebGPU the page says what to do. When the browser has it and gives no graphics card, as for a moment after a crash, the page asks again and then says what it found; `orc open --window` opens the game in a Chrome window of its own, beside your browser. It needs Chrome, Edge or Chromium on this computer.
 
 Then start your agent in `my-game` and tell it what the game should become. It finds its rules in `AGENTS.md` there.
 
@@ -103,6 +103,7 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 | `new` | Begins a game from a starter: `space` is Slipstream, `arena` is Sun Court, `talk` is a person to talk to |
 | `check` | Types, files, shaders, sounds, unit tests, named scenes and every kept play (with `--quick`, `--tests`, and screenshot checks). Says what to do about each mistake, and what it did not check |
 | `see` | A picture, a strip of pictures or a film (with optional `--sound`), plus scene inspection (`--inspect`, `--debug`), baseline diffs (`--compare`) and how far its mood is from a picture you like (`--match`), without a window or a graphics card |
+| `sense` | Says in words what the player has before them, and goes on with the player's own keys (`--do`), without a browser |
 | `play` | Plays written input, the same every time, tests saves, and says whether what you expect came true |
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
