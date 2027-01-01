@@ -304,7 +304,7 @@ pub fn Heap.feels(mut h: Heap, part: u32, grip: f32, bounce: f32) {
     h.parts[part].bounce = bounce.clamp(0.0, 1.0)
 }
 /// A piece that is no box: its real corners, from its middle and along its own axes, and how much of its box it fills, 0 to 1. Floors, tables and walls then
-/// carry its corners and not those of the box, so it neither hovers nor sinks in, and falls over where the real one would. Twenty corners are plenty.
+/// carry its corners and not those of the box, so it neither hovers nor sinks in, and falls over where the real one would. Some thirty that stand out most are plenty.
 pub fn Heap.corners(mut h: Heap, part: u32, list: [Vec3], fills: f32) {
     if !h.knows(part) || list.is_empty() { return }
     h.parts[part].tip = h.tips.len().to_u32()
@@ -348,6 +348,30 @@ priv fn Heap.meets(h: Heap, a: u32, b: u32, mut meet: HeapMeet) -> bool {
     q.half = q.half.times(q.full)
     boxes_meet(p, q, mut meet)
 }
+/// The two edges of a box across `u`: where a piece crosses one, its lowest point there, on either side of its middle.
+priv fn Heap.over_edge(h: Heap, q: HeapPart, p: HeapPart, n: Vec3, u: Vec3, v: Vec3, wide: f32, high: f32, deep: f32, near: f32, mut meet: HeapNear) {
+    let mid = p.mid.minus(q.mid).dot(v)
+    for side in [-1.0f32, 1.0] {
+        let low = [near, near]
+        let at = [Vec3 {}, Vec3 {}]
+        let any = [false, false]
+        for i in p.tip..p.tip + p.tips {
+            let a = p.place(h.tips[i]).minus(q.mid)
+            let out = a.dot(u) * side - wide
+            if out <= 0.0 { continue }
+            for k in p.tip..p.tip + p.tips {
+                let b = p.place(h.tips[k]).minus(q.mid)
+                let inside = wide - b.dot(u) * side
+                if inside < 0.0 { continue }
+                let c = a.plus(b.minus(a).times(out / (out + inside)))
+                let (gap, along) = (c.dot(n) - deep, c.dot(v))
+                let s = if along < mid { 0u64 } else { 1u64 }
+                if along.abs() <= high && gap < low[s] { low[s] = gap ; at[s] = c ; any[s] = true }
+            }
+        }
+        for s in 0..2u64 { if any[s] { meet.takes(q.mid.plus(at[s]).minus(n.times(low[s] * 0.5)), low[s]) } }
+    }
+}
 /// The real corners of `p` against the box `q` that stands fast. `sign` is 1 when `q` is the first of the two.
 priv fn Heap.stands_on(h: Heap, q: HeapPart, p: HeapPart, sign: f32, mut meet: HeapMeet) -> bool {
     meet.many = 0
@@ -366,13 +390,22 @@ priv fn Heap.stands_on(h: Heap, q: HeapPart, p: HeapPart, sign: f32, mut meet: H
     let n = q.axis(axis).times(out)
     let (u, v) = (q.axis((axis + 1) % 3), q.axis((axis + 2) % 3))
     let (wide, high, deep) = (along_axis(q.half, (axis + 1) % 3), along_axis(q.half, (axis + 2) % 3), along_axis(q.half, axis))
+    let over = false
+    let all = NOTHING_NEAR
     for i in p.tip..p.tip + p.tips {
         let c = p.place(h.tips[i])
         let r = c.minus(q.mid)
         let gap = r.dot(n) - deep
-        if gap > meet.near || r.dot(u).abs() > wide || r.dot(v).abs() > high { continue }
-        meet.takes(c.minus(n.times(gap * 0.5)), gap)
+        if gap > meet.near { continue }
+        if r.dot(u).abs() > wide || r.dot(v).abs() > high { over = true ; continue }
+        all.takes(c.minus(n.times(gap * 0.5)), gap)
     }
+    // some of it hangs over: then the edge carries it too, where it lies lowest across it
+    if over {
+        h.over_edge(q, p, n, u, v, wide, high, deep, meet.near, mut all)
+        h.over_edge(q, p, n, v, u, high, wide, deep, meet.near, mut all)
+    }
+    all.chosen(mut meet)
     meet.n = n.times(sign)
     if meet.many > 0 { return true }
     // it lies across something narrower than itself: no corner is over it, but its middle is
@@ -384,12 +417,31 @@ priv fn Heap.stands_on(h: Heap, q: HeapPart, p: HeapPart, sign: f32, mut meet: H
 /// A corner of it in the world.
 @inline
 fn HeapPart.place(p: HeapPart, c: Vec3) -> Vec3 { p.mid.plus(p.x.times(c.x)).plus(p.y.times(c.y)).plus(p.z.times(c.z)) }
-/// One more place, and of more than eight the deepest.
-priv fn HeapMeet.takes(mut m: HeapMeet, at: Vec3, gap: f32) {
-    if m.many < 8 { m.at[m.many] = at ; m.gap[m.many] = gap ; m.many += 1 ; return }
-    let (worst, high) = (0u64, -1.0e9f32)
-    for k in 0..8u64 { if m.gap[k] > high { high = m.gap[k] ; worst = k } }
-    if gap < high { m.at[worst] = at ; m.gap[worst] = gap }
+/// All corners of a piece that are near a floor or a table, before eight of them are chosen.
+priv struct HeapNear { at: [Vec3; 40], gap: [f32; 40], many: u64 }
+priv const NOTHING_NEAR: HeapNear = HeapNear { at: [Vec3 { x: 0.0, y: 0.0, z: 0.0 }; 40], gap: [0.0; 40], many: 0 }
+priv fn HeapNear.takes(mut m: HeapNear, at: Vec3, gap: f32) { if m.many < 40 { m.at[m.many] = at ; m.gap[m.many] = gap ; m.many += 1 } }
+/// The deepest, then always the one furthest from those taken. The eight deepest would all lie on one side of a plate that tilts: the other side would
+/// drop in, be lifted out, and it would tremble for ever.
+priv fn HeapNear.chosen(m: HeapNear, mut meet: HeapMeet) {
+    meet.many = 0
+    if m.many == 0 { return }
+    let far = [1.0e9f32; 40]
+    let next: u64 = 0
+    for k in 1..m.many { if m.gap[k] < m.gap[next] { next = k } }
+    while meet.many < 8 {
+        let at = m.at[next]
+        meet.at[meet.many] = at
+        meet.gap[meet.many] = m.gap[next]
+        meet.many += 1
+        let best: f32 = 0.0
+        for k in 0..m.many {
+            far[k] = far[k].min(m.at[k].minus(at).length())
+            // the same corner twice is of no use
+            if far[k] > 0.001 && far[k] + 0.1 - m.gap[k] > best { best = far[k] + 0.1 - m.gap[k] ; next = k }
+        }
+        if best <= 0.0 { return }
+    }
 }
 /// A bent or very thin piece, such as a shard of a pot: it doesn't stand on its edge or its tip as its box would, but falls over and lies.
 pub fn Heap.bends(mut h: Heap, part: u32) { if h.knows(part) { h.parts[part].curved = true } }
@@ -921,7 +973,9 @@ priv fn Heap.on_floor(mut h: Heap, a: u32, floor: f32, mut meet: HeapMeet) {
     meet.n = UP
     meet.many = 0
     if p.tips > 0 {
-        for k in p.tip..p.tip + p.tips { let c = p.place(h.tips[k]) ; if c.y < floor + near { meet.takes(c, c.y - floor) } }
+        let all = NOTHING_NEAR
+        for k in p.tip..p.tip + p.tips { let c = p.place(h.tips[k]) ; if c.y < floor + near { all.takes(c, c.y - floor) } }
+        all.chosen(mut meet)
         if meet.many > 0 { h.touch(HEAP_FLOOR, a, mut meet) }
         return
     }
@@ -980,6 +1034,8 @@ priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
         t.fu = f.dot(t.u)
         t.fn_ = o.fn_
     }
+    // the corners of a shard lie close together: each force of the last step goes to one of them only, or it would count twice and throw the shard about
+    let once = pb.tips > 0 || (!floor && h.parts[a].tips > 0)
     for k in 0..meet.many {
         let own = if floor { pb.way.back().apply(meet.at[k].minus(pb.mid)) } else { h.parts[a].way.back().apply(meet.at[k].minus(mid)) }
         let s = HeapSpot { own, gap: meet.gap[k], ..NO_HEAP_SPOT }
@@ -987,11 +1043,13 @@ priv fn Heap.touch(mut h: Heap, a: u32, b: u32, mut meet: HeapMeet) {
         s.an = meet.at[k]
         if old is .Some(o) {
             let best: f32 = 0.0016
+            let from = o.first + o.many
             for q in o.first..o.first + o.many {
                 let d = h.old_spots[q].own.minus(own)
                 let far = d.dot(d)
-                if far < best { best = far ; s.push = h.old_spots[q].push }
+                if far < best { best = far ; s.push = h.old_spots[q].push ; from = q }
             }
+            if once && from < o.first + o.many { h.old_spots[from].push = 0.0 }
         }
         h.spots.push(s)
     }
@@ -1225,6 +1283,14 @@ priv fn Heap.finish(mut h: Heap) {
         let (x, y) = (h.root_of(a), h.root_of(b))
         if x < y { h.root[y] = x } else { h.root[x] = y }
     }
+    // what lies on the ground on real corners: rocking to and fro it grinds, and loses by it
+    let grinds = [false for _ in 0..n]
+    for t in h.touches {
+        if (t.a == HEAP_FLOOR || t.hard) && h.parts[if t.a == HEAP_FLOOR || h.parts[t.b].tips > 0 { t.b } else { t.a }].tips > 0 {
+            grinds[t.ba] = true
+            grinds[t.bb] = true
+        }
+    }
     // where things fall slowly, slow is slower
     let light = (h.falls / 9.81).clamp(0.05, 1.0)
     for b in 1..n {
@@ -1233,7 +1299,12 @@ priv fn Heap.finish(mut h: Heap) {
         h.go[b].v = h.go[b].v.times(0.9995).at_most(HEAP_MOST_GO)
         // how small it is, 1 as a chip, 0 from a crate on
         let small = if h.fine { (1.0 - (h.bodies[b].heavy.xx + h.bodies[b].heavy.yy + h.bodies[b].heavy.zz).max(0.0).sqrt() / (0.35 * h.bodies[b].mass.sqrt())).clamp(0.0, 1.0) } else { 0.0 }
-        let w = h.go[b].w.times(0.997 - 0.04 * small).at_most(HEAP_MOST_SPIN)
+        // how long it may stay in one place before it is taken to lie: a chip trembles, and a shard on real corners first has to lie down
+        let long = HEAP_LONG.to_f32() * (1.0 - (if grinds[b] { 0.55 } else { 0.85 }) * small)
+        // a stone loses 8 % a step of its last slow swings, and nothing of a fast tumble. A shard loses the more the longer it rocks in one place: at once, and it would stop half-way in falling over
+        let spins = h.go[b].w.length()
+        let rocks = if grinds[b] { 0.08 * (1.0 - small) * (1.0 - spins * 0.5).clamp(0.0, 1.0) + 0.15 * small * (h.bodies[b].slow.to_f32() / long).min(1.0) * (1.0 - spins * 0.125).clamp(0.0, 1.0) } else { 0.0 }
+        let w = h.go[b].w.times(0.997 - 0.04 * small - rocks).at_most(HEAP_MOST_SPIN)
         // no torque: what stays is the momentum of its turning, not the speed. It never gains by it
         let t = h.bodies[b].turn
         let (x, y) = (t.apply(RIGHT), t.apply(UP))
@@ -1248,7 +1319,7 @@ priv fn Heap.finish(mut h: Heap) {
         h.go[b].w = if e1 > e0 && e1 > 0.0 { q.times((e0 / e1).max(0.0).sqrt()) } else { q }
         let (go, spin) = (h.go[b].v.length(), h.go[b].w.length())
         if h.bodies[b].at.minus(h.bodies[b].from).length() > HEAP_ANYWHERE || heap_angle(h.bodies[b].turn, h.bodies[b].from_turn) > HEAP_ROUND * (1.0 + 3.0 * small) { h.bodies[b].from = h.bodies[b].at ; h.bodies[b].from_turn = h.bodies[b].turn ; h.bodies[b].slow = 0 } else { h.bodies[b].slow += 1 }
-        if h.bodies[b].slow.to_f32() > HEAP_LONG.to_f32() * (1.0 - 0.85 * small) || (go < HEAP_REST_GO * light && spin < HEAP_REST_SPIN * light) { h.bodies[b].still += 1 } else { h.bodies[b].still = 0 }
+        if h.bodies[b].slow.to_f32() > long || (go < HEAP_REST_GO * light && spin < HEAP_REST_SPIN * light) { h.bodies[b].still += 1 } else { h.bodies[b].still = 0 }
         if h.bodies[b].still < HEAP_REST_STEPS { let r = h.root_of(b.to_u32()) ; h.calm[r] = false }
     }
     for i in 0..h.parts.len() {

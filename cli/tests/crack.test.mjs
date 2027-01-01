@@ -709,12 +709,15 @@ test('13. A model just below the limit of triangles, every corner its own, is cu
 test('14. The corners that a piece lies on are real ones, and none of it is left out by more than a little', () => {
   const ball = []; for (let i = 0; i < 900; i++) { const y = 1 - (i + 0.5) / 450, r = Math.sqrt(1 - y * y), a = i * 2.4; if (Math.cos(a) * r > 0.4) ball.push([Math.cos(a) * r * 0.3, y * 0.3, Math.sin(a) * r * 0.3]); }
   const kept = cornersOf(ball), high = (l, d) => Math.max(...l.map((p) => p[0] * d[0] + p[1] * d[1] + p[2] * d[2]));
-  assert.equal(kept.length, 20);
+  assert.equal(kept.length, 32);
   for (const p of kept) assert.ok(ball.includes(p));
-  for (let i = 0; i < 200; i++) { const y = 1 - (i + 0.5) / 100, r = Math.sqrt(1 - y * y), d = [Math.cos(i) * r, y, Math.sin(i) * r]; assert.ok(high(ball, d) - high(kept, d) < 0.016, `${d}`); }
-  // and they stand in the rules, twenty for each piece; a flat pane has none
+  // a ball of 60 cm is the worst there is: nowhere flat
+  const gaps = Array.from({ length: 400 }, (_, i) => { const y = 1 - (i + 0.5) / 200, r = Math.sqrt(1 - y * y), d = [Math.cos(i) * r, y, Math.sin(i) * r]; return high(ball, d) - high(kept, d); });
+  assert.ok(Math.max(...gaps) < 0.016, `${Math.max(...gaps)}`);
+  assert.ok(gaps.reduce((a, b) => a + b) / gaps.length < 0.003);
+  // and they stand in the rules, 32 for each piece; a flat pane has none
   const made = cracked(buildGlb({ meshes: [makeBox('box', 0, 0, 0, 0.4, 0.4, 0.4)], nodes: [{ name: 'box', mesh: 0 }] }), { as: 'stone', pieces: 8 }), text = rulesOf('box', made.bits, made.glb);
-  assert.match(text, new RegExp(`BOX_CORNERS: \\[f32; ${made.bits.pieces.length * 60}\\]`));
+  assert.match(text, new RegExp(`BOX_CORNERS: \\[f32; ${made.bits.pieces.length * 96}\\]`));
   const pane = cracked(buildGlb({ meshes: [makeBox('pane', 0, 0, 0, 1.0, 1.2, 0.005)], nodes: [{ name: 'pane', mesh: 0 }] }), { as: 'glass' });
   assert.match(rulesOf('pane', pane.bits, pane.glb), /PANE_SETS, \[\]\)/);
 });

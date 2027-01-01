@@ -14,6 +14,8 @@ export const KINDS = {
   glass: { dense: 2500, pieces: 40, inside: { name: 'glass edge', color: [0.35, 0.62, 0.55], rough: 0.1 } },
 };
 const LIMITS = { triangles: 60000, pieces: 60 };
+// so many real corners of each piece stand in the rules: WRECK_CORNERS in kit/wreck.blood
+const CORNERS = 32;
 const no = (what, fix) => Object.assign(stopped(what, fix), { what });
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a) => Math.hypot(a[0], a[1], a[2]);
@@ -505,13 +507,15 @@ export function strays(game) {
   return out;
 }
 
-/** Twenty real corners of a piece, spread over all of it: what it lies on, where its box would hover or stick in the ground. */
-const AROUND = Array.from({ length: 240 }, (_, i) => { const y = 1 - (i + 0.5) / 120, r = Math.sqrt(1 - y * y), a = i * 2.399963229728653; return [Math.cos(a) * r, y, Math.sin(a) * r]; });
-export function cornersOf(points, many = 20) {
-  // only what stands out some way or other can ever be lain on
-  const out = [...new Set([...[[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], ...AROUND].map((d) => { let best = 0, far = -Infinity; for (let i = 0; i < points.length; i++) { const x = dot(points[i], d); if (x > far) { far = x; best = i; } } return best; }))].map((i) => points[i]);
-  const kept = out.slice(0, 1), near = out.map((p) => len(sub(p, out[0])));
-  while (kept.length < many) { let k = 0; for (let i = 1; i < out.length; i++) if (near[i] > near[k]) k = i; kept.push(out[k]); for (let i = 0; i < out.length; i++) near[i] = Math.min(near[i], len(sub(out[i], out[k]))); }
+/** The real corners of a piece that matter for what it lies on: always the one that stands out furthest beyond those taken already, any way one may turn it. */
+const AROUND = Array.from({ length: 600 }, (_, i) => { const y = 1 - (i + 0.5) / 300, r = Math.sqrt(1 - y * y), a = i * 2.399963229728653; return [Math.cos(a) * r, y, Math.sin(a) * r]; });
+export function cornersOf(points, many = CORNERS) {
+  const far = AROUND.map((d) => { let best = 0, high = -Infinity; for (let i = 0; i < points.length; i++) { const x = dot(points[i], d); if (x > high) { high = x; best = i; } } return { best, high, have: -Infinity }; }), kept = [];
+  for (let next = 0; kept.length < many;) {
+    const p = points[far[next].best];
+    kept.push(p);
+    for (let k = 0; k < far.length; k++) { far[k].have = Math.max(far[k].have, dot(p, AROUND[k])); if (far[k].high - far[k].have > far[next].high - far[next].have) next = k; }
+  }
   return kept;
 }
 

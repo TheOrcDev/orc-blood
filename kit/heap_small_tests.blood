@@ -163,3 +163,36 @@ test "a heavy lump on a small piece doesn't press it into the table, and what ha
     h.corners(e, small(0.15, 0.01, 0.025), 1.0)
     assert h.sunk_in(0, e) < 0.0135
 }
+test "a shard across the edge of a table lies on the edge, and one that is mostly over it falls" {
+    let bar = [vec3(-0.15, -0.01, -0.03), vec3(-0.15, 0.01, -0.03), vec3(-0.15, -0.01, 0.03), vec3(-0.15, 0.01, 0.03), vec3(0.15, -0.01, -0.03), vec3(0.15, 0.01, -0.03), vec3(0.15, -0.01, 0.03), vec3(0.15, 0.01, 0.03)]
+    for (x, stays) in [(0.44f32, true), (0.56f32, false)] {
+        let h = heap(4)
+        h.fine = true
+        let _ = h.add(vec3(0.0, 0.4, 0.0), Turn {}, vec3(1.0, 0.8, 1.0), 2000.0)
+        let p = h.add(vec3(x, 0.815, 0.0), Turn {}, vec3(0.3, 0.02, 0.06), 900.0)
+        h.corners(p, bar, 1.0)
+        let _ = h.free([p])
+        for _ in 0..400u32 { h.step() }
+        assert h.awake() == 0
+        // level on the table, its outer end not lower, or down on the floor
+        if stays { assert h.lowest(p) > 0.80 - 0.003 } else { assert h.lowest(p).abs() < 0.004 }
+    }
+}
+test "a round stone on its real corners rocks to rest within four seconds" {
+    let h = heap(4)
+    h.fine = true
+    // half a ball of 1.6 m: round below, flat above. Without grinding on the ground it rocks for nearly seven
+    let p = h.add(vec3(0.0, 0.8, 0.0), Turn {}, vec3(1.6, 1.6, 1.6), 2400.0)
+    let list: Vec<Vec3> = []
+    for k in 0..32u32 {
+        let y = -(k.to_f32() + 0.5) / 32.0
+        let (r, a) = ((1.0 - y * y).sqrt(), k.to_f32() * 2.4)
+        list.push(vec3(a.cos() * r, y, a.sin() * r).times(0.8))
+    }
+    h.corners(p, list, 0.5)
+    let .Some(b) = h.free([p]) else { assert false ; return }
+    h.push(b, vec3(0.72, 0.8, 0.0), vec3(0.0, -1.2 * h.bodies[b].mass, 0.0))
+    for _ in 0..240u32 { h.step() }
+    assert h.awake() == 0
+    assert h.lowest(p).abs() < 0.004
+}

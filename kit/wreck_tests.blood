@@ -459,3 +459,43 @@ test "a blow on a loose piece goes on into what stands behind it" {
     let _ = w.strike(at, HERE, 60.0)
     assert closed(w) < before
 }
+/// The rock again, each piece with its real corners: eight of its box drawn in, so that it is a blunt diamond.
+priv fn blunt_rock() -> Bits {
+    let b = rock()
+    for q in mut b.bits {
+        q.kg *= 0.6
+        for k in 0..WRECK_CORNERS {
+            let n = k % 14
+            let c = if n < 8 { vec3(if n & 1 == 0 { -0.7 } else { 0.7 }, if n & 2 == 0 { -0.7 } else { 0.7 }, if n & 4 == 0 { -0.7 } else { 0.7 }) } else { let s = if n % 2 == 0 { -1.0f32 } else { 1.0f32 } ; match (n - 8) / 2 { 0 => vec3(s, 0.0, 0.0), 1 => vec3(0.0, s, 0.0), _ => vec3(0.0, 0.0, s) } }
+            b.corners.push(q.mid.plus(vec3(c.x * q.half.x, c.y * q.half.y, c.z * q.half.z)))
+        }
+    }
+    b
+}
+test "pieces lie on their real corners, after loading too" {
+    let w = wreck(100)
+    let t = put(mut w, blunt_rock(), Vec3 {}, Turn {}, .Floor)
+    let _ = w.strike(vec3(0.02, 0.5, 0.01), vec3(0.0, -1.0, 0.0), 70.0)
+    for _ in 0..20u32 { w.step() }
+    assert !w.whole(t) && w.heap.awake() > 0
+    let sums: Vec<u64> = []
+    for _ in 0..2u32 {
+        let v = wreck(100)
+        let _ = put(mut v, blunt_rock(), Vec3 {}, Turn {}, .Floor)
+        let .Some(s) = read_save(std.bytes.of_str(saved(w)), 1) else { assert false ; return }
+        assert v.load(s, "wreck")
+        for _ in 0..600u32 { v.step() }
+        assert v.heap.awake() == 0
+        let down: u32 = 0
+        for k in 0..v.heap.parts.len().to_u32() {
+            if !v.heap.parts[k].on { continue }
+            assert v.heap.parts[k].tips >= WRECK_CORNERS
+            let low = v.heap.lowest(k)
+            assert low > -0.0045
+            if low < 0.002 { down += 1 }
+        }
+        assert down >= 2
+        sums.push(wreck_sum(v))
+    }
+    assert sums[0] == sums[1]
+}

@@ -27,13 +27,13 @@ pub struct BitJoint { pub a: u32, pub b: u32, pub at: Vec3, pub normal: Vec3, pu
 pub struct BitSet { pub at: Vec3, pub bits: (u32, u32), pub joints: (u32, u32) }
 /// What `orc crack` writes into game/NAME_bits.blood.
 pub struct Bits { pub stuff: Brittle, pub grain: Vec3, pub lo: Vec3, pub hi: Vec3, pub bits: Vec<Bit>, pub joints: Vec<BitJoint>, pub sets: Vec<BitSet>,
-    /// Twenty of the real corners of each piece, one piece after the other, from the thing's own origin. None: its boxes do.
+    /// 32 of the real corners of each piece, one piece after the other, from the thing's own origin. None: its boxes do.
     pub corners: Vec<Vec3> = [],
 }
 /// So many real corners has a piece.
-const WRECK_CORNERS: u32 = 20
+const WRECK_CORNERS: u32 = 32
 
-/// Out of rows of plain numbers, as they stand in the file: 12 for a piece, 9 for a joint, 7 for a pattern, 60 for the corners of a piece. `format` is 1; when the rows get more in them,
+/// Out of rows of plain numbers, as they stand in the file: 12 for a piece, 9 for a joint, 7 for a pattern, 96 for the corners of a piece. `format` is 1; when the rows get more in them,
 /// it is another number, and files that were written before go on being read.
 pub fn bits_of(_format: u32, stuff: Brittle, grain: Vec3, lo: Vec3, hi: Vec3, bits: [f32], joints: [f32], sets: [f32], corners: [f32]) -> Bits {
     let b = Bits { stuff, grain, lo, hi, bits: [], joints: [], sets: [] }
