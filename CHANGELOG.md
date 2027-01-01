@@ -12,6 +12,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - On the low and the medium level, an old room that came right after a picture in which nothing was old, such as a saved game loaded from a plain menu, looked new for a few pictures and then aged before the player's eyes for about half a second. Now it stands there old from its first picture, softly at first, and gets sharp within about a second. The same where a game changes from one old place to another. That one picture takes longer; while somebody plays, no picture does more than before. This holds where most things are others than in the picture before and the camera has jumped by more than a metre. Without such a jump, as behind the door of a new room or where the menu is seen from the player's place, it ages as it did. A game has to change nothing.
 - `kit.wreck`: a blow that goes through a loose strip into the board behind it is told where the hammer is. Dust and sound came from the middle of that board, up to half its length away. What breaks stays the same.
+- `kit.SkillTree`: a save in which a player has two nodes of which only one names the other in `excludes` keeps its ranks and points, also one from an older version. Before, `load` threw all of it away. Two that name each other are still refused.
 
 ## 0.13.0 (2027-01-01)
 
