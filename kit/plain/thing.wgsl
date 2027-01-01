@@ -338,8 +338,8 @@ fn light_at(p: Point) -> vec4f {
   // painted light: matt things without relief, and without the grain that nothing but plain paint and single leaves have
   let matt = BRUSH && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5;
   // a picture of its stuff, if there is one, or else a pattern
-  let picture_of = frame.laid[min(kind, 15u)];
-  let is_laid = !painted_on && picture_of.x > 0.0 && kind != BROKEN_STONE;
+  let picture_of = select(frame.laid[min(kind, 15u)], vec4f(0.0), kind == BROKEN_STONE);
+  let is_laid = !painted_on && picture_of.x > 0.0;
   var lean = vec3f(0.0);
   // part: surface patterns =>
   if (is_laid) {
