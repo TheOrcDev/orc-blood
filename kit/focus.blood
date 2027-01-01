@@ -21,11 +21,12 @@ namespace kit
 /// when they are chosen: or the hint would tremble between two.
 priv const FIRM: f32 = 0.0872665      // 5 degrees
 priv const FIRM_FAR: f32 = 0.1
+priv const WIDE: f32 = 0.6108652      // 35 degrees
 
 @derive(Eq, Show)
 pub struct Focus {
     /// So far beside the middle of the view a thing may be, radians. A phone held upright shows only some 18 degrees to each side.
-    pub wide: f32 = 0.6108652
+    pub wide: f32 = WIDE
     /// For a hero who is seen from outside: only the side counts, not up and down.
     pub flat: bool = false
     priv chosen: Option<Meant> = .None
@@ -36,7 +37,10 @@ pub struct Focus {
 }
 /// `beside`: so many degrees beside the middle of the view a thing may be, and `outside` for a hero who is seen from outside. All in one call, so it can
 /// stand as the default of a field: `focus: kit.Focus = kit.focus(18.0)`. A chain such as `kit.focus().within(..)` can't.
-pub fn focus(beside: f32 = 35.0, outside: bool = false) -> Focus { Focus { wide: degrees(beside), flat: outside } }
+pub fn focus(beside: f32 = 35.0, outside: bool = false) -> Focus {
+    // the usual 35 is the number it always was, to the bit: reckoned anew it is another one, and old plays would go another way
+    Focus { wide: if beside == 35.0 { WIDE } else { degrees(beside) }, flat: outside }
+}
 /// Narrower or wider than 35 degrees, in radians: `kit.focus().within(kit.degrees(15.0))`.
 pub fn Focus.within(move f: Focus, wide: f32) -> Focus { f.wide = wide ; f }
 /// For a hero who is seen from outside: see `flat`.

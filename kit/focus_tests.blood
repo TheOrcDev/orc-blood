@@ -125,6 +125,7 @@ struct T_Holds { narrow: Focus = focus(18.0), outside: Focus = focus(53.0, true)
 test "a game can set how far beside the view in the default of its field" {
     let h = T_Holds {}
     assert h.narrow == focus().within(degrees(18.0)) && h.outside == focus().from_outside().within(degrees(53.0)) && h.usual == Focus {}
+    assert focus().wide == 0.6108652 && focus(35.0, true) == focus().from_outside()
 }
 test "a narrow view means less" {
     let jar = [t_thing("jar", 0.0, -1.5)]
