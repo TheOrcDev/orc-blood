@@ -120,6 +120,11 @@ priv fn thing_label(shape: kit.Shape, files: [str]) -> (str, Option<u64>, Option
             if idx < files.len() { ("model", .Some(idx), .Some(files[idx].clone()), "model:${files[idx]}") }
             else { ("model", .Some(idx), .None, "model:$idx") }
         }
+        .Part(n, _) => {
+            let idx = n.to_u64()
+            if idx < files.len() { ("part", .Some(idx), .Some(files[idx].clone()), "model:${files[idx]}") }
+            else { ("part", .Some(idx), .None, "model:$idx") }
+        }
     }
 }
 

@@ -14,9 +14,13 @@ For those who change the engine: whoever changes something that a game notices w
   - `pub impl` and `priv impl` are refused, and so is `pub fn` inside an `impl`. Write `impl` and `fn` alone. `priv impl` stays only where the trait or the type is `priv` itself.
   - `Vec.filled(n, x)` in a function of your own for any type `T` needs to know that `T` can be copied: write `<T: std.Clone>`. With a type that has a name nothing changes.
   - Did you call `blood` yourself in the game's folder? Blood 0.0.29 refuses a folder made for an older one. `orc blood` always takes the right one.
+- An exhaustive match on `kit.Shape` needs a case for `.Part(u32, u32)`, a piece of a model that `p.wreck` draws. The one line to add, last in the `match`: `_ => {}`, or the value that your `match` gives for a shape it doesn't care about.
 
 ### New
 
+- `orc crack NAME --as clay|stone|wood|glass` prepares the pieces of any solid model, and `kit.wreck` breaks it where it is struck: a vase, a pane in its frame, a rock, a door along its grain. Cracks show before anything breaks, pieces fall and come to rest, `news` tells what happened for sound and dust, and saves keep all of it. A game that has such things says `fn breaks() -> bool { true }` in its `impl kit.Game` (`engine/kit/README.md`, "Things that break").
+- `fine` on a `kit.Heap` brings chips, splinters and thin panes to rest. Without it nothing changes.
+- `h.corners` tells a `kit.Heap` the real corners of a piece that is no box. Floors, tables, their edges and walls then carry those: a shard neither hovers nor sinks in, and a round stone rocks to rest.
 - `orc make` makes a figure out of drawings, for figures seen from a distance, not for close-ups: pictures of one character from eight sides in `models/looks/NAME/` and one line in `models/NAME.blood`, `pub fn orc() -> carve.Drawn`. It cuts out the body, lays the drawings on as paint, sets in hands, finds the joints and gives it its walk (`engine/docs/models.md`, "A figure out of drawings"). The way was learned from Bloodlathe (MIT).
 - `orc help` knows looks by the names that people give them: `orc help god rays`, `orc help wet asphalt` or `orc help patina` says what that is called here, which part of the guide to read, and what the engine doesn't have. The whole list stands in `engine/docs/looks.md`, "What it is called here".
 - `kit.decibels(db)` is the loudness for so many decibels: 0 as it was made, -6 about half the swing, -80 and below silence. `loud: kit.decibels(-12.0)`.
@@ -33,6 +37,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.LookFeel` is how a player wants looking around to feel. `let i = i.felt(g.feel)` once at the top of `step` scales and turns the look; everything else in the game sees the same numbers.
 - `kit.Gradient` keeps colours at places from 0 to 1 and gives the right one for any moment. `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, ..])` then `g.fire.at(age)`. Mixes as `Color.mix` does.
 - `orc open --seed N` begins that world in the browser and comes back to it after a change. Nothing of a save is loaded or kept.
+- `kit.BoostPack` gives a walker bursts in the air, for a second jump or a dash, and fills up again at the landing. `kit.Jetpack` lifts as long as the key is held and there is fuel, and hovers with `max_rise: 0.0`. Call `step` right after the hero's.
 - `kit.Pool` keeps places for things that come and go, so an old number is known to be old. `kit.pool(16)` then `p.take()` is a place and which life; `p.has(id)` is false after it was given back, also when that place has a new tenant.
 - A pause that really stops the game: `examples/pause.blood`. P opens a menu. The world's own steps stop, and the key that closed the menu throws nothing until it is let go. The picture holds until the next world step, which accepts a fresh throw.
 - `orc see --compare` takes `--tile-threshold N`: each 64 by 64 square of the picture has to stay at or under N, as well as the whole picture under `--threshold`. Scattered specks still pass; a missing heart does not. Even a single changed pixel shows a nonzero percentage for its square.
@@ -82,6 +87,12 @@ For those who change the engine: whoever changes something that a game notices w
 - Say `fn rooms() -> bool { true }` in `impl kit.Game` and set `kit.Reflect.room` to fit a panorama to the walls of a room. Rough reflections follow the light nearby.
 - `highlight` on a `Thing` or an `Actor` shows its coloured shape behind walls, and `heat` with `Picture.thermal` shows warm bodies in a cold room, both in a game that says `fn highlights() -> bool { true }`.
 - `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once. A hand can follow another held by `reach_on` in either drawing order.
+- `kit.Glider` is a parachute or a wingsuit for a walker: `kit.parachute()`, `kit.wingsuit()`. It trades height for the way ahead and speed for height, lands on solids, meshes and hills, and never gains more than it gives. Its `step` takes the place of the hero's while it is open.
+- `kit.Drone` is a small flying eye for scouting: `kit.drone(at)`. It goes every way, slides along walls, stays within `max_range` of its `origin`, and `camera` is what it sees.
+- `kit.Swim` lets a walker wade, swim, dive and climb out, and `kit.Fluid` says where water, a stream or a bog is. `if !g.swim.step(mut g.hero, want, i.axis(DIVE, JUMP), [g.lake], g.level) { g.hero.step(..) }`. `underwater` goes with `kit.Breath`, `splashed` with a sound.
+- `kit.Mount` is a gun on its stand or the upper body of a walking machine. `kit.mount(at, yaw, arc, lowest, highest)`, then `gun.step(look_x, look_y)`, `gun.aim_ray(0.9)` and `gun.kick(0.025, 0.008)`. An arc of 0 turns all the way round, `follow_base` carries it along, `step_to` aims by itself.
+- `kit.Boat` floats, drives, drifts with the water and slides along rocks and banks. `kit.boat(at, yaw, radius)`, then `raft.step(throttle, steer, water_level, current, rocks)` every step. It gives how hard it ran into something.
+- Empty hands of a two-legged figure come a little after the forearm in a walk, a run and an act, once its model is made again. A hand that holds, is placed or is turned stays as it was. Does your game put a weapon in a hand that `carve` doesn't know of? `.Turn("arm.R.hand", 0.0, 0.0, 0.0)` in `.GoWith` keeps it in line.
 
 ### Mended
 
@@ -90,6 +101,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc sense`: a thing in the air has "nothing under it" also when something touches it from above, such as the thigh or a flying coat over a boot in a leap.
 - `orc sense`: a shape without a name that stands near a thing without touching it, such as a box on the shelf over a chest, is no longer taken for a part of it.
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
+- The soft shade in corners costs about half as much on the medium and high level, and looks the same. On a small graphics card that is 1.5 to 2.6 ms less for a picture on medium and 8 to 13 ms less on high.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
 
 ## 0.12.0 (2027-01-01)
