@@ -19,9 +19,10 @@ priv const FINENESS: f32 = 0.6
 priv const ENOUGH: f32 = 72.0
 /// So much of it counts for what is out of view: if somebody turns round, it is there, only less fine.
 priv const BEHIND: f32 = 0.125
-/// Smaller than that it is a speck and keeps its plain colour; what is out of view has to be larger, or a handful of bolts behind somebody's back
+priv const SLANTED: f32 = 1.5
+/// What needs fewer points (some 13 pixels) is a speck and keeps its plain colour; what is out of view has to be larger, or a handful of bolts behind somebody's back
 /// would take the tiles of the wall in front.
-priv const SPECK: f32 = 1.5
+priv const SPECK: f32 = 8.0
 priv const SPECK_BEHIND: f32 = 24.0
 /// Entries of the table for one thing, and for all.
 priv const MOST_CELLS: u64 = 16384
@@ -90,8 +91,9 @@ priv fn points_and_seen(s: Sheet, look: Look, p: Patch, pixels: f32) -> (f32, bo
     if !(high > 0.0) { return (0.0, false) }
     let (du, dv) = ((u0 - eu).max(eu - u1).max(0.0), (v0 - ev).max(ev - v1).max(0.0))
     let away = (du * du + dv * dv + high * high).sqrt().max(0.05)
-    // seen from the side it has fewer pixels one way; the card looks up to four times there
-    let points = wide * pixels * FINENESS / away * (high / away * 3.0).min(1.0)
+    // Seen from the side it has fewer pixels one way, and the card looks up to four times there. As fine as the other way would want it, a third of
+    // the store went to floors and walls that one looks along, and the wall in front was coarse for it.
+    let points = wide * pixels * FINENESS / away * (high / away * SLANTED).min(1.0)
     let (cu, cv, cn, r) = ((u0 + u1) * 0.5, (v0 + v1) * 0.5, out * far, ((u1 - u0) * (u1 - u0) + (v1 - v0) * (v1 - v0)).sqrt() * 0.5 + 0.01)
     let middle = match p.side % 3 { 0 => kit.vec3(cn, cv, cu), 1 => kit.vec3(cu, cn, cv), _ => kit.vec3(cu, cv, cn) }
     for b in look.bounds { if b.way.dot(middle) + b.off < -r { return (points, false) } }

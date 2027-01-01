@@ -52,7 +52,7 @@ fn edged(p: Point, n: vec3f) -> vec3f {
   return normalize(mix(n, bent / size, clamp(1.6 - length(p.place) * 0.02, 0.0, 1.0)));
 }
 
-const TILE = 64.0;
+const STORED_TILE = 64.0;
 const TILE_NET = 60.0;
 const TILES_WIDE = 16u;
 fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f, pixel: f32, painted: bool) -> Made {
@@ -74,7 +74,7 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
   if (entry == 0u) { return none; }
   let tile = (entry & 1023u) - 1u; let level = entry >> 10u; let wide = f32(1u << level);
   let size = vec2f(textureDimensions(kept_a));
-  let q = (vec2f(f32(tile % TILES_WIDE), f32(tile / TILES_WIDE)) * TILE + 2.0 + clamp(at / wide - vec2f(i >> vec2u(level)), vec2f(0.0), vec2f(1.0)) * TILE_NET) / size;
+  let q = (vec2f(f32(tile % TILES_WIDE), f32(tile / TILES_WIDE)) * STORED_TILE + 2.0 + clamp(at / wide - vec2f(i >> vec2u(level)), vec2f(0.0), vec2f(1.0)) * TILE_NET) / size;
   let to = TILE_NET / (fine * wide) / size;
   let to_x = vec2f(dot(right, u), dot(right, v)) * to; let to_y = vec2f(dot(down, u), dot(down, v)) * to;
   let a = textureSampleGrad(kept_a, kept_look, q, to_x, to_y); let b = textureSampleGrad(kept_b, kept_look, q, to_x, to_y);
