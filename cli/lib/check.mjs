@@ -135,11 +135,14 @@ async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShot
   try {
     const opened = stage.stands, empty = [], askedFiles = new Set();
     let drawn = null, spare = [], baseBare = null, baseNumbers = null;
+    // what the engine tells whoever makes the game, and no more than that: each sentence once, where it was heard first
+    const told = new Map(), hear = (seen, where) => { if (seen?.hint && !told.has(seen.hint)) told.set(seen.hint, where); };
     for (const n of [0, STEPS]) {
       if (!stage.stands || !await stage.do('go', n)) break;      // also 0 steps: files come before the first picture
       const seen = await stage.do('draw');
       if (!seen) break;
       drawn = seen.drawn;
+      hear(seen, n ? 'the picture after 1s' : 'the first picture');
       if (!n) spare = seen.spare ?? [];
       for (const f of seen.files ?? []) askedFiles.add(f);
       const bare = await stage.bare();
@@ -160,6 +163,7 @@ async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShot
         if (ok) ok = !!await stage.do('go', 0);
         if (ok) ok = !!await stage.do('go', STEPS);
         const seen = ok ? await stage.do('draw') : null;
+        hear(seen, tag);
         const found = await stage.problems();
         if (seen?.problem && !found.some((p) => p.what.includes(seen.problem))) {
           found.push({ kind: 'game', what: `the game says: ${seen.problem}`, fix: 'That sentence comes from the game (orc_problem). Mend what it names.' });
@@ -244,6 +248,7 @@ async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShot
           break;
         }
         const seen = ok ? await stage.do('draw') : null;
+        hear(seen, tag);
         const found = await stage.problems();
         if (seen?.problem && !found.some((p) => p.what.includes(seen.problem))) {
           found.push({ kind: 'game', what: `the game says: ${seen.problem}`, fix: 'That sentence comes from the game (orc_problem). Mend what it names.' });
@@ -328,7 +333,8 @@ async function pictures(game, bytes, { checkpoints = null, scenes = [], saveShot
         }
       }
     }
-    return { problems, sceneProblems, sceneHints, scenes: sceneCount, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, comparisons, drawn, spare, files: [...askedFiles] };
+    return { problems, sceneProblems, sceneHints, scenes: sceneCount, checkpointProblems, checkpointHints, checkpoints: cpCount, checkpointPlays: cpPlays, shots, comparisons, drawn, spare, files: [...askedFiles],
+      told: [...told].map(([what, where]) => ({ where, what, fix: 'The game goes on either way. Leave it if it is meant so.' })) };
   } finally { await stage.close(); }
 }
 
@@ -426,6 +432,7 @@ export async function judge(game, quick, onlyTests = false, { anew = false, save
       problems.push(...seen.sceneProblems);
       add('scenes', seen.sceneProblems, `${seen.scenes} ${seen.scenes === 1 ? 'scene' : 'scenes'} begun, run for 1s and drawn (${(about.scenes ?? []).join(', ')})`);
     }
+    if (seen.told?.length) hints.push(...seen.told);
     if (seen.sceneHints?.length) hints.push(...seen.sceneHints);
     if (seen.checkpoints > 0 || seen.checkpointProblems.length > 0) {
       problems.push(...seen.checkpointProblems);
