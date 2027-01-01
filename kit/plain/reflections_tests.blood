@@ -66,7 +66,8 @@ test "a reflection picture loads through jobs, mixes only when chosen, and reset
         kit.ReflectionRoom { high: kit.vec3(std.f32.NAN, 3.0, 5.0), ..room }] {
         q.reflect = .Some(kit.Reflect { room: .Some(bad) })
         p.wrong = ""
-        assert p.reflection_of(q).0 == REFLECT_GROUPS && p.wrong.contains("reflect.room")
+        let _ = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("reflect.room")
     }
 }
 

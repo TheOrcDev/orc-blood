@@ -797,7 +797,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     }
     // Later rows and the copies for monitors have the same offsets in every game.
     if G.cones() { put_cones(mut frame, lit_by) } else { for _ in 0..128 { frame.push_u32_le(0) } }
-    if G.rooms() { put_room(mut frame, picture, around_floats[0], around_floats[6]) } else { for _ in 0..12 { frame.push_u32_le(0) } }
+    if G.rooms() { p.put_room(mut frame, picture, around_floats[0]) } else { frame.push_bytes([0u8; 48]) }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
