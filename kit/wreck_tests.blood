@@ -113,6 +113,16 @@ test "a door splits along its grain at the lock, and its hinges hold" {
     // the upper corner at the hinge
     assert !w.heap.moves(w.things[t].shards[18].part)
 }
+test "a hard blow in the middle of a door knocks a hole into it, and the door stays" {
+    let w = wreck(100)
+    let t = put(mut w, door(), Vec3 {}, Turn {}, .Within(vec3(-0.41, 0.0, -1.0), vec3(-0.39, 2.0, 1.0)))
+    let _ = w.strike(vec3(0.05, 1.2, 0.022), HERE, 70.0)
+    let out: u32 = 0
+    for s in w.things[t].shards { if w.heap.moves(s.part) { out += 1 } }
+    assert out >= 1 && out <= 6
+    // the corners on both sides still hang on it
+    for q in [0u32, 5, 18, 23] { assert !w.heap.moves(w.things[t].shards[q].part) }
+}
 test "a tap on glass only cracks it; harder, and the frame keeps what it holds, but not all of it for ever" {
     let w = wreck(100)
     let t = put(mut w, window(), Vec3 {}, Turn {}, .Frame)
@@ -171,6 +181,25 @@ test "a slipped shard is drawn where it slipped to, and its neighbours stay wher
         }
     }
     assert slipped >= 10 && sits > 100
+}
+test "a loose shard of glass takes the lines along its broken sides with it" {
+    let w = wreck(100)
+    let k = w.kind(window(), .File(3))
+    let t = w.stand(k, Vec3 {}, Turn {}, .Frame)
+    let _ = w.strike(vec3(-0.48, 0.6, 0.0), HERE, 18.0)
+    for _ in 0..30u32 { w.step() }
+    let p = Picture.new()
+    p.wreck(w)
+    let bits = w.cut(t).bits.len().to_u32()
+    let (shards, lines): (Vec<(Vec3, Turn)>, u32) = ([], 0)
+    for s in p.things { if s.shape is .Part(_, n) && n < bits { shards.push((s.at, s.turn)) } }
+    for s in p.things {
+        if s.shape is .Part(_, n) && n >= bits {
+            lines += 1
+            assert !s.casts && shards.view_of().find_index { o => o.0 == s.at && o.1 == s.turn } is .Some(_)
+        }
+    }
+    assert lines >= 8
 }
 test "a shard that gets loose tips out of the pane at once" {
     let w = wreck(100)

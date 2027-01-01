@@ -518,6 +518,22 @@ priv fn Wreck.stars(mut w: Wreck, thing: u32, at: Vec3, joules: f32) -> (u32, f3
 }
 /// Stone and wood split: along a plane through the spot and along the blow, in wood along its grain as well. All joints between the two sides are paid
 /// together, or all are hurt alike: then a crack runs across, and the next blow finds it.
+/// What it takes to knock this piece out of the wood round it: `.None` when a blow of `joules` can't, or when it has wood on one side only and splits off.
+priv fn Wreck.through(w: Wreck, thing: u32, q: u32, grain: Vec3, side: Vec3, joules: f32) -> Option<f32> {
+    let along = UP.dot(grain).abs() > 0.5
+    let across = if along { side } else { UP }
+    let (price, left, right) = (0.0f32, false, false)
+    for j in w.things[thing].joins[q] {
+        if w.things[thing].joints[j].open { continue }
+        let e = w.joint(thing, j)
+        let ends = e.normal.dot(w.cut(thing).grain).abs() > 0.6
+        price += Brittle.Wood.price() * e.area * (if ends { WRECK_ACROSS } else { 1.0 }) * (1.0 - w.things[thing].joints[j].hurt)
+        if ends { continue }
+        let d = w.joint_at(thing, j).minus(w.place_of(thing, q)).dot(across)
+        if d > 0.0 { right = true } else { left = true }
+    }
+    if left && right && price > 0.0 && price <= joules { .Some(price) } else { .None }
+}
 priv fn Wreck.splits(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32) -> (u32, f32) {
     let (stuff, from, left) = (w.cut(thing).stuff, w.nearest(thing, at), joules)
     let (opened, hurt) = (0u32, 0.0f32)
@@ -527,6 +543,35 @@ priv fn Wreck.splits(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32)
     let grain = now.apply(w.cut(thing).grain)
     let side = way.cross(if way.y.abs() < 0.9 { UP } else { RIGHT }).unit_or(RIGHT)
     let up = side.cross(way).unit_or(UP)
+    // a hammer goes through the middle of a door, and takes out what it strikes; only beside an edge the whole length gives way
+    if stuff == .Wood {
+        let next = from.to_u32()
+        for _ in 0..3u32 {
+            let .Some(price) = w.through(thing, next, grain, side, left) else { break }
+            left -= price
+            for j in w.things[thing].joins[next].clone() { if !w.things[thing].joints[j].open { w.things[thing].joints[j].open = true ; opened += 1 } }
+            let (near, far) = (next, 0.17f32)
+            for q in 0..w.things[thing].shards.len().to_u32() {
+                if q == near || w.things[thing].shards[q].gone || w.heap.moves(w.things[thing].shards[q].part) { continue }
+                let closed = false
+                for j in w.things[thing].joins[q] { if !w.things[thing].joints[j].open { closed = true } }
+                let d = w.heap.parts[w.things[thing].shards[q].part].away(at)
+                if closed && d < far { far = d ; next = q }
+            }
+            if next == near { break }
+        }
+        if opened > 0 {
+            // and the wood round it is cracked along its grain
+            for k in 0..w.things[thing].joints.len() {
+                if w.things[thing].joints[k].open { continue }
+                let j = w.joint(thing, k.to_u32())
+                let far = w.joint_at(thing, k.to_u32()).minus(at).length()
+                if j.normal.dot(w.cut(thing).grain).abs() < 0.6 && far < 0.45 { w.things[thing].joints[k].hurt = w.things[thing].joints[k].hurt.max(0.7 - far) }
+            }
+            w.tell(.Chip, stuff, at, 0.5, 0.0)
+            return (opened, 0.7)
+        }
+    }
     for _ in 0..4u32 {
         let group = w.group_of(thing, from.to_u32())
         if group.len() < 2 { break }
@@ -985,14 +1030,25 @@ pub fn Picture.wreck(mut p: Picture, w: Wreck) {
             p.add(Thing { shape: match look { .File(m) => .Part(m, number), .Own(m) => .Own(m + 1 + number) }, at, turn, casts: b.half.length() > 0.025 })
         }
         let .File(m) = look else { continue }
+        let (pieces, cracks) = (s.bits.0, s.joints.0)
         for k in 0..w.things[n].joints.len().to_u32() {
             if !w.things[n].joints[k].open && w.things[n].joints[k].hurt < 0.1 { continue }
             let j = w.joint(n, k)
             let (a, b) = (w.things[n].shards[j.a], w.things[n].shards[j.b])
+            // a loose shard of glass is seen by its broken sides alone, and from the front it has none: so the line goes along with both
+            let together = !a.gone && !b.gone && w.heap.parts[a.part].body == w.heap.parts[b.part].body && !w.slipping(n, j.a) && !w.slipping(n, j.b)
+            if !together && w.cut(n).stuff == .Glass && w.things[n].joints[k].open {
+                for (q, one) in [(j.a, a), (j.b, b)] {
+                    if one.gone || w.cut(n).bits[pieces + q].half.length() < 0.035 { continue }
+                    let (_, at, turn) = places[whose[q]]
+                    p.add(Thing { shape: .Part(m, w.cut(n).bits.len().to_u32() + cracks + k), at, turn, casts: false })
+                }
+                continue
+            }
             // the line is seen as long as both sides are where they were to each other
-            if a.gone || b.gone || w.heap.parts[a.part].body != w.heap.parts[b.part].body || w.slipping(n, j.a) || w.slipping(n, j.b) { continue }
+            if !together { continue }
             let (_, at, turn) = places[whose[j.a]]
-            p.add(Thing { shape: .Part(m, w.cut(n).bits.len().to_u32() + s.joints.0 + k), at, turn, casts: false })
+            p.add(Thing { shape: .Part(m, w.cut(n).bits.len().to_u32() + cracks + k), at, turn, casts: false })
         }
     }
 }
