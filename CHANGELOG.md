@@ -10,10 +10,23 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Patrol` walks a list of stops and waits at each. `back` turns around at the end instead of looping to the first. `skip` gives up a stop with no way, `resume` picks the nearest after a chase. One `Ways` leads to one goal, so each guard needs its own, or walk straight in the open.
+- `Ray.first_where` is the first solid along a ray that a rule says yes to, so a shot can go through leaves and stop at a wall without a second list. `which` still counts in the whole list.
+- `kit.overlaps` finds every solid a ball touches, and how far the surface is, so a blast or a magnet can fade with distance.
+- `kit.Together` counts several actions as one command when they are all held. `pressed` fires in the step the last of them goes down.
+- `kit.KeyRepeat` turns a held direction into single moves through a list: one at once, a wait, then one after the other, the same on every computer.
+- `kit.Latch`: hold a key or tap it, for aiming, running or crouching. The game's options choose. `g.aim.step(i, AIM)` is true while it is on.
+- `kit.Pose`: build a group once around its own middle and place it anywhere, turned as you like (`pose`, `point`, `unpoint`, `child`, `mix`). It has no size.
+- `kit.Timer` counts steps down, once or for ever, and can pause. `kit.timer(kit.steps_of(3.0))` then `t.step()` is true in the last step. A length of 0 never runs. `part` is 0 to 1 for a bar.
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
 - `orc open --window` opens the game in a Chrome window of its own, for when it can't start in your browser: WebGPU is switched on there also where Chrome holds it back, as it often does on Linux. It has its own profile, reaches nothing but this computer, and your browser stays as it is. When a game can't start, `orc open` says why and offers it.
 - Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
 - `kit.Phrases` keeps a game's texts in several languages. `t.say("menu.play")` gives the line in the language that is chosen, `t.wrong()` names a missing or doubled one, and `s.text("lang", t.lang())` keeps the choice. A game without it stays as it is.
+- `kit.Tween` goes from 0 to 1 in so many steps, and back if you like. Mix with `from.mix(to, g.lift.at(p.between))`. A lift people stand on moves its solid in `step` with `at(1.0)`.
+- `kit.Menu` moves through a list with keys or a pad: wrapping, disabled entries, accept and cancel. The game keeps the texts and draws them.
+- `kit.Layout` lays out boxes of one size in rows. `cell` gives the place of each, `over` the one under the pointer, so drawing and the mouse share the same numbers.
+- `kit.MixFade` fades the four sound channels from one named mix to another.
+- `kit.DeadZone` is a box in which its target moves without being followed. Inside it the picture stays still; only what lies beyond the edge moves the camera. `kit.dead_zone(target, wide, high)`, then `z.step(target, right, up, solids)` each step. `jump_to` puts the target in the middle again after a cut.
 - `orc see --unseen` counts the things and triangles that went to the graphics card and never became a point of the picture, for the picture and for the shadows apart.
 - `orc see --left-out --from .. --to ..` looks from outside at what the player's own camera keeps. `orc see --whole` leaves out nothing, for a comparison with `--compare`.
 

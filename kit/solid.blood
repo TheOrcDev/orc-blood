@@ -273,7 +273,7 @@ pub struct Hit {
     pub far: f32
     pub at: Vec3
     pub normal: Vec3
-    /// Which one of the list, for `Ray.first` and `Ray.all`.
+    /// Which one of the list, for `Ray.first`, `Ray.first_where` and `Ray.all`.
     pub which: u64 = 0
     pub surface: Surface = Surface {}
 }
@@ -438,6 +438,28 @@ pub fn Ray.first(r: Ray, solids: [Solid], most: f32) -> Option<Hit> {
     let reach = reach_of(r.from, r.way, most, 0.0)
     for i in 0..solids.len() {
         if outside(solids[i], r.from, reach) { continue }
+        if r.hits(solids[i]) is .Some(h) {
+            if h.far < limit || (h.far == limit && best.is_none()) {
+                limit = h.far
+                best = .Some(Hit { which: i, ..h })
+            }
+        }
+    }
+    best
+}
+
+/// The first solid that the ray meets within `most` metres, of those that `wants` says yes to.
+/// `wants` gets the number in the list and the solid. It is asked only for solids that the ray could
+/// reach, so it must not count or change anything. `which` still counts in the whole list.
+///
+///     let seen = eye.first_where(level, 30.0, { (k: u64, s: kit.Solid) -> bool => k != shield && s.surface.tag != 2 })
+pub fn Ray.first_where(r: Ray, solids: [Solid], most: f32, wants: (u64, Solid) -> bool) -> Option<Hit> {
+    let best: Option<Hit> = .None
+    let limit = most
+    let reach = reach_of(r.from, r.way, most, 0.0)
+    for i in 0..solids.len() {
+        if outside(solids[i], r.from, reach) { continue }
+        if !wants(i, solids[i]) { continue }
         if r.hits(solids[i]) is .Some(h) {
             if h.far < limit || (h.far == limit && best.is_none()) {
                 limit = h.far
