@@ -11,6 +11,15 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.tile_fit` says which of six path pieces fits, and how far to turn it, from whether the four neighbours belong to the same net. Ahead is -z, right is +x. Six models and one line.
+- `kit.Tiles` is a floor plan of squares the game can change. `kit.tiles(corner, cols, rows, size)`, then `cell_at`, `middle`, `get` and `set`. Row 0 is farthest ahead.
+- `kit.Route` is a line of points measured in metres. `g.round.at(g.far)` is the place and the way there, so a platform or a train goes at an even speed.
+- `kit.Captions` shows a short line for what one would hear, a few at a time. The same tag renews the line; when there is no room, the oldest of the lowest rank goes.
+- `Ray.at_plane(point, normal)` is where a ray meets a roof or a wall, not only level ground. None when it runs along the plane or the plane lies behind. Limit the distance: a nearly flat view can give a place far away.
+- `orc play --auto --seeds 1,7,42` checks many seeds in one go, after one build, and says which of them the game's own player can win.
+- `Vec3.bounce_off` is the way on after hitting a surface: what goes into it comes back `bounce` times as fast, what runs along it stays. What already leads away stays as it is.
+- `orc publish --max-bytes N` stops if the published folder or page is larger than N bytes. Exactly N passes. The last version stays. `--json` has `maxBytes` when the option is given.
+- `kit.pick` chooses an entry by weight: `kit.pick(mut g.loot, [70, 28, 2])`. `but` skips that one when another has a weight, so a line is never the same twice.
+- `window.orcStats({ slowFrames: true })` says how long the slowest pictures took: the last 600 that counted, how long 95 of 100 took no more than, and the longest. Without the option the answer is as before. For looking, may change.
 - `kit.States` says in a table when a figure goes from one state to the next. One change a step, from the first rule that fits.
 - `kit.Patrol` walks a list of stops and waits at each. `back` turns around at the end instead of looping to the first. `skip` gives up a stop with no way, `resume` picks the nearest after a chase. One `Ways` leads to one goal, so each guard needs its own, or walk straight in the open.
 - `Ray.first_where` is the first solid along a ray that a rule says yes to, so a shot can go through leaves and stop at a wall without a second list. `which` still counts in the whole list.
@@ -25,6 +34,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
 - `kit.Phrases` keeps a game's texts in several languages. `t.say("menu.play")` gives the line in the language that is chosen, `t.wrong()` names a missing or doubled one, and `s.text("lang", t.lang())` keeps the choice. A game without it stays as it is.
 - `kit.Tween` goes from 0 to 1 in so many steps, and back if you like. Mix with `from.mix(to, g.lift.at(p.between))`. A lift people stand on moves its solid in `step` with `at(1.0)`.
+- `kit.Track` draws a value along a timeline with a few points. `kit.track([kit.TrackKey { at: 0, value: 0.2 }, kit.TrackKey { at: 60, value: 1.0 }]).at(step)` holds before the first and after the last.
 - `kit.Menu` moves through a list with keys or a pad: wrapping, disabled entries, accept and cancel. The game keeps the texts and draws them.
 - `kit.Layout` lays out boxes of one size in rows. `cell` gives the place of each, `over` the one under the pointer, so drawing and the mouse share the same numbers.
 - `kit.MixFade` fades the four sound channels from one named mix to another.
@@ -32,6 +42,9 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc see --unseen` counts the things and triangles that went to the graphics card and never became a point of the picture, for the picture and for the shadows apart.
 - `orc see --left-out --from .. --to ..` looks from outside at what the player's own camera keeps. `orc see --whole` leaves out nothing, for a comparison with `--compare`.
 - `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
+- `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
+- `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
+- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
 
 ### Mended
 
