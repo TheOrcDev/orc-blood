@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { covers } from '../lib/leaves.mjs';
-import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, boxed, measures, picture, rests } from '../lib/seen.mjs';
+import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, CREW, CUT_FIGURES, boxed, measures, people, picture, rests } from '../lib/seen.mjs';
 import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
@@ -123,6 +123,30 @@ test('leaves have holes: what is behind them is in sight, as far as the card sho
   assert.ok(covers(year, 0.3, 0.2, 0, 0.5, 0.5) && !covers(year, 0.3, 0.2, 0, 0.5, 0.05) && !covers(year, 0.3, 0.2, 0, 0.5, 0.95), 'leaves are there in summer and gone in winter');
 });
 
+test('a figure is as its joints bend it, and a box only where no drawing shows it', () => {
+  // the sums that seen.mjs repeats stand in the shader word for word, and so do the numbers and the lines of the list
+  const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8'), crew = read('figure/crew.blood'), cast = read('kit/plain/figures.blood');
+  for (const rule of ['let at = (figure + joints[k]) * 3u;', 'r.a += figure_joints[at] * weights[k];', 'let at = u32(one.x) + (vertex - u32(head.y)) * 2u;', 'p.place += figure_joints[at].xyz * one.y;', 'if (vertex < u32(head.y)) { return p; }', 'min(u32(head.x), 8u)', 'return vec3f(dot(r.a, p), dot(r.b, p), dot(r.c, p));',
+    'for x in [joints + s.joints + p.block, s.number, shape]', 'attrs: [(location, 0, .U8x4), (location + 1, 4, .Unorm16x4)]', 'pub fn Crew.joints(w: Crew) -> u32 { w.first + 1 }', 'pub fn Crew.list(w: Crew) -> u32 { w.first + 3 }'])
+    assert.ok(crew.includes(rule), `figure/crew.blood says it in another way now: ${rule}. Change posed in cli/lib/seen.mjs with it`);
+  for (const [name, n] of Object.entries({ CREW, CUT_FIGURES })) assert.match(cast, new RegExp(`const ${name}: u32 = ${n}\\b`), `${name} is another number in kit/plain/figures.blood: change cli/lib/seen.mjs with it`);
+  // a board of 0.4 x 2 m, 4 m ahead: its lower corners hang on one joint, its upper ones on another, which has moved 1 m to the right
+  const bytes = (...all) => { const b = new Uint8Array(all.reduce((n, x) => n + x.byteLength, 0)); let at = 0; for (const x of all) { b.set(new Uint8Array(x.buffer, x.byteOffset, x.byteLength), at); at += x.byteLength; } return b; };
+  const corners = new Float32Array(4 * CORNER_BYTES / 4), skin = new DataView(new ArrayBuffer(48)); [[-0.2, 0], [0.2, 0], [0.2, 2], [-0.2, 2]].forEach(([x, y], k) => { corners.set([x, y, 0], k * CORNER_BYTES / 4); skin.setUint8(k * 12, k > 1 ? 1 : 0); skin.setUint16(k * 12 + 4, 65535, true); });
+  const joint = (x, z) => [1, 0, 0, x, 0, 1, 0, -1, 0, 0, 1, z], buffers = { 1: bytes(corners), 2: bytes(skin), 3: bytes(new Uint32Array([0, 1, 2, 0, 2, 3])), [CREW + 1]: bytes(new Float32Array([...joint(9, 9), ...joint(0, -4), ...joint(1, -4)])), [CREW + 3]: bytes(new Uint32Array([7, 7, 7, 1, 0, 0])) };
+  const said = (op, ...more) => bytes(new Uint32Array([op, more.length, ...more])), sent = (id, b) => bytes(said(OPS.BUFFER, id, b.length), new Uint32Array([OPS.WRITE_BUFFER, 3 + b.length / 4, id, 0, b.length]), b);
+  const shown = (...drawn) => { const r = new Reader(); r.feed(bytes(...Object.entries(buffers).map(([id, b]) => sent(Number(id), b)), said(OPS.PASS, 1, 0, LIGHT, 0, 0, 0, 0, 0, 0, 0, 0), ...drawn)); return r; };
+  const reader = shown(said(OPS.USE_PIPELINE, 640), said(OPS.VERTICES, 0, 1, 0), said(OPS.VERTICES, 1, 2, 0), said(OPS.VERTICES, 2, CREW + 3, 12), said(OPS.INDICES, 3, 0), said(OPS.DRAW_INDEXED, 6, 1, 0, 0, 0));
+  const actors = [{ file: 'orc.glb', at: [0, -1, -4], bounds: [[-0.2, -1, -4.1], [1.2, 1, -3.9]] }], camera = { eye: [0, 0, 0], ahead: [0, 0, -1], up: [0, 1, 0], lens: 50, near: 0.1 }, see = (r) => { const all = people(r, () => 'orc.glb', actors, camera.eye); return { all, pic: picture(r, camera, () => 'orc.glb', { boxes: all }) }; };
+  const bent = see(reader), at = (x, y) => { const { v, who, wide, high } = bent.pic; return who[Math.floor(high / 2 - y / 4 * v.fx) * wide + Math.floor(wide / 2 + x / 4 * v.fx)]; };
+  assert.deepEqual([at(0, -0.9), at(1, -0.9), at(0, 0.9), at(1, 0.9), at(0.5, 0)], [0, -1, -1, 0, 0], 'it leans with its joints');
+  assert.deepEqual([bent.pic.things[0].unsure, bent.pic.things[0].at], [false, [0, -1, -4]], 'its place is where the game put it, and not the middle of its box');
+  const box = see(shown());
+  assert.ok(box.all.length === 1 && box.pic.things[0].unsure && box.pic.things[0].points > 0, 'who is drawn in a way that isn\'t read is a box, and that isn\'t sure');
+  // the eye in its box: who plays, seen through their own eyes
+  actors[0].bounds = [[-1, -1, -1], [1, 1, 1]];
+  assert.equal(see(reader).all.length, 0);
+});
 test('marks, signs and what a monitor shows are named, for they can\'t be read', () => {
   const words = (...all) => new Uint8Array(Uint32Array.from(all.flatMap(([op, ...more]) => [op, more.length, ...more])).buffer);
   const pass = (texture) => [OPS.PASS, 1, 0, texture, 0, 0, 0, 0, 0, 0, 0, 0], marks = [[OPS.USE_PIPELINE, LAID.DECAL_PIPELINE], [OPS.DRAW, 36, 1, 0, 0]], r = new Reader();

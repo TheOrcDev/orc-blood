@@ -13,7 +13,7 @@ import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader as filesOf } from './project.mjs';
 import { inOneLine } from './say.mjs';
 import { holesOf } from './leaves.mjs';
-import { Reader, boxed, hidden, measures, picture, rests } from './seen.mjs';
+import { Reader, hidden, measures, people, picture, rests } from './seen.mjs';
 
 /** So many points of the small picture a thing needs to get a name: 640 of one of 1280 x 720. What is smaller nobody knows by its look. */
 export const KNOWN = 40;
@@ -110,7 +110,8 @@ export class Session {
     const plainly = g.camera(), camera = scene?.camera ?? plainly, tilt = (c) => deg(Math.asin(Math.max(-1, Math.min(1, c.ahead[1]))));
     this.aside = [wrap(heading(camera.ahead) - heading(plainly.ahead)), tilt(camera) - tilt(plainly)];
     const told = this.told(true), me = this.me(), nameOf = (b) => of.get(b) ?? 'something';
-    const pic = picture(this.reader, camera, nameOf, { boxes: actors.map((a) => boxed(a.file, a.bounds, camera.eye)).filter(Boolean), holesOf: (name) => this.holesOf(name) });
+    const figures = people(this.reader, nameOf, actors, camera.eye);
+    const pic = picture(this.reader, camera, nameOf, { boxes: figures, holesOf: (name) => this.holesOf(name) });
     this.beat();
     // the things that have a body: a shape within their reach, half as high as they are. What lies round such a one is something else, such as grass
     const bodies = new Set(), roomOf = (t) => { const { lo, hi } = t.room ??= measures(this.reader, t, [0, 0, 0]); return [lo, hi].map((c) => c.map((x, i) => x + camera.eye[i])); };
@@ -175,7 +176,7 @@ export class Session {
     this.last = g.steps;
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
-    return this.view = { pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && !counts(t)).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: actors.length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
+    return this.view = { pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && !counts(t)).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: figures.filter((f) => !f.draw.body).length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
   }
   /** The whole game as it is now, to try something and take it back. */
   keep() {
