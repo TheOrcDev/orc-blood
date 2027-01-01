@@ -196,6 +196,14 @@ test "in a body whose back lies the belly goes with the trunk, the rump not with
     assert warmed_by(w, belly, 0) + warmed_by(w, belly, 1) > 0.7
     let chest = spot(places, at3(0.0, 0.5, 0.28))
     assert warmed_by(w, chest, 0) + warmed_by(w, chest, 1) > 0.8
+    // the shoulder pushes the side of the breast ahead of it along when its leg reaches out, and the middle stays with the trunk
+    let breast = spot(places, at3(0.12, 0.7, 0.4))
+    assert warmed_by(w, breast, 3) > 0.5
+    let under = spot(places, at3(0.0, 0.5, 0.4))
+    assert warmed_by(w, under, 0) + warmed_by(w, under, 1) > 0.8
+    for (p, holds) in [(at3(0.09, 0.6, 0.4), true), (at3(0.03, 0.6, 0.4), false), (at3(-0.09, 0.6, 0.4), false), (at3(0.09, 0.6, 0.2), false)] {
+        assert nearest_of(p, bones[3], .Blade(1), (0.0, 0.0), 0.0).is_some() == holds
+    }
     let rump = spot(places, at3(0.07, 0.87, -0.3))
     assert warmed_by(w, rump, 2) < 0.2
     let flank = spot(places, at3(0.12, 0.78, 0.24))
