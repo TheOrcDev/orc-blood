@@ -40,16 +40,15 @@ fn edged(p: Point, n: vec3f) -> vec3f {
   let su = select(-1.0, 1.0, dot(p.within, u) >= 0.0); let sv = select(-1.0, 1.0, dot(p.within, v) >= 0.0);
   let here = vec2f(dot(p.within, u), dot(p.within, v));
   let free = free_of(list_of(p.kind.z, face_.which), here + vec2f(su * (eu + 0.003), 0.0), here + vec2f(0.0, sv * (ev + 0.003)));
-  // the mirror's eye is as far below the floor as the camera is above it
-  let way = normalize(p.place - vec3f(0.0, select(0.0, 2.0 * frame.wet.x, frame.wet.z > 1.5), 0.0));
-  cut_ = cut_at(p.within, h, vec3f(dot(way, p.side_x), dot(way, p.side_y), dot(way, p.side_z)), u, v, face_.out, free, face_.which, p.kind.z, p.kind.y, length(p.place) * 0.0011, 0.00003);
+  let from_eye = p.place - eye_here(); let way = normalize(from_eye);
+  cut_ = cut_at(p.within, h, vec3f(dot(way, p.side_x), dot(way, p.side_y), dot(way, p.side_z)), u, v, face_.out, free, face_.which, p.kind.z, p.kind.y, length(from_eye) * 0.0011, 0.00003);
   if (cut_.hit) { return normalize(p.side_x * cut_.out.x + p.side_y * cut_.out.y + p.side_z * cut_.out.z); }
   let bend = sign(p.within) * clamp((b - past) / b, vec3f(0.0), vec3f(1.0));
   let own = bend * (abs(face_.out) + u * free.x + v * free.y);
   let bent = p.side_x * own.x + p.side_y * own.y + p.side_z * own.z;
   let size = length(bent);
   if (size < 0.5) { return n; }
-  return normalize(mix(n, bent / size, clamp(1.6 - length(p.place) * 0.02, 0.0, 1.0)));
+  return normalize(mix(n, bent / size, clamp(1.6 - length(from_eye) * 0.02, 0.0, 1.0)));
 }
 
 const STORED_TILE = 64.0;

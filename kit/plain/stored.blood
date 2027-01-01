@@ -169,9 +169,9 @@ struct Tile { key: u64 = 0, used: u64 = 0, made: u64 = 0, content: u64 = 0, sun:
 @derive(Copy)
 struct Fill { tile: u64, piece: Patch, sheet: u64 }
 struct Tiles {
-    all: Vec<Tile>
+    all: Vec<Tile> = []
     /// Where a piece lies.
-    place: Map<u64, u64>
+    place: Map<u64, u64> = Map.new()
     /// Counts the pictures.
     now: u64 = 0
     /// Whether something is still to be drawn, or drawn anew.

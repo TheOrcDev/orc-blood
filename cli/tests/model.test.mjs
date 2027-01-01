@@ -127,6 +127,57 @@ test('--measure: many at once, without the engine and without a browser, and it 
   assert.ok(!fs.existsSync(empty), 'nothing was fetched, built or kept');
 });
 
+test('--measure --max-triangles: exactly the count passes, one less fails, and refused numbers stop before a file is read', () => {
+  const empty = path.join(at, 'no-tools-max'), run = (...a) => { const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'model', '--measure', ...a, '--json'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_HOME: empty } }); return { code: r.status, json: JSON.parse(r.stdout) }; };
+  fs.writeFileSync(path.join(at, 'light.glb'), glb([good]));
+  fs.writeFileSync(path.join(at, 'heavy.glb'), glb([
+    { ...good, name: 'Handle', triangles: [...good.triangles, ...good.triangles, ...good.triangles] },
+    { ...good, name: 'Cup', triangles: [...good.triangles, ...good.triangles] },
+    { ...good, name: 'Lid' },
+    { ...good, name: 'Knob', triangles: good.triangles.slice(0, 2) },
+  ]));
+  fs.writeFileSync(path.join(at, 'max-boned.glb'), glb([good], (j) => { j.skins = [{ joints: [0] }]; }));
+  fs.writeFileSync(path.join(at, 'max-torn.glb'), 'no');
+  fs.writeFileSync(path.join(at, 'camera.glb'), glb([good], (j) => { j.cameras = [{}]; }));
+  const n = measure(readGlb(fs.readFileSync(path.join(at, 'light.glb')))).facts.triangles;
+  const without = run('light.glb'), exact = run('--max-triangles', String(n), 'light.glb');
+  assert.equal(without.code, 0, JSON.stringify(without.json));
+  assert.equal('maxTriangles' in without.json, false);
+  assert.equal(exact.code, 0, JSON.stringify(exact.json));
+  assert.equal(exact.json.maxTriangles, n);
+  const { maxTriangles, ...rest } = exact.json;
+  assert.deepEqual(rest, without.json);
+  const over = run('--max-triangles', String(n - 1), 'light.glb');
+  assert.equal(over.code, 1);
+  assert.equal(over.json.models[0].verdict, 'fail');
+  assert.ok(has(over.json.problems, /^light\.glb$/, new RegExp(`it has ${n} triangles, and --max-triangles allows ${n - 1}`)), JSON.stringify(over.json.problems));
+  const many = run('--max-triangles', String(n), 'light.glb', 'heavy.glb', 'max-boned.glb', 'max-torn.glb');
+  assert.deepEqual([many.code, many.json.models.map((m) => m.verdict)], [1, ['pass', 'fail', 'void', 'fail']], JSON.stringify(many.json));
+  assert.equal(many.json.maxTriangles, n);
+  const heavy = has(many.json.problems, /^heavy\.glb$/, /--max-triangles/);
+  assert.ok(heavy && /Handle 36, Cup 24, Lid 12/.test(heavy.fix) && !/Knob/.test(heavy.fix), JSON.stringify(many.json.problems));
+  assert.ok(has(many.json.problems, /^max-torn\.glb$/, /./) && !many.json.problems.some((p) => /triangle/i.test(p.what) && /max-torn/.test(p.where)), JSON.stringify(many.json.problems));
+  assert.ok(many.json.unchecked.some((u) => /max-boned\.glb: with bones/.test(u) && /triangles weren't compared/.test(u)), JSON.stringify(many.json.unchecked));
+  assert.equal(run('--max-triangles', String(n), 'max-boned.glb').code, 2, 'only bones: that is no pass');
+  const both = run('--max-triangles', String(n - 1), 'camera.glb');
+  assert.equal(both.code, 1);
+  assert.ok(has(both.json.problems, /camera\.glb/, /camera/) && has(both.json.problems, /^camera\.glb$/, /--max-triangles/), JSON.stringify(both.json.problems));
+  for (const word of ['0', '-5', '2.5', '20k']) {
+    const r = run('--max-triangles', word, 'light.glb');
+    assert.equal(r.code, 2, word);
+    assert.equal(r.json.verdict, 'void', word);
+    assert.match(r.json.problems[0].what, /--max-triangles/, word);
+    assert.match(r.json.problems[0].fix, /--max-triangles 20000/, word);
+    assert.ok(!r.json.models && !/light\.glb/.test(JSON.stringify(r.json)), word);
+  }
+  const none = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'model', 'light.glb', '--max-triangles', String(n), '--json'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_HOME: empty } });
+  const refused = JSON.parse(none.stdout);
+  assert.equal(none.status, 2);
+  assert.match(refused.problems[0].what, /--max-triangles/);
+  assert.match(refused.problems[0].fix, /--measure/);
+  assert.ok(!fs.existsSync(empty), 'nothing was fetched, built or kept');
+});
+
 test('a model the engine can\'t read is a fault, in the engine\'s own words', () => {
   fs.writeFileSync(path.join(at, 'bones.glb'), glb([good], (j) => { j.nodes[0].matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; }));
   const r = orc('bones.glb');

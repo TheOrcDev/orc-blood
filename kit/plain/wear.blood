@@ -5,18 +5,20 @@
 /// boxes, cylinders and planes, and again only when one of them has changed its place.
 namespace plain
 
-priv const WEAR_LAYOUT: u32 = 250
-priv const WEAR_GROUP: u32 = 251
-priv const WEAR_MIRROR_GROUP: u32 = 252
-priv const WEAR_SHADER: u32 = 253
-priv const WEAR_FORM: u32 = 256
+priv const WEAR_LAYOUT: u32 = 6000
+priv const WEAR_GROUP: u32 = 6001
+priv const WEAR_MIRROR_GROUP: u32 = 6002
+priv const WEAR_SHADER: u32 = 6003
+priv const WEAR_FORM: u32 = 6006
+/// Above the number of another camera's frame group: the group of the same camera that has the records beside it.
+priv const WEAR_VIEWS: u32 = 6100
 /// The patterns: seven layers of four, drawn once.
-priv const PATTERNS: u32 = 254
-priv const PATTERN_SAMPLER: u32 = 255
+priv const PATTERNS: u32 = 6004
+priv const PATTERN_SAMPLER: u32 = 6005
 /// Behind these `worn_pass`. WORN_BOTH shows both sides of a sheet, WORN_READ takes a box from the store.
-priv const WORN: u32 = 260
-priv const WORN_BOTH: u32 = 263
-priv const WORN_READ: u32 = 266
+priv const WORN: u32 = 6010
+priv const WORN_BOTH: u32 = 6013
+priv const WORN_READ: u32 = 6016
 fn worn_pass(pass: u32) -> u32 { if pass == FORM { 2 } else if pass == THING_ALONE { 1 } else { 0 } }
 /// While the patterns are drawn: a shader and a pipeline for each layer, one for the smaller sizes, and what these read.
 /// 0 to 7 shaders, 8 to 15 pipelines, 16 what makes the next smaller size; the first of them comes from the numbers that grow (`Painter.next`).
@@ -24,7 +26,7 @@ priv const MAKING: u32 = 17
 priv const HALVES: u32 = 16
 /// A pattern is drawn in so many strips (wear_make.wgsl).
 priv const STRIPS: u32 = 16
-priv const WEAR_RECORDS: u32 = 257
+priv const WEAR_RECORDS: u32 = 6007
 priv const PATTERN_LAYERS: u32 = 7
 /// Closer than this they touch, metres.
 priv const TOUCH: f32 = 0.02
@@ -266,7 +268,7 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
     }
     for v in tail { head.push(place_number(v)) }
     if head.len() > p.worn.room {
-        for i in 0..p.worn.target_groups { p.out.free(p.targets[i].id + 7) }
+        for i in 0..p.worn.target_groups { p.out.free(WEAR_VIEWS + p.targets[i].id + 4) }
         p.worn.target_groups = 0
         if p.worn.room > 0 { for id in [WEAR_GROUP, WEAR_MIRROR_GROUP, WEAR_RECORDS] { p.out.free(id) } ; if p.stores() { p.out.free(FILL_GROUP) } }
         p.worn.room = std.num.max(head.len() * 3 / 2, 256)
@@ -293,7 +295,7 @@ fn Painter.wear_group(mut p: Painter, id: u32, frame: u32) {
 }
 /// A group for each of the other cameras that has none yet. Before the first pass, and after `Painter.screens`, which makes them.
 fn Painter.wear_views(mut p: Painter) {
-    for i in p.worn.target_groups..p.targets.len() { let id = p.targets[i].id ; p.wear_group(id + 7, id + 3) }
+    for i in p.worn.target_groups..p.targets.len() { let id = p.targets[i].id ; p.wear_group(WEAR_VIEWS + id + 4, id + 3) }
     p.worn.target_groups = p.targets.len()
 }
 /// Its seed, and above that a number for its size: two walls that nobody gave a seed show other spots, and equal things the same.
@@ -419,7 +421,7 @@ fn Painter.wear(mut p: Painter, picture: kit.Picture) -> bool {
 fn Painter.can_wear(p: Painter, mesh: u64) -> bool { !p.glassy[mesh] && p.cuts[mesh].is_none() && !p.leafy[mesh] && p.sets_of[mesh].is_none() }
 /// `light_things` where some look old, and some may be harmed. What is harmed is drawn by harm alone.
 fn light_worn<G: kit.Game>(mut p: Painter, draws: [Draw], pass: u32, frame: u32, harm: u32) {
-    let wear = if frame == FRAME_GROUP { WEAR_GROUP } else if frame == MIRROR_FRAME_GROUP { WEAR_MIRROR_GROUP } else { frame + 3 }
+    let wear = if frame == FRAME_GROUP { WEAR_GROUP } else if frame == MIRROR_FRAME_GROUP { WEAR_MIRROR_GROUP } else { WEAR_VIEWS + frame }
     let last = 0u32
     for d in draws { last = if d.worn { p.draw_worn(d, pass, frame, wear) } else if G.harms() && d.harmed { p.draw_harmed(d, pass == THING_ALONE, frame, harm) } else { p.draw_thing(d, pass, last) } }
 }

@@ -12,6 +12,12 @@
 @group(0) @binding(3) var pattern_sampler: sampler;
 
 const RECORD = 5u;
+// From where this is seen: the main camera is the middle of all. Mirrored in the floor its eye is as far below as it is above, mirrored in a wall as far
+// behind it, and a monitor's camera stands where it stands. As in thing.wgsl.
+fn eye_here() -> vec3f {
+  if (frame.wet.z > 2.5) { return -2.0 * frame.see.w * frame.see.xyz; }
+  return select(vec3f(0.0, select(0.0, 2.0 * frame.wet.x, frame.wet.z > 1.5), 0.0), frame.see.xyz, frame.see.w < 0.0);
+}
 // Where the list of a side begins and how many are in it. `which`: across x, y or z, and 3 more on the far side.
 fn list_of(number: u32, which: i32) -> vec2u {
   let r = number * RECORD;

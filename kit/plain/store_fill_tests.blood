@@ -43,7 +43,7 @@ test "the store and all that fills it stay under 32 MB on the medium level and u
     assert [w[0] for w in of(made, 13)].contains(WORN + worn_pass(THING))
 }
 test "no picture draws more than its share into the store, and when nobody moves it rests" {
-    for (level, most) in [(0u32, 8u32), (1, 16)] {
+    for (level, most) in [(0u32, 8u32), (1, 12)] {
         let p = Painter.new(level)
         p.prepare([])
         let q = old_room()
@@ -91,7 +91,7 @@ test "the card is told only what has changed in the table" {
     let p = Painter.new(1)
     p.prepare([])
     let q = old_room()
-    let all: Vec<u32> = Vec.filled(p.stored.tiles.all.len() * 256 + MOST_ENTRIES, 0u32)
+    let all: Vec<u32> = Vec.filled((TILES_WIDE * rows_of(p.level)).to_u64() * 256 + MOST_ENTRIES, 0u32)
     for n in 0..30u32 {
         q.camera.at.x = 2.0 - n.to_f32() * 0.1
         for c in painted(mut p, q, 1536, 864) { if c.code == OP_WRITE_BUFFER && c.words[0] == STORE_TABLE { for k in 0..(c.words[2] / 4).to_u64() { all[(c.words[1] / 4).to_u64() + k] = c.words[3 + k] } } }
@@ -132,7 +132,7 @@ test "another window, another place and a picture with nothing old need nothing 
     for (picture, wide, high) in [(q.clone(), 1920u32, 1080u32), (q.clone(), 700, 400), (new_place, 700, 400), (plain, 700, 400), (q, 700, 400)] {
         for n in 0..60u32 {
             let made = painted(mut p, picture, wide, high)
-            assert filled(made) <= 16
+            assert filled(made) <= 12
             // no texture, shader or pipeline of the store a second time
             for c in made { if one_of(c.code, [1u32, 4, 8, 11]) { assert !(c.words[0] >= STORE_TABLE && c.words[0] < KEEP_PIPELINES + 5) } }
             if picture.wear.is_none() { assert filled(made) == 0 && p.worn.records.is_empty() }

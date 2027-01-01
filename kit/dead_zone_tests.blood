@@ -1,0 +1,114 @@
+namespace kit
+
+fn calm(wide: f32, high: f32) -> DeadZone { dead_zone(Vec3 {}, wide, high) }
+
+test "inside the dead zone the aim stays the same to the bit" {
+    let z = calm(2.0, 1.5)
+    assert z.step(Vec3 {}, RIGHT, UP, []) == Vec3 {}
+    let kept = z
+    for i in 0..600u64 {
+        let k = i.to_f32()
+        let target = vec3((k * 0.003).sin() * 1.5, (k * 0.005).cos() * 1.0, 0.0)
+        assert z.step(target, RIGHT, UP, []) == Vec3 {}
+    }
+    assert z == kept
+    z.jump_to(vec3(8.0, 0.0, 0.0))
+    assert z.step(vec3(8.0, 0.4, 0.0), RIGHT, UP, []) == vec3(8.0, 0.0, 0.0)
+}
+
+test "0.3 m beyond the right side moves the aim 0.3 m, and the target sits on the edge" {
+    let z = calm(1.0, 1.0)
+    let target = vec3(1.3, 0.0, 0.0)
+    let aim = z.step(target, RIGHT, UP, [])
+    assert near3(aim, vec3(0.3, 0.0, 0.0))
+    assert near(target.minus(aim).dot(RIGHT), 1.0) && near(target.minus(aim).dot(UP), 0.0)
+}
+
+test "beyond two sides each side counts for itself" {
+    let z = calm(1.0, 1.0)
+    let target = vec3(1.3, 1.5, 0.0)
+    let aim = z.step(target, RIGHT, UP, [])
+    assert near3(aim, vec3(0.3, 0.5, 0.0))
+    assert near(target.minus(aim).dot(RIGHT), 1.0) && near(target.minus(aim).dot(UP), 1.0)
+}
+
+test "turning back leaves the aim until the other side is reached" {
+    let z = calm(1.0, 1.0)
+    assert near3(z.step(vec3(1.3, 0.0, 0.0), RIGHT, UP, []), vec3(0.3, 0.0, 0.0))
+    assert near3(z.step(vec3(0.5, 0.0, 0.0), RIGHT, UP, []), vec3(0.3, 0.0, 0.0))
+    assert near3(z.step(vec3(-0.2, 0.0, 0.0), RIGHT, UP, []), vec3(0.3, 0.0, 0.0))
+    let target = vec3(-0.8, 0.0, 0.0)
+    let aim = z.step(target, RIGHT, UP, [])
+    assert near3(aim, vec3(0.2, 0.0, 0.0))
+    assert near(target.minus(aim).dot(RIGHT), -1.0)
+}
+
+test "away from the camera the aim goes along in full" {
+    let z = calm(1.0, 1.0)
+    let target = vec3(0.0, 0.0, -2.0)
+    assert z.step(target, RIGHT, UP, []) == target
+    z.jump_to(Vec3 {})
+    assert z.step(vec3(0.0, 0.0, 1.5), RIGHT, UP, []) == vec3(0.0, 0.0, 1.5)
+}
+
+test "wide or high of 0, below 0 or no number has no dead zone that way" {
+    let target = vec3(0.4, 0.2, 0.0)
+    let z = calm(0.0, 1.0)
+    assert z.step(target, RIGHT, UP, []) == vec3(0.4, 0.0, 0.0)
+    let z = calm(-1.0, 1.0)
+    assert z.step(target, RIGHT, UP, []) == vec3(0.4, 0.0, 0.0)
+    let z = calm(std.f32.NAN, 1.0)
+    assert z.step(target, RIGHT, UP, []) == vec3(0.4, 0.0, 0.0)
+    let z = calm(1.0, 0.0)
+    assert z.step(target, RIGHT, UP, []) == vec3(0.0, 0.2, 0.0)
+    let z = calm(1.0, -2.0)
+    assert z.step(target, RIGHT, UP, []) == vec3(0.0, 0.2, 0.0)
+    let z = calm(1.0, std.f32.INFINITY)
+    assert z.step(target, RIGHT, UP, []) == vec3(0.0, 0.2, 0.0)
+    let z = calm(0.0, 0.0)
+    assert z.step(target, RIGHT, UP, []) == target
+}
+
+test "right and up that are not square or not 1 long are made so, and none means the aim is the target" {
+    let z = calm(1.0, 1.0)
+    let aim = z.step(vec3(1.3, 0.0, 0.0), vec3(2.0, 0.0, 0.0), vec3(1.0, 3.0, 0.0), [])
+    assert near3(aim, vec3(0.3, 0.0, 0.0))
+    z.jump_to(Vec3 {})
+    assert z.step(vec3(3.0, 1.0, 0.0), Vec3 {}, UP, []) == vec3(3.0, 1.0, 0.0)
+    assert z.step(vec3(3.1, 1.0, 0.0), RIGHT, UP, []) == vec3(3.0, 1.0, 0.0)
+    z.jump_to(Vec3 {})
+    assert z.step(vec3(1.0, 0.0, 0.0), RIGHT, RIGHT, []) == vec3(1.0, 0.0, 0.0)
+    z.jump_to(Vec3 {})
+    assert z.step(vec3(1.0, 0.0, 0.0), vec3(std.f32.NAN, 0.0, 0.0), UP, []) == vec3(1.0, 0.0, 0.0)
+}
+
+test "the box turns with the camera, and the aim moves only outside the turned box" {
+    let z = calm(1.0, 1.0)
+    let target = vec3(0.0, 0.0, -1.3)
+    assert near3(z.step(target, AHEAD, UP, []), vec3(0.0, 0.0, -0.3))
+    z.jump_to(Vec3 {})
+    assert z.step(vec3(0.0, 0.0, -0.5), AHEAD, UP, []) == Vec3 {}
+    z.jump_to(Vec3 {})
+    assert z.step(target, RIGHT, UP, []) == target
+}
+
+test "solids between the target and the aim draw it back, and [] looks for nothing" {
+    let target = vec3(4.0, 0.0, 0.0)
+    let wall = [block(vec3(3.5, 0.0, 0.0), vec3(0.2, 4.0, 4.0))]
+    let free = calm(1.0, 1.0)
+    assert free.step(target, RIGHT, UP, []) == vec3(3.0, 0.0, 0.0)
+    let blocked = calm(1.0, 1.0)
+    let at = blocked.step(target, RIGHT, UP, wall)
+    assert near(at.x, 3.85) && at.y == 0.0 && at.z == 0.0
+    assert at.x > 3.0 && at.x < target.x
+}
+
+test "a target that is no real place is given back, and the aim keeps its old value" {
+    let z = calm(1.0, 1.0)
+    let none = z.step(vec3(std.f32.NAN, 0.0, 0.0), RIGHT, UP, [])
+    assert !none.is_finite()
+    assert z.step(vec3(0.4, 0.0, 0.0), RIGHT, UP, []) == Vec3 {}
+    let endless = z.step(vec3(std.f32.INFINITY, 0.0, 0.0), RIGHT, UP, [])
+    assert !endless.is_finite()
+    assert near3(z.step(vec3(1.3, 0.0, 0.0), RIGHT, UP, []), vec3(0.3, 0.0, 0.0))
+}

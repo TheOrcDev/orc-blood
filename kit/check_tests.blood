@@ -7,6 +7,7 @@ const ENDLESS_FAR: f32 = std.f32.INFINITY
 /// A game that gives back what it gets, and breaks when told to.
 struct Broken { eye: Follow, how: u32, got: Moves }
 impl Game for Broken {
+    fn soft_shadows() -> bool { true }
     fn about() -> About { about("Broken") }
     fn meshes(level: u32) -> Vec<Mesh> { [] }
     fn figures() -> Vec<str> { ["fox.glb"] }
@@ -80,6 +81,8 @@ impl Game for Broken {
             58 => p.sea = .Some(Sea { foam: NONE })
             59 => p.label(vec3(NONE, 0.0, 0.0), 3.0, rgb(0xFFFFFF), "OK")
             60 => p.label(Vec3 {}, ENDLESS_FAR, rgb(0xFFFFFF), "OK")
+            61 => p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), size: NONE })
+            62 => p.lamp_on(actor("fox.glb", 1.0, Vec3 {}), "hand.R", Lamp { at: UP, color: rgb(0xFFFFFF), size: ENDLESS_FAR })
             _ => {}
         }
     }
@@ -109,7 +112,7 @@ test "the game gets no input that isn't a number, and it is told of once, with i
     assert r.problem().contains("`wheel`")
 }
 test "nothing broken gets into the picture, and the problem says what it was" {
-    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that", "`mist`", "`mist_level`", "`mist_high`", "`vivid`", "`beams`", "`beams`", "`wet`", "`wet`", "Lamp 0", "The lamp at", "The Look.Dust at \"hand.R\"", "goes with a figure that stands at", "A line in the picture goes from", "A line in the picture is held at \"hand.R\" by a figure that stands at", "A line in the picture goes from", "`reflect`", "`reflect`", "`reflect`", "Sign 0", "Sign 0", "Sign 0", "Sign 0", "`sea`", "Label 0", "Label 0"]
+    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at", "Give it the way its feet point", "Something was divided by 0", "The lamp at", "is carried by a figure that", "`mist`", "`mist_level`", "`mist_high`", "`vivid`", "`beams`", "`beams`", "`wet`", "`wet`", "Lamp 0", "The lamp at", "The Look.Dust at \"hand.R\"", "goes with a figure that stands at", "A line in the picture goes from", "A line in the picture is held at \"hand.R\" by a figure that stands at", "A line in the picture goes from", "`reflect`", "`reflect`", "`reflect`", "Sign 0", "Sign 0", "Sign 0", "Sign 0", "`sea`", "Label 0", "Label 0", "Lamp 0", "The lamp at"]
     for how in 0..told.len() {
         let r = run<Broken>(1, 1)
         r.step(Moves { look_x: 0.1 })
@@ -184,6 +187,19 @@ test "a sweep with a bad end is named and left out" {
     q.sweep(a, "arm", UP, RIGHT, rgb(0xFFFFFF), 1.0)
     assert q.mend_figures().contains("hand")
     assert q.sweeps.len() == 1 && q.sweeps[0].joint == "arm"
+}
+
+test "room focus names a bad distance and quietly turns off for a negative one" {
+    let p = Picture.new()
+    let last = p.camera
+    for distance in [NONE, ENDLESS_FAR] {
+        p.sharp_at = distance
+        assert p.mend(last).contains("sharp_at") && p.sharp_at == 0.0
+    }
+    p.sharp_at = -1.0
+    assert p.mend(last).is_empty() && p.sharp_at == 0.0
+    p.sharp_at = 0.46
+    assert p.mend(last).is_empty() && p.sharp_at == 0.46
 }
 
 test "one bad strength clears the whole screen filter" {
@@ -292,13 +308,107 @@ test "a bad screen is named and left out" {
     }
 }
 
+test "a bad mirror is named and left out" {
+    let p = Picture.new()
+    let s = WallMirror { at: Vec3 {} }
+    p.mirror(WallMirror { wide: 0.0, ..s })
+    p.mirror(WallMirror { high: -1.0, ..s })
+    p.mirror(WallMirror { reach: 0.0, ..s })
+    assert p.mend_mirrors().is_empty() && p.mirrors.is_empty()
+    for bad in [WallMirror { wide: NONE, ..s }, WallMirror { high: ENDLESS_FAR, ..s }, WallMirror { reach: ENDLESS_FAR, ..s },
+        WallMirror { high: 1.0e-30, ..s }, WallMirror { turn: Turn { x: NONE }, ..s }, WallMirror { at: vec3(1.0e30, 0.0, 0.0), ..s },
+        WallMirror { bright: NONE, ..s }, WallMirror { crack: NONE, ..s }, WallMirror { rough: NONE, ..s }, WallMirror { crack_at: (NONE, 0.5), ..s }] {
+        p.mirror(bad)
+        p.mirror(s)
+        assert p.mend_mirrors().contains("WallMirror 0")
+        assert p.mirrors.len() == 1 && p.mirrors[0] == s
+        p.mirrors.clear()
+    }
+}
+
+test "bad cone numbers leave the other lamps alone" {
+    let p = Picture.new()
+    let lamp = Lamp { at: UP, color: rgb(0xFFFFFF) }
+    p.lamps.push(lamp)
+    lamp.way.x = NONE
+    p.lamps.push(lamp)
+    lamp.way = RIGHT
+    lamp.cone = ENDLESS_FAR
+    p.lamps.push(lamp)
+    lamp.cone = 0.5
+    lamp.soft = NONE
+    p.lamps.push(lamp)
+    lamp.soft = 0.5
+    lamp.beam = -ENDLESS_FAR
+    p.lamps.push(lamp)
+    p.lamp_on(actor("fox.glb", 1.0, Vec3 {}), "head", lamp)
+    let why = p.mend_cones()
+    assert p.borne.is_empty() && why.contains("Lamp 1") && why.contains("way") && p.lamps.len() == 1 && p.lamps[0].cone == 0.0
+}
+
+test "a room that its picture wasn't taken in is left out and told" {
+    let room = ReflectionRoom { low: vec3(-4.0, 0.0, -5.0), high: vec3(4.0, 3.0, 5.0), at: vec3(0.0, 1.5, 0.0) }
+    let p = Picture.new()
+    p.reflect = .Some(Reflect { room: .Some(room) })
+    assert p.mend_room().is_empty() && p.has_room()
+    for bad in [ReflectionRoom { at: room.low, ..room }, ReflectionRoom { low: room.high, ..room }, ReflectionRoom { high: vec3(NONE, 3.0, 5.0), ..room }] {
+        p.reflect = .Some(Reflect { room: .Some(bad) })
+        assert p.mend_room().contains("reflect.room") && p.reflect.is_none()
+    }
+}
+
+test "bending the view ignores empty patches and reports numbers that are not finite" {
+    let p = Picture.new()
+    let cam = p.camera
+    let w = Warp { at: AHEAD }
+    p.warp(Warp { radius: 0.0, ..w })
+    p.warp(Warp { tall: -1.0, ..w })
+    p.warp(Warp { strength: -0.01, ..w })
+    p.add(Thing { shape: .Box, at: AHEAD, refract: 1.1 })
+    assert p.mend(cam).is_empty() && p.mend_warps().is_empty() && p.warps.is_empty() && p.things.len() == 1
+    p.things.clear()
+    for v in [NONE, ENDLESS_FAR] {
+        p.add(Thing { shape: .Box, at: AHEAD, refract: v })
+        assert p.mend(cam).contains("refract") && p.things.is_empty()
+        p.warp(Warp { strength: v, ..w })
+    }
+    p.warp(Warp { radius: NONE, ..w })
+    p.warp(Warp { tall: ENDLESS_FAR, ..w })
+    p.warp(Warp { at: vec3(NONE, 0.0, 0.0), ..w })
+    p.warp(Warp { speed: ENDLESS_FAR, ..w })
+    p.warp(w)
+    assert p.mend_warps().contains("Warp 0") && p.warps.len() == 1 && p.warps[0] == w
+    assert p.mend_warps().is_empty()
+}
+
+test "heat and the share of thermal vision stay in range" {
+    let q = Picture.new()
+    let eye = q.camera
+    for bad in [NONE, ENDLESS_FAR] {
+        q.thermal = bad
+        assert q.mend(eye).contains("thermal") && q.thermal == 0.0
+        q.add(Thing { shape: .Ball, at: AHEAD, heat: bad })
+        assert q.mend(eye).contains("heat") && q.things.is_empty()
+    }
+    q.thermal = 1.1
+    q.add(Thing { shape: .Ball, at: AHEAD, heat: -0.1 })
+    assert q.mend(eye).is_empty() && q.things.len() == 1 && q.thermal == 1.0
+}
+
 /// Something of every part that a game has to ask for.
 priv fn all_parts(mut p: Picture) {
+    p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), way: AHEAD, cone: 0.6, size: 0.2 })
+    p.pool(Liquid { at: UP })
+    p.reflect = .Some(Reflect { room: .Some(ReflectionRoom { low: vec3(-1.0, -1.0, -1.0), high: vec3(1.0, 1.0, 1.0), at: Vec3 {} }) })
+    p.sharp_at = 0.46
+    p.thermal = 0.5
     p.update_mesh(0, plane_mesh())
     p.decal(Decal { at: UP })
     p.screen(Screen { at: UP, camera: camera(UP, Vec3 {}, 50.0) })
+    p.mirror(WallMirror { at: UP })
     p.filter = .Some(ScreenFilter { vignette: 0.4 })
-    p.add(Thing { shape: .Box, at: UP, harm: Harm { burnt: 0.5 } })
+    p.warp(Warp { at: UP })
+    p.add(Thing { shape: .Box, at: UP, refract: 0.5, highlight: .Some(rgb(0xFFA060)), harm: Harm { burnt: 0.5 } })
 }
 struct Aged {}
 impl Game for Aged {
@@ -328,6 +438,43 @@ impl Game for Silent {
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
 }
+/// The only glass is in somebody's hand.
+struct Reading {}
+impl Game for Reading {
+    fn about() -> About { about("reading") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn figures() -> Vec<str> { ["fox.glb"] }
+    fn start(seed: u64, level: u32) -> Self { Reading {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) {
+        let fox = actor("fox.glb", 1.0, UP)
+        p.held(fox, "hand.R", Thing { shape: .Ball, at: UP, refract: 0.5 })
+        let cub = fox.clone()
+        cub.highlight = .Some(rgb(0xFFA060))
+        p.actor_on(fox, "hand.L", cub, UP, Turn {})
+    }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+/// One part of the picture in each run, by its seed, as a game keeps only its first complaint.
+struct Shining { part: u64 }
+impl Game for Shining {
+    fn about() -> About { about("shining").reflection("hall.png") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Shining { part: seed } }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) {
+        if g.part == 1 { p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), reach: 5.0, bright: 1.0, casts: true, size: 0.3 }) }
+        if g.part == 2 { p.pool(Liquid { at: UP }) }
+        if g.part == 4 { p.add(Thing { shape: .Ball, at: UP, highlight: .Some(rgb(0xFFA060)) }) }
+        if g.part == 5 { p.thermal = 0.5 }
+        if g.part == 3 { p.reflect = .Some(Reflect { room: .Some(ReflectionRoom { low: vec3(-1.0, -1.0, -1.0), high: vec3(1.0, 1.0, 1.0), at: Vec3 {} }) }) }
+    }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
 /// Something burns, and nobody has said that anything may.
 struct Burning {}
 impl Game for Burning {
@@ -340,6 +487,17 @@ impl Game for Burning {
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
 }
+struct Blurring {}
+impl Game for Blurring {
+    fn about() -> About { about("blurring") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Blurring {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) { p.sharp_at = 0.46 }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
 struct Saying {}
 impl Game for Saying {
     fn about() -> About { about("saying") }
@@ -347,7 +505,15 @@ impl Game for Saying {
     fn harms() -> bool { true }
     fn meshes_change() -> bool { true }
     fn decals() -> bool { true }
+    fn cones() -> bool { true }
+    fn soft_shadows() -> bool { true }
+    fn pools() -> bool { true }
+    fn rooms() -> bool { true }
     fn monitors() -> bool { true }
+    fn wall_mirrors() -> bool { true }
+    fn depth_of_field() -> bool { true }
+    fn refracts() -> bool { true }
+    fn highlights() -> bool { true }
     fn filters() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Saying {} }
     fn step(mut g: Self, i: Input, mut s: Sound) {}
@@ -356,17 +522,78 @@ impl Game for Saying {
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
 }
+test "soft shadows, pools, rooms, shapes behind walls and thermal vision each tell the line to write" {
+    for (part, word) in [(1u64, "soft_shadows"), (2, "pools"), (3, "rooms"), (4, "highlights"), (5, "highlights")] {
+        let r = run<Shining>(part, 1)
+        let p = r.picture(1.0)
+        assert r.problem().contains("fn $word() -> bool { true }") && p.pools.is_empty() && !p.has_room()
+        assert p.thermal == 0.0 && !(p.things.any { t => t.highlight.is_some() })
+    }
+    // and nothing is said where nothing of it is used
+    let r = run<Shining>(6, 1)
+    let _ = r.picture(1.0)
+    assert r.problem().is_empty()
+}
 test "a part that the game doesn't say it uses is left out and told, and stays when it says so" {
     let r = run<Silent>(1, 1)
     let p = r.picture(1.0)
-    assert p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.filter.is_none()
-    assert r.problem().contains("() -> bool { true }")
+    assert !p.has_room() && p.reflect.is_some() && p.pools.is_empty() && p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.warps.is_empty() && p.filter.is_none()
+    assert p.lamps.len() == 1
+    assert r.problem().contains("fn cones() -> bool { true }")
+    assert p.sharp_at == 0.0
     // the thing stays, as it was made
-    assert p.things.len() == 1 && !p.things[0].harm.shows()
+    assert p.things.len() == 1 && !p.things[0].harm.shows() && p.things[0].refract == 0.0 && p.things[0].highlight.is_none() && p.thermal == 0.0
     let r = run<Burning>(1, 1)
     assert !r.picture(1.0).things[0].harm.shows() && r.problem().contains("fn harms() -> bool { true }")
+    let r = run<Blurring>(1, 1)
+    assert r.picture(1.0).sharp_at == 0.0 && r.problem().contains("fn depth_of_field() -> bool { true }")
+    let r = run<Reading>(1, 1)
+    let p = r.picture(1.0)
+    assert p.held[0].thing.refract == 0.0 && p.actors_on[0].carried.highlight.is_none() && r.problem().contains("fn refracts() -> bool { true }")
     let r = run<Saying>(1, 1)
     let p = r.picture(1.0)
-    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.filter.is_some() && p.things[0].harm.shows()
+    assert p.lamps.len() == 1 && p.lamps[0].cone == 0.6
+    assert p.has_room() && p.pools.len() == 1 && p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.warps.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46 && p.things[0].refract == 0.5 && p.things[0].highlight.is_some() && p.thermal == 0.5
     assert r.problem().is_empty()
+}
+
+test "bad water leaves the other pools in order" {
+    let p = Picture.new()
+    p.sea = .Some(Sea { caustics: NONE })
+    assert p.mend_pools().contains("caustics") && p.sea.is_none()
+    p.sea = .Some(Sea { surf: ENDLESS_FAR })
+    assert p.mend_pools().contains("`surf`") && p.sea.is_none()
+    p.pool(Liquid { at: UP })
+    p.pool(Liquid { at: RIGHT, size: vec3(NONE, 1.0, 1.0) })
+    p.pool(Liquid { at: RIGHT, flow: vec3(NONE, 0.0, 0.0) })
+    p.pool(Liquid { at: AHEAD, glow: ENDLESS_FAR })
+    p.pool(Liquid { at: RIGHT })
+    assert p.mend_pools().contains("Pool 1") && p.pools.len() == 2 && p.pools[1].at == RIGHT
+    p.pool(Liquid { at: RIGHT, size: Vec3 {} })
+    p.pool(Liquid { at: RIGHT, size: vec3(-1.0, 1.0, 2.0) })
+    assert p.mend_pools().is_empty()
+}
+
+test "a joint sign needs a sound sign and actor" {
+    let p = Picture.new()
+    let a = actor("fox.glb", 1.0, Vec3 {})
+    p.sign_on(a, "bad", Sign { at: UP, wide: NONE })
+    p.sign_on(a, "good", Sign { at: UP })
+    a.glow = NONE
+    p.sign_on(a, "arm", Sign { at: UP })
+    assert p.mend_figures().contains("bad") && p.signs_on.len() == 1 && p.signs_on[0].joint == "good"
+}
+
+test "a carried figure needs two sound actors, a joint, an offset and a turn" {
+    let a = actor("fox.glb", 1.0, Vec3 {})
+    let bad = actor("fox.glb", 1.0, vec3(NONE, 0.0, 0.0))
+    let p = Picture.new()
+    p.actor_on(a, "hand", a, Vec3 {}, Turn {})
+    p.actor_on(bad, "hand", a, Vec3 {}, Turn {})
+    p.actor_on(a, "hand", bad, Vec3 {}, Turn {})
+    p.actor_on(a, "", a, Vec3 {}, Turn {})
+    p.actor_on(a, "hand", a, vec3(0.0, NONE, 0.0), Turn {})
+    p.actor_on(a, "hand", a, Vec3 {}, Turn { w: NONE })
+    assert p.mend_figures().contains("hand") && p.actors_on.len() == 1
+    assert p.mend_figures().is_empty()
 }

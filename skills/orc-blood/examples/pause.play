@@ -1,0 +1,48 @@
+# What `examples/pause.blood` lets one do: the clock runs, P stops the world's own steps, "Go on" with the
+# throwing key goes on and throws nothing, the next press does throw, and "Begin again" begins again.
+seed 1
+wait 1s
+expect state = playing
+expect paused = false
+expect steps = 60
+expect thrown = 0
+tap pause
+expect paused = true
+expect steps = 60
+wait 2s
+expect paused = true
+expect steps = 60
+# "Go on" is lit; the throwing key confirms, and while it stays down nothing is thrown
+hold throw 1s
+expect paused = false
+expect thrown = 0
+wait 1
+tap throw
+expect thrown = 1
+# P twice: paused and on again
+tap pause
+expect paused = true
+hold pause 1
+expect paused = false
+# A fresh press on the very next step counts.
+tap throw
+expect thrown = 2
+# P and the throwing key in one step: the pause wins, and nothing is thrown
+hold pause+throw 1
+expect paused = true
+expect thrown = 2
+wait 1
+tap down
+expect pick = 1
+hold throw 1
+expect paused = false
+expect steps = 0
+expect thrown = 0
+expect state = playing
+until state = won within 10s
+expect state = won
+expect paused = false
+# P after the game is won: nothing
+tap pause
+expect paused = false
+expect state = won

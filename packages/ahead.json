@@ -1,4 +1,10 @@
 {
+  "lens": {
+    "from": "295556254a3f6afb671490992448c0562bd4cbd9",
+    "is": "d404101b35f080bd1efc5cfe13d8bcf11b330b2d",
+    "why": "The shade in corners took between an eighth and two fifths of a picture's time and now looks into a half-size copy of the depth: on a Radeon 610M at 1920x1080 the whole picture went from 29.1 to 27.6, 29.2 to 27.0, 17.3 to 15.0 and 20.2 to 17.6 ms on medium, and from 77.6 to 69.6, 71.6 to 62.5, 51.9 to 40.4 and 81.6 to 68.2 ms on high (Sun Court, Goldenwood, two places in Bound in Blood). A blind judge found 10 stills and 4 films as good in all 14 pairs, without more flicker. Three finished pieces at the package's home that touch light and fog are not on its main yet, so expect a conflict at the next copy.",
+    "agreed": "the package's home and the coordinator, 1 January 2027"
+  },
   "texture": {
     "from": "52d117fb7ac4e1784cbb20ca3c02426426905a5d",
     "is": "935b72b3452534f59836e77d2a8bc32e30eff34a",

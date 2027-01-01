@@ -97,7 +97,7 @@ test('the drawing commands still lie as orc sense reads them', () => {
   assert.ok(plain.includes(`if t.opens { ${OPENS}.0 }`), 'a thing says in another way that it opens: change cli/lib/seen.mjs with it');
   const cut = read('kit/plain/cut.blood') + read('kit/plain/season.blood') + read('kit/plain/own_light.blood');
   for (const [name, n] of Object.entries({ ...CUTS, OWN_LIGHT })) assert.match(cut, new RegExp(`const ${name}: u32 = ${n}\\b`), `the pipelines ${name} begin elsewhere: change cli/lib/seen.mjs with it`);
-  const laid = ['screens', 'decals', 'signs'].map((f) => read(`kit/plain/${f}.blood`)).join('\n');
+  const laid = ['screens', 'decals', 'signs', 'surf'].map((f) => read(`kit/plain/${f}.blood`)).join('\n');
   for (const [name, n] of Object.entries(LAID)) assert.match(laid, new RegExp(`const ${name}: u32 = ${n}\\b`), `${name} is another number: change cli/lib/seen.mjs with it`);
   for (const [name, n] of Object.entries(OPS)) assert.match(commands, new RegExp(`const OP_${name}: u32 = ${n}\\b`), `OP_${name} is another number in packages/render/commands.blood: change cli/lib/seen.mjs with it`);
 });
@@ -324,6 +324,38 @@ test('with a camera that goes round the hero, face looks again, and says so when
   held.g.camera = () => first;
   assert.match((await act(held, 'face key')).missed, /the view is still \d+ degrees beside it/);
 });
+test('with a camera that goes round the hero, go does not say done when the last turn took it away again', async () => {
+  // the post is a step ahead, on the ground. Looking down at it swings the camera to the other side of who plays, 14 m off, or it stays
+  const post = { name: 'post', at: [0, 0, -1], step: 90, told: false }, went = async (off) => {
+    let me = { at: [0, 0, 0], eye: [0, 1.6, 0], way: 0, on: 0, tilt: 0 };
+    const s = { seen: new Map([['a', post]]), view: { step: 90, now: [post] }, told: () => [], me: () => me, g: { steps: 90, about: { mouse: 'look', actions: [{ name: 'ahead', keys: ['KeyW'] }] } }, look: async () => ({ fresh: [] }),
+      line: async (l) => { const tilt = Number(/look \S+ (\S+)/.exec(l)[1]); me = { ...me, at: [0, 0, off], eye: [0, 1.6, off], tilt: off ? -5 : tilt }; return []; } };
+    return (await act(s, 'go post')).missed;
+  };
+  assert.equal(await went(0), null);
+  assert.match(await went(13), /after turning to it one is 14 m from it/);
+});
+test('who means to do something with a thing tries it a second time when the turn took one away from it', async () => {
+  // a camera 2 m behind who plays and round them, in a game that doesn't say where they stand. 4 m a second, a chest at 5 m
+  const rad = Math.PI / 180, C = [3, 0, -5], can = (near) => [{ verb: 'open', action: 1, reach: 1.5, near, lacks: '' }];
+  let h = { x: 0, z: 0, way: 0, tilt: -12, open: false };
+  const close = () => Math.hypot(h.x - C[0], h.z - C[2]) <= 1.5, eye = () => [h.x - Math.sin(h.way * rad) * Math.cos(h.tilt * rad) * 2, 1.5 - Math.sin(h.tilt * rad) * 2, h.z + Math.cos(h.way * rad) * Math.cos(h.tilt * rad) * 2];
+  const g = { steps: 0, begun: {}, about: { mouse: 'look', actions: [{ name: 'ahead', keys: ['KeyW'] }, { name: 'use', keys: ['KeyE'] }] }, words: () => '', numbers: () => ({ state: 'play' }) };
+  const chest = () => ({ name: 'chest', at: C, high: 0.55, state: h.open ? 'open' : 'closed', secret: false, meant: close(), can: can(close()) });
+  const s = { g, told: () => [chest()], me: () => { const e = eye(); return { at: e, eye: e, body: [e[1] - 1.7, e[1]], way: h.way, on: h.way, tilt: h.tilt }; },
+    seen: new Map([['chest', { name: 'chest', at: C, step: 1, told: true }]]), view: { step: 1, now: [{ name: 'chest', at: C, told: true }], words: [], field: null }, looked: [], look: async () => ({ fresh: [] }),
+    keep: () => JSON.stringify([h, g.steps]), back: (k) => { [h, g.steps] = JSON.parse(k); },
+    line: async (l) => {
+      const [what, a, b] = l.split(' '), n = what === 'hold' ? Number(b) : what === 'wait' ? Number(a) : 1, [, turn, tilt] = / look (\S+) (\S+)/.exec(l) ?? [0, 0, 0];
+      h.way = (h.way + Number(turn) + 540) % 360 - 180; h.tilt = Math.max(-60, Math.min(60, h.tilt + Number(tilt))); g.steps += n;
+      if (what === 'hold') { h.x += Math.sin(h.way * rad) * 4 * n / 60; h.z -= Math.cos(h.way * rad) * 4 * n / 60; }
+      if (what === 'tap' && close()) h.open = true;
+      return [];
+    } };
+  const { missed } = await act(s, 'open chest');
+  assert.equal(missed, null);
+  assert.ok(h.open);
+});
 test('what is no longer where it was seen is told as not sure', async () => {
   const s = new Session(room, module, { seed: 1 });
   await s.look();
@@ -346,6 +378,8 @@ test('grass and moss round a chest are not the chest, and a ring round a well wi
   const chest = { at: [0, 0, 0], high: 0.55 }, wide = (x, y, z, up = 0, aside = 0) => [[aside - x / 2, up, aside - z / 2], [aside + x / 2, up + y, aside + z / 2]];
   assert.ok(belongs(...wide(1.04, 0.4, 0.94), chest, true), 'its largest box');
   assert.ok(belongs(...wide(0.2, 0.05, 0.1, 0.3), chest, true), 'its lock');
+  assert.ok(belongs([-0.23, 0.35, -0.05], [0.68, 0.92, 0.7], chest, true), 'its open lid');
+  assert.ok(!belongs([-0.23, 0, -0.05], [0.68, 0.5, 0.7], chest, true), 'grass at the same place');
   assert.ok(!belongs(...wide(1.3, 0.44, 1.33, 0, 0.1), chest, true), 'high grass');
   for (const body of [true, false]) assert.ok(!belongs(...wide(0.8, 0.11, 0.95), chest, body), 'moss');
   assert.ok(belongs(...wide(1.4, 1, 1.4), { at: [0, 0, 0], high: 1 }), 'the ring of a well');
