@@ -31,6 +31,10 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc see --unseen` counts the things and triangles that went to the graphics card and never became a point of the picture, for the picture and for the shadows apart.
 - `orc see --left-out --from .. --to ..` looks from outside at what the player's own camera keeps. `orc see --whole` leaves out nothing, for a comparison with `--compare`.
 - `kit.loose_rope(from, to, links)` and `kit.cloth` move with wind and gravity, hold to pins and meet solids. Use `carry` to move them with a sudden jump and `kit.tether_constrain` to swing.
+- `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
+- `Actor.jolt` turns a joint for a hit and lets it ease back. `Picture.sign_on` puts a sign on a moving joint.
+- `Actor.hide` and `hide_camera` hide a material with or without its shadow. `tint_part` colours it and `opacity` cloaks the whole figure and dims its light.
+- `p.actor_on` lets a figure carry another on a joint. `orc check` flags unknown joint names in these calls. `kit.Drag` pulls a body along the ground, over steps and around walls.
 
 ### Mended
 
