@@ -1008,6 +1008,12 @@ test "a lost hand takes along what it held and its light, and the limb is drawn 
     let (at, _) = h.pose(arm.part, 1.0)
     for name in ["arm", "hand"] { let p = s.spot(0, name, v3(0.0, 0.0, 0.0)) ; assert p.far_from(at) < 0.35 && (p.y - at.y).abs() < 0.06 }
     assert s.spot(0, "root", v3(0.0, 0.0, 0.0)).far_from(s.spot(0, "arm", v3(0.0, 0.0, 0.0))) < 0.01
+    // the hand went with the arm: taken off once more there is nothing to draw, and that stops no game
+    let .Some(twice) = a.sever(mut h, "hand", kit.vec3(0.5, 1.1, 0.0), kit.vec3(0.1, 0.1, 0.1), kit.Vec3 {}) else { assert false ; return }
+    let none = kit.Picture.new()
+    none.limb(twice, h)
+    s.cast.pose_with_limbs(mut none, mut s.p)
+    assert none.limbs.len() == 1 && s.cast.roles[0].guest[0].actors.is_empty() && s.p.wrong.is_empty()
 }
 
 test "a hand follows a local grip on a third figure in either drawing order" {

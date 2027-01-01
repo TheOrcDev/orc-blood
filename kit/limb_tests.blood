@@ -40,6 +40,12 @@ test "limb: with no room in the heap, or with bad numbers, it is gone and nothin
     let .Some(head) = b.sever(mut k, "head", UP, vec3(-0.2, 0.0, 0.2), vec3(none, 0.0, 0.0), none) else { assert false ; return }
     for _ in 0..60u32 { k.step() ; assert k.pose(head.part, 1.0).0.is_finite() }
     assert b.sever(mut k, "", UP, ARM, UP).is_none() && !b.has_lost("")
+    // a size and a flight beyond all measure
+    let (c, far) = (an_orc(), heap(5))
+    let most = std.f32.MAX
+    let .Some(arm) = c.sever(mut far, "shoulder.R", UP, vec3(most, 1.0e12, most), vec3(most, most, 0.0), most) else { assert false ; return }
+    assert arm.size == vec3(100.0, 100.0, 100.0)
+    for _ in 0..60u32 { far.step() ; let (at, turn) = far.pose(arm.part, 1.0) ; assert at.is_finite() && turn.apply(UP).is_finite() }
     // the head is one of 64: what doesn't come off any more doesn't fall either
     for i in 0..70u32 { b.lose("joint $i") }
     assert lost_of(b).len() == 64 && b.odd().is_empty()

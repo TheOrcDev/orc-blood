@@ -707,6 +707,8 @@ priv fn Cast.put_limb(mut c: Cast, l: kit.LostLimbSeen, index: u64, thermal: f32
     if !(l.limb.figure.opacity > 0.001) { return }
     let .Some(r) = c.pose_at(l.limb.figure, 1.0, .None) else { return }
     let g = c.roles[r].guest[0]
+    // it went before, with the arm it hung on. That can happen in any fight, and a message here would stop the game
+    if g.figure.lacks(g.body.joint(l.limb.joint)) { return }
     let .Some((middle, way)) = g.figure.part_at(g.body, g.body.joint(l.limb.joint)) else { return }
     let was = kit.vec3(middle.x, middle.y, middle.z)
     let (turn, to) = l.lies(was, kit.vec3(way.x, way.y, way.z))

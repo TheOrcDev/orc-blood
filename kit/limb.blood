@@ -6,7 +6,7 @@
 ///     // in `draw`: the figure without it, and the arm where it lies
 ///     p.actor(g.orc)
 ///     for arm in g.arms { p.limb(arm, g.h) }
-///     // and in `impl kit.Game`, or the arm isn't drawn: a game without the word doesn't carry that part of the painter
+///     // and in `impl kit.Game`, for `p.limb`: a game without the word can't draw what fell, and doesn't carry that part of the painter
 ///     fn severs() -> bool { true }
 ///
 /// Where it was joined the skin closes to a point. What the figure does then is the game's: another walk, no more blows with that arm.
@@ -32,6 +32,8 @@ priv const LIMB_FITS: f32 = 14.0
 
 /// Everything on this joint comes off and falls into the heap. `at`: its middle from the feet, in the figure's own axes, its right +x, ahead -z.
 /// `size`: a box round it, in the same axes, as it hangs. None if it was gone already, or the figure knows 64 other joints. With no room in the heap it is gone and nothing falls.
+/// The kit doesn't know what hangs on what. A hand that went with its arm can be taken off once more, and then a box falls that nobody sees: ask
+/// `a.has_lost` for the arm first.
 pub fn Actor.sever(mut a: Actor, mut h: Heap, joint: str, at: Vec3, size: Vec3, fly: Vec3, dense: f32 = 900.0) -> Option<LostLimb> {
     if joint.is_empty() || a.has_lost(joint) { return .None }
     let figure = a.only(joint)
@@ -41,7 +43,8 @@ pub fn Actor.sever(mut a: Actor, mut h: Heap, joint: str, at: Vec3, size: Vec3, 
     let turn = turn_about(UP, s.yaw)
     let place = s.at.plus(turn.apply(at))
     if !place.is_finite() || !size.is_finite() || h.room() == 0 { return .None }
-    let size = vec3(size.x.abs().max(0.02), size.y.abs().max(0.02), size.z.abs().max(0.02))
+    // with a side of some 10^11 metres its mass would be no number any more
+    let size = vec3(size.x.abs().clamp(0.02, 100.0), size.y.abs().clamp(0.02, 100.0), size.z.abs().clamp(0.02, 100.0))
     let part = h.add(place, turn, size, if dense > 0.0 { dense.min(20000.0) } else { 900.0 })
     let .Some(body) = h.free([part]) else { h.take(part) ; return .None }
     let fly = if fly.is_finite() { fly } else { Vec3 {} }
