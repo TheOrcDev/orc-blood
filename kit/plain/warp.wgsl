@@ -4,6 +4,7 @@ struct Patch {
   @location(1) @interpolate(flat) middle: vec2f,
   @location(2) @interpolate(flat) kind: vec3f,
   @location(3) @interpolate(flat) radius: vec2f,
+  @location(4) place: vec3f,
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) origin: vec4f, @location(1) how: vec4f) -> Patch {
@@ -13,7 +14,7 @@ struct Patch {
   let center = frame.matrix * vec4f(origin.xyz, 1.0);
   let uv = center.xy / max(0.00001, center.w) * vec2f(0.5, -0.5) + 0.5;
   let radius = 0.5 * origin.w / (max(0.00001, center.w) * vec2f(length(frame.right.xyz), length(frame.up.xyz)));
-  return Patch(frame.matrix * vec4f(place, 1.0), vec2f(x, y), uv, how.yzw, radius);
+  return Patch(frame.matrix * vec4f(place, 1.0), vec2f(x, y), uv, how.yzw, radius, place);
 }
 
 @fragment fn fs(p: Patch) -> @location(0) vec4f {
@@ -24,7 +25,8 @@ struct Patch {
   if (p.kind.z > 0.5) {
     let uv = p.middle + (here - p.middle) / (1.0 + 1.2 * strength * (1.0 - r2));
     let rim = smoothstep(0.80, 0.98, r2) * strength;
-    return vec4f(behind(p.at, uv) * (1.0 + rim * vec3f(0.35, 0.4, 0.45)), 1.0);
+    let seen = behind(p.at, uv);
+    return vec4f(seen + (seen - haze_before(seen, p.place)) * rim * vec3f(0.35, 0.4, 0.45), 1.0);
   }
   let t = p.local.y * 14.0 - p.kind.y * 6.2831853;
   let ripple = vec2f(sin(t + sin(p.local.x * 8.0)), 0.4 * sin(1.7 * t + p.local.x * 13.0));
