@@ -5,7 +5,7 @@
 // cli/tests/sense.test.mjs holds the two against each other. What it can't read it names in `passed`, and never leaves out in silence.
 export const LIGHT = 51, THINGS = 7, CORNER_BYTES = 64, THING_BYTES = 80;
 /** The commands it reads, by their names and numbers in packages/render/commands.blood (OP_BUFFER ..). */
-export const OPS = { BUFFER: 1, FREE: 2, WRITE_BUFFER: 3, PIPELINE: 11, PASS: 12, USE_PIPELINE: 13, VERTICES: 15, INDICES: 16, DRAW: 17, DRAW_INDEXED: 18 };
+export const OPS = { BUFFER: 1, FREE: 2, WRITE_BUFFER: 3, TEXTURE: 4, WRITE_TEXTURE: 6, GROUP: 10, PIPELINE: 11, PASS: 12, USE_PIPELINE: 13, USE_GROUP: 14, VERTICES: 15, INDICES: 16, DRAW: 17, DRAW_INDEXED: 18 };
 /** What is laid over the picture and has no shape here: the numbers of its pipelines (screens.blood, decals.blood, signs.blood, surf.blood). */
 export const LAID = { SCREEN_PIPELINE: 130, DECAL_PIPELINE: 271, SIGN_PIPELINE: 244, SURF: 126 };
 /** The painter's own (plain.blood), counted from PIPELINES. */
@@ -21,6 +21,8 @@ export const FRAME = 2, IN_FRAME = { more: 44, see: 332, wind: 336, eye: 340 };
 const loose = (id) => Object.values(CUTS).some((n) => id % OWN_LIGHT >= n && id % OWN_LIGHT < n + 20);
 /** In the last number of a thing: it opens where it stands before Picture.see. */
 export const OPENS = 64;
+/** A surface's pictures are bound in this group: its colour, its relief, what it is like, its light. Of each only a size that is no wider than FINE is kept. */
+export const ON_SURFACE = 2, FINE = 128;
 const CORNER = CORNER_BYTES / 4, THING = THING_BYTES / 4;
 export const WIDE = 320, HIGH = 180;
 /** So many dots wide is the screen whose leaves are seen. */
@@ -30,23 +32,29 @@ import { markOf, swaying } from './wind.mjs';
 
 /** Keeps the buffers that matter, and what the last picture drew. Hand over every stream, in order. */
 export class Reader {
-  constructor() { this.shapes = new Map(); this.buffers = new Map(); this.pipelines = new Map(); this.draws = []; this.people = []; this.passed = new Map(); this.laid = new Set(); this.known = false; }
+  constructor() { this.shapes = new Map(); this.buffers = new Map(); this.textures = new Map(); this.surfaces = new Map(); this.pipelines = new Map(); this.draws = []; this.people = []; this.passed = new Map(); this.laid = new Set(); this.known = false; }
   feed(stream) {
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
-    let light = false, pipeline = 0, corners = 0, indices = 0, things = false, begun = false, skin = 0, list = -1, cuts = [];
+    let light = false, pipeline = 0, corners = 0, indices = 0, things = false, begun = false, skin = 0, list = -1, cuts = [], surface = 0;
     for (let p = 0; p < w.length;) {
       const op = w[p], n = w[p + 1], a = p + 2;
       p = a + n;
       if (op <= OPS.WRITE_BUFFER) this.shapes.delete(w[a]);
       if (op === OPS.BUFFER) this.buffers.set(w[a], new Uint8Array(w[a + 1]));
-      else if (op === OPS.FREE) this.buffers.delete(w[a]);
+      else if (op === OPS.FREE) { this.buffers.delete(w[a]); this.textures.delete(w[a]); this.surfaces.delete(w[a]); }
       else if (op === OPS.WRITE_BUFFER) this.buffers.get(w[a])?.set(stream.subarray((a + 3) * 4, (a + 3) * 4 + w[a + 2]), w[a + 1]);
+      else if (op === OPS.TEXTURE) this.textures.delete(w[a]);
+      else if (op === OPS.WRITE_TEXTURE) {
+        const [id, , layer, wide, high, row, size] = w.subarray(a, a + 7), had = this.textures.get(id);
+        if (!layer && row === wide * 4 && size === row * high && (wide <= FINE && high <= FINE || wide * high === 1) && !(had?.wide > wide)) this.textures.set(id, { wide, high, dots: stream.slice((a + 7) * 4, (a + 7) * 4 + size) });
+      } else if (op === OPS.GROUP) this.surfaces.set(w[a], Array.from({ length: Math.min(4, (n - 2) >> 1) }, (_, i) => w[a + 3 + i * 2]));
+      else if (op === OPS.USE_GROUP) { if (w[a] === ON_SURFACE) surface = w[a + 1]; }
       else if (op === OPS.PIPELINE) this.pipelines.set(w[a], { cull: w[a + 6], blend: w[a + 8] });
       else if (op === OPS.PASS) {
         light = false;
         for (let i = 0; i < w[a]; i++) if (w[a + 2 + i * 8] === LIGHT) light = true;
         if (light && !begun) { begun = this.known = true; this.draws = []; this.people = []; this.passed = new Map(); this.laid = new Set(); }
-        corners = indices = skin = 0; things = false; list = -1; cuts = [];
+        corners = indices = skin = 0; things = false; list = -1; cuts = []; surface = 0;
       } else if (op === OPS.USE_PIPELINE) pipeline = w[a];
       else if (op === OPS.VERTICES) { if (w[a] === 0) corners = w[a + 1]; if (w[a] === 1) { things = w[a + 1] === THINGS; skin = w[a + 1]; } if (w[a] > 1) cuts[w[a]] = w[a + 1]; if (w[a] === 2) list = w[a + 1] === CREW + 3 ? w[a + 2] : -1; }
       else if (op === OPS.INDICES) indices = w[a];
@@ -54,9 +62,9 @@ export class Reader {
       else if (op === OPS.DRAW_INDEXED && light && corners) {
         // glass hides nothing, and figures have corners of another form
         const how = this.pipelines.get(pipeline);
-        if (!things && !how?.blend && list >= 0) this.people.push({ corners, skin, indices, count: w[a], many: w[a + 1], from: w[a + 2], first: list / 12 + w[a + 4], cull: how?.cull ?? 1, cuts: cuts[3], loose: pipeline % OWN_LIGHT >= CUT_FIGURES && pipeline % OWN_LIGHT < CUT_FIGURES + 20 });
+        if (!things && !how?.blend && list >= 0) this.people.push({ surface, corners, skin, indices, count: w[a], many: w[a + 1], from: w[a + 2], first: list / 12 + w[a + 4], cull: how?.cull ?? 1, cuts: cuts[3], loose: pipeline % OWN_LIGHT >= CUT_FIGURES && pipeline % OWN_LIGHT < CUT_FIGURES + 20 });
         if (!things || how?.blend) this.passed.set(corners, how?.blend ? 'glass' : 'other');
-        else this.draws.push({ corners, indices, count: w[a], many: w[a + 1], from: w[a + 2], base: w[a + 3] | 0, first: w[a + 4], cull: how?.cull ?? 1, cuts: cuts[2], loose: loose(pipeline) });
+        else this.draws.push({ surface, corners, indices, count: w[a], many: w[a + 1], from: w[a + 2], base: w[a + 3] | 0, first: w[a + 4], cull: how?.cull ?? 1, cuts: cuts[2], loose: loose(pipeline) });
       }
     }
   }
@@ -67,7 +75,7 @@ export class Reader {
     const f = new Float32Array(bytes.buffer), air = this.air();
     for (const d of this.draws) for (let i = 0; i < d.many; i++) {
       const o = (d.first + i) * THING;
-      all.push({ draw: d, name: nameOf(d.corners), rows: f.subarray(o, o + 12), from: [f[o + 3], f[o + 7], f[o + 11]], opens: (f[o + 19] & OPENS) !== 0, sway: swaying(air, [f[o + 3], f[o + 7], f[o + 11]], f[o + 19]), year: d.loose ? ((f[o + 18] >>> 12) / 4096 + 0.5) % 1 : 0 });
+      all.push({ draw: d, name: nameOf(d.corners), rows: f.subarray(o, o + 12), look: f.subarray(o + 12, o + 20), from: [f[o + 3], f[o + 7], f[o + 11]], opens: (f[o + 19] & OPENS) !== 0, sway: swaying(air, [f[o + 3], f[o + 7], f[o + 11]], f[o + 19]), year: d.loose ? ((f[o + 18] >>> 12) / 4096 + 0.5) % 1 : 0 });
     }
     return all;
   }
@@ -142,7 +150,7 @@ export function posed(reader, nameOf) {
       }
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (let k = d.from; k < d.from + d.count; k++) for (let n = 0; n < 3; n++) { const at = mesh.corners[all[k] * CORNER + n]; if (at < lo[n]) lo[n] = at; if (at > hi[n]) hi[n] = at; }
-      if (lo[0] <= hi[0]) out.push({ name: nameOf(d.corners), number, lo, hi, draw: { mesh, body: true, from: d.from, count: d.count, base: 0, cull: d.cull, cuts: d.cuts, loose: d.loose } });
+      if (lo[0] <= hi[0]) out.push({ name: nameOf(d.corners), number, lo, hi, draw: { mesh, surface: d.surface, body: true, from: d.from, count: d.count, base: 0, cull: d.cull, cuts: d.cuts, loose: d.loose } });
     }
   }
   return out;
@@ -187,7 +195,7 @@ export function paint(reader, one, v, put) {
   const cx = wide / 2, cy = high / 2, open = one.opens && !draw.loose && v.opening?.wide > 0;
   // the three corners in the picture of a cut-out, each divided by how far it is: so they can be mixed on the screen
   const on = new Float64Array(6), solid = [1, 1, 1];
-  let card = 0, least = holes?.least;
+  let card = 0, least = holes?.least, piece = 0;
   const flat = (x0, y0, w0, x1, y1, w1, x2, y2, w2) => {
     // clockwise on a screen whose y goes down is against the clock seen from the front
     const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
@@ -210,7 +218,7 @@ export function paint(reader, one, v, put) {
       const w = b0 * w0 + b1 * w1 + b2 * w2;
       if (holes && !covers(holes, (b0 * on[0] + b1 * on[2] + b2 * on[4]) / w, (b0 * on[1] + b1 * on[3] + b2 * on[5]) / w, size, card, one.year, there ? least * w / (b0 * solid[0] + b1 * solid[1] + b2 * solid[2]) : least)) continue;
       if (open && opensHere(v, v.opening, y * wide + x, w)) continue;
-      put(y * wide + x, w);
+      put(y * wide + x, w, piece);
     }
   };
   const poly = [];
@@ -218,6 +226,7 @@ export function paint(reader, one, v, put) {
     const t = [indices[k] + draw.base, indices[k + 1] + draw.base, indices[k + 2] + draw.base];
     const z = [c[t[0] * 3 + 2], c[t[1] * 3 + 2], c[t[2] * 3 + 2]];
     if (z[0] < near && z[1] < near && z[2] < near) continue;
+    piece = k;
     const to = (x, y, zz) => [cx + x / zz * fx, cy - y / zz * fx, 1 / zz];
     if (z[0] >= near && z[1] >= near && z[2] >= near) {
       const [A, B, C] = t.map((i) => to(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]));
@@ -253,7 +262,7 @@ export function opensHere(v, { at, wide: half }, point, nearness) {
 }
 /** The picture of names: { who: number of the thing at each point or -1, near, things: [{ name, at, points, box, ... }] }. */
 export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high = HIGH, holesOf = () => null } = {}) {
-  const opening = reader.opening?.() ?? null, v = { ...view(camera, wide, high), opening }, near = new Float32Array(wide * high), who = new Int32Array(wide * high).fill(-1), placed = [...reader.placed(nameOf), ...boxes];
+  const opening = reader.opening?.() ?? null, v = { ...view(camera, wide, high), opening }, near = new Float32Array(wide * high), who = new Int32Array(wide * high).fill(-1), part = new Int32Array(wide * high).fill(-1), from = new Int32Array(wide * high), parts = [], placed = [...reader.placed(nameOf), ...boxes];
   const things = [], byPlace = new Map();
   for (const one of placed) {
     const at = one.from.map((x, i) => x + camera.eye[i]), key = `${one.name} ${at.map((x) => x.toFixed(2)).join(' ')}`;
@@ -263,7 +272,8 @@ export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high 
     things[k].parts.push(one);
     // leaves whose holes nobody knows, a wall that may open for the camera, and a figure that is only a box
     if (one.draw.loose && !one.holes || one.opens && (!opening || one.draw.loose) || one.draw.mesh && !one.draw.body) things[k].unsure = true;
-    paint(reader, one, v, (p, d) => { if (d > near[p]) { near[p] = d; who[p] = k; } });
+    const n = parts.push(one) - 1;
+    paint(reader, one, v, (p, d, piece) => { if (d > near[p]) { near[p] = d; who[p] = k; part[p] = n; from[p] = piece; } });
   }
   for (let p = 0; p < who.length; p++) {
     if (who[p] < 0) continue;
@@ -272,7 +282,7 @@ export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high 
     t.nearest = Math.max(t.nearest ?? 0, near[p]);
     t.box = t.box ? [Math.min(t.box[0], x), Math.min(t.box[1], y), Math.max(t.box[2], x), Math.max(t.box[3], y)] : [x, y, x, y];
   }
-  return { v, near, who, things, camera, wide, high };
+  return { v, near, who, things, camera, wide, high, parts, part, from };
 }
 
 /** How much of one thing is hidden, and by what (`by`: number in `things` and points): painted alone, and compared. `unsure`: something that isn't closed, or is only a box, stands before it. */
