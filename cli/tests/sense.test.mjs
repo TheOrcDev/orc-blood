@@ -335,6 +335,27 @@ test('with a camera that goes round the hero, go does not say done when the last
   assert.equal(await went(0), null);
   assert.match(await went(13), /after turning to it one is 14 m from it/);
 });
+test('who means to do something with a thing tries it a second time when the turn took one away from it', async () => {
+  // a camera 2 m behind who plays and round them, in a game that doesn't say where they stand. 4 m a second, a chest at 5 m
+  const rad = Math.PI / 180, C = [3, 0, -5], can = (near) => [{ verb: 'open', action: 1, reach: 1.5, near, lacks: '' }];
+  let h = { x: 0, z: 0, way: 0, tilt: -12, open: false };
+  const close = () => Math.hypot(h.x - C[0], h.z - C[2]) <= 1.5, eye = () => [h.x - Math.sin(h.way * rad) * Math.cos(h.tilt * rad) * 2, 1.5 - Math.sin(h.tilt * rad) * 2, h.z + Math.cos(h.way * rad) * Math.cos(h.tilt * rad) * 2];
+  const g = { steps: 0, begun: {}, about: { mouse: 'look', actions: [{ name: 'ahead', keys: ['KeyW'] }, { name: 'use', keys: ['KeyE'] }] }, words: () => '', numbers: () => ({ state: 'play' }) };
+  const chest = () => ({ name: 'chest', at: C, high: 0.55, state: h.open ? 'open' : 'closed', secret: false, meant: close(), can: can(close()) });
+  const s = { g, told: () => [chest()], me: () => { const e = eye(); return { at: e, eye: e, body: [e[1] - 1.7, e[1]], way: h.way, on: h.way, tilt: h.tilt }; },
+    seen: new Map([['chest', { name: 'chest', at: C, step: 1, told: true }]]), view: { step: 1, now: [{ name: 'chest', at: C, told: true }], words: [], field: null }, looked: [], look: async () => ({ fresh: [] }),
+    keep: () => JSON.stringify([h, g.steps]), back: (k) => { [h, g.steps] = JSON.parse(k); },
+    line: async (l) => {
+      const [what, a, b] = l.split(' '), n = what === 'hold' ? Number(b) : what === 'wait' ? Number(a) : 1, [, turn, tilt] = / look (\S+) (\S+)/.exec(l) ?? [0, 0, 0];
+      h.way = (h.way + Number(turn) + 540) % 360 - 180; h.tilt = Math.max(-60, Math.min(60, h.tilt + Number(tilt))); g.steps += n;
+      if (what === 'hold') { h.x += Math.sin(h.way * rad) * 4 * n / 60; h.z -= Math.cos(h.way * rad) * 4 * n / 60; }
+      if (what === 'tap' && close()) h.open = true;
+      return [];
+    } };
+  const { missed } = await act(s, 'open chest');
+  assert.equal(missed, null);
+  assert.ok(h.open);
+});
 test('what is no longer where it was seen is told as not sure', async () => {
   const s = new Session(room, module, { seed: 1 });
   await s.look();
