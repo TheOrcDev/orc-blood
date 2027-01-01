@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `kit.wreck`: a blow that goes through a loose strip into the board behind it is told where the hammer is. Dust and sound came from the middle of that board, up to half its length away. What breaks stays the same.
+
 ## 0.13.0 (2027-01-01)
 
 ### Breaks
