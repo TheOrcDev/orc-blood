@@ -43,7 +43,7 @@ test('published: the folder has every surface, the one file only those that the 
   assert.deepEqual([folder.code, one.code], [0, 0], JSON.stringify([folder.json.problems, one.json.problems]));
   assert.deepEqual(folder.json.files.map((f) => f.file).filter((f) => f.startsWith('assets/')), ['assets/colours.txt', 'assets/engine/surfaces/moss.glb', 'assets/engine/surfaces/sand.glb', 'assets/engine/surfaces/stone.glb']);
   assert.ok(folder.json.firstVisit.files.includes('assets/engine/surfaces/stone.glb') && !folder.json.firstVisit.files.includes('assets/engine/surfaces/moss.glb'));
-  assert.ok(!folder.json.hints.some((h) => /surfaces/.test(h.what)));
+  assert.ok(!(folder.json.hints ?? []).some((h) => /surfaces/.test(h.what)));
   assert.deepEqual([...g.read('publish.html').toString().matchAll(/data-file="([^"]+)"/g)].map((m) => m[1]).sort(), ['assets/colours.txt', 'assets/engine/surfaces/stone.glb', 'game.wasm']);
   assert.match(one.json.hints.find((h) => /surfaces/.test(h.what))?.what ?? '', /^2 of the engine's surfaces are left out, .*: moss, sand$/);
   assert.ok(fs.existsSync(g.file('publish/assets/engine/surfaces/moss.glb')));

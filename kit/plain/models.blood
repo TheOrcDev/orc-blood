@@ -24,14 +24,18 @@ fn too_large(m: model.Model, what: str) -> Option<str> {
 }
 /// Everything without pictures in one piece, whatever its materials are, and one piece for each material with pictures.
 /// What one looks through is kept apart in the same way.
-fn pieces(m: model.Model) -> Vec<Piece> {
+fn pieces(m: model.Model) -> Vec<Piece> { pieces_of(m, Vec.filled(m.nodes.len(), true)) }
+/// The same of some nodes only: `wanted` has a word for each.
+fn pieces_of(m: model.Model, wanted: [bool]) -> Vec<Piece> {
     let out: Vec<Piece> = []
     // parents come before their children
     let places: Vec<model.Affine> = []
-    for node in m.nodes {
+    for k in 0..m.nodes.len() {
+        let node = m.nodes[k]
         let own = node.rest.to_affine()
         let place = if node.parent is .Some(up) { places[up].times(own) } else { own }
         places.push(place)
+        if !wanted[k] { continue }
         let .Some(which) = node.mesh else { continue }
         let mesh = m.meshes[which]
         let mirrored = is_mirrored(place)

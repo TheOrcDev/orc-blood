@@ -35,14 +35,14 @@ test "nothing is made twice or freed twice, whatever size comes" {
         }
     }
     // what doesn't depend on the size stays, until all of it goes
-    assert there.len() == 8 && !o.is_ready()
+    assert there.len() == 10 && !o.is_ready()
     c.clear()
     o.fit(7, 8, 64, 64, mut c)
     assert o.is_ready()
     o.free(mut c)
     let gone = 0u64
     for (code, id) in codes(c.bytes()) { if code == 2 { gone += 1 ; if id < 948 { assert there.view_of().find_index({ x => x == id }).is_some() } } }
-    assert gone == 12 && !o.is_ready()
+    assert gone == 16 && !o.is_ready()
 }
 
 /// How many triangles it draws for a view, and whether every number it sends is one.
@@ -65,15 +65,15 @@ priv fn drawn(v: View) -> (u64, bool) {
 test "a camera that sees nothing leaves the picture white, and no number is none" {
     let eye = render.Camera { at: render.vec3(0.0, 2.0, 0.0), yaw: 0.0, pitch: 0.0, fov: 1.0, aspect: 1.5 }
     let v = View.of(eye)
-    assert drawn(v) == (2, true) && (v.right.x / v.up.y - 1.5).abs() < 0.0001 && (v.up.y - 0.5463).abs() < 0.0001 && v.ahead.z < -0.999
+    assert drawn(v) == (3, true) && (v.right.x / v.up.y - 1.5).abs() < 0.0001 && (v.up.y - 0.5463).abs() < 0.0001 && v.ahead.z < -0.999
     // straight down there is still a right
     eye.pitch = -1.5707963
-    assert drawn(View.of(eye)) == (2, true)
+    assert drawn(View.of(eye)) == (3, true)
     let still = v
     still.reach = 0.0
-    assert drawn(still) == (2, true)
+    assert drawn(still) == (3, true)
     still.reach = std.f32.NAN
-    assert drawn(still) == (2, true)
+    assert drawn(still) == (3, true)
     for near in [0.0f32, -1.0, std.f32.NAN] { let w = v ; w.near = near ; assert drawn(w).0 == 0 }
     for no in [render.vec3(0.0, 0.0, 0.0), render.vec3(std.f32.NAN, 0.0, 0.0)] {
         let (a, b, d) = (v, v, v)
@@ -82,4 +82,15 @@ test "a camera that sees nothing leaves the picture white, and no number is none
         d.ahead = no
         assert drawn(a).0 == 0 && drawn(b).0 == 0 && drawn(d).0 == 0
     }
+}
+
+test "corner shading copies depth first, even for an odd size" {
+    let c = render.Commands.new()
+    let o = Occlusion.new(940, mut c)
+    o.fit(7, 8, 641, 359, mut c)
+    c.clear()
+    o.draw(View { right: render.vec3(1.0, 0.0, 0.0), up: render.vec3(0.0, 1.0, 0.0), ahead: render.vec3(0.0, 0.0, -1.0) }, mut c)
+    let pipelines: Vec<u32> = []
+    for (code, id) in codes(c.bytes()) { if code == 13 { pipelines.push(id) } }
+    assert pipelines == [954, 946, 947]
 }

@@ -23,7 +23,7 @@ priv fn lowest(h: Heap) -> f32 {
 /// How deep the two that lie deepest in each other do.
 priv fn deepest(h: Heap) -> f32 {
     let deep: f32 = 0.0
-    let meet = HeapMeet { n: UP, at: [Vec3 {}; 8], gap: [0.0; 8], many: 0 }
+    let meet = HeapMeet { n: UP, at: [Vec3 {}; 16], gap: [0.0; 16], many: 0 }
     for a in 0..h.parts.len() { for b in a + 1..h.parts.len() {
         if h.parts[a].body == h.parts[b].body || !h.parts[a].on || !h.parts[b].on { continue }
         if boxes_meet(h.parts[a], h.parts[b], mut meet) { for k in 0..meet.many { deep = deep.max(-meet.gap[k]) } }

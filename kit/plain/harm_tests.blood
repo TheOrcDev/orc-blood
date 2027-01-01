@@ -12,14 +12,28 @@ priv fn both_boxes() -> kit.Picture {
     q.add(harmed_box(kit.vec3(1.0, 0.0, 0.0)))
     q
 }
+test "what is burnt is in the depth before the light on every level, and its light leaves that depth as it is" {
+    for level in 0..3u32 {
+        let p = ready_for_harm(level)
+        let made = read(p.out.bytes())
+        let all = painted(mut p, both_boxes(), 640, 360)
+        assert before_the_light(made, all).contains(PIPELINES + FORM) && p.wrong.is_empty()
+        // number, shader, whether there is depth, how it is compared, whether it is written
+        let light = [w.clone() for w in of(all, OP_PIPELINE) if w[0] == HARM_PIPELINES]
+        assert light.len() == 1 && light[0][2] == 1 && light[0][4] == 0
+        assert ([c.words[0] for c in all if c.code == OP_USE_PIPELINE]).contains(HARM_PIPELINES)
+    }
+}
 test "each place of the shader that harm changes is there exactly once" {
     for (at, _) in HARM_CHANGES { assert THING_WGSL.split(at).len() == 2 }
     let code = harm_shader()
+    // what harm doesn't need is read behind it, and once
+    for late in [PAINT_READ, SHINE_READ] { assert code.split(late).len() == 2 && code.split(late)[0].contains("bumped(n, across, down, clamp(dpdxFine(harmed.high)") }
     for word in ["harmed_by(harm", "s.soft = max(s.soft, harmed.soft)", "harmed.glow", "out.harm = u32("] { assert code.contains(word) }
 }
 /// Its own numbers, of shaders, groups and pipelines.
-priv fn is_of_harm(id: u32) -> bool { let n = id % OWN_LIGHT ; n >= HARM_SHADERS && n < HARM_PIPELINES + 4 }
-priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884 138>136 145>143 152>150 159>157 190>188 197>195\n") }
+priv fn is_of_harm(id: u32) -> bool { let n = id % OWN_LIGHT ; n >= HARM_SHADERS && n < HARM_PIPELINES + HARM_KINDS }
+priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 179>30 180>300 181>45 182>315 183>121 90179>90030 90180>90300 90181>90045 90182>90315 90183>90121 174>3 175>884 138>136 145>143 152>150 159>157 190>188 197>195\n") }
 /// A game without the word.
 struct Unharmed {}
 impl kit.Game for Unharmed {
@@ -53,11 +67,10 @@ test "a game that doesn't say `harms` has nothing of it, whatever its picture sh
     }
     assert p.harm_room.made == 0 && p.wrong.is_empty()
 }
-test "one that says it draws its first picture first, and has the shaders made beside the second" {
+test "one that says it draws its first picture first, and has the shaders begun beside it" {
     let p = ready_for_harm(1)
     assert times(p.out.bytes(), "harmed_by") == 0
-    for c in painted(mut p, a_picture(), 640, 360) { assert !(c.code < OP_PASS && is_of_harm(c.words[0])) }
-    assert p.harm_room.made == 0
+    // begun behind the loading screen, and with the line that says that nobody has to wait for it
     assert makes(mut p, a_picture()) == [0] && lines(p) == 1
     assert makes(mut p, a_picture()).is_empty() && lines(p) == 0
     // and so nothing is made any more when it burns
@@ -88,9 +101,9 @@ test "a harmed thing stands in the light and the shadow like any other, drawn ap
     for d in boxes { assert d[1] == 1 ; many += 1 }
     assert many >= 4 && many % 2 == 0
 }
-/// Which of the four pipelines for harmed things this picture makes.
+/// Which of the pipelines for harmed things this picture makes.
 priv fn makes(mut p: Painter, q: kit.Picture) -> Vec<u32> {
-    [w[0] - HARM_PIPELINES for w in of(painted(mut p, q, 640, 360), OP_PIPELINE) if w[0] >= HARM_PIPELINES && w[0] < HARM_PIPELINES + 4]
+    [w[0] - HARM_PIPELINES for w in of(painted(mut p, q, 640, 360), OP_PIPELINE) if w[0] >= HARM_PIPELINES && w[0] < HARM_PIPELINES + HARM_KINDS]
 }
 test "each pipeline is made once, and the mirror's when there is a mirror" {
     // the low level has no mirror in a wet floor
@@ -122,8 +135,8 @@ test "a model that is seen from both sides has its own pipeline ready before it 
     let m = a_model()
     for i in 0..m.materials.len() { m.materials[i].double_sided = true }
     p.model(0, m)
-    let _ = makes(mut p, a_picture())
-    assert makes(mut p, a_picture()) == [0, 1]
+    assert makes(mut p, a_picture()) == [0, 1] && lines(p) == 1
+    assert makes(mut p, a_picture()).is_empty()
 }
 test "leaves with a year keep their own shaders when their tree is harmed" {
     let p = ready_for_harm(1)
@@ -166,18 +179,20 @@ test "harmed things are lit like the rest of the picture, in painted light too" 
 }
 test "its row stands above its roughness, and the first row is empty" {
     let b = std.bytes.Bytes.new()
-    assert thing_bytes_with(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, rough: 0.25 }, kit.Vec3 {}, 3, 0.0) && float(b.view_of(), 16) == 6.25
+    assert thing_bytes_with(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, rough: 0.25 }, kit.Vec3 {}, 3, 0.0, 0) && float(b.view_of(), 16) == 6.25
     let p = ready_for_harm(0)
     let rows = of_id(painted(mut p, both_boxes(), 640, 360), HARMS)
     assert p.harm_room.count == 2 && !rows.is_empty()
     let r = std.bytes.Bytes.new()
-    assert harm_bytes(mut r, kit.Thing { shape: .Box, at: kit.Vec3 {}, seed: 1027, harm: kit.Harm { burnt: 7.0, wet: 0.5, from: kit.vec3(1.0, 2.0, 3.0), reach: 1.5 } }, 4) && r.len() == HARM_BYTES.to_u64()
+    assert harm_bytes(mut r, kit.Thing { shape: .Box, at: kit.Vec3 {}, seed: 1027, harm: kit.Harm { burnt: 7.0, wet: 0.5, from: kit.vec3(1.0, 2.0, 3.0), reach: 1.5 } }, 4, harm_table()) && r.len() == HARM_BYTES.to_u64()
     assert float(r.view_of(), 0) == 1.0 && float(r.view_of(), 2) == 0.5 && float(r.view_of(), 6) == 3.0 && float(r.view_of(), 7) == 1.5 && float(r.view_of(), 8) == 4.0 && float(r.view_of(), 9) == 3.0
+    let place = harm_place(harm_table(), 3)
+    assert float(r.view_of(), 12) == place.x && float(r.view_of(), 13) == place.y && float(r.view_of(), 14) == place.z
 }
 test "the row takes no bit of the two packed numbers, which are full" {
     let t = kit.Thing { shape: .Box, at: kit.vec3(1.0, 2.0, 3.0), rough: 0.25, seed: 1023, stuff: .Wood, sway: 0.5, shaded: false, opens: true }
     let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
-    assert thing_bytes(mut a, t, kit.Vec3 {}) && thing_bytes_with(mut b, t, kit.Vec3 {}, MOST_HARMED - 1, 0.0)
+    assert thing_bytes(mut a, t, kit.Vec3 {}) && thing_bytes_with(mut b, t, kit.Vec3 {}, MOST_HARMED - 1, 0.0, 0)
     for i in 0..20u64 { assert i == 16 || word(a.view_of(), i) == word(b.view_of(), i) }
     // and the largest row still leaves the roughness as fine as the eye sees it
     assert (float(b.view_of(), 16) - ((MOST_HARMED - 1) * 2).to_f32() - 0.25).abs() < 0.001
@@ -188,7 +203,7 @@ test "the relief of harm is worked out before anything is thrown away, from name
     let light = code.split("fn light_at(")[1]
     let parts = light.split("if (hidden(p)) { return vec4f(0.0); }")
     assert parts.len() == 2 && parts[0].contains("harmed_by(harm") && parts[0].contains("dpdxFine(harmed.high)") && parts[1].contains("harmed.tint")
-    let before = parts[0].split("let harm = harms[p.harm];")[0]
+    let before = parts[0].split("let harm = p.harm;")[0]
     for name in ["let across =", "let down =", "let within_right =", "let within_down =", "let eye =", "let in_mirror =", "let more =", "let kind =", "let long =", "let near =", "let fine =", "let most =", "var n ="] { assert before.contains(name) || before.contains(name.replace("let ", "; let ")) }
     assert parts[1].split("harmed.tint")[0].contains("var s: Surface;")
 }
@@ -196,7 +211,7 @@ test "every number of a harm is looked at before it is cut to size" {
     let none = std.f32.NAN
     for w in [kit.Harm { burnt: none }, kit.Harm { burnt: 1.0, embers: none }, kit.Harm { wet: none }, kit.Harm { frost: none }, kit.Harm { burnt: 1.0, reach: none }, kit.Harm { burnt: 1.0, from: kit.vec3(none, 0.0, 0.0) }] {
         let b = std.bytes.Bytes.new()
-        assert w.shows() && !harm_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: w }, 0) && b.len() == 0
+        assert w.shows() && !harm_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: w }, 0, []) && b.len() == 0
         let p = ready_for_harm(0)
         let q = kit.Picture.new() ; q.camera = from_afar()
         q.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: w })
@@ -214,11 +229,11 @@ test "a harm that is no number is told and does no harm" {
 test "a fire that has reached nothing yet has a reach below 0, and one of 0 is everywhere" {
     for (reach, row) in [(-0.4f32, -0.4f32), (0.0, 0.0), (0.01, 0.01), (-7.0, -1.0)] {
         let b = std.bytes.Bytes.new()
-        assert harm_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: kit.Harm { burnt: 1.0, reach } }, 0) && float(b.view_of(), 7) == row
+        assert harm_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: kit.Harm { burnt: 1.0, reach } }, 0, []) && float(b.view_of(), 7) == row
     }
     assert kit.Harm {}.reach == 0.0
     // only 0 itself leaves out how far a place is from the fire
-    assert HARM_WGSL.contains("if (w.start.w != 0.0) {") && HARM_WGSL.contains("far = length(way) / max(w.start.w, 0.0001);")
+    assert HARM_WGSL.contains("if (start.w != 0.0) {") && HARM_WGSL.contains("far = length(way) / max(start.w, 0.0001);")
 }
 test "a word within another word is no material" {
     for wood in ["hawthorn_wood", "furniture_wood", "Record_Wood", "europe_wood", "claymore_wood", "strawberry_wood"] { assert harm_stuff(wood) == kit.Stuff.Wood.code() }
@@ -256,7 +271,40 @@ test "a model's grain stays upright however it turns, and a board's lies along i
 test "the table of chance is the same every time, and no number comes much more often than another" {
     let t = harm_table()
     assert t.len() == 65536 && t == harm_table()
+    // and beside each the one that `misty` wants with it
+    let s = harm_sheets(t)
+    assert s.len() == 262144 && HARM_WGSL.contains("vec2f(37.0, 113.0) * z / 256.0")
+    for (x, y) in [(0u64, 0u64), (3, 7), (230, 200), (255, 255)] { assert s[(y * 256 + x) * 4] == t[y * 256 + x] && s[(y * 256 + x) * 4 + 1] == t[(y + 113) % 256 * 256 + (x + 37) % 256] }
+    // and two more that have nothing to do with these
+    for (x, y) in [(0u64, 0u64), (230, 200)] { assert s[(y * 256 + x) * 4 + 2] == t[(y + 791) % 256 * 256 + (x + 259) % 256] && s[(y * 256 + x) * 4 + 3] == t[(y + 2147) % 256 * 256 + (x + 703) % 256] }
     let sum: u64 = 0
     for v in t { sum += v.to_u64() }
     assert sum / 65536 >= 126 && sum / 65536 <= 128
+}
+test "each number has a place of its own in the pattern, and none is the middle" {
+    let t = harm_table()
+    assert harm_place(t, 0) == kit.Vec3 {} && harm_place([], 5) == kit.Vec3 {}
+    // the four that the card's `textureGather` gives for the cell (185 + 2 * number, 587), as harm.wgsl once asked for them
+    for n in [1u32, 3, 36, 1023] {
+        let at = harm_place(t, n)
+        let (x, y) = ((185 + 2 * n.to_u64()) % 256, 587u64 % 256)
+        for (one, v) in [(at.x, t[(y + 1) * 256 + x]), (at.y, t[(y + 1) * 256 + (x + 1) % 256]), (at.z, t[y * 256 + (x + 1) % 256])] { assert (one - v.to_f32() / 255.0 * 8.0).abs() < 0.0001 }
+    }
+    assert harm_place(t, 4) != harm_place(t, 5)
+}
+test "a model with a normal picture burns with a shader without the patterns, as it is lit without them unharmed" {
+    let p = ready_for_harm(1)
+    let _ = painted(mut p, a_picture(), 640, 360)
+    let mesh = p.mesh_at(.Box, 0).to_u64()
+    assert p.harm_pipeline(mesh, false) == 0 && p.harm_pipeline(mesh, true) == 2
+    p.sets.push(PictureSet { pictures: [0; 4], group: NO_PICTURES, painted: true })
+    p.sets_of[mesh] = .Some(p.sets.len() - 1)
+    assert p.harm_pipeline(mesh, false) == HARM_PAINTED && p.harm_pipeline(mesh, true) == 2
+    let all = painted(mut p, both_boxes(), 640, 360)
+    let uses = [c.words[0] for c in all if c.code == OP_USE_PIPELINE]
+    assert uses.contains(HARM_PIPELINES + HARM_PAINTED) && uses.contains(PAINTED) && !uses.contains(HARM_PIPELINES)
+    assert lines(p) == 1 && times(p.out.bytes(), "const PAINTED = true;") == 1 && p.wrong.is_empty()
+    // from both sides there is no such one, as without harm
+    p.both[mesh] = true
+    assert p.harm_pipeline(mesh, false) == 1
 }
