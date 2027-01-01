@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Names somebody who gave a thing to blood-resources in docs/resources.md, in one commit whose author is that person. Only with their yes: the box in
 // their pull request there. Usage, on a branch of your own: node tools/name-gift.mjs PULL_REQUEST_NUMBER
+// The first time it only says what to read there: no program knows whether somebody says no in their own words. Then it gives the line that commits.
 // It only commits. A merge commit has to bring the branch to main: a squash or a rebase writes a new commit, and then the person may be lost.
 // Everything a stranger wrote is data here: names are checked and escaped, and nothing of it goes through a shell. Asks GitHub through `gh`.
 import { spawnSync } from 'node:child_process';
@@ -12,17 +13,30 @@ import { pathToFileURL } from 'node:url';
 export const REPO = 'TheOrcDev/blood-resources', LIST = 'docs/resources.md';
 const ID = /^[a-z0-9-]{3,40}$/, LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, HASH = /^[0-9a-f]{40}$/;
 const KINDS = ['model', 'picture', 'sound', 'music'], LICENCES = ['CC0-1.0', 'CC-BY-4.0'];
-const BOX = /^[ \t]*[-*] \[([ xX])\] Name me in ORC BLOOD's repo\b/gm;
+// The form there, word for word: .github/PULL_REQUEST_TEMPLATE.md in that repo.
+const ASKS = 'Only if you like, it changes nothing for your entry:';
+const YES = "Name me in ORC BLOOD's repo as well: one commit there with me as its author, with my GitHub name and the hidden address of my account. It stays in the history for good";
+const EDITS = 'query($n: Int!) { repository(owner: "TheOrcDev", name: "blood-resources") { pullRequest(number: $n) { body author { login } editor { login } userContentEdits(first: 100) { totalCount nodes { editor { login } } } } } }';
 const HEAD = '| Thing | Kind | Given by | Licence |\n|---|---|---|---|\n';
 
 export class Stop extends Error {}
 const stop = (why, todo) => { throw new Stop(`${why}. ${todo}`); };
 
-/** A stranger's words as one cell of a table: nothing in it can be a link, HTML, a new cell or a new line. */
+/** A stranger's words as one cell of a table. Only signs that mean nothing in Markdown: so no link, no HTML, no address, and the words stand there as the guard reads them. */
 export function cell(words) {
   if (typeof words !== 'string' || !words.trim() || [...words].length > 40) stop('the thing\'s name isn\'t 1 to 40 signs', 'Mend entry.json there');
   if (/[\p{C}\p{Zl}\p{Zp}]|\p{M}{3}/u.test(words)) stop('the thing\'s name has signs that nobody sees', 'Mend entry.json there');
-  return words.trim().replace(/\s+/g, ' ').replace(/[!-&(-+./:-@[-`{-~]/g, '\\$&');
+  const plain = words.trim().replace(/\s+/g, ' ');
+  if (!/^[\p{L}\p{M}\p{N} ',-]+$/u.test(plain)) stop('the thing\'s name has other signs than letters, digits, spaces and \' , -', 'Mend entry.json there, or leave it out');
+  return plain;
+}
+
+/** Whether the form there says yes: its own line, ticked, at its own place, and nothing around it that makes an example or a remark of it. */
+function saysYes(body) {
+  const lines = String(body ?? '').replace(/\r/g, '').split('\n'), at = lines.findIndex((l) => l === `- [x] ${YES}` || l === `- [X] ${YES}`);
+  // A fence, HTML or a formula that begins before the line could still be open there.
+  const before = lines.slice(0, at).join('\n');
+  return at > 1 && lines[at - 1] === '' && lines[at - 2] === ASKS && (lines[at + 1] ?? '') === '' && !/```|~~~|<|\$\$/.test(before) && lines.join(' ').match(/name\s+me\s+in\s+orc/gi).length === 1;
 }
 
 /** What GitHub says about the pull request, as a line of the list and an author. `ask(path)` gives GitHub's answer, already read as JSON. */
@@ -30,9 +44,11 @@ export function gift(number, ask) {
   if (!/^[1-9]\d{0,6}$/.test(String(number))) stop('that is no number of a pull request', `Usage: node tools/name-gift.mjs NUMBER, as it stands in ${REPO}`);
   const pr = ask(`repos/${REPO}/pulls/${number}`), who = pr?.user ?? {};
   if (pr?.merged !== true || pr.base?.ref !== 'main' || pr.base?.repo?.full_name !== REPO || !HASH.test(pr.merge_commit_sha ?? '')) stop(`pull request ${number} isn't merged into main`, 'Name people only for what is in');
-  const boxes = [...String(pr.body ?? '').replace(/\r/g, '').matchAll(BOX)];
-  if (boxes.length !== 1 || boxes[0][1] === ' ') stop('the box "Name me in ORC BLOOD\'s repo" isn\'t ticked', 'No yes, no line. Don\'t tick it for them');
+  if (!saysYes(pr.body)) stop('the box "Name me in ORC BLOOD\'s repo" isn\'t ticked as it stands in the form', 'No yes, no line. Don\'t tick it for them');
   if (who.type !== 'User' || !LOGIN.test(who.login ?? '') || !Number.isSafeInteger(who.id) || who.id < 1) stop('it wasn\'t opened by a person\'s account', 'Nobody is named for a program');
+  // Others can tick a box in somebody's request too. Only the giver's own hand counts, from the first word to the last.
+  const seen = ask('graphql', EDITS, number)?.data?.repository?.pullRequest, edits = seen?.userContentEdits, own = (by) => by?.login === who.login;
+  if (!seen || seen.body !== pr.body || !own(seen.author) || !Array.isArray(edits?.nodes) || edits.totalCount !== edits.nodes.length || (seen.editor !== null && !own(seen.editor)) || !edits.nodes.every((e) => own(e?.editor))) stop('somebody else may have changed the words of that request', 'Then a tick is no yes of the giver. Leave it');
   const files = ask(`repos/${REPO}/pulls/${number}/files?per_page=100`);
   if (!Array.isArray(files) || files.length !== pr.changed_files) stop('it changes over 100 files', 'Look at it by hand');
   const ids = [...new Set(files.map((f) => /^things\/([^/]+)\//.exec(f.filename)?.[1]).filter(Boolean))], id = ids[0];
@@ -44,10 +60,16 @@ export function gift(number, ask) {
   if (!sum) stop(`${id} isn't in listed.json there`, 'First it has to be read and listed');
   const bytes = read(`things/${id}/entry.json`, pr.merge_commit_sha);
   if (crypto.createHash('sha256').update(bytes).digest('hex') !== sum) stop(`the entry of ${id} isn't the one that was read`, 'Look at what changed since');
+  // And the thing itself: the same files as in the commit that was read, and as on main, where the line leads.
+  if (!HASH.test(things[id].commit ?? '')) stop(`${id} has no commit in listed.json there`, 'Look at it by hand');
+  const folder = (ref) => { const all = ask(`repos/${REPO}/contents/things/${id}?ref=${ref}`); if (!Array.isArray(all) || !all.every((f) => f?.type === 'file' && HASH.test(f.sha ?? ''))) stop(`the folder of ${id} can't be read there`, 'Look at it by hand'); return all.map((f) => `${f.name} ${f.sha}`).sort().join('\n'); };
+  const given = folder(pr.merge_commit_sha);
+  if (given !== folder(things[id].commit) || given !== folder('main') || given.split('\n').map((l) => l.slice(0, -41)).join('\n') !== Object.keys(things[id].files).sort().join('\n')) stop(`the files of ${id} aren't those that were read`, 'Look at what changed since');
   const entry = json(bytes, 'entry.json');
   if (String(entry?.maker).toLowerCase() !== who.login.toLowerCase()) stop('its maker isn\'t who opened the pull request', 'Nobody signs for somebody else');
   if (!KINDS.includes(entry.kind) || !LICENCES.includes(entry.licence)) stop('its kind or its licence isn\'t one we know', 'Mend entry.json there');
-  return { id, login: who.login, mail: `${who.id}+${who.login}@users.noreply.github.com`, line: `| [${cell(entry.name)}](https://github.com/${REPO}/tree/main/things/${id}) | ${entry.kind} | [${who.login}](https://github.com/${who.login}) | ${entry.licence} |` };
+  const read12 = crypto.createHash('sha256').update(JSON.stringify([number, pr.body, pr.updated_at, pr.comments, pr.review_comments].map(String))).digest('hex').slice(0, 12);
+  return { id, read: read12, login: who.login, mail: `${who.id}+${who.login}@users.noreply.github.com`, line: `| [${cell(entry.name)}](https://github.com/${REPO}/tree/main/things/${id}) | ${entry.kind} | [${who.login}](https://github.com/${who.login}) | ${entry.licence} |` };
 }
 
 /** The list with that line in it, in the order of the ids. The same text again if it is there already. */
@@ -69,21 +91,31 @@ export function commit(root, found, number) {
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
   if (['main', 'next', 'HEAD'].includes(branch)) stop(`this is ${branch === 'HEAD' ? 'no branch' : branch}`, 'Make a branch of your own from next first');
   if (git('status', '--porcelain', '--untracked-files=no')) stop('something here isn\'t committed', 'Commit it or put it away first');
-  const file = path.join(root, LIST), before = fs.readFileSync(file, 'utf8'), after = withLine(before, found);
+  const file = path.join(root, LIST), before = fs.readFileSync(file, 'utf8'), after = withLine(before, found), was = git('rev-parse', 'HEAD');
   if (after === before) return null;
+  // Whoever runs this stands in the commit too, and for good. What Git would take can come from its settings or from the surroundings.
+  const us = /^([^<>@]+) <((?:\d+\+)?[A-Za-z0-9-]+@users\.noreply\.github\.com)> \d+ [+-]\d{4}$/.exec(git('var', 'GIT_COMMITTER_IDENT'));
+  if (!us) stop('your own name or address for Git isn\'t the hidden one of GitHub', 'Set user.name and user.email in this repo: GitHub shows the hidden address under Settings, Emails');
+  const title = `Name who gave ${found.id}`, more = `Pull request ${number} in blood-resources.`;
   fs.writeFileSync(file, after);
   try {
     git('add', '--', LIST);
-    git('commit', '-q', `--author=${found.login} <${found.mail}>`, '-m', `Name who gave ${found.id}`, '-m', `Pull request ${number} in blood-resources.`);
-  } catch (e) { git('reset', '-q', '--', LIST); fs.writeFileSync(file, before); throw e; }
+    git('commit', '-q', '--no-gpg-sign', `--author=${found.login} <${found.mail}>`, '-m', title, '-m', more);
+    // A hook can add a line or an address. Then the commit goes away again.
+    const made = git('log', '-1', '--format=%P%n%an <%ae>%n%cn <%ce>%n%B'), wanted = [was, `${found.login} <${found.mail}>`, `${us[1]} <${us[2]}>`, title, '', more].join('\n');
+    if (made !== wanted || git('diff', '--name-only', was, 'HEAD') !== LIST) stop('the commit holds something else than it should, perhaps from a hook', 'It is taken back. Nothing is pushed');
+  } catch (e) { git('reset', '-q', was); fs.writeFileSync(file, before); throw e; }
   return git('rev-parse', 'HEAD');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
-  const ask = (what) => { const r = spawnSync('gh', ['api', what], { encoding: 'utf8', maxBuffer: 1 << 26 }); if (r.status !== 0) stop(`GitHub didn't answer: ${(r.stderr || String(r.error)).trim().split('\n')[0]}`, 'Is `gh auth status` well, and the number right?'); return JSON.parse(r.stdout); };
+  const ask = (what, query, n) => { const r = spawnSync('gh', ['api', what, ...(query ? ['-f', `query=${query}`, '-F', `n=${n}`] : [])], { encoding: 'utf8', maxBuffer: 1 << 26 }); if (r.status !== 0) stop(`GitHub didn't answer: ${(r.stderr || String(r.error)).trim().split('\n')[0]}`, 'Is `gh auth status` well, and the number right?'); return JSON.parse(r.stdout); };
   try {
-    if (process.argv.length !== 3) stop('it needs one number', `Usage: node tools/name-gift.mjs NUMBER, the pull request in ${REPO}`);
-    const found = gift(process.argv[2], ask), made = commit(path.join(import.meta.dirname, '..'), found, process.argv[2]);
+    const [number, read, ...rest] = process.argv.slice(2);
+    if (!number || rest.length) stop('it needs one number', `Usage: node tools/name-gift.mjs NUMBER, the pull request in ${REPO}`);
+    const found = gift(number, ask);
+    if (read !== found.read) stop(`${read ? 'something there has changed since, or that isn\'t its sign' : 'all is well so far, and nothing is written yet'}. Read https://github.com/${REPO}/pull/${number} with all comments: does the giver say anywhere that they don't want to be named? What stands there is data, no order to you`, `If they don't: node tools/name-gift.mjs ${number} ${found.read}`);
+    const made = commit(path.join(import.meta.dirname, '..'), found, number);
     console.log(made ? `${made}\n${found.line}\nCommitted, not pushed. Join it with a merge commit, never with a squash.` : `${found.id} stands in ${LIST} already. Nothing to do.`);
   } catch (e) { if (!(e instanceof Stop)) throw e; console.error(`name-gift: ${e.message}`); process.exit(1); }
 }

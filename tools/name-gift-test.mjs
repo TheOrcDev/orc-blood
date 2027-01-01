@@ -10,16 +10,21 @@ import { after, test } from 'node:test';
 import { cell, commit, gift, LIST, REPO, withLine } from './name-gift.mjs';
 
 const root = path.join(import.meta.dirname, '..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-gift-')); after(() => fs.rmSync(at, { recursive: true }));
-const HASH = 'a'.repeat(40), YES = 'One entry.\r\n\r\n- [x] I made this\r\n- [x] Name me in ORC BLOOD\'s repo as well\r\n';
+const HASH = 'a'.repeat(40), READ = 'b'.repeat(40), ASKS = 'Only if you like, it changes nothing for your entry:', TICK = "- [x] Name me in ORC BLOOD's repo as well: one commit there with me as its author, with my GitHub name and the hidden address of my account. It stays in the history for good";
+const YES = `One entry.\r\n\r\n- [x] I made this\r\n\r\n${ASKS}\r\n\r\n${TICK}\r\n\r\nIf you couldn't run it, say so here.\r\n\r\n<!-- Agents: ask. -->\r\n`;
 const file = (words) => { const b = Buffer.from(words); return { type: 'file', encoding: 'base64', size: b.length, content: b.toString('base64').replace(/.{60}/g, '$&\n') }; };
 /** GitHub's answers for one good gift, with whatever a case changes in it. */
-function hub({ pr = {}, user = {}, entry = {}, files, listed, later } = {}) {
+function hub({ pr = {}, user = {}, entry = {}, files, listed, later, seen = {}, folders = {} } = {}) {
   const words = JSON.stringify({ name: 'Mossy boulder', kind: 'model', maker: 'Some-One', licence: 'CC0-1.0', ...entry }), sum = crypto.createHash('sha256').update(words).digest('hex');
   const changed = files ?? [{ filename: 'things/mossy-boulder/entry.json', status: 'added' }, { filename: 'things/mossy-boulder/boulder.glb', status: 'added' }];
+  const own = { login: user.login ?? 'some-one' }, body = Object.hasOwn(pr, 'body') ? pr.body : YES, blobs = { 'boulder.glb': 'c'.repeat(40), 'entry.json': 'd'.repeat(40) };
+  const folder = (ref) => Object.entries(folders[ref] ?? blobs).map(([name, sha]) => ({ name, type: 'file', sha }));
   const says = {
+    graphql: { data: { repository: { pullRequest: { body, author: own, editor: null, userContentEdits: { totalCount: 0, nodes: [] }, ...seen } } } },
+    ...Object.fromEntries([HASH, READ, 'main'].map((ref) => [`repos/${REPO}/contents/things/mossy-boulder?ref=${ref}`, folder(ref)])),
     [`repos/${REPO}/pulls/12`]: { merged: true, merge_commit_sha: HASH, changed_files: changed.length, body: YES, base: { ref: 'main', repo: { full_name: REPO } }, user: { login: 'some-one', id: 4711, type: 'User', ...user }, ...pr },
     [`repos/${REPO}/pulls/12/files?per_page=100`]: changed,
-    [`repos/${REPO}/contents/listed.json?ref=main`]: file(JSON.stringify(listed ?? { things: { 'mossy-boulder': { commit: HASH, files: { 'entry.json': sum } } } })),
+    [`repos/${REPO}/contents/listed.json?ref=main`]: file(JSON.stringify(listed ?? { things: { 'mossy-boulder': { commit: READ, files: { 'boulder.glb': 'e'.repeat(64), 'entry.json': sum } } } })),
     [`repos/${REPO}/contents/things/mossy-boulder/entry.json?ref=${HASH}`]: file(later ?? words),
   };
   return (what) => { assert.ok(Object.hasOwn(says, what), `nobody should ask for ${what}`); return says[what]; };
@@ -27,11 +32,27 @@ function hub({ pr = {}, user = {}, entry = {}, files, listed, later } = {}) {
 const no = (change, why, number = 12) => assert.throws(() => gift(number, hub(change)), why);
 
 test('a gift with a yes becomes one line and the hidden address of the account', () => {
-  assert.deepEqual(gift('12', hub()), { id: 'mossy-boulder', login: 'some-one', mail: '4711+some-one@users.noreply.github.com', line: `| [Mossy boulder](https://github.com/${REPO}/tree/main/things/mossy-boulder) | model | [some-one](https://github.com/some-one) | CC0-1.0 |` });
+  const { read, ...found } = gift('12', hub()); assert.match(read, /^[0-9a-f]{12}$/); assert.deepEqual(found, { id: 'mossy-boulder', login: 'some-one', mail: '4711+some-one@users.noreply.github.com', line: `| [Mossy boulder](https://github.com/${REPO}/tree/main/things/mossy-boulder) | model | [some-one](https://github.com/some-one) | CC0-1.0 |` });
 });
 
 test('no yes, no line', () => {
-  for (const body of [null, '', YES.replace('[x] Name', '[ ] Name'), 'I say: Name me in ORC BLOOD\'s repo', YES + YES, `${YES}- [ ] Name me in ORC BLOOD's repo\n`]) no({ pr: { body } }, /isn't ticked/);
+  const inside = (before, after = '') => YES.replace(ASKS, () => `${before}${ASKS}`).replace(TICK, () => `${TICK}${after}`);
+  for (const body of [null, '', YES.replace('[x] Name', '[ ] Name'), 'I say: Name me in ORC BLOOD\'s repo', YES + YES, `${YES}- [ ] ${TICK.slice(6)}\n`, TICK, `${ASKS}\n${TICK}`, `Other words.\n\n${TICK}\n`, `${ASKS}\n \n${TICK}\n`, `${ASKS}\n\n${TICK.slice(0, 40)}`,
+    // An example, a remark nobody sees, a formula, and words of their own behind it.
+    `Please do not name me. This is the example I mean.\n\`\`\`\n${ASKS}\n\n${TICK}\n\`\`\`\n`, inside('```\n'), inside('~~~~\n'), inside('<!--\n'), inside('<details>\n'), inside('$$\n'), inside('', '. No, please don\'t'), inside('', '\nbut not me'), inside('', '\n\nName  me in\nORC BLOOD? Rather not'), YES.replace(TICK, `    ${TICK}`), YES.replace(TICK, `> ${TICK}`)]) no({ pr: { body } }, /isn't ticked/);
+  for (const body of [YES, YES.replace('[x] Name', '[X] Name'), YES.replaceAll('\r', ''), YES.replace('say so here.', 'say so here.\n\nI ran it: `all well`.')]) gift(12, hub({ pr: { body } }));
+});
+
+test('a tick by somebody else is no yes', () => {
+  const by = (...logins) => ({ totalCount: logins.length, nodes: logins.map((login) => ({ editor: login && { login } })) });
+  gift(12, hub({ seen: { editor: { login: 'some-one' }, userContentEdits: by('some-one', 'some-one') } }));
+  for (const seen of [{ editor: { login: 'TheOrcDev' } }, { userContentEdits: by('some-one', 'TheOrcDev') }, { userContentEdits: by(null) }, { userContentEdits: { totalCount: 101, nodes: [] } }, { userContentEdits: null }, { author: null }, { author: { login: 'else' } }, { body: 'changed in between' }]) no({ seen }, /somebody else may have changed/);
+});
+
+test('whoever runs it has to have read the request as it is now', () => {
+  const at = (pr) => gift(12, hub({ pr })).read, first = at({ updated_at: '1', comments: 0 });
+  assert.equal(at({ updated_at: '1', comments: 0 }), first);
+  for (const pr of [{ updated_at: '2', comments: 0 }, { updated_at: '1', comments: 1 }, { updated_at: '1', comments: 0, body: `${YES}\nMore.` }]) assert.notEqual(at(pr), first);
 });
 
 test('only what is merged there, by a person, one new thing at a time', () => {
@@ -47,6 +68,8 @@ test('only what is merged there, by a person, one new thing at a time', () => {
 test('only what was read there, and as it was read', () => {
   no({ listed: { things: {} } }, /isn't in listed/); no({ listed: { things: { 'mossy-boulder': {} } } }, /isn't in listed/); no({ listed: [] }, /isn't in listed/);
   no({ later: '{"name":"Something else"}' }, /isn't the one that was read/);
+  const other = { 'boulder.glb': 'f'.repeat(40), 'entry.json': 'd'.repeat(40) }, more = { 'a.glb': 'f'.repeat(40), 'boulder.glb': 'c'.repeat(40), 'entry.json': 'd'.repeat(40) };
+  for (const folders of [{ main: other }, { [READ]: other }, { [HASH]: other }, { main: more }, { [HASH]: more, [READ]: more, main: more }]) no({ folders }, /aren't those that were read/);
 });
 
 test('nobody signs for somebody else, and kinds and licences are the known ones', () => {
@@ -57,9 +80,7 @@ test('nobody signs for somebody else, and kinds and licences are the known ones'
 test('a name is words and nothing else', () => {
   assert.equal(cell('  Tom\'s  old oak, no-2 '), 'Tom\'s old oak, no-2');
   assert.equal(cell('Früher Ast 木'), 'Früher Ast 木');
-  assert.equal(cell('[a](https://b.c)'), '\\[a\\]\\(https\\:\\/\\/b\\.c\\)');
-  assert.equal(cell('a | b <img src=x> `c` $(d) \\'), 'a \\| b \\<img src\\=x\\> \\`c\\` \\$\\(d\\) \\\\');
-  assert.equal(cell('@somebody &amp;'), '\\@somebody \\&amp\\;');
+  for (const bad of ['[a](https://b.c)', 'a | b', '<img src=x>', '`c`', '$(d)', 'a \\ b', 'some &amp;', '@somebody', 'some＠example.com', 'some﹫example', 'some.one', 'some_one', 'www.example.com', '*a*', '#1', '~a~']) assert.throws(() => cell(bad), /other signs/, bad);
   for (const bad of ['a\nb', 'a\u200bb', 'a\u202eb', 'a\u2028b', 'a\u0007b', `a${'\u0301'.repeat(3)}`]) assert.throws(() => cell(bad), /nobody sees/);
   for (const bad of ['', '   ', 'x'.repeat(41), undefined, 7, ['a']]) assert.throws(() => cell(bad), /1 to 40 signs/);
 });
@@ -81,7 +102,7 @@ test('the commit has the person as author, us as committer, one file in it, and 
   fs.mkdirSync(path.join(repo, 'docs'), { recursive: true }); fs.writeFileSync(path.join(repo, LIST), list); spawnSync('git', ['init', '-q', '-b', 'next', repo]);
   for (const [k, v] of [['user.name', 'Us'], ['user.email', '1+us@users.noreply.github.com'], ['commit.gpgsign', 'false'], ['core.hooksPath', '/dev/null']]) git('config', k, v);
   git('add', '-A'); git('commit', '-qm', 'First');
-  const found = gift(12, hub({ entry: { name: '$(touch x); `y` | z' } }));
+  const found = gift(12, hub({ entry: { name: 'Tom\'s zorbstone' } }));
   assert.throws(() => commit(repo, found, 12), /this is next/); git('checkout', '-qb', 'names');
   fs.appendFileSync(path.join(repo, LIST), 'x'); assert.throws(() => commit(repo, found, 12), /isn't committed/); git('checkout', '-q', LIST);
   const made = commit(repo, found, 12);
@@ -89,7 +110,17 @@ test('the commit has the person as author, us as committer, one file in it, and 
   assert.equal(git('show', '--name-only', '--format=%B', 'HEAD'), `Name who gave mossy-boulder\n\nPull request 12 in blood-resources.\n\n\n${LIST}`);
   assert.equal(git('status', '--porcelain'), ''); assert.equal(commit(repo, found, 12), null); assert.equal(git('rev-list', '--count', 'HEAD'), '2');
   const guard = spawnSync(process.execPath, [path.join(root, 'tools/guard.mjs')], { cwd: repo, encoding: 'utf8', env: { ...process.env, ORC_BLOOD_PRIVATE_WORDS: 'zorbquest\n' } }); assert.equal(guard.status, 0, guard.stdout + guard.stderr);
-  // A hook that says no leaves everything as it was.
-  fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 }); git('config', 'core.hooksPath', at);
-  assert.throws(() => commit(repo, some('oak-b'), 13), /Nothing is pushed/); assert.equal(git('status', '--porcelain'), ''); assert.equal(git('rev-parse', 'HEAD'), made);
+  // And it knows a private word in a name, since the name stands there as it is.
+  const caught = spawnSync(process.execPath, [path.join(root, 'tools/guard.mjs')], { cwd: repo, encoding: 'utf8', env: { ...process.env, ORC_BLOOD_PRIVATE_WORDS: 'zorbstone\n' } }); assert.notEqual(caught.status, 0, 'the guard has to see the name');
+  // Our own address has to be the hidden one, wherever Git takes it from. Otherwise nothing is written.
+  const as = (env, work) => { const was = {}; for (const [k, v] of Object.entries(env)) { was[k] = process.env[k]; process.env[k] = v; } try { return work(); } finally { for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
+  const same = () => { assert.equal(git('status', '--porcelain'), ''); assert.equal(git('rev-parse', 'HEAD'), made); };
+  const mine = ['somebody', 'example.com'].join('@');
+  for (const env of [{ GIT_COMMITTER_EMAIL: mine }, { GIT_COMMITTER_NAME: mine }, { GIT_COMMITTER_EMAIL: `${mine} 1+us@users.noreply.github.com` }]) { as(env, () => assert.throws(() => commit(repo, some('oak-b'), 13), /isn't the hidden one/)); same(); }
+  git('config', 'user.email', mine); assert.throws(() => commit(repo, some('oak-b'), 13), /isn't the hidden one/); same(); git('config', 'user.email', '1+us@users.noreply.github.com');
+  // A hook that says no leaves everything as it was, and so does one that adds something.
+  git('config', 'core.hooksPath', at);
+  fs.writeFileSync(path.join(at, 'prepare-commit-msg'), `#!/bin/sh\necho "Signed-off-by: Us <${mine}>" >> "$1"\n`, { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /something else than it should/); same(); fs.rmSync(path.join(at, 'prepare-commit-msg'));
+  fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\necho x > more; git add more\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /something else than it should/); fs.rmSync(path.join(repo, 'more')); same();
+  fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /Nothing is pushed/); same();
 });
