@@ -171,6 +171,13 @@ fn Wreck.owner_of(w: Wreck, part: u32) -> Option<(u32, u32)> { if part.to_u64() 
 
 /// A kind of thing, told once: how it breaks, out of game/NAME_bits.blood, and what it is drawn with. Gives its number for `stand`.
 pub fn Wreck.kind(mut w: Wreck, move bits: Bits, look: WreckLook) -> u32 {
+    // rules by hand may have no piece at all: then the whole thing is one, and comes loose as it is
+    if bits.bits.is_empty() {
+        let half = bits.hi.minus(bits.lo).times(0.5)
+        bits.bits.push(Bit { mid: bits.lo.plus(bits.hi).times(0.5), half, turn: Turn {}, kg: bits.stuff.dense() * 8.0 * half.x * half.y * half.z, held: false })
+        bits.joints = []
+        bits.sets = []
+    }
     // rules by hand may have no pattern: all of it is one
     if bits.sets.is_empty() { bits.sets.push(BitSet { at: bits.lo.plus(bits.hi).times(0.5), bits: (0, bits.bits.len().to_u32()), joints: (0, bits.joints.len().to_u32()) }) }
     w.kinds.push(WreckKind { bits: move bits, look })
