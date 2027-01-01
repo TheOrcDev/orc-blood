@@ -620,3 +620,30 @@ test "an act tells its moments once, and `play_once` after it is a clip of its o
     let n = a.seen(1.0)
     assert (n.clips[n.clips.len() - 1].at - 0.2).abs() < 0.0001
 }
+
+test "a pair keeps its frame and pauses at contact and release without a second hit" {
+    let b = pair(RIGHT, RIGHT, 2, 4)
+    b.step(false)
+    assert !b.holding() && !b.hits()
+    b.step(false)
+    assert b.holding() && b.hits()
+    b.step(true)
+    assert b.holding() && !b.hits()
+    b.step(false)
+    b.step(true)
+    assert b.holding() && !b.hits()
+    b.step(false)
+    assert !b.holding() && !b.hits()
+    assert b.place(AHEAD).far_from(RIGHT.times(2.0)) < 0.0001
+    let early = pair(UP, AHEAD, 1, 9)
+    early.step(false)
+    early.let_go()
+    early.step(false)
+    assert !early.holding() && !early.hits()
+    let before = pair(Vec3 {}, AHEAD, 15, 30)
+    before.let_go()
+    for _ in 0..30u32 {
+        before.step(false)
+        assert !before.hits() && !before.holding()
+    }
+}

@@ -1,0 +1,202 @@
+/// A number that goes from 0 to 1 in so many steps, and back if you like.
+namespace kit
+
+priv fn after(t: Tween, n: u32) -> Tween {
+    let s = t
+    for _ in 0..n { let _ = s.step() }
+    s
+}
+
+priv fn at_steps(t: Tween, steps: [u32]) -> Vec<f32> {
+    let s = t
+    let out: Vec<f32> = []
+    let k = 0u32
+    for n in steps {
+        while k < n { let _ = s.step() ; k += 1 }
+        out.push(s.at(1.0))
+    }
+    out
+}
+
+test "tween: 60 steps lead from 0 to 1, and the 60th answers true" {
+    let t = tween(60, Ease.Linear)
+    assert near(t.at(0.0), 0.0) && near(t.at(1.0), 0.0) && !t.is_done()
+    let last = false
+    for i in 1..=60u32 {
+        last = t.step()
+        if i < 60 { assert !last && !t.is_done() }
+    }
+    assert last && t.is_done()
+    assert near(t.at(0.0), 1.0) && near(t.at(0.5), 1.0) && near(t.at(1.0), 1.0)
+    assert !t.step() && !t.step()
+    assert near(after(tween(60, Ease.Linear), 0).at(1.0), 0.0)
+    assert near(after(tween(60, Ease.Linear), 1).at(1.0), 1.0 / 60.0)
+    assert near(after(tween(60, Ease.Linear), 59).at(1.0), 59.0 / 60.0)
+    assert near(after(tween(60, Ease.Linear), 60).at(1.0), 1.0)
+    assert near(after(tween(60, Ease.Linear), 61).at(1.0), 1.0)
+    assert near(after(tween(60, Ease.Linear), 120).at(1.0), 1.0)
+}
+
+test "tween: with back, 1 belongs to one step, and 61 is as 59" {
+    let t = tween(60, Ease.Linear)
+    t.back = true
+    t.runs = 2
+    let seen = at_steps(t, [0, 1, 59, 60, 61, 120])
+    assert near(seen[0], 0.0)
+    assert near(seen[1], 1.0 / 60.0)
+    assert near(seen[2], 59.0 / 60.0)
+    assert near(seen[3], 1.0)
+    assert near(seen[4], 59.0 / 60.0)
+    assert near(seen[5], 0.0)
+    t = after(t, 120)
+    assert t.is_done() && !t.step()
+    assert near(t.at(0.0), 0.0) && near(t.at(1.0), 0.0)
+}
+
+test "tween: the way back is ease.at(1 - k); Ease.In leaves the far end fast" {
+    let t = tween(60, Ease.In)
+    t.back = true
+    t.runs = 2
+    t = after(t, 60)
+    assert near(t.at(1.0), 1.0)
+    t = after(t, 1)
+    let k = 59.0 / 60.0
+    assert near(t.at(1.0), k * k * k)
+    // halfway back: In.at(0.5) is 0.125, so it has already left the far end
+    t = after(t, 29)
+    assert near(t.at(1.0), 0.125)
+    assert t.at(1.0) < 0.5 - 0.2
+}
+
+test "tween: a run that begins again at 0 never mixes across the jump" {
+    let t = tween(60, Ease.Linear)
+    t.runs = 0
+    t = after(t, 60)
+    assert near(t.at(1.0), 1.0)
+    let _ = t.step()
+    let a0 = t.at(0.0)
+    let a1 = t.at(0.5)
+    let a2 = t.at(1.0)
+    assert near(a0, 1.0 / 60.0) && near(a1, 1.0 / 60.0) && near(a2, 1.0 / 60.0)
+    assert (a0 - a2).abs() < 0.0001
+}
+
+test "tween: reverse halfway ends at 0; a second reverse goes on to the end" {
+    let t = tween(60, Ease.Linear)
+    t = after(t, 30)
+    assert near(t.at(1.0), 0.5) && !t.is_done()
+    t.reverse()
+    let last = false
+    for _ in 0..40u32 {
+        last = t.step()
+        if t.is_done() { break }
+    }
+    assert last && t.is_done() && near(t.at(0.0), 0.0) && near(t.at(1.0), 0.0)
+
+    let u = tween(60, Ease.Linear)
+    u = after(u, 30)
+    u.reverse()
+    u = after(u, 10)
+    assert near(u.at(1.0), 20.0 / 60.0) && !u.is_done()
+    u.reverse()
+    for _ in 0..80u32 { if u.step() { break } }
+    assert u.is_done() && near(u.at(1.0), 1.0)
+}
+
+test "tween: reverse of an endless one runs backwards for ever" {
+    let t = tween(60, Ease.Linear)
+    t.runs = 0
+    t = after(t, 10)
+    t.reverse()
+    for _ in 0..200u32 {
+        assert !t.step() && !t.is_done()
+    }
+    assert !t.is_done()
+}
+
+test "tween: reverse during the delay: the next step is done at 0" {
+    let t = tween(60, Ease.Linear)
+    t.delay = 8
+    t = after(t, 3)
+    assert !t.is_done() && near(t.at(1.0), 0.0)
+    t.reverse()
+    assert !t.is_done()
+    assert t.step() && t.is_done()
+    assert near(t.at(0.0), 0.0) && near(t.at(1.0), 0.0)
+    assert !t.step()
+}
+
+test "tween: long or runs made smaller holds the position to the new end" {
+    let t = tween(60, Ease.Linear)
+    t = after(t, 50)
+    t.long = 40
+    assert t.is_done() && near(t.at(1.0), 1.0)
+    assert !t.step()
+
+    let u = tween(60, Ease.Linear)
+    u.runs = 3
+    u = after(u, 100)
+    u.runs = 1
+    assert u.is_done() && near(u.at(1.0), 1.0)
+}
+
+test "tween: between below 0, above 1 or not a number is held as in Cues.progress" {
+    let t = after(tween(60, Ease.Linear), 30)
+    assert near(t.at(-2.0), t.at(0.0))
+    assert near(t.at(4.0), t.at(1.0))
+    assert near(t.at(std.f32.NAN), t.at(1.0))
+    assert near(t.at(std.f32.INFINITY), t.at(1.0))
+}
+
+test "tween: at ten times between two steps leaves the game and the values the same" {
+    let t = after(tween(60, Ease.Smooth), 20)
+    t.step()
+    let before = t
+    let first: Vec<f32> = []
+    for k in 0..10u32 { first.push(t.at(k.to_f32() / 9.0)) }
+    let second: Vec<f32> = []
+    for k in 0..10u32 { second.push(t.at(k.to_f32() / 9.0)) }
+    assert t == before
+    for i in 0..10u64 { assert first[i] == second[i] }
+}
+
+test "tween: an endless one after 1,000,000 steps matches a fresh one in the same place in its round" {
+    let a = tween(60, Ease.Linear)
+    a.runs = 0
+    a = after(a, 1_000_000u32)
+    let b = tween(60, Ease.Linear)
+    b.runs = 0
+    b = after(b, 1_000_000u32 % 60)
+    assert near(a.at(1.0), b.at(1.0))
+    assert near(a.at(0.5), b.at(0.5))
+
+    let c = tween(60, Ease.Linear)
+    c.runs = 0
+    c.back = true
+    c = after(c, 1_000_000u32)
+    let d = tween(60, Ease.Linear)
+    d.runs = 0
+    d.back = true
+    d = after(d, 1_000_000u32 % 120)
+    assert near(c.at(1.0), d.at(1.0))
+}
+
+test "tween: long 0 counts as 1, and restart begins at 0 again" {
+    let t = tween(0, Ease.Linear)
+    assert t.step() && t.is_done() && near(t.at(1.0), 1.0)
+    t.restart()
+    assert !t.is_done() && near(t.at(1.0), 0.0)
+    assert t.step() && t.is_done()
+}
+
+test "tween: delay then the run, and odd runs with back end at 1" {
+    let t = tween(4, Ease.Linear)
+    t.delay = 2
+    assert !t.step() && !t.step() && near(t.at(1.0), 0.0)
+    assert !t.step() && near(t.at(1.0), 0.25)
+    let u = tween(10, Ease.Linear)
+    u.back = true
+    u.runs = 3
+    u = after(u, 30)
+    assert u.is_done() && near(u.at(0.0), 1.0) && near(u.at(1.0), 1.0)
+}

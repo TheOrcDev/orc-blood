@@ -11,7 +11,7 @@ import { oneFileWithReport } from '../lib/onefile.mjs';
 import { pageOf } from '../lib/project.mjs';
 import { weightsOf, weightsScript } from '../lib/weight.mjs';
 import { Game } from '../web/game.js';
-import { STATS_CADENCE, Stats, formatStatsText, rankLoadedModels, readWeights } from '../web/stats.js';
+import { STATS_CADENCE, STATS_SLOW_WINDOW, Stats, formatStatsText, rankLoadedModels, readWeights } from '../web/stats.js';
 import { game } from './kit.mjs';
 import { APART, interrupt } from './windows.mjs';
 
@@ -119,6 +119,54 @@ test('Stats: rolling FPS from total valid intervals, pause filtering, step/draw 
   assert.match(text, /est top models:\n  assets\/big\.glb 40\.0 MB\n  assets\/small\.glb 4\.0 MB/);
   assert.deepEqual(rankLoadedModels(null, ['big.glb'], 1), []);
   assert.equal(readWeights('not json'), null);
+});
+
+const SNAP_KEYS = ['fps', 'between', 'work', 'stepMs', 'drawMs', 'passes', 'draws', 'instances', 'triangles', 'lights', 'memory'];
+const sameSnapshot = (a, b, label) => {
+  assert.deepEqual(Object.keys(a), SNAP_KEYS, `${label}: keys`);
+  assert.deepEqual(Object.keys(b), SNAP_KEYS, `${label}: other keys`);
+  for (const k of SNAP_KEYS) assert.deepEqual(a[k], b[k], `${label}: ${k}`);
+};
+
+test('Stats: slowFrames nearest-rank p95, 600-picture ring, and snapshot() keys unchanged without the option', () => {
+  const none = new Stats();
+  const base = none.snapshot();
+  sameSnapshot(base, none.snapshot(), 'snapshot()');
+  sameSnapshot(base, none.snapshot({}), 'snapshot({})');
+  sameSnapshot(base, none.snapshot({ slowFrames: false }), 'snapshot({ slowFrames: false })');
+  sameSnapshot(base, none.snapshot(null), 'snapshot(null)');
+  assert.deepEqual(none.slowFrames(), { frames: 0, p95: null, worst: null });
+  assert.deepEqual(none.snapshot({ slowFrames: true }).slowFrames, { frames: 0, p95: null, worst: null });
+
+  none.recordFrame({ between: 16, valid: true });
+  assert.deepEqual(none.slowFrames(), { frames: 1, p95: 16, worst: 16 });
+  sameSnapshot(none.snapshot(), none.snapshot({}), 'one picture, no slowFrames');
+
+  const skipped = new Stats();
+  skipped.recordFrame({ between: 5000, valid: false });
+  skipped.recordFrame({ between: 0, valid: true });
+  skipped.recordFrame({ between: Number.NaN, valid: true });
+  skipped.recordFrame({ between: undefined, valid: true });
+  assert.deepEqual(skipped.slowFrames(), { frames: 0, p95: null, worst: null }, 'pause, 0, or no number must not count');
+
+  const mix = new Stats();
+  for (let i = 0; i < 95; i++) mix.recordFrame({ between: 16, valid: true });
+  for (let i = 0; i < 5; i++) mix.recordFrame({ between: 50, valid: true });
+  assert.deepEqual(mix.slowFrames(), { frames: 100, p95: 16, worst: 50 });
+  const taken = mix.snapshot({ slowFrames: true });
+  taken.slowFrames.frames = 1;
+  taken.slowFrames.p95 = 0;
+  taken.slowFrames.worst = 0;
+  assert.deepEqual(mix.snapshot({ slowFrames: true }).slowFrames, { frames: 100, p95: 16, worst: 50 }, 'mutating the answer must not change the next');
+  sameSnapshot(mix.snapshot(), mix.snapshot({ slowFrames: false }), 'mix without slowFrames');
+
+  const wrap = new Stats();
+  wrap.recordFrame({ between: 900, valid: true });
+  for (let i = 0; i < STATS_SLOW_WINDOW + 99; i++) wrap.recordFrame({ between: 16, valid: true });
+  const aged = wrap.slowFrames();
+  assert.equal(aged.frames, STATS_SLOW_WINDOW);
+  assert.equal(aged.worst, 16, 'the first 900 ms picture must have left the ring');
+  assert.equal(aged.p95, 16);
 });
 
 test('Game.give tracks late/failed deliveries and pre-draw vs cleared waitingBytes', () => {
@@ -316,6 +364,15 @@ test('browser live page: absent ?stats has no panel, ?stats shows click-through 
       delete document.hidden;
     });
     await statsPage.waitForFunction(() => window.orcStats().fps > 0, null, { timeout: 10000 });
+    const liveSlow = await statsPage.evaluate(() => {
+      const off = window.orcStats();
+      const on = window.orcStats({ slowFrames: true });
+      return { hasOff: 'slowFrames' in off, frames: on.slowFrames.frames, p95: on.slowFrames.p95, worst: on.slowFrames.worst };
+    });
+    assert.equal(liveSlow.hasOff, false, 'orcStats() without the option keeps no slowFrames');
+    assert.ok(liveSlow.frames > 0, `live orcStats({ slowFrames: true }) must have counted pictures: ${JSON.stringify(liveSlow)}`);
+    assert.equal(typeof liveSlow.p95, 'number');
+    assert.equal(typeof liveSlow.worst, 'number');
     // After game stops, #orc-stats is removed and window.orcStats() does not call drawStats() or waits().
     await statsPage.evaluate(() => window.__fireOom());
     await statsPage.locator('#stop').waitFor({ state: 'visible', timeout: 5000 });
