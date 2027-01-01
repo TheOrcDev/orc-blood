@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.turn_to_eye(at, camera)` is the turn that shows a thing's front to the camera, top up. `upright` (the usual) turns only about the vertical, like a tree; `false` also leans, like a name plate seen from above. Only for drawing.
 - `Heightfield.flatten` makes the ground level in a box, as high as `at`, and runs out softly at the edge. `hills.flatten(at, 8.0, 6.0, 3.0)`. Rebuild the mesh as for `dent`.
 - `orc model --measure --max-triangles N` fails a file that has more triangles than N. Exactly N passes. A file with bones is not compared. `--json` has `maxTriangles` when the option is given.
 - `kit.Spacing` gives places at even distances along the way of something. `kit.spacing(0.5)` then `for at in g.dust.step(g.cart.at)`. A cart that stands still leaves none; one that jumps uses `jump_to`.
