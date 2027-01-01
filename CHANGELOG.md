@@ -14,9 +14,13 @@ For those who change the engine: whoever changes something that a game notices w
   - `pub impl` and `priv impl` are refused, and so is `pub fn` inside an `impl`. Write `impl` and `fn` alone. `priv impl` stays only where the trait or the type is `priv` itself.
   - `Vec.filled(n, x)` in a function of your own for any type `T` needs to know that `T` can be copied: write `<T: std.Clone>`. With a type that has a name nothing changes.
   - Did you call `blood` yourself in the game's folder? Blood 0.0.29 refuses a folder made for an older one. `orc blood` always takes the right one.
+- An exhaustive match on `kit.Shape` needs a case for `.Part(u32, u32)`, a piece of a model that `p.wreck` draws. The one line to add, last in the `match`: `_ => {}`, or the value that your `match` gives for a shape it doesn't care about.
 
 ### New
 
+- `orc crack NAME --as clay|stone|wood|glass` prepares the pieces of any solid model, and `kit.wreck` breaks it where it is struck: a vase, a pane in its frame, a rock, a door along its grain. Cracks show before anything breaks, pieces fall and come to rest, `news` tells what happened for sound and dust, and saves keep all of it. A game that has such things says `fn breaks() -> bool { true }` in its `impl kit.Game` (`engine/kit/README.md`, "Things that break").
+- `fine` on a `kit.Heap` brings chips, splinters and thin panes to rest. Without it nothing changes.
+- `h.corners` tells a `kit.Heap` the real corners of a piece that is no box. Floors, tables, their edges and walls then carry those: a shard neither hovers nor sinks in, and a round stone rocks to rest.
 - `orc make` makes a figure out of drawings, for figures seen from a distance, not for close-ups: pictures of one character from eight sides in `models/looks/NAME/` and one line in `models/NAME.blood`, `pub fn orc() -> carve.Drawn`. It cuts out the body, lays the drawings on as paint, sets in hands, finds the joints and gives it its walk (`engine/docs/models.md`, "A figure out of drawings"). The way was learned from Bloodlathe (MIT).
 - `orc help` knows looks by the names that people give them: `orc help god rays`, `orc help wet asphalt` or `orc help patina` says what that is called here, which part of the guide to read, and what the engine doesn't have. The whole list stands in `engine/docs/looks.md`, "What it is called here".
 - `kit.decibels(db)` is the loudness for so many decibels: 0 as it was made, -6 about half the swing, -80 and below silence. `loud: kit.decibels(-12.0)`.
@@ -93,6 +97,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
+- The soft shade in corners costs about half as much on the medium and high level, and looks the same. On a small graphics card that is 1.5 to 2.6 ms less for a picture on medium and 8 to 13 ms less on high.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
 
 ## 0.12.0 (2027-01-01)
