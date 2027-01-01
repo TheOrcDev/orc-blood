@@ -912,7 +912,7 @@ fn load(mut g: Self, s: kit.Saved) -> bool { g.fires.load("fires", s, 200.0, 9) 
 if g.fires.last() is .Some(spot) { g.hero.at = spot.at }
 ```
 
-Load is all or nothing. A prefix uses the signs of a save field, 52 at most. A save from before the game had them is missing the fields: begin empty, or look at `s.version()`.
+Load is all or nothing. An older save can have fewer spots, but it must list at least one, even if none are lit. A prefix uses the signs of a save field, 52 at most. A save from before the game had them is missing the fields: begin empty, or look at `s.version()`.
 
 ## Fire and electricity
 
