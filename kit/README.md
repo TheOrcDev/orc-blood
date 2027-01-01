@@ -70,6 +70,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `knock.blood` | Sound from a collision | `kit.Knocks.new()`, `knocks.step()`, `knocks.hit(who, at, speed, kg)`, `s.play(.Hit, kit.How { who: .Some(who), ..how })` |
 | `mix_scene.blood` | Fade the four mix channels together | `kit.mix_fade(CALM)`, `g.mix.go(FIGHT, 45)`, `g.mix.step(mut s)` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
+| `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.hsv(0.0, 1.0, 1.0)`, `c.hsv()`, `c.shifted(0.5)`. A coat: `let coat = kit.rgb(0xC03028)`, `coat.shifted(0.5)` another team, `coat.shifted(0.0, 0.6)` tired. `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
 | `gradient.blood` | A colour that changes in several stages | `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, kit.ColorStop { at: 1.0, color: kit.rgb(0x401008).faded(0.0) }])`, `g.fire.at(age)` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |

@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.hsv` and `Color.shifted` change only the hue of a colour, or only how strong it is. `kit.hsv(h, s, v)`, `c.hsv()`, `c.shifted(0.5)`. A turned hue doesn't keep how bright a colour looks.
 - `Vec3.snapped` pulls a place to the nearest grid, and `kit.snap_yaw` a yaw to a whole multiple of a step. A distance of 0 leaves that direction as it is. Halfway goes up, also below 0.
 - `kit.LookFeel` is how a player wants looking around to feel. `let i = i.felt(g.feel)` once at the top of `step` scales and turns the look; everything else in the game sees the same numbers.
 - `kit.Gradient` keeps colours at places from 0 to 1 and gives the right one for any moment. `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, ..])` then `g.fire.at(age)`. Mixes as `Color.mix` does.
