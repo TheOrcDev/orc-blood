@@ -71,7 +71,6 @@ For those who change the engine: whoever changes something that a game notices w
 - `Thing.refract` bends the view through glass. `Picture.warp` adds a magnifying lens or shimmering hot air. Both are for a game that says `fn refracts() -> bool { true }`. Warps at equal distance draw in picture order.
 - Say `fn soft_shadows() -> bool { true }` in `impl kit.Game`. A lamp with `casts: true` and `size: 0.2` has a radius of 20 cm then, and its shadows soften away from the things that throw them.
 - Say `fn pools() -> bool { true }` in `impl kit.Game` to draw ponds, lava or acid with `Picture.pool` and `kit.Liquid`, see the sea from below with `Sea.below` and cast moving sunlight with `Sea.caustics`.
-- Say `fn pools() -> bool { true }` in `impl kit.Game` to draw ponds, lava or acid with `Picture.pool`, see the sea from below with `Sea.below` and cast moving sunlight with `Sea.caustics`.
 - Say `fn rooms() -> bool { true }` in `impl kit.Game` and set `kit.Reflect.room` to fit a panorama to the walls of a room. Rough reflections follow the light nearby.
 - `highlight` on a `Thing` or an `Actor` shows its coloured shape behind walls, and `heat` with `Picture.thermal` shows warm bodies in a cold room, both in a game that says `fn highlights() -> bool { true }`.
 - `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once. A hand can follow another held by `reach_on` in either drawing order.
