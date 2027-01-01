@@ -2,9 +2,9 @@
 import { validateInspect } from '../web/game.js';
 import { stopped } from './say.mjs';
 
-export const DEBUG_MODES = ['lights', 'bounds', 'solids'];
+export const DEBUG_MODES = ['lights', 'bounds', 'solids', 'rays'];
 
-/** Parses `--debug lights,bounds,solids` or `--debug all`. Throws `Stopped` on empty or unknown modes. */
+/** Parses `--debug lights,bounds,solids,rays` or `--debug all`. Throws `Stopped` on empty or unknown modes. */
 export function parseDebugModes(raw) {
   if (typeof raw !== 'string' || !raw.trim()) {
     throw stopped('--debug needs at least one layer', `Use a comma-separated list of: ${DEBUG_MODES.join(', ')}, or all.`);
@@ -249,6 +249,44 @@ export function buildDebugDrawList(inspect, modes, width, height) {
     legend.push({ color: '#da77f2', text: `solids (${solids.length}${inspect.solidsTruncated ? `/${inspect.solidCount}` : ''})` });
   }
 
+  if (active.has('rays')) {
+    const RAY_HIT = '#51cf66', RAY_MISS = '#ff4d6d', RAY_NORMAL = '#ffffff', RAY_NORMAL_LEN = 0.3;
+    const isV3 = (v) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+    const pushSeg = (p0, p1, color, lineWidth = 2, dash = []) => {
+      const seg = projectSegment(b, p0, p1, width, height);
+      if (seg) segments.push({ x0: seg[0], y0: seg[1], x1: seg[2], y1: seg[3], color, width: lineWidth, dash });
+    };
+    const rays = inspect.rays ?? [];
+    const rayCount = inspect.rayCount ?? rays.length;
+    let hits = 0;
+    for (const r of rays) {
+      if (!isV3(r.from) || !isV3(r.to)) continue;
+      const from = r.from, to = r.to, end = isV3(r.end) ? r.end : to;
+      if (r.met) {
+        hits += 1;
+        pushSeg(from, to, RAY_HIT, 2, []);
+        const along = sub(to, from), rest = sub(end, from);
+        if (dot(rest, rest) > dot(along, along) + 1e-8) pushSeg(to, end, RAY_MISS, 2, [6, 4]);
+        const pt = projectPoint(b, to, width, height);
+        if (pt) markers.push({ x: pt[0], y: pt[1], color: RAY_NORMAL, label: null, dot: true });
+        if (isV3(r.normal)) {
+          const nl = Math.hypot(r.normal[0], r.normal[1], r.normal[2]);
+          if (nl > 1e-8) {
+            const s = RAY_NORMAL_LEN / nl;
+            pushSeg(to, [to[0] + r.normal[0] * s, to[1] + r.normal[1] * s, to[2] + r.normal[2] * s], RAY_NORMAL, 2, []);
+          }
+        }
+      } else if (Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) < 1e-8) {
+        const pt = projectPoint(b, from, width, height);
+        if (pt) markers.push({ x: pt[0], y: pt[1], color: RAY_MISS, label: null, dot: true });
+      } else {
+        pushSeg(from, to, RAY_MISS, 2, [6, 4]);
+      }
+    }
+    legend.push({ color: RAY_HIT, text: `rays (${rays.length}${rayCount !== rays.length ? `/${rayCount}` : ''})` });
+    legend.push({ color: RAY_NORMAL, text: `hits (${hits})` });
+  }
+
   if (active.has('lights')) {
     const lamps = inspect.lamps ?? [];
     let shownSelected = 0, shadows = 0, shownRejected = 0;
@@ -298,5 +336,8 @@ export function formatInspectLine(inspect, drawStats = null) {
   const aTrunc = inspect.actorsTruncated ? ` (showing ${(inspect.actors ?? []).length})` : '';
   const lTrunc = inspect.lampsTruncated ? `, showing ${(inspect.lamps ?? []).length}` : '';
   const sTrunc = inspect.solidsTruncated ? ` (showing ${(inspect.solids ?? []).length})` : '';
-  return `inspect: ${thingTotal} things (${seenThings} in view${tTrunc}), ${inspect.actorCount ?? 0} actors${aTrunc}, ${selLights}/${lampTotal} lights (${shadLights} shadows${rejLights ? `, ${rejLights} rejected` : ''}${lTrunc}), ${inspect.solidCount ?? 0} solids${sTrunc}${top ? `; top triangles: ${top}` : ''}`;
+  const rayTotal = inspect.rayCount;
+  const rTrunc = inspect.raysTruncated ? ` (showing ${(inspect.rays ?? []).length})` : '';
+  const rays = rayTotal === undefined ? '' : `, ${rayTotal} rays${rTrunc}`;
+  return `inspect: ${thingTotal} things (${seenThings} in view${tTrunc}), ${inspect.actorCount ?? 0} actors${aTrunc}, ${selLights}/${lampTotal} lights (${shadLights} shadows${rejLights ? `, ${rejLights} rejected` : ''}${lTrunc}), ${inspect.solidCount ?? 0} solids${sTrunc}${rays}${top ? `; top triangles: ${top}` : ''}`;
 }

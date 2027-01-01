@@ -1,0 +1,64 @@
+/// All sixteen neighbour nets, and that a turned piece opens exactly where the flags say.
+namespace kit
+
+priv fn tile_near(a: f32, b: f32) -> bool { (a - b).abs() < 0.0001 }
+priv fn tile_near3(a: Vec3, b: Vec3) -> bool { tile_near(a.x, b.x) && tile_near(a.y, b.y) && tile_near(a.z, b.z) }
+
+priv fn want(ahead: bool, right: bool, back: bool, left: bool, form: TileForm, yaw: f32) {
+    let fit = tile_fit(ahead, right, back, left)
+    assert fit.form == form && tile_near(fit.yaw, yaw)
+}
+
+/// Directions in which the unturned piece is open. Turn each with `Vec3.turned(yaw)` to get the net.
+priv fn open_unturned(form: TileForm) -> Vec<Vec3> {
+    let out: Vec<Vec3> = []
+    match form {
+        .Alone => {}
+        .End => { out.push(AHEAD) }
+        .Straight => { out.push(AHEAD) ; out.push(AHEAD.times(-1.0)) }
+        .Corner => { out.push(AHEAD) ; out.push(RIGHT) }
+        .Tee => { out.push(AHEAD) ; out.push(RIGHT) ; out.push(RIGHT.times(-1.0)) }
+        .Cross => { out.push(AHEAD) ; out.push(RIGHT) ; out.push(AHEAD.times(-1.0)) ; out.push(RIGHT.times(-1.0)) }
+    }
+    out
+}
+
+test "tile_fit: all sixteen neighbour nets match the table of pieces and turns" {
+    want(false, false, false, false, .Alone, 0.0)
+    want(true, false, false, false, .End, 0.0)
+    want(false, false, false, true, .End, degrees(90.0))
+    want(false, false, true, false, .End, degrees(180.0))
+    want(false, true, false, false, .End, degrees(270.0))
+    want(true, false, true, false, .Straight, 0.0)
+    want(false, true, false, true, .Straight, degrees(90.0))
+    want(true, true, false, false, .Corner, 0.0)
+    want(true, false, false, true, .Corner, degrees(90.0))
+    want(false, false, true, true, .Corner, degrees(180.0))
+    want(false, true, true, false, .Corner, degrees(270.0))
+    want(true, true, false, true, .Tee, 0.0)
+    want(true, false, true, true, .Tee, degrees(90.0))
+    want(false, true, true, true, .Tee, degrees(180.0))
+    want(true, true, true, false, .Tee, degrees(270.0))
+    want(true, true, true, true, .Cross, 0.0)
+}
+
+test "tile_fit: the unturned piece, turned by yaw, opens exactly to the four flags" {
+    for ahead in [false, true] {
+        for right in [false, true] {
+            for back in [false, true] {
+                for left in [false, true] {
+                    let fit = tile_fit(ahead, right, back, left)
+                    let (got_ahead, got_right, got_back, got_left) = (false, false, false, false)
+                    for d in open_unturned(fit.form) {
+                        let way = d.turned(fit.yaw)
+                        if tile_near3(way, AHEAD) { got_ahead = true }
+                        if tile_near3(way, RIGHT) { got_right = true }
+                        if tile_near3(way, AHEAD.times(-1.0)) { got_back = true }
+                        if tile_near3(way, RIGHT.times(-1.0)) { got_left = true }
+                    }
+                    assert got_ahead == ahead && got_right == right && got_back == back && got_left == left
+                }
+            }
+        }
+    }
+}
