@@ -33,7 +33,7 @@ export function cell(words) {
 
 /** Whether the form there says yes: its own line, ticked, at its own place, and nothing around it that makes an example or a remark of it. */
 function saysYes(body) {
-  const lines = String(body ?? '').replace(/\r/g, '').split('\n'), at = lines.findIndex((l) => l === `- [x] ${YES}` || l === `- [X] ${YES}`);
+  const lines = String(body ?? '').split(/\r\n?|\n/), at = lines.findIndex((l) => l === `- [x] ${YES}` || l === `- [X] ${YES}`);
   // A fence, HTML or a formula that begins before the line could still be open there.
   const before = lines.slice(0, at).join('\n');
   return at > 1 && lines[at - 1] === '' && lines[at - 2] === ASKS && (lines[at + 1] ?? '') === '' && !/```|~~~|<|\$\$/.test(before) && lines.join(' ').match(/name\s+me\s+in\s+orc/gi).length === 1;
@@ -51,25 +51,27 @@ export function gift(number, ask) {
   if (!seen || seen.body !== pr.body || !own(seen.author) || !Array.isArray(edits?.nodes) || edits.totalCount !== edits.nodes.length || (seen.editor !== null && !own(seen.editor)) || !edits.nodes.every((e) => own(e?.editor))) stop('somebody else may have changed the words of that request', 'Then a tick is no yes of the giver. Leave it');
   const files = ask(`repos/${REPO}/pulls/${number}/files?per_page=100`);
   if (!Array.isArray(files) || files.length !== pr.changed_files) stop('it changes over 100 files', 'Look at it by hand');
-  const ids = [...new Set(files.map((f) => /^things\/([^/]+)\//.exec(f.filename)?.[1]).filter(Boolean))], id = ids[0];
-  if (ids.length !== 1 || !ID.test(id) || !files.some((f) => f.filename === `things/${id}/entry.json` && f.status === 'added')) stop('it doesn\'t bring exactly one new thing', 'Look at it by hand');
-  const read = (file, ref) => { const f = ask(`repos/${REPO}/contents/${file}?ref=${ref}`); if (f?.type !== 'file' || f.encoding !== 'base64' || !(f.size < 1 << 20)) stop(`${file} can't be read there`, 'Look at it by hand'); return Buffer.from(f.content, 'base64'); };
+  const ids = [...new Set(files.map((f) => /^things\/([^/]+)\/[^/]+$/.exec(f.filename)?.[1]))], id = ids[0];
+  if (ids.length !== 1 || !ID.test(id ?? '') || !files.every((f) => f.status === 'added' && HASH.test(f.sha ?? '')) || !files.some((f) => f.filename === `things/${id}/entry.json`)) stop('it doesn\'t bring exactly one new thing and nothing else', 'Look at it by hand');
+  const fetched = (file, ref) => { const f = ask(`repos/${REPO}/contents/${file}?ref=${ref}`); if (f?.type !== 'file' || f.encoding !== 'base64' || !(f.size < 1 << 20)) stop(`${file} can't be read there`, 'Look at it by hand'); return Buffer.from(f.content, 'base64'); };
   const json = (bytes, file) => { try { return JSON.parse(bytes.toString('utf8')); } catch { return stop(`${file} there isn't JSON`, 'Mend it there'); } };
   // Merged isn't read yet. The list there says which files were, each with its checksum.
-  const things = json(read('listed.json', 'main'), 'listed.json')?.things ?? {}, sum = Object.hasOwn(things, id) ? things[id]?.files?.['entry.json'] : undefined;
+  const things = json(fetched('listed.json', 'main'), 'listed.json')?.things ?? {}, sum = Object.hasOwn(things, id) ? things[id]?.files?.['entry.json'] : undefined;
   if (!sum) stop(`${id} isn't in listed.json there`, 'First it has to be read and listed');
-  const bytes = read(`things/${id}/entry.json`, pr.merge_commit_sha);
+  const bytes = fetched(`things/${id}/entry.json`, pr.merge_commit_sha);
   if (crypto.createHash('sha256').update(bytes).digest('hex') !== sum) stop(`the entry of ${id} isn't the one that was read`, 'Look at what changed since');
-  // And the thing itself: the same files as in the commit that was read, and as on main, where the line leads.
+  // And the thing itself: all of it came with this request, and it is the same in the commit that was read, and on main, where the line leads.
   if (!HASH.test(things[id].commit ?? '')) stop(`${id} has no commit in listed.json there`, 'Look at it by hand');
   const folder = (ref) => { const all = ask(`repos/${REPO}/contents/things/${id}?ref=${ref}`); if (!Array.isArray(all) || !all.every((f) => f?.type === 'file' && HASH.test(f.sha ?? ''))) stop(`the folder of ${id} can't be read there`, 'Look at it by hand'); return all.map((f) => `${f.name} ${f.sha}`).sort().join('\n'); };
-  const given = folder(pr.merge_commit_sha);
-  if (given !== folder(things[id].commit) || given !== folder('main') || given.split('\n').map((l) => l.slice(0, -41)).join('\n') !== Object.keys(things[id].files).sort().join('\n')) stop(`the files of ${id} aren't those that were read`, 'Look at what changed since');
+  const given = files.map((f) => `${f.filename.slice(`things/${id}/`.length)} ${f.sha}`).sort().join('\n');
+  if (given !== folder(pr.merge_commit_sha) || given !== folder(things[id].commit) || given !== folder('main') || given.split('\n').map((l) => l.slice(0, -41)).join('\n') !== Object.keys(things[id].files).sort().join('\n')) stop(`the files of ${id} aren't those that were read`, 'Look at what changed since');
   const entry = json(bytes, 'entry.json');
   if (String(entry?.maker).toLowerCase() !== who.login.toLowerCase()) stop('its maker isn\'t who opened the pull request', 'Nobody signs for somebody else');
   if (!KINDS.includes(entry.kind) || !LICENCES.includes(entry.licence)) stop('its kind or its licence isn\'t one we know', 'Mend entry.json there');
-  const read12 = crypto.createHash('sha256').update(JSON.stringify([number, pr.body, pr.updated_at, pr.comments, pr.review_comments].map(String))).digest('hex').slice(0, 12);
-  return { id, read: read12, login: who.login, mail: `${who.id}+${who.login}@users.noreply.github.com`, line: `| [${cell(entry.name)}](https://github.com/${REPO}/tree/main/things/${id}) | ${entry.kind} | [${who.login}](https://github.com/${who.login}) | ${entry.licence} |` };
+  // All that people wrote there. If one word changes, somebody has to read it again.
+  const words = ['issues/#/comments', 'pulls/#/comments', 'pulls/#/reviews'].map((what) => { const all = ask(`repos/${REPO}/${what.replace('#', number)}?per_page=100`); if (!Array.isArray(all) || all.length >= 100) stop('it has too many comments to be sure of all', 'Look at it by hand'); return all.map((c) => [c.id, c.state, c.updated_at ?? c.submitted_at, c.body]); });
+  const read = crypto.createHash('sha256').update(JSON.stringify([String(number), pr.body, pr.updated_at, words])).digest('hex').slice(0, 12);
+  return { id, read, login: who.login, mail: `${who.id}+${who.login}@users.noreply.github.com`, line: `| [${cell(entry.name)}](https://github.com/${REPO}/tree/main/things/${id}) | ${entry.kind} | [${who.login}](https://github.com/${who.login}) | ${entry.licence} |` };
 }
 
 /** The list with that line in it, in the order of the ids. The same text again if it is there already. */
@@ -100,10 +102,13 @@ export function commit(root, found, number) {
   fs.writeFileSync(file, after);
   try {
     git('add', '--', LIST);
+    // What Git took has to be our words to the byte, as a plain file, and nothing beside it.
+    const blob = crypto.createHash('sha1').update(`blob ${Buffer.byteLength(after)}\0${after}`).digest('hex'), tree = git('write-tree');
+    if (git('ls-files', '-s', '--', LIST) !== `100644 ${blob} 0\t${LIST}` || git('diff', '--name-only', was, tree) !== LIST) stop('Git would keep something else than the line', 'Look at its settings. Nothing is written');
     git('commit', '-q', '--no-gpg-sign', `--author=${found.login} <${found.mail}>`, '-m', title, '-m', more);
-    // A hook can add a line or an address. Then the commit goes away again.
-    const made = git('log', '-1', '--format=%P%n%an <%ae>%n%cn <%ce>%n%B'), wanted = [was, `${found.login} <${found.mail}>`, `${us[1]} <${us[2]}>`, title, '', more].join('\n');
-    if (made !== wanted || git('diff', '--name-only', was, 'HEAD') !== LIST) stop('the commit holds something else than it should, perhaps from a hook', 'It is taken back. Nothing is pushed');
+    // A hook can add a line or an address, in the words, in the list or beside it. Then the commit goes away again.
+    const made = git('cat-file', 'commit', 'HEAD').replace(/^((?:author|committer) .*>) \d+ [+-]\d{4}$/gm, '$1'), wanted = [`tree ${tree}`, `parent ${was}`, `author ${found.login} <${found.mail}>`, `committer ${us[1]} <${us[2]}>`, '', title, '', more].join('\n');
+    if (made !== wanted || git('status', '--porcelain', '--untracked-files=no')) stop('the commit holds something else than it should, perhaps from a hook', 'It is taken back. Nothing is pushed');
   } catch (e) { git('reset', '-q', was); fs.writeFileSync(file, before); throw e; }
   return git('rev-parse', 'HEAD');
 }

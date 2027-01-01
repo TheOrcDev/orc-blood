@@ -14,12 +14,13 @@ const HASH = 'a'.repeat(40), READ = 'b'.repeat(40), ASKS = 'Only if you like, it
 const YES = `One entry.\r\n\r\n- [x] I made this\r\n\r\n${ASKS}\r\n\r\n${TICK}\r\n\r\nIf you couldn't run it, say so here.\r\n\r\n<!-- Agents: ask. -->\r\n`;
 const file = (words) => { const b = Buffer.from(words); return { type: 'file', encoding: 'base64', size: b.length, content: b.toString('base64').replace(/.{60}/g, '$&\n') }; };
 /** GitHub's answers for one good gift, with whatever a case changes in it. */
-function hub({ pr = {}, user = {}, entry = {}, files, listed, later, seen = {}, folders = {} } = {}) {
+function hub({ pr = {}, user = {}, entry = {}, files, listed, later, seen = {}, folders = {}, said = {} } = {}) {
   const words = JSON.stringify({ name: 'Mossy boulder', kind: 'model', maker: 'Some-One', licence: 'CC0-1.0', ...entry }), sum = crypto.createHash('sha256').update(words).digest('hex');
-  const changed = files ?? [{ filename: 'things/mossy-boulder/entry.json', status: 'added' }, { filename: 'things/mossy-boulder/boulder.glb', status: 'added' }];
+  const changed = files ?? [{ filename: 'things/mossy-boulder/entry.json', status: 'added', sha: 'd'.repeat(40) }, { filename: 'things/mossy-boulder/boulder.glb', status: 'added', sha: 'c'.repeat(40) }];
   const own = { login: user.login ?? 'some-one' }, body = Object.hasOwn(pr, 'body') ? pr.body : YES, blobs = { 'boulder.glb': 'c'.repeat(40), 'entry.json': 'd'.repeat(40) };
   const folder = (ref) => Object.entries(folders[ref] ?? blobs).map(([name, sha]) => ({ name, type: 'file', sha }));
   const says = {
+    ...Object.fromEntries(['issues/12/comments', 'pulls/12/comments', 'pulls/12/reviews'].map((what) => [`repos/${REPO}/${what}?per_page=100`, said[what] ?? []])),
     graphql: { data: { repository: { pullRequest: { body, author: own, editor: null, userContentEdits: { totalCount: 0, nodes: [] }, ...seen } } } },
     ...Object.fromEntries([HASH, READ, 'main'].map((ref) => [`repos/${REPO}/contents/things/mossy-boulder?ref=${ref}`, folder(ref)])),
     [`repos/${REPO}/pulls/12`]: { merged: true, merge_commit_sha: HASH, changed_files: changed.length, body: YES, base: { ref: 'main', repo: { full_name: REPO } }, user: { login: 'some-one', id: 4711, type: 'User', ...user }, ...pr },
@@ -39,8 +40,8 @@ test('no yes, no line', () => {
   const inside = (before, after = '') => YES.replace(ASKS, () => `${before}${ASKS}`).replace(TICK, () => `${TICK}${after}`);
   for (const body of [null, '', YES.replace('[x] Name', '[ ] Name'), 'I say: Name me in ORC BLOOD\'s repo', YES + YES, `${YES}- [ ] ${TICK.slice(6)}\n`, TICK, `${ASKS}\n${TICK}`, `Other words.\n\n${TICK}\n`, `${ASKS}\n \n${TICK}\n`, `${ASKS}\n\n${TICK.slice(0, 40)}`,
     // An example, a remark nobody sees, a formula, and words of their own behind it.
-    `Please do not name me. This is the example I mean.\n\`\`\`\n${ASKS}\n\n${TICK}\n\`\`\`\n`, inside('```\n'), inside('~~~~\n'), inside('<!--\n'), inside('<details>\n'), inside('$$\n'), inside('', '. No, please don\'t'), inside('', '\nbut not me'), inside('', '\n\nName  me in\nORC BLOOD? Rather not'), YES.replace(TICK, `    ${TICK}`), YES.replace(TICK, `> ${TICK}`)]) no({ pr: { body } }, /isn't ticked/);
-  for (const body of [YES, YES.replace('[x] Name', '[X] Name'), YES.replaceAll('\r', ''), YES.replace('say so here.', 'say so here.\n\nI ran it: `all well`.')]) gift(12, hub({ pr: { body } }));
+    `Please do not name me. This is the example I mean.\n\`\`\`\n${ASKS}\n\n${TICK}\n\`\`\`\n`, inside('```\n'), inside('~~~~\n'), inside('<!--\n'), inside('<details>\n'), inside('$$\n'), inside('', '. No, please don\'t'), inside('', '\nbut not me'), inside('', '\n\nName  me in\nORC BLOOD? Rather not'), YES.replace(TICK, `    ${TICK}`), YES.replace('- [x] Name', '- [\rx] Name'), YES.replace('- [x] Name', '- [\r\nx] Name'), YES.replace(TICK, `> ${TICK}`)]) no({ pr: { body } }, /isn't ticked/);
+  for (const body of [YES, YES.replaceAll('\r\n', '\r'), YES.replace('[x] Name', '[X] Name'), YES.replaceAll('\r', ''), YES.replace('say so here.', 'say so here.\n\nI ran it: `all well`.')]) gift(12, hub({ pr: { body } }));
 });
 
 test('a tick by somebody else is no yes', () => {
@@ -50,18 +51,27 @@ test('a tick by somebody else is no yes', () => {
 });
 
 test('whoever runs it has to have read the request as it is now', () => {
-  const at = (pr) => gift(12, hub({ pr })).read, first = at({ updated_at: '1', comments: 0 });
-  assert.equal(at({ updated_at: '1', comments: 0 }), first);
-  for (const pr of [{ updated_at: '2', comments: 0 }, { updated_at: '1', comments: 1 }, { updated_at: '1', comments: 0, body: `${YES}\nMore.` }]) assert.notEqual(at(pr), first);
+  const at = (pr, said) => gift(12, hub({ pr: { updated_at: '1', ...pr }, said })).read, first = at({}), one = { id: 1, updated_at: '1', body: 'Fine.' };
+  assert.equal(at({}), first); assert.equal(gift('12', hub({ pr: { updated_at: '1' } })).read, first);
+  for (const pr of [{ updated_at: '2' }, { body: `${YES}\nMore.` }]) assert.notEqual(at(pr), first);
+  for (const what of ['issues/12/comments', 'pulls/12/comments', 'pulls/12/reviews']) {
+    const signs = [[], [one], [{ ...one, id: 2 }], [{ ...one, updated_at: '2' }], [{ ...one, body: 'Please don\'t name me.' }], [{ ...one, state: 'APPROVED' }], [one, one]].map((all) => at({}, { [what]: all })); assert.equal(new Set(signs).size, signs.length, what);
+    no({ said: { [what]: Array(100).fill(one) } }, /too many comments/); no({ said: { [what]: { message: 'no' } } }, /too many comments/);
+  }
 });
 
 test('only what is merged there, by a person, one new thing at a time', () => {
   for (const pr of [{ merged: false }, { base: { ref: 'other', repo: { full_name: REPO } } }, { base: { ref: 'main', repo: { full_name: 'some-one/blood-resources' } } }, { merge_commit_sha: 'main' }]) no({ pr }, /isn't merged/);
   for (const user of [{ type: 'Bot' }, { login: 'a b' }, { login: '--upload-pack=x' }, { login: 'x\n' }, { login: 'x'.repeat(40) }, { id: '1' }, { id: -1 }, { id: undefined }]) no({ user }, /person's account/);
   no({ pr: { changed_files: 200 } }, /over 100/);
-  const added = (f) => ({ filename: f, status: 'added' });
+  const added = (f, sha = 'd'.repeat(40)) => ({ filename: f, status: 'added', sha }), E = 'things/mossy-boulder/entry.json', G = 'things/mossy-boulder/boulder.glb';
   no({ files: [added('README.md')] }, /exactly one/); no({ files: [added('things/a-b-c/entry.json'), added('things/d-e-f/entry.json')] }, /exactly one/);
-  no({ files: [{ filename: 'things/mossy-boulder/entry.json', status: 'modified' }] }, /exactly one/); no({ files: [added('things/../entry.json')] }, /exactly one/);
+  for (const files of [[{ ...added(E), status: 'modified' }], [added('things/../entry.json')], [added(E), { ...added(G), status: 'modified' }], [added(E), added('README.md')], [added(E), added('things/mossy-boulder/more/a.glb')], [added(E, null)], [added(G)]]) no({ files }, /exactly one/);
+  // A file that came with it, but that the list there doesn't name.
+  const a = 'things/mossy-boulder/a.glb', all = { 'a.glb': 'f'.repeat(40), 'boulder.glb': 'c'.repeat(40), 'entry.json': 'd'.repeat(40) };
+  no({ files: [added(E), added(G, 'c'.repeat(40)), added(a, 'f'.repeat(40))], folders: { [HASH]: all, [READ]: all, main: all } }, /aren't those that were read/);
+  // Somebody else's model was there, and only the entry came with this request.
+  no({ files: [added(E)] }, /aren't those that were read/); no({ files: [added(E), added(G, 'f'.repeat(40))] }, /aren't those that were read/);
   for (const n of ['', '0', '1; ls', '../1', '12345678']) no({}, /no number/, n);
 });
 
@@ -121,6 +131,12 @@ test('the commit has the person as author, us as committer, one file in it, and 
   // A hook that says no leaves everything as it was, and so does one that adds something.
   git('config', 'core.hooksPath', at);
   fs.writeFileSync(path.join(at, 'prepare-commit-msg'), `#!/bin/sh\necho "Signed-off-by: Us <${mine}>" >> "$1"\n`, { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /something else than it should/); same(); fs.rmSync(path.join(at, 'prepare-commit-msg'));
+  const keeps = (words, why = /something else than it should/) => { fs.writeFileSync(path.join(at, 'pre-commit'), `#!/bin/sh\n${words}\n`, { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), why); same(); };
+  keeps(`echo "Ask ${mine}" >> ${LIST}; git add ${LIST}`); keeps(`echo "Ask ${mine}" >> ${LIST}`); keeps(`chmod +x ${LIST}; git update-index --chmod=+x ${LIST}; chmod -x ${LIST}`);
+  // A filter of Git that changes the words on their way in, and a second commit behind ours.
+  fs.writeFileSync(path.join(repo, '.git/info/attributes'), `${LIST} filter=more\n`); git('config', 'filter.more.clean', 'sed s/oak-b/oak-c/g'); fs.rmSync(path.join(at, 'pre-commit'));
+  assert.throws(() => commit(repo, some('oak-b'), 13), /keep something else/); fs.rmSync(path.join(repo, '.git/info/attributes')); git('config', '--unset', 'filter.more.clean'); same();
+  fs.writeFileSync(path.join(at, 'post-commit'), '#!/bin/sh\n[ -n "$AGAIN" ] || AGAIN=1 git commit -q --allow-empty -m more\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /something else than it should/); same(); fs.rmSync(path.join(at, 'post-commit'));
   fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\necho x > more; git add more\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /something else than it should/); fs.rmSync(path.join(repo, 'more')); same();
   fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /Nothing is pushed/); same();
 });
