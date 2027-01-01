@@ -99,6 +99,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `homing.blood` | Target lock and guided flight | `kit.LockOn`, `kit.lock_on(cone, range, seconds)`, `lock.step(aim, targets, level)`, `lock.clear()`, `kit.Missile`, `kit.missile(at, way, speed, rate, id)`, `shot.step(goal, level, radius)`, `shot.seen_at(t)`, `shot.seen_turn(t)` |
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | `kit.Game` trait | `about`, `meshes`, `figures`, `start`, `step`, `draw`, `state`, `numbers`, `auto`, `kit.EarlyPress`. A part that costs loading must be asked for, else it is left out: `fn decals() -> bool { true }` for `p.decal`, `monitors` for `p.screen`, `filters` for `p.filter`, `harms` for `harm` on a thing, `meshes_change` for `p.update_mesh` |
+| `look_feel.blood` | How a player wants looking around to feel | `kit.LookFeel`, `i.felt(g.feel)` |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
 | `slots.blood` | Place things where they fit | `kit.Slots.new()`, `kit.Slot`, `kit.SlotFit`, `slots.stock`, `slots.take`, `slots.nearest`, `slots.put`, `slots.home`, `slots.save`, `slots.load` |
 | `key_repeat.blood` | Hold a key to go on through a list | `kit.KeyRepeat`, `kit.key_repeat()`, `g.side.step(i.axis(LEFT, RIGHT).to_i32())`, `g.side.wait()` |
