@@ -525,6 +525,8 @@ export class Game {
     const n = this.i.has('orc_inspect') ? this.i.call('orc_inspect', this.h, mode, 0, 0) >>> 0 : 0;
     if (n !== 1) throw new GameError('this game can\'t be asked to leave out nothing, or what its own camera doesn\'t see', 'Run orc upgrade, or export orc_inspect (CONTRACT.md).');
   }
+  /** Whether each picture is finished at once, whatever the game draws bit by bit over many while it is played. A game without such, or an older one, says nothing to it. */
+  finished(on) { if (this.i.has('orc_inspect')) this.i.call('orc_inspect', this.h, on ? 6 : 7, 0, 0); }
   /** Reads and validates the read-only JSON scene snapshot captured during the last armed `orc_draw`, or null when absent/empty. */
   inspect() {
     if (!this.i.has('orc_inspect')) return null;
