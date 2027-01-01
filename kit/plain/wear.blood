@@ -50,9 +50,9 @@ struct Worn {
     /// The first number of what draws the patterns.
     make: u32 = 0
 }
-/// Where something stands: all that decides what it touches.
+/// Where something stands: all that decides what it touches. `aged`: new plaster is `worn` too, as only that way draws it.
 @derive(Copy, Eq)
-struct Stood { at: kit.Vec3, half: kit.Vec3, turn: kit.Turn, stuff: kit.Stuff, worn: bool, solid: bool }
+struct Stood { at: kit.Vec3, half: kit.Vec3, turn: kit.Turn, stuff: kit.Stuff, worn: bool, solid: bool, aged: bool = false }
 /// What a worn thing touches, as boxes along its own sides, and the heights in the world of the ground below it and of the top above it.
 /// `crown`: the top of the whole wall. `first`: the first piece of the wall that it belongs to, and `moved` how far it lies from there: their patterns go on from piece to piece.
 /// `sides`: for each of its six sides what the shader has to know there (`side_lists`).
@@ -250,6 +250,8 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
     let stood: Vec<Stood> = Vec.with_capacity(picture.things.len())
     let wears: Vec<Option<kit.Wear>> = Vec.with_capacity(picture.things.len())
     let many: u64 = 0
+    // nothing at all was old in the last picture: then nobody knows what stood where
+    let first = p.worn.records.is_empty()
     p.worn.records.clear()
     for i in 0..picture.things.len() {
         let t = picture.things[i]
@@ -260,19 +262,30 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
             _ => (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))
         }
         let now = stood_of(t, w.is_some(), room)
+        now.aged = if w is .Some(v) { v.age > 0.0 } else { false }
         if i >= p.worn.plain.len() { p.worn.plain.push(0) }
         // on the high level what tumbles stays old: nothing is kept there, and a thing that is new while it falls is worse
         if i < p.worn.stood.len() && runs(now, p.worn.stood[i], !p.stores() || t.shape == .Box) { p.worn.plain[i] = STILL } else if p.worn.plain[i] > 0 { p.worn.plain[i] -= 1 }
-        if p.worn.plain[i] > 0 { w = .None ; now.worn = false }
+        if p.worn.plain[i] > 0 { w = .None ; now.worn = false ; now.aged = false }
         stood.push(now)
         wears.push(w)
         if w.is_some() { many += 1 ; p.worn.records.push(many.to_u32()) } else { p.worn.records.push(0) }
+    }
+    let plain: Vec<bool> = []
+    if p.stores() && !first {
+        // the list may have got shorter or longer: then the place decides
+        let places: Set<u64> = Set.new()
+        if stood.len() != p.worn.stood.len() { for s in p.worn.stood { if s.solid && !s.aged { places.insert(marked(0, [s.at.x, s.at.y, s.at.z])) } } }
+        for i in 0..stood.len() {
+            let s = stood[i]
+            plain.push(if stood.len() == p.worn.stood.len() { let b = p.worn.stood[i] ; b.solid && !b.aged && b.stuff == s.stuff && s.at.minus(b.at).length() < 2.0 } else { places.contains(marked(0, [s.at.x, s.at.y, s.at.z])) })
+        }
     }
     if stood != p.worn.stood {
         p.worn.keep(touching(stood))
         p.worn.stood = stood
     }
-    if p.stores() { p.lay_sheets(picture, wears) }
+    if p.stores() { p.lay_sheets(picture, wears, plain) }
     let head: Vec<f32> = Vec.with_capacity(many * RECORD)
     let tail: Vec<f32> = []
     for i in 0..picture.things.len() {
