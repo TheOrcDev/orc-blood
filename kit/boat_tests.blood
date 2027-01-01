@@ -1,0 +1,284 @@
+namespace kit
+
+priv fn test_raft() -> Boat { boat(Vec3 {}, 0.0, 1.2) }
+priv fn test_rowboat() -> Boat {
+    let b = boat(Vec3 {}, 0.0, 0.7)
+    b.length = 4.0
+    b
+}
+priv fn still_raft() -> Boat {
+    let b = test_raft()
+    b.bob = 0.0
+    b
+}
+/// How far something upright and thin stands from the boat's side: below 0 it is in the hull.
+priv fn off_hull(b: Boat, pole: Vec3) -> f32 {
+    let p = pole.minus(b.at).level().turned(-b.yaw)
+    let half = b.length * 0.5 - b.radius
+    vec3(p.x, 0.0, p.z - p.z.clamp(-half, half)).length() - b.radius
+}
+
+test "boat: it drives ahead and back, turns the way it is steered and leans into it" {
+    let b = test_raft()
+    for _ in 0..300u32 { assert b.step(1.0, 0.0, 0.0, Vec3 {}, []) == 0.0 }
+    // full speed is the push divided by the drag
+    assert (-b.velocity.z - 11.0 / 1.6).abs() < 0.02 && b.at.z < -25.0 && near(b.at.x, 0.0)
+    let (right, left) = (b, b)
+    for _ in 0..40u32 {
+        let _ = right.step(1.0, 1.0, 0.0, Vec3 {}, [])
+        let _ = left.step(1.0, -1.0, 0.0, Vec3 {}, [])
+    }
+    assert right.yaw < -0.7 && left.yaw > 0.7 && right.at.x > 0.5 && left.at.x < -0.5
+    // leaning into the turn: its right side is down in a right turn
+    assert right.seen_turn(1.0).apply(RIGHT).y < -0.05 && left.seen_turn(1.0).apply(RIGHT).y > 0.05
+    // the keel: soon it goes where it points again
+    for _ in 0..120u32 { let _ = right.step(1.0, 0.0, 0.0, Vec3 {}, []) }
+    assert right.velocity.level().unit().dot(way_of(right.yaw, 0.0)) > 0.999
+    // the bow rises when it starts
+    let start = still_raft()
+    for _ in 0..20u32 { let _ = start.step(1.0, 0.0, 0.0, Vec3 {}, []) }
+    assert start.seen_turn(1.0).apply(AHEAD).y > 0.02
+    let back = test_raft()
+    for _ in 0..300u32 { let _ = back.step(-1.0, 0.0, 0.0, Vec3 {}, []) }
+    assert (back.velocity.z - 5.0 / 1.6).abs() < 0.02
+    // the rudder does something without any way on, but less
+    let drifts = still_raft()
+    for _ in 0..60u32 { let _ = drifts.step(0.0, -1.0, 0.0, Vec3 {}, []) }
+    assert drifts.yaw > 0.3 && drifts.yaw < 0.8
+}
+
+test "boat: a current carries it, as fast as the water and no faster" {
+    let flow = vec3(2.0, 0.0, -1.0)
+    let b = still_raft()
+    for _ in 0..400u32 { let _ = b.step(0.0, 0.0, 0.0, flow, []) }
+    assert near3(b.velocity.level(), flow) && b.at.x > 11.0 && b.yaw == 0.0
+    // against it: what it makes through the water, less the water
+    let up = still_raft()
+    for _ in 0..400u32 { let _ = up.step(1.0, 0.0, 0.0, vec3(0.0, 0.0, 3.0), []) }
+    assert (up.velocity.z - (3.0 - 11.0 / 1.6)).abs() < 0.02
+    // what the current does up and down is not its business
+    let deep = still_raft()
+    for _ in 0..60u32 { let _ = deep.step(0.0, 0.0, 0.0, vec3(0.0, -50.0, 0.0), []) }
+    assert near(deep.at.y, 0.0)
+}
+
+test "boat: it comes to lie at the height of the water and bobs about it" {
+    let b = boat(vec3(0.0, 3.0, 0.0), 0.0, 1.2)
+    let sunk = boat(vec3(0.0, -3.0, 0.0), 0.0, 1.2)
+    for _ in 0..240u32 {
+        let _ = b.step(0.0, 0.0, 0.5, Vec3 {}, [])
+        let _ = sunk.step(0.0, 0.0, 0.5, Vec3 {}, [])
+        assert b.at.y > -2.0 && sunk.at.y < 1.5
+    }
+    let (low, high) = (9.0f32, -9.0f32)
+    for _ in 0..400u32 {
+        let _ = b.step(0.0, 0.0, 0.5, Vec3 {}, [])
+        low = low.min(b.at.y)
+        high = high.max(b.at.y)
+    }
+    assert (low - 0.42).abs() < 0.02 && (high - 0.58).abs() < 0.02 && (sunk.at.y - 0.5).abs() < 0.1
+    // on a pond it lies still, and the picture doesn't tremble
+    b.bob = 0.0
+    for _ in 0..600u32 { let _ = b.step(0.0, 0.0, 0.5, Vec3 {}, []) }
+    assert near(b.at.y, 0.5) && b.seen_at(0.0) == b.seen_at(1.0) && near3(b.seen_turn(0.0).apply(UP), b.seen_turn(1.0).apply(UP))
+}
+
+test "boat: it says how hard it met a rock, slides off it, and isn't held for good" {
+    let rock = ball(vec3(0.0, -0.4, -10.0), 1.5)
+    let b = still_raft()
+    let (hardest, speed) = (0.0f32, 0.0f32)
+    for _ in 0..240u32 {
+        let was = b.velocity.length()
+        let hit = b.step(1.0, 0.0, 0.0, Vec3 {}, [rock])
+        if hit > hardest { hardest = hit ; speed = was }
+        assert rock.nearest(b.at).far > 1.0
+    }
+    // head on, all of it
+    assert hardest > 5.0 && (hardest - speed).abs() < 0.3 && b.velocity.length() < 0.3
+    // beside the middle it is pushed aside and goes on
+    let side = still_raft()
+    side.at.x = 1.9
+    let (knock, want) = (0.0f32, 0.0f32)
+    for _ in 0..360u32 {
+        let was = side.velocity
+        let hit = side.step(1.0, 0.0, 0.0, Vec3 {}, [rock])
+        // only the part of its speed that leads into the rock
+        if hit > knock { knock = hit ; want = was.dot(rock.middle.minus(side.at).level().unit()) }
+        assert rock.nearest(side.at).far > 1.0
+    }
+    assert knock > 3.0 && knock < hardest - 1.0 && (knock - want).abs() < 0.25 && side.at.z < -20.0 && side.at.x > 2.0
+    // it goes over what lies deep and under what hangs above
+    let (deep, bridge) = (block(vec3(0.0, -1.0, -10.0), vec3(20.0, 1.0, 4.0)), block(vec3(0.0, 1.4, -10.0), vec3(20.0, 1.0, 2.0)))
+    let free = test_raft()
+    for _ in 0..240u32 { assert free.step(1.0, 0.0, 0.0, Vec3 {}, [deep, bridge]) == 0.0 }
+    assert free.at.z < -20.0
+}
+
+test "boat: into a corner and along a wall, no wall lets it through however fast it goes" {
+    let pen = walls(12.0, 12.0, 4.0, 0.05)
+    for speed in [3.0f32, 40.0, 900.0] {
+        for k in 0..16u32 {
+            let b = test_rowboat()
+            b.yaw = k.to_f32() * 0.41
+            b.velocity = way_of(k.to_f32() * 0.77, 0.0).times(speed)
+            for n in 0..120u32 {
+                let _ = b.step(1.0, if n < 60 { 0.6 } else { -1.0 }, 0.0, vec3(4.0, 0.0, 3.0), pen)
+                let bow = b.at.plus(way_of(b.yaw, 0.0).times(b.length * 0.5))
+                let stern = b.at.minus(way_of(b.yaw, 0.0).times(b.length * 0.5))
+                for p in [bow, stern] { assert p.x.abs() < 6.05 && p.z.abs() < 6.05 }
+            }
+        }
+    }
+}
+
+test "boat: a long hull meets a thin pole with every part of its side" {
+    let r = dice(3, "poles")
+    let (met, worst) = (0u32, 9.0f32)
+    for _ in 0..60u32 {
+        let pole = vec3(r.range_f32(-4.0, 4.0), 0.0, r.range_f32(-9.0, -3.0))
+        let level = [cylinder(pole, 0.02, 3.0)]
+        let b = test_rowboat()
+        b.at = vec3(0.0, 0.0, 0.0)
+        let flow = vec3(r.range_f32(-3.0, 3.0), 0.0, r.range_f32(-3.0, 1.0))
+        let steer = r.range_f32(-1.0, 1.0)
+        for _ in 0..200u32 {
+            if b.step(1.0, steer, 0.0, flow, level) > 0.0 { met += 1 }
+            worst = worst.min(off_hull(b, pole))
+        }
+    }
+    // the edge is a row of balls, so a pole lies a few centimetres deep between two
+    assert met > 20 && worst > -0.06
+}
+
+test "boat: a row of poles along its side doesn't brake it" {
+    let fence: Vec<Solid> = []
+    for k in 0..40u32 { fence.push(cylinder(vec3(0.72, 0.0, 2.0 - k.to_f32() * 1.5), 0.04, 3.0)) }
+    let (b, free) = (test_rowboat(), test_rowboat())
+    for _ in 0..360u32 {
+        // the water presses it against them all the way
+        let hit = b.step(1.0, 0.0, 0.0, vec3(0.6, 0.0, 0.0), fence)
+        let _ = free.step(1.0, 0.0, 0.0, Vec3 {}, [])
+        // its round bow touches each new pole a little
+        assert hit < 1.2 && b.at.x < 0.12
+    }
+    assert b.velocity.z < free.velocity.z * 0.9 && b.at.z < free.at.z * 0.9
+}
+
+test "boat: down a waterfall it falls, dives, comes up and goes on" {
+    let bed = block(vec3(0.0, 4.9, 0.0), vec3(20.0, 2.0, 20.0))
+    for b in [test_raft(), test_rowboat()] {
+        let b = b
+        b.at.y = 6.5
+        b.prev_at = b.at
+        let (deepest, fell) = (9.0f32, 0.0f32)
+        for _ in 0..600u32 {
+            let level = if b.at.z > -10.0 { 6.5f32 } else { 0.0f32 }
+            let was = b.at
+            let _ = b.step(0.0, 0.0, level, vec3(0.0, 0.0, -3.0), [bed])
+            deepest = deepest.min(b.at.y)
+            fell = fell.min(b.velocity.y)
+            // never a jump
+            assert b.at.far_from(was) < 0.45
+        }
+        assert fell < -6.0 && deepest < -0.3 && deepest > -3.0 && b.at.y.abs() < 0.15 && b.at.z < -20.0
+    }
+}
+
+test "boat: a shallow river, a river that runs dry, and a bank" {
+    // a bed 0.5 m down is deep enough
+    let bed = block(vec3(0.0, -1.0, 0.0), vec3(100.0, 1.0, 200.0))
+    let b = test_raft()
+    for _ in 0..200u32 { assert b.step(1.0, 0.0, 0.0, Vec3 {}, [bed]) == 0.0 }
+    assert b.at.z < -15.0
+    // the water goes: it comes to lie on the bed, and with the throttle open it still gets off
+    for _ in 0..400u32 { let _ = b.step(0.0, 0.0, -3.0, Vec3 {}, [bed]) }
+    let lies = b.at
+    assert (lies.y + 0.5 - 0.36).abs() < 0.01 && b.velocity.length() < 1.0
+    for _ in 0..120u32 { let _ = b.step(1.0, 0.0, -3.0, Vec3 {}, [bed]) }
+    assert b.at.z < lies.z - 1.0 && near(b.at.y, lies.y)
+    // a bank of heights, from two metres deep to two metres high, rising ahead
+    let .Some(bank) = heightfield(vec3(-50.0, 0.0, -30.0), 10.0, 11, 4, [
+        2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0,
+        2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0,
+        -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0,
+        -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0,
+    ], Surface {}) else { assert false ; return }
+    for yaw in [0.0f32, 0.6, -0.9] {
+        for boat in [test_raft(), test_rowboat()] {
+            let b = boat
+            b.yaw = yaw
+            let hit = 0.0f32
+            for _ in 0..500u32 { hit = hit.max(b.step_on(1.0, 0.0, 0.0, Vec3 {}, [], bank)) }
+            // it runs aground at the water's edge and never climbs the land
+            assert hit > 1.0 && b.at.z > -16.0 && b.at.y.abs() < 0.2
+        }
+    }
+}
+
+test "boat: what moves pushes it along, and what closes on it doesn't throw it" {
+    let b = still_raft()
+    for k in 0..120u32 {
+        let gate = block(vec3(0.0, 0.0, 2.0 - k.to_f32() * 0.02), vec3(8.0, 2.0, 0.5))
+        let was = b.at
+        let _ = b.step(0.0, 0.0, 0.0, Vec3 {}, [gate])
+        assert b.at.far_from(was) < 0.1 && gate.nearest(b.at).far > 1.1
+    }
+    assert b.at.z < -0.7
+    // between two long jaws that get narrower than it is, and wide again
+    let held = still_raft()
+    for k in 0..300u32 {
+        let gap = if k < 120 { 2.0 - k.to_f32() * 0.01 } else { 0.8 + (k - 120).to_f32() * 0.01 }
+        let jaws = [block(vec3(-gap - 0.25, 0.0, 0.0), vec3(0.5, 2.0, 90.0)), block(vec3(gap + 0.25, 0.0, 0.0), vec3(0.5, 2.0, 90.0))]
+        let was = held.at
+        let _ = held.step(1.0, 0.0, 0.0, Vec3 {}, jaws)
+        assert held.at.far_from(was) < 0.2 && held.at.x.abs() < 0.6
+    }
+    assert held.velocity.length() > 2.0
+}
+
+test "boat: somebody on the deck goes along with it" {
+    let b = test_raft()
+    b.length = 4.0
+    let size = vec3(2.2, 0.4, 3.6)
+    let deck = block(b.at, size).turned(b.seen_turn(1.0))
+    let hero = walker(vec3(0.3, 0.2, 0.4))
+    for k in 0..600u32 {
+        let _ = b.step(1.0, if k % 240 < 120 { 0.5 } else { -0.5 }, 0.0, vec3(1.0, 0.0, -2.0), [])
+        deck = block(b.at, size).turned(b.seen_turn(1.0))
+        hero.step(Vec3 {}, false, false, [deck])
+        // it still stands where it stood, seen from the boat
+        let there = b.seen_turn(1.0).back().apply(hero.at.minus(b.at))
+        assert vec3(there.x - 0.3, 0.0, there.z - 0.4).length() < 0.2 && there.y > 0.15 && there.y < 0.35
+    }
+    assert b.at.length() > 50.0
+}
+
+test "boat: no number breaks it, and the same keys give the same way to the bit" {
+    let rocks = [ball(vec3(0.0, 0.0, -6.0), 1.0), cylinder(vec3(3.0, 0.0, -9.0), 0.5, 4.0)]
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY, 1.0e30, -1.0e30, 0.0] {
+        for which in 0..14u32 {
+            let b = test_rowboat()
+            for _ in 0..10u32 { let _ = b.step(1.0, 0.2, 0.0, Vec3 {}, rocks) }
+            if which == 0 { b.radius = bad }
+            if which == 1 { b.length = bad }
+            if which == 2 { b.thrust = bad }
+            if which == 3 { b.turn_rate = bad }
+            if which == 4 { b.drag = bad }
+            if which == 5 { b.bob = bad }
+            if which == 6 { b.yaw = bad }
+            if which == 7 { b.velocity = vec3(bad, bad, bad) }
+            if which == 8 { b.at = vec3(0.0, bad, 0.0) }
+            if which == 9 { b.bank = bad ; b.pitch = bad }
+            let hit = b.step(if which == 10 { bad } else { 1.0 }, if which == 11 { bad } else { 0.2 }, if which == 12 { bad } else { 0.0 }, vec3(if which == 13 { bad } else { 0.0 }, 0.0, 0.0), rocks)
+            assert hit.is_finite() && b.at.is_finite() && b.velocity.is_finite() && b.yaw.is_finite()
+            assert b.seen_at(bad).is_finite() && b.seen_turn(bad).apply(UP).is_finite()
+        }
+    }
+    let (a, b) = (test_rowboat(), test_rowboat())
+    let (one, two) = (dice(5, "boat"), dice(5, "boat"))
+    for _ in 0..600u32 {
+        let x = a.step(one.range_f32(-1.0, 1.0), one.range_f32(-1.0, 1.0), 0.0, vec3(0.5, 0.0, -1.0), rocks)
+        let y = b.step(two.range_f32(-1.0, 1.0), two.range_f32(-1.0, 1.0), 0.0, vec3(0.5, 0.0, -1.0), rocks)
+        assert a == b && x == y
+    }
+}
