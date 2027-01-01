@@ -235,7 +235,6 @@ fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
         c.knows(h.by, [h.joint.clone()], mut p)
         c.knows(h.carried, [], mut p)
     }
-    for l in picture.limbs { c.knows(l.limb.figure, [], mut p) }
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
     for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
     for s in picture.sweeps { c.knows(s.by, [s.joint.clone()], mut p) }
@@ -270,6 +269,26 @@ fn Cast.role(c: Cast, file: str) -> Option<u64> { c.roles.view_of().find_index {
 
 /// Poses everybody in the picture, and puts what they hold among its things. One whose file isn't there yet isn't seen, nor what it holds.
 fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
+    let thermal = c.gather(mut picture, mut p)
+    // those that throw a shadow first, so that they are one draw as well
+    for casts in [true, false] { c.put_all(picture, casts, thermal, mut p) }
+    c.hand_out(mut picture, mut p)
+}
+/// The same with what came off figures. Only behind `G.severs()`, so that the compiler leaves it out of every other game.
+fn Cast.pose_with_limbs(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
+    let thermal = c.gather(mut picture, mut p)
+    for casts in [true, false] {
+        c.put_all(picture, casts, thermal, mut p)
+        for i in 0..picture.limbs.len() {
+            if picture.limbs[i].limb.figure.casts != casts { continue }
+            c.knows(picture.limbs[i].limb.figure, [], mut p)
+            c.put_limb(picture.limbs[i], picture.actors.len() + picture.actors_on.len() + i, thermal, mut p)
+        }
+    }
+    c.hand_out(mut picture, mut p)
+}
+/// Begins a picture: crowds, hands, and who is carried where. Gives how far the picture shows warmth.
+priv fn Cast.gather(mut c: Cast, mut picture: kit.Picture, mut p: Painter) -> f32 {
     c.names(picture, mut p)
     c.looks.clear()
     c.shining.clear()
@@ -286,23 +305,22 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     c.mounts.clear()
     c.find_hands(picture, mut p)
     if !picture.actors_on.is_empty() { c.carry(picture, mut p) }
-    // those that throw a shadow first, so that they are one draw as well
     // only shaders with heat in them take it off the red again
-    let thermal = if p.heat_changes.is_empty() { 0.0 } else { picture.thermal }
-    for casts in [true, false] {
-        for i in 0..picture.actors.len() {
-            if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, .None, thermal, mut p) }
-        }
-        for i in 0..picture.actors_on.len() {
-            let h = picture.actors_on[i]
-            if h.carried.casts != casts { continue }
-            let .Some(mount) = c.mounts[i].pose else { continue }
-            c.put(h.carried, picture.actors.len() + i, picture.between, .Some(mount), thermal, mut p)
-        }
-        for i in 0..picture.limbs.len() {
-            if picture.limbs[i].limb.figure.casts == casts { c.put_limb(picture.limbs[i], picture.actors.len() + picture.actors_on.len() + i, thermal, mut p) }
-        }
+    if p.heat_changes.is_empty() { 0.0 } else { picture.thermal }
+}
+priv fn Cast.put_all(mut c: Cast, picture: kit.Picture, casts: bool, thermal: f32, mut p: Painter) {
+    for i in 0..picture.actors.len() {
+        if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, .None, thermal, mut p) }
     }
+    for i in 0..picture.actors_on.len() {
+        let h = picture.actors_on[i]
+        if h.carried.casts != casts { continue }
+        let .Some(mount) = c.mounts[i].pose else { continue }
+        c.put(h.carried, picture.actors.len() + i, picture.between, .Some(mount), thermal, mut p)
+    }
+}
+/// What hangs on them goes among the picture's own things, lamps, signs and sprites.
+priv fn Cast.hand_out(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     for h in picture.held {
         let .Some((place, turn)) = c.hand(h.by, h.joint, h.hangs, picture.between) else { continue }
         let t = h.thing
@@ -556,6 +574,8 @@ priv fn Cast.pose_at(mut c: Cast, a: kit.Actor, between: f32, mount: Option<(kit
     c.roles[r].guest[0].figure.front = m3(a.front)
     c.roles[r].guest[0].figure.turn = figure.facing(model.Vec3 { x: way.x, y: 0.0, z: way.z }).times(figure.facing(m3(a.front)).inverse())
     c.roles[r].guest[0].stance = .None
+    // the last one in this figure may have lost something
+    c.roles[r].guest[0].figure.whole()
     let print = a.footprint(between)
     if mount is .Some((at, turn)) {
         let t = file_way(a.front).back().then(turn)
@@ -568,7 +588,7 @@ priv fn Cast.pose_at(mut c: Cast, a: kit.Actor, between: f32, mount: Option<(kit
     }
     let straight = if print is .Some(f) { f.much <= 0.0 || kit.turn_between(f.yaw, s.yaw).abs() < TURNED } else { true }
     // not every number is one: only a clear yes makes it small
-    if mount.is_none() && !c.alone && straight && tall * size < s.at.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && c.roles[r].guest[0].shares(s) { c.roles[r].guest[0].cut(s) ; return .Some(r) }
+    if mount.is_none() && !c.alone && straight && tall * size < s.at.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && !a.is_cut() && c.roles[r].guest[0].shares(s) { return .Some(r) }
     let axes = file_way(a.front)
     let act = figure.Act {
         bends: [figure.ActBend { joint: j.joint.clone(), turn: in_file(axes, j.turn) } for j in s.bends]
@@ -584,12 +604,12 @@ priv fn Cast.pose_at(mut c: Cast, a: kit.Actor, between: f32, mount: Option<(kit
         morphs: [figure.Morph { name: m.name.clone(), weight: m.weight } for m in s.morphs]
     }
     c.roles[r].guest[0].pose(act, print)
-    c.roles[r].guest[0].cut(s)
+    if a.is_cut() { c.roles[r].guest[0].cut(a) }
     .Some(r)
 }
 /// Stands as others do in this moment, if it only plays one clip. The first of them works the pose out.
 priv fn Guest.shares(mut g: Guest, s: kit.Seen) -> bool {
-    if !s.lost.is_empty() || s.alone.is_some() || !s.bends.is_empty() || s.clips.len() != 1 || !s.limbs.is_empty() || !s.looks.is_empty() || !s.reaches.is_empty() || !s.floors.is_empty() || !s.slopes.is_empty() || !s.morphs.is_empty() || g.body.model.morph_count > 0 { return false }
+    if !s.bends.is_empty() || s.clips.len() != 1 || !s.limbs.is_empty() || !s.looks.is_empty() || !s.reaches.is_empty() || !s.floors.is_empty() || !s.slopes.is_empty() || !s.morphs.is_empty() || g.body.model.morph_count > 0 { return false }
     let q = s.clips[0]
     let .Some(clip) = g.body.model.find_clip(q.clip) else { return false }
     let long = g.body.model.clips[clip].length
@@ -614,7 +634,10 @@ priv fn Guest.pose(mut g: Guest, act: figure.Act, print: Option<kit.Print>) {
     let turn = figure.facing(m3(kit.way_of(p.yaw, 0.0))).times(figure.facing(g.figure.front).inverse())
     g.figure.stride(g.body, act, feet, figure.Act { cues: cues_of(p.clips) }, m3(p.at), turn, p.much)
 }
-priv fn Guest.cut(mut g: Guest, s: kit.Seen) { g.figure.cut(g.body, s.lost, s.alone) }
+priv fn Guest.cut(mut g: Guest, a: kit.Actor) {
+    let names = a.joint_names()
+    for k in 0..names.len() { if a.lost_at(k) || a.left_at(k) { g.figure.cut(g.body, names[k], a.left_at(k)) } }
+}
 /// Capture this pose before the next actor uses the same figure. The box need not cover a change of shape,
 /// whether from the game, a clip, or the weights at rest.
 priv fn Guest.box_now(g: Guest) -> Option<Block> {

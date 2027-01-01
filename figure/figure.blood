@@ -329,19 +329,16 @@ priv fn Figure.wish(f: Figure, b: Body, a: Aim, own: model.Trs, above: model.Aff
 /// So small becomes what was cut off. Not nothing at all: then it would still have its directions, and a normal its length.
 priv const CUT: f32 = 0.001
 
-/// Takes parts away from the pose it stands in: all that hangs on the joints in `lost` shrinks to the place where it was joined, which closes the skin
-/// there. With `alone` everything but that one branch does. Call it after each `act`, `stand_as` or `step`, also with nothing, for it forgets the last one.
-pub fn Figure.cut(mut f: Figure, b: Body, lost: [str], alone: Option<str>) {
-    f.gone.clear()
-    if f.mark != b.mark || (lost.is_empty() && alone.is_none()) { return }
-    f.gone = Vec.filled(f.places.len(), false)
-    if alone is .Some(name) { if b.model.find_node(name) is .Some(j) { f.shrink([!on for on in b.model.branch(j)], j) } }
-    for name in lost { if b.model.find_node(name) is .Some(j) { f.shrink(b.model.branch(j), j) } }
-}
-priv fn Figure.shrink(mut f: Figure, which: Vec<bool>, joint: u64) {
+/// Takes a part away from the pose it stands in: all that hangs on this joint shrinks to the place where it was joined, which closes the skin there.
+/// With `but` everything else does, and this part is left. Call it after each `act`, `stand_as` or `step`, and `whole` before it.
+pub fn Figure.cut(mut f: Figure, b: Body, name: str, but: bool) {
+    if f.mark != b.mark { return }
+    let .Some(joint) = b.model.find_node(name) else { return }
+    if f.gone.is_empty() { f.gone = Vec.filled(f.places.len(), false) }
+    let which = b.model.branch(joint)
     let to = spot_of(f.places[joint])
     for i in 0..f.places.len() {
-        if !which[i] { continue }
+        if which[i] == but { continue }
         f.gone[i] = true
         for k in 0..12u64 { f.places[i].m[k] = f.places[i].m[k] * CUT }
         f.places[i].m[3] += to.x * (1.0 - CUT)
@@ -349,6 +346,8 @@ priv fn Figure.shrink(mut f: Figure, which: Vec<bool>, joint: u64) {
         f.places[i].m[11] += to.z * (1.0 - CUT)
     }
 }
+/// Forgets what was cut off the last pose.
+pub fn Figure.whole(mut f: Figure) { f.gone.clear() }
 /// Whether this joint was cut off in this pose.
 pub fn Figure.lacks(f: Figure, joint: Joint) -> bool { joint.node < f.gone.len() && f.gone[joint.node] }
 /// The middle of what hangs on a joint, in the world, and the way from the joint to what is furthest out on it. For a figure that was cut to that.

@@ -1380,7 +1380,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - Glass (`BLEND`) is painted with other panes, ordered by the middle of the pose. Use it for visors and lenses. Figures also show holes with `MASK`. Both sides of every triangle are drawn, and `doubleSided` turns the normal towards the side you see.
 - For a blow from the front, call `a.jolt("chest", kit.RIGHT, 0.35, 14)` before `step`. The chest and its children lean back. A negative angle about `kit.RIGHT` bows them forward. A positive angle about `kit.AHEAD` tips them to the actor's right. The hit peaks on that step and fades over the next 14. Use up to 16 joints, ±1.4 radians and 1 to 180 steps. Another hit on a joint replaces its turn. A seventeenth joint waits for a new hit after one of the first 16 has settled.
 - In `draw`, `p.sign_on(a, "hand.R", kit.Sign { at: kit.UP.times(0.08), text: "12" })` puts the sign on the hand, with the axes of `held`. Joint signs wholly outside the picture do not count towards the limit. It faces the actor. To face out, set `turn: kit.turn_about(kit.UP, std.f32.PI)` on the sign.
-- **What a figure loses:** `sever` takes everything off that hangs on a joint and lets it fall into a `kit.heap`. Any file with a skeleton will do. Where it was joined the skin closes to a point.
+- **What a figure loses:** say `fn severs() -> bool { true }` in `impl kit.Game`. `sever` takes everything off that hangs on a joint and lets it fall into a `kit.heap`. Any file with a skeleton will do. Where it was joined the skin closes to a point.
 
   ```blood
   // in the struct `h: kit.Heap`, `arms: Vec<kit.LostLimb>`. In `step`, when the blow strikes:

@@ -140,11 +140,6 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         if !odd.is_empty() { complain(mut why, "The figure carried at \"${h.joint}\" $odd. $WHY") }
     }
     p.actors_on.retain { h => odd_carry(h).is_empty() }
-    for l in p.limbs {
-        let odd = odd_limb(l)
-        if !odd.is_empty() { complain(mut why, "The limb \"${l.limb.joint}\" $odd. $WHY") }
-    }
-    p.limbs.retain { l => odd_limb(l).is_empty() }
     for h in p.held {
         let odd = odd_held(h)
         if !odd.is_empty() { complain(mut why, "What is held at \"${h.joint}\" in the picture, a ${h.thing.shape}, $odd. $WHY") }
@@ -247,6 +242,15 @@ fn Picture.mend_pools(mut p: Picture) -> str {
     }
     p.pools.retain { s => !odd_pool(s) }
     if p.sea is .Some(s) && !whole(s.caustics) { complain(mut why, "The picture's `sea` has `caustics` ${s.caustics}. $WHY") ; p.sea = .None }
+    why
+}
+fn Picture.mend_limbs(mut p: Picture) -> str {
+    let why = ""
+    for l in p.limbs {
+        let odd = odd_limb(l)
+        if !odd.is_empty() { complain(mut why, "The limb \"${l.limb.joint}\" $odd. $WHY") }
+    }
+    p.limbs.retain { l => odd_limb(l).is_empty() }
     why
 }
 fn Picture.mend_mirrors(mut p: Picture) -> str {

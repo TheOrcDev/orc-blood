@@ -39,6 +39,8 @@ pub trait Game {
     fn refracts() -> bool { false }
     /// ... for coloured shapes behind walls and for thermal vision (`highlight` and `heat` on a thing or an actor, `Picture.thermal`), ...
     fn highlights() -> bool { false }
+    /// ... for what falls off a figure, an arm, a leg or its head (`Actor.sever` and `Picture.limb`), ...
+    fn severs() -> bool { false }
     /// ... and for colours and drops over the whole picture (`Picture.filter`).
     fn filters() -> bool { false }
     /// A new game. `level` is only for the picture: 0 low, 1 medium, 2 high.
@@ -551,6 +553,7 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
         for h in mut p.held { h.thing.highlight = .None }
     }
     if !G.harms() && (p.things.any { t => t.harm.shows() }) { r.note(unsaid("has a thing with `harm`", "harms")) ; for t in mut p.things { t.harm = Harm {} } }
+    if G.severs() { r.note(p.mend_limbs()) } else if !p.limbs.is_empty() { r.note(unsaid("has a part that came off a figure", "severs")) ; p.limbs.clear() }
     if G.filters() { r.note(p.mend_filter()) } else if p.filter.is_some() { r.note(unsaid("has a filter", "filters")) ; p.filter = .None }
     r.camera = p.camera
     r.seen = r.steps + 1

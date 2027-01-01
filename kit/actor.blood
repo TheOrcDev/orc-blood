@@ -46,9 +46,10 @@ pub struct Actor {
     pub opacity: f32 = 1.0
     priv hidden: Vec<(str, bool)> = []
     priv tints: Vec<(str, Color)> = []
-    /// Joints that came off with all that hangs on them, and the one that alone is left of it.
-    priv lost: Vec<str> = []
-    priv alone: Option<str> = .None
+    /// Joints that came off with all that hangs on them: a bit for each place in `joints`, so that a figure which loses none carries nothing along.
+    priv lost: u64 = 0
+    /// The place in `joints`, from 1, of the one that alone is left of it. 0: it is no such part.
+    priv alone: u64 = 0
     /// A coloured silhouette behind solid cover. None leaves it hidden.
     pub highlight: Option<Color> = .None
     /// How warm it looks in thermal vision, from 0 (cold) to 1 (hottest).
@@ -120,21 +121,24 @@ priv fn Actor.cover(mut a: Actor, material: str, casts: bool) {
 }
 pub fn Actor.show_part(mut a: Actor, material: str) { a.hidden.retain { h => h.0 != material } }
 /// Everything on this joint is gone, as an arm is that was cut off: the skin closes to a point there. `sever` in limb.blood lets it fall as well.
-/// What such a hand held isn't drawn any more. Up to 16 joints; when full it ignores new ones, so lose the joint that they all hang on.
-pub fn Actor.lose(mut a: Actor, joint: str) {
-    note(mut a.joints, joint)
-    if a.has_lost(joint) { return }
-    if a.lost.len() >= 16 { return }
-    a.lost.push(joint.clone())
-}
-pub fn Actor.regrow(mut a: Actor, joint: str) { a.lost.retain { j => j != joint } }
+/// What such a hand held isn't drawn any more. A figure knows up to 64 joints by name, and one
+/// more than that stays on.
+pub fn Actor.lose(mut a: Actor, joint: str) { note(mut a.joints, joint) ; a.lost |= a.joint_bit(joint) }
+pub fn Actor.regrow(mut a: Actor, joint: str) { a.lost &= a.joint_bit(joint) ^ std.u64.MAX }
 /// Whether this very joint was lost. One further out is gone too, and isn't told here.
-pub fn Actor.has_lost(a: Actor, joint: str) -> bool { a.lost.any { j => j == joint } }
+pub fn Actor.has_lost(a: Actor, joint: str) -> bool { a.lost & a.joint_bit(joint) != 0 }
+/// Whether any part of it is gone, or it is only such a part.
+pub fn Actor.is_cut(a: Actor) -> bool { a.lost != 0 || a.alone > 0 }
+/// Whether that one of `joint_names` was lost, and whether it is the only one that is left: for the painter.
+pub fn Actor.lost_at(a: Actor, k: u64) -> bool { a.lost >> k & 1 == 1 }
+pub fn Actor.left_at(a: Actor, k: u64) -> bool { a.alone == k + 1 }
+priv fn Actor.joint_place(a: Actor, joint: str) -> Option<u64> { a.joints.view_of().find_index { j => j == joint } }
+priv fn Actor.joint_bit(a: Actor, joint: str) -> u64 { if a.joint_place(joint) is .Some(k) { 1u64 << k } else { 0 } }
 /// The figure as it stands now, of which only what hangs on this joint shows.
 fn Actor.only(a: Actor, joint: str) -> Actor {
     let b = a.clone()
     note(mut b.joints, joint)
-    b.alone = .Some(joint.clone())
+    b.alone = if b.joint_place(joint) is .Some(k) { k + 1 } else { 0 }
     b.highlight = .None
     b.reach_id = .None
     b
@@ -504,7 +508,7 @@ pub struct SeenLook { pub joint: str, pub tip: Option<str> = .None, pub to: Vec3
 pub struct SeenBend { pub joint: str, pub turn: Turn }
 pub struct SeenMorph { pub name: str, pub weight: f32 }
 /// What an actor does at one moment between two steps.
-pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub bends: Vec<SeenBend> = [], pub reaches: Vec<SeenReach> = [], pub floors: Vec<Solid> = [], pub slopes: Vec<Slope> = [], pub morphs: Vec<SeenMorph> = [], pub opacity: f32 = 1.0, pub lost: Vec<str> = [], pub alone: Option<str> = .None, pub fade: f32 }
+pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub clips: Vec<SeenClip>, pub limbs: Vec<SeenLimb>, pub looks: Vec<SeenLook>, pub bends: Vec<SeenBend> = [], pub reaches: Vec<SeenReach> = [], pub floors: Vec<Solid> = [], pub slopes: Vec<Slope> = [], pub morphs: Vec<SeenMorph> = [], pub opacity: f32 = 1.0, pub fade: f32 }
 /// All the names it was asked for so far: `figure.Body.lacks_names` and `lacks_morphs` tell of the first that the file doesn't have.
 pub fn Actor.clip_names(a: Actor) -> [str] from { a } { a.clips.view_of() }
 pub fn Actor.joint_names(a: Actor) -> [str] from { a } { a.joints.view_of() }
@@ -522,8 +526,6 @@ pub fn Actor.seen(a: Actor, between: f32) -> Seen {
         looks: [SeenLook { joint: l.joint.clone(), tip: l.tip.clone(), to: l.was.mix(l.now, k), much: mid(l.was_much, l.much, k) } for l in a.looks]
         reaches: [SeenReach { other: r.other, root: r.root.clone(), tip: r.tip.clone(), on: r.on.clone(), pole: r.pole, to: r.was.mix(r.now, k), much: mid(r.was_much, r.much, k) } for r in a.grips if !r.tip.is_empty()]
         opacity: a.opacity.clamp(0.0, 1.0)
-        lost: a.lost.clone()
-        alone: a.alone.clone()
         floors: a.floors.clone()
         slopes: a.slopes.clone()
         bends: [SeenBend { joint: j.joint.clone(), turn: j.was.mix(j.now, k) } for j in a.jolts]
