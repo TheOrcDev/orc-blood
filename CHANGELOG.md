@@ -17,6 +17,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.focus(18.0)` says in degrees how far beside the middle of the view a thing may be, and `kit.focus(35.0, true)` is for a hero who is seen from outside. It may stand as the default of a field, where `kit.focus().within(..)` doesn't compile. `kit.focus()` stays as it was.
 - `orc make` makes a figure out of drawings, for figures seen from a distance, not for close-ups: pictures of one character from eight sides in `models/looks/NAME/` and one line in `models/NAME.blood`, `pub fn orc() -> carve.Drawn`. It cuts out the body, lays the drawings on as paint, sets in hands, finds the joints and gives it its walk (`engine/docs/models.md`, "A figure out of drawings"). The way was learned from Bloodlathe (MIT).
 - `orc help` knows looks by the names that people give them: `orc help god rays`, `orc help wet asphalt` or `orc help patina` says what that is called here, which part of the guide to read, and what the engine doesn't have. The whole list stands in `engine/docs/looks.md`, "What it is called here".
 - `kit.decibels(db)` is the loudness for so many decibels: 0 as it was made, -6 about half the swing, -80 and below silence. `loud: kit.decibels(-12.0)`.
@@ -100,7 +101,6 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `kit.focus(18.0)` says in degrees how far beside the middle of the view a thing may be, and `kit.focus(35.0, true)` is for a hero who is seen from outside. It may stand as the default of a field, where `kit.focus().within(..)` doesn't compile. `kit.focus()` stays as it was.
 - Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
 - `orc open --window` opens the game in a Chrome window of its own, for when it can't start in your browser: WebGPU is switched on there also where Chrome holds it back, as it often does on Linux. It has its own profile, reaches nothing but this computer, and your browser stays as it is. It needs Chrome, Edge or Chromium on this computer, and works only at the computer whose screen you see. When a game can't start, `orc open` says why and offers it.
 - Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
