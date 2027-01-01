@@ -23,7 +23,7 @@
 // fewer is passed over. Only when they are a whole picture of the kind they name, with nothing behind its end. Everything else counts there, too.
 // Each file that `orc publish --one-file` writes into its page (<script type="text/plain" data-file="...">) is opened and searched as what its name says.
 // In its letters every word counts, as in any text.
-// A file that stands in a page (.html) in any other way, so that the guard can't open it, is refused.
+// A file that stands in a page (.html) in any other way, so that the guard can't open it, is refused. So is a page with a zero byte in it, or with two bytes a letter.
 // A grant is for a page of ours that has to say one of those words, and never for what goes into a repo. It stands in a private file of its own,
 // ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json (chmod 600, or it is refused), and nothing uses it that doesn't name it:
 //   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
@@ -564,6 +564,8 @@ function lookForWords(where, bytes) {
 // `name`: what the file is called without the endings of what was unpacked already.
 function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, places = undefined) {
   const asItCame = bytes;
+  // A browser shows such a page all the same, but here it is no text, and what stands in it wouldn't be opened.
+  if (!isText && /\.html?$/i.test(name) && bytes.includes(0)) say(where, 'a page with a zero byte in it', 'Write it as plain UTF-8');
   if (isText) {
     const text = bytes.toString('utf8'), inText = dataInText(text);
     lookText(where, bytes, allowed, places, inText.filter((p) => p.name === undefined));
