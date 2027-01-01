@@ -13,7 +13,7 @@ import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader as filesOf } from './project.mjs';
 import { inOneLine } from './say.mjs';
 import { holesOf } from './leaves.mjs';
-import { ENOUGH, lightOf, standsOut } from './light.mjs';
+import { lightOf, standsOut } from './light.mjs';
 import { Reader, hidden, measures, people, picture, rests } from './seen.mjs';
 
 /** So many points of the small picture a thing needs to get a name: 640 of one of 1280 x 720. What is smaller nobody knows by its look. */
@@ -169,10 +169,9 @@ export class Session {
     const named = groups.filter((t) => !t.plain), large = named.filter(counts), stands = standsOut(this.reader, pic, lightOf(this.reader), large, nameOf, (name) => this.holesOf(name)), fresh = [], faint = [], dim = [];
     // What is there and large enough may still be too dark, or too like what is behind it. Only what stands out is in sight; of the rest, one may or may not make it out.
     const now = large.filter((t, i) => {
-      const enough = Math.min(ENOUGH, t.points * 0.6);
       t.stands = stands[i];
-      if (t.stands === null || t.stands >= enough) return true;
-      (t.stands >= enough * 0.6 ? faint : dim).push(t);
+      if (t.stands === null || t.stands === 'seen') return true;
+      (t.stands === 'dark' ? dim : faint).push(t);
       return false;
     });
     const half = deg(Math.atan(Math.tan(camera.lens * Math.PI / 360) * 16 / 9)), sees = (at) => Math.abs(bearing(me, at).turn) < half, rest = now.filter((t) => !t.told);
@@ -443,7 +442,7 @@ export function gather(s, near) {
   // for what could not be worked out by its points
   const dark = darkness(v.look, v.lamps, now.filter((g) => g.stands === null).map((g) => ({ name: g.name, at: g.at, high: g.told?.high ?? 1 })));
   if (dark) notSure.push(dark);
-  if (v.faint.length) notSure.push(`whether one can make out ${[...new Map(v.faint.sort((a, b) => a.far - b.far).map((g) => [g.name, g])).values()].slice(0, 6).map((g) => `${g.name} (${where(placed(g))})`).join(', ')}: hardly anything of it stands out from what is behind it`);
+  if (v.faint.length) notSure.push(`whether one can make out ${[...new Map(v.faint.sort((a, b) => a.far - b.far).map((g) => [g.name, g])).values()].slice(0, 6).map((g) => `${g.name} (${where(placed(g))})`).join(', ')}: little of it stands out from what is behind it`);
   if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
   const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
   if (!v.exact) notSure.push('directions, should the picture look past the middle: this game has no orc_inspect');

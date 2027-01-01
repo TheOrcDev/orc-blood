@@ -111,15 +111,16 @@ export function labOf(c) {
 const shown = (light, s, sunny) => labOf(onScreen(light, s.place, seenFrom(light, s.place, s.n, s.paint, sunny, 1, s.open).map((c, i) => c + s.glow[i]), s.edge));
 /** At each point of these things what is seen there, and what would be seen without them: [front, behind], in Lab. `behind` is null where there is only the sky. */
 /** The colour of the open sky that way, on the screen: without its clouds and stars. */
-function skyAt(light, way, edge) {
+export function skyAt(light, way, edge) {
   const low = airAt(light, way), k = clamp((way[1] / Math.hypot(...way) - 0.02) / 0.58), high = light.painted ? 0 : k * k * (3 - 2 * k);
   return labOf(onScreen({ ...light, haze: 0, mist: 0 }, way, low.map((c, i) => c + (light.top[i] - c) * high), edge));
 }
-/** Two colours that are so far apart can be told from each other. */
-export const APART = 5;
+/** Two colours that are so far apart can be told from each other; and nearer than that nobody can, even if the sums are a little wrong. */
+const APART = 5, ALIKE = 2;
 /** So many points of a thing are looked at, and no more. */
 const LOOKS_AT = 160;
-/** For each of these things, how many of its points stand out from what is behind them, as far as the commands say it. Null where they don't say what light there is. */
+/** For each of these things whether it stands out from what is behind it: 'seen', 'dark' (hardly a point of it does, even with the error that the sums have) or 'unsure' between the two.
+ *  Null where the commands don't say what light there is. `raw`: the colours themselves, front and behind, to measure the error. */
 export function standsOut(reader, pic, light, things, nameOf, holesOf, raw = false) {
   const asked = things.map((t) => {
     // who is only a box here has no surface that one could look at
@@ -134,18 +135,19 @@ export function standsOut(reader, pic, light, things, nameOf, holesOf, raw = fal
     }
     if (!both.length) return null;
     const pairs = (sunny) => { let i = 0; return both.map(([a, b]) => [shown(light, a, sunny(i++)), b ? shown(light, b, sunny(i++)) : skyAt(light, a.place, a.edge)]); };
-    const count = (sunny) => pairs(sunny).filter(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) >= APART).length / both.length * points;
+    const count = (sunny) => { const far = pairs(sunny).map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])), many = (least) => far.filter((d) => d >= least).length / both.length * points; return [many(APART), many(ALIKE)]; };
     // where it is plain in the sun and in the shade, nobody has to know which of them it is
-    const least = Math.min(count(() => 1), count(() => 0));
-    return { pairs, count, least, sure: !raw && least >= 2 * ENOUGH, points: both.flat().filter(Boolean) };
+    const least = Math.min(count(() => 1)[0], count(() => 0)[0]);
+    return { pairs, count, points: t.points, at: [least, least], sure: !raw && least >= 2 * ENOUGH, places: both.flat().filter(Boolean) };
   });
-  const open = asked.filter((x) => x && !x.sure), lit = open.length ? sunAt(reader, light, open.flatMap((x) => x.points), nameOf, holesOf) : [];
+  const open = asked.filter((x) => x && !x.sure), lit = open.length ? sunAt(reader, light, open.flatMap((x) => x.places), nameOf, holesOf) : [];
   let from = 0;
-  for (const x of open) { const at = from; from += x.points.length; x.least = raw ? { all: x.pairs((i) => lit[at + i] ?? 0).map(([a, b]) => [...a, ...b]) } : x.count((i) => lit[at + i] ?? 0); }
-  return asked.map((x) => x && x.least);
+  for (const x of open) { const at = from; from += x.places.length; const sunny = (i) => lit[at + i] ?? 0; if (raw) x.all = x.pairs(sunny).map(([a, b]) => [...a, ...b]); else x.at = x.count(sunny); }
+  if (raw) return asked;
+  return asked.map((x) => x && (x.at[0] >= Math.min(ENOUGH, x.points * 0.6) ? 'seen' : x.at[1] < Math.min(HARDLY, x.points * 0.4) ? 'dark' : 'unsure'));
 }
 /** So many points of the picture of names have to stand out for a thing to be made out: 640 on a screen of 1280 x 720. */
-export const ENOUGH = 40;
+const ENOUGH = 40, HARDLY = 25;
 export function against(reader, pic, light, ks, sunny = 1, sun = null) {
   const all = [], both = [];
   for (let p = 0; p < pic.who.length; p++) {
