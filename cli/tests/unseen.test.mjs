@@ -29,6 +29,8 @@ test('each draw is kept with all that was set for it, and each pass has its name
   assert.deepEqual(sun.draws, [{ pipeline: 37, groups: [3], buffers: [[1000, 0]], index: [1001, 0], indexed: true, count: 36, instances: 5, first: 0, base: 0, from: 2 }]);
   assert.equal(depth.draws[0].from, 7);
   assert.deepEqual(kindsOf(s), ['sun', 'depth', 'light']);
+  // on low the depth before the light has no picture beside it
+  assert.deepEqual(kindsOf(stream([12, 0, 1, 1, 50, 0, 1, 0], [19], [12, 1, 1, 51, 0, 0, 1, 0, 0, 0, 0, 1, 50, 0, 0, 0], [19])), ['depth', 'light']);
 });
 
 test('the count is told in words, for each kind of pass', () => {
