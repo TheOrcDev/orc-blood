@@ -64,7 +64,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
 - `Actor.jolt` turns a joint for a hit and lets it ease back. `Picture.sign_on` puts a sign on a moving joint. At 16 active joints, hidden names or tints, extra names in that list are ignored and the actor stays visible.
 - `Actor.hide` and `hide_camera` hide a material with or without its shadow. `tint_part` colours it and `opacity` cloaks the whole figure and dims its light. Hidden materials give no light and tints colour their light.
-- `p.actor_on` lets a figure carry another on a joint. `orc check` flags unknown joint names in these calls. `kit.Drag` pulls a body along the ground, over steps and around walls. Distinct `reach_id` numbers tell identical passengers apart.
+- `p.actor_on` lets a figure carry another on a joint. `orc check` flags unknown joint names in these calls. `kit.Drag` pulls a body along the ground, over steps and around walls. Distinct `reach_id` numbers tell identical passengers apart. `orc see --inspect` includes the passenger at its carried position.
 - Say `fn depth_of_field() -> bool { true }` in `impl kit.Game` and set `p.sharp_at` to the distance in metres of a thing in the hand to soften the room behind it. Leave the distance at 0 for the usual picture.
 - Say `fn cones() -> bool { true }` in `impl kit.Game`. A `kit.Lamp` with `way` and `cone` lights a cone, uses one map for shadows and can show a beam in the air.
 - `Picture.mirror` reflects the room in a tilted or upright mirror, whole or cracked, in a game that says `fn wall_mirrors() -> bool { true }`.

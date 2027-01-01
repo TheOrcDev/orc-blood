@@ -1052,3 +1052,16 @@ test "hidden and tinted materials change the light on their joint alone" {
     let lights = cast.lights()
     assert lights.len() == 1 && lights[0].light.x > 0.0 && lights[0].light.y == 0.0
 }
+
+test "inspect includes the passenger at the carrier's hand" {
+    let s = a_stage(1)
+    s.p.want_inspect = true
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    let a = post(2.0, kit.Vec3 {})
+    q.actor(a)
+    q.actor_on(a, "hand", post(1.0, kit.RIGHT.times(30.0)), kit.Vec3 {}, kit.Turn {})
+    let _ = s.shows(move q)
+    let j = s.p.inspect_json
+    assert j.contains("\"actorCount\":2") && j.contains("\"index\":1,\"file\":\"post.glb\",\"at\":[0.5")
+}

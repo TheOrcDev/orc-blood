@@ -819,7 +819,7 @@ impl Others for Cast {
         o.bind_part(g, part, 5, mut p)
         p.out.draw_indexed(part.count, d.count, part.first_index, 0, d.first)
     }
-    fn inspect_actors(o: Self, actors: [kit.Actor], between: f32, view: View) -> Vec<InspectedActor> {
+    fn inspect_actors(o: Self, picture: kit.Picture, view: View) -> Vec<InspectedActor> {
         let out: Vec<InspectedActor> = []
         let parts = o.crew.parts()
         for r in 0..o.roles.len() {
@@ -829,9 +829,18 @@ impl Others for Cast {
             for part in parts { if part.kind == g.kind { tris += (part.count / 3).to_u64() } }
             for i in 0..g.actors.len() {
                 let (_, orig_idx) = g.actors[i]
-                if orig_idx >= actors.len() { continue }
-                let a = actors[orig_idx]
-                let s = a.seen(between)
+                let (s, casts) = if orig_idx < picture.actors.len() {
+                    let a = picture.actors[orig_idx]
+                    (a.seen(picture.between), a.casts)
+                } else {
+                    let k = orig_idx - picture.actors.len()
+                    let .Some((at, turn)) = o.mounts[k].pose else { continue }
+                    let a = picture.actors_on[k].carried
+                    let carried = a.seen(picture.between)
+                    carried.at = at
+                    carried.yaw = kit.yaw_of(turn.apply(kit.AHEAD))
+                    (carried, a.casts)
+                }
                 let tall = if s.tall > 0.0 { s.tall } else { g.tall }
                 let (lo, hi, is_seen) = if g.boxes[i] is .Some(b) {
                     let (blo, bhi) = block_aabb(b)
@@ -840,7 +849,7 @@ impl Others for Cast {
                     let rad = (tall * 0.3).max(0.25)
                     (kit.vec3(s.at.x - rad, s.at.y, s.at.z - rad), kit.vec3(s.at.x + rad, s.at.y + tall.max(0.5), s.at.z + rad), true)
                 }
-                out.push(InspectedActor { index: orig_idx, file: o.roles[r].file.clone(), at: s.at, tall, yaw: s.yaw, lo, hi, casts: a.casts, triangles: tris, seen: is_seen })
+                out.push(InspectedActor { index: orig_idx, file: o.roles[r].file.clone(), at: s.at, tall, yaw: s.yaw, lo, hi, casts, triangles: tris, seen: is_seen })
             }
         }
         out.sort_by { (a: InspectedActor, b: InspectedActor) -> std.Ordering => a.index.cmp(b.index) }
