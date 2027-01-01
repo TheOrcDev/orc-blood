@@ -92,7 +92,7 @@ fn wall() -> kit.Solid { kit.block(kit.vec3(0.0, 2.0, -7.0), kit.vec3(12.0, 4.0,
 let room, module;
 const orc = (...args) => { const r = spawnSync(process.execPath, [path.join(REPO, 'cli/orc.mjs'), 'sense', ...args], { cwd: room, encoding: 'utf8' }); return { code: r.status, text: r.stdout + r.stderr }; };
 const asJson = (...args) => { const { code, text } = orc(...args, '--json'); return { code, ...JSON.parse(text) }; };
-before(async () => { room = kitGame(at, 'room', (_, game) => fs.writeFileSync(path.join(game, 'game/game.blood'), ROOM)); const b = await build(room); assert.deepEqual(b.problems, []); module = b.module; });
+before(async () => { room = kitGame(at, 'room', (_, game) => fs.writeFileSync(path.join(game, 'game/game.blood'), ROOM)); fs.mkdirSync(path.join(room, 'plays'), { recursive: true }); const b = await build(room); assert.deepEqual(b.problems, []); module = b.module; });
 
 test('the drawing commands still lie as orc sense reads them', () => {
   const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8'), plain = read('kit/plain/plain.blood'), commands = read('packages/render/commands.blood');
@@ -1175,7 +1175,6 @@ test('to ask changes nothing: numbers and drawing commands stay the same to the 
   assert.equal(games[0].numbersText(), games[1].numbersText());
 });
 test('a game that doesn\'t build, and a play that can\'t be read, end with the same last line', () => {
-  fs.mkdirSync(path.join(room, 'plays'), { recursive: true });
   fs.writeFileSync(path.join(room, 'plays/bad.play'), 'seed 1\njump high\n');
   const { code, text } = orc('bad'), j = asJson('bad');
   assert.equal(code, 1);
