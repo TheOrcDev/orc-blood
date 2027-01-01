@@ -28,6 +28,7 @@ export const help = `orc open [FOLDER] [--scene NAME] [--no-browser | --window] 
                  on there also where Chrome holds it back. It has a profile of its own, shows only this game and reaches
                  nothing but this computer; your own browser stays as it is. Chrome calls that switch one for one's own
                  development, so an agent asks its person first. When a game can't start, orc offers this by itself.
+                 It needs Chrome, Edge or Chromium, and the computer whose screen you see: not over SSH.
   The game's sounds begin with the first key or click, and M turns them off and on, if it
   has any and doesn't use M itself.
   When a file of the game changes, it is built again and the page begins anew. A change that doesn't build is told here and
