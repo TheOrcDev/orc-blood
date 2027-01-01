@@ -276,8 +276,17 @@ export function rests(reader, pic, thing, others) {
   // of many the lowest first, and then others all over it
   const all = [...feet.values()].sort((a, b) => a[1] - b[1]), every = Math.max(1, Math.ceil(all.length / FEET));
   for (const [n, [x, y, z]] of all.entries()) if (n % every === 0) { own[points.length] = y; points.push([x, z]); }
-  // whether a piece has a corner under the thing, lower than it
-  const rises = (t, piece) => piece.rises?.get(thing) ?? (piece.rises ??= new Map()).set(thing, t.parts.some(({ rows: r, draw }, n) => {
+  // whether a piece comes from below: it has a corner under the thing, lower than it, or a side right under the place where they touch. A broad post has all its
+  // corners beside the thing
+  const beneath = new Map(), under = (t, piece, i) => {
+    if (!beneath.has(t)) {
+      const all = new Set();
+      for (const [n, part] of t.parts.entries()) { const { indices } = reader.mesh(part.draw); heights(reader, part, points, (at, y, k) => { if (y < lo[1] - 0.02) all.add(`${pieces(reader, t)[n]((indices[k] + part.draw.base) * CORNER).k} ${at}`); }); }
+      beneath.set(t, all);
+    }
+    return beneath.get(t).has(`${piece.k} ${i}`);
+  };
+  const rises = (t, piece, i) => under(t, piece, i) || cornered(t, piece), cornered = (t, piece) => piece.rises?.get(thing) ?? (piece.rises ??= new Map()).set(thing, t.parts.some(({ rows: r, draw }, n) => {
     const { corners } = reader.mesh(draw);
     return used(reader, draw).some((k) => {
       const [x, y, z] = [0, 4, 8].map((o) => r[o] * corners[k] + r[o + 1] * corners[k + 1] + r[o + 2] * corners[k + 2] + r[o + 3]);
@@ -293,7 +302,7 @@ export function rests(reader, pic, thing, others) {
       heights(reader, part, points, (i, y, k) => {
         if (own[i] === undefined || y > Math.max(own[i] + 0.02, middle)) return;
         const gap = own[i] - y;
-        if (best && gap >= best.gap || y > middle && room.hi[1] > hi[1] && piece(k).hi[1] > hi[1] && !rises(t, piece(k)) || gap < 0.1 && room.hi[1] > middle && piece(k).hi[1] > middle && up(k) < -0.05) return;
+        if (best && gap >= best.gap || y > middle && room.hi[1] > hi[1] && piece(k).hi[1] > hi[1] && !rises(t, piece(k), i) || gap < 0.1 && room.hi[1] > middle && piece(k).hi[1] > middle && up(k) < -0.05) return;
         best = { gap, name: t.name, k: t.k, unsure: t.unsure };
       });
     }

@@ -195,6 +195,8 @@ test('what stands in, round, on legs or on a slope of something has it under it,
   const hat = thing('hat', part([0, 2, 0], [0.1, 3, 1]), part([0, 2.9, 0], [1, 3, 1])), post = solid([0.2, 1, 0.2], [0.8, 2.91, 0.8]), board = solid([-1, 3.2, -1], [2, 3.3, 2]);
   assert.deepEqual(gap(hat, floor, thing('head', post, board)), [-0.01, 'head']);
   assert.deepEqual(gap(hat, floor, thing('stand', post, solid([-1, 0.9, -1], [2, 1, 2]), solid([1.5, 0.9, 0], [1.6, 4, 1]))), [-0.01, 'stand']);
+  // and when that is so broad that all its corners are beside the hat
+  for (const broad of [solid([0.2, 1, -0.1], [0.8, 2.91, 1.1]), solid([-0.1, 1, -0.1], [1.1, 2.91, 1.1])]) assert.deepEqual(gap(hat, floor, thing('stand', broad, solid([-1, 0.9, -1], [2, 1, 2]), solid([1.5, 0.9, 0], [1.6, 4, 1]))), [-0.01, 'stand']);
   // but a shelf carries, also when the next board is drawn with it, and a cup that one stands in
   assert.deepEqual(gap(box, floor, thing('shelf', solid([-1, 1.9, -1], [2, 2, 2]), solid([-1, 3.2, -1], [2, 3.3, 2]))), [0, 'shelf']);
   assert.deepEqual(gap(box, floor, thing('cup', solid([-0.1, 1.9, -0.1], [1.1, 2.01, 1.1]), solid([-0.2, 1.9, -0.2], [-0.1, 2.9, 1.1]))), [-0.01, 'cup']);
