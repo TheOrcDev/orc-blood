@@ -13,6 +13,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | File | What | In short |
 |---|---|---|
 | `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
+| `pose.blood` | Place and turn of a group, with no size | `kit.pose(at, turn)`, `here.point(local)`, `here.unpoint(world)`, `here.child(part)`, `a.mix(b, k)`. Write the parts once around their own middle and put the group wherever you want. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
 | `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
@@ -35,6 +36,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
+| `dead_zone.blood` | A box in which its target moves without being followed | `kit.dead_zone(hero.at, 2.0, 1.5)`, `g.calm.step(hero.at, kit.RIGHT, kit.UP, [])`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
@@ -70,6 +72,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `prompt.blood` | Ordered action sequences and timed press or mash-or-hold prompts | `kit.combo([UP, DOWN], 30)`, `kit.press_prompt(USE, 90, false)`, `kit.struggle(USE, 180, 0.14, 0.25, true)`, `combo.step(i)`, `grab.step(i)`, `grab.time_left()` |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `timer.blood` | Count down, pause and repeat | `kit.timer(kit.steps_of(3.0))`, `t.step()`, `t.restart()`, `t.stop()`, `t.running()`, `t.part()`. One number: a door, a fuse, a shot. `Statuses` for effects on somebody, `Cues` for a scene. |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
@@ -78,6 +81,17 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 Each file begins with a short example.
+
+A `kit.Pose` is only a place and a turn. Size stays on each thing. Write a table once, then stand it twice, a quarter turn apart:
+
+```blood
+fn table(mut p: kit.Picture, here: kit.Pose) {
+    p.add(kit.Thing { shape: .Box, at: here.point(kit.vec3(0.0, 0.75, 0.0)), size: kit.vec3(1.6, 0.06, 0.8), turn: here.turn })
+    p.lamp(here.point(kit.vec3(0.5, 1.2, 0.0)), kit.rgb(0xFFD9A0), 4.0, 1.0)
+}
+table(mut p, kit.pose(kit.vec3(-2.0, 0.0, -4.0), kit.Turn {}))
+table(mut p, kit.pose(kit.vec3(2.0, 0.0, -4.0), kit.turn_about(kit.UP, kit.degrees(90.0))))
+```
 
 ## Sight in the dark
 
@@ -954,7 +968,7 @@ fn senses(g: Self, mut s: kit.Senses) {
 
 Then `orc sense walk --do "open cellar door"` walks there, turns to it, presses the key of `USE` and says what changed.
 
-- **Never say more than the player could know.** A locked door is "closed" until somebody has tried it. What they aren't to know gets `.hidden()`: only `orc sense --all` tells it, for tests.
+- **Never say more than the player could know.** A locked door is "closed" until somebody has tried it. What they aren't to know gets `.hidden()`: only `orc sense --all` tells it, for tests. A secret drawn with the same model file as others is called like them, so nothing marks it.
 - `at` is the foot of the thing, where it is drawn. Each name is there once: "left lever", "right lever".
 - The verb is one word, and the last number is from how near it works, in metres: over the floor, and up or down only what is missing between feet and eyes, foot and top. So a bell on a gallery is out of reach. Use the same rule in `step`, best in one function that both ask, or the text says what isn't so.
 - Say what matters for the rules, and not each stone. Nobody asks in a step or for a picture, so it costs a player nothing, and it can't change the game.
@@ -1080,7 +1094,7 @@ Keep meshes small (65536 corners at most). In one WebAssembly run, building a mo
 
 **Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. The light grows with the size of what glows: a small lantern that is to light the ground needs a lamp beside it. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. With `bright` 1 its light has half its greatest strength 2.5 m away, with 2 at 3.6 m and with 4 at 5 m; it ends at `reach`, so make that at least twice as far. More than `bright` 1 makes the lit ground wider, hardly brighter in its middle. In a figure's hand it is `p.lamp_on(g.man, "hand.L", kit.Lamp { .. })`, because only the picture knows where the hand is; its `at` is by the same axes as in `p.hangs`. Put it 0.2 m further out from the body than the lantern, or the outer side of the arm stays dark. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow unless they are told to.
 
-**What the camera can't see** isn't painted: neither in the picture nor in a wet floor's mirror, and you do nothing for it. Figures are tested in their pose, except those with changes of shape (morph targets), which are always drawn. It goes by whole things: a level that is one large mesh is always painted whole, so make it out of pieces of a room's or a street corner's size. Whatever you put into the picture still throws its shadow and its light from behind the camera, so leave that in: what is too far away for its shadow to fall near the camera is left out of the shadows by itself. `orc see` says how many things were in sight, `5/220 things in sight`.
+**What the camera can't see** isn't painted: neither in the picture nor in a wet floor's mirror, and you do nothing for it. Figures are tested in their pose, except those with changes of shape (morph targets), which are always drawn. It goes by whole things: a level that is one large mesh is always painted whole, so make it out of pieces of a room's or a street corner's size. Whatever you put into the picture still throws its shadow and its light from behind the camera, so leave that in: what is too far away for its shadow to fall near the camera is left out of the shadows by itself. `orc see` says how many things were in sight, `5/220 things in sight`. The sun's shadow maps leave out what can't throw its shadow into the picture or the wet floor's mirror, so a wood behind the player costs little when the sun stands in front of them. To look at it: `orc see --left-out --from 0,60,0.1 --to 0,0,0` shows from above what the player's own camera keeps, `orc see --whole` leaves out nothing, and `orc see --unseen` counts the things and triangles that went to the card and never became a point of the picture.
 
 **A light that must not go out:** many things that glow near the camera can push a lamp out of those four on the low level, a red warning light too. `priority: true` on a `kit.Lamp` keeps it: lamps with priority come before everything else, and of more of them than there is room for, those that count most for what the camera sees. A lamp with `casts: true` has priority by itself. A lamp whose reach lies wholly behind the camera keeps no priority place, so torches in another room don't push out what is seen. For the other side, `lights: false` on a `kit.Thing` or a `kit.Actor` keeps its glow and its bloom, and lets it light nothing: panels, signs and screens that are only to be seen. A glowing model is up to six lights; with `lights: false` it is none. `orc see` shows how many lights were kept, how many were left out, and whether any with priority were left out.
 
