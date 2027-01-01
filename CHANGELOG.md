@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.turn_to_eye(at, camera)` is the turn that shows a thing's front to the camera, top up. `upright` (the usual) turns only about the vertical, like a tree; `false` also leans, like a name plate seen from above. Only for drawing.
 - `Heightfield.flatten` makes the ground level in a box, as high as `at`, and runs out softly at the edge. `hills.flatten(at, 8.0, 6.0, 3.0)`. Rebuild the mesh as for `dent`.
 - `orc model --measure --max-triangles N` fails a file that has more triangles than N. Exactly N passes. A file with bones is not compared. `--json` has `maxTriangles` when the option is given.
+- `kit.Mount` is a gun on its stand or the upper body of a walking machine. `kit.mount(at, yaw, arc, lowest, highest)`, then `gun.step(look_x, look_y)`, `gun.aim_ray(0.9)` and `gun.kick(0.025, 0.008)`. An arc of 0 turns all the way round, `follow_base` carries it along, `step_to` aims by itself.
 - `kit.Spacing` gives places at even distances along the way of something. `kit.spacing(0.5)` then `for at in g.dust.step(g.cart.at)`. A cart that stands still leaves none; one that jumps uses `jump_to`.
 - `kit.Hint` says when to show a short explanation for what the player rests on. `kit.hint()` then `g.hint.step(over)` and `g.hint.shown()`. `hide` sends it away until they go elsewhere. Drawing stays with the game.
 - `kit.Frames` says which of some pictures is due: `kit.frames([90, 3, 5])` then `f.at(g.steps)`. A picture with 0 steps is never due. Without `again` the last one stays.

@@ -34,6 +34,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
 | `stance.blood` | Crouch, crawl and squeeze through gaps | `kit.Posture`, `kit.Stance`, `kit.stance()`, `stance.fits`, `stance.fits_on`, `stance.step`, `stance.step_on`, `stance.eye_high()` |
 | `vehicle.blood` | Driving on roads and hills | `kit.Vehicle`, `kit.VehicleHit`, `kit.vehicle(at, size)`, `car.step`, `car.step_on`, `car.body()`, `car.wheels()`, `car.seen_at`, `car.seen_turn` |
+| `mount.blood` | A gun on a stand, or the upper body of a walking machine: aim within an arc, turn only so fast, kick | `kit.Mount`, `kit.mount(at, base_yaw, yaw_limit, min_tilt, max_tilt)`, `gun.step(i.now.look_x, i.now.look_y)`, `gun.aim_ray(0.9)`, `gun.kick(0.025, 0.008)`, `gun.follow_base(hips, legs_yaw)`, `gun.step_to(hero.at)`, `gun.world_yaw()`, `gun.seen_at(p.between)`, `gun.seen_turn(p.between)`, `gun.seen_camera(eye, 60.0, p.between)` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
@@ -505,6 +506,23 @@ if hit.bumped && hit.impact_speed > 6.0 { crashed = true }
 ```
 
 For a mesh or heightfield add it last with `car.step_on`. Use `car.wheels()` to lay tracks. Draw a model with its origin at the bottom, at `car.seen_at(p.between)` with `car.seen_turn(p.between)`.
+
+## At a gun
+
+```blood
+// in `start`: a stand 1.4 m high that looks ahead, 55 degrees to each side, and from -0.35 to 0.55 radians up
+gun: kit.mount(kit.vec3(0.0, 1.4, 0.0), 0.0, kit.degrees(55.0), -0.35, 0.55)
+// every step, and with `0.0, 0.0` while nobody is at it
+g.gun.step(i.now.look_x, i.now.look_y)
+if i.holds(FIRE) && g.wait == 0 {
+    let shot = g.gun.aim_ray(0.9)
+    g.gun.kick(0.025, 0.008)
+}
+```
+
+The kick is in the aim as well as in the picture, so the next shot goes where the barrel points. It comes back by itself and never moves what the player has aimed at. A gun that turns slower than the hand comes after it for a quarter of a second; lower `turn_rate` for a heavy one. Who may sit down at it, where they get off, and how often it shoots stay with the game.
+
+For a walking machine or a gun on a car take `yaw_limit: 0.0` and call `g.body.follow_base(hips, legs_yaw)` before `step`. The aim is kept relative to the legs. The gun itself stays level on a slope. An enemy's gun takes `g.gun.step_to(hero.at)` in place of `step`: true as soon as it points there.
 
 ## Ground made of triangles
 
