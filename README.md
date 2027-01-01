@@ -77,7 +77,7 @@ cp -r orc-blood/skills/orc-blood ~/.agents/skills/   # Codex, Cursor, Gemini CLI
 ```
 
 ## From nothing to a game
-You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-64. You also need Node 22 or newer, and Git.
+You need Linux on x86-64, a Mac with Apple silicon, or Windows 10 or 11 on x86-64 (10 is untried). You also need Node 22 or newer, and Git.
 
 ```sh
 git clone https://github.com/TheOrcDev/orc-blood
@@ -125,7 +125,7 @@ For sound, the kit builds tones by numbers, live procedural recipes (`.recipe`) 
 - **No native desktop runner ships in `orc` yet.** The engine core and game code are pure Blood and not tied to the browser, so a native runner is meant to read the same [`cli/CONTRACT.md`](cli/CONTRACT.md) stream without changing game code, but today `orc` ships only the WebGPU browser runner (`cli/web/`) and headless software rendering (`orc see`).
 - **One-sentence games still take iteration to look and play well.** An agent made Lamplight from nothing but the landing page and mended it after looking at its own pictures. Another made The Hedge Warden from one prompt; then we had its graphics rebuilt. Bound in Blood, Goldenwood and The Phial Line were made by teams of agents with OrcDev.
 - **Speed is barely measured across hardware.** Our tests draw in software and say nothing about frame rate on a real graphics card. Real-GPU runs so far are from a few machines (including an Apple M4); weaker chips, dense scenes and Safari are not measured. `orc speed` and `orc speed --prices` tell you about yours.
-- **Platform and phone coverage is thin.** We have tried it on one Mac (Apple M4, macOS 26) and one Windows 11 PC (where `orc doctor`, the tests and starters run in software, and Slipstream ran smoothly in Brave without speed numbers). Firefox is untried in a real game; on phones, only the `.thumbs` stick and a button have run on a real device, and silent-switch audio has not been tried on a real iPhone.
+- **Platform and phone coverage is thin.** We have tried it on one Mac (Apple M4, macOS 26) and one Windows 11 PC (where `orc doctor`, the tests and starters run in software, and Slipstream ran smoothly in Brave without speed numbers). The Windows trial was with version 0.1.1; what came after it, and Windows 10, we have not tried. Firefox is untried in a real game; on phones, only the `.thumbs` stick and a button have run on a real device, and silent-switch audio has not been tried on a real iPhone.
 - **A program can measure sounds, but whether they are beautiful takes ears.**
 - There is no endless landscape. Boxes fall and stack (`kit.heap`), but nothing hangs on hinges or ropes, and only some hundred move at once.
 - Everything may still change, and Blood itself is young.
