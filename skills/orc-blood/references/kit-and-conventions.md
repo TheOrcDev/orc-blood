@@ -66,6 +66,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `ledge.blood` | Grab, shimmy, jump, climb and vault | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `status.blood` | Timed effects | `kit.Statuses`, `kit.statuses()`, `fx.apply(kit.Effect { tag: 1, left: 60 })`, `fx.step()`, `fx.has(tag)`, `fx.left(tag)`, `fx.strength(tag)`, `fx.active()`, `fx.clear(tag)`, `fx.clear_all()`, `fx.save("fx", mut s)`, `fx.load("fx", saved, 16, 600, 5.0)` |
 | `timer.blood` | Count down, pause and repeat | `kit.Timer`, `kit.timer(kit.steps_of(3.0))`, `t.step()`, `t.restart()`, `t.stop()`, `t.running()`, `t.part()`. One number: a door, a fuse, a shot. `Statuses` for effects on somebody, `Cues` for a scene. |
+| `frames.blood` | How long each of some pictures stays | `kit.Frames`, `kit.frames([90, 3, 5])`, `f.at(g.steps)`, `f.long()`. Draw every picture once at the start, under a box that covers it. All of a row have the same size. |
 | `skills.blood` | Skill and perk trees | `kit.SkillTree`, `kit.SkillNode`, `kit.skill_tree(nodes)`, `tree.grant`, `tree.unlock`, `tree.rank`, `tree.has`, `tree.can_unlock`, `tree.refund`, `tree.reset_all`, `tree.has_cycle`, `tree.save("tree", mut s)`, `tree.load("tree", saved, 99)` |
 | `camera.blood` | Static, offset, follow cameras | `kit.camera(from, to, 50.0)`, `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(feet, level)`, `eye.step(...)`, `eye.jump_to(...)`, `eye.lift` |
 | `dead_zone.blood` | A box in which its target moves without being followed | `kit.DeadZone`, `kit.dead_zone(hero.at, 2.0, 1.5)`, `z.step(target, right, up, solids)`, `z.jump_to(target)`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
@@ -120,6 +121,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | `checkpoints.blood` | Several places to begin again, kept in the save | `kit.Checkpoints`, `kit.Checkpoint`, `kit.checkpoints(8)`, `g.fires.reach(1, kit.Checkpoint { at: camp, yaw: 0.0, stage: 2 })`, `g.fires.last()`, `g.fires.save("fires", mut s)`, `g.fires.load("fires", saved, 200.0, 9)` |
 | `states.blood` | When a figure goes from one state to the next | `kit.States`, `kit.states(start, rules)`, `kit.StateRule`, `mind.step(signals)`, `mind.put(state)` |
 | `menu.blood` | A list cursor for keys or a pad | `kit.Menu`, `kit.menu(cols, enabled)`, `kit.MenuKeys`, `kit.MenuPick`, `m.step`, `m.select`, `m.selected()` |
+| `slider.blood` | A value from 0 to 1 in whole steps, for keys and the mouse | `kit.Slider`, `kit.slider(10, 5)`, `s.share()`, `s.move_by(by)`, `s.drag(i.now, i.holds(CLICK), .Middle, 0.0, 10.0, 50.0, 5.0)` |
 
 For many copies of one walking figure, declare `fn crowds() -> Vec<(str, str)> { [("guard.glb", "Walk")] }` alongside `figures()`, then `p.crowd(0, move people)` with a `Vec<kit.Person>`. Phase counts whole cycles. Check the mesh limits and the level-street helper `kit.bystanders` in “Thousands of walkers” in `engine/kit/README.md`. Keep actors for individual actions.
 
