@@ -86,6 +86,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
+| `checkpoints.blood` | Several places to begin again, kept in the save | `kit.checkpoints(8)`, `g.fires.reach(1, kit.Checkpoint { at, yaw, stage: 2 })`, `g.fires.last()`, `g.fires.save("fires", mut s)`, `g.fires.load("fires", saved, 200.0, 9)` |
 | `pack_grid.blood` | Rotating items in a bag | `kit.PackGrid`, `kit.pack_grid(cols, rows)`, `item.width()`, `item.height()`, `bag.fits`, `bag.place`, `bag.auto_place`, `bag.move_item`, `bag.remove`, `bag.at`, `bag.get`, `bag.items`, `bag.free_cells`, `bag.save`, `bag.load` |
 | `inventory.blood` | Stacked items in a row of slots | `kit.Inventory`, `kit.inventory(12)`, `bag.add`, `bag.take`, `bag.take_at`, `bag.move_slot`, `bag.step_cursor`, `bag.select`, `bag.slot`, `bag.total`, `bag.has`, `bag.save`, `bag.load` |
 | `states.blood` | When a figure goes from one state to the next | `kit.States`, `kit.states(start, rules)`, `kit.StateRule`, `mind.step(signals)`, `mind.put(state)` |
@@ -801,6 +802,17 @@ One best score is one line in each of the three. Also `counts("times", g.times)`
 - **Progress as a link:** `.saves("three-moons", 1).save_link()` gives Controls a button that copies all of the save as one link, for another device, as a copy, or to show somebody. Whoever opens it looks at it or takes it over, and their own progress stays beside it. No server sees it. Keep the save short (a few hundred letters fit into any chat, 30,000 signs are the most), and nothing in it that isn't for others. A stranger can write such a link by hand, so the limits in `load` matter twice.
 - A save that stops the game in its first ten seconds, twice in a row, is put aside. That isn't done while a file is missing or the graphics card reports a fault, because then it may not be the save: so publish a game with all its files.
 - A save that makes the game hang is found only if it does so while it is read, in the first picture or in the first step. One that hangs it later stays: so check in `load` whatever a loop in `step` counts on.
+
+Up to 16 places to begin again, inside that one save. `reach` lights one; `last` is where to begin after a death.
+
+```blood
+if near { let _ = g.fires.reach(1, kit.Checkpoint { at: g.hero.at, yaw: g.eye.yaw, stage: 2 }) }
+fn save(g: Self, mut s: kit.Save) { g.fires.save("fires", mut s) }
+fn load(mut g: Self, s: kit.Saved) -> bool { g.fires.load("fires", s, 200.0, 9) }
+if g.fires.last() is .Some(spot) { g.hero.at = spot.at }
+```
+
+Load is all or nothing. A prefix uses the signs of a save field, 52 at most. A save from before the game had them is missing the fields: begin empty, or look at `s.version()`.
 
 ## Fire and electricity
 
