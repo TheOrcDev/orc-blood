@@ -3,9 +3,11 @@
 ///     gun: kit.mount(kit.vec3(0.0, 1.4, 0.0), 0.0, kit.degrees(55.0), -0.35, 0.55)
 ///     // every step, also while nobody is at it (`0.0, 0.0`):
 ///     g.gun.step(i.now.look_x, i.now.look_y)
+///     if g.wait > 0 { g.wait -= 1 }
 ///     if i.holds(FIRE) && g.wait == 0 {
 ///         let shot = g.gun.aim_ray(0.9)
 ///         g.gun.kick(0.025, 0.008)
+///         g.wait = 6                                          // ten shots a second
 ///     }
 ///     // in `draw`:
 ///     p.camera = g.gun.seen_camera(kit.vec3(0.0, 0.3, 0.6), 60.0, p.between)
@@ -46,6 +48,8 @@ pub struct Mount {
     /// What the hand has turned and the gun hasn't yet.
     priv rest_yaw: f32 = 0.0
     priv rest_tilt: f32 = 0.0
+    /// What carries it has moved it in this step.
+    priv carried: bool = false
 }
 
 /// Further up or down the yaw would mean nothing, and the picture would turn over.
@@ -81,6 +85,7 @@ priv fn Mount.arc(m: Mount) -> Option<f32> {
 pub fn Mount.follow_base(mut m: Mount, at: Vec3, base_yaw: f32) {
     m.prev_at = m.at
     m.prev_base_yaw = m.base_yaw
+    m.carried = true
     if at.is_finite() { m.at = at }
     if base_yaw.is_finite() { m.base_yaw = turn_between(0.0, base_yaw) }
 }
@@ -103,7 +108,10 @@ pub fn Mount.step_to(mut m: Mount, point: Vec3) -> bool {
         m.turn()
         return false
     }
-    let (yaw, tilt) = (turn_between(m.base_yaw, yaw_of(way)), std.f32.atan2(way.y, way.level().length()))
+    let level = way.level().length()
+    // straight above or below there is no yaw to turn to, and beside that it would swing about
+    let yaw = if level < far * 0.07 { m.yaw } else { turn_between(m.base_yaw, yaw_of(way)) }
+    let tilt = std.f32.atan2(way.y, level)
     // within an arc the short way round may lead through its back
     m.rest_yaw = if m.arc().is_some() { yaw - m.yaw } else { turn_between(m.yaw, yaw) }
     m.rest_tilt = tilt - m.tilt
@@ -121,6 +129,12 @@ priv fn Mount.turn(mut m: Mount) {
     let tilt = road_number(m.tilt)
     m.prev_yaw = yaw
     m.prev_tilt = tilt
+    // once nothing carries it any more, or the game has put it elsewhere, it doesn't tremble between two places
+    if !m.carried {
+        m.prev_at = m.at
+        m.prev_base_yaw = m.base_yaw
+    }
+    m.carried = false
     let most = if m.turn_rate > 0.0 { m.turn_rate * STEP } else { std.f32.INFINITY }
     let after = most * COMES_AFTER
     // What goes beyond the end is lost at once, or the way back would begin late.
@@ -165,7 +179,7 @@ priv fn Mount.points(m: Mount, between: f32) -> (f32, f32) {
     (from + turn_between(from, to) * k, (low + (high - low) * k).clamp(-STEEPEST, STEEPEST))
 }
 
-/// Where a shot goes now. It begins `muzzle_forward` metres before the point it turns about.
+/// Where a shot goes now. It begins `muzzle_forward` metres in front of the point it turns about.
 pub fn Mount.aim_ray(m: Mount, muzzle_forward: f32) -> Ray {
     let (yaw, tilt) = m.points(1.0)
     let way = way_of(yaw, tilt)

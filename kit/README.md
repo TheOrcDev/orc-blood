@@ -514,9 +514,11 @@ For a mesh or heightfield add it last with `car.step_on`. Use `car.wheels()` to 
 gun: kit.mount(kit.vec3(0.0, 1.4, 0.0), 0.0, kit.degrees(55.0), -0.35, 0.55)
 // every step, and with `0.0, 0.0` while nobody is at it
 g.gun.step(i.now.look_x, i.now.look_y)
+if g.wait > 0 { g.wait -= 1 }
 if i.holds(FIRE) && g.wait == 0 {
     let shot = g.gun.aim_ray(0.9)
     g.gun.kick(0.025, 0.008)
+    g.wait = 6
 }
 ```
 

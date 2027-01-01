@@ -108,10 +108,21 @@ test "mount: an upper body goes along with its legs and keeps its own aim" {
         let seen = yaw_of(m.seen_turn(0.5).apply(AHEAD))
         assert (turn_between(seen, m.world_yaw()) - 0.015).abs() < 0.0005
     }
-    // the legs stand still again: nothing trembles between two places
-    let (hips, legs) = (m.at, m.base_yaw)
-    for _ in 0..2u32 { m.follow_base(hips, legs) ; m.step(0.0, 0.0) }
+    // a game that no longer calls it, or puts the body elsewhere itself: nothing trembles between two places
+    m.step(0.0, 0.0)
     assert m.seen_at(0.0) == m.seen_at(1.0) && m.seen_turn(0.0) == m.seen_turn(1.0)
+    m.at = vec3(9.0, 2.6, 4.0)
+    m.base_yaw = 1.0
+    m.step(0.0, 0.0)
+    assert m.seen_at(0.0) == m.at && m.seen_turn(0.0) == m.seen_turn(1.0)
+    // the other way round of the two calls is as smooth
+    for k in 1..20u32 {
+        m.step(0.0, 0.0)
+        m.follow_base(vec3(9.0 + k.to_f32() * 0.05, 2.6, 4.0), 1.0)
+        assert near(m.seen_at(0.5).x, 9.0 + (k.to_f32() - 0.5) * 0.05)
+    }
+    for _ in 0..2u32 { m.step(0.0, 0.0) }
+    assert m.seen_at(0.0) == m.seen_at(1.0)
     // the shot begins before the body, and the eye lies behind and above it
     let shot = m.aim_ray(0.9)
     assert near(shot.from.far_from(m.at), 0.9) && near(shot.from.minus(m.at).unit().dot(shot.way), 1.0)
@@ -134,6 +145,14 @@ test "mount: a gun that aims by itself finds its goal, stays on it, and never tu
     for _ in 0..20u32 { assert !gun.step_to(behind) && gun.yaw <= 2.8 && gun.yaw >= gun.prev_yaw }
     for _ in 0..200u32 { let _ = gun.step_to(behind) }
     assert gun.yaw == 2.8
+    // straight above it there is no side to turn to, and round about there it doesn't swing
+    let up = held_gun(mount(Vec3 {}, 0.0, 0.0, -1.0, 1.4), 0.05, 0.0, 20)
+    let yaw = up.yaw
+    for k in 0..60u32 {
+        let side = if k % 2 == 0 { 0.1f32 } else { -0.1f32 }
+        assert !up.step_to(vec3(side, 8.0, -side)) && up.yaw == yaw
+    }
+    assert up.tilt == 1.4
     // its own place, and no place at all, are no goal
     assert !gun.step_to(gun.at) && !gun.step_to(vec3(std.f32.NAN, 0.0, 0.0)) && gun.yaw == 2.8
 }
