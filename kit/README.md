@@ -13,7 +13,9 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | File | What | In short |
 |---|---|---|
 | `vec.blood` | Places, directions, turns, soft step | `kit.vec3(0.0, 1.0, -5.0)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.soft(0.0, 1.0, x)`. To stand a post square to a slope, `post.turn = kit.turn_from_to(kit.UP, normal)`. It takes the short way, chooses a fixed axis for opposite directions and gives no turn if either has no direction. |
+| `pose.blood` | Place and turn of a group, with no size | `kit.pose(at, turn)`, `here.point(local)`, `here.unpoint(world)`, `here.child(part)`, `a.mix(b, k)`. Write the parts once around their own middle and put the group wherever you want. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.first_where(level, 50.0, { (k, s) => s.surface.tag != 2 })`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
+| `overlaps.blood` | All solids that a ball touches, and how far | `for o in kit.overlaps(bomb.at, 5.0, g.crates) { let much = 1.0 - (o.far / 5.0).clamp(0.0, 1.0) ; g.hurt(o.which, much * 80.0) }`. One pass through the list, for a bang or a few magnets. Walls don't shield: cast a `kit.ray` to `o.at`. |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
 | `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
 | `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.bolted()`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
@@ -35,6 +37,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
 | `slowmo.blood` | Slow motion that keeps the same step | `kit.slowmo(0.25, 12)`, `g.slow.step(i, want)`, `g.slow.between(p.between)`, `g.slow.time(p.between)` |
 | `camera.blood` | A camera that stands, one beside a panel, and one that follows | `kit.camera_beside(from, to, 50.0, 0.5)`, `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
+| `dead_zone.blood` | A box in which its target moves without being followed | `kit.dead_zone(hero.at, 2.0, 1.5)`, `g.calm.step(hero.at, kit.RIGHT, kit.UP, [])`, `eye.step(g.calm.step(..), look_x, look_y, level)` |
 | `inspect.blood` | Turn a thing in the hand and look closer | `kit.Inspect`, `kit.inspect(weight, flat)`, `view.step(i.now, held, home)`, `view.seen(p.between, p.calm)` |
 | `first_person.blood` | `kit.FirstPerson` with smooth steps, head bob and hands | `kit.first_person(hero, level)`, `eye.step(hero, i.now.look_x, i.now.look_y, level)`, `eye.ray()` for aiming |
 | `trail.blood` | Footprints and wheel tracks | `kit.Trail`, `kit.trail(64, 720)`, `tracks.coat(tag, steps)`, `tracks.stamp(at, way, tag, left)`, `tracks.step()`, `tracks.marks()`, `tracks.seen_by(eyes, at, yaw, level)` |
@@ -55,6 +58,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
 | `sound.blood`, `tone.blood` | Play a sound once or hold a loop. Release it by leaving it out for a step, even while the sound device sleeps. | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
+| `mix_scene.blood` | Fade the four mix channels together | `kit.mix_fade(CALM)`, `g.mix.go(FIGHT, 45)`, `g.mix.step(mut s)` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
@@ -66,9 +70,13 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ballistics.blood` | Flight and zoom | `kit.Projectile`, `kit.projectile(at, velocity, radius)`, `shot.step`, `shot.step_on`, `shot.seen`, `kit.Scope`, `kit.scope(hip_lens, zoom_lens)`, `sight.step` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `press.blood` | Tell a tap from a hold or a pull | `kit.press()`, `g.press.step(i, USE, i.now.look_x, paused)` gives `kit.PressEvent` values in order |
+| `key_repeat.blood` | Hold a key to go on through a list | `kit.key_repeat()`, `let across = g.side.step(i.axis(LEFT, RIGHT).to_i32())` then `g.bag.step_cursor(6, across, 0)`. One `KeyRepeat` for across and one for down. |
+| `latch.blood` | Hold a key or tap it | `kit.latch(false)`, `g.aim.step(i, AIM)`, `g.aim.is_on()`, `g.aim.clear()`, `g.aim.toggle` |
 | `prompt.blood` | Ordered action sequences and timed press or mash-or-hold prompts | `kit.combo([UP, DOWN], 30)`, `kit.press_prompt(USE, 90, false)`, `kit.struggle(USE, 180, 0.14, 0.25, true)`, `combo.step(i)`, `grab.step(i)`, `grab.time_left()` |
+| `together.blood` | Two actions at once as one command | `kit.together([BLOCK, STRIKE])`, `if throw.pressed(i) { g.throw_now() } else if i.pressed(BLOCK) { g.block() }` |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `timer.blood` | Count down, pause and repeat | `kit.timer(kit.steps_of(3.0))`, `t.step()`, `t.restart()`, `t.stop()`, `t.running()`, `t.part()`. One number: a door, a fuse, a shot. `Statuses` for effects on somebody, `Cues` for a scene. |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
 | `save.blood` | What is there again at the next visit | `s.count("level", 3)`, `s.count("level", 1, 9) ?? 1` |
@@ -77,6 +85,17 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
 Each file begins with a short example.
+
+A `kit.Pose` is only a place and a turn. Size stays on each thing. Write a table once, then stand it twice, a quarter turn apart:
+
+```blood
+fn table(mut p: kit.Picture, here: kit.Pose) {
+    p.add(kit.Thing { shape: .Box, at: here.point(kit.vec3(0.0, 0.75, 0.0)), size: kit.vec3(1.6, 0.06, 0.8), turn: here.turn })
+    p.lamp(here.point(kit.vec3(0.5, 1.2, 0.0)), kit.rgb(0xFFD9A0), 4.0, 1.0)
+}
+table(mut p, kit.pose(kit.vec3(-2.0, 0.0, -4.0), kit.Turn {}))
+table(mut p, kit.pose(kit.vec3(2.0, 0.0, -4.0), kit.turn_about(kit.UP, kit.degrees(90.0))))
+```
 
 ## Sight in the dark
 
@@ -710,6 +729,20 @@ Open **Controls** in the bottom right corner with a click, Tab and Enter, or Sel
 
 Keep one `kit.Press` per action. Start it with `kit.press()`. In each step read `g.press.step(i, USE, i.now.look_x, paused)` in order. A quick release gives `.Tap`. After `after` steps down (14 by default) or a pull of `slack` radians (0.0088 by default) it gives `.Hold`, then `.Pull(much)` for signed travel, even in the same step. Pass the pull only for something that can be pulled, otherwise zero. Where the mouse also turns the view, pass zero travel until `.Hold` or raise `slack`. With `slack` at zero or less any motion counts. With `after` at zero the first step gives `.Hold`. In a game with a visible pointer `look_x` stays zero: there pass how far `i.now.point_x` moved since the last step, and set `slack` in the same measure. Leave out the last two arguments for a key alone. Pass `true` when pausing. A pause or a bad number cancels a tap and gives `.LetGo` once if already holding, as a release would.
 
+### Hold or tap
+
+Keep one `kit.Latch` per action. `kit.latch(false)` is on while the key is held. `kit.latch(true)` changes on each tap. The game's options set `g.aim.toggle` at any time. In each step, `g.aim.step(i, AIM)` is true while it is on. Save the choice (`s.flag("aim.toggle", g.aim.toggle)`), not what is on. `g.aim.clear()` turns it off until the key is pressed anew.
+
+```blood
+let aims = g.aim.step(i, AIM)
+g.eye.lens = if aims { 30.0 } else { 60.0 }
+```
+
+```blood
+let crouched = g.crouch.step(i, CROUCH)
+g.stance.step(mut g.hero, if crouched { kit.Posture.Crouch } else { kit.Posture.Stand }, g.level)
+```
+
 ### A press just before an action is ready
 
 Keep `dash: kit.EarlyPress = kit.EarlyPress {}` in the game. Call it once each step, even while waiting.
@@ -734,6 +767,18 @@ match g.grab.step(i) {
     .Active => {}
 }
 ```
+
+### Two keys at once
+
+Block and strike together for a throw. Ask for the pair first, so a lone block still works.
+
+```blood
+let throw = kit.together([BLOCK, STRIKE])
+if throw.pressed(i) { g.throw_now() }
+else if i.pressed(BLOCK) { g.block() }
+```
+
+`pressed` is the step in which the last of them goes down. Nobody hits two keys in the same 1/60 s. An empty list or an action from 32 on never fires.
 
 ## Radar and hits
 
@@ -906,7 +951,15 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 - The whole of it in one file, with a motor, a pan, a bowl and a band: `live-sound.blood` among the examples of the skill `orc-blood`.
 - **A signal in a crowd.** In `about`, give a one-shot sound priority with `.priority("bell", 2)`. At 24 voices, dialogue comes first, then higher priorities (0 to 255, default 0), then louder sounds. Priority counts only above 0.02 loudness after distance falloff. A tie goes to the newer sound. Loops take none of these places.
 - **Muffled sound.** In each step under water, call `s.muffle(.Sfx, 650.0)` and `s.muffle(.Ambient, 500.0)` to soften high sounds and keep speech clear. The cutoff is in Hz, from 200 to 20000. The last call per channel counts. Leave it out to open the channel again.
-- **Mixer channels, speech priority and ducking:** assign any sound in `about` with `.channel("music", .Music)`, `.channel("radio", .Dialogue)` or `.channel("rain", .Ambient)` (default `.Sfx`; works for kit sounds too, in any order). Set a channel's loudness in `step` with `s.mix(.Music, g.music)` (`0.0` to `1.0`): like `hold`, it applies to the step that calls it, and a step without one means `1.0`, so restarting a game leaves no channel turned down. Voices on `.Dialogue` are never cut off by other channels at the 24-voice cap, and while any `.Dialogue` voice is audible (`level * dialogue_mix > 0.02`), `music` and `ambient` smoothly step back and recover once speech ends, identically in live playback and `orc see --film --sound`.
+- **Mixer channels, speech priority and ducking:** assign any sound in `about` with `.channel("music", .Music)`, `.channel("radio", .Dialogue)` or `.channel("rain", .Ambient)` (default `.Sfx`; works for kit sounds too, in any order). Set a channel's loudness in `step` with `s.mix(.Music, g.music)` (`0.0` to `1.0`): like `hold`, it applies to the step that calls it, and a step without one means `1.0`, so restarting a game leaves no channel turned down. Named mixes fade together with `kit.MixFade`. Keep `mix: kit.mix_fade(CALM)` on the game, and in every step, also while paused:
+  ```blood
+  const CALM: kit.MixScene = kit.MixScene { music: 0.4 }
+  const FIGHT: kit.MixScene = kit.MixScene { ambient: 0.2 }
+  const PAUSED: kit.MixScene = kit.MixScene { sfx: 0.0, dialogue: 0.0, ambient: 0.0 }
+  let _ = g.mix.go(if g.paused { PAUSED } else if g.fight { FIGHT } else { CALM }, 45)
+  g.mix.step(mut s)
+  ```
+  A change halfway goes on from what one hears, without a jump. A step without `g.mix.step` leaves every channel at 1, as a step without `s.mix` does. `s.mix` after `g.mix.step` is the call that counts. Voices on `.Dialogue` are never cut off by other channels at the 24-voice cap, and while any `.Dialogue` voice is audible (`level * dialogue_mix > 0.02`), `music` and `ambient` smoothly step back and recover once speech ends, identically in live playback and `orc see --film --sound`.
 - The host sees to the rest: in the built-in browser runner, sound begins with the first key or click, is asked to be heard on an iPhone also with its switch on silent (never tried on a real one), a hidden page is silent, and M mutes once the game has asked for a sound, unless it uses M itself. For a critical cue that must not be dropped if it decodes late (such as spoken dialogue from a file), add `.preload("radio")` in `about`: the host loads and reads it behind the loading page. Keep preloaded sounds few so first load stays fast. On a live page, `window.orcSound.stats()` counts requested, started, late-dropped and unavailable cues.
 - **You can't hear it, so measure it:** `orc sound` lists every sound with its length, loudness and tones and finds faults, `orc sound hit` also draws it, and `orc check` makes them all once. In a play: `expect sound.hit >= 1`.
 
