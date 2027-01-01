@@ -14,8 +14,9 @@ import { APART, interrupt } from './windows.mjs';
 const REPO = path.join(import.meta.dirname, '../..'), ORC = path.join(REPO, 'cli/orc.mjs'), IT = path.join(REPO, 'skills/orc-blood/examples/talking-person'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-typing-')), mine = path.join(at, 'voices'), game = path.join(at, 'ferry');
 const running = new Set();
 after(async () => { try { await shut(); } finally { for (const c of running) c.kill('SIGKILL'); throwAway(at); } });
-/** Drawn without a card on a full computer a page may run far slower than the clock, so all of these have patience. */
-const until = async (what, long = 25000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 60); }); } return false; };
+/** Drawn without a card on a full computer a page runs far slower than the clock: it plays 6 steps at most for each picture, and one answer took 30 s there. So all of
+ *  these have the same long patience. Each waits for a yes and goes on at once when it comes, so a green run takes no longer. */
+const until = async (what, long = 120000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 60); }); } return false; };
 
 // One game under `orc open` for all of them, and each has a page of its own: so each can run alone.
 const seen = [];
@@ -60,7 +61,8 @@ async function visit(more, before = async () => {}) {
   const page = await browser.newPage(more), field = page.locator('#hands input');
   await before(page);
   await page.goto(`${first.url}?level=low`);
-  assert.ok(await until(async () => await field.count() && !await page.locator('#loading').count()), `the line is there: ${told}`);
+  // a full computer takes long to begin a page, and that is no fault of the line's: it goes on at once when the line is there
+  assert.ok(await until(async () => await field.count() && !await page.locator('#loading').count()), `the line didn't come. The page says: ${JSON.stringify((await page.locator('body').innerText().catch((e) => e.message)).trim().slice(0, 300))} ${told}`);
   return { page, field, say: async (what) => { await page.keyboard.type(what); await page.keyboard.press('Enter'); } };
 }
 const COMPUTER = { viewport: { width: 480, height: 300 } };

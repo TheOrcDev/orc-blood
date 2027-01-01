@@ -19,17 +19,39 @@ test "each place of the shader that harm changes is there exactly once" {
 }
 /// Its own numbers, of shaders, groups and pipelines.
 priv fn is_of_harm(id: u32) -> bool { let n = id % OWN_LIGHT ; n >= HARM_SHADERS && n < HARM_PIPELINES + 4 }
-priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884 138>136 145>143 152>150 159>157\n") }
-test "a game that doesn't say `harms` has nothing of it, and hears what to write when a thing is harmed" {
+priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884 138>136 145>143 152>150 159>157 190>188 197>195\n") }
+/// A game without the word.
+struct Unharmed {}
+impl kit.Game for Unharmed {
+    fn about() -> kit.About { kit.about("unharmed") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Unharmed {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {}
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+test "a game that doesn't say `harms` has nothing of it, whatever its picture shows" {
     for level in 0..3u32 {
         let p = Painter.new(level)
         p.prepare([])
         assert p.harm_room.text.is_empty() && times(p.out.bytes(), "harmed_by") == 0
         for _ in 0..3 { for c in painted(mut p, a_picture(), 640, 360) { assert !(c.code < OP_PASS && is_of_harm(c.words[0])) } }
-        assert p.wrong.is_empty()
         for c in painted(mut p, both_boxes(), 640, 360) { assert !(c.code < OP_PASS && is_of_harm(c.words[0])) }
-        assert p.wrong.contains("fn harms() -> bool { true }")
+        assert p.wrong.is_empty()
     }
+    // it is the game that is asked: also with everything there, in both lights and with a wet floor
+    let (p, nobody) = (ready_for_harm(1), Nobody {})
+    let q = both_boxes()
+    q.wet = .Some(kit.Wet { level: -1.0, much: 0.5 })
+    for painted_light in [false, false, true, true] {
+        q.painted_light = painted_light
+        p.out.clear()
+        paint_game<Unharmed, Nobody>(mut p, mut nobody, q, 640, 360)
+        for c in read(p.out.bytes()) { assert !((c.code < OP_PASS || c.code == OP_USE_PIPELINE) && is_of_harm(c.words[0])) }
+    }
+    assert p.harm_room.made == 0 && p.wrong.is_empty()
 }
 test "one that says it draws its first picture first, and has the shaders made beside the second" {
     let p = ready_for_harm(1)
@@ -144,7 +166,7 @@ test "harmed things are lit like the rest of the picture, in painted light too" 
 }
 test "its row stands above its roughness, and the first row is empty" {
     let b = std.bytes.Bytes.new()
-    assert thing_bytes_with(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, rough: 0.25 }, kit.Vec3 {}, 3) && float(b.view_of(), 16) == 6.25
+    assert thing_bytes_with(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, rough: 0.25 }, kit.Vec3 {}, 3, 0.0) && float(b.view_of(), 16) == 6.25
     let p = ready_for_harm(0)
     let rows = of_id(painted(mut p, both_boxes(), 640, 360), HARMS)
     assert p.harm_room.count == 2 && !rows.is_empty()
@@ -155,7 +177,7 @@ test "its row stands above its roughness, and the first row is empty" {
 test "the row takes no bit of the two packed numbers, which are full" {
     let t = kit.Thing { shape: .Box, at: kit.vec3(1.0, 2.0, 3.0), rough: 0.25, seed: 1023, stuff: .Wood, sway: 0.5, shaded: false, opens: true }
     let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
-    assert thing_bytes(mut a, t, kit.Vec3 {}) && thing_bytes_with(mut b, t, kit.Vec3 {}, MOST_HARMED - 1)
+    assert thing_bytes(mut a, t, kit.Vec3 {}) && thing_bytes_with(mut b, t, kit.Vec3 {}, MOST_HARMED - 1, 0.0)
     for i in 0..20u64 { assert i == 16 || word(a.view_of(), i) == word(b.view_of(), i) }
     // and the largest row still leaves the roughness as fine as the eye sees it
     assert (float(b.view_of(), 16) - ((MOST_HARMED - 1) * 2).to_f32() - 0.25).abs() < 0.001
@@ -189,11 +211,25 @@ test "a harm that is no number is told and does no harm" {
     let _ = painted(mut p, q, 640, 360)
     assert p.wrong.contains("harm of thing number 0")
 }
+test "a fire that has reached nothing yet has a reach below 0, and one of 0 is everywhere" {
+    for (reach, row) in [(-0.4f32, -0.4f32), (0.0, 0.0), (0.01, 0.01), (-7.0, -1.0)] {
+        let b = std.bytes.Bytes.new()
+        assert harm_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: kit.Harm { burnt: 1.0, reach } }, 0) && float(b.view_of(), 7) == row
+    }
+    assert kit.Harm {}.reach == 0.0
+    // only 0 itself leaves out how far a place is from the fire
+    assert HARM_WGSL.contains("if (w.start.w != 0.0) {") && HARM_WGSL.contains("far = length(way) / max(w.start.w, 0.0001);")
+}
+test "a word within another word is no material" {
+    for wood in ["hawthorn_wood", "furniture_wood", "Record_Wood", "europe_wood", "claymore_wood", "strawberry_wood"] { assert harm_stuff(wood) == kit.Stuff.Wood.code() }
+    for hide in ["OxHide.002", "ox-hide", "hides", "bear skin", "Ropes3", "cowhide_strap", "rawhide", "oxhide", "Sheepskins", "buckskin"] { assert harm_stuff(hide) == kit.Stuff.Cloth.code() }
+    for tusk in ["TuskLeft", "tusks", "whale_bone", "whalebone", "jawbone", "mammothtusk"] { assert harm_stuff(tusk) == TUSK }
+}
 test "a material's name says how it burns" {
     assert harm_stuff("Larch_Wood") == 4 && harm_stuff("iron.002") == 5 && harm_stuff("hide") == 11 && harm_stuff("tusk") == TUSK && harm_stuff("Material") == 0
     assert harm_stuff("cord") == 11 && harm_stuff("reed") == 13 && harm_stuff("clay") == 1 && harm_stuff("granite_stone") == 1
 }
-test "thousands of harmed things stay within their rows" {
+test "thousands of harmed things stay within their rows, and the game goes on" {
     let p = ready_for_harm(0)
     let q = kit.Picture.new() ; q.camera = from_afar()
     for i in 0..5000u64 { q.add(harmed_box(kit.vec3(0.0, 0.0, i.to_f32() * -0.01))) }
@@ -205,6 +241,7 @@ test "what a model has without pictures is still what its names say, when they a
     for i in 0..m.materials.len() { m.materials[i].name = "hide.00$i" }
     assert harm_plain(m) == 11
     let p = ready_for_harm(0)
+    p.harm_names(m)
     p.model(0, m)
     assert p.stuffs[p.models[0][0].to_u64()] == 11
     let two = paint([1.0, 1.0, 1.0], 0.5, 1.0, [0.0, 0.0, 0.0])

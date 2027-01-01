@@ -103,3 +103,29 @@ test "struggle decays while idle, times out, and treats NaN or negative rates as
     bad.kind = PromptKind.Struggle { action: 0, gain: std.f32.INFINITY, decay_per_sec: std.f32.NAN, hold_ok: true, hold_rate: -0.5 }
     assert bad.step(held(0)) == PromptState.Active && bad.progress == 0.0
 }
+
+priv fn presses(mut c: Combo, all: [u32]) -> Vec<bool> { [c.step(Input { now: Moves { held: a } }) for a in all] }
+
+test "combo: the last presses count, also behind a false start" {
+    // up up down down left right, as in the guide, with one press of up too many
+    let secret = combo([0u32, 0, 1, 1, 2, 3], 30)
+    assert presses(mut secret, [1, 1, 1, 2, 2, 4, 8]) == [false, false, false, false, false, false, true]
+    let twice = combo([0u32, 0, 1], 30)
+    assert presses(mut twice, [1, 1, 1, 1, 2]) == [false, false, false, false, true]
+    let back = combo([0u32, 1, 0, 2], 30)
+    assert presses(mut back, [1, 2, 1, 2, 1, 4]) == [false, false, false, false, false, true]
+    // what has fired once is used up
+    let pair = combo([0u32, 0], 30)
+    assert presses(mut pair, [1, 1, 1, 1]) == [false, true, false, true]
+}
+
+test "combo: two actions pressed at once count as the one that is wanted" {
+    // a key that jumps and uses: bits 0 and 4
+    let shared = combo([0u32, 1, 0], 30)
+    assert presses(mut shared, [17, 2, 17]) == [false, false, true]
+    let both = combo([0u32, 4], 30)
+    assert presses(mut both, [17, 17]) == [false, true]
+    // without the one that is wanted it is a wrong press as before
+    let wrong = combo([0u32, 1], 30)
+    assert presses(mut wrong, [1, 48, 2, 1, 2]) == [false, false, false, false, true]
+}

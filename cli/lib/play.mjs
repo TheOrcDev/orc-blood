@@ -6,15 +6,17 @@ import { LEVELS, readPlay, steps as readSteps, writePlay } from '../web/play.js'
 import { inLine } from './line.mjs';
 import { build, findGame, newGame, short, sum } from './project.mjs';
 import { runPlay } from './run.mjs';
-import { options, stopped } from './say.mjs';
+import { noLink, options, quoted, stopped } from './say.mjs';
+import { readSeed } from './seed.mjs';
 
 export const help = `orc play FILE... [--watch NAMES] [--every TIME] [--json]
-orc play --auto [--for TIME] [--seed N] [--level low|medium|high] [--scene NAME] [--write FILE]
+orc play --auto [--for TIME] [--seed N] [--seeds N,N,...] [--level low|medium|high] [--scene NAME] [--write FILE]
 orc play --forget FILE...
   Plays a written play and says whether every expect line came true. The same input gives the same result every time;
   orc plays it twice to be sure. A play that passed is kept: orc check plays it again from then on. --forget ends that.
   --watch score,ship.x   shows these numbers every second, or every --every steps
   --auto                 the game's own simple player plays until the game is won or lost, 5 minutes at most
+  --seeds 1,7,42         with --auto: each seed in turn, after one build; not with --seed, --write or --forget
   --scene NAME           with --auto: begin in one of the game's named scenes
   --write FILE           writes what it did as a play. Written again, it keeps the expect and wait lines that you put at its end
 What a play can say:
@@ -34,6 +36,31 @@ What a play can say:
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
 
+/** Whole numbers from 0 to 2^64-1, 1 to 16 of them, none twice. 007 is 7. */
+export function readSeeds(text) {
+  const parts = String(text).split(',');
+  if (parts.length === 1 && !parts[0].trim()) throw stopped('--seeds is empty', 'Write whole numbers with commas between them, for example: --seeds 1,7,42.');
+  if (parts.length > 16) throw stopped(`--seeds has ${parts.length} seeds, and 16 is the most`, 'Give at most 16, for example: --seeds 1,7,42.');
+  const seen = new Set(), out = [];
+  for (const raw of parts) {
+    const word = raw.trim();
+    if (!word) throw stopped('--seeds has an empty place', 'Write whole numbers with commas between them, for example: --seeds 1,7,42.');
+    const n = readSeed(word, '--seeds 1,7,42');
+    if (seen.has(n)) throw stopped(`${n} stands there twice`, 'Each seed only once. 007 is 7.');
+    seen.add(n);
+    out.push(n);
+  }
+  return out;
+}
+
+function lookAgain(seed, named) {
+  const bits = ['orc play --auto', '--seed', String(seed)];
+  if (named.for !== undefined) bits.push('--for', named.for);
+  if (named.level !== undefined) bits.push('--level', named.level);
+  if (named.scene !== undefined) bits.push('--scene', quoted(named.scene));
+  return bits.join(' ');
+}
+
 const keptFile = (game) => path.join(game, 'plays/kept.json');
 /** The plays that passed once: { 'plays/win.play': SHA-256 of what passed }. */
 export function kept(game) {
@@ -43,6 +70,7 @@ export function kept(game) {
   }
 }
 export function keep(game, list) {
+  noLink(game, keptFile(game));
   fs.mkdirSync(path.join(game, 'plays'), { recursive: true });
   fs.writeFileSync(keptFile(game), `${JSON.stringify(Object.fromEntries(Object.entries(list).sort(([a], [b]) => (a < b ? -1 : 1))), null, 2)}\n`);
 }
@@ -62,7 +90,14 @@ const table = (rows) => {
 };
 
 export async function play(argv) {
-  const { named, plain } = options(argv, { watch: true, every: true, auto: false, for: true, seed: true, level: true, scene: true, write: true, forget: false });
+  const { named, plain } = options(argv, { watch: true, every: true, auto: false, for: true, seed: true, seeds: true, level: true, scene: true, write: true, forget: false });
+  if (named.seeds !== undefined) {
+    if (named.seed !== undefined) throw stopped('--seeds does not go with --seed', 'Use --seed 7 for one, or --seeds 1,7,42 for many.');
+    if (named.forget) throw stopped('--seeds does not go with --forget', 'Forget a play separately with orc play --forget FILE.');
+    if (named.write !== undefined) throw stopped('--seeds does not go with --write', 'Write one play with --auto --seed N --write FILE.');
+    if (!named.auto) throw stopped('--seeds goes only with --auto', 'For example: orc play --auto --seeds 1,7,42');
+  }
+  const seeds = named.seeds !== undefined ? readSeeds(named.seeds) : null;
   const game = findGame();
   const time = (word, name) => readSteps(word) ?? (() => { throw stopped(`--${name} ${word} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })();
   if (named.forget) {
@@ -86,7 +121,11 @@ export async function play(argv) {
     if (!own) return bad;
     const { module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so nothing was played.'] };
-    if (named.auto) return byItself(game, module, { watch, every, most: named.for ? time(named.for, 'for') : 5 * 60 * STEPS, seed: BigInt(named.seed ?? 1), level: LEVELS[named.level ?? 'medium'], scene: named.scene ?? null, write: named.write, own });
+    if (named.auto) {
+      const most = named.for ? time(named.for, 'for') : 5 * 60 * STEPS, level = LEVELS[named.level ?? 'medium'], scene = named.scene ?? null;
+      if (seeds) return bySeeds(game, module, { watch, every, most, seeds, level, scene, named });
+      return byItself(game, module, { watch, every, most, seed: BigInt(named.seed ?? 1), level, scene, write: named.write, own });
+    }
     const all = [], lines = [], wrong = [], list = kept(game);
     for (const p of plays) {
       const bad = badLines(p);
@@ -133,19 +172,42 @@ function before(game, write) {
   return { own };
 }
 
-async function byItself(game, module, { watch, every, most, seed, level, scene, write, own }) {
+async function oneSeed(game, module, { watch, every, most, seed, level, scene }) {
   const r = await runPlay(game, module, { seed, level, scene, orders: [], wrong: [] }, { name: 'the game\'s own player', watch, every, auto: most, saves: !scene });
   const state = r.numbers?.state, problems = [...r.problems];
+  if (!problems.length && state !== 'won') problems.push({ what: `the game's own player ${state === 'lost' ? 'lost' : `had not won after ${clock(r.steps)}`}`, fix: 'Either the game can\'t be won, or its player isn\'t good enough. Look at the way with --watch, or give it longer with --for.' });
+  return { r, state, problems };
+}
+
+async function bySeeds(game, module, { watch, every, most, seeds, level, scene, named }) {
+  const rows = [], lines = [], problems = [];
+  for (const seed of seeds) {
+    const { r, state, problems: its } = await oneSeed(game, module, { watch, every, most, seed, level, scene });
+    const again = lookAgain(seed, named);
+    const tagged = its.map((p) => ({ ...p, where: p.where ? `seed ${seed}: ${p.where}` : `seed ${seed}` }));
+    const verdict = tagged.length ? 'fail' : r.verdict === 'void' ? 'void' : 'pass';
+    problems.push(...tagged);
+    lines.push(`${{ pass: 'ok', fail: 'WRONG', void: 'nothing' }[verdict].padEnd(9)}seed ${seed}: ${state ?? 'stopped'} after ${r.steps} steps (${clock(r.steps)})`);
+    if (watch.length) lines.push(...table(r.watched));
+    if (verdict !== 'pass') lines.push(`  Look at it: ${again}`);
+    rows.push({ seed: String(seed), verdict, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, problems: tagged, memory: r.memory, again, ...(r.look && { look: r.look }), ...(watch.length && { watched: r.watched }) });
+  }
+  lines.push(`${rows.filter((x) => x.verdict === 'pass').length} of ${rows.length} seeds won.`);
+  return { verdict: rows.some((x) => x.verdict === 'fail') ? 'fail' : rows.some((x) => x.verdict === 'void') ? 'void' : 'pass', problems, seeds: rows, lines };
+}
+
+async function byItself(game, module, { watch, every, most, seed, level, scene, write, own }) {
+  const { r, state, problems } = await oneSeed(game, module, { watch, every, most, seed, level, scene });
   const lines = [`${r.steps} steps (${clock(r.steps)}): ${state ?? 'stopped'}`, ...table(r.watched)];
   if (r.numbers) lines.push(`  at the end: ${Object.entries(r.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   if (r.look) lines.push(`LOOK   ${r.look}`);
-  if (!problems.length && state !== 'won') problems.push({ what: `the game's own player ${state === 'lost' ? 'lost' : `had not won after ${clock(r.steps)}`}`, fix: 'Either the game can\'t be won, or its player isn\'t good enough. Look at the way with --watch, or give it longer with --for.' });
   let written;
   if (write && r.numbers) {
     const text = writePlay(newGame(module, { seed, level, scene }), r.inputs, { seed, level, scene, title: TITLE, last: [`expect state = ${state}`, ...own] });
     // Written down in degrees and played again: only then it says what it says.
     const again = await runPlay(game, module, readPlay(text), { name: write });
     written = short(game, write);
+    noLink(game, path.resolve(write));
     fs.mkdirSync(path.dirname(path.resolve(write)), { recursive: true });
     fs.writeFileSync(path.resolve(write), text);
     lines.push(`Written to ${written}, ${r.inputs.length} steps.${own.length ? ` Your ${own.length === 1 ? 'line' : `${own.length} lines`} at its end stayed.` : ''}${state === 'won' ? '' : ` It wasn't won, so the play expects now: state = ${state}.`}`);

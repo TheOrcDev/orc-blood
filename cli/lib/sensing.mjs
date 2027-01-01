@@ -11,12 +11,13 @@ import { STEPS } from '../web/game.js';
 import { Player, readPlay } from '../web/play.js';
 import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader as filesOf } from './project.mjs';
-import { Reader, boxed, hidden, measures, picture, under } from './seen.mjs';
+import { inOneLine } from './say.mjs';
+import { Reader, boxed, hidden, measures, picture, rests } from './seen.mjs';
 
 /** So many points of the small picture a thing needs to get a name: 640 of one of 1280 x 720. What is smaller nobody knows by its look. */
 export const KNOWN = 40;
 /** The last line of every answer, so that nobody takes silence for "all is well". */
-export const UNKNOWN = 'Not known from here: colour, light, surfaces, movement, whether it is too dark to see, whether it looks right. For these: orc see.';
+export const UNKNOWN = 'Not known from here: colour, light, surfaces, movement, whether it is too dark to see, what a narrower screen than 16:9 leaves out at the sides, whether it looks right. For these: orc see.';
 const deg = (r) => r * 180 / Math.PI, wrap = (d) => ((d + 540) % 360) - 180, r1 = (x) => Number(x.toFixed(1)), r3 = (x) => Number(x.toFixed(3));
 const heading = (v) => deg(Math.atan2(v[0], -v[2]));
 /** An order that could not be done: the reason, and what to do instead. */
@@ -28,8 +29,8 @@ export function screenOf(text) {
   return { words: all.filter((w) => !w.hands), field: all.find((w) => w.hands === 'field') ?? null };
 }
 
-/** birch_a_far.glb and birch_b.glb are both birch. */
-export const plainName = (n) => n.replace(/^.*\//, '').replace(/\.glb$/, '').replace(/_(far|near|low|high|lod\d)$/, '').replace(/(_[a-z]|_?\d+)$/, '').replaceAll('_', ' ') || n;
+/** birch_a_far.glb and birch_b.glb are both birch. A name that the game gave (`mesh.called`) stays whole: gate 1 is not gate 2. */
+export const plainName = (n) => !n.endsWith('.glb') ? n.replaceAll('_', ' ') : n.replace(/^.*\//, '').replace(/\.glb$/, '').replace(/_(far|near|low|high|lod\d)$/, '').replace(/(_[a-z]|_?\d+)$/, '').replaceAll('_', ' ') || n;
 const nameless = (n) => /^(shape|model) \d+$/.test(n) || ['box', 'ball', 'cylinder', 'plane'].includes(n);
 const NAMELESS = 'shapes without a name', called = (n) => (nameless(n) ? NAMELESS : plainName(n));
 
@@ -38,10 +39,13 @@ export class Session {
   constructor(game, module, play, beat = new Int32Array(1)) {
     this.files = filesOf(game);
     this.g = newGame(module, play);
+    this.aside = [0, 0];
     this.reader = new Reader();
     this.g.flush = (s) => this.reader.feed(s);
     this.beat = () => Atomics.add(beat, 0, 1);
     this.seen = new Map();      // what was in sight so far, by name and place
+    this.common = new Set();      // the models that something drew which is no secret
+    this.lone = new Map();      // for each secret and each model of it, whether nothing else had that model when it was drawn first
     this.looked = [];
     this.looks = new Set(play.looks);
     this.heard = [];
@@ -81,7 +85,9 @@ export class Session {
     const c = this.g.camera(), t = this.g.senses(), at = t.me ?? c.eye;
     // from the feet to the eyes. A camera that hangs above somebody isn't theirs, and without `me` only the eyes are known.
     const body = t.me ? [at[1], at[1] + Math.max(1, Math.min(2, c.eye[1] - at[1]))] : [c.eye[1] - 1.7, c.eye[1]];
-    return { at, eye: c.eye, body, way: heading(c.ahead), tilt: deg(Math.asin(Math.max(-1, Math.min(1, c.ahead[1])))) };
+    // `way`: where the picture looks, `on`: where one goes. They differ when what one looks at stands beside the middle (kit.camera_beside).
+    const on = heading(c.ahead), up = (a) => deg(Math.asin(Math.max(-1, Math.min(1, a[1]))));
+    return { at, eye: c.eye, body, way: wrap(on + this.aside[0]), on, tilt: up(c.ahead) + this.aside[1] };
   }
   /** What is before the camera now, as numbers. */
   async look() {
@@ -89,46 +95,73 @@ export class Session {
     this.beat();
     this.looked.push(g.steps);
     g.setInspect(true);
-    for (let n = 0; ; n++) { this.reader.feed(g.draw(640, 360, 1)); await this.settle(); if (!g.lacks() || n > 50) break; }
+    for (let n = 0; ; n++) { this.reader.feed(g.draw(640, 360, 1)); const held = g.lacks(); await this.settle(); if (!held || n > 50) break; }      // a picture that waited for a file is drawn again
     const scene = g.inspect(), actors = (scene?.actors ?? []).filter((a) => a.seen), of = new Map();
     g.setInspect(false);
-    for (const it of g.drawStats()?.items ?? []) for (const b of it.buffers) of.set(b, it.name);
-    const camera = g.camera(), told = this.told(true), me = this.me(), nameOf = (b) => of.get(b) ?? 'something';
+    for (const it of g.drawStats()?.items ?? []) for (const b of it.buffers) of.set(b, inOneLine(it.name));
+    // the drawing's own camera: `orc_camera` gives the one from before it was turned aside
+    const plainly = g.camera(), camera = scene?.camera ?? plainly, tilt = (c) => deg(Math.asin(Math.max(-1, Math.min(1, c.ahead[1]))));
+    this.aside = [wrap(heading(camera.ahead) - heading(plainly.ahead)), tilt(camera) - tilt(plainly)];
+    const told = this.told(true), me = this.me(), nameOf = (b) => of.get(b) ?? 'something';
     const pic = picture(this.reader, camera, nameOf, { boxes: actors.map((a) => boxed(a.file, a.bounds, camera.eye)).filter(Boolean) });
     this.beat();
-    const groups = [];
+    // the things that have a body: a shape within their reach, half as high as they are. What lies round such a one is something else, such as grass
+    const bodies = new Set(), roomOf = (t) => { const { lo, hi } = t.room ??= measures(this.reader, t, [0, 0, 0]); return [lo, hi].map((c) => c.map((x, i) => x + camera.eye[i])); };
+    for (const t of pic.things) if (nameless(t.name)) for (const s of told) if (!bodies.has(s)) { const [lo, hi] = roomOf(t); if (hi[1] - lo[1] >= s.high / 2 && (lo[1] + hi[1]) / 2 <= s.at[1] + s.high && belongs(lo, hi, s, true)) bodies.add(s); }
+    const groups = [], owned = [];
     for (const t of pic.things) {
       // the thing that says it is this one: near enough for a shape without a name, and at the very same place for a model of its own
       const plain = nameless(t.name), away = (s) => Math.hypot(t.at[0] - s.at[0], t.at[2] - s.at[2]);
-      let own = told.filter((s) => away(s) < (plain ? Math.max(0.6, s.high) : 0.4) && t.at[1] > s.at[1] - 0.5 && t.at[1] < s.at[1] + s.high + 0.5).sort((a, b) => away(a) - away(b))[0];
+      const box = () => roomOf(t);
+      let own = told.filter((s) => (plain ? belongs(...box(), s, bodies.has(s)) : away(s) < 0.4 && t.at[1] > s.at[1] - 0.5 && t.at[1] < s.at[1] + s.high + 0.5)).sort((a, b) => away(a) - away(b));
+      // of two that say the same place, such as a key and the cup over it, the one that is as high as this
+      if (own.length > 1 && away(own[1]) - away(own[0]) < 0.05) { const [lo, hi] = box(), odd = (s) => Math.abs(hi[1] - lo[1] - s.high); own = own.filter((s) => away(s) - away(own[0]) < 0.05).sort((a, b) => odd(a) - odd(b)); }
+      own = own[0];
       // a door's leaf has its origin at the hinge, and its place is its middle: then its box says it, if it is as high. A house round a key isn't the key
       if (!own && !plain) own = told.find((s) => {
         if (away(s) > 3) return false;
-        const { lo, hi } = t.room ??= measures(this.reader, t, [0, 0, 0]), mid = (i) => (lo[i] + hi[i]) / 2 + camera.eye[i];
-        return Math.hypot(mid(0) - s.at[0], mid(2) - s.at[2]) < 0.4 && Math.abs(lo[1] + camera.eye[1] - s.at[1]) < 0.5 && hi[1] - lo[1] < s.high * 1.5 + 0.3;
+        const [lo, hi] = box(), mid = (i) => (lo[i] + hi[i]) / 2;
+        return Math.hypot(mid(0) - s.at[0], mid(2) - s.at[2]) < 0.4 && Math.abs(lo[1] - s.at[1]) < 0.5 && hi[1] - lo[1] < s.high * 1.5 + 0.3;
       });
-      if (plain && own?.secret) own = undefined;      // a shape like any other: that it is more than that would be told already
-      // a file may be called mimic_chest.glb: what the player isn't to know gets no name here
-      const name = own ? own.secret ? 'something' : own.name : plain ? t.name : plainName(t.name);
+      if (!plain && !own?.secret) this.common.add(t.name);
+      owned.push([t, plain, own]);
+    }
+    // only now, for a secret may be drawn before the others of its file
+    for (let [t, plain, own] of owned) {
+      // A secret is what it looks like: a shape like any other, or a model like the others of its file. Has nothing else that file, its name may tell
+      // the secret (mimic_chest.glb), and then it is a shape without a name. That is settled when it is drawn first: a name that changed would tell, too.
+      const which = !plain && own?.secret ? `${own.name}\n${t.name}` : null;      // it may have several models, and only one of them like others
+      if (which && !this.lone.has(which)) this.lone.set(which, !this.common.has(t.name));
+      const lone = !!which && this.lone.get(which);
+      if (own?.secret && !lone) own = undefined;
+      const name = lone ? 'model' : own ? own.name : plain ? t.name : plainName(t.name);
       let group = own && groups.find((x) => x.own === own);
-      if (!group) groups.push(group = { name, own: own ?? null, told: own && !own.secret ? own : null, file: t.name, at: own?.at ?? t.at, parts: [], ks: new Set(), points: 0, box: null, plain: plain && !own, unsure: false });
+      if (!group) groups.push(group = { name, own: own ?? null, told: own && !own.secret ? own : null, file: t.name, at: own?.at ?? t.at, parts: [], ks: new Set(), points: 0, box: null, plain: (plain && !own) || lone, unsure: false });
       group.parts.push(...t.parts);
       group.ks.add(t.k);
       group.points += t.points;
       group.unsure ||= t.unsure;
       if (t.box) group.box = group.box ? [Math.min(group.box[0], t.box[0]), Math.min(group.box[1], t.box[1]), Math.max(group.box[2], t.box[2]), Math.max(group.box[3], t.box[3])] : t.box;
     }
-    for (const t of groups) Object.assign(t, bearing(me, t.at), { share: t.points / pic.who.length });
-    const named = groups.filter((t) => !t.plain), now = named.filter((t) => t.points >= KNOWN), fresh = [];
+    for (const t of groups) {
+      // a model whose origin lies outside of it is where one sees it
+      if (!t.own && !t.plain && t.points >= KNOWN) { const { lo, hi } = t.m = measures(this.reader, t, camera.eye); t.at = seat(t.at, lo, hi); }
+      Object.assign(t, bearing(me, t.at), { share: t.points / pic.who.length });
+    }
+    // a small thing counts, too, when the game says that one stands before it
+    const counts = (t) => t.points >= KNOWN || (t.points > 0 && !!t.told && (!!t.told.meant || t.told.can.some((c) => c.near)));
+    const named = groups.filter((t) => !t.plain), now = named.filter(counts), fresh = [];
+    const half = deg(Math.atan(Math.tan(camera.lens * Math.PI / 360) * 16 / 9)), sees = (at) => Math.abs(bearing(me, at).turn) < half, rest = now.filter((t) => !t.told);
     for (const t of now) {
       // a name that the game gave is there once, so what moves is known again
-      const key = t.told ? t.name : `${t.name} ${t.at.map((x) => Math.round(x)).join(' ')}`;
-      if (!this.seen.has(key)) fresh.push(t);
+      const key = t.told ? t.name : `${t.name} ${t.at.map((x) => Math.round(x)).join(' ')}`, was = t.told || this.seen.has(key) ? null : sameAs(this.seen, t, rest, this.last, g.steps, sees);
+      if (was) this.seen.delete(was); else if (!this.seen.has(key)) fresh.push(t);
       this.seen.set(key, { name: t.name, at: t.at, step: g.steps, told: !!t.told });
     }
+    this.last = g.steps;
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
-    return this.view = { pic, groups, now, small: named.filter((t) => t.points >= 4 && t.points < KNOWN).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: actors.length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
+    return this.view = { pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && !counts(t)).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: actors.length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
   }
   /** The whole game as it is now, to try something and take it back. */
   keep() {
@@ -158,21 +191,60 @@ const away = (me, t) => Math.hypot(t.at[0] - me.at[0], t.at[2] - me.at[2], Math.
 /** Whether a verb is in reach by measure. `near` is the game's own word, and says more: also that one looks at it, with nothing in between and no menu open. */
 const reaches = (me, t, can) => away(me, t) <= can.reach;
 const UNMEANT = 'in reach, but not looked at, something is in between, or a menu is open';
-const CORNER = { tl: 'top left', t: 'top', tr: 'top right', l: 'left', c: 'middle', r: 'right', bl: 'bottom left', b: 'bottom', br: 'bottom right' };
+/** Where a model is: at its origin, or in the middle of its foot when that lies outside of it, as with a wall built round the middle of a yard. */
+export function seat(at, lo, hi) {
+  return Math.hypot(...[0, 2].map((i) => Math.max(lo[i] - at[i], at[i] - hi[i], 0))) > 0.5 ? [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2] : at;
+}
+/** Whether a shape without a name, from its lowest to its highest corner, is part of a thing that says it stands here: it lies about the thing's place, or
+ *  round it and isn't much larger. A wall beside a door isn't the door. */
+export function belongs(lo, hi, s, body = false) {
+  const r = Math.max(0.6, 0.35 * s.high + 0.3), mid = (lo[1] + hi[1]) / 2, flat = (test) => test(0) && test(2);
+  if (mid < s.at[1] - 0.5 || mid > s.at[1] + s.high + 0.5 || hi[1] - lo[1] > s.high * 1.5 + 0.6) return false;
+  // moss and grass at its foot
+  if (hi[1] - lo[1] < 0.3 * s.high && hi[1] < s.at[1] + 0.3 * s.high && Math.max(hi[0] - lo[0], hi[2] - lo[2]) > 0.5) return false;
+  // what begins higher up on it may reach a little farther out, such as the open lid of a chest
+  const out = lo[1] > s.at[1] + 0.3 * s.high && lo[1] < s.at[1] + s.high ? Math.max(0.85, r) : r;
+  return flat((i) => lo[i] >= s.at[i] - out && hi[i] <= s.at[i] + out) || !body && flat((i) => lo[i] <= s.at[i] && hi[i] >= s.at[i] && hi[i] - lo[i] <= 3 * r);
+}
+/** Under which key of `seen` this one was at the look before, when it says nothing of itself and has moved since: one of its name that was in sight then,
+ *  no farther off than it can have gone, and whose place is in view now and empty. Null when it is a new one. */
+export function sameAs(seen, t, now, last, step, sees) {
+  const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]), far = 0.8 + 4 * (step - last) / STEPS;
+  let best = null;
+  for (const [key, o] of seen) {
+    const d = flat(o.at, t.at);
+    if (o.told || o.name !== t.name || o.step !== last || d > far || (best && best.d <= d)) continue;
+    if (now.some((x) => x !== t && x.name === o.name && flat(x.at, o.at) < 0.8)) continue;
+    if (d < 0.8 || sees(o.at)) best = { key, d };
+  }
+  return best?.key ?? null;
+}
+const NINTHS = [['top left', 'top', 'top right'], ['left', 'middle', 'right'], ['bottom left', 'bottom', 'bottom right']];
 const ANCHOR = { tl: [0, 0], t: [0.5, 0], tr: [1, 0], l: [0, 0.5], c: [0.5, 0.5], r: [1, 0.5], bl: [0, 1], b: [0.5, 1], br: [1, 1] };
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+/** In which ninth of the picture the middle of a text lies. Its corner only says from where it is measured. Letters are 0.55 of their size wide, about. */
+export function lies(w, wide = 1600 / 9) {
+  const [ax, ay] = ANCHOR[w.corner], long = w.size * 0.55 * [...w.says.trim()].length;
+  const x = ax === 1 ? wide - w.x - long / 2 : ax ? wide / 2 + w.x : w.x + long / 2, y = ay === 1 ? 100 - w.y - w.size / 2 : ay ? 50 + w.y : w.y + w.size / 2;
+  const ninth = (v) => Math.max(0, Math.min(2, Math.floor(v * 3)));
+  return NINTHS[ninth(y / 100)][ninth(x / wide)];
+}
 /** The boxes of the words that hide what is behind them, in points of the picture of names. */
 const panels = (words, pic) => words.filter((w) => w.w && w.h && w.colour && parseInt(w.colour.slice(7, 9) || 'ff', 16) > 100 && w.w * w.h > 60).map((w) => {
   const u = pic.high / 100, [ax, ay] = ANCHOR[w.corner];
   const x = ax === 1 ? pic.wide - (w.x + w.w) * u : ax ? pic.wide / 2 + (w.x - w.w / 2) * u : w.x * u, y = ay === 1 ? pic.high - (w.y + w.h) * u : ay ? pic.high / 2 + (w.y - w.h / 2) * u : w.y * u;
   return [x, y, x + w.w * u, y + w.h * u];
 });
+/** What a thing of the picture is called for the player: a secret has no name. */
+export function calledHere(s, k) { const g = s.view.groups.find((x) => x.ks.has(k)); return !g ? NAMELESS : g.own && !g.told ? NAMELESS : g.told ? g.name : called(g.file); }
+/** What hides something, by those names: [name, points], most first. */
+const hiders = (s, h) => { const by = new Map(); for (const [k, n] of h.by) { const name = calledHere(s, k); by.set(name, (by.get(name) ?? 0) + n); } return [...by].sort((a, b) => b[1] - a[1]); };
 /** How far its lowest corner is over what lies below it. */
 function foot(s, g) {
   const { pic } = s.view, m = g.m ??= measures(s.reader, g, pic.camera.eye);
-  const at = g.at[0] > m.lo[0] && g.at[0] < m.hi[0] && g.at[2] > m.lo[2] && g.at[2] < m.hi[2] ? g.at : [(m.lo[0] + m.hi[0]) / 2, 0, (m.lo[2] + m.hi[2]) / 2];
-  const low = under(s.reader, { ...pic, things: pic.things.filter((t) => !g.ks.has(t.k)) }, [at[0], m.lo[1] + 0.3 * (m.hi[1] - m.lo[1]), at[2]], null);
-  return { m, gap: low ? m.lo[1] - low.y : null, low: low ? called(low.name) : null, sure: !g.unsure && !low?.unsure };
+  // what stands before or below something is called as it is by itself, and so no secret is told by the way
+  const low = g.low ??= [rests(s.reader, pic, g, pic.things.filter((t) => !g.ks.has(t.k)))];
+  return { m, gap: low[0]?.gap ?? null, low: low[0] ? calledHere(s, low[0].k) : null, sure: !g.unsure && !low[0]?.unsure };
 }
 /** What one can do with a thing, as data and in words. */
 const verbs = (s, t, me) => t.can.map((c) => ({ verb: c.verb, action: s.g.about.actions[c.action].name, reach: c.reach, inReach: reaches(me, t, c), ...(c.near !== undefined && { near: c.near }), ...(c.lacks && { lacks: c.lacks }) }));
@@ -182,7 +254,7 @@ const doable = (all) => all.map((c) => `${c.verb}: ${c.lacks ? `needs ${c.lacks}
 function behind(s, g) {
   const h = hidden(s.reader, s.view.pic, g);
   if (!(h.share > 0.25 && h.whole > 20)) return { h, hidden: 0, behind: [], sure: true };
-  return { h, hidden: r3(h.share), behind: [...new Set(h.by.map(([n, k]) => [called(n), k]).filter(([, k]) => k > h.whole * 0.05).map(([n]) => n))].slice(0, 2), sure: !h.unsure && !g.unsure && !h.by.some(([n]) => nameless(n)) };
+  return { h, hidden: r3(h.share), behind: hiders(s, h).filter(([, n]) => n > h.whole * 0.05).map(([n]) => n).slice(0, 2), sure: !h.unsure && !g.unsure && !hiders(s, h).some(([n]) => n === NAMELESS) };
 }
 
 /** Under this a white wall is nearly black. */
@@ -203,16 +275,19 @@ export function darkness(look, lamps, things) {
 }
 
 /** What the player has before them after the last look: every statement as data. The text says the same (`inWords`). */
-function gather(s, near) {
+export function gather(s, near) {
   const v = s.view, { pic, now, me } = v, over = panels(v.words, pic), by = new Map(), known = s.reader.known;
-  for (const g of now) by.set(g.name, [...by.get(g.name) ?? [], g]);
-  const rows = [...by].map(([name, all]) => { all.sort((a, b) => a.far - b.far); return { name, all, first: all[0] }; });
+  // a door that says what it is, and a mere picture of one called door.glb, are two
+  for (const g of now) { const key = `${g.told ? 1 : 0}${g.name}`; by.set(key, [...by.get(key) ?? [], g]); }
+  const rows = [...by].map(([key, all]) => { const name = key.slice(1); all.sort((a, b) => a.far - b.far); return { name, all, first: all[0] }; });
   // what one can do something with first, then by nearness
   rows.sort((a, b) => !!b.first.told - !!a.first.told || a.first.far - b.first.far);
   const inSight = rows.map(({ name, all, first }) => {
     const b = behind(s, first), t = first.told, box = b.h.box;
-    let covered = 0;
-    if (first.box) for (const [x0, y0, x1, y1] of over) { const [l, u, r, d] = first.box; covered = Math.max(covered, Math.max(0, Math.min(r, x1) - Math.max(l, x0)) * Math.max(0, Math.min(d, y1) - Math.max(u, y0)) / Math.max(1, (r - l) * (d - u))); }
+    // its own points under any of the panels
+    let under = 0;
+    if (first.box && over.length) for (let y = first.box[1]; y <= first.box[3]; y++) for (let x = first.box[0]; x <= first.box[2]; x++) if (first.ks.has(pic.who[y * pic.wide + x]) && over.some(([x0, y0, x1, y1]) => x + 0.5 >= x0 && x + 0.5 < x1 && y + 0.5 >= y0 && y + 0.5 < y1)) under += 1;
+    const covered = under / Math.max(1, first.points);
     return {
       name, many: all.length, at: first.at.map(r1), ...placed(first), share: r3(all.reduce((n, g) => n + g.share, 0) * 10) / 10, shareSure: !all.some((g) => g.unsure),
       hidden: b.hidden, behind: b.behind, hiddenSure: b.sure,
@@ -232,7 +307,7 @@ function gather(s, near) {
   for (const o of s.seen.values()) {
     if (o.step === v.step || now.some((g) => g.name === o.name && Math.hypot(g.at[0] - o.at[0], g.at[2] - o.at[2]) < 1.5)) continue;
     const g = { name: o.name, at: o.at, told: o.told, ...bearing(me, o.at) };
-    if ((g.told || !by.has(o.name)) && !(last.get(o.name)?.far <= g.far)) last.set(o.name, g);
+    if ((g.told || !(by.has(`0${o.name}`) || by.has(`1${o.name}`))) && !(last.get(o.name)?.far <= g.far)) last.set(o.name, g);
   }
   const before = [...last.values()].sort((a, b) => !!b.told - !!a.told || a.far - b.far).map((o) => {
     // Hidden by leaves alone it may well be in sight. Only of what is known already: anything else would tell what stands behind them.
@@ -248,11 +323,12 @@ function gather(s, near) {
   if (dark) notSure.push(dark);
   if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
   const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
+  if (!v.exact) notSure.push('directions, should the picture look past the middle: this game has no orc_inspect');
   if (glass || own || s.reader.laid.size) notSure.push(`what isn't in this text at all: ${[glass && 'glass', ...s.reader.laid, own && `a crowd or something else with a painter of its own (${own})`].filter(Boolean).join(', ')}`);
   return {
-    game: s.g.about.name, step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
-    screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: w.says.trim(), where: CORNER[w.corner] })),
-    ...(v.field && { typing: { who: v.field.who, hint: v.field.says.trim() } }),
+    game: inOneLine(s.g.about.name), step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
+    screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: inOneLine(w.says.trim()), where: lies(w) })),
+    ...(v.field && { typing: { who: v.field.who, hint: inOneLine(v.field.says.trim()) } }),
     known, inSight, small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
     odd, before, heard: [...lately.values()], keys: s.g.about.actions.map((a) => a.name), mouse: s.g.about.mouse, notSure, unknown: UNKNOWN,
   };
@@ -299,7 +375,7 @@ function tellAll(s, near) {
   out.push(`Drawn within ${near} m, also behind something: name, where, its foot over what lies below it, its size, how much is hidden`);
   const drawn = close.map((g) => {
     const { m, gap, low, sure } = foot(s, g), h = hidden(s.reader, pic, g), size = m.hi.map((x, i) => r1(x - m.lo[i])), tall = m.hi[1] - m.lo[1];
-    return { name: g.told?.name ?? plainName(g.file), file: g.file, at: g.at.map(r1), ...placed(g), size, gap: gap === null ? null : r1(gap), over: low, sunk: gap < -0.6 * tall ? r3(-gap / tall) : 0, hidden: h.whole ? r3(h.share) : null, behind: h.by.slice(0, 2).map(([n]) => called(n)), sure: sure && !h.unsure };
+    return { name: g.told?.name ?? plainName(g.file), file: g.file, at: g.at.map(r1), ...placed(g), size, gap: gap === null ? null : r1(gap), over: low, sunk: gap < -0.6 * tall ? r3(-gap / tall) : 0, hidden: h.whole ? r3(h.share) : null, behind: hiders(s, h).slice(0, 2).map(([n]) => n), sure: sure && !h.unsure };
   });
   for (const d of drawn.slice(0, 60)) out.push(`  ${d.name.padEnd(18)} ${where(d).padEnd(30)} ${d.gap === null ? 'nothing below it' : d.gap > 0.12 ? `STANDS ${d.gap} m IN THE AIR over ${d.over}` : d.sunk ? `${percent(d.sunk)} sunk` : 'stands'}; ${d.size.join(' x ')} m; ${d.hidden === null ? 'not in the view' : d.hidden > 0.98 ? `hidden by ${d.behind.join(', ')}` : d.hidden > 0.25 ? `${percent(d.hidden)} hidden` : 'open'}${d.sure ? '' : ' (not sure)'}`);
   if (drawn.length > 60) out.push(`  and ${drawn.length - 60} more: --near with fewer metres shows the nearest`);
@@ -329,7 +405,7 @@ function map(s, near) {
 }
 
 function find(s, name) {
-  const seen = [...s.seen.values()].filter((o) => o.name.includes(name)).map((o) => ({ name: o.name, at: o.at.map(r1), ...placed(bearing(s.view.me, o.at)), inSight: o.step === s.view.step, last: r1(o.step / STEPS) })).sort((a, b) => a.far - b.far);
+  const seen = [...s.seen.values()].filter((o) => ` ${o.name} `.includes(` ${name} `)).map((o) => ({ name: o.name, at: o.at.map(r1), ...placed(bearing(s.view.me, o.at)), inSight: o.step === s.view.step, last: r1(o.step / STEPS) })).sort((a, b) => a.far - b.far);
   return { lines: ['', `Every "${name}" seen so far: ${seen.length}`, ...seen.slice(0, 30).map((o) => `  ${o.name} ${where(o)}; at ${o.at.join(', ')}; ${o.inSight ? 'in sight' : `last seen at ${o.last.toFixed(1)} s`}`), ...(seen.length > 30 ? [`  and ${seen.length - 30} more`] : [])], found: seen };
 }
 
@@ -339,19 +415,41 @@ export async function act(s, text) {
   const done = [], fresh = [], out = { done, fresh, note: null, missed: null };
   const line = async (t) => { const bad = await s.line(t); done.push(t); return bad; };
   const target = (name) => {
-    const at = /^(-?[\d.]+)[, ]\s*(-?[\d.]+)$/.exec(name);
+    const at = /^(-?(?:\d+(?:\.\d*)?|\.\d+))[, ]\s*(-?(?:\d+(?:\.\d*)?|\.\d+))$/.exec(name);
     if (at) return { name, at: [Number(at[1]), null, Number(at[2])], place: true };
-    const me = s.me().at, known = [...s.seen.values()].filter((o) => o.name === name).sort((a, b) => Math.hypot(a.at[0] - me[0], a.at[2] - me[2]) - Math.hypot(b.at[0] - me[0], b.at[2] - me[2]));
+    const me = s.me().at, now = (o) => (o.step === s.view.step ? 0 : 1);
+    // the one that is told as in sight, and one from before only if there is none
+    const known = [...s.seen.values()].filter((o) => o.name === name).sort((a, b) => b.told - a.told || now(a) - now(b) || Math.hypot(a.at[0] - me[0], a.at[2] - me[2]) - Math.hypot(b.at[0] - me[0], b.at[2] - me[2]));
     if (!known.length) throw new Undone(`you have not seen "${name}" yet`, `Seen so far: ${[...new Set([...s.seen.values()].map((o) => o.name))].join(', ') || 'nothing'}. Look round, or go on.`);
     return { ...known[0], told: s.told().find((t) => t.name === name) };
   };
   const looks = () => { if (s.g.about.mouse !== 'look') throw new Undone('by name one goes and turns only in a game that looks with the mouse', 'Write the keys yourself, for example: --do "hold right 1s"'); };
-  const face = async (t, still = true) => {
+  /** How far the thing is beside the middle: [turn, tilt] in degrees. */
+  const beside = (t, still) => {
     const m = s.me(), d = [t.at[0] - m.eye[0], (t.at[1] ?? m.eye[1] - 0.3) + (t.told?.high ?? 0.6) / 2 - m.eye[1], t.at[2] - m.eye[2]];
-    const turn = wrap(heading(d) - m.way), tilt = Math.max(-60, Math.min(60, still ? deg(Math.atan2(d[1], Math.hypot(d[0], d[2]))) : 0)) - m.tilt;
-    if (Math.abs(turn) > 1 || Math.abs(tilt) > 2) await line(`wait ${Math.max(6, Math.ceil(Math.max(Math.abs(turn), Math.abs(tilt)) / 6))} look ${r3(turn)} ${r3(tilt)}`);
+    return [wrap(heading(d) - (still ? m.way : m.on)), Math.max(-60, Math.min(60, still ? deg(Math.atan2(d[1], Math.hypot(d[0], d[2]))) : 0)) - m.tilt];
+  };
+  /** Turns to it. A camera that goes round the hero moves by that, so it looks again. Null, or why it isn't ahead now. */
+  const face = async (t, still = true) => {
+    for (let n = 0; n < (still ? 6 : 1); n++) {
+      const [turn, tilt] = beside(t, still);
+      if (Math.abs(turn) <= 1 && Math.abs(tilt) <= 2) return null;
+      await line(`wait ${Math.max(6, Math.ceil(Math.max(Math.abs(turn), Math.abs(tilt)) / 6))} look ${r3(turn)} ${r3(tilt)}`);
+      const [now, up] = beside(t, still);
+      // it went no farther: some games hold the view, or let it up and down only so far
+      if (Math.abs(now) > Math.abs(turn) - 0.5 && Math.abs(up) > Math.abs(tilt) - 0.5) break;
+    }
+    const off = still ? Math.round(Math.abs(beside(t, still)[0])) : 0;
+    return off > 3 ? `the view is still ${off} degrees beside it: this game turns it in a way of its own, or not now` : null;
   };
   const far = (t) => { const m = s.me().at; return Math.hypot(t.at[0] - m[0], t.at[2] - m[2]); };
+  /** Whether what one goes or turns to is still where it was seen: a coat walks along with who wears it. */
+  const there = async (t) => {
+    if (t.place) return;
+    fresh.push(...(await s.look()).fresh);
+    if (!s.view.now.some((g) => g.name === t.name && !!g.told === !!t.told && Math.hypot(g.at[0] - t.at[0], g.at[2] - t.at[2]) < 1.5)) out.note = `not sure: this is where the ${t.name} was seen, and none is in sight there now`;
+  };
+  let askew = null, swung = null;      // why what one went to isn't ahead at the end, or one isn't near it any more. Who means to do something there tries on
   /** Walks there. Why it didn't get there, or null. */
   const go = async (t, near) => {
     const ahead = byKey(s, 'KeyW', 'ArrowUp'), began = s.g.steps;
@@ -360,7 +458,7 @@ export async function act(s, text) {
     // metres a second: found out on the way
     for (let pace = 1; far(t) > near;) {
       if (s.g.steps - began > 90 * STEPS) return `after 90 s it is still ${r1(far(t))} m away`;
-      const m = s.me(), turn = wrap(heading([t.at[0] - m.at[0], 0, t.at[2] - m.at[2]]) - m.way), before = far(t), n = Math.max(6, Math.min(30, Math.round((before - near) / pace * STEPS)));
+      const m = s.me(), turn = wrap(heading([t.at[0] - m.at[0], 0, t.at[2] - m.at[2]]) - m.on), before = far(t), n = Math.max(6, Math.min(30, Math.round((before - near) / pace * STEPS)));
       const step = `hold ${ahead} ${n}${Math.abs(turn) > 0.5 ? ` look ${r3(turn)} 0` : ''}`, kept = s.keep();
       await s.line(step, { watch: 0 });
       const came = before - far(t);
@@ -378,7 +476,9 @@ export async function act(s, text) {
       if (best.d > before - 0.3) return `stopped ${r1(before)} m before it: something stands in the way, and no way round was found${s.g.numbers().state === 'menu' ? '. The game is still in its menu' : ''}`;
       for (const w of best.way) await line(w);
     }
-    await face(t);
+    askew = await face(t);
+    // a view that goes round who plays is somewhere else after that turn
+    swung = far(t) <= near + 0.5 ? null : `after turning to it one is ${r1(far(t))} m from it: this game's view goes round who plays, and the game doesn't say where they stand ("me" in fn senses)`;
     return null;
   };
   /** Waits until the thing's state rests: the same for half a second, and "opening" or "closing" three seconds at the most, for "burning" stays. */
@@ -394,11 +494,13 @@ export async function act(s, text) {
     }
     done.push(`wait ${n}`);
   };
+  // a thing's own verb goes before a line of a play that begins with the same word, but for a line on the screen that one is typing into
+  const [word, ...of] = text.split(' '), own = s.view.field?.who !== of.join(' ') && s.told().some((t) => t.name === of.join(' ') && t.can.some((c) => c.verb === word));
   let m;
   if (text === 'look round') { looks(); for (let i = 0; i < 4; i++) { await line('wait 15 look 90 0'); fresh.push(...(await s.look()).fresh); } }
-  else if ((m = /^face (.+)$/.exec(text))) { looks(); await face(target(m[1])); }
-  else if ((m = /^go (?:to )?(.+)$/.exec(text))) { looks(); const t = target(m[1]); out.missed = await go(t, t.place ? 0.6 : (t.told?.can[0]?.reach ?? 2) * 0.85); }
-  else if (PLAIN.test(text)) {
+  else if ((m = /^face (.+)$/.exec(text))) { looks(); const t = target(m[1]); out.missed = await face(t); if (!out.missed) await there(t); }
+  else if ((m = /^go (?:to )?(.+)$/.exec(text))) { looks(); const t = target(m[1]); out.missed = await go(t, t.place ? 0.6 : (t.told?.can[0]?.reach ?? 2) * 0.85) ?? swung ?? (t.place ? null : askew); if (!out.missed) await there(t); }
+  else if (PLAIN.test(text) && !own) {
     const [, talk, who] = /^(type|leave)\s+(\S+)/.exec(text) ?? [], open = s.view.field;
     if (talk && open?.who !== who) throw new Undone(`there is no line now in which one could type to ${who}`, open ? `There is one for ${open.who}.` : 'Go to them first: the game shows the line when they hear.');
     const start = s.g.steps, [bad] = await line(text);
@@ -415,18 +517,23 @@ export async function act(s, text) {
     looks();
     const t = target(name), now = () => s.told().find((x) => x.name === name), can = () => now()?.can.find((c) => c.verb === verb), first = can();
     if (!first) throw new Undone(`one can't "${verb}" the ${name} now`, t.told ? `One can: ${t.told.can.map((c) => c.verb).join(', ') || 'nothing'}. It is ${t.told.state || 'as it was'}.` : 'It says nothing of what one can do with it. The game can: fn senses in game.blood, see engine/kit/README.md.');
+    // of two verbs on one key the first that can be done counts (kit/focus.blood)
+    const before = () => { const x = now(), cans = x?.can ?? [], mine = cans.findIndex((c) => c.verb === verb); return cans.slice(0, Math.max(0, mine)).find((c) => c.action === cans[mine].action && !c.lacks && (c.near ?? reaches(s.me(), x, c))); };
     if (first.lacks) throw new Undone(`one can't "${verb}" the ${name} now: it needs ${first.lacks}`, 'See to that first.');
     // Before one looks at it, `near` is false for that alone. So the way goes by measure, and the game is asked after the turn.
     const there = () => { const x = now(), c = can(); return !!c && (c.near === true || reaches(s.me(), x, c)); };
     // the second time nearer: the game may measure in another way
     for (const part of [0.85, 0.5]) if (!there() && !out.missed) out.missed = await go(t, first.reach * part);
-    if (!out.missed) { const x = now(); await face(x ? { ...t, at: x.at, told: x } : t); }
-    if (!out.missed && !there()) { const x = now(), up = x ? bearing(s.me(), x.at).up : 0; out.missed = `it is out of reach${up > 1 ? `, ${r1(up)} m up` : up < -1 ? `, ${r1(-up)} m down` : ''}`; }
-    const other = s.told().find((x) => x.meant && x.name !== name);
+    // First to where it was seen. Where it went since is known only when it is in sight there.
+    if (!out.missed) { await face(t); fresh.push(...(await s.look()).fresh); const x = now(); if (x && inView(s).has(name)) await face({ ...t, at: x.at, told: x }); }
+    if (!out.missed && !there()) { const x = now(), up = x ? bearing(s.me(), inView(s).has(name) ? x.at : t.at).up : 0; out.missed = `it is out of reach${up > 1 ? `, ${r1(up)} m up` : up < -1 ? `, ${r1(-up)} m down` : ''}`; }
+    const other = s.told().find((x) => x.meant && x.name !== name), sooner = before();
+    if (!out.missed && sooner) out.missed = `the same key would "${sooner.verb}" the ${name} instead, so it wasn't pressed`;
     if (!out.missed && other) out.missed = `the key would take "${other.name}" instead, so it wasn't pressed`;
     // a game that says `near` says what is meant, too: with nothing meant the key does nothing
     if (!out.missed && s.told().some((x) => x.can.some((c) => c.near !== undefined)) && !(now().meant && can().near !== false)) out.missed = `it is ${can().near ? 'in reach, but the game doesn\'t mean it' : UNMEANT}, so the key wasn't pressed`;
     if (!out.missed) {
+      const others = () => JSON.stringify([s.told().map((x) => [x.name, x.state]), s.g.begun, screenOf(s.g.words()).words.map((w) => w.says)]), before = others();
       const was = now(), deeds = (x) => JSON.stringify(x.can.map((c) => [c.verb, c.action, c.reach, c.lacks]));
       await line(`tap ${s.g.about.actions[first.action].name}`);
       await rests(name);
@@ -436,22 +543,34 @@ export async function act(s, text) {
       else if (verb !== 'lock' && /\blocked\b/.test(is.state) && then?.lacks) out.missed = `it was tried, and the ${name} is ${is.state} now: it needs ${then.lacks}`;
       // somebody stands in its way: that is an answer, and it may last
       else if (verb !== 'block' && /\bblocked\b/.test(is.state)) out.missed = `it was tried, and the ${name} is ${is.state} now`;
-      else if (is.state === was.state && deeds(is) === deeds(was)) out.missed = `the key was pressed, and nothing about the ${name} changed`;
+      else if (is.state === was.state && deeds(is) === deeds(was)) {
+        // a bell that rings, or a lever that opens a gate, may say nothing of itself
+        if (others() === before) out.missed = `the key was pressed, and nothing about the ${name} changed`; else out.note = `the key was pressed; the ${name} itself shows no change`;
+      }
       else out.note = is.state === was.state ? 'done' : `the ${name} was ${state(was)}, and is ${state(is)} now`;
     }
   }
   return out;
 }
 
-/** Presses each key in a copy for half a second, and says what came of it. */
-async function trials(s) {
+/** The names of the things in sight that say what they are. */
+const inView = (s) => new Set(s.view.now.filter((g) => g.told).map((g) => g.name));
+/** Presses each key in a copy for half a second, and says what came of it: what the player would notice, and with `all` the game's numbers, too. */
+async function trials(s, all) {
   const base = s.g.numbers(), kept = s.keep(), lines = ['', 'Tried and taken back, each key held for half a second:'], found = [], at0 = s.me();
   const other = (a, b) => (typeof a === 'number' ? Math.abs(a - b) > Math.max(0.05, Math.abs(b) * 0.02) : a !== b);
   for (const a of s.g.about.actions) {
+    const states = new Map(s.told().map((x) => [x.name, x.state])), words = new Set(s.view.words.map((w) => w.says)), sounds = { ...s.g.begun }, way0 = s.me();
     await s.line(`hold ${a.name} 30`, { watch: 0 });
-    const b = bearing(at0, s.me().at), changed = Object.entries(s.g.numbers()).filter(([k, x]) => other(x, base[k])).map(([name, now]) => ({ name, was: base[name], now }));
-    found.push({ key: a.name, ...(b.far > 0.05 && { moves: placed(b) }), changed });
-    lines.push(`  ${a.name.padEnd(10)} ${[...(b.far > 0.05 ? [`moves ${r1(b.far)} m, ${Math.round(b.turn)} degrees from ahead`] : []), ...changed.slice(0, 6).map((c) => `${c.name} ${c.was} -> ${c.now}`), ...(changed.length > 6 ? [`and ${changed.length - 6} more numbers`] : [])].join('; ') || 'nothing changes'}`);
+    // drawn for its words alone, and not read: what one has read can't be taken back. Whether one would see it, tells what was in sight before.
+    s.g.draw(640, 360, 1);
+    const known = inView(s), turned = Math.round(wrap(s.me().way - way0.way)), b = bearing(at0, s.me().at), numbers = all ? Object.entries(s.g.numbers()).filter(([k, x]) => other(x, base[k])).map(([name, now]) => ({ name, was: base[name], now })) : [];
+    const seen = [
+      ...s.told().filter((x) => known.has(x.name) && states.has(x.name) && states.get(x.name) !== x.state).map((x) => ({ thing: x.name, state: x.state })),
+      ...screenOf(s.g.words()).words.map((w) => w.says).filter((x) => x?.trim() && !words.has(x)).map((x) => ({ says: x.trim() })),
+      ...Object.entries(s.g.begun).filter(([x, n]) => n > (sounds[x] ?? 0)).map(([x, n]) => ({ heard: x, times: n - (sounds[x] ?? 0) }))];
+    found.push({ key: a.name, ...(b.far > 0.05 && { moves: placed(b) }), ...(turned && { turns: turned }), seen, ...(all && { changed: numbers }) });
+    lines.push(`  ${a.name.padEnd(10)} ${[...(b.far > 0.05 ? [`moves ${r1(b.far)} m, ${Math.round(b.turn)} degrees from ahead`] : []), ...(turned ? [`turns ${turned} degrees`] : []), ...seen.slice(0, 6).map(change), ...numbers.slice(0, 6).map((c) => `${c.name} ${c.was} -> ${c.now}`), ...(numbers.length > 6 ? [`and ${numbers.length - 6} more numbers`] : [])].join('; ') || 'nothing that one would notice'}`);
     s.back(kept);
   }
   if (JSON.stringify(s.g.numbers()) !== JSON.stringify(base)) throw Error('a game that was tried and taken back is not as it was');
@@ -480,8 +599,8 @@ export async function senseHere({ game, module, play, beat, at, orders, near, al
       wrote.push(...r.done);
       // the next call looks at the same moments, or it wouldn't know what this one has seen
       if (r.done.length) wrote.push(`${LOOKED}${[...new Set(s.looked.slice(looked))].filter((n) => n >= start).join(' ')}`);
-      // only of what they have seen: a door that opens far away is told when they see it
-      const known = new Set([...s.seen.values()].map((o) => o.name)), changed = [
+      // only of what they see now: a door that opens behind a wall is told when they see it
+      const known = inView(s), changed = [
         ...s.told().filter((x) => known.has(x.name) && were.has(x.name) && were.get(x.name) !== x.state).map((x) => ({ thing: x.name, state: x.state })),
         ...s.view.words.map((w) => w.says).filter((x) => x?.trim() && !words.has(x)).map((x) => ({ says: x.trim() })),
         ...Object.entries(s.g.begun).filter(([x, n]) => n > sounds[x]).map(([x, n]) => ({ heard: x, times: n - sounds[x] }))];
@@ -501,7 +620,7 @@ export async function senseHere({ game, module, play, beat, at, orders, near, al
   const add = (key, a) => { lines.push(...a.lines); found[key] = a.found; };
   if (name) add('found', find(s, name));
   if (wantsMap) add('map', map(s, near));
-  if (tries) add('tries', await trials(s));
+  if (tries) add('tries', await trials(s, all));
   if (all) add('everything', tellAll(s, near));
   problems.push(...s.files.problems());
   return { verdict: problems.length ? 'fail' : 'pass', problems, hints, ...found, lines, wrote };

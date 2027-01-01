@@ -8,7 +8,10 @@ export const LIGHT = 51, THINGS = 7, CORNER_BYTES = 64, THING_BYTES = 80;
 export const OPS = { BUFFER: 1, FREE: 2, WRITE_BUFFER: 3, PIPELINE: 11, PASS: 12, USE_PIPELINE: 13, VERTICES: 15, INDICES: 16, DRAW: 17, DRAW_INDEXED: 18 };
 /** What is laid over the picture and has no shape here: the numbers of its pipelines (screens.blood, decals.blood, signs.blood). */
 export const LAID = { SCREEN_PIPELINE: 130, DECAL_PIPELINE: 271, SIGN_PIPELINE: 244 };
-const LAID_AS = { [LAID.SCREEN_PIPELINE]: 'what a monitor shows', [LAID.DECAL_PIPELINE]: 'marks that lie on things', [LAID.SIGN_PIPELINE]: 'signs' };
+/** The painter's own (plain.blood), counted from PIPELINES. */
+export const PIPELINES = 30, AIR = { SMOKE: 8, SPARK: 9, SEA: 13, BEAMS_ON: 18 };
+const LAID_AS = { [LAID.SCREEN_PIPELINE]: 'what a monitor shows', [LAID.DECAL_PIPELINE]: 'marks that lie on things', [LAID.SIGN_PIPELINE]: 'signs',
+  [PIPELINES + AIR.SMOKE]: 'smoke', [PIPELINES + AIR.SPARK]: 'fire and sparks', [PIPELINES + AIR.SEA]: 'open water', [PIPELINES + AIR.BEAMS_ON]: 'beams of light' };
 /** Where the pipelines of cut-out pictures begin (cut.blood, season.blood), 20 numbers each, and how much higher those with painted light are. */
 export const CUTS = { CUT: 340, CUT_BOTH: 360, LEAVES: 460 }, OWN_LIGHT = 90000;
 const loose = (id) => Object.values(CUTS).some((n) => id % OWN_LIGHT >= n && id % OWN_LIGHT < n + 20);
@@ -19,13 +22,14 @@ export const WIDE = 320, HIGH = 180;
 
 /** Keeps the buffers that matter, and what the last picture drew. Hand over every stream, in order. */
 export class Reader {
-  constructor() { this.buffers = new Map(); this.pipelines = new Map(); this.draws = []; this.passed = new Map(); this.laid = new Set(); this.known = false; }
+  constructor() { this.shapes = new Map(); this.buffers = new Map(); this.pipelines = new Map(); this.draws = []; this.passed = new Map(); this.laid = new Set(); this.known = false; }
   feed(stream) {
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
     let light = false, pipeline = 0, corners = 0, indices = 0, things = false, begun = false;
     for (let p = 0; p < w.length;) {
       const op = w[p], n = w[p + 1], a = p + 2;
       p = a + n;
+      if (op <= OPS.WRITE_BUFFER) this.shapes.delete(w[a]);
       if (op === OPS.BUFFER) this.buffers.set(w[a], new Uint8Array(w[a + 1]));
       else if (op === OPS.FREE) this.buffers.delete(w[a]);
       else if (op === OPS.WRITE_BUFFER) this.buffers.get(w[a])?.set(stream.subarray((a + 3) * 4, (a + 3) * 4 + w[a + 2]), w[a + 1]);
@@ -156,7 +160,7 @@ export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high 
   return { v, near, who, things, camera, wide, high };
 }
 
-/** How much of one thing is hidden, and by what: painted alone, and compared. `unsure`: something that isn't closed, or is only a box, stands before it. */
+/** How much of one thing is hidden, and by what (`by`: number in `things` and points): painted alone, and compared. `unsure`: something that isn't closed, or is only a box, stands before it. */
 export function hidden(reader, pic, thing) {
   const own = new Float32Array(pic.wide * pic.high), by = new Map();
   for (const one of thing.parts) paint(reader, one, pic.v, (p, d) => { if (d > own[p]) own[p] = d; });
@@ -166,23 +170,27 @@ export function hidden(reader, pic, thing) {
     whole += 1;
     const x = p % pic.wide, y = p / pic.wide | 0;
     box = box ? [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)] : [x, y, x, y];
-    if (thing.ks ? thing.ks.has(pic.who[p]) : pic.who[p] === thing.k) seen += 1; else { const t = pic.things[pic.who[p]], name = t?.name ?? '?'; unsure ||= !!t?.unsure; by.set(name, (by.get(name) ?? 0) + 1); }
+    if (thing.ks ? thing.ks.has(pic.who[p]) : pic.who[p] === thing.k) seen += 1; else { const k = pic.who[p]; unsure ||= !!pic.things[k]?.unsure; by.set(k, (by.get(k) ?? 0) + 1); }
   }
   return { whole, seen, share: whole ? 1 - seen / whole : 0, box, by: [...by].sort((a, b) => b[1] - a[1]), unsure };
 }
 
-/** Its measures in the world: lowest and highest corner. */
-/** From which corner to which a draw goes. A shape that is sent anew and has got smaller leaves its old corners behind it in the buffer. */
-function span({ indices }, draw) {
-  let from = Infinity, to = -1;
-  for (let k = draw.from; k < draw.from + draw.count; k++) { const c = indices[k] + draw.base; if (c < from) from = c; if (c > to) to = c; }
-  return [from, to];
+/** The corners that a draw uses, where each begins. A shape that is sent anew and has got smaller leaves its old ones behind it in the buffer, and a
+ *  shape may have some that no triangle has. Kept until its triangles are sent anew. */
+function used(reader, draw) {
+  if (draw.used) return draw.used;
+  const { indices, from, count, base } = draw, key = `${from} ${count} ${base}`, kept = reader.shapes?.get(indices) ?? new Map();
+  if (!kept.has(key)) kept.set(key, Uint32Array.from(new Set(reader.mesh(draw).indices.subarray(from, from + count)), (i) => (i + base) * CORNER));
+  // a box in the place of a figure has no buffer
+  if (indices !== undefined) reader.shapes?.set(indices, kept);
+  return (draw.used = kept.get(key));
 }
+/** Its measures in the world: lowest and highest corner. */
 export function measures(reader, thing, eye) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const { rows: r, draw } of thing.parts) {
-    const shape = reader.mesh(draw), { corners } = shape, [from, to] = draw.span ??= span(shape, draw);
-    for (let k = from * CORNER; k <= to * CORNER; k += CORNER) for (let a = 0; a < 3; a++) {
+    const { corners } = reader.mesh(draw);
+    for (const k of used(reader, draw)) for (let a = 0; a < 3; a++) {
       const x = r[a * 4] * corners[k] + r[a * 4 + 1] * corners[k + 1] + r[a * 4 + 2] * corners[k + 2] + r[a * 4 + 3] + eye[a];
       if (x < lo[a]) lo[a] = x;
       if (x > hi[a]) hi[a] = x;
@@ -191,30 +199,73 @@ export function measures(reader, thing, eye) {
   return { lo, hi };
 }
 
-/** The highest surface below a place (y at most `y`), among all things but `not`: how far something stands over the ground. */
-export function under(reader, pic, at, not) {
-  const [px, py, pz] = at.map((x, i) => x - pic.camera.eye[i]);
-  let best = -Infinity, name = null, unsure = false;
-  for (const t of pic.things) {
-    if (t === not) continue;
-    // only what reaches over that place, seen from above
-    const { lo, hi } = t.room ??= measures(reader, t, [0, 0, 0]);
-    if (px < lo[0] || px > hi[0] || pz < lo[2] || pz > hi[2] || lo[1] > py) continue;
-    for (const { rows: r, draw } of t.parts) {
-      const { corners, indices } = reader.mesh(draw), at3 = (i) => {
-        const k = (indices[i] + draw.base) * CORNER, x = corners[k], y = corners[k + 1], z = corners[k + 2];
-        return [r[0] * x + r[1] * y + r[2] * z + r[3], r[4] * x + r[5] * y + r[6] * z + r[7], r[8] * x + r[9] * y + r[10] * z + r[11]];
-      };
-      for (let k = draw.from; k + 2 < draw.from + draw.count; k += 3) {
-        const a = at3(k), b = at3(k + 1), c = at3(k + 2);
-        const area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
-        if (Math.abs(area) < 1e-9) continue;
-        const u = ((b[0] - px) * (c[2] - pz) - (c[0] - px) * (b[2] - pz)) / area, w = ((c[0] - px) * (a[2] - pz) - (a[0] - px) * (c[2] - pz)) / area, q = 1 - u - w;
-        if (u < 0 || w < 0 || q < 0) continue;
-        const y = u * a[1] + w * b[1] + q * c[1];
-        if (y <= py + 0.02 && y > best) { best = y; name = t.name; unsure = t.unsure; }
-      }
+/** Tells of each triangle of a part that lies over or below one of the points (x, z, from the eye), and how high it is there. */
+function heights(reader, { rows: r, draw }, points, tell) {
+  const { corners, indices } = reader.mesh(draw), at = (i) => {
+    const k = (indices[i] + draw.base) * CORNER, x = corners[k], y = corners[k + 1], z = corners[k + 2];
+    return [r[0] * x + r[1] * y + r[2] * z + r[3], r[4] * x + r[5] * y + r[6] * z + r[7], r[8] * x + r[9] * y + r[10] * z + r[11]];
+  };
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of points) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  for (let k = draw.from; k + 2 < draw.from + draw.count; k += 3) {
+    const a = at(k), b = at(k + 1), c = at(k + 2);
+    if (Math.max(a[0], b[0], c[0]) < x0 || Math.min(a[0], b[0], c[0]) > x1 || Math.max(a[2], b[2], c[2]) < z0 || Math.min(a[2], b[2], c[2]) > z1) continue;
+    const area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
+    if (Math.abs(area) < 1e-9) continue;
+    for (let i = 0; i < points.length; i++) {
+      const [px, pz] = points[i];
+      const u = ((b[0] - px) * (c[2] - pz) - (c[0] - px) * (b[2] - pz)) / area, w = ((c[0] - px) * (a[2] - pz) - (a[0] - px) * (c[2] - pz)) / area, q = 1 - u - w;
+      if (u >= 0 && w >= 0 && q >= 0) tell(i, u * a[1] + w * b[1] + q * c[1]);
     }
   }
-  return name === null ? null : { y: best + pic.camera.eye[1], name, unsure };
+}
+
+/** How far a thing is over what lies below it: { gap, name, k, unsure }, null when nothing does. Asked at many places of its underside, for it may stand on
+ *  legs, on a slope or round a hole, and the nearest one counts. What cuts into its lower half carries it: then the gap is less than nothing. */
+const ACROSS = 7, FEET = 64;
+export function rests(reader, pic, thing, others) {
+  const { lo, hi } = measures(reader, thing, [0, 0, 0]), middle = (lo[1] + hi[1]) / 2, points = [], own = [];
+  for (let i = 0; i < ACROSS; i++) for (let k = 0; k < ACROSS; k++) points.push([lo[0] + (i + 0.5) / ACROSS * (hi[0] - lo[0]), lo[2] + (k + 0.5) / ACROSS * (hi[2] - lo[2])]);
+  for (const part of thing.parts) heights(reader, part, points, (i, y) => { if (!(own[i] <= y)) own[i] = y; });
+  // its lowest corners, too: legs and wheels may stand between those places
+  const feet = new Map(), low = lo[1] + Math.max(0.02, (hi[1] - lo[1]) * 0.05);
+  for (const { rows: r, draw } of thing.parts) {
+    const { corners } = reader.mesh(draw);
+    for (const k of used(reader, draw)) {
+      const [x, y, z] = [0, 4, 8].map((o) => r[o] * corners[k] + r[o + 1] * corners[k + 1] + r[o + 2] * corners[k + 2] + r[o + 3]);
+      if (y > low) continue;
+      const place = `${Math.round(x * 20)} ${Math.round(z * 20)}`, had = feet.get(place);
+      if (!had || y < had[1]) feet.set(place, [x, y, z]);
+    }
+  }
+  // of many the lowest first, and then others all over it
+  const all = [...feet.values()].sort((a, b) => a[1] - b[1]), every = Math.max(1, Math.ceil(all.length / FEET));
+  for (const [n, [x, y, z]] of all.entries()) if (n % every === 0) { own[points.length] = y; points.push([x, z]); }
+  let best = null;
+  for (const t of others) {
+    const room = t.room ??= measures(reader, t, [0, 0, 0]);
+    if (room.hi[0] < lo[0] || room.lo[0] > hi[0] || room.hi[2] < lo[2] || room.lo[2] > hi[2] || room.lo[1] > Math.max(middle, hi[1])) continue;
+    for (const part of t.parts) heights(reader, part, points, (i, y) => {
+      if (own[i] === undefined || y > Math.max(own[i] + 0.02, middle)) return;
+      const gap = own[i] - y;
+      if (!best || gap < best.gap) best = { gap, name: t.name, k: t.k, unsure: t.unsure };
+    });
+  }
+  // Before it is said to hang: what carries it may be thin and stand between all those places, such as a wheel. So its own upper corners are asked, too.
+  if (!best || best.gap > 0.1) for (const t of others) {
+    const { room } = t, tops = [];
+    if (!room || room.hi[0] < lo[0] || room.lo[0] > hi[0] || room.hi[2] < lo[2] || room.lo[2] > hi[2] || room.lo[1] > middle || room.hi[1] < lo[1] - (best?.gap ?? Infinity)) continue;
+    for (const { rows: r, draw } of t.parts) {
+      const { corners } = reader.mesh(draw);
+      for (const k of used(reader, draw)) {
+        const [x, y, z] = [0, 4, 8].map((o) => r[o] * corners[k] + r[o + 1] * corners[k + 1] + r[o + 2] * corners[k + 2] + r[o + 3]);
+        if (x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && y <= middle) tops.push([x, y, z]);
+      }
+    }
+    tops.sort((a, b) => b[1] - a[1]).splice(256);
+    const under = [];
+    for (const part of thing.parts) heights(reader, part, tops.map(([x, , z]) => [x, z]), (i, y) => { if (!(under[i] <= y)) under[i] = y; });
+    for (const [i, [, y]] of tops.entries()) if (under[i] !== undefined && y <= Math.max(under[i] + 0.02, middle) && !(best?.gap <= under[i] - y)) best = { gap: under[i] - y, name: t.name, k: t.k, unsure: t.unsure };
+  }
+  return best;
 }

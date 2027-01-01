@@ -13,7 +13,7 @@ import { remove, removeFile } from './move.mjs';
 import { NOBODY } from './new.mjs';
 import { oneFileWithReport, SIGN } from './onefile.mjs';
 import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
-import { options, stopped } from './say.mjs';
+import { noLink, options, stopped } from './say.mjs';
 import { settingsOf } from './cards.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
@@ -25,8 +25,8 @@ const WORDS = { limestone: ['limestone', 'sandstone'], leaves: ['leaves', 'folia
 /** What the materials of a model are called, in small letters, or null for a file that can't be read here. */
 const madeOf = (file) => { try { return (readGlb(fs.readFileSync(file)).json.materials ?? []).filter((m) => !m.pbrMetallicRoughness?.baseColorTexture).map((m) => String(m.name ?? '').toLowerCase()); } catch { return null; } };
 
-export const help = `orc publish [--out FOLDER] [--json]
-orc publish --one-file [--out FILE.html]     the whole game as one page: publish.html
+export const help = `orc publish [--out FOLDER] [--max-bytes N] [--json]
+orc publish --one-file [--out FILE.html] [--max-bytes N]     the whole game as one page: publish.html
   Checks the game (all of orc check), puts it into the folder publish/ as plain files, and opens it once like a visitor who
   has never been there. A game with a fault is not published.
   In the folder: the page, the game, its assets, and licences.html with everybody whose work is in it. Write into
@@ -37,10 +37,32 @@ orc publish --one-file [--out FILE.html]     the whole game as one page: publish
   GitHub Pages; no special settings are needed.
   --one-file   everything in one .html, the licences too: it opens by a double click, without a web host, and can be shown inside
                another page. Where that page may not hold the mouse, moving it over the picture turns the view. The folder is
-               better for a game of its own on the web: its pieces load one by one and are kept.`;
+               better for a game of its own on the web: its pieces load one by one and are kept.
+  --max-bytes N  stop if the published folder or page is larger than N bytes. Exactly N passes. The last version stays, and
+               the three largest files are named.`;
 
 const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const MB = (n) => `${(n / 1e6).toFixed(n < 1e6 ? 2 : 1)} MB`;
+const MOST = 9007199254740991n;
+
+/** N is a whole number of bytes from 1 to 9007199254740991. Anything else stops before the game is checked. */
+function readMaxBytes(word) {
+  const n = /^\d+$/.test(word) ? BigInt(word) : -1n;
+  if (n < 1n || n > MOST) throw stopped(`--max-bytes ${word} is no number of bytes`, 'A whole number from 1: --max-bytes 16000000');
+  return Number(n);
+}
+
+/** The problem when the published game is over the limit, or null. Exactly `limit` bytes pass. `files`: { file, bytes }[]. */
+export function tooLarge(bytes, limit, files, where) {
+  if (bytes <= limit) return null;
+  const over = bytes - limit;
+  const largest = [...files].sort((a, b) => b.bytes - a.bytes || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)).slice(0, 3);
+  return {
+    where,
+    what: `it is ${bytes} bytes (${MB(bytes)}), and --max-bytes allows ${limit}: ${over} byte${over === 1 ? '' : 's'} too many`,
+    fix: `The largest files: ${largest.map((f) => `${f.file} ${MB(f.bytes)}`).join(', ')}. Make them smaller, or raise the limit.`,
+  };
+}
 
 /** Tags each embedded file with observed usage, sorts heaviest first, and builds the byte summary. */
 export function summarizeOneFile({ html: pageHtml, entries, overheadBytes }, startup, replay) {
@@ -97,7 +119,8 @@ function writeFolder(game, to, bytes, about, whole) {
   const put = (f, b) => { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.writeFileSync(path.join(to, f), b); }, web = path.join(CLI, 'web'), hints = [];
   // The game and its models go packed, for few hosts pack a .glb on the way. The page knows a packed file by its first two bytes (pieces in main.js).
   const small = (b) => { const z = whole ? b : zlib.gzipSync(b, { level: 9 }); return z.length < b.length * 0.95 ? z : b; }, sizes = sizesOf(game, bytes);
-  for (const f of filesIn(web)) if (f !== 'index.html') put(f, fs.readFileSync(path.join(web, f)));
+  // unseen.js counts for the tools alone: no player needs it
+  for (const f of filesIn(web)) if (f !== 'index.html' && f !== 'unseen.js') put(f, fs.readFileSync(path.join(web, f)));
   // All of the engine's surfaces, too: which of them a later level wants, nobody here can know, and a visitor loads only what is asked for.
   const assetEntries = [...assetsOf(game)];
   for (const [f, b] of [['game.wasm', () => bytes], ...assetEntries.map(([f, at]) => [`assets/${f}`, () => fs.readFileSync(at)])]) { const goes = /\.(wasm|glb)$/.test(f) ? small(b()) : b(); put(f, goes); sizes[f] = goes.length; }
@@ -162,23 +185,27 @@ export function privacy(folder, most = 1 << 29) {
 function bringOver(stage, to, files, record) {
   let before = {};
   try { before = JSON.parse(fs.readFileSync(record, 'utf8')); } catch { /* the first time */ }
-  const old = before.folder === to ? before.files : [];
+  // only what lies in there: the list is a file like any other, and may have come with the game
+  const old = before.folder === to && Array.isArray(before.files) ? before.files.filter((f) => typeof f === 'string' && !/^\.\.([\\/]|$)|^$/.test(path.relative(to, path.resolve(to, f))) && !path.isAbsolute(path.relative(to, path.resolve(to, f)))) : [];
+  for (const f of old) noLink(to, path.dirname(f));
   for (const f of old) if (!files.includes(f)) removeFile(path.join(to, f));
-  for (const f of [...files.filter((x) => x !== 'index.html'), 'index.html']) { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.copyFileSync(path.join(stage, f), path.join(to, f)); }
+  for (const f of [...files.filter((x) => x !== 'index.html'), 'index.html']) { noLink(to, f); fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.copyFileSync(path.join(stage, f), path.join(to, f)); }
   fs.writeFileSync(record, JSON.stringify({ folder: to, files }));
   remove(stage);
   return fs.readdirSync(to, { withFileTypes: true }).map((e) => e.name).filter((f) => !files.some((x) => x === f || x.startsWith(`${f}/`)));
 }
 
 export async function publish(argv) {
-  const { named, plain } = options(argv, { out: true, 'one-file': false }), one = named['one-file'];
+  const { named, plain } = options(argv, { out: true, 'one-file': false, 'max-bytes': true }), one = named['one-file'];
   if (plain.length) throw stopped(`publish takes no "${plain[0]}"`, 'Another folder: orc publish --out FOLDER');
+  const maxBytes = named['max-bytes'] === undefined ? null : readMaxBytes(named['max-bytes']);
   const game = findGame(), to = path.resolve(named.out ?? path.join(game, one ? 'publish.html' : 'publish')), stage = path.join(game, '.orc/publish'), record = path.join(game, '.orc/published.json');
   const inside = path.relative(game, to).split(path.sep), name = named.out ?? (one ? 'publish.html' : 'publish/'), another = 'Name another one with --out, or leave --out away.';
   if (inside.every((p) => p === '..' || p === '')) throw stopped(`${name} is the game's own folder, or one around it`, another);
   if (inside[0] !== '..' && !path.isAbsolute(inside[0]) && (inside[0].startsWith('.') || ['game', 'engine', 'assets', 'plays', 'talk'].includes(inside[0].toLowerCase()))) throw stopped(`${name} is a part of the game itself`, another);
   const there = fs.lstatSync(to, { throwIfNoEntry: false });
   if (there?.isSymbolicLink()) throw stopped(`${name} is a link to somewhere else`, `Name the ${one ? 'file' : 'folder'} itself.`);
+  for (const f of [path.dirname(to), path.dirname(stage), record]) noLink(game, f);
   if (one) {
     if (!/\.html?$/i.test(to)) throw stopped(`${name} is no name for a page`, 'With --one-file, --out names the file: --out my-game.html');
     if (there && !(there.isFile() && fs.readFileSync(to, 'utf8').slice(0, 2000).includes(SIGN))) throw stopped(`${name} is there and isn't a page that orc publish --one-file wrote`, 'Name another file with --out, or clear it yourself.');
@@ -205,6 +232,7 @@ export async function publish(argv) {
       const shown = named.out ?? short(game, to);
       try {
         if (!problems.length) {
+          remove(alone);      // whatever lay there: nothing of it is followed
           fs.mkdirSync(alone, { recursive: true });
           const replay = new Set([...asked].map((f) => `assets/${f}`));
           const first = await visit(stage, keys, soundFiles);
@@ -232,6 +260,8 @@ export async function publish(argv) {
         }
         if (problems.length) return { verdict: 'fail', checks: answer.checks, problems, hints, lines: [...lines, 'Nothing was published.'] };
         bytes = fs.statSync(page).size;
+        const problem = maxBytes !== null && tooLarge(bytes, maxBytes, report.assets.map((a) => ({ file: a.file, bytes: a.embeddedBytes })), shown);
+        if (problem) return { verdict: 'fail', checks: answer.checks, problems: [problem], hints, bytes, maxBytes, lines: [...lines, 'Nothing was published.'] };
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.copyFileSync(page, to);
       } finally { for (const f of [stage, alone]) remove(f); }
@@ -244,15 +274,20 @@ export async function publish(argv) {
         if (summary.unknownCount) lines.push(`  kept for safety (not seen at startup or in kept plays): ${summary.unknownCount} ${summary.unknownCount === 1 ? 'file' : 'files'}, ${MB(summary.unknownEmbeddedBytes)}`);
       }
       lines.push('A double click opens it. Whose work is in it stands in it, too: put #licences behind its address.', 'Nothing is online yet.');
-      return { verdict: 'pass', file: shown, name: about.name, bytes, assets, summary, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'the page or host that will show it: some allow no scripts inside a page'], lines };
+      return { verdict: 'pass', file: shown, name: about.name, bytes, assets, summary, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'the page or host that will show it: some allow no scripts inside a page'], lines, ...(maxBytes !== null && { maxBytes }) };
     }
     for (const f of files) if (f.bytes > 25e6) hints.push({ where: f.file, what: `it is ${MB(f.bytes)}`, fix: 'Some hosts take no file over 25 MB. Make it smaller, or ask your host.' });
     const seen = problems.length ? null : await visit(stage, keys, sounds.filter((s) => s.file).map((s) => `assets/${s.file}`));
     if (seen) problems.push(...seen.problems);
     const lines = [...answer.lines];
     if (problems.length) return { verdict: 'fail', checks: answer.checks, problems, hints, lines: [...lines, 'Nothing was published.'] };
-    const kept = bringOver(stage, to, files.map((f) => f.file), record);
     const shown = named.out ?? short(game, to);
+    const problem = maxBytes !== null && tooLarge(total, maxBytes, files, `${shown}/`);
+    if (problem) {
+      remove(stage);
+      return { verdict: 'fail', checks: answer.checks, problems: [problem], hints, bytes: total, maxBytes, lines: [...lines, 'Nothing was published.'] };
+    }
+    const kept = bringOver(stage, to, files.map((f) => f.file), record);
     // Count each packed file once. A first visit also tries keys and fetches sounds and models behind play.
     const wanted = new Set(seen.startup ?? seen.asked);
     const first = files.filter(({ file }) => file.startsWith('assets/') ? wanted.has(file) : seen.asked.includes(file));
@@ -260,6 +295,6 @@ export async function publish(argv) {
     if (startup.bytes > 30e6) hints.push({ where: 'the first picture', what: `${MB(startup.bytes)} has to load before play`, fix: 'Smaller pictures and models help most. Models for later scenes can go in .later in about.' });
     if (kept.length) lines.push(`Left as they were, because orc didn't write them: ${kept.slice(0, 5).join(', ')}${kept.length > 5 ? `, and ${kept.length - 5} more` : ''}`);
     lines.push(`${shown}/: ${files.length} files, ${MB(total)} total, ${MB(startup.bytes)} before the first picture; a visitor's first visit asks for ${MB(seen.bytes)}`, 'Nothing is online yet. Upload what is in this folder to any web host with https, for example Vercel, Netlify or GitHub Pages; it needs no settings.');
-    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, startup, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines };
+    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, startup, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines, ...(maxBytes !== null && { maxBytes }) };
   });
 }

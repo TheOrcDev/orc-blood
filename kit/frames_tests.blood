@@ -1,0 +1,70 @@
+/// Which picture is due, from how long each stays.
+namespace kit
+
+test "[90, 3, 5]: steps 0 to 89 give 0, 90 to 92 give 1, 93 to 97 give 2" {
+    let f = frames([90u32, 3, 5])
+    assert f.long() == 98
+    assert f.at(0) == 0 && f.at(89) == 0
+    assert f.at(90) == 1 && f.at(92) == 1
+    assert f.at(93) == 2 && f.at(97) == 2
+}
+
+test "step 98 with again is 0 again" {
+    let f = frames([90u32, 3, 5])
+    assert f.at(98) == 0 && f.at(99) == 0
+    assert f.at(187) == 0 && f.at(188) == 1
+    assert f.at(196) == 0
+}
+
+test "step 98 without again is 2, for ever" {
+    let f = frames([90u32, 3, 5], false)
+    assert f.at(97) == 2
+    assert f.at(98) == 2 && f.at(99) == 2 && f.at(1000) == 2
+}
+
+test "a picture with 0 steps is never due, and the numbers of the others stay" {
+    let f = frames([2u32, 0, 3])
+    assert f.long() == 5
+    assert f.at(0) == 0 && f.at(1) == 0
+    assert f.at(2) == 2 && f.at(4) == 2
+    for i in 0..5u32 { assert f.at(i) != 1 }
+}
+
+test "one picture is always 0" {
+    let a = frames([12u32])
+    assert a.at(0) == 0 && a.at(11) == 0 && a.at(12) == 0 && a.at(100) == 0
+    let b = frames([12u32], false)
+    assert b.at(0) == 0 && b.at(100) == 0
+    let c = frames([0u32])
+    assert c.long() == 0 && c.at(0) == 0 && c.at(9) == 0
+}
+
+test "no pictures, or all with 0 steps: 0, and long is 0" {
+    let empty = frames([])
+    assert empty.long() == 0 && empty.at(0) == 0 && empty.at(9) == 0
+    let zeros = frames([0u32, 0, 0])
+    assert zeros.long() == 0 && zeros.at(0) == 0 && zeros.at(4) == 0
+    let once = frames([0u32, 0], false)
+    assert once.long() == 0 && once.at(3) == 0
+}
+
+test "more steps together than a u32 holds, the sum stops at the largest number" {
+    let full = frames([std.u32.MAX, 1])
+    assert full.long() == std.u32.MAX
+    assert full.at(0) == 0 && full.at(std.u32.MAX - 1) == 0
+    let split = frames([std.u32.MAX - 5, 10])
+    assert split.long() == std.u32.MAX
+    assert split.at(std.u32.MAX - 6) == 0
+    assert split.at(std.u32.MAX - 5) == 1
+}
+
+test "two rounds of [2, 0, 1, 4] match a list written by hand" {
+    let f = frames([2u32, 0, 1, 4])
+    assert f.long() == 7
+    let want: [u64; 14] = [0, 0, 2, 3, 3, 3, 3, 0, 0, 2, 3, 3, 3, 3]
+    let got: Vec<u64> = []
+    for i in 0..14u32 { got.push(f.at(i)) }
+    assert got == want
+    let once = frames([2u32, 0, 1, 4], false)
+    assert once.at(6) == 3 && once.at(7) == 3 && once.at(20) == 3
+}

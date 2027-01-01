@@ -94,10 +94,10 @@ test "skill tree save round-trips and load refuses a tampered tree" {
     copy.load("tree", s3, 10)
     assert copy.rank(0) == 0
 
-    let short = Save.new(1)
-    short.count("tree.pts", 0)
-    short.counts("tree.r", [1, 0])
-    let .Some(s4) = read_save(std.bytes.of_str(short.whole()), 1) else { assert false ; return }
+    let long = Save.new(1)
+    long.count("tree.pts", 0)
+    long.counts("tree.r", [1, 0, 0, 0, 0])
+    let .Some(s4) = read_save(std.bytes.of_str(long.whole()), 1) else { assert false ; return }
     copy.load("tree", s4, 10)
     assert copy.rank(0) == 0 && copy.points() == 0
 }
@@ -143,4 +143,39 @@ test "skill tree skips duplicate ids, ignores unknown ids, stays empty, and satu
     let many = skill_tree(nodes.view_of())
     many.grant(1)
     assert many.unlock(255) && !many.unlock(256) && many.rank(256) == 0
+}
+
+test "skill tree: a save of an older game with fewer nodes keeps its ranks and points" {
+    let old = skill_tree([SkillNode { id: 7, cost: 1, max_rank: 3 }, SkillNode { id: 3, cost: 2, need: [7u32] }, SkillNode { id: 9, cost: 3, need: [3u32] }])
+    old.grant(6)
+    assert old.unlock(7) && old.unlock(7) && old.unlock(7) && old.unlock(3)
+    let out = Save.new(1)
+    old.save("tree", mut out)
+    let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+    // the next version of the game has two nodes more, at the end
+    let now = skill_tree([
+        SkillNode { id: 7, cost: 1, max_rank: 3 }, SkillNode { id: 3, cost: 2, need: [7u32] }, SkillNode { id: 9, cost: 3, need: [3u32] },
+        SkillNode { id: 4, need: [7u32] }, SkillNode { id: 5, excludes: [7u32] },
+    ])
+    now.grant(50)
+    now.load("tree", saved, 99)
+    assert now.rank(7) == 3 && now.rank(3) == 1 && now.rank(9) == 0 && now.points() == 1
+    assert now.rank(4) == 0 && now.rank(5) == 0 && now.unlock(4) && !now.can_unlock(5)
+    // and what the same game saved loads as it was
+    let same = skill_tree([SkillNode { id: 7, cost: 1, max_rank: 3 }, SkillNode { id: 3, cost: 2, need: [7u32] }, SkillNode { id: 9, cost: 3, need: [3u32] }])
+    same.load("tree", saved, 99)
+    assert same == old
+}
+
+test "skill tree: a save with fewer nodes is still held to the rules, and one with more is thrown away" {
+    let sets: Vec<Vec<i64>> = [[0, 1], [4], [1, 0, 0, 0, 0]]
+    for ranks in sets {
+        let out = Save.new(1)
+        out.count("tree.pts", 5)
+        out.counts("tree.r", ranks)
+        let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+        let t = sample()
+        t.load("tree", saved, 10)
+        assert t.points() == 0 && t.rank(0) == 0 && t.rank(1) == 0
+    }
 }

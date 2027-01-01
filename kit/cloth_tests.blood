@@ -1,0 +1,138 @@
+namespace kit
+
+test "loose rope settles under gravity, samples between links and follows moving pins" {
+    let top = UP.times(6.0)
+    let r = loose_rope(top, Vec3 {}, 12)
+    assert r.sample(0.375) == vec3(0.0, 3.75, 0.0)
+    r.impulse(12, RIGHT.times(0.2))
+    assert r.points().len() == 13
+    for _ in 0..300u64 { r.step(Vec3 {}, []) }
+    let length: f32 = 0.0
+    for i in 1..r.points().len() { length += r.points()[i].far_from(r.points()[i - 1]) }
+    assert (length - 6.0).abs() < 0.06 && r.sample(0.0) == top
+    assert r.sample(1.0).y.abs() < 0.06
+    r.pin(12, RIGHT)
+    r.pin(0, top.plus(RIGHT))
+    r.step(RIGHT, [])
+    assert r.sample(1.0) == RIGHT && r.sample(0.0) == top.plus(RIGHT)
+    r.unpin(12)
+    for _ in 0..60u64 { r.step(RIGHT.times(10.0), []) }
+    assert r.sample(1.0).x > 1.2
+}
+
+test "loose rope tether lets a walker swing and come back" {
+    let (at, speed) = tether_constrain(Vec3 {}, 3.0, RIGHT.times(4.0), vec3(5.0, 7.0, 2.0))
+    assert at == RIGHT.times(3.0) && speed == vec3(0.0, 7.0, 2.0)
+    assert tether_constrain(Vec3 {}, 3.0, at, RIGHT) == (at, Vec3 {})
+    let back = RIGHT.times(-2.0)
+    assert tether_constrain(Vec3 {}, 3.0, at, back) == (at, back)
+    assert tether_constrain(Vec3 {}, 3.0, RIGHT, RIGHT) == (RIGHT, RIGHT)
+    assert tether_constrain(UP, 0.0, RIGHT, RIGHT) == (UP, Vec3 {})
+    assert tether_constrain(vec3(std.f32.NAN, 0.0, 0.0), 1.0, at, speed) == (at, speed)
+}
+
+test "loose rope and cloth stay outside blocks and balls" {
+    let ground = block(vec3(0.0, -0.5, 0.0), vec3(10.0, 1.0, 10.0))
+    let rock = ball(UP, 0.6)
+    let r = loose_rope(UP.times(2.0), UP, 4)
+    let c = cloth(vec3(-1.0, 2.0, 1.0), RIGHT.times(2.0), AHEAD.times(2.0), 5, 5)
+    assert rock.holds(r.sample(1.0))
+    let touching = false
+    for _ in 0..90u64 {
+        r.step(Vec3 {}, [ground, rock])
+        c.step(Vec3 {}, [ground, rock])
+        for p in r.points() { assert !ground.holds(p) && !rock.holds(p) }
+        for p in c.net.pos {
+            assert !ground.holds(p) && !rock.holds(p)
+            if p.far_from(UP) < 0.631 { touching = true }
+        }
+    }
+    assert touching
+    let m = c.to_mesh()
+    for v in m.corners {
+        let p = vec3(v[0], v[1], v[2])
+        assert !ground.holds(p) && !rock.holds(p)
+    }
+}
+
+test "cloth wind, anchors and loose rope repeat over 300 steps" {
+    let c = cloth(UP, RIGHT.times(1.8), UP.times(-1.1), 8, 5)
+    c.pin_left()
+    let r = loose_rope(UP, Vec3 {}, 6)
+    let (again, other) = (c.clone(), r.clone())
+    for i in 0..300u64 {
+        let wind = vec3(5.0, 0.0, 18.0 + i.to_f32().sin())
+        c.step(wind, [])
+        again.step(wind, [])
+        r.step(wind, [])
+        other.step(wind, [])
+    }
+    assert r.points() == other.points() && r.sample(1.0).z > 0.1
+    let m = c.to_mesh()
+    assert m.corners == again.to_mesh().corners
+    assert m.corners[0][1] == 1.0 && m.corners[0][2] == 0.0
+    assert m.corners[7][2].abs() > 0.05
+    assert m.triangles() == 112 && m.corners.len() == 80
+    for i in 0..40u64 {
+        let v = m.corners[i]
+        let n = vec3(v[3], v[4], v[5])
+        assert (n.length() - 1.0).abs() < 0.0001
+        let back = m.corners[i + 40]
+        assert n.times(-1.0) == vec3(back[3], back[4], back[5])
+    }
+    for i in 0..m.triangles() {
+        let j = i * 3
+        let (a, b, d) = (m.indices[j], m.indices[j + 1], m.indices[j + 2])
+        assert a < 80 && b < 80 && d < 80 && a != b && b != d && a != d
+    }
+}
+
+test "a five metre jump carries cloth and loose rope without a kick" {
+    let jump = RIGHT.times(5.0)
+    let cape = cloth(UP, RIGHT.times(0.6), DOWN.times(1.2), 6, 8)
+    cape.pin_top()
+    let r = loose_rope(UP, Vec3 {}, 6)
+    r.impulse(6, AHEAD)
+    r.step(Vec3 {}, [])
+    let next = r.clone()
+    next.step(Vec3 {}, [])
+    r.carry(jump)
+    r.step(Vec3 {}, [])
+    assert near3(r.sample(0.0), UP.plus(jump))
+    assert near3(r.sample(1.0), next.sample(1.0).plus(jump))
+    cape.carry(jump)
+    for _ in 0..300u64 { cape.step(Vec3 {}, []) }
+    for col in 0..6u64 {
+        let top = vec3(5.0 + col.to_f32() * 0.12, 1.0, 0.0)
+        assert near3(cape.net.pos[col], top)
+        assert cape.net.pos[42 + col].far_from(top.plus(DOWN.times(1.2))) < 0.04
+    }
+}
+
+test "cloth and loose rope bound the work and ignore bad pins" {
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    let r = loose_rope(UP, Vec3 {}, std.u32.MAX)
+    assert r.points().len() == 65
+    r.carry(bad)
+    r.pin(0, bad)
+    r.impulse(1, bad)
+    r.gravity = std.f32.NAN
+    r.iterations = std.u32.MAX
+    r.damping = -1.0
+    r.step(bad, [])
+    assert r.sample(std.f32.NAN) == UP && r.sample(1.0).is_finite()
+    let c = cloth(UP, RIGHT, AHEAD, 100, 100)
+    c.pin_top()
+    c.unpin(0, 0)
+    c.carry(bad)
+    c.pin(1, 0, bad)
+    c.pin(100, 100, UP)
+    c.damping = std.f32.NAN
+    c.gravity = std.f32.INFINITY
+    c.iterations = 0
+    c.step(bad, [])
+    let m = c.to_mesh()
+    assert m.corners.len() == 512
+    for v in m.corners { for x in v { assert x.is_finite() } }
+    assert m.corners[1][1] == 1.0
+}
