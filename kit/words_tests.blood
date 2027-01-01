@@ -133,3 +133,128 @@ test "paragraph rejects odd sizes and reports bad coordinates" {
     assert w.paragraph(.Top, std.f32.NAN, 0.0, 10.0, 4.0, rgb(0), "note", 0, 1) == 0
     assert w.odd && w.lines().is_empty()
 }
+
+priv fn fit_wide(w: Words, size: f32, text: str) -> f32 {
+    if w.width(size, text) is .Some(wide) { return wide }
+    let count = 0.0f32
+    for c in text.chars() { if c != 0xADu32 { count += 1.0 } }
+    size * 0.62 * count
+}
+
+test "fit leaves a name that fits, and an empty text empty" {
+    let w = Words.new()
+    let size = 4.0f32
+    let sword = "Sword"
+    let wide = fit_wide(w, size, sword)
+    assert w.fit(size, wide, sword) == sword
+    assert w.fit(size, wide + 1.0, sword) == sword
+    assert w.fit(size, 50.0, "").is_empty()
+    assert w.fit(size, 50.0, "", "...").is_empty()
+}
+
+test "fit cuts at the last space when enough of the name remains" {
+    let w = Words.new()
+    let size = 4.0f32
+    let text = "Ceremonial sword of the northern watch"
+    let at = fit_wide(w, size, "Ceremonial sword o...")
+    assert w.fit(size, at, text) == "Ceremonial sword..."
+}
+
+test "fit cuts between letters when the first word alone is too long" {
+    let w = Words.new()
+    let size = 4.0f32
+    let text = "Ceremonialsword"
+    let at = fit_wide(w, size, "Ceremon...")
+    assert w.fit(size, at, text) == "Ceremon..."
+    assert !w.fit(size, at, text).contains(" ")
+}
+
+test "fit never cuts a sign of more than one byte in two" {
+    let w = Words.new()
+    let size = 4.0f32
+    let text = "éééééééé"
+    let at = fit_wide(w, size, "éé...")
+    let got = w.fit(size, at, text)
+    assert got == "éé..."
+    for c in got.chars() { assert c == 0xE9u32 || c == 46u32 }
+    let han = "字字字字"
+    let cut = w.fit(size, fit_wide(w, size, "字..."), han)
+    assert cut == "字..."
+    for c in cut.chars() { assert c == 0x5B57u32 || c == 46u32 }
+}
+
+test "fit gives only the end when not even one letter fits before it" {
+    let w = Words.new()
+    let size = 4.0f32
+    let dots = fit_wide(w, size, "...")
+    let letter = fit_wide(w, size, "A...")
+    assert dots < letter
+    let mid = (dots + letter) * 0.5
+    assert w.fit(size, mid, "ABC") == "..."
+}
+
+test "fit is empty when the end alone is too wide, and keeps only the beginning when the end is empty" {
+    let w = Words.new()
+    let size = 4.0f32
+    assert w.fit(size, 1.0, "Hello hello hello", "WWWWWWWWWW").is_empty()
+    let text = "Ceremonialsword"
+    let at = fit_wide(w, size, "Ceremon")
+    assert w.fit(size, at, text, "") == "Ceremon"
+}
+
+test "fit counts a line end as a space" {
+    let w = Words.new()
+    let size = 4.0f32
+    assert w.fit(size, 80.0, "ab\ncd") == "ab\ncd"
+    let text = "Hello\nWorld"
+    let at = fit_wide(w, size, "Hello W...")
+    assert w.fit(size, at, text) == "Hello..."
+}
+
+test "fit is empty for a size or width that is 0, below 0 or no number" {
+    let w = Words.new()
+    for bad in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        assert w.fit(bad, 50.0, "Hello").is_empty() && w.fit(5.0, bad, "Hello").is_empty()
+    }
+}
+
+test "fit cuts between letters when a space cut would leave less than half" {
+    let w = Words.new()
+    let size = 4.0f32
+    let text = "A Ceremonialsword"
+    let at = fit_wide(w, size, "A Ceremon...")
+    let got = w.fit(size, at, text)
+    assert got != "A..." && got.starts_with("A C") && got.ends_with("...")
+}
+
+test "fit is never wider than allowed, and never shorter when there is more room, except a cut that moves to a space" {
+    let w = Words.new()
+    let size = 4.0f32
+    let end = "..."
+    for text in ["Sword", "Ceremonial sword of the northern watch", "Ceremonialsword", "A Ceremonialsword", "Café naïve 字"] {
+        let prev: str = ""
+        for i in 0..=80u32 {
+            let max_wide = i.to_f32()
+            let got = w.fit(size, max_wide, text)
+            assert fit_wide(w, size, got) <= max_wide || max_wide == 0.0
+            let body = if got == text || !got.ends_with(end) { got.clone() } else { got[0..got.len() - end.len()].clone() }
+            if body.char_count() < prev.char_count() {
+                assert prev.starts_with("${body} ")
+            }
+            prev = body
+        }
+    }
+}
+
+test "fit measures a font of one's own as wrap does" {
+    let w = Words.new()
+    w.own_letters = true
+    let size = 4.0f32
+    let text = "abcdefghij"
+    let room = size * 0.62 * 5.0
+    let lines = w.wrap(size, room, text)
+    assert lines.len() >= 1 && lines[0] == "abcde"
+    assert w.fit(size, room, "abcde") == "abcde"
+    assert w.fit(size, room, text) == "ab..."
+    assert fit_wide(w, size, w.fit(size, room, text)) <= room
+}
