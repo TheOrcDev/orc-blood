@@ -318,3 +318,25 @@ test "a door whose lock can break writes the same save as in 0.13.0" {
         assert !t_door_text(plain).contains("endless") && t_door_from(t_door_text(plain)) == plain
     }
 }
+
+test "a lock that nobody can break doesn't spoil the save, and is as strong as before afterwards" {
+    for hp in [std.f32.INFINITY, 5.0e9, -1.0] {
+        let d = HingeDoor { locked: true, tried: true, lock_hp: hp, ..t_door() }
+        let text = t_door_text(d)
+        assert text.starts_with("orc-save")
+        let again = t_door_from(text)
+        assert again.locked && again.tried
+        assert !again.force_open(AHEAD, 10.0, 1000.0) && again.locked
+    }
+}
+test "a door with a lock above the most that a save keeps comes back whole, also from an older save" {
+    let d = HingeDoor { angle: 0.5, locked: true, tried: true, lock_hp: 5.0e9, ..t_door() }
+    let text = t_door_text(d)
+    let held = HingeDoor { lock_hp: 1.0e9, ..d }
+    assert t_door_from(text) == held
+    // 0.13.0 wrote the number as it was
+    let old = std.text.replace(t_door_text(HingeDoor { lock_hp: 5.5, ..d }), "cellar.lock_hp 5.5", "cellar.lock_hp 5000000000")
+    assert old != text && t_door_from(old) == held
+    // and below nothing is nothing
+    assert t_door_from(t_door_text(HingeDoor { lock_hp: -1.0, ..d })) == HingeDoor { lock_hp: 0.0, ..d }
+}
