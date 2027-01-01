@@ -162,7 +162,8 @@ function thicker(tris, flat, at, thin) {
   return tris;
 }
 /** Triangles over loops that lie flat, with holes. A corner stays who it is, so the rim fits the net, however the triangles inside turn out. */
-function covered(rings, flat) {
+function covered(rings, place) {
+  const placed = new Map(), flat = (i) => { let p = placed.get(i); if (!p) { p = place(i); placed.set(i, p); } return p; };
   const area = (l) => { let s = 0; for (let i = 0; i < l.length; i++) { const p = flat(l[i]), q = flat(l[(i + 1) % l.length]); s += p[0] * q[1] - p[1] * q[0]; } return s / 2; };
   const within = (p, l) => { let odd = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const a = flat(l[i]), b = flat(l[j]); if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) odd = !odd; } return odd; };
   const outer = [], holes = [], out = [];
@@ -179,16 +180,25 @@ function covered(rings, flat) {
       const [, i, j] = pairs.slice(0, 500).find(([, x, y]) => !crosses(l[x], h[y], l) && !o.holes.some((k) => crosses(l[x], h[y], k))) ?? pairs[0];
       l = [...l.slice(0, i + 1), ...h.slice(j), ...h.slice(0, j + 1), ...l.slice(i)];
     }
+    // How good an ear is hangs on its three corners alone, and one that is free stays free: so only the two beside the last one are looked at again, and those that it stood in
+    const many = new Map(), pts = l.map(flat), ears = l.map(() => null);
+    for (const v of l) many.set(v, (many.get(v) ?? 0) + 1);
+    const look = (i) => {
+      const n = l.length, h = (i + n - 1) % n, j = (i + 1) % n, a = l[h], b = l[i], c = l[j], p = pts[h], q = pts[i], r = pts[j], t = side2(p, q, r);
+      if (t < 0) return { good: -Infinity, by: -1 };
+      for (let m = 0; m < n; m++) { const k = l[m]; if (k === a || k === b || k === c) continue; const x = pts[m]; if (side2(p, q, x) >= 0 && side2(q, r, x) >= 0 && side2(r, p, x) >= 0) return { good: -Infinity, by: k }; }
+      return { good: t / (Math.max((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, (q[0] - r[0]) ** 2 + (q[1] - r[1]) ** 2, (r[0] - p[0]) ** 2 + (r[1] - p[1]) ** 2) || 1e-30), by: -1 };
+    };
+    for (let i = 0; i < l.length; i++) ears[i] = look(i);
     while (l.length > 3) {
       let pick = 0, most = -Infinity;
-      for (let i = 0; i < l.length; i++) {
-        const a = l[(i + l.length - 1) % l.length], b = l[i], c = l[(i + 1) % l.length], p = flat(a), q = flat(b), r = flat(c), t = side2(p, q, r);
-        if (t < 0 || l.some((k) => { if (k === a || k === b || k === c) return false; const x = flat(k); return side2(p, q, x) >= 0 && side2(q, r, x) >= 0 && side2(r, p, x) >= 0; })) continue;
-        const long = Math.max((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, (q[0] - r[0]) ** 2 + (q[1] - r[1]) ** 2, (r[0] - p[0]) ** 2 + (r[1] - p[1]) ** 2) || 1e-30;
-        if (t / long > most) { most = t / long; pick = i; }
-      }
-      out.push([l[(pick + l.length - 1) % l.length], l[pick], l[(pick + 1) % l.length]]);
-      l.splice(pick, 1);
+      for (let i = 0; i < l.length; i++) if (ears[i].good > most) { most = ears[i].good; pick = i; }
+      const gone = l[pick];
+      out.push([l[(pick + l.length - 1) % l.length], gone, l[(pick + 1) % l.length]]);
+      for (const x of [l, pts, ears]) x.splice(pick, 1);
+      many.set(gone, many.get(gone) - 1);
+      const n = l.length, free = !many.get(gone), beside = [(pick + n - 1) % n, pick % n];
+      for (let i = 0; i < n; i++) if (beside.includes(i) || (free && ears[i].by === gone)) ears[i] = look(i);
     }
     out.push(l);
   }
@@ -218,7 +228,7 @@ function clipped(piece, n, d, low, cut) {
     if (!many) continue;
     const i = many === 1 ? k.indexOf(true) : k.indexOf(false), [a, b, c] = [i, (i + 1) % 3, (i + 2) % 3], [x, y] = [between(t.v[a], t.v[b]), between(t.v[a], t.v[c])];
     const tb = share(t.v[a], t.v[b]), tc = share(t.v[a], t.v[c]), corner = (e) => ({ v: t.v[e], n: t.n[e], uv: t.uv[e] }), X = { v: x, n: mixed(t.n[a], t.n[b], tb), uv: mixed(t.uv[a], t.uv[b], tb) }, Y = { v: y, n: mixed(t.n[a], t.n[c], tc), uv: mixed(t.uv[a], t.uv[c], tc) };
-    const put = (...l) => out.push({ v: l.map((e) => e.v), n: l.map((e) => e.n), uv: l.map((e) => e.uv), m: t.m, cut: t.cut });
+    const put = (...l) => out.push({ v: l.map((e) => e.v), n: l.map((e) => e.n), uv: l.map((e) => e.uv), m: t.m, cut: t.cut, src: t.src });
     if (many === 1) { put(corner(a), X, Y); steps.push([y, x]); } else { put(X, corner(b), corner(c)); put(X, corner(c), Y); steps.push([x, y]); }
   }
   if (!steps.length) return { at, q, tris: out };
@@ -306,21 +316,120 @@ function seedsOf(q, tris, many, r, solid, flat = null) {
   return seeds;
 }
 
+/** The strips that wood tears in, side by side across the grain: how far each one's end lies from where a smooth cut would be. Between two strips it goes from one to the other within
+ *  a hair's breadth, and every strip ends a little slanted. `at`: where the one and the other begin and end, along `across`. */
+function stripsOf(net, axis, seed) {
+  const r = dice(seed * 6007 + 29), spread = sub(net.hi, net.lo), [wide, thin] = [0, 1, 2].filter((k) => k !== axis).sort((a, b) => spread[b] - spread[a] || a - b);
+  // leaning, so that a strip is not as wide before as behind
+  const across = (o) => o[wide] + 0.45 * o[thin], all = net.at.map(across), [from, to] = [lowest(all), highest(all)], one = Math.min(0.034, spread[wide] / 7), flank = one * 0.07, most = Math.min(0.085, spread[axis] * 0.045);
+  const at = [], high = [], side = [], put = (u, h, flanks) => { at.push(u); high.push(h); side.push(flanks); };
+  let last = 0;
+  for (let u = from - one * r(); u < to + one;) {
+    const w = one * (0.45 + 1.2 * r()), end = u + w - flank;
+    let h = (r() * 2 - 1) * most;
+    if (Math.abs(h - last) < most * 0.45) h = last > 0 ? last - most * (0.5 + 0.5 * r()) : last + most * (0.5 + 0.5 * r());
+    const lean = (r() - 0.5) * 0.9 * w, slope = (x) => h + lean * (2 * (x - u) / (end - u) - 1);
+    put(u, slope(u), false);
+    // small teeth all along its end, and now and then a single fibre that stands out far
+    for (let x = u + one * (0.08 + 0.2 * r()); x < end - one * 0.07; x += one * (0.08 + 0.2 * r())) {
+      const thin = one * 0.05;
+      if (r() < 0.24 && x + 2 * thin < end - one * 0.05) { const far = (r() < 0.5 ? -1 : 1) * most * (0.15 + 0.3 * r()); put(x, slope(x), false); put(x + thin, slope(x) + far, false); put(x + 2 * thin, slope(x), false); x += 2 * thin; } else put(x, slope(x) + (r() * 2 - 1) * most * 0.13, false);
+    }
+    put(end, slope(end), true);
+    last = h; u += w;
+  }
+  const shift = (u) => { let a = 0, b = at.length - 1; if (u <= at[0]) return high[0]; if (u >= at[b]) return high[b]; while (b - a > 1) { const m = (a + b) >> 1; if (at[m] <= u) a = m; else b = m; } return high[a] + (high[b] - high[a]) * (u - at[a]) / (at[b] - at[a]); };
+  // and where a place lies across the grain for the cut: nearly the same all over a strip, so a slanting cut stays level in it and goes on along the grain beside it
+  const lies = [at[0]];
+  for (let k = 1, saved = 0; k < at.length; k++) { const d = at[k] - at[k - 1]; if (side[k - 1]) { lies.push(lies[k - 1] + d + saved); saved = 0; } else { lies.push(lies[k - 1] + 0.08 * d); saved += 0.92 * d; } }
+  const over = (xs, ys, x) => { let a = 0, b = xs.length - 1; if (x <= xs[0]) return ys[0] + x - xs[0]; if (x >= xs[b]) return ys[b] + x - xs[b]; while (b - a > 1) { const m = (a + b) >> 1; if (xs[m] <= x) a = m; else b = m; } return ys[a] + (ys[b] - ys[a]) * (x - xs[a]) / (xs[b] - xs[a]); };
+  return { at, lies, across, shift, most, wide, step: (u) => over(at, lies, u), stepBack: (s) => over(lies, at, s), lean: (o) => 0.45 * o[thin] };
+}
+/** Triangles cut into slices by many parallel scores, each at once into all of its slices: one score after the other would make fans that multiply. `s`: how far across each corner lies,
+ *  `us`: the scores, rising. `made(a, b, share, u)` adds a corner between two others, and both triangles at an edge get the same. `slice(k)` of a triangle: in front of how many scores it lies. */
+function sliced(tris, s, us, made) {
+  const tiny = 1e-7, known = new Map(), out = [], first = (x) => { let a = 0, b = us.length; while (a < b) { const m = (a + b) >> 1; if (us[m] > x) b = m; else a = m + 1; } return a; };
+  // the new corners on an edge, from its lower number to its higher one
+  const rungs = (a, b) => {
+    const k = `${a},${b}`;
+    let l = known.get(k);
+    if (!l) {
+      l = [];
+      const [lo, hi] = s[a] < s[b] ? [s[a], s[b]] : [s[b], s[a]];
+      for (let i = first(lo + tiny); i < us.length && us[i] < hi - tiny; i++) { const share = (us[i] - s[a]) / (s[b] - s[a]); l.push({ v: made(a, b, share, us[i]), share, s: us[i] }); }
+      if (s[a] > s[b]) l.reverse();
+      known.set(k, l);
+    }
+    return l;
+  };
+  for (const t of tris) {
+    const far = t.v.map((v) => s[v]), [lo, hi] = [Math.min(...far), Math.max(...far)], from = first(lo + tiny);
+    if (!(us[from] < hi - tiny)) { out.push({ ...t, slice: first((lo + hi) / 2) }); continue; }
+    const ring = [];
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [t.v[k], t.v[(k + 1) % 3]], e = (k + 1) % 3, l = a < b ? rungs(a, b) : [...rungs(b, a)].reverse();
+      ring.push({ v: a, n: t.n[k], uv: t.uv[k], s: s[a] });
+      for (const x of l) { const m = a < b ? x.share : 1 - x.share; ring.push({ v: x.v, n: mixed(t.n[k], t.n[e], m), uv: mixed(t.uv[k], t.uv[e], m), s: x.s }); }
+    }
+    for (let i = from; i <= us.length; i++) {
+      const [low, high] = [i === from ? -Infinity : us[i - 1], i < us.length && us[i] < hi - tiny ? us[i] : Infinity], l = ring.filter((x) => x.s >= low - tiny && x.s <= high + tiny);
+      for (let k = 2; k < l.length; k++) { const c = [l[0], l[k - 1], l[k]]; out.push({ ...t, v: c.map((x) => x.v), n: c.map((x) => x.n), uv: c.map((x) => x.uv), slice: i }); }
+      if (high === Infinity) break;
+    }
+  }
+  return out;
+}
+/** The skin with a corner wherever a score runs over one of its edges. What isn't needed goes again when the skin of each piece is laid from its rim. */
+function scored(net, strips) {
+  const at = [...net.at], s = at.map(strips.across);
+  return { ...net, at, tris: sliced(net.tris, s, strips.at, (a, b, m) => at.push(mixed(at[a], at[b], m)) - 1) };
+}
+/** The broken faces of a piece, scored too: in the bent space of the cut they are flat, but in truth they go up and down like stairs, a step at each score. Each triangle then lies on one
+ *  step: `step` says on which. */
+function stepped(piece, strips, back) {
+  const at = [...piece.at], q = [...piece.q], s = q.map(strips.across), broken = piece.tris.filter((t) => t.cut >= 0), edges = new Map(), inner = new Set(), faces = new Map(), out = piece.tris.filter((t) => !(t.cut >= 0));
+  for (const { v, cut } of broken) for (let k = 0; k < 3; k++) { const [a, b] = [v[k], v[(k + 1) % 3]], e = a < b ? `${a},${b}` : `${b},${a}`, l = edges.get(e); if (l) l.push(cut); else edges.set(e, [cut]); }
+  const cut = sliced(broken, s, strips.lies, (a, b, m) => { const l = edges.get(`${a},${b}`), i = at.length; q.push(mixed(q[a], q[b], m)); at.push(back(q[i])); if (l.length === 2 && l[0] === l[1]) inner.add(i); return i; });
+  for (const t of cut) { const k = `${t.cut},${t.slice}`, l = faces.get(k); if (l) l.push(t); else faces.set(k, [t]); }
+  for (const list of faces.values()) {
+    // each step from its rim alone: new corners in the middle of a face stand in a straight line, and nobody needs them
+    const sum = new Map(), on = new Map(), steps = [];
+    let up = [0, 0, 0];
+    for (const { v } of list) {
+      const n = cross(sub(q[v[1]], q[v[0]]), sub(q[v[2]], q[v[0]])); up = up.map((e, k) => e + n[k]);
+      for (let k = 0; k < 3; k++) { const a = v[k], b = v[(k + 1) % 3], e = a < b ? `${a},${b}` : `${b},${a}`; sum.set(e, (sum.get(e) ?? 0) + (a < b ? 1 : -1)); }
+    }
+    for (const [e, many] of sum) { const [a, b] = e.split(',').map(Number), [x, y] = many > 0 ? [a, b] : [b, a]; for (let k = 0; k < Math.abs(many); k++) if (inner.has(x)) on.set(x, y); else steps.push([x, y]); }
+    for (const l of steps) for (let k = 0; inner.has(l[1]) && k < inner.size; k++) l[1] = on.get(l[1]);
+    const real = steps.filter(([a, b]) => a !== b), rings = real.length ? loopsOf(real) : [];
+    if (!rings) throw no('a torn face doesn\'t close', 'Take another --seed.');
+    if (!(len(up) > 0) || !rings.length) continue;
+    up = unit(up);
+    const u = unit(cross(Math.abs(up[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], up)), w = cross(up, u);
+    out.push(...brokenFace(covered(rings, (i) => [dot(q[i], u), dot(q[i], w)]), at, list[0].cut).map((x) => ({ ...x, step: list[0].slice })));
+  }
+  return { at, q, tris: out };
+}
+
 /** All pieces of a solid: [{ at, tris }], each closed, `cut` of a triangle saying through which other piece's side it was made. */
 function solidPieces(net, { as, pieces: many, grain, seed }) {
-  const r = dice(seed * 7919 + 17), axis = { x: 0, y: 1, z: 2 }[grain], spread = sub(net.hi, net.lo), bends = as === 'stone' || as === 'wood';
-  const waves = bends ? Array.from({ length: 5 }, () => { const k = [0, 1, 2].map(() => (r() - 0.5) * 22 / net.size); return { k, f: r() * 6.283, way: [0, 1, 2].map(() => (r() - 0.5) * 0.5 / (len(k) * 5 || 1) * (as === 'wood' ? 0.25 : 1)) }; }) : [];
+  const r = dice(seed * 7919 + 17), axis = { x: 0, y: 1, z: 2 }[grain], spread = sub(net.hi, net.lo), bends = as === 'stone';
+  const waves = bends ? Array.from({ length: 5 }, () => { const k = [0, 1, 2].map(() => (r() - 0.5) * 22 / net.size); return { k, f: r() * 6.283, way: [0, 1, 2].map(() => (r() - 0.5) * 0.5 / (len(k) * 5 || 1)) }; }) : [];
   // along the grain everything is squeezed, so pieces come out long; cut there, and measured here
   const bent = (p) => { const o = [0, 0, 0]; for (const w of waves) { const h = Math.sin(dot(p, w.k) + w.f); for (let k = 0; k < 3; k++) o[k] += w.way[k] * h; } return o; }, squeezed = as === 'wood' ? Math.max(3, spread[axis] / Math.max(...spread.filter((_, k) => k !== axis)) * 5) : 1;
   // stone breaks in a rough line, too. Each of the three numbers of a place is shifted by where it lies by the other two, one after the other: so the way back is exact
   const jag = (o, k) => { const a = o.map((x, e) => (e === k ? 0 : x / net.size)); return net.size * (0.011 * wavy(a.map((x) => x / 0.075), 11 + k) + 0.006 * wavy(a.map((x) => x / 0.032), 14 + k)); };
-  // wood tears: fibre beside fibre it gives way at another height. That only shifts a place along the grain, by where it is across it, so the way back is exact
-  const teeth = Math.min(0.035, spread[axis] * 0.021), torn = (o) => { if (as !== 'wood') return 0; const a = o.map((x, k) => (k === axis ? 0 : x)); return teeth * (0.75 * wavy(a.map((x) => x / 0.034), 1) + 0.45 * wavy(a.map((x) => x / 0.092), 2)); };
-  const straight = (p) => { const o = bent(p).map((x, k) => x + p[k]); if (as === 'stone') for (let k = 0; k < 3; k++) o[k] += jag(o, k); o[axis] = (o[axis] + torn(o)) / squeezed; return o; };
+  // Wood tears in strips: each ends at another height than the one beside it, with straight sides along the grain. That only shifts a place along the grain, by where it is
+  // across it, so the way back is exact. And between two scores the shift is even, so a cut through triangles that end at them is exact as well
+  const strips = as === 'wood' ? stripsOf(net, axis, seed) : null;
+  const torn = (o) => (strips ? strips.shift(strips.across(o)) : 0);
+  const straight = (p) => { const o = bent(p).map((x, k) => x + p[k]); if (as === 'stone') for (let k = 0; k < 3; k++) o[k] += jag(o, k); o[axis] = (o[axis] + torn(o)) / squeezed; if (strips) o[strips.wide] = strips.step(strips.across(o)) - strips.lean(o); return o; };
   // the way back to the real place: what the waves add is small and gentle, so taking it off again and again closes in on it
-  const back = (q) => { const o = [...q]; o[axis] = o[axis] * squeezed - torn(o); if (as === 'stone') for (let k = 2; k >= 0; k--) o[k] -= jag(o, k); let p = o; for (let i = 0; i < 40; i++) p = sub(o, bent(p)); return p; };
+  const back = (q) => { const o = [...q]; if (strips) o[strips.wide] = strips.stepBack(strips.across(o)) - strips.lean(o); o[axis] = o[axis] * squeezed - torn(o); if (as === 'stone') for (let k = 2; k >= 0; k--) o[k] -= jag(o, k); let p = o; for (let i = 0; i < 40; i++) p = sub(o, bent(p)); return p; };
   const order = [0, 1, 2].sort((a, b) => spread[a] - spread[b]), flat = spread[order[0]] < 0.2 * spread[order[1]] ? { axis: order[0], mid: (net.lo[order[0]] + net.hi[order[0]]) / 2 } : null;
-  const q = net.at.map(straight), seeds = seedsOf(q, net.tris, many, r, as === 'stone', flat), cells = [], solids = solidsOf(net);
+  const seeds = seedsOf(net.at.map(straight), net.tris, many, r, as === 'stone', flat), cells = [];
+  if (strips) net = scored({ ...net, tris: net.tris.map((t, src) => ({ ...t, src })) }, strips);
+  const q = net.at.map(straight), solids = solidsOf(net);
   for (let i = 0; i < seeds.length; i++) for (const [solid, own] of solids.entries()) {
     let piece = { at: [...net.at], q: [...q], tris: own };
     const others = seeds.map((_, k) => k).filter((k) => k !== i).sort((a, b) => len(sub(seeds[a], seeds[i])) - len(sub(seeds[b], seeds[i])) || a - b);
@@ -332,6 +441,7 @@ function solidPieces(net, { as, pieces: many, grain, seed }) {
       piece = clipped(piece, sub(seeds[b], seeds[a]), (dot(seeds[b], seeds[b]) - dot(seeds[a], seeds[a])) / 2, i < j, j);
       if (!piece.tris.length) break;
     }
+    if (strips && piece.tris.length) piece = stepped(piece, strips, back);
     for (const tris of piece.tris.length ? apart(piece.tris) : []) cells.push({ cell: i, solid, at: piece.at, q: piece.q, tris });
   }
   return meeting(cells, net, back).map((c) => ({ ...c, back, axis, squeezed, least: net.lo, most: net.hi }));
@@ -402,15 +512,22 @@ function meeting(cells, { size, lo: least, hi: most }, back) {
   };
   for (const c of cells) {
     c.faces = new Map();
-    for (const { v, cut } of c.tris) if (cut >= 0) { if (!c.faces.has(cut)) c.faces.set(cut, []); c.faces.get(cut).push(v); } else for (const x of v) fixed.add(x);
-    for (const list of c.faces.values()) for (const [a, b] of rimOf(list)) for (const [x, y] of [[a, b], [b, a]]) { if (!beside.has(x)) beside.set(x, new Set()); beside.get(x).add(y); }
+    for (const { v, n, uv, m, cut, src, step = 0 } of c.tris) if (src !== undefined) {
+      // what comes from one triangle of the skin is flat, and is laid anew from its rim as well
+      const k = `skin,${src}`;
+      if (!c.faces.has(k)) c.faces.set(k, { cut, m, src, list: [], own: new Map() });
+      const f = c.faces.get(k);
+      f.list.push(v);
+      v.forEach((x, e) => { fixed.add(x); f.own.set(x, { n: n[e], uv: uv[e] }); });
+    } else if (cut >= 0) { const k = `${cut},${step}`; if (!c.faces.has(k)) c.faces.set(k, { cut, step, list: [] }); c.faces.get(k).list.push(v); } else for (const x of v) fixed.add(x);
+    for (const { list } of c.faces.values()) for (const [a, b] of rimOf(list)) for (const [x, y] of [[a, b], [b, a]]) { if (!beside.has(x)) beside.set(x, new Set()); beside.get(x).add(y); }
   }
-  const ends = (x) => fixed.has(x) || beside.get(x).size !== 2, goes = new Map(), walkedOn = new Set();
+  const scoredSkin = cells.some((c) => c.tris.some((t) => t.src !== undefined)), ends = (x) => (fixed.has(x) && !scoredSkin) || beside.get(x).size !== 2, goes = new Map(), walkedOn = new Set();
   const off = (x, a, b) => { const way = sub(at[b], at[a]), long = dot(way, way), share = long > 0 ? Math.min(1, Math.max(0, dot(sub(at[x], at[a]), way) / long)) : 0; return len(sub(sub(at[x], at[a]), way.map((e) => e * share))); };
-  const thin = (l, from, to) => {
+  const thin = (l, from, to, bend) => {
     let far = 0, pick = -1;
     for (let k = from + 1; k < to; k++) { const d = off(l[k], l[from], l[to]); if (d > far) { far = d; pick = k; } }
-    if (far > bend) { thin(l, from, pick); thin(l, pick, to); return; }
+    if (far > bend) { thin(l, from, pick, bend); thin(l, pick, to, bend); return; }
     for (let k = from + 1; k < to; k++) goes.set(l[k], len(sub(at[l[k]], at[l[from]])) <= len(sub(at[l[k]], at[l[to]])) ? l[from] : l[to]);
   };
   for (const [x, near] of beside) if (ends(x)) for (const y of near) {
@@ -418,15 +535,28 @@ function meeting(cells, { size, lo: least, hi: most }, back) {
     const l = [x, y];
     while (!ends(l.at(-1))) { walkedOn.add(l.at(-1)); l.push([...beside.get(l.at(-1))].find((e) => e !== l.at(-2))); }
     if (l.at(-1) === x) continue;
+    // a rim in the skin stays where it is, and only corners in the middle of a straight line go
+    if (l.some((e, k) => k && k < l.length - 1 && fixed.has(e))) { thin(l, 0, l.length - 1, size * 1e-6); continue; }
     // one gentle wave from end to end: until here each corner was bent by the way on which its piece came to it, and they jumped by millimetres from one to the next
     const [from, to] = [x, l.at(-1)], way = sub(spots[to].q, spots[from].q), wave = l.map((e) => back(spots[e].q)), [a, b] = [sub(at[from], wave[0]), sub(at[to], wave.at(-1))];
     for (let k = 1; k < l.length - 1; k++) at[l[k]] = [0, 1, 2].map((e) => Math.min(most[e], Math.max(least[e], wave[k][e] + mixed(a, b, dot(sub(spots[l[k]].q, spots[from].q), way) / dot(way, way))[e])));
-    thin(l, 0, l.length - 1);
+    thin(l, 0, l.length - 1, bend);
   }
   for (const c of cells) {
-    // each broken face once more as a whole, from its rim: that is the same from both sides, so its triangles are, too, and neither pokes through the other
-    const kept = c.tris.filter((t) => !(t.cut >= 0));
-    for (const [cut, list] of c.faces) {
+    // each broken face once more as a whole, and torn wood each of its steps, from its rim: that is the same from both sides, so its triangles are, too, and neither pokes through the other
+    const kept = c.tris.filter((t) => !(t.cut >= 0) && t.src === undefined);
+    for (const { cut, step, list, own, m, src } of c.faces.values()) {
+      if (own) {
+        let up = [0, 0, 0];
+        for (const [x, y, z] of list) { const n = cross(sub(at[y], at[x]), sub(at[z], at[x])); up = up.map((e, k) => e + n[k]); }
+        const steps = rimOf(list, (x) => goes.get(x) ?? x);
+        if (!(len(up) > 0) || !steps.length) continue;
+        up = unit(up);
+        const u = unit(cross(Math.abs(up[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0], up)), w = cross(up, u), rings = loopsOf(steps);
+        if (!rings) throw no('its skin doesn\'t close', 'Take another --seed.');
+        for (const v of covered(rings, (i) => [dot(at[i], u), dot(at[i], w)])) kept.push({ v, n: v.map((x) => own.get(x).n), uv: v.map((x) => own.get(x).uv), m, cut, src });
+        continue;
+      }
       let up = [0, 0, 0];
       for (const [x, y, z] of list) { const n = cross(sub(spots[y].q, spots[x].q), sub(spots[z].q, spots[x].q)); up = up.map((e, k) => e + n[k]); }
       up = unit(up);
@@ -434,7 +564,7 @@ function meeting(cells, { size, lo: least, hi: most }, back) {
       if (!steps.length) continue;
       const rings = loopsOf(steps);
       if (!rings) throw no('a broken face doesn\'t close', 'Take another --seed.');
-      kept.push(...brokenFace(covered(rings, flat), at, cut));
+      kept.push(...brokenFace(covered(rings, flat), at, cut).map((x) => ({ ...x, step })));
     }
     c.tris = kept;
     c.at = at;
@@ -466,8 +596,8 @@ function rough(c, as, size, wide) {
   // from corner to corner of an arc is a sliver that lies in the skin
   const laid = (q, real) => (wood ? q.map((x, k) => (k === c.axis ? x : real[k])) : q);
   const metres = (q) => q.map((x, k) => (k === c.axis ? x * c.squeezed : x)), known = new Map(), qAt = (i) => qOf.get(i) ?? q0(i), here = (i) => { let m = known.get(i); if (!m) { m = laid(metres(qAt(i)), c.at[i]); known.set(i, m); } return m; };
-  for (const t of c.tris) if (t.cut >= 0) { if (!faces.has(t.cut)) faces.set(t.cut, []); faces.get(t.cut).push(t.v); }
-  for (const [cut, list] of faces) {
+  for (const t of c.tris) if (t.cut >= 0) { const k = `${t.cut},${t.step ?? 0}`; if (!faces.has(k)) faces.set(k, { cut: t.cut, list: [] }); faces.get(k).list.push(t.v); }
+  for (const { cut, list } of faces.values()) {
     let up = [0, 0, 0];
     for (const [x, y, z] of list) { const n = cross(sub(here(y), here(x)), sub(here(z), here(x))); up = up.map((e, k) => e + n[k]); }
     if (!(len(up) > 0)) { out.push(...brokenFace(list, at, cut)); continue; }
@@ -552,8 +682,9 @@ function together(cells, smallest) {
   }
   return { pieces, joints: [...sums.values()].map((o) => ({ ...o, at: o.at.map((x) => x / o.area), normal: unit(o.normal) })).sort((x, y) => x.a - y.a || x.b - y.b) };
 }
-/** The dark line along the outer edge of each joint: a ribbon that lies on the skin. */
-function linesOf(pieces, joints, wide) {
+/** The dark line along the outer edge of each joint: a ribbon that lies on the skin. Wood splits along its grain (`axis`): there the line opens and closes again on its way, and where a
+ *  strip ends across the grain it is no more than a hair, or the wood would look like a drawing of its pieces. */
+function linesOf(pieces, joints, wide, axis = -1) {
   const cellOf = new Map(), lines = joints.map(() => []);
   pieces.forEach((p, i) => p.parts.forEach((c) => { if (!cellOf.has(c.cell)) cellOf.set(c.cell, new Set()); cellOf.get(c.cell).add(i); }));
   const which = new Map(joints.map((j, k) => [`${j.a},${j.b}`, k]));
@@ -567,8 +698,12 @@ function linesOf(pieces, joints, wide) {
       if (!j.length) continue;
       const a = c.at[t.v[k]], b = c.at[t.v[(k + 1) % 3]], best = j.sort((x, y) => len(sub(joints[x].at, a)) - len(sub(joints[y].at, a)))[0], n = unit(mixed(s.t.n[s.k], s.t.n[(s.k + 1) % 3], 0.5)), along = sub(b, a);
       if (len(along) < 1e-7) continue;
-      const out = unit(cross(n, along)).map((x) => x * wide / 2), up = n.map((x) => x * wide * 0.25), corner = (p, sign) => [0, 1, 2].map((e) => p[e] + sign * out[e] + up[e]);
-      lines[best].push({ places: [corner(a, -1), corner(b, -1), corner(b, 1)], n }, { places: [corner(a, -1), corner(b, 1), corner(a, 1)], n });
+      const out = unit(cross(n, along)).map((x) => x * wide / 2), up = n.map((x) => x * wide * 0.25), split = axis < 0 || Math.abs(along[axis]) > 0.94 * len(along);
+      const open = (p) => (axis < 0 ? 1 : split ? Math.min(1, Math.max(0.16, 0.5 + 0.9 * wavy(p.map((x, e) => x / (e === axis ? 0.13 : 0.05)), 7))) : 0.16), corner = (p, sign) => { const o = open(p); return [0, 1, 2].map((e) => p[e] + sign * out[e] * o + up[e]); };
+      for (let many = axis < 0 || !split ? 1 : Math.ceil(len(along) / 0.045), k = 0; k < many; k++) {
+        const [x, y] = many === 1 ? [a, b] : [mixed(a, b, k / many), mixed(a, b, (k + 1) / many)];
+        lines[best].push({ places: [corner(x, -1), corner(y, -1), corner(y, 1)], n }, { places: [corner(x, -1), corner(y, 1), corner(x, 1)], n });
+      }
     }
   }));
   return lines;
@@ -750,7 +885,7 @@ export function cracked(bytes, { as, pieces, grain = 'y', seed = 1, close = fals
     if (as !== 'stone' && as !== 'wood' && Math.abs(all / whole - 1) > 0.001 || Math.abs(all / whole - 1) > 0.05) throw no(`its pieces have ${(all / whole * 100).toFixed(1)} % of its volume`, 'Its triangles run into each other. Take another --seed, or export it as one clean solid.');
     if (t.pieces.length > LIMITS.pieces) throw no(`it falls into ${t.pieces.length} pieces, and a thing has at most ${LIMITS.pieces}`, `It is made of many solids, or cut too finely. Take fewer, --pieces ${Math.max(2, Math.floor(many * LIMITS.pieces / t.pieces.length * 0.8))}, or split the model into several things.`);
     joints = glued(t.pieces, t.joints, net.size);
-    lines = linesOf(t.pieces, joints, Math.max(0.0012, net.size * (as === 'wood' ? 0.0015 : 0.006)));
+    lines = linesOf(t.pieces, joints, Math.max(0.0012, net.size * (as === 'wood' ? 0.0015 : 0.006)), as === 'wood' ? { x: 0, y: 1, z: 2 }[grain] : -1);
     const wide = fineness(t.pieces.flatMap((p) => p.parts), as, net.size), seen = (c) => (as === 'stone' || as === 'wood' ? rough(c, as, net.size, wide) : c), tris = (c) => c.tris.map((x) => drawn(c.at, x));
     made = t.pieces.map((p) => ({ tris: p.parts.flatMap((c) => tris(seen(c))), solid: p.parts.flatMap(tris), volume: p.volume, held: false }));
     sets = [{ at: [0, 1, 2].map((k) => (net.lo[k] + net.hi[k]) / 2), pieces: [0, made.length], joints: [0, joints.length] }];
@@ -792,15 +927,29 @@ export function cornersOf(points, many = CORNERS) {
 // ---- the command
 const round = (x) => { const s = String(Number(x.toPrecision(6))); return /[.e]/.test(s) ? s.replace(/^(-?\d+)e/, '$1.0e') : `${s}.0`; };
 /** The rules' half, as a file of the game: plain numbers, so that a game never waits for the model to know how its things break. */
-export function rulesOf(name, bits, glb, source = null) {
+/** The cuts that a rules file knows, the oldest first and its own last: their rows as they stand there, sign for sign, for a save knows a thing again by every digit of them. */
+export function cutsIn(text, name) {
+  const big = name.toUpperCase(), rows = (what) => text.match(new RegExp(`^priv const ${big}_${what}: \\[f32; (\\d+)\\] = \\[\\n([^\\]]*)\\n\\]$`, 'm')), out = [];
+  for (let k = 1; ; k++) {
+    const [p, j, s] = ['PIECES', 'JOINTS', 'SETS'].map((x) => rows(`WAS${k}_${x}`) ?? null);
+    if (!p || !j || !s) break;
+    out.push([p, j, s].map(([, many, text]) => ({ many: Number(many), text })));
+  }
+  const own = ['PIECES', 'JOINTS', 'SETS'].map(rows);
+  if (own.every(Boolean)) out.push(own.map(([, many, text]) => ({ many: Number(many), text })));
+  return out;
+}
+export function rulesOf(name, bits, glb, source = null, before = []) {
   const v = (p) => `kit.vec3(${p.map(round).join(', ')})`, rows = (all) => all.map((r) => `    ${r.map(round).join(', ')},`).join('\n');
   const pieces = bits.pieces.map((p) => [...p.mid, ...p.half, ...p.turn, p.kg, p.held ? 1 : 0]), joints = bits.joints.map((j) => [j.a, j.b, ...j.at, ...j.normal, j.area]), sets = bits.sets.map((s) => [...s.at, ...s.pieces, ...s.joints]), big = name.toUpperCase(), corners = bits.pieces.map((p) => (p.corners ?? []).flat());
+  // earlier cuts, for saves from then. One that is the same as the new one is none
+  const same = (a, b) => a.every((x, i) => x.text === b[i].text), now = [pieces, joints, sets].map((x) => ({ text: rows(x) })), was = before.filter((x, i) => !same(x, now) && !before.slice(0, i).some((y) => same(x, y)));
   return `/// Written by orc crack, together with assets/${name}_bits.glb: how ${name} breaks. Don't change it by hand; run orc crack again.
 /// Its model: ${sum(glb).slice(0, 16)}
 ${source ? `/// Made from assets/${name}.glb: ${sum(source).slice(0, 16)}
 ` : ''}namespace game
 
-pub fn ${name}_bits() -> kit.Bits { kit.bits_of(1, .${bits.kind[0].toUpperCase()}${bits.kind.slice(1)}, ${v(bits.grain)}, ${v(bits.lo)}, ${v(bits.hi)}, ${big}_PIECES, ${big}_JOINTS, ${big}_SETS, ${corners.flat().length ? `${big}_CORNERS` : '[]'}) }
+pub fn ${name}_bits() -> kit.Bits { kit.bits_of(1, .${bits.kind[0].toUpperCase()}${bits.kind.slice(1)}, ${v(bits.grain)}, ${v(bits.lo)}, ${v(bits.hi)}, ${big}_PIECES, ${big}_JOINTS, ${big}_SETS, ${corners.flat().length ? `${big}_CORNERS` : '[]'})${was.map((_, k) => `.before(${big}_WAS${k + 1}_PIECES, ${big}_WAS${k + 1}_JOINTS, ${big}_WAS${k + 1}_SETS)`).join('')} }
 
 priv const ${big}_PIECES: [f32; ${pieces.flat().length}] = [
 ${rows(pieces)}
@@ -814,9 +963,13 @@ ${rows(sets)}
 ${corners.flat().length ? `priv const ${big}_CORNERS: [f32; ${corners.flat().length}] = [
 ${rows(corners)}
 ]
-` : ''}`;
+` : ''}${was.map((x, k) => `/// How it was cut before, for saves from then
+${['PIECES', 'JOINTS', 'SETS'].map((what, i) => `priv const ${big}_WAS${k + 1}_${what}: [f32; ${x[i].many}] = [
+${x[i].text}
+]
+`).join('')}`).join('')}`;
 }
-export const help = `orc crack NAME --as clay|stone|wood|glass [--from FILE.glb] [--pieces 26] [--grain x|y|z] [--seed 1] [--close] [--thick 0.005] [--json]
+export const help = `orc crack NAME --as clay|stone|wood|glass [--from FILE.glb] [--pieces 26] [--grain x|y|z] [--seed 1] [--close] [--thick 0.005] [--forget] [--json]
   Prepares the pieces of a thing that can break: assets/NAME_bits.glb to look at, and game/NAME_bits.blood for the rules.
   It reads assets/NAME.glb, or FILE.glb, and never changes it. Any solid model will do, whoever made it.
   --as       how it breaks: clay in shards, stone in few lumps, wood along its grain, a flat rectangle of glass in rays from where it is struck
@@ -825,9 +978,10 @@ export const help = `orc crack NAME --as clay|stone|wood|glass [--from FILE.glb]
   --seed     another number, other pieces
   --close    shuts flat holes, such as an open bottom
   --thick    makes a sheet without a back so many metres thick
+  --forget   cut anew, a thing keeps the numbers of its earlier cuts, so that saves from then find it. This drops them: for a game that nobody has saves of yet
   Then: kit.wreck in engine/kit/README.md, "Things that break".`;
 export async function crack(argv) {
-  const { named, plain } = options(argv, { as: true, from: true, pieces: true, grain: true, seed: true, close: false, thick: true }), game = findGame(), [name] = plain;
+  const { named, plain } = options(argv, { as: true, from: true, pieces: true, grain: true, seed: true, close: false, thick: true, forget: false }), game = findGame(), [name] = plain;
   if (plain.length !== 1 || !/^[a-z][a-z0-9_]{0,40}$/.test(name) || /__|_$/.test(name)) throw no('it needs the name of one thing, in small letters', 'For example: orc crack vase --as clay');
   if (named.grain !== undefined && !['x', 'y', 'z'].includes(named.grain)) throw no(`--grain ${named.grain} is no direction`, 'x, y or z');
   const number = (k, whole) => { if (named[k] === undefined) return undefined; const x = Number(named[k]); if (!Number.isFinite(x) || x < 0 || (whole && !Number.isInteger(x))) throw no(`--${k} is a ${whole ? 'whole ' : ''}number, 0 or more`, `For example: --${k} ${whole ? 3 : 0.005}`); return x; };
@@ -847,7 +1001,9 @@ export async function crack(argv) {
   }
   fs.mkdirSync(path.dirname(files[0]), { recursive: true });
   fs.writeFileSync(files[0], made.glb);
-  fs.writeFileSync(files[1], rulesOf(name, made.bits, made.glb, named.from ? null : fs.readFileSync(from)));
+  const before = named.forget || !fs.existsSync(files[1]) ? [] : cutsIn(fs.readFileSync(files[1], 'utf8'), name), rules = rulesOf(name, made.bits, made.glb, named.from ? null : fs.readFileSync(from), before), kept = cutsIn(rules, name).length - 1;
+  fs.writeFileSync(files[1], rules);
+  if (kept) made.said.push(`It keeps ${kept === 1 ? 'the cut' : `${kept} cuts`} from before, so that saves from then still open it where it was broken. Has nobody such a save yet? --forget drops ${kept === 1 ? 'it' : 'them'}`);
   tell(`made assets/${name}_bits.glb and game/${name}_bits.blood`);
   return { verdict: 'pass', problems: [], file: `assets/${name}_bits.glb`, pieces: made.bits.pieces.length, joints: made.bits.joints.length, patterns: made.bits.sets.length, lines: [...made.said, `In the game: fn breaks() -> bool { true }, .model("${name}_bits.glb") in about, let k = w.kind(${name}_bits(), .File(NUMBER)) and w.stand(k, at, kit.Turn {}, .Floor)`], unchecked: ['nobody has looked at its pieces: strike it in the game and look with orc see'] };
 }
