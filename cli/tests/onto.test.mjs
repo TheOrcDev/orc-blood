@@ -490,7 +490,7 @@ test('the shoulders turn on a centimetre rig, even across an unlisted UpperChest
   fs.writeFileSync(g.file('raw/shoulders.glb'), source);
   const { code, json } = await g.orc('move', 'reach', '--onto', 'raw/shoulders.glb', '--json');
   assert.equal(code, 0, JSON.stringify(json));
-  assert.deepEqual(json.hints.filter((h) => h.where !== 'clang'), []);
+  assert.deepEqual((json.hints ?? []).filter((h) => h.where !== 'clang'), []);
   const out = fs.readFileSync(g.file('assets/reach.glb'));
   const glb = readGlb(out), doc = glb.json;
   const { byName } = evalClipAt(out, 'Reach', 15);
