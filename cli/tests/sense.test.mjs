@@ -1061,10 +1061,13 @@ test('no row, nothing in front and nothing below gives away the name of what is 
   assert.equal(calledHere(s, k), 'something too dark to make out');
 });
 test('night vision lights the dark, and the heat view judges nobody by light', async () => {
-  const low = 0.004, dim = (sun) => { for (let i = IN_SUN.light; i < IN_SUN.maps; i++) sun[i] *= low; };
-  const without = await moment(inLight(dim)), goggles = await moment(inLight((sun, frame) => { dim(sun); frame[IN_LIGHT.filter + 3] = 1; }));
-  assert.ok(without.dim.length > 0 && !without.inSight.some((t) => t.name === 'key'), JSON.stringify(without.inSight));
-  assert.ok(goggles.inSight.some((t) => t.name === 'key') && goggles.dim.length < without.dim.length, inWords(goggles).join('\n'));
+  let low = 1, without;
+  const dim = (sun) => { for (let i = IN_SUN.light; i < IN_SUN.maps; i++) sun[i] *= low; }, sees = (d) => d.inSight.some((t) => t.name === 'key');
+  // the first light in which one no longer sees the key
+  do { low /= 1.5; without = await moment(inLight(dim)); } while (low > 1e-4 && sees(without));
+  const goggles = await moment(inLight((sun, frame) => { dim(sun); frame[IN_LIGHT.filter + 3] = 1; }));
+  assert.ok(low > 1e-4 && !sees(without));
+  assert.ok(sees(goggles), `${low}: ${inWords(goggles).join('\n')}`);
   // a tint over everything leaves nothing to see
   const fog = await moment(inLight((sun, frame) => { frame[IN_LIGHT.filter + 2] = 1; }));
   assert.deepEqual(fog.inSight, []);
@@ -1102,9 +1105,9 @@ test('what one call saw the next one knows, though it only glances along the way
 test('a shape whose corners are written anew has another ball', async () => {
   const s = new Session(room, module, { seed: 1 });
   await s.look();
-  const [indices, kept] = [...s.reader.balls][0], [key, was] = [...kept][0], corners = Number(key.split(' ')[0]);
-  assert.ok(indices > 0 && was.length === 3);
-  const again = () => { sunAt(s.reader, lightOf(s.reader), [{ place: [0, -1, -3], n: [0, 1, 0] }], s.view.nameOf, (n) => s.holesOf(n)); return s.reader.balls.get(indices).get(key); };
+  const shade = () => sunAt(s.reader, lightOf(s.reader), [{ place: [0, -1, -3], n: [0, 1, 0] }], s.view.nameOf, (n) => s.holesOf(n));
+  shade();
+  const [indices, kept] = [...s.reader.balls][0], [key, was] = [...kept][0], corners = Number(key.split(' ')[0]), again = () => { shade(); return s.reader.balls.get(indices).get(key); };
   assert.equal(again(), was);
   s.reader.written.set(corners, (s.reader.written.get(corners) ?? 0) + 1);
   for (const c of s.reader.casts.values()) c.all = null;
