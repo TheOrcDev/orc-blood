@@ -408,8 +408,10 @@ export function gather(s, near) {
     let under = 0;
     if (first.box && over.length) for (let y = first.box[1]; y <= first.box[3]; y++) for (let x = first.box[0]; x <= first.box[2]; x++) if (first.ks.has(pic.who[y * pic.wide + x]) && over.some(([x0, y0, x1, y1]) => x + 0.5 >= x0 && x + 0.5 < x1 && y + 0.5 >= y0 && y + 0.5 < y1)) under += 1;
     const covered = under / Math.max(1, first.points);
+    // others of this name that stand in the dark
+    const more = [...v.faint, ...v.dim].some((g) => g.name === name && !g.told === !t);
     return {
-      name, many: all.length, manySure: ![...v.faint, ...v.dim].some((g) => g.name === name && !g.told === !t), at: first.at.map(r1), ...placed(first), share: r3(all.reduce((n, g) => n + g.share, 0) * 10) / 10, shareSure: !all.some((g) => g.unsure),
+      name, many: all.length, manySure: !more, at: first.at.map(r1), ...placed(first), share: r3(all.reduce((n, g) => n + g.share, 0) * 10) / 10, shareSure: !all.some((g) => g.unsure) && !more,
       hidden: b.hidden, behind: b.behind, hiddenSure: b.sure,
       runsOut: !!box && (box[0] === 0 || box[2] === pic.wide - 1 || box[1] === 0 || box[3] === pic.high - 1), underPanel: covered > 0.3 ? r3(Math.min(1, covered)) : 0,
       ...(t && { state: t.state, can: verbs(s, t, me), ...(t.meant && { meant: true }) }),
@@ -471,7 +473,7 @@ export function inWords(d) {
     if (t.hidden) more.push(t.hiddenSure ? `${percent(t.hidden)} of it behind ${t.behind.join(' and ')}` : `at most ${percent(t.hidden)} of it behind ${t.behind.join(' and ')}, not sure`);
     if (t.runsOut) more.push('runs out of the picture');
     if (t.underPanel) more.push(`about ${percent(t.underPanel)} of it lies under a panel of the screen`);
-    out.push(`  ${`${t.name}${t.manySure === false ? ` x${t.many} or more` : t.many > 1 ? ` x${t.many}` : ''}`.padEnd(18)} ${where(t).padEnd(30)} ${`${t.shareSure ? '' : 'about '}${percent(t.share)}`.padStart(6)}${more.length ? `   ${more.join('; ')}` : ''}`);
+    out.push(`  ${`${t.name}${t.manySure === false ? ` x${t.many} or more` : t.many > 1 ? ` x${t.many}` : ''}`.padEnd(18)} ${where(t).padEnd(30)} ${`${t.manySure === false ? 'at least ' : t.shareSure ? '' : 'about '}${percent(t.share)}`.padStart(6)}${more.length ? `   ${more.join('; ')}` : ''}`);
   }
   if (d.inSight.length > 24) out.push(`  and ${d.inSight.length - 24} more kinds, further away`);
   if (d.small) out.push(`  ${d.small} small or far things that one can't make out from here`);
