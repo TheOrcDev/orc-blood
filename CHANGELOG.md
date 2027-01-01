@@ -118,6 +118,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Plain stone (`stuff: .Stone`, and models whose material is called stone, rock, marble or concrete) no longer has dotted lines where two of its blocks meet. Colours and cracks stay; the blocks no longer stand at different heights, so all plain stone looks slightly different. No game has to change anything. Pictures that you keep for comparison have to be made again.
 - The low level no longer lights what is hidden behind other things. On one computer with a small graphics card built into its processor, in full HD, a picture on low takes 5 to 30 ms less in twelve places of three games: 15 to 30 ms instead of 20 to 51. That is about what medium takes there. For this low sends 53 to 91 % more triangles, which can cost time on a slow phone. It needs as much graphics memory as before. The picture stays the same except for small spots where two surfaces lie in the same place, at most 0.14 % of its points.
 - Weathered limestone (`stuff: .Limestone, old: true`) no longer has broken dark streaks between its chips. Colours, cracks, pits, stains and lichen stay. No game has to change anything; pictures that you keep for comparison have to be made again.
+- A wooden model that stands turned, without pictures of its own, now has its grain upright as it has when it stands straight, so it may look different from before.
 
 ## 0.12.0 (2027-01-01)
 

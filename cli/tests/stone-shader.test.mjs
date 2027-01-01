@@ -35,3 +35,20 @@ test('the height of weathered limestone does not jump from chip to chip', () => 
   // its cracks and pits still go in
   assert.ok(high({ crack: 1 }) < high({}) - 0.005 && high({ pit: 1 }) < high({}) - 0.002);
 });
+
+test('the grain of wood on a model stays upright, whichever way it is turned, and every other shape keeps its own', () => {
+  const read = (name) => fs.readFileSync(path.join(import.meta.dirname, `../../kit/plain/${name}.wgsl`), 'utf8').replace(/\/\/.*$/gm, ''), thing = read('thing');
+  const same = /let same = select\(([\d.]+), ([\d.]+), p\.uv\.y < -0\.5\);/.exec(thing), line = /let long = (select\(select\([^;]+);/.exec(thing)?.[1];
+  assert.ok(same && line, 'the two lines that pick the grain are there');
+  const long = new Function('h', 'same', 'select', 'vec3f', 'max', `return ${line};`), pick = (x, y, z, model) => long({ x, y, z }, Number(same[model ? 2 : 1]), (no, yes, is) => (is ? yes : no), (...v) => v.join(), Math.max);
+  // half a model's size is the same three times but for the last digit, which changes as it turns
+  const e = 2 ** -24, near = [0.5 - e, 0.5, 0.5 + e];
+  for (const x of near) for (const y of near) for (const z of near) assert.equal(pick(x, y, z, true), '0,1,0');
+  // one that is stretched still has its grain along its longest side
+  assert.equal(pick(1, 0.1, 0.02, true), '1,0,0');
+  assert.equal(pick(0.1, 0.02, 1, true), '0,0,1');
+  // a box, turned or not, a square top or not: as it always was, and as the store of old surfaces has it
+  const sizes = [...near, 0.1, 1], was = (x, y, z) => (y >= Math.max(x, z) ? '0,1,0' : x > z ? '1,0,0' : '0,0,1');
+  for (const x of sizes) for (const y of sizes) for (const z of sizes) assert.equal(pick(x, y, z, false), was(x, y, z));
+  for (const name of ['wear_fill', 'wear_edge']) assert.equal(/let long = (select\(select\([^;]+);/.exec(read(name))?.[1], line.replaceAll(' * same', ''));
+});
