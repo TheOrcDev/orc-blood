@@ -38,8 +38,10 @@ test "limb: with no room in the heap, or with bad numbers, it is gone and nothin
     let .Some(head) = b.sever(mut k, "head", UP, vec3(-0.2, 0.0, 0.2), vec3(none, 0.0, 0.0), none) else { assert false ; return }
     for _ in 0..60u32 { k.step() ; assert k.pose(head.part, 1.0).0.is_finite() }
     assert b.sever(mut k, "", UP, ARM, UP).is_none() && !b.has_lost("")
-    for i in 0..17u32 { b.lose("joint $i") }
-    assert b.odd().contains("more than 16 parts")
+    // the head is one of sixteen: what doesn't come off any more doesn't fall either
+    for i in 0..20u32 { b.lose("joint $i") }
+    assert b.seen(1.0).lost.len() == 16 && b.odd().is_empty()
+    assert b.sever(mut k, "tail", UP, ARM, UP).is_none() && !b.has_lost("tail") && k.loose == 1
 }
 test "limb: first it is where the figure had it, then it lies along its box, whichever way it pointed" {
     for way in [vec3(0.0, -0.6, 0.0), vec3(0.5, 0.2, 0.1), vec3(0.0, 0.6, 0.0), vec3(0.0, 0.0, -0.5)] {

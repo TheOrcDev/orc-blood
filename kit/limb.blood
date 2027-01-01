@@ -29,11 +29,12 @@ pub struct LostLimbSeen { pub limb: LostLimb, pub at: Vec3, pub turn: Turn, pub 
 priv const LIMB_FITS: f32 = 14.0
 
 /// Everything on this joint comes off and falls into the heap. `at`: its middle from the feet, in the figure's own axes, its right +x, ahead -z.
-/// `size`: a box round it, in the same axes, as it hangs. None if it was gone already. With no room in the heap it is gone and nothing falls.
+/// `size`: a box round it, in the same axes, as it hangs. None if it was gone already, or 16 others are. With no room in the heap it is gone and nothing falls.
 pub fn Actor.sever(mut a: Actor, mut h: Heap, joint: str, at: Vec3, size: Vec3, fly: Vec3, dense: f32 = 900.0) -> Option<LostLimb> {
     if joint.is_empty() || a.has_lost(joint) { return .None }
     let figure = a.only(joint)
     a.lose(joint)
+    if !a.has_lost(joint) { return .None }
     let s = figure.seen(1.0)
     let turn = turn_about(UP, s.yaw)
     let place = s.at.plus(turn.apply(at))
