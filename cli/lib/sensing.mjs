@@ -432,8 +432,8 @@ export function gather(s, near) {
   }
   const before = [...last.values()].sort((a, b) => !!b.told - !!a.told || a.far - b.far).map((o) => {
     // Hidden by leaves alone it may well be in sight. Only of what is known already: anything else would tell what stands behind them.
-    const g = v.groups.find((x) => x.name === o.name && Math.hypot(x.at[0] - o.at[0], x.at[2] - o.at[2]) < 1.5), h = g && hidden(s.reader, pic, g);
-    return { name: o.name, at: o.at.map(r1), ...placed(o), perhaps: !!h && h.whole >= KNOWN && h.unsure };
+    const here = (x) => x.name === o.name && Math.hypot(x.at[0] - o.at[0], x.at[2] - o.at[2]) < 1.5, g = v.groups.find(here), h = g && hidden(s.reader, pic, g), dark = v.dim.some(here) || v.faint.some(here);
+    return { name: o.name, at: o.at.map(r1), ...placed(o), perhaps: !dark && !!h && h.whole >= KNOWN && h.unsure, ...(dark && { dark }) };
   });
   const lately = new Map();
   for (const h of s.heard) if (h.step > v.step - STEPS && h.loud > 0.02) lately.set(h.name, { name: h.name, ...(h.at && { at: h.at.map(r1), ...placed(bearing(me, h.at)) }) });
@@ -452,7 +452,7 @@ export function gather(s, near) {
     game: inOneLine(s.g.about.name), step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
     screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: inOneLine(w.says.trim()), where: lies(w) })),
     ...(v.field && { typing: { who: v.field.who, hint: inOneLine(v.field.says.trim()) } }),
-    known, inSight, dim: v.dim.sort((a, b) => a.far - b.far).map(placed), small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
+    known, inSight, dim: v.dim.sort((a, b) => a.far - b.far).map((g) => ({ at: g.at.map(r1), ...placed(g) })), small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
     odd, before, heard: [...lately.values()], keys: s.g.about.actions.map((a) => a.name), mouse: s.g.about.mouse, notSure, unknown: UNKNOWN,
   };
 }
@@ -480,7 +480,7 @@ export function inWords(d) {
   const { kinds } = d.shapes;
   if (kinds.length) out.push(`  ${NAMELESS}: ${kinds.length === 1 ? '1 kind' : `${kinds.length} kinds`}, ${percent(d.shapes.share)} of the picture (${kinds.slice(0, 4).map((k) => `${k.name} ${percent(k.share)}`).join(', ')})`);
   if (d.odd.length) out.push(`Odd, unless it is meant so: ${d.odd.slice(0, 6).map((o) => (o.gap === undefined ? `${o.name} is right before your eyes and covers ${o.sure ? '' : 'about '}${percent(o.share)}` : `${o.name} (${where(o)}) has nothing under it for ${o.gap} m, then ${o.over}${o.sure ? '' : ' (not sure)'}`)).join('; ')}${d.odd.length > 6 ? `; and ${d.odd.length - 6} more` : ''}`);
-  if (d.before.length) out.push(`Not in sight now, but seen before: ${d.before.slice(0, 8).map((g) => `${g.name} (${where(g)}${g.perhaps ? '; not sure, it may show through leaves or beside a figure' : ''})`).join('; ')}${d.before.length > 8 ? `; and ${d.before.length - 8} more: --map` : ''}`);
+  if (d.before.length) out.push(`Not in sight now, but seen before: ${d.before.slice(0, 8).map((g) => `${g.name} (${where(g)}${g.dark ? '; too dark there now, or too like what is behind it' : g.perhaps ? '; not sure, it may show through leaves or beside a figure' : ''})`).join('; ')}${d.before.length > 8 ? `; and ${d.before.length - 8} more: --map` : ''}`);
   if (d.heard.length) out.push(`Heard in the last second: ${d.heard.slice(0, 12).map((h) => (h.far === undefined ? h.name : `${h.name} (${where(h)})`)).join(', ')}${d.heard.length > 12 ? `, and ${d.heard.length - 12} more` : ''}`);
   out.push(`Your keys: ${d.keys.join(' ')}${d.mouse === 'look' ? ', and the mouse turns the view' : d.mouse === 'point' ? ', and the mouse points' : ''}`);
   if (d.notSure.length) out.push('Not sure here:', ...d.notSure.map((x) => `  - ${x}`));
