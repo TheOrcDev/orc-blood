@@ -140,6 +140,7 @@ struct Painter {
     mirror: Mirror = Mirror {}
     targets: Vec<Target> = []
     screens_ready: bool = false
+    walls_ready: bool = false
     /// The last shader with the filter in it (filter.blood). Empty for a game that has none.
     finish: str = ""
     beam_room: BeamRoom = BeamRoom {}
@@ -785,8 +786,8 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     // which form of its file each thing shows from here
     let forms: Vec<f32> = Vec.with_capacity(picture.things.len())
     let harms = G.harms() && !p.harm_room.text.is_empty()
-    // a wet floor and a camera of a monitor see things without the depth of the main eye
-    let alone = mirrors || (G.monitors() && !picture.screens.is_empty())
+    // a wet floor, a mirror on a wall and a camera of a monitor see things without the depth of the main eye
+    let alone = mirrors || (G.monitors() && !picture.screens.is_empty()) || (G.wall_mirrors() && !picture.mirrors.is_empty())
     for t in picture.things {
         let form = p.form_near(t, picture.camera.at)
         forms.push(form)
@@ -861,6 +862,8 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     // a look without sides leaves out nothing
     let camera = View.Camera(if all { Sight { eye: by.at, bounds: [] } } else { sight_of(by.matrix(aspect), by.at) })
     let screens: (u32, Vec<OtherView>) = if G.monitors() { p.screens(picture, camera, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more) } else { (0, []) }
+    let walls: (u32, Vec<OtherView>) = if G.wall_mirrors() { p.walls(picture, camera, aspect, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more) } else { (0, []) }
+    // harm makes a group for each camera that is there by now
     if G.harms() && harms {
         if p.harm_room.opened { harm_wanted |= p.harm_ahead(alone) }
         p.harm_pipelines(harm_wanted)
@@ -894,8 +897,12 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         // the lowest place that anybody sees
         let low = lowest_air(picture, by, beams).min(others.lowest())
         for k in 0..blocks.len() { if seen[k] || (mirrors && in_mirror[k]) { low = low.min(blocks[k].foot()) } }
-        // a monitor's camera reads the same maps
+        // a monitor's camera and the eye behind a mirror read the same maps
         for v in screens.1 {
+            let there = seen_among(v.view, blocks)
+            for k in 0..blocks.len() { if there[k] { low = low.min(blocks[k].foot()) } }
+        }
+        for v in walls.1 {
             let there = seen_among(v.view, blocks)
             for k in 0..blocks.len() { if there[k] { low = low.min(blocks[k].foot()) } }
         }
@@ -907,6 +914,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
             camera.add_shade(to_sun, wide, mut looks)
             floor.add_shade(to_sun, wide, mut looks)
             for v in screens.1 { v.view.add_shade(to_sun, wide, mut looks) }
+            for v in walls.1 { v.view.add_shade(to_sun, wide, mut looks) }
             let map = chart_of(t.from, picture.camera.at)
             maps.push(View.Map(Shaded { map, eye: picture.camera.at, looks, nearer: nearer.clone(), wide }))
             if inner_of(map, to_sun, low - picture.camera.at.y) is .Some(n) { nearer.push(n) }
@@ -958,6 +966,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
     if G.monitors() { for v in screens.1 { paint_view<G, O>(mut p, others, v, sky) } }
+    if G.wall_mirrors() { for v in walls.1 { paint_view<G, O>(mut p, others, v, sky) } }
     if mirrors { paint_mirror<G, O>(mut p, others, picture, frame.view_of(), in_floor, aspect, floor, sky) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
@@ -970,6 +979,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     light_things<G>(mut p, shown, THING, FRAME_GROUP, HARM_GROUP)
     others.light(camera, mut p)
     if G.monitors() && screens.0 > 0 { p.show_screens(screens.0) }
+    if G.wall_mirrors() && walls.0 > 0 { p.show_walls(walls.0) }
     // only where nothing else is
     p.paint_sky(sky)
     p.out.end_pass()
