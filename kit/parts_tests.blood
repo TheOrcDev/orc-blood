@@ -61,6 +61,89 @@ test "dice with a name come out the same, and names don't disturb each other" {
     assert d.next() != e.next()
 }
 
+test "pick: weight 0 never comes" {
+    let r = dice(1, "zero-weight")
+    for _ in 0..200u64 { assert pick(mut r, [0, 10, 0]) == .Some(1) }
+}
+
+test "pick: one entry with a weight always comes" {
+    let r = dice(1, "one")
+    for _ in 0..50u64 { assert pick(mut r, [40]) == .Some(0) }
+    let s = dice(1, "lone")
+    for _ in 0..50u64 { assert pick(mut s, [0, 7, 0]) == .Some(1) }
+}
+
+test "pick: but skips that entry when another has a weight" {
+    let r = dice(1, "but")
+    for _ in 0..200u64 {
+        let x = pick(mut r, [10, 10, 10], .Some(1))
+        assert x == .Some(0) || x == .Some(2)
+    }
+}
+
+test "pick: but names the only weighted entry and it still comes" {
+    let r = dice(1, "only")
+    for _ in 0..50u64 { assert pick(mut r, [0, 5, 0], .Some(1)) == .Some(1) }
+}
+
+test "pick: but outside the list is as if it weren't there" {
+    let a = dice(1, "out")
+    let b = dice(1, "out")
+    for _ in 0..40u64 { assert pick(mut a, [70, 28, 2], .Some(9)) == pick(mut b, [70, 28, 2]) }
+}
+
+test "pick: empty list or only zeros is None and uses no chance" {
+    let a = dice(1, "empty")
+    let b = dice(1, "empty")
+    assert pick(mut a, []).is_none() && pick(mut a, [0, 0, 0]).is_none()
+    assert a.next() == b.next()
+    let c = dice(1, "zeros")
+    let d = dice(1, "zeros")
+    assert pick(mut c, [0, 0]).is_none()
+    assert c.next() == d.next()
+}
+
+test "pick: two weights of 4_000_000_000 add in u64" {
+    let a = dice(1, "big")
+    let b = dice(1, "big")
+    let x = pick(mut a, [4_000_000_000, 4_000_000_000])
+    let draw = b.below(8_000_000_000)
+    assert x == .Some(if draw < 4_000_000_000 { 0 } else { 1 })
+    assert a.next() == b.next()
+}
+
+test "pick: 10_000 draws from [70, 28, 2] stay near the odds" {
+    let r = dice(1, "loot")
+    let n: Vec<u64> = [0, 0, 0]
+    for _ in 0..10_000u64 {
+        let .Some(k) = pick(mut r, [70, 28, 2]) else { assert false; continue }
+        n[k] += 1
+    }
+    assert n[0] >= 6300 && n[0] <= 7700
+    assert n[1] >= 2520 && n[1] <= 3080
+    assert n[2] >= 150 && n[2] <= 250
+}
+
+test "pick: the first 20 of a seed stay the same" {
+    let r = dice(1, "loot")
+    let seen: Vec<u64> = []
+    for _ in 0..20u64 { seen.push(pick(mut r, [70, 28, 2]) ?? 99) }
+    assert seen == [0u64, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0]
+}
+
+test "pick: one below of the stream, the same as after one below" {
+    let a = dice(7, "loot")
+    let b = dice(7, "loot")
+    let _ = pick(mut a, [70, 28, 2])
+    let _ = b.below(100)
+    assert a.next() == b.next()
+    let c = dice(7, "said")
+    let d = dice(7, "said")
+    let _ = pick(mut c, [1, 1, 1, 1, 1, 1], .Some(2))
+    let _ = d.below(5)
+    assert c.next() == d.next()
+}
+
 priv const GO: u32 = 0
 priv const JUMP: u32 = 1
 /// The smallest game: go far enough and win.
