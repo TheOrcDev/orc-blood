@@ -86,6 +86,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- A camera that follows (`kit.follow`) comes closer evenly while somebody falls off an edge, so that it is near enough when the edge gets between them. It jumped there by several metres in a single step. Games need no change. For half a second its place is another one: a play that shoots through the camera while falling may end another way.
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
 
