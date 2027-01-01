@@ -194,7 +194,7 @@ test('four rooms start with two models, wait at the door and play the same with 
   for (const f of fs.readdirSync(game)) {
     if (f.endsWith('.blood') && !['package.blood', 'web.blood'].includes(f)) fs.rmSync(path.join(game, f));
   }
-  // The heavier models go first so the two plays also need the same peak of wasm memory.
+  // The heavier models go first so that waiting for the others never needs a higher peak of wasm memory.
   const models = ['giant.glb', 'breccia.glb', 'slate.glb', 'flint.glb', 'basalt.glb', 'schist.glb', 'signal.glb', 'cinder.glb'];
   const later = models.slice(2);
   const source = deferred => `namespace game
@@ -280,10 +280,13 @@ impl kit.Game for Play {
     await Promise.all([over, page.close()]);
   }
 
-  const play = cwd => orc(cwd, 'play', '--auto', '--for', '5s', '--seed', '7');
-  const result = play(rooms);
-  assert.deepEqual(JSON.parse(result).numbers, { state: 'won', room: 3, steps: 240 });
-  assert.equal(result, play(all));
+  const play = cwd => JSON.parse(orc(cwd, 'play', '--auto', '--for', '5s', '--seed', '7'));
+  const { memory: few, ...waited } = play(rooms), { memory: many, ...atOnce } = play(all);
+  assert.deepEqual(waited.numbers, { state: 'won', room: 3, steps: 240 });
+  assert.deepEqual(waited, atOnce);
+  // In which steps the memory grows is the compiler's matter: both ended the same with Blood 0.0.26, and with 0.0.29 the one that waits with 1.2 MB less.
+  assert.equal(few.began, many.began);
+  assert.ok(few.ended <= many.ended, `with models that wait it ends with ${few.ended} bytes of memory, and with all at once with ${many.ended}`);
   const times = ['0.5', '1.5', '2.5', '3.5'];
   for (const cwd of [rooms, all]) orc(cwd, 'see', ...times.flatMap(s => ['--at', s + 's']), '--size', '320x180', '--out', 'room.png');
   for (const s of times) {

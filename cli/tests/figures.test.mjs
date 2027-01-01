@@ -7,9 +7,9 @@ import { after, test } from 'node:test';
 import zlib from 'node:zlib';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
-import { BLOOD } from '../lib/tools.mjs';
+import { kitGame } from './kit-game.mjs';
 
-const REPO = path.join(import.meta.dirname, '../..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-figures-'));
+const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-figures-'));
 after(() => throwAway(at));
 
 // The painter's figures.blood with the same heads and nothing in it. When a head changes there, this no longer builds: change it here too.
@@ -26,30 +26,23 @@ fn Cast.prepare_crowds(mut _c: Cast, _names: [(str, str)], mut _p: Painter) {}
 impl Others for Cast {
     fn lights(_o: Self) -> Vec<Light> { [] }
     fn stand(_o: Self) -> Vec<(kit.Vec3, f32)> { [] }
+    fn lowest(_o: Self) -> f32 { std.f32.INFINITY }
     fn send(mut _o: Self, mut _p: Painter) {}
     fn shade(_o: Self, _view: View, mut _p: Painter) {}
-    fn shade_lamp(_o: Self, mut _p: Painter) {}
+    fn shade_lamp(_o: Self, _view: View, mut _p: Painter) {}
+    fn throws_on(_o: Self, _view: View) -> bool { false }
     fn form(_o: Self, _view: View, mut _p: Painter) {}
     fn light(_o: Self, _view: View, mut _p: Painter) {}
     fn mirror(_o: Self, _view: View, mut _p: Painter) {}
     fn panes(_o: Self, _view: View, _camera: kit.Camera, _base: u64) -> Vec<Pane> { [] }
     fn glass(_o: Self, _role: u64, _d: Draw, mut _p: Painter) {}
-    fn inspect_actors(_o: Self, _actors: [kit.Actor], _between: f32, _view: View) -> Vec<InspectedActor> { [] }
+    fn inspect_actors(_o: Self, _picture: kit.Picture, _view: View) -> Vec<InspectedActor> { [] }
     fn pipelines(_o: Self, mut _p: Painter) {}
 }
 `;
 /** The kit's example, which has no figures, as the browser gets it, and how large it is packed as a server sends it. */
 async function built(name, change = () => {}) {
-  const game = path.join(at, name), engine = path.join(game, 'engine');
-  const take = (from, to) => { fs.mkdirSync(to, { recursive: true }); for (const f of fs.readdirSync(from)) if (f.endsWith('.blood') && !f.endsWith('_tests.blood')) fs.copyFileSync(path.join(from, f), path.join(to, f)); };
-  for (const p of fs.readdirSync(path.join(REPO, 'packages'))) if (fs.existsSync(path.join(REPO, 'packages', p, 'package.blood'))) take(path.join(REPO, 'packages', p), path.join(engine, p));
-  take(path.join(REPO, 'kit'), path.join(engine, 'kit'));
-  take(path.join(REPO, 'kit/plain'), path.join(engine, 'plain'));
-  take(path.join(REPO, 'figure'), path.join(engine, 'figure'));
-  take(path.join(REPO, 'kit/example/game'), path.join(game, 'game'));
-  fs.copyFileSync(path.join(REPO, 'package.lock'), path.join(game, 'package.lock'));
-  fs.writeFileSync(path.join(game, 'workspace.blood'), `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["game", "engine/*"]\n}\n`);
-  change(engine);
+  const game = kitGame(at, name, change);
   const { bytes, problems } = await build(game);
   assert.deepEqual(problems, []);
   return { bytes, size: zlib.brotliCompressSync(bytes).length };
@@ -63,7 +56,7 @@ test('a game without figures is at most 8 KB larger for them, packed', async (t)
   assert.ok(!as.bytes.includes('figure_joints'), 'the shaders of figures are in a game that has none');
   // The start of a table that each decoder of WebP has. Models hold PNG and JPEG alone, so a game that carries one was asked for any format somewhere: 230 KB, packed.
   assert.ok(!as.bytes.includes(Buffer.from([189, 129, 242, 255, 227, 213, 255, 219])), 'a decoder of WebP is in the game, and nothing can use it');
-  // The compiler alone makes it some KB more or less, by what it copies into what: 2 KB with Blood 0.0.23, 6 KB with 0.0.26, though the
-  // game itself got smaller. The painter itself is some 30 KB.
+  // The compiler alone makes it some KB more or less, by what it copies into what: 2 KB with Blood 0.0.23, 6 KB with 0.0.26 though the
+  // game itself got smaller, and 1 KB with 0.0.29. The painter itself is some 30 KB.
   assert.ok(as.size - none.size <= 8192, `${as.size} bytes with the painter of figures, ${none.size} without it: ${as.size - none.size} more, and 8192 may be`);
 });

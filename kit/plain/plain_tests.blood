@@ -68,10 +68,11 @@ test "the second picture of a size makes nothing new" {
 }
 test "boxes stand together, however they were named" {
     let p = ready([])
-    // the last pass with things in it is the one with the light; before it come the shadows
+    // the last pass with things in it is the one with the light; before it come the shadows and the depth
     let all = of(painted(mut p, a_picture(), 640, 360), OP_DRAW_INDEXED)
     let draws = [d.clone() for d in all[all.len() - 2..]]
-    assert all.len() == 4 && all[0] == all[2] && all[1] == all[3]
+    assert all.len() == 6
+    for i in 0..4u64 { assert all[i] == all[i + 2] }
     // indices, how many, first index, first corner, first thing
     assert draws[0] == [36, 2, 0, 0, 0]
     assert draws[1][1] == 1 && draws[1][4] == 2
@@ -104,7 +105,7 @@ test "own shapes come after the built-in ones, and models after them" {
     q.add(kit.Thing { shape: .Model(1), at: kit.Vec3 {} })
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
-    assert draws.len() == 4 && draws[0][0] == 3 && draws[1][0] == 6
+    assert [d[0] for d in draws] == [3, 6, 3, 6, 3, 6]
 }
 test "a game may have hundreds of own shapes, and one with nothing in it isn't drawn" {
     let own: Vec<kit.Mesh> = []
@@ -119,8 +120,8 @@ test "a game may have hundreds of own shapes, and one with nothing in it isn't d
     let q = kit.Picture.new() ; q.camera = from_afar()
     for i in [7u32, 8, 399] { q.add(kit.Thing { shape: .Own(i), at: kit.Vec3 {} }) }
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
-    // two of the three, each in the shadow and in the light
-    assert draws.len() == 4 && draws[0][0] == 3 && draws[1][0] == 6 && draws[2][0] == 3 && draws[3][0] == 6 && p.wrong.is_empty()
+    // two of the three, each in the shadow, in the depth and in the light
+    assert [d[0] for d in draws] == [3, 6, 3, 6, 3, 6] && p.wrong.is_empty()
 }
 /// Two triangles in two parts, the second below a node that moves and stretches it.
 fn a_model() -> model.Model {
@@ -215,8 +216,8 @@ test "a material with a picture is a draw of its own, plain until the picture is
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     p.paint(q, 640, 360)
     let first = read(p.out.bytes())
-    // both parts in the shadow and in the light
-    assert of(first, OP_DRAW_INDEXED).len() == 4
+    // both parts in the shadow, in the depth and in the light
+    assert of(first, OP_DRAW_INDEXED).len() == 6
     p.out.clear()
     assert p.picture(red_pixel(0))
     let made = read(p.out.bytes())
@@ -250,8 +251,9 @@ test "what throws no shadow is drawn only in the light" {
     q.things[1].casts = false
     let p = ready([])
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
-    // one box in the shadow; two boxes and the ball in the light, the box with a shadow first
-    assert draws.len() == 3 && draws[0] == [36, 1, 0, 0, 0] && draws[1] == [36, 2, 0, 0, 0]
+    // one box in the shadow; two boxes and the ball in the depth and in the light, the box with a shadow first
+    assert draws.len() == 5 && draws[0] == [36, 1, 0, 0, 0] && draws[1] == [36, 2, 0, 0, 0]
+    assert draws[3] == draws[1] && draws[4] == draws[2]
 }
 test "smoke comes before sparks, and from far to near" {
     let q = a_picture()
@@ -280,18 +282,49 @@ test "the shadows reach over what is near, in steps" {
     assert reach(kit.Picture.new()) == 16.0
 }
 
-test "above the low level depth comes first, and the light keeps it" {
-    let p = Painter.new(1)
+test "on every level depth comes first, and the light keeps it" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let all = painted(mut p, a_picture(), 640, 360)
+        let passes = of(all, OP_PASS)
+        // depth, then the light, which neither clears nor changes it
+        let depth: fn(Vec<u32>) -> u64 = { w => w.len() - 5 }
+        let form = [w.clone() for w in passes if w[depth(w) + 1] == DEPTH && w[depth(w) + 3] == 1]
+        let light = [w.clone() for w in passes if w[0] == 1 && w[2] == LIGHT]
+        assert form.len() == 1 && light.len() == 1
+        assert light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
+        // the directions of the surfaces are for the corners alone: on low there is no picture of them, and nothing of package lens
+        let made = [w[0] for w in of(all, 4)]
+        assert made.contains(NORMALS) == (level > 0) && made.contains(LENS + 8) == (level > 0)
+        assert if level == 0 { form[0][0] == 0 } else { form[0][0] == 1 && form[0][2] == NORMALS }
+    }
+}
+test "low makes no picture of the screen's size but these four, for it is where a page goes when the card's memory ran out" {
+    let p = Painter.new(0)
     p.prepare([])
-    let all = painted(mut p, a_picture(), 640, 360)
-    let passes = of(all, OP_PASS)
-    // depth and normals, then the light, which neither clears nor changes that depth
-    let form = [w.clone() for w in passes if w[2] == NORMALS]
-    let light = [w.clone() for w in passes if w[2] == LIGHT]
-    assert form.len() == 1 && light.len() == 1
-    let depth: fn(Vec<u32>) -> u64 = { w => w.len() - 5 }
-    assert form[0][depth(form[0]) + 1] == DEPTH && form[0][depth(form[0]) + 3] == 1
-    assert light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
+    let made = [w.clone() for w in of(painted(mut p, a_picture(), 640, 360), 4) if w[6] & render.TARGET != 0]
+    for w in made { assert one_of(w[0], [COLORS, DEPTH, LIGHT, GLOW]) }
+    assert made.len() == 4
+}
+/// Which pipelines draw into the depth before the light. Each pipeline has to paint into as many pictures as its pass has, or the card refuses it.
+fn before_the_light(made: Vec<Command>, all: Vec<Command>) -> Set<u32> {
+    let pictures: Map<u32, u32> = Map.new()
+    for list in [made.clone(), all.clone()] { for c in list { if c.code == 11 { let _ = pictures.insert(c.words[0], c.words[11]) } } }
+    let used = Set.new<u32>()
+    let (many, first) = (0u32, false)
+    for c in all {
+        if c.code == OP_PASS {
+            let n = c.words.len()
+            many = c.words[0]
+            first = n > 5 && c.words[n - 4] == DEPTH && c.words[n - 2] == 1
+        }
+        if c.code == 13 {
+            assert (pictures.get(c.words[0]) ?? 99) == many
+            if first { let _ = used.insert(c.words[0]) }
+        }
+    }
+    used
 }
 
 test "on the high level the light is larger than the screen, and the colours are not" {
@@ -439,8 +472,8 @@ test "glass is drawn last, over the sky, and throws no shadow" {
     let q = kit.Picture.new() ; q.camera = from_afar()
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     let drawn = [c.code for c in painted(mut p, q, 640, 360) if c.code == 17 || c.code == OP_DRAW_INDEXED]
-    // the solid part in the shadow; the mirror's sky in its four sizes; the solid part, the sky, the glass
-    assert drawn[0] == OP_DRAW_INDEXED && drawn[4] == 17 && drawn[5] == OP_DRAW_INDEXED && drawn[6] == 17 && drawn[7] == OP_DRAW_INDEXED
+    // the solid part in the shadow and in the depth, where the glass is not; the mirror's sky in its four sizes; the solid part, the sky, the glass
+    assert [c == OP_DRAW_INDEXED for c in drawn[..9]] == [true, true, false, false, false, false, true, false, true]
 }
 
 /// A model of loose glowing triangles at these places.
@@ -578,7 +611,7 @@ test "a broken lamp, spark or glowing thing is told of, and the rest is drawn" {
     }
 }
 
-test "the sea is one step over the picture, and only from above" {
+test "the sea is one pass from above and only on request from below" {
     let p = ready([])
     let q = a_picture()
     q.camera = kit.camera(kit.vec3(0.0, 3.0, 9.0), kit.Vec3 {}, 50.0)
@@ -587,9 +620,19 @@ test "the sea is one step over the picture, and only from above" {
     assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before + 1
     q.sea = .Some(kit.Sea { level: 5.0 })
     assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before
-    q.sea = .Some(kit.Sea { level: std.f32.NAN })
-    let _ = painted(mut p, q, 640, 360)
-    assert p.wrong.contains("NaN")
+    q.sea = .Some(kit.Sea { level: 5.0, below: true, caustics: 12.0 })
+    assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before + 1
+    let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(b.view_of(), 64) == 2.0 && float(b.view_of(), 65) == 2.0
+    q.sea = .Some(kit.Sea { level: 3.0, below: true })
+    assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before
+    for bad in [kit.Sea { level: std.f32.NAN }, kit.Sea { level: -1.0, caustics: std.f32.INFINITY }] {
+        p.wrong = ""
+        q.sea = .Some(bad)
+        let dry = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("NaN") && of(dry, OP_PASS).len() == before
+        assert of_id(dry, FRAME)[3 + 65] == 0
+    }
 }
 
 // `discard` only throws the result away, and the graphics chip still works out the rest of the shader for that pixel. On an
@@ -872,6 +915,38 @@ impl kit.Game for LampStatsGame {
     fn auto(g: Self) -> Option<kit.Moves> { .None }
 }
 
+struct NamedShapes {}
+impl kit.Game for NamedShapes {
+    fn about() -> kit.About { kit.about("Named Shapes") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> {
+        let bridge = kit.box_mesh()
+        bridge.called("bridge")
+        [kit.box_mesh(), bridge]
+    }
+    fn start(seed: u64, level: u32) -> Self { NamedShapes {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.Vec3 {}, kit.vec3(0.0, 0.0, -5.0), 50.0)
+        for k in 0..2u32 { p.add(kit.Thing { shape: .Own(k), at: kit.vec3(k.to_f32() * 2.0 - 1.0, 0.0, -8.0) }) }
+    }
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+    fn senses(g: Self, mut s: kit.Senses) { s.thing(kit.sensed("old bridge", kit.vec3(1.0, 0.0, -8.0), 1.0)) }
+}
+fn as_text(buf: [u8]) -> str { if (try std.text.from_utf8_slice(buf)) is .Ok(t) { t } else { "" } }
+test "a game's own shape goes by its name in the tools, and by its number without one" {
+    let h = new_game<NamedShapes>(1, 0)
+    draw<NamedShapes>(h, 320, 180, 1.0)
+    let buf: Vec<u8> = Vec.filled(2048, 0u8)
+    let n = draw_stats<NamedShapes>(h, mut buf)
+    let text = as_text(buf[0..n.to_u64()])
+    let m = senses<NamedShapes>(h, mut buf)
+    let said = as_text(buf[0..m.to_u64()])
+    free<NamedShapes>(h)
+    assert text.contains("{\"name\":\"shape 0\",") && text.contains("{\"name\":\"bridge\",")
+    assert said.contains("\"name\":\"old bridge\"")
+}
 test "draw_stats writes the last picture's things, light counts and drawn items as JSON" {
     let h = new_game<LampStatsGame>(1, 0)
     draw<LampStatsGame>(h, 320, 180, 1.0)
@@ -1135,6 +1210,10 @@ impl kit.Game for InspectGame {
             kit.cylinder(kit.vec3(-2.0, 1.0, 0.0), 0.4, 2.0),
             kit.capsule(kit.vec3(0.0, 1.0, -2.0), 0.3, 1.8),
         ])
+        // A hit, a miss, and a ray without direction. draw never casts them again.
+        p.debug_ray(kit.ray(kit.vec3(0.0, 2.0, 8.0), kit.AHEAD), 40.0, .Some(kit.Hit { far: 8.0, at: kit.vec3(0.0, 2.0, 0.0), normal: kit.UP, which: 1 }))
+        p.debug_ray(kit.ray(kit.vec3(3.0, 2.0, 8.0), kit.AHEAD), 40.0)
+        p.debug_ray(kit.Ray { from: kit.vec3(0.0, 2.0, 0.0), way: kit.Vec3 {} }, 10.0)
     }
     fn state(g: Self) -> kit.State { .Playing }
     fn numbers(g: Self, mut n: kit.Numbers) { n.count("n", g.n) }
@@ -1175,6 +1254,9 @@ test "inspect capture is opt-in, byte-identical on commands, read-only, retains 
     assert text1.contains("\"thingCount\":2") && text1.contains("\"lampCount\":143") && text1.contains("\"lampCap\":4") && text1.contains("\"lampsTruncated\":true")
     assert text1.contains("\"shadowSlot\":0") && text1.contains("\"shadowSlot\":1") && text1.contains("\"casts\":true,\"priority\":true,\"selected\":true,\"rejected\":false,\"shadowSlot\":null")
     assert text1.contains("\"solidCount\":4") && text1.contains("\"form\":\"capsule\"") && text1.contains("\"topTriangles\":[")
+    // Three debug rays: a hit, a miss, and one without direction left out of the list.
+    assert text1.contains("\"rayCount\":3") && text1.contains("\"raysTruncated\":false")
+    assert text1.contains("\"met\":true") && text1.contains("\"met\":false") && text1.contains("\"which\":1") && text1.contains("\"normal\":[")
     // Light and air are told as the game set them, here all as they come.
     let plain_look = kit.Picture.new()
     assert text1.contains("\"look\":{\"sun\":[") && text1.contains("\"sunColor\":\"${plain_look.sun_color.hex()}\",\"sky\":\"${plain_look.sky.hex()}\",\"horizon\":\"${plain_look.horizon.hex()}\"") && text1.contains("\"vivid\":0") && text1.contains("\"painted\":false")
@@ -1183,6 +1265,32 @@ test "inspect capture is opt-in, byte-identical on commands, read-only, retains 
     assert inspect<InspectGame>(h2, 2, mut buf) == 0
     free<InspectGame>(h1)
     free<InspectGame>(h2)
+}
+
+test "debug rays leave the drawing commands the same, and inspect keeps a hit, a miss, and leaves out a ray without direction" {
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.box(kit.Vec3 {}, kit.vec3(1.0, 2.0, 3.0), kit.rgb(0xFF0000))
+    let r = kit.Picture.new()
+    r.camera = from_afar()
+    r.box(kit.Vec3 {}, kit.vec3(1.0, 2.0, 3.0), kit.rgb(0xFF0000))
+    r.debug_ray(kit.ray(kit.vec3(0.0, 1.0, 5.0), kit.AHEAD), 20.0, .Some(kit.Hit { far: 5.0, at: kit.vec3(0.0, 1.0, 0.0), normal: kit.UP }))
+    r.debug_ray(kit.ray(kit.vec3(2.0, 1.0, 5.0), kit.AHEAD), 20.0)
+    r.debug_ray(kit.Ray { from: kit.vec3(0.0, 1.0, 0.0), way: kit.Vec3 {} }, 10.0)
+    let p = ready([])
+    p.paint(q, 640, 360)
+    let without: Vec<u8> = [b for b in p.out.bytes()]
+    let p2 = ready([])
+    p2.paint(r, 640, 360)
+    assert same(without, p2.out.bytes())
+    p2.want_inspect = true
+    p2.out.clear()
+    p2.paint(r, 640, 360)
+    let j = p2.inspect_json
+    assert j.contains("\"rayCount\":3") && j.contains("\"raysTruncated\":false")
+    assert j.contains("\"met\":true") && j.contains("\"met\":false") && j.contains("\"which\":0")
+    // The ray without direction is counted and left out of the list.
+    assert j.contains("\"rays\":[{")
 }
 
 test "inspect topTriangles ranks only main-view seen geometry and keeps culled items in diagnostics" {
@@ -1493,6 +1601,25 @@ test "the screen filter in the frame is off by default and packs linear colours 
     }
 }
 
+test "a screen filter with a broken strength is told and left out, and the picture is painted" {
+    for bad in [std.f32.NAN, 1.0f32 / 0.0, -1.0f32 / 0.0] {
+        let (p, q) = (ready([]), a_picture())
+        q.filter = .Some(kit.ScreenFilter { vignette: 0.5, raindrops: bad })
+        let all = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("filter")
+        let frame = of_id(all, FRAME)
+        assert frame.len() == 3 + FRAME_BYTES / 4
+        for i in 0..12u64 { assert frame[3 + 1664 / 4 + i] == 0 }
+        assert of(all, 13).any { w => w[0] == PIPELINES + FINISH }
+    }
+}
+
+test "drops on the lens take the picture's own tones, and nothing brighter than white goes into the filter" {
+    let finish = filtered_finish()
+    assert finish.contains("+ toned(clamp(bead_light.rgb * gain, vec3f(0.0), vec3f(60000.0)), frame.up.w)")
+    assert !finish.contains("+ tone(") && finish.contains("filtered(clamp(rgb, vec3f(0.0), vec3f(1.0)), off, p.at.xy)")
+}
+
 test "the wind reaches the shader, and a broken one is none" {
     let p = a_picture()
     assert wind_floats(p)[2] == 0.0
@@ -1610,7 +1737,7 @@ test "mesh updates precede shadows and keep the last shape until another change"
     assert of(grown, OP_BUFFER).len() == 2
     assert !p.blows[slot] && p.counts[slot] == 36
     let draws = of(grown, OP_DRAW_INDEXED)
-    assert draws.len() == 2 && draws[0][0] == 36 && draws[1][0] == 36
+    assert [d[0] for d in draws] == [36, 36, 36]
     q.mesh_updates.clear()
     q.update_mesh(0, kit.Mesh.new())
     assert of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED).is_empty()
@@ -1636,7 +1763,7 @@ test "mesh updates can fill empty slots but cannot replace a model" {
 }
 
 test "live screens see from their own eye, nearest four first and ties in order" {
-    let p = ready([])
+    let p = ready_for_harm(0)
     let q = kit.Picture.new()
     q.camera = kit.Camera { at: kit.Vec3 {} }
     // No sun passes: each indexed draw belongs to a camera.
@@ -1672,24 +1799,25 @@ test "live screens see from their own eye, nearest four first and ties in order"
     q.painted_light = false
     assert of(painted(mut p, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
 
-    // The box needs the wear rows. The ball that follows must keep the same camera.
-    q.things[0].wear = kit.Wear { frost: 0.7 }
+    // The box needs the harm rows. The ball that follows must keep the same camera.
+    q.things[0].harm = kit.Harm { frost: 0.7 }
     q.ball(kit.vec3(11.0, 6.0, -3.0), 0.4, kit.rgb(0xFFFFFF))
-    let worn = painted(mut p, q, 640, 360)
+    let harmed = painted(mut p, q, 640, 360)
     let group = 0u32
     let bound: Vec<u32> = []
-    for c in worn {
+    for c in harmed {
         if c.code == 14 && c.words[0] == 0 { group = c.words[1] }
         if c.code == OP_DRAW_INDEXED { bound.push(group) }
     }
     assert bound.len() == 8
     for i in 0..4u64 {
         let id = SCREEN_TARGETS + i.to_u32() * VIEW_IDS
-        assert of(worn, 10).any({ g => g[0] == id + 6 && g[3] == id + 3 })
+        assert of(harmed, 10).any({ g => g[0] == id + 6 && g[3] == id + 3 })
         assert bound[2 * i] == id + 6 && bound[2 * i + 1] == id + 4
     }
 
     let first = Painter.new(0)
+    first.has_harms()
     first.own_light.first = true
     first.prepare([])
     first.prepare_screens()
@@ -1699,4 +1827,477 @@ test "live screens see from their own eye, nearest four first and ties in order"
     assert of(opening, 13).any({ w => w[0] == OWN_LIGHT + PIPELINES + THING_ALONE })
     q.painted_light = false
     assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
+}
+
+test "pools take one draw for the nearest 64 and none when empty" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    p.out.clear()
+    p.paint_pools(q, View.Lamp)
+    assert p.out.bytes().is_empty() && !p.pool_room
+    q.camera.at = kit.UP
+    q.pool(kit.Liquid { at: kit.RIGHT })
+    q.pool(kit.Liquid { at: kit.UP, size: kit.Vec3 {} })
+    q.pool(kit.Liquid { at: kit.vec3(2.0, 4.0, 1.0), round: true, color: kit.rgb(0xFF0000), glow: 2.0, waves: 3.0, flow: kit.AHEAD })
+    p.paint_pools(q, View.Lamp)
+    let data = of(read(p.out.bytes()), 3)
+    assert data.len() == 1 && data[0][0] == POOLS && data[0][2] == 128
+    let a = [std.f32.from_bits(data[0][i]) for i in 3u64..35u64]
+    assert a[0] == 2.0 && a[1] == 3.0 && a[3] == 1.0 && a[4] == 4.0 && a[6] == 1.0
+    assert a[8] == 1.0 && a[11] == 2.0 && a[13] == -1.0 && a[14] == 1.0 && a[16] == 1.0
+    assert p.wrong.is_empty()
+    p.out.clear()
+    for _ in 0..63u32 { q.pool(kit.Liquid { at: kit.UP }) }
+    p.paint_pools(q, View.Lamp)
+    let last = read(p.out.bytes())
+    let draws = of(last, 17)
+    assert draws.len() == 1 && draws[0][1] == 64 && p.wrong.is_empty()
+    let kept = of(last, 3)
+    assert std.f32.from_bits(kept[0][3]) == 1.0 && std.f32.from_bits(kept[0][19]) == 0.0
+    let other = ready([])
+    other.out.clear()
+    let hidden = kit.Picture.new()
+    hidden.camera = kit.camera(kit.UP, kit.UP.plus(kit.AHEAD), 60.0)
+    let view = View.Camera(sight_of(hidden.camera.matrix(1.5), hidden.camera.at))
+    for _ in 0..64u32 { hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, 4.0) }) }
+    other.paint_pools(hidden, view)
+    assert other.out.bytes().is_empty() && !other.pool_room
+    hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, -10.0) })
+    other.paint_pools(hidden, view)
+    let visible = of(read(other.out.bytes()), 17)
+    assert visible.len() == 1 && visible[0][1] == 1 && other.wrong.is_empty()
+    other.out.clear()
+    let mixed = kit.Picture.new()
+    mixed.pool(kit.Liquid { at: kit.UP, yaw: std.f32.NAN })
+    mixed.pool(kit.Liquid { at: kit.RIGHT })
+    other.paint_pools(mixed, View.Lamp)
+    assert other.wrong.contains("Pool 0") && of(read(other.out.bytes()), 17)[0][1] == 1
+}
+
+test "a wall mirror turns the eye over the plane and reverses right" {
+    let c = kit.Camera { at: kit.vec3(0.0, 0.0, 3.0) }
+    let r = wall_eye(c, kit.vec3(0.0, 0.0, 1.0), 3.0)
+    assert r.at.z == -3.0 && r.ahead.z == 1.0 && r.right().x == -1.0
+    let n = kit.vec3(0.6, 0.0, 0.8)
+    let t = wall_eye(c, n, c.at.dot(n))
+    assert (t.ahead.dot(n) + c.ahead.dot(n)).abs() < 0.00001
+    assert (t.ahead.x - 0.96).abs() < 0.00001 && (t.ahead.z - 0.28).abs() < 0.00001
+}
+
+test "only two wall mirrors in sight paint another view, none on low" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.vec3(0.0, 0.0, 3.0) }
+    // Sun cascades need not repaint on every frame.
+    q.sun_color = kit.rgb(0)
+    let base = of(painted(mut p, q, 640, 360), OP_PASS)
+    assert p.targets.is_empty() && !p.walls_ready
+    q.mirror(kit.WallMirror { at: kit.Vec3 {}, turn: kit.turn_about(kit.UP, 3.14159265) })
+    q.mirror(kit.WallMirror { at: kit.Vec3 {}, reach: 2.0 })
+    q.mirror(kit.WallMirror { at: kit.vec3(10.0, 0.0, 0.0) })
+    assert of(painted(mut p, q, 640, 360), OP_PASS) == base
+    assert p.targets.is_empty() && !p.walls_ready
+    q.mist_level = 1.0
+    let tilt = kit.turn_about(kit.RIGHT, 0.5)
+    q.mirror(kit.WallMirror { at: kit.Vec3 {}, turn: tilt, crack: 1.01 })
+    for z in [-2.0f32, 1.0] { q.mirror(kit.WallMirror { at: kit.vec3(0.0, 0.0, z) }) }
+    let live = painted(mut p, q, 640, 360)
+    assert of(live, OP_PASS).len() == base.len() + 2 && p.targets.len() == 2
+    assert p.targets[0].size == (320u32, 180u32)
+    let n = tilt.apply(kit.vec3(0.0, 0.0, 1.0))
+    let reflected = wall_eye(q.camera, n, n.dot(q.camera.at))
+    let fog = std.f32.from_bits(of_id(live, WALL_TARGETS + VIEW_IDS + 3)[3 + 31])
+    assert (fog - (q.mist_level - reflected.at.y)).abs() < 0.00001
+    assert std.f32.from_bits(of_id(live, WALLS)[3 + 31]) == 1.0
+    q.painted_light = true
+    let changed = painted(mut p, q, 400, 300)
+    assert p.targets[1].size == (200u32, 150u32)
+    assert !of(changed, 11).any({ w => w[0] == WALL_PIPELINE })
+    let first = Painter.new(1)
+    first.own_light.first = true
+    first.prepare([])
+    first.prepare_walls()
+    // The box is behind the player and only shows in the reflection.
+    q.box(kit.vec3(0.0, 0.0, 5.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFF0000))
+    let opening = painted(mut first, q, 640, 360)
+    assert !of(opening, 11).any({ w => w[0] == WALL_PIPELINE })
+    assert of(opening, 13).any({ w => w[0] == OWN_LIGHT + PIPELINES + THING_ALONE })
+    q.painted_light = false
+    assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
+    q.screen(kit.Screen { at: kit.vec3(1.0, 0.0, 0.0), camera: q.camera })
+    let both = painted(mut first, q, 640, 360)
+    assert first.targets.len() == 3 && of(both, OP_PASS).len() == base.len() + 3
+    q.screens.clear()
+    let low = ready([])
+    let used = [w[0] for w in of(painted(mut low, q, 640, 360), 13)]
+    assert low.targets.is_empty() && one_of(WALL_PIPELINE, used)
+    // it is the game that is asked, whatever its picture shows
+    let (p, nobody) = (Painter.new(1), Nobody {})
+    p.prepare([])
+    paint_game<Unharmed, Nobody>(mut p, mut nobody, q, 640, 360)
+    assert p.targets.is_empty() && !p.walls_ready && p.wrong.is_empty()
+}
+
+test "two wall mirrors show harmed things with numbers of their own, alone and beside four screens and a mark" {
+    let q = both_boxes()
+    q.camera = kit.Camera { at: kit.vec3(0.0, 0.0, 4.0) }
+    // seen from both sides, so that it needs the other pipeline
+    q.add(kit.Thing { shape: .Model(0), at: kit.vec3(0.0, -5.0, 0.0), harm: kit.Harm { burnt: 0.5 } })
+    for x in [-1.0f32, 1.0] { q.mirror(kit.WallMirror { at: kit.vec3(x, 0.0, -1.0) }) }
+    for beside in [false, true] {
+        let p = ready_for_harm(1)
+        let m = a_model()
+        for i in 0..m.materials.len() { m.materials[i].double_sided = true }
+        p.model(0, m)
+        if beside {
+            q.decal(kit.Decal { at: kit.UP })
+            for x in [-1.0f32, 1.0] { for y in [-1.0f32, 1.0] { q.screen(kit.Screen { at: kit.vec3(x, y, 0.0), camera: q.camera }) } }
+        }
+        p.paint(q, 640, 360)
+        let (made, used) = (Set.new<u32>(), Set.new<u32>())
+        for c in read(p.out.bytes()) {
+            if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+            if c.code == OP_FREE { assert made.remove(c.words[0]) }
+            // a pipeline or a group that isn't there yet stops the page
+            if c.code == 13 { assert made.contains(c.words[0]) ; let _ = used.insert(c.words[0]) }
+            if c.code == 14 { assert made.contains(c.words[1]) ; if c.words[0] == 0 { let _ = used.insert(c.words[1]) } }
+        }
+        assert p.targets.len() == (if beside { 6u64 } else { 2u64 }) && made.contains(DECAL_PIPELINE) == beside && p.wrong.is_empty()
+        for id in [HARM_PIPELINES + 2, HARM_PIPELINES + 3, WALL_TARGETS + 4, WALL_TARGETS + 6, WALL_TARGETS + VIEW_IDS + 4, WALL_TARGETS + VIEW_IDS + 6] { assert used.contains(id) }
+    }
+}
+
+test "part visibility splits the camera draw but keeps a shadow, and cloaks join the glass" {
+    let s = a_stage(1)
+    let q = kit.Picture.new()
+    let a = post(1.8, kit.Vec3 {})
+    q.actor(a)
+    a.hide_camera("p")
+    q.actor(a)
+    a.show_part("p")
+    a.tint_part("p", kit.rgb(0xff0000))
+    q.actor(a)
+    a.opacity = 0.25
+    q.actor(a)
+    a.hide("p")
+    q.actor(a)
+    a.show_part("p")
+    a.opacity = 0.0
+    q.actor(a)
+    let (pipe, camera, panes, shadows) = (0u32, 0u32, 0u32, 0u32)
+    for cmd in s.shows(move q) {
+        if cmd.code == 13 { pipe = cmd.words[0] }
+        if cmd.code != OP_DRAW_INDEXED { continue }
+        if pipe == FIGURE_PIPELINES { assert cmd.words[1] == 1 ; camera += 1 }
+        if pipe == FIGURE_PIPELINES + 2 { assert cmd.words[1] == 4 ; shadows += 1 }
+        if pipe == FIGURE_PIPELINES + 5 { assert cmd.words[1] == 1 ; panes += 1 }
+    }
+    assert s.p.wrong.is_empty() && camera == 6 && panes == 3 && shadows >= 3
+    assert s.cast.looks[13] == 3.0 && s.cast.looks[20] == 1.0 && s.cast.looks[21] == 0.0
+    // A cloak alone, in painted light. Neither it nor the two unseen actors need an opaque pass. These posts have boxes, so the one far away is left out.
+    let t = posts(false)
+    let lone = kit.Picture.new()
+    lone.camera = kit.camera(kit.vec3(0.0, 1.0, 5.0), kit.UP, 50.0)
+    lone.painted_light = true
+    lone.actor(a)
+    a.opacity = 0.25
+    a.casts = false
+    lone.actor(a)
+    a.opacity = 1.0
+    a.jump_to(kit.RIGHT.times(100.0))
+    lone.actor(a)
+    let used = of(t.shows(move lone), 13)
+    assert !used.any { w => w[0] == OWN_LIGHT + FIGURE_PIPELINES || w[0] == FIGURE_PIPELINES + 1 }
+    assert used.any { w => w[0] == OWN_LIGHT + FIGURE_PIPELINES + 5 }
+    let bad = kit.Picture.new()
+    a.hide("Missing")
+    bad.actor(a)
+    s.cast.names(bad, mut s.p)
+    assert s.p.wrong.contains("Missing") && s.p.wrong.contains("post.glb") && s.p.wrong.contains("'p'")
+}
+
+test "a carried figure waits for both files and needs a known joint" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = kit.actor("late.glb", 1.5, kit.Vec3 {})
+    let q = kit.Picture.new()
+    q.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+    assert places_in(q, 4, ["post.glb", "other.glb", "late.glb"], []) == [4u64, 6]
+    q.actor_on(b, "hand", a, kit.Vec3 {}, kit.Turn {})
+    s.cast.pose(mut q, mut s.p)
+    assert s.cast.looks.is_empty() && s.p.wrong.is_empty()
+    q.actor_on(a, "absent", a, kit.Vec3 {}, kit.Turn {})
+    s.cast.pose(mut q, mut s.p)
+    assert s.cast.looks.is_empty() && s.p.wrong.contains("absent")
+}
+
+test "a carried figure turns about its feet and casts before one that does not" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = post(1.0, kit.RIGHT.times(30.0))
+    let q = kit.Picture.new()
+    q.actor_on(a, "hand", b, kit.UP.times(0.2), kit.turn_about(kit.RIGHT, std.f32.HALF_PI))
+    s.cast.pose(mut q, mut s.p)
+    assert close_to(s.spot(0, "arm", model.Vec3 {}), kit.vec3(0.5, 1.3, 0.55))
+    a.casts = false
+    q.actor(a)
+    s.cast.pose(mut q, mut s.p)
+    let g = s.cast.roles[0].guest[0]
+    assert g.actors.len() == 2 && g.casting == 1
+    assert g.actors[0].1 == 1 && g.actors[1].1 == 0 && s.p.wrong.is_empty()
+    // It lies along +z and has no box. A lamp beyond its head has it on the side that looks back, though its feet are out of reach.
+    assert g.boxes[0].is_none() && [i for i in 0..6u64 if s.cast.throws_on(View.Side(SIDE_WAYS[i], kit.vec3(0.5, 1.3, 2.0), 1.0, LAMP_NARROW))] == [5u64]
+}
+
+test "a carried figure takes its hat and passenger along in either order" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = post(1.0, kit.RIGHT.times(30.0))
+    let c = post(0.5, kit.RIGHT.times(-30.0))
+    let turn = kit.turn_about(kit.RIGHT, std.f32.HALF_PI)
+    for reverse in [false, true] {
+        let q = kit.Picture.new()
+        if reverse { q.actor_on(b, "hat", c, kit.Vec3 {}, kit.Turn {}) }
+        q.actor_on(a, "hand", b, kit.UP.times(0.2), turn)
+        if !reverse { q.actor_on(b, "hat", c, kit.Vec3 {}, kit.Turn {}) }
+        for by in [b.clone(), c.clone()] {
+            q.held(by, "hat", kit.Thing { shape: .Ball, at: kit.Vec3 {}, size: kit.UP })
+        }
+        s.cast.pose(mut q, mut s.p)
+        assert s.p.wrong.is_empty() && q.things.len() == 2
+        assert close_to(q.things[0].at, kit.vec3(0.5, 1.3, 1.0))
+        assert close_to(q.things[1].at, kit.vec3(0.5, 1.3, 1.5))
+    }
+    let ring = kit.Picture.new()
+    ring.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+    ring.actor_on(b, "hand", a, kit.Vec3 {}, kit.Turn {})
+    s.cast.pose(mut ring, mut s.p)
+    assert s.p.wrong.contains("loop") && s.cast.looks.is_empty()
+    let twice = kit.Picture.new()
+    twice.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+    twice.actor_on(a, "hat", b, kit.Vec3 {}, kit.Turn {})
+    let other = a_stage(1)
+    other.cast.pose(mut twice, mut other.p)
+    assert other.p.wrong.contains("passengers") && other.cast.looks.is_empty()
+}
+
+test "only bending glass or a warp copies the lit picture, once for all 64" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.sun_color = kit.rgb(0)
+    q.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+    let off = painted(mut p, q, 640, 360)
+    assert !off.any { c => (c.code == 4 && c.words[0] == BACKDROP) || (c.code == OP_PASS && c.words[2] == BACKDROP) }
+    q.warp(kit.Warp { at: kit.vec3(0.0, 0.0, 22.0) })
+    q.warp(kit.Warp { at: kit.vec3(100.0, 0.0, 0.0) })
+    assert of(painted(mut p, q, 640, 360), OP_PASS).len() == of(off, OP_PASS).len()
+    assert !p.glass_ready
+    q.things[0].refract = 1.1
+    let glass = painted(mut p, q, 640, 360)
+    assert of(glass, OP_PASS).len() == of(off, OP_PASS).len() + 2
+    assert of(glass, OP_DRAW_INDEXED).len() == 1
+    assert p.glass_ready && of(glass, 11).any({ w => w[0] == BEND_GLASS })
+    let on = [c.words[0] for c in glass if c.code == 13]
+    assert on.contains(BEND_GLASS) && !on.contains(PIPELINES + THING)
+    for _ in 0..64u32 { q.warp(kit.Warp { at: kit.Vec3 {} }) }
+    let full = painted(mut p, q, 640, 360)
+    assert p.wrong.is_empty() && of_id(full, PATCHES).len() == 3 + 64 * 8
+    q.warp(kit.Warp { at: kit.vec3(0.0, 0.0, 2.0), strength: 1.1 })
+    let all = painted(mut p, q, 640, 360)
+    let data = of_id(all, PATCHES)
+    assert p.wrong.is_empty()
+    assert std.f32.from_bits(data[3 + 63 * 8 + 2]) == -18.0 && std.f32.from_bits(data[3 + 63 * 8 + 5]) == 1.0
+    assert !all.any { c => c.code == 4 && c.words[0] == BACKDROP }
+    assert [c.words[2] for c in all if c.code == OP_PASS && c.words[2] == BACKDROP].len() == 1
+    assert all.any { c => c.code == 17 && c.words[0] == 6 && c.words[1] == 64 }
+    // it is the game that is asked, whatever its picture shows
+    let (other, nobody) = (ready([]), Nobody {})
+    paint_game<Unharmed, Nobody>(mut other, mut nobody, q, 640, 360)
+    assert !other.glass_ready && other.wrong.is_empty()
+    q.things.clear()
+    let wide = painted(mut p, q, 960, 360)
+    assert wide.any { c => c.code == 4 && c.words[0] == BACKDROP && c.words[1] == 960 }
+    q.warps.clear()
+    let gone = painted(mut p, q, 960, 360)
+    assert !gone.any { c => c.code == OP_PASS && c.words[2] == BACKDROP }
+}
+
+test "bending glass and a lens change the light from behind them and leave the haze before them alone" {
+    // in fog that hides everything one saw a darker disc and a bright ring
+    assert BEND_GLASS_WGSL.contains("mix(haze_before(through.rgb, p.place), through.rgb, mix(vec3f(1.0), p.tint.rgb, 0.32))")
+    assert WARP_WGSL.contains("seen.rgb + (seen.rgb - haze_before(seen.rgb, p.place)) * rim")
+    let p = ready([])
+    let air = times(p.out.bytes(), "fn in_haze(")
+    p.prepare_glass()
+    assert times(p.out.bytes(), "fn haze_before(") == 2 && times(p.out.bytes(), "fn in_haze(") == air + 2
+}
+
+test "bending glass prepared at the start shares no number with harm, marks or screens" {
+    let p = ready_for_harm(1)
+    p.prepare_glass()
+    let q = both_boxes()
+    q.things[0].refract = 0.5
+    q.warp(kit.Warp { at: kit.UP })
+    q.decal(kit.Decal { at: kit.UP })
+    q.screen(kit.Screen { at: kit.Vec3 {}, camera: q.camera })
+    p.paint(q, 640, 360)
+    let made = Set.new<u32>()
+    for c in read(p.out.bytes()) {
+        if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+        if c.code == OP_FREE { assert made.remove(c.words[0]) }
+    }
+    assert made.contains(BACKDROP) && made.contains(HARM_PIPELINES) && made.contains(DECAL_PIPELINE)
+    assert made.contains(SCREEN_PIPELINE) && p.wrong.is_empty()
+}
+
+test "only a marked thing and the parts of a marked actor show through walls" {
+    let s = a_warm_stage(0)
+    for marked in [false, true, false] {
+        let q = kit.Picture.new()
+        q.camera = from_afar()
+        q.thermal = if marked { 0.75 } else { 0.0 }
+        let mark: Option<kit.Color> = if marked { .Some(kit.rgb(0xFFA060)) } else { .None }
+        q.add(kit.Thing { shape: .Ball, at: kit.Vec3 {} })
+        q.add(kit.Thing { shape: .Ball, at: kit.vec3(2.0, 0.0, 0.0), highlight: mark, heat: 0.75 })
+        q.actor(post(2.0, kit.Vec3 {}))
+        let a = post(2.0, kit.vec3(-2.0, 0.0, 0.0))
+        a.highlight = mark
+        a.heat = 1.0
+        q.actor(a)
+        let all = s.shows(move q)
+        let in_pass = false
+        let look = of_id(all, LOOKS)
+        let frame = of_id(all, FRAME)
+        assert frame.len() == 3 + FRAME_BYTES / 4 + 4
+        assert std.f32.from_bits(frame[frame.len() - 3]) == (if marked { 0.75f32 } else { 0.0 })
+        let red = std.f32.from_bits(look[3 + 4])
+        assert red >= (if marked { 510.0f32 } else { 0.0 }) && red <= (if marked { 511.0f32 } else { 1.0 })
+        let (pipe, setups, balls, bodies) = (0u32, 0u32, 0u32, 0u32)
+        let (masks, masked, sampled) = (0u32, 0u32, false)
+        for c in all {
+            if c.code == OP_PASS { in_pass = true }
+            if c.code == 19 { in_pass = false }
+            if c.code == 11 && (c.words[0] == MARK_MASK || c.words[0] == SKIN_MASK) {
+                // Only the visible surface writes a body number. It cannot change depth.
+                assert !in_pass && c.words[2] == 1 && c.words[3] == 3 && c.words[4] == 0
+                masks += 1
+            }
+            if c.code == OP_DRAW_INDEXED && (pipe == MARK_MASK || pipe == SKIN_MASK) { masked += 1 }
+            if c.code == 14 && c.words[0] == 1 && c.words[1] == MARK_GROUP { sampled = true }
+            if c.code == 11 && (c.words[0] == XRAY || c.words[0] == XRAY_SKIN) {
+                assert !in_pass
+                // Compare Less with reversed depth, leaving the wall in the depth buffer.
+                assert c.words[2] == 1 && c.words[3] == 1 && c.words[4] == 0
+                setups += 1
+            }
+            if c.code == 13 { pipe = c.words[0] }
+            if c.code == OP_DRAW_INDEXED && (pipe == XRAY || pipe == XRAY_SKIN) {
+                assert c.words[1] == 1
+                if pipe == XRAY { balls += 1 } else { bodies += 1 }
+            }
+        }
+        if marked {
+            assert setups == 2 && balls == 1 && bodies == s.cast.crew.parts().len().to_u32() && bodies > 0
+            assert masks == 2 && masked == balls + bodies && sampled
+            let ids = of_id(all, MARKS)
+            assert std.f32.from_bits(ids[3 + 4 + 3]) == 2.0
+            assert std.f32.from_bits(ids[3 + 12 + 3]) == 4.0
+        } else {
+            assert setups == 0 && balls == 0 && bodies == 0 && of_id(all, MARKS).is_empty()
+            assert masks == 0 && masked == 0 && !sampled
+        }
+    }
+}
+
+test "a marked thing keeps its heat beside harm, decals, a live screen and a soft background" {
+    let p = Painter.new(1)
+    p.has_harms()
+    p.has_heat()
+    p.prepare_with_focus([])
+    let q = both_boxes()
+    q.sharp_at = 0.46
+    q.things[1].heat = 1.1
+    q.things[1].highlight = .Some(kit.rgb(0xFF8822))
+    q.decal(kit.Decal { at: kit.UP })
+    q.screen(kit.Screen { at: kit.Vec3 {}, camera: q.camera })
+    let made = Set.new<u32>()
+    for (thermal, soft) in [(0.5f32, true), (1.1, false)] {
+        q.thermal = thermal
+        p.paint(q, 640, 360)
+        let all = read(p.out.bytes())
+        p.out.clear()
+        for c in all {
+            if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+            if c.code == OP_FREE { assert made.remove(c.words[0]) }
+        }
+        assert made.contains(XRAY) && made.contains(HARM_PIPELINES) && made.contains(DECAL_PIPELINE)
+        assert made.contains(SCREEN_PIPELINE) && made.contains(FOCUS_ON) && p.wrong.is_empty()
+        assert of(all, 13).any({ w => w[0] == FOCUS_ON }) == soft
+        // One row for both, behind all others. It must leave the beam flag alone.
+        let frame = of_id(all, FRAME)
+        assert frame.len() == 3 + FRAME_BYTES / 4 + 4 && frame[3 + 331] == 0
+        assert std.f32.from_bits(frame[frame.len() - 4]) == (if soft { 0.46f32 } else { 0.0 })
+        assert std.f32.from_bits(frame[frame.len() - 3]) == thermal.min(1.0)
+        let data = of_id(all, THINGS)
+        assert std.f32.from_bits(data[3 + 12]) <= 1.0
+        assert std.f32.from_bits(data[3 + 20 + 12]) >= 510.0
+    }
+}
+
+test "who is carried shows through walls in a colour of their own, and what is hidden does not" {
+    let s = a_warm_stage(0)
+    for hidden in [false, true] {
+        let q = kit.Picture.new()
+        q.camera = from_afar()
+        q.add(kit.Thing { shape: .Ball, at: kit.UP, highlight: .Some(kit.rgb(0xFF0000)) })
+        // what bends the view is drawn by itself, and has a shape all the same
+        q.add(kit.Thing { shape: .Ball, at: kit.RIGHT, refract: 0.4, highlight: .Some(kit.rgb(0xFF0000)) })
+        let (a, b) = (post(2.0, kit.Vec3 {}), post(1.0, kit.Vec3 {}))
+        b.highlight = .Some(kit.rgb(0x0000FF))
+        if hidden { b.hide("p") }
+        q.actor(a)
+        q.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+        let all = s.shows(move q)
+        let (pipe, balls, bodies) = (0u32, 0u32, 0u32)
+        for c in all {
+            if c.code == 13 { pipe = c.words[0] }
+            // the marks begin with the two of them, when a body has any shape
+            if c.code == 15 && c.words[1] == MARKS { assert c.words[2] == (if pipe == MARK_MASK || pipe == XRAY { if hidden { balls % 2 * 16 } else { 32 + balls % 2 * 16 } } else { 16 }) }
+            if c.code == OP_DRAW_INDEXED && (pipe == MARK_MASK || pipe == XRAY) { balls += 1 }
+            if c.code == OP_DRAW_INDEXED && (pipe == SKIN_MASK || pipe == XRAY_SKIN) { bodies += 1 }
+        }
+        assert balls == 4 && bodies == (if hidden { 0u32 } else { 2 * s.cast.crew.parts().len().to_u32() }) && s.p.wrong.is_empty()
+        let marks = of_id(all, MARKS)
+        if !hidden { assert marks.len() == 3 + 16 && std.f32.from_bits(marks[3 + 4 + 2]) == 1.0 && std.f32.from_bits(marks[3 + 8]) == 1.0 }
+    }
+}
+
+test "two identical posts with different numbers keep their own hands" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = a.clone()
+    a.reach_id = .Some(1)
+    b.reach_id = .Some(2)
+    let q = kit.Picture.new()
+    q.actor(a)
+    q.actor_on(a, "hand", b, kit.UP, kit.Turn {})
+    for by in [a.clone(), b.clone()] {
+        q.held(by, "hat", kit.Thing { shape: .Ball, at: kit.Vec3 {}, size: kit.UP })
+    }
+    s.cast.pose(mut q, mut s.p)
+    assert s.p.wrong.is_empty() && q.things.len() == 2
+    assert close_to(q.things[0].at, kit.UP.times(2.0))
+    assert q.things[1].at.y > 3.0
+}
+
+test "warps at the same distance are painted in picture order" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.warp(kit.Warp { at: kit.Vec3 {}, kind: .Lens })
+    q.warp(kit.Warp { at: kit.Vec3 {}, kind: .Heat })
+    let data = of_id(painted(mut p, q, 640, 360), PATCHES)
+    assert std.f32.from_bits(data[3 + 7]) == 1.0 && std.f32.from_bits(data[3 + 8 + 7]) == 0.0
 }

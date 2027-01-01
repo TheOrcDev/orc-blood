@@ -9,11 +9,13 @@ import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
 import { Keeper } from './saves.js';
 import { Stats, createStatsPanel, formatStatsText, readWeights } from './stats.js';
+import { above, lowOf, under } from './typing.js';
 import { asking } from './voice.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
 import { isLink, makeLink, readLink } from './link.js';
-import { cannotDraw } from './cannot.js';
+import { cannotDraw, noCard } from './cannot.js';
+import { LATER, PAUSES, findCard, lookedFor } from './card.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
@@ -28,7 +30,7 @@ let beside = false;
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
 function note(p) { if (p.kind === 'file' || p.kind === 'card') beside = true; if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
-/** Ends the game with a sentence for whoever plays, and an optional clickable link. */
+/** Ends the game with a sentence for whoever plays, and an optional clickable link, or a button that loads the page anew (`link.again`). */
 function stop(title, text, link = null) {
   if (!running) return;
   running = false;
@@ -51,6 +53,27 @@ function stop(title, text, link = null) {
     a.textContent = link.label;
     stopped.appendChild(a);
   }
+  if (link?.again) {
+    const b = stopped.appendChild(document.createElement('div')).appendChild(document.createElement('button'));
+    b.textContent = link.again;
+    b.onclick = () => location.reload();      // a page that is loaded anew gets a card where this one no longer does
+    b.focus();
+  }
+}
+/** The page came back by itself after its two minutes. Stays in its history entry until a game begins, so that it doesn't go round for ever. */
+const cameBack = () => { try { return !!history.state?.orcCameBack; } catch { return false; } };
+const comeBack = (yes) => { const { orcCameBack: _, ...rest } = history.state ?? {}; history.replaceState(yes ? { ...rest, orcCameBack: true } : Object.keys(rest).length ? rest : null, ''); };
+/** Loads the page once more after two minutes, when somebody sees it. */
+async function onceMore() {
+  await new Promise((done) => { setTimeout(done, LATER); });
+  while (document.hidden) await new Promise((done) => { document.addEventListener('visibilitychange', done, { once: true }); });
+  try { comeBack(true); } catch { return; }      // without a note of it the page would come back every two minutes
+  if (cameBack()) location.reload();
+}
+/** The browser has WebGPU and gives no card, also when asked again. */
+function withoutCard() {
+  const { userAgent: ua, maxTouchPoints: touch } = navigator, found = lookedFor(), once = !cameBack(), said = noCard({ ua, touch, ...found, later: once });
+  return Object.assign(new Error(said.text), { kind: 'card', title: said.title, again: 'Try again', later: once && noCard({ ua, touch, ...found }).text !== said.text, found });
 }
 
 /** A question over everything, one button for each answer. Gives the number of the one that was chosen. */
@@ -99,13 +122,12 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
   const { userAgent: ua, maxTouchPoints: touch } = navigator;
   if (!navigator.gpu) throw no(cannotDraw({ ua, touch }));
-  const adapter = await navigator.gpu.requestAdapter(tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
-  if (!adapter) throw no(cannotDraw({ ua, touch, none: false }));
+  const ask = tool && !params.has('card') ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' };
   const wantPrices = tool && params.has('prices');
-  let device;
-  if (wantPrices && adapter.features.has('timestamp-query')) {
-    try { device = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] }); } catch { device = await adapter.requestDevice(); }
-  } else device = await adapter.requestDevice();
+  // older.js is only loaded where there is nothing better, so that nobody else loads a line of it. The page in one file goes without, for there everybody would load it.
+  const got = await findCard(navigator.gpu, ask, { older: () => (globalThis.orcInside ? null : import('./older.js').catch(() => null)), extra: wantPrices ? 'timestamp-query' : null, pauses: tool ? [] : PAUSES, on: () => running }).catch((e) => { if (tool) throw e; note({ kind: 'card', text: e.message }); return null; });
+  if (!got) throw tool ? no(cannotDraw({ ua, touch, none: false })) : withoutCard();
+  const { adapter, device, older } = got;
   const code = await brought('game.wasm', 'game.wasm');
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
@@ -115,7 +137,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const scene = dev ? (params.get('scene') || null) : null;
   // Online nobody speaks for a game's people yet, and they say their written lines. The tools never ask anybody.
   const token = dev && !tool ? document.querySelector('meta[name="orc-voice"]')?.content : null;
-  const anew = () => new Game(module, { seed, level, scene, voice: token ? asking(token) : dev ? 'pretend' : 'none' });
+  const anew = () => new Game(module, { seed, level, scene, voice: token ? asking(token, undefined, () => told('No AI answers for now. The ready questions still work.')) : dev ? 'pretend' : 'none' });
   let game = anew();
   // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
   const { saves, link } = game.about;
@@ -140,8 +162,14 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
       stop(screen.title, screen.text, screen.link);
     }
   };
-  const o = { live: null, lost: false, over: false };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
-  const host = new Host(device, canvas, (p) => { if (o.over) return; if (p.kind === 'card' && p.memory) onCardMemory(p); else note(p); });
+  const o = { live: null, lost: false, over: false, most: older?.MOST ?? Infinity };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
+  const host = new Host(device, canvas, (p) => {
+    if (o.over) return;
+    if (p.kind === 'card' && p.memory) return onCardMemory(p);
+    note(p);
+    // What such a chip refuses it refuses in each picture: a player would sit before a black one. Whoever makes the game reads the fault itself.
+    if (older && !tool && !dev) { o.over = true; o.keep?.(); stop(ref.game.steps ? 'The game stopped' : 'This game can’t start here', cannotDraw({ ua, touch, none: false })); }
+  }, older);
   if (wantPrices) host.enablePrices();
   host.beside = !tool;      // whoever plays doesn't wait for a second set of pipelines; the tools do, or a film would change from run to run
   game.flush = (stream) => host.run(stream);
@@ -347,14 +375,14 @@ function covered(name) {
   return { ...cover, end: () => { clearInterval(moves); cover.end(); } };
 }
 /** One sentence over the game, for a few seconds. */
-function told(text) {
+function told(text, long = 5000) {
   document.querySelector('#again')?.remove();
   const e = document.createElement('div');
   e.id = 'again';
   e.setAttribute('role', 'status');
   e.textContent = text;
   stopped.before(e);
-  setTimeout(() => e.remove(), 5000);
+  setTimeout(() => e.remove(), long);
 }
 const SOON = 400;       // milliseconds that a game stands still for a file before it says so
 const REST = 10000;      // milliseconds without a job after which the workers end
@@ -382,6 +410,7 @@ function live(o, cover, again = false) {
   const down = (code) => { keys.add(code); taps.add(code); }, up = (code) => keys.delete(code), none = () => { keys.clear(); taps.clear(); thumbs?.none(); };
   listen(window, 'keydown', (e) => {
     if (settings.open || (e.target.id === 'controls' && ['Enter', 'Space'].includes(e.code))) return;
+    if (words.hands.key(e, settings.actions.some((a) => a.keys.includes('Enter')))) return;
     const known = new Set(settings.actions.flatMap((a) => a.keys));
     const ownCtrl = modifiers === true && (known.has('ControlLeft') || known.has('ControlRight'));
     const ownAlt = modifiers === true && (known.has('AltLeft') || known.has('AltRight'));
@@ -458,7 +487,7 @@ function live(o, cover, again = false) {
     press(e);
   });
   listen(window, 'mousemove', (e) => {
-    if (settings.open) return;
+    if (settings.open || words.hands.typing) return;
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
     near = true;
     if (!touch) aim(e);      // after a tap a phone sends this late, maybe when the next finger is down already
@@ -487,12 +516,30 @@ function live(o, cover, again = false) {
     back: keeper?.hasBefore() ? () => { keepNow(); if (keeper.look()) return true; if (!keeper.back()) return false; keeper.gone = true; location.reload(); return true; } : null,
   });
   const thumbs = game.about.thumbs ? new Thumbs(game.about, settings, canvas, life.signal, () => measured().free) : null;
-  const remeasure = () => { view = measured(); words.edges = view.edges; thumbs?.resized(); };
+  // While somebody types on a phone its keyboard lies over the picture, and the words keep to what is left of it.
+  const room = () => {
+    const { typing, line } = words.hands, { top, bottom } = typing ? under(view, window.visualViewport) : { top: 0, bottom: 0 }, e = { ...view.edges, top: Math.max(view.edges.top, top), bottom: Math.max(view.edges.bottom, bottom) };
+    const over = line?.at ? above({ ...lowOf(line.at, e), form: line.form.getBoundingClientRect(), button: document.querySelector('#controls')?.getBoundingClientRect(), floor: view.top + view.height, height: view.height }) : 0;
+    words.edges = { ...e, bottom: Math.max(e.bottom, over) };
+    words.hands.moved = false;
+  };
+  const remeasure = () => { view = measured(); room(); thumbs?.resized(); };
+  if (window.visualViewport) for (const e of ['resize', 'scroll']) listen(window.visualViewport, e, room);
+  words.hands.connect({
+    hears: () => !!game.talks?.hears,
+    real: () => !!game.talks?.voice.real,
+    tap: (k) => taps.add(`Tap${k}`),
+    type: (who, text) => !!game.talks?.type(who, text),
+    leave: (who) => game.talks?.leave(who),
+    // what was held when the line took the keys is let go: nobody tells the game any more that it went up
+    // whoever goes on with the Tab key gets where they wanted to go, and else the game has the keys again
+    typing: (yes, to) => { if (game.talks) game.talks.typing = yes; if (yes) release(); room(); if (!yes && !to && document.hasFocus()) canvas.focus(); },
+  });
   const looks = new ResizeObserver(remeasure);
   looks.observe(canvas);
   looks.observe(safe);
   listen(window, 'resize', remeasure);
-  words.edges = view.edges;
+  room();
   sound = sounds({ game, module, settings }, listen, here);
   /** Takes away all that this game has on the page, and gives its memory and its graphics card back. */
   const end = () => {
@@ -546,6 +593,7 @@ function live(o, cover, again = false) {
   /** True when all that the game wants to keep is in the store now. */
   const keepNow = () => { if (here()) try { return !!keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } return false; };
   o.live = (screen) => { keepNow(); fall(screen); };
+  o.keep = keepNow;
   // A game that can't be brought back is not to be ended for a file that it can do without.
   parting = () => { const kept = keepNow(); return !game.steps || kept; };
   listen(window, 'pagehide', keepNow);
@@ -605,7 +653,7 @@ function live(o, cover, again = false) {
   const weights = readWeights(document.querySelector('#orc-weights')?.textContent ?? '');
   const stats = new Stats({ level: ref?.level ?? level, weights });
   const statsPanel = params.has('stats') ? createStatsPanel(document, stopped) : null;
-  window.orcStats = () => {
+  window.orcStats = (options) => {
     const alive = here() && !game.i.dead;
     const lv = ref?.level ?? level;
     stats.updateMemory({
@@ -616,7 +664,7 @@ function live(o, cover, again = false) {
       ...(alive && { lights: game.drawStats()?.lights ?? null }),
       ...(alive && !statsPanel && { waitingBytes: game.waits() }),
     });
-    return stats.snapshot();
+    return stats.snapshot(options);
   };
   const measure = (between) => {
     // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
@@ -634,7 +682,7 @@ function live(o, cover, again = false) {
   };
   // The size is only set with a picture that is really drawn: setting it empties the canvas, and one that lacks something keeps the picture before.
   const fit = () => {
-    const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(view.width * scale)), height = Math.max(1, Math.round(view.height * scale));
+    const scale = Math.min(devicePixelRatio || 1, 2, o.most / Math.max(view.width, view.height, 1)), width = Math.max(1, Math.round(view.width * scale)), height = Math.max(1, Math.round(view.height * scale));
     return [width, height];
   };
   let calm = false;
@@ -644,6 +692,8 @@ function live(o, cover, again = false) {
     if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
     const drawn = host.run(stream);
     words.show(game.words(), view.width, view.height);
+    words.hands.look();
+    if (words.hands.moved) room();
     return drawn;
   };
   // Since when a picture lacks a file that may come later, and the sign for it.
@@ -688,7 +738,7 @@ function live(o, cover, again = false) {
       const stepFrom = performance.now();
       while (!still && owed >= 1) {
         let held = settings.step();
-        settings.actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || clicked.has(c) || taps.has(c))) held |= 1 << k; });
+        settings.actions.forEach((a, k) => { if (taps.has(`Tap${k}`) || a.keys.some((c) => keys.has(c) || clicked.has(c) || taps.has(c))) held |= 1 << k; });
         const bound = mouse === 'look' ? { look: [look[0] + settings.look[0], look[1] + settings.look[1]], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
         if (thumbs) {
           held |= thumbs.held();
@@ -746,10 +796,13 @@ function live(o, cover, again = false) {
     let all = await settled();
     // The first picture takes long, because all shaders are made for it. It is made behind the curtain, and neither the
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
-    // Whoever has waited in vain once doesn't wait a second time.
+    // Whoever has waited in vain once doesn't wait a second time. What is otherwise drawn bit by bit over several pictures (old surfaces) is finished
+    // here too, where nobody sees how long it takes.
     for (let i = 0; here() && i < 8; i++) {
       keeper?.enter();
-      const drawn = paint(0);
+      game.finished(true);
+      let drawn;
+      try { drawn = paint(0); } finally { game.finished(false); }
       keeper?.leave();
       stats.recordFrame({ valid: false, drawn, level: ref?.level ?? level });
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
@@ -781,7 +834,9 @@ function live(o, cover, again = false) {
     cover.end();
     settings.show();
     if (!again && guest !== null) told('You are looking at somebody’s progress. Nothing of it is kept.');
-    if (again) told(keeper?.loaded ? 'The game had stopped. It goes on from your last save.' : 'The game had stopped and has begun again.');
+    // After some crashes Chrome lets a page draw in software only, although WebGL still has the card. On a computer without one that is as it should be.
+    if (o.card.fallback && lookedFor().seen === 'held') told('Your browser draws this game without the graphics card, so it is slow. After a crash it helps to close the browser completely and open it again.', 12000);
+    else if (again) told(keeper?.loaded ? 'The game had stopped. It goes on from your last save.' : 'The game had stopped and has begun again.');
     sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
     release();
@@ -804,6 +859,8 @@ async function rise(level, screen) {
     let o;
     try { o = await open(level); } catch (e) {
       note(plain(e));
+      // Without a card for all of its questions this page gets none any more. One that is loaded anew may, and goes on from the save.
+      if (e.found) { stop(screen.title, screen.text, screen.link ?? { again: 'Try again' }); return; }
       if (falls.may()) continue;
       stop(screen.title, screen.text, screen.link);
       return;
@@ -852,6 +909,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       if (soundLog) soundLog = new SoundLog(game.sounds, STEPS);
     },
     look(...a) { game.look(...a); },
+    leaves(mode) { game.leaves(mode); },
     card: () => card,
     /** For orc speed: plays on for so many seconds, one step and one picture at a time. `rate` 0 goes as fast as the card and the computer can,
      *  60 waits between two pictures as a screen does. Gives the milliseconds between pictures, and of the game's own work on each. */
@@ -959,6 +1017,8 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
       const wantInspect = Boolean(opts?.inspect);
       if (wantInspect) game.setInspect(true);
+      // one look has to show what somebody who plays sees after a moment
+      game.finished(true);
       try {
         // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
         let drawn = host.run(game.draw(width, height, 1));
@@ -972,6 +1032,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         const memory = { textureBytes: mem.textureBytes, screenBytes: mem.screenBytes, bufferBytes: mem.bufferBytes, wasmBytes: game.memory(), peakWaitingBytes: mem.peakWaitingBytes };
         return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, ...(wantInspect && { inspect, hasInspect: game.hasInspect() }), files: [...game.files], numbers: game.numbers(), problem: game.problem() };
       } finally {
+        game.finished(false);
         if (wantInspect) game.setInspect(false);
       }
     },
@@ -980,22 +1041,26 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       host.enablePrices();
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
       await settle();
-      host.run(game.draw(width, height, 1));
-      for (let i = 0; i < 8 && await settle(); i++) host.run(game.draw(width, height, 1));
-      words.show(game.words(), width, height);
-      await document.fonts.ready;
-      await host.done();
       let stream = null, info = null, drawn = null;
-      for (let i = 0; i < 4; i++) {
-        const candidate = game.draw(width, height, 1);
-        const why = game.problem();
-        if (why) throw Error(why);
-        const meta = streamInfo(candidate);
-        drawn = host.run(candidate);
+      // what is steady is the picture after everything has come, and until then each one makes something new on the card
+      game.finished(true);
+      try {
+        host.run(game.draw(width, height, 1));
+        for (let i = 0; i < 8 && await settle(); i++) host.run(game.draw(width, height, 1));
+        words.show(game.words(), width, height);
+        await document.fonts.ready;
         await host.done();
-        if (await settle()) continue;
-        if (!meta.lifecycleOps.length) { stream = candidate; info = meta; break; }
-      }
+        for (let i = 0; i < 4; i++) {
+          const candidate = game.draw(width, height, 1);
+          const why = game.problem();
+          if (why) throw Error(why);
+          const meta = streamInfo(candidate);
+          drawn = host.run(candidate);
+          await host.done();
+          if (await settle()) continue;
+          if (!meta.lifecycleOps.length) { stream = candidate; info = meta; break; }
+        }
+      } finally { game.finished(false); }
       if (!stream) throw Object.assign(new Error('this game creates or frees graphics objects in every picture, so one steady picture can\'t be replayed'), { kind: 'card', fix: 'Keep GPU buffers, textures and pipelines alive across frames instead of recreating them every draw.' });
       words.show(game.words(), width, height);
       const why = game.problem();
@@ -1062,13 +1127,20 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         if (timed) {
           const r = await host.runTimed(frozen.stream, opts);
           lastDrawn = r.drawn;
-          samples.push({ valid: r.valid, ms: r.ms, reason: r.reason ?? null });
+          samples.push({ valid: r.valid, ms: r.ms, reason: r.reason ?? null, each: r.each });
         } else {
           lastDrawn = host.run(frozen.stream, opts);
         }
       }
       if (!timed) await host.done();
       return { samples, drawn: lastDrawn };
+    },
+    /** What of the frozen picture nobody sees: unseen.js. */
+    async unseen(opts = {}) {
+      if (!frozen) throw Error('freeze() must be called before unseen()');
+      const { kindsOf, unseen } = await import('./unseen.js');
+      if (opts.kinds) return kindsOf(frozen.stream);
+      return unseen(host, frozen.stream, opts);
     },
     /** Drops compiled price variants and paints the untouched frozen picture once. */
     async priceClear() {
@@ -1088,16 +1160,19 @@ function cantStart(e) {
   if (e?.memory) {
     const screen = stopScreen({ kind: e.kind ?? 'trap', memory: true, level: LEVELS[params.get('level')] ?? 1, href: location.href });
     stop(screen.title, screen.text, screen.link);
-  } else stop('This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message);
+  } else stop(e.title ?? 'This game can’t start here', e.fix ? `${e.message}. ${e.fix}` : e.message, e.again && { again: e.again });
+  if (e?.later) onceMore();
+  // Whoever makes the game reads it at their terminal, too, and what they can do there.
+  if (dev && e?.kind === 'card' && isSecureContext) fetch('orc-cannot', { method: 'POST', body: JSON.stringify({ ...(e.found ?? { seen: 'old', name: null }), own: params.has('own-window') }) }).catch(() => {});
 }
 if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
-  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, snapshot: () => o.snapshot(), start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe((opts) => o.draw(opts)), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed), scene: dev ? (p.scene ?? null) : null })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)), freeze: safe(() => o.freeze()), priceWarm: safe((spec) => o.priceWarm(spec)), priceRun: safe((spec) => o.priceRun(spec)), priceClear: safe(() => o.priceClear()) }), (e) => ({ ok: false, wrong: plain(e), problems }));
+  window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, snapshot: () => o.snapshot(), start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe((opts) => o.draw(opts)), look: safe(async (...a) => o.look(...a)), pace: safe((...a) => o.pace(...a)), card: safe(async () => o.card()), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed), scene: dev ? (p.scene ?? null) : null })), listen: safe(async (on) => o.listen(on)), soundEvents: safe(async () => o.soundEvents()), mixAudio: safe((opts) => o.mixAudio(opts)), freeze: safe(() => o.freeze()), unseen: safe((opts) => o.unseen(opts)), leaves: safe((mode) => o.leaves(mode)), priceWarm: safe((spec) => o.priceWarm(spec)), priceRun: safe((spec) => o.priceRun(spec)), priceClear: safe(() => o.priceClear()) }), (e) => ({ ok: false, wrong: plain(e), problems }));
 } else {
   // The name stands in the page's title before the game itself is there.
   const cover = covered(coming.sizes ? document.title : '');
-  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch(cantStart);
+  open().then(async (o) => { if (cameBack()) comeBack(false); cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch(cantStart);
   // Safari zooms the page by two fingers, on a trackpad too, and stays zoomed over a reload. The styles keep most of it away. Whoever is in a zoomed page gets out.
   const zoomed = () => document.documentElement.classList.toggle('zoomed', (visualViewport?.scale ?? 1) > 1.05);
   zoomed();

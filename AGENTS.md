@@ -36,6 +36,8 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 4. Write `~/.config/orc-blood/private-words.txt`, one word or phrase a line: names and projects of yours that must never get into a commit. The hooks stop without at least one.
 
 ## How to test
+Run `node tools/check-all.mjs` for the seven engine checks. Use `--list` to see them or `--fast` to leave out the snippets and all tests of `cli/`, also those that need no browser. The fast run skips package tests if Blood or clang 16 or newer is missing. Still check a new game and the upgrade when the table calls for them.
+
 Run what belongs to what you changed, and add a test for each fault you mend.
 
 | You changed | Run |

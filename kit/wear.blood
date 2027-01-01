@@ -1,42 +1,44 @@
-/// What has happened to a thing since it was made: burnt, wet, frozen, cut. A few numbers that the game changes as it likes; the look comes
-/// from the engine and needs no picture, on every model. When and where it burns or rains stays the game's business.
+/// How old things look, so that a room or a house isn't clean plastic. One line in `draw` for everything in the picture:
 ///
-///     p.add(kit.Thing { shape: .Model(0), at, wear: kit.Wear { burnt: g.burnt, embers: g.embers, from: kit.vec3(0.0, -0.5, 0.0), reach: 1.1 } })
+///     p.wear = .Some(kit.worn(0.6))
+///
+/// or for one thing, whatever the picture says: `kit.Thing { .., stuff: .Brick, wear: .Some(kit.worn(0.9)) }`, or `p.worn(0.9)` behind it.
+/// `kit.worn(0.0)` on a thing keeps it new in an old room.
+///
+/// Wear follows the shape: edges and corners that stand free are knocked off, dirt lies where two things meet, water runs down below
+/// ledges and window sills, damp climbs from the foot of a wall. Each stuff ages in its own way. It is only a picture: shadows and collisions stay as
+/// they are, no rule of a game knows of it, and nothing has to be loaded.
 namespace kit
 
-/// All 0 is a thing as it was made, and costs nothing.
+/// Where the years come from. 0 is nothing of it and 1 is much.
 @derive(Copy, Eq, Show)
 pub struct Wear {
-    /// 0 sound, 0.3 brown and sooty where the fire was, 1 charcoal as far as `reach`. Metal and stone only get black.
-    pub burnt: f32 = 0.0
-    /// How much of what is burnt still glows: 1 fresh from the fire, 0 out. It lights nothing around it; a `kit.Lamp` beside it does.
-    pub embers: f32 = 0.0
-    /// 0 dry, 0.4 drops and dark spots, 1 streaming.
-    pub wet: f32 = 0.0
-    /// 0 none, 0.4 a breath of white on metal and edges, 1 thick rime.
-    pub frost: f32 = 0.0
-    /// Where the fire began, metres from its middle in its own axes, and how far it gets. A `reach` of 0: everywhere at once.
-    pub from: Vec3 = Vec3 {}
-    pub reach: f32 = 0.0
-    pub cut: Option<Gash> = .None
+    /// 0 new, 0.3 used, 0.6 old, 1 a ruin.
+    pub age: f32 = 0.5
+    /// Water from above: streaks below ledges and tops, moss on what looks up. Less of it inside.
+    pub rain: f32 = 0.6
+    /// Hands and feet: paths on floors and steps, dark and rubbed places where one takes hold.
+    pub touch: f32 = 0.5
+    /// Water from below: tide marks, salt and green at the foot of what stands on the ground.
+    pub damp: f32 = 0.5
+    /// Knocks: edges and corners broken off, chips.
+    pub knocks: f32 = 0.6
 }
-/// A blow of a blade, on whichever sides lie near that line. It shows what is below the surface, and is newer than the fire.
-@derive(Copy, Eq, Show)
-pub struct Gash {
-    /// Where the blade went in and where it left, metres from the thing's middle in its own axes. In the middle of what it hits is best.
-    pub from: Vec3
-    pub to: Vec3
-    /// Which way the blade flew, in the same axes. As it is, it strikes the front of a model, which looks to -z. What lies far before or behind that
-    /// line stays whole.
-    pub into: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 1.0 }
-    pub wide: f32 = 0.016
-    /// Metal takes only a scratch of it.
-    pub deep: f32 = 0.014
+/// So old, with a little of everything.
+pub fn worn(age: f32) -> Wear { Wear { age } }
+
+pub fn Wear.is_finite(w: Wear) -> bool { w.age.is_finite() && w.rain.is_finite() && w.touch.is_finite() && w.damp.is_finite() && w.knocks.is_finite() }
+
+/// The last thing is so old: `p.solid(wall, kit.rgb(0x9C5A44)) ; p.of(.Brick) ; p.worn(0.7)`.
+pub fn Picture.worn(mut p: Picture, age: f32) {
+    if p.things.is_empty() { return }
+    let last = p.things.len() - 1
+    let first = if p.things[last].capsule_end && last >= 2 { last - 2 } else { last }
+    for i in first..=last { p.things[i].wear = .Some(worn(age)) }
 }
-/// Whether all its numbers are numbers.
-pub fn Wear.is_finite(w: Wear) -> bool {
-    let cut = if w.cut is .Some(c) { c.from.is_finite() && c.to.is_finite() && c.into.is_finite() && c.wide.is_finite() && c.deep.is_finite() } else { true }
-    w.burnt.is_finite() && w.embers.is_finite() && w.wet.is_finite() && w.frost.is_finite() && w.from.is_finite() && w.reach.is_finite() && cut
+/// Whether anything in it is drawn by what draws old things: `wear` of its own or of a thing, or .Plaster.
+pub fn Picture.has_wear(p: Picture) -> bool {
+    if p.wear.is_some() { return true }
+    for t in p.things { if t.wear.is_some() || t.stuff == .Plaster { return true } }
+    false
 }
-/// Whether there is anything to see of it. One that holds no number counts, so that somebody is told of it.
-pub fn Wear.shows(w: Wear) -> bool { !w.is_finite() || w.burnt > 0.0 || w.wet > 0.0 || w.frost > 0.0 || w.cut.is_some() }

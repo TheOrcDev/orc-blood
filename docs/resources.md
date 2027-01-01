@@ -1,6 +1,6 @@
 # Free things for your game
 
-Models, pictures, sounds and music that people give away for games made with ORC BLOOD: [blood-resources](https://github.com/TheOrcDev/blood-resources).
+Models, pictures, sounds and music that people give away for games made with ORC BLOOD. Look at them and listen on [resources.orcblood.dev](https://resources.orcblood.dev). The files lie in [blood-resources](https://github.com/TheOrcDev/blood-resources).
 
 ## Take one
 1. Look in `listed.json` there. It names every thing that was read, with the commit it was read at and the SHA-256 of each file. A thing that isn't in it hasn't been looked at yet.

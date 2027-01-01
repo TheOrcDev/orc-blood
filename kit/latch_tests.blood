@@ -1,0 +1,117 @@
+namespace kit
+
+priv fn aim_down() -> Input { Input { now: Moves { held: 1 } } }
+priv fn aim_held() -> Input { Input { now: Moves { held: 1 }, before: 1 } }
+priv fn aim_up() -> Input { Input { before: 1 } }
+priv fn aim_idle() -> Input { Input {} }
+
+test "latch hold turns on at once, stays while down, and turns off when let go" {
+    let l = latch(false)
+    assert !l.is_on() && !l.toggle
+    assert l.step(aim_down(), 0) && l.is_on()
+    assert l.step(aim_held(), 0) && l.is_on()
+    assert !l.step(aim_up(), 0) && !l.is_on()
+}
+
+test "latch tap changes at once on the press, not while down or when let go" {
+    let l = latch(true)
+    assert l.toggle && !l.is_on()
+    assert l.step(aim_down(), 0) && l.is_on()
+    assert l.step(aim_held(), 0) && l.is_on()
+    assert l.step(aim_up(), 0) && l.is_on()
+}
+
+test "latch hold two taps with one step between are on twice" {
+    let l = latch(false)
+    assert l.step(aim_down(), 0)
+    assert !l.step(aim_up(), 0)
+    assert !l.step(aim_idle(), 0)
+    assert l.step(aim_down(), 0)
+    assert !l.step(aim_up(), 0)
+}
+
+test "latch tap two taps with one step between are on then off" {
+    let l = latch(true)
+    assert l.step(aim_down(), 0)
+    assert l.step(aim_up(), 0)
+    assert l.step(aim_idle(), 0)
+    assert !l.step(aim_down(), 0)
+    assert !l.step(aim_up(), 0)
+}
+
+test "latch hold clear while the key is down stays off until a new press" {
+    let l = latch(false)
+    assert l.step(aim_down(), 0)
+    l.clear()
+    assert !l.is_on()
+    assert !l.step(aim_held(), 0)
+    assert !l.step(aim_up(), 0)
+    assert l.step(aim_down(), 0)
+}
+
+test "latch tap clear while the key is down stays off until a new press" {
+    let l = latch(true)
+    assert l.step(aim_down(), 0)
+    l.clear()
+    assert !l.is_on()
+    assert !l.step(aim_held(), 0)
+    assert !l.step(aim_up(), 0)
+    assert l.step(aim_down(), 0)
+}
+
+test "latch hold clear while the key is up has nothing to do" {
+    let l = latch(false)
+    assert !l.step(aim_idle(), 0)
+    l.clear()
+    assert !l.is_on()
+    assert !l.step(aim_idle(), 0)
+}
+
+test "latch tap clear while the key is up turns off" {
+    let l = latch(true)
+    assert l.step(aim_down(), 0)
+    assert l.step(aim_up(), 0)
+    l.clear()
+    assert !l.is_on()
+    assert !l.step(aim_idle(), 0)
+}
+
+test "latch toggle changed in play begins the next step with clear" {
+    let hold = latch(false)
+    assert hold.step(aim_down(), 0)
+    hold.toggle = true
+    assert !hold.step(aim_held(), 0)
+    assert !hold.step(aim_up(), 0)
+    assert hold.step(aim_down(), 0)
+    let tap = latch(true)
+    assert tap.step(aim_down(), 0)
+    assert tap.step(aim_up(), 0)
+    tap.toggle = false
+    assert !tap.step(aim_idle(), 0)
+}
+
+test "latch a key already held counts as held, and a tap needs a new press" {
+    let hold = latch(false)
+    assert hold.step(aim_held(), 0)
+    let tap = latch(true)
+    assert !tap.step(aim_held(), 0)
+    assert !tap.step(aim_up(), 0)
+    assert tap.step(aim_down(), 0)
+    let far_hold = latch(false)
+    let far_tap = latch(true)
+    assert !far_hold.step(aim_idle(), 99)
+    assert !far_tap.step(aim_down(), 99)
+}
+
+test "latch takes a new press just after clear or a change of mode" {
+    for toggle in [false, true] {
+        let l = latch(toggle)
+        assert !l.step(aim_idle(), 0)
+        l.clear()
+        assert l.step(aim_down(), 0)
+        assert l.step(aim_held(), 0)
+        let _ = l.step(aim_up(), 0)
+        l.toggle = !toggle
+        assert l.step(aim_down(), 0)
+    }
+}

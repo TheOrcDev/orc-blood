@@ -1,97 +1,534 @@
-/// Worn things: that they are drawn as they should be, and that a picture without them is what it always was.
 namespace plain
 
-priv const OP_PIPELINE: u32 = 11
-priv const OP_USE_PIPELINE: u32 = 13
-priv fn worn_box(at: kit.Vec3) -> kit.Thing { kit.Thing { shape: .Box, at, wear: kit.Wear { burnt: 0.5, embers: 1.0 } } }
-priv fn both_boxes() -> kit.Picture {
-    let q = kit.Picture.new() ; q.camera = from_afar()
-    q.box(kit.vec3(-1.0, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x806040))
-    q.add(worn_box(kit.vec3(1.0, 0.0, 0.0)))
-    q
+priv fn slab(at: kit.Vec3, size: kit.Vec3, stuff: kit.Stuff) -> kit.Thing { kit.Thing { shape: .Box, at, size, stuff } }
+priv fn stands(t: kit.Thing) -> Stood { stood_of(t, true, (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))) }
+/// A floor, a wall of two pieces one on the other, and a sill on the upper one.
+priv fn corner_of_a_yard() -> Vec<kit.Thing> {
+    [
+        slab(kit.vec3(0.0, -0.5, 0.0), kit.vec3(20.0, 1.0, 20.0), .Stone)
+        slab(kit.vec3(0.0, 0.5, 0.0), kit.vec3(4.0, 1.0, 0.4), .Brick)
+        slab(kit.vec3(0.0, 2.0, 0.0), kit.vec3(4.0, 2.0, 0.4), .Brick)
+        slab(kit.vec3(0.0, 1.5, 0.3), kit.vec3(1.0, 0.1, 0.2), .Stone)
+    ]
 }
-test "each place of the shader that wear changes is there exactly once" {
-    for (at, _) in WEAR_CHANGES { assert THING_WGSL.split(at).len() == 2 }
-    let code = wear_shader()
-    for word in ["worn_by(wear", "s.soft = max(s.soft, worn.soft)", "worn.glow", "out.wear = u32("] { assert code.contains(word) }
-}
-test "a picture without wear makes nothing of it, and one with it makes it once" {
-    let p = ready([])
-    for c in painted(mut p, a_picture(), 640, 360) { assert !(c.code < OP_PASS && c.words[0] >= WEAR_SHADER && c.words[0] < WEAR_PIPELINES + 4) }
-    assert !p.wear_room.made
-    let first = painted(mut p, both_boxes(), 640, 360)
-    assert of(first, OP_PIPELINE).len() == 4
-    assert of(painted(mut p, both_boxes(), 640, 360), OP_PIPELINE).is_empty() && p.wrong.is_empty()
-}
-test "a worn thing stands in the light and the shadow like any other, drawn apart from those of its shape" {
-    let p = ready([])
-    let all = painted(mut p, both_boxes(), 640, 360)
-    let uses = [c.words[0] for c in all if c.code == OP_USE_PIPELINE]
-    assert (uses.view_of().find_index { u => u == WEAR_PIPELINES }).is_some()
-    // two boxes, each once in the shadow, before the light and in the light
-    let boxes = of(all, OP_DRAW_INDEXED)
-    let many = 0u32
-    for d in boxes { assert d[1] == 1 ; many += 1 }
-    assert many >= 4 && many % 2 == 0
-}
-test "its row stands above its roughness, and the first row is empty" {
-    let b = std.bytes.Bytes.new()
-    assert thing_bytes_with(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, rough: 0.25 }, kit.Vec3 {}, 3) && float(b.view_of(), 16) == 6.25
-    let p = ready([])
-    let rows = of_id(painted(mut p, both_boxes(), 640, 360), WEARS)
-    assert p.wear_room.count == 2 && !rows.is_empty()
-    let r = std.bytes.Bytes.new()
-    let cut = kit.Gash { from: kit.vec3(1.0, 2.0, 3.0), to: kit.vec3(4.0, 5.0, 6.0) }
-    assert wear_bytes(mut r, kit.Thing { shape: .Box, at: kit.Vec3 {}, wear: kit.Wear { burnt: 7.0, cut: .Some(cut) } }, 4) && r.len() == WEAR_BYTES.to_u64()
-    assert float(r.view_of(), 0) == 1.0 && float(r.view_of(), 8) == 1.0 && float(r.view_of(), 14) == 6.0 && float(r.view_of(), 16) == 4.0 && float(r.view_of(), 22) == 1.0
-}
-test "the row takes no bit of the two packed numbers, which are full" {
-    let t = kit.Thing { shape: .Box, at: kit.vec3(1.0, 2.0, 3.0), rough: 0.25, seed: 1023, stuff: .Wood, sway: 0.5, shaded: false, opens: true }
-    let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
-    assert thing_bytes(mut a, t, kit.Vec3 {}) && thing_bytes_with(mut b, t, kit.Vec3 {}, MOST_WORN - 1)
-    for i in 0..20u64 { assert i == 16 || word(a.view_of(), i) == word(b.view_of(), i) }
-    // and the largest row still leaves the roughness as fine as the eye sees it
-    assert (float(b.view_of(), 16) - ((MOST_WORN - 1) * 2).to_f32() - 0.25).abs() < 0.001
-}
-test "the relief of wear is worked out before anything is thrown away, from names that are there" {
-    // a slope from pixel to pixel may only be taken where all pixels come by, or cards refuse the shader; no test here has a card
-    let code = wear_shader()
-    let light = code.split("fn light_at(")[1]
-    let parts = light.split("if (hidden(p)) { return vec4f(0.0); }")
-    assert parts.len() == 2 && parts[0].contains("worn_by(wear") && parts[0].contains("dpdxFine(worn.high)") && parts[1].contains("worn.tint")
-    let before = parts[0].split("let wear = wears[p.wear];")[0]
-    for name in ["let across =", "let down =", "let within_right =", "let within_down =", "let in_mirror =", "let more =", "let kind =", "let long =", "let near =", "let fine =", "let most =", "var n ="] { assert before.contains(name) || before.contains(name.replace("let ", "; let ")) }
-    assert parts[1].split("worn.tint")[0].contains("var s: Surface;")
-}
-test "every number of a wear is looked at before it is cut to size" {
-    let none = std.f32.NAN
-    let cut = kit.Gash { from: kit.vec3(0.0, 0.0, 0.0), to: kit.vec3(1.0, 0.0, 0.0) }
-    for w in [kit.Wear { burnt: none }, kit.Wear { burnt: 1.0, embers: none }, kit.Wear { wet: none }, kit.Wear { frost: none }, kit.Wear { burnt: 1.0, reach: none }, kit.Wear { burnt: 1.0, from: kit.vec3(none, 0.0, 0.0) },
-        kit.Wear { cut: .Some(kit.Gash { wide: none, ..cut }) }, kit.Wear { cut: .Some(kit.Gash { deep: none, ..cut }) }, kit.Wear { cut: .Some(kit.Gash { into: kit.vec3(0.0, none, 0.0), ..cut }) }] {
-        let b = std.bytes.Bytes.new()
-        assert w.shows() && !wear_bytes(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, wear: w }, 0) && b.len() == 0
-        let p = ready([])
-        let q = kit.Picture.new() ; q.camera = from_afar()
-        q.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, wear: w })
+
+test "a game without anything old sends what it always sent: no shader, no pattern, no draw more" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let first = painted(mut p, a_picture(), 640, 360)
+        assert !p.worn.ready && p.worn.room == 0 && p.worn.records.is_empty() && p.stored.tiles.all.is_empty()
+        for c in first {
+            if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert !(c.words[0] >= WEAR_LAYOUT && c.words[0] < WEAR_LAYOUT + 50) }
+        }
+        // and `old` limestone of before is no wear
+        let q = a_picture()
+        q.things[0].stuff = .Limestone
+        q.things[0].old = true
         let _ = painted(mut p, q, 640, 360)
-        assert p.wrong.contains("wear of thing number 0")
+        assert !p.worn.ready
     }
 }
-test "a wear that is no number is told and does no harm" {
-    let p = ready([])
-    let q = kit.Picture.new() ; q.camera = from_afar()
-    q.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, wear: kit.Wear { burnt: 0.5, reach: std.f32.INFINITY } })
-    let _ = painted(mut p, q, 640, 360)
-    assert p.wrong.contains("wear of thing number 0")
+/// Until the patterns are drawn and all that is in view lies in the store.
+fn settle(mut p: Painter, q: kit.Picture) { for _ in 0..140u32 { let _ = painted(mut p, q, 640, 360) } ; assert !p.stored.tiles.busy }
+test "one old thing among new ones is a draw of its own, and the others stay where they were" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    let before = of(painted(mut p, q, 640, 360), 13)
+    q.things[2].stuff = .Brick
+    q.things[2].wear = .Some(kit.worn(0.7))
+    let made = painted(mut p, q, 640, 360)
+    let uses = [w[0] for w in of(made, 13)]
+    assert uses.contains(WORN_READ + worn_pass(THING)) && uses.contains(PIPELINES + THING)
+    assert !([w[0] for w in before].contains(WORN_READ + worn_pass(THING)))
+    settle(mut p, q)
+    // everything is made once; the next picture makes nothing and writes no record again
+    let again = painted(mut p, q, 640, 360)
+    for c in again {
+        assert c.code == OP_WRITE_BUFFER || c.code >= OP_PASS
+        assert c.code != OP_WRITE_BUFFER || c.words[0] != WEAR_RECORDS
+    }
+    assert p.wrong.is_empty()
 }
-test "a material's name says how it burns" {
-    assert wear_stuff("Larch_Wood") == 4 && wear_stuff("iron.002") == 5 && wear_stuff("hide") == 11 && wear_stuff("tusk") == 16 && wear_stuff("Material") == 0
-    assert wear_stuff("cord") == 11 && wear_stuff("reed") == 13 && wear_stuff("clay") == 1 && wear_stuff("granite_stone") == 1
+test "after an old thing the others get their own frame back" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.things[0].stuff = .Metal
+    q.things[0].wear = .Some(kit.worn(0.4))
+    let frame = FRAME_GROUP
+    for c in painted(mut p, q, 640, 360) {
+        if c.code == 14 && c.words[0] == 0 { frame = c.words[1] }
+        if c.code == 13 && one_of(c.words[0], [WORN_READ + worn_pass(THING), PIPELINES + THING, PIPELINES + SKY]) && c.words[0] != WORN_READ + worn_pass(THING) { assert frame == FRAME_GROUP }
+    }
 }
-test "thousands of worn things stay within their rows" {
-    let p = ready([])
-    let q = kit.Picture.new() ; q.camera = from_afar()
-    for i in 0..5000u64 { q.add(worn_box(kit.vec3(0.0, 0.0, i.to_f32() * -0.01))) }
+test "old things are lit as the picture is, whichever of the two is asked for first" {
+    for wear_first in [true, false] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let q = a_picture()
+        q.things[0].stuff = .Brick
+        if wear_first { q.wear = .Some(kit.worn(0.6)) } else { q.painted_light = true }
+        let _ = painted(mut p, q, 640, 360)
+        q.wear = .Some(kit.worn(0.6))
+        q.painted_light = true
+        let made = painted(mut p, q, 640, 360)
+        let uses = [w[0] for w in of(made, 13)]
+        assert uses.contains(OWN_LIGHT + WORN_READ + worn_pass(THING)) && !uses.contains(WORN_READ + worn_pass(THING))
+        // the pass for the depth knows no light, so there is only one
+        assert uses.contains(WORN + worn_pass(FORM)) && !uses.contains(OWN_LIGHT + WORN + worn_pass(FORM))
+        // and back again, without making anything
+        settle(mut p, q)
+        q.painted_light = false
+        let back = painted(mut p, q, 640, 360)
+        assert [w[0] for w in of(back, 13)].contains(WORN_READ + worn_pass(THING))
+        for c in back { assert c.code == OP_WRITE_BUFFER || c.code >= OP_PASS }
+        assert p.wrong.is_empty()
+    }
+}
+test "the picture's wear counts for all that is made of something, a thing's own goes before it" {
+    let all: Option<kit.Wear> = .Some(kit.worn(0.6))
+    let t = slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), .Wood)
+    assert wear_of(t, .None) is .None
+    assert wear_of(t, all) is .Some(w) && w.age == 0.6
+    t.wear = .Some(kit.worn(0.0))
+    assert wear_of(t, all) is .None
+    t.wear = .Some(kit.worn(7.0))
+    assert wear_of(t, .None) is .Some(w) && w.age == 1.0
+    t.wear = .Some(kit.worn(std.f32.NAN))
+    assert wear_of(t, .None) is .None
+    for stuff in [kit.Stuff.Sand, kit.Stuff.Earth, kit.Stuff.Grass, kit.Stuff.Snow, kit.Stuff.Leaves] { assert wear_of(slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), stuff), all) is .None }
+    // a lamp doesn't rust, and glass stays clear
+    t.wear = .None
+    t.glow = 1.0
+    assert wear_of(t, all) is .None
+    t.glow = 0.0
+    t.metal = -0.3
+    assert wear_of(t, all) is .None
+    // plaster has no other shader than this one
+    assert wear_of(slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), .Plaster), .None) is .Some(w) && w.age == 0.0
+}
+test "the number of a record goes past that of the seeds, and a season doesn't touch it" {
+    let t = slab(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), .Brick)
+    t.season = 0.8
+    let b = std.bytes.Bytes.new()
+    assert thing_bytes_with(mut b, t, kit.Vec3 {}, 0, 0.0, 3001)
+    assert float(b.view_of(), 18) == 1.0 + 3000.0 * 4.0
+}
+test "a wall of two pieces has one foot, one top and one pattern, and knows its sill" {
+    let found = touching([stands(t) for t in corner_of_a_yard()])
+    assert found[1].foot == 0.0 && found[2].foot == 0.0
+    assert found[1].top == 3.0 && found[2].top == 3.0
+    assert found[2].first == 1 && (found[2].moved.y - 1.5).abs() < 0.0001 && found[2].moved.x == 0.0
+    // the upper piece touches the lower one and the sill, the lower one the floor and the upper one
+    assert found[2].near.len() == 2 && found[1].near.len() == 2
+    // a sill that only hangs on a wall gets no damp from the ground
+    assert found[3].foot < -1000.0
+}
+test "a piece above a window has the foot of the wall, not that of the glass below it" {
+    let all = [
+        slab(kit.vec3(0.0, -0.5, 0.0), kit.vec3(20.0, 1.0, 20.0), .Stone)
+        slab(kit.vec3(-1.5, 1.5, 0.0), kit.vec3(2.0, 3.0, 0.4), .Plaster)
+        slab(kit.vec3(1.5, 1.5, 0.0), kit.vec3(2.0, 3.0, 0.4), .Plaster)
+        slab(kit.vec3(0.0, 2.5, 0.0), kit.vec3(1.0, 1.0, 0.4), .Plaster)
+        slab(kit.vec3(0.0, 1.0, -0.1), kit.vec3(0.98, 2.0, 0.02), .Plain)
+    ]
+    let found = touching([stands(t) for t in all])
+    assert found[1].foot == 0.0 && found[2].foot == 0.0 && found[3].foot == 0.0 && found[3].first == 1 && found[2].first == 1
+    // water runs down from one top, whichever piece it runs over
+    for i in 1..4u64 { assert found[i].crown == 3.0 }
+}
+test "each side of a wall knows only what lies on it: the sill in front, not behind, and the corner of a room" {
+    let found = touching([stands(t) for t in corner_of_a_yard()])
+    // the upper piece of the wall: its front knows the sill and the piece below, its back only the piece below
+    let (front, back) = (found[2].sides[2].clone(), found[2].sides[5].clone())
+    assert front.len() == 2 && back.len() == 1 && back[0].joins && back[0].stands.abs() < 0.0001
+    assert front.any { b => b.stands > 0.1 }
+    // two walls that meet in a corner: the edge there is no edge, or light would come in where it breaks
+    let one = slab(kit.vec3(0.0, 1.5, -2.9), kit.vec3(7.0, 3.0, 0.3), .Plaster)
+    let other = slab(kit.vec3(-3.65, 1.5, 0.0), kit.vec3(0.3, 3.0, 5.5), .Plaster)
+    let room = touching([stands(one), stands(other)])
+    assert room[0].sides[2].len() == 1 && room[0].sides[2][0].joins
+    // whatever touches it, a side's list stays short
+    let many: Vec<Stood> = [stands(one)]
+    for i in 0..90u64 { many.push(stands(slab(kit.vec3(i.to_f32() * 0.07 - 3.2, 1.5, -2.6), kit.vec3(0.05, 2.0, 0.3), .Stone))) }
+    // also where the wall round the corner is the last that touches it
+    many.push(stands(other))
+    let full = touching(many)[0].sides[2].clone()
+    assert full.len() == BESIDE
+    // and the wall round the corner is still in it, before all of them
+    assert full[0].joins && !full[1].joins
+    // a floor of 40 m with something on it that covers nearly all of it: the small wall at its edge still comes first
+    let floor = slab(kit.vec3(0.0, -0.1, 0.0), kit.vec3(40.0, 0.2, 40.0), .Stone)
+    let cover = slab(kit.vec3(0.0, 0.05, 0.0), kit.vec3(39.0, 0.1, 39.0), .Cloth)
+    let rim = slab(kit.vec3(20.0, 1.4, 0.0), kit.vec3(0.3, 3.0, 6.0), .Brick)
+    let top = touching([stands(floor), stands(cover), stands(rim)])[0].sides[1].clone()
+    assert top.len() == 2 && top[0].joins && !top[1].joins
+}
+test "boards that touch stay boards" {
+    let fence = [stands(slab(kit.vec3(i.to_f32() * 0.14, 1.0, 0.0), kit.vec3(0.14, 2.0, 0.03), .Wood)) for i in 0..4u64]
+    let found = touching(fence)
+    for i in 0..4u64 { assert found[i].first == i && found[i].foot == 0.0 }
+    assert WEAR_WGSL.split("const FINE = true;").len() == 2
+}
+test "stones with a joint between them are stones, not one wall" {
+    let row = [stands(slab(kit.vec3(i.to_f32() * 0.606, 0.15, 0.0), kit.vec3(0.6, 0.3, 0.4), .Stone)) for i in 0..3u64]
+    let found = touching(row)
+    for i in 0..3u64 { assert found[i].first == i }
+    // they stand on the same ground all the same
+    assert found[1].foot == 0.0
+}
+test "a wall finds its foot wherever it stands and however it is turned" {
+    for yaw in [0.0f32, 0.4, 1.5707964, 2.0] {
+        let turn = kit.turn_about(kit.UP, yaw)
+        let floor = slab(kit.vec3(3.0, 6.5, 0.0), kit.vec3(20.0, 1.0, 20.0), .Stone)
+        // sunk into the floor a little, as walls often are
+        let wall = kit.Thing { turn, ..slab(kit.vec3(3.0, 8.3, 0.0), kit.vec3(4.0, 3.0, 0.4), .Brick) }
+        let found = touching([stands(wall), stands(floor)])
+        assert (found[0].foot - 7.0).abs() < 0.0001 && found[0].near.len() == 1
+    }
+}
+test "old things and trees with a year, in both lights: no number is taken twice" {
+    for seasons_first in [true, false] {
+        let p = Painter.new(1)
+        p.prepare([])
+        let made = Set.new<u32>()
+        let q = a_picture()
+        q.things[0].stuff = .Brick
+        if seasons_first { p.season_pipelines() }
+        for round in 0..3u64 {
+            if round > 0 { q.wear = .Some(kit.worn(0.6)) }
+            if round == 1 && !seasons_first { p.season_pipelines() }
+            q.painted_light = round == 2
+            if round == 2 { for i in 0..200u64 { q.add(slab(kit.vec3(i.to_f32(), 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), .Stone)) } }
+            p.paint(q, 640, 360)
+            for c in read(p.out.bytes()) {
+                if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+                if c.code == OP_FREE { assert made.remove(c.words[0]) }
+            }
+            p.out.clear()
+        }
+        assert p.wrong.is_empty() && p.worn.ready && p.seasons
+    }
+}
+test "a neighbour with a number that is none leaves the others alone" {
+    let good = [stands(t) for t in corner_of_a_yard()]
+    let wanted = touching(good)
+    for k in 0..8u64 {
+        for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+            let t = slab(kit.vec3(0.0, 1.0, 0.3), kit.vec3(1.0, 1.0, 0.2), .Stone)
+            if k == 0 { t.at.x = bad } else if k == 1 { t.at.y = bad } else if k == 2 { t.at.z = bad } else if k == 3 { t.size.x = bad } else if k == 4 { t.size.y = bad } else if k == 5 { t.size.z = bad } else if k == 6 { t.turn.x = bad } else { t.turn.w = bad }
+            let all: Vec<Stood> = good.clone()
+            all.push(stands(t))
+            let found = touching(all)
+            for i in 0..good.len() { assert found[i].foot == wanted[i].foot && found[i].top == wanted[i].top && found[i].near.len() == wanted[i].near.len() }
+            assert found[good.len()].near.is_empty()
+        }
+    }
+}
+test "what stands apart touches nothing, and what is none does no harm" {
+    let far = [stands(slab(kit.vec3(i.to_f32() * 3.0, 0.5, 0.0), kit.vec3(1.0, 1.0, 1.0), .Brick)) for i in 0..5u64]
+    for f in touching(far) { assert f.near.is_empty() && f.foot == 0.0 && f.top == 1.0 }
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.wear = .Some(kit.worn(1.0))
+    q.things[0].at = kit.vec3(std.f32.NAN, 0.0, 0.0)
     let _ = painted(mut p, q, 640, 360)
-    assert p.wear_room.count == MOST_WORN && p.wrong.is_empty()
+    assert !p.wrong.is_empty()
+    for v in p.worn.sent { assert v.is_finite() }
+}
+test "walls of another size have other spots without a seed, equal things have the same, and the seed stays readable" {
+    let a = slab(kit.Vec3 {}, kit.vec3(2.0, 1.0, 0.1), .Plain)
+    let b = slab(kit.vec3(5.0, 0.0, 0.0), kit.vec3(2.4, 1.0, 0.1), .Plain)
+    assert pattern_number(a) != pattern_number(b) && pattern_number(a) == pattern_number(kit.Thing { at: kit.vec3(9.0, 0.0, 0.0), ..a })
+    b.seed = 700
+    assert pattern_number(b).to_u32() % 1024 == 700 && pattern_number(b) < 4194304.0
+    b.size.x = std.f32.NAN
+    assert pattern_number(b).is_finite()
+}
+test "the same picture looks the same, whatever was before it" {
+    let (a, b) = (Painter.new(1), Painter.new(1))
+    a.prepare([])
+    b.prepare([])
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.wear = .Some(kit.worn(0.8))
+    q.things = corner_of_a_yard()
+    let other = q.clone()
+    other.things[3].at.x = 1.0
+    let _ = painted(mut a, other, 640, 360)
+    let _ = painted(mut a, q, 640, 360)
+    let _ = painted(mut b, q, 640, 360)
+    assert a.worn.sent == b.worn.sent && a.worn.records == b.worn.records
+}
+test "more than there is room for: the buffer grows, and its groups with it" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.wear = .Some(kit.worn(0.5))
+    let _ = painted(mut p, q, 640, 360)
+    for i in 0..300u64 { q.add(slab(kit.vec3(i.to_f32(), 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), .Stone)) }
+    let grown = painted(mut p, q, 640, 360)
+    let gone = [w[0] for w in of(grown, OP_FREE)]
+    for id in [WEAR_GROUP, WEAR_MIRROR_GROUP, WEAR_RECORDS] { assert gone.contains(id) }
+    // no side knows of more than the shader reads
+    for i in 0..p.worn.lies.len() { for which in 0..6u64 { let (from, to) = p.worn.side(i, which) ; assert to - from <= BESIDE } }
+}
+test "what is kept of the neighbours says the same as what was found" {
+    let things = corner_of_a_yard()
+    let found = touching([stands(t) for t in things])
+    let w = Worn {}
+    w.keep(found)
+    assert w.lies.len() == things.len()
+    let all = 0u64
+    for i in 0..found.len() {
+        assert w.lies[i].foot == found[i].foot && w.lies[i].top == found[i].top && w.lies[i].crown == found[i].crown && w.lies[i].first == found[i].first && w.lies[i].moved == found[i].moved
+        for which in 0..6u64 {
+            let (from, to) = w.side(i, which)
+            assert to - from == found[i].sides[which].len()
+            for k in 0..to - from { let (a, b) = (w.beside[from + k], found[i].sides[which][k]) ; assert a.from == b.from && a.to == b.to && a.stands == b.stands && a.joins == b.joins }
+            all += to - from
+        }
+    }
+    assert all > 4 && all == w.beside.len()
+}
+test "the shader of old things takes the place of the other one in each of its lines" {
+    // each of these lines is changed in worn_shader, so each has to be there, once
+    for line in ["let is_laid = !painted_on && picture_of.x > 0.0;", "shade *= cloud;", "{ n = worn(p, n); }", "clamp(dpdx(made.high),", "clamp(dpdy(made.high),", "if (hidden(p) || light.a < 0.0) { discard; }", "i32(p.kind.z)", "p.kind.z > 0u", "(u32(surface.z) >> 2u) & 1023u"] {
+        assert THING_WGSL.split(line).len() == 2
+        assert worn_shader().split(line).len() == 1
+    }
+    // what doesn't age is asked for behind it, as before
+    let other = "} else if (!painted_on && !(matt &&"
+    assert THING_WGSL.split(other).len() == 2 && worn_shader().split(other).len() == 2
+    assert worn_shader().contains("} else if (aging(kind)) { made = aged(p, kind, side, long, within_right, within_down, pixel, painted_on);\n  $other")
+    assert WEAR_WGSL.contains("fn aged(p: Point, kind: u32,")
+    assert WEAR_MAKE_WGSL.split("const LAYER = 0u;").len() == 2 && WEAR_MAKE_WGSL.split("const SIDE = 1024.0;").len() == 2
+}
+test "boards that touch stay boards for the depth and for every light: one function says so, and each that asks it says what it is made of" {
+    assert WEAR_EDGE_WGSL.split("if (kind == 4u) { return free; }").len() == 2 && WEAR_EDGE_WGSL.split("fn free_of(kind: u32,").len() == 2
+    // the depth, the light at the high level, and the light that reads the store
+    for (shader, asks) in [(WEAR_EDGE_WGSL, "free_of(kind, "), (WEAR_WGSL, "free_of(p.kind.y, "), (WEAR_READ_WGSL, "free_of(p.kind.y, ")] {
+        assert shader.replace("fn free_of(", "").split("free_of(").len() == 2 && shader.split(asks).len() == 2
+    }
+}
+test "the pass for the depth breaks the same edges: both ask one function, and each of its marks is there once" {
+    for mark in ["// mask varying", "// mask corner", "// mask test"] { assert open_form().split(mark).len() == 2 && worn_form().split(mark).len() == 1 }
+    assert WEAR_EDGE_WGSL.split("fn cut_at(").len() == 2 && WEAR_WGSL.contains("cut_at(p.within, p.half_size, d,") && BROKEN_OFF.contains("cut_at(p.within, p.half_size,")
+    // what is worn is drawn by it in both passes, and what isn't by neither
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.things[0].stuff = .Stone
+    q.things[0].wear = .Some(kit.worn(0.7))
+    let uses = [w[0] for w in of(painted(mut p, q, 640, 360), 13)]
+    assert uses.contains(WORN + worn_pass(FORM)) && uses.contains(WORN_READ + worn_pass(THING)) && uses.contains(PIPELINES + FORM) && uses.contains(PIPELINES + THING)
+}
+test "new names of stuffs leave the numbers of the others and the names of old materials alone" {
+    assert kit.Stuff.Plaster.code() == 14 && kit.Stuff.Leaves.code() == 13
+    // thin leaves have had 14 for shaders all along, so plaster is another one there, and paint for all shaders but that of old things
+    let t = kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Plaster }
+    for (record, look) in [(0u32, 0.0f32), (5, 16.0)] {
+        let b = std.bytes.Bytes.new()
+        assert thing_bytes_with(mut b, t, kit.Vec3 {}, 0, 0.0, record) && float(b.view_of(), 19) == look
+    }
+    assert look_of(t) == 0
+    // a model whose file says plaster has looked like paint so far, and goes on to
+    assert kit.Stuff.from_name("plaster_wall") == .Plain
+}
+/// A game without the word.
+struct New {}
+impl kit.Game for New {
+    fn about() -> kit.About { kit.about("new") }
+    fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { New {} }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
+    fn draw(g: Self, mut p: kit.Picture) {}
+    fn state(g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) {}
+    fn auto(g: Self) -> Option<kit.Moves> { .None }
+}
+test "a game that doesn't say `wears` has nothing of it, whatever its picture shows" {
+    let q = a_picture()
+    q.wear = .Some(kit.worn(0.6))
+    q.wet = .Some(kit.Wet { level: -1.0, much: 0.5 })
+    for level in 0..3u32 {
+        let (p, nobody) = (Painter.new(level), Nobody {})
+        p.prepare([])
+        for painted_light in [false, true, false] {
+            q.painted_light = painted_light
+            p.out.clear()
+            paint_game<New, Nobody>(mut p, mut nobody, q, 640, 360)
+            for c in read(p.out.bytes()) { if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 13]) { let n = c.words[0] % OWN_LIGHT ; assert !(n >= WEAR_LAYOUT && n < WEAR_LAYOUT + 50) } }
+        }
+        assert !p.worn.ready && p.wrong.is_empty()
+    }
+}
+/// Another place and another size for each `x`.
+priv fn ball(x: f32) -> kit.Thing { kit.Thing { shape: .Ball, at: kit.vec3(x, 1.0, 0.0), size: kit.vec3(x, 1.0, 1.0), stuff: .Stone } }
+test "what is neither old nor solid may move as it likes: nothing is worked out anew for it, and it can still grow old" {
+    let room = (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))
+    assert stood_of(ball(1.0), false, room) == stood_of(ball(3.0), false, room)
+    // old it counts, and so does a box, old or not
+    assert stood_of(ball(1.0), true, room) != stood_of(ball(3.0), true, room)
+    assert stood_of(slab(kit.UP, kit.UP, .Stone), false, room) != stood_of(slab(kit.Vec3 {}, kit.UP, .Stone), false, room)
+    // and in the picture in which it gets old it isn't taken for one that has changed its size
+    assert !runs(stood_of(ball(0.5), true, room), stood_of(ball(0.5), false, room), false)
+}
+test "on every level an old box stands in the depth before the light, with its broken edges, and is lit only there" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let made = read(p.out.bytes())
+        p.out.clear()
+        let q = a_picture()
+        q.things = corner_of_a_yard()
+        q.wear = .Some(kit.worn(0.8))
+        // what draws old things is made in the first picture that has one
+        let all = painted(mut p, q, 640, 360)
+        let first = before_the_light(made, all)
+        assert first.contains(WORN + worn_pass(FORM)) && !first.contains(WORN + worn_pass(THING)) && p.wrong.is_empty()
+    }
+}
+test "a picture for a tool is finished at once, and doesn't depend on what was looked at before it" {
+    for level in 0..2u32 {
+        let (p, o) = (Painter.new(level), Painter.new(level))
+        p.prepare([])
+        o.prepare([])
+        p.stored.finish = true
+        o.stored.finish = true
+        let (here, there) = (a_picture(), a_picture())
+        for q in [0u32, 1] {
+            let things = corner_of_a_yard()
+            if q == 0 { things.push(slab(kit.vec3(2.0, 1.0, 1.0), kit.vec3(1.0, 3.0, 0.3), .Stone)) ; there.things = things } else { here.things = things }
+        }
+        here.wear = .Some(kit.worn(0.8))
+        there.wear = .Some(kit.worn(0.8))
+        here.time = 5.0
+        there.time = 1.0
+        let _ = painted(mut o, there, 640, 360)
+        for one in [0u32, 1] {
+            if one == 0 { let _ = painted(mut p, here, 640, 360) } else { let _ = painted(mut o, here, 640, 360) }
+        }
+        for made in [p.patterns_done(), o.patterns_done(), !p.stored.tiles.busy, !o.stored.tiles.busy] { assert made }
+        assert p.stored.tiles.all.any { t => t.key != 0 }
+        // the other table was longer once, and what was there has to be 0 now
+        assert o.stored.sent.len() >= p.stored.sent.len()
+        for k in 0..o.stored.sent.len() { assert o.stored.sent[k] == if k < p.stored.sent.len() { p.stored.sent[k] } else { 0 } }
+        assert p.worn.sent == o.worn.sent
+        // the same moment once more: nothing is left to be drawn into the store
+        let table = p.stored.sent.clone()
+        let tiles = [t.made for t in p.stored.tiles.all]
+        let _ = painted(mut p, here, 640, 360)
+        assert p.stored.sent == table && [t.made for t in p.stored.tiles.all] == tiles && p.wrong.is_empty()
+    }
+}
+test "a game that doesn't say `wears` draws the same pictures, byte for byte, whatever its things say of wear" {
+    for level in 0..3u32 {
+        let (p, o, nobody, no_one) = (Painter.new(level), Painter.new(level), Nobody {}, Nobody {})
+        p.prepare([])
+        o.prepare([])
+        for n in 0..4u32 {
+            let (plain, old) = (a_picture(), a_picture())
+            for q in [0u32, 1] {
+                let things = corner_of_a_yard()
+                things.push(slab(kit.vec3(2.0, 1.0, 1.0), kit.vec3(1.0, 1.0 + n.to_f32(), 0.3), if q == 0 { .Plain } else { .Plaster }))
+                if q == 0 { plain.things = things } else { for t in mut things { t.wear = .Some(kit.worn(0.8)) } ; old.things = things ; old.wear = .Some(kit.worn(0.6)) }
+            }
+            p.out.clear()
+            o.out.clear()
+            paint_game<New, Nobody>(mut p, mut nobody, plain, 640, 360)
+            paint_game<New, Nobody>(mut o, mut no_one, old, 640, 360)
+            assert p.out.bytes().len() > 1000 && p.out.bytes() == o.out.bytes()
+        }
+        assert p.wrong.is_empty() && o.wrong.is_empty()
+    }
+}
+test "a monitor's camera sees old things as old, with a group of its own that is made anew with the records" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = a_picture()
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 8.0), kit.Vec3 {}, 60.0)
+    q.wear = .Some(kit.worn(0.6))
+    q.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x806040))
+    q.screen(kit.Screen { at: kit.vec3(0.0, 0.0, 4.0), camera: q.camera })
+    let all = painted(mut p, q, 640, 360)
+    assert p.targets.len() == 1 && [w[0] for w in of(all, 10)].contains(WEAR_VIEWS + SCREEN_TARGETS + 4)
+    assert [w[0] for w in of(all, 13)].contains(WORN_READ + worn_pass(THING_ALONE)) && of(all, 14).any({ g => g[0] == 0 && g[1] == WEAR_VIEWS + SCREEN_TARGETS + 4 })
+    assert ![w[0] for w in of(painted(mut p, q, 640, 360), 10)].contains(WEAR_VIEWS + SCREEN_TARGETS + 4)
+    for i in 0..60u64 { q.box(kit.vec3(i.to_f32() * 0.3 - 9.0, 0.0, 0.0), kit.vec3(0.2, 0.2, 0.2), kit.rgb(0x806040)) }
+    let again = [w[0] for w in of(painted(mut p, q, 640, 360), 10)]
+    for id in [WEAR_GROUP, WEAR_MIRROR_GROUP, WEAR_VIEWS + SCREEN_TARGETS + 4] { assert [g for g in again if g == id].len() == 1 }
+    assert p.wrong.is_empty()
+}
+test "mirrors on walls see old things as old, beside a monitor and beside what is harmed, each with a group of its own" {
+    for level in [1u32, 2] {
+        let p = Painter.new(level)
+        p.has_harms()
+        p.prepare([])
+        let q = a_picture()
+        q.camera = kit.camera(kit.vec3(0.0, 2.0, 8.0), kit.Vec3 {}, 60.0)
+        q.wear = .Some(kit.worn(0.6))
+        q.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x806040))
+        q.box(kit.vec3(0.0, 0.0, 12.0), kit.vec3(6.0, 6.0, 0.4), kit.rgb(0x806040))
+        q.mirror(kit.WallMirror { at: kit.vec3(0.0, 1.0, 2.0), wide: 2.0, high: 2.0 })
+        q.mirror(kit.WallMirror { at: kit.vec3(2.5, 1.0, 2.0), wide: 2.0, high: 2.0 })
+        q.screen(kit.Screen { at: kit.vec3(-2.0, 1.0, 4.0), camera: q.camera })
+        let all = painted(mut p, q, 640, 360)
+        assert p.targets.len() == 3
+        let groups = [w[0] for w in of(all, 10)]
+        let worn = if level == 2 { WORN } else { WORN_READ } + worn_pass(THING_ALONE)
+        assert [w[0] for w in of(all, 13)].contains(worn)
+        for t in p.targets {
+            // its own group is made, and something is drawn with it
+            assert groups.contains(WEAR_VIEWS + t.id + 4)
+            assert of(all, 14).any({ g => g[0] == 0 && g[1] == WEAR_VIEWS + t.id + 4 })
+        }
+        assert p.wrong.is_empty()
+    }
+}
+test "each camera cuts the broken edges from where it stands, by the same numbers as the light" {
+    // the same three cases as in thing.wgsl: another rule there has to come here, too
+    assert THING_WGSL.contains("let wall_or_floor = select(floor_eye, -2.0 * frame.see.w * frame.see.xyz, frame.wet.z > 2.5);")
+    assert THING_WGSL.contains("let eye = select(wall_or_floor, frame.see.xyz, frame.see.w < 0.0);")
+    assert WEAR_EDGE_WGSL.contains("if (frame.wet.z > 2.5) { return -2.0 * frame.see.w * frame.see.xyz; }")
+    assert WEAR_EDGE_WGSL.contains("frame.see.xyz, frame.see.w < 0.0);")
+    for text in [WEAR_WGSL, WEAR_READ_WGSL] { assert text.contains("let from_eye = p.place - eye_here();") }
+}
+test "what is old and harmed is drawn once, by harm" {
+    let p = Painter.new(1)
+    p.has_harms()
+    p.prepare([])
+    let q = a_picture()
+    q.things.clear()
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 8.0), kit.Vec3 {}, 60.0)
+    q.wear = .Some(kit.worn(0.6))
+    q.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, harm: kit.Harm { burnt: 0.5 } })
+    let uses = [w[0] for w in of(painted(mut p, q, 640, 360), 13)]
+    assert uses.contains(HARM_PIPELINES) && !uses.contains(WORN_READ + worn_pass(THING)) && p.wrong.is_empty()
+}
+
+test "what grows is plain until it has stayed the same for a while, and so is a barrel that rolls where there is a store" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let q = a_picture()
+        q.things = corner_of_a_yard()
+        q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(3.0, 0.4, 2.0), size: kit.vec3(0.6, 0.8, 0.6), stuff: .Metal })
+        q.wear = .Some(kit.worn(0.6))
+        let _ = painted(mut p, q, 640, 360)
+        for r in p.worn.records { assert r > 0 }
+        for n in 0..12u32 {
+            if n % 2 == 0 { q.things[1].size.x += 0.01 ; q.things[4].turn = kit.turn_about(kit.vec3(0.0, 0.0, 1.0), 0.3 + n.to_f32() * 0.1) ; q.things[3].turn = q.things[4].turn }
+            let _ = painted(mut p, q, 640, 360)
+            assert p.worn.records[1] == 0 && p.worn.records[3] > 0 && (p.worn.records[4] == 0) == (level < 2)
+        }
+        // more things come, and it goes on counting
+        q.add(slab(kit.vec3(-5.0, 0.5, 3.0), kit.vec3(1.0, 1.0, 1.0), .Wood))
+        for _ in 0..STILL { let _ = painted(mut p, q, 640, 360) }
+        for r in p.worn.records { assert r > 0 }
+        assert p.wrong.is_empty()
+    }
 }

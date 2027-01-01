@@ -69,7 +69,7 @@ test('the skill bundles references and examples, every link resolves, no file is
 });
 
 const missingTools = ['blood', 'llvm'].filter((p) => wrong(p));
-for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-sound'], ['talking-person', 'talking-person']]) test(`the bundled skill example ${example} compiles and its ${its}.play passes`, { skip: missingTools.length ? `needs orc doctor --install (${missingTools.join(', ')})` : false }, () => {
+for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-sound'], ['talking-person', 'talking-person'], ['door-key-person', 'door-key-person'], ['pause', 'pause']]) test(`the bundled skill example ${example} compiles and its ${its}.play passes`, { skip: missingTools.length ? `needs orc doctor --install (${missingTools.join(', ')})` : false }, () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-skill-example-'));
   try {
     const mk = spawnSync(process.execPath, [ORC, 'new', at, '--from', 'space', '--json'], { cwd: repo, encoding: 'utf8' });
@@ -92,7 +92,7 @@ for (const [example, its] of [['minimal-game', 'win'], ['live-sound', 'live-soun
       const { cards, problems } = cardsOf(at);
       assert.deepEqual(problems, []);
       const code = read(`${SKILL_DIR}/examples/${example}.blood`);
-      assert.deepEqual([...code.matchAll(/moment: "(\w+)"/g)].map((m) => m[1]).sort(), Object.keys(cards[who].moments).sort());
+      assert.deepEqual([...code.matchAll(/(?:moment: |ask_free\()"(\w+)"/g)].map((m) => m[1]).sort(), Object.keys(cards[who].moments).sort());
       assert.deepEqual([...code.matchAll(/\.remember\("(\w+)"\)/g)].map((m) => m[1]).sort(), Object.keys(cards[who].remembers).sort());
     }
   } finally {

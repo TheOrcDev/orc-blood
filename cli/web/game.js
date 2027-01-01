@@ -8,7 +8,7 @@ import { Talks, VOICES } from './voice.js';
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_calm', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load', 'orc_tell', 'orc_asks'];
+export const MAY = ['orc_auto', 'orc_scene', 'orc_free_camera', 'orc_took', 'orc_calm', 'orc_words', 'orc_draw_stats', 'orc_inspect', 'orc_want', 'orc_file', 'orc_spare', 'orc_waits', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard', 'orc_save', 'orc_load', 'orc_tell', 'orc_asks', 'orc_senses'];
 const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds'], ['orc_save', 'orc_load'], ['orc_load', 'orc_save'], ['orc_tell', 'orc_asks'], ['orc_asks', 'orc_tell']];
 /** So many bytes a save may have, in and out: 200 KiB, as in kit/save.blood. */
 export const MOST_SAVE = 204800;
@@ -75,7 +75,7 @@ export class Instance {
       throw this.dead;
     }
   }
-  // Blood 0.0.26 leaves its last trap in memory. The first 32-bit word is its code; read directly from linear memory
+  // Blood 0.0.29 leaves its last trap in memory. The first 32-bit word is its code; read directly from linear memory
   // using the pointer cached at init so no WASM export is invoked after a trap.
   trapCode() {
     try {
@@ -297,9 +297,10 @@ export function validateInspect(v) {
   for (const k of ['thingCount', 'actorCount', 'lampCount', 'lampCap', 'solidCount']) {
     if (!isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
   }
-  for (const k of ['seenThingCount', 'selectedLampCount']) {
+  for (const k of ['seenThingCount', 'selectedLampCount', 'rayCount']) {
     if (v[k] !== undefined && !isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
   }
+  if (v.raysTruncated !== undefined && typeof v.raysTruncated !== 'boolean') bad('raysTruncated must be a boolean');
   const checkList = (name, maxLen, checkItem) => {
     const arr = v[name];
     if (!Array.isArray(arr)) bad(`${name} must be an array`);
@@ -326,6 +327,13 @@ export function validateInspect(v) {
   checkList('topTriangles', 64, (b, i) => {
     if (typeof b.name !== 'string' || typeof b.kind !== 'string' || !isNonNegInt(b.instances) || !isNonNegInt(b.triangles)) bad(`topTriangles[${i}] needs name, kind, instances, and triangles`);
   });
+  if (v.rays !== undefined) {
+    checkList('rays', 4096, (r, i) => {
+      if (!isVec3(r.from) || !isVec3(r.to) || typeof r.met !== 'boolean') bad(`rays[${i}] needs finite from, to, and boolean met`);
+      if (r.met && (!isVec3(r.normal) || !isNonNegInt(r.which))) bad(`rays[${i}] that met something needs finite normal and which`);
+      if (r.end !== undefined && !isVec3(r.end)) bad(`rays[${i}].end must be a finite 3-number vector`);
+    });
+  }
   return v;
 }
 
@@ -473,6 +481,9 @@ export class Game {
   }
   /** Words from outside, for the next step, and what the game wants from there. */
   tell(text) { this.i.send('orc_tell', new TextEncoder().encode(text), this.h); }
+  hears(how) { this.tell(`hears ${how}`); }
+  /** The same from a play: what is typed waits for the step, behind the word who hears. */
+  says(text) { if (/^(typed|left) /.test(text) && this.talks) this.talks.said.push(text); else this.tell(text); }
   asks() { return this.i.text('orc_asks', this.h); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   /** Optional JSON stats from the last draw (for `orc see`), or null when absent or empty. */
@@ -509,6 +520,13 @@ export class Game {
   hasInspect() { return this.i.has('orc_inspect'); }
   /** Arms (`on=true`) or disarms and clears (`on=false`) opt-in scene capture during `orc_draw`. */
   setInspect(on) { if (this.i.has('orc_inspect')) this.i.call('orc_inspect', this.h, on ? 1 : 0, 0, 0); }
+  /** What a picture leaves out: 3 what the game's own camera doesn't see, also while a free one looks, 4 nothing, 5 as usual. */
+  leaves(mode) {
+    const n = this.i.has('orc_inspect') ? this.i.call('orc_inspect', this.h, mode, 0, 0) >>> 0 : 0;
+    if (n !== 1) throw new GameError('this game can\'t be asked to leave out nothing, or what its own camera doesn\'t see', 'Run orc upgrade, or export orc_inspect (CONTRACT.md).');
+  }
+  /** Whether each picture is finished at once, whatever the game draws bit by bit over many while it is played. A game without such, or an older one, says nothing to it. */
+  finished(on) { if (this.i.has('orc_inspect')) this.i.call('orc_inspect', this.h, on ? 6 : 7, 0, 0); }
   /** Reads and validates the read-only JSON scene snapshot captured during the last armed `orc_draw`, or null when absent/empty. */
   inspect() {
     if (!this.i.has('orc_inspect')) return null;
@@ -517,6 +535,23 @@ export class Game {
     let v;
     try { v = JSON.parse(text); } catch (e) { throw new GameError(`orc_inspect is not JSON: ${e.message}`, 'See CONTRACT.md for orc_inspect.'); }
     return validateInspect(v);
+  }
+  /** What the game's things say of themselves, for `orc sense`: { things, me, yaw }. A game that says nothing has none. */
+  senses() {
+    if (!this.i.has('orc_senses')) return { things: [] };
+    let v;
+    try { v = JSON.parse(this.i.text('orc_senses', this.h)); } catch (e) { if (e instanceof GameError) throw e; throw new GameError(`orc_senses is not JSON: ${e.message}`, 'See CONTRACT.md for orc_senses.'); }
+    if (v?.wrong) throw new GameError(`what the game says of its things: ${v.wrong}`, 'Look in fn senses of the game.');
+    const place = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite), said = (...all) => all.every((x) => typeof x === 'string'), maybe = (x) => x === undefined || typeof x === 'boolean';
+    const good = Array.isArray(v?.things) && (v.me === undefined || (place(v.me) && Number.isFinite(v.yaw)))
+      && v.things.every((t) => said(t?.name, t?.state) && place(t.at) && Number.isFinite(t.high) && typeof t.secret === 'boolean' && Array.isArray(t.can) && t.can.every((c) => said(c?.verb, c?.lacks) && Number.isInteger(c.action) && Number.isFinite(c.reach) && maybe(c.near)) && maybe(t.meant))
+      && v.things.filter((t) => t.meant).length < 2;
+    if (!good) throw new GameError('orc_senses does not have the form of the contract', 'See CONTRACT.md for orc_senses.');
+    if (v.things.some((t) => [t.name, t.state, ...t.can.flatMap((c) => [c.verb, c.lacks])].some((x) => /[\0-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(x)))) throw new GameError('orc_senses has a word with a control sign or a line end in it', 'Names, states and verbs are plain words.');
+    const twice = v.things.find((t, i) => v.things.findIndex((x) => x.name === t.name) !== i);
+    if (twice) throw new GameError(v.things.some((t) => t.name === twice.name && t.secret) ? 'a secret thing has the name of another one' : `two things are called "${twice.name}", and nobody could tell which is meant`, 'Give each thing a name of its own.');
+    for (const t of v.things) for (const c of t.can) if (!this.about.actions[c.action]) throw new GameError(`${t.secret ? 'what one can do with a secret thing' : `"${c.verb}" for "${t.name}"`} is action ${c.action}, and the game has ${this.about.actions.length}`, 'Give .can(..) the number the action has in about(), counted from 0.');
+    return v;
   }
   /** What is to be there again at the next visit: { text }, empty for nothing, or { wrong } with the reason why it can't be kept. */
   save() {
