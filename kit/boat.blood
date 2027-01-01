@@ -3,13 +3,13 @@
 ///     raft: kit.boat(kit.vec3(0.0, 0.0, 0.0), 0.0, 1.2)
 ///     // every step. `height` and `flow`: how high the water is here, and where it goes, metres a second
 ///     let hit = g.raft.step(i.axis(BACK, AHEAD), i.axis(LEFT, RIGHT), height, flow, g.rocks)
-///     if hit > 1.5 { s.play(.Bump, kit.How {}) }
+///     if hit > 1.5 { s.play(.Hit, kit.How {}) }
 ///     // in `draw`:
 ///     p.add(kit.Thing { shape: .Model(0), at: g.raft.seen_at(p.between), turn: g.raft.seen_turn(p.between) })
 ///
 /// Its edge feels only what reaches the water there: it goes over what lies deeper than about a third of its radius, and
-/// under everything above. A whole bank of triangles or heights goes into `step_on`. What falls away under it, as at a
-/// waterfall, it falls down after.
+/// under everything above. A whole bank of triangles or heights goes into `step_on`: on a beach it runs up, slower and
+/// slower. Where the water ends lower, as at a waterfall, it falls.
 namespace kit
 
 @derive(Copy, Eq, Show)
@@ -24,7 +24,7 @@ pub struct Boat {
     pub velocity: Vec3 = Vec3 {}
     /// Half its width.
     pub radius: f32 = 1.2
-    /// From bow to stern. No longer than it is wide, it is round, as a raft; otherwise both ends are round.
+    /// From bow to stern, up to 30 times `radius`. No longer than it is wide, it is round, as a raft; otherwise both ends are round.
     pub length: f32 = 2.4
     /// How hard it pushes ahead and back, metres a second, each second. Full speed through the water is this divided by `drag`.
     pub thrust: f32 = 11.0
@@ -55,14 +55,33 @@ priv const FALLS: f32 = 24.0
 /// This fast it has full way on, metres a second.
 priv const FULL_WAY: f32 = 3.0
 /// Longer than so many times its radius is too much to feel all round.
-priv const LONGEST: f32 = 60.0
+priv const LONGEST: f32 = 30.0
+/// With its whole weight on the ground it loses so much speed in a second, and can push itself along at this speed.
+priv const GRINDS: f32 = 7.0
+priv const CREEPS: f32 = 1.0
+
+/// What holds the boat in this step.
+@derive(Copy, Eq, Show)
+priv struct Afloat {
+    /// How much of the water: 1 afloat, 0 in the air.
+    wet: f32
+    /// Which way the ground faces that it lies on, and how much of its weight is on it.
+    bed: Option<Vec3> = .None
+    load: f32 = 0.0
+    /// It hangs over an edge, and tips off this way.
+    off: Vec3 = Vec3 {}
+}
+
+/// Something its edge meets: how far off, which way it really faces, and its level way out.
+@derive(Copy, Eq, Show)
+priv struct Shore { far: f32, normal: Vec3, wall: Vec3 }
 
 /// Lies still on the water at `at`, and its bow looks along `yaw`. `radius` is half its width. For a boat longer than wide
 /// set `length`.
 pub fn boat(at: Vec3, yaw: f32, radius: f32) -> Boat {
-    let b = Boat { at, prev_at: at, yaw, prev_yaw: yaw, radius }
-    b.length = radius * 2.0
-    b
+    // each place has its own wave, or a whole fleet would go up and down together
+    let bob_phase = std.f32.rem_euclid(road_number(at.x * 0.7 + at.z * 1.1), 2.0 * std.f32.TAU)
+    Boat { at, prev_at: at, yaw, prev_yaw: yaw, radius, length: radius * 2.0, bob_phase }
 }
 
 /// One step. `throttle`: 1 full ahead, -1 back. `steer`: 1 turns right. `water_level` and `current`: the water where it is;
@@ -82,12 +101,15 @@ pub fn Boat.step_on<G: Ground>(mut b: Boat, throttle: f32, steer: f32, water_lev
     let rudder = road_number(steer).clamp(-1.0, 1.0)
     let level = if water_level.is_finite() { water_level } else { b.at.y }
     let flow = vec3(road_number(current.x), 0.0, road_number(current.z))
-    let rim = b.rim()
 
     let near = b.close_to(solids, level)
     let solids = near.view_of()
+    // in open water there is nothing to ask about
+    let alone = near.is_empty() && b.far_from_land(land)
+    let rim = if alone { [] } else { b.rim() }
     b.bob_phase = std.f32.rem_euclid(b.bob_phase + 1.9 * STEP, 2.0 * std.f32.TAU)
-    let wet = b.floats(level, rim, solids, land)
+    let held = b.floats(level, rim, solids, land)
+    let wet = held.wet
 
     // Rapids turn a boat that only drifts, so the rudder always does a little.
     let ahead = way_of(b.yaw, 0.0)
@@ -95,7 +117,7 @@ pub fn Boat.step_on<G: Ground>(mut b: Boat, throttle: f32, steer: f32, water_lev
     let way_on = (was.dot(ahead).abs() / FULL_WAY).min(1.0)
     b.turning += (-rudder * b.turn_rate * (0.35 + 0.65 * way_on) * wet - b.turning) * closes_in(5.0)
     if b.turning.abs() < 0.0001 { b.turning = 0.0 }
-    b.swing(rim, solids, land)
+    rim = b.swing(rim, solids, land)
 
     // The water only knows how fast the boat goes through it.
     let ahead = way_of(b.yaw, 0.0)
@@ -103,9 +125,15 @@ pub fn Boat.step_on<G: Ground>(mut b: Boat, throttle: f32, steer: f32, water_lev
     let push = (if gas > 0.0 { gas * b.thrust } else { gas * b.reverse_thrust }) * wet
     let speed = held_back(was.dot(ahead), push, b.drag * wet)
     let slip = held_back(was.dot(right), 0.0, b.drag * KEEL * wet)
-    let flat = flow.plus(ahead.times(speed)).plus(right.times(slip))
+    let flat = flow.plus(ahead.times(speed)).plus(right.times(slip)).plus(held.off.times(GRINDS * STEP))
+    if held.bed is .Some(n) {
+        // heavy on the ground it grinds to a halt, or slides down where that is steep. Off it always gets, but not uphill.
+        let way = ahead.times(gas)
+        let creep = if way.dot(n) > -0.01 { way.times(CREEPS) } else { Vec3 {} }
+        flat = flat.plus(n.level().times(n.y * FALLS * held.load * STEP)).towards(creep, GRINDS * held.load * STEP)
+    }
     b.velocity = vec3(flat.x, b.velocity.y, flat.z)
-    let hit = b.glides(rim, solids, land)
+    let hit = b.glides(rim, held.bed, solids, land)
 
     let lean = b.turning * speed * 0.014 + slip * 0.03 + (b.bob_phase * 0.5).sin() * b.bob * 0.25
     let rise = (speed - was.dot(ahead)) / STEP * 0.011 + (b.bob_phase + 1.0).sin() * b.bob * 0.2
@@ -142,7 +170,7 @@ priv fn held_back(speed: f32, push: f32, drag: f32) -> f32 {
 /// How thick its edge is: a row of balls all round, whose middles are at the height of the water.
 priv fn Boat.edge(b: Boat) -> f32 { b.radius * 0.3 }
 
-/// Where those balls are, from the boat's middle, before it is turned. They overlap, so that no pole comes in between.
+/// Where those balls are, from the boat's middle, as it is turned now. They overlap, so that no pole comes in between.
 priv fn Boat.rim(b: Boat) -> Vec<Vec3> {
     let edge = b.edge()
     let (round, side) = (b.radius - edge, b.length - 2.0 * b.radius)
@@ -158,6 +186,11 @@ priv fn Boat.rim(b: Boat) -> Vec<Vec3> {
         out.push(vec3(way.x, 0.0, way.z - side * 0.5))
         // a round one has its two sides already
         if side > 0.0 || (k > 0 && k < 8) { out.push(vec3(way.x, 0.0, side * 0.5 - way.z)) }
+    }
+    let (s, c) = (b.yaw.sin(), b.yaw.cos())
+    for k in 0..out.len() {
+        let p = out[k]
+        out[k] = vec3(p.x * c + p.z * s, 0.0, p.z * c - p.x * s)
     }
     out
 }
@@ -177,106 +210,139 @@ priv fn Boat.close_to(b: Boat, solids: [Solid], level: f32) -> Vec<Solid> {
     close
 }
 
-/// Up and down. Says how much of the water has hold of it: 1 afloat, 0 in the air.
-priv fn Boat.floats<G: Ground>(mut b: Boat, level: f32, rim: Vec<Vec3>, solids: [Solid], land: G) -> f32 {
+/// Whether no ground at all comes as near as the boat can get in this step.
+priv fn Boat.far_from_land<G: Ground>(b: Boat, land: G) -> bool {
+    let pushes = b.thrust.max(b.reverse_thrust) * STEP
+    let far = b.length * 0.5 + b.radius + (b.velocity.length() + pushes + 2.0 * LIFTS * STEP) * 2.0 * STEP + 0.1
+    let q = GroundQuery { r: Ray { from: b.at, way: Vec3 {} }, radius: far, limit: 0.0, overlap: true }
+    land.trace(mut q)
+    q.best.is_none()
+}
+
+/// Up and down, and what holds it there.
+priv fn Boat.floats<G: Ground>(mut b: Boat, level: f32, rim: Vec<Vec3>, solids: [Solid], land: G) -> Afloat {
     let edge = b.edge()
     let deep = level + b.bob_phase.sin() * b.bob - b.at.y
-    let wet = ((deep + 2.0 * edge) / edge).clamp(0.0, 1.0)
+    let wet = (deep / edge + 1.2).clamp(0.0, 1.0)
     // from two metres down it comes up no faster, and nothing falls faster than in the air
-    let pull = if wet > 0.0 { (deep * LIFTS).clamp(-FALLS, 2.0 * LIFTS) - b.velocity.y * SETTLES } else { -FALLS }
-    b.velocity.y += pull * STEP
+    let lift = if wet > 0.0 { (deep * LIFTS).clamp(-FALLS, 2.0 * LIFTS) } else { -FALLS }
+    b.velocity.y += (if wet > 0.0 { lift - b.velocity.y * SETTLES } else { lift }) * STEP
     let go = b.velocity.y * STEP
     let way = if go < 0.0 { DOWN } else { UP }
     let far = go.abs()
-    let rests = false
+    let under: Option<(Vec3, Vec3)> = .None
     for p in rim {
-        let at = b.at.plus(p.turned(b.yaw))
-        let .Some(h) = road_hit(ray(at, way), edge, far, solids, land) else { continue }
+        let .Some(h) = road_hit(ray(b.at.plus(p), way), edge, far, solids, land) else { continue }
         // it slips down along a steep side, but lies on what is flat
-        if h.normal.dot(way) > -GROUND_NORMAL { continue }
-        far = far.min(h.far)
-        rests = true
+        if h.normal.dot(way) > -GROUND_NORMAL || (under.is_some() && h.far >= far) { continue }
+        far = h.far
+        under = .Some((p, h.normal))
     }
     let before = b.at
     b.at.y += way.y * far
-    if !b.makes_room(rim, solids, land) {
-        b.at = before
-        rests = true
+    let room = b.makes_room(rim, solids, land)
+    // held from two sides it doesn't follow the water
+    if !room { b.at = before }
+    if !room || under.is_some() { b.velocity.y = 0.0 }
+    let out = Afloat { wet }
+    if under is .Some(u) && go < 0.0 {
+        let (spot, normal) = u
+        if wet == 0.0 && spot != (Vec3 {}) && road_hit(ray(b.at, DOWN), edge, b.length * 0.5, solids, land).is_none() {
+            out.off = spot.times(-1.0).unit()
+        } else {
+            out.bed = .Some(normal)
+            out.load = (-lift / FALLS).max(0.0)
+        }
     }
-    if rests { b.velocity.y = 0.0 }
-    // who lies on a rock can still push off
-    if rests { wet.max(0.35) } else { wet }
+    out
 }
 
-/// Turns, as far as there is room to.
-priv fn Boat.swing<G: Ground>(mut b: Boat, rim: Vec<Vec3>, solids: [Solid], land: G) {
+/// Turns, as far as there is room to. Gives its edge as it is then.
+priv fn Boat.swing<G: Ground>(mut b: Boat, move rim: Vec<Vec3>, solids: [Solid], land: G) -> Vec<Vec3> {
     // the ends of a long one go sideways no faster than can be looked at
     let most = b.edge() / b.length
     let go = (b.turning * STEP).clamp(-most, most)
-    if go == 0.0 { return }
+    if go == 0.0 { return rim }
     let (at, yaw) = (b.at, b.yaw)
     b.yaw = turn_between(0.0, yaw + go)
-    if b.makes_room(rim, solids, land) { return }
+    if rim.is_empty() { return rim }
+    let turned = b.rim()
+    if b.makes_room(turned, solids, land) { return turned }
     b.at = at
     b.yaw = yaw
     b.turning = 0.0
+    rim
 }
 
-/// Level, out of everything that overlaps its edge. False when it is held from more than one side.
+/// Out of everything that overlaps its edge: up off the ground, and level out of a wall. False when two sides hold it.
 priv fn Boat.makes_room<G: Ground>(mut b: Boat, rim: Vec<Vec3>, solids: [Solid], land: G) -> bool {
     let edge = b.edge()
+    let last = Vec3 {}
     for _ in 0..6u32 {
-        let (push, deep) = (Vec3 {}, ROUNDING * 2.0)
+        let push = Vec3 {}
+        let most = ROUNDING * 2.0
         for p in rim {
-            let at = b.at.plus(p.turned(b.yaw))
+            let at = b.at.plus(p)
             let out = slide_on(at, edge, Vec3 {}, Vec3 {}, solids, land).middle.minus(at)
-            let flat = out.level()
-            let much = flat.length()
-            // a flat bed has no side to go out at
-            if much < out.length() * 0.1 || much == 0.0 { continue }
-            // so far level as it takes to come as far off a slope
-            let far = out.dot(out) / much
-            if far > deep { deep = far ; push = flat.times(far.min(edge) / much) }
+            let deep = out.length()
+            if deep <= most { continue }
+            // so far up or to the side as it takes to come as far off a slope
+            let way = if out.y > GROUND_NORMAL * deep { UP.times(deep * deep / out.y) } else {
+                let much = out.level().length()
+                // the underside of something has no side to go out at
+                if much < deep * 0.1 { continue }
+                out.level().times((deep * deep / much).min(edge) / much)
+            }
+            most = deep
+            push = way
         }
         if push == (Vec3 {}) { return true }
+        // straight back to where it came from: more tries change nothing
+        if push.plus(last).length() < push.length() * 0.25 { return false }
+        last = push
         b.at = b.at.plus(push)
     }
     false
 }
 
-/// The level way out of what it touches, as for a hull without the bumps of its row of balls. Otherwise every pole along
-/// its side would brake it.
-priv fn Boat.wall_of(b: Boat, h: Hit, solids: [Solid]) -> Vec3 {
-    let own = h.normal.level().unit()
-    if h.which >= solids.len() { return own }
-    let half = b.length * 0.5 - b.radius
-    let bow = way_of(b.yaw, 0.0)
-    let keel = b.at.plus(bow.times(h.at.minus(b.at).dot(bow).clamp(-half, half)))
-    let wall = solids[h.which].nearest(keel).normal.level()
-    if wall.length() > 0.1 { wall.unit() } else { own }
+/// What it has touched, as for a hull without the bumps of its row of balls. Otherwise every pole along its side would
+/// brake it.
+priv fn Boat.shore(b: Boat, h: Hit, way: Vec3, solids: [Solid]) -> Shore {
+    let normal = h.normal
+    if normal.y <= GROUND_NORMAL && h.which < solids.len() {
+        let half = b.length * 0.5 - b.radius
+        let bow = way_of(b.yaw, 0.0)
+        let keel = b.at.plus(bow.times(h.at.minus(b.at).dot(bow).clamp(-half, half)))
+        let true_one = solids[h.which].nearest(keel).normal
+        if true_one.level().length() > 0.1 && true_one.y <= GROUND_NORMAL { normal = true_one }
+    }
+    // what has no side at all stops it where it is
+    Shore { far: h.far, normal, wall: normal.level().unit_or(way.level().times(-1.0).unit()) }
 }
 
-/// The first thing its edge meets on a level way: how far, and the level way out of it.
-priv fn Boat.meets<G: Ground>(b: Boat, way: Vec3, most: f32, rim: Vec<Vec3>, solids: [Solid], land: G) -> Option<(f32, Vec3)> {
+/// The first thing its edge meets on its way.
+priv fn Boat.meets<G: Ground>(b: Boat, way: Vec3, most: f32, rim: Vec<Vec3>, solids: [Solid], land: G) -> Option<Shore> {
     let edge = b.edge()
-    let first: Option<(f32, Vec3)> = .None
+    let first: Option<Shore> = .None
     let far = most
     for p in rim {
-        let .Some(h) = road_hit(ray(b.at.plus(p.turned(b.yaw)), way), edge, far, solids, land) else { continue }
-        let wall = b.wall_of(h, solids)
-        // along it is free, also where a ball stands out a little
-        if wall.dot(way) > -0.0001 { continue }
+        let .Some(h) = road_hit(ray(b.at.plus(p), way), edge, far, solids, land) else { continue }
         if first.is_some() && h.far >= far { continue }
+        let shore = b.shore(h, way, solids)
+        // along it is free, also where a ball stands out a little
+        if (if h.normal.y > GROUND_NORMAL { h.normal } else { shore.wall }).dot(way) > -0.0001 { continue }
         far = h.far
-        first = .Some((h.far, wall))
+        first = .Some(shore)
     }
     first
 }
 
-/// Goes its way, and along what it meets. Gives the hardest knock.
-priv fn Boat.glides<G: Ground>(mut b: Boat, rim: Vec<Vec3>, solids: [Solid], land: G) -> f32 {
+/// Goes its way, up what is gentle and along what is steep. Gives the hardest knock.
+priv fn Boat.glides<G: Ground>(mut b: Boat, rim: Vec<Vec3>, lies_on: Option<Vec3>, solids: [Solid], land: G) -> f32 {
     let knock = 0.0f32
+    let bed = lies_on
     let rest = b.velocity.level().times(STEP)
+    if bed is .Some(n) { rest = along(rest, n) }
     let before: Option<Vec3> = .None
     for _ in 0..4u32 {
         let most = rest.length()
@@ -286,12 +352,20 @@ priv fn Boat.glides<G: Ground>(mut b: Boat, rim: Vec<Vec3>, solids: [Solid], lan
             b.at = b.at.plus(rest)
             return knock
         }
-        let (far, wall) = met
-        b.at = b.at.plus(way.times(far))
-        let into = -b.velocity.dot(wall)
+        b.at = b.at.plus(way.times(met.far))
+        rest = way.times(most - met.far).level()
+        // only what leads into it is a knock, and that is little on a beach
+        let speed = b.velocity.level()
+        let into = (-speed.dot(met.normal)).max(0.0)
         knock = knock.max(into)
-        b.velocity = b.velocity.plus(wall.times(into.max(0.0)))
-        rest = way.times(most - far)
+        if met.normal.y > GROUND_NORMAL {
+            b.velocity = b.velocity.plus(met.normal.level().times(into))
+            bed = .Some(met.normal)
+            rest = along(rest, met.normal)
+            continue
+        }
+        let wall = met.wall
+        b.velocity = b.velocity.minus(wall.times(speed.dot(wall).min(0.0)))
         rest = rest.minus(wall.times(rest.dot(wall).min(0.0)))
         if before is .Some(other) {
             // in the corner of two walls there is no way on
@@ -301,6 +375,7 @@ priv fn Boat.glides<G: Ground>(mut b: Boat, rim: Vec<Vec3>, solids: [Solid], lan
             }
         }
         before = .Some(wall)
+        if bed is .Some(n) { rest = along(rest, n) }
     }
     knock
 }

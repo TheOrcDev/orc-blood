@@ -190,7 +190,7 @@ test "boat: a shallow river, a river that runs dry, and a bank" {
     let b = test_raft()
     for _ in 0..200u32 { assert b.step(1.0, 0.0, 0.0, Vec3 {}, [bed]) == 0.0 }
     assert b.at.z < -15.0
-    // the water goes: it comes to lie on the bed, and with the throttle open it still gets off
+    // the water goes: it comes to lie on the bed, and with the throttle open it still creeps along
     for _ in 0..400u32 { let _ = b.step(0.0, 0.0, -3.0, Vec3 {}, [bed]) }
     let lies = b.at
     assert (lies.y + 0.5 - 0.36).abs() < 0.01 && b.velocity.length() < 1.0
@@ -207,12 +207,47 @@ test "boat: a shallow river, a river that runs dry, and a bank" {
         for boat in [test_raft(), test_rowboat()] {
             let b = boat
             b.yaw = yaw
-            let hit = 0.0f32
-            for _ in 0..500u32 { hit = hit.max(b.step_on(1.0, 0.0, 0.0, Vec3 {}, [], bank)) }
-            // it runs aground at the water's edge and never climbs the land
-            assert hit > 1.0 && b.at.z > -16.0 && b.at.y.abs() < 0.2
+            let (hit, high) = (0.0f32, 0.0f32)
+            for _ in 0..500u32 {
+                hit = hit.max(b.step_on(1.0, 0.0, 0.0, Vec3 {}, [], bank))
+                high = high.max(b.at.y)
+            }
+            // its underside is a third of a metre lower: it runs a little way up the bank, and no further
+            assert hit > 0.5 && hit < 4.0 && high > 0.1 && high < 0.8 && b.at.z > -17.0
         }
     }
+}
+
+test "boat: on a beach it runs up slower and slower, and gets off again" {
+    for slope in [1.0f32, 2.0, 5.0, 10.0] {
+        let rise = degrees(slope).tan()
+        let beach = ramp(vec3(0.0, -1.5, 0.0), vec3(0.0, -1.5 + 300.0 * rise, -300.0), 80.0, 1.0)
+        for boat in [test_raft(), test_rowboat()] {
+            let b = boat
+            let (hardest, loss) = (0.0f32, 0.0f32)
+            for _ in 0..1500u32 {
+                let was = b.velocity.level().length()
+                hardest = hardest.max(b.step(1.0, 0.0, 0.0, Vec3 {}, [beach]))
+                loss = loss.max(was - b.velocity.level().length())
+            }
+            // the knock is what leads into the ground, not all of its speed, and no step stops it dead
+            assert hardest < 7.0 * degrees(slope).sin() + 0.1 && loss < 0.3
+            assert b.at.y > 0.3 && b.at.y < 0.65
+            // without the throttle it lies there, and nothing trembles
+            for _ in 0..300u32 { let _ = b.step(0.0, 0.0, 0.0, Vec3 {}, [beach]) }
+            assert b.velocity == (Vec3 {}) && b.seen_at(0.0) == b.seen_at(1.0)
+            let lies = b.at
+            for _ in 0..(if slope < 1.5 { 1800u32 } else { 900 }) { let _ = b.step(-1.0, 0.0, 0.0, Vec3 {}, [beach]) }
+            assert b.at.z > lies.z + 10.0 && b.at.y.abs() < 0.12 && b.velocity.z > 1.5
+        }
+    }
+    // in a dry hollow it stays until the water is back
+    let hollow = [ramp(vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, -20.0), 40.0, 1.0), ramp(vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 20.0), 40.0, 1.0)]
+    let b = test_raft()
+    for k in 0..600u32 { let _ = b.step(if k < 300 { 1.0 } else { -1.0 }, 0.0, -9.0, Vec3 {}, hollow) }
+    assert b.at.z.abs() < 2.0 && b.at.y > -1.0
+    for _ in 0..300u32 { let _ = b.step(0.0, 0.0, 0.5, Vec3 {}, hollow) }
+    assert (b.at.y - 0.5).abs() < 0.12
 }
 
 test "boat: what moves pushes it along, and what closes on it doesn't throw it" {

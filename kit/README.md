@@ -508,7 +508,9 @@ if hit > 1.5 { s.play(.Hit, kit.How {}) }
 - `flow` is in metres a second, so a boat that only drifts goes exactly as fast as the water. Full speed through the water is `thrust / drag`.
 - Without triangles or heights for banks, `step` takes the solids alone.
 - It touches only what reaches the water: it goes over what lies deeper than a third of its radius, and under every bridge. Whoever sits in it needs a test of their own.
-- Where the water ends lower, as behind a waterfall, it falls. Where there is none it lies on the ground, and can still push itself off slowly.
+- On a beach it runs up, slower and slower, and slides back where it is steeper than about 17 degrees. `hit` is small there: only what leads into the ground.
+- Where the water ends lower, as behind a waterfall, it falls. Where there is none it lies on the ground. With the throttle open it still creeps along at a walking pace, on the level or downhill. In a dry hollow it stays until the water is back.
+- Held from two sides, as between two closing gates, it doesn't follow the water up or down.
 - `bank` and `pitch` are only in the picture. A camera that turns with them rolls the horizon: take `seen_at` and the `yaw`.
 - To stand on the deck, put `kit.block(g.raft.at, size).turned(g.raft.seen_turn(1.0))` into the walker's list after the boat's step, and never into the boat's own.
 
