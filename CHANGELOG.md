@@ -100,6 +100,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc move NAME --onto FILE.glb` of an animal on four legs: when a front leg reaches out, the shoulder takes the side of the breast along. In 0.11.0 the breast stayed behind and looked cut away. Run the command once more for a model that you already have.
 - `orc sense --do "go .."` arrives in games whose camera goes round the hero and that don't say where they stand (`me` in `fn senses`): it finds their place by turning once to each side, which is taken back.
 - `orc sense --do "go .."` also finds the hero close to walls and pillars, where the camera is pushed nearer. Where that can't be done it says that the place can't be measured, and names no distance.
 - `orc sense --do "go .."` no longer runs past a goal that is near when something holds it up there, and it says when the game went to another state on the way, such as `lost`.
