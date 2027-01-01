@@ -1,8 +1,6 @@
 /// A floor plan of squares: each row of the issue, and every square of a 7 by 5 plan.
 namespace kit
 
-priv fn close(a: f32, b: f32) -> bool { (a - b).abs() < 0.0001 }
-
 priv fn plan() -> Tiles { tiles(vec3(-3.3, 0.0, -9.1), 7, 5, 0.7) }
 
 test "tiles: cols and rows 0 or above 256 are held to 1 to 256, as PackGrid holds its sides" {
@@ -16,7 +14,7 @@ test "tiles: cols and rows 0 or above 256 are held to 1 to 256, as PackGrid hold
 test "tiles: size 0, below 0 or no number counts as 1" {
     for size in [0.0f32, -2.0, std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
         let t = tiles(Vec3 {}, 2, 2, size)
-        assert close(t.size, 1.0)
+        assert near(t.size, 1.0)
         assert t.cell_at(t.middle(0, 0)) == .Some((0u64, 0u64))
         assert t.cell_at(t.middle(1, 1)) == .Some((1u64, 1u64))
     }
@@ -102,7 +100,7 @@ test "tiles: a place with NaN is none" {
 test "tiles: middle of a square that isn't there is still the place where it would be" {
     let t = plan()
     let at = t.middle(10, 20)
-    assert close(at.x, t.corner.x + 10.5 * t.size) && close(at.y, t.corner.y) && close(at.z, t.corner.z + 20.5 * t.size)
+    assert near(at.x, t.corner.x + 10.5 * t.size) && near(at.y, t.corner.y) && near(at.z, t.corner.z + 20.5 * t.size)
     assert t.cell_at(at).is_none() && t.get(10, 20).is_none() && !t.set(10, 20, 1)
 }
 
@@ -119,5 +117,5 @@ test "tiles: set is true only when the number changes; get and fill; cells stay 
     assert t.cell_at(vec3(-3.3 + 0.35, 0.0, -9.1 + 0.35)).is_none()
     t.size = 0.0
     assert t.cell_at(t.middle(1, 1)) == .Some((1u64, 1))
-    assert close(t.middle(0, 0).x, t.corner.x + 0.5)
+    assert near(t.middle(0, 0).x, t.corner.x + 0.5)
 }
