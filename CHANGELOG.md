@@ -95,10 +95,15 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Swim` lets a walker wade, swim, dive and climb out, and `kit.Fluid` says where water, a stream or a bog is. `if !g.swim.step(mut g.hero, want, i.axis(DIVE, JUMP), [g.lake], g.level) { g.hero.step(..) }`. `underwater` goes with `kit.Breath`, `splashed` with a sound.
 - `kit.Mount` is a gun on its stand or the upper body of a walking machine. `kit.mount(at, yaw, arc, lowest, highest)`, then `gun.step(look_x, look_y)`, `gun.aim_ray(0.9)` and `gun.kick(0.025, 0.008)`. An arc of 0 turns all the way round, `follow_base` carries it along, `step_to` aims by itself.
 - `kit.Boat` floats, drives, drifts with the water and slides along rocks and banks. `kit.boat(at, yaw, radius)`, then `raft.step(throttle, steer, water_level, current, rocks)` every step. It gives how hard it ran into something.
+- `kit.ShoulderCamera` is a camera with weight over the shoulder. `kit.shoulder_camera(hero.at, level)`, then `eye.step(..)` like `kit.Follow` and `eye.seen(p.between, p.calm)`. It comes a little late, breathes, and `eye.struck(giant.at, 1.0)` kicks it. Nothing changes for games with `kit.follow`.
 - Empty hands of a two-legged figure come a little after the forearm in a walk, a run and an act, once its model is made again. A hand that holds, is placed or is turned stays as it was. Does your game put a weapon in a hand that `carve` doesn't know of? `.Turn("arm.R.hand", 0.0, 0.0, 0.0)` in `.GoWith` keeps it in line.
 
 ### Mended
 
+- `orc sense --do "go .."` arrives in games whose camera goes round the hero and that don't say where they stand (`me` in `fn senses`): it finds their place by turning once to each side, which is taken back. With a wall at the camera's back that can't be measured, and then it goes by the camera as before and says so when it isn't there.
+- `orc sense --do "go .."` no longer runs past a goal that is near when something holds it up there, and it says when the game went to another state on the way, such as `lost`.
+- `orc sense`: a thing in the air has "nothing under it" also when something touches it from above, such as the thigh or a flying coat over a boot in a leap.
+- `orc sense`: a shape without a name that stands near a thing without touching it, such as a box on the shelf over a chest, is no longer taken for a part of it.
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 - The soft shade in corners costs about half as much on the medium and high level, and looks the same. On a small graphics card that is 1.5 to 2.6 ms less for a picture on medium and 8 to 13 ms less on high.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
