@@ -28,7 +28,7 @@ struct Frame {
   lamps: array<vec4f, 32>,
   // one for each lamp: its first shadow map, or below 0 for none; how depth in it goes with distance, twice; looks into it
   lamp_shades: array<vec4f, 16>,
-  // a wet floor: its height above the camera, how wet, 0 without a mirror, 1 with one, 2 while the mirror is painted; the mirror's sizes
+  // a wet floor: its height above the camera, how wet, 0 without a mirror, 1 with one, 2 while the floor is painted, 3 for a wall mirror (see holds its plane); the mirror's sizes
   wet: vec4f,
   // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
   // picture to a mean brightness of 1 (laid.wgsl)

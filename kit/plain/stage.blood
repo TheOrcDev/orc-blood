@@ -12,6 +12,7 @@ struct Stage<G> {
     drawn_camera: kit.Camera
     drawn_labels: Vec<kit.Label>
     drawn_bars: Vec<kit.WorldBar>
+    drawn_arrows: Vec<kit.ArrowTo>
     /// The files of its models, in their order.
     files: Vec<str>
     /// Its figures: one, or none for a game that names none.
@@ -28,8 +29,11 @@ priv fn Stage.scan_first<G: kit.Game>(mut s: Stage<G>) {
     s.has_drawn = false
     s.drawn_labels.clear()
     s.drawn_bars.clear()
+    s.drawn_arrows.clear()
     s.painter.wants_pictured(first.pictured)
+    if G.refracts() && (!first.warps.is_empty() || first.things.any({ t => t.refract > 0.0 })) { s.painter.prepare_glass() }
     if G.monitors() && !first.screens.is_empty() { s.painter.prepare_screens() }
+    if G.wall_mirrors() && !first.mirrors.is_empty() { s.painter.prepare_walls() }
     if G.decals() && !first.decals.is_empty() && !s.painter.decal_room { s.painter.prepare_decals() }
     if G.pools() && !first.pools.is_empty() && !s.painter.pool_room { s.painter.prepare_pools() }
     if first.pictured { for t in first.things { if look_of(t) == t.stuff.code() { s.painter.needs(t.stuff) } } }
@@ -46,7 +50,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     if G.soft_shadows() { painter.soft = SOFT_WGSL.clone() }
     if G.harms() { painter.has_harms() }
     if G.filters() { painter.has_filters() }
-    painter.prepare(G.meshes(l))
+    if G.depth_of_field() { painter.prepare_with_focus(G.meshes(l)) } else { painter.prepare(G.meshes(l)) }
     let about = G.about()
     painter.reflections_are(about.reflections())
     painter.skies_are(about.skies())
@@ -69,7 +73,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
         if later.len() == before { painter.says("`.later` in `about` names $f, and it is neither among the models in `about` nor among the `figures`.") }
     }
     let order = order_of(files.len() + figures.len() + painter.reflections.files.len() + painter.skies.files.len(), later)
-    let s = Stage { run, painter, level: l, aspect: 16.0 / 9.0, has_drawn: false, drawn_camera: kit.Camera { at: kit.UP }, drawn_labels: [], drawn_bars: [], files, cast, order }
+    let s = Stage { run, painter, level: l, aspect: 16.0 / 9.0, has_drawn: false, drawn_camera: kit.Camera { at: kit.UP }, drawn_labels: [], drawn_bars: [], drawn_arrows: [], files, cast, order }
     s.scan_first()
     s
 }
@@ -84,6 +88,7 @@ fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f3
     s.drawn_camera = p.camera
     s.drawn_labels = p.labels.clone()
     s.drawn_bars = p.bars.clone()
+    s.drawn_arrows = p.arrows.clone()
     // Change groups before the first pass. A texture used by a pass must live until submission.
     let again = s.painter.store.shown(places)
     for n in again { s.order.asked.push(n) }
@@ -113,8 +118,13 @@ fn places_in(p: kit.Picture, models: u64, figures: [str], crowds: [(str, str)]) 
     let used: Vec<str> = []
     for a in p.crowds { if a.kind < crowds.len() { used.push(crowds[a.kind].0.clone()) } }
     for a in p.actors { used.push(a.seen(1.0).file.clone()) }
+    for h in p.actors_on {
+        used.push(h.by.seen(1.0).file.clone())
+        used.push(h.carried.seen(1.0).file.clone())
+    }
     for h in p.held { used.push(h.by.seen(1.0).file.clone()) }
     for b in p.borne { used.push(b.by.seen(1.0).file.clone()) }
+    for s in p.signs_on { used.push(s.by.seen(1.0).file.clone()) }
     for s in p.sprites_on { used.push(s.by.seen(1.0).file.clone()) }
     for l in p.lines {
         for e in [l.from.clone(), l.to.clone()] { if e.by is .Some(a) { used.push(a.seen(1.0).file.clone()) } }
@@ -272,6 +282,7 @@ pub fn step<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
     s.has_drawn = false
     s.drawn_labels.clear()
     s.drawn_bars.clear()
+    s.drawn_arrows.clear()
     std.hot.box_put(h, move s)
 }
 /// The player wants less motion, or no longer: for the picture alone.
@@ -348,6 +359,7 @@ pub fn words<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
     if s.has_drawn {
         p.labels = s.drawn_labels.clone()
         p.bars = s.drawn_bars.clone()
+        p.arrows = s.drawn_arrows.clone()
         p.camera = s.drawn_camera
     }
     p.place_world_hud(s.aspect)

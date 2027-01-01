@@ -1,0 +1,112 @@
+/// A colour that changes in several stages.
+namespace kit
+
+priv fn fire() -> Gradient {
+    gradient([
+        ColorStop { at: 0.0, color: rgb(0xFFF6D0) },
+        ColorStop { at: 0.3, color: rgb(0xFFB030) },
+        ColorStop { at: 1.0, color: rgb(0x401008).faded(0.0) },
+    ])
+}
+
+test "gradient: exactly on a stop is exactly its colour, all four numbers" {
+    let g = fire()
+    let mid = rgb(0xFFB030)
+    let gone = rgb(0x401008).faded(0.0)
+    assert g.at(0.0) == rgb(0xFFF6D0) && g.at(0.3) == mid && g.at(1.0) == gone
+    assert g.at(0.0).a == 255 && g.at(1.0).a == 0
+}
+
+test "gradient: between two stops is Color.mix of the two, transparency too" {
+    let a = rgb(0xFF0000).faded(1.0)
+    let b = rgb(0x00FF00).faded(0.0)
+    let g = gradient([ColorStop { at: 0.0, color: a }, ColorStop { at: 1.0, color: b }])
+    for i in 0..=100u32 {
+        let k = i.to_f32() / 100.0
+        assert g.at(k) == a.mix(b, k)
+    }
+    let from = 0.2f32
+    let to = 0.8f32
+    let u = gradient([ColorStop { at: from, color: a }, ColorStop { at: to, color: b }])
+    let k = 0.5f32
+    assert u.at(k) == a.mix(b, (k - from) / (to - from))
+}
+
+test "gradient: before the first or after the last stop is the colour of that stop" {
+    let a = rgb(0x112233)
+    let b = rgb(0x445566)
+    let g = gradient([ColorStop { at: 0.2, color: a }, ColorStop { at: 0.8, color: b }])
+    assert g.at(-1.0) == a && g.at(0.0) == a && g.at(0.199) == a
+    assert g.at(0.8) == b && g.at(0.801) == b && g.at(2.0) == b
+    assert g.at(std.f32.INFINITY) == b && g.at(-std.f32.INFINITY) == a
+}
+
+test "gradient: one stop is always its colour" {
+    let c = rgb(0xAABBCC).faded(0.4)
+    let g = gradient([ColorStop { at: 0.4, color: c }])
+    assert g.at(0.0) == c && g.at(0.4) == c && g.at(1.0) == c
+    assert g.at(-3.0) == c && g.at(std.f32.NAN) == c && g.at(std.f32.INFINITY) == c
+}
+
+test "gradient: no stops is white" {
+    let white = Color { r: 255, g: 255, b: 255 }
+    let g = gradient([])
+    assert g.at(0.0) == white && g.at(0.5) == white && g.at(1.0) == white
+    assert g.at(-1.0) == white && g.at(std.f32.NAN) == white
+}
+
+test "gradient: stops out of order are sorted, equal places keep their order" {
+    let g = gradient([
+        ColorStop { at: 1.0, color: rgb(0x401008).faded(0.0) },
+        ColorStop { at: 0.0, color: rgb(0xFFF6D0) },
+        ColorStop { at: 0.3, color: rgb(0xFFB030) },
+    ])
+    let want = fire()
+    assert g.at(0.0) == want.at(0.0) && g.at(0.3) == want.at(0.3) && g.at(1.0) == want.at(1.0)
+    assert g.at(0.15) == want.at(0.15) && g.at(0.65) == want.at(0.65)
+}
+
+test "gradient: two stops at one place are a hard edge" {
+    let red = rgb(0xFF0000)
+    let green = rgb(0x00FF00)
+    let blue = rgb(0x0000FF)
+    let white = Color { r: 255, g: 255, b: 255 }
+    let g = gradient([
+        ColorStop { at: 0.0, color: red },
+        ColorStop { at: 0.5, color: green },
+        ColorStop { at: 0.5, color: blue },
+        ColorStop { at: 1.0, color: white },
+    ])
+    assert g.at(0.4) == red.mix(green, 0.8)
+    assert g.at(0.5) == blue
+    assert g.at(0.75) == blue.mix(white, 0.5)
+    let u = gradient([ColorStop { at: 0.5, color: green }, ColorStop { at: 0.5, color: blue }])
+    assert u.at(0.0) == green && u.at(0.499) == green
+    assert u.at(0.5) == blue && u.at(1.0) == blue
+}
+
+test "gradient: a stop whose place is no number is left out" {
+    let a = rgb(0x111111)
+    let b = rgb(0xEEEEEE)
+    let g = gradient([
+        ColorStop { at: std.f32.NAN, color: rgb(0xFF0000) },
+        ColorStop { at: 0.0, color: a },
+        ColorStop { at: std.f32.INFINITY, color: rgb(0x00FF00) },
+        ColorStop { at: 1.0, color: b },
+        ColorStop { at: -std.f32.INFINITY, color: rgb(0x0000FF) },
+    ])
+    let want = gradient([ColorStop { at: 0.0, color: a }, ColorStop { at: 1.0, color: b }])
+    for i in 0..=20u32 {
+        let k = i.to_f32() / 20.0
+        assert g.at(k) == want.at(k)
+    }
+}
+
+test "gradient: k that is NaN is as 0" {
+    let g = fire()
+    assert g.at(std.f32.NAN) == g.at(0.0)
+    let a = rgb(0x112233)
+    let b = rgb(0x445566)
+    let u = gradient([ColorStop { at: 0.2, color: a }, ColorStop { at: 0.8, color: b }])
+    assert u.at(std.f32.NAN) == u.at(0.0) && u.at(std.f32.NAN) == a
+}

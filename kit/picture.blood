@@ -64,6 +64,8 @@ pub struct Thing {
     pub rough: f32 = 0.6
     /// 1 for bare metal, 0 for everything else.
     pub metal: f32 = 0.0
+    /// From 0 (the ordinary finish) to 1. Above 0 the shape becomes glass that bends the view.
+    pub refract: f32 = 0.0
     /// What it is made of. A model says that by the names of its materials.
     pub stuff: Stuff = Stuff.Plain
     /// For `Limestone` that has stood outside for long: rain streaks, lichen, dirt in its corners, moss on what looks up.
@@ -208,6 +210,17 @@ pub struct Pool {
     pub flow: Vec3 = Vec3 {}
 }
 
+/// A posed figure on a joint. The offset goes from the joint to its feet in
+/// the same axes as Held. The carried figure keeps its own size.
+pub struct ActorOn {
+    pub by: Actor
+    pub joint: str
+    pub carried: Actor
+    pub at: Vec3 = Vec3 {}
+    pub turn: Turn = Turn {}
+    pub hangs: bool = false
+}
+
 /// Something that a figure holds, in the hand or on the head.
 pub struct Held {
     /// Who holds it, as it stands in the picture.
@@ -226,6 +239,9 @@ pub struct Borne { pub by: Actor, pub joint: str, pub lamp: Lamp, pub hangs: boo
 /// A spark, a flash or smoke that goes with a figure's joint: the flash at a barrel's end. Its `at` and `tail` are in metres from the joint, by
 /// the axes of `p.held`, and turn with it. `hangs`: by those of `p.hangs`, upright.
 pub struct SpriteOn { pub by: Actor, pub joint: str, pub sprite: Sprite, pub hangs: bool = false }
+
+/// A sign whose centre is in metres from the joint, as for `held`.
+pub struct SignOn { pub by: Actor, pub joint: str, pub sign: Sign, pub hangs: bool = false }
 
 /// One end of a line: a place in the world, or with `by` a place by a figure's joint, in metres from it by the axes of `p.held`.
 /// `kit.End { at }` or `kit.at_joint(g.man, "hand.R", kit.vec3(0.0, 0.0, -0.6))`.
@@ -263,6 +279,24 @@ pub struct Screen {
     pub glow: f32 = 1.0
     pub scanlines: f32 = 0.0
     pub reach: f32 = 25.0
+}
+
+priv fn mirror_center() -> (f32, f32) { (0.5, 0.5) }
+
+/// A flat mirror facing +z at rest. Whole sizes and reach in metres.
+@derive(Copy, Eq, Show)
+pub struct WallMirror {
+    pub at: Vec3
+    pub turn: Turn = Turn {}
+    pub wide: f32 = 1.2
+    pub high: f32 = 1.8
+    pub tint: Color = Color { r: 235, g: 245, b: 242 }
+    pub bright: f32 = 0.95
+    pub rough: f32 = 0.0
+    pub crack: f32 = 0.0
+    /// Impact in the face, from top left (0, 0) to bottom right (1, 1).
+    pub crack_at: (f32, f32) = mirror_center()
+    pub reach: f32 = 18.0
 }
 
 /// Depth-tested text in 3D space: a cockpit readout, a wall gauge or a door label.
@@ -327,6 +361,22 @@ pub struct ScreenFilter {
     pub raindrops: f32 = 0.0
 }
 
+@derive(Copy, Eq, Show)
+pub enum WarpKind { Heat, Lens }
+
+/// A patch facing the eye. Heat ripples upwards. A lens brings what is behind it closer.
+@derive(Copy, Eq, Show)
+pub struct Warp {
+    pub at: Vec3
+    pub kind: WarpKind = WarpKind.Heat
+    /// Half the width in metres. Multiply by tall for half the height.
+    pub radius: f32 = 1.0
+    pub tall: f32 = 1.0
+    pub strength: f32 = 0.5
+    /// Cycles a second, for heat. Zero holds the air still.
+    pub speed: f32 = 1.8
+}
+
 /// A replacement for one shape from Game.meshes.
 pub struct MeshUpdate {
     pub index: u32
@@ -341,6 +391,7 @@ pub fn Picture.update_mesh(mut p: Picture, index: u32, mesh: Mesh, version: u64 
 
 pub struct Picture {
     pub mesh_updates: Vec<MeshUpdate> = []
+    pub warps: Vec<Warp> = []
     pub see: Option<See> = .None
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.
@@ -380,6 +431,8 @@ pub struct Picture {
     /// wood nearly black: so raise `shade` by about 0.1 and take a less blue `sky`.
     pub vivid: f32 = 0.0
     pub filter: Option<ScreenFilter> = .None
+    /// Keep this many metres in front of the camera sharp. Zero leaves the whole view sharp.
+    pub sharp_at: f32 = 0.0
     /// Seconds of the game. The picture's own movements, such as sparks and clouds, go by it.
     pub time: f32 = 0.0
     /// So far one sees before everything has faded into the horizon, metres. Half as far, half the colour is left.
@@ -411,22 +464,29 @@ pub struct Picture {
     pub actors: Vec<Actor>
     pub crowds: Vec<Crowd> = []
     pub held: Vec<Held>
+    pub actors_on: Vec<ActorOn> = []
     pub borne: Vec<Borne>
     /// Sprites and lines that go with figures' joints. Only the picture knows where a joint is.
+    pub signs_on: Vec<SignOn> = []
     pub sprites_on: Vec<SpriteOn> = []
     pub sweeps: Vec<Sweep> = []
     pub lines: Vec<Line> = []
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
     pub screens: Vec<Screen> = []
+    pub mirrors: Vec<WallMirror> = []
     /// Depth-tested 3D text panels in the world.
     pub signs: Vec<Sign> = []
     pub decals: Vec<Decal> = []
     /// Screen-space labels over points in the world, placed into `words` by the stage.
     pub labels: Vec<Label> = []
     pub bars: Vec<WorldBar> = []
+    /// Screen-space arrows at the edge towards a place that isn't in the picture, placed into `words` by the stage.
+    pub arrows: Vec<ArrowTo> = []
     /// Optional invisible collision solids to visualize in `orc see --debug solids` and `--inspect`. Ignored in normal rendering.
     pub debug_solids: Vec<Solid> = []
+    /// Optional rays to visualize in `orc see --debug rays` and `--inspect`. Ignored in normal rendering.
+    pub debug_rays: Vec<DebugRay> = []
     pub words: Words
 }
 
@@ -436,8 +496,15 @@ pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], bo
 pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 
 pub fn Picture.add(mut p: Picture, thing: Thing) { p.things.push(thing) }
+
+/// The nearest 64 patches in view, in picture order for a tie.
+pub fn Picture.warp(mut p: Picture, warp: Warp) { p.warps.push(warp) }
 /// A figure, as it is between the last two steps. Its file has to be in the game's `figures`.
 pub fn Picture.actor(mut p: Picture, a: Actor) { p.actors.push(a.clone()) }
+/// Show the carried figure. Draw the carrier with actor if it too should be seen.
+pub fn Picture.actor_on(mut p: Picture, by: Actor, joint: str, carried: Actor, at: Vec3, turn: Turn) {
+    p.actors_on.push(ActorOn { by: by.clone(), joint: joint.clone(), carried: carried.clone(), at, turn })
+}
 /// Something in a figure's hand: `p.held(g.fox, "hand.R", kit.Thing { shape: .Model(0), at: kit.vec3(0.0, -0.1, 0.0) })`. Its `at` is in metres from
 /// the joint, its size its own, whatever units the figure's file has. It shows only once the figure's file is there.
 /// It turns as the hand does: for a sword or a hat. A lantern or a bucket hangs: `p.hangs`.
@@ -465,17 +532,37 @@ pub fn Picture.tether(mut p: Picture, from: End, to: End, width: f32, color: Col
 pub fn Line.sprite(l: Line, from: Vec3, to: Vec3) -> Sprite { Sprite { look: .Spark, at: to, tail: from, size: l.width, color: l.color, bright: l.bright, fade: l.fade } }
 /// Draw one of the four nearest visible screens.
 pub fn Picture.screen(mut p: Picture, s: Screen) { p.screens.push(s) }
+/// Draw one of the two nearest visible mirrors.
+pub fn Picture.mirror(mut p: Picture, s: WallMirror) { p.mirrors.push(s) }
 
 /// The 64 nearest, drawn from far to near after the sea and before glass.
 pub fn Picture.pool(mut p: Picture, pool: Pool) { p.pools.push(pool) }
 /// A depth-tested text surface in 3D space: `p.sign(kit.Sign { at, wide: 0.6, high: 0.2, text: "101.3 kPa" })`.
 pub fn Picture.sign(mut p: Picture, s: Sign) { p.signs.push(s.clone()) }
+/// A sign that turns with the joint, like a thing in the hand.
+pub fn Picture.sign_on(mut p: Picture, by: Actor, joint: str, sign: Sign) {
+    p.signs_on.push(SignOn { by: by.clone(), joint: joint.clone(), sign: sign.clone() })
+}
 /// Up to 2048 marks, drawn in the order given.
 pub fn Picture.decal(mut p: Picture, d: Decal) { p.decals.push(d) }
 /// An invisible collision solid to visualize in `orc see --debug solids` and `--inspect`. Ignored in normal rendering.
 pub fn Picture.debug_solid(mut p: Picture, s: Solid) { p.debug_solids.push(s) }
 /// Several invisible collision solids to visualize in `orc see --debug solids` and `--inspect`.
 pub fn Picture.debug_solids(mut p: Picture, list: [Solid]) { for s in list { p.debug_solids.push(s) } }
+
+/// A ray to look at in `orc see --debug rays` and `--inspect`. How far it was to go, and what it met. Ignored in normal rendering.
+@derive(Copy, Eq, Show)
+pub struct DebugRay {
+    pub ray: Ray
+    pub most: f32
+    pub hit: Option<Hit> = .None
+}
+
+/// A ray to look at in `orc see --debug rays` and `--inspect`: how far it was to go, and what it met. Ignored in normal rendering.
+/// `draw` never casts the ray again: one wants to see what the game decided by.
+pub fn Picture.debug_ray(mut p: Picture, ray: Ray, most: f32, hit: Option<Hit> = .None) {
+    p.debug_rays.push(DebugRay { ray, most, hit })
+}
 
 /// Words over a place in the world, on a dark ground that fits, never covering each other:
 /// `p.label(chest.plus(kit.UP), 3.0, kit.rgb(0xE8C87A), "Old Mask")`.
@@ -503,12 +590,13 @@ pub fn Picture.place_labels(mut p: Picture, aspect: f32) {
 }
 
 /// The stage calls this once it knows the window shape. Leave it to the stage when drawing a game.
-/// Place labels first, then bars, so a bar never covers a name.
+/// Place labels first, then bars, so a bar never covers a name, then arrows at the edge.
 pub fn Picture.place_world_hud(mut p: Picture, aspect: f32) {
-    if p.labels.is_empty() && p.bars.is_empty() { return }
+    if p.labels.is_empty() && p.bars.is_empty() && p.arrows.is_empty() { return }
     let taken: Vec<(f32, f32, f32, f32)> = []
     if !p.labels.is_empty() { p.place_rows(aspect, false, mut taken) }
     if !p.bars.is_empty() { p.place_rows(aspect, true, mut taken) }
+    if !p.arrows.is_empty() { p.place_arrows(aspect) }
 }
 
 priv fn Picture.place_rows(mut p: Picture, aspect: f32, bars: bool, mut taken: Vec<(f32, f32, f32, f32)>) {
