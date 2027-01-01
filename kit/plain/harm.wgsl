@@ -137,12 +137,18 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, many: bool) -> Coal {
   let eye = (square + 0.25 + 0.5 * any.xy) * vec2f(0.11, 0.19);
   let big = (0.0060 + 0.0105 * any.x) * step(0.74, any.z);
   let to = plain - eye;
-  var away = 1.0;
+  // all of it that is needed further down: how far from its middle, in its own size, and the crack that runs out of it
+  // and its rings: three shares in one number, of 12, 10 and 10 bits
+  var knot = 4095u;
   var uv = plain;
   // three of four squares have none
   if (big > 0.0) {
-    away = length(to * vec2f(1.0, 0.72)) + (misty_flat(plain * 150.0, 15.0) - 0.5) * 0.0060 + (misty_flat(plain * 520.0, 16.0) - 0.5) * 0.0018;
-    uv.x -= to.x * 0.80 * exp(-away * away / (big * big * 7.0));
+    let away = length(to * vec2f(1.0, 0.72)) + (misty_flat(plain * 150.0, 15.0) - 0.5) * 0.0060 + (misty_flat(plain * 520.0, 16.0) - 0.5) * 0.0018;
+    let off = away / big;
+    uv.x -= to.x * 0.80 * exp(-off * off / 7.0);
+    let star = 1.0 - smoothstep(0.02, 0.10, abs(dot(to, vec2f(any.y - 0.5, any.x + 0.2))) / max(length(to), 1e-5));
+    let ring = saturate(rows(away / 0.0011 + 0.7 * any.x, 7.0).x);
+    knot = u32(min(off * 0.5, 1.0) * 4095.0 + 0.5) | (u32(star * 1023.0 + 0.5) << 12u) | (u32(ring * 1023.0 + 0.5) << 22u);
   }
 
   // the years: 3 to 15 mm wide, each a slope with a drop at its end
@@ -192,6 +198,11 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, many: bool) -> Coal {
   // some years end in a deep dark line, others hardly show
   let strong = 0.12 + 0.88 * smoothstep(0.46, 0.68, misty_flat(vec2f(year * 1.7 + own * 19.0, uv.y * 15.0 + own * 3.0), 23.0));
   let groove = smoothstep(0.66, 0.90, slope) * (1.0 - smoothstep(0.97, 1.0, slope)) * strong;
+  // what is known by now is added up here: fewer numbers to keep while the fine things are read
+  // what lies beside a hot crack is hot too
+  let warm = (1.0 - smoothstep(0.0, 0.0055, d)) * lasts * 0.42;
+  let steps = (0.55 + 0.45 * saturate(slope * 1.3)) * (1.0 - 0.8 * smoothstep(0.62, 0.90, slope) * strong) * (1.0 - 0.7 * round_ * round_);
+  let lies = -0.0026 * round_ * round_ + 0.0015 * strong * (slope * (1.0 - smoothstep(0.70, 0.94, slope)) - 0.4) + (block.x - 0.5) * 0.0016 + (block.x - 0.5) * 0.16 * (uv.x - floor(uv.x / 0.024) * 0.024) + (block.y - 0.5) * 0.14 * (uv.y - floor(uv.y / 0.032) * 0.032);
   // the mean of ticks and lines, for where they are too fine to see
   var tick = select(0.0, 0.08, many);
   var line_ = select(0.0, 0.09, many);
@@ -216,29 +227,28 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, many: bool) -> Coal {
     crumb = mix(crumb, grit(vec2f(uv.x * 820.0 + uv.y * 310.0, uv.y * 560.0 - uv.x * 240.0), 9.0) * 0.6 + grit(uv * vec2f(1900.0, 1500.0), 12.0) * 0.4, dust);
   }
   var c: Coal;
+  let off = f32(knot & 4095u) / 2047.5;
   // cracks go round a knot, and only a thin one runs from its middle outwards
-  if (big > 0.0) {
-    let hardly = falls(big * 0.9, big * 1.25, away);
+  if (off < 1.25) {
+    let hardly = falls(0.9, 1.25, off);
     crack *= 1.0 - 0.9 * hardly;
-    let star = abs(dot(to, vec2f(any.y - 0.5, any.x + 0.2))) / max(length(to), 1e-5);
-    crack = max(crack, (1.0 - smoothstep(0.02, 0.10, star)) * hardly * 0.8);
+    crack = max(crack, f32((knot >> 12u) & 1023u) / 1023.0 * hardly * 0.8);
   }
   c.crack = crack;
-  // what lies beside a hot crack is hot too
-  c.heat = max(crack, (1.0 - smoothstep(0.0, 0.0055, d)) * lasts * 0.42);
+  c.heat = max(crack, warm);
   c.groove = max(groove, line_);
   c.tick = tick;
   c.own = block.z;
-  c.top = (0.55 + 0.45 * saturate(slope * 1.3)) * (1.0 - 0.8 * smoothstep(0.62, 0.90, slope) * strong) * (0.10 + 1.05 * smoothstep(0.30, 0.64, crumb * 0.55 + fibre * 0.45)) * (1.0 - 0.7 * round_ * round_);
-  c.high = -0.0060 * crack - 0.0026 * round_ * round_ + 0.0015 * strong * (slope * (1.0 - smoothstep(0.70, 0.94, slope)) - 0.4) - 0.0005 * tick + 0.00055 * (fibre - 0.5) + 0.00080 * (crumb - 0.5) - 0.0011 * line_ + (block.x - 0.5) * 0.0016 + (block.x - 0.5) * 0.16 * (uv.x - floor(uv.x / 0.024) * 0.024) + (block.y - 0.5) * 0.14 * (uv.y - floor(uv.y / 0.032) * 0.032);
+  c.top = steps * (0.10 + 1.05 * smoothstep(0.30, 0.64, crumb * 0.55 + fibre * 0.45));
+  c.high = lies - 0.0060 * crack - 0.0005 * tick + 0.00055 * (fibre - 0.5) + 0.00080 * (crumb - 0.5) - 0.0011 * line_;
   // its own years go round it, and a gap where it has come loose from the wood
-  if (big > 0.0) {
-    c.knot = falls(big * 0.86, big, away);
-    c.ring = (1.0 - falls(big * 0.55, big * 0.92, away)) * c.knot;
-    let round_it = rows(away / 0.0011 + 0.7 * any.x, 7.0);
-    let loose = (1.0 - falls(big * 0.93, big, away)) * falls(big * 1.06, big * 1.16, away);
-    c.groove = max(mix(c.groove, (1.0 - smoothstep(0.10, 0.34, round_it.x)) * 0.8, c.knot), loose);
-    c.high = mix(c.high, 0.0010 * (crumb - 0.5) - 0.0009 * (1.0 - smoothstep(0.08, 0.36, round_it.x)) - 0.004 * crack, c.knot) - 0.0030 * loose;
+  if (off < 1.25) {
+    c.knot = falls(0.86, 1.0, off);
+    c.ring = (1.0 - falls(0.55, 0.92, off)) * c.knot;
+    let ring = f32(knot >> 22u) / 1023.0;
+    let loose = (1.0 - falls(0.93, 1.0, off)) * falls(1.06, 1.16, off);
+    c.groove = max(mix(c.groove, (1.0 - smoothstep(0.10, 0.34, ring)) * 0.8, c.knot), loose);
+    c.high = mix(c.high, 0.0010 * (crumb - 0.5) - 0.0009 * (1.0 - smoothstep(0.08, 0.36, ring)) - 0.004 * crack, c.knot) - 0.0030 * loose;
   }
   return c;
 }
@@ -295,8 +305,9 @@ fn feathers(q: vec2f, seed: f32) -> vec2f {
   return best;
 }
 
-// `row`: which of the harms. A small card works on fewer points side by side when this shader holds more than 128 numbers at once, and it once
-// held 129: so leave nothing lying about from the fire to the frost. And what has to wait for a reading before it can read costs the most.
+// `row`: which of the harms. A small card works on ten groups of points side by side while this shader holds at most 96 numbers at once, on
+// eight up to 128, and then fire costs a seventh more; it holds 93. So leave nothing lying about from one part to the next: what the frost
+// reads comes before the fire, what glows before the layers. And what has to wait for a reading before it can read costs the most.
 // `here`: metres in its own axes. `side`: its own normal. `up`: where the world's up is in its axes. `facing`: how much that side looks at
 // the camera. `long`: along which axis its grain runs. `closed`: how closed in the place is already. `bend`: how
 // fast the softened normal turns, and that one is `even_n`. The rest as in `made_of`.
@@ -326,6 +337,59 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
   if (many && near > 0.0) { // turned out of the axes, or one would see its cells as squares
     small = mix(0.5, misty(vec3f(at.x * 0.80 + at.y * 0.52 - at.z * 0.30, at.y * 0.81 - at.x * 0.55 + at.z * 0.20, at.z * 0.90 + at.x * 0.24 + at.y * 0.35) * 118.0), near); }
   let ragged = wide * 0.55 + mid * 0.30 + small * 0.15 - 0.5;
+
+  // for the frost, and before the fire: behind it, all that this needs would have to be kept so long
+  let cold = much.w;
+  var ice_a = 0u;
+  var ice_b = 0u;
+  var grown = 0.0;
+  if (cold > 0.0) {
+    // How much of an edge it is. The softened normal leans away from the triangle's own towards each edge, evenly over all triangles of a flat
+    // side; and where it turns within millimetres it is one in any case
+    let own_side = cross(across, down);
+    let own_size = dot(own_side, own_side);
+    var leans = 0.0;
+    // seen from its very edge a triangle has no side to tell
+    if (own_size > 1e-24) { leans = 1.0 - min(abs(dot(own_side, even_n)) * inverseSqrt(own_size), 1.0); }
+    let at_edge = max(smoothstep(110.0, 230.0, bend), 0.85 * smoothstep(0.022, 0.16, leans));
+    // single crystals only where one can see them; from further off they are one soft white
+    let dot_ = (1.0 - near) / 40.0;
+    let sharp = 1.0 - smoothstep(0.00045, 0.0011, dot_);
+    let dust = mix(0.5, misty(at * 460.0) * 0.6 + misty(at.zxy * 1100.0) * 0.4, sharp);
+    var stars = 0.0;
+    if (sharp > 0.0) {
+      let a_ = abs(side);
+      let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + number * 0.37 + vec2f(mid, small) * 0.003;
+      stars = feathers(lies * 85.0, 3.0).x * sharp;
+      if (many) { stars = max(stars, feathers(lies * 210.0 + 7.0, 5.0).x * sharp * 0.8); }
+    }
+    var ridges = 0.0;
+    if (is_wood) { ridges = misty_flat(vec2f(uv.x * 230.0, uv.y * 8.0), 99.0) - 0.5; }
+    let glint = step(0.945, luck(floor(at * 900.0)));
+    // it gathers where the air gets at a thing from more than one side: on edges, tips and whatever looks up, first on iron, last in the gaps
+    let edge = at_edge * (0.12 + 1.10 * smoothstep(0.43, 0.62, wide * 0.40 + mid * 0.38 + small * 0.22)) * (0.62 + 0.38 * smoothstep(-0.6, 0.5, dot(side, up))) * select(1.0, 0.25 + 0.95 * smoothstep(0.46, 0.60, small * 0.6 + mid * 0.4), is_wood);
+    let c = cold * 1.30 - 0.72 + 0.80 * edge + 0.50 * max(dot(side, up), 0.0) + select(select(0.0, 0.05, is_tusk), 0.06, is_metal) - 0.35 * closed + 0.30 * ridges - 0.85 * ragged
+      // it does not come everywhere at once: from places here and there it spreads, over cold iron before wood
+      + (1.0 - cold) * (2.5 * (wide - 0.5) + 0.7 * (small - 0.5) + select(0.0, 0.26, is_metal));
+    // while it still grows it comes grain by grain, thin at first; an edge without grain would look like paint that flakes
+    let grows = c + (1.0 - cold) * 1.3 * (dust - 0.5);
+    let begun = smoothstep(-0.25, 0.12 + 0.23 * cold, grows) * smoothstep(0.0, 0.06, cold);
+    let rime = smoothstep(0.06, 0.62 + 0.22 * cold, grows);
+    let crystals = saturate(stars) * smoothstep(0.05, 0.55, rime);
+    // seen along the surface one looks through many of them, and they close to a white rim
+    let hem = pow(1.0 - saturate(facing), 3.0) * smoothstep(0.02, 0.45, rime);
+    // black iron stays black between patches that are white: a thin even film on it would look like zinc, so there it is all or nothing
+    let patch_ = smoothstep(0.42, 0.60, wide * 0.35 + mid * 0.40 + dust * 0.25 + 0.45 * min(rime, 0.36) - select(0.05, 0.155, is_metal) + 0.25 * edge);
+    let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * (0.22 + 0.70 * dust) + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
+    let spark = glint * smoothstep(0.10, 0.45, rime) * sharp;
+    // eleven numbers are kept as three, or the rain and the fire would have to hold them all
+    let film = begun * select(select(0.45, 0.90, is_hide), 0.85 * patch_, is_metal);
+    let white = rime * 0.7 + 0.5 * (dust - 0.3) + crystals * 0.6 + hem;
+    ice_a = pack4x8unorm(vec4f(film, begun, white, crystals));
+    ice_b = pack2x16unorm(vec2f(covers, covers * select(0.94, 0.66 + 0.40 * smoothstep(0.35, 0.60, dust), is_metal)));
+    // above 1: a spark
+    grown = near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007) + 2.0 * spark;
+  }
 
   // --- fire
   let burnt = much.x;
@@ -359,12 +423,10 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
       }
       let toast = smoothstep(-0.55, 0.12, b);
       let coal = smoothstep(0.30, 0.62, b);
-      let ashen = smoothstep(0.75, 1.55, b);
-      let roast = smoothstep(-0.12, 0.24, b);
-      let black = smoothstep(0.14, 0.40, b);
-      o.tint *= mix(vec3f(1.0), select(vec3f(0.74, 0.50, 0.30), vec3f(0.86, 0.60, 0.34), is_tusk), toast);
-      lay(&o, vec3f(0.052, 0.0215, 0.0085) * (0.5 + 1.0 * mid), select(0.46, 0.24, is_tusk), 0.0, roast * 0.90);
-      lay(&o, vec3f(0.0075, 0.0065, 0.0060), select(0.88, 0.55, is_tusk), 0.0, max(black * 0.96, soot * select(0.20, 0.14, is_tusk) * (0.4 + 1.2 * mid)));
+      // Only wood goes on glowing. It does so in beds, where much has burnt and one piece warms the other: hottest deep in the cracks in
+      // the middle of a bed, crimson at its rim, and out everywhere else. Here already: one number to keep instead of a place
+      var bed = 0.0;
+      if (hot > 0.0 && is_wood && coal > 0.0) { bed = smoothstep(0.50, 0.84, misty(here * 5.5 + 41.0 + number) * 0.70 + misty(here.zxy * 15.0 + 5.0) * 0.30 + 0.10 * b + 0.20 * hot - 0.16); }
       var gap = 0.0;
       var heat = 0.0;
       var dips = 0.0;
@@ -413,18 +475,10 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
         face = mix(vec3f(0.013, 0.011, 0.010), vec3f(0.46, 0.44, 0.40), smoothstep(0.62, 1.05, b + 0.9 * (wide - 0.5) + 0.4 * (mid - 0.5)));
         face_rough = mix(0.42, 0.94, smoothstep(0.62, 1.0, b));
       }
-      lay(&o, face, face_rough, 0.0, coal);
-      // ash stays where it is rough and where an edge has burnt through; wind and falling take it off the rest
-      let flakes = smoothstep(0.42, 0.66, small * 0.55 + mid * 0.45 + 0.16 * edge);
-      let ash = (ashen * (0.06 + 0.94 * flakes * flakes) * 0.42 * smoothstep(0.40, 0.66, wide) + coal * edge * flakes * 0.12 + coal * smoothstep(0.25, 0.75, dot(side, up)) * (0.35 + 0.5 * flakes)) * (1.0 - gap) * select(0.45, 1.0, is_wood) * (1.0 - 0.88 * smoothstep(0.15, 0.60, much.z));
-      lay(&o, vec3f(0.36, 0.325, 0.285) * (0.70 + 0.5 * small), 0.93, 0.0, ash);
-      lay(&o, vec3f(0.004), 0.95, 0.0, gap * coal * 0.92);
-      o.open *= mix(1.0, 0.07, gap * coal) * (1.0 - 0.22 * edge * coal);
+      // what glows, and the ash on it. All this before the first layer, or all of `o` would have to be kept while it is worked out
+      var t = 0.0;
+      var flaky = 0.0;
       if (hot > 0.0 && is_wood && coal > 0.0) {
-        // Only wood goes on glowing. It does so in beds, where much has burnt and one piece warms the other: hottest deep in the cracks in
-        // the middle of a bed, crimson at its rim, and out everywhere else
-        let bed = smoothstep(0.50, 0.84, misty(here * 5.5 + 41.0 + number) * 0.70 + misty(here.zxy * 15.0 + 5.0) * 0.30 + 0.10 * b + 0.20 * hot - 0.16);
-        var t = 0.0;
         if (bed > 0.0) {
           // what lies deep keeps its heat, and it breathes
           let breath = 0.50 + 0.50 * misty(at * 13.0 + vec3f(0.0, -time * 0.22, time * 0.31));
@@ -436,7 +490,7 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
           let block_ = 0.45 + 0.75 * own;
           let through = coal * (0.30 + 0.34 * bed) * block_ * (0.42 + 0.70 * dips) * (1.0 - 0.86 * ashy);
           t = hot * (0.74 + 0.26 * breath) * bed * max(through, deep * (0.30 + 0.70 * bed) * uneven);
-          lay(&o, vec3f(0.36, 0.34, 0.32) * (0.45 + 0.8 * small), 0.95, 0.0, ashy * smoothstep(0.08, 0.45, bed) * coal * 0.80);
+          flaky = ashy * smoothstep(0.08, 0.45, bed) * coal * 0.80;
         }
         // and at the edge of the fire single fibres glow, on what is black already
         if (abs(b - 0.56) < 0.20) {
@@ -445,8 +499,23 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
           let line_ = exp(-rim * rim) * smoothstep(0.42, 0.62, wide) * smoothstep(0.42, 0.72, strand) * 0.62 * coal * coal * (0.25 + 0.75 * max(dips, gap));
           t = max(t, hot * line_);
         }
-        if (t > 0.0) { o.glow += ember(saturate(t)); }
       }
+      // toasted, roasted, black with soot, and then coal
+      let ashen = smoothstep(0.75, 1.55, b);
+      let roast = smoothstep(-0.12, 0.24, b);
+      let black = smoothstep(0.14, 0.40, b);
+      o.tint *= mix(vec3f(1.0), select(vec3f(0.74, 0.50, 0.30), vec3f(0.86, 0.60, 0.34), is_tusk), toast);
+      lay(&o, vec3f(0.052, 0.0215, 0.0085) * (0.5 + 1.0 * mid), select(0.46, 0.24, is_tusk), 0.0, roast * 0.90);
+      lay(&o, vec3f(0.0075, 0.0065, 0.0060), select(0.88, 0.55, is_tusk), 0.0, max(black * 0.96, soot * select(0.20, 0.14, is_tusk) * (0.4 + 1.2 * mid)));
+      lay(&o, face, face_rough, 0.0, coal);
+      // ash stays where it is rough and where an edge has burnt through; wind and falling take it off the rest
+      let flakes = smoothstep(0.42, 0.66, small * 0.55 + mid * 0.45 + 0.16 * edge);
+      let ash = (ashen * (0.06 + 0.94 * flakes * flakes) * 0.42 * smoothstep(0.40, 0.66, wide) + coal * edge * flakes * 0.12 + coal * smoothstep(0.25, 0.75, dot(side, up)) * (0.35 + 0.5 * flakes)) * (1.0 - gap) * select(0.45, 1.0, is_wood) * (1.0 - 0.88 * smoothstep(0.15, 0.60, much.z));
+      lay(&o, vec3f(0.36, 0.325, 0.285) * (0.70 + 0.5 * small), 0.93, 0.0, ash);
+      lay(&o, vec3f(0.004), 0.95, 0.0, gap * coal * 0.92);
+      o.open *= mix(1.0, 0.07, gap * coal) * (1.0 - 0.22 * edge * coal);
+      if (flaky > 0.0) { lay(&o, vec3f(0.36, 0.34, 0.32) * (0.45 + 0.8 * small), 0.95, 0.0, flaky); }
+      if (t > 0.0) { o.glow += ember(saturate(t)); }
     } else {
       // what can't burn only gets black, thickest in its hollows and where the flames went
       let hollow = saturate(closed * 1.3 - 0.25);
@@ -533,57 +602,22 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
   }
 
   // --- frost
-  let cold = much.w;
   if (cold > 0.0) {
-    // How much of an edge it is. The softened normal leans away from the triangle's own towards each edge, evenly over all triangles of a flat
-    // side; and where it turns within millimetres it is one in any case
-    let own_side = cross(across, down);
-    let own_size = dot(own_side, own_side);
-    var leans = 0.0;
-    // seen from its very edge a triangle has no side to tell
-    if (own_size > 1e-24) { leans = 1.0 - min(abs(dot(own_side, even_n)) * inverseSqrt(own_size), 1.0); }
-    let at_edge = max(smoothstep(110.0, 230.0, bend), 0.85 * smoothstep(0.022, 0.16, leans));
-    // it gathers where the air gets at a thing from more than one side: on edges, tips and whatever looks up, first on iron, last in the gaps
-    let edge = at_edge * (0.12 + 1.10 * smoothstep(0.43, 0.62, wide * 0.40 + mid * 0.38 + small * 0.22)) * (0.62 + 0.38 * smoothstep(-0.6, 0.5, dot(side, up))) * select(1.0, 0.25 + 0.95 * smoothstep(0.46, 0.60, small * 0.6 + mid * 0.4), is_wood);
-    let ridges = select(0.0, misty_flat(vec2f(uv.x * 230.0, uv.y * 8.0), 99.0) - 0.5, is_wood);
-    let c = cold * 1.30 - 0.72 + 0.80 * edge + 0.50 * max(dot(side, up), 0.0) + select(select(0.0, 0.05, is_tusk), 0.06, is_metal) - 0.35 * closed + 0.30 * ridges - 0.85 * ragged
-      // it does not come everywhere at once: from places here and there it spreads, over cold iron before wood
-      + (1.0 - cold) * (2.5 * (wide - 0.5) + 0.7 * (small - 0.5) + select(0.0, 0.26, is_metal));
-    // single crystals only where one can see them; from further off they are one soft white
-    let dot_ = (1.0 - near) / 40.0;
-    let sharp = 1.0 - smoothstep(0.00045, 0.0011, dot_);
-    let dust = mix(0.5, misty(at * 460.0) * 0.6 + misty(at.zxy * 1100.0) * 0.4, sharp);
-    // while it still grows it comes grain by grain, thin at first; an edge without grain would look like paint that flakes
-    let grows = c + (1.0 - cold) * 1.3 * (dust - 0.5);
-    let begun = smoothstep(-0.25, 0.12 + 0.23 * cold, grows) * smoothstep(0.0, 0.06, cold);
-    let rime = smoothstep(0.06, 0.62 + 0.22 * cold, grows);
-    var one = vec2f(0.0);
-    var two = vec2f(0.0);
-    if (sharp > 0.0) {
-      let a_ = abs(side);
-      let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + number * 0.37 + vec2f(mid, small) * 0.003;
-      one = feathers(lies * 85.0, 3.0) * sharp;
-      if (many) { two = feathers(lies * 210.0 + 7.0, 5.0) * sharp; }
-    }
-    let crystals = saturate(max(one.x, two.x * 0.8)) * smoothstep(0.05, 0.55, rime);
-    // seen along the surface one looks through many of them, and they close to a white rim
-    let hem = pow(1.0 - saturate(facing), 3.0) * smoothstep(0.02, 0.45, rime);
-    // black iron stays black between patches that are white: a thin even film on it would look like zinc, so there it is all or nothing
-    let patch_ = smoothstep(0.42, 0.60, wide * 0.35 + mid * 0.40 + dust * 0.25 + 0.45 * min(rime, 0.36) - select(0.05, 0.155, is_metal) + 0.25 * edge);
-    let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * (0.22 + 0.70 * dust) + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
-    o.rough = mix(o.rough, vec2f(0.0, select(select(0.34, 0.92, is_hide), 0.62, is_metal)), begun * select(select(0.45, 0.90, is_hide), 0.85 * patch_, is_metal));
-    o.tint *= mix(vec3f(1.0), vec3f(0.80, 0.87, 0.95), begun * 0.7);
-    lay(&o, mix(vec3f(0.56, 0.67, 0.78), vec3f(0.92, 0.95, 0.98), saturate(rime * 0.7 + 0.5 * (dust - 0.3) + crystals * 0.6 + hem)), mix(0.68, 0.40, crystals), 0.0, covers * select(0.94, 0.66 + 0.40 * smoothstep(0.35, 0.60, dust), is_metal));
-    o.glow *= 1.0 - covers;
-    o.high += near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007);
+    let ice = unpack4x8unorm(ice_a);
+    let covers = unpack2x16unorm(ice_b);
+    let spark = step(1.0, grown);
+    o.rough = mix(o.rough, vec2f(0.0, select(select(0.34, 0.92, is_hide), 0.62, is_metal)), ice.x);
+    o.tint *= mix(vec3f(1.0), vec3f(0.80, 0.87, 0.95), ice.y * 0.7);
+    lay(&o, mix(vec3f(0.56, 0.67, 0.78), vec3f(0.92, 0.95, 0.98), ice.z), mix(0.68, 0.40, ice.w), 0.0, covers.y);
+    o.glow *= 1.0 - covers.x;
+    o.high += grown - 2.0 * spark;
     // here and there a side of ice throws the light straight back
-    let spark = step(0.945, luck(floor(at * 900.0))) * smoothstep(0.10, 0.45, rime) * sharp;
     o.rough = mix(o.rough, vec2f(0.0, 0.06), spark);
     o.color += vec3f(0.55, 0.62, 0.70) * spark * 1.7;
     // small cracks are filled and bridged by it
-    o.high *= 1.0 - 0.45 * covers;
-    o.soft = covers * 0.85;
-    o.open = mix(o.open, 1.0, covers * 0.6);
+    o.high *= 1.0 - 0.45 * covers.x;
+    o.soft = covers.x * 0.85;
+    o.open = mix(o.open, 1.0, covers.x * 0.6);
   }
   return o;
 }
