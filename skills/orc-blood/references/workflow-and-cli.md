@@ -97,7 +97,7 @@ Applies movements written with `impl carve.Moves` in `models/NAME.blood` (`joint
 
 ### `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png] [--json]`
 Measures a `.glb` model or skeleton figure (metres, facing, triangles, holes, normals, textures) and renders an 8-view + 4-silhouette sheet into `.orc/see/`. For figures, also prints clip names, joints, foot speed (`pace`), `stay` / `stay_between` timestamps, footstep times, a 12-frame clip sheet, and movement `LOOK` hints (foot or hand that slides or slips, foot that hangs or goes into the ground, skin stretched, squeezed, folded or too coarse, jump or jolt where a round begins anew).
-- `orc model --measure FILE1.glb FILE2.glb --json`: fast geometry-only check (no render, no skeleton files).
+- `orc model --measure FILE1.glb FILE2.glb [--max-triangles N] --json`: fast geometry-only check (no render, no skeleton files). `--max-triangles N` fails a file with more triangles than N (exactly N passes). A file with bones is not compared. `--json` has `maxTriangles` when the option is given.
 
 ### `orc open [--no-browser | --window]`
 Serves the game in the built-in WebGPU browser runner and rebuilds live on file save (`Ctrl+C` stops it). Do not run `orc open` yourself and leave it hanging — give the exact `orc open /full/path/to/game` line as the last line of your answer to the user.
