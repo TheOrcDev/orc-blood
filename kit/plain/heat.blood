@@ -42,6 +42,22 @@ fn Painter.has_heat(mut p: Painter) {
 fn Painter.warmed(p: Painter, code: str) -> str {
     if p.heat_changes.is_empty() { return code.clone() }
     let out = with_last_row(code)
-    for (at, new) in p.heat_changes { out = out.replace(at, new) }
+    for (at, new) in p.heat_changes { out = swapped(out, at, new) }
+    out
+}
+/// `replace` for texts that are known only while the game runs. That one is 32 KB of program, and every game comes by here.
+priv fn swapped(code: str, at: str, new: str) -> str {
+    let out = ""
+    let (done, k) = (0u64, 0u64)
+    while k + at.len() <= code.len() {
+        let same = 0u64
+        while same < at.len() && code.byte(k + same) == at.byte(same) { same += 1 }
+        if same < at.len() { k += 1 ; continue }
+        out.push(code[done..k])
+        out.push(new)
+        k += same
+        done = k
+    }
+    out.push(code[done..code.len()])
     out
 }
