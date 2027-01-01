@@ -24,7 +24,7 @@ orc upgrade --back
   assets/ and plays/ stay as they are.`;
 
 const NEXT = '.orc/upgrade';
-/** The SHA-256 of every package.lock that an engine brought so far: up to 0.2.2, up to 0.11.1, and since 0.12.0. A game may have no record of what was put
+/** The SHA-256 of every package.lock that an engine brought so far: with Blood 0.0.23, 0.0.26 and 0.0.29. A game may have no record of what was put
  *  beside engine/, but one of these is nobody's own work. A new Blood brings a new one: put its sum here. */
 export const LOCKS = ['f3fbf032083f2a07e1d547f1e578ae06f01441ca5f38c55ba041af9d123b96fa', '12048d96bff8b26089543dc35a12a984bc25d7b06b41ee29e1f641e5231cd599', '6c26bdaf0193ff88cfa235dfae9a529b5028999e52bfc634cba1d21cb352c3a1'];
 /** All that an upgrade ever changes outside of engine/ (textsFor and workspace.blood). */
