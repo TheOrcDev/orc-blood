@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Pool` keeps places for things that come and go, so an old number is known to be old. `kit.pool(16)` then `p.take()` is a place and which life; `p.has(id)` is false after it was given back, also when that place has a new tenant.
 - `Picture.arrow_to` puts a small arrow at the edge of the picture towards a place that isn't in it. Behind the camera it still points the right way. Nothing shows while the place itself is in the picture.
 - `p.debug_ray(shot, most, hit)` and `orc see --debug rays`: a game hands its rays over for looking. A picture shows each as a line, with the place it met and the direction of the surface there. The player never sees any of it.
 - `kit.Damp` comes after a number softly and stops without swinging past. `kit.damp(0.0)` then `d.step(goal, 0.3)`. From rest it has gone nine tenths of the way after that many seconds. A yaw: `d.step(d.value + kit.turn_between(d.value, want), 0.3)`.
