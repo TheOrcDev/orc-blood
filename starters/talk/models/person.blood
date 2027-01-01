@@ -159,9 +159,9 @@ impl carve.Shape for Person {
                     carve.Key { at: 2.65, does: [.Put("arm.R", (-0.39, 1.09, 0.25)), .Put("arm.L", (0.40, 1.10, 0.24)), .Turn("head", 0.0, 4.0, 0.0)] },
                     carve.Key { at: 3.60, does: [.Stand] },
                 ]),
-                // a hand goes up to the chin of the veil, and she looks over to the hives
+                // a hand comes up before her, and she looks over to the hives
                 .Act("Think", 3.2, [
-                    carve.Key { at: 0.75, does: [.Put("arm.R", (-0.12, 1.25, 0.29)), .Elbow("arm.R", (-0.7, -1.0, 0.0)), .Turn("head", 7.0, -24.0, 0.0), .Turn("chest", 3.0, -8.0, 0.0)] },
+                    carve.Key { at: 0.75, does: [.Put("arm.R", (-0.19, 1.15, 0.30)), .Turn("head", 7.0, -24.0, 0.0), .Turn("chest", 3.0, -8.0, 0.0)] },
                     carve.Key { at: 2.30, does: [.Turn("head", 3.0, -30.0, 2.0)] },
                     carve.Key { at: 3.20, does: [.Stand] },
                 ]),
