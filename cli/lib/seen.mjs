@@ -21,7 +21,7 @@ const CORNER = CORNER_BYTES / 4, THING = THING_BYTES / 4;
 export const WIDE = 320, HIGH = 180;
 /** So many dots wide is the screen whose leaves are seen. */
 const SCREEN = 1280;
-import { covers, footOf } from './leaves.mjs';
+import { covers } from './leaves.mjs';
 
 /** Keeps the buffers that matter, and what the last picture drew. Hand over every stream, in order. */
 export class Reader {
@@ -114,19 +114,19 @@ export function paint(reader, one, v, put) {
     const top = Math.max(0, Math.ceil(Math.min(y0, y1, y2) - 0.5)), end = Math.min(high - 1, Math.floor(Math.max(y0, y1, y2) - 0.5));
     if (lo > hi || top > end) return;
     const s = 1 / area;
-    let foot;
+    let size = 0;
     if (holes) {
       // what one dot of the real screen covers in its picture, in the middle of this piece
       const w = (w0 + w1 + w2) / 3, u = (on[0] + on[2] + on[4]) / 3 / w, q = (on[1] + on[3] + on[5]) / 3 / w, k = wide / SCREEN / w;
       const along = (i, j, m) => { const d = w0 * i + w1 * j + w2 * m; return [(on[0] * i + on[2] * j + on[4] * m - u * d) * holes.wide * k, (on[1] * i + on[3] * j + on[5] * m - q * d) * holes.high * k]; };
-      foot = footOf(holes, ...along((y1 - y2) * s, (y2 - y0) * s, (y0 - y1) * s), ...along((x2 - x1) * s, (x0 - x2) * s, (x1 - x0) * s));
+      size = Math.log2(Math.max(1, Math.hypot(...along((y1 - y2) * s, (y2 - y0) * s, (y0 - y1) * s)), Math.hypot(...along((x2 - x1) * s, (x0 - x2) * s, (x1 - x0) * s))));
     }
     for (let y = top; y <= end; y++) for (let x = lo; x <= hi; x++) {
       const px = x + 0.5, py = y + 0.5;
       const b0 = ((x1 - px) * (y2 - py) - (x2 - px) * (y1 - py)) * s, b1 = ((x2 - px) * (y0 - py) - (x0 - px) * (y2 - py)) * s, b2 = 1 - b0 - b1;
       if (b0 < 0 || b1 < 0 || b2 < 0) continue;
       const w = b0 * w0 + b1 * w1 + b2 * w2;
-      if (holes && !covers(holes, (b0 * on[0] + b1 * on[2] + b2 * on[4]) / w, (b0 * on[1] + b1 * on[3] + b2 * on[5]) / w, foot, card, one.year)) continue;
+      if (holes && !covers(holes, (b0 * on[0] + b1 * on[2] + b2 * on[4]) / w, (b0 * on[1] + b1 * on[3] + b2 * on[5]) / w, size, card, one.year)) continue;
       put(y * wide + x, w);
     }
   };

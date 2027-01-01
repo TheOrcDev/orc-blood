@@ -16,20 +16,6 @@ function sizesOf({ wide, high, dots }, channel) {
   }
   return all;
 }
-/** How often at most the card looks along a slanted surface, instead of taking a coarser size: REPEAT in kit/plain/plain.blood, above low. */
-export const SHARP = 8;
-/** What one dot of the screen covers in the picture, whose dots it crosses by (ax, ay) from left to right and by (bx, by) from top to bottom. */
-export function footOf(h, ax, ay, bx, by) {
-  const a = Math.hypot(ax, ay), b = Math.hypot(bx, by), long = Math.max(a, b, 1e-6), taps = clamp(Math.ceil(long / Math.max(Math.min(a, b), 1e-6) - 0.01), 1, long > 1 ? SHARP : 1);
-  return { size: Math.log2(Math.max(long, 1)), sharp: Math.log2(long / taps), taps, du: (a > b ? ax : bx) / h.wide, dv: (a > b ? ay : by) / h.high };
-}
-/** What the card sees there: the mean of its looks along the longer side. `less`: how much sharper a rule asks for it. */
-function seen(sizes, u, v, foot, less = 0) {
-  if (foot.taps === 1) return at(sizes, u, v, foot.sharp - less);
-  let all = 0;
-  for (let i = 0; i < foot.taps; i++) { const t = (i + 0.5) / foot.taps - 0.5; all += at(sizes, u + foot.du * t, v + foot.dv * t, foot.sharp - less); }
-  return all / foot.taps;
-}
 /** What stands at a place of it, in the size nearest to `size`. The picture goes on beyond its rim. */
 const at = (sizes, u, v, size) => { const s = sizes[clamp(Math.round(size), 0, sizes.length - 1)]; return s.of[Math.min(s.high - 1, Math.floor(part(v) * s.high)) * s.wide + Math.min(s.wide - 1, Math.floor(part(u) * s.wide))]; };
 
@@ -61,17 +47,16 @@ const edgeIn = (u, v, size, wide, card) => {
 };
 const hue = (own, card) => 0.5 + 0.5 * Math.sin(own * 5 + card * 61);
 
-/** Whether a cut-out covers a point: `u`, `v` in its picture, `foot` from footOf, `card` the twig's own number, `year` 0.5 in summer. */
-export function covers(h, u, v, foot, card, year) {
-  if (!h.turn) return seen(h.alpha, u, v, foot) >= h.least;
-  const { size } = foot;
+/** Whether a cut-out covers a point: `u`, `v` in its picture, `size` how many times its dots halve to one dot of the screen, `card` the twig's own number, `year` 0.5 in summer. */
+export function covers(h, u, v, size, card, year) {
+  if (!h.turn) return at(h.alpha, u, v, size) >= h.least;
   const shoot = v > 0.501, texels = 2 ** Math.max(size, 0), low = Math.max(size, 0);
   if (shoot && year >= 0.34 + 0.08 * card && year < 0.72 + 0.1 * card) return false;
   const winter = year < 0.2, spring = year >= 0.2 && year < 0.46, edge = 0.5 - (0.5 + (0.06 + 0.88 * edgeIn(u, v, Math.round(low), h.wide, card) - 0.5) * smooth(0.7, 2.2, low));
-  const full = !shoot && seen(h.alpha, u, v, foot, 0.5) + edge >= 0.5;
+  const full = !shoot && at(h.alpha, u, v, size - 0.5) + edge >= 0.5;
   if (!shoot && year >= 0.46 && year < 0.62) return full;
   if (full) {
-    const blue = seen(h.turn, u, v, foot), own0 = Math.min(1, blue * 1.0625), own = part(card * 97) > 0.5 ? 1 - own0 : own0, turn = 0.62 * card + 0.38 * own;
+    const blue = at(h.turn, u, v, size), own0 = Math.min(1, blue * 1.0625), own = part(card * 97) > 0.5 ? 1 - own0 : own0, turn = 0.62 * card + 0.38 * own;
     if (blue <= 0.04) { if (spring ? year > 0.4 + 0.06 * card : !winter && year < 0.72 + 0.1 * card) return true; }
     else if (turn > 0.93 && (!spring || year < 0.23 + 0.11 * turn)) return true;
     // a leaf that grows is there from the middle of its time on
@@ -80,5 +65,5 @@ export function covers(h, u, v, foot, card, year) {
   // what is left is the bare twig, a line
   if (!shoot && part(card * 613.7) >= clamp(1.4 / texels, 0.02, 1)) return false;
   const below = shoot ? v : v + 0.5;
-  return seen(h.alpha, u, below, foot, 0.7) >= clamp(2.3 / texels, 0.04, 0.5) && (shoot || seen(h.turn, u, below, foot) <= 0.04);
+  return at(h.alpha, u, below, size - 0.7) >= clamp(2.3 / texels, 0.04, 0.5) && (shoot || at(h.turn, u, below, size) <= 0.04);
 }

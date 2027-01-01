@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
-import { SHARP, covers, footOf } from '../lib/leaves.mjs';
+import { covers } from '../lib/leaves.mjs';
 import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, boxed, measures, picture, rests } from '../lib/seen.mjs';
 import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
@@ -120,12 +120,7 @@ test('leaves have holes: what is behind them is in sight, as far as the card sho
   assert.ok(open.wall > 0.1 * closed.twig, `the wall has to be in sight through the other half: ${open.wall}`);
   // the same twig in summer and in deep winter: blue says that each point of it is a leaf; below lies the bare one, which has nothing here
   const leaf = { wide: 8, high: 8, of: new Float32Array(64).fill(0.5) }, above = { wide: 8, high: 8, of: Float32Array.from({ length: 64 }, (_, p) => (p < 32 ? 1 : 0)) }, year = { wide: 8, high: 8, alpha: [above], turn: [leaf], least: 0.5 };
-  const flat = footOf(year, 1, 0, 0, 1);
-  assert.ok(covers(year, 0.3, 0.2, flat, 0.5, 0.5) && !covers(year, 0.3, 0.2, flat, 0.5, 0.05) && !covers(year, 0.3, 0.2, flat, 0.5, 0.95), 'leaves are there in summer and gone in winter');
-  // a frond that lies nearly flat is looked at several times along it, or it would be gone in a coarse size of its picture
-  assert.match(fs.readFileSync(path.join(REPO, 'kit/plain/plain.blood'), 'utf8'), new RegExp(`sampler\\(REPEAT, true, true, .None, if level == 0 { 2 } else { ${SHARP} }\\)`), 'the card looks along slanted surfaces in another way: change SHARP in cli/lib/leaves.mjs');
-  const slanted = footOf(year, 8, 0, 0, 1), even = footOf(year, 8, 0, 0, 8);
-  assert.deepEqual([slanted.taps, slanted.sharp, even.taps, even.sharp], [8, 0, 1, 3]);
+  assert.ok(covers(year, 0.3, 0.2, 0, 0.5, 0.5) && !covers(year, 0.3, 0.2, 0, 0.5, 0.05) && !covers(year, 0.3, 0.2, 0, 0.5, 0.95), 'leaves are there in summer and gone in winter');
 });
 
 test('marks, signs and what a monitor shows are named, for they can\'t be read', () => {
