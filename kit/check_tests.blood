@@ -377,6 +377,17 @@ impl Game for Burning {
     fn numbers(g: Self, mut n: Numbers) {}
     fn auto(g: Self) -> Option<Moves> { .None }
 }
+struct Blurring {}
+impl Game for Blurring {
+    fn about() -> About { about("blurring") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Blurring {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) { p.sharp_at = 0.46 }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
 struct Saying {}
 impl Game for Saying {
     fn about() -> About { about("saying") }
@@ -402,11 +413,13 @@ test "a part that the game doesn't say it uses is left out and told, and stays w
     assert p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.filter.is_none()
     assert p.lamps.len() == 1
     assert r.problem().contains("fn cones() -> bool { true }")
-    assert p.sharp_at == 0.0 && r.problem().contains("fn depth_of_field() -> bool { true }")
+    assert p.sharp_at == 0.0
     // the thing stays, as it was made
     assert p.things.len() == 1 && !p.things[0].harm.shows()
     let r = run<Burning>(1, 1)
     assert !r.picture(1.0).things[0].harm.shows() && r.problem().contains("fn harms() -> bool { true }")
+    let r = run<Blurring>(1, 1)
+    assert r.picture(1.0).sharp_at == 0.0 && r.problem().contains("fn depth_of_field() -> bool { true }")
     let r = run<Saying>(1, 1)
     let p = r.picture(1.0)
     assert p.lamps.len() == 1 && p.lamps[0].cone == 0.6
