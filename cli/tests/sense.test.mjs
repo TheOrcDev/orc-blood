@@ -518,6 +518,9 @@ test('no distance is told from a place that was not measured where one stands', 
   await told(passage({ me: false, back: (_, h) => (h.z < -1 ? 1 : 0.1), slow: (n) => (n < 30 ? 1 : 0) }), [0, -4]);
   // the camera stays as far to the side as before when it's pushed nearer, and each way by another length
   await told(passage({ me: false, back: (way) => (way < 0 ? 0.4 - way / 60 : 2), beside: () => -0.6, slow: (n) => (n < 28 ? 1 : 0), glides: 0.93 }), [-1.96, -3.85]);
+  // the camera draws its shoulder in first, each way by another length: only four of nine looks go past who plays in the same way
+  const drawn = (way) => (Math.abs(way) < 50 ? -0.2 - Math.abs(way + 7) ** 1.5 / 1500 : -0.6);
+  await told(passage({ me: false, back: 3.6, beside: drawn, slow: (n) => (n < 28 ? 1 : 0) }), [0, -4]);
   // the game says only for a while where one stands, and that while is over, or has not come
   const s = passage({ me: false, back: (_, h) => (h.z < -0.78 ? 2 : 3.6), slow: (n) => (n < 50 ? 1 : 0), glides: 0.93 }), by = s.me, me = () => (s.g.steps >= 54 && s.g.steps < 104 ? s.real() : undefined);
   s.g.senses = () => ({ me: me(), things: [] }); s.me = () => ({ ...by(), at: me() ?? by().eye });

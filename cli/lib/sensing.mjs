@@ -229,8 +229,9 @@ export function middleOf([a, b, c]) {
 /** In how many directions these looks really go: a view that got to its stop looks the same way again, and that tells nothing new. */
 const directions = (looks) => looks.reduce((l, { way }) => (l.some((w) => Math.abs(wrap(w - way)) < 5) ? l : [...l, way]), []).length;
 /** The same where walls push the camera nearer, each time by another length: it still looks past who plays in the same way, so its lines of sight, turned by one
- *  angle that nobody knows, cross where they stand. Looks in at least six directions must agree within 4 cm. Null when they don't. */
+ *  angle that nobody knows, cross where they stand. Looks in at least six directions must agree within 1.5 cm: where it's true they meet within a few millimetres, and what only chance brings together lies 2 to 4 cm apart. Null when they don't. */
 export function crossing(looks) {
+  const CLOSE = 0.015;
   const lines = (by) => looks.map(({ eye, way }) => { const r = (way + by) * Math.PI / 180; return { way, x: eye[0], z: eye[2], on: [Math.sin(r), -Math.cos(r)], n: [Math.cos(r), Math.sin(r)] }; });
   const fit = (l) => { let a = 0, b = 0, c = 0, p = 0, q = 0; for (const { x, z, n } of l) { const d = n[0] * x + n[1] * z; a += n[0] * n[0]; b += n[0] * n[1]; c += n[1] * n[1]; p += n[0] * d; q += n[1] * d; } const by = a * c - b * b; return by > 0.05 ? [(p * c - q * b) / by, (a * q - b * p) / by] : null; };
   const off = ({ x, z, n }, at) => Math.abs(n[0] * (at[0] - x) + n[1] * (at[1] - z)), ahead = ({ x, z, on }, at) => on[0] * (at[0] - x) + on[1] * (at[1] - z) > -0.05;
@@ -243,13 +244,13 @@ export function crossing(looks) {
       let at = fit([all[i], all[k]]);
       let mine = at && all.filter((l) => off(l, at) < 0.08 + 2 * least(l, at) && ahead(l, at));
       if (!mine || directions(mine) < 6 || !(at = fit(mine))) continue;
-      mine = all.filter((l) => off(l, at) < 0.04 + least(l, at) && ahead(l, at));
+      mine = all.filter((l) => off(l, at) < CLOSE + least(l, at) && ahead(l, at));
       const many = directions(mine);
       if (many >= 6) best = better({ at, by, many, worst: Math.max(...mine.map((l) => off(l, at))) }, best);
     }
     return best;
   };
-  // roughly first, and the best few of these finer and finer. Only the last time 4 cm are 4 cm
+  // roughly first, and the best few of these finer and finer. Only the last time CLOSE is CLOSE
   const rough = [];
   for (let by = -30; by <= 30; by++) { const one = ask(by, 0.6); if (one) rough.push(one); }
   let best = null;
@@ -271,7 +272,7 @@ export function crossing(looks) {
     let one = round([plain[i], plain[j], plain[k]]);
     let mine = one && plain.filter((l) => beside(l, one) < 0.08 && ahead(l, one.at));
     if (!mine || directions(mine) < 6 || !(one = round(mine))) continue;
-    mine = plain.filter((l) => beside(l, one) < 0.04 && ahead(l, one.at));
+    mine = plain.filter((l) => beside(l, one) < CLOSE && ahead(l, one.at));
     const many = directions(mine);
     if (many >= 6) other = better({ at: one.at, many, worst: Math.max(...mine.map((l) => beside(l, one))) }, other);
   }
@@ -572,6 +573,8 @@ export async function act(s, text) {
     // a camera that hardly moves is in the head of who plays, or a wall has pushed it there. After a view that went round them this has to be shown, too
     const round = orbit || looks.some(({ eye }) => Math.hypot(eye[0] - looks[0].eye[0], eye[2] - looks[0].eye[2]) > 0.2);
     if (!found && round) { await from(80, -80, 20, -20, 120, -120); found = crossing(looks); }
+    // some cameras first draw their shoulder in at a wall, and only then come nearer: then fewer of the looks go past who plays in the same way, and it takes more of them
+    if (!found && round) { await from(60, -60, 100, -100, 140, -140); found = crossing(looks); }
     blind = !found && round;
     orbit ||= !!found;
     if (found) ring = { ...found, step: s.g.steps };
