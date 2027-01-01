@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
-import { me, opener, quoted } from '../lib/open.mjs';
+import { me, opener, pageAddress, quoted } from '../lib/open.mjs';
 import { game, narrow } from './kit.mjs';
 import { APART, WINDOWS, interrupt, link } from './windows.mjs';
 import { cannotDraw } from '../web/cannot.js';
@@ -37,6 +37,19 @@ const wordsOf = (page) => page.evaluate(() => (document.querySelector('#loading'
 const comesUp = async (page, told, long = 30000) => assert.ok(await until(async () => !!(await told()), long), `the page didn't come up in ${long / 1000} s. The page says: ${JSON.stringify((await page.locator('body').innerText().catch((e) => e.message)).trim().slice(0, 300))}`);
 /** In the page: a graphics card that takes a second for the first picture. */
 const slowCard = () => { const own = GPUQueue.prototype.onSubmittedWorkDone; let n = 0; GPUQueue.prototype.onSubmittedWorkDone = function done() { return n++ ? own.call(this) : own.call(this).then(() => new Promise((go) => { setTimeout(go, 1000); })); }; };
+
+test('the address joins scene, seed and own-window', () => {
+  assert.equal(pageAddress(4710, {}), 'http://127.0.0.1:4710/');
+  assert.equal(pageAddress(4710, { seed: 0n }), 'http://127.0.0.1:4710/?seed=0');
+  assert.equal(pageAddress(4710, { seed: 42n }), 'http://127.0.0.1:4710/?seed=42');
+  assert.equal(pageAddress(4710, { scene: 'moved', seed: 42n }), 'http://127.0.0.1:4710/?scene=moved&seed=42');
+  assert.equal(pageAddress(4710, { ownWindow: true }), 'http://127.0.0.1:4710/?own-window');
+  assert.equal(pageAddress(4710, { scene: 'moved', ownWindow: true }), 'http://127.0.0.1:4710/?scene=moved&own-window');
+  assert.equal(pageAddress(4710, { seed: 42n, ownWindow: true }), 'http://127.0.0.1:4710/?seed=42&own-window');
+  const bag = new URL(pageAddress(4710, { scene: 'full bag', seed: 42n }));
+  assert.equal(bag.searchParams.get('scene'), 'full bag');
+  assert.equal(bag.searchParams.get('seed'), '42');
+});
 
 test('a window only for a person who sits there', () => {
   const at = { asked: false, tty: true, env: { DISPLAY: ':0' }, platform: 'linux' };
@@ -750,6 +763,130 @@ test('a game that doesn\'t build is not opened', async () => {
     assert.match(old.json.problems[0].what, /version 9/);
     assert.equal((await g.orc('open', '--port', '80', '--json')).code, 2);
   } finally { g.end(); }
+});
+
+/** A game that keeps the seed it was begun with, and writes it in its words. */
+const usesSeed = ({ swap }) => {
+  swap('game/game.blood', '    pub x: f32 = 0.0\n', '    pub seed: u64 = 1\n    pub x: f32 = 0.0\n');
+  swap('game/game.blood', 'pub fn Game.new() -> Game { Game { wants: ["colours.txt"], out: std.bytes.Bytes.new() } }', 'pub fn Game.new(seed: u64) -> Game { Game { seed, wants: ["colours.txt"], out: std.bytes.Bytes.new() } }');
+  swap('game/web.blood', 'pub fn c_new(_seed: u64, _level: u32) -> u64 { std.hot.box_new(Game.new()) }', 'pub fn c_new(seed: u64, _level: u32) -> u64 { std.hot.box_new(Game.new(seed)) }');
+  swap('game/web.blood', 'place ${g.x}', 'place ${g.x} seed ${g.seed}');
+};
+
+test('--seed 0, 42, 007 and the largest give the address and JSON; without it the address is as before', async () => {
+  const g = game();
+  try {
+    const none = await start(g);
+    assert.match(none.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    assert.equal(none.first.seed, undefined);
+    await none.end();
+    for (const [given, want] of [['0', '0'], ['42', '42'], ['007', '7'], ['18446744073709551615', '18446744073709551615']]) {
+      const o = await start(g, '--seed', given);
+      try {
+        const u = new URL(o.url);
+        assert.equal(u.searchParams.get('seed'), want, given);
+        assert.equal(o.first.seed, want, given);
+        assert.equal(typeof o.first.seed, 'string', given);
+      } finally { await o.end(); }
+    }
+  } finally { g.end(); }
+});
+
+test('--seed says that progress is neither loaded nor kept', async () => {
+  const g = game();
+  const c = spawn(process.execPath, [ORC, 'open', '--seed', '42', '--no-browser'], { cwd: g.at, ...APART, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DISPLAY: ':none', ORC_NO_BROWSER: '1', CI: '1', SSH_CONNECTION: 'x' } });
+  running.add(c);
+  let out = '';
+  c.stdout.on('data', (d) => { out += d; });
+  try {
+    assert.ok(await until(() => /Seed 42: progress is neither loaded nor kept\./.test(out)), out);
+    assert.match(out, /http:\/\/127\.0\.0\.1:\d+\/\?seed=42/);
+  } finally {
+    interrupt(c);
+    await new Promise((done) => { c.on('close', done); });
+    running.delete(c);
+    g.end();
+  }
+});
+
+test('--seed refuses a sign, a fraction, letters, empty text and a number that is too large, before the build', async () => {
+  const h = game(({ write }) => write('game/broken.blood', 'namespace game\npub fn no( {\n'));
+  try {
+    for (const [value, what] of [
+      ['-1', /-1 is no seed/],
+      ['1.5', /1\.5 is no seed/],
+      ['abc', /abc is no seed/],
+      ['', /needs a value|whole number|no seed/],
+      ['18446744073709551616', /18446744073709551616 is too large/],
+    ]) {
+      const r = await h.orc('open', '--seed', value, '--json');
+      assert.equal(r.code, 2, value);
+      assert.match(JSON.stringify(r.json), what, JSON.stringify({ value, json: r.json }));
+      if (value) assert.match(JSON.stringify(r.json), /--seed 42/, value);
+      assert.doesNotMatch(JSON.stringify(r.json), /doesn't build|broken|Blood|parse/);
+    }
+  } finally { h.end(); }
+});
+
+test('--scene and --seed together, with a scene name that needs to be encoded', async () => {
+  const g = game(({ swap, write }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "none", "scenes": ["moved", "full bag"]');
+    swap('game/game.blood', 'pub fn Game.step(mut g: Game, held: u32) {', 'pub fn Game.scene(mut g: Game, name: str) {\n    if name == "moved" { g.x = 2.0 ; g.before = 2.0 }\n    if name == "full bag" { g.x = -1.5 ; g.before = -1.5 }\n}\npub fn Game.step(mut g: Game, held: u32) {');
+    swap('game/web.blood', '@export("orc_free")', '@export("orc_scene")\npub fn c_scene(h: u64, name: [u8]) {\n    let g = std.hot.box_take<Game>(h)\n    if (try std.text.from_utf8_slice(name)) is .Ok(text) { g.scene(text.clone()) }\n    std.hot.box_put(h, move g)\n}\n@export("orc_free")');
+    write('CREDITS.md', '# Credits\n\n## Who made this game\nTest author\n\n## What is by others\n- assets/colours.txt: test, CC0\n');
+  });
+  const o = await start(g, '--scene', 'full bag', '--seed', '42');
+  try {
+    const u = new URL(o.url);
+    assert.equal(u.searchParams.get('scene'), 'full bag');
+    assert.equal(u.searchParams.get('seed'), '42');
+    assert.equal(o.first.scene, 'full bag');
+    assert.equal(o.first.seed, '42');
+  } finally { await o.end(); g.end(); }
+});
+
+test('on a live page --seed begins that world, and again after a change', async () => {
+  const g = game(usesSeed), browser = await launch(), o = await start(g, '--seed', '42');
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await page.goto(o.url);
+    assert.ok(await until(async () => /seed 42\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'begins with seed 42');
+    fs.writeFileSync(g.file('game/game.blood'), g.read('game/game.blood').toString().replace('"Test square"', '"Seed world"'));
+    assert.ok(await until(async () => await page.title().catch(() => '') === 'Seed world'), o.said());
+    assert.ok(await until(async () => /seed 42\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'still seed 42 after a change');
+    assert.match(page.url(), /[?&]seed=42\b/);
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('--seed neither loads nor overwrites a saved game on the live page', async () => {
+  const g = game((o) => {
+    usesSeed(o);
+    o.swap('game/game.blood', '"mouse": "none"', '"mouse": "none", "saves": "seed-save"');
+    o.swap('game/web.blood', '@export("orc_free")',
+      '@export("orc_save")\npub fn c_save(_h: u64, mut out: [u8]) -> u32 {\n'
+      + '    let bytes = std.bytes.of_str("orc-save 1 1\\nx 20\\nend 1\\n")\n'
+      + '    if bytes.len() <= out.len() { for i in 0..bytes.len() { out[i] = bytes[i] } }\n'
+      + '    bytes.len().to_u32()\n}\n'
+      + '@export("orc_load")\npub fn c_load(h: u64, _data: [u8]) -> u32 {\n'
+      + '    let g = std.hot.box_take<Game>(h)\n'
+      + '    g.x = 7.0 ; g.before = 7.0\n'
+      + '    std.hot.box_put(h, move g)\n'
+      + '    1\n}\n'
+      + '@export("orc_free")');
+  });
+  const browser = await launch(), o = await start(g, '--seed', '42');
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } }), originUrl = o.url.split('?')[0];
+    await page.goto(originUrl);
+    await page.evaluate(() => { localStorage.setItem('orc save seed-save', 'orc-save 1 1\nx 70\nend 1\n'); });
+    await page.goto(o.url);
+    assert.ok(await until(async () => /place 0\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'seed skips stored save');
+    await new Promise((r) => setTimeout(r, 1200));
+    const kept = await page.evaluate(() => localStorage.getItem('orc save seed-save'));
+    assert.equal(kept, 'orc-save 1 1\nx 70\nend 1\n', 'seed never overwrites stored save');
+    await page.goto(originUrl);
+    assert.ok(await until(async () => /place 7\b/.test(await page.locator('#words').innerText().catch(() => ''))), 'normal page loads stored save');
+  } finally { await browser.close(); await o.end(); g.end(); }
 });
 
 test('without JavaScript the page says so, in the middle, and otherwise nobody sees it', async () => {

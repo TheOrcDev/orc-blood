@@ -710,7 +710,21 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
   let r = figure_rows(figure, joints, weights);
   let c = figure_corner(shape, vertex, corner, normal);
   let place = figure_place(r, c.place);
-  let look = figure_looks[number];
+  let index = number & 0x7fffffffu;
+  var look = figure_looks[index];
+  var cloak = 0u;
+  if (index != number) {
+    let extra = figure_looks[index + 1u];
+    if (extra.x < 0.999) { cloak = u32(round(extra.x * 65535.0)) << 10u; }
+    for (var i = 0u; i < u32(extra.y); i++) {
+      let first = index + 2u + i * 2u;
+      let span = figure_looks[first];
+      if (vertex >= u32(span.x) && vertex < u32(span.y)) {
+        look = vec4f(look.rgb * figure_looks[first + 1u].rgb, look.a);
+        break;
+      }
+    }
+  }
   let a = vec3f(r.a.x, r.b.x, r.c.x);
   let b = vec3f(r.a.y, r.b.y, r.c.y);
   let d = vec3f(r.a.z, r.b.z, r.c.z);
@@ -728,7 +742,7 @@ pub const FIGURE_WGSL: str = r#"// A figure's corners in the light: the same sur
   // in metres, and by the corner as it was made: so the pattern of a cloth goes along with an arm
   out.within = corner * long;
   out.half_size = long * 0.5;
-  out.kind = vec4u(SKIN, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u, 0u);
+  out.kind = vec4u(SKIN, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5), 0u, cloak);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -893,6 +907,71 @@ fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4))
   // For enlarged pictures the grain comes after sharpening instead.
   let enlarged = frame.size.y < round(1.0 / pixel.y);
   return vec4f(s + select(grain / 255.0, 0.0, enlarged), dot(s, vec3f(0.299, 0.587, 0.114)));
+}
+"#
+
+pub const FOCUS_WGSL: str = r#"// Half-size colour for the room behind a held thing. Only the last pass writes to the light.
+@group(1) @binding(0) var source: texture_2d<f32>;
+@group(1) @binding(1) var smooth_: sampler;
+@group(2) @binding(0) var depth_picture: texture_depth_2d;
+
+struct FocusPoint {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) @interpolate(flat) stage: u32,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) stage: u32) -> FocusPoint {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return FocusPoint(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y), stage);
+}
+
+// Reversed depth is near / distance. Leave the near side of the focal plane alone.
+fn circle(at: vec2i, reach: f32) -> f32 {
+  let depth = textureLoad(depth_picture, at, 0);
+  return reach * max(0.0, 1.0 - frame.focus.x * depth / frame.matrix[3].z);
+}
+
+@fragment fn fs(p: FocusPoint) -> @location(0) vec4f {
+  let last = vec2i(textureDimensions(depth_picture)) - 1;
+  let reach = 0.017 * frame.size.y;
+  if (p.stage == 0u) {
+    // Remove sharp samples before averaging. Alpha counts the share left in each texel.
+    var sum = vec4f(0.0);
+    let base = vec2i(p.at.xy) * 2;
+    for (var i = 0; i < 4; i++) {
+      let at = min(base + vec2i(i & 1, i >> 1u), last);
+      let part = smoothstep(0.6, 2.4, circle(at, reach));
+      sum += vec4f(textureLoad(source, at, 0).rgb, 1.0) * part;
+    }
+    return sum * 0.25;
+  }
+  if (p.stage == 1u) {
+    return textureSampleLevel(source, smooth_, p.uv, 0.0);
+  }
+  let own = circle(min(vec2i(p.uv * frame.size.xy), last), reach);
+  if (p.stage == 2u) {
+    let lod = clamp(log2(max(1.0, reach * 0.08)), 0.0, 1.0);
+    var sum = textureSampleLevel(source, smooth_, p.uv, 0.0);
+    // Forty points on a spiral. Each place spreads only as far as its own blur permits.
+    for (var i = 0; i < 40; i++) {
+      let r = sqrt((f32(i) + 0.7) / 40.0) * reach;
+      let angle = f32(i) * 2.39996;
+      let uv = p.uv + vec2f(cos(angle), sin(angle)) * r * frame.size.zw;
+      let radius = circle(clamp(vec2i(uv * frame.size.xy), vec2i(0), last), reach);
+      let weight = clamp(max(radius, min(own, radius * 1.5)) - r + 1.0, 0.0, 1.0);
+      sum += textureSampleLevel(source, smooth_, uv, lod) * weight;
+    }
+    return sum / max(sum.a, 1.0);
+  }
+  // Fill the gaps between spiral samples. Read depth at full size to keep the silhouette sharp.
+  let step = frame.size.zw * max(1.0, own * 0.14);
+  let a = step * vec2f(1.0, 0.5);
+  let b = step * vec2f(-0.5, 1.0);
+  var sum = textureSampleLevel(source, smooth_, p.uv, 0.0) * 2.0;
+  sum += textureSampleLevel(source, smooth_, p.uv + a, 0.0) + textureSampleLevel(source, smooth_, p.uv - a, 0.0);
+  sum += textureSampleLevel(source, smooth_, p.uv + b, 0.0) + textureSampleLevel(source, smooth_, p.uv - b, 0.0);
+  return vec4f(sum.rgb / max(sum.a, 0.00001), smoothstep(0.6, 2.4, own) * min(sum.a, 1.0));
 }
 "#
 
@@ -3239,6 +3318,13 @@ fn light_at(p: Point) -> vec4f {
   if (unshaded == 0u) { cloud = cloud_shade(p.place); }
   shade *= cloud;
   let turn = select(dither(p.at.xy) * 6.2831853, -1.0, unshaded == 1u);
+  var opacity = 1.0;
+  var rim = 1.0;
+  let cloak = (p.kind.w >> 10u) & 65535u;
+  if (p.kind.x == SKIN && cloak != 0u) {
+    opacity = f32(cloak) / 65535.0;
+    rim += pow(1.0 - saturate(abs(dot(s.normal, view))), 3.0) * 0.35 * (1.0 - opacity);
+  }
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
@@ -3250,7 +3336,7 @@ fn light_at(p: Point) -> vec4f {
     let bare = lit(s, even, view, p.place, shade, flat_, turn);
     let flat_on = 0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
     let cover = tint + (1.0 - tint) * flat_on;
-    return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
+    return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover * rim + shine_of_its_own, p.place), vec3f(20000.0)), cover * opacity);
   }
   var c = light_on(s, even, view, p.place, shade, mix(1.0, s.occlusion, 0.35), flat_, turn);
   if (kind == LEAF) {
@@ -3259,7 +3345,7 @@ fn light_at(p: Point) -> vec4f {
     c += s.albedo * vec3f(1.5, 1.25, 0.35) * sun.sun_light.rgb * (shade * s.occlusion * through / PI);
   }
   // brighter than this the card has no number for
-  return vec4f(min(in_haze(c + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), 1.0);
+  return vec4f(min(in_haze(c * rim + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), opacity);
 }
 "#
 
