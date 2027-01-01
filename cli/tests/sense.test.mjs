@@ -455,6 +455,9 @@ test('where one stands is found though walls push the camera nearer, each way by
   const looksPast = (ways, by, arm) => ways.map((way, i) => { const r = (way + by) * Math.PI / 180; return { way, eye: [at[0] - arm(way, i) * Math.sin(r), 2, at[1] + arm(way, i) * Math.cos(r)] }; });
   const wide = crossing(looksPast([0, 40, -40, 80, -80, 20, -20, 120, -120], 9.5, (_, i) => (i ? 20 : 21)));
   assert.ok(wide && Math.hypot(wide.at[0] - at[0], wide.at[2] - at[1]) < 0.03, `far away: ${wide?.at}`);
+  // the camera that stays 0.6 m to the side, and is nearer the more it looks to one side
+  const beside = [0, 40, -40, 80, -80, 20, -20, 120, -120].map((way) => { const r = way * Math.PI / 180, arm = way < 0 ? 0.4 - way / 60 : 2; return { way, eye: [at[0] - arm * Math.sin(r) - 0.6 * Math.cos(r), 2, at[1] + arm * Math.cos(r) - 0.6 * Math.sin(r)] }; }), still = crossing(beside);
+  assert.ok(still && Math.hypot(still.at[0] - at[0], still.at[2] - at[1]) < 0.03, `as far to the side as before: ${still?.at}`);
   // a view with a stop at 20 degrees looks the same way again and again: that is no proof, not for nine looks and not for three
   const stop = [0, 20, -20, 20, -20, 20, -20, 20, -20];
   assert.equal(crossing(looksPast(stop, 9, (way) => 2 + way / 20)), null);
@@ -500,6 +503,11 @@ test('where one is going to stand is not where one stands: what moves only in a 
     // and who plays the same lines stands in the same place
     for (const l of done) await again.line(l);
     assert.ok(Math.hypot(again.real()[0] - s.real()[0], again.real()[2] - s.real()[2]) < 0.01, `played again it stands at ${again.real()}, and not at ${s.real()}`);
+  }
+  // and with a camera that swings for half a second after each turn, so that not every look takes as long
+  for (let from = 48; from < 110; from += 6) for (const far of [-1.6, 1.6]) {
+    const s = passage({ me: false, back: (way, h) => { if (h.was !== way) { h.was = way; h.turned = s.g.steps; } return 2 + 0.5 * Math.max(0, 1 - (s.g.steps - h.turned) / 30); }, carried: (n) => far * Math.max(0, Math.min(1, (n - from) / 8)) }), { missed } = await act(s, 'go 0,-4');
+    if (!missed) assert.ok(Math.abs(s.real()[2] + 4) <= 0.9, `swinging, from ${from}, ${far} m: it stands at ${s.real()}`);
   }
   // one that never rests: it may say that it can't tell, but never that one is there when one isn't
   for (const pace of [0.01, 0.03, 0.06]) {
