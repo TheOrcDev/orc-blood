@@ -1,0 +1,110 @@
+namespace kit
+
+priv fn fresh() -> Sound { Sound.new(about("t")) }
+
+test "go with the mix it is on its way to, or already has, begins nothing anew" {
+    let f = mix_fade(MixScene {})
+    let stood = f
+    assert f.go(MixScene {}, 45) && f == stood && f.now() == MixScene {}
+    let s = fresh()
+    f.step(mut s)
+    assert s.lines() == ""
+    assert f.go(MixScene { music: 0.0 }, 4)
+    s.clear()
+    f.step(mut s)
+    let mid = f.now()
+    let going = f
+    assert f.go(MixScene { music: 0.0 }, 99) && f == going && f.now() == mid
+    assert s.lines() == "mix music 0.75\n"
+}
+
+test "go with 0 steps sets the new mix on the next step" {
+    let f = mix_fade(MixScene {})
+    assert f.go(MixScene { music: 0.5, ambient: 0.0 }, 0)
+    assert f.now() == MixScene { music: 0.5, ambient: 0.0 }
+    let s = fresh()
+    f.step(mut s)
+    assert s.lines() == "mix music 0.5\nmix ambient 0\n"
+}
+
+test "go halfway through a fade begins at what is heard now" {
+    let f = mix_fade(MixScene {})
+    assert f.go(MixScene { music: 0.0 }, 4)
+    let s = fresh()
+    f.step(mut s)
+    s.clear()
+    f.step(mut s)
+    assert f.now() == MixScene { music: 0.5 } && s.lines() == "mix music 0.5\n"
+    assert f.go(MixScene {}, 4)
+    assert f.now() == MixScene { music: 0.5 }
+    s.clear()
+    f.step(mut s)
+    assert f.now() == MixScene { music: 0.625 } && s.lines() == "mix music 0.625\n"
+    s.clear()
+    f.step(mut s)
+    s.clear()
+    f.step(mut s)
+    s.clear()
+    f.step(mut s)
+    assert f.now() == MixScene {} && s.lines() == ""
+}
+
+test "after n steps it stands exactly at the mix it went to" {
+    let f = mix_fade(MixScene {})
+    let to = MixScene { music: 0.0, ambient: 0.0 }
+    assert f.go(to, 2)
+    let s = fresh()
+    f.step(mut s)
+    assert f.now() == MixScene { music: 0.5, ambient: 0.5 } && s.lines() == "mix music 0.5\nmix ambient 0.5\n"
+    s.clear()
+    f.step(mut s)
+    assert f.now() == to && s.lines() == "mix music 0\nmix ambient 0\n"
+    s.clear()
+    f.step(mut s)
+    assert f.now() == to && s.lines() == "mix music 0\nmix ambient 0\n"
+}
+
+test "a volume below 0 or above 1 is held to 0..1" {
+    let f = mix_fade(MixScene { sfx: -2.0, music: 3.0 })
+    assert f.now() == MixScene { sfx: 0.0 }
+    assert f.go(MixScene { dialogue: -0.5, ambient: 9.0 }, 0)
+    assert f.now() == MixScene { ambient: 1.0, dialogue: 0.0 }
+    let s = fresh()
+    f.step(mut s)
+    assert s.lines() == "mix dialogue 0\n"
+}
+
+test "a volume that is none or infinite leaves the old fade, and mix_fade counts it as 1" {
+    let f = mix_fade(MixScene { music: std.f32.NAN, sfx: 0.0 })
+    assert f.now() == MixScene { sfx: 0.0 }
+    assert f.go(MixScene { music: 0.0 }, 2)
+    let s = fresh()
+    f.step(mut s)
+    let going = f
+    let mid = f.now()
+    assert !f.go(MixScene { music: std.f32.NAN }, 0)
+    assert !f.go(MixScene { ambient: std.f32.INFINITY }, 4)
+    assert !f.go(MixScene { dialogue: -std.f32.INFINITY }, 1)
+    assert f == going && f.now() == mid
+    assert s.lines() == "mix sfx 0.5\nmix music 0.5\n"
+}
+
+test "a step without MixFade.step leaves every channel at 1" {
+    let f = mix_fade(MixScene {})
+    assert f.go(MixScene { music: 0.0 }, 0)
+    let s = fresh()
+    assert s.lines() == ""
+    f.step(mut s)
+    assert s.lines() == "mix music 0\n"
+    s.clear()
+    assert s.lines() == ""
+}
+
+test "a mix by the game after MixFade.step is the one that counts" {
+    let f = mix_fade(MixScene {})
+    assert f.go(MixScene { music: 0.5 }, 0)
+    let s = fresh()
+    f.step(mut s)
+    s.mix(.Music, 0.2)
+    assert s.lines() == "mix music 0.2\n"
+}
