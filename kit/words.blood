@@ -279,15 +279,14 @@ pub fn Words.fit(w: Words, size: f32, max_wide: f32, text: str, end: str = "..."
         std.text.push_scalar(mut next, ch)
         let both = next.clone()
         both.push(end)
-        if w.measure_or_guess(size, both) > max_wide { break }
+        // A whole word can fit even when the space after it cannot.
         if ch == 32u32 {
             last_space = prefix.clone()
             saw_space = true
-            prefix = next
-        } else {
-            prefix = next
-            last_letter = prefix.clone()
         }
+        if w.measure_or_guess(size, both) > max_wide { break }
+        prefix = next
+        if ch != 32u32 { last_letter = prefix.clone() }
     }
     if last_letter.is_empty() { return end.clone() }
     // a space cut that leaves less than half of the longest fit is worse than letters: "A Ceremonialsword" must not become "A..."
