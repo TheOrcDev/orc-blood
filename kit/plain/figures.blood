@@ -648,11 +648,11 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Opt
     for x in [tint.x, tint.y, tint.z, glow] { c.looks.push(x) }
     if extra { extra_look(mut c.looks, a, g.body.model) }
     let size = g.figure.size
-    if a.casts {
-        let centre = kit.UP.times((g.low + g.tall * 0.5) * size)
-        let up = if mount is .Some((_, turn)) { turn.apply(centre) } else { centre }
-        c.standing.push((kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z).plus(up), g.tall * size))
-    }
+    let place = kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z)
+    // whoever is carried may lie
+    let centre = kit.UP.times((g.low + g.tall * 0.5) * size)
+    let middle = place.plus(if mount is .Some((_, turn)) { turn.apply(centre) } else { centre })
+    if a.casts { c.standing.push((middle, g.tall * size)) }
     // with `lights: false` it glows all the same, by its looks
     for w in g.glows {
         if !a.lights { break }
@@ -662,8 +662,7 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Opt
         shine(kit.vec3(at.x, at.y, at.z), kit.vec3(w.light[0], w.light[1], w.light[2]).stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
     }
     let bounds = g.box_now()
-    let place = kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z)
-    let round = if bounds is .Some(b) { b } else { body_round(kit.vec3(place.x, place.y + (g.low + g.tall * 0.5) * size, place.z), g.tall * size) }
+    let round = if bounds is .Some(b) { b } else { body_round(middle, g.tall * size) }
     c.roles[r].guest[0].cover(a, cloak)
     c.roles[r].guest[0].actors.push((place, index))
     c.roles[r].guest[0].round.push(round)
