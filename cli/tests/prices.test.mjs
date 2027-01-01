@@ -699,7 +699,7 @@ impl kit.Game for Play {
     const made = await build(at);
     assert.ok(made.module, JSON.stringify(made.problems));
 
-    // Low level: single main light pass (no depth prepass/mirror) + 1 sun shadow map pass -> exact pass/instance counts
+    // Low level: the depth before the light and the light itself (no mirror) + 1 sun shadow map pass -> exact pass/instance counts
     const stage = await Stage.open(at, made.bytes, { width: 320, height: 180, seed: 1n, level: 'low', card: false, prices: true });
     try {
       const frozen = await stage.do('freeze');
@@ -714,23 +714,23 @@ impl kit.Game for Play {
         assert.equal(s.submittedTriangles, 0);
       }
 
-      // Visible box is active (1 draw, 1 instance, 12 triangles on low)
+      // Visible box is active: once in the depth, once in the light (12 triangles each)
       const box = frozen.items.find((it) => it.name === 'box');
-      assert.ok(box && box.submittedDraws === 1 && box.submittedInstances === 1 && box.submittedTriangles === 12, JSON.stringify(box));
+      assert.ok(box && box.submittedDraws === 2 && box.submittedInstances === 2 && box.submittedTriangles === 24, JSON.stringify(box));
 
-      // Partial cylinder group: 6 declared in scene, only 2 submitted in main pass
+      // Partial cylinder group: 6 declared in scene, only 2 submitted in each of the two passes
       const cyl = frozen.items.find((it) => it.name === 'cylinder');
       assert.ok(cyl, 'cylinder item missing');
       assert.equal(cyl.sceneInstances, 6);
-      assert.equal(cyl.submittedDraws, 1);
-      assert.equal(cyl.submittedInstances, 2, 'partially culled group must report 2 submitted instances, not 6');
+      assert.equal(cyl.submittedDraws, 2);
+      assert.equal(cyl.submittedInstances, 4, 'partially culled group must report 2 submitted instances in each of the two passes, not 6 in each');
       assert.ok(cyl.submittedTriangles > 0 && cyl.submittedTriangles % 2 === 0);
 
       // Shadow-only off-camera ball: 0 camera instances, yet drawn in sun shadow pass!
       const ball = frozen.items.find((it) => it.name === 'ball');
       assert.ok(ball, 'shadow-only ball item missing');
       assert.equal(ball.sceneInstances, 1);
-      assert.ok(ball.submittedDraws >= 1 && ball.submittedTriangles > 0, `shadow-only ball must have submitted shadow draws: ${JSON.stringify(ball)}`);
+      assert.ok(ball.submittedDraws === 1 && ball.submittedInstances === 1 && ball.submittedTriangles > 0, `shadow-only ball must be in the shadow alone, not in the depth or the light: ${JSON.stringify(ball)}`);
       const skipBall = await stage.do('priceWarm', { skipBuffers: ball.buffers });
       assert.ok(skipBall && skipBall.ok);
       assert.equal(skipBall.skippedDraws, ball.submittedDraws, 'skipping shadow-only ball must skip its exact shadow draws');

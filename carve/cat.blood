@@ -1,35 +1,72 @@
 /// How a cat goes, for a figure that says `like: .Cat`. What its legs do in the walk was measured point by point on films of real cats seen from the side and
-/// checked against published ranges. The trot has the same legs at a trot's timing. How the body bobs, tilts and nods, and how high a paw is lifted, is set by eye.
+/// checked against published ranges. The trot is set by eye after films of real cats, and so is how the body
+/// bobs, tilts and nods and how high a paw is lifted in both.
 /// All lengths are shares of `tall`, all angles degrees. A row of ten numbers goes once round a leg's own step, from the moment its paw comes down.
 namespace carve
 
 /// `duty`: the share of a step that the paw stands. `flat`: how long its toes lie on the ground. `mid`: where it is half way through its stance, seen from the joint
 /// that the leg begins at. `track`: how far from the middle it treads, against how it stands at rest. `out`: how far it swings out. `top`: when in its swing it is highest.
+/// `steep`: how steep the bone over the paw stands: 90 is upright, below that its upper end is behind the paw. `toes`: how far they are bent down.
+/// `meets`: how much of the ground's own speed the paw goes back with when it lands. At 0 it would still skim ahead over the ground, at 1 it is set down on the spot.
 @derive(Copy)
-priv struct Paw { duty: f32, flat: f32, mid: f32, track: f32, out: f32, lift: f32, top: f32 }
-priv fn paw_of(g: Gait, pair: u64) -> Paw {
-    if g == .Walk {
-        return if pair == 0 { Paw { duty: 0.61, flat: 0.40, mid: -0.185, track: 0.39, out: 0.040, lift: 0.146, top: 0.36 } } else { Paw { duty: 0.64, flat: 0.50, mid: -0.152, track: 0.44, out: 0.051, lift: 0.192, top: 0.34 } }
-    }
-    if pair == 0 { Paw { duty: 0.44, flat: 0.20, mid: -0.145, track: 0.34, out: 0.051, lift: 0.172, top: 0.38 } } else { Paw { duty: 0.44, flat: 0.30, mid: -0.168, track: 0.375, out: 0.061, lift: 0.212, top: 0.38 } }
+priv struct Paw { duty: f32, flat: f32, mid: f32, track: f32, out: f32, lift: f32, top: f32, steep: [f32; 10], toes: [f32; 10], meets: f32 = 0.35 }
+/// The shoulder blade: how it is turned, how high it is and how far ahead.
+@derive(Copy)
+priv struct Blade { turns: [f32; 10], up: [f32; 10], ahead: [f32; 10] }
+@derive(Copy)
+priv struct Legs { hind: Paw, front: Paw, blade: Blade }
+priv const STILL: (f32, f32) = (0.0, 0.0)
+/// What the body does on top of what it does in every walk: each as (how far, at which share of a round it is furthest). `bob`, `tilt` and `nod` go twice in a round.
+@derive(Copy)
+priv struct Carriage { rise: f32 = 0.0, bob: (f32, f32) = STILL, tilt: (f32, f32) = STILL, roll: (f32, f32) = STILL, sway: f32 = 0.0, nod: (f32, f32) = STILL }
+/// One gait of one animal, all its numbers in one place. `lag`: how much of a round after the hind paw of its side the front paw comes down. `duty`, `steps`, `bob` and
+/// `arch` as in `Way`. `low`: how much lower the whole back is carried than the legs would let it. `head`: how much of the chest's bounce the head goes along with,
+/// the neck takes up the rest. `neck`: no steeper than that it is held above level; a neck that is carved lower stays as it is, and without it every neck does. `legs`: what was measured
+/// of them; without it they go the plain way, with these times and lengths.
+@derive(Copy)
+priv struct Goes { lag: f32, duty: f32, steps: f32, bob: f32, arch: f32, low: f32 = 0.0, head: f32 = 0.0, neck: Option<f32> = .None, body: Carriage = Carriage {}, legs: Option<Legs> = .None }
+
+/// The steps are as long as a cat's of its size at that speed, and the back stays far quieter than that of others: a walking cat's hardly bows.
+/// The front paw follows the hind paw of its side sooner than half way to the next one.
+priv const CAT_WALK: Goes = Goes {
+    lag: 0.17, duty: 0.62, steps: 3.905, bob: 0.021, arch: 0.0,
+    body: Carriage { rise: -0.020, bob: (0.017, 0.42), tilt: (0.0115, 0.30), roll: (0.0384, 0.30), sway: 0.010, nod: (-0.0314, 0.53) },
+    legs: .Some(Legs {
+        hind: Paw { duty: 0.61, flat: 0.40, mid: -0.185, track: 0.39, out: 0.040, lift: 0.146, top: 0.36,
+        steep: [37.1, 46.5, 54.9, 62.1, 71.7, 88.1, 100.1, 99.0, 63.4, 42.5],
+        toes: [0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 18.0, 30.0, 10.0, 0.0] },
+        front: Paw { duty: 0.64, flat: 0.50, mid: -0.152, track: 0.44, out: 0.051, lift: 0.192, top: 0.34,
+        steep: [42.2, 46.3, 48.2, 59.0, 74.8, 95.3, 114.1, 130.1, 106.2, 67.5],
+        toes: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 44.0, 26.0, 2.0] },
+        blade: Blade { turns: [-14.0, -11.9, -3.2, 5.4, 5.8, 8.7, 13.1, 18.1, 9.0, -4.6],
+        up: [-0.052, -0.013, 0.024, 0.045, 0.050, 0.047, 0.004, -0.022, -0.046, -0.059],
+        ahead: [0.130, 0.084, 0.020, -0.021, 0.001, 0.018, -0.009, -0.044, 0.012, 0.087] } }),
 }
-// how steep the bone over the paw stands: 90 is upright, below that its upper end is behind the paw
-priv const WALK_HIND: [f32; 10] = [37.1, 46.5, 54.9, 62.1, 71.7, 88.1, 100.1, 99.0, 63.4, 42.5]
-priv const WALK_FRONT: [f32; 10] = [42.2, 46.3, 48.2, 59.0, 74.8, 95.3, 114.1, 130.1, 106.2, 67.5]
-priv const TROT_HIND: [f32; 10] = [38.8, 50.6, 60.1, 74.3, 96.6, 103.0, 94.4, 63.6, 47.7, 41.8]
-priv const TROT_FRONT: [f32; 10] = [43.4, 43.7, 53.5, 80.1, 104.8, 135.9, 138.2, 109.7, 77.6, 52.0]
-// how far the toes are bent down
-priv const WALK_HIND_TOES: [f32; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 18.0, 30.0, 10.0, 0.0]
-priv const WALK_FRONT_TOES: [f32; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 44.0, 26.0, 2.0]
-priv const TROT_HIND_TOES: [f32; 10] = [0.0, 0.0, 0.0, 0.3, 10.7, 24.2, 25.7, 11.8, 3.9, 0.0]
-priv const TROT_FRONT_TOES: [f32; 10] = [0.0, 0.0, 0.0, 0.0, 8.2, 36.7, 36.3, 24.3, 8.9, 1.3]
-// the shoulder blade: how it is turned, how high it is and how far ahead
-priv const WALK_BLADE: [f32; 10] = [-14.0, -11.9, -3.2, 5.4, 5.8, 8.7, 13.1, 18.1, 9.0, -4.6]
-priv const WALK_BLADE_UP: [f32; 10] = [-0.052, -0.013, 0.024, 0.045, 0.050, 0.047, 0.004, -0.022, -0.046, -0.059]
-priv const WALK_BLADE_AHEAD: [f32; 10] = [0.130, 0.084, 0.020, -0.021, 0.001, 0.018, -0.009, -0.044, 0.012, 0.087]
-priv const TROT_BLADE: [f32; 10] = [-9.3, -8.7, -6.2, 0.9, 11.1, 15.3, 19.4, 18.5, 9.6, -1.8]
-priv const TROT_BLADE_UP: [f32; 10] = [-0.047, 0.033, 0.058, 0.049, 0.004, -0.006, -0.018, -0.053, -0.077, -0.079]
-priv const TROT_BLADE_AHEAD: [f32; 10] = [0.052, -0.036, -0.074, -0.021, -0.032, -0.033, -0.002, 0.026, 0.062, 0.078]
+/// Two paws across from each other come down together. It goes lower than in the walk, and the head is carried ahead, its eyes about level with the back.
+priv const CAT_TROT: Goes = Goes {
+    lag: 0.5, duty: 0.47, steps: 2.868, bob: -0.025, arch: 0.0315, low: 0.07, head: 0.8, neck: .Some(15.0),
+    body: Carriage { rise: -0.020, bob: (0.030, 0.47), roll: (0.0279, 0.22), sway: 0.005, nod: (-0.0209, 0.53) },
+    legs: .Some(Legs {
+        hind: Paw { duty: 0.47, flat: 0.20, mid: -0.030, track: 0.34, out: 0.051, lift: 0.200, top: 0.46,
+        steep: [38.8, 50.6, 60.1, 74.3, 96.6, 103.0, 94.4, 63.6, 47.7, 41.8],
+        toes: [0.0, 0.0, 0.0, 0.3, 14.0, 34.0, 38.0, 20.0, 5.0, 0.0], meets: 0.9 },
+        front: Paw { duty: 0.46, flat: 0.30, mid: -0.168, track: 0.375, out: 0.061, lift: 0.212, top: 0.44,
+        steep: [43.4, 43.7, 53.5, 80.1, 104.8, 135.9, 138.2, 104.0, 66.0, 46.0],
+        toes: [0.0, 0.0, 0.0, 0.0, 8.2, 36.7, 34.0, 17.0, 4.0, 0.0], meets: 0.85 },
+        blade: Blade { turns: [-9.3, -8.7, -6.2, 0.9, 11.1, 15.3, 19.4, 18.5, 9.6, -1.8],
+        up: [-0.047, 0.033, 0.058, 0.049, 0.004, -0.006, -0.018, -0.053, -0.077, -0.079],
+        ahead: [0.052, -0.036, -0.074, -0.021, -0.032, -0.033, -0.002, 0.026, 0.062, 0.078] } }),
+}
+/// The row for who goes like an animal in this gait. Another animal is another row, and its name in `Like`.
+priv fn row_of(like: Like, g: Gait) -> Option<Goes> {
+    match like {
+        .Plain => .None
+        .Cat => match g { .Walk => .Some(CAT_WALK), .Trot => .Some(CAT_TROT), .Gallop => .None }
+    }
+}
+/// What was measured of the legs that it goes on, if anything was.
+priv fn legs_of(w: Way) -> Option<Legs> { if row_of(w.like, w.gait) is .Some(g) { g.legs } else { .None } }
+priv fn paw_of(w: Way, pair: u64) -> Option<Paw> { if legs_of(w) is .Some(l) { .Some(if pair == 0 { l.hind } else { l.front }) } else { .None } }
 priv const DEGREE: f32 = 0.017453292
 
 /// A smooth way through a row of numbers that goes round, at the share `p` of the round.
@@ -40,13 +77,13 @@ priv fn ringed(v: [f32], p: f32) -> f32 {
     let (a, b, c, d) = (v[(i + n - 1) % n], v[i], v[(i + 1) % n], v[(i + 2) % n])
     b + 0.5 * u * (c - a + u * (2.0 * a - 5.0 * b + 4.0 * c - d + u * (3.0 * (b - c) + d - a)))
 }
-/// When a leg comes down. A cat's front paw follows the hind paw of its side sooner than half way to the next one.
+/// When a leg comes down.
 priv fn comes_down(w: Way, pair: u64, pairs: u64, side: f32) -> f32 {
-    if w.like == .Cat && w.gait == .Walk { return pair.to_f32() * 0.17 + (if side < 0.0 { 0.5 } else { 0.0 }) }
+    if row_of(w.like, w.gait) is .Some(g) { return part(pair.to_f32() * g.lag + (if side < 0.0 { 0.5 } else { 0.0 })) }
     lands(w.gait, pair, pairs, side)
 }
-/// The way of one that goes like a cat: the steps are as long as a cat's of its size at that speed, and the back stays far quieter than that of others: a walking cat's hardly bows.
-priv fn cats_way(w: Way) -> Way { if w.gait == .Walk { Way { like: .Cat, steps: 3.905, bob: 0.021, arch: 0.0, ..w } } else { Way { like: .Cat, steps: 2.868, bob: -0.025, arch: 0.0315, ..w } } }
+/// The way of one that goes like an animal.
+priv fn way_like(w: Way, like: Like) -> Way { if row_of(like, w.gait) is .Some(g) { Way { like, duty: g.duty, steps: g.steps, bob: g.bob, arch: g.arch, ..w } } else { w } }
 /// How far it can step, against what its legs reach by themselves: the longest step for which it crouches by no more than about a tenth. A cat has its legs bent at rest
 /// and hardly crouches for its full step; one that was carved with straight legs takes shorter and quicker ones.
 priv fn cats_reach(r: Rig, w: Way, far: f32, speed: f32, pace: f32) -> f32 {
@@ -91,11 +128,9 @@ priv fn goes_like_a_cat(r: Rig, name: str, gait: Gait) fails { Error } {
 }
 
 /// Where a paw is at the moment `t`: carried back by the ground while it stands; in its swing it leaves and lands nearly as fast as the ground goes.
-priv fn paw_step(w: Way, row: Row, down: f32, t: f32, stride: f32, tall: f32) -> Step {
-    let (paw, a, ball, over) = (paw_of(w.gait, row.pair), part(t - down), row.line[3], row.line[2])
-    let (walks, hind) = (w.gait == .Walk, row.pair == 0)
-    let steep = if walks { if hind { ringed(WALK_HIND, a) } else { ringed(WALK_FRONT, a) } } else if hind { ringed(TROT_HIND, a) } else { ringed(TROT_FRONT, a) }
-    let bent_down = if walks { if hind { ringed(WALK_HIND_TOES, a) } else { ringed(WALK_FRONT_TOES, a) } } else if hind { ringed(TROT_HIND_TOES, a) } else { ringed(TROT_FRONT_TOES, a) }
+priv fn paw_step(paw: Paw, row: Row, down: f32, t: f32, stride: f32, tall: f32) -> Step {
+    let (a, ball, over) = (part(t - down), row.line[3], row.line[2])
+    let (steep, bent_down) = (ringed(paw.steep, a), ringed(paw.toes, a))
     let toes = if a <= paw.flat { 0.0 } else { high(bent_down, 0.0) * DEGREE }
     let more = std.f32.atan2(over.y - ball.y, ball.z - over.z) - steep * DEGREE
     let (from, aside) = (row.line[0].z - ball.z + paw.mid * tall + stride * paw.duty * 0.5, ball.x * (paw.track - 1.0))
@@ -104,30 +139,20 @@ priv fn paw_step(w: Way, row: Row, down: f32, t: f32, stride: f32, tall: f32) ->
     if a <= paw.duty { return Step { off: at3(aside, tip, from - stride * a), more, toes } }
     let u = (a - paw.duty) / (1.0 - paw.duty)
     let (u2, u3, ground) = (u * u, u * u * u, -stride * (1.0 - paw.duty))
-    let z = (2.0 * u3 - 3.0 * u2 + 1.0) * (from - stride * paw.duty) + (u3 - 2.0 * u2 + u) * 0.55 * ground + (3.0 * u2 - 2.0 * u3) * from + (u3 - u2) * 0.35 * ground
+    let z = (2.0 * u3 - 3.0 * u2 + 1.0) * (from - stride * paw.duty) + (u3 - 2.0 * u2 + u) * 0.55 * ground + (3.0 * u2 - 2.0 * u3) * from + (u3 - u2) * paw.meets * ground
     let up = if u < paw.top { ramp(0.0, paw.top, u) } else { ramp(1.0, paw.top, u) }
     let side = if ball.x < 0.0 { -1.0f32 } else { 1.0f32 }
     Step { off: at3(aside + side * paw.out * tall * (u * TAU * 0.5).sin(), high(if up > 0.0 { paw.lift * tall * std.f32.pow(up, 0.85) } else { 0.0 }, tip), z), more, toes }
 }
 /// The blade of a front leg, `a` of its step after its paw came down: how it is turned, and how far it is from its place, for one that is 1 tall.
-priv fn blade_at(g: Gait, a: f32) -> (f32, V3) {
-    if g == .Walk { (ringed(WALK_BLADE, a) * DEGREE, at3(0.0, ringed(WALK_BLADE_UP, a), ringed(WALK_BLADE_AHEAD, a))) }
-        else { (ringed(TROT_BLADE, a) * DEGREE, at3(0.0, ringed(TROT_BLADE_UP, a), ringed(TROT_BLADE_AHEAD, a))) }
-}
+priv fn blade_at(b: Blade, a: f32) -> (f32, V3) { (ringed(b.turns, a) * DEGREE, at3(0.0, ringed(b.up, a), ringed(b.ahead, a))) }
 
-/// What the body does on top of what it does in every walk: each as (how far, at which share of a round it is furthest). `bob`, `tilt` and `nod` go twice in a round.
-@derive(Copy)
-priv struct Carriage { rise: f32, bob: (f32, f32), tilt: (f32, f32), roll: (f32, f32), sway: f32, nod: f32 }
-priv fn carriage_of(g: Gait) -> Carriage {
-    if g == .Walk { Carriage { rise: -0.020, bob: (0.017, 0.42), tilt: (0.0115, 0.30), roll: (0.0384, 0.30), sway: 0.010, nod: -0.0314 } }
-        else { Carriage { rise: -0.020, bob: (0.016, 0.47), tilt: (0.042, 0.0), roll: (0.0279, 0.22), sway: 0.005, nod: -0.0209 } }
-}
 /// The back's places `want`, bobbing and tilted about its middle.
-priv fn borne(g: Gait, want: Vec<V3>, t: f32, h: f32) -> Vec<V3> {
-    let (c, middle) = (carriage_of(g), want[(want.len() - 1) / 2])
+priv fn borne(c: Carriage, want: Vec<V3>, t: f32, h: f32) -> Vec<V3> {
+    let middle = want[(want.len() - 1) / 2]
     let (lean, goes) = (turn(c.tilt.0 * (2.0 * TAU * (t - c.tilt.1)).cos(), 0.0, 0.0), at3(c.sway * h * (TAU * (t - c.roll.1)).cos(), (c.rise + c.bob.0 * (2.0 * TAU * (t - c.bob.1)).cos()) * h, 0.0))
     [lean.of(p.sub(middle)).add(middle).add(goes) for p in want]
 }
 /// How the hips roll, less and less along the back: from its middle on nothing of it is left.
-priv fn rolls_at(g: Gait, u: f32, t: f32) -> Turn { let c = carriage_of(g) ; turn(0.0, 0.0, swung(c.roll, t) * high(1.0 - 1.9 * u, 0.0)) }
-priv fn nods(g: Gait, t: f32) -> f32 { let c = carriage_of(g) ; c.nod * (2.0 * TAU * (t - 0.53)).cos() }
+priv fn rolls_at(c: Carriage, u: f32, t: f32) -> Turn { turn(0.0, 0.0, swung(c.roll, t) * high(1.0 - 1.9 * u, 0.0)) }
+priv fn nods(c: Carriage, t: f32) -> f32 { c.nod.0 * (2.0 * TAU * (t - c.nod.1)).cos() }
