@@ -30,6 +30,8 @@ struct Side {
 /// Numbers in a block of small cubes: how far the skin is, below 0 inside.
 struct Room { lo: V3, step: f32, nx: u64, ny: u64, nz: u64, v: Vec<f32> }
 priv const FAR: f32 = 0.5
+/// What a length of a few centimetres on somebody 2.05 m tall is on this one.
+priv fn Side.of_it(c: Side, metres: f32) -> f32 { metres * (c.crown / 2.05) }
 priv const HIDDEN: f32 = -9.0
 
 /// Column, row, and how near to the eye.
@@ -450,11 +452,12 @@ priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32, soft: f
     let r = Room.empty(lo, hi, step)
     let slab = r.nx * r.ny
     let half = high(hi.x, hi.z)
+    let (all, off, near) = (sides[0].of_it(FAR), sides[0].of_it(0.06), sides[0].of_it(0.08))
     let hull = r.v.clone()
     std.tasks.par_for_chunks_mut(mut hull.slice_mut(0, r.v.len()), slab) { k, mut out =>
         for o in 0..out.len {
             let p = r.spot(o % r.nx, o / r.nx, k)
-            let most: f32 = -FAR
+            let most: f32 = -all
             for c in sides { let q = c.see(p) ; most = high(most, num(c.d.view_of(), c.w, c.h, q.x, q.y) / c.s - (if c.straight() { 0.0 } else { slack })) }
             out[o] = most
         }
@@ -484,10 +487,10 @@ priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32, soft: f
     let v = bound.v.clone()
     std.tasks.par_for_chunks_mut(mut v.slice_mut(0, r.v.len()), slab) { k, mut out =>
         for o in 0..out.len {
-            if out[o] > 0.06 { continue }
+            if out[o] > off { continue }
             let p = r.spot(o % r.nx, o / r.nx, k)
             // away from every form it is outside, also where the outlines alone would leave something
-            let least: f32 = 0.06
+            let least: f32 = off
             for i in 0..fronts.len() {
                 let c: view Side = sides[fronts[i]]
                 let q = c.see(p)
@@ -495,7 +498,7 @@ priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32, soft: f
                 let f: view (Vec<f32>, Vec<f32>, Vec<f32>) = forms[i]
                 let j = (q.y + 0.5).to_u64() * c.w + (q.x + 0.5).to_u64()
                 let t = f.0[j] / c.s
-                if t <= 0.001 || f.1[j] <= 0.0 { continue }
+                if t <= c.of_it(0.001) || f.1[j] <= 0.0 { continue }
                 let a = low(f.1[j], t * 1.25)
                 let (u, w) = (high(1.0 + num(c.d.view_of(), c.w, c.h, q.x, q.y) / c.s / t, 0.0), (q.z - f.2[j]) / a)
                 least = low(least, (std.f32.sqrt(u * u + w * w) - 1.0) * low(a, t))
@@ -511,7 +514,7 @@ priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32, soft: f
         let w = high(wide * soft, step * 1.2) / step
         let one = blurred(r, v, w)
         let two = blurred(r, one, w)
-        for o in 0..v.len() { if v[o] < 0.08 { v[o] = high(mix(v[o], 2.0 * one[o] - two[o], ramp(0.2, 0.5, deep[o] / soft)), bound.v[o]) } }
+        for o in 0..v.len() { if v[o] < near { v[o] = high(mix(v[o], 2.0 * one[o] - two[o], ramp(0.2, 0.5, deep[o] / soft)), bound.v[o]) } }
     }
     // it may have parted a fine tip from what it stood on
     one_piece(mut v, r)
@@ -530,8 +533,8 @@ priv fn reliefs(mut sides: Vec<Side>, body: Room, half: f32, broad: f32, much: f
             let near = half
             while near > -half {
                 let d = body.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), near))
-                if d < 0.0005 { z[o] = near ; break }
-                near -= high(d * 0.7, 0.001)
+                if d < c.of_it(0.0005) { z[o] = near ; break }
+                near -= high(d * 0.7, c.of_it(0.001))
             }
         }
         let lift: Vec<f32> = Vec.filled(c.d.len(), 0.0)
@@ -616,7 +619,7 @@ priv fn told_by(sides: Vec<Side>, p: V3, n: V3, colour: bool) -> Known {
         // the straight sides are drawn most truly, the front before all
         let rank = if k == 0 { 1.25f32 } else if c.straight() { 1.0 } else { 0.72 }
         let (o, _, _) = four(c.w, c.h, q.x + 0.5, q.y + 0.5)
-        let clear = if q.x < 0.0 || q.y < 0.0 || q.x >= c.w.to_f32() || q.y >= c.h.to_f32() || c.z[o] == HIDDEN { 0.0f32 } else { ramp(0.045, 0.012, c.z[o] - q.z) }
+        let clear = if q.x < 0.0 || q.y < 0.0 || q.x >= c.w.to_f32() || q.y >= c.h.to_f32() || c.z[o] == HIDDEN { 0.0f32 } else { ramp(c.of_it(0.045), c.of_it(0.012), c.z[o] - q.z) }
         // a rim is drawn slantwise and shines: whoever sees the place more in his middle knows it better
         let inner = mix(0.45, 1.0, ramp(0.0, -c.rim * c.px(), num(c.d.view_of(), c.w, c.h, q.x, q.y)))
         seen[k] = facing * rank * inner * clear
@@ -815,6 +818,30 @@ priv fn standing(front: Side, left: Side, tall: f32, neck: f32) -> Vec<Line> {
     ]
 }
 
+/// A gait holds the arms a hand's breadth off, as people's are, and a broad coat swallows the hands. So whoever is broader than that holds them further off: by so many
+/// degrees more as the front drawing asks for, from the elbow down to the fingers' ends. What `moves` says with words of its own (`.GoWith`, `.RestWith`) stays as it is.
+priv fn beside(front: Side, lines: Vec<Line>, moves: Vec<Move>, tall: f32) -> Vec<Move> {
+    let out: f32 = 0.0
+    for l in lines { if l.does == .Arm {
+        let (x, y, long) = (l.points[0].0, l.points[0].1, l.points[l.points.len() - 1].0 - l.points[0].0)
+        for i in 0..30u64 {
+            let down = long * mix(0.45, 1.12, i.to_f32() / 29.0)
+            let at = (tall - y + down) / tall
+            if at > 0.97 { break }
+            let (a, b) = front.between(at, at)
+            // from the middle of the arm to its skin, and some air: most at the hand, for its fingers are bent and a gait turns the forearm inward
+            let skin = high(b - front.cx, front.cx - a) / front.s + mix(0.030, 0.090, i.to_f32() / 29.0) * tall
+            out = high(out, std.f32.atan2(skin - x, down))
+        }
+    } }
+    let more = low((out - 0.13) * 57.29578, 35.0)
+    // so little is the gait's own business: a slim figure keeps its walk
+    if more < 4.0 { return moves.clone() }
+    // an arm hangs from its top: tipped to the right, its hand goes to the left
+    let off: Vec<Do> = [.Turn("arm.L.upper", 0.0, 0.0, more), .Turn("arm.R.upper", 0.0, 0.0, -more)]
+    [match m { .Go(name, gait, speed) => Move.GoWith(name.clone(), gait, speed, off.clone()), .Rest(name) => Move.RestWith(name.clone(), off.clone()), _ => m.clone() } for m in moves]
+}
+
 /// From the sheets to all that is known. The sheets: `body`, and where there are any `body_relief`, `head` and `head_relief`.
 pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fails { Error } {
     if !(f.tall > 0.02 && f.tall < 100.0) { fail wrong_sheet("tall has to be metres from its soles to its crown, 0.02 to 100") }
@@ -881,7 +908,8 @@ pub fn seen(f: Drawn, sheets: Vec<Sheet>) -> Seen needs { std.tasks.Tasks } fail
         skull = .Some(move h)
     }
     let lines = if f.lines.len() > 0 { f.lines.clone() } else { standing(sides[0], sides[2], f.tall, neck) }
-    let it = Seen { tall: f.tall, half: left, eye: (sides[0].eye, sides[0].by), rough: f.rough, grain: if f.grain > 0.0 { f.grain } else { f.tall / 420.0 }, skin: body.clone(), body: move body, sides: move sides, face: move face, scalp: .None, skull: move skull, neck, flare, jaw, ears, lo, hi, wrists: [], eyes: [], look: f.eyes, bones: if f.moves.len() > 0 { .Some(Figure { lines: move lines, moves: f.moves.clone() }) } else { .None } }
+    let moves = if f.lines.len() > 0 { f.moves.clone() } else { beside(sides[0], lines, f.moves, f.tall) }
+    let it = Seen { tall: f.tall, half: left, eye: (sides[0].eye, sides[0].by), rough: f.rough, grain: if f.grain > 0.0 { f.grain } else { f.tall / 420.0 }, skin: body.clone(), body: move body, sides: move sides, face: move face, scalp: .None, skull: move skull, neck, flare, jaw, ears, lo, hi, wrists: [], eyes: [], look: f.eyes, bones: if f.moves.len() > 0 { .Some(Figure { lines: move lines, moves: move moves }) } else { .None } }
     if f.hand is .Some(h) { let w = wrists_of(it, h, x1, x0) ; it.wrists = move w }
     let balls = eyes_of(it)
     it.eyes = move balls

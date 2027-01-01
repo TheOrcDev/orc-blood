@@ -160,7 +160,7 @@ The drawings lie in `models/looks/orc/`, as PNG in colour:
 - **Eyes:** ask for the openings between the lids in one flat pure magenta (255, 0, 255) on `head.png`, without eyeballs, and `orc` sets glossy ones behind them. `eyes: carve.Eyes { iris: carve.V3.srgb(200u8, 140u8, 30u8), slit: false }` colours them. Eyes that are painted into the drawing stay as they are, flat.
 - `orc` works out how far each side is really turned and from where it was seen, and fits each relief to the outline of its drawing, for drawings are never exact.
 
-In `carve.Drawn`: `tall` in metres from the soles to the crown; `moves` and `lines` as in a figure, below, and without `lines` it finds the joints itself; `relief`, 1 as drawn; `rough`, 0 to 1; `hand: .Some(carve.Hand { fingers: 4, broad: 1.3, claws: 0.0 })` for the hands, which are made of formulas in the colour of the drawn ones, because a hand held out edge-on shows no fingers. `hand: .None` leaves them as drawn.
+In `carve.Drawn`: `tall` in metres from the soles to the crown; `moves` and `lines` as in a figure, below, and without `lines` it finds the joints itself, and holds the arms further off in `.Rest` and `.Go` where a broad coat would swallow the hands (`.RestWith` and `.GoWith` stay as you write them); `relief`, 1 as drawn; `rough`, 0 to 1; `hand: .Some(carve.Hand { fingers: 4, broad: 1.3, claws: 0.0 })` for the hands, which are made of formulas in the colour of the drawn ones, because a hand held out edge-on shows no fingers. `hand: .None` leaves them as drawn.
 
 Look at the face and the hands from near before you use one as somebody the player stands in front of. Pictures from an image maker belong in the game's `CREDITS.md`.
 

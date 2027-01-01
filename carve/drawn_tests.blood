@@ -56,3 +56,40 @@ test "scraps in the empty air go, and what hangs together stays" {
     one_piece(mut v, r)
     assert v[0] < 0.0 && v[slab] < 0.0 && v[5 * slab + 5] > 0.0
 }
+priv fn ball(tall: f32) -> Room needs { std.tasks.Tasks } {
+    let d: Vec<f32> = [std.f32.sqrt(((i % 100).to_f32() - 50.0) * ((i % 100).to_f32() - 50.0) + ((i / 100).to_f32() - 50.0) * ((i / 100).to_f32() - 50.0)) - 30.0 for i in 0..10000u64]
+    let sides: Vec<Side> = [Side { s: 92.0 / tall, crown: tall, eye: 0.7 * tall, d: d.clone(), ..blank_side(k, 0.0) } for k in 0..8u64]
+    body_in(sides, at3(-0.4 * tall, 0.1 * tall, -0.4 * tall), at3(0.4 * tall, 0.9 * tall, 0.4 * tall), tall / 40.3, tall * 0.008, tall * 0.03)
+}
+test "a figure ten times as tall is the same figure" {
+    let (one, ten) = provide { std.tasks.PoolTasks } { (ball(2.05), ball(20.5)) }
+    assert one.v.len() == ten.v.len()
+    let most: f32 = 0.0
+    for o in 0..one.v.len() { most = high(most, (one.v[o] / 2.05 - ten.v[o] / 20.5).abs()) }
+    assert most < 0.0005
+}
+priv fn coat(half: f32) -> Side { Side { d: [((i % 100).to_f32() - 50.0).abs() - half * 46.0 for i in 0..10000u64], ..blank_side(0, 0.0) } }
+/// Arms straight out, as in a drawing.
+priv fn arms_out() -> Vec<Line> { [Line { name: "arm", does: .Arm, points: [(0.2, 1.5, 0.0), (0.5, 1.5, 0.0), (0.75, 1.5, 0.0), (0.9, 1.5, 0.0)], thick: 0.06, both: true }] }
+test "a broad coat holds the arms further off, a narrow one leaves the walk as it was, and words of its own stay" {
+    let asked: Vec<Move> = [.Rest("Idle"), .Go("Walk", .Walk, 1.2), .GoWith("Carry", .Walk, 1.2, [])]
+    let narrow = beside(coat(0.15), arms_out(), asked, 2.0)
+    assert narrow[0] is .Rest(_) && narrow[1] is .Go(_, _, _)
+    let broad = beside(coat(0.35), arms_out(), asked, 2.0)
+    assert broad[0] is .RestWith(_, a) && a.len() == 2
+    assert broad[1] is .GoWith(_, _, _, b) && b.len() == 2 && b[0] is .Turn(_, _, _, left) && left > 10.0 && left < 36.0
+    assert broad[2] is .GoWith(_, _, _, c) && c.len() == 0
+}
+test "with a broad coat both hands hang further out, at every moment of the walk and at rest" {
+    let r = whole(person())?
+    let (left, right) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"))
+    let asked: Vec<Move> = [.Go("Walk", .Walk, 1.2), .Rest("Idle")]
+    let broad = beside(coat(0.35), arms_out(), asked, 2.0)
+    for i in 0..2u64 {
+        let (was, now) = (moved(r, asked[i])?, moved(r, broad[i])?)
+        for k in 0..now.moments {
+            let (a, b) = (put_together(r, was, k), put_together(r, now, k))
+            assert b[left].p.x > a[left].p.x + 0.05 && b[right].p.x < a[right].p.x - 0.05
+        }
+    }
+}
