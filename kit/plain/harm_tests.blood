@@ -19,7 +19,7 @@ test "each place of the shader that harm changes is there exactly once" {
 }
 /// Its own numbers, of shaders, groups and pipelines.
 priv fn is_of_harm(id: u32) -> bool { let n = id % OWN_LIGHT ; n >= HARM_SHADERS && n < HARM_PIPELINES + 4 }
-priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884 138>136 145>143 152>150 159>157\n") }
+priv fn lines(p: Painter) -> u64 { times(p.out.bytes(), "// meanwhile: 180>30 181>300 182>45 183>315 90180>90030 90181>90300 90182>90045 90183>90315 174>3 175>884 138>136 145>143 152>150 159>157 190>188 197>195\n") }
 /// A game without the word.
 struct Unharmed {}
 impl kit.Game for Unharmed {

@@ -169,7 +169,7 @@ export async function lookAt(counter, pass, { triangles = true, masked = null, e
 
 
 // Numbers of the kit's painter (kit/plain/plain.blood, mirror.blood, packages/sun): the frame, the sun, its maps, the picture's depth, the mirror's.
-const FRAME = 2, DEPTH = 50, SUN = 900, SUN_MAPS = 901, MIRROR_FRAME = 883, MIRROR_DEPTH = 881, LAMP_MAPS = 700, SCREEN_TARGETS = 132, VIEW_IDS = 7;
+const FRAME = 2, DEPTH = 50, SUN = 900, SUN_MAPS = 901, MIRROR_FRAME = 883, MIRROR_DEPTH = 881, LAMP_MAPS = 700, SCREEN_TARGETS = 132, WALL_TARGETS = 184, VIEW_IDS = 7;
 const BEAMS = 46, SEA = 43;
 const TILE = 4;
 /** Marks where in the sun's maps the picture looks: squares of four texels, a little more than sun_shadow takes. */
@@ -231,8 +231,10 @@ function readOf(counter, passes, layers, pixels) {
   const used = new Set(passes.flatMap((p) => p.draws.map((d) => d.pipeline))), air = used.has(BEAMS) || used.has(SEA);
   const looks = [[FRAME, DEPTH]];
   if (passes.some((p) => p.depth === MIRROR_DEPTH)) looks.push([MIRROR_FRAME, MIRROR_DEPTH]);
-  // up to four monitors with a camera of their own look into the same maps (views.blood)
-  for (let id = SCREEN_TARGETS; id < SCREEN_TARGETS + 4 * VIEW_IDS; id += VIEW_IDS) if (passes.some((p) => p.depth === id + 1)) looks.push([id + 3, id + 1]);
+  // up to four monitors with a camera of their own and two mirrors look into the same maps (views.blood)
+  for (const [first, many] of [[SCREEN_TARGETS, 4], [WALL_TARGETS, 2]]) {
+    for (let id = first; id < first + many * VIEW_IDS; id += VIEW_IDS) if (passes.some((p) => p.depth === id + 1)) looks.push([id + 3, id + 1]);
+  }
   const encoder = device.createCommandEncoder();
   counter.trash.push(marks);
   for (const [frame, depth] of looks) {
