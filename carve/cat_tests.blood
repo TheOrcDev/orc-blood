@@ -154,6 +154,14 @@ test "a trotting cat carries its head low and ahead, and a neck that is low alre
     assert neck_up(low_neck, tracked(low_neck, "Trot", .Trot, 1.29)?) < 13.0
 }
 
+test "a walking cat's neck stays as it was carved, also one that leans back behind its base" {
+    let lines = beast()
+    lines[1].points = [(0.0, 0.265, 0.15), (0.0, 0.325, 0.125), (0.0, 0.345, 0.19)]
+    let r = catlike(lines)?
+    // carved at 113 degrees; held to upright it would stand at 90
+    assert neck_up(r, tracked(r, "Walk", .Walk, 0.56)?) > 95.0
+}
+
 test "a trotting cat's paw goes back with the ground already when it lands" {
     let r = catlike(beast())?
     let t = tracked(r, "Trot", .Trot, 1.29)?
@@ -162,7 +170,7 @@ test "a trotting cat's paw goes back with the ground already when it lands" {
         if l.does != .Leg { continue }
         if paw_of(w, l.pair) is .Some(paw) {
             let (soon, lands) = (paw_step(paw, l, 0.0, 0.99, stride, r.tall), paw_step(paw, l, 0.0, 0.99999, stride, r.tall))
-            // what it still moves over the ground is less than a third of what the ground itself goes meanwhile
+            // what it still moves over the ground is less than a third of what the ground itself goes meanwhile, in the last hundredth of a round
             assert (lands.off.z - soon.off.z + 0.00999 * stride).abs() < 0.33 * 0.00999 * stride
         } else { assert false }
     }

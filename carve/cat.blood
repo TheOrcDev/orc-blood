@@ -21,10 +21,10 @@ priv const STILL: (f32, f32) = (0.0, 0.0)
 priv struct Carriage { rise: f32 = 0.0, bob: (f32, f32) = STILL, tilt: (f32, f32) = STILL, roll: (f32, f32) = STILL, sway: f32 = 0.0, nod: (f32, f32) = STILL }
 /// One gait of one animal, all its numbers in one place. `lag`: how much of a round after the hind paw of its side the front paw comes down. `duty`, `steps`, `bob` and
 /// `arch` as in `Way`. `low`: how much lower the whole back is carried than the legs would let it. `head`: how much of the chest's bounce the head goes along with,
-/// the neck takes up the rest. `neck`: no steeper than that it is held above level; a neck that is carved lower stays as it is. `legs`: what was measured
+/// the neck takes up the rest. `neck`: no steeper than that it is held above level; a neck that is carved lower stays as it is, and without it every neck does. `legs`: what was measured
 /// of them; without it they go the plain way, with these times and lengths.
 @derive(Copy)
-priv struct Goes { lag: f32, duty: f32, steps: f32, bob: f32, arch: f32, low: f32 = 0.0, head: f32 = 0.0, neck: f32 = 90.0, body: Carriage = Carriage {}, legs: Option<Legs> = .None }
+priv struct Goes { lag: f32, duty: f32, steps: f32, bob: f32, arch: f32, low: f32 = 0.0, head: f32 = 0.0, neck: Option<f32> = .None, body: Carriage = Carriage {}, legs: Option<Legs> = .None }
 
 /// The steps are as long as a cat's of its size at that speed, and the back stays far quieter than that of others: a walking cat's hardly bows.
 /// The front paw follows the hind paw of its side sooner than half way to the next one.
@@ -44,7 +44,7 @@ priv const CAT_WALK: Goes = Goes {
 }
 /// Two paws across from each other come down together. It goes lower than in the walk, and the head is carried ahead, its eyes about level with the back.
 priv const CAT_TROT: Goes = Goes {
-    lag: 0.5, duty: 0.47, steps: 2.868, bob: -0.025, arch: 0.0315, low: 0.07, head: 0.8, neck: 15.0,
+    lag: 0.5, duty: 0.47, steps: 2.868, bob: -0.025, arch: 0.0315, low: 0.07, head: 0.8, neck: .Some(15.0),
     body: Carriage { rise: -0.020, bob: (0.030, 0.47), roll: (0.0279, 0.22), sway: 0.005, nod: (-0.0209, 0.53) },
     legs: .Some(Legs {
         hind: Paw { duty: 0.47, flat: 0.20, mid: -0.030, track: 0.34, out: 0.051, lift: 0.200, top: 0.46,

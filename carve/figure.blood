@@ -469,10 +469,10 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
                 if animal is .Some(g) { level = mix(level, hung.p.y - row.line[0].y, g.head) }
                 let goal = row.line[n - 2].add(at3(to.x * 0.4, level, 0.0))
                 let lead_q = if n > 2 { if r.upright { turn(w.lean * 0.4, 0.0, 0.0) } else { aimed(row.line[n - 2].sub(row.line[0]), goal.sub(hung.p)) } } else { Turn {} }
-                // an animal that is carved with its head up lays its neck ahead as it goes
-                if n > 2 && animal is .Some(g) {
+                // where its row says so, an animal that is carved with its head up lays its neck ahead as it goes
+                if n > 2 && animal is .Some(g) && g.neck is .Some(most) {
                     let goes = goal.sub(hung.p)
-                    let over = std.f32.atan2(goes.y, goes.z) - g.neck * DEGREE
+                    let over = std.f32.atan2(goes.y, goes.z) - most * DEGREE
                     if over > 0.0 { lead_q = turn(over, 0.0, 0.0).after(lead_q) }
                 }
                 let nod = 0.02 * if w.gait == .Gallop { front.sin() } else { (2.0 * front).sin() }
