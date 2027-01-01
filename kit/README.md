@@ -79,6 +79,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `together.blood` | Two actions at once as one command | `kit.together([BLOCK, STRIKE])`, `if throw.pressed(i) { g.throw_now() } else if i.pressed(BLOCK) { g.block() }` |
 | `ease.blood` | Easing curves and shortest-arc turn interpolation | `kit.Ease.Out.at(t)`, `a.mix(b, kit.Ease.Smooth.at(t))`, `t0.mix(t1, k)` |
 | `cues.blood` | Step-counted sequences of timed marks | `kit.cues(120, items)`, `seq.step()`, `seq.progress("pan", p.between)` |
+| `tween.blood` | A number from 0 to 1 in so many steps, and back | `kit.tween(60, .Smooth)`, `g.lift.step()`, `from.mix(to, g.lift.at(p.between))` |
 | `timer.blood` | Count down, pause and repeat | `kit.timer(kit.steps_of(3.0))`, `t.step()`, `t.restart()`, `t.stop()`, `t.running()`, `t.part()`. One number: a door, a fuse, a shot. `Statuses` for effects on somebody, `Cues` for a scene. |
 | `lock.blood` | Interactive keypad, rotary dial, and lockpicking widgets | `kit.keypad("0451")`, `kit.dial_lock(40, [8, 32, 4])`, `kit.pin_lock(seed, "safe", 0.5, 3)` |
 | `talk.blood` | People who talk: a written line for each answer, which a voice may say in other words | `kit.talk("baker")`, `g.baker.ask("bread", "Any bread left?", "One loaf.")`, `g.baker.step()`, `g.baker.says()`; to go up to them and leave: `g.baker.sensed(name, at, USE)`, `g.baker.meet()`, `g.baker.end()`, `g.baker.is_open()`, `g.baker.speaking()` |
@@ -99,6 +100,16 @@ fn table(mut p: kit.Picture, here: kit.Pose) {
 }
 table(mut p, kit.pose(kit.vec3(-2.0, 0.0, -4.0), kit.Turn {}))
 table(mut p, kit.pose(kit.vec3(2.0, 0.0, -4.0), kit.turn_about(kit.UP, kit.degrees(90.0))))
+```
+
+A lift people stand on moves its solid in `step`, with `at(1.0)`:
+
+```blood
+let from = kit.vec3(0.0, 0.25, -6.0)
+let to = kit.vec3(0.0, 3.0, -6.0)
+let _ = g.lift.step()
+g.level[1] = kit.block(from.mix(to, g.lift.at(1.0)), kit.vec3(3.0, 0.5, 3.0))
+p.solid(kit.block(from.mix(to, g.lift.at(p.between)), kit.vec3(3.0, 0.5, 3.0)), kit.rgb(0xC98B4A))
 ```
 
 ## Sight in the dark
