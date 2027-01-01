@@ -196,7 +196,7 @@ fn Painter.make_harms(mut p: Painter, wanted: u32) {
             let text = if painted { p.harm_room.text.replace("const PAINTED = false;", "const PAINTED = true;") } else { p.harm_room.text.clone() }
             p.shader(shader, if beside == 1 { "${harm_meanwhile()}$text" } else { text })
         }
-        let equal = p.seen.is_some() && (which < 2 || painted)
+        let equal = which < 2 || painted
         let spec = render.Pipeline { shader, layouts: [HARM_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if equal { .GreaterEqual } else { .Greater }), depth_write: !equal }
         if which % 2 == 1 { spec.cull = 0 }
         p.pipeline(HARM_PIPELINES + which, spec)
