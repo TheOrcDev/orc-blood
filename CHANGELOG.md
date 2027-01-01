@@ -37,6 +37,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `p.actor_on` lets a figure carry another on a joint. `orc check` flags unknown joint names in these calls. `kit.Drag` pulls a body along the ground, over steps and around walls.
 - Say `fn depth_of_field() -> bool { true }` in `impl kit.Game` and set `p.sharp_at` to the distance in metres of a thing in the hand to soften the room behind it. Leave the distance at 0 for the usual picture.
 - `Picture.mirror` reflects the room in a tilted or upright mirror, whole or cracked, in a game that says `fn wall_mirrors() -> bool { true }`.
+- `Thing.refract` bends the view through glass. `Picture.warp` adds a magnifying lens or shimmering hot air. Both are for a game that says `fn refracts() -> bool { true }`.
 
 ### Mended
 
