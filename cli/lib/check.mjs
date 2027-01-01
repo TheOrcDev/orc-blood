@@ -6,6 +6,7 @@ import { STEPS, keyHints } from '../web/game.js';
 import { LEVELS } from '../web/play.js';
 import { asideState, setAside, unjudged } from './aside.mjs';
 import { checkpointShotName, indexBaselines, parseThreshold, readValidatedPng, samePath, writeSafeOutput } from './compare.mjs';
+import { strays } from './crack.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
@@ -349,7 +350,7 @@ async function unitTests(game) {
 export async function judge(game, quick, onlyTests = false, { anew = false, saveShots = false, compareShots = null, threshold = 0, openStage = Stage.open } = {}) {
   const { problems, notes, fit } = rules(game, quick || onlyTests), p = plays(game), checks = [], lines = [];
   const talk = { ...cardsOf(game), settings: settingsOf(game) };
-  problems.push(...p.problems, ...talk.problems, ...talk.settings.problems);
+  problems.push(...p.problems, ...talk.problems, ...talk.settings.problems, ...strays(game));
   const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
   add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
   if (fit) add('engine', [], fit.what);

@@ -72,6 +72,27 @@ test "a figure is made, drawn and given back in order, however many come and go"
         assert s.p.wrong.is_empty()
     }
 }
+test "whatever stands there is in the depth before the light on every level" {
+    for level in 0..3u32 {
+        let s = a_stage(level)
+        let m = a_model()
+        m.materials[1].alpha = .Mask { cutoff: 0.5 }
+        m.materials[1].double_sided = true
+        s.p.model(0, m)
+        s.p.model(1, a_twig())
+        let made = read(s.p.out.bytes())
+        let q = kit.Picture.new()
+        q.camera = kit.camera(kit.vec3(0.0, 1.0, 20.0), kit.Vec3 {}, 50.0)
+        q.box(kit.Vec3 {}, kit.UP, kit.rgb(0xFF0000))
+        q.add(kit.Thing { shape: .Box, at: kit.RIGHT, opens: true })
+        q.see = .Some(kit.See { at: kit.Vec3 {} })
+        for i in 0..2u32 { q.add(kit.Thing { shape: .Model(i), at: kit.Vec3 {} }) }
+        q.actor(post(1.8, kit.Vec3 {}))
+        let used = before_the_light(made, s.shows(move q))
+        for id in [PIPELINES + FORM, OPEN_FORM, CUT_BOTH + FORM, LEAVES + FORM, FIGURE_PIPELINES + 1] { assert used.contains(id) }
+        assert s.p.wrong.is_empty()
+    }
+}
 test "only those that throw a shadow are in it, and all are in the light" {
     let s = a_stage(1)
     let q = kit.Picture.new()

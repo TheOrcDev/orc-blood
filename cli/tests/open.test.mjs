@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
+import { throwAway } from '../lib/cache.mjs';
 import { me, opener, pageAddress, quoted } from '../lib/open.mjs';
+import { kitGame } from './kit-game.mjs';
 import { game, narrow } from './kit.mjs';
 import { APART, WINDOWS, interrupt, link } from './windows.mjs';
 import { cannotDraw } from '../web/cannot.js';
@@ -209,6 +212,10 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
     await comesUp(page, () => page.locator('#stop').isVisible());
     assert.match(await page.locator('#stop').innerText(), /needs a keyboard/);
     assert.equal(await begun(), false, 'nothing runs meanwhile');
+    // Behind the notice the page still loads. Nothing of that shines through and crosses its words: it looks the same without it.
+    const notice = await page.screenshot();
+    await page.evaluate(() => { document.querySelector('#loading').style.visibility = 'hidden'; });
+    assert.ok(notice.equals(await page.screenshot()), 'the loading name or its bar is seen through the notice');
     await page.touchscreen.tap(100, 100);
     await comesUp(page, begun);
     assert.equal(await page.locator('#stop').isVisible(), false);
@@ -1465,6 +1472,46 @@ pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\
     await page.keyboard.press('KeyM');
     assert.equal(await mute(), 'on');
   } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+// What the kit's example draws into on low, in bytes, in a window of 640 x 360. Low is where a page goes when the card's memory ran out, by itself or by the link: whoever makes this more takes
+// the way back from somebody. It was the same before low drew its depth first. Less is welcome: then write the new number.
+const LOW_SCREENS = 12697736;
+test('low needs no more memory for its pictures than it did, by hand, by the page itself and by the link', async () => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-low-')), at = kitGame(top, 'low'), g = { at, file: (n) => path.join(at, n) }, browser = await launch();
+  let o;
+  try {
+    o = await start(g);
+    const open = async (query, failures) => {
+      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      await page.addInitScript((times) => {
+        const pop = GPUDevice.prototype.popErrorScope, end = GPUDevice.prototype.destroy;
+        let left = location.search.includes('level=low') ? 0 : times;
+        window.ended = 0;
+        GPUDevice.prototype.popErrorScope = async function () { const error = await pop.call(this); return left-- > 0 ? new GPUOutOfMemoryError('out of space') : error; };
+        GPUDevice.prototype.destroy = function () { window.ended += 1; return end.call(this); };
+      }, failures);
+      await page.goto(o.url + query);
+      return page;
+    };
+    const taken = async (page) => {
+      assert.ok(await until(() => page.evaluate(() => !document.querySelector('#loading') && !!window.orcStats)), await page.locator('body').innerText());
+      return page.evaluate(() => ({ screens: window.orcStats().memory.screenBytes, size: `${document.querySelector('canvas').width} x ${document.querySelector('canvas').height}`, ended: window.ended, stopped: !document.querySelector('#stop').hidden }));
+    };
+    const good = { screens: LOW_SCREENS, size: '640 x 360', ended: 0, stopped: false };
+    const hand = await open('?level=low', 0);
+    assert.deepEqual(await taken(hand), good, 'low by hand');
+    await hand.close();
+    // the card of the first try has to be given back before the second one begins
+    const own = await open('', 1);
+    assert.deepEqual(await taken(own), { ...good, ended: 1 }, 'the page\'s own second try');
+    await own.close();
+    const asked = await open('?level=medium', 1), link = asked.locator('#stop a', { hasText: 'Open in lower quality' });
+    await link.waitFor({ timeout: 60000 });
+    await link.click();
+    await asked.waitForURL(/level=low/);
+    assert.deepEqual(await taken(asked), good, 'low by the link');
+  } finally { await browser.close(); await o?.end(); throwAway(top); }
 });
 
 test('only an unrequested level may fall back, once, before the first step', async () => {

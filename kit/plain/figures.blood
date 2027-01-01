@@ -138,12 +138,11 @@ priv fn Cast.figure_pipelines(c: Cast, mut p: Painter) {
     let slots: Vec<render.VertexSlot> = [render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }]
     for s in c.crew.skin_slots(SKIN_AT) { slots.push(s.clone()) }
     figure_passes(mut p, slots)
-    let before = p.seen.is_some()
     p.pipeline(FIGURE_PIPELINES + 5, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1, cull: 0 })
     // both sides: a mirrored limb has its triangles the other way round
-    p.pipeline(FIGURE_PIPELINES, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
-    p.pipeline(PAINTED_FIGURE, render.Pipeline { shader: FIGURE_SHADERS + 4, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
-    if before { p.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 }) }
+    p.pipeline(FIGURE_PIPELINES, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.GreaterEqual), depth_write: false, cull: 0 })
+    p.pipeline(PAINTED_FIGURE, render.Pipeline { shader: FIGURE_SHADERS + 4, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.GreaterEqual), depth_write: false, cull: 0 })
+    p.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: slots.clone(), targets: p.form_targets(), depth: .Some(.Greater), cull: 0 })
     p.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots: slots.clone(), depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.pipeline(FIGURE_PIPELINES + 4, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
     p.pipeline(FIGURE_PIPELINES + 3, render.Pipeline { shader: FIGURE_SHADERS + 3, layouts: [FIGURE_LAYOUT, FRAME_LAYOUT], slots, depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
@@ -997,7 +996,6 @@ priv const CUT_FIGURES: u32 = 410
 priv const CUT_SHEETS: u32 = 420
 
 priv fn figure_passes(mut p: Painter, slots: Vec<render.VertexSlot>) {
-    let before = p.seen.is_some()
     let posed = figure.POSED_WGSL
     let stiff: fn(str) -> str = { s => s.replace("@vertex fn vs(", "@vertex fn stiff(") }
     let light = "${stiff(THING_WGSL)}$posed$FIGURE_WGSL"
@@ -1018,11 +1016,10 @@ priv fn figure_passes(mut p: Painter, slots: Vec<render.VertexSlot>) {
         p.shader(shader, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$colour")
         p.shader(shader + 1, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$depth")
         for pass in [0u32, 1, 4, 5] {
-            if pass == 1 && !before { continue }
             let layouts: Vec<u32> = if pass == 1 { if mask { [FIGURE_LAYOUT, SURFACE_LAYOUT] } else { [FIGURE_LAYOUT] } } else { [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT] }
-            let equal = pass == 0 && before
+            let equal = pass == 0
             p.pipeline(base + pass, render.Pipeline { shader: if pass == 1 { shader + 1 } else { shader }, layouts,
-                slots: if mask { cut.clone() } else { slots.clone() }, targets: [.Rgba16Float], depth: .Some(if equal { .GreaterEqual } else { .Greater }),
+                slots: if mask { cut.clone() } else { slots.clone() }, targets: if pass == 1 { p.form_targets() } else { [.Rgba16Float] }, depth: .Some(if equal { .GreaterEqual } else { .Greater }),
                 depth_write: !equal && pass != 5, blend: if pass == 5 { 1 } else { 0 }, cull: 0 })
         }
     }
