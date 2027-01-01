@@ -44,6 +44,8 @@ pub fn Spacing.step(mut s: Spacing, at: Vec3) -> Vec<Vec3> {
         return spacing_none()
     }
     if span == 0.0 { return spacing_none() }
+    // A shorter interval must not stamp a second time along the old path.
+    if s.gone >= s.every { s.gone = std.f32.rem_euclid(s.gone, s.every) }
     let cover = s.gone + span
     if !cover.is_finite() {
         s.begin(at)

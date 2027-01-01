@@ -1,5 +1,7 @@
 /// A value that goes from 0 to 1 in so many whole steps, for keys and the mouse.
 ///
+/// For dragging in landscape, use `.mouse(.Point).even()` in `about` and `.Middle`, `.Top` or `.Bottom`.
+///
 ///     let by = if i.pressed(RIGHT) { 1 } else if i.pressed(LEFT) { -1 } else { 0 }
 ///     let dragged = g.music.drag(i.now, i.holds(CLICK), .Middle, 0.0, 10.0, 50.0, 5.0)
 ///     if g.music.move_by(by) || dragged { g.loud = g.music.share() }
