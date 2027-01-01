@@ -177,8 +177,8 @@ impl carve.Shape for Person {
                 // she stops, looks up into the tree, and then the hand goes there, too
                 .Act("Point", 5.2, [
                     carve.Key { at: 0.60, does: [.Late("head", 0.05), .Body(0.015, 0.0, 0.0), .Turn("chest", -2.0, 8.0, 0.0), .Turn("head", -9.0, 24.0, 4.0)] },
-                    carve.Key { at: 1.35, does: [.Body(0.030, 0.006, -0.010), .Turn("chest", -5.0, 16.0, -3.0), .Turn("head", -14.0, 28.0, 6.0), .Put("arm.L", (0.46, 1.77, 0.10))] },
-                    carve.Key { at: 2.60, does: [.Put("arm.L", (0.47, 1.75, 0.13)), .Turn("head", -11.0, 24.0, 4.0)] },
+                    carve.Key { at: 1.35, does: [.Body(0.030, 0.006, -0.010), .Turn("chest", -5.0, 16.0, -3.0), .Turn("head", -14.0, 28.0, 6.0), .Put("arm.L", (0.58, 1.50, 0.18))] },
+                    carve.Key { at: 2.60, does: [.Put("arm.L", (0.57, 1.53, 0.20)), .Turn("head", -11.0, 24.0, 4.0)] },
                     carve.Key { at: 3.50, does: [.Body(0.0, -0.008, 0.012), .Turn("chest", 5.0, -3.0, 0.0), .Turn("head", 8.0, -4.0, 0.0), .Put("arm.L", (0.36, 1.10, 0.27))] },
                     carve.Key { at: 5.05, does: [.Stand] },
                 ]),
