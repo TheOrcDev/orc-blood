@@ -136,15 +136,23 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 
   What is pressed during the stop is pressed in the first step after it, so no roll and no second blow is lost, and the turn of the mouse isn't either. Count whatever is a rule, such as poison that hurts every half second, in the steps that go on, and not by the number of all steps. `p.time` goes on: sparks, dust and sound by it make the hit. For a player who wants less motion the shake is left out by itself and the stop stays.
 
-- **Slow motion:** the world takes fewer steps, each still 1/60 s, so a jump is as high at quarter speed. Aim can stay at full speed: call the camera every host step, and only the walker or an enemy inside `.Some`. `slow: kit.slowmo(0.25, 12)` in the struct, and then
+- **Slow motion:** the world takes fewer steps, each still 1/60 s, so a jump is as high at quarter speed. The aim stays at full speed when the camera is called every host step, and only the walker or an enemy inside `.Some`. `slow: kit.slowmo(0.25, 12)` and `was: kit.Vec3` in the struct, and then
   ```blood
   if g.slow.step(i, want) is .Some(sim) {
+      g.was = g.hero.at
       g.hero.step(wish, sim.pressed(JUMP), sim.holds(JUMP), g.level)
   }
+  // every host step: the camera goes along with where the hero is seen, which glides, while hero.at moves only when the world does
+  g.eye.step(g.was.mix(g.hero.at, g.slow.between(1.0)), i.now.look_x, i.now.look_y, g.level)
+
+  // in draw: `b` for what steps inside .Some, and p.between for what steps every host step, as the camera does here
   let b = g.slow.between(p.between)
-  p.camera = g.eye.seen(b)
+  let hero = g.was.mix(g.hero.at, b)
+  p.camera = g.eye.seen(p.between)
   p.time = g.slow.time(p.between)
   ```
+  At full speed `b` is `p.between` itself. A camera that steps inside `.Some`, too, is drawn with `b`; then the mouse turns it only when the world steps.
+  Hold loops and set `s.mix` and `s.muffle` in every host step, outside `.Some`, with `kit.How { pitch: g.slow.pitch() }` for the loops: a loop ends in a step that doesn't hold it, and a channel opens again in one that says nothing. Sounds that play once may stay with the world.
   What is pressed on a skipped tick is pressed on the next one that runs, as with a hit. `g.slow.pitch()` is 1 at full speed and 0.625 at quarter speed, for `kit.How`. Breath and who is slowed stay with the game.
 
 ## Ladders and lines
@@ -602,7 +610,7 @@ if i.pressed(CLICK) && kit.over(i.now, sx, sy, 10.0, 10.0) { let _ = bag.select(
 if bought && bag.take(COIN, 5) { let _ = bag.add(POTION, 1, 10) }
 ```
 
-Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty.
+Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty. So does one with more slots than the bag has, with a stack above the last number or an item above the one before it: once somebody has saves of your game, never make the bag smaller and never lower those two.
 
 ## Saves
 
@@ -678,7 +686,9 @@ if i.pressed(UNLOCK) && tree.unlock(g.cursor_node) { s.play(.Pass, kit.How {}) }
 let speed_bonus = 1.0 + tree.rank(SWIFT).to_f32() * 0.1
 ```
 
-A node needs every `need` id already unlocked, and every `excludes` id still at rank 0. `refund` gives the cost back unless a child would be left without its parent. `reset_all` returns every spent point. At most 256 nodes, first id wins if two share one. Save with `tree.save("tree", mut s)` and restore with `tree.load("tree", saved, 99)`. A save that unlocks a child without its parent, two peers that shut each other out, a rank above `max_rank`, or the wrong number of ranks is thrown away.
+A node needs every `need` id already unlocked, and every `excludes` id still at rank 0. `refund` gives the cost back unless a child would be left without its parent. `reset_all` returns every spent point. At most 256 nodes, first id wins if two share one. Save with `tree.save("tree", mut s)` and restore with `tree.load("tree", saved, 99)`. A save that unlocks a child without its parent, two peers that shut each other out, a rank above `max_rank`, or more ranks than there are nodes is thrown away: ranks and points are 0 then.
+
+Once somebody has saves of your game, **add new nodes only at the end of the list**. An older save then keeps its ranks and points, and the new nodes begin at 0. Ranks are kept by place, so never reorder nodes or take one out, and don't lower a `max_rank` or add a `need` or `excludes` to an old node: a rank would go to another node, or the whole save be thrown away.
 
 ## Controls on the live page
 
@@ -990,7 +1000,7 @@ fn harms() -> bool { true }
 // in draw
 p.add(kit.Thing { shape: .Model(0), at, harm: kit.Harm { burnt: g.burnt, embers: g.embers, from: kit.vec3(0.0, -0.5, 0.0), reach: 1.2 } })
 ```
-- `burnt` goes from 0 over brown and black to charcoal at 1, from the place `from` as far as `reach` metres, both in the thing's own axes. Leave `reach` out and it burns everywhere at once. Let the `reach` of a fire that spreads grow from 0.01, never from 0. `embers` lets what is burnt glow. It lights nothing: put a `kit.Lamp` beside it, and flames and smoke as sprites.
+- `burnt` goes from 0 over brown and black to charcoal at 1, from the place `from` as far as `reach` metres, both in the thing's own axes. Leave `reach` out and it burns everywhere at once. A fire that spreads has a `reach` that grows from 0.01: `reach: std.f32.max(0.01, g.fire_age * 0.4)`. Below 0 nothing burns yet, and 0 is everywhere. `embers` lets what is burnt glow. It lights nothing: put a `kit.Lamp` beside it, and flames and smoke as sprites.
 - `wet` from 0 to 1 soaks into wood and hide, runs down in the grain and hangs in drops on metal and tusk; `frost` from 0 to 1 begins on edges, on tips and on what looks up. Rain that puts out a fire: `embers` down while `wet` goes up.
 - **Name the materials** of a model: wood, iron or steel, hide or leather or cord, tusk or bone or horn, reed or straw, stone or clay. Each burns in its own way. Without a name, what the file says is metal takes it as metal and all else as wood, whose grain runs upwards in the file. In a material without any picture only the names of `stuff` count (wood, metal, stone, cloth and so on); hide and tusk burn like wood there.
 - It is the look alone. Nothing spreads by itself, nothing in the game changes, and figures, glass and cutouts don't take it.
@@ -1059,7 +1069,7 @@ Keep meshes small (65536 corners at most). In one WebAssembly run, building a mo
 
 **Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. Inside a closed hall, ship or cave, name a 2:1 picture of all round in `about`: `.reflection("hall.jpg")` (PNG or JPEG below `assets/`, ahead in its middle and straight up along its top, with a line in CREDITS.md), and choose it in `draw`: `p.reflect = .Some(kit.Reflect { map: 0 })` (with `mix`, `bright` and `yaw`). Without `p.reflect`, or with `mix: 0.0`, mirrors show the sky again. Only a wet floor mirrors moving things live, see below.
 
-**Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. The light grows with the size of what glows: a small lantern that is to light the ground needs a lamp beside it. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. With `bright` 1 its light has half its greatest strength 2.5 m away, with 2 at 3.6 m and with 4 at 5 m; it ends at `reach`, so make that at least twice as far. In a figure's hand it is `p.lamp_on(g.man, "hand.L", kit.Lamp { .. })`, because only the picture knows where the hand is; its `at` is by the same axes as in `p.hangs`. Put it 0.2 m further out from the body than the lantern, or the outer side of the arm stays dark. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow unless they are told to.
+**Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. The light grows with the size of what glows: a small lantern that is to light the ground needs a lamp beside it. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. With `bright` 1 its light has half its greatest strength 2.5 m away, with 2 at 3.6 m and with 4 at 5 m; it ends at `reach`, so make that at least twice as far. More than `bright` 1 makes the lit ground wider, hardly brighter in its middle. In a figure's hand it is `p.lamp_on(g.man, "hand.L", kit.Lamp { .. })`, because only the picture knows where the hand is; its `at` is by the same axes as in `p.hangs`. Put it 0.2 m further out from the body than the lantern, or the outer side of the arm stays dark. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow unless they are told to.
 
 **What the camera can't see** isn't painted: neither in the picture nor in a wet floor's mirror, and you do nothing for it. Figures are tested in their pose, except those with changes of shape (morph targets), which are always drawn. It goes by whole things: a level that is one large mesh is always painted whole, so make it out of pieces of a room's or a street corner's size. Whatever you put into the picture still throws its shadow and its light from behind the camera, so leave that in: what is too far away for its shadow to fall near the camera is left out of the shadows by itself. `orc see` says how many things were in sight, `5/220 things in sight`.
 
@@ -1091,7 +1101,7 @@ p.lamps.push(kit.Lamp { at: p.camera.at, way: p.camera.ahead, cone: 0.6, soft: 0
 
 **Screen filters.** Say `fn filters() -> bool { true }` in `impl kit.Game`. In `draw`, set `p.filter = .Some(kit.ScreenFilter { vignette: 0.8, vignette_color: kit.rgb(0x901818), desaturate: 0.5 })` for red edges and faded colours. Each strength runs from 0 to 1. Use `tint_mix` to wash the whole picture in `tint`. Set `night_vision` to brighten dim light in that colour (white gives green night vision), or `raindrops` for drops on the lens. They run with `p.time`. With `p.calm` they stay still and bend light less, and night vision has no grain. Words and boxes keep their colours. Leave `Picture.filter` at `.None` for the usual picture.
 
-**Light and air:** `sun` (where it stands), `sun_color`, `sky` (straight up), `horizon`, `shade` (how much light comes from everywhere: 0.15 in space, 0.45 on a clear day, 0.8 under clouds), `haze`, `clouds`, `exposure`, `bloom`, `vivid` (1: darker darks and fuller colours), and mist that lies low: `mist`, `mist_level`, `mist_high`. Below `mist_level` it gets thicker still, up to 20 times: put the level on the lowest ground one sees. In space: `stars: 1.0`, `nebula: 0.7` with `nebula_color`, dark `sky` and `horizon`. A night on the ground: `shade: 0.3`, `sun_color` 0x4A5F8C as the moon, `sky` 0x060A18, `horizon` 0x141D33, `stars: 0.7`, and lamps for what matters. In a closed room `sun_color` 0x000000: then the sun's shadows aren't worked out at all, and `sky` and `horizon` are the colour of the room's own dim light, not of the sky outside.
+**Light and air:** `sun` (where it stands), `sun_color`, `sky` (straight up), `horizon`, `shade` (how much light comes from everywhere: 0.15 in space, 0.45 on a clear day, 0.8 under clouds at noon), `haze`, `clouds`, `exposure`, `bloom`, `vivid` (1: darker darks and fuller colours), and mist that lies low: `mist`, `mist_level`, `mist_high`. Below `mist_level` it gets thicker still, up to 20 times: put the level on the lowest ground one sees. In space: `stars: 1.0`, `nebula: 0.7` with `nebula_color`, dark `sky` and `horizon`. A night on the ground: `shade: 0.3`, `sun_color` 0x4A5F8C as the moon, `sky` 0x060A18, `horizon` 0x141D33, `stars: 0.7`, and lamps for what matters. In a closed room `sun_color` 0x000000: then the sun's shadows aren't worked out at all, and `sky` and `horizon` are the colour of the room's own dim light, not of the sky outside.
 
 When model and figure textures exceed the graphics budget, the least recently seen files keep only a copy up to 64 pixels across. Returning to a room brings the full textures back automatically. If a file can't be loaded then, its small copy stays, the game goes on, and it is tried again later.
 If the current picture alone goes over budget, the largest textures lose detail first, down to 512 pixels on the long side. A page at default quality may retry once at low before play if the card runs out of memory. It never restarts in play or with an explicit level.

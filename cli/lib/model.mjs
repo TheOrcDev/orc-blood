@@ -15,7 +15,7 @@ import { assemble } from './new.mjs';
 import { png } from './png.mjs';
 import { Instance } from '../web/game.js';
 import { build, findGame, short } from './project.mjs';
-import { options, stopped } from './say.mjs';
+import { noLink, options, stopped } from './say.mjs';
 import { Stage } from './stage.mjs';
 import { HOME, PARTS, wrong } from './tools.mjs';
 
@@ -257,9 +257,10 @@ export async function model(argv, { clips: own = null } = {}) {
     const all = [...seen.taken, ...OUTLINES.map((i) => ({ png: outline(flat, VIEWS[i][1], half), label: `outline: ${VIEWS[i][0]}` }))];
     const paper = missing ? null : await Stage.paper();
     if (paper) try {
+      if (game) noLink(game, path.dirname(out));
       fs.mkdirSync(path.dirname(out), { recursive: true });
       // Whole or not at all: two may look at the same model.
-      const put = async (to, pictures, how) => { const next = `${to}.${process.pid}`; fs.writeFileSync(next, await paper.sheet(pictures, { width: WIDTH, height: HEIGHT, ...how })); move(next, to); };
+      const put = async (to, pictures, how) => { const next = `${to}.${process.pid}`; remove(next); fs.writeFileSync(next, await paper.sheet(pictures, { width: WIDTH, height: HEIGHT, ...how })); move(next, to); };
       await put(out, all, { columns: 4 });
       sheet = shown;
       if (seen.moved.length) {
