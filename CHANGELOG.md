@@ -87,6 +87,12 @@ For those who change the engine: whoever changes something that a game notices w
 - Say `fn rooms() -> bool { true }` in `impl kit.Game` and set `kit.Reflect.room` to fit a panorama to the walls of a room. Rough reflections follow the light nearby.
 - `highlight` on a `Thing` or an `Actor` shows its coloured shape behind walls, and `heat` with `Picture.thermal` shows warm bodies in a cold room, both in a game that says `fn highlights() -> bool { true }`.
 - `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once. A hand can follow another held by `reach_on` in either drawing order.
+- `kit.Glider` is a parachute or a wingsuit for a walker: `kit.parachute()`, `kit.wingsuit()`. It trades height for the way ahead and speed for height, lands on solids, meshes and hills, and never gains more than it gives. Its `step` takes the place of the hero's while it is open.
+- `kit.Drone` is a small flying eye for scouting: `kit.drone(at)`. It goes every way, slides along walls, stays within `max_range` of its `origin`, and `camera` is what it sees.
+- `kit.Swim` lets a walker wade, swim, dive and climb out, and `kit.Fluid` says where water, a stream or a bog is. `if !g.swim.step(mut g.hero, want, i.axis(DIVE, JUMP), [g.lake], g.level) { g.hero.step(..) }`. `underwater` goes with `kit.Breath`, `splashed` with a sound.
+- `kit.Mount` is a gun on its stand or the upper body of a walking machine. `kit.mount(at, yaw, arc, lowest, highest)`, then `gun.step(look_x, look_y)`, `gun.aim_ray(0.9)` and `gun.kick(0.025, 0.008)`. An arc of 0 turns all the way round, `follow_base` carries it along, `step_to` aims by itself.
+- `kit.Boat` floats, drives, drifts with the water and slides along rocks and banks. `kit.boat(at, yaw, radius)`, then `raft.step(throttle, steer, water_level, current, rocks)` every step. It gives how hard it ran into something.
+- Empty hands of a two-legged figure come a little after the forearm in a walk, a run and an act, once its model is made again. A hand that holds, is placed or is turned stays as it was. Does your game put a weapon in a hand that `carve` doesn't know of? `.Turn("arm.R.hand", 0.0, 0.0, 0.0)` in `.GoWith` keeps it in line.
 
 ### Mended
 
