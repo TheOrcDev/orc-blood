@@ -13,12 +13,13 @@ import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader as filesOf } from './project.mjs';
 import { inOneLine } from './say.mjs';
 import { holesOf } from './leaves.mjs';
+import { ENOUGH, lightOf, standsOut } from './light.mjs';
 import { Reader, hidden, measures, people, picture, rests } from './seen.mjs';
 
 /** So many points of the small picture a thing needs to get a name: 640 of one of 1280 x 720. What is smaller nobody knows by its look. */
 export const KNOWN = 40;
 /** The last line of every answer, so that nobody takes silence for "all is well". */
-export const UNKNOWN = 'Not known from here: colour, light, surfaces, movement, whether it is too dark to see, what a narrower screen than 16:9 leaves out at the sides, whether it looks right. For these: orc see.';
+export const UNKNOWN = 'Not known from here: colour, surfaces, movement, how bright it is, what a narrower screen than 16:9 leaves out at the sides, whether it looks right. For these: orc see.';
 const deg = (r) => r * 180 / Math.PI, wrap = (d) => ((d + 540) % 360) - 180, r1 = (x) => Number(x.toFixed(1)), r3 = (x) => Number(x.toFixed(3));
 const heading = (v) => deg(Math.atan2(v[0], -v[2]));
 /** An order that could not be done: the reason, and what to do instead. */
@@ -165,7 +166,14 @@ export class Session {
     }
     // a small thing counts, too, when the game says that one stands before it
     const counts = (t) => t.points >= KNOWN || (t.points > 0 && !!t.told && (!!t.told.meant || t.told.can.some((c) => c.near)));
-    const named = groups.filter((t) => !t.plain), now = named.filter(counts), fresh = [];
+    const named = groups.filter((t) => !t.plain), large = named.filter(counts), light = lightOf(this.reader), fresh = [], faint = [], dim = [];
+    // What is there and large enough may still be too dark, or too like what is behind it. Only what stands out is in sight; of the rest, one may or may not make it out.
+    const now = large.filter((t) => {
+      const stands = t.stands = standsOut(this.reader, pic, light, t, nameOf, (name) => this.holesOf(name)), enough = Math.min(ENOUGH, t.points * 0.6);
+      if (stands === null || stands >= enough) return true;
+      (stands >= enough * 0.6 ? faint : dim).push(t);
+      return false;
+    });
     const half = deg(Math.atan(Math.tan(camera.lens * Math.PI / 360) * 16 / 9)), sees = (at) => Math.abs(bearing(me, at).turn) < half, rest = now.filter((t) => !t.told);
     for (const t of now) {
       // a name that the game gave is there once, so what moves is known again
@@ -176,7 +184,7 @@ export class Session {
     this.last = g.steps;
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
-    return this.view = { nameOf, pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && !counts(t)).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: figures.filter((f) => !f.draw.body).length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
+    return this.view = { nameOf, faint, dim, pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && !counts(t)).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: figures.filter((f) => !f.draw.body).length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
   }
   /** The whole game as it is now, to try something and take it back. */
   keep() {
@@ -431,8 +439,10 @@ export function gather(s, near) {
   const notSure = [];
   if (!known) notSure.push('everything that is to be seen: this game draws in a way of its own, and only what engine/plain draws can be read');
   if (v.air > 0) notSure.push('whether haze or mist hides what is far away');
-  const dark = darkness(v.look, v.lamps, now.map((g) => ({ name: g.name, at: g.at, high: g.told?.high ?? 1 })));
+  // for what could not be worked out by its points
+  const dark = darkness(v.look, v.lamps, now.filter((g) => g.stands === null).map((g) => ({ name: g.name, at: g.at, high: g.told?.high ?? 1 })));
   if (dark) notSure.push(dark);
+  if (v.faint.length) notSure.push(`whether one can make out ${[...new Map(v.faint.sort((a, b) => a.far - b.far).map((g) => [g.name, g])).values()].slice(0, 6).map((g) => `${g.name} (${where(placed(g))})`).join(', ')}: hardly anything of it stands out from what is behind it`);
   if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
   const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
   if (!v.exact) notSure.push('directions, should the picture look past the middle: this game has no orc_inspect');
@@ -441,7 +451,7 @@ export function gather(s, near) {
     game: inOneLine(s.g.about.name), step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
     screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: inOneLine(w.says.trim()), where: lies(w) })),
     ...(v.field && { typing: { who: v.field.who, hint: inOneLine(v.field.says.trim()) } }),
-    known, inSight, small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
+    known, inSight, dim: v.dim.sort((a, b) => a.far - b.far).map(placed), small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
     odd, before, heard: [...lately.values()], keys: s.g.about.actions.map((a) => a.name), mouse: s.g.about.mouse, notSure, unknown: UNKNOWN,
   };
 }
@@ -465,6 +475,7 @@ export function inWords(d) {
   }
   if (d.inSight.length > 24) out.push(`  and ${d.inSight.length - 24} more kinds, further away`);
   if (d.small) out.push(`  ${d.small} small or far things that one can't make out from here`);
+  if (d.dim.length) out.push(`  Too dark to make out, or too like what is behind it: ${d.dim.length === 1 ? 'something' : `${d.dim.length} things, the nearest`} ${where(d.dim[0])}`);
   const { kinds } = d.shapes;
   if (kinds.length) out.push(`  ${NAMELESS}: ${kinds.length === 1 ? '1 kind' : `${kinds.length} kinds`}, ${percent(d.shapes.share)} of the picture (${kinds.slice(0, 4).map((k) => `${k.name} ${percent(k.share)}`).join(', ')})`);
   if (d.odd.length) out.push(`Odd, unless it is meant so: ${d.odd.slice(0, 6).map((o) => (o.gap === undefined ? `${o.name} is right before your eyes and covers ${o.sure ? '' : 'about '}${percent(o.share)}` : `${o.name} (${where(o)}) has nothing under it for ${o.gap} m, then ${o.over}${o.sure ? '' : ' (not sure)'}`)).join('; ')}${d.odd.length > 6 ? `; and ${d.odd.length - 6} more` : ''}`);
