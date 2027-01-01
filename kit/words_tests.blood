@@ -158,6 +158,8 @@ test "fit cuts at the last space when enough of the name remains" {
     let text = "Ceremonial sword of the northern watch"
     let at = fit_wide(w, size, "Ceremonial sword o...")
     assert w.fit(size, at, text) == "Ceremonial sword..."
+    let exact = fit_wide(w, size, "Ceremonial sword...")
+    assert w.fit(size, exact, text) == "Ceremonial sword..."
 }
 
 test "fit cuts between letters when the first word alone is too long" {
@@ -257,4 +259,10 @@ test "fit measures a font of one's own as wrap does" {
     assert w.fit(size, room, "abcde") == "abcde"
     assert w.fit(size, room, text) == "ab..."
     assert fit_wide(w, size, w.fit(size, room, text)) <= room
+}
+
+test "fit cuts before the first of several spaces" {
+    let w = Words.new()
+    let room = fit_wide(w, 4.0, "Hello  W...")
+    assert w.fit(4.0, room, "Hello  World") == "Hello..."
 }

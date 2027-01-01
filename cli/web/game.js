@@ -75,7 +75,7 @@ export class Instance {
       throw this.dead;
     }
   }
-  // Blood 0.0.26 leaves its last trap in memory. The first 32-bit word is its code; read directly from linear memory
+  // Blood 0.0.29 leaves its last trap in memory. The first 32-bit word is its code; read directly from linear memory
   // using the pointer cached at init so no WASM export is invoked after a trap.
   trapCode() {
     try {
