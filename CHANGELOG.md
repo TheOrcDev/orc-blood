@@ -85,6 +85,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once. A hand can follow another held by `reach_on` in either drawing order.
 - `kit.Glider` is a parachute or a wingsuit for a walker: `kit.parachute()`, `kit.wingsuit()`. It trades height for the way ahead and speed for height, lands on solids, meshes and hills, and never gains more than it gives. Its `step` takes the place of the hero's while it is open.
 - `kit.Drone` is a small flying eye for scouting: `kit.drone(at)`. It goes every way, slides along walls, stays within `max_range` of its `origin`, and `camera` is what it sees.
+- `kit.Swim` lets a walker wade, swim, dive and climb out, and `kit.Fluid` says where water, a stream or a bog is. `if !g.swim.step(mut g.hero, want, i.axis(DIVE, JUMP), [g.lake], g.level) { g.hero.step(..) }`. `underwater` goes with `kit.Breath`, `splashed` with a sound.
 
 ### Mended
 
