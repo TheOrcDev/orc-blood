@@ -37,6 +37,26 @@ test "a hand has its fingers beyond the palm, each with a nail, and the thumb on
     assert h.at(at3(0.25, 0.0, 0.0)).d < 0.0 && h.at(at3(0.25, 0.0, 0.0)).finger == 0
     assert h.at(at3(0.34, -0.075, 0.26)).finger == 9
 }
+/// How broad the fingers are together, and how many of them one can tell apart, looking at the places where they are `far` out, wherever they bend to.
+priv fn across_fingers(h: Hand, far: f32) -> (f32, u32) {
+    let (first, last, many, was) = (9.0f32, -9.0f32, 0u32, false)
+    for i in 0..300u64 {
+        let (z, on) = (i.to_f32() * 0.002 - 0.3, false)
+        for j in 0..60u64 { let t = h.at(at3(far, 0.1 - j.to_f32() * 0.01, z)) ; if t.d < 0.0 && t.finger < 9 { on = true } }
+        if on { first = low(first, z) ; last = high(last, z) ; if !was { many += 1 } }
+        was = on
+    }
+    (last - first, many)
+}
+test "fingers that bend close up instead of standing out like a fan, and the thumb comes in" {
+    let (flat, bent) = (Hand { curl: 0.0 }, Hand { curl: 0.7 })
+    let (wide, four) = across_fingers(flat, 0.70)
+    let (slim, _) = across_fingers(bent, 0.70)
+    assert four == 4
+    assert slim < wide - 0.03
+    assert flat.at(at3(0.44, -0.095, 0.272)).finger == 9 && flat.at(at3(0.44, -0.095, 0.272)).d < 0.0
+    assert bent.at(at3(0.44, -0.095, 0.272)).d > 0.0 && bent.at(at3(0.44, -0.172, 0.187)).d < 0.0
+}
 test "sheets that are no drawings are refused with words" {
     let few: Vec<u8> = Vec.filled(300, 0u8)
     let said = try { let _ = provide { std.tasks.PoolTasks } { seen(Drawn { tall: 1.8 }, [Sheet { name: "body", wide: 10, high: 10, dots: move few }])? } ; "" } catch { Error { detail, .. } => detail }
@@ -73,9 +93,9 @@ priv fn coat(half: f32) -> Side { Side { d: [((i % 100).to_f32() - 50.0).abs() -
 priv fn arms_out() -> Vec<Line> { [Line { name: "arm", does: .Arm, points: [(0.2, 1.5, 0.0), (0.5, 1.5, 0.0), (0.75, 1.5, 0.0), (0.9, 1.5, 0.0)], thick: 0.06, both: true }] }
 test "a broad coat holds the arms further off, a narrow one leaves the walk as it was, and words of its own stay" {
     let asked: Vec<Move> = [.Rest("Idle"), .Go("Walk", .Walk, 1.2), .GoWith("Carry", .Walk, 1.2, [])]
-    let narrow = beside(coat(0.15), arms_out(), asked, 2.0)
+    let narrow = beside(coat(0.15), arms_out(), asked, 2.0, 0.35)
     assert narrow[0] is .Rest(_) && narrow[1] is .Go(_, _, _)
-    let broad = beside(coat(0.35), arms_out(), asked, 2.0)
+    let broad = beside(coat(0.35), arms_out(), asked, 2.0, 0.35)
     assert broad[0] is .RestWith(_, a) && a.len() == 2
     assert broad[1] is .GoWith(_, _, _, b) && b.len() == 2 && b[0] is .Turn(_, _, _, left) && left > 10.0 && left < 36.0
     assert broad[2] is .GoWith(_, _, _, c) && c.len() == 0
@@ -84,7 +104,7 @@ test "with a broad coat both hands hang further out, at every moment of the walk
     let r = whole(person())?
     let (left, right) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"))
     let asked: Vec<Move> = [.Go("Walk", .Walk, 1.2), .Rest("Idle")]
-    let broad = beside(coat(0.35), arms_out(), asked, 2.0)
+    let broad = beside(coat(0.35), arms_out(), asked, 2.0, 0.35)
     for i in 0..2u64 {
         let (was, now) = (moved(r, asked[i])?, moved(r, broad[i])?)
         for k in 0..now.moments {
@@ -144,4 +164,34 @@ test "of two parts behind each other the one near the axis counts, unless the ot
     assert (a + 0.48).abs() < 0.021 && (b + 0.12).abs() < 0.021
     let (a, b) = two_behind(-0.22, 0.08).piece(c, q.x + 9.0, q.y, 0.5)
     assert a > b
+}
+test "what one drawing shows brighter and greyer than another is shine; steel, a tusk and a shadow are not" {
+    let skin = at3(0.20, 0.19, 0.09)
+    assert shine(at3(0.42, 0.42, 0.34), skin) > 0.9
+    assert shine(skin, skin) == 0.0 && shine(skin, at3(0.42, 0.42, 0.34)) == 0.0
+    assert shine(skin.mul(1.8), skin) == 0.0
+    assert shine(at3(0.60, 0.60, 0.60), at3(0.30, 0.30, 0.30)) == 0.0
+    assert shine(skin, at3(0.0, 0.0, 0.0)) == 0.0
+}
+/// An arm along x, 12 cm in radius, as the front and the back show it, and as the left side does: that one looks along it at a fist of 30 cm.
+priv fn arm_drawn(k: u64, arm: V3, fist: V3) -> Side {
+    let c = blank_side(k, 0.0)
+    c.w = 400 ; c.h = 400 ; c.cx = 200.0 ; c.top = 16.0 ; c.low = 384.0 ; c.s = 184.0
+    let big: f32 = if k == 2 { 0.30 } else { 0.12 }
+    for o in 0..160000u64 {
+        let p = c.back((o % 400).to_f32(), (o / 400).to_f32(), 0.0)
+        let (up, along) = (p.y - 1.4, if k == 2 { p.z } else { 0.0 })
+        let off = std.f32.sqrt(up * up + along * along)
+        c.d.push((off - big) * c.s)
+        c.hue.push(if k == 2 { fist } else { arm })
+        c.z.push(if off > big { -9.0 } else if k == 2 { 0.9 } else { std.f32.sqrt(big * big - off * off) })
+    }
+    c.wash = c.hue.clone()
+    c
+}
+test "the top of an arm has the colour that front and back show by its outline, not the fist's that hides it from the side" {
+    let (arm, fist) = (at3(0.10, 0.04, 0.03), at3(0.30, 0.28, 0.12))
+    let sides: Vec<Side> = [arm_drawn(0, arm, fist), arm_drawn(2, arm, fist), arm_drawn(4, arm, fist)]
+    let it = told_by(sides, at3(0.86, 1.52, 0.0), at3(0.15, 0.989, 0.0), true).hue
+    assert it.distance(arm) < 0.02
 }
