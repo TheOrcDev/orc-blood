@@ -1049,10 +1049,14 @@ test('at a larger text size a centred line has the whole window, and one that fi
             w.clear();
           }
           if (scale === 1) continue;      // there a line never breaks
-          const e = show(scale, `text t 0 20 ${(width * 1.4) / one / scale} ffffffff ${says}`), rows = document.createRange();
-          rows.selectNodeContents(e);
-          const seen = [...rows.getClientRects()].filter((r) => r.width > 20);      // without the space at which it breaks
+          const rowsOf = (e) => { const all = document.createRange(); all.selectNodeContents(e); return [...all.getClientRects()].filter((r) => r.width > 20); };      // without the space at which it breaks
+          const long = `${(width * 1.4) / one / scale} ffffffff ${says}`, seen = rowsOf(show(scale, `text t 0 20 ${long}`));
           if (seen.length !== 2 || seen.some((r) => r.left < 0 || r.right > width || Math.abs((r.left + r.right) / 2 - width / 2) > 8)) told.push(`${scale}x: the rows of one that is too long go ${seen.map((r) => `from ${Math.round(r.left)} to ${Math.round(r.right)}`).join(', ')}`);
+          for (const [left, right] of [[50, 0], [0, 50]]) for (const x of [0, 5, -5]) {      // a phone held sideways has its notch on one side
+            w.edges = { left, top: 0, right, bottom: 0 };
+            for (const r of rowsOf(show(scale, `text t ${x} 20 ${long}`))) if (r.left < left - 0.5 || r.right > width - right + 0.5) told.push(`${scale}x ${x}: a row from ${Math.round(r.left)} to ${Math.round(r.right)} lies under the notch of ${left || right} ${left ? 'left' : 'right'}`);
+          }
+          w.edges = null;
         }
         return told;
       }, { width, height });
