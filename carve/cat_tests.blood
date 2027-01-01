@@ -147,11 +147,11 @@ test "a trotting cat carries its head low and ahead, and a neck that is low alre
     let r = catlike(beast())?
     let (walk, trot) = (tracked(r, "Walk", .Walk, 0.56)?, tracked(r, "Trot", .Trot, 1.29)?)
     assert neck_up(r, walk) > 35.0
-    assert (neck_up(r, trot) - 25.0).abs() < 0.5
+    assert (neck_up(r, trot) - 15.0).abs() < 0.5
     let lines = beast()
     lines[1].points = [(0.0, 0.265, 0.15), (0.0, 0.272, 0.21), (0.0, 0.262, 0.285)]
     let low_neck = catlike(lines)?
-    assert neck_up(low_neck, tracked(low_neck, "Trot", .Trot, 1.29)?) < 15.0
+    assert neck_up(low_neck, tracked(low_neck, "Trot", .Trot, 1.29)?) < 13.0
 }
 
 test "a trotting cat's paw goes back with the ground already when it lands" {
@@ -162,8 +162,8 @@ test "a trotting cat's paw goes back with the ground already when it lands" {
         if l.does != .Leg { continue }
         if paw_of(w, l.pair) is .Some(paw) {
             let (soon, lands) = (paw_step(paw, l, 0.0, 0.99, stride, r.tall), paw_step(paw, l, 0.0, 0.99999, stride, r.tall))
-            // what it still moves over the ground is less than half of what the ground itself goes meanwhile
-            assert (lands.off.z - soon.off.z + 0.00999 * stride).abs() < 0.5 * 0.00999 * stride
+            // what it still moves over the ground is less than a third of what the ground itself goes meanwhile
+            assert (lands.off.z - soon.off.z + 0.00999 * stride).abs() < 0.33 * 0.00999 * stride
         } else { assert false }
     }
 }
