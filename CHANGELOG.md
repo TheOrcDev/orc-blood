@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
   - `pub impl` and `priv impl` are refused, and so is `pub fn` inside an `impl`. Write `impl` and `fn` alone. `priv impl` stays only where the trait or the type is `priv` itself.
   - `Vec.filled(n, x)` in a function of your own for any type `T` needs to know that `T` can be copied: write `<T: std.Clone>`. With a type that has a name nothing changes.
   - Did you call `blood` yourself in the game's folder? Blood 0.0.29 refuses a folder made for an older one. `orc blood` always takes the right one.
+- **A camera that follows (`kit.follow`) comes closer evenly while somebody falls off an edge.** It was: it jumped closer by several metres in the step in which the edge got between them. It is: it begins up to half a second earlier and is there in time. In `game/` there is nothing to change. Only a game that reads the camera's place, such as one that shoots from it, can notice: if a play in `plays/` ends differently for it, play it again with `orc play` and write down what is true now.
 
 ### New
 
@@ -86,7 +87,6 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- A camera that follows (`kit.follow`) comes closer evenly while somebody falls off an edge, so that it is near enough when the edge gets between them. It jumped there by several metres in a single step. Games need no change. For half a second its place is another one: a play that shoots through the camera while falling may end another way.
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
 
