@@ -342,3 +342,17 @@ test "nobody lies beside itself, and grip and bounce stay sensible" {
     for _ in 0..200u32 { h.step() }
     assert h.parts[b].mid.is_finite() && h.awake() == 0
 }
+
+/// A box of so many metres on every side, loose, with its middle here.
+priv fn loose_box(mut h: Heap, at: Vec3, wide: f32) -> u32 { let p = h.add(at, Turn {}, vec3(wide, wide, wide), BRICKS) ; let _ = h.free([p]) ; p }
+test "a push by no number spoils neither the box nor its neighbours" {
+    let h = heap(3)
+    let (a, b, c) = (loose_box(mut h, vec3(-0.5, 0.5, 0.0), 0.4), loose_box(mut h, vec3(0.0, 0.5, 0.0), 0.4), loose_box(mut h, vec3(0.5, 0.5, 0.0), 0.4))
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    h.push(h.parts[b].body, h.parts[b].mid, bad)
+    for _ in 0..20u32 { h.step() }
+    h.launch(h.parts[b].body, bad, bad)
+    for _ in 0..180u32 { h.step() }
+    for p in [a, c] { assert (h.parts[p].mid.y - 0.2).abs() < 0.01 }
+    assert h.parts[b].mid.is_finite() && (h.parts[b].mid.y - 0.2).abs() < 0.01
+}
