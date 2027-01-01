@@ -1065,3 +1065,20 @@ test "inspect includes the passenger at the carrier's hand" {
     let j = s.p.inspect_json
     assert j.contains("\"actorCount\":2") && j.contains("\"index\":1,\"file\":\"post.glb\",\"at\":[0.5")
 }
+
+test "hidden triangles stay out of inspect and draw statistics" {
+    let s = a_stage(1)
+    s.p.want_inspect = true
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    let a = post(2.0, kit.Vec3 {})
+    a.hide_camera("p")
+    q.actor(a)
+    a.show_part("p")
+    a.opacity = 0.5
+    q.actor(a)
+    let _ = s.shows(move q)
+    assert s.p.inspect_json.contains("\"seen\":false,\"triangles\":0")
+    let drawn = s.cast.drawn_items()
+    assert drawn.len() == 1 && drawn[0].triangles == 3 && drawn[0].instances == 1
+}

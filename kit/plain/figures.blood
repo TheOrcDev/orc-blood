@@ -825,9 +825,8 @@ impl Others for Cast {
         for r in 0..o.roles.len() {
             if o.roles[r].guest.is_empty() { continue }
             let g = o.roles[r].guest[0]
-            let tris: u64 = 0
-            for part in parts { if part.kind == g.kind { tris += (part.count / 3).to_u64() } }
             for i in 0..g.actors.len() {
+                let tris = g.shown_triangles(parts, i)
                 let (_, orig_idx) = g.actors[i]
                 let (s, casts) = if orig_idx < picture.actors.len() {
                     let a = picture.actors[orig_idx]
@@ -849,12 +848,20 @@ impl Others for Cast {
                     let rad = (tall * 0.3).max(0.25)
                     (kit.vec3(s.at.x - rad, s.at.y, s.at.z - rad), kit.vec3(s.at.x + rad, s.at.y + tall.max(0.5), s.at.z + rad), true)
                 }
-                out.push(InspectedActor { index: orig_idx, file: o.roles[r].file.clone(), at: s.at, tall, yaw: s.yaw, lo, hi, casts, triangles: tris, seen: is_seen })
+                out.push(InspectedActor { index: orig_idx, file: o.roles[r].file.clone(), at: s.at, tall, yaw: s.yaw, lo, hi, casts, triangles: tris, seen: is_seen && tris > 0 })
             }
         }
         out.sort_by { (a: InspectedActor, b: InspectedActor) -> std.Ordering => a.index.cmp(b.index) }
         out
     }
+}
+// Count translucent parts once too, even when the actor itself is cloaked.
+priv fn Guest.shown_triangles(g: Guest, parts: [figure.Part], i: u64) -> u64 {
+    let total = 0u64
+    for part in parts {
+        if part.kind == g.kind && g.draws(part, i, false, true) { total += (part.count / 3).to_u64() }
+    }
+    total
 }
 priv fn Guest.glass_part(g: Guest, part: figure.Part) -> bool {
     if part.material is .Some(i) { g.body.model.materials[i].alpha == .Blend } else { false }
@@ -987,10 +994,9 @@ fn Cast.drawn_items(c: Cast) -> Vec<DrawnFigure> {
         if r.guest.is_empty() { continue }
         let g = r.guest[0]
         let (instances, triangles) = (0u32, 0u64)
-        for part in parts {
-            if part.kind != g.kind || part.many == 0 { continue }
-            if part.many > instances { instances = part.many }
-            triangles += (part.count.to_u64() / 3) * part.many.to_u64()
+        for k in 0..g.actors.len() {
+            let shown = g.shown_triangles(parts, k)
+            if shown > 0 { instances += 1 ; triangles += shown }
         }
         for a in c.marches {
             if a.role != i { continue }
