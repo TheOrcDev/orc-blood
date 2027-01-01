@@ -145,6 +145,7 @@ fn harm_meanwhile() -> str {
     }
     line = "$line $HARM_GROUP>$FRAME_GROUP $HARM_MIRROR_GROUP>$MIRROR_FRAME_GROUP"
     for i in 0..MAX_SCREENS.to_u32() { let id = SCREEN_TARGETS + i * VIEW_IDS ; line = "$line ${id + 6}>${id + 4}" }
+    for i in 0..MAX_WALLS.to_u32() { let id = WALL_TARGETS + i * VIEW_IDS ; line = "$line ${id + 6}>${id + 4}" }
     "$line\n"
 }
 /// For a game that says `harms`, once, before its first picture.

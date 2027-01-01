@@ -1,0 +1,160 @@
+/// Places at even distances along the way of something.
+namespace kit
+
+priv fn spacing_close(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
+priv fn spacing_close3(a: Vec3, b: Vec3) -> bool { a.far_from(b) < 0.001 }
+
+priv fn spacing_origin() -> Vec3 { vec3(0.0, 0.0, 0.0) }
+priv fn spacing_along_x(x: f32) -> Vec3 { vec3(x, 0.0, 0.0) }
+
+/// 100 m with four corners, in the ground plane.
+priv fn spacing_crooked() -> Route {
+    route([
+        spacing_origin(),
+        vec3(25.0, 0.0, 0.0),
+        vec3(25.0, 0.0, -25.0),
+        vec3(50.0, 0.0, -25.0),
+        vec3(50.0, 0.0, -50.0),
+    ])
+}
+
+priv fn spacing_drive(every: f32, speed: f32) -> Vec<Vec3> {
+    let r = spacing_crooked()
+    let s = spacing(every)
+    let marks: Vec<Vec3> = []
+    let _ = s.step(r.at(0.0).at)
+    let far = 0.0f32
+    let dt = speed * STEP
+    let long = r.long()
+    while far < long {
+        far += dt
+        if far > long { far = long }
+        for p in s.step(r.at(far).at) { marks.push(p) }
+        if far >= long { break }
+    }
+    marks
+}
+
+test "spacing: the first step gives no place, it only remembers where it is" {
+    let s = spacing(0.5)
+    let a = s.step(spacing_along_x(2.0))
+    assert a.len() == 0
+    let b = s.step(spacing_along_x(2.5))
+    assert b.len() == 1
+    assert spacing_close3(b[0], spacing_along_x(2.5))
+}
+
+test "spacing: one long step on a straight line gives the same places as many short ones" {
+    let every = 0.5f32
+    let short = spacing(every)
+    let long = spacing(every)
+    let _ = short.step(spacing_origin())
+    let _ = long.step(spacing_origin())
+    let many: Vec<Vec3> = []
+    for k in 1..=20u64 {
+        for p in short.step(spacing_along_x(k.to_f32() * 0.25)) { many.push(p) }
+    }
+    let once = long.step(spacing_along_x(5.0))
+    assert many.len() == once.len()
+    assert many.len() == 10
+    for i in 0..many.len() { assert spacing_close3(many[i], once[i]) }
+}
+
+test "spacing: a step that passes three places gives three, in the order of the way" {
+    let s = spacing(0.5)
+    let _ = s.step(spacing_origin())
+    let hit = s.step(spacing_along_x(1.6))
+    assert hit.len() == 3
+    assert spacing_close3(hit[0], spacing_along_x(0.5))
+    assert spacing_close3(hit[1], spacing_along_x(1.0))
+    assert spacing_close3(hit[2], spacing_along_x(1.5))
+}
+
+test "spacing: a corner runs the distance along the way, not straight across" {
+    let s = spacing(0.5)
+    let _ = s.step(spacing_origin())
+    assert s.step(spacing_along_x(0.4)).len() == 0
+    let hit = s.step(vec3(0.4, 0.0, -0.4))
+    assert hit.len() == 1
+    assert spacing_close3(hit[0], vec3(0.4, 0.0, -0.1))
+    assert hit[0].far_from(spacing_origin()) > 0.4
+}
+
+test "spacing: standing still gives none, and what was left of the distance stays" {
+    let s = spacing(0.5)
+    let _ = s.step(spacing_origin())
+    assert s.step(spacing_along_x(0.3)).len() == 0
+    let still = spacing_along_x(0.3)
+    assert s.step(still).len() == 0
+    assert s.step(still).len() == 0
+    let hit = s.step(spacing_along_x(0.6))
+    assert hit.len() == 1
+    assert spacing_close3(hit[0], spacing_along_x(0.5))
+}
+
+test "spacing: more than 64 places in one step is none, and it begins anew there" {
+    let s = spacing(0.25)
+    let _ = s.step(spacing_origin())
+    assert s.step(spacing_along_x(16.25)).len() == 0
+    let hit = s.step(spacing_along_x(16.5))
+    assert hit.len() == 1
+    assert spacing_close3(hit[0], spacing_along_x(16.5))
+    let ok = spacing(0.25)
+    let _ = ok.step(spacing_origin())
+    assert ok.step(spacing_along_x(16.0)).len() == 64
+}
+
+test "spacing: jump_to gives none for the way between, and the distance begins at 0" {
+    let s = spacing(0.5)
+    let _ = s.step(spacing_origin())
+    s.jump_to(spacing_along_x(10.0))
+    let hit = s.step(spacing_along_x(10.5))
+    assert hit.len() == 1
+    assert spacing_close3(hit[0], spacing_along_x(10.5))
+}
+
+test "spacing: every 0, below 0 or no number never gives a place" {
+    for every in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        let s = spacing(every)
+        assert s.step(spacing_origin()).len() == 0
+        assert s.step(spacing_along_x(8.0)).len() == 0
+        assert s.step(spacing_along_x(16.0)).len() == 0
+    }
+}
+
+test "spacing: every changed in play counts from the next step on" {
+    let s = spacing(0.5)
+    let _ = s.step(spacing_origin())
+    assert s.step(spacing_along_x(0.4)).len() == 0
+    s.every = 1.0
+    let hit = s.step(spacing_along_x(1.1))
+    assert hit.len() == 1
+    assert spacing_close3(hit[0], spacing_along_x(1.0))
+}
+
+test "spacing: a place that is no real place gives none, and the last good one stays" {
+    let s = spacing(0.5)
+    let _ = s.step(spacing_origin())
+    for bad in [vec3(std.f32.NAN, 0.0, 0.0), vec3(0.0, std.f32.INFINITY, 0.0), vec3(0.0, 0.0, -std.f32.INFINITY)] {
+        assert s.step(bad).len() == 0
+        s.jump_to(bad)
+    }
+    let hit = s.step(spacing_along_x(0.5))
+    assert hit.len() == 1
+    assert spacing_close3(hit[0], spacing_along_x(0.5))
+}
+
+test "spacing: the same crooked way at 1 m/s and at 20 m/s" {
+    let every = 0.5f32
+    let slow = spacing_drive(every, 1.0)
+    let fast = spacing_drive(every, 20.0)
+    let a = slow.len()
+    let b = fast.len()
+    assert a == b || a + 1 == b || b + 1 == a
+    assert a > 190 && a < 210
+    for marks in [slow, fast] {
+        for i in 1..marks.len() {
+            assert marks[i].far_from(marks[i - 1]) <= every + 0.001
+        }
+    }
+}

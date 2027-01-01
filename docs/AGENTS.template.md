@@ -27,7 +27,7 @@ orc move NAME --onto FILE.glb            # models/NAME.blood onto an existing FI
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
 orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
-orc open [--no-browser | --window]       # for a person: play it in one's own browser, Ctrl+C ends it. --window: a Chrome window of its own, for when that browser can't start it (ask the person first)
+orc open [--seed N] [--no-browser | --window]  # for a person: play it in one's own browser, Ctrl+C ends it. --seed: the same made-up world after every change. --window: a Chrome window of its own, for when that browser can't start it (ask the person first)
 orc talk [key GATEWAY | try | limit N]   # who speaks for the people in the game; a real voice needs a person's own key, and their yes, which you ask for and never give (engine/kit/README.md, "People who talk")
 orc publish [--one-file]                 # the finished game: publish/ for a web host, or all of it in one publish.html that opens by a double click
 orc upgrade [--yes]                      # bring a newer engine into this game: shows first what changes and what you have to change; --yes does it, checks, and goes back if that fails
