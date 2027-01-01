@@ -1,0 +1,140 @@
+namespace kit
+
+priv fn gate() -> Vec3 { vec3(0.0, 0.0, 0.0) }
+priv fn well() -> Vec3 { vec3(10.0, 0.0, 0.0) }
+priv fn hall() -> Vec3 { vec3(20.0, 0.0, 0.0) }
+priv fn three() -> Vec<Vec3> { [gate(), well(), hall()] }
+
+/// Walk `n` stops with `there` every step, and record the goal before each.
+priv fn walk(mut p: Patrol, n: u64) -> Vec<Vec3> {
+    let out: Vec<Vec3> = []
+    for _ in 0..n {
+        if p.goal() is .Some(g) { out.push(g) }
+        let _ = p.step(true)
+    }
+    out
+}
+
+test "wait 60: the 60th step with there starts the next stop" {
+    let p = patrol(three(), 60)
+    assert p.goal() == .Some(gate())
+    for _ in 0..59u32 { assert !p.step(true) && p.goal() == .Some(gate()) }
+    assert p.step(true) && p.goal() == .Some(well())
+}
+
+test "wait 0: the first step with there starts the next stop" {
+    let p = patrol(three(), 0)
+    assert p.goal() == .Some(gate())
+    assert p.step(true) && p.goal() == .Some(well())
+}
+
+test "pushed away while waiting: the count holds and goes on when there again" {
+    let p = patrol(three(), 60)
+    for _ in 0..20u32 { assert !p.step(true) }
+    assert !p.step(false) && !p.step(false) && p.goal() == .Some(gate())
+    for _ in 0..39u32 { assert !p.step(true) && p.goal() == .Some(gate()) }
+    assert p.step(true) && p.goal() == .Some(well())
+}
+
+test "three stops, not back: 0, 1, 2, 0, 1, 2" {
+    let seen = walk(mut patrol(three(), 0), 12)
+    assert seen == [gate(), well(), hall(), gate(), well(), hall(), gate(), well(), hall(), gate(), well(), hall()]
+}
+
+test "three stops, back: 0, 1, 2, 1, 0, 1, and it waits once at each end" {
+    let seen = walk(mut patrol(three(), 0, true), 12)
+    assert seen == [gate(), well(), hall(), well(), gate(), well(), hall(), well(), gate(), well(), hall(), well()]
+    let p = patrol(three(), 2, true)
+    assert !p.step(true) && p.goal() == .Some(gate())
+    assert p.step(true) && p.goal() == .Some(well())
+    assert !p.step(true) && p.goal() == .Some(well())
+    assert p.step(true) && p.goal() == .Some(hall())
+    assert !p.step(true) && p.goal() == .Some(hall())
+    assert p.step(true) && p.goal() == .Some(well())
+}
+
+test "two stops: the same way with and without back" {
+    let pair = [gate(), well()]
+    let looped = walk(mut patrol(pair, 0), 12)
+    let turned = walk(mut patrol(pair, 0, true), 12)
+    assert looped == turned
+    assert looped == [gate(), well(), gate(), well(), gate(), well(), gate(), well(), gate(), well(), gate(), well()]
+}
+
+test "one stop stays the goal, and step is always false" {
+    let p = patrol([gate()], 0)
+    assert p.goal() == .Some(gate()) && !p.step(true) && !p.step(false)
+    assert p.goal() == .Some(gate())
+    let waits = patrol([gate()], 60)
+    for _ in 0..80u32 { assert !waits.step(true) }
+    assert waits.goal() == .Some(gate())
+}
+
+test "no stops: goal is none, and the others do nothing" {
+    let p = patrol([], 0)
+    assert p.goal().is_none() && !p.step(true) && !p.step(false)
+    p.skip()
+    p.resume(gate())
+    assert p.goal().is_none()
+}
+
+test "a chase that does not call step keeps the place in the round" {
+    let p = patrol(three(), 0)
+    assert p.step(true) && p.goal() == .Some(well())
+    assert p.goal() == .Some(well())
+}
+
+test "skip goes to the next stop at once, without waiting, and never hangs" {
+    let p = patrol(three(), 60)
+    assert !p.step(true) && p.goal() == .Some(gate())
+    p.skip()
+    assert p.goal() == .Some(well())
+    p.skip()
+    assert p.goal() == .Some(hall())
+    for _ in 0..9u32 { p.skip() }
+    assert p.goal().is_some()
+}
+
+test "resume picks the nearest stop in a straight line, the first of two equally near" {
+    let p = patrol(three(), 0, true)
+    p.resume(vec3(11.0, 0.0, 0.0))
+    assert p.goal() == .Some(well())
+    p.resume(vec3(5.0, 0.0, 0.0))
+    assert p.goal() == .Some(gate())
+}
+
+test "resume keeps the direction of a round with back, and at an end leads inwards" {
+    let p = patrol(three(), 0, true)
+    let _ = p.step(true)
+    p.resume(well())
+    assert p.goal() == .Some(well())
+    assert p.step(true) && p.goal() == .Some(hall())
+    let home = patrol(three(), 0, true)
+    let _ = home.step(true)
+    let _ = home.step(true)
+    let _ = home.step(true)
+    assert home.goal() == .Some(well())
+    home.resume(well())
+    assert home.step(true) && home.goal() == .Some(gate())
+    let last = patrol(three(), 0, true)
+    last.resume(hall())
+    assert last.goal() == .Some(hall())
+    assert last.step(true) && last.goal() == .Some(well())
+    let first = patrol(three(), 0, true)
+    first.resume(gate())
+    assert first.step(true) && first.goal() == .Some(well())
+}
+
+test "a stop that is no real place stays in the list, and resume passes over it" {
+    let bad = vec3(std.f32.NAN, 0.0, 0.0)
+    let p = patrol([gate(), bad, hall()], 0)
+    assert p.goal() == .Some(gate())
+    p.skip()
+    let .Some(g) = p.goal() else { assert false ; return }
+    assert !g.is_finite()
+    assert !p.step(false)
+    p.resume(vec3(100.0, 0.0, 0.0))
+    assert p.goal() == .Some(hall())
+    p.resume(vec3(1.0, 0.0, 0.0))
+    assert p.goal() == .Some(gate())
+}
