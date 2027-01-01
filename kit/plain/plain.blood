@@ -1019,7 +1019,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
 
     lamp_passes<G, O>(mut p, others, lit_by, slots, casters, picture.camera.at)
 
-    if G.wears() && any_worn { p.fill_store(picture, aspect, inner.1) }
+    if G.wears() && any_worn { p.fill_store(picture, aspect, inner.1, watches(picture.camera.at, screens.1, walls.1)) }
     let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
     if p.seen is .Some(o) {
         p.out.pass(1, [render.ColorTarget { texture: NORMALS, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))

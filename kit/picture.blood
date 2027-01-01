@@ -27,9 +27,9 @@ pub enum Shape {
 /// `_ => ..`: later versions bring more names.
 @derive(Copy, Eq, Show)
 pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth, Limestone, Leaves, Plaster }
-/// Its number for a shader. 14 and 15 are looks of leaves and limestone (`look_of` in kit/plain).
+/// Its number, in the order above, so that this costs nothing. Shaders know some by another one (`look_of` in kit/plain).
 pub fn Stuff.code(s: Stuff) -> u32 {
-    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13, .Plaster => 16 }
+    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13, .Plaster => 14 }
 }
 /// By a name that somebody gave a material, such as `oak_wood.002`. `Plain` if nothing in it tells.
 pub fn Stuff.from_name(name: str) -> Stuff {

@@ -39,7 +39,8 @@ struct Worn {
     sent: Vec<f32> = []
     /// What `touching` was worked out from, and its answer.
     stood: Vec<Stood> = []
-    found: Vec<Found> = []
+    lies: Vec<Lies> = []
+    beside: Vec<Beside> = []
     /// For each thing of the picture for how many pictures more it is drawn as new (`runs`).
     plain: Vec<u32> = []
     /// For each thing of the picture its record and one more, 0 for none.
@@ -56,6 +57,26 @@ struct Stood { at: kit.Vec3, half: kit.Vec3, turn: kit.Turn, stuff: kit.Stuff, w
 /// `crown`: the top of the whole wall. `first`: the first piece of the wall that it belongs to, and `moved` how far it lies from there: their patterns go on from piece to piece.
 /// `sides`: for each of its six sides what the shader has to know there (`side_lists`).
 struct Found { near: Vec<(kit.Vec3, kit.Vec3)>, sides: Vec<Vec<Beside>> = [], foot: f32, top: f32, crown: f32 = 0.0, first: u64, moved: kit.Vec3 = kit.Vec3 {} }
+
+/// The same as it is kept: lists in lists would put the code that takes them apart into every game, old or not. `from`: where its sides begin in
+/// `Worn.beside`, one after the other, and `many`: how many each has, four bits for each of the six.
+@derive(Copy)
+struct Lies { foot: f32, top: f32, crown: f32, first: u64, moved: kit.Vec3, from: u64, many: u32 }
+fn Worn.keep(mut w: Worn, found: [Found]) {
+    w.lies.clear()
+    w.beside.clear()
+    for f in found {
+        let (from, many) = (w.beside.len(), 0u32)
+        for which in 0..f.sides.len() { many |= f.sides[which].len().to_u32() << (which * 4).to_u32() ; for b in f.sides[which] { w.beside.push(b) } }
+        w.lies.push(Lies { foot: f.foot, top: f.top, crown: f.crown, first: f.first, moved: f.moved, from, many })
+    }
+}
+/// From where to before where in `beside` the things lie that this side of it knows of.
+fn Worn.side(w: Worn, thing: u64, which: u64) -> (u64, u64) {
+    let (l, from) = (w.lies[thing], w.lies[thing].from)
+    for k in 0..which { from += ((l.many >> (k * 4).to_u32()) & 15).to_u64() }
+    (from, from + ((l.many >> (which * 4).to_u32()) & 15).to_u64())
+}
 
 /// A box as one side of a thing sees it: from where to where along the side's two ways, how far it stands out, and whether an edge of the
 /// side goes on in it.
@@ -245,7 +266,7 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
         if w.is_some() { many += 1 ; p.worn.records.push(many.to_u32()) } else { p.worn.records.push(0) }
     }
     if stood != p.worn.stood {
-        p.worn.found = touching(stood)
+        p.worn.keep(touching(stood))
         p.worn.stood = stood
     }
     if p.stores() { p.lay_sheets(picture, wears) }
@@ -256,15 +277,15 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
         let t = picture.things[i]
         // where the list of each side begins, in fours, and how many are in it
         let lists: Vec<f32> = []
-        for side in p.worn.found[i].sides {
+        for which in 0..6u64 {
+            let (from, to) = p.worn.side(i, which)
             // place times 8 has to stay exact in the shader's numbers. That is room for a hundred thousand things; those behind get no list
             if (many * RECORD + tail.len()) / 4 >= MOST_PLACES { lists.push(0.0) ; continue }
-            lists.push((((many * RECORD + tail.len()) / 4) * 8 + side.len()).to_f32())
-            for b in side { for v in [b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }, 0.0, 0.0] { tail.push(v) } }
+            lists.push((((many * RECORD + tail.len()) / 4) * 8 + to - from).to_f32())
+            for k in from..to { let b = p.worn.beside[k] ; for v in [b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }, 0.0, 0.0] { tail.push(v) } }
         }
-        while lists.len() < 6 { lists.push(0.0) }
-        let moved = p.worn.found[i].moved
-        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.found[i].foot - t.at.y, p.worn.found[i].top - t.at.y, pattern_number(picture.things[p.worn.found[i].first]), p.worn.found[i].crown - t.at.y, lists[0], lists[1], lists[2], moved.x, moved.y, moved.z, lists[3], lists[4], lists[5], if p.stores() { p.stored.begins[i].to_f32() } else { 0.0 }, 0.0] { head.push(place_number(v)) }
+        let moved = p.worn.lies[i].moved
+        for v in [w.age, w.rain, w.touch, w.damp, w.knocks, p.worn.lies[i].foot - t.at.y, p.worn.lies[i].top - t.at.y, pattern_number(picture.things[p.worn.lies[i].first]), p.worn.lies[i].crown - t.at.y, lists[0], lists[1], lists[2], moved.x, moved.y, moved.z, lists[3], lists[4], lists[5], if p.stores() { p.stored.begins[i].to_f32() } else { 0.0 }, 0.0] { head.push(place_number(v)) }
     }
     for v in tail { head.push(place_number(v)) }
     if head.len() > p.worn.room {

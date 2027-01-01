@@ -101,11 +101,11 @@ fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.W
     let sheets: Vec<Sheet> = Vec.with_capacity(whose.len())
     for n in 0..whose.len() {
         let (i, stood) = (whose[n], p.worn.stood[whose[n]])
-        let f = p.worn.found[i]
+        let f = p.worn.lies[i]
         // in steps of some millimetres: what only trembles stays as it is
         let content = marked(looks[n].0, rounded([f.foot - stood.at.y, f.top - stood.at.y, f.crown - stood.at.y, pattern_number(picture.things[f.first])]))
         content = marked(content, rounded([f.moved.x, f.moved.y, f.moved.z]))
-        for side in f.sides { for b in side { content = marked(content, rounded([b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }])) } ; content = marked(content, [side.len().to_f32()]) }
+        for which in 0..6u64 { let (from, to) = p.worn.side(i, which) ; for k in from..to { let b = p.worn.beside[k] ; content = marked(content, rounded([b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }])) } ; content = marked(content, [(to - from).to_f32()]) }
         sheets.push(Sheet { thing: i, slot: names[n], at: stood.at, turn: stood.turn, half: stood.half, content, cell: CELL })
     }
     stand_still(mut sheets, p.stored.sheets)
@@ -113,8 +113,16 @@ fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.W
     for s in sheets { p.stored.begins[s.thing] = s.first.to_u32() }
     p.stored.sheets = sheets
 }
-/// Before the first pass that shows things. `high`: how many pixels high the picture is.
-fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u32) {
+/// What the cameras of monitors and wall mirrors see of it, counted from where each of them is and not from the main eye.
+fn watches(eye: kit.Vec3, screens: [OtherView], walls: [OtherView]) -> Vec<Watch> {
+    let out: Vec<Watch> = []
+    for all in [screens, walls] { for v in all {
+        if v.view is .Camera(s) { out.push(Watch { sight: Sight { eye: v.eye, bounds: [Bound { way: b.way, off: b.off + b.way.dot(v.eye.minus(eye)) } for b in s.bounds] }, pixels: v.pixels }) }
+    } }
+    out
+}
+/// Before the first pass that shows things. `high`: how many pixels high the picture is. `others`: who else looks.
+fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u32, others: [Watch]) {
     if !p.stores() { return }
     if p.stored.made < SOFT_STEPS { return p.soft_patterns() }
     let early = !p.patterns_done()
@@ -122,13 +130,17 @@ fn Painter.fill_store(mut p: Painter, picture: kit.Picture, aspect: f32, high: u
     let (matrix, sunny) = (c.matrix(aspect), picture.sun.unit_or(kit.UP))
     let pixels = high.to_f32() * 0.5 / (c.lens * 0.5).tan()
     let seen = marked(marked(MARK, matrix), [c.at.x, c.at.y, c.at.z, pixels, sunny.x, sunny.y, sunny.z])
+    for o in others { seen = marked(seen, [o.sight.eye.x, o.sight.eye.y, o.sight.eye.z, o.pixels]) ; for b in o.sight.bounds { seen = marked(seen, [b.way.x, b.way.y, b.way.z, b.off]) } }
     for s in p.stored.sheets { seen = marked(seen, [s.slot.to_f32(), s.at.x, s.at.y, s.at.z, s.turn.x, s.turn.y, s.turn.z, s.turn.w]) ^ s.content }
     if seen == p.stored.seen && !p.stored.tiles.busy && !early { return }
     p.stored.seen = seen
     let sheets = p.stored.sheets.clone()
     // while the patterns are soft a quarter as fine will do, and all of it is drawn again afterwards
     if early { for s in mut sheets { s.content = s.content ^ MARK } }
-    let wants = choose(sheets, sight_of(matrix, c.at), if early { pixels * 0.25 } else { pixels }, p.stored.tiles.room())
+    let share = if early { 0.25f32 } else { 1.0 }
+    let all: Vec<Watch> = [Watch { sight: sight_of(matrix, c.at), pixels: pixels * share }]
+    for o in others { all.push(Watch { sight: Sight { eye: o.sight.eye, bounds: o.sight.bounds.clone() }, pixels: o.pixels * share }) }
+    let wants = choose_for(sheets, all, p.stored.tiles.room())
     // somebody who walks wants a few new tiles all the time: then the patterns have every other picture, or they would never be done
     let strip = early && p.stored.made > SOFT_STEPS && p.stored.tiles.now % 2 == 0
     let fills = p.stored.tiles.step(wants, sheets, sunny, if strip { 0 } else { fills_of(p.level) }, ANEW)

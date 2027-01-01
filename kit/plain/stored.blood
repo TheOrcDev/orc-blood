@@ -95,7 +95,6 @@ fn look_at(s: Sheet, sight: Sight) -> Look {
 }
 /// How many points a piece needs along a side so that it is as fine as it is seen, or 0 when there is nothing of it. `pixels`: for each metre one
 /// metre away.
-fn points_for(s: Sheet, look: Look, p: Patch, pixels: f32) -> f32 { let (points, seen) = points_and_seen(s, look, p, pixels) ; if seen { points } else { points * BEHIND } }
 priv fn points_and_seen(s: Sheet, look: Look, p: Patch, pixels: f32) -> (f32, bool) {
     let (hu, hv, out) = s.face(p.side)
     let wide = s.wide(p.level)
@@ -116,15 +115,29 @@ priv fn points_and_seen(s: Sheet, look: Look, p: Patch, pixels: f32) -> (f32, bo
     for b in look.bounds { if b.way.dot(middle) + b.off < -r { return (points, false) } }
     (points, true)
 }
+/// Somebody who looks: the main camera, a monitor's or that of a mirror on a wall. `pixels`: how many for a metre one metre away.
+struct Watch { sight: Sight, pixels: f32 }
+/// As many points as the one needs who sees it best, and whether anybody sees it. `looks`: one for each of `eyes`, for this sheet.
+priv fn points_for_all(s: Sheet, looks: [Look], eyes: [Watch], p: Patch) -> (f32, bool) {
+    let (most, any) = (0.0f32, false)
+    for k in 0..looks.len() {
+        let (full, seen) = points_and_seen(s, looks[k], p, eyes[k].pixels)
+        let points = if seen { full } else { full * BEHIND }
+        if seen && !any { any = true ; most = points } else if seen == any { most = most.max(points) }
+    }
+    (most, any)
+}
+/// For one who looks alone.
+fn choose(sheets: [Sheet], sight: Sight, pixels: f32, room: u64) -> Vec<Want> { choose_for(sheets, [Watch { sight: Sight { eye: sight.eye, bounds: sight.bounds.clone() }, pixels }], room) }
 /// Which of 128 heaps: four for each doubling.
 priv fn heap_of(points: f32) -> u64 { let n = points.to_bits() >> 21 ; if n < 480 { 0 } else { std.num.min(n - 480, 127).to_u64() } }
 /// The pieces that should be there, most needed first, `room` at most. What shows its plain colour otherwise gets one coarse piece each, and then
 /// whatever lacks the most points is halved until all are fine enough or the room is used up: so the far ones stay coarse first.
-fn choose(sheets: [Sheet], sight: Sight, pixels: f32, room: u64) -> Vec<Want> {
+fn choose_for(sheets: [Sheet], eyes: [Watch], room: u64) -> Vec<Want> {
     let heaps: Vec<Vec<Want>> = []
     for _ in 0..128u32 { heaps.push([]) }
     let many = 0u64
-    let looks = [look_at(s, sight) for s in sheets]
+    let looks: Vec<Vec<Look>> = [[look_at(s, e.sight) for e in eyes] for s in sheets]
     for n in 0..sheets.len() {
         for side in 0..6u64 {
             let root = sheets[n].root(side)
@@ -132,8 +145,7 @@ fn choose(sheets: [Sheet], sight: Sight, pixels: f32, room: u64) -> Vec<Want> {
             let wide = sheets[n].wide(root)
             for i in 0..std.num.max((hu * 2.0 / wide - 0.001).ceil().to_u64(), 1) { for j in 0..std.num.max((hv * 2.0 / wide - 0.001).ceil().to_u64(), 1) {
                 let piece = Patch { slot: sheets[n].slot, side, level: root, i, j }
-                let (full, seen) = points_and_seen(sheets[n], looks[n], piece, pixels)
-                let points = if seen { full } else { full * BEHIND }
+                let (points, seen) = points_for_all(sheets[n], looks[n], eyes, piece)
                 if points >= if seen { SPECK } else { SPECK_BEHIND } { heaps[heap_of(points)].push(Want { piece, sheet: n, points }) ; many += 1 }
             } }
         }
@@ -153,7 +165,7 @@ fn choose(sheets: [Sheet], sight: Sight, pixels: f32, room: u64) -> Vec<Want> {
             many -= 1
             for (x, y) in [(0u64, 0u64), (1, 0), (0, 1), (1, 1)] {
                 let half = Patch { slot: p.slot, side: p.side, level: p.level - 1, i: p.i * 2 + x, j: p.j * 2 + y }
-                let points = points_for(sheets[w.sheet], looks[w.sheet], half, pixels)
+                let (points, _) = points_for_all(sheets[w.sheet], looks[w.sheet], eyes, half)
                 if points > 0.0 { heaps[std.num.min(heap_of(points), h)].push(Want { piece: half, sheet: w.sheet, points }) ; many += 1 }
             }
         }
@@ -170,14 +182,12 @@ struct Tile { key: u64 = 0, used: u64 = 0, made: u64 = 0, content: u64 = 0, sun:
 struct Fill { tile: u64, piece: Patch, sheet: u64 }
 struct Tiles {
     all: Vec<Tile> = []
-    /// Where a piece lies.
-    place: Map<u64, u64> = Map.new()
     /// Counts the pictures.
     now: u64 = 0
     /// Whether something is still to be drawn, or drawn anew.
     busy: bool = false
 }
-fn Tiles.new(many: u64) -> Tiles { Tiles { all: Vec.filled(many, Tile {}), place: Map.new() } }
+fn Tiles.new(many: u64) -> Tiles { Tiles { all: Vec.filled(many, Tile {}) } }
 /// How much is left free for what is still shown while finer pieces are on their way.
 fn Tiles.room(t: Tiles) -> u64 { t.all.len() - t.all.len() / 8 }
 priv fn turned_away(a: kit.Vec3, b: kit.Vec3) -> bool { a.dot(b) < 0.9962 }
@@ -185,9 +195,12 @@ priv fn turned_away(a: kit.Vec3, b: kit.Vec3) -> bool { a.dot(b) < 0.9962 }
 /// with what is left a few of those that were drawn under another sun or before their neighbour moved.
 fn Tiles.step(mut t: Tiles, wants: [Want], sheets: [Sheet], sun: kit.Vec3, most: u64, anew: u64) -> Vec<Fill> {
     t.now += 1
+    // where a piece lies. Made anew each time: kept, it would put the code of a map into games that never come here
+    let place: Map<u64, u64> = Map.new()
+    for i in 0..t.all.len() { if t.all[i].key != 0 { place.insert(t.all[i].key, i) } }
     let left = anew
     let missing: Vec<u64> = []
-    for n in 0..wants.len() { if t.place.lookup(wants[n].piece.key()) is .Some(at) { t.all[at].used = t.now } else { missing.push(n) } }
+    for n in 0..wants.len() { if place.lookup(wants[n].piece.key()) is .Some(at) { t.all[at].used = t.now } else { missing.push(n) } }
     let fills: Vec<Fill> = []
     let covers: Vec<(Patch, u64)> = []
     for n in missing {
@@ -195,26 +208,26 @@ fn Tiles.step(mut t: Tiles, wants: [Want], sheets: [Sheet], sun: kit.Vec3, most:
         let root = std.num.max(sheets[w.sheet].root(w.piece.side), w.piece.level)
         let covered = false
         for by in 1..=(root - w.piece.level) {
-            if t.place.lookup(w.piece.above(by).key()) is .Some(at) { t.all[at].used = t.now ; covered = true ; break }
+            if place.lookup(w.piece.above(by).key()) is .Some(at) { t.all[at].used = t.now ; covered = true ; break }
         }
         if covered { continue }
         // or finer ones than are wanted now
         let p = w.piece
         let some = 0u32
         if p.level > 0 { for (x, y) in [(0u64, 0u64), (1, 0), (0, 1), (1, 1)] {
-            if t.place.lookup((Patch { slot: p.slot, side: p.side, level: p.level - 1, i: p.i * 2 + x, j: p.j * 2 + y }).key()) is .Some(at) { t.all[at].used = t.now ; some += 1 }
+            if place.lookup((Patch { slot: p.slot, side: p.side, level: p.level - 1, i: p.i * 2 + x, j: p.j * 2 + y }).key()) is .Some(at) { t.all[at].used = t.now ; some += 1 }
         } }
         if some == 4 { continue }
         let cover = p.above(std.num.min(root - p.level, 2))
         if !(covers.any { c => c.0 == cover }) { covers.push((cover, w.sheet)) }
     }
-    for (piece, sheet) in covers { if fills.len() < most && t.put(piece, sheet) is .Some(at) { fills.push(Fill { tile: at, piece, sheet }) } }
-    for n in missing { if fills.len() < most && t.place.lookup(wants[n].piece.key()) is .None && t.put(wants[n].piece, wants[n].sheet) is .Some(at) { fills.push(Fill { tile: at, piece: wants[n].piece, sheet: wants[n].sheet }) } }
-    t.busy = missing.any { n => t.place.lookup(wants[n].piece.key()) is .None }
+    for (piece, sheet) in covers { if fills.len() < most && t.put(mut place, piece, sheet) is .Some(at) { fills.push(Fill { tile: at, piece, sheet }) } }
+    for n in missing { if fills.len() < most && place.lookup(wants[n].piece.key()) is .None && t.put(mut place, wants[n].piece, wants[n].sheet) is .Some(at) { fills.push(Fill { tile: at, piece: wants[n].piece, sheet: wants[n].sheet }) } }
+    t.busy = missing.any { n => place.lookup(wants[n].piece.key()) is .None }
     // the oldest first
     let old: Vec<(u64, u64, u64)> = []
     for n in 0..wants.len() {
-        let .Some(at) = t.place.lookup(wants[n].piece.key()) else { continue }
+        let .Some(at) = place.lookup(wants[n].piece.key()) else { continue }
         let (s, l) = (sheets[wants[n].sheet].turn.back(), t.all[at])
         // while it falls or something slides along it nothing is drawn again: dirt and streaks would run over it
         if sheets[wants[n].sheet].still < STILL { if l.content != sheets[wants[n].sheet].content || turned_away(l.up, s.apply(kit.UP)) { t.busy = true } ; continue }
@@ -230,12 +243,12 @@ fn Tiles.step(mut t: Tiles, wants: [Want], sheets: [Sheet], sun: kit.Vec3, most:
     fills
 }
 /// A tile for it: one that is empty, or that which nobody has shown for the longest time. Nothing if all are shown now.
-priv fn Tiles.put(mut t: Tiles, piece: Patch, sheet: u64) -> Option<u64> {
+priv fn Tiles.put(mut t: Tiles, mut place: Map<u64, u64>, piece: Patch, sheet: u64) -> Option<u64> {
     let best = 0u64
     for i in 0..t.all.len() { if t.all[i].used < t.all[best].used { best = i } }
     if t.all[best].used == t.now { return .None }
-    if t.all[best].key != 0 { let _ = t.place.remove(t.all[best].key) }
-    t.place.insert(piece.key(), best)
+    if t.all[best].key != 0 { let _ = place.remove(t.all[best].key) }
+    place.insert(piece.key(), best)
     t.all[best] = Tile { key: piece.key(), used: t.now }
     .Some(best)
 }

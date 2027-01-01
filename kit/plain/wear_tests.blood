@@ -274,7 +274,25 @@ test "more than there is room for: the buffer grows, and its groups with it" {
     let gone = [w[0] for w in of(grown, OP_FREE)]
     for id in [WEAR_GROUP, WEAR_MIRROR_GROUP, WEAR_RECORDS] { assert gone.contains(id) }
     // no side knows of more than the shader reads
-    for f in p.worn.found { for side in f.sides { assert side.len() <= BESIDE } }
+    for i in 0..p.worn.lies.len() { for which in 0..6u64 { let (from, to) = p.worn.side(i, which) ; assert to - from <= BESIDE } }
+}
+test "what is kept of the neighbours says the same as what was found" {
+    let things = corner_of_a_yard()
+    let found = touching([stands(t) for t in things])
+    let w = Worn {}
+    w.keep(found)
+    assert w.lies.len() == things.len()
+    let all = 0u64
+    for i in 0..found.len() {
+        assert w.lies[i].foot == found[i].foot && w.lies[i].top == found[i].top && w.lies[i].crown == found[i].crown && w.lies[i].first == found[i].first && w.lies[i].moved == found[i].moved
+        for which in 0..6u64 {
+            let (from, to) = w.side(i, which)
+            assert to - from == found[i].sides[which].len()
+            for k in 0..to - from { let (a, b) = (w.beside[from + k], found[i].sides[which][k]) ; assert a.from == b.from && a.to == b.to && a.stands == b.stands && a.joins == b.joins }
+            all += to - from
+        }
+    }
+    assert all > 4 && all == w.beside.len()
 }
 test "the shader of old things takes the place of the other one in each of its lines" {
     // each of these lines is changed in worn_shader, so each has to be there, once
@@ -302,7 +320,9 @@ test "the pass for the depth breaks the same edges: both ask one function, and e
     assert uses.contains(WORN + worn_pass(FORM)) && uses.contains(WORN_READ + worn_pass(THING)) && uses.contains(PIPELINES + FORM) && uses.contains(PIPELINES + THING)
 }
 test "new names of stuffs leave the numbers of the others and the names of old materials alone" {
-    assert kit.Stuff.Plaster.code() == 16 && kit.Stuff.Leaves.code() == 13
+    assert kit.Stuff.Plaster.code() == 14 && kit.Stuff.Leaves.code() == 13
+    // thin leaves have had 14 for shaders all along, so plaster is another one there
+    assert look_of(kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Plaster }) == 16
     // a model whose file says plaster has looked like paint so far, and goes on to
     assert kit.Stuff.from_name("plaster_wall") == .Plain
 }
