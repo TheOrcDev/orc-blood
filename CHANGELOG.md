@@ -25,6 +25,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `cloudy` in `kit.Day` takes light away at every height of the sun. Under a low sun and at night it made the ground brighter. Noon with the usual `peak` looks the same; where the sun stays lower, a cloudy noon is darker now. A game without `cloudy` looks as before.
 - The sun's shadow maps leave out what throws no shade into the picture, and a far map what a nearer one already has. The picture is the same. The Sun Court starter sends a third fewer triangles.
 - A lamp that throws shadows draws only the figures that stand on that side of it, not all of them on every side where one stands.
+- `orc sense --do "talk maren"` also works in a game that doesn't look with the mouse, when the thing is in reach. Going there by name still needs such a game.
 
 ## 0.11.1 (2026-12-31)
 

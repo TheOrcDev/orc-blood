@@ -236,6 +236,20 @@ test('of two verbs on one key only the first is done, so the second is not said 
   first = 'a can';
   assert.equal((await act(s, 'pull rusty lever')).missed, null);
 });
+test('where nobody turns with the mouse, what is in reach can be done by name, and what is further off says why not', async () => {
+  let state = 'silent';
+  const played = [], baker = (far) => ({ name: 'baker', at: [0, 0, -far], high: 1.7, state, can: [{ verb: 'talk', action: 0, reach: 3 }] });
+  const stands = (far) => ({ seen: new Map([['baker', { name: 'baker', at: [0, 0, -far], step: 0 }]]), view: { step: 0 }, me: () => ({ at: [0, 0, 0], eye: [0, 1.6, 0], way: 0, on: 0, tilt: 0 }), told: () => [baker(far)], look: async () => ({ fresh: [] }), g: { steps: 0, about: { mouse: null, actions: [{ name: 'speak', keys: ['KeyE'] }] } }, line: async (t) => { played.push(t); if (t === 'tap speak') state = 'open'; return []; } });
+  const near = await act(stands(2), 'talk baker');
+  assert.equal(near.missed, null);
+  assert.match(near.note, /was silent, and is open now/);
+  assert.ok(!played.some((t) => /look/.test(t)), 'nobody turned');
+  assert.ok(played.includes('tap speak'));
+  played.length = 0;
+  await assert.rejects(act(stands(9), 'talk baker'), /only in a game that looks with the mouse/);
+  for (const order of ['face baker', 'go baker', 'look round']) await assert.rejects(act(stands(2), order), /only in a game that looks with the mouse/, order);
+  assert.deepEqual(played, []);
+});
 test('a place that is no number is no place', async () => {
   const s = { seen: new Map(), view: { step: 0 }, me: () => ({ at: [0, 0, 0] }), told: () => [], g: { about: { mouse: 'look', actions: [] } } };
   for (const order of ['go .,0', 'go 1.2.3,0', 'go -,-']) await assert.rejects(act(s, order), /have not seen/, order);

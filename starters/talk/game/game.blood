@@ -42,7 +42,7 @@ pub struct Play {
 fn Play.things(g: Play) -> Vec<kit.Sensed> {
     // what she does just now comes from the kit: "silent", "listening", "thinking" or "speaking"
     let doing = g.her.sensed(NAME, HER, TALK).state
-    let her = kit.sensed(NAME, HER, 1.8).broad(0.6).is_now("$doing, ${g.mood()}")
+    let her = kit.sensed(NAME, HER, 1.8).broad(0.6).is_now("${g.mood()}, $doing")
     if !g.her.is_open() { her = her.can("talk", TALK, 8.0) }
     else if g.may_ask() { for q in questions() { her = her.can(q.verb, q.action, 8.0) } }
     [her]
