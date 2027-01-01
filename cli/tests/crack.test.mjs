@@ -725,3 +725,22 @@ test('14. The corners that a piece lies on are real ones, and none of it is left
   const pane = cracked(buildGlb({ meshes: [makeBox('pane', 0, 0, 0, 1.0, 1.2, 0.005)], nodes: [{ name: 'pane', mesh: 0 }] }), { as: 'glass' });
   assert.match(rulesOf('pane', pane.bits, pane.glb), /PANE_SETS, \[\]\)/);
 });
+
+test('15. Pieces that still sit together leave no pinhole: their outside is closed to the last digit, and so is every broken face', () => {
+  const vase = makeRevolved('vase', [[0.075, 0], [0.135, 0.1], [0.145, 0.22], [0.085, 0.32], [0.079, 0.32], [0.139, 0.22], [0.129, 0.1], [0.069, 0.012]], 24);
+  const things = [['stone', makeBox('rock', 0, 0, 0, 0.6, 0.5, 0.7, { sub: 6 })], ['wood', makeBox('door', 0, 1, 0, 0.9, 2, 0.05, { sub: 6 })], ['clay', vase]];
+  for (const [as, mesh] of things) {
+    const { glb, bits } = cracked(buildGlb({ meshes: [mesh], nodes: [{ name: 'thing', mesh: 0 }] }), { as, pieces: 18 }), { json, bin } = parseGlb(glb);
+    for (const broken of [false, true]) {
+      const along = new Map(); let seen = 0;
+      for (const node of json.nodes) if (/^bit\./.test(node.name)) for (const part of json.meshes[node.mesh].primitives) {
+        if ((part.material >= json.materials.length - 3) !== broken) continue;
+        const at = readAccessor(json, bin, part.attributes.POSITION), order = readAccessor(json, bin, part.indices), corner = (i) => `${at[3 * i]},${at[3 * i + 1]},${at[3 * i + 2]}`;
+        for (let i = 0; i < order.length; i += 3) for (let k = 0; k < 3; k++) { const a = corner(order[i + k]), b = corner(order[i + (k + 1) % 3]); if (a === b) continue; seen++; const key = a < b ? `${a}|${b}` : `${b}|${a}`; along.set(key, (along.get(key) ?? 0) + (a < b ? 1 : -1)); }
+      }
+      assert.ok(seen > 100);
+      const open = [...along.values()].filter((n) => n !== 0).length;
+      assert.equal(open, 0, `${as}, ${broken ? 'broken faces' : 'outside'}: ${open} edges of ${bits.pieces.length} pieces have no partner`);
+    }
+  }
+});

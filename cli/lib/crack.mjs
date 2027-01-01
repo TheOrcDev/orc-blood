@@ -248,9 +248,67 @@ function solidPieces(net, { as, pieces: many, grain, seed }) {
       piece = clipped(piece, sub(seeds[b], seeds[a]), (dot(seeds[b], seeds[b]) - dot(seeds[a], seeds[a])) / 2, i < j, j);
       if (!piece.tris.length) break;
     }
-    for (const tris of piece.tris.length ? apart(piece.tris) : []) cells.push({ cell: i, solid, at: piece.at, tris });
+    for (const tris of piece.tris.length ? apart(piece.tris) : []) cells.push({ cell: i, solid, at: piece.at, q: piece.q, tris });
   }
-  return cells;
+  return meeting(cells, net.size);
+}
+/** Neighbours get the same corners. Each piece came to its places by its own way: where a cut is bent they differ by up to a tenth of a millimetre, and often one has a
+ *  corner where the other's edge runs on. Both are pinholes between pieces that still sit together. In `q`, where every cut is straight, they do agree: so that decides. */
+function meeting(cells, size) {
+  const close = size * 1e-7, wide = size / 32, spots = [], fine = new Map(), coarse = new Map(), into = (map, k, i) => { const l = map.get(k); if (l) l.push(i); else map.set(k, [i]); };
+  const spotOf = (q, at, solid) => {
+    const c = q.map((x) => Math.round(x / close / 4));
+    for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) for (const i of fine.get(`${solid},${c[0] + x},${c[1] + y},${c[2] + z}`) ?? []) if (len(sub(spots[i].q, q)) < close) return i;
+    spots.push({ q, at });
+    into(fine, `${solid},${c.join()}`, spots.length - 1);
+    into(coarse, `${solid},${q.map((x) => Math.floor(x / wide)).join()}`, spots.length - 1);
+    return spots.length - 1;
+  };
+  for (const c of cells) { const known = new Map(); c.tris = c.tris.map((t) => ({ ...t, v: t.v.map((v) => { let i = known.get(v); if (i === undefined) { i = spotOf(c.q[v], c.at[v], c.solid); known.set(v, i); } return i; }) })); }
+  const along = new Map(), at = spots.map((s) => s.at);
+  // where an edge is halved: at a corner that lies on it, null without one. It hangs on the edge alone, so all triangles along it are halved alike and every piece stays closed
+  const halved = (a, b, solid) => {
+    const [x, y] = a < b ? [a, b] : [b, a], k = `${x},${y}`;
+    let best = along.get(k);
+    if (best === undefined) {
+      const from = spots[x].q, way = sub(spots[y].q, from), long = len(way), [lo, hi] = [Math.min, Math.max].map((f, i) => from.map((p, e) => Math.floor((f(p, p + way[e]) + (i ? close : -close)) / wide)));
+      best = null;
+      for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let m = lo[2]; m <= hi[2]; m++) for (const s of coarse.get(`${solid},${i},${j},${m}`) ?? []) {
+        if (s === x || s === y) continue;
+        const d = sub(spots[s].q, from), share = dot(d, way) / (long * long);
+        if (share * long <= close || (1 - share) * long <= close || len(sub(d, way.map((e) => e * share))) >= close) continue;
+        if (!best || Math.abs(share - 0.5) < Math.abs(best.share - 0.5)) best = { s, share };
+      }
+      along.set(k, best);
+    }
+    return best && { s: best.s, share: a < b ? best.share : 1 - best.share };
+  };
+  // all corners from `a` on up to before `b`
+  const walked = (a, b, solid, to) => { const half = halved(a.v, b.v, solid); if (!half) { to.push(a); return; } const m = { v: half.s, n: mixed(a.n, b.n, half.share), uv: mixed(a.uv, b.uv, half.share) }; walked(a, m, solid, to); walked(m, b, solid, to); };
+  for (const c of cells) {
+    const out = [];
+    for (const t of c.tris) {
+      const own = t.v.map((v, k) => ({ v, n: t.n[k], uv: t.uv[k] })), round = [], loops = [], open = [];
+      for (let k = 0; k < 3; k++) if (own[k].v !== own[(k + 1) % 3].v) walked(own[k], own[(k + 1) % 3], c.solid, round);
+      // a way that comes back to a corner is a loop of its own; there and back again is nothing
+      for (const e of round) { const was = open.findIndex((x) => x.v === e.v); if (was >= 0) { loops.push(open.splice(was)); } open.push(e); }
+      for (const l of [...loops, open]) {
+        // the ear with the shortest new edge first, those without a surface last
+        while (l.length > 3) {
+          let best = 0, least = Infinity;
+          for (let k = 0; k < l.length; k++) { const [x, y, z] = [l.at(k - 1), l[k], l[(k + 1) % l.length]].map((e) => spots[e.v].q), shut = len(sub(z, x)), high = len(cross(sub(y, x), sub(z, x))) / (shut || 1), cost = high > close ? shut : 1e6 + shut; if (cost < least) { least = cost; best = k; } }
+          const ear = [l.at(best - 1), l[best], l[(best + 1) % l.length]];
+          out.push({ ...t, v: ear.map((e) => e.v), n: ear.map((e) => e.n), uv: ear.map((e) => e.uv) });
+          l.splice(best, 1);
+        }
+        if (l.length === 3) out.push({ ...t, v: l.map((e) => e.v), n: l.map((e) => e.n), uv: l.map((e) => e.uv) });
+      }
+    }
+    c.tris = out;
+    c.at = at;
+    delete c.q;
+  }
+  return cells.filter((c) => c.tris.length);
 }
 /** Which pieces lie against each other, and how much. Two of one cell never do; two cells that touch at several places have each piece's own share. */
 function jointsOf(cells) {
