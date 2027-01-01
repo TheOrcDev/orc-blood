@@ -512,6 +512,11 @@ export class Game {
   hasInspect() { return this.i.has('orc_inspect'); }
   /** Arms (`on=true`) or disarms and clears (`on=false`) opt-in scene capture during `orc_draw`. */
   setInspect(on) { if (this.i.has('orc_inspect')) this.i.call('orc_inspect', this.h, on ? 1 : 0, 0, 0); }
+  /** What a picture leaves out: 3 what the game's own camera doesn't see, also while a free one looks, 4 nothing, 5 as usual. */
+  leaves(mode) {
+    const n = this.i.has('orc_inspect') ? this.i.call('orc_inspect', this.h, mode, 0, 0) >>> 0 : 0;
+    if (n !== 1) throw new GameError('this game can\'t be asked to leave out nothing, or what its own camera doesn\'t see', 'Run orc upgrade, or export orc_inspect (CONTRACT.md).');
+  }
   /** Reads and validates the read-only JSON scene snapshot captured during the last armed `orc_draw`, or null when absent/empty. */
   inspect() {
     if (!this.i.has('orc_inspect')) return null;
@@ -533,7 +538,9 @@ export class Game {
       && v.things.filter((t) => t.meant).length < 2;
     if (!good) throw new GameError('orc_senses does not have the form of the contract', 'See CONTRACT.md for orc_senses.');
     if (v.things.some((t) => [t.name, t.state, ...t.can.flatMap((c) => [c.verb, c.lacks])].some((x) => /[\0-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(x)))) throw new GameError('orc_senses has a word with a control sign or a line end in it', 'Names, states and verbs are plain words.');
-    for (const t of v.things) for (const c of t.can) if (!this.about.actions[c.action]) throw new GameError(`"${c.verb}" for "${t.name}" is action ${c.action}, and the game has ${this.about.actions.length}`, 'Give .can(..) the number the action has in about(), counted from 0.');
+    const twice = v.things.find((t, i) => v.things.findIndex((x) => x.name === t.name) !== i);
+    if (twice) throw new GameError(v.things.some((t) => t.name === twice.name && t.secret) ? 'a secret thing has the name of another one' : `two things are called "${twice.name}", and nobody could tell which is meant`, 'Give each thing a name of its own.');
+    for (const t of v.things) for (const c of t.can) if (!this.about.actions[c.action]) throw new GameError(`${t.secret ? 'what one can do with a secret thing' : `"${c.verb}" for "${t.name}"`} is action ${c.action}, and the game has ${this.about.actions.length}`, 'Give .can(..) the number the action has in about(), counted from 0.');
     return v;
   }
   /** What is to be there again at the next visit: { text }, empty for nothing, or { wrong } with the reason why it can't be kept. */
