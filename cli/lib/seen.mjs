@@ -199,7 +199,7 @@ export function measures(reader, thing, eye) {
   return { lo, hi };
 }
 
-/** Tells of each triangle of a part that lies over or below one of the points (x, z, from the eye), and how high it is there. */
+/** Tells of each triangle of a part that lies over or below one of the points (x, z, from the eye), how high it is there, and which corners it has. */
 function heights(reader, { rows: r, draw }, points, tell) {
   const { corners, indices } = reader.mesh(draw), at = (i) => {
     const k = (indices[i] + draw.base) * CORNER, x = corners[k], y = corners[k + 1], z = corners[k + 2];
@@ -215,13 +215,22 @@ function heights(reader, { rows: r, draw }, points, tell) {
     for (let i = 0; i < points.length; i++) {
       const [px, pz] = points[i];
       const u = ((b[0] - px) * (c[2] - pz) - (c[0] - px) * (b[2] - pz)) / area, w = ((c[0] - px) * (a[2] - pz) - (a[0] - px) * (c[2] - pz)) / area, q = 1 - u - w;
-      if (u >= 0 && w >= 0 && q >= 0) tell(i, u * a[1] + w * b[1] + q * c[1]);
+      if (u >= 0 && w >= 0 && q >= 0) tell(i, u * a[1] + w * b[1] + q * c[1], k);
     }
   }
 }
 
+/** How far up a part's corner faces, from -1 to 1, by its normal. Null when it has none. */
+function facing(r, corners, k) {
+  const n = [3, 4, 5].map((i) => corners[k + i]), turned = (a, b) => (r[a + 1] * r[b + 2] - r[a + 2] * r[b + 1]) * n[0] + (r[a + 2] * r[b] - r[a] * r[b + 2]) * n[1] + (r[a] * r[b + 1] - r[a + 1] * r[b]) * n[2];
+  // as the picture turns it: a part that is stretched or mirrored turns its normals in another way than its corners
+  const to = [turned(4, 8), turned(8, 0), turned(0, 4)], mirrored = r[0] * (r[5] * r[10] - r[6] * r[9]) - r[1] * (r[4] * r[10] - r[6] * r[8]) + r[2] * (r[4] * r[9] - r[5] * r[8]) < 0, long = Math.hypot(...to);
+  return long > 0 ? to[1] / long * (mirrored ? -1 : 1) : null;
+}
 /** How far a thing is over what lies below it: { gap, name, k, unsure }, null when nothing does. Asked at many places of its underside, for it may stand on
- *  legs, on a slope or round a hole, and the nearest one counts. What cuts into its lower half carries it: then the gap is less than nothing. */
+ *  legs, on a slope or round a hole, and the nearest one counts. What cuts into its lower half carries it: then the gap is less than nothing. But nothing
+ *  stands on an underside, such as that of the thigh over a boot in a leap, nor on what comes from higher up and touches only its upper half, such as
+ *  the tail of a coat. */
 const ACROSS = 7, FEET = 64;
 export function rests(reader, pic, thing, others) {
   const { lo, hi } = measures(reader, thing, [0, 0, 0]), middle = (lo[1] + hi[1]) / 2, points = [], own = [];
@@ -245,11 +254,15 @@ export function rests(reader, pic, thing, others) {
   for (const t of others) {
     const room = t.room ??= measures(reader, t, [0, 0, 0]);
     if (room.hi[0] < lo[0] || room.lo[0] > hi[0] || room.hi[2] < lo[2] || room.lo[2] > hi[2] || room.lo[1] > Math.max(middle, hi[1])) continue;
-    for (const part of t.parts) heights(reader, part, points, (i, y) => {
-      if (own[i] === undefined || y > Math.max(own[i] + 0.02, middle)) return;
-      const gap = own[i] - y;
-      if (!best || gap < best.gap) best = { gap, name: t.name, k: t.k, unsure: t.unsure };
-    });
+    for (const part of t.parts) {
+      const { rows, draw } = part, { corners, indices } = reader.mesh(draw), up = (k) => { const n = [0, 1, 2].map((i) => facing(rows, corners, (indices[k + i] + draw.base) * CORNER)); return n.includes(null) ? 1 : (n[0] + n[1] + n[2]) / 3; };
+      heights(reader, part, points, (i, y, k) => {
+        if (own[i] === undefined || y > Math.max(own[i] + 0.02, middle)) return;
+        const gap = own[i] - y;
+        if (best && gap >= best.gap || y > middle && room.hi[1] > hi[1] || gap < 0.1 && room.hi[1] > middle && up(k) < -0.05) return;
+        best = { gap, name: t.name, k: t.k, unsure: t.unsure };
+      });
+    }
   }
   // Before it is said to hang: what carries it may be thin and stand between all those places, such as a wheel. So its own upper corners are asked, too.
   if (!best || best.gap > 0.1) for (const t of others) {
@@ -259,7 +272,8 @@ export function rests(reader, pic, thing, others) {
       const { corners } = reader.mesh(draw);
       for (const k of used(reader, draw)) {
         const [x, y, z] = [0, 4, 8].map((o) => r[o] * corners[k] + r[o + 1] * corners[k + 1] + r[o + 2] * corners[k + 2] + r[o + 3]);
-        if (x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && y <= middle) tops.push([x, y, z]);
+        // the lower end of what comes down from above is no top
+        if (x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && y <= middle && !(room.hi[1] > middle && (facing(r, corners, k) ?? 1) < 0.05)) tops.push([x, y, z]);
       }
     }
     tops.sort((a, b) => b[1] - a[1]).splice(256);

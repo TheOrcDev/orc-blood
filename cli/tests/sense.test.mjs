@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, measures, rests } from '../lib/seen.mjs';
-import { Session, act, belongs, calledHere, darkness, gather, inWords, lies, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
+import { Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
 
@@ -150,7 +150,7 @@ test('smoke, fire, open water and beams of light are named, for they can\'t be r
 test('what stands in, round, on legs or on a slope of something has it under it, and what hangs has not', () => {
   const size = CORNER_BYTES / 4, corners = new Float32Array(8 * size), faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
   for (let k = 0; k < 8; k++) corners.set([k & 1, k >> 1 & 1, k >> 2 & 1], k * size);
-  const cube = { corners, indices: new Uint32Array(faces.flatMap(([a, b, c, d]) => [a, b, c, a, c, d])) }, reader = { mesh: () => cube };
+  const cube = { corners, indices: new Uint32Array(faces.flatMap(([a, b, c, d]) => [a, b, c, a, c, d])) }, reader = { mesh: (d) => d.mesh ?? cube };
   // boxes from their lowest to their highest corner; `lean` lets the top and the bottom rise with x
   const part = ([x, y, z], [X, Y, Z], lean = 0) => ({ rows: [X - x, 0, 0, x, lean * (X - x), Y - y, 0, y + lean * x, 0, 0, Z - z, z], draw: { from: 0, count: 36, base: 0 } });
   const thing = (name, ...parts) => ({ name, parts, unsure: false }), gap = (one, ...others) => { const low = rests(reader, null, one, others); return low && [Math.round(low.gap * 100) / 100, low.name]; };
@@ -173,6 +173,27 @@ test('what stands in, round, on legs or on a slope of something has it under it,
   // what it hangs from, and what stands beside it, carry nothing from below
   assert.deepEqual(gap(box, floor, thing('ceiling', part([-1, 2.9, -1], [2, 4, 2]))), [2, 'floor']);
   assert.deepEqual(gap(box, floor, thing('wall', part([1, 0, -1], [2, 4, 2]))), [2, 'floor']);
+  // nor does what comes down into it from above: the thigh over a boot in a leap, whether its middle reaches into the boot or only its corners
+  // (a cube whose six sides say where they face)
+  const sides = new Float32Array(24 * size), faced = { corners: sides, indices: new Uint32Array(faces.flatMap((_, f) => [0, 1, 2, 0, 2, 3].map((i) => f * 4 + i))) };
+  faces.forEach((side, f) => side.forEach((k, i) => sides.set([k & 1, k >> 1 & 1, k >> 2 & 1, ...[[0, 0, -1], [0, 0, 1], [0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0]][f]], (f * 4 + i) * size)));
+  const solid = (...a) => { const p = part(...a); return { ...p, draw: { ...p.draw, mesh: faced } }; };
+  for (const [lo, hi] of [[[-0.5, 2.1, -0.5], [1.5, 3.4, 1.5]], [[-0.5, 2.1, -0.5], [1.5, 9, 1.5]], [[0.13, 2.1, 0.13], [0.15, 3.4, 0.15]]]) {
+    assert.deepEqual(gap(box, floor, thing('thigh', solid(lo, hi))), [2, 'floor']);
+    assert.equal(gap(box, thing('thigh', solid(lo, hi))), null);
+    // mirrored it is the same
+    assert.equal(gap(box, thing('thigh', solid([hi[0], lo[1], lo[2]], [lo[0], hi[1], hi[2]]))), null);
+  }
+  // nor the tail of a coat that flies up: it lies on the top of a boot whose heel stands back, and comes from higher up
+  const boot = thing('boot', part([0, 2, 0], [0.5, 3, 1]), part([0.5, 2.6, 0], [1, 3, 1])), hem = { ...solid([0.6, 2.61, -0.5], [1.5, 4.5, 1.5]) };
+  hem.rows = [...hem.rows]; hem.rows[1] = -0.5;
+  const tail = part([0.6, 2.55, -0.5], [1.5, 2.59, 1.5]), up = part([1.4, 2.4, -0.5], [1.5, 4.5, 1.5]);
+  for (const coat of [[hem], [tail, up]]) assert.deepEqual(gap(boot, floor, thing('coat', ...coat)), [2, 'floor']);
+  // a head carries the hat that it reaches into
+  assert.deepEqual(gap(thing('hat', part([0, 2, 0], [0.1, 3, 1]), part([0, 2.9, 0], [1, 3, 1])), floor, thing('head', solid([0.2, 1, 0.2], [0.8, 2.91, 0.8]))), [-0.01, 'head']);
+  // but a shelf carries, also when the next board is drawn with it, and a cup that one stands in
+  assert.deepEqual(gap(box, floor, thing('shelf', solid([-1, 1.9, -1], [2, 2, 2]), solid([-1, 3.2, -1], [2, 3.3, 2]))), [0, 'shelf']);
+  assert.deepEqual(gap(box, floor, thing('cup', solid([-0.1, 1.9, -0.1], [1.1, 2.01, 1.1]), solid([-0.2, 1.9, -0.2], [-0.1, 2.9, 1.1]))), [-0.01, 'cup']);
 });
 test('go and face take the one in sight, though another one from before is nearer', async () => {
   const at = (x, z, step) => ({ name: 'birch', at: [x, 0, z], step, told: false }), orders = [];
@@ -328,18 +349,29 @@ test('with a camera that goes round the hero, go does not say done when the last
   // the post is a step ahead, on the ground. Looking down at it swings the camera to the other side of who plays, 14 m off, or it stays
   const post = { name: 'post', at: [0, 0, -1], step: 90, told: false }, went = async (off) => {
     let me = { at: [0, 0, 0], eye: [0, 1.6, 0], way: 0, on: 0, tilt: 0 };
-    const s = { seen: new Map([['a', post]]), view: { step: 90, now: [post] }, told: () => [], me: () => me, g: { steps: 90, about: { mouse: 'look', actions: [{ name: 'ahead', keys: ['KeyW'] }] } }, look: async () => ({ fresh: [] }),
-      line: async (l) => { const tilt = Number(/look \S+ (\S+)/.exec(l)[1]); me = { ...me, at: [0, 0, off], eye: [0, 1.6, off], tilt: off ? -5 : tilt }; return []; } };
+    const s = { seen: new Map([['a', post]]), view: { step: 90, now: [post] }, told: () => [], me: () => me, g: { steps: 90, numbers: () => ({ state: 'play' }), about: { mouse: 'look', actions: [{ name: 'ahead', keys: ['KeyW'] }] } }, look: async () => ({ fresh: [] }), keep: () => me, back: (k) => { me = k; },
+      line: async (l) => { const tilt = Number(/look \S+ (\S+)/.exec(l)?.[1] ?? 0); me = { ...me, at: [0, 0, off], eye: [0, 1.6, off], tilt: off ? -5 : tilt }; return []; } };
     return (await act(s, 'go post')).missed;
   };
   assert.equal(await went(0), null);
   assert.match(await went(13), /after turning to it one is 14 m from it/);
 });
-test('who means to do something with a thing tries it a second time when the turn took one away from it', async () => {
-  // a camera 2 m behind who plays and round them, in a game that doesn't say where they stand. 4 m a second, a chest at 5 m
+test('where one stands is the middle of the circle that the view goes on, if it is one', () => {
+  const rad = Math.PI / 180, at = [3, 0, -5], look = (way, back, side) => ({ way, eye: [at[0] - back * Math.sin(way * rad) + side * Math.cos(way * rad), 2.5, at[2] + back * Math.cos(way * rad) + side * Math.sin(way * rad)] });
+  for (const [back, side] of [[8.2, 0], [3, 0.6]]) {
+    const m = middleOf([20, 60, -20].map((w) => look(w, back, side)));
+    assert.ok(Math.hypot(m.at[0] - 3, m.at[2] + 5) < 1e-6 && Math.abs(m.back - back) < 1e-6 && Math.abs(m.side - side) < 1e-6, JSON.stringify(m));
+  }
+  assert.equal(middleOf([20, 60, -20].map((w) => look(w, 0, 0))), null, 'one\'s own eyes');
+  assert.equal(middleOf([20, 20, 20].map((w) => look(w, 8, 0))), null, 'a view that holds still');
+  assert.equal(middleOf([look(20, 8, 0), look(60, 8, 0), look(-20, 5, 0)]), null, 'a wall at its back');
+});
+for (const wall of [true, false]) test(`who means to do something with a thing gets there, though the view goes round them${wall ? ' and is pushed nearer by a wall' : ''}`, async () => {
+  // a camera 2 m behind who plays and round them, in a game that doesn't say where they stand. 4 m a second, a chest at 5 m. With the wall it is no circle,
+  // so the turn takes one away from the chest, and it is tried a second time. Without it the camera lags behind while one walks
   const rad = Math.PI / 180, C = [3, 0, -5], can = (near) => [{ verb: 'open', action: 1, reach: 1.5, near, lacks: '' }];
-  let h = { x: 0, z: 0, way: 0, tilt: -12, open: false };
-  const close = () => Math.hypot(h.x - C[0], h.z - C[2]) <= 1.5, eye = () => [h.x - Math.sin(h.way * rad) * Math.cos(h.tilt * rad) * 2, 1.5 - Math.sin(h.tilt * rad) * 2, h.z + Math.cos(h.way * rad) * Math.cos(h.tilt * rad) * 2];
+  let held = [0, 0], h = { x: 0, z: 0, seen: [0, 0], way: 0, tilt: -12, open: false };
+  const close = () => Math.hypot(h.x - C[0], h.z - C[2]) <= 1.5, back = () => (wall ? 2 - 0.3 * Math.sin(h.way * rad * 3) : 2), eye = () => [h.seen[0] - Math.sin(h.way * rad) * Math.cos(h.tilt * rad) * back(), 1.5 - Math.sin(h.tilt * rad) * 2, h.seen[1] + Math.cos(h.way * rad) * Math.cos(h.tilt * rad) * back()];
   const g = { steps: 0, begun: {}, about: { mouse: 'look', actions: [{ name: 'ahead', keys: ['KeyW'] }, { name: 'use', keys: ['KeyE'] }] }, words: () => '', numbers: () => ({ state: 'play' }) };
   const chest = () => ({ name: 'chest', at: C, high: 0.55, state: h.open ? 'open' : 'closed', secret: false, meant: close(), can: can(close()) });
   const s = { g, told: () => [chest()], me: () => { const e = eye(); return { at: e, eye: e, body: [e[1] - 1.7, e[1]], way: h.way, on: h.way, tilt: h.tilt }; },
@@ -348,13 +380,26 @@ test('who means to do something with a thing tries it a second time when the tur
     line: async (l) => {
       const [what, a, b] = l.split(' '), n = what === 'hold' ? Number(b) : what === 'wait' ? Number(a) : 1, [, turn, tilt] = / look (\S+) (\S+)/.exec(l) ?? [0, 0, 0];
       h.way = (h.way + Number(turn) + 540) % 360 - 180; h.tilt = Math.max(-60, Math.min(60, h.tilt + Number(tilt))); g.steps += n;
-      if (what === 'hold') { h.x += Math.sin(h.way * rad) * 4 * n / 60; h.z -= Math.cos(h.way * rad) * 4 * n / 60; }
+      if (what === 'hold') { const m = 4 * (n - Math.max(0, Math.min(g.steps, held[1]) - Math.max(g.steps - n, held[0]))) / 60; h.x += Math.sin(h.way * rad) * m; h.z -= Math.cos(h.way * rad) * m; }
+      // half a walk ago it was where who plays is now
+      const late = wall ? 0 : what === 'hold' ? 20 / n * (1 - Math.exp(-n / 20)) : Math.exp(-n / 20);
+      h.seen = [h.x - (h.x - h.seen[0]) * late, h.z - (h.z - h.seen[1]) * late];
       if (what === 'tap' && close()) h.open = true;
       return [];
     } };
   const { missed } = await act(s, 'open chest');
   assert.equal(missed, null);
   assert.ok(h.open);
+  // and "go" says done only where one really stands
+  if (wall) return;
+  h = { x: 6, z: 3, seen: [6, 3], way: 100, tilt: 20, open: false };
+  // nearly there a blow holds one up for a third of a second: a way round as long as anywhere would lead past it
+  const from = g.steps;
+  held = [from + 90, from + 108];
+  assert.equal((await act(s, 'go chest')).missed, null);
+  // 7.2 m at 4 m a second and the blow, and not past it and back
+  assert.ok(g.steps - from < 190, `${g.steps - from} steps`);
+  assert.ok(Math.hypot(h.x - C[0], h.z - C[2]) <= 1.5, `it stands at ${h.x}, ${h.z}`);
 });
 test('what is no longer where it was seen is told as not sure', async () => {
   const s = new Session(room, module, { seed: 1 });
@@ -383,6 +428,16 @@ test('grass and moss round a chest are not the chest, and a ring round a well wi
   assert.ok(!belongs(...wide(1.3, 0.44, 1.33, 0, 0.1), chest, true), 'high grass');
   for (const body of [true, false]) assert.ok(!belongs(...wide(0.8, 0.11, 0.95), chest, body), 'moss');
   assert.ok(belongs(...wide(1.4, 1, 1.4), { at: [0, 0, 0], high: 1 }), 'the ring of a well');
+});
+test('a box on the shelf beside a chest is not the chest, its lid and its lock are', () => {
+  const chest = { at: [0, 0, 0], high: 0.55 }, part = (lo, hi, plain = true) => ({ box: [lo, hi], plain });
+  const trunk = part([-0.5, 0, -0.35], [0.5, 0.4, 0.35]), lid = part([-0.5, 0.42, -0.4], [0.5, 0.95, 0.1]), lock = part([-0.05, 0.3, 0.35], [0.05, 0.4, 0.4]), knob = part([-0.02, 0.33, 0.45], [0.02, 0.36, 0.55]), box = part([0.35, 0.62, 0.25], [0.55, 0.8, 0.45]);
+  assert.ok(belongs(...box.box, chest, true), 'by its place alone it would be the chest');
+  assert.deepEqual([...apart([box, knob, lid, trunk, lock], chest)], [0]);
+  // the same when the chest is a model of its own, wherever its origin lies
+  assert.deepEqual([...apart([box, part([0.1, 0, -0.35], [0.5, 0.4, 0.35], false), lock], { at: [-0.3, 0, 0], high: 0.55 })], [0]);
+  // and a thing that has nothing at its own place, such as a ring of stones, keeps what lies round it
+  assert.deepEqual([...apart([part([0.4, 0, -0.1], [0.6, 0.2, 0.1]), part([-0.6, 0, -0.1], [-0.4, 0.2, 0.1])], chest)], []);
 });
 test('a small thing is told when the game says that one stands before it', async () => {
   for (const meant of [false, true]) {

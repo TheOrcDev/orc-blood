@@ -126,6 +126,13 @@ export class Session {
       if (!plain && !own?.secret) this.common.add(t.name);
       owned.push([t, plain, own]);
     }
+    // what stands beside a thing without touching it is not a part of it, such as a box on the shelf over a chest
+    for (const s of told) {
+      const its = owned.filter(([, , own]) => own === s);
+      if (!its.some(([, plain]) => plain)) continue;
+      const loose = apart(its.map(([t, plain]) => ({ box: roomOf(t), plain })), s);
+      for (const [i, one] of its.entries()) if (loose.has(i)) one[2] = undefined;
+    }
     // only now, for a secret may be drawn before the others of its file
     for (let [t, plain, own] of owned) {
       // A secret is what it looks like: a shape like any other, or a model like the others of its file. Has nothing else that file, its name may tell
@@ -205,6 +212,32 @@ export function belongs(lo, hi, s, body = false) {
   // what begins higher up on it may reach a little farther out, such as the open lid of a chest
   const out = lo[1] > s.at[1] + 0.3 * s.high && lo[1] < s.at[1] + s.high ? Math.max(0.85, r) : r;
   return flat((i) => lo[i] >= s.at[i] - out && hi[i] <= s.at[i] + out) || !body && flat((i) => lo[i] <= s.at[i] && hi[i] >= s.at[i] && hi[i] - lo[i] <= 3 * r);
+}
+/** Where somebody stands whose view goes round them, from three looks { eye, way } while they stand still and turn: the middle of the circle that the eye goes
+ *  on. { at, back, side }: the eye is so far behind them and so far to their right. Null when it doesn't turn, when the eye is at the middle itself, or when
+ *  it is no circle, such as with a wall at its back. */
+export function middleOf([a, b, c]) {
+  const ways = (w) => { const r = w * Math.PI / 180; return { on: [Math.sin(r), -Math.cos(r)], right: [Math.cos(r), Math.sin(r)] }; }, A = ways(a.way), B = ways(b.way);
+  const p = [0, 1].map((i) => A.on[i] - B.on[i]), q = [0, 1].map((i) => B.right[i] - A.right[i]), d = [b.eye[0] - a.eye[0], b.eye[2] - a.eye[2]], by = p[0] * q[1] - p[1] * q[0];
+  if (Math.abs(by) < 0.02) return null;
+  const back = (d[0] * q[1] - d[1] * q[0]) / by, side = (p[0] * d[1] - p[1] * d[0]) / by, from = ({ eye, way }) => standing(eye, way, { back, side }), at = from(a), other = from(c);
+  return back > 0.3 && Math.hypot(at[0] - other[0], at[2] - other[2]) < 0.1 + 0.02 * back ? { at, back, side } : null;
+}
+function standing(eye, way, { back, side }) {
+  const r = way * Math.PI / 180;
+  return [eye[0] + back * Math.sin(r) - side * Math.cos(r), eye[1], eye[2] - back * Math.cos(r) - side * Math.sin(r)];
+}
+/** Which of these parts, { box: [lowest, highest corner], plain: without a name }, have nothing to do with the thing: no chain of parts that touch leads to its
+ *  body. That is its own model, or else the shapes at its very place. A thing without a body at its place keeps them all. */
+const TOUCH = 0.1;
+export function apart(parts, s) {
+  const left = new Set(parts.keys()), here = ([lo, hi]) => [0, 2].every((i) => lo[i] <= s.at[i] + 0.05 && hi[i] >= s.at[i] - 0.05);
+  const touch = ([a, A], [b, B]) => [0, 1, 2].every((i) => a[i] <= B[i] + TOUCH && b[i] <= A[i] + TOUCH);
+  const body = parts.some((p) => !p.plain) ? (p) => !p.plain : (p) => here(p.box), next = [...left].filter((i) => body(parts[i]));
+  if (!next.length) return new Set();
+  for (const i of next) left.delete(i);
+  for (const i of next) for (const k of left) if (touch(parts[i].box, parts[k].box)) { left.delete(k); next.push(k); }
+  return new Set([...left].filter((i) => parts[i].plain));
 }
 /** Under which key of `seen` this one was at the look before, when it says nothing of itself and has moved since: one of its name that was in sight then,
  *  no farther off than it can have gone, and whose place is in view now and empty. Null when it is a new one. */
@@ -425,24 +458,49 @@ export async function act(s, text) {
   };
   const looks = () => { if (s.g.about.mouse !== 'look') throw new Undone('by name one goes and turns only in a game that looks with the mouse', 'Write the keys yourself, for example: --do "hold right 1s"'); };
   /** How far the thing is beside the middle: [turn, tilt] in degrees. */
-  const beside = (t, still) => {
-    const m = s.me(), d = [t.at[0] - m.eye[0], (t.at[1] ?? m.eye[1] - 0.3) + (t.told?.high ?? 0.6) / 2 - m.eye[1], t.at[2] - m.eye[2]];
+  const beside = async (t, still) => {
+    const kept = ring && still ? s.keep() : null;
+    if (kept) await quiet();
+    const m = s.me();
+    if (kept) s.back(kept);
+    const d = [t.at[0] - m.eye[0], (t.at[1] ?? m.eye[1] - 0.3) + (t.told?.high ?? 0.6) / 2 - m.eye[1], t.at[2] - m.eye[2]];
     return [wrap(heading(d) - (still ? m.way : m.on)), Math.max(-60, Math.min(60, still ? deg(Math.atan2(d[1], Math.hypot(d[0], d[2]))) : 0)) - m.tilt];
   };
   /** Turns to it. A camera that goes round the hero moves by that, so it looks again. Null, or why it isn't ahead now. */
   const face = async (t, still = true) => {
-    for (let n = 0; n < (still ? 6 : 1); n++) {
-      const [turn, tilt] = beside(t, still);
+    for (let n = 0; n < (still ? ring ? 12 : 6 : 1); n++) {
+      const [turn, tilt] = await beside(t, still);
       if (Math.abs(turn) <= 1 && Math.abs(tilt) <= 2) return null;
       await line(`wait ${Math.max(6, Math.ceil(Math.max(Math.abs(turn), Math.abs(tilt)) / 6))} look ${r3(turn)} ${r3(tilt)}`);
-      const [now, up] = beside(t, still);
+      const [now, up] = await beside(t, still);
       // it went no farther: some games hold the view, or let it up and down only so far
       if (Math.abs(now) > Math.abs(turn) - 0.5 && Math.abs(up) > Math.abs(tilt) - 0.5) break;
     }
-    const off = still ? Math.round(Math.abs(beside(t, still)[0])) : 0;
+    const off = still ? Math.round(Math.abs((await beside(t, still))[0])) : 0;
     return off > 3 ? `the view is still ${off} degrees beside it: this game turns it in a way of its own, or not now` : null;
   };
-  const far = (t) => { const m = s.me().at; return Math.hypot(t.at[0] - m[0], t.at[2] - m[2]); };
+  // who plays, when the view goes round them and the game doesn't say where they stand: found by turning, which is taken back
+  let ring = null;
+  const quiet = async () => { for (let n = 0, was = s.me().eye; n < 8; n++) { await s.line('wait 10', { watch: 0 }); const { eye } = s.me(); if (Math.hypot(...eye.map((x, i) => x - was[i])) < 0.05) break; was = eye; } };
+  const middle = async () => {
+    if (s.g.senses?.().me) return null;
+    const kept = s.keep(), looks = [];
+    for (const turn of [0, 40, -40]) { if (turn) await s.line(`wait 10 look ${turn} 0`, { watch: 0 }); await quiet(); const m = s.me(); looks.push({ eye: m.eye, way: m.on }); s.back(kept); }
+    const found = middleOf(looks);
+    return found && { ...found, step: s.g.steps };
+  };
+  /** A view that follows lags behind while one walks. So it gets the time to come, and that is taken back, too. */
+  const catchUp = async () => {
+    if (!ring) return;
+    const kept = s.keep();
+    await quiet();
+    const m = s.me(), at = standing(m.eye, m.on, ring);
+    s.back(kept);
+    ring = { ...ring, at, step: s.g.steps };
+  };
+  /** Where one stands: as the game says, by the view that goes round one, or where the eyes are. */
+  const stand = () => { const m = s.me(); return !ring ? m.at : ring.step === s.g.steps ? ring.at : standing(m.eye, m.on, ring); };
+  const far = (t) => { const m = stand(); return Math.hypot(t.at[0] - m[0], t.at[2] - m[2]); };
   /** Whether what one goes or turns to is still where it was seen: a coat walks along with who wears it. */
   const there = async (t) => {
     if (t.place) return;
@@ -452,33 +510,51 @@ export async function act(s, text) {
   let askew = null, swung = null;      // why what one went to isn't ahead at the end, or one isn't near it any more. Who means to do something there tries on
   /** Walks there. Why it didn't get there, or null. */
   const go = async (t, near) => {
-    const ahead = byKey(s, 'KeyW', 'ArrowUp'), began = s.g.steps;
+    const ahead = byKey(s, 'KeyW', 'ArrowUp'), began = s.g.steps, state = s.g.numbers().state;
     if (!ahead) throw new Undone('no action of this game has the key W or the arrow up, so it isn\'t known how one goes ahead', 'Write the keys yourself, for example: --do "hold walk 1s"');
     await face(t, false);
-    // metres a second: found out on the way
-    for (let pace = 1; far(t) > near;) {
+    ring = await middle();
+    // metres a second: found out on the way. Where one stands is measured once more at the end
+    for (let pace = 1, sure = !ring; ;) {
+      if (far(t) <= near) {
+        if (sure) break;
+        ring = await middle();
+        sure = true;
+        continue;
+      }
+      sure = !ring;
       if (s.g.steps - began > 90 * STEPS) return `after 90 s it is still ${r1(far(t))} m away`;
-      const m = s.me(), turn = wrap(heading([t.at[0] - m.at[0], 0, t.at[2] - m.at[2]]) - m.on), before = far(t), n = Math.max(6, Math.min(30, Math.round((before - near) / pace * STEPS)));
+      const at = stand(), turn = wrap(heading([t.at[0] - at[0], 0, t.at[2] - at[2]]) - s.me().on), before = far(t), n = Math.max(6, Math.min(30, Math.round((before - near) / pace * STEPS)));
       const step = `hold ${ahead} ${n}${Math.abs(turn) > 0.5 ? ` look ${r3(turn)} 0` : ''}`, kept = s.keep();
       await s.line(step, { watch: 0 });
-      const came = before - far(t);
-      if (came > pace * n / STEPS * 0.3) { pace = Math.max(0.5, came / n * STEPS); done.push(step); if (done.length % 3 === 0) fresh.push(...(await s.look()).fresh); continue; }
-      // It stands in the way. Which way round brings one nearest? Each is tried for a second and a half and taken back.
+      await catchUp();
+      const came = before - far(t), is = stand(), went = Math.hypot(is[0] - at[0], is[2] - at[2]);
+      // by the way one went, and not by how much nearer one came: after a sharp turn, or past it, that is less
+      const enough = came > pace * n / STEPS * 0.3;
+      if (went > 0.3) pace = Math.max(0.5, went / n * STEPS);
+      if (enough) { done.push(step); if (done.length % 3 === 0) fresh.push(...(await s.look()).fresh); continue; }
+      // Something stands in the way, or one was held up, as by a blow. Which way brings one nearest: straight on again, or round it? Each is tried for a second and
+      // a half and taken back; near to it also for no longer than the way that is left, or each would lead past it.
       let best = null;
-      for (const off of [35, -35, 70, -70, 105, -105, 140, -140]) {
+      const left = before / pace * STEPS * 1.2, sizes = pace > 1 && left < 95 ? [Math.max(0.1, left / 95), 1] : [1];
+      for (const size of sizes) for (const off of [0, 35, -35, 70, -70, 105, -105, 140, -140]) {
         s.back(kept);
-        const way = [`hold ${ahead} 45 look ${r3(turn + off)} 0`, `hold ${ahead} 50 look ${r3(-off)} 0`];
+        const way = [`hold ${ahead} ${Math.round(45 * size)} look ${r3(turn + off)} 0`, `hold ${ahead} ${Math.round(50 * size)} look ${r3(-off)} 0`];
         for (const w of way) await s.line(w, { watch: 0 });
+        await catchUp();
         const d = far(t);
         if (!best || d < best.d - 0.05) best = { d, way };
       }
       s.back(kept);
       if (best.d > before - 0.3) return `stopped ${r1(before)} m before it: something stands in the way, and no way round was found${s.g.numbers().state === 'menu' ? '. The game is still in its menu' : ''}`;
       for (const w of best.way) await line(w);
+      await catchUp();
     }
     askew = await face(t);
+    ring = await middle();
     // a view that goes round who plays is somewhere else after that turn
-    swung = far(t) <= near + 0.5 ? null : `after turning to it one is ${r1(far(t))} m from it: this game's view goes round who plays, and the game doesn't say where they stand ("me" in fn senses)`;
+    const is = s.g.numbers().state;
+    swung = far(t) <= near + 0.5 ? null : is !== state && !s.g.senses?.().me ? `on the way the game went from "${state}" to "${is}", and where one stands now can't be measured for sure` : `after turning to it one is ${r1(far(t))} m from it: this game's view goes round who plays, and the game doesn't say where they stand ("me" in fn senses)`;
     return null;
   };
   /** Waits until the thing's state rests: the same for half a second, and "opening" or "closing" three seconds at the most, for "burning" stays. */
@@ -518,10 +594,10 @@ export async function act(s, text) {
     const t = target(name), now = () => s.told().find((x) => x.name === name), can = () => now()?.can.find((c) => c.verb === verb), first = can();
     if (!first) throw new Undone(`one can't "${verb}" the ${name} now`, t.told ? `One can: ${t.told.can.map((c) => c.verb).join(', ') || 'nothing'}. It is ${t.told.state || 'as it was'}.` : 'It says nothing of what one can do with it. The game can: fn senses in game.blood, see engine/kit/README.md.');
     // of two verbs on one key the first that can be done counts (kit/focus.blood)
-    const before = () => { const x = now(), cans = x?.can ?? [], mine = cans.findIndex((c) => c.verb === verb); return cans.slice(0, Math.max(0, mine)).find((c) => c.action === cans[mine].action && !c.lacks && (c.near ?? reaches(s.me(), x, c))); };
+    const before = () => { const x = now(), cans = x?.can ?? [], mine = cans.findIndex((c) => c.verb === verb); return cans.slice(0, Math.max(0, mine)).find((c) => c.action === cans[mine].action && !c.lacks && (c.near ?? reaches({ ...s.me(), at: stand() }, x, c))); };
     if (first.lacks) throw new Undone(`one can't "${verb}" the ${name} now: it needs ${first.lacks}`, 'See to that first.');
     // Before one looks at it, `near` is false for that alone. So the way goes by measure, and the game is asked after the turn.
-    const there = () => { const x = now(), c = can(); return !!c && (c.near === true || reaches(s.me(), x, c)); };
+    const there = () => { const x = now(), c = can(); return !!c && (c.near === true || reaches({ ...s.me(), at: stand() }, x, c)); };
     // the second time nearer: the game may measure in another way
     for (const part of [0.85, 0.5]) if (!there() && !out.missed) out.missed = await go(t, first.reach * part);
     // First to where it was seen. Where it went since is known only when it is in sight there.
