@@ -38,6 +38,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
+| `flight.blood` | Bursts in the air and a jet with fuel | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
 | `ledge.blood` | Grab, shimmy, jump, climb and vault. Only solids count. Mesh colliders and heightfields have no rims here. | `kit.LedgeMode`, `kit.Ledge`, `kit.ledge()`, `ledge.active()`, `ledge.try_grab`, `ledge.step` |
 | `impact.blood` | A hit that is felt: all stands still for a moment, and the camera shakes | `g.hit.lands(1.0)`, `let .Some(i) = g.hit.step(i) else { return }` |
@@ -326,6 +327,24 @@ if !riding { hero.step(wish, jump, held, level) }
 ```
 
 Positive input climbs or moves towards the far end. A zipline always runs downhill. The rider moves into place over several steps and lets go if a wall blocks the way. On a rope set its `normal` to the way the rider faces before calling `step` to jump off. The rider checks the way along the rail and across the ladder top.
+
+## Packs for flying
+
+Keep `boost: kit.boost_pack(2)` for two bursts in the air and `pack: kit.jetpack(3.5)` for 3.5 seconds of thrust. Call them right after the hero's step, with the same `want`. They only change the speed, so the hero meets walls, roofs and the ground as always.
+
+```blood
+g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), g.level)
+if g.boost.step(mut g.hero, i.pressed(JUMP), want) { s.play(.Jump, kit.How {}) }
+if g.pack.step(mut g.hero, i.holds(BOOST), want) { s.hold(.Wind, kit.How { loud: 0.6 }) }
+```
+
+- The jump and the burst may share a key. The press that makes the hero jump makes no burst. Landing fills the charges up again.
+- A burst lifts by the same height at any moment of the way up: 1.7 m with the usual numbers. A jump and two bursts reach 4.7 m at most, however quickly one presses. So you know which ledges are out of reach.
+- For a dash set `g.boost.up_speed = 2.0` and `g.boost.forward_speed = 16.0`.
+- To hover set `g.pack.max_rise = 0.0`; 8.5 rises again.
+- Fuel comes back on the ground. `g.pack.air_refill = true` fills it in the air too, and short puffs may then keep the hero up for ever. After running dry the jet starts again with 35%.
+- While the hero holds on to a ladder or a ledge, leave both steps out.
+- Draw the flame while `g.pack.thrusting`, and the fuel with `p.words.bar` and `g.pack.fuel.share()`.
 
 ## Ropes and cloth
 
