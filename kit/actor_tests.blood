@@ -675,3 +675,23 @@ test "a joint jolt peaks at the next step, blends between steps and wears off" {
     a.step(HOME, AHEAD)
     assert a.seen(1.0).bends.is_empty() && a.odd().is_empty()
 }
+
+test "a part keeps its tint while hidden and the two limits count names, not calls" {
+    let a = actor("fox.glb", 1.0, HOME)
+    for i in 0..16u64 { a.hide("part$i") ; a.tint_part("part$i", rgb(0)) }
+    a.hide_camera("part1")
+    a.tint_part("part1", rgb(123))
+    assert a.odd().is_empty() && a.hidden_parts()[1].1 && a.part_tints()[1].1 == rgb(123)
+    a.show_part("part1")
+    assert a.hidden_parts().len() == 15 && a.part_tints().len() == 16
+    a.clear_tint("part1")
+    assert a.part_tints().len() == 15
+    for i in 16..18u64 { a.hide("part$i") ; a.tint_part("part$i", rgb(0)) }
+    assert a.hidden_parts().len() == 16 && a.part_tints().len() == 16 && a.odd().contains("16")
+    a.opacity = -1.0
+    assert a.seen(0.0).opacity == 0.0
+    a.opacity = 2.0
+    assert a.seen(1.0).opacity == 1.0
+    a.opacity = std.f32.NAN
+    assert a.odd().contains("opacity")
+}
