@@ -162,3 +162,241 @@ test "flight: numbers that are none do no harm" {
     let (hero, none) = (walker(vec3(0.0, 9.0, 0.0)), boost_pack(0))
     assert !none.step(mut hero, true, AHEAD)
 }
+
+/// What it moves with and how high it is, for one kilogram.
+fn energy(w: Walker) -> f32 { 0.5 * w.steer.velocity.dot(w.steer.velocity) + w.steer.gravity * w.at.y }
+/// Flies so many steps in the open and gives where it is then.
+fn flown(mut g: Glider, mut hero: Walker, steer: f32, pull: f32, steps: u64) -> Vec3 {
+    for _ in 0..steps { g.step(mut hero, steer, pull, Vec3 {}, []) }
+    hero.at
+}
+test "flight: with hands off a parachute and a wingsuit settle at their own speed and sink as they say" {
+    for g in [parachute(), wingsuit()] {
+        let (wings, hero) = (g, walker(vec3(0.0, 3000.0, 0.0)))
+        hero.steer.velocity = vec3(0.0, -20.0, -2.0)
+        let from = flown(mut wings, mut hero, 0.0, 0.0, 1800)
+        let to = flown(mut wings, mut hero, 0.0, 0.0, 600)
+        assert ((from.y - to.y) / 10.0 - g.sink).abs() < 0.1 * g.sink
+        assert (hero.steer.velocity.length() - g.cruise).abs() < 0.03 * g.cruise
+        assert to.z < from.z && near(to.x, 0.0)
+    }
+}
+test "flight: a parachute ends the fastest fall at once, and a pull just before the ground makes the landing soft" {
+    let (g, hero) = (parachute(), walker(vec3(0.0, 200.0, 0.0)))
+    hero.steer.velocity = vec3(0.0, -30.0, 0.0)
+    let _ = flown(mut g, mut hero, 0.0, 0.0, 30)
+    assert hero.at.y > 197.0 && hero.steer.velocity.y > -5.0
+    let _ = flown(mut g, mut hero, 0.0, 0.0, 600)
+    let plain = hero.steer.velocity.y
+    let _ = flown(mut g, mut hero, 0.0, 1.0, 26)
+    assert plain < -2.5 && hero.steer.velocity.y > -0.6
+}
+test "flight: a wingsuit dives fast, turns the speed into height again, and never gets as high as it was" {
+    let (g, hero) = (wingsuit(), walker(vec3(0.0, 900.0, 0.0)))
+    let start = hero.at.y
+    hero.steer.velocity = vec3(0.0, 0.0, -18.0)
+    let low = flown(mut g, mut hero, 0.0, -1.0, 240)
+    assert (hero.steer.velocity.length() - 34.0).abs() < 0.1
+    let (top, bottom) = (-10000.0f32, low.y)
+    for _ in 0..200u64 {
+        let at = flown(mut g, mut hero, 0.0, 1.0, 1)
+        if at.y < bottom { bottom = at.y ; top = at.y }
+        top = top.max(at.y)
+    }
+    assert top > bottom + 6.0 && top < start - 60.0
+}
+test "flight: in still air a glider loses energy in every step, however it is steered" {
+    for first in [parachute(), wingsuit()] {
+        let (g, hero, r) = (first, walker(vec3(0.0, 300.0, 0.0)), dice(7, "stick"))
+        hero.steer.velocity = vec3(3.0, 0.0, -5.0)
+        let (steer, pull) = (0.0f32, 0.0f32)
+        for i in 0..3000u64 {
+            if i % 40 == 0 { steer = r.range_f32(-1.0, 1.0).round() ; pull = r.range_f32(-1.0, 1.0).round() }
+            // near zero, or the rounding of a great height would hide what it tells
+            hero.at.y = 0.0
+            let before = energy(hero)
+            g.step(mut hero, steer, pull, Vec3 {}, [])
+            assert energy(hero) < before
+        }
+    }
+}
+test "flight: a glider turns the way it is steered, and a turn costs height" {
+    let (straight, bent) = (wingsuit(), wingsuit())
+    let (a, b) = (walker(vec3(0.0, 900.0, 0.0)), walker(vec3(0.0, 900.0, 0.0)))
+    a.steer.velocity = vec3(0.0, -3.4, -17.6)
+    b.steer.velocity = a.steer.velocity
+    let right = flown(mut bent, mut b, 1.0, 0.0, 40)
+    assert right.x > 1.0 && bent.yaw < -0.5 && bent.bank > 0.6 && bent.seen_turn(1.0).apply(RIGHT).y < -0.5
+    let lower = flown(mut bent, mut b, 1.0, 0.0, 400)
+    let higher = flown(mut straight, mut a, 0.0, 0.0, 440)
+    assert lower.y < higher.y - 2.0
+}
+test "flight: wind carries a parachute along, and a rising one lifts it" {
+    let (still, blown) = (parachute(), parachute())
+    let (a, b) = (walker(vec3(0.0, 500.0, 0.0)), walker(vec3(0.0, 500.0, 0.0)))
+    for _ in 0..600u64 { still.step(mut a, 0.0, 0.0, Vec3 {}, []) ; blown.step(mut b, 0.0, 0.0, vec3(4.0, 5.0, 0.0), []) }
+    assert (b.at.x - a.at.x - 40.0).abs() < 1.5 && (b.at.y - a.at.y - 50.0).abs() < 1.5 && b.at.y > 500.0
+}
+test "flight: a glider lands on a floor, a hill and a moving deck, and stands there" {
+    let floor = open_floor()
+    let (g, hero) = (parachute(), walker(vec3(0.0, 12.0, 0.0)))
+    let steps = 0u64
+    while !hero.on_ground() && steps < 600 { g.step(mut hero, 0.0, 0.0, Vec3 {}, floor) ; steps += 1 }
+    assert hero.stands_on == .Some(0) && hero.at.y.abs() < 0.001 && hero.steer.velocity.y == 0.0
+    // a press kept from before the flight makes no jump
+    hero.step(Vec3 {}, false, false, floor)
+    assert hero.on_ground() && !hero.steer.jumped
+    // staying on the ground gives no speed
+    let fast = hero.steer.velocity.length()
+    for _ in 0..30u64 { g.step(mut hero, 0.0, -1.0, Vec3 {}, floor) ; assert hero.steer.velocity.length() <= fast + 0.0001 ; fast = hero.steer.velocity.length() }
+
+    let heights: Vec<f32> = []
+    for row in 0..41u64 { for _ in 0..41u64 { heights.push(row.to_f32() * 0.5) } }
+    let .Some(hill) = heightfield(vec3(-40.0, 0.0, -40.0), 2.0, 41, 41, heights, Surface {}) else { assert false ; return }
+    // up the slope, or it would glide flatter than the hill falls
+    let (suit, flyer) = (Glider { yaw: std.f32.PI, ..wingsuit() }, walker(vec3(0.0, 20.0, -36.0)))
+    flyer.steer.velocity = vec3(0.0, -3.4, 17.6)
+    steps = 0
+    while !flyer.on_ground() && steps < 900 { suit.step_on(mut flyer, 0.0, 0.0, Vec3 {}, [], hill) ; steps += 1 }
+    assert flyer.on_ground()
+    for _ in 0..30u64 { flyer.step_on(Vec3 {}, false, false, [], hill) }
+    assert flyer.on_ground() && flyer.at.is_finite()
+
+    // the deck goes sideways: from the next step on the walker goes along
+    let (chute, rider) = (parachute(), walker(vec3(0.0, 3.0, 0.0)))
+    let (x, landed) = (0.0f32, false)
+    for _ in 0..400u64 {
+        x += 2.0 * STEP
+        let deck = [block(vec3(x, -0.5, 0.0), vec3(60.0, 1.0, 60.0))]
+        if !landed { chute.step(mut rider, 0.0, 0.0, Vec3 {}, deck) ; landed = rider.on_ground() ; continue }
+        let from = rider.at.x
+        rider.step(Vec3 {}, false, false, deck)
+        assert rider.on_ground() && (rider.at.x - from - 2.0 * STEP).abs() < 0.15
+    }
+    assert landed
+}
+test "flight: a glider passes through no thin wall or roof and slides along what it meets" {
+    let level = [block(vec3(0.0, 50.0, -20.0), vec3(200.0, 300.0, 0.01)), block(vec3(0.0, -100.0, 0.0), vec3(200.0, 0.01, 200.0))]
+    for side in [0.0f32, 1.0, -1.0] {
+        let (g, hero) = (wingsuit(), walker(vec3(0.0, 60.0, 0.0)))
+        hero.steer.velocity = vec3(0.0, -10.0, -30.0)
+        for _ in 0..600u64 {
+            let before = energy(hero)
+            g.step(mut hero, side * 0.2, -0.3, Vec3 {}, level)
+            assert hero.at.z > -19.7 && hero.at.y > -100.0 && energy(hero) < before + 0.05
+            if hero.on_ground() { break }
+        }
+    }
+}
+test "flight: a glider with numbers that are none harms nobody" {
+    for x in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY, -5.0, 0.0, 1.0e30] {
+        for which in 0..5u64 {
+            let (g, hero) = (wingsuit(), walker(vec3(0.0, 90.0, 0.0)))
+            hero.steer.velocity = if which == 4 { Vec3 {} } else { vec3(1.0, -2.0, -9.0) }
+            if which == 0 { g = Glider { yaw: x, pitch: x, bank: x, ..g } }
+            if which == 1 { g = Glider { cruise: x, sink: x, max_speed: x, ..g } }
+            if which == 2 { g = Glider { turn_rate: x, lift: x, lowest: x, highest: x, ..g } }
+            for _ in 0..90u64 {
+                if which == 3 { g.step(mut hero, x, x, vec3(x, 0.0, x), []) } else { g.step(mut hero, 1.0, 1.0, Vec3 {}, []) }
+                assert hero.at.is_finite() && hero.steer.velocity.is_finite() && g.seen_turn(x).apply(UP).is_finite()
+            }
+        }
+    }
+}
+
+/// Steers in the same way for so many steps.
+fn droned(mut d: Drone, stick: Vec3, steps: u64, solids: [Solid]) { for _ in 0..steps { d.step(stick.x, -stick.z, stick.y, 0.0, 0.0, solids) } }
+test "flight: a drone flies every way at its speed, slanted no faster, and stops by itself" {
+    for (stick, way) in [(RIGHT, RIGHT), (AHEAD, AHEAD), (UP, UP), (vec3(1.0, 1.0, -1.0), vec3(1.0, 1.0, -1.0).unit())] {
+        let d = drone(vec3(0.0, 50.0, 0.0))
+        droned(mut d, stick, 60, [])
+        assert (d.velocity.length() - 12.0).abs() < 0.001 && d.velocity.unit().far_from(way) < 0.001
+        droned(mut d, Vec3 {}, 24, [])
+        let at = d.at
+        droned(mut d, Vec3 {}, 60, [])
+        assert d.velocity == (Vec3 {}) && d.at == at && d.prev_at == at
+    }
+}
+test "flight: a drone goes where it looks, or level if the game says so" {
+    for flat in [false, true] {
+        let d = drone(vec3(0.0, 50.0, 0.0))
+        d.level = flat
+        d.step(0.0, 0.0, 0.0, std.f32.HALF_PI, -0.5, [])
+        droned(mut d, AHEAD, 90, [])
+        assert near(d.yaw, -std.f32.HALF_PI) && near(d.tilt, -0.5) && d.at.x > 10.0 && near(d.at.z, 0.0)
+        assert if flat { near(d.at.y, 50.0) } else { d.at.y < 45.0 }
+    }
+    // straight up is the end, with no way over the top
+    let d = drone(Vec3 {})
+    for _ in 0..50u64 { d.step(0.0, 0.0, 0.0, 0.0, 0.2, []) }
+    assert near(d.tilt, 1.45)
+}
+test "flight: a drone slides along walls and through none, however thin and fast" {
+    let level = [block(vec3(0.0, 0.0, -9.0), vec3(300.0, 300.0, 0.01)), block(vec3(0.0, -4.0, 0.0), vec3(300.0, 0.01, 300.0))]
+    for speed in [12.0f32, 900.0] {
+        let d = drone(Vec3 {})
+        d.speed = speed
+        d.accel = 9000.0
+        d.max_range = 100.0
+        for _ in 0..200u64 {
+            d.step(0.5, 1.0, -0.5, 0.0, 0.0, level)
+            assert d.at.z > -8.75 && d.at.y > -3.75
+        }
+        assert d.at.x > 9.0 && d.at.z < -8.7 && d.at.y < -3.7
+    }
+    let .Some(hill) = heightfield(vec3(-40.0, 0.0, -40.0), 2.0, 41, 41, [0.0f32; 1681], Surface {}) else { assert false ; return }
+    let d = drone(vec3(0.0, 3.0, 0.0))
+    for _ in 0..120u64 { d.step_on(0.0, 0.0, -1.0, 0.0, 0.0, [], hill) }
+    assert (d.at.y - 0.25).abs() < 0.01
+}
+test "flight: a drone stays in its range, also along a wall, and comes back without a jump when its pilot goes away" {
+    let d = drone(Vec3 {})
+    d.max_range = 20.0
+    droned(mut d, RIGHT, 60, [])
+    assert !d.out_of_range
+    droned(mut d, RIGHT, 200, [])
+    assert d.out_of_range && (d.at.length() - 20.0).abs() < 0.001 && near(d.velocity.x, 0.0)
+    droned(mut d, RIGHT.times(-1.0), 2, [])
+    assert !d.out_of_range && d.at.x < 20.0
+    let wall = [block(vec3(0.0, 0.0, -6.0), vec3(200.0, 200.0, 1.0)).facing(0.3)]
+    let along = drone(Vec3 {})
+    along.max_range = 20.0
+    for i in 0..600u64 { along.step(if i < 300 { 1.0 } else { -1.0 }, 1.0, 0.2, 0.0, 0.0, wall) ; assert along.at.length() < 20.002 }
+    // the pilot is far away at once
+    d.origin = vec3(0.0, 0.0, 90.0)
+    let steps = 0u64
+    while d.at.far_from(d.origin) > 20.001 && steps < 1000 {
+        d.step(0.0, 0.0, 0.0, 0.0, 0.0, [])
+        assert d.at.far_from(d.prev_at) < 12.0 * STEP + 0.01
+        steps += 1
+    }
+    assert steps > 300 && steps < 500
+}
+test "flight: what a drone sees goes evenly from step to step, and is right before the first" {
+    let d = drone(vec3(1.0, 2.0, 3.0))
+    d.yaw = 1.0
+    d.tilt = -0.4
+    assert d.camera(0.0, 60.0).ahead.far_from(way_of(1.0, -0.4)) < 0.0001 && d.camera(0.5, 60.0).at == d.at
+    // over the seam of a turn
+    d.yaw = 3.1
+    d.step(1.0, 0.0, 0.0, -0.2, 0.1, [])
+    let (a, b, c) = (d.camera(0.0, 60.0), d.camera(0.5, 60.0), d.camera(1.0, 60.0))
+    assert a.at == d.prev_at && c.at.far_from(d.at) < 0.0001 && near(a.lens, degrees(60.0))
+    assert a.ahead.far_from(way_of(3.1, -0.4)) < 0.0001 && b.ahead.far_from(way_of(3.2, -0.35)) < 0.0001 && c.ahead.far_from(way_of(3.3, -0.3)) < 0.0001
+}
+test "flight: a drone with numbers that are none harms nobody" {
+    for x in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY, -5.0, 0.0, 1.0e30] {
+        for which in 0..5u64 {
+            let d = drone(vec3(0.0, 9.0, 0.0))
+            if which == 0 { d.yaw = x ; d.tilt = x }
+            if which == 1 { d.speed = x ; d.accel = x }
+            if which == 2 { d.max_range = x ; d.origin = vec3(x, 0.0, 0.0) }
+            if which == 3 { d.velocity = vec3(x, 1.0, x) ; d.radius = x }
+            for _ in 0..60u64 {
+                if which == 4 { d.step(x, x, x, x, x, []) } else { d.step(1.0, 1.0, 1.0, 0.1, 0.1, []) }
+                let seen = d.camera(x, x)
+                assert d.at.is_finite() && d.velocity.is_finite() && seen.at.is_finite() && seen.ahead.is_finite() && seen.lens.is_finite()
+            }
+        }
+    }
+}
