@@ -14,6 +14,8 @@ const LAID_AS = { [LAID.SCREEN_PIPELINE]: 'what a monitor shows', [LAID.DECAL_PI
   [PIPELINES + AIR.SMOKE]: 'smoke', [PIPELINES + AIR.SPARK]: 'fire and sparks', [PIPELINES + AIR.SEA]: 'open water', [PIPELINES + AIR.BEAMS_ON]: 'beams of light' };
 /** The numbers of the crew of figures (figures.blood): its joints are one behind it, its list three. Figures with cut-outs begin at the other. */
 export const CREW = 500, CUT_FIGURES = 410;
+/** What each figure is tinted with, and its glow (figures.blood). */
+export const LOOKS = 632;
 /** Where the pipelines of cut-out pictures begin (cut.blood, season.blood), 20 numbers each, and how much higher those with painted light are. */
 export const CUTS = { CUT: 340, CUT_BOTH: 360, LEAVES: 460 }, OWN_LIGHT = 90000;
 /** The buffer with what every step of a picture knows, and where in it, in numbers, stand the seconds, for whom walls open, the wind and the eye (frame.wgsl). */
@@ -123,6 +125,7 @@ export function posed(reader, nameOf) {
   const joints = reader.buffers.get(CREW + 1), list = reader.buffers.get(CREW + 3), out = [], kept = new Map();
   if (!joints || !list) return out;
   const rows = new Float32Array(joints.buffer, joints.byteOffset, joints.byteLength >> 2), lines = new Uint32Array(list.buffer, list.byteOffset, list.byteLength >> 2);
+  const looks = reader.buffers.get(LOOKS), tints = looks && new Float32Array(looks.buffer, looks.byteOffset, looks.byteLength >> 2);
   for (const d of reader.people) {
     const made = reader.buffers.get(d.corners), skin = reader.buffers.get(d.skin), indices = reader.buffers.get(d.indices);
     if (!made || !skin || !indices) continue;
@@ -150,7 +153,8 @@ export function posed(reader, nameOf) {
       }
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (let k = d.from; k < d.from + d.count; k++) for (let n = 0; n < 3; n++) { const at = mesh.corners[all[k] * CORNER + n]; if (at < lo[n]) lo[n] = at; if (at > hi[n]) hi[n] = at; }
-      if (lo[0] <= hi[0]) out.push({ name: nameOf(d.corners), number, lo, hi, draw: { mesh, surface: d.surface, body: true, from: d.from, count: d.count, base: 0, cull: d.cull, cuts: d.cuts, loose: d.loose } });
+      const tint = (number & 0x7fffffff) * 4;
+      if (lo[0] <= hi[0]) out.push({ name: nameOf(d.corners), number, look: tints && tint + 4 <= tints.length ? tints.subarray(tint, tint + 4) : undefined, lo, hi, draw: { mesh, surface: d.surface, body: true, from: d.from, count: d.count, base: 0, cull: d.cull, cuts: d.cuts, loose: d.loose } });
     }
   }
   return out;
@@ -172,7 +176,7 @@ export function people(reader, nameOf, actors, eye) {
   return boxes.flatMap((b, n) => {
     if (!b) return [];
     const from = actors[n].at?.map((x, i) => x - eye[i]) ?? b.from;
-    return parts.has(n) ? parts.get(n).map((p) => ({ name: b.name, from, rows: STILL, draw: p.draw })) : [{ ...b, from }];
+    return parts.has(n) ? parts.get(n).map((p) => ({ name: b.name, from, rows: STILL, look: p.look, draw: p.draw })) : [{ ...b, from }];
   });
 }
 const STILL = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
@@ -262,7 +266,7 @@ export function opensHere(v, { at, wide: half }, point, nearness) {
 }
 /** The picture of names: { who: number of the thing at each point or -1, near, things: [{ name, at, points, box, ... }] }. */
 export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high = HIGH, holesOf = () => null } = {}) {
-  const opening = reader.opening?.() ?? null, v = { ...view(camera, wide, high), opening }, near = new Float32Array(wide * high), who = new Int32Array(wide * high).fill(-1), part = new Int32Array(wide * high).fill(-1), from = new Int32Array(wide * high), parts = [], placed = [...reader.placed(nameOf), ...boxes];
+  const opening = reader.opening?.() ?? null, v = { ...view(camera, wide, high), opening }, near = new Float32Array(wide * high), who = new Int32Array(wide * high).fill(-1), part = new Int32Array(wide * high).fill(-1), from = new Int32Array(wide * high), parts = [], called = new Int32Array(wide * high).fill(-1), names = new Map(), back = { near: new Float32Array(wide * high), part: new Int32Array(wide * high).fill(-1), from: new Int32Array(wide * high) }, placed = [...reader.placed(nameOf), ...boxes];
   const things = [], byPlace = new Map();
   for (const one of placed) {
     const at = one.from.map((x, i) => x + camera.eye[i]), key = `${one.name} ${at.map((x) => x.toFixed(2)).join(' ')}`;
@@ -273,7 +277,15 @@ export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high 
     // leaves whose holes nobody knows, a wall that may open for the camera, and a figure that is only a box
     if (one.draw.loose && !one.holes || one.opens && (!opening || one.draw.loose) || one.draw.mesh && !one.draw.body) things[k].unsure = true;
     const n = parts.push(one) - 1;
-    paint(reader, one, v, (p, d, piece) => { if (d > near[p]) { near[p] = d; who[p] = k; part[p] = n; from[p] = piece; } });
+    const name = names.get(one.name) ?? names.size;
+    names.set(one.name, name);
+    // and behind it the nearest thing of another name: that is what one would see without all of this name
+    paint(reader, one, v, (p, d, piece) => {
+      if (d > near[p]) {
+        if (who[p] >= 0 && called[p] !== name) { back.near[p] = near[p]; back.part[p] = part[p]; back.from[p] = from[p]; }
+        near[p] = d; who[p] = k; part[p] = n; from[p] = piece; called[p] = name;
+      } else if (called[p] !== name && d > back.near[p]) { back.near[p] = d; back.part[p] = n; back.from[p] = piece; }
+    });
   }
   for (let p = 0; p < who.length; p++) {
     if (who[p] < 0) continue;
@@ -282,7 +294,7 @@ export function picture(reader, camera, nameOf, { boxes = [], wide = WIDE, high 
     t.nearest = Math.max(t.nearest ?? 0, near[p]);
     t.box = t.box ? [Math.min(t.box[0], x), Math.min(t.box[1], y), Math.max(t.box[2], x), Math.max(t.box[3], y)] : [x, y, x, y];
   }
-  return { v, near, who, things, camera, wide, high, parts, part, from };
+  return { v, near, who, things, camera, wide, high, parts, part, from, back };
 }
 
 /** How much of one thing is hidden, and by what (`by`: number in `things` and points): painted alone, and compared. `unsure`: something that isn't closed, or is only a box, stands before it. */

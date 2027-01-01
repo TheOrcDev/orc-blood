@@ -44,7 +44,8 @@ export function seenFrom(light, place, n, paint, sunny = 1, lampy = 1) {
     const d = Math.max(Math.sqrt(d2), 0.001), along = (x * n[0] + y * n[1] + z * n[2]) / d;
     if (along <= 0) continue;
     let weight = 1;
-    if (l.outer > -1.5) { const c = -(x * l.aim[0] + y * l.aim[1] + z * l.aim[2]) / d, t = clamp((c - l.outer) / Math.max(l.inner - l.outer, 1e-4)); weight = t * t * (3 - 2 * t); }
+    // one without a direction shines all round: a game without cones of light says nothing of them
+    if (l.outer > -1.5 && (l.aim[0] || l.aim[1] || l.aim[2])) { const c = -(x * l.aim[0] + y * l.aim[1] + z * l.aim[2]) / d, t = clamp((c - l.outer) / Math.max(l.inner - l.outer, 1e-4)); weight = t * t * (3 - 2 * t); }
     const left = clamp(1 - (d / l.reach) ** 4), much = weight * left * left / (d2 + l.size * l.size + 0.15) * along / Math.PI * lampy;
     for (let i = 0; i < 3; i++) given[i] += l.light[i] * much;
   }
@@ -55,12 +56,12 @@ export function seenFrom(light, place, n, paint, sunny = 1, lampy = 1) {
   });
 }
 /** The same through the air between, as the screen shows it. */
-export function onScreen(light, place, c) {
+export function onScreen(light, place, c, edge = 1) {
   const long = Math.hypot(...place), far = long * light.haze;
   let mist = 0;
   if (light.mist > 0) { const rise = Math.abs(place[1]) * light.mistThins, low = Math.exp(Math.min((light.mistAt - Math.min(place[1], 0)) * light.mistThins, 3)); mist = Math.min(light.mist * low * (rise < 0.001 ? 1 : (1 - Math.exp(-rise)) / rise) * long, 20); }
   const much = 1 - Math.exp(-far * far - mist), [cold, warm, narrow] = light.air, glow = clamp(Math.max((place[0] * light.to[0] + place[1] * light.to[1] + place[2] * light.to[2]) / (long || 1), 0) ** narrow);
-  return tone(c.map((x, i) => Math.max((x + (cold[i] + (warm[i] - cold[i]) * glow - x) * much) * light.exposure, 0)), light.vivid).map((x) => clamp(x));
+  return tone(c.map((x, i) => Math.max((x + (cold[i] + (warm[i] - cold[i]) * glow - x) * much) * light.exposure * edge, 0)), light.vivid).map((x) => clamp(x));
 }
 
 const CORNER = CORNER_BYTES / 4, LINEAR = Array.from({ length: 256 }, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
@@ -85,7 +86,25 @@ export function surfaceAt(reader, pic, p, near = pic.near[p], one = pic.parts[pi
   const s0 = spread(1, 2), s1 = spread(2, 0), u = s0 * face.uv[0][0] + s1 * face.uv[1][0] + (1 - s0 - s1) * face.uv[2][0], w = s0 * face.uv[0][1] + s1 * face.uv[1][1] + (1 - s0 - s1) * face.uv[2][1];
   const [colour, , like, shine] = (reader.surfaces.get(one.draw.surface) ?? []).map((id) => reader.textures.get(id)), dot = (of) => { if (!of) return null; const o = (Math.min(of.high - 1, Math.floor((w - Math.floor(w)) * of.high)) * of.wide + Math.min(of.wide - 1, Math.floor((u - Math.floor(u)) * of.wide))) * 4; return [of.dots[o], of.dots[o + 1], of.dots[o + 2]]; };
   const c = dot(colour), g = dot(shine), l = dot(like);
-  return { place, n: back ? face.n.map((q) => -q) : face.n, paint: c ? face.paint.map((q, i) => q * LINEAR[c[i]]) : face.paint, glow: g ? face.glow.map((q, i) => q * LINEAR[g[i]]) : face.glow, open: l ? l[0] / 255 : 1 };
+  // a picture gets a little darker towards its corners (finish.wgsl)
+  const off = ((p % v.wide + 0.5) / v.wide - 0.5) ** 2 + ((Math.floor(p / v.wide) + 0.5) / v.high - 0.5) ** 2;
+  return { edge: 1 - 0.45 * off, place, n: back ? face.n.map((q) => -q) : face.n, paint: c ? face.paint.map((q, i) => q * LINEAR[c[i]]) : face.paint, glow: g ? face.glow.map((q, i) => q * LINEAR[g[i]]) : face.glow, open: l ? l[0] / 255 : 1 };
 }
 /** How light the picture is there, 0 to 100, as far as its commands say it. */
-export function lightAt(light, s, lampy = 1, sunny = 1) { return lightness(onScreen(light, s.place, seenFrom(light, s.place, s.n, s.paint, sunny, lampy).map((c, i) => c + s.glow[i]))); }
+export function lightAt(light, s, lampy = 1, sunny = 1) { return lightness(onScreen(light, s.place, seenFrom(light, s.place, s.n, s.paint, sunny, lampy).map((c, i) => c + s.glow[i]), s.edge)); }
+/** The colour of the screen there, in the eye's own measure (Lab): two colours that are 5 apart can be told from each other. */
+export function labOf(c) {
+  const f = (x) => (x > 0.008856 ? Math.cbrt(x) : 7.787 * x + 16 / 116), x = f((0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047), y = f(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]), z = f((0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+const shown = (light, s, sunny) => labOf(onScreen(light, s.place, seenFrom(light, s.place, s.n, s.paint, sunny).map((c, i) => c + s.glow[i]), s.edge));
+/** At each point of these things what is seen there, and what would be seen without them: [front, behind], in Lab. `behind` is null where there is only the sky. */
+export function against(reader, pic, light, ks, sunny = 1) {
+  const all = [];
+  for (let p = 0; p < pic.who.length; p++) {
+    if (!ks.has(pic.who[p])) continue;
+    const a = surfaceAt(reader, pic, p), b = surfaceAt(reader, pic, p, pic.back.near[p], pic.parts[pic.back.part[p]], pic.back.from[p]);
+    if (a) all.push([shown(light, a, sunny), b && shown(light, b, sunny)]);
+  }
+  return all;
+}
