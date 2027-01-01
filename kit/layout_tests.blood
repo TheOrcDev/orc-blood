@@ -1,0 +1,126 @@
+namespace kit
+
+priv fn shop(corner: Corner) -> Layout {
+    Layout { corner, x: 8.0, y: 6.0, many: 5, cols: 3, wide: 10.0, high: 8.0, gap: 2.0 }
+}
+
+priv fn px(c: Cell, w: f32, h: f32) -> [f32; 4] {
+    placed(c.corner, c.x, c.y, c.wide, c.high, w, h)
+}
+
+test "layout outer cells of 5 in 3 columns share size and gaps, and number 0 is top left" {
+    let corners = [Corner.TopLeft, .Top, .TopRight, .Left, .Middle, .Right, .BottomLeft, .Bottom, .BottomRight]
+    for corner in corners {
+        let l = shop(corner)
+        for (pw, ph) in [(1600.0f32, 900.0f32), (900.0f32, 1600.0f32)] {
+            let .Some(c0) = l.cell(0) else { assert false ; return }
+            let .Some(c1) = l.cell(1) else { assert false ; return }
+            let .Some(c2) = l.cell(2) else { assert false ; return }
+            let .Some(c3) = l.cell(3) else { assert false ; return }
+            let .Some(c4) = l.cell(4) else { assert false ; return }
+            assert l.cell(5).is_none()
+            let p0 = px(c0, pw, ph)
+            let p1 = px(c1, pw, ph)
+            let p2 = px(c2, pw, ph)
+            let p3 = px(c3, pw, ph)
+            let p4 = px(c4, pw, ph)
+            assert near(p1[2], p0[2]) && near(p2[2], p0[2]) && near(p3[2], p0[2]) && near(p4[2], p0[2])
+            assert near(p1[3], p0[3]) && near(p2[3], p0[3]) && near(p3[3], p0[3]) && near(p4[3], p0[3])
+            assert p0[0] < p2[0] && p0[1] < p3[1]
+            assert p0[0] <= p1[0] && p0[0] <= p4[0]
+            assert p0[1] <= p1[1] && p0[1] <= p2[1]
+            let gap_x = p1[0] - (p0[0] + p0[2])
+            let gap_x2 = p2[0] - (p1[0] + p1[2])
+            let gap_y = p3[1] - (p0[1] + p0[3])
+            assert near(gap_x, gap_x2) && gap_x > 0.0 && near(gap_y, gap_x)
+            assert near(p4[0], p1[0]) && near(p4[1], p3[1])
+        }
+    }
+}
+
+test "layout with fewer things than columns uses many as C, so a row of two stands in the middle" {
+    let row = Layout { corner: .Middle, x: 0.0, y: 0.0, many: 2, cols: 3, wide: 10.0, high: 8.0, gap: 2.0 }
+    let .Some(a) = row.cell(0) else { assert false ; return }
+    let .Some(b) = row.cell(1) else { assert false ; return }
+    assert row.cell(2).is_none()
+    assert near(a.x, -6.0) && near(b.x, 6.0) && near(a.y, 0.0) && near(b.y, 0.0)
+    let (w, h) = row.size()
+    assert near(w, 22.0) && near(h, 8.0)
+}
+
+test "layout short last row begins at the left, under the first column" {
+    let l = Layout { corner: .Middle, x: 0.0, y: 0.0, many: 5, cols: 3, wide: 10.0, high: 8.0, gap: 2.0 }
+    let .Some(c0) = l.cell(0) else { assert false ; return }
+    let .Some(c1) = l.cell(1) else { assert false ; return }
+    let .Some(c3) = l.cell(3) else { assert false ; return }
+    let .Some(c4) = l.cell(4) else { assert false ; return }
+    assert near(c3.x, c0.x) && near(c4.x, c1.x)
+    let (w, h) = l.size()
+    assert near(w, 34.0) && near(h, 18.0)
+}
+
+test "layout cell is none when the index is not below many, and size of nothing is zero" {
+    let empty = Layout { corner: .Middle, x: 0.0, y: 0.0, many: 0, cols: 3, wide: 10.0, high: 8.0 }
+    assert empty.cell(0).is_none()
+    let (w, h) = empty.size()
+    assert w == 0.0 && h == 0.0
+    assert empty.over(Moves {}).is_none()
+    let one = Layout { corner: .Top, x: 0.0, y: 0.0, many: 1, cols: 1, wide: 10.0, high: 8.0 }
+    assert one.cell(1).is_none() && one.cell(0).is_some()
+}
+
+test "layout cols 0 counts as 1" {
+    let col = Layout { corner: .TopLeft, x: 3.0, y: 4.0, many: 3, cols: 0, wide: 5.0, high: 5.0, gap: 1.0 }
+    let .Some(a) = col.cell(0) else { assert false ; return }
+    let .Some(b) = col.cell(1) else { assert false ; return }
+    let .Some(c) = col.cell(2) else { assert false ; return }
+    assert near(a.x, 3.0) && near(b.x, 3.0) && near(c.x, 3.0)
+    assert near(a.y, 4.0) && near(b.y, 10.0) && near(c.y, 16.0)
+    let (w, h) = col.size()
+    assert near(w, 5.0) && near(h, 17.0)
+}
+
+test "layout cell and over are none for a place or size that is not finite, or a size not above 0" {
+    let nan = std.f32.NAN
+    let inf = std.f32.INFINITY
+    let now = Moves { point_x: 0.0, point_y: 0.0 }
+    for l in [
+        Layout { corner: .Middle, x: nan, y: 0.0, many: 1, cols: 1, wide: 10.0, high: 8.0 },
+        Layout { corner: .Middle, x: 0.0, y: inf, many: 1, cols: 1, wide: 10.0, high: 8.0 },
+        Layout { corner: .Middle, x: 0.0, y: 0.0, many: 1, cols: 1, wide: 0.0, high: 8.0 },
+        Layout { corner: .Middle, x: 0.0, y: 0.0, many: 1, cols: 1, wide: 10.0, high: -2.0 },
+        Layout { corner: .Middle, x: 0.0, y: 0.0, many: 1, cols: 1, wide: inf, high: 8.0 },
+        Layout { corner: .Top, x: 0.0, y: 0.0, many: 1, cols: 1, wide: 10.0, high: nan },
+    ] {
+        assert l.cell(0).is_none() && l.over(now).is_none()
+    }
+}
+
+test "layout a negative or non-finite gap counts as 0, so boxes never overlap" {
+    for gap in [-3.0f32, std.f32.NAN, std.f32.INFINITY] {
+        let l = Layout { corner: .Middle, x: 0.0, y: 0.0, many: 2, cols: 2, wide: 10.0, high: 8.0, gap }
+        let .Some(a) = l.cell(0) else { assert false ; return }
+        let .Some(b) = l.cell(1) else { assert false ; return }
+        assert near(a.x, -5.0) && near(b.x, 5.0)
+        let (w, h) = l.size()
+        assert near(w, 20.0) && near(h, 8.0)
+    }
+    let usual = Layout { corner: .Middle, x: 0.0, y: 0.0, many: 6, cols: 3, wide: 20.0, high: 12.0 }
+    assert near(usual.gap, 1.0)
+}
+
+test "layout over is the box under the pointer, none in a gap, and the edge counts" {
+    let l = Layout { corner: .Middle, x: 0.0, y: 0.0, many: 2, cols: 2, wide: 10.0, high: 8.0, gap: 4.0 }
+    let .Some(c0) = l.cell(0) else { assert false ; return }
+    let .Some(c1) = l.cell(1) else { assert false ; return }
+    let at0 = Moves { point_x: c0.x / 50.0, point_y: -c0.y / 50.0 }
+    let at1 = Moves { point_x: c1.x / 50.0, point_y: -c1.y / 50.0 }
+    assert l.over(at0) == .Some(0) && l.over(at1) == .Some(1)
+    assert l.over(Moves { point_x: 0.0, point_y: 0.0 }).is_none()
+    let edge = c0.x + c0.wide * 0.5
+    assert l.over(Moves { point_x: edge / 50.0, point_y: 0.0 }) == .Some(0)
+    let top = Layout { corner: .Top, x: 0.0, y: 10.0, many: 1, cols: 1, wide: 20.0, high: 10.0 }
+    assert top.over(Moves { point_x: 0.0, point_y: 0.7 }) == .Some(0)
+    let left = Layout { corner: .TopLeft, x: 0.0, y: 0.0, many: 1, cols: 1, wide: 10.0, high: 10.0 }
+    assert left.over(Moves { point_x: 0.0, point_y: 0.0 }).is_none()
+}

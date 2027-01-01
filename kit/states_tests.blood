@@ -1,0 +1,139 @@
+/// Table of when a figure goes from one state to the next: each row of the issue, and a guard through 20 signals.
+namespace kit
+
+priv const ST_STAND: u32 = 0
+priv const ST_WALK: u32 = 1
+priv const ST_STRIKE: u32 = 2
+priv const ST_FALL: u32 = 3
+
+priv const ON_GO: u32 = 1
+priv const ON_STOP: u32 = 2
+priv const ON_HIT: u32 = 3
+priv const ON_DONE: u32 = 4
+priv const ON_HURT: u32 = 5
+priv const ON_UP: u32 = 6
+
+priv fn told(from: u32, to: u32, on: u32) -> StateChange { StateChange { from, to, on } }
+
+priv fn guard() -> States {
+    states(ST_STAND, [
+        StateRule { from: .Some(ST_STAND), on: ON_GO, to: ST_WALK },
+        StateRule { from: .Some(ST_WALK), on: ON_STOP, to: ST_STAND },
+        StateRule { from: .Some(ST_STAND), on: ON_HIT, to: ST_STRIKE },
+        StateRule { from: .Some(ST_WALK), on: ON_HIT, to: ST_STRIKE },
+        StateRule { from: .Some(ST_STRIKE), on: ON_HIT, to: ST_STRIKE },
+        StateRule { from: .Some(ST_STRIKE), on: ON_DONE, to: ST_STAND },
+        StateRule { from: .Some(ST_FALL), on: ON_UP, to: ST_STAND, least: 2 },
+        StateRule { on: ON_HURT, to: ST_FALL },
+    ])
+}
+
+priv fn play_out(mut s: States, waves: [Option<u32>]) -> Vec<StateChange> {
+    let out: Vec<StateChange> = []
+    for w in waves {
+        let next = if w is .Some(on) { s.step([on]) } else { s.step([]) }
+        if next is .Some(c) { out.push(c) }
+    }
+    out
+}
+
+test "states: two rules that fit in one step take the first in the table, whatever the order of the signals" {
+    let rules = [
+        StateRule { from: .Some(ST_STAND), on: ON_HIT, to: ST_STRIKE },
+        StateRule { from: .Some(ST_STAND), on: ON_GO, to: ST_WALK },
+        StateRule { on: ON_HURT, to: ST_FALL },
+    ]
+    let a = states(ST_STAND, rules)
+    let b = states(ST_STAND, rules)
+    assert a.step([ON_GO, ON_HIT]) == .Some(told(ST_STAND, ST_STRIKE, ON_HIT))
+    assert b.step([ON_HIT, ON_GO]) == .Some(told(ST_STAND, ST_STRIKE, ON_HIT))
+    assert a.now == ST_STRIKE && b.now == ST_STRIKE && a.steps == 0 && b.steps == 0
+}
+
+test "states: after a change no second rule runs in the same step" {
+    let s = states(ST_STAND, [
+        StateRule { from: .Some(ST_STAND), on: ON_HIT, to: ST_STRIKE },
+        StateRule { on: ON_HURT, to: ST_FALL },
+    ])
+    assert s.step([ON_HIT, ON_HURT]) == .Some(told(ST_STAND, ST_STRIKE, ON_HIT))
+    assert s.now == ST_STRIKE && s.steps == 0
+}
+
+test "states: least 30 fits from the 31st step after the change on" {
+    let s = states(ST_STAND, [StateRule { from: .Some(ST_STAND), on: ON_GO, to: ST_WALK, least: 30 }])
+    for k in 0..30u32 {
+        assert s.step([ON_GO]).is_none()
+        assert s.now == ST_STAND && s.steps == k + 1
+    }
+    assert s.step([ON_GO]) == .Some(told(ST_STAND, ST_WALK, ON_GO))
+    assert s.now == ST_WALK && s.steps == 0
+}
+
+test "states: a rule from a state to itself fits, steps begin at 0, and the change is told" {
+    let s = states(ST_STRIKE, [StateRule { from: .Some(ST_STRIKE), on: ON_HIT, to: ST_STRIKE }])
+    s.steps = 12
+    assert s.step([ON_HIT]) == .Some(told(ST_STRIKE, ST_STRIKE, ON_HIT))
+    assert s.now == ST_STRIKE && s.steps == 0
+}
+
+test "states: a rule from every state does not fit in the state it leads to" {
+    let s = states(ST_STAND, [StateRule { on: ON_HURT, to: ST_FALL }])
+    assert s.step([ON_HURT]) == .Some(told(ST_STAND, ST_FALL, ON_HURT))
+    assert s.now == ST_FALL && s.steps == 0
+    assert s.step([ON_HURT]).is_none()
+    assert s.now == ST_FALL && s.steps == 1
+}
+
+test "states: no signals, or none that a rule knows, leave the state and count one step on" {
+    let s = states(ST_WALK, [
+        StateRule { from: .Some(ST_WALK), on: ON_STOP, to: ST_STAND },
+        StateRule { on: ON_HURT, to: ST_FALL },
+    ])
+    assert s.step([]).is_none() && s.now == ST_WALK && s.steps == 1
+    assert s.step([ON_GO, ON_DONE]).is_none() && s.now == ST_WALK && s.steps == 2
+    s.steps = std.u32.MAX
+    assert s.step([]).is_none() && s.now == ST_WALK && s.steps == std.u32.MAX
+}
+
+test "states: with no rules it stays where it is for ever" {
+    let s = states(ST_STRIKE, [])
+    for _ in 0..8u32 { assert s.step([ON_HIT, ON_HURT]).is_none() }
+    assert s.now == ST_STRIKE && s.steps == 8
+}
+
+test "states: put is there at once, steps are 0, and no change is told" {
+    let s = guard()
+    let _ = s.step([ON_GO])
+    assert s.now == ST_WALK && s.steps == 0
+    s.put(ST_FALL)
+    assert s.now == ST_FALL && s.steps == 0
+    s.put(ST_STAND)
+    assert s.now == ST_STAND && s.steps == 0
+}
+
+test "states: a guard with four states goes through 20 written signals to the expected changes" {
+    let s = guard()
+    let got = play_out(mut s, [
+        .Some(ON_GO), .None, .Some(ON_HIT), .None, .Some(ON_DONE),
+        .Some(ON_HIT), .Some(ON_HIT), .Some(ON_DONE), .Some(ON_HURT), .Some(ON_HURT),
+        .Some(ON_UP), .Some(ON_UP), .Some(ON_GO), .Some(ON_STOP), .Some(ON_GO),
+        .Some(ON_HURT), .None, .None, .Some(ON_UP), .Some(ON_GO),
+    ])
+    assert got == [
+        told(ST_STAND, ST_WALK, ON_GO),
+        told(ST_WALK, ST_STRIKE, ON_HIT),
+        told(ST_STRIKE, ST_STAND, ON_DONE),
+        told(ST_STAND, ST_STRIKE, ON_HIT),
+        told(ST_STRIKE, ST_STRIKE, ON_HIT),
+        told(ST_STRIKE, ST_STAND, ON_DONE),
+        told(ST_STAND, ST_FALL, ON_HURT),
+        told(ST_FALL, ST_STAND, ON_UP),
+        told(ST_STAND, ST_WALK, ON_GO),
+        told(ST_WALK, ST_STAND, ON_STOP),
+        told(ST_STAND, ST_WALK, ON_GO),
+        told(ST_WALK, ST_FALL, ON_HURT),
+        told(ST_FALL, ST_STAND, ON_UP),
+        told(ST_STAND, ST_WALK, ON_GO),
+    ]
+    assert s.now == ST_WALK && s.steps == 0
+}

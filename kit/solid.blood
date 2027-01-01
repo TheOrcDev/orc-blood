@@ -273,9 +273,22 @@ pub struct Hit {
     pub far: f32
     pub at: Vec3
     pub normal: Vec3
-    /// Which one of the list, for `Ray.first`.
+    /// Which one of the list, for `Ray.first`, `Ray.first_where` and `Ray.all`.
     pub which: u64 = 0
     pub surface: Surface = Surface {}
+}
+
+/// One solid along a penetrating ray: where it goes in, where it comes out, and how thick that stretch is.
+@derive(Copy, Eq, Show)
+pub struct SpanHit {
+    /// Entry hit (identical to `Ray.hits`, with `which` set to the solid's index).
+    pub hit: Hit
+    /// Distance along the ray where it leaves this solid (`exit_far >= hit.far`).
+    pub exit_far: f32
+    /// World point where the ray exits this solid.
+    pub exit_at: Vec3
+    /// Travel thickness through this solid (`exit_far - hit.far`, metres).
+    pub thick: f32
 }
 
 /// `way` may have any length but none at all: such a ray hits nothing, and neither does one with something that is no
@@ -296,6 +309,25 @@ pub fn Ray.at_height(r: Ray, y: f32) -> Option<Vec3> {
     let x = (r.from.x.to_f64() + r.way.x.to_f64() * far).to_f32()
     let z = (r.from.z.to_f64() + r.way.z.to_f64() * far).to_f32()
     if !(x.is_finite() && z.is_finite()) { return .None }
+    .Some(vec3(x, y, z))
+}
+
+/// Where the ray crosses the plane through `point` that faces along `normal`. None when it runs along the plane, leads away from it,
+/// or has no finite crossing point.
+pub fn Ray.at_plane(r: Ray, point: Vec3, normal: Vec3) -> Option<Vec3> {
+    if r.way == (Vec3 {}) || !r.way.is_finite() || !r.from.is_finite() || !point.is_finite() || !normal.is_finite() { return .None }
+    let n = normal.unit()
+    if n == (Vec3 {}) { return .None }
+    let (nx, ny, nz) = (n.x.to_f64(), n.y.to_f64(), n.z.to_f64())
+    let (wx, wy, wz) = (r.way.x.to_f64(), r.way.y.to_f64(), r.way.z.to_f64())
+    let along = wx * nx + wy * ny + wz * nz
+    if along.abs() < 1.0e-7 { return .None }
+    let far = ((point.x.to_f64() - r.from.x.to_f64()) * nx + (point.y.to_f64() - r.from.y.to_f64()) * ny + (point.z.to_f64() - r.from.z.to_f64()) * nz) / along
+    if !far.is_finite() || far < 0.0 { return .None }
+    let x = (r.from.x.to_f64() + wx * far).to_f32()
+    let y = (r.from.y.to_f64() + wy * far).to_f32()
+    let z = (r.from.z.to_f64() + wz * far).to_f32()
+    if !(x.is_finite() && y.is_finite() && z.is_finite()) { return .None }
     .Some(vec3(x, y, z))
 }
 
@@ -435,6 +467,64 @@ pub fn Ray.first(r: Ray, solids: [Solid], most: f32) -> Option<Hit> {
     best
 }
 
+/// The first solid that the ray meets within `most` metres, of those that `wants` says yes to.
+/// `wants` gets the number in the list and the solid. It is asked only for solids that the ray could
+/// reach, so it must not count or change anything. `which` still counts in the whole list.
+///
+///     let seen = eye.first_where(level, 30.0, { (k: u64, s: kit.Solid) -> bool => k != shield && s.surface.tag != 2 })
+pub fn Ray.first_where(r: Ray, solids: [Solid], most: f32, wants: (u64, Solid) -> bool) -> Option<Hit> {
+    let best: Option<Hit> = .None
+    let limit = most
+    let reach = reach_of(r.from, r.way, most, 0.0)
+    for i in 0..solids.len() {
+        if outside(solids[i], r.from, reach) { continue }
+        if !wants(i, solids[i]) { continue }
+        if r.hits(solids[i]) is .Some(h) {
+            if h.far < limit || (h.far == limit && best.is_none()) {
+                limit = h.far
+                best = .Some(Hit { which: i, ..h })
+            }
+        }
+    }
+    best
+}
+
+/// Every solid in `solids` hit within `most` metres, sorted by far then which, both ascending.
+/// Returns `[]` when `most` is below 0 or not finite, or when `r` is not finite or has no length.
+pub fn Ray.all(r: Ray, solids: [Solid], most: f32) -> Vec<Hit> {
+    if !(most >= 0.0 && most.is_finite()) || !r.from.is_finite() || !r.way.is_finite() || r.way == (Vec3 {}) { return [] }
+    let found: Vec<Hit> = []
+    let reach = reach_of(r.from, r.way, most, 0.0)
+    for i in 0..solids.len() {
+        if outside(solids[i], r.from, reach) { continue }
+        if r.hits(solids[i]) is .Some(h) {
+            if h.far <= most { found.push(Hit { which: i, ..h }) }
+        }
+    }
+    found.sort_by { (a: Hit, b: Hit) -> std.Ordering =>
+        if a.far < b.far { .Less } else if a.far > b.far { .Greater } else { a.which.cmp(b.which) }
+    }
+    found
+}
+
+/// The same as `Ray.all`, with each solid's exit distance and the thickness between entry and exit.
+/// Every form is convex, so a reversed ray from outside its box meets the far face exactly.
+pub fn Ray.all_spans(r: Ray, solids: [Solid], most: f32) -> Vec<SpanHit> {
+    let found: Vec<SpanHit> = []
+    for h in r.all(solids, most) { found.push(span_of(r, solids[h.which], h)) }
+    found
+}
+
+/// Entry, exit and thickness of one convex solid along `r`.
+priv fn span_of(r: Ray, s: Solid, h: Hit) -> SpanHit {
+    let (lo, hi) = s.bounds()
+    let span_bound = h.far + hi.far_from(lo) + 1.0
+    let back = ray(r.point(span_bound), r.way.times(-1.0))
+    let .Some(bh) = back.hits(s) else { return SpanHit { hit: h, exit_far: h.far, exit_at: h.at, thick: 0.0 } }
+    let exit_far = (span_bound - bh.far).max(h.far)
+    SpanHit { hit: h, exit_far, exit_at: r.point(exit_far), thick: exit_far - h.far }
+}
+
 /// Whether nothing stands between two points. Either may lie on a surface; inside something one sees nothing, and from or
 /// to a place that is none neither.
 pub fn can_see(from: Vec3, to: Vec3, solids: [Solid]) -> bool {
@@ -456,6 +546,25 @@ pub fn can_see(from: Vec3, to: Vec3, solids: [Solid]) -> bool {
 pub fn Ray.first_ball(r: Ray, radius: f32, solids: [Solid], most: f32) -> Option<Hit> {
     if r.way == (Vec3 {}) || !r.way.is_finite() || !r.from.is_finite() { return .None }
     first_met(r.from, long(radius), r.way, most, solids, .None)
+}
+
+/// Every solid in `solids` met by a swept ball of `radius` within `most` metres, sorted by far then which, both ascending.
+pub fn Ray.all_balls(r: Ray, radius: f32, solids: [Solid], most: f32) -> Vec<Hit> {
+    if !(most >= 0.0 && most.is_finite()) || !r.from.is_finite() || !r.way.is_finite() || r.way == (Vec3 {}) { return [] }
+    let radius = long(radius)
+    if !radius.is_finite() { return [] }
+    let found: Vec<Hit> = []
+    let reach = reach_of(r.from, r.way, most, radius)
+    for i in 0..solids.len() {
+        if outside(solids[i], r.from, reach) { continue }
+        if meets(solids[i], r.from, radius, r.way, most) is .Some(h) {
+            if h.far <= most { found.push(Hit { which: i, ..h }) }
+        }
+    }
+    found.sort_by { (a: Hit, b: Hit) -> std.Ordering =>
+        if a.far < b.far { .Less } else if a.far > b.far { .Greater } else { a.which.cmp(b.which) }
+    }
+    found
 }
 
 /// The same for the kit's own parts: `way` is one metre long, and `but` is one of the list that doesn't count.

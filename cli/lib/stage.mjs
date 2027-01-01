@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { formatBytesNote, memoryFix } from '../web/memory.js';
 import { CLI, launch } from './browser.mjs';
-import { PIXEL_TOLERANCE, validatePngBuffer } from './compare.mjs';
+import { PIXEL_TOLERANCE, TILE, validatePngBuffer } from './compare.mjs';
 import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 import { heaviestModels, weighModels } from './weight.mjs';
@@ -247,7 +247,7 @@ export class Stage {
     if (ha.width !== hb.width || ha.height !== hb.height) {
       return { sizeMismatch: { rendered: [ha.width, ha.height], baseline: [hb.width, hb.height] } };
     }
-    const res = await (await this.desk()).evaluate(async ({ aB64, bB64, width, height, tol, writeDiff }) => {
+    const res = await (await this.desk()).evaluate(async ({ aB64, bB64, width, height, tol, tile, writeDiff }) => {
       const decode = async (b64, label) => {
         const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         let img;
@@ -264,12 +264,18 @@ export class Stage {
         const totalPixels = width * height;
         let changedPixels = 0, maxChannelDelta = 0;
         const diffData = writeDiff ? new Uint8ClampedArray(x.length) : null;
+        const cols = Math.ceil(width / tile);
+        const tileCounts = new Array(cols * Math.ceil(height / tile)).fill(0);
         for (let i = 0; i < x.length; i += 4) {
           const dr = Math.abs(x[i] - y[i]), dg = Math.abs(x[i + 1] - y[i + 1]), db = Math.abs(x[i + 2] - y[i + 2]), da = Math.abs(x[i + 3] - y[i + 3]);
           const chMax = Math.max(dr, dg, db, da);
           if (chMax > maxChannelDelta) maxChannelDelta = chMax;
           const changed = dr + dg + db > tol;
-          if (changed) changedPixels += 1;
+          if (changed) {
+            changedPixels += 1;
+            const p = i / 4;
+            tileCounts[Math.floor(Math.floor(p / width) / tile) * cols + Math.floor((p % width) / tile)] += 1;
+          }
           if (diffData) {
             if (changed) {
               diffData[i] = 255;
@@ -291,11 +297,11 @@ export class Stage {
           for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
           diffB64 = btoa(s);
         }
-        return { width, height, diffFraction: totalPixels > 0 ? changedPixels / totalPixels : 0, changedPixels, totalPixels, maxChannelDelta, diffB64 };
+        return { width, height, diffFraction: totalPixels > 0 ? changedPixels / totalPixels : 0, changedPixels, totalPixels, maxChannelDelta, tileCounts, diffB64 };
       } catch (e) {
         return { error: e?.message || String(e) };
       }
-    }, { aB64: a.toString('base64'), bB64: b.toString('base64'), width: ha.width, height: ha.height, tol: PIXEL_TOLERANCE, writeDiff });
+    }, { aB64: a.toString('base64'), bB64: b.toString('base64'), width: ha.width, height: ha.height, tol: PIXEL_TOLERANCE, tile: TILE, writeDiff });
     if (res.error) return res;
     const { diffB64, ...metrics } = res;
     return { ...metrics, ...(diffB64 && { diffPng: Buffer.from(diffB64, 'base64') }) };
