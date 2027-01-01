@@ -3,8 +3,9 @@
 /// simple bodies and join and cut them. orc make turns it into triangles and pictures. See models.md.
 namespace carve
 
+/// `glow`: how much of its colour it gives off by itself, from 0 to 1: embers, lamps, burning signs, eyes.
 @derive(Copy)
-pub struct Paint { pub color: V3, pub rough: f32 = 0.7, pub metal: f32 = 0.0 }
+pub struct Paint { pub color: V3, pub rough: f32 = 0.7, pub metal: f32 = 0.0, pub glow: f32 = 0.0 }
 
 /// What is known about a place when it is painted: where, which way its surface looks, `open` 1 where all light comes in to 0 deep in a corner,
 /// `edge` above 0 on what stands out and below 0 in a groove. So dirt is `1.0 - at.open`, and wear is `at.edge`.
