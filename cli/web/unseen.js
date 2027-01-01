@@ -227,6 +227,7 @@ function readOf(counter, passes, layers, pixels) {
   const { device, host } = counter, tiles = Math.ceil(pixels / TILE), buffer = (id) => ({ buffer: host.get(id, 'buffer').buffer });
   const marks = device.createBuffer({ size: tiles * tiles * layers * 4, usage: GPUBufferUsage.STORAGE });
   const mark = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: MARK }), entryPoint: 'main' } });
+  // A lamp's beam uses the pipeline of the sun's beams and never looks into the sun's maps: then a little less counts as unseen than could.
   const used = new Set(passes.flatMap((p) => p.draws.map((d) => d.pipeline))), air = used.has(BEAMS) || used.has(SEA);
   const looks = [[FRAME, DEPTH]];
   if (passes.some((p) => p.depth === MIRROR_DEPTH)) looks.push([MIRROR_FRAME, MIRROR_DEPTH]);

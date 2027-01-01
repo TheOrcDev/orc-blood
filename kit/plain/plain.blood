@@ -93,7 +93,7 @@ fn open_form() -> str {
         .replace("// opening test", "if (p.sight.w > 0.0 && opens_here(p.sight.xyz, p.at.xy)) { discard; }")
 }
 
-priv const FRAME_BYTES: u64 = 1712
+priv const FRAME_BYTES: u64 = 2224
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -143,7 +143,12 @@ struct Painter {
     walls_ready: bool = false
     /// The last shader with the filter in it (filter.blood). Empty for a game that has none.
     finish: str = ""
+    /// What lamps with a cone do in the shader of things and in that of beams. Empty functions in a game that has none (spots.blood).
+    spots: str = NO_SPOTS
+    shafts: str = NO_SHAFTS
     beam_room: BeamRoom = BeamRoom {}
+    frame_bytes: u64 = FRAME_BYTES
+    focus_size: (u32, u32)
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
     harm_room: HarmRoom = HarmRoom {}
@@ -210,7 +215,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), focus_size: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -247,7 +252,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.layout(ONE_LAYOUT, [.Texture, .Sampler])
     p.out.layout(FINISH_LAYOUT, [.Texture, .Texture, .Sampler])
     p.out.sampler(SMOOTH, true, false, .None, 1)
-    p.out.buffer(FRAME, FRAME_BYTES, render.UNIFORM)
+    p.out.buffer(FRAME, p.frame_bytes, render.UNIFORM)
     p.out.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME)])
     p.out.layout(SURFACE_LAYOUT, [.Texture, .Texture, .Texture, .Texture, .Sampler])
     p.out.sampler(REPEAT, true, true, .None, if level == 0 { 2 } else { 8 })
@@ -266,7 +271,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL${p.shafts}"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     p.light_pipelines()
@@ -293,7 +298,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         let slot = render.VertexSlot { stride: SPRITE_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4)] }
         p.out.pipeline(PIPELINES + n, render.Pipeline { shader: SHADERS + SPARK, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], slots: [slot], targets: [.Rgba16Float], cull: 0, blend })
     }
-    p.out.pipeline(PIPELINES + BEAMS, render.Pipeline { shader: SHADERS + BEAMS, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], targets: [.Rgba16Float], cull: 0 })
+    p.out.pipeline(PIPELINES + BEAMS, render.Pipeline { shader: SHADERS + BEAMS, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT, SEEN_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + BEAMS_SOFT, render.Pipeline { shader: SHADERS + BEAMS_SOFT, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
     p.out.pipeline(PIPELINES + BEAMS_ON, render.Pipeline { shader: SHADERS + BEAMS_ON, layouts: [FRAME_LAYOUT, ONE_LAYOUT, DEPTH_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 2 })
     p.out.pipeline(PIPELINES + BRIGHT, render.Pipeline { shader: SHADERS + BRIGHT, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
@@ -719,13 +724,13 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     let level = p.level
     if width == 0 || height == 0 { return }
     if G.meshes_change() { p.apply_mesh_updates(picture.mesh_updates) }
-    let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    let frame = std.bytes.Bytes.with_capacity(p.frame_bytes)
     for i in 0..picture.lamps.len() {
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.clear.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness or `clear` that is infinite or none at all (NaN). Something was divided by 0.") }
     }
     choose_light<G, O>(mut p, others, picture.painted_light)
-    let (lit_by, lamp_count, all_lights, light_order) = ranked_lights(picture, p.shines, others.lights(), p.ease.lamps, p.want_inspect)
+    let (lit_by, lamp_count, all_lights, light_order) = ranked_lights<G>(picture, p.shines, others.lights(), p.ease.lamps, p.want_inspect)
     p.lamp_count = lamp_count
     let lamps = floats_of(lit_by, picture.camera.at)
     let inner = p.ease.size(width, height)
@@ -747,9 +752,17 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     let _ = put(mut frame, p.lamp_floats(lit_by, slots))
     let _ = put(mut frame, wet_floats(picture, if mirrors { 1.0 } else { 0.0 }))
     let _ = put(mut frame, p.laid_floats(picture.pictured))
-    let beams = has_beams(picture)
+    let shafts = false
+    if G.cones() { for l in lit_by { if l.spot.beam > 0.0 { shafts = true ; break } } }
+    let sunlight = has_beams(picture)
+    let beams = shafts || sunlight
     p.fit_beams(beams)
-    let _ = put(mut frame, beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level }))
+    let air = beam_floats(picture, if p.level == 1 && p.ease.detail == 0.0 { 0 } else { p.level })
+    if shafts {
+        if !sunlight { air[2] = 0.0 }
+        air[3] = 1.0
+    }
+    let _ = put(mut frame, air)
     let focus = opening(picture)
     let _ = put(mut frame, focus)
     let _ = put(mut frame, wind_floats(picture))
@@ -771,6 +784,10 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     } else {
         for _ in 0..12 { frame.push_u32_le(0) }
     }
+    // Later rows and the copies for monitors have the same offsets in every game.
+    if G.cones() { put_cones(mut frame, lit_by) } else { for _ in 0..128 { frame.push_u32_le(0) } }
+    let distance = if G.depth_of_field() && picture.sharp_at.is_finite() && picture.sharp_at > 0.0 { picture.sharp_at } else { 0.0 }
+    if G.depth_of_field() && p.frame_bytes > FRAME_BYTES { let _ = put(mut frame, [distance, 0.0, 0.0, 0.0]) }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -891,7 +908,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     let maps: Vec<View> = []
     if all { for t in throws { maps.push(View.Map(Shaded { map: chart_of(t.from, picture.camera.at), eye: picture.camera.at })) } } else {
         // the lowest place that anybody sees
-        let low = lowest_air(picture, by, beams).min(others.lowest())
+        let low = lowest_air(picture, by, sunlight).min(others.lowest())
         for k in 0..blocks.len() { if seen[k] || (mirrors && in_mirror[k]) { low = low.min(blocks[k].foot()) } }
         // a monitor's camera and the eye behind a mirror read the same maps
         for v in screens.1 {
@@ -934,7 +951,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         p.out.end_pass()
     }
 
-    p.lamp_passes(others, lit_by, slots, casters, picture.camera.at)
+    lamp_passes<G, O>(mut p, others, lit_by, slots, casters, picture.camera.at)
 
     let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
     if p.seen is .Some(o) {
@@ -1020,6 +1037,8 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         if sparks > 0 { p.out.use_pipeline(PIPELINES + SPARK) ; p.out.draw(6, sparks, 0, smoke) }
         p.out.end_pass()
     }
+
+    if G.depth_of_field() && distance > 0.0 { p.focus_room() }
 
     // without glow one empty step is enough, so that there is nothing left of the picture before
     let glows = if picture.bloom > 0.0 { p.glows } else { 1 }
@@ -1212,18 +1231,13 @@ fn frame_bytes_with(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: 
 }
 /// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is. `priority`: never
 /// left out for one without it. `source` tags origin for opt-in inspection.
-struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32, casts: bool = false, clear: f32 = 0.15, priority: bool = false, source: u8 = LIGHT_LAMP }
+struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32, casts: bool = false, clear: f32 = 0.15, priority: bool = false, source: u8 = LIGHT_LAMP, spot: Spot = Spot {} }
 /// How many lights a picture had, and how many of them the level had room for. Only for looking: nothing of the game reads it.
 @derive(Copy, Eq, Show)
 struct LampCount { cap: u64 = 0, total: u64 = 0, kept: u64 = 0, priority: u64 = 0, priority_kept: u64 = 0 }
 fn LampCount.left_out(c: LampCount) -> u64 { c.total - c.kept }
 fn LampCount.priority_left_out(c: LampCount) -> u64 { c.priority - c.priority_kept }
-/// The lamps that count most for what the camera sees, eight numbers each: place and reach, light and size. What glows is a
-/// lamp too, whether the game says so or not.
-fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> { lamps_of(p, shines, [], most) }
-/// `more`: the lights of others.
-fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<f32> { floats_of(lights_of(p, shines, more, most), p.camera.at) }
-priv fn floats_of(lamps: [Light], eye: kit.Vec3) -> Vec<f32> {
+fn floats_of(lamps: [Light], eye: kit.Vec3) -> Vec<f32> {
     let out: Vec<f32> = []
     for l in lamps {
         let at = l.at.minus(eye)
@@ -1231,18 +1245,12 @@ priv fn floats_of(lamps: [Light], eye: kit.Vec3) -> Vec<f32> {
     }
     out
 }
-fn lights_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<Light> { counted_lights(p, shines, more, most).0 }
-/// The same, and how many there were.
-fn counted_lights(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> (Vec<Light>, LampCount) {
-    let (lit_by, count, _, _) = ranked_lights(p, shines, more, most, false)
-    (lit_by, count)
-}
-/// Ranks all explicit, glow, and figure lights identically to `counted_lights`. Only retains the full list and ranked order when `keep_all` is true.
-fn ranked_lights(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, keep_all: bool) -> (Vec<Light>, LampCount, Vec<Light>, Vec<u64>) {
+/// Ranks all explicit, glow, and figure lights together. Only retains the full list and ranked order when `keep_all` is true.
+fn ranked_lights<G: kit.Game>(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, keep_all: bool) -> (Vec<Light>, LampCount, Vec<Light>, Vec<u64>) {
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 {
         let casts = l.casts && l.clear.is_finite()
-        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP })
+        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP, spot: if G.cones() { spot_of(l) } else { Spot {} } })
     } }
     for t in p.things { glowing(t, shines, mut all) }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, source: l.source }) }

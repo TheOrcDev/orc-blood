@@ -186,6 +186,19 @@ test "a sweep with a bad end is named and left out" {
     assert q.sweeps.len() == 1 && q.sweeps[0].joint == "arm"
 }
 
+test "room focus names a bad distance and quietly turns off for a negative one" {
+    let p = Picture.new()
+    let last = p.camera
+    for distance in [NONE, ENDLESS_FAR] {
+        p.sharp_at = distance
+        assert p.mend(last).contains("sharp_at") && p.sharp_at == 0.0
+    }
+    p.sharp_at = -1.0
+    assert p.mend(last).is_empty() && p.sharp_at == 0.0
+    p.sharp_at = 0.46
+    assert p.mend(last).is_empty() && p.sharp_at == 0.46
+}
+
 test "one bad strength clears the whole screen filter" {
     let p = Picture.new()
     let last = p.camera
@@ -310,8 +323,30 @@ test "a bad mirror is named and left out" {
     }
 }
 
+test "bad cone numbers leave the other lamps alone" {
+    let p = Picture.new()
+    let lamp = Lamp { at: UP, color: rgb(0xFFFFFF) }
+    p.lamps.push(lamp)
+    lamp.way.x = NONE
+    p.lamps.push(lamp)
+    lamp.way = RIGHT
+    lamp.cone = ENDLESS_FAR
+    p.lamps.push(lamp)
+    lamp.cone = 0.5
+    lamp.soft = NONE
+    p.lamps.push(lamp)
+    lamp.soft = 0.5
+    lamp.beam = -ENDLESS_FAR
+    p.lamps.push(lamp)
+    p.lamp_on(actor("fox.glb", 1.0, Vec3 {}), "head", lamp)
+    let why = p.mend_cones()
+    assert p.borne.is_empty() && why.contains("Lamp 1") && why.contains("way") && p.lamps.len() == 1 && p.lamps[0].cone == 0.0
+}
+
 /// Something of every part that a game has to ask for.
 priv fn all_parts(mut p: Picture) {
+    p.lamps.push(Lamp { at: UP, color: rgb(0xFFFFFF), way: AHEAD, cone: 0.6 })
+    p.sharp_at = 0.46
     p.update_mesh(0, plane_mesh())
     p.decal(Decal { at: UP })
     p.screen(Screen { at: UP, camera: camera(UP, Vec3 {}, 50.0) })
@@ -349,8 +384,10 @@ impl Game for Saying {
     fn harms() -> bool { true }
     fn meshes_change() -> bool { true }
     fn decals() -> bool { true }
+    fn cones() -> bool { true }
     fn monitors() -> bool { true }
     fn wall_mirrors() -> bool { true }
+    fn depth_of_field() -> bool { true }
     fn filters() -> bool { true }
     fn start(seed: u64, level: u32) -> Self { Saying {} }
     fn step(mut g: Self, i: Input, mut s: Sound) {}
@@ -363,13 +400,40 @@ test "a part that the game doesn't say it uses is left out and told, and stays w
     let r = run<Silent>(1, 1)
     let p = r.picture(1.0)
     assert p.mesh_updates.is_empty() && p.decals.is_empty() && p.screens.is_empty() && p.mirrors.is_empty() && p.filter.is_none()
-    assert r.problem().contains("() -> bool { true }")
+    assert p.lamps.len() == 1
+    assert r.problem().contains("fn cones() -> bool { true }")
+    assert p.sharp_at == 0.0 && r.problem().contains("fn depth_of_field() -> bool { true }")
     // the thing stays, as it was made
     assert p.things.len() == 1 && !p.things[0].harm.shows()
     let r = run<Burning>(1, 1)
     assert !r.picture(1.0).things[0].harm.shows() && r.problem().contains("fn harms() -> bool { true }")
     let r = run<Saying>(1, 1)
     let p = r.picture(1.0)
-    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.filter.is_some() && p.things[0].harm.shows()
+    assert p.lamps.len() == 1 && p.lamps[0].cone == 0.6
+    assert p.mesh_updates.len() == 1 && p.decals.len() == 1 && p.screens.len() == 1 && p.mirrors.len() == 1 && p.filter.is_some() && p.things[0].harm.shows() && p.sharp_at == 0.46
     assert r.problem().is_empty()
+}
+
+test "a joint sign needs a sound sign and actor" {
+    let p = Picture.new()
+    let a = actor("fox.glb", 1.0, Vec3 {})
+    p.sign_on(a, "bad", Sign { at: UP, wide: NONE })
+    p.sign_on(a, "good", Sign { at: UP })
+    a.glow = NONE
+    p.sign_on(a, "arm", Sign { at: UP })
+    assert p.mend_figures().contains("bad") && p.signs_on.len() == 1 && p.signs_on[0].joint == "good"
+}
+
+test "a carried figure needs two sound actors, a joint, an offset and a turn" {
+    let a = actor("fox.glb", 1.0, Vec3 {})
+    let bad = actor("fox.glb", 1.0, vec3(NONE, 0.0, 0.0))
+    let p = Picture.new()
+    p.actor_on(a, "hand", a, Vec3 {}, Turn {})
+    p.actor_on(bad, "hand", a, Vec3 {}, Turn {})
+    p.actor_on(a, "hand", bad, Vec3 {}, Turn {})
+    p.actor_on(a, "", a, Vec3 {}, Turn {})
+    p.actor_on(a, "hand", a, vec3(0.0, NONE, 0.0), Turn {})
+    p.actor_on(a, "hand", a, Vec3 {}, Turn { w: NONE })
+    assert p.mend_figures().contains("hand") && p.actors_on.len() == 1
+    assert p.mend_figures().is_empty()
 }

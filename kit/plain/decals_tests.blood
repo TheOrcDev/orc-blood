@@ -37,8 +37,11 @@ test "marks cost nothing until used and send the box and its inverse in drawing 
 }
 
 test "marks and harmed things in one picture share no number" {
-    let p = ready_for_harm(0)
+    let p = Painter.new(0)
+    p.has_harms()
+    p.prepare_with_focus([])
     let q = both_boxes()
+    q.sharp_at = 0.46
     q.decal(kit.Decal { at: kit.UP })
     p.paint(q, 640, 360)
     let made = Set.new<u32>()
@@ -46,7 +49,7 @@ test "marks and harmed things in one picture share no number" {
         if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
         if c.code == OP_FREE { assert made.remove(c.words[0]) }
     }
-    assert made.contains(DECAL_PIPELINE) && made.contains(HARM_PIPELINES) && p.wrong.is_empty()
+    assert made.contains(DECAL_PIPELINE) && made.contains(HARM_PIPELINES) && made.contains(FOCUS_PASS) && p.wrong.is_empty()
 }
 
 test "marks that nobody can see are neither sent nor counted" {

@@ -1167,6 +1167,10 @@ impl kit.Game for InspectGame {
             kit.cylinder(kit.vec3(-2.0, 1.0, 0.0), 0.4, 2.0),
             kit.capsule(kit.vec3(0.0, 1.0, -2.0), 0.3, 1.8),
         ])
+        // A hit, a miss, and a ray without direction. draw never casts them again.
+        p.debug_ray(kit.ray(kit.vec3(0.0, 2.0, 8.0), kit.AHEAD), 40.0, .Some(kit.Hit { far: 8.0, at: kit.vec3(0.0, 2.0, 0.0), normal: kit.UP, which: 1 }))
+        p.debug_ray(kit.ray(kit.vec3(3.0, 2.0, 8.0), kit.AHEAD), 40.0)
+        p.debug_ray(kit.Ray { from: kit.vec3(0.0, 2.0, 0.0), way: kit.Vec3 {} }, 10.0)
     }
     fn state(g: Self) -> kit.State { .Playing }
     fn numbers(g: Self, mut n: kit.Numbers) { n.count("n", g.n) }
@@ -1207,6 +1211,9 @@ test "inspect capture is opt-in, byte-identical on commands, read-only, retains 
     assert text1.contains("\"thingCount\":2") && text1.contains("\"lampCount\":143") && text1.contains("\"lampCap\":4") && text1.contains("\"lampsTruncated\":true")
     assert text1.contains("\"shadowSlot\":0") && text1.contains("\"shadowSlot\":1") && text1.contains("\"casts\":true,\"priority\":true,\"selected\":true,\"rejected\":false,\"shadowSlot\":null")
     assert text1.contains("\"solidCount\":4") && text1.contains("\"form\":\"capsule\"") && text1.contains("\"topTriangles\":[")
+    // Three debug rays: a hit, a miss, and one without direction left out of the list.
+    assert text1.contains("\"rayCount\":3") && text1.contains("\"raysTruncated\":false")
+    assert text1.contains("\"met\":true") && text1.contains("\"met\":false") && text1.contains("\"which\":1") && text1.contains("\"normal\":[")
     // Light and air are told as the game set them, here all as they come.
     let plain_look = kit.Picture.new()
     assert text1.contains("\"look\":{\"sun\":[") && text1.contains("\"sunColor\":\"${plain_look.sun_color.hex()}\",\"sky\":\"${plain_look.sky.hex()}\",\"horizon\":\"${plain_look.horizon.hex()}\"") && text1.contains("\"vivid\":0") && text1.contains("\"painted\":false")
@@ -1215,6 +1222,32 @@ test "inspect capture is opt-in, byte-identical on commands, read-only, retains 
     assert inspect<InspectGame>(h2, 2, mut buf) == 0
     free<InspectGame>(h1)
     free<InspectGame>(h2)
+}
+
+test "debug rays leave the drawing commands the same, and inspect keeps a hit, a miss, and leaves out a ray without direction" {
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.box(kit.Vec3 {}, kit.vec3(1.0, 2.0, 3.0), kit.rgb(0xFF0000))
+    let r = kit.Picture.new()
+    r.camera = from_afar()
+    r.box(kit.Vec3 {}, kit.vec3(1.0, 2.0, 3.0), kit.rgb(0xFF0000))
+    r.debug_ray(kit.ray(kit.vec3(0.0, 1.0, 5.0), kit.AHEAD), 20.0, .Some(kit.Hit { far: 5.0, at: kit.vec3(0.0, 1.0, 0.0), normal: kit.UP }))
+    r.debug_ray(kit.ray(kit.vec3(2.0, 1.0, 5.0), kit.AHEAD), 20.0)
+    r.debug_ray(kit.Ray { from: kit.vec3(0.0, 1.0, 0.0), way: kit.Vec3 {} }, 10.0)
+    let p = ready([])
+    p.paint(q, 640, 360)
+    let without: Vec<u8> = [b for b in p.out.bytes()]
+    let p2 = ready([])
+    p2.paint(r, 640, 360)
+    assert same(without, p2.out.bytes())
+    p2.want_inspect = true
+    p2.out.clear()
+    p2.paint(r, 640, 360)
+    let j = p2.inspect_json
+    assert j.contains("\"rayCount\":3") && j.contains("\"raysTruncated\":false")
+    assert j.contains("\"met\":true") && j.contains("\"met\":false") && j.contains("\"which\":0")
+    // The ray without direction is counted and left out of the list.
+    assert j.contains("\"rays\":[{")
 }
 
 test "inspect topTriangles ranks only main-view seen geometry and keeps culled items in diagnostics" {
@@ -1845,4 +1878,118 @@ test "two wall mirrors show harmed things with numbers of their own, alone and b
         assert p.targets.len() == (if beside { 6u64 } else { 2u64 }) && made.contains(DECAL_PIPELINE) == beside && p.wrong.is_empty()
         for id in [HARM_PIPELINES + 2, HARM_PIPELINES + 3, WALL_TARGETS + 4, WALL_TARGETS + 6, WALL_TARGETS + VIEW_IDS + 4, WALL_TARGETS + VIEW_IDS + 6] { assert used.contains(id) }
     }
+}
+
+test "part visibility splits the camera draw but keeps a shadow, and cloaks join the glass" {
+    let s = a_stage(1)
+    let q = kit.Picture.new()
+    let a = post(1.8, kit.Vec3 {})
+    q.actor(a)
+    a.hide_camera("p")
+    q.actor(a)
+    a.show_part("p")
+    a.tint_part("p", kit.rgb(0xff0000))
+    q.actor(a)
+    a.opacity = 0.25
+    q.actor(a)
+    a.hide("p")
+    q.actor(a)
+    a.show_part("p")
+    a.opacity = 0.0
+    q.actor(a)
+    let (pipe, camera, panes, shadows) = (0u32, 0u32, 0u32, 0u32)
+    for cmd in s.shows(move q) {
+        if cmd.code == 13 { pipe = cmd.words[0] }
+        if cmd.code != OP_DRAW_INDEXED { continue }
+        if pipe == FIGURE_PIPELINES { assert cmd.words[1] == 1 ; camera += 1 }
+        if pipe == FIGURE_PIPELINES + 2 { assert cmd.words[1] == 4 ; shadows += 1 }
+        if pipe == FIGURE_PIPELINES + 5 { assert cmd.words[1] == 1 ; panes += 1 }
+    }
+    assert s.p.wrong.is_empty() && camera == 6 && panes == 3 && shadows >= 3
+    assert s.cast.looks[13] == 3.0 && s.cast.looks[20] == 1.0 && s.cast.looks[21] == 0.0
+    // A cloak alone, in painted light. Neither it nor the two unseen actors need an opaque pass. These posts have boxes, so the one far away is left out.
+    let t = posts(false)
+    let lone = kit.Picture.new()
+    lone.camera = kit.camera(kit.vec3(0.0, 1.0, 5.0), kit.UP, 50.0)
+    lone.painted_light = true
+    lone.actor(a)
+    a.opacity = 0.25
+    a.casts = false
+    lone.actor(a)
+    a.opacity = 1.0
+    a.jump_to(kit.RIGHT.times(100.0))
+    lone.actor(a)
+    let used = of(t.shows(move lone), 13)
+    assert !used.any { w => w[0] == OWN_LIGHT + FIGURE_PIPELINES || w[0] == FIGURE_PIPELINES + 1 }
+    assert used.any { w => w[0] == OWN_LIGHT + FIGURE_PIPELINES + 5 }
+    let bad = kit.Picture.new()
+    a.hide("Missing")
+    bad.actor(a)
+    s.cast.names(bad, mut s.p)
+    assert s.p.wrong.contains("Missing") && s.p.wrong.contains("post.glb") && s.p.wrong.contains("'p'")
+}
+
+test "a carried figure waits for both files and needs a known joint" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = kit.actor("late.glb", 1.5, kit.Vec3 {})
+    let q = kit.Picture.new()
+    q.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+    assert places_in(q, 4, ["post.glb", "other.glb", "late.glb"], []) == [4u64, 6]
+    q.actor_on(b, "hand", a, kit.Vec3 {}, kit.Turn {})
+    s.cast.pose(mut q, mut s.p)
+    assert s.cast.looks.is_empty() && s.p.wrong.is_empty()
+    q.actor_on(a, "absent", a, kit.Vec3 {}, kit.Turn {})
+    s.cast.pose(mut q, mut s.p)
+    assert s.cast.looks.is_empty() && s.p.wrong.contains("absent")
+}
+
+test "a carried figure turns about its feet and casts before one that does not" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = post(1.0, kit.RIGHT.times(30.0))
+    let q = kit.Picture.new()
+    q.actor_on(a, "hand", b, kit.UP.times(0.2), kit.turn_about(kit.RIGHT, std.f32.HALF_PI))
+    s.cast.pose(mut q, mut s.p)
+    assert close_to(s.spot(0, "arm", model.Vec3 {}), kit.vec3(0.5, 1.3, 0.55))
+    a.casts = false
+    q.actor(a)
+    s.cast.pose(mut q, mut s.p)
+    let g = s.cast.roles[0].guest[0]
+    assert g.actors.len() == 2 && g.casting == 1
+    assert g.actors[0].1 == 1 && g.actors[1].1 == 0 && s.p.wrong.is_empty()
+    // It lies along +z and has no box. A lamp beyond its head has it on the side that looks back, though its feet are out of reach.
+    assert g.boxes[0].is_none() && [i for i in 0..6u64 if s.cast.throws_on(View.Side(SIDE_WAYS[i], kit.vec3(0.5, 1.3, 2.0), 1.0, LAMP_NARROW))] == [5u64]
+}
+
+test "a carried figure takes its hat and passenger along in either order" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = post(1.0, kit.RIGHT.times(30.0))
+    let c = post(0.5, kit.RIGHT.times(-30.0))
+    let turn = kit.turn_about(kit.RIGHT, std.f32.HALF_PI)
+    for reverse in [false, true] {
+        let q = kit.Picture.new()
+        if reverse { q.actor_on(b, "hat", c, kit.Vec3 {}, kit.Turn {}) }
+        q.actor_on(a, "hand", b, kit.UP.times(0.2), turn)
+        if !reverse { q.actor_on(b, "hat", c, kit.Vec3 {}, kit.Turn {}) }
+        for by in [b.clone(), c.clone()] {
+            q.held(by, "hat", kit.Thing { shape: .Ball, at: kit.Vec3 {}, size: kit.UP })
+        }
+        s.cast.pose(mut q, mut s.p)
+        assert s.p.wrong.is_empty() && q.things.len() == 2
+        assert close_to(q.things[0].at, kit.vec3(0.5, 1.3, 1.0))
+        assert close_to(q.things[1].at, kit.vec3(0.5, 1.3, 1.5))
+    }
+    let ring = kit.Picture.new()
+    ring.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+    ring.actor_on(b, "hand", a, kit.Vec3 {}, kit.Turn {})
+    s.cast.pose(mut ring, mut s.p)
+    assert s.p.wrong.contains("loop") && s.cast.looks.is_empty()
+    let twice = kit.Picture.new()
+    twice.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+    twice.actor_on(a, "hat", b, kit.Vec3 {}, kit.Turn {})
+    let other = a_stage(1)
+    other.cast.pose(mut twice, mut other.p)
+    assert other.p.wrong.contains("passengers") && other.cast.looks.is_empty()
 }
