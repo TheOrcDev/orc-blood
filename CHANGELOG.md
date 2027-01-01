@@ -12,6 +12,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
 
+### Mended
+
+- Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.
+- `kit.wreck`: a blow that goes through a loose strip into the board behind it is told where the hammer is. Dust and sound came from the middle of that board, up to half its length away. What breaks stays the same.
+
 ## 0.13.0 (2027-01-01)
 
 ### Breaks
