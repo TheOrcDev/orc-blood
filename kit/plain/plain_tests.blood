@@ -578,7 +578,7 @@ test "a broken lamp, spark or glowing thing is told of, and the rest is drawn" {
     }
 }
 
-test "the sea is one step over the picture, and only from above" {
+test "the sea is one pass from above and only on request from below" {
     let p = ready([])
     let q = a_picture()
     q.camera = kit.camera(kit.vec3(0.0, 3.0, 9.0), kit.Vec3 {}, 50.0)
@@ -587,9 +587,19 @@ test "the sea is one step over the picture, and only from above" {
     assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before + 1
     q.sea = .Some(kit.Sea { level: 5.0 })
     assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before
-    q.sea = .Some(kit.Sea { level: std.f32.NAN })
-    let _ = painted(mut p, q, 640, 360)
-    assert p.wrong.contains("NaN")
+    q.sea = .Some(kit.Sea { level: 5.0, below: true, caustics: 12.0 })
+    assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before + 1
+    let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0) && float(b.view_of(), 64) == 2.0 && float(b.view_of(), 65) == 2.0
+    q.sea = .Some(kit.Sea { level: 3.0, below: true })
+    assert of(painted(mut p, q, 640, 360), OP_PASS).len() == before
+    for bad in [kit.Sea { level: std.f32.NAN }, kit.Sea { level: -1.0, caustics: std.f32.INFINITY }] {
+        p.wrong = ""
+        q.sea = .Some(bad)
+        let dry = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("NaN") && of(dry, OP_PASS).len() == before
+        assert of_id(dry, FRAME)[3 + 65] == 0
+    }
 }
 
 // `discard` only throws the result away, and the graphics chip still works out the rest of the shader for that pixel. On an
@@ -1786,6 +1796,51 @@ test "live screens see from their own eye, nearest four first and ties in order"
     assert of(painted(mut first, q, 640, 360), 13).any({ w => w[0] == PIPELINES + THING_ALONE })
 }
 
+test "pools take one draw for the nearest 64 and none when empty" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    p.out.clear()
+    p.paint_pools(q, View.Lamp)
+    assert p.out.bytes().is_empty() && !p.pool_room
+    q.camera.at = kit.UP
+    q.pool(kit.Liquid { at: kit.RIGHT })
+    q.pool(kit.Liquid { at: kit.UP, size: kit.Vec3 {} })
+    q.pool(kit.Liquid { at: kit.vec3(2.0, 4.0, 1.0), round: true, color: kit.rgb(0xFF0000), glow: 2.0, waves: 3.0, flow: kit.AHEAD })
+    p.paint_pools(q, View.Lamp)
+    let data = of(read(p.out.bytes()), 3)
+    assert data.len() == 1 && data[0][0] == POOLS && data[0][2] == 128
+    let a = [std.f32.from_bits(data[0][i]) for i in 3u64..35u64]
+    assert a[0] == 2.0 && a[1] == 3.0 && a[3] == 1.0 && a[4] == 4.0 && a[6] == 1.0
+    assert a[8] == 1.0 && a[11] == 2.0 && a[13] == -1.0 && a[14] == 1.0 && a[16] == 1.0
+    assert p.wrong.is_empty()
+    p.out.clear()
+    for _ in 0..63u32 { q.pool(kit.Liquid { at: kit.UP }) }
+    p.paint_pools(q, View.Lamp)
+    let last = read(p.out.bytes())
+    let draws = of(last, 17)
+    assert draws.len() == 1 && draws[0][1] == 64 && p.wrong.is_empty()
+    let kept = of(last, 3)
+    assert std.f32.from_bits(kept[0][3]) == 1.0 && std.f32.from_bits(kept[0][19]) == 0.0
+    let other = ready([])
+    other.out.clear()
+    let hidden = kit.Picture.new()
+    hidden.camera = kit.camera(kit.UP, kit.UP.plus(kit.AHEAD), 60.0)
+    let view = View.Camera(sight_of(hidden.camera.matrix(1.5), hidden.camera.at))
+    for _ in 0..64u32 { hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, 4.0) }) }
+    other.paint_pools(hidden, view)
+    assert other.out.bytes().is_empty() && !other.pool_room
+    hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, -10.0) })
+    other.paint_pools(hidden, view)
+    let visible = of(read(other.out.bytes()), 17)
+    assert visible.len() == 1 && visible[0][1] == 1 && other.wrong.is_empty()
+    other.out.clear()
+    let mixed = kit.Picture.new()
+    mixed.pool(kit.Liquid { at: kit.UP, yaw: std.f32.NAN })
+    mixed.pool(kit.Liquid { at: kit.RIGHT })
+    other.paint_pools(mixed, View.Lamp)
+    assert other.wrong.contains("Pool 0") && of(read(other.out.bytes()), 17)[0][1] == 1
+}
+
 test "a wall mirror turns the eye over the plane and reverses right" {
     let c = kit.Camera { at: kit.vec3(0.0, 0.0, 3.0) }
     let r = wall_eye(c, kit.vec3(0.0, 0.0, 1.0), 3.0)
@@ -2038,8 +2093,8 @@ test "only bending glass or a warp copies the lit picture, once for all 64" {
 
 test "bending glass and a lens change the light from behind them and leave the haze before them alone" {
     // in fog that hides everything one saw a darker disc and a bright ring
-    assert BEND_GLASS_WGSL.contains("mix(haze_before(through, p.place), through, mix(vec3f(1.0), p.tint.rgb, 0.32))")
-    assert WARP_WGSL.contains("seen + (seen - haze_before(seen, p.place)) * rim")
+    assert BEND_GLASS_WGSL.contains("mix(haze_before(through.rgb, p.place), through.rgb, mix(vec3f(1.0), p.tint.rgb, 0.32))")
+    assert WARP_WGSL.contains("seen.rgb + (seen.rgb - haze_before(seen.rgb, p.place)) * rim")
     let p = ready([])
     let air = times(p.out.bytes(), "fn in_haze(")
     p.prepare_glass()
@@ -2062,4 +2117,126 @@ test "bending glass prepared at the start shares no number with harm, marks or s
     }
     assert made.contains(BACKDROP) && made.contains(HARM_PIPELINES) && made.contains(DECAL_PIPELINE)
     assert made.contains(SCREEN_PIPELINE) && p.wrong.is_empty()
+}
+
+test "only a marked thing and the parts of a marked actor show through walls" {
+    let s = a_warm_stage(0)
+    for marked in [false, true, false] {
+        let q = kit.Picture.new()
+        q.camera = from_afar()
+        q.thermal = if marked { 0.75 } else { 0.0 }
+        let mark: Option<kit.Color> = if marked { .Some(kit.rgb(0xFFA060)) } else { .None }
+        q.add(kit.Thing { shape: .Ball, at: kit.Vec3 {} })
+        q.add(kit.Thing { shape: .Ball, at: kit.vec3(2.0, 0.0, 0.0), highlight: mark, heat: 0.75 })
+        q.actor(post(2.0, kit.Vec3 {}))
+        let a = post(2.0, kit.vec3(-2.0, 0.0, 0.0))
+        a.highlight = mark
+        a.heat = 1.0
+        q.actor(a)
+        let all = s.shows(move q)
+        let in_pass = false
+        let look = of_id(all, LOOKS)
+        let frame = of_id(all, FRAME)
+        assert frame.len() == 3 + FRAME_BYTES / 4 + 4
+        assert std.f32.from_bits(frame[frame.len() - 3]) == (if marked { 0.75f32 } else { 0.0 })
+        let red = std.f32.from_bits(look[3 + 4])
+        assert red >= (if marked { 510.0f32 } else { 0.0 }) && red <= (if marked { 511.0f32 } else { 1.0 })
+        let (pipe, setups, balls, bodies) = (0u32, 0u32, 0u32, 0u32)
+        let (masks, masked, sampled) = (0u32, 0u32, false)
+        for c in all {
+            if c.code == OP_PASS { in_pass = true }
+            if c.code == 19 { in_pass = false }
+            if c.code == 11 && (c.words[0] == MARK_MASK || c.words[0] == SKIN_MASK) {
+                // Only the visible surface writes a body number. It cannot change depth.
+                assert !in_pass && c.words[2] == 1 && c.words[3] == 3 && c.words[4] == 0
+                masks += 1
+            }
+            if c.code == OP_DRAW_INDEXED && (pipe == MARK_MASK || pipe == SKIN_MASK) { masked += 1 }
+            if c.code == 14 && c.words[0] == 1 && c.words[1] == MARK_GROUP { sampled = true }
+            if c.code == 11 && (c.words[0] == XRAY || c.words[0] == XRAY_SKIN) {
+                assert !in_pass
+                // Compare Less with reversed depth, leaving the wall in the depth buffer.
+                assert c.words[2] == 1 && c.words[3] == 1 && c.words[4] == 0
+                setups += 1
+            }
+            if c.code == 13 { pipe = c.words[0] }
+            if c.code == OP_DRAW_INDEXED && (pipe == XRAY || pipe == XRAY_SKIN) {
+                assert c.words[1] == 1
+                if pipe == XRAY { balls += 1 } else { bodies += 1 }
+            }
+        }
+        if marked {
+            assert setups == 2 && balls == 1 && bodies == s.cast.crew.parts().len().to_u32() && bodies > 0
+            assert masks == 2 && masked == balls + bodies && sampled
+            let ids = of_id(all, MARKS)
+            assert std.f32.from_bits(ids[3 + 4 + 3]) == 2.0
+            assert std.f32.from_bits(ids[3 + 12 + 3]) == 4.0
+        } else {
+            assert setups == 0 && balls == 0 && bodies == 0 && of_id(all, MARKS).is_empty()
+            assert masks == 0 && masked == 0 && !sampled
+        }
+    }
+}
+
+test "a marked thing keeps its heat beside harm, decals, a live screen and a soft background" {
+    let p = Painter.new(1)
+    p.has_harms()
+    p.has_heat()
+    p.prepare_with_focus([])
+    let q = both_boxes()
+    q.sharp_at = 0.46
+    q.things[1].heat = 1.1
+    q.things[1].highlight = .Some(kit.rgb(0xFF8822))
+    q.decal(kit.Decal { at: kit.UP })
+    q.screen(kit.Screen { at: kit.Vec3 {}, camera: q.camera })
+    let made = Set.new<u32>()
+    for (thermal, soft) in [(0.5f32, true), (1.1, false)] {
+        q.thermal = thermal
+        p.paint(q, 640, 360)
+        let all = read(p.out.bytes())
+        p.out.clear()
+        for c in all {
+            if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+            if c.code == OP_FREE { assert made.remove(c.words[0]) }
+        }
+        assert made.contains(XRAY) && made.contains(HARM_PIPELINES) && made.contains(DECAL_PIPELINE)
+        assert made.contains(SCREEN_PIPELINE) && made.contains(FOCUS_ON) && p.wrong.is_empty()
+        assert of(all, 13).any({ w => w[0] == FOCUS_ON }) == soft
+        // One row for both, behind all others. It must leave the beam flag alone.
+        let frame = of_id(all, FRAME)
+        assert frame.len() == 3 + FRAME_BYTES / 4 + 4 && frame[3 + 331] == 0
+        assert std.f32.from_bits(frame[frame.len() - 4]) == (if soft { 0.46f32 } else { 0.0 })
+        assert std.f32.from_bits(frame[frame.len() - 3]) == thermal.min(1.0)
+        let data = of_id(all, THINGS)
+        assert std.f32.from_bits(data[3 + 12]) <= 1.0
+        assert std.f32.from_bits(data[3 + 20 + 12]) >= 510.0
+    }
+}
+
+test "who is carried shows through walls in a colour of their own, and what is hidden does not" {
+    let s = a_warm_stage(0)
+    for hidden in [false, true] {
+        let q = kit.Picture.new()
+        q.camera = from_afar()
+        q.add(kit.Thing { shape: .Ball, at: kit.UP, highlight: .Some(kit.rgb(0xFF0000)) })
+        // what bends the view is drawn by itself, and has a shape all the same
+        q.add(kit.Thing { shape: .Ball, at: kit.RIGHT, refract: 0.4, highlight: .Some(kit.rgb(0xFF0000)) })
+        let (a, b) = (post(2.0, kit.Vec3 {}), post(1.0, kit.Vec3 {}))
+        b.highlight = .Some(kit.rgb(0x0000FF))
+        if hidden { b.hide("p") }
+        q.actor(a)
+        q.actor_on(a, "hand", b, kit.Vec3 {}, kit.Turn {})
+        let all = s.shows(move q)
+        let (pipe, balls, bodies) = (0u32, 0u32, 0u32)
+        for c in all {
+            if c.code == 13 { pipe = c.words[0] }
+            // the marks begin with the two of them, when a body has any shape
+            if c.code == 15 && c.words[1] == MARKS { assert c.words[2] == (if pipe == MARK_MASK || pipe == XRAY { if hidden { balls % 2 * 16 } else { 32 + balls % 2 * 16 } } else { 16 }) }
+            if c.code == OP_DRAW_INDEXED && (pipe == MARK_MASK || pipe == XRAY) { balls += 1 }
+            if c.code == OP_DRAW_INDEXED && (pipe == SKIN_MASK || pipe == XRAY_SKIN) { bodies += 1 }
+        }
+        assert balls == 4 && bodies == (if hidden { 0u32 } else { 2 * s.cast.crew.parts().len().to_u32() }) && s.p.wrong.is_empty()
+        let marks = of_id(all, MARKS)
+        if !hidden { assert marks.len() == 3 + 16 && std.f32.from_bits(marks[3 + 4 + 2]) == 1.0 && std.f32.from_bits(marks[3 + 8]) == 1.0 }
+    }
 }

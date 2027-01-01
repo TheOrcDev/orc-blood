@@ -11,12 +11,12 @@ priv const FAR_GROUP: u32 = 296
 priv const SOFT: u32 = 297
 priv const SOFT_GROUP: u32 = 298
 
-/// Only this shader reads the extra row. Other games keep the same frame and shaders.
+/// Only this shader and those with heat in them read the extra row. Other games keep the same frame and shaders.
 fn Painter.prepare_with_focus(mut p: Painter, own: [kit.Mesh]) {
-    p.frame_bytes = FRAME_BYTES + 16
+    p.has_last_row()
     p.prepare(own)
-    let frame = FRAME_WGSL.replace("\n}\n@group(0)", "\n  focus: vec4f,\n}\n@group(0)")
-    p.out.shader(FOCUS_SHADER, "$frame$FOCUS_WGSL")
+    let code = "$FRAME_WGSL$FOCUS_WGSL"
+    p.out.shader(FOCUS_SHADER, if p.heat_changes.is_empty() { with_last_row(code) } else { p.warmed(code) })
     let pipeline = render.Pipeline { shader: FOCUS_SHADER, layouts: [FRAME_LAYOUT, ONE_LAYOUT, DEPTH_LAYOUT], targets: [.Rgba16Float], cull: 0 }
     p.out.pipeline(FOCUS_PASS, pipeline)
     pipeline.blend = 1
