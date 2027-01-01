@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Gradient` keeps colours at places from 0 to 1 and gives the right one for any moment. `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, ..])` then `g.fire.at(age)`. Mixes as `Color.mix` does.
+- `orc see --compare` takes `--tile-threshold N`: each 64 by 64 square of the picture has to stay at or under N, as well as the whole picture under `--threshold`. Scattered specks still pass; a missing heart does not.
 - `Words.fit` shortens a name that is too long for its row, with "..." at the end. A short name stays as it is. `p.words.fit(4.0, 40.0, name)`.
 - `Picture.arrow_to` puts a small arrow at the edge of the picture towards a place that isn't in it. Behind the camera it still points the right way. Nothing shows while the place itself is in the picture.
 - `p.debug_ray(shot, most, hit)` and `orc see --debug rays`: a game hands its rays over for looking. A picture shows each as a line, with the place it met and the direction of the surface there. The player never sees any of it.
@@ -51,6 +52,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
 - `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
 - `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
+- `Actor.jolt` turns a joint for a hit and lets it ease back. `Picture.sign_on` puts a sign on a moving joint.
+- `Actor.hide` and `hide_camera` hide a material with or without its shadow. `tint_part` colours it and `opacity` cloaks the whole figure and dims its light.
 
 ### Mended
 
