@@ -1065,7 +1065,7 @@ test('night vision lights the dark, and the heat view judges nobody by light', a
   const dim = (sun) => { for (let i = IN_SUN.light; i < IN_SUN.maps; i++) sun[i] *= low; }, sees = (d) => d.inSight.some((t) => t.name === 'key');
   // the first light in which one no longer sees the key
   do { low /= 1.5; without = await moment(inLight(dim)); } while (low > 1e-4 && sees(without));
-  const goggles = await moment(inLight((sun, frame) => { dim(sun); frame[IN_LIGHT.filter + 3] = 1; }));
+  const goggles = await moment(inLight((sun, frame) => { dim(sun); frame[IN_LIGHT.filter + 3] = 1; frame.fill(1, IN_LIGHT.filter + 8, IN_LIGHT.filter + 11); }));
   assert.ok(low > 1e-4 && !sees(without));
   assert.ok(sees(goggles), `${low}: ${inWords(goggles).join('\n')}`);
   // a tint over everything leaves nothing to see
