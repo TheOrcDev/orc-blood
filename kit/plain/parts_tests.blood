@@ -83,3 +83,20 @@ test "pieces of a model that has none are told, with the file's name" {
     q.misses_pieces(one, ["pot_bits.glb"])
     assert q.wrong.is_empty()
 }
+test "a piece far from the middle of its thing is seen and throws its shadow where it is, not where the thing is" {
+    let p = Painter.new(0)
+    p.prepare([])
+    p.model_in_parts(0, cracked_file())
+    // the second piece lies 5 m to the right in its file: looked at there, the first one is out of the picture
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(5.3, 0.3, 2.5), kit.vec3(5.3, 0.3, 0.0), 30.0)
+    q.sun = kit.vec3(0.0, 0.3, 1.0)
+    q.add(kit.Thing { shape: .Plane, at: kit.vec3(5.3, 0.0, -0.5), size: kit.vec3(4.0, 1.0, 4.0) })
+    q.add(kit.Thing { shape: .Part(0, 1), at: kit.Vec3 {} })
+    q.add(kit.Thing { shape: .Part(0, 0), at: kit.vec3(-30.0, 0.0, 0.0) })
+    let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
+    // 6 corners from the 6th on is the second piece: once in the light and at least once in a map of the sun
+    let near: u32 = 0
+    for d in draws { if d[0] == 6 && d[2] == 6 { near += 1 } }
+    assert near >= 2 && p.wrong.is_empty()
+}
