@@ -101,7 +101,8 @@ export class Session {
   async look(passing = false) {
     const { g } = this;
     this.beat();
-    this.looked.push(g.steps);
+    // glances come back by themselves: the next call plays the same way and has them at the same steps
+    if (!passing) this.looked.push(g.steps);
     g.setInspect(true);
     for (let n = 0; ; n++) { this.reader.feed(g.draw(640, 360, 1)); const held = g.lacks(); await this.settle(); if (!held || n > 50) break; }      // a picture that waited for a file is drawn again
     const scene = g.inspect(), actors = (scene?.actors ?? []).filter((a) => a.seen), of = new Map();
@@ -408,8 +409,7 @@ export function gather(s, near) {
     let under = 0;
     if (first.box && over.length) for (let y = first.box[1]; y <= first.box[3]; y++) for (let x = first.box[0]; x <= first.box[2]; x++) if (first.ks.has(pic.who[y * pic.wide + x]) && over.some(([x0, y0, x1, y1]) => x + 0.5 >= x0 && x + 0.5 < x1 && y + 0.5 >= y0 && y + 0.5 < y1)) under += 1;
     const covered = under / Math.max(1, first.points);
-    // There may be more of it. What is too dark has no name here, so that goes for every row, and no row gives it away.
-    const more = v.dim.length > 0 || v.faint.some((g) => g.name === name && !g.told === !t);
+    const more = v.faint.some((g) => g.name === name && !g.told === !t);
     return {
       name, many: all.length, manySure: !more, at: first.at.map(r1), ...placed(first), share: r3(all.reduce((n, g) => n + g.share, 0) * 10) / 10, shareSure: !all.some((g) => g.unsure) && !more,
       hidden: b.hidden, behind: b.behind, hiddenSure: b.sure,
@@ -438,6 +438,10 @@ export function gather(s, near) {
     const g = v.groups.find((x) => x.name === o.name && Math.hypot(x.at[0] - o.at[0], x.at[2] - o.at[2]) < 1.5 && !v.dim.includes(x)), h = g && hidden(s.reader, pic, g);
     return { name: o.name, at: o.at.map(r1), ...placed(o), perhaps: !!h && h.whole >= KNOWN && h.unsure };
   });
+  // Where something was seen before, nobody is told that the dark holds something: it would say that it still stands there.
+  const inDark = v.dim.filter((g) => !before.some((b) => b.name === g.name && Math.hypot(b.at[0] - g.at[0], b.at[2] - g.at[2]) < 1.5)).sort((a, b) => a.far - b.far);
+  // There may be more of each name. What is too dark has no name here, so that goes for every row, and no row gives it away.
+  if (inDark.length) for (const t of inSight) t.manySure = t.shareSure = false;
   const lately = new Map();
   for (const h of s.heard) if (h.step > v.step - STEPS && h.loud > 0.02) lately.set(h.name, { name: h.name, ...(h.at && { at: h.at.map(r1), ...placed(bearing(me, h.at)) }) });
   const notSure = [];
@@ -452,13 +456,13 @@ export function gather(s, near) {
   if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
   const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
   if (!v.exact) notSure.push('directions, should the picture look past the middle: this game has no orc_inspect');
-  if (v.dim.length && (glass || s.reader.laid.size)) notSure.push(`whether what is called too dark here shows before or through ${[glass && 'glass', ...s.reader.laid].filter(Boolean).join(', ')}`);
+  if (inDark.length && (glass || s.reader.laid.size)) notSure.push(`whether what is called too dark here shows before or through ${[glass && 'glass', ...s.reader.laid].filter(Boolean).join(', ')}`);
   if (glass || own || s.reader.laid.size) notSure.push(`what isn't in this text at all: ${[glass && 'glass', ...s.reader.laid, own && `a crowd or something else with a painter of its own (${own})`].filter(Boolean).join(', ')}`);
   return {
     game: inOneLine(s.g.about.name), step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
     screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: inOneLine(w.says.trim()), where: lies(w) })),
     ...(v.field && { typing: { who: v.field.who, hint: inOneLine(v.field.says.trim()) } }),
-    known, inSight, dim: v.dim.sort((a, b) => a.far - b.far).map((g) => ({ at: g.at.map(r1), ...placed(g) })), small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
+    known, inSight, dim: inDark.map((g) => ({ at: g.at.map(r1), ...placed(g) })), small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
     odd, before, heard: [...lately.values()], keys: s.g.about.actions.map((a) => a.name), mouse: s.g.about.mouse, notSure, unknown: UNKNOWN,
   };
 }
@@ -849,7 +853,7 @@ export async function senseHere({ game, module, play, beat, at, orders, near, al
   for (const j of await s.play(play.orders, { until: at ?? Infinity })) hints.push({ where: `${play.name}:${j.line}`, what: `${j.said}: it is ${j.got} after ${j.step} steps`, fix: 'orc play judges a play. Here it only leads to the place.' });
   await s.look();
   for (const [k, order] of orders.entries()) {
-    const were = new Map(s.told().map((x) => [x.name, x.state])), sounds = { ...s.g.begun }, start = s.g.steps, words = new Set(s.view.words.map((w) => w.says)), looked = s.looked.length - 1;      // with the look before it
+    const were = new Map(s.told().map((x) => [x.name, x.state])), sounds = { ...s.g.begun }, start = s.g.steps, words = new Set(s.view.words.map((w) => w.says)), looked = Math.max(0, s.looked.length - 1);      // with the look before it
     let r;
     try { r = await act(s, order); } catch (e) {
       if (!(e instanceof Undone) || e.ends) throw e;

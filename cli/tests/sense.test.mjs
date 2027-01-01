@@ -1036,10 +1036,10 @@ test('what is too dark to make out is never told as seen, nor its name', async (
   const again = await moment(s);
   const there = again.before.find((t) => t.name === 'key');
   assert.deepEqual(Object.keys(there).toSorted(), ['at', 'far', 'name', 'perhaps', 'turn', 'up']);
-  // the same when somebody took it
+  // every word is the same when somebody took it
   s.view.dim = s.view.dim.filter((g) => g.name !== 'key');
   s.view.groups = s.view.groups.filter((g) => g.name !== 'key');
-  assert.deepEqual(gather(s).before.find((t) => t.name === 'key'), there);
+  assert.deepEqual(gather(s), again);
 });
 test('no row, nothing in front and nothing below gives away the name of what is too dark', async () => {
   const s = inLight(() => {});
@@ -1092,12 +1092,16 @@ test('what is burnt may glow, and is never said to be surely dark', async () => 
 test('what one call saw the next one knows, though it only glances along the way', async () => {
   const sky = (sun) => { for (let i = IN_SUN.up; i < IN_SUN.maps; i++) sun[i] *= 0.01; }, first = inLight(sky), glance = inLight(sky), next = inLight(sky);
   const names = (s) => [...new Set([...s.seen.values()].map((o) => o.name))].toSorted();
-  await first.line('wait 30');
+  // a glance isn't written down for the next call, or that would take the time for a whole look at each of them
+  await first.line('wait 130');
+  assert.deepEqual(first.looked, []);
   await first.look();
   const step = first.g.steps;
+  assert.deepEqual(first.looked, [step]);
   next.looks.add(step);
-  await next.line('wait 60');
-  await glance.line('wait 30');
+  await next.line('wait 160');
+  assert.deepEqual(next.looked, [step]);
+  await glance.line('wait 130');
   await glance.look(true);
   assert.ok(names(glance).length < names(first).length, 'in this light a glance sees less, or this test says nothing');
   assert.deepEqual(names(next).filter((n) => names(first).includes(n)), names(first));
