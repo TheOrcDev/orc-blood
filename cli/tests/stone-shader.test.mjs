@@ -36,6 +36,27 @@ test('the height of weathered limestone does not jump from chip to chip', () => 
   assert.ok(high({ crack: 1 }) < high({}) - 0.005 && high({ pit: 1 }) < high({}) - 0.002);
 });
 
+test('the height of freshly broken stone does not jump from grain to grain', () => {
+  const from = WGSL.indexOf('case BROKEN_STONE: {'), stone = WGSL.slice(from, WGSL.indexOf('case ', from + 5)), lines = stone.match(/m\.high\s*=[^;]+;/g);
+  assert.equal(lines?.length, 1, 'broken stone says its height once');
+  const high = (z, x = 0.3) => new Function('grains', 'lumps', 'small', 'rasp', 'crumbs', 'seen', `const m = {}; ${lines[0]} return m.high;`)({ x, y: 0, z }, 0.5, 0.5, 0.5, 0.5, 1);
+  assert.ok(Math.abs(high(0) - high(1)) < 1e-9);
+});
+
+test('freshly broken stone does not swarm as one walks up to it: each layer is gone before its grains are as small as a pixel', () => {
+  const from = WGSL.indexOf('case BROKEN_STONE: {'), stone = WGSL.slice(from, WGSL.indexOf('case ', from + 5)), thing = fs.readFileSync(path.join(import.meta.dirname, '../../kit/plain/thing.wgsl'), 'utf8');
+  const many = Number(/let fine = 1\.0 - clamp\(pixel \* ([\d.]+), 0\.0, 1\.0\);/.exec(thing)?.[1]), smooth = (a, b, x) => { const s = Math.min(1, Math.max(0, (x - a) / (b - a))); return s * s * (3 - 2 * s); };
+  const layers = [[/let grains = pieces\(at \* ([\d.]+)\)/, /let seen = smoothstep\(([\d.]+), ([\d.]+), fine\)/], [/cloudy\(at \* (74\.0) \+ 3\.0\)/, /let rasp = mix\(0\.5, [^;]+smoothstep\(([\d.]+), ([\d.]+), fine\)\);/], [/cloudy\(at\.zxy \* ([\d.]+) \+ 11\.0\)/, /let crumbs = mix\(0\.5, [^;]+smoothstep\(([\d.]+), ([\d.]+), fine\)\);/]];
+  // `pixel` in thing.wgsl is the length of both of its sides together: at least 1.41 times one side
+  for (const [size, fades] of layers) {
+    const wide = 1 / Number(size.exec(stone)?.[1]), [, a, b] = fades.exec(stone).map(Number), shows = (pixel) => smooth(a, b, 1 - Math.min(1, pixel * many));
+    assert.ok(shows(wide / 1.5 * Math.SQRT2) < 0.02, `grains of ${(wide * 1000).toFixed(1)} mm still show when a pixel is two thirds as wide`);
+    assert.ok(shows(wide / 6 * Math.SQRT2) > 0.95, 'and near they are there');
+  }
+  // and nothing in it goes by the wider measure
+  assert.ok(!/\b(near|fine)\b(?![^;]*fine\))/.test(stone.replace(/\/\/.*$/gm, '').replace(/smoothstep\([^()]*, fine\)/g, '')));
+});
+
 test('the grain of wood on a model stays upright, whichever way it is turned, and every other shape keeps its own', () => {
   const read = (name) => fs.readFileSync(path.join(import.meta.dirname, `../../kit/plain/${name}.wgsl`), 'utf8').replace(/\/\/.*$/gm, ''), thing = read('thing');
   const same = /let same = select\(([\d.]+), ([\d.]+), p\.uv\.y < -0\.5\);/.exec(thing), line = /let long = (select\(select\([^;]+);/.exec(thing)?.[1];
