@@ -401,9 +401,9 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
       let turned = askew(at) * exp2(floor(level));
       // two sizes, one twice the other, and what the mixing takes from the strength is given back
       let grain = (mix(misty(turned), misty(turned * 2.0), t) - 0.5) * inverseSqrt(t * t + (1.0 - t) * (1.0 - t)) * (1.0 - smoothstep(0.004, 0.010, dot_));
-      // from across a room the clumps themselves are dabs, so there finer spots break them up, fixed on the metal too. They are 4 mm, so they go as
-      // soon as a pixel gets larger than half of that, or they would flicker with every step, and the clumps have their weight back
-      let breaks = smoothstep(0.0019, 0.0027, dot_) * (1.0 - smoothstep(0.0028, 0.0040, dot_));
+      // from across a room the clumps themselves are dabs, so there finer spots break them up, fixed on the metal too. They are 4 mm, so they go
+      // when a pixel gets larger than half of that, or they would flicker with every step, and the clumps have their weight back
+      let breaks = smoothstep(0.0019, 0.0027, dot_) * (1.0 - smoothstep(0.0031, 0.0044, dot_));
       var finer = 0.0;
       if (breaks > 0.0) { finer = (misty(askew(at) * 236.0 + 5.0) - 0.5) * breaks; }
       high += afar * ((0.19 - 0.12 * breaks) * (small - 0.5) + 0.26 * finer + 0.32 * grain + 0.13 * edge - 0.02);
