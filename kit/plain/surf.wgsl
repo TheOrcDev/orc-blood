@@ -87,10 +87,7 @@ fn swash(s: Spot, there: f32) -> vec4f {
   // under water the sand is hardly darker: beside it lie the shallows, whose ground knows nothing of being wet
   var a = mix(0.30, 0.10, water) * damp;
   var c = vec3f(0.0);
-  let tint = water * 0.06;
-  c = mix(c, (frame.sea.rgb * 1.6 + vec3f(0.0, 0.05, 0.045)) * day, tint);
-  a = mix(a, 1.0, tint);
-  // the same waves, mirror and blur as in the sea beside it, or one would see where the sea ends
+  // the same waves, colour, mirror and blur as in the sea beside it, or one would see where the sea ends
   let slope = slope_at(world, pixel * 0.5) * water;
   let n = normalize(vec3f(-slope.x, 1.0, -slope.y));
   var r = reflect(-view, n);
@@ -98,7 +95,8 @@ fn swash(s: Spot, there: f32) -> vec4f {
   let q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
   let mirrored = (0.02 + 0.98 * pow(1.0 - saturate(dot(n, view)), 5.0)) * mix(0.85 * damp, 1.0 - 0.45 * frame.sea.w, water);
   let sky = textureSampleLevel(around, soft_, q * 0.5 + 0.5, mix(2.0, clamp(log2(1.0 + pixel * 3.0) * 0.5, 0.0, 2.5), water)).rgb;
-  c = mix(c, sky, mirrored);
+  let body = (frame.sea.rgb * 3.35 + vec3f(0.0, 0.05, 0.045)) * day * (0.8 + 0.9 * saturate(slope.x * 2.0 + slope.y));
+  c = mix(c, mix(sky, mix(body, sky, mirrored), water), mirrored);
   a = mix(a, 1.0, mirrored);
   // near by the foam is made of bubbles, and its rim is not the same everywhere
   let bubbles = (cloudy(vec3f(world * 75.0, frame.more.w * 0.6)) - 0.5) * 0.35 * (1.0 - saturate(pixel * 90.0));
