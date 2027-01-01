@@ -10,7 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- A `kit.Lamp` with `way` and `cone` lights a cone, uses one map for shadows and can show a beam in the air.
+- Say `fn cones() -> bool { true }` in `impl kit.Game`. A `kit.Lamp` with `way` and `cone` lights a cone, uses one map for shadows and can show a beam in the air.
 
 ### Mended
 

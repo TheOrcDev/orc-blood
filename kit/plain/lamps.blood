@@ -131,15 +131,15 @@ fn Painter.lamp_floats(p: Painter, lamps: [Light], slots: [Option<u64>]) -> Vec<
     out
 }
 /// Draws every side on which something is new.
-fn Painter.lamp_passes<O: Others>(mut p: Painter, others: O, lamps: [Light], slots: [Option<u64>], casters: [Caster], eye: kit.Vec3) {
+fn lamp_passes<G: kit.Game, O: Others>(mut p: Painter, others: O, lamps: [Light], slots: [Option<u64>], casters: [Caster], eye: kit.Vec3) {
     let stand = others.stand()
     for i in 0..lamps.len() {
         let .Some(s) = slots[i] else { continue }
         let l = lamps[i]
         let (a, b) = lamp_depth(l)
         let spot = l.spot
-        let cone = spot.outer > -1.5
-        let narrow = LAMP_NARROW / spot.spread
+        let cone = G.cones() && spot.outer > -1.5
+        let narrow = if G.cones() { LAMP_NARROW / spot.spread } else { LAMP_NARROW }
         let faces: u64 = if cone { 1 } else { 6 }
         for side in 0..faces {
             let axes = if cone { spot.axes() } else { SIDE_WAYS[side] }

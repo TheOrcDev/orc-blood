@@ -179,65 +179,7 @@ fn sunny(place: vec3f) -> f32 {
   return 1.0;
 }
 
-@group(3) @binding(6) var lamp_maps: texture_depth_2d_array;
-@group(3) @binding(7) var lamp_look: sampler_comparison;
-
-// Intersect the eye ray with the lamp's reach, then the forward half of the cone.
-// For a ray parallel to the rim the quadratic becomes a line.
-fn shaft(i: u32, ray: vec3f, end: f32, first: f32) -> vec3f {
-  let lamp = frame.lamps[2u * i];
-  let cone = frame.lamp_cones[i];
-  let o = -lamp.xyz;
-  let along = dot(o, ray);
-  let radius2 = lamp.w * lamp.w - dot(o, o) + along * along;
-  if (radius2 <= 0.0) { return vec3f(0); }
-  var lo = max(0.0, -along - sqrt(radius2));
-  var hi = min(end, -along + sqrt(radius2));
-  let z = dot(o, cone.xyz);
-  let v = dot(ray, cone.xyz);
-  if (v > 0.0) { lo = max(lo, -z / v); }
-  else if (v < 0.0) { hi = min(hi, -z / v); }
-  else if (z <= 0.0) { return vec3f(0); }
-  if (hi <= lo) { return vec3f(0); }
-
-  // Inside when a*t*t + 2*b*t + c >= 0. For a positive a only one root faces forward.
-  let k = cone.w * cone.w;
-  let a = v * v - k;
-  let b = v * z - k * along;
-  let c = z * z - k * dot(o, o);
-  let d = b * b - a * c;
-  if (abs(a) < 0.000001) {
-    if (b > 0.0) { lo = max(lo, -0.5 * c / b); }
-    else if (b < 0.0) { hi = min(hi, -0.5 * c / b); }
-    else if (c <= 0.0) { return vec3f(0); }
-  } else if (d > 0.0) {
-    if (a < 0.0 || v > 0.0) { lo = max(lo, (-b + sqrt(d)) / a); }
-    if (a < 0.0 || v < 0.0) { hi = min(hi, (-b - sqrt(d)) / a); }
-  } else if (a < 0.0) { return vec3f(0); }
-  if (hi <= lo) { return vec3f(0); }
-
-  let shade = frame.lamp_shades[i];
-  let looks = 6 + 3 * i32(frame.right.w);
-  let step_size = (hi - lo) / f32(looks);
-  var sum = 0.0;
-  for (var j = 0; j < looks; j++) {
-    let place = ray * (lo + (f32(j) + first) * step_size);
-    let delta = o + place;
-    let r2 = dot(delta, delta);
-    let edge = saturate(1.0 - pow(r2 / (lamp.w * lamp.w), 2.0));
-    var lit = spot_light(i, delta * inverseSqrt(max(r2, 0.000001)));
-    if (shade.x >= 0.0) {
-      let q = spot_place(i, delta);
-      let uv = q.xy / (max(q.z, 0.0001) * frame.lamp_soft[i].z) * 0.97 * vec2f(0.5, -0.5) + 0.5;
-      lit *= textureSampleCompareLevel(lamp_maps, lamp_look, uv, i32(shade.x), shade.y + shade.z / max(q.z, 0.0001));
-    }
-    sum += lit * edge * edge * (1.0 - haze_at(place)) / (r2 + 0.15);
-  }
-  // Dust sends little light back to the person holding the flashlight.
-  let back = smoothstep(0.0, 0.95, dot(cone.xyz, ray));
-  let scatter = mix(0.035, 0.0007, back);
-  return frame.lamps[2u * i + 1u].rgb * (sum * step_size * frame.lamp_soft[i].y * scatter);
-}
+// cone: shaft
 
 @fragment fn fs(p: Ray) -> @location(0) vec4f {
   // the one of the four pixels here that is farthest; the edges are put right when it is laid over the picture
@@ -267,11 +209,7 @@ fn shaft(i: u32, ray: vec3f, end: f32, first: f32) -> vec3f {
   let c = dot(way, sun.to_sun.xyz);
   let thrown = 0.0635 / pow(1.2025 - 0.9 * c, 1.5) + 0.02;
   var light = sun.sun_light.rgb * (sum / f32(max(looks, 1)) * far * frame.beams.x * thrown);
-  if (frame.beams.w > 0.0) {
-    for (var i = 0u; i < u32(frame.nebula.w); i++) {
-      if (frame.lamp_soft[i].y > 0.0) { light += shaft(i, way, ahead * long, first); }
-    }
-  }
+  // cone: scatter
   return vec4f(light, ahead);
   // end: light beams
 }
@@ -1078,18 +1016,7 @@ fn opens_here(place: vec3f, pixel: vec2f) -> bool {
   return grain >= smoothstep(0.84, 0.98, away);
 }
 
-// Same axes as the spot's one shadow map (spots.blood).
-fn spot_place(i: u32, delta: vec3f) -> vec3f {
-  let aim = frame.lamp_cones[i].xyz;
-  let pole = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(aim.y) > 0.99);
-  let right = normalize(cross(aim, pole));
-  return vec3f(dot(delta, right), dot(delta, cross(right, aim)), dot(delta, aim));
-}
-
-fn spot_light(i: u32, way: vec3f) -> f32 {
-  let cone = frame.lamp_cones[i];
-  return smoothstep(cone.w, frame.lamp_soft[i].x, dot(way, cone.xyz));
-}
+// cone: axes
 "#
 
 pub const GROW_WGSL: str = r#"// Glow: twice the size again, softly, added to the next bigger one. After a change: node kit/plain/make-shader.mjs
@@ -2194,6 +2121,67 @@ pub const SHADE_WGSL: str = r#"// The shadow pass: only where the corners are. B
 }
 "#
 
+pub const SHAFT_WGSL: str = r#"@group(3) @binding(6) var lamp_maps: texture_depth_2d_array;
+@group(3) @binding(7) var lamp_look: sampler_comparison;
+
+// Intersect the eye ray with the lamp's reach, then the forward half of the cone.
+// For a ray parallel to the rim the quadratic becomes a line.
+fn shaft(i: u32, ray: vec3f, end: f32, first: f32) -> vec3f {
+  let lamp = frame.lamps[2u * i];
+  let cone = frame.lamp_cones[i];
+  let o = -lamp.xyz;
+  let along = dot(o, ray);
+  let radius2 = lamp.w * lamp.w - dot(o, o) + along * along;
+  if (radius2 <= 0.0) { return vec3f(0); }
+  var lo = max(0.0, -along - sqrt(radius2));
+  var hi = min(end, -along + sqrt(radius2));
+  let z = dot(o, cone.xyz);
+  let v = dot(ray, cone.xyz);
+  if (v > 0.0) { lo = max(lo, -z / v); }
+  else if (v < 0.0) { hi = min(hi, -z / v); }
+  else if (z <= 0.0) { return vec3f(0); }
+  if (hi <= lo) { return vec3f(0); }
+
+  // Inside when a*t*t + 2*b*t + c >= 0. For a positive a only one root faces forward.
+  let k = cone.w * cone.w;
+  let a = v * v - k;
+  let b = v * z - k * along;
+  let c = z * z - k * dot(o, o);
+  let d = b * b - a * c;
+  if (abs(a) < 0.000001) {
+    if (b > 0.0) { lo = max(lo, -0.5 * c / b); }
+    else if (b < 0.0) { hi = min(hi, -0.5 * c / b); }
+    else if (c <= 0.0) { return vec3f(0); }
+  } else if (d > 0.0) {
+    if (a < 0.0 || v > 0.0) { lo = max(lo, (-b + sqrt(d)) / a); }
+    if (a < 0.0 || v < 0.0) { hi = min(hi, (-b - sqrt(d)) / a); }
+  } else if (a < 0.0) { return vec3f(0); }
+  if (hi <= lo) { return vec3f(0); }
+
+  let shade = frame.lamp_shades[i];
+  let looks = 6 + 3 * i32(frame.right.w);
+  let step_size = (hi - lo) / f32(looks);
+  var sum = 0.0;
+  for (var j = 0; j < looks; j++) {
+    let place = ray * (lo + (f32(j) + first) * step_size);
+    let delta = o + place;
+    let r2 = dot(delta, delta);
+    let edge = saturate(1.0 - pow(r2 / (lamp.w * lamp.w), 2.0));
+    var lit = spot_light(i, delta * inverseSqrt(max(r2, 0.000001)));
+    if (shade.x >= 0.0) {
+      let q = spot_place(i, delta);
+      let uv = q.xy / (max(q.z, 0.0001) * frame.lamp_soft[i].z) * 0.97 * vec2f(0.5, -0.5) + 0.5;
+      lit *= textureSampleCompareLevel(lamp_maps, lamp_look, uv, i32(shade.x), shade.y + shade.z / max(q.z, 0.0001));
+    }
+    sum += lit * edge * edge * (1.0 - haze_at(place)) / (r2 + 0.15);
+  }
+  // Dust sends little light back to the person holding the flashlight.
+  let back = smoothstep(0.0, 0.95, dot(cone.xyz, ray));
+  let scatter = mix(0.035, 0.0007, back);
+  return frame.lamps[2u * i + 1u].rgb * (sum * step_size * frame.lamp_soft[i].y * scatter);
+}
+"#
+
 pub const SHRINK_WGSL: str = r#"// Glow: half the size, smoothly. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -2285,6 +2273,20 @@ struct Sky {
 }
 
 @fragment fn fs(p: Sky) -> @location(0) vec4f { return vec4f(heavens(normalize(p.way), true), 1.0); }
+"#
+
+pub const SPOT_WGSL: str = r#"// Same axes as the spot's one shadow map (spots.blood).
+fn spot_place(i: u32, delta: vec3f) -> vec3f {
+  let aim = frame.lamp_cones[i].xyz;
+  let pole = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(aim.y) > 0.99);
+  let right = normalize(cross(aim, pole));
+  return vec3f(dot(delta, right), dot(delta, cross(right, aim)), dot(delta, aim));
+}
+
+fn spot_light(i: u32, way: vec3f) -> f32 {
+  let cone = frame.lamp_cones[i];
+  return smoothstep(cone.w, frame.lamp_soft[i].x, dot(way, cone.xyz));
+}
 "#
 
 pub const SPRITE_WGSL: str = r#"// Sparks, dust and smoke: small pictures that face the camera. Behind frame.wgsl and the sun's functions. What
@@ -2955,11 +2957,8 @@ fn lamp_shadow(i: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
   var q: vec3f;
   var side = 0.0;
   var narrow = LAMP_NARROW;
-  if (frame.lamp_cones[i].w > -1.5) {
-    q = spot_place(i, p);
-    narrow /= frame.lamp_soft[i].z;
-  }
-  else if (a.x >= a.y && a.x >= a.z) { q = vec3f(p.z, p.y, a.x); side = select(0.0, 1.0, p.x < 0.0); }
+  // cone: map
+  if (a.x >= a.y && a.x >= a.z) { q = vec3f(p.z, p.y, a.x); side = select(0.0, 1.0, p.x < 0.0); }
   else if (a.y >= a.z) { q = vec3f(p.x, p.z, a.y); side = select(2.0, 3.0, p.y < 0.0); }
   else { q = vec3f(p.x, p.y, a.z); side = select(4.0, 5.0, p.z < 0.0); }
   let uv = q.xy / max(q.z, 0.0001) * narrow * vec2f(0.5, -0.5) + 0.5;
@@ -2998,11 +2997,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
     var light = frame.lamps[i * 2u + 1u];
     // a big one is never nearer than its own size
     let to_lamp = way / max(far, 0.001);
-    if (frame.lamp_cones[i].w > -1.5) {
-      let weight = spot_light(i, -to_lamp);
-      if (weight <= 0.0) { continue; }
-      light = vec4f(light.rgb * weight, light.w);
-    }
+    // cone: light
     // a lamp behind both the even face and the relief gives nothing, so its shadow needn't be looked up
     let faces = max(dot(even.xyz, to_lamp), dot(s.normal, to_lamp)) + s.soft;
     if (left > 0.0 && faces > 0.0) {
@@ -3048,7 +3043,7 @@ fn brushed(s: Surface, place: vec3f, shade: f32, flat_: vec3f, turn: f32) -> vec
     let light = frame.lamps[i * 2u + 1u];
     let to_lamp = way / max(far, 0.001);
     var side = smoothstep(-0.14, 0.92, dot(s.normal, to_lamp));
-    if (frame.lamp_cones[i].w > -1.5) { side *= spot_light(i, -to_lamp); }
+    // cone: paint
     if (left > 0.0 && side > 0.0) { given += light.rgb * (left * left / (far * far + light.w * light.w + 0.15) * lamp_shadow(i, place, flat_, turn) * side / PI); }
   }
   // in `lit` much of a lamp's spot on matt ground is gloss. Here paint has to show it: twice the light, more of its colour, a higher end

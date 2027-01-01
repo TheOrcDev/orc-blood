@@ -164,11 +164,8 @@ fn lamp_shadow(i: u32, place: vec3f, n: vec3f, turn: f32) -> f32 {
   var q: vec3f;
   var side = 0.0;
   var narrow = LAMP_NARROW;
-  if (frame.lamp_cones[i].w > -1.5) {
-    q = spot_place(i, p);
-    narrow /= frame.lamp_soft[i].z;
-  }
-  else if (a.x >= a.y && a.x >= a.z) { q = vec3f(p.z, p.y, a.x); side = select(0.0, 1.0, p.x < 0.0); }
+  // cone: map
+  if (a.x >= a.y && a.x >= a.z) { q = vec3f(p.z, p.y, a.x); side = select(0.0, 1.0, p.x < 0.0); }
   else if (a.y >= a.z) { q = vec3f(p.x, p.z, a.y); side = select(2.0, 3.0, p.y < 0.0); }
   else { q = vec3f(p.x, p.y, a.z); side = select(4.0, 5.0, p.z < 0.0); }
   let uv = q.xy / max(q.z, 0.0001) * narrow * vec2f(0.5, -0.5) + 0.5;
@@ -207,11 +204,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
     var light = frame.lamps[i * 2u + 1u];
     // a big one is never nearer than its own size
     let to_lamp = way / max(far, 0.001);
-    if (frame.lamp_cones[i].w > -1.5) {
-      let weight = spot_light(i, -to_lamp);
-      if (weight <= 0.0) { continue; }
-      light = vec4f(light.rgb * weight, light.w);
-    }
+    // cone: light
     // a lamp behind both the even face and the relief gives nothing, so its shadow needn't be looked up
     let faces = max(dot(even.xyz, to_lamp), dot(s.normal, to_lamp)) + s.soft;
     if (left > 0.0 && faces > 0.0) {
@@ -257,7 +250,7 @@ fn brushed(s: Surface, place: vec3f, shade: f32, flat_: vec3f, turn: f32) -> vec
     let light = frame.lamps[i * 2u + 1u];
     let to_lamp = way / max(far, 0.001);
     var side = smoothstep(-0.14, 0.92, dot(s.normal, to_lamp));
-    if (frame.lamp_cones[i].w > -1.5) { side *= spot_light(i, -to_lamp); }
+    // cone: paint
     if (left > 0.0 && side > 0.0) { given += light.rgb * (left * left / (far * far + light.w * light.w + 0.15) * lamp_shadow(i, place, flat_, turn) * side / PI); }
   }
   // in `lit` much of a lamp's spot on matt ground is gloss. Here paint has to show it: twice the light, more of its colour, a higher end

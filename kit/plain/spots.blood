@@ -39,3 +39,28 @@ fn put_cones(mut frame: std.bytes.Bytes, lamps: [Light]) {
         let _ = put(mut frame, [s.inner, s.beam, s.spread, 0.0])
     }
 }
+
+/// Only games that say `cones` carry the additions to the two shaders.
+priv const CONE_SCATTER: str = r#"  if (frame.beams.w > 0.0) {
+    for (var i = 0u; i < u32(frame.nebula.w); i++) {
+      if (frame.lamp_soft[i].y > 0.0) { light += shaft(i, way, ahead * long, first); }
+    }
+  }
+"#
+priv const CONE_MAP: str = r#"  if (frame.lamp_cones[i].w > -1.5) {
+    q = spot_place(i, p);
+    narrow /= frame.lamp_soft[i].z;
+  }
+  else "#
+priv const CONE_LIGHT: str = r#"    if (frame.lamp_cones[i].w > -1.5) {
+      let weight = spot_light(i, -to_lamp);
+      if (weight <= 0.0) { continue; }
+      light = vec4f(light.rgb * weight, light.w);
+    }
+"#
+priv const CONE_PAINT: str = r#"    if (frame.lamp_cones[i].w > -1.5) { side *= spot_light(i, -to_lamp); }
+"#
+
+fn Painter.has_cones(mut p: Painter) {
+    p.cones = [SPOT_WGSL, SHAFT_WGSL, CONE_SCATTER, CONE_MAP, CONE_LIGHT, CONE_PAINT]
+}

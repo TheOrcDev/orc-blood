@@ -142,6 +142,7 @@ struct Painter {
     screens_ready: bool = false
     /// The last shader with the filter in it (filter.blood). Empty for a game that has none.
     finish: str = ""
+    cones: Vec<str> = []
     beam_room: BeamRoom = BeamRoom {}
     sign_room: SignRoom = SignRoom {}
     decal_room: bool = false
@@ -264,7 +265,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
     for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}"), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
-        p.out.shader(SHADERS + n, wgsl)
+        p.out.shader(SHADERS + n, if n == BEAMS && !p.cones.is_empty() { p.with_cones(wgsl.clone()) } else { wgsl })
     }
     p.light_pipelines()
     let (corner, thing) = (corner_slot(), thing_slot())
@@ -717,7 +718,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite() && l.clear.is_finite() && l.way.is_finite() && l.cone.is_finite() && l.soft.is_finite() && l.beam.is_finite()) { p.says("Lamp number $i of the picture has a place, reach, brightness, `clear`, way, cone, soft or beam that is infinite or none at all (NaN). Something was divided by 0.") }
     }
     choose_light<G, O>(mut p, others, picture.painted_light)
-    let (lit_by, lamp_count, all_lights, light_order) = ranked_lights(picture, p.shines, others.lights(), p.ease.lamps, p.want_inspect)
+    let (lit_by, lamp_count, all_lights, light_order) = ranked_lights<G>(picture, p.shines, others.lights(), p.ease.lamps, p.want_inspect)
     p.lamp_count = lamp_count
     let lamps = floats_of(lit_by, picture.camera.at)
     let inner = p.ease.size(width, height)
@@ -740,7 +741,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     let _ = put(mut frame, wet_floats(picture, if mirrors { 1.0 } else { 0.0 }))
     let _ = put(mut frame, p.laid_floats(picture.pictured))
     let shafts = false
-    for l in lit_by { if l.spot.beam > 0.0 { shafts = true ; break } }
+    if G.cones() { for l in lit_by { if l.spot.beam > 0.0 { shafts = true ; break } } }
     let sunlight = has_beams(picture)
     let beams = shafts || sunlight
     p.fit_beams(beams)
@@ -771,7 +772,8 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     } else {
         for _ in 0..12 { frame.push_u32_le(0) }
     }
-    put_cones(mut frame, lit_by)
+    // Later rows and the copies for monitors have the same offsets in every game.
+    if G.cones() { put_cones(mut frame, lit_by) } else { for _ in 0..128 { frame.push_u32_le(0) } }
     p.wants_pictured(picture.pictured)
     if picture.pictured { for t in picture.things { if look_of(t) == t.stuff.code() { p.needs(t.stuff) } } }
 
@@ -901,7 +903,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         p.out.end_pass()
     }
 
-    p.lamp_passes(others, lit_by, slots, casters, picture.camera.at)
+    lamp_passes<G, O>(mut p, others, lit_by, slots, casters, picture.camera.at)
 
     let black: Option<[f32; 4]> = .Some([0.0, 0.0, 0.0, 1.0])
     if p.seen is .Some(o) {
@@ -1173,12 +1175,7 @@ struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32, casts: bool
 struct LampCount { cap: u64 = 0, total: u64 = 0, kept: u64 = 0, priority: u64 = 0, priority_kept: u64 = 0 }
 fn LampCount.left_out(c: LampCount) -> u64 { c.total - c.kept }
 fn LampCount.priority_left_out(c: LampCount) -> u64 { c.priority - c.priority_kept }
-/// The lamps that count most for what the camera sees, eight numbers each: place and reach, light and size. What glows is a
-/// lamp too, whether the game says so or not.
-fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> { lamps_of(p, shines, [], most) }
-/// `more`: the lights of others.
-fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<f32> { floats_of(lights_of(p, shines, more, most), p.camera.at) }
-priv fn floats_of(lamps: [Light], eye: kit.Vec3) -> Vec<f32> {
+fn floats_of(lamps: [Light], eye: kit.Vec3) -> Vec<f32> {
     let out: Vec<f32> = []
     for l in lamps {
         let at = l.at.minus(eye)
@@ -1186,18 +1183,12 @@ priv fn floats_of(lamps: [Light], eye: kit.Vec3) -> Vec<f32> {
     }
     out
 }
-fn lights_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<Light> { counted_lights(p, shines, more, most).0 }
-/// The same, and how many there were.
-fn counted_lights(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> (Vec<Light>, LampCount) {
-    let (lit_by, count, _, _) = ranked_lights(p, shines, more, most, false)
-    (lit_by, count)
-}
-/// Ranks all explicit, glow, and figure lights identically to `counted_lights`. Only retains the full list and ranked order when `keep_all` is true.
-fn ranked_lights(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, keep_all: bool) -> (Vec<Light>, LampCount, Vec<Light>, Vec<u64>) {
+/// Ranks all explicit, glow, and figure lights together. Only retains the full list and ranked order when `keep_all` is true.
+fn ranked_lights<G: kit.Game>(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64, keep_all: bool) -> (Vec<Light>, LampCount, Vec<Light>, Vec<u64>) {
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 {
         let casts = l.casts && l.clear.is_finite()
-        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP, spot: spot_of(l) })
+        all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0, casts, clear: l.clear, priority: l.priority || casts, source: LIGHT_LAMP, spot: if G.cones() { spot_of(l) } else { Spot {} } })
     } }
     for t in p.things { glowing(t, shines, mut all) }
     for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size, source: l.source }) }
