@@ -11,6 +11,9 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.hsv` and `Color.shifted` change only the hue of a colour, or only how strong it is. `kit.hsv(h, s, v)`, `c.hsv()`, `c.shifted(0.5)`. A turned hue doesn't keep how bright a colour looks.
+- `kit.LookFeel` is how a player wants looking around to feel. `let i = i.felt(g.feel)` once at the top of `step` scales and turns the look; everything else in the game sees the same numbers.
+- `kit.Gradient` keeps colours at places from 0 to 1 and gives the right one for any moment. `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, ..])` then `g.fire.at(age)`. Mixes as `Color.mix` does.
+- `orc open --seed N` begins that world in the browser and comes back to it after a change. Nothing of a save is loaded or kept.
 - `kit.Pool` keeps places for things that come and go, so an old number is known to be old. `kit.pool(16)` then `p.take()` is a place and which life; `p.has(id)` is false after it was given back, also when that place has a new tenant.
 - A pause that really stops the game: `examples/pause.blood`. P opens a menu. The world's own steps stop, and the key that closed the menu throws nothing until it is let go.
 - `orc see --compare` takes `--tile-threshold N`: each 64 by 64 square of the picture has to stay at or under N, as well as the whole picture under `--threshold`. Scattered specks still pass; a missing heart does not.
