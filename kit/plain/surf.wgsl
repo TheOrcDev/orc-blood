@@ -75,7 +75,7 @@ fn swash(s: Spot, there: f32) -> vec4f {
   let world = place.xz + sun.eye.xz;
   let wash = wash_at(world);
   // nothing that stands gets a film of water, only what lies
-  let lies = smoothstep(0.80, 0.92, looks_up(s.at.xy, place));
+  let lies = smoothstep(0.92, 0.97, looks_up(s.at.xy, place));
   let damp = smoothstep(0.0, 0.05 + 0.12 * frame.eye.w, wash.damp - high) * lies;
   if (damp <= 0.0) { return vec4f(0.0, 0.0, 0.0, -1.0); }
   let view = normalize(-place);
@@ -87,17 +87,23 @@ fn swash(s: Spot, there: f32) -> vec4f {
   // under water the sand is hardly darker: beside it lie the shallows, whose ground knows nothing of being wet
   var a = mix(0.38, 0.10, water) * damp;
   var c = vec3f(0.0);
-  let tint = water * 0.22;
+  let tint = water * 0.06;
   c = mix(c, (frame.sea.rgb * 1.6 + vec3f(0.0, 0.05, 0.045)) * day, tint);
   a = mix(a, 1.0, tint);
-  let n = normalize(vec3f(cloudy(vec3f(world * 6.0, frame.more.w)) - 0.5, 9.0, cloudy(vec3f(world * 6.0, frame.more.w + 40.0)) - 0.5));
-  let r = reflect(-view, n);
+  // the same waves, mirror and blur as in the sea beside it, or one would see where the sea ends
+  let slope = slope_at(world, pixel * 0.5) * water;
+  let n = normalize(vec3f(-slope.x, 1.0, -slope.y));
+  var r = reflect(-view, n);
+  r.y = abs(r.y) + 0.01;
   let q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
-  let mirrored = (0.02 + 0.98 * pow(1.0 - saturate(dot(n, view)), 5.0)) * mix(0.45 * damp, 1.0, water);
-  c = mix(c, textureSampleLevel(around, soft_, q * 0.5 + 0.5, mix(2.0, 0.6, water)).rgb, mirrored);
+  let mirrored = (0.02 + 0.98 * pow(1.0 - saturate(dot(n, view)), 5.0)) * mix(0.45 * damp, 1.0 - 0.45 * frame.sea.w, water);
+  let sky = textureSampleLevel(around, soft_, q * 0.5 + 0.5, mix(2.0, clamp(log2(1.0 + pixel * 3.0) * 0.5, 0.0, 2.5), water)).rgb;
+  c = mix(c, sky, mirrored);
   a = mix(a, 1.0, mirrored);
-  let torn = torn_at(world);
-  let rim = 1.0 - smoothstep(0.0, 0.02 + 0.16 * frame.eye.w, film);
+  // near by the foam is made of bubbles, and its rim is not the same everywhere
+  let bubbles = (cloudy(vec3f(world * 75.0, frame.more.w * 0.6)) - 0.5) * 0.35 * (1.0 - saturate(pixel * 90.0));
+  let torn = torn_at(world) + bubbles;
+  let rim = (1.0 - smoothstep(0.0, 0.02 + 0.16 * frame.eye.w, film)) * (0.55 + 0.75 * cloudy(vec3f(world * 1.3, frame.more.w * 0.2)));
   let coming = 1.0 - smoothstep(0.30, 0.80, wash.part);
   let lace = smoothstep(0.50, 0.74, torn + rim * mix(0.12, 0.38, coming) + coming * 0.06);
   let foam = saturate(lace * water * mix(0.55, 0.95, coming) * (1.0 - 0.6 * saturate(pixel * 5.0)) * frame.sea_at.w);
