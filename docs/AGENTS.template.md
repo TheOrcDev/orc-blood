@@ -79,7 +79,7 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 - `engine/` — vendored engine packages (`engine/kit/README.md`) and `engine/docs/` copied by `orc new`, and `engine/art/`, which makes models. **Do not edit `engine/`.**
 - `models/` — with clang: one `NAME.blood` for each model of `orc make`, a figure's movements in it. No part of the game. `orc make` runs them as a program: not in a game that you don't trust.
 - `art/` — without clang: one `NAME.mjs` for each model, which writes `assets/NAME.glb` with `engine/art/sculpt.mjs`; also a safe place to keep downloaded source files for `orc move` separate from generated game assets (for example `art/source/Fox.glb` -> `assets/fox.glb`).
-- `assets/` — files loaded by the game.
+- `assets/` — files loaded by the game. Free models, pictures, sounds and music that people gave for such games, and how to take one safely: https://github.com/TheOrcDev/orc-blood/blob/main/docs/resources.md
 - `talk/` — for people who talk with a real voice: `settings.json` and a card for each person. With your written lines alone, or the pretended voice, a game needs neither. Never a key.
 - `plays/` — deterministic `.play` scripts, and `kept.json`, orc's list of those that passed.
 - `CREDITS.md` — who made the game, and whose each file in `assets/` is; `orc publish` asks for it.
