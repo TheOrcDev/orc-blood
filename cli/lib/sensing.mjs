@@ -166,12 +166,13 @@ export class Session {
     }
     // a small thing counts, too, when the game says that one stands before it
     const counts = (t) => t.points >= KNOWN || (t.points > 0 && !!t.told && (!!t.told.meant || t.told.can.some((c) => c.near)));
-    const named = groups.filter((t) => !t.plain), large = named.filter(counts), light = lightOf(this.reader), fresh = [], faint = [], dim = [];
+    const named = groups.filter((t) => !t.plain), large = named.filter(counts), stands = standsOut(this.reader, pic, lightOf(this.reader), large, nameOf, (name) => this.holesOf(name)), fresh = [], faint = [], dim = [];
     // What is there and large enough may still be too dark, or too like what is behind it. Only what stands out is in sight; of the rest, one may or may not make it out.
-    const now = large.filter((t) => {
-      const stands = t.stands = standsOut(this.reader, pic, light, t, nameOf, (name) => this.holesOf(name)), enough = Math.min(ENOUGH, t.points * 0.6);
-      if (stands === null || stands >= enough) return true;
-      (stands >= enough * 0.6 ? faint : dim).push(t);
+    const now = large.filter((t, i) => {
+      const enough = Math.min(ENOUGH, t.points * 0.6);
+      t.stands = stands[i];
+      if (t.stands === null || t.stands >= enough) return true;
+      (t.stands >= enough * 0.6 ? faint : dim).push(t);
       return false;
     });
     const half = deg(Math.atan(Math.tan(camera.lens * Math.PI / 360) * 16 / 9)), sees = (at) => Math.abs(bearing(me, at).turn) < half, rest = now.filter((t) => !t.told);

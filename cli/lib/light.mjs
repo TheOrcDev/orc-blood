@@ -116,25 +116,29 @@ function skyAt(light, way, edge) {
 export const APART = 5;
 /** So many points of a thing are looked at, and no more. */
 const LOOKS_AT = 160;
-/** How many points of these things stand out from what is behind them, as far as the commands say it. Null where they don't say what light there is. */
+/** For each of these things, how many of its points stand out from what is behind them, as far as the commands say it. Null where they don't say what light there is. */
 export function standsOut(reader, pic, light, things, nameOf, holesOf) {
-  // who is only a box here has no surface that one could look at
-  if (!light || things.parts.some((one) => one.draw.mesh && !one.draw.body)) return null;
-  const { ks, points } = things, step = Math.max(1, Math.floor(points / LOOKS_AT)), both = [], [x0, y0, x1, y1] = things.box;
-  let n = 0;
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    const p = y * pic.wide + x;
-    if (!ks.has(pic.who[p]) || n++ % step) continue;
-    const a = surfaceAt(reader, pic, p), b = surfaceAt(reader, pic, p, pic.back.near[p], pic.parts[pic.back.part[p]], pic.back.from[p]);
-    if (a) both.push([a, b]);
-  }
-  if (!both.length) return null;
-  const out = (sunny) => { let i = 0, many = 0; for (const [a, b] of both) { const front = shown(light, a, sunny(i++)), back = b ? shown(light, b, sunny(i++)) : skyAt(light, a.place, a.edge); if (Math.hypot(front[0] - back[0], front[1] - back[1], front[2] - back[2]) >= APART) many += 1; } return many / both.length * points; };
-  // where it is plain in the sun and in the shade, nobody has to know which of them it is
-  const least = Math.min(out(() => 1), out(() => 0));
-  if (least >= 2 * ENOUGH) return least;
-  const lit = sunAt(reader, light, both.flat().filter(Boolean), nameOf, holesOf);
-  return out((i) => lit[i] ?? 0);
+  const asked = things.map((t) => {
+    // who is only a box here has no surface that one could look at
+    if (!light || t.parts.some((one) => one.draw.mesh && !one.draw.body)) return null;
+    const { ks, points } = t, step = Math.max(1, Math.floor(points / LOOKS_AT)), both = [], [x0, y0, x1, y1] = t.box;
+    let n = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const p = y * pic.wide + x;
+      if (!ks.has(pic.who[p]) || n++ % step) continue;
+      const a = surfaceAt(reader, pic, p), b = surfaceAt(reader, pic, p, pic.back.near[p], pic.parts[pic.back.part[p]], pic.back.from[p]);
+      if (a) both.push([a, b]);
+    }
+    if (!both.length) return null;
+    const count = (sunny) => { let i = 0, many = 0; for (const [a, b] of both) { const front = shown(light, a, sunny(i++)), back = b ? shown(light, b, sunny(i++)) : skyAt(light, a.place, a.edge); if (Math.hypot(front[0] - back[0], front[1] - back[1], front[2] - back[2]) >= APART) many += 1; } return many / both.length * points; };
+    // where it is plain in the sun and in the shade, nobody has to know which of them it is
+    const least = Math.min(count(() => 1), count(() => 0));
+    return { count, least, sure: least >= 2 * ENOUGH, points: both.flat().filter(Boolean) };
+  });
+  const open = asked.filter((x) => x && !x.sure), lit = open.length ? sunAt(reader, light, open.flatMap((x) => x.points), nameOf, holesOf) : [];
+  let from = 0;
+  for (const x of open) { const at = from; from += x.points.length; x.least = x.count((i) => lit[at + i] ?? 0); }
+  return asked.map((x) => x && x.least);
 }
 /** So many points of the picture of names have to stand out for a thing to be made out: 640 on a screen of 1280 x 720. */
 export const ENOUGH = 40;
@@ -153,7 +157,7 @@ export function against(reader, pic, light, ks, sunny = 1, sun = null) {
 }
 
 // The sun's shade is worked out as the card does it, from what the game draws into the sun's maps, but only round the points that are asked for.
-const AWAY = 4000, SHADE = 192, SOFT = [[0, 0], [1, 0.4], [-0.4, 1], [-1, -0.4], [0.4, -1]];
+const AWAY = 4000, MOST = 768, SOFT = [[0, 0], [1, 0.4], [-0.4, 1], [-1, -0.4], [0.4, -1]];
 /** The ball a placed shape fits in, from the eye: its middle and how far it reaches. */
 function ballOf(reader, { rows: r, draw }) {
   const key = `${draw.corners} ${draw.from} ${draw.count} ${draw.base}`, kept = reader.balls.get(draw.indices) ?? new Map();
@@ -180,7 +184,8 @@ export function sunAt(reader, light, points, nameOf, holesOf) {
     if (!cast) { for (const i of mine) out[i] = null; continue; }
     const at = mine.map((i) => { const { place, n } = points[i], lift = map.texel * (0.8 + 2 * (1 - clamp(dot(n, to)))); return place.map((q, a) => q + n[a] * lift); }), x = at.map((q) => dot(q, right)), y = at.map((q) => dot(q, up));
     const mid = [(Math.min(...x) + Math.max(...x)) / 2, (Math.min(...y) + Math.max(...y)) / 2], half = Math.max(Math.max(...x) - mid[0], Math.max(...y) - mid[1], 0.5) + 0.3, eye = [0, 1, 2].map((a) => right[a] * mid[0] + up[a] * mid[1] + to[a] * AWAY);
-    const v = { ahead: to.map((q) => -q), right: right.map((q) => -q), up, fx: SHADE / 2 / half * AWAY, near: 1, wide: SHADE, high: SHADE }, near = new Float64Array(SHADE * SHADE);
+    // as fine as the game's own map, and no finer
+    const fine = Math.min(MOST, Math.max(64, Math.ceil(2 * half / map.texel))), v = { ahead: to.map((q) => -q), right: right.map((q) => -q), up, fx: fine / 2 / half * AWAY, near: 1, wide: fine, high: fine }, near = new Float64Array(fine * fine);
     const all = cast.all ??= [...reader.placed(nameOf, cast.draws).map((one) => (one.draw.loose ? { ...one, holes: holesOf(one.name) } : one)), ...posed(reader, nameOf, cast.people).map((p) => ({ rows: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], draw: p.draw, ball: [[0, 1, 2].map((a) => (p.lo[a] + p.hi[a]) / 2), Math.hypot(...[0, 1, 2].map((a) => p.hi[a] - p.lo[a])) / 2] }))].map((one) => ({ one, ball: one.ball ?? ballOf(reader, one) }));
     const low = Math.min(...at.map((q) => dot(q, to)));
     for (const { one, ball: [c, wide] } of all) {
@@ -188,13 +193,13 @@ export function sunAt(reader, light, points, nameOf, holesOf) {
       if (Math.abs(dot(c, right) - mid[0]) > half + wide || Math.abs(dot(c, up) - mid[1]) > half + wide || dot(c, to) + wide < low) continue;
       const r = Array.from(one.rows); for (let a = 0; a < 3; a++) r[a * 4 + 3] -= eye[a]; paint(reader, { ...one, rows: r, sway: null, opens: false }, v, (p, d) => { if (d > near[p]) near[p] = d; });
     }
-    const size = 2 * half / SHADE, soft = Math.max(1, 2.2 * map.texel / size / 1.5);
+    const size = 2 * half / fine, soft = Math.max(1, 2.2 * map.texel / size / 1.5);
     mine.forEach((i, j) => {
       const q = at[j], deep = AWAY - dot(q, to) - 0.6 * map.texel;
       // the picture's right is the other way round, as it looks along the light
-      const px = SHADE / 2 - (x[j] - mid[0]) / size, py = SHADE / 2 - (y[j] - mid[1]) / size;
+      const px = fine / 2 - (x[j] - mid[0]) / size, py = fine / 2 - (y[j] - mid[1]) / size;
       let lit = 0;
-      for (const [a, b] of SOFT) { const u = Math.floor(px + a * soft), w = Math.floor(py + b * soft), d = u >= 0 && w >= 0 && u < SHADE && w < SHADE ? near[w * SHADE + u] : 0; if (!d || 1 / d >= deep - 0.02) lit += 1 / SOFT.length; }
+      for (const [a, b] of SOFT) { const u = Math.floor(px + a * soft), w = Math.floor(py + b * soft), d = u >= 0 && w >= 0 && u < fine && w < fine ? near[w * fine + u] : 0; if (!d || 1 / d >= deep - 0.02) lit += 1 / SOFT.length; }
       out[i] = lit;
     });
   }
