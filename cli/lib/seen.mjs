@@ -372,7 +372,7 @@ function pieces(reader, t) {
  *  legs, on a slope or round a hole, and the nearest one counts. What cuts into its lower half carries it: then the gap is less than nothing. But nothing
  *  stands on an underside, such as that of the thigh over a boot in a leap, nor on what comes from higher up and touches only its upper half, such as
  *  the tail of a coat. A stand that is higher than the hat on it comes from below. */
-const ACROSS = 7, FEET = 64;
+const ACROSS = 7, FEET = 64, APART = 1;
 export function rests(reader, pic, thing, others) {
   const { lo, hi } = measures(reader, thing, [0, 0, 0]), middle = (lo[1] + hi[1]) / 2, points = [], own = [];
   for (let i = 0; i < ACROSS; i++) for (let k = 0; k < ACROSS; k++) points.push([lo[0] + (i + 0.5) / ACROSS * (hi[0] - lo[0]), lo[2] + (k + 0.5) / ACROSS * (hi[2] - lo[2])]);
@@ -439,5 +439,6 @@ export function rests(reader, pic, thing, others) {
     for (const part of thing.parts) heights(reader, part, tops.map(([x, , z]) => [x, z]), (i, y) => { if (!(under[i] <= y)) under[i] = y; });
     for (const [i, [, y]] of tops.entries()) if (under[i] !== undefined && y <= Math.max(under[i] + 0.02, middle) && !(best?.gap <= under[i] - y)) best = { gap: under[i] - y, name: t.name, k: t.k, unsure: t.unsure };
   }
-  return best;
+  // a floor of a whole cave is asked at places so far apart that what carries it may lie between them
+  return best && { ...best, unsure: !!best.unsure || best.gap > 0.1 && Math.max(hi[0] - lo[0], hi[2] - lo[2]) > ACROSS * APART };
 }

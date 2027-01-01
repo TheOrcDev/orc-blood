@@ -276,6 +276,9 @@ test('what stands in, round, on legs or on a slope of something has it under it,
   const floor = thing('floor', part([-9, -1, -9], [9, 0, 9])), box = thing('box', part([0, 2, 0], [1, 3, 1]));
   assert.deepEqual(gap(box, floor), [2, 'floor']);
   assert.equal(gap(box), null);
+  // a floor as wide as a cave, which a single stone carries between the places where one asks: not sure. What is narrow or lies on something is
+  const wide = (y) => thing('cave', part([-8, y, -8], [8, y + 1, 8])), sure = (one, ...others) => !rests(reader, null, one, others).unsure;
+  assert.deepEqual([sure(wide(2), floor), sure(wide(0), floor), sure(box, floor)], [false, true, true]);
   // set a quarter into its plinth, and nearly half
   assert.deepEqual(gap(box, floor, thing('plinth', part([-1, 0, -1], [2, 2.25, 2]))), [-0.25, 'plinth']);
   assert.deepEqual(gap(box, floor, thing('plinth', part([-1, 0, -1], [2, 2.45, 2]))), [-0.45, 'plinth']);
