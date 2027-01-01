@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Slider` is a value from 0 to 1 in whole steps, for an options screen. Keys use `move_by`, the mouse uses `drag` with the box of the bar, and `share` is what `p.words.bar` draws. The same value again is false, so a click sound does not rattle.
+- `orc open --seed N` begins that world in the browser and comes back to it after a change. Nothing of a save is loaded or kept.
 - `kit.Pool` keeps places for things that come and go, so an old number is known to be old. `kit.pool(16)` then `p.take()` is a place and which life; `p.has(id)` is false after it was given back, also when that place has a new tenant.
 - A pause that really stops the game: `examples/pause.blood`. P opens a menu. The world's own steps stop, and the key that closed the menu throws nothing until it is let go.
 - `orc see --compare` takes `--tile-threshold N`: each 64 by 64 square of the picture has to stay at or under N, as well as the whole picture under `--threshold`. Scattered specks still pass; a missing heart does not.
