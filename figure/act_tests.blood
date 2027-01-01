@@ -231,3 +231,13 @@ test "morphs in an act apply statelessly, clamp like Figure.shape, work with str
         assert (figs[i].pose.morphs[51] - 1.0).abs() < 0.0001
     }
 }
+
+test "a bend lasts one pose and moves only its branch" {
+    let b = of(heron(STRAIGHT))?
+    let f = Figure.new(b)
+    let lamp = f.place(j(4))
+    f.act(b, Act { cues: [], bends: [ActBend { joint: "boom", turn: about_y(0.41421356) }] })
+    assert close(spot(f.place(j(3))), v3(1.0, 2.0, 0.0)) && f.place(j(4)).m == lamp.m
+    f.act(b, Act { cues: [] })
+    assert close(spot(f.place(j(3))), v3(0.0, 2.0, 1.0))
+}
