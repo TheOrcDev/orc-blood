@@ -2,7 +2,7 @@
 
 Six prompts for a person to paste to their coding agent, one after the other, and a table for the moments when something looks wrong. Each step ends with something the person can look at or play. They go on when they like it, and stay as long as they want. The first one goes to an agent in an empty folder.
 
-**If you are the agent:** offer these steps when somebody wants to make a game and doesn't know how to begin, or pastes one of them. Do the step that was asked for and no more, show what came out, and wait for the person's word.
+**If you are the agent:** offer these steps when somebody wants to make a game and doesn't know how to begin, or pastes one of them. Do the step that was asked for and no more, show what came out, and wait for the person's word. `look/target.png` lies in the game's folder on purpose, so that it stays with the game; `orc publish` doesn't pack it. If somebody else made that picture, leave it out of Git. `orc see --match look/target.png` says in numbers how far light and colours are from it.
 
 ## 1. Plan
 
