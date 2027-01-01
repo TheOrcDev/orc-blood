@@ -141,9 +141,10 @@ export class StreamError extends Error {
 const bad = (what, fix) => { throw new StreamError(what, fix); };
 
 export class Host {
-  /** `canvas` may be missing: then everything is made and nothing shown. `onProblem({ kind, text, line?, near? })`. */
-  constructor(device, canvas, onProblem = () => {}) {
+  /** `canvas` may be missing: then everything is made and nothing shown. `onProblem({ kind, text, line?, near? })`. `older`: older.js, where only WebGPU's compatibility mode is to be had. */
+  constructor(device, canvas, onProblem = () => {}, older = null) {
     this.device = device;
+    this.older = older;
     this.onProblem = onProblem;
     this.screenFormat = navigator.gpu.getPreferredCanvasFormat();
     this.context = canvas?.getContext('webgpu');
@@ -251,6 +252,7 @@ export class Host {
     return o.texture.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1, baseMipLevel: mip, mipLevelCount: 1 });
   }
   shader(id, code) {
+    if (this.older) code = this.older.olderShader(code);
     const module = this.device.createShaderModule({ code }), gen = this.runId;
     this.put(id, { kind: 'shader', module, code, meanwhile: Number(BESIDE.exec(code)?.[1] ?? 0), stands: standsFor(code) });
     this.looking.push(module.getCompilationInfo().then(({ messages }) => {
@@ -292,7 +294,7 @@ export class Host {
             const maxMips = Math.floor(Math.log2(Math.max(width, height))) + 1;
             if (mips > maxMips) bad(`texture ${id} asks for ${mips} sizes, and ${width} x ${height} can have at most ${maxMips}`, 'A texture has at most floor(log2(max(width, height))) + 1 mip levels.');
             const fmt = this.format(format);
-            const texture = device.createTexture({ size: [width, height, layers], mipLevelCount: mips, format: fmt, usage: usage | GPUTextureUsage.COPY_DST });
+            const texture = device.createTexture({ size: [width, height, layers], mipLevelCount: mips, format: fmt, usage: usage | GPUTextureUsage.COPY_DST | (this.pricing ? GPUTextureUsage.TEXTURE_BINDING : 0) });
             // Textures drawn into (GPUTextureUsage.RENDER_ATTACHMENT = 0x10: depth, shadows, glow, reflections) count in screenBytes.
             this.put(id, { kind: 'texture', texture, own: true, screen: !!(usage & 0x10), view: texture.createView({ dimension: layers > 1 ? '2d-array' : '2d' }), bytes: mipBytes(width, height, layers, mips, fmt) });
             break;
@@ -312,7 +314,7 @@ export class Host {
                 : k < 6 ? { texture: { sampleType: k & 1 ? 'depth' : 'float', viewDimension: k > 3 ? '2d-array' : '2d' } }
                 : k < 8 ? { sampler: { type: k === 6 ? 'filtering' : 'comparison' } } : bad(`there is no binding of kind ${k}`)),
             }));
-            this.put(id, { kind: 'layout', layout: device.createBindGroupLayout({ entries }) });
+            this.put(id, { kind: 'layout', layout: device.createBindGroupLayout({ entries: this.older ? entries.map((e) => this.older.olderEntry(e, device.limits)) : entries }) });
             break;
           }
           case 10: {
@@ -408,7 +410,7 @@ export class Host {
     await timer.readBuffer.mapAsync(GPUMapMode.READ, 0, bytes);
     try {
       const stamps = new BigUint64Array(timer.readBuffer.getMappedRange(0, bytes)).slice();
-      return { drawn, ...sumTimestamps(stamps, drawn.passes) };
+      return { drawn, ...sumTimestamps(stamps, drawn.passes), each: Array.from({ length: drawn.passes }, (_, i) => Number(stamps[i * 2 + 1] - stamps[i * 2]) / 1e6) };
     } finally {
       timer.readBuffer.unmap();
     }
