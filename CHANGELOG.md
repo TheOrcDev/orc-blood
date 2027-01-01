@@ -99,6 +99,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc sense --do "go .."` arrives in games whose camera goes round the hero and that don't say where they stand (`me` in `fn senses`): it finds their place by turning once to each side, which is taken back. With a wall at the camera's back that can't be measured, and then it goes by the camera as before and says so when it isn't there.
+- `orc sense --do "go .."` no longer runs past a goal that is near when something holds it up there, and it says when the game went to another state on the way, such as `lost`.
+- `orc sense`: a thing in the air has "nothing under it" also when something touches it from above, such as the thigh or a flying coat over a boot in a leap.
+- `orc sense`: a shape without a name that stands near a thing without touching it, such as a box on the shelf over a chest, is no longer taken for a part of it.
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 - The soft shade in corners costs about half as much on the medium and high level, and looks the same. On a small graphics card that is 1.5 to 2.6 ms less for a picture on medium and 8 to 13 ms less on high.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
