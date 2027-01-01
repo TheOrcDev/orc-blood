@@ -131,3 +131,39 @@ test "one with straight legs crouches with its chest, and its hips stay up, so t
     assert t.sink > 0.04 * r.tall
     assert front > rear + 0.01 * r.tall
 }
+
+/// How steep the neck stands at its steepest in a round, in degrees above level.
+priv fn neck_up(r: Rig, t: Track) -> f32 {
+    let steepest: f32 = -90.0
+    for k in 0..t.moments - 1 {
+        let all = put_together(r, t, k)
+        let goes = all[at_name(r, "head")].p.sub(all[at_name(r, "neck.1")].p)
+        steepest = high(steepest, std.f32.atan2(goes.y, goes.z) / DEGREE)
+    }
+    steepest
+}
+
+test "a trotting cat carries its head low and ahead, and a neck that is low already stays low" {
+    let r = catlike(beast())?
+    let (walk, trot) = (tracked(r, "Walk", .Walk, 0.56)?, tracked(r, "Trot", .Trot, 1.29)?)
+    assert neck_up(r, walk) > 35.0
+    assert (neck_up(r, trot) - 25.0).abs() < 0.5
+    let lines = beast()
+    lines[1].points = [(0.0, 0.265, 0.15), (0.0, 0.272, 0.21), (0.0, 0.262, 0.285)]
+    let low_neck = catlike(lines)?
+    assert neck_up(low_neck, tracked(low_neck, "Trot", .Trot, 1.29)?) < 15.0
+}
+
+test "a trotting cat's paw goes back with the ground already when it lands" {
+    let r = catlike(beast())?
+    let t = tracked(r, "Trot", .Trot, 1.29)?
+    let (w, stride) = (way_like(way_of(.Trot, r.pairs), r.like), t.speed * t.seconds)
+    for l in r.rows {
+        if l.does != .Leg { continue }
+        if paw_of(w, l.pair) is .Some(paw) {
+            let (soon, lands) = (paw_step(paw, l, 0.0, 0.99, stride, r.tall), paw_step(paw, l, 0.0, 0.99999, stride, r.tall))
+            // what it still moves over the ground is less than half of what the ground itself goes meanwhile
+            assert (lands.off.z - soon.off.z + 0.00999 * stride).abs() < 0.5 * 0.00999 * stride
+        } else { assert false }
+    }
+}

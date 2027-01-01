@@ -6,8 +6,9 @@ namespace carve
 /// `duty`: the share of a step that the paw stands. `flat`: how long its toes lie on the ground. `mid`: where it is half way through its stance, seen from the joint
 /// that the leg begins at. `track`: how far from the middle it treads, against how it stands at rest. `out`: how far it swings out. `top`: when in its swing it is highest.
 /// `steep`: how steep the bone over the paw stands: 90 is upright, below that its upper end is behind the paw. `toes`: how far they are bent down.
+/// `meets`: how much of the ground's own speed the paw goes back with when it lands. At 0 it would still skim ahead over the ground, at 1 it is set down on the spot.
 @derive(Copy)
-priv struct Paw { duty: f32, flat: f32, mid: f32, track: f32, out: f32, lift: f32, top: f32, steep: [f32; 10], toes: [f32; 10] }
+priv struct Paw { duty: f32, flat: f32, mid: f32, track: f32, out: f32, lift: f32, top: f32, steep: [f32; 10], toes: [f32; 10], meets: f32 = 0.35 }
 /// The shoulder blade: how it is turned, how high it is and how far ahead.
 @derive(Copy)
 priv struct Blade { turns: [f32; 10], up: [f32; 10], ahead: [f32; 10] }
@@ -18,9 +19,11 @@ priv const STILL: (f32, f32) = (0.0, 0.0)
 @derive(Copy)
 priv struct Carriage { rise: f32 = 0.0, bob: (f32, f32) = STILL, tilt: (f32, f32) = STILL, roll: (f32, f32) = STILL, sway: f32 = 0.0, nod: (f32, f32) = STILL }
 /// One gait of one animal, all its numbers in one place. `lag`: how much of a round after the hind paw of its side the front paw comes down. `duty`, `steps`, `bob` and
-/// `arch` as in `Way`. `legs`: what was measured of them; without it they go the plain way, with these times and lengths.
+/// `arch` as in `Way`. `low`: how much lower the whole back is carried than the legs would let it. `head`: how much of the chest's bounce the head goes along with,
+/// the neck takes up the rest. `neck`: no steeper than that it is held above level; a neck that is carved lower stays as it is. `legs`: what was measured
+/// of them; without it they go the plain way, with these times and lengths.
 @derive(Copy)
-priv struct Goes { lag: f32, duty: f32, steps: f32, bob: f32, arch: f32, body: Carriage = Carriage {}, legs: Option<Legs> = .None }
+priv struct Goes { lag: f32, duty: f32, steps: f32, bob: f32, arch: f32, low: f32 = 0.0, head: f32 = 0.0, neck: f32 = 90.0, body: Carriage = Carriage {}, legs: Option<Legs> = .None }
 
 /// The steps are as long as a cat's of its size at that speed, and the back stays far quieter than that of others: a walking cat's hardly bows.
 /// The front paw follows the hind paw of its side sooner than half way to the next one.
@@ -38,17 +41,17 @@ priv const CAT_WALK: Goes = Goes {
         up: [-0.052, -0.013, 0.024, 0.045, 0.050, 0.047, 0.004, -0.022, -0.046, -0.059],
         ahead: [0.130, 0.084, 0.020, -0.021, 0.001, 0.018, -0.009, -0.044, 0.012, 0.087] } }),
 }
-/// Two paws across from each other come down together.
+/// Two paws across from each other come down together. It goes lower than in the walk, and the head is carried ahead, its eyes about level with the back.
 priv const CAT_TROT: Goes = Goes {
-    lag: 0.5, duty: 0.47, steps: 2.868, bob: -0.025, arch: 0.0315,
+    lag: 0.5, duty: 0.47, steps: 2.868, bob: -0.025, arch: 0.0315, low: 0.07, head: 0.8, neck: 25.0,
     body: Carriage { rise: -0.020, bob: (0.030, 0.47), roll: (0.0279, 0.22), sway: 0.005, nod: (-0.0209, 0.53) },
     legs: .Some(Legs {
-        hind: Paw { duty: 0.47, flat: 0.20, mid: -0.030, track: 0.34, out: 0.051, lift: 0.172, top: 0.38,
+        hind: Paw { duty: 0.47, flat: 0.20, mid: -0.030, track: 0.34, out: 0.051, lift: 0.200, top: 0.38,
         steep: [38.8, 50.6, 60.1, 74.3, 96.6, 103.0, 94.4, 63.6, 47.7, 41.8],
-        toes: [0.0, 0.0, 0.0, 0.3, 10.7, 24.2, 25.7, 11.8, 3.9, 0.0] },
+        toes: [0.0, 0.0, 0.0, 0.3, 14.0, 34.0, 38.0, 20.0, 5.0, 0.0], meets: 0.7 },
         front: Paw { duty: 0.46, flat: 0.30, mid: -0.168, track: 0.375, out: 0.061, lift: 0.212, top: 0.38,
         steep: [43.4, 43.7, 53.5, 80.1, 104.8, 135.9, 138.2, 109.7, 77.6, 52.0],
-        toes: [0.0, 0.0, 0.0, 0.0, 8.2, 36.7, 36.3, 24.3, 8.9, 1.3] },
+        toes: [0.0, 0.0, 0.0, 0.0, 8.2, 36.7, 36.3, 24.3, 8.9, 1.3], meets: 0.85 },
         blade: Blade { turns: [-9.3, -8.7, -6.2, 0.9, 11.1, 15.3, 19.4, 18.5, 9.6, -1.8],
         up: [-0.047, 0.033, 0.058, 0.049, 0.004, -0.006, -0.018, -0.053, -0.077, -0.079],
         ahead: [0.052, -0.036, -0.074, -0.021, -0.032, -0.033, -0.002, 0.026, 0.062, 0.078] } }),
@@ -135,7 +138,7 @@ priv fn paw_step(paw: Paw, row: Row, down: f32, t: f32, stride: f32, tall: f32) 
     if a <= paw.duty { return Step { off: at3(aside, tip, from - stride * a), more, toes } }
     let u = (a - paw.duty) / (1.0 - paw.duty)
     let (u2, u3, ground) = (u * u, u * u * u, -stride * (1.0 - paw.duty))
-    let z = (2.0 * u3 - 3.0 * u2 + 1.0) * (from - stride * paw.duty) + (u3 - 2.0 * u2 + u) * 0.55 * ground + (3.0 * u2 - 2.0 * u3) * from + (u3 - u2) * 0.35 * ground
+    let z = (2.0 * u3 - 3.0 * u2 + 1.0) * (from - stride * paw.duty) + (u3 - 2.0 * u2 + u) * 0.55 * ground + (3.0 * u2 - 2.0 * u3) * from + (u3 - u2) * paw.meets * ground
     let up = if u < paw.top { ramp(0.0, paw.top, u) } else { ramp(1.0, paw.top, u) }
     let side = if ball.x < 0.0 { -1.0f32 } else { 1.0f32 }
     Step { off: at3(aside + side * paw.out * tall * (u * TAU * 0.5).sin(), high(if up > 0.0 { paw.lift * tall * std.f32.pow(up, 0.85) } else { 0.0 }, tip), z), more, toes }

@@ -224,9 +224,9 @@ priv fn arms_in(r: Rig) -> Vec<u64> { [l.first for l in r.rows if l.does == .Arm
 priv fn joints_of(r: Row) -> u64 { if r.does == .Back || r.does == .Leg || r.does == .Arm && r.line.len() == 3 { r.line.len() } else { r.line.len() - 1 } }
 
 /// How a gait goes: which part of a round a foot stands, how high it is lifted against `tall`, how the body answers, and how far the arms swing and bend.
-/// `like`: whose legs they are, `reach`: how much further than its legs alone it can step, and `rump`: how much of what the chest goes down the hips go down, too. `steps`: how long they are. `push`: how far the heel is up when the foot leaves. `behind`: how much further behind the body than ahead of it a foot stands.
+/// `like`: whose legs they are, `reach`: how much further than its legs alone it can step, and `rump`: how much of what the chest goes down the hips go down, too. `low`: how much lower still the whole back goes. `steps`: how long they are. `push`: how far the heel is up when the foot leaves. `behind`: how much further behind the body than ahead of it a foot stands.
 @derive(Copy)
-priv struct Way { braced: bool = false, like: Like = .Plain, reach: f32 = 1.0, rump: f32 = 1.0, gait: Gait, duty: f32, lift: f32, sway: f32, bob: f32, arch: f32, lean: f32 = 0.0, swing: f32 = 0.0, crook: f32 = 0.0, tiptoe: f32 = 0.0, steps: f32 = 3.2, push: f32 = 0.55, behind: f32 = 0.0 }
+priv struct Way { braced: bool = false, like: Like = .Plain, reach: f32 = 1.0, rump: f32 = 1.0, low: f32 = 0.0, gait: Gait, duty: f32, lift: f32, sway: f32, bob: f32, arch: f32, lean: f32 = 0.0, swing: f32 = 0.0, crook: f32 = 0.0, tiptoe: f32 = 0.0, steps: f32 = 3.2, push: f32 = 0.55, behind: f32 = 0.0 }
 priv fn way_of(g: Gait, pairs: u64) -> Way {
     match g {
         // walking, the body goes over the leg that stands, as over a stilt: highest in the middle
@@ -443,7 +443,7 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
                     want.push(if r.upright { row.line[0].add(from).add(turn(w.lean, 0.0, 0.0).of(row.line[i].sub(row.line[0]))).sub(at3(from.x * 0.6 * u, 0.0, 0.0)) }
                         else { row.line[i].add(from.lerp(to, u)).add(at3(0.0, (u * TAU * 0.5).sin() * w.arch * h * bow, 0.0)) })
                 }
-                if animal is .Some(g) { want = borne(g.body, want, t, h) }
+                if animal is .Some(g) { want = [p.sub(at3(0.0, w.low * h, 0.0)) for p in borne(g.body, want, t, h)] }
                 for i in 0..n {
                     let u = i.to_f32() / (n - 1).to_f32()
                     let k = if i + 1 < n { i } else { i - 1 }
@@ -465,8 +465,16 @@ priv fn stands(r: Rig, w: Way, t: f32, stride: f32, sink: f32, pace: f32) -> (Ve
             }
             .Neck => {
                 // the head is kept quiet, the neck makes up for it
-                let goal = row.line[n - 2].add(at3(to.x * 0.4, (to.y + sink) * 0.25 - sink * 0.9, 0.0))
+                let level = (to.y + sink) * 0.25 - sink * 0.9
+                if animal is .Some(g) { level = mix(level, hung.p.y - row.line[0].y, g.head) }
+                let goal = row.line[n - 2].add(at3(to.x * 0.4, level, 0.0))
                 let lead_q = if n > 2 { if r.upright { turn(w.lean * 0.4, 0.0, 0.0) } else { aimed(row.line[n - 2].sub(row.line[0]), goal.sub(hung.p)) } } else { Turn {} }
+                // an animal that is carved with its head up lays its neck ahead as it goes
+                if n > 2 && animal is .Some(g) {
+                    let goes = goal.sub(hung.p)
+                    let over = std.f32.atan2(goes.y, goes.z) - g.neck * DEGREE
+                    if over > 0.0 { lead_q = turn(over, 0.0, 0.0).after(lead_q) }
+                }
                 let nod = 0.02 * if w.gait == .Gallop { front.sin() } else { (2.0 * front).sin() }
                 if animal is .Some(g) { nod += nods(g.body, t) }
                 let at = hung.p
@@ -597,6 +605,8 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     }
     if !(worst <= 0.0002 * h) { fail beyond("in $name a leg is ${brief(worst)} m too short at $speed metres a second, however low the body goes: slower, or longer legs") }
     if w.like != .Plain { w = Way { rump: cats_rump(r, w, goes, sink, pace), ..w } }
+    // only now: the legs' own crouch and the length of the steps are found without it
+    if row_of(w.like, w.gait) is .Some(g) { w = Way { low: g.low, ..w } }
     let stays: Vec<Held> = []
     let first: f32 = -1.0
     for l in r.rows { if l.does == .Leg {
