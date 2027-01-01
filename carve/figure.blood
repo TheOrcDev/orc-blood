@@ -616,10 +616,8 @@ pub fn tracked(r: Rig, name: str, gait: Gait, speed: f32, with: Vec<Do> = []) ->
     // the last moment is the first again
     let all: Vec<Vec<Stand>> = []
     let short: Vec<f32> = [0.0 for _ in with]
-    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace) ; let whole = carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps, mut short)?
-        if gait == .Walk && r.upright && r.pairs == 1 { give_way(r, with.view_of(), mut whole) }
-        all.push(whole)
-    }
+    for k in 0..moments + 1 { let (now, _) = stands(r, w, (k % moments).to_f32() / steps, goes, sink, pace) ; all.push(carried(r, name, now, with.view_of(), (k % moments).to_f32() / steps, mut short)?) }
+    if gait == .Walk && r.upright && r.pairs == 1 { give_way(r, with.view_of(), mut all) }
     let free: Vec<Vec<bool>> = [[!with.any { d => d is .Hold(limb, _, _) && limb == l.name } for _ in 0..moments] for l in r.rows]
     hands_trail(r, loose_hands(r, with.view_of()).view_of(), free.view_of(), true, mut all)
     enough(r, name, with.view_of(), short.view_of())?
@@ -655,9 +653,35 @@ priv fn room_given(r: Rig, row: Row, leg: Row, all: [Stand], gives: f32) -> f32 
     let (hip, knee) = (all[leg.first].p, all[leg.first + 1].p)
     limbs_near(elbow, end, hip, knee) - r.bones[leg.first].r - r.bones[row.first].r
 }
-/// Walking, a free arm gives way to the thigh of its side: only in the moments in which forearm or hand would come into it, only as far as it has to, and softly.
-/// It looks at the moment as it is, with whatever the figure turns by itself, so who holds the arms further out keeps them so. An arm that holds something, or is held on to, stays.
-priv fn give_way(r: Rig, with: [Do], mut all: Vec<Stand>) {
+/// How far an arm has to give way at this moment, so that forearm and hand pass a thigh: nothing where it isn't near, and softly where it comes near.
+priv fn needed(r: Rig, row: Row, leg: Row, all: [Stand]) -> f32 {
+    // the skin may lie a little further out than `thick` says
+    let (is, wants, soft) = (room_given(r, row, leg, all, 0.0), 0.022 * r.tall, 0.010 * r.tall)
+    if is > wants + 6.0 * soft { return 0.0 }
+    let goal = is + soft * std.f32.ln(1.0 + std.f32.exp((wants - is) / soft))
+    let (gives, most) = (0.0f32, 0.8f32)
+    for _ in 0..14u64 { let half = 0.5 * (gives + most) ; if room_given(r, row, leg, all, half) < goal { gives = half } else { most = half } }
+    gives
+}
+/// How long before and after an arm is needed out of the way it begins and ends to go there, as a share of the round.
+priv const AHEAD: f32 = 0.15
+/// The same round, begun earlier and ended later: first the most of all moments around each, and then the mean of that over just as many. So it's nowhere less than it was, and has no jerk.
+priv fn spread(round: [f32]) -> Vec<f32> {
+    let n = round.len()
+    let far = (AHEAD * n.to_f32()).round().to_u64()
+    let most = [{ let m: f32 = 0.0 ; for j in 0..2 * far + 1 { m = high(m, round[(k + n + j - far) % n]) } ; m } for k in 0..n]
+    let all: Vec<f32> = []
+    for k in 0..n {
+        let (sum, heavy): (f32, f32) = (0.0, 0.0)
+        for j in 0..2 * far + 1 { let much = 1.0 + (TAU * 0.5 * (j.to_f32() - far.to_f32()) / (far.to_f32() + 1.0)).cos() ; sum += much * most[(k + n + j - far) % n] ; heavy += much }
+        all.push(sum / heavy)
+    }
+    all
+}
+/// Walking, a free arm gives way to the thigh of its side, only as far as forearm or hand would come into it, and hangs nearly as before the rest of the round. The last moment is the first again.
+/// It looks at each moment as it is, with whatever the figure turns by itself, so who holds the arms further out keeps them so. An arm that holds something, or is held on to, stays.
+priv fn give_way(r: Rig, with: [Do], mut moments: Vec<Vec<Stand>>) {
+    let count = moments.len() - 1
     for row in r.rows {
         if row.does != .Arm { continue }
         let busy = false
@@ -665,19 +689,18 @@ priv fn give_way(r: Rig, with: [Do], mut all: Vec<Stand>) {
         if busy { continue }
         for l in r.rows {
             if l.does != .Leg || l.side * row.side <= 0.0 { continue }
-            let (top, elbow) = (all[row.first].p, all[row.first + 1].p)
-            // the skin may lie a little further out than `thick` says
-            let (is, wants, soft) = (room_given(r, row, l, all.view_of(), 0.0), 0.022 * r.tall, 0.010 * r.tall)
-            if is > wants + 6.0 * soft { continue }
-            let goal = is + soft * std.f32.ln(1.0 + std.f32.exp((wants - is) / soft))
-            let (gives, most) = (0.0f32, 0.8f32)
-            for _ in 0..14u64 { let half = 0.5 * (gives + most) ; if room_given(r, row, l, all.view_of(), half) < goal { gives = half } else { most = half } }
-            let (whole, fore) = given(r, row, all.view_of(), gives)
-            let bends = top.add(whole.of(elbow.sub(top)))
-            for j in 0..all.len() {
-                if !hangs(r, j, row.first) { continue }
-                all[j] = Stand { p: top.add(whole.of(all[j].p.sub(top))), q: whole.after(all[j].q) }
-                if hangs(r, j, row.first + 1) { all[j] = Stand { p: bends.add(fore.of(all[j].p.sub(bends))), q: fore.after(all[j].q) } }
+            let round = spread([needed(r, row, l, moments[k].view_of()) for k in 0..count].view_of())
+            for k in 0..count + 1 {
+                let gives = round[k % count]
+                if gives < 0.00001 { continue }
+                let (whole, fore) = given(r, row, moments[k].view_of(), gives)
+                let top = moments[k][row.first].p
+                let bends = top.add(whole.of(moments[k][row.first + 1].p.sub(top)))
+                for j in 0..r.bones.len() {
+                    if !hangs(r, j, row.first) { continue }
+                    let now = Stand { p: top.add(whole.of(moments[k][j].p.sub(top))), q: whole.after(moments[k][j].q) }
+                    moments[k][j] = if hangs(r, j, row.first + 1) { Stand { p: bends.add(fore.of(now.p.sub(bends))), q: fore.after(now.q) } } else { now }
+                }
             }
         }
     }

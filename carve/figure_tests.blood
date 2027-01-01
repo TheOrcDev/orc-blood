@@ -543,24 +543,36 @@ test "an arm gives way only to a thigh that is near, once, and not when it holds
     let held: Vec<Do> = [.Hold("arm.L", "chest", (0.10, -0.05, 0.30)), .Hold("arm.R", "chest", (-0.05, -0.10, 0.30))]
     let plain: Vec<Do> = []
     let w = way_of(.Walk, 1)
-    for (with, least, most) in [(plain, 1u64, 23u64), (off, 0, 0), (held, 0, 0)] {
-        let moved: u64 = 0
-        for k in 0..24u64 {
-            let t = k.to_f32() / 24.0
-            let before = carried(r, "Walk", stands(r, w, t, 0.75, 0.0, 0.4).0, with.view_of(), t, mut [0.0, 0.0])?
-            let after = before.clone()
-            give_way(r, with.view_of(), mut after)
-            let far: f32 = 0.0
-            for j in 0..before.len() {
-                let goes = after[j].p.distance(before[j].p)
-                far = high(far, goes)
+    for (with, gives) in [(plain, true), (off, false), (held, false)] {
+        let before: Vec<Vec<Stand>> = []
+        for k in 0..25u64 { let t = (k % 24).to_f32() / 24.0 ; before.push(carried(r, "Walk", stands(r, w, t, 0.75, 0.0, 0.4).0, with.view_of(), t, mut [0.0, 0.0])?) }
+        let after = before.clone()
+        give_way(r, with.view_of(), mut after)
+        for k in 0..25u64 {
+            for j in 0..r.names.len() {
+                let goes = after[k][j].p.distance(before[k][j].p)
                 // the elbow hardly leaves its place, and nothing but the arms goes anywhere
                 assert goes < if r.names[j] == "arm.L.hand" || r.names[j] == "arm.R.hand" { 0.10 } else if r.names[j] == "arm.L.lower" || r.names[j] == "arm.R.lower" { 0.02 } else { 0.00001 }
+                // the round closes
+                assert after[24][j].p.distance(after[0][j].p) < 0.00001
             }
-            if far > 0.001 { moved += 1 }
         }
-        assert moved >= least && moved <= most
+        // each arm by itself hangs nearly as it did for a quarter of the round at least
+        for name in ["arm.L.hand", "arm.R.hand"] {
+            let j = index(r, name)
+            let goes: Vec<f32> = [after[k][j].p.distance(before[k][j].p) for k in 0..24u64]
+            let (most, free): (f32, u64) = (0.0, 0)
+            for g in goes { most = high(most, g) }
+            for g in goes { if g < 0.25 * most { free += 1 } }
+            assert if gives { most > 0.02 && free >= 6 } else { most < 0.00001 }
+        }
     }
+}
+test "an arm gives way at least as far as it has to, and goes there without a jerk" {
+    let round: Vec<f32> = [if k < 2 || k == 29 { 0.5 } else { 0.0 } for k in 0..30u64]
+    let wide = spread(round.view_of())
+    assert wide.len() == 30 && wide[15] == 0.0
+    for k in 0..30u64 { assert wide[k] >= round[k] - 0.00001 && wide[k] < 0.50001 && (wide[(k + 1) % 30] - wide[k]).abs() < 0.12 }
 }
 test "which joints are arms is told by its lines, from the upper arm to the hand" {
     let r = whole(person())?
