@@ -19,7 +19,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `kit.focus_within(18.0)` means only what lies at most 18 degrees beside the middle of the view, and `kit.focus_outside()` is for a hero who is seen from outside. Both can be the default of a field, `focus: kit.Focus = kit.focus_within(18.0)`, where the chain `kit.focus().within(..)` doesn't compile. `kit.focus()` stays as it was.
+- `kit.focus_within(13.0)` means only what lies at most 13 degrees beside the middle of the view, and `kit.focus_outside()` is for a hero who is seen from outside. Both can be the default of a field, `focus: kit.Focus = kit.focus_within(13.0)`, where the chain `kit.focus().within(..)` doesn't compile. `kit.focus()` stays as it was.
 - `surf` on `kit.Sea`: waves break in the shallows, run up a beach and leave foam and dark sand: `p.sea = .Some(kit.Sea { level: 0.0, surf: 0.35 })`, in metres above `level`, in a game that says `fn pools() -> bool { true }`. Without `surf` the sea looks as before.
 - `orc crack NAME --as clay|stone|wood|glass` prepares the pieces of any solid model, and `kit.wreck` breaks it where it is struck: a vase, a pane in its frame, a rock, a door along its grain. Cracks show before anything breaks, pieces fall and come to rest, `news` tells what happened for sound and dust, and saves keep all of it. A game that has such things says `fn breaks() -> bool { true }` in its `impl kit.Game` (`engine/kit/README.md`, "Things that break").
 - `fine` on a `kit.Heap` brings chips, splinters and thin panes to rest. Without it nothing changes.

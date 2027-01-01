@@ -25,8 +25,8 @@ pub struct Play {
     level: Vec<kit.Solid>
     door: kit.HingeDoor
     osk: kit.Talk
-    /// What is meant lies no further to the side than a phone held upright shows, in degrees.
-    focus: kit.Focus = kit.focus_within(18.0)
+    /// In degrees. A phone held upright shows 18 to each side, and what is meant may lie 5 further out before it is let go.
+    focus: kit.Focus = kit.focus_within(13.0)
     lifted: bool = false
     has_key: bool = false
     note: str = "There has to be a way down to the wine."
