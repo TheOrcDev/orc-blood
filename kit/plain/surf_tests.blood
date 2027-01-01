@@ -20,7 +20,7 @@ test "waves on a beach are made when a picture first has them, and a sea without
 
 test "every part of the waves finds its place in the sea's shader" {
     let s = surf_sea()
-    for part in ["return swash(s, there); }", "let still = min(", "let deep = still + shore.x;", "var foam = saturate(", "shore.y * 0.42", "body *= 1.0 - 0.35 * shore.z;"] { assert s.contains(part) && !SEA_WGSL.contains(part) }
+    for part in ["return swash(s, there); }", "let still = min(", "let deep = still + shore.x;", "var foam = saturate(", "shore.y * 0.42", "body *= 1.0 - 0.35 * shore.z;", "froth(world, pixel) * day"] { assert s.contains(part) && !SEA_WGSL.contains(part) }
     assert !s.contains("// surf:") && SEA_WGSL.split("// surf:").len() == 4
     // Safari: nothing is thrown away before the end
     assert !SURF_WGSL.contains("discard") && s.split("discard;").len() == 2

@@ -37,6 +37,16 @@ fn torn_at(world: vec2f) -> f32 {
   return cloudy(vec3f(world * 3.7, t * 0.3)) * 0.55 + cloudy(vec3f(world * 11.0, t * 0.5)) * 0.3 + cloudy(vec3f(world * 29.0, t * 0.8)) * 0.15;
 }
 
+// Foam isn't paint: it is a heap of bubbles, white, lit from the sun's side and grey in its hollows. Fades out where a pixel is larger than a heap.
+fn froth(world: vec2f, pixel: f32) -> vec3f {
+  let t = frame.more.w * 0.4;
+  let to = sun.to_sun.xz * 0.05;
+  let big = cloudy(vec3f(world * 9.0, t)) - cloudy(vec3f((world + to) * 9.0, t));
+  let small = cloudy(vec3f(world * 31.0, t)) - cloudy(vec3f((world + to * 0.35) * 31.0, t));
+  let heaps = big * 0.9 * (1.0 - saturate(pixel * 9.0)) + small * 0.7 * (1.0 - saturate(pixel * 28.0));
+  return vec3f(0.84, 0.90, 0.95) * clamp(1.0 + heaps, 0.55, 1.3);
+}
+
 // In the water: by how much it stands higher, how much foam a breaking wave has here, and how dark its steep front is. A wave gets
 // slower where it is shallow, so the way to the shore counts by the root of the depth: the lines bend with the coast by themselves.
 fn shore_at(world: vec2f, still: f32) -> vec3f {
@@ -98,14 +108,15 @@ fn swash(s: Spot, there: f32) -> vec4f {
   let body = (frame.sea.rgb * 3.35 + vec3f(0.0, 0.05, 0.045)) * day * (0.8 + 0.9 * saturate(slope.x * 2.0 + slope.y));
   c = mix(c, mix(sky, mix(body, sky, mirrored), water), mirrored);
   a = mix(a, 1.0, mirrored);
-  // near by the foam is made of bubbles, and its rim is not the same everywhere
-  let bubbles = (cloudy(vec3f(world * 75.0, frame.more.w * 0.6)) - 0.5) * 0.35 * (1.0 - saturate(pixel * 90.0));
-  let torn = torn_at(world) + bubbles;
+  // the rim is not the same everywhere
+  let torn = torn_at(world);
   let rim = (1.0 - smoothstep(0.0, 0.02 + 0.16 * frame.eye.w, film)) * (0.55 + 0.75 * cloudy(vec3f(world * 1.3, frame.more.w * 0.2)));
   let coming = 1.0 - smoothstep(0.30, 0.80, wash.part);
-  let lace = smoothstep(0.50, 0.74, torn + rim * mix(0.12, 0.38, coming) + coming * 0.06);
+  let thick = torn + rim * mix(0.12, 0.38, coming) + coming * 0.06;
+  // the thick of it, and a thin veil round it
+  let lace = max(smoothstep(0.50, 0.74, thick), 0.35 * smoothstep(0.36, 0.56, thick));
   let foam = saturate(lace * water * mix(0.55, 0.95, coming) * (1.0 - 0.6 * saturate(pixel * 5.0)) * frame.sea_at.w);
-  c = mix(c, vec3f(0.85) * day, foam);
+  if (foam > 0.0) { c = mix(c, froth(world, pixel) * day, foam); }
   a = mix(a, 1.0, foam);
   // laid over with its alpha, and the haze goes only over what is there
   return vec4f(min(in_haze(c / max(a, 1e-4), place), vec3f(20000.0)), a);

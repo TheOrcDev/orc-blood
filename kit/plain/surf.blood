@@ -10,6 +10,7 @@ fn surf_sea() -> str {
         .replace("// surf: in the shallows", "let shore = shore_at(world, still);\n  let deep = still + shore.x;")
         .replace("let foam = saturate(", "var foam = saturate(")
         .replace("// surf: breaking", "foam = max(foam, smoothstep(0.50, 0.76, torn + shore.y * 0.42) * saturate(shore.y * 2.5) * (1.0 - 0.6 * saturate(pixel * 5.0)) * 0.95 * min(frame.sea_at.w, 1.0));\n  body *= 1.0 - 0.35 * shore.z;")
+        .replace("c = mix(c, vec3f(0.85) * day, foam);", "if (foam > 0.0) { c = mix(c, froth(world, pixel) * day, foam); }")
 }
 /// How high they run, metres. 0 for none.
 fn surf_of(sea: Option<kit.Sea>) -> f32 { if sea is .Some(s) { s.surf.clamp(0.0, 3.0) } else { 0.0 } }

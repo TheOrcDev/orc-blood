@@ -3169,6 +3169,14 @@ fn torn_at(world: vec2f) -> f32 {
 let t = frame.more.w;
 return cloudy(vec3f(world * 3.7, t * 0.3)) * 0.55 + cloudy(vec3f(world * 11.0, t * 0.5)) * 0.3 + cloudy(vec3f(world * 29.0, t * 0.8)) * 0.15;
 }
+fn froth(world: vec2f, pixel: f32) -> vec3f {
+let t = frame.more.w * 0.4;
+let to = sun.to_sun.xz * 0.05;
+let big = cloudy(vec3f(world * 9.0, t)) - cloudy(vec3f((world + to) * 9.0, t));
+let small = cloudy(vec3f(world * 31.0, t)) - cloudy(vec3f((world + to * 0.35) * 31.0, t));
+let heaps = big * 0.9 * (1.0 - saturate(pixel * 9.0)) + small * 0.7 * (1.0 - saturate(pixel * 28.0));
+return vec3f(0.84, 0.90, 0.95) * clamp(1.0 + heaps, 0.55, 1.3);
+}
 fn shore_at(world: vec2f, still: f32) -> vec3f {
 let surf = frame.eye.w;
 if (still > surf * 5.0) { return vec3f(0.0); }
@@ -3217,13 +3225,13 @@ let sky = textureSampleLevel(around, soft_, q * 0.5 + 0.5, mix(2.0, clamp(log2(1
 let body = (frame.sea.rgb * 3.35 + vec3f(0.0, 0.05, 0.045)) * day * (0.8 + 0.9 * saturate(slope.x * 2.0 + slope.y));
 c = mix(c, mix(sky, mix(body, sky, mirrored), water), mirrored);
 a = mix(a, 1.0, mirrored);
-let bubbles = (cloudy(vec3f(world * 75.0, frame.more.w * 0.6)) - 0.5) * 0.35 * (1.0 - saturate(pixel * 90.0));
-let torn = torn_at(world) + bubbles;
+let torn = torn_at(world);
 let rim = (1.0 - smoothstep(0.0, 0.02 + 0.16 * frame.eye.w, film)) * (0.55 + 0.75 * cloudy(vec3f(world * 1.3, frame.more.w * 0.2)));
 let coming = 1.0 - smoothstep(0.30, 0.80, wash.part);
-let lace = smoothstep(0.50, 0.74, torn + rim * mix(0.12, 0.38, coming) + coming * 0.06);
+let thick = torn + rim * mix(0.12, 0.38, coming) + coming * 0.06;
+let lace = max(smoothstep(0.50, 0.74, thick), 0.35 * smoothstep(0.36, 0.56, thick));
 let foam = saturate(lace * water * mix(0.55, 0.95, coming) * (1.0 - 0.6 * saturate(pixel * 5.0)) * frame.sea_at.w);
-c = mix(c, vec3f(0.85) * day, foam);
+if (foam > 0.0) { c = mix(c, froth(world, pixel) * day, foam); }
 a = mix(a, 1.0, foam);
 return vec4f(min(in_haze(c / max(a, 1e-4), place), vec3f(20000.0)), a);
 }
