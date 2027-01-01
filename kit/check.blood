@@ -184,8 +184,7 @@ priv fn odd_mesh(m: Mesh) -> str {
 
 /// The parts that a game has to ask for (`Game.meshes_change`, `decals`, `monitors`, `filters`) are looked through by themselves, so that a game
 /// without them has nothing of it.
-/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
-pub fn Picture.mend_meshes(mut p: Picture) -> str {
+fn Picture.mend_meshes(mut p: Picture) -> str {
     let why = ""
     for update in p.mesh_updates {
         let odd = odd_mesh(update.mesh)
@@ -197,8 +196,7 @@ pub fn Picture.mend_meshes(mut p: Picture) -> str {
     if !why.is_empty() { p.mesh_updates.retain { u => odd_mesh(u.mesh).is_empty() } }
     why
 }
-/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
-pub fn Picture.mend_screens(mut p: Picture) -> str {
+fn Picture.mend_screens(mut p: Picture) -> str {
     let why = ""
     for i in 0..p.screens.len() {
         if !valid_screen(p.screens[i]) { complain(mut why, "Screen $i needs a valid camera and finite numbers for its place, turn, size, reach and display.") }
@@ -265,8 +263,7 @@ fn Picture.mend_warps(mut p: Picture) -> str {
     p.warps.retain { w => valid_warp(w) && w.radius > 0.0 && w.tall > 0.0 && w.strength > 0.0 }
     why
 }
-/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
-pub fn Picture.mend_decals(mut p: Picture) -> str {
+fn Picture.mend_decals(mut p: Picture) -> str {
     let why = ""
     for i in 0..p.decals.len() {
         if odd_decal(p.decals[i]) {
@@ -276,8 +273,7 @@ pub fn Picture.mend_decals(mut p: Picture) -> str {
     p.decals.retain { d => !odd_decal(d) }
     why
 }
-/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
-pub fn Picture.mend_filter(mut p: Picture) -> str {
+fn Picture.mend_filter(mut p: Picture) -> str {
     let why = ""
     if p.filter is .Some(f) && !(whole(f.vignette) && whole(f.desaturate) && whole(f.tint_mix) && whole(f.night_vision) && whole(f.raindrops)) {
         complain(mut why, "The picture's `filter` has a strength that is infinite or none at all (NaN). Give each a number from 0 to 1. $WHY")
