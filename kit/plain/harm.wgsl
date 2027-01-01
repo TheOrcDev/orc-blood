@@ -27,9 +27,10 @@ fn misty_flat(p: vec2f, z: f32) -> f32 {
   return between(c, f * f * (3.0 - 2.0 * f), z).x;
 }
 // The same with straight lines from cell to cell, which is all that can be seen in what is a few millimetres wide, for a third of the work.
-fn grit(p: vec2f, z: f32) -> f32 { return textureSampleLevel(table, table_look, (p + 0.5) / 256.0 + sheet(z), 0.0).x; }
+// Straight lines keep closer to the middle, by 1.115 on a flat sheet and 1.177 in space. That is given back, or the brightest embers are missing.
+fn grit(p: vec2f, z: f32) -> f32 { return textureSampleLevel(table, table_look, (p + 0.5) / 256.0 + sheet(z), 0.0).x * 1.115 - 0.0575; }
 // Four different chances at once, for what is about the same size.
-fn grit4(p: vec2f, z: f32) -> vec4f { return textureSampleLevel(table, table_look, (p + 0.5) / 256.0 + sheet(z), 0.0); }
+fn grit4(p: vec2f, z: f32) -> vec4f { return textureSampleLevel(table, table_look, (p + 0.5) / 256.0 + sheet(z), 0.0) * 1.115 - 0.0575; }
 fn luck4(cell: vec3f) -> vec4f { return textureSampleLevel(table, table_look, (cell.xy + 0.5) / 256.0 + sheet(cell.z), 0.0); }
 fn misty4(p: vec2f, z: f32) -> vec4f {
   let c = floor(p);
@@ -41,7 +42,7 @@ fn sways(p: vec3f) -> vec3f { return misty4(p.xy + vec2f(0.71, 0.58) * p.z, 61.0
 fn grits(p: vec3f) -> f32 {
   let c = floor(p.z);
   let two = textureSampleLevel(table, table_look, (p.xy + 0.5) / 256.0 + sheet(c), 0.0).xy;
-  return mix(two.x, two.y, p.z - c);
+  return mix(two.x, two.y, p.z - c) * 1.177 - 0.0885;
 }
 fn shards(p: vec3f) -> vec3f {
   let c = floor(p - 0.5);
@@ -61,8 +62,8 @@ fn shards(p: vec3f) -> vec3f {
 // 1 up to `low`, 0 from `high` on. `smoothstep` with its edges the other way round, or both the same, is something else on each card.
 fn falls(low: f32, high: f32, x: f32) -> f32 { return 1.0 - smoothstep(low, max(high, low + 1e-5), x); }
 
-// The same in a straight line, for what is narrower than a pixel.
-fn ramp(low: f32, high: f32, x: f32) -> f32 { return saturate((x - low) / (high - low)); }
+// The same in a straight line, for what is narrower than a pixel. As steep as the other one is, or a crack would be hot in its very middle only.
+fn ramp(low: f32, high: f32, x: f32) -> f32 { return saturate(1.3 * (x - low) / (high - low) - 0.15); }
 
 struct Harm {
   // burnt, embers, wet, frost
@@ -153,17 +154,15 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, many: bool) -> Coal {
 
   // the years: 3 to 15 mm wide, each a slope with a drop at its end
   // one reading sways the years, the lines between the fibres and the long splits, and one frays the years and the cracks across them
-  let sway = misty4(uv * vec2f(66.0, 20.0), 3.0);
+  let sway = misty4(uv * vec2f(70.0, 19.0), 3.0);
   let fray = grit4(uv * vec2f(200.0, 89.0), 9.0);
   let year_at = uv.x / 0.0082 + 5.4 * misty_flat(uv * vec2f(21.0, 2.1), 41.0) + 0.55 * sway.x + 0.22 * fray.x;
   let year = floor(year_at);
   let slope = year_at - year;
-  // two for this year and one for the next
-  let years = four(vec2f(year, 7.0), 29.0);
-  let jump = vec2f(years.x, years.w);
+  let jump = four(vec2f(year * 2.0 + 1.0, 14.0), 29.0).xw;
   // a few years often hold together and break as one
   let mine = floor(year / 3.0 + 0.4 * jump.y);
-  let bunch = luck(vec3f(mine, 17.0, 43.0));
+  let bunch = luck(vec3f(mine * 2.0, 35.0, 43.0));
   // how the rims of the cracks fray
   var tiny = vec3f(0.5);
   if (hairs > 0.0) { tiny = mix(tiny, grit4(uv * vec2f(480.0, 300.0), 18.0).xyz, hairs); }
@@ -184,11 +183,11 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, many: bool) -> Coal {
   }
   // where one bunch of years ends it has come loose from the next, from this crack to that: so there are tiles
   let next = year + 1.0;
-  let other = floor(next / 3.0 + 0.4 * years.z);
-  // no block lies quite as the next one does; the fourth says whether it has come loose
-  let block = luck4(vec3f(mine, first.y, 33.0));
-  let apart = step(0.30, block.w) * select(0.0, 1.0, other != mine);
-  let gape = (0.0004 + 0.0011 * block.y) * coal;
+  let other = floor(next / 3.0 + 0.4 * luck(vec3f(next * 2.0 + 1.0, 14.0, 29.0)));
+  // no block lies quite as the next one does, and each is as hot as it happens to be: the first
+  let block = luck4(vec3f(first.y * 2.0 + 1.0, mine * 2.0, 33.0)).yzx;
+  let apart = step(0.30, luck(vec3f(mine, first.y, 91.0))) * select(0.0, 1.0, other != mine);
+  let gape = (0.0004 + 0.0011 * luck(vec3f(mine, first.y, 93.0))) * coal;
   crack = max(crack, (1.0 - ramp(gape, gape + 0.0003, (1.0 - slope) * 0.0082)) * apart);
   // and long splits with the grain, a hand apart, open here and closed there
   let split = rows(uv.x / 0.046 + 0.9 * misty_flat(uv * vec2f(9.0, 3.0), 51.0) + 0.16 * sway.z, 61.0);
@@ -306,7 +305,7 @@ fn feathers(q: vec2f, seed: f32) -> vec2f {
 }
 
 // `row`: which of the harms. A small card works on ten groups of points side by side while this shader holds at most 96 numbers at once, on
-// eight up to 128, and then fire costs a seventh more; it holds 93. So leave nothing lying about from one part to the next: what the frost
+// eight up to 128, and then fire costs a seventh more; it holds 92. So leave nothing lying about from one part to the next: what the frost
 // reads comes before the fire, what glows before the layers. And what has to wait for a reading before it can read costs the most.
 // `here`: metres in its own axes. `side`: its own normal. `up`: where the world's up is in its axes. `facing`: how much that side looks at
 // the camera. `long`: along which axis its grain runs. `closed`: how closed in the place is already. `bend`: how

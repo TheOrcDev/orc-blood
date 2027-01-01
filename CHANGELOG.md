@@ -85,7 +85,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- What is burnt, wet or frozen costs a small graphics card about half of what it did. For a shield that fills much of the picture at medium: burning 1.8 ms instead of 3.6, charred 1.7 instead of 3.1, wet 1.4 instead of 2.3, frosted 1.0 instead of 1.7. Cracks in charcoal lie a little differently.
+- What is burnt, wet or frozen costs a small graphics card about half of what it did. For a shield that fills much of the picture at medium: burning 1.8 ms instead of 3.6, charred 1.8 instead of 3.1, wet 1.4 instead of 2.3, frosted 1.0 instead of 1.7. Cracks in charcoal lie a little differently.
 - In a game that says `harms` the shaders for harmed things are begun with the first picture, behind the loading screen. They were begun in the game's first second, and on a small graphics card one picture there came late.
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
