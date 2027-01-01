@@ -4,7 +4,7 @@
   "moments": {
     "how": { "express": "She is worried: half of her oldest hive flew off at noon, and an empty box is a sad sight.", "may": ["It was the blue hive.", "She has kept bees for thirty years."], "mood": "Worried, but glad that somebody asks." },
     "one": { "express": "A swarm never goes far at first. It hangs in a tree close by, like a bunch of grapes, and waits a day for its scouts. So she looks up, not out.", "may": ["The old oak is where she would look first.", "A hanging swarm is gentle: it has nothing to defend."], "mood": "Sure of herself." },
-    "two": { "express": "It will rain before evening. The bees know first: they all fly home and none goes out. That leaves her an hour, and an hour is enough.", "may": ["She doesn't open a hive before rain."], "mood": "She listens to the hives while she says it." },
+    "two": { "express": "It will rain before evening. The bees all fly home and none goes out. They do that an hour before rain, and an hour is enough for her.", "may": ["She doesn't open a hive before rain."], "mood": "She listens to the hives while she says it." },
     "bye": { "express": "She wishes the player well and asks them to call her if they hear a tree hum.", "may": [] },
     "talk": { "free": true, "mood": "She has time, but half an ear is with the trees.", "may": [
       "Her name is Maren, she is 58, and the orchard was her grandfather's.",

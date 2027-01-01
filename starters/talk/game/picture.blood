@@ -16,8 +16,8 @@ fn picture(mut p: kit.Picture, g: Play) {
     let near = soft((g.was_near.to_f32() + (g.near.to_f32() - g.was_near.to_f32()) * p.between) / WAY.to_f32())
     let from = GATE.mix(BESIDE, near).plus(kit.vec3(0.0, 1.6, 0.0))
     // in a talk she stands to the right, beside what is said
-    p.camera = kit.camera(from, HER.plus(kit.vec3(0.25 * (1.0 - near), 1.22, 0.0)), 50.0 - 6.0 * near)
-    p.camera.aside = 0.32 * near
+    p.camera = kit.camera(from, HER.plus(kit.vec3(0.25 * (1.0 - near), 1.22, 0.0)), 50.0)
+    p.camera.aside = 0.26 * near
     p.sun = kit.vec3(0.85, 0.5, 0.22)
     p.sun_color = kit.rgb(0xFFDDA6)
     p.sky = kit.rgb(0x7FA6C8)

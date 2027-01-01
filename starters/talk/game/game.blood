@@ -14,9 +14,13 @@ const AGAIN: u32 = 5
 /// Where she stands, and where one stands: at the gate, and beside her in a talk.
 const HER: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.0, z: -2.0 }
 const GATE: kit.Vec3 = kit.Vec3 { x: 0.9, y: 0.0, z: 3.6 }
-const BESIDE: kit.Vec3 = kit.Vec3 { x: 0.55, y: 0.0, z: 0.5 }
+const BESIDE: kit.Vec3 = kit.Vec3 { x: 0.55, y: 0.0, z: 0.95 }
 /// Steps on the way between the two.
 const WAY: u32 = 70
+/// What she does in turn when she says nothing, also while one waits for her answer: a quiet breath, a look over to her hives, her weight on the other leg.
+const QUIET: [str; 3] = ["Idle", "Think", "Sway"]
+/// How long each movement is, in seconds, as `orc model assets/person.glb` tells it.
+fn long(clip: str) -> f32 { if clip == "Talk" { 4.4 } else if clip == "Point" { 5.2 } else if clip == "Ease" { 5.0 } else { 4.0 } }
 
 pub struct Play {
     her: kit.Talk
@@ -38,6 +42,9 @@ pub struct Play {
     line: str = GREETING
     /// How she moves while she says it.
     clip: str = "Talk"
+    /// The movement that she makes now, and how many quiet ones she has made.
+    does: str = "Idle"
+    quiet: u64 = 0
 }
 
 /// What is here and what one can do with it now. The keys, the words on the screen and `orc sense` all go by it.
@@ -76,7 +83,8 @@ impl kit.Game for Play {
     fn figures() -> Vec<str> { ["person.glb"] }
     fn start(seed: u64, detail: u32) -> Self {
         let body = kit.actor("person.glb", 0.0, HER)
-        body.play("Idle")
+        body.fade = 0.45
+        body.play_once("Idle")
         body.step(HER, GATE.minus(HER))
         Play { her: kit.talk("person"), body, seed, detail }
     }
@@ -128,8 +136,12 @@ impl kit.Game for Play {
 
         g.was_near = g.near
         if g.her.is_open() { g.near = std.num.min(g.near + 1, WAY) } else if g.near > 0 { g.near -= 1 }
-        // she turns to whoever comes, looks over to her hives while she thinks, and each answer has a movement of its own
-        g.body.play(if g.her.waiting() { "Think" } else if g.her.is_open() && g.her.speaking() { g.clip.clone() } else { "Idle" })
+        // she turns to whoever comes. Only an answer breaks in on what she does: everything else is played to its end, so that no hand drops
+        let next = if g.her.says().is_some() { g.clip.clone() } else if !g.body.done_once(g.does, long(g.does)) { "" } else if g.her.is_open() && g.her.speaking() { "Talk" } else {
+            g.quiet += 1
+            QUIET[g.quiet % 3].clone()
+        }
+        if next.is_empty() { g.body.play_once(g.does) } else { g.does = next ; g.body.again(g.does) }
         g.body.step(HER, g.place().minus(HER))
     }
     fn told(mut g: Self, text: str) { g.her.told(text) }
