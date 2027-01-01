@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Slider` is a value from 0 to 1 in whole steps, for an options screen. Keys use `move_by`, the mouse uses `drag` with the box of the bar, and `share` is what `p.words.bar` draws. The same value again is false, so a click sound does not rattle.
+- `Words.fit` shortens a name that is too long for its row, with "..." at the end. A short name stays as it is. `p.words.fit(4.0, 40.0, name)`.
 - `Picture.arrow_to` puts a small arrow at the edge of the picture towards a place that isn't in it. Behind the camera it still points the right way. Nothing shows while the place itself is in the picture.
 - `p.debug_ray(shot, most, hit)` and `orc see --debug rays`: a game hands its rays over for looking. A picture shows each as a line, with the place it met and the direction of the surface there. The player never sees any of it.
 - `kit.Damp` comes after a number softly and stops without swinging past. `kit.damp(0.0)` then `d.step(goal, 0.3)`. From rest it has gone nine tenths of the way after that many seconds. A yaw: `d.step(d.value + kit.turn_between(d.value, want), 0.3)`.
@@ -50,6 +51,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Slots` finds a place near the aim, checks both sides of a swap, sends things home and frees places when things leave the game. A saved game keeps each thing's home.
 - `kit.Knocks` sets the loudness, pitch and length of a hit from speed and weight, and keeps a pile of falling things from drowning out other sounds.
 - `Actor.reach_to` places a hand on a joint of another actor. `kit.pair` keeps both on the same step and marks contact once.
+- `Actor.jolt` turns a joint for a hit and lets it ease back. `Picture.sign_on` puts a sign on a moving joint.
 
 ### Mended
 
