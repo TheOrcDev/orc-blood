@@ -109,7 +109,9 @@ pub fn WallRun.step(mut r: WallRun, mut hero: Walker, want: Vec3, solids: [Solid
         // the walker's own step has taken all of its gravity already: most of it comes back, less and less
         let pull = run_number(hero.steer.gravity, 24.0) * STEP
         let up = v.y + pull * (1.0 - run_number(r.falls, 0.25).min(1.0) * (0.4 + 1.2 * r.share()))
-        if r.catches && up < -FALLS_SLOW { up = (up + CATCHES * STEP).min(-FALLS_SLOW) } else { r.catches = false }
+        // once it is slow the run's own falling goes on from there
+        if r.catches && up < -FALLS_SLOW { up = (up + CATCHES * STEP).min(-FALLS_SLOW) }
+        r.catches = r.catches && up < -FALLS_SLOW
         hero.steer.velocity = along.times(if fast < top { (fast + 20.0 * STEP).min(top) } else { fast }).minus(r.off.times(r.to_wall(hero, hit))).plus(UP.times(up))
         return true
     }

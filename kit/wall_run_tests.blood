@@ -92,20 +92,30 @@ test "wall run: a jump at any moment of it is heard, however far the wall was, a
         }
     }
 }
-test "wall run: a fall is caught softly, and a deep one goes past" {
+test "wall run: a fall is caught softly and then falls as any run does, and a deep one goes past" {
     let level = run_level([1.0])
     let (r, hero) = (wall_run(), walker(vec3(0.5, 9.0, -8.0)))
     hero.steer.velocity = vec3(0.0, -25.0, -6.0)
     for _ in 0..20u32 { hero.step(AHEAD, false, false, level) ; assert !r.step(mut hero, AHEAD, level) }
-    let (r, hero) = (wall_run(), walker(vec3(0.5, 9.0, -8.0)))
-    hero.steer.velocity = vec3(0.0, -8.0, -6.0)
-    let was = -8.0f32
-    for _ in 0..20u32 {
-        hero.step(AHEAD, false, false, level)
-        assert r.step(mut hero, AHEAD, level) && (hero.steer.velocity.y - was).abs() < 1.2
-        was = hero.steer.velocity.y
+    let lost: Vec<f32> = []
+    for falls in [0.5f32, 1.1, 8.0] {
+        let (r, hero) = (wall_run(), walker(vec3(0.5, 9.0, -2.0)))
+        hero.steer.velocity = vec3(0.0, -falls, -6.0)
+        let (was, steps, middle, from) = (-falls, 0u32, 0.0f32, hero.at.y)
+        for _ in 0..100u32 {
+            hero.step(AHEAD, false, false, level)
+            if !r.step(mut hero, AHEAD, level) { break }
+            steps += 1
+            assert (hero.steer.velocity.y - was).abs() < 1.2
+            was = hero.steer.velocity.y
+            if steps == 30 { middle = was }
+        }
+        // faster and faster towards the end, however it began
+        assert steps > 60 && middle < -1.5 && was < middle - 2.0
+        lost.push(from - hero.at.y)
     }
-    assert was > -1.6 && was < -0.5
+    // who falls faster loses more, and not much more
+    assert lost[0] < lost[1] && lost[1] < lost[2] && lost[2] < lost[0] + 2.0
 }
 test "wall run: over hills a small hop beside a wall begins none, and a jump does" {
     let flat: Vec<f32> = [0.0 for _ in 0..1681u32]
