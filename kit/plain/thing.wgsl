@@ -423,6 +423,13 @@ fn light_at(p: Point) -> vec4f {
   if (unshaded == 0u) { cloud = cloud_shade(p.place); }
   shade *= cloud;
   let turn = select(dither(p.at.xy) * 6.2831853, -1.0, unshaded == 1u);
+  var opacity = 1.0;
+  var rim = 1.0;
+  let cloak = (p.kind.w >> 10u) & 65535u;
+  if (p.kind.x == SKIN && cloak != 0u) {
+    opacity = f32(cloak) / 65535.0;
+    rim += pow(1.0 - saturate(abs(dot(s.normal, view))), 3.0) * 0.35 * (1.0 - opacity);
+  }
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
@@ -434,7 +441,7 @@ fn light_at(p: Point) -> vec4f {
     let bare = lit(s, even, view, p.place, shade, flat_, turn);
     let flat_on = 0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
     let cover = tint + (1.0 - tint) * flat_on;
-    return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
+    return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover * rim + shine_of_its_own, p.place), vec3f(20000.0)), cover * opacity);
   }
   var c = light_on(s, even, view, p.place, shade, mix(1.0, s.occlusion, 0.35), flat_, turn);
   if (kind == LEAF) {
@@ -443,5 +450,5 @@ fn light_at(p: Point) -> vec4f {
     c += s.albedo * vec3f(1.5, 1.25, 0.35) * sun.sun_light.rgb * (shade * s.occlusion * through / PI);
   }
   // brighter than this the card has no number for
-  return vec4f(min(in_haze(c + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), 1.0);
+  return vec4f(min(in_haze(c * rim + shine_of_its_own, select(p.place, p.place - eye, frame.see.w < 0.0)), vec3f(20000.0)), opacity);
 }
