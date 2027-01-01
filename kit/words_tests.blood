@@ -260,3 +260,9 @@ test "fit measures a font of one's own as wrap does" {
     assert w.fit(size, room, text) == "ab..."
     assert fit_wide(w, size, w.fit(size, room, text)) <= room
 }
+
+test "fit cuts before the first of several spaces" {
+    let w = Words.new()
+    let room = fit_wide(w, 4.0, "Hello  W...")
+    assert w.fit(4.0, room, "Hello  World") == "Hello..."
+}

@@ -281,7 +281,7 @@ pub fn Words.fit(w: Words, size: f32, max_wide: f32, text: str, end: str = "..."
         both.push(end)
         // A whole word can fit even when the space after it cannot.
         if ch == 32u32 {
-            last_space = prefix.clone()
+            last_space = last_letter.clone()
             saw_space = true
         }
         if w.measure_or_guess(size, both) > max_wide { break }
