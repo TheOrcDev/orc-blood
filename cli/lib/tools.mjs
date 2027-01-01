@@ -15,7 +15,7 @@ import { WINDOWS, move, remove, removeFile } from './move.mjs';
 import { mayWrite, stopped, tell } from './say.mjs';
 import { unzip } from './unzip.mjs';
 
-export const BLOOD = '0.0.26';
+export const BLOOD = '0.0.29';
 const LLVM = '35.0', PLAYWRIGHT = '1.66.1', CHROME = '161.0.8219.4';      // LLVM: wasi-sdk's number; it holds LLVM 23.1.6
 const FIREFOX = '162.0.1', WEBKIT = '27.2';      // optional engines matching Playwright 1.66.1's browsers.json (rev 1589, 2413)
 export const systemName = `${process.platform}-${process.arch}`;
@@ -35,9 +35,9 @@ const system = ([bloodHost, bloodSha], [llvmHost, llvmSha], [chromeHost, chromeS
   browser: { url: `https://storage.googleapis.com/chrome-for-testing-public/${CHROME}/${chromeHost}/chrome-headless-shell-${chromeHost}.zip`, sha: chromeSha },
 });
 export const pins = {
-  'linux-x64': system(['linux-x86_64', '48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6'], ['x86_64-linux', '92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72'], ['linux64', '5a72bbd73f9031eaca95a604d8e0c2a88286bf35109f2036928ca28c0152a430']),
-  'win32-x64': system(['windows-x86_64', '99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb'], ['x86_64-windows', '1b7b1a913800d15a033e70ec0d2ea5809023e683e08d0d57fd88c752545935ab'], ['win64', '2a8b03eba5c794105abffad9547d80c92264b30057a6191925bfe45e582234f3']),
-  'darwin-arm64': system(['macos-arm64', 'd057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028'], ['arm64-macos', '257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109'], ['mac-arm64', 'e83e1a940a6cda44cdc72a07c85da0452997723018761cf560de28cb7d3535c7']),
+  'linux-x64': system(['linux-x86_64', '9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083'], ['x86_64-linux', '92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72'], ['linux64', '5a72bbd73f9031eaca95a604d8e0c2a88286bf35109f2036928ca28c0152a430']),
+  'win32-x64': system(['windows-x86_64', 'd171ec135ccffc0ef69a218c25bcb349578775ad614adc26799cbc832d1388bb'], ['x86_64-windows', '1b7b1a913800d15a033e70ec0d2ea5809023e683e08d0d57fd88c752545935ab'], ['win64', '2a8b03eba5c794105abffad9547d80c92264b30057a6191925bfe45e582234f3']),
+  'darwin-arm64': system(['macos-arm64', 'f9d08c66232ecf20ac9b57653e9556fd1f21e956e72cae2ba7cf829e303e7e86'], ['arm64-macos', '257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109'], ['mac-arm64', 'e83e1a940a6cda44cdc72a07c85da0452997723018761cf560de28cb7d3535c7']),
 }[systemName];
 
 // Optional browsers for checking the browser host outside Chrome. Fetched only into ORC_HOME when asked, like Chrome,
@@ -53,7 +53,7 @@ export const enginePins = {
 const exe = (f) => (WINDOWS ? `${f}.exe` : f), size = (elsewhere, windows) => (WINDOWS ? windows : elsewhere);
 const all = (f) => f, inside = (f) => f.slice(f.indexOf('/') + 1) || null;
 export const PARTS = {
-  blood: { name: `Blood ${BLOOD}`, folder: `blood-${BLOOD}`, programs: [WINDOWS ? 'bin/blood.exe' : 'blood'], size: size('144 MB', '128 MB'), wanted: all },
+  blood: { name: `Blood ${BLOOD}`, folder: `blood-${BLOOD}`, programs: [WINDOWS ? 'bin/blood.exe' : 'blood'], size: size('137 MB', '117 MB'), wanted: all },
   // Of wasi-sdk only clang, the linker and their libraries: 560 MB would lie there otherwise.
   llvm: { name: 'clang and wasm-ld for WebAssembly (LLVM 23.1.6)', folder: `llvm-${LLVM}`, programs: [exe('bin/clang'), exe('bin/wasm-ld')], size: size('195 MB', '674 MB'), wanted: (f) => (/^[^/]+\/(bin\/(clang|clang-\d+|lld|wasm-ld|clang\.exe|wasm-ld\.exe|libxml2\.dll)|lib\/lib(LLVM|clang-cpp|edit|xml2)[^/]*\.(so|dylib)[^/]*|VERSION)$/.test(f) ? inside(f) : null) },
   playwright: { name: `Playwright ${PLAYWRIGHT}`, folder: `playwright-core-${PLAYWRIGHT}`, programs: [], needs: ['index.mjs', 'cli.js', 'package.json'], size: '3 MB', wanted: inside },
@@ -260,7 +260,7 @@ export function bloodEnv({ wasm = false } = {}, from = process.env) {
   if (wasm) {
     env.BLOOD_WASM_LD = programOf('llvm', exe('bin/wasm-ld'));
     env.BLOOD_CC = programOf('llvm', exe('bin/clang'));
-    // Blood's SIMD builds for WebAssembly get some 16-bit shifts wrong, 0.0.26 too: github.com/anomalyco/blood/issues/4424.
+    // Blood's SIMD builds for WebAssembly get some 16-bit shifts wrong, 0.0.29 too: github.com/anomalyco/blood/issues/4424.
     // Only here: a build for this computer refuses the option.
     env.BLOOD_CPU = '-mno-simd128';
   }
