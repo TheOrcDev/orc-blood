@@ -8,10 +8,16 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
+- `orc check` has a hint when a picture shows `harm` otherwise than it will have been meant: something that a figure holds has `harm` and the game doesn't say `harms`, or more than 4,095 parts have it. Both are drawn whole, as before, and the game still passes.
+
 ### Mended
 
 - Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.
 - `kit.wreck`: a blow that goes through a loose strip into the board behind it is told where the hammer is. Dust and sound came from the middle of that board, up to half its length away. What breaks stays the same.
+- On the low and the medium level, an old room that came right after a picture in which nothing was old, such as a saved game loaded from a plain menu, looked new for a few pictures and then aged before the player's eyes for about half a second. Now it stands there old from its first picture, softly at first, and gets sharp within about a second. The same where a game changes from one old place to another. That one picture takes longer; while somebody plays, no picture does more than before. This holds where most things are others than in the picture before and the camera has jumped by more than a metre. Without such a jump, as behind the door of a new room or where the menu is seen from the player's place, it ages as it did. A game has to change nothing.
 
 ## 0.13.0 (2027-01-01)
 
