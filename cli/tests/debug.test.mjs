@@ -39,7 +39,8 @@ test('debug.mjs: mode parsing, ground footprint (horizon/up/down), near-plane cl
   // Mode parsing.
   assert.deepEqual(parseDebugModes('lights'), ['lights']);
   assert.deepEqual(parseDebugModes('Solids, LIGHTS, bounds, lights'), ['lights', 'bounds', 'solids']);
-  assert.deepEqual(parseDebugModes('all'), ['lights', 'bounds', 'solids']);
+  assert.deepEqual(parseDebugModes('rays'), ['rays']);
+  assert.deepEqual(parseDebugModes('all'), ['lights', 'bounds', 'solids', 'rays']);
   for (const bad of ['', '   ', 'nope', 'lights,bad']) {
     assert.throws(() => parseDebugModes(bad), (e) => e.name === 'Stopped', JSON.stringify(bad));
   }
@@ -128,6 +129,41 @@ test('debug.mjs: mode parsing, ground footprint (horizon/up/down), near-plane cl
   const summary = formatInspectLine(enriched);
   assert.match(summary, /600 things \(550 in view, showing 512\)/, summary);
   assert.match(summary, /2\/140 lights \(1 shadows, 138 rejected, showing 128\)/, summary);
+
+  // Debug rays: a hit, a miss, and JSON without rays (older games).
+  const horizonForRays = horizonCam;
+  const withRays = enrichInspect({
+    camera: horizonForRays,
+    flags: { wet: false, wetLevel: null, beams: false, reflect: false, sea: false, bloom: 1, pictured: true, haze: 0, mist: 0 },
+    thingCount: 0, actorCount: 0, lampCount: 0, lampCap: 4, solidCount: 0,
+    things: [], actors: [], lamps: [], solids: [], topTriangles: [],
+    rayCount: 3, raysTruncated: false,
+    rays: [
+      { from: [0, 2, -1], to: [0, 2, -5], met: true, normal: [0, 1, 0], which: 1, end: [0, 2, -21] },
+      { from: [2, 2, -1], to: [2, 2, -21], met: false },
+    ],
+  }, 1280, 720);
+  const rayDraw = buildDebugDrawList(withRays, ['rays'], 1280, 720);
+  assert.ok(rayDraw.segments.some((s) => s.color === '#51cf66' && (!s.dash || s.dash.length === 0)), 'hit segment solid green');
+  assert.ok(rayDraw.segments.some((s) => s.color === '#ff4d6d' && s.dash.length > 0), 'miss / remainder dashed red');
+  assert.ok(rayDraw.segments.some((s) => s.color === '#ffffff'), 'hit normal white');
+  assert.ok(rayDraw.markers.some((m) => m.dot && m.color === '#ffffff'), 'hit marker');
+  assert.ok(rayDraw.legend.some((l) => l.text === 'rays (2/3)'), JSON.stringify(rayDraw.legend));
+  assert.ok(rayDraw.legend.some((l) => l.text === 'hits (1)'), JSON.stringify(rayDraw.legend));
+  const rayLine = formatInspectLine(withRays);
+  assert.match(rayLine, /3 rays/, rayLine);
+
+  const withoutRays = enrichInspect({
+    camera: horizonForRays,
+    flags: { wet: false, wetLevel: null, beams: false, reflect: false, sea: false, bloom: 1, pictured: true, haze: 0, mist: 0 },
+    thingCount: 0, actorCount: 0, lampCount: 0, lampCap: 4, solidCount: 0,
+    things: [], actors: [], lamps: [], solids: [], topTriangles: [],
+  }, 1280, 720);
+  const emptyRayDraw = buildDebugDrawList(withoutRays, ['rays'], 1280, 720);
+  assert.equal(emptyRayDraw.segments.length, 0);
+  assert.ok(emptyRayDraw.legend.some((l) => l.text === 'rays (0)'), JSON.stringify(emptyRayDraw.legend));
+  assert.ok(emptyRayDraw.legend.some((l) => l.text === 'hits (0)'), JSON.stringify(emptyRayDraw.legend));
+  assert.doesNotMatch(formatInspectLine(withoutRays), /rays/);
 
   // Validation rejects malformed inspect payloads cleanly with GameError instead of throwing TypeError.
   for (const bad of [

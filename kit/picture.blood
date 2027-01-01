@@ -399,6 +399,8 @@ pub struct Picture {
     pub arrows: Vec<ArrowTo> = []
     /// Optional invisible collision solids to visualize in `orc see --debug solids` and `--inspect`. Ignored in normal rendering.
     pub debug_solids: Vec<Solid> = []
+    /// Optional rays to visualize in `orc see --debug rays` and `--inspect`. Ignored in normal rendering.
+    pub debug_rays: Vec<DebugRay> = []
     pub words: Words
 }
 
@@ -446,6 +448,20 @@ pub fn Picture.decal(mut p: Picture, d: Decal) { p.decals.push(d) }
 pub fn Picture.debug_solid(mut p: Picture, s: Solid) { p.debug_solids.push(s) }
 /// Several invisible collision solids to visualize in `orc see --debug solids` and `--inspect`.
 pub fn Picture.debug_solids(mut p: Picture, list: [Solid]) { for s in list { p.debug_solids.push(s) } }
+
+/// A ray to look at in `orc see --debug rays` and `--inspect`. How far it was to go, and what it met. Ignored in normal rendering.
+@derive(Copy, Eq, Show)
+pub struct DebugRay {
+    pub ray: Ray
+    pub most: f32
+    pub hit: Option<Hit> = .None
+}
+
+/// A ray to look at in `orc see --debug rays` and `--inspect`: how far it was to go, and what it met. Ignored in normal rendering.
+/// `draw` never casts the ray again: one wants to see what the game decided by.
+pub fn Picture.debug_ray(mut p: Picture, ray: Ray, most: f32, hit: Option<Hit> = .None) {
+    p.debug_rays.push(DebugRay { ray, most, hit })
+}
 
 /// Words over a place in the world, on a dark ground that fits, never covering each other:
 /// `p.label(chest.plus(kit.UP), 3.0, kit.rgb(0xE8C87A), "Old Mask")`.
