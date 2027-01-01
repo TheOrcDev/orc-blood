@@ -99,6 +99,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Boat` floats, drives, drifts with the water and slides along rocks and banks. `kit.boat(at, yaw, radius)`, then `raft.step(throttle, steer, water_level, current, rocks)` every step. It gives how hard it ran into something.
 - `kit.ShoulderCamera` is a camera with weight over the shoulder. `kit.shoulder_camera(hero.at, level)`, then `eye.step(..)` like `kit.Follow` and `eye.seen(p.between, p.calm)`. It comes a little late, breathes, and `eye.struck(giant.at, 1.0)` kicks it. Nothing changes for games with `kit.follow`.
 - Empty hands of a two-legged figure come a little after the forearm in a walk, a run and an act, once its model is made again. A hand that holds, is placed or is turned stays as it was. Does your game put a weapon in a hand that `carve` doesn't know of? `.Turn("arm.R.hand", 0.0, 0.0, 0.0)` in `.GoWith` keeps it in line.
+- `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
 
 ### Mended
 

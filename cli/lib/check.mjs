@@ -8,6 +8,7 @@ import { asideState, setAside, unjudged } from './aside.mjs';
 import { checkpointShotName, indexBaselines, parseThreshold, readValidatedPng, samePath, writeSafeOutput } from './compare.mjs';
 import { strays } from './crack.mjs';
 import { uncredited } from './credits.mjs';
+import { nothingHint } from './inview.mjs';
 import { inLine } from './line.mjs';
 import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
@@ -458,6 +459,8 @@ export async function judge(game, quick, onlyTests = false, { anew = false, save
     if (r.verdict === 'void') r.problems[0].what += ', and it is one of those that passed once';
     add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
     for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
+    const bare = nothingHint(p.good[i].name, r.nothing ?? [], (step) => `orc see ${p.good[i].name} --at ${step} --level ${Object.keys(LEVELS)[p.good[i].level]}`);
+    if (bare) hints.push(bare);
   });
   if (!problems.length && seen.spare?.length) {
     const hint = laterHint(game, seen.spare, ran);

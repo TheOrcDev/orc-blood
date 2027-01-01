@@ -1018,8 +1018,12 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
       game.finished(true);
       try {
         // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
-        let drawn = host.run(game.draw(width, height, 1));
-        for (let i = 0; i < 8 && await settle(); i++) drawn = host.run(game.draw(width, height, 1));
+        // only orc see asks whether the picture is bare: a page that is given away doesn't have that file
+        const { onlyBackground } = opts?.bare ? await import('./unseen.js') : {};
+        let bare = false;
+        const paint = () => { const stream = game.draw(width, height, 1); bare = Boolean(onlyBackground?.(stream)); return host.run(stream); };
+        let drawn = paint();
+        for (let i = 0; i < 8 && await settle(); i++) drawn = paint();
         words.show(game.words(), width, height);
         await document.fonts.ready;      // a font comes only once a word uses it
         await words.ready();
@@ -1027,7 +1031,7 @@ function driven({ game, host, words, module, level, ref, letters, card }) {
         const stats = game.drawStats(), mem = host.memory();
         const inspect = wantInspect ? game.inspect() : undefined;
         const memory = { textureBytes: mem.textureBytes, screenBytes: mem.screenBytes, bufferBytes: mem.bufferBytes, wasmBytes: game.memory(), peakWaitingBytes: mem.peakWaitingBytes };
-        return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, ...(wantInspect && { inspect, hasInspect: game.hasInspect() }), files: [...game.files], numbers: game.numbers(), problem: game.problem() };
+        return { ...(game.steps === 0 && { spare: game.spare() }), step: game.steps, camera: game.camera(), drawn: { ...drawn, ...(bare && { bare }), ...(stats?.lights && { lights: stats.lights }), ...(stats?.things && { things: stats.things }), memory, words: words.place.childElementCount, width, height }, ...(wantInspect && { inspect, hasInspect: game.hasInspect() }), files: [...game.files], numbers: game.numbers(), problem: game.problem() };
       } finally {
         game.finished(false);
         if (wantInspect) game.setInspect(false);
