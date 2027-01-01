@@ -36,6 +36,7 @@ struct Guest {
     /// For each material its pictures, by their place in the painter's `sets`.
     sets: Vec<Option<u64>>
     glows: Vec<figure.Glow>
+    glow_parts: Vec<Vec<(u64, [f32; 3])>>
     /// Those that throw a shadow in this picture; they are put in first.
     casting: u32 = 0
     /// One for each actor in the order of this kind in the crew. None means always draw.
@@ -71,6 +72,7 @@ struct HandTarget {
 // Picture attachments hold copies. Identify the passenger before placing it.
 @derive(Eq)
 priv struct Passenger {
+    id: Option<u64>
     file: str
     tall: f32
     at: kit.Vec3
@@ -80,7 +82,7 @@ priv struct Passenger {
 
 priv fn passenger(a: kit.Actor) -> Passenger {
     let s = a.seen(1.0)
-    Passenger { file: s.file.clone(), tall: s.tall, at: s.at, yaw: s.yaw, tint: a.color }
+    Passenger { id: a.reach_id, file: s.file.clone(), tall: s.tall, at: s.at, yaw: s.yaw, tint: a.color }
 }
 
 priv struct Mount {
@@ -136,12 +138,11 @@ priv fn Cast.figure_pipelines(c: Cast, mut p: Painter) {
     let slots: Vec<render.VertexSlot> = [render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }]
     for s in c.crew.skin_slots(SKIN_AT) { slots.push(s.clone()) }
     figure_passes(mut p, slots)
-    let before = p.seen.is_some()
     p.pipeline(FIGURE_PIPELINES + 5, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, blend: 1, cull: 0 })
     // both sides: a mirrored limb has its triangles the other way round
-    p.pipeline(FIGURE_PIPELINES, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
-    p.pipeline(PAINTED_FIGURE, render.Pipeline { shader: FIGURE_SHADERS + 4, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(if before { .GreaterEqual } else { .Greater }), depth_write: !before, cull: 0 })
-    if before { p.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 }) }
+    p.pipeline(FIGURE_PIPELINES, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.GreaterEqual), depth_write: false, cull: 0 })
+    p.pipeline(PAINTED_FIGURE, render.Pipeline { shader: FIGURE_SHADERS + 4, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.GreaterEqual), depth_write: false, cull: 0 })
+    p.pipeline(FIGURE_PIPELINES + 1, render.Pipeline { shader: FIGURE_SHADERS + 1, layouts: [FIGURE_LAYOUT], slots: slots.clone(), targets: p.form_targets(), depth: .Some(.Greater), cull: 0 })
     p.pipeline(FIGURE_PIPELINES + 2, render.Pipeline { shader: FIGURE_SHADERS + 2, layouts: [FIGURE_LAYOUT, p.light.cast_layout()], slots: slots.clone(), depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.pipeline(FIGURE_PIPELINES + 4, render.Pipeline { shader: FIGURE_SHADERS, layouts: [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT], slots: slots.clone(), targets: [.Rgba16Float], depth: .Some(.Greater), cull: 0 })
     p.pipeline(FIGURE_PIPELINES + 3, render.Pipeline { shader: FIGURE_SHADERS + 3, layouts: [FIGURE_LAYOUT, FRAME_LAYOUT], slots, depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
@@ -182,8 +183,8 @@ fn Cast.enters(mut c: Cast, n: u64, move b: figure.Body, asker: u64, mut p: Pain
     for i in 0..b.model.materials.len() { if !has_pictures(b.model, i) && !is_thin(b.model.materials[i].name) { p.brings(kit.Stuff.from_name(b.model.materials[i].name)) } }
     let rest = b.at_rest()
     let pose = figure.Figure.new(b)
-    let glows = b.glows()
-    c.roles[n].guest.push(Guest { body: move b, figure: move pose, low: rest.lo.y, tall: rest.hi.y - rest.lo.y, kind, corners: id, cuts: mask, sets, glows })
+    let (glows, glow_parts) = b.glows_by_material()
+    c.roles[n].guest.push(Guest { body: move b, figure: move pose, low: rest.lo.y, tall: rest.hi.y - rest.lo.y, kind, corners: id, cuts: mask, sets, glows, glow_parts })
 }
 /// All corners in the crew's order: for every node with a mesh all of that mesh's, as they were made, with their material.
 fn corners_of(m: model.Model) -> std.bytes.Bytes { figure_buffers(m).0 }
@@ -356,6 +357,11 @@ priv fn moves_joint(g: Guest, root: str, name: str) -> bool {
     false
 }
 
+priv fn moves_any(g: Guest, root: str, names: [str]) -> bool {
+    for name in names { if moves_joint(g, root, name) { return true } }
+    false
+}
+
 /// Resolve only the joints each arm can move. This also lets two figures
 /// reach for each other's shoulders in either drawing order.
 fn Cast.find_hands(mut c: Cast, picture: kit.Picture, mut p: Painter) {
@@ -377,12 +383,28 @@ fn Cast.find_hands(mut c: Cast, picture: kit.Picture, mut p: Painter) {
         let by = picture.actors[j]
         let wants = by.reach_targets()
         if wants.is_empty() { continue }
-        let .Some(r) = c.role(by.seen(picture.between).file) else { continue }
+        let seen = by.seen(picture.between)
+        let .Some(r) = c.role(seen.file) else { continue }
         if c.roles[r].guest.is_empty() { continue }
+        // Figure.reaching solves local grips last, in order. Trace them back once
+        // to find every joint whose pose fed the one we want.
+        let linked: Vec<str> = []
+        let n = seen.reaches.len()
+        for step in 0..n {
+            let grip = seen.reaches[n - 1 - step]
+            if grip.other.is_some() || grip.much <= 0.0 { continue }
+            let .Some(on) = grip.on else { continue }
+            if moves_joint(c.roles[r].guest[0], grip.root, on) { continue }
+            if moves_joint(c.roles[r].guest[0], grip.root, c.targets[i].joint) || moves_any(c.roles[r].guest[0], grip.root, linked) {
+                linked.push(on.clone())
+            }
+        }
         for (other, name, root, letting_go) in wants {
-            if !moves_joint(c.roles[r].guest[0], root, c.targets[i].joint) { continue }
+            let direct = moves_joint(c.roles[r].guest[0], root, c.targets[i].joint)
+            if !direct && !moves_any(c.roles[r].guest[0], root, linked) { continue }
             if c.targets.view_of().find_index({ t => t.id == other && t.joint == name }) is .Some(k) {
-                c.targets[i].needs_pose.push((k, letting_go))
+                // A loop through a local grip used to draw. Keep the clip as its fallback.
+                c.targets[i].needs_pose.push((k, letting_go || !direct))
             }
         }
     }
@@ -393,8 +415,8 @@ fn Cast.find_hands(mut c: Cast, picture: kit.Picture, mut p: Painter) {
         for i in 0..c.targets.len() {
             if c.targets[i].ready { continue }
             let waits = false
-            for (k, letting_go) in c.targets[i].needs_pose {
-                if !c.targets[k].ready && !(release && letting_go) { waits = true }
+            for (k, can_release) in c.targets[i].needs_pose {
+                if !c.targets[k].ready && !(release && can_release) { waits = true }
             }
             if waits { continue }
             if c.targets[i].owner is .Some(j) {
@@ -406,7 +428,7 @@ fn Cast.find_hands(mut c: Cast, picture: kit.Picture, mut p: Painter) {
             left -= 1
         }
         if before == left {
-            // If one hand just let go, take its clip as the new hand's target.
+            // Use the clip for a hand letting go or a loop through a local grip.
             if !release { release = true ; continue }
             p.says("The figures reach for each other in a loop. Use reach to give one hand a place in the world.")
             return
@@ -658,12 +680,25 @@ priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, mount: Opt
     let middle = place.plus(if mount is .Some((_, turn)) { turn.apply(centre) } else { centre })
     if a.casts { c.standing.push((middle, g.tall * size)) }
     // with `lights: false` it glows all the same, by its looks
-    for w in g.glows {
+    for i in 0..g.glows.len() {
         if !a.lights { break }
+        let w = g.glows[i]
+        let light = kit.vec3(w.light[0], w.light[1], w.light[2])
+        if !a.hidden_parts().is_empty() || !a.part_tints().is_empty() {
+            light = kit.Vec3 {}
+            for (material, rgb) in g.glow_parts[i] {
+                let name = g.body.model.materials[material].name
+                let part = kit.vec3(rgb[0], rgb[1], rgb[2])
+                for (hidden, _) in a.hidden_parts() { if hidden == name { part = kit.Vec3 {} } }
+                for (paint, color) in a.part_tints() { if paint == name { part = part.stretched(color.light()) } }
+                light = light.plus(part)
+            }
+            light = light.times(1.0 / w.area)
+        }
         let at = g.figure.glows_at(w)
         // seen from any side it is about a quarter of its surface
         let gain = w.area * size * size * 0.25 * MADE_TO_SHINE * (1.0 + glow) * a.opacity.clamp(0.0, 1.0)
-        shine(kit.vec3(at.x, at.y, at.z), kit.vec3(w.light[0], w.light[1], w.light[2]).stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
+        shine(kit.vec3(at.x, at.y, at.z), light.stretched(tint).times(gain), w.reach * size * 0.5, mut c.shining)
     }
     let bounds = g.box_now()
     let round = if bounds is .Some(b) { b } else { body_round(middle, g.tall * size) }
@@ -783,19 +818,27 @@ impl Others for Cast {
         o.bind_part(g, part, 5, mut p)
         p.out.draw_indexed(part.count, d.count, part.first_index, 0, d.first)
     }
-    fn inspect_actors(o: Self, actors: [kit.Actor], between: f32, view: View) -> Vec<InspectedActor> {
+    fn inspect_actors(o: Self, picture: kit.Picture, view: View) -> Vec<InspectedActor> {
         let out: Vec<InspectedActor> = []
         let parts = o.crew.parts()
         for r in 0..o.roles.len() {
             if o.roles[r].guest.is_empty() { continue }
             let g = o.roles[r].guest[0]
-            let tris: u64 = 0
-            for part in parts { if part.kind == g.kind { tris += (part.count / 3).to_u64() } }
             for i in 0..g.actors.len() {
+                let tris = g.shown_triangles(parts, i)
                 let (_, orig_idx) = g.actors[i]
-                if orig_idx >= actors.len() { continue }
-                let a = actors[orig_idx]
-                let s = a.seen(between)
+                let (s, casts) = if orig_idx < picture.actors.len() {
+                    let a = picture.actors[orig_idx]
+                    (a.seen(picture.between), a.casts)
+                } else {
+                    let k = orig_idx - picture.actors.len()
+                    let .Some((at, turn)) = o.mounts[k].pose else { continue }
+                    let a = picture.actors_on[k].carried
+                    let carried = a.seen(picture.between)
+                    carried.at = at
+                    carried.yaw = kit.yaw_of(turn.apply(kit.AHEAD))
+                    (carried, a.casts)
+                }
                 let tall = if s.tall > 0.0 { s.tall } else { g.tall }
                 let (lo, hi, is_seen) = if g.boxes[i] is .Some(b) {
                     let (blo, bhi) = block_aabb(b)
@@ -804,12 +847,20 @@ impl Others for Cast {
                     let rad = (tall * 0.3).max(0.25)
                     (kit.vec3(s.at.x - rad, s.at.y, s.at.z - rad), kit.vec3(s.at.x + rad, s.at.y + tall.max(0.5), s.at.z + rad), true)
                 }
-                out.push(InspectedActor { index: orig_idx, file: o.roles[r].file.clone(), at: s.at, tall, yaw: s.yaw, lo, hi, casts: a.casts, triangles: tris, seen: is_seen })
+                out.push(InspectedActor { index: orig_idx, file: o.roles[r].file.clone(), at: s.at, tall, yaw: s.yaw, lo, hi, casts, triangles: tris, seen: is_seen && tris > 0 })
             }
         }
         out.sort_by { (a: InspectedActor, b: InspectedActor) -> std.Ordering => a.index.cmp(b.index) }
         out
     }
+}
+// Count translucent parts once too, even when the actor itself is cloaked.
+priv fn Guest.shown_triangles(g: Guest, parts: [figure.Part], i: u64) -> u64 {
+    let total = 0u64
+    for part in parts {
+        if part.kind == g.kind && g.draws(part, i, false, true) { total += (part.count / 3).to_u64() }
+    }
+    total
 }
 priv fn Guest.glass_part(g: Guest, part: figure.Part) -> bool {
     if part.material is .Some(i) { g.body.model.materials[i].alpha == .Blend } else { false }
@@ -894,7 +945,6 @@ priv const CUT_FIGURES: u32 = 410
 priv const CUT_SHEETS: u32 = 420
 
 priv fn figure_passes(mut p: Painter, slots: Vec<render.VertexSlot>) {
-    let before = p.seen.is_some()
     let posed = figure.POSED_WGSL
     let stiff: fn(str) -> str = { s => s.replace("@vertex fn vs(", "@vertex fn stiff(") }
     let light = "${stiff(THING_WGSL)}$posed$FIGURE_WGSL"
@@ -915,11 +965,10 @@ priv fn figure_passes(mut p: Painter, slots: Vec<render.VertexSlot>) {
         p.shader(shader, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$colour")
         p.shader(shader + 1, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$depth")
         for pass in [0u32, 1, 4, 5] {
-            if pass == 1 && !before { continue }
             let layouts: Vec<u32> = if pass == 1 { if mask { [FIGURE_LAYOUT, SURFACE_LAYOUT] } else { [FIGURE_LAYOUT] } } else { [FIGURE_LAYOUT, p.light.layout(), SURFACE_LAYOUT, SEEN_LAYOUT] }
-            let equal = pass == 0 && before
+            let equal = pass == 0
             p.pipeline(base + pass, render.Pipeline { shader: if pass == 1 { shader + 1 } else { shader }, layouts,
-                slots: if mask { cut.clone() } else { slots.clone() }, targets: [.Rgba16Float], depth: .Some(if equal { .GreaterEqual } else { .Greater }),
+                slots: if mask { cut.clone() } else { slots.clone() }, targets: if pass == 1 { p.form_targets() } else { [.Rgba16Float] }, depth: .Some(if equal { .GreaterEqual } else { .Greater }),
                 depth_write: !equal && pass != 5, blend: if pass == 5 { 1 } else { 0 }, cull: 0 })
         }
     }
@@ -942,10 +991,9 @@ fn Cast.drawn_items(c: Cast) -> Vec<DrawnFigure> {
         if r.guest.is_empty() { continue }
         let g = r.guest[0]
         let (instances, triangles) = (0u32, 0u64)
-        for part in parts {
-            if part.kind != g.kind || part.many == 0 { continue }
-            if part.many > instances { instances = part.many }
-            triangles += (part.count.to_u64() / 3) * part.many.to_u64()
+        for k in 0..g.actors.len() {
+            let shown = g.shown_triangles(parts, k)
+            if shown > 0 { instances += 1 ; triangles += shown }
         }
         for a in c.marches {
             if a.role != i { continue }

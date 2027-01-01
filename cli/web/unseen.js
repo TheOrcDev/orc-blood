@@ -268,7 +268,7 @@ function readOf(counter, passes, layers, pixels) {
 const NORMALS = 58;
 const kindOf = (p) => (p.depth === SUN_MAPS ? 'sun' : p.depth === LAMP_MAPS ? 'lamp' : p.depth === MIRROR_DEPTH ? 'mirror' : p.depth === DEPTH ? 'picture' : 'other');
 /** What each pass is, in the order in which they are timed: the depth before the light has a name of its own. */
-export const kindsOf = (stream) => drawsOf(stream).map((p) => { const kind = kindOf(p); return kind === 'picture' ? (p.target === NORMALS ? 'depth' : 'light') : kind; });
+export const kindsOf = (stream) => drawsOf(stream).map((p) => { const kind = kindOf(p); return kind === 'picture' ? (!p.target || p.target === NORMALS ? 'depth' : 'light') : kind; });
 /** Everything about one frozen picture. */
 export async function unseen(host, stream, { triangles = true, every = 1 } = {}) {
   const passes = drawsOf(stream), counter = new Counter(host), out = [];

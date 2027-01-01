@@ -25,7 +25,8 @@ pub struct Play {
     level: Vec<kit.Solid>
     door: kit.HingeDoor
     osk: kit.Talk
-    focus: kit.Focus
+    /// In degrees. A phone held upright shows 18 to each side, and what is meant may lie 5 further out before it is let go.
+    focus: kit.Focus = kit.focus_within(13.0)
     lifted: bool = false
     has_key: bool = false
     note: str = "There has to be a way down to the wine."
@@ -72,8 +73,7 @@ impl kit.Game for Play {
         ] { level.push(kit.block(at, size)) }
         let hero = kit.walker(kit.vec3(0.0, 0.0, 1.2))
         let eyes = kit.first_person(hero, level)
-        // what is meant lies no further to the side than a phone held upright shows
-        let g = Play { hero, eyes, level, door, osk: kit.talk("osk"), focus: kit.focus().within(kit.degrees(18.0)), seed, detail }
+        let g = Play { hero, eyes, level, door, osk: kit.talk("osk"), seed, detail }
         g.looks()
         g
     }
@@ -155,7 +155,7 @@ impl kit.Game for Play {
         for k in 3..g.level.len() {
             let at = g.level[k]
             let (low, high) = at.bounds()
-            p.add(kit.Thing { shape: .Box, at: at.middle, size: high.minus(low), color: kit.rgb(if k == 3 { 0x6B6259 } else { 0x8C7D6C }), stuff: if k == 3 { .Tile } else { .Stone }, rough: 0.95 })
+            p.add(kit.Thing { shape: .Box, at: at.middle, size: high.minus(low), color: kit.rgb(if k == 3 { 0x6B6259 } else { 0x8C7D6C }), stuff: if k == 3 { .Tile } else { .Brick }, rough: 0.95 })
         }
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 2.7, -1.1), size: kit.vec3(5.4, 0.2, 7.0), color: kit.rgb(0x4C3A2B), stuff: .Wood })
         for k in 0..6u32 { p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, 2.52, 1.7 - k.to_f32() * 1.1), size: kit.vec3(5.2, 0.16, 0.18), color: kit.rgb(0x3E2D20), stuff: .Wood }) }
@@ -185,6 +185,13 @@ impl kit.Game for Play {
         let turned = kit.turn_about(kit.UP, faces)
         p.add(kit.Thing { shape: .Own(0), at: OSK, turn: turned, color: kit.rgb(0x5B4A3A), stuff: .Cloth })
         p.add(kit.Thing { shape: .Ball, at: OSK.plus(turned.apply(kit.vec3(0.0, 1.26, -0.05))), size: kit.vec3(0.21, 0.26, 0.23), color: kit.rgb(0xB98A6C), rough: 0.8 })
+        // his face, turned to where he looks: a nose, two eyes under their brows, a grey beard
+        p.add(kit.Thing { shape: .Ball, at: OSK.plus(turned.apply(kit.vec3(0.0, 1.255, -0.17))), size: kit.vec3(0.035, 0.055, 0.05), turn: turned, color: kit.rgb(0xAD7A5E), rough: 0.8 })
+        for side in [-1.0f32, 1.0] {
+            p.add(kit.Thing { shape: .Ball, at: OSK.plus(turned.apply(kit.vec3(side * 0.042, 1.29, -0.145))), size: kit.vec3(0.026, 0.018, 0.02), turn: turned, color: kit.rgb(0x1B1512), rough: 0.25 })
+            p.add(kit.Thing { shape: .Ball, at: OSK.plus(turned.apply(kit.vec3(side * 0.043, 1.312, -0.145))), size: kit.vec3(0.055, 0.016, 0.03), turn: turned, color: kit.rgb(0x8A8478), rough: 1.0 })
+        }
+        p.add(kit.Thing { shape: .Ball, at: OSK.plus(turned.apply(kit.vec3(0.0, 1.185, -0.095))), size: kit.vec3(0.17, 0.15, 0.13), turn: turned, color: kit.rgb(0x8F897D), stuff: .Cloth, rough: 1.0 })
         p.add(kit.Thing { shape: .Ball, at: OSK.plus(turned.apply(kit.vec3(0.0, 1.37, 0.0))), size: kit.vec3(0.27, 0.15, 0.28), color: kit.rgb(0x32404C), stuff: .Cloth })
 
         if g.state() == .Won { p.words.text(.Middle, 0.0, -6.0, 9.0, WHITE, "The wine is safe.") ; p.words.text(.Middle, 0.0, 6.0, 4.5, WHITE, "R to begin again") ; return }

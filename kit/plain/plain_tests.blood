@@ -68,10 +68,11 @@ test "the second picture of a size makes nothing new" {
 }
 test "boxes stand together, however they were named" {
     let p = ready([])
-    // the last pass with things in it is the one with the light; before it come the shadows
+    // the last pass with things in it is the one with the light; before it come the shadows and the depth
     let all = of(painted(mut p, a_picture(), 640, 360), OP_DRAW_INDEXED)
     let draws = [d.clone() for d in all[all.len() - 2..]]
-    assert all.len() == 4 && all[0] == all[2] && all[1] == all[3]
+    assert all.len() == 6
+    for i in 0..4u64 { assert all[i] == all[i + 2] }
     // indices, how many, first index, first corner, first thing
     assert draws[0] == [36, 2, 0, 0, 0]
     assert draws[1][1] == 1 && draws[1][4] == 2
@@ -104,7 +105,7 @@ test "own shapes come after the built-in ones, and models after them" {
     q.add(kit.Thing { shape: .Model(1), at: kit.Vec3 {} })
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
-    assert draws.len() == 4 && draws[0][0] == 3 && draws[1][0] == 6
+    assert [d[0] for d in draws] == [3, 6, 3, 6, 3, 6]
 }
 test "a game may have hundreds of own shapes, and one with nothing in it isn't drawn" {
     let own: Vec<kit.Mesh> = []
@@ -119,8 +120,8 @@ test "a game may have hundreds of own shapes, and one with nothing in it isn't d
     let q = kit.Picture.new() ; q.camera = from_afar()
     for i in [7u32, 8, 399] { q.add(kit.Thing { shape: .Own(i), at: kit.Vec3 {} }) }
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
-    // two of the three, each in the shadow and in the light
-    assert draws.len() == 4 && draws[0][0] == 3 && draws[1][0] == 6 && draws[2][0] == 3 && draws[3][0] == 6 && p.wrong.is_empty()
+    // two of the three, each in the shadow, in the depth and in the light
+    assert [d[0] for d in draws] == [3, 6, 3, 6, 3, 6] && p.wrong.is_empty()
 }
 /// Two triangles in two parts, the second below a node that moves and stretches it.
 fn a_model() -> model.Model {
@@ -215,8 +216,8 @@ test "a material with a picture is a draw of its own, plain until the picture is
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     p.paint(q, 640, 360)
     let first = read(p.out.bytes())
-    // both parts in the shadow and in the light
-    assert of(first, OP_DRAW_INDEXED).len() == 4
+    // both parts in the shadow, in the depth and in the light
+    assert of(first, OP_DRAW_INDEXED).len() == 6
     p.out.clear()
     assert p.picture(red_pixel(0))
     let made = read(p.out.bytes())
@@ -250,8 +251,9 @@ test "what throws no shadow is drawn only in the light" {
     q.things[1].casts = false
     let p = ready([])
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
-    // one box in the shadow; two boxes and the ball in the light, the box with a shadow first
-    assert draws.len() == 3 && draws[0] == [36, 1, 0, 0, 0] && draws[1] == [36, 2, 0, 0, 0]
+    // one box in the shadow; two boxes and the ball in the depth and in the light, the box with a shadow first
+    assert draws.len() == 5 && draws[0] == [36, 1, 0, 0, 0] && draws[1] == [36, 2, 0, 0, 0]
+    assert draws[3] == draws[1] && draws[4] == draws[2]
 }
 test "smoke comes before sparks, and from far to near" {
     let q = a_picture()
@@ -280,18 +282,49 @@ test "the shadows reach over what is near, in steps" {
     assert reach(kit.Picture.new()) == 16.0
 }
 
-test "above the low level depth comes first, and the light keeps it" {
-    let p = Painter.new(1)
+test "on every level depth comes first, and the light keeps it" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let all = painted(mut p, a_picture(), 640, 360)
+        let passes = of(all, OP_PASS)
+        // depth, then the light, which neither clears nor changes it
+        let depth: fn(Vec<u32>) -> u64 = { w => w.len() - 5 }
+        let form = [w.clone() for w in passes if w[depth(w) + 1] == DEPTH && w[depth(w) + 3] == 1]
+        let light = [w.clone() for w in passes if w[0] == 1 && w[2] == LIGHT]
+        assert form.len() == 1 && light.len() == 1
+        assert light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
+        // the directions of the surfaces are for the corners alone: on low there is no picture of them, and nothing of package lens
+        let made = [w[0] for w in of(all, 4)]
+        assert made.contains(NORMALS) == (level > 0) && made.contains(LENS + 8) == (level > 0)
+        assert if level == 0 { form[0][0] == 0 } else { form[0][0] == 1 && form[0][2] == NORMALS }
+    }
+}
+test "low makes no picture of the screen's size but these four, for it is where a page goes when the card's memory ran out" {
+    let p = Painter.new(0)
     p.prepare([])
-    let all = painted(mut p, a_picture(), 640, 360)
-    let passes = of(all, OP_PASS)
-    // depth and normals, then the light, which neither clears nor changes that depth
-    let form = [w.clone() for w in passes if w[2] == NORMALS]
-    let light = [w.clone() for w in passes if w[2] == LIGHT]
-    assert form.len() == 1 && light.len() == 1
-    let depth: fn(Vec<u32>) -> u64 = { w => w.len() - 5 }
-    assert form[0][depth(form[0]) + 1] == DEPTH && form[0][depth(form[0]) + 3] == 1
-    assert light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
+    let made = [w.clone() for w in of(painted(mut p, a_picture(), 640, 360), 4) if w[6] & render.TARGET != 0]
+    for w in made { assert one_of(w[0], [COLORS, DEPTH, LIGHT, GLOW]) }
+    assert made.len() == 4
+}
+/// Which pipelines draw into the depth before the light. Each pipeline has to paint into as many pictures as its pass has, or the card refuses it.
+fn before_the_light(made: Vec<Command>, all: Vec<Command>) -> Set<u32> {
+    let pictures: Map<u32, u32> = Map.new()
+    for list in [made.clone(), all.clone()] { for c in list { if c.code == 11 { let _ = pictures.insert(c.words[0], c.words[11]) } } }
+    let used = Set.new<u32>()
+    let (many, first) = (0u32, false)
+    for c in all {
+        if c.code == OP_PASS {
+            let n = c.words.len()
+            many = c.words[0]
+            first = n > 5 && c.words[n - 4] == DEPTH && c.words[n - 2] == 1
+        }
+        if c.code == 13 {
+            assert (pictures.get(c.words[0]) ?? 99) == many
+            if first { let _ = used.insert(c.words[0]) }
+        }
+    }
+    used
 }
 
 test "on the high level the light is larger than the screen, and the colours are not" {
@@ -439,8 +472,8 @@ test "glass is drawn last, over the sky, and throws no shadow" {
     let q = kit.Picture.new() ; q.camera = from_afar()
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     let drawn = [c.code for c in painted(mut p, q, 640, 360) if c.code == 17 || c.code == OP_DRAW_INDEXED]
-    // the solid part in the shadow; the mirror's sky in its four sizes; the solid part, the sky, the glass
-    assert drawn[0] == OP_DRAW_INDEXED && drawn[4] == 17 && drawn[5] == OP_DRAW_INDEXED && drawn[6] == 17 && drawn[7] == OP_DRAW_INDEXED
+    // the solid part in the shadow and in the depth, where the glass is not; the mirror's sky in its four sizes; the solid part, the sky, the glass
+    assert [c == OP_DRAW_INDEXED for c in drawn[..9]] == [true, true, false, false, false, false, true, false, true]
 }
 
 /// A model of loose glowing triangles at these places.
@@ -1704,7 +1737,7 @@ test "mesh updates precede shadows and keep the last shape until another change"
     assert of(grown, OP_BUFFER).len() == 2
     assert !p.blows[slot] && p.counts[slot] == 36
     let draws = of(grown, OP_DRAW_INDEXED)
-    assert draws.len() == 2 && draws[0][0] == 36 && draws[1][0] == 36
+    assert [d[0] for d in draws] == [36, 36, 36]
     q.mesh_updates.clear()
     q.update_mesh(0, kit.Mesh.new())
     assert of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED).is_empty()
@@ -2239,4 +2272,32 @@ test "who is carried shows through walls in a colour of their own, and what is h
         let marks = of_id(all, MARKS)
         if !hidden { assert marks.len() == 3 + 16 && std.f32.from_bits(marks[3 + 4 + 2]) == 1.0 && std.f32.from_bits(marks[3 + 8]) == 1.0 }
     }
+}
+
+test "two identical posts with different numbers keep their own hands" {
+    let s = a_stage(1)
+    let a = post(2.0, kit.Vec3 {})
+    let b = a.clone()
+    a.reach_id = .Some(1)
+    b.reach_id = .Some(2)
+    let q = kit.Picture.new()
+    q.actor(a)
+    q.actor_on(a, "hand", b, kit.UP, kit.Turn {})
+    for by in [a.clone(), b.clone()] {
+        q.held(by, "hat", kit.Thing { shape: .Ball, at: kit.Vec3 {}, size: kit.UP })
+    }
+    s.cast.pose(mut q, mut s.p)
+    assert s.p.wrong.is_empty() && q.things.len() == 2
+    assert close_to(q.things[0].at, kit.UP.times(2.0))
+    assert q.things[1].at.y > 3.0
+}
+
+test "warps at the same distance are painted in picture order" {
+    let p = ready([])
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    q.warp(kit.Warp { at: kit.Vec3 {}, kind: .Lens })
+    q.warp(kit.Warp { at: kit.Vec3 {}, kind: .Heat })
+    let data = of_id(painted(mut p, q, 640, 360), PATCHES)
+    assert std.f32.from_bits(data[3 + 7]) == 1.0 && std.f32.from_bits(data[3 + 8 + 7]) == 0.0
 }

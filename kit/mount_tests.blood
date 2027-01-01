@@ -1,0 +1,205 @@
+namespace kit
+
+priv fn test_gun() -> Mount { mount(vec3(1.0, 2.0, 3.0), 0.0, 0.96, -0.35, 0.55) }
+/// A hand that turns by this much in every one of so many steps.
+priv fn held_gun(from: Mount, look_x: f32, look_y: f32, steps: u32) -> Mount {
+    let m = from
+    for _ in 0..steps { m.step(look_x, look_y) }
+    m
+}
+
+test "mount: it turns as the hand does and stops exactly at the ends of its arc" {
+    let m = held_gun(test_gun(), 0.02, 0.01, 10)
+    assert near(m.yaw, -0.2) && near(m.tilt, 0.1)
+    // right and up, as FirstPerson has it
+    assert m.aim_ray(0.0).way.x > 0.0 && m.aim_ray(0.0).way.y > 0.0 && m.aim_ray(0.0).way.z < 0.0
+    let right = held_gun(test_gun(), 0.3, -0.3, 200)
+    assert right.yaw == -0.96 && right.tilt == -0.35
+    let left = held_gun(right, -0.3, 0.3, 200)
+    assert left.yaw == 0.96 && left.tilt == 0.55
+    // what the hand does beyond the end isn't kept: the way back begins at once
+    left.step(0.01, -0.01)
+    assert near(left.yaw, 0.95) && near(left.tilt, 0.54)
+    // limits the wrong way round are the same limits
+    let odd = mount(Vec3 {}, 0.0, 0.5, 0.4, -0.2)
+    assert held_gun(odd, 0.0, 0.3, 100).tilt == 0.4 && held_gun(odd, 0.0, -0.3, 100).tilt == -0.2
+    // a gun whose arc lies wholly above begins inside it
+    assert mount(Vec3 {}, 0.0, 0.5, 0.2, 0.9).tilt == 0.2
+}
+
+test "mount: without an arc it goes all the way round" {
+    for limit in [0.0f32, -1.0, 7.0, std.f32.NAN, std.f32.INFINITY] {
+        let m = mount(Vec3 {}, 0.0, limit, -0.5, 0.5)
+        let turned = 0.0f32
+        for _ in 0..600u32 {
+            let was = m.yaw
+            m.step(0.05, 0.0)
+            turned += turn_between(was, m.yaw)
+            assert m.yaw.abs() <= std.f32.PI
+            // between two steps it never takes the long way
+            assert m.seen_turn(0.5).apply(AHEAD).dot(m.aim_ray(0.0).way) > 0.99
+        }
+        assert (turned + 30.0).abs() < 0.01
+    }
+}
+
+test "mount: a slow gun comes after the hand, equally far however many pictures there are" {
+    let slow = test_gun()
+    slow.yaw_limit = 0.0
+    slow.turn_rate = 1.0
+    // one picture hands its whole way to its first step: 60 pictures a second, and 15
+    let (many, few) = (slow, slow)
+    for k in 0..60u32 {
+        many.step(if k < 20 { 0.02 } else { 0.0 }, 0.0)
+        few.step(if k < 20 && k % 4 == 0 { 0.08 } else { 0.0 }, 0.0)
+        assert many.yaw - many.prev_yaw > -1.001 * STEP && few.yaw - few.prev_yaw > -1.001 * STEP
+    }
+    assert many.yaw < -0.2 && (many.yaw - few.yaw).abs() < 0.06
+    // it has stopped, and doesn't go on for long after a wild hand
+    assert many.yaw == many.prev_yaw
+    let wild = slow
+    wild.step(40.0, 0.0)
+    for _ in 0..20u32 { wild.step(0.0, 0.0) }
+    assert wild.yaw == wild.prev_yaw && wild.yaw > -0.3
+    // at once, when there is no limit
+    slow.turn_rate = 0.0
+    slow.step(1.2, 0.0)
+    assert near(slow.yaw, -1.2)
+}
+
+test "mount: a kick throws the shot up and comes back to exactly nothing" {
+    let m = held_gun(test_gun(), -0.01, 0.0, 10)
+    let before = m.aim_ray(0.0).way
+    m.kick(0.05, 0.02)
+    let after = m.aim_ray(0.0).way
+    assert after.y > before.y + 0.04 && yaw_of(after) > yaw_of(before) + 0.01
+    // the picture goes there within this step and isn't there at once
+    assert near3(m.seen_turn(1.0).apply(AHEAD), after)
+    assert m.seen_turn(0.0).apply(AHEAD).y < 0.001
+    let high = m.recoil_tilt
+    for _ in 0..90u32 {
+        m.step(0.0, 0.0)
+        assert m.recoil_tilt <= high && m.recoil_tilt >= 0.0
+        high = m.recoil_tilt
+    }
+    assert m.recoil_tilt == 0.0 && m.recoil_yaw == 0.0 && m.aim_ray(0.0).way == before
+    // where the player aims has never moved
+    assert near(m.yaw, 0.1) && m.tilt == 0.0
+    // a gun that only ever kicks doesn't look over its own back
+    m.recoil_return = 0.0
+    m.max_tilt = 9.0
+    for _ in 0..900u32 { m.kick(0.3, 0.3) ; m.step(0.0, 0.5) }
+    let c = m.seen_camera(Vec3 {}, 60.0, 1.0)
+    assert c.up.y > 0.0 && c.ahead.y < 1.0 && m.recoil_yaw == 0.5
+}
+
+test "mount: an upper body goes along with its legs and keeps its own aim" {
+    let m = mount(vec3(0.0, 2.6, 0.0), 0.4, 0.0, -0.5, 0.6)
+    for _ in 0..30u32 { m.step(-0.02, 0.005) }
+    let (aim, tilt) = (m.yaw, m.tilt)
+    for k in 1..121u32 {
+        let way = k.to_f32()
+        m.follow_base(vec3(way * 0.05, 2.6, 0.0), 0.4 + way * 0.03)
+        m.step(0.0, 0.0)
+        assert m.yaw == aim && m.tilt == tilt
+        assert near(turn_between(m.world_yaw(), 0.4 + way * 0.03 + aim), 0.0)
+        // half a step: half the way, half the turn
+        assert near(m.seen_at(0.5).x, (way - 0.5) * 0.05)
+        let seen = yaw_of(m.seen_turn(0.5).apply(AHEAD))
+        assert (turn_between(seen, m.world_yaw()) - 0.015).abs() < 0.0005
+    }
+    // a game that no longer calls it, or puts the body elsewhere itself: nothing trembles between two places
+    m.step(0.0, 0.0)
+    assert m.seen_at(0.0) == m.seen_at(1.0) && m.seen_turn(0.0) == m.seen_turn(1.0)
+    m.at = vec3(9.0, 2.6, 4.0)
+    m.base_yaw = 1.0
+    m.step(0.0, 0.0)
+    assert m.seen_at(0.0) == m.at && m.seen_turn(0.0) == m.seen_turn(1.0)
+    // the other way round of the two calls is as smooth
+    for k in 1..20u32 {
+        m.step(0.0, 0.0)
+        m.follow_base(vec3(9.0 + k.to_f32() * 0.05, 2.6, 4.0), 1.0)
+        assert near(m.seen_at(0.5).x, 9.0 + (k.to_f32() - 0.5) * 0.05)
+    }
+    for _ in 0..2u32 { m.step(0.0, 0.0) }
+    assert m.seen_at(0.0) == m.seen_at(1.0)
+    // the shot begins before the body, and the eye lies behind and above it
+    let shot = m.aim_ray(0.9)
+    assert near(shot.from.far_from(m.at), 0.9) && near(shot.from.minus(m.at).unit().dot(shot.way), 1.0)
+    let c = m.seen_camera(vec3(0.0, 0.3, 0.6), 60.0, 1.0)
+    assert near3(c.ahead, shot.way) && c.at.minus(m.at).dot(shot.way) < -0.55 && c.at.y > m.at.y && near(c.lens, degrees(60.0))
+}
+
+test "mount: a gun that aims by itself finds its goal, stays on it, and never turns through its back" {
+    let m = mount(Vec3 {}, 1.0, 0.0, -1.0, 1.0)
+    let goal = vec3(6.0, 2.0, 5.0)
+    let steps = 0u32
+    while !m.step_to(goal) && steps < 200 { steps += 1 }
+    assert steps > 10 && steps < 60
+    for _ in 0..30u32 { assert m.step_to(goal) && m.yaw == m.prev_yaw }
+    assert m.aim_ray(0.0).way.dot(goal.unit()) > 0.99999
+    // out of its arc: it waits at the nearer end and doesn't shoot
+    let gun = held_gun(mount(Vec3 {}, 0.0, 2.8, -1.0, 1.0), 0.05, 0.0, 200)
+    assert gun.yaw == -2.8
+    let behind = vec3(-0.5, 0.0, 5.0)
+    for _ in 0..20u32 { assert !gun.step_to(behind) && gun.yaw <= 2.8 && gun.yaw >= gun.prev_yaw }
+    for _ in 0..200u32 { let _ = gun.step_to(behind) }
+    assert gun.yaw == 2.8
+    // straight above it there is no side to turn to, and round about there it doesn't swing
+    let up = held_gun(mount(Vec3 {}, 0.0, 0.0, -1.0, 1.4), 0.05, 0.0, 20)
+    let yaw = up.yaw
+    for k in 0..60u32 {
+        let side = if k % 2 == 0 { 0.1f32 } else { -0.1f32 }
+        assert !up.step_to(vec3(side, 8.0, -side)) && up.yaw == yaw
+    }
+    assert up.tilt == 1.4
+    // its own place, and no place at all, are no goal
+    assert !gun.step_to(gun.at) && !gun.step_to(vec3(std.f32.NAN, 0.0, 0.0)) && gun.yaw == 2.8
+}
+
+test "mount: an arc made smaller under way is no jump" {
+    let m = held_gun(test_gun(), -0.05, 0.05, 100)
+    m.yaw_limit = 0.3
+    m.max_tilt = 0.1
+    for _ in 0..40u32 {
+        m.step(0.0, 0.0)
+        assert (m.yaw - m.prev_yaw).abs() < 0.067 && (m.tilt - m.prev_tilt).abs() < 0.067
+    }
+    assert near(m.yaw, 0.3) && near(m.tilt, 0.1) && m.yaw == m.prev_yaw && m.tilt == m.prev_tilt
+}
+
+test "mount: no number breaks it, and the same hand gives the same aim to the bit" {
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY, 1.0e30, -1.0e30] {
+        let m = held_gun(test_gun(), 0.01, 0.01, 5)
+        m.step(bad, bad)
+        m.kick(bad, bad)
+        m.follow_base(vec3(bad, 0.0, 0.0), bad)
+        m.step(bad, 0.0)
+        m.turn_rate = bad
+        m.step(0.1, 0.1)
+        m.recoil_return = bad
+        m.step(0.1, 0.1)
+        m.min_tilt = bad
+        m.step(0.1, 0.1)
+        m.max_tilt = bad
+        m.step(0.1, 0.1)
+        m.yaw_limit = bad
+        m.step(0.1, 0.1)
+        m.yaw = bad
+        m.tilt = bad
+        m.recoil_yaw = bad
+        m.recoil_tilt = bad
+        m.step(0.1, 0.1)
+        let way = m.aim_ray(bad).way
+        assert way.is_finite() && near(way.length(), 1.0)
+        assert m.seen_turn(bad).apply(UP).y > 0.0
+    }
+    let (a, b) = (test_gun(), test_gun())
+    let (one, two) = (dice(7, "mount"), dice(7, "mount"))
+    for k in 0..600u32 {
+        a.step(one.range_f32(-0.1, 0.1), one.range_f32(-0.1, 0.1))
+        b.step(two.range_f32(-0.1, 0.1), two.range_f32(-0.1, 0.1))
+        if k % 6 == 0 { a.kick(0.02, 0.01) ; b.kick(0.02, 0.01) }
+        assert a == b
+    }
+}
