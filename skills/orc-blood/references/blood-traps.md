@@ -1,6 +1,6 @@
-# Blood 0.0.26 traps for ORC BLOOD
+# Blood 0.0.29 traps for ORC BLOOD
 
-ORC BLOOD pins **Blood 0.0.26**. Statements go one per line (`;` is optional, or separates statements on one line), comments are `//` and `///` only (no `/* */`), and there are no imports.
+ORC BLOOD pins **Blood 0.0.29**. Statements go one per line (`;` is optional, or separates statements on one line), comments are `//` and `///` only (no `/* */`), and there are no imports.
 
 Inside a game folder, ask the compiler before guessing:
 
@@ -11,7 +11,7 @@ orc blood map --sig 'kit.*'           # list signatures in kit or std (e.g. 'std
 orc blood show --docs std.Vec.retain  # docs, signature (--sig), or callers (--callers)
 ```
 
-In-game canonical source (every snippet verified against Blood 0.0.26): `engine/docs/blood.md`.
+In-game canonical source (every snippet verified against Blood 0.0.29): `engine/docs/blood.md`.
 
 ## Rules that catch first-time agents
 
@@ -20,7 +20,7 @@ In-game canonical source (every snippet verified against Blood 0.0.26): `engine/
 | 1 | `std.u64.MAX`, `kit.UP` (dotted paths) | `use`, `import`, `::` | No imports. Prelude (`Vec`, `Option`, `Result`, `Map`, `Set`, `Ordering`, `NotFound`, `Malformed`, `Eq`, `Ord`, `Show`, `Hash`, `Box`) resolves bare; name everything else by full dotted path. Files in `game/` share `namespace game`. |
 | 2 | `let n: u64 = 0`; `n += 1` | `let mut n = 0` | `let` is mutable by default; `let mut` is rejected (`old_syntax`). |
 | 3 | `bump(mut n)` at call sites; `.clone()` before `insert` if reused | `bump(n)` for `mut` param | Parameters borrow by default. Dot receiver `mut` (`xs.push(v)`) is automatic, but non-receiver `mut` arguments must repeat `mut` (`g.draw(mut p)`). `push`/`insert` move values. |
-| 4 | `pub fn Pos.shift(mut p: Pos, dx: f32)` | `impl Pos { fn shift(&mut self) }` | No inherent `impl` blocks. Free methods take the type first (`Type.name`). Traits use `impl Trait for Type` with `Self` (and omit unused `<T>`). `self` is a reserved keyword. |
+| 4 | `pub fn Pos.shift(mut p: Pos, dx: f32)` | `impl Pos { fn shift(&mut self) }` | No inherent `impl` blocks. Free methods take the type first (`Type.name`). Traits use `impl Trait for Type` with `Self` (no `pub` before `impl` or its `fn`, and omit unused `<T>`). `self` is a reserved keyword. |
 | 5 | `pub const STEP: f32 = 1.0 / 60.0`; `n.to_f32()` | bare `const`, `as`, `usize`, `u32 + u64` | Every `const` needs `: Type`. Convert with `.to_u64()`, `.to_i32()`, `.to_f32()`. Integer widths never mix; indexing requires unsigned integers (`u32`/`u64`). Integer overflow, `/ 0`, and shift >= width trap (use `@overflow(wrap)` for wrapping arithmetic). |
 | 6 | `.Some(7)`, `.None`, `.Playing` | `Some(7)`, `None` | Enum variants require `.Variant` or `Enum.Variant`. |
 | 7 | `if o is .Some(v)` or `let .Some(v) = o else { return }` | `if let Some(v) = o` | Pattern tests use `is` or `let ... else`. |

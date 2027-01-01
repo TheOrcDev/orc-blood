@@ -87,13 +87,13 @@ test('--tests: the unit tests alone, without a picture and without the plays', a
 
 test('rules: another Blood, caps, an engine changed by hand, a missing export', async () => {
   const { json } = await broken(({ swap, write }) => {
-    swap('workspace.blood', 'toolchain: "0.0.26"', '// toolchain: "0.0.26"\n    toolchain: "0.0.27"');
+    swap('workspace.blood', 'toolchain: "0.0.29"', '// toolchain: "0.0.29"\n    toolchain: "0.0.30"');
     swap('game/package.blood', '    caps: []\n', '');
     write('engine/kit/a.blood', 'changed');
     write('engine/sums.json', JSON.stringify({ files: { 'kit/a.blood': 'x', 'kit/b.blood': 'y' } }));
     write('engine/kit/c.blood', 'mine');
   }, '--quick');
-  assert.ok(says(json, /workspace\.blood/, /0\.0\.27/));
+  assert.ok(says(json, /workspace\.blood/, /0\.0\.30/));
   assert.ok(says(json, /package\.blood/, /clock/));
   assert.ok(says(json, /engine\/kit\/a\.blood/, /changed by hand/));
   assert.ok(says(json, /engine\/kit\/b\.blood/, /gone/));
