@@ -127,7 +127,7 @@ test "the hand follows the forearm a little later, on either side and through th
             hand.push(std.f32.atan2(tip.z, -tip.y))
         }
         let later = part(wave_of(hand).1 - wave_of(fore).1)
-        assert most > 4.0 && most < 16.1 && later > 0.01 && later < 0.1
+        assert most > 10.0 && most < 22.2 && later > 0.01 && later < 0.1
         for j in [l, h] { assert same_turn(t.turns[j], t.turns[round * n + j]) }
     }
 }

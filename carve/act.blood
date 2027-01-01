@@ -265,11 +265,11 @@ priv fn hands_trail(r: Rig, loose: [bool], free: [Vec<bool>], round: bool, mut m
             let at = k % count
             let fore = moments[at][j - 1].q
             let now = fore.of(bone)
-            let goes = -2.0 * angle_about(fore.of(axis), was, now)
+            let goes = -3.4 * angle_about(fore.of(axis), was, now)
             was = now
             if !free[i][at] { first = 0.0 ; by = 0.0 ; continue }
-            // never as far as 0.24 radians, and nowhere cut off
-            first = mix(first, goes / std.f32.sqrt(1.0 + goes * goes / 0.0576), 0.5)
+            // never as far as 0.39 radians, and nowhere cut off
+            first = mix(first, goes / std.f32.sqrt(1.0 + goes * goes / 0.15), 0.5)
             by = mix(by, first, 0.5)
             if round && k < 2 * count { continue }
             let left: u64 = 0

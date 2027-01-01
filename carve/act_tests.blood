@@ -510,7 +510,7 @@ test "a free wrist trails both ways in a swing and comes to rest" {
     assert t.turns[8 * n + j].x > 0.04 && t.turns[20 * n + j].x < -0.04
     for k in 1..t.moments {
         let q = t.turns[k * n + j]
-        assert apart(q, Turn {}) < 13.8 && apart(q, t.turns[(k - 1) * n + j]) < 4.0
+        assert apart(q, Turn {}) < 22.2 && apart(q, t.turns[(k - 1) * n + j]) < 6.8
     }
 }
 
@@ -532,9 +532,9 @@ test "a hand that takes hold is left alone, and comes after its forearm again on
             let i = k * r.names.len() + j
             let much = apart(a.turns[i], Turn {})
             if k < 10 { before = high(before, much) } else if k < 30 { assert same_turn(a.turns[i], still.turns[i]) } else { after = high(after, much) }
-            if k > 0 { assert apart(a.turns[i], a.turns[i - r.names.len()]) < if k < 11 { 2.0 } else { 6.0 } }
+            if k > 0 { assert apart(a.turns[i], a.turns[i - r.names.len()]) < if k < 11 { 3.3 } else { 9.0 } }
         }
-        assert before > 2.0 && after > 6.0 && apart(a.turns[(a.moments - 1) * r.names.len() + j], Turn {}) < 0.1
+        assert before > 2.0 && after > 10.0 && apart(a.turns[(a.moments - 1) * r.names.len() + j], Turn {}) < 0.1
     }
 }
 
