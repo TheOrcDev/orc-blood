@@ -1,0 +1,84 @@
+namespace kit
+
+/// Closer than a tenth of a millimetre.
+fn pose_near(a: f32, b: f32) -> bool { (a - b).abs() < 0.0001 }
+fn pose_near3(a: Vec3, b: Vec3) -> bool { pose_near(a.x, b.x) && pose_near(a.y, b.y) && pose_near(a.z, b.z) }
+fn pose_unit(t: Turn) -> bool {
+    pose_near(t.x * t.x + t.y * t.y + t.z * t.z + t.w * t.w, 1.0)
+}
+
+test "pose identity changes nothing, and a turn of length 0 is no turn" {
+    let p = Pose {}
+    let v = vec3(1.0, 2.0, 3.0)
+    assert p.at == Vec3 {} && p.turn == Turn {}
+    assert p.point(v) == v && p.unpoint(v) == v
+    assert p.child(pose(v, Turn {})).at == v && p.child(pose(v, Turn {})).turn == Turn {}
+    let z = pose(vec3(4.0, 0.0, -1.0), Turn { w: 0.0 })
+    assert z.turn == Turn {}
+    assert pose_near3(z.point(AHEAD), vec3(4.0, 0.0, -2.0))
+    let parent = pose(vec3(2.0, 0.0, 0.0), turn_about(UP, 0.3))
+    let c = parent.child(pose(vec3(1.0, 0.0, 0.0), Turn { w: 0.0 }))
+    assert pose_near3(c.at, parent.point(vec3(1.0, 0.0, 0.0)))
+    assert pose_near3(c.turn.apply(AHEAD), parent.turn.apply(AHEAD))
+}
+
+test "pose point and unpoint are ways there and back" {
+    let turns = [
+        Turn {},
+        turn_about(UP, 0.7),
+        turn_about(RIGHT, std.f32.HALF_PI),
+        turn_about(AHEAD, 1.2).then(turn_about(UP, -0.4)).tidy(),
+        turn_about(vec3(1.0, 2.0, 3.0).unit(), 2.4),
+    ]
+    let ats = [Vec3 {}, vec3(10.0, 3.0, -8.0), vec3(80.0, -20.0, 40.0)]
+    let locals = [Vec3 {}, vec3(1.0, 2.0, 3.0), vec3(100.0, 0.0, 0.0), vec3(-40.0, 80.0, 10.0)]
+    for turn in turns {
+        for at in ats {
+            let p = pose(at, turn)
+            for v in locals {
+                assert p.unpoint(p.point(v)).far_from(v) < 0.0001
+                let w = p.point(v)
+                assert p.point(p.unpoint(w)).far_from(w) < 0.0001
+            }
+        }
+    }
+}
+
+test "pose child nests a quarter turn about up inside a quarter turn about right" {
+    // Worked out by hand: parent tips AHEAD onto UP; local then turns that about the world's up.
+    let parent = pose(Vec3 {}, turn_about(RIGHT, std.f32.HALF_PI))
+    let local = pose(AHEAD, turn_about(UP, std.f32.HALF_PI))
+    let c = parent.child(local)
+    assert pose_near3(c.at, UP)
+    assert pose_near3(c.turn.apply(AHEAD), RIGHT.times(-1.0))
+    assert pose_near3(c.turn.apply(RIGHT), UP)
+    assert pose_near3(c.turn.apply(UP), AHEAD.times(-1.0))
+    // The other way round must differ: swapping parent and local turns is not the same pose.
+    let d = pose(Vec3 {}, turn_about(UP, std.f32.HALF_PI)).child(pose(AHEAD, turn_about(RIGHT, std.f32.HALF_PI)))
+    assert pose_near3(d.at, RIGHT.times(-1.0))
+    assert pose_near3(d.turn.apply(AHEAD), UP)
+    assert !pose_near3(c.at, d.at) && !pose_near3(c.turn.apply(AHEAD), d.turn.apply(AHEAD))
+}
+
+test "pose child of a hundred parts stays one long" {
+    let p = Pose {}
+    let step = pose(vec3(0.01, 0.0, 0.0), turn_about(UP, 0.01))
+    for _ in 0..100u64 { p = p.child(step) }
+    assert pose_unit(p.turn)
+    assert pose_near(p.turn.apply(AHEAD).length(), 1.0)
+    let v = vec3(1.0, 2.0, 3.0)
+    assert p.unpoint(p.point(v)).far_from(v) < 0.0001
+}
+
+test "pose mix is a at 0, b at 1, and NaN goes through" {
+    let a = pose(Vec3 {}, Turn {})
+    let b = pose(vec3(4.0, 2.0, -6.0), turn_about(UP, std.f32.HALF_PI))
+    assert pose_near3(a.mix(b, 0.0).at, a.at)
+    assert pose_near3(a.mix(b, 0.0).turn.apply(AHEAD), AHEAD)
+    assert pose_near3(a.mix(b, 1.0).at, b.at)
+    assert pose_near3(a.mix(b, 1.0).turn.apply(AHEAD), b.turn.apply(AHEAD))
+    let mid = a.mix(b, 0.5)
+    assert pose_near3(mid.at, vec3(2.0, 1.0, -3.0))
+    assert pose_near3(mid.turn.apply(AHEAD), way_of(std.f32.HALF_PI * 0.5, 0.0))
+    assert !a.mix(b, std.f32.NAN).at.x.is_finite()
+}
